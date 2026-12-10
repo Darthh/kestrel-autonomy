@@ -1,0 +1,105 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace kestrel::bt {
+
+enum class Status { Idle, Running, Success, Failure };
+
+class Node {
+ public:
+  explicit Node(std::string name) : name_(std::move(name)) {}
+  virtual ~Node() = default;
+  Node(const Node&) = delete;
+  Node& operator=(const Node&) = delete;
+
+  Status tick();
+  // Halts this subtree so its next tick starts fresh.
+  virtual void reset() { status_ = Status::Idle; }
+
+  const std::string& name() const { return name_; }
+  Status status() const { return status_; }
+  virtual const std::vector<std::unique_ptr<Node>>* children() const { return nullptr; }
+
+ protected:
+  virtual Status onTick() = 0;
+  // True on the first tick after the node was idle or finished.
+  bool entering() const { return entering_; }
+
+ private:
+  std::string name_;
+  Status status_ = Status::Idle;
+  bool entering_ = true;
+};
+
+class Composite : public Node {
+ public:
+  using Node::Node;
+  void add(std::unique_ptr<Node> child) { children_.push_back(std::move(child)); }
+  void reset() override;
+  const std::vector<std::unique_ptr<Node>>* children() const override { return &children_; }
+
+ protected:
+  std::vector<std::unique_ptr<Node>> children_;
+};
+
+// Ticks children in order and resumes from the running child on the next tick.
+class Sequence : public Composite {
+ public:
+  using Composite::Composite;
+  void reset() override;
+
+ protected:
+  Status onTick() override;
+
+ private:
+  std::size_t current_ = 0;
+};
+
+// Reactive priority selector: re-checks children from the first (highest priority)
+// every tick, and halts lower-priority children when a higher one takes over.
+class Fallback : public Composite {
+ public:
+  using Composite::Composite;
+
+ protected:
+  Status onTick() override;
+};
+
+class Condition : public Node {
+ public:
+  Condition(std::string name, std::function<bool()> fn) : Node(std::move(name)), fn_(std::move(fn)) {}
+
+ protected:
+  Status onTick() override { return fn_() ? Status::Success : Status::Failure; }
+
+ private:
+  std::function<bool()> fn_;
+};
+
+class Action : public Node {
+ public:
+  // fn receives `entering`, so an action can capture its goal on the first tick.
+  Action(std::string name, std::function<Status(bool)> fn) : Node(std::move(name)), fn_(std::move(fn)) {}
+
+ protected:
+  Status onTick() override { return fn_(entering()); }
+
+ private:
+  std::function<Status(bool)> fn_;
+};
+
+// "Root > ReturnToHome > FlyHome": the chain of running nodes from the root.
+std::string activePath(const Node& root);
+
+template <class T, class... Children>
+std::unique_ptr<T> composite(std::string name, std::unique_ptr<Children>... children) {
+  auto node = std::make_unique<T>(std::move(name));
+  (node->add(std::move(children)), ...);
+  return node;
+}
+
+}  // namespace kestrel::bt

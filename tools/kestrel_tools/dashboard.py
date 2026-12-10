@@ -1,0 +1,199 @@
+"""Run the Monte Carlo suite and build the static results dashboard.
+
+    python -m kestrel_tools.dashboard --seeds 20 --out site
+
+Writes site/index.html, app.js, style.css and data.js. Open index.html directly or
+serve the folder; it needs no server-side code and no network access.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from . import metrics, rules, runner
+
+WEB_DIR = runner.ROOT / "dashboard"
+WINDOW_KEYS = {"gps": "gps_outages", "vo": "vo_outages", "link": "link_losses", "glitch": "gps_glitches"}
+TRACE_EVENTS = {
+    "takeoff_complete", "survey_complete", "rth", "emergency", "landed", "finished",
+    "gps_lost", "gps_restored", "vo_lost", "vo_restored", "link_lost", "link_restored",
+    "gps_rejected", "gps_accepted",
+}
+
+
+def _round(values, digits: int = 2) -> list:
+    return [round(float(v), digits) for v in values]
+
+
+def _segments(run: runner.Run) -> list:
+    """Active behavior as [start, end, branch, leaf] blocks, from 'Root > Branch > Leaf' paths."""
+    t, paths = run.col("t"), run.col("behavior")
+    out, start = [], 0
+    for i in range(1, len(t) + 1):
+        if i < len(t) and paths[i] == paths[start]:
+            continue
+        parts = paths[start].split(" > ")
+        if len(parts) >= 3:
+            end = t[i] if i < len(t) else t[-1]
+            out.append([round(float(t[start]), 1), round(float(end), 1), parts[1], parts[-1]])
+        start = i
+    return out
+
+
+def _trace(run: runner.Run, step: int = 5) -> dict:
+    """One run at 2 Hz for the explorer charts."""
+    n = len(run.col("t"))
+    idx = np.unique(np.r_[np.arange(0, n, step), n - 1])
+    pick = lambda name: _round(run.col(name)[idx])  # noqa: E731
+    return {
+        "t": _round(run.col("t")[idx], 1),
+        "tn": pick("px"), "te": pick("py"), "en": pick("ex"), "ee": pick("ey"),
+        "err": _round(metrics.horizontal_error(run)[idx]),
+        "sig3": _round(3.0 * metrics.horizontal_sigma(run)[idx]),
+        "bvo_t": _round(run.col("tbvo_x")[idx], 3), "bvo_e": _round(run.col("bvo_x")[idx], 3),
+        "battery": _round(run.col("battery")[idx], 1),
+        "segments": _segments(run),
+        "events": [e for e in run.events if e["kind"] in TRACE_EVENTS],
+    }
+
+
+def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
+    per_seed, check_rows = [], {}
+    for run in runs:
+        m = metrics.compute(run)
+        checks = rules.evaluate(run, m)
+        per_seed.append({
+            "seed": run.seed, "passed": all(c.passed for c in checks), "outcome": m["outcome"],
+            "rmse_h": m["rmse_h"], "max_err": m["max_err"], "landing_error": m["landing_error"],
+            "rth_time": m["rth_time"], "min_battery": m["min_battery"],
+            "failed": [str(c) for c in checks if not c.passed],
+        })
+        for c in checks:
+            row = check_rows.setdefault(c.rule, {"label": c.label, "limit": c.limit, "passed": 0, "actuals": []})
+            row["passed"] += c.passed
+            row["actuals"].append(c.actual)
+
+    ensemble = metrics.ensemble_nees(runs)
+    ensemble_checks = rules.evaluate_ensemble(runs)
+    checks = []
+    for rule, row in check_rows.items():
+        numeric = [a for a in row["actuals"] if isinstance(a, (int, float)) and not isinstance(a, bool)]
+        kind = rules.RULES[rule][2]
+        worst = (min(numeric) if kind == "min" else max(numeric)) if numeric else row["actuals"][0]
+        checks.append({"label": row["label"], "limit": row["limit"], "passed": row["passed"],
+                       "total": len(runs), "worst": worst})
+    for c in ensemble_checks:
+        checks.append({"label": c.label, "limit": c.limit, "passed": int(c.passed), "total": 1, "worst": c.actual})
+
+    n = min(len(r.col("t")) for r in runs)
+    every = slice(0, n, 10)  # 1 Hz
+    config = runs[0].config
+    return {
+        "name": name,
+        "description": config.get("description", ""),
+        "expected": config.get("expect_outcome", ""),
+        "passed": sum(s["passed"] for s in per_seed),
+        "total": len(runs),
+        "ensemble_passed": all(c.passed for c in ensemble_checks),
+        "checks": checks,
+        "per_seed": per_seed,
+        "fence_radius": float(runs[0].summary["fence_radius"]),
+        "waypoints": runs[0].summary["waypoints"],
+        "windows": {key: runner.windows(config, cfg_key) for key, cfg_key in WINDOW_KEYS.items()},
+        "ensemble": {
+            "t": _round(runs[0].col("t")[every], 1),
+            "err": [_round(metrics.horizontal_error(r)[every]) for r in runs],
+            "sig3_median": _round(np.median([3.0 * metrics.horizontal_sigma(r)[every] for r in runs], axis=0)),
+            "anees": _round(ensemble["anees"][::10]),
+            "bounds": _round(ensemble["bounds"], 3),
+            "inside": ensemble["inside"],
+            "mean": ensemble["mean"],
+        },
+        "traces": {str(r.seed): _trace(r) for r in runs[:traces]},
+    }
+
+
+def _commit() -> str:
+    if sha := os.environ.get("GITHUB_SHA"):
+        return sha[:7]
+    try:
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=runner.ROOT, capture_output=True, text=True, check=False)
+        return out.stdout.strip() or "local"
+    except OSError:
+        return "local"
+
+
+def _overview(scenarios: list[dict], by_name: dict[str, list[runner.Run]]) -> dict:
+    def worst(name: str, key: str, fn=max):
+        values = [metrics.compute(r)[key] for r in by_name.get(name, [])]
+        values = [v for v in values if v is not None]
+        return fn(values) if values else None
+
+    denied = runner.windows(by_name["gps_denied_survey"][0].config, "gps_outages") if "gps_denied_survey" in by_name else []
+    geofence = by_name.get("geofence", [])
+    return {
+        "runs_passed": sum(s["passed"] for s in scenarios),
+        "runs_total": sum(s["total"] for s in scenarios),
+        "ensemble_passed": sum(s["ensemble_passed"] for s in scenarios),
+        "anees_mean": float(np.mean([s["ensemble"]["mean"] for s in scenarios])),
+        "worst_denied_error": worst("gps_denied_survey", "max_err_denied"),
+        "denied_seconds": sum(b - a for a, b in denied),
+        "worst_link_reaction": worst("link_loss", "rth_after_link_loss"),
+        "fence_margin": (geofence[0].summary["fence_radius"] - worst("geofence", "max_range")) if geofence else None,
+    }
+
+
+def build(runs: list[runner.Run], seeds: int, traces: int, seconds: float) -> dict:
+    by_name: dict[str, list[runner.Run]] = {}
+    for run in runs:
+        by_name.setdefault(run.scenario, []).append(run)
+    scenarios = [_scenario(name, sorted(rs, key=lambda r: r.seed), traces) for name, rs in by_name.items()]
+    return {
+        "meta": {
+            "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            "commit": _commit(),
+            "seeds": seeds,
+            "runs": len(runs),
+            "wall_seconds": round(seconds, 1),
+            "simulated_minutes": round(sum(float(r.summary["end_time"]) for r in runs) / 60.0),
+        },
+        "overview": _overview(scenarios, by_name),
+        "scenarios": scenarios,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the Monte Carlo suite and build the dashboard.")
+    parser.add_argument("--seeds", type=int, default=20, help="seeds per scenario (default 20)")
+    parser.add_argument("--traces", type=int, default=3, help="seeds per scenario kept as full traces (default 3)")
+    parser.add_argument("--out", type=Path, default=runner.ROOT / "site")
+    parser.add_argument("--runs", type=Path, default=runner.ROOT / "runs", help="where raw simulator output goes")
+    args = parser.parse_args(argv)
+
+    start = time.time()
+    runs = runner.run_many(runner.scenario_names(), range(1, args.seeds + 1), args.runs)
+    data = build(runs, args.seeds, args.traces, time.time() - start)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for asset in WEB_DIR.iterdir():
+        shutil.copy(asset, args.out / asset.name)
+    (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
+
+    for s in data["scenarios"]:
+        print(f"{s['name']:20s} {s['passed']:3d}/{s['total']} runs pass, ensemble NEES {'ok' if s['ensemble_passed'] else 'FAIL'}")
+    o = data["overview"]
+    print(f"{o['runs_passed']}/{o['runs_total']} runs pass; dashboard written to {args.out / 'index.html'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

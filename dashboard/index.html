@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kestrel · Monte Carlo mission review</title>
+  <meta name="description" content="Monte Carlo results for the Kestrel GPS-denied UAV autonomy stack: navigation accuracy, filter consistency and mission decisions across scenarios.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">Kestrel autonomy stack</p>
+      <h1>Monte Carlo mission review</h1>
+      <p class="meta" id="meta"></p>
+    </div>
+    <nav class="top-actions" aria-label="Page">
+      <a href="https://github.com/Darthh/kestrel-autonomy">Source on GitHub</a>
+      <button type="button" id="theme" aria-label="Switch colour theme">Dark theme</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Scenarios</h2>
+        <p class="sub">Every scenario is flown once per seed. Seeds change sensor noise and biases. A run passes when it meets every expectation in its scenario file. Select a row to explore it below.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="data" id="scenario-table">
+          <thead>
+            <tr>
+              <th scope="col">Scenario</th>
+              <th scope="col">Expected outcome</th>
+              <th scope="col" class="num">Runs passing</th>
+              <th scope="col" class="num">Ensemble NEES in bounds</th>
+              <th scope="col" class="num">Worst landing error</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="filters" role="group" aria-label="Run selection">
+      <label>Scenario <select id="pick-scenario"></select></label>
+      <label>Example run <select id="pick-seed"></select></label>
+      <p class="filter-note" id="scenario-desc"></p>
+    </div>
+
+    <section class="grid">
+      <article class="card">
+        <div class="card-head">
+          <h3>Flight path from above</h3>
+          <p class="sub">True path and the filter's estimate, north up. The autonomy only ever sees the estimate.</p>
+          <ul class="legend" id="map-legend"></ul>
+        </div>
+        <svg id="map" class="chart" role="img" aria-label="Top-down flight path"></svg>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Horizontal position error and the filter's 3-sigma bound</h3>
+          <p class="sub">Error is the distance between estimate and truth. Shaded columns mark sensor outages.</p>
+          <ul class="legend" id="err-legend"></ul>
+        </div>
+        <svg id="err" class="chart" tabindex="0" role="img" aria-label="Position error over time"></svg>
+      </article>
+
+      <article class="card wide">
+        <div class="card-head">
+          <h3>Behavior tree branch and sensor availability over time</h3>
+          <p class="sub">Which branch of the tree was running, and when each sensor or link was lost.</p>
+          <ul class="legend" id="timeline-legend"></ul>
+        </div>
+        <svg id="timeline" class="chart" role="group" aria-label="Behavior timeline"></svg>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Horizontal error across every seed</h3>
+          <p class="sub" id="ens-sub"></p>
+          <ul class="legend" id="ens-legend"></ul>
+        </div>
+        <svg id="ens" class="chart" tabindex="0" role="img" aria-label="Error across seeds"></svg>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Filter consistency: average NEES across seeds</h3>
+          <p class="sub" id="nees-sub"></p>
+          <ul class="legend" id="nees-legend"></ul>
+        </div>
+        <svg id="nees" class="chart" tabindex="0" role="img" aria-label="Average NEES over time"></svg>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Visual-odometry velocity bias, forward axis</h3>
+          <p class="sub">The filter estimates this bias from GPS, and partly from turns when GPS is gone.</p>
+          <ul class="legend" id="bias-legend"></ul>
+        </div>
+        <svg id="bias" class="chart" tabindex="0" role="img" aria-label="VO bias estimate and truth"></svg>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Expectations for this scenario</h3>
+          <p class="sub">Worst value across all seeds, against the limit in the scenario file.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data" id="checks">
+            <thead><tr><th scope="col">Check</th><th scope="col" class="num">Worst</th><th scope="col" class="num">Limit</th><th scope="col" class="num">Passing</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card wide">
+        <div class="card-head">
+          <h3>Event log for this run</h3>
+          <p class="sub">Decisions and sensor changes, as written by the simulator.</p>
+        </div>
+        <div class="table-wrap events">
+          <table class="data" id="events">
+            <thead><tr><th scope="col" class="num">Time (s)</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Simulated data from a deterministic, seeded simulator. It shows how the software behaves against its own models, not flight-test results.</p>
+  </footer>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

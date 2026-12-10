@@ -1,0 +1,4 @@
+# Python tooling lives in tools/ and runs from the source tree; see requirements.txt.
+[tool.pytest.ini_options]
+testpaths = ["tools/tests"]
+pythonpath = ["tools"]

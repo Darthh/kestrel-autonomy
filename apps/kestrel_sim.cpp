@@ -1,0 +1,107 @@
+// kestrel_sim: run one scenario and write telemetry.csv, events.csv and summary.json.
+//
+//   kestrel_sim scenarios/link_loss.cfg --seed 7 --out runs/link_loss/7 --set link_timeout=5
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "kestrel/config.hpp"
+#include "kestrel/scenario.hpp"
+#include "kestrel/simulation.hpp"
+
+namespace fs = std::filesystem;
+using namespace kestrel;
+
+namespace {
+
+constexpr const char* kUsage =
+    "usage: kestrel_sim <scenario.cfg> [--seed N] [--out DIR] [--set key=value]...\n";
+
+std::string jsonString(const std::string& s) {
+  std::string out = "\"";
+  for (const char c : s) {
+    if (c == '"' || c == '\\') out += '\\';
+    if (static_cast<unsigned char>(c) >= 0x20) out += c;
+  }
+  return out + "\"";
+}
+
+std::string csvField(std::string s) {
+  for (char& c : s) {
+    if (c == ',' || c == '\n') c = ';';
+  }
+  return s;
+}
+
+std::ofstream openOut(const fs::path& path) {
+  std::ofstream out(path);
+  if (!out) throw std::runtime_error("cannot write " + path.string());
+  return out;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    std::string scenario_path;
+    fs::path out_dir = ".";
+    std::uint64_t seed = 0;
+    bool seed_given = false;
+    std::vector<std::string> overrides;
+    for (int i = 1; i < argc; ++i) {
+      const std::string arg = argv[i];
+      const bool has_value = i + 1 < argc;
+      if (arg == "-h" || arg == "--help") {
+        std::cout << kUsage;
+        return 0;
+      } else if (arg == "--seed" && has_value) {
+        seed = std::stoull(argv[++i]);
+        seed_given = true;
+      } else if (arg == "--out" && has_value) {
+        out_dir = argv[++i];
+      } else if (arg == "--set" && has_value) {
+        overrides.emplace_back(argv[++i]);
+      } else if (!arg.empty() && arg[0] != '-' && scenario_path.empty()) {
+        scenario_path = arg;
+      } else {
+        throw std::runtime_error("unexpected argument '" + arg + "'\n" + kUsage);
+      }
+    }
+    if (scenario_path.empty()) throw std::runtime_error(std::string("missing scenario file\n") + kUsage);
+
+    Config config = Config::load(scenario_path);
+    for (const auto& o : overrides) config.set(o);
+    if (!seed_given) seed = static_cast<std::uint64_t>(config.number("seed", 1.0));
+    const Scenario scenario = Scenario::fromConfig(config);
+
+    fs::create_directories(out_dir);
+    std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
+    const RunResult result = runScenario(scenario, seed, &telemetry);
+
+    std::ofstream events = openOut(out_dir / "events.csv");
+    events << "t,kind,detail\n";
+    for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
+
+    std::ofstream summary = openOut(out_dir / "summary.json");
+    summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"seed\": " << seed
+            << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
+            << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
+            << ",\n  \"waypoints\": [";
+    for (std::size_t i = 0; i < result.waypoints.size(); ++i) {
+      summary << (i ? ", " : "") << "[" << result.waypoints[i].x() << ", " << result.waypoints[i].y() << "]";
+    }
+    summary << "]\n}\n";
+
+    std::cout << scenario.name << " seed=" << seed << " outcome=" << result.outcome << " t=" << result.end_time
+              << "s\n";
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "kestrel_sim: " << e.what() << "\n";
+    return 2;
+  }
+}

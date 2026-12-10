@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.20)
+project(kestrel VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+option(KESTREL_BUILD_TESTS "Build the GoogleTest unit tests" ON)
+
+include(FetchContent)
+
+# Eigen is header-only: use a system install if there is one, otherwise fetch the
+# headers without running Eigen's own CMake project.
+find_package(Eigen3 3.4 QUIET NO_MODULE)
+if(NOT TARGET Eigen3::Eigen)
+  FetchContent_Declare(eigen
+    URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+    URL_HASH SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72
+    SOURCE_SUBDIR headers-only)
+  FetchContent_MakeAvailable(eigen)
+  add_library(Eigen3::Eigen INTERFACE IMPORTED)
+  target_include_directories(Eigen3::Eigen INTERFACE ${eigen_SOURCE_DIR})
+endif()
+
+add_library(kestrel
+  src/bt.cpp
+  src/config.cpp
+  src/eskf.cpp
+  src/mission.cpp
+  src/scenario.cpp
+  src/simulation.cpp
+  src/vehicle.cpp)
+target_include_directories(kestrel PUBLIC include)
+target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
+if(MSVC)
+  target_compile_options(kestrel PRIVATE /W4 /permissive- /utf-8)
+else()
+  target_compile_options(kestrel PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+endif()
+
+add_executable(kestrel_sim apps/kestrel_sim.cpp)
+target_link_libraries(kestrel_sim PRIVATE kestrel)
+# Single-config generators put the binary at build/kestrel_sim; keep MSVC the same.
+set_target_properties(kestrel_sim PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
+
+if(KESTREL_BUILD_TESTS)
+  FetchContent_Declare(googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
+    URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c)
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+
+  enable_testing()
+  add_executable(kestrel_tests
+    tests/test_bt.cpp
+    tests/test_config.cpp
+    tests/test_eskf.cpp
+    tests/test_simulation.cpp)
+  target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main)
+  target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
+  include(GoogleTest)
+  gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
+endif()

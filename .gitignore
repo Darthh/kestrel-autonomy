@@ -1,0 +1,11 @@
+build/
+build-*/
+site/
+runs/
+__pycache__/
+.pytest_cache/
+*.pyc
+.vs/
+.vscode/
+.idea/
+.claude/
