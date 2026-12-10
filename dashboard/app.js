@@ -393,7 +393,7 @@
     const items = [
       { hero: true, label: "Runs meeting every expectation", value: o.runs_passed + " / " + o.runs_total,
         note: D.scenarios.length + " scenarios × " + D.meta.seeds + " seeds · " + D.meta.simulated_minutes + " simulated minutes", ok: allPass },
-      { label: "Average NEES across seeds", value: fmt(o.anees_mean, 2), note: "A consistent filter scores 3.00 · in bounds for " + o.ensemble_passed + " of " + D.scenarios.length + " scenarios" },
+      { label: "Average NEES across seeds", value: fmt(o.anees_mean, 2), note: "A consistent filter scores 3.00 · in bounds for " + o.ensemble_passed + " of " + o.ensemble_checked + " checked scenarios" },
       { label: "Worst drift without GPS", value: fmt(o.worst_denied_error) + " m", note: fmt(o.denied_seconds, 0) + " s of jamming, worst of " + D.meta.seeds + " seeds" },
       { label: "Lost-link decision time", value: fmt(o.worst_link_reaction) + " s", note: "From link loss to the return-home decision, worst seed" },
       { label: "Closest approach to the geofence", value: fmt(o.fence_margin) + " m", note: "Left inside the boundary, worst seed" },
@@ -426,7 +426,8 @@
       const runs = h("td", "num");
       runs.append(statusChip(sc.passed === sc.total, sc.passed + "/" + sc.total));
       const nees = h("td", "num");
-      nees.append(statusChip(sc.ensemble_passed, pct(sc.ensemble.inside)));
+      if (sc.ensemble_passed === null) nees.textContent = "not checked";
+      else nees.append(statusChip(sc.ensemble_passed, pct(sc.ensemble.inside)));
       const landing = h("td", "num", fmt(Math.max(...sc.per_seed.map((p) => p.landing_error)), 1) + " m");
       tr.append(name, expected, runs, nees, landing);
       tr.addEventListener("click", (e) => { if (e.target !== button) select(sc.name); });

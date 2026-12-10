@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-333333" alt="Python 3.10 or newer">
 </p>
 
-Kestrel is a small autonomy stack for a multirotor surveying an area when GPS can't be trusted. A C++17 core runs an 18-state error-state Kalman filter, a behavior-tree mission engine and a cascaded controller in a closed loop against a simulated vehicle and its sensors. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
+Kestrel is a small autonomy stack for a multirotor surveying an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine and a cascaded controller in a closed loop against a simulated vehicle, its sensors, wind, faults and attacks. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
 
 **Status: simulation study.** Every number on this page comes from a seeded simulator using the sensor models described below, not from flight hardware. A passing test suite shows the software behaves as designed against those models. It does not show how it would fly.
 
@@ -40,22 +40,25 @@ A drone that loses GPS doesn't stop knowing where it is all at once. Its positio
 
 So the autonomy has to know what it doesn't know. In Kestrel the filter's covariance is an input to decisions, not just a debugging aid:
 
-1. The **error-state Kalman filter** fuses IMU, GPS, barometer, magnetometer and visual odometry, and reports a covariance that is checked for honesty (NEES consistency) across Monte Carlo runs.
-2. The **behavior tree** reads that covariance. It returns home when horizontal uncertainty grows past a limit, and its geofence check uses the estimated position plus 3-sigma plus braking distance.
-3. The **simulator** keeps truth and estimate separate. The autonomy only ever sees the estimate, so navigation error turns into real path error, just as it would on a vehicle.
-4. The **Python harness** turns "it seemed to work" into pass/fail checks over 20+ seeds per scenario, and every scenario file states its own expectations.
+1. The **navigation filter** fuses IMU, GPS, barometer, magnetometer, delayed visual odometry and rotor drag, and reports a covariance that is checked for honesty (NEES consistency) across Monte Carlo runs.
+2. **Integrity monitoring** decides which sensors to believe: innovation gates, sensor isolation and re-admission, a stuck-IMU detector, and a spoofing test against an independent GPS-free solution.
+3. The **behavior tree** reads that covariance. It returns home when horizontal uncertainty grows past a limit, and its geofence check uses the estimated position plus 3-sigma plus braking distance.
+4. The **simulator** keeps truth and estimate separate. The autonomy only ever sees the estimate, so navigation error turns into real path error, just as it would on a vehicle.
+5. The **Python harness** turns "it seemed to work" into pass/fail checks over 20+ seeds per scenario, and every scenario file states its own expectations.
 
 ## What the project implements
 
 | Capability | Implementation |
 | --- | --- |
-| State estimation | 18-state error-state Kalman filter (position, velocity, attitude, accel bias, gyro bias, VO bias), Joseph-form update, Eigen. |
-| GPS-denied navigation | Visual-odometry velocity aiding with a Gauss-Markov bias the filter estimates, plus barometer and magnetometer. |
-| Outlier rejection | 99.9 % chi-square innovation gate on every measurement. An 80 m GPS jump is rejected without a special case. |
+| State estimation | 21-state error-state Kalman filter (position, velocity, attitude, IMU biases, VO bias and scale, wind), Eigen. Iterated ESKF and error-state UKF variants behind one interface. |
+| GPS-denied navigation | Visual-odometry velocity with estimated bias and scale factor; rotor-drag aiding, which makes air-relative velocity and wind observable from the accelerometer. |
+| Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
+| Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU detector; slow-spoofing CUSUM test against a GPS-free reference filter. |
+| Terrain-aided navigation | Particle filter matching laser-altimeter terrain heights against a map, fused as inflated position fixes when GPS is unavailable. |
 | Mission autonomy | Behavior-tree engine (sequence with memory, reactive fallback, conditions, actions) running a lawnmower survey. |
-| Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery. |
-| Guidance and control | Cascaded position-to-velocity-to-acceleration controller with speed, climb and acceleration limits. |
-| Closed-loop simulation | Multirotor truth model at 200 Hz, IMU/GPS/baro/mag/VO error models, scheduled outages and glitches. |
+| Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery or IMU failure. |
+| Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
+| Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults. |
 | Reproducibility | Portable seeded RNG: the same scenario and seed replay bit for bit, and a unit test checks it. |
 | Monte Carlo testing | Python runs every scenario × seed in parallel and checks each run against the `expect_*` lines in its scenario file. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
@@ -71,11 +74,12 @@ flowchart LR
         Sensors["Sensor models<br/>IMU · GPS · baro · mag · VO"]
     end
     subgraph Autonomy["Autonomy (sees estimates only)"]
-        ESKF["Error-state Kalman filter<br/>18 states, chi-square gating"]
+        ESKF["Navigation filter<br/>ESKF · IESKF · UKF, 21 states"]
+        FDIR["Integrity monitors<br/>gates · isolation · spoof CUSUM"]
         BT["Behavior tree<br/>10 Hz"]
         Ctrl["Position and velocity controller<br/>50 Hz"]
     end
-    Vehicle --> Sensors --> ESKF
+    Vehicle --> Sensors --> FDIR --> ESKF
     ESKF -- "estimate + covariance" --> BT
     BT -- "guidance mode + target" --> Ctrl
     ESKF -- "estimate" --> Ctrl
@@ -90,8 +94,9 @@ flowchart LR
 | Component | Responsibility | Rate |
 | --- | --- | --- |
 | `Vehicle` | Truth state; acceleration follows the command through a 0.25 s lag; body tilts to produce it; yaw follows the track. | 200 Hz |
-| Sensor models | Noisy, biased IMU; GPS (σ 1.5 m horizontal); baro (σ 0.4 m); magnetometer yaw (σ 0.03 rad); VO body velocity (σ 0.1 m/s + Gauss-Markov bias). | 200 / 5 / 25 / 10 / 20 Hz |
-| `Eskf` | Strapdown propagation, gated updates, covariance. | 200 Hz predict |
+| Sensor models | Noisy, biased IMU; GPS (σ 1.5 m horizontal); baro (σ 0.4 m); magnetometer yaw (σ 0.03 rad); VO body velocity (σ 0.1 m/s, Gauss-Markov bias, 2 % scale error, 80 ms latency); laser altimeter (σ 0.3 m). | 200 / 5 / 25 / 10 / 20 / 10 Hz |
+| `NavFilter` (`Eskf`, `Ukf`) | Strapdown propagation, gated and delayed updates, covariance. A GPS-free twin runs alongside as the spoofing reference. | 200 Hz predict |
+| Integrity | `SensorHealth`, `StuckDetector`, `SpoofMonitor`, `TerrainNav` (particle filter). | per sensor |
 | `Mission` | Behavior tree, contingency checks, lawnmower waypoints, landing detection. | 10 Hz |
 | Controller | Position error to velocity setpoint to acceleration command, with limits. | 50 Hz |
 | `runScenario` | Wires it together, logs 10 Hz telemetry and every decision. | — |
@@ -106,17 +111,25 @@ The filter follows Solà, *Quaternion kinematics for the error-state Kalman filt
 | Attitude | 3 | Local (body-frame) rotation error |
 | Accelerometer, gyro bias | 3 + 3 | Random walk |
 | VO velocity bias | 3 | First-order Gauss-Markov, σ 0.15 m/s, τ 200 s |
+| VO scale factor | 1 | Slow random walk around 1 |
+| Wind (north, east) | 2 | Random walk matched to the gust spectrum |
 
 | Measurement | Model | Notes |
 | --- | --- | --- |
-| GPS position | `p` | Gated at χ²(3) 99.9 %; rejection streaks are logged as events |
-| Barometer | `−p_z` | Altitude |
+| GPS position | `p` | Gated at χ²(3) 99.9 %; isolated after repeated failures |
+| Barometer | `−p_z` | Altitude; isolated and re-admitted on faults |
 | Magnetometer | yaw of `R` | Wrapped residual; Jacobian by central differences |
-| Visual odometry | `Rᵀv + b_vo` | Analytic Jacobian, checked against finite differences in a unit test |
+| Visual odometry | `s·Rᵀv + b_vo` | Delayed: applied at capture time, then replayed |
+| Rotor drag | `b_a,xy − k·(Rᵀ(v − w))_xy` | Horizontal specific force; makes wind and air-relative velocity observable |
+| Terrain fix | `p_xy` | Particle-filter mean, inflated 3× because it shares the filter's velocity |
 
-The VO bias is in the body frame, so it is observable from GPS, and partly from turns once GPS is gone. Each lawnmower turn flips the vehicle's heading, and the IMU measures the velocity change through the turn precisely. Through the four-minute outage in `gps_denied_survey`, the bias estimate stays within about 0.06 m/s RMS of the truth, roughly half the size of the bias itself. That is why drift stays in single-digit metres.
+**One interface, three filters.** `Eskf` (with `iterations > 1` it becomes an iterated, Gauss-Newton update) and `Ukf` (sigma points in the 21-D error space, mapped onto the state with ⊞ so attitude never leaves SO(3)) share the `NavFilter` base, which owns gating and the delay buffer. Scenario files pick one with `filter = eskf | ieskf | ukf`, and the test suite holds the alternatives to the same expectations.
 
-**Consistency.** In a single run, NEES samples are correlated over time, so a single run says little about whether the covariance is honest. Kestrel averages NEES across all seeds at each timestep and checks it against the two-sided 95 % chi-square bounds for 3N degrees of freedom. Across 140 runs the average NEES is **3.02** (3.00 is ideal).
+**Delayed measurements.** The base class keeps the last 64 IMU steps (state, covariance, IMU sample, measurements applied). A measurement that is *d* steps old rewinds to that step, is applied there, and the filter replays forward. A unit test checks that a measurement applied 10 steps late gives the same state, to 1e-9, as applying it on time.
+
+**Cost.** Covariance propagation multiplies by F's non-zero blocks only. It is about 25× cheaper than a dense 21×21 product and checked against the dense form in a test. 300 closed-loop runs (two filters each) take about 20 s on a laptop.
+
+**Consistency.** Kestrel averages NEES across all seeds at each timestep and checks it against the two-sided 95 % chi-square bounds for 3N degrees of freedom. Across the 13 scenarios where the filter is told the truth, the average NEES is about **3.0** (3.00 is ideal). The two spoofing scenarios are excluded on purpose, because the filter is being fed lies.
 
 ## Mission behavior tree
 
@@ -136,23 +149,32 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). |
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. |
+| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is. |
 | Latching | The first return-home reason is latched and logged. Later conditions don't change the decision. |
 
 ## Scenarios and results
 
-Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario, 140 closed-loop runs in all (572 simulated minutes, a few seconds of wall time). CI rebuilds them on every push.
+Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario, 300 closed-loop runs in all (about 23 simulated hours, around 20 seconds of wall time). CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
 
 | Scenario | What happens | Outcome (20/20) | Worst case over 20 seeds |
 | --- | --- | --- | --- |
-| `nominal` | Full survey, all sensors healthy | `completed` | 0.45 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 1.25 m of home |
-| `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **7.2 m** worst drift over about 2.2 km flown without GPS (0.33 %) |
-| `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 60 s after losing VO; lands up to 139 m off, always inside the filter's 3σ |
-| `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.1 m |
+| `nominal` | Full survey, all sensors healthy | `completed` | 0.43 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 0.73 m of home |
+| `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **6.5 m** worst drift over about 2.2 km flown without GPS (0.3 %) |
+| `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.6 m worst drift: delayed fusion costs almost nothing |
+| `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 84 m off, inside the filter's 3σ |
+| `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 36 m (1–4 m while surveying) |
+| `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.4 m |
+| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 28 s; RMSE 3.9 m, worst 12 m |
+| `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 8.8 m and up to 44 m: the attack is real |
+| `imu_fault` | Yaw gyro freezes mid-survey | `emergency_land` | Detected in 0.5 s; lands in place with the filter still consistent |
+| `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 2.0 m |
+| `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
+| `high_wind` | 10 m/s wind with 1.5 m/s gusts | `completed` | Wind estimated to 0.2 m/s RMS from rotor drag |
 | `link_loss` | C2 link drops and stays down | `rth:link_lost` | Decision 3.0 s after loss (timeout 3 s, 10 Hz loop) |
-| `low_battery` | Starts at 40 % charge | `rth:battery_low` | Turns back early, lands with at least 16.1 % (reserve 12 %) |
+| `low_battery` | Starts at 40 % charge | `rth:battery_low` | Turns back early, lands with at least 16.2 % (reserve 12 %) |
 | `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 324.5 m from home: 5.5 m inside the fence |
 
-`gps_vo_loss` is the interesting failure case. With only the IMU, barometer and magnetometer, the filter's uncertainty grows quickly. The vehicle notices, turns home, and lands where it *believes* home is. That point can be 100+ m away, but it is always inside the uncertainty the filter reported. That is the right behavior for a navigation system that can't see the ground.
+Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The highest honest CUSUM reached 8.7 against an alarm threshold of 40.
 
 ## Dashboard
 
@@ -184,12 +206,12 @@ Light and dark themes follow the system setting, with a toggle. The three series
 
 | Layer | What it checks | Where |
 | --- | --- | --- |
-| C++ unit tests (GoogleTest, 18) | Behavior-tree semantics and preemption; Kalman gain against a hand computation; outlier gating; VO Jacobian against finite differences; covariance symmetric and positive definite after 4,000 mixed steps; config and scenario validation; closed-loop nominal, lost-link and critical-battery runs; bit-for-bit replay. | [`tests/`](tests) |
-| Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the simulator rejects unknown scenario keys. | [`tools/tests/test_scenarios.py`](tools/tests/test_scenarios.py) |
+| C++ unit tests (GoogleTest, 41) | Behavior-tree semantics and preemption. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion, covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
+| Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF and UKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](tools/tests) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](tools/tests/test_metrics.py) |
 | CI | Build with warnings on, run both suites, run 140 Monte Carlo flights, deploy the dashboard. | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 
-The scenario suite uses 5 seeds by default to keep CI quick. Set `KESTREL_SEEDS=30` for a heavier run. All 224 tests at 30 seeds pass at the time of writing.
+The scenario suite uses 5 seeds by default to keep CI quick. Set `KESTREL_SEEDS=20` for a heavier run. All 314 tests at 20 seeds pass at the time of writing.
 
 ## Technology and repository map
 
@@ -207,14 +229,18 @@ The scenario suite uses 5 seeds by default to keep CI quick. Set `KESTREL_SEEDS=
 ├── include/kestrel/
 │   ├── bt.hpp                  # Behavior-tree engine
 │   ├── config.hpp              # key = value scenario parser
-│   ├── eskf.hpp                # Error-state Kalman filter
+│   ├── integrity.hpp           # Sensor health, stuck detector, spoofing CUSUM
 │   ├── mission.hpp             # Mission tree, contingency rules, controller
+│   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
+│   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf
 │   ├── scenario.hpp            # Typed, validated scenario
+│   ├── sensors.hpp             # Sensor error model (overridable per scenario)
 │   ├── simulation.hpp          # Closed loop: truth -> sensors -> filter -> autonomy
-│   └── vehicle.hpp             # Truth dynamics and sensor error models
+│   ├── terrain.hpp             # Procedural terrain and the terrain-matching particle filter
+│   └── vehicle.hpp             # Truth dynamics: drag, wind, ground contact, sensors
 ├── src/                        # Implementations of the above
 ├── tests/                      # GoogleTest unit and closed-loop tests
-├── scenarios/*.cfg             # Seven scenarios, each with its own expectations
+├── scenarios/*.cfg             # Fifteen scenarios, each with its own expectations
 ├── tools/kestrel_tools/
 │   ├── runner.py               # Run the simulator, load its output, run in parallel
 │   ├── metrics.py              # Error, NEES, ensemble NEES, mission metrics
@@ -288,17 +314,25 @@ expect_anees_in_bounds_min = 0.85
 | `link_timeout`, `nav_sigma_max` | 3 s, 25 m | Contingency thresholds |
 | `gps_outages`, `vo_outages`, `link_losses` | none | Time windows such as `40-280, 400-420` |
 | `gps_glitches`, `gps_glitch_offset` | none, 80 m | Windows in which GPS reports a position offset north |
+| `gps_spoofs`, `gps_spoof_rate` | none, 0.5 m/s | Windows in which GPS walks east |
+| `gyro_stuck`, `gyro_stuck_axis` | none, 2 | A gyro axis freezes at its last reading |
+| `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
+| `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
+| `wind_speed`, `wind_from`, `wind_gust` | 4 m/s, 270°, 0.8 m/s | Mean wind and Gauss-Markov gusts |
+| `filter` | `eskf` | `eskf`, `ieskf` or `ukf` |
+| `drag_aiding`, `spoof_monitor`, `terrain_nav` | 1, 1, 0 | Switch navigation features on or off |
+| `terrain_amplitude` | 0 m | Hilly terrain (0 = flat) |
+| Any `SensorSpec` field | see `sensors.hpp` | For example `vo_delay = 0.25` or `gps_sigma_h = 3` |
 
-Expectations (`expect_*`) are read only by the Python harness: `outcome`, `landing_error_max`, `rmse_max`, `denied_error_max`, `glitch_error_max`, `rth_after_link_loss_max`, `rth_after_vo_loss_max`, `min_battery`, `fence_respected`, `landing_within_3sigma`, and the ensemble check `anees_in_bounds_min`. An unknown `expect_` key fails the test rather than being skipped.
+Expectations (`expect_*`) are read only by the Python harness. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`tools/kestrel_tools/rules.py`](tools/kestrel_tools/rules.py). An unknown `expect_` key fails the test rather than being skipped.
 
 ## Limitations and next steps
 
-- **Simplified vehicle.** The truth model is a point mass with first-order acceleration response and kinematic attitude. It has no rotor dynamics, wind, drag or actuator saturation. The controller isn't tuned for real hardware.
-- **Matched noise models.** The filter is tuned with the same noise parameters the simulator uses. On a real vehicle those have to be identified, and mismatch is the usual cause of an overconfident filter.
-- **Inertial-only overconfidence.** With GPS and VO both gone, ensemble NEES is outside its 95 % band about 12 % of the time, almost always above it (88 % inside over 20 seeds), compared with 92–99 % for the aided scenarios. The likely cause is linearization error as errors grow; it is measured and reported, not hidden.
-- **Spoofing.** The innovation gate catches sudden GPS jumps. A slow, consistent spoof inside the gate would be accepted; that needs cross-checks against VO or a dedicated integrity monitor.
-- **VO is a velocity model, not a pipeline.** There is no camera or feature tracking. VO is simulated as body-frame velocity with white noise plus a slowly varying bias.
-- **Next steps:** ROS 2 nodes around the core library; software-in-the-loop with PX4 and Gazebo; a VO scale-factor state; multi-vehicle search with shared maps.
+- **Simplified vehicle.** The truth model is a point mass with first-order acceleration response, kinematic attitude, linear rotor drag and a speed cap. It has no rotor dynamics or actuator saturation, and the controller isn't tuned for real hardware.
+- **Matched noise models.** The filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. On a real vehicle those have to be identified, and mismatch is the usual cause of an overconfident filter.
+- **Terrain fixes are not independent.** The terrain particle filter moves with the navigation filter's velocity, so its fixes are correlated with the filter. They are inflated 3×, and that scenario's consistency is held to a lower bar (75–85 % inside depending on seed count). A tightly coupled design would avoid this.
+- **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
+- **VO is a velocity model, not a pipeline.** There is no camera or feature tracking. VO is simulated as delayed, scaled body-frame velocity with white noise plus a slowly varying bias.
 
 ## License
 

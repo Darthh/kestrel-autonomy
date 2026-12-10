@@ -1,0 +1,247 @@
+#include "kestrel/nav.hpp"
+
+namespace kestrel {
+
+using namespace idx;
+
+const char* toString(Sensor sensor) {
+  switch (sensor) {
+    case Sensor::Gps: return "gps";
+    case Sensor::Baro: return "baro";
+    case Sensor::Mag: return "mag";
+    case Sensor::Vo: return "vo";
+    case Sensor::Drag: return "drag";
+    case Sensor::PositionFix: return "fix";
+  }
+  return "unknown";
+}
+
+Measurement gpsMeasurement(const Vec3& position, double sigma_h, double sigma_v) {
+  Measurement m;
+  m.sensor = Sensor::Gps;
+  m.z = position;
+  m.R = MeasMat::Zero(3, 3);
+  m.R.diagonal() << sq(sigma_h), sq(sigma_h), sq(sigma_v);
+  return m;
+}
+
+Measurement baroMeasurement(double altitude, double sigma) {
+  Measurement m;
+  m.sensor = Sensor::Baro;
+  m.z = MeasVec::Constant(1, altitude);
+  m.R = MeasMat::Constant(1, 1, sq(sigma));
+  return m;
+}
+
+Measurement magMeasurement(double yaw, double sigma) {
+  Measurement m;
+  m.sensor = Sensor::Mag;
+  m.z = MeasVec::Constant(1, yaw);
+  m.R = MeasMat::Constant(1, 1, sq(sigma));
+  return m;
+}
+
+Measurement voMeasurement(const Vec3& v_body, double sigma, int delay_steps) {
+  Measurement m;
+  m.sensor = Sensor::Vo;
+  m.z = v_body;
+  m.R = MeasMat::Identity(3, 3) * sq(sigma);
+  m.delay_steps = delay_steps;
+  return m;
+}
+
+Measurement dragMeasurement(const Vec2& accel_xy, double sigma) {
+  Measurement m;
+  m.sensor = Sensor::Drag;
+  m.z = accel_xy;
+  m.R = MeasMat::Identity(2, 2) * sq(sigma);
+  return m;
+}
+
+Measurement positionFixMeasurement(const Vec2& north_east, const Mat2& cov) {
+  Measurement m;
+  m.sensor = Sensor::PositionFix;
+  m.z = north_east;
+  m.R = cov;
+  return m;
+}
+
+namespace nav {
+
+void propagate(NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
+  const Vec3 a_world = x.q.toRotationMatrix() * (accel - x.ba) + gravityNed();
+  x.p += x.v * dt + 0.5 * a_world * dt * dt;
+  x.v += a_world * dt;
+  x.q = (x.q * expQuat((gyro - x.bg) * dt)).normalized();
+  x.bvo *= std::exp(-dt / params.vo_bias_tau);
+}
+
+Transition transition(const NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
+  const Mat3 R = x.q.toRotationMatrix();
+  Transition t;
+  t.dt = dt;
+  t.phi = std::exp(-dt / params.vo_bias_tau);
+  t.Fvth = -R * skew(accel - x.ba) * dt;
+  t.Fvba = -R * dt;
+  t.Fthth = expRot((gyro - x.bg) * dt).transpose();
+  return t;
+}
+
+void applyTransitionRows(const Transition& t, MatN& M) {
+  // Every row block reads the original rows it depends on, so copy the ones that change first.
+  const Eigen::Matrix<double, 3, kNavDim> v_rows = M.middleRows<3>(V);
+  const Eigen::Matrix<double, 3, kNavDim> th_rows = M.middleRows<3>(TH);
+  M.middleRows<3>(P) += t.dt * v_rows;
+  M.middleRows<3>(V) += t.Fvth * th_rows + t.Fvba * M.middleRows<3>(BA);
+  M.middleRows<3>(TH) = t.Fthth * th_rows - t.dt * M.middleRows<3>(BG);
+  M.middleRows<3>(BVO) *= t.phi;
+}
+
+void propagateCovariance(const Transition& t, MatN& cov, const VecN& q) {
+  applyTransitionRows(t, cov);  // F P
+  cov.transposeInPlace();       // (F P)' = P F'
+  applyTransitionRows(t, cov);  // F P F'
+  cov.diagonal() += q;
+}
+
+MatN denseTransition(const Transition& t) {
+  MatN F = MatN::Identity();
+  F.block<3, 3>(P, V) = Mat3::Identity() * t.dt;
+  F.block<3, 3>(V, TH) = t.Fvth;
+  F.block<3, 3>(V, BA) = t.Fvba;
+  F.block<3, 3>(TH, TH) = t.Fthth;
+  F.block<3, 3>(TH, BG) = -Mat3::Identity() * t.dt;
+  F.block<3, 3>(BVO, BVO) = Mat3::Identity() * t.phi;
+  return F;
+}
+
+VecN processNoise(double dt, const FilterParams& params) {
+  const double phi = std::exp(-dt / params.vo_bias_tau);
+  VecN q = VecN::Zero();
+  q.segment<3>(V).setConstant(sq(params.accel_noise * dt));
+  q.segment<3>(TH) = (Vec3::Constant(sq(params.gyro_noise * dt)) + params.gyro_extra_noise.cwiseAbs2() * dt).eval();
+  q.segment<3>(BA).setConstant(sq(params.accel_bias_rw) * dt);
+  q.segment<3>(BG).setConstant(sq(params.gyro_bias_rw) * dt);
+  q.segment<3>(BVO).setConstant(sq(params.vo_bias_sigma) * (1.0 - phi * phi));
+  q(SC) = sq(params.scale_rw) * dt;
+  q.segment<2>(W).setConstant(sq(params.wind_rw) * dt);
+  return q;
+}
+
+namespace {
+
+Vec3 airVelocityBody(const NavState& x) {
+  const Vec3 wind(x.wind.x(), x.wind.y(), 0.0);
+  return x.q.toRotationMatrix().transpose() * (x.v - wind);
+}
+
+}  // namespace
+
+MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params) {
+  switch (sensor) {
+    case Sensor::Gps: return x.p;
+    case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
+    case Sensor::Mag: return MeasVec::Constant(1, yawOf(x.q.toRotationMatrix()));
+    case Sensor::Vo: return x.scale * (x.q.toRotationMatrix().transpose() * x.v) + x.bvo;
+    case Sensor::Drag: return x.ba.head<2>() - params.drag_k * airVelocityBody(x).head<2>();
+    case Sensor::PositionFix: return x.p.head<2>();
+  }
+  return MeasVec();
+}
+
+MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params) {
+  const Mat3 Rt = x.q.toRotationMatrix().transpose();
+  MeasJac H;
+  switch (sensor) {
+    case Sensor::Gps:
+      H = MeasJac::Zero(3, kNavDim);
+      H.block(0, P, 3, 3).setIdentity();
+      break;
+    case Sensor::Baro:
+      H = MeasJac::Zero(1, kNavDim);
+      H(0, P + 2) = -1.0;
+      break;
+    case Sensor::Mag: {
+      // Central differences: the analytic ZYX form is easy to get wrong and this runs at 10 Hz.
+      constexpr double h = 1e-6;
+      const Mat3 R = Rt.transpose();
+      H = MeasJac::Zero(1, kNavDim);
+      for (int i = 0; i < 3; ++i) {
+        const Vec3 d = Vec3::Unit(i) * h;
+        H(0, TH + i) = wrapPi(yawOf(R * expRot(d)) - yawOf(R * expRot(-d))) / (2.0 * h);
+      }
+      break;
+    }
+    case Sensor::Vo: {
+      const Vec3 vb = Rt * x.v;
+      H = MeasJac::Zero(3, kNavDim);
+      H.block(0, V, 3, 3) = x.scale * Rt;
+      H.block(0, TH, 3, 3) = x.scale * skew(vb);  // d(R'v)/dtheta for R_true = R Exp(theta)
+      H.block(0, BVO, 3, 3).setIdentity();
+      H.col(SC) = vb;
+      break;
+    }
+    case Sensor::Drag: {
+      const Vec3 air = airVelocityBody(x);
+      H = MeasJac::Zero(2, kNavDim);
+      H.block(0, V, 2, 3) = -params.drag_k * Rt.topRows<2>();
+      H.block(0, TH, 2, 3) = -params.drag_k * skew(air).topRows<2>();
+      H.block(0, BA, 2, 2).setIdentity();
+      H.block(0, W, 2, 2) = params.drag_k * Rt.topLeftCorner<2, 2>();
+      break;
+    }
+    case Sensor::PositionFix:
+      H = MeasJac::Zero(2, kNavDim);
+      H.block(0, P, 2, 2).setIdentity();
+      break;
+  }
+  return H;
+}
+
+MeasVec residual(Sensor sensor, const MeasVec& z, const MeasVec& h) {
+  MeasVec r = z - h;
+  if (sensor == Sensor::Mag) r(0) = wrapPi(r(0));
+  return r;
+}
+
+double gate(int dim) {
+  switch (dim) {
+    case 1: return 10.83;
+    case 2: return 13.82;
+    default: return 16.27;
+  }
+}
+
+NavState boxPlus(const NavState& x, const VecN& dx) {
+  NavState out = x;
+  out.p += dx.segment<3>(P);
+  out.v += dx.segment<3>(V);
+  out.q = (x.q * expQuat(dx.segment<3>(TH))).normalized();
+  out.ba += dx.segment<3>(BA);
+  out.bg += dx.segment<3>(BG);
+  out.bvo += dx.segment<3>(BVO);
+  out.scale += dx(SC);
+  out.wind += dx.segment<2>(W);
+  return out;
+}
+
+VecN boxMinus(const NavState& a, const NavState& b) {
+  VecN d;
+  d.segment<3>(P) = a.p - b.p;
+  d.segment<3>(V) = a.v - b.v;
+  d.segment<3>(TH) = logRot(b.q.toRotationMatrix().transpose() * a.q.toRotationMatrix());
+  d.segment<3>(BA) = a.ba - b.ba;
+  d.segment<3>(BG) = a.bg - b.bg;
+  d.segment<3>(BVO) = a.bvo - b.bvo;
+  d(SC) = a.scale - b.scale;
+  d.segment<2>(W) = a.wind - b.wind;
+  return d;
+}
+
+double yawSigma(const NavState& x, const MatN& cov) {
+  const MeasJac H = jacobian(Sensor::Mag, x, FilterParams{});
+  return std::sqrt((H * cov * H.transpose())(0, 0));
+}
+
+}  // namespace nav
+}  // namespace kestrel

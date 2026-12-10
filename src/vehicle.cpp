@@ -5,13 +5,14 @@
 namespace kestrel {
 namespace {
 
-constexpr double kAccelLag = 0.25;              // s
+constexpr double kAccelLag = 0.25;               // s
 constexpr double kYawRate = 45.0 * kPi / 180.0;  // rad/s
-constexpr double kHeadingSpeed = 2.0;           // m/s before yaw follows the velocity
+constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the velocity
+constexpr double kMaxSpeed = 25.0;               // m/s, horizontal
 
-// Body axes from the specific force (thrust is along -z body) and a yaw angle.
-Mat3 attitudeFrom(const Vec3& specific_force, double yaw) {
-  const Vec3 zb = -specific_force.normalized();
+// Body axes from the thrust direction (thrust acts along -z body) and a yaw angle.
+Mat3 attitudeFrom(const Vec3& thrust, double yaw) {
+  const Vec3 zb = -thrust.normalized();
   const Vec3 heading(std::cos(yaw), std::sin(yaw), 0.0);
   const Vec3 yb = zb.cross(heading).normalized();
   Mat3 R;
@@ -23,15 +24,25 @@ Mat3 attitudeFrom(const Vec3& specific_force, double yaw) {
 
 }  // namespace
 
-Vehicle::Vehicle(const SensorSpec& spec, Rng& rng) : spec_(spec), rng_(rng) {
+Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng)
+    : spec_(spec), wind_(wind), terrain_(terrain), rng_(rng) {
   x_.ba = rng_.normal3(spec_.accel_bias0);
   x_.bg = rng_.normal3(spec_.gyro_bias0);
   x_.bvo = rng_.normal3(spec_.vo_bias_sigma);
+  x_.vo_scale = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+  const double toward = (wind_.from_deg + 180.0) * kPi / 180.0;
+  mean_wind_ = Vec3(wind_.speed * std::cos(toward), wind_.speed * std::sin(toward), 0.0);
+  x_.wind = mean_wind_;
 }
 
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   x_.a += (accel_cmd - x_.a) * std::min(1.0, dt / kAccelLag);
   if (on_ground_ && x_.a.z() >= 0.0) x_.a.setZero();  // cannot push into the ground
+
+  const double gust_phi = std::exp(-dt / wind_.gust_tau);
+  const double gust_kick = wind_.gust * std::sqrt(1.0 - gust_phi * gust_phi);
+  gust_ = gust_phi * gust_ + Vec2(rng_.normal(gust_kick), rng_.normal(gust_kick));
+  x_.wind = mean_wind_ + Vec3(gust_.x(), gust_.y(), 0.0);
 
   const Vec3 v_h(x_.v.x(), x_.v.y(), 0.0);
   if (v_h.norm() > kHeadingSpeed) {
@@ -40,14 +51,22 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   }
 
   const Mat3 R0 = x_.q.toRotationMatrix();
-  const Mat3 R1 = attitudeFrom(x_.a - gravityNed(), yaw_);
+  Vec3 drag = Vec3::Zero();  // per unit mass, world frame
+  if (!on_ground_) {
+    const Vec3 air_body = R0.transpose() * (x_.v - x_.wind);
+    drag = -spec_.drag_k * (R0 * Vec3(air_body.x(), air_body.y(), 0.0));
+  }
+  const Mat3 R1 = attitudeFrom(x_.a - gravityNed() - drag, yaw_);
   const Vec3 v0 = x_.v;
 
   x_.p += x_.v * dt + 0.5 * x_.a * dt * dt;
   x_.v += x_.a * dt;
+  const double speed_h = std::hypot(x_.v.x(), x_.v.y());
+  if (speed_h > kMaxSpeed) x_.v.head<2>() *= kMaxSpeed / speed_h;  // drag-limited top speed
   x_.q = Quat(R1);
-  if (x_.p.z() >= 0.0) {  // touchdown or still on the pad
-    x_.p.z() = 0.0;
+  const double ground_z = -terrain_.height(x_.p.x(), x_.p.y());
+  if (x_.p.z() >= ground_z) {  // touchdown, or still on the ground
+    x_.p.z() = ground_z;
     x_.v.setZero();
     x_.a.setZero();
     on_ground_ = true;
@@ -70,18 +89,19 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
 }
 
 Vec3 Vehicle::gpsPosition() {
-  return x_.p + Vec3(rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_h),
-                     rng_.normal(spec_.gps_sigma_v));
+  return x_.p + Vec3(rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_v));
 }
 
 double Vehicle::baroAltitude() { return -x_.p.z() + rng_.normal(spec_.baro_sigma); }
 
-double Vehicle::magYaw() {
-  return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_.normal(spec_.mag_sigma));
-}
+double Vehicle::magYaw() { return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_.normal(spec_.mag_sigma)); }
 
 Vec3 Vehicle::voVelocity() {
-  return x_.q.toRotationMatrix().transpose() * x_.v + x_.bvo + rng_.normal3(spec_.vo_sigma);
+  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_.normal3(spec_.vo_sigma);
+}
+
+double Vehicle::laserRange() {
+  return -x_.p.z() - terrain_.height(x_.p.x(), x_.p.y()) + rng_.normal(spec_.range_sigma);
 }
 
 }  // namespace kestrel

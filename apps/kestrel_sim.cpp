@@ -88,7 +88,8 @@ int main(int argc, char** argv) {
     for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
 
     std::ofstream summary = openOut(out_dir / "summary.json");
-    summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"seed\": " << seed
+    summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
+            << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
             << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
             << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
             << ",\n  \"waypoints\": [";
@@ -97,7 +98,7 @@ int main(int argc, char** argv) {
     }
     summary << "]\n}\n";
 
-    std::cout << scenario.name << " seed=" << seed << " outcome=" << result.outcome << " t=" << result.end_time
+    std::cout << scenario.name << " seed=" << seed << " filter=" << result.filter << " outcome=" << result.outcome << " t=" << result.end_time
               << "s\n";
     return 0;
   } catch (const std::exception& e) {

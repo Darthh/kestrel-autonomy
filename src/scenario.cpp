@@ -3,6 +3,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace kestrel {
 namespace {
@@ -35,21 +36,39 @@ void require(bool ok, const std::string& message) {
   if (!ok) throw std::runtime_error("invalid scenario: " + message);
 }
 
+using SensorField = double SensorSpec::*;
+const std::pair<const char*, SensorField> kSensorKeys[] = {
+    {"accel_noise", &SensorSpec::accel_noise},     {"gyro_noise", &SensorSpec::gyro_noise},
+    {"accel_bias0", &SensorSpec::accel_bias0},     {"gyro_bias0", &SensorSpec::gyro_bias0},
+    {"accel_bias_rw", &SensorSpec::accel_bias_rw}, {"gyro_bias_rw", &SensorSpec::gyro_bias_rw},
+    {"gps_sigma_h", &SensorSpec::gps_sigma_h},     {"gps_sigma_v", &SensorSpec::gps_sigma_v},
+    {"baro_sigma", &SensorSpec::baro_sigma},       {"mag_sigma", &SensorSpec::mag_sigma},
+    {"vo_sigma", &SensorSpec::vo_sigma},           {"vo_bias_sigma", &SensorSpec::vo_bias_sigma},
+    {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
+    {"vo_delay", &SensorSpec::vo_delay},           {"drag_k", &SensorSpec::drag_k},
+    {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
+};
+
 }  // namespace
 
-bool inAny(const std::vector<Window>& windows, double t) {
+bool inAny(const std::vector<Window>& windows, double t) { return windowStart(windows, t) >= 0.0; }
+
+double windowStart(const std::vector<Window>& windows, double t) {
   for (const auto& w : windows) {
-    if (w.contains(t)) return true;
+    if (w.contains(t)) return w.start;
   }
-  return false;
+  return -1.0;
 }
 
 Scenario Scenario::fromConfig(const Config& c) {
-  static const std::set<std::string> known = {
-      "name", "seed", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
-      "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2",
-      "battery_reserve", "battery_critical", "link_timeout", "nav_sigma_max", "gps_outages",
-      "vo_outages", "link_losses", "gps_glitches", "gps_glitch_offset", "description"};
+  std::set<std::string> known = {
+      "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
+      "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
+      "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
+      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
+      "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
+      "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance"};
+  for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
     if (!known.count(key)) throw std::runtime_error("unknown scenario key '" + key + "'");
@@ -74,11 +93,31 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.battery_critical = c.number("battery_critical", s.battery_critical);
   s.link_timeout = c.number("link_timeout", s.link_timeout);
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
+
+  for (const auto& [key, field] : kSensorKeys) s.sensors.*field = c.number(key, s.sensors.*field);
+  s.wind.speed = c.number("wind_speed", s.wind.speed);
+  s.wind.from_deg = c.number("wind_from", s.wind.from_deg);
+  s.wind.gust = c.number("wind_gust", s.wind.gust);
+  s.filter = c.text("filter", s.filter);
+  s.drag_aiding = c.number("drag_aiding", 1.0) != 0.0;
+  s.spoof_monitor = c.number("spoof_monitor", 1.0) != 0.0;
+  s.terrain_nav = c.number("terrain_nav", 0.0) != 0.0;
+  s.terrain_amplitude = c.number("terrain_amplitude", s.terrain_amplitude);
+
   s.gps_outages = parseWindows(c, "gps_outages");
   s.vo_outages = parseWindows(c, "vo_outages");
   s.link_losses = parseWindows(c, "link_losses");
   s.gps_glitches = parseWindows(c, "gps_glitches");
   s.gps_glitch_offset = c.number("gps_glitch_offset", s.gps_glitch_offset);
+  s.gps_spoofs = parseWindows(c, "gps_spoofs");
+  s.gps_spoof_rate = c.number("gps_spoof_rate", s.gps_spoof_rate);
+  s.gyro_stuck = parseWindows(c, "gyro_stuck");
+  s.gyro_stuck_axis = static_cast<int>(c.number("gyro_stuck_axis", s.gyro_stuck_axis));
+  s.baro_frozen = parseWindows(c, "baro_frozen");
+  s.baro_biases = parseWindows(c, "baro_biases");
+  s.baro_bias = c.number("baro_bias", s.baro_bias);
+  s.mag_disturbances = parseWindows(c, "mag_disturbances");
+  s.mag_disturbance = c.number("mag_disturbance", s.mag_disturbance);
 
   require(s.duration > 0.0 && s.duration <= 3600.0, "duration must be in (0, 3600] s");
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
@@ -89,6 +128,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.battery_critical < s.battery_reserve, "battery_critical must be below battery_reserve");
   require(s.link_timeout > 0.0, "link_timeout must be positive");
   require(s.nav_sigma_max > 0.0, "nav_sigma_max must be positive");
+  require(s.filter == "eskf" || s.filter == "ieskf" || s.filter == "ukf", "filter must be eskf, ieskf or ukf");
+  require(s.gyro_stuck_axis >= 0 && s.gyro_stuck_axis <= 2, "gyro_stuck_axis must be 0, 1 or 2");
+  require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
+  require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
+  require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
   return s;
 }
 

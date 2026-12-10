@@ -19,6 +19,16 @@ RULES = {
     "min_battery": ("Lowest battery level (%)", "min_battery", "min"),
     "fence_respected": ("Furthest true distance from home (m)", "max_range", "fence"),
     "landing_within_3sigma": ("Landing error within 3-sigma", "landing_error", "3sigma"),
+    "max_error_max": ("Worst horizontal error (m)", "max_err", "max"),
+    "rmse_all_max": ("Horizontal RMSE, whole flight (m)", "rmse_h", "max"),
+    "rmse_all_min": ("Horizontal RMSE, attack had an effect (m)", "rmse_h", "min"),
+    "max_error_min": ("Worst horizontal error, attack had an effect (m)", "max_err", "min"),
+    "vertical_error_max": ("Worst vertical error (m)", "max_err_v", "max"),
+    "yaw_error_max_deg": ("Worst yaw error (deg)", "yaw_max_err_deg", "max"),
+    "wind_error_max": ("Wind estimate RMS error (m/s)", "wind_rmse", "max"),
+    "spoof_detected_within": ("Spoofing detected after it started (s)", "spoof_detect_delay", "max"),
+    "imu_fault_within": ("IMU fault detected after it started (s)", "imu_fault_delay", "max"),
+    "events": ("Events that must occur", "event_kinds", "contains"),
 }
 
 # Checks on all seeds of a scenario together.
@@ -56,6 +66,10 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
         actual = m[metric]
         if kind == "equals":
             passed, limit = actual == raw, raw
+        elif kind == "contains":
+            wanted = [w.strip() for w in raw.split(",") if w.strip()]
+            missing = [w for w in wanted if w not in actual]
+            passed, limit, actual = not missing, raw, ("missing " + ", ".join(missing)) if missing else "all present"
         elif kind == "fence":
             passed, limit = actual is not None and actual < m["fence_radius"], f"< {m['fence_radius']:g}"
         elif kind == "3sigma":

@@ -28,10 +28,13 @@ endif()
 add_library(kestrel
   src/bt.cpp
   src/config.cpp
-  src/eskf.cpp
+  src/integrity.cpp
   src/mission.cpp
+  src/nav.cpp
+  src/nav_filter.cpp
   src/scenario.cpp
   src/simulation.cpp
+  src/terrain.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
@@ -61,8 +64,10 @@ if(KESTREL_BUILD_TESTS)
   add_executable(kestrel_tests
     tests/test_bt.cpp
     tests/test_config.cpp
-    tests/test_eskf.cpp
-    tests/test_simulation.cpp)
+    tests/test_integrity.cpp
+    tests/test_nav.cpp
+    tests/test_simulation.cpp
+    tests/test_terrain.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)

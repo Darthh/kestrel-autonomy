@@ -33,7 +33,8 @@ def test_run_meets_its_expectations(scenario, seed, suite):
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_filter_is_consistent_across_seeds(scenario, suite):
     checks = rules.evaluate_ensemble([suite[(scenario, s)] for s in SEEDS])
-    assert checks, f"{scenario}.cfg has no ensemble expectation"
+    if not checks:
+        pytest.skip(f"{scenario}.cfg declares no consistency expectation (the filter is fed lies on purpose)")
     failed = [str(c) for c in checks if not c.passed]
     assert not failed, "\n".join(failed)
 

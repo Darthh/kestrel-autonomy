@@ -1,0 +1,182 @@
+#include <gtest/gtest.h>
+
+#include <Eigen/Eigenvalues>
+#include <stdexcept>
+#include <string>
+
+#include "kestrel/nav_filter.hpp"
+#include "kestrel/rng.hpp"
+
+using namespace kestrel;
+
+namespace {
+
+MatN isotropic(double sigma) { return MatN::Identity() * sigma * sigma; }
+
+// Start-up uncertainty of the simulator's filters.
+MatN realistic() {
+  VecN sd;
+  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15,
+      0.02, 5.0, 5.0;
+  return sd.cwiseAbs2().asDiagonal();
+}
+
+NavState movingState() {
+  NavState x;
+  x.p = Vec3(10.0, -5.0, -30.0);
+  x.v = Vec3(8.0, 3.0, -0.5);
+  x.q = expQuat(Vec3(0.1, -0.2, 0.7));
+  x.bvo = Vec3(0.05, -0.02, 0.01);
+  x.ba = Vec3(0.02, -0.01, 0.03);
+  x.scale = 1.03;
+  x.wind = Vec2(-2.0, 3.0);
+  return x;
+}
+
+double maxStateDifference(const NavState& a, const NavState& b) { return nav::boxMinus(a, b).cwiseAbs().maxCoeff(); }
+
+class AllFilters : public ::testing::TestWithParam<const char*> {};
+
+}  // namespace
+
+TEST_P(AllFilters, NoiseFreeImuAtRestKeepsTheStateFixed) {
+  auto f = makeFilter(GetParam(), FilterParams{}, NavState{}, realistic());
+  for (int i = 0; i < 1000; ++i) f->predict(-gravityNed(), Vec3::Zero(), 0.005);  // 5 s level and still
+  // The UKF's mean legitimately moves a little: it carries the second-order effect of attitude
+  // and gyro-bias uncertainty on how gravity is removed. The linearised filters do not.
+  const double tolerance = std::string(GetParam()) == "ukf" ? 0.05 : 1e-9;
+  EXPECT_LT(f->state().p.norm(), tolerance);
+  EXPECT_LT(f->state().v.norm(), tolerance);
+}
+
+TEST_P(AllFilters, GateRejectsAGpsOutlier) {
+  auto f = makeFilter(GetParam(), FilterParams{}, NavState{}, isotropic(1.0));
+  EXPECT_FALSE(f->update(gpsMeasurement(Vec3(80.0, 0.0, 0.0), 1.5, 3.0)));
+  EXPECT_GT(f->lastNis(), nav::gate(3));
+  EXPECT_EQ(f->state().p, Vec3::Zero());
+}
+
+TEST_P(AllFilters, MagnetometerCorrectsYaw) {
+  NavState x;
+  x.q = expQuat(Vec3(0.0, 0.0, 0.2));
+  auto f = makeFilter(GetParam(), FilterParams{}, x, isotropic(0.3));
+  for (int i = 0; i < 20; ++i) f->update(magMeasurement(0.0, 0.03));
+  EXPECT_NEAR(yawOf(f->state().q.toRotationMatrix()), 0.0, 0.01);
+}
+
+TEST_P(AllFilters, DelayedUpdateEqualsFusingItOnTime) {
+  // Filter a gets a VO measurement 10 IMU steps late; filter b gets it on time. Both also
+  // get an on-time barometer reading in between, which a has to replay.
+  auto a = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.2));
+  auto b = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.2));
+  Rng rng(5);
+  const Vec3 vo_z = Vec3(nav::predict(Sensor::Vo, movingState(), FilterParams{})) + Vec3(0.1, -0.1, 0.05);
+  const Measurement vo = voMeasurement(vo_z, 0.1, 0);
+  Measurement late = vo;
+  late.delay_steps = 10;
+  for (int i = 1; i <= 50; ++i) {
+    const Vec3 accel = Vec3(0.3, -0.2, -9.8) + rng.normal3(0.05);
+    const Vec3 gyro = rng.normal3(0.02);
+    a->predict(accel, gyro, 0.005);
+    b->predict(accel, gyro, 0.005);
+    if (i == 30) b->update(vo);
+    if (i == 35) {
+      a->update(baroMeasurement(30.2, 0.4));
+      b->update(baroMeasurement(30.2, 0.4));
+    }
+    if (i == 40) ASSERT_TRUE(a->update(late));
+  }
+  EXPECT_LT(maxStateDifference(a->state(), b->state()), 1e-9);
+  EXPECT_LT((a->cov() - b->cov()).cwiseAbs().maxCoeff(), 1e-9);
+}
+
+TEST_P(AllFilters, CovarianceStaysSymmetricPositiveDefinite) {
+  Rng rng(3);
+  auto f = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.5));
+  for (int i = 0; i < 2000; ++i) {
+    f->predict(Vec3(0.3, -0.1, -9.7) + rng.normal3(0.05), rng.normal3(0.01), 0.005);
+    if (i % 40 == 0) f->update(gpsMeasurement(f->state().p + rng.normal3(1.5), 1.5, 3.0));
+    if (i % 10 == 0) f->update(voMeasurement(nav::predict(Sensor::Vo, f->state(), f->params()) + rng.normal3(0.1), 0.1, 0));
+    if (i % 10 == 5) f->update(dragMeasurement(Vec2(nav::predict(Sensor::Drag, f->state(), f->params())) + Vec2(rng.normal(0.05), rng.normal(0.05)), 0.08));
+    if (i % 20 == 0) f->update(magMeasurement(yawOf(f->state().q.toRotationMatrix()) + rng.normal(0.03), 0.03));
+  }
+  const MatN& P = f->cov();
+  EXPECT_LT((P - P.transpose()).cwiseAbs().maxCoeff(), 1e-12);
+  const Eigen::SelfAdjointEigenSolver<MatN> eig(P);
+  EXPECT_GT(eig.eigenvalues().minCoeff(), 0.0);
+}
+
+INSTANTIATE_TEST_SUITE_P(Filters, AllFilters, ::testing::Values("eskf", "ieskf", "ukf"));
+
+TEST(Eskf, GpsUpdateMatchesTheScalarKalmanGain) {
+  Eskf f(FilterParams{}, NavState{}, isotropic(2.0));
+  ASSERT_TRUE(f.update(gpsMeasurement(Vec3(1.0, -1.0, 0.5), 1.0, 1.0)));
+  // Prior variance 4, measurement variance 1: gain 0.8 on each uncorrelated axis.
+  EXPECT_NEAR(f.state().p.x(), 0.8, 1e-9);
+  EXPECT_NEAR(f.state().p.y(), -0.8, 1e-9);
+  EXPECT_NEAR(f.state().p.z(), 0.4, 1e-9);
+  EXPECT_NEAR(f.cov()(0, 0), 0.8, 1e-9);
+}
+
+TEST(Ukf, MatchesTheKalmanFilterOnALinearMeasurement) {
+  Rng rng(11);
+  MatN P0 = isotropic(0.3);
+  for (int i = 0; i < 6; ++i) P0(i, (i + 3) % 6) = P0((i + 3) % 6, i) = 0.02;  // some correlation
+  Eskf eskf(FilterParams{}, movingState(), P0);
+  Ukf ukf(FilterParams{}, movingState(), P0);
+  const Measurement gps = gpsMeasurement(movingState().p + Vec3(0.4, -0.3, 0.2), 1.0, 1.5);
+  ASSERT_TRUE(eskf.update(gps));
+  ASSERT_TRUE(ukf.update(gps));
+  EXPECT_LT(maxStateDifference(eskf.state(), ukf.state()), 1e-9);
+  EXPECT_LT((eskf.cov() - ukf.cov()).cwiseAbs().maxCoeff(), 1e-9);
+}
+
+TEST(NavModel, SparseCovariancePropagationMatchesDense) {
+  Rng rng(2);
+  MatN A;
+  for (int r = 0; r < kNavDim; ++r)
+    for (int c = 0; c < kNavDim; ++c) A(r, c) = rng.normal();
+  const MatN P = A * A.transpose() + MatN::Identity();
+  const Transition t = nav::transition(movingState(), Vec3(0.4, -0.3, -9.5), Vec3(0.1, -0.05, 0.3), 0.005, FilterParams{});
+  const VecN q = nav::processNoise(0.005, FilterParams{});
+  MatN sparse = P;
+  nav::propagateCovariance(t, sparse, q);
+  const MatN F = nav::denseTransition(t);
+  MatN dense = F * P * F.transpose();
+  dense.diagonal() += q;
+  EXPECT_LT((sparse - dense).cwiseAbs().maxCoeff(), 1e-9);
+}
+
+TEST(NavModel, JacobiansMatchFiniteDifferences) {
+  const NavState x = movingState();
+  const FilterParams params;
+  for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix}) {
+    const MeasJac H = nav::jacobian(sensor, x, params);
+    constexpr double h = 1e-6;
+    for (int i = 0; i < kNavDim; ++i) {
+      const VecN d = VecN::Unit(i) * h;
+      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params),
+                                            nav::predict(sensor, nav::boxPlus(x, -d), params)) / (2.0 * h);
+      EXPECT_LT((numeric - H.col(i)).norm(), 1e-5) << toString(sensor) << " column " << i;
+    }
+  }
+}
+
+TEST(NavModel, BoxMinusInvertsBoxPlus) {
+  VecN d;
+  for (int i = 0; i < kNavDim; ++i) d(i) = 0.01 * (i + 1) * (i % 2 ? -1.0 : 1.0);
+  EXPECT_LT((nav::boxMinus(nav::boxPlus(movingState(), d), movingState()) - d).cwiseAbs().maxCoeff(), 1e-12);
+}
+
+TEST(NavFilter, RejectsMeasurementsOlderThanItsHistory) {
+  FilterParams params;
+  params.history = 8;
+  Eskf f(params, NavState{}, isotropic(0.5));
+  for (int i = 0; i < 20; ++i) f.predict(-gravityNed(), Vec3::Zero(), 0.005);
+  EXPECT_FALSE(f.update(voMeasurement(Vec3::Zero(), 0.1, 9)));
+  EXPECT_TRUE(f.update(voMeasurement(Vec3::Zero(), 0.1, 8)));
+}
+
+TEST(NavFilter, FactoryRejectsUnknownFilters) {
+  EXPECT_THROW(makeFilter("kalman", FilterParams{}, NavState{}, isotropic(1.0)), std::invalid_argument);
+}

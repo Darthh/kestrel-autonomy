@@ -1,0 +1,58 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "kestrel/nav.hpp"
+#include "kestrel/rng.hpp"
+
+namespace kestrel {
+
+// Smooth procedural terrain: a sum of plane waves with random directions and wavelengths
+// between 90 and 420 m. Heights are in metres up, and 0 at the home pad.
+class Terrain {
+ public:
+  Terrain() = default;  // flat
+  Terrain(double amplitude, std::uint64_t seed);
+  double height(double north, double east) const;
+  double amplitude() const { return amplitude_; }
+
+ private:
+  struct Wave {
+    double kn = 0.0, ke = 0.0, phase = 0.0, amp = 0.0;
+  };
+  std::array<Wave, 8> waves_{};
+  double amplitude_ = 0.0;
+  double offset_ = 0.0;
+};
+
+// Terrain-aided navigation: a particle filter over horizontal position. Particles move with
+// the navigation filter's velocity and are weighted by how well the terrain height under
+// them matches altitude minus laser range. With GPS gone it bounds horizontal drift over
+// terrain with enough relief.
+class TerrainNav {
+ public:
+  TerrainNav(const Terrain& terrain, int particles, std::uint64_t seed);
+  void start(const Vec2& north_east, const Mat2& cov);
+  void stop() { active_ = false; }
+  bool active() const { return active_; }
+
+  void predict(const Vec2& displacement, double sigma);
+  void update(double measured_terrain_height, double sigma);
+
+  Vec2 mean() const;
+  Mat2 covariance() const;
+  // Unimodal and tight enough to hand to the navigation filter as a position fix.
+  bool converged(double max_sigma = 12.0) const;
+
+ private:
+  const Terrain& terrain_;
+  Rng rng_;
+  std::vector<Vec2> particles_;
+  std::vector<double> weights_;
+  std::vector<Vec2> scratch_;
+  bool active_ = false;
+};
+
+}  // namespace kestrel

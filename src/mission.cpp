@@ -63,10 +63,13 @@ Mission::Mission(const Scenario& scenario) : s_(scenario) {
   using bt::Status;
   const Vec3 above_home(home_.x(), home_.y(), z);
 
-  auto battery_critical = std::make_unique<Condition>("BatteryCritical", [this] {
-    if (!emergency_ && airborne_ && in_.battery < s_.battery_critical) {
+  auto emergency_required = std::make_unique<Condition>("EmergencyRequired", [this] {
+    if (!emergency_ && airborne_ && !in_.imu_ok) {
       emergency_ = true;
-      log("emergency", "battery " + fmt(in_.battery) + "%");
+      log("emergency", "imu_fault: a gyro or accelerometer axis is stuck");
+    } else if (!emergency_ && airborne_ && in_.battery < s_.battery_critical) {
+      emergency_ = true;
+      log("emergency", "battery_critical: " + fmt(in_.battery) + "%");
     }
     return emergency_;
   });
@@ -101,7 +104,7 @@ Mission::Mission(const Scenario& scenario) : s_(scenario) {
   root_ = bt::composite<bt::Fallback>(
       "Root",
       bt::composite<bt::Sequence>(
-          "EmergencyLand", std::move(battery_critical),
+          "EmergencyLand", std::move(emergency_required),
           std::make_unique<Action>("LandInPlace", [this](bool e) { return land(in_.nav.p, e); })),
       bt::composite<bt::Sequence>(
           "ReturnToHome", std::make_unique<Condition>("RthRequired", [this] { return rthRequired(); }),
@@ -139,7 +142,7 @@ Vec3 Mission::accelCommand(const NavState& nav) const {
   Vec3 v_des = kPosGain * (guidance_.target - nav.p);
   limitHorizontal(v_des, s_.cruise_speed);
   if (guidance_.mode == GuidanceMode::Land) {
-    v_des.z() = -nav.p.z() > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
+    v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
   v_des.z() = std::clamp(v_des.z(), -kClimbRate, kLandFast);
   Vec3 a = kVelGain * (v_des - nav.v);
@@ -195,7 +198,7 @@ bool Mission::reached(const Vec3& target, double tolerance) const {
 }
 
 bool Mission::landedFor(double seconds) {
-  const bool still = -in_.nav.p.z() < 0.5 && std::abs(in_.nav.v.z()) < 0.3;
+  const bool still = in_.height_agl < 0.6 && std::abs(in_.nav.v.z()) < 0.3;
   if (!still) {
     still_since_ = -1.0;
     return false;

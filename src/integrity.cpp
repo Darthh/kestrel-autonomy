@@ -1,0 +1,48 @@
+#include "kestrel/integrity.hpp"
+
+#include <algorithm>
+
+namespace kestrel {
+
+namespace {
+constexpr double kReferenceMargin = 2.0;
+}  // namespace
+
+bool SpoofMonitor::update(const Vec2& gps_ne, double gps_sigma, const Vec2& reference_ne, const Mat2& reference_cov) {
+  const Vec2 d = gps_ne - reference_ne;
+  // Integrity margin: the reference's stated covariance is doubled, because a GPS-free
+  // solution is occasionally overconfident in the tail and a false alarm costs GPS for the rest of the flight.
+  const Mat2 S = kReferenceMargin * reference_cov + Mat2::Identity() * sq(gps_sigma);
+  const double q = d.dot(S.inverse() * d);
+  s_ = std::max(0.0, s_ + q - k_);
+  if (s_ > h_) alarmed_ = true;
+  return alarmed_;
+}
+
+bool SensorHealth::record(bool passed_gate) {
+  window_[next_] = !passed_gate;
+  next_ = (next_ + 1) % kWindow;
+  count_ = std::min(count_ + 1, kWindow);
+  const int rejects = static_cast<int>(std::count(window_.begin(), window_.begin() + static_cast<long>(count_), true));
+  const bool was = healthy_;
+  if (healthy_ && rejects >= max_rejects_) healthy_ = false;
+  // Re-admit only after a full window of passing innovations.
+  if (!healthy_ && count_ == kWindow && rejects == 0) healthy_ = true;
+  return healthy_ != was;
+}
+
+bool StuckDetector::update(const Vec3& reading) {
+  stuck_ = false;
+  for (int i = 0; i < 3; ++i) {
+    const auto axis = static_cast<std::size_t>(i);
+    repeats_[axis] = reading(i) == last_(i) ? repeats_[axis] + 1 : 0;
+    if (!stuck_ && repeats_[axis] + 1 >= samples_) {  // the same value `samples` readings in a row
+      stuck_ = true;
+      axis_ = i;
+    }
+  }
+  last_ = reading;
+  return stuck_;
+}
+
+}  // namespace kestrel

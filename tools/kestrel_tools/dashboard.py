@@ -103,7 +103,8 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
         "expected": config.get("expect_outcome", ""),
         "passed": sum(s["passed"] for s in per_seed),
         "total": len(runs),
-        "ensemble_passed": all(c.passed for c in ensemble_checks),
+        # None: the scenario declares no consistency check (the filter is fed lies on purpose).
+        "ensemble_passed": all(c.passed for c in ensemble_checks) if ensemble_checks else None,
         "checks": checks,
         "per_seed": per_seed,
         "fence_radius": float(runs[0].summary["fence_radius"]),
@@ -143,8 +144,9 @@ def _overview(scenarios: list[dict], by_name: dict[str, list[runner.Run]]) -> di
     return {
         "runs_passed": sum(s["passed"] for s in scenarios),
         "runs_total": sum(s["total"] for s in scenarios),
-        "ensemble_passed": sum(s["ensemble_passed"] for s in scenarios),
-        "anees_mean": float(np.mean([s["ensemble"]["mean"] for s in scenarios])),
+        "ensemble_checked": sum(s["ensemble_passed"] is not None for s in scenarios),
+        "ensemble_passed": sum(s["ensemble_passed"] is True for s in scenarios),
+        "anees_mean": float(np.mean([s["ensemble"]["mean"] for s in scenarios if s["ensemble_passed"] is not None])),
         "worst_denied_error": worst("gps_denied_survey", "max_err_denied"),
         "denied_seconds": sum(b - a for a, b in denied),
         "worst_link_reaction": worst("link_loss", "rth_after_link_loss"),
@@ -189,7 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
 
     for s in data["scenarios"]:
-        print(f"{s['name']:20s} {s['passed']:3d}/{s['total']} runs pass, ensemble NEES {'ok' if s['ensemble_passed'] else 'FAIL'}")
+        nees = {True: "ok", False: "FAIL", None: "not checked"}[s["ensemble_passed"]]
+        print(f"{s['name']:22s} {s['passed']:3d}/{s['total']} runs pass, ensemble NEES {nees}")
     o = data["overview"]
     print(f"{o['runs_passed']}/{o['runs_total']} runs pass; dashboard written to {args.out / 'index.html'}")
     return 0

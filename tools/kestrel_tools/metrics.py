@@ -82,6 +82,13 @@ def compute(run: Run) -> dict:
     for start, end in windows(run.config, "gps_glitches"):
         in_glitch |= (t >= start) & (t < end)
 
+    airborne = -run.col("pz") > 2.0
+    wind_err = np.hypot(run.col("wn") - run.col("twn"), run.col("we") - run.col("twe"))[airborne] if "wn" in run.telemetry else np.array([])
+    spoof_detected = first_event(run, "gps_spoof_detected")
+    spoof_windows = windows(run.config, "gps_spoofs")
+    imu_fault = first_event(run, "imu_fault")
+    gyro_windows = windows(run.config, "gyro_stuck")
+
     rth = first_event(run, "rth")
     rth_time = rth["t"] if rth else None
     link_lost = first_event(run, "link_lost")
@@ -95,6 +102,12 @@ def compute(run: Run) -> dict:
         "max_err": _max(err),
         "max_err_denied": _max(err[~gps]),
         "max_err_glitch": _max(err[in_glitch]),
+        "max_err_v": _max(np.abs(run.col("ez") - run.col("pz"))),
+        "yaw_max_err_deg": _max(np.abs(yaw_err)),
+        "wind_rmse": _rms(wind_err[-600:]),  # last 60 s airborne, after the estimate has settled
+        "spoof_detect_delay": spoof_detected["t"] - spoof_windows[0][0] if spoof_detected and spoof_windows else None,
+        "imu_fault_delay": imu_fault["t"] - gyro_windows[0][0] if imu_fault and gyro_windows else None,
+        "event_kinds": sorted({e["kind"] for e in run.events}),
         "max_sigma_h": _max(sigma),
         "nees_mean": float(np.mean(nees)),
         "nees_in_bounds": float(np.mean((nees > lo) & (nees < hi))),

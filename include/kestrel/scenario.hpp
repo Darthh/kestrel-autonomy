@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/sensors.hpp"
+#include "kestrel/vehicle.hpp"
 
 namespace kestrel {
 
@@ -15,6 +17,8 @@ struct Window {
 };
 
 bool inAny(const std::vector<Window>& windows, double t);
+// Start of the window containing t, or a negative number if none does.
+double windowStart(const std::vector<Window>& windows, double t);
 
 // Everything a run needs besides the random seed. Distances in metres, NED,
 // relative to the home pad at the origin.
@@ -36,11 +40,32 @@ struct Scenario {
   double link_timeout = 3.0;    // s without a C2 heartbeat
   double nav_sigma_max = 25.0;  // m, horizontal 1-sigma before navigation counts as degraded
 
+  // Navigation
+  SensorSpec sensors;                     // every field overridable by name
+  WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust
+  std::string filter = "eskf";            // eskf | ieskf | ukf
+  bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
+  bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
+  bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
+  double terrain_amplitude = 0.0;         // m; 0 = flat ground
+
+  // Sensor outages and attacks
   std::vector<Window> gps_outages;
   std::vector<Window> vo_outages;
   std::vector<Window> link_losses;
   std::vector<Window> gps_glitches;  // GPS reports a position offset north by gps_glitch_offset
   double gps_glitch_offset = 80.0;
+  std::vector<Window> gps_spoofs;    // GPS position walks east at gps_spoof_rate
+  double gps_spoof_rate = 0.5;       // m/s
+
+  // Sensor faults
+  std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading
+  int gyro_stuck_axis = 2;
+  std::vector<Window> baro_frozen;  // barometer repeats its last reading
+  std::vector<Window> baro_biases;  // barometer reads baro_bias too high
+  double baro_bias = 15.0;
+  std::vector<Window> mag_disturbances;  // magnetometer yaw offset by mag_disturbance
+  double mag_disturbance = 0.35;
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
   // `expect_` are test expectations for the Python harness and are ignored here.

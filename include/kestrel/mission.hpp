@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "kestrel/bt.hpp"
-#include "kestrel/eskf.hpp"
+#include "kestrel/nav.hpp"
 #include "kestrel/scenario.hpp"
 
 namespace kestrel {
@@ -31,6 +31,8 @@ struct MissionInputs {
   Mat3 pos_cov = Mat3::Identity();
   bool link_ok = true;
   double battery = 100.0;  // %
+  bool imu_ok = true;      // false once the IMU fault detector trips
+  double height_agl = 0.0;  // m, smoothed laser altimeter (height above the ground below)
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -38,7 +40,7 @@ struct MissionInputs {
 // into an acceleration command.
 //
 //   Root (reactive fallback)
-//   |- EmergencyLand: BatteryCritical -> LandInPlace
+//   |- EmergencyLand: EmergencyRequired (critical battery or IMU fault) -> LandInPlace
 //   |- ReturnToHome:  RthRequired -> FlyHome -> Land
 //   `- Mission:       Takeoff -> Survey -> FlyHome -> Land
 //
@@ -51,7 +53,7 @@ class Mission {
   Mission& operator=(const Mission&) = delete;
 
   void tick(const MissionInputs& in);  // 10 Hz
-  Vec3 accelCommand(const NavState& nav) const;
+  Vec3 accelCommand(const NavState& nav) const;  // uses the latest height above ground for landing
 
   bool finished() const { return finished_; }
   const std::string& outcome() const { return outcome_; }  // completed | rth:<reason> | emergency_land
