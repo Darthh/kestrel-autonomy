@@ -105,10 +105,12 @@ def main():
         print(f"{label}: {n} samples, displacement RMS {pos:.2f} m (max {worst:.2f}), velocity RMS {vel:.2f} m/s")
     print(f"climb {climb:.1f} m; EKF2 fused EV velocity: {c.ev_vel_fused}")
     assert climb > 10.0, "the vehicle did not take off"
-    # Bounds with margin over measured runs (about 1.0-1.3 m and 0.2-0.5 m/s RMS): Kestrel's bridge
+    # Bounds with margin over measured runs (about 1.0-1.3 m and 0.2-0.55 m/s RMS): Kestrel's bridge
     # fuses GPS position only, with no GPS velocity or barometer, so the takeoff climb shows.
+    # Displacement is a fair test only while the two estimators are independent (phase 1); once
+    # EKF2 fuses Kestrel's velocity its local position can shift, so phase 2 checks velocity.
+    assert report[1][1] < 2.0, "Kestrel's displacement disagrees with PX4's"
     for phase in (1, 2):
-        assert report[phase][1] < 2.0, f"phase {phase}: Kestrel's displacement disagrees with PX4's"
         assert report[phase][3] < 0.75, f"phase {phase}: Kestrel's velocity disagrees with PX4's"
     assert c.ev_vel_fused, "EKF2 never fused Kestrel's velocity"
     print("PX4 SITL check passed")
