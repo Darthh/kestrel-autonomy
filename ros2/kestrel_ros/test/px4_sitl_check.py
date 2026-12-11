@@ -66,8 +66,14 @@ def main():
         while time.time() < end:
             rclpy.spin_once(node, timeout_sec=0.05)
 
-    spin(20)  # PX4's estimator converges; the bridge starts publishing
-    assert c.kestrel_msgs > 100, f"bridge published only {c.kestrel_msgs} estimates"
+    # PX4's estimator converges and starts publishing its attitude, which the bridge aligns from;
+    # how long that takes varies, so wait for the bridge rather than a fixed time.
+    waited = 0
+    while c.kestrel_msgs <= 100 and waited < 120:
+        spin(5)
+        waited += 5
+    assert c.kestrel_msgs > 100, f"bridge published only {c.kestrel_msgs} estimates in {waited} s"
+    spin(10)  # let the aligned filter settle on the ground
     for name, value in [("EKF2_EV_CTRL", "0"), ("EKF2_EV_DELAY", "0"), ("MIS_TAKEOFF_ALT", "15"), ("COM_RC_IN_MODE", "4"),
                         ("NAV_RCL_ACT", "0"), ("NAV_DLL_ACT", "0"), ("COM_DISARM_PRFLT", "-1")]:
         px4("param", "set", name, value)
