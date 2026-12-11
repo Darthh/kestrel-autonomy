@@ -1,0 +1,67 @@
+name: PX4 SITL
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: px4-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PX4_TAG: v1.15.4
+  AGENT_TAG: v2.4.3
+
+jobs:
+  sitl:
+    name: Kestrel's PX4 bridge flying PX4's SIH simulator
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build tools and PX4 dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq sudo git python3-pip python3-dev ninja-build cmake g++ zip rsync astyle \
+            python3-colcon-common-extensions libxml2-utils > /dev/null
+          pip3 install --break-system-packages --quiet empy==3.3.4 jinja2 pyyaml numpy kconfiglib jsonschema \
+            future pyros-genmsg packaging toml pyserial lxml
+
+      - uses: actions/cache@v6
+        id: px4-cache
+        with:
+          path: /px4
+          key: px4-sitl-${{ env.PX4_TAG }}-v1
+
+      - name: Build PX4 SITL
+        if: steps.px4-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$PX4_TAG" --recurse-submodules --shallow-submodules https://github.com/PX4/PX4-Autopilot.git /px4
+          cd /px4 && git config --global --add safe.directory '*' && make px4_sitl_default
+
+      - name: Build the XRCE-DDS agent
+        run: |
+          git clone --depth 1 --branch "$AGENT_TAG" https://github.com/eProsima/Micro-XRCE-DDS-Agent.git /agent
+          cmake -S /agent -B /agent/build -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build /agent/build --parallel 4 > /dev/null
+          cmake --install /agent/build > /dev/null && ldconfig
+
+      - name: Build px4_msgs and Kestrel's bridge
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          git clone --depth 1 --branch release/1.15 https://github.com/PX4/px4_msgs.git ros2/px4_msgs
+          colcon build --base-paths ros2 --packages-select px4_msgs --cmake-args -DCMAKE_BUILD_TYPE=Release > /dev/null
+          source install/setup.bash
+          colcon build --base-paths ros2 --packages-select kestrel_ros --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+
+      - name: Fly PX4 SIH with the bridge
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          bash ros2/kestrel_ros/test/px4_sitl.sh /px4 install
