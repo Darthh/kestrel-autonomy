@@ -92,7 +92,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DKESTREL_COVERAGE=ON
           cmake --build build --parallel
       - name: Run C++ and Python tests
-        env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1" }
+        env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1", KESTREL_SIM: "${{ github.workspace }}/build/debug/kestrel_sim" }
         run: |
           ctest --test-dir build --output-on-failure
           pip install -r requirements.txt gcovr

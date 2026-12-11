@@ -13,7 +13,9 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
   constexpr double kCommit = 0.5, kStep = 0.1, kMaxBrakeTime = 12.0;
   const double three_sigma = 3.0 * sigma_h;
   Vec3 p = nav.p, v = nav.v;
-  for (double tau = kStep; tau <= kCommit + kMaxBrakeTime; tau += kStep) {
+  const int steps = static_cast<int>(std::lround((kCommit + kMaxBrakeTime) / kStep));
+  for (int k = 1; k <= steps; ++k) {
+    const double tau = k * kStep;
     Vec3 a = accel;
     if (tau > kCommit) {
       const double speed = v.head<2>().norm();
