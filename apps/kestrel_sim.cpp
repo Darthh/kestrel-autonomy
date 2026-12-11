@@ -3,6 +3,7 @@
 //   kestrel_sim scenarios/link_loss.cfg --seed 7 --out runs/link_loss/7 --set link_timeout=5
 
 #include <cstdint>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -78,6 +79,7 @@ int main(int argc, char** argv) {
     for (const auto& o : overrides) config.set(o);
     if (!seed_given) seed = static_cast<std::uint64_t>(config.number("seed", 1.0));
     const Scenario scenario = Scenario::fromConfig(config);
+    if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 
     fs::create_directories(out_dir);
     std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
@@ -92,7 +94,23 @@ int main(int argc, char** argv) {
             << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
             << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
             << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
-            << ",\n  \"waypoints\": [";
+            << ",\n  \"airframe\": " << jsonString(scenario.airframe) << ",\n  \"safety_overrides\": " << result.safety_overrides
+            << ",\n  \"no_fly_zones\": [";
+    for (std::size_t i = 0; i < scenario.no_fly_zones.size(); ++i) {
+      const Zone& z = scenario.no_fly_zones[i];
+      summary << (i ? ", " : "") << "[" << z.center.x() << ", " << z.center.y() << ", " << z.radius << ", " << z.active_from << "]";
+    }
+    summary << "],\n  \"sar_targets\": [";
+    for (std::size_t i = 0; i < result.sar_targets.size(); ++i) {
+      summary << (i ? ", " : "") << "[" << result.sar_targets[i].x() << ", " << result.sar_targets[i].y() << "]";
+    }
+    summary << "],\n  \"sar_tracks\": [";
+    for (std::size_t i = 0; i < result.sar_tracks.size(); ++i) {
+      const Track& tr = result.sar_tracks[i];
+      summary << (i ? ", " : "") << "[" << tr.x.x() << ", " << tr.x.y() << ", " << std::sqrt(tr.P.trace()) << ", "
+              << tr.confirmed_at << "]";
+    }
+    summary << "],\n  \"waypoints\": [";
     for (std::size_t i = 0; i < result.waypoints.size(); ++i) {
       summary << (i ? ", " : "") << "[" << result.waypoints[i].x() << ", " << result.waypoints[i].y() << "]";
     }

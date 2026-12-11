@@ -95,6 +95,24 @@ The Joseph form keeps $P$ symmetric and positive definite under rounding; a unit
 
 The map is a sum of eight plane waves (90–420 m wavelengths), 0 at home. 400 particles over horizontal position move with the filter's velocity, with spread proportional to distance flown, and are weighted by $\exp(-\tfrac12 (h(p_i) - (\hat a - r))^2/\sigma^2)$, where $\hat a$ is estimated altitude and $r$ the laser range. Systematic resampling runs when the effective sample size drops below half. Updates only happen above 10 m and faster than 3 m/s: a single height fits a whole contour line, so a hovering vehicle learns nothing. Once the cloud is tighter than 12 m, its mean is fused at 1 Hz with covariance $3\Sigma + 4\,I$.
 
+## Path planning and runtime assurance
+
+No-fly zones are circles that can appear at a set time. Each leg the mission flies is checked against the zones active now, with a margin of 10 m + 3σ of horizontal position uncertainty. A blocked leg is planned with A* on an 8-connected 10 m grid around the zones, and the grid path is shortened by line-of-sight shortcutting. The route is re-planned whenever the number of active zones changes; survey waypoints inside a zone are skipped.
+
+The safety monitor is deliberately ignorant of the mission. Each control step it simulates following the command for 0.5 s and then braking at 4 m/s² to a stop. If any point of that path comes within 3σ + 2 m of the fence, 3σ + 5 m of a zone (counting zones that will be active by then), or below 8 m above the ground outside of take-off and landing, it substitutes the braking command. Its margins are tighter than the mission's (fence buffer 15 m, zone margin 10 m), so the tree acts first and the monitor only catches what the tree missed. If it has held the vehicle for 15 s, the tree returns home with reason `safety_blocked`.
+
+## VTOL
+
+The quad-plane hovers like the multirotor and flies legs longer than 150 m as a wing. It transitions by accelerating to 85 % of wing speed. In wing flight the truth model points the nose along the velocity, keeps the specific force in the body x-z plane (a coordinated turn) and limits lateral acceleration to 35° of bank and speed to above stall. Guidance is L1-style: $a_{lat} = 2V^2\sin\eta / L_1$, with the hardest turn when the target is behind. It back-transitions 160 m from the landing point. Wing flight draws about a third of hover power. Rotor-drag aiding is switched off in wing flight because the drag model does not apply.
+
+## Multi-drone search (CBBA)
+
+Lanes are survey rows. An agent's score for a path is $\sum_k R\,\lambda^{t_k}$, with $t_k$ the absolute time lane $k$ would be finished ($R = 1000$, $\lambda = 0.995$/s). It repeatedly adds the lane and insertion point with the largest marginal score, provided that score beats the current holder's bid by 5 %. Each round it first re-scores the lanes it already holds from its current path, so a claim always says when the lane will really be done. Messages carry each agent's own claims only. On receipt, a higher bid wins, and a claim the sender no longer makes is cleared. If an agent loses a lane in its bundle, it releases that lane and everything after it. An agent silent for 10 s has its unfinished lanes cleared.
+
+## Search-and-rescue perception
+
+Detections come from the true geometry (cone check, detection probability, bearing noise, false alarms) and are geolocated by intersecting the ray $R_{est}\,b$ from the estimated position with flat ground. Covariance: $P_{xy} + s s^\top P_{zz} + r^2(\bar\sigma^2_\theta + \sigma^2_b)\,I$, with $s$ the ray slope and $r$ the range. The tracker gates at $\chi^2_2$ 99 % and assigns greedily by Mahalanobis distance. Tracks drift at 0.05 m²/s since the previous frame, and a track's covariance never falls below the navigation part of the latest detection's covariance, which all nearby detections share. Tracks closer than the gate merge, unless they were ever updated in the same frame.
+
 ## Consistency
 
 For a consistent filter, the position NEES $e^\top P_{pp}^{-1} e$ is chi-square with 3 degrees of freedom. One run's NEES samples are strongly correlated in time, so checking the fraction of a single run inside a bound is a weak test, and it fails for good filters. Kestrel uses the ensemble form: average NEES over $N$ seeds at each timestep. Then $N \cdot \overline{\text{NEES}}$ is chi-square with $3N$ degrees of freedom, and the two-sided 95 % bounds come from the Wilson-Hilferty approximation. A scenario passes when the average stays inside those bounds for at least 85 % of the run.
@@ -103,7 +121,7 @@ For a consistent filter, the position NEES $e^\top P_{pp}^{-1} e$ is chi-square 
 
 | Check | Condition |
 | --- | --- |
-| Geofence | $\lVert \hat p_{h} \rVert + 3\sigma_h + \frac{\lVert \hat v_h \rVert^2}{2 a_\text{max}} + 5\,\text{m} \ge r_\text{fence}$, with $\sigma_h = \sqrt{P_{xx} + P_{yy}}$ |
+| Geofence | $\lVert \hat p_{h} \rVert + 3\sigma_h + \frac{\lVert \hat v_h \rVert^2}{2 a_\text{max}} + 15\,\text{m} \ge r_\text{fence}$, with $\sigma_h = \sqrt{P_{xx} + P_{yy}}$ |
 | Navigation degraded | $\sigma_h > $ `nav_sigma_max` |
 | Lost link | time since last heartbeat $>$ `link_timeout` |
 | Low battery | battery $<$ reserve $+$ (distance home / cruise speed $+$ altitude / 1 m/s $+$ 15 s) $\times$ cruise drain rate |

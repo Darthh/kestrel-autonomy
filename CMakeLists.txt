@@ -32,8 +32,12 @@ add_library(kestrel
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
+  src/perception.cpp
+  src/planner.cpp
+  src/safety.cpp
   src/scenario.cpp
   src/simulation.cpp
+  src/swarm.cpp
   src/terrain.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
@@ -44,13 +48,15 @@ else()
   target_compile_options(kestrel PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
 endif()
 
-add_executable(kestrel_sim apps/kestrel_sim.cpp)
-target_link_libraries(kestrel_sim PRIVATE kestrel)
-# Single-config generators put the binary at build/kestrel_sim; keep MSVC the same.
-set_target_properties(kestrel_sim PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-  RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
-  RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
+# Single-config generators put binaries in build/; keep MSVC the same.
+foreach(app kestrel_sim kestrel_swarm)
+  add_executable(${app} apps/${app}.cpp)
+  target_link_libraries(${app} PRIVATE kestrel)
+  set_target_properties(${app} PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
+endforeach()
 
 if(KESTREL_BUILD_TESTS)
   FetchContent_Declare(googletest
@@ -66,7 +72,10 @@ if(KESTREL_BUILD_TESTS)
     tests/test_config.cpp
     tests/test_integrity.cpp
     tests/test_nav.cpp
+    tests/test_perception.cpp
+    tests/test_planner.cpp
     tests/test_simulation.cpp
+    tests/test_swarm.cpp
     tests/test_terrain.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")

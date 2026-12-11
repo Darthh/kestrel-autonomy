@@ -17,21 +17,31 @@ SCENARIO_DIR = ROOT / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
 
 
-def find_sim() -> Path:
-    """The simulator binary: $KESTREL_SIM, else build/kestrel_sim[.exe]."""
-    if env := os.environ.get("KESTREL_SIM"):
-        return Path(env)
-    for name in ("kestrel_sim", "kestrel_sim.exe"):
-        if (ROOT / "build" / name).exists():
-            return ROOT / "build" / name
+def find_sim(binary: str = "kestrel_sim") -> Path:
+    """A simulator binary: $KESTREL_SIM's folder, else build/. kestrel_swarm sits beside kestrel_sim."""
+    folders = [Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []
+    for folder in folders + [ROOT / "build"]:
+        for name in (binary, binary + ".exe"):
+            if (folder / name).exists():
+                return folder / name
     raise FileNotFoundError(
-        "kestrel_sim not found. Build it with `cmake -B build && cmake --build build --config Release` "
-        "or point KESTREL_SIM at the binary."
+        f"{binary} not found. Build it with `cmake -B build && cmake --build build --config Release` "
+        "or point KESTREL_SIM at kestrel_sim inside the build folder."
     )
 
 
+def _agents(name: str) -> int:
+    return int(float(scenario_config(name).get("agents", "1")))
+
+
 def scenario_names() -> list[str]:
-    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg"))
+    """Single-vehicle scenarios (run with kestrel_sim)."""
+    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg") if _agents(p.stem) == 1)
+
+
+def swarm_names() -> list[str]:
+    """Multi-vehicle scenarios (run with kestrel_swarm)."""
+    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg") if _agents(p.stem) > 1)
 
 
 def scenario_config(name: str) -> dict[str, str]:
@@ -85,13 +95,27 @@ def load_run(directory: Path, scenario: str) -> Run:
 
 def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> Run:
     out = Path(out_root) / scenario / str(seed)
-    cmd = [str(find_sim()), str(SCENARIO_DIR / f"{scenario}.cfg"), "--seed", str(seed), "--out", str(out)]
+    cmd = [str(find_sim("kestrel_sim")), str(SCENARIO_DIR / f"{scenario}.cfg"), "--seed", str(seed), "--out", str(out)]
     for override in overrides:
         cmd += ["--set", override]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"kestrel_sim failed for {scenario} seed {seed}: {proc.stderr.strip()}")
     return load_run(out, scenario)
+
+
+def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> dict:
+    """Runs kestrel_swarm; returns swarm.json plus the scenario's config and seed."""
+    out = Path(out_root) / scenario / str(seed)
+    cmd = [str(find_sim("kestrel_swarm")), str(SCENARIO_DIR / f"{scenario}.cfg"), "--seed", str(seed), "--out", str(out)]
+    for override in overrides:
+        cmd += ["--set", override]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"kestrel_swarm failed for {scenario} seed {seed}: {proc.stderr.strip()}")
+    data = json.loads((out / "swarm.json").read_text(encoding="utf-8"))
+    data.update(config=scenario_config(scenario), seed=seed)
+    return data
 
 
 def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None) -> list[Run]:

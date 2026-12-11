@@ -1,0 +1,138 @@
+#include "kestrel/perception.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <tuple>
+
+namespace kestrel {
+namespace {
+
+constexpr double kGate = 9.21;            // chi-square, 2 dof, 99 %
+constexpr int kConfirmHits = 3;
+constexpr double kTentativeTimeout = 3.0;  // s
+constexpr double kTrackDrift = 0.05;       // m^2/s: detections share navigation error, so never trust a track fully
+
+}  // namespace
+
+std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed) {
+  Rng rng(seed);
+  std::vector<Vec2> out;
+  for (int i = 0; i < count; ++i) {
+    out.emplace_back(area[0] + (area[2] - area[0]) * rng.uniform(), area[1] + (area[3] - area[1]) * rng.uniform());
+  }
+  return out;
+}
+
+SarCamera::SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed)
+    : spec_(spec), targets_(std::move(targets)), rng_(seed) {}
+
+bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out) const {
+  const Vec3 d = est.q.toRotationMatrix() * bearing_body;  // world-frame ray, estimated attitude
+  if (d.z() < 0.1) return false;                           // not looking down enough to hit the ground
+  const double s = -est.p.z() / d.z();                    // flat ground at z = 0
+  if (s <= 0.0) return false;
+  out.position = (est.p + s * d).head<2>();
+  // First-order error propagation: horizontal position, altitude along the ray, and angular
+  // error (attitude + detector) times range.
+  const Vec2 slope = d.head<2>() / d.z();
+  const double range = s * d.norm();
+  const double angle_var = (P(idx::TH, idx::TH) + P(idx::TH + 1, idx::TH + 1) + P(idx::TH + 2, idx::TH + 2)) / 3.0 +
+                           sq(spec_.bearing_sigma);
+  out.common = P.block<2, 2>(idx::P, idx::P) + slope * slope.transpose() * P(idx::P + 2, idx::P + 2);
+  out.cov = out.common + Mat2::Identity() * sq(range) * angle_var;
+  return true;
+}
+
+std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P) {
+  std::vector<Detection> out;
+  const Mat3 Rt = q_true.toRotationMatrix().transpose();
+  const double cos_limit = std::cos(spec_.half_angle);
+  for (const Vec2& target : targets_) {
+    const Vec3 b = (Rt * (Vec3(target.x(), target.y(), 0.0) - p_true)).normalized();
+    if (b.z() < cos_limit || rng_.uniform() > spec_.detect_prob) continue;
+    const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
+    Detection det;
+    if (geolocate(noisy, est, P, det)) out.push_back(det);
+  }
+  // False alarms: a Bernoulli draw per frame is close enough to Poisson at these rates.
+  if (rng_.uniform() < spec_.false_alarms) {
+    const double r = std::tan(spec_.half_angle) * std::sqrt(rng_.uniform());
+    const double a = 2.0 * kPi * rng_.uniform();
+    Detection det;
+    if (geolocate(Vec3(r * std::cos(a), r * std::sin(a), 1.0).normalized(), est, P, det)) out.push_back(det);
+  }
+  return out;
+}
+
+void TargetTracker::update(const std::vector<Detection>& detections, double t) {
+  // Drift since the previous frame (not since each track's last hit, which would compound).
+  for (Track& tr : tracks_) tr.P += Mat2::Identity() * kTrackDrift * std::max(0.0, t - last_t_);
+  last_t_ = t;
+
+  // Global nearest neighbour: take the closest gated pairs first, each used at most once.
+  std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
+  for (std::size_t d = 0; d < detections.size(); ++d) {
+    for (std::size_t k = 0; k < tracks_.size(); ++k) {
+      const Vec2 r = detections[d].position - tracks_[k].x;
+      const double m = r.dot((tracks_[k].P + detections[d].cov).inverse() * r);
+      if (m < kGate) pairs.emplace_back(m, d, k);
+    }
+  }
+  std::sort(pairs.begin(), pairs.end());
+  std::vector<char> det_used(detections.size(), 0), trk_used(tracks_.size(), 0);
+  for (const auto& [m, d, k] : pairs) {
+    if (det_used[d] || trk_used[k]) continue;
+    det_used[d] = trk_used[k] = 1;
+    Track& tr = tracks_[k];
+    const Mat2 K = tr.P * (tr.P + detections[d].cov).inverse();
+    tr.x += K * (detections[d].position - tr.x);
+    tr.P = (Mat2::Identity() - K) * tr.P;
+    if (tr.P.trace() < detections[d].common.trace()) tr.P = detections[d].common;  // shared error does not average out
+    tr.last = t;
+    if (++tr.hits >= kConfirmHits && tr.confirmed_at < 0.0) tr.confirmed_at = t;
+  }
+  for (std::size_t d = 0; d < detections.size(); ++d) {
+    if (!det_used[d]) tracks_.push_back({next_id_++, detections[d].position, detections[d].cov, 1, t, -1.0});
+  }
+  // One target gives at most one detection per frame, so tracks updated in the same frame
+  // are different targets and must never be merged.
+  std::vector<int> seen;
+  for (const Track& tr : tracks_) {
+    if (tr.last == t) seen.push_back(tr.id);
+  }
+  for (std::size_t a = 0; a < seen.size(); ++a) {
+    for (std::size_t b = a + 1; b < seen.size(); ++b) distinct_.insert(std::minmax(seen[a], seen[b]));
+  }
+  tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(),
+                               [t](const Track& tr) { return tr.confirmed_at < 0.0 && t - tr.last > kTentativeTimeout; }),
+                tracks_.end());
+
+  // Merge tracks that cannot be told apart (track splitting: two tracks on one target that
+  // take turns absorbing its detections). The older track survives; positions are averaged
+  // by hit count, since detections share navigation error and are not independent.
+  for (std::size_t i = 0; i < tracks_.size(); ++i) {
+    for (std::size_t j = i + 1; j < tracks_.size();) {
+      Track& a = tracks_[i];
+      const Track& b = tracks_[j];
+      const Vec2 r = a.x - b.x;
+      if (distinct_.count(std::minmax(a.id, b.id)) || r.dot((a.P + b.P).inverse() * r) >= kGate) {
+        ++j;
+        continue;
+      }
+      const double wa = a.hits, wb = b.hits;
+      a.x = (wa * a.x + wb * b.x) / (wa + wb);
+      a.P = (wa * a.P + wb * b.P) / (wa + wb);
+      a.hits += b.hits;
+      a.last = std::max(a.last, b.last);
+      if (b.confirmed_at >= 0.0 && (a.confirmed_at < 0.0 || b.confirmed_at < a.confirmed_at)) a.confirmed_at = b.confirmed_at;
+      if (a.confirmed_at < 0.0 && a.hits >= kConfirmHits) a.confirmed_at = t;
+      tracks_.erase(tracks_.begin() + static_cast<long>(j));
+    }
+  }
+}
+
+int TargetTracker::confirmed() const {
+  return static_cast<int>(std::count_if(tracks_.begin(), tracks_.end(), [](const Track& tr) { return tr.confirmed_at >= 0.0; }));
+}
+
+}  // namespace kestrel

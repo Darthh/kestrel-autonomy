@@ -10,6 +10,8 @@
 
 #include "kestrel/integrity.hpp"
 #include "kestrel/nav_filter.hpp"
+#include "kestrel/perception.hpp"
+#include "kestrel/safety.hpp"
 #include "kestrel/terrain.hpp"
 #include "kestrel/vehicle.hpp"
 
@@ -21,6 +23,7 @@ constexpr double kTickRate = 10.0;         // Hz, behavior tree and telemetry
 constexpr double kTerrainFixRate = 1.0;    // Hz, terrain-matching fixes into the filter
 constexpr std::uint64_t kTerrainSeed = 7;  // the map is the same in every run
 constexpr int kTerrainParticles = 400;
+constexpr double kCameraRate = 5.0;        // Hz
 constexpr double kTerrainMinHeight = 10.0;  // m above ground; matching is unreliable lower down
 constexpr double kTerrainMinSpeed = 3.0;    // m/s; below this the terrain profile carries no information
 constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty of a failed axis
@@ -72,12 +75,13 @@ void writeHeader(std::ostream& out) {
   out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,"
          "pxx,pyy,pzz,pxy,pxz,pyz,syaw,bvo_x,bvo_y,bvo_z,tbvo_x,tbvo_y,tbvo_z,"
          "gps,vo,link,battery,scale,tscale,wn,we,twn,twe,gps_used,spoof,tan_n,tan_e,tan_sigma,"
-         "baro_ok,mag_ok,imu_ok,mode,behavior\n";
+         "baro_ok,mag_ok,imu_ok,safety,wing,mode,behavior\n";
   out << std::fixed << std::setprecision(4);
 }
 
 struct RowExtras {
   bool gps = true, vo = true, link = true, gps_used = true, baro_ok = true, mag_ok = true, imu_ok = true;
+  bool safety = false, wing = false;
   double battery = 100.0, spoof = 0.0;
   Vec2 tan = Vec2::Constant(std::numeric_limits<double>::quiet_NaN());
   double tan_sigma = std::numeric_limits<double>::quiet_NaN();
@@ -103,61 +107,99 @@ void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFil
   out << x.scale << ',' << truth.vo_scale << ',' << x.wind.x() << ',' << x.wind.y() << ',' << truth.wind.x() << ','
       << truth.wind.y() << ',';
   out << e.gps_used << ',' << e.spoof << ',' << e.tan.x() << ',' << e.tan.y() << ',' << e.tan_sigma << ',';
-  out << e.baro_ok << ',' << e.mag_ok << ',' << e.imu_ok << ',';
+  out << e.baro_ok << ',' << e.mag_ok << ',' << e.imu_ok << ',' << e.safety << ',' << e.wing << ',';
   out << toString(mission.guidance().mode) << ',' << mission.activePath() << '\n';
+}
+
+
+SafetyLimits limitsFrom(const Scenario& s) {
+  SafetyLimits limits;
+  limits.fence_radius = s.fence_radius;
+  limits.zones = s.no_fly_zones;
+  return limits;
 }
 
 }  // namespace
 
-RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) {
-  const SensorSpec& spec = s.sensors;
-  Rng rng(seed);
-  const Terrain terrain(s.terrain_amplitude, kTerrainSeed);
-  Vehicle vehicle(spec, s.wind, terrain, rng);
-  const FilterParams params = paramsFrom(spec, s.wind);
+// Everything one simulated vehicle needs; declaration order is construction order.
+struct AgentSim::State {
+  State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
+      : s(scenario), spec(scenario.sensors), rng(seed), terrain(scenario.terrain_amplitude, kTerrainSeed),
+        vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
+        params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
+        safety(limitsFrom(scenario)), csv(telemetry) {
+    // The filters start from a perturbed truth, with a covariance matching the perturbation.
+    VecN sd;
+    sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, Vec3::Constant(spec.accel_bias0),
+        Vec3::Constant(spec.gyro_bias0), Vec3::Constant(spec.vo_bias_sigma), spec.vo_scale_sigma, 5.0, 5.0;
+    NavState x0;
+    x0.p = vehicle.truth().p + Vec3(rng.normal(sd(0)), rng.normal(sd(1)), rng.normal(sd(2)));
+    x0.v = vehicle.truth().v + rng.normal3(sd(3));
+    x0.q = vehicle.truth().q * expQuat(Vec3(rng.normal(sd(6)), rng.normal(sd(7)), rng.normal(sd(8))));
+    MatN P0 = MatN::Zero();
+    P0.diagonal() = sd.cwiseAbs2();
+    nav = makeFilter(s.filter, params, x0, P0);
+    // Independent GPS-free solution: the yardstick the spoofing monitor compares GPS against.
+    if (s.spoof_monitor) reference = makeFilter("eskf", params, x0, P0);
 
-  // The filters start from a perturbed truth, with a covariance matching the perturbation.
-  VecN sd;
-  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, Vec3::Constant(spec.accel_bias0),
-      Vec3::Constant(spec.gyro_bias0), Vec3::Constant(spec.vo_bias_sigma), spec.vo_scale_sigma, 5.0, 5.0;
-  NavState x0;
-  x0.p = vehicle.truth().p + Vec3(rng.normal(sd(0)), rng.normal(sd(1)), rng.normal(sd(2)));
-  x0.v = vehicle.truth().v + rng.normal3(sd(3));
-  x0.q = vehicle.truth().q * expQuat(Vec3(rng.normal(sd(6)), rng.normal(sd(7)), rng.normal(sd(8))));
-  MatN P0 = MatN::Zero();
-  P0.diagonal() = sd.cwiseAbs2();
-  std::unique_ptr<NavFilter> nav = makeFilter(s.filter, params, x0, P0);
-  // Independent GPS-free solution: the yardstick the spoofing monitor compares GPS against.
-  std::unique_ptr<NavFilter> reference = s.spoof_monitor ? makeFilter("eskf", params, x0, P0) : nullptr;
+    dt = 1.0 / spec.imu_rate;
+    gps_every = every(spec.imu_rate, spec.gps_rate);
+    baro_every = every(spec.imu_rate, spec.baro_rate);
+    mag_every = every(spec.imu_rate, spec.mag_rate);
+    vo_every = every(spec.imu_rate, spec.vo_rate);
+    drag_every = every(spec.imu_rate, spec.drag_rate);
+    range_every = every(spec.imu_rate, spec.range_rate);
+    fix_every = every(spec.imu_rate, kTerrainFixRate);
+    control_every = every(spec.imu_rate, kControlRate);
+    tick_every = every(spec.imu_rate, kTickRate);
+    steps = std::lround(s.duration / dt);
+    vo_delay_steps = static_cast<int>(std::lround(spec.vo_delay / dt));
+    battery = s.battery_start;
+    camera_every = every(spec.imu_rate, kCameraRate);
+    if (s.sar_targets > 0) {
+      CameraSpec cam;
+      cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
+      cam.detect_prob = s.detect_prob;
+      cam.false_alarms = s.false_alarm_rate;
+      camera = std::make_unique<SarCamera>(cam, placeTargets(s.sar_targets, s.survey, seed * 31 + 7), seed + 99);
+    }
+    if (csv != nullptr) writeHeader(*csv);
+  }
 
+  bool step();
+
+  Scenario s;
+  SensorSpec spec;
+  Rng rng;
+  Terrain terrain;
+  Vehicle vehicle;
+  FilterParams params;
+  std::unique_ptr<NavFilter> nav;
+  std::unique_ptr<NavFilter> reference;
   SpoofMonitor spoof;
   SensorHealth gps_health, baro_health, mag_health;
   StuckDetector gyro_stuck, accel_stuck;
-  TerrainNav tan(terrain, kTerrainParticles, seed + 17);
-  Mission mission(s);
+  TerrainNav tan;
+  Mission mission;
+  SafetyMonitor safety;
+  std::ostream* csv;
+  std::unique_ptr<SarCamera> camera;
+  TargetTracker tracker;
+  long camera_every = 1;
 
-  RunResult result;
-  result.filter = nav->name();
-  result.waypoints = mission.waypoints();
+  double dt = 0.005;
+  long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, fix_every = 1;
+  long control_every = 1, tick_every = 1, steps = 0;
+  int vo_delay_steps = 0;
+
+  long k = 0;
+  bool over = false;
+  std::string outcome;
   std::vector<Event> events;
-
-  const double dt = 1.0 / spec.imu_rate;
-  const long gps_every = every(spec.imu_rate, spec.gps_rate);
-  const long baro_every = every(spec.imu_rate, spec.baro_rate);
-  const long mag_every = every(spec.imu_rate, spec.mag_rate);
-  const long vo_every = every(spec.imu_rate, spec.vo_rate);
-  const long drag_every = every(spec.imu_rate, spec.drag_rate);
-  const long range_every = every(spec.imu_rate, spec.range_rate);
-  const long fix_every = every(spec.imu_rate, kTerrainFixRate);
-  const long control_every = every(spec.imu_rate, kControlRate);
-  const long tick_every = every(spec.imu_rate, kTickRate);
-  const long steps = std::lround(s.duration / dt);
-  const int vo_delay_steps = static_cast<int>(std::lround(spec.vo_delay / dt));
-
   Vec3 accel_cmd = Vec3::Zero();
-  double battery = s.battery_start;
+  double battery = 100.0;
   Edge gps_edge, vo_edge, link_edge;
-  bool gps_trusted = true, gps_accepting = true, imu_ok = true;
+  bool gps_trusted = true, gps_accepting = true, imu_ok = true, safety_was_active = false;
   int failed_gyro_axis = -1;
   double height_agl = 0.0;  // smoothed laser altimeter
   std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
@@ -168,10 +210,15 @@ RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) 
   double baro_hold = 0.0;
   bool baro_holding = false;
   RowExtras row;
-  if (csv != nullptr) writeHeader(*csv);
+};
 
-  long k = 0;
-  for (; k <= steps; ++k) {
+bool AgentSim::State::step() {
+  if (over) return false;
+  if (k > steps) {
+    over = true;
+    return false;
+  }
+  {
     const double t = static_cast<double>(k) * dt;
     if (k % tick_every == 0) {
       row.gps = !inAny(s.gps_outages, t);
@@ -182,17 +229,36 @@ RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) 
       row.baro_ok = baro_health.healthy();
       row.mag_ok = mag_health.healthy();
       row.imu_ok = imu_ok;
+      row.safety = safety.overriding();
+      row.wing = mission.wingMode();
       row.spoof = spoof.statistic();
       row.tan = tan.active() ? tan.mean() : Vec2::Constant(std::numeric_limits<double>::quiet_NaN());
       row.tan_sigma = tan.active() ? std::sqrt(tan.covariance().trace()) : std::numeric_limits<double>::quiet_NaN();
       gps_edge.update(row.gps, t, "gps_lost", "gps_restored", events);
       vo_edge.update(row.vo, t, "vo_lost", "vo_restored", events);
       link_edge.update(row.link, t, "link_lost", "link_restored", events);
-      mission.tick({t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl});
+      mission.tick({t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
+                    safety.blockedFor(t)});
+      vehicle.setWingMode(mission.wingMode());
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
-      if (mission.finished()) break;
+      if (mission.finished()) {
+        over = true;
+        return false;
+      }
     }
-    if (k % control_every == 0) accel_cmd = mission.accelCommand(nav->state());
+    if (k % control_every == 0) {
+      accel_cmd = mission.accelCommand(nav->state());
+      // The safety monitor's braking backup assumes hover-capable flight, so it guards hover only.
+      if (s.safety_monitor && !mission.wingMode()) {
+        const bool near_ground = !mission.airborne() || mission.guidance().mode == GuidanceMode::Land;
+        accel_cmd = safety.filter(accel_cmd, nav->state(), Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)),
+                                  height_agl, near_ground, t);
+        if (safety.overriding() != safety_was_active) {
+          events.push_back({t, safety.overriding() ? "safety_override" : "safety_released", safety.reason()});
+          safety_was_active = safety.overriding();
+        }
+      }
+    }
 
     ImuSample imu = vehicle.step(accel_cmd, dt);
     if (inAny(s.gyro_stuck, t)) {
@@ -219,7 +285,9 @@ RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) 
     }
     if (failed_gyro_axis >= 0) imu.gyro(failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
     if (!vehicle.onGround()) {
-      const double drain = s.battery_drain_hover + s.battery_drain_speed2 * vehicle.truth().v.squaredNorm();
+      // Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
+      const double drain = vehicle.wingMode() ? 0.35 * s.battery_drain_hover + 0.00005 * vehicle.truth().v.squaredNorm()
+                                              : s.battery_drain_hover + s.battery_drain_speed2 * vehicle.truth().v.squaredNorm();
       battery = std::max(0.0, battery - drain * dt);
     }
     nav->predict(imu.accel, imu.gyro, dt);
@@ -284,13 +352,20 @@ RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) 
       const Vec3 mean_accel = accel_sum / static_cast<double>(std::max(1, accel_count));
       accel_sum.setZero();
       accel_count = 0;
-      if (s.drag_aiding && !vehicle.onGround() && -nav->state().p.z() > 2.0) {
+      if (s.drag_aiding && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0) {
         const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma);
         nav->update(m);
         if (reference) reference->update(m);
       }
     }
     if (n % range_every == 0) height_agl += 0.3 * (vehicle.laserRange() - height_agl);
+    if (camera && n % camera_every == 0 && height_agl > 10.0) {
+      const int before = tracker.confirmed();
+      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
+      if (tracker.confirmed() > before) {
+        events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
+      }
+    }
     if (s.terrain_nav && n % range_every == 0 && height_agl > kTerrainMinHeight) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
       if (!gps_usable && !tan.active()) {
@@ -321,18 +396,54 @@ RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) 
     }
 
     if (!nav->state().p.allFinite() || !nav->cov().allFinite()) {
-      result.outcome = "diverged";
-      break;
+      outcome = "diverged";
+      over = true;
+      return false;
     }
   }
+  ++k;
+  return true;
+}
 
-  result.end_time = static_cast<double>(std::min(k, steps)) * dt;
-  if (result.outcome.empty()) result.outcome = mission.outcome();
-  result.final_position = vehicle.truth().p;
-  result.events = mission.events();
-  result.events.insert(result.events.end(), events.begin(), events.end());
+AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
+    : st_(std::make_unique<State>(scenario, seed, telemetry)) {}
+AgentSim::~AgentSim() = default;
+
+bool AgentSim::step() { return st_->step(); }
+double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }
+bool AgentSim::done() const { return st_->over; }
+Mission& AgentSim::mission() { return st_->mission; }
+const Mission& AgentSim::mission() const { return st_->mission; }
+const NavFilter& AgentSim::navigation() const { return *st_->nav; }
+const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
+double AgentSim::battery() const { return st_->battery; }
+void AgentSim::addEvent(Event e) { st_->events.push_back(std::move(e)); }
+
+RunResult AgentSim::result() const {
+  RunResult result;
+  result.filter = st_->nav->name();
+  result.waypoints = st_->mission.waypoints();
+  result.end_time = static_cast<double>(std::min(st_->k, st_->steps)) * st_->dt;
+  result.outcome = st_->outcome.empty() ? st_->mission.outcome() : st_->outcome;
+  result.final_position = st_->vehicle.truth().p;
+  result.safety_overrides = st_->safety.overrides();
+  if (st_->camera) {
+    result.sar_targets = st_->camera->targets();
+    for (const Track& tr : st_->tracker.tracks()) {
+      if (tr.confirmed_at >= 0.0) result.sar_tracks.push_back(tr);
+    }
+  }
+  result.events = st_->mission.events();
+  result.events.insert(result.events.end(), st_->events.begin(), st_->events.end());
   std::stable_sort(result.events.begin(), result.events.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
   return result;
+}
+
+RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) {
+  AgentSim agent(s, seed, csv);
+  while (agent.step()) {
+  }
+  return agent.result();
 }
 
 }  // namespace kestrel

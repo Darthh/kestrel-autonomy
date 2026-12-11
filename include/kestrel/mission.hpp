@@ -1,11 +1,13 @@
 #pragma once
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "kestrel/bt.hpp"
 #include "kestrel/nav.hpp"
+#include "kestrel/planner.hpp"
 #include "kestrel/scenario.hpp"
 
 namespace kestrel {
@@ -33,6 +35,7 @@ struct MissionInputs {
   double battery = 100.0;  // %
   bool imu_ok = true;      // false once the IMU fault detector trips
   double height_agl = 0.0;  // m, smoothed laser altimeter (height above the ground below)
+  double safety_blocked = 0.0;  // s the runtime safety monitor has been overriding the tree
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -45,7 +48,11 @@ struct MissionInputs {
 //   `- Mission:       Takeoff -> Survey -> FlyHome -> Land
 //
 // RthRequired latches the first reason it sees: geofence, nav_degraded, link_lost,
-// battery_low.
+// safety_blocked, battery_low.
+//
+// Every leg is routed around active no-fly zones (A*, re-planned when a zone appears), and
+// waypoints inside a zone are skipped. A VTOL airframe takes off and lands in hover and flies
+// legs longer than 150 m as a fixed wing, with transitions in between.
 class Mission {
  public:
   explicit Mission(const Scenario& scenario);
@@ -61,6 +68,12 @@ class Mission {
   const Guidance& guidance() const { return guidance_; }
   const std::vector<Event>& events() const { return events_; }
   const std::vector<Vec3>& waypoints() const { return waypoints_; }
+  bool airborne() const { return airborne_; }
+  // Swarm use: replace the remaining survey plan, and say when no more tasks will come.
+  void setWaypoints(std::vector<Vec3> waypoints);
+  void closeSurvey() { survey_closed_ = true; }
+  std::size_t nextWaypoint() const { return next_wp_; }
+  bool wingMode() const { return wing_; }
 
   // Horizontal 1-sigma position uncertainty, m.
   static double horizontalSigma(const Mat3& pos_cov);
@@ -70,6 +83,11 @@ class Mission {
   bool geofenceAtRisk() const;
   double returnCost() const;
   bool reached(const Vec3& target, double tolerance) const;
+  void planRoute(const Vec3& goal);
+  int activeZones() const;
+  double zoneMargin() const;
+  void updateFlightMode();
+  Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
   bt::Status flyTo(const Vec3& target, double tolerance, bool entering);
   bt::Status land(const Vec3& target, bool entering);
@@ -80,6 +98,11 @@ class Mission {
   std::vector<Vec3> waypoints_;
   std::size_t next_wp_ = 0;
   std::unique_ptr<bt::Node> root_;
+  std::vector<Zone> zones_;
+  std::vector<Vec3> route_;  // detour points to the current goal
+  Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  int zones_planned_ = -1;  // active zones when the route was planned
+  bool vtol_ = false, wing_ = false, transitioning_ = false, back_transition_ = false;
 
   MissionInputs in_;
   Guidance guidance_;
@@ -87,6 +110,8 @@ class Mission {
   double still_since_ = -1.0;
   bool airborne_ = false;
   bool survey_done_ = false;
+  bool external_tasks_ = false;  // waypoints come from a task allocator
+  bool survey_closed_ = false;
   bool emergency_ = false;
   std::string rth_reason_;
   bool finished_ = false;

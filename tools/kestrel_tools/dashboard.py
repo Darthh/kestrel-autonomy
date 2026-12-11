@@ -88,7 +88,7 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
     for rule, row in check_rows.items():
         numeric = [a for a in row["actuals"] if isinstance(a, (int, float)) and not isinstance(a, bool)]
         kind = rules.RULES[rule][2]
-        worst = (min(numeric) if kind == "min" else max(numeric)) if numeric else row["actuals"][0]
+        worst = (min(numeric) if kind in ("min", "positive") else max(numeric)) if numeric else row["actuals"][0]
         checks.append({"label": row["label"], "limit": row["limit"], "passed": row["passed"],
                        "total": len(runs), "worst": worst})
     for c in ensemble_checks:

@@ -9,6 +9,20 @@ constexpr double kAccelLag = 0.25;               // s
 constexpr double kYawRate = 45.0 * kPi / 180.0;  // rad/s
 constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the velocity
 constexpr double kMaxSpeed = 25.0;               // m/s, horizontal
+constexpr double kWingMaxLateral = 6.87;         // m/s^2, 35 degrees of bank
+constexpr double kWingStall = 12.0;              // m/s
+
+// Wing flight: nose along the velocity, lift (and so the specific force) in the body x-z
+// plane, which is a coordinated turn with no sideslip.
+Mat3 wingAttitude(const Vec3& velocity, const Vec3& specific_force, double yaw) {
+  const Vec3 xb = velocity.norm() > 1.0 ? Vec3(velocity.normalized()) : Vec3(std::cos(yaw), std::sin(yaw), 0.0);
+  const Vec3 zb = -(specific_force - specific_force.dot(xb) * xb).normalized();
+  Mat3 R;
+  R.col(0) = xb;
+  R.col(1) = zb.cross(xb);
+  R.col(2) = zb;
+  return R;
+}
 
 // Body axes from the thrust direction (thrust acts along -z body) and a yaw angle.
 Mat3 attitudeFrom(const Vec3& thrust, double yaw) {
@@ -24,8 +38,9 @@ Mat3 attitudeFrom(const Vec3& thrust, double yaw) {
 
 }  // namespace
 
-Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng)
+Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
     : spec_(spec), wind_(wind), terrain_(terrain), rng_(rng) {
+  x_.p = Vec3(start.x(), start.y(), -terrain_.height(start.x(), start.y()));
   x_.ba = rng_.normal3(spec_.accel_bias0);
   x_.bg = rng_.normal3(spec_.gyro_bias0);
   x_.bvo = rng_.normal3(spec_.vo_bias_sigma);
@@ -38,6 +53,16 @@ Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& te
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   x_.a += (accel_cmd - x_.a) * std::min(1.0, dt / kAccelLag);
   if (on_ground_ && x_.a.z() >= 0.0) x_.a.setZero();  // cannot push into the ground
+  const double speed = x_.v.head<2>().norm();
+  if (wing_ && speed > 1.0) {
+    // A wing cannot hover or turn harder than its bank limit.
+    const Vec2 dir = x_.v.head<2>() / speed, lat_dir(-dir.y(), dir.x());
+    double along = x_.a.head<2>().dot(dir);
+    const double lat = std::clamp(x_.a.head<2>().dot(lat_dir), -kWingMaxLateral, kWingMaxLateral);
+    along = std::clamp(along, -3.0, 2.5);
+    if (speed < kWingStall && along < 0.0) along = 0.0;
+    x_.a.head<2>() = along * dir + lat * lat_dir;
+  }
 
   const double gust_phi = std::exp(-dt / wind_.gust_tau);
   const double gust_kick = wind_.gust * std::sqrt(1.0 - gust_phi * gust_phi);
@@ -52,11 +77,12 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
 
   const Mat3 R0 = x_.q.toRotationMatrix();
   Vec3 drag = Vec3::Zero();  // per unit mass, world frame
-  if (!on_ground_) {
+  if (!on_ground_ && !wing_) {  // rotor drag; in wing flight thrust balances airframe drag
     const Vec3 air_body = R0.transpose() * (x_.v - x_.wind);
     drag = -spec_.drag_k * (R0 * Vec3(air_body.x(), air_body.y(), 0.0));
   }
-  const Mat3 R1 = attitudeFrom(x_.a - gravityNed() - drag, yaw_);
+  if (wing_) yaw_ = std::atan2(x_.v.y(), x_.v.x());
+  const Mat3 R1 = wing_ ? wingAttitude(x_.v, x_.a - gravityNed(), yaw_) : attitudeFrom(x_.a - gravityNed() - drag, yaw_);
   const Vec3 v0 = x_.v;
 
   x_.p += x_.v * dt + 0.5 * x_.a * dt * dt;

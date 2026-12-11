@@ -1,0 +1,85 @@
+#pragma once
+
+#include <cstdint>
+#include <ostream>
+#include <vector>
+
+#include "kestrel/nav.hpp"
+#include "kestrel/scenario.hpp"
+
+namespace kestrel {
+
+// A survey row. It can be flown in either direction.
+struct Lane {
+  Vec3 a = Vec3::Zero();
+  Vec3 b = Vec3::Zero();
+};
+
+// Lawnmower rows of the scenario's survey rectangle, one lane per row.
+std::vector<Lane> surveyLanes(const Scenario& s);
+
+// Consensus-based bundle algorithm (Choi, Brunet & How, 2009), simplified for a broadcast
+// radio. Each agent greedily adds the lane with the best marginal score, inserted at its
+// best place in the flight path; scores are time-discounted (sum of R * lambda^t, which
+// keeps marginal gains diminishing so the auction converges). It merges its neighbours'
+// broadcasts. An agent is the only authority on its own claims, so
+// no stale second-hand claims circulate; done flags only ever turn on. A higher bid wins a
+// conflict (ties go to the lower id), and losing a lane releases every lane bid after it,
+// because those bids assumed it. Lanes held by an agent that has gone quiet are released
+// after a timeout, which is how a lost vehicle's work is re-auctioned.
+class CbbaAgent {
+ public:
+  struct Message {
+    int from = -1;
+    std::vector<int> winner;
+    std::vector<double> bid;
+    std::vector<char> done;
+  };
+
+  CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle = 4);
+
+  // Bids are R * lambda^(absolute completion time): a bid made later is comparable with an
+  // older one, so a lane changes hands only if the newcomer would really finish it sooner.
+  bool buildBundle(const Vec2& position, double now);  // true if the bundle grew
+  Message message() const;
+  bool receive(const Message& m);  // true if this agent lost a lane it had claimed
+  void markDone(int lane);
+  void forget(int agent);  // agent presumed lost: its unfinished lanes become free
+
+  // Waypoints along the path, each lane entered at the end nearer the previous point.
+  std::vector<Vec3> waypoints(const Vec2& position) const;
+  const std::vector<int>& bundle() const { return bundle_; }  // order the lanes were won
+  const std::vector<int>& path() const { return path_; }      // order they will be flown
+  bool allDone() const;
+  int winner(int lane) const { return winner_[static_cast<std::size_t>(lane)]; }
+  bool done(int lane) const { return done_[static_cast<std::size_t>(lane)] != 0; }
+
+ private:
+  // Time-discounted value of flying `path` from `position`: sum of R * lambda^(finish time).
+  double score(const Vec2& position, const std::vector<int>& path, double now) const;
+  void releaseFrom(std::size_t index);
+
+  int id_;
+  std::vector<Lane> lanes_;
+  double speed_;
+  std::size_t max_bundle_;
+  std::vector<int> winner_;
+  std::vector<double> bid_;
+  std::vector<char> done_;
+  std::vector<int> bundle_;
+  std::vector<int> path_;
+};
+
+struct SwarmResult {
+  int lanes = 0;
+  int lanes_done = 0;
+  int duplicate_lanes = 0;  // lanes flown to completion by more than one agent
+  double end_time = 0.0;
+};
+
+// Flies scenario.agents vehicles in lockstep, each with its full navigation and mission
+// stack, coordinating lanes over a lossy radio (comm_drop, comm_range). Writes swarm.json
+// (tracks, assignments, events) to `out` when it is not null.
+SwarmResult runSwarm(const Scenario& scenario, std::uint64_t seed, std::ostream* out = nullptr);
+
+}  // namespace kestrel

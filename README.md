@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-333333" alt="Python 3.10 or newer">
 </p>
 
-Kestrel is a small autonomy stack for a multirotor surveying an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine and a cascaded controller in a closed loop against a simulated vehicle, its sensors, wind, faults and attacks. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
+Kestrel is a small autonomy stack for a multirotor surveying an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine with path planning and a runtime safety monitor, a VTOL airframe, multi-drone task allocation and search-and-rescue perception, in a closed loop against simulated vehicles, sensors, wind, faults and attacks. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
 
 **Status: simulation study.** Every number on this page comes from a seeded simulator using the sensor models described below, not from flight hardware. A passing test suite shows the software behaves as designed against those models. It does not show how it would fly.
 
@@ -26,6 +26,8 @@ Kestrel is a small autonomy stack for a multirotor surveying an area when GPS ca
 - [Navigation filter](#navigation-filter)
 - [Mission behavior tree](#mission-behavior-tree)
 - [Scenarios and results](#scenarios-and-results)
+- [Multi-drone search](#multi-drone-search)
+- [Search-and-rescue perception](#search-and-rescue-perception)
 - [Dashboard](#dashboard)
 - [Testing](#testing)
 - [Technology and repository map](#technology-and-repository-map)
@@ -56,6 +58,11 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU detector; slow-spoofing CUSUM test against a GPS-free reference filter. |
 | Terrain-aided navigation | Particle filter matching laser-altimeter terrain heights against a map, fused as inflated position fixes when GPS is unavailable. |
 | Mission autonomy | Behavior-tree engine (sequence with memory, reactive fallback, conditions, actions) running a lawnmower survey. |
+| Path planning | A* around circular no-fly zones with line-of-sight shortcutting, an uncertainty-aware margin (10 m + 3σ), and re-planning when a zone appears mid-flight. |
+| Runtime assurance | A simplex-style safety monitor between controller and vehicle: if following the command for 0.5 s and then braking would cross the fence, a no-fly zone or the terrain floor, it brakes instead. |
+| VTOL airframe | Quad-plane model: hover take-off and landing, transition to wing flight, bank-limited L1 guidance, back-transition near home. Surveys 5× the area on one battery. |
+| Multi-drone search | Consensus-based bundle algorithm (CBBA) over a lossy, range-limited radio; lanes of a failed drone are re-auctioned. |
+| Search-and-rescue perception | Nadir camera with misses and false alarms, geolocation through the navigation estimate, and a multi-target tracker (GNN association, M-hit confirmation, track merging). |
 | Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery or IMU failure. |
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults. |
@@ -144,17 +151,20 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 
 | Rule | Behavior |
 | --- | --- |
-| Geofence | Return home when `estimated distance + 3σ + braking distance + 5 m ≥ fence radius`, so the turn happens before the true position could cross. |
+| Geofence | Return home when `estimated distance + 3σ + braking distance + 15 m ≥ fence radius`, so the turn happens before the true position could cross, and before the runtime safety monitor's tighter 2 m margin would need to step in. |
 | Navigation degraded | Return home when horizontal 1-sigma exceeds `nav_sigma_max` (25 m by default). |
 | Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). |
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. |
+| Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
 | IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is. |
 | Latching | The first return-home reason is latched and logged. Later conditions don't change the decision. |
 
 ## Scenarios and results
 
-Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario, 300 closed-loop runs in all (about 23 simulated hours, around 20 seconds of wall time). CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
+Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario: 440 single-vehicle runs (about 39 simulated hours, under 3 minutes of wall time) plus the swarm runs. CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
+
+**Navigation and integrity**
 
 | Scenario | What happens | Outcome (20/20) | Worst case over 20 seeds |
 | --- | --- | --- | --- |
@@ -170,11 +180,44 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 2.0 m |
 | `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
 | `high_wind` | 10 m/s wind with 1.5 m/s gusts | `completed` | Wind estimated to 0.2 m/s RMS from rotor drag |
+
+**Mission autonomy**
+
+| Scenario | What happens | Outcome (20/20) | Worst case over 20 seeds |
+| --- | --- | --- | --- |
 | `link_loss` | C2 link drops and stays down | `rth:link_lost` | Decision 3.0 s after loss (timeout 3 s, 10 Hz loop) |
 | `low_battery` | Starts at 40 % charge | `rth:battery_low` | Turns back early, lands with at least 16.2 % (reserve 12 %) |
-| `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 324.5 m from home: 5.5 m inside the fence |
+| `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 15.4 m inside the fence; the safety monitor never had to act |
+| `no_fly_zone` | Two no-fly zones inside the survey | `completed` | Every leg routed around them; true path never closer than 11.2 m to a zone edge |
+| `no_fly_popup` | A zone appears across the path at t = 120 s | `completed` | Re-planned on the spot; closest approach 11.6 m |
+| `nfz_unplanned` | Planner off, mission flies at a zone | `rth:safety_blocked` | Safety monitor brakes and holds it out (closest 5.5 m), then the tree gives up and goes home |
+| `vtol_survey` | VTOL surveys 1.2 × 1.0 km | `completed` | Transitions, wing survey and hover landing; lands with at least 46 % battery |
+| `multirotor_long_survey` | Same area, multirotor | `rth:battery_low` | Can't cover it on one battery; goes home part-way with 16 % |
+
+**Swarm and perception**
+
+| Scenario | What happens | Result |
+| --- | --- | --- |
+| `swarm_search` | 3 drones, 9 lanes, radio drops 30 % of broadcasts, one drone fails at 150 s | 20/20 seeds cover every lane, 0 lanes flown twice, the failed drone's 2 unfinished lanes re-auctioned every time, coverage done in about 7 minutes |
+| `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
+| `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
 
 Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The highest honest CUSUM reached 8.7 against an alarm threshold of 40.
+
+## Multi-drone search
+
+`kestrel_swarm` flies several full stacks (vehicle, filters, integrity, mission) in lockstep. Survey rows become lanes, and each drone runs a simplified **consensus-based bundle algorithm** (Choi, Brunet & How, 2009):
+
+- **Bidding.** Each drone adds the lane with the best marginal score, inserted at its best place in its flight path. The score is time-discounted, Σ R·λ^(finish time), which keeps marginal gains diminishing so the auction converges.
+- **Time-consistent bids.** Bids use the *absolute* finish time and are re-scored every round. A lane changes hands only if the newcomer would really finish it sooner, by a 5 % margin. Two bugs found by the Monte Carlo runs led here: lanes ping-ponging between drones, and a drone sitting idle behind a stale, optimistic claim.
+- **Consensus.** Each drone broadcasts its own claims once a second over a radio that drops 30 % of messages and has limited range. A drone is the only authority on its own claims, done flags only ever turn on, and losing a lane releases every lane bid after it.
+- **Failure.** A drone silent for 10 s is presumed lost, and its unfinished lanes go back to auction.
+
+## Search-and-rescue perception
+
+A nadir camera (80° cone) sees people with 85 % probability per frame, plus occasional false alarms. Each detection is **geolocated with the navigation estimate**: the ray from the estimated camera pose is intersected with the ground. Its covariance combines position, altitude-along-the-ray and attitude error. Navigation error therefore becomes location error, and the tracker knows by how much.
+
+The tracker associates detections by global nearest neighbour inside a χ² gate and confirms a track after 3 hits. It never lets a track claim more certainty than the shared navigation error allows (detections made around the same time share it). It merges split tracks, but never two tracks that were ever detected in the same frame, because one person gives at most one detection per frame. Each of those rules came from a failure in the Monte Carlo runs.
 
 ## Dashboard
 
@@ -206,12 +249,12 @@ Light and dark themes follow the system setting, with a toggle. The three series
 
 | Layer | What it checks | Where |
 | --- | --- | --- |
-| C++ unit tests (GoogleTest, 41) | Behavior-tree semantics and preemption. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion, covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
+| C++ unit tests (GoogleTest, 59) | Behavior-tree semantics and preemption. A* routes and safety-monitor interventions; CBBA convergence, outbidding, re-auction; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion, covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
 | Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF and UKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](tools/tests) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](tools/tests/test_metrics.py) |
 | CI | Build with warnings on, run both suites, run 140 Monte Carlo flights, deploy the dashboard. | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 
-The scenario suite uses 5 seeds by default to keep CI quick. Set `KESTREL_SEEDS=20` for a heavier run. All 314 tests at 20 seeds pass at the time of writing.
+The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs 3 seeds (`KESTREL_SWARM_SEEDS`). Set `KESTREL_SEEDS=20` for a heavier run. 143 tests pass at the defaults.
 
 ## Technology and repository map
 
@@ -226,6 +269,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. Set `KESTREL_SEEDS=
 ```text
 .
 ├── apps/kestrel_sim.cpp        # CLI: run one scenario, write telemetry/events/summary
+├── apps/kestrel_swarm.cpp      # CLI: multi-drone search, write swarm.json
 ├── include/kestrel/
 │   ├── bt.hpp                  # Behavior-tree engine
 │   ├── config.hpp              # key = value scenario parser
@@ -233,14 +277,18 @@ The scenario suite uses 5 seeds by default to keep CI quick. Set `KESTREL_SEEDS=
 │   ├── mission.hpp             # Mission tree, contingency rules, controller
 │   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
 │   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf
+│   ├── perception.hpp          # SAR camera, geolocation, multi-target tracker
+│   ├── planner.hpp             # No-fly zones, A* with shortcutting
+│   ├── safety.hpp              # Runtime safety monitor (simplex)
 │   ├── scenario.hpp            # Typed, validated scenario
 │   ├── sensors.hpp             # Sensor error model (overridable per scenario)
-│   ├── simulation.hpp          # Closed loop: truth -> sensors -> filter -> autonomy
+│   ├── simulation.hpp          # AgentSim: closed loop truth -> sensors -> filter -> autonomy
+│   ├── swarm.hpp               # CBBA task allocation and the swarm runner
 │   ├── terrain.hpp             # Procedural terrain and the terrain-matching particle filter
 │   └── vehicle.hpp             # Truth dynamics: drag, wind, ground contact, sensors
 ├── src/                        # Implementations of the above
 ├── tests/                      # GoogleTest unit and closed-loop tests
-├── scenarios/*.cfg             # Fifteen scenarios, each with its own expectations
+├── scenarios/*.cfg             # 23 scenarios, each with its own expectations
 ├── tools/kestrel_tools/
 │   ├── runner.py               # Run the simulator, load its output, run in parallel
 │   ├── metrics.py              # Error, NEES, ensemble NEES, mission metrics
@@ -323,6 +371,11 @@ expect_anees_in_bounds_min = 0.85
 | `drag_aiding`, `spoof_monitor`, `terrain_nav` | 1, 1, 0 | Switch navigation features on or off |
 | `terrain_amplitude` | 0 m | Hilly terrain (0 = flat) |
 | Any `SensorSpec` field | see `sensors.hpp` | For example `vo_delay = 0.25` or `gps_sigma_h = 3` |
+| `no_fly_zones` | none | Circles `north east radius[@t]`; `@t` makes a zone appear at t seconds |
+| `path_planning`, `safety_monitor` | 1, 1 | Switch the planner or the runtime safety monitor off |
+| `airframe`, `wing_speed` | `multirotor`, 18 m/s | `vtol` for the quad-plane |
+| `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
+| `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
 
 Expectations (`expect_*`) are read only by the Python harness. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`tools/kestrel_tools/rules.py`](tools/kestrel_tools/rules.py). An unknown `expect_` key fails the test rather than being skipped.
 
@@ -332,6 +385,9 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Matched noise models.** The filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. On a real vehicle those have to be identified, and mismatch is the usual cause of an overconfident filter.
 - **Terrain fixes are not independent.** The terrain particle filter moves with the navigation filter's velocity, so its fixes are correlated with the filter. They are inflated 3×, and that scenario's consistency is held to a lower bar (75–85 % inside depending on seed count). A tightly coupled design would avoid this.
 - **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
+- **VTOL is a quad-plane, not a tail-sitter.** Hover uses level-body lift rotors. A tail-sitter's nose-up hover would need a different attitude parameterisation for the magnetometer's yaw. The safety monitor's braking backup assumes hover, so it guards hover flight only.
+- **Perception is a detector model.** There is no image rendering or neural detector; detections are drawn from the true geometry with misses, pixel noise and false alarms, and the ground is flat.
+- **Swarm radio is idealised.** Broadcasts are lost at random and beyond a range limit, with no latency or bandwidth limit. The swarm uses the multirotor only.
 - **VO is a velocity model, not a pipeline.** There is no camera or feature tracking. VO is simulated as delayed, scaled body-frame velocity with white noise plus a slowly varying bias.
 
 ## License

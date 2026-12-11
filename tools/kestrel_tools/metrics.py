@@ -57,6 +57,51 @@ def ensemble_nees(runs: list[Run]) -> dict:
     }
 
 
+def swarm_metrics(data: dict) -> dict:
+    """Coverage and re-auction results of one kestrel_swarm run (its swarm.json)."""
+    done_by = data["lane_done_by"]
+    failed = {a["id"]: a["failed_at"] for a in data["agent_runs"] if a["failed_at"] is not None}
+    # Lanes a failed agent still held when it went silent, later finished by someone else.
+    reassigned = set()
+    for agent, failed_at in failed.items():
+        held = [lanes for t, who, lanes in data["assignments"] if who == agent and t <= failed_at]
+        if held:
+            reassigned |= {lane for lane in held[-1] if done_by[lane] not in (-1, agent)}
+    finished = [t for t in data["lane_done_at"] if t >= 0]
+    return {
+        "lanes": len(done_by),
+        "lanes_completed": sum(a >= 0 for a in done_by) / len(done_by),
+        "duplicate_lanes": data["duplicate_lanes"],
+        "reassigned": len(reassigned),
+        "coverage_time": max(finished) if len(finished) == len(done_by) else None,
+        "outcomes": {a["id"]: a["outcome"] for a in data["agent_runs"]},
+    }
+
+
+def sar_metrics(summary: dict) -> dict:
+    """Match confirmed tracks to true targets (nearest first, within 20 m, one to one)."""
+    targets = np.array(summary.get("sar_targets", []), dtype=float).reshape(-1, 2)
+    tracks = np.array(summary.get("sar_tracks", []), dtype=float).reshape(-1, 4)
+    if not len(targets):
+        return {}
+    pairs = sorted((np.hypot(*(tr[:2] - tg)), i, j) for i, tr in enumerate(tracks) for j, tg in enumerate(targets))
+    used_tr, used_tg, errors, within = set(), set(), [], []
+    for d, i, j in pairs:
+        if d > 20.0 or i in used_tr or j in used_tg:
+            continue
+        used_tr.add(i)
+        used_tg.add(j)
+        errors.append(d)
+        within.append(d <= 3.0 * tracks[i][2])
+    return {
+        "targets_found": len(used_tg) / len(targets),
+        "false_tracks": len(tracks) - len(used_tr),
+        "geolocation_error_max": max(errors) if errors else None,
+        "geolocation_error_mean": float(np.mean(errors)) if errors else None,
+        "geolocation_within_3sigma": float(np.mean(within)) if within else None,
+    }
+
+
 def first_event(run: Run, kind: str) -> dict | None:
     return next((e for e in run.events if e["kind"] == kind), None)
 
@@ -89,6 +134,13 @@ def compute(run: Run) -> dict:
     imu_fault = first_event(run, "imu_fault")
     gyro_windows = windows(run.config, "gyro_stuck")
 
+    # Closest the true path came to the edge of any no-fly zone active at that moment (negative = inside).
+    clearance = []
+    for north, east, radius, active_from in run.summary.get("no_fly_zones", []):
+        active = t >= active_from
+        if active.any():
+            clearance.append(np.min(np.hypot(run.col("px") - north, run.col("py") - east)[active]) - radius)
+
     rth = first_event(run, "rth")
     rth_time = rth["t"] if rth else None
     link_lost = first_event(run, "link_lost")
@@ -108,6 +160,9 @@ def compute(run: Run) -> dict:
         "spoof_detect_delay": spoof_detected["t"] - spoof_windows[0][0] if spoof_detected and spoof_windows else None,
         "imu_fault_delay": imu_fault["t"] - gyro_windows[0][0] if imu_fault and gyro_windows else None,
         "event_kinds": sorted({e["kind"] for e in run.events}),
+        "nfz_clearance": float(min(clearance)) if clearance else None,
+        "safety_overrides": int(run.summary.get("safety_overrides", 0)),
+        **sar_metrics(run.summary),
         "max_sigma_h": _max(sigma),
         "nees_mean": float(np.mean(nees)),
         "nees_in_bounds": float(np.mean((nees > lo) & (nees < hi))),

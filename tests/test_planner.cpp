@@ -1,0 +1,96 @@
+#include <gtest/gtest.h>
+
+#include "kestrel/planner.hpp"
+#include "kestrel/safety.hpp"
+
+using namespace kestrel;
+
+namespace {
+
+bool pathClear(const Vec2& start, const std::vector<Vec2>& path, const std::vector<Zone>& zones, double margin) {
+  Vec2 from = start;
+  for (const Vec2& p : path) {
+    if (!segmentClear(from, p, zones, margin, 0.0)) return false;
+    from = p;
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST(Planner, FliesStraightWhenNothingIsInTheWay) {
+  const auto path = planPath(Vec2(0, 0), Vec2(300, 0), {{Vec2(150, 200), 50.0, 0.0}}, 10.0, 0.0);
+  ASSERT_EQ(path.size(), 1u);
+  EXPECT_EQ(path[0], Vec2(300, 0));
+}
+
+TEST(Planner, RoutesAroundZonesWithShortPaths) {
+  const std::vector<Zone> zones = {{Vec2(150, 0), 60.0, 0.0}, {Vec2(260, 60), 40.0, 0.0}};
+  const auto path = planPath(Vec2(0, 0), Vec2(400, 0), zones, 10.0, 0.0);
+  ASSERT_FALSE(path.empty());
+  EXPECT_EQ(path.back(), Vec2(400, 0));
+  EXPECT_TRUE(pathClear(Vec2(0, 0), path, zones, 9.9));
+  double length = 0.0;
+  Vec2 from(0, 0);
+  for (const Vec2& p : path) {
+    length += (p - from).norm();
+    from = p;
+  }
+  EXPECT_LT(length, 520.0);  // straight line is 400 m; a decent detour is far less than the grid staircase
+  EXPECT_LE(path.size(), 5u);  // shortcutting leaves a handful of corners
+}
+
+TEST(Planner, IgnoresZonesThatAreNotActiveYetAndEscapesFromInsideOne) {
+  const std::vector<Zone> later = {{Vec2(150, 0), 60.0, 100.0}};
+  EXPECT_EQ(planPath(Vec2(0, 0), Vec2(300, 0), later, 10.0, 50.0).size(), 1u);
+  const auto escape = planPath(Vec2(150, 0), Vec2(300, 0), later, 10.0, 120.0);
+  EXPECT_FALSE(escape.empty());
+}
+
+TEST(Planner, ReportsAnUnreachableGoal) {
+  EXPECT_TRUE(planPath(Vec2(0, 0), Vec2(300, 0), {{Vec2(300, 0), 50.0, 0.0}}, 10.0, 0.0).empty());
+}
+
+TEST(SafetyMonitor, LeavesSafeCommandsAlone) {
+  SafetyLimits limits;
+  limits.zones = {{Vec2(500, 0), 50.0, 0.0}};
+  SafetyMonitor monitor(limits);
+  NavState nav;
+  nav.p = Vec3(0, 0, -40);
+  nav.v = Vec3(10, 0, 0);
+  const Vec3 cmd(1.0, 0.0, 0.0);
+  EXPECT_EQ(monitor.filter(cmd, nav, 1.0, 40.0, false, 0.0), cmd);
+  EXPECT_FALSE(monitor.overriding());
+}
+
+TEST(SafetyMonitor, BrakesAtTheLastMomentBeforeAZone) {
+  SafetyLimits limits;
+  limits.zones = {{Vec2(100, 0), 30.0, 0.0}};
+  SafetyMonitor monitor(limits);
+  NavState nav;
+  nav.p = Vec3(0, 0, -40);
+  nav.v = Vec3(10, 0, 0);
+  // 100 m from the centre: braking now still stops well short, so no intervention yet.
+  EXPECT_FALSE((monitor.filter(Vec3(1, 0, 0), nav, 1.0, 40.0, false, 0.0) - Vec3(1, 0, 0)).norm() > 0.0);
+  // 55 m from the edge at 10 m/s: following the command any longer would not leave room to stop.
+  nav.p.x() = 45.0;
+  const Vec3 out = monitor.filter(Vec3(2, 0, 0), nav, 1.0, 40.0, false, 1.0);
+  EXPECT_TRUE(monitor.overriding());
+  EXPECT_EQ(monitor.reason(), "no_fly_zone");
+  EXPECT_LT(out.x(), 0.0);  // braking
+  EXPECT_EQ(monitor.overrides(), 1);
+}
+
+TEST(SafetyMonitor, ClimbsAwayFromTerrain) {
+  SafetyMonitor monitor(SafetyLimits{});
+  NavState nav;
+  nav.p = Vec3(0, 0, -20);
+  nav.v = Vec3(5, 0, 3);  // descending at 3 m/s, 9 m above ground
+  const Vec3 out = monitor.filter(Vec3(0, 0, 1), nav, 1.0, 9.0, false, 0.0);
+  EXPECT_EQ(monitor.reason(), "terrain");
+  EXPECT_LT(out.z(), 0.0);  // NED: negative z is up
+  // The same descent is allowed while landing.
+  SafetyMonitor landing(SafetyLimits{});
+  landing.filter(Vec3(0, 0, 1), nav, 1.0, 9.0, true, 0.0);
+  EXPECT_FALSE(landing.overriding());
+}

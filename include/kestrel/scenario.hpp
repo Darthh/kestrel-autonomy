@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/planner.hpp"
 #include "kestrel/sensors.hpp"
 #include "kestrel/vehicle.hpp"
 
@@ -66,6 +67,26 @@ struct Scenario {
   double baro_bias = 15.0;
   std::vector<Window> mag_disturbances;  // magnetometer yaw offset by mag_disturbance
   double mag_disturbance = 0.35;
+
+  // Autonomy
+  std::vector<Zone> no_fly_zones;  // "north east radius[@t], ..."; @t = appears at t seconds
+  bool path_planning = true;       // route legs around no-fly zones
+  bool safety_monitor = true;      // runtime assurance layer between controller and vehicle
+  std::string airframe = "multirotor";  // multirotor | vtol
+  double wing_speed = 18.0;        // m/s, VTOL cruise in wing flight
+  std::array<double, 2> home{0.0, 0.0};  // launch pad (north, east)
+
+  // Search and rescue: people to find with the downward camera
+  int sar_targets = 0;
+  double camera_fov = 80.0;       // degrees, full cone
+  double detect_prob = 0.85;      // per frame
+  double false_alarm_rate = 0.05; // false detections per frame
+
+  // Multi-vehicle search (kestrel_swarm)
+  int agents = 1;
+  std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
+  double comm_drop = 0.0;          // probability a broadcast is lost
+  double comm_range = 1000.0;      // m
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
   // `expect_` are test expectations for the Python harness and are ignored here.

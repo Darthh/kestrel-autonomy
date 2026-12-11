@@ -29,6 +29,11 @@ RULES = {
     "spoof_detected_within": ("Spoofing detected after it started (s)", "spoof_detect_delay", "max"),
     "imu_fault_within": ("IMU fault detected after it started (s)", "imu_fault_delay", "max"),
     "events": ("Events that must occur", "event_kinds", "contains"),
+    "nfz_respected": ("Closest approach to a no-fly zone edge (m)", "nfz_clearance", "positive"),
+    "targets_found_min": ("Share of people found", "targets_found", "min"),
+    "false_tracks_max": ("Confirmed tracks with nobody there", "false_tracks", "max"),
+    "geolocation_error_max": ("Worst target-location error (m)", "geolocation_error_max", "max"),
+    "geolocation_within_3sigma": ("Target errors inside the tracker's 3-sigma", "geolocation_within_3sigma", "min"),
 }
 
 # Checks on all seeds of a scenario together.
@@ -72,6 +77,8 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
             passed, limit, actual = not missing, raw, ("missing " + ", ".join(missing)) if missing else "all present"
         elif kind == "fence":
             passed, limit = actual is not None and actual < m["fence_radius"], f"< {m['fence_radius']:g}"
+        elif kind == "positive":
+            passed, limit = actual is not None and actual > 0.0, "> 0 (never inside)"
         elif kind == "3sigma":
             bound = 3.0 * m["landing_sigma"]
             passed, limit = actual <= bound, f"<= {bound:.1f}"
@@ -80,6 +87,30 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
         else:
             passed, limit = actual is not None and actual >= float(raw), f">= {raw}"
         checks.append(Check(rule, label, bool(passed), actual, limit))
+    return checks
+
+
+SWARM_RULES = {
+    "lanes_completed": ("Share of lanes completed", "lanes_completed", "min"),
+    "duplicate_lanes_max": ("Lanes flown twice", "duplicate_lanes", "max"),
+    "reassigned_min": ("Lanes re-auctioned after a failure", "reassigned", "min"),
+}
+
+
+def evaluate_swarm(data: dict) -> list[Check]:
+    """Checks a kestrel_swarm run against its scenario's expect_ lines."""
+    m = metrics.swarm_metrics(data)
+    checks = []
+    for key, raw in data["config"].items():
+        if not key.startswith("expect_"):
+            continue
+        rule = key.removeprefix("expect_")
+        if rule not in SWARM_RULES:
+            raise KeyError(f"{data['scenario']}.cfg: unknown swarm expectation '{key}'")
+        label, metric, kind = SWARM_RULES[rule]
+        actual = m[metric]
+        passed = actual <= float(raw) if kind == "max" else actual >= float(raw)
+        checks.append(Check(rule, label, bool(passed), actual, ("<= " if kind == "max" else ">= ") + raw))
     return checks
 
 

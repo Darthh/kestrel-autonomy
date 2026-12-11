@@ -37,7 +37,7 @@ struct ImuSample {
 // lets the filter see wind and velocity in the accelerometer. Starts at rest on the home pad.
 class Vehicle {
  public:
-  Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng);
+  Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start = Vec2::Zero());
 
   // Advances the truth by dt and returns the IMU sample measured over that interval.
   ImuSample step(const Vec3& accel_cmd, double dt);
@@ -50,6 +50,9 @@ class Vehicle {
 
   const TruthState& truth() const { return x_; }
   bool onGround() const { return on_ground_; }
+  // VTOL wing flight: coordinated turns (bank-limited), no hover, nose along the velocity.
+  void setWingMode(bool wing) { wing_ = wing; }
+  bool wingMode() const { return wing_; }
 
  private:
   SensorSpec spec_;
@@ -61,6 +64,7 @@ class Vehicle {
   Vec2 gust_ = Vec2::Zero();
   double yaw_ = 0.0;
   bool on_ground_ = true;
+  bool wing_ = false;
 };
 
 }  // namespace kestrel

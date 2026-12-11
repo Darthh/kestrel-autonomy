@@ -32,6 +32,34 @@ std::vector<Window> parseWindows(const Config& config, const std::string& key) {
   return windows;
 }
 
+// "250 0 70, 300 100 40@150" -> two circular zones, the second appearing at t = 150 s.
+std::vector<Zone> parseZones(const Config& config, const std::string& key) {
+  std::vector<Zone> zones;
+  const std::string spec = config.text(key, "");
+  if (spec.empty() || spec == "none") return zones;
+  std::istringstream items(spec);
+  std::string item;
+  while (std::getline(items, item, ',')) {
+    const auto at = item.find('@');
+    Config parts;
+    parts.set("v=" + item.substr(0, at));
+    const auto v = parts.numbers("v");
+    if (v.size() != 3 || v[2] <= 0.0) {
+      throw std::runtime_error("config key '" + key + "': expected 'north east radius[@t]', got '" + item + "'");
+    }
+    Zone z;
+    z.center = Vec2(v[0], v[1]);
+    z.radius = v[2];
+    if (at != std::string::npos) {
+      Config when;
+      when.set("t=" + item.substr(at + 1));
+      z.active_from = when.number("t", 0.0);
+    }
+    zones.push_back(z);
+  }
+  return zones;
+}
+
 void require(bool ok, const std::string& message) {
   if (!ok) throw std::runtime_error("invalid scenario: " + message);
 }
@@ -67,7 +95,9 @@ Scenario Scenario::fromConfig(const Config& c) {
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
-      "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance"};
+      "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
+      "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "home", "agents",
+      "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -118,6 +148,36 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.baro_bias = c.number("baro_bias", s.baro_bias);
   s.mag_disturbances = parseWindows(c, "mag_disturbances");
   s.mag_disturbance = c.number("mag_disturbance", s.mag_disturbance);
+  s.no_fly_zones = parseZones(c, "no_fly_zones");
+  s.path_planning = c.number("path_planning", 1.0) != 0.0;
+  s.safety_monitor = c.number("safety_monitor", 1.0) != 0.0;
+  s.airframe = c.text("airframe", s.airframe);
+  s.wing_speed = c.number("wing_speed", s.wing_speed);
+  if (c.has("home")) {
+    const auto v = c.numbers("home");
+    require(v.size() == 2, "home needs two numbers: north east");
+    s.home = {v[0], v[1]};
+  }
+  s.sar_targets = static_cast<int>(c.number("sar_targets", s.sar_targets));
+  s.camera_fov = c.number("camera_fov", s.camera_fov);
+  s.detect_prob = c.number("detect_prob", s.detect_prob);
+  s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
+  s.agents = static_cast<int>(c.number("agents", s.agents));
+  s.comm_drop = c.number("comm_drop", s.comm_drop);
+  s.comm_range = c.number("comm_range", s.comm_range);
+  {
+    std::istringstream items(c.text("agent_failures", ""));
+    std::string item;
+    while (std::getline(items, item, ',')) {
+      const auto at = item.find('@');
+      if (item.find_first_not_of(" \t") == std::string::npos) continue;
+      require(at != std::string::npos, "agent_failures entries look like agent@t");
+      Config f;
+      f.set("a=" + item.substr(0, at));
+      f.set("t=" + item.substr(at + 1));
+      s.agent_failures.emplace_back(static_cast<int>(f.number("a", 0.0)), f.number("t", 0.0));
+    }
+  }
 
   require(s.duration > 0.0 && s.duration <= 3600.0, "duration must be in (0, 3600] s");
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
@@ -133,6 +193,13 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
+  require(s.airframe == "multirotor" || s.airframe == "vtol", "airframe must be multirotor or vtol");
+  require(s.agents >= 1 && s.agents <= 8, "agents must be in [1, 8]");
+  require(s.sar_targets >= 0 && s.sar_targets <= 100, "sar_targets must be in [0, 100]");
+  require(s.camera_fov > 10.0 && s.camera_fov < 170.0, "camera_fov must be in (10, 170) degrees");
+  require(s.detect_prob > 0.0 && s.detect_prob <= 1.0, "detect_prob must be in (0, 1]");
+  require(s.comm_drop >= 0.0 && s.comm_drop < 1.0, "comm_drop must be in [0, 1)");
+  require(s.wing_speed >= 14.0 && s.wing_speed <= 30.0, "wing_speed must be in [14, 30] m/s");
   return s;
 }
 
