@@ -58,7 +58,11 @@ class Px4Bridge : public rclcpp::Node {
 
  private:
   void onImu(const px4_msgs::msg::SensorCombined& m) {
-    const double dt = m.gyro_integral_dt * 1e-6;  // PX4 reports microseconds
+    // Integrate over the time since the previous sample we received, not the sample's own
+    // period: a best-effort DDS link drops messages, and skipping their time would make the
+    // filter's clock run slow. Gaps longer than 50 ms are not bridged.
+    const double dt = last_imu_us_ > 0 ? (static_cast<double>(m.timestamp) - static_cast<double>(last_imu_us_)) * 1e-6 : 0.0;
+    last_imu_us_ = m.timestamp;
     if (dt <= 0.0 || dt > 0.05) return;
     if (!filter_) {
       if (!aligned_ || !origin_set_) return;  // wait for the alignment and the first fix
@@ -116,6 +120,7 @@ class Px4Bridge : public rclcpp::Node {
   bool origin_set_ = false;
   double lat0_ = 0.0, lon0_ = 0.0, alt0_ = 0.0;
   std::uint64_t last_timestamp_ = 0;
+  std::uint64_t last_imu_us_ = 0;
   long samples_ = 0;
   rclcpp::Publisher<px4_msgs::msg::VehicleOdometry>::SharedPtr odom_;
   rclcpp::Subscription<px4_msgs::msg::SensorCombined>::SharedPtr imu_;
