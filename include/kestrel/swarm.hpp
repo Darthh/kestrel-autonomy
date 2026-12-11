@@ -107,6 +107,8 @@ class SwarmWorld {
 
   bool step();  // one IMU step for every vehicle; false once no vehicle is still running
   double time() const;
+  double nextTime() const;  // time of the step step() will run next; commands take effect from it
+  bool finished() const;
   const Scenario& scenario() const;
   int agents() const;
   const AgentSim& agent(int i) const;
@@ -117,6 +119,14 @@ class SwarmWorld {
   const std::vector<SwarmEvent>& events() const;
   int rangeFusions(int i) const;   // ranges agent i has fused from neighbours
   double maxError(int i) const;    // m, largest horizontal navigation error so far (truth vs estimate)
+  // Track missions: true ground-vehicle positions, their tracks, and each drone's task.
+  std::vector<Vec2> vehicles() const;
+  struct TrackView {
+    Vec2 position, velocity;
+    Mat2 cov;
+  };
+  std::vector<TrackView> tracks() const;
+  int task(int i) const;
 
   // Replaces the scenario's event lists mid-run (failures, windows, zones, jammers, wind).
   // Everything else must be unchanged. Used by the live ground station.

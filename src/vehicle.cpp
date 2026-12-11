@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "kestrel/nav.hpp"
+
 namespace kestrel {
 namespace {
 
@@ -11,6 +13,7 @@ constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the v
 constexpr double kMaxSpeed = 25.0;               // m/s, horizontal
 constexpr double kWingMaxLateral = 6.87;         // m/s^2, 35 degrees of bank
 constexpr double kWingStall = 12.0;              // m/s
+constexpr double kTailsitterRate = 120.0 * kPi / 180.0;  // rad/s, fastest attitude change (transitions)
 
 // Wing flight: nose along the velocity, lift (and so the specific force) in the body x-z
 // plane, which is a coordinated turn with no sideslip.
@@ -36,7 +39,37 @@ Mat3 attitudeFrom(const Vec3& thrust, double yaw) {
   return R;
 }
 
+// Tail-sitter hover: the nose (body x) points along the thrust, and the belly (body z) faces
+// the heading, so pitching the nose down toward the heading turns hover into level flight.
+Mat3 tailsitterHover(const Vec3& thrust, double yaw) {
+  const Vec3 xb = thrust.normalized();
+  const Vec3 heading(std::cos(yaw), std::sin(yaw), 0.0);
+  Vec3 zb = heading - heading.dot(xb) * xb;
+  zb = zb.norm() > 1e-6 ? Vec3(zb.normalized()) : Vec3(xb.unitOrthogonal());
+  Mat3 R;
+  R.col(0) = xb;
+  R.col(1) = zb.cross(xb);
+  R.col(2) = zb;
+  return R;
+}
+
+// Turns from R0 toward R1 by at most max_angle.
+Mat3 rateLimited(const Mat3& R0, const Mat3& R1, double max_angle) {
+  const Vec3 step = logRot(R0.transpose() * R1);
+  return step.norm() <= max_angle ? R1 : Mat3(R0 * expRot(step * (max_angle / step.norm())));
+}
+
 }  // namespace
+
+void Vehicle::setTailsitter(bool tailsitter) {
+  tailsitter_ = tailsitter;
+  if (tailsitter_ && on_ground_) x_.q = Quat(tailsitterHover(-gravityNed(), yaw_));  // standing on its tail
+}
+
+Vec3 Vehicle::magField(double disturbance) {
+  const Mat3 Rz = expRot(Vec3(0.0, 0.0, disturbance));
+  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + rng_.normal3(spec_.mag_sigma);
+}
 
 Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
     : spec_(spec), wind_(wind), terrain_(terrain), rng_(rng) {
@@ -83,10 +116,20 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   Vec3 drag = Vec3::Zero();  // per unit mass, world frame
   if (!on_ground_ && !wing_) {  // rotor drag; in wing flight thrust balances airframe drag
     const Vec3 air_body = R0.transpose() * (x_.v - x_.wind);
-    drag = -spec_.drag_k * (R0 * Vec3(air_body.x(), air_body.y(), 0.0));
+    // The rotor disc is normal to the thrust: body z for a multirotor, body x for a tail-sitter.
+    const Vec3 in_plane = tailsitter_ ? Vec3(0.0, air_body.y(), air_body.z()) : Vec3(air_body.x(), air_body.y(), 0.0);
+    drag = -spec_.drag_k * (R0 * in_plane);
   }
   if (wing_) yaw_ = std::atan2(x_.v.y(), x_.v.x());
-  const Mat3 R1 = wing_ ? wingAttitude(x_.v, x_.a - gravityNed(), yaw_) : attitudeFrom(x_.a - gravityNed() - drag, yaw_);
+  Mat3 R1;
+  if (wing_) {
+    R1 = wingAttitude(x_.v, x_.a - gravityNed(), yaw_);
+  } else if (tailsitter_) {
+    R1 = tailsitterHover(x_.a - gravityNed() - drag, yaw_);
+  } else {
+    R1 = attitudeFrom(x_.a - gravityNed() - drag, yaw_);
+  }
+  if (tailsitter_) R1 = rateLimited(R0, R1, kTailsitterRate * dt);
   const Vec3 v0 = x_.v;
 
   x_.p += x_.v * dt + 0.5 * x_.a * dt * dt;

@@ -1,0 +1,239 @@
+#include "kestrel/live.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+#include "kestrel/mission.hpp"
+#include "kestrel/simulation.hpp"
+
+namespace kestrel {
+namespace {
+
+const std::set<std::string> kZoneKeys = {"gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones"};
+const std::set<std::string> kWindowKeys = {"gps_outages", "vo_outages", "link_losses"};
+
+std::string num(double x, int digits = 3) {
+  char buf[48];
+  std::snprintf(buf, sizeof buf, "%.*f", digits, x);
+  return buf;
+}
+
+std::string quoted(const std::string& s) {
+  std::string out = "\"";
+  for (const char c : s) {
+    if (c == '"' || c == '\\') out += '\\';
+    if (static_cast<unsigned char>(c) >= 0x20) out += c;
+  }
+  return out + "\"";
+}
+
+// Each zone: [north, east, radius, from, until or null, command index or -1 for the scenario's own].
+void zonesJson(std::ostringstream& o, const char* name, const std::vector<Zone>& zones, std::size_t base) {
+  o << "\"" << name << "\":[";
+  for (std::size_t i = 0; i < zones.size(); ++i) {
+    const Zone& z = zones[i];
+    o << (i ? "," : "") << "[" << num(z.center.x(), 1) << "," << num(z.center.y(), 1) << "," << num(z.radius, 1) << ","
+      << num(z.active_from, 2) << "," << (std::isfinite(z.active_until) ? num(z.active_until, 2) : std::string("null")) << ","
+      << (i >= base ? static_cast<long>(i - base) : -1L) << "]";
+  }
+  o << "]";
+}
+
+}  // namespace
+
+LiveSession::LiveSession(std::string config_text, std::uint64_t seed) : base_(std::move(config_text)), seed_(seed) {
+  world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(Config::parse(base_, "live")), seed_);
+  sent_agent_.assign(static_cast<std::size_t>(world_->agents()), -1.0);
+  sent_world_.assign(1, 0);
+}
+
+LiveSession::~LiveSession() = default;
+
+double LiveSession::time() const { return world_->nextTime(); }
+bool LiveSession::finished() const { return world_->finished(); }
+
+void LiveSession::advance(double seconds) {
+  const double until = world_->nextTime() + seconds;
+  while (world_->nextTime() < until - 1e-9 && world_->step()) {
+  }
+}
+
+Config LiveSession::config(double before) const {
+  Config c = Config::parse(base_, "live");
+  std::vector<std::string> keys;
+  for (const Command& cmd : commands_) {
+    if (std::find(keys.begin(), keys.end(), cmd.key) == keys.end()) keys.push_back(cmd.key);
+  }
+  for (const std::string& key : keys) {
+    std::string items = c.text(key, "");
+    if (items == "none") items.clear();
+    for (const Command& cmd : commands_) {
+      if (cmd.key != key || cmd.t >= before) continue;
+      std::string item = cmd.item;
+      if (cmd.until >= 0.0 && cmd.until < before) item += "-" + num(cmd.until);
+      items += (items.empty() ? "" : ", ") + item;
+    }
+    c.set(key + "=" + (items.empty() ? std::string("none") : items));
+  }
+  return c;
+}
+
+void LiveSession::apply() { world_->update(Scenario::fromConfig(config(1e18))); }
+
+double LiveSession::stamp() const { return world_->nextTime() + 0.5 / world_->scenario().sensors.imu_rate; }
+
+void LiveSession::push(const std::string& key, std::string item) {
+  commands_.push_back({stamp(), key, std::move(item)});
+  try {
+    apply();
+  } catch (...) {
+    commands_.pop_back();  // an invalid command leaves the run as it was
+    throw;
+  }
+}
+
+void LiveSession::addZone(const std::string& key, double north, double east, double radius) {
+  if (!kZoneKeys.count(key)) throw std::runtime_error("not a zone key: " + key);
+  if (!(radius > 0.0)) throw std::runtime_error("radius must be positive");
+  push(key, num(north, 1) + " " + num(east, 1) + " " + num(radius, 1) + "@" + num(stamp()));
+}
+
+void LiveSession::endZone(const std::string& key, int index) {
+  int seen = 0;
+  for (Command& cmd : commands_) {
+    if (cmd.key != key || seen++ != index) continue;
+    if (cmd.until >= 0.0) return;
+    cmd.until = std::max(stamp(), cmd.t + 0.005);
+    apply();
+    return;
+  }
+  throw std::runtime_error("no such zone");
+}
+
+void LiveSession::failAgent(int agent) {
+  if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
+  push("agent_failures", std::to_string(agent) + "@" + num(stamp()));
+}
+
+void LiveSession::outage(const std::string& key, double seconds) {
+  if (!kWindowKeys.count(key)) throw std::runtime_error("not an outage key: " + key);
+  const double t = stamp();
+  push(key, num(t) + "-" + num(t + std::max(seconds, 0.1)));
+}
+
+void LiveSession::setWind(double speed, double from_deg) {
+  push("wind_changes", num(speed, 2) + " " + num(from_deg, 1) + "@" + num(stamp()));
+}
+
+void LiveSession::rewind(double target) {
+  std::vector<Command> kept;
+  for (Command cmd : commands_) {
+    if (cmd.t >= target) continue;
+    if (cmd.until >= target) cmd.until = -1.0;
+    kept.push_back(cmd);
+  }
+  commands_ = kept;
+  world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(config(1e18)), seed_);
+  sent_agent_.assign(static_cast<std::size_t>(world_->agents()), -1.0);
+  sent_world_.assign(1, 0);
+  advance(target);
+}
+
+std::string LiveSession::exportConfig() const {
+  std::ostringstream o;
+  o << "# Exported from the Kestrel live ground station at t = " << num(world_->time(), 1) << " s, seed " << seed_ << ".\n"
+    << "# Replay: kestrel_swarm this.cfg --seed " << seed_ << "\n";
+  const Config c = config(1e18);  // keep it alive: entries() returns a reference into it
+  for (const auto& [key, value] : c.entries()) o << key << " = " << value << "\n";
+  return o.str();
+}
+
+std::string LiveSession::layers() const {
+  const Scenario& s = world_->scenario();
+  const Scenario b = Scenario::fromConfig(Config::parse(base_, "live"));  // the scenario's own zones come first
+  std::ostringstream o;
+  o << "{\"fence\":" << num(s.fence_radius, 1) << ",\"survey\":[" << num(s.survey[0], 1) << "," << num(s.survey[1], 1) << ","
+    << num(s.survey[2], 1) << "," << num(s.survey[3], 1) << "],\"mission\":" << quoted(s.mission_type) << ",\"agents\":" << s.agents
+    << ",\"duration\":" << num(s.duration, 1) << ",";
+  zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
+  o << ",";
+  zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());
+  o << ",";
+  zonesJson(o, "gps_spoofers", s.gps_spoofers, b.gps_spoofers.size());
+  o << ",";
+  zonesJson(o, "comm_jammers", s.comm_jammers, b.comm_jammers.size());
+  o << ",\"lanes\":[";
+  const auto& lanes = world_->lanes();
+  for (std::size_t j = 0; j < lanes.size(); ++j) {
+    o << (j ? "," : "") << "[" << num(lanes[j].a.x(), 1) << "," << num(lanes[j].a.y(), 1) << "," << num(lanes[j].b.x(), 1) << ","
+      << num(lanes[j].b.y(), 1) << "]";
+  }
+  o << "]}";
+  return o.str();
+}
+
+std::string LiveSession::state() const {
+  const SwarmWorld& w = *world_;
+  std::ostringstream o;
+  o << "{\"t\":" << num(w.time(), 2) << ",\"finished\":" << (w.finished() ? "true" : "false") << ",\"agents\":[";
+  for (int i = 0; i < w.agents(); ++i) {
+    const AgentSim& a = w.agent(i);
+    const TruthState& x = a.truth();
+    const NavFilter& f = a.navigation();
+    const NavState& e = f.state();
+    const MatN& P = f.cov();
+    const AgentStatus st = a.status();
+    const Mission& m = a.mission();
+    std::string outcome = !w.alive(i) ? "failed" : (a.done() ? a.result().outcome : "flying");
+    o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) ? 1 : 0) << ",\"outcome\":" << quoted(outcome)
+      << ",\"p\":[" << num(x.p.x(), 2) << "," << num(x.p.y(), 2) << "," << num(-x.p.z(), 1) << "],\"v\":[" << num(x.v.x(), 2) << ","
+      << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
+      << num(P(0, 1), 3) << "," << num(P(1, 1), 3) << "],\"err\":" << num((x.p - e.p).head<2>().norm(), 2)
+      << ",\"sigma\":" << num(Mission::horizontalSigma(P.block<3, 3>(0, 0)), 2) << ",\"battery\":" << num(a.battery(), 1)
+      << ",\"behavior\":" << quoted(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
+      << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
+      << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)
+      << ",\"fusions\":" << w.rangeFusions(i) << ",\"task\":" << w.task(i) << "}";
+  }
+  o << "],\"lanes\":[";
+  for (int j = 0; j < static_cast<int>(w.lanes().size()); ++j) o << (j ? "," : "") << "[" << w.laneOwner(j) << "," << w.laneDoneBy(j) << "]";
+  o << "],\"vehicles\":[";
+  const auto vehicles = w.vehicles();
+  for (std::size_t k = 0; k < vehicles.size(); ++k) o << (k ? "," : "") << "[" << num(vehicles[k].x(), 1) << "," << num(vehicles[k].y(), 1) << "]";
+  o << "],\"tracks\":[";
+  const auto tracks = w.tracks();
+  for (std::size_t k = 0; k < tracks.size(); ++k) {
+    const auto& tr = tracks[k];
+    o << (k ? "," : "") << "[" << num(tr.position.x(), 1) << "," << num(tr.position.y(), 1) << "," << num(tr.cov(0, 0), 1) << ","
+      << num(tr.cov(0, 1), 1) << "," << num(tr.cov(1, 1), 1) << "]";
+  }
+  // New events since the last call: the world's, then each vehicle's own.
+  o << "],\"events\":[";
+  bool first = true;
+  const auto& world_events = w.events();
+  for (std::size_t q = sent_world_[0]; q < world_events.size(); ++q) {
+    const SwarmEvent& ev = world_events[q];
+    if (ev.kind == "lane_lost") continue;  // chatty: the auction's normal give and take
+    o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << ev.agent << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
+    first = false;
+  }
+  sent_world_[0] = world_events.size();
+  for (int i = 0; i < w.agents(); ++i) {
+    double& last = sent_agent_[static_cast<std::size_t>(i)];
+    const RunResult r = w.agent(i).result();
+    for (const Event& ev : r.events) {
+      if (ev.t <= last || ev.kind == "waypoint" || ev.kind == "avoidance_clear") continue;
+      o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << i << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
+      first = false;
+    }
+    if (!r.events.empty()) last = std::max(last, r.events.back().t);
+  }
+  o << "]}";
+  return o.str();
+}
+
+}  // namespace kestrel

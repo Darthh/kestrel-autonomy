@@ -101,6 +101,8 @@ SWARM_RULES = {
     "completed_min": ("Share of drones that completed", "agents_completed", "min"),
     "nav_degraded_min": ("Drones that turned home for navigation", "nav_degraded", "min"),
     "range_fusions_min": ("Inter-drone ranges fused", "range_fusions", "min"),
+    "custody_min": ("Share of time each vehicle's track is within 20 m", "custody", "min"),
+    "track_error_mean_max": ("Mean track error (m)", "track_error_mean", "max"),
 }
 
 

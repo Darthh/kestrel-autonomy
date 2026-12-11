@@ -85,6 +85,8 @@ h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .sub { margin-top: 2px; max-width: 70ch; }
 
 .top-actions { display: flex; gap: 12px; align-items: center; }
+.live-link { font-weight: 600; padding: 6px 12px; border: 1px solid var(--s1); border-radius: 8px; text-decoration: none; color: var(--s1); }
+.live-link:hover { background: var(--band); }
 .top-actions a { color: var(--ink); }
 
 button, select {

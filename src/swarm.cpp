@@ -10,8 +10,10 @@
 #include <string>
 #include <utility>
 
+#include "kestrel/perception.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/simulation.hpp"
+#include "kestrel/tracking.hpp"
 
 namespace kestrel {
 namespace {
@@ -24,6 +26,12 @@ constexpr double kPadSpacing = 30.0;         // m between launch pads
 constexpr double kOutbidMargin = 1.05;       // a bid must beat the holder's by 5 % to take a lane
 constexpr double kBeaconPeriod = 0.2;        // s between position beacons (collision avoidance)
 constexpr double kBeaconExpiry = 2.0;        // s after which a neighbour's last beacon is forgotten
+constexpr double kCueSigma = 30.0;           // m, how roughly each ground vehicle is cued
+constexpr double kTrackAccel = 0.5;          // m/s^2, manoeuvre noise of the ground-vehicle tracks
+constexpr double kCameraPeriod = 0.2;        // s between camera frames when tracking
+constexpr double kHomeMargin = 45.0;         // s of slack when a tracker works out when to head home
+constexpr double kStaleAfter = 3.0;          // s without a detection before a tracker starts searching
+constexpr double kCustodyRadius = 20.0;      // m, a track this close to its vehicle "has custody"
 
 // (entry, exit): enter at the end nearer `from`.
 std::pair<Vec2, Vec2> entryExit(const Lane& lane, const Vec2& from) {
@@ -230,6 +238,81 @@ struct SwarmWorld::Impl {
     max_error.assign(un, 0.0);
     dt = 1.0 / s.sensors.imu_rate;
     steps = std::lround(s.duration / dt);
+    if (tracking()) {
+      traffic = std::make_unique<GroundTraffic>(s.ground_targets, s.survey, s.target_speed, seed * 7 + 11);
+      Rng cue(seed * 13 + 17);
+      for (const Vec2& p : traffic->positions()) {
+        TargetTrack tr;
+        tr.x << p.x() + cue.normal(kCueSigma), p.y() + cue.normal(kCueSigma), 0.0, 0.0;
+        tr.P.diagonal() << sq(kCueSigma), sq(kCueSigma), sq(s.target_speed), sq(s.target_speed);
+        target_tracks.push_back(tr);
+      }
+      target_log.resize(target_tracks.size());
+      CameraSpec cam;
+      cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
+      cam.detect_prob = s.detect_prob;
+      cam.false_alarms = 0.0;
+      for (int i = 0; i < n; ++i) cameras.push_back(std::make_unique<SarCamera>(cam, std::vector<Vec2>{}, seed * 1000 + 500 + static_cast<std::uint64_t>(i)));
+      task.assign(un, -1);
+    }
+  }
+
+  bool tracking() const { return s.mission_type == "track"; }
+
+  // Camera frames: each drone looks down; detections, geolocated through its own estimate,
+  // update the shared track picture.
+  void look() {
+    for (std::size_t i = 0; i < un; ++i) {
+      if (!airborne(i) || -agents[i]->truth().p.z() < 10.0) continue;
+      cameras[i]->setTargets(traffic->positions());
+      const NavFilter& f = agents[i]->navigation();
+      for (const Detection& d : cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov())) {
+        if (d.target < 0) continue;
+        TargetTrack& tr = target_tracks[static_cast<std::size_t>(d.target)];
+        tr.predictTo(t, kTrackAccel);
+        tr.update(d.position, d.cov);
+      }
+    }
+  }
+
+  // Sensor tasking, once a second: each drone flies to where its vehicle will be when it gets there.
+  void taskTrackers() {
+    for (TargetTrack& tr : target_tracks) {
+      tr.predictTo(t, kTrackAccel);
+      tr.clampTo(s.survey);
+    }
+    std::vector<Vec2> where(un, Vec2::Constant(1e9));  // far away: not assignable
+    for (std::size_t i = 0; i < un; ++i) {
+      if (running(i)) where[i] = position(i);
+    }
+    const double footprint = s.altitude * std::tan(0.5 * s.camera_fov * kPi / 180.0);
+    std::vector<int> next = assignTracks(where, target_tracks, s.cruise_speed, footprint, s.tasking, task);
+    for (std::size_t i = 0; i < un; ++i) {
+      if (!running(i)) continue;
+      // Head home in time to land before the end: cruise back, then descend at about 1 m/s.
+      const double home_dist = (position(i) - Vec2(homes[i][0], homes[i][1])).norm();
+      if (t >= s.duration - (home_dist / s.cruise_speed + s.altitude / 1.0 + kHomeMargin)) {
+        agents[i]->mission().closeSurvey();
+        tracking_until = std::min(tracking_until, t);
+        continue;
+      }
+      if (next[i] != task[i]) events.push_back({t, static_cast<int>(i), "tasked", "vehicle " + std::to_string(next[i])});
+      task[i] = next[i];
+      if (task[i] < 0) continue;
+      const TargetTrack& tr = target_tracks[static_cast<std::size_t>(task[i])];
+      const double travel = (tr.x.head<2>() - position(i)).norm() / s.cruise_speed;
+      Vec2 goal = tr.x.head<2>() + tr.x.tail<2>() * travel;
+      // Arrived but the vehicle is not in view, and the track is wider than the camera sees:
+      // spiral out around the prediction, as far as its 2-sigma, at about cruise speed.
+      const double since = t - tr.last_seen;
+      const double sigma = std::sqrt(tr.positionCov().trace());
+      if (since > kStaleAfter && (goal - position(i)).norm() < 2.0 * footprint && 2.0 * sigma > footprint) {
+        const double r = std::min(2.0 * sigma, 0.5 * footprint + 3.0 * (since - kStaleAfter));
+        const double angle = s.cruise_speed * (since - kStaleAfter) / std::max(r, footprint);
+        goal += r * Vec2(std::cos(angle), std::sin(angle));
+      }
+      agents[i]->mission().setWaypoints({Vec3(goal.x(), goal.y(), -s.altitude)}, {1});
+    }
   }
 
   void setFailures() {
@@ -380,8 +463,21 @@ struct SwarmWorld::Impl {
       }
     }
 
+    if (tracking()) {
+      traffic->step(dt);
+      if (t >= next_camera) {
+        next_camera += kCameraPeriod;
+        look();
+      }
+    }
     if (t >= next_track) {
       next_track += 1.0;
+      for (std::size_t v = 0; v < target_tracks.size(); ++v) {
+        TargetTrack tr = target_tracks[v];
+        tr.predictTo(t, kTrackAccel);
+        const Vec2 p = traffic->positions()[v];
+        target_log[v].push_back({t, p.x(), p.y(), tr.x(0), tr.x(1), std::sqrt(tr.positionCov().trace())});
+      }
       for (std::size_t i = 0; i < un; ++i) {
         if (!running(i)) continue;
         const NavFilter& f = agents[i]->navigation();
@@ -395,6 +491,11 @@ struct SwarmWorld::Impl {
     }
     if (t < next_coordination) return true;
     next_coordination += kCoordinationPeriod;
+    if (tracking()) {
+      if (s.coop_localization) cooperate();
+      taskTrackers();
+      return true;
+    }
 
     // Credit finished lanes.
     for (std::size_t i = 0; i < un; ++i) {
@@ -473,9 +574,15 @@ struct SwarmWorld::Impl {
   std::vector<std::pair<double, std::pair<int, std::vector<int>>>> assignments;
   std::vector<int> fusions;
   std::vector<std::pair<double, Neighbour>> last_beacon;  // [receiver * n + sender]: (time heard, beacon)
+  std::unique_ptr<GroundTraffic> traffic;
+  std::vector<TargetTrack> target_tracks;
+  std::vector<std::unique_ptr<SarCamera>> cameras;
+  std::vector<int> task;  // track each drone is tasked to, -1 for none
+  double tracking_until = std::numeric_limits<double>::infinity();  // when the first tracker headed home
+  std::vector<std::vector<std::array<double, 6>>> target_log;  // t, true n, e, estimated n, e, sigma
   std::vector<double> max_error;
   double min_separation = std::numeric_limits<double>::infinity();
-  double dt = 0.005, t = 0.0, next_coordination = 0.0, next_track = 0.0, next_beacon = 0.0;
+  double dt = 0.005, t = 0.0, next_coordination = 0.0, next_track = 0.0, next_beacon = 0.0, next_camera = 0.0;
   long k = 0, steps = 0;
   bool finished = false;
 };
@@ -484,6 +591,8 @@ SwarmWorld::SwarmWorld(const Scenario& scenario, std::uint64_t seed) : im_(std::
 SwarmWorld::~SwarmWorld() = default;
 bool SwarmWorld::step() { return im_->step(); }
 double SwarmWorld::time() const { return im_->t; }
+double SwarmWorld::nextTime() const { return static_cast<double>(im_->k) * im_->dt; }
+bool SwarmWorld::finished() const { return im_->finished; }
 const Scenario& SwarmWorld::scenario() const { return im_->s; }
 int SwarmWorld::agents() const { return im_->n; }
 const AgentSim& SwarmWorld::agent(int i) const { return *im_->agents[static_cast<std::size_t>(i)]; }
@@ -493,6 +602,21 @@ int SwarmWorld::laneDoneBy(int lane) const { return im_->done_by[static_cast<std
 const std::vector<SwarmEvent>& SwarmWorld::events() const { return im_->events; }
 int SwarmWorld::rangeFusions(int i) const { return im_->fusions[static_cast<std::size_t>(i)]; }
 double SwarmWorld::maxError(int i) const { return im_->max_error[static_cast<std::size_t>(i)]; }
+
+std::vector<Vec2> SwarmWorld::vehicles() const {
+  return im_->traffic ? im_->traffic->positions() : std::vector<Vec2>{};
+}
+
+std::vector<SwarmWorld::TrackView> SwarmWorld::tracks() const {
+  std::vector<TrackView> out;
+  for (TargetTrack tr : im_->target_tracks) {
+    tr.predictTo(im_->t, kTrackAccel);
+    out.push_back({tr.x.head<2>(), tr.x.tail<2>(), tr.positionCov()});
+  }
+  return out;
+}
+
+int SwarmWorld::task(int i) const { return im_->task.empty() ? -1 : im_->task[static_cast<std::size_t>(i)]; }
 
 int SwarmWorld::laneOwner(int lane) const {
   for (std::size_t i = 0; i < im_->un; ++i) {
@@ -560,6 +684,16 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     const auto& b = w.assignments[q].second.second;
     for (std::size_t r = 0; r < b.size(); ++r) o << (r ? ", " : "") << b[r];
     o << "]]";
+  }
+  o << "],\n  \"mission_type\": " << quoted(w.s.mission_type) << ",\n  \"tracking_until\": "
+    << (std::isfinite(w.tracking_until) ? w.tracking_until : w.t) << ",\n  \"targets\": [";
+  for (std::size_t k = 0; k < w.target_log.size(); ++k) {
+    o << (k ? ",\n    " : "\n    ") << "[";
+    for (std::size_t q = 0; q < w.target_log[k].size(); ++q) {
+      const auto& p = w.target_log[k][q];
+      o << (q ? ", " : "") << "[" << p[0] << ", " << p[1] << ", " << p[2] << ", " << p[3] << ", " << p[4] << ", " << p[5] << "]";
+    }
+    o << "]";
   }
   o << "],\n  \"events\": [";
   for (std::size_t q = 0; q < w.events.size(); ++q) {

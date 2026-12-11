@@ -48,11 +48,13 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
   std::vector<Detection> out;
   const Mat3 Rt = q_true.toRotationMatrix().transpose();
   const double cos_limit = std::cos(spec_.half_angle);
-  for (const Vec2& target : targets_) {
+  for (std::size_t i = 0; i < targets_.size(); ++i) {
+    const Vec2& target = targets_[i];
     const Vec3 b = (Rt * (Vec3(target.x(), target.y(), 0.0) - p_true)).normalized();
     if (b.z() < cos_limit || rng_.uniform() > spec_.detect_prob) continue;
     const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
     Detection det;
+    det.target = static_cast<int>(i);
     if (geolocate(noisy, est, P, det)) out.push_back(det);
   }
   // False alarms: a Bernoulli draw per frame is close enough to Poisson at these rates.

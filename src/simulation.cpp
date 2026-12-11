@@ -130,6 +130,7 @@ struct AgentSim::State {
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
         safety(limitsFrom(scenario)), csv(telemetry) {
+    vehicle.setTailsitter(scenario.airframe == "tailsitter");
     // The filters start from a perturbed truth, with a covariance matching the perturbation.
     VecN sd;
     sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, Vec3::Constant(spec.accel_bias0),
@@ -383,9 +384,14 @@ bool AgentSim::State::step() {
       if (reference && baro_health.healthy()) reference->update(m);
     }
     if (n % mag_every == 0) {
-      double yaw = vehicle.magYaw();
-      if (inAny(s.mag_disturbances, tn)) yaw = wrapPi(yaw + s.mag_disturbance);
-      const Measurement m = magMeasurement(yaw, spec.mag_sigma);
+      const double disturbance = inAny(s.mag_disturbances, tn) ? s.mag_disturbance : 0.0;
+      Measurement m;
+      if (vehicle.tailsitter()) {
+        // A yaw angle is undefined nose-up; the field vector is not.
+        m = mag3Measurement(vehicle.magField(disturbance), spec.mag_sigma);
+      } else {
+        m = magMeasurement(wrapPi(vehicle.magYaw() + disturbance), spec.mag_sigma);
+      }
       fuse(*nav, m, mag_health, "mag", tn, events);
       if (reference && mag_health.healthy()) reference->update(m);
     }
@@ -400,7 +406,8 @@ bool AgentSim::State::step() {
       const Vec3 mean_accel = accel_sum / static_cast<double>(std::max(1, accel_count));
       accel_sum.setZero();
       accel_count = 0;
-      if (s.drag_aiding && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0) {
+      // The drag model is a multirotor's (rotor disc normal to body z); a tail-sitter's is not.
+      if (s.drag_aiding && !vehicle.tailsitter() && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0) {
         const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma);
         nav->update(m);
         if (reference) reference->update(m);

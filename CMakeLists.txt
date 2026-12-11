@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
 project(kestrel VERSION 0.1.0 LANGUAGES CXX)
 
+# Scenario parsing reports errors with exceptions; WebAssembly needs them switched on.
+if(EMSCRIPTEN)
+  add_compile_options(-fwasm-exceptions)
+  add_link_options(-fwasm-exceptions)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,6 +35,7 @@ add_library(kestrel
   src/bt.cpp
   src/config.cpp
   src/integrity.cpp
+  src/live.cpp
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
@@ -40,6 +47,7 @@ add_library(kestrel
   src/simulation.cpp
   src/swarm.cpp
   src/terrain.cpp
+  src/tracking.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
@@ -84,16 +92,27 @@ if(KESTREL_BUILD_TESTS)
     tests/test_bt.cpp
     tests/test_config.cpp
     tests/test_integrity.cpp
+    tests/test_live.cpp
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
     tests/test_simulation.cpp
     tests/test_swarm.cpp
-    tests/test_terrain.cpp)
+    tests/test_terrain.cpp
+    tests/test_tracking.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
+endif()
+
+# The live ground station: the core library compiled to WebAssembly (emcmake cmake ...).
+if(EMSCRIPTEN)
+  add_executable(kestrel_live apps/kestrel_live_wasm.cpp)
+  target_link_libraries(kestrel_live PRIVATE kestrel)
+  set_target_properties(kestrel_live PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+  target_link_options(kestrel_live PRIVATE -sMODULARIZE=1 -sEXPORT_NAME=KestrelLive -sALLOW_MEMORY_GROWTH=1
+                      -sENVIRONMENT=web,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString)
 endif()
 
 include(cmake/Quality.cmake)

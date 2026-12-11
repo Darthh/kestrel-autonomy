@@ -46,6 +46,7 @@ Reference forms:
 | MIS-4 | A low battery sends the vehicle home; a critical one lands it in place. | `cpp:Simulation.CriticalBatteryLandsInPlace`, `scenario:low_battery`, `scenario:multirotor_long_survey` |
 | MIS-5 | The vehicle never leaves the geofence. | `scenario:geofence` |
 | MIS-6 | The VTOL flies the survey on the wing and lands in hover. | `scenario:vtol_survey` |
+| MIS-7 | A tail-sitter takes off standing on its tail, pitches over into wing flight and back, and keeps its heading with a 3-axis magnetometer, which works nose-up where a yaw angle does not. | `cpp:TailSitter.StandsOnItsTailThenPitchesOverForWingFlight`, `scenario:tailsitter_survey` |
 
 ## Planning and assurance
 
@@ -65,6 +66,7 @@ Reference forms:
 | SWM-4 | Drones keep their separation (a radius plus both drones' 3-sigma) when their paths cross. | `cpp:Avoidance.*`, `scenario:swarm_dense` |
 | PER-1 | People are geolocated through the estimated pose, and the covariance reflects the navigation error. | `cpp:SarCamera.*` |
 | PER-2 | Tracks are confirmed by repeated detections, split tracks merge, and nearby people stay apart. | `cpp:TargetTracker.*`, `scenario:sar_search`, `scenario:sar_gps_denied` |
+| PER-3 | Drones keep moving ground vehicles in custody from rough cues, tasked by expected information gain weighted by the chance of finding the vehicle; the naive nearest-vehicle rule is the baseline. | `cpp:GroundTracking.*`, `scenario:track_vehicles`, `scenario:track_vehicles_nearest` |
 
 ## Software
 
@@ -77,3 +79,4 @@ Reference forms:
 | SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
 | SW-6 | Runs export to MCAP for Foxglove with every telemetry column. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through` |
 | SW-7 | The stack closes the loop over ROS 2 topics, and the PX4 bridge builds against px4_msgs. | `ci:sil`, `ci:px4-bridge` |
+| SW-8 | The live ground station records every operator action as a timed scenario item: an exported session replays bit for bit, rewinding replays the actions before the target, and a refused action changes nothing. The WebAssembly build is smoke-tested in Node. | `cpp:LiveSession.*`, `ci:build-test` |

@@ -54,6 +54,13 @@ class Vehicle {
   void setWingMode(bool wing) { wing_ = wing; }
   // Changes the mean wind (gusts carry on around it).
   void setMeanWind(double speed, double from_deg);
+  // Tail-sitter (V-BAT style): hovers nose-up with the thrust along body x, pitches over for
+  // wing flight, and rotates no faster than a real airframe through the transition.
+  void setTailsitter(bool tailsitter);
+  bool tailsitter() const { return tailsitter_; }
+  // Unit magnetic field in the body frame, plus noise (3-axis magnetometer). `disturbance`
+  // rotates the field about the vertical, as a nearby magnetic source would.
+  Vec3 magField(double disturbance = 0.0);
   bool wingMode() const { return wing_; }
 
  private:
@@ -67,6 +74,7 @@ class Vehicle {
   double yaw_ = 0.0;
   bool on_ground_ = true;
   bool wing_ = false;
+  bool tailsitter_ = false;
 };
 
 }  // namespace kestrel

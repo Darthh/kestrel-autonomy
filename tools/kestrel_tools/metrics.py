@@ -69,7 +69,14 @@ def swarm_metrics(data: dict) -> dict:
             reassigned |= {lane for lane in held[-1] if done_by[lane] not in (-1, agent)}
     finished = [t for t in data["lane_done_at"] if t >= 0]
     runs = data["agent_runs"]
+    # Ground-vehicle tracking: error of each track against its vehicle while drones are tasked
+    # (from 60 s, once they are up, until the first heads home).
+    until = data.get("tracking_until", float("inf"))
+    track_err = np.array([np.hypot(p[1] - p[3], p[2] - p[4]) for log in data.get("targets", []) for p in log
+                          if 60.0 <= p[0] <= until])
     return {
+        "track_error_mean": float(track_err.mean()) if track_err.size else None,
+        "custody": float(np.mean(track_err < 20.0)) if track_err.size else None,
         "min_separation": data.get("min_separation"),
         "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
         "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),

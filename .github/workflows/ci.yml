@@ -33,6 +33,14 @@ jobs:
       - name: C++ unit tests
         run: ctest --test-dir build --output-on-failure
 
+      - uses: mymindstorm/setup-emsdk@v16
+
+      - name: Live ground station (WebAssembly build and smoke test)
+        run: |
+          emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
+          cmake --build build-wasm --target kestrel_live --parallel
+          node tools/live_smoke.cjs build-wasm/kestrel_live.js scenarios/swarm_search.cfg
+
       - name: Filter benchmark (fails if the hot loop allocates)
         run: ./build/kestrel_bench
 

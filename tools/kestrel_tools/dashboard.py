@@ -249,13 +249,57 @@ def extras(out_root: Path, seeds: int) -> dict:
     }
 
 
+# Scenarios offered in the live ground station, first one loaded by default. "sandbox" is an
+# open three-drone search with nothing scripted, for drawing threats on.
+LIVE_PRESETS = ["sandbox", "swarm_search", "swarm_contested", "swarm_dense", "track_vehicles", "ew_transit",
+                "gps_spoof", "no_fly_popup", "tailsitter_survey"]
+SANDBOX = """name = sandbox
+description = Three drones survey an open area. Nothing is scripted: draw the threats yourself.
+agents = 3
+comm_drop = 0.2
+comm_range = 1500
+survey = 100 -300 600 300
+survey_spacing = 100
+fence_radius = 1200
+duration = 900
+"""
+
+
+def write_live(out: Path) -> bool:
+    """The live ground station: page, presets and (if built) the WebAssembly module.
+    Returns whether the module was found."""
+    live = out / "live"
+    live.mkdir(parents=True, exist_ok=True)
+    for asset in (WEB_DIR / "live").iterdir():
+        shutil.copy(asset, live / asset.name)
+    presets = {}
+    for name in LIVE_PRESETS:
+        text = SANDBOX if name == "sandbox" else (runner.SCENARIO_DIR / f"{name}.cfg").read_text(encoding="utf-8")
+        lines = [ln for ln in text.splitlines() if not ln.strip().startswith(("expect_", "#"))]
+        desc = runner.scenario_config(name).get("description", "") if name != "sandbox" else "Draw the threats yourself."
+        presets[name] = {"title": f"{name}: {desc}"[:90], "text": "\n".join(lines) + "\n"}
+    (live / "presets.js").write_text("window.KESTREL_PRESETS = " + json.dumps(presets) + ";\n", encoding="utf-8")
+    wasm_dir = Path(os.environ.get("KESTREL_WASM_DIR", runner.ROOT / "build-wasm"))
+    found = (wasm_dir / "kestrel_live.wasm").exists()
+    if found:
+        for name in ("kestrel_live.js", "kestrel_live.wasm"):
+            shutil.copy(wasm_dir / name, live / name)
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the Monte Carlo suite and build the dashboard.")
     parser.add_argument("--seeds", type=int, default=20, help="seeds per scenario (default 20)")
     parser.add_argument("--traces", type=int, default=3, help="seeds per scenario kept as full traces (default 3)")
     parser.add_argument("--out", type=Path, default=runner.ROOT / "site")
     parser.add_argument("--runs", type=Path, default=runner.ROOT / "runs", help="where raw simulator output goes")
+    parser.add_argument("--live-only", action="store_true", help="only (re)write the live ground station page")
     args = parser.parse_args(argv)
+
+    if args.live_only:
+        found = write_live(args.out)
+        print(f"live ground station written to {args.out / 'live'}" + ("" if found else " (no WebAssembly module found)"))
+        return 0
 
     start = time.time()
     runs = runner.run_many(runner.scenario_names(), range(1, args.seeds + 1), args.runs)
@@ -265,7 +309,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     for asset in WEB_DIR.iterdir():
-        shutil.copy(asset, args.out / asset.name)
+        if asset.is_file():
+            shutil.copy(asset, args.out / asset.name)
+    write_live(args.out)
     (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
 
     for s in data["scenarios"]:

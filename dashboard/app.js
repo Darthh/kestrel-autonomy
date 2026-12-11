@@ -692,7 +692,7 @@
   }
 
   function swarmStudy() {
-    const sw = (D.swarm || [])[0];
+    const sw = (D.swarm || []).find((x) => x.name === "swarm_search") || (D.swarm || [])[0];
     const card = $("#swarm-map").closest("article");
     if (!sw) { card.hidden = true; return; }
     const ex = sw.example;

@@ -55,3 +55,25 @@ TEST(Simulation, SameSeedReplaysBitForBit) {
   EXPECT_EQ(a.str(), b.str());
   EXPECT_NE(a.str(), c.str());
 }
+
+TEST(TailSitter, StandsOnItsTailThenPitchesOverForWingFlight) {
+  SensorSpec spec;
+  spec.accel_noise = spec.gyro_noise = spec.accel_bias0 = spec.gyro_bias0 = 0.0;
+  Terrain flat;
+  Rng rng(3);
+  Vehicle v(spec, WindSpec{0.0, 270.0, 0.0, 20.0}, flat, rng);
+  v.setTailsitter(true);
+  // On the pad the nose points up, so the accelerometer feels the ground's push along +x.
+  EXPECT_LT(v.truth().q.toRotationMatrix().col(0).z(), -0.99);
+  const ImuSample rest = v.step(Vec3::Zero(), 0.005);
+  EXPECT_NEAR(rest.accel.x(), 9.81, 0.05);
+  // Climb, then accelerate north on the wing: the nose comes down toward the velocity.
+  for (int k = 0; k < 600; ++k) v.step(Vec3(0.0, 0.0, -2.0), 0.005);
+  for (int k = 0; k < 1200; ++k) v.step(Vec3(3.0, 0.0, 0.0), 0.005);
+  v.setWingMode(true);
+  for (int k = 0; k < 400; ++k) v.step(Vec3(1.0, 0.0, 0.0), 0.005);
+  const Vec3 nose = v.truth().q.toRotationMatrix().col(0);
+  EXPECT_GT(nose.x(), 0.9);  // pointing north, nearly level
+  // The 3-axis magnetometer reads the field in the body frame at any attitude.
+  EXPECT_NEAR(v.magField().norm(), 1.0, 0.1);
+}

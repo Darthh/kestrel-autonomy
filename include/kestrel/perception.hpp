@@ -25,6 +25,10 @@ struct Detection {
   // The part of cov that comes from navigation error. It is shared by every detection made
   // around the same time, so averaging detections cannot shrink a track below it.
   Mat2 common = Mat2::Zero();
+  // Which target produced it (-1 for a false alarm). Only the moving-vehicle tracker reads it,
+  // as if vehicles were told apart by appearance; the search-and-rescue tracker associates
+  // by position alone.
+  int target = -1;
 };
 
 // Simulated nadir camera plus detector. Bearings come from the true pose; geolocation uses
@@ -35,6 +39,7 @@ class SarCamera {
   SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed);
   std::vector<Detection> observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P);
   const std::vector<Vec2>& targets() const { return targets_; }
+  void setTargets(std::vector<Vec2> targets) { targets_ = std::move(targets); }  // moving targets
 
  private:
   bool geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out) const;
