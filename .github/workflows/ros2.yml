@@ -51,5 +51,8 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon build --base-paths ros2 --packages-up-to kestrel_ros --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          # px4_msgs is an optional dependency, so colcon won't order it first: build and source it, then the bridge.
+          colcon build --base-paths ros2 --packages-select px4_msgs --cmake-args -DCMAKE_BUILD_TYPE=Release
+          source install/setup.bash
+          colcon build --base-paths ros2 --packages-select kestrel_ros --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           test -x install/kestrel_ros/lib/kestrel_ros/px4_bridge_node && echo "px4_bridge_node built"

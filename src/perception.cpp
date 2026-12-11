@@ -17,6 +17,7 @@ constexpr double kTrackDrift = 0.05;       // m^2/s: detections share navigation
 std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed) {
   Rng rng(seed);
   std::vector<Vec2> out;
+  out.reserve(static_cast<std::size_t>(std::max(0, count)));
   for (int i = 0; i < count; ++i) {
     out.emplace_back(area[0] + (area[2] - area[0]) * rng.uniform(), area[1] + (area[3] - area[1]) * rng.uniform());
   }

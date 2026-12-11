@@ -11,6 +11,12 @@ option(KESTREL_FUZZ "Build the libFuzzer targets" OFF)
 set(KESTREL_QUALITY_TARGETS kestrel kestrel_device kestrel_sim kestrel_swarm kestrel_replay kestrel_hil_feed
     kestrel_firmware_host kestrel_tests)
 
+# Instrumented builds skip kestrel_bench: it would link the instrumented library without the
+# runtime, and timings under ASan or gcov mean nothing.
+if((KESTREL_SANITIZE OR KESTREL_COVERAGE) AND TARGET kestrel_bench)
+  set_target_properties(kestrel_bench PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()
+
 if(KESTREL_SANITIZE)
   if(MSVC)
     message(FATAL_ERROR "KESTREL_SANITIZE needs GCC or Clang")

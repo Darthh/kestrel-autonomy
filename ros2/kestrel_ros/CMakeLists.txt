@@ -32,6 +32,8 @@ if(px4_msgs_FOUND)
   target_link_libraries(px4_bridge_node kestrel)
   ament_target_dependencies(px4_bridge_node rclcpp px4_msgs)
   install(TARGETS px4_bridge_node DESTINATION lib/${PROJECT_NAME})
+else()
+  message(STATUS "px4_msgs not found: skipping px4_bridge_node")
 endif()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
