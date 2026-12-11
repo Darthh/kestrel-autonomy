@@ -292,6 +292,7 @@ struct SwarmWorld::Impl {
       // Head home in time to land before the end: cruise back, then descend at about 1 m/s.
       const double home_dist = (position(i) - Vec2(homes[i][0], homes[i][1])).norm();
       if (t >= s.duration - (home_dist / s.cruise_speed + s.altitude / 1.0 + kHomeMargin)) {
+        agents[i]->mission().setWaypoints({});  // drop the tracking goal, or it is flown first
         agents[i]->mission().closeSurvey();
         tracking_until = std::min(tracking_until, t);
         continue;
@@ -532,7 +533,8 @@ struct SwarmWorld::Impl {
       if (!running(j)) continue;
       for (std::size_t i = 0; i < un; ++i) {
         if (i == j || forgotten[j * un + i] || t - heard[j * un + i] <= kLostAfter) continue;
-        if (agents[i]->done() && alive[i]) continue;  // landed after finishing: not lost
+        // Landed after finishing: not lost. Landed early (sent home, emergency): its lanes go back.
+        if (agents[i]->done() && alive[i] && agents[i]->mission().outcome() == "completed") continue;
         forgotten[j * un + i] = 1;
         cbba[j].forget(static_cast<int>(i));
         events.push_back({t, static_cast<int>(j), "agent_presumed_lost", "agent " + std::to_string(i) + " silent for 10 s"});

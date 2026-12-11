@@ -76,16 +76,17 @@ Mission::Mission(const Scenario& scenario)
   const Vec3 above_home(home_.x(), home_.y(), z);
 
   auto emergency_required = std::make_unique<Condition>("EmergencyRequired", [this] {
-    if (!emergency_ && airborne_ && !in_.imu_ok) {
+    if (!emergency_ && flying_ && !in_.imu_ok) {
       emergency_ = true;
       log("emergency", "imu_fault: a gyro or accelerometer axis is stuck");
-    } else if (!emergency_ && airborne_ && in_.battery < s_.battery_critical) {
+    } else if (!emergency_ && flying_ && in_.battery < s_.battery_critical) {
       emergency_ = true;
       log("emergency", "battery_critical: " + fmt(in_.battery) + "%");
     }
     return emergency_;
   });
   auto takeoff = std::make_unique<Action>("Takeoff", [this, above_home](bool entering) {
+    flying_ = true;  // from the first tick of the climb, faults and contingencies count
     const Status s = flyTo(above_home, 2.0, entering);
     if (s == Status::Success) {
       airborne_ = true;
@@ -177,7 +178,7 @@ Vec3 Mission::accelCommand(const NavState& nav) const {
 
 bool Mission::rthRequired() {
   if (!rth_reason_.empty()) return true;
-  if (!airborne_ || survey_done_) return false;
+  if (!flying_ || survey_done_) return false;
 
   const double sigma = horizontalSigma(in_.pos_cov);
   std::string reason;
@@ -408,6 +409,7 @@ bt::Status Mission::land(const Vec3& target, bool entering) {
   if (!landedFor(1.0)) return bt::Status::Running;
   guidance_ = {GuidanceMode::Idle, in_.nav.p};
   airborne_ = false;
+  flying_ = false;
   log("landed", fmt((in_.nav.p - home_).head<2>().norm()) + " m from home (estimated)");
   return bt::Status::Success;
 }

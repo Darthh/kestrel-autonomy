@@ -128,7 +128,8 @@ class Mission {
   Guidance guidance_;
   double last_link_ = 0.0;
   double still_since_ = -1.0;
-  bool airborne_ = false;
+  bool airborne_ = false;  // reached survey altitude
+  bool flying_ = false;    // left the pad (climbing or airborne) and not yet landed
   bool survey_done_ = false;
   bool external_tasks_ = false;  // waypoints come from a task allocator
   bool survey_closed_ = false;

@@ -10,6 +10,7 @@ namespace kestrel {
 
 struct SafetyLimits {
   double fence_radius = 800.0;  // m
+  Vec2 fence_center = Vec2::Zero();  // home, the same centre the mission measures from
   std::vector<Zone> zones;
   double min_agl = 8.0;         // m above ground, except while landing or taking off
   // Margins on top of 3-sigma position uncertainty. They are smaller than the mission's own
@@ -23,7 +24,9 @@ struct SafetyLimits {
 // Runtime assurance in the simplex style: a small, independent check that sits between the
 // behavior tree's controller and the vehicle. If following the command for half a second and
 // then braking hard would cross the fence, enter a no-fly zone or descend into terrain, it
-// substitutes the braking (and climbing) command itself. It knows nothing
+// substitutes the braking (and climbing) command itself. If the vehicle is already past a
+// limit, only commands that would take it deeper are refused, so it can still leave or land.
+// It knows nothing
 // about the mission, so a bug in the tree cannot talk it out of its limits.
 class SafetyMonitor {
  public:

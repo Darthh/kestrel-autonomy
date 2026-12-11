@@ -34,7 +34,7 @@ Reference forms:
 | INT-1 | The innovation gate refuses a GPS jump. | `cpp:AllFilters.GateRejectsAGpsOutlier`, `scenario:gps_glitch` |
 | INT-2 | A sensor that keeps failing the gate is isolated, and is re-admitted once it is healthy. | `cpp:SensorHealth.*`, `scenario:baro_fault`, `scenario:mag_disturbance` |
 | INT-3 | A slow GPS spoof that passes the gate is detected, with no false alarm on honest GPS. | `cpp:SpoofMonitor.*`, `scenario:gps_spoof`, `scenario:gps_spoof_unmonitored` |
-| INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `scenario:imu_fault` |
+| INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `cpp:Simulation.AnImuFaultDuringTheClimbStillLandsInPlace`, `scenario:imu_fault` |
 
 ## Mission and autonomy
 

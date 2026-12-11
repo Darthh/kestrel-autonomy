@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace kestrel {
 
@@ -12,6 +13,21 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
   // This only intervenes at the last moment, so the behavior tree keeps authority.
   constexpr double kCommit = 0.5, kStep = 0.1, kMaxBrakeTime = 12.0;
   const double three_sigma = 3.0 * sigma_h;
+  // How far a point is past each limit (> 0 means in violation).
+  const auto fence_excess = [&](const Vec3& q) {
+    return (q.head<2>() - limits_.fence_center).norm() + three_sigma + limits_.fence_margin - limits_.fence_radius;
+  };
+  const auto zone_excess = [&](const Vec3& q, double at) {
+    double worst = -std::numeric_limits<double>::infinity();
+    for (const Zone& z : limits_.zones) {
+      if (z.activeAt(at)) worst = std::max(worst, z.radius + three_sigma + limits_.zone_margin - (q.head<2>() - z.center).norm());
+    }
+    return worst;
+  };
+  // Already past a limit: allow anything that does not go deeper, so the vehicle can leave or land.
+  constexpr double kTol = 1e-6;
+  const double fence_allowed = std::max(0.0, fence_excess(nav.p)) + kTol;
+  const double zone_allowed = std::max(0.0, zone_excess(nav.p, t)) + kTol;
   Vec3 p = nav.p, v = nav.v;
   const int steps = static_cast<int>(std::lround((kCommit + kMaxBrakeTime) / kStep));
   for (int k = 1; k <= steps; ++k) {
@@ -25,8 +41,8 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
     }
     v += a * kStep;
     p += v * kStep;
-    if (p.head<2>().norm() + three_sigma + limits_.fence_margin > limits_.fence_radius) return "fence";
-    if (insideAnyZone(p.head<2>(), limits_.zones, three_sigma + limits_.zone_margin, t + tau)) return "no_fly_zone";
+    if (fence_excess(p) > fence_allowed) return "fence";
+    if (zone_excess(p, t + tau) > zone_allowed) return "no_fly_zone";
     if (!near_ground && height_agl - (p.z() - nav.p.z()) < limits_.min_agl) return "terrain";
   }
   return "";

@@ -47,6 +47,16 @@ TEST(Simulation, CriticalBatteryLandsInPlace) {
   EXPECT_NE(findEvent(r, "emergency"), nullptr);
 }
 
+TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
+  Scenario s = load("imu_fault");
+  s.gyro_stuck = {{5.0, 600.0}};  // during the climb to survey altitude
+  const RunResult r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "emergency_land");
+  const Event* emergency = findEvent(r, "emergency");
+  ASSERT_NE(emergency, nullptr);
+  EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
+}
+
 TEST(Simulation, SameSeedReplaysBitForBit) {
   std::ostringstream a, b, c;
   runScenario(load("gps_glitch"), 42, &a);

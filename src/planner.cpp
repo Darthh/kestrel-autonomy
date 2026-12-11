@@ -79,6 +79,7 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   };
   const auto [si, sj] = cellOf(start);
   const auto [gi, gj] = cellOf(goal);
+  if (si == gi && sj == gj) return {goal};  // same cell: the goal is free, so fly straight there
 
   std::vector<double> cost(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny), std::numeric_limits<double>::infinity());
   std::vector<std::size_t> parent(cost.size(), std::numeric_limits<std::size_t>::max());
@@ -107,7 +108,10 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
         // may enter a zone cell only if it is strictly shallower than the current cell, so an
         // escape always heads outward and a path that has left a zone cannot re-enter it.
         const double depth_next = penetration(at(ni, nj), zones, cell_margin, t);
-        if (depth_next > 0.0 && depth_next >= penetration(at(ci, cj), zones, cell_margin, t)) continue;
+        // The goal cell is always enterable: the goal itself was checked against `margin` above,
+        // and the cell's centre may still fall inside the wider grid margin.
+        const bool goal_cell = ni == gi && nj == gj;
+        if (!goal_cell && depth_next > 0.0 && depth_next >= penetration(at(ci, cj), zones, cell_margin, t)) continue;
         double step = cell * std::hypot(di, dj);
         if (weigh && coveredByAny(0.5 * (at(ci, cj) + at(ni, nj)), costly, t)) step *= 1.0 + costly_weight;
         const std::size_t next = index(ni, nj);

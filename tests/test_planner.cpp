@@ -103,6 +103,30 @@ TEST(SafetyMonitor, BrakesAtTheLastMomentBeforeAZone) {
   EXPECT_EQ(monitor.overrides(), 1);
 }
 
+TEST(SafetyMonitor, LetsAVehicleAlreadyInsideAZoneLeaveOrLandButNotGoDeeper) {
+  SafetyLimits limits;
+  limits.zones = {{Vec2(0, 0), 60.0, 0.0}};  // popped up over the vehicle
+  NavState nav;
+  nav.p = Vec3(40, 0, -40);
+  SafetyMonitor out_of_zone(limits);
+  EXPECT_EQ(out_of_zone.filter(Vec3(2, 0, 0), nav, 1.0, 40.0, false, 0.0), Vec3(2, 0, 0));
+  SafetyMonitor land(limits);
+  EXPECT_EQ(land.filter(Vec3(0, 0, 1), nav, 1.0, 40.0, true, 0.0), Vec3(0, 0, 1));
+  SafetyMonitor deeper(limits);
+  deeper.filter(Vec3(-2, 0, 0), nav, 1.0, 40.0, false, 0.0);
+  EXPECT_EQ(deeper.reason(), "no_fly_zone");
+}
+
+TEST(SafetyMonitor, MeasuresTheFenceFromHome) {
+  SafetyLimits limits;
+  limits.fence_radius = 200.0;
+  limits.fence_center = Vec2(0, 105);  // a swarm pad east of the origin
+  SafetyMonitor monitor(limits);
+  NavState nav;
+  nav.p = Vec3(0, 250, -40);  // 250 m from the origin, 145 m from home
+  EXPECT_EQ(monitor.filter(Vec3(0, 1, 0), nav, 1.0, 40.0, false, 0.0), Vec3(0, 1, 0));
+}
+
 TEST(SafetyMonitor, ClimbsAwayFromTerrain) {
   SafetyMonitor monitor(SafetyLimits{});
   NavState nav;
@@ -115,6 +139,19 @@ TEST(SafetyMonitor, ClimbsAwayFromTerrain) {
   SafetyMonitor landing(SafetyLimits{});
   landing.filter(Vec3(0, 0, 1), nav, 1.0, 9.0, true, 0.0);
   EXPECT_FALSE(landing.overriding());
+}
+
+TEST(Planner, ReachesGoalsJustOutsideTheMargin) {
+  const std::vector<Zone> zone = {{Vec2(0, 0), 50.0, 0.0}};
+  for (const double north : {60.5, 63.0, 66.0}) {
+    const auto path = planPath(Vec2(-200, 0), Vec2(north, 0), zone, 10.0, 0.0, 10.0);
+    ASSERT_FALSE(path.empty()) << "goal " << north << " m from the centre";
+    EXPECT_EQ(path.back(), Vec2(north, 0));
+  }
+  // Start inside the margin, goal just outside it in the same grid cell.
+  const auto escape = planPath(Vec2(58, 0), Vec2(61, 0), zone, 10.0, 0.0, 10.0);
+  ASSERT_EQ(escape.size(), 1u);
+  EXPECT_EQ(escape.front(), Vec2(61, 0));
 }
 
 TEST(Planner, GoesAroundAJammerOnlyWhenTheDetourIsWorthIt) {

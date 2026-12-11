@@ -117,6 +117,7 @@ void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFil
 SafetyLimits limitsFrom(const Scenario& s) {
   SafetyLimits limits;
   limits.fence_radius = s.fence_radius;
+  limits.fence_center = Vec2(s.home[0], s.home[1]);
   limits.zones = s.no_fly_zones;
   return limits;
 }
