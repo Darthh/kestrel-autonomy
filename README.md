@@ -16,7 +16,9 @@
 
 Kestrel is a small autonomy stack for a multirotor surveying an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine with path planning and a runtime safety monitor, a VTOL airframe, multi-drone task allocation and search-and-rescue perception, in a closed loop against simulated vehicles, sensors, wind, faults and attacks. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
 
-**Status: simulation study.** Every number on this page comes from a seeded simulator using the sensor models described below, not from flight hardware. A passing test suite shows the software behaves as designed against those models. It does not show how it would fly.
+Around the core: a replay of **real IMU data** (EuRoC MAV), **ROS 2** nodes with a **PX4** bridge, a **Cortex-M7 firmware** build checked against the desktop filter over a serial protocol, **MCAP** export for Foxglove, and CI that runs sanitizers, clang-tidy, coverage, fuzzing and an allocation-free benchmark gate. Every requirement in [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) is traced to the tests that verify it.
+
+**Status: simulation study, plus one real-data replay.** Almost every number on this page comes from a seeded simulator using the sensor models described below, not from flight hardware. A passing test suite shows the software behaves as designed against those models. It does not show how it would fly. The exception is the [real-data section](#real-flight-data), which runs the filter on logged IMU data from a real quadrotor.
 
 ## Contents
 
@@ -28,8 +30,12 @@ Kestrel is a small autonomy stack for a multirotor surveying an area when GPS ca
 - [Scenarios and results](#scenarios-and-results)
 - [Multi-drone search](#multi-drone-search)
 - [Search-and-rescue perception](#search-and-rescue-perception)
+- [Real flight data](#real-flight-data)
+- [ROS 2, PX4 and Foxglove](#ros-2-px4-and-foxglove)
+- [Embedded build and hardware-in-the-loop](#embedded-build-and-hardware-in-the-loop)
 - [Dashboard](#dashboard)
 - [Testing](#testing)
+- [Requirements and traceability](#requirements-and-traceability)
 - [Technology and repository map](#technology-and-repository-map)
 - [Getting started](#getting-started)
 - [Writing a scenario](#writing-a-scenario)
@@ -69,7 +75,14 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Reproducibility | Portable seeded RNG: the same scenario and seed replay bit for bit, and a unit test checks it. |
 | Monte Carlo testing | Python runs every scenario × seed in parallel and checks each run against the `expect_*` lines in its scenario file. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
-| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI. |
+| Real-data validation | The filter replays the real ADIS16448 IMU log of EuRoC `V1_02_medium` and is scored against motion-capture truth. Streamed from the 6 GB archive with HTTP range requests; never committed. |
+| ROS 2 and PX4 | `kestrel_ros`: simulator, navigation and mission nodes that close the loop over ROS 2 Jazzy topics, with a launch test in CI. A PX4 bridge feeds Kestrel's estimate to EKF2 as external-vision odometry. |
+| Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
+| Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
+| Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout. |
+| Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser and the device's serial input. |
+| Requirements traceability | 32 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
 
@@ -162,7 +175,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 
 ## Scenarios and results
 
-Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario: 440 single-vehicle runs (about 39 simulated hours, under 3 minutes of wall time) plus the swarm runs. CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
+Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario: 440 single-vehicle runs (about 39 simulated hours) plus the swarm runs and the dashboard studies, under 5 minutes of wall time in all. CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
 
 **Navigation and integrity**
 
@@ -171,8 +184,8 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `nominal` | Full survey, all sensors healthy | `completed` | 0.43 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 0.73 m of home |
 | `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **6.5 m** worst drift over about 2.2 km flown without GPS (0.3 %) |
 | `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.6 m worst drift: delayed fusion costs almost nothing |
-| `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 84 m off, inside the filter's 3σ |
-| `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 36 m (1–4 m while surveying) |
+| `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 85 m off, inside the filter's 3σ |
+| `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 41 m (1–4 m while surveying) |
 | `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.4 m |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 28 s; RMSE 3.9 m, worst 12 m |
 | `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 8.8 m and up to 44 m: the attack is real |
@@ -188,9 +201,9 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `link_loss` | C2 link drops and stays down | `rth:link_lost` | Decision 3.0 s after loss (timeout 3 s, 10 Hz loop) |
 | `low_battery` | Starts at 40 % charge | `rth:battery_low` | Turns back early, lands with at least 16.2 % (reserve 12 %) |
 | `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 15.4 m inside the fence; the safety monitor never had to act |
-| `no_fly_zone` | Two no-fly zones inside the survey | `completed` | Every leg routed around them; true path never closer than 11.2 m to a zone edge |
-| `no_fly_popup` | A zone appears across the path at t = 120 s | `completed` | Re-planned on the spot; closest approach 11.6 m |
-| `nfz_unplanned` | Planner off, mission flies at a zone | `rth:safety_blocked` | Safety monitor brakes and holds it out (closest 5.5 m), then the tree gives up and goes home |
+| `no_fly_zone` | Two no-fly zones inside the survey | `completed` | Every leg routed around them; true path never closer than 9.3 m to a zone edge |
+| `no_fly_popup` | A zone appears across the path at t = 120 s | `completed` | Re-planned on the spot; closest approach 10.5 m |
+| `nfz_unplanned` | Planner off, mission flies at a zone | `rth:safety_blocked` | Safety monitor brakes and holds it out (closest 5.1 m), then the tree gives up and goes home |
 | `vtol_survey` | VTOL surveys 1.2 × 1.0 km | `completed` | Transitions, wing survey and hover landing; lands with at least 46 % battery |
 | `multirotor_long_survey` | Same area, multirotor | `rth:battery_low` | Can't cover it on one battery; goes home part-way with 16 % |
 
@@ -219,29 +232,99 @@ A nadir camera (80° cone) sees people with 85 % probability per frame, plus occ
 
 The tracker associates detections by global nearest neighbour inside a χ² gate and confirms a track after 3 hits. It never lets a track claim more certainty than the shared navigation error allows (detections made around the same time share it). It merges split tracks, but never two tracks that were ever detected in the same frame, because one person gives at most one detection per frame. Each of those rules came from a failure in the Monte Carlo runs.
 
+## Real flight data
+
+Simulation can only show the filter agrees with its own models. To test it against a real IMU, `kestrel_replay` runs it on the [EuRoC MAV dataset](https://projects.asl.ethz.ch/datasets/euroc-mav/) (ETH Zurich): sequence `V1_02_medium`, 83 s of aggressive indoor flight, with the ADIS16448 IMU logged at 200 Hz and Vicon motion capture as truth.
+
+EuRoC has no GPS, barometer or magnetometer, and Kestrel has no camera pipeline, so the aiding is synthesised from the motion-capture truth plus noise: position fixes at 10 Hz, VO-style velocity, height and heading. **The IMU data is real**, so this tests the strapdown model, bias estimation and, above all, whether the covariance is honest about real inertial errors. Each mode runs over 10 seeds of aiding noise.
+
+| IMU noise model | Mode | Horizontal RMSE | Worst | Average NEES (ideal 3) | Time in 95 % band |
+| --- | --- | --- | --- | --- | --- |
+| Datasheet | Aided throughout | 0.039 m | 0.12 m | 4.93 | 58 % |
+| Datasheet | Position fixes stop at 15 s | 0.209 m | 0.62 m | 7.45 | 25 % |
+| Datasheet | Free-inertial after 15 s | 41.2 m | 93.9 m | 57.8 | 14 % |
+| Datasheet × 8 | Aided throughout | 0.032 m | 0.12 m | 3.20 | 91 % |
+| Datasheet × 8 | Position fixes stop at 15 s | 0.124 m | 0.30 m | 3.47 | 88 % |
+| Datasheet × 8 | Free-inertial after 15 s | 27.7 m | 84.9 m | 2.67 | 83 % |
+
+With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out. Inflating all four IMU noise terms by 8× makes the filter consistent in every mode, and also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor. The factor was chosen on this one sequence; testing it on other sequences is listed under [limitations](#limitations-and-next-steps).
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.euroc V1_02_medium --evaluate   # streams ~670 MB once, then replays
+```
+
+The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range requests and a streaming ZIP reader. The data is licensed for non-commercial use, stays in the git-ignored `data/` folder, and is never committed.
+
+## ROS 2, PX4 and Foxglove
+
+[`ros2/kestrel_ros`](ros2/kestrel_ros) wraps the same core library as ROS 2 Jazzy nodes:
+
+| Node | Subscribes | Publishes |
+| --- | --- | --- |
+| `kestrel_sim` | `/kestrel/accel_cmd` | IMU, position fix, altitude, heading, VO (stamped at capture time, delivered late), truth, battery |
+| `kestrel_nav` | the sensor topics | `/kestrel/odometry` with covariance, at 50 Hz |
+| `kestrel_mission` | odometry, battery | `/kestrel/accel_cmd`, the active tree branch, and the outcome |
+| `kestrel_px4_bridge` | `/fmu/out/sensor_combined`, `/fmu/out/vehicle_gps_position` | `/fmu/in/vehicle_visual_odometry` |
+
+The navigation node applies every measurement at the time in its header stamp, so the filter's delayed-measurement replay absorbs both sensor latency and reordering between topics. CI builds the package in a `ros:jazzy` container and runs a `launch_testing` test that flies the nominal survey over ROS topics and expects `completed`. The PX4 bridge builds against `px4_msgs` (release 1.15) in a second job, so PX4's EKF2 can fuse Kestrel's estimate as external vision while GPS is jammed. It has not been flown in PX4 SITL.
+
+Any simulator run exports to [MCAP](https://mcap.dev) for [Foxglove Studio](https://foxglove.dev):
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.mcap_export --scenario gps_vo_loss --seed 3 -o loss.mcap
+```
+
+The file has truth and estimated poses and transforms, a 3D scene (route, geofence, no-fly zones, paths, live 3-sigma ellipse), every telemetry column on `/telemetry`, and the decision log on `/events`. Coordinates are converted from NED to ENU for the 3D panel. Open it with the layout in [`docs/foxglove/kestrel-layout.json`](docs/foxglove/kestrel-layout.json).
+
+## Embedded build and hardware-in-the-loop
+
+The filter was written for embedded use from the start: fixed-size Eigen matrices, a preallocated delay buffer, and no allocation after construction. Three checks hold it to that:
+
+- **Benchmark gate.** `kestrel_bench` replaces `operator new`, counts allocations over thousands of filter steps, and fails CI if the per-sample loop allocates. Typical times on a desktop CPU:
+
+  | Filter | Predict (200 Hz) | GPS update | VO update | VO update, 80 ms late |
+  | --- | --- | --- | --- | --- |
+  | ESKF | 0.46 µs | 0.46 µs | 0.54 µs | 9.4 µs |
+  | Iterated ESKF | 0.51 µs | 0.65 µs | 0.57 µs | 9.9 µs |
+  | UKF | 11.9 µs | 10.7 µs | 5.7 µs | 164 µs |
+
+- **Cross-compile.** CI builds the device firmware with `arm-none-eabi-g++` for a Cortex-M7 (`-mcpu=cortex-m7 -mfpu=fpv5-d16`), with `EIGEN_NO_MALLOC` so any hidden heap use fails at run time, and reports its size.
+- **Serial protocol and HIL.** [`firmware/`](firmware) defines COBS-framed messages with CRC-16 (IMU, GPS, baro, mag, VO in; estimates out). `kestrel_hil_feed` scripts a flight and writes the sensor stream plus the desktop filter's reference estimates. The HIL test pipes the stream through the device (the host build in CI, or a board over a serial port with `--port`) and requires its 900 estimates to match the desktop filter exactly. They do, to 0.0 m. A second test corrupts frames and checks the device drops them and recovers. A fuzzer feeds the device random bytes.
+
+The board-side UART functions are weak stubs for a real HAL to override. No physical board has been tested yet.
+
 ## Dashboard
 
 The dashboard is a static page built from the Monte Carlo runs: no server and no external scripts. It works from `file://` and is deployed to **[darthh.github.io/kestrel-autonomy](https://darthh.github.io/kestrel-autonomy/)** by CI.
 
 <p align="center">
-  <img src="docs/assets/dashboard-overview.png" alt="Dashboard overview: 140 of 140 runs passing, average NEES 3.02, worst drift without GPS 7.2 m, lost-link decision 3.0 s, geofence margin 5.5 m, and a table of seven scenarios all passing" width="900">
+  <img src="docs/assets/dashboard-overview.png" alt="Dashboard overview: 440 of 440 runs passing across 22 scenarios and 20 seeds, average NEES 3.02, worst drift without GPS 6.5 m, lost-link decision 3.0 s, geofence margin 15.4 m, with a failing-only filter, a CSV download, and the scenario table" width="900">
 </p>
 
 <p align="center">
-  <img src="docs/assets/dashboard-explorer.png" alt="Run explorer for the GPS-and-VO-loss scenario: top-down flight path with truth and estimate diverging after the return-home decision, position error growing inside the 3-sigma bound, and a behavior-tree timeline aligned with GPS and VO outages" width="900">
+  <img src="docs/assets/dashboard-explorer.png" alt="Run explorer for the GPS-and-VO-loss scenario: top-down flight path with truth and estimate diverging after the return-home decision and a playback slider, position error growing inside the 3-sigma bound, and a behavior-tree timeline aligned with GPS and VO outages" width="900">
+</p>
+
+<p align="center">
+  <img src="docs/assets/dashboard-studies.png" alt="Study panels: ESKF, iterated ESKF and UKF with near-identical consistency and accuracy; benchmark timings with zero heap allocations; a heatmap of worst drift rising from 2.1 m to 9.8 m with outage length and VO bias; and the EuRoC real-data table, overconfident with datasheet noise and consistent with 8x inflation" width="900">
 </p>
 
 | View | What it shows |
 | --- | --- |
 | Summary tiles | Runs passing, average NEES, worst GPS-denied drift, lost-link decision time, geofence margin. |
 | Scenario table | Pass counts, ensemble NEES, worst landing error. Select a row to explore that scenario. |
-| Flight path | Top-down truth, estimate and planned route, with the return-home decision point. Hover for error at any point. |
+| Flight path | Top-down truth, estimate and planned route, no-fly zones, and search targets with their tracks. Press Play, or drag the time slider, to watch the vehicle and its 3-sigma circle move. Compare with another seed, drawn dashed. |
 | Error and 3-sigma | Horizontal error against the filter's own bound, with outage windows shaded. |
 | Behavior timeline | Active tree branch over time, aligned with GPS, VO and link availability. |
 | Error across seeds | Every seed as a faint line, plus the median error and median 3-sigma. |
 | Ensemble NEES | Average NEES against its 95 % chi-square band. |
 | VO bias | Estimated vs true visual-odometry bias. |
 | Expectations and events | Every check's worst value and limit, and the run's full decision log. |
+| Failing only, CSV | Filter the scenario table to failing scenarios; download every scenario × seed result as CSV. |
+| Multi-drone search | Each drone's track, which drone finished each lane, and where one was lost. |
+| Filter variants | ESKF, iterated ESKF and UKF on the two hardest scenarios (consistency, RMSE, worst error), plus the benchmark timings and allocation counts. |
+| Sensitivity heatmap | Worst drift without GPS against outage length (60–240 s) and VO bias (0.05–0.35 m/s). |
+| Real flight data | The EuRoC replay results, datasheet and inflated noise. |
 
 Light and dark themes follow the system setting, with a toggle. The three series colors pass colorblind-safety checks in both themes. Every chart has a legend and hover readouts, the time charts and timeline also work from the keyboard, and the tables carry the same information without relying on color.
 
@@ -249,12 +332,27 @@ Light and dark themes follow the system setting, with a toggle. The three series
 
 | Layer | What it checks | Where |
 | --- | --- | --- |
-| C++ unit tests (GoogleTest, 59) | Behavior-tree semantics and preemption. A* routes and safety-monitor interventions; CBBA convergence, outbidding, re-auction; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion, covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
+| C++ unit tests (GoogleTest, 60) | Behavior-tree semantics and preemption. A* routes and safety-monitor interventions; CBBA convergence, outbidding, re-auction; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion, covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
 | Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF and UKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](tools/tests) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](tools/tests/test_metrics.py) |
-| CI | Build with warnings on, run both suites, run 140 Monte Carlo flights, deploy the dashboard. | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Real data, HIL, export, traceability (pytest) | EuRoC replay accuracy and consistency (skipped until the data is fetched) and the streaming ZIP reader; device estimates equal the desktop filter's, corrupted frames are dropped; MCAP topics, counts and NED-to-ENU; the requirements table resolves. | [`tools/tests/`](tools/tests) |
+| CI | Build with warnings on, run both suites and the allocation gate, fly 440 Monte Carlo runs plus the studies, deploy the dashboard. | [`ci.yml`](.github/workflows/ci.yml) |
+| Quality CI | GCC, Clang, AppleClang and MSVC builds; ASan + UBSan; clang-tidy (warnings are errors); coverage report; 60 s of libFuzzer per target; Cortex-M7 cross-compile. | [`quality.yml`](.github/workflows/quality.yml) |
+| ROS 2 CI | Build in `ros:jazzy`, fly the survey over ROS topics with `launch_testing`, build the PX4 bridge against `px4_msgs`. | [`ros2.yml`](.github/workflows/ros2.yml) |
 
-The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs 3 seeds (`KESTREL_SWARM_SEEDS`). Set `KESTREL_SEEDS=20` for a heavier run. 143 tests pass at the defaults.
+The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs 3 seeds (`KESTREL_SWARM_SEEDS`). Set `KESTREL_SEEDS=20` for a heavier run. At the defaults 154 Python tests pass, with 2 skipped (3 when the EuRoC data hasn't been fetched).
+
+## Requirements and traceability
+
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 32 requirements across navigation, integrity, mission, planning and assurance, swarm, perception and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+
+| ID | Requirement | Verified by |
+| --- | --- | --- |
+| INT-3 | A slow GPS spoof that passes the gate is detected, with no false alarm on honest GPS. | `SpoofMonitor.*` unit tests, `gps_spoof`, `gps_spoof_unmonitored` |
+| SAF-1 | The runtime monitor keeps the vehicle out of no-fly zones and away from terrain even when the planner is off. | `SafetyMonitor.*` unit tests, `nfz_unplanned` |
+| SW-3 | The filter's per-sample loop makes no heap allocation. | the CI benchmark gate |
+
+`python -m kestrel_tools.trace` checks the table against the code. It fails on a reference to a test, scenario or job that doesn't exist, on a requirement with nothing verifying it, and on any scenario or C++ test that traces to no requirement. It runs in CI as part of the pytest suite.
 
 ## Technology and repository map
 
@@ -262,7 +360,10 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 | --- | --- |
 | Core | C++17, Eigen 3.4 (header-only), CMake 3.20+ |
 | Tests | GoogleTest 1.17, pytest |
-| Harness | Python 3.10+, NumPy |
+| Harness | Python 3.10+, NumPy, PyYAML, mcap |
+| Robotics | ROS 2 Jazzy (rclcpp, launch_testing), px4_msgs, Foxglove (MCAP) |
+| Embedded | arm-none-eabi-g++ (Cortex-M7), COBS + CRC-16 framing |
+| Quality | AddressSanitizer, UBSan, clang-tidy, gcovr, libFuzzer |
 | Dashboard | Vanilla JavaScript, inline SVG, no build step |
 | CI/CD | GitHub Actions, GitHub Pages |
 
@@ -270,6 +371,13 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 .
 ├── apps/kestrel_sim.cpp        # CLI: run one scenario, write telemetry/events/summary
 ├── apps/kestrel_swarm.cpp      # CLI: multi-drone search, write swarm.json
+├── apps/kestrel_replay.cpp     # CLI: run the filter on a real EuRoC IMU log
+├── apps/kestrel_bench.cpp      # Filter timings; fails if the hot loop allocates
+├── apps/kestrel_hil_feed.cpp   # Scripted flight -> sensor frames + reference estimates
+├── firmware/                   # Serial protocol (COBS, CRC-16), device loop, host and MCU mains
+├── fuzz/                       # libFuzzer targets: scenario parser, device serial input
+├── ros2/kestrel_ros/           # ROS 2 nodes, PX4 bridge, launch file, launch test
+├── cmake/Quality.cmake         # Sanitizer, coverage and fuzzing options
 ├── include/kestrel/
 │   ├── bt.hpp                  # Behavior-tree engine
 │   ├── config.hpp              # key = value scenario parser
@@ -293,11 +401,18 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── runner.py               # Run the simulator, load its output, run in parallel
 │   ├── metrics.py              # Error, NEES, ensemble NEES, mission metrics
 │   ├── rules.py                # expect_* lines -> pass/fail checks
-│   └── dashboard.py            # Monte Carlo suite -> site/
+│   ├── dashboard.py            # Monte Carlo suite and studies -> site/
+│   ├── euroc.py                # Stream one EuRoC sequence; score the replay
+│   ├── hil.py                  # Drive the device over serial, compare with the desktop filter
+│   ├── mcap_export.py          # Run -> MCAP for Foxglove
+│   └── trace.py                # Requirements traceability checker
 ├── tools/tests/                # pytest suites
 ├── dashboard/                  # index.html, app.js, style.css (copied into site/)
 ├── docs/DESIGN.md              # Filter equations, Jacobians, design decisions
-└── .github/workflows/ci.yml
+├── docs/REQUIREMENTS.md        # Requirements, each traced to what verifies it
+├── docs/results/euroc.json     # Real-data results shown in the README and dashboard
+├── docs/foxglove/              # Foxglove Studio layout
+└── .github/workflows/          # ci.yml (tests, dashboard), quality.yml, ros2.yml
 ```
 
 ## Getting started
@@ -337,6 +452,16 @@ PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
 ```
 
 Then open `site/index.html`. On Windows PowerShell, set `$env:PYTHONPATH = "tools"` first.
+
+### Other tools
+
+```bash
+./build/kestrel_bench                                          # filter timings and allocation check
+./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
+PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability
+colcon build --base-paths ros2 && colcon test --base-paths ros2   # in a ROS 2 Jazzy environment
+cmake -S . -B build-asan -DKESTREL_SANITIZE=ON                 # GCC or Clang
+```
 
 ## Writing a scenario
 
@@ -382,7 +507,11 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 ## Limitations and next steps
 
 - **Simplified vehicle.** The truth model is a point mass with first-order acceleration response, kinematic attitude, linear rotor drag and a speed cap. It has no rotor dynamics or actuator saturation, and the controller isn't tuned for real hardware.
-- **Matched noise models.** The filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. On a real vehicle those have to be identified, and mismatch is the usual cause of an overconfident filter.
+- **Matched noise models.** In simulation the filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. The real-data replay shows what happens without that luxury: datasheet IMU noise makes the filter overconfident, and an 8× inflation fixes it.
+- **Real data is one sequence, with synthetic aiding.** The 8× factor was chosen on `V1_02_medium` and should be checked on other EuRoC sequences. Position, velocity, height and heading aiding are made from motion capture, so only the IMU side is real. Real VO would bring its own correlated errors.
+- **Embedded and HIL.** The cross-compiled firmware uses double precision, which suits the M7's double-precision FPU; a single-precision build for smaller parts would need its own consistency checks. CI runs the device as a host program; it has not run on a physical board.
+- **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 bridge is checked by building it, not by flying it in PX4 SITL or Gazebo.
+- **No invariant EKF.** The ESKF, iterated ESKF and UKF are compared; an invariant EKF, whose consistency does not depend on the linearisation point, is the obvious next variant.
 - **Terrain fixes are not independent.** The terrain particle filter moves with the navigation filter's velocity, so its fixes are correlated with the filter. They are inflated 3×, and that scenario's consistency is held to a lower bar (75–85 % inside depending on seed count). A tightly coupled design would avoid this.
 - **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
 - **VTOL is a quad-plane, not a tail-sitter.** Hover uses level-body lift rotors. A tail-sitter's nose-up hover would need a different attitude parameterisation for the magnetometer's yaw. The safety monitor's braking backup assumes hover, so it guards hover flight only.

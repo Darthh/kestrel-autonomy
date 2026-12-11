@@ -113,11 +113,11 @@
       ul.append(li);
     }
   }
-  function statusChip(ok, text) {
+  function statusChip(ok, text, badWord = "failing") {
     const chip = h("span", "status " + (ok ? "ok" : "bad"));
     const icon = h("span", "icon", ok ? "✓" : "✕");
     icon.setAttribute("aria-hidden", "true");
-    chip.append(icon, document.createTextNode(ok ? text : text + " · failing"));
+    chip.append(icon, document.createTextNode(ok ? text : text + " · " + badWord));
     return chip;
   }
 
@@ -145,6 +145,15 @@
     tip.style.top = Math.max(8, top) + "px";
   }
   function hideTip() { tip.hidden = true; }
+  function hoverable(el, title, rows) {
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("aria-label", title + ": " + rows.map((r) => r.value + " " + r.label).join(", "));
+    el.style.cursor = "default";
+    el.addEventListener("pointermove", (e) => showTip(e.clientX, e.clientY, title, rows));
+    el.addEventListener("pointerleave", hideTip);
+    el.addEventListener("focus", () => { const b = el.getBoundingClientRect(); showTip(b.left + b.width / 2, b.bottom, title, rows); });
+    el.addEventListener("blur", hideTip);
+  }
 
   // ---------- generic time-series chart ----------
   // o: { t, xMax, yMin, yMax, unit, series:[{values,color,width,opacity,faint}], area:{hi,lo,color},
@@ -243,13 +252,14 @@
   }
 
   // ---------- map ----------
-  function mapChart(svg, sc, tr) {
+  function mapChart(svg, sc, tr, cmp) {
     const H = 400;
     const W = frame(svg, H);
     const m = { l: 56, r: 16, t: 14, b: 34 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const E = tr.te.concat(tr.ee, sc.waypoints.map((w) => w[1]), [0]);
-    const N = tr.tn.concat(tr.en, sc.waypoints.map((w) => w[0]), [0]);
+    const zones = sc.no_fly_zones || [];
+    const E = tr.te.concat(tr.ee, sc.waypoints.map((w) => w[1]), [0], zones.flatMap((z) => [z[1] - z[2], z[1] + z[2]]));
+    const N = tr.tn.concat(tr.en, sc.waypoints.map((w) => w[0]), [0], zones.flatMap((z) => [z[0] - z[2], z[0] + z[2]]));
     let e0 = Math.min(...E), e1 = Math.max(...E), n0 = Math.min(...N), n1 = Math.max(...N);
     const pad = Math.max(20, 0.06 * Math.max(e1 - e0, n1 - n0));
     e0 -= pad; e1 += pad; n0 -= pad; n1 += pad;
@@ -278,6 +288,10 @@
     const fx = X(0) + fenceR * Math.SQRT1_2, fy = Y(0) - fenceR * Math.SQRT1_2;
     if (fx > m.l && fx < W - m.r - 50 && fy > m.t + 10 && fy < H - m.b) label(plot, fx + 6, fy, "geofence " + fmt(sc.fence_radius, 0) + " m");
 
+    for (const [zn, ze, zr, popAt] of zones) {
+      s("circle", { cx: X(ze), cy: Y(zn), r: zr * k, fill: "var(--s3)", "fill-opacity": 0.14, stroke: "var(--s3)", "stroke-width": 1.5 }, plot);
+      label(plot, X(ze), Y(zn) + 4, popAt > 0 ? "no-fly from " + fmt(popAt, 0) + " s" : "no-fly", { "text-anchor": "middle", class: "ink" });
+    }
     const route = [[0, 0]].concat(sc.waypoints, [[0, 0]]);
     s("path", { d: route.map((p, i) => (i ? "L" : "M") + X(p[1]).toFixed(1) + "," + Y(p[0]).toFixed(1)).join(""), fill: "none", stroke: "var(--axis)", "stroke-width": 1 }, plot);
     for (const w of sc.waypoints) s("circle", { cx: X(w[1]), cy: Y(w[0]), r: 2.5, fill: "var(--axis)" }, plot);
@@ -285,6 +299,19 @@
     const path = (east, north) => east.map((e, i) => (i ? "L" : "M") + X(e).toFixed(1) + "," + Y(north[i]).toFixed(1)).join("");
     s("path", { d: path(tr.ee, tr.en), fill: "none", stroke: "var(--s2)", "stroke-width": 2, "stroke-linejoin": "round" }, plot);
     s("path", { d: path(tr.te, tr.tn), fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round" }, plot);
+    if (cmp) {
+      s("path", { d: path(cmp.ee, cmp.en), fill: "none", stroke: "var(--s2)", "stroke-width": 1.5, "stroke-dasharray": "5 4", "stroke-opacity": 0.8 }, plot);
+      s("path", { d: path(cmp.te, cmp.tn), fill: "none", stroke: "var(--s1)", "stroke-width": 1.5, "stroke-dasharray": "5 4", "stroke-opacity": 0.8 }, plot);
+    }
+    for (const [pn, pe] of tr.sar_targets || []) {
+      const g = s("g", { stroke: "var(--ink)", "stroke-width": 2 }, plot);
+      s("line", { x1: X(pe) - 4, x2: X(pe) + 4, y1: Y(pn) - 4, y2: Y(pn) + 4 }, g);
+      s("line", { x1: X(pe) - 4, x2: X(pe) + 4, y1: Y(pn) + 4, y2: Y(pn) - 4 }, g);
+    }
+    for (const [kn, ke, ksig, kt] of tr.sar_tracks || []) {
+      const c = s("circle", { cx: X(ke), cy: Y(kn), r: Math.max(4, 3 * ksig * k), fill: "none", stroke: "var(--s2)", "stroke-width": 1.5 }, plot);
+      hoverable(c, "Track confirmed at " + fmt(kt, 1) + " s", [{ value: fmt(3 * ksig, 1) + " m", label: "3-sigma geolocation", color: "var(--s2)" }]);
+    }
 
     s("rect", { x: X(0) - 5, y: Y(0) - 5, width: 10, height: 10, rx: 2, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }, plot);
     label(plot, X(0) + 10, Y(0) + 16, "home", { class: "ink" });
@@ -323,6 +350,16 @@
       ]);
     });
     hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
+
+    const now = s("g", { "pointer-events": "none" }, svg);
+    const ring = s("circle", { fill: "var(--s2)", "fill-opacity": 0.12, stroke: "var(--s2)", "stroke-width": 1 }, now);
+    const nowE = s("circle", { r: 5, fill: "var(--s2)", stroke: "var(--surface)", "stroke-width": 2 }, now);
+    const nowT = s("circle", { r: 5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }, now);
+    return (i) => {
+      nowT.setAttribute("cx", X(tr.te[i])); nowT.setAttribute("cy", Y(tr.tn[i]));
+      nowE.setAttribute("cx", X(tr.ee[i])); nowE.setAttribute("cy", Y(tr.en[i]));
+      ring.setAttribute("cx", X(tr.ee[i])); ring.setAttribute("cy", Y(tr.en[i])); ring.setAttribute("r", Math.max(0, tr.sig3[i] * k));
+    };
   }
 
   // ---------- behavior + sensor timeline ----------
@@ -347,15 +384,6 @@
     }
     label(svg, W - m.r, H - 1, "time (s)", { "text-anchor": "end" });
 
-    function hoverable(el, title, rows) {
-      el.setAttribute("tabindex", "0");
-      el.setAttribute("aria-label", title + ": " + rows.map((r) => r.value + " " + r.label).join(", "));
-      el.style.cursor = "default";
-      el.addEventListener("pointermove", (e) => showTip(e.clientX, e.clientY, title, rows));
-      el.addEventListener("pointerleave", hideTip);
-      el.addEventListener("focus", () => { const b = el.getBoundingClientRect(); showTip(b.left + b.width / 2, b.bottom, title, rows); });
-      el.addEventListener("blur", hideTip);
-    }
 
     let y = m.t;
     for (const row of rows) {
@@ -413,7 +441,9 @@
   function scenarioTable() {
     const body = $("#scenario-table tbody");
     clear(body);
+    const failingOnly = $("#failing-only").checked;
     for (const sc of D.scenarios) {
+      if (failingOnly && sc.passed === sc.total && sc.ensemble_passed !== false) continue;
       const tr = h("tr", "selectable");
       tr.setAttribute("aria-selected", String(sc.name === state.scenario));
       const name = h("td");
@@ -432,6 +462,13 @@
       tr.append(name, expected, runs, nees, landing);
       tr.addEventListener("click", (e) => { if (e.target !== button) select(sc.name); });
       body.append(tr);
+    }
+    if (!body.children.length) {
+      const empty = h("td", "sub", "No failing scenarios in this build.");
+      empty.colSpan = 5;
+      const row = h("tr");
+      row.append(empty);
+      body.append(row);
     }
   }
 
@@ -476,13 +513,23 @@
     }
     seedPick.value = state.seed;
     $("#pick-scenario").value = sc.name;
+    const cmpPick = $("#pick-compare");
+    clear(cmpPick);
+    cmpPick.append(Object.assign(h("option", null, "Nothing"), { value: "" }));
+    for (const seed of seeds) if (seed !== state.seed) cmpPick.append(Object.assign(h("option", null, "Seed " + seed), { value: seed }));
+    if (!sc.traces[state.compare] || state.compare === state.seed) state.compare = "";
+    cmpPick.value = state.compare;
+    const cmp = state.compare ? sc.traces[state.compare] : null;
 
     legend("map-legend", [
       { label: "True path", color: "var(--s1)" },
       { label: "Estimated path", color: "var(--s2)" },
       { label: "Planned route", color: "var(--axis)" },
-    ]);
-    mapChart($("#map"), sc, tr);
+    ].concat(cmp ? [{ label: "Seed " + state.compare + " (dashed)", color: "var(--ink-2)" }] : [],
+      (sc.no_fly_zones || []).length ? [{ label: "No-fly zone", color: "var(--s3)", rect: true, opacity: 0.4 }] : [],
+      (tr.sar_targets || []).length ? [{ label: "Person (×) and track", color: "var(--s2)" }] : []));
+    const place = mapChart($("#map"), sc, tr, cmp);
+    scrubber(tr, place);
 
     legend("err-legend", [
       { label: "Position error", color: "var(--s1)" },
@@ -492,11 +539,13 @@
     timeChart($("#err"), {
       t: tr.t, xMax: tEnd, yMax: Math.max(1, ...tr.err, ...tr.sig3), unit: "m", bands: bandsFor(sc), height: 360,
       area: { hi: tr.sig3, color: "var(--s2)" },
-      series: [{ values: tr.err, color: "var(--s1)" }],
+      series: [{ values: tr.err, color: "var(--s1)" }].concat(cmp ? [{ values: tr.t.map((t) => cmp.err[nearest(cmp.t, t)]), color: "var(--s1)", width: 1.5, opacity: 0.5 }] : []),
       tip: (i) => [
         { value: fmt(tr.err[i], 2) + " m", label: "position error", color: "var(--s1)" },
+      ].concat(cmp ? [{ value: fmt(cmp.err[nearest(cmp.t, tr.t[i])], 2) + " m", label: "seed " + state.compare }] : [], [
+
         { value: fmt(tr.sig3[i], 2) + " m", label: "3-sigma bound", color: "var(--s2)" },
-      ],
+      ]),
     });
 
     legend("timeline-legend", [
@@ -568,7 +617,7 @@
   }
 
   // ---------- state, controls, theme ----------
-  const state = { scenario: D.scenarios[0].name, seed: null };
+  const state = { scenario: D.scenarios[0].name, seed: null, compare: "" };
   const fromHash = decodeURIComponent(location.hash.slice(1)).split("/");
   if (D.scenarios.some((x) => x.name === fromHash[0])) {
     state.scenario = fromHash[0];
@@ -578,9 +627,158 @@
   }
 
   function select(name, seed) {
+    if (name !== state.scenario) state.compare = "";
     state.scenario = name;
     state.seed = seed || null;
     renderAll();
+  }
+
+  // ---------- playback ----------
+  let playTimer = 0;
+  function scrubber(tr, place) {
+    const range = $("#scrub"), play = $("#play"), out = $("#scrub-label");
+    cancelAnimationFrame(playTimer);
+    play.textContent = "Play";
+    range.max = tr.t.length - 1;
+    if (+range.value > tr.t.length - 1) range.value = 0;
+    const show = () => {
+      const i = +range.value;
+      place(i);
+      out.textContent = "t = " + fmt(tr.t[i], 0) + " s · off by " + fmt(tr.err[i], 1) + " m";
+    };
+    range.oninput = show;
+    play.onclick = () => {
+      if (play.textContent === "Pause") { cancelAnimationFrame(playTimer); play.textContent = "Play"; return; }
+      if (+range.value >= tr.t.length - 1) range.value = 0;
+      play.textContent = "Pause";
+      let last = 0;
+      const tick = (now) => {
+        if (now - last > 40) { last = now; range.value = +range.value + 1; show(); }
+        if (+range.value < tr.t.length - 1) playTimer = requestAnimationFrame(tick); else play.textContent = "Play";
+      };
+      playTimer = requestAnimationFrame(tick);
+    };
+    show();
+  }
+
+  // ---------- CSV ----------
+  function downloadCsv() {
+    const cols = ["seed", "passed", "outcome", "rmse_h", "max_err", "landing_error", "rth_time", "min_battery"];
+    const quote = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
+    const lines = [["scenario"].concat(cols, ["failed"]).join(",")];
+    for (const sc of D.scenarios) for (const p of sc.per_seed) lines.push([sc.name].concat(cols.map((c) => p[c]), [p.failed.join("; ")]).map(quote).join(","));
+    const a = h("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+    a.download = "kestrel-" + D.meta.commit + "-per-seed.csv";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // ---------- studies ----------
+  function tableRows(id, rows) {
+    const body = $(id + " tbody");
+    clear(body);
+    for (const cells of rows) {
+      const tr = h("tr");
+      cells.forEach((c, i) => {
+        const td = h("td", i >= 2 || typeof c === "number" ? "num" : null);
+        if (c instanceof Node) td.append(c); else td.textContent = c;
+        tr.append(td);
+      });
+      body.append(tr);
+    }
+  }
+
+  function swarmStudy() {
+    const sw = (D.swarm || [])[0];
+    const card = $("#swarm-map").closest("article");
+    if (!sw) { card.hidden = true; return; }
+    const ex = sw.example;
+    $("#swarm-sub").textContent = sw.description + " Across " + sw.seeds + " seeds every lane was finished in " +
+      (sw.lanes_completed_min === 1 ? "every run" : pct(sw.lanes_completed_min) + " of the worst run") +
+      ", with " + (sw.duplicates_max ? "at most " + sw.duplicates_max : "no") + " lanes flown twice. Shown: seed 1.";
+    const colors = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--ink-2)"];
+    legend("swarm-legend", ex.agents.map((a, i) => ({
+      label: "Drone " + a.id + (a.failed_at != null && a.failed_at >= 0 ? " (fails at " + fmt(a.failed_at, 0) + " s)" : ""), color: colors[i % colors.length],
+    })).concat([{ label: "Survey lane", color: "var(--axis)" }]));
+    const svg = $("#swarm-map"), H = 360, W = frame(svg, H), m = { l: 56, r: 16, t: 14, b: 34 };
+    // track samples are [t, north, east]; lanes are [n0, e0, n1, e1]
+    const pts = ex.agents.flatMap((a) => a.track.map((p) => [p[1], p[2]])).concat(ex.lanes.flatMap((l) => [[l[0], l[1]], [l[2], l[3]]]));
+    const n0 = Math.min(...pts.map((p) => p[0])) - 20, n1 = Math.max(...pts.map((p) => p[0])) + 20;
+    const e0 = Math.min(...pts.map((p) => p[1])) - 20, e1 = Math.max(...pts.map((p) => p[1])) + 20;
+    const k = Math.min((W - m.l - m.r) / (e1 - e0), (H - m.t - m.b) / (n1 - n0));
+    const X = (e) => m.l + (e - e0) * k, Y = (n) => H - m.b - (n - n0) * k;
+    const nt = nice(n0, n1, 4), et = nice(e0, e1, 5);
+    for (const v of et.ticks) if (v >= e0 && v <= e1) label(svg, X(v), H - m.b + 16, tickText(v, et.step), { "text-anchor": "middle" });
+    for (const v of nt.ticks) if (v >= n0 && v <= n1) label(svg, m.l - 8, Y(v) + 4, tickText(v, nt.step), { "text-anchor": "end" });
+    label(svg, W - m.r, H - 1, "east (m)", { "text-anchor": "end" });
+    ex.lanes.forEach((l, i) => {
+      const by = ex.lane_done_by[i];
+      const line = s("line", { x1: X(l[1]), y1: Y(l[0]), x2: X(l[3]), y2: Y(l[2]), stroke: by >= 0 ? colors[by % colors.length] : "var(--axis)", "stroke-width": 8, "stroke-opacity": 0.18, "stroke-linecap": "round" }, svg);
+      hoverable(line, "Lane " + (i + 1), [{ value: by >= 0 ? "drone " + by : "not finished", label: by >= 0 ? "finished it at " + fmt(ex.lane_done_at[i], 0) + " s" : "" }]);
+    });
+    ex.agents.forEach((a, i) => {
+      s("path", { d: a.track.map((p, j) => (j ? "L" : "M") + X(p[2]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(""), fill: "none", stroke: colors[i % colors.length], "stroke-width": 1.8, "stroke-linejoin": "round" }, svg);
+      if (a.failed_at != null && a.failed_at >= 0) {
+        const p = a.track[a.track.length - 1];
+        label(svg, X(p[2]) + 6, Y(p[1]) - 6, "✕ drone " + a.id + " lost", { class: "ink" });
+      }
+    });
+    tableRows("#swarm-table", ex.agents.map((a) => [
+      "Drone " + a.id, a.outcome, ex.lane_done_by.filter((b) => b === a.id).length,
+      a.failed_at != null && a.failed_at >= 0 ? fmt(a.failed_at, 0) + " s" : "–",
+    ]));
+  }
+
+  function filterStudy() {
+    const f = D.filters;
+    const card = $("#filters-table").closest("article");
+    if (!f) { card.hidden = true; return; }
+    const NAME = { eskf: "Error-state EKF", ieskf: "Iterated ESKF", ukf: "Unscented (UKF)" };
+    $("#filters-sub").textContent = "Same scenarios and seeds (" + f.seeds + " each); only the filter changes. NEES in band is the share of time the seed-averaged NEES sits inside its 95% chi-square band.";
+    tableRows("#filters-table", f.rows.map((r) => [r.scenario, NAME[r.filter] || r.filter, pct(r.inside), fmt(r.anees, 2), fmt(r.rmse, 2) + " m", fmt(r.worst, 1) + " m"]));
+    const bench = $("#bench-table");
+    bench.hidden = !f.bench.length;
+    tableRows("#bench-table", f.bench.map((b) => [NAME[b.filter] || b.filter, b.op, fmt(b.us, 2) + " µs", b.allocations]));
+  }
+
+  function sweepStudy() {
+    const sw = D.sweep;
+    const card = $("#sweep").closest("article");
+    if (!sw) { card.hidden = true; return; }
+    $("#sweep-sub").textContent = "gps_denied_survey with the outage and VO bias changed; each cell is the worst of " + sw.seeds + " seeds. Stronger colour means more drift.";
+    const svg = $("#sweep"), H = 300, W = frame(svg, H), m = { l: 70, r: 16, t: 10, b: 44 };
+    const cw = (W - m.l - m.r) / sw.biases.length, ch = (H - m.t - m.b) / sw.lengths.length;
+    const all = sw.worst.flat(), lo = Math.min(...all), hi = Math.max(...all);
+    sw.lengths.forEach((len, r) => {
+      label(svg, m.l - 8, m.t + (r + 0.5) * ch + 4, len + " s", { "text-anchor": "end" });
+      sw.biases.forEach((b, c) => {
+        const v = sw.worst[r][c], f = (v - lo) / ((hi - lo) || 1);
+        const x = m.l + c * cw, y = m.t + r * ch;
+        const cell = s("rect", { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 3, fill: "var(--s1)", "fill-opacity": 0.12 + 0.88 * f }, svg);
+        label(svg, x + cw / 2, y + ch / 2 + 4, fmt(v, 1) + " m", { "text-anchor": "middle", class: f > 0.55 ? "in-fill" : "ink" }).style.pointerEvents = "none";
+        hoverable(cell, len + " s without GPS, VO bias σ " + b + " m/s", [{ value: fmt(v, 2) + " m", label: "worst horizontal error" }]);
+      });
+    });
+    sw.biases.forEach((b, c) => label(svg, m.l + (c + 0.5) * cw, H - m.b + 16, String(b), { "text-anchor": "middle" }));
+    label(svg, m.l + (W - m.l - m.r) / 2, H - 6, "VO bias sigma (m/s)", { "text-anchor": "middle" });
+    label(svg, 4, m.t + 10, "outage", {});
+  }
+
+  function realDataStudy() {
+    const rd = D.real_data;
+    const card = $("#real-table").closest("article");
+    if (!rd) { card.hidden = true; return; }
+    const r0 = rd.rows[0];
+    $("#real-sub").textContent = "Real ADIS16448 IMU data from " + r0.sequence + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
+      r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate.";
+    const MODE = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
+    tableRows("#real-table", rd.rows.map((r) => [
+      r.sequence + (r.imu_noise_scale === 1 ? " · datasheet noise" : " · noise ×" + r.imu_noise_scale), MODE[r.mode] || r.mode,
+      fmt(r.duration, 0) + " s", fmt(r.rmse_h, 3) + " m", fmt(r.max_h, 2) + " m", statusChip(r.anees > 1.5 && r.anees < 4.5, pct(r.nees_inside) + " · ANEES " + fmt(r.anees, 2), r.anees >= 4.5 ? "overconfident" : "underconfident"),
+    ]));
   }
   function renderAll() {
     scenarioTable();
@@ -596,6 +794,9 @@
   }
   scenarioPick.addEventListener("change", () => select(scenarioPick.value));
   $("#pick-seed").addEventListener("change", (e) => select(state.scenario, e.target.value));
+  $("#pick-compare").addEventListener("change", (e) => { state.compare = e.target.value; renderExplorer(); });
+  $("#failing-only").addEventListener("change", scenarioTable);
+  $("#download-csv").addEventListener("click", downloadCsv);
 
   const themeButton = $("#theme");
   const root = document.documentElement;
@@ -612,9 +813,13 @@
   let resizeTimer = 0;
   addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(renderExplorer, 150);
+    resizeTimer = setTimeout(() => { renderExplorer(); swarmStudy(); sweepStudy(); }, 150);
   });
 
   tiles();
   renderAll();
+  swarmStudy();
+  filterStudy();
+  sweepStudy();
+  realDataStudy();
 })();

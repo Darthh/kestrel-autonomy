@@ -117,6 +117,26 @@ Detections come from the true geometry (cone check, detection probability, beari
 
 For a consistent filter, the position NEES $e^\top P_{pp}^{-1} e$ is chi-square with 3 degrees of freedom. One run's NEES samples are strongly correlated in time, so checking the fraction of a single run inside a bound is a weak test, and it fails for good filters. Kestrel uses the ensemble form: average NEES over $N$ seeds at each timestep. Then $N \cdot \overline{\text{NEES}}$ is chi-square with $3N$ degrees of freedom, and the two-sided 95 % bounds come from the Wilson-Hilferty approximation. A scenario passes when the average stays inside those bounds for at least 85 % of the run.
 
+## Real IMU data
+
+`kestrel_replay` maps EuRoC's z-up world frame to Kestrel's gravity-along-$+z$ frame with a 180° turn about $x$, $C = \mathrm{diag}(1, -1, -1)$: positions and velocities become $C p$, and attitudes $C R_{wb}$ (the body frame is the IMU frame in EuRoC, so the IMU samples are used unchanged). Ground truth is interpolated linearly in position and velocity and by slerp in attitude.
+
+The ADIS16448 datasheet densities (gyro $1.70 \times 10^{-4}\ \mathrm{rad/s/\sqrt{Hz}}$, accelerometer $2.0 \times 10^{-3}\ \mathrm{m/s^2/\sqrt{Hz}}$) become per-sample sigmas through $\sigma_d = \sigma_c \sqrt{f}$ at $f$ = 200 Hz. With those values, the ensemble NEES over 10 seeds averages 4.9 when fully aided and 58 in free-inertial flight: the filter is overconfident. Real MEMS errors (scale factor, axis misalignment, g-sensitivity, vibration) are not white noise plus a bias random walk. A single factor $k$ on all four IMU terms is the simplest model of that, and the NEES falls with it:
+
+| $k$ | Aided | Fixes stop at 15 s | Free-inertial |
+| --- | --- | --- | --- |
+| 1 | 4.93 | 7.45 | 57.8 |
+| 2 | 3.91 | 5.70 | 20.7 |
+| 3 | 3.61 | 4.80 | 10.4 |
+| 5 | 3.35 | 3.97 | 4.56 |
+| 8 | 3.20 | 3.47 | 2.67 |
+
+$k = 8$ puts all three modes inside the band most of the time, and it lowers the error too (free-inertial RMSE 41 m → 28 m). The extra process noise lets the aiding correct attitude and bias errors that a too-confident prediction would wave away.
+
+## ROS 2 timing
+
+The ROS 2 navigation node never assumes messages arrive in order. Each measurement carries its capture time in its header stamp; the node converts the gap to the latest IMU sample into a whole number of IMU steps and passes it as the measurement's delay. The filter's replay buffer then applies it at the right point in its history, exactly as for the simulator's late VO. A measurement older than the buffer (64 IMU steps, 0.32 s, by default) is refused rather than fused at the wrong time.
+
 ## Mission decisions
 
 | Check | Condition |

@@ -63,6 +63,8 @@ def _trace(run: runner.Run, step: int = 5) -> dict:
         "battery": _round(run.col("battery")[idx], 1),
         "segments": _segments(run),
         "events": [e for e in run.events if e["kind"] in TRACE_EVENTS],
+        "sar_targets": run.summary.get("sar_targets", []),
+        "sar_tracks": run.summary.get("sar_tracks", []),
     }
 
 
@@ -109,6 +111,7 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
         "per_seed": per_seed,
         "fence_radius": float(runs[0].summary["fence_radius"]),
         "waypoints": runs[0].summary["waypoints"],
+        "no_fly_zones": runs[0].summary.get("no_fly_zones", []),
         "windows": {key: runner.windows(config, cfg_key) for key, cfg_key in WINDOW_KEYS.items()},
         "ensemble": {
             "t": _round(runs[0].col("t")[every], 1),
@@ -154,6 +157,68 @@ def _overview(scenarios: list[dict], by_name: dict[str, list[runner.Run]]) -> di
     }
 
 
+def _filter_comparison(out_root: Path, seeds: int) -> dict:
+    """ESKF vs iterated ESKF vs UKF on the two hardest navigation scenarios, plus filter cost."""
+    rows = []
+    for scenario in ("gps_denied_survey", "gps_vo_loss"):
+        for kind in ("eskf", "ieskf", "ukf"):
+            runs = [runner.run(scenario, s, out_root / "filters" / kind, overrides=(f"filter={kind}",)) for s in range(1, seeds + 1)]
+            ms = [metrics.compute(r) for r in runs]
+            ens = metrics.ensemble_nees(runs)
+            rows.append({"scenario": scenario, "filter": kind, "inside": ens["inside"], "anees": ens["mean"],
+                         "rmse": float(np.mean([m["rmse_h"] for m in ms])), "worst": float(max(m["max_err"] for m in ms))})
+    bench = []
+    try:
+        out = subprocess.run([str(runner.find_sim("kestrel_bench")), "--json"], capture_output=True, text=True, check=False)
+        bench = json.loads(out.stdout) if out.stdout.strip() else []
+    except (OSError, ValueError, FileNotFoundError):
+        pass
+    return {"seeds": seeds, "rows": rows, "bench": bench}
+
+
+def _sweep(out_root: Path, seeds: int) -> dict:
+    """Worst drift without GPS against outage length and visual-odometry bias."""
+    lengths = [60, 120, 180, 240]
+    biases = [0.05, 0.10, 0.15, 0.25, 0.35]
+    jobs = [(length, bias, seed) for length in lengths for bias in biases for seed in range(1, seeds + 1)]
+
+    def one(job):
+        length, bias, seed = job
+        r = runner.run("gps_denied_survey", seed, out_root / "sweep" / f"{length}_{bias}",
+                       overrides=(f"gps_outages=40-{40 + length}", f"vo_bias_sigma={bias}"))
+        return job, metrics.compute(r)["max_err_denied"]
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        results = list(pool.map(one, jobs))
+    cells = {}
+    for (length, bias, _), value in results:
+        cells.setdefault((length, bias), []).append(value)
+    return {"seeds": seeds, "lengths": lengths, "biases": biases,
+            "worst": [[round(max(cells[(length, bias)]), 2) for bias in biases] for length in lengths]}
+
+
+def _swarm(out_root: Path, seeds: int) -> list[dict]:
+    out = []
+    for name in runner.swarm_names():
+        runs = [runner.run_swarm(name, s, out_root / "swarm") for s in range(1, seeds + 1)]
+        ms = [metrics.swarm_metrics(r) for r in runs]
+        first = runs[0]
+        out.append({
+            "name": name, "description": first["config"].get("description", ""), "seeds": seeds,
+            "lanes_completed_min": min(m["lanes_completed"] for m in ms),
+            "duplicates_max": max(m["duplicate_lanes"] for m in ms),
+            "reassigned": [m["reassigned"] for m in ms],
+            "coverage_time": [m["coverage_time"] for m in ms],
+            "example": {"lanes": first["lanes"], "lane_done_by": first["lane_done_by"], "lane_done_at": first["lane_done_at"],
+                        "agents": [{"id": a["id"], "failed_at": a["failed_at"], "outcome": a["outcome"],
+                                    "track": [[round(p[0], 1), round(p[1], 1), round(p[2], 1)] for p in a["track"][::2]]}
+                                   for a in first["agent_runs"]],
+                        "events": [e for e in first["events"] if e["kind"] != "lane_lost"]},
+        })
+    return out
+
+
 def build(runs: list[runner.Run], seeds: int, traces: int, seconds: float) -> dict:
     by_name: dict[str, list[runner.Run]] = {}
     for run in runs:
@@ -173,6 +238,17 @@ def build(runs: list[runner.Run], seeds: int, traces: int, seconds: float) -> di
     }
 
 
+def extras(out_root: Path, seeds: int) -> dict:
+    """The studies beyond the per-scenario Monte Carlo: filters, sensitivity, swarm, real data."""
+    real = runner.ROOT / "docs" / "results" / "euroc.json"
+    return {
+        "filters": _filter_comparison(out_root, max(3, seeds // 2)),
+        "sweep": _sweep(out_root, 3),
+        "swarm": _swarm(out_root, max(3, seeds // 4)),
+        "real_data": json.loads(real.read_text(encoding="utf-8")) if real.exists() else None,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the Monte Carlo suite and build the dashboard.")
     parser.add_argument("--seeds", type=int, default=20, help="seeds per scenario (default 20)")
@@ -184,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     start = time.time()
     runs = runner.run_many(runner.scenario_names(), range(1, args.seeds + 1), args.runs)
     data = build(runs, args.seeds, args.traces, time.time() - start)
+    data.update(extras(args.runs, args.seeds))
+    data["meta"]["wall_seconds"] = round(time.time() - start, 1)
 
     args.out.mkdir(parents=True, exist_ok=True)
     for asset in WEB_DIR.iterdir():

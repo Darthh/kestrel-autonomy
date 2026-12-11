@@ -1,0 +1,76 @@
+# Requirements and traceability
+
+Every requirement names what verifies it. `python -m kestrel_tools.trace` checks this table on every
+CI run (through `tools/tests/test_trace.py`). It fails when a reference points at nothing, when a
+requirement has no verification, or when a scenario or C++ test traces to no requirement.
+
+Reference forms:
+
+| Form | Means |
+|---|---|
+| `cpp:Suite.Name` | a GoogleTest case in `tests/` (`cpp:Suite.*` is every case in the suite) |
+| `py:file.py::test_name` | a pytest test in `tools/tests/` |
+| `scenario:name` | `scenarios/name.cfg`, checked by its `expect_*` rules on every seed |
+| `ci:job` | a job in `.github/workflows/` |
+
+## Navigation
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| NAV-1 | Measurement updates use the correct Kalman gain and Jacobians for every sensor model. | `cpp:Eskf.GpsUpdateMatchesTheScalarKalmanGain`, `cpp:Ukf.MatchesTheKalmanFilterOnALinearMeasurement`, `cpp:NavModel.JacobiansMatchFiniteDifferences`, `cpp:NavModel.BoxMinusInvertsBoxPlus` |
+| NAV-2 | The sparse covariance propagation equals the dense reference, and the covariance stays symmetric positive definite. | `cpp:NavModel.SparseCovariancePropagationMatchesDense`, `cpp:AllFilters.CovarianceStaysSymmetricPositiveDefinite`, `cpp:AllFilters.NoiseFreeImuAtRestKeepsTheStateFixed` |
+| NAV-3 | With GPS jammed for four minutes, drift stays inside the scenario limit and the filter's covariance stays consistent with its error. | `scenario:gps_denied_survey`, `py:test_scenarios.py::test_filter_is_consistent_across_seeds` |
+| NAV-4 | When GPS and visual odometry are both lost, the covariance grows honestly and the vehicle goes home. | `scenario:gps_vo_loss` |
+| NAV-5 | A late measurement is fused at the time it was taken; one older than the history is refused. | `cpp:AllFilters.DelayedUpdateEqualsFusingItOnTime`, `cpp:NavFilter.RejectsMeasurementsOlderThanItsHistory`, `scenario:vo_latency` |
+| NAV-6 | Heading is corrected by the magnetometer, and wind is estimated from rotor drag. | `cpp:AllFilters.MagnetometerCorrectsYaw`, `scenario:high_wind` |
+| NAV-7 | Terrain-aided navigation pulls a drifting estimate back without GPS. | `cpp:Terrain.IsZeroAtHomeAndHasTheRequestedRelief`, `cpp:TerrainNav.ConvergesOnTheTrueTrackFromAWrongStart`, `scenario:terrain_nav` |
+| NAV-8 | The ESKF, iterated ESKF and UKF are interchangeable and each meets the same expectations. | `cpp:NavFilter.FactoryRejectsUnknownFilters`, `py:test_filters.py::test_alternative_filter_meets_scenario_expectations` |
+| NAV-9 | On real IMU data (EuRoC V1_02_medium) the aided filter is within 0.1 m RMS and consistent. Skipped when the data has not been fetched. | `py:test_euroc.py::test_replay_on_real_imu_is_accurate_and_consistent`, `py:test_euroc.py::test_stream_members_reads_data_descriptor_members_in_order` |
+
+## Integrity and fault handling
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| INT-1 | The innovation gate refuses a GPS jump. | `cpp:AllFilters.GateRejectsAGpsOutlier`, `scenario:gps_glitch` |
+| INT-2 | A sensor that keeps failing the gate is isolated, and is re-admitted once it is healthy. | `cpp:SensorHealth.*`, `scenario:baro_fault`, `scenario:mag_disturbance` |
+| INT-3 | A slow GPS spoof that passes the gate is detected, with no false alarm on honest GPS. | `cpp:SpoofMonitor.*`, `scenario:gps_spoof`, `scenario:gps_spoof_unmonitored` |
+| INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `scenario:imu_fault` |
+
+## Mission and autonomy
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| MIS-1 | The behavior tree resumes running work and lets higher-priority branches pre-empt it. | `cpp:BehaviorTree.*` |
+| MIS-2 | The nominal survey completes and lands at home. | `cpp:Simulation.NominalSurveyCompletesAndLandsAtHome`, `scenario:nominal` |
+| MIS-3 | Losing the command link starts a return home within the timeout. | `cpp:Simulation.LostLinkTriggersReturnWithinTheTimeout`, `scenario:link_loss` |
+| MIS-4 | A low battery sends the vehicle home; a critical one lands it in place. | `cpp:Simulation.CriticalBatteryLandsInPlace`, `scenario:low_battery`, `scenario:multirotor_long_survey` |
+| MIS-5 | The vehicle never leaves the geofence. | `scenario:geofence` |
+| MIS-6 | The VTOL flies the survey on the wing and lands in hover. | `scenario:vtol_survey` |
+
+## Planning and assurance
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| PLN-1 | Paths route around no-fly zones, including zones that appear mid-flight, and an unreachable goal is reported. | `cpp:Planner.*`, `scenario:no_fly_zone`, `scenario:no_fly_popup` |
+| SAF-1 | The runtime monitor keeps the vehicle out of no-fly zones and away from terrain even when the planner is off. | `cpp:SafetyMonitor.*`, `scenario:nfz_unplanned` |
+
+## Multi-drone search and perception
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| SWM-1 | Drones agree on disjoint lane assignments that cover the search. | `cpp:Cbba.AgentsConvergeToDisjointBundlesThatCoverEveryLane`, `cpp:Cbba.ALaterBidOnlyWinsIfItFinishesSooner`, `cpp:Cbba.DoneFlagsSpreadAndAreFinal` |
+| SWM-2 | When a drone is lost, its lanes are re-auctioned and the search still completes. | `cpp:Cbba.ForgottenAgentsLanesGoBackToAuction`, `cpp:Cbba.LosingALaneReleasesEverythingBidAfterIt`, `scenario:swarm_search`, `py:test_swarm.py::test_swarm_meets_its_expectations` |
+| PER-1 | People are geolocated through the estimated pose, and the covariance reflects the navigation error. | `cpp:SarCamera.*` |
+| PER-2 | Tracks are confirmed by repeated detections, split tracks merge, and nearby people stay apart. | `cpp:TargetTracker.*`, `scenario:sar_search`, `scenario:sar_gps_denied` |
+
+## Software
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| SW-1 | A run is deterministic: the same seed reproduces it bit for bit. | `cpp:Simulation.SameSeedReplaysBitForBit` |
+| SW-2 | Malformed configuration is rejected with an error, never undefined behavior. | `cpp:Config.*`, `cpp:Scenario.*`, `py:test_scenarios.py::test_simulator_rejects_unknown_scenario_keys`, `ci:fuzz` |
+| SW-3 | The filter's per-sample loop makes no heap allocation. | `ci:build-test` |
+| SW-4 | The code is free of memory errors and undefined behavior under test, and builds on Linux, macOS and Windows. | `ci:sanitizers`, `ci:matrix`, `ci:clang-tidy` |
+| SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
+| SW-6 | Runs export to MCAP for Foxglove with every telemetry column. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through` |
+| SW-7 | The stack closes the loop over ROS 2 topics, and the PX4 bridge builds against px4_msgs. | `ci:sil`, `ci:px4-bridge` |

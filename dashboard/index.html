@@ -27,6 +27,10 @@
       <div class="card-head">
         <h2>Scenarios</h2>
         <p class="sub">Every scenario is flown once per seed. Seeds change sensor noise and biases. A run passes when it meets every expectation in its scenario file. Select a row to explore it below.</p>
+        <div class="toolbar">
+          <label><input type="checkbox" id="failing-only"> Show failing scenarios only</label>
+          <button type="button" id="download-csv">Download per-seed CSV</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="data" id="scenario-table">
@@ -47,6 +51,7 @@
     <div class="filters" role="group" aria-label="Run selection">
       <label>Scenario <select id="pick-scenario"></select></label>
       <label>Example run <select id="pick-seed"></select></label>
+      <label>Compare with <select id="pick-compare"></select></label>
       <p class="filter-note" id="scenario-desc"></p>
     </div>
 
@@ -58,6 +63,11 @@
           <ul class="legend" id="map-legend"></ul>
         </div>
         <svg id="map" class="chart" role="img" aria-label="Top-down flight path"></svg>
+        <div class="scrubber">
+          <button type="button" id="play" aria-label="Play the flight">Play</button>
+          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time in the flight">
+          <span id="scrub-label" class="sub"></span>
+        </div>
       </article>
 
       <article class="card">
@@ -131,10 +141,68 @@
         </div>
       </article>
     </section>
+
+    <div class="section-head">
+      <h2>Studies</h2>
+      <p class="sub">Beyond the per-scenario runs: the swarm, the filter variants, sensitivity to the sensors, and real flight data.</p>
+    </div>
+    <section class="grid">
+      <article class="card wide">
+        <div class="card-head">
+          <h3>Multi-drone search: tracks, and who finished each lane</h3>
+          <p class="sub" id="swarm-sub"></p>
+          <ul class="legend" id="swarm-legend"></ul>
+        </div>
+        <svg id="swarm-map" class="chart" role="img" aria-label="Swarm tracks and lanes"></svg>
+        <div class="table-wrap">
+          <table class="data" id="swarm-table">
+            <thead><tr><th scope="col">Drone</th><th scope="col">Outcome</th><th scope="col" class="num">Lanes finished</th><th scope="col" class="num">Failed at</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card">
+        <div class="card-head">
+          <h3>Filter variants on the two hardest navigation scenarios</h3>
+          <p class="sub" id="filters-sub"></p>
+        </div>
+        <div class="table-wrap">
+          <table class="data" id="filters-table">
+            <thead><tr><th scope="col">Scenario</th><th scope="col">Filter</th><th scope="col" class="num">NEES in band</th><th scope="col" class="num">Average NEES</th><th scope="col" class="num">RMSE</th><th scope="col" class="num">Worst</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="data" id="bench-table">
+            <thead><tr><th scope="col">Filter</th><th scope="col">Operation</th><th scope="col" class="num">Time per call</th><th scope="col" class="num">Heap allocations</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card">
+        <div class="card-head">
+          <h3>Worst drift without GPS, by outage length and VO bias</h3>
+          <p class="sub" id="sweep-sub"></p>
+        </div>
+        <svg id="sweep" class="chart" role="img" aria-label="Drift heatmap"></svg>
+      </article>
+      <article class="card wide">
+        <div class="card-head">
+          <h3>Real flight data: EuRoC MAV</h3>
+          <p class="sub" id="real-sub"></p>
+        </div>
+        <div class="table-wrap">
+          <table class="data" id="real-table">
+            <thead><tr><th scope="col">Sequence</th><th scope="col">Mode</th><th scope="col" class="num">Duration</th><th scope="col" class="num">Horizontal RMSE</th><th scope="col" class="num">Worst</th><th scope="col" class="num">NEES in band</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
   </main>
 
   <footer class="foot">
-    <p>Simulated data from a deterministic, seeded simulator. It shows how the software behaves against its own models, not flight-test results.</p>
+    <p>Everything above the real-data panel comes from a deterministic, seeded simulator: it shows how the software behaves against its own models, not flight-test results. The real-data panel replays logged EuRoC IMU data with synthetic aiding.</p>
   </footer>
 
   <div id="tooltip" class="tooltip" role="status" hidden></div>

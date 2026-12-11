@@ -191,6 +191,12 @@ code { font: 12.5px ui-monospace, "Cascadia Code", Consolas, monospace; }
 .tip-row strong { font-variant-numeric: tabular-nums; }
 .tip-row .tip-label { color: var(--ink-2); }
 
+.toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.toolbar label { display: flex; gap: 6px; align-items: center; }
+.scrubber { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.scrubber input[type="range"] { flex: 1; accent-color: var(--s1); }
+.section-head { margin: 32px 0 12px; }
+
 .foot { color: var(--ink-2); font-size: 12.5px; padding-top: 24px; padding-bottom: 40px; }
 
 @media (max-width: 1100px) {
