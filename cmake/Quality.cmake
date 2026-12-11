@@ -36,7 +36,7 @@ if(KESTREL_COVERAGE)
   endif()
   foreach(target ${KESTREL_QUALITY_TARGETS})
     if(TARGET ${target})
-      target_compile_options(${target} PRIVATE --coverage -O0)
+      target_compile_options(${target} PRIVATE --coverage -O1)  # -O0 makes Eigen-heavy runs crawl
       target_link_options(${target} PRIVATE --coverage)
     endif()
   endforeach()

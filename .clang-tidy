@@ -1,4 +1,6 @@
 # Low-noise, high-signal checks. Anything enabled here fails CI.
+# security.ArrayBound is off: it reports false positives inside Eigen's product kernels
+# (sizes capped at run time); the ASan + UBSan job checks bounds at run time instead.
 Checks: >
   -*,
   bugprone-*,
@@ -14,6 +16,7 @@ Checks: >
   -performance-inefficient-string-concatenation,
   clang-analyzer-*,
   -clang-analyzer-optin.*,
+  -clang-analyzer-security.ArrayBound,
   modernize-use-nullptr,
   modernize-use-override
 WarningsAsErrors: '*'
