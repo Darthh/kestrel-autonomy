@@ -106,6 +106,21 @@ if(KESTREL_BUILD_TESTS)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
 endif()
 
+# Python bindings for the Gymnasium environment (pip install pybind11, then -DKESTREL_PYTHON=ON).
+option(KESTREL_PYTHON "Build the kestrel_py Python module" OFF)
+if(KESTREL_PYTHON)
+  find_package(Python 3.10 COMPONENTS Interpreter Development.Module REQUIRED)
+  if(NOT pybind11_DIR)
+    execute_process(COMMAND ${Python_EXECUTABLE} -m pybind11 --cmakedir OUTPUT_VARIABLE pybind11_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+  endif()
+  find_package(pybind11 CONFIG REQUIRED)
+  set_target_properties(kestrel PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp)
+  target_link_libraries(kestrel_py PRIVATE kestrel)
+  set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+                        LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
+endif()
+
 # The live ground station: the core library compiled to WebAssembly (emcmake cmake ...).
 if(EMSCRIPTEN)
   add_executable(kestrel_live apps/kestrel_live_wasm.cpp)

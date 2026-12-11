@@ -234,23 +234,30 @@ def load_replay(directory: Path, label: str, seed: int) -> runner.Run:
 
 
 def evaluate(sequence_dir: Path, out_root: Path, seeds: int = 10, filter_kind: str = "eskf") -> list[dict]:
-    """Replay every mode over several seeds of aiding noise; the IMU data is the same real log each time."""
+    """Replay every mode over several seeds of aiding noise; the IMU data is the same real log each time.
+    If stereo VO has been computed (stereo_vo.py), the tuned filter also flies the aided and denied
+    modes on it instead of the synthetic velocity."""
     replay = runner.find_sim("kestrel_replay")
+    vo_file = sequence_dir / "vo_stereo.csv"
+    cases = [(scale, mode, None) for scale in NOISE_SCALES for mode in MODES]
+    if vo_file.exists():
+        cases += [(NOISE_SCALES[-1], mode, vo_file) for mode in ("aided", "denied")]
     rows = []
-    for scale in NOISE_SCALES:
-        for mode in MODES:
-            runs = []
-            for seed in range(1, seeds + 1):
-                out = out_root / f"x{scale:g}" / mode / str(seed)
-                subprocess.run([str(replay), str(sequence_dir), "--mode", mode, "--seed", str(seed), "--filter", filter_kind,
-                                "--imu-noise-scale", str(scale), "--out", str(out)], check=True, capture_output=True)
-                runs.append(load_replay(out, f"{sequence_dir.name}/{mode}", seed))
-            err = np.concatenate([metrics.horizontal_error(r) for r in runs])
-            ens = metrics.ensemble_nees(runs)
-            rows.append({"sequence": sequence_dir.name, "mode": mode, "filter": filter_kind, "seeds": seeds,
-                         "imu_noise_scale": scale, "duration": float(runs[0].col("t")[-1]),
-                         "rmse_h": float(np.sqrt(np.mean(err ** 2))), "max_h": float(err.max()),
-                         "nees_inside": ens["inside"], "anees": ens["mean"]})
+    for scale, mode, vo in cases:
+        runs = []
+        for seed in range(1, seeds + 1):
+            out = out_root / f"x{scale:g}{'_vo' if vo else ''}" / mode / str(seed)
+            extra = ["--vo", str(vo)] if vo else []
+            subprocess.run([str(replay), str(sequence_dir), "--mode", mode, "--seed", str(seed), "--filter", filter_kind,
+                            "--imu-noise-scale", str(scale), *extra, "--out", str(out)], check=True, capture_output=True)
+            runs.append(load_replay(out, f"{sequence_dir.name}/{mode}", seed))
+        err = np.concatenate([metrics.horizontal_error(r) for r in runs])
+        ens = metrics.ensemble_nees(runs)
+        rows.append({"sequence": sequence_dir.name, "mode": mode, "filter": filter_kind, "seeds": seeds,
+                     "imu_noise_scale": scale, "velocity": "stereo VO" if vo else "synthetic",
+                     "duration": float(runs[0].col("t")[-1]),
+                     "rmse_h": float(np.sqrt(np.mean(err ** 2))), "max_h": float(err.max()),
+                     "nees_inside": ens["inside"], "anees": ens["mean"]})
     return rows
 
 
@@ -268,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.evaluate:
         rows = evaluate(target, Path("runs") / "replay", args.seeds)
         for r in rows:
-            print(f"  x{r['imu_noise_scale']:<4g}{r['mode']:9s} RMSE {r['rmse_h']:.3f} m  worst {r['max_h']:.3f} m  NEES in band {r['nees_inside']:.0%}  ANEES {r['anees']:.2f}")
+            print(f"  x{r['imu_noise_scale']:<4g}{r['velocity']:10s}{r['mode']:9s} RMSE {r['rmse_h']:.3f} m  worst {r['max_h']:.3f} m  NEES in band {r['nees_inside']:.0%}  ANEES {r['anees']:.2f}")
         result = runner.ROOT / "docs" / "results" / "euroc.json"
         result.parent.mkdir(parents=True, exist_ok=True)
         result.write_text(json.dumps({"rows": rows}, indent=2) + "\n", encoding="utf-8")

@@ -137,6 +137,46 @@ $k = 8$ puts all three modes inside the band most of the time, and it lowers the
 
 The ROS 2 navigation node never assumes messages arrive in order. Each measurement carries its capture time in its header stamp; the node converts the gap to the latest IMU sample into a whole number of IMU steps and passes it as the measurement's delay. The filter's replay buffer then applies it at the right point in its history, exactly as for the simulator's late VO. A measurement older than the buffer (64 IMU steps, 0.32 s, by default) is refused rather than fused at the wrong time.
 
+## Cooperative localization
+
+A drone without GPS fuses ranges to neighbours that have it. The measurement model is
+
+$$h(x) = \lVert p - a \rVert, \qquad H = \left[\, u^\top \;\; 0 \cdots 0 \,\right], \quad u = \frac{p - a}{\lVert p - a \rVert},$$
+
+with the anchor $a$ the neighbour's *estimated* position. Its uncertainty along the line of sight joins the ranging noise: $R = \sigma_r^2 + u^\top P_a u$. Only GPS-aided neighbours act as anchors, and only when their position covariance is less than half the receiver's (trace). A neighbour that had itself been helped by the receiver would hand the receiver's own information back as if it were new: the classic double-counting that makes naive cooperative filters overconfident. A first version without the GPS condition diverged by over a kilometre. Repeated ranges to the same anchor are still treated as independent; covariance intersection would remove that last approximation.
+
+## 3-axis magnetometer
+
+Nose-up, $\psi = \operatorname{atan2}(R_{21}, R_{11})$ is undefined, so the tail-sitter fuses the unit field vector in the body frame, $h(x) = R^\top m$ with $m$ the local field in NED (60° inclination). With the error defined by $R_\text{true} = R\,\operatorname{Exp}(\delta\theta)$, $\partial (R^\top m) / \partial \delta\theta = [R^\top m]_\times$, the same form as the visual-odometry Jacobian, and checked against finite differences.
+
+## Jammers in the planner
+
+Known GPS jammers are a cost layer for A*: a grid step whose midpoint lies inside one costs $(1 + w)$ times its length ($w$ = `jam_cost`, 3 by default). Line-of-sight shortcutting may replace a stretch of the grid path only if the shortcut spends no more metres inside jammers than the stretch did, within half a cell, so shortcutting cannot cut back through a jammer the search went around. Only transit legs (to the survey, between rows, home) are weighed; survey rows are flown as planned.
+
+## Reciprocal velocity obstacles
+
+For a candidate velocity $u$, the relative velocity to neighbour $j$ is taken as $w = 2u - v - v_j$, the reciprocal form (each vehicle takes half of the avoidance). The time to conflict solves $\lVert d + w t \rVert = r$ for the smallest $t \in [0, T]$, with $d$ the relative position, $T$ = 6 s, and $r = 12\,\text{m} + 3(\sigma_i + \sigma_j)$, so navigation uncertainty widens the separation. Candidates are sampled (9 speeds × 32 headings) and scored by distance from the preferred velocity, plus a large penalty if they conflict that grows as the conflict nears. Ties go to the right of the preferred direction. Already inside $r$, a velocity counts as safe only if it opens the gap at 1 m/s or more.
+
+## Tracking moving vehicles
+
+Each vehicle has a 4-state Kalman filter (north, east, and their rates) with white-noise acceleration $q$ and a velocity that decays over $\tau$ = 30 s:
+
+$$F(\Delta t) = \begin{bmatrix} I & \tau(1 - e^{-\Delta t/\tau}) I \\ 0 & e^{-\Delta t/\tau} I \end{bmatrix}.$$
+
+The expected information of a look at a track whose position covariance (grown over the flight time $t_f$) is $P$ is $\tfrac{1}{2} \ln (\det P / \det P^+)$ with $P^+ = (P^{-1} + R^{-1})^{-1}$. A drone is scored for each vehicle by
+
+$$\frac{p_\text{find}(P)\; \tfrac12 \ln(\det P / \det P^+)}{t_f + t_\text{look}}, \qquad p_\text{find} = \min\!\left(1, \frac{\pi r_c^2 + 2 r_c v t_\text{look}}{4\pi \cdot \tfrac12 \operatorname{tr} P}\right),$$
+
+the camera's swept area ($r_c$ the footprint radius) against the track's 2-sigma area. Pairs are assigned greedily, each vehicle once before any gets a second drone, with a 30 % bonus for keeping a current task.
+
+## Learned contingency
+
+The policy sees six features, refreshed once a second: a bias; the battery margin over the cost of getting home, per 20 %; $\sigma_h$ over its limit; the growth of $\sigma_h$ over 10 s, per 5 m; the share of survey left; and the battery margin to finish the survey and then get home, per 20 %. It turns home when $w^\top f > 0$. The weights are fitted by the cross-entropy method: 24 candidates a round, each flown on the same 16 random flights, the best quarter refitted as a Gaussian, for 15 rounds. In `shielded` mode the hand-written battery rule is evaluated first, as a hard floor.
+
+## Live sessions
+
+A command takes effect from time $t_c = (k + \tfrac12)\Delta t$, where step $k$ is the next to run. Step $k-1$ takes its measurements at $k\Delta t$, the end of its interval, so a command stamped at exactly $k\Delta t$ would fall inside a window the previous step had already used. A replay that knows the command from the start would then treat that one measurement differently. Half a step later, every check (measurement times $(k+1)\Delta t$, step times $k\Delta t$) sees the command identically in the live run and the replay. The exported file then reproduces the session bit for bit.
+
 ## Mission decisions
 
 | Check | Condition |

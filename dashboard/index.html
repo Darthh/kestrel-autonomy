@@ -189,6 +189,30 @@
       </article>
       <article class="card wide">
         <div class="card-head">
+          <h3>Every multi-drone scenario</h3>
+          <p class="sub" id="swarms-sub"></p>
+        </div>
+        <div class="table-wrap">
+          <table class="data" id="swarms-table">
+            <thead><tr><th scope="col">Scenario</th><th scope="col" class="num">Lanes done (worst seed)</th><th scope="col" class="num">Drones completing</th><th scope="col" class="num">Closest approach</th><th scope="col" class="num">Worst nav error</th><th scope="col" class="num">Ranges fused</th><th scope="col" class="num">Tracking custody</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card wide">
+        <div class="card-head">
+          <h3>Learned pilot: when to give up and go home</h3>
+          <p class="sub" id="contingency-sub"></p>
+        </div>
+        <div class="table-wrap">
+          <table class="data" id="contingency-table">
+            <thead><tr><th scope="col">Who decides</th><th scope="col" class="num">Score</th><th scope="col" class="num">Survey flown</th><th scope="col" class="num">Came down away from home</th><th scope="col" class="num">Landed over 15 m off home</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="card wide">
+        <div class="card-head">
           <h3>Real flight data: EuRoC MAV</h3>
           <p class="sub" id="real-sub"></p>
         </div>
@@ -203,7 +227,7 @@
   </main>
 
   <footer class="foot">
-    <p>Everything above the real-data panel comes from a deterministic, seeded simulator: it shows how the software behaves against its own models, not flight-test results. The real-data panel replays logged EuRoC IMU data with synthetic aiding.</p>
+    <p>Everything except the real-data panel comes from a deterministic, seeded simulator: it shows how the software behaves against its own models, not flight-test results. The real-data panel replays logged EuRoC IMU data, with velocity aiding either synthesised from motion capture or measured by stereo visual odometry from the sequence's own cameras.</p>
   </footer>
 
   <div id="tooltip" class="tooltip" role="status" hidden></div>

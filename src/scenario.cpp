@@ -137,7 +137,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking"};
+      "target_speed", "tasking", "contingency", "contingency_weights"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -220,6 +220,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.ground_targets = integer(c, "ground_targets", s.ground_targets, 0, 6);
   s.target_speed = c.number("target_speed", s.target_speed);
   s.tasking = c.text("tasking", s.tasking);
+  s.contingency = c.text("contingency", s.contingency);
+  if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
   {
     std::istringstream items(c.text("agent_failures", ""));
     std::string item;
@@ -257,6 +259,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.mission_type == "survey" || s.ground_targets > 0, "a track mission needs ground_targets");
   require(s.target_speed >= 0.0 && s.target_speed <= 20.0, "target_speed must be in [0, 20] m/s");
   require(s.tasking == "eig" || s.tasking == "nearest", "tasking must be eig or nearest");
+  require(s.contingency == "rules" || s.contingency == "learned" || s.contingency == "shielded" || s.contingency == "external",
+          "contingency must be rules, learned, shielded or external");
+  require((s.contingency != "learned" && s.contingency != "shielded") || s.contingency_weights.size() == 6,
+          "a learned contingency policy needs six contingency_weights");
   require(s.agents >= 1 && s.agents <= 8, "agents must be in [1, 8]");
   require(s.sar_targets >= 0 && s.sar_targets <= 100, "sar_targets must be in [0, 100]");
   require(s.camera_fov > 10.0 && s.camera_fov < 170.0, "camera_fov must be in (10, 170) degrees");

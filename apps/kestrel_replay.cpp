@@ -7,6 +7,9 @@
 // from the motion-capture ground truth plus noise. What this tests is the strapdown model,
 // bias estimation and filter consistency against real inertial data and real motion.
 //
+// With --vo FILE (from tools/kestrel_tools/stereo_vo.py), the velocity aiding is real stereo
+// visual odometry from EuRoC's cameras instead of motion capture plus noise.
+//
 // Modes: aided    position fixes (10 Hz), VO-style velocity, baro, mag throughout
 //        denied   position fixes stop after 15 s; velocity, baro, mag continue
 //        inertial after 15 s only baro and mag: free-inertial horizontal drift
@@ -85,6 +88,7 @@ int main(int argc, char** argv) {
     std::string mode = "aided", filter = "eskf";
     std::uint64_t seed = 1;
     double noise_scale = 1.0;
+    fs::path vo_file;
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
       const bool has = i + 1 < argc;
@@ -93,13 +97,17 @@ int main(int argc, char** argv) {
       else if (arg == "--seed" && has) seed = std::stoull(argv[++i]);
       else if (arg == "--filter" && has) filter = argv[++i];
       else if (arg == "--imu-noise-scale" && has) noise_scale = std::stod(argv[++i]);
+      else if (arg == "--vo" && has) vo_file = argv[++i];
       else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
-      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--imu-noise-scale K] [--out DIR]");
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
     }
     if (!(noise_scale > 0.0)) throw std::runtime_error("--imu-noise-scale must be positive");
     if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);
     const auto imu = readCsv(dir / "imu.csv", 6);
     const auto gt = readCsv(dir / "groundtruth.csv", 16);
+    const auto vo = vo_file.empty() ? std::vector<Row>{} : readCsv(vo_file, 4);  // t, body velocity, inliers
+    constexpr double kRealVoSigma = 0.15;  // m/s per axis; stereo_vo.py measures about 0.13 RMS against motion capture
+    std::size_t next_vo = 0;
 
     // ADIS16448 figures from EuRoC's sensor.yaml, as per-sample (200 Hz) standard deviations.
     FilterParams params;
@@ -149,7 +157,15 @@ int main(int argc, char** argv) {
       if (step % 20 == 0 && position_aided) {
         nav->update(gpsMeasurement(truth.p + rng.normal3(kFixSigma), kFixSigma, kFixSigma));
       }
-      if (step % 10 == 5 && velocity_aided) {
+      if (!vo.empty()) {
+        // Real VO, stamped at the middle of each frame interval: fuse it once the IMU clock
+        // passes that time, as a delayed measurement.
+        while (next_vo < vo.size() && vo[next_vo].t <= imu[k + 1].t) {
+          const Row& r = vo[next_vo++];
+          const int delay = static_cast<int>(std::lround((imu[k + 1].t - r.t) / dt));
+          if (velocity_aided && r.t >= t0) nav->update(voMeasurement(Vec3(r.v[0], r.v[1], r.v[2]), kRealVoSigma, delay));
+        }
+      } else if (step % 10 == 5 && velocity_aided) {
         nav->update(voMeasurement(truth.q.toRotationMatrix().transpose() * truth.v + rng.normal3(kVelSigma), kVelSigma, 0));
       }
       if (step % 8 == 3) nav->update(baroMeasurement(-truth.p.z() + rng.normal(kBaroSigma), kBaroSigma));

@@ -21,6 +21,13 @@
   let M = null, api = null;
   let layers = null, state = null, playing = true, tool = "select", selected = 0;
   let history = [], trails = [], logItems = [], drag = null, lastPanel = 0, lastFrame = 0, busy = false;
+  // The demo: the sandbox with a few scripted events, for a first look (button, or #demo in the URL).
+  const DEMO = [
+    { t: 30, label: "A GPS jammer switches on over the east lanes", run: () => api.zone("gps_jammers", 380, 150, 170) },
+    { t: 70, label: "Drone 0 is lost", run: () => api.fail(0) },
+    { t: 100, label: "A radio jammer cuts the swarm off over the west", run: () => api.zone("comm_jammers", 300, -200, 140) },
+  ];
+  let demo = null;
 
   // ---------- WebAssembly ----------
   function bind(module) {
@@ -46,7 +53,36 @@
   }
 
   // ---------- session ----------
+  function runDue() {
+    if (demo) for (const d of demo) if (!d.done && state.t >= d.t) { d.done = true; command(d.run()); flash("Demo: " + d.label); }
+  }
+
+  // `jumpTo` (from #demo@seconds) fast-forwards there at once, scripted events included.
+  function startDemo(jumpTo) {
+    $("#preset").value = "sandbox";
+    $("#seed").value = "1";
+    restart();
+    $("#speed").value = "10";
+    demo = DEMO.map((d) => ({ ...d, done: false }));
+    if (!(jumpTo > 0)) return;
+    while (state.t < jumpTo && !state.finished) {
+      api.advance(0.5);
+      runDue();
+      state = json("kl_state");
+      absorb(state);
+    }
+    // Follow the least certain drone still flying.
+    let worst = -1;
+    state.agents.forEach((a, i) => { if (a.alive && (worst < 0 || a.sigma > state.agents[worst].sigma)) worst = i; });
+    if (worst >= 0) selected = worst;
+    fit();
+    setPlaying(false);
+    renderPanel();
+    scrollTo(0, 0);
+  }
+
   function restart() {
+    demo = null;
     const key = $("#preset").value;
     const seed = Math.max(1, Math.min(9999, parseInt($("#seed").value, 10) || 1));
     if (api.create(presets[key].text, seed) !== 0) {
@@ -406,6 +442,7 @@
     lastFrame = now;
     if (playing && state && !state.finished) {
       api.advance(dt * parseFloat($("#speed").value));
+      runDue();
       state = json("kl_state");
       absorb(state);
       if (state.finished) setPlaying(false);
@@ -468,6 +505,7 @@
   $("#wind-apply").addEventListener("click", () => command(api.wind(parseFloat($("#wind-speed").value), parseFloat($("#wind-from").value) || 0)));
   $("#play").addEventListener("click", () => setPlaying(!playing));
   $("#restart").addEventListener("click", restart);
+  $("#demo").addEventListener("click", () => startDemo(0));
   $("#preset").addEventListener("change", restart);
   $("#scrub").addEventListener("change", (ev) => {
     const target = parseFloat(ev.target.value);
@@ -529,7 +567,8 @@
   window.KestrelLive().then((module) => {
     bind(module);
     $("#overlay").hidden = true;
-    restart();
+    const jump = /^#demo(?:@(\d+))?$/.exec(location.hash);
+    if (jump) startDemo(parseFloat(jump[1] || "0")); else restart();
     requestAnimationFrame(frame);
   });
 })();

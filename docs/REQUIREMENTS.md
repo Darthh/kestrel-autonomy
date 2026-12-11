@@ -25,7 +25,7 @@ Reference forms:
 | NAV-6 | Heading is corrected by the magnetometer, and wind is estimated from rotor drag. | `cpp:AllFilters.MagnetometerCorrectsYaw`, `scenario:high_wind` |
 | NAV-7 | Terrain-aided navigation pulls a drifting estimate back without GPS. | `cpp:Terrain.IsZeroAtHomeAndHasTheRequestedRelief`, `cpp:TerrainNav.ConvergesOnTheTrueTrackFromAWrongStart`, `scenario:terrain_nav` |
 | NAV-8 | The ESKF, iterated ESKF and UKF are interchangeable and each meets the same expectations. | `cpp:NavFilter.FactoryRejectsUnknownFilters`, `py:test_filters.py::test_alternative_filter_meets_scenario_expectations` |
-| NAV-9 | On real IMU data (EuRoC V1_02_medium) the aided filter is within 0.1 m RMS and consistent. Skipped when the data has not been fetched. | `py:test_euroc.py::test_replay_on_real_imu_is_accurate_and_consistent`, `py:test_euroc.py::test_stream_members_reads_data_descriptor_members_in_order` |
+| NAV-9 | On real IMU data (EuRoC V1_02_medium) the aided filter is within 0.1 m RMS and consistent, and with position fixes cut it stays within 1 m on real stereo visual odometry from the sequence's cameras. Skipped when the data has not been fetched. | `py:test_euroc.py::test_replay_on_real_imu_is_accurate_and_consistent`, `py:test_euroc.py::test_stream_members_reads_data_descriptor_members_in_order` |
 
 ## Integrity and fault handling
 
@@ -46,6 +46,7 @@ Reference forms:
 | MIS-4 | A low battery sends the vehicle home; a critical one lands it in place. | `cpp:Simulation.CriticalBatteryLandsInPlace`, `scenario:low_battery`, `scenario:multirotor_long_survey` |
 | MIS-5 | The vehicle never leaves the geofence. | `scenario:geofence` |
 | MIS-6 | The VTOL flies the survey on the wing and lands in hover. | `scenario:vtol_survey` |
+| MIS-8 | A learned contingency policy, flying inside a battery safety floor, covers more of a battery-limited survey than the hand-written rules and never comes down away from home on held-out flights. Its Gymnasium environment passes Gymnasium's checks. | `cpp:Contingency.ALearnedOrOutsideDecisionReplacesTheBatteryAndNavigationRules`, `py:test_contingency.py::test_the_shield_keeps_the_learned_policy_from_running_out_of_battery_away_from_home`, `py:test_contingency.py::test_environment_passes_gymnasiums_checks`, `py:test_contingency.py::test_rewards_add_up_to_the_episode_score`, `py:test_contingency.py::test_published_results_match_the_committed_policies` |
 | MIS-7 | A tail-sitter takes off standing on its tail, pitches over into wing flight and back, and keeps its heading with a 3-axis magnetometer, which works nose-up where a yaw angle does not. | `cpp:TailSitter.StandsOnItsTailThenPitchesOverForWingFlight`, `scenario:tailsitter_survey` |
 
 ## Planning and assurance

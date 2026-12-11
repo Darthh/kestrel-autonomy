@@ -210,6 +210,11 @@ def _swarm(out_root: Path, seeds: int) -> list[dict]:
             "duplicates_max": max(m["duplicate_lanes"] for m in ms),
             "reassigned": [m["reassigned"] for m in ms],
             "coverage_time": [m["coverage_time"] for m in ms],
+            "completed_min": min(m["agents_completed"] for m in ms),
+            "min_separation": min(m["min_separation"] for m in ms),
+            "max_nav_error": max(m["max_nav_error"] for m in ms),
+            "range_fusions": float(np.mean([m["range_fusions"] for m in ms])),
+            "custody": float(np.mean([m["custody"] for m in ms])) if ms[0]["custody"] is not None else None,
             "example": {"lanes": first["lanes"], "lane_done_by": first["lane_done_by"], "lane_done_at": first["lane_done_at"],
                         "agents": [{"id": a["id"], "failed_at": a["failed_at"], "outcome": a["outcome"],
                                     "track": [[round(p[0], 1), round(p[1], 1), round(p[2], 1)] for p in a["track"][::2]]}
@@ -241,7 +246,9 @@ def build(runs: list[runner.Run], seeds: int, traces: int, seconds: float) -> di
 def extras(out_root: Path, seeds: int) -> dict:
     """The studies beyond the per-scenario Monte Carlo: filters, sensitivity, swarm, real data."""
     real = runner.ROOT / "docs" / "results" / "euroc.json"
+    learned = runner.ROOT / "docs" / "results" / "contingency.json"
     return {
+        "contingency": json.loads(learned.read_text(encoding="utf-8")) if learned.exists() else None,
         "filters": _filter_comparison(out_root, max(3, seeds // 2)),
         "sweep": _sweep(out_root, 3),
         "swarm": _swarm(out_root, max(3, seeds // 4)),

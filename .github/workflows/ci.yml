@@ -24,8 +24,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
 
       - name: Build
         run: cmake --build build --parallel
@@ -43,9 +46,6 @@ jobs:
 
       - name: Filter benchmark (fails if the hot loop allocates)
         run: ./build/kestrel_bench
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
 
       - name: Scenario regression (5 seeds per scenario)
         run: python -m pytest -v

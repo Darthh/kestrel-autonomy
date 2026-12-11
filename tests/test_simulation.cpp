@@ -77,3 +77,18 @@ TEST(TailSitter, StandsOnItsTailThenPitchesOverForWingFlight) {
   // The 3-axis magnetometer reads the field in the body frame at any attitude.
   EXPECT_NEAR(v.magField().norm(), 1.0, 0.1);
 }
+
+TEST(Contingency, ALearnedOrOutsideDecisionReplacesTheBatteryAndNavigationRules) {
+  const auto fly = [](const std::string& extra) {
+    return runScenario(Scenario::fromConfig(Config::parse("name = c\nduration = 400\n" + extra)), 3);
+  };
+  // A policy that always says "go home" turns back as soon as it is airborne.
+  const RunResult eager = fly("contingency = learned\ncontingency_weights = 1 0 0 0 0 0\n");
+  EXPECT_EQ(eager.outcome, "rth:learned");
+  // One that never does flies the whole survey, just like the rules on a healthy flight.
+  EXPECT_EQ(fly("contingency = learned\ncontingency_weights = -1 0 0 0 0 0\n").outcome, "completed");
+  EXPECT_EQ(fly("").outcome, "completed");
+  // With an outside decider and no decision, nothing but the hard safety rules can end the survey.
+  EXPECT_EQ(fly("contingency = external\n").outcome, "completed");
+  EXPECT_THROW(fly("contingency = learned\n"), std::runtime_error);  // weights required
+}

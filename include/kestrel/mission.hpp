@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include <limits>
 #include <memory>
 #include <string>
@@ -83,10 +85,21 @@ class Mission {
   // Horizontal 1-sigma position uncertainty, m.
   static double horizontalSigma(const Mat3& pos_cov);
 
+  // What a contingency policy sees, refreshed once a second: bias, battery margin over the
+  // return cost (per 20 %), sigma over its limit, sigma growth over 10 s (per 5 m), share of
+  // the survey left, and battery margin to finish the survey and then return (per 20 %).
+  static constexpr int kContingencyFeatures = 6;
+  const std::array<double, kContingencyFeatures>& contingencyFeatures() const { return features_; }
+  // An outside decision (contingency = external) to stop the survey and go home.
+  void requestReturn(const std::string& why);
+
  private:
   bool rthRequired();
   bool geofenceAtRisk() const;
   double returnCost() const;
+  double finishCost() const;
+  void updateFeatures();
+  bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
   void planRoute(const Vec3& goal, bool transit);
   std::vector<Zone> knownJammers(bool transit) const;
@@ -125,6 +138,10 @@ class Mission {
   std::string outcome_ = "timeout";
   std::string path_;
   std::vector<Event> events_;
+  std::array<double, kContingencyFeatures> features_{};
+  std::vector<double> sigma_history_;  // one per second
+  double next_feature_t_ = 0.0;
+  std::string requested_;  // pending outside return request
 };
 
 }  // namespace kestrel

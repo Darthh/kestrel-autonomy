@@ -677,13 +677,13 @@
   }
 
   // ---------- studies ----------
-  function tableRows(id, rows) {
+  function tableRows(id, rows, numFrom = 2) {
     const body = $(id + " tbody");
     clear(body);
     for (const cells of rows) {
       const tr = h("tr");
       cells.forEach((c, i) => {
-        const td = h("td", i >= 2 || typeof c === "number" ? "num" : null);
+        const td = h("td", i >= numFrom || typeof c === "number" ? "num" : null);
         if (c instanceof Node) td.append(c); else td.textContent = c;
         tr.append(td);
       });
@@ -767,16 +767,39 @@
     label(svg, 4, m.t + 10, "outage", {});
   }
 
+  function swarmsStudy() {
+    const list = D.swarm || [];
+    const card = $("#swarms-table").closest("article");
+    if (!list.length) { card.hidden = true; return; }
+    $("#swarms-sub").textContent = "Each scenario flown on " + list[0].seeds + " seeds. Pairs such as swarm_contested and swarm_contested_solo differ in one switch (here cooperative localization), so the difference is that feature's effect.";
+    const dash = "–";
+    tableRows("#swarms-table", list.map((s) => [
+      s.name, s.custody == null ? pct(s.lanes_completed_min) : dash, pct(s.completed_min), fmt(s.min_separation, 1) + " m",
+      fmt(s.max_nav_error, 1) + " m", s.range_fusions ? fmt(s.range_fusions, 0) : dash, s.custody == null ? dash : pct(s.custody),
+    ]), 1);
+  }
+
+  function contingencyStudy() {
+    const c = D.contingency;
+    const card = $("#contingency-table").closest("article");
+    if (!c) { card.hidden = true; return; }
+    $("#contingency-sub").textContent = c.episodes + " held-out flights, each battery-limited and often without GPS or visual odometry. A linear policy over six mission features was trained with the cross-entropy method; the shielded version keeps the battery rule as a hard floor, which is the one that can be trusted.";
+    const NAME = { rules: "Hand-written behavior-tree rules", learned: "Learned policy", shielded: "Learned policy inside a battery floor" };
+    tableRows("#contingency-table", ["rules", "learned", "shielded"].filter((k) => c[k]).map((k) => [
+      NAME[k], fmt(c[k].score, 3), pct(c[k].survey_flown), pct(c[k].came_down_away), pct(c[k].landed_off_home),
+    ]), 1);
+  }
+
   function realDataStudy() {
     const rd = D.real_data;
     const card = $("#real-table").closest("article");
     if (!rd) { card.hidden = true; return; }
     const r0 = rd.rows[0];
     $("#real-sub").textContent = "Real ADIS16448 IMU data from " + r0.sequence + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
-      r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate.";
+      r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate. Rows marked stereo VO replace the synthetic velocity with visual odometry computed from the sequence's own stereo cameras.";
     const MODE = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
     tableRows("#real-table", rd.rows.map((r) => [
-      r.sequence + (r.imu_noise_scale === 1 ? " · datasheet noise" : " · noise ×" + r.imu_noise_scale), MODE[r.mode] || r.mode,
+      r.sequence + (r.imu_noise_scale === 1 ? " · datasheet noise" : " · noise ×" + r.imu_noise_scale) + (r.velocity === "stereo VO" ? " · stereo VO" : ""), MODE[r.mode] || r.mode,
       fmt(r.duration, 0) + " s", fmt(r.rmse_h, 3) + " m", fmt(r.max_h, 2) + " m", statusChip(r.anees > 1.5 && r.anees < 4.5, pct(r.nees_inside) + " · ANEES " + fmt(r.anees, 2), r.anees >= 4.5 ? "overconfident" : "underconfident"),
     ]));
   }
@@ -821,5 +844,7 @@
   swarmStudy();
   filterStudy();
   sweepStudy();
+  swarmsStudy();
+  contingencyStudy();
   realDataStudy();
 })();

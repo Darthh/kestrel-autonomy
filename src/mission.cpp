@@ -137,6 +137,7 @@ void Mission::tick(const MissionInputs& in) {
   in_ = in;
   if (in.link_ok) last_link_ = in.t;
   if (finished_) return;
+  updateFeatures();
   updateFlightMode();
 
   const bt::Status status = root_->tick();
@@ -184,7 +185,7 @@ bool Mission::rthRequired() {
   if (geofenceAtRisk()) {
     reason = "geofence";
     detail = fmt((in_.nav.p - home_).head<2>().norm()) + " m from home, sigma " + fmt(sigma) + " m";
-  } else if (sigma > s_.nav_sigma_max) {
+  } else if (s_.contingency == "rules" && sigma > s_.nav_sigma_max) {
     reason = "nav_degraded";
     detail = "horizontal sigma " + fmt(sigma) + " m";
   } else if (in_.t - last_link_ > s_.link_timeout) {
@@ -193,6 +194,19 @@ bool Mission::rthRequired() {
   } else if (in_.safety_blocked > kSafetyBlockedLimit) {
     reason = "safety_blocked";
     detail = "safety monitor held the vehicle for " + fmt(in_.safety_blocked) + " s";
+  } else if (s_.contingency == "shielded" && in_.battery < s_.battery_reserve + returnCost()) {
+    // The learned policy flies inside a safety envelope: the battery rule is a hard floor.
+    reason = "battery_low";
+    detail = fmt(in_.battery) + "% left, return needs " + fmt(returnCost()) + "% (safety floor)";
+  } else if (s_.contingency != "rules") {
+    // Battery and navigation calls belong to the learned policy or an outside caller.
+    if ((s_.contingency == "learned" || s_.contingency == "shielded") && learnedReturn()) {
+      reason = "learned";
+      detail = "policy score above zero; battery " + fmt(in_.battery) + "%, sigma " + fmt(sigma) + " m";
+    } else if (!requested_.empty()) {
+      reason = "external";
+      detail = requested_;
+    }
   } else if (in_.battery < s_.battery_reserve + returnCost()) {
     reason = "battery_low";
     detail = fmt(in_.battery) + "% left, return needs " + fmt(returnCost()) + "%";
@@ -201,6 +215,42 @@ bool Mission::rthRequired() {
   rth_reason_ = reason;
   log("rth", reason + ": " + detail);
   return true;
+}
+
+void Mission::requestReturn(const std::string& why) { requested_ = why.empty() ? "requested" : why; }
+
+double Mission::finishCost() const {
+  // Fly the rest of the survey, then home, at the cruise drain rate.
+  double length = 0.0;
+  Vec3 at = in_.nav.p;
+  for (std::size_t i = next_wp_; i < waypoints_.size(); ++i) {
+    length += (waypoints_[i] - at).head<2>().norm();
+    at = waypoints_[i];
+  }
+  length += (at - home_).head<2>().norm();
+  const double seconds = length / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
+  return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
+}
+
+void Mission::updateFeatures() {
+  if (in_.t < next_feature_t_) return;
+  next_feature_t_ = std::floor(in_.t) + 1.0;
+  const double sigma = horizontalSigma(in_.pos_cov);
+  sigma_history_.push_back(sigma);
+  const double ago = sigma_history_.size() > 10 ? sigma_history_[sigma_history_.size() - 11] : sigma_history_.front();
+  const double left = waypoints_.empty() ? 0.0 : 1.0 - static_cast<double>(next_wp_) / static_cast<double>(waypoints_.size());
+  features_ = {1.0,
+               (in_.battery - s_.battery_reserve - returnCost()) / 20.0,
+               sigma / s_.nav_sigma_max,
+               (sigma - ago) / 5.0,
+               left,
+               (in_.battery - s_.battery_reserve - finishCost()) / 20.0};
+}
+
+bool Mission::learnedReturn() {
+  double score = 0.0;
+  for (int i = 0; i < kContingencyFeatures; ++i) score += s_.contingency_weights[static_cast<std::size_t>(i)] * features_[static_cast<std::size_t>(i)];
+  return score > 0.0;
 }
 
 bool Mission::geofenceAtRisk() const {

@@ -111,6 +111,12 @@ struct Scenario {
   int ground_targets = 0;
   double target_speed = 4.0;       // m/s
   std::string tasking = "eig";     // eig (expected information gain) | nearest
+  // Who decides when to give up on the survey and go home for battery or navigation reasons:
+  // the behavior tree's hand-tuned rules, a learned linear policy over contingency features
+  // (contingency_weights, one per feature), or an outside caller (the Python environment).
+  // Geofence, lost link, safety-monitor and critical-battery rules always stay in force.
+  std::string contingency = "rules";  // rules | learned | shielded (learned, battery rule as a floor) | external
+  std::vector<double> contingency_weights;
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
   // `expect_` are test expectations for the Python harness and are ignored here.

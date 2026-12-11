@@ -40,8 +40,11 @@ SEQUENCE = runner.ROOT / "data" / "euroc" / "V1_02_medium"
 
 @pytest.mark.skipif(not (SEQUENCE / "imu.csv").exists(), reason="EuRoC data not fetched (python -m kestrel_tools.euroc V1_02_medium)")
 def test_replay_on_real_imu_is_accurate_and_consistent(tmp_path):
-    rows = {(r["imu_noise_scale"], r["mode"]): r for r in euroc.evaluate(SEQUENCE, tmp_path, seeds=5)}
-    tuned = rows[(8.0, "aided")]
+    rows = {(r["imu_noise_scale"], r["mode"], r["velocity"]): r for r in euroc.evaluate(SEQUENCE, tmp_path, seeds=5)}
+    tuned = rows[(8.0, "aided", "synthetic")]
     assert tuned["rmse_h"] < 0.1 and 2.0 < tuned["anees"] < 4.5
-    assert rows[(8.0, "denied")]["rmse_h"] < 0.3
-    assert rows[(1.0, "inertial")]["anees"] > rows[(8.0, "inertial")]["anees"]  # datasheet noise is overconfident
+    assert rows[(8.0, "denied", "synthetic")]["rmse_h"] < 0.3
+    assert rows[(1.0, "inertial", "synthetic")]["anees"] > rows[(8.0, "inertial", "synthetic")]["anees"]  # datasheet noise is overconfident
+    stereo = rows.get((8.0, "denied", "stereo VO"))
+    if stereo is not None:  # real stereo VO, once the cameras have been fetched and processed
+        assert stereo["rmse_h"] < 0.4 and stereo["max_h"] < 1.0 and stereo["anees"] < 4.5
