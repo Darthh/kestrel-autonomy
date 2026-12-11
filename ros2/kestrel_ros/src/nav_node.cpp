@@ -57,7 +57,11 @@ class NavNode : public rclcpp::Node {
       filter_->predict(Vec3(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z),
                        Vec3(m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z), t - last_imu_);
       // shortcut: an average period assumes a steady IMU rate; jittery or gappy IMUs need per-step times.
-      imu_period_ += (samples_ < 20 ? 0.2 : 0.01) * ((t - last_imu_) - imu_period_);
+      // Gaps far from the average (dropped bursts, clock jumps) are left out of it.
+      const double gap = t - last_imu_;
+      if (samples_ < 20 ? gap < 0.1 : gap > 0.5 * imu_period_ && gap < 2.0 * imu_period_) {
+        imu_period_ += (samples_ < 20 ? 0.2 : 0.01) * (gap - imu_period_);
+      }
       if (++samples_ % 4 == 0) publish(t);
     }
     last_imu_ = t;
@@ -65,7 +69,9 @@ class NavNode : public rclcpp::Node {
 
   void apply(Measurement m, const builtin_interfaces::msg::Time& when) {
     if (last_imu_ < 0.0) return;
-    m.delay_steps = std::max(0, static_cast<int>(std::lround((last_imu_ - seconds(when)) / imu_period_)));
+    // Clamp before the cast: a stale stamp must not overflow int. Older than the history is refused by update().
+    const double steps = std::clamp((last_imu_ - seconds(when)) / imu_period_, 0.0, 1e6);
+    m.delay_steps = static_cast<int>(std::lround(steps));
     filter_->update(m);
   }
 
