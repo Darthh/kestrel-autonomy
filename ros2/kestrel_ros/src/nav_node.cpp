@@ -2,6 +2,7 @@
 // in its stamp: the filter's delayed-measurement replay absorbs both sensor latency and any
 // reordering between topics. Publishes the estimate with its covariance at 50 Hz.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -56,12 +57,13 @@ class NavNode : public rclcpp::Node {
     if (last_imu_ >= 0.0 && t > last_imu_) {
       filter_->predict(Vec3(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z),
                        Vec3(m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z), t - last_imu_);
-      // shortcut: an average period assumes a steady IMU rate; jittery or gappy IMUs need per-step times.
-      // Gaps far from the average (dropped bursts, clock jumps) are left out of it.
-      const double gap = t - last_imu_;
-      if (samples_ < 20 ? gap < 0.1 : gap > 0.5 * imu_period_ && gap < 2.0 * imu_period_) {
-        imu_period_ += (samples_ < 20 ? 0.2 : 0.01) * (gap - imu_period_);
-      }
+      // shortcut: one period for the whole history assumes a steady IMU rate; per-step times would not.
+      // The median of recent gaps ignores dropped bursts and clock jumps, yet follows a real rate change.
+      gaps_[static_cast<std::size_t>(samples_) % gaps_.size()] = t - last_imu_;
+      const auto n = static_cast<std::ptrdiff_t>(std::min<std::size_t>(static_cast<std::size_t>(samples_) + 1, gaps_.size()));
+      auto recent = gaps_;
+      std::nth_element(recent.begin(), recent.begin() + n / 2, recent.begin() + n);
+      imu_period_ = recent[static_cast<std::size_t>(n / 2)];
       if (++samples_ % 4 == 0) publish(t);
     }
     last_imu_ = t;
@@ -105,6 +107,7 @@ class NavNode : public rclcpp::Node {
   std::unique_ptr<NavFilter> filter_;
   double last_imu_ = -1.0;
   double imu_period_ = 0.005;  // s, measured: the filter's history counts IMU steps, not seconds
+  std::array<double, 15> gaps_{};  // recent IMU sample gaps
   long samples_ = 0;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_;
