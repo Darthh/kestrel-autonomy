@@ -56,7 +56,7 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   const int nx = static_cast<int>(std::ceil((hi.x() - lo.x()) / cell)) + 1;
   const int ny = static_cast<int>(std::ceil((hi.y() - lo.y()) / cell)) + 1;
   const auto index = [ny](int i, int j) { return static_cast<std::size_t>(i) * static_cast<std::size_t>(ny) + static_cast<std::size_t>(j); };
-  const auto at = [&](int i, int j) { return lo + Vec2(i * cell, j * cell); };
+  const auto at = [&](int i, int j) -> Vec2 { return lo + Vec2(i * cell, j * cell); };  // -> Vec2: an Eigen expression would dangle
   const auto cellOf = [&](const Vec2& p) {
     return std::pair<int, int>{std::clamp(static_cast<int>(std::lround((p.x() - lo.x()) / cell)), 0, nx - 1),
                                std::clamp(static_cast<int>(std::lround((p.y() - lo.y()) / cell)), 0, ny - 1)};

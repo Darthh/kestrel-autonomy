@@ -1,0 +1,170 @@
+// kestrel_replay: run the navigation filter on a real EuRoC MAV IMU log.
+//
+//   kestrel_replay data/euroc/V1_02_medium --mode denied --out runs/replay/denied
+//
+// The IMU samples are the real ones (ADIS16448, 200 Hz). EuRoC has no GPS, barometer or
+// magnetometer, and Kestrel has no camera pipeline, so the aiding measurements are made
+// from the motion-capture ground truth plus noise. What this tests is the strapdown model,
+// bias estimation and filter consistency against real inertial data and real motion.
+//
+// Modes: aided    position fixes (10 Hz), VO-style velocity, baro, mag throughout
+//        denied   position fixes stop after 15 s; velocity, baro, mag continue
+//        inertial after 15 s only baro and mag: free-inertial horizontal drift
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "kestrel/nav_filter.hpp"
+#include "kestrel/rng.hpp"
+
+namespace fs = std::filesystem;
+using namespace kestrel;
+
+namespace {
+
+struct Row {
+  double t;
+  std::vector<double> v;
+};
+
+std::vector<Row> readCsv(const fs::path& path, std::size_t columns) {
+  std::ifstream in(path);
+  if (!in) throw std::runtime_error("cannot open " + path.string());
+  std::vector<Row> rows;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::stringstream ss(line);
+    std::string cell;
+    std::vector<double> values;
+    while (std::getline(ss, cell, ',')) values.push_back(std::stod(cell));
+    if (values.size() < columns + 1) throw std::runtime_error("short row in " + path.string());
+    rows.push_back({values[0] * 1e-9, std::vector<double>(values.begin() + 1, values.begin() + 1 + static_cast<long>(columns))});
+  }
+  return rows;
+}
+
+// EuRoC's world frame has z up; Kestrel's has gravity along +z. A 180-degree turn about x
+// maps one onto the other: (x, y, z) -> (x, -y, -z).
+const Mat3 kWorldFlip = Vec3(1.0, -1.0, -1.0).asDiagonal();
+
+struct Truth {
+  Vec3 p, v;
+  Quat q;
+};
+
+Truth truthAt(const std::vector<Row>& gt, std::size_t& cursor, double t) {
+  while (cursor + 2 < gt.size() && gt[cursor + 1].t <= t) ++cursor;
+  const Row& a = gt[cursor];
+  const Row& b = gt[cursor + 1];
+  const double s = std::clamp((t - a.t) / (b.t - a.t), 0.0, 1.0);
+  const auto vec = [&](const Row& r, int i) { return Vec3(r.v[i], r.v[i + 1], r.v[i + 2]); };
+  const Quat qa(a.v[3], a.v[4], a.v[5], a.v[6]), qb(b.v[3], b.v[4], b.v[5], b.v[6]);
+  Truth out;
+  out.p = kWorldFlip * ((1 - s) * vec(a, 0) + s * vec(b, 0));
+  out.v = kWorldFlip * ((1 - s) * vec(a, 7) + s * vec(b, 7));
+  out.q = Quat(kWorldFlip * qa.slerp(s, qb).toRotationMatrix());
+  return out;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    fs::path dir, out_dir = ".";
+    std::string mode = "aided", filter = "eskf";
+    std::uint64_t seed = 1;
+    for (int i = 1; i < argc; ++i) {
+      const std::string arg = argv[i];
+      const bool has = i + 1 < argc;
+      if (arg == "--mode" && has) mode = argv[++i];
+      else if (arg == "--out" && has) out_dir = argv[++i];
+      else if (arg == "--seed" && has) seed = std::stoull(argv[++i]);
+      else if (arg == "--filter" && has) filter = argv[++i];
+      else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--out DIR]");
+    }
+    if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);
+    const auto imu = readCsv(dir / "imu.csv", 6);
+    const auto gt = readCsv(dir / "groundtruth.csv", 16);
+
+    // ADIS16448 figures from EuRoC's sensor.yaml, as per-sample (200 Hz) standard deviations.
+    FilterParams params;
+    params.gyro_noise = 1.6968e-4 * std::sqrt(200.0);
+    params.accel_noise = 2.0e-3 * std::sqrt(200.0);
+    params.gyro_bias_rw = 1.9393e-5;
+    params.accel_bias_rw = 3.0e-3;
+    params.vo_bias_sigma = 0.01;
+    constexpr double kFixSigma = 0.10, kVelSigma = 0.05, kBaroSigma = 0.10, kMagSigma = 0.02;
+    constexpr double kAidingEnds = 15.0;  // s after start, for denied and inertial
+
+    std::size_t start = 0;
+    while (start < imu.size() && imu[start].t < gt.front().t) ++start;
+    std::size_t cursor = 0;
+    const double t0 = imu[start].t;
+    const Truth init = truthAt(gt, cursor, t0);
+    NavState x0;
+    x0.p = init.p;
+    x0.v = init.v;
+    x0.q = init.q;
+    VecN sd;
+    sd << 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.02, 0.02, 0.02, 0.2, 0.2, 0.2, 0.03, 0.03, 0.03, 0.01, 0.01, 0.01, 1e-3, 1e-3, 1e-3;
+    MatN P0 = MatN::Zero();
+    P0.diagonal() = sd.cwiseAbs2();
+    auto nav = makeFilter(filter, params, x0, P0);
+    Rng rng(seed);
+
+    fs::create_directories(out_dir);
+    std::ofstream out(out_dir / "telemetry.csv");
+    out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,pxx,pyy,pzz,pxy,pxz,pyz,syaw,aided\n" << std::fixed << std::setprecision(5);
+
+    long step = 0;
+    for (std::size_t k = start; k + 1 < imu.size() && imu[k + 1].t <= gt.back().t; ++k, ++step) {
+      const double dt = imu[k + 1].t - imu[k].t;
+      if (dt <= 0.0 || dt > 0.05) continue;  // dropped samples: skip the gap rather than integrate across it
+      nav->predict(Vec3(imu[k].v[3], imu[k].v[4], imu[k].v[5]), Vec3(imu[k].v[0], imu[k].v[1], imu[k].v[2]), dt);
+      const double t = imu[k + 1].t - t0;
+      const Truth truth = truthAt(gt, cursor, imu[k + 1].t);
+      const bool position_aided = mode == "aided" || t < kAidingEnds;
+      const bool velocity_aided = mode != "inertial" || t < kAidingEnds;
+      if (step % 20 == 0 && position_aided) {
+        nav->update(gpsMeasurement(truth.p + rng.normal3(kFixSigma), kFixSigma, kFixSigma));
+      }
+      if (step % 10 == 5 && velocity_aided) {
+        nav->update(voMeasurement(truth.q.toRotationMatrix().transpose() * truth.v + rng.normal3(kVelSigma), kVelSigma, 0));
+      }
+      if (step % 8 == 3) nav->update(baroMeasurement(-truth.p.z() + rng.normal(kBaroSigma), kBaroSigma));
+      if (step % 20 == 7) nav->update(magMeasurement(wrapPi(yawOf(truth.q.toRotationMatrix()) + rng.normal(kMagSigma)), kMagSigma));
+
+      if (step % 20 == 0) {
+        const NavState& x = nav->state();
+        const MatN& P = nav->cov();
+        const auto v3 = [&out](const Vec3& v) { out << v.x() << ',' << v.y() << ',' << v.z() << ','; };
+        out << t << ',';
+        v3(truth.p);
+        v3(truth.v);
+        out << yawOf(truth.q.toRotationMatrix()) << ',';
+        v3(x.p);
+        v3(x.v);
+        out << yawOf(x.q.toRotationMatrix()) << ',' << P(0, 0) << ',' << P(1, 1) << ',' << P(2, 2) << ',' << P(0, 1) << ','
+            << P(0, 2) << ',' << P(1, 2) << ',' << nav::yawSigma(x, P) << ',' << (position_aided ? 1 : 0) << '\n';
+      }
+      if (!nav->state().p.allFinite()) throw std::runtime_error("filter diverged");
+    }
+    std::cout << dir.filename().string() << " mode=" << mode << " filter=" << nav->name() << " samples=" << step << "\n";
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "kestrel_replay: " << e.what() << "\n";
+    return 2;
+  }
+}

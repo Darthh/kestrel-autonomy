@@ -77,6 +77,23 @@ class HttpRangeFile(io.RawIOBase):
         return len(data)
 
 
+class _Pushback:
+    """A forward-only stream that can take back bytes it read too far."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.buffer = b""
+
+    def read(self, n: int) -> bytes:
+        if self.buffer:
+            out, self.buffer = self.buffer[:n], self.buffer[n:]
+            return out if len(out) == n else out + self.stream.read(n - len(out))
+        return self.stream.read(n)
+
+    def unread(self, data: bytes) -> None:
+        self.buffer = data + self.buffer
+
+
 def _read_exact(stream, n: int) -> bytes:
     chunks, remaining = [], n
     while remaining:
@@ -88,32 +105,54 @@ def _read_exact(stream, n: int) -> bytes:
     return b"".join(chunks)
 
 
-def stream_members(stream, wanted: set[str]):
+def _inflate_until_end(stream: _Pushback, keep: bool) -> bytes:
+    """Decompress one raw-deflate member, stopping exactly at its end marker."""
+    inflater = zlib.decompressobj(-15)
+    out = []
+    while not inflater.eof:
+        chunk = stream.read(1 << 16)
+        if not chunk:
+            raise EOFError("inner ZIP ended inside a member")
+        data = inflater.decompress(chunk)
+        if keep:
+            out.append(data)
+    stream.unread(inflater.unused_data)
+    return b"".join(out)
+
+
+def stream_members(raw, wanted: set[str]):
     """Yield (name, bytes) for wanted members of a ZIP read strictly front to back.
 
-    Walks local file headers, so it works on a non-seekable stream; other members are
-    skipped by reading past them. Members whose sizes are deferred to a data descriptor
-    are not supported (EuRoC's are not).
+    Walks local file headers, so it works on a non-seekable stream. Members whose sizes come
+    after the data (a "data descriptor", as in EuRoC's archives) are found by inflating up to
+    the end of their deflate stream, which marks its own end.
     """
+    stream = _Pushback(raw)
     remaining = set(wanted)
     while remaining:
         header = stream.read(30)
         if len(header) < 30 or header[:4] != b"PK\x03\x04":
             break  # central directory reached
         _, _, flags, method, _, _, _, comp_size, _, name_len, extra_len = struct.unpack("<IHHHHHIIIHH", header)
-        if flags & 0x08:
-            raise RuntimeError("member uses a data descriptor; streaming is not supported")
         name = _read_exact(stream, name_len).decode("utf-8", "replace")
         _read_exact(stream, extra_len)
         key = next((w for w in remaining if name.endswith(w)), None)
-        if key is None:
-            left = comp_size
-            while left:
-                left -= len(stream.read(min(left, 1 << 22)))
-            continue
-        data = _read_exact(stream, comp_size)
-        yield key, (zlib.decompress(data, -15) if method == 8 else data)
-        remaining.discard(key)
+        if flags & 0x08:
+            if method == 8:
+                data = _inflate_until_end(stream, keep=key is not None)
+            elif name.endswith("/"):
+                data = b""  # directory: no data
+            else:
+                raise RuntimeError(f"{name}: stored member with a data descriptor cannot be streamed")
+            descriptor = stream.read(4)
+            _read_exact(stream, 12 if descriptor == b"PK\x07\x08" else 8)  # crc + sizes (+ signature)
+        else:
+            data = _read_exact(stream, comp_size)
+            if method == 8:
+                data = zlib.decompress(data, -15)
+        if key is not None:
+            yield key, data
+            remaining.discard(key)
 
 
 def fetch(sequence: str, out_dir: Path) -> Path:

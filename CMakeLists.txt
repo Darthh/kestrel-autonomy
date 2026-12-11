@@ -49,7 +49,7 @@ else()
 endif()
 
 # Single-config generators put binaries in build/; keep MSVC the same.
-foreach(app kestrel_sim kestrel_swarm)
+foreach(app kestrel_sim kestrel_swarm kestrel_replay)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel)
   set_target_properties(${app} PROPERTIES
