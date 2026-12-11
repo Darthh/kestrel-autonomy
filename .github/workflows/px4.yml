@@ -41,7 +41,11 @@ jobs:
         if: steps.px4-cache.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch "$PX4_TAG" --recurse-submodules --shallow-submodules https://github.com/PX4/PX4-Autopilot.git /px4
-          cd /px4 && git config --global --add safe.directory '*' && make px4_sitl_default
+          git config --global --add safe.directory '*'
+          # PX4's version header reads a NuttX release tag, which a shallow submodule lacks. SITL
+          # never builds NuttX, so a local tag is enough.
+          git -C /px4/platforms/nuttx/NuttX/nuttx tag nuttx-0.0.0 || true
+          cd /px4 && make px4_sitl_default
 
       - name: Build the XRCE-DDS agent
         run: |
