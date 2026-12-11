@@ -80,4 +80,5 @@ Reference forms:
 | SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
 | SW-6 | Runs export to MCAP for Foxglove with every telemetry column. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through` |
 | SW-7 | The stack closes the loop over ROS 2 topics, and the PX4 bridge builds against px4_msgs. | `ci:sil`, `ci:px4-bridge` |
+| SW-9 | Kestrel's PX4 bridge flies with PX4's SIH simulator: its estimate agrees with PX4's own through takeoff and hover, and PX4's EKF2 fuses its velocity as external vision without a navigation failure. | `ci:sitl` |
 | SW-8 | The live ground station records every operator action as a timed scenario item: an exported session replays bit for bit, rewinding replays the actions before the target, and a refused action changes nothing. The WebAssembly build is smoke-tested in Node. | `cpp:LiveSession.*`, `ci:build-test` |

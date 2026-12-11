@@ -99,7 +99,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser and the device's serial input. |
-| Requirements traceability | 39 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Requirements traceability | 40 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
 | Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
@@ -391,7 +391,13 @@ The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range 
 | `kestrel_mission` | odometry, battery | `/kestrel/accel_cmd`, the active tree branch, and the outcome |
 | `kestrel_px4_bridge` | `/fmu/out/sensor_combined`, `/fmu/out/vehicle_gps_position` | `/fmu/in/vehicle_visual_odometry` |
 
-The navigation node applies every measurement at the time in its header stamp, so the filter's delayed-measurement replay absorbs both sensor latency and reordering between topics. CI builds the package in a `ros:jazzy` container and runs a `launch_testing` test that flies the nominal survey over ROS topics and expects `completed`. The PX4 bridge builds against `px4_msgs` (release 1.15) in a second job, so PX4's EKF2 can fuse Kestrel's estimate as external vision while GPS is jammed. It has not been flown in PX4 SITL.
+The navigation node applies every measurement at the time in its header stamp, so the filter's delayed-measurement replay absorbs both sensor latency and reordering between topics.
+
+**PX4 software-in-the-loop.** `px4.yml` builds PX4 v1.15.4 and the Micro XRCE-DDS agent, starts PX4's SIH simulator, and runs Kestrel's bridge against it. The bridge aligns once from PX4's attitude, then estimates from the IMU and GPS alone. The check takes off to 15 m with EKF2 ignoring Kestrel, then switches on EKF2's external-vision velocity fusion mid-hover, and lands. In the passing run, Kestrel's displacement since arming agreed with PX4's to 0.97 m RMS and its velocity to 0.52 m/s before EKF2 used it, and to 1.30 m and 0.21 m/s while EKF2 fused it, with no navigation failure. Getting there took three fixes, each found in CI:
+
+- **Heading:** the bridge started with an unknown heading, which GPS alone cannot observe in a hover.
+- **Noise:** its IMU noise was tuned to Kestrel's own simulator rather than an unknown sensor.
+- **Clock:** it integrated each IMU message over the message's own sample period, so every message the best-effort DDS link dropped slowed the filter's clock. That last one put Kestrel 66 m adrift. CI builds the package in a `ros:jazzy` container and runs a `launch_testing` test that flies the nominal survey over ROS topics and expects `completed`. The PX4 bridge builds against `px4_msgs` (release 1.15) in a second job, so PX4's EKF2 can fuse Kestrel's estimate as external vision while GPS is jammed. It has not been flown in PX4 SITL.
 
 Any simulator run exports to [MCAP](https://mcap.dev) for [Foxglove Studio](https://foxglove.dev):
 
@@ -473,7 +479,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 
 ## Requirements and traceability
 
-[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 32 requirements across navigation, integrity, mission, planning and assurance, swarm, perception and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 40 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
 
 | ID | Requirement | Verified by |
 | --- | --- | --- |
