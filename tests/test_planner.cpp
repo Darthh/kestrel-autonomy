@@ -47,6 +47,23 @@ TEST(Planner, IgnoresZonesThatAreNotActiveYetAndEscapesFromInsideOne) {
   EXPECT_FALSE(escape.empty());
 }
 
+TEST(Planner, EscapesAZoneOutwardAndNeverCutsThroughIt) {
+  // Start just inside the west edge of a big zone, goal due east beyond it. The escape must
+  // leave by the nearest edge, not cross the zone to the far side.
+  const std::vector<Zone> zones = {{Vec2(0, 200), 150.0, 0.0}};
+  const auto path = planPath(Vec2(0, 60), Vec2(0, 450), zones, 10.0, 0.0);
+  ASSERT_FALSE(path.empty());
+  Vec2 from(0, 60);
+  bool left_zone = false;
+  for (const Vec2& p : path) {
+    const Vec2 mid = 0.5 * (from + p);
+    if (left_zone) EXPECT_TRUE(segmentClear(from, p, zones, 9.9, 0.0)) << "re-entered the zone";
+    EXPECT_GT((mid - zones[0].center).norm(), 60.0) << "cut through the middle of the zone";
+    left_zone = left_zone || !insideAnyZone(p, zones, 10.0, 0.0);
+    from = p;
+  }
+}
+
 TEST(Planner, ReportsAnUnreachableGoal) {
   EXPECT_TRUE(planPath(Vec2(0, 0), Vec2(300, 0), {{Vec2(300, 0), 50.0, 0.0}}, 10.0, 0.0).empty());
 }

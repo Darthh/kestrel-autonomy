@@ -8,6 +8,19 @@
 
 namespace kestrel {
 
+namespace {
+
+// How far p is inside the deepest active zone (inflated by margin); <= 0 means outside all.
+double penetration(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
+  double deepest = -std::numeric_limits<double>::infinity();
+  for (const auto& z : zones) {
+    if (z.activeAt(t)) deepest = std::max(deepest, z.radius + margin - (p - z.center).norm());
+  }
+  return deepest;
+}
+
+}  // namespace
+
 bool insideAnyZone(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
   for (const auto& z : zones) {
     if (z.activeAt(t) && (p - z.center).norm() < z.radius + margin) return true;
@@ -61,7 +74,6 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   // Cells are blocked with half a cell diagonal of extra margin, so the straight segment
   // between two neighbouring free cells still keeps `margin` from every zone.
   const double cell_margin = margin + 0.75 * cell;
-  const bool start_inside = insideAnyZone(start, zones, cell_margin, t);
   bool found = false;
   while (!open.empty()) {
     const std::size_t cur = std::get<2>(open.top());
@@ -75,9 +87,11 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
       for (int dj = -1; dj <= 1; ++dj) {
         const int ni = ci + di, nj = cj + dj;
         if ((di == 0 && dj == 0) || ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
-        // Cells inside a zone are blocked, except while escaping from a start inside one.
-        const bool escaping = start_inside && insideAnyZone(at(ci, cj), zones, cell_margin, t);
-        if (insideAnyZone(at(ni, nj), zones, cell_margin, t) && !escaping) continue;
+        // Zone cells are blocked. The one exception is escaping a start inside a zone: a move
+        // may enter a zone cell only if it is strictly shallower than the current cell, so an
+        // escape always heads outward and a path that has left a zone cannot re-enter it.
+        const double depth_next = penetration(at(ni, nj), zones, cell_margin, t);
+        if (depth_next > 0.0 && depth_next >= penetration(at(ci, cj), zones, cell_margin, t)) continue;
         const double step = cell * std::hypot(di, dj);
         const std::size_t next = index(ni, nj);
         if (cost[cur] + step < cost[next]) {
