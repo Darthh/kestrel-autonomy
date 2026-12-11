@@ -68,7 +68,13 @@ def swarm_metrics(data: dict) -> dict:
         if held:
             reassigned |= {lane for lane in held[-1] if done_by[lane] not in (-1, agent)}
     finished = [t for t in data["lane_done_at"] if t >= 0]
+    runs = data["agent_runs"]
     return {
+        "min_separation": data.get("min_separation"),
+        "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
+        "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),
+        "nav_degraded": sum(a["outcome"] == "rth:nav_degraded" for a in runs),
+        "range_fusions": sum(a.get("range_fusions", 0) for a in runs),
         "lanes": len(done_by),
         "lanes_completed": sum(a >= 0 for a in done_by) / len(done_by),
         "duplicate_lanes": data["duplicate_lanes"],
@@ -153,6 +159,7 @@ def compute(run: Run) -> dict:
         "rmse_h_gps": _rms(err[gps]),
         "max_err": _max(err),
         "max_err_denied": _max(err[~gps]),
+        "gps_denied_time": float(np.sum(~gps) * np.median(np.diff(t))) if len(t) > 1 else 0.0,
         "max_err_glitch": _max(err[in_glitch]),
         "max_err_v": _max(np.abs(run.col("ez") - run.col("pz"))),
         "yaw_max_err_deg": _max(np.abs(yaw_err)),

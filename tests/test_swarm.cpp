@@ -88,3 +88,14 @@ TEST(Cbba, DoneFlagsSpreadAndAreFinal) {
   b.buildBundle(Vec2(0, 200), 0.0);
   EXPECT_TRUE(std::find(b.bundle().begin(), b.bundle().end(), 2) == b.bundle().end());
 }
+
+TEST(Cbba, ALaneInProgressIsScoredOnWhatIsLeftAndKept) {
+  // Agent 0 is halfway along lane 0 (heading north to its exit at 900); agent 1 sits idle at
+  // the lane's south end. Scored as if it had to restart the lane, agent 0 would lose it.
+  const std::vector<Lane> lanes = rows(1);
+  std::vector<CbbaAgent> agents = {CbbaAgent(0, lanes, 10.0), CbbaAgent(1, lanes, 10.0)};
+  agents[0].setInProgress(0, Vec2(900, 0));
+  converge(agents, {Vec2(500, 0), Vec2(100, 30)});
+  EXPECT_EQ(agents[0].winner(0), 0);
+  EXPECT_EQ(agents[1].winner(0), 0);
+}

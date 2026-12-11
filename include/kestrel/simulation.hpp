@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "kestrel/avoidance.hpp"
 #include "kestrel/mission.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
@@ -24,6 +25,12 @@ struct RunResult {
   int safety_overrides = 0;
   std::vector<Vec2> sar_targets;  // truth
   std::vector<Track> sar_tracks;  // confirmed tracks
+};
+
+// What a ground station shows for one vehicle, besides its state.
+struct AgentStatus {
+  bool gps = true, vo = true, link = true, gps_used = true, safety = false, avoiding = false, wing = false;
+  double spoof = 0.0;  // spoofing CUSUM statistic
 };
 
 // One simulated vehicle and its whole stack, advanced one IMU step at a time. runScenario
@@ -45,6 +52,16 @@ class AgentSim {
   double battery() const;
   void addEvent(Event e);
   RunResult result() const;
+
+  // Mid-flight changes to the scenario's event lists (windows, zones, jammers, wind); the
+  // home pad is kept. Used by the live ground station.
+  void updateScenario(const Scenario& scenario);
+  const Scenario& scenario() const;
+  // A measured range to a neighbour at its estimated position. Fused if it passes the gate.
+  bool fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma);
+  // The latest position beacons heard from other vehicles, for collision avoidance.
+  void setNeighbours(std::vector<Neighbour> neighbours);
+  AgentStatus status() const;
 
  private:
   struct State;

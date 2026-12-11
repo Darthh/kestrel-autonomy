@@ -34,6 +34,8 @@ RULES = {
     "false_tracks_max": ("Confirmed tracks with nobody there", "false_tracks", "max"),
     "geolocation_error_max": ("Worst target-location error (m)", "geolocation_error_max", "max"),
     "geolocation_within_3sigma": ("Target errors inside the tracker's 3-sigma", "geolocation_within_3sigma", "min"),
+    "gps_denied_time_max": ("Time without GPS (s)", "gps_denied_time", "max"),
+    "gps_denied_time_min": ("Time without GPS, jammer in the way (s)", "gps_denied_time", "min"),
 }
 
 # Checks on all seeds of a scenario together.
@@ -94,6 +96,11 @@ SWARM_RULES = {
     "lanes_completed": ("Share of lanes completed", "lanes_completed", "min"),
     "duplicate_lanes_max": ("Lanes flown twice", "duplicate_lanes", "max"),
     "reassigned_min": ("Lanes re-auctioned after a failure", "reassigned", "min"),
+    "min_separation_min": ("Closest two airborne drones came (m)", "min_separation", "min"),
+    "max_nav_error_max": ("Worst navigation error of any drone (m)", "max_nav_error", "max"),
+    "completed_min": ("Share of drones that completed", "agents_completed", "min"),
+    "nav_degraded_min": ("Drones that turned home for navigation", "nav_degraded", "min"),
+    "range_fusions_min": ("Inter-drone ranges fused", "range_fusions", "min"),
 }
 
 

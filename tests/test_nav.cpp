@@ -150,13 +150,15 @@ TEST(NavModel, SparseCovariancePropagationMatchesDense) {
 TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const NavState x = movingState();
   const FilterParams params;
-  for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix}) {
-    const MeasJac H = nav::jacobian(sensor, x, params);
+  const Vec3 anchor(30.0, -12.0, -25.0);
+  for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
+                              Sensor::Range, Sensor::Mag3}) {
+    const MeasJac H = nav::jacobian(sensor, x, params, anchor);
     constexpr double h = 1e-6;
     for (int i = 0; i < kNavDim; ++i) {
       const VecN d = VecN::Unit(i) * h;
-      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params),
-                                            nav::predict(sensor, nav::boxPlus(x, -d), params)) / (2.0 * h);
+      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params, anchor),
+                                            nav::predict(sensor, nav::boxPlus(x, -d), params, anchor)) / (2.0 * h);
       EXPECT_LT((numeric - H.col(i)).norm(), 1e-5) << toString(sensor) << " column " << i;
     }
   }

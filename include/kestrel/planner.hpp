@@ -1,18 +1,25 @@
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "kestrel/nav.hpp"
 
 namespace kestrel {
 
-// Circular no-fly zone (north, east, radius) that becomes active at `active_from` seconds.
+// Circle (north, east, radius) active from `active_from` until `active_until` seconds: a
+// no-fly zone, or the footprint of a jammer or spoofer.
 struct Zone {
   Vec2 center = Vec2::Zero();
   double radius = 0.0;
   double active_from = 0.0;
-  bool activeAt(double t) const { return t >= active_from; }
+  double active_until = std::numeric_limits<double>::infinity();
+  bool activeAt(double t) const { return t >= active_from && t < active_until; }
+  bool covers(const Vec2& p, double t) const { return activeAt(t) && (p - center).norm() < radius; }
 };
+
+// True if `p` is inside any of the zones at time t (no margin).
+bool coveredByAny(const Vec2& p, const std::vector<Zone>& zones, double t);
 
 // True if `p` is within `margin` of a zone active at time t.
 bool insideAnyZone(const Vec2& p, const std::vector<Zone>& zones, double margin, double t);
@@ -22,7 +29,13 @@ bool segmentClear(const Vec2& a, const Vec2& b, const std::vector<Zone>& zones, 
 // Shortest path around the zones: A* over an 8-connected grid (cell metres), then
 // line-of-sight shortcutting. Returns the waypoints after `start`, ending with `goal`, or
 // an empty vector if the goal is unreachable. A start inside a zone may leave it.
+// `costly` zones (known jammers) are allowed but each metre inside one costs 1 + costly_weight
+// metres, so a route avoids them when the detour is cheaper.
 std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vector<Zone>& zones, double margin,
-                           double t, double cell = 10.0);
+                           double t, double cell = 10.0, const std::vector<Zone>& costly = {},
+                           double costly_weight = 0.0);
+
+// Metres of the segment a-b inside the costly zones at time t (sampled every 2 m).
+double costlyLength(const Vec2& a, const Vec2& b, const std::vector<Zone>& costly, double t);
 
 }  // namespace kestrel

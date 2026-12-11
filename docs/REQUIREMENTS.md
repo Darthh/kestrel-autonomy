@@ -53,13 +53,16 @@ Reference forms:
 |---|---|---|
 | PLN-1 | Paths route around no-fly zones, including zones that appear mid-flight, and an unreachable goal is reported. | `cpp:Planner.*`, `scenario:no_fly_zone`, `scenario:no_fly_popup` |
 | SAF-1 | The runtime monitor keeps the vehicle out of no-fly zones and away from terrain even when the planner is off. | `cpp:SafetyMonitor.*`, `scenario:nfz_unplanned` |
+| EW-1 | Transit legs route around a known GPS jammer when the detour costs less than the jamming, and fly through it when it does not. | `cpp:Planner.GoesAroundAJammerOnlyWhenTheDetourIsWorthIt`, `scenario:ew_transit`, `scenario:ew_transit_unrouted` |
 
 ## Multi-drone search and perception
 
 | ID | Requirement | Verified by |
 |---|---|---|
 | SWM-1 | Drones agree on disjoint lane assignments that cover the search. | `cpp:Cbba.AgentsConvergeToDisjointBundlesThatCoverEveryLane`, `cpp:Cbba.ALaterBidOnlyWinsIfItFinishesSooner`, `cpp:Cbba.DoneFlagsSpreadAndAreFinal` |
-| SWM-2 | When a drone is lost, its lanes are re-auctioned and the search still completes. | `cpp:Cbba.ForgottenAgentsLanesGoBackToAuction`, `cpp:Cbba.LosingALaneReleasesEverythingBidAfterIt`, `scenario:swarm_search`, `py:test_swarm.py::test_swarm_meets_its_expectations` |
+| SWM-2 | When a drone is lost, its lanes are re-auctioned and the search still completes. | `cpp:Cbba.ForgottenAgentsLanesGoBackToAuction`, `cpp:Cbba.LosingALaneReleasesEverythingBidAfterIt`, `cpp:Cbba.ALaneInProgressIsScoredOnWhatIsLeftAndKept`, `scenario:swarm_search`, `py:test_swarm.py::test_swarm_meets_its_expectations` |
+| SWM-3 | A drone without GPS or visual odometry bounds its drift by ranging to drones that have GPS, and information never flows back to its source. | `scenario:swarm_contested`, `scenario:swarm_contested_solo` |
+| SWM-4 | Drones keep their separation (a radius plus both drones' 3-sigma) when their paths cross. | `cpp:Avoidance.*`, `scenario:swarm_dense` |
 | PER-1 | People are geolocated through the estimated pose, and the covariance reflects the navigation error. | `cpp:SarCamera.*` |
 | PER-2 | Tracks are confirmed by repeated detections, split tracks merge, and nearby people stay apart. | `cpp:TargetTracker.*`, `scenario:sar_search`, `scenario:sar_gps_denied` |
 

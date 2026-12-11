@@ -72,9 +72,22 @@ struct Scenario {
   std::vector<Zone> no_fly_zones;  // "north east radius[@t], ..."; @t = appears at t seconds
   bool path_planning = true;       // route legs around no-fly zones
   bool safety_monitor = true;      // runtime assurance layer between controller and vehicle
-  std::string airframe = "multirotor";  // multirotor | vtol
+  std::string airframe = "multirotor";  // multirotor | vtol | tailsitter
   double wing_speed = 18.0;        // m/s, VTOL cruise in wing flight
   std::array<double, 2> home{0.0, 0.0};  // launch pad (north, east)
+
+  // Electronic warfare: circles "north east radius[@t0[-t1]], ...". Inside a GPS jammer the
+  // receiver loses lock; inside a spoofer its fix walks east at gps_spoof_rate from the moment
+  // the vehicle entered; a radio jammer blocks swarm messages to or from a vehicle inside it.
+  std::vector<Zone> gps_jammers;
+  std::vector<Zone> gps_spoofers;
+  std::vector<Zone> comm_jammers;
+  bool ew_routing = true;          // transit legs avoid known GPS jammers when the detour is worth it
+  double jam_cost = 3.0;           // extra cost per metre inside a known jammer, in metres
+  struct WindChange {
+    double t, speed, from_deg;
+  };
+  std::vector<WindChange> wind_changes;  // "speed from_deg@t, ...": the mean wind changes at t
 
   // Search and rescue: people to find with the downward camera
   int sar_targets = 0;
@@ -87,6 +100,17 @@ struct Scenario {
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
+  bool coop_localization = true;   // fuse inter-vehicle ranges with better-localised neighbours
+  double coop_range = 300.0;       // m, ranging radio reach
+  double coop_sigma = 0.5;         // m, range noise
+  bool collision_avoidance = true; // reciprocal velocity obstacles between vehicles
+  double avoid_radius = 12.0;      // m, separation to keep, on top of both vehicles' 3-sigma
+  // Tracking moving ground vehicles (mission_type = track): each vehicle is cued with a
+  // rough position; drones are tasked to keep every track fresh.
+  std::string mission_type = "survey";  // survey | track
+  int ground_targets = 0;
+  double target_speed = 4.0;       // m/s
+  std::string tasking = "eig";     // eig (expected information gain) | nearest
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
   // `expect_` are test expectations for the Python harness and are ignored here.

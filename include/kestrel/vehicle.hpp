@@ -52,6 +52,8 @@ class Vehicle {
   bool onGround() const { return on_ground_; }
   // VTOL wing flight: coordinated turns (bank-limited), no hover, nose along the velocity.
   void setWingMode(bool wing) { wing_ = wing; }
+  // Changes the mean wind (gusts carry on around it).
+  void setMeanWind(double speed, double from_deg);
   bool wingMode() const { return wing_; }
 
  private:

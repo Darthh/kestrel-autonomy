@@ -33,6 +33,7 @@ add_library(kestrel
   src/nav.cpp
   src/nav_filter.cpp
   src/perception.cpp
+  src/avoidance.cpp
   src/planner.cpp
   src/safety.cpp
   src/scenario.cpp
@@ -79,6 +80,7 @@ if(KESTREL_BUILD_TESTS)
 
   enable_testing()
   add_executable(kestrel_tests
+    tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_config.cpp
     tests/test_integrity.cpp

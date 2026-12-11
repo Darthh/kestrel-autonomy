@@ -53,3 +53,18 @@ TEST(Scenario, EveryShippedScenarioLoads) {
   }
   EXPECT_GE(count, 7);
 }
+
+TEST(Scenario, ParsesElectronicWarfareAndWindChanges) {
+  const Scenario s = Scenario::fromConfig(Config::parse(
+      "gps_jammers = 200 0 110, 50 50 30@20-80\nwind_changes = 12 270@120, 3 90@300\ncomm_jammers = 0 0 10@5"));
+  ASSERT_EQ(s.gps_jammers.size(), 2u);
+  EXPECT_FALSE(s.gps_jammers[1].activeAt(10.0));
+  EXPECT_TRUE(s.gps_jammers[1].covers(Vec2(55, 50), 50.0));
+  EXPECT_FALSE(s.gps_jammers[1].activeAt(80.0));
+  ASSERT_EQ(s.wind_changes.size(), 2u);
+  EXPECT_DOUBLE_EQ(s.wind_changes[1].from_deg, 90.0);
+  EXPECT_TRUE(s.comm_jammers[0].activeAt(1e9));
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("gps_jammers = 0 0 10@80-20")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wind_changes = 12@5")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("mission_type = track")), std::runtime_error);  // needs targets
+}

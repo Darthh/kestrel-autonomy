@@ -80,15 +80,15 @@ void Eskf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
 }
 
 double Eskf::testNis(const Measurement& m) const {
-  const MeasJac H = nav::jacobian(m.sensor, x_, params_);
-  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_));
+  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor));
   const MeasMat S = H * P_ * H.transpose() + m.R;
   return r.dot(S.inverse() * r);
 }
 
 bool Eskf::correct(const Measurement& m) {
-  MeasJac H = nav::jacobian(m.sensor, x_, params_);
-  MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_));
+  MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
+  MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor));
   GainMat PHt = P_ * H.transpose();
   MeasMat S = H * PHt + m.R;
   MeasMat S_inv = S.inverse();
@@ -99,8 +99,8 @@ bool Eskf::correct(const Measurement& m) {
   // Iterated update: re-linearise at the new estimate and solve again (Gauss-Newton).
   for (int it = 1; it < params_.iterations; ++it) {
     const NavState xi = nav::boxPlus(x_, dx);
-    H = nav::jacobian(m.sensor, xi, params_);
-    r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, xi, params_)) + H * nav::boxMinus(xi, x_);
+    H = nav::jacobian(m.sensor, xi, params_, m.anchor);
+    r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, xi, params_, m.anchor)) + H * nav::boxMinus(xi, x_);
     PHt = P_ * H.transpose();
     S = H * PHt + m.R;
     S_inv = S.inverse();
@@ -153,7 +153,7 @@ void Ukf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
 
 Ukf::Innovation Ukf::innovation(const Measurement& m) const {
   const MatN L = sigmaSpread(P_);
-  const MeasVec h0 = nav::predict(m.sensor, x_, params_);
+  const MeasVec h0 = nav::predict(m.sensor, x_, params_, m.anchor);
   const int dim = static_cast<int>(m.z.size());
   constexpr int n = kNavDim;
   std::array<MeasVec, 2 * n> Z;
@@ -161,7 +161,7 @@ Ukf::Innovation Ukf::innovation(const Measurement& m) const {
   for (int i = 0; i < 2 * n; ++i) {
     const VecN offset = (i < n ? 1.0 : -1.0) * L.col(i % n);
     // Measure each sigma point relative to h0 so wrapped angles average correctly.
-    Z[static_cast<std::size_t>(i)] = h0 - nav::residual(m.sensor, h0, nav::predict(m.sensor, nav::boxPlus(x_, offset), params_));
+    Z[static_cast<std::size_t>(i)] = h0 - nav::residual(m.sensor, h0, nav::predict(m.sensor, nav::boxPlus(x_, offset), params_, m.anchor));
     mean += Z[static_cast<std::size_t>(i)];
   }
   mean /= 2.0 * n;

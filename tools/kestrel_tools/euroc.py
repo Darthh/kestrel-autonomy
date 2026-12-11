@@ -127,8 +127,11 @@ def _inflate_until_end(stream: _Pushback, keep: bool) -> bytes:
     return b"".join(out)
 
 
-def stream_members(raw, wanted: set[str]):
+def stream_members(raw, wanted: set[str], prefixes: tuple[str, ...] = ()):
     """Yield (name, bytes) for wanted members of a ZIP read strictly front to back.
+
+    `wanted` names are matched by suffix and stop the walk once all are found; members under
+    any of `prefixes` are yielded too, which reads the archive to its end.
 
     Walks local file headers, so it works on a non-seekable stream. Members whose sizes come
     after the data (a "data descriptor", as in EuRoC's archives) are found by inflating up to
@@ -136,7 +139,7 @@ def stream_members(raw, wanted: set[str]):
     """
     stream = _Pushback(raw)
     remaining = set(wanted)
-    while remaining:
+    while remaining or prefixes:
         header = stream.read(30)
         if len(header) < 30 or header[:4] != b"PK\x03\x04":
             break  # central directory reached
@@ -144,6 +147,8 @@ def stream_members(raw, wanted: set[str]):
         name = _read_exact(stream, name_len).decode("utf-8", "replace")
         _read_exact(stream, extra_len)
         key = next((w for w in remaining if name.endswith(w)), None)
+        if key is None and not name.endswith("/") and any(name.startswith(p) for p in prefixes):
+            key = name
         if flags & 0x08:
             if method == 8:
                 data = _inflate_until_end(stream, keep=key is not None)
@@ -160,6 +165,34 @@ def stream_members(raw, wanted: set[str]):
         if key is not None:
             yield key, data
             remaining.discard(key)
+
+
+CAMERA_PREFIXES = ("mav0/cam0/", "mav0/cam1/")
+
+
+def fetch_cameras(sequence: str, out_dir: Path) -> Path:
+    """Stream both cameras' images, timestamps and calibration into out_dir/sequence/cam0, cam1."""
+    bitstream, folder = ROOMS[sequence[:2]]
+    target = out_dir / sequence
+    if (target / "cam1" / "sensor.yaml").exists():
+        print(f"{sequence}: cameras already in {target}")
+        return target
+    remote = HttpRangeFile(API.format(bitstream))
+    outer = zipfile.ZipFile(io.BufferedReader(remote, buffer_size=1 << 20))
+    info = outer.getinfo(f"{folder}/{sequence}/{sequence}.zip")
+    start, count = time.time(), 0
+    with outer.open(info) as inner:
+        for name, data in stream_members(inner, set(), CAMERA_PREFIXES):
+            path = target / name.removeprefix("mav0/")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            count += 1
+            if count % 500 == 0:
+                print(f"  {count} files, {remote.transferred / 1e6:.0f} MB transferred")
+    print(f"  {count} camera files in {time.time() - start:.0f} s")
+    if not (target / "cam1" / "sensor.yaml").exists():
+        raise SystemExit(f"{sequence}: camera calibration missing from the archive")
+    return target
 
 
 def fetch(sequence: str, out_dir: Path) -> Path:
@@ -225,10 +258,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch EuRoC IMU and ground truth for one sequence, or score the replay on it.")
     parser.add_argument("sequence", help="e.g. V1_02_medium")
     parser.add_argument("--out", type=Path, default=Path("data/euroc"))
+    parser.add_argument("--cameras", action="store_true", help="also stream both cameras' images (about 670 MB read)")
     parser.add_argument("--evaluate", action="store_true", help="replay every mode and write docs/results/euroc.json")
     parser.add_argument("--seeds", type=int, default=10)
     args = parser.parse_args(argv)
     target = fetch(args.sequence, args.out)
+    if args.cameras:
+        fetch_cameras(args.sequence, args.out)
     if args.evaluate:
         rows = evaluate(target, Path("runs") / "replay", args.seeds)
         for r in rows:

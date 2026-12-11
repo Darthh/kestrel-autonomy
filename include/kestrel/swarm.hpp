@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <ostream>
+#include <string>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -41,6 +43,9 @@ class CbbaAgent {
   // Bids are R * lambda^(absolute completion time): a bid made later is comparable with an
   // older one, so a lane changes hands only if the newcomer would really finish it sooner.
   bool buildBundle(const Vec2& position, double now);  // true if the bundle grew
+  // The lane being flown right now and its exit, or -1: it is scored on the distance left,
+  // not as if the vehicle had to start it again, and nothing is inserted ahead of it.
+  void setInProgress(int lane, const Vec2& exit);
   Message message() const;
   bool receive(const Message& m);  // true if this agent lost a lane it had claimed
   void markDone(int lane);
@@ -57,6 +62,7 @@ class CbbaAgent {
  private:
   // Time-discounted value of flying `path` from `position`: sum of R * lambda^(finish time).
   double score(const Vec2& position, const std::vector<int>& path, double now) const;
+  std::pair<Vec2, Vec2> legOf(int lane, const Vec2& at) const;  // (entry, exit) from `at`
   void releaseFrom(std::size_t index);
 
   int id_;
@@ -68,6 +74,8 @@ class CbbaAgent {
   std::vector<char> done_;
   std::vector<int> bundle_;
   std::vector<int> path_;
+  int progress_lane_ = -1;
+  Vec2 progress_exit_ = Vec2::Zero();
 };
 
 struct SwarmResult {
@@ -75,11 +83,54 @@ struct SwarmResult {
   int lanes_done = 0;
   int duplicate_lanes = 0;  // lanes flown to completion by more than one agent
   double end_time = 0.0;
+  double min_separation = 0.0;  // m, closest two airborne vehicles came (truth)
 };
 
-// Flies scenario.agents vehicles in lockstep, each with its full navigation and mission
-// stack, coordinating lanes over a lossy radio (comm_drop, comm_range). Writes swarm.json
-// (tracks, assignments, events) to `out` when it is not null.
+struct SwarmEvent {
+  double t = 0.0;
+  int agent = -1;
+  std::string kind, detail;
+};
+
+class AgentSim;
+
+// Several vehicles in lockstep, each with its full navigation and mission stack, sharing a
+// lossy, range-limited radio. Lanes are auctioned with CBBA; vehicles also range to each
+// other (cooperative localization) and broadcast position beacons (collision avoidance).
+// Steppable, so a ground station can watch and change it while it runs.
+class SwarmWorld {
+ public:
+  SwarmWorld(const Scenario& scenario, std::uint64_t seed);
+  ~SwarmWorld();
+  SwarmWorld(const SwarmWorld&) = delete;
+  SwarmWorld& operator=(const SwarmWorld&) = delete;
+
+  bool step();  // one IMU step for every vehicle; false once no vehicle is still running
+  double time() const;
+  const Scenario& scenario() const;
+  int agents() const;
+  const AgentSim& agent(int i) const;
+  bool alive(int i) const;
+  const std::vector<Lane>& lanes() const;
+  int laneOwner(int lane) const;   // the agent whose own plan holds it, or -1
+  int laneDoneBy(int lane) const;  // -1 while unfinished
+  const std::vector<SwarmEvent>& events() const;
+  int rangeFusions(int i) const;   // ranges agent i has fused from neighbours
+  double maxError(int i) const;    // m, largest horizontal navigation error so far (truth vs estimate)
+
+  // Replaces the scenario's event lists mid-run (failures, windows, zones, jammers, wind).
+  // Everything else must be unchanged. Used by the live ground station.
+  void update(const Scenario& scenario);
+  SwarmResult result() const;
+  void writeJson(std::ostream& out) const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> im_;
+};
+
+// Runs a SwarmWorld to the end. Writes swarm.json (tracks, assignments, events) to `out` when
+// it is not null.
 SwarmResult runSwarm(const Scenario& scenario, std::uint64_t seed, std::ostream* out = nullptr);
 
 }  // namespace kestrel

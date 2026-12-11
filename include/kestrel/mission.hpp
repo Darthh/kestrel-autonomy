@@ -51,7 +51,8 @@ struct MissionInputs {
 // safety_blocked, battery_low.
 //
 // Every leg is routed around active no-fly zones (A*, re-planned when a zone appears), and
-// waypoints inside a zone are skipped. A VTOL airframe takes off and lands in hover and flies
+// waypoints inside a zone are skipped. Transit legs (to the survey, between rows, home) also
+// weigh known GPS jammers: they go around one when the detour costs less than the jamming. A VTOL airframe takes off and lands in hover and flies
 // legs longer than 150 m as a fixed wing, with transitions in between.
 class Mission {
  public:
@@ -70,7 +71,11 @@ class Mission {
   const std::vector<Vec3>& waypoints() const { return waypoints_; }
   bool airborne() const { return airborne_; }
   // Swarm use: replace the remaining survey plan, and say when no more tasks will come.
-  void setWaypoints(std::vector<Vec3> waypoints);
+  // `transit[i]` marks the leg into waypoint i as a transit leg; by default every second one
+  // (0, 2, 4, ...) is, as in a list of row entries and exits.
+  void setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit = {});
+  // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept.
+  void updateScenario(const Scenario& scenario);
   void closeSurvey() { survey_closed_ = true; }
   std::size_t nextWaypoint() const { return next_wp_; }
   bool wingMode() const { return wing_; }
@@ -83,19 +88,21 @@ class Mission {
   bool geofenceAtRisk() const;
   double returnCost() const;
   bool reached(const Vec3& target, double tolerance) const;
-  void planRoute(const Vec3& goal);
+  void planRoute(const Vec3& goal, bool transit);
+  std::vector<Zone> knownJammers(bool transit) const;
   int activeZones() const;
   double zoneMargin() const;
   void updateFlightMode();
   Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
-  bt::Status flyTo(const Vec3& target, double tolerance, bool entering);
+  bt::Status flyTo(const Vec3& target, double tolerance, bool entering, bool transit = true);
   bt::Status land(const Vec3& target, bool entering);
   void log(std::string kind, std::string detail = "");
 
   Scenario s_;
   Vec3 home_ = Vec3::Zero();
   std::vector<Vec3> waypoints_;
+  std::vector<char> transit_;
   std::size_t next_wp_ = 0;
   std::unique_ptr<bt::Node> root_;
   std::vector<Zone> zones_;

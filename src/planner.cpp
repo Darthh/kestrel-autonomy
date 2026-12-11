@@ -21,6 +21,19 @@ double penetration(const Vec2& p, const std::vector<Zone>& zones, double margin,
 
 }  // namespace
 
+bool coveredByAny(const Vec2& p, const std::vector<Zone>& zones, double t) {
+  return std::any_of(zones.begin(), zones.end(), [&](const Zone& z) { return z.covers(p, t); });
+}
+
+double costlyLength(const Vec2& a, const Vec2& b, const std::vector<Zone>& costly, double t) {
+  if (costly.empty()) return 0.0;
+  const double len = (b - a).norm();
+  const int n = std::max(1, static_cast<int>(std::ceil(len / 2.0)));
+  int inside = 0;
+  for (int k = 0; k < n; ++k) inside += coveredByAny(a + (b - a) * ((k + 0.5) / n), costly, t) ? 1 : 0;
+  return len * inside / n;
+}
+
 bool insideAnyZone(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
   for (const auto& z : zones) {
     if (z.activeAt(t) && (p - z.center).norm() < z.radius + margin) return true;
@@ -40,16 +53,19 @@ bool segmentClear(const Vec2& a, const Vec2& b, const std::vector<Zone>& zones, 
 }
 
 std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vector<Zone>& zones, double margin,
-                           double t, double cell) {
-  if (segmentClear(start, goal, zones, margin, t)) return {goal};
+                           double t, double cell, const std::vector<Zone>& costly, double costly_weight) {
+  const bool weigh = costly_weight > 0.0 && costlyLength(start, goal, costly, t) > 0.0;
+  if (!weigh && segmentClear(start, goal, zones, margin, t)) return {goal};
   if (insideAnyZone(goal, zones, margin, t)) return {};
 
   // Grid covering start, goal and every active zone, with room to go around.
   Vec2 lo = start.cwiseMin(goal), hi = start.cwiseMax(goal);
-  for (const auto& z : zones) {
-    if (!z.activeAt(t)) continue;
-    lo = lo.cwiseMin(z.center - Vec2::Constant(z.radius + margin));
-    hi = hi.cwiseMax(z.center + Vec2::Constant(z.radius + margin));
+  for (const auto* set : {&zones, &costly}) {
+    for (const auto& z : *set) {
+      if (!z.activeAt(t)) continue;
+      lo = lo.cwiseMin(z.center - Vec2::Constant(z.radius + margin));
+      hi = hi.cwiseMax(z.center + Vec2::Constant(z.radius + margin));
+    }
   }
   lo -= Vec2::Constant(4.0 * cell + margin);
   hi += Vec2::Constant(4.0 * cell + margin);
@@ -92,7 +108,8 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
         // escape always heads outward and a path that has left a zone cannot re-enter it.
         const double depth_next = penetration(at(ni, nj), zones, cell_margin, t);
         if (depth_next > 0.0 && depth_next >= penetration(at(ci, cj), zones, cell_margin, t)) continue;
-        const double step = cell * std::hypot(di, dj);
+        double step = cell * std::hypot(di, dj);
+        if (weigh && coveredByAny(0.5 * (at(ci, cj) + at(ni, nj)), costly, t)) step *= 1.0 + costly_weight;
         const std::size_t next = index(ni, nj);
         if (cost[cur] + step < cost[next]) {
           cost[next] = cost[cur] + step;
@@ -113,12 +130,21 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   grid_path.front() = start;
   grid_path.back() = goal;
 
-  // Line-of-sight shortcutting: from each point, jump to the farthest visible one.
+  // Line-of-sight shortcutting: from each point, jump to the farthest visible one. With costly
+  // zones, a shortcut may not spend more metres inside them than the grid path it replaces.
+  std::vector<double> jammed(grid_path.size(), 0.0);
+  for (std::size_t q = 1; q < grid_path.size(); ++q) {
+    jammed[q] = jammed[q - 1] + (weigh ? costlyLength(grid_path[q - 1], grid_path[q], costly, t) : 0.0);
+  }
+  const auto shortcut_ok = [&](std::size_t a, std::size_t b) {
+    if (!segmentClear(grid_path[a], grid_path[b], zones, margin, t)) return false;
+    return !weigh || costlyLength(grid_path[a], grid_path[b], costly, t) <= jammed[b] - jammed[a] + 0.5 * cell;
+  };
   std::vector<Vec2> path;
   std::size_t i = 0;
   while (i + 1 < grid_path.size()) {
     std::size_t j = grid_path.size() - 1;
-    while (j > i + 1 && !segmentClear(grid_path[i], grid_path[j], zones, margin, t)) --j;
+    while (j > i + 1 && !shortcut_ok(i, j)) --j;
     path.push_back(grid_path[j]);
     i = j;
   }

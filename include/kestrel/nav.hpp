@@ -44,7 +44,7 @@ struct FilterParams {
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
 };
 
-enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix };
+enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3 };
 const char* toString(Sensor sensor);
 
 // Measurement vectors are at most 3-D. Fixed maximum sizes keep them off the heap.
@@ -59,7 +59,11 @@ struct Measurement {
   MeasVec z;
   MeasMat R;
   int delay_steps = 0;  // how many IMU steps ago it was taken; 0 = now
+  Vec3 anchor = Vec3::Zero();  // Range: the point ranged to (a neighbour's estimated position)
 };
+
+// Earth's field direction in NED (unit vector), at a mid-latitude 60 degree inclination.
+Vec3 magneticFieldNed();
 
 Measurement gpsMeasurement(const Vec3& position, double sigma_h, double sigma_v);
 Measurement baroMeasurement(double altitude, double sigma);
@@ -68,6 +72,12 @@ Measurement voMeasurement(const Vec3& v_body, double sigma, int delay_steps);
 // Horizontal body-frame specific force averaged over the update interval.
 Measurement dragMeasurement(const Vec2& accel_xy, double sigma);
 Measurement positionFixMeasurement(const Vec2& north_east, const Mat2& cov);
+// Distance to `anchor`, whose own position uncertainty `anchor_cov` is folded into the noise.
+Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma,
+                             const Vec3& own_position);
+// The 3-axis magnetometer's unit field vector in the body frame. Unlike a yaw angle it is
+// defined at any attitude, including a tail-sitter's nose-up hover.
+Measurement mag3Measurement(const Vec3& field_body, double sigma);
 
 // The non-identity blocks of the error-state transition F (Sola 2017, eq. 269).
 struct Transition {
@@ -89,8 +99,8 @@ void propagateCovariance(const Transition& t, MatN& cov, const VecN& q);
 MatN denseTransition(const Transition& t);  // reference implementation for tests
 VecN processNoise(double dt, const FilterParams& params);
 
-MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params);
-MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params);
+MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor = Vec3::Zero());
+MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor = Vec3::Zero());
 MeasVec residual(Sensor sensor, const MeasVec& z, const MeasVec& h);  // wraps angles
 double gate(int dim);  // 99.9 % chi-square quantile
 

@@ -12,6 +12,8 @@ const char* toString(Sensor sensor) {
     case Sensor::Vo: return "vo";
     case Sensor::Drag: return "drag";
     case Sensor::PositionFix: return "fix";
+    case Sensor::Range: return "range";
+    case Sensor::Mag3: return "mag3";
   }
   return "unknown";
 }
@@ -63,6 +65,32 @@ Measurement positionFixMeasurement(const Vec2& north_east, const Mat2& cov) {
   m.sensor = Sensor::PositionFix;
   m.z = north_east;
   m.R = cov;
+  return m;
+}
+
+Vec3 magneticFieldNed() {
+  const double inclination = 60.0 * kPi / 180.0;
+  return Vec3(std::cos(inclination), 0.0, std::sin(inclination));
+}
+
+Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma,
+                             const Vec3& own_position) {
+  Measurement m;
+  m.sensor = Sensor::Range;
+  m.anchor = anchor;
+  m.z = MeasVec::Constant(1, range);
+  // The anchor's error along the line of sight adds to the ranging noise.
+  const Vec3 d = own_position - anchor;
+  const Vec3 u = d.norm() > 1e-6 ? Vec3(d.normalized()) : Vec3::UnitX();
+  m.R = MeasMat::Constant(1, 1, sq(sigma) + u.dot(anchor_cov * u));
+  return m;
+}
+
+Measurement mag3Measurement(const Vec3& field_body, double sigma) {
+  Measurement m;
+  m.sensor = Sensor::Mag3;
+  m.z = field_body;
+  m.R = MeasMat::Identity(3, 3) * sq(sigma);
   return m;
 }
 
@@ -137,7 +165,7 @@ Vec3 airVelocityBody(const NavState& x) {
 
 }  // namespace
 
-MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params) {
+MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor) {
   switch (sensor) {
     case Sensor::Gps: return x.p;
     case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
@@ -145,11 +173,13 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params) {
     case Sensor::Vo: return x.scale * (x.q.toRotationMatrix().transpose() * x.v) + x.bvo;
     case Sensor::Drag: return x.ba.head<2>() - params.drag_k * airVelocityBody(x).head<2>();
     case Sensor::PositionFix: return x.p.head<2>();
+    case Sensor::Range: return MeasVec::Constant(1, (x.p - anchor).norm());
+    case Sensor::Mag3: return x.q.toRotationMatrix().transpose() * magneticFieldNed();
   }
   return MeasVec();
 }
 
-MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params) {
+MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor) {
   const Mat3 Rt = x.q.toRotationMatrix().transpose();
   MeasJac H;
   switch (sensor) {
@@ -193,6 +223,16 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params) {
     case Sensor::PositionFix:
       H = MeasJac::Zero(2, kNavDim);
       H.block(0, P, 2, 2).setIdentity();
+      break;
+    case Sensor::Range: {
+      const Vec3 d = x.p - anchor;
+      H = MeasJac::Zero(1, kNavDim);
+      if (d.norm() > 1e-9) H.block(0, P, 1, 3) = d.normalized().transpose();
+      break;
+    }
+    case Sensor::Mag3:
+      H = MeasJac::Zero(3, kNavDim);
+      H.block(0, TH, 3, 3) = skew(Rt * magneticFieldNed());  // d(R'm)/dtheta for R_true = R Exp(theta)
       break;
   }
   return H;

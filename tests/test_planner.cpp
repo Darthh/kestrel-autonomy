@@ -116,3 +116,28 @@ TEST(SafetyMonitor, ClimbsAwayFromTerrain) {
   landing.filter(Vec3(0, 0, 1), nav, 1.0, 9.0, true, 0.0);
   EXPECT_FALSE(landing.overriding());
 }
+
+TEST(Planner, GoesAroundAJammerOnlyWhenTheDetourIsWorthIt) {
+  const std::vector<Zone> jammer = {{Vec2(200, 0), 60.0}};
+  const auto jammed = [&](const std::vector<Vec2>& path, double weight) {
+    Vec2 at(0, 0);
+    double inside = 0.0;
+    for (const Vec2& p : path) {
+      inside += costlyLength(at, p, jammer, 0.0);
+      at = p;
+    }
+    (void)weight;
+    return inside;
+  };
+  // Worth it: each metre inside costs four, and going around adds far less than that.
+  const auto around = planPath(Vec2(0, 0), Vec2(400, 0), {}, 10.0, 0.0, 10.0, jammer, 3.0);
+  ASSERT_FALSE(around.empty());
+  EXPECT_LT(jammed(around, 3.0), 1.0);
+  // Not worth it: a jammer that costs almost nothing extra is flown straight through.
+  const auto through = planPath(Vec2(0, 0), Vec2(400, 0), {}, 10.0, 0.0, 10.0, jammer, 0.01);
+  ASSERT_FALSE(through.empty());
+  EXPECT_GT(jammed(through, 0.01), 100.0);
+  // A jammer that is not active yet costs nothing.
+  const std::vector<Zone> later = {{Vec2(200, 0), 60.0, 100.0}};
+  EXPECT_EQ(planPath(Vec2(0, 0), Vec2(400, 0), {}, 10.0, 0.0, 10.0, later, 3.0).size(), 1u);
+}

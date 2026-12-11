@@ -45,9 +45,13 @@ Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& te
   x_.bg = rng_.normal3(spec_.gyro_bias0);
   x_.bvo = rng_.normal3(spec_.vo_bias_sigma);
   x_.vo_scale = 1.0 + rng_.normal(spec_.vo_scale_sigma);
-  const double toward = (wind_.from_deg + 180.0) * kPi / 180.0;
-  mean_wind_ = Vec3(wind_.speed * std::cos(toward), wind_.speed * std::sin(toward), 0.0);
+  setMeanWind(wind_.speed, wind_.from_deg);
   x_.wind = mean_wind_;
+}
+
+void Vehicle::setMeanWind(double speed, double from_deg) {
+  const double toward = (from_deg + 180.0) * kPi / 180.0;
+  mean_wind_ = Vec3(speed * std::cos(toward), speed * std::sin(toward), 0.0);
 }
 
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {

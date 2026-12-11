@@ -54,7 +54,8 @@ double Mission::horizontalSigma(const Mat3& pos_cov) { return std::sqrt(pos_cov(
 
 Mission::Mission(const Scenario& scenario)
     : s_(scenario), home_(scenario.home[0], scenario.home[1], 0.0), zones_(scenario.no_fly_zones),
-      vtol_(scenario.airframe == "vtol"), external_tasks_(scenario.agents > 1) {
+      vtol_(scenario.airframe == "vtol" || scenario.airframe == "tailsitter"),
+      external_tasks_(scenario.agents > 1 || scenario.mission_type == "track") {
   // Lawnmower rows run north-south at fixed east offsets, alternating direction.
   const auto [n0, e0, n1, e1] = s_.survey;
   const double z = -s_.altitude;
@@ -67,6 +68,7 @@ Mission::Mission(const Scenario& scenario)
     waypoints_.emplace_back(forward ? n1 : n0, e, z);
   }
   if (external_tasks_) waypoints_.clear();  // a task allocator assigns lanes later
+  setWaypoints(waypoints_);
 
   using bt::Action;
   using bt::Condition;
@@ -98,7 +100,10 @@ Mission::Mission(const Scenario& scenario)
         log("waypoint_skipped", std::to_string(next_wp_) + " is inside a no-fly zone");
         continue;
       }
-      if (flyTo(waypoints_[next_wp_], wing_ ? kWingAccept : kAcceptRadius, false) != Status::Success) break;
+      if (flyTo(waypoints_[next_wp_], wing_ ? kWingAccept : kAcceptRadius, false, transit_[next_wp_] != 0) !=
+          Status::Success) {
+        break;
+      }
       ++next_wp_;
       log("waypoint", std::to_string(next_wp_) + "/" + std::to_string(waypoints_.size()));
     }
@@ -228,42 +233,66 @@ bool Mission::landedFor(double seconds) {
   return in_.t - still_since_ >= seconds;
 }
 
-bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering) {
+bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, bool transit) {
   const bool new_goal = !(target == route_goal_);
   if (entering || new_goal || activeZones() != zones_planned_) {
-    if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " no-fly zones now active");
-    planRoute(target);
+    if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
+    planRoute(target, transit);
   }
   while (!route_.empty() && reached(route_.front(), wing_ ? kWingAccept : kRouteAccept)) route_.erase(route_.begin());
   guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front()};
   return reached(target, tolerance) ? bt::Status::Success : bt::Status::Running;
 }
 
-void Mission::setWaypoints(std::vector<Vec3> waypoints) {
+void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit) {
   waypoints_ = std::move(waypoints);
+  if (transit.size() != waypoints_.size()) {
+    transit.assign(waypoints_.size(), 0);
+    for (std::size_t i = 0; i < transit.size(); i += 2) transit[i] = 1;
+  }
+  transit_ = std::move(transit);
   next_wp_ = 0;
+}
+
+void Mission::updateScenario(const Scenario& scenario) {
+  const auto home = s_.home;
+  s_ = scenario;
+  s_.home = home;
+  zones_ = scenario.no_fly_zones;
 }
 
 int Mission::activeZones() const {
   int n = 0;
   for (const auto& z : zones_) n += z.activeAt(in_.t) ? 1 : 0;
+  for (const auto& j : s_.gps_jammers) n += j.activeAt(in_.t) ? 1 : 0;
   return n;
+}
+
+std::vector<Zone> Mission::knownJammers(bool transit) const {
+  std::vector<Zone> out;
+  if (!transit || !s_.ew_routing) return out;
+  for (Zone j : s_.gps_jammers) {
+    j.radius += kZoneMargin;  // keep the GPS receiver clear of the jammer's edge
+    out.push_back(j);
+  }
+  return out;
 }
 
 double Mission::zoneMargin() const { return kZoneMargin + 3.0 * horizontalSigma(in_.pos_cov); }
 
-void Mission::planRoute(const Vec3& goal) {
+void Mission::planRoute(const Vec3& goal, bool transit) {
   route_.clear();
   route_goal_ = goal;
   zones_planned_ = activeZones();
   if (!s_.path_planning || zones_planned_ == 0) return;
-  const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t);
+  const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
+                                          knownJammers(transit), s_.jam_cost);
   if (path.empty()) {
     log("no_route", "goal unreachable around the no-fly zones; flying direct under the safety monitor");
     return;
   }
   for (std::size_t i = 0; i + 1 < path.size(); ++i) route_.emplace_back(path[i].x(), path[i].y(), goal.z());
-  if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around no-fly zones");
+  if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around no-fly zones and known jammers");
 }
 
 void Mission::updateFlightMode() {

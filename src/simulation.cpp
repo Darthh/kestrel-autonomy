@@ -27,6 +27,8 @@ constexpr double kCameraRate = 5.0;        // Hz
 constexpr double kTerrainMinHeight = 10.0;  // m above ground; matching is unreliable lower down
 constexpr double kTerrainMinSpeed = 3.0;    // m/s; below this the terrain profile carries no information
 constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty of a failed axis
+constexpr double kAvoidTau = 1.0;           // s, time constant for steering onto the avoidance velocity
+constexpr double kAvoidAccel = 5.0;         // m/s^2, most horizontal acceleration avoidance may command
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
 
@@ -210,6 +212,14 @@ struct AgentSim::State {
   double baro_hold = 0.0;
   bool baro_holding = false;
   RowExtras row;
+  std::vector<Neighbour> neighbours;
+  bool avoiding = false;
+  double spoof_entry = -1.0;  // when the vehicle entered a spoofer's footprint
+  int wind_index = -1;        // last wind change applied
+
+  bool gpsJammed(double t) const {
+    return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
+  }
 };
 
 bool AgentSim::State::step() {
@@ -220,8 +230,20 @@ bool AgentSim::State::step() {
   }
   {
     const double t = static_cast<double>(k) * dt;
+    {
+      int w = -1;
+      for (std::size_t i = 0; i < s.wind_changes.size(); ++i) {
+        if (s.wind_changes[i].t <= t) w = static_cast<int>(i);
+      }
+      if (w != wind_index && w >= 0) {
+        const auto& c = s.wind_changes[static_cast<std::size_t>(w)];
+        vehicle.setMeanWind(c.speed, c.from_deg);
+        events.push_back({t, "wind_change", fmt(c.speed) + " m/s from " + fmt(c.from_deg) + " deg"});
+      }
+      wind_index = w;
+    }
     if (k % tick_every == 0) {
-      row.gps = !inAny(s.gps_outages, t);
+      row.gps = !gpsJammed(t);
       row.vo = !inAny(s.vo_outages, t);
       row.link = !inAny(s.link_losses, t);
       row.battery = battery;
@@ -248,6 +270,25 @@ bool AgentSim::State::step() {
     }
     if (k % control_every == 0) {
       accel_cmd = mission.accelCommand(nav->state());
+      // Collision avoidance shapes the command first; the safety monitor still has the last word.
+      bool avoiding_now = false;
+      if (s.collision_avoidance && !neighbours.empty() && mission.airborne() && !mission.wingMode() &&
+          mission.guidance().mode == GuidanceMode::Goto) {
+        const NavState& x = nav->state();
+        AvoidParams ap;
+        ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear
+        const Vec2 preferred = x.v.head<2>() + accel_cmd.head<2>() * kAvoidTau;
+        const Vec2 safe = avoidVelocity(x.p.head<2>(), x.v.head<2>(), preferred,
+                                        Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)), neighbours, ap);
+        if ((safe - preferred).norm() > 0.05) {
+          Vec2 a = (safe - x.v.head<2>()) / kAvoidTau;
+          if (a.norm() > kAvoidAccel) a *= kAvoidAccel / a.norm();
+          accel_cmd.head<2>() = a;
+          avoiding_now = true;
+        }
+      }
+      if (avoiding_now != avoiding) events.push_back({t, avoiding_now ? "avoiding" : "avoidance_clear", ""});
+      avoiding = avoiding_now;
       // The safety monitor's braking backup assumes hover-capable flight, so it guards hover only.
       if (s.safety_monitor && !mission.wingMode()) {
         const bool near_ground = !mission.airborne() || mission.guidance().mode == GuidanceMode::Land;
@@ -298,13 +339,20 @@ bool AgentSim::State::step() {
     // Aiding measurements are taken at the end of this IMU interval.
     const long n = k + 1;
     const double tn = static_cast<double>(n) * dt;
-    const bool gps_available = !inAny(s.gps_outages, tn);
+    const bool gps_available = !gpsJammed(tn);
 
     if (n % gps_every == 0 && gps_available) {
       Vec3 z = vehicle.gpsPosition();
       if (inAny(s.gps_glitches, tn)) z.x() += s.gps_glitch_offset;
       const double spoof_start = windowStart(s.gps_spoofs, tn);
       if (spoof_start >= 0.0) z.y() += s.gps_spoof_rate * (tn - spoof_start);
+      // A spoofer on the ground walks the fix of any receiver inside its footprint.
+      if (coveredByAny(vehicle.truth().p.head<2>(), s.gps_spoofers, tn)) {
+        if (spoof_entry < 0.0) spoof_entry = tn;
+        z.y() += s.gps_spoof_rate * (tn - spoof_entry);
+      } else {
+        spoof_entry = -1.0;
+      }
       if (gps_trusted) {
         const bool passed = fuse(*nav, gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v), gps_health, "gps", tn, events);
         if (passed != gps_accepting) {
@@ -418,6 +466,35 @@ const NavFilter& AgentSim::navigation() const { return *st_->nav; }
 const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
 double AgentSim::battery() const { return st_->battery; }
 void AgentSim::addEvent(Event e) { st_->events.push_back(std::move(e)); }
+const Scenario& AgentSim::scenario() const { return st_->s; }
+
+void AgentSim::updateScenario(const Scenario& scenario) {
+  const auto home = st_->s.home;
+  st_->s = scenario;
+  st_->s.home = home;
+  st_->mission.updateScenario(st_->s);
+  st_->safety.setZones(st_->s.no_fly_zones);
+}
+
+bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma) {
+  return st_->nav->update(rangeMeasurement(anchor, anchor_cov, range, sigma, st_->nav->state().p));
+}
+
+void AgentSim::setNeighbours(std::vector<Neighbour> neighbours) { st_->neighbours = std::move(neighbours); }
+
+AgentStatus AgentSim::status() const {
+  const auto& r = st_->row;
+  AgentStatus a;
+  a.gps = r.gps;
+  a.vo = r.vo;
+  a.link = r.link;
+  a.gps_used = r.gps_used;
+  a.safety = st_->safety.overriding();
+  a.avoiding = st_->avoiding;
+  a.wing = st_->mission.wingMode();
+  a.spoof = r.spoof;
+  return a;
+}
 
 RunResult AgentSim::result() const {
   RunResult result;

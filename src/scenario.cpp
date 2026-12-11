@@ -33,7 +33,8 @@ std::vector<Window> parseWindows(const Config& config, const std::string& key) {
   return windows;
 }
 
-// "250 0 70, 300 100 40@150" -> two circular zones, the second appearing at t = 150 s.
+// "250 0 70, 300 100 40@150, 0 0 50@20-80" -> circles; the second appears at t = 150 s, the
+// third exists from 20 s to 80 s.
 std::vector<Zone> parseZones(const Config& config, const std::string& key) {
   std::vector<Zone> zones;
   const std::string spec = config.text(key, "");
@@ -52,13 +53,40 @@ std::vector<Zone> parseZones(const Config& config, const std::string& key) {
     z.center = Vec2(v[0], v[1]);
     z.radius = v[2];
     if (at != std::string::npos) {
-      Config when;
-      when.set("t=" + item.substr(at + 1));
-      z.active_from = when.number("t", 0.0);
+      const std::string when = item.substr(at + 1);
+      const auto dash = when.find('-', when.find_first_not_of(" \t") + 1);
+      Config times;
+      times.set("from=" + when.substr(0, dash));
+      if (dash != std::string::npos) times.set("until=" + when.substr(dash + 1));
+      z.active_from = times.number("from", 0.0);
+      z.active_until = times.number("until", z.active_until);
+      if (!(z.active_from >= 0.0 && z.active_until > z.active_from)) {
+        throw std::runtime_error("config key '" + key + "': '" + item + "' needs 0 <= start < end");
+      }
     }
     zones.push_back(z);
   }
   return zones;
+}
+
+// "12 270@120, 3 90@300" -> the mean wind becomes 12 m/s from 270 degrees at 120 s, then 3 m/s from 90.
+std::vector<Scenario::WindChange> parseWindChanges(const Config& config) {
+  std::vector<Scenario::WindChange> out;
+  std::istringstream items(config.text("wind_changes", ""));
+  std::string item;
+  while (std::getline(items, item, ',')) {
+    if (item.find_first_not_of(" \t") == std::string::npos || item.find("none") != std::string::npos) continue;
+    const auto at = item.find('@');
+    Config parts;
+    parts.set("v=" + item.substr(0, at));
+    const auto v = parts.numbers("v");
+    if (at == std::string::npos || v.size() != 2) throw std::runtime_error("wind_changes entries look like 'speed from_deg@t'");
+    Config when;
+    when.set("t=" + item.substr(at + 1));
+    out.push_back({when.number("t", 0.0), v[0], v[1]});
+    if (out.back().t < 0.0 || v[0] < 0.0 || v[0] > 15.0) throw std::runtime_error("wind_changes: need t >= 0 and speed in [0, 15] m/s");
+  }
+  return out;
 }
 
 void require(bool ok, const std::string& message) {
@@ -106,7 +134,10 @@ Scenario Scenario::fromConfig(const Config& c) {
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "home", "agents",
-      "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate"};
+      "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
+      "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
+      "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
+      "target_speed", "tasking"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -174,6 +205,21 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.agents = integer(c, "agents", s.agents, 1, 8);
   s.comm_drop = c.number("comm_drop", s.comm_drop);
   s.comm_range = c.number("comm_range", s.comm_range);
+  s.gps_jammers = parseZones(c, "gps_jammers");
+  s.gps_spoofers = parseZones(c, "gps_spoofers");
+  s.comm_jammers = parseZones(c, "comm_jammers");
+  s.ew_routing = c.number("ew_routing", 1.0) != 0.0;
+  s.jam_cost = c.number("jam_cost", s.jam_cost);
+  s.wind_changes = parseWindChanges(c);
+  s.coop_localization = c.number("coop_localization", 1.0) != 0.0;
+  s.coop_range = c.number("coop_range", s.coop_range);
+  s.coop_sigma = c.number("coop_sigma", s.coop_sigma);
+  s.collision_avoidance = c.number("collision_avoidance", 1.0) != 0.0;
+  s.avoid_radius = c.number("avoid_radius", s.avoid_radius);
+  s.mission_type = c.text("mission_type", s.mission_type);
+  s.ground_targets = integer(c, "ground_targets", s.ground_targets, 0, 6);
+  s.target_speed = c.number("target_speed", s.target_speed);
+  s.tasking = c.text("tasking", s.tasking);
   {
     std::istringstream items(c.text("agent_failures", ""));
     std::string item;
@@ -202,7 +248,15 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
-  require(s.airframe == "multirotor" || s.airframe == "vtol", "airframe must be multirotor or vtol");
+  require(s.airframe == "multirotor" || s.airframe == "vtol" || s.airframe == "tailsitter",
+          "airframe must be multirotor, vtol or tailsitter");
+  require(s.jam_cost >= 0.0 && s.jam_cost <= 100.0, "jam_cost must be in [0, 100]");
+  require(s.coop_range > 0.0 && s.coop_sigma > 0.0, "coop_range and coop_sigma must be positive");
+  require(s.avoid_radius > 0.0 && s.avoid_radius <= 100.0, "avoid_radius must be in (0, 100] m");
+  require(s.mission_type == "survey" || s.mission_type == "track", "mission_type must be survey or track");
+  require(s.mission_type == "survey" || s.ground_targets > 0, "a track mission needs ground_targets");
+  require(s.target_speed >= 0.0 && s.target_speed <= 20.0, "target_speed must be in [0, 20] m/s");
+  require(s.tasking == "eig" || s.tasking == "nearest", "tasking must be eig or nearest");
   require(s.agents >= 1 && s.agents <= 8, "agents must be in [1, 8]");
   require(s.sar_targets >= 0 && s.sar_targets <= 100, "sar_targets must be in [0, 100]");
   require(s.camera_fov > 10.0 && s.camera_fov < 170.0, "camera_fov must be in (10, 170) degrees");
