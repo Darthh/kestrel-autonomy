@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include "kestrel/planner.hpp"
 #include "kestrel/safety.hpp"
 
@@ -28,6 +30,9 @@ TEST(Planner, RoutesAroundZonesWithShortPaths) {
   const std::vector<Zone> zones = {{Vec2(150, 0), 60.0, 0.0}, {Vec2(260, 60), 40.0, 0.0}};
   const auto path = planPath(Vec2(0, 0), Vec2(400, 0), zones, 10.0, 0.0);
   ASSERT_FALSE(path.empty());
+  std::string route;
+  for (const Vec2& p : path) route += " (" + std::to_string(p.x()) + ", " + std::to_string(p.y()) + ")";
+  SCOPED_TRACE("route:" + route);
   EXPECT_EQ(path.back(), Vec2(400, 0));
   EXPECT_TRUE(pathClear(Vec2(0, 0), path, zones, 9.9));
   double length = 0.0;
