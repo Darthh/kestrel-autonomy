@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <queue>
+#include <tuple>
 
 namespace kestrel {
 
@@ -52,13 +53,18 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
 
   std::vector<double> cost(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny), std::numeric_limits<double>::infinity());
   std::vector<std::size_t> parent(cost.size(), std::numeric_limits<std::size_t>::max());
-  using Item = std::pair<double, std::size_t>;
+  // (f, h, cell): a total order, so ties break the same way with every standard library.
+  using Item = std::tuple<double, double, std::size_t>;
   std::priority_queue<Item, std::vector<Item>, std::greater<>> open;
   cost[index(si, sj)] = 0.0;
-  open.emplace((at(si, sj) - goal).norm(), index(si, sj));
+  open.emplace((at(si, sj) - goal).norm(), (at(si, sj) - goal).norm(), index(si, sj));
+  // Cells are blocked with half a cell diagonal of extra margin, so the straight segment
+  // between two neighbouring free cells still keeps `margin` from every zone.
+  const double cell_margin = margin + 0.75 * cell;
+  const bool start_inside = insideAnyZone(start, zones, cell_margin, t);
   bool found = false;
   while (!open.empty()) {
-    const std::size_t cur = open.top().second;
+    const std::size_t cur = std::get<2>(open.top());
     open.pop();
     const int ci = static_cast<int>(cur / static_cast<std::size_t>(ny)), cj = static_cast<int>(cur % static_cast<std::size_t>(ny));
     if (ci == gi && cj == gj) {
@@ -69,15 +75,16 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
       for (int dj = -1; dj <= 1; ++dj) {
         const int ni = ci + di, nj = cj + dj;
         if ((di == 0 && dj == 0) || ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
-        // Cells inside a zone are blocked, except that a start inside one may step out.
-        const bool start_escape = insideAnyZone(at(ci, cj), zones, margin, t);
-        if (insideAnyZone(at(ni, nj), zones, margin, t) && !start_escape) continue;
+        // Cells inside a zone are blocked, except while escaping from a start inside one.
+        const bool escaping = start_inside && insideAnyZone(at(ci, cj), zones, cell_margin, t);
+        if (insideAnyZone(at(ni, nj), zones, cell_margin, t) && !escaping) continue;
         const double step = cell * std::hypot(di, dj);
         const std::size_t next = index(ni, nj);
         if (cost[cur] + step < cost[next]) {
           cost[next] = cost[cur] + step;
           parent[next] = cur;
-          open.emplace(cost[next] + (at(ni, nj) - goal).norm(), next);
+          const double h = (at(ni, nj) - goal).norm();
+          open.emplace(cost[next] + h, h, next);
         }
       }
     }
