@@ -77,8 +77,13 @@ def main():
     for name, value in [("EKF2_EV_CTRL", "0"), ("EKF2_EV_DELAY", "0"), ("MIS_TAKEOFF_ALT", "15"), ("COM_RC_IN_MODE", "4"),
                         ("NAV_RCL_ACT", "0"), ("NAV_DLL_ACT", "0"), ("COM_DISARM_PRFLT", "-1")]:
         px4("param", "set", name, value)
-    px4("commander", "arm")
-    spin(2)
+    # Preflight checks pass once PX4's own estimate has settled; keep asking for up to a minute.
+    for _ in range(12):
+        px4("commander", "arm")
+        spin(5)
+        if c.armed:
+            break
+    assert c.armed, "PX4 refused to arm"
     px4("commander", "takeoff")
     spin(35)
     c.phase = 2
