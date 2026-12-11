@@ -49,14 +49,25 @@ else()
 endif()
 
 # Single-config generators put binaries in build/; keep MSVC the same.
-foreach(app kestrel_sim kestrel_swarm kestrel_replay)
+# Hardware-in-the-loop: the device firmware built for the desktop, and the stream generator.
+add_library(kestrel_device firmware/device.cpp)
+target_link_libraries(kestrel_device PUBLIC kestrel)
+target_include_directories(kestrel_device PUBLIC firmware)
+add_executable(kestrel_firmware_host firmware/main_host.cpp)
+target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
+
+foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_feed)
   add_executable(${app} apps/${app}.cpp)
-  target_link_libraries(${app} PRIVATE kestrel)
+  target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endforeach()
+set_target_properties(kestrel_firmware_host PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 
 if(KESTREL_BUILD_TESTS)
   FetchContent_Declare(googletest
@@ -82,3 +93,5 @@ if(KESTREL_BUILD_TESTS)
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
 endif()
+
+include(cmake/Quality.cmake)

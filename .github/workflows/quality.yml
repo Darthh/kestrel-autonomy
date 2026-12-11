@@ -1,0 +1,153 @@
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    name: Build and test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux GCC, os: ubuntu-latest, cc: gcc, cxx: g++ }
+          - { name: Linux Clang, os: ubuntu-latest, cc: clang, cxx: clang++ }
+          - { name: macOS Clang, os: macos-latest, cc: clang, cxx: clang++ }
+          - { name: Windows MSVC, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Configure
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.cxx }}" ]; then export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: C++ tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Python tests (2 seeds)
+        shell: bash
+        env:
+          KESTREL_SEEDS: "2"
+          KESTREL_SWARM_SEEDS: "1"
+          KESTREL_FILTER_SEEDS: "1"
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q
+
+  sanitizers:
+    name: AddressSanitizer + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with sanitizers
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKESTREL_SANITIZE="address;undefined"
+          cmake --build build --parallel
+      - name: Tests under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build --output-on-failure
+
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        env: { CC: clang, CXX: clang++ }
+        run: cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DKESTREL_BUILD_TESTS=OFF
+      - name: clang-tidy on src, apps and firmware
+        run: |
+          sudo apt-get install -y clang-tidy > /dev/null
+          clang-tidy --version
+          find src apps firmware -name '*.cpp' -print0 | xargs -0 -n 1 -P 4 clang-tidy -p build --quiet
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build with coverage
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DKESTREL_COVERAGE=ON
+          cmake --build build --parallel
+      - name: Run C++ and Python tests
+        env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1" }
+        run: |
+          ctest --test-dir build --output-on-failure
+          pip install -r requirements.txt gcovr
+          python -m pytest -q
+      - name: Report
+        run: |
+          gcovr --root . --filter src/ --filter include/ --filter apps/ --filter firmware/ --exclude-throw-branches \
+                --txt coverage.txt --html-details coverage.html --print-summary | tee summary.txt
+          { echo '### Line coverage'; echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage*.html
+
+  fuzz:
+    name: Fuzz (libFuzzer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build fuzzers
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKESTREL_FUZZ=ON -DKESTREL_BUILD_TESTS=OFF
+          cmake --build build --target fuzz_scenario fuzz_device --parallel
+      - name: Fuzz the scenario parser (60 s)
+        run: |
+          mkdir -p corpus/scenario && cp scenarios/*.cfg corpus/scenario/
+          ./build/fuzz_scenario corpus/scenario -max_total_time=60 -max_len=4096
+      - name: Fuzz the device's serial input (60 s)
+        run: |
+          mkdir -p corpus/device && head -c 4096 /dev/urandom > corpus/device/seed
+          ./build/fuzz_device corpus/device -max_total_time=60 -max_len=8192
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: crash-*
+
+  embedded:
+    name: Cortex-M7 firmware build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch Eigen through CMake
+        run: cmake -S . -B build -DKESTREL_BUILD_TESTS=OFF
+      - name: Cross-compile the device firmware
+        run: |
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi > /dev/null
+          arm-none-eabi-g++ --version | head -1
+          arm-none-eabi-g++ -std=c++17 -O2 -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
+            -ffunction-sections -fdata-sections -DNDEBUG -DEIGEN_NO_MALLOC \
+            -Iinclude -Ifirmware -Ibuild/_deps/eigen-src \
+            firmware/main_mcu.cpp firmware/device.cpp src/nav.cpp src/nav_filter.cpp \
+            -specs=nano.specs -specs=nosys.specs -Wl,--gc-sections -o kestrel_fw.elf
+      - name: Size (flash = text + data, RAM = data + bss)
+        run: |
+          arm-none-eabi-size kestrel_fw.elf | tee size.txt
+          { echo '### Cortex-M7 firmware size'; echo '```'; cat size.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

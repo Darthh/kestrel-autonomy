@@ -33,6 +33,9 @@ jobs:
       - name: C++ unit tests
         run: ctest --test-dir build --output-on-failure
 
+      - name: Filter benchmark (fails if the hot loop allocates)
+        run: ./build/kestrel_bench
+
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 

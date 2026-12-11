@@ -77,7 +77,11 @@ int main(int argc, char** argv) {
 
     Config config = Config::load(scenario_path);
     for (const auto& o : overrides) config.set(o);
-    if (!seed_given) seed = static_cast<std::uint64_t>(config.number("seed", 1.0));
+    if (!seed_given) {
+      const double s = config.number("seed", 1.0);
+      if (!(s >= 0.0 && s < 9.0e15)) throw std::runtime_error("seed must be a non-negative integer");
+      seed = static_cast<std::uint64_t>(s);
+    }
     const Scenario scenario = Scenario::fromConfig(config);
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 

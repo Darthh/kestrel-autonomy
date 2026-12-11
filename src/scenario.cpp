@@ -1,5 +1,6 @@
 #include "kestrel/scenario.hpp"
 
+#include <cmath>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -62,6 +63,14 @@ std::vector<Zone> parseZones(const Config& config, const std::string& key) {
 
 void require(bool ok, const std::string& message) {
   if (!ok) throw std::runtime_error("invalid scenario: " + message);
+}
+
+// A whole number within [lo, hi]. Checked as a double first: casting an out-of-range
+// double to int is undefined behaviour.
+int integer(const Config& c, const std::string& key, int fallback, int lo, int hi) {
+  const double v = c.number(key, fallback);
+  require(v >= lo && v <= hi && v == std::floor(v), key + " must be a whole number in [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
+  return static_cast<int>(v);
 }
 
 using SensorField = double SensorSpec::*;
@@ -142,7 +151,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.gps_spoofs = parseWindows(c, "gps_spoofs");
   s.gps_spoof_rate = c.number("gps_spoof_rate", s.gps_spoof_rate);
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
-  s.gyro_stuck_axis = static_cast<int>(c.number("gyro_stuck_axis", s.gyro_stuck_axis));
+  s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
   s.baro_frozen = parseWindows(c, "baro_frozen");
   s.baro_biases = parseWindows(c, "baro_biases");
   s.baro_bias = c.number("baro_bias", s.baro_bias);
@@ -158,11 +167,11 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(v.size() == 2, "home needs two numbers: north east");
     s.home = {v[0], v[1]};
   }
-  s.sar_targets = static_cast<int>(c.number("sar_targets", s.sar_targets));
+  s.sar_targets = integer(c, "sar_targets", s.sar_targets, 0, 100);
   s.camera_fov = c.number("camera_fov", s.camera_fov);
   s.detect_prob = c.number("detect_prob", s.detect_prob);
   s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
-  s.agents = static_cast<int>(c.number("agents", s.agents));
+  s.agents = integer(c, "agents", s.agents, 1, 8);
   s.comm_drop = c.number("comm_drop", s.comm_drop);
   s.comm_range = c.number("comm_range", s.comm_range);
   {
@@ -173,9 +182,9 @@ Scenario Scenario::fromConfig(const Config& c) {
       if (item.find_first_not_of(" \t") == std::string::npos) continue;
       require(at != std::string::npos, "agent_failures entries look like agent@t");
       Config f;
-      f.set("a=" + item.substr(0, at));
+      f.set("agent_failures agent=" + item.substr(0, at));
       f.set("t=" + item.substr(at + 1));
-      s.agent_failures.emplace_back(static_cast<int>(f.number("a", 0.0)), f.number("t", 0.0));
+      s.agent_failures.emplace_back(integer(f, "agent_failures agent", 0, 0, 7), f.number("t", 0.0));
     }
   }
 
