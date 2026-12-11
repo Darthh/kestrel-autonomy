@@ -1,0 +1,55 @@
+name: ROS 2
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ros2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sil:
+    name: ROS 2 Jazzy software-in-the-loop
+    runs-on: ubuntu-latest
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq python3-colcon-common-extensions ros-jazzy-launch-testing-ament-cmake ros-jazzy-launch-testing-ros > /dev/null
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Closed loop over ROS topics
+        shell: bash
+        run: |
+          source install/setup.bash
+          colcon test --base-paths ros2 --event-handlers console_direct+
+          colcon test-result --verbose
+
+  px4-bridge:
+    name: PX4 bridge (builds against px4_msgs)
+    runs-on: ubuntu-latest
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools and px4_msgs
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq python3-colcon-common-extensions git > /dev/null
+          git clone --depth 1 --branch release/1.15 https://github.com/PX4/px4_msgs.git ros2/px4_msgs
+      - name: Build px4_msgs and the bridge
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2 --packages-up-to kestrel_ros --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          test -x install/kestrel_ros/lib/kestrel_ros/px4_bridge_node && echo "px4_bridge_node built"

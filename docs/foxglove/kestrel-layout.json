@@ -1,0 +1,56 @@
+{
+  "configById": {
+    "3D!kestrel": {
+      "cameraState": { "distance": 700, "perspective": true, "phi": 45, "thetaOffset": 0, "targetOffset": [150, 250, 0] },
+      "followMode": "follow-none",
+      "followTf": "world",
+      "scene": { "enableStats": false },
+      "transforms": { "frame:truth": { "visible": true }, "frame:estimate": { "visible": true } },
+      "topics": {
+        "/scene": { "visible": true },
+        "/truth/pose": { "visible": true },
+        "/estimate/pose": { "visible": true }
+      },
+      "layers": {},
+      "publish": { "type": "point" }
+    },
+    "Plot!error": {
+      "title": "Horizontal error vs filter sigma (m)",
+      "paths": [
+        { "value": "/telemetry.horizontal_error", "enabled": true, "timestampMethod": "receiveTime", "label": "error" },
+        { "value": "/telemetry.horizontal_sigma", "enabled": true, "timestampMethod": "receiveTime", "label": "1-sigma" }
+      ],
+      "showLegend": true,
+      "isSynced": true
+    },
+    "Plot!battery": {
+      "title": "Battery (%)",
+      "paths": [{ "value": "/telemetry.battery", "enabled": true, "timestampMethod": "receiveTime" }],
+      "isSynced": true
+    },
+    "StateTransitions!behavior": {
+      "paths": [{ "value": "/telemetry.behavior", "timestampMethod": "receiveTime" }],
+      "isSynced": true
+    },
+    "RosOut!events": { "searchTerms": [], "minLogLevel": 1 }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": { "speed": 4 },
+  "layout": {
+    "direction": "row",
+    "first": "3D!kestrel",
+    "second": {
+      "direction": "column",
+      "first": "Plot!error",
+      "second": {
+        "direction": "column",
+        "first": "StateTransitions!behavior",
+        "second": { "direction": "row", "first": "Plot!battery", "second": "RosOut!events", "splitPercentage": 40 },
+        "splitPercentage": 35
+      },
+      "splitPercentage": 40
+    },
+    "splitPercentage": 55
+  }
+}

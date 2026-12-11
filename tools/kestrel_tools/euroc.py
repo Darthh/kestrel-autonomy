@@ -13,14 +13,21 @@ is fetched on demand and never committed.
 from __future__ import annotations
 
 import argparse
+import csv
 import io
+import json
 import struct
+import subprocess
 import sys
 import time
 import urllib.request
 import zipfile
 import zlib
 from pathlib import Path
+
+import numpy as np
+
+from . import metrics, runner
 
 API = "https://www.research-collection.ethz.ch/server/api/core/bitstreams/{}/content"
 ROOMS = {  # bitstream ids of the per-room ZIPs, from doi:10.3929/ethz-b-000690084
@@ -182,12 +189,54 @@ def fetch(sequence: str, out_dir: Path) -> Path:
     return target
 
 
+MODES = ("aided", "denied", "inertial")
+NOISE_SCALES = (1.0, 8.0)  # datasheet IMU noise, and the inflation that makes the filter consistent on real data
+
+
+def load_replay(directory: Path, label: str, seed: int) -> runner.Run:
+    with open(directory / "telemetry.csv", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    telemetry = {key: np.array([float(r[key]) for r in rows]) for key in rows[0]}
+    return runner.Run(label, seed, {}, telemetry, [], {})
+
+
+def evaluate(sequence_dir: Path, out_root: Path, seeds: int = 10, filter_kind: str = "eskf") -> list[dict]:
+    """Replay every mode over several seeds of aiding noise; the IMU data is the same real log each time."""
+    replay = runner.find_sim("kestrel_replay")
+    rows = []
+    for scale in NOISE_SCALES:
+        for mode in MODES:
+            runs = []
+            for seed in range(1, seeds + 1):
+                out = out_root / f"x{scale:g}" / mode / str(seed)
+                subprocess.run([str(replay), str(sequence_dir), "--mode", mode, "--seed", str(seed), "--filter", filter_kind,
+                                "--imu-noise-scale", str(scale), "--out", str(out)], check=True, capture_output=True)
+                runs.append(load_replay(out, f"{sequence_dir.name}/{mode}", seed))
+            err = np.concatenate([metrics.horizontal_error(r) for r in runs])
+            ens = metrics.ensemble_nees(runs)
+            rows.append({"sequence": sequence_dir.name, "mode": mode, "filter": filter_kind, "seeds": seeds,
+                         "imu_noise_scale": scale, "duration": float(runs[0].col("t")[-1]),
+                         "rmse_h": float(np.sqrt(np.mean(err ** 2))), "max_h": float(err.max()),
+                         "nees_inside": ens["inside"], "anees": ens["mean"]})
+    return rows
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Fetch EuRoC IMU and ground truth for one sequence.")
+    parser = argparse.ArgumentParser(description="Fetch EuRoC IMU and ground truth for one sequence, or score the replay on it.")
     parser.add_argument("sequence", help="e.g. V1_02_medium")
     parser.add_argument("--out", type=Path, default=Path("data/euroc"))
+    parser.add_argument("--evaluate", action="store_true", help="replay every mode and write docs/results/euroc.json")
+    parser.add_argument("--seeds", type=int, default=10)
     args = parser.parse_args(argv)
-    fetch(args.sequence, args.out)
+    target = fetch(args.sequence, args.out)
+    if args.evaluate:
+        rows = evaluate(target, Path("runs") / "replay", args.seeds)
+        for r in rows:
+            print(f"  x{r['imu_noise_scale']:<4g}{r['mode']:9s} RMSE {r['rmse_h']:.3f} m  worst {r['max_h']:.3f} m  NEES in band {r['nees_inside']:.0%}  ANEES {r['anees']:.2f}")
+        result = runner.ROOT / "docs" / "results" / "euroc.json"
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text(json.dumps({"rows": rows}, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {result}")
     return 0
 
 

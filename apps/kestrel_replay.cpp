@@ -84,6 +84,7 @@ int main(int argc, char** argv) {
     fs::path dir, out_dir = ".";
     std::string mode = "aided", filter = "eskf";
     std::uint64_t seed = 1;
+    double noise_scale = 1.0;
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
       const bool has = i + 1 < argc;
@@ -91,9 +92,11 @@ int main(int argc, char** argv) {
       else if (arg == "--out" && has) out_dir = argv[++i];
       else if (arg == "--seed" && has) seed = std::stoull(argv[++i]);
       else if (arg == "--filter" && has) filter = argv[++i];
+      else if (arg == "--imu-noise-scale" && has) noise_scale = std::stod(argv[++i]);
       else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
-      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--out DIR]");
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--imu-noise-scale K] [--out DIR]");
     }
+    if (!(noise_scale > 0.0)) throw std::runtime_error("--imu-noise-scale must be positive");
     if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);
     const auto imu = readCsv(dir / "imu.csv", 6);
     const auto gt = readCsv(dir / "groundtruth.csv", 16);
@@ -104,6 +107,12 @@ int main(int argc, char** argv) {
     params.accel_noise = 2.0e-3 * std::sqrt(200.0);
     params.gyro_bias_rw = 1.9393e-5;
     params.accel_bias_rw = 3.0e-3;
+    // Datasheet noise leaves out scale-factor, misalignment, vibration and temperature
+    // effects; the scale inflates all four IMU terms together to stand in for them.
+    params.gyro_noise *= noise_scale;
+    params.accel_noise *= noise_scale;
+    params.gyro_bias_rw *= noise_scale;
+    params.accel_bias_rw *= noise_scale;
     params.vo_bias_sigma = 0.01;
     constexpr double kFixSigma = 0.10, kVelSigma = 0.05, kBaroSigma = 0.10, kMagSigma = 0.02;
     constexpr double kAidingEnds = 15.0;  // s after start, for denied and inertial
