@@ -31,7 +31,7 @@ jobs:
           pip3 install --break-system-packages --quiet empy==3.3.4 jinja2 pyyaml numpy kconfiglib jsonschema \
             future pyros-genmsg packaging toml pyserial lxml
 
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: px4-cache
         with:
           path: /px4
@@ -46,6 +46,13 @@ jobs:
           # never builds NuttX, so a local tag is enough.
           git -C /px4/platforms/nuttx/NuttX/nuttx tag nuttx-0.0.0 || true
           cd /px4 && make px4_sitl_default
+
+      - name: Save the PX4 build
+        if: steps.px4-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /px4
+          key: px4-sitl-${{ env.PX4_TAG }}-v1
 
       - name: Build the XRCE-DDS agent
         run: |

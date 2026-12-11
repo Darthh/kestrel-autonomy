@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PX4 SIH simulator + XRCE-DDS agent + Kestrel's PX4 bridge, then px4_sitl_check.py.
 #   px4_sitl.sh <PX4-Autopilot folder> <colcon install folder>
-set -euo pipefail
+set -eo pipefail  # no -u: ROS setup scripts read unset variables
 PX4_DIR=$1
 INSTALL=$2
 BUILD=$PX4_DIR/build/px4_sitl_default
