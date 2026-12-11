@@ -473,7 +473,8 @@ const Mission& AgentSim::mission() const { return st_->mission; }
 const NavFilter& AgentSim::navigation() const { return *st_->nav; }
 const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
 double AgentSim::battery() const { return st_->battery; }
-void AgentSim::addEvent(Event e) { st_->events.push_back(std::move(e)); }
+const std::vector<Event>& AgentSim::sensorEvents() const { return st_->events; }
+std::string AgentSim::outcome() const { return st_->outcome.empty() ? st_->mission.outcome() : st_->outcome; }
 const Scenario& AgentSim::scenario() const { return st_->s; }
 
 void AgentSim::updateScenario(const Scenario& scenario) {
@@ -509,7 +510,7 @@ RunResult AgentSim::result() const {
   result.filter = st_->nav->name();
   result.waypoints = st_->mission.waypoints();
   result.end_time = static_cast<double>(std::min(st_->k, st_->steps)) * st_->dt;
-  result.outcome = st_->outcome.empty() ? st_->mission.outcome() : st_->outcome;
+  result.outcome = outcome();
   result.final_position = st_->vehicle.truth().p;
   result.safety_overrides = st_->safety.overrides();
   if (st_->camera) {

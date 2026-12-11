@@ -68,3 +68,19 @@ TEST(Scenario, ParsesElectronicWarfareAndWindChanges) {
   EXPECT_THROW(Scenario::fromConfig(Config::parse("wind_changes = 12@5")), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(Config::parse("mission_type = track")), std::runtime_error);  // needs targets
 }
+
+TEST(Scenario, SortsWindChangesByTime) {
+  const Scenario s = Scenario::fromConfig(Config::parse("wind_changes = 3 90@300, 12 270@120"));
+  ASSERT_EQ(s.wind_changes.size(), 2u);
+  EXPECT_DOUBLE_EQ(s.wind_changes[0].t, 120.0);
+  EXPECT_DOUBLE_EQ(s.wind_changes[1].t, 300.0);
+}
+
+TEST(Scenario, RejectsValuesThatWouldBreakARun) {
+  for (const char* bad : {"wind_from = nan", "battery_drain_hover = nan", "gps_outages = nan-50", "no_fly_zones = inf 0 50",
+                          "survey_spacing = 1e-9", "no_fly_zones = 0 1e9 10", "vo_bias_tau = -10", "battery_drain_hover = -0.1",
+                          "battery_reserve = 500\nbattery_critical = 400", "agents = 3\nagent_failures = 5@100",
+                          "agent_failures = 1@-5"}) {
+    EXPECT_THROW(Scenario::fromConfig(Config::parse(bad)), std::runtime_error) << bad;
+  }
+}

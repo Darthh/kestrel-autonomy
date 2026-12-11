@@ -50,7 +50,8 @@ class AgentSim {
   const NavFilter& navigation() const;
   const TruthState& truth() const;
   double battery() const;
-  void addEvent(Event e);
+  const std::vector<Event>& sensorEvents() const;  // the vehicle's own events, beside mission().events()
+  std::string outcome() const;
   RunResult result() const;
 
   // Mid-flight changes to the scenario's event lists (windows, zones, jammers, wind); the

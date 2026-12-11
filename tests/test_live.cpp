@@ -80,3 +80,30 @@ TEST(LiveSession, ABadCommandIsRefusedAndChangesNothing) {
   EXPECT_NE(live.layers().find("\"lanes\":["), std::string::npos);
 }
 
+
+TEST(LiveSession, StreamsEveryVehicleEventOnce) {
+  // Polled after every step. The GPS fix taken at the end of the step to 20 s is rejected
+  // (glitch), and the wind changes at the start of the next step: two events at the same
+  // instant from different steps. The second must still arrive, and no event twice.
+  LiveSession live(std::string(kScenario) + "gps_glitches = 19.99-30\ngps_glitch_offset = 80\nwind_changes = 5 90@20\n", 4);
+  std::string streamed;
+  while (!live.finished() && live.time() < 25.0) {
+    live.advance(0.005);
+    streamed += live.state();
+  }
+  const auto count = [](const std::string& text, const std::string& what) {
+    std::size_t n = 0;
+    for (auto at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
+    return n;
+  };
+  for (int i = 0; i < live.world().agents(); ++i) {
+    const AgentSim& a = live.world().agent(i);
+    std::size_t expected = 0;
+    for (const auto* list : {&a.mission().events(), &a.sensorEvents()}) {
+      for (const Event& ev : *list) expected += ev.kind != "waypoint" && ev.kind != "avoidance_clear";
+    }
+    ASSERT_GT(expected, 0u);
+    for (const SwarmEvent& ev : live.world().events()) expected += ev.agent == i && ev.kind != "lane_lost";  // same format
+    EXPECT_EQ(count(streamed, "," + std::to_string(i) + ",\""), expected) << "drone " << i;
+  }
+}

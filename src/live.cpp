@@ -47,7 +47,7 @@ void zonesJson(std::ostringstream& o, const char* name, const std::vector<Zone>&
 
 LiveSession::LiveSession(std::string config_text, std::uint64_t seed) : base_(std::move(config_text)), seed_(seed) {
   world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(Config::parse(base_, "live")), seed_);
-  sent_agent_.assign(static_cast<std::size_t>(world_->agents()), -1.0);
+  sent_agent_.assign(static_cast<std::size_t>(world_->agents()), {0, 0});
   sent_world_.assign(1, 0);
 }
 
@@ -138,7 +138,7 @@ void LiveSession::rewind(double target) {
   }
   commands_ = kept;
   world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(config(1e18)), seed_);
-  sent_agent_.assign(static_cast<std::size_t>(world_->agents()), -1.0);
+  sent_agent_.assign(static_cast<std::size_t>(world_->agents()), {0, 0});
   sent_world_.assign(1, 0);
   advance(target);
 }
@@ -188,7 +188,7 @@ std::string LiveSession::state() const {
     const MatN& P = f.cov();
     const AgentStatus st = a.status();
     const Mission& m = a.mission();
-    std::string outcome = !w.alive(i) ? "failed" : (a.done() ? a.result().outcome : "flying");
+    std::string outcome = !w.alive(i) ? "failed" : (a.done() ? a.outcome() : "flying");
     o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) ? 1 : 0) << ",\"outcome\":" << quoted(outcome)
       << ",\"p\":[" << num(x.p.x(), 2) << "," << num(x.p.y(), 2) << "," << num(-x.p.z(), 1) << "],\"v\":[" << num(x.v.x(), 2) << ","
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
@@ -223,14 +223,23 @@ std::string LiveSession::state() const {
   }
   sent_world_[0] = world_events.size();
   for (int i = 0; i < w.agents(); ++i) {
-    double& last = sent_agent_[static_cast<std::size_t>(i)];
-    const RunResult r = w.agent(i).result();
-    for (const Event& ev : r.events) {
-      if (ev.t <= last || ev.kind == "waypoint" || ev.kind == "avoidance_clear") continue;
+    // Count what was sent from each list: a timestamp cut-off would drop a new event that
+    // shares its time with one already sent.
+    auto& sent = sent_agent_[static_cast<std::size_t>(i)];
+    const AgentSim& a = w.agent(i);
+    std::vector<Event> fresh;
+    const std::vector<Event>* lists[2] = {&a.mission().events(), &a.sensorEvents()};
+    for (std::size_t k = 0; k < 2; ++k) {
+      const std::size_t from = std::min(sent[k], lists[k]->size());
+      fresh.insert(fresh.end(), lists[k]->begin() + static_cast<std::ptrdiff_t>(from), lists[k]->end());
+      sent[k] = lists[k]->size();
+    }
+    std::stable_sort(fresh.begin(), fresh.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+    for (const Event& ev : fresh) {
+      if (ev.kind == "waypoint" || ev.kind == "avoidance_clear") continue;
       o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << i << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
       first = false;
     }
-    if (!r.events.empty()) last = std::max(last, r.events.back().t);
   }
   o << "]}";
   return o.str();

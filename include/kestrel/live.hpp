@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -60,7 +61,7 @@ class LiveSession {
   std::vector<Command> commands_;
   std::unique_ptr<SwarmWorld> world_;
   mutable std::vector<std::size_t> sent_world_;  // events already reported, per source
-  mutable std::vector<double> sent_agent_;
+  mutable std::vector<std::array<std::size_t, 2>> sent_agent_;  // mission and sensor events, per vehicle
 };
 
 }  // namespace kestrel

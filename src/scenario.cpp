@@ -1,5 +1,6 @@
 #include "kestrel/scenario.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <sstream>
@@ -33,6 +34,8 @@ std::vector<Window> parseWindows(const Config& config, const std::string& key) {
   return windows;
 }
 
+constexpr double kMaxDistance = 1e5;  // m: keeps grids, row counts and int casts bounded
+
 // "250 0 70, 300 100 40@150, 0 0 50@20-80" -> circles; the second appears at t = 150 s, the
 // third exists from 20 s to 80 s.
 std::vector<Zone> parseZones(const Config& config, const std::string& key) {
@@ -46,7 +49,7 @@ std::vector<Zone> parseZones(const Config& config, const std::string& key) {
     Config parts;
     parts.set("v=" + item.substr(0, at));
     const auto v = parts.numbers("v");
-    if (v.size() != 3 || v[2] <= 0.0) {
+    if (v.size() != 3 || v[2] <= 0.0 || std::abs(v[0]) > kMaxDistance || std::abs(v[1]) > kMaxDistance || v[2] > kMaxDistance) {
       throw std::runtime_error("config key '" + key + "': expected 'north east radius[@t]', got '" + item + "'");
     }
     Zone z;
@@ -86,6 +89,8 @@ std::vector<Scenario::WindChange> parseWindChanges(const Config& config) {
     out.push_back({when.number("t", 0.0), v[0], v[1]});
     if (out.back().t < 0.0 || v[0] < 0.0 || v[0] > 15.0) throw std::runtime_error("wind_changes: need t >= 0 and speed in [0, 15] m/s");
   }
+  // The simulator applies the last change whose time has passed, so keep them in time order.
+  std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.t < b.t; });
   return out;
 }
 
@@ -240,6 +245,19 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
   require(s.cruise_speed > 0.0 && s.cruise_speed <= 25.0, "cruise_speed must be in (0, 25] m/s");
   require(s.survey_spacing > 0.0, "survey_spacing must be positive");
+  for (const double v : s.survey) require(std::abs(v) <= kMaxDistance, "survey corners must be within 100 km of home");
+  require(std::abs(s.survey[0] - s.survey[2]) <= 1000.0 * s.survey_spacing && std::abs(s.survey[1] - s.survey[3]) <= 1000.0 * s.survey_spacing,
+          "survey_spacing is too small for the survey: at most 1000 rows");
+  require(std::abs(s.home[0]) <= kMaxDistance && std::abs(s.home[1]) <= kMaxDistance, "home must be within 100 km of the origin");
+  require(s.fence_radius <= kMaxDistance, "fence_radius must be at most 100 km");
+  require(s.battery_drain_hover >= 0.0 && s.battery_drain_speed2 >= 0.0, "battery drains must not be negative");
+  require(s.battery_reserve >= 0.0 && s.battery_reserve <= 100.0 && s.battery_critical >= 0.0,
+          "battery_reserve and battery_critical must be in [0, 100]");
+  for (const auto& [key, field] : kSensorKeys) require(s.sensors.*field >= 0.0, std::string(key) + " must not be negative");
+  require(s.sensors.vo_bias_tau > 0.0, "vo_bias_tau must be positive");
+  for (const auto& [agent, at] : s.agent_failures) {
+    require(agent < s.agents && at >= 0.0, "agent_failures entries need an existing agent and t >= 0");
+  }
   require(s.fence_radius > 0.0, "fence_radius must be positive");
   require(s.battery_start > 0.0 && s.battery_start <= 100.0, "battery_start must be in (0, 100]");
   require(s.battery_critical < s.battery_reserve, "battery_critical must be below battery_reserve");

@@ -1,5 +1,6 @@
 #include "kestrel/config.hpp"
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -22,8 +23,8 @@ double toNumber(const std::string& key, const std::string& s) {
   } catch (const std::exception&) {
     used = 0;
   }
-  if (used == 0 || !trim(s.substr(used)).empty()) {
-    throw std::runtime_error("config key '" + key + "': '" + s + "' is not a number");
+  if (used == 0 || !trim(s.substr(used)).empty() || !std::isfinite(value)) {  // stod also reads nan and inf
+    throw std::runtime_error("config key '" + key + "': '" + s + "' is not a finite number");
   }
   return value;
 }

@@ -1,5 +1,6 @@
 """Hardware-in-the-loop path, on the host build of the firmware."""
 
+import struct
 import subprocess
 
 import pytest
@@ -32,10 +33,8 @@ def test_device_survives_corrupted_frames(feed):
     assert len(estimates) > 0.95 * len((feed / "reference.csv").read_text().splitlines())
 
 
-def test_cobs_round_trip():
-    payload = bytes([0, 1, 2, 0, 0, 255] * 60)
-    encoded = bytearray()
-    # Reference COBS encoder, written independently of the firmware's.
+def cobs_encode(payload: bytes) -> bytes:
+    """Reference COBS encoder, written independently of the firmware's."""
     block, out = bytearray(), bytearray()
     for b in payload:
         if b == 0:
@@ -47,5 +46,24 @@ def test_cobs_round_trip():
                 out += bytes([255]) + block
                 block = bytearray()
     out += bytes([len(block) + 1]) + block
-    encoded = bytes(out)
-    assert hil.cobs_decode(encoded) == payload
+    return bytes(out)
+
+
+def test_cobs_round_trip():
+    payload = bytes([0, 1, 2, 0, 0, 255] * 60)
+    assert hil.cobs_decode(cobs_encode(payload)) == payload
+
+
+def test_device_ignores_frames_with_insane_values(feed):
+    """Frames with a good CRC but NaN, a negative dt or sigma, or an impossible delay change nothing."""
+    def frame(kind: int, *values: float) -> bytes:
+        body = bytes([kind]) + struct.pack(f"<{len(values)}d", *values)
+        return cobs_encode(body + struct.pack("<H", hil.crc16(body))) + b"\0"
+
+    nan = float("nan")
+    bad = (frame(1, nan, 0, 0, -9.8, 0, 0, 0) + frame(1, -0.005, 0, 0, -9.8, 0, 0, 0) + frame(2, 0, 0, 0, -1.5, 3.0)
+           + frame(3, 30.0, 0.0) + frame(4, nan, 0.03) + frame(5, 1, 0, 0, 0.1, 1e10))
+    wire = hil.run_device(bad + (feed / "frames.bin").read_bytes())
+    result = hil.compare(hil.decode_estimates(wire), feed / "reference.csv")
+    assert result["estimates"] == result["reference"] > 0
+    assert result["max_device_vs_desktop_m"] < 1e-9
