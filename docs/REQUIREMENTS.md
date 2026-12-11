@@ -21,7 +21,7 @@ Reference forms:
 | NAV-2 | The sparse covariance propagation equals the dense reference, and the covariance stays symmetric positive definite. | `cpp:NavModel.SparseCovariancePropagationMatchesDense`, `cpp:AllFilters.CovarianceStaysSymmetricPositiveDefinite`, `cpp:AllFilters.NoiseFreeImuAtRestKeepsTheStateFixed` |
 | NAV-3 | With GPS jammed for four minutes, drift stays inside the scenario limit and the filter's covariance stays consistent with its error. | `scenario:gps_denied_survey`, `py:test_scenarios.py::test_filter_is_consistent_across_seeds` |
 | NAV-4 | When GPS and visual odometry are both lost, the covariance grows honestly and the vehicle goes home. | `scenario:gps_vo_loss` |
-| NAV-5 | A late measurement is fused at the time it was taken; one older than the history is refused. | `cpp:AllFilters.DelayedUpdateEqualsFusingItOnTime`, `cpp:NavFilter.RejectsMeasurementsOlderThanItsHistory`, `scenario:vo_latency` |
+| NAV-5 | A late measurement is fused at the time it was taken; one older than the history is refused. | `cpp:AllFilters.DelayedUpdateEqualsFusingItOnTime`, `cpp:AllFilters.AnOlderDelayedUpdateKeepsANewerOne`, `cpp:NavFilter.RejectsMeasurementsOlderThanItsHistory`, `scenario:vo_latency` |
 | NAV-6 | Heading is corrected by the magnetometer, and wind is estimated from rotor drag. | `cpp:AllFilters.MagnetometerCorrectsYaw`, `scenario:high_wind` |
 | NAV-7 | Terrain-aided navigation pulls a drifting estimate back without GPS. | `cpp:Terrain.IsZeroAtHomeAndHasTheRequestedRelief`, `cpp:TerrainNav.ConvergesOnTheTrueTrackFromAWrongStart`, `scenario:terrain_nav` |
 | NAV-8 | The ESKF, iterated ESKF and UKF are interchangeable and each meets the same expectations. | `cpp:NavFilter.FactoryRejectsUnknownFilters`, `py:test_filters.py::test_alternative_filter_meets_scenario_expectations` |
@@ -34,7 +34,7 @@ Reference forms:
 | INT-1 | The innovation gate refuses a GPS jump. | `cpp:AllFilters.GateRejectsAGpsOutlier`, `scenario:gps_glitch` |
 | INT-2 | A sensor that keeps failing the gate is isolated, and is re-admitted once it is healthy. | `cpp:SensorHealth.*`, `scenario:baro_fault`, `scenario:mag_disturbance` |
 | INT-3 | A slow GPS spoof that passes the gate is detected, with no false alarm on honest GPS. | `cpp:SpoofMonitor.*`, `scenario:gps_spoof`, `scenario:gps_spoof_unmonitored` |
-| INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `cpp:Simulation.AnImuFaultDuringTheClimbStillLandsInPlace`, `scenario:imu_fault` |
+| INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `cpp:AllFilters.AGyroFaultWideningSurvivesADelayedReplay`, `cpp:Simulation.AnImuFaultDuringTheClimbStillLandsInPlace`, `scenario:imu_fault` |
 
 ## Mission and autonomy
 

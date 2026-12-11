@@ -90,6 +90,46 @@ TEST_P(AllFilters, DelayedUpdateEqualsFusingItOnTime) {
   EXPECT_LT((a->cov() - b->cov()).cwiseAbs().maxCoeff(), 1e-9);
 }
 
+TEST_P(AllFilters, AnOlderDelayedUpdateKeepsANewerOne) {
+  // a gets VO taken at step 30 ten steps late, then GPS taken at step 25 twenty steps late.
+  // The GPS rewinds past the VO; the replay must apply the VO again.
+  auto a = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.2));
+  auto b = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.2));
+  Rng rng(6);
+  const Vec3 vo_z = Vec3(nav::predict(Sensor::Vo, movingState(), FilterParams{})) + Vec3(0.1, -0.1, 0.05);
+  const Measurement vo = voMeasurement(vo_z, 0.1, 0);
+  const Measurement gps = gpsMeasurement(movingState().p + Vec3(0.5, -0.4, 0.3), 1.5, 3.0);
+  Measurement vo_late = vo, gps_late = gps;
+  vo_late.delay_steps = 10;
+  gps_late.delay_steps = 20;
+  for (int i = 1; i <= 50; ++i) {
+    const Vec3 accel = Vec3(0.3, -0.2, -9.8) + rng.normal3(0.05);
+    const Vec3 gyro = rng.normal3(0.02);
+    a->predict(accel, gyro, 0.005);
+    b->predict(accel, gyro, 0.005);
+    if (i == 25) b->update(gps);
+    if (i == 30) b->update(vo);
+    if (i == 40) ASSERT_TRUE(a->update(vo_late));
+    if (i == 45) ASSERT_TRUE(a->update(gps_late));
+  }
+  EXPECT_LT(maxStateDifference(a->state(), b->state()), 1e-9);
+  EXPECT_LT((a->cov() - b->cov()).cwiseAbs().maxCoeff(), 1e-9);
+}
+
+TEST_P(AllFilters, AGyroFaultWideningSurvivesADelayedReplay) {
+  auto f = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.05));
+  Rng rng(7);
+  for (int i = 0; i < 40; ++i) f->predict(Vec3(0.3, -0.2, -9.8) + rng.normal3(0.05), rng.normal3(0.02), 0.005);
+  const double before = f->cov()(idx::TH + 2, idx::TH + 2);
+  f->degradeGyroAxis(2, 0.3);
+  f->predict(Vec3(0.3, -0.2, -9.8), Vec3::Zero(), 0.005);
+  // A barometer reading taken before the fault: the rewind starts from history older than the bump.
+  Measurement baro = baroMeasurement(nav::predict(Sensor::Baro, f->state(), f->params())(0), 0.4);
+  baro.delay_steps = 16;
+  ASSERT_TRUE(f->update(baro));
+  EXPECT_GT(f->cov()(idx::TH + 2, idx::TH + 2), before + 0.5 * 0.3 * 0.3);
+}
+
 TEST_P(AllFilters, CovarianceStaysSymmetricPositiveDefinite) {
   Rng rng(3);
   auto f = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.5));

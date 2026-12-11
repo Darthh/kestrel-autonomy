@@ -47,6 +47,14 @@ bool NavFilter::update(const Measurement& m) {
   P_ = ring_[i].P;
   const bool ok = correct(m);
   const double nis = last_nis_;
+  if (ok && delay < size_) {  // remember it, so a later, older delayed update replays it too
+    Step& before = ring_[(i + cap - 1) % cap];
+    if (before.n_applied < kMeasPerStep) {
+      Measurement on_time = m;
+      on_time.delay_steps = 0;
+      before.applied[static_cast<std::size_t>(before.n_applied++)] = on_time;
+    }
+  }
   for (std::size_t j = 0; j < delay; ++j, i = (i + 1) % cap) {
     Step& step = ring_[i];
     step.x = x_;
@@ -60,8 +68,13 @@ bool NavFilter::update(const Measurement& m) {
 
 void NavFilter::degradeGyroAxis(int axis, double rate_sigma) {
   params_.gyro_extra_noise(axis) = rate_sigma;
-  P_(idx::TH + axis, idx::TH + axis) += sq(rate_sigma);
-  P_(idx::BG + axis, idx::BG + axis) += sq(0.01);
+  // Widen the history too, or the next delayed update rewinds to the narrower covariance.
+  const auto widen = [&](MatN& P) {
+    P(idx::TH + axis, idx::TH + axis) += sq(rate_sigma);
+    P(idx::BG + axis, idx::BG + axis) += sq(0.01);
+  };
+  widen(P_);
+  for (Step& step : ring_) widen(step.P);
 }
 
 void NavFilter::reset(const NavState& x, const MatN& P) {

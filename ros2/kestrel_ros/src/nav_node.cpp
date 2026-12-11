@@ -56,6 +56,8 @@ class NavNode : public rclcpp::Node {
     if (last_imu_ >= 0.0 && t > last_imu_) {
       filter_->predict(Vec3(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z),
                        Vec3(m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z), t - last_imu_);
+      // shortcut: an average period assumes a steady IMU rate; jittery or gappy IMUs need per-step times.
+      imu_period_ += (samples_ < 20 ? 0.2 : 0.01) * ((t - last_imu_) - imu_period_);
       if (++samples_ % 4 == 0) publish(t);
     }
     last_imu_ = t;
@@ -63,7 +65,7 @@ class NavNode : public rclcpp::Node {
 
   void apply(Measurement m, const builtin_interfaces::msg::Time& when) {
     if (last_imu_ < 0.0) return;
-    m.delay_steps = std::max(0, static_cast<int>(std::lround((last_imu_ - seconds(when)) * 200.0)));
+    m.delay_steps = std::max(0, static_cast<int>(std::lround((last_imu_ - seconds(when)) / imu_period_)));
     filter_->update(m);
   }
 
@@ -96,6 +98,7 @@ class NavNode : public rclcpp::Node {
 
   std::unique_ptr<NavFilter> filter_;
   double last_imu_ = -1.0;
+  double imu_period_ = 0.005;  // s, measured: the filter's history counts IMU steps, not seconds
   long samples_ = 0;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_;
