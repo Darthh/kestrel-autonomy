@@ -77,7 +77,8 @@ jobs:
         run: |
           sudo apt-get install -y clang-tidy > /dev/null
           clang-tidy --version
-          find src apps firmware -name '*.cpp' -print0 | xargs -0 -n 1 -P 4 clang-tidy -p build --quiet
+          # The WebAssembly and pybind11 entry points need headers this job does not install.
+          find src apps firmware -name '*.cpp' ! -name kestrel_live_wasm.cpp ! -name kestrel_py.cpp -print0 | xargs -0 -n 1 -P 4 clang-tidy -p build --quiet
 
   coverage:
     name: Coverage

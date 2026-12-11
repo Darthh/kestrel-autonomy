@@ -1,10 +1,12 @@
 """Flies PX4's SIH simulator with Kestrel's PX4 bridge running, and checks the bridge.
 
-Run by px4_sitl.sh once PX4, the XRCE-DDS agent and the bridge are up. It sets PX4 to fuse
-external-vision velocity, arms, takes off to 15 m, hovers, lands, and then checks:
-  - the bridge published Kestrel's estimate at a useful rate,
-  - Kestrel's displacement and velocity since arming match PX4's own estimate,
-  - PX4's EKF2 reported fusing the external-vision velocity while airborne.
+Run by px4_sitl.sh once PX4, the XRCE-DDS agent and the bridge are up. Kestrel has to prove
+itself before PX4 relies on it:
+  1. take off to 15 m with EKF2 ignoring Kestrel, and compare the two estimates (displacement
+     since arming and velocity) through the climb and hover;
+  2. switch on EKF2's external-vision velocity fusion while hovering, and check EKF2 fuses
+     Kestrel's velocity and the two estimates still agree;
+  3. land.
 """
 
 import math
@@ -29,7 +31,8 @@ class Check:
         self.px4_pos = self.kestrel = None
         self.armed = False
         self.ev_vel_fused = False
-        self.samples = []  # (PX4 position, PX4 velocity, Kestrel position, Kestrel velocity)
+        self.samples = []  # (PX4 position, PX4 velocity, Kestrel position, Kestrel velocity, phase)
+        self.phase = 1
         self.kestrel_msgs = 0
         node.create_subscription(VehicleLocalPosition, "/fmu/out/vehicle_local_position", self.on_px4, qos)
         node.create_subscription(VehicleOdometry, "/fmu/in/vehicle_visual_odometry", self.on_kestrel, qos)
@@ -39,7 +42,7 @@ class Check:
     def on_px4(self, m):
         self.px4_pos = ((m.x, m.y, m.z), (m.vx, m.vy, m.vz))
         if self.armed and self.kestrel is not None:
-            self.samples.append((*self.px4_pos, *self.kestrel))
+            self.samples.append((*self.px4_pos, *self.kestrel, self.phase))
 
     def on_kestrel(self, m):
         self.kestrel_msgs += 1
@@ -65,29 +68,40 @@ def main():
 
     spin(20)  # PX4's estimator converges; the bridge starts publishing
     assert c.kestrel_msgs > 100, f"bridge published only {c.kestrel_msgs} estimates"
-    for name, value in [("EKF2_EV_CTRL", "4"), ("EKF2_EV_DELAY", "0"), ("MIS_TAKEOFF_ALT", "15"), ("COM_RC_IN_MODE", "4"),
+    for name, value in [("EKF2_EV_CTRL", "0"), ("EKF2_EV_DELAY", "0"), ("MIS_TAKEOFF_ALT", "15"), ("COM_RC_IN_MODE", "4"),
                         ("NAV_RCL_ACT", "0"), ("NAV_DLL_ACT", "0"), ("COM_DISARM_PRFLT", "-1")]:
         px4("param", "set", name, value)
     px4("commander", "arm")
     spin(2)
     px4("commander", "takeoff")
-    spin(40)
+    spin(35)
+    c.phase = 2
+    px4("param", "set", "EKF2_EV_CTRL", "4")  # now let EKF2 fuse Kestrel's velocity
+    spin(20)
+    c.phase = 3
     px4("commander", "land")
     spin(30)
     node.destroy_node()
     rclpy.shutdown()
 
     assert len(c.samples) > 200, f"only {len(c.samples)} samples while armed"
-    p0, _, k0, _ = c.samples[0]
-    dpos = [math.dist([a - b for a, b in zip(p, p0)], [a - b for a, b in zip(k, k0)]) for p, _, k, _ in c.samples]
-    dvel = [math.dist(v, kv) for _, v, _, kv in c.samples]
-    rms = lambda xs: math.sqrt(sum(x * x for x in xs) / len(xs))  # noqa: E731
-    climb = max(-p[2] + p0[2] for p, _, _, _ in c.samples)
-    print(f"samples {len(c.samples)}, climb {climb:.1f} m, displacement RMS {rms(dpos):.2f} m (max {max(dpos):.2f}), "
-          f"velocity RMS {rms(dvel):.2f} m/s, EKF2 fused EV velocity: {c.ev_vel_fused}")
+    rms = lambda xs: math.sqrt(sum(x * x for x in xs) / len(xs)) if xs else float("nan")  # noqa: E731
+    p0, _, k0, _, _ = c.samples[0]
+    report = {}
+    for phase in (1, 2):
+        rows = [s for s in c.samples if s[4] == phase]
+        dpos = [math.dist([a - b for a, b in zip(p, p0)], [a - b for a, b in zip(k, k0)]) for p, _, k, _, _ in rows]
+        dvel = [math.dist(v, kv) for _, v, _, kv, _ in rows]
+        report[phase] = (len(rows), rms(dpos), max(dpos, default=float("nan")), rms(dvel))
+    climb = max(-p[2] + p0[2] for p, _, _, _, _ in c.samples)
+    for phase, label in ((1, "EKF2 ignoring Kestrel"), (2, "EKF2 fusing Kestrel's velocity")):
+        n, pos, worst, vel = report[phase]
+        print(f"{label}: {n} samples, displacement RMS {pos:.2f} m (max {worst:.2f}), velocity RMS {vel:.2f} m/s")
+    print(f"climb {climb:.1f} m; EKF2 fused EV velocity: {c.ev_vel_fused}")
     assert climb > 10.0, "the vehicle did not take off"
-    assert rms(dpos) < 1.5, "Kestrel's displacement disagrees with PX4's"
-    assert rms(dvel) < 0.5, "Kestrel's velocity disagrees with PX4's"
+    for phase in (1, 2):
+        assert report[phase][1] < 1.5, f"phase {phase}: Kestrel's displacement disagrees with PX4's"
+        assert report[phase][3] < 0.5, f"phase {phase}: Kestrel's velocity disagrees with PX4's"
     assert c.ev_vel_fused, "EKF2 never fused Kestrel's velocity"
     print("PX4 SITL check passed")
 

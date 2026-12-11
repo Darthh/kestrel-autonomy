@@ -2,7 +2,8 @@
 // estimate back to PX4 as external-vision odometry, so PX4's EKF2 can fuse it (for example
 // while GPS is jammed and Kestrel is navigating on visual odometry).
 //
-// Subscribes (uXRCE-DDS, best effort): /fmu/out/sensor_combined, /fmu/out/vehicle_gps_position
+// Subscribes (uXRCE-DDS, best effort): /fmu/out/sensor_combined, /fmu/out/vehicle_gps_position,
+//                                      /fmu/out/vehicle_attitude (initial alignment only)
 // Publishes:                           /fmu/in/vehicle_visual_odometry
 // Built only when px4_msgs is in the workspace; fields follow px4_msgs for PX4 v1.15+.
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <memory>
 
 #include <px4_msgs/msg/sensor_combined.hpp>
+#include <px4_msgs/msg/vehicle_attitude.hpp>
 #include <px4_msgs/msg/sensor_gps.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -23,7 +25,8 @@ namespace {
 constexpr double kEarthRadius = 6378137.0;  // m, WGS-84 equatorial; fine for a local flat-earth frame
 MatN startCov() {
   VecN sd;
-  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.05, 0.05, 0.2, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15, 0.02, 5.0, 5.0;
+  // Aligned from PX4's attitude, so attitude starts tight; position is pinned by the first fix.
+  sd << 1.0, 1.0, 1.0, 0.1, 0.1, 0.1, 0.02, 0.02, 0.05, 0.1, 0.1, 0.1, 0.005, 0.005, 0.005, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3;
   MatN P = MatN::Zero();
   P.diagonal() = sd.cwiseAbs2();
   return P;
@@ -32,20 +35,39 @@ MatN startCov() {
 
 class Px4Bridge : public rclcpp::Node {
  public:
-  Px4Bridge() : Node("kestrel_px4_bridge"), filter_(FilterParams{}, NavState{}, startCov()) {
+  Px4Bridge() : Node("kestrel_px4_bridge") {
+    // An unknown IMU: inflate the noise model, as the EuRoC replay showed real sensors need.
+    params_.gyro_noise *= 5.0;
+    params_.accel_noise *= 5.0;
+    params_.gyro_bias_rw *= 5.0;
+    params_.accel_bias_rw *= 5.0;
     const auto qos = rclcpp::SensorDataQoS();
     odom_ = create_publisher<px4_msgs::msg::VehicleOdometry>("/fmu/in/vehicle_visual_odometry", qos);
     imu_ = create_subscription<px4_msgs::msg::SensorCombined>("/fmu/out/sensor_combined", qos,
                                                                [this](const px4_msgs::msg::SensorCombined& m) { onImu(m); });
     gps_ = create_subscription<px4_msgs::msg::SensorGps>("/fmu/out/vehicle_gps_position", qos,
                                                           [this](const px4_msgs::msg::SensorGps& m) { onGps(m); });
+    // Initial alignment: start from PX4's attitude (heading is unobservable from GPS alone in a
+    // hover), then run independently on the IMU and GPS.
+    attitude_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude", qos,
+                                                                    [this](const px4_msgs::msg::VehicleAttitude& m) {
+                                                                      if (!aligned_) aligned_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
+                                                                      aligned_ = true;
+                                                                    });
   }
 
  private:
   void onImu(const px4_msgs::msg::SensorCombined& m) {
     const double dt = m.gyro_integral_dt * 1e-6;  // PX4 reports microseconds
     if (dt <= 0.0 || dt > 0.05) return;
-    filter_.predict(Vec3(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]),
+    if (!filter_) {
+      if (!aligned_ || !origin_set_) return;  // wait for the alignment and the first fix
+      NavState x0;
+      x0.q = aligned_q_;
+      filter_ = std::make_unique<Eskf>(params_, x0, startCov());
+      RCLCPP_INFO(get_logger(), "aligned; estimating from IMU and GPS");
+    }
+    filter_->predict(Vec3(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]),
                     Vec3(m.gyro_rad[0], m.gyro_rad[1], m.gyro_rad[2]), dt);
     last_timestamp_ = m.timestamp;
     if (++samples_ % 4 == 0) publish();
@@ -62,12 +84,12 @@ class Px4Bridge : public rclcpp::Node {
     const double d2r = kPi / 180.0;
     const Vec3 ned((m.latitude_deg - lat0_) * d2r * kEarthRadius,
                    (m.longitude_deg - lon0_) * d2r * kEarthRadius * std::cos(lat0_ * d2r), -(m.altitude_msl_m - alt0_));
-    filter_.update(gpsMeasurement(ned, std::max(0.5, static_cast<double>(m.eph)), std::max(1.0, static_cast<double>(m.epv))));
+    if (filter_) filter_->update(gpsMeasurement(ned, std::max(0.5, static_cast<double>(m.eph)), std::max(1.0, static_cast<double>(m.epv))));
   }
 
   void publish() {
-    const NavState& x = filter_.state();
-    const MatN& P = filter_.cov();
+    const NavState& x = filter_->state();
+    const MatN& P = filter_->cov();
     px4_msgs::msg::VehicleOdometry o;
     o.timestamp = last_timestamp_;
     o.timestamp_sample = last_timestamp_;
@@ -86,7 +108,11 @@ class Px4Bridge : public rclcpp::Node {
     odom_->publish(o);
   }
 
-  Eskf filter_;
+  FilterParams params_;
+  std::unique_ptr<Eskf> filter_;
+  bool aligned_ = false;
+  Quat aligned_q_ = Quat::Identity();
+  rclcpp::Subscription<px4_msgs::msg::VehicleAttitude>::SharedPtr attitude_;
   bool origin_set_ = false;
   double lat0_ = 0.0, lon0_ = 0.0, alt0_ = 0.0;
   std::uint64_t last_timestamp_ = 0;
