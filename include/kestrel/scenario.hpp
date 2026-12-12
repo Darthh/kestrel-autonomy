@@ -112,6 +112,9 @@ struct Scenario {
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
+  double comm_latency = 0.0;       // s, delay of every message (with +-25 % jitter)
+  double comm_bandwidth = 0.0;     // messages per second each vehicle may send; 0 = unlimited
+  bool comm_relay = false;         // vehicles pass on each other's lane claims
   bool coop_localization = true;   // fuse inter-vehicle ranges with better-localised neighbours
   double coop_range = 300.0;       // m, ranging radio reach
   double coop_sigma = 0.5;         // m, range noise

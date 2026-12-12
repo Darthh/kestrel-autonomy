@@ -157,7 +157,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -234,6 +234,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.agents = integer(c, "agents", s.agents, 1, 8);
   s.comm_drop = c.number("comm_drop", s.comm_drop);
   s.comm_range = c.number("comm_range", s.comm_range);
+  s.comm_latency = c.number("comm_latency", s.comm_latency);
+  s.comm_bandwidth = c.number("comm_bandwidth", s.comm_bandwidth);
+  s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");
@@ -329,6 +332,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.camera_fov > 10.0 && s.camera_fov < 170.0, "camera_fov must be in (10, 170) degrees");
   require(s.detect_prob > 0.0 && s.detect_prob <= 1.0, "detect_prob must be in (0, 1]");
   require(s.comm_drop >= 0.0 && s.comm_drop < 1.0, "comm_drop must be in [0, 1)");
+  require(s.comm_latency >= 0.0 && s.comm_latency <= 10.0, "comm_latency must be in [0, 10] s");
+  require(s.comm_bandwidth == 0.0 || (s.comm_bandwidth >= 1.0 && s.comm_bandwidth <= 100.0),
+          "comm_bandwidth must be 0 (unlimited) or in [1, 100] messages per second");
   require(s.wing_speed >= 14.0 && s.wing_speed <= 30.0, "wing_speed must be in [14, 30] m/s");
   return s;
 }

@@ -23,10 +23,11 @@ namespace kestrel {
 class CbbaAgent {
  public:
   struct Message {
-    int from = -1;
+    int from = -1;      // the agent whose claims these are (a relay forwards them unchanged)
     std::vector<int> winner;
     std::vector<double> bid;
     std::vector<char> done;
+    double stamp = 0.0;  // when the agent sent them: late or relayed copies may arrive out of order
   };
 
   CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle = 4);
@@ -38,7 +39,9 @@ class CbbaAgent {
   // not as if the vehicle had to start it again, and nothing is inserted ahead of it.
   void setInProgress(int lane, const Vec2& exit);
   Message message() const;
-  bool receive(const Message& m);  // true if this agent lost a lane it had claimed
+  // True if this agent lost a lane it had claimed. Claims older than the newest already heard
+  // from the same agent are ignored (their done flags still count: those only ever turn on).
+  bool receive(const Message& m);
   void markDone(int lane);
   void forget(int agent);  // agent presumed lost: its unfinished lanes become free
 
@@ -67,6 +70,7 @@ class CbbaAgent {
   std::vector<int> path_;
   int progress_lane_ = -1;
   Vec2 progress_exit_ = Vec2::Zero();
+  std::vector<double> newest_;  // newest stamp heard from each agent
 };
 
 struct SwarmResult {
@@ -86,7 +90,11 @@ struct SwarmEvent {
 class AgentSim;
 
 // Several vehicles in lockstep, each with its full navigation and mission stack, sharing a
-// lossy, range-limited radio. Lanes are auctioned with CBBA; vehicles also range to each
+// lossy, range-limited radio. The radio can also be slow (comm_latency, with jitter, so
+// messages arrive out of order) and rate-limited (comm_bandwidth messages per second per
+// vehicle: own claims first, then position beacons, slowed to 2 Hz, then relays), and vehicles
+// can relay each other's claims (comm_relay), so the auction still agrees when not everyone
+// can hear everyone. Lanes are auctioned with CBBA; vehicles also range to each
 // other (cooperative localization) and broadcast position beacons (collision avoidance).
 // Steppable, so a ground station can watch and change it while it runs.
 class SwarmWorld {

@@ -99,3 +99,25 @@ TEST(Cbba, ALaneInProgressIsScoredOnWhatIsLeftAndKept) {
   EXPECT_EQ(agents[0].winner(0), 0);
   EXPECT_EQ(agents[1].winner(0), 0);
 }
+
+TEST(Cbba, ALateOrRelayedOldCopyOfClaimsDoesNotUndoNewerOnes) {
+  CbbaAgent a(0, rows(3), 10.0, 4), b(1, rows(3), 10.0, 4);
+  a.buildBundle(Vec2(0, 0), 0.0);
+  CbbaAgent::Message old_claims = a.message();
+  old_claims.stamp = 1.0;
+  ASSERT_FALSE(a.bundle().empty());
+  const int lane = a.bundle().front();
+  // Later, a lets every lane go (as after losing them) and says so.
+  CbbaAgent::Message released = old_claims;
+  std::fill(released.winner.begin(), released.winner.end(), -1);
+  released.stamp = 2.0;
+  b.receive(released);
+  EXPECT_EQ(b.winner(lane), -1);
+  // The older message, delayed or relayed, arrives afterwards: it must not bring the claim back.
+  b.receive(old_claims);
+  EXPECT_EQ(b.winner(lane), -1);
+  // But a done flag in an old message still counts: lanes only ever become done.
+  old_claims.done[static_cast<std::size_t>(lane)] = 1;
+  b.receive(old_claims);
+  EXPECT_TRUE(b.done(lane));
+}

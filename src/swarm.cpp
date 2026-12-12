@@ -32,6 +32,9 @@ constexpr double kCameraPeriod = 0.2;        // s between camera frames when tra
 constexpr double kHomeMargin = 45.0;         // s of slack when a tracker works out when to head home
 constexpr double kStaleAfter = 3.0;          // s without a detection before a tracker starts searching
 constexpr double kCustodyRadius = 20.0;      // m, a track this close to its vehicle "has custody"
+constexpr double kLatencyJitter = 0.25;      // each message's delay is the latency +- this share of it
+constexpr double kBudgetBeaconPeriod = 0.5;  // s between beacons when bandwidth is limited
+constexpr double kDeadReckonGrowth = 1.0;    // m/s: how fast an old beacon's position uncertainty grows
 
 // (entry, exit): enter at the end nearer `from`.
 std::pair<Vec2, Vec2> entryExit(const Lane& lane, const Vec2& from) {
@@ -126,6 +129,10 @@ CbbaAgent::Message CbbaAgent::message() const { return {id_, winner_, bid_, done
 bool CbbaAgent::receive(const Message& m) {
   const int k = m.from;
   for (std::size_t j = 0; j < done_.size(); ++j) done_[j] = done_[j] || m.done[j];
+  if (k < 0) return false;
+  if (newest_.size() <= static_cast<std::size_t>(k)) newest_.resize(static_cast<std::size_t>(k) + 1, -1.0);
+  if (m.stamp < newest_[static_cast<std::size_t>(k)]) return false;  // a stale copy: newer claims already heard
+  newest_[static_cast<std::size_t>(k)] = m.stamp;
   for (std::size_t j = 0; j < lanes_.size(); ++j) {
     if (done_[j]) continue;
     if (m.winner[j] == k) {  // the sender's own claim
@@ -204,7 +211,8 @@ struct SwarmWorld::Impl {
 
   Impl(const Scenario& scenario, std::uint64_t seed_)
       : s(scenario), seed(seed_), lanes(surveyLanes(scenario)), n(scenario.agents), un(static_cast<std::size_t>(n)),
-        radio(seed_ * 7919 + 1), beacon_rng(seed_ * 104729 + 3), coop_rng(seed_ * 15485863 + 5) {
+        radio(seed_ * 7919 + 1), beacon_rng(seed_ * 104729 + 3), coop_rng(seed_ * 15485863 + 5),
+        lag_rng(seed_ * 32452843 + 7) {
     for (int i = 0; i < n; ++i) {
       Scenario si = s;
       si.home = {0.0, (i - 0.5 * (n - 1)) * kPadSpacing};
@@ -224,6 +232,12 @@ struct SwarmWorld::Impl {
     fusions.assign(un, 0);
     last_beacon.assign(un * un, {-1.0, Neighbour{}});
     max_error.assign(un, 0.0);
+    tokens.assign(un, std::max(1.0, s.comm_bandwidth));
+    sent.assign(un, 0);
+    shed.assign(un, 0);
+    beacon_due.assign(un, 0.0);
+    relay_store.assign(un, std::vector<CbbaAgent::Message>(un));
+    relayed.assign(un, std::vector<double>(un, -1.0));
     dt = 1.0 / s.sensors.imu_rate;
     steps = std::lround(s.duration / dt);
     if (tracking()) {
@@ -381,26 +395,118 @@ struct SwarmWorld::Impl {
   // vehicle keeps the last beacon it heard from every neighbour and dead-reckons it forward,
   // so one lost beacon does not make a neighbour vanish; a beacon older than kBeaconExpiry does.
   void beacons() {
+    // Who sends a beacon this time. On a limited budget beacons slow to 2 Hz, so relays get a
+    // share too, and one message is always kept back for the next claims.
+    std::vector<char> on_air(un, 0);
+    for (std::size_t j = 0; j < un; ++j) {
+      const bool due = s.comm_bandwidth <= 0.0 || t >= beacon_due[j];
+      on_air[j] = airborne(j) && due && spend(j, 1.0);
+      if (on_air[j]) beacon_due[j] = t + kBudgetBeaconPeriod - 1e-9;
+    }
+    const double expiry = kBeaconExpiry + (1.0 + kLatencyJitter) * s.comm_latency;
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
       std::vector<Neighbour> known;
       for (std::size_t j = 0; j < un; ++j) {
         if (j == i) continue;
         auto& [heard_at, beacon] = last_beacon[i * un + j];
-        const bool received = airborne(j) && (position(i) - position(j)).norm() <= s.comm_range &&
+        const bool received = on_air[j] && (position(i) - position(j)).norm() <= s.comm_range &&
                               beacon_rng.uniform() >= s.comm_drop && !radioJammed(i) && !radioJammed(j);
         if (received) {
           const NavFilter& f = agents[j]->navigation();
-          heard_at = t;
-          beacon = {f.state().p.head<2>(), f.state().v.head<2>(), Mission::horizontalSigma(f.cov().block<3, 3>(0, 0))};
+          const Neighbour nb{f.state().p.head<2>(), f.state().v.head<2>(), Mission::horizontalSigma(f.cov().block<3, 3>(0, 0))};
+          if (s.comm_latency > 0.0) {
+            send({t + delay(), i, true, j, t, nb, {}});
+          } else {
+            heard_at = t;
+            beacon = nb;
+          }
         }
-        if (!airborne(j) || heard_at < 0.0 || t - heard_at > kBeaconExpiry) continue;
+        // A beacon is dead-reckoned from when it was sent, not when it arrived.
+        if (!airborne(j) || heard_at < 0.0 || t - heard_at > expiry) continue;
         Neighbour nb = beacon;
         nb.p += nb.v * (t - heard_at);
+        // An old beacon is an uncertain one: the neighbour may have turned since it was sent.
+        nb.sigma = std::hypot(nb.sigma, kDeadReckonGrowth * std::max(0.0, t - heard_at - kBeaconPeriod));
         known.push_back(nb);
       }
       agents[i]->setNeighbours(std::move(known));
     }
+  }
+
+  // Radio: a message waiting to arrive, the vehicles' send budgets, and claim relaying.
+  struct Packet {
+    double deliver_at = 0.0;
+    std::size_t to = 0;
+    bool beacon = false;  // else CBBA claims
+    std::size_t from = 0;  // beacon sender
+    double sent_at = 0.0;
+    Neighbour nb;
+    CbbaAgent::Message msg;
+  };
+
+  double delay() { return s.comm_latency * (1.0 + kLatencyJitter * (2.0 * lag_rng.uniform() - 1.0)); }
+  void send(Packet p) { in_flight.push_back(std::move(p)); }
+
+  // Spends one message from vehicle i's budget, keeping `reserve` messages back for traffic of
+  // higher priority. With no bandwidth limit every message goes.
+  bool spend(std::size_t i, double reserve) {
+    if (s.comm_bandwidth <= 0.0) return true;
+    if (tokens[i] < 1.0 + reserve) {
+      ++shed[i];
+      return false;
+    }
+    tokens[i] -= 1.0;
+    ++sent[i];
+    return true;
+  }
+
+  void deliverClaims(std::size_t j, const CbbaAgent::Message& msg) {
+    const auto origin = static_cast<std::size_t>(msg.from);
+    double& h = heard[j * un + origin];
+    if (msg.stamp >= h) {
+      h = msg.stamp;
+      forgotten[j * un + origin] = 0;
+    }
+    if (cbba[j].receive(msg)) events.push_back({t, static_cast<int>(j), "lane_lost", "outbid by agent " + std::to_string(msg.from)});
+    CbbaAgent::Message& kept = relay_store[j][origin];
+    if (s.comm_relay && (kept.from < 0 || msg.stamp > kept.stamp)) kept = msg;
+  }
+
+  // Vehicle i transmits claims (its own or relayed); everyone in range who hears them gets them.
+  void broadcastClaims(std::size_t i, const CbbaAgent::Message& msg) {
+    for (std::size_t j = 0; j < un; ++j) {
+      if (j == i || !running(j) || static_cast<int>(j) == msg.from) continue;
+      if ((position(i) - position(j)).norm() > s.comm_range || radio.uniform() < s.comm_drop) continue;
+      if (radioJammed(i) || radioJammed(j)) continue;
+      if (s.comm_latency > 0.0) {
+        send({t + delay(), j, false, i, t, {}, msg});
+      } else {
+        deliverClaims(j, msg);
+      }
+    }
+  }
+
+  void deliver() {
+    std::size_t kept = 0;
+    for (std::size_t q = 0; q < in_flight.size(); ++q) {
+      Packet& p = in_flight[q];
+      if (p.deliver_at > t) {
+        in_flight[kept++] = std::move(p);
+        continue;
+      }
+      if (!running(p.to)) continue;
+      if (p.beacon) {
+        auto& [heard_at, beacon] = last_beacon[p.to * un + p.from];
+        if (p.sent_at > heard_at) {
+          heard_at = p.sent_at;
+          beacon = p.nb;
+        }
+      } else {
+        deliverClaims(p.to, p.msg);
+      }
+    }
+    in_flight.resize(kept);
   }
 
   // Cooperative localization: a vehicle without a GPS fix ranges to neighbours that have one,
@@ -444,6 +550,10 @@ struct SwarmWorld::Impl {
       finished = true;
       return false;
     }
+    if (s.comm_bandwidth > 0.0) {
+      for (double& tk : tokens) tk = std::min(std::max(1.0, s.comm_bandwidth), tk + s.comm_bandwidth * dt);
+    }
+    deliver();
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
       max_error[i] = std::max(max_error[i], (agents[i]->truth().p - agents[i]->navigation().state().p).head<2>().norm());
@@ -504,16 +614,19 @@ struct SwarmWorld::Impl {
       }
     }
     // Broadcast over the lossy, range-limited radio; a radio jammer silences anyone inside it.
+    // Then, with relaying on, pass on the newest claims heard from each teammate, once each.
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
-      const CbbaAgent::Message msg = cbba[i].message();
-      for (std::size_t j = 0; j < un; ++j) {
-        if (j == i || !running(j)) continue;
-        if ((position(i) - position(j)).norm() > s.comm_range || radio.uniform() < s.comm_drop) continue;
-        if (radioJammed(i) || radioJammed(j)) continue;
-        heard[j * un + i] = t;
-        forgotten[j * un + i] = 0;
-        if (cbba[j].receive(msg)) events.push_back({t, static_cast<int>(j), "lane_lost", "outbid by agent " + std::to_string(i)});
+      CbbaAgent::Message msg = cbba[i].message();
+      msg.stamp = t;
+      if (spend(i, 0.0)) broadcastClaims(i, msg);
+      if (!s.comm_relay) continue;
+      for (std::size_t origin = 0; origin < un; ++origin) {
+        const CbbaAgent::Message& m = relay_store[i][origin];
+        if (origin == i || m.from < 0 || m.stamp <= relayed[i][origin] || t - m.stamp > kLostAfter) continue;
+        if (!spend(i, 1.0)) break;
+        relayed[i][origin] = m.stamp;
+        broadcastClaims(i, m);
       }
     }
     // Agents that have gone quiet are presumed lost; their unfinished lanes go back to auction.
@@ -547,7 +660,12 @@ struct SwarmWorld::Impl {
   std::vector<Lane> lanes;
   int n;
   std::size_t un;
-  Rng radio, beacon_rng, coop_rng;
+  Rng radio, beacon_rng, coop_rng, lag_rng;
+  std::vector<Packet> in_flight;
+  std::vector<double> tokens, beacon_due;
+  std::vector<int> sent, shed;  // messages each vehicle sent, and dropped for lack of bandwidth
+  std::vector<std::vector<CbbaAgent::Message>> relay_store;  // [receiver][origin]: newest claims heard
+  std::vector<std::vector<double>> relayed;  // [relayer][origin]: stamp already passed on
   std::vector<std::unique_ptr<AgentSim>> agents;
   std::vector<std::array<double, 2>> homes;
   std::vector<CbbaAgent> cbba;
@@ -656,7 +774,8 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     if (std::isfinite(w.fail_at[i]) && w.fail_at[i] <= w.t) o << w.fail_at[i]; else o << "null";
     o << ", \"outcome\": " << quoted(w.alive[i] ? r.outcome : "failed") << ", \"end_time\": " << r.end_time
       << ", \"battery\": " << w.agents[i]->battery() << ", \"range_fusions\": " << w.fusions[i]
-      << ", \"max_error\": " << w.max_error[i] << ", \"track\": [";
+      << ", \"max_error\": " << w.max_error[i] << ", \"messages_sent\": " << w.sent[i]
+      << ", \"messages_shed\": " << w.shed[i] << ", \"track\": [";
     for (std::size_t q = 0; q < w.tracks[i].size(); ++q) {
       const auto& p = w.tracks[i][q];
       o << (q ? ", " : "") << "[" << p[0] << ", " << p[1] << ", " << p[2] << ", " << p[3] << ", " << p[4] << ", " << p[5] << "]";
