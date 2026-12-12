@@ -154,7 +154,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking", "contingency", "contingency_weights"};
+      "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -190,6 +190,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.spoof_monitor = c.number("spoof_monitor", 1.0) != 0.0;
   s.terrain_nav = c.number("terrain_nav", 0.0) != 0.0;
   s.terrain_amplitude = c.number("terrain_amplitude", s.terrain_amplitude);
+  s.map_nav = c.number("map_nav", 0.0) != 0.0;
+  s.map_featureless = parseZones(c, "map_featureless");
+  s.map_change = c.number("map_change", s.map_change);
 
   s.gps_outages = parseWindows(c, "gps_outages");
   s.vo_outages = parseWindows(c, "vo_outages");
@@ -279,6 +282,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.gyro_stuck_axis >= 0 && s.gyro_stuck_axis <= 2, "gyro_stuck_axis must be 0, 1 or 2");
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
+  require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
   require(s.airframe == "multirotor" || s.airframe == "vtol" || s.airframe == "tailsitter",
           "airframe must be multirotor, vtol or tailsitter");

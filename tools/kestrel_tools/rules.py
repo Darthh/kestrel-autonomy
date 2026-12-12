@@ -51,6 +51,8 @@ class Check:
     passed: bool
     actual: object
     limit: str
+    margin: float = 0.0  # how far inside the limit, relative to it: negative means failed
+
 
     def __str__(self) -> str:
         actual = f"{self.actual:.2f}" if isinstance(self.actual, float) else str(self.actual)
@@ -71,6 +73,7 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
             raise KeyError(f"{run.scenario}.cfg: unknown expectation '{key}'")
         label, metric, kind = RULES[rule]
         actual = m[metric]
+        margin = None  # pass/fail checks get +1 or -1 below
         if kind == "equals":
             passed, limit = actual == raw, raw
         elif kind == "contains":
@@ -79,17 +82,36 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
             passed, limit, actual = not missing, raw, ("missing " + ", ".join(missing)) if missing else "all present"
         elif kind == "fence":
             passed, limit = actual is not None and actual < m["fence_radius"], f"< {m['fence_radius']:g}"
+            margin = _relative(m["fence_radius"] - actual, m["fence_radius"]) if actual is not None else None
         elif kind == "positive":
             passed, limit = actual is not None and actual > 0.0, "> 0 (never inside)"
+            margin = _relative(actual, 10.0) if actual is not None else None
         elif kind == "3sigma":
             bound = 3.0 * m["landing_sigma"]
             passed, limit = actual <= bound, f"<= {bound:.1f}"
+            margin = _relative(bound - actual, bound)
         elif kind == "max":
             passed, limit = actual is not None and actual <= float(raw), f"<= {raw}"
+            margin = _relative(float(raw) - actual, float(raw)) if actual is not None else None
         else:
             passed, limit = actual is not None and actual >= float(raw), f">= {raw}"
-        checks.append(Check(rule, label, bool(passed), actual, limit))
+            margin = _relative(actual - float(raw), float(raw)) if actual is not None else None
+        if margin is None:
+            margin = 1.0 if passed else -1.0
+        else:  # exactly on the limit: the sign follows pass or fail
+            margin = max(margin, 0.0) if passed else min(margin, -1e-9)
+        checks.append(Check(rule, label, bool(passed), actual, limit, margin))
     return checks
+
+
+def _relative(slack: float, limit: float) -> float:
+    """Slack as a share of the limit (at least 1 unit), so different checks compare."""
+    return float(slack) / max(abs(float(limit)), 1.0)
+
+
+def robustness(checks: list[Check]) -> float:
+    """The smallest margin of a run's checks: below zero, at least one failed."""
+    return min((c.margin for c in checks), default=float("inf"))
 
 
 SWARM_RULES = {

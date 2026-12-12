@@ -36,6 +36,7 @@ add_library(kestrel
   src/config.cpp
   src/integrity.cpp
   src/live.cpp
+  src/mapnav.cpp
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
@@ -93,6 +94,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_config.cpp
     tests/test_integrity.cpp
     tests/test_live.cpp
+    tests/test_mapnav.cpp
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp

@@ -44,10 +44,15 @@ def swarm_names() -> list[str]:
     return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg") if _agents(p.stem) > 1)
 
 
+def scenario_path(name: str) -> Path:
+    """A scenario by name (scenarios/<name>.cfg), or any .cfg file by path."""
+    return Path(name) if name.endswith(".cfg") else SCENARIO_DIR / f"{name}.cfg"
+
+
 def scenario_config(name: str) -> dict[str, str]:
     """A scenario file's key/value pairs, parsed with the same rules as the C++ side."""
     config: dict[str, str] = {}
-    for line in (SCENARIO_DIR / f"{name}.cfg").read_text(encoding="utf-8").splitlines():
+    for line in scenario_path(name).read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
             key, _, value = line.partition("=")
@@ -94,20 +99,25 @@ def load_run(directory: Path, scenario: str) -> Run:
 
 
 def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> Run:
-    out = Path(out_root) / scenario / str(seed)
-    cmd = [str(find_sim("kestrel_sim")), str(SCENARIO_DIR / f"{scenario}.cfg"), "--seed", str(seed), "--out", str(out)]
+    """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read."""
+    out = Path(out_root) / scenario_path(scenario).stem / str(seed)
+    cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
     for override in overrides:
         cmd += ["--set", override]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"kestrel_sim failed for {scenario} seed {seed}: {proc.stderr.strip()}")
-    return load_run(out, scenario)
+    result = load_run(out, scenario)
+    for override in overrides:
+        key, _, value = override.partition("=")
+        result.config[key.strip()] = value.strip()
+    return result
 
 
 def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> dict:
     """Runs kestrel_swarm; returns swarm.json plus the scenario's config and seed."""
-    out = Path(out_root) / scenario / str(seed)
-    cmd = [str(find_sim("kestrel_swarm")), str(SCENARIO_DIR / f"{scenario}.cfg"), "--seed", str(seed), "--out", str(out)]
+    out = Path(out_root) / scenario_path(scenario).stem / str(seed)
+    cmd = [str(find_sim("kestrel_swarm")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
     for override in overrides:
         cmd += ["--set", override]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)

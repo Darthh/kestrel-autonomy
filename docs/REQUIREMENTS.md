@@ -26,6 +26,7 @@ Reference forms:
 | NAV-7 | Terrain-aided navigation pulls a drifting estimate back without GPS. | `cpp:Terrain.IsZeroAtHomeAndHasTheRequestedRelief`, `cpp:TerrainNav.ConvergesOnTheTrueTrackFromAWrongStart`, `scenario:terrain_nav` |
 | NAV-8 | The ESKF, iterated ESKF and UKF are interchangeable and each meets the same expectations. | `cpp:NavFilter.FactoryRejectsUnknownFilters`, `py:test_filters.py::test_alternative_filter_meets_scenario_expectations` |
 | NAV-9 | On real IMU data (EuRoC V1_02_medium) the aided filter is within 0.1 m RMS and consistent, and with position fixes cut it stays within 1 m on real stereo visual odometry from the sequence's cameras. Skipped when the data has not been fetched. | `py:test_euroc.py::test_replay_on_real_imu_is_accurate_and_consistent`, `py:test_euroc.py::test_stream_members_reads_data_descriptor_members_in_order` |
+| NAV-10 | With GPS and visual odometry gone, matching a nadir camera image against a reference map gives absolute position fixes with honest uncertainty, so the survey completes. Over featureless ground, or with a badly turned image, the matcher refuses rather than accept a false match. | `cpp:MapNav.*`, `scenario:map_nav`, `scenario:map_nav_featureless` |
 
 ## Integrity and fault handling
 
@@ -68,6 +69,12 @@ Reference forms:
 | PER-1 | People are geolocated through the estimated pose, and the covariance reflects the navigation error. | `cpp:SarCamera.*` |
 | PER-2 | Tracks are confirmed by repeated detections, split tracks merge, and nearby people stay apart. | `cpp:TargetTracker.*`, `scenario:sar_search`, `scenario:sar_gps_denied` |
 | PER-3 | Drones keep moving ground vehicles in custody from rough cues, tasked by expected information gain weighted by the chance of finding the vehicle; the naive nearest-vehicle rule is the baseline. | `cpp:GroundTracking.*`, `scenario:track_vehicles`, `scenario:track_vehicles_nearest` |
+
+## Verification
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| VER-1 | A search over a scenario's operating envelope finds flights that break its expectations, scores them by how far they miss, and writes each one out as a scenario file that reproduces it. | `py:test_falsify.py::test_search_finds_a_failure_and_the_written_scenario_reproduces_it`, `py:test_falsify.py::test_margins_agree_with_pass_and_fail`, `py:test_falsify.py::test_templates_fill_ordered_windows_and_reject_bad_specs` |
 
 ## Software
 

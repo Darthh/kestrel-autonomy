@@ -49,6 +49,10 @@ struct Scenario {
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
   double terrain_amplitude = 0.0;         // m; 0 = flat ground
+  // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
+  bool map_nav = false;
+  std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
+  double map_change = 0.15;               // scene change since the map was made, 0 to 1
 
   // Sensor outages and attacks
   std::vector<Window> gps_outages;

@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "kestrel/integrity.hpp"
+#include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
@@ -29,6 +30,12 @@ constexpr double kTerrainMinSpeed = 3.0;    // m/s; below this the terrain profi
 constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty of a failed axis
 constexpr double kAvoidTau = 1.0;           // s, time constant for steering onto the avoidance velocity
 constexpr double kAvoidAccel = 5.0;         // m/s^2, most horizontal acceleration avoidance may command
+constexpr double kMapFixRate = 0.5;         // Hz, camera-to-map matches while GPS is out
+constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image covers too little ground
+// Fixes a few seconds apart share the map's registration error (it varies over hundreds of
+// metres), so each is weighted as if it carried more noise than one alone does.
+constexpr double kMapFixInflation = 2.2;
+constexpr std::uint64_t kMapSeed = 11;      // the reference map is the same in every run
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
 
@@ -134,7 +141,8 @@ struct AgentSim::State {
       : s(scenario), spec(scenario.sensors), rng(seed), terrain(scenario.terrain_amplitude, kTerrainSeed),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
-        safety(limitsFrom(scenario)), csv(telemetry) {
+        safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed), map_rng(seed + 23) {
+    map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     // The filters start from a perturbed truth, with a covariance matching the perturbation.
     VecN sd;
@@ -158,6 +166,7 @@ struct AgentSim::State {
     drag_every = every(spec.imu_rate, spec.drag_rate);
     range_every = every(spec.imu_rate, spec.range_rate);
     fix_every = every(spec.imu_rate, kTerrainFixRate);
+    map_every = every(spec.imu_rate, kMapFixRate);
     control_every = every(spec.imu_rate, kControlRate);
     tick_every = every(spec.imu_rate, kTickRate);
     steps = std::lround(s.duration / dt);
@@ -194,6 +203,13 @@ struct AgentSim::State {
   std::unique_ptr<SarCamera> camera;
   TargetTracker tracker;
   long camera_every = 1;
+  GroundTexture ground;
+  Rng map_rng;  // its own stream, so switching map navigation on leaves the rest of the run alike
+  MapCameraSpec map_cam;
+  SensorHealth map_health;
+  long map_every = 1;
+  bool map_active = false;
+  bool map_matching = true;  // the last match was accepted
 
   double dt = 0.005;
   long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, fix_every = 1;
@@ -452,6 +468,28 @@ bool AgentSim::State::step() {
             nav->update(positionFixMeasurement(tan.mean(), 3.0 * tan.covariance() + Mat2::Identity() * 4.0));
           }
         }
+      }
+    }
+    if (s.map_nav && n % map_every == 0 && height_agl > kMapMinHeight) {
+      const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
+      if (gps_usable == map_active) {
+        map_active = !gps_usable;
+        events.push_back({tn, map_active ? "map_nav_started" : "map_nav_stopped", ""});
+      }
+      if (map_active) {
+        // The gimbal keeps the image north-up by the estimated attitude, so it is turned by the
+        // heading error (about the vertical, which is defined at any attitude).
+        const TruthState& x = vehicle.truth();
+        const double heading_error = logRot(x.q.toRotationMatrix() * nav->state().q.toRotationMatrix().transpose()).z();
+        const double true_height = -x.p.z() - terrain.height(x.p.x(), x.p.y());
+        MapImage img = renderMapImage(ground, map_cam, x.p.head<2>(), true_height, heading_error, map_rng);
+        img.gsd *= height_agl / true_height;  // the matcher scales the image by the measured height
+        const MapFix fix = matchMap(ground, img, nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>());
+        if (fix.ok != map_matching) {
+          events.push_back({tn, fix.ok ? "map_match_regained" : "map_match_lost", fix.ok ? "" : fix.reason});
+          map_matching = fix.ok;
+        }
+        if (fix.ok) fuse(*nav, positionFixMeasurement(fix.position, kMapFixInflation * fix.cov), map_health, "map", tn, events);
       }
     }
 
