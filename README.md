@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/kestrel-banner.svg" alt="Kestrel banner: a lawnmower survey track in blue with the filter estimate in orange drifting slowly after GPS is jammed, with growing uncertainty ellipses" width="900">
+  <img src="docs/assets/kestrel-banner.svg" alt="Kestrel Autonomy falcon emblem and wordmark beside a survey flight trace and its navigation uncertainty" width="900">
 </p>
 
 <h1 align="center">Kestrel</h1>

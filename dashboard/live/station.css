@@ -27,9 +27,8 @@ button,.select-wrap { -webkit-tap-highlight-color:transparent }
 .mono,.readings dd,.battery-row b,.key-readings strong,.key-readings small { font-family:var(--mono); font-variant-numeric:tabular-nums }
 .dim { color:var(--muted) }
 .masthead { display:flex; align-items:center; padding:0 clamp(16px,3vw,56px); gap:clamp(25px,4.1vw,74px); border-bottom:1px solid var(--edge); height:60px; background:#151c1f }
-.wordmark { display:inline-flex; align-items:center; text-decoration:none; gap:10px; font-size:21px; font-weight:700; letter-spacing:.12em; white-space:nowrap }
-.brand-mark { width:27px; height:26px; display:inline-block; background:url("assets/kestrel.svg") center/contain no-repeat }
-.brand-sub { font-size:10px; color:var(--muted); font-family:var(--mono); letter-spacing:.16em; font-weight:500; border-left:1px solid var(--edge); padding-left:11px }
+.wordmark { display:inline-flex; align-items:center; color:var(--ink); --kestrel-mark:var(--accent) }
+.wordmark svg { display:block; width:184px; height:auto }
 .masthead nav { display:flex; gap:25px; height:100%; align-items:stretch }
 .masthead nav a { display:flex; align-items:center; font-size:14px; font-weight:500; color:var(--muted); text-decoration:none; position:relative; white-space:nowrap }
 .masthead nav a[aria-current] { color:var(--ink) }
@@ -177,7 +176,7 @@ footer .status-dot { width:5px; height:5px; margin-right:5px }
 .expanded .map-stage { flex:1; height:auto }
 body:has(.expanded) { overflow:hidden }
 @media(max-width:930px) {
-  .masthead { gap:25px } .brand-sub { display:none }
+  .masthead { gap:25px } .wordmark svg { width:153px }
   .console { grid-template-columns:minmax(0,1fr) 260px; gap:10px }
   .map-column,aside { gap:10px } .panel-head { padding-inline:12px }
   .page-head { padding:17px 0 }
@@ -186,7 +185,7 @@ body:has(.expanded) { overflow:hidden }
 @media(max-width:730px) {
   .masthead { height:auto; min-height:51px; gap:17px; flex-wrap:wrap; padding-top:5px; padding-bottom:0 }
   .masthead nav { gap:14px; min-height:45px } .masthead nav a { font-size:13px }
-  .wordmark { font-size:17px; gap:6px } .brand-mark { width:23px;height:22px } .utc { display:none }
+  .wordmark svg { width:134px } .utc { display:none }
   .console { grid-template-columns:minmax(0,1fr) } .map-stage { height:clamp(330px,52svh,500px) }
   aside { grid-template-columns:1fr 1fr; align-items:start } .telemetry { grid-row:span 2 }
   .key-readings strong { font-size:26px } footer { gap:3px }
@@ -207,5 +206,12 @@ body:has(.expanded) { overflow:hidden }
   aside { grid-template-columns:minmax(0,1fr) } .telemetry { grid-row:auto }
   .location { margin-top:4px } .location select { max-width:88vw }
   #datum-note { flex-basis:100% } .map-credit { font-size:9px }
+}
+@media(max-width:430px) {
+  .masthead { gap:8px } .masthead nav { gap:10px } .wordmark svg { width:120px }
+}
+@media(max-width:370px) {
+  .wordmark { width:36px; overflow:hidden }
+  .wordmark svg { width:145px; flex:none }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important } }
