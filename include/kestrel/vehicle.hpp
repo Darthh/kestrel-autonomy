@@ -76,6 +76,7 @@ class Vehicle {
   // Ship operations: the vehicle starts on `ship`'s deck and is carried by it while on it. Away
   // from the deck the surface below is the sea, kFreeboard metres under the deck.
   void setShip(const Ship* ship);
+  void setPayloadFraction(double fraction) { payload_ = fraction; }
   const Touchdown& touchdown() const { return touchdown_; }
   static constexpr double kDeckRadius = 12.0;  // m of flight deck around the landing spot
   static constexpr double kFreeboard = 6.0;    // m from the deck down to the sea
@@ -95,6 +96,7 @@ class Vehicle {
   bool tailsitter_ = false;
   const Ship* ship_ = nullptr;
   double max_speed_ = 25.0;
+  double payload_ = 0.0;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;

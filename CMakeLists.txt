@@ -133,7 +133,7 @@ if(EMSCRIPTEN)
   target_link_libraries(kestrel_live PRIVATE kestrel)
   set_target_properties(kestrel_live PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
   target_link_options(kestrel_live PRIVATE -sMODULARIZE=1 -sEXPORT_NAME=KestrelLive -sALLOW_MEMORY_GROWTH=1
-                      -sENVIRONMENT=web,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString)
+                      -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString)
 endif()
 
 include(cmake/Quality.cmake)

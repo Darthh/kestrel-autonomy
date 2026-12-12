@@ -146,6 +146,7 @@ double windowStart(const std::vector<Window>& windows, double t) {
 
 Scenario Scenario::fromConfig(const Config& c) {
   std::set<std::string> known = {
+      "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
       "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
@@ -234,6 +235,25 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.detect_prob = c.number("detect_prob", s.detect_prob);
   s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
   s.agents = integer(c, "agents", s.agents, 1, 8);
+  if (c.has("airframes")) {
+    std::istringstream frames(c.text("airframes", ""));
+    std::string frame;
+    while (frames >> frame) {
+      require(frame == "multirotor" || frame == "vtol" || frame == "tailsitter", "unknown survey airframe");
+      s.airframes.push_back(frame);
+    }
+    require(static_cast<int>(s.airframes.size()) == s.agents, "provide one airframe per agent");
+  }
+  s.payload_fraction = c.number("payload_fraction", 0.0);
+  require(s.payload_fraction >= 0 && s.payload_fraction <= 0.5, "payload_fraction must be in [0, 0.5]");
+  if (c.has("elevation_grid")) {
+    s.elevation_grid = c.numbers("elevation_grid");
+    s.elevation_step = c.number("elevation_step", 0.0);
+    require(s.elevation_grid.size() == 65 * 65 && s.elevation_step >= 1 && s.elevation_step <= 300,
+            "elevation_grid needs 65 x 65 samples and elevation_step in [1, 300] m");
+    for (const double h : s.elevation_grid) require(std::abs(h) <= 5000, "invalid grid height");
+    require(s.elevation_grid[32 * 65 + 32] == 0.0, "centre elevation must be relative to base");
+  }
   s.comm_drop = c.number("comm_drop", s.comm_drop);
   s.comm_range = c.number("comm_range", s.comm_range);
   s.comm_latency = c.number("comm_latency", s.comm_latency);
@@ -314,6 +334,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   }
   require(s.ship_speed >= 0.0 && s.ship_speed <= 15.0, "ship_speed must be in [0, 15] m/s");
   require(s.sea_state >= 0.0 && s.sea_state <= 6.0, "sea_state must be in [0, 6]");
+  require(s.elevation_grid.empty() || (!s.ship && s.terrain_amplitude == 0.0), "choose one surface model");
   require(!s.ship || (s.terrain_amplitude == 0.0 && s.agents == 1), "a ship scenario is a single vehicle at sea (no terrain)");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
   require(s.airframe == "multirotor" || s.airframe == "vtol" || s.airframe == "tailsitter",

@@ -107,3 +107,49 @@ TEST(LiveSession, StreamsEveryVehicleEventOnce) {
     EXPECT_EQ(count(streamed, "," + std::to_string(i) + ",\""), expected) << "drone " << i;
   }
 }
+
+TEST(LiveSession, MixedPadsAndPayloadSurviveEventReplay) {
+  LiveSession s(std::string(kScenario) + "airframes=multirotor vtol tailsitter\npayload_fraction=0.15\n", 3);
+  s.advance(20);
+  s.setWind(3, 210);
+  s.advance(2);
+  const auto text = s.state();
+  EXPECT_NE(text.find("\"airframe\":\"tailsitter\""), std::string::npos);
+  EXPECT_NE(text.find("\"velocity\":["), std::string::npos);
+  EXPECT_NE(text.find("\"gyro\":["), std::string::npos);
+  EXPECT_NE(text.find("\"accel\":["), std::string::npos);
+  EXPECT_GT(s.world().agent(0).status().accel.norm(), 0.0);
+  EXPECT_EQ(s.world().agent(1).scenario().airframe, "vtol");
+  expectSameAsReplay(s, s.exportConfig(), 3);
+  EXPECT_THROW(LiveSession("agents=2\nairframes=vtol\n", 1), std::runtime_error);
+  EXPECT_THROW(LiveSession("payload_fraction=-1\n", 1), std::runtime_error);
+}
+
+TEST(LiveSession, RecordedElevationGridUsesLocalAxesAndClampsAtEdges) {
+  std::vector<double> grid;
+  std::string cfg = "elevation_step=10\nelevation_grid=";
+  for (int j = -32; j <= 32; ++j) {
+    for (int i = -32; i <= 32; ++i) {
+      grid.push_back(j + 2 * i);
+      cfg += " " + std::to_string(j + 2 * i);
+    }
+  }
+  Terrain map(0, 7, grid, 10);
+  EXPECT_DOUBLE_EQ(map.height(5, 5), 1.5);
+  EXPECT_DOUBLE_EQ(map.height(1000, -500), -32);
+  LiveSession s(cfg, 4);
+  s.advance(5);
+  expectSameAsReplay(s, s.exportConfig(), 4);
+  EXPECT_THROW(LiveSession("elevation_grid=0 1\n", 1), std::runtime_error);
+  EXPECT_THROW(LiveSession(cfg + "\nship=1\n", 1), std::runtime_error);
+}
+
+TEST(LiveSession, MaritimeSkillExposesDeckAndNoPhantomLanes) {
+  LiveSession session("ship=1\nskill=orbit\nskill_args=400 200 80 120\nsar_targets=2\n", 2);
+  session.advance(30);
+  const std::string text = session.state();
+  EXPECT_NE(text.find("\"deck\":{"), std::string::npos);
+  EXPECT_NE(text.find("\"observations\":["), std::string::npos);
+  EXPECT_NE(text.find("\"lanes\":[]"), std::string::npos);
+  EXPECT_NE(session.layers().find("\"lanes\":[]"), std::string::npos);
+}

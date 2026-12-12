@@ -102,7 +102,15 @@ void Vehicle::setMeanWind(double speed, double from_deg) {
 }
 
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
-  x_.a += (accel_cmd - x_.a) * std::min(1.0, dt / kAccelLag);
+  if (payload_ > 0.0) {
+    // An illustrative external load. Fixed thrust increment, longer response
+    // and extra quadratic wind drag. This is not a calibrated airframe model.
+    const Vec3 air = x_.v - x_.wind;
+    const Vec3 demand = (accel_cmd - (0.002 * payload_ * air.norm()) * air) / (1.0 + payload_);
+    x_.a += (demand - x_.a) * std::min(1.0, dt / (kAccelLag * (1.0 + payload_)));
+  } else {
+    x_.a += (accel_cmd - x_.a) * std::min(1.0, dt / kAccelLag);
+  }
   if (on_ground_ && x_.a.z() >= 0.0) x_.a.setZero();  // cannot push into the ground
   const double speed = x_.v.head<2>().norm();
   if (wing_ && speed > 1.0) {

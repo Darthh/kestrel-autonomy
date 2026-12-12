@@ -168,7 +168,7 @@ std::string LiveSession::layers() const {
   zonesJson(o, "comm_jammers", s.comm_jammers, b.comm_jammers.size());
   o << ",\"lanes\":[";
   const auto& lanes = world_->lanes();
-  for (std::size_t j = 0; j < lanes.size(); ++j) {
+  for (std::size_t j = 0; s.skill.empty() && j < lanes.size(); ++j) {
     o << (j ? "," : "") << "[" << num(lanes[j].a.x(), 1) << "," << num(lanes[j].a.y(), 1) << "," << num(lanes[j].b.x(), 1) << ","
       << num(lanes[j].b.y(), 1) << "]";
   }
@@ -197,10 +197,41 @@ std::string LiveSession::state() const {
       << ",\"behavior\":" << quoted(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
       << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
       << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)
-      << ",\"fusions\":" << w.rangeFusions(i) << ",\"task\":" << w.task(i) << "}";
+      << ",\"fusions\":" << w.rangeFusions(i) << ",\"task\":" << w.task(i)
+      << ",\"airframe\":" << quoted(a.scenario().airframe) << ",\"alt\":" << num(-e.p.z(), 2)
+      << ",\"velocity\":[" << num(e.v.x()) << "," << num(e.v.y()) << "," << num(-e.v.z()) << "]"
+      << ",\"wind\":[" << num(e.wind.x()) << "," << num(e.wind.y()) << "]"
+      << ",\"accel\":[" << num(st.accel.x()) << "," << num(st.accel.y()) << "," << num(st.accel.z()) << "]"
+      << ",\"gyro\":[" << num(st.gyro.x(), 5) << "," << num(st.gyro.y(), 5) << "," << num(st.gyro.z(), 5) << "]"
+      << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok
+      << ",\"attitude\":[" << num(e.q.w(), 5) << "," << num(e.q.x(), 5) << "," << num(e.q.y(), 5) << "," << num(e.q.z(), 5) << "]";
+    if (a.scenario().ship) {
+      const auto d = a.deck();
+      const auto touch = a.result().touchdown;
+      o << ",\"deck\":{\"n\":" << num(d.position.x()) << ",\"e\":" << num(d.position.y()) << ",\"heave\":" << num(d.heave)
+        << ",\"roll\":" << num(d.roll * 180 / kPi) << ",\"pitch\":" << num(d.pitch * 180 / kPi)
+        << ",\"speed\":" << num(d.heave_rate) << "}";
+      if (touch.t >= 0) {
+        o << ",\"touchdown\":{\"t\":" << num(touch.t) << ",\"onDeck\":" << (touch.on_deck ? "true" : "false")
+          << ",\"offset\":" << num(touch.deck_offset) << ",\"speed\":" << num(touch.rel_speed)
+          << ",\"tilt\":" << num(touch.tilt * 180 / kPi) << "}";
+      }
+    }
+    if (a.scenario().sar_targets > 0) {
+      o << ",\"observations\":[";
+      bool comma = false;
+      for (const Track& tr : a.result().sar_tracks) {
+        o << (comma ? "," : "") << "{\"id\":" << tr.id << ",\"n\":" << num(tr.x.x()) << ",\"e\":" << num(tr.x.y())
+          << ",\"hits\":" << tr.hits << ",\"time\":" << num(tr.confirmed_at) << "}";
+        comma = true;
+      }
+      o << "]";
+    }
+    o << "}";
   }
   o << "],\"lanes\":[";
-  for (int j = 0; j < static_cast<int>(w.lanes().size()); ++j) o << (j ? "," : "") << "[" << w.laneOwner(j) << "," << w.laneDoneBy(j) << "]";
+  for (int j = 0; w.scenario().skill.empty() && j < static_cast<int>(w.lanes().size()); ++j)
+    o << (j ? "," : "") << "[" << w.laneOwner(j) << "," << w.laneDoneBy(j) << "]";
   o << "],\"vehicles\":[";
   const auto vehicles = w.vehicles();
   for (std::size_t k = 0; k < vehicles.size(); ++k) o << (k ? "," : "") << "[" << num(vehicles[k].x(), 1) << "," << num(vehicles[k].y(), 1) << "]";

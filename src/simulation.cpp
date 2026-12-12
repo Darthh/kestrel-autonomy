@@ -141,13 +141,15 @@ SafetyLimits limitsFrom(const Scenario& s) {
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
-      : s(scenario), spec(scenario.sensors), rng(seed), terrain(scenario.terrain_amplitude, kTerrainSeed),
+      : s(scenario), spec(scenario.sensors), rng(seed),
+        terrain(scenario.terrain_amplitude, kTerrainSeed, scenario.elevation_grid, scenario.elevation_step),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
         safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed), map_rng(seed + 23) {
     ship_rng = Rng(seed + 43);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
+    vehicle.setPayloadFraction(scenario.payload_fraction);
     if (scenario.airframe != "multirotor") vehicle.setMaxSpeed(std::max(25.0, 1.25 * scenario.wing_speed));
     if (scenario.ship) {
       ship = std::make_unique<Ship>(Vec2(scenario.home[0], scenario.home[1]), scenario.ship_speed, scenario.ship_heading,
@@ -242,6 +244,7 @@ struct AgentSim::State {
   double battery = 100.0;
   Edge gps_edge, vo_edge, link_edge;
   bool gps_trusted = true, gps_accepting = true, imu_ok = true, safety_was_active = false;
+  Vec3 last_accel = Vec3::Zero(), last_gyro = Vec3::Zero();
   int failed_gyro_axis = -1;
   double height_agl = 0.0;  // smoothed laser altimeter
   std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
@@ -363,6 +366,8 @@ bool AgentSim::State::step() {
     } else {
       gyro_holding = false;
     }
+    last_accel = imu.accel;
+    last_gyro = imu.gyro;
     if (imu_ok && (gyro_stuck.update(imu.gyro) || accel_stuck.update(imu.accel))) {
       imu_ok = false;
       failed_gyro_axis = gyro_stuck.stuckAxis();
@@ -385,7 +390,8 @@ bool AgentSim::State::step() {
                                                       : 0.35 * s.battery_drain_hover + 0.00005 * vehicle.truth().v.squaredNorm();
       const double drain = vehicle.wingMode() ? wing
                                               : s.battery_drain_hover + s.battery_drain_speed2 * vehicle.truth().v.squaredNorm();
-      battery = std::max(0.0, battery - drain * dt);
+      const double effort = std::pow(1.0 + s.payload_fraction, vehicle.wingMode() ? 1.0 : 1.5);
+      battery = std::max(0.0, battery - drain * dt * effort);
     }
     nav->predict(imu.accel, imu.gyro, dt);
     if (reference) reference->predict(imu.accel, imu.gyro, dt);
@@ -574,6 +580,7 @@ const Mission& AgentSim::mission() const { return st_->mission; }
 const NavFilter& AgentSim::navigation() const { return *st_->nav; }
 const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
 double AgentSim::battery() const { return st_->battery; }
+DeckState AgentSim::deck() const { return st_->ship ? st_->ship->at(time()) : DeckState{}; }
 const std::vector<Event>& AgentSim::sensorEvents() const { return st_->events; }
 std::string AgentSim::outcome() const { return st_->outcome.empty() ? st_->mission.outcome() : st_->outcome; }
 const Scenario& AgentSim::scenario() const { return st_->s; }
@@ -603,6 +610,11 @@ AgentStatus AgentSim::status() const {
   a.avoiding = st_->avoiding;
   a.wing = st_->mission.wingMode();
   a.spoof = r.spoof;
+  a.accel = st_->last_accel;
+  a.gyro = st_->last_gyro;
+  a.imu_ok = st_->imu_ok;
+  a.baro_ok = r.baro_ok;
+  a.mag_ok = r.mag_ok;
   return a;
 }
 

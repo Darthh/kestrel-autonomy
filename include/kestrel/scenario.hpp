@@ -50,6 +50,10 @@ struct Scenario {
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
   double terrain_amplitude = 0.0;         // m; 0 = flat ground
+  // Optional base-relative elevation grid, south to north, west to east.
+  std::vector<double> elevation_grid;
+  double elevation_step = 0.0;
+  double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
@@ -110,6 +114,7 @@ struct Scenario {
 
   // Multi-vehicle search (kestrel_swarm)
   int agents = 1;
+  std::vector<std::string> airframes;  // optional per-pad overrides in a simulated survey
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m

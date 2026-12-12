@@ -14,7 +14,7 @@ namespace kestrel {
 class Terrain {
  public:
   Terrain() = default;  // flat
-  Terrain(double amplitude, std::uint64_t seed);
+  Terrain(double amplitude, std::uint64_t seed, const std::vector<double>& grid = {}, double step = 0.0);
   double height(double north, double east) const;
 
  private:
@@ -24,6 +24,8 @@ class Terrain {
   std::array<Wave, 8> waves_{};
   double amplitude_ = 0.0;
   double offset_ = 0.0;
+  std::vector<double> grid_;
+  double step_ = 0.0;
 };
 
 // Terrain-aided navigation: a particle filter over horizontal position. Particles move with

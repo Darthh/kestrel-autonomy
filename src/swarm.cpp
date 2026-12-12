@@ -216,6 +216,7 @@ struct SwarmWorld::Impl {
         lag_rng(seed_ * 32452843 + 7) {
     for (int i = 0; i < n; ++i) {
       Scenario si = s;
+      if (!s.airframes.empty()) si.airframe = s.airframes.at(static_cast<std::size_t>(i));
       si.home = {0.0, (i - 0.5 * (n - 1)) * kPadSpacing};
       homes.push_back(si.home);
       agents.push_back(std::make_unique<AgentSim>(si, seed * 1000 + static_cast<std::uint64_t>(i)));
@@ -598,6 +599,9 @@ struct SwarmWorld::Impl {
       return true;
     }
 
+    // Single-aircraft plug-ins own their mission. Auction waypoints would
+    // replace their search pattern and report fictitious lane completion.
+    if (!s.skill.empty()) return true;
     // Credit finished lanes.
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
@@ -741,6 +745,7 @@ void SwarmWorld::update(const Scenario& scenario) {
   im_->setFailures();
   for (std::size_t i = 0; i < im_->un; ++i) {
     Scenario si = scenario;
+    if (!scenario.airframes.empty()) si.airframe = scenario.airframes.at(i);
     si.home = im_->homes[i];
     im_->agents[i]->updateScenario(si);
   }

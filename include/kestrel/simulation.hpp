@@ -34,6 +34,8 @@ struct RunResult {
 struct AgentStatus {
   bool gps = true, vo = true, link = true, gps_used = true, safety = false, avoiding = false, wing = false;
   double spoof = 0.0;  // spoofing CUSUM statistic
+  Vec3 accel = Vec3::Zero(), gyro = Vec3::Zero();  // most recent simulated IMU sample
+  bool imu_ok = true, mag_ok = true, baro_ok = true;
 };
 
 // One simulated vehicle and its whole stack, advanced one IMU step at a time. runScenario
@@ -53,6 +55,7 @@ class AgentSim {
   const NavFilter& navigation() const;
   const TruthState& truth() const;
   double battery() const;
+  DeckState deck() const;
   const std::vector<Event>& sensorEvents() const;  // the vehicle's own events, beside mission().events()
   std::string outcome() const;
   RunResult result() const;
