@@ -1,0 +1,110 @@
+# Kestrel Command
+
+[Open the station](https://darthh.github.io/kestrel-autonomy/live/) · [Source](../dashboard/live/) · [Map attribution](../dashboard/live/assets/atlas/README.md)
+
+Kestrel runs a seeded civilian research simulation in your browser. The aircraft, telemetry, weather and incidents are simulated. The local survey maps use aerial imagery and elevation data.
+
+## Follow a handoff
+
+1. **Wildfire Watch** opens 48 seconds into a three-aircraft survey at Lake Cuyamaca. Use **Restart** to see the launch. Keep the default seed and settings for this walkthrough.
+2. At 55 seconds KST-02 stops reporting. Select the alert. Check the timestamp of its last report, then select a remaining aircraft and open **Behavior tree** to inspect its current activity. **Operator** shows estimates. The truth view is for evaluating simulation errors.
+3. Open **Fleet** and watch two unfinished lanes change hands. Bookmark the handoff with **B**. Use **Run to end** to finish the exercise.
+4. Open **Debrief**. The two remaining aircraft complete all seven lanes, yet some ground stays unobserved. Lane completion counts finished assignments. Coverage counts sample points in the estimated camera footprint on a 32 × 24 grid. Turn on **Coverage** to find the gaps.
+5. Choose **View report → Print or save PDF** for an instructor summary. The report follows the current playback time.
+
+![Wildfire Watch in the Command view](assets/live-ground-station.png)
+
+## Build a different exercise
+
+**Plan** offers 13 templates and seven sites. Start with a survey to edit the fleet and geometry. Some exercises, including moving-deck recovery, use one aircraft.
+
+- Use **Draw area** to replace the survey rectangle. **Priority box** measures a smaller area separately. It leaves the assignment order unchanged. Check the route preview after an edit and use undo or redo as needed.
+- Select an aircraft for the whole team or enable **Choose each aircraft** for a mixed fleet. **Load survey preset** applies optional example parameters for V-BAT, Ghost-X or Bolt on eligible surveys.
+- **Use map elevations in the simulation** passes a 65 × 65 sampled grid to the engine on eligible sites. With the flat surface, the map can still display terrain. Review apparent ground clearance with that difference in mind.
+- Set conditions and a seed, add a briefing or markers, then choose **Review preflight**. Duration, energy and coverage forecasts are estimates.
+- **Save plan** keeps up to 30 plans in this browser. Download the plan JSON to move it elsewhere. A shared link includes the plan, notes, markers, bookmarks and instructor actions through the selected time. Anyone with the link can read that information. The receiving browser repeats the run with its installed build, so results can change between versions. Captured images stay out of links.
+
+## Inspect the aircraft
+
+**Menu → Aircraft hangar** opens the model gallery. Select a thumbnail, drag or use the arrow keys to orbit, and choose **Use in plan**. **Download GLB** saves the selected model.
+
+![Nine aircraft in the hangar with Bolt selected](assets/aircraft-hangar.png)
+
+The nine unarmed models are visual approximations in normalized display units. V-BAT uses the tail-sitter simulation. Ghost-X and Bolt use generic rotor dynamics. MQ-9 Reaper, MQ-1B Predator, RQ-4B Global Hawk and RQ-7B Shadow use a generic VTOL wing approximation. MQ-8B and MQ-8C Fire Scout use a generic rotor approximation. A display model does not establish real performance, aerodynamic fidelity or endurance.
+
+The [editable Blender scene](../design/Kestrel-Fleet.blend) contains the whole fleet. To regenerate that file and all [nine web models](../dashboard/live/assets/aircraft/) from the [generator](../tools/aircraft_models.py), run the following from the repository root. Back up hand edits first.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py
+```
+
+## Review a recording
+
+| View | What to inspect |
+| --- | --- |
+| Command | Aircraft list, last valid reports, alerts, decisions and coverage on the map |
+| Survey | Survey imagery, relief, flight paths and elevation profile |
+| Flight review | Maneuver measurements, flagged values and time-linked notes alongside the 3D scene |
+| Cockpit | Selected aircraft's synthetic feed and instruments |
+| Split cameras | Two perspectives at the same simulation time |
+
+**Replay** moves the instruments, map, alerts and cameras together. The recorder samples at half-second intervals. Historical frames keep their original reports. Return to the latest frame before making instructor changes. Export the recording as JSON for analysis, telemetry as CSV or the scenario as a configuration file. To reopen an exercise in the station, use its plan or shared link.
+
+The 3D view combines mapped terrain with illustrative objects, effects and models. The thermal-style view is a visual filter. These images cannot validate a real camera, detector, fire model or weather forecast.
+
+**Menu** or **Ctrl+K** opens the command palette. **Save site offline** caches the selected site's map, models and simulator on HTTPS or localhost. Keep the shared link to reopen the same plan offline. Online street tiles and external links still need a connection. Browser storage limits and clearing site data affect saved plans, results and offline files.
+
+## Compare two runs
+
+**Studio** starts fresh runs of the active plan in a background worker. Choose one difference, keep **1 pair** for a quick check, then run the comparison. The baseline and variant use matching seeds. Studio excludes instructor actions from the interactive session.
+
+- Compare completion, recovery, duration, horizontal error, energy and outcomes by seed. For a maritime exercise, inspect the on-deck recovery count.
+- Scrub the first pair's synchronized traces. The first reported difference is a sampled change in activity or availability, or more than one metre of horizontal separation between estimates. Its timestamp depends on the sampling interval.
+- Compare the same plan against a previous baseline stored in this browser. Save the results JSON for a durable record. Batches can reach 1,000 pairs and can take considerable time.
+- The performance display measures the time the browser spends advancing the simulation each frame. It cannot measure whole-machine CPU utilization.
+
+## Extend the simulator
+
+The [C++ skill interface](../include/kestrel/autonomy_api.hpp) exposes `kestrel::api::registerSkill` and `kVersion`. See [built-in examples](../src/skills.cpp). A factory creates a new skill for each instance. While active, the simulator calls it at 10 Hz with time, position and velocity estimates in local north/east/down coordinates, horizontal uncertainty, energy percentage and mission altitude.
+
+Build with `-DKESTREL_PYTHON=ON` and the Python dependencies in [requirements.txt](../requirements.txt). Run from the repository root with `PYTHONPATH=tools`. This Python example holds for three simulation seconds, then finishes.
+
+```python
+from kestrel_tools.contingency import kestrel_py
+
+sdk = kestrel_py()
+
+def sample(args):
+    start = None
+
+    def tick(view):
+        nonlocal start
+        if start is None:
+            start = view["t"]
+        active = view["t"] - start < args[0]
+        return {"kind": "hold" if active else "done", "status": "sampling"}
+
+    return tick
+
+assert sdk.register_skill("sample", sample, sdk.API_VERSION)
+flight = sdk.Flight("name=demo\nskill=sample\nskill_args=3\n", 1)
+flight.advance(300)
+print(flight.result()["outcome"])
+```
+
+API version 1 accepts `hold`, `done` or `goto` with a finite local target. Duplicate names and incompatible versions are rejected. Only run trusted local code. The browser station does not load native or Python plug-ins from shared links.
+
+## Interpret the recorded-data evaluation
+
+[Published scores](results/validation.json) cover four EuRoC sequences from two rooms. Ten seeds per condition produce 260 replays. The recorded IMU and reference trajectory come from each log. Position and velocity aids are synthetic except where the velocity source is marked as stereo. The two stereo conditions use the reference sequence only.
+
+| Sequence | Aided horizontal RMSE | Denied horizontal RMSE | Denied NEES inside bounds |
+| --- | ---: | ---: | ---: |
+| V1_01_easy | 0.048 m | 0.409 m | 32.3% |
+| V1_02_medium | 0.032 m | 0.124 m | 87.5% |
+| V1_03_difficult | 0.030 m | 0.128 m | 94.7% |
+| V2_02_medium | 0.032 m | 0.326 m | 17.7% |
+
+These rows use synthetic velocity and the same 8× IMU noise setting. The denied runs lose horizontal position aiding at 15 seconds. The low fractions of normalized estimation error squared (NEES) inside the statistical bounds on V1_01 and V2_02 show that uncertainty calibration varies sharply across recordings. This evaluation covers estimator replay only.
+
+With the native replay program built and `PYTHONPATH=tools`, run `python -m kestrel_tools.validation --fetch` to fetch the logs and score them. Stereo evaluation also requires the precomputed `vo_stereo.csv` file in the reference log directory. The output records hashes of the inputs used and machine-dependent timings.

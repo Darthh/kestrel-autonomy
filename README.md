@@ -266,17 +266,16 @@ Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The hi
 
 ## Live ground station
 
-The [ground station](https://darthh.github.io/kestrel-autonomy/live/) opens 50 simulated seconds into a three-aircraft survey of Mission Bay. **Restart** begins at launch. The location selector offers six San Diego County sites and Emerald Bay at Lake Tahoe. Changing the site or scenario starts a new flight. Pause or move the time slider to inspect a particular moment.
+[Kestrel Command](https://darthh.github.io/kestrel-autonomy/live/) opens **Wildfire Watch** at Lake Cuyamaca. Seven simulated seconds later, KST-02 stops reporting. Select its critical alert to inspect the last valid report. In **Fleet**, watch the other aircraft reclaim the two unfinished lanes. Run to the end, then compare lane completion with observed area in **Debrief**.
 
-The 2D and 3D views share the same aerial imagery, elevation grid, launch point and metre-scale survey geometry. Use **Layers** to show shaded relief with 20 m contours, water boundaries, flight trails, a metric grid or the scenario geofence. The online OpenStreetMap view also supports worldwide pan and zoom. In 3D, drag to orbit and use the zoom controls to inspect the terrain. Select an aircraft on the map or in the fleet list to see its instruments and elevation profile.
+![Kestrel Command showing the aircraft list, survey map and selected aircraft](docs/assets/live-ground-station.png)
 
-Aircraft altitude is the elevation of the simulated base plus the simulator's launch-relative height. The station subtracts the sampled ground elevation to display AGL. The terrain is a visual reference for the existing flight model. The profile follows recorded horizontal distance and uses the same elevations as the instruments. Map data, fonts and the terrain renderer are served with the station. [Map sources and resolutions](dashboard/live/assets/atlas/README.md)
+- **Plan** offers 13 exercises across seven [survey landscapes](dashboard/live/assets/atlas/README.md). Draw the survey and priority boxes, choose a fleet, review expected coverage, and launch a seeded simulation. The optional elevation grid feeds sampled terrain into the simulator.
+- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens nine unarmed [Blender models](design/Kestrel-Fleet.blend) with orbit controls and GLB downloads.
+- **Replay** synchronizes reports, camera views, bookmarks and events. Save a simulation link or download the run, telemetry and scenario. **Debrief** includes an instructor summary and printable PDF report.
+- **Studio** runs paired experiments in a separate WebAssembly worker. Compare changes across matching seeds, review event timing, and inspect [recorded-data results](docs/results/validation.json) from two EuRoC rooms.
 
-<p align="center">
-  <img src="docs/assets/live-ground-station.png" alt="Kestrel ground station showing a Mission Bay aerial survey with aircraft tracks, a launch marker, selected-aircraft telemetry and a ground and aircraft elevation profile" width="1000">
-</p>
-
-**Aircraft** picks a preset modelled on a real aircraft's published figures: Shield AI's V-BAT, or Anduril's Ghost-X or Bolt. Each sets the cruise speed, mission altitude, link range and survey size, from a 2 × 2.4 km survey for Bolt to a 12 × 6 km one for V-BAT. The maps cover 16 km on a side to hold them. [`aircraft.json`](dashboard/live/aircraft.json) lists each figure's source and marks what is assumed (Anduril does not publish cruise speeds). V-BAT flies Kestrel's tail-sitter model. For now, fuel and battery do not run down (see [limitations](#limitations-and-next-steps)). **Seed** reruns the same flight with different sensor noise. The map tools work as in the lab: drag out a **GPS jammer**, **GPS spoofer**, **radio jammer** or **no-fly zone**, or **kill a drone**. Each action is replayed when you scrub back, and it is included when you download the scenario.
+See the [station walkthrough, model limitations and plug-in SDK](docs/COMMAND.md).
 
 The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) runs the same WebAssembly core on the original engineering map.
 
@@ -771,15 +770,15 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Terrain fixes are not independent.** The terrain particle filter moves with the navigation filter's velocity, so its fixes are correlated with the filter. They are inflated 3×, and that scenario's consistency is held to a lower bar (75–85 % inside depending on seed count). A tightly coupled design would avoid this.
 - **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
 - **VTOL models are kinematic.** The quad-plane and tail-sitter follow commanded attitudes with rate limits; there is no aerodynamic model of the transition, where real tail-sitters are hardest to fly. The safety monitor's braking backup assumes hover, so it guards hover flight only.
-- **Perception is a detector model.** There is no image rendering or neural detector; detections are drawn from the true geometry with misses, pixel noise and false alarms, and the ground is flat.
-- **Swarm radio is idealised.** Broadcasts are lost at random, beyond a range limit or inside a radio jammer, with no latency or bandwidth limit. The swarm uses the multirotor only.
+- **Perception** uses synthetic detections. The WebGL camera and thermal-style views illustrate the scenario. The detector draws misses, noise and false alarms from the simulation geometry.
+- **Swarm radio** uses probabilistic drop, range, optional latency and a message budget. Multi-airframe exercises share one planning altitude.
 - **Cooperative localization ignores cross-correlation.** GPS-only anchors stop information from looping back, but a drone ranging to the same anchor every second still treats each range as independent. Covariance intersection or a joint filter would be the rigorous version.
 - **Collision avoidance is 2-D.** Drones avoid each other in the horizontal plane at survey altitude, using beacons of their estimates; there is no vertical separation and no avoidance of non-cooperative aircraft.
 - **Tracking assumes known identities.** Each detection says which vehicle it came from; real tracking would have to associate them, as the search-and-rescue tracker does. Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
 - **Map matching is against a synthetic map.** The ground is procedural texture on flat terrain, with no 3-D relief, seasons, shadows or lens effects. The registration error model (about a metre, slowly varying) and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
-- **Aircraft presets are partial.** Speeds, altitudes, link range and survey size follow published figures. Fuel and battery are set not to run down yet, so endurance is listed but not simulated.
+- **Aircraft models** are unarmed visual approximations. Kestrel uses generic rotor, VTOL and tail-sitter dynamics. Optional survey presets use illustrative energy curves. No aircraft-specific flight performance has been validated.
 - **Relaying needs a drone in between.** In `swarm_ddil` the auction usually puts two drones on one side and one alone on the other, so no drone is placed to relay, and relaying did not change the result. Moving a drone to act as a relay is the next step.
 - **Simulated VO is a velocity model.** Inside the simulator, VO is delayed, scaled body-frame velocity with white noise plus a slowly varying bias; the real camera pipeline runs only on the EuRoC replay.
 
