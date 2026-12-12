@@ -35,13 +35,19 @@
         </span><span class="loc-divider">/</span><span id="base-coords" class="mono"></span></div>
       </div>
       <div class="scenario-controls">
+        <label class="scenario-label">Aircraft <span class="select-wrap">
+          <select id="aircraft"><option value="scenario">Scenario's own aircraft</option></select>
+          <svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg>
+        </span></label>
         <label class="scenario-label">Scenario <span class="select-wrap">
           <select id="scenario"><option value="sandbox">Shoreline survey</option><option value="swarm_dense">Compact fleet survey</option><option value="tailsitter_survey">Tail-sitter survey</option></select>
           <svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg>
         </span></label>
+        <label class="scenario-label">Seed <input id="seed" class="seed" type="number" min="0" max="999999" step="1" value="1" inputmode="numeric"></label>
         <button id="restart" class="outline"><svg class="icon"><use href="assets/icons.svg#refresh"/></svg>Restart</button>
       </div>
     </section>
+    <p class="aircraft-note" id="aircraft-note"></p>
     <div class="console">
       <div class="map-column">
         <section class="panel map-panel" id="mission" aria-labelledby="map-title">
@@ -52,6 +58,15 @@
               <button id="layers-button" class="outline" aria-expanded="false" aria-controls="layer-menu"><svg class="icon"><use href="assets/icons.svg#stack-2"/></svg>Layers</button>
               <button id="expand" class="icon-button" aria-label="Expand mission map" aria-pressed="false" title="Expand mission map"><svg class="icon"><use href="assets/icons.svg#arrows-maximize"/></svg></button>
             </div>
+          </div>
+          <div class="tool-row" role="group" aria-label="Map tools">
+            <button type="button" data-tool="select" aria-pressed="true">Select drone</button>
+            <button type="button" data-tool="gps_jammers" aria-pressed="false"><i class="swatch" style="--c:#ff6b6b"></i>GPS jammer</button>
+            <button type="button" data-tool="gps_spoofers" aria-pressed="false"><i class="swatch" style="--c:#f2b03d"></i>GPS spoofer</button>
+            <button type="button" data-tool="comm_jammers" aria-pressed="false"><i class="swatch" style="--c:#b98cff"></i>Radio jammer</button>
+            <button type="button" data-tool="no_fly_zones" aria-pressed="false"><i class="swatch" style="--c:#3ddc97"></i>No-fly zone</button>
+            <button type="button" data-tool="kill" aria-pressed="false">Kill drone</button>
+            <span class="tool-hint" id="tool-hint" role="status">Click a drone to follow it.</span>
           </div>
           <div class="map-stage">
             <div id="geo-map" aria-label="Interactive geographic survey map"></div>
@@ -87,7 +102,7 @@
             <button class="play" id="play" aria-label="Pause simulation" title="Pause simulation"><svg class="icon"><use href="assets/icons.svg#player-pause"/></svg></button>
             <span id="elapsed" class="mono">00:00</span><span class="time-div">/</span><span id="duration" class="mono dim">--:--</span>
             <input type="range" id="timeline" aria-label="Simulation time" min="0" max="900" step="1" value="0">
-            <label class="select-wrap speed"><select aria-label="Playback speed" id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option><option value="10">10×</option></select><svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg></label>
+            <label class="select-wrap speed"><select aria-label="Playback speed" id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option><option value="60">60×</option></select><svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg></label>
           </div>
         </section>
         <section class="panel profile-panel" aria-labelledby="profile-title">
@@ -103,7 +118,7 @@
           <div class="aircraft-head"><div class="aircraft-icon"><svg class="icon"><use href="assets/icons.svg#drone"/></svg></div><div><h3 id="callsign">—</h3><span id="flight-mode" class="dim">Awaiting simulation</span></div><div class="course-dial" aria-hidden="true"><b>N</b><i id="course-needle"></i></div></div>
           <div class="key-readings"><div><span>Altitude AGL</span><strong id="agl">—</strong><small>m</small></div><div><span>Ground speed</span><strong id="groundspeed">—</strong><small>m/s</small></div></div>
           <dl class="readings"><div><dt>Aircraft altitude <abbr title="Mean sea level">MSL</abbr></dt><dd id="msl">—</dd></div><div><dt>Ground elevation</dt><dd id="ground-elevation">—</dd></div><div><dt>Distance from base</dt><dd id="range">—</dd></div><div><dt>Ground track</dt><dd id="course">—</dd></div><div><dt>Navigation / data link</dt><dd id="sensors">—</dd></div></dl>
-          <div class="battery-row"><svg class="icon"><use href="assets/icons.svg#battery"/></svg><span>Battery</span><div class="battery-track"><i id="battery-bar"></i></div><b id="battery-value">—</b></div>
+          <div class="battery-row"><svg class="icon"><use href="assets/icons.svg#battery"/></svg><span id="energy-label">Battery</span><div class="battery-track"><i id="battery-bar"></i></div><b id="battery-value">—</b></div>
         </section>
         <section class="panel fleet-panel" aria-labelledby="fleet-title">
           <div class="panel-head"><h2 id="fleet-title"><svg class="icon"><use href="assets/icons.svg#drone"/></svg>Fleet</h2><span class="count" id="fleet-count">—</span></div>

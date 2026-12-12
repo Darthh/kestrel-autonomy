@@ -71,7 +71,7 @@ export class TerrainView {
     for (const tex of this.textures.values()) gl.deleteTexture(tex);
     this.textures.clear();
     this.site = site;
-    const cells = 144,
+    const cells = 250, // 251^2 vertices: within 16-bit indices, about 64 m apart on a 16 km map
       stride = cells + 1;
     const vertices = new Float32Array(stride ** 2 * 5),
       indices = new Uint16Array(cells ** 2 * 6);

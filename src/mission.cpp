@@ -24,6 +24,11 @@ constexpr double kWingAccept = 35.0;    // m, waypoint reached in wing flight
 constexpr double kWingMinLeg = 150.0;   // m, legs longer than this are flown as a fixed wing
 constexpr double kBackTransition = 160.0;  // m from the landing point to start slowing to hover
 constexpr double kMaxLateral = 6.87;    // m/s^2, 35 degrees of bank
+// Wing and hover meet at this speed whatever the cruise: a faster aircraft accelerates the rest
+// of the way on the wing, and slows on the wing before pitching up to hover. (Above about 20 m/s
+// in hover, rotor drag and attitude chase each other and the airframe spins.)
+constexpr double kTransitionSpeed = 18.0;  // m/s
+constexpr double kWingDecel = 2.0;         // m/s^2, slowing on the wing
 // Ship recovery
 constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
 constexpr double kDeckFast = 2.0;       // m/s descent (relative to the deck) above kDeckSlowBelow
@@ -119,7 +124,11 @@ Mission::Mission(const Scenario& scenario)
       ++next_wp_;
       log("waypoint", std::to_string(next_wp_) + "/" + std::to_string(waypoints_.size()));
     }
-    if (next_wp_ == waypoints_.size() && external_tasks_ && !survey_closed_) return Status::Running;  // hold for tasks
+    if (next_wp_ == waypoints_.size() && external_tasks_ && !survey_closed_) {  // hold for tasks
+      // A wing cannot hover where it is: wait over home instead of flying on at the last target.
+      if (vtol_) flyTo(homeNow() + Vec3(0.0, 0.0, -s_.altitude), kAcceptRadius, false);
+      return Status::Running;
+    }
     if (next_wp_ == waypoints_.size()) {
       if (!survey_done_) log("survey_complete");
       survey_done_ = true;
@@ -254,6 +263,15 @@ double Mission::finishCost() const {
     at = waypoints_[i];
   }
   length += (at - homeNow()).head<2>().norm();
+  return legCost(length);
+}
+
+double Mission::legCost(double length) const {
+  // Cruise `length` metres, then descend at about 1 m/s on average, plus 15 s margin. A VTOL
+  // with a known wing burn rate flies it on the wing and only the descent in hover.
+  if (vtol_ && s_.battery_drain_wing >= 0.0) {
+    return length / s_.wing_speed * s_.battery_drain_wing + (s_.altitude / 1.0 + 15.0) * s_.battery_drain_hover;
+  }
   const double seconds = length / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
   return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
 }
@@ -289,10 +307,7 @@ bool Mission::geofenceAtRisk() const {
 }
 
 double Mission::returnCost() const {
-  // Cruise home, descend at about 1 m/s on average, plus 15 s margin, all at the cruise drain rate.
-  const double dist = (in_.nav.p - homeNow()).head<2>().norm();
-  const double seconds = dist / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
-  return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
+  return legCost((in_.nav.p - homeNow()).head<2>().norm());
 }
 
 bool Mission::reached(const Vec3& target, double tolerance) const {
@@ -385,12 +400,17 @@ void Mission::updateFlightMode() {
     transitioning_ = true;
     log("transition_started", "accelerating to wing flight");
   }
-  if (transitioning_ && speed >= 0.85 * s_.wing_speed) {
+  const double switch_speed = std::min(s_.wing_speed, kTransitionSpeed);
+  if (transitioning_ && speed >= 0.85 * switch_speed) {
     transitioning_ = false;
     wing_ = true;
     log("transition_to_wing", fmt(speed) + " m/s");
   }
-  if ((wing_ || transitioning_) && (landing || (goal_is_home && to_goal < kBackTransition))) {
+  const double slowing_room = std::max(0.0, sq(speed) - sq(switch_speed)) / (2.0 * kWingDecel);
+  slowing_ = wing_ && goal_is_home && to_goal < kBackTransition + slowing_room + 2.0 * speed;
+  if ((wing_ || transitioning_) && (landing || (goal_is_home && to_goal < kBackTransition)) &&
+      (!wing_ || speed <= switch_speed + 1.0 || landing)) {
+    slowing_ = false;
     wing_ = false;
     transitioning_ = false;
     back_transition_ = true;
@@ -419,9 +439,17 @@ Vec3 Mission::wingCommand(const NavState& nav) const {
     const Vec2 dir = v / speed;
     const double eta = std::atan2(dir.x() * to.y() - dir.y() * to.x(), dir.dot(to));
     double a_lat = 2.0 * speed * speed * std::sin(eta) / std::max(to.norm(), 30.0);
-    if (std::abs(eta) > 0.5 * kPi) a_lat = std::copysign(kMaxLateral, eta);  // target behind: hardest turn
+    if (std::abs(eta) > 0.5 * kPi) {
+      // Target behind: hardest turn, and keep turning the same way. Directly behind, eta flips
+      // between +pi and -pi tick to tick, and so would the bank, rocking the airframe.
+      if (turn_dir_ == 0) turn_dir_ = eta >= 0.0 ? 1 : -1;
+      a_lat = turn_dir_ * kMaxLateral;
+    } else {
+      turn_dir_ = 0;
+    }
     a_lat = std::clamp(a_lat, -kMaxLateral, kMaxLateral);
-    const double a_long = std::clamp(s_.wing_speed - speed, -2.0, 2.0);
+    const double cruise = slowing_ ? std::min(s_.wing_speed, kTransitionSpeed) : s_.wing_speed;
+    const double a_long = std::clamp(cruise - speed, -kWingDecel, 2.0);
     a.head<2>() = a_long * dir + a_lat * Vec2(-dir.y(), dir.x());
   }
   a.z() = std::clamp(1.5 * (0.5 * (target.z() - nav.p.z()) - nav.v.z()), -2.0, 2.0);

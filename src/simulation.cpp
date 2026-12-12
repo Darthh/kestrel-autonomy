@@ -148,6 +148,7 @@ struct AgentSim::State {
     ship_rng = Rng(seed + 43);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
+    if (scenario.airframe != "multirotor") vehicle.setMaxSpeed(std::max(25.0, 1.25 * scenario.wing_speed));
     if (scenario.ship) {
       ship = std::make_unique<Ship>(Vec2(scenario.home[0], scenario.home[1]), scenario.ship_speed, scenario.ship_heading,
                                     scenario.sea_state, seed + 41);
@@ -322,6 +323,8 @@ bool AgentSim::State::step() {
         const NavState& x = nav->state();
         AvoidParams ap;
         ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear
+        // Never slower than the aircraft flies: a VTOL must reach wing speed to transition.
+        ap.max_speed = std::max(ap.max_speed, 1.2 * (s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed));
         const Vec2 preferred = x.v.head<2>() + accel_cmd.head<2>() * kAvoidTau;
         const Vec2 safe = avoidVelocity(x.p.head<2>(), x.v.head<2>(), preferred,
                                         Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)), neighbours, ap);
@@ -378,7 +381,9 @@ bool AgentSim::State::step() {
     if (failed_gyro_axis >= 0) imu.gyro(failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
     if (!vehicle.onGround()) {
       // Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
-      const double drain = vehicle.wingMode() ? 0.35 * s.battery_drain_hover + 0.00005 * vehicle.truth().v.squaredNorm()
+      const double wing = s.battery_drain_wing >= 0.0 ? s.battery_drain_wing
+                                                      : 0.35 * s.battery_drain_hover + 0.00005 * vehicle.truth().v.squaredNorm();
+      const double drain = vehicle.wingMode() ? wing
                                               : s.battery_drain_hover + s.battery_drain_speed2 * vehicle.truth().v.squaredNorm();
       battery = std::max(0.0, battery - drain * dt);
     }

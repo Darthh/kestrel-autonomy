@@ -276,6 +276,8 @@ Aircraft altitude is the elevation of the simulated base plus the simulator's la
   <img src="docs/assets/live-ground-station.png" alt="Kestrel ground station showing a Mission Bay aerial survey with aircraft tracks, a launch marker, selected-aircraft telemetry and a ground and aircraft elevation profile" width="1000">
 </p>
 
+**Aircraft** picks a preset modelled on a real aircraft's published figures: Shield AI's V-BAT, or Anduril's Ghost-X or Bolt. Each sets the cruise speed, mission altitude, link range and survey size, from a 2 × 2.4 km survey for Bolt to a 12 × 6 km one for V-BAT. The maps cover 16 km on a side to hold them. [`aircraft.json`](dashboard/live/aircraft.json) lists each figure's source and marks what is assumed (Anduril does not publish cruise speeds). For now, fuel and battery do not run down, and V-BAT flies Kestrel's quad-plane model rather than its tail-sitter model (see [limitations](#limitations-and-next-steps)). **Seed** reruns the same flight with different sensor noise. The map tools work as in the lab: drag out a **GPS jammer**, **GPS spoofer**, **radio jammer** or **no-fly zone**, or **kill a drone**. Each action is replayed when you scrub back, and it is included when you download the scenario.
+
 The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) runs the same WebAssembly core on the original engineering map.
 
 | In the simulation lab | What the stack does |
@@ -751,6 +753,7 @@ expect_anees_in_bounds_min = 0.85
 | `map_nav`, `map_featureless`, `map_change` | 0, none, 0.15 | Camera-to-map matching while GPS is out; circles of ground with no texture; scene change since the map was made |
 | `ship`, `ship_speed`, `ship_heading`, `sea_state`, `deck_window`, `deck_beacon` | 0, 5 m/s, 90°, 3, 1, 1 | Launch from and recover to a moving ship; wait for a predicted quiet deck; ship-relative beacons near the deck |
 | `skill`, `skill_args` | none | A plug-in skill flies the mission instead of the survey |
+| `battery_drain_wing` | built-in estimate | %/s in wing flight for a VTOL (cruise and return costs then use it) |
 | `target_drift` | 0 0 | People in the water drift with the current (m/s north, east) |
 
 Expectations (`expect_*`) are read only by the Python harness. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), ship recovery (`landed_on_deck`, `touchdown_speed_max`, `touchdown_tilt_max_deg`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`tools/kestrel_tools/rules.py`](tools/kestrel_tools/rules.py). An unknown `expect_` key fails the test rather than being skipped.
@@ -775,6 +778,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Map matching is against a synthetic map.** The ground is procedural texture on flat terrain, with no 3-D relief, seasons, shadows or lens effects. The registration error model (about a metre, slowly varying) and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
 - **The tail-sitter and long GPS- and VO-denied legs.** After about three minutes without either, the tail-sitter's pitch-up into hover diverged the attitude estimate on 5 of 20 seeds of the GPS-denied ship scenario. The filter then isolated the healthy magnetometer, because its innovations were large. The multirotor, and the tail-sitter with visual odometry, recover every time, so `ship_recovery_gps_denied` flies a multirotor.
+- **Aircraft presets are partial.** Speeds, altitudes, link range and survey size follow published figures. Fuel and battery are set not to run down yet, so endurance is listed but not simulated. V-BAT flies the quad-plane model because, in long multi-drone surveys, the tail-sitter's pitch-up to hover still loses the attitude estimate on about one aircraft in four. Slowing on the wing first (now done) and committing to one turn direction did not remove it.
 - **Relaying needs a drone in between.** In `swarm_ddil` the auction usually puts two drones on one side and one alone on the other, so no drone is placed to relay, and relaying did not change the result. Moving a drone to act as a relay is the next step.
 - **Simulated VO is a velocity model.** Inside the simulator, VO is delayed, scaled body-frame velocity with white noise plus a slowly varying bias; the real camera pipeline runs only on the EuRoC replay.
 

@@ -215,3 +215,14 @@ body:has(.expanded) { overflow:hidden }
   .wordmark svg { width:145px; flex:none }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important } }
+
+/* Aircraft presets, seed and the map tools (threats, kill) */
+.seed { height:34px; width:84px; padding:0 10px; border:1px solid var(--edge); border-radius:5px; background:var(--panel-hi); color:var(--ink); font:500 14px var(--mono); letter-spacing:0; text-transform:none }
+.aircraft-note { margin:-6px 0 12px; color:var(--muted); font-size:12.5px; line-height:1.45 }
+.aircraft-note a { color:var(--air) }
+.tool-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 12px; border-bottom:1px solid var(--edge) }
+.tool-row button { display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 11px; border:1px solid var(--edge); border-radius:5px; background:var(--panel-hi); color:var(--ink); font:500 13px inherit; cursor:pointer }
+.tool-row button[aria-pressed="true"] { border-color:var(--ink); background:#2b3538 }
+.tool-row .swatch { width:9px; height:9px; border-radius:50%; background:var(--c) }
+.tool-hint { margin-left:auto; color:var(--muted); font-size:12px }
+#geo-map.drawing { cursor:crosshair }

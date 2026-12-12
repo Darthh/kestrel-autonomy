@@ -10,6 +10,13 @@ const attribution = {
     '<a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html">U.S. Census TIGER/Line</a>',
   street: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
 };
+// Threats an operator can draw, as LiveSession scenario keys.
+export const ZONES = {
+  gps_jammers: { label: "GPS jammer", color: "#ff6b6b" },
+  gps_spoofers: { label: "GPS spoofer", color: "#f2b03d" },
+  comm_jammers: { label: "Radio jammer", color: "#b98cff" },
+  no_fly_zones: { label: "No-fly zone", color: "#3ddc97" },
+};
 const metricStep = (m) => {
   const unit = 10 ** Math.floor(Math.log10(Math.max(m, 0.01)));
   return ([5, 2, 1].find((v) => v <= m / unit) || 1) * unit;
@@ -38,8 +45,11 @@ export class SurveyMap {
       [...document.querySelectorAll("[data-layer]")].map((box) => [box.dataset.layer, box.checked])
     );
     this.hits = [];
+    this.tool = "select";
+    this.draft = null;
     this.map.on("move zoom resize", () => this.invalidate());
     this.map.on("click", (event) => this.pick(event.containerPoint.x, event.containerPoint.y));
+    this.bindDrawing();
     this.map.on("zoomend", () => this.updateScale());
     this.map.setView([32.776, -117.218], 16);
     this.bindControls();
@@ -71,6 +81,50 @@ export class SurveyMap {
   setMission(layers) {
     this.layers = layers;
     this.fit();
+  }
+  setLayers(layers) {
+    this.layers = layers;
+    this.invalidate();
+  }
+  // select | kill | a ZONES key. Drawing a zone takes the drag, so the map does not pan.
+  setTool(tool) {
+    this.tool = tool;
+    this.draft = null;
+    if (ZONES[tool]) this.map.dragging.disable();
+    else this.map.dragging.enable();
+    this.map.getContainer().classList.toggle("drawing", Boolean(ZONES[tool]) || tool === "kill");
+  }
+  bindDrawing() {
+    const box = this.map.getContainer();
+    const local = (ev) => {
+      const ll = this.map.mouseEventToLatLng(ev);
+      return this.site.local(ll.lat, ll.lng);
+    };
+    box.addEventListener("pointerdown", (ev) => {
+      if (!ZONES[this.tool] || this.in3D || !this.site || ev.button !== 0) return;
+      const [n, e] = local(ev);
+      this.draft = { key: this.tool, n, e, r: 0 };
+      box.setPointerCapture(ev.pointerId);
+      ev.stopPropagation();
+    });
+    box.addEventListener("pointermove", (ev) => {
+      if (!this.draft) return;
+      const [n, e] = local(ev);
+      this.draft.r = Math.hypot(n - this.draft.n, e - this.draft.e);
+      this.invalidate();
+    });
+    const finish = () => {
+      if (!this.draft) return;
+      const draft = this.draft;
+      this.draft = null;
+      this.invalidate();
+      this.onZone?.(draft);
+    };
+    box.addEventListener("pointerup", finish);
+    box.addEventListener("pointercancel", () => {
+      this.draft = null;
+      this.invalidate();
+    });
   }
   localBounds() {
     const bounds = L.latLngBounds(this.site.bounds);
@@ -300,7 +354,9 @@ export class SurveyMap {
       (p) =>
         Math.hypot(p.x - x, p.y - y) < 17 || (x >= p.left && x <= p.left + p.w && y >= p.top && y <= p.top + 18)
     );
-    if (hit) this.selectAircraft(hit.i);
+    if (!hit) return;
+    if (this.tool === "kill") this.onKill?.(hit.i);
+    else this.selectAircraft(hit.i);
   }
   update(state, samples, selected) {
     this.state = state;
@@ -373,6 +429,7 @@ export class SurveyMap {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    this.drawZones();
     if (!this.flags.lanes || this.pixelScale < 0.025) return;
     const [n0, e0, n1, e1] = layers.survey;
     const corners = [
@@ -412,6 +469,37 @@ export class SurveyMap {
           ctx.lineWidth = 1;
           ctx.stroke();
         }
+    }
+  }
+  circle(n, e, r) {
+    this.path(
+      Array.from({ length: 72 }, (_, i) => [n + r * Math.cos((i * Math.PI) / 36), e + r * Math.sin((i * Math.PI) / 36)]),
+      true
+    );
+  }
+  drawZones() {
+    const ctx = this.ctx,
+      t = this.state.t;
+    const zones = Object.entries(ZONES).flatMap(([key, z]) =>
+      (this.layers[key] || []).map(([n, e, r, from, until]) => ({ key, z, n, e, r, on: t >= from && (until === null || t < until) }))
+    );
+    if (this.draft) zones.push({ key: this.draft.key, z: ZONES[this.draft.key], ...this.draft, on: true, draft: true });
+    for (const { key, z, n, e, r, on, draft } of zones) {
+      if (r <= 0) continue;
+      this.circle(n, e, r);
+      ctx.globalAlpha = on ? 0.2 : 0.07;
+      ctx.fillStyle = z.color;
+      ctx.fill();
+      ctx.globalAlpha = on ? 0.95 : 0.4;
+      ctx.strokeStyle = z.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(draft || key === "comm_jammers" ? [6, 5] : []);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      const [x, y] = this.position(n, e);
+      const label = draft ? z.label + " · " + (r >= 1000 ? (r / 1000).toFixed(2) + " km" : Math.round(r) + " m") : z.label + (on ? "" : " · off");
+      this.tag(label, x - 34, y - 9, z.color);
     }
   }
   tag(text, x, y, color) {

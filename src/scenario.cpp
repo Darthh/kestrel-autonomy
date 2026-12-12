@@ -157,7 +157,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "battery_drain_wing"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -179,6 +179,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.battery_start = c.number("battery_start", s.battery_start);
   s.battery_drain_hover = c.number("battery_drain_hover", s.battery_drain_hover);
   s.battery_drain_speed2 = c.number("battery_drain_speed2", s.battery_drain_speed2);
+  s.battery_drain_wing = c.number("battery_drain_wing", s.battery_drain_wing);
+  require(!c.has("battery_drain_wing") || s.battery_drain_wing >= 0.0, "battery_drain_wing must not be negative");
   s.battery_reserve = c.number("battery_reserve", s.battery_reserve);
   s.battery_critical = c.number("battery_critical", s.battery_critical);
   s.link_timeout = c.number("link_timeout", s.link_timeout);
@@ -275,7 +277,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     }
   }
 
-  require(s.duration > 0.0 && s.duration <= 3600.0, "duration must be in (0, 3600] s");
+  require(s.duration > 0.0 && s.duration <= 14400.0, "duration must be in (0, 14400] s");
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
   require(s.cruise_speed > 0.0 && s.cruise_speed <= 25.0, "cruise_speed must be in (0, 25] m/s");
   require(s.survey_spacing > 0.0, "survey_spacing must be positive");
@@ -335,7 +337,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.comm_latency >= 0.0 && s.comm_latency <= 10.0, "comm_latency must be in [0, 10] s");
   require(s.comm_bandwidth == 0.0 || (s.comm_bandwidth >= 1.0 && s.comm_bandwidth <= 100.0),
           "comm_bandwidth must be 0 (unlimited) or in [1, 100] messages per second");
-  require(s.wing_speed >= 14.0 && s.wing_speed <= 30.0, "wing_speed must be in [14, 30] m/s");
+  require(s.wing_speed >= 14.0 && s.wing_speed <= 45.0, "wing_speed must be in [14, 45] m/s");
   return s;
 }
 

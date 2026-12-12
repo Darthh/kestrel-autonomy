@@ -1,0 +1,124 @@
+{
+  "note": "Simulation presets, not manufacturer data. Speeds, altitudes, link range and mission size follow the published figures cited; anything marked assumed is not published. Fuel and battery do not run down yet: endurance is listed but not simulated. Each preset's lines are appended to the chosen scenario (later assignments win).",
+  "models": [
+    {
+      "id": "scenario",
+      "name": "Scenario's own aircraft",
+      "maker": "Kestrel",
+      "energy": "Battery",
+      "summary": "The airframe, speeds and survey area the scenario was written with.",
+      "lines": []
+    },
+    {
+      "id": "vbat",
+      "name": "V-BAT",
+      "maker": "Shield AI",
+      "energy": "Fuel",
+      "summary": "VTOL that cruises on the wing at about 100 km/h; 12+ hours endurance. Flown here with Kestrel's quad-plane model.",
+      "published": {
+        "endurance_h": 12,
+        "cruise_kmh": [
+          98,
+          120
+        ],
+        "ceiling_ft": 20000,
+        "range_km": 130,
+        "sources": [
+          "https://shield.ai/v-bat/",
+          "https://en.wikipedia.org/wiki/V-BAT"
+        ]
+      },
+      "assumed": "Mission altitude 300 m and the 12 x 6 km survey. The tail-sitter model is not used yet: its pitch-up to hover can lose the attitude estimate.",
+      "cruise_ms": 28,
+      "lines": [
+        "airframe = vtol",
+        "wing_speed = 28",
+        "cruise_speed = 10",
+        "altitude = 300",
+        "survey = 1000 -6000 7000 6000",
+        "survey_spacing = 1000",
+        "fence_radius = 12000",
+        "comm_range = 20000",
+        "coop_range = 5000",
+        "duration = 4500",
+        "battery_drain_hover = 0",
+        "battery_drain_speed2 = 0",
+        "battery_drain_wing = 0"
+      ]
+    },
+    {
+      "id": "ghostx",
+      "name": "Ghost-X",
+      "maker": "Anduril",
+      "energy": "Battery",
+      "summary": "Small helicopter-type sUAS: hovers and cruises on its rotor, 75 to 90 minutes endurance, 12 to 25 km link.",
+      "published": {
+        "endurance_min": [
+          75,
+          90
+        ],
+        "range_km": [
+          12,
+          25
+        ],
+        "max_takeoff_kg": 25,
+        "sources": [
+          "https://www.anduril.com/hardware/ghost-autonomous-suas/",
+          "https://www.defensenews.com/digital-show-dailies/dsei/2023/09/12/anduril-announces-ghost-x-with-more-payload-capacity-longer-flights/"
+        ]
+      },
+      "assumed": "Cruise speed 15 m/s (not published), mission altitude 120 m and the 3 x 4 km survey.",
+      "cruise_ms": 15,
+      "lines": [
+        "airframe = multirotor",
+        "cruise_speed = 15",
+        "altitude = 120",
+        "survey = 300 -2000 3300 2000",
+        "survey_spacing = 250",
+        "fence_radius = 4500",
+        "comm_range = 12000",
+        "coop_range = 3000",
+        "duration = 4500",
+        "battery_drain_hover = 0",
+        "battery_drain_speed2 = 0"
+      ]
+    },
+    {
+      "id": "bolt",
+      "name": "Bolt",
+      "maker": "Anduril",
+      "energy": "Battery",
+      "summary": "Man-portable VTOL quadcopter: 40 to 45 minutes endurance, about 20 km range.",
+      "published": {
+        "endurance_min": [
+          40,
+          45
+        ],
+        "range_km": 20,
+        "weight_kg": [
+          5.4,
+          6.8
+        ],
+        "sources": [
+          "https://designation-systems.net/dusrm/app4/bolt.html",
+          "https://defenceleaders.com/news/anduril-unveils-bolt-new-autonomous-uav"
+        ]
+      },
+      "assumed": "Cruise speed 14 m/s (not published), mission altitude 90 m and the 2 x 2.4 km survey.",
+      "cruise_ms": 14,
+      "lines": [
+        "airframe = multirotor",
+        "cruise_speed = 14",
+        "altitude = 90",
+        "survey = 200 -1200 2200 1200",
+        "survey_spacing = 150",
+        "fence_radius = 3000",
+        "comm_range = 10000",
+        "coop_range = 2500",
+        "duration = 3600",
+        "battery_drain_hover = 0",
+        "battery_drain_speed2 = 0"
+      ]
+    }
+  ]
+}

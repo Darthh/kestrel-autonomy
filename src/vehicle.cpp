@@ -10,7 +10,6 @@ namespace {
 constexpr double kAccelLag = 0.25;               // s
 constexpr double kYawRate = 45.0 * kPi / 180.0;  // rad/s
 constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the velocity
-constexpr double kMaxSpeed = 25.0;               // m/s, horizontal
 constexpr double kWingMaxLateral = 6.87;         // m/s^2, 35 degrees of bank
 constexpr double kWingStall = 12.0;              // m/s
 constexpr double kTailsitterRate = 120.0 * kPi / 180.0;  // rad/s, fastest attitude change (transitions)
@@ -150,7 +149,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   x_.p += x_.v * dt + 0.5 * x_.a * dt * dt;
   x_.v += x_.a * dt;
   const double speed_h = std::hypot(x_.v.x(), x_.v.y());
-  if (speed_h > kMaxSpeed) x_.v.head<2>() *= kMaxSpeed / speed_h;  // drag-limited top speed
+  if (speed_h > max_speed_) x_.v.head<2>() *= max_speed_ / speed_h;  // drag-limited top speed
   x_.q = Quat(R1);
   t_ += dt;
   if (ship_ != nullptr && on_ground_ && deck_offset_.norm() <= kDeckRadius) {

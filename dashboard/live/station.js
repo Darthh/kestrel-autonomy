@@ -1,5 +1,5 @@
 import { FieldSite, callsign, clock, colors, distance } from "./geography.mjs";
-import { SurveyMap } from "./survey-map.js";
+import { SurveyMap, ZONES } from "./survey-map.js";
 import { FlightProfile } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,14 +24,29 @@ function mode(a) {
   );
 }
 
+const HINTS = {
+  select: "Click a drone to follow it.",
+  kill: "Click a drone to make it fail. Its lanes go back to auction.",
+};
+const MIN_RADIUS = 15;
+
+// One run of the WebAssembly LiveSession. Operator commands (threats, failures) are kept with
+// the time they were made, so seeking backwards rebuilds the run and makes them again on cue.
 class SurveyFlight {
   constructor(module) {
     this.create = module.cwrap("kl_create", "number", ["string", "number"]);
     this.advance = module.cwrap("kl_advance", null, ["number"]);
+    this.api = {
+      zone: module.cwrap("kl_zone", "number", ["string", "number", "number", "number"]),
+      fail: module.cwrap("kl_fail", "number", ["number"]),
+    };
     this.text = (key) => module.UTF8ToString(module.ccall(key, "number", [], []));
+    this.commands = [];
   }
-  start(preset, site) {
-    if (this.create(window.KESTREL_PRESETS[preset].text, 1)) throw new Error(this.text("kl_error"));
+  start(text, seed, site, keepCommands = false) {
+    if (this.create(text, seed)) throw new Error(this.text("kl_error"));
+    if (!keepCommands) this.commands = [];
+    this.replay = [...this.commands];
     this.site = site;
     this.layers = JSON.parse(this.text("kl_layers"));
     this.history = Array.from({ length: this.layers.agents }, () => []);
@@ -39,8 +54,20 @@ class SurveyFlight {
     this.steps = 0;
     this.record();
   }
+  command(name, label, ...args) {
+    if (this.api[name](...args)) throw new Error(this.text("kl_error"));
+    this.commands.push({ t: this.state.t, name, args, label });
+    this.layers = JSON.parse(this.text("kl_layers"));
+    this.events.push([this.state.t, name === "fail" ? args[0] : -1, label, ""]);
+  }
   step() {
     if (this.state.finished) return;
+    while (this.replay.length && this.replay[0].t <= this.state.t + 1e-6) {
+      const c = this.replay.shift();
+      this.api[c.name](...c.args);
+      this.layers = JSON.parse(this.text("kl_layers"));
+      this.events.push([c.t, c.name === "fail" ? c.args[0] : -1, c.label, ""]);
+    }
     this.advance(STEP);
     this.steps++;
     this.record();
@@ -66,6 +93,7 @@ const map = new SurveyMap(selectAircraft),
   profile = new FlightProfile($("profile"));
 let flight,
   site,
+  fleet = { models: [] },
   selected = 0,
   playing = false,
   busy = true,
@@ -213,6 +241,48 @@ async function runTo(target, token) {
   }
   return token === revision;
 }
+function model() {
+  return fleet.models.find((m) => m.id === $("aircraft").value) || { lines: [], energy: "Battery" };
+}
+function configText() {
+  return window.KESTREL_PRESETS[$("scenario").value].text + model().lines.join("\n") + "\n";
+}
+function seed() {
+  const v = Math.round(Number($("seed").value));
+  return Number.isFinite(v) && v >= 0 ? v : 1;
+}
+function describeAircraft() {
+  const m = model(),
+    note = $("aircraft-note");
+  $("energy-label").textContent = m.energy || "Battery";
+  note.replaceChildren(m.maker && m.id !== "scenario" ? m.maker + " " + m.name + ". " : "", m.summary || "");
+  if (m.assumed) note.append(" Assumed: " + m.assumed);
+  (m.published?.sources || []).forEach((url, i) => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.textContent = "source " + (i + 1);
+    a.target = "_blank";
+    a.rel = "noopener";
+    note.append(i ? ", " : " Published figures: ", a);
+  });
+  if (m.id !== "scenario") note.append(". " + fleet.note.split(". ").find((s) => s.startsWith("Fuel")) + ".");
+}
+function setTool(tool) {
+  if (tool !== "select" && map.in3D) $("flat").click();
+  map.setTool(tool);
+  document.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
+  $("tool-hint").textContent = HINTS[tool] || "Drag on the map to place a " + ZONES[tool].label.toLowerCase() + ".";
+}
+function command(name, label, ...args) {
+  if (busy || !flight?.state) return;
+  try {
+    flight.command(name, label, ...args);
+    map.setLayers(flight.layers);
+    render();
+  } catch (err) {
+    $("tool-hint").textContent = "Refused: " + (err.message || err);
+  }
+}
 async function start({ reloadSite = false, preview = 0 } = {}) {
   if (!flight) return;
   const token = ++revision;
@@ -232,7 +302,7 @@ async function start({ reloadSite = false, preview = 0 } = {}) {
       url.searchParams.set("site", $("site").value);
       if (url.href !== location.href) window.history.replaceState(null, "", url);
     }
-    flight.start($("scenario").value, site);
+    flight.start(configText(), seed(), site);
     selected = 0;
     logHead = null;
     map.setMission(flight.layers);
@@ -254,7 +324,7 @@ async function seek(target) {
   setPlaying(false);
   $("telemetry-state").textContent = "Seeking";
   try {
-    if (target < flight.state.t) flight.start($("scenario").value, site);
+    if (target < flight.state.t) flight.start(configText(), seed(), site, true);
     if (!(await runTo(target, token))) return;
     busy = false;
     setPlaying(resume && !flight.state.finished);
@@ -302,6 +372,20 @@ $("play").onclick = () => {
 $("restart").onclick = () => start({ reloadSite: true });
 $("site").onchange = () => start({ reloadSite: true });
 $("scenario").onchange = () => start({ reloadSite: true });
+$("seed").onchange = () => start();
+$("aircraft").onchange = () => {
+  describeAircraft();
+  start();
+};
+document.querySelectorAll("[data-tool]").forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+map.onZone = ({ key, n, e, r }) => {
+  if (r < MIN_RADIUS) {
+    $("tool-hint").textContent = "Drag outward to set the radius (at least " + MIN_RADIUS + " m).";
+    return;
+  }
+  command("zone", ZONES[key].label + " placed", key, n, e, r);
+};
+map.onKill = (i) => command("fail", "Commanded failure", i);
 $("export").onclick = () => {
   if (busy || !flight) return;
   const text =
@@ -314,7 +398,7 @@ $("export").onclick = () => {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "kestrel-" + $("site").value + "-" + $("scenario").value + "-seed1.cfg";
+  link.download = "kestrel-" + $("site").value + "-" + $("scenario").value + "-" + $("aircraft").value + "-seed" + seed() + ".cfg";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -337,6 +421,13 @@ setInterval(utc, 1000);
 try {
   if (!window.KestrelLive || !window.KESTREL_PRESETS)
     throw new Error("The survey simulator is unavailable. Reload to retry.");
+  fleet = await fetch("aircraft.json").then((r) => (r.ok ? r.json() : { models: [] }));
+  const choice = new URLSearchParams(location.search).get("aircraft");
+  $("aircraft").replaceChildren(
+    ...fleet.models.map((m) => new Option(m.id === "scenario" ? m.name : m.maker + " " + m.name, m.id))
+  );
+  if (fleet.models.some((m) => m.id === choice)) $("aircraft").value = choice;
+  describeAircraft();
   flight = new SurveyFlight(await window.KestrelLive());
   await start({ reloadSite: true, preview: 50 });
   requestAnimationFrame(frame);

@@ -72,6 +72,7 @@ class Vehicle {
   // rotates the field about the vertical, as a nearby magnetic source would.
   Vec3 magField(double disturbance = 0.0);
   bool wingMode() const { return wing_; }
+  void setMaxSpeed(double speed) { max_speed_ = speed; }  // m/s, horizontal
   // Ship operations: the vehicle starts on `ship`'s deck and is carried by it while on it. Away
   // from the deck the surface below is the sea, kFreeboard metres under the deck.
   void setShip(const Ship* ship);
@@ -93,6 +94,7 @@ class Vehicle {
   bool wing_ = false;
   bool tailsitter_ = false;
   const Ship* ship_ = nullptr;
+  double max_speed_ = 25.0;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;

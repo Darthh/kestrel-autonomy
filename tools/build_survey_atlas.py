@@ -7,6 +7,7 @@ import argparse
 import io
 import json
 import math
+import time
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/atlas"
 R = 6378137
+EXTENT = 16000   # m on each side: room for the survey areas of long-range aircraft presets
+PHOTO = 4096     # px of photo fetched from NAIP; saved at 3072 (about 5 m per pixel)
+TILES = 2        # fetched as TILES x TILES exports
+SAMPLES = 513    # elevation samples per side (about 31 m apart)
 SITES = {
     "mission-bay": ((32.7760, -117.2182), (32.7733, -117.2177), "06073"),
     "torrey-pines": ((32.9194, -117.2530), (32.9168, -117.2572), "06073"),
@@ -38,7 +43,11 @@ def mercator(lon, lat):
 
 def cached(path, url, params=None):
     if not path.exists():
-        response = requests.get(url, params=params, timeout=120)
+        for attempt in range(6):  # the imagery service times out under load now and then
+            response = requests.get(url, params=params, timeout=180)
+            if response.status_code < 500:
+                break
+            time.sleep(10 * (attempt + 1))
         response.raise_for_status()
         if not response.content.startswith((b"PK", b"Lerc2", b"\xff\xd8")):
             raise ValueError(f"Unexpected content from {url}")
@@ -75,13 +84,13 @@ def water_mask(archive, bounds, size):
 def shade(dem, water):
     size = water.width
     z = np.asarray(Image.fromarray(dem).resize((size, size), Image.Resampling.BILINEAR))
-    dy, dx = np.gradient(z, 4300 / size)
+    dy, dx = np.gradient(z, EXTENT / size)
     light = np.clip((dx - dy + 1) / np.sqrt(3 * (dx**2 + dy**2 + 1)), -1, 1)
     colors = np.array([[93, 119, 94], [119, 138, 100], [156, 153, 112], [182, 163, 129], [202, 193, 173]])
     stops = np.linspace(z.min(), z.max(), len(colors))
     rgb = np.stack([np.interp(z, stops, channel) for channel in colors.T], axis=-1)
     rgb *= (0.8 + 0.33 * light[:, :, None])
-    slope = np.sqrt(dx**2 + dy**2) * (4300 / size)
+    slope = np.sqrt(dx**2 + dy**2) * (EXTENT / size)
     for interval, strength in [(20, 0.23), (100, 0.25)]:
         distance = abs((z + interval/2) % interval - interval/2)
         ink = np.clip(1 - distance / np.maximum(0.05, slope * 0.9), 0, 1)
@@ -94,28 +103,36 @@ def shade(dem, water):
 def build(name, site, cache):
     center, base, county = site
     cx, cy = mercator(center[1], center[0])
-    half = 2150 / math.cos(math.radians(center[0]))
+    half = EXTENT / 2 / math.cos(math.radians(center[0]))
     bounds = [cx-half, cy-half, cx+half, cy+half]
     common = dict(bbox=",".join(f"{v:.6f}" for v in bounds), bboxSR=3857, imageSR=3857, f="image")
-    photo = cached(cache / f"{name}-photo.jpg", NAIP + "/exportImage",
-                   dict(common, size="3072,3072", format="jpg", compressionQuality=92, bandIds="0,1,2"))
+    # The photo comes as TILES x TILES pieces: one large export times out.
+    tile_px, photo = PHOTO // TILES, Image.new("RGB", (PHOTO, PHOTO))
+    w, s_, e, n = bounds
+    for i in range(TILES):
+        for j in range(TILES):
+            box = [w + (e - w) * j / TILES, n - (n - s_) * (i + 1) / TILES, w + (e - w) * (j + 1) / TILES, n - (n - s_) * i / TILES]
+            part = cached(cache / f"{name}-photo-{i}{j}.jpg", NAIP + "/exportImage",
+                          dict(common, bbox=",".join(f"{v:.6f}" for v in box), size=f"{tile_px},{tile_px}", format="jpg",
+                               compressionQuality=92, bandIds="0,1,2"))
+            with Image.open(part) as im:
+                photo.paste(im.convert("RGB"), (j * tile_px, i * tile_px))
     heights = cached(cache / f"{name}-dem.lerc", ELEVATION + "/exportImage",
-                     dict(common, size="385,385", format="lerc", pixelType="F32", lercVersion=2,
+                     dict(common, size=f"{SAMPLES},{SAMPLES}", format="lerc", pixelType="F32", lercVersion=2,
                           compressionTolerance=0.02, interpolation="RSP_BilinearInterpolation",
                           renderingRule='{"rasterFunction":"None"}'))
     water = cached(cache / f"{county}-water.zip",
                    f"https://www2.census.gov/geo/tiger/TIGER2024/AREAWATER/tl_2024_{county}_areawater.zip")
     dest = DEST / name
     dest.mkdir(parents=True, exist_ok=True)
-    with Image.open(photo) as im:
-        im.resize((2560, 2560), Image.Resampling.LANCZOS).save(dest / "aerial.webp", quality=83, method=6)
+    photo.resize((3072, 3072), Image.Resampling.LANCZOS).save(dest / "aerial.webp", quality=78, method=6)
     error, dem, valid = lerc.decode(heights.read_bytes())
     if error or (valid is not None and not valid.all()):
         raise ValueError("DEM does not cover the site")
-    if dem.shape != (385, 385) or not np.isfinite(dem).all() or dem.min() < -500 or dem.max() > 3200:
+    if dem.shape != (SAMPLES, SAMPLES) or not np.isfinite(dem).all() or dem.min() < -500 or dem.max() > 3200:
         raise ValueError("Invalid or missing elevation samples")
     np.rint(dem*10).astype("<i2").tofile(dest / "height.i16")
-    mask = water_mask(water, bounds, 1280)
+    mask = water_mask(water, bounds, 2048)
     shade(dem, mask).save(dest / "relief.webp", quality=87)
     shoreline = ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(3)), mask.filter(ImageFilter.MinFilter(3)))
     tint = Image.new("RGB", mask.size, (63, 165, 191))

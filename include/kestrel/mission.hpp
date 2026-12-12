@@ -109,6 +109,7 @@ class Mission {
   bool geofenceAtRisk() const;
   double returnCost() const;
   double finishCost() const;
+  double legCost(double length) const;  // battery % to cruise `length` metres and land
   void updateFeatures();
   bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
@@ -139,6 +140,8 @@ class Mission {
   Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
   int zones_planned_ = -1;  // active zones when the route was planned
   bool vtol_ = false, wing_ = false, transitioning_ = false, back_transition_ = false;
+  mutable int turn_dir_ = 0;
+  bool slowing_ = false;      // wing flight: slowing to transition speed before pitching up to hover  // wing flight: the way a turn toward a target behind was begun
 
   MissionInputs in_;
   Guidance guidance_;

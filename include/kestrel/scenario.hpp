@@ -35,6 +35,7 @@ struct Scenario {
   double battery_start = 100.0;           // %
   double battery_drain_hover = 0.10;      // %/s
   double battery_drain_speed2 = 0.0005;   // %/s per (m/s)^2
+  double battery_drain_wing = -1.0;       // %/s in wing flight; below 0, the built-in quad-plane estimate
   double battery_reserve = 12.0;          // % left after a return home
   double battery_critical = 6.0;          // % -> land where you are
 
