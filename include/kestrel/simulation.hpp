@@ -25,6 +25,9 @@ struct RunResult {
   int safety_overrides = 0;
   std::vector<Vec2> sar_targets;  // truth
   std::vector<Track> sar_tracks;  // confirmed tracks
+  bool ship = false;
+  Touchdown touchdown;            // the last touchdown (ship scenarios report it)
+  int wave_offs = 0;
 };
 
 // What a ground station shows for one vehicle, besides its state.

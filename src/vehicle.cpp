@@ -82,6 +82,21 @@ Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& te
   x_.wind = mean_wind_;
 }
 
+void Vehicle::setShip(const Ship* ship) {
+  ship_ = ship;
+  if (ship_ == nullptr) return;
+  const DeckState d = ship_->at(t_);
+  deck_offset_ = x_.p.head<2>() - d.position;
+  x_.p.z() = groundZ(x_.p.head<2>());
+  x_.v << d.velocity.x(), d.velocity.y(), -d.heave_rate;
+}
+
+double Vehicle::groundZ(const Vec2& ne) const {
+  if (ship_ == nullptr) return -terrain_.height(ne.x(), ne.y());
+  const DeckState d = ship_->at(t_);
+  return (ne - d.position).norm() <= kDeckRadius ? -d.heave : kFreeboard;
+}
+
 void Vehicle::setMeanWind(double speed, double from_deg) {
   const double toward = (from_deg + 180.0) * kPi / 180.0;
   mean_wind_ = Vec3(speed * std::cos(toward), speed * std::sin(toward), 0.0);
@@ -137,10 +152,36 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   const double speed_h = std::hypot(x_.v.x(), x_.v.y());
   if (speed_h > kMaxSpeed) x_.v.head<2>() *= kMaxSpeed / speed_h;  // drag-limited top speed
   x_.q = Quat(R1);
-  const double ground_z = -terrain_.height(x_.p.x(), x_.p.y());
+  t_ += dt;
+  if (ship_ != nullptr && on_ground_ && deck_offset_.norm() <= kDeckRadius) {
+    // Standing on the deck: carried along with it until thrust lifts the vehicle off.
+    const DeckState d = ship_->at(t_);
+    x_.p.head<2>() = d.position + deck_offset_;
+    if (x_.a.z() >= 0.0) {  // not lifting off: it stays on the deck as the deck drops away
+      x_.p.z() = -d.heave;
+      x_.v << d.velocity.x(), d.velocity.y(), -d.heave_rate;
+    }
+  }
+  const double ground_z = groundZ(x_.p.head<2>());
   if (x_.p.z() >= ground_z) {  // touchdown, or still on the ground
+    if (!on_ground_) {
+      touchdown_ = {t_, false, 0.0, x_.v.z(), 0.0};
+      if (ship_ != nullptr) {
+        const DeckState d = ship_->at(t_);
+        touchdown_.on_deck = ground_z < kFreeboard;
+        touchdown_.deck_offset = (x_.p.head<2>() - d.position).norm();
+        touchdown_.rel_speed = x_.v.z() + d.heave_rate;  // NED down: the deck comes up at heave_rate
+        touchdown_.tilt = std::max(std::abs(d.roll), std::abs(d.pitch));
+        deck_offset_ = x_.p.head<2>() - d.position;
+      }
+    }
     x_.p.z() = ground_z;
-    x_.v.setZero();
+    if (ship_ != nullptr && ground_z < kFreeboard) {
+      const DeckState d = ship_->at(t_);
+      x_.v << d.velocity.x(), d.velocity.y(), -d.heave_rate;
+    } else {
+      x_.v.setZero();
+    }
     x_.a.setZero();
     on_ground_ = true;
   } else {
@@ -173,8 +214,6 @@ Vec3 Vehicle::voVelocity() {
   return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_.normal3(spec_.vo_sigma);
 }
 
-double Vehicle::laserRange() {
-  return -x_.p.z() - terrain_.height(x_.p.x(), x_.p.y()) + rng_.normal(spec_.range_sigma);
-}
+double Vehicle::laserRange() { return groundZ(x_.p.head<2>()) - x_.p.z() + rng_.normal(spec_.range_sigma); }
 
 }  // namespace kestrel

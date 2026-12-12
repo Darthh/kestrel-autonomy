@@ -11,6 +11,7 @@
 #include "kestrel/nav.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/ship.hpp"
 
 namespace kestrel {
 
@@ -26,6 +27,7 @@ const char* toString(GuidanceMode mode);
 struct Guidance {
   GuidanceMode mode = GuidanceMode::Idle;
   Vec3 target = Vec3::Zero();
+  Vec3 velocity = Vec3::Zero();  // the target's own velocity (a moving deck), fed forward
 };
 
 // What the autonomy can see on a tick. It never sees the truth.
@@ -38,6 +40,8 @@ struct MissionInputs {
   bool imu_ok = true;      // false once the IMU fault detector trips
   double height_agl = 0.0;  // m, smoothed laser altimeter (height above the ground below)
   double safety_blocked = 0.0;  // s the runtime safety monitor has been overriding the tree
+  bool deck_valid = false;  // a deck-state broadcast from the ship arrived this tick
+  DeckState deck;
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -56,6 +60,11 @@ struct MissionInputs {
 // waypoints inside a zone are skipped. Transit legs (to the survey, between rows, home) also
 // weigh known GPS jammers: they go around one when the detour costs less than the jamming. A VTOL airframe takes off and lands in hover and flies
 // legs longer than 150 m as a fixed wing, with transitions in between.
+//
+// From a ship, "home" is the landing spot on its moving deck, as the ship last broadcast it
+// (dead-reckoned when the link is down). Recovery holds above the deck matching its velocity,
+// starts the final descent only when the predicted deck motion stays quiet for the whole
+// descent (deck_window), and waves off and climbs back if the deck moves more than predicted.
 class Mission {
  public:
   explicit Mission(const Scenario& scenario);
@@ -81,6 +90,7 @@ class Mission {
   void closeSurvey() { survey_closed_ = true; }
   std::size_t nextWaypoint() const { return next_wp_; }
   bool wingMode() const { return wing_; }
+  int waveOffs() const { return wave_offs_; }
 
   // Horizontal 1-sigma position uncertainty, m.
   static double horizontalSigma(const Mat3& pos_cov);
@@ -108,8 +118,12 @@ class Mission {
   void updateFlightMode();
   Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
-  bt::Status flyTo(const Vec3& target, double tolerance, bool entering, bool transit = true);
+  bt::Status flyTo(const Vec3& target, double tolerance, bool entering, bool transit = true,
+                   const Vec3& velocity = Vec3::Zero());
   bt::Status land(const Vec3& target, bool entering);
+  bt::Status recover(bool entering);  // land on the ship's deck
+  DeckState deckNow() const;          // the last broadcast, dead-reckoned to now
+  Vec3 homeNow() const;               // the pad, or the deck's landing spot
   void log(std::string kind, std::string detail = "");
 
   Scenario s_;
@@ -144,6 +158,13 @@ class Mission {
   std::size_t sigma_count_ = 0;
   double next_feature_t_ = 0.0;
   std::string requested_;  // pending outside return request
+  bool ship_ = false;
+  DeckPredictor predictor_;
+  DeckState deck_;
+  bool deck_known_ = false;
+  bool descending_ = false;   // recovery: in the final descent rather than holding above the deck
+  bool deck_waiting_ = false;
+  int wave_offs_ = 0;
 };
 
 }  // namespace kestrel

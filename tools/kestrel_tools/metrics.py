@@ -115,6 +115,19 @@ def sar_metrics(summary: dict) -> dict:
     }
 
 
+def ship_metrics(ship: dict | None) -> dict:
+    """Touchdown on a ship's deck: where, how hard, how tilted, after how many wave-offs."""
+    if not ship:
+        return {"on_deck": None, "touchdown_speed": None, "touchdown_tilt_deg": None, "wave_offs": None}
+    landed = ship["touched_down"]
+    return {
+        "on_deck": bool(ship["on_deck"]) and landed,
+        "touchdown_speed": float(ship["rel_speed"]) if landed else None,
+        "touchdown_tilt_deg": float(ship["tilt_deg"]) if landed else None,
+        "wave_offs": int(ship["wave_offs"]),
+    }
+
+
 def first_event(run: Run, kind: str) -> dict | None:
     return next((e for e in run.events if e["kind"] == kind), None)
 
@@ -159,7 +172,9 @@ def compute(run: Run) -> dict:
     link_lost = first_event(run, "link_lost")
     vo_lost = first_event(run, "vo_lost")
 
+    ship = run.summary.get("ship")
     return {
+        **ship_metrics(ship),
         "outcome": run.summary["outcome"],
         "end_time": float(run.summary["end_time"]),
         "rmse_h": _rms(err),
@@ -182,7 +197,8 @@ def compute(run: Run) -> dict:
         "nees_in_bounds": float(np.mean((nees > lo) & (nees < hi))),
         "within_3sigma": float(np.mean(err <= 3.0 * sigma)),
         "yaw_rmse_deg": _rms(yaw_err),
-        "landing_error": float(np.hypot(run.col("px")[-1], run.col("py")[-1])),
+        # From a ship, home is the landing spot on its moving deck.
+        "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1], run.col("py")[-1])),
         "landing_sigma": float(sigma[-1]),
         "max_range": _max(np.hypot(run.col("px"), run.col("py"))),
         "fence_radius": float(run.summary["fence_radius"]),

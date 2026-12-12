@@ -3,6 +3,7 @@
 #include "kestrel/math.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/sensors.hpp"
+#include "kestrel/ship.hpp"
 #include "kestrel/terrain.hpp"
 
 namespace kestrel {
@@ -24,6 +25,15 @@ struct TruthState {
   Vec3 bvo = Vec3::Zero();
   double vo_scale = 1.0;
   Vec3 wind = Vec3::Zero();  // world frame, horizontal
+};
+
+// The last time the vehicle came down: on the ship's deck or not, and how hard.
+struct Touchdown {
+  double t = -1.0;           // < 0: not yet
+  bool on_deck = false;
+  double deck_offset = 0.0;  // m from the landing spot
+  double rel_speed = 0.0;    // m/s, vertical speed relative to the deck at contact
+  double tilt = 0.0;         // rad, the deck's larger of roll and pitch at contact
 };
 
 struct ImuSample {
@@ -62,8 +72,15 @@ class Vehicle {
   // rotates the field about the vertical, as a nearby magnetic source would.
   Vec3 magField(double disturbance = 0.0);
   bool wingMode() const { return wing_; }
+  // Ship operations: the vehicle starts on `ship`'s deck and is carried by it while on it. Away
+  // from the deck the surface below is the sea, kFreeboard metres under the deck.
+  void setShip(const Ship* ship);
+  const Touchdown& touchdown() const { return touchdown_; }
+  static constexpr double kDeckRadius = 12.0;  // m of flight deck around the landing spot
+  static constexpr double kFreeboard = 6.0;    // m from the deck down to the sea
 
  private:
+  double groundZ(const Vec2& north_east) const;  // NED z of the surface below
   SensorSpec spec_;
   WindSpec wind_;
   const Terrain& terrain_;
@@ -75,6 +92,10 @@ class Vehicle {
   bool on_ground_ = true;
   bool wing_ = false;
   bool tailsitter_ = false;
+  const Ship* ship_ = nullptr;
+  double t_ = 0.0;
+  Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
+  Touchdown touchdown_;
 };
 
 }  // namespace kestrel

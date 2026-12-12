@@ -79,6 +79,14 @@ struct Scenario {
   std::string airframe = "multirotor";  // multirotor | vtol | tailsitter
   double wing_speed = 18.0;        // m/s, VTOL cruise in wing flight
   std::array<double, 2> home{0.0, 0.0};  // launch pad (north, east)
+  // Ship operations: launch from and recover to the deck of a ship that starts at `home` and
+  // steams at ship_speed along ship_heading, its deck moving with the sea state (0 to 6).
+  bool ship = false;
+  double ship_speed = 5.0;         // m/s
+  double ship_heading = 90.0;      // degrees clockwise from north
+  double sea_state = 3.0;
+  bool deck_window = true;         // descend only into a predicted quiet spell; wave off if it ends
+  bool deck_beacon = true;         // ship-relative position fixes within kBeaconRange of the deck
 
   // Electronic warfare: circles "north east radius[@t0[-t1]], ...". Inside a GPS jammer the
   // receiver loses lock; inside a spoofer its fix walks east at gps_spoof_rate from the moment

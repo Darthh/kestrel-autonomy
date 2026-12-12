@@ -36,6 +36,9 @@ constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image 
 // metres), so each is weighted as if it carried more noise than one alone does.
 constexpr double kMapFixInflation = 2.2;
 constexpr std::uint64_t kMapSeed = 11;      // the reference map is the same in every run
+constexpr double kBeaconRange = 300.0;      // m, ship-relative positioning reach around the deck
+constexpr double kBeaconSigma = 0.3;        // m per axis, relative position
+constexpr double kShipNavSigma = 0.3;       // m per axis, the ship's own broadcast position
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
 
@@ -142,8 +145,14 @@ struct AgentSim::State {
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
         safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed), map_rng(seed + 23) {
+    ship_rng = Rng(seed + 43);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
+    if (scenario.ship) {
+      ship = std::make_unique<Ship>(Vec2(scenario.home[0], scenario.home[1]), scenario.ship_speed, scenario.ship_heading,
+                                    scenario.sea_state, seed + 41);
+      vehicle.setShip(ship.get());
+    }
     // The filters start from a perturbed truth, with a covariance matching the perturbation.
     VecN sd;
     sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, Vec3::Constant(spec.accel_bias0),
@@ -210,6 +219,11 @@ struct AgentSim::State {
   long map_every = 1;
   bool map_active = false;
   bool map_matching = true;  // the last match was accepted
+  std::unique_ptr<Ship> ship;
+  Rng ship_rng{0};
+  SensorHealth beacon_health;
+  bool beacon_in_range = false;
+  double last_touchdown = -1.0;
 
   double dt = 0.005;
   long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, fix_every = 1;
@@ -281,8 +295,14 @@ bool AgentSim::State::step() {
       gps_edge.update(row.gps, t, "gps_lost", "gps_restored", events);
       vo_edge.update(row.vo, t, "vo_lost", "vo_restored", events);
       link_edge.update(row.link, t, "link_lost", "link_restored", events);
-      mission.tick({t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
-                    safety.blockedFor(t)});
+      MissionInputs in{t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
+                       safety.blockedFor(t)};
+      if (ship && row.link) {  // the ship broadcasts its deck state over the data link
+        in.deck = ship->at(t);
+        in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
+        in.deck_valid = true;
+      }
+      mission.tick(in);
       vehicle.setWingMode(mission.wingMode());
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
       if (mission.finished()) {
@@ -324,6 +344,12 @@ bool AgentSim::State::step() {
     }
 
     ImuSample imu = vehicle.step(accel_cmd, dt);
+    if (ship && vehicle.touchdown().t != last_touchdown) {
+      const Touchdown& td = vehicle.touchdown();
+      last_touchdown = td.t;
+      events.push_back({t, td.on_deck ? "touchdown" : "touchdown_in_sea",
+                        fmt(td.deck_offset) + " m from the spot, " + fmt(td.rel_speed) + " m/s, deck tilt " + fmt(td.tilt * 180.0 / kPi) + " deg"});
+    }
     if (inAny(s.gyro_stuck, t)) {
       if (!gyro_holding) gyro_hold = imu.gyro;
       gyro_holding = true;
@@ -470,6 +496,25 @@ bool AgentSim::State::step() {
         }
       }
     }
+    if (ship && s.deck_beacon && n % camera_every == 0) {
+      // Ship-relative positioning (radio or optical beacons on the deck): where the vehicle is
+      // relative to the landing spot, added to the ship's own position. It needs no GPS.
+      const DeckState d = ship->at(tn);
+      const Vec2 rel = vehicle.truth().p.head<2>() - d.position;
+      const bool in_range = rel.norm() < kBeaconRange;
+      if (in_range != beacon_in_range) events.push_back({tn, in_range ? "deck_beacon_acquired" : "deck_beacon_lost", ""});
+      beacon_in_range = in_range;
+      if (in_range) {
+        const Vec2 z = d.position + Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma)) + rel +
+                       Vec2(ship_rng.normal(kBeaconSigma), ship_rng.normal(kBeaconSigma));
+        // Re-acquiring after a long dead-reckoned leg, one fix would pull the estimate tens of
+        // metres in a single linearised step, and the attitude correction riding on it can be
+        // badly wrong. Each fix may shrink the uncertainty at most fourfold; a few fixes converge.
+        const double prior_var = 0.5 * nav->cov().topLeftCorner<2, 2>().trace();
+        const Mat2 R = Mat2::Identity() * (sq(kShipNavSigma) + sq(kBeaconSigma) + prior_var / 16.0);
+        fuse(*nav, positionFixMeasurement(z, R), beacon_health, "deck_beacon", tn, events);
+      }
+    }
     if (s.map_nav && n % map_every == 0 && height_agl > kMapMinHeight) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
       if (gps_usable == map_active) {
@@ -561,6 +606,9 @@ RunResult AgentSim::result() const {
       if (tr.confirmed_at >= 0.0) result.sar_tracks.push_back(tr);
     }
   }
+  result.ship = st_->s.ship;
+  result.touchdown = st_->vehicle.touchdown();
+  result.wave_offs = st_->mission.waveOffs();
   result.events = st_->mission.events();
   result.events.insert(result.events.end(), st_->events.begin(), st_->events.end());
   std::stable_sort(result.events.begin(), result.events.end(), [](const Event& a, const Event& b) { return a.t < b.t; });

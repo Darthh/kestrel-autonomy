@@ -24,6 +24,15 @@ constexpr double kWingAccept = 35.0;    // m, waypoint reached in wing flight
 constexpr double kWingMinLeg = 150.0;   // m, legs longer than this are flown as a fixed wing
 constexpr double kBackTransition = 160.0;  // m from the landing point to start slowing to hover
 constexpr double kMaxLateral = 6.87;    // m/s^2, 35 degrees of bank
+// Ship recovery
+constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
+constexpr double kDeckFast = 2.0;       // m/s descent (relative to the deck) above kDeckSlowBelow
+constexpr double kDeckSlow = 1.0;       // m/s final descent
+constexpr double kDeckSlowBelow = 2.5;  // m
+constexpr double kDescentTime = 7.0;    // s from the hold to touchdown, with margin
+constexpr double kMaxRoll = 5.0 * kPi / 180.0, kMaxPitch = 2.5 * kPi / 180.0, kMaxHeaveRate = 1.0;  // a quiet deck
+constexpr double kWaveOffMargin = 1.5;  // wave off when the deck is predicted to exceed a limit by this factor
+constexpr double kWaveOffBelow = 1.5;   // m: below this, committed
 
 void limitHorizontal(Vec3& v, double max_norm) {
   const double n = std::hypot(v.x(), v.y());
@@ -55,7 +64,7 @@ double Mission::horizontalSigma(const Mat3& pos_cov) { return std::sqrt(pos_cov(
 Mission::Mission(const Scenario& scenario)
     : s_(scenario), home_(scenario.home[0], scenario.home[1], 0.0), zones_(scenario.no_fly_zones),
       vtol_(scenario.airframe == "vtol" || scenario.airframe == "tailsitter"),
-      external_tasks_(scenario.agents > 1 || scenario.mission_type == "track") {
+      external_tasks_(scenario.agents > 1 || scenario.mission_type == "track"), ship_(scenario.ship) {
   // Lawnmower rows run north-south at fixed east offsets, alternating direction.
   const double z = -s_.altitude;
   const std::vector<Lane> lanes = surveyLanes(s_);
@@ -114,10 +123,15 @@ Mission::Mission(const Scenario& scenario)
     return Status::Running;
   });
   auto fly_home = [this, above_home] {
-    return std::make_unique<Action>("FlyHome", [this, above_home](bool e) { return flyTo(above_home, kAcceptRadius, e); });
+    return std::make_unique<Action>("FlyHome", [this, above_home](bool e) {
+      if (!ship_) return flyTo(above_home, kAcceptRadius, e);
+      const DeckState d = deckNow();  // head for where the deck is, matching its speed on arrival
+      return flyTo(Vec3(d.position.x(), d.position.y(), -s_.altitude), 3.0 * kAcceptRadius, e, true,
+                   Vec3(d.velocity.x(), d.velocity.y(), 0.0));
+    });
   };
   auto land_home = [this] {
-    return std::make_unique<Action>("Land", [this](bool e) { return land(home_, e); });
+    return std::make_unique<Action>("Land", [this](bool e) { return ship_ ? recover(e) : land(home_, e); });
   };
 
   root_ = bt::composite<bt::Fallback>(
@@ -134,6 +148,11 @@ Mission::Mission(const Scenario& scenario)
 void Mission::tick(const MissionInputs& in) {
   in_ = in;
   if (in.link_ok) last_link_ = in.t;
+  if (in.deck_valid) {
+    deck_ = in.deck;
+    deck_known_ = true;
+    predictor_.add(in.deck);
+  }
   if (finished_) return;
   updateFeatures();
   updateFlightMode();
@@ -163,10 +182,14 @@ Vec3 Mission::accelCommand(const NavState& nav) const {
   if (wing_ || transitioning_ || back_transition_) return wingCommand(nav);
   Vec3 v_des = kPosGain * (guidance_.target - nav.p);
   limitHorizontal(v_des, s_.cruise_speed);
-  if (guidance_.mode == GuidanceMode::Land) {
+  v_des.head<2>() += guidance_.velocity.head<2>();
+  if (guidance_.mode == GuidanceMode::Land && ship_) {
+    // Descend relative to the heaving deck, so touchdown speed does not depend on the waves.
+    v_des.z() = guidance_.velocity.z() + (in_.height_agl > kDeckSlowBelow ? kDeckFast : kDeckSlow);
+  } else if (guidance_.mode == GuidanceMode::Land) {
     v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
-  v_des.z() = std::clamp(v_des.z(), -kClimbRate, kLandFast);
+  v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : kLandFast);
   Vec3 a = kVelGain * (v_des - nav.v);
   limitHorizontal(a, kMaxAccelH);
   a.z() = std::clamp(a.z(), -kMaxAccelV, kMaxAccelV);
@@ -225,7 +248,7 @@ double Mission::finishCost() const {
     length += (waypoints_[i] - at).head<2>().norm();
     at = waypoints_[i];
   }
-  length += (at - home_).head<2>().norm();
+  length += (at - homeNow()).head<2>().norm();
   const double seconds = length / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
   return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
 }
@@ -262,7 +285,7 @@ bool Mission::geofenceAtRisk() const {
 
 double Mission::returnCost() const {
   // Cruise home, descend at about 1 m/s on average, plus 15 s margin, all at the cruise drain rate.
-  const double dist = (in_.nav.p - home_).head<2>().norm();
+  const double dist = (in_.nav.p - homeNow()).head<2>().norm();
   const double seconds = dist / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
   return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
 }
@@ -273,7 +296,8 @@ bool Mission::reached(const Vec3& target, double tolerance) const {
 }
 
 bool Mission::landedFor(double seconds) {
-  const bool still = in_.height_agl < 0.6 && std::abs(in_.nav.v.z()) < 0.3;
+  const double surface_vz = ship_ ? -deckNow().heave_rate : 0.0;  // a deck moves up and down
+  const bool still = in_.height_agl < 0.6 && std::abs(in_.nav.v.z() - surface_vz) < 0.3;
   if (!still) {
     still_since_ = -1.0;
     return false;
@@ -282,14 +306,14 @@ bool Mission::landedFor(double seconds) {
   return in_.t - still_since_ >= seconds;
 }
 
-bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, bool transit) {
+bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, bool transit, const Vec3& velocity) {
   const bool new_goal = !(target == route_goal_);
   if (entering || new_goal || activeZones() != zones_planned_) {
     if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
   while (!route_.empty() && reached(route_.front(), wing_ ? kWingAccept : kRouteAccept)) route_.erase(route_.begin());
-  guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front()};
+  guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front(), route_.empty() ? velocity : Vec3::Zero()};
   return reached(target, tolerance) ? bt::Status::Success : bt::Status::Running;
 }
 
@@ -350,7 +374,7 @@ void Mission::updateFlightMode() {
   const bool landing = guidance_.mode == GuidanceMode::Land;
   const bool has_goal = std::isfinite(route_goal_.x());
   const double to_goal = has_goal ? (route_goal_ - in_.nav.p).head<2>().norm() : 0.0;
-  const bool goal_is_home = has_goal && (route_goal_ - home_).head<2>().norm() < 1.0;
+  const bool goal_is_home = has_goal && (route_goal_ - homeNow()).head<2>().norm() < 2.0;
   if (!wing_ && !transitioning_ && !back_transition_ && !landing && guidance_.mode == GuidanceMode::Goto &&
       to_goal > kWingMinLeg) {
     transitioning_ = true;
@@ -408,7 +432,76 @@ bt::Status Mission::land(const Vec3& target, bool entering) {
   guidance_ = {GuidanceMode::Idle, in_.nav.p};
   airborne_ = false;
   flying_ = false;
-  log("landed", fmt((in_.nav.p - home_).head<2>().norm()) + " m from home (estimated)");
+  log("landed", fmt((in_.nav.p - homeNow()).head<2>().norm()) + " m from home (estimated)");
+  return bt::Status::Success;
+}
+
+DeckState Mission::deckNow() const {
+  if (!deck_known_) {
+    DeckState d;
+    d.position = home_.head<2>();
+    return d;
+  }
+  DeckState d = deck_;
+  d.position += d.velocity * (in_.t - deck_.t);
+  if (in_.t - deck_.t > 2.0) d.heave = d.heave_rate = d.roll = d.pitch = 0.0;  // stale: assume the mean
+  return d;
+}
+
+Vec3 Mission::homeNow() const {
+  if (!ship_) return home_;
+  const DeckState d = deckNow();
+  return {d.position.x(), d.position.y(), 0.0};
+}
+
+bt::Status Mission::recover(bool entering) {
+  const DeckState d = deckNow();
+  const Vec3 spot(d.position.x(), d.position.y(), -d.heave);
+  const Vec3 deck_velocity(d.velocity.x(), d.velocity.y(), -d.heave_rate);
+  if (entering) {
+    descending_ = deck_waiting_ = false;
+    still_since_ = -1.0;
+  }
+  const auto quiet = [](const DeckPredictor::Motion& m, double factor) {
+    return m.roll <= factor * kMaxRoll && m.pitch <= factor * kMaxPitch && m.heave_rate <= factor * kMaxHeaveRate;
+  };
+  route_.clear();
+  route_goal_ = Vec3(spot.x(), spot.y(), -kDeckHold);  // home, and close: no wing transition
+  if (!descending_) {
+    guidance_ = {GuidanceMode::Goto, route_goal_, Vec3(d.velocity.x(), d.velocity.y(), 0.0)};
+    const bool holding = (in_.nav.p - guidance_.target).head<2>().norm() < 2.0 &&
+                         std::abs(in_.nav.p.z() - guidance_.target.z()) < 1.5 && (in_.nav.v.head<2>() - d.velocity).norm() < 1.0;
+    if (!holding) return bt::Status::Running;
+    if (s_.deck_window) {
+      if (!predictor_.ready()) return bt::Status::Running;
+      const DeckPredictor::Motion m = predictor_.worstAhead(in_.t, kDescentTime);
+      if (!quiet(m, 1.0)) {
+        if (!deck_waiting_) log("deck_wait", "predicted roll " + fmt(m.roll * 180.0 / kPi) + " deg, heave rate " + fmt(m.heave_rate) + " m/s");
+        deck_waiting_ = true;
+        return bt::Status::Running;
+      }
+      log("deck_window_open", "quiet for the next " + fmt(kDescentTime) + " s");
+    }
+    descending_ = true;
+    deck_waiting_ = false;
+    still_since_ = -1.0;
+    return bt::Status::Running;
+  }
+  guidance_ = {GuidanceMode::Land, spot, deck_velocity};
+  if (s_.deck_window && in_.height_agl > kWaveOffBelow) {
+    const double left = (in_.height_agl - kDeckSlowBelow) / kDeckFast + kDeckSlowBelow / kDeckSlow;
+    if (!quiet(predictor_.worstAhead(in_.t, std::max(left, 1.0)), kWaveOffMargin)) {
+      ++wave_offs_;
+      log("wave_off", "deck moving more than predicted, " + fmt(in_.height_agl) + " m above it");
+      descending_ = false;
+      return bt::Status::Running;
+    }
+  }
+  if (!landedFor(1.0)) return bt::Status::Running;
+  guidance_ = {GuidanceMode::Idle, in_.nav.p};
+  airborne_ = false;
+  flying_ = false;
+  log("landed", "on deck, " + fmt((in_.nav.p - spot).head<2>().norm()) + " m from the landing spot (estimated)");
   return bt::Status::Success;
 }
 

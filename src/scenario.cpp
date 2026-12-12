@@ -154,7 +154,8 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change"};
+      "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "ship", "ship_speed", "ship_heading", "sea_state",
+      "deck_window", "deck_beacon"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -218,6 +219,12 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(v.size() == 2, "home needs two numbers: north east");
     s.home = {v[0], v[1]};
   }
+  s.ship = c.number("ship", 0.0) != 0.0;
+  s.ship_speed = c.number("ship_speed", s.ship_speed);
+  s.ship_heading = c.number("ship_heading", s.ship_heading);
+  s.sea_state = c.number("sea_state", s.sea_state);
+  s.deck_window = c.number("deck_window", 1.0) != 0.0;
+  s.deck_beacon = c.number("deck_beacon", 1.0) != 0.0;
   s.sar_targets = integer(c, "sar_targets", s.sar_targets, 0, 100);
   s.camera_fov = c.number("camera_fov", s.camera_fov);
   s.detect_prob = c.number("detect_prob", s.detect_prob);
@@ -283,6 +290,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
+  require(s.ship_speed >= 0.0 && s.ship_speed <= 15.0, "ship_speed must be in [0, 15] m/s");
+  require(s.sea_state >= 0.0 && s.sea_state <= 6.0, "sea_state must be in [0, 6]");
+  require(!s.ship || (s.terrain_amplitude == 0.0 && s.agents == 1), "a ship scenario is a single vehicle at sea (no terrain)");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
   require(s.airframe == "multirotor" || s.airframe == "vtol" || s.airframe == "tailsitter",
           "airframe must be multirotor, vtol or tailsitter");

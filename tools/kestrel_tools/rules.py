@@ -36,6 +36,10 @@ RULES = {
     "geolocation_within_3sigma": ("Target errors inside the tracker's 3-sigma", "geolocation_within_3sigma", "min"),
     "gps_denied_time_max": ("Time without GPS (s)", "gps_denied_time", "max"),
     "gps_denied_time_min": ("Time without GPS, jammer in the way (s)", "gps_denied_time", "min"),
+    "landed_on_deck": ("Came down on the ship's deck", "on_deck", "true"),
+    "touchdown_speed_max": ("Touchdown speed relative to the deck (m/s)", "touchdown_speed", "max"),
+    "touchdown_tilt_max_deg": ("Deck tilt at touchdown (deg)", "touchdown_tilt_deg", "max"),
+    "wave_offs_max": ("Wave-offs before landing", "wave_offs", "max"),
 }
 
 # Checks on all seeds of a scenario together.
@@ -80,6 +84,8 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
             wanted = [w.strip() for w in raw.split(",") if w.strip()]
             missing = [w for w in wanted if w not in actual]
             passed, limit, actual = not missing, raw, ("missing " + ", ".join(missing)) if missing else "all present"
+        elif kind == "true":
+            passed, limit = actual is True, "true"
         elif kind == "fence":
             passed, limit = actual is not None and actual < m["fence_radius"], f"< {m['fence_radius']:g}"
             margin = _relative(m["fence_radius"] - actual, m["fence_radius"]) if actual is not None else None

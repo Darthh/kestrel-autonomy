@@ -118,7 +118,15 @@ int main(int argc, char** argv) {
     for (std::size_t i = 0; i < result.waypoints.size(); ++i) {
       summary << (i ? ", " : "") << "[" << result.waypoints[i].x() << ", " << result.waypoints[i].y() << "]";
     }
-    summary << "]\n}\n";
+    summary << "]";
+    if (result.ship) {
+      const Touchdown& td = result.touchdown;
+      summary << ",\n  \"ship\": {\"touched_down\": " << (td.t >= 0.0 ? "true" : "false") << ", \"on_deck\": "
+              << (td.on_deck ? "true" : "false") << ", \"deck_offset\": " << td.deck_offset << ", \"rel_speed\": "
+              << td.rel_speed << ", \"tilt_deg\": " << td.tilt * 180.0 / 3.14159265358979323846
+              << ", \"wave_offs\": " << result.wave_offs << "}";
+    }
+    summary << "\n}\n";
 
     std::cout << scenario.name << " seed=" << seed << " filter=" << result.filter << " outcome=" << result.outcome << " t=" << result.end_time
               << "s\n";
