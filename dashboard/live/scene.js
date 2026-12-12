@@ -64,6 +64,9 @@ export function drawUncertainty(map, a, z) {
 
 // Exercise annotations are deterministic functions of the simulation clock.
 // The same scene is drawn in local metres on the map and in the camera.
+function structurePosition([s, w, n, e], i) {
+  return [s + (n - s) * (0.2 + 0.6 * (i % 2)), w + (e - w) * (1 + Math.floor(i / 2)) * 0.25];
+}
 export function features(ctx, p, t, project, thermal = false) {
   const [s, w, n, e] = p.area,
     k = missions[p.id].effect;
@@ -99,10 +102,8 @@ export function features(ctx, p, t, project, thermal = false) {
   }
   if (["damage", "inspection", "turbine"].includes(k))
     for (let i = 0; i < (k === "turbine" ? 1 : 6); i++) {
-      const [x, y] = project(
-        s + (n - s) * (k === "turbine" ? 0.5 : 0.2 + 0.6 * (i % 2)),
-        w + (e - w) * (k === "turbine" ? 0.5 : (1 + Math.floor(i / 2)) * 0.25)
-      );
+      const [x, y] =
+        k === "turbine" ? project((s + n) / 2, (w + e) / 2) : project(...structurePosition(p.area, i));
       ctx.save();
       ctx.translate(x, y);
       ctx.strokeStyle = thermal ? "#ffcd4c" : "#fff1ba";
@@ -531,13 +532,24 @@ function perspective(c, w, h, map, a, t, feed) {
     rail(12, 0, 8, 0.1, 0.11, 2.12, "#dbdfdc");
     rail(12, 0, 8.5, 0.08, 1.82, 0.075, "#d4ddda");
     rail(12, 0, 9.85, 0.12, 0.84, 0.12, "#f0f2ef");
-  } else if (map.plan.site === "mission-bay") {
-    // Illustrative structures for the urban exercise.
-    for (let i = 0; i < 80; i++) {
-      const y = 70 + ((i * 227) % 870),
-        x = -500 + ((i * 469) % 1001);
+  } else if (map.flags.effects && missions[map.plan.id].effect === "damage") {
+    // Only the earthquake exercise adds structures. Keep them at the six
+    // scenario markers as the area is moved or resized in Plan.
+    for (let i = 0; i < 6; i++) {
+      const [y, x] = structurePosition(map.plan.area, i);
       const base = site.ground(y, x) - site.baseHeight;
-      box(0, 0, 0, 5, 8, 4 + (i % 7), (u, v, q) => [y + u, x + v, base + q + 3], metal);
+      const local = (u, v, q) => [y + u, x + v, base + q];
+      const floors = i % 2 ? 1 : 3;
+      const walls = ["#635e52", "#d2c6ab", "#b1a387", "#9d937e", "#c8bda4", "#7b7568"];
+      box(0, 0, 1.5 * floors - 1, 5, 8, 1.5 * floors + 1, local, walls);
+      box(0, 0, 3 * floors, 5.25, 8.25, 0.24, local, i % 2 ? ["#a85737"] : ["#6a7474"]);
+      for (let j = 0; j < floors; j++) {
+        const z = 1.6 + 3 * j;
+        for (let k = -6; k <= 6; k += 3)
+          box(Math.sign(north - y) * 5, k, z, 0.05, 0.83, 0.68, local, ["#364451"]);
+        for (let k = -3; k <= 3; k += 3)
+          box(k, Math.sign(east - x) * 8, z, 0.83, 0.05, 0.68, local, ["#364451"]);
+      }
     }
   }
   paint();
