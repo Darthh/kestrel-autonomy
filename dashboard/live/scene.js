@@ -1,8 +1,10 @@
-import { missions, weather } from "./missions.mjs";
+import { missions, weather, params } from "./missions.mjs";
 import { callsign, clock } from "./geography.mjs";
 import { flightModel } from "./airframes.mjs";
 
 const tau = Math.PI * 2;
+const courseFor = (plan) =>
+  (Number(params(window.KESTREL_PRESETS[missions[plan.id].source].text).ship_heading || 0) * Math.PI) / 180;
 export function drawRect(map, [s, w, n, e], kind) {
   const c = map.ctx;
   c.save();
@@ -171,12 +173,29 @@ export function drawExercise(map) {
       if (a.deck) {
         const { n, e, heave } = a.deck;
         const [x, y] = map.position(n, e, heave + map.site.baseHeight);
+        const course = courseFor(plan);
+        const [bowX, bowY] = map.position(
+          n + 10 * Math.cos(course),
+          e + 10 * Math.sin(course),
+          heave + map.site.baseHeight
+        );
+        c.save();
+        c.translate(x, y);
+        c.rotate(Math.atan2(bowY - y, bowX - x));
         c.fillStyle = "#152635";
         c.strokeStyle = "#8cdeff";
         c.lineWidth = 2;
-        c.fillRect(x - 20, y - 8, 40, 16);
-        c.strokeRect(x - 20, y - 8, 40, 16);
-        map.tag("DECK", x - 20, y + 14, "#8cdeff");
+        c.beginPath();
+        c.moveTo(-13, -7);
+        c.lineTo(15, -7);
+        c.lineTo(24, 0);
+        c.lineTo(15, 7);
+        c.lineTo(-13, 7);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        c.restore();
+        map.tag("DECK", x + 13, y + 14, "#8cdeff");
       }
       for (const ob of a.observations || []) map.tag("OBS " + ob.id, ...at(ob.n, ob.e), "#ffda74");
     }
@@ -283,17 +302,18 @@ function perspective(c, w, h, map, a, t, feed) {
     c.fillText("Select a ship exercise for deck view.", 30, 90);
     return;
   }
+  const course = maritime ? courseFor(map.plan) : 0;
   const yaw =
-    feed === "deck" ? 1.03 : Math.atan2(a.v[1], a.v[0]) + (feed === "chase" ? (map.orbit ?? 0.48) : 0);
-  const pitch = feed === "deck" ? 0.36 : feed === "cockpit" ? 0.045 : 0.19,
-    back = feed === "deck" ? 46 : feed === "chase" ? (a.airframe === "multirotor" ? 6.6 : 11.5) : 0;
+    feed === "deck" ? course - 0.55 : Math.atan2(a.v[1], a.v[0]) + (feed === "chase" ? (map.orbit ?? 0.48) : 0);
+  const pitch = feed === "deck" ? 0.315 : feed === "cockpit" ? 0.045 : 0.19,
+    back = feed === "deck" ? 37 : feed === "chase" ? (a.airframe === "multirotor" ? 5.35 : 9.6) : 0;
   const sn = Math.sin(yaw),
     cs = Math.cos(yaw),
     sp = Math.sin(pitch),
     cp = Math.cos(pitch);
   const north = (feed === "deck" ? deck.n : n) - back * cs,
     east = (feed === "deck" ? deck.e : e) - back * sn;
-  const up = feed === "deck" ? 20 : z + back * 0.23;
+  const up = feed === "deck" ? 15 : z + back * 0.23;
   const horizon = h * 0.5 - w * 0.64 * Math.tan(pitch);
   const sky = c.createLinearGradient(0, 0, 0, Math.max(1, horizon));
   sky.addColorStop(0, "#70abe0");
@@ -325,7 +345,7 @@ function perspective(c, w, h, map, a, t, feed) {
     if (view.key !== id) {
       const surface = Object.create(site);
       if (maritime) surface.heightAtUV = () => site.baseHeight;
-      view.setSite(surface);
+      view.setSite(surface, !maritime && ["cuyamaca", "emerald", "hodges"].includes(map.plan.site));
       view.key = id;
     }
     const image = map.images.aerial.getElement() || map.cameraTexture;
@@ -333,7 +353,7 @@ function perspective(c, w, h, map, a, t, feed) {
     view.pitch = 90 - (pitch * 180) / Math.PI;
     view.camera(north, east, 1, w, h);
     view.z = site.baseHeight + up;
-    view.draw(image, image, false, { t, sea: maritime });
+    view.draw(image, image, false, { t, sea: maritime, deck, course, state: map.plan.sea });
     c.drawImage(view.canvas, 0, 0, w, h);
   } catch {
     c.fillStyle = "white";
@@ -415,41 +435,112 @@ function perspective(c, w, h, map, a, t, feed) {
       );
   }
   const metal = ["#354853", "#76878d", "#4d656e", "#314957", "#e9bc62", "#bdced0"];
+  function paint() {
+    for (const { flat, color } of faces.sort((a, b) => b.d - a.d)) {
+      c.beginPath();
+      flat.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.closePath();
+      c.fillStyle = color;
+      c.fill();
+    }
+    faces.length = 0;
+  }
   if (maritime) {
+    // The local deck origin follows the replayed heave, pitch and roll. Keep
+    // the deck camera astern of either ship as its course changes by scenario.
     const vessel = (x, y, u) => [
-      deck.n + y,
-      deck.e + x,
-      deck.heave + u + y * Math.sin((deck.roll * Math.PI) / 180) + x * Math.sin((deck.pitch * Math.PI) / 180),
+      deck.n + x * Math.cos(course) - y * Math.sin(course),
+      deck.e + x * Math.sin(course) + y * Math.cos(course),
+      deck.heave + u - y * Math.sin((deck.roll * Math.PI) / 180) + x * Math.sin((deck.pitch * Math.PI) / 180),
     ];
-    box(5, 0, -2, 18, 6, 2, vessel, metal);
-    box(15, 0, 2, 4, 4, 2, vessel, metal);
-    box(15, 0, 5, 3.5, 4.3, 1, vessel, metal);
-    for (const y of [-2, 2]) box(0, y, 0.1, 3, 0.24, 0.06, vessel, ["#fff7cf"]);
-    box(0, 0, 0.12, 0.25, 2, 0.05, vessel, ["#fff7cf"]);
-  } else if (["mission-bay", "cuyamaca", "emerald", "hodges"].includes(map.plan.site)) {
-    // Deterministic exercise props only, not a building or vegetation survey.
+    const plate = (corners, color) =>
+      face(
+        corners.map((p) => vessel(...p)),
+        color
+      );
+    const rail = (x, y, z, dx, dy, dz, paint) => box(x, y, z, dx, dy, dz, vessel, [paint]);
+    const rim = [
+      [-12, -5],
+      [-10, -6],
+      [13, -6],
+      [19, -4.8],
+      [23, -2],
+      [24, 0],
+      [23, 2],
+      [19, 4.8],
+      [13, 6],
+      [-10, 6],
+      [-12, 5],
+    ];
+    const section = (i, z, scale) => [rim[i][0] * scale, rim[i][1] * scale, z];
+    for (let i = 0; i < rim.length; i++) {
+      const j = (i + 1) % rim.length;
+      for (const [low, high, from, to, color] of [
+        [-3.25, -2.8, 0.93, 0.96, "#a23e28"],
+        [-2.8, -0.43, 0.96, 1, i < 5 ? "#173a4a" : "#244957"],
+        [-0.43, -0.18, 1, 1, "#e27b36"],
+        [-0.18, 0, 1, 1, "#d0dcdb"],
+      ]) {
+        plate(
+          [section(i, low, from), section(j, low, from), section(j, high, to), section(i, high, to)],
+          color
+        );
+      }
+    }
+    paint();
+    for (const side of [-1, 1])
+      for (let i = -9; i < 10; i += 3) rail(i, 6 * side, -1.18, 0.26, 0.21, 0.83, "#192b31");
+    paint();
+    plate(
+      rim.map(([x, y]) => [x, y, 0]),
+      "#636f72"
+    );
+    paint();
+    for (const y of [-5.35, 5.35]) rail(-1, y, 0.04, 9.4, 0.073, 0.02, "#f4c05e");
+    for (let i = 0; i < 46; i++) {
+      const p = (k, r) => [Math.cos((k * tau) / 46) * r, Math.sin((k * tau) / 46) * r, 0.06];
+      plate([p(i, 4.2), p(i, 4.45), p(i + 1, 4.45), p(i + 1, 4.2)], "#f9f2cf");
+    }
+    for (const y of [-1.3, 1.3]) rail(0, y, 0.06, 2.1, 0.21, 0.02, "#fffae3");
+    rail(0, 0, 0.06, 0.22, 1.3, 0.02, "#fffae3");
+    for (const side of [-1, 1]) {
+      for (let i = -9; i < 10; i += 3) {
+        rail(i, 5.85 * side, 0.4, 0.045, 0.045, 0.4, "#dae3e4");
+      }
+      rail(0, 5.85 * side, 0.81, 9, 0.044, 0.044, "#ebeeee");
+    }
+    paint();
+    const cabin = ["#3c535e", "#dbdfdd", "#c5cfcf", "#98adb4", "#dce4e6", "#f1f2ed"];
+    box(13, 0, 1.62, 4.7, 4.4, 1.62, vessel, cabin);
+    paint();
+    for (let i = -3; i <= 3; i++) rail(8.26, i * 1.1, 2.07, 0.055, 0.38, 0.39, "#233e4b");
+    const nearSide = Math.sign((east - deck.e) * Math.cos(course) - (north - deck.n) * Math.sin(course)) || 1;
+    for (let i = 10; i < 17; i += 2) rail(i, nearSide * 4.43, 2.07, 0.55, 0.05, 0.39, "#344d59");
+    box(13, 0, 3.38, 5, 4.65, 0.18, vessel, cabin);
+    paint();
+    box(13.4, 0, 4.67, 3.45, 3.87, 1.16, vessel, cabin);
+    paint();
+    for (let i = -3; i <= 3; i++) rail(9.9, i * 1.06, 4.85, 0.058, 0.45, 0.61, "#162f3e");
+    for (const side of [-1, 1]) {
+      if (side === nearSide)
+        for (let i = 11; i < 17; i++) rail(i, side * 3.91, 4.85, 0.43, 0.05, 0.61, "#254454");
+      rail(13.4, 4 * side, 3.75, 3.6, 0.12, 0.14, "#ef7c33");
+      rail(14.2, 2.5 * side, 6.65, 0.57, 0.37, 0.82, "#3a4a51");
+    }
+    box(13.4, 0, 5.95, 3.7, 4.24, 0.15, vessel, cabin);
+    rail(12, 0, 8, 0.1, 0.11, 2.12, "#dbdfdc");
+    rail(12, 0, 8.5, 0.08, 1.82, 0.075, "#d4ddda");
+    rail(12, 0, 9.85, 0.12, 0.84, 0.12, "#f0f2ef");
+  } else if (map.plan.site === "mission-bay") {
+    // Illustrative structures for the urban exercise.
     for (let i = 0; i < 80; i++) {
       const y = 70 + ((i * 227) % 870),
         x = -500 + ((i * 469) % 1001);
       const base = site.ground(y, x) - site.baseHeight;
-      if (map.plan.site === "mission-bay") {
-        box(0, 0, 0, 5, 8, 4 + (i % 7), (u, v, q) => [y + u, x + v, base + q + 3], metal);
-      } else {
-        for (let j = 0; j < 5; j++) {
-          const point = (k) => [y + 4 * Math.cos((tau * k) / 5), x + 4 * Math.sin((tau * k) / 5), base - 1];
-          face([point(j), point(j + 1), [y, x, base + 7 + (i % 7)]], ["#1c3932", "#345b41", "#477149"][j % 3]);
-        }
-      }
+      box(0, 0, 0, 5, 8, 4 + (i % 7), (u, v, q) => [y + u, x + v, base + q + 3], metal);
     }
   }
-  for (const { flat, color } of faces.sort((a, b) => b.d - a.d)) {
-    c.beginPath();
-    flat.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    c.closePath();
-    c.fillStyle = color;
-    c.fill();
-  }
-  faces.length = 0;
+  paint();
   if (feed !== "cockpit" && !flightModel(c, a, t, [north, east, up], sn, cs, sp, cp)) {
     const [q, r, s, f] = a.attitude;
     const body = (x, y, up) => {
@@ -496,13 +587,7 @@ function perspective(c, w, h, map, a, t, feed) {
           }
         }
   }
-  for (const { flat, color } of faces.sort((a, b) => b.d - a.d)) {
-    c.beginPath();
-    flat.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    c.closePath();
-    c.fillStyle = color;
-    c.fill();
-  }
+  paint();
   if (feed === "cockpit") {
     c.font = "500 15px IBM Plex Mono,monospace";
     c.fillStyle = "#efffcf";
