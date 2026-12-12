@@ -128,8 +128,9 @@ CbbaAgent::Message CbbaAgent::message() const { return {id_, winner_, bid_, done
 
 bool CbbaAgent::receive(const Message& m) {
   const int k = m.from;
+  if (m.done.size() != done_.size()) return false;  // malformed or from another auction
   for (std::size_t j = 0; j < done_.size(); ++j) done_[j] = done_[j] || m.done[j];
-  if (k < 0) return false;
+  if (k < 0 || m.winner.size() != lanes_.size() || m.bid.size() != lanes_.size()) return false;  // not for this auction
   if (newest_.size() <= static_cast<std::size_t>(k)) newest_.resize(static_cast<std::size_t>(k) + 1, -1.0);
   if (m.stamp < newest_[static_cast<std::size_t>(k)]) return false;  // a stale copy: newer claims already heard
   newest_[static_cast<std::size_t>(k)] = m.stamp;
@@ -492,7 +493,8 @@ struct SwarmWorld::Impl {
     for (std::size_t q = 0; q < in_flight.size(); ++q) {
       Packet& p = in_flight[q];
       if (p.deliver_at > t) {
-        in_flight[kept++] = std::move(p);
+        if (kept != q) in_flight[kept] = std::move(p);  // never onto itself: a self-moved vector may empty
+        ++kept;
         continue;
       }
       if (!running(p.to)) continue;

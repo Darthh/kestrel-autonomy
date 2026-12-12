@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <set>
 
+#include "kestrel/config.hpp"
+#include "kestrel/scenario.hpp"
 #include "kestrel/swarm.hpp"
 
 using namespace kestrel;
@@ -120,4 +122,32 @@ TEST(Cbba, ALateOrRelayedOldCopyOfClaimsDoesNotUndoNewerOnes) {
   old_claims.done[static_cast<std::size_t>(lane)] = 1;
   b.receive(old_claims);
   EXPECT_TRUE(b.done(lane));
+}
+
+TEST(Cbba, IgnoresAMessageThatDoesNotFitItsAuction) {
+  CbbaAgent a(0, rows(3), 10.0, 4);
+  CbbaAgent::Message m;
+  m.from = 1;
+  m.winner = {1};  // one lane where the auction has three
+  m.bid = {5.0};
+  m.done = {1};
+  EXPECT_FALSE(a.receive(m));
+  EXPECT_FALSE(a.done(0));
+}
+
+TEST(SwarmWorld, LateRateLimitedRelayedMessagesStillReachTheAuction) {
+  // Exercises the delayed-delivery queue (run under the sanitizers in CI): packets wait, are
+  // delivered out of order and relayed, and every drone still ends up holding lanes.
+  Config c;
+  for (const char* kv : {"agents=3", "duration=40", "comm_latency=1.5", "comm_bandwidth=5", "comm_relay=1",
+                         "comm_drop=0.3", "survey=100 -300 500 300", "survey_spacing=100"}) {
+    c.set(kv);
+  }
+  SwarmWorld world(Scenario::fromConfig(c), 3);
+  while (world.step()) {
+  }
+  std::set<int> owners;
+  for (std::size_t lane = 0; lane < world.lanes().size(); ++lane) owners.insert(world.laneOwner(static_cast<int>(lane)));
+  owners.erase(-1);
+  EXPECT_EQ(owners.size(), 3u);
 }
