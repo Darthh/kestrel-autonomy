@@ -14,7 +14,7 @@
       "name": "V-BAT",
       "maker": "Shield AI",
       "energy": "Fuel",
-      "summary": "VTOL that cruises on the wing at about 100 km/h; 12+ hours endurance. Flown here with Kestrel's quad-plane model.",
+      "summary": "VTOL that cruises on the wing at about 100 km/h; 12+ hours endurance. Flown here with Kestrel's tail-sitter model.",
       "published": {
         "endurance_h": 12,
         "cruise_kmh": [
@@ -28,10 +28,10 @@
           "https://en.wikipedia.org/wiki/V-BAT"
         ]
       },
-      "assumed": "Mission altitude 300 m and the 12 x 6 km survey. The tail-sitter model is not used yet: its pitch-up to hover can lose the attitude estimate.",
+      "assumed": "Mission altitude 300 m and the 12 x 6 km survey.",
       "cruise_ms": 28,
       "lines": [
-        "airframe = vtol",
+        "airframe = tailsitter",
         "wing_speed = 28",
         "cruise_speed = 10",
         "altitude = 300",

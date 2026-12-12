@@ -150,7 +150,9 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   x_.v += x_.a * dt;
   const double speed_h = std::hypot(x_.v.x(), x_.v.y());
   if (speed_h > max_speed_) x_.v.head<2>() *= max_speed_ / speed_h;  // drag-limited top speed
-  x_.q = Quat(R1);
+  // Normalised, or the tail-sitter's R0 -> R1 -> q chain lets the rounding grow until the truth
+  // attitude jumps without the gyro seeing it.
+  x_.q = Quat(R1).normalized();
   t_ += dt;
   if (ship_ != nullptr && on_ground_ && deck_offset_.norm() <= kDeckRadius) {
     // Standing on the deck: carried along with it until thrust lifts the vehicle off.

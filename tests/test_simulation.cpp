@@ -94,6 +94,40 @@ TEST(TailSitter, StandsOnItsTailThenPitchesOverForWingFlight) {
   EXPECT_NEAR(v.magField().norm(), 1.0, 0.1);
 }
 
+TEST(TailSitter, GyroAccountsForEveryRotationThroughRepeatedTransitions) {
+  SensorSpec spec;
+  spec.gyro_noise = spec.gyro_bias0 = spec.gyro_bias_rw = 0.0;
+  Terrain flat;
+  Rng rng(5);
+  Vehicle v(spec, WindSpec{0.0, 270.0, 0.0, 20.0}, flat, rng);
+  v.setTailsitter(true);
+  constexpr double dt = 0.005;
+  Quat q = v.truth().q;  // dead-reckoned from the gyro alone
+  double worst = 0.0;
+  const auto fly = [&](const Vec3& accel, int steps) {
+    for (int k = 0; k < steps; ++k) {
+      q = (q * expQuat(v.step(accel, dt).gyro * dt)).normalized();
+      worst = std::max(worst, logRot(v.truth().q.toRotationMatrix().transpose() * q.toRotationMatrix()).norm());
+    }
+  };
+  fly(Vec3(0.0, 0.0, -2.0), 600);
+  for (int leg = 0; leg < 12; ++leg) {  // pitch over and back up on a new heading each time
+    const double h = 0.9 * leg;
+    const Vec3 dir(std::cos(h), std::sin(h), 0.0);
+    v.setWingMode(false);
+    fly(3.0 * dir, 1400);
+    v.setWingMode(true);
+    fly(Vec3::Zero(), 400);
+    v.setWingMode(false);
+    for (int k = 0; k < 1600; ++k) {
+      const Vec3 vel(v.truth().v.x(), v.truth().v.y(), 0.0);
+      fly(vel.norm() > 0.5 ? Vec3(-2.5 * vel.normalized()) : Vec3::Zero(), 1);
+    }
+  }
+  EXPECT_NEAR(v.truth().q.norm(), 1.0, 1e-9);
+  EXPECT_LT(worst, 1e-6);  // the truth never turns without the gyro seeing it
+}
+
 TEST(Contingency, ALearnedOrOutsideDecisionReplacesTheBatteryAndNavigationRules) {
   const auto fly = [](const std::string& extra) {
     return runScenario(Scenario::fromConfig(Config::parse("name = c\nduration = 400\n" + extra)), 3);
