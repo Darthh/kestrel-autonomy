@@ -21,7 +21,7 @@
 
 Kestrel is a small autonomy stack for drones surveying and searching an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine with path planning and a runtime safety monitor, quad-plane and tail-sitter VTOL airframes, multi-drone task allocation with cooperative localization and collision avoidance, search-and-rescue perception and moving-vehicle tracking, in a closed loop against simulated vehicles, sensors, wind, faults and electronic warfare. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
 
-You can fly it in the browser: the **[live ground station](https://darthh.github.io/kestrel-autonomy/live/)** runs the real C++ stack, compiled to WebAssembly, and lets you draw GPS jammers, spoofers and radio jammers on the map, kill drones and cut links while you watch the autonomy respond. Every action becomes a scenario line, so a session exports to a file that replays bit for bit.
+The **[live ground station](https://darthh.github.io/kestrel-autonomy/live/)** runs the C++ stack in WebAssembly over seven real survey landscapes. Select an aircraft to inspect its flight track and terrain clearance. The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) provides the local-coordinate fault scenarios and replay tools.
 
 Around the core: a replay of **real IMU data and real stereo visual odometry** (EuRoC MAV), a **learned contingency pilot** trained on a Gymnasium environment and compared with the hand-written rules, **ROS 2** nodes with a **PX4** bridge, a **Cortex-M7 firmware** build checked against the desktop filter over a serial protocol, **MCAP** export for Foxglove, and CI that runs sanitizers, clang-tidy, coverage, fuzzing and an allocation-free benchmark gate. Every requirement in [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) is traced to the tests that verify it.
 
@@ -244,13 +244,19 @@ Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The hi
 
 ## Live ground station
 
-**[darthh.github.io/kestrel-autonomy/live](https://darthh.github.io/kestrel-autonomy/live/)** runs the C++ core (filters, behavior trees, auction, avoidance, tracking) compiled to WebAssembly with Emscripten, in the page, at 90 to 115 times real time for three drones. There is no server and nothing is precomputed.
+The [ground station](https://darthh.github.io/kestrel-autonomy/live/) opens 50 simulated seconds into a three-aircraft survey of Mission Bay. **Restart** begins at launch. The location selector offers six San Diego County sites and Emerald Bay at Lake Tahoe. Changing the site or scenario starts a new flight. Pause or move the time slider to inspect a particular moment.
+
+The 2D and 3D views share the same aerial imagery, elevation grid, launch point and metre-scale survey geometry. Use **Layers** to show shaded relief with 20 m contours, water boundaries, flight trails, a metric grid or the scenario geofence. The online OpenStreetMap view also supports worldwide pan and zoom. In 3D, drag to orbit and use the zoom controls to inspect the terrain. Select an aircraft on the map or in the fleet list to see its instruments and elevation profile.
+
+Aircraft altitude is the elevation of the simulated base plus the simulator's launch-relative height. The station subtracts the sampled ground elevation to display AGL. The terrain is a visual reference for the existing flight model. The profile follows recorded horizontal distance and uses the same elevations as the instruments. Map data, fonts and the terrain renderer are served with the station. [Map sources and resolutions](dashboard/live/assets/atlas/README.md)
 
 <p align="center">
-  <img src="docs/assets/live-ground-station.png" alt="Live ground station: three drones surveying lanes coloured by owner, a GPS jammer drawn on the map, the drones inside it fusing ranges from the drone outside, with each drone's true position, estimate and 3-sigma ellipse, and a side panel of drone status chips, a navigation-error chart and the decision log" width="900">
+  <img src="docs/assets/live-ground-station.png" alt="Kestrel ground station showing a Mission Bay aerial survey with aircraft tracks, a launch marker, selected-aircraft telemetry and a ground and aircraft elevation profile" width="1000">
 </p>
 
-| You can | What the stack does |
+The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) runs the same WebAssembly core on the original engineering map.
+
+| In the simulation lab | What the stack does |
 | --- | --- |
 | Drag a **GPS jammer**, **spoofer** or **radio jammer** onto the map | Receivers inside lose lock, get walked off, or stop hearing the swarm. Drones without GPS range to drones that have it; spoofs face the CUSUM test; auctions route around the silence. |
 | Draw a **no-fly zone** mid-flight | Legs re-plan around it; the safety monitor holds the line if a drone is already close. |

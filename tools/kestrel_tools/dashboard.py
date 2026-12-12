@@ -277,8 +277,7 @@ def write_live(out: Path) -> bool:
     Returns whether the module was found."""
     live = out / "live"
     live.mkdir(parents=True, exist_ok=True)
-    for asset in (WEB_DIR / "live").iterdir():
-        shutil.copy(asset, live / asset.name)
+    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True)
     presets = {}
     for name in LIVE_PRESETS:
         text = SANDBOX if name == "sandbox" else (runner.SCENARIO_DIR / f"{name}.cfg").read_text(encoding="utf-8")

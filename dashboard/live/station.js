@@ -1,0 +1,345 @@
+import { FieldSite, callsign, clock, colors, distance } from "./geography.mjs";
+import { SurveyMap } from "./survey-map.js";
+import { FlightProfile } from "./profile.js";
+
+const $ = (id) => document.getElementById(id);
+const STEP = 0.25;
+const units = (value) => (value === null ? "—" : Math.round(value).toLocaleString("en-US") + " m");
+const coordinates = ([lat, lon]) =>
+  `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? "S" : "N"}  ${Math.abs(lon).toFixed(4)}° ${lon < 0 ? "W" : "E"}`;
+const titleCase = (s) =>
+  s
+    .replace(/_/g, " ")
+    .replace(/^./, (c) => c.toUpperCase())
+    .replace(/\b(gps|vo|c2|rth)\b/gi, (w) => w.toUpperCase());
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+function mode(a) {
+  if (a.outcome !== "flying") return titleCase(a.outcome.replace("rth:", "Returned · "));
+  const leaf = a.behavior.split(" > ").at(-1);
+  return (
+    { Survey: "Surveying", Takeoff: "Climbing", Land: "Landing", ReturnHome: "Returning" }[leaf] ||
+    titleCase(leaf) ||
+    "At base"
+  );
+}
+
+class SurveyFlight {
+  constructor(module) {
+    this.create = module.cwrap("kl_create", "number", ["string", "number"]);
+    this.advance = module.cwrap("kl_advance", null, ["number"]);
+    this.text = (key) => module.UTF8ToString(module.ccall(key, "number", [], []));
+  }
+  start(preset, site) {
+    if (this.create(window.KESTREL_PRESETS[preset].text, 1)) throw new Error(this.text("kl_error"));
+    this.site = site;
+    this.layers = JSON.parse(this.text("kl_layers"));
+    this.history = Array.from({ length: this.layers.agents }, () => []);
+    this.events = [[0, -1, "Survey initialized", ""]];
+    this.steps = 0;
+    this.record();
+  }
+  step() {
+    if (this.state.finished) return;
+    this.advance(STEP);
+    this.steps++;
+    this.record();
+  }
+  record() {
+    const state = JSON.parse(this.text("kl_state"));
+    this.state = state;
+    state.agents.forEach((a, i) => {
+      const h = this.history[i],
+        prev = h.at(-1),
+        [n, e, alt] = a.p;
+      const d = prev ? prev.d + Math.hypot(n - prev.n, e - prev.e) : 0;
+      h.push({ t: state.t, n, e, alt, d, ground: this.site.ground(n, e) });
+    });
+    const fresh = state.events.filter((ev) => !["behavior", "waypoint_skipped"].includes(ev[2]));
+    fresh.sort((a, b) => a[0] - b[0]);
+    for (const [t, i, kind, detail] of fresh) this.events.push([t, i, titleCase(kind), detail]);
+    if (this.events.length > 100) this.events.splice(0, this.events.length - 100);
+  }
+}
+
+const map = new SurveyMap(selectAircraft),
+  profile = new FlightProfile($("profile"));
+let flight,
+  site,
+  selected = 0,
+  playing = false,
+  busy = true,
+  revision = 0,
+  lastNow = 0,
+  accumulator = 0;
+let logHead = null,
+  fleetRows = [];
+const errorBox = $("station-error");
+
+function fail(error) {
+  busy = false;
+  setPlaying(false);
+  $("telemetry-state").textContent = "Unavailable";
+  errorBox.textContent = error.message || String(error);
+  errorBox.hidden = false;
+  map.notice(errorBox.textContent);
+}
+function setPlaying(value) {
+  playing = value;
+  lastNow = 0;
+  accumulator = 0;
+  const label = playing
+    ? "Pause simulation"
+    : flight?.state?.finished
+      ? "Replay simulation"
+      : "Play simulation";
+  $("play").setAttribute("aria-label", label);
+  $("play").title = label;
+  $("play")
+    .querySelector("use")
+    .setAttribute("href", "assets/icons.svg#player-" + (playing ? "pause" : "play"));
+  $("telemetry-state").textContent = playing ? "Live" : flight?.state?.finished ? "Complete" : "Paused";
+  $("telemetry-state").dataset.paused = String(!playing);
+}
+function selectAircraft(i) {
+  if (!flight?.state || !flight.state.agents[i]) return;
+  selected = i;
+  render();
+}
+function renderFleet(agents) {
+  if (fleetRows.length !== agents.length) {
+    fleetRows = agents.map((_, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fleet-row";
+      b.innerHTML =
+        '<i class="fleet-dot"></i><strong></strong><small></small><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#chevron-right"/></svg>';
+      b.querySelector("i").style.background = colors[i % colors.length];
+      b.querySelector("strong").textContent = callsign(i);
+      b.onclick = () => selectAircraft(i);
+      return b;
+    });
+    $("fleet").replaceChildren(...fleetRows);
+  }
+  agents.forEach((a, i) => {
+    const b = fleetRows[i];
+    b.setAttribute("aria-pressed", String(i === selected));
+    b.querySelector("small").textContent = mode(a);
+  });
+  $("fleet-count").textContent = agents.length + " aircraft";
+}
+function renderLog() {
+  const head = flight.events.at(-1);
+  if (head === logHead) return;
+  logHead = head;
+  const entries = flight.events
+    .slice(-35)
+    .reverse()
+    .map(([t, i, kind, detail]) => {
+      const li = document.createElement("li"),
+        time = document.createElement("time"),
+        text = document.createElement("span");
+      time.textContent = clock(t);
+      if (i >= 0) {
+        const who = document.createElement("span");
+        who.className = "who";
+        who.style.color = colors[i % colors.length];
+        who.textContent = callsign(i);
+        text.append(who);
+      }
+      text.append(kind + (detail ? " · " + detail : ""));
+      li.append(time, text);
+      return li;
+    });
+  $("events").replaceChildren(...entries);
+}
+function render() {
+  if (!site || !flight?.state) return;
+  const { state, layers, history } = flight,
+    a = state.agents[selected],
+    p = history[selected].at(-1);
+  const msl = site.baseHeight + p.alt,
+    speed = Math.hypot(...a.v);
+  const heading = speed > 0.45 ? ((Math.atan2(a.v[1], a.v[0]) * 180) / Math.PI + 360) % 360 : null;
+  $("callsign").textContent = callsign(selected);
+  $("flight-mode").textContent = mode(a);
+  $("agl").textContent = p.ground === null ? "—" : (msl - p.ground).toFixed(1);
+  $("groundspeed").textContent = speed.toFixed(1);
+  $("msl").textContent = units(msl);
+  $("ground-elevation").textContent = units(p.ground);
+  $("range").textContent = distance(Math.hypot(p.n, p.e));
+  $("course").textContent =
+    heading === null ? "—" : String(Math.round(heading) % 360).padStart(3, "0") + "° true";
+  $("course-needle").style.transform = `rotate(${heading ?? 0}deg)`;
+  $("course-needle").style.opacity = heading === null ? 0.3 : 1;
+  $("sensors").textContent =
+    (a.gps_used ? "GPS" : a.vo ? "Visual" : "Inertial") + " / " + (a.link ? "linked" : "offline");
+  $("battery-bar").style.width = Math.max(0, Math.min(100, a.battery)) + "%";
+  $("battery-value").textContent = Math.round(a.battery) + "%";
+  $("hud-aircraft").textContent = callsign(selected);
+  $("hud-agl").textContent = units(p.ground === null ? null : msl - p.ground);
+  $("hud-speed").textContent = speed.toFixed(1) + " m/s";
+  if (!scrubbing) $("elapsed").textContent = clock(state.t);
+  $("duration").textContent = clock(layers.duration);
+  const slider = $("timeline");
+  slider.max = layers.duration;
+  if (!scrubbing) slider.value = Math.round(state.t);
+  slider.style.setProperty("--progress", (100 * slider.value) / layers.duration + "%");
+  slider.setAttribute("aria-valuetext", clock(Number(slider.value)) + " of " + clock(layers.duration));
+  renderFleet(state.agents);
+  renderLog();
+  map.update(state, history, selected);
+  profile.update(history[selected], site, selected);
+}
+
+async function runTo(target, token) {
+  // Record every simulation tick on a seek, just as during playback. The profile,
+  // distance counter and decision log then agree with an uninterrupted run.
+  const steps = Math.round(target / STEP);
+  let paintTime = performance.now();
+  while (flight.steps < steps && !flight.state.finished) {
+    const end = performance.now() + 20;
+    do {
+      flight.step();
+    } while (flight.steps < steps && !flight.state.finished && performance.now() < end);
+    if (flight.steps < steps && !flight.state.finished) {
+      if (performance.now() - paintTime > 200) {
+        render();
+        paintTime = performance.now();
+      }
+      await nextFrame();
+      if (token !== revision) return false;
+    }
+  }
+  return token === revision;
+}
+async function start({ reloadSite = false, preview = 0 } = {}) {
+  if (!flight) return;
+  const token = ++revision;
+  busy = true;
+  errorBox.hidden = true;
+  setPlaying(false);
+  $("telemetry-state").textContent = "Loading";
+  try {
+    if (reloadSite || !site) {
+      const next = await FieldSite.load($("site").value);
+      if (token !== revision) return;
+      site = next;
+      map.setSite(site);
+      $("base-coords").textContent = coordinates(site.meta.base);
+      $("base-coords").title = "Simulated launch point";
+      const url = new URL(location.href);
+      url.searchParams.set("site", $("site").value);
+      if (url.href !== location.href) window.history.replaceState(null, "", url);
+    }
+    flight.start($("scenario").value, site);
+    selected = 0;
+    logHead = null;
+    map.setMission(flight.layers);
+    render();
+    if (preview && !(await runTo(preview, token))) return;
+    if (token !== revision) return;
+    busy = false;
+    setPlaying(!flight.state.finished);
+    render();
+  } catch (err) {
+    if (token === revision) fail(err);
+  }
+}
+async function seek(target) {
+  if (!site || !flight || busy) return;
+  const token = ++revision,
+    resume = playing;
+  busy = true;
+  setPlaying(false);
+  $("telemetry-state").textContent = "Seeking";
+  try {
+    if (target < flight.state.t) flight.start($("scenario").value, site);
+    if (!(await runTo(target, token))) return;
+    busy = false;
+    setPlaying(resume && !flight.state.finished);
+    render();
+  } catch (err) {
+    if (token === revision) fail(err);
+  }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (busy || !playing || scrubbing || document.hidden) {
+    lastNow = 0;
+    return;
+  }
+  if (lastNow) accumulator += Math.min(0.25, (now - lastNow) / 1000) * Number($("speed").value);
+  lastNow = now;
+  let changed = false;
+  while (accumulator >= STEP && !flight.state.finished) {
+    flight.step();
+    accumulator -= STEP;
+    changed = true;
+  }
+  if (changed) render();
+  if (flight.state.finished) setPlaying(false);
+}
+let scrubbing = false;
+$("timeline").oninput = (ev) => {
+  scrubbing = true;
+  $("elapsed").textContent = clock(Number(ev.target.value));
+  ev.target.style.setProperty("--progress", (100 * ev.target.value) / ev.target.max + "%");
+};
+$("timeline").onchange = (ev) => {
+  scrubbing = false;
+  seek(Number(ev.target.value));
+};
+$("timeline").onpointercancel = () => {
+  scrubbing = false;
+  render();
+};
+$("play").onclick = () => {
+  if (!site || busy) return;
+  if (flight.state.finished) start();
+  else setPlaying(!playing);
+};
+$("restart").onclick = () => start({ reloadSite: true });
+$("site").onchange = () => start({ reloadSite: true });
+$("scenario").onchange = () => start({ reloadSite: true });
+$("export").onclick = () => {
+  if (busy || !flight) return;
+  const text =
+    "# Survey display base: " +
+    $("site").value +
+    " " +
+    coordinates(site.meta.base) +
+    "\n" +
+    flight.text("kl_export");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "kestrel-" + $("site").value + "-" + $("scenario").value + "-seed1.cfg";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === " " && ev.target === document.body) {
+    ev.preventDefault();
+    $("play").click();
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  lastNow = 0;
+});
+const requested = new URLSearchParams(location.search).get("site");
+if ([...$("site").options].some((o) => o.value === requested)) $("site").value = requested;
+function utc() {
+  $("utc").textContent = new Date().toISOString().slice(11, 19) + " UTC";
+}
+utc();
+setInterval(utc, 1000);
+try {
+  if (!window.KestrelLive || !window.KESTREL_PRESETS)
+    throw new Error("The survey simulator is unavailable. Reload to retry.");
+  flight = new SurveyFlight(await window.KestrelLive());
+  await start({ reloadSite: true, preview: 50 });
+  requestAnimationFrame(frame);
+} catch (err) {
+  fail(err);
+}

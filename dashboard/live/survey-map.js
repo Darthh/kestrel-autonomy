@@ -1,0 +1,534 @@
+import { callsign, colors } from "./geography.mjs";
+import { TerrainView } from "./terrain.js";
+
+const $ = (id) => document.getElementById(id);
+const attribution = {
+  aerial:
+    '<a href="https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer">USDA NAIP / USGS</a>',
+  topo: '<a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a>',
+  water:
+    '<a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html">U.S. Census TIGER/Line</a>',
+  street: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+};
+const metricStep = (m) => {
+  const unit = 10 ** Math.floor(Math.log10(Math.max(m, 0.01)));
+  return ([5, 2, 1].find((v) => v <= m / unit) || 1) * unit;
+};
+
+export class SurveyMap {
+  constructor(selectAircraft) {
+    this.selectAircraft = selectAircraft;
+    this.map = L.map("geo-map", {
+      attributionControl: false,
+      zoomControl: false,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
+      zoomAnimation: false,
+      fadeAnimation: false,
+      minZoom: 2,
+      maxZoom: 19,
+      worldCopyJump: true,
+    });
+    this.overlay = $("flight-overlay");
+    this.ctx = this.overlay.getContext("2d");
+    this.canvas = $("terrain");
+    this.mode = "aerial";
+    this.in3D = false;
+    this.flags = Object.fromEntries(
+      [...document.querySelectorAll("[data-layer]")].map((box) => [box.dataset.layer, box.checked])
+    );
+    this.hits = [];
+    this.map.on("move zoom resize", () => this.invalidate());
+    this.map.on("click", (event) => this.pick(event.containerPoint.x, event.containerPoint.y));
+    this.map.on("zoomend", () => this.updateScale());
+    this.map.setView([32.776, -117.218], 16);
+    this.bindControls();
+    this.observer = new ResizeObserver(() => {
+      this.map.invalidateSize({ pan: false });
+      if (this.site && this.mode !== "street") this.localBounds();
+      this.invalidate();
+    });
+    this.observer.observe(this.overlay.parentElement);
+  }
+  setSite(site) {
+    for (const layer of Object.values(this.images || {})) layer.remove();
+    this.site = site;
+    this.hits = [];
+    const opts = { interactive: false };
+    this.images = {
+      aerial: L.imageOverlay(site.path + "aerial.webp", site.bounds, opts),
+      topo: L.imageOverlay(site.path + "relief.webp", site.bounds, opts),
+      water: L.imageOverlay(site.path + "water.png", site.bounds, { ...opts, zIndex: 2 }),
+    };
+    for (const [name, layer] of Object.entries(this.images)) {
+      layer.on("load", () => this.invalidate());
+      layer.on("error", () => this.notice("Could not load the " + name + " layer. Reload to retry."));
+    }
+    if (this.in3D) this.scene.setSite(site);
+    this.setMode(this.mode);
+    this.fit();
+  }
+  setMission(layers) {
+    this.layers = layers;
+    this.fit();
+  }
+  localBounds() {
+    const bounds = L.latLngBounds(this.site.bounds);
+    this.map.setMinZoom(Math.min(18, this.map.getBoundsZoom(bounds, true)));
+    this.map.setMaxBounds(bounds);
+  }
+  setMode(mode) {
+    if (!this.site) return;
+    if (mode === "street" && this.in3D) this.perspective(false);
+    this.mode = mode;
+    for (const layer of Object.values(this.images)) layer.remove();
+    if (this.street) this.street.remove();
+    if (mode === "street") {
+      this.map.setMaxBounds(null);
+      this.map.setMinZoom(2);
+      if (!this.street) {
+        this.street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 });
+        this.street.on("tileerror", () => {
+          if (this.mode !== "street") return;
+          this.setMode("aerial");
+          this.fit();
+          this.notice("Street tiles are unavailable. Showing the local aerial map.");
+        });
+      }
+      this.street.addTo(this.map);
+    } else {
+      this.localBounds();
+      this.images[mode].addTo(this.map);
+    }
+    if (this.flags.water || this.in3D) this.images.water.addTo(this.map).setOpacity(this.flags.water ? 1 : 0);
+    document.querySelector(`input[name="basemap"][value="${mode}"]`).checked = true;
+    this.updateScale();
+    this.invalidate();
+  }
+  fit() {
+    if (!this.site || !this.layers) return;
+    let [n0, e0, n1, e1] = this.layers.survey;
+    n0 = Math.min(n0, 0);
+    e0 = Math.min(e0, 0);
+    n1 = Math.max(n1, 0);
+    e1 = Math.max(e1, 0);
+    if (this.flags.fence) {
+      const r = this.layers.fence;
+      n0 = Math.min(n0, -r);
+      e0 = Math.min(e0, -r);
+      n1 = Math.max(n1, r);
+      e1 = Math.max(e1, r);
+    }
+    const size = this.map.getSize();
+    const px = Math.min(68, size.x * 0.12),
+      py = Math.min(60, size.y * 0.16);
+    this.map.fitBounds([this.site.latLng(n0, e0), this.site.latLng(n1, e1)], {
+      padding: [px, py],
+      animate: false,
+    });
+    this.invalidate();
+  }
+  perspective(on) {
+    if (!this.site || this.in3D === on) return;
+    if (on) {
+      try {
+        this.scene ||= new TerrainView(this.canvas);
+        this.scene.setSite(this.site);
+      } catch (_) {
+        this.notice("3D terrain needs WebGL. The 2D map is available.");
+        return;
+      }
+      if (this.mode === "street") {
+        this.setMode("aerial");
+        this.fit();
+      }
+      this.images.water.addTo(this.map).setOpacity(this.flags.water ? 1 : 0);
+    }
+    this.in3D = on;
+    this.canvas.hidden = !on;
+    this.map.getContainer().setAttribute("aria-hidden", String(on));
+    this.map.getContainer().tabIndex = on ? -1 : 0;
+    $("flat").setAttribute("aria-pressed", String(!on));
+    $("relief").setAttribute("aria-pressed", String(on));
+    this.updateScale();
+    this.invalidate();
+  }
+  notice(message) {
+    const el = $("map-notice");
+    el.textContent = message;
+    el.hidden = false;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      el.hidden = true;
+    }, 5000);
+  }
+  updateScale() {
+    if (!this.site) return;
+    const center = this.map.getCenter();
+    this.pixelScale =
+      (256 * 2 ** this.map.getZoom()) / (40075016.6856 * Math.cos((center.lat * Math.PI) / 180));
+    const scale = metricStep(88 / this.pixelScale);
+    $("scale-text").textContent = scale < 1000 ? scale + " m" : scale / 1000 + " km";
+    $("scale-bar").style.width = scale * this.pixelScale + "px";
+    const grid = this.flags.grid ? ` · ${this.gridSize()} m grid` : "";
+    const caption = { aerial: "Aerial imagery", topo: "Relief · 20 m contours", street: "OpenStreetMap" };
+    $("map-source").textContent = caption[this.mode] + (this.in3D ? " · 3D" : "") + grid;
+    $("height-key").hidden = this.mode !== "topo";
+    $("low-height").textContent = this.site.meta.minM + " m";
+    $("high-height").textContent = this.site.meta.maxM + " m";
+    const credits = [attribution[this.mode]];
+    if (this.in3D && this.mode !== "topo") credits.push(attribution.topo);
+    if (this.flags.water || this.mode === "topo") credits.push(attribution.water);
+    $("map-credit").innerHTML = credits.join(" · ");
+  }
+  gridSize() {
+    return Math.max(25, metricStep(130 / this.pixelScale));
+  }
+  bindControls() {
+    const menu = $("layer-menu"),
+      button = $("layers-button");
+    const closeMenu = () => {
+      menu.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+    };
+    button.onclick = () => {
+      menu.hidden = !menu.hidden;
+      button.setAttribute("aria-expanded", String(!menu.hidden));
+    };
+    document.addEventListener("pointerdown", (e) => {
+      if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) closeMenu();
+    });
+    document
+      .querySelectorAll("input[name=basemap]")
+      .forEach((el) => (el.onchange = () => this.setMode(el.value)));
+    document.querySelectorAll("[data-layer]").forEach(
+      (el) =>
+        (el.onchange = () => {
+          this.flags[el.dataset.layer] = el.checked;
+          if (el.dataset.layer === "water") this.setMode(this.mode);
+          if (el.dataset.layer === "fence") this.fit();
+          this.updateScale();
+          this.invalidate();
+        })
+    );
+    $("flat").onclick = () => this.perspective(false);
+    $("relief").onclick = () => this.perspective(true);
+    $("zoom-in").onclick = () => this.map.zoomIn(0.5, { animate: false });
+    $("zoom-out").onclick = () => this.map.zoomOut(0.5, { animate: false });
+    $("fit").onclick = () => this.fit();
+    $("north").onclick = () => {
+      if (this.scene) this.scene.bearing = 0;
+      this.invalidate();
+    };
+    const expand = () => {
+      const expanded = $("mission").classList.toggle("expanded");
+      $("expand").setAttribute("aria-pressed", String(expanded));
+      const label = expanded ? "Restore map size" : "Expand mission map";
+      $("expand").setAttribute("aria-label", label);
+      $("expand").title = label;
+    };
+    $("expand").onclick = expand;
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!menu.hidden) {
+        closeMenu();
+        button.focus();
+      } else if ($("mission").classList.contains("expanded")) {
+        expand();
+        $("expand").focus();
+      }
+    });
+    const orbit = (dx, dy) => {
+      this.scene.bearing = (this.scene.bearing + dx + 360) % 360;
+      this.scene.pitch = Math.max(20, Math.min(72, this.scene.pitch + dy));
+      this.invalidate();
+    };
+    let drag;
+    this.canvas.onpointerdown = (e) => {
+      drag = { x: e.clientX, y: e.clientY, travel: 0 };
+      this.canvas.setPointerCapture(e.pointerId);
+    };
+    this.canvas.onpointermove = (e) => {
+      if (!drag) return;
+      const x = e.clientX - drag.x,
+        y = e.clientY - drag.y;
+      drag.travel += Math.abs(x) + Math.abs(y);
+      orbit(x * 0.35, y * 0.2);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    };
+    this.canvas.onpointerup = (e) => {
+      if (drag && drag.travel < 5) {
+        const r = this.canvas.getBoundingClientRect();
+        this.pick(e.clientX - r.left, e.clientY - r.top);
+      }
+      drag = null;
+    };
+    this.canvas.onpointercancel = () => {
+      drag = null;
+    };
+    this.canvas.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        this.map.setZoom(this.map.getZoom() - Math.sign(e.deltaY) * 0.25);
+      },
+      { passive: false }
+    );
+    this.canvas.onkeydown = (e) => {
+      const dirs = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] };
+      if (dirs[e.key]) {
+        e.preventDefault();
+        orbit(...dirs[e.key]);
+      }
+      if (["+", "=", "-"].includes(e.key)) {
+        e.preventDefault();
+        this.map.setZoom(this.map.getZoom() + (e.key === "-" ? -0.5 : 0.5));
+      }
+    };
+    this.canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.perspective(false);
+      this.notice("3D graphics were interrupted. Showing the 2D map.");
+    });
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      this.scene = null;
+    });
+  }
+  pick(x, y) {
+    const hit = this.hits.findLast(
+      (p) =>
+        Math.hypot(p.x - x, p.y - y) < 17 || (x >= p.left && x <= p.left + p.w && y >= p.top && y <= p.top + 18)
+    );
+    if (hit) this.selectAircraft(hit.i);
+  }
+  update(state, samples, selected) {
+    this.state = state;
+    this.samples = samples;
+    this.selected = selected;
+    this.queue();
+  }
+  invalidate() {
+    this.dirty = true;
+    this.queue();
+  }
+  queue() {
+    if (!this.pending)
+      this.pending = requestAnimationFrame(() => {
+        this.pending = 0;
+        this.draw();
+      });
+  }
+  position(n, e, altitude) {
+    if (this.in3D) return this.scene.project(n, e, altitude ?? this.site.ground(n, e) ?? this.site.baseHeight);
+    const p = this.map.latLngToContainerPoint(this.site.latLng(n, e));
+    return [p.x, p.y];
+  }
+  path(points, close = false) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    points.forEach(([n, e, z], i) => {
+      const [x, y] = this.position(n, e, z);
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
+    if (close) ctx.closePath();
+  }
+  groundLine(a, b) {
+    const segments = this.in3D ? Math.max(1, Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / 40)) : 1;
+    return Array.from({ length: segments + 1 }, (_, i) => [
+      a[0] + ((b[0] - a[0]) * i) / segments,
+      a[1] + ((b[1] - a[1]) * i) / segments,
+    ]);
+  }
+  drawGround() {
+    const ctx = this.ctx,
+      layers = this.layers;
+    if (this.flags.grid && this.pixelScale > 0.012) {
+      const step = this.gridSize();
+      const [sn, we] = this.site.local(...this.site.bounds[0]),
+        [no, ea] = this.site.local(...this.site.bounds[1]);
+      ctx.strokeStyle = "#ecf0dd65";
+      ctx.lineWidth = 0.8;
+      for (let e = Math.ceil(we / step) * step; e <= ea; e += step) {
+        this.path(this.groundLine([sn, e], [no, e]));
+        ctx.stroke();
+      }
+      for (let n = Math.ceil(sn / step) * step; n <= no; n += step) {
+        this.path(this.groundLine([n, we], [n, ea]));
+        ctx.stroke();
+      }
+    }
+    if (this.flags.fence) {
+      this.path(
+        Array.from({ length: 120 }, (_, i) => [
+          layers.fence * Math.cos((i * Math.PI) / 60),
+          layers.fence * Math.sin((i * Math.PI) / 60),
+        ]),
+        true
+      );
+      ctx.strokeStyle = "#ffaf85";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (!this.flags.lanes || this.pixelScale < 0.025) return;
+    const [n0, e0, n1, e1] = layers.survey;
+    const corners = [
+      [n0, e0],
+      [n1, e0],
+      [n1, e1],
+      [n0, e1],
+    ];
+    this.path(
+      corners.flatMap((p, i) => this.groundLine(p, corners[(i + 1) % 4])),
+      true
+    );
+    ctx.fillStyle = "#ffe4a310";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#fff1d5ca";
+    ctx.stroke();
+    for (const [i, l] of layers.lanes.entries()) {
+      const [owner, done] = this.state.lanes[i] || [-1, -1];
+      const a = l.slice(0, 2),
+        b = l.slice(2, 4);
+      this.path(this.groundLine(a, b));
+      const ink = colors[(done >= 0 ? done : owner) % colors.length] || "#efead9";
+      ctx.setLineDash(done >= 0 ? [] : [6, 5]);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = done >= 0 ? 2.3 : 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (this.pixelScale > 0.18)
+        for (const p of [a, b]) {
+          const [x, y] = this.position(...p);
+          ctx.beginPath();
+          ctx.arc(x, y, 2.7, 0, Math.PI * 2);
+          ctx.fillStyle = "#263332";
+          ctx.fill();
+          ctx.strokeStyle = "#e5e6c9";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+    }
+  }
+  tag(text, x, y, color) {
+    const ctx = this.ctx;
+    ctx.font = '500 10px "IBM Plex Mono", monospace';
+    const w = Math.ceil(ctx.measureText(text).width) + 12;
+    ctx.fillStyle = "#172022ed";
+    ctx.fillRect(x, y, w, 18);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x + 6, y + 12.5);
+    return w;
+  }
+  drawAircraft() {
+    const ctx = this.ctx,
+      base = this.site.baseHeight;
+    const [bx, by] = this.position(0, 0, base);
+    if (this.flags.tracks)
+      this.samples.forEach((samples, i) => {
+        const recent = samples.filter((p) => p.t >= this.state.t - 180);
+        this.path(recent.map((p) => [p.n, p.e, base + p.alt]));
+        ctx.strokeStyle = "#101a20c9";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.strokeStyle = colors[i % colors.length];
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      });
+    ctx.fillStyle = "#173630";
+    ctx.strokeStyle = "#a8e8cf";
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(bx - 8, by - 8, 16, 16);
+    ctx.strokeRect(bx - 8, by - 8, 16, 16);
+    ctx.font = "600 11px Barlow, sans-serif";
+    ctx.fillStyle = "#c8f6dc";
+    ctx.fillText("H", bx - 3.7, by + 4);
+    this.tag("BASE", bx - 20, by + 12, "#bbf2d5");
+    this.hits = [];
+    const order = this.state.agents
+      .map((_, i) => i)
+      .filter((i) => i !== this.selected)
+      .concat(this.selected);
+    for (const i of order) {
+      const a = this.state.agents[i],
+        color = colors[i % colors.length];
+      const [n, e, alt] = a.p,
+        z = base + alt,
+        [x, y] = this.position(n, e, z);
+      if (x < -50 || y < -30 || x > this.w + 50 || y > this.h + 30) continue;
+      if (this.in3D) {
+        const [gx, gy] = this.position(n, e);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const active = i === this.selected;
+      const [tx, ty] = this.position(n + a.v[0] * 8, e + a.v[1] * 8, z);
+      ctx.save();
+      ctx.translate(x, y);
+      if (active) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, 2 * Math.PI);
+        ctx.strokeStyle = color;
+        ctx.fillStyle = "#172022a3";
+        ctx.lineWidth = 1;
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.rotate(Math.hypot(...a.v) > 0.45 ? Math.atan2(tx - x, y - ty) : 0);
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(7, 8);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-7, 8);
+      ctx.closePath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#182023";
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      const left = x + 14;
+      let top = y - 10;
+      while (this.hits.some((h) => Math.abs(left - h.left) < 54 && Math.abs(top - h.top) < 19)) top += 19;
+      const w = this.tag(callsign(i), left, top, color);
+      this.hits.push({ i, x, y, left, top, w });
+    }
+  }
+  draw() {
+    if (!this.site || !this.layers || !this.state) return;
+    const { width: w, height: h } = this.overlay.getBoundingClientRect();
+    if (!w || !h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = w;
+    this.h = h;
+    for (const el of [this.overlay, this.canvas]) {
+      if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
+        el.width = Math.round(w * dpr);
+        el.height = Math.round(h * dpr);
+        this.dirty = true;
+      }
+    }
+    if (this.in3D && this.dirty) {
+      const center = this.map.getCenter(),
+        [n, e] = this.site.local(center.lat, center.lng);
+      this.scene.camera(n, e, this.pixelScale, w, h);
+      this.scene.draw(this.images[this.mode].getElement(), this.images.water.getElement(), this.flags.water);
+    }
+    $("north").querySelector("i").style.transform = `rotate(${this.in3D ? -this.scene.bearing : 0}deg)`;
+    this.dirty = false;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ctx.clearRect(0, 0, w, h);
+    this.drawGround();
+    this.drawAircraft();
+  }
+}
