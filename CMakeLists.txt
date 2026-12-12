@@ -47,6 +47,7 @@ add_library(kestrel
   src/scenario.cpp
   src/ship.cpp
   src/simulation.cpp
+  src/skills.cpp
   src/swarm.cpp
   src/terrain.cpp
   src/tracking.cpp
@@ -101,6 +102,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_planner.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
+    tests/test_skills.cpp
     tests/test_swarm.cpp
     tests/test_terrain.cpp
     tests/test_tracking.cpp)

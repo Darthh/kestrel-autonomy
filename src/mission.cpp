@@ -74,6 +74,10 @@ Mission::Mission(const Scenario& scenario)
     waypoints_.push_back(forward ? lanes[r].b : lanes[r].a);
   }
   if (external_tasks_) waypoints_.clear();  // a task allocator assigns lanes later
+  if (!s_.skill.empty()) {
+    skill_ = api::makeSkill(s_.skill, s_.skill_args);
+    waypoints_.clear();  // the skill decides where to fly
+  }
   setWaypoints(waypoints_);
 
   using bt::Action;
@@ -100,7 +104,8 @@ Mission::Mission(const Scenario& scenario)
     }
     return s;
   });
-  auto survey = std::make_unique<Action>("Survey", [this](bool) {
+  auto survey = std::make_unique<Action>(s_.skill.empty() ? "Survey" : "Skill", [this](bool) {
+    if (skill_) return runSkill();
     while (next_wp_ < waypoints_.size()) {
       if (insideAnyZone(waypoints_[next_wp_].head<2>(), zones_, zoneMargin(), in_.t)) {
         ++next_wp_;
@@ -434,6 +439,43 @@ bt::Status Mission::land(const Vec3& target, bool entering) {
   flying_ = false;
   log("landed", fmt((in_.nav.p - homeNow()).head<2>().norm()) + " m from home (estimated)");
   return bt::Status::Success;
+}
+
+bt::Status Mission::runSkill() {
+  api::VehicleView view;
+  view.t = in_.t;
+  view.position = in_.nav.p;
+  view.velocity = in_.nav.v;
+  view.sigma_h = horizontalSigma(in_.pos_cov);
+  view.battery = in_.battery;
+  view.altitude = s_.altitude;
+  const api::Request r = skill_->tick(view);
+  if (r.status != skill_status_) {
+    skill_status_ = r.status;
+    log("skill", s_.skill + ": " + r.status);
+  }
+  switch (r.kind) {
+    case api::Request::Kind::Done:
+      if (!survey_done_) log("survey_complete", s_.skill);
+      survey_done_ = true;
+      return bt::Status::Success;
+    case api::Request::Kind::Goto:
+      // A request from outside code is checked like any input crossing a trust boundary.
+      if (r.target.allFinite() && r.velocity.allFinite() && r.target.z() < 0.0) {
+        if (r.route) {
+          flyTo(r.target, kAcceptRadius, false, true, r.velocity);
+        } else {
+          guidance_ = {GuidanceMode::Goto, r.target, r.velocity};
+        }
+        return bt::Status::Running;
+      }
+      log("skill_request_refused", "non-finite or below-ground target");
+      break;
+    case api::Request::Kind::Hold:
+      break;
+  }
+  guidance_ = {GuidanceMode::Goto, Vec3(in_.nav.p.x(), in_.nav.p.y(), -s_.altitude)};
+  return bt::Status::Running;
 }
 
 DeckState Mission::deckNow() const {

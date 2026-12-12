@@ -1,0 +1,61 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "kestrel/nav.hpp"
+
+// Kestrel's plug-in interface for mission behaviour, version 1.
+//
+// A skill is a piece of autonomy someone else wrote: a search pattern, a loiter, a learned
+// policy. It sees only what the vehicle estimates about itself, and it can only *ask* for
+// motion. Every request passes through the same layers as Kestrel's own survey: the
+// contingency branches of the behavior tree above it (emergency landing, return home on
+// geofence, lost link, battery, navigation or safety-monitor grounds) and the runtime safety
+// monitor below it (fence, no-fly zones, terrain). So a skill can be swapped in without being
+// trusted, which is the idea behind open autonomy architectures such as the Navy's A-GRA and
+// autonomy SDKs that host third-party behaviours. The vehicle side of the interface is
+// Mission; team-level tasking (the lane auction in kestrel_swarm) sits above it.
+namespace kestrel::api {
+
+constexpr int kVersion = 1;
+
+// What a skill may see. Estimates only, never the truth.
+struct VehicleView {
+  double t = 0.0;
+  Vec3 position = Vec3::Zero();  // estimated, NED from the home pad, m
+  Vec3 velocity = Vec3::Zero();
+  double sigma_h = 0.0;          // m, horizontal 1-sigma of the estimate
+  double battery = 100.0;        // %
+  double altitude = 40.0;        // m, the mission's cruise altitude
+};
+
+// What a skill may ask for.
+struct Request {
+  enum class Kind { Goto, Hold, Done };
+  Kind kind = Kind::Hold;
+  Vec3 target = Vec3::Zero();    // Goto: where to fly (NED)
+  Vec3 velocity = Vec3::Zero();  // Goto: the target's own velocity, fed forward (a drifting datum)
+  bool route = true;             // let the planner route around no-fly zones and known jammers
+  std::string status;            // logged when it changes
+};
+
+class Skill {
+ public:
+  virtual ~Skill() = default;
+  virtual Request tick(const VehicleView& view) = 0;  // 10 Hz while the skill has control
+};
+
+// Builds a skill from the scenario's `skill_args`; throws std::invalid_argument on bad args.
+using Factory = std::function<std::unique_ptr<Skill>(const std::vector<double>& args)>;
+
+// Plug-ins register a factory under a name; a scenario picks it with `skill = <name>`.
+// Returns false if the name is taken or the plug-in was built against another API version.
+bool registerSkill(const std::string& name, Factory factory, int api_version = kVersion);
+// Throws std::invalid_argument for an unknown name or bad arguments.
+std::unique_ptr<Skill> makeSkill(const std::string& name, const std::vector<double>& args);
+std::vector<std::string> skillNames();
+
+}  // namespace kestrel::api

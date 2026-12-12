@@ -1,5 +1,7 @@
 #include "kestrel/scenario.hpp"
 
+#include "kestrel/autonomy_api.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -155,7 +157,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -247,6 +249,13 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.ground_targets = integer(c, "ground_targets", s.ground_targets, 0, 6);
   s.target_speed = c.number("target_speed", s.target_speed);
   s.tasking = c.text("tasking", s.tasking);
+  s.skill = c.text("skill", s.skill);
+  if (c.has("skill_args")) s.skill_args = c.numbers("skill_args");
+  if (c.has("target_drift")) {
+    const auto v = c.numbers("target_drift");
+    require(v.size() == 2 && std::abs(v[0]) <= 5.0 && std::abs(v[1]) <= 5.0, "target_drift needs north east, each within 5 m/s");
+    s.target_drift = {v[0], v[1]};
+  }
   s.contingency = c.text("contingency", s.contingency);
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
   {
@@ -290,6 +299,14 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
+  if (!s.skill.empty()) {
+    try {
+      api::makeSkill(s.skill, s.skill_args);  // built only to check the name and its arguments
+    } catch (const std::invalid_argument& e) {
+      require(false, e.what());
+    }
+    require(s.agents == 1 && s.mission_type == "survey", "a skill flies a single-vehicle mission");
+  }
   require(s.ship_speed >= 0.0 && s.ship_speed <= 15.0, "ship_speed must be in [0, 15] m/s");
   require(s.sea_state >= 0.0 && s.sea_state <= 6.0, "sea_state must be in [0, 6]");
   require(!s.ship || (s.terrain_amplitude == 0.0 && s.agents == 1), "a ship scenario is a single vehicle at sea (no terrain)");

@@ -49,6 +49,7 @@ Reference forms:
 | MIS-6 | The VTOL flies the survey on the wing and lands in hover. | `scenario:vtol_survey` |
 | MIS-8 | A learned contingency policy, flying inside a battery safety floor, covers more of a battery-limited survey than the hand-written rules and never comes down away from home on held-out flights. Its Gymnasium environment passes Gymnasium's checks. | `cpp:Contingency.ALearnedOrOutsideDecisionReplacesTheBatteryAndNavigationRules`, `py:test_contingency.py::test_the_shield_keeps_the_learned_policy_from_running_out_of_battery_away_from_home`, `py:test_contingency.py::test_environment_passes_gymnasiums_checks`, `py:test_contingency.py::test_rewards_add_up_to_the_episode_score`, `py:test_contingency.py::test_published_results_match_the_committed_policies` |
 | MIS-9 | A vehicle launched from a moving ship comes back and lands on its heaving deck: it holds over the landing spot matching the ship's speed, descends only into a predicted quiet spell of deck motion (waving off if the deck moves more than predicted), and without GPS finds the deck again with ship-relative beacons. | `cpp:Ship.*`, `cpp:DeckPredictor.*`, `scenario:ship_recovery`, `scenario:ship_recovery_rough`, `scenario:ship_recovery_no_window`, `scenario:ship_recovery_gps_denied` |
+| MIS-10 | Outside autonomy plugs in as a skill through a versioned interface: it sees only estimates and can only request motion. A misbehaving skill is contained by the behavior tree's contingency rules above it and the runtime safety monitor below it, and a malformed request is refused. | `cpp:Skills.*`, `scenario:skill_orbit`, `scenario:skill_rogue`, `scenario:skill_rogue_fence` |
 | MIS-7 | A tail-sitter takes off standing on its tail, pitches over into wing flight and back, and keeps its heading with a 3-axis magnetometer, which works nose-up where a yaw angle does not. | `cpp:TailSitter.StandsOnItsTailThenPitchesOverForWingFlight`, `scenario:tailsitter_survey` |
 
 ## Planning and assurance
@@ -69,6 +70,7 @@ Reference forms:
 | SWM-4 | Drones keep their separation (a radius plus both drones' 3-sigma) when their paths cross. | `cpp:Avoidance.*`, `scenario:swarm_dense` |
 | PER-1 | People are geolocated through the estimated pose, and the covariance reflects the navigation error. | `cpp:SarCamera.*` |
 | PER-2 | Tracks are confirmed by repeated detections, split tracks merge, and nearby people stay apart. | `cpp:TargetTracker.*`, `scenario:sar_search`, `scenario:sar_gps_denied` |
+| PER-4 | At sea, a drifting expanding-square search from a ship finds people carried by the current, with tracks carried along by it, despite sea clutter, and the vehicle lands back on the deck. | `cpp:TargetTracker.FollowsPeopleDriftingWithAKnownCurrent`, `scenario:sea_search` |
 | PER-3 | Drones keep moving ground vehicles in custody from rough cues, tasked by expected information gain weighted by the chance of finding the vehicle; the naive nearest-vehicle rule is the baseline. | `cpp:GroundTracking.*`, `scenario:track_vehicles`, `scenario:track_vehicles_nearest` |
 
 ## Verification

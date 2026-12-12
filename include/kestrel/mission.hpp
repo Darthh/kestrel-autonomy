@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "kestrel/autonomy_api.hpp"
 #include "kestrel/bt.hpp"
 #include "kestrel/nav.hpp"
 #include "kestrel/planner.hpp"
@@ -122,6 +123,7 @@ class Mission {
                    const Vec3& velocity = Vec3::Zero());
   bt::Status land(const Vec3& target, bool entering);
   bt::Status recover(bool entering);  // land on the ship's deck
+  bt::Status runSkill();              // hand the mission leg to a plug-in skill
   DeckState deckNow() const;          // the last broadcast, dead-reckoned to now
   Vec3 homeNow() const;               // the pad, or the deck's landing spot
   void log(std::string kind, std::string detail = "");
@@ -158,6 +160,8 @@ class Mission {
   std::size_t sigma_count_ = 0;
   double next_feature_t_ = 0.0;
   std::string requested_;  // pending outside return request
+  std::unique_ptr<api::Skill> skill_;
+  std::string skill_status_;
   bool ship_ = false;
   DeckPredictor predictor_;
   DeckState deck_;

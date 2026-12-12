@@ -59,15 +59,19 @@ struct Track {
 
 // Multi-target tracker for stationary ground targets: global-nearest-neighbour association
 // inside a chi-square gate, a Kalman update per track, M-hit confirmation, and deletion of
-// tentative tracks that go unseen. Confirmed tracks are kept: the targets do not move.
+// tentative tracks that go unseen. Confirmed tracks are kept: the targets do not move, or (at
+// sea) all drift together with a known surface current.
 class TargetTracker {
  public:
   void update(const std::vector<Detection>& detections, double t);
   const std::vector<Track>& tracks() const { return tracks_; }
+  void setDrift(const Vec2& velocity) { drift_ = velocity; }
+  std::vector<Track> tracksAt(double t) const;  // carried forward with the drift to time t
   int confirmed() const;
 
  private:
   std::vector<Track> tracks_;
+  Vec2 drift_ = Vec2::Zero();
   int next_id_ = 1;
   double last_t_ = 0.0;
   std::set<std::pair<int, int>> distinct_;  // tracks seen in the same frame: two different targets

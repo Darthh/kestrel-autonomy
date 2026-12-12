@@ -127,6 +127,10 @@ struct Scenario {
   // the behavior tree's hand-tuned rules, a learned linear policy over contingency features
   // (contingency_weights, one per feature), or an outside caller (the Python environment).
   // Geofence, lost link, safety-monitor and critical-battery rules always stay in force.
+  // A plug-in skill (autonomy_api.hpp) flies the mission instead of the lawnmower survey.
+  std::string skill;                    // empty: the survey; else orbit | expanding_square | rogue | a registered plug-in
+  std::vector<double> skill_args;
+  std::array<double, 2> target_drift{0.0, 0.0};  // m/s north, east: people in the water drift with the current
   std::string contingency = "rules";  // rules | learned | shielded (learned, battery rule as a floor) | external
   std::vector<double> contingency_weights;
 

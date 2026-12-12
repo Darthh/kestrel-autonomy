@@ -67,9 +67,18 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
   return out;
 }
 
+std::vector<Track> TargetTracker::tracksAt(double t) const {
+  std::vector<Track> out = tracks_;
+  for (Track& tr : out) tr.x += drift_ * std::max(0.0, t - last_t_);
+  return out;
+}
+
 void TargetTracker::update(const std::vector<Detection>& detections, double t) {
   // Drift since the previous frame (not since each track's last hit, which would compound).
-  for (Track& tr : tracks_) tr.P += Mat2::Identity() * kTrackDrift * std::max(0.0, t - last_t_);
+  for (Track& tr : tracks_) {
+    tr.x += drift_ * std::max(0.0, t - last_t_);
+    tr.P += Mat2::Identity() * kTrackDrift * std::max(0.0, t - last_t_);
+  }
   last_t_ = t;
 
   // Global nearest neighbour: take the closest gated pairs first, each used at most once.
