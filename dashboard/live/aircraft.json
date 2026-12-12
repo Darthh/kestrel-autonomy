@@ -1,14 +1,6 @@
 {
-  "note": "Simulation presets, not manufacturer data. Speeds, altitudes, link range and mission size follow the published figures cited; anything marked assumed is not published. Fuel and battery do not run down yet: endurance is listed but not simulated. Each preset's lines are appended to the chosen scenario (later assignments win).",
+  "note": "All nine aircraft are unarmed visual approximations. Illustrative curves for the optional V-BAT, Ghost-X and Bolt presets use the low end of the listed duration at nominal cruise. Other profiles use generic simulation dynamics and energy.",
   "models": [
-    {
-      "id": "scenario",
-      "name": "Scenario's own aircraft",
-      "maker": "Kestrel",
-      "energy": "Battery",
-      "summary": "The airframe, speeds and survey area the scenario was written with.",
-      "lines": []
-    },
     {
       "id": "vbat",
       "name": "V-BAT",
@@ -41,9 +33,9 @@
         "comm_range = 20000",
         "coop_range = 5000",
         "duration = 4500",
-        "battery_drain_hover = 0",
-        "battery_drain_speed2 = 0",
-        "battery_drain_wing = 0"
+        "battery_drain_hover = 0.007",
+        "battery_drain_speed2 = 0.00001",
+        "battery_drain_wing = 0.002315"
       ]
     },
     {
@@ -79,8 +71,8 @@
         "comm_range = 12000",
         "coop_range = 3000",
         "duration = 4500",
-        "battery_drain_hover = 0",
-        "battery_drain_speed2 = 0"
+        "battery_drain_hover = 0.0166",
+        "battery_drain_speed2 = 0.000025"
       ]
     },
     {
@@ -116,9 +108,45 @@
         "comm_range = 10000",
         "coop_range = 2500",
         "duration = 3600",
-        "battery_drain_hover = 0",
-        "battery_drain_speed2 = 0"
+        "battery_drain_hover = 0.03187",
+        "battery_drain_speed2 = 0.00005"
       ]
+    },
+    {
+      "id": "mq9",
+      "name": "MQ-9 Reaper",
+      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "lines": []
+    },
+    {
+      "id": "mq1b",
+      "name": "MQ-1B Predator",
+      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "lines": []
+    },
+    {
+      "id": "mq8b",
+      "name": "MQ-8B Fire Scout",
+      "summary": "Unarmed visual model. Uses the simulator’s generic rotor approximation.",
+      "lines": []
+    },
+    {
+      "id": "rq4b",
+      "name": "RQ-4B Global Hawk",
+      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "lines": []
+    },
+    {
+      "id": "rq7b",
+      "name": "RQ-7B Shadow",
+      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "lines": []
+    },
+    {
+      "id": "mq8c",
+      "name": "MQ-8C Fire Scout",
+      "summary": "Unarmed visual model. Uses the simulator’s generic rotor approximation.",
+      "lines": []
     }
   ]
 }

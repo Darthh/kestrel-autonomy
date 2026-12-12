@@ -1,141 +1,347 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10171a">
-  <title>Live ground station · Kestrel Autonomy</title>
-  <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
-  <script>if (/^#demo(?:@\d+)?$/.test(location.hash)) location.replace("lab.html" + location.hash);</script>
-  <link rel="stylesheet" href="assets/vendor/leaflet.css">
-  <link rel="stylesheet" href="station.css">
-</head>
-<body>
-  <a class="skip" href="#mission">Skip to mission map</a>
-  <header class="masthead">
-    <a class="wordmark" href="../" aria-label="Kestrel Autonomy results"><svg viewBox="0 0 287 58" aria-hidden="true"><use href="assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg></a>
-    <nav aria-label="Workspace">
-      <a href="./" aria-current="page">Ground station</a><a href="lab.html">Simulation lab</a><a href="../">Results</a>
-    </nav>
-    <div class="connection"><i class="status-dot"></i> Simulation <span class="utc" id="utc">--:--:-- UTC</span></div>
-  </header>
-  <main>
-    <section class="page-head" aria-labelledby="title">
-      <div><h1 id="title">Live ground station</h1>
-        <div class="location"><svg class="icon"><use href="assets/icons.svg#map-pin"/></svg><label for="site" class="site-label">Survey base</label><span class="select-wrap">
-          <select id="site">
-            <optgroup label="San Diego County">
-              <option value="mission-bay">Mission Bay, San Diego</option><option value="torrey-pines">Torrey Pines, San Diego</option>
-              <option value="san-elijo">San Elijo Lagoon, Cardiff</option><option value="hodges">Lake Hodges, Escondido</option>
-              <option value="cuyamaca">Lake Cuyamaca, Julian</option><option value="borrego">Borrego Badlands, Anza-Borrego</option>
-            </optgroup>
-            <optgroup label="Sierra Nevada"><option value="emerald">Emerald Bay, Lake Tahoe</option></optgroup>
-          </select>
-          <svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg>
-        </span><span class="loc-divider">/</span><span id="base-coords" class="mono"></span></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10171a" />
+    <title>Kestrel Command · Mission simulator</title>
+    <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
+    <script>
+      if (/^#demo(?:@\d+)?$/.test(location.hash)) location.replace("lab.html" + location.hash);
+    </script>
+    <link rel="stylesheet" href="assets/vendor/leaflet.css" />
+    <link rel="stylesheet" href="station.css" />
+  </head>
+  <body>
+    <a class="skip" href="#mission">Skip to mission map</a>
+    <header class="masthead">
+      <a class="wordmark" href="../" aria-label="Kestrel Autonomy results"
+        ><svg viewBox="0 0 287 58" aria-hidden="true">
+          <use href="assets/kestrel-autonomy.svg?v=wing-k#lockup" /></svg
+      ></a>
+      <nav aria-label="Workspace">
+        <button data-go="plan">Plan</button><button data-go="operate" aria-current="page">Operate</button>
+        <button data-go="fleet">Fleet</button><button data-go="replay">Replay</button>
+        <button data-go="debrief">Debrief</button><button data-go="studio">Studio</button>
+      </nav>
+      <div class="connection"><i class="status-dot"></i> Simulation</div>
+      <div id="views">
+        <button
+          id="viewButton"
+          class="outline"
+          aria-expanded="false"
+          aria-controls="viewList"
+          title="Change station view"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <rect x="1" y="3" width="18" height="14" rx="2" />
+            <path d="M6 3v14M14 3v14" />
+          </svg>
+          View <span id="viewName"></span
+          ><svg
+            width="12"
+            height="10"
+            viewBox="0 0 12 10"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            aria-hidden="true"
+          >
+            <path d="M1 3l5 5 5-5" />
+          </svg>
+        </button>
+        <div id="viewList" class="panel" hidden></div>
       </div>
-      <div class="scenario-controls">
-        <label class="scenario-label">Aircraft <span class="select-wrap">
-          <select id="aircraft"><option value="scenario">Scenario's own aircraft</option></select>
-          <svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg>
-        </span></label>
-        <label class="scenario-label">Scenario <span class="select-wrap">
-          <select id="scenario"><option value="sandbox">Shoreline survey</option><option value="swarm_dense">Compact fleet survey</option><option value="tailsitter_survey">Tail-sitter survey</option></select>
-          <svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg>
-        </span></label>
-        <label class="scenario-label">Seed <input id="seed" class="seed" type="number" min="0" max="999999" step="1" value="1" inputmode="numeric"></label>
-        <button id="restart" class="outline"><svg class="icon"><use href="assets/icons.svg#refresh"/></svg>Restart</button>
+      <button id="commands" class="outline" title="Commands and settings (Ctrl+K)">Menu <kbd>Ctrl K</kbd></button>
+    </header>
+    <main>
+      <div class="title-row">
+        <div class="mission-name">
+          <h1 id="title">Kestrel Command</h1>
+          <div class="location">
+            <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#map-pin" /></svg
+            ><span id="where">Loading field map</span>
+          </div>
+        </div>
+        <div class="kpis">
+          <div><small>Survey lanes</small><strong id="progress">—</strong></div>
+          <div><small>Observed</small><strong id="observed">—</strong></div>
+          <div><small>Fleet</small><strong id="active">—</strong></div>
+        </div>
+        <div class="row actions">
+          <button id="share" class="outline">Share</button>
+          <button id="restart" class="outline">
+            <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#refresh" /></svg> Restart
+          </button>
+          <button data-go="plan" class="primary">Plan mission</button>
+        </div>
       </div>
-    </section>
-    <p class="aircraft-note" id="aircraft-note"></p>
-    <div class="console">
-      <div class="map-column">
-        <section class="panel map-panel" id="mission" aria-labelledby="map-title">
-          <div class="panel-head map-tools">
-            <h2 id="map-title"><svg class="icon"><use href="assets/icons.svg#map-2"/></svg>Mission map</h2>
-            <div class="map-actions">
-              <div class="segmented" role="group" aria-label="Map perspective"><button id="flat" aria-pressed="true">2D</button><button id="relief" aria-pressed="false">3D</button></div>
-              <button id="layers-button" class="outline" aria-expanded="false" aria-controls="layer-menu"><svg class="icon"><use href="assets/icons.svg#stack-2"/></svg>Layers</button>
-              <button id="expand" class="icon-button" aria-label="Expand mission map" aria-pressed="false" title="Expand mission map"><svg class="icon"><use href="assets/icons.svg#arrows-maximize"/></svg></button>
+      <p id="station-error" role="alert" hidden></p>
+      <div class="console">
+        <div class="map-column">
+          <section class="panel map-panel" id="mission" aria-label="Mission map">
+            <div class="panel-head row" id="movieTools"></div>
+            <div class="panel-head map-tools">
+              <div class="row">
+                <select id="lens" aria-label="Map view">
+                  <option value="operator">Operator</option>
+                  <option value="engineering">Engineering</option>
+                </select>
+                <button id="cameraButton" aria-pressed="false">Camera</button>
+                <button id="insTools" aria-pressed="false">Instructor</button>
+              </div>
+              <div class="map-actions">
+                <div class="segmented" role="group" aria-label="Map perspective">
+                  <button id="flat" aria-pressed="true">2D</button
+                  ><button id="relief" aria-pressed="false">3D</button>
+                </div>
+                <button id="layers-button" class="outline" aria-expanded="false" aria-controls="layer-menu">
+                  <svg class="icon"><use href="assets/icons.svg#stack-2" /></svg>Layers
+                </button>
+                <button
+                  id="expand"
+                  class="icon-button"
+                  aria-label="Expand mission map"
+                  aria-pressed="false"
+                  title="Expand mission map"
+                >
+                  <svg class="icon"><use href="assets/icons.svg#arrows-maximize" /></svg>
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="tool-row" role="group" aria-label="Map tools">
-            <button type="button" data-tool="select" aria-pressed="true">Select drone</button>
-            <button type="button" data-tool="gps_jammers" aria-pressed="false"><i class="swatch" style="--c:#ff6b6b"></i>GPS jammer</button>
-            <button type="button" data-tool="gps_spoofers" aria-pressed="false"><i class="swatch" style="--c:#f2b03d"></i>GPS spoofer</button>
-            <button type="button" data-tool="comm_jammers" aria-pressed="false"><i class="swatch" style="--c:#b98cff"></i>Radio jammer</button>
-            <button type="button" data-tool="no_fly_zones" aria-pressed="false"><i class="swatch" style="--c:#3ddc97"></i>No-fly zone</button>
-            <button type="button" data-tool="kill" aria-pressed="false">Kill drone</button>
-            <span class="tool-hint" id="tool-hint" role="status">Click a drone to follow it.</span>
-          </div>
-          <div class="map-stage">
-            <div id="geo-map" aria-label="Interactive geographic survey map"></div>
-            <canvas id="terrain" hidden tabindex="0" aria-label="3D terrain. Drag or press the arrow keys to orbit. Use plus and minus to zoom."></canvas>
-            <canvas id="flight-overlay" aria-hidden="true"></canvas>
-            <div class="map-caption"><i></i><span id="map-source">Aerial imagery</span></div>
-            <div class="nav-controls">
-              <button id="north" class="north" aria-label="Reset bearing to north" title="Reset bearing to north"><span>N</span><i></i></button>
-              <div class="zoom-pair"><button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg class="icon"><use href="assets/icons.svg#plus"/></svg></button><button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg class="icon"><use href="assets/icons.svg#minus"/></svg></button></div>
-              <button id="fit" aria-label="Fit survey and base" title="Fit survey and base"><svg class="icon"><use href="assets/icons.svg#focus-2"/></svg></button>
+            <div id="instructor" hidden>
+              <div class="tool-row" role="group" aria-label="Map tools">
+                <button type="button" data-tool="select" aria-pressed="true">Select drone</button>
+                <button type="button" data-tool="gps_jammers" aria-pressed="false">
+                  <i class="swatch" style="--c: #ff6b6b"></i>GPS jammer
+                </button>
+                <button type="button" data-tool="gps_spoofers" aria-pressed="false">
+                  <i class="swatch" style="--c: #f2b03d"></i>GPS spoofer
+                </button>
+                <button type="button" data-tool="comm_jammers" aria-pressed="false">
+                  <i class="swatch" style="--c: #b98cff"></i>Radio jammer
+                </button>
+                <button type="button" data-tool="no_fly_zones" aria-pressed="false">
+                  <i class="swatch" style="--c: #3ddc97"></i>No-fly zone
+                </button>
+                <button type="button" data-tool="kill" aria-pressed="false">Simulate failure</button>
+                <span class="tool-hint" id="tool-hint" role="status">Click a drone to follow it.</span>
+              </div>
+              <div class="row">
+                <button data-outage="link_losses">Link loss 30 s</button
+                ><button data-outage="gps_outages">GPS loss 30 s</button>
+                <button id="wind">Wind gust</button>
+              </div>
             </div>
-            <div id="layer-menu" class="layer-menu" hidden>
-              <fieldset><legend>Basemap</legend>
-                <label><input type="radio" name="basemap" value="aerial" checked> Aerial imagery</label>
-                <label><input type="radio" name="basemap" value="topo"> Elevation relief</label>
-                <label><input type="radio" name="basemap" value="street"> OpenStreetMap <small>2D · online</small></label>
-              </fieldset>
-              <fieldset><legend>Overlays</legend>
-                <label><input type="checkbox" data-layer="lanes" checked> Survey lanes</label>
-                <label><input type="checkbox" data-layer="tracks" checked> Flight trails</label>
-                <label><input type="checkbox" data-layer="grid"> Metric grid</label>
-                <label><input type="checkbox" data-layer="water"> Water boundaries</label>
-                <label><input type="checkbox" data-layer="fence"> Scenario geofence</label>
-              </fieldset>
+            <div class="map-stage">
+              <div id="aircraftBar" class="panel" hidden>
+                <div class="spread">
+                  <h2>Aircraft</h2>
+                  <button id="foldAircraft" aria-expanded="true" aria-label="Collapse aircraft list">−</button>
+                </div>
+                <div id="aircraftList"></div>
+              </div>
+              <div id="cinema" hidden>
+                <canvas id="mainFeed" width="1280" height="720" aria-label="Simulated flight view"></canvas>
+                <canvas
+                  id="secondFeed"
+                  width="1280"
+                  height="720"
+                  hidden
+                  aria-label="Simulated comparison camera"
+                ></canvas>
+              </div>
+              <div id="geo-map" aria-label="Interactive geographic survey map"></div>
+              <canvas
+                id="terrain"
+                hidden
+                tabindex="0"
+                aria-label="3D terrain. Drag or press the arrow keys to orbit. Use plus and minus to zoom."
+              ></canvas>
+              <canvas id="flight-overlay" aria-hidden="true"></canvas>
+              <div class="map-caption"><i></i><span id="map-source">Aerial imagery</span></div>
+              <div class="nav-controls">
+                <button id="north" class="north" aria-label="Reset bearing to north" title="Reset bearing to north">
+                  <span>N</span><i></i>
+                </button>
+                <div class="zoom-pair">
+                  <button id="zoom-in" aria-label="Zoom in" title="Zoom in">
+                    <svg class="icon"><use href="assets/icons.svg#plus" /></svg></button
+                  ><button id="zoom-out" aria-label="Zoom out" title="Zoom out">
+                    <svg class="icon"><use href="assets/icons.svg#minus" /></svg>
+                  </button>
+                </div>
+                <button id="fit" aria-label="Fit survey and base" title="Fit survey and base">
+                  <svg class="icon"><use href="assets/icons.svg#focus-2" /></svg>
+                </button>
+              </div>
+              <div id="layer-menu" class="layer-menu" hidden>
+                <fieldset>
+                  <legend>Basemap</legend>
+                  <label><input type="radio" name="basemap" value="aerial" checked /> Aerial imagery</label>
+                  <label><input type="radio" name="basemap" value="topo" /> Elevation relief</label>
+                  <label
+                    ><input type="radio" name="basemap" value="street" /> OpenStreetMap
+                    <small>2D · online</small></label
+                  >
+                </fieldset>
+                <fieldset>
+                  <legend>Overlays</legend>
+                  <label><input type="checkbox" data-layer="coverage" checked /> Camera coverage</label>
+                  <label><input type="checkbox" data-layer="confidence" checked /> Position uncertainty</label>
+                  <label><input type="checkbox" data-layer="effects" checked /> Exercise features</label>
+                  <label><input type="checkbox" data-layer="lanes" checked /> Survey lanes</label>
+                  <label><input type="checkbox" data-layer="tracks" checked /> Flight trails</label>
+                  <label><input type="checkbox" data-layer="grid" /> Metric grid</label>
+                  <label><input type="checkbox" data-layer="water" /> Water boundaries</label>
+                  <label><input type="checkbox" data-layer="fence" /> Scenario geofence</label>
+                </fieldset>
+              </div>
+              <div class="map-scale" aria-hidden="true"><span id="scale-text"></span><i id="scale-bar"></i></div>
+              <div class="height-key" id="height-key" hidden>
+                <span id="low-height"></span><i></i><span id="high-height"></span>
+              </div>
+              <div class="map-credit" id="map-credit"></div>
+
+              <div class="map-notice" id="map-notice" role="status" hidden></div>
+              <div id="legend" class="overlay-info"></div>
+              <div id="camera" hidden>
+                <div class="row">
+                  <select id="feed" aria-label="Camera source">
+                    <option value="rgb">RGB</option>
+                    <option value="thermal">Thermal</option>
+                    <option value="chase">Chase</option>
+                    <option value="cockpit">Cockpit</option>
+                    <option value="deck">Deck</option>
+                  </select>
+                  <button id="capture">Capture</button
+                  ><button id="popout" aria-label="Open camera in separate window">Pop out</button>
+                  <button id="closeCam" aria-label="Close camera">×</button>
+                </div>
+                <canvas id="video" width="760" height="440" aria-label="Synthetic camera"></canvas>
+                <small id="sensorFoot"></small>
+              </div>
             </div>
-            <div class="map-scale" aria-hidden="true"><span id="scale-text"></span><i id="scale-bar"></i></div>
-            <div class="height-key" id="height-key" hidden><span id="low-height"></span><i></i><span id="high-height"></span></div>
-            <div class="map-credit" id="map-credit"></div>
-            <div class="compact-hud" aria-label="Selected aircraft instruments"><b id="hud-aircraft"></b><span><small>AGL</small> <b id="hud-agl">—</b></span><span><small>GS</small> <b id="hud-speed">—</b></span></div>
-            <div class="map-notice" id="map-notice" role="status" hidden></div>
+            <div class="transport">
+              <button class="play" id="play" aria-label="Pause simulation" title="Pause simulation">
+                <svg class="icon"><use href="assets/icons.svg#player-pause" /></svg>
+              </button>
+              <span id="elapsed" class="mono">00:00</span><span class="time-div">/</span
+              ><span id="duration" class="mono dim">--:--</span>
+              <div class="scrub">
+                <div id="segments"></div>
+                <div id="ticks"></div>
+                <input
+                  type="range"
+                  id="timeline"
+                  aria-label="Simulation time"
+                  min="0"
+                  max="900"
+                  step="0.5"
+                  value="0"
+                />
+              </div>
+              <label class="select-wrap speed"
+                ><select aria-label="Playback speed" id="speed">
+                  <option value="1">1×</option>
+                  <option value="2" selected>2×</option>
+                  <option value="5">5×</option>
+                  <option value="10">10×</option>
+                  <option value="30">30×</option>
+                  <option value="60">60×</option></select
+                ><svg class="icon"><use href="assets/icons.svg#chevron-down" /></svg
+              ></label>
+              <button id="mark" title="Bookmark this frame">Bookmark</button>
+            </div>
+
+            <div class="underbar row">
+              <button id="profileToggle">
+                <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#mountain" /></svg> Profile
+              </button>
+              <button id="coverToggle" aria-pressed="true">Coverage</button>
+              <button id="measure">Measure</button>
+              <button id="pin">Mark</button>
+              <button id="find">Locate</button>
+              <button id="finish">
+                Run to end <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#chevron-right" /></svg>
+              </button>
+            </div>
+          </section>
+          <section class="panel profile-panel" hidden aria-labelledby="profile-title">
+            <div class="panel-head">
+              <h2 id="profile-title">
+                <svg class="icon"><use href="assets/icons.svg#mountain" /></svg>Elevation profile
+              </h2>
+              <span class="legend"><i class="air"></i>Aircraft <i class="ground"></i>Ground</span>
+            </div>
+            <div class="profile-meta">
+              <span id="profile-sub">Recorded flight path</span><span>Elevation, m MSL</span>
+            </div>
+            <canvas
+              id="profile"
+              tabindex="0"
+              role="img"
+              aria-label="Aircraft and ground elevations along the selected flight path. Use the arrow keys to inspect samples."
+            ></canvas>
+            <div class="profile-foot"><span>Distance flown</span><span id="flown">—</span></div>
+          </section>
+        </div>
+        <aside id="rail">
+          <div id="operate">
+            <section class="panel" id="detailPanel" hidden></section>
+            <section class="panel" id="reviewPanel" hidden></section>
+            <section class="panel fleet-panel">
+              <div class="panel-head">
+                <h2>
+                  <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#drone" /></svg> Fleet
+                </h2>
+                <button data-go="fleet">
+                  Inspect <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#chevron-right" /></svg>
+                </button>
+              </div>
+              <div id="fleet" role="group" aria-label="Select aircraft"></div>
+            </section>
+            <section class="panel" id="instruments"></section>
+            <section class="panel decision">
+              <div class="panel-head">
+                <h2>
+                  <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#timeline" /></svg> Decisions
+                </h2>
+                <button id="allEvents">
+                  View log <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#chevron-right" /></svg>
+                </button>
+              </div>
+              <div id="events"></div>
+            </section>
           </div>
-          <div class="transport">
-            <button class="play" id="play" aria-label="Pause simulation" title="Pause simulation"><svg class="icon"><use href="assets/icons.svg#player-pause"/></svg></button>
-            <span id="elapsed" class="mono">00:00</span><span class="time-div">/</span><span id="duration" class="mono dim">--:--</span>
-            <input type="range" id="timeline" aria-label="Simulation time" min="0" max="900" step="1" value="0">
-            <label class="select-wrap speed"><select aria-label="Playback speed" id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option><option value="60">60×</option></select><svg class="icon"><use href="assets/icons.svg#chevron-down"/></svg></label>
-          </div>
-        </section>
-        <section class="panel profile-panel" aria-labelledby="profile-title">
-          <div class="panel-head"><h2 id="profile-title"><svg class="icon"><use href="assets/icons.svg#mountain"/></svg>Elevation profile</h2><span class="legend"><i class="air"></i>Aircraft <i class="ground"></i>Ground</span></div>
-          <div class="profile-meta"><span id="profile-sub">Recorded flight path</span><span>Elevation, m MSL</span></div>
-          <canvas id="profile" tabindex="0" role="img" aria-label="Aircraft and ground elevations along the selected flight path. Use the arrow keys to inspect samples."></canvas>
-          <div class="profile-foot"><span>Distance flown</span><span id="flown">—</span></div>
-        </section>
+          <div id="workspace" class="panel" hidden></div>
+        </aside>
       </div>
-      <aside>
-        <section class="panel telemetry" aria-labelledby="telemetry-title">
-          <div class="panel-head"><h2 id="telemetry-title"><svg class="icon"><use href="assets/icons.svg#activity"/></svg>Aircraft telemetry</h2><span class="telemetry-lamp" id="telemetry-state">Loading</span></div>
-          <div class="aircraft-head"><div class="aircraft-icon"><svg class="icon"><use href="assets/icons.svg#drone"/></svg></div><div><h3 id="callsign">—</h3><span id="flight-mode" class="dim">Awaiting simulation</span></div><div class="course-dial" aria-hidden="true"><b>N</b><i id="course-needle"></i></div></div>
-          <div class="key-readings"><div><span>Altitude AGL</span><strong id="agl">—</strong><small>m</small></div><div><span>Ground speed</span><strong id="groundspeed">—</strong><small>m/s</small></div></div>
-          <dl class="readings"><div><dt>Aircraft altitude <abbr title="Mean sea level">MSL</abbr></dt><dd id="msl">—</dd></div><div><dt>Ground elevation</dt><dd id="ground-elevation">—</dd></div><div><dt>Distance from base</dt><dd id="range">—</dd></div><div><dt>Ground track</dt><dd id="course">—</dd></div><div><dt>Navigation / data link</dt><dd id="sensors">—</dd></div></dl>
-          <div class="battery-row"><svg class="icon"><use href="assets/icons.svg#battery"/></svg><span id="energy-label">Battery</span><div class="battery-track"><i id="battery-bar"></i></div><b id="battery-value">—</b></div>
-        </section>
-        <section class="panel fleet-panel" aria-labelledby="fleet-title">
-          <div class="panel-head"><h2 id="fleet-title"><svg class="icon"><use href="assets/icons.svg#drone"/></svg>Fleet</h2><span class="count" id="fleet-count">—</span></div>
-          <div id="fleet" role="group" aria-label="Select aircraft"></div>
-        </section>
-        <section class="panel journal" aria-labelledby="journal-title">
-          <div class="panel-head"><h2 id="journal-title"><svg class="icon"><use href="assets/icons.svg#timeline"/></svg>Mission log</h2><button id="export" class="icon-button" aria-label="Download survey scenario" title="Download survey scenario"><svg class="icon"><use href="assets/icons.svg#download"/></svg></button></div>
-          <ol id="events" aria-label="Recent simulation events"></ol>
-        </section>
-      </aside>
-    </div>
-    <footer><span><i class="status-dot"></i> WebAssembly simulation</span><span id="datum-note">Flight heights use the survey base as their vertical reference.</span></footer>
-    <p id="station-error" role="alert" hidden></p>
-  </main>
-  <script src="assets/vendor/leaflet.js"></script>
-  <script src="presets.js"></script>
-  <script src="kestrel_live.js"></script>
-  <script type="module" src="station.js"></script>
-</body>
+      <footer>
+        <span id="performance">WebAssembly simulation</span><span id="datum-note"></span>
+        <a href="lab.html">Simulation lab</a><a href="../">Analytics</a>
+      </footer>
+    </main>
+    <dialog id="sheet">
+      <div class="panel-head">
+        <h2 id="sheet-title"></h2>
+        <button class="outline" id="done">Close</button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <input type="file" hidden id="importer" accept=".json" />
+    <script src="assets/vendor/leaflet.js"></script>
+    <script src="presets.js"></script>
+    <script src="kestrel_live.js"></script>
+    <script type="module" src="station.js"></script>
+  </body>
 </html>

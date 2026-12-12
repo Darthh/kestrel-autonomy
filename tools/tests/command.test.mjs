@@ -1,0 +1,195 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import {
+  config,
+  elevations,
+  estimate,
+  missions,
+  replaySpec,
+  template,
+  validate,
+  version,
+} from "../../dashboard/live/missions.mjs";
+import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
+import { decode, models, pose } from "../../dashboard/live/airframes.mjs";
+
+const base = new URL("../../", import.meta.url);
+const file = (path) => readFileSync(new URL(path, base), "utf8");
+const aircraft = JSON.parse(file("dashboard/live/aircraft.json")).models;
+const sandbox =
+  "agents=3\nsurvey=100 -300 600 300\nsurvey_spacing=100\ncomm_drop=0.2\ncomm_range=1500\nfence_radius=1200\nduration=900";
+const presets = Object.fromEntries(
+  [...new Set(Object.values(missions).map((m) => m.source))].map((name) => [
+    name,
+    {
+      text:
+        name === "sandbox"
+          ? sandbox
+          : file("scenarios/" + name + ".cfg")
+              .split("\n")
+              .filter((s) => !s.startsWith("expect_"))
+              .join("\n"),
+    },
+  ])
+);
+const plan = template("wildfire", presets);
+const site = { ground: (n, e) => 100 + n / 10 + e / 5, baseHeight: 100 };
+const state = (t, n, link = 1) => ({
+  t,
+  events: [],
+  lanes: [[0, -1]],
+  agents: [
+    {
+      id: 0,
+      e: [n, 0],
+      p: [n + 1, 1, 40],
+      v: [2, 2],
+      alt: 40,
+      velocity: [1, 0, 0],
+      alive: 1,
+      link,
+      behavior: "Root > Mission > Survey",
+      battery: 99,
+      err: 1,
+      sigma: 0.5,
+      outcome: "flying",
+    },
+  ],
+});
+test("Templates produce bounded configurations and preserve skin-independent settings", () => {
+  for (const id of Object.keys(missions)) {
+    const p = validate(template(id, presets));
+    assert.match(config(p, presets, aircraft, site), new RegExp("name = " + id + "\\n"));
+  }
+  assert.equal(estimate(plan).lanes, 7);
+  assert.match(
+    config({ ...plan, fleet: ["bolt", "rq7b", "vbat"] }, presets, aircraft, site),
+    /airframes = multirotor vtol tailsitter/
+  );
+  assert.deepEqual(
+    aircraft.map((m) => m.id),
+    Object.keys(models)
+  );
+  assert.equal(aircraft.length, 9);
+  assert.throws(() => validate({ ...plan, profile: "scenario" }));
+  assert.throws(() => validate({ ...plan, fleet: ["mq9", "mq8b"] }));
+  assert.match(
+    config(template("sea_search", presets), presets, aircraft, site),
+    /skill_args = 600 300 60 12 0.3 0.25/
+  );
+  const { grid, step } = elevations(plan, site);
+  assert.equal(grid.length, 65 ** 2);
+  assert.equal(grid[32 * 65 + 32], 0);
+  assert.equal(grid[32 * 65 + 33], step / 5);
+  assert.throws(() => elevations(plan, { ground: () => null }));
+  assert.throws(() => validate({ ...plan, area: [1, 2, 3, 4] }));
+  assert.throws(() => validate({ ...plan, site: "../live" }));
+  assert.throws(() => validate({ ...plan, id: ["wildfire"] }));
+});
+test("Replay instructions accept only bounded simulator actions in order", () => {
+  const recording = {
+    version,
+    plan,
+    t: 5,
+    commands: [
+      [0, "wind", 10, 235],
+      [2, "outage", "link_losses", 30],
+    ],
+  };
+  assert.deepEqual(replaySpec(recording).commands, recording.commands);
+  for (const commands of [
+    [[1, "constructor"]],
+    [[0, "fail", 7]],
+    [
+      [2, "fail", 1],
+      [1, "fail", 0],
+    ],
+    [[0, "outage", "link_losses", Infinity]],
+  ]) {
+    assert.throws(() => replaySpec({ ...recording, commands }));
+  }
+});
+test("Losing contact freezes reports, excludes coverage and preserves engineering truth", () => {
+  const rec = new Recorder(plan, { agents: 1 }, site);
+  rec.push(state(0, 130));
+  rec.push(state(1, 300, 0));
+  rec.push(state(2, 300));
+  const stale = rec.frames[1].reports[0];
+  assert.deepEqual(stale.p, [130, 0, 40]);
+  assert.equal(stale.seen, 0);
+  assert.equal(rec.frames[1].agents[0].p[0], 301);
+  assert.deepEqual(
+    rec.events.map((e) => e.kind),
+    ["telemetry_lost", "telemetry_restored"]
+  );
+  const heat = new Coverage(rec);
+  const before = heat.seek(0);
+  assert.ok(before.seen > 0);
+  assert.deepEqual(heat.seek(1), before);
+  assert.ok(heat.seek(2).seen > before.seen);
+  assert.deepEqual(heat.seek(0), before);
+  assert.equal(rec.at(1.7), 1);
+  assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
+});
+test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
+  for (const id of Object.keys(models)) {
+    const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));
+    const parts = decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    assert.equal(
+      parts.length,
+      { vbat: 2, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3 }[id]
+    );
+    assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);
+    for (const part of parts) {
+      assert.ok(part.vertices.every(Number.isFinite));
+      assert.ok(part.indices.every((x) => x < part.vertices.length / 10));
+      if (part.name !== "Body") assert.ok(Math.hypot(...part.pivot) > 0.1);
+    }
+  }
+  const forward = pose([1, 0, 0, 0], 1, 0, 0);
+  assert.equal(forward[0], 1);
+  assert.equal(pose([1, 0, 0, 0], 0, 1, 0)[2], 1);
+  assert.equal(pose([1, 0, 0, 0], 0, 0, 1)[1], 1);
+  assert.ok(pose([Math.SQRT1_2, 0, Math.SQRT1_2, 0], 1, 0, 0)[2] > 0.99);
+});
+const wasm = new URL("build-wasm/kestrel_live.js", base);
+test(
+  "The actual WebAssembly simulation returns the two lost lanes, deck and sensor samples",
+  { skip: !existsSync(wasm) },
+  async () => {
+    const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+    for (const model of aircraft) {
+      const p = template("sandbox", presets, model);
+      engine.start(config(p, presets, aircraft, site), p.seed);
+      engine.advance(1);
+      assert.equal(engine.state().agents.length, p.count);
+    }
+    for (const id of Object.keys(missions)) {
+      const p = template(id, presets);
+      const layers = engine.start(config(p, presets, aircraft, site), p.seed);
+      assert.equal(layers.agents, p.count);
+      assert.equal(engine.state().agents[0].gyro.length, 3);
+      if (!["wildfire", "sea_search"].includes(id)) continue;
+      const rec = new Recorder(p, layers, site);
+      rec.push(engine.state());
+      while (!rec.frames.at(-1).finished && rec.frames.length < 2400) {
+        engine.advance(0.5);
+        rec.push(engine.state());
+      }
+      const data = summary(rec);
+      assert.ok(data.finished);
+      if (id === "wildfire") {
+        assert.equal(data.reassignments, 2);
+        assert.equal(data.done, 7);
+        assert.ok(rec.frames[116].reports[1].lost);
+        assert.equal(data.completed, 2);
+      } else {
+        assert.equal(data.total, 0);
+        assert.ok(data.agents[0].deck.onDeck);
+        assert.ok(rec.frames.at(-1).agents[0].observations.length > 0);
+      }
+    }
+  }
+);

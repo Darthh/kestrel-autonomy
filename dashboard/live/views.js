@@ -1,0 +1,559 @@
+import { callsign, clock, colors } from "./geography.mjs";
+import { missions, weather, sites, estimate, validate, elevations } from "./missions.mjs";
+import { activity, summary } from "./recorder.mjs";
+import { models as names, proxy } from "./airframes.mjs";
+export const esc = (s) =>
+  String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+export const btn = (id, text, primary = false) =>
+  '<button type="button" class="' +
+  (primary ? "primary" : "button") +
+  '" data-act="' +
+  id +
+  '">' +
+  text +
+  "</button>";
+export const icon = (name) =>
+  '<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#' + name + '"/></svg>';
+export const metric = (name, value) =>
+  '<div class="metric"><span>' + name + "</span><b>" + value + "</b></div>";
+export const table = (labels, rows) =>
+  '<div class="scroll"><table><thead><tr>' +
+  labels.map((t) => "<th>" + t + "</th>").join("") +
+  "</tr></thead><tbody>" +
+  rows.map((r) => "<tr>" + r.map((t) => "<td>" + t + "</td>").join("") + "</tr>").join("") +
+  "</tbody></table></div>";
+export const stats = (rows) =>
+  "<dl>" + rows.map(([name, val]) => "<div><dt>" + name + "</dt><dd>" + val + "</dd></div>").join("") + "</dl>";
+export function options(items, value) {
+  return Object.entries(items)
+    .map(
+      ([id, label]) =>
+        '<option value="' +
+        esc(id) +
+        '" ' +
+        (String(value) === id ? "selected" : "") +
+        ">" +
+        esc(label) +
+        "</option>"
+    )
+    .join("");
+}
+export function choose(name, label, items, value) {
+  return (
+    '<label class="field">' + label + '<select id="' + name + '">' + options(items, value) + "</select></label>"
+  );
+}
+const numeric = (name, label, value, min, max) =>
+  '<label class="field">' +
+  label +
+  '<input type="number" id="' +
+  name +
+  '" value="' +
+  value +
+  '" step="1" min="' +
+  min +
+  '" max="' +
+  max +
+  '"></label>';
+const mapped = (obj, fn) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, fn(v)]));
+export const elapsed = (t) => (Number.isFinite(t) ? clock(t) : "—");
+const chip = (name, val) => '<div class="spread"><span>' + name + "</span><small>" + val + "</small></div>";
+
+export function form(p, models) {
+  const m = missions[p.id];
+  const locked = m.ship || m.rescue || p.skill !== "survey";
+  const profiles = Object.fromEntries(models.map((o) => [o.id, [o.maker, o.name].filter(Boolean).join(" ")]));
+  const optional = models.find((o) => o.id === p.profile)?.lines.length && !locked && !p.fleet.length;
+  const inp = (key, title, lo, hi) => numeric(key, title, p[key], lo, hi);
+  return (
+    '<form id="planner" class="tall">' +
+    '<div class="spread"><h2>Mission plan</h2>' +
+    btn("library", "Library") +
+    "</div>" +
+    choose(
+      "scenario",
+      "Exercise",
+      mapped(missions, (a) => a.title),
+      p.id
+    ) +
+    '<p class="muted">' +
+    m.objective +
+    "</p>" +
+    choose("site", "Survey base", sites, p.site) +
+    choose("aircraft", p.fleet.length ? "KST-01" : "Aircraft", profiles, p.profile) +
+    '<button type="button" id="planModelButton" data-act="models" aria-label="Open aircraft hangar"><canvas id="plannedModel" width="600" height="222"></canvas></button>' +
+    '<div class="row">' +
+    btn("models", "Inspect 3D") +
+    (optional ? btn("preset", "Load survey preset") : "") +
+    "</div>" +
+    (p.count > 1
+      ? '<label><input type="checkbox" id="mixed" ' +
+        (p.fleet.length ? "checked" : "") +
+        "> Choose each aircraft</label>"
+      : "") +
+    p.fleet
+      .slice(1)
+      .map((id, i) => choose("member" + (i + 1), callsign(i + 1), profiles, id))
+      .join("") +
+    '<p class="muted">Unarmed visual model · ' +
+    (p.preset ? "Illustrative survey preset" : "Generic simulation physics") +
+    "</p>" +
+    '<div class="triple">' +
+    inp("count", "Aircraft", 1, locked ? 1 : 6) +
+    inp("seed", "Seed", 0, 999999) +
+    inp("alt", "Altitude m", 15, 500) +
+    "</div>" +
+    '<div class="row">' +
+    btn("area", "Draw area") +
+    btn("priority", "Priority box") +
+    btn("clearPriority", "Clear") +
+    "</div>" +
+    '<div class="spread"><small>Drag on the map in 2D</small><div class="row">' +
+    btn("undo", "Undo") +
+    btn("redo", "Redo") +
+    "</div></div>" +
+    '<div id="preview"></div>' +
+    '<div class="pair">' +
+    inp("spacing", "Spacing m", 20, 1500) +
+    choose(
+      "weather",
+      "Weather",
+      mapped(weather, (a) => a[0]),
+      p.weather
+    ) +
+    "</div>" +
+    '<div class="pair">' +
+    choose(
+      "skill",
+      "Capability",
+      { survey: "Lane survey", orbit: "Orbit", expanding_square: "Expanding square" },
+      p.skill
+    ) +
+    choose("filter", "Estimator", { eskf: "ESKF", ieskf: "Iterated ESKF", ukf: "UKF" }, p.filter) +
+    "</div>" +
+    (p.skill === "orbit"
+      ? '<div class="pair">' +
+        inp("orbit", "Radius m", 25, 500) +
+        inp("dwell", "Duration s", 10, 600) +
+        "</div>"
+      : "") +
+    (p.skill === "expanding_square"
+      ? '<div class="pair">' + inp("step", "Step m", 20, 200) + inp("legs", "Legs", 2, 24) + "</div>"
+      : "") +
+    (p.count > 1 ? inp("loss", "KST-02 failure at s (0 disables)", 0, 3600) : "") +
+    (m.ship
+      ? inp("sea", "Sea state", 0, 6)
+      : '<label><input id="grid" type="checkbox" ' +
+        (p.grid ? "checked" : "") +
+        "> Use map elevations in the simulation</label>") +
+    '<label><input id="loaded" type="checkbox" ' +
+    (p.loaded ? "checked" : "") +
+    "> External load (+20% mass and drag)</label>" +
+    '<label class="field">Briefing note<input id="note" maxlength="120" value="' +
+    esc(p.note) +
+    '" placeholder="Optional objective"></label>' +
+    '<div class="row">' +
+    btn("preflight", "Review preflight", true) +
+    btn("save", "Save plan") +
+    btn("cancelPlan", "Cancel") +
+    "</div></form>"
+  );
+}
+export function preview(p, model) {
+  try {
+    validate(p);
+    const e = estimate(p, model);
+    return (
+      '<div class="triple">' +
+      metric("Area", e.area.toFixed(2) + " km²") +
+      metric("Lanes", e.lanes || "Skill") +
+      metric("Est. time", clock(e.seconds)) +
+      "</div>"
+    );
+  } catch (e) {
+    return '<p class="danger">' + esc(e.message) + "</p>";
+  }
+}
+export function checklist(p, model, site) {
+  validate(p);
+  const est = estimate(p, model),
+    m = missions[p.id],
+    brief = [];
+  const [s, w, n, e] = p.area;
+  const grid = p.grid ? elevations(p, site) : null;
+  if (grid && Math.max(...grid.grid) > p.alt)
+    brief.push("Terrain exceeds the plan altitude in the sampled region. This can produce an early touchdown.");
+  if (est.lanes > 1 && p.spacing > est.swath)
+    brief.push("Lane spacing exceeds the nominal camera footprint. Expect gaps.");
+  if (p.loss) brief.push("KST-02 will stop reporting at " + clock(p.loss) + ".");
+  if (p.fleet.length) brief.push("Different airframes share one survey altitude and a common energy budget.");
+  if (p.priority) brief.push("The priority box is scored separately and does not change the lane auction.");
+  const goal =
+    p.skill === "survey"
+      ? "Complete " + est.lanes + " lanes"
+      : "Complete the " + p.skill.replace("_", " ") + " pattern";
+  return (
+    '<div class="stack"><h2>' +
+    m.title +
+    " / " +
+    sites[p.site] +
+    "</h2><p>" +
+    m.objective +
+    "</p><p>" +
+    esc(p.note) +
+    "</p>" +
+    preview(p, model) +
+    stats([
+      [
+        "Aircraft",
+        p.fleet.length ? p.fleet.map((id) => names[id]).join(", ") : p.count + " × " + names[p.profile],
+      ],
+      [
+        "Simulation physics",
+        p.preset
+          ? "Illustrative preset"
+          : "Generic " +
+            [...new Set((p.fleet.length ? p.fleet : [p.profile]).map((id) => proxy[id]))].join(" / "),
+      ],
+      ["Survey bounds (north, east)", [s, w].join(", ") + " to " + [n, e].join(", ") + " m"],
+      ["Reference", p.alt + " m above the base"],
+      ["Observation", Math.round(est.swath) + " m nominal footprint"],
+      ["Navigation", p.filter.toUpperCase() + " / GPS, visual, inertial"],
+      [
+        "Conditions",
+        weather[p.weather][0] +
+          ", mean wind " +
+          weather[p.weather][2] +
+          " m/s" +
+          (m.ship ? ", sea " + p.sea : ""),
+      ],
+      [
+        "Surface",
+        m.ship
+          ? "Moving deck"
+          : p.grid
+            ? "65 × 65 DEM / " + grid.step + " m"
+            : "Flat physics / geographic reference",
+      ],
+      ["Energy", p.loaded ? "Loaded, illustrative" : "Unloaded, illustrative"],
+      ["Seed", p.seed],
+      ["Goal", goal + " and recover"],
+    ]) +
+    '<p class="muted">Duration is a distance and speed estimate. Weather changes simulated wind, visual coverage and rescue detection. All performance curves are illustrative.</p>' +
+    (p.preset && model?.published
+      ? "<p>" +
+        esc(model.summary) +
+        " Assumptions include " +
+        esc(model.assumed) +
+        ". " +
+        model.published.sources
+          .map((u, i) => '<a href="' + esc(u) + '" target="_blank" rel="noopener">Source ' + (i + 1) + "</a>")
+          .join(" ") +
+        "</p>"
+      : "") +
+    brief.map((t) => '<p class="amber">' + t + "</p>").join("") +
+    '<div class="row">' +
+    btn("launch", "Launch simulation", true) +
+    btn("edit", "Edit plan") +
+    "</div></div>"
+  );
+}
+export function fleetRows(state, selected, wide = false) {
+  return state.reports
+    .map((a, i) => {
+      const pct = Math.round(a.battery);
+      return (
+        '<button data-select="' +
+        i +
+        '" class="fleet-row" aria-pressed="' +
+        (selected === i) +
+        '" style="--tone:' +
+        colors[i % colors.length] +
+        '"><i></i><strong>' +
+        callsign(i) +
+        '</strong><span class="' +
+        (a.lost ? "danger" : "") +
+        '">' +
+        esc(activity(a)) +
+        '</span><small class="' +
+        (a.lost ? "danger" : "") +
+        '">' +
+        (a.lost ? "STALE" : pct + "%") +
+        "</small></button>" +
+        (wide
+          ? '<p class="muted">' +
+            names[a.model] +
+            " / " +
+            (a.lost ? "Last contact " + elapsed(a.seen) : "3σ " + (a.sigma * 3).toFixed(1) + " m") +
+            "</p>"
+          : "")
+      );
+    })
+    .join("");
+}
+export function instruments(state, selected, rec, imperial, engineering) {
+  const a = state.reports[selected],
+    raw = state.agents[selected],
+    h = a.lost ? a : engineering ? raw : a;
+  const [n, e, z] = h.p,
+    g = rec.plan.grid ? rec.site.ground(n, e) : rec.site.baseHeight;
+  const height = z + rec.site.baseHeight - (g ?? rec.site.baseHeight);
+  const speed = Math.hypot(...h.v),
+    units = (v) => (imperial ? Math.round(v * 3.28084) + " ft" : v.toFixed(1) + " m");
+  const rate = (100 - a.battery) / Math.max(a.seen || 0, 1);
+  const battery = a.lost ? "—" : a.battery.toFixed(1) + "%";
+  const eta =
+    !a.lost && a.outcome === "flying" && rate > 0.001 ? Math.round(a.battery / rate / 60) + " min" : "—";
+  const sensors = a.lost
+    ? "Unavailable"
+    : (a.gps_used ? "GPS" : a.vo ? "Visual" : "Inertial") + " / " + (a.wing ? "Wing" : "Hover mode");
+  const age =
+    a.seen == null ? "None" : elapsed(a.seen) + " (" + Math.max(0, Math.round(state.t - a.seen)) + " s ago)";
+  const health = a.lost
+    ? "No signal"
+    : a.outcome !== "flying"
+      ? "Final report"
+      : a.safety
+        ? "Intervening"
+        : !a.gps_used
+          ? "GPS offline"
+          : "Linked";
+  const course =
+    speed > 0.45 ? (Math.round(((Math.atan2(h.v[1], h.v[0]) * 180) / Math.PI + 360) % 360) % 360) + "°" : "—";
+  return (
+    '<div class="pad"><div class="spread"><h2>' +
+    callsign(selected) +
+    '</h2><button id="restore" data-act="collapse">Details</button><small class="' +
+    (a.lost ? "danger" : "good") +
+    '">' +
+    health.toUpperCase() +
+    "</small></div>" +
+    (a.lost ? '<p class="danger">Stale telemetry. Last valid report ' + age + ".</p>" : "") +
+    '<div class="triple">' +
+    metric("Height AGL", a.lost ? "—" : units(height)) +
+    metric("Speed", a.lost ? "—" : imperial ? (speed * 2.237).toFixed(1) + " mph" : speed.toFixed(1) + " m/s") +
+    metric("3σ horiz.", a.lost ? "—" : units(3 * a.sigma)) +
+    "</div>" +
+    stats([
+      ["Navigation", sensors],
+      ["Track / range", a.lost ? "—" : course + " / " + units(Math.hypot(n, e))],
+      [
+        rec.plan.preset && a.model === "vbat" ? "Fuel / est. left" : "Energy / est. left",
+        battery + " / " + eta,
+      ],
+      ...(engineering && !a.lost
+        ? [
+            ["True horizontal error", raw.err.toFixed(2) + " m"],
+            ["Elevation MSL", units(z + rec.site.baseHeight)],
+            ["Wind N/E", a.wind.join(", ") + " m/s"],
+          ]
+        : []),
+      ...(a.deck && !a.lost
+        ? [
+            ["Deck roll / pitch", a.deck.roll.toFixed(1) + "° / " + a.deck.pitch.toFixed(1) + "°"],
+            [
+              "Relative to deck",
+              units(Math.hypot(n - a.deck.n, e - a.deck.e)) + " / " + units(z - a.deck.heave) + " up",
+            ],
+            ["Sea state / heave", rec.plan.sea + " / " + units(a.deck.heave)],
+          ]
+        : []),
+    ]) +
+    '<div class="energy"><i style="width:' +
+    (a.lost ? 0 : Math.max(0, Math.min(100, a.battery))) +
+    '%"></i></div>' +
+    '<div class="spread"><button data-act="debug" class="textlink">Behavior tree ' +
+    icon("chevron-right") +
+    '</button><button data-act="history">Flight history ' +
+    icon("chevron-right") +
+    "</button></div></div>"
+  );
+}
+export function eventButton(e, i, acked = false, details = false) {
+  return (
+    '<button class="event" data-event="' +
+    i +
+    '"><small class="' +
+    e.level +
+    '">' +
+    clock(e.t) +
+    " &nbsp; " +
+    e.who +
+    " &nbsp; " +
+    e.level +
+    (acked ? " / Seen" : "") +
+    "</small><b>" +
+    esc(e.title) +
+    "</b>" +
+    (details && e.why ? "<p>" + esc(e.why) + "</p>" : "") +
+    "</button>"
+  );
+}
+export function chart(points, label, color = "#63c8c8") {
+  const a = points.filter(Number.isFinite);
+  if (!a.length) return "";
+  const low = Math.min(...a),
+    top = Math.max(...a);
+  const line = a
+    .map((v, i) =>
+      [8 + (500 * i) / Math.max(1, a.length - 1), 94 - (61 * (v - low)) / (top - low || 1)]
+        .map((x) => x.toFixed(1))
+        .join(",")
+    )
+    .join(" ");
+  return (
+    '<svg viewBox="0 0 516 106" class="chart" role="img" aria-label="' +
+    label +
+    '"><text x="9" y="17">' +
+    label +
+    "  /  " +
+    low.toFixed(2) +
+    " to " +
+    top.toFixed(2) +
+    '</text><polyline fill="none" stroke="' +
+    color +
+    '" stroke-width="1.7" points="' +
+    line +
+    '"/></svg>'
+  );
+}
+function branches(a, frames, id, skill) {
+  const paths = frames.map((f) => f.reports[id].behavior);
+  const names = {
+    EmergencyLand: ["LandInPlace"],
+    ReturnToHome: ["FlyHome", "Land"],
+    Mission: ["Takeoff", skill === "survey" ? "Survey" : "Skill", "FlyHome", "Land"],
+  };
+  const current = a.behavior.split(" > ");
+  return (
+    '<h3>Behavior at last report</h3><div class="branch active">Root</div>' +
+    Object.entries(names)
+      .map(([branch, leaves]) => {
+        const chosen = current[1] === branch;
+        const seen = paths.some((p) => p.startsWith("Root > " + branch));
+        return (
+          '<div class="branch ' +
+          (chosen ? "active" : "") +
+          '" style="margin-left:14px">' +
+          esc(branch) +
+          " · " +
+          (chosen ? "Active" : seen ? "Previously active" : "Skipped") +
+          "</div>" +
+          leaves
+            .map((leaf, i) => {
+              const active = chosen && current[2] === leaf;
+              const visited = paths.includes("Root > " + branch + " > " + leaf);
+              const status = active
+                ? "Active"
+                : visited && chosen && i < leaves.indexOf(current[2])
+                  ? "Completed"
+                  : visited
+                    ? "Earlier"
+                    : chosen
+                      ? "Pending"
+                      : "Skipped";
+              return (
+                '<div class="branch ' +
+                (active ? "active" : "muted") +
+                '" style="margin-left:32px">' +
+                leaf +
+                " · " +
+                status +
+                "</div>"
+              );
+            })
+            .join("")
+        );
+      })
+      .join("") +
+    "<small>Branch history uses the sampled active path. Short transitions can fall between frames.</small>"
+  );
+}
+export function inspect(rec, k, id, tree = false) {
+  const f = rec.frames[k],
+    a = f.reports[id],
+    agent = summary(rec, k).agents[id];
+  const frames = rec.frames.slice(0, k + 1).filter((x) => !x.reports[id].lost);
+  const v = frames.map((x) => x.agents[id]),
+    events = rec.events.slice(0, f.eventCount);
+  const initial = frames.find((x) => x.t >= 30);
+  const draw = initial ? 100 - initial.reports[id].battery : 0;
+  const prediction = draw > 0 ? (initial.t * 100) / draw : NaN;
+  const trace = events
+    .map((e, i) => (e.id === id && e.kind === "behavior" ? eventButton(e, i, false, true) : ""))
+    .join("");
+  return (
+    '<div class="stack"><div class="spread"><h2>' +
+    callsign(id) +
+    " / " +
+    names[a.model] +
+    "</h2><small>" +
+    elapsed(a.seen) +
+    " last report</small></div>" +
+    (a.lost ? '<p class="danger">Disconnected. The following values are from recorded reports.</p>' : "") +
+    (tree
+      ? branches(a, frames, id, rec.plan.skill) +
+        stats([
+          ["GPS", a.gps_used ? "Used" : "Unavailable"],
+          ["Visual odometry", a.vo ? "Active" : "Offline"],
+          ["Battery", a.battery + "%"],
+          ["Horizontal uncertainty", a.sigma + " m"],
+          ["Guidance", activity(a)],
+        ]) +
+        "<h3>Transition history</h3><p>Choose a transition to inspect its recorded inputs.</p><div>" +
+        trace +
+        "</div>"
+      : stats([
+          ["Distance reported", Math.round(agent.distance) + " m"],
+          ["Energy used", (100 - a.battery).toFixed(1) + " percentage points"],
+          ["Navigation RMSE (simulation)", agent.rmse.toFixed(2) + " m"],
+          ["Within 3σ", (agent.inside * 100).toFixed(1) + "%"],
+        ]) +
+        stats([
+          ["Endurance projected at 30 s", elapsed(prediction)],
+          ["Recorded time", elapsed(a.seen)],
+          [
+            "IMU / barometer / magnetometer",
+            [a.imu_ok, a.baro_ok, a.mag_ok].map((x) => (x ? "OK" : "Offline")).join(" / "),
+          ],
+        ]) +
+        chart(
+          v.map((x) => x.battery),
+          "Energy remaining (%)",
+          "#8bdab1"
+        ) +
+        chart(
+          v.map((x) => Math.hypot(...x.accel)),
+          "Accelerometer magnitude (m/s²)"
+        ) +
+        chart(
+          v.map((x) => Math.hypot(...x.gyro)),
+          "Gyroscope magnitude (rad/s)"
+        ) +
+        chart(
+          v.map((x) => 3 * x.sigma),
+          "Estimate 3σ (m)"
+        ) +
+        chart(
+          v.map((x) => x.err),
+          "Horizontal error (m)",
+          "#ffb869"
+        ) +
+        (a.deck
+          ? chart(
+              v.map((x) => x.deck.heave),
+              "Deck heave (m)"
+            ) +
+            chart(
+              v.map((x) => x.deck.roll),
+              "Deck roll (deg)"
+            )
+          : "") +
+        table(
+          ["Phase", "Energy used (points)"],
+          Object.entries(agent.byPhase).map(([k, v]) => [k, v.toFixed(2)])
+        ) +
+        '<p class="muted">Estimated time remaining uses mean drain since launch. Curves are simulated. Samples follow the recorder clock and omit disconnected intervals.</p>') +
+    "</div>"
+  );
+}

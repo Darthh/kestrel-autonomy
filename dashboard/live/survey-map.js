@@ -1,5 +1,7 @@
 import { callsign, colors } from "./geography.mjs";
 import { TerrainView } from "./terrain.js";
+import { mapModel } from "./airframes.mjs";
+import { drawExercise, drawUncertainty, drawRect } from "./scene.js";
 
 const $ = (id) => document.getElementById(id);
 const attribution = {
@@ -54,7 +56,7 @@ export class SurveyMap {
     this.map.setView([32.776, -117.218], 16);
     this.bindControls();
     this.observer = new ResizeObserver(() => {
-      this.map.invalidateSize({ pan: false });
+      this.map.invalidateSize({ pan: true, animate: false });
       if (this.site && this.mode !== "street") this.localBounds();
       this.invalidate();
     });
@@ -64,6 +66,8 @@ export class SurveyMap {
     for (const layer of Object.values(this.images || {})) layer.remove();
     this.site = site;
     this.hits = [];
+    this.cameraTexture = new Image();
+    this.cameraTexture.src = site.path + "aerial.webp";
     const opts = { interactive: false };
     this.images = {
       aerial: L.imageOverlay(site.path + "aerial.webp", site.bounds, opts),
@@ -83,6 +87,7 @@ export class SurveyMap {
     this.fit();
   }
   setLayers(layers) {
+    if (this.layers === layers) return;
     this.layers = layers;
     this.invalidate();
   }
@@ -90,9 +95,9 @@ export class SurveyMap {
   setTool(tool) {
     this.tool = tool;
     this.draft = null;
-    if (ZONES[tool]) this.map.dragging.disable();
+    if (ZONES[tool] || ["area", "priority", "measure"].includes(tool)) this.map.dragging.disable();
     else this.map.dragging.enable();
-    this.map.getContainer().classList.toggle("drawing", Boolean(ZONES[tool]) || tool === "kill");
+    this.map.getContainer().classList.toggle("drawing", tool !== "select");
   }
   bindDrawing() {
     const box = this.map.getContainer();
@@ -101,15 +106,21 @@ export class SurveyMap {
       return this.site.local(ll.lat, ll.lng);
     };
     box.addEventListener("pointerdown", (ev) => {
-      if (!ZONES[this.tool] || this.in3D || !this.site || ev.button !== 0) return;
+      if (this.in3D || !this.site || ev.button !== 0) return;
+      if (this.tool === "pin") {
+        this.onSketch?.("pin", local(ev).map(Math.round));
+        return;
+      }
+      if (!ZONES[this.tool] && !["area", "priority", "measure"].includes(this.tool)) return;
       const [n, e] = local(ev);
-      this.draft = { key: this.tool, n, e, r: 0 };
+      this.draft = { key: this.tool, n, e, r: 0, end: [n, e] };
       box.setPointerCapture(ev.pointerId);
       ev.stopPropagation();
     });
     box.addEventListener("pointermove", (ev) => {
       if (!this.draft) return;
       const [n, e] = local(ev);
+      this.draft.end = [n, e];
       this.draft.r = Math.hypot(n - this.draft.n, e - this.draft.e);
       this.invalidate();
     });
@@ -118,7 +129,8 @@ export class SurveyMap {
       const draft = this.draft;
       this.draft = null;
       this.invalidate();
-      this.onZone?.(draft);
+      if (ZONES[draft.key]) this.onZone?.(draft);
+      else this.onSketch?.(draft.key, [draft.n, draft.e, ...draft.end].map(Math.round));
     };
     box.addEventListener("pointerup", finish);
     box.addEventListener("pointercancel", () => {
@@ -162,6 +174,10 @@ export class SurveyMap {
   fit() {
     if (!this.site || !this.layers) return;
     let [n0, e0, n1, e1] = this.layers.survey;
+    if (this.state?.agents[0]?.deck) {
+      n1 = Math.max(n1, this.state.agents[0].deck.n + 100);
+      e1 = Math.max(e1, this.state.agents[0].deck.e + 100);
+    }
     n0 = Math.min(n0, 0);
     e0 = Math.min(e0, 0);
     n1 = Math.max(n1, 0);
@@ -177,7 +193,8 @@ export class SurveyMap {
     const px = Math.min(68, size.x * 0.12),
       py = Math.min(60, size.y * 0.16);
     this.map.fitBounds([this.site.latLng(n0, e0), this.site.latLng(n1, e1)], {
-      padding: [px, py],
+      paddingTopLeft: [this.command && innerWidth > 850 ? Math.min(220, size.x * 0.28) : px, py],
+      paddingBottomRight: [px, py],
       animate: false,
     });
     this.invalidate();
@@ -453,7 +470,24 @@ export class SurveyMap {
         b = l.slice(2, 4);
       this.path(this.groundLine(a, b));
       const ink = colors[(done >= 0 ? done : owner) % colors.length] || "#efead9";
-      ctx.setLineDash(done >= 0 ? [] : [6, 5]);
+      if (this.planning && this.plan.skill === "survey") {
+        ctx.save();
+        const radius = this.plan.alt * Math.tan((40 * Math.PI) / 180) * this.visibility;
+        this.path(
+          [
+            [a[0], a[1] - radius],
+            [b[0], b[1] - radius],
+            [b[0], b[1] + radius],
+            [a[0], a[1] + radius],
+          ],
+          true
+        );
+        ctx.fillStyle = "#7cd8d426";
+        ctx.fill();
+        ctx.restore();
+        this.path(this.groundLine(a, b));
+      }
+      ctx.setLineDash(done >= 0 ? [] : this.command ? [3, 5] : [6, 5]);
       ctx.strokeStyle = ink;
       ctx.lineWidth = done >= 0 ? 2.3 : 1.6;
       ctx.stroke();
@@ -473,7 +507,10 @@ export class SurveyMap {
   }
   circle(n, e, r) {
     this.path(
-      Array.from({ length: 72 }, (_, i) => [n + r * Math.cos((i * Math.PI) / 36), e + r * Math.sin((i * Math.PI) / 36)]),
+      Array.from({ length: 72 }, (_, i) => [
+        n + r * Math.cos((i * Math.PI) / 36),
+        e + r * Math.sin((i * Math.PI) / 36),
+      ]),
       true
     );
   }
@@ -481,9 +518,18 @@ export class SurveyMap {
     const ctx = this.ctx,
       t = this.state.t;
     const zones = Object.entries(ZONES).flatMap(([key, z]) =>
-      (this.layers[key] || []).map(([n, e, r, from, until]) => ({ key, z, n, e, r, on: t >= from && (until === null || t < until) }))
+      (this.layers[key] || []).map(([n, e, r, from, until]) => ({
+        key,
+        z,
+        n,
+        e,
+        r,
+        on: t >= from && (until === null || t < until),
+      }))
     );
-    if (this.draft) zones.push({ key: this.draft.key, z: ZONES[this.draft.key], ...this.draft, on: true, draft: true });
+    if (this.draft && ZONES[this.draft.key])
+      zones.push({ key: this.draft.key, z: ZONES[this.draft.key], ...this.draft, on: true, draft: true });
+    else if (this.draft) drawRect(this, [this.draft.n, this.draft.e, ...this.draft.end], this.draft.key);
     for (const { key, z, n, e, r, on, draft } of zones) {
       if (r <= 0) continue;
       this.circle(n, e, r);
@@ -498,7 +544,9 @@ export class SurveyMap {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       const [x, y] = this.position(n, e);
-      const label = draft ? z.label + " · " + (r >= 1000 ? (r / 1000).toFixed(2) + " km" : Math.round(r) + " m") : z.label + (on ? "" : " · off");
+      const label = draft
+        ? z.label + " · " + (r >= 1000 ? (r / 1000).toFixed(2) + " km" : Math.round(r) + " m")
+        : z.label + (on ? "" : " · off");
       this.tag(label, x - 34, y - 9, z.color);
     }
   }
@@ -518,8 +566,13 @@ export class SurveyMap {
     const [bx, by] = this.position(0, 0, base);
     if (this.flags.tracks)
       this.samples.forEach((samples, i) => {
-        const recent = samples.filter((p) => p.t >= this.state.t - 180);
-        this.path(recent.map((p) => [p.n, p.e, base + p.alt]));
+        const recent = samples.slice(-720);
+        ctx.beginPath();
+        for (const [j, p] of recent.entries()) {
+          const [x, y] = this.position(p.n, p.e, base + p.alt);
+          if (!j || p.lost || recent[j - 1].lost) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
         ctx.strokeStyle = "#101a20c9";
         ctx.lineWidth = 4;
         ctx.stroke();
@@ -560,6 +613,24 @@ export class SurveyMap {
         ctx.setLineDash([]);
       }
       const active = i === this.selected;
+      if (a.lost) {
+        ctx.save();
+        ctx.strokeStyle = "#ff9781";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x - 6, y - 6);
+        ctx.lineTo(x + 6, y + 6);
+        ctx.moveTo(x - 6, y + 6);
+        ctx.lineTo(x + 6, y - 6);
+        ctx.stroke();
+        ctx.restore();
+        const left = x + 11,
+          top = y - 9,
+          w = this.tag(callsign(i) + "  LAST", left, top, "#ffac91");
+        this.hits.push({ i, x, y, left, top, w });
+        continue;
+      }
+      if (this.flags.confidence) drawUncertainty(this, a, z);
       const [tx, ty] = this.position(n + a.v[0] * 8, e + a.v[1] * 8, z);
       ctx.save();
       ctx.translate(x, y);
@@ -572,23 +643,45 @@ export class SurveyMap {
         ctx.fill();
         ctx.stroke();
       }
-      ctx.rotate(Math.hypot(...a.v) > 0.45 ? Math.atan2(tx - x, y - ty) : 0);
-      ctx.beginPath();
-      ctx.moveTo(0, -10);
-      ctx.lineTo(7, 8);
-      ctx.lineTo(0, 4);
-      ctx.lineTo(-7, 8);
-      ctx.closePath();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#182023";
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.stroke();
+      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene, active)) {
+        ctx.rotate(Math.hypot(...a.v) > 0.45 ? Math.atan2(tx - x, y - ty) : 0);
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(7, 8);
+        ctx.lineTo(0, 4);
+        ctx.lineTo(-7, 8);
+        ctx.closePath();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#182023";
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
-      const left = x + 14;
+      let left = x + (this.in3D ? 30 : 14);
       let top = y - 10;
-      while (this.hits.some((h) => Math.abs(left - h.left) < 54 && Math.abs(top - h.top) < 19)) top += 19;
+      const expanded = this.labels && active && this.w > 560;
+      if (expanded) {
+        top = Math.max(6, top - 58);
+        if (x > 140 && x < this.w / 2 + 55) left = x - 129;
+        if (left + 122 > this.w) left = x - 129;
+      }
+      while (this.hits.some((h) => Math.abs(left - h.left) < 60 && Math.abs(top - h.top) < 19)) top += 19;
       const w = this.tag(callsign(i), left, top, color);
+      if (expanded) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + (left < x ? -9 : 9), y - 8);
+        ctx.lineTo(left + (left < x ? 106 : 0), top + 36);
+        ctx.stroke();
+        this.tag(
+          Math.round(alt) + " m  ·  " + Math.hypot(...a.v).toFixed(1) + " m/s",
+          left,
+          top + 18,
+          "#f9fbff"
+        );
+      }
       this.hits.push({ i, x, y, left, top, w });
     }
   }
@@ -616,7 +709,8 @@ export class SurveyMap {
     this.dirty = false;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.clearRect(0, 0, w, h);
+    drawExercise(this);
     this.drawGround();
-    this.drawAircraft();
+    if (!this.planning) this.drawAircraft();
   }
 }

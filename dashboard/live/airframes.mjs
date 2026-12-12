@@ -1,0 +1,295 @@
+// Small renderer for Kestrel's own Blender assets. Static geometry is batched once.
+// The only moving nodes are rotors with a translated pivot and a known shaft axis.
+export const models = {
+  vbat: "V-BAT",
+  ghostx: "Ghost-X",
+  bolt: "Bolt",
+  mq9: "MQ-9 Reaper",
+  mq1b: "MQ-1B Predator",
+  mq8b: "MQ-8B Fire Scout",
+  rq4b: "RQ-4B Global Hawk",
+  rq7b: "RQ-7B Shadow",
+  mq8c: "MQ-8C Fire Scout",
+};
+export const proxy = {
+  vbat: "tailsitter",
+  bolt: "multirotor",
+  ghostx: "multirotor",
+  mq9: "vtol",
+  mq1b: "vtol",
+  mq8b: "multirotor",
+  rq4b: "vtol",
+  rq7b: "vtol",
+  mq8c: "multirotor",
+};
+const spans = {
+  vbat: 3.25,
+  bolt: 1.64,
+  ghostx: 2.35,
+  mq9: 3.9,
+  mq1b: 4.1,
+  mq8b: 2.82,
+  rq4b: 4.94,
+  rq7b: 3.16,
+  mq8c: 2.82,
+};
+const vertex = `
+attribute vec3 position,normal;
+attribute vec4 finish;
+uniform mat3 basis;
+uniform vec3 offset,pivot,spin;
+uniform vec2 scale;
+uniform float perspective;
+varying vec3 N;
+varying vec4 paint;
+vec3 rotate(vec3 p){
+  vec3 axis = spin.x < -.5 ? vec3(0.,0.,-1.) : vec3(spin.x,1.-spin.x,0.);
+  return p*spin.y + cross(axis,p)*spin.z + axis*dot(axis,p)*(1.-spin.y);
+}
+void main(){
+  vec3 p = basis*(rotate(position)+pivot) + offset;
+  N=basis*rotate(normal);
+  paint=finish;
+  if(perspective>0.) gl_Position=vec4(p.xy*scale,p.z*1.0005-.08,p.z);
+  else gl_Position=vec4(p.xy*scale,p.z*.08,1.);
+}`;
+const fragment = `
+precision highp float;
+varying vec3 N;
+varying vec4 paint;
+void main(){
+  vec3 n=normalize(N);
+  vec3 l=normalize(vec3(.55,.88,-.46));
+  float diffuse=max(0.,dot(n,l));
+  float rim=pow(1.-abs(n.z),3.);
+  float gloss=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,-1.)))),mix(64.,10.,paint.a));
+  float fill=max(0.,dot(n,normalize(vec3(-.78,.42,-.24))));
+  vec3 light=vec3(.28,.32,.38)+.26*fill+vec3(1.04,.95,.84)*diffuse;
+  vec3 c=paint.rgb*light+vec3(.23*gloss+.06*rim);
+  gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);
+}`;
+export function decode(buffer) {
+  const h = new DataView(buffer);
+  if (h.getUint32(0, true) !== 0x46546c67 || h.getUint32(4, true) !== 2)
+    throw Error("Expected a glTF 2 binary.");
+  const length = h.getUint32(12, true),
+    data = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, length)));
+  function read(i) {
+    const a = data.accessors[i],
+      v = data.bufferViews[a.bufferView];
+    const Type = { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType];
+    if (!Type || v.byteStride) throw Error("Unsupported mesh data layout.");
+    return new Type(
+      buffer,
+      28 + length + (v.byteOffset || 0) + (a.byteOffset || 0),
+      a.count * (a.type === "SCALAR" ? 1 : 3)
+    );
+  }
+  const groups = new Map();
+  for (const node of data.nodes) {
+    const rotor = node.name.startsWith("Rotor_"),
+      name = rotor ? node.name : "Body";
+    if (node.rotation || node.scale || node.matrix || node.children || (!rotor && node.translation))
+      throw Error("Bake static node transforms before export.");
+    if (!groups.has(name))
+      groups.set(name, { name, pivot: node.translation || [0, 0, 0], vertices: [], indices: [] });
+    const batch = groups.get(name);
+    for (const prim of data.meshes[node.mesh].primitives) {
+      const pos = read(prim.attributes.POSITION),
+        normal = read(prim.attributes.NORMAL);
+      const mat = data.materials[prim.material].pbrMetallicRoughness;
+      const [r, g, b] = mat.baseColorFactor || [1, 1, 1],
+        offset = batch.vertices.length / 10;
+      for (let i = 0; i < pos.length; i += 3)
+        batch.vertices.push(
+          pos[i],
+          pos[i + 1],
+          pos[i + 2],
+          normal[i],
+          normal[i + 1],
+          normal[i + 2],
+          r,
+          g,
+          b,
+          mat.roughnessFactor ?? 0.5
+        );
+      for (const index of read(prim.indices)) batch.indices.push(index + offset);
+    }
+  }
+  return [...groups.values()].map((b) => {
+    if (b.vertices.length / 10 > 65535) throw Error("Aircraft exceeds the 16-bit index limit.");
+    return { ...b, vertices: new Float32Array(b.vertices), indices: new Uint16Array(b.indices) };
+  });
+}
+
+function renderer() {
+  const canvas = document.createElement("canvas");
+  const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
+  if (!gl) throw Error("Aircraft previews need WebGL.");
+  const program = gl.createProgram();
+  for (const [kind, source] of [
+    [gl.VERTEX_SHADER, vertex],
+    [gl.FRAGMENT_SHADER, fragment],
+  ]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.enable(gl.DEPTH_TEST);
+  const uniforms = Object.fromEntries(
+    ["basis", "offset", "pivot", "spin", "scale", "perspective"].map((s) => [
+      s,
+      gl.getUniformLocation(program, s),
+    ])
+  );
+  const attributes = ["position", "normal", "finish"].map((s) => gl.getAttribLocation(program, s));
+  const load = (target, data) => {
+    const storage = gl.createBuffer();
+    gl.bindBuffer(target, storage);
+    gl.bufferData(target, data, gl.STATIC_DRAW);
+    return storage;
+  };
+  const batches = new Map();
+  function upload(name, buffer) {
+    batches.set(
+      name,
+      decode(buffer).map(({ vertices, indices, ...part }) => ({
+        ...part,
+        vertex: load(gl.ARRAY_BUFFER, vertices),
+        index: load(gl.ELEMENT_ARRAY_BUFFER, indices),
+        count: indices.length,
+      }))
+    );
+  }
+  function draw(ctx, name, transform, offset, zoom, t, wing, w, h, perspective) {
+    if (!batches.has(name) || gl.isContextLost()) return false;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix3fv(uniforms.basis, false, [
+      ...transform(1, 0, 0),
+      ...transform(0, 1, 0),
+      ...transform(0, 0, 1),
+    ]);
+    gl.uniform3fv(uniforms.offset, offset);
+    gl.uniform1f(uniforms.perspective, perspective ? 1 : 0);
+    gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
+    for (const part of batches.get(name)) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, part.vertex);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.index);
+      attributes.forEach((loc, i) => {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
+      });
+      const x = part.name.startsWith("Rotor_X");
+      const spin = part.name !== "Body";
+      const a = spin ? t * 11.3 * (part.name.includes("CCW") ? -1 : 1) : 0;
+      gl.uniform3fv(uniforms.pivot, part.pivot);
+      gl.uniform3f(uniforms.spin, x ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
+      gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_SHORT, 0);
+    }
+    ctx.drawImage(canvas, 0, 0);
+    return true;
+  }
+  return { upload, draw };
+}
+let gpu;
+export async function loadModels(onchange) {
+  gpu = renderer();
+  await Promise.all(
+    Object.keys(models).map(async (id) => {
+      const r = await fetch("assets/aircraft/" + id + ".glb");
+      if (!r.ok) throw Error("Unavailable aircraft model " + id);
+      gpu.upload(id, await r.arrayBuffer());
+      onchange();
+    })
+  );
+}
+export function previewModel(canvas, id, yaw = 2.51, pitch = 0.55, t = 0) {
+  const sn = Math.sin(yaw),
+    cs = Math.cos(yaw),
+    sp = Math.sin(pitch),
+    cp = Math.cos(pitch);
+  const basis = (x, y, z) => [
+    cs * z - sn * x,
+    (x * cs + z * sn) * sp + y * cp,
+    (x * cs + z * sn) * cp - y * sp,
+  ];
+  const ctx = canvas.getContext("2d"),
+    { width: w, height: h } = canvas;
+  ctx.clearRect(0, 0, w, h);
+  const scale = Math.min(1.82, (2.68 * h) / w) / spans[id];
+  return gpu?.draw(ctx, id, basis, [0, 0, 0], scale, t, false, w, h, false);
+}
+export function pose([q, r, s, f], x, up, y) {
+  const z = -up;
+  return [
+    (1 - 2 * (s * s + f * f)) * x + 2 * (r * s - q * f) * y + 2 * (r * f + q * s) * z,
+    2 * (r * s + q * f) * x + (1 - 2 * (r * r + f * f)) * y + 2 * (s * f - q * r) * z,
+    -2 * (r * f - q * s) * x - 2 * (s * f + q * r) * y - (1 - 2 * (r * r + s * s)) * z,
+  ];
+}
+export function flightModel(ctx, a, t, eye, sn, cs, sp, cp) {
+  const view = ([n, e, u]) => {
+    const forward = n * cs + e * sn;
+    return [e * cs - n * sn, forward * sp + u * cp, forward * cp - u * sp];
+  };
+  const basis = (...axis) => view(pose(a.attitude, ...axis));
+  return gpu?.draw(
+    ctx,
+    a.model,
+    basis,
+    view(a.p.map((v, i) => v - eye[i])),
+    1.28,
+    a.outcome === "flying" ? t : 0,
+    a.wing,
+    ctx.canvas.width,
+    ctx.canvas.height,
+    true
+  );
+}
+
+let symbol;
+export function mapModel(ctx, a, x, y, t, scene, selected) {
+  if (!gpu) return false;
+  if (!symbol) symbol = document.createElement("canvas");
+  const size = selected ? 60 : 43;
+  symbol.width = symbol.height = 104;
+  const basis = (...axis) => {
+    const [n, e, z] = pose(a.attitude, ...axis);
+    const front = e * scene.sb + n * scene.cb;
+    return [e * scene.cb - n * scene.sb, front * scene.cp + z * scene.sp, front * scene.sp - z * scene.cp];
+  };
+  const c = symbol.getContext("2d");
+  if (
+    !gpu.draw(
+      c,
+      a.model,
+      basis,
+      [0, 0, 0],
+      1.85 / spans[a.model],
+      a.outcome === "flying" ? t : 0,
+      a.wing,
+      104,
+      104,
+      false
+    )
+  )
+    return false;
+  ctx.save();
+  ctx.shadowColor = "#080b0c";
+  ctx.shadowOffsetY = 2;
+  ctx.shadowBlur = 4;
+  ctx.drawImage(symbol, x - size / 2, y - size / 2, size, size);
+  ctx.restore();
+  return true;
+}

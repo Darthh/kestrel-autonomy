@@ -1,5 +1,5 @@
 """Aircraft presets of the live ground station: each flies its survey at the cruise speed it
-cites. (Fuel and battery do not run down yet, so endurance is not checked.)"""
+cites, with its illustrative energy model enabled."""
 
 import json
 
@@ -18,6 +18,7 @@ def test_each_aircraft_flies_its_survey_at_its_cruise_speed(model, tmp_path):
     cfg.write_text(dashboard.SANDBOX + "\n".join(model["lines"]) + "\n", encoding="utf-8")
     data = runner.run_swarm(str(cfg), 1, tmp_path)
     m = metrics.swarm_metrics(data)
+    assert all(0 < a["battery"] < 100 for a in data["agent_runs"])
     assert m["lanes_completed"] == 1.0 and m["agents_completed"] == 1.0, m["outcomes"]
     track = np.array(data["agent_runs"][0]["track"])
     speed = np.hypot(np.diff(track[:, 1]), np.diff(track[:, 2])) / np.diff(track[:, 0])

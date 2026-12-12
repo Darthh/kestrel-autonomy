@@ -259,7 +259,7 @@ def extras(out_root: Path, seeds: int) -> dict:
 # Scenarios offered in the live ground station, first one loaded by default. "sandbox" is an
 # open three-drone search with nothing scripted, for drawing threats on.
 LIVE_PRESETS = ["sandbox", "swarm_search", "swarm_contested", "swarm_dense", "track_vehicles", "ew_transit",
-                "gps_spoof", "no_fly_popup", "tailsitter_survey"]
+                "gps_spoof", "no_fly_popup", "tailsitter_survey", "sea_search", "ship_recovery"]
 SANDBOX = """name = sandbox
 description = Three drones survey an open area. Nothing is scripted: draw the threats yourself.
 agents = 3
@@ -284,7 +284,11 @@ def write_live(out: Path) -> bool:
         lines = [ln for ln in text.splitlines() if not ln.strip().startswith(("expect_", "#"))]
         desc = runner.scenario_config(name).get("description", "") if name != "sandbox" else "Draw the threats yourself."
         presets[name] = {"title": f"{name}: {desc}"[:90], "text": "\n".join(lines) + "\n"}
-    (live / "presets.js").write_text("window.KESTREL_PRESETS = " + json.dumps(presets) + ";\n", encoding="utf-8")
+    revision = "window.KESTREL_BUILD = " + json.dumps(_commit()) + ";\n"
+    (live / "presets.js").write_text(revision + "window.KESTREL_PRESETS = " + json.dumps(presets) + ";\n", encoding="utf-8")
+    validation = runner.ROOT / "docs" / "results" / "validation.json"
+    if validation.is_file():
+        shutil.copy(validation, live / validation.name)
     wasm_dir = Path(os.environ.get("KESTREL_WASM_DIR", runner.ROOT / "build-wasm"))
     found = (wasm_dir / "kestrel_live.wasm").exists()
     if found:

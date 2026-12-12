@@ -6,6 +6,9 @@ const vertex = `
   uniform vec3 center;
   uniform vec4 angles;
   uniform vec2 scale;
+  uniform float lens;
+  varying float rangeM;
+  varying vec2 world;
   varying vec2 texCoord;
   void main() {
     vec3 d = position - center;
@@ -13,18 +16,51 @@ const vertex = `
     float forward = d.x * angles.y + d.y * angles.x;
     gl_Position = vec4(right * scale.x, (forward * angles.z + d.z * angles.w) * scale.y,
                        (forward * angles.w - d.z * angles.z) / 12000.0, 1.0);
+    rangeM = 0.;
+    world = position.xy;
+    if(lens > 0.) {
+      float depth = forward * angles.w - d.z * angles.z;
+      gl_Position = vec4(right * lens, (forward * angles.z + d.z * angles.w) * lens * scale.y,
+                         depth * 1.0001 - 0.4, depth);
+      rangeM = depth;
+    }
     texCoord = uv;
   }`;
 const fragment = `
-  precision mediump float;
+  precision highp float;
   varying vec2 texCoord;
   uniform sampler2D basemap;
   uniform sampler2D water;
   uniform float showWater;
+  uniform float seconds;
+  uniform float sea;
+  varying float rangeM;
+  varying vec2 world;
+  float grain(vec2 position) {
+    vec3 p = fract(vec3(position.xyx) * .1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+  float noise(vec2 xy) {
+    vec2 id = floor(xy);
+    vec2 f = smoothstep(vec2(0.), vec2(1.), fract(xy));
+    return mix(mix(grain(id),grain(id+vec2(1.,0.)),f.x),mix(grain(id+vec2(0.,1.)),grain(id+vec2(1.)),f.x),f.y);
+  }
   void main() {
     vec4 base = texture2D(basemap, texCoord);
     vec4 ink = texture2D(water, texCoord);
-    gl_FragColor = vec4(mix(base.rgb, ink.rgb, ink.a * showWater), 1.0);
+    vec3 color = mix(base.rgb, ink.rgb, ink.a * showWater);
+    if (rangeM > 0.) {
+      float light = .93 + .07*cos(seconds*.009);
+      float shade = smoothstep(.4,.9,noise(world*.003+vec2(.004*seconds,.008*seconds)));
+      float detail = .14*noise(world*.62)+.14*noise(world*.14)+.12*noise(world*.037);
+      color *= light*(.83+detail-.17*shade);
+    }
+    if(sea > .5){
+      float chop = sin(.31*world.x+.5*world.y+seconds) * sin(.48*world.x-.62*world.y+.6*seconds);
+      color = vec3(.07,.25,.32) + vec3(.14,.23,.29)*pow(abs(chop),4.);
+    }
+    gl_FragColor = vec4(mix(color,vec3(.78,.84,.88),smoothstep(90.,3300.,rangeM)),1.);
   }`;
 
 function shader(gl, kind, source) {
@@ -36,9 +72,9 @@ function shader(gl, kind, source) {
 }
 
 export class TerrainView {
-  constructor(canvas) {
+  constructor(canvas, transparent = false) {
     this.canvas = canvas;
-    const gl = canvas.getContext("webgl", { alpha: false, antialias: true });
+    const gl = canvas.getContext("webgl", { alpha: transparent, antialias: true });
     if (!gl) throw new Error("3D requires WebGL in this browser.");
     this.gl = gl;
     this.program = gl.createProgram();
@@ -55,7 +91,7 @@ export class TerrainView {
       throw new Error(gl.getProgramInfoLog(this.program));
     gl.useProgram(this.program);
     this.uniform = {};
-    for (const name of ["center", "angles", "scale", "basemap", "water", "showWater"])
+    for (const name of ["center", "angles", "scale", "basemap", "water", "showWater", "lens", "seconds", "sea"])
       this.uniform[name] = gl.getUniformLocation(this.program, name);
     this.points = gl.createBuffer();
     this.indices = gl.createBuffer();
@@ -149,7 +185,7 @@ export class TerrainView {
       this.h / 2 - ((dx * this.sb + dy * this.cb) * this.cp + (z - this.z) * this.sp) * this.px,
     ];
   }
-  draw(base, water, showWater) {
+  draw(base, water, showWater, camera = null) {
     const gl = this.gl,
       uni = this.uniform;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -165,7 +201,10 @@ export class TerrainView {
     }
     gl.uniform3f(uni.center, this.e, this.n, this.z);
     gl.uniform4f(uni.angles, this.cb, this.sb, this.cp, this.sp);
-    gl.uniform2f(uni.scale, (2 * this.px) / this.w, (2 * this.px) / this.h);
+    gl.uniform1f(uni.lens, camera ? 1.28 : 0);
+    gl.uniform1f(uni.seconds, camera?.t || 0);
+    gl.uniform1f(uni.sea, camera?.sea ? 1 : 0);
+    gl.uniform2f(uni.scale, (2 * this.px) / this.w, camera ? this.w / this.h : (2 * this.px) / this.h);
     gl.uniform1f(uni.showWater, showWater ? 1 : 0);
     gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
   }
