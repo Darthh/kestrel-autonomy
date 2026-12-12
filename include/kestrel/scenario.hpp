@@ -123,4 +123,14 @@ struct Scenario {
   static Scenario fromConfig(const Config& config);
 };
 
+
+// A survey row. It can be flown in either direction.
+struct Lane {
+  Vec3 a = Vec3::Zero();
+  Vec3 b = Vec3::Zero();
+};
+
+// Lawnmower rows of the scenario's survey rectangle, one lane per row.
+std::vector<Lane> surveyLanes(const Scenario& s);
+
 }  // namespace kestrel

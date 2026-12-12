@@ -55,4 +55,7 @@ TEST(StuckDetector, IgnoresNoiseAndCatchesAFrozenAxis) {
   bool stuck = false;
   for (int i = 0; i < 100; ++i) stuck = detector.update(Vec3(rng.normal(0.002), 0.0123, rng.normal(0.002)));
   EXPECT_TRUE(stuck);
+  EXPECT_EQ(detector.stuckAxis(), 1);
+  EXPECT_FALSE(detector.update(rng.normal3(0.002)));  // the axis moves again
+  EXPECT_EQ(detector.stuckAxis(), -1);
 }

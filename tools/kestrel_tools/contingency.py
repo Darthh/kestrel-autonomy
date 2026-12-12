@@ -46,7 +46,8 @@ def kestrel_py():
     """The compiled module: next to KESTREL_SIM, or in build/."""
     for folder in ([Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []) + [ROOT / "build"]:
         if any(folder.glob("kestrel_py*")):
-            sys.path.insert(0, str(folder))
+            if str(folder) not in sys.path:  # called once per flight while training
+                sys.path.insert(0, str(folder))
             break
     import kestrel_py as module  # noqa: PLC0415
     return module

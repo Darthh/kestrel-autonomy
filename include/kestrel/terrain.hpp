@@ -16,7 +16,6 @@ class Terrain {
   Terrain() = default;  // flat
   Terrain(double amplitude, std::uint64_t seed);
   double height(double north, double east) const;
-  double amplitude() const { return amplitude_; }
 
  private:
   struct Wave {

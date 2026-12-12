@@ -19,7 +19,6 @@ class GroundTraffic {
   GroundTraffic(int count, const std::array<double, 4>& area, double speed, std::uint64_t seed);
   void step(double dt);
   const std::vector<Vec2>& positions() const { return p_; }
-  const std::vector<Vec2>& velocities() const { return v_; }
 
  private:
   Vec2 randomPoint();

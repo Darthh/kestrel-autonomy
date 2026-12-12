@@ -18,6 +18,12 @@ const char* toString(Sensor sensor) {
   return "unknown";
 }
 
+MatN defaultStartCov() {
+  VecN sd;
+  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15, 0.02, 5.0, 5.0;
+  return sd.cwiseAbs2().asDiagonal();
+}
+
 Measurement gpsMeasurement(const Vec3& position, double sigma_h, double sigma_v) {
   Measurement m;
   m.sensor = Sensor::Gps;

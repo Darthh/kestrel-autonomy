@@ -57,6 +57,12 @@ TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
   EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
 }
 
+TEST(Simulation, StartsFromTheSharedDefaultCovariance) {
+  // The firmware, ROS node and benchmark use defaultStartCov(); it must stay the simulator's.
+  const AgentSim agent(load("nominal"), 1);
+  EXPECT_EQ(agent.navigation().cov(), defaultStartCov());
+}
+
 TEST(Simulation, SameSeedReplaysBitForBit) {
   std::ostringstream a, b, c;
   runScenario(load("gps_glitch"), 42, &a);

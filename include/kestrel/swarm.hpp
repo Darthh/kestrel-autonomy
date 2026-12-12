@@ -11,15 +11,6 @@
 
 namespace kestrel {
 
-// A survey row. It can be flown in either direction.
-struct Lane {
-  Vec3 a = Vec3::Zero();
-  Vec3 b = Vec3::Zero();
-};
-
-// Lawnmower rows of the scenario's survey rectangle, one lane per row.
-std::vector<Lane> surveyLanes(const Scenario& s);
-
 // Consensus-based bundle algorithm (Choi, Brunet & How, 2009), simplified for a broadcast
 // radio. Each agent greedily adds the lane with the best marginal score, inserted at its
 // best place in the flight path; scores are time-discounted (sum of R * lambda^t, which

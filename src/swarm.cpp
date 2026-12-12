@@ -50,18 +50,6 @@ std::string quoted(const std::string& s) {
 
 }  // namespace
 
-std::vector<Lane> surveyLanes(const Scenario& s) {
-  const auto [n0, e0, n1, e1] = s.survey;
-  const int rows = static_cast<int>(std::floor(std::abs(e1 - e0) / s.survey_spacing + 1e-9)) + 1;
-  const double step = e1 >= e0 ? s.survey_spacing : -s.survey_spacing;
-  std::vector<Lane> lanes;
-  for (int r = 0; r < rows; ++r) {
-    const double e = e0 + r * step;
-    lanes.push_back({Vec3(n0, e, -s.altitude), Vec3(n1, e, -s.altitude)});
-  }
-  return lanes;
-}
-
 CbbaAgent::CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle)
     : id_(id), lanes_(std::move(lanes)), speed_(speed), max_bundle_(max_bundle), winner_(lanes_.size(), -1),
       bid_(lanes_.size(), 0.0), done_(lanes_.size(), 0) {}

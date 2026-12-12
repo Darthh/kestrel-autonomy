@@ -54,14 +54,12 @@ class StuckDetector {
  public:
   explicit StuckDetector(int samples = 100) : samples_(samples) {}
   bool update(const Vec3& reading);  // returns true while some axis is stuck
-  bool stuck() const { return stuck_; }
   int stuckAxis() const { return axis_; }  // -1 if none
 
  private:
   int samples_;
   Vec3 last_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
   std::array<int, 3> repeats_{};
-  bool stuck_ = false;
   int axis_ = -1;
 };
 

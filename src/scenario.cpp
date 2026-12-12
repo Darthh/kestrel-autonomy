@@ -121,6 +121,18 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
 
 }  // namespace
 
+std::vector<Lane> surveyLanes(const Scenario& s) {
+  const auto [n0, e0, n1, e1] = s.survey;
+  const int rows = static_cast<int>(std::floor(std::abs(e1 - e0) / s.survey_spacing + 1e-9)) + 1;
+  const double step = e1 >= e0 ? s.survey_spacing : -s.survey_spacing;
+  std::vector<Lane> lanes;
+  for (int r = 0; r < rows; ++r) {
+    const double e = e0 + r * step;
+    lanes.push_back({Vec3(n0, e, -s.altitude), Vec3(n1, e, -s.altitude)});
+  }
+  return lanes;
+}
+
 bool inAny(const std::vector<Window>& windows, double t) { return windowStart(windows, t) >= 0.0; }
 
 double windowStart(const std::vector<Window>& windows, double t) {

@@ -51,9 +51,13 @@ struct Edge {
 // and re-admission. Returns whether the innovation passed its gate.
 bool fuse(NavFilter& filter, const Measurement& m, SensorHealth& health, const char* name, double t,
           std::vector<Event>& events) {
-  const bool passed = health.healthy() ? filter.update(m) : filter.testNis(m) <= nav::gate(static_cast<int>(m.z.size()));
+  // An isolated sensor is only tested, which leaves lastNis() at some other sensor's value.
+  const bool healthy = health.healthy();
+  const bool applied = healthy && filter.update(m);
+  const double nis = healthy ? filter.lastNis() : filter.testNis(m);
+  const bool passed = healthy ? applied : nis <= nav::gate(static_cast<int>(m.z.size()));
   if (health.record(passed)) {
-    events.push_back({t, std::string(name) + (health.healthy() ? "_readmitted" : "_isolated"), "NIS " + fmt(filter.lastNis())});
+    events.push_back({t, std::string(name) + (health.healthy() ? "_readmitted" : "_isolated"), "NIS " + fmt(nis)});
   }
   return passed;
 }

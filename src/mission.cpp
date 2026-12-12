@@ -57,15 +57,12 @@ Mission::Mission(const Scenario& scenario)
       vtol_(scenario.airframe == "vtol" || scenario.airframe == "tailsitter"),
       external_tasks_(scenario.agents > 1 || scenario.mission_type == "track") {
   // Lawnmower rows run north-south at fixed east offsets, alternating direction.
-  const auto [n0, e0, n1, e1] = s_.survey;
   const double z = -s_.altitude;
-  const int rows = static_cast<int>(std::floor(std::abs(e1 - e0) / s_.survey_spacing + 1e-9)) + 1;
-  const double step = e1 >= e0 ? s_.survey_spacing : -s_.survey_spacing;
-  for (int r = 0; r < rows; ++r) {
-    const double e = e0 + r * step;
+  const std::vector<Lane> lanes = surveyLanes(s_);
+  for (std::size_t r = 0; r < lanes.size(); ++r) {
     const bool forward = r % 2 == 0;
-    waypoints_.emplace_back(forward ? n0 : n1, e, z);
-    waypoints_.emplace_back(forward ? n1 : n0, e, z);
+    waypoints_.push_back(forward ? lanes[r].a : lanes[r].b);
+    waypoints_.push_back(forward ? lanes[r].b : lanes[r].a);
   }
   if (external_tasks_) waypoints_.clear();  // a task allocator assigns lanes later
   setWaypoints(waypoints_);
@@ -237,8 +234,9 @@ void Mission::updateFeatures() {
   if (in_.t < next_feature_t_) return;
   next_feature_t_ = std::floor(in_.t) + 1.0;
   const double sigma = horizontalSigma(in_.pos_cov);
-  sigma_history_.push_back(sigma);
-  const double ago = sigma_history_.size() > 10 ? sigma_history_[sigma_history_.size() - 11] : sigma_history_.front();
+  sigma_ring_[sigma_count_++ % sigma_ring_.size()] = sigma;
+  // Ten seconds ago (the oldest slot), or the first sample until ten seconds have passed.
+  const double ago = sigma_ring_[sigma_count_ > 10 ? sigma_count_ % sigma_ring_.size() : 0];
   const double left = waypoints_.empty() ? 0.0 : 1.0 - static_cast<double>(next_wp_) / static_cast<double>(waypoints_.size());
   features_ = {1.0,
                (in_.battery - s_.battery_reserve - returnCost()) / 20.0,

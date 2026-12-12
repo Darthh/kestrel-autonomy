@@ -20,7 +20,7 @@
 
   let M = null, api = null;
   let layers = null, state = null, playing = true, tool = "select", selected = 0;
-  let history = [], trails = [], logItems = [], drag = null, lastPanel = 0, lastFrame = 0, busy = false;
+  let history = [], trails = [], drag = null, lastPanel = 0, lastFrame = 0, busy = false;
   // The demo: the sandbox with a few scripted events, for a first look (button, or #demo in the URL).
   const DEMO = [
     { t: 30, label: "A GPS jammer switches on over the east lanes", run: () => api.zone("gps_jammers", 380, 150, 170) },
@@ -93,7 +93,6 @@
     state = json("kl_state");
     history = state.agents.map(() => []);
     trails = state.agents.map(() => []);
-    logItems = [];
     selected = 0;
     $("#log").textContent = "";
     absorb(state);
@@ -113,7 +112,6 @@
     });
     for (const [t, who, kind, detail] of s.events.slice().sort((a, b) => a[0] - b[0])) {
       if (kind === "behavior" || kind === "waypoint_skipped") continue;
-      logItems.push({ t, who, kind, detail });
       const li = document.createElement("li");
       const tt = document.createElement("span");
       tt.className = "t";

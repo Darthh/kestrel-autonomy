@@ -14,12 +14,7 @@ namespace {
 MatN isotropic(double sigma) { return MatN::Identity() * sigma * sigma; }
 
 // Start-up uncertainty of the simulator's filters.
-MatN realistic() {
-  VecN sd;
-  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15,
-      0.02, 5.0, 5.0;
-  return sd.cwiseAbs2().asDiagonal();
-}
+MatN realistic() { return defaultStartCov(); }
 
 NavState movingState() {
   NavState x;

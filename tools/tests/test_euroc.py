@@ -48,3 +48,9 @@ def test_replay_on_real_imu_is_accurate_and_consistent(tmp_path):
     stereo = rows.get((8.0, "denied", "stereo VO"))
     if stereo is not None:  # real stereo VO, once the cameras have been fetched and processed
         assert stereo["rmse_h"] < 0.4 and stereo["max_h"] < 1.0 and stereo["anees"] < 4.5
+
+
+def test_member_path_refuses_names_that_leave_the_target(tmp_path):
+    assert euroc.member_path(tmp_path, "mav0/cam0/data/1.png") == (tmp_path / "cam0" / "data" / "1.png").resolve()
+    with pytest.raises(ValueError, match="outside"):
+        euroc.member_path(tmp_path, "mav0/cam0/../../../../evil.txt")

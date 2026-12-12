@@ -55,3 +55,10 @@ def test_rules_report_pass_and_fail():
 def test_unknown_expectation_is_an_error():
     with pytest.raises(KeyError, match="expect_typo"):
         rules.evaluate(make_run(expect_typo="1"))
+
+
+def test_swarm_metric_without_samples_fails_instead_of_crashing(monkeypatch):
+    monkeypatch.setattr(metrics, "swarm_metrics", lambda data: {"custody": None})
+    checks = rules.evaluate_swarm({"scenario": "s", "config": {"expect_custody_min": "0.8"}})
+    assert len(checks) == 1 and not checks[0].passed
+    assert "FAIL" in str(checks[0])

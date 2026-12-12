@@ -170,6 +170,14 @@ def stream_members(raw, wanted: set[str], prefixes: tuple[str, ...] = ()):
 CAMERA_PREFIXES = ("mav0/cam0/", "mav0/cam1/")
 
 
+def member_path(target: Path, name: str) -> Path:
+    """Where an archive member goes under target; a name that climbs out of it ("../") is refused."""
+    path = (target / name.removeprefix("mav0/")).resolve()
+    if not path.is_relative_to(target.resolve()):
+        raise ValueError(f"archive member {name!r} points outside {target}")
+    return path
+
+
 def fetch_cameras(sequence: str, out_dir: Path) -> Path:
     """Stream both cameras' images, timestamps and calibration into out_dir/sequence/cam0, cam1."""
     bitstream, folder = ROOMS[sequence[:2]]
@@ -183,7 +191,7 @@ def fetch_cameras(sequence: str, out_dir: Path) -> Path:
     start, count = time.time(), 0
     with outer.open(info) as inner:
         for name, data in stream_members(inner, set(), CAMERA_PREFIXES):
-            path = target / name.removeprefix("mav0/")
+            path = member_path(target, name)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             count += 1

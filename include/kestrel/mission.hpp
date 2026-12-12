@@ -140,7 +140,8 @@ class Mission {
   std::string path_;
   std::vector<Event> events_;
   std::array<double, kContingencyFeatures> features_{};
-  std::vector<double> sigma_history_;  // one per second
+  std::array<double, 11> sigma_ring_{};  // the last 11 seconds of horizontal sigma, one per second
+  std::size_t sigma_count_ = 0;
   double next_feature_t_ = 0.0;
   std::string requested_;  // pending outside return request
 };

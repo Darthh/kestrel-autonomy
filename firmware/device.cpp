@@ -13,13 +13,7 @@ FilterParams deviceParams() {
 
 NavState deviceStart() { return NavState{}; }
 
-MatN deviceStartCov() {
-  VecN sd;
-  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15, 0.02, 5.0, 5.0;
-  MatN P = MatN::Zero();
-  P.diagonal() = sd.cwiseAbs2();
-  return P;
-}
+MatN deviceStartCov() { return defaultStartCov(); }
 
 Device::Device(Emit emit, void* context, int estimate_every)
     : emit_(emit), context_(context), estimate_every_(estimate_every), filter_(deviceParams(), deviceStart(), deviceStartCov()) {}

@@ -20,19 +20,9 @@
 using namespace kestrel;
 using namespace kestrel_ros;
 
-namespace {
-MatN startCov() {
-  VecN sd;
-  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15, 0.02, 5.0, 5.0;
-  MatN P = MatN::Zero();
-  P.diagonal() = sd.cwiseAbs2();
-  return P;
-}
-}  // namespace
-
 class NavNode : public rclcpp::Node {
  public:
-  NavNode() : Node("kestrel_nav"), filter_(makeFilter(declare_parameter("filter", std::string("eskf")), FilterParams{}, NavState{}, startCov())) {
+  NavNode() : Node("kestrel_nav"), filter_(makeFilter(declare_parameter("filter", std::string("eskf")), FilterParams{}, NavState{}, defaultStartCov())) {
     odom_ = create_publisher<nav_msgs::msg::Odometry>(kOdometry, 100);
     imu_ = create_subscription<sensor_msgs::msg::Imu>(kImu, 1000, [this](const sensor_msgs::msg::Imu& m) { onImu(m); });
     fix_ = create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(kPositionFix, 100, [this](const geometry_msgs::msg::PoseWithCovarianceStamped& m) {

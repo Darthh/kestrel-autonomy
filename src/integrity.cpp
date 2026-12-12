@@ -32,17 +32,18 @@ bool SensorHealth::record(bool passed_gate) {
 }
 
 bool StuckDetector::update(const Vec3& reading) {
-  stuck_ = false;
+  bool stuck = false;
+  axis_ = -1;
   for (int i = 0; i < 3; ++i) {
     const auto axis = static_cast<std::size_t>(i);
     repeats_[axis] = reading(i) == last_(i) ? repeats_[axis] + 1 : 0;
-    if (!stuck_ && repeats_[axis] + 1 >= samples_) {  // the same value `samples` readings in a row
-      stuck_ = true;
+    if (!stuck && repeats_[axis] + 1 >= samples_) {  // the same value `samples` readings in a row
+      stuck = true;
       axis_ = i;
     }
   }
   last_ = reading;
-  return stuck_;
+  return stuck;
 }
 
 }  // namespace kestrel

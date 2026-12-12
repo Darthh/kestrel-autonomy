@@ -69,14 +69,6 @@ Result measure(const std::string& filter, const std::string& op, int reps, F&& b
   return {filter, op, us, allocations};
 }
 
-MatN startCov() {
-  VecN sd;
-  sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05, 0.0035, 0.0035, 0.0035, 0.15, 0.15, 0.15, 0.02, 5.0, 5.0;
-  MatN P = MatN::Zero();
-  P.diagonal() = sd.cwiseAbs2();
-  return P;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -86,7 +78,7 @@ int main(int argc, char** argv) {
     NavState x0;
     x0.p = Vec3(0, 0, -40);
     x0.v = Vec3(8, 2, 0);
-    auto f = makeFilter(kind, FilterParams{}, x0, startCov());
+    auto f = makeFilter(kind, FilterParams{}, x0, defaultStartCov());
     Rng rng(1);
     const Vec3 accel(0.2, -0.1, -9.8), gyro(0.01, -0.02, 0.05);
     const int reps = std::string(kind) == "ukf" ? 2000 : 20000;

@@ -77,7 +77,7 @@ Reference forms:
 | SW-2 | Malformed configuration is rejected with an error, never undefined behavior. | `cpp:Config.*`, `cpp:Scenario.*`, `py:test_scenarios.py::test_simulator_rejects_unknown_scenario_keys`, `ci:fuzz` |
 | SW-3 | The filter's per-sample loop makes no heap allocation. | `ci:build-test` |
 | SW-4 | The code is free of memory errors and undefined behavior under test, and builds on Linux, macOS and Windows. | `ci:sanitizers`, `ci:matrix`, `ci:clang-tidy` |
-| SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
+| SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `cpp:Simulation.StartsFromTheSharedDefaultCovariance`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_device_ignores_frames_with_insane_values`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
 | SW-6 | Runs export to MCAP for Foxglove with every telemetry column. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through` |
 | SW-7 | The stack closes the loop over ROS 2 topics, and the PX4 bridge builds against px4_msgs. | `ci:sil`, `ci:px4-bridge` |
 | SW-9 | Kestrel's PX4 bridge flies with PX4's SIH simulator: its estimate agrees with PX4's own through takeoff and hover, and PX4's EKF2 fuses its velocity as external vision without a navigation failure. | `ci:sitl` |

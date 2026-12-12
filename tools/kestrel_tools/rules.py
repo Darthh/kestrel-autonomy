@@ -118,7 +118,8 @@ def evaluate_swarm(data: dict) -> list[Check]:
             raise KeyError(f"{data['scenario']}.cfg: unknown swarm expectation '{key}'")
         label, metric, kind = SWARM_RULES[rule]
         actual = m[metric]
-        passed = actual <= float(raw) if kind == "max" else actual >= float(raw)
+        # A metric with no samples (None) fails its check instead of crashing the comparison.
+        passed = actual is not None and (actual <= float(raw) if kind == "max" else actual >= float(raw))
         checks.append(Check(rule, label, bool(passed), actual, ("<= " if kind == "max" else ">= ") + raw))
     return checks
 

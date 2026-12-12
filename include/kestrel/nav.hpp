@@ -65,6 +65,10 @@ struct Measurement {
 // Earth's field direction in NED (unit vector), at a mid-latitude 60 degree inclination.
 Vec3 magneticFieldNed();
 
+// Start-up covariance for the default sensor models: the simulator's start uncertainty with
+// its default SensorSpec, and where the firmware, the ROS node and the benchmark start.
+MatN defaultStartCov();
+
 Measurement gpsMeasurement(const Vec3& position, double sigma_h, double sigma_v);
 Measurement baroMeasurement(double altitude, double sigma);
 Measurement magMeasurement(double yaw, double sigma);
