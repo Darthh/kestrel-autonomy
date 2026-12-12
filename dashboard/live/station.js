@@ -509,7 +509,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
       "  ·  " +
       (plan.fleet.length
         ? plan.fleet.map((id) => aircraftNames[id]).join(" / ")
-        : plan.count + " × " + aircraftNames[plan.profile]) +
+        : plan.count + " × " + [model(plan).maker, aircraftNames[plan.profile]].filter(Boolean).join(" ")) +
       "  ·  Seed " +
       plan.seed;
     $("datum-note").textContent =
@@ -1381,25 +1381,18 @@ try {
   const params = new URLSearchParams(location.search),
     site = params.get("site"),
     chosen = models.find((x) => x.id === params.get("aircraft"));
-  let plan = template(
-      site || chosen ? "sandbox" : "wildfire",
-      presets,
-      chosen,
-      Object.hasOwn(sites, site) ? site : undefined
-    ),
-    at = 48,
-    autoplay = true;
-  let spec = null;
-  if (location.hash.startsWith("#plan=")) {
-    try {
-      const data = JSON.parse(decodeURIComponent(location.hash.slice(6)));
-      spec = replaySpec(data);
-      plan = spec.plan;
-      at = spec.t;
-      autoplay = false;
-    } catch {
-      toast("Invalid shared plan. Opening the default exercise.");
+  function openLocation() {
+    if (location.hash.startsWith("#plan=")) {
+      try {
+        const spec = replaySpec(JSON.parse(decodeURIComponent(location.hash.slice(6))));
+        return start(spec.plan, spec.t, false, spec);
+      } catch (e) {
+        if (rec) throw e;
+        toast("Invalid shared plan. Opening the default exercise.");
+      }
     }
+    const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site) ? site : undefined);
+    return start(plan, 48, true);
   }
   loadModels(() => {
     if (rec) render();
@@ -1407,7 +1400,17 @@ try {
     each("#modelShelf button", (b) => previewModel(b.querySelector("canvas"), b.dataset.model, 2.3, 0.47));
     $("plane")?.onchange?.();
   }).catch((e) => console.warn(e.message));
-  await start(plan, at, autoplay, spec);
+  // Pasting a shared plan into this same tab can change only the URL fragment.
+  window.addEventListener("hashchange", (event) => {
+    if (
+      location.hash.startsWith("#plan=") ||
+      (!location.hash && new URL(event.oldURL).hash.startsWith("#plan="))
+    ) {
+      modal.close();
+      invoke(openLocation);
+    }
+  });
+  await openLocation();
   requestAnimationFrame(tick);
 } catch (e) {
   $("station-error").textContent = e.message;

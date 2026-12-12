@@ -38,7 +38,8 @@ export const missions = {
     "Shoreline survey",
     "mission-bay",
     "Complete seven shoreline transects and return to base.",
-    [100, -300, 600, 300]
+    [150, -450, 900, 450],
+    { spacing: 150, profile: "vbat" }
   ),
   sea_search: mission(
     "Maritime rescue",
@@ -115,7 +116,7 @@ export const missions = {
     "san-elijo",
     "Inspect hover, transition and wing flight.",
     null,
-    { source: "tailsitter_survey", count: 1 }
+    { source: "tailsitter_survey", count: 1, profile: "vbat" }
   ),
 };
 export const version = 1;
@@ -137,7 +138,7 @@ export function template(id, presets, model, site) {
   return {
     id,
     site: site || m.site,
-    profile: model?.id || (id === "tailsitter_survey" ? "vbat" : m.ship ? "mq8c" : "bolt"),
+    profile: model?.id || m.profile || (m.ship ? "mq8c" : "bolt"),
     fleet: [],
     preset: !!custom,
     count: m.count || 3,

@@ -4,15 +4,21 @@
 
 Kestrel runs a seeded civilian research simulation in your browser. The aircraft, telemetry, weather and incidents are simulated. The local survey maps use aerial imagery and elevation data.
 
+## Start at Mission Bay
+
+The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the seven survey legs is 750 m long. Adjacent legs are 150 m apart, spanning 900 m across the survey. The planned legs total 5.25 km across the fleet. The recorder also counts travel to the survey, turns and returns to base, so recorded distances vary.
+
+**Plan → Review preflight** shows the route dimensions. The optional **Load survey preset** button replaces the shoreline route with a separate aircraft example. Shared links and saved plans retain their own geometry.
+
+![Mission Bay shoreline survey with three V-BATs](assets/live-ground-station.png)
+
 ## Follow a handoff
 
-1. **Wildfire Watch** opens 48 seconds into a three-aircraft survey at Lake Cuyamaca. Use **Restart** to see the launch. Keep the default seed and settings for this walkthrough.
+1. Choose **Menu → Guided demo → Start guided simulation**. **Wildfire Watch** opens 50 seconds into a three-aircraft survey at Lake Cuyamaca. Use **Restart** to see the launch. Keep the default seed and settings for this walkthrough.
 2. At 55 seconds KST-02 stops reporting. Select the alert. Check the timestamp of its last report, then select a remaining aircraft and open **Behavior tree** to inspect its current activity. **Operator** shows estimates. The truth view is for evaluating simulation errors.
 3. Open **Fleet** and watch two unfinished lanes change hands. Bookmark the handoff with **B**. Use **Run to end** to finish the exercise.
 4. Open **Debrief**. The two remaining aircraft complete all seven lanes, yet some ground stays unobserved. Lane completion counts finished assignments. Coverage counts sample points in the estimated camera footprint on a 32 × 24 grid. Turn on **Coverage** to find the gaps.
 5. Choose **View report → Print or save PDF** for an instructor summary. The report follows the current playback time.
-
-![Wildfire Watch in the Command view](assets/live-ground-station.png)
 
 ## Build a different exercise
 

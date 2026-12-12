@@ -216,6 +216,12 @@ export function checklist(p, model, site) {
             [...new Set((p.fleet.length ? p.fleet : [p.profile]).map((id) => proxy[id]))].join(" / "),
       ],
       ["Survey bounds (north, east)", [s, w].join(", ") + " to " + [n, e].join(", ") + " m"],
+      ...(est.lanes
+        ? [
+            ["Survey legs", est.lanes + " × " + (n - s) + " m · " + p.spacing + " m apart"],
+            ["Total on survey legs", ((est.lanes * (n - s)) / 1000).toFixed(2) + " km"],
+          ]
+        : []),
       ["Reference", p.alt + " m above the base"],
       ["Observation", Math.round(est.swath) + " m nominal footprint"],
       ["Navigation", p.filter.toUpperCase() + " / GPS, visual, inertial"],

@@ -266,7 +266,9 @@ Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The hi
 
 ## Live ground station
 
-[Kestrel Command](https://darthh.github.io/kestrel-autonomy/live/) opens **Wildfire Watch** at Lake Cuyamaca. Seven simulated seconds later, KST-02 stops reporting. Select its critical alert to inspect the last valid report. In **Fleet**, watch the other aircraft reclaim the two unfinished lanes. Run to the end, then compare lane completion with observed area in **Debrief**.
+[Kestrel Command](https://darthh.github.io/kestrel-autonomy/live/) opens **Shoreline survey** at Mission Bay. Three simulated Shield AI V-BATs share seven 750 m survey legs spaced 150 m apart. Open **Plan → Review preflight** to check the route or **View → Flight review** to follow an aircraft in 3D.
+
+For a guided handoff, choose **Menu → Guided demo**. In **Wildfire Watch**, KST-02 stops reporting at 55 seconds. Inspect its last valid report and watch the other aircraft reclaim the two unfinished lanes in **Fleet**. Run to the end, then compare lane completion with observed area in **Debrief**.
 
 ![Kestrel Command showing the aircraft list, survey map and selected aircraft](docs/assets/live-ground-station.png)
 

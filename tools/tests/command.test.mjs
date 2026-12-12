@@ -36,6 +36,27 @@ const presets = Object.fromEntries(
 );
 const plan = template("wildfire", presets);
 const site = { ground: (n, e) => 100 + n / 10 + e / 5, baseHeight: 100 };
+test("Mission Bay starts with three V-BATs and seven longer, wider-spaced legs", () => {
+  const p = template("sandbox", presets);
+  assert.equal(p.site, "mission-bay");
+  assert.equal(p.profile, "vbat");
+  assert.equal(p.count, 3);
+  assert.equal(p.preset, false);
+  assert.deepEqual(p.area, [150, -450, 900, 450]);
+  assert.equal(p.spacing, 150);
+  assert.equal(estimate(p).lanes, 7);
+  assert.match(config(p, presets, aircraft, site), /airframe = tailsitter\n/);
+  const old = { ...p, area: [100, -300, 600, 300], spacing: 100 };
+  assert.deepEqual(replaySpec({ version, plan: old }).plan, old);
+  const linked = template(
+    "sandbox",
+    presets,
+    aircraft.find((a) => a.id === "mq8c"),
+    "hodges"
+  );
+  assert.equal(linked.site, "hodges");
+  assert.equal(linked.profile, "mq8c");
+});
 const state = (t, n, link = 1) => ({
   t,
   events: [],
@@ -171,7 +192,7 @@ test(
       const layers = engine.start(config(p, presets, aircraft, site), p.seed);
       assert.equal(layers.agents, p.count);
       assert.equal(engine.state().agents[0].gyro.length, 3);
-      if (!["wildfire", "sea_search"].includes(id)) continue;
+      if (!["sandbox", "wildfire", "sea_search"].includes(id)) continue;
       const rec = new Recorder(p, layers, site);
       rec.push(engine.state());
       while (!rec.frames.at(-1).finished && rec.frames.length < 2400) {
@@ -180,7 +201,14 @@ test(
       }
       const data = summary(rec);
       assert.ok(data.finished);
-      if (id === "wildfire") {
+      if (id === "sandbox") {
+        assert.deepEqual(
+          layers.lanes,
+          Array.from({ length: 7 }, (_, i) => [150, -450 + 150 * i, 900, -450 + 150 * i])
+        );
+        assert.equal(data.done, 7);
+        assert.equal(data.completed, 3);
+      } else if (id === "wildfire") {
         assert.equal(data.reassignments, 2);
         assert.equal(data.done, 7);
         assert.ok(rec.frames[116].reports[1].lost);
