@@ -273,7 +273,7 @@ For a guided handoff, choose **Menu → Guided demo**. In **Wildfire Watch**, KS
 ![Kestrel Command showing the aircraft list, survey map and selected aircraft](docs/assets/live-ground-station.png)
 
 - **Plan** offers 13 exercises across seven [survey landscapes](dashboard/live/assets/atlas/README.md). Draw the survey and priority boxes, choose a fleet, review expected coverage, and launch a seeded simulation. The optional elevation grid feeds sampled terrain into the simulator.
-- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens nine unarmed [Blender models](design/Kestrel-Fleet.blend) with orbit controls and GLB downloads.
+- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens ten unarmed [Blender models](design/Kestrel-Fleet.blend) with orbit controls and GLB downloads. [Preview Shield AI X-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) and choose **Use in plan** to try it in the simulator.
 - **Replay** synchronizes reports, camera views, bookmarks and events. Save a simulation link or download the run, telemetry and scenario. **Debrief** includes an instructor summary and printable PDF report.
 - **Studio** runs paired experiments in a separate WebAssembly worker. Compare changes across matching seeds, review event timing, and inspect [recorded-data results](docs/results/validation.json) from two EuRoC rooms.
 

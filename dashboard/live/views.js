@@ -174,6 +174,25 @@ export function preview(p, model) {
     return '<p class="danger">' + esc(e.message) + "</p>";
   }
 }
+// Published cruise is display metadata. Plan estimates use the generic simulator.
+export function aircraftReference(model) {
+  const spec = model?.published;
+  if (!Number.isFinite(spec?.cruise_mach)) return "";
+  return (
+    '<div class="aircraft-reference"><div class="row"><strong>Mach ' +
+    spec.cruise_mach.toFixed(2) +
+    "</strong><span>Published cruise speed</span>" +
+    '<a href="' +
+    esc(spec.sources[0]) +
+    '" target="_blank" rel="noopener">Shield AI specifications ↗</a>' +
+    '<a href="' +
+    esc(spec.sources[1]) +
+    '" target="_blank" rel="noopener">Design overview ↗</a>' +
+    '</div><p class="muted">' +
+    esc(model.assumed) +
+    "</p></div>"
+  );
+}
 export function checklist(p, model, site) {
   validate(p);
   const est = estimate(p, model),
@@ -246,7 +265,7 @@ export function checklist(p, model, site) {
       ["Goal", goal + " and recover"],
     ]) +
     '<p class="muted">Duration is a distance and speed estimate. Weather changes simulated wind, visual coverage and rescue detection. All performance curves are illustrative.</p>' +
-    (p.preset && model?.published
+    (p.preset && model?.lines.length && model.published
       ? "<p>" +
         esc(model.summary) +
         " Assumptions include " +
@@ -256,7 +275,7 @@ export function checklist(p, model, site) {
           .map((u, i) => '<a href="' + esc(u) + '" target="_blank" rel="noopener">Source ' + (i + 1) + "</a>")
           .join(" ") +
         "</p>"
-      : "") +
+      : aircraftReference(model)) +
     brief.map((t) => '<p class="amber">' + t + "</p>").join("") +
     '<div class="row">' +
     btn("launch", "Launch simulation", true) +

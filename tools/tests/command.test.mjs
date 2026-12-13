@@ -13,7 +13,7 @@ import {
   version,
 } from "../../dashboard/live/missions.mjs";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
-import { decode, models, pose } from "../../dashboard/live/airframes.mjs";
+import { decode, models, pose, staticFrame } from "../../dashboard/live/airframes.mjs";
 
 const base = new URL("../../", import.meta.url);
 const file = (path) => readFileSync(new URL(path, base), "utf8");
@@ -57,6 +57,19 @@ test("Mission Bay starts with three V-BATs and seven longer, wider-spaced legs",
   assert.equal(linked.site, "hodges");
   assert.equal(linked.profile, "mq8c");
 });
+test("X-BAT keeps the published cruise figure separate from the generic simulation", () => {
+  const xbat = aircraft.find((a) => a.id === "xbat");
+  const p = template("sandbox", presets, xbat);
+  assert.equal(p.profile, "xbat");
+  assert.equal(p.preset, false);
+  assert.equal(xbat.published.cruise_mach, 0.8);
+  assert.equal(xbat.published.sources[0], "https://shield.ai/x-bat/");
+  assert.equal(
+    config(p, presets, aircraft, site),
+    config(template("sandbox", presets), presets, aircraft, site)
+  );
+  assert.equal(replaySpec({ version, plan: p }).plan.profile, "xbat");
+});
 const state = (t, n, link = 1) => ({
   t,
   events: [],
@@ -93,7 +106,7 @@ test("Templates produce bounded configurations and preserve skin-independent set
     aircraft.map((m) => m.id),
     Object.keys(models)
   );
-  assert.equal(aircraft.length, 9);
+  assert.equal(aircraft.length, 10);
   assert.throws(() => validate({ ...plan, profile: "scenario" }));
   assert.throws(() => validate({ ...plan, fleet: ["mq9", "mq8b"] }));
   assert.match(
@@ -160,9 +173,22 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
     const parts = decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     assert.equal(
       parts.length,
-      { vbat: 2, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3 }[id]
+      { vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3 }[id]
     );
     assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);
+    if (parts.length === 1) {
+      const { vertices } = parts[0];
+      for (const project of [(x, y, z) => [z, x], (x, y) => [-x, y]]) {
+        const aspect = 1120 / 660;
+        const { offset, scale } = staticFrame(vertices, project, aspect);
+        let edge = 0;
+        for (let i = 0; i < vertices.length; i += 10) {
+          const [u, v] = project(vertices[i], vertices[i + 1], vertices[i + 2]);
+          edge = Math.max(edge, Math.abs(u + offset[0]), aspect * Math.abs(v + offset[1]));
+        }
+        assert.ok(Math.abs(edge * scale - 0.86) < 1e-6, id + " should fit inside its preview");
+      }
+    }
     for (const part of parts) {
       assert.ok(part.vertices.every(Number.isFinite));
       assert.ok(part.indices.every((x) => x < part.vertices.length / 10));

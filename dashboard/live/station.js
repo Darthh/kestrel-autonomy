@@ -13,7 +13,7 @@ import {
   weather,
 } from "./missions.mjs";
 import { setupViews, setView, renderView } from "./layouts.js";
-import { loadModels, models as aircraftNames, previewModel } from "./airframes.mjs";
+import { hasRotors, loadModels, models as aircraftNames, previewAngles, previewModel } from "./airframes.mjs";
 import { Recorder, Engine, Coverage, summary } from "./recorder.mjs";
 import {
   esc,
@@ -23,6 +23,7 @@ import {
   stats,
   table,
   choose,
+  aircraftReference,
   form,
   preview,
   checklist,
@@ -552,13 +553,22 @@ const actions = {
       true
     );
   },
-  models: () => {
+  models: (initial) => {
     show(
       "Aircraft hangar",
-      '<div class="stack"><div class="spread">' +
-        choose("plane", "Aircraft", aircraftNames, draft?.profile || current().reports[selected].model) +
-        '<a id="downloadModel" download>Download GLB</a></div><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
-        '<div id="modelShelf">' +
+      '<div class="hangar"><div class="hangar-head">' +
+        choose(
+          "plane",
+          "Aircraft",
+          aircraftNames,
+          initial || draft?.profile || current().reports[selected].model
+        ) +
+        '<div class="segmented" role="group" aria-label="Model view">' +
+        '<button data-angle="studio">Studio</button><button data-angle="top">Top</button><button data-angle="side">Side</button></div>' +
+        '<a id="downloadModel" download>Download GLB</a></div>' +
+        '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
+        '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label></div></div>' +
+        '<div id="modelShelf" role="group" aria-label="Aircraft models">' +
         Object.entries(aircraftNames)
           .map(
             ([id, name]) =>
@@ -569,40 +579,46 @@ const actions = {
               "</b></button>"
           )
           .join("") +
-        "</div>" +
-        '<div class="spread"><p class="muted">Drag or use arrow keys to orbit the model.</p><label><input id="spinRotor" type="checkbox"> Animate propellers</label></div>' +
-        "<p>Unarmed visual models for simulation. Proportions and materials are illustrative.</p>" +
+        '</div><div id="modelInfo" aria-live="polite"></div>' +
+        '<div class="hangar-actions">' +
         btn("choosePlane", "Use in plan", true) +
-        "</div>"
+        "<small>Unarmed visual models for simulation.</small></div></div>"
     );
     const canvas = $("modelViewer"),
-      plane = $("plane");
+      plane = $("plane"),
+      spin = $("spinRotor");
     each("#modelShelf button", (b) => {
-      previewModel(b.querySelector("canvas"), b.dataset.model, 2.3, 0.47);
+      previewModel(b.querySelector("canvas"), b.dataset.model);
       b.onclick = () => {
         plane.value = b.dataset.model;
-        refresh();
+        plane.onchange();
       };
     });
-    let yaw = 2.54,
-      pitch = 0.53,
+    let yaw,
+      pitch,
+      shown,
+      animation,
       drag = false;
     const draw = () => {
+      cancelAnimationFrame(animation);
       if (!canvas.isConnected || !modal.open) return;
-      $("downloadModel").href = "assets/aircraft/" + plane.value + ".glb";
-      each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === plane.value));
-      const moving = $("spinRotor").checked;
-      if (!previewModel(canvas, plane.value, yaw, pitch, moving ? performance.now() / 1000 : 0)) {
+      if (!previewModel(canvas, plane.value, yaw, pitch, spin.checked ? performance.now() / 1000 : 0)) {
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = "#fff";
         ctx.font = "26px Barlow";
         ctx.fillText("3D preview needs WebGL and the model file.", 90, 310);
       }
-      if (moving) requestAnimationFrame(draw);
+      if (spin.checked) animation = requestAnimationFrame(draw);
     };
-    const refresh = () => {
-      if (!$("spinRotor").checked) draw();
+    const setAngle = (name) => {
+      each("[data-angle]", (b) => b.setAttribute("aria-pressed", b.dataset.angle === name));
+      if (name) {
+        const views = { studio: previewAngles(plane.value), top: [0, Math.PI / 2], side: [Math.PI / 2, 0] };
+        [yaw, pitch] = views[name];
+      }
+      draw();
     };
+    each("[data-angle]", (b) => (b.onclick = () => setAngle(b.dataset.angle)));
     canvas.onpointerdown = (e) => {
       canvas.setPointerCapture(e.pointerId);
       drag = true;
@@ -612,7 +628,7 @@ const actions = {
       if (drag) {
         yaw += e.movementX * 0.012;
         pitch += e.movementY * 0.012;
-        refresh();
+        setAngle(null);
       }
     };
     canvas.onkeydown = (e) => {
@@ -621,12 +637,26 @@ const actions = {
         e.preventDefault();
         yaw += dir[0] * 0.18;
         pitch += dir[1] * 0.18;
-        refresh();
+        setAngle(null);
       }
     };
-    $("spinRotor").onchange = draw;
-    plane.onchange = refresh;
-    draw();
+    spin.onchange = draw;
+    plane.onchange = () => {
+      const id = plane.value;
+      spin.parentElement.hidden = !hasRotors(id);
+      if (spin.parentElement.hidden) spin.checked = false;
+      if (shown === id) return draw();
+      shown = id;
+      $("downloadModel").href = "assets/aircraft/" + id + ".glb";
+      each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
+      const entry = models.find((m) => m.id === id);
+      const title = [entry.maker, entry.name].filter(Boolean).join(" ");
+      canvas.setAttribute("aria-label", title + " · interactive 3D model");
+      $("modelInfo").innerHTML =
+        "<h3>" + esc(title) + "</h3><p>" + esc(entry.summary) + "</p>" + aircraftReference(entry);
+      setAngle("studio");
+    };
+    plane.onchange();
   },
   choosePlane: () => {
     const id = $("plane").value;
@@ -1394,11 +1424,12 @@ try {
     const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site) ? site : undefined);
     return start(plan, 48, true);
   }
-  loadModels(() => {
+  loadModels((id) => {
     if (rec) render();
-    if ($("plannedModel") && draft) previewModel($("plannedModel"), draft.profile);
-    each("#modelShelf button", (b) => previewModel(b.querySelector("canvas"), b.dataset.model, 2.3, 0.47));
-    $("plane")?.onchange?.();
+    if ($("plannedModel") && draft?.profile === id) previewModel($("plannedModel"), id);
+    const thumbnail = document.querySelector('#modelShelf [data-model="' + id + '"] canvas');
+    if (thumbnail) previewModel(thumbnail, id);
+    if ($("plane")?.value === id) $("plane").onchange();
   }).catch((e) => console.warn(e.message));
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
@@ -1412,6 +1443,8 @@ try {
   });
   await openLocation();
   requestAnimationFrame(tick);
+  const exhibit = params.get("hangar");
+  if (Object.hasOwn(aircraftNames, exhibit) && !location.hash) actions.models(exhibit);
 } catch (e) {
   $("station-error").textContent = e.message;
   $("station-error").hidden = false;

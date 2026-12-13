@@ -20,7 +20,7 @@ self.addEventListener("message", (e) => {
     "terrain.js",
     "profile.js",
     "airframes.mjs",
-    ...["vbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c"].map(
+    ...["vbat", "xbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c"].map(
       (x) => "assets/aircraft/" + x + ".glb"
     ),
     "scene.js",

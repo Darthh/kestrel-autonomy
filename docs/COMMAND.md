@@ -32,17 +32,23 @@ The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the 
 
 ## Inspect the aircraft
 
-**Menu → Aircraft hangar** opens the model gallery. Select a thumbnail, drag or use the arrow keys to orbit, and choose **Use in plan**. **Download GLB** saves the selected model.
+Open **Menu → Aircraft hangar** and select an aircraft from the gallery or the dropdown. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. **Download GLB** saves the selected model. **Use in plan** applies it to the current draft.
 
-![Nine aircraft in the hangar with Bolt selected](assets/aircraft-hangar.png)
+![Kestrel aircraft hangar showing the graphite X-BAT and all ten aircraft](assets/aircraft-hangar.png)
 
-The nine unarmed models are visual approximations in normalized display units. V-BAT uses the tail-sitter simulation. Ghost-X and Bolt use generic rotor dynamics. MQ-9 Reaper, MQ-1B Predator, RQ-4B Global Hawk and RQ-7B Shadow use a generic VTOL wing approximation. MQ-8B and MQ-8C Fire Scout use a generic rotor approximation. A display model does not establish real performance, aerodynamic fidelity or endurance.
+[Open X-BAT in the hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) to inspect the graphite model. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference. The simulator keeps its generic tail-sitter speed and energy settings. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
 
-The [editable Blender scene](../design/Kestrel-Fleet.blend) contains the whole fleet. To regenerate that file and all [nine web models](../dashboard/live/assets/aircraft/) from the [generator](../tools/aircraft_models.py), run the following from the repository root. Back up hand edits first.
+All ten models are unarmed visual approximations in normalized display units. V-BAT and X-BAT use the tail-sitter simulation. Ghost-X, Bolt and both Fire Scout variants use generic rotor dynamics. MQ-9 Reaper, MQ-1B Predator, RQ-4B Global Hawk and RQ-7B Shadow use a generic VTOL wing approximation.
+
+### Edit the models in Blender
+
+Open [X-BAT.blend](../design/X-BAT.blend) and press **F12** for the [studio render](assets/xbat-studio.png). The [fleet scene](../design/Kestrel-Fleet.blend) contains all ten aircraft. To regenerate both files and the [web models](../dashboard/live/assets/aircraft/), back up hand edits and run this command from the repository root.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py
 ```
+
+Append `-- --xbat-only` to rebuild just the standalone scene and [X-BAT GLB](../dashboard/live/assets/aircraft/xbat.glb) after editing the [X-BAT generator](../tools/xbat_model.py).
 
 ## Review a recording
 

@@ -2,6 +2,7 @@
 // The only moving nodes are rotors with a translated pivot and a known shaft axis.
 export const models = {
   vbat: "V-BAT",
+  xbat: "X-BAT",
   ghostx: "Ghost-X",
   bolt: "Bolt",
   mq9: "MQ-9 Reaper",
@@ -13,6 +14,7 @@ export const models = {
 };
 export const proxy = {
   vbat: "tailsitter",
+  xbat: "tailsitter",
   bolt: "multirotor",
   ghostx: "multirotor",
   mq9: "vtol",
@@ -24,6 +26,7 @@ export const proxy = {
 };
 const spans = {
   vbat: 3.25,
+  xbat: 3.67,
   bolt: 1.64,
   ghostx: 2.35,
   mq9: 3.9,
@@ -155,11 +158,14 @@ function renderer() {
     gl.bufferData(target, data, gl.STATIC_DRAW);
     return storage;
   };
-  const batches = new Map();
+  const batches = new Map(),
+    staticMeshes = new Map();
   function upload(name, buffer) {
+    const parts = decode(buffer);
+    if (parts.length === 1) staticMeshes.set(name, parts[0].vertices);
     batches.set(
       name,
-      decode(buffer).map(({ vertices, indices, ...part }) => ({
+      parts.map(({ vertices, indices, ...part }) => ({
         ...part,
         vertex: load(gl.ARRAY_BUFFER, vertices),
         index: load(gl.ELEMENT_ARRAY_BUFFER, indices),
@@ -200,7 +206,7 @@ function renderer() {
     ctx.drawImage(canvas, 0, 0);
     return true;
   }
-  return { upload, draw };
+  return { upload, draw, staticMeshes, hasRotors: (id) => batches.has(id) && !staticMeshes.has(id) };
 }
 let gpu;
 export async function loadModels(onchange) {
@@ -210,11 +216,43 @@ export async function loadModels(onchange) {
       const r = await fetch("assets/aircraft/" + id + ".glb");
       if (!r.ok) throw Error("Unavailable aircraft model " + id);
       gpu.upload(id, await r.arrayBuffer());
-      onchange();
+      onchange(id);
     })
   );
 }
-export function previewModel(canvas, id, yaw = 2.51, pitch = 0.55, t = 0) {
+// A swept wing can sit well off centre in an oblique view. Fit the projected
+// outline, leaving the original fixed framing on aircraft with moving parts.
+export function staticFrame(vertices, basis, aspect) {
+  const axes = [basis(1, 0, 0), basis(0, 1, 0), basis(0, 0, 1)];
+  let left = Infinity,
+    right = -Infinity,
+    bottom = Infinity,
+    top = -Infinity;
+  for (let i = 0; i < vertices.length; i += 10) {
+    const x = vertices[i],
+      y = vertices[i + 1],
+      z = vertices[i + 2];
+    const u = axes[0][0] * x + axes[1][0] * y + axes[2][0] * z;
+    const v = axes[0][1] * x + axes[1][1] * y + axes[2][1] * z;
+    left = Math.min(left, u);
+    right = Math.max(right, u);
+    bottom = Math.min(bottom, v);
+    top = Math.max(top, v);
+  }
+  return {
+    offset: [-(left + right) / 2, -(bottom + top) / 2, 0],
+    scale: 1.72 / Math.max(right - left, aspect * (top - bottom)),
+  };
+}
+
+export function hasRotors(id) {
+  return gpu?.hasRotors(id) ?? false;
+}
+
+export const previewAngles = (id) => (id === "xbat" ? [-0.405, 0.98] : [2.51, 0.55]);
+
+export function previewModel(canvas, id, yaw, pitch, t = 0) {
+  if (yaw === undefined) [yaw, pitch] = previewAngles(id);
   const sn = Math.sin(yaw),
     cs = Math.cos(yaw),
     sp = Math.sin(pitch),
@@ -227,8 +265,11 @@ export function previewModel(canvas, id, yaw = 2.51, pitch = 0.55, t = 0) {
   const ctx = canvas.getContext("2d"),
     { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
-  const scale = Math.min(1.82, (2.68 * h) / w) / spans[id];
-  return gpu?.draw(ctx, id, basis, [0, 0, 0], scale, t, false, w, h, false);
+  const fixed = gpu?.staticMeshes.get(id);
+  const { offset, scale } = fixed
+    ? staticFrame(fixed, basis, w / h)
+    : { offset: [0, 0, 0], scale: Math.min(1.82, (2.68 * h) / w) / spans[id] };
+  return gpu?.draw(ctx, id, basis, offset, scale, t, false, w, h, false);
 }
 export function pose([q, r, s, f], x, up, y) {
   const z = -up;

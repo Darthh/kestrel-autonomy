@@ -1,5 +1,5 @@
 {
-  "note": "All nine aircraft are unarmed visual approximations. Illustrative curves for the optional V-BAT, Ghost-X and Bolt presets use the low end of the listed duration at nominal cruise. Other profiles use generic simulation dynamics and energy.",
+  "note": "All aircraft are unarmed visual approximations. Illustrative curves for the optional V-BAT, Ghost-X and Bolt presets use the low end of the listed duration at nominal cruise. Other profiles use generic simulation dynamics and energy.",
   "models": [
     {
       "id": "vbat",
@@ -37,6 +37,21 @@
         "battery_drain_speed2 = 0.00001",
         "battery_drain_wing = 0.002315"
       ]
+    },
+    {
+      "id": "xbat",
+      "name": "X-BAT",
+      "maker": "Shield AI",
+      "summary": "Shield AI designed this uncrewed jet for vertical takeoff and landing, with Hivemind software as its autonomous pilot.",
+      "published": {
+        "cruise_mach": 0.8,
+        "sources": [
+          "https://shield.ai/x-bat/",
+          "https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/"
+        ]
+      },
+      "assumed": "Kestrel uses its generic tail-sitter simulation. The published speed is for reference only.",
+      "lines": []
     },
     {
       "id": "ghostx",
