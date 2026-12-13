@@ -70,3 +70,17 @@ TEST(BehaviorTree, FallbackPreemptsThenRestartsLowerPriorityWork) {
   EXPECT_EQ(activePath(*root), "Root > Mission > Work");
   EXPECT_EQ(work.entries, 2);  // restarted from scratch, not resumed
 }
+
+TEST(BehaviorTree, DescribeListsEveryNodeWithItsKindAndStatus) {
+  Counter a, b;
+  auto root = composite<Fallback>("Root", std::make_unique<Condition>("Never", [] { return false; }),
+                                  composite<Sequence>("Work", timed("A", 1, a), timed("B", 3, b)));
+  root->tick();  // Never fails, A succeeds, B runs
+  EXPECT_EQ(describe(*root),
+            "{\"name\":\"Root\",\"kind\":\"fallback\",\"status\":\"running\",\"children\":["
+            "{\"name\":\"Never\",\"kind\":\"condition\",\"status\":\"failure\"},"
+            "{\"name\":\"Work\",\"kind\":\"sequence\",\"status\":\"running\",\"children\":["
+            "{\"name\":\"A\",\"kind\":\"action\",\"status\":\"success\"},"
+            "{\"name\":\"B\",\"kind\":\"action\",\"status\":\"running\"}]}]}");
+  EXPECT_EQ(activePath(*root), "Root > Work > B");
+}

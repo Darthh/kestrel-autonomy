@@ -60,6 +60,38 @@ jobs:
         with:
           path: site
 
+  regression:
+    name: Regression report against the base branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build this branch and the base branch
+        run: |
+          for dir in . base; do
+            cmake -S $dir -B $dir/build-regression -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
+            cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm --parallel
+          done
+
+      - name: Fly every scenario with both builds (5 seeds) and compare
+        run: |
+          PYTHONPATH=tools python -m kestrel_tools.compare run --sim base/build-regression/kestrel_sim --seeds 5 --out base.json
+          PYTHONPATH=tools python -m kestrel_tools.compare run --sim build-regression/kestrel_sim --seeds 5 --out head.json
+          PYTHONPATH=tools python -m kestrel_tools.compare diff base.json head.json | tee -a "$GITHUB_STEP_SUMMARY"
+
   deploy:
     name: Deploy dashboard
     needs: build-test

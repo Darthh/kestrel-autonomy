@@ -78,6 +78,7 @@ class Mission {
   bool finished() const { return finished_; }
   const std::string& outcome() const { return outcome_; }  // completed | rth:<reason> | emergency_land
   const std::string& activePath() const { return path_; }
+  const bt::Node& tree() const { return *root_; }
   const Guidance& guidance() const { return guidance_; }
   const std::vector<Event>& events() const { return events_; }
   const std::vector<Vec3>& waypoints() const { return waypoints_; }

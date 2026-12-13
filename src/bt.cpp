@@ -56,4 +56,20 @@ std::string activePath(const Node& root) {
   return path;
 }
 
+std::string describe(const Node& root) {
+  static const char* const kStatus[] = {"idle", "running", "success", "failure"};
+  std::string out = "{\"name\":\"";
+  for (const char c : root.name()) {
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  out += std::string("\",\"kind\":\"") + root.kind() + "\",\"status\":\"" + kStatus[static_cast<int>(root.status())] + "\"";
+  if (const auto* kids = root.children()) {
+    out += ",\"children\":[";
+    for (std::size_t i = 0; i < kids->size(); ++i) out += (i ? "," : "") + describe(*(*kids)[i]);
+    out += "]";
+  }
+  return out + "}";
+}
+
 }  // namespace kestrel::bt

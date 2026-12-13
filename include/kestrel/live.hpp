@@ -32,6 +32,7 @@ class LiveSession {
   std::string state() const;        // JSON: vehicles, lanes, tracks, new events
   std::string layers() const;       // JSON: zones, jammers, fence, survey (changes only with commands)
   std::string exportConfig() const; // the session as a scenario file
+  std::string tree(int agent) const; // JSON: that vehicle's behavior tree with each node's last status
 
   // Commands, effective from the next step.
   void addZone(const std::string& key, double north, double east, double radius);  // gps_jammers, gps_spoofers, comm_jammers, no_fly_zones

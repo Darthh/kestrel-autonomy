@@ -325,7 +325,7 @@ function advance() {
   const state = engine.state();
   if (state.t <= current().t && !state.finished) throw Error("The simulator clock stopped.");
   simulated += state.t - current().t;
-  rec.push({ ...state, layers: rec.layers });
+  rec.push({ ...state, layers: rec.layers }, (i) => engine.tree(i));
   k++;
   replayActions();
   simulationBusy += performance.now() - started;
@@ -484,7 +484,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);
     const record = new Recorder(plan, layers, site);
-    record.push({ ...engine.state(), layers });
+    record.push({ ...engine.state(), layers }, (i) => engine.tree(i));
     rec = record;
     coverage = map.coverage = new Coverage(rec);
     selected = 0;
@@ -763,6 +763,25 @@ const actions = {
     toast("Simulation link copied.");
   },
   debug: () => show("Behavior tree", inspect(rec, k, selected, true)),
+  // The same plan and seed flown without instructor changes, in the background worker.
+  baseline: () => {
+    if (rec.baseline?.running) return;
+    const key = JSON.stringify(rec.plan);
+    rec.baseline = { key, running: true };
+    render();
+    const worker = new Worker("./worker.js");
+    const done = (result) => {
+      worker.terminate();
+      if (rec.baseline?.key === key) rec.baseline = { key, ...result };
+      render();
+    };
+    worker.onmessage = ({ data }) => {
+      if (data.error) done({ error: data.error });
+      else if (data.series) done({ survey: data.series[0][0].survey, returned: data.series[0][0].returned });
+    };
+    worker.onerror = (e) => done({ error: e.message || "The worker could not start." });
+    worker.postMessage({ configs: [config(rec.plan, presets, models, rec.site)], seed: rec.plan.seed, n: 1 });
+  },
   history: () => show("Flight history", inspect(rec, k, selected, false)),
   log: () => {
     show(
@@ -1205,6 +1224,10 @@ document.addEventListener("click", (e) => {
     else if (d.event !== undefined) {
       const item = (review = rec.events[+d.event]);
       const a = rec.frames[item.frame].reports[item.id];
+      // What it cost: the lanes the auction handed on from this aircraft in the next 30 s.
+      const handed = rec.events.filter(
+        (e) => e.kind === "handoff" && e.t >= item.t && e.t <= item.t + 30 && e.why.includes("from " + item.who + " to")
+      );
       show(
         item.title,
         '<div class="stack"><small>' +
@@ -1222,7 +1245,14 @@ document.addEventListener("click", (e) => {
                 ["Behavior", esc(a.behavior)],
                 ["Energy", a.battery + "%"],
                 ["GPS", a.gps_used ? "Used" : "Unavailable"],
+                ["Navigation", a.gps_used ? "GPS" : a.vo ? "Visual odometry" : "Inertial only"],
+                ["Uncertainty 2σ", (2 * a.sigma).toFixed(1) + " m"],
               ])
+            : "") +
+          (handed.length
+            ? "<h3>Mission impact</h3><p>" +
+              handed.map((e) => esc(e.why)).join(" ") +
+              "</p>"
             : "") +
           "<small>" +
           esc(item.key) +
