@@ -89,7 +89,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Path planning | A* around circular no-fly zones with line-of-sight shortcutting, an uncertainty-aware margin (10 m + 3σ), and re-planning when a zone appears mid-flight. |
 | Runtime assurance | A simplex-style safety monitor between controller and vehicle: if following the command for 0.5 s and then braking would cross the fence, a no-fly zone or the terrain floor, it brakes instead. |
 | VTOL airframes | Quad-plane and tail-sitter (V-BAT style) models: hover take-off and landing, transition to wing flight, bank-limited L1 guidance, back-transition near home. The tail-sitter stands on its tail, pitches over 90° at a limited rate, and keeps its heading with a 3-axis magnetometer. |
-| Multi-drone search | Consensus-based bundle algorithm (CBBA) over a lossy, range-limited radio; lanes of a failed drone are re-auctioned. The radio can also be late (with jitter), rate-limited with priorities, and relayed; stale claims are ignored. |
+| Multi-drone search | Consensus-based bundle algorithm (CBBA) over a lossy, range-limited radio; lanes of a failed drone are re-auctioned. The radio can also be late (with jitter), rate-limited with priorities, and relayed; stale claims are ignored. Mixed fleets bid at each airframe's own speed, and a multirotor can fly out to hold as a radio relay for a drone that has gone silent. |
 | Cooperative localization | A drone without GPS fuses ranges to GPS-aided neighbours, with the neighbour's uncertainty folded into the range noise; GPS-only anchors keep information from looping back. |
 | Collision avoidance | Reciprocal velocity obstacles on position beacons, with each drone's 3-sigma added to the separation and a pass-on-the-right tie-break. |
 | Electronic warfare | GPS jammers, GPS spoofers and radio jammers as circles on the map, switched on and off in time. Transit legs route around known jammers when the detour is worth it. |
@@ -110,7 +110,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser and the device's serial input. |
-| Requirements traceability | 46 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Requirements traceability | 50 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
 | Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
@@ -261,6 +261,9 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
 | `sea_search` | 6 people adrift at 0.4 m/s, sea clutter; drifting expanding square from a ship | 20/20 find everyone, inside the tracker's 3σ, and land back on the deck; one false track on 3 of 20 runs |
 | `swarm_ddil` | 3 drones; radio 1.5 s late, 30 % loss, 5 messages/s, range shorter than the area | 20/20 cover every lane with none flown twice; closest approach 11.5 m (29 m typical) |
+| `swarm_ddil_relay_off` | `swarm_ddil`, but the drone alone in the east fails at 250 s, out of range | 20/20 cover every lane, but 2 lanes are flown twice on every seed: the ones it finished unheard. Coverage 397 s |
+| `swarm_ddil_relay` | The same with `relay_hold`: the nearest multirotor flies out and holds as a relay | 20/20 cover every lane with none flown twice; coverage 356 s; closest approach 11.5 m |
+| `swarm_mixed` | A tail-sitter and 2 multirotors split 11 lanes; bids use each airframe's speed | 20/20 cover every lane, none flown twice. The tail-sitter flies 5 or 6 lanes and coverage takes 220 or 282 s (3 lanes and 293 s on every seed when all bid at one speed); closest approach 13.0 m |
 
 Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The highest honest CUSUM reached 8.7 against an alarm threshold of 40.
 
@@ -306,6 +309,8 @@ Each drone is drawn twice: a dot where it really is, and a ring where its filter
 **Cooperative localization.** Once a second, a drone without GPS ranges to neighbours within reach that do have GPS and are at least twice as certain. The range is fused as a measurement to the neighbour's *estimated* position, with the neighbour's uncertainty along the line of sight folded into the noise. Anchors must have GPS so that information only ever flows from GPS-aided estimates to denied ones. A first version let any more-certain neighbour act as an anchor: drone A helped B, then B "helped" A with A's own information, both became overconfident, and one diverged by over a kilometre.
 
 **Collision avoidance.** Drones broadcast position beacons five times a second. Each keeps the last beacon it heard from every neighbour and dead-reckons it forward, so one lost beacon does not make a neighbour vanish. It then picks the velocity closest to the one it wants that keeps a 12 m radius plus both drones' 3-sigma clear for six seconds, taking half the avoiding itself (reciprocal velocity obstacles). Two drones meeting head-on both swerved the same way until a pass-on-the-right tie-break went in.
+
+**Mixed fleets.** `airframes = tailsitter multirotor multirotor` gives each pad its own type. Each drone bids at the speed it flies lanes: wing speed for a VTOL or tail-sitter, cruise speed for a multirotor. A lane then goes to whoever finishes it sooner. When every drone bid at the multirotor's 10 m/s, the tail-sitter in `swarm_mixed` took 3 of 11 lanes and coverage took 293 s on all 20 seeds. Bidding at its 18 m/s, it takes 5 or 6 lanes and coverage takes 220 s (12 seeds) or 282 s (8 seeds). In a mixed fleet the wings survey 20 m above the multirotors. On a wider area, a version without that band came within 0.5 m: a tail-sitter finishing a lane turned for home through a multirotor parked at the lane's end. A wing in cruise does not avoid, and the multirotor's avoidance predicts straight lines, so it reacted too late. Making the multirotor take all of the avoiding instead of half did not fix it (3.6 m in a unit test against an 18 m/s wing), so only the band went in.
 
 | Scenario | What happens | Result (5 to 20 seeds) |
 | --- | --- | --- |
@@ -361,6 +366,17 @@ Real links are late, lossy, rate-limited and short-ranged. `comm_latency` delays
 - **Beacons.** Each beacon is dead-reckoned from when it was sent, and its position uncertainty grows with its age, so avoidance gives an old beacon more room.
 
 In `swarm_ddil` the three drones cover every lane with none flown twice on all 20 seeds. Latency costs separation: the closest approach drops to 11.5 m on the worst seed (29 m typical), against 15.0 m with the same radio and no delay. It was 9.5 m before old beacons got more room. That margin is the one change on the default radio; with no delay, budget or relay, the messages and the auction are unchanged.
+
+**Relay hold.** Passing claims on only helps when a drone is in between, and in `swarm_ddil` none is. The auction sends two drones west and one east, and the radio splits them at about 147 s. Each side presumes the other lost after 10 s and re-auctions its lanes; the sides agree again when they meet, so neither coverage nor lanes flown twice depend on radio range. The split does cost something when the lone drone fails out of range. Nobody heard which lanes it finished after the split, so the others fly them again. In `swarm_ddil_relay_off` it fails at 250 s, 2 lanes are flown twice on every seed, and coverage takes 397 s.
+
+With `relay_hold = 1`, a drone whose claims and beacons have both been silent for 5 s gets a relay:
+
+- **Who goes.** Of the multirotors that still hear each other, the one nearest the silent drone's last beacon, once it has finished any lane in progress. It stays the nearest as it flies out, so a second drone does not follow. A first version sent the drone holding the fewest lanes, but those counts shift as soon as the silent drone's lanes are re-auctioned, and two drones flew out.
+- **Where it holds.** On the line from the nearest teammate toward the silent drone's last beacon, as far out as that teammate stays within 0.8 × range. The silent drone was last heard on its way out of range and is probably further still. Holding midway, the first version could not hear a drone that had kept going, and stood down.
+- **When it stands down.** When fresh beacons put the two ends back in direct range, or after 10 s in place without hearing the silent drone (it has failed, not drifted). It does not go back for that drone until it hears from it again; before that rule, it went straight back out, again and again until its 90 s limit.
+- **Its own lanes** stay in the auction, so a teammate that can fly them sooner outbids it.
+
+In `swarm_ddil_relay` the relay hears the east drone finish its lanes, so when it fails only its unfinished lane is flown again: no lane flown twice on any of 20 seeds, and coverage at 356 s instead of 397 s. Without the failure, the relay changes nothing in `swarm_ddil`: 293 s, no lane flown twice, closest approach 11.5 m.
 
 ## Finding failures
 
@@ -577,7 +593,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 
 ## Requirements and traceability
 
-[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 46 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 50 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
 
 | ID | Requirement | Verified by |
 | --- | --- | --- |
@@ -750,9 +766,10 @@ expect_anees_in_bounds_min = 0.85
 | `no_fly_zones` | none | Circles `north east radius[@t]`; `@t` makes a zone appear at t seconds |
 | `path_planning`, `safety_monitor` | 1, 1 | Switch the planner or the runtime safety monitor off |
 | `airframe`, `wing_speed` | `multirotor`, 18 m/s | `vtol` for the quad-plane |
+| `airframes` | none | One per swarm drone, e.g. `tailsitter multirotor multirotor`; wings then survey 20 m above the multirotors |
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
-| `comm_latency`, `comm_bandwidth`, `comm_relay` | 0 s, 0 (unlimited), 0 | Late (±25 % jitter), rate-limited (messages per second) and relayed swarm radio |
+| `comm_latency`, `comm_bandwidth`, `comm_relay`, `relay_hold` | 0 s, 0 (unlimited), 0, 0 | Late (±25 % jitter), rate-limited (messages per second) and relayed swarm radio; a multirotor flies out to hold as a relay (needs `comm_relay` and `collision_avoidance`) |
 | `map_nav`, `map_featureless`, `map_change` | 0, none, 0.15 | Camera-to-map matching while GPS is out; circles of ground with no texture; scene change since the map was made |
 | `ship`, `ship_speed`, `ship_heading`, `sea_state`, `deck_window`, `deck_beacon` | 0, 5 m/s, 90°, 3, 1, 1 | Launch from and recover to a moving ship; wait for a predicted quiet deck; ship-relative beacons near the deck |
 | `skill`, `skill_args` | none | A plug-in skill flies the mission instead of the survey |
@@ -773,15 +790,15 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
 - **VTOL models are kinematic.** The quad-plane and tail-sitter follow commanded attitudes with rate limits; there is no aerodynamic model of the transition, where real tail-sitters are hardest to fly. The safety monitor's braking backup assumes hover, so it guards hover flight only.
 - **Perception** uses synthetic detections. The WebGL camera and thermal-style views illustrate the scenario. The detector draws misses, noise and false alarms from the simulation geometry.
-- **Swarm radio** uses probabilistic drop, range, optional latency and a message budget. Multi-airframe exercises share one planning altitude.
+- **Swarm radio** uses probabilistic drop, range, optional latency and a message budget. In a mixed swarm the wings survey 20 m above the multirotors; otherwise every drone shares one planning altitude.
 - **Cooperative localization ignores cross-correlation.** GPS-only anchors stop information from looping back, but a drone ranging to the same anchor every second still treats each range as independent. Covariance intersection or a joint filter would be the rigorous version.
-- **Collision avoidance is 2-D.** Drones avoid each other in the horizontal plane at survey altitude, using beacons of their estimates; there is no vertical separation and no avoidance of non-cooperative aircraft.
+- **Collision avoidance is 2-D.** Drones avoid each other in the horizontal plane at survey altitude, using beacons of their estimates; there is no vertical separation and no avoidance of non-cooperative aircraft. It assumes the other drone takes half of the avoiding and flies straight; a wing in cruise does neither, which is why a mixed swarm puts its wings in a band of their own.
 - **Tracking assumes known identities.** Each detection says which vehicle it came from; real tracking would have to associate them, as the search-and-rescue tracker does. Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
 - **Map matching is against a synthetic map.** The ground is procedural texture on flat terrain, with no 3-D relief, seasons, shadows or lens effects. The registration error model (about a metre, slowly varying) and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
 - **Aircraft models** are unarmed visual approximations. Kestrel uses generic rotor, VTOL and tail-sitter dynamics. Optional survey presets use illustrative energy curves. No aircraft-specific flight performance has been validated.
-- **Relaying needs a drone in between.** In `swarm_ddil` the auction usually puts two drones on one side and one alone on the other, so no drone is placed to relay, and relaying did not change the result. Moving a drone to act as a relay is the next step.
+- **Relays react; they do not plan.** A relay sets off 5 s after a drone falls silent, so the first "presumed lost" still happens before it is in place, and nothing keeps the swarm from splitting in the first place. Only multirotors relay, since a wing cannot hover. A relay knows where the silent drone is only from its last beacon, so a drone that keeps flying away beyond the relay's reach is taken for failed. Drones do not say who is relaying: in `swarm_ddil_relay` a second drone with no lanes left flies out for about 18 s after the first relay has given the failed drone up.
 - **Simulated VO is a velocity model.** Inside the simulator, VO is delayed, scaled body-frame velocity with white noise plus a slowly varying bias; the real camera pipeline runs only on the EuRoC replay.
 
 ## License

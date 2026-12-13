@@ -121,6 +121,7 @@ struct Scenario {
   double comm_latency = 0.0;       // s, delay of every message (with +-25 % jitter)
   double comm_bandwidth = 0.0;     // messages per second each vehicle may send; 0 = unlimited
   bool comm_relay = false;         // vehicles pass on each other's lane claims
+  bool relay_hold = false;         // a multirotor flies between a silent teammate and the rest to relay
   bool coop_localization = true;   // fuse inter-vehicle ranges with better-localised neighbours
   double coop_range = 300.0;       // m, ranging radio reach
   double coop_sigma = 0.5;         // m, range noise

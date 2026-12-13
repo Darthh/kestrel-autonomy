@@ -120,6 +120,7 @@ TEST(LiveSession, MixedPadsAndPayloadSurviveEventReplay) {
   EXPECT_NE(text.find("\"accel\":["), std::string::npos);
   EXPECT_GT(s.world().agent(0).status().accel.norm(), 0.0);
   EXPECT_EQ(s.world().agent(1).scenario().airframe, "vtol");
+  EXPECT_NE(s.layers().find("\"airframes\":[\"multirotor\",\"vtol\",\"tailsitter\"]"), std::string::npos);
   expectSameAsReplay(s, s.exportConfig(), 3);
   EXPECT_THROW(LiveSession("agents=2\nairframes=vtol\n", 1), std::runtime_error);
   EXPECT_THROW(LiveSession("payload_fraction=-1\n", 1), std::runtime_error);

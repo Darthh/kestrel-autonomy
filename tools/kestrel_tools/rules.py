@@ -123,6 +123,8 @@ def robustness(checks: list[Check]) -> float:
 SWARM_RULES = {
     "lanes_completed": ("Share of lanes completed", "lanes_completed", "min"),
     "duplicate_lanes_max": ("Lanes flown twice", "duplicate_lanes", "max"),
+    "duplicate_lanes_min": ("Lanes flown twice", "duplicate_lanes", "min"),
+    "coverage_time_max": ("Time until every lane was done (s)", "coverage_time", "max"),
     "reassigned_min": ("Lanes re-auctioned after a failure", "reassigned", "min"),
     "min_separation_min": ("Closest two airborne drones came (m)", "min_separation", "min"),
     "max_nav_error_max": ("Worst navigation error of any drone (m)", "max_nav_error", "max"),

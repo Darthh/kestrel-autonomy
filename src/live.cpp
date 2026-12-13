@@ -166,7 +166,9 @@ std::string LiveSession::layers() const {
   zonesJson(o, "gps_spoofers", s.gps_spoofers, b.gps_spoofers.size());
   o << ",";
   zonesJson(o, "comm_jammers", s.comm_jammers, b.comm_jammers.size());
-  o << ",\"lanes\":[";
+  o << ",\"airframes\":[";  // each drone's own type, for a mixed fleet
+  for (int i = 0; i < world_->agents(); ++i) o << (i ? "," : "") << quoted(world_->agent(i).scenario().airframe);
+  o << "],\"lanes\":[";
   const auto& lanes = world_->lanes();
   for (std::size_t j = 0; s.skill.empty() && j < lanes.size(); ++j) {
     o << (j ? "," : "") << "[" << num(lanes[j].a.x(), 1) << "," << num(lanes[j].a.y(), 1) << "," << num(lanes[j].b.x(), 1) << ","
