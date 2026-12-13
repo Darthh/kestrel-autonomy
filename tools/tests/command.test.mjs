@@ -179,6 +179,30 @@ test("Studio looks toward the nose of every +X-forward model, including X-BAT", 
   const [x, y, depth] = previewBasis(...studioAngles)(1, 0, 0);
   assert.ok(x < 0 && y < 0 && depth < 0);
 });
+test("Hangar framing contains the full sweep of offset rotors on each Blender axis", () => {
+  const pivot = [0.32, -0.16, 0.45];
+  for (const [axis, tip, sweep] of [
+    ["X", [0, 1, 0], (c, s) => [0, c, s]],
+    ["Y", [1, 0, 0], (c, s) => [c, -s, 0]],
+    ["Z", [0, 0, 1], (c, s) => [s, 0, c]],
+  ]) {
+    const points = previewPoints([
+      { name: "Rotor_" + axis + "_CW_0", pivot, vertices: [...tip, 0, 0, 0, 0, 0, 0, 0] },
+    ]);
+    for (const angles of [studioAngles, [0, Math.PI / 2], [Math.PI / 2, 0]]) {
+      const project = previewBasis(...angles);
+      const aspect = 1120 / 660;
+      const { offset, scale } = previewFrame(points, project, aspect);
+      for (let i = 0; i < 96; i++) {
+        const a = (i * Math.PI) / 48;
+        const tipAt = sweep(Math.cos(a), Math.sin(a)).map((v, j) => v + pivot[j]);
+        const [x, y] = project(...tipAt);
+        assert.ok(Math.abs(x + offset[0]) * scale <= 0.86001);
+        assert.ok(Math.abs(y + offset[1]) * scale * aspect <= 0.86001);
+      }
+    }
+  }
+});
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
   for (const id of Object.keys(models)) {
     const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));

@@ -49,7 +49,7 @@ The **Command** view (the default) draws the picture an operator's C2 software w
 
 Open **Menu → Aircraft hangar** and select an aircraft from the gallery or the dropdown. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. **Download GLB** saves the selected model. **Use in plan** applies it to the current draft.
 
-![Kestrel aircraft hangar showing the graphite X-BAT and all ten aircraft](assets/aircraft-hangar.png)
+![Kestrel aircraft hangar showing the pearl V-BAT and all ten aircraft](assets/aircraft-hangar.png)
 
 [Open X-BAT in the hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) to inspect the graphite model. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference. The simulator keeps its generic tail-sitter speed and energy settings. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
 
@@ -57,13 +57,30 @@ All ten models are unarmed visual approximations in normalized display units. V-
 
 ### Edit the models in Blender
 
-Open [X-BAT.blend](../design/X-BAT.blend) and press **F12** for the [studio render](assets/xbat-studio.png). The [fleet scene](../design/Kestrel-Fleet.blend) contains all ten aircraft. To regenerate both files and the [web models](../dashboard/live/assets/aircraft/), back up hand edits and run this command from the repository root.
+Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all ten models. Each aircraft has its own collection and a parent object named after its model ID. The individual files below include a camera, lighting and a studio floor. Press **F12** in any one of them to render the aircraft.
+
+![Blender studio renders of the ten Kestrel aircraft](assets/blender-fleet.jpg)
+
+| Hangar preview | Editable scene | Web model |
+| --- | --- | --- |
+| [Shield AI V-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat) | [V-BAT.blend](../design/V-BAT.blend) | [vbat.glb](../dashboard/live/assets/aircraft/vbat.glb) |
+| [Shield AI X-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) | [X-BAT.blend](../design/X-BAT.blend) | [xbat.glb](../dashboard/live/assets/aircraft/xbat.glb) |
+| [Ghost-X](https://darthh.github.io/kestrel-autonomy/live/?hangar=ghostx) | [Ghost-X.blend](../design/Ghost-X.blend) | [ghostx.glb](../dashboard/live/assets/aircraft/ghostx.glb) |
+| [Bolt](https://darthh.github.io/kestrel-autonomy/live/?hangar=bolt) | [Bolt.blend](../design/Bolt.blend) | [bolt.glb](../dashboard/live/assets/aircraft/bolt.glb) |
+| [MQ-8B Fire Scout](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq8b) | [MQ-8B.blend](../design/MQ-8B.blend) | [mq8b.glb](../dashboard/live/assets/aircraft/mq8b.glb) |
+| [MQ-8C Fire Scout](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq8c) | [MQ-8C.blend](../design/MQ-8C.blend) | [mq8c.glb](../dashboard/live/assets/aircraft/mq8c.glb) |
+| [MQ-9 Reaper](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq9) | [MQ-9.blend](../design/MQ-9.blend) | [mq9.glb](../dashboard/live/assets/aircraft/mq9.glb) |
+| [MQ-1B Predator](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq1b) | [MQ-1B.blend](../design/MQ-1B.blend) | [mq1b.glb](../dashboard/live/assets/aircraft/mq1b.glb) |
+| [RQ-4B Global Hawk](https://darthh.github.io/kestrel-autonomy/live/?hangar=rq4b) | [RQ-4B.blend](../design/RQ-4B.blend) | [rq4b.glb](../dashboard/live/assets/aircraft/rq4b.glb) |
+| [RQ-7B Shadow](https://darthh.github.io/kestrel-autonomy/live/?hangar=rq7b) | [RQ-7B.blend](../design/RQ-7B.blend) | [rq7b.glb](../dashboard/live/assets/aircraft/rq7b.glb) |
+
+The [fleet artwork](../tools/fleet_models.py) and [X-BAT artwork](../tools/xbat_model.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the ten standalone scenes, the combined fleet and the web models. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py
 ```
 
-Append `-- --xbat-only` to rebuild just the standalone scene and [X-BAT GLB](../dashboard/live/assets/aircraft/xbat.glb) after editing the [X-BAT generator](../tools/xbat_model.py).
+Append `-- --only vbat` to regenerate just the V-BAT scene and its GLB. Substitute any model ID from the GLB filenames above. The original `-- --xbat-only` option still works. Append `-- --assemble` to rebuild the combined fleet from existing Blender scenes, including edits to each aircraft collection.
 
 ## Review a recording
 
