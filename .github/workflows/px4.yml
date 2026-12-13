@@ -37,7 +37,7 @@ jobs:
         id: px4-cache
         with:
           path: /px4
-          key: px4-sitl-${{ env.PX4_TAG }}-v2
+          key: px4-sitl-${{ env.PX4_TAG }}-v3
 
       - name: Build PX4 SITL
         if: steps.px4-cache.outputs.cache-hit != 'true'
@@ -47,9 +47,9 @@ jobs:
           # PX4's version header reads a NuttX release tag, which a shallow submodule lacks. SITL
           # never builds NuttX, so a local tag is enough.
           git -C /px4/platforms/nuttx/NuttX/nuttx tag nuttx-0.0.0 || true
-          # Export SIH's ground truth over DDS: the bridge's stand-in camera and compass, and the
-          # check's truth, come from it.
-          sed -i 's|^publications:|publications:\n\n  - topic: /fmu/out/vehicle_local_position_groundtruth\n    type: px4_msgs::msg::VehicleLocalPosition\n\n  - topic: /fmu/out/vehicle_attitude_groundtruth\n    type: px4_msgs::msg::VehicleAttitude\n|' \
+          # Export the barometer, and SIH's ground truth, over DDS: the bridge's stand-in camera and
+          # compass, and the check's truth, come from the latter.
+          sed -i 's|^publications:|publications:\n\n  - topic: /fmu/out/vehicle_air_data\n    type: px4_msgs::msg::VehicleAirData\n\n  - topic: /fmu/out/vehicle_local_position_groundtruth\n    type: px4_msgs::msg::VehicleLocalPosition\n\n  - topic: /fmu/out/vehicle_attitude_groundtruth\n    type: px4_msgs::msg::VehicleAttitude\n|' \
             /px4/src/modules/uxrce_dds_client/dds_topics.yaml
           grep -q vehicle_attitude_groundtruth /px4/src/modules/uxrce_dds_client/dds_topics.yaml
           cd /px4 && make px4_sitl_default
@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: /px4
-          key: px4-sitl-${{ env.PX4_TAG }}-v2
+          key: px4-sitl-${{ env.PX4_TAG }}-v3
 
       - name: Build the XRCE-DDS agent
         run: |

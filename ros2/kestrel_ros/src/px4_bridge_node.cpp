@@ -4,6 +4,7 @@
 //
 // Subscribes (uXRCE-DDS, best effort): /fmu/out/sensor_combined, /fmu/out/vehicle_gps_position,
 //                                      /fmu/out/vehicle_attitude (initial alignment only),
+//                                      /fmu/out/vehicle_air_data (barometer),
 //                                      /fmu/out/vehicle_{local_position,attitude}_groundtruth
 //                                      (simulator only: stand-in camera and compass)
 // Publishes:                           /fmu/in/vehicle_visual_odometry
@@ -16,6 +17,7 @@
 #include <px4_msgs/msg/sensor_combined.hpp>
 #include <px4_msgs/msg/vehicle_attitude.hpp>
 #include <px4_msgs/msg/sensor_gps.hpp>
+#include <px4_msgs/msg/vehicle_air_data.hpp>
 #include <px4_msgs/msg/vehicle_local_position.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -53,6 +55,15 @@ class Px4Bridge : public rclcpp::Node {
                                                                [this](const px4_msgs::msg::SensorCombined& m) { onImu(m); });
     gps_ = create_subscription<px4_msgs::msg::SensorGps>("/fmu/out/vehicle_gps_position", qos,
                                                           [this](const px4_msgs::msg::SensorGps& m) { onGps(m); });
+    // Without GPS, the barometer is the only height reference: VO alone lets height drift with its bias.
+    baro_ = create_subscription<px4_msgs::msg::VehicleAirData>("/fmu/out/vehicle_air_data", qos,
+                                                               [this](const px4_msgs::msg::VehicleAirData& m) {
+                                                                 if (!filter_) return;
+                                                                 // Reference the first reading to the filter's height then.
+                                                                 if (!baro_set_) baro0_ = m.baro_alt_meter + filter_->state().p.z();
+                                                                 baro_set_ = true;
+                                                                 filter_->update(baroMeasurement(m.baro_alt_meter - baro0_, spec_.baro_sigma));
+                                                               });
     // Initial alignment: start from PX4's attitude (heading is unobservable from GPS alone in a
     // hover), then run independently on the IMU and GPS.
     attitude_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude", qos,
@@ -187,6 +198,9 @@ class Px4Bridge : public rclcpp::Node {
   bool truth_q_set_ = false;
   double last_vo_s_ = 0.0, last_mag_s_ = 0.0;
   bool gps_ok_ = false;
+  bool baro_set_ = false;
+  double baro0_ = 0.0;
+  rclcpp::Subscription<px4_msgs::msg::VehicleAirData>::SharedPtr baro_;
   int vo_n_ = 0, vo_ok_ = 0;
   long calib_n_ = 0;
   Vec3 calib_[4] = {Vec3::Zero(), Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};  // accel and gyro sums and sums of squares
