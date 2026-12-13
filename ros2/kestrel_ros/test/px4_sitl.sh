@@ -25,9 +25,9 @@ BRIDGE=$!
 status=0
 python3 "$(dirname "$0")/px4_sitl_check.py" "$BUILD/bin" || status=$?
 kill $BRIDGE $PX4_PID $AGENT 2>/dev/null || true
+echo "---- bridge.log (tail)"; tail -40 "$LOGS/bridge.log" || true
 if [ $status -ne 0 ]; then
   echo "---- px4.log (tail)"; tail -60 "$LOGS/px4.log" || true
-  echo "---- bridge.log (tail)"; tail -30 "$LOGS/bridge.log" || true
   echo "---- agent.log (tail)"; tail -20 "$LOGS/agent.log" || true
 fi
 exit $status

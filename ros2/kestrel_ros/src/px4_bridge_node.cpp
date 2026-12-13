@@ -83,15 +83,31 @@ class Px4Bridge : public rclcpp::Node {
     const double dt = last_imu_us_ > 0 ? (static_cast<double>(m.timestamp) - static_cast<double>(last_imu_us_)) * 1e-6 : 0.0;
     last_imu_us_ = m.timestamp;
     if (dt <= 0.0 || dt > 0.05) return;
+    const Vec3 accel(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]);
+    const Vec3 gyro(m.gyro_rad[0], m.gyro_rad[1], m.gyro_rad[2]);
     if (!filter_) {
-      if (!aligned_ || !origin_set_) return;  // wait for the alignment and the first fix
+      // Before starting, measure the IMU's per-sample noise and model at least that much: SIH's
+      // simulated IMU is far noisier than the inflated default (up to 1.7 m/s^2 and 0.14 rad/s
+      // per sample), and an overconfident filter gates out the VO it needs without GPS.
+      // shortcut: assumes the bridge starts at rest on the ground; started in flight, the motion
+      // inflates the estimate, which is conservative.
+      ++calib_n_;
+      calib_[0] += accel;
+      calib_[1] += accel.cwiseAbs2();
+      calib_[2] += gyro;
+      calib_[3] += gyro.cwiseAbs2();
+      if (!aligned_ || !origin_set_ || calib_n_ < 500) return;  // wait for the alignment, the first fix and the noise
+      const double n = static_cast<double>(calib_n_);
+      const auto worst_sd = [n](const Vec3& sum, const Vec3& sum_sq) { return std::sqrt((sum_sq / n - (sum / n).cwiseAbs2()).maxCoeff()); };
+      params_.accel_noise = std::max(params_.accel_noise, worst_sd(calib_[0], calib_[1]));
+      params_.gyro_noise = std::max(params_.gyro_noise, worst_sd(calib_[2], calib_[3]));
       NavState x0;
       x0.q = aligned_q_;
       filter_ = std::make_unique<Eskf>(params_, x0, startCov());
-      RCLCPP_INFO(get_logger(), "aligned; estimating from IMU and GPS");
+      RCLCPP_INFO(get_logger(), "aligned; IMU noise %.2f m/s^2 and %.3f rad/s per sample; estimating", params_.accel_noise,
+                  params_.gyro_noise);
     }
-    filter_->predict(Vec3(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]),
-                    Vec3(m.gyro_rad[0], m.gyro_rad[1], m.gyro_rad[2]), dt);
+    filter_->predict(accel, gyro, dt);
     last_timestamp_ = m.timestamp;
     if (++samples_ % 4 == 0) publish();
   }
@@ -104,8 +120,12 @@ class Px4Bridge : public rclcpp::Node {
       vo_bias_ = phi * vo_bias_ + rng_.normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
       const Vec3 v_body = vo_scale_ * (truth_q_.toRotationMatrix().transpose() * Vec3(m.vx, m.vy, m.vz)) + vo_bias_ +
                           rng_.normal3(spec_.vo_sigma);
-      filter_->update(voMeasurement(v_body, spec_.vo_sigma, 0));
+      vo_ok_ += filter_->update(voMeasurement(v_body, spec_.vo_sigma, 0));
       last_vo_s_ = t;
+      if (++vo_n_ % 200 == 0) {  // every 10 s
+        RCLCPP_INFO(get_logger(), "VO: %d of the last 200 updates accepted", vo_ok_);
+        vo_ok_ = 0;
+      }
     }
     if (t - last_mag_s_ >= 1.0 / spec_.mag_rate) {
       filter_->update(magMeasurement(wrapPi(m.heading + rng_.normal(spec_.mag_sigma)), spec_.mag_sigma));
@@ -165,6 +185,9 @@ class Px4Bridge : public rclcpp::Node {
   bool truth_q_set_ = false;
   double last_vo_s_ = 0.0, last_mag_s_ = 0.0;
   bool gps_ok_ = false;
+  int vo_n_ = 0, vo_ok_ = 0;
+  long calib_n_ = 0;
+  Vec3 calib_[4] = {Vec3::Zero(), Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};  // accel and gyro sums and sums of squares
   rclcpp::Subscription<px4_msgs::msg::VehicleAttitude>::SharedPtr truth_q_sub_;
   rclcpp::Subscription<px4_msgs::msg::VehicleLocalPosition>::SharedPtr truth_sub_;
   bool origin_set_ = false;
