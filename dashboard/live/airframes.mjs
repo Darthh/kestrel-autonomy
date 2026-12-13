@@ -158,20 +158,27 @@ function renderer() {
     gl.bufferData(target, data, gl.STATIC_DRAW);
     return storage;
   };
-  const batches = new Map(),
-    staticMeshes = new Map();
+  const batches = new Map();
   function upload(name, buffer) {
     const parts = decode(buffer);
-    if (parts.length === 1) staticMeshes.set(name, parts[0].vertices);
-    batches.set(
-      name,
-      parts.map(({ vertices, indices, ...part }) => ({
+    batches.set(name, {
+      points: previewPoints(parts),
+      meshes: parts.map(({ vertices, indices, ...part }) => ({
         ...part,
         vertex: load(gl.ARRAY_BUFFER, vertices),
         index: load(gl.ELEMENT_ARRAY_BUFFER, indices),
         count: indices.length,
-      }))
-    );
+      })),
+    });
+  }
+  function frame(id, basis, yaw, pitch, aspect) {
+    const batch = batches.get(id);
+    if (!batch) return null;
+    const last = batch.frame;
+    if (!last || last.yaw !== yaw || last.pitch !== pitch || last.aspect !== aspect) {
+      batch.frame = { yaw, pitch, aspect, ...previewFrame(batch.points, basis, aspect) };
+    }
+    return batch.frame;
   }
   function draw(ctx, name, transform, offset, zoom, t, wing, w, h, perspective) {
     if (!batches.has(name) || gl.isContextLost()) return false;
@@ -189,7 +196,7 @@ function renderer() {
     gl.uniform3fv(uniforms.offset, offset);
     gl.uniform1f(uniforms.perspective, perspective ? 1 : 0);
     gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
-    for (const part of batches.get(name)) {
+    for (const part of batches.get(name).meshes) {
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vertex);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.index);
       attributes.forEach((loc, i) => {
@@ -206,7 +213,7 @@ function renderer() {
     ctx.drawImage(canvas, 0, 0);
     return true;
   }
-  return { upload, draw, staticMeshes, hasRotors: (id) => batches.has(id) && !staticMeshes.has(id) };
+  return { upload, draw, frame, hasRotors: (id) => batches.get(id)?.meshes.length > 1 };
 }
 let gpu;
 export async function loadModels(onchange) {
@@ -220,15 +227,46 @@ export async function loadModels(onchange) {
     })
   );
 }
-// A swept wing can sit well off centre in an oblique view. Fit the projected
-// outline, leaving the original fixed framing on aircraft with moving parts.
-export function staticFrame(vertices, basis, aspect) {
+// Bound each spinning part by its full sweep. The camera stays still as the
+// blades turn, even when a long blade would otherwise extend beyond the frame.
+export function previewPoints(parts) {
+  const points = [];
+  for (const { name, pivot, vertices } of parts) {
+    if (name === "Body") {
+      for (let i = 0; i < vertices.length; i += 10) points.push(vertices[i], vertices[i + 1], vertices[i + 2]);
+      continue;
+    }
+    const axis = { X: 0, Y: 2, Z: 1 }[name.split("_")[1]]; // Blender Z-up to glTF Y-up
+    const u = (axis + 1) % 3,
+      v = (axis + 2) % 3;
+    let radius = 0,
+      half = 0;
+    for (let i = 0; i < vertices.length; i += 10) {
+      radius = Math.max(radius, Math.hypot(vertices[i + u], vertices[i + v]));
+      half = Math.max(half, Math.abs(vertices[i + axis]));
+    }
+    const sides = 48;
+    radius /= Math.cos(Math.PI / sides);
+    for (const h of [-half, half]) {
+      const p = [...pivot];
+      p[axis] += h;
+      for (let i = 0; i < sides; i++) {
+        const a = (2 * Math.PI * i) / sides;
+        p[u] = pivot[u] + radius * Math.cos(a);
+        p[v] = pivot[v] + radius * Math.sin(a);
+        points.push(...p);
+      }
+    }
+  }
+  return new Float32Array(points);
+}
+export function previewFrame(vertices, basis, aspect) {
   const axes = [basis(1, 0, 0), basis(0, 1, 0), basis(0, 0, 1)];
   let left = Infinity,
     right = -Infinity,
     bottom = Infinity,
     top = -Infinity;
-  for (let i = 0; i < vertices.length; i += 10) {
+  for (let i = 0; i < vertices.length; i += 3) {
     const x = vertices[i],
       y = vertices[i + 1],
       z = vertices[i + 2];
@@ -249,27 +287,22 @@ export function hasRotors(id) {
   return gpu?.hasRotors(id) ?? false;
 }
 
-export const previewAngles = (id) => (id === "xbat" ? [-0.405, 0.98] : [2.51, 0.55]);
+export const studioAngles = [2.51, 0.55];
 
-export function previewModel(canvas, id, yaw, pitch, t = 0) {
-  if (yaw === undefined) [yaw, pitch] = previewAngles(id);
+export function previewBasis(yaw, pitch) {
   const sn = Math.sin(yaw),
     cs = Math.cos(yaw),
     sp = Math.sin(pitch),
     cp = Math.cos(pitch);
-  const basis = (x, y, z) => [
-    cs * z - sn * x,
-    (x * cs + z * sn) * sp + y * cp,
-    (x * cs + z * sn) * cp - y * sp,
-  ];
+  return (x, y, z) => [cs * z - sn * x, (x * cs + z * sn) * sp + y * cp, (x * cs + z * sn) * cp - y * sp];
+}
+export function previewModel(canvas, id, yaw = studioAngles[0], pitch = studioAngles[1], t = 0) {
+  const basis = previewBasis(yaw, pitch);
   const ctx = canvas.getContext("2d"),
     { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
-  const fixed = gpu?.staticMeshes.get(id);
-  const { offset, scale } = fixed
-    ? staticFrame(fixed, basis, w / h)
-    : { offset: [0, 0, 0], scale: Math.min(1.82, (2.68 * h) / w) / spans[id] };
-  return gpu?.draw(ctx, id, basis, offset, scale, t, false, w, h, false);
+  const fit = gpu?.frame(id, basis, yaw, pitch, w / h);
+  return !!fit && gpu.draw(ctx, id, basis, fit.offset, fit.scale, t, false, w, h, false);
 }
 export function pose([q, r, s, f], x, up, y) {
   const z = -up;

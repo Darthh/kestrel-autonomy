@@ -14,7 +14,8 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from xbat_model import FINISHES, build_xbat, save_xbat
+from xbat_model import FINISHES, build_xbat
+from aircraft_studio import save_studio
 
 OUT = ROOT / "dashboard/live/assets/aircraft"
 OUT.mkdir(exist_ok=True, parents=True)
@@ -440,7 +441,7 @@ for screen in bpy.data.screens:
             view.region_3d.view_rotation = Matrix.Rotation(-math.pi/2, 4, 'Z').to_quaternion()
             view.region_3d.view_distance = 3.7
 scene["About"] = "Kestrel X-BAT. Illustrative, unarmed exterior. +X forward, +Z up."
-save_xbat(scene, SOURCE / "X-BAT.blend")
+save_studio(scene, SOURCE / "X-BAT.blend", "X-BAT", parts)
 if "--xbat-only" in sys.argv:
     sys.exit(0)
 bpy.data.objects["xbat master"].location.x = 7.4

@@ -13,7 +13,7 @@ import {
   weather,
 } from "./missions.mjs";
 import { setupViews, setView, renderView } from "./layouts.js";
-import { hasRotors, loadModels, models as aircraftNames, previewAngles, previewModel } from "./airframes.mjs";
+import { hasRotors, loadModels, models as aircraftNames, studioAngles, previewModel } from "./airframes.mjs";
 import { Recorder, Engine, Coverage, summary } from "./recorder.mjs";
 import {
   esc,
@@ -624,7 +624,7 @@ const actions = {
     const setAngle = (name) => {
       each("[data-angle]", (b) => b.setAttribute("aria-pressed", b.dataset.angle === name));
       if (name) {
-        const views = { studio: previewAngles(plane.value), top: [0, Math.PI / 2], side: [Math.PI / 2, 0] };
+        const views = { studio: studioAngles, top: [0, Math.PI / 2], side: [Math.PI / 2, 0] };
         [yaw, pitch] = views[name];
       }
       draw();

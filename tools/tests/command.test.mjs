@@ -13,7 +13,15 @@ import {
   version,
 } from "../../dashboard/live/missions.mjs";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
-import { decode, models, pose, staticFrame } from "../../dashboard/live/airframes.mjs";
+import {
+  decode,
+  models,
+  pose,
+  previewPoints,
+  previewFrame,
+  previewBasis,
+  studioAngles,
+} from "../../dashboard/live/airframes.mjs";
 
 const base = new URL("../../", import.meta.url);
 const file = (path) => readFileSync(new URL(path, base), "utf8");
@@ -167,6 +175,10 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
   assert.equal(rec.at(1.7), 1);
   assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
 });
+test("Studio looks toward the nose of every +X-forward model, including X-BAT", () => {
+  const [x, y, depth] = previewBasis(...studioAngles)(1, 0, 0);
+  assert.ok(x < 0 && y < 0 && depth < 0);
+});
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
   for (const id of Object.keys(models)) {
     const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));
@@ -176,18 +188,17 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
       { vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3 }[id]
     );
     assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);
-    if (parts.length === 1) {
-      const { vertices } = parts[0];
-      for (const project of [(x, y, z) => [z, x], (x, y) => [-x, y]]) {
-        const aspect = 1120 / 660;
-        const { offset, scale } = staticFrame(vertices, project, aspect);
-        let edge = 0;
-        for (let i = 0; i < vertices.length; i += 10) {
-          const [u, v] = project(vertices[i], vertices[i + 1], vertices[i + 2]);
-          edge = Math.max(edge, Math.abs(u + offset[0]), aspect * Math.abs(v + offset[1]));
-        }
-        assert.ok(Math.abs(edge * scale - 0.86) < 1e-6, id + " should fit inside its preview");
+    const points = previewPoints(parts);
+    for (const angles of [studioAngles, [0, Math.PI / 2], [Math.PI / 2, 0], [1.1, -0.8]]) {
+      const project = previewBasis(...angles);
+      const aspect = 1120 / 660;
+      const { offset, scale } = previewFrame(points, project, aspect);
+      let edge = 0;
+      for (let i = 0; i < points.length; i += 3) {
+        const [u, v] = project(points[i], points[i + 1], points[i + 2]);
+        edge = Math.max(edge, Math.abs(u + offset[0]), aspect * Math.abs(v + offset[1]));
       }
+      assert.ok(Math.abs(edge * scale - 0.86) < 1e-6, id + " should fit inside its preview");
     }
     for (const part of parts) {
       assert.ok(part.vertices.every(Number.isFinite));
