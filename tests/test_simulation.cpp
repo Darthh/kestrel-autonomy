@@ -112,6 +112,20 @@ TEST(Simulation, AJetFliesItsLanesAtCruise) {
   EXPECT_EQ(tight.outcome, "completed");
 }
 
+// Cruising at 3.4 km, a jet climbs in hover only to 150 m and the rest on the wing at 15% of its
+// speed, then comes home on the wing, circling down to 150 m before it slows to hover and lands.
+TEST(Simulation, AHighFlyingJetClimbsAndDescendsOnTheWing) {
+  const RunResult r = runScenario(Scenario::fromConfig(Config::parse(
+      "airframe = vtol\nwing_speed = 220\nwing_bank = 65\nwing_accel = 6\naltitude = 3400\nfence_radius = 30000\n"
+      "survey = -6000 -6000 6000 6000\nsurvey_spacing = 6000\nduration = 1800\nbattery_drain_hover = 0.02\n"
+      "battery_drain_wing = 0.002\nwind_speed = 0\nwind_gust = 0")), 1);
+  EXPECT_EQ(r.outcome, "completed");
+  ASSERT_NE(findEvent(r, "takeoff_complete"), nullptr);
+  EXPECT_LT(findEvent(r, "takeoff_complete")->t, 60.0);  // 150 m at 3 m/s, not 3.4 km
+  EXPECT_LT(r.end_time, 1200.0);
+  EXPECT_LT(r.final_position.head<2>().norm(), 5.0);
+}
+
 TEST(TailSitter, StandsOnItsTailThenPitchesOverForWingFlight) {
   SensorSpec spec;
   spec.accel_noise = spec.gyro_noise = spec.accel_bias0 = spec.gyro_bias0 = 0.0;

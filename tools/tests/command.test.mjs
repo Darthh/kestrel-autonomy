@@ -87,6 +87,9 @@ test("Every aircraft flies its own survey at its cruise, sized to its speed and 
     const radius = /wing_speed/.test(cfg) ? a.cruise_ms ** 2 / (9.80665 * Math.tan((bank * Math.PI) / 180)) : 0;
     const fence = Number(/fence_radius = ([\d.]+)/.exec(cfg)[1]);
     assert.ok(fence >= Math.hypot(Math.max(-s, n), Math.max(-w, e)) + radius, a.id);
+    // Wings fly high enough for the camera strip to span their lanes, so no gaps between them.
+    if (radius) assert.ok(estimate(p, a).swath >= p.spacing, a.id);
+    assert.ok(estimate(p, a).seconds < 3600, a.id);  // a jet climbs to 3 km on the wing, not in hover
   }
   assert.ok(size.mavic3 < size.tb2 && size.tb2 < size.mq9 && size.mq9 < size.x47b);
   // X-BAT's published Mach 0.80 cruise stays on display beside its preset.

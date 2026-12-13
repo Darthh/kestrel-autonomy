@@ -30,6 +30,11 @@ constexpr double kTransitionSpeed = 18.0;  // m/s
 // m: a wing turning wider follows lanes as lines and teardrops onto waypoints. Tighter turns
 // stay within a turn of the lane while chasing its end, as the V-BAT always has.
 constexpr double kWideTurn = 300.0;
+// A VTOL cruising above kHoverClimbMax climbs in hover only to kWingClimbFrom and the rest on
+// the wing, and comes home on the wing down to that height before slowing to hover.
+constexpr double kHoverClimbMax = 500.0;  // m
+constexpr double kWingClimbFrom = 150.0;  // m
+constexpr double kLevelBand = 30.0;       // m from the goal height that counts as level
 // Ship recovery
 constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
 constexpr double kDeckFast = 2.0;       // m/s descent (relative to the deck) above kDeckSlowBelow
@@ -72,7 +77,6 @@ Mission::Mission(const Scenario& scenario)
       vtol_(scenario.airframe == "vtol" || scenario.airframe == "tailsitter"),
       external_tasks_(scenario.agents > 1 || scenario.mission_type == "track"), ship_(scenario.ship) {
   // Lawnmower rows run north-south at fixed east offsets, alternating direction.
-  const double z = -s_.altitude;
   const std::vector<Lane> lanes = surveyLanes(s_);
   for (std::size_t r = 0; r < lanes.size(); ++r) {
     const bool forward = r % 2 == 0;
@@ -89,7 +93,8 @@ Mission::Mission(const Scenario& scenario)
   using bt::Action;
   using bt::Condition;
   using bt::Status;
-  const Vec3 above_home(home_.x(), home_.y(), z);
+  hover_height_ = vtol_ && s_.altitude > kHoverClimbMax ? kWingClimbFrom : s_.altitude;
+  const Vec3 above_home(home_.x(), home_.y(), -hover_height_);
 
   auto emergency_required = std::make_unique<Condition>("EmergencyRequired", [this] {
     if (!emergency_ && flying_ && !in_.imu_ok) {
@@ -275,9 +280,10 @@ double Mission::finishCost() const {
 
 double Mission::legCost(double length) const {
   // Cruise `length` metres, then descend at about 1 m/s on average, plus 15 s margin. A VTOL
-  // with a known wing burn rate flies it on the wing and only the descent in hover.
+  // with a known wing burn rate flies it on the wing and only the descent from its hover height
+  // in hover.
   if (vtol_ && s_.battery_drain_wing >= 0.0) {
-    return length / s_.wing_speed * s_.battery_drain_wing + (s_.altitude / 1.0 + 15.0) * s_.battery_drain_hover;
+    return length / s_.wing_speed * s_.battery_drain_wing + (hover_height_ / 1.0 + 15.0) * s_.battery_drain_hover;
   }
   const double seconds = length / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
   return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
@@ -408,6 +414,10 @@ void Mission::updateFlightMode() {
   const bool has_goal = std::isfinite(route_goal_.x());
   const double to_goal = has_goal ? (route_goal_ - in_.nav.p).head<2>().norm() : 0.0;
   const bool goal_is_home = has_goal && (route_goal_ - homeNow()).head<2>().norm() < 2.0;
+  // Slow to hover only on the way down to land: a high-flying wing waiting over home for tasks,
+  // or still descending from its cruise, keeps flying on the wing, circling home.
+  const bool level = has_goal && std::abs(route_goal_.z() + hover_height_) < 1.0 &&
+                     std::abs(route_goal_.z() - in_.nav.p.z()) < kLevelBand;
   if (!wing_ && !transitioning_ && !back_transition_ && !landing && guidance_.mode == GuidanceMode::Goto &&
       to_goal > kWingMinLeg) {
     transitioning_ = true;
@@ -420,8 +430,8 @@ void Mission::updateFlightMode() {
     log("transition_to_wing", fmt(speed) + " m/s");
   }
   const double slowing_room = std::max(0.0, sq(speed) - sq(switch_speed)) / (2.0 * s_.wing_accel);
-  slowing_ = wing_ && goal_is_home && to_goal < kBackTransition + slowing_room + 2.0 * speed;
-  if ((wing_ || transitioning_) && (landing || (goal_is_home && to_goal < kBackTransition)) &&
+  slowing_ = wing_ && goal_is_home && level && to_goal < kBackTransition + slowing_room + 2.0 * speed;
+  if ((wing_ || transitioning_) && (landing || (goal_is_home && level && to_goal < kBackTransition)) &&
       (!wing_ || speed <= switch_speed + 1.0 || landing)) {
     slowing_ = false;
     wing_ = false;
@@ -470,10 +480,13 @@ Vec3 Mission::wingCommand(const NavState& nav) const {
     double a_lat = 2.0 * speed * speed * std::sin(eta) / std::max(aim.norm(), 30.0);
     const bool behind = std::abs(eta) > 0.5 * kPi;
     const double side = behind && turn_dir_ != 0 ? turn_dir_ : (eta >= 0.0 ? 1.0 : -1.0);
-    if (wide && !on_line && (aim - radius * side * left).norm() < radius) {
-      // A waypoint inside the tightest turn circle, ahead or behind, is never reached, only
-      // orbited: fly on to open the distance, then turn (a teardrop). This matters once the turn
-      // radius reaches half the lane spacing, as it does for jets.
+    const double off = (aim - radius * side * left).norm();  // waypoint from the tightest turn's centre
+    // A waypoint inside the tightest turn circle, ahead or behind, is never reached, only orbited:
+    // fly on until it is well outside, then turn (a teardrop). This matters once the turn radius
+    // reaches half the lane spacing, as it does for jets. Without the margin the choice flips at
+    // the circle's edge every tick and settles into a wide orbit.
+    opening_ = wide && !on_line && (off < radius || (opening_ && off < 1.15 * radius));
+    if (opening_) {
       a_lat = 0.0;
     } else if (behind) {
       // Target behind: hardest turn, and keep turning the same way. Directly behind, eta flips
@@ -488,7 +501,9 @@ Vec3 Mission::wingCommand(const NavState& nav) const {
     const double a_long = std::clamp(cruise - speed, -s_.wing_accel, s_.wing_accel);
     a.head<2>() = a_long * dir + a_lat * Vec2(-dir.y(), dir.x());
   }
-  a.z() = std::clamp(1.5 * (0.5 * (target.z() - nav.p.z()) - nav.v.z()), -2.0, 2.0);
+  // Climb and descend at about 1 in 7 on the wing, at least 5 m/s; through a transition, as in hover.
+  const double climb = transitioning_ || back_transition_ ? kClimbRate : std::max(5.0, 0.15 * s_.wing_speed);
+  a.z() = std::clamp(1.5 * (std::clamp(0.5 * (target.z() - nav.p.z()), -climb, climb) - nav.v.z()), -2.0, 2.0);
   return a;
 }
 

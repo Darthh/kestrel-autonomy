@@ -101,7 +101,7 @@ export function form(p, models) {
     '<div class="triple">' +
     inp("count", "Aircraft", 1, locked ? 1 : 6) +
     inp("seed", "Seed", 0, 999999) +
-    inp("alt", "Altitude m", 15, 500) +
+    inp("alt", "Altitude m", 15, 6000) +
     "</div>" +
     '<div class="row">' +
     btn("area", "Draw area") +

@@ -20,13 +20,13 @@
           "https://en.wikipedia.org/wiki/V-BAT"
         ]
       },
-      "assumed": "Mission altitude 300 m and the 12 x 6 km survey.",
+      "assumed": "Mission altitude 600 m, where the camera strip spans the 1 km lane spacing, and the 12 x 6 km survey.",
       "cruise_ms": 28,
       "lines": [
         "airframe = tailsitter",
         "wing_speed = 28",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 600",
         "survey = 1000 -6000 7000 6000",
         "survey_spacing = 1000",
         "fence_radius = 12000",
@@ -50,20 +50,20 @@
           "https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/"
         ]
       },
-      "assumed": "Cruise 250 m/s (900 km/h), a 3.0 km turn at 65° of bank, 4 h endurance at cruise, mission altitude 500 m and a 17.2 x 13.1 km survey of 3 lanes 6.55 km apart",
+      "assumed": "Cruise 250 m/s (900 km/h), a 3.0 km turn at 65° of bank, 4 h endurance at cruise, mission altitude 4400 m and a 17.2 x 13.1 km survey of 3 lanes 6.55 km apart",
       "lines": [
         "airframe = tailsitter",
         "wing_speed = 250",
         "wing_bank = 65",
         "wing_accel = 6",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 4400",
         "survey = -8600 -6550 8600 6550",
         "survey_spacing = 6550",
         "fence_radius = 23500",
         "comm_range = 28500",
         "coop_range = 13100",
-        "duration = 2100",
+        "duration = 2220",
         "battery_drain_hover = 0.020833",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.006944"
@@ -154,19 +154,19 @@
         "wing_bank = 35",
         "wing_accel = 3",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 1700",
         "survey = 1550 -3675 10250 3675",
         "survey_spacing = 2450",
         "fence_radius = 16000",
         "comm_range = 19500",
         "coop_range = 4900",
-        "duration = 3000",
+        "duration = 3120",
         "battery_drain_hover = 0.003086",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001029"
       ],
       "cruise_ms": 87,
-      "assumed": "Cruise 87 m/s (313 km/h), a 1.1 km turn at 35° of bank, 27 h endurance at cruise, mission altitude 500 m and a 8.7 x 7.35 km survey of 4 lanes 2.45 km apart"
+      "assumed": "Cruise 87 m/s (313 km/h), a 1.1 km turn at 35° of bank, 27 h endurance at cruise, mission altitude 1700 m and a 8.7 x 7.35 km survey of 4 lanes 2.45 km apart"
     },
     {
       "id": "mq1b",
@@ -178,19 +178,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 400",
+        "altitude = 500",
         "survey = 500 -1300 4500 1300",
         "survey_spacing = 650",
         "fence_radius = 7000",
         "comm_range = 8500",
         "coop_range = 2500",
-        "duration = 2940",
+        "duration = 3480",
         "battery_drain_hover = 0.003472",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001157"
       ],
       "cruise_ms": 40,
-      "assumed": "Cruise 40 m/s (144 km/h), 24 h endurance at cruise, mission altitude 400 m and a 4 x 2.6 km survey of 5 lanes 0.65 km apart"
+      "assumed": "Cruise 40 m/s (144 km/h), 24 h endurance at cruise, mission altitude 500 m and a 4 x 2.6 km survey of 5 lanes 0.65 km apart"
     },
     {
       "id": "mq8b",
@@ -205,7 +205,7 @@
         "fence_radius = 6500",
         "comm_range = 8000",
         "coop_range = 2500",
-        "duration = 2580",
+        "duration = 2820",
         "battery_drain_hover = 0.004167",
         "battery_drain_speed2 = 0.00000053"
       ],
@@ -222,19 +222,19 @@
         "wing_bank = 45",
         "wing_accel = 3",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 3900",
         "survey = -8000 -8625 8000 8625",
         "survey_spacing = 5750",
         "fence_radius = 23000",
         "comm_range = 28000",
         "coop_range = 11500",
-        "duration = 2880",
+        "duration = 3180",
         "battery_drain_hover = 0.002604",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.000868"
       ],
       "cruise_ms": 160,
-      "assumed": "Cruise 160 m/s (576 km/h), a 2.6 km turn at 45° of bank, 32 h endurance at cruise, mission altitude 500 m and a 16 x 17.25 km survey of 4 lanes 5.75 km apart"
+      "assumed": "Cruise 160 m/s (576 km/h), a 2.6 km turn at 45° of bank, 32 h endurance at cruise, mission altitude 3900 m and a 16 x 17.25 km survey of 4 lanes 5.75 km apart"
     },
     {
       "id": "rq7b",
@@ -246,19 +246,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 400",
         "survey = 450 -1000 4050 1000",
         "survey_spacing = 500",
         "fence_radius = 6000",
         "comm_range = 7500",
         "coop_range = 2500",
-        "duration = 2700",
+        "duration = 3180",
         "battery_drain_hover = 0.011905",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.003968"
       ],
       "cruise_ms": 36,
-      "assumed": "Cruise 36 m/s (130 km/h), 7 h endurance at cruise, mission altitude 300 m and a 3.6 x 2 km survey of 5 lanes 0.5 km apart"
+      "assumed": "Cruise 36 m/s (130 km/h), 7 h endurance at cruise, mission altitude 400 m and a 3.6 x 2 km survey of 5 lanes 0.5 km apart"
     },
     {
       "id": "mq8c",
@@ -273,7 +273,7 @@
         "fence_radius = 6500",
         "comm_range = 8000",
         "coop_range = 2500",
-        "duration = 2580",
+        "duration = 2820",
         "battery_drain_hover = 0.001894",
         "battery_drain_speed2 = 0.00000025"
       ],
@@ -290,19 +290,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 500",
         "survey = 600 -1300 5100 1300",
         "survey_spacing = 650",
         "fence_radius = 7500",
         "comm_range = 9000",
         "coop_range = 2500",
-        "duration = 2760",
+        "duration = 3480",
         "battery_drain_hover = 0.016667",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.005556"
       ],
       "cruise_ms": 45,
-      "assumed": "Cruise 45 m/s (162 km/h), 5 h endurance at cruise, mission altitude 300 m and a 4.5 x 2.6 km survey of 5 lanes 0.65 km apart"
+      "assumed": "Cruise 45 m/s (162 km/h), 5 h endurance at cruise, mission altitude 500 m and a 4.5 x 2.6 km survey of 5 lanes 0.65 km apart"
     },
     {
       "id": "x47b",
@@ -315,19 +315,19 @@
         "wing_bank = 65",
         "wing_accel = 6",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 3400",
         "survey = -9900 -7650 9900 7650",
         "survey_spacing = 5100",
         "fence_radius = 22500",
         "comm_range = 27000",
         "coop_range = 10200",
-        "duration = 2520",
+        "duration = 2580",
         "battery_drain_hover = 0.013889",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.004630"
       ],
       "cruise_ms": 220,
-      "assumed": "Cruise 220 m/s (792 km/h), a 2.3 km turn at 65° of bank, 6 h endurance at cruise, mission altitude 500 m and a 19.8 x 15.3 km survey of 4 lanes 5.1 km apart"
+      "assumed": "Cruise 220 m/s (792 km/h), a 2.3 km turn at 65° of bank, 6 h endurance at cruise, mission altitude 3400 m and a 19.8 x 15.3 km survey of 4 lanes 5.1 km apart"
     },
     {
       "id": "neuron",
@@ -340,19 +340,19 @@
         "wing_bank = 65",
         "wing_accel = 6",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 3400",
         "survey = -9900 -7650 9900 7650",
         "survey_spacing = 5100",
         "fence_radius = 22500",
         "comm_range = 27000",
         "coop_range = 10200",
-        "duration = 2520",
+        "duration = 2580",
         "battery_drain_hover = 0.027778",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.009259"
       ],
       "cruise_ms": 220,
-      "assumed": "Cruise 220 m/s (792 km/h), a 2.3 km turn at 65° of bank, 3 h endurance at cruise, mission altitude 500 m and a 19.8 x 15.3 km survey of 4 lanes 5.1 km apart"
+      "assumed": "Cruise 220 m/s (792 km/h), a 2.3 km turn at 65° of bank, 3 h endurance at cruise, mission altitude 3400 m and a 19.8 x 15.3 km survey of 4 lanes 5.1 km apart"
     },
     {
       "id": "avenger",
@@ -365,19 +365,19 @@
         "wing_bank = 50",
         "wing_accel = 4",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 4100",
         "survey = -9000 -6100 9000 6100",
         "survey_spacing = 6100",
         "fence_radius = 22500",
         "comm_range = 27000",
         "coop_range = 12200",
-        "duration = 2400",
+        "duration = 2700",
         "battery_drain_hover = 0.004630",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001543"
       ],
       "cruise_ms": 180,
-      "assumed": "Cruise 180 m/s (648 km/h), a 2.8 km turn at 50° of bank, 18 h endurance at cruise, mission altitude 500 m and a 18 x 12.2 km survey of 3 lanes 6.1 km apart"
+      "assumed": "Cruise 180 m/s (648 km/h), a 2.8 km turn at 50° of bank, 18 h endurance at cruise, mission altitude 4100 m and a 18 x 12.2 km survey of 3 lanes 6.1 km apart"
     },
     {
       "id": "akinci",
@@ -389,19 +389,19 @@
         "wing_bank = 35",
         "wing_accel = 2.5",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 1000",
         "survey = 1000 -2175 7700 2175",
         "survey_spacing = 1450",
         "fence_radius = 11500",
         "comm_range = 14000",
         "coop_range = 2900",
-        "duration = 2880",
+        "duration = 2820",
         "battery_drain_hover = 0.003472",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001157"
       ],
       "cruise_ms": 67,
-      "assumed": "Cruise 67 m/s (241 km/h), a 0.7 km turn at 35° of bank, 24 h endurance at cruise, mission altitude 500 m and a 6.7 x 4.35 km survey of 4 lanes 1.45 km apart"
+      "assumed": "Cruise 67 m/s (241 km/h), a 0.7 km turn at 35° of bank, 24 h endurance at cruise, mission altitude 1000 m and a 6.7 x 4.35 km survey of 4 lanes 1.45 km apart"
     },
     {
       "id": "aksungur",
@@ -413,19 +413,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 550 -1600 4750 1600",
         "survey_spacing = 800",
         "fence_radius = 7000",
         "comm_range = 8500",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 3060",
         "battery_drain_hover = 0.002083",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.000694"
       ],
       "cruise_ms": 42,
-      "assumed": "Cruise 42 m/s (151 km/h), 40 h endurance at cruise, mission altitude 500 m and a 4.2 x 3.2 km survey of 5 lanes 0.8 km apart"
+      "assumed": "Cruise 42 m/s (151 km/h), 40 h endurance at cruise, mission altitude 600 m and a 4.2 x 3.2 km survey of 5 lanes 0.8 km apart"
     },
     {
       "id": "mavic3",
@@ -440,7 +440,7 @@
         "fence_radius = 3000",
         "comm_range = 4000",
         "coop_range = 2500",
-        "duration = 2280",
+        "duration = 2340",
         "battery_drain_hover = 0.029762",
         "battery_drain_speed2 = 0.00004409"
       ],
@@ -460,7 +460,7 @@
         "fence_radius = 3000",
         "comm_range = 4000",
         "coop_range = 2500",
-        "duration = 2340",
+        "duration = 2400",
         "battery_drain_hover = 0.029762",
         "battery_drain_speed2 = 0.00004409"
       ],
@@ -478,19 +478,19 @@
         "wing_bank = 65",
         "wing_accel = 6",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 3400",
         "survey = -9900 -7650 9900 7650",
         "survey_spacing = 5100",
         "fence_radius = 22500",
         "comm_range = 27000",
         "coop_range = 10200",
-        "duration = 2520",
+        "duration = 2580",
         "battery_drain_hover = 0.020833",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.006944"
       ],
       "cruise_ms": 220,
-      "assumed": "Cruise 220 m/s (792 km/h), a 2.3 km turn at 65° of bank, 4 h endurance at cruise, mission altitude 500 m and a 19.8 x 15.3 km survey of 4 lanes 5.1 km apart"
+      "assumed": "Cruise 220 m/s (792 km/h), a 2.3 km turn at 65° of bank, 4 h endurance at cruise, mission altitude 3400 m and a 19.8 x 15.3 km survey of 4 lanes 5.1 km apart"
     },
     {
       "id": "vampire",
@@ -506,7 +506,7 @@
         "fence_radius = 3000",
         "comm_range = 4000",
         "coop_range = 2500",
-        "duration = 2340",
+        "duration = 2400",
         "battery_drain_hover = 0.034722",
         "battery_drain_speed2 = 0.00005144"
       ],
@@ -524,19 +524,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 400",
         "survey = 350 -1000 3150 1000",
         "survey_spacing = 500",
         "fence_radius = 5000",
         "comm_range = 6000",
         "coop_range = 2500",
-        "duration = 2760",
+        "duration = 3240",
         "battery_drain_hover = 0.005208",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001736"
       ],
       "cruise_ms": 28,
-      "assumed": "Cruise 28 m/s (101 km/h), 16 h endurance at cruise, mission altitude 300 m and a 2.8 x 2 km survey of 5 lanes 0.5 km apart"
+      "assumed": "Cruise 28 m/s (101 km/h), 16 h endurance at cruise, mission altitude 400 m and a 2.8 x 2 km survey of 5 lanes 0.5 km apart"
     },
     {
       "id": "leleka",
@@ -549,19 +549,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 400",
         "survey = 300 -750 2500 750",
         "survey_spacing = 500",
         "fence_radius = 4000",
         "comm_range = 5000",
         "coop_range = 2500",
-        "duration = 2460",
+        "duration = 3000",
         "battery_drain_hover = 0.027778",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.009259"
       ],
       "cruise_ms": 22,
-      "assumed": "Cruise 22 m/s (79 km/h), 3 h endurance at cruise, mission altitude 300 m and a 2.2 x 1.5 km survey of 4 lanes 0.5 km apart"
+      "assumed": "Cruise 22 m/s (79 km/h), 3 h endurance at cruise, mission altitude 400 m and a 2.2 x 1.5 km survey of 4 lanes 0.5 km apart"
     },
     {
       "id": "shark",
@@ -574,19 +574,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 400",
         "survey = 350 -1000 2850 1000",
         "survey_spacing = 500",
         "fence_radius = 4500",
         "comm_range = 5500",
         "coop_range = 2500",
-        "duration = 2760",
+        "duration = 3300",
         "battery_drain_hover = 0.013889",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.004630"
       ],
       "cruise_ms": 25,
-      "assumed": "Cruise 25 m/s (90 km/h), 6 h endurance at cruise, mission altitude 300 m and a 2.5 x 2 km survey of 5 lanes 0.5 km apart"
+      "assumed": "Cruise 25 m/s (90 km/h), 6 h endurance at cruise, mission altitude 400 m and a 2.5 x 2 km survey of 5 lanes 0.5 km apart"
     },
     {
       "id": "tb2",
@@ -598,19 +598,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 450 -1200 4050 1200",
         "survey_spacing = 800",
         "fence_radius = 6000",
         "comm_range = 7500",
         "coop_range = 2500",
-        "duration = 2820",
+        "duration = 2760",
         "battery_drain_hover = 0.003086",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001029"
       ],
       "cruise_ms": 36,
-      "assumed": "Cruise 36 m/s (130 km/h), 27 h endurance at cruise, mission altitude 500 m and a 3.6 x 2.4 km survey of 4 lanes 0.8 km apart"
+      "assumed": "Cruise 36 m/s (130 km/h), 27 h endurance at cruise, mission altitude 600 m and a 3.6 x 2.4 km survey of 4 lanes 0.8 km apart"
     },
     {
       "id": "mohajer6",
@@ -623,19 +623,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 550 -1600 4750 1600",
         "survey_spacing = 800",
         "fence_radius = 7000",
         "comm_range = 8500",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 3060",
         "battery_drain_hover = 0.006944",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.002315"
       ],
       "cruise_ms": 42,
-      "assumed": "Cruise 42 m/s (151 km/h), 12 h endurance at cruise, mission altitude 500 m and a 4.2 x 3.2 km survey of 5 lanes 0.8 km apart"
+      "assumed": "Cruise 42 m/s (151 km/h), 12 h endurance at cruise, mission altitude 600 m and a 4.2 x 3.2 km survey of 5 lanes 0.8 km apart"
     },
     {
       "id": "ch95",
@@ -647,19 +647,19 @@
         "wing_bank = 35",
         "wing_accel = 2.5",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 700",
         "survey = 750 -2000 6250 2000",
         "survey_spacing = 1000",
         "fence_radius = 9500",
         "comm_range = 11500",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 3000",
         "battery_drain_hover = 0.004167",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001389"
       ],
       "cruise_ms": 55,
-      "assumed": "Cruise 55 m/s (198 km/h), a 0.4 km turn at 35° of bank, 20 h endurance at cruise, mission altitude 500 m and a 5.5 x 4 km survey of 5 lanes 1 km apart"
+      "assumed": "Cruise 55 m/s (198 km/h), a 0.4 km turn at 35° of bank, 20 h endurance at cruise, mission altitude 700 m and a 5.5 x 4 km survey of 5 lanes 1 km apart"
     },
     {
       "id": "wingloong2",
@@ -672,19 +672,19 @@
         "wing_bank = 35",
         "wing_accel = 2.5",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 800",
         "survey = 900 -2400 7000 2400",
         "survey_spacing = 1200",
         "fence_radius = 10500",
         "comm_range = 13000",
         "coop_range = 2500",
-        "duration = 3180",
+        "duration = 3060",
         "battery_drain_hover = 0.004167",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001389"
       ],
       "cruise_ms": 61,
-      "assumed": "Cruise 61 m/s (220 km/h), a 0.5 km turn at 35° of bank, 20 h endurance at cruise, mission altitude 500 m and a 6.1 x 4.8 km survey of 5 lanes 1.2 km apart"
+      "assumed": "Cruise 61 m/s (220 km/h), a 0.5 km turn at 35° of bank, 20 h endurance at cruise, mission altitude 800 m and a 6.1 x 4.8 km survey of 5 lanes 1.2 km apart"
     },
     {
       "id": "hermes900",
@@ -697,7 +697,7 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 400 -1200 3500 1200",
         "survey_spacing = 800",
         "fence_radius = 5500",
@@ -709,7 +709,7 @@
         "battery_drain_wing = 0.000772"
       ],
       "cruise_ms": 31,
-      "assumed": "Cruise 31 m/s (112 km/h), 36 h endurance at cruise, mission altitude 500 m and a 3.1 x 2.4 km survey of 4 lanes 0.8 km apart"
+      "assumed": "Cruise 31 m/s (112 km/h), 36 h endurance at cruise, mission altitude 600 m and a 3.1 x 2.4 km survey of 4 lanes 0.8 km apart"
     },
     {
       "id": "shahed238",
@@ -721,19 +721,19 @@
         "wing_bank = 45",
         "wing_accel = 4",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 3000",
         "survey = -7000 -6600 7000 6600",
         "survey_spacing = 4400",
         "fence_radius = 18500",
         "comm_range = 22500",
         "coop_range = 8800",
-        "duration = 2700",
+        "duration = 2940",
         "battery_drain_hover = 0.041667",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.013889"
       ],
       "cruise_ms": 140,
-      "assumed": "Cruise 140 m/s (504 km/h), a 2.0 km turn at 45° of bank, 2 h endurance at cruise, mission altitude 500 m and a 14 x 13.2 km survey of 4 lanes 4.4 km apart"
+      "assumed": "Cruise 140 m/s (504 km/h), a 2.0 km turn at 45° of bank, 2 h endurance at cruise, mission altitude 3000 m and a 14 x 13.2 km survey of 4 lanes 4.4 km apart"
     },
     {
       "id": "shahed136",
@@ -745,19 +745,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 600 -1600 5100 1600",
         "survey_spacing = 800",
         "fence_radius = 7500",
         "comm_range = 9000",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 3000",
         "battery_drain_hover = 0.010417",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.003472"
       ],
       "cruise_ms": 45,
-      "assumed": "Cruise 45 m/s (162 km/h), 8 h endurance at cruise, mission altitude 500 m and a 4.5 x 3.2 km survey of 5 lanes 0.8 km apart"
+      "assumed": "Cruise 45 m/s (162 km/h), 8 h endurance at cruise, mission altitude 600 m and a 4.5 x 3.2 km survey of 5 lanes 0.8 km apart"
     },
     {
       "id": "lancet",
@@ -770,19 +770,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 400",
         "survey = 400 -1000 3400 1000",
         "survey_spacing = 500",
         "fence_radius = 5500",
         "comm_range = 7000",
         "coop_range = 2500",
-        "duration = 2760",
+        "duration = 3240",
         "battery_drain_hover = 0.111111",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.037037"
       ],
       "cruise_ms": 30,
-      "assumed": "Cruise 30 m/s (108 km/h), 0.75 h endurance at cruise, mission altitude 300 m and a 3 x 2 km survey of 5 lanes 0.5 km apart"
+      "assumed": "Cruise 30 m/s (108 km/h), 0.75 h endurance at cruise, mission altitude 400 m and a 3 x 2 km survey of 5 lanes 0.5 km apart"
     },
     {
       "id": "switchblade600",
@@ -795,19 +795,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 200",
+        "altitude = 300",
         "survey = 400 -700 3500 700",
         "survey_spacing = 350",
         "fence_radius = 5500",
         "comm_range = 7000",
         "coop_range = 2500",
-        "duration = 2460",
+        "duration = 2880",
         "battery_drain_hover = 0.124378",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.041459"
       ],
       "cruise_ms": 31,
-      "assumed": "Cruise 31 m/s (112 km/h), 0.67 h endurance at cruise, mission altitude 200 m and a 3.1 x 1.4 km survey of 5 lanes 0.35 km apart"
+      "assumed": "Cruise 31 m/s (112 km/h), 0.67 h endurance at cruise, mission altitude 300 m and a 3.1 x 1.4 km survey of 5 lanes 0.35 km apart"
     },
     {
       "id": "hx2",
@@ -820,19 +820,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 200",
+        "altitude = 400",
         "survey = 500 -1100 4500 1100",
         "survey_spacing = 550",
         "fence_radius = 6500",
         "comm_range = 8000",
         "coop_range = 2500",
-        "duration = 2520",
+        "duration = 3180",
         "battery_drain_hover = 0.083333",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.027778"
       ],
       "cruise_ms": 40,
-      "assumed": "Cruise 40 m/s (144 km/h), 1 h endurance at cruise, mission altitude 200 m and a 4 x 2.2 km survey of 5 lanes 0.55 km apart"
+      "assumed": "Cruise 40 m/s (144 km/h), 1 h endurance at cruise, mission altitude 400 m and a 4 x 2.2 km survey of 5 lanes 0.55 km apart"
     },
     {
       "id": "warmate",
@@ -845,19 +845,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 200",
+        "altitude = 300",
         "survey = 300 -700 2500 700",
         "survey_spacing = 350",
         "fence_radius = 4000",
         "comm_range = 5000",
         "coop_range = 2500",
-        "duration = 2520",
+        "duration = 2940",
         "battery_drain_hover = 0.100402",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.033467"
       ],
       "cruise_ms": 22,
-      "assumed": "Cruise 22 m/s (79 km/h), 0.83 h endurance at cruise, mission altitude 200 m and a 2.2 x 1.4 km survey of 5 lanes 0.35 km apart"
+      "assumed": "Cruise 22 m/s (79 km/h), 0.83 h endurance at cruise, mission altitude 300 m and a 2.2 x 1.4 km survey of 5 lanes 0.35 km apart"
     },
     {
       "id": "hornet",
@@ -869,19 +869,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 200",
+        "altitude = 500",
         "survey = 600 -1300 5100 1300",
         "survey_spacing = 650",
         "fence_radius = 7500",
         "comm_range = 9000",
         "coop_range = 2500",
-        "duration = 2580",
+        "duration = 3480",
         "battery_drain_hover = 0.083333",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.027778"
       ],
       "cruise_ms": 45,
-      "assumed": "Cruise 45 m/s (162 km/h), 1 h endurance at cruise, mission altitude 200 m and a 4.5 x 2.6 km survey of 5 lanes 0.65 km apart"
+      "assumed": "Cruise 45 m/s (162 km/h), 1 h endurance at cruise, mission altitude 500 m and a 4.5 x 2.6 km survey of 5 lanes 0.65 km apart"
     },
     {
       "id": "harop",
@@ -894,19 +894,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 650 -1700 5650 1700",
         "survey_spacing = 850",
         "fence_radius = 8500",
         "comm_range = 10500",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 2940",
         "battery_drain_hover = 0.013889",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.004630"
       ],
       "cruise_ms": 50,
-      "assumed": "Cruise 50 m/s (180 km/h), a 0.4 km turn at 35° of bank, 6 h endurance at cruise, mission altitude 500 m and a 5 x 3.4 km survey of 5 lanes 0.85 km apart"
+      "assumed": "Cruise 50 m/s (180 km/h), a 0.4 km turn at 35° of bank, 6 h endurance at cruise, mission altitude 600 m and a 5 x 3.4 km survey of 5 lanes 0.85 km apart"
     },
     {
       "id": "fp1",
@@ -919,19 +919,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 600 -1600 5100 1600",
         "survey_spacing = 800",
         "fence_radius = 7500",
         "comm_range = 9000",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 3000",
         "battery_drain_hover = 0.008333",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.002778"
       ],
       "cruise_ms": 45,
-      "assumed": "Cruise 45 m/s (162 km/h), 10 h endurance at cruise, mission altitude 500 m and a 4.5 x 3.2 km survey of 5 lanes 0.8 km apart"
+      "assumed": "Cruise 45 m/s (162 km/h), 10 h endurance at cruise, mission altitude 600 m and a 4.5 x 3.2 km survey of 5 lanes 0.8 km apart"
     },
     {
       "id": "liutyi",
@@ -944,19 +944,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 500",
+        "altitude = 600",
         "survey = 550 -1600 4950 1600",
         "survey_spacing = 800",
         "fence_radius = 7500",
         "comm_range = 9000",
         "coop_range = 2500",
-        "duration = 3120",
+        "duration = 3000",
         "battery_drain_hover = 0.005556",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.001852"
       ],
       "cruise_ms": 44,
-      "assumed": "Cruise 44 m/s (158 km/h), 15 h endurance at cruise, mission altitude 500 m and a 4.4 x 3.2 km survey of 5 lanes 0.8 km apart"
+      "assumed": "Cruise 44 m/s (158 km/h), 15 h endurance at cruise, mission altitude 600 m and a 4.4 x 3.2 km survey of 5 lanes 0.8 km apart"
     },
     {
       "id": "gerbera",
@@ -968,19 +968,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 300",
+        "altitude = 400",
         "survey = 500 -1100 4500 1100",
         "survey_spacing = 550",
         "fence_radius = 6500",
         "comm_range = 8000",
         "coop_range = 2500",
-        "duration = 2700",
+        "duration = 3180",
         "battery_drain_hover = 0.041667",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.013889"
       ],
       "cruise_ms": 40,
-      "assumed": "Cruise 40 m/s (144 km/h), 2 h endurance at cruise, mission altitude 300 m and a 4 x 2.2 km survey of 5 lanes 0.55 km apart"
+      "assumed": "Cruise 40 m/s (144 km/h), 2 h endurance at cruise, mission altitude 400 m and a 4 x 2.2 km survey of 5 lanes 0.55 km apart"
     },
     {
       "id": "molniya",
@@ -992,19 +992,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 150",
+        "altitude = 200",
         "survey = 350 -600 3150 600",
         "survey_spacing = 300",
         "fence_radius = 5000",
         "comm_range = 6000",
         "coop_range = 2500",
-        "duration = 2400",
+        "duration = 2640",
         "battery_drain_hover = 0.166667",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.055556"
       ],
       "cruise_ms": 28,
-      "assumed": "Cruise 28 m/s (101 km/h), 0.5 h endurance at cruise, mission altitude 150 m and a 2.8 x 1.2 km survey of 5 lanes 0.3 km apart"
+      "assumed": "Cruise 28 m/s (101 km/h), 0.5 h endurance at cruise, mission altitude 200 m and a 2.8 x 1.2 km survey of 5 lanes 0.3 km apart"
     },
     {
       "id": "ram2x",
@@ -1016,19 +1016,19 @@
         "wing_bank = 35",
         "wing_accel = 2",
         "cruise_speed = 10",
-        "altitude = 200",
+        "altitude = 300",
         "survey = 400 -700 3400 700",
         "survey_spacing = 350",
         "fence_radius = 5000",
         "comm_range = 6000",
         "coop_range = 2500",
-        "duration = 2460",
+        "duration = 2880",
         "battery_drain_hover = 0.166667",
         "battery_drain_speed2 = 0",
         "battery_drain_wing = 0.055556"
       ],
       "cruise_ms": 30,
-      "assumed": "Cruise 30 m/s (108 km/h), 0.5 h endurance at cruise, mission altitude 200 m and a 3 x 1.4 km survey of 5 lanes 0.35 km apart"
+      "assumed": "Cruise 30 m/s (108 km/h), 0.5 h endurance at cruise, mission altitude 300 m and a 3 x 1.4 km survey of 5 lanes 0.35 km apart"
     },
     {
       "id": "fpv",
@@ -1043,7 +1043,7 @@
         "fence_radius = 4500",
         "comm_range = 5500",
         "coop_range = 2500",
-        "duration = 2400",
+        "duration = 2460",
         "battery_drain_hover = 0.138889",
         "battery_drain_speed2 = 0.00005144"
       ],

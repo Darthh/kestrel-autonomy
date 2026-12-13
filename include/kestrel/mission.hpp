@@ -146,7 +146,9 @@ class Mission {
   Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
   int zones_planned_ = -1;  // active zones when the route was planned
   bool vtol_ = false, wing_ = false, transitioning_ = false, back_transition_ = false;
+  double hover_height_ = 0.0;  // m: takeoff and landing height; a high-flying VTOL climbs the rest on the wing
   mutable int turn_dir_ = 0;
+  mutable bool opening_ = false;  // wing flight: flying on to open the distance to a waypoint inside the turn
   bool slowing_ = false;      // wing flight: slowing to transition speed before pitching up to hover  // wing flight: the way a turn toward a target behind was begun
 
   MissionInputs in_;

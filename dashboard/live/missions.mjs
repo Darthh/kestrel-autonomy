@@ -189,7 +189,7 @@ export function validate(p) {
     !inside(p.count, 1, 6) ||
     !inside(p.seed, 0, 999999) ||
     !inside(p.sea, 0, 6) ||
-    !finite(p.alt, 15, 500) ||
+    !finite(p.alt, 15, 6000) ||
     !finite(p.spacing, 20, 10000) ||
     !inside(p.loss, 0, 3600) ||
     !finite(p.orbit, 25, 500) ||
@@ -236,6 +236,10 @@ export function estimate(p, model) {
     [s, w, n, e] = p.area;
   const lanes = Math.floor((e - w) / p.spacing + 1e-9) + 1;
   const speed = (p.preset && model?.cruise_ms) || 10;
+  // Up and down: in hover at 3 m/s up and 1.5 m/s down; a wing cruising above 500 m hovers only to
+  // 150 m and climbs and descends the rest on the wing at 15% of its speed, at least 5 m/s.
+  const wing = proxy[p.profile] !== "multirotor" && p.alt > 500;
+  const vertical = wing ? 150 * 1.4 + (2 * (p.alt - 150)) / Math.max(5, 0.15 * speed) : p.alt * 1.4;
   const distance = Math.hypot((n + s) / 2, (e + w) / 2);
   const path =
     p.skill === "survey"
@@ -245,7 +249,7 @@ export function estimate(p, model) {
         : p.step * Math.floor((p.legs + 1) ** 2 / 4);
   return {
     lanes: p.skill === "survey" ? lanes : 0,
-    seconds: Math.ceil((2 * distance + path) / speed + p.alt * 1.4),
+    seconds: Math.ceil((2 * distance + path) / speed + vertical),
     area: ((n - s) * (e - w)) / 1e6,
     swath: 2 * p.alt * Math.tan((40 * Math.PI) / 180) * weather[p.weather][1],
   };
