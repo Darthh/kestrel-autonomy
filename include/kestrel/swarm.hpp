@@ -114,6 +114,7 @@ class SwarmWorld {
   int agents() const;
   const AgentSim& agent(int i) const;
   bool alive(int i) const;
+  bool shotDown(int i) const;  // downed by an air defense, not a simulated failure
   const std::vector<Lane>& lanes() const;
   int laneOwner(int lane) const;   // the agent whose own plan holds it, or -1
   int laneDoneBy(int lane) const;  // -1 while unfinished

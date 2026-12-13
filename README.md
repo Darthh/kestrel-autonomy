@@ -93,6 +93,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Cooperative localization | A drone without GPS fuses ranges to GPS-aided neighbours, with the neighbour's uncertainty folded into the range noise; GPS-only anchors keep information from looping back. |
 | Collision avoidance | Reciprocal velocity obstacles on position beacons, with each drone's 3-sigma added to the separation and a pass-on-the-right tie-break. |
 | Electronic warfare | GPS jammers, GPS spoofers and radio jammers as circles on the map, switched on and off in time. Transit legs route around known jammers when the detour is worth it. |
+| Air defense | `air_defenses` circles. A drone that flies inside one draws a missile and is shot down 6 s later. In the station, **Instructor - Add to map → Air defense** draws one mid-flight and raises a red **Missile inbound** alert. |
 | Moving-vehicle tracking | Drones keep ground vehicles in custody from rough cues: a Kalman filter per vehicle, and sensor tasking by expected information gain weighted by the chance of finding the vehicle. |
 | Live ground station | The core compiled to WebAssembly and run in the browser; operator actions recorded as scenario items, exported sessions replay bit for bit, rewind replays the actions before the target. |
 | Learned pilot | A linear contingency policy trained with the cross-entropy method on a Gymnasium environment (pybind11), flown inside a battery safety floor and scored against the hand-written rules. |

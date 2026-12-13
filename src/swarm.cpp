@@ -37,6 +37,7 @@ constexpr double kBudgetBeaconPeriod = 0.5;  // s between beacons when bandwidth
 constexpr double kDeadReckonGrowth = 1.0;    // m/s: how fast an old beacon's position uncertainty grows
 constexpr double kRelayAfter = 5.0;          // s of silence before a teammate flies out to relay (relay_hold)
 constexpr double kRelayGiveUp = 90.0;        // s of silence after which a relay stops waiting
+constexpr double kMissileFlight = 6.0;       // s from an air-defense launch to impact
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
 constexpr double kWingBand = 20.0;           // m: in a mixed fleet, wings survey this much above the multirotors
@@ -244,6 +245,8 @@ struct SwarmWorld::Impl {
     relay_arrived.assign(un, -1.0);
     relay_ended.assign(un * un, -1.0);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
+    impact_at.assign(un, std::numeric_limits<double>::infinity());
+    shot_down.assign(un, 0);
     setFailures();
     alive.assign(un, 1);
     heard.assign(un * un, 0.0);
@@ -659,6 +662,17 @@ struct SwarmWorld::Impl {
         alive[i] = 0;
         events.push_back({t, static_cast<int>(i), "agent_failed", "stops flying and broadcasting"});
       }
+      // One missile per vehicle: launched when it first flies into an air defense, it hits even
+      // if the vehicle leaves the circle or the instructor removes the site in the meantime.
+      if (!std::isfinite(impact_at[i]) && airborne(i) && coveredByAny(agents[i]->truth().p.head<2>(), s.air_defenses, t)) {
+        impact_at[i] = t + kMissileFlight;
+        events.push_back({t, static_cast<int>(i), "missile_inbound", "air defense launch, impact in 6 s"});
+      }
+      if (alive[i] && t >= impact_at[i]) {
+        alive[i] = 0;
+        shot_down[i] = 1;
+        events.push_back({t, static_cast<int>(i), "shot_down", "hit by air defense"});
+      }
       if (running(i)) any = agents[i]->step() || any;
     }
     if (!any) {
@@ -793,6 +807,8 @@ struct SwarmWorld::Impl {
   std::vector<double> relay_arrived;  // when that relay reached its hold point, or -1
   std::vector<double> relay_ended;    // [relay * n + silent]: newest beacon heard when it last stood down
   std::vector<double> fail_at;
+  std::vector<double> impact_at;  // s, when an air-defense missile hits each vehicle
+  std::vector<char> shot_down;
   std::vector<char> alive;
   std::vector<double> heard;
   std::vector<char> forgotten;
@@ -828,6 +844,7 @@ const Scenario& SwarmWorld::scenario() const { return im_->s; }
 int SwarmWorld::agents() const { return im_->n; }
 const AgentSim& SwarmWorld::agent(int i) const { return *im_->agents[static_cast<std::size_t>(i)]; }
 bool SwarmWorld::alive(int i) const { return im_->alive[static_cast<std::size_t>(i)] != 0; }
+bool SwarmWorld::shotDown(int i) const { return im_->shot_down[static_cast<std::size_t>(i)] != 0; }
 const std::vector<Lane>& SwarmWorld::lanes() const { return im_->lanes; }
 int SwarmWorld::laneDoneBy(int lane) const { return im_->done_by[static_cast<std::size_t>(lane)]; }
 const std::vector<SwarmEvent>& SwarmWorld::events() const { return im_->events; }
@@ -893,7 +910,7 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     const RunResult r = w.agents[i]->result();
     o << (i ? ",\n    " : "\n    ") << "{\"id\": " << i << ", \"failed_at\": ";
     if (std::isfinite(w.fail_at[i]) && w.fail_at[i] <= w.t) o << w.fail_at[i]; else o << "null";
-    o << ", \"outcome\": " << quoted(w.alive[i] ? r.outcome : "failed") << ", \"end_time\": " << r.end_time
+    o << ", \"outcome\": " << quoted(w.alive[i] ? r.outcome : w.shot_down[i] ? "shot_down" : "failed") << ", \"end_time\": " << r.end_time
       << ", \"battery\": " << w.agents[i]->battery() << ", \"range_fusions\": " << w.fusions[i]
       << ", \"max_error\": " << w.max_error[i] << ", \"messages_sent\": " << w.sent[i]
       << ", \"messages_shed\": " << w.shed[i] << ", \"track\": [";

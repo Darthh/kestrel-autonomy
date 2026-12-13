@@ -105,7 +105,7 @@ function aircraftRows(f, selected) {
           '" aria-pressed="' +
           (id === selected) +
           '" style="--tone:' +
-          colors[id] +
+          (a.outcome === "shot_down" ? "#ff3b30;--friend:#ff3b30" : colors[id]) +
           '">' +
           '<div class="spread"><b>' +
           callsign(id) +

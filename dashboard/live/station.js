@@ -181,6 +181,18 @@ function tool(id = "select") {
   $("tool-hint").textContent = hint;
   if (id !== "select" && $("instructor").hidden) toast(hint);
 }
+// Red banner while an air-defense missile is in the air (6 s), then briefly after impact.
+function missileAlert(t, events) {
+  const inbound = events.filter((e) => e.kind === "missile_inbound" && t < e.t + 6);
+  const down = events.filter((e) => e.kind === "shot_down" && t < e.t + 4);
+  const box = $("missileAlert");
+  box.hidden = !inbound.length && !down.length;
+  if (box.hidden) return;
+  box.innerHTML = inbound.length
+    ? "<strong>Missile inbound</strong>" +
+      inbound.map((e) => callsign(e.id) + " · impact in " + Math.max(0, Math.ceil(e.t + 6 - t)) + " s").join("<br>")
+    : "<strong>Shot down</strong>" + down.map((e) => callsign(e.id)).join(" · ");
+}
 function select(i) {
   if (!rec || i < 0 || i >= rec.plan.count || tab === "plan") return;
   selected = i;
@@ -229,6 +241,7 @@ function render() {
   $("timeline").value = f.t;
   renderView(rec, k, selected, marks, prefs, map, flagged);
   const events = rec.events.slice(0, f.eventCount);
+  missileAlert(f.t, events);
   $("ticks").innerHTML = [
     ...events.filter((e) => ["Warning", "Critical", "Advisory"].includes(e.level)),
     ...marks,

@@ -344,7 +344,7 @@ export function replaySpec(data) {
       (kind === "outage" && args.length === 2 && ["gps_outages", "link_losses"].includes(value) && n === 30) ||
       (kind === "zone" &&
         args.length === 4 &&
-        ["gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones"].includes(value) &&
+        ["gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"].includes(value) &&
         finite(n, -20000, 20000) &&
         finite(e, -20000, 20000) &&
         finite(r, 15, 30000));

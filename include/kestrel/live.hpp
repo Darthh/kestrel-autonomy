@@ -35,7 +35,7 @@ class LiveSession {
   std::string tree(int agent) const; // JSON: that vehicle's behavior tree with each node's last status
 
   // Commands, effective from the next step.
-  void addZone(const std::string& key, double north, double east, double radius);  // gps_jammers, gps_spoofers, comm_jammers, no_fly_zones
+  void addZone(const std::string& key, double north, double east, double radius);  // gps_jammers, gps_spoofers, comm_jammers, no_fly_zones, air_defenses
   void endZone(const std::string& key, int index);  // switch the index-th zone added under key off now
   void failAgent(int agent);
   void outage(const std::string& key, double seconds);  // gps_outages, vo_outages or link_losses, from now

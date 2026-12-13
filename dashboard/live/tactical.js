@@ -291,7 +291,7 @@ export function drawTracks(map) {
     }
     // Data block (text amplifiers): callsign; altitude and ground speed; heading and 2σ or state.
     const lines = [callsign(i)];
-    if (a.lost) lines.push((a.alive ? "NO TLM " : "LOST ") + (a.seen == null ? "" : clock(Math.max(0, t - a.seen))));
+    if (a.lost) lines.push((a.alive ? "NO TLM " : a.outcome === "shot_down" ? "DOWN " : "LOST ") + (a.seen == null ? "" : clock(Math.max(0, t - a.seen))));
     else {
       lines.push("A" + String(Math.round(alt)).padStart(3, "0") + " G" + speed.toFixed(0).padStart(2, "0"));
       if (active) lines.push("H" + (speed > 0.45 ? three(bearingTo(a.v[0], a.v[1])) : "---") + " 2σ" + (2 * a.sigma).toFixed(1));

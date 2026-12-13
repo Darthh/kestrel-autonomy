@@ -13,7 +13,7 @@
 namespace kestrel {
 namespace {
 
-const std::set<std::string> kZoneKeys = {"gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones"};
+const std::set<std::string> kZoneKeys = {"gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"};
 const std::set<std::string> kWindowKeys = {"gps_outages", "vo_outages", "link_losses"};
 
 std::string num(double x, int digits = 3) {
@@ -175,6 +175,8 @@ std::string LiveSession::layers() const {
   zonesJson(o, "gps_spoofers", s.gps_spoofers, b.gps_spoofers.size());
   o << ",";
   zonesJson(o, "comm_jammers", s.comm_jammers, b.comm_jammers.size());
+  o << ",";
+  zonesJson(o, "air_defenses", s.air_defenses, b.air_defenses.size());
   o << ",\"airframes\":[";  // each drone's own type, for a mixed fleet
   for (int i = 0; i < world_->agents(); ++i) o << (i ? "," : "") << quoted(world_->agent(i).scenario().airframe);
   o << "],\"lanes\":[";
@@ -199,7 +201,7 @@ std::string LiveSession::state() const {
     const MatN& P = f.cov();
     const AgentStatus st = a.status();
     const Mission& m = a.mission();
-    std::string outcome = !w.alive(i) ? "failed" : (a.done() ? a.outcome() : "flying");
+    std::string outcome = !w.alive(i) ? (w.shotDown(i) ? "shot_down" : "failed") : (a.done() ? a.outcome() : "flying");
     o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) ? 1 : 0) << ",\"outcome\":" << quoted(outcome)
       << ",\"p\":[" << num(x.p.x(), 2) << "," << num(x.p.y(), 2) << "," << num(-x.p.z(), 1) << "],\"v\":[" << num(x.v.x(), 2) << ","
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","

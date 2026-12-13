@@ -155,7 +155,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "home", "agents",
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
-      "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
+      "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing"};
@@ -268,6 +268,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");
+  s.air_defenses = parseZones(c, "air_defenses");
   s.ew_routing = c.number("ew_routing", 1.0) != 0.0;
   s.jam_cost = c.number("jam_cost", s.jam_cost);
   s.wind_changes = parseWindChanges(c);

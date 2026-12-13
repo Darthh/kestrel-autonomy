@@ -14,7 +14,9 @@ export const activity = (a) =>
   a.lost
     ? a.alive
       ? "Disconnected"
-      : "Failed"
+      : a.outcome === "shot_down"
+        ? "Shot down"
+        : "Failed"
     : a.outcome !== "flying"
       ? a.outcome === "completed"
         ? "Landed"
@@ -50,6 +52,8 @@ export function explain([t, id, kind, detail], state) {
       "Aircraft stopped reporting",
       "Simulator failure. The last reported position is frozen. " + impact,
     ],
+    missile_inbound: ["Critical", "Missile inbound", "An air defense launched at the aircraft. Impact in 6 s."],
+    shot_down: ["Critical", "Shot down", "Air defense destroyed the aircraft. " + impact],
     agent_presumed_lost: [
       "Warning",
       "Team lost contact with " + (name ? callsign(+name[1]) : "a peer"),
@@ -108,7 +112,7 @@ export function report(a, previous, t) {
     ...(fields || fallback),
     alive: a.alive,
     lost,
-    outcome: a.alive ? (fields?.outcome ?? "flying") : "failed",
+    outcome: a.alive ? (fields?.outcome ?? "flying") : a.outcome === "shot_down" ? "shot_down" : "failed",
   };
 }
 export class Recorder {

@@ -25,6 +25,7 @@ const TACTICAL = {
   gps_spoofers: "EW · GPS SPOOF",
   comm_jammers: "EW · C2 JAM",
   no_fly_zones: "NFZ",
+  air_defenses: "AD · SAM",
 };
 // Threats an operator can draw, as LiveSession scenario keys.
 export const ZONES = {
@@ -32,6 +33,7 @@ export const ZONES = {
   gps_spoofers: { label: "GPS spoofer", color: "#f2b03d" },
   comm_jammers: { label: "Radio jammer", color: "#b98cff" },
   no_fly_zones: { label: "No-fly zone", color: "#3ddc97" },
+  air_defenses: { label: "Air defense", color: "#ff3b30" },
 };
 const metricStep = (m) => {
   const unit = 10 ** Math.floor(Math.log10(Math.max(m, 0.01)));
@@ -668,8 +670,9 @@ export class SurveyMap {
       }
       const active = i === this.selected;
       if (a.lost) {
+        const down = a.outcome === "shot_down";
         ctx.save();
-        ctx.strokeStyle = "#ff9781";
+        ctx.strokeStyle = down ? "#ff3b30" : "#ff9781";
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(x - 6, y - 6);
@@ -680,7 +683,7 @@ export class SurveyMap {
         ctx.restore();
         const left = x + 11,
           top = y - 9,
-          w = this.tag(callsign(i) + "  LAST", left, top, "#ffac91");
+          w = this.tag(callsign(i) + (down ? "  DOWN" : "  LAST"), left, top, down ? "#ff3b30" : "#ffac91");
         this.hits.push({ i, x, y, left, top, w });
         continue;
       }

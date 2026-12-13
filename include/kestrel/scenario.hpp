@@ -102,6 +102,9 @@ struct Scenario {
   std::vector<Zone> gps_jammers;
   std::vector<Zone> gps_spoofers;
   std::vector<Zone> comm_jammers;
+  // Simulated air defense: a vehicle flying inside one draws a missile that downs it
+  // kMissileFlight seconds later, wherever it has flown by then.
+  std::vector<Zone> air_defenses;
   bool ew_routing = true;          // transit legs avoid known GPS jammers when the detour is worth it
   double jam_cost = 3.0;           // extra cost per metre inside a known jammer, in metres
   struct WindChange {

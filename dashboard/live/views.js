@@ -293,7 +293,7 @@ export function fleetRows(state, selected, wide = false) {
         '" class="fleet-row" aria-pressed="' +
         (selected === i) +
         '" style="--tone:' +
-        colors[i % colors.length] +
+        (a.outcome === "shot_down" ? "#ff3b30;--friend:#ff3b30" : colors[i % colors.length]) +
         '"><i></i><strong>' +
         callsign(i) +
         '</strong><span class="' +

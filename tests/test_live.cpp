@@ -52,6 +52,31 @@ TEST(LiveSession, AnExportedSessionReplaysBitForBit) {
   expectSameAsReplay(live, exported, 4);
 }
 
+TEST(LiveSession, AnAirDefenseDownsEachDroneSixSecondsAfterLaunch) {
+  LiveSession live(kScenario, 4);
+  live.advance(20.0);
+  live.addZone("air_defenses", 300, 0, 500);  // covers the whole survey
+  live.advance(120.0);
+  const auto& events = live.world().events();
+  int downed = 0;
+  for (int i = 0; i < live.world().agents(); ++i) {
+    if (!live.world().shotDown(i)) continue;
+    ++downed;
+    double launch = -1.0, impact = -1.0;
+    for (const auto& ev : events) {
+      if (ev.agent != i) continue;
+      if (ev.kind == "missile_inbound") launch = ev.t;
+      if (ev.kind == "shot_down") impact = ev.t;
+    }
+    ASSERT_GE(launch, 20.0) << "drone " << i;
+    EXPECT_NEAR(impact - launch, 6.0, 0.01) << "drone " << i;
+    EXPECT_FALSE(live.world().alive(i));
+  }
+  EXPECT_GT(downed, 0);
+  EXPECT_NE(live.state().find("\"shot_down\""), std::string::npos);
+  expectSameAsReplay(live, live.exportConfig(), 4);
+}
+
 TEST(LiveSession, RewindDropsLaterCommandsAndReplaysTheRest) {
   LiveSession live(kScenario, 9);
   live.advance(20.0);

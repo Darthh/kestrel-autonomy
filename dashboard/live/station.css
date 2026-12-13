@@ -661,3 +661,7 @@ body[data-results] :is(.annunciators,.connection,#views,#commands,.skip){display
 /* Leaflet needs the station's real dimensions when a shared run is the initial URL. */
 body[data-results] #station{position:fixed;inset:0 0 auto;visibility:hidden;pointer-events:none}
 #results{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
+#missileAlert{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:6;min-width:240px;padding:10px 22px;text-align:center;color:#fff;background:#b3121bf2;border:2px solid #ff5a52;box-shadow:0 0 0 4px #ff3b3033,0 8px 24px #000a;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;pointer-events:none;animation:missile-pulse .9s steps(2) infinite}
+#missileAlert strong{display:block;font-size:19px;letter-spacing:.18em;margin-bottom:3px}
+@keyframes missile-pulse{50%{background:#5d0a0ef2}}
+@media(prefers-reduced-motion:reduce){#missileAlert{animation:none}}

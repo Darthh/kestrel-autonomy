@@ -101,7 +101,7 @@
                   <option value="engineering">Engineering</option>
                 </select>
                 <button id="cameraButton" aria-pressed="false">Camera</button>
-                <button id="insTools" aria-pressed="false">Instructor</button>
+                <button id="insTools" aria-pressed="false">Instructor - Add to map</button>
               </div>
               <div class="map-actions">
                 <div class="segmented" role="group" aria-label="Map perspective">
@@ -137,6 +137,9 @@
                 <button type="button" data-tool="no_fly_zones" aria-pressed="false">
                   <i class="swatch" style="--c: #3ddc97"></i>No-fly zone
                 </button>
+                <button type="button" data-tool="air_defenses" aria-pressed="false">
+                  <i class="swatch" style="--c: #ff3b30"></i>Air defense
+                </button>
                 <button type="button" data-tool="kill" aria-pressed="false">Simulate failure</button>
                 <span class="tool-hint" id="tool-hint" role="status">Click a drone to follow it.</span>
               </div>
@@ -148,6 +151,7 @@
             </div>
             <div id="vehicleBar" class="vehicle-bar" aria-label="Selected aircraft status"></div>
             <div class="map-stage">
+              <div id="missileAlert" role="alert" hidden></div>
               <div id="aircraftBar" class="panel" hidden>
                 <div class="spread">
                   <h2>Aircraft</h2>

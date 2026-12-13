@@ -15,7 +15,7 @@ const MODE = {
 const three = (deg) => String(Math.round(((deg % 360) + 360) % 360) % 360).padStart(3, "0");
 
 export function flightMode(a) {
-  if (a.lost) return a.alive ? "NO TLM" : "LOST";
+  if (a.lost) return a.alive ? "NO TLM" : a.outcome === "shot_down" ? "DOWN" : "LOST";
   if (a.outcome !== "flying") return "ON GROUND";
   const path = a.behavior.split(" > ");
   if (path.includes("ReturnToHome") && path.at(-1) !== "Land") return "RTL";
