@@ -454,7 +454,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .hangar-stage .spread,.hangar-actions small{font-size:13px;color:var(--muted)}
 .hangar-stage .spread{flex-wrap:wrap;gap:6px 10px}
 .hangar-stage small{font-size:inherit}
-#modelShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-self:stretch}
+#modelShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-content:start;gap:6px;align-self:stretch;max-height:clamp(300px,58vh,560px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin;scrollbar-color:#424a52 transparent}
 #modelShelf button{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;background:#202a30;border:1px solid #424a52;border-radius:5px;gap:2px;padding:4px;color:#cad4dc}
 #modelShelf button:hover,#modelShelf button[aria-pressed=true]{border-color:#ffbb72;color:#ffbb72;background:#31383e}
 #modelShelf b{font-size:12px;font-weight:500;line-height:1.2}
@@ -490,7 +490,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
   .hangar-groups .segmented button{flex:1 1 auto;white-space:normal;height:auto;line-height:1.25;padding:6px}
   .hangar-groups .segmented button:first-child{flex:none;white-space:nowrap;padding-inline:9px}
   #modelViewer{height:auto}
-  #modelShelf{grid-row:5;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr))}
+  #modelShelf{grid-row:5;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));max-height:none;overflow:visible;padding-right:0}
   #modelShelf canvas{height:52px}
   .aircraft-reference a:first-of-type{margin-left:0}
   .hangar-stage .spread{flex-wrap:wrap;gap:4px}

@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import exhibit_aircraft
 import exhibit_cameras
+import exhibit_frontline
+import exhibit_loiter
+import exhibit_male
+import exhibit_strike
 import exhibit_wings
 import fleet_models
 from aircraft_studio import save_studio
@@ -39,6 +43,10 @@ palette = {
     **TRIM,
     **exhibit_wings.PALETTE,
     **exhibit_cameras.PALETTE,
+    **exhibit_loiter.PALETTE,
+    **exhibit_strike.PALETTE,
+    **exhibit_frontline.PALETTE,
+    **exhibit_male.PALETTE,
 }
 
 
@@ -61,7 +69,22 @@ def paint_library():
     return materials
 
 
-exhibits = {**exhibit_wings.EXHIBITS, **exhibit_aircraft.EXHIBITS, **exhibit_cameras.EXHIBITS}
+exhibits = {
+    **exhibit_wings.EXHIBITS,
+    **exhibit_aircraft.EXHIBITS,
+    **exhibit_cameras.EXHIBITS,
+    **exhibit_loiter.EXHIBITS,
+    **exhibit_strike.EXHIBITS,
+    **exhibit_frontline.EXHIBITS,
+    **exhibit_male.EXHIBITS,
+}
+# Gallery paint names are shared across modules, so a reused name must keep its color.
+_paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
+           exhibit_frontline.PALETTE, exhibit_male.PALETTE, TRIM, FINISHES]
+for _a in _paints:
+    for _b in _paints:
+        assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
+
 catalogue = {
     "xbat": ("X-BAT", lambda g: build_xbat(g.mesh, g.materials)),
     "bolt": ("Bolt", fleet_models.bolt),

@@ -184,6 +184,10 @@ test("Personal hangar groups can be changed without affecting the model catalogu
   assert.equal(hangarGroup("vbat"), "reusable");
   assert.equal(hangarGroup("mavic3"), "reusable");
   assert.equal(hangarGroup("evomax"), "reusable");
+  assert.equal(hangarGroup("shahed136"), "single");
+  assert.equal(hangarGroup("akinci"), "reusable");
+  // Every gallery model starts in one of the two drone types.
+  for (const id of Object.keys(exhibits)) assert.ok(["single", "reusable"].includes(hangarGroup(id)), id);
   assert.equal(hangarGroup("vbat", { vbat: "" }), "");
   assert.equal(hangarGroup("vbat", { vbat: "unknown" }), "reusable");
   assert.equal(hangarGroup("example", { example: "single" }), "single");
@@ -191,7 +195,7 @@ test("Personal hangar groups can be changed without affecting the model catalogu
   assert.deepEqual(Object.keys(hangarNames), before);
 });
 test("Gallery entries have editable Blender scenes and stay out of simulation plans", () => {
-  assert.equal(Object.keys(exhibits).length, 10);
+  assert.equal(Object.keys(exhibits).length, 32);
   assert.equal(Object.keys(hangarNames).length, Object.keys(models).length + Object.keys(exhibits).length);
   const descriptions = new Set();
   for (const [id, { scene, name, summary }] of Object.entries(exhibits)) {
@@ -259,6 +263,9 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
         vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3,
         lucas: 2, x47b: 1, neuron: 1, shahed238: 1, shahed136: 2, avenger: 1, akinci: 3, aksungur: 3,
         mavic3: 5, evomax: 5,
+        lancet: 2, switchblade600: 2, hx2: 5, warmate: 2, hornet: 2, harop: 2, fp1: 2, liutyi: 2,
+        gerbera: 2, molniya: 3, ram2x: 2, mq28: 1, fpv: 5, vampire: 7, orlan10: 2, leleka: 2, shark: 2,
+        tb2: 2, mohajer6: 2, ch95: 2, wingloong2: 2, hermes900: 2,
       }[id]
     );
     assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);
