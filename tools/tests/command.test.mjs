@@ -175,6 +175,18 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
   assert.equal(rec.at(1.7), 1);
   assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
 });
+test("The offline hangar includes all aircraft and the station module graph", () => {
+  const manifest = file("dashboard/live/offline.js");
+  const modules = new Set(["station.js", "worker.js"]);
+  for (const name of modules) {
+    assert.ok(manifest.includes(JSON.stringify(name)), "Missing offline module " + name);
+    const source = file("dashboard/live/" + name);
+    for (const [, dependency] of source.matchAll(/(?:from|import)\s+["']\.\/([^"']+\.m?js)["']/g))
+      modules.add(dependency);
+  }
+  for (const id of Object.keys(models))
+    assert.ok(manifest.includes(JSON.stringify(id)), "Missing offline aircraft " + id);
+});
 test("Studio looks toward the nose of every +X-forward model, including X-BAT", () => {
   const [x, y, depth] = previewBasis(...studioAngles)(1, 0, 0);
   assert.ok(x < 0 && y < 0 && depth < 0);
