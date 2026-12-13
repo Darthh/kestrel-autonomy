@@ -66,6 +66,8 @@ class Px4Bridge : public rclcpp::Node {
     // Kestrel keeps navigating when GPS is lost. Only a simulator publishes these topics.
     vo_bias_ = rng_.normal3(spec_.vo_bias_sigma);
     vo_scale_ = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+    RCLCPP_INFO(get_logger(), "stand-in camera: scale %.3f, bias %.2f %.2f %.2f m/s (seeded, the same every run)", vo_scale_,
+                vo_bias_.x(), vo_bias_.y(), vo_bias_.z());
     truth_q_sub_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude_groundtruth", qos,
                                                                        [this](const px4_msgs::msg::VehicleAttitude& m) {
                                                                          truth_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
