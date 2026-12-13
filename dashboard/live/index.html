@@ -24,7 +24,11 @@
         <button data-go="fleet">Fleet</button><button data-go="replay">Replay</button>
         <button data-go="debrief">Debrief</button><button data-go="studio">Studio</button>
       </nav>
-      <div class="connection"><i class="status-dot"></i> Simulation</div>
+      <div class="annunciators" role="group" aria-label="Master alerts. Select to acknowledge.">
+        <button id="masterWarning" class="annun warning" data-level="Critical" title="Master warning: unacknowledged critical alerts. Select to acknowledge.">MASTER<br />WARNING</button>
+        <button id="masterCaution" class="annun caution" data-level="Warning" title="Master caution: unacknowledged warnings. Select to acknowledge.">MASTER<br />CAUTION</button>
+      </div>
+      <div class="connection"><i class="status-dot"></i> Simulation <span id="zulu" class="zulu">--:--:--Z</span></div>
       <div id="views">
         <button
           id="viewButton"
@@ -141,6 +145,7 @@
                 <button id="wind">Wind gust</button>
               </div>
             </div>
+            <div id="vehicleBar" class="vehicle-bar" aria-label="Selected aircraft status"></div>
             <div class="map-stage">
               <div id="aircraftBar" class="panel" hidden>
                 <div class="spread">
@@ -192,6 +197,10 @@
                     ><input type="radio" name="basemap" value="street" /> OpenStreetMap
                     <small>2D · online</small></label
                   >
+                  <label
+                    ><input type="radio" name="basemap" value="dark" /> Dark streets
+                    <small>2D · online</small></label
+                  >
                 </fieldset>
                 <fieldset>
                   <legend>Overlays</legend>
@@ -200,6 +209,8 @@
                   <label><input type="checkbox" data-layer="effects" checked /> Exercise features</label>
                   <label><input type="checkbox" data-layer="lanes" checked /> Survey lanes</label>
                   <label><input type="checkbox" data-layer="tracks" checked /> Flight trails</label>
+                  <label><input type="checkbox" data-layer="rings" checked /> Range rings <small>Command</small></label>
+                  <label><input type="checkbox" data-layer="mgrs" checked /> MGRS grid <small>Command</small></label>
                   <label><input type="checkbox" data-layer="grid" /> Metric grid</label>
                   <label><input type="checkbox" data-layer="water" /> Water boundaries</label>
                   <label><input type="checkbox" data-layer="fence" /> Scenario geofence</label>
@@ -212,6 +223,7 @@
               <div class="map-credit" id="map-credit"></div>
 
               <div class="map-notice" id="map-notice" role="status" hidden></div>
+              <div id="cursor" class="cursor-readout" aria-hidden="true"></div>
               <div id="legend" class="overlay-info"></div>
               <div id="camera" hidden>
                 <div class="row">

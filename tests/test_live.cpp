@@ -89,6 +89,8 @@ TEST(LiveSession, ReportsEachVehiclesTreeAndTheMissionLimits) {
   EXPECT_THROW(live.tree(3), std::runtime_error);
   EXPECT_NE(live.layers().find("\"nav_sigma_max\":18.00"), std::string::npos) << live.layers();
   EXPECT_NE(live.layers().find("\"airframe\":\"multirotor\""), std::string::npos) << live.layers();
+  EXPECT_NE(live.layers().find("\"comm_range\":"), std::string::npos) << live.layers();
+  EXPECT_NE(live.state().find("\"goal\":["), std::string::npos) << "a flying drone reports where guidance is taking it";
 }
 
 

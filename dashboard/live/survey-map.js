@@ -1,4 +1,5 @@
-import { callsign, colors } from "./geography.mjs";
+import { callsign, colors, dms, mgrs } from "./geography.mjs";
+import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.js";
 import { TerrainView } from "./terrain.js";
 import { mapModel } from "./airframes.mjs";
 import { drawExercise, drawUncertainty, drawRect } from "./scene.js";
@@ -11,6 +12,18 @@ const attribution = {
   water:
     '<a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html">U.S. Census TIGER/Line</a>',
   street: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
+  dark: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://carto.com/attributions">© CARTO</a>',
+};
+// Online basemaps; the atlas imagery and relief work offline.
+const TILES = {
+  street: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  dark: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+};
+const TACTICAL = {
+  gps_jammers: "EW · GPS JAM",
+  gps_spoofers: "EW · GPS SPOOF",
+  comm_jammers: "EW · C2 JAM",
+  no_fly_zones: "NFZ",
 };
 // Threats an operator can draw, as LiveSession scenario keys.
 export const ZONES = {
@@ -53,6 +66,24 @@ export class SurveyMap {
     this.map.on("click", (event) => this.pick(event.containerPoint.x, event.containerPoint.y));
     this.bindDrawing();
     this.map.on("zoomend", () => this.updateScale());
+    // Cursor readout, as on an operator map: MGRS, latitude/longitude, ground height, and range
+    // and bearing from HOME.
+    this.map.on("mousemove", (event) => {
+      const out = $("cursor");
+      if (!out || !this.site) return;
+      const { lat, lng } = event.latlng,
+        [n, e] = this.site.local(lat, lng),
+        ground = this.site.ground(n, e);
+      out.textContent = [
+        mgrs(lat, lng),
+        dms(lat, "N", "S") + " " + dms(lng, "E", "W"),
+        "ELEV " + (ground === null ? "—" : Math.round(ground) + " M"),
+        String(Math.round(bearingTo(n, e)) % 360).padStart(3, "0") + "° " + (Math.hypot(n, e) / 1000).toFixed(2) + " KM FROM HOME",
+      ].join("   ");
+    });
+    this.map.on("mouseout", () => {
+      if ($("cursor")) $("cursor").textContent = "";
+    });
     this.map.setView([32.776, -117.218], 16);
     this.bindControls();
     this.observer = new ResizeObserver(() => {
@@ -145,23 +176,24 @@ export class SurveyMap {
   }
   setMode(mode) {
     if (!this.site) return;
-    if (mode === "street" && this.in3D) this.perspective(false);
+    if (TILES[mode] && this.in3D) this.perspective(false);
     this.mode = mode;
     for (const layer of Object.values(this.images)) layer.remove();
-    if (this.street) this.street.remove();
-    if (mode === "street") {
+    this.tiles ||= {};
+    for (const layer of Object.values(this.tiles)) layer.remove();
+    if (TILES[mode]) {
       this.map.setMaxBounds(null);
       this.map.setMinZoom(2);
-      if (!this.street) {
-        this.street = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 });
-        this.street.on("tileerror", () => {
-          if (this.mode !== "street") return;
+      if (!this.tiles[mode]) {
+        this.tiles[mode] = L.tileLayer(TILES[mode], { maxZoom: 19, subdomains: "abcd" });
+        this.tiles[mode].on("tileerror", () => {
+          if (this.mode !== mode) return;
           this.setMode("aerial");
           this.fit();
-          this.notice("Street tiles are unavailable. Showing the local aerial map.");
+          this.notice("Online map tiles are unavailable. Showing the local aerial map.");
         });
       }
-      this.street.addTo(this.map);
+      this.tiles[mode].addTo(this.map);
     } else {
       this.localBounds();
       this.images[mode].addTo(this.map);
@@ -242,7 +274,7 @@ export class SurveyMap {
     $("scale-text").textContent = scale < 1000 ? scale + " m" : scale / 1000 + " km";
     $("scale-bar").style.width = scale * this.pixelScale + "px";
     const grid = this.flags.grid ? ` · ${this.gridSize()} m grid` : "";
-    const caption = { aerial: "Aerial imagery", topo: "Relief · 20 m contours", street: "OpenStreetMap" };
+    const caption = { aerial: "Aerial imagery", topo: "Relief · 20 m contours", street: "OpenStreetMap", dark: "Dark streets" };
     $("map-source").textContent = caption[this.mode] + (this.in3D ? " · 3D" : "") + grid;
     $("height-key").hidden = this.mode !== "topo";
     $("low-height").textContent = this.site.meta.minM + " m";
@@ -492,7 +524,19 @@ export class SurveyMap {
       ctx.lineWidth = done >= 0 ? 2.3 : 1.6;
       ctx.stroke();
       ctx.setLineDash([]);
-      if (this.pixelScale > 0.18)
+      if (this.command && this.pixelScale > 0.06) {
+        const [x, y] = this.position(...a);
+        ctx.fillStyle = "#050506";
+        ctx.strokeStyle = done >= 0 ? "#eaeaea" : "#eaeaea90";
+        ctx.lineWidth = 1;
+        ctx.fillRect(x - 9, y - 7, 18, 14);
+        ctx.strokeRect(x - 8.5, y - 6.5, 17, 13);
+        ctx.font = '500 9px "IBM Plex Mono", monospace';
+        ctx.fillStyle = "#eaeaea";
+        ctx.textAlign = "center";
+        ctx.fillText("L" + (i + 1), x, y + 3);
+        ctx.textAlign = "start";
+      } else if (this.pixelScale > 0.18)
         for (const p of [a, b]) {
           const [x, y] = this.position(...p);
           ctx.beginPath();
@@ -535,6 +579,10 @@ export class SurveyMap {
       this.circle(n, e, r);
       ctx.globalAlpha = on ? 0.2 : 0.07;
       ctx.fillStyle = z.color;
+      if (this.command && key === "no_fly_zones") {
+        ctx.globalAlpha = on ? 0.55 : 0.2;
+        ctx.fillStyle = (this.hatch ||= hatch(z.color));
+      }
       ctx.fill();
       ctx.globalAlpha = on ? 0.95 : 0.4;
       ctx.strokeStyle = z.color;
@@ -544,9 +592,12 @@ export class SurveyMap {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       const [x, y] = this.position(n, e);
+      const size = r >= 1000 ? (r / 1000).toFixed(2) + " km" : Math.round(r) + " m";
       const label = draft
-        ? z.label + " · " + (r >= 1000 ? (r / 1000).toFixed(2) + " km" : Math.round(r) + " m")
-        : z.label + (on ? "" : " · off");
+        ? z.label + " · " + size
+        : this.command
+          ? TACTICAL[key] + " · R " + size.toUpperCase() + (on ? "" : " · OFF")
+          : z.label + (on ? "" : " · off");
       this.tag(label, x - 34, y - 9, z.color);
     }
   }
@@ -709,8 +760,26 @@ export class SurveyMap {
     this.dirty = false;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.clearRect(0, 0, w, h);
+    const tactical = this.command && !this.in3D && !this.planning;
+    if (tactical && this.flags.mgrs) drawGrid(this);
     drawExercise(this);
     this.drawGround();
-    if (!this.planning) this.drawAircraft();
+    if (tactical && this.flags.rings) drawRings(this);
+    if (tactical) drawTracks(this);
+    else if (!this.planning) this.drawAircraft();
   }
+}
+
+// Diagonal hatching for no-fly zones, as aeronautical charts draw restricted airspace.
+function hatch(color) {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 10;
+  const c = tile.getContext("2d");
+  c.strokeStyle = color;
+  c.lineWidth = 1.2;
+  c.beginPath();
+  c.moveTo(0, 10);
+  c.lineTo(10, 0);
+  c.stroke();
+  return c.createPattern(tile, "repeat");
 }
