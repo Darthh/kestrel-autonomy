@@ -1,0 +1,82 @@
+/* The results document shares its type, colors and interaction states with the station. */
+:root[data-theme=night] {
+  color-scheme:dark;
+  --page:var(--bg);--surface:var(--panel);--ink-2:#aaaab0;--border:var(--edge);
+  --grid:#29292c;--axis:#56565b;--band:#ffffff0c;--track:#252529;
+  --s1:var(--air);--s2:var(--signal);--s3:var(--green);
+  --good-text:var(--green);--critical-text:#ff796e;
+}
+body{font:15px/1.4 var(--sans);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+body[data-loading] :is(main,.foot,#download-csv){visibility:hidden}
+.top,main,.foot{max-width:1920px;padding-inline:clamp(12px,1.7vw,36px)}
+.top{align-items:center;padding-block:18px}
+h1{margin:0 0 6px;color:white;font:400 clamp(32px,3vw,50px)/1.02 var(--sans);letter-spacing:-.045em}
+h2,h3{font:500 22px/1.14 var(--sans);letter-spacing:-.025em}
+.meta,.tile .label,.filters label,table.data th,nav button,button:not(.row-button),.toolbar label{
+  font:400 11px/1.35 var(--mono);letter-spacing:.075em;text-transform:uppercase
+}
+.meta,.tile .label,.filters label{color:var(--ink-2)}
+.meta::before{content:"[ ";color:var(--signal)}
+.meta::after{content:" ]";color:var(--signal)}
+.tile,.card,button,select,.tooltip,.key-rect{border-radius:0;box-shadow:none}
+.tiles,.grid{gap:12px}
+.tiles{margin-bottom:18px}
+.tile{padding:16px;display:flex;flex-direction:column}
+.tile .value,.tile.hero .value{font:400 clamp(29px,2.6vw,44px)/1.07 var(--sans);letter-spacing:-.04em;margin:7px 0}
+.tile .note,.sub,.filter-note,.foot p{font-size:14px;line-height:1.4}
+.tile .note{margin-top:auto}
+button:not(.row-button),select{min-height:36px;background:var(--panel-hi);border:1px solid var(--edge-hi);padding:8px 12px;cursor:pointer}
+button:not(.row-button):hover,select:hover{border-color:var(--signal)}
+button:focus-visible,select:focus-visible,.row-button:focus-visible{outline:2px solid var(--signal);outline-offset:3px}
+#download-csv{display:flex;align-items:center;gap:16px}
+#download-csv span{color:var(--signal);font:18px/1 var(--sans)}
+.bracket-nav{display:flex;gap:4px;border-bottom:1px solid var(--edge);margin-bottom:16px}
+.bracket-nav button:not(.row-button){border:0;background:transparent;color:var(--ink-2);padding:12px 16px}
+.bracket-nav button[aria-pressed=true]:not(.row-button){color:white;box-shadow:inset 0 -2px var(--signal)}
+.filters{margin:0 0 16px;gap:12px 24px}
+.filters label{min-width:0}
+.filters select{min-width:0;max-width:100%;color:var(--ink);font:400 13px/1.2 var(--mono);text-transform:none;letter-spacing:0}
+.filter-note{flex-basis:100%}
+.card{padding:18px}
+.card-head .sub{margin-top:6px}
+.chart text,.legend,.scrubber .sub,.data .num,.row-button,code,.tooltip{font:400 11px/1.45 var(--mono)}
+.chart .in-fill{fill:var(--page)}
+.row-button{font-size:13px;color:var(--air)}
+table.data td.num{font-size:12px}
+table.data tbody tr[aria-selected=true]{box-shadow:inset 2px 0 var(--signal)}
+.scrubber input[type=range],input[type=checkbox]{accent-color:var(--signal)}
+#play{width:80px}
+.section-head{margin:14px 0}
+@media(min-width:901px) and (max-width:1100px){
+  .tiles{grid-template-columns:1.45fr repeat(4,1fr)}
+  .tile.hero{grid-column:auto}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:1100px){
+  .tile{padding:12px}
+  .tile .note{font-size:13px}
+  .tiles,.grid{gap:8px}
+}
+@media(max-width:900px){
+  .tile .note{display:none}
+  .tile.hero .note{display:block}
+  .tile .value{margin-bottom:0}
+  .tile.hero{display:grid;grid-template-columns:1fr auto;column-gap:12px;align-items:center}
+  .tile.hero .value{grid-area:1/2/3/3}
+  .filters{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .filters label{flex-direction:column;align-items:stretch;gap:4px}
+  .filters label:first-child,.filter-note{grid-column:1/-1}
+  .card{padding:12px}
+  .scrubber{flex-wrap:wrap}
+  .scrubber .sub{flex-basis:100%}
+  .chart{overflow:hidden}
+}
+@media(max-width:600px){
+  .top{gap:12px}
+  .bracket-nav{gap:0;justify-content:space-between}
+  .bracket-nav button:not(.row-button){font-size:10px;padding-inline:6px}
+  .tile .value,.tile.hero .value{font-size:25px}
+  .meta,.tile .label{font-size:10px}
+  h3{font-size:20px}
+}

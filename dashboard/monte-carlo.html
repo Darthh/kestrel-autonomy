@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kestrel · Monte Carlo mission review</title>
+  <link rel="icon" href="live/assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
+  <meta name="description" content="Monte Carlo results for the Kestrel GPS-denied UAV autonomy stack: navigation accuracy, filter consistency and mission decisions across scenarios.">
+  <script>
+    if (window === top && location.protocol !== "file:") {
+      location.replace("live/#monte-carlo/" + location.hash.slice(1));
+    }
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="live/identity.css">
+  <link rel="stylesheet" href="monte-carlo.css">
+</head>
+<body data-loading>
+  <header class="top">
+    <div>
+      <h1>Monte Carlo</h1>
+      <p class="meta" id="meta" role="status">Loading published results…</p>
+    </div>
+    <button type="button" id="download-csv">Download per-seed CSV <span aria-hidden="true">↓</span></button>
+  </header>
+
+  <main>
+    <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+    <nav class="bracket-nav" aria-label="Monte Carlo views">
+      <button aria-controls="explorer" aria-pressed="true">Run explorer</button>
+      <button aria-controls="scenarios" aria-pressed="false">Scenarios</button>
+      <button aria-controls="studies" aria-pressed="false">Studies</button>
+    </nav>
+    <section class="card" id="scenarios" hidden>
+      <div class="card-head">
+        <h2>Scenarios</h2>
+        <p class="sub">Every scenario is flown once per seed. Seeds change sensor noise and biases. A run passes when it meets every expectation in its scenario file. Select a row to open the run explorer.</p>
+        <div class="toolbar">
+          <label><input type="checkbox" id="failing-only"> Show failing scenarios only</label>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data" id="scenario-table">
+          <thead>
+            <tr>
+              <th scope="col">Scenario</th>
+              <th scope="col">Expected outcome</th>
+              <th scope="col" class="num">Runs passing</th>
+              <th scope="col" class="num">Ensemble NEES in bounds</th>
+              <th scope="col" class="num">Worst landing error</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div id="explorer">
+      <div class="filters" role="group" aria-label="Run selection">
+        <label>Scenario <select id="pick-scenario"></select></label>
+        <label>Run <select id="pick-seed"></select></label>
+        <label>Compare with <select id="pick-compare"></select></label>
+        <p class="filter-note" id="scenario-desc"></p>
+      </div>
+
+      <section class="grid">
+        <article class="card">
+          <div class="card-head">
+            <h3>Flight path from above</h3>
+            <p class="sub">True path and the filter's estimate, north up. The autonomy only ever sees the estimate.</p>
+            <ul class="legend" id="map-legend"></ul>
+          </div>
+          <svg id="map" class="chart" role="img" aria-label="Top-down flight path"></svg>
+          <div class="scrubber">
+            <button type="button" id="play" aria-label="Play the flight">Play</button>
+            <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time in the flight">
+            <span id="scrub-label" class="sub"></span>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Horizontal position error and the filter's 3-sigma bound</h3>
+            <p class="sub">Error is the distance between estimate and truth. Shaded columns mark sensor outages.</p>
+            <ul class="legend" id="err-legend"></ul>
+          </div>
+          <svg id="err" class="chart" tabindex="0" role="img" aria-label="Position error over time"></svg>
+        </article>
+
+        <article class="card wide">
+          <div class="card-head">
+            <h3>Behavior tree branch and sensor availability over time</h3>
+            <p class="sub">Which branch of the tree was running, and when each sensor or link was lost.</p>
+            <ul class="legend" id="timeline-legend"></ul>
+          </div>
+          <svg id="timeline" class="chart" role="group" aria-label="Behavior timeline"></svg>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Horizontal error across every seed</h3>
+            <p class="sub" id="ens-sub"></p>
+            <ul class="legend" id="ens-legend"></ul>
+          </div>
+          <svg id="ens" class="chart" tabindex="0" role="img" aria-label="Error across seeds"></svg>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Filter consistency: average NEES across seeds</h3>
+            <p class="sub" id="nees-sub"></p>
+            <ul class="legend" id="nees-legend"></ul>
+          </div>
+          <svg id="nees" class="chart" tabindex="0" role="img" aria-label="Average NEES over time"></svg>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Visual-odometry velocity bias, forward axis</h3>
+            <p class="sub">The filter estimates this bias from GPS, and partly from turns when GPS is gone.</p>
+            <ul class="legend" id="bias-legend"></ul>
+          </div>
+          <svg id="bias" class="chart" tabindex="0" role="img" aria-label="VO bias estimate and truth"></svg>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Expectations for this scenario</h3>
+            <p class="sub">Worst value across all seeds, against the limit in the scenario file.</p>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="checks">
+              <thead><tr><th scope="col">Check</th><th scope="col" class="num">Worst</th><th scope="col" class="num">Limit</th><th scope="col" class="num">Passing</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card wide">
+          <div class="card-head">
+            <h3>Event log for this run</h3>
+            <p class="sub">Decisions and sensor changes, as written by the simulator.</p>
+          </div>
+          <div class="table-wrap events">
+            <table class="data" id="events">
+              <thead><tr><th scope="col" class="num">Time (s)</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+    </div>
+    <div id="studies" hidden>
+      <div class="section-head">
+        <h2>Studies</h2>
+        <p class="sub">Beyond the per-scenario runs: the swarm, the filter variants, sensitivity to the sensors, and real flight data.</p>
+      </div>
+      <section class="grid">
+        <article class="card wide">
+          <div class="card-head">
+            <h3>Multi-drone search: tracks, and who finished each lane</h3>
+            <p class="sub" id="swarm-sub"></p>
+            <ul class="legend" id="swarm-legend"></ul>
+          </div>
+          <svg id="swarm-map" class="chart" role="img" aria-label="Swarm tracks and lanes"></svg>
+          <div class="table-wrap">
+            <table class="data" id="swarm-table">
+              <thead><tr><th scope="col">Drone</th><th scope="col">Outcome</th><th scope="col" class="num">Lanes finished</th><th scope="col" class="num">Failed at</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <h3>Filter variants on the two hardest navigation scenarios</h3>
+            <p class="sub" id="filters-sub"></p>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="filters-table">
+              <thead><tr><th scope="col">Scenario</th><th scope="col">Filter</th><th scope="col" class="num">NEES in band</th><th scope="col" class="num">Average NEES</th><th scope="col" class="num">RMSE</th><th scope="col" class="num">Worst</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="bench-table">
+              <thead><tr><th scope="col">Filter</th><th scope="col">Operation</th><th scope="col" class="num">Time per call</th><th scope="col" class="num">Heap allocations</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <h3>Worst drift without GPS, by outage length and VO bias</h3>
+            <p class="sub" id="sweep-sub"></p>
+          </div>
+          <svg id="sweep" class="chart" role="img" aria-label="Drift heatmap"></svg>
+        </article>
+        <article class="card wide">
+          <div class="card-head">
+            <h3>Every multi-drone scenario</h3>
+            <p class="sub" id="swarms-sub"></p>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="swarms-table">
+              <thead><tr><th scope="col">Scenario</th><th scope="col" class="num">Lanes done (worst seed)</th><th scope="col" class="num">Drones completing</th><th scope="col" class="num">Closest approach</th><th scope="col" class="num">Worst nav error</th><th scope="col" class="num">Ranges fused</th><th scope="col" class="num">Tracking custody</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="card wide">
+          <div class="card-head">
+            <h3>Learned pilot: when to give up and go home</h3>
+            <p class="sub" id="contingency-sub"></p>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="contingency-table">
+              <thead><tr><th scope="col">Who decides</th><th scope="col" class="num">Score</th><th scope="col" class="num">Survey flown</th><th scope="col" class="num">Came down away from home</th><th scope="col" class="num">Landed over 15 m off home</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+        <article class="card wide">
+          <div class="card-head">
+            <h3>Real flight data: EuRoC MAV</h3>
+            <p class="sub" id="real-sub"></p>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="real-table">
+              <thead><tr><th scope="col">Sequence</th><th scope="col">Mode</th><th scope="col" class="num">Duration</th><th scope="col" class="num">Horizontal RMSE</th><th scope="col" class="num">Worst</th><th scope="col" class="num">NEES in band</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <p>Everything except the real-data panel comes from a deterministic, seeded simulator: it shows how the software behaves against its own models, not flight-test results. The real-data panel replays logged EuRoC IMU data, with velocity aiding either synthesised from motion capture or measured by stereo visual odometry from the sequence's own cameras.</p>
+  </footer>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

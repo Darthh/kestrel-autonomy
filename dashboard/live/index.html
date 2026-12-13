@@ -15,7 +15,7 @@
   <body>
     <a class="skip" href="#mission">Skip to mission map</a>
     <header class="masthead">
-      <a class="wordmark" href="../" aria-label="Kestrel Autonomy results"
+      <a class="wordmark" href="../" aria-label="Kestrel Autonomy home"
         ><svg viewBox="0 0 287 58" aria-hidden="true">
           <use href="assets/kestrel-autonomy.svg?v=wing-k#lockup" /></svg
       ></a>
@@ -23,6 +23,7 @@
         <button data-go="plan">Plan</button><button data-go="operate" aria-current="page">Operate</button>
         <button data-go="fleet">Fleet</button><button data-go="replay">Replay</button>
         <button data-go="debrief">Debrief</button><button data-go="studio">Studio</button>
+        <button data-go="monte-carlo">Monte Carlo</button>
       </nav>
       <div class="annunciators" role="group" aria-label="Master alerts. Select to acknowledge.">
         <button id="masterWarning" class="annun warning" data-level="Critical" title="Master warning: unacknowledged critical alerts. Select to acknowledge.">MASTER<br />WARNING</button>
@@ -66,7 +67,7 @@
       </div>
       <button id="commands" class="outline" title="Commands and settings (Ctrl+K)">Menu <kbd>Ctrl K</kbd></button>
     </header>
-    <main>
+    <main id="station">
       <div class="title-row">
         <div class="mission-name">
           <h1 id="title">Kestrel Command</h1>
@@ -339,9 +340,10 @@
       </div>
       <footer>
         <span id="performance">WebAssembly simulation</span><span id="datum-note"></span>
-        <a href="lab.html">Simulation lab</a><a href="../">Analytics</a>
+        <a href="lab.html">Simulation lab</a><a href="#monte-carlo">Monte Carlo</a>
       </footer>
     </main>
+    <iframe id="results" title="Monte Carlo simulation results" hidden></iframe>
     <dialog id="sheet">
       <div class="panel-head">
         <h2 id="sheet-title"></h2>

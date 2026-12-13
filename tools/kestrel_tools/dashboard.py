@@ -2,8 +2,8 @@
 
     python -m kestrel_tools.dashboard --seeds 20 --out site
 
-Writes site/index.html, app.js, style.css and data.js. Open index.html directly or
-serve the folder; it needs no server-side code and no network access.
+Serve site/ over HTTP to use the station or open site/monte-carlo.html directly
+to review results offline. No server-side application is required.
 """
 
 from __future__ import annotations
@@ -277,6 +277,9 @@ def write_live(out: Path) -> bool:
     Returns whether the module was found."""
     live = out / "live"
     live.mkdir(parents=True, exist_ok=True)
+    for asset in WEB_DIR.iterdir():
+        if asset.is_file():
+            shutil.copy(asset, out / asset.name)
     shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.gray"))
     presets = {}
     for name in LIVE_PRESETS:
@@ -317,10 +320,6 @@ def main(argv: list[str] | None = None) -> int:
     data.update(extras(args.runs, args.seeds))
     data["meta"]["wall_seconds"] = round(time.time() - start, 1)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    for asset in WEB_DIR.iterdir():
-        if asset.is_file():
-            shutil.copy(asset, args.out / asset.name)
     write_live(args.out)
     (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
 

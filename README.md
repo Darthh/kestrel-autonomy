@@ -6,20 +6,20 @@
 
 <p align="center"><strong>GPS-denied navigation and mission autonomy for simulated UAVs, with a live ground station in the browser.</strong><br>The filter estimates where it is and how sure it is. The behavior tree decides what to do about it. Monte Carlo testing checks both.</p>
 
-<p align="center"><a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Open the live ground station →</strong></a> &nbsp;·&nbsp; <a href="https://darthh.github.io/kestrel-autonomy/">Monte Carlo dashboard</a></p>
+<p align="center"><a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Open the live ground station →</strong></a> &nbsp;·&nbsp; <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo dashboard</a></p>
 
 <p align="center">
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/quality.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/quality.yml/badge.svg" alt="Quality status"></a>
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ros2.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ros2.yml/badge.svg" alt="ROS 2 status"></a>
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/px4.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/px4.yml/badge.svg" alt="PX4 SITL status"></a>
-  <a href="https://darthh.github.io/kestrel-autonomy/"><img src="https://img.shields.io/badge/dashboard-live-257de0" alt="Live dashboard"></a>
+  <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo"><img src="https://img.shields.io/badge/dashboard-live-257de0" alt="Live dashboard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-257de0" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-17-333333" alt="C++17">
   <img src="https://img.shields.io/badge/Python-3.10%2B-333333" alt="Python 3.10 or newer">
 </p>
 
-Kestrel is a small autonomy stack for drones surveying and searching an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine with path planning and a runtime safety monitor, quad-plane and tail-sitter VTOL airframes, multi-drone task allocation with cooperative localization and collision avoidance, search-and-rescue perception and moving-vehicle tracking, in a closed loop against simulated vehicles, sensors, wind, faults and electronic warfare. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/).
+Kestrel is a small autonomy stack for drones surveying and searching an area when GPS can't be trusted. A C++17 core runs a 21-state navigation filter (error-state, iterated or unscented Kalman filter), sensor-integrity monitoring, terrain-aided navigation, a behavior-tree mission engine with path planning and a runtime safety monitor, quad-plane and tail-sitter VTOL airframes, multi-drone task allocation with cooperative localization and collision avoidance, search-and-rescue perception and moving-vehicle tracking, in a closed loop against simulated vehicles, sensors, wind, faults and electronic warfare. A Python harness flies every scenario across many random seeds, checks each run against written expectations, and publishes the results as a [static dashboard](https://darthh.github.io/kestrel-autonomy/live/#monte-carlo).
 
 The **[live ground station](https://darthh.github.io/kestrel-autonomy/live/)** runs the C++ stack in WebAssembly over seven real survey landscapes. Select an aircraft to inspect its flight track and terrain clearance. The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) provides the local-coordinate fault scenarios and replay tools.
 
@@ -556,7 +556,7 @@ The board-side UART functions are weak stubs for a real HAL to override. No phys
 
 ## Dashboard
 
-The dashboard is a static page built from the Monte Carlo runs: no server and no external scripts. It works from `file://` and is deployed to **[darthh.github.io/kestrel-autonomy](https://darthh.github.io/kestrel-autonomy/)** by CI.
+The [Monte Carlo tab](https://darthh.github.io/kestrel-autonomy/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
 
 <p align="center">
   <img src="docs/assets/dashboard-overview.png" alt="Dashboard overview: 500 of 500 runs passing across 25 scenarios and 20 seeds, average NEES 3.01, worst drift without GPS 6.5 m, lost-link decision 3.0 s, geofence margin 15.4 m, a link to the live ground station, and the scenario table" width="900">
@@ -687,7 +687,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── stereo_vo.py            # Stereo visual odometry on EuRoC's cameras
 │   └── trace.py                # Requirements traceability checker
 ├── tools/tests/                # pytest suites
-├── dashboard/                  # index.html, app.js, style.css (copied into site/)
+├── dashboard/                  # Home page and Monte Carlo results (copied into site/)
 ├── dashboard/live/             # The live ground station page (site/live/)
 ├── models/                     # Trained contingency policies
 ├── docs/DESIGN.md              # Filter equations, Jacobians, design decisions
@@ -733,7 +733,7 @@ Each run writes `telemetry.csv` (10 Hz truth, estimate, covariance, sensor flags
 PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
 ```
 
-Then open `site/index.html`. On Windows PowerShell, set `$env:PYTHONPATH = "tools"` first.
+Open `site/monte-carlo.html` directly for the standalone results, or serve `site/` over HTTP for the full station. On Windows PowerShell, set `$env:PYTHONPATH = "tools"` first.
 
 ### Other tools
 

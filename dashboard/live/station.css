@@ -622,3 +622,9 @@ nav.has-pill button[aria-current]::after{content:none}
 @media(max-width:355px){
   :root[data-theme] #stationTabs button{padding-inline:1px}
 }
+
+/* The station header stays available while the results document scrolls independently. */
+body[data-results]{display:flex;flex-direction:column;height:100dvh}
+body[data-results] .masthead{flex:none}
+body[data-results] :is(.annunciators,.connection,#views,#commands,.skip){display:none}
+#results{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}

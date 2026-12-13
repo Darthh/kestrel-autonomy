@@ -262,7 +262,60 @@ function render() {
           : briefDebrief(rec, k, counts);
   }
 }
+function highlightTab(id) {
+  each("nav [data-go]", (b) =>
+    b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")
+  );
+  underline();
+}
+
+// Keep the station mounted while reviewing a batch. In particular, a Plan draft and its
+// undo history survive a round trip. Load the multi-megabyte results only on first use.
+const batch = $("results");
+const stationTitle = document.title;
+const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
+let missionHash = history.state?.missionHash || "";
+function syncResults() {
+  const route = location.hash.match(batchRoute);
+  if (!route && batch.hidden) return;
+  batch.hidden = !route;
+  $("station").hidden = !!route;
+  document.body.toggleAttribute("data-results", !!route);
+  document.title = route ? "Monte Carlo · Kestrel Autonomy" : stationTitle;
+  highlightTab(route ? "monte-carlo" : tab);
+  window.scrollTo(0, 0);
+  if (!route) {
+    batch.dispatchEvent(new Event("pause-review"));
+    return;
+  }
+  play(false);
+  modal.close();
+  const run = route[1] || batch.dataset.run || "";
+  if (!batch.hasAttribute("src")) {
+    batch.src = "../monte-carlo.html#" + run;
+  } else {
+    batch.dispatchEvent(new CustomEvent("open-run", { detail: run }));
+  }
+}
+batch.addEventListener("run-selected", ({ detail }) => {
+  if (batch.hidden || !/^[\w-]+\/\d+$/.test(detail)) return;
+  batch.dataset.run = detail;
+  history.replaceState({ missionHash }, "", "#monte-carlo/" + detail);
+});
+window.addEventListener("hashchange", (e) => {
+  if (batch.hidden) missionHash = new URL(e.oldURL).hash;
+  syncResults();
+});
 function changeTab(id) {
+  if (id === "monte-carlo") {
+    if (batch.hidden) location.hash = "monte-carlo";
+    return;
+  }
+  if (!batch.hidden) {
+    history.pushState(null, "", missionHash || location.pathname + location.search);
+    syncResults();
+    if (id === tab) return;
+  }
   if (!rec || busy || !["operate", "fleet", "studio", "replay", "plan", "debrief"].includes(id)) return;
   if (id === "plan" && tab === "plan") return;
   if (id !== "operate" && id !== "fleet") play(false);
@@ -277,10 +330,7 @@ function changeTab(id) {
   }
   tab = id;
   setView(prefs, tab, map, rec, selected);
-  each("nav [data-go]", (b) =>
-    b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")
-  );
-  underline();
+  highlightTab(id);
   $("operate").hidden = id !== "operate";
   $("vehicleBar").hidden = id === "plan";
   $("workspace").hidden = id === "operate";
@@ -533,12 +583,12 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     if (!missions[plan.id].ship && $("feed").value === "deck") $("feed").value = "rgb";
     $("station-error").hidden = true;
     busy = false;
-    changeTab("operate");
+    if (batch.hidden) changeTab("operate");
     map.fit();
     if (at) await seek(at);
     if (spec?.build && spec.build !== window.KESTREL_BUILD)
       toast("Recorded with another build. This replay uses the current simulator.");
-    if (autoplay && !current().finished && !modal.open) play(true);
+    if (autoplay && batch.hidden && !current().finished && !modal.open) play(true);
   } finally {
     if (generation === token) busy = false;
   }
@@ -1227,7 +1277,7 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
-  if (!b || !rec) return;
+  if (!b || (!rec && !b.dataset.go)) return;
   const d = b.dataset;
   invoke(async () => {
     if (d.go) changeTab(d.go);
@@ -1378,7 +1428,7 @@ for (const [id, act] of Object.entries({
     if (rec) invoke(actions[act]);
   };
 document.addEventListener("keydown", (e) => {
-  if (!rec || modal.open || e.target.matches("input,select,textarea,[contenteditable]")) return;
+  if (!rec || !batch.hidden || modal.open || e.target.matches("input,select,textarea,[contenteditable]")) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     actions.menu();
@@ -1446,6 +1496,7 @@ function tick(now) {
 }
 try {
   settings();
+  syncResults();
   if (!window.KestrelLive || !presets) throw Error("Simulator files unavailable. Rebuild the live dashboard.");
   models = (await fetch("aircraft.json").then((r) => r.json())).models;
   engine = new Engine(await window.KestrelLive());
@@ -1474,6 +1525,7 @@ try {
   }).catch((e) => console.warn(e.message));
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
+    if (batchRoute.test(new URL(event.oldURL).hash) && location.hash === missionHash) return;
     if (
       location.hash.startsWith("#plan=") ||
       (!location.hash && new URL(event.oldURL).hash.startsWith("#plan="))
