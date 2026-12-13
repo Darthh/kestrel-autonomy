@@ -36,12 +36,16 @@ import { drawCamera } from "./scene.js";
 import { studio, experiment, compare, validation, results } from "./studio.js";
 import { reportView, workload, replayView, briefDebrief } from "./reports.js";
 import { annunciation, statusBar } from "./hud.js";
+import { hoverMenu, slidingUnderline } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
 const presets = window.KESTREL_PRESETS;
 const map = new SurveyMap(select),
   profile = new FlightProfile($("profile"));
+const underline = slidingUnderline(document.querySelector(".masthead nav"), document.querySelector(".masthead"));
+hoverMenu($("viewButton"), $("viewList"), [$("views")]);
+hoverMenu($("layers-button"), $("layer-menu"), [$("layers-button"), $("layer-menu")]);
 const next = () => new Promise(requestAnimationFrame);
 const current = () => rec.frames[k];
 const model = (p) => models.find((a) => a.id === p.profile);
@@ -276,6 +280,7 @@ function changeTab(id) {
   each("nav [data-go]", (b) =>
     b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")
   );
+  underline();
   $("operate").hidden = id !== "operate";
   $("vehicleBar").hidden = id === "plan";
   $("workspace").hidden = id === "operate";
@@ -1498,3 +1503,4 @@ for (const id of ["masterWarning", "masterCaution"])
 const zulu = () => ($("zulu").textContent = new Date().toISOString().slice(11, 19) + "Z");
 zulu();
 setInterval(zulu, 1000);
+

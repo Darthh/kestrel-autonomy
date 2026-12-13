@@ -576,3 +576,24 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .leaflet-layer.dark-tiles{filter:grayscale(1) invert(1) brightness(.72) contrast(1.18)}
 :root[data-theme=night] .masthead nav{height:auto;align-items:center}
 :root[data-theme=night] .masthead nav button{height:auto}
+
+/* Motion from LunaTerminal. The workspace underline slides between tabs; dropdowns grow out of
+   their trigger on a spring (stiffness 300, damping 23, sampled into linear()) with one small
+   overshoot, and their rows fall in 45 ms apart. Like LunaTerminal's, the menu motion plays under
+   reduced motion too, by the owner's choice. */
+:root{--ease-out:cubic-bezier(.16,1,.3,1);--spring-drop:linear(0,.081,.261,.464,.657,.814,.928,1.002,1.042,1.059,1.059,1.051,1.039,1.027,1.016,1.008,1.002,.999,.997,.996,.997,.997,.998,.999,1)}
+.masthead nav{position:relative}
+.nav-pill{display:none;position:absolute;top:0;left:0;height:2px;padding:0 12px;background:var(--accent) content-box;pointer-events:none}
+.has-pill>.nav-pill{display:block;transform:translate3d(var(--pill-x),var(--pill-y),0);transition:transform .24s var(--ease-out),width .24s var(--ease-out)}
+nav.has-pill button[aria-current]::after{content:none}
+:root[data-theme=night] .masthead nav.has-pill button[aria-current]:not(:hover)::before{opacity:0}
+@keyframes spring-drop{from{opacity:0;scale:.9 1;clip-path:inset(0 -100px 100% -100px)}to{clip-path:inset(-100px)}}
+@keyframes spring-row{from{opacity:0;translate:0 -14px}}
+:is(#viewList,#layer-menu):not([hidden]){transform-origin:50% 0;animation:spring-drop .61s var(--spring-drop)}
+:is(#viewList,#layer-menu fieldset)>*{animation:spring-row .5s var(--spring-drop) 50ms backwards}
+:is(#viewList,#layer-menu fieldset)>:nth-child(2){animation-delay:95ms}
+:is(#viewList,#layer-menu fieldset)>:nth-child(3){animation-delay:140ms}
+:is(#viewList,#layer-menu fieldset)>:nth-child(4){animation-delay:185ms}
+:is(#viewList,#layer-menu fieldset)>:nth-child(5){animation-delay:230ms}
+:is(#viewList,#layer-menu fieldset)>:nth-child(n+6){animation-delay:275ms}
+#layer-menu fieldset+fieldset>*{animation-delay:320ms}
