@@ -461,8 +461,8 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 #modelShelf [data-model=xbat] canvas{filter:drop-shadow(0 0 7px #bed6ef55)}
 #modelInfo{display:grid;gap:6px}
 #modelInfo h3,#modelInfo p,.aircraft-reference p{margin:0}
-.model-title{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px}
-.model-title dl{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;font-size:13px}
+.model-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px}
+.model-title dl{flex:1 1 0;min-width:150px;display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;font-size:13px}
 .model-title dl div{justify-content:start;gap:5px}
 .model-title dt{color:var(--muted)}
 .model-title dt::after{content:":"}
