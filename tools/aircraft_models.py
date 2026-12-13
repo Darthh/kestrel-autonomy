@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from xbat_model import FINISHES, build_xbat
 from aircraft_studio import save_studio
+from fleet_geometry import TRIM, Sculpt
+import fleet_models
 
 OUT = ROOT / "dashboard/live/assets/aircraft"
 OUT.mkdir(exist_ok=True, parents=True)
@@ -31,15 +33,15 @@ palette = {
     "Cloud": "9da7af", "Sea": "868e95", "Dove": "c6cbd0", "Midnight": "3e4956", "Alloy": "707b83",
     "Rubber": "101922", "Saffron": "939a9c", "Ember": "843e33", "Mint": "53edc9",
     "Lens": "185579", "Glass": "213d52", "Titanium": "87959e", "White": "ffffff",
-    **FINISHES,
+    **FINISHES, **TRIM,
 }
 materials = {}
 for key, color in palette.items():
     m = bpy.data.materials.new(key)
     rgb = [(k / 255) ** 2.2 for k in bytes.fromhex(color)]
     m.diffuse_color = (*rgb, 1)
-    m.roughness = 0.17 if key in ("Glass", "Lens") else 0.44
-    m.metallic = 0.55 if key in ("Titanium", "Slate") else 0.05
+    m.roughness = 0.17 if key in ("Glass", "Lens", "Cobalt", "Frost", "Cerulean") else 0.44
+    m.metallic = 0.55 if key in ("Titanium", "Slate", "Steel", "Bolt", "Copper", "Pewter") else 0.05
     if key in FINISHES:
         m.roughness = .40 if key.endswith(("Edge", "Gunmetal")) else .55
         m.metallic = .4 if key.endswith(("Graphite", "Gunmetal", "Bevel")) else .08
@@ -272,45 +274,6 @@ def ghost():
     camera(.552,-.198,1.23)
 
 
-def shroud(x, radius, depth, paint):
-    vertices,faces=[],[]
-    ring=[(depth*.51,radius-.035),(depth*.52,radius-.012),(depth*.47,radius),
-          (-depth*.48,radius-.003),(-depth*.51,radius-.035),(-depth*.48,radius-.048),(depth*.46,radius-.048)]
-    for i in range(64):
-        a=i*math.tau/64
-        for j,(offset,r) in enumerate(ring):
-            vertices.append((x+offset,r*math.cos(a),r*math.sin(a)))
-            n=len(ring)
-            faces.append((i*n+j,((i+1)%64)*n+j,((i+1)%64)*n+(j+1)%n,i*n+(j+1)%n))
-    solid("Circular tail shroud",vertices,faces,paint,True)
-
-
-def vbat():
-    body([(-.89,.087,.089,0),(-.758,.139,.139,0),(-.34,.138,.134,0),
-          (-.06,.115,.115,0),(.641,.093,.097,0),(.907,.077,.082,0),
-          (.978,.049,.052,0),(1.018,.009,.009,0)],"Ceramic")
-    for x in (-.702,-.663,-.625,-.587):
-        tube("Ring seam",(x,0,0),(x+.009,0,0),.14,"Alloy")
-    for d in (-1,1):
-        foil("Straight wing",[(0,.295,.376,0,.041),(.801*d,.295,.372,0,.034),
-                              (1.514*d,.276,.314,.023,.029),(1.601*d,.243,.253,.028,.019)],"Ceramic")
-        tube("Trailing seam",(.013,.3*d,.019),(.017,1.522*d,.031),.004,"Sea")
-        box("Tip inset",(.118,1.576*d,.025),(.234,.032,.044),"Pearl",.011)
-        foil("Tailplane",[(0,-.653,.244,0,.029),(.546*d,-.749,.198,0,.021)],"Pearl")
-        for j in (-1,1):
-            tube("Shroud strut",(-.668,.074*d,.052*j),(-1.029,.281*d,.281*j),.019,"Pearl")
-            tube("Landing foot",(-1.15,.221*d,.318*j),(-1.296,.275*d,.394*j),.013,"Slate")
-            orb("Pad",(-1.296,.275*d,.394*j),(.022,.023,.022),"Rubber")
-    shroud(-1.077,.425,.252,"Ceramic")
-    tube("Hub",(-1.205,0,0),(-.84,0,0),.076,"Slate",.085)
-    rotor((-1.069,0,0),.357,"X",1,5)
-    for i in range(4):
-        a=i*math.pi/2
-        tube("Ring brace",(-1.18,0,0),(-1.18,.398*math.sin(a),.398*math.cos(a)),.014,"Graphite")
-    orb("Nose housing",(.862,0,-.076),(.092,.084,.082),"Pearl")
-    orb("Dark glass",(.91,0,-.119),(.052,.053,.04),"Glass")
-
-
 def wheels(front, rear, track, low):
     for x,y in ((front,0),(rear,-track),(rear,track)):
         tube("Undercarriage",(x,y*.24,-.012),(x,y,low),.011,"Titanium")
@@ -381,6 +344,11 @@ def bounds(objects):
     return [[round(fn(v[k] for v in corners), 4) for k in range(3)] for fn in (min, max)]
 
 
+args = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
+only = "xbat" if "--xbat-only" in args else args[args.index("--only")+1] if "--only" in args else None
+refresh = set(args[args.index("--refresh")+1:]) if "--refresh" in args else set()
+
+
 def build(name, constructor, offset):
     global collection
     parts.clear()
@@ -419,7 +387,8 @@ def build(name, constructor, offset):
     bpy.ops.object.select_all(action="DESELECT")
     for obj in parts:
         obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}.glb"),export_format="GLB",use_selection=True,
+    if not refresh or name in refresh:
+        bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}.glb"),export_format="GLB",use_selection=True,
                               export_animations=False,export_yup=True,export_texcoords=False,export_normals=True)
     # Arrange the editable sources side-by-side with the individual parts intact.
     root = bpy.data.objects.new(name+" master",None)
@@ -429,37 +398,49 @@ def build(name, constructor, offset):
     root.location.y = offset
 
 
-build("xbat", lambda: build_xbat(solid, materials), 0)
-bpy.ops.object.select_all(action="DESELECT")
-for screen in bpy.data.screens:
-    for area in screen.areas:
-        if area.type == "VIEW_3D":
-            view = area.spaces.active
-            view.shading.color_type = "MATERIAL"
-            view.overlay.show_overlays = False
-            view.region_3d.view_perspective = "ORTHO"
-            view.region_3d.view_rotation = Matrix.Rotation(-math.pi/2, 4, 'Z').to_quaternion()
-            view.region_3d.view_distance = 3.7
-scene["About"] = "Kestrel X-BAT. Illustrative, unarmed exterior. +X forward, +Z up."
-save_studio(scene, SOURCE / "X-BAT.blend", "X-BAT", parts)
-if "--xbat-only" in sys.argv:
-    sys.exit(0)
-bpy.data.objects["xbat master"].location.x = 7.4
+art = Sculpt(solid, materials, parts, spinners)
+catalogue = {
+    "xbat": ("X-BAT", lambda: build_xbat(solid, materials)),
+    "bolt": ("Bolt", bolt),
+    "vbat": ("V-BAT", lambda: fleet_models.vbat(art)),
+    "ghostx": ("Ghost-X", ghost),
+    "mq9": ("MQ-9", lambda: plane("mq9")),
+    "mq1b": ("MQ-1B", lambda: plane("mq1b")),
+    "mq8b": ("MQ-8B", lambda: helicopter(False)),
+    "rq4b": ("RQ-4B", lambda: plane("rq4b")),
+    "rq7b": ("RQ-7B", shadow),
+    "mq8c": ("MQ-8C", lambda: helicopter(True)),
+}
 
-for i, (name,constructor) in enumerate([
-    ("bolt",bolt),("vbat",vbat),("ghostx",ghost),
-    ("mq9",lambda:plane("mq9")),("mq1b",lambda:plane("mq1b")),("mq8b",lambda:helicopter(False)),
-    ("rq4b",lambda:plane("rq4b")),("rq7b",shadow),("mq8c",lambda:helicopter(True)),
-]):
-    build(name,constructor,(i%3-1)*5.3)
-    bpy.data.objects[name+" master"].location.x=(1-i//3)*3.7
-bpy.ops.object.select_all(action="DESELECT")
-for screen in bpy.data.screens:
-    for area in screen.areas:
-        if area.type == "VIEW_3D":
-            view = area.spaces.active
-            view.overlay.show_overlays = True
-            view.region_3d.view_location = (1.85, 0, 0)
-            view.region_3d.view_distance = 16
-scene["About"] = "Kestrel unarmed visual fleet. Editable visual models. +X forward, +Z up."
-bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "Kestrel-Fleet.blend"),compress=True)
+
+def viewport(center, distance):
+    bpy.ops.object.select_all(action="DESELECT")
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == "VIEW_3D":
+                view = area.spaces.active
+                view.shading.color_type = "MATERIAL"
+                view.overlay.show_overlays = False
+                view.region_3d.view_perspective = "ORTHO"
+                view.region_3d.view_rotation = Matrix.Rotation(-math.pi/2, 4, 'Z').to_quaternion()
+                view.region_3d.view_location = center
+                view.region_3d.view_distance = distance
+
+
+if only and only not in catalogue or refresh.difference(catalogue):
+    raise ValueError("Choose a model ID from " + ", ".join(catalogue))
+for i,(name,(label,constructor)) in enumerate(catalogue.items(),start=-1):
+    if only and only!=name:
+        continue
+    build(name,constructor,0)
+    if only or (name=="xbat" and not refresh):
+        scene["About"] = f"Kestrel {label}. Illustrative, unarmed exterior. +X forward, +Z up."
+        viewport((0,0,0),3.7)
+        save_studio(scene, SOURCE / (label+".blend"), label, parts)
+    root=bpy.data.objects[name+" master"]
+    root.location = (7.4,0,0) if i<0 else ((1-i//3)*3.7,(i%3-1)*5.3,0)
+
+if not only:
+    viewport((1.85,0,0),16)
+    scene["About"] = "Kestrel unarmed visual fleet. Editable visual models. +X forward, +Z up."
+    bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "Kestrel-Fleet.blend"),compress=True)
