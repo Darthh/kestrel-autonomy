@@ -1,9 +1,4 @@
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-500-normal.woff2") format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-600-normal.woff2") format("woff2");font-weight:600;font-display:swap}
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-700-normal.woff2") format("woff2");font-weight:700;font-display:swap}
-@font-face{font-family:"IBM Plex Mono";src:url("assets/vendor/ibm-plex-mono-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:"IBM Plex Mono";src:url("assets/vendor/ibm-plex-mono-latin-500-normal.woff2") format("woff2");font-weight:500;font-display:swap}
+@import url("identity.css");
 :root {
   color-scheme:dark; --bg:#101619; --panel:#192124; --panel-hi:#20292c; --edge:#354044;
   --muted:#a3b0b5; --ink:#f3f2eb; --accent:#ffb869; --green:#8bdab1; --air:#82dce2; --ground:#c9ac7e;
@@ -142,7 +137,6 @@ body:has(.expanded) { overflow:hidden }
 /* Command workspaces share the field map and retain one simulation clock. */
 :root { --g:14px; --rail:clamp(310px,25vw,398px); --bad:#ff9686; --stage:calc(100dvh - 200px) }
 :root[data-theme=day]{color-scheme:light;--bg:#edf1f2;--panel:#fff;--panel-hi:#f3f5f6;--ink:#101b20;--edge:#b6c4c9;--muted:#45565e;--accent:#95440b;--green:#09643d;--air:#086873;--bad:#a72219}
-:root[data-theme=night]{--bg:#030609;--panel:#0b1014;--panel-hi:#111a1e;--ink:#b0bab8;--accent:#de9855;--muted:#92a3a8}
 :root[data-theme=contrast]{--bg:#000;--panel:#000;--panel-hi:#101010;--edge:#fff;--ink:#fff;--muted:#eee;--accent:#ffff56}
 :root[data-density=compact]{--g:9px}
 :root[data-density=touch]{--g:18px}
@@ -475,12 +469,6 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
    Near-black surfaces, a light grotesk for titles, uppercase letter-spaced mono for labels and
    controls, hairline borders, and corner brackets that frame a control on hover. Alert colours
    follow 14 CFR 25.1322: red warning, amber caution, cyan advisory. */
-:root[data-theme=night]{
-  --bg:#050506;--panel:#0b0b0c;--panel-hi:#141416;--edge:#ffffff1c;--edge-hi:#ffffff38;
-  --ink:#eaeaea;--muted:#8b8b8b;--accent:#ff6a3d;--green:#7ee0b0;--air:#86d7ff;--friend:#86d7ff;
-  --bad:#ff5d4f;--caution:#ffb020;--advisory:#62d0ff;
-  --label:500 11px/1.3 var(--mono);
-}
 :root[data-theme=night] body[data-view-mode=command]{--panel:#0b0b0c;--panel-hi:#141416;--edge:#ffffff1c;--muted:#8b8b8b;--bg:#050506}
 :root[data-theme=night] body{background:var(--bg);color:var(--ink)}
 :root[data-theme=night] .masthead{background:var(--bg);border-bottom:1px solid var(--edge);height:64px;gap:clamp(14px,2vw,36px)}
@@ -497,9 +485,10 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] .panel,:root[data-theme=night] dialog{border-color:var(--edge);background:var(--panel)}
 :root[data-theme=night] .panel-head h2,:root[data-theme=night] #aircraftBar h2{font:var(--label);letter-spacing:.13em;text-transform:uppercase;color:#cfcfcf}
 :root[data-theme=night] .panel-head h2 .icon{width:13px;height:13px;color:var(--muted)}
-:root[data-theme=night] :is(nav button,.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
+:root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
 :root[data-theme=night] nav{gap:4px}
-:root[data-theme=night] nav button{color:#fff;padding:11px 12px;font-size:12px}
+:root[data-theme=night] #stationTabs button{color:#fff;padding:11px 12px;font:400 12px/1.2 var(--mono);letter-spacing:.11em;text-transform:uppercase}
+:root[data-theme=night] #stationTabs button:is(:hover,:focus-visible){color:var(--signal)}
 :root[data-theme=night] nav button[aria-current]::after{display:none}
 :root[data-theme=night] :is(.outline,.button,#commands,#viewButton){background:#ffffff0d;border:1px solid #ffffff26;border-radius:0;color:var(--ink);padding:10px 14px;min-height:36px}
 :root[data-theme=night] .primary{background:#ff6a3d26;border:1px solid #ff6a3d40;border-radius:0;color:var(--ink)!important;font-weight:400;padding:10px 16px;min-height:36px}
@@ -507,8 +496,8 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] kbd{border-radius:0;border-color:#ffffff30}
 /* Four corner brackets, 6 px L-marks just outside the control. Boxed controls always show them
    and tuck them in behind the fill on hover; text controls show them only on hover or when current. */
-:root[data-theme=night] :is(nav button,.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun){position:relative}
-:root[data-theme=night] :where(nav button,.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun)::before{
+:root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun){position:relative}
+:root[data-theme=night] :where(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun)::before{
   content:"";position:absolute;inset:-3px;pointer-events:none;--k:#eaeaea;
   background:
     linear-gradient(var(--k),var(--k)) 0 0/6px 1px,linear-gradient(var(--k),var(--k)) 0 0/1px 6px,
@@ -519,9 +508,9 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary)::before{opacity:.9}
 :root[data-theme=night] .primary::before{--k:#ff6a3d90}
 :root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary):not(:disabled):hover::before{transform:scale(.9);z-index:-1}
-:root[data-theme=night] :is(nav button,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover::before,
-:root[data-theme=night] :is(nav button[aria-current],.tool-row button[aria-pressed=true])::before{opacity:1}
-:root[data-theme=night] :is(nav button,.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover{color:#fff}
+:root[data-theme=night] :is(.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover::before,
+:root[data-theme=night] :is(.tool-row button[aria-pressed=true])::before{opacity:1}
+:root[data-theme=night] :is(.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover{color:#fff}
 :root[data-theme=night] .segmented{border-radius:0;background:#000;border-color:#ffffff26}
 :root[data-theme=night] .segmented button[aria-pressed=true]{background:#eaeaea;color:#050506}
 :root[data-theme=night] .play{border-radius:0;background:var(--accent);color:#fff!important}
@@ -586,7 +575,6 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .nav-pill{display:none;position:absolute;top:0;left:0;height:2px;padding:0 12px;background:var(--accent) content-box;pointer-events:none}
 .has-pill>.nav-pill{display:block;transform:translate3d(var(--pill-x),var(--pill-y),0);transition:transform .24s var(--ease-out),width .24s var(--ease-out)}
 nav.has-pill button[aria-current]::after{content:none}
-:root[data-theme=night] .masthead nav.has-pill button[aria-current]:not(:hover)::before{opacity:0}
 @keyframes spring-drop{from{opacity:0;scale:.9 1;clip-path:inset(0 -100px 100% -100px)}to{clip-path:inset(-100px)}}
 @keyframes spring-row{from{opacity:0;translate:0 -14px}}
 :is(#viewList,#layer-menu):not([hidden]){transform-origin:50% 0;animation:spring-drop .61s var(--spring-drop)}
@@ -597,3 +585,40 @@ nav.has-pill button[aria-current]::after{content:none}
 :is(#viewList,#layer-menu fieldset)>:nth-child(5){animation-delay:230ms}
 :is(#viewList,#layer-menu fieldset)>:nth-child(n+6){animation-delay:275ms}
 #layer-menu fieldset+fieldset>*{animation-delay:320ms}
+
+/* Leave room for the workspace tabs and keep View and Menu in the viewport. */
+:root:not([data-theme=night]) #stationTabs{gap:4px}
+:root:not([data-theme=night]) #stationTabs button{padding:8px;font-size:14px}
+:root:not([data-theme=night]) #stationTabs button:is(:hover,:focus-visible){background:var(--panel-hi);color:var(--accent)}
+@media(max-width:1620px){
+  :root[data-theme=night] .masthead{gap:14px}
+  .zulu{display:none}
+}
+@media(max-width:1480px){
+  #viewName,#commands kbd{display:none}
+}
+@media(max-width:1330px){
+  .connection{display:none}
+  :root[data-theme=night] #stationTabs button{padding-inline:8px;letter-spacing:.06em}
+  .nav-pill{padding-inline:8px}
+}
+@media(max-width:1150px){
+  :root[data-theme] .masthead{height:auto;padding:10px 14px 0;display:grid;grid-template-columns:1fr auto auto auto;gap:6px 14px}
+  :root[data-theme] #stationTabs{grid-column:1/-1;grid-row:2;gap:0;justify-content:space-between}
+  :root{--stage:calc(100dvh - 232px)}
+}
+@media(max-width:850px){
+  :root{--stage:64dvh}
+}
+@media(max-width:730px){
+  :root[data-theme] .masthead{grid-template-columns:1fr auto auto;gap:6px 10px;padding-inline:10px}
+  :root[data-theme] #stationTabs button{font-size:clamp(9px,2.55vw,12px);padding:13px clamp(2px,1vw,7px);letter-spacing:0}
+  .nav-pill{padding-inline:3px}
+}
+@media(max-width:420px){
+  :root[data-theme=night] .masthead :is(#commands,#viewButton){padding:8px}
+  .wordmark svg{width:clamp(108px,33vw,134px)}
+}
+@media(max-width:355px){
+  :root[data-theme] #stationTabs button{padding-inline:1px}
+}

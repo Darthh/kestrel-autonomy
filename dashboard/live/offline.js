@@ -14,6 +14,7 @@ self.addEventListener("message", (e) => {
     "kestrel_live.wasm",
     "station.js",
     "station.css",
+    "identity.css",
     "hud.js",
     "motion.js",
     "missions.mjs",
