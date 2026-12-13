@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+from kestrel_tools import atlas
+
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_DIR = ROOT / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
@@ -102,8 +104,13 @@ def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = (
     """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read."""
     out = Path(out_root) / scenario_path(scenario).stem / str(seed)
     cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
+    source = scenario_config(scenario).get("map_source", "")
     for override in overrides:
         cmd += ["--set", override]
+        key, _, value = override.partition("=")
+        source = value.strip() if key.strip() == "map_source" else source
+    if source.startswith("atlas:"):
+        atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"kestrel_sim failed for {scenario} seed {seed}: {proc.stderr.strip()}")

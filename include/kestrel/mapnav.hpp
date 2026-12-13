@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -10,19 +12,51 @@
 
 namespace kestrel {
 
+// A field site of the ground station's atlas (dashboard/live/assets/atlas/<site>/): a north-up
+// aerial photo and a height grid in Web Mercator around a launch point, which is the local
+// north/east origin. The geometry is FieldSite's in dashboard/live/geography.mjs.
+struct AtlasSite {
+  double lat = 0.0, lon = 0.0;              // launch point, degrees
+  std::array<double, 4> bounds{};           // Web Mercator metres: west, south, east, north
+  int size = 0;                             // photo pixels per side
+  std::vector<std::uint8_t> grey, water;    // photo grey level; 255 where the census maps water
+  double water_grey = 0.3;                  // mean grey of the photo's water, 0 to 1
+  int samples = 0;                          // height samples per side
+  std::vector<std::int16_t> heights;        // decimetres; rows north to south, like the photo
+
+  // Image fraction at a local point: u from west to east, v from north to south (0 to 1 inside).
+  Vec2 uv(double north, double east) const;
+  // Bilinear, pixel-centred samples; NaN outside the site.
+  double greyAt(double north, double east) const;   // 0 to 1
+  double wetAt(double north, double east) const;    // 0 land to 1 water
+  double heightAt(double north, double east) const; // m above NAVD 88
+  // 65 x 65 heights relative to the launch point, south to north then west to east, `step` m
+  // apart: a Scenario::elevation_grid, sampled as the ground station's mission planner does.
+  std::vector<double> elevationGrid(double step) const;
+};
+
+// Reads site.json and height.i16, plus aerial.gray and water.gray, the raw grey levels that
+// `python -m kestrel_tools.atlas <site>` decodes from the site's aerial.webp and water.png.
+AtlasSite loadAtlasSite(const std::string& folder);
+// The folder of a named site in the source tree's atlas.
+std::string atlasFolder(const std::string& site);
+
 // What the ground looks like from above: a grey level everywhere, the same in every run (like
-// the terrain map). Value noise at 6, 15 and 40 m gives detail at several scales. Inside a
-// featureless zone (water, snow, a uniform field) it fades to flat grey. The reference map's
-// registration error is drawn per run (`map_seed`), so Monte Carlo runs sample it.
+// the terrain map). Value noise at 6, 15 and 40 m gives detail at several scales, unless an
+// atlas site is given: then it is the site's real aerial photo. Inside a featureless zone
+// (water, snow, a uniform field) it fades to flat grey. The reference map's registration error
+// is drawn per run (`map_seed`), so Monte Carlo runs sample it.
 class GroundTexture {
  public:
-  GroundTexture(std::uint64_t seed, std::vector<Zone> featureless = {}, std::uint64_t map_seed = 0);
+  GroundTexture(std::uint64_t seed, std::vector<Zone> featureless = {}, std::uint64_t map_seed = 0,
+                std::shared_ptr<const AtlasSite> site = nullptr);
   // The reference map, as an orthophoto made before the flight would show it: the ground as it
   // was, placed with a slowly varying registration error.
   double map(double north, double east) const;
   Vec2 registrationError(double north, double east) const;
   // What a camera sees today: the ground as it really is, plus `change` (0 to 1) of new detail
-  // at 3 m (vehicles, vegetation, shadows) that the map does not have.
+  // at 3 m (vehicles, vegetation, shadows) that the map does not have. On an atlas site's
+  // water it sees a fresh, nearly uniform surface: waves and glint are never the photo's.
   double seen(double north, double east, double change) const;
 
  private:
@@ -31,6 +65,7 @@ class GroundTexture {
   double flatness(double north, double east) const;
   std::uint64_t seed_, map_seed_;
   std::vector<Zone> featureless_;
+  std::shared_ptr<const AtlasSite> site_;
 };
 
 // A gimballed nadir camera that keeps its image north-up using the estimated attitude, so the

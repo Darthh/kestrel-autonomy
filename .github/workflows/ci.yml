@@ -27,6 +27,9 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Decode the Mission Bay aerial photo (read by a C++ test; the scenario runner decodes on demand)
+        run: PYTHONPATH=tools python -m kestrel_tools.atlas mission-bay
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
 

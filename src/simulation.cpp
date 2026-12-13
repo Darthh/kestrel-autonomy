@@ -128,6 +128,23 @@ void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFil
 }
 
 
+// An atlas site for map_source = atlas:<site>: the map camera's real photo and the ground's heights.
+std::shared_ptr<const AtlasSite> siteFor(const Scenario& s) {
+  if (s.map_source.empty()) return nullptr;
+  return std::make_shared<const AtlasSite>(loadAtlasSite(atlasFolder(s.map_source.substr(6))));
+}
+
+// On an atlas site the ground follows its elevation grid, sized to the survey as the ground
+// station's mission planner sizes it, unless the scenario gives a surface of its own.
+Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
+  if (site == nullptr || !s.elevation_grid.empty() || s.terrain_amplitude != 0.0 || s.ship)
+    return {s.terrain_amplitude, kTerrainSeed, s.elevation_grid, s.elevation_step};
+  const auto [n0, e0, n1, e1] = s.survey;
+  const double reach = std::max({200.0, std::abs(n0), std::abs(e0), std::abs(n1), std::abs(e1)});
+  const double step = std::ceil(std::min(7900.0, reach) * 1.2 / 32.0);
+  return {0.0, kTerrainSeed, site->elevationGrid(step), step};
+}
+
 SafetyLimits limitsFrom(const Scenario& s) {
   SafetyLimits limits;
   limits.fence_radius = s.fence_radius;
@@ -141,11 +158,10 @@ SafetyLimits limitsFrom(const Scenario& s) {
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
-      : s(scenario), spec(scenario.sensors), rng(seed),
-        terrain(scenario.terrain_amplitude, kTerrainSeed, scenario.elevation_grid, scenario.elevation_step),
+      : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)), terrain(terrainFor(scenario, site.get())),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
-        safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed), map_rng(seed + 23) {
+        safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     ship_rng = Rng(seed + 43);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
@@ -202,6 +218,7 @@ struct AgentSim::State {
   Scenario s;
   SensorSpec spec;
   Rng rng;
+  std::shared_ptr<const AtlasSite> site;
   Terrain terrain;
   Vehicle vehicle;
   FilterParams params;
