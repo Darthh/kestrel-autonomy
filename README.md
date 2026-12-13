@@ -6,7 +6,7 @@
 
 <p align="center"><strong>GPS-denied navigation and mission autonomy for simulated UAVs, with a live ground station in the browser.</strong><br>The filter estimates where it is and how sure it is. The behavior tree decides what to do about it. Monte Carlo testing checks both.</p>
 
-<p align="center"><a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Open the live ground station →</strong></a> &nbsp;·&nbsp; <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo dashboard</a></p>
+<p align="center"><a href="https://darthh.github.io/kestrel-autonomy/">Explore Kestrel</a> &nbsp;·&nbsp; <a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Open the live ground station →</strong></a> &nbsp;·&nbsp; <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo dashboard</a></p>
 
 <p align="center">
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>

@@ -279,7 +279,7 @@ function syncResults() {
   const route = location.hash.match(batchRoute);
   if (!route && batch.hidden) return;
   batch.hidden = !route;
-  $("station").hidden = !!route;
+  $("station").inert = !!route;
   document.body.toggleAttribute("data-results", !!route);
   document.title = route ? "Monte Carlo · Kestrel Autonomy" : stationTitle;
   highlightTab(route ? "monte-carlo" : tab);
@@ -306,7 +306,7 @@ window.addEventListener("hashchange", (e) => {
   if (batch.hidden) missionHash = new URL(e.oldURL).hash;
   syncResults();
 });
-function changeTab(id) {
+function switchWorkspace(id) {
   if (id === "monte-carlo") {
     if (batch.hidden) location.hash = "monte-carlo";
     return;
@@ -316,6 +316,9 @@ function changeTab(id) {
     syncResults();
     if (id === tab) return;
   }
+  changeTab(id);
+}
+function changeTab(id) {
   if (!rec || busy || !["operate", "fleet", "studio", "replay", "plan", "debrief"].includes(id)) return;
   if (id === "plan" && tab === "plan") return;
   if (id !== "operate" && id !== "fleet") play(false);
@@ -330,7 +333,7 @@ function changeTab(id) {
   }
   tab = id;
   setView(prefs, tab, map, rec, selected);
-  highlightTab(id);
+  if (batch.hidden) highlightTab(id);
   $("operate").hidden = id !== "operate";
   $("vehicleBar").hidden = id === "plan";
   $("workspace").hidden = id === "operate";
@@ -583,7 +586,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     if (!missions[plan.id].ship && $("feed").value === "deck") $("feed").value = "rgb";
     $("station-error").hidden = true;
     busy = false;
-    if (batch.hidden) changeTab("operate");
+    changeTab("operate");
     map.fit();
     if (at) await seek(at);
     if (spec?.build && spec.build !== window.KESTREL_BUILD)
@@ -1280,7 +1283,7 @@ document.addEventListener("click", (e) => {
   if (!b || (!rec && !b.dataset.go)) return;
   const d = b.dataset;
   invoke(async () => {
-    if (d.go) changeTab(d.go);
+    if (d.go) switchWorkspace(d.go);
     else if (d.select !== undefined) select(Number(d.select));
     else if (d.event !== undefined) {
       const item = (review = rec.events[+d.event]);

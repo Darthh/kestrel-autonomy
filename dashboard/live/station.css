@@ -627,4 +627,6 @@ nav.has-pill button[aria-current]::after{content:none}
 body[data-results]{display:flex;flex-direction:column;height:100dvh}
 body[data-results] .masthead{flex:none}
 body[data-results] :is(.annunciators,.connection,#views,#commands,.skip){display:none}
+/* Leaflet needs the station's real dimensions when a shared run is the initial URL. */
+body[data-results] #station{position:fixed;inset:0 0 auto;visibility:hidden;pointer-events:none}
 #results{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
