@@ -503,7 +503,9 @@ std::vector<Zone> Mission::knownJammers(bool transit) const {
   std::vector<Zone> out;
   if (!transit || !s_.ew_routing) return out;
   for (Zone j : s_.gps_jammers) {
-    j.radius += kZoneMargin;  // keep the GPS receiver clear of the jammer's edge
+    // Keep the GPS receiver clear of the jammer's edge by 3 sigma, as for no-fly zones: a drone
+    // that drifted inside one must fly out by its uncertainty, not just past where it thinks the edge is.
+    j.radius += zoneMargin();
     out.push_back(j);
   }
   return out;
