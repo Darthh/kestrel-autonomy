@@ -764,3 +764,253 @@ def shadow(g):
     g.tube("Tail boss", (-0.516, 0, 0.014), (-0.397, 0, 0.014), 0.029, "Trim", 0.062, 28)
     g.globe(0.279, -0.178, 0.98, "Ice")
     wheels(g, 0.432, -0.216, 0.269, -0.378, 0.893)
+
+
+def skids(g, length, track, level, paint):
+    for d in (-1, 1):
+        y = d * track
+        g.line(
+            "Curved skid",
+            [
+                (-length, y, level + 0.01),
+                (-length + 0.039, y, level),
+                (length - 0.061, y, level),
+                (length - 0.012, y, level + 0.007),
+                (length + 0.04, y, level + 0.027),
+                (length + 0.072, y, level + 0.061),
+            ],
+            0.012,
+            paint,
+            16,
+        )
+        for x in (-length + 0.104, length * 0.085, length - 0.108):
+            g.tube(
+                "Wear strip", (x - 0.051, y, level - 0.006), (x + 0.056, y, level - 0.006), 0.009, "Trim", n=12
+            )
+        for j in (-1, 1):
+            x = (0.659 * j + 0.097) * length
+            g.line(
+                "Skid bow",
+                [
+                    (x, y * 0.43, -0.122),
+                    (x, y * 0.68, -0.167),
+                    (x - 0.011, y * 0.844, -0.208),
+                    (x - 0.023, y * 0.939, -0.278),
+                    (x - 0.041, y, level),
+                ],
+                0.014,
+                paint,
+                14,
+            )
+            g.tube("Cuff", (x - 0.073, y, level), (x - 0.012, y, level), 0.018, "Pewter", n=18)
+            g.tube("Skid fitting", (x - 0.038, y * 0.978, level + 0.029), (x - 0.041, y, level), 0.019, "Steel")
+        g.tube(
+            "Runner cap", (length + 0.068, y, level + 0.055), (length + 0.078, y, level + 0.067), 0.013, "Seal"
+        )
+
+
+def scout(g, long):
+    """Distinct cabin and boom silhouettes for the two Fire Scout exhibits."""
+    skin = "Ice" if long else "Hull"
+    inset = "Porcelain" if long else "Fog"
+    accent = "Pewter" if long else "Shadow"
+    if long:
+        rows = [
+            (-0.611, 0.072, 0.086, 0.082),
+            (-0.465, 0.123, 0.143, 0.052),
+            (-0.244, 0.179, 0.186, 0.019),
+            (0.032, 0.216, 0.203, 0.007),
+            (0.304, 0.224, 0.208, 0.003),
+            (0.471, 0.206, 0.178, -0.017),
+            (0.579, 0.17, 0.132, -0.049),
+            (0.676, 0.119, 0.099, -0.064),
+            (0.764, 0.061, 0.057, -0.067),
+            (0.791, 0.009, 0.013, -0.068),
+        ]
+    else:
+        rows = [
+            (-0.46, 0.078, 0.086, 0.071),
+            (-0.285, 0.164, 0.155, 0.026),
+            (-0.128, 0.187, 0.184, 0.006),
+            (0.152, 0.207, 0.198, 0.009),
+            (0.362, 0.197, 0.196, 0.014),
+            (0.505, 0.177, 0.176, 0.014),
+            (0.656, 0.125, 0.126, -0.009),
+            (0.717, 0.073, 0.082, -0.034),
+            (0.748, 0.011, 0.016, -0.041),
+        ]
+    cabin = g.body(rows, skin, "Cabin shell", 4, 56, exponent=0.84 if long else 0.97)
+    for x in (
+        [-0.419, -0.23, 0.006, 0.291, 0.493, 0.619, 0.72]
+        if long
+        else [-0.311, -0.154, 0.032, 0.329, 0.507, 0.637]
+    ):
+        cabin.band(x, 0.004, "Steel")
+    cabin.hatch(0.353, 0.482, 0.971, 2.17, inset)
+    cabin.hatch(0.519, 0.608, 1.169, 1.973, skin, accent)
+    cabin.panel("Upper lip", 0.632, 0.666, 1.216, 1.926, accent)
+    g.globe(
+        0.607 if long else 0.569,
+        -0.234 if long else -0.212,
+        0.949 if long else 0.865,
+        "Steel" if not long else "Ice",
+        0.164,
+    )
+    if long:
+        cabin.panel("Nose inset", 0.669, 0.732, 1.16, 1.98, "Pewter")
+        g.ball("Chin cap", (0.74, 0, -0.102), (0.049, 0.059, 0.05), "Steel")
+    else:
+        cabin.band(-0.24, 0.043, "Ember")
+        cabin.hatch(-0.082, 0.141, -2.036, -1.105, "Pewter")
+    deck = g.body(
+        [
+            (-0.526, 0.031, 0.03, 0.18),
+            (-0.464, 0.089, 0.069, 0.191),
+            (-0.38, 0.114, 0.094, 0.205),
+            (-0.174, 0.124, 0.097, 0.218),
+            (0.119, 0.126, 0.116, 0.207),
+            (0.235, 0.107, 0.093, 0.187),
+            (0.324, 0.04, 0.054, 0.163),
+        ],
+        inset,
+        "Upper fairing",
+        4,
+        36,
+        exponent=0.78,
+    )
+    for x in (-0.409, -0.353, -0.049, 0.15):
+        deck.band(x, 0.006, "Steel")
+    deck.hatch(-0.334, -0.227, 1.103, 2.037, skin)
+    for d, side in [(1, 0), (-1, pi)]:
+
+        def flank(piece, x, y, w, h, paint, d=d, side=side):
+            a, b = sorted([side + d * (y - h / 2), side + d * (y + h / 2)])
+            piece.hatch(x - w / 2, x + w / 2, a, b, paint, accent)
+
+        flank(cabin, 0.18, 0.292, 0.188, 0.85, skin)
+        flank(cabin, 0.402, 0.156, 0.118, 0.511, inset)
+        flank(cabin, -0.064, 0.238, 0.112, 0.56, inset)
+        flank(deck, 0.046, 0.166, 0.151, 0.64, skin)
+        deck.panel("Louvre shadow", -0.326, -0.118, side - 0.293, side + 0.291, "Trim")
+        for i in range(8):
+            x = -0.32 + i * 0.026
+            deck.panel("Vent slat", x, x + 0.013, side - 0.285, side + 0.28, "Steel", 0.0032)
+        for i in range(4):
+            x = 0.376 + i * 0.026
+            cabin.panel("Hatch port", x, x + 0.009, side - 0.054, side + 0.042, "Seal", 0.0042)
+        for x in (0.119, 0.251):
+            for ang in (-0.01, 0.56):
+                p = cabin.point(x, side + d * ang, 0.0034)
+                g.ball("Panel lock", p, (0.008, 0.005, 0.008), "Bolt", 12, 6)
+        g.line(
+            "Lower sill",
+            [cabin.point(x, side - 0.409 * d, 0.004) for x in [-0.184, -0.076, 0.024, 0.142, 0.301, 0.403]],
+            0.005,
+            "Steel",
+        )
+        g.lettering(
+            "MQ-8C" if long else "MQ-8B",
+            0.113,
+            lambda u, v, d=d, side=side: cabin.point(0.181 - d * u, side + d * (0.258 + v / 0.20), 0.005),
+            "Seal",
+        )
+        g.ball(
+            "Position light",
+            cabin.point(0.039, side, 0.004),
+            (0.023, 0.011, 0.011),
+            "Red" if d > 0 else "Jade",
+            14,
+            8,
+        )
+
+        # The circular and rectangular inlays share the same curved skin as the lettering.
+        def badge(x, z, d=d, side=side):
+            return cabin.point(0.055 - d * x, side + d * (0.181 + z / 0.197), 0.0051)
+
+        g.mesh(
+            "Side badge",
+            [badge(0.023 * cos(i * tau / 24), 0.023 * sin(i * tau / 24)) for i in range(24)],
+            [tuple(range(24))],
+            accent,
+        )
+        g.mesh(
+            "Star",
+            [
+                cabin.point(
+                    0.055 + d * r * sin(i * pi / 5), side + d * (0.181 + r * cos(i * pi / 5) / 0.197), 0.0065
+                )
+                for i in range(10)
+                for r in [0.008 if i % 2 else 0.021]
+            ],
+            [tuple(range(10))],
+            "Ice",
+        )
+        g.tube("Rear bezel", (-0.469, d * 0.052, 0.227), (-0.528, d * 0.057, 0.236), 0.037, "Steel", 0.031, 24)
+        g.tube("Rear shadow", (-0.524, d * 0.057, 0.236), (-0.531, d * 0.057, 0.236), 0.024, "Trim", n=24)
+    tail = g.body(
+        [
+            (-1.335, 0.013, 0.016, 0.152),
+            (-1.288, 0.033, 0.038, 0.157),
+            (-1.176, 0.039, 0.042, 0.151),
+            (-0.842, 0.061, 0.066, 0.138),
+            (-0.506, 0.09, 0.098, 0.116),
+            (-0.329, 0.107, 0.108, 0.088),
+        ],
+        skin,
+        "Tail boom",
+        4,
+        36,
+    )
+    for x in (-1.25, -1.11, -0.917, -0.717, -0.605, -0.484):
+        tail.band(x, 0.007, "Steel")
+    for d, side in [(1, 0), (-1, pi)]:
+        g.lettering(
+            "NAVY",
+            0.171,
+            lambda u, v, d=d, side=side: tail.point(-0.779 - d * u, side + d * (v / 0.066), 0.0022),
+            "Trim",
+        )
+        fin = g.wing(
+            [
+                (0.033, -0.91, 0.153, 0.121, 0.012),
+                (0.287, -0.95, 0.126, 0.126, 0.011),
+                (0.328, -0.976, 0.088, 0.129, 0.009),
+            ],
+            skin,
+            d,
+            "Tail shelf",
+            "Trim",
+        )
+        fin.stripe(0.274, 0.292, 0.054, 0.954, accent)
+        if long:
+            g.wing(
+                [(0.074, -0.97, 0.095, d * 0.31, 0.006), (0.193, -0.998, 0.073, d * 0.31, 0.005)],
+                skin,
+                1,
+                "End plate",
+                "Steel",
+                True,
+            )
+    upright = g.wing(
+        [
+            (-0.008, -1.086, 0.196, 0, 0.018),
+            (0.152, -1.096, 0.217, 0, 0.023),
+            (0.392, -1.214, 0.132, 0, 0.014),
+            (0.454, -1.246, 0.108, 0, 0.008),
+        ],
+        skin,
+        1,
+        "Tail fin",
+        accent,
+        True,
+    )
+    upright.seams(0.781, [0.234, 0.369], accent, inset)
+    upright.stripe(0.334, 0.369, 0.064, 0.95, accent)
+    upright.stripe(0.37, 0.384, 0.061, 0.94, "Red")
+    g.ball("Fin cap", (-1.304, 0, 0.456), (0.022, 0.011, 0.009), "Red", 16, 8)
+    g.tube("Tail spindle", (-1.231, -0.051, 0.165), (-1.231, 0.075, 0.165), 0.021, "Seal", n=24)
+    g.tube("Tail trim", (-1.231, 0.044, 0.165), (-1.231, 0.068, 0.165), 0.025, "Bolt", n=24)
+    g.prop((-1.231, 0.076, 0.165), 0.184, "Y", 1, offset=-0.9)
+    mast(g, 0.077, 0.314, 0.461, "Trim", 1.11)
+    g.prop((0.077, 0, 0.461), 1.267, "Z", 1, 2 if long else 4, "heli", offset=0.28 if long else 0.592)
+    skids(g, 0.484 if long else 0.418, 0.241, -0.377, "Charcoal" if long else "Steel")
