@@ -126,6 +126,7 @@ SWARM_RULES = {
     "reassigned_min": ("Lanes re-auctioned after a failure", "reassigned", "min"),
     "min_separation_min": ("Closest two airborne drones came (m)", "min_separation", "min"),
     "max_nav_error_max": ("Worst navigation error of any drone (m)", "max_nav_error", "max"),
+    "max_nav_error_min": ("Worst navigation error of any drone (m)", "max_nav_error", "min"),
     "completed_min": ("Share of drones that completed", "agents_completed", "min"),
     "nav_degraded_min": ("Drones that turned home for navigation", "nav_degraded", "min"),
     "range_fusions_min": ("Inter-drone ranges fused", "range_fusions", "min"),

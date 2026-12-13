@@ -83,6 +83,8 @@ class Mission {
   const std::vector<Event>& events() const { return events_; }
   const std::vector<Vec3>& waypoints() const { return waypoints_; }
   bool airborne() const { return airborne_; }
+  // Flying a leg in hover flight: the only time collision avoidance steers the vehicle.
+  bool givesWay() const { return airborne_ && !wing_ && guidance_.mode == GuidanceMode::Goto; }
   // Swarm use: replace the remaining survey plan, and say when no more tasks will come.
   // `transit[i]` marks the leg into waypoint i as a transit leg; by default every second one
   // (0, 2, 4, ...) is, as in a list of row entries and exits.

@@ -254,8 +254,8 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | --- | --- | --- |
 | `swarm_search` | 3 drones, 9 lanes, radio drops 30 % of broadcasts, one drone fails at 150 s | 20/20 seeds cover every lane, 0 lanes flown twice, the failed drone's 2 unfinished lanes re-auctioned every time, coverage done in under 6 minutes |
 | `swarm_contested` | GPS jammed over part of the area, visual odometry lost; cooperative localization on | Every lane done, every drone completes; worst navigation error 16.6 m |
-| `swarm_contested_solo` | The same with cooperative localization off | The jammed drone turns home with up to 33 m of error; as few as 5 of 7 lanes done |
-| `swarm_dense` | 6 drones in a small area | Closest approach 17.4 m (7 to 9 m with avoidance off) |
+| `swarm_contested_solo` | The same with cooperative localization off | Worst navigation error 17 to 157 m; a drone turns home on 15 of 20 seeds; as few as 5 of 7 lanes done |
+| `swarm_dense` | 6 drones in a small area | Closest approach 15.0 m (0.2 to 11 m with avoidance off) |
 | `track_vehicles` | 2 drones keep 3 moving vehicles in custody | Track within 20 m 67 % of the time, against 60 % for `track_vehicles_nearest` |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
 | `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
@@ -306,13 +306,13 @@ Each drone is drawn twice: a dot where it really is, and a ring where its filter
 
 **Cooperative localization.** Once a second, a drone without GPS ranges to neighbours within reach that do have GPS and are at least twice as certain. The range is fused as a measurement to the neighbour's *estimated* position, with the neighbour's uncertainty along the line of sight folded into the noise. Anchors must have GPS so that information only ever flows from GPS-aided estimates to denied ones. A first version let any more-certain neighbour act as an anchor: drone A helped B, then B "helped" A with A's own information, both became overconfident, and one diverged by over a kilometre.
 
-**Collision avoidance.** Drones broadcast position beacons five times a second. Each keeps the last beacon it heard from every neighbour and dead-reckons it forward, so one lost beacon does not make a neighbour vanish. It then picks the velocity closest to the one it wants that keeps a 12 m radius plus both drones' 3-sigma clear for six seconds, taking half the avoiding itself (reciprocal velocity obstacles). Two drones meeting head-on both swerved the same way until a pass-on-the-right tie-break went in.
+**Collision avoidance.** Drones broadcast position beacons five times a second. Each keeps the last beacon it heard from every neighbour and dead-reckons it forward, so one lost beacon does not make a neighbour vanish. It then picks the velocity closest to the one it wants that keeps a 12 m radius plus both drones' 3-sigma clear for six seconds, taking half the avoiding itself (reciprocal velocity obstacles). Two drones meeting head-on both swerved the same way until a pass-on-the-right tie-break went in. A drone landing on its pad does not give way, so the others take all of the avoiding, and each beacon says how soon its sender stops at the end of its leg. Before both fixes (found at 20 seeds), a drone trailing another home ran up behind it as it braked over its pad, and passed 11 m from it.
 
 | Scenario | What happens | Result (5 to 20 seeds) |
 | --- | --- | --- |
-| `swarm_contested` | GPS jammed over the east of the area, visual odometry lost after a minute | All 7 lanes done and every drone completes; worst navigation error 17 m, typically 6 to 7 m |
-| `swarm_contested_solo` | The same, cooperative localization off | 5 or 6 of 7 lanes; the drone in the jammer turns home with 20 to 33 m of error |
-| `swarm_dense` | Six drones in a small area, crossing transits | Closest approach 18 to 19 m (7 to 9 m with avoidance off), at no cost in time |
+| `swarm_contested` | GPS jammed over the east of the area, visual odometry lost after a minute | All 7 lanes done and every drone completes; worst navigation error 17 m, typically 6 to 9 m |
+| `swarm_contested_solo` | The same, cooperative localization off | 5 to 7 of 7 lanes; worst navigation error 17 to 157 m (median 34 m). Crossing the jammer's widest lane takes a drone's uncertainty to 22 to 28 m, either side of the 25 m limit: on 15 of 20 seeds a drone turns home (all three on 9), on the other 5 the jammed drone finishes with up to 36 m of error. The 157 m drone reached the limit at the far side of the jammer and flew home back through it |
+| `swarm_dense` | Six drones in a small area, crossing transits | Closest approach 15.0 m, median 19 m (avoidance off: median 9 m, under 0.5 m on 3 of 20 seeds). Coverage takes no longer; on one seed two drones hover 27 s while a third lands between their pads |
 
 ## Electronic warfare
 

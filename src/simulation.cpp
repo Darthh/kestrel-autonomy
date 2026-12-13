@@ -321,8 +321,7 @@ bool AgentSim::State::step() {
       accel_cmd = mission.accelCommand(nav->state());
       // Collision avoidance shapes the command first; the safety monitor still has the last word.
       bool avoiding_now = false;
-      if (s.collision_avoidance && !neighbours.empty() && mission.airborne() && !mission.wingMode() &&
-          mission.guidance().mode == GuidanceMode::Goto) {
+      if (s.collision_avoidance && !neighbours.empty() && mission.givesWay()) {
         const NavState& x = nav->state();
         AvoidParams ap;
         ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear

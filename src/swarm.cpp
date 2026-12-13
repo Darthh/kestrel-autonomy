@@ -416,7 +416,12 @@ struct SwarmWorld::Impl {
                               beacon_rng.uniform() >= s.comm_drop && !radioJammed(i) && !radioJammed(j);
         if (received) {
           const NavFilter& f = agents[j]->navigation();
-          const Neighbour nb{f.state().p.head<2>(), f.state().v.head<2>(), Mission::horizontalSigma(f.cov().block<3, 3>(0, 0))};
+          const Mission& m = agents[j]->mission();
+          const Vec2 v = f.state().v.head<2>();
+          // A hover leg ends in a stop at its target (a pad, say); a wing leg turns onto the next.
+          const double stops_in = m.wingMode() ? std::numeric_limits<double>::infinity()
+                                               : (m.guidance().target.head<2>() - f.state().p.head<2>()).norm() / std::max(v.norm(), 0.5);
+          const Neighbour nb{f.state().p.head<2>(), v, Mission::horizontalSigma(f.cov().block<3, 3>(0, 0)), m.givesWay(), stops_in};
           if (s.comm_latency > 0.0) {
             send({t + delay(), i, true, j, t, nb, {}});
           } else {
@@ -427,7 +432,9 @@ struct SwarmWorld::Impl {
         // A beacon is dead-reckoned from when it was sent, not when it arrived.
         if (!airborne(j) || heard_at < 0.0 || t - heard_at > expiry) continue;
         Neighbour nb = beacon;
-        nb.p += nb.v * (t - heard_at);
+        const double moved = std::min(t - heard_at, nb.stops_in);
+        nb.p += nb.v * moved;
+        nb.stops_in -= moved;
         // An old beacon is an uncertain one: the neighbour may have turned since it was sent.
         nb.sigma = std::hypot(nb.sigma, kDeadReckonGrowth * std::max(0.0, t - heard_at - kBeaconPeriod));
         known.push_back(nb);

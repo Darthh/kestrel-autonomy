@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -11,6 +12,9 @@ struct Neighbour {
   Vec2 p = Vec2::Zero();
   Vec2 v = Vec2::Zero();
   double sigma = 0.0;  // horizontal 1-sigma of the neighbour's own estimate, m
+  bool gives_way = true;  // false while it lands or flies on the wing: it will not swerve
+  // s until it reaches the end of its leg and holds there (a hover leg ends in a stop)
+  double stops_in = std::numeric_limits<double>::infinity();
 };
 
 struct AvoidParams {
@@ -21,9 +25,10 @@ struct AvoidParams {
 
 // Reciprocal velocity obstacles (van den Berg et al., 2008), solved by sampling. Each vehicle
 // takes half of the avoiding manoeuvre, so two vehicles running this pass on the same side
-// without talking. Returns the sampled velocity closest to `preferred` that keeps
-// radius + 3 sigma (own) + 3 sigma (neighbour) from every neighbour for `horizon` seconds; if
-// none does, the one whose first conflict is furthest away. Deterministic.
+// without talking; from a neighbour that does not give way it takes all of it. A neighbour
+// keeps its velocity until `stops_in`, then holds. Returns the sampled velocity closest to
+// `preferred` that keeps radius + 3 sigma (own) + 3 sigma (neighbour) from every neighbour for
+// `horizon` seconds; if none does, the one whose first conflict is furthest away. Deterministic.
 Vec2 avoidVelocity(const Vec2& p, const Vec2& v, const Vec2& preferred, double sigma,
                    const std::vector<Neighbour>& neighbours, const AvoidParams& params);
 

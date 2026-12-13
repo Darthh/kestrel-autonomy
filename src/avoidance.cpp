@@ -27,14 +27,20 @@ double timeToConflict(const Vec2& d, const Vec2& w, double r, double horizon) {
 
 Vec2 avoidVelocity(const Vec2& p, const Vec2& v, const Vec2& preferred, double sigma,
                    const std::vector<Neighbour>& neighbours, const AvoidParams& params) {
-  // Earliest conflict for candidate velocity u, using the reciprocal relative velocity 2u - v - v_j.
+  // Earliest conflict for candidate velocity u, using the reciprocal relative velocity 2u - v - v_j,
+  // or u - v_j against a neighbour that keeps its course; v_j drops to zero once it stops.
   const auto conflict = [&](const Vec2& u) {
     double first = std::numeric_limits<double>::infinity();
     for (const Neighbour& n : neighbours) {
       const double r = params.radius + 3.0 * (sigma + n.sigma);
       const Vec2 d = p - n.p;
-      const Vec2 w = 2.0 * u - v - n.v;
-      double t = timeToConflict(d, w, r, params.horizon);
+      const Vec2 own = n.gives_way ? Vec2(2.0 * u - v) : u;
+      const double moving = std::clamp(n.stops_in, 0.0, params.horizon);
+      const Vec2 w = moving > 0.0 ? Vec2(own - n.v) : own;
+      double t = timeToConflict(d, w, r, moving);
+      if (!std::isfinite(t) && moving < params.horizon) {
+        t = moving + timeToConflict(d + w * moving, own, r, params.horizon - moving);
+      }
       // Already too close: only velocities that open the gap briskly count as conflict-free.
       if (t == 0.0 && d.norm() > 1e-6 && d.normalized().dot(w) >= kMinOpening) t = std::numeric_limits<double>::infinity();
       first = std::min(first, t);
