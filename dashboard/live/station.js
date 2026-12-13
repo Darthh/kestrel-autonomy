@@ -14,9 +14,7 @@ import {
 } from "./missions.mjs";
 import { setupViews, setView, renderView } from "./layouts.js";
 import {
-  exhibits,
   hangarGroup,
-  hangarNames,
   hasRotors,
   loadModels,
   modelLoading,
@@ -637,7 +635,10 @@ function settings() {
   document.body.dataset.layout = prefs.layout;
   document.body.style.setProperty("--rail", prefs.layout === "custom" ? (prefs.width || 355) + "px" : "");
 }
-const countries = { us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China" };
+const countries = {
+  us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China", ru: "Russia",
+  de: "Germany", pl: "Poland", il: "Israel", ua: "Ukraine", au: "Australia",
+};
 const flagPath = (id) => "assets/vendor/flag-" + origins[id] + ".svg";
 function aircraftFlag(id) {
   const country = countries[origins[id]];
@@ -707,7 +708,7 @@ const actions = {
         choose(
           "plane",
           "Aircraft",
-          hangarNames,
+          aircraftNames,
           initial || draft?.profile || current().reports[selected].model
         ) +
         '<div class="segmented" role="group" aria-label="Model view">' +
@@ -726,7 +727,7 @@ const actions = {
         '<option value="">Ungrouped</option><option value="single">Single-use</option><option value="reusable">Reusable</option>' +
         '</select></label></div></div>' +
         '<div id="modelShelf" role="group" aria-label="Aircraft models">' +
-        Object.entries(hangarNames)
+        Object.entries(aircraftNames)
           .map(
             ([id, name]) =>
               '<button data-model="' +
@@ -746,7 +747,7 @@ const actions = {
     for (const option of plane.options) {
       const id = option.value;
       option.style.setProperty("--flag", "url(" + flagPath(id) + ")");
-      option.setAttribute("aria-label", hangarNames[id] + ", " + countries[origins[id]]);
+      option.setAttribute("aria-label", aircraftNames[id] + ", " + countries[origins[id]]);
     }
     each("#modelShelf button", (b) => {
       previewModel(b.querySelector("canvas"), b.dataset.model);
@@ -818,8 +819,7 @@ const actions = {
       shown = id;
       plane.style.setProperty("--flag", "url(" + flagPath(id) + ")");
       each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
-      const exhibit = exhibits[id];
-      const entry = exhibit || models.find((m) => m.id === id);
+      const entry = models.find((m) => m.id === id);
       const title = [entry.maker, entry.name].filter(Boolean).join(" ");
       const [cost, speed, height, range] = specs[id];
       canvas.setAttribute("aria-label", title + " · interactive 3D model");
@@ -827,13 +827,11 @@ const actions = {
         '<div class="model-title"><h3>' + aircraftFlag(id) + esc(title) + "</h3>" +
         stats([["Avg cost", cost], ["Max speed", speed], ["Max height", height], ["Max range", range]]) +
         "</div><p>" + esc(entry.summary) + "</p>" +
-        (exhibit ? "" : aircraftReference(entry));
-      $("modelActions").innerHTML = exhibit
-        ? '<button type="button" class="primary" disabled>Coming soon</button><small>Gallery only · Not yet available in plans</small>'
-        : btn("choosePlane", "Use in plan", true) + "<small>Simulation preset · Visual model</small>";
+        aircraftReference(entry);
+      $("modelActions").innerHTML = btn("choosePlane", "Use in plan", true) + "<small>Simulation preset · Visual model</small>";
       setAngle("studio");
     };
-    loadModels(modelReady, Object.keys(hangarNames)).catch((e) => console.warn(e.message));
+    loadModels(modelReady).catch((e) => console.warn(e.message));
     plane.onchange();
   },
   choosePlane: () => {
@@ -1647,8 +1645,8 @@ try {
   });
   await openLocation();
   requestAnimationFrame(tick);
-  const exhibit = params.get("hangar");
-  if (Object.hasOwn(hangarNames, exhibit) && !location.hash) actions.models(exhibit);
+  const hangarPick = params.get("hangar");
+  if (Object.hasOwn(aircraftNames, hangarPick) && !location.hash) actions.models(hangarPick);
 } catch (e) {
   $("station-error").textContent = e.message;
   $("station-error").hidden = false;

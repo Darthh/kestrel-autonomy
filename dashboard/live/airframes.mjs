@@ -29,112 +29,28 @@ export const models = {
   ch95: "CH-95",
   wingloong2: "Wing Loong II",
   hermes900: "Hermes 900",
+  shahed238: "Shahed-238",
+  shahed136: "Shahed-136",
+  lancet: "Lancet",
+  switchblade600: "Switchblade 600",
+  hx2: "HX-2",
+  warmate: "Warmate",
+  hornet: "Hornet",
+  harop: "Harop",
+  fp1: "FP-1",
+  liutyi: "AN-196 Liutyi",
+  gerbera: "Gerbera",
+  molniya: "Molniya",
+  ram2x: "RAM II",
+  fpv: "FPV quadcopter",
 };
-// Gallery artwork has no simulation profile yet. Only the hangar uses this combined list.
-export const exhibits = {
-  shahed238: {
-    name: "Shahed-238",
-    scene: "Shahed-238",
-    group: "single",
-    summary: "The Shahed-238 is a jet-powered version of Iran’s Shahed-136, faster and harder to shoot down than the propeller original. Iran showed it at a university exhibition in Tehran in November 2023, and Russia now builds a version called the Geran-3 for strikes on Ukraine.",
-  },
-  shahed136: {
-    name: "Shahed-136",
-    scene: "Shahed-136",
-    group: "single",
-    summary: "Iran’s Shahed-136 is a cheap delta-wing one-way attack drone with a small piston engine, first seen around 2021. Russia began launching it at Ukraine in 2022 and now builds its own copy, the Geran-2, in Tatarstan by the thousands each month. Its moped-like engine buzz earned it the nickname “flying moped”.",
-  },
-  lancet: {
-    maker: "ZALA",
-    name: "Lancet",
-    scene: "ZALA-Lancet",
-    group: "single",
-    summary: "ZALA Aero, part of Russia’s Kalashnikov group, unveiled the Lancet loitering munition at the Army-2019 forum near Moscow. It circles over the battlefield, then dives on vehicles, artillery and air defenses, and it is one of Russia’s most-used drones in Ukraine. Its two sets of cross-shaped wings let it turn sharply at low speed.",
-  },
-  switchblade600: {
-    maker: "AeroVironment",
-    name: "Switchblade 600",
-    scene: "Switchblade-600",
-    group: "single",
-    summary: "AeroVironment introduced the Switchblade 600 in 2020 as a larger version of its backpack-sized Switchblade 300. It launches from a tube, unfolds its wings in flight and can loiter for about 40 minutes before striking armored vehicles. The U.S. Army and Ukraine use it.",
-  },
-  hx2: {
-    maker: "Helsing",
-    name: "HX-2",
-    scene: "Helsing-HX-2",
-    group: "single",
-    summary: "Helsing, a German defense software company founded in 2021, unveiled the HX-2 in December 2024. Onboard AI helps it find targets and keep flying when radio links are jammed. Ukraine ordered 6,000 in 2025, and the German and U.S. armies have tested it.",
-  },
-  warmate: {
-    maker: "WB Electronics",
-    name: "Warmate",
-    scene: "Warmate",
-    group: "single",
-    summary: "Poland’s WB Electronics introduced the Warmate loitering munition in the 2010s as a light system one soldier can carry and launch from a tube. Poland, Ukraine and other countries use it, and it can carry either a warhead or a camera for reconnaissance.",
-  },
-  hornet: {
-    name: "Hornet",
-    scene: "Hornet",
-    group: "single",
-    summary: "The Hornet is a small foam-bodied loitering munition made in the United States for Ukraine; reports differ on which startup builds it. Forward and downward cameras help its operators find targets well behind the front line. Janes reported that Ukraine has flown more than 10,000 of them.",
-  },
-  harop: {
-    maker: "IAI",
-    name: "Harop",
-    scene: "IAI-Harop",
-    group: "single",
-    summary: "Israel Aerospace Industries developed the Harop from its earlier Harpy anti-radar drone and introduced it around 2009. It can circle an area for several hours before diving on a target, and India and Azerbaijan have used it in combat. Its canard wings and tall wingtip fins make it one of the most recognizable loitering munitions.",
-  },
-  fp1: {
-    maker: "Fire Point",
-    name: "FP-1",
-    scene: "FP-1",
-    group: "single",
-    summary: "Ukrainian company Fire Point builds the FP-1 long-range strike drone, in service since 2024. At about $55,000 each, it flies more than 1,600 km to hit refineries and depots inside Russia. By 2026 it carried out about 60 percent of Ukraine’s deep strikes.",
-  },
-  liutyi: {
-    maker: "Antonov",
-    name: "AN-196 Liutyi",
-    scene: "Liutyi",
-    group: "single",
-    summary: "Antonov, the Ukrainian maker of the giant An-225, designed the AN-196 Liutyi long-range strike drone, in service since 2024. Its name means “fierce”, and it strikes oil refineries and airfields deep inside Russia; later versions reportedly reach about 2,500 km.",
-  },
-  gerbera: {
-    name: "Gerbera",
-    scene: "Gerbera",
-    group: "single",
-    summary: "Gerbera is a cheap Russian decoy drone built from foam and plywood that looks like a small Shahed. Since 2024 Russia has launched it in large numbers alongside Geran strike drones to confuse Ukraine’s air defenses and draw their fire.",
-  },
-  molniya: {
-    name: "Molniya",
-    scene: "Molniya",
-    group: "single",
-    summary: "Molniya, Russian for “lightning”, is a cheap fixed-wing drone with a tube frame, foam wings and electric motors. Russian units began using it in Ukraine around 2024 to strike targets a few dozen kilometres behind the front. It is built from simple parts, so workshops can turn it out in large numbers.",
-  },
-  ram2x: {
-    name: "RAM II",
-    scene: "RAM-2X",
-    group: "single",
-    summary: "RAM II is a Ukrainian loitering munition developed during the war as a domestic answer to Russia’s Lancet. Crews launch it from a catapult and steer it by camera toward vehicles and artillery behind Russian lines.",
-  },
-  fpv: {
-    name: "FPV quadcopter",
-    scene: "FPV-Quad",
-    group: "single",
-    summary: "First-person-view (FPV) quadcopters are racing drones adapted for war, assembled from cheap hobby parts and flown through video goggles. Since 2022 both Russia and Ukraine have built them by the millions to attack troops and vehicles. Fiber-optic versions trail a thin cable kilometres long, so radio jammers cannot stop them.",
-  },
-};
-export const hangarNames = {
-  ...models,
-  ...Object.fromEntries(Object.entries(exhibits).map(([id, item]) => [id, item.name])),
-};
-// Groups are a local gallery preference. Simulation profiles start in Reusable,
-// except the one-way LUCAS. Ungrouped exhibits stay visible in All.
+// One-way attack and loitering drones start in the hangar's Single-use group, the rest in
+// Reusable. Groups are a local gallery preference and do not change how an aircraft flies.
+const singleUse = new Set(["lucas", "shahed238", "shahed136", "lancet", "switchblade600", "hx2", "warmate", "hornet", "harop", "fp1", "liutyi", "gerbera", "molniya", "ram2x", "fpv"]);
 export function hangarGroup(id, choices = {}) {
   const group = choices[id];
   if (group === "single" || group === "reusable" || group === "") return group;
-  if (id === "lucas") return "single";
-  return Object.hasOwn(models, id) ? "reusable" : exhibits[id]?.group || "";
+  return singleUse.has(id) ? "single" : Object.hasOwn(models, id) ? "reusable" : "";
 }
 // Avg cost, max speed, max height (ceiling) and max range from public reports.
 // "~" marks an estimate where sources disagree or publish no figure.
@@ -209,11 +125,14 @@ export const proxy = {
   rq4b: "vtol",
   rq7b: "vtol",
   mq8c: "multirotor",
-  // Newer profiles fly the generic physics of their class: rotorcraft hover, fixed wings use the VTOL model.
+  // The rest fly the physics of their class: rotorcraft hover, fixed wings use the VTOL model.
   mavic3: "multirotor", evomax: "multirotor", vampire: "multirotor",
   lucas: "vtol", x47b: "vtol", neuron: "vtol", avenger: "vtol", akinci: "vtol", aksungur: "vtol",
   mq28: "vtol", orlan10: "vtol", leleka: "vtol", shark: "vtol", tb2: "vtol", mohajer6: "vtol",
   ch95: "vtol", wingloong2: "vtol", hermes900: "vtol",
+  shahed238: "vtol", shahed136: "vtol", lancet: "vtol", switchblade600: "vtol", hx2: "vtol", warmate: "vtol",
+  hornet: "vtol", harop: "vtol", fp1: "vtol", liutyi: "vtol", gerbera: "vtol", molniya: "vtol", ram2x: "vtol",
+  fpv: "multirotor",
 };
 // Largest horizontal extent of each model, which sizes its map symbol.
 const spans = {
@@ -230,6 +149,8 @@ const spans = {
   lucas: 2.85, x47b: 4.05, neuron: 3.98, avenger: 4.26, akinci: 4.33, aksungur: 4.85,
   mavic3: 2.55, evomax: 2.86, mq28: 3.34, vampire: 2.86, orlan10: 3.16, leleka: 2.39,
   shark: 3.48, tb2: 4.05, mohajer6: 3.65, ch95: 4.15, wingloong2: 4.34, hermes900: 4.05,
+  shahed238: 2.97, shahed136: 3.04, lancet: 3.03, switchblade600: 2.76, hx2: 2.44, warmate: 3.37,
+  hornet: 3.75, harop: 3.28, fp1: 3.6, liutyi: 4.05, gerbera: 2.43, molniya: 2.11, ram2x: 1.85, fpv: 1.09,
 };
 const vertex = `
 attribute vec3 position,normal;
@@ -425,7 +346,7 @@ export async function loadModels(onchange, ids = Object.keys(models)) {
         gpu.upload(id, await r.arrayBuffer());
         requests.set(id, "ready");
       } catch (error) {
-        requests.delete(id); // Retry missing exhibits the next time the hangar opens.
+        requests.delete(id); // Retry a missing model the next time it is needed.
         throw error;
       } finally {
         onchange(id);

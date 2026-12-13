@@ -15,9 +15,7 @@ import {
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
 import {
   decode,
-  exhibits,
   hangarGroup,
-  hangarNames,
   models,
   origins,
   pose,
@@ -133,7 +131,7 @@ test("Templates produce bounded configurations and preserve skin-independent set
     aircraft.map((m) => m.id),
     Object.keys(models)
   );
-  assert.equal(aircraft.length, 28);
+  assert.equal(aircraft.length, 42);
   assert.throws(() => validate({ ...plan, profile: "scenario" }));
   assert.throws(() => validate({ ...plan, fleet: ["mq9", "mq8b"] }));
   assert.match(
@@ -195,34 +193,36 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
   assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
 });
 test("Personal hangar groups can be changed without affecting the model catalogue", () => {
-  const before = Object.keys(hangarNames);
+  const before = Object.keys(models);
   assert.equal(hangarGroup("vbat"), "reusable");
   assert.equal(hangarGroup("mavic3"), "reusable");
   assert.equal(hangarGroup("evomax"), "reusable");
   assert.equal(hangarGroup("shahed136"), "single");
   assert.equal(hangarGroup("akinci"), "reusable");
-  // Every gallery model starts in one of the two drone types.
-  for (const id of Object.keys(exhibits)) assert.ok(["single", "reusable"].includes(hangarGroup(id)), id);
+  // Every aircraft starts in one of the two drone types: the 15 one-way designs in Single-use.
+  const groups = Object.keys(models).map((id) => hangarGroup(id));
+  assert.equal(groups.filter((g) => g === "single").length, 15);
+  assert.equal(groups.filter((g) => g === "reusable").length, 27);
   assert.equal(hangarGroup("vbat", { vbat: "" }), "");
   assert.equal(hangarGroup("vbat", { vbat: "unknown" }), "reusable");
   assert.equal(hangarGroup("example", { example: "single" }), "single");
   assert.equal(hangarGroup("example"), "");
-  assert.deepEqual(Object.keys(hangarNames), before);
+  assert.deepEqual(Object.keys(models), before);
 });
-test("Every reusable drone and LUCAS fly in plans with their own airframe class", () => {
+test("Every aircraft, single-use or reusable, flies in plans with its own airframe class", () => {
   assert.equal(hangarGroup("lucas"), "single");
-  const plannable = Object.keys(hangarNames).filter((id) => id === "lucas" || hangarGroup(id) === "reusable");
-  assert.equal(plannable.length, 28);
-  for (const id of plannable) {
+  const descriptions = new Set();
+  for (const id of Object.keys(models)) {
     const entry = aircraft.find((a) => a.id === id);
-    assert.ok(entry?.summary, id);
+    assert.ok(entry?.summary?.trim() && !descriptions.has(entry.summary), "Each aircraft needs its own description");
+    descriptions.add(entry.summary);
     const p = validate({ ...template("sandbox", presets, entry), preset: false, count: 2, fleet: [id, "bolt"] });
     assert.equal(p.profile, id);
     assert.match(config(p, presets, aircraft, site), new RegExp("airframes = " + proxy[id] + " multirotor\\n"));
   }
 });
 test("Every hangar aircraft lists cost, speed, height and range", () => {
-  assert.deepEqual(Object.keys(specs).sort(), Object.keys(hangarNames).sort());
+  assert.deepEqual(Object.keys(specs).sort(), Object.keys(models).sort());
   for (const [id, row] of Object.entries(specs)) {
     assert.equal(row.length, 4, id);
     const [cost, speed, height, range] = row;
@@ -232,22 +232,9 @@ test("Every hangar aircraft lists cost, speed, height and range", () => {
     assert.match(range, /^~?[\d,]+ km$/, id);
   }
 });
-test("Gallery entries have editable Blender scenes and stay out of simulation plans", () => {
-  assert.equal(Object.keys(exhibits).length, 14);
-  assert.equal(Object.keys(hangarNames).length, Object.keys(models).length + Object.keys(exhibits).length);
-  const descriptions = new Set();
-  for (const [id, { scene, name, summary }] of Object.entries(exhibits)) {
-    assert.ok(summary?.trim() && !descriptions.has(summary), "Each gallery aircraft needs its own description");
-    descriptions.add(summary);
-    assert.equal(hangarNames[id], name);
-    assert.ok(existsSync(new URL("design/" + scene + ".blend", base)));
-    assert.throws(() => validate({ ...plan, profile: id }), /aircraft/);
-    assert.throws(() => validate({ ...plan, fleet: [id, id, id], count: 3 }));
-  }
-});
 test("The offline hangar includes all aircraft and the station module graph", () => {
   const manifest = file("dashboard/live/offline.js");
-  assert.deepEqual(Object.keys(origins).sort(), Object.keys(hangarNames).sort());
+  assert.deepEqual(Object.keys(origins).sort(), Object.keys(models).sort());
   for (const code of new Set(Object.values(origins))) {
     const flag = "flag-" + code + ".svg";
     assert.ok(existsSync(new URL("dashboard/live/assets/vendor/" + flag, base)));
@@ -260,7 +247,7 @@ test("The offline hangar includes all aircraft and the station module graph", ()
     for (const [, dependency] of source.matchAll(/(?:from|import)\s+["']\.\/([^"']+\.m?js)["']/g))
       modules.add(dependency);
   }
-  for (const id of Object.keys(hangarNames))
+  for (const id of Object.keys(models))
     assert.ok(manifest.includes(JSON.stringify(id)), "Missing offline aircraft " + id);
 });
 test("Studio looks toward the nose of every +X-forward model, including X-BAT", () => {
@@ -292,7 +279,7 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
   }
 });
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
-  for (const id of Object.keys(hangarNames)) {
+  for (const id of Object.keys(models)) {
     const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));
     const parts = decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     assert.equal(
