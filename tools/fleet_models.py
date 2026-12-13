@@ -425,3 +425,342 @@ def bolt(g):
     g.box("Rear guard", (-0.43, 0, 0.011), (0.032, 0.158, 0.08), "Charcoal", 0.009)
     for d in (-1, 1):
         g.box("Rear socket", (-0.447, 0.041 * d, 0.011), (0.005, 0.04, 0.022), "Sole")
+
+
+def wheels(g, front, back, track, level, s=1):
+    """Three rounded wheels with inset rims and a forked front strut."""
+    for x, y, k in [(front, 0, 0.76), (back, track, 1), (back, -track, 1)]:
+        r = 0.057 * k * s
+        z = level + r
+        g.torus("Tyre", (x, y, z), (0, 1, 0), r * 0.71, r * 0.29, "Rubber", 32, 12)
+        g.tube("Rim", (x, y - 0.016 * s, z), (x, y + 0.016 * s, z), r * 0.54, "Steel", n=24)
+        for d in (-1, 1):
+            yy = y + 0.016 * d * s
+            g.torus("Rim lip", (x, yy, z), (0, 1, 0), r * 0.426, 0.003 * s, "Ice", 24, 6)
+            g.tube("Boss", (x, yy, z), (x, yy + 0.004 * d * s, z), r * 0.238, "Trim", n=16)
+            if not y or y * d < 0:
+                g.line(
+                    "Axle fork",
+                    [(x, yy, z), (x + 0.024, yy, z + 0.041), (x + 0.029, y * 0.93, z + 0.088)],
+                    0.007 * s,
+                    "Bolt",
+                    10,
+                )
+        mid = (x + 0.029, y * 0.93, z + 0.088)
+        shoulder = (x - 0.012, y * 0.21, -0.034)
+        g.tube("Carriage", shoulder, mid, 0.014 * s, "Steel", 0.01 * s, n=18)
+        g.tube(
+            "Strut sleeve",
+            shoulder,
+            tuple((a + b) * 0.5 for a, b in zip(shoulder, mid)),
+            0.018 * s,
+            "Ice",
+            0.014 * s,
+        )
+        g.tube("Brace", (x - 0.072, y * 0.21, -0.047), (x + 0.014, y * 0.77, z + 0.12), 0.005 * s, "Trim", n=10)
+
+
+def sail(g, side, skin, span, front, root, top, rise, tip, dark=False):
+    edge = "SlateBlue" if dark else "Pewter"
+    inset = "Slate" if dark else "Fog"
+    wing = g.wing(
+        [
+            (0.04, front, root, top, 0.035),
+            (0.204, front - 0.018, 0.88 * root, top, 0.03),
+            (0.33 * span, front - 0.066, root * 0.71, top + 0.009, 0.024),
+            (0.72 * span, front - 0.143, root * 0.486, top + rise * 0.34, 0.016),
+            (0.947 * span, front - 0.194, root * 0.352, top + rise * 0.77, 0.011),
+            (0.989 * span, front - 0.213, root * 0.279, top + rise * 0.92, 0.009),
+            (span, front - 0.22, root * 0.211, top + rise, 0.007),
+        ],
+        skin,
+        side,
+        "Tapered wing",
+        tip,
+    )
+    cut = [0.213, 0.285 * span, 0.588 * span, 0.78 * span, 0.94 * span]
+    wing.seams(0.739, cut, edge, inset)
+    wing.seams(0.739, cut, edge, skin, -1)
+    for y0, y1 in [(0.215, 0.548 * span), (0.552 * span, 0.944 * span)]:
+        wing.stripe(y0, y1, 0.052, 0.106, inset)
+    for t in (0.17, 0.267, 0.312, 0.526, 0.62, 0.761, 0.818, 0.92):
+        y = t * span
+        wing.stripe(y - 0.009, y + 0.009, 0.724, 0.847, edge, gap=0.0045)
+    wing.stripe(0.946 * span, 0.963 * span, 0.04, 0.96, tip)
+    x, y, z = wing.at(span, 0.44)
+    g.ball("Tip lens", (x, y, z), (0.024, 0.008, 0.008), "Red" if side > 0 else "Jade", 16, 8)
+    if side == 1:
+        g.roundel(wing, span * 0.68, 0.047, "Mark" if dark else "Seal", "SlateBlue" if dark else "Ice")
+    else:
+        g.logo(wing, 0.67 * span, 0.152, "USAF", "Ice" if dark else "Trim", 0.446, False)
+    return wing
+
+
+def fixed(g, name):
+    slim = name == "mq1b"
+    large = name == "rq4b"
+    skin = "SlateBlue" if large else "Ice" if slim else "Hull"
+    edge = "Trim" if large else "Steel"
+    hatch = "Slate" if large else "Fog"
+    accent = "Fog" if large else "Seal"
+    if large:
+        rows = [
+            (-0.922, 0.012, 0.023, 0.064),
+            (-0.853, 0.051, 0.047, 0.059),
+            (-0.642, 0.112, 0.093, 0.041),
+            (-0.3, 0.144, 0.134, 0.012),
+            (0.238, 0.148, 0.149, 0.009),
+            (0.426, 0.151, 0.177, 0.039),
+            (0.581, 0.158, 0.202, 0.058),
+            (0.704, 0.152, 0.196, 0.052),
+            (0.821, 0.129, 0.164, 0.029),
+            (0.897, 0.088, 0.105, 0.012),
+            (0.936, 0.048, 0.058, 0.002),
+            (0.951, 0.009, 0.011, 0),
+        ]
+    else:
+        rows = [
+            (-0.845, 0.045, 0.052, 0.013),
+            (-0.807, 0.069, 0.072, 0.014),
+            (-0.704, 0.083, 0.084, 0.012),
+            (-0.508, 0.095, 0.09, 0.007),
+            (-0.185, 0.082, 0.078, 0),
+            (0.194, 0.079, 0.08, 0),
+            (0.372, 0.086, 0.103, 0.014),
+            (0.54, 0.102, 0.135, 0.035),
+            (0.669, 0.106, 0.137, 0.039),
+            (0.758, 0.093, 0.122, 0.037),
+            (0.831, 0.068, 0.085, 0.029),
+            (0.884, 0.033, 0.042, 0.022),
+            (0.901, 0.006, 0.01, 0.018),
+        ]
+        if slim:
+            rows = [(x, r * 0.78, t * 0.78, z * 0.82) for x, r, t, z in rows]
+    fus = g.body(rows, skin, "Moulded fuselage", 5, 56, exponent=0.95 if large else 1.04)
+    for x in (-0.794, -0.605, -0.398, -0.133, 0.212, 0.426, 0.761):
+        fus.band(x, 0.0045, edge)
+    fus.hatch(-0.388, -0.19, 1.13, 2.01, hatch, edge)
+    fus.hatch(0.241, 0.396, 1.04, 2.1, skin, edge)
+    fus.panel("Upper nose panel", 0.471, 0.674, 1.16, 1.98, hatch)
+    fus.band(0.84, 0.008, hatch)
+    for d, a in [(1, 0), (-1, pi)]:
+        fus.hatch(-0.543, -0.43, a - 0.39, a + 0.39, hatch, edge)
+        fus.hatch(0.248, 0.356, a - 0.45, a + 0.26, skin, edge)
+        for i in range(3):
+            p = 0.388 + i * 0.021
+            fus.panel("Hull tick", p, p + 0.008, a - 0.152, a + 0.11, accent, 0.0023)
+        fus.panel("Recess", -0.788, -0.689, a - 0.37, a + 0.31, "Charcoal")
+        for k in range(5):
+            p = -0.784 + k * 0.018
+            fus.panel("Fairing rib", p, p + 0.007, a - 0.351, a + 0.3, hatch, 0.003)
+        if large:
+            sail(g, d, skin, 2.43, 0.129, 0.377, 0.069, 0.098, "Trim", True)
+            g.side_text("U.S. AIR FORCE", 0.242, (0.065, d * 0.151, 0.011), d, "Fog")
+        else:
+            sail(
+                g,
+                d,
+                skin,
+                2.03 if slim else 1.92,
+                0.202 if slim else 0.236,
+                0.329 if slim else 0.369,
+                0.018,
+                0.092 if slim else 0.119,
+                "Slate",
+            )
+            g.side_text("U.S. AIR FORCE", 0.165, (-0.017, d * (0.064 if slim else 0.082), -0.018), d, "Trim")
+        if large:
+            tail = g.wing(
+                [
+                    (0.018, -0.466, 0.296, 0.052, 0.023),
+                    (0.187, -0.609, 0.242, 0.19, 0.018),
+                    (0.32, -0.749, 0.196, 0.289, 0.013),
+                    (0.352, -0.786, 0.171, 0.315, 0.011),
+                ],
+                skin,
+                d,
+                "Tail plane",
+                "Pewter",
+            )
+            tail.seams(0.72, [0.081, 0.309], "Trim", "Slate")
+            tail.stripe(0.307, 0.331, 0.1, 0.91, "Pewter")
+            continue
+        rise = -0.301 if slim else 0.37
+        fin = g.wing(
+            [
+                (0.021, -0.535, 0.274, 0.024, 0.019),
+                (0.114, -0.601, 0.246, rise * 0.31, 0.019),
+                (0.334, -0.76, 0.159, rise * 0.934, 0.012),
+                (0.361, -0.781, 0.151, rise, 0.009),
+            ],
+            skin,
+            d,
+            "Canted tail",
+            "Seal",
+        )
+        fin.seams(0.694, [0.073, 0.314], edge, hatch)
+        fin.stripe(0.307, 0.336, 0.05, 0.97, "Steel")
+        fin.stripe(0.336, 0.347, 0.09, 0.94, "Caution" if not slim else "Red")
+        for j in range(3):
+            t = 0.228 + j * 0.012
+            fin.stripe(t, t + 0.005, 0.264, 0.467, "Trim")
+    if large:
+        dorsal = g.body(
+            [
+                (-0.863, 0.057, 0.063, 0.15),
+                (-0.721, 0.09, 0.104, 0.158),
+                (-0.416, 0.121, 0.123, 0.183),
+                (-0.212, 0.124, 0.124, 0.195),
+                (-0.106, 0.112, 0.113, 0.198),
+                (-0.091, 0.103, 0.104, 0.198),
+            ],
+            "Slate",
+            "Raised dorsal housing",
+            5,
+            48,
+        )
+        for x in (-0.77, -0.538, -0.306, -0.146):
+            dorsal.band(x, 0.006, "Trim")
+        for r, x, paint in [(0.105, -0.092, "Bolt"), (0.096, -0.087, "Charcoal"), (0.078, -0.083, "Carbon")]:
+            g.tube("Dorsal inset", (x, 0, 0.198), (x + 0.006, 0, 0.198), r, paint, n=40)
+        g.torus("Rear lip", (-0.86, 0, 0.149), (1, 0, 0), 0.056, 0.007, "Steel")
+        g.tube("End shadow", (-0.866, 0, 0.149), (-0.855, 0, 0.149), 0.052, "Carbon", n=36)
+        g.ball("Lower nose inset", (0.583, 0, -0.113), (0.127, 0.11, 0.055), "Charcoal", 32, 14)
+        g.ball("Inset glass", (0.628, 0, -0.151), (0.074, 0.066, 0.022), "Glass", 24, 10)
+        for x in (0.208, 0.18, 0.152):
+            fus.panel("Cooling slot", x, x + 0.013, 1.318, 1.823, "Trim")
+    else:
+        g.globe(0.643, -0.119, 0.758 if slim else 0.921, "Fog")
+        g.prop((-0.893, 0, 0.014), 0.231, "X", 1, 2 if slim else 3, offset=0.33)
+        g.body(
+            [
+                (-0.978, 0.006, 0.006, 0.014),
+                (-0.952, 0.025, 0.025, 0.014),
+                (-0.911, 0.041, 0.041, 0.014),
+                (-0.841, 0.049, 0.049, 0.014),
+            ],
+            "Trim",
+            "Tail cone",
+            3,
+            32,
+        )
+        for x in (-0.86, -0.875):
+            g.torus("Tail ring", (x, 0, 0.014), (1, 0, 0), 0.047, 0.003, "Steel")
+        if not slim:
+            fin = g.wing(
+                [
+                    (0, -0.536, 0.224, 0, 0.016),
+                    (0.182, -0.725, 0.132, 0, 0.012),
+                    (0.25, -0.788, 0.084, 0, 0.007),
+                ],
+                "Steel",
+                -1,
+                "Lower fin",
+                "Seal",
+                True,
+            )
+            fin.stripe(0.194, 0.209, 0.08, 0.92, "Fog")
+        g.ball("Belly fairing", (-0.311, 0, -0.061), (0.145, 0.055, 0.043), "Steel", 26, 12)
+    wheels(g, 0.505, -0.144 if large else -0.169, 0.223, -0.435 if slim else -0.396, 0.91 if slim else 1)
+
+
+def shadow(g):
+    hull = g.body(
+        [
+            (-0.433, 0.066, 0.071, 0.021),
+            (-0.373, 0.119, 0.124, 0.009),
+            (-0.257, 0.14, 0.144, 0.005),
+            (0.132, 0.134, 0.135, 0.006),
+            (0.287, 0.127, 0.127, 0.011),
+            (0.415, 0.104, 0.107, 0.013),
+            (0.532, 0.069, 0.079, 0.013),
+            (0.583, 0.029, 0.039, 0.008),
+            (0.593, 0.006, 0.013, 0.007),
+        ],
+        "Hull",
+        "Compact pod",
+        5,
+        56,
+        exponent=0.875,
+    )
+    for x in (-0.392, -0.303, -0.124, 0.188, 0.417, 0.51):
+        hull.band(x, 0.006, "Steel")
+    hull.hatch(0.305, 0.39, 1, 2.14, "Fog")
+    hull.hatch(-0.267, -0.137, 1.21, 1.93, "Pewter")
+    for d, a in [(1, 0), (-1, pi)]:
+        hull.hatch(-0.128, 0.106, a - 0.347, a + 0.482, "Ice")
+        g.side_text("RQ-7B", 0.139, (-0.009, 0.14 * d, 0.003), d)
+        hull.panel("Intake trim", -0.363, -0.232, a - 0.185, a + 0.67, "Trim")
+        for j in range(6):
+            p = -0.355 + 0.021 * j
+            hull.panel("Grille", p, p + 0.012, a - 0.17, a + 0.62, "Pewter", 0.0039)
+        g.ball("Cheek lamp", (0.371, d * 0.107, 0.036), (0.033, 0.011, 0.016), "Steel", 16, 10)
+        wing = g.wing(
+            [
+                (0.013, 0.282, 0.49, 0.129, 0.046),
+                (0.414, 0.279, 0.475, 0.137, 0.042),
+                (0.542, 0.273, 0.467, 0.139, 0.04),
+                (1.242, 0.26, 0.422, 0.158, 0.035),
+                (1.536, 0.217, 0.317, 0.176, 0.026),
+                (1.569, 0.192, 0.282, 0.189, 0.021),
+            ],
+            "Ice",
+            d,
+            "High wing",
+            "Steel",
+        )
+        wing.seams(0.752, [0.156, 0.398, 0.57, 0.932, 1.449], "Pewter", "Fog")
+        wing.seams(0.752, [0.156, 0.398, 0.57, 0.932, 1.449], "Pewter", "Fog", -1)
+        wing.stripe(0.154, 1.535, 0.036, 0.097, "Fog")
+        wing.stripe(1.451, 1.493, 0.01, 0.986, "Seal")
+        wing.stripe(1.427, 1.443, 0.05, 0.966, "Red")
+        if d == 1:
+            g.roundel(wing, 1.17, 0.067)
+        else:
+            g.logo(wing, 1.15, 0.209, "ARMY", "Ink", 0.43, False)
+        y = 0.481 * d
+        g.tube("Tail boom", (-1.041, y, 0.081), (0.134, y, 0.118), 0.018, "Steel", 0.034, 24)
+        for t in (-0.996, -0.824, -0.412, -0.365, -0.284):
+            z = 0.081 + (t + 1.041) * 0.031
+            r = 0.02 + (t + 1.041) * 0.014
+            g.tube(
+                "Boom paint", (t, y, z), (t + 0.017, y, z + 0.0005), r, "Red" if t == -0.365 else "Seal", n=24
+            )
+        g.body(
+            [
+                (-0.312, 0.021, 0.023, 0.106),
+                (-0.148, 0.043, 0.051, 0.122),
+                (0.065, 0.047, 0.063, 0.129),
+                (0.176, 0.039, 0.047, 0.134),
+                (0.206, 0.008, 0.013, 0.129),
+            ],
+            "Fog",
+            "Wing fairing",
+            3,
+            24,
+            y,
+        )
+        fin = g.wing(
+            [
+                (0.071, -0.711, 0.355, y, 0.023),
+                (0.188, -0.759, 0.29, y, 0.019),
+                (0.453, -0.897, 0.153, y, 0.011),
+                (0.486, -0.929, 0.106, y, 0.008),
+            ],
+            "Fog",
+            1,
+            "Twin upright",
+            "Pewter",
+            True,
+        )
+        fin.stripe(0.379, 0.398, 0.083, 0.924, "Trim")
+        fin.stripe(0.402, 0.412, 0.069, 0.93, "Red")
+        fin.seams(0.74, [0.142, 0.333], "Pewter", "Ice", d)
+        g.tube("Boom end", (-1.054, y, 0.081), (-1.023, y, 0.081), 0.019, "Trim", 0.021)
+    g.wing(
+        [(-0.535, -0.782, 0.25, 0.093, 0.017), (0.535, -0.782, 0.25, 0.093, 0.017)], "Hull", name="Tail bridge"
+    )
+    g.prop((-0.477, 0, 0.014), 0.335, "X", -1, offset=0.58)
+    g.tube("Tail boss", (-0.516, 0, 0.014), (-0.397, 0, 0.014), 0.029, "Trim", 0.062, 28)
+    g.globe(0.279, -0.178, 0.98, "Ice")
+    wheels(g, 0.432, -0.216, 0.269, -0.378, 0.893)

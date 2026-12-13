@@ -227,71 +227,6 @@ def skids(length, width, level, color="Slate"):
             tube("Support",(j*length*.61,y*.47,-.056),(j*length*.77,y,level),.014,color)
 
 
-def wheels(front, rear, track, low):
-    for x,y in ((front,0),(rear,-track),(rear,track)):
-        tube("Undercarriage",(x,y*.24,-.012),(x,y,low),.011,"Titanium")
-        tube("Wheel",(x,y-.019,low),(x,y+.019,low),.048,"Rubber",sides=24)
-        tube("Hubcap",(x,y-.021,low),(x,y+.021,low),.023,"Pearl")
-
-
-def plane(name):
-    large=name=="rq4b"
-    slim=name=="mq1b"
-    skin="Midnight" if large else "Dove" if slim else "Cloud"
-    if large:
-        stations=[(-.92,.019,.025,.059),(-.72,.091,.079,.049),(-.36,.137,.122,.01),
-                  (.28,.155,.157,.012),(.54,.161,.201,.039),(.72,.145,.198,.044),
-                  (.85,.107,.154,.029),(.924,.058,.091,.011),(.945,.012,.025,0)]
-    else:
-        stations=[(-.863,.041,.046,.014),(-.739,.083,.081,.012),(-.519,.1,.099,.002),
-                  (-.104,.077,.088,-.001),(.356,.083,.09,.002),(.555,.108,.133,.032),
-                  (.72,.098,.131,.039),(.81,.072,.1,.032),(.892,.026,.036,.023),(.904,.006,.011,.019)]
-        if slim:
-            stations=[(x,y*.8,z*.79,h*.86) for x,y,z,h in stations]
-    body(stations,skin)
-    for d in (-1,1):
-        height=.06 if large else .014
-        span=2.43 if large else 2.03 if slim else 1.92
-        base=.15 if large else .204 if slim else .245
-        foil("Long tapered wing",[(0,base,.379,height,.034),(.62*d,base-.062,.283,height,.026),
-             (span*d*.93,.024,.133,height+.107,.012),(span*d,.003,.079,height+.149,.009)],skin)
-        tube("Aileron seam",(-.072,d*.74,height+.041),(-.062,d*span*.926,height+.116),.0035,"Alloy")
-        box("Tip light",(-.036,d*span,height+.147),(.068,.012,.012),"Pearl",.003)
-        rise=-.309 if slim else .301 if large else .369
-        foil("Canted tail",[(0,-.461,.312,.054,.022),(d*.347,-.776,.174,rise,.015)],skin)
-        foil("Fin end",[(d*.347,-.776,.174,rise,.015),(d*.373,-.797,.151,rise*1.07,.013)],
-             "Pearl" if large else "Slate")
-        for x in (.014,.054,.094):
-            box("Panel seam",(x,d*.076,.034),(.004,.007,.043),"Alloy")
-    if large:
-        body([(-.856,.065,.062,.134),(-.649,.104,.11,.141),(-.251,.127,.122,.169),
-              (.025,.097,.094,.142)],"Slate","Dorsal fairing")
-        tube("Inlet",(.022,0,.142),(.03,0,.142),.079,"Rubber",sides=32)
-        tube("Exhaust rim",(-.898,0,.134),(-.853,0,.134),.059,"Graphite",.066)
-    else:
-        rotor((-.897,0,.012),.234,"X",1,2 if slim else 3)
-        tube("Spinner",(-.942,0,.011),(-.84,0,.011),.014,"Slate",.052)
-        camera(.652,-.112,.76 if slim else .91)
-        if not slim:
-            foil("Lower fin",[(0,-.529,.255,0,.019),(-.252,-.789,.089,0,.013)],"Slate",True)
-    wheels(.51,-.104,.213,-.342 if not slim else -.404)
-
-
-def shadow():
-    body([(-.433,.076,.079,.018),(-.31,.143,.155,0),(.216,.136,.13,.004),
-          (.465,.096,.102,.015),(.561,.045,.068,.008),(.585,.012,.019,.006)],"Cloud")
-    for d in (-1,1):
-        y=.481*d
-        tube("Twin boom",(-1.043,y,.064),(.109,y,.111),.022,"Slate",.044)
-        foil("High wing",[(0,.297,.497,.123,.049),(1.176*d,.281,.469,.134,.042),
-                          (1.569*d,.237,.317,.175,.028)],"Pearl")
-        foil("Fin",[(.067,-.681,.389,y,.024),(.472,-.88,.19,y,.011)],"Cloud",True)
-        tube("Wing seam",(-.086,.08*d,.152),(-.03,1.51*d,.189),.004,"Sea")
-    foil("Tail",[(-.592,-.789,.237,.095,.025),(.592,-.789,.237,.095,.025)],"Pearl")
-    rotor((-.473,0,.012),.335,"X",-1)
-    camera(.264,-.192)
-    wheels(.409,-.22,.262,-.351)
-
 def bounds(objects):
     corners = [obj.matrix_world @ Vector(point) for obj in objects for point in obj.bound_box]
     return [[round(fn(v[k] for v in corners), 4) for k in range(3)] for fn in (min, max)]
@@ -357,11 +292,11 @@ catalogue = {
     "bolt": ("Bolt", lambda: fleet_models.bolt(art)),
     "vbat": ("V-BAT", lambda: fleet_models.vbat(art)),
     "ghostx": ("Ghost-X", lambda: fleet_models.ghost(art)),
-    "mq9": ("MQ-9", lambda: plane("mq9")),
-    "mq1b": ("MQ-1B", lambda: plane("mq1b")),
+    "mq9": ("MQ-9", lambda: fleet_models.fixed(art, "mq9")),
+    "mq1b": ("MQ-1B", lambda: fleet_models.fixed(art, "mq1b")),
     "mq8b": ("MQ-8B", lambda: helicopter(False)),
-    "rq4b": ("RQ-4B", lambda: plane("rq4b")),
-    "rq7b": ("RQ-7B", shadow),
+    "rq4b": ("RQ-4B", lambda: fleet_models.fixed(art, "rq4b")),
+    "rq7b": ("RQ-7B", lambda: fleet_models.shadow(art)),
     "mq8c": ("MQ-8C", lambda: helicopter(True)),
 }
 
