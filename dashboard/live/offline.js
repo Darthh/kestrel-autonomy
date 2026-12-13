@@ -13,6 +13,7 @@ self.addEventListener("message", (e) => {
     "kestrel_live.js",
     "kestrel_live.wasm",
     "station.js",
+    "tutorial.js",
     "station.css",
     "identity.css",
     "hud.js",

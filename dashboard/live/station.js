@@ -48,6 +48,7 @@ import { studio, experiment, compare, validation, results } from "./studio.js";
 import { reportView, workload, replayView, briefDebrief } from "./reports.js";
 import { annunciation, statusBar } from "./hud.js";
 import { hoverMenu, slidingUnderline } from "./motion.js";
+import { planTutorial } from "./tutorial.js";
 
 const $ = (id) => document.getElementById(id);
 const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
@@ -96,6 +97,7 @@ let running = false,
   job,
   review;
 const modal = $("sheet");
+const tutorial = planTutorial();
 let flagged = false,
   scheduled = [],
   simulationBusy = 0,
@@ -261,6 +263,7 @@ function render() {
           : map.engineering
             ? "Truth + estimate"
             : "Estimate") + (map.flags.coverage ? "  ·  Mint observed  /  Blue repeat  /  Amber >90 s" : "");
+  $("tutorial").disabled = busy;
   $("finish").disabled = busy || f.finished;
   $("insTools").disabled = busy || k < rec.frames.length - 1 || f.finished;
   if ($("insTools").disabled && !$("instructor").hidden) instructor(false);
@@ -312,6 +315,7 @@ function syncResults() {
     batch.dispatchEvent(new Event("pause-review"));
     return;
   }
+  tutorial.end();
   play(false);
   modal.close();
   const run = route[1] || batch.dataset.run || "";
@@ -347,6 +351,7 @@ function changeTab(id) {
   if (id === "plan" && tab === "plan") return;
   if (id !== "operate" && id !== "fleet") play(false);
   if (tab === "plan") {
+    tutorial.end();
     ++siteToken;
     map.planning = false;
     map.plan = rec.plan;
@@ -448,6 +453,7 @@ function setDraft(plan, fit = true, redraw = true) {
   draft = plan;
   loadPlanModels(plan);
   if (redraw) $("workspace").innerHTML = form(plan, models);
+  tutorial.refresh();
   if ($("plannedModel")) previewModel($("plannedModel"), plan.profile);
   const siteReady = map.site.path === "assets/atlas/" + plan.site + "/";
   $("preview").innerHTML = preview(plan, model(plan), siteReady ? map.site : undefined);
@@ -498,7 +504,9 @@ $("workspace").addEventListener("change", (e) => {
   if (id === "aircraft") {
     const fleet = draft.fleet.slice();
     if (fleet.length) fleet[0] = value;
-    return edit(ownSurvey({ ...draft, profile: value, fleet }), true);
+    edit(ownSurvey({ ...draft, profile: value, fleet }), true);
+    tutorial.aircraftChosen();
+    return;
   }
   if (id === "mixed") {
     const fleet = checked
@@ -841,7 +849,10 @@ const actions = {
     if (!Object.hasOwn(aircraftNames, id)) return;
     modal.close();
     if (tab !== "plan") changeTab("plan");
-    if (draft) edit(ownSurvey({ ...draft, profile: id, fleet: [] }), true);
+    if (draft) {
+      edit(ownSurvey({ ...draft, profile: id, fleet: [] }), true);
+      tutorial.aircraftChosen();
+    }
   },
   filterFlags: () => {
     flagged = !flagged;
@@ -876,11 +887,15 @@ const actions = {
     if (map.site.path !== "assets/atlas/" + draft.site + "/") throw Error("Wait for the new site to load.");
     config(draft, presets, models, map.site);
     show("Preflight review", checklist(draft, model(draft), map.site));
+    tutorial.preflight();
   },
   edit: () => modal.close(),
   launch: async () => {
+    const guided = tutorial.active;
+    tutorial.end();
     modal.close();
     await start(draft, 0, true);
+    if (guided) $("mission").scrollIntoView({ block: "nearest" });
   },
   cancelPlan: () => changeTab("operate"),
   save: () => {
@@ -1518,6 +1533,13 @@ $("popout").onclick = () => {
 };
 window.addEventListener("pagehide", () => pop?.close());
 $("insTools").onclick = () => instructor($("instructor").hidden);
+$("tutorial").onclick = () => {
+  if (tutorial.active) return tutorial.end();
+  if (busy || !rec) return;
+  if ($("mission").classList.contains("expanded")) $("expand").click();
+  changeTab("plan");
+  tutorial.begin();
+};
 $("wind").onclick = () => command("wind", 10, 235);
 $("lens").onchange = render;
 $("profileToggle").onclick = () => {

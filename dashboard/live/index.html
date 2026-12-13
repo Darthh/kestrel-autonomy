@@ -101,7 +101,10 @@
                   <option value="engineering">Engineering</option>
                 </select>
                 <button id="cameraButton" aria-pressed="false">Camera</button>
-                <button id="insTools" aria-pressed="false">Instructor - Add to map</button>
+                <span class="map-guides">
+                  <button id="insTools" aria-pressed="false">Instructor - Add to map</button>
+                  <button id="tutorial" aria-pressed="false" disabled>TUTORIAL</button>
+                </span>
               </div>
               <div class="map-actions">
                 <div class="segmented" role="group" aria-label="Map perspective">
@@ -355,6 +358,19 @@
       </div>
       <div id="content"></div>
     </dialog>
+    <div id="tutorialGuide" hidden>
+      <div class="tutorial-card">
+        <button type="button" id="endTutorial" aria-label="End tutorial" title="End tutorial">&times;</button>
+        <div id="tutorialText" role="status" aria-atomic="true">
+          <div id="tutorialStep"></div>
+          <strong id="tutorialTitle"></strong>
+          <p id="tutorialHint"></p>
+        </div>
+      </div>
+      <svg class="tutorial-arrow" viewBox="0 0 88 48" aria-hidden="true">
+        <path d="M2 20H62L49 7L56 0L81 24L56 48L49 41L62 28H2Z" fill="currentColor" />
+      </svg>
+    </div>
     <div id="toast" role="status" hidden></div>
     <input type="file" hidden id="importer" accept=".json" />
     <script src="assets/vendor/leaflet.js"></script>

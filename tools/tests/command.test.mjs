@@ -15,6 +15,7 @@ import {
 } from "../../dashboard/live/missions.mjs";
 import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.js";
 import { clock } from "../../dashboard/live/geography.mjs";
+import { guidePosition } from "../../dashboard/live/tutorial.js";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
 import {
   decode,
@@ -437,4 +438,34 @@ test("Cached debrief agrees with a fresh calculation on replay and after a comma
   rec.action(2, "wind", [10, 235]);
   assert.equal(summary(rec).events.at(-1).kind, "instructor");
   assert.equal(end.events.length, 2);
+});
+
+test("Tutorial follows the preflight button as it scrolls into the Plan panel", () => {
+  const card = { width: 310, height: 132 };
+  const rail = { top: 150, bottom: 750 };
+  const positionAt = (top) => guidePosition(
+    { left: 1050, top, width: 160, height: 36, bottom: top + 36 }, rail, card, 1440, 900
+  );
+  const below = positionAt(980);
+  assert.equal(below.edge, 1);
+  assert.ok(below.angle > 0 && below.y <= rail.bottom);
+  const visible = positionAt(660);
+  assert.equal(visible.edge, 0);
+  assert.equal(visible.angle, 0);
+  assert.equal(visible.y, 678);
+  assert.ok(visible.left + card.width < visible.x && visible.x < 1050);
+  assert.equal(positionAt(70).edge, -1);
+});
+
+test("Tutorial text leaves the aircraft selector and its arrow clear on phones", () => {
+  for (const [width, height] of [[320, 640], [390, 844], [667, 375], [844, 390]]) {
+    const target = { left: 22, top: height / 2 - 16, bottom: height / 2 + 16, width: width - 44, height: 32 };
+    const card = { width: Math.min(310, width - 24), height: 132 };
+    const pos = guidePosition(target, { top: -180, bottom: 1600 }, card, width, height);
+    assert.ok(pos.left >= 0 && pos.left + card.width <= width);
+    assert.ok(pos.top >= target.bottom && pos.top + card.height <= height);
+    assert.equal(pos.angle, -90);
+    assert.ok(pos.x >= target.left && pos.x <= target.left + target.width);
+    assert.ok(pos.top >= pos.y + 88 || pos.left > pos.x + 24);
+  }
 });
