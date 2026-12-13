@@ -7,6 +7,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -15,7 +16,7 @@ def generate_launch_description():
         DeclareLaunchArgument("speedup", default_value="1.0", description="simulation time per wall-clock second"),
         DeclareLaunchArgument("scenario", default_value=os.path.join(share, "scenarios", "nominal.cfg")),
         DeclareLaunchArgument("filter", default_value="eskf"),
-        Node(package="kestrel_ros", executable="sim_node", parameters=[{"speedup": LaunchConfiguration("speedup")}]),
+        Node(package="kestrel_ros", executable="sim_node", parameters=[{"speedup": ParameterValue(LaunchConfiguration("speedup"), value_type=float)}]),
         Node(package="kestrel_ros", executable="nav_node", parameters=[{"filter": LaunchConfiguration("filter")}]),
         Node(package="kestrel_ros", executable="mission_node", parameters=[{"scenario": LaunchConfiguration("scenario")}]),
     ])

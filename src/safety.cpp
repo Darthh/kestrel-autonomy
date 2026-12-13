@@ -11,7 +11,7 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
   // Backup-maneuver check: follow the command for `kCommit` seconds, then brake as hard as
   // allowed until stopped. If every point of that path is safe, the command is allowed.
   // This only intervenes at the last moment, so the behavior tree keeps authority.
-  constexpr double kCommit = 0.5, kStep = 0.1, kMaxBrakeTime = 12.0;
+  constexpr double kCommit = 0.5, kStep = 0.1, kMaxBrakeTime = 20.0;
   const double three_sigma = 3.0 * sigma_h;
   // How far a point is past each limit (> 0 means in violation).
   const auto fence_excess = [&](const Vec3& q) {
@@ -57,8 +57,10 @@ Vec3 SafetyMonitor::filter(const Vec3& accel_cmd, const NavState& nav, double si
   }
   if (!overriding_) {
     ++overrides_;
-    since_ = t;
+    // A short release between corrective climbs is still the same terrain obstruction.
+    if (reason != "terrain" || reason_ != reason || t - last_override_ > 5.0) since_ = t;
   }
+  last_override_ = t;
   overriding_ = true;
   reason_ = reason;
   // Brake horizontally; hold altitude, or climb if the problem is the ground.

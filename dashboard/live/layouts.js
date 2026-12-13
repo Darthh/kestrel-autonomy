@@ -141,7 +141,8 @@ function maneuvers(rec, k, id, groups, marks, flagged) {
         a = f.reports[id];
       const cruise = ["Survey", "Skill"].includes(g.name);
       const active = g.start <= k && k <= g.end;
-      const bad = a.lost || a.safety || !a.gps_used || (cruise && Math.abs(a.p[2] - rec.plan.alt) > 5);
+      const height = a.surveyAlt ?? rec.plan.alt;
+      const bad = a.lost || a.safety || !a.gps_used || (cruise && Math.abs(a.p[2] - height) > 5);
       if (flagged && !bad) return "";
       const values = a.lost
         ? "<p>Last known position only.</p>"
@@ -151,8 +152,8 @@ function maneuvers(rec, k, id, groups, marks, flagged) {
               [
                 "Height (m)",
                 a.p[2].toFixed(1),
-                cruise ? rec.plan.alt : "—",
-                cruise ? (a.p[2] - rec.plan.alt).toFixed(1) : "—",
+                cruise ? height : "—",
+                cruise ? (a.p[2] - height).toFixed(1) : "—",
               ],
               ["Speed (m/s)", Math.hypot(...a.v).toFixed(1), "—", "—"],
               ["3σ (m)", (a.sigma * 3).toFixed(2), "—", "—"],

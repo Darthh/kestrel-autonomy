@@ -72,8 +72,10 @@ def evaluate(scenario: str, overrides: tuple[str, ...], seeds: list[int], root: 
     for seed in seeds:
         try:
             checks = rules.evaluate(runner.run(scenario, seed, root, overrides))
-        except RuntimeError as e:  # the sample made an invalid scenario: not a flight failure
+        except runner.InvalidScenario as e:
             return float("inf"), seed, [f"invalid: {e}"]
+        except RuntimeError as e:
+            return -float("inf"), seed, [f"simulator crashed or timed out: {e}"]
         score = rules.robustness(checks)
         if score < worst[0]:
             worst = (score, seed, [str(c) for c in checks if not c.passed])
@@ -105,7 +107,7 @@ def search(scenario: str, knobs: list[Knob], seeds: list[int], iterations: int =
 
             list(pool.map(run_one, enumerate(batch)))
             tried += batch
-            ranked = sorted((c for c in batch if np.isfinite(c.robustness)), key=lambda c: c.robustness)
+            ranked = sorted((c for c in batch if c.robustness < float("inf")), key=lambda c: c.robustness)
             best = ranked[: max(2, int(elite * population))]
             if len(best) >= 2:
                 pts = np.array([c.unit for c in best])
@@ -129,7 +131,7 @@ def write_scenario(base: str, c: Candidate, path: Path) -> Path:
     name = path.stem
     lines = [runner.scenario_path(base).read_text(encoding="utf-8").rstrip(), "",
              f"# Found by kestrel_tools.falsify: robustness {c.robustness:.3f} on seed {c.seed}.",
-             *(f"#   {f}" for f in c.failed), f"name = {name}", f"seed = {c.seed}", *(o.replace("=", " = ", 1) for o in c.overrides)]
+             *(f"#   {line}" for f in c.failed for line in f.splitlines()), f"name = {name}", f"seed = {c.seed}", *(o.replace("=", " = ", 1) for o in c.overrides)]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
@@ -151,14 +153,20 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(tried)} flights; least robust first:")
     for c in tried[:5]:
         print(f"  {c.robustness:+.3f} seed {c.seed}  " + "  ".join(c.overrides))
+    if not tried or tried[0].robustness == float("inf"):
+        print("No valid, scored flights. Check the scenario, expectations and search bounds.", file=sys.stderr)
+        return 2
     failures = distinct_failures(tried, args.keep)
     args.out.mkdir(parents=True, exist_ok=True)
     stem = runner.scenario_path(args.scenario).stem
     for i, c in enumerate(failures, 1):
         print("wrote", write_scenario(args.scenario, c, args.out / f"{stem}_falsified_{i}.cfg"), "-", "; ".join(c.failed))
-    if not failures:
-        print("no failure found inside the envelope")
-    return 1 if failures else 0
+    if tried[0].robustness < 0:
+        if not failures:
+            print("Failure:", "; ".join(tried[0].failed))
+        return 1
+    print("no failure found inside the envelope")
+    return 0
 
 
 if __name__ == "__main__":

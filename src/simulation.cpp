@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "kestrel/integrity.hpp"
 #include "kestrel/mapnav.hpp"
@@ -141,7 +142,10 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
     return {s.terrain_amplitude, kTerrainSeed, s.elevation_grid, s.elevation_step};
   const auto [n0, e0, n1, e1] = s.survey;
   const double reach = std::max({200.0, std::abs(n0), std::abs(e0), std::abs(n1), std::abs(e1)});
-  const double step = std::ceil(std::min(7900.0, reach) * 1.2 / 32.0);
+  double step = std::min(500.0, std::ceil(reach * 1.2 / 32.0));
+  while (step > 0.0 && (!std::isfinite(site->heightAt(-32 * step, -32 * step)) ||
+                        !std::isfinite(site->heightAt(32 * step, 32 * step)))) --step;
+  if (32 * step < reach) throw std::runtime_error("survey reaches beyond the atlas site");
   return {0.0, kTerrainSeed, site->elevationGrid(step), step};
 }
 
@@ -322,7 +326,7 @@ bool AgentSim::State::step() {
       vo_edge.update(row.vo, t, "vo_lost", "vo_restored", events);
       link_edge.update(row.link, t, "link_lost", "link_restored", events);
       MissionInputs in{t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
-                       safety.blockedFor(t)};
+                       safety.blockedFor(t), false, {}};
       if (ship && row.link) {  // the ship broadcasts its deck state over the data link
         in.deck = ship->at(t);
         in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
@@ -371,11 +375,20 @@ bool AgentSim::State::step() {
     }
 
     ImuSample imu = vehicle.step(accel_cmd, dt);
-    if (ship && vehicle.touchdown().t != last_touchdown) {
+    if (vehicle.touchdown().t != last_touchdown) {
       const Touchdown& td = vehicle.touchdown();
       last_touchdown = td.t;
-      events.push_back({t, td.on_deck ? "touchdown" : "touchdown_in_sea",
-                        fmt(td.deck_offset) + " m from the spot, " + fmt(td.rel_speed) + " m/s, deck tilt " + fmt(td.tilt * 180.0 / kPi) + " deg"});
+      if (mission.airborne() && mission.guidance().mode != GuidanceMode::Land) {
+        outcome = "crashed";
+        events.push_back({t, "crashed", "unexpected surface contact during flight"});
+        over = true;
+        return false;
+      }
+      if (ship) {
+        events.push_back({t, td.on_deck ? "touchdown" : "touchdown_in_sea",
+                          fmt(td.deck_offset) + " m from the spot, " + fmt(td.rel_speed) +
+                              " m/s, deck tilt " + fmt(td.tilt * 180.0 / kPi) + " deg"});
+      }
     }
     if (inAny(s.gyro_stuck, t)) {
       if (!gyro_holding) gyro_hold = imu.gyro;

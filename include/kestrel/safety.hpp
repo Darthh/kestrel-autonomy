@@ -49,6 +49,7 @@ class SafetyMonitor {
   std::string reason_;
   int overrides_ = 0;
   double since_ = 0.0;
+  double last_override_ = 0.0;
 };
 
 }  // namespace kestrel

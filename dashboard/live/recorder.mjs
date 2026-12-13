@@ -16,7 +16,7 @@ export const activity = (a) =>
       ? "Disconnected"
       : a.outcome === "shot_down"
         ? "Shot down"
-        : "Failed"
+        : a.outcome === "crashed" ? "Crashed" : "Failed"
     : a.outcome !== "flying"
       ? a.outcome === "completed"
         ? "Landed"
@@ -47,6 +47,7 @@ export function explain([t, id, kind, detail], state) {
   const name = /agent (\d+)/.exec(detail);
   const lane = /lane (\d+)/.exec(detail);
   const hints = {
+    crashed: ["Critical", "Aircraft crashed", "Unexpected surface contact during flight. " + impact],
     agent_failed: [
       "Critical",
       "Aircraft stopped reporting",
@@ -112,12 +113,13 @@ export function report(a, previous, t) {
     ...(fields || fallback),
     alive: a.alive,
     lost,
-    outcome: a.alive ? (fields?.outcome ?? "flying") : a.outcome === "shot_down" ? "shot_down" : "failed",
+    outcome: a.alive ? (fields?.outcome ?? "flying") : ["shot_down", "crashed"].includes(a.outcome) ? a.outcome : "failed",
   };
 }
 export class Recorder {
-  constructor(plan, layers, site) {
+  constructor(plan, layers, site, scheduled = layers.duration) {
     this.plan = plan;
+    this.scheduled = scheduled;
     this.layers = layers;
     this.site = site;
     this.frames = [];
@@ -289,18 +291,23 @@ export class Coverage {
     };
   }
 }
+// Only process newly viewed frames. A backwards seek rebuilds the summary,
+// and a command appended at the current frame refreshes the event list.
+const summaries = new WeakMap();
 export function summary(rec, k = rec.frames.length - 1) {
-  const f = rec.frames[k],
-    events = rec.events.slice(0, f.eventCount);
+  const f = rec.frames[k];
+  const cached = summaries.get(rec);
+  if (cached?.k === k && cached.eventCount === f.eventCount) return cached.value;
+  const previous = cached && cached.k <= k ? cached : null;
+  const totals = [];
+  const events = rec.events.slice(0, f.eventCount);
   const done = f.lanes.filter((l) => l[1] >= 0).length;
   const agents = f.agents.map((a, i) => {
-    const byPhase = {};
-    let error = 0,
-      peak = 0,
-      samples = 0,
-      inside = 0,
-      minHeight = Infinity;
-    for (let j = 0; j <= k; j++) {
+    const byPhase = { ...previous?.value.agents[i].byPhase };
+    let { error = 0, peak = 0, samples = 0, inside = 0, linked = 0, minHeight = Infinity } =
+      previous?.totals[i] ?? {};
+    for (let j = (previous?.k ?? -1) + 1; j <= k; j++) {
+      if (!rec.history[i][j].lost) linked++;
       const frame = rec.frames[j],
         b = frame.agents[i];
       if (!b.alive || b.outcome !== "flying") continue;
@@ -316,7 +323,8 @@ export function summary(rec, k = rec.frames.length - 1) {
         if (g !== null) minHeight = Math.min(minHeight, rec.site.baseHeight + b.p[2] - g);
       }
     }
-    const availability = rec.history[i].slice(0, k + 1).filter((h) => !h.lost).length / (k + 1);
+    totals.push({ error, peak, samples, inside, linked, minHeight });
+    const availability = linked / (k + 1);
     return {
       id: i,
       byPhase,
@@ -333,7 +341,7 @@ export function summary(rec, k = rec.frames.length - 1) {
     };
   });
   const warnings = events.filter((e) => ["Critical", "Warning"].includes(e.level));
-  return {
+  const value = {
     done,
     total: f.lanes.length,
     agents,
@@ -345,6 +353,8 @@ export function summary(rec, k = rec.frames.length - 1) {
     reassignments: events.filter((e) => e.kind === "handoff").length,
     completed: agents.filter((a) => a.status === "completed").length,
   };
+  summaries.set(rec, { k, eventCount: f.eventCount, totals, value });
+  return value;
 }
 
 export class Engine {

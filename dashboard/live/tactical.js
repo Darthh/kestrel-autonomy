@@ -6,7 +6,6 @@
 import { callsign, clock, mgrs, utm } from "./geography.mjs";
 import { drawUncertainty } from "./scene.js";
 
-const TAU = 2 * Math.PI;
 export const FRIEND = "#86d7ff"; // MIL-STD-2525 friendly (light blue), brightened for a dark map
 const STALE = "#ffb020";
 const LOST = "#ff5d4f";

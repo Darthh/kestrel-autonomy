@@ -262,8 +262,9 @@
     const m = { l: 56, r: 16, t: 14, b: 34 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const zones = sc.no_fly_zones || [];
-    const E = tr.te.concat(tr.ee, sc.waypoints.map((w) => w[1]), [0], zones.flatMap((z) => [z[1] - z[2], z[1] + z[2]]));
-    const N = tr.tn.concat(tr.en, sc.waypoints.map((w) => w[0]), [0], zones.flatMap((z) => [z[0] - z[2], z[0] + z[2]]));
+    const [homeN, homeE] = sc.home || [0, 0];
+    const E = tr.te.concat(tr.ee, sc.waypoints.map((w) => w[1]), [homeE], zones.flatMap((z) => [z[1] - z[2], z[1] + z[2]]));
+    const N = tr.tn.concat(tr.en, sc.waypoints.map((w) => w[0]), [homeN], zones.flatMap((z) => [z[0] - z[2], z[0] + z[2]]));
     let e0 = Math.min(...E), e1 = Math.max(...E), n0 = Math.min(...N), n1 = Math.max(...N);
     const pad = Math.max(20, 0.06 * Math.max(e1 - e0, n1 - n0));
     e0 -= pad; e1 += pad; n0 -= pad; n1 += pad;
@@ -288,15 +289,16 @@
 
     const plot = s("g", { "clip-path": clipTo(svg, m.l, m.t, pw, ph) }, svg);
     const fenceR = sc.fence_radius * k;
-    s("circle", { cx: X(0), cy: Y(0), r: fenceR, fill: "none", stroke: "var(--ink-2)", "stroke-width": 1 }, plot);
-    const fx = X(0) + fenceR * Math.SQRT1_2, fy = Y(0) - fenceR * Math.SQRT1_2;
+    s("circle", { cx: X(homeE), cy: Y(homeN), r: fenceR, fill: "none", stroke: "var(--ink-2)", "stroke-width": 1 }, plot);
+    const fx = X(homeE) + fenceR * Math.SQRT1_2, fy = Y(homeN) - fenceR * Math.SQRT1_2;
     if (fx > m.l && fx < W - m.r - 50 && fy > m.t + 10 && fy < H - m.b) label(plot, fx + 6, fy, "geofence " + fmt(sc.fence_radius, 0) + " m");
 
-    for (const [zn, ze, zr, popAt] of zones) {
+    for (const [zn, ze, zr, popAt, until] of zones) {
+      const timing = until != null ? " " + fmt(popAt, 0) + "–" + fmt(until, 0) + " s" : popAt > 0 ? " from " + fmt(popAt, 0) + " s" : "";
       s("circle", { cx: X(ze), cy: Y(zn), r: zr * k, fill: "var(--s3)", "fill-opacity": 0.14, stroke: "var(--s3)", "stroke-width": 1.5 }, plot);
-      label(plot, X(ze), Y(zn) + 4, popAt > 0 ? "no-fly from " + fmt(popAt, 0) + " s" : "no-fly", { "text-anchor": "middle", class: "ink" });
+      label(plot, X(ze), Y(zn) + 4, "no-fly" + timing, { "text-anchor": "middle", class: "ink" });
     }
-    const route = [[0, 0]].concat(sc.waypoints, [[0, 0]]);
+    const route = [[homeN, homeE], ...sc.waypoints, [homeN, homeE]];
     s("path", { d: route.map((p, i) => (i ? "L" : "M") + X(p[1]).toFixed(1) + "," + Y(p[0]).toFixed(1)).join(""), fill: "none", stroke: "var(--axis)", "stroke-width": 1 }, plot);
     for (const w of sc.waypoints) s("circle", { cx: X(w[1]), cy: Y(w[0]), r: 2.5, fill: "var(--axis)" }, plot);
 
@@ -317,8 +319,8 @@
       hoverable(c, "Track confirmed at " + fmt(kt, 1) + " s", [{ value: fmt(3 * ksig, 1) + " m", label: "3-sigma geolocation", color: "var(--s2)" }]);
     }
 
-    s("rect", { x: X(0) - 5, y: Y(0) - 5, width: 10, height: 10, rx: 2, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }, plot);
-    label(plot, X(0) + 10, Y(0) + 16, "home", { class: "ink" });
+    s("rect", { x: X(homeE) - 5, y: Y(homeN) - 5, width: 10, height: 10, rx: 2, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }, plot);
+    label(plot, X(homeE) + 10, Y(homeN) + 16, "home", { class: "ink" });
     const decision = tr.events.find((e) => e.kind === "rth" || e.kind === "emergency");
     if (decision) {
       const i = nearest(tr.t, decision.t);
@@ -485,7 +487,7 @@
     clear(body);
     for (const c of sc.checks) {
       const row = h("tr");
-      const worst = typeof c.worst === "number" ? fmt(c.worst, c.worst < 10 ? 2 : 1) : String(c.worst);
+      const worst = c.worst == null ? "Missing" : typeof c.worst === "number" ? fmt(c.worst, c.worst < 10 ? 2 : 1) : String(c.worst);
       const passing = h("td", "num");
       passing.append(statusChip(c.passed === c.total, c.total === 1 ? (c.passed ? "pass" : "fail") : c.passed + "/" + c.total));
       row.append(h("td", null, c.label), h("td", "num", worst), h("td", "num", c.limit), passing);

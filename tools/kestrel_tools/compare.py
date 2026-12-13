@@ -62,17 +62,17 @@ def _swarm(name: str, seeds: range, out: Path) -> dict:
 
 def summarize(seeds: int, workers: int | None = None) -> dict:
     """Every scenario with the build KESTREL_SIM points at."""
-    out = Path(tempfile.mkdtemp(prefix="kestrel-compare-"))
     jobs = [(n, _single) for n in runner.scenario_names()] + [(n, _swarm) for n in runner.swarm_names()]
 
     def one(job):
         name, fly = job
         try:
-            return name, {**fly(name, range(1, seeds + 1), out), "seeds": seeds}
+            return name, {**fly(name, range(1, seeds + 1), Path(tmp)), "seeds": seeds}
         except Exception as err:  # a build that cannot fly a scenario (e.g. a key it does not know) is reported, not fatal
             return name, {"error": str(err).splitlines()[0][:200], "seeds": seeds}
 
-    with ThreadPoolExecutor(max_workers=workers or os.cpu_count()) as pool:
+    with tempfile.TemporaryDirectory(prefix="kestrel-compare-") as tmp, \
+            ThreadPoolExecutor(max_workers=workers or os.cpu_count()) as pool:
         return dict(sorted(pool.map(one, jobs)))
 
 

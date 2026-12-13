@@ -132,6 +132,11 @@ def first_event(run: Run, kind: str) -> dict | None:
     return next((e for e in run.events if e["kind"] == kind), None)
 
 
+def _delay(event: dict | None, start: float | None) -> float | None:
+    # A premature alarm is a failed timing check, even if another alarm follows.
+    return event["t"] - start if event and start is not None and event["t"] >= start else None
+
+
 def _rms(x: np.ndarray) -> float | None:
     return float(np.sqrt(np.mean(np.square(x)))) if len(x) else None
 
@@ -162,8 +167,10 @@ def compute(run: Run) -> dict:
 
     # Closest the true path came to the edge of any no-fly zone active at that moment (negative = inside).
     clearance = []
-    for north, east, radius, active_from in run.summary.get("no_fly_zones", []):
+    for north, east, radius, active_from, *until in run.summary.get("no_fly_zones", []):
         active = t >= active_from
+        if until and until[0] is not None:  # legacy summaries had only a start time
+            active &= t < until[0]
         if active.any():
             clearance.append(np.min(np.hypot(run.col("px") - north, run.col("py") - east)[active]) - radius)
 
@@ -187,8 +194,8 @@ def compute(run: Run) -> dict:
         "max_err_v": _max(np.abs(run.col("ez") - run.col("pz"))),
         "yaw_max_err_deg": _max(np.abs(yaw_err)),
         "wind_rmse": _rms(wind_err[-600:]),  # last 60 s airborne, after the estimate has settled
-        "spoof_detect_delay": spoof_detected["t"] - spoof_windows[0][0] if spoof_detected and spoof_windows else None,
-        "imu_fault_delay": imu_fault["t"] - gyro_windows[0][0] if imu_fault and gyro_windows else None,
+        "spoof_detect_delay": _delay(spoof_detected, spoof_windows[0][0] if spoof_windows else None),
+        "imu_fault_delay": _delay(imu_fault, gyro_windows[0][0] if gyro_windows else None),
         "event_kinds": sorted({e["kind"] for e in run.events}),
         "nfz_clearance": float(min(clearance)) if clearance else None,
         "safety_overrides": int(run.summary.get("safety_overrides", 0)),
@@ -201,13 +208,13 @@ def compute(run: Run) -> dict:
         # From a ship, home is the landing spot on its moving deck.
         "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1] - home[0], run.col("py")[-1] - home[1])),
         "landing_sigma": float(sigma[-1]),
-        "max_range": _max(np.hypot(run.col("px"), run.col("py"))),
+        "max_range": _max(np.hypot(run.col("px") - home[0], run.col("py") - home[1])),
         "fence_radius": float(run.summary["fence_radius"]),
         "min_battery": float(np.min(run.col("battery"))),
         "rth_reason": rth["detail"].split(":")[0] if rth else None,
         "rth_time": rth_time,
-        "rth_after_link_loss": rth_time - link_lost["t"] if rth and link_lost else None,
-        "rth_after_vo_loss": rth_time - vo_lost["t"] if rth and vo_lost else None,
+        "rth_after_link_loss": _delay(rth, link_lost["t"] if link_lost else None),
+        "rth_after_vo_loss": _delay(rth, vo_lost["t"] if vo_lost else None),
         "gps_rejections": sum(e["kind"] == "gps_rejected" for e in run.events),
         "waypoints_reached": sum(e["kind"] == "waypoint" for e in run.events),
         "waypoints_total": len(run.summary["waypoints"]),

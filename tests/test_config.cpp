@@ -92,3 +92,14 @@ TEST(Scenario, RejectsValuesThatWouldBreakARun) {
     EXPECT_THROW(Scenario::fromConfig(Config::parse(bad)), std::runtime_error) << bad;
   }
 }
+
+TEST(Scenario, ElevationGridCoversTheFullField) {
+  std::string grid = "elevation_grid =";
+  for (int i = 0; i < 65 * 65; ++i) grid += " 0";
+  Config config;
+  config.set(grid);
+  config.set("elevation_step=500");
+  EXPECT_EQ(Scenario::fromConfig(config).elevation_step, 500.0);
+  config.set("elevation_step=501");
+  EXPECT_THROW(Scenario::fromConfig(config), std::runtime_error);
+}

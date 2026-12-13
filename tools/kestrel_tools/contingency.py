@@ -121,17 +121,6 @@ except ImportError:  # gymnasium is optional outside training
     ContingencyEnv = None
 
 
-def rollout(weights: np.ndarray, seed: int) -> float:
-    """One episode on the environment with a linear policy: turn home once w . features > 0."""
-    env = ContingencyEnv()
-    obs, _ = env.reset(seed=seed)
-    total, done = 0.0, False
-    while not done:
-        obs, reward, done, _, _ = env.step(1 if float(weights @ obs) > 0.0 else 0)
-        total += reward
-    return total
-
-
 def train(mode: str, iterations: int = 15, population: int = 24, episodes: int = 16, seed: int = 1) -> dict:
     """Cross-entropy method: sample weights, keep the best quarter, refit, repeat. Each candidate
     flies whole C++ flights with the policy inside the mission (contingency = mode)."""

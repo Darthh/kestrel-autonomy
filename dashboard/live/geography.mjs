@@ -35,6 +35,11 @@ export class FieldSite {
       [latY(south), west / (R * DEG)],
       [latY(north), east / (R * DEG)],
     ];
+    // Launch points are offset from the image centre. A symmetric terrain grid must
+    // fit the nearest edge and use a whole number of metres between its 65 samples.
+    const [southM, westM] = this.atUV(0, 1);
+    const [northM, eastM] = this.atUV(1, 0);
+    this.gridReach = 32 * Math.floor(Math.min(-southM, -westM, northM, eastM) / 32);
     this.baseHeight = this.ground(0, 0);
   }
   latLng(n, e) {

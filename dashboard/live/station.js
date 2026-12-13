@@ -5,6 +5,7 @@ import {
   missions,
   sites,
   template,
+  changeSkill,
   config,
   validate,
   estimate,
@@ -148,7 +149,7 @@ function download(name, value, type = "application/json") {
   const blob =
     value instanceof Blob
       ? value
-      : new Blob([typeof value === "string" ? value : JSON.stringify(value, null, 2)], { type });
+      : new Blob([typeof value === "string" ? value : JSON.stringify(value)], { type });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -448,8 +449,9 @@ function setDraft(plan, fit = true, redraw = true) {
   loadPlanModels(plan);
   if (redraw) $("workspace").innerHTML = form(plan, models);
   if ($("plannedModel")) previewModel($("plannedModel"), plan.profile);
-  $("preview").innerHTML = preview(plan, model(plan));
-  if (map.site.path !== "assets/atlas/" + plan.site + "/") {
+  const siteReady = map.site.path === "assets/atlas/" + plan.site + "/";
+  $("preview").innerHTML = preview(plan, model(plan), siteReady ? map.site : undefined);
+  if (!siteReady) {
     const token = ++siteToken;
     FieldSite.load(plan.site)
       .then((site) => {
@@ -479,7 +481,7 @@ function setDraft(plan, fit = true, redraw = true) {
 // ships and skills keep the exercise's own area and the generic physics.
 function ownSurvey(plan) {
   const base = template(plan.id, presets, model(plan));
-  if (!base.preset || plan.fleet.length) return { ...plan, preset: false };
+  if (!base.preset || plan.fleet.length || plan.skill !== "survey") return { ...plan, preset: false };
   return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority };
 }
 function edit(next, fit = false, redraw = true) {
@@ -516,7 +518,7 @@ $("workspace").addEventListener("change", (e) => {
     return;
   }
   const p = { ...draft, [id]: type === "number" ? Number(value) : type === "checkbox" ? checked : value };
-  if (id === "skill" && value !== "survey") p.count = 1;
+  if (id === "skill") return edit(changeSkill(p, value, presets), true);
   if (p.count === 1) {
     p.loss = 0;
     p.fleet = [];
@@ -544,7 +546,7 @@ map.onSketch = (type, pts) => {
       ? { ...p, marks: [...p.marks, pts] }
       : { ...p, [type]: box, ...(type === "area" ? { priority: null } : {}) };
   try {
-    validate(updated);
+    validate(updated, model(updated), map.site);
     if (draft) edit(updated);
     else {
       rec.plan = map.plan = updated;
@@ -563,14 +565,14 @@ function instructor(on) {
   if (!on) tool();
 }
 function planFile(plan) {
-  return { version, plan: validate(plan), build: window.KESTREL_BUILD };
+  return { version, plan: validate(plan, model(plan)), build: window.KESTREL_BUILD };
 }
 function readPlan(data) {
   if (data?.version !== version) throw Error("Unsupported plan version.");
   return validate(data.plan);
 }
 async function start(plan, at = 0, autoplay = false, spec = null) {
-  validate(plan);
+  validate(plan, model(plan));
   loadPlanModels(plan);
   play(false);
   const token = ++generation;
@@ -580,7 +582,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     if (token !== generation) return;
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);
-    const record = new Recorder(plan, layers, site);
+    const record = new Recorder(plan, layers, site, estimate(plan, model(plan)).seconds);
     record.push({ ...engine.state(), layers }, (i) => engine.tree(i));
     rec = record;
     coverage = map.coverage = new Coverage(rec);
@@ -1619,14 +1621,16 @@ try {
   const params = new URLSearchParams(location.search),
     site = params.get("site"),
     chosen = models.find((x) => x.id === params.get("aircraft"));
-  function openLocation() {
+  async function openLocation() {
     if (location.hash.startsWith("#plan=")) {
+      const previous = rec;
       try {
         const spec = replaySpec(JSON.parse(decodeURIComponent(location.hash.slice(6))));
-        return start(spec.plan, spec.t, false, spec);
+        return await start(spec.plan, spec.t, false, spec);
       } catch (e) {
-        if (rec) throw e;
-        toast("Invalid shared plan. Opening the default exercise.");
+        if (previous && rec === previous) throw e;
+        toast("Could not start the shared plan. Opening the default exercise.");
+        return start(template("sandbox", presets), 48, true);
       }
     }
     const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site) ? site : undefined);
@@ -1643,8 +1647,8 @@ try {
       invoke(openLocation);
     }
   });
-  await openLocation();
   requestAnimationFrame(tick);
+  await openLocation();
   const hangarPick = params.get("hangar");
   if (Object.hasOwn(aircraftNames, hangarPick) && !location.hash) actions.models(hangarPick);
 } catch (e) {

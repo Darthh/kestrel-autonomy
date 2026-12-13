@@ -20,6 +20,7 @@ jobs:
   build-test:
     name: Build, test, Monte Carlo
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -28,7 +29,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -c .github/site-constraints.txt
 
       - name: Decode the Mission Bay aerial photo (read by a C++ test; the scenario runner decodes on demand)
         run: PYTHONPATH=tools python -m kestrel_tools.atlas mission-bay
@@ -70,6 +71,7 @@ jobs:
     name: Regression report against the base branch
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -83,7 +85,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -c .github/site-constraints.txt
 
       - name: Build this branch and the base branch
         run: |
@@ -103,6 +105,7 @@ jobs:
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       pages: write
       id-token: write

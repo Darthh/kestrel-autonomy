@@ -7,6 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "kestrel/json.hpp"
 #include "kestrel/mission.hpp"
 #include "kestrel/simulation.hpp"
 
@@ -20,15 +21,6 @@ std::string num(double x, int digits = 3) {
   char buf[48];
   std::snprintf(buf, sizeof buf, "%.*f", digits, x);
   return buf;
-}
-
-std::string quoted(const std::string& s) {
-  std::string out = "\"";
-  for (const char c : s) {
-    if (c == '"' || c == '\\') out += '\\';
-    if (static_cast<unsigned char>(c) >= 0x20) out += c;
-  }
-  return out + "\"";
 }
 
 // Each zone: [north, east, radius, from, until or null, command index or -1 for the scenario's own].
@@ -162,8 +154,8 @@ std::string LiveSession::layers() const {
   const Scenario b = Scenario::fromConfig(Config::parse(base_, "live"));  // the scenario's own zones come first
   std::ostringstream o;
   o << "{\"fence\":" << num(s.fence_radius, 1) << ",\"survey\":[" << num(s.survey[0], 1) << "," << num(s.survey[1], 1) << ","
-    << num(s.survey[2], 1) << "," << num(s.survey[3], 1) << "],\"mission\":" << quoted(s.mission_type) << ",\"agents\":" << s.agents
-    << ",\"duration\":" << num(s.duration, 1) << ",\"airframe\":" << quoted(s.airframe) << ",\"limits\":{\"nav_sigma_max\":"
+    << num(s.survey[2], 1) << "," << num(s.survey[3], 1) << "],\"mission\":" << jsonString(s.mission_type) << ",\"agents\":" << s.agents
+    << ",\"duration\":" << num(s.duration, 1) << ",\"airframe\":" << jsonString(s.airframe) << ",\"limits\":{\"nav_sigma_max\":"
     << num(s.nav_sigma_max, 2) << ",\"battery_reserve\":" << num(s.battery_reserve, 1) << ",\"battery_critical\":"
     << num(s.battery_critical, 1) << ",\"link_timeout\":" << num(s.link_timeout, 1) << ",\"avoid_radius\":" << num(s.avoid_radius, 1)
     << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
@@ -178,7 +170,7 @@ std::string LiveSession::layers() const {
   o << ",";
   zonesJson(o, "air_defenses", s.air_defenses, b.air_defenses.size());
   o << ",\"airframes\":[";  // each drone's own type, for a mixed fleet
-  for (int i = 0; i < world_->agents(); ++i) o << (i ? "," : "") << quoted(world_->agent(i).scenario().airframe);
+  for (int i = 0; i < world_->agents(); ++i) o << (i ? "," : "") << jsonString(world_->agent(i).scenario().airframe);
   o << "],\"lanes\":[";
   const auto& lanes = world_->lanes();
   for (std::size_t j = 0; s.skill.empty() && j < lanes.size(); ++j) {
@@ -202,16 +194,16 @@ std::string LiveSession::state() const {
     const AgentStatus st = a.status();
     const Mission& m = a.mission();
     std::string outcome = !w.alive(i) ? (w.shotDown(i) ? "shot_down" : "failed") : (a.done() ? a.outcome() : "flying");
-    o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) ? 1 : 0) << ",\"outcome\":" << quoted(outcome)
+    o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) && outcome != "crashed" ? 1 : 0) << ",\"outcome\":" << jsonString(outcome)
       << ",\"p\":[" << num(x.p.x(), 2) << "," << num(x.p.y(), 2) << "," << num(-x.p.z(), 1) << "],\"v\":[" << num(x.v.x(), 2) << ","
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
       << num(P(0, 1), 3) << "," << num(P(1, 1), 3) << "],\"err\":" << num((x.p - e.p).head<2>().norm(), 2)
       << ",\"sigma\":" << num(Mission::horizontalSigma(P.block<3, 3>(0, 0)), 2) << ",\"battery\":" << num(a.battery(), 1)
-      << ",\"behavior\":" << quoted(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
+      << ",\"behavior\":" << jsonString(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
       << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
       << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)
       << ",\"fusions\":" << w.rangeFusions(i) << ",\"task\":" << w.task(i)
-      << ",\"airframe\":" << quoted(a.scenario().airframe) << ",\"alt\":" << num(-e.p.z(), 2)
+      << ",\"surveyAlt\":" << num(a.scenario().altitude, 1) << ",\"airframe\":" << jsonString(a.scenario().airframe) << ",\"alt\":" << num(-e.p.z(), 2)
       << ",\"velocity\":[" << num(e.v.x()) << "," << num(e.v.y()) << "," << num(-e.v.z()) << "]"
       << ",\"wind\":[" << num(e.wind.x()) << "," << num(e.wind.y()) << "]"
       << ",\"accel\":[" << num(st.accel.x()) << "," << num(st.accel.y()) << "," << num(st.accel.z()) << "]"
@@ -268,7 +260,7 @@ std::string LiveSession::state() const {
   for (std::size_t q = sent_world_[0]; q < world_events.size(); ++q) {
     const SwarmEvent& ev = world_events[q];
     if (ev.kind == "lane_lost") continue;  // chatty: the auction's normal give and take
-    o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << ev.agent << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
+    o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << ev.agent << "," << jsonString(ev.kind) << "," << jsonString(ev.detail) << "]";
     first = false;
   }
   sent_world_[0] = world_events.size();
@@ -287,7 +279,7 @@ std::string LiveSession::state() const {
     std::stable_sort(fresh.begin(), fresh.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
     for (const Event& ev : fresh) {
       if (ev.kind == "waypoint" || ev.kind == "avoidance_clear") continue;
-      o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << i << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
+      o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << i << "," << jsonString(ev.kind) << "," << jsonString(ev.detail) << "]";
       first = false;
     }
   }

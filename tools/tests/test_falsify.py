@@ -31,3 +31,24 @@ def test_search_finds_a_failure_and_the_written_scenario_reproduces_it(tmp_path)
     path = falsify.write_scenario("nominal", found[0], tmp_path / "nominal_falsified_1.cfg")
     replay = rules.evaluate(runner.run(str(path), found[0].seed, tmp_path))
     assert rules.robustness(replay) == pytest.approx(found[0].robustness)
+
+
+@pytest.mark.parametrize("code", [-11, 1, 2, 134, 3221225477])
+def test_only_input_rejections_are_invalid_samples(code, monkeypatch, tmp_path):
+    def process(*args, **kwargs):
+        assert kwargs["timeout"] > 0
+        return runner.subprocess.CompletedProcess(args, code, stderr="diagnostic")
+
+    monkeypatch.setattr(runner.subprocess, "run", process)
+    score, seed, messages = falsify.evaluate("nominal", (), [7], tmp_path)
+    assert (score > 0) == (code == 2)
+    assert seed == 7 and ("invalid" if code == 2 else "crashed") in messages[0]
+
+
+def test_timeout_is_a_failure(monkeypatch, tmp_path):
+    def hang(cmd, **kwargs):
+        raise runner.subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(runner.subprocess, "run", hang)
+    score, _, messages = falsify.evaluate("nominal", (), [1], tmp_path)
+    assert score < 0 and "timed out" in messages[0]

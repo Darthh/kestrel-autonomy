@@ -29,6 +29,8 @@ struct Scenario {
   std::string name = "unnamed";
   double duration = 600.0;      // s, hard stop
   double altitude = 40.0;       // m above home
+  static constexpr double kWingBand = 20.0;
+  double wing_band = 0.0;       // m, assigned internally to each wing in a survey fleet
   double cruise_speed = 10.0;   // m/s
   std::array<double, 4> survey{100.0, -150.0, 400.0, 150.0};  // north0 east0 north1 east1
   double survey_spacing = 60.0;  // m between lawnmower rows

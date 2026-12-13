@@ -25,6 +25,7 @@ jobs:
           - { name: macOS Clang, os: macos-latest, cc: clang, cxx: clang++ }
           - { name: Windows MSVC, os: windows-latest }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -52,6 +53,7 @@ jobs:
   sanitizers:
     name: AddressSanitizer + UBSan
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Build with sanitizers
@@ -68,6 +70,7 @@ jobs:
   clang-tidy:
     name: clang-tidy
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Configure
@@ -112,6 +115,7 @@ jobs:
   fuzz:
     name: Fuzz (libFuzzer)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Build fuzzers
@@ -136,6 +140,7 @@ jobs:
   embedded:
     name: Cortex-M7 firmware build
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Fetch Eigen through CMake

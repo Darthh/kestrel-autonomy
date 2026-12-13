@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
+  changeSkill,
   config,
   elevations,
   estimate,
@@ -12,6 +13,8 @@ import {
   validate,
   version,
 } from "../../dashboard/live/missions.mjs";
+import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.js";
+import { clock } from "../../dashboard/live/geography.mjs";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
 import {
   decode,
@@ -329,7 +332,8 @@ test(
     const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
     for (const model of aircraft) {
       const p = template("sandbox", presets, model);
-      engine.start(config(p, presets, aircraft, site), p.seed);
+      const flat = { ground: () => 0, baseHeight: 0 };
+      engine.start(config({ ...p, grid: true }, presets, aircraft, flat), p.seed);
       engine.advance(1);
       assert.equal(engine.state().agents.length, p.count);
     }
@@ -367,3 +371,70 @@ test(
     }
   }
 );
+
+test("The planner rejects flights longer than the recorder and clears presets for skills", () => {
+  const rotor = aircraft.find((a) => a.id === "mavic3");
+  const long = { ...template("sandbox", presets, rotor), count: 1, alt: 6000 };
+  assert.throws(() => validate(long), /two hours/);
+  assert.throws(() => config(long, presets, aircraft, site), /two hours/);
+  const fast = template("sandbox", presets, aircraft.find((a) => a.id === "xbat"));
+  for (const skill of ["orbit", "expanding_square"]) {
+    const p = changeSkill(fast, skill, presets);
+    assert.deepEqual(p.area, template("sandbox", presets).area);
+    assert.equal(p.preset, false);
+    assert.equal(p.alt, 40);
+    assert.equal(p.count, 1);
+    assert.doesNotMatch(config(p, presets, aircraft, site), /wing_speed|battery_drain_wing/);
+    assert.throws(() => validate({ ...p, preset: true }), /survey/);
+  }
+});
+
+test("Lost aircraft transfers and the model schedule render in both reports", (t) => {
+  const old = globalThis.window;
+  globalThis.window = { KESTREL_BUILD: "test" };
+  t.after(() => {
+    if (old === undefined) delete globalThis.window;
+    else globalThis.window = old;
+  });
+  const model = aircraft.find((a) => a.id === "xbat");
+  const p = template("sandbox", presets, model);
+  const seconds = estimate(p, model).seconds;
+  assert.notEqual(seconds, estimate(p).seconds);
+  const c = { pct: 100, total: 1, seen: 1, overlap: 0, stale: 0 };
+  for (const kind of ["shot_down", "agent_failed", "crashed", null]) {
+    const rec = new Recorder(p, { agents: 2 }, site, seconds);
+    for (const time of [0, 5, 8]) {
+      const f = state(time, 100);
+      f.agents.push({ ...f.agents[0], id: 1 });
+      f.agents[0].alive = time ? 0 : 1;
+      if (time === 5 && kind) f.events.push([time, 0, kind, ""]);
+      f.lanes = [[time === 8 ? 1 : 0, -1]];
+      rec.push(f);
+    }
+    assert.equal(summary(rec).reassignments, 1);
+    const brief = briefDebrief(rec, 2, c);
+    const report = reportView(rec, 2, c, [], [], [], new Set());
+    for (const view of [brief, report]) {
+      assert.match(view, /reassigned 1 lane/);
+      if (kind) assert.match(view, /3\.0 s after the loss/);
+    }
+    assert.ok(report.includes(clock(seconds) + " / " + clock(8)));
+    assert.match(workload(rec, 2, 0, c), /Est. time left/);
+  }
+});
+
+test("Cached debrief agrees with a fresh calculation on replay and after a command", () => {
+  const rec = new Recorder(plan, { agents: 1 }, site);
+  rec.push(state(0, 1));
+  const start = summary(rec);
+  rec.push(state(1, 2, 0));
+  rec.push(state(2, 3));
+  const end = summary(rec);
+  assert.equal(summary(rec), end);
+  assert.equal(end.agents[0].availability, 2 / 3);
+  assert.deepEqual(summary(rec, 0), start);
+  assert.deepEqual(summary(rec), end);
+  rec.action(2, "wind", [10, 235]);
+  assert.equal(summary(rec).events.at(-1).kind, "instructor");
+  assert.equal(end.events.length, 2);
+});

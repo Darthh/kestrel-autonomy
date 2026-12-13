@@ -241,8 +241,7 @@ export function decode(buffer) {
   });
 }
 
-function renderer() {
-  const canvas = document.createElement("canvas");
+function renderer(canvas) {
   const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
   if (!gl) throw Error("Aircraft previews need WebGL.");
   const program = gl.createProgram();
@@ -331,11 +330,27 @@ function renderer() {
   }
   return { upload, draw, frame, hasRotors: (id) => batches.get(id)?.meshes.length > 1 };
 }
-let gpu;
+let gpu, previewCanvas;
 const requests = new Map();
 export const modelLoading = (id) => requests.get(id) === "loading";
 export async function loadModels(onchange, ids = Object.keys(models)) {
-  gpu ??= renderer();
+  if (!previewCanvas) {
+    const canvas = document.createElement("canvas");
+    gpu = renderer(canvas);
+    previewCanvas = canvas;
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      gpu = null;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      // Buffers belonged to the lost context. Reload finished requests from the
+      // browser cache. In-flight requests can upload into the new context.
+      gpu = renderer(canvas);
+      const ready = [...requests.keys()].filter((id) => !modelLoading(id));
+      for (const id of ready) requests.delete(id);
+      loadModels(onchange, ready).catch((error) => console.warn(error.message));
+    });
+  }
   await Promise.all(
     ids.map(async (id) => {
       if (requests.has(id)) return;
@@ -343,7 +358,8 @@ export async function loadModels(onchange, ids = Object.keys(models)) {
       try {
         const r = await fetch("assets/aircraft/" + id + ".glb");
         if (!r.ok) throw Error("Unavailable aircraft model " + id);
-        gpu.upload(id, await r.arrayBuffer());
+        const buffer = await r.arrayBuffer();
+        gpu?.upload(id, buffer);
         requests.set(id, "ready");
       } catch (error) {
         requests.delete(id); // Retry a missing model the next time it is needed.

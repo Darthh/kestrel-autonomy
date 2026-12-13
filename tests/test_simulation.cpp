@@ -39,7 +39,7 @@ TEST(Simulation, LostLinkTriggersReturnWithinTheTimeout) {
 
 TEST(Simulation, CriticalBatteryLandsInPlace) {
   Scenario s = load("nominal");
-  s.battery_start = 7.0;
+  s.battery_start = 5.9;  // already critical, before a low-battery return can land on the pad
   s.battery_reserve = 6.5;
   s.battery_critical = 6.0;
   const RunResult r = runScenario(s, 1);
@@ -55,6 +55,48 @@ TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
   const Event* emergency = findEvent(r, "emergency");
   ASSERT_NE(emergency, nullptr);
   EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
+}
+
+TEST(Simulation, AbortedTakeoffLandsDirectlyOnThePad) {
+  Scenario s = load("nominal");
+  s.altitude = 6000.0;
+  const auto r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "rth:battery_low");
+  EXPECT_LT(r.end_time, 10.0);
+  EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);
+}
+
+TEST(Simulation, HighShipSurveyReturnsToTheMovingDeck) {
+  Scenario s = load("ship_recovery");
+  s.altitude = 600.0;
+  s.duration = 3000.0;
+  const auto r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "completed");
+  EXPECT_TRUE(r.touchdown.on_deck);
+  EXPECT_NE(findEvent(r, "transition_to_hover"), nullptr);
+}
+
+TEST(Simulation, HighVtolWithoutAWingDrainStartsItsSurvey) {
+  Scenario s = load("vtol_survey");
+  s.altitude = 600.0;
+  s.survey_spacing = 500.0;  // three lanes so the survey fits the default battery
+  ASSERT_LT(s.battery_drain_wing, 0.0);
+  const auto r = runScenario(s, 1);
+  EXPECT_NE(findEvent(r, "transition_to_wing"), nullptr);
+  EXPECT_NE(findEvent(r, "waypoint"), nullptr);
+  EXPECT_EQ(r.outcome, "completed");
+}
+
+TEST(Simulation, TerrainImpactEndsTheFlight) {
+  Scenario s = load("vtol_survey");
+  s.altitude = 200.0;
+  s.elevation_step = 20.0;
+  s.elevation_grid.assign(65 * 65, 0.0);
+  std::fill(s.elevation_grid.begin() + 43 * 65, s.elevation_grid.end(), 300.0);
+  const auto r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "crashed");
+  EXPECT_NE(findEvent(r, "crashed"), nullptr);
+  EXPECT_LT(r.end_time, s.duration);
 }
 
 TEST(Simulation, StartsFromTheSharedDefaultCovariance) {
@@ -195,4 +237,97 @@ TEST(Contingency, ALearnedOrOutsideDecisionReplacesTheBatteryAndNavigationRules)
   // With an outside decider and no decision, nothing but the hard safety rules can end the survey.
   EXPECT_EQ(fly("contingency = external\n").outcome, "completed");
   EXPECT_THROW(fly("contingency = learned\n"), std::runtime_error);  // weights required
+}
+
+TEST(Simulation, RepeatedTerrainHoldsReturnBeforeTheBatteryRunsLow) {
+  Scenario s = load("nominal");
+  s.altitude = 200.0;
+  s.duration = 900.0;
+  s.fence_radius = 2000.0;
+  s.survey = {100, -100, 1200, 100};
+  s.survey_spacing = 100.0;
+  s.elevation_step = 40.0;
+  for (int j = -32; j <= 32; ++j) {
+    const double height = std::clamp(0.4 * (40.0 * j - 30.0), 0.0, 300.0);
+    s.elevation_grid.insert(s.elevation_grid.end(), 65, height);
+  }
+  const auto r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "rth:safety_blocked");
+  const auto* first = findEvent(r, "safety_override");
+  const auto* rth = findEvent(r, "rth");
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(rth, nullptr);
+  EXPECT_LT(rth->t - first->t, 25.0);
+}
+
+TEST(Simulation, WingStaysInHoverForAShortReturnHome) {
+  Scenario s = load("vtol_survey");
+  MissionInputs in;
+  in.nav.p = Vec3(0, 0, -s.altitude);
+  in.height_agl = s.altitude;
+  // End the survey 155 m away, inside the hover gate. Holding the estimate
+  // still here used to start and immediately cancel a transition on every tick.
+  Mission returning(s);
+  returning.setWaypoints({Vec3(155, 0, -s.altitude)});
+  returning.tick(in);
+  in.nav.p.x() = 155.0;
+  for (int step = 1; step <= 50; ++step) {
+    in.t = step / 10.0;
+    returning.tick(in);
+  }
+  EXPECT_EQ(returning.activePath(), "Root > Mission > FlyHome");
+  const auto& events = returning.events();
+  EXPECT_EQ(std::count_if(events.begin(), events.end(), [](const auto& e) { return e.kind == "transition_started"; }), 0);
+}
+
+TEST(Simulation, SmallDeckUpdatesReuseTheReturnRoute) {
+  Scenario s = load("ship_recovery");
+  s.airframe = "multirotor";
+  s.no_fly_zones = {{Vec2(250, 0), 50}};
+  Mission mission(s);
+  MissionInputs in;
+  in.nav.p.z() = -s.altitude;
+  in.height_agl = s.altitude;
+  in.deck_valid = true;
+  in.deck.velocity.y() = 1.0;
+  mission.setWaypoints({Vec3(500, 0, -s.altitude)});
+  mission.tick(in);
+  in.nav.p.x() = 500.0;
+  for (int step = 1; step <= 40; ++step) {
+    in.deck.t = in.t = step / 10.0;
+    in.deck.position.y() = in.t;
+    mission.tick(in);
+  }
+  ASSERT_EQ(mission.activePath(), "Root > Mission > FlyHome");
+  const auto& events = mission.events();
+  const auto routes = std::count_if(events.begin(), events.end(), [](const auto& e) {
+    return e.kind == "route" && e.t > 0.0;
+  });
+  EXPECT_EQ(routes, 1);
+}
+
+TEST(Simulation, AReassignedLaneInsideTheTurnDoesNotTrapASurveyWing) {
+  Scenario s = load("vtol_survey");
+  s.wing_speed = 30.0;
+  Mission mission(s);
+  MissionInputs in;
+  in.nav.p.z() = -s.altitude;
+  in.height_agl = s.altitude;
+  mission.setWaypoints({Vec3(500, 0, -s.altitude)});
+  mission.tick(in);
+  in.t = 0.1;
+  in.nav.v.x() = s.wing_speed;
+  mission.tick(in);
+  ASSERT_TRUE(mission.wingMode());
+
+  // A new survey starts at the centre of the turn. Compare the same
+  // position and heading on arrival and after a complete orbit.
+  const double radius = s.wing_speed * s.wing_speed / s.wingLateral();
+  mission.setWaypoints({Vec3(0, radius, -s.altitude), Vec3(500, radius, -s.altitude)});
+  in.t = 0.2;
+  mission.tick(in);
+  EXPECT_GT(mission.accelCommand(in.nav).y(), 0.0);
+  in.t += 2 * kPi * radius / s.wing_speed + 0.1;
+  mission.tick(in);
+  EXPECT_NEAR(mission.accelCommand(in.nav).y(), 0.0, 1e-8);
 }

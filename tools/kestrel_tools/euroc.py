@@ -257,7 +257,7 @@ def evaluate(sequence_dir: Path, out_root: Path, seeds: int = 10, filter_kind: s
             out = out_root / f"x{scale:g}{'_vo' if vo else ''}" / mode / str(seed)
             extra = ["--vo", str(vo)] if vo else []
             subprocess.run([str(replay), str(sequence_dir), "--mode", mode, "--seed", str(seed), "--filter", filter_kind,
-                            "--imu-noise-scale", str(scale), *extra, "--out", str(out)], check=True, capture_output=True)
+                            "--imu-noise-scale", str(scale), *extra, "--out", str(out)], check=True, capture_output=True, timeout=180)
             runs.append(load_replay(out, f"{sequence_dir.name}/{mode}", seed))
         err = np.concatenate([metrics.horizontal_error(r) for r in runs])
         ens = metrics.ensemble_nees(runs)

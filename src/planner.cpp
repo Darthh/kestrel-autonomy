@@ -67,6 +67,9 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
       hi = hi.cwiseMax(z.center + Vec2::Constant(z.radius + margin));
     }
   }
+  // Bound the grid even when a short leg shares a large map with a distant zone.
+  // Keep the requested resolution for local routes. Shortcut tests use exact geometry.
+  cell = std::max(cell, (hi - lo).maxCoeff() / 256.0);
   lo -= Vec2::Constant(4.0 * cell + margin);
   hi += Vec2::Constant(4.0 * cell + margin);
   const int nx = static_cast<int>(std::ceil((hi.x() - lo.x()) / cell)) + 1;

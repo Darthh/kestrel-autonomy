@@ -127,7 +127,7 @@ class Mission {
   Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
   bt::Status flyTo(const Vec3& target, double tolerance, bool entering, bool transit = true,
-                   const Vec3& velocity = Vec3::Zero());
+                   const Vec3& velocity = Vec3::Zero(), bool moving_home = false);
   bt::Status land(const Vec3& target, bool entering);
   bt::Status recover(bool entering);  // land on the ship's deck
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
@@ -144,12 +144,14 @@ class Mission {
   std::vector<Zone> zones_;
   std::vector<Vec3> route_;  // detour points to the current goal
   Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  bool routing_to_deck_ = false;
   int zones_planned_ = -1;  // active zones when the route was planned
   bool vtol_ = false, wing_ = false, transitioning_ = false, back_transition_ = false;
   double hover_height_ = 0.0;  // m: takeoff and landing height; a high-flying VTOL climbs the rest on the wing
-  mutable int turn_dir_ = 0;
+  mutable int turn_dir_ = 0;  // direction chosen for a turn toward a target behind
+  mutable double circling_since_ = -1.0;
   mutable bool opening_ = false;  // wing flight: flying on to open the distance to a waypoint inside the turn
-  bool slowing_ = false;      // wing flight: slowing to transition speed before pitching up to hover  // wing flight: the way a turn toward a target behind was begun
+  bool slowing_ = false;      // wing flight: slowing to transition speed before pitching up to hover
 
   MissionInputs in_;
   Guidance guidance_;

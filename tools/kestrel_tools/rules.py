@@ -102,6 +102,14 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
         else:
             passed, limit = actual is not None and actual >= float(raw), f">= {raw}"
             margin = _relative(actual - float(raw), float(raw)) if actual is not None else None
+        if kind in {"true", "fence", "positive", "3sigma"}:
+            expected = raw.strip().lower()
+            if expected not in {"yes", "no", "true", "false", "1", "0"}:
+                raise ValueError(f"{key} expects a boolean, got {raw!r}")
+            if expected in {"no", "false", "0"}:
+                passed = actual is not None and not passed
+                limit = "false" if kind == "true" else f"not ({limit})"
+                margin = -margin if margin is not None else None
         if margin is None:
             margin = 1.0 if passed else -1.0
         else:  # exactly on the limit: the sign follows pass or fail
@@ -155,12 +163,12 @@ def evaluate_swarm(data: dict) -> list[Check]:
     return checks
 
 
-def evaluate_ensemble(runs: list[Run]) -> list[Check]:
+def evaluate_ensemble(runs: list[Run], ensemble: dict | None = None) -> list[Check]:
     """Checks that need every seed of one scenario, such as filter consistency."""
     checks = []
     for key, raw in runs[0].config.items():
         rule = key.removeprefix("expect_")
         if key.startswith("expect_") and rule in ENSEMBLE_RULES:
-            inside = metrics.ensemble_nees(runs)["inside"]
+            inside = (ensemble if ensemble is not None else metrics.ensemble_nees(runs))["inside"]
             checks.append(Check(rule, ENSEMBLE_RULES[rule], inside >= float(raw), inside, f">= {raw}"))
     return checks

@@ -1,0 +1,17 @@
+# Reproducible Python 3.12 environment for the Pages build and comparison job.
+numpy==2.2.6
+pytest==8.4.2
+mcap==1.3.0
+PyYAML==6.0.3
+pybind11==3.0.1
+gymnasium==1.2.2
+pillow==12.2.0
+cloudpickle==3.1.2
+farama-notifications==0.0.4
+iniconfig==2.3.0
+lz4==4.4.5
+packaging==25.0
+pluggy==1.6.0
+pygments==2.20.0
+typing-extensions==4.15.0
+zstandard==0.25.0

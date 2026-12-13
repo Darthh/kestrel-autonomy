@@ -164,15 +164,24 @@ export function template(id, presets, model, site) {
 }
 const finite = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
 const inside = (v, lo, hi) => Number.isInteger(v) && finite(v, lo, hi);
-// The field maps reach 16 km from the launch point; plans stay 400 m inside their edge.
+// The loaded atlas can have a nearer edge than the nominal 16 km half width.
 const FIELD = 15600;
+const MAX_SECONDS = 7200;
+export function changeSkill(p, skill, presets) {
+  if (skill === "survey") return { ...p, skill };
+  const base = p.preset ? template(p.id, presets) : p;
+  return {
+    ...p, skill, count: 1, loss: 0, fleet: [], preset: false,
+    area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority,
+  };
+}
 const rect = (r) =>
   Array.isArray(r) &&
   r.length === 4 &&
   r.every((v) => finite(v, -FIELD, FIELD)) &&
   r[2] - r[0] >= 30 &&
   r[3] - r[1] >= 30;
-export function validate(p) {
+export function validate(p, model, site) {
   if (
     !p ||
     ["id", "site", "weather"].some((k) => typeof p[k] !== "string") ||
@@ -224,16 +233,26 @@ export function validate(p) {
         p.fleet.some((id) => !profileTypes.includes(id))))
   )
     throw Error("Check the individual aircraft selections.");
+  if (p.preset && (p.skill !== "survey" || m.ship))
+    throw Error("Only land surveys can use an aircraft preset.");
   if ((p.skill !== "survey" || m.ship || m.rescue) && p.count !== 1)
     throw Error("Use a single aircraft for a skill, rescue or ship exercise.");
   if ((m.ship && p.grid) || (p.loss && p.count < 2))
     throw Error("Review fleet size, loss exercise and surface selection.");
   if ((p.area[3] - p.area[1]) / p.spacing >= 48) throw Error("Increase lane spacing to stay within 48 lanes.");
+  if (site?.gridReach && p.area.some((v) => Math.abs(v) > site.gridReach - 400))
+    throw Error("Keep the survey at least 400 m inside the selected field map.");
+  if (site && p.marks.some(([n, e]) => !Number.isFinite(site.ground(n, e))))
+    throw Error("Keep all markers inside the selected field map.");
+  // Links are parsed before their model is resolved. At that point only reject plans
+  // that exceed the time limit even at the fastest supported speed for the airframe.
+  const fastest = proxy[p.profile] === "multirotor" ? 70 : 300;
+  if (estimate(p, model ?? { cruise_ms: fastest }).seconds > MAX_SECONDS)
+    throw Error("Estimated flight exceeds two hours. Reduce the area or altitude, or increase lane spacing.");
   return p;
 }
 export function estimate(p, model) {
-  const m = missions[p.id],
-    [s, w, n, e] = p.area;
+  const [s, w, n, e] = p.area;
   const lanes = Math.floor((e - w) / p.spacing + 1e-9) + 1;
   const speed = (p.preset && model?.cruise_ms) || 10;
   // Up and down: in hover at 3 m/s up and 1.5 m/s down; a wing cruising above 500 m hovers only to
@@ -255,7 +274,10 @@ export function estimate(p, model) {
   };
 }
 export function elevations(p, site) {
-  const step = Math.ceil(Math.min(FIELD + 300, Math.max(200, ...p.area.map(Math.abs)) * 1.2) / 32);
+  const reach = Math.max(200, ...p.area.map(Math.abs));
+  const maxReach = Math.min(16000, site.gridReach ?? 16000);
+  if (reach > maxReach) throw Error("Survey extends beyond the terrain grid.");
+  const step = Math.ceil(Math.min(maxReach, reach * 1.2) / 32);
   const grid = [];
   for (let j = -32; j <= 32; j++)
     for (let i = -32; i <= 32; i++) {
@@ -266,9 +288,10 @@ export function elevations(p, site) {
   return { step, grid };
 }
 export function config(p, presets, models, site) {
-  validate(p);
-  const m = missions[p.id],
-    model = p.preset ? models.find((a) => a.id === p.profile) : null;
+  const model = p?.preset ? models.find((a) => a.id === p.profile) : null;
+  validate(p, model, site);
+  if (p.preset && !model) throw Error("Aircraft preset unavailable.");
+  const m = missions[p.id];
   const base = presets[m.source].text,
     a = params(base),
     own = params(model?.lines.join("\n") || "");
@@ -293,7 +316,7 @@ export function config(p, presets, models, site) {
       Number(own.fence_radius || 0)
     ),
     duration: Math.min(
-      7200,
+      MAX_SECONDS,
       Math.max(
         Number(a.duration || 900),
         Number(own.duration || 0),
@@ -358,7 +381,7 @@ export function replaySpec(data) {
         finite(n, -24000, 24000) &&
         finite(e, -24000, 24000) &&
         finite(r, 15, 30000));
-    if (!inside(frame, last, 14400) || !ok) throw Error("Unsupported instructor action.");
+    if (!inside(frame, last, 2 * MAX_SECONDS) || !ok) throw Error("Unsupported instructor action.");
     last = frame;
   }
   if (
@@ -368,14 +391,14 @@ export function replaySpec(data) {
       (m) =>
         !m ||
         !inside(m.selected, 0, plan.count - 1) ||
-        !finite(m.t, 0, 7200) ||
+        !finite(m.t, 0, MAX_SECONDS) ||
         typeof m.label !== "string" ||
         m.label.length > 120
     )
   )
     throw Error("Invalid bookmarks.");
   const t = data.t ?? 0;
-  if (!finite(t, 0, 7200)) throw Error("Invalid recording time.");
+  if (!finite(t, 0, MAX_SECONDS)) throw Error("Invalid recording time.");
   return {
     plan,
     commands,

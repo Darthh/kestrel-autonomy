@@ -1,11 +1,10 @@
 {
-  "note": "Illustrative curves for the optional V-BAT, Ghost-X and Bolt presets use the low end of the listed duration at nominal cruise. Other profiles use generic simulation dynamics and energy.",
+  "note": "Survey presets use illustrative energy curves. Mixed fleets, ship exercises and other skills use the scenario defaults.",
   "models": [
     {
       "id": "vbat",
       "name": "V-BAT",
       "maker": "Shield AI",
-      "energy": "Fuel",
       "summary": "Shield AI’s V-BAT takes off and lands standing on its tail, then flies on its wing at about 100 km/h for more than 12 hours. Martin UAV first developed it, and Shield AI bought the company in 2021; the U.S. Coast Guard, Navy and Army and several allies fly it. It needs only a space about the size of a parking spot to launch and land.",
       "published": {
         "endurance_h": 12,
@@ -74,7 +73,6 @@
       "id": "ghostx",
       "name": "Ghost-X",
       "maker": "Anduril",
-      "energy": "Battery",
       "summary": "Anduril’s Ghost-X is a backpackable helicopter drone that hovers and cruises on a single rotor for 75 to 90 minutes. It grew out of the Ghost 4 that Anduril launched in 2020, and the U.S. Army and Ukraine use it for reconnaissance. Soldiers can swap its sensor and battery modules in the field without tools.",
       "published": {
         "endurance_min": [
@@ -111,7 +109,6 @@
       "id": "bolt",
       "name": "Bolt",
       "maker": "Anduril",
-      "energy": "Battery",
       "summary": "Anduril’s Bolt is a man-portable quadcopter that a soldier can unpack and launch in minutes, flying for 40 to 45 minutes over about 20 km. Introduced in 2024, it can autonomously follow a target that its operator taps on a screen.",
       "published": {
         "endurance_min": [

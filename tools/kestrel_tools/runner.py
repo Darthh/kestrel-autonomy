@@ -19,6 +19,21 @@ SCENARIO_DIR = ROOT / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
 
 
+class InvalidScenario(RuntimeError):
+    """The simulator rejected the scenario before starting a run."""
+
+
+def _execute(cmd: list[str], scenario: str, seed: int) -> None:
+    label = f"{Path(cmd[0]).stem} failed for {scenario} seed {seed}"
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=180)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{label}: timed out after {exc.timeout} s") from exc
+    if proc.returncode:
+        error = InvalidScenario if proc.returncode == 2 else RuntimeError
+        raise error(f"{label} (exit {proc.returncode}): {proc.stderr.strip()}")
+
+
 def find_sim(binary: str = "kestrel_sim") -> Path:
     """A simulator binary: $KESTREL_SIM's folder, else build/. kestrel_swarm sits beside kestrel_sim."""
     folders = [Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []
@@ -111,9 +126,7 @@ def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = (
         source = value.strip() if key.strip() == "map_source" else source
     if source.startswith("atlas:"):
         atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"kestrel_sim failed for {scenario} seed {seed}: {proc.stderr.strip()}")
+    _execute(cmd, scenario, seed)
     result = load_run(out, scenario)
     for override in overrides:
         key, _, value = override.partition("=")
@@ -127,16 +140,15 @@ def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ..
     cmd = [str(find_sim("kestrel_swarm")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
     for override in overrides:
         cmd += ["--set", override]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"kestrel_swarm failed for {scenario} seed {seed}: {proc.stderr.strip()}")
+    _execute(cmd, scenario, seed)
     data = json.loads((out / "swarm.json").read_text(encoding="utf-8"))
     data.update(config=scenario_config(scenario), seed=seed)
     return data
 
 
-def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None) -> list[Run]:
+def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None,
+             overrides: tuple[str, ...] = ()) -> list[Run]:
     """Every scenario x seed, in parallel (each run is its own process)."""
     jobs = [(name, seed) for name in scenarios for seed in seeds]
     with ThreadPoolExecutor(max_workers=workers or os.cpu_count()) as pool:
-        return list(pool.map(lambda job: run(job[0], job[1], out_root), jobs))
+        return list(pool.map(lambda job: run(job[0], job[1], out_root, overrides), jobs))

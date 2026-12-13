@@ -2,8 +2,8 @@
 //
 //   kestrel_sim scenarios/link_loss.cfg --seed 7 --out runs/link_loss/7 --set link_timeout=5
 
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/json.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/simulation.hpp"
 
@@ -22,15 +23,6 @@ namespace {
 
 constexpr const char* kUsage =
     "usage: kestrel_sim <scenario.cfg> [--seed N] [--out DIR] [--set key=value]...\n";
-
-std::string jsonString(const std::string& s) {
-  std::string out = "\"";
-  for (const char c : s) {
-    if (c == '"' || c == '\\') out += '\\';
-    if (static_cast<unsigned char>(c) >= 0x20) out += c;
-  }
-  return out + "\"";
-}
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -48,6 +40,7 @@ std::ofstream openOut(const fs::path& path) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  bool validating = true;
   try {
     std::string scenario_path;
     fs::path out_dir = ".";
@@ -85,6 +78,7 @@ int main(int argc, char** argv) {
     const Scenario scenario = Scenario::fromConfig(config);
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 
+    validating = false;
     fs::create_directories(out_dir);
     std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
     const RunResult result = runScenario(scenario, seed, &telemetry);
@@ -102,7 +96,10 @@ int main(int argc, char** argv) {
             << ",\n  \"no_fly_zones\": [";
     for (std::size_t i = 0; i < scenario.no_fly_zones.size(); ++i) {
       const Zone& z = scenario.no_fly_zones[i];
-      summary << (i ? ", " : "") << "[" << z.center.x() << ", " << z.center.y() << ", " << z.radius << ", " << z.active_from << "]";
+      summary << (i ? ", " : "") << "[" << z.center.x() << ", " << z.center.y() << ", " << z.radius << ", " << z.active_from << ", ";
+      if (std::isfinite(z.active_until)) summary << z.active_until;
+      else summary << "null";
+      summary << "]";
     }
     summary << "],\n  \"sar_targets\": [";
     for (std::size_t i = 0; i < result.sar_targets.size(); ++i) {
@@ -133,6 +130,6 @@ int main(int argc, char** argv) {
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "kestrel_sim: " << e.what() << "\n";
-    return 2;
+    return validating ? 2 : 1;  // distinguish bad input from a simulator failure
   }
 }

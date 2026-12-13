@@ -12,7 +12,7 @@ from kestrel_tools.runner import find_sim
 @pytest.fixture(scope="module")
 def feed(tmp_path_factory):
     out = tmp_path_factory.mktemp("hil")
-    subprocess.run([str(find_sim("kestrel_hil_feed")), "--out", str(out), "--seconds", "40"], check=True, capture_output=True)
+    subprocess.run([str(find_sim("kestrel_hil_feed")), "--out", str(out), "--seconds", "40"], check=True, capture_output=True, timeout=180)
     return out
 
 

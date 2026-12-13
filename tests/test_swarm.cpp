@@ -128,7 +128,7 @@ TEST(SwarmWorld, EachAirframeBidsAtItsOwnSpeedAndWingsFlyAboveRotors) {
   };
   EXPECT_EQ(owner("airframes=multirotor multirotor multirotor"), std::make_pair(2, 0.0));
   EXPECT_EQ(owner("airframes=tailsitter multirotor multirotor"), std::make_pair(0, 20.0));
-  EXPECT_EQ(owner("airframes=tailsitter vtol tailsitter").second, 0.0);  // no band without a multirotor to clear
+  EXPECT_EQ(owner("airframes=tailsitter vtol tailsitter").second, -20.0);
 }
 
 TEST(SwarmWorld, AnIdleMultirotorHoldsAsARelaySoTheFarDronesClaimsGetThrough) {

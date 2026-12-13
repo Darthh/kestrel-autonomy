@@ -4,6 +4,7 @@ Run python tools/build_survey_atlas.py DIRECTORY to cache the original public ra
 county water polygons in DIRECTORY. The dashboard build uses the checked-in derivatives.
 """
 import argparse
+import hashlib
 import io
 import json
 import math
@@ -42,6 +43,10 @@ def mercator(lon, lat):
 
 
 def cached(path, url, params=None):
+    if params:
+        # A change to the bounds, tiling, resolution or source requires a new raster.
+        request = json.dumps([url, params], sort_keys=True).encode()
+        path = path.with_name(f"{path.stem}-{hashlib.sha256(request).hexdigest()[:16]}{path.suffix}")
     if not path.exists():
         for attempt in range(6):  # the imagery service times out under load now and then
             response = requests.get(url, params=params, timeout=180)

@@ -256,8 +256,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   if (c.has("elevation_grid")) {
     s.elevation_grid = c.numbers("elevation_grid");
     s.elevation_step = c.number("elevation_step", 0.0);
-    require(s.elevation_grid.size() == 65 * 65 && s.elevation_step >= 1 && s.elevation_step <= 300,
-            "elevation_grid needs 65 x 65 samples and elevation_step in [1, 300] m");
+    require(s.elevation_grid.size() == 65 * 65 && s.elevation_step >= 1 && s.elevation_step <= 500,
+            "elevation_grid needs 65 x 65 samples and elevation_step in [1, 500] m");
     for (const double h : s.elevation_grid) require(std::abs(h) <= 5000, "invalid grid height");
     require(s.elevation_grid[32 * 65 + 32] == 0.0, "centre elevation must be relative to base");
   }

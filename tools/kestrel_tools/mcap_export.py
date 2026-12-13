@@ -141,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-o", "--out", type=Path)
     args = parser.parse_args(argv)
     if args.scenario:
-        run = runner.run(args.scenario, args.seed, Path(tempfile.mkdtemp()))
+        with tempfile.TemporaryDirectory(prefix="kestrel-mcap-") as tmp:
+            run = runner.run(args.scenario, args.seed, Path(tmp))
     elif args.run_dir:
         run = runner.load_run(args.run_dir, json.loads((args.run_dir / "summary.json").read_text())["scenario"])
     else:

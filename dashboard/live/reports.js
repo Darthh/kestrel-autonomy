@@ -1,5 +1,5 @@
 import { callsign, clock, colors, distance } from "./geography.mjs";
-import { missions, sites, weather, estimate } from "./missions.mjs";
+import { missions, sites, weather } from "./missions.mjs";
 import { summary } from "./recorder.mjs";
 import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.js";
 
@@ -60,7 +60,7 @@ export function workload(rec, k, id, c) {
         "</details>"
       : "") +
     stats([
-      ["Est. time left", f.finished ? "Complete" : elapsed(Math.max(0, estimate(rec.plan).seconds - f.t))],
+      ["Est. time left", f.finished ? "Complete" : elapsed(Math.max(0, rec.scheduled - f.t))],
     ]) +
     "<h3>Observation footprint</h3>" +
     coverage(c) +
@@ -126,15 +126,10 @@ function advice(s, c, p) {
   if (s.total && s.done < s.total)
     notes.push(s.total - s.done + " lanes remain. Check the final assignments against early returns.");
   if (s.reassignments) {
-    const t = s.events.find((e) => e.kind === "agent_failed").t;
-    const dt = s.events.find((e) => e.kind === "handoff").t - t;
-    notes.push(
-      "The team reassigned " +
-        s.reassignments +
-        " lanes. The first transfer took " +
-        dt.toFixed(1) +
-        " s after the failure. Compare with an uninterrupted run in Studio."
-    );
+    const handoff = s.events.find((e) => e.kind === "handoff");
+    const loss = s.events.find((e) => ["agent_failed", "shot_down", "crashed"].includes(e.kind) && e.t <= handoff.t);
+    const timing = loss ? " The first transfer took " + (handoff.t - loss.t).toFixed(1) + " s after the loss." : "";
+    notes.push("The team reassigned " + s.reassignments + (s.reassignments === 1 ? " lane." : " lanes.") + timing);
   }
   if (c.pct < 95 && s.done === s.total && s.total)
     notes.push(
@@ -290,7 +285,7 @@ export function reportView(rec, k, c, marks, decisions, photos, ack, experiment)
     stats([
       ["Alerts acknowledged", s.events.filter((e) => ack.has(e.key)).length],
       ["Instructor changes", s.events.filter((e) => e.kind === "instructor").length],
-      ["Scheduled / elapsed", clock(estimate(p).seconds) + " / " + clock(s.time)],
+      ["Scheduled / elapsed", clock(rec.scheduled) + " / " + clock(s.time)],
     ]) +
     (experiment
       ? "<p>Latest Studio comparison · " +

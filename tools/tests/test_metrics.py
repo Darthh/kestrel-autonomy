@@ -62,3 +62,60 @@ def test_swarm_metric_without_samples_fails_instead_of_crashing(monkeypatch):
     checks = rules.evaluate_swarm({"scenario": "s", "config": {"expect_custody_min": "0.8"}})
     assert len(checks) == 1 and not checks[0].passed
     assert "FAIL" in str(checks[0])
+
+
+@pytest.mark.parametrize("rule,trigger,alarm", [
+    ("imu_fault_within", "gyro_stuck", "imu_fault"),
+    ("spoof_detected_within", "gps_spoofs", "gps_spoof_detected"),
+    ("rth_after_link_loss_max", "link_lost", "rth"),
+    ("rth_after_vo_loss_max", "vo_lost", "rth"),
+])
+def test_early_alarm_fails_the_timing_rule(rule, trigger, alarm):
+    run = make_run(**{"expect_" + rule: "0.6", trigger: "5-10"})
+    run.events = [{"kind": alarm, "t": 4.9, "detail": ""}, {"kind": trigger, "t": 5.0}]
+    assert not rules.evaluate(run)[0].passed
+    run.events[0]["t"] = 5.0
+    assert rules.evaluate(run)[0].passed
+
+
+def test_fence_is_relative_to_home_and_zones_expire_at_the_end():
+    run = make_run(home="0 600", expect_fence_respected="yes", expect_nfz_respected="true")
+    run.telemetry["py"][:] = 600
+    run.telemetry["py"][50:] = 700
+    run.summary["no_fly_zones"] = [[0, 700, 10, 0, 5]]
+    m = metrics.compute(run)
+    assert m["max_range"] == 100 and m["nfz_clearance"] == 90
+    assert all(c.passed for c in rules.evaluate(run, m))
+    for legacy in ([0, 700, 10, 0], [0, 700, 10, 0, None]):
+        run.summary["no_fly_zones"] = [legacy]
+        assert metrics.compute(run)["nfz_clearance"] == -10
+
+
+@pytest.mark.parametrize("value", ["no", "false", "0"])
+def test_boolean_limits_can_expect_a_negative_result(value):
+    run = make_run(expect_fence_respected=value, expect_landed_on_deck=value,
+                   expect_nfz_respected=value, expect_landing_within_3sigma=value)
+    checks = rules.evaluate(run, {"max_range": 20, "fence_radius": 10, "on_deck": False,
+                                   "nfz_clearance": -1, "landing_sigma": 1, "landing_error": 4})
+    assert all(c.passed and c.margin >= 0 for c in checks)
+    run.config = {"expect_fence_respected": "typo"}
+    with pytest.raises(ValueError):
+        rules.evaluate(run)
+
+
+def test_dashboard_reports_the_failing_seed_and_its_actual_limit():
+    from kestrel_tools import dashboard
+
+    a, b = [make_run(expect_outcome="completed", expect_imu_fault_within="1",
+                     expect_landing_within_3sigma="yes", gyro_stuck="2-5") for _ in range(2)]
+    a.events = [{"kind": "imu_fault", "t": 2.1}]
+    b.seed = 2
+    b.summary["outcome"] = "timeout"
+    a.telemetry["pxx"][:] = 100
+    a.telemetry["px"][-1] = 8.0
+    b.telemetry["px"][-1] = 6.0
+    data = dashboard.build(iter([a, b]), seeds=2, traces=0, seconds=0)
+    checks = data["scenarios"][0]["checks"]
+    assert [row["worst"] for row in checks] == ["timeout", None, 6]
+    assert checks[-1]["limit"] == "<= 4.2"
+    assert data["overview"]["runs_passed"] == 1

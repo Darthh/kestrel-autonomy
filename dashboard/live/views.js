@@ -159,9 +159,9 @@ export function form(p, models) {
     "</div></form>"
   );
 }
-export function preview(p, model) {
+export function preview(p, model, site) {
   try {
-    validate(p);
+    validate(p, model, site);
     const e = estimate(p, model);
     return (
       '<div class="triple">' +
@@ -174,7 +174,7 @@ export function preview(p, model) {
     return '<p class="danger">' + esc(e.message) + "</p>";
   }
 }
-// Published cruise is display metadata. Plan estimates use the generic simulator.
+// Estimates use the simulated cruise speed in the selected survey preset.
 export function aircraftReference(model) {
   const spec = model?.published;
   if (!Number.isFinite(spec?.cruise_mach)) return "";
@@ -194,18 +194,19 @@ export function aircraftReference(model) {
   );
 }
 export function checklist(p, model, site) {
-  validate(p);
+  validate(p, model, site);
   const est = estimate(p, model),
     m = missions[p.id],
     brief = [];
   const [s, w, n, e] = p.area;
   const grid = p.grid ? elevations(p, site) : null;
   if (grid && Math.max(...grid.grid) > p.alt)
-    brief.push("Terrain exceeds the plan altitude in the sampled region. This can produce an early touchdown.");
+    brief.push("Terrain rises above the planned altitude. Surface contact during flight ends the run as a crash.");
   if (est.lanes > 1 && p.spacing > est.swath)
     brief.push("Lane spacing exceeds the nominal camera footprint. Expect gaps.");
   if (p.loss) brief.push("KST-02 will stop reporting at " + clock(p.loss) + ".");
-  if (p.fleet.length) brief.push("Different airframes share one survey altitude and a common energy budget.");
+  if (p.count > 1 && Array.from({ length: p.count }, (_, i) => proxy[p.fleet[i] || p.profile]).some((a) => a !== "multirotor"))
+    brief.push("Each wing has a separate survey height. Pad 1 adds 20 m, pad 2 adds 40 m, and so on.");
   if (p.priority) brief.push("The priority box is scored separately and does not change the lane auction.");
   const goal =
     p.skill === "survey"

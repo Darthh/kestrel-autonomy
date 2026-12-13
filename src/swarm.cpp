@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "kestrel/json.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/simulation.hpp"
@@ -31,7 +32,6 @@ constexpr double kTrackAccel = 0.5;          // m/s^2, manoeuvre noise of the gr
 constexpr double kCameraPeriod = 0.2;        // s between camera frames when tracking
 constexpr double kHomeMargin = 45.0;         // s of slack when a tracker works out when to head home
 constexpr double kStaleAfter = 3.0;          // s without a detection before a tracker starts searching
-constexpr double kCustodyRadius = 20.0;      // m, a track this close to its vehicle "has custody"
 constexpr double kLatencyJitter = 0.25;      // each message's delay is the latency +- this share of it
 constexpr double kBudgetBeaconPeriod = 0.5;  // s between beacons when bandwidth is limited
 constexpr double kDeadReckonGrowth = 1.0;    // m/s: how fast an old beacon's position uncertainty grows
@@ -40,18 +40,19 @@ constexpr double kRelayGiveUp = 90.0;        // s of silence after which a relay
 constexpr double kMissileFlight = 6.0;       // s from an air-defense launch to impact
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
-constexpr double kWingBand = 20.0;           // m: in a mixed fleet, wings survey this much above the multirotors
 
 // Speed a vehicle flies its lanes at: a VTOL or tail-sitter flies them on the wing.
 double laneSpeed(const Scenario& s) { return s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed; }
 
-// Vehicle i's own scenario: its airframe and launch pad. In a mixed fleet the wings survey in a
-// band of their own above the multirotors: a wing in cruise does not avoid, and one turning at
-// a lane end can outpace a multirotor's avoidance, which predicts straight lines.
+// Each wing needs its own survey height, even in an all-wing fleet. Rotors share the
+// nominal height and use horizontal avoidance. Keep solo flights at the requested height.
 Scenario agentScenario(const Scenario& s, int i) {
   Scenario si = s;
   if (!s.airframes.empty()) si.airframe = s.airframes.at(static_cast<std::size_t>(i));
-  if (si.airframe != "multirotor" && std::count(s.airframes.begin(), s.airframes.end(), "multirotor") > 0) si.altitude += kWingBand;
+  if (s.agents > 1 && si.airframe != "multirotor") {
+    si.wing_band = Scenario::kWingBand * (i + 1);
+    si.altitude += si.wing_band;
+  }
   si.home = {0.0, (i - 0.5 * (s.agents - 1)) * kPadSpacing};
   return si;
 }
@@ -60,15 +61,6 @@ Scenario agentScenario(const Scenario& s, int i) {
 std::pair<Vec2, Vec2> entryExit(const Lane& lane, const Vec2& from) {
   const Vec2 a = lane.a.head<2>(), b = lane.b.head<2>();
   return (a - from).norm() <= (b - from).norm() ? std::make_pair(a, b) : std::make_pair(b, a);
-}
-
-std::string quoted(const std::string& s) {
-  std::string out = "\"";
-  for (const char c : s) {
-    if (c == '"' || c == '\\') out += '\\';
-    if (static_cast<unsigned char>(c) >= 0x20) out += c;
-  }
-  return out + "\"";
 }
 
 }  // namespace
@@ -340,7 +332,7 @@ struct SwarmWorld::Impl {
         const double angle = s.cruise_speed * (since - kStaleAfter) / std::max(r, footprint);
         goal += r * Vec2(std::cos(angle), std::sin(angle));
       }
-      agents[i]->mission().setWaypoints({Vec3(goal.x(), goal.y(), -s.altitude)}, {1});
+      agents[i]->mission().setWaypoints({Vec3(goal.x(), goal.y(), -agents[i]->scenario().altitude)}, {1});
     }
   }
 
@@ -395,7 +387,7 @@ struct SwarmWorld::Impl {
       items.push_back({kept, 0, true});
       at = wps.back().head<2>();
     }
-    const double z = -agents[i]->scenario().altitude;  // its own band in a mixed fleet
+    const double z = -agents[i]->scenario().altitude;  // its own survey band
     for (const int lane : cbba[i].path()) {
       if (lane == kept) continue;
       const Lane& l = lanes[static_cast<std::size_t>(lane)];
@@ -644,7 +636,7 @@ struct SwarmWorld::Impl {
         relay_arrived[r] = -1.0;
       }
       if (relay_arrived[r] < 0.0 && (position(r) - hold).norm() < kRelayArrive) relay_arrived[r] = t;
-      agents[r]->mission().setWaypoints({Vec3(hold.x(), hold.y(), -s.altitude)}, {1});
+      agents[r]->mission().setWaypoints({Vec3(hold.x(), hold.y(), -agents[r]->scenario().altitude)}, {1});
     }
   }
 
@@ -658,7 +650,7 @@ struct SwarmWorld::Impl {
     ++k;
     bool any = false;
     for (std::size_t i = 0; i < un; ++i) {
-      if (alive[i] && t >= fail_at[i]) {
+      if (running(i) && t >= fail_at[i]) {
         alive[i] = 0;
         events.push_back({t, static_cast<int>(i), "agent_failed", "stops flying and broadcasting"});
       }
@@ -896,7 +888,7 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   const Impl& w = *im_;
   const SwarmResult r0 = result();
   o << std::fixed << std::setprecision(2);
-  o << "{\n  \"scenario\": " << quoted(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
+  o << "{\n  \"scenario\": " << jsonString(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
     << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {
     o << (j ? ", " : "") << "[" << w.lanes[j].a.x() << ", " << w.lanes[j].a.y() << ", " << w.lanes[j].b.x() << ", " << w.lanes[j].b.y() << "]";
@@ -909,8 +901,9 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   for (std::size_t i = 0; i < w.un; ++i) {
     const RunResult r = w.agents[i]->result();
     o << (i ? ",\n    " : "\n    ") << "{\"id\": " << i << ", \"failed_at\": ";
-    if (std::isfinite(w.fail_at[i]) && w.fail_at[i] <= w.t) o << w.fail_at[i]; else o << "null";
-    o << ", \"outcome\": " << quoted(w.alive[i] ? r.outcome : w.shot_down[i] ? "shot_down" : "failed") << ", \"end_time\": " << r.end_time
+    if (!w.alive[i] || r.outcome == "crashed") o << r.end_time;
+    else o << "null";
+    o << ", \"outcome\": " << jsonString(w.alive[i] ? r.outcome : w.shot_down[i] ? "shot_down" : "failed") << ", \"end_time\": " << r.end_time
       << ", \"battery\": " << w.agents[i]->battery() << ", \"range_fusions\": " << w.fusions[i]
       << ", \"max_error\": " << w.max_error[i] << ", \"messages_sent\": " << w.sent[i]
       << ", \"messages_shed\": " << w.shed[i] << ", \"track\": [";
@@ -920,8 +913,8 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     }
     o << "], \"events\": [";
     for (std::size_t q = 0; q < r.events.size(); ++q) {
-      o << (q ? ", " : "") << "{\"t\": " << r.events[q].t << ", \"kind\": " << quoted(r.events[q].kind)
-        << ", \"detail\": " << quoted(r.events[q].detail) << "}";
+      o << (q ? ", " : "") << "{\"t\": " << r.events[q].t << ", \"kind\": " << jsonString(r.events[q].kind)
+        << ", \"detail\": " << jsonString(r.events[q].detail) << "}";
     }
     o << "]}";
   }
@@ -932,7 +925,7 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     for (std::size_t r = 0; r < b.size(); ++r) o << (r ? ", " : "") << b[r];
     o << "]]";
   }
-  o << "],\n  \"mission_type\": " << quoted(w.s.mission_type) << ",\n  \"tracking_until\": "
+  o << "],\n  \"mission_type\": " << jsonString(w.s.mission_type) << ",\n  \"tracking_until\": "
     << (std::isfinite(w.tracking_until) ? w.tracking_until : w.t) << ",\n  \"targets\": [";
   for (std::size_t k = 0; k < w.target_log.size(); ++k) {
     o << (k ? ",\n    " : "\n    ") << "[";
@@ -945,7 +938,7 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   o << "],\n  \"events\": [";
   for (std::size_t q = 0; q < w.events.size(); ++q) {
     o << (q ? ",\n    " : "\n    ") << "{\"t\": " << w.events[q].t << ", \"agent\": " << w.events[q].agent
-      << ", \"kind\": " << quoted(w.events[q].kind) << ", \"detail\": " << quoted(w.events[q].detail) << "}";
+      << ", \"kind\": " << jsonString(w.events[q].kind) << ", \"detail\": " << jsonString(w.events[q].detail) << "}";
   }
   o << "\n  ]\n}\n";
 }
