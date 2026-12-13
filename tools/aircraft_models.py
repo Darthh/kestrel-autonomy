@@ -17,6 +17,7 @@ from mathutils import Matrix, Vector
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import fleet_models
+import exhibit_wings
 from aircraft_studio import save_studio
 from fleet_geometry import TRIM, Sculpt
 from xbat_model import FINISHES, build_xbat
@@ -34,6 +35,7 @@ palette = {
     "Ember": "843e33",
     **FINISHES,
     **TRIM,
+    **exhibit_wings.PALETTE,
 }
 
 
@@ -67,6 +69,7 @@ catalogue = {
     "rq4b": ("RQ-4B", lambda g: fleet_models.fixed(g, "rq4b")),
     "rq7b": ("RQ-7B", fleet_models.shadow),
     "mq8c": ("MQ-8C", lambda g: fleet_models.scout(g, True)),
+    **exhibit_wings.EXHIBITS,
 }
 
 
@@ -174,7 +177,8 @@ def build(name):
 def assemble():
     """Append only each model's collection to the shared scene."""
     scene = reset()
-    for i, (name, (label, _)) in enumerate(catalogue.items(), start=-1):
+    rows = math.ceil(len(catalogue) / 3)
+    for i, (name, (label, _)) in enumerate(catalogue.items()):
         path = SOURCE / (label + ".blend")
         with bpy.data.libraries.load(str(path), link=False) as (library, destination):
             if name not in library.collections:
@@ -183,8 +187,8 @@ def assemble():
         collection = destination.collections[0]
         scene.collection.children.link(collection)
         root = collection.objects[name + " master"]
-        root.location = (7.4, 0, 0) if i < 0 else ((1 - i // 3) * 3.7, (i % 3 - 1) * 5.3, 0)
-    viewport((1.85, 0, 0), 16)
+        root.location = (((rows - 1) / 2 - i // 3) * 3.8, (i % 3 - 1) * 5.3, 0)
+    viewport((0, 0, 0), max(16, rows * 3.8))
     scene["About"] = "Kestrel unarmed visual fleet. Editable visual models. +X forward, +Z up."
     bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "Kestrel-Fleet.blend"), compress=True)
 
@@ -195,9 +199,13 @@ if __name__ == "__main__":
     mode.add_argument("--only", choices=catalogue, help="Rebuild a standalone scene and GLB.")
     mode.add_argument("--xbat-only", dest="only", action="store_const", const="xbat", help=argparse.SUPPRESS)
     mode.add_argument("--assemble", action="store_true", help="Combine the existing standalone scenes.")
+    mode.add_argument("--exhibits", action="store_true", help="Only rebuild the display models and their GLBs.")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
     if options.only:
         build(options.only)
+    elif options.exhibits:
+        for model_id in exhibit_wings.EXHIBITS:
+            build(model_id)
     else:
         if not options.assemble:
             for model_id in catalogue:
