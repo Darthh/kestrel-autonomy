@@ -1,27 +1,12 @@
 "use strict";
 
 const header = document.getElementById("header");
-const notice = document.getElementById("notice");
 const menu = document.getElementById("menu");
 const navigation = document.getElementById("navigation");
 
 function scrollHeader() {
-  header.classList.toggle("solid", window.scrollY > notice.offsetHeight);
+  header.classList.toggle("solid", window.scrollY > 0);
 }
-function hideNotice() {
-  notice.hidden = true;
-  document.body.classList.add("dismissed");
-  scrollHeader();
-}
-try {
-  if (sessionStorage.getItem("kestrel-monte-carlo-notice")) hideNotice();
-} catch { /* Storage is optional. */ }
-document.getElementById("dismiss").addEventListener("click", () => {
-  hideNotice();
-  try {
-    sessionStorage.setItem("kestrel-monte-carlo-notice", "dismissed");
-  } catch { /* Keep it dismissed on this page. */ }
-});
 scrollHeader();
 window.addEventListener("scroll", scrollHeader, { passive: true });
 
@@ -48,20 +33,26 @@ header.addEventListener("focusout", (event) => {
 });
 matchMedia("(max-width: 960px)").addEventListener("change", () => setMenu(false));
 
-// Start with the still. A deliberate pause takes precedence over scroll and visibility changes.
+// Start inline on arrival. Only an explicit pause should stick when the hero comes back into view.
 const film = document.getElementById("flyover");
 const motion = document.getElementById("motion");
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-let enabled = !reduced.matches && !navigator.connection?.saveData;
-let visible = false;
+film.muted = true;
+let enabled = true;
+let visible = film.getBoundingClientRect().bottom > 0;
 function syncFilm() {
   if (enabled && visible && !document.hidden) {
     film.play().catch((error) => {
-      if (error.name !== "AbortError") enabled = false;
+      if (error.name === "NotAllowedError") {
+        document.addEventListener("click", retryPlayback);
+        document.addEventListener("keydown", retryPlayback);
+      }
     });
   } else {
     film.pause();
   }
+}
+function retryPlayback(event) {
+  if (!motion.contains(event.target)) syncFilm();
 }
 function labelMotion() {
   motion.classList.toggle("playing", !film.paused);
@@ -69,18 +60,18 @@ function labelMotion() {
 }
 film.addEventListener("play", labelMotion);
 film.addEventListener("pause", labelMotion);
+film.addEventListener("playing", () => {
+  document.removeEventListener("click", retryPlayback);
+  document.removeEventListener("keydown", retryPlayback);
+});
 film.addEventListener("error", () => { motion.hidden = true; });
 motion.hidden = !film.canPlayType("video/mp4");
 motion.addEventListener("click", () => {
   enabled = film.paused;
   syncFilm();
 });
-reduced.addEventListener("change", () => {
-  if (reduced.matches) {
-    enabled = false;
-    syncFilm();
-  }
-});
+labelMotion();
+syncFilm();
 document.addEventListener("visibilitychange", syncFilm);
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;

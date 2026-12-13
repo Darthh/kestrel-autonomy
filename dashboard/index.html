@@ -20,10 +20,10 @@
     window.addEventListener("hashchange", followRunLink);
   </script>
   <link rel="icon" href="live/assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
-  <link rel="preload" as="image" href="live/assets/home/mission-bay.webp">
+  <link rel="preload" as="image" href="live/assets/home/mission-bay.webp?v=mq9">
   <link rel="stylesheet" href="live/identity.css">
-  <link rel="stylesheet" href="home.css">
-  <script src="home.js" defer></script>
+  <link rel="stylesheet" href="home.css?v=mq9">
+  <script src="home.js?v=mq9" defer></script>
 </head>
 <body id="top">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -32,16 +32,6 @@
     </symbol>
   </svg>
   <a href="#intro" class="skip">Skip to introduction</a>
-  <aside id="notice" aria-label="Station update">
-    <div class="notice-content">
-      <span class="label">[ New ]</span>
-      <a href="live/#monte-carlo">Monte Carlo is now in Live Station <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></a>
-      <button type="button" aria-label="Dismiss announcement" id="dismiss">
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 3 14 14M3 17 17 3"/></svg>
-      </button>
-    </div>
-  </aside>
-
   <header id="header">
     <div class="wrap head-inner">
       <a class="brand" aria-label="Kestrel Autonomy home" href="#top">
@@ -64,8 +54,8 @@
   <main>
     <section id="intro" aria-labelledby="headline">
       <div class="film">
-        <video id="flyover" muted loop playsinline preload="none" poster="live/assets/home/mission-bay.webp" aria-hidden="true">
-          <source src="live/assets/home/mission-bay.mp4" type="video/mp4">
+        <video id="flyover" autoplay muted loop playsinline preload="auto" poster="live/assets/home/mission-bay.webp?v=mq9" aria-hidden="true">
+          <source src="live/assets/home/mission-bay.mp4?v=mq9" type="video/mp4">
         </video>
       </div>
       <div class="wrap intro-inner">
@@ -96,7 +86,7 @@
           <p>Plan routes and track the fleet</p>
         </a>
         <a href="live/lab.html#demo">
-          <div class="art"><img src="live/assets/home/lab.webp" loading="lazy" alt=""></div>
+          <div class="art"><img src="live/assets/home/lab.webp?v=mq9" loading="lazy" alt=""></div>
           <h3>Flight Lab <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></h3>
           <p>Simulate a sensor outage</p>
         </a>
