@@ -6,12 +6,16 @@ and finishes are illustrative. These assets only drive the visual display.
 """
 import json
 import math
+import sys
 from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from xbat_model import FINISHES, build_xbat, save_xbat
+
 OUT = ROOT / "dashboard/live/assets/aircraft"
 OUT.mkdir(exist_ok=True, parents=True)
 SOURCE = ROOT / "design"
@@ -26,6 +30,7 @@ palette = {
     "Cloud": "9da7af", "Sea": "868e95", "Dove": "c6cbd0", "Midnight": "3e4956", "Alloy": "707b83",
     "Rubber": "101922", "Saffron": "939a9c", "Ember": "843e33", "Mint": "53edc9",
     "Lens": "185579", "Glass": "213d52", "Titanium": "87959e", "White": "ffffff",
+    **FINISHES,
 }
 materials = {}
 for key, color in palette.items():
@@ -34,6 +39,9 @@ for key, color in palette.items():
     m.diffuse_color = (*rgb, 1)
     m.roughness = 0.17 if key in ("Glass", "Lens") else 0.44
     m.metallic = 0.55 if key in ("Titanium", "Slate") else 0.05
+    if key in FINISHES:
+        m.roughness = .40 if key.endswith(("Edge", "Gunmetal")) else .55
+        m.metallic = .4 if key.endswith(("Graphite", "Gunmetal", "Bevel")) else .08
     shader = m.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Base Color"].default_value = m.diffuse_color
     shader.inputs["Metallic"].default_value = m.metallic
@@ -420,6 +428,23 @@ def build(name, constructor, offset):
     root.location.y = offset
 
 
+build("xbat", lambda: build_xbat(solid, materials), 0)
+bpy.ops.object.select_all(action="DESELECT")
+for screen in bpy.data.screens:
+    for area in screen.areas:
+        if area.type == "VIEW_3D":
+            view = area.spaces.active
+            view.shading.color_type = "MATERIAL"
+            view.overlay.show_overlays = False
+            view.region_3d.view_perspective = "ORTHO"
+            view.region_3d.view_rotation = Matrix.Rotation(-math.pi/2, 4, 'Z').to_quaternion()
+            view.region_3d.view_distance = 3.7
+scene["About"] = "Kestrel X-BAT. Illustrative, unarmed exterior. +X forward, +Z up."
+save_xbat(scene, SOURCE / "X-BAT.blend")
+if "--xbat-only" in sys.argv:
+    sys.exit(0)
+bpy.data.objects["xbat master"].location.x = 7.4
+
 for i, (name,constructor) in enumerate([
     ("bolt",bolt),("vbat",vbat),("ghostx",ghost),
     ("mq9",lambda:plane("mq9")),("mq1b",lambda:plane("mq1b")),("mq8b",lambda:helicopter(False)),
@@ -431,6 +456,9 @@ bpy.ops.object.select_all(action="DESELECT")
 for screen in bpy.data.screens:
     for area in screen.areas:
         if area.type == "VIEW_3D":
-            area.spaces.active.shading.color_type = 'MATERIAL'
+            view = area.spaces.active
+            view.overlay.show_overlays = True
+            view.region_3d.view_location = (1.85, 0, 0)
+            view.region_3d.view_distance = 16
 scene["About"] = "Kestrel unarmed visual fleet. Editable visual models. +X forward, +Z up."
 bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "Kestrel-Fleet.blend"),compress=True)
