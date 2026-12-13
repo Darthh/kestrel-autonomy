@@ -35,6 +35,7 @@ import {
 import { drawCamera } from "./scene.js";
 import { studio, experiment, compare, validation, results } from "./studio.js";
 import { reportView, workload, replayView, briefDebrief } from "./reports.js";
+import { annunciation, statusBar } from "./hud.js";
 
 const $ = (id) => document.getElementById(id);
 const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
@@ -235,6 +236,10 @@ function render() {
   $("finish").disabled = busy || f.finished;
   $("insTools").disabled = busy || k < rec.frames.length - 1 || f.finished;
   if ($("insTools").disabled && !$("instructor").hidden) instructor(false);
+  const lights = annunciation(rec, k, ack);
+  $("masterWarning").dataset.lit = lights.warning > 0;
+  $("masterCaution").dataset.lit = lights.caution > 0;
+  $("vehicleBar").innerHTML = statusBar(rec, k, selected);
   if (tab === "operate") {
     $("fleet").innerHTML = fleetRows(f, selected);
     $("instruments").innerHTML = instruments(f, selected, rec, prefs.units === "imperial", map.engineering);
@@ -272,6 +277,7 @@ function changeTab(id) {
     b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")
   );
   $("operate").hidden = id !== "operate";
+  $("vehicleBar").hidden = id === "plan";
   $("workspace").hidden = id === "operate";
   $("rail").scrollTop = 0;
   each(
@@ -1480,3 +1486,15 @@ try {
   $("station-error").hidden = false;
   console.error(e);
 }
+
+// Master warning / caution: lit while alerts of that level are unacknowledged; selecting one
+// acknowledges them all, as the cockpit switch does.
+for (const id of ["masterWarning", "masterCaution"])
+  $(id).onclick = () => {
+    if (!rec) return;
+    for (const e of rec.events.slice(0, current().eventCount)) if (e.level === $(id).dataset.level) ack.add(e.key);
+    render();
+  };
+const zulu = () => ($("zulu").textContent = new Date().toISOString().slice(11, 19) + "Z");
+zulu();
+setInterval(zulu, 1000);

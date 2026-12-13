@@ -166,7 +166,7 @@ std::string LiveSession::layers() const {
     << ",\"duration\":" << num(s.duration, 1) << ",\"airframe\":" << quoted(s.airframe) << ",\"limits\":{\"nav_sigma_max\":"
     << num(s.nav_sigma_max, 2) << ",\"battery_reserve\":" << num(s.battery_reserve, 1) << ",\"battery_critical\":"
     << num(s.battery_critical, 1) << ",\"link_timeout\":" << num(s.link_timeout, 1) << ",\"avoid_radius\":" << num(s.avoid_radius, 1)
-    << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
+    << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
     << num(s.altitude, 1) << "},";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
@@ -212,7 +212,13 @@ std::string LiveSession::state() const {
       << ",\"wind\":[" << num(e.wind.x()) << "," << num(e.wind.y()) << "]"
       << ",\"accel\":[" << num(st.accel.x()) << "," << num(st.accel.y()) << "," << num(st.accel.z()) << "]"
       << ",\"gyro\":[" << num(st.gyro.x(), 5) << "," << num(st.gyro.y(), 5) << "," << num(st.gyro.z(), 5) << "]"
-      << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok
+      << ",\"goal\":";
+    if (m.guidance().mode == GuidanceMode::Idle) {
+      o << "null";
+    } else {
+      o << "[" << num(m.guidance().target.x(), 1) << "," << num(m.guidance().target.y(), 1) << "]";
+    }
+    o << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok
       << ",\"attitude\":[" << num(e.q.w(), 5) << "," << num(e.q.x(), 5) << "," << num(e.q.y(), 5) << "," << num(e.q.z(), 5) << "]";
     if (a.scenario().ship) {
       const auto d = a.deck();

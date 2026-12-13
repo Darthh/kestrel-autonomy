@@ -2,6 +2,7 @@ import { callsign, clock, colors } from "./geography.mjs";
 import { drawCamera } from "./scene.js";
 import { previewModel, models } from "./airframes.mjs";
 import { activity } from "./recorder.mjs";
+import { drawPFD } from "./hud.js";
 import { esc, stats, table, btn, options } from "./views.js";
 
 const $ = (id) => document.getElementById(id);
@@ -88,6 +89,7 @@ function inspector(rec, f, id) {
       ["Last report", last],
     ]) +
     "</div>" +
+    '<canvas id="pfd" class="pfd" width="600" height="300" role="img" aria-label="Primary flight display: attitude, ground speed, height and heading of the selected aircraft"></canvas>' +
     '<div class="spread coords"><small>' +
     pos +
     '</small><button data-act="center">Center</button></div>'
@@ -296,6 +298,9 @@ export function renderView(rec, k, id, marks, prefs, map, flagged) {
   if (map.command) {
     $("aircraftList").innerHTML = aircraftRows(f, id);
     $("detailPanel").innerHTML = inspector(rec, f, id);
+    const r = f.reports[id],
+      ground = rec.plan.grid ? rec.site.ground(r.p[0], r.p[1]) ?? rec.site.baseHeight : rec.site.baseHeight;
+    drawPFD($("pfd"), r, r.p[2] + rec.site.baseHeight - ground);
     const canvas = $("previewModel");
     if (previewModel(canvas, f.reports[id].model)) {
       canvas.hidden = false;

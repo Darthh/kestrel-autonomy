@@ -470,3 +470,109 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
   .aircraft-reference a:first-of-type{margin-left:0}
   .hangar-stage .spread{flex-wrap:wrap;gap:4px}
 }
+
+/* ==== Operator theme (night, the default) =================================================
+   Near-black surfaces, a light grotesk for titles, uppercase letter-spaced mono for labels and
+   controls, hairline borders, and corner brackets that frame a control on hover. Alert colours
+   follow 14 CFR 25.1322: red warning, amber caution, cyan advisory. */
+:root[data-theme=night]{
+  --bg:#050506;--panel:#0b0b0c;--panel-hi:#141416;--edge:#ffffff1c;--edge-hi:#ffffff38;
+  --ink:#eaeaea;--muted:#8b8b8b;--accent:#ff6a3d;--green:#7ee0b0;--air:#86d7ff;--friend:#86d7ff;
+  --bad:#ff5d4f;--caution:#ffb020;--advisory:#62d0ff;
+  --label:500 11px/1.3 var(--mono);
+}
+:root[data-theme=night] body[data-view-mode=command]{--panel:#0b0b0c;--panel-hi:#141416;--edge:#ffffff1c;--muted:#8b8b8b;--bg:#050506}
+:root[data-theme=night] body{background:var(--bg);color:var(--ink)}
+:root[data-theme=night] .masthead{background:var(--bg);border-bottom:1px solid var(--edge);height:64px;gap:clamp(14px,2vw,36px)}
+:root[data-theme=night] h1{font:400 clamp(30px,3vw,50px)/1.02 Barlow,"Segoe UI",sans-serif;letter-spacing:-.045em;color:#fff}
+:root[data-theme=night] .location{font:var(--label);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+:root[data-theme=night] .location::before{content:"["}
+:root[data-theme=night] .location::after{content:"]"}
+:root[data-theme=night] .location .icon{display:none}
+:root[data-theme=night] .kpis div{border-left-color:var(--edge)}
+:root[data-theme=night] .kpis small::before{content:"["}
+:root[data-theme=night] .kpis small::after{content:"]"}
+:root[data-theme=night] .kpis strong{font:400 22px var(--mono);color:#fff;letter-spacing:-.02em}
+:root[data-theme=night] :is(.panel,dialog,#aircraftBar,#detailPanel,.layer-menu,select,input:not([type=checkbox],[type=radio],[type=range])){border-radius:0}
+:root[data-theme=night] .panel,:root[data-theme=night] dialog{border-color:var(--edge);background:var(--panel)}
+:root[data-theme=night] .panel-head h2,:root[data-theme=night] #aircraftBar h2{font:var(--label);letter-spacing:.13em;text-transform:uppercase;color:#cfcfcf}
+:root[data-theme=night] .panel-head h2 .icon{width:13px;height:13px;color:var(--muted)}
+:root[data-theme=night] :is(nav button,.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
+:root[data-theme=night] nav{gap:4px}
+:root[data-theme=night] nav button{color:#fff;padding:11px 12px;font-size:12px}
+:root[data-theme=night] nav button[aria-current]::after{display:none}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton){background:#ffffff0d;border:1px solid #ffffff26;border-radius:0;color:var(--ink);padding:10px 14px;min-height:36px}
+:root[data-theme=night] .primary{background:#ff6a3d26;border:1px solid #ff6a3d40;border-radius:0;color:var(--ink)!important;font-weight:400;padding:10px 16px;min-height:36px}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary):not(:disabled):hover{background:var(--accent);border-color:var(--accent);color:#fff!important;filter:none}
+:root[data-theme=night] kbd{border-radius:0;border-color:#ffffff30}
+/* Four corner brackets, 6 px L-marks just outside the control. Boxed controls always show them
+   and tuck them in behind the fill on hover; text controls show them only on hover or when current. */
+:root[data-theme=night] :is(nav button,.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun){position:relative}
+:root[data-theme=night] :where(nav button,.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun)::before{
+  content:"";position:absolute;inset:-3px;pointer-events:none;--k:#eaeaea;
+  background:
+    linear-gradient(var(--k),var(--k)) 0 0/6px 1px,linear-gradient(var(--k),var(--k)) 0 0/1px 6px,
+    linear-gradient(var(--k),var(--k)) 100% 0/6px 1px,linear-gradient(var(--k),var(--k)) 100% 0/1px 6px,
+    linear-gradient(var(--k),var(--k)) 0 100%/6px 1px,linear-gradient(var(--k),var(--k)) 0 100%/1px 6px,
+    linear-gradient(var(--k),var(--k)) 100% 100%/6px 1px,linear-gradient(var(--k),var(--k)) 100% 100%/1px 6px;
+  background-repeat:no-repeat;opacity:0;transition:opacity .1s,transform .1s ease-in-out}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary)::before{opacity:.9}
+:root[data-theme=night] .primary::before{--k:#ff6a3d90}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary):not(:disabled):hover::before{transform:scale(.9);z-index:-1}
+:root[data-theme=night] :is(nav button,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover::before,
+:root[data-theme=night] :is(nav button[aria-current],.tool-row button[aria-pressed=true])::before{opacity:1}
+:root[data-theme=night] :is(nav button,.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover{color:#fff}
+:root[data-theme=night] .segmented{border-radius:0;background:#000;border-color:#ffffff26}
+:root[data-theme=night] .segmented button[aria-pressed=true]{background:#eaeaea;color:#050506}
+:root[data-theme=night] .play{border-radius:0;background:var(--accent);color:#fff!important}
+:root[data-theme=night] #timeline{accent-color:var(--accent)}
+:root[data-theme=night] :is(.map-caption,.map-credit,.map-scale,.nav-controls button,.overlay-info,.zoom-pair){border-radius:0;background:#050506d9;border-color:#ffffff26}
+:root[data-theme=night] .map-caption,:root[data-theme=night] .overlay-info{font:var(--label);letter-spacing:.09em;text-transform:uppercase}
+:root[data-theme=night] .map-caption i{background:var(--accent);border-radius:0}
+:root[data-theme=night] select,:root[data-theme=night] input:not([type=checkbox],[type=radio],[type=range]){background:#0f0f11;border-color:#ffffff26}
+:root[data-theme=night] .status-dot{background:var(--green);border-radius:0;width:6px;height:6px}
+:root[data-theme=night] #aircraftList b::before{background:var(--friend)}
+:root[data-theme=night] .danger{color:var(--bad)}
+:root[data-theme=night] small.Critical{color:var(--bad)}
+:root[data-theme=night] small.Warning{color:var(--caution)}
+:root[data-theme=night] small.Advisory{color:var(--advisory)}
+:root[data-theme=night] #ticks i{background:var(--caution)}
+:root[data-theme=night] #ticks i.Critical{background:var(--bad)}
+:root[data-theme=night] #ticks i.Advisory{background:var(--advisory)}
+
+/* Master warning / caution annunciators and the Zulu clock */
+.annunciators{display:flex;gap:8px;margin-left:auto}
+.annun{font:600 9.5px/1.1 var(--mono);letter-spacing:.1em;padding:5px 9px;border:1px solid #ffffff26;background:#0f0f11;color:#5f5f5f;min-width:84px;text-align:center}
+.annun.warning[data-lit=true]{background:#ff5d4f;border-color:#ff5d4f;color:#1a0503;animation:annun 1s steps(2,jump-none) infinite}
+.annun.caution[data-lit=true]{background:#ffb020;border-color:#ffb020;color:#1c1300;animation:annun 1s steps(2,jump-none) infinite}
+.annun[data-lit=true]:hover{filter:brightness(1.12)}
+@keyframes annun{50%{filter:brightness(.62)}}
+@media(prefers-reduced-motion:reduce){.annun[data-lit=true]{animation:none}}
+.annunciators+.connection{margin-left:12px}
+.zulu{margin-left:10px;padding-left:10px;border-left:1px solid var(--edge);color:var(--ink);letter-spacing:.06em}
+
+/* Vehicle status strip over the map */
+.vehicle-bar{display:flex;align-items:stretch;gap:0;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--edge);background:#050506}
+.vehicle-bar:empty{display:none}
+.vehicle-bar .cell{display:grid;gap:2px;padding:6px 12px;border-right:1px solid var(--edge);white-space:nowrap}
+.vehicle-bar small{font:500 9px var(--mono);letter-spacing:.12em;color:var(--muted)}
+.vehicle-bar b{font:500 12px var(--mono);letter-spacing:.04em;color:var(--ink)}
+.vehicle-bar .who{display:flex;align-items:center;gap:8px}
+.vehicle-bar .who i{width:8px;height:8px;background:var(--tone);transform:rotate(45deg)}
+.vehicle-bar .caution b{color:var(--caution)}
+.vehicle-bar .bad b{color:var(--bad)}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:11px;margin-right:4px;vertical-align:-1px}
+.bars i{width:3px;background:#ffffff26}
+.bars i:nth-child(1){height:4px}.bars i:nth-child(2){height:6px}.bars i:nth-child(3){height:9px}.bars i:nth-child(4){height:11px}
+.bars i.on{background:var(--green)}
+
+/* Cursor readout: MGRS, latitude/longitude, elevation, range and bearing from HOME */
+.cursor-readout{position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:30px;padding:4px 9px;background:#050506d9;border:1px solid #ffffff26;font:500 10px var(--mono);letter-spacing:.06em;color:var(--ink);white-space:nowrap;pointer-events:none}
+.cursor-readout:empty{display:none}
+
+/* Primary flight display in the aircraft details */
+.pfd{display:block;width:100%;height:auto;aspect-ratio:2/1;margin:8px 0 6px;border:1px solid var(--edge);background:#050506}
+@media(max-width:730px){.annunciators{display:none}.cursor-readout{display:none}}
+.leaflet-layer.dark-tiles{filter:grayscale(1) invert(1) brightness(.72) contrast(1.18)}
+:root[data-theme=night] .masthead nav{height:auto;align-items:center}
+:root[data-theme=night] .masthead nav button{height:auto}

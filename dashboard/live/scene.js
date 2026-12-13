@@ -1,5 +1,5 @@
 import { missions, weather, params } from "./missions.mjs";
-import { callsign, clock } from "./geography.mjs";
+import { callsign, clock, mgrs } from "./geography.mjs";
 import { flightModel } from "./airframes.mjs";
 
 const tau = Math.PI * 2;
@@ -264,26 +264,58 @@ export function drawCamera(canvas, feed, map, a, t) {
     for (let i = 0; i < 80; i++)
       c.fillRect((i * 373 + t * 4) % w, (i * 971 + t * 67) % h, 2, p.weather === "snow" ? 3 : 11);
   }
-  c.fillStyle = "#0b131ae6";
-  c.fillRect(0, 0, w, 42);
-  c.fillRect(0, h - 36, w, 36);
-  c.fillStyle = "#f3fcf9";
-  c.font = "500 19px IBM Plex Mono, monospace";
-  c.fillText(callsign(a.id) + "   " + feed.toUpperCase() + "   SYNTHETIC", 14, 28);
-  c.fillText(clock(t), w - 86, 28);
+  // Full-motion-video style overlay with the fields MISB ST 0601 metadata carries: sensor mode,
+  // sensor position and frame centre (MGRS), height, slant range, field of view, UTC time.
   const hdg = ((Math.atan2(a.v[1], a.v[0]) * 180) / Math.PI + 360) % 360;
+  const site = map.site,
+    ground = p.grid ? site.ground(n, e) ?? site.baseHeight : site.baseHeight;
+  const agl = alt + site.baseHeight - ground,
+    grid = mgrs(...site.latLng(n, e), 4),
+    nadir = feed === "rgb" || feed === "thermal";
+  const three = (d) => String(Math.round(d) % 360).padStart(3, "0");
+  c.fillStyle = "#000000b8";
+  c.fillRect(0, 0, w, 40);
+  c.fillRect(0, h - 58, w, 58);
+  c.font = '500 17px "IBM Plex Mono", monospace';
+  c.fillStyle = "#eaeaea";
   c.fillText(
-    Math.round(alt) +
-      " m REL    " +
-      (Math.round(hdg) % 360) +
-      "°    " +
-      weather[p.weather][0] +
-      "    Visibility " +
-      Math.round(visibility * 100) +
-      "%",
+    callsign(a.id) + "   " + (thermal ? "IR WHT" : nadir ? "EO" : feed.toUpperCase()) + (nadir ? "   NADIR" : "") + "   SYNTHETIC",
     14,
-    h - 11
+    27
   );
+  c.textAlign = "right";
+  c.fillText(new Date().toISOString().slice(11, 19) + "Z   T+" + clock(t), w - 14, 27);
+  c.textAlign = "start";
+  c.font = '500 14px "IBM Plex Mono", monospace';
+  c.fillText("SENSOR " + grid + "   ALT " + Math.round(agl) + " M AGL   HDG " + three(hdg), 14, h - 34);
+  c.fillText(
+    nadir
+      ? "FRAME CTR " + grid + "   SLANT " + Math.round(agl) + " M   FOV 111° × 80°"
+      : weather[p.weather][0].toUpperCase() + "   VIS " + Math.round(visibility * 100) + "%",
+    14,
+    h - 13
+  );
+  if (nadir) {
+    c.textAlign = "right";
+    c.fillText(weather[p.weather][0].toUpperCase() + "   VIS " + Math.round(visibility * 100) + "%", w - 14, h - 13);
+    c.textAlign = "start";
+    // Reticle: open crosshair and a bracketed centre box.
+    c.strokeStyle = "#eaeaeae0";
+    c.lineWidth = 2;
+    const cx = w / 2,
+      cy = h / 2;
+    c.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      c.moveTo(cx + dx * 14, cy + dy * 14);
+      c.lineTo(cx + dx * 48, cy + dy * 48);
+    }
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      c.moveTo(cx + sx * 84, cy + sy * 62);
+      c.lineTo(cx + sx * 84, cy + sy * 78);
+      c.lineTo(cx + sx * 68, cy + sy * 78);
+    }
+    c.stroke();
+  }
   c.restore();
 }
 
