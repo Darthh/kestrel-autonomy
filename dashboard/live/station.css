@@ -551,3 +551,6 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 /* Primary flight display in the aircraft details */
 .pfd{display:block;width:100%;height:auto;aspect-ratio:2/1;margin:8px 0 6px;border:1px solid var(--edge);background:#050506}
 @media(max-width:730px){.annunciators{display:none}.cursor-readout{display:none}}
+.leaflet-layer.dark-tiles{filter:grayscale(1) invert(1) brightness(.72) contrast(1.18)}
+:root[data-theme=night] .masthead nav{height:auto;align-items:center}
+:root[data-theme=night] .masthead nav button{height:auto}

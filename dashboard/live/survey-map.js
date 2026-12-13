@@ -12,12 +12,13 @@ const attribution = {
   water:
     '<a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html">U.S. Census TIGER/Line</a>',
   street: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
-  dark: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://carto.com/attributions">© CARTO</a>',
+  dark: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
 };
-// Online basemaps; the atlas imagery and relief work offline.
+// Online basemaps; the atlas imagery and relief work offline. "Dark streets" is the same
+// OpenStreetMap tiles inverted to grey (station.css .dark-tiles), the look of a C2 basemap.
 const TILES = {
   street: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-  dark: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+  dark: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
 };
 const TACTICAL = {
   gps_jammers: "EW · GPS JAM",
@@ -54,7 +55,9 @@ export class SurveyMap {
     this.overlay = $("flight-overlay");
     this.ctx = this.overlay.getContext("2d");
     this.canvas = $("terrain");
-    this.mode = "aerial";
+    // ?basemap=aerial|topo|street|dark picks the starting basemap (for shared views).
+    const wanted = new URLSearchParams(location.search).get("basemap");
+    this.mode = ["aerial", "topo", "street", "dark"].includes(wanted) ? wanted : "aerial";
     this.in3D = false;
     this.flags = Object.fromEntries(
       [...document.querySelectorAll("[data-layer]")].map((box) => [box.dataset.layer, box.checked])
@@ -185,7 +188,7 @@ export class SurveyMap {
       this.map.setMaxBounds(null);
       this.map.setMinZoom(2);
       if (!this.tiles[mode]) {
-        this.tiles[mode] = L.tileLayer(TILES[mode], { maxZoom: 19, subdomains: "abcd" });
+        this.tiles[mode] = L.tileLayer(TILES[mode], { maxZoom: 19, className: mode + "-tiles" });
         this.tiles[mode].on("tileerror", () => {
           if (this.mode !== mode) return;
           this.setMode("aerial");
