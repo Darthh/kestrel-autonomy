@@ -16,6 +16,8 @@ sleep 15
 # SIH's airframe enables external-vision fusion by default; keep EKF2 off Kestrel until the
 # check has compared the two estimates, so a settling bridge cannot fail PX4's preflight checks.
 "$BUILD/bin/px4-param" set EKF2_EV_CTRL 0
+# The check denies GPS mid-flight, and SITL keeps parameters between runs: start with GPS.
+"$BUILD/bin/px4-param" set SIM_GPS_USED 10
 source "$INSTALL/setup.bash"
 ros2 run kestrel_ros px4_bridge_node > "$LOGS/bridge.log" 2>&1 &
 BRIDGE=$!

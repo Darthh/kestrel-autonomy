@@ -3,7 +3,9 @@
 // while GPS is jammed and Kestrel is navigating on visual odometry).
 //
 // Subscribes (uXRCE-DDS, best effort): /fmu/out/sensor_combined, /fmu/out/vehicle_gps_position,
-//                                      /fmu/out/vehicle_attitude (initial alignment only)
+//                                      /fmu/out/vehicle_attitude (initial alignment only),
+//                                      /fmu/out/vehicle_{local_position,attitude}_groundtruth
+//                                      (simulator only: stand-in camera and compass)
 // Publishes:                           /fmu/in/vehicle_visual_odometry
 // Built only when px4_msgs is in the workspace; fields follow px4_msgs for PX4 v1.15+.
 #include <algorithm>
@@ -14,10 +16,13 @@
 #include <px4_msgs/msg/sensor_combined.hpp>
 #include <px4_msgs/msg/vehicle_attitude.hpp>
 #include <px4_msgs/msg/sensor_gps.hpp>
+#include <px4_msgs/msg/vehicle_local_position.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "kestrel/nav_filter.hpp"
+#include "kestrel/rng.hpp"
+#include "kestrel/sensors.hpp"
 
 using namespace kestrel;
 
@@ -26,7 +31,8 @@ constexpr double kEarthRadius = 6378137.0;  // m, WGS-84 equatorial; fine for a 
 MatN startCov() {
   VecN sd;
   // Aligned from PX4's attitude, so attitude starts tight; position is pinned by the first fix.
-  sd << 1.0, 1.0, 1.0, 0.1, 0.1, 0.1, 0.02, 0.02, 0.05, 0.1, 0.1, 0.1, 0.005, 0.005, 0.005, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3;
+  // VO bias and scale start at the camera model's 1-sigma (SensorSpec).
+  sd << 1.0, 1.0, 1.0, 0.1, 0.1, 0.1, 0.02, 0.02, 0.05, 0.1, 0.1, 0.1, 0.005, 0.005, 0.005, 0.15, 0.15, 0.15, 0.02, 1e-3, 1e-3;
   MatN P = MatN::Zero();
   P.diagonal() = sd.cwiseAbs2();
   return P;
@@ -54,6 +60,19 @@ class Px4Bridge : public rclcpp::Node {
                                                                       if (!aligned_) aligned_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
                                                                       aligned_ = true;
                                                                     });
+    // SIH has no camera, and PX4 does not export its compass: stand in for both from the
+    // simulator's truth, with the error model of Kestrel's own simulator (SensorSpec: VO with
+    // white noise, a drifting bias and a scale error; compass heading with white noise), so
+    // Kestrel keeps navigating when GPS is lost. Only a simulator publishes these topics.
+    vo_bias_ = rng_.normal3(spec_.vo_bias_sigma);
+    vo_scale_ = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+    truth_q_sub_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude_groundtruth", qos,
+                                                                       [this](const px4_msgs::msg::VehicleAttitude& m) {
+                                                                         truth_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
+                                                                         truth_q_set_ = true;
+                                                                       });
+    truth_sub_ = create_subscription<px4_msgs::msg::VehicleLocalPosition>(
+        "/fmu/out/vehicle_local_position_groundtruth", qos, [this](const px4_msgs::msg::VehicleLocalPosition& m) { onTruth(m); });
   }
 
  private:
@@ -77,8 +96,29 @@ class Px4Bridge : public rclcpp::Node {
     if (++samples_ % 4 == 0) publish();
   }
 
+  void onTruth(const px4_msgs::msg::VehicleLocalPosition& m) {
+    if (!filter_ || !truth_q_set_) return;
+    const double t = static_cast<double>(m.timestamp_sample) * 1e-6;
+    if (t - last_vo_s_ >= 1.0 / spec_.vo_rate) {
+      const double phi = std::exp(-(t - last_vo_s_) / spec_.vo_bias_tau);
+      vo_bias_ = phi * vo_bias_ + rng_.normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
+      const Vec3 v_body = vo_scale_ * (truth_q_.toRotationMatrix().transpose() * Vec3(m.vx, m.vy, m.vz)) + vo_bias_ +
+                          rng_.normal3(spec_.vo_sigma);
+      filter_->update(voMeasurement(v_body, spec_.vo_sigma, 0));
+      last_vo_s_ = t;
+    }
+    if (t - last_mag_s_ >= 1.0 / spec_.mag_rate) {
+      filter_->update(magMeasurement(wrapPi(m.heading + rng_.normal(spec_.mag_sigma)), spec_.mag_sigma));
+      last_mag_s_ = t;
+    }
+  }
+
   void onGps(const px4_msgs::msg::SensorGps& m) {
-    if (m.fix_type < 3) return;
+    if ((m.fix_type >= 3) != gps_ok_) {
+      gps_ok_ = m.fix_type >= 3;
+      RCLCPP_INFO(get_logger(), gps_ok_ ? "GPS fix: fusing GPS" : "GPS lost: navigating without it");
+    }
+    if (!gps_ok_) return;
     if (!origin_set_) {  // the first good fix defines the local NED origin
       lat0_ = m.latitude_deg;
       lon0_ = m.longitude_deg;
@@ -117,6 +157,16 @@ class Px4Bridge : public rclcpp::Node {
   bool aligned_ = false;
   Quat aligned_q_ = Quat::Identity();
   rclcpp::Subscription<px4_msgs::msg::VehicleAttitude>::SharedPtr attitude_;
+  SensorSpec spec_;
+  Rng rng_{7};
+  Vec3 vo_bias_ = Vec3::Zero();
+  double vo_scale_ = 1.0;
+  Quat truth_q_ = Quat::Identity();
+  bool truth_q_set_ = false;
+  double last_vo_s_ = 0.0, last_mag_s_ = 0.0;
+  bool gps_ok_ = false;
+  rclcpp::Subscription<px4_msgs::msg::VehicleAttitude>::SharedPtr truth_q_sub_;
+  rclcpp::Subscription<px4_msgs::msg::VehicleLocalPosition>::SharedPtr truth_sub_;
   bool origin_set_ = false;
   double lat0_ = 0.0, lon0_ = 0.0, alt0_ = 0.0;
   std::uint64_t last_timestamp_ = 0;
