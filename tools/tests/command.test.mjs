@@ -15,7 +15,10 @@ import {
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
 import {
   decode,
+  exhibits,
+  hangarNames,
   models,
+  origins,
   pose,
   previewPoints,
   previewFrame,
@@ -175,8 +178,24 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
   assert.equal(rec.at(1.7), 1);
   assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
 });
+test("Gallery entries have editable Blender scenes and stay out of simulation plans", () => {
+  assert.equal(Object.keys(exhibits).length, 8);
+  assert.equal(Object.keys(hangarNames).length, Object.keys(models).length + Object.keys(exhibits).length);
+  for (const [id, { scene, name }] of Object.entries(exhibits)) {
+    assert.equal(hangarNames[id], name);
+    assert.ok(existsSync(new URL("design/" + scene + ".blend", base)));
+    assert.throws(() => validate({ ...plan, profile: id }), /aircraft/);
+    assert.throws(() => validate({ ...plan, fleet: [id, id, id], count: 3 }));
+  }
+});
 test("The offline hangar includes all aircraft and the station module graph", () => {
   const manifest = file("dashboard/live/offline.js");
+  assert.deepEqual(Object.keys(origins).sort(), Object.keys(hangarNames).sort());
+  for (const code of new Set(Object.values(origins))) {
+    const flag = "flag-" + code + ".svg";
+    assert.ok(existsSync(new URL("dashboard/live/assets/vendor/" + flag, base)));
+    assert.ok(manifest.includes(JSON.stringify(flag)), "Missing offline flag " + flag);
+  }
   const modules = new Set(["station.js", "worker.js"]);
   for (const name of modules) {
     assert.ok(manifest.includes(JSON.stringify(name)), "Missing offline module " + name);
@@ -184,7 +203,7 @@ test("The offline hangar includes all aircraft and the station module graph", ()
     for (const [, dependency] of source.matchAll(/(?:from|import)\s+["']\.\/([^"']+\.m?js)["']/g))
       modules.add(dependency);
   }
-  for (const id of Object.keys(models))
+  for (const id of Object.keys(hangarNames))
     assert.ok(manifest.includes(JSON.stringify(id)), "Missing offline aircraft " + id);
 });
 test("Studio looks toward the nose of every +X-forward model, including X-BAT", () => {
@@ -216,12 +235,15 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
   }
 });
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
-  for (const id of Object.keys(models)) {
+  for (const id of Object.keys(hangarNames)) {
     const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));
     const parts = decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     assert.equal(
       parts.length,
-      { vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3 }[id]
+      {
+        vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3,
+        lucas: 2, x47b: 1, neuron: 1, shahed238: 1, shahed136: 2, avenger: 1, akinci: 3, aksungur: 3,
+      }[id]
     );
     assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);
     const points = previewPoints(parts);

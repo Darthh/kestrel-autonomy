@@ -13,7 +13,17 @@ import {
   weather,
 } from "./missions.mjs";
 import { setupViews, setView, renderView } from "./layouts.js";
-import { hasRotors, loadModels, models as aircraftNames, studioAngles, previewModel } from "./airframes.mjs";
+import {
+  exhibits,
+  hangarNames,
+  hasRotors,
+  loadModels,
+  modelLoading,
+  models as aircraftNames,
+  origins,
+  studioAngles,
+  previewModel,
+} from "./airframes.mjs";
 import { Recorder, Engine, Coverage, summary } from "./recorder.mjs";
 import {
   esc,
@@ -602,6 +612,17 @@ function settings() {
   document.body.dataset.layout = prefs.layout;
   document.body.style.setProperty("--rail", prefs.layout === "custom" ? (prefs.width || 355) + "px" : "");
 }
+const countries = { us: "United States", fr: "France", ir: "Iran", tr: "Türkiye" };
+const flagPath = (id) => "assets/vendor/flag-" + origins[id] + ".svg";
+function aircraftFlag(id) {
+  const country = countries[origins[id]];
+  return `<img class="aircraft-flag" src="${flagPath(id)}" alt="${country}" title="${country}">`;
+}
+function refreshHangar(id) {
+  const thumbnail = document.querySelector('#modelShelf [data-model="' + id + '"] canvas');
+  if (thumbnail) previewModel(thumbnail, id);
+  if ($("plane")?.value === id) $("plane").onchange();
+}
 const actions = {
   preset: () => {
     const base = template(draft.id, presets, model(draft));
@@ -624,7 +645,7 @@ const actions = {
         choose(
           "plane",
           "Aircraft",
-          aircraftNames,
+          hangarNames,
           initial || draft?.profile || current().reports[selected].model
         ) +
         '<div class="segmented" role="group" aria-label="Model view">' +
@@ -633,24 +654,28 @@ const actions = {
         '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
         '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label></div></div>' +
         '<div id="modelShelf" role="group" aria-label="Aircraft models">' +
-        Object.entries(aircraftNames)
+        Object.entries(hangarNames)
           .map(
             ([id, name]) =>
               '<button data-model="' +
               id +
               '"><canvas width="384" height="240"></canvas><b>' +
+              aircraftFlag(id) +
               name +
               "</b></button>"
           )
           .join("") +
         '</div><div id="modelInfo" aria-live="polite"></div>' +
-        '<div class="hangar-actions">' +
-        btn("choosePlane", "Use in plan", true) +
-        "<small>Unarmed visual models for simulation.</small></div></div>"
+        '<div class="hangar-actions" id="modelActions"></div></div>'
     );
     const canvas = $("modelViewer"),
       plane = $("plane"),
       spin = $("spinRotor");
+    for (const option of plane.options) {
+      const id = option.value;
+      option.style.setProperty("--flag", "url(" + flagPath(id) + ")");
+      option.setAttribute("aria-label", hangarNames[id] + ", " + countries[origins[id]]);
+    }
     each("#modelShelf button", (b) => {
       previewModel(b.querySelector("canvas"), b.dataset.model);
       b.onclick = () => {
@@ -670,7 +695,12 @@ const actions = {
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = "#fff";
         ctx.font = "26px Barlow";
-        ctx.fillText("3D preview needs WebGL and the model file.", 90, 310);
+        ctx.textAlign = "center";
+        ctx.fillText(
+          modelLoading(plane.value) ? "Loading 3D model…" : "3D preview needs WebGL and the model file.",
+          canvas.width / 2,
+          canvas.height / 2
+        );
       }
       if (spin.checked) animation = requestAnimationFrame(draw);
     };
@@ -711,19 +741,31 @@ const actions = {
       if (spin.parentElement.hidden) spin.checked = false;
       if (shown === id) return draw();
       shown = id;
+      plane.style.setProperty("--flag", "url(" + flagPath(id) + ")");
+      plane.title = countries[origins[id]];
       $("downloadModel").href = "assets/aircraft/" + id + ".glb";
       each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
-      const entry = models.find((m) => m.id === id);
+      const exhibit = exhibits[id];
+      const entry = exhibit || models.find((m) => m.id === id);
       const title = [entry.maker, entry.name].filter(Boolean).join(" ");
       canvas.setAttribute("aria-label", title + " · interactive 3D model");
       $("modelInfo").innerHTML =
-        "<h3>" + esc(title) + "</h3><p>" + esc(entry.summary) + "</p>" + aircraftReference(entry);
+        "<h3>" + aircraftFlag(id) + esc(title) + "</h3>" +
+        (exhibit
+          ? "<p>Editable Blender scene with separate meshes, materials, a studio camera and lighting.</p>"
+          : "<p>" + esc(entry.summary) + "</p>" + aircraftReference(entry));
+      $("modelActions").innerHTML = exhibit
+        ? '<a class="primary" href="https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/design/' +
+          exhibit.scene + '.blend" download>Download Blender scene</a><small>Gallery only · No simulation preset</small>'
+        : btn("choosePlane", "Use in plan", true) + "<small>Unarmed visual models for simulation.</small>";
       setAngle("studio");
     };
+    loadModels(refreshHangar, exhibits).catch((e) => console.warn(e.message));
     plane.onchange();
   },
   choosePlane: () => {
     const id = $("plane").value;
+    if (!Object.hasOwn(aircraftNames, id)) return;
     modal.close();
     if (tab !== "plan") changeTab("plan");
     if (draft) edit({ ...draft, profile: id, fleet: [], preset: false });
@@ -1522,9 +1564,7 @@ try {
   loadModels((id) => {
     if (rec) render();
     if ($("plannedModel") && draft?.profile === id) previewModel($("plannedModel"), id);
-    const thumbnail = document.querySelector('#modelShelf [data-model="' + id + '"] canvas');
-    if (thumbnail) previewModel(thumbnail, id);
-    if ($("plane")?.value === id) $("plane").onchange();
+    refreshHangar(id);
   }).catch((e) => console.warn(e.message));
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
@@ -1540,7 +1580,7 @@ try {
   await openLocation();
   requestAnimationFrame(tick);
   const exhibit = params.get("hangar");
-  if (Object.hasOwn(aircraftNames, exhibit) && !location.hash) actions.models(exhibit);
+  if (Object.hasOwn(hangarNames, exhibit) && !location.hash) actions.models(exhibit);
 } catch (e) {
   $("station-error").textContent = e.message;
   $("station-error").hidden = false;

@@ -12,6 +12,28 @@ export const models = {
   rq7b: "RQ-7B Shadow",
   mq8c: "MQ-8C Fire Scout",
 };
+// Gallery artwork has no simulation profile. Only the hangar uses this combined list.
+export const exhibits = {
+  lucas: { name: "LUCAS", scene: "LUCAS" },
+  x47b: { maker: "Northrop Grumman", name: "X-47B", scene: "X-47B" },
+  neuron: { maker: "Dassault", name: "nEUROn", scene: "nEUROn" },
+  shahed238: { name: "Shahed-238", scene: "Shahed-238" },
+  shahed136: { name: "Shahed-136", scene: "Shahed-136" },
+  avenger: { maker: "General Atomics", name: "Avenger", scene: "Avenger" },
+  akinci: { name: "Bayraktar AKINCI", scene: "Bayraktar-Akinci" },
+  aksungur: { name: "TAI Aksungur", scene: "TAI-Aksungur" },
+};
+export const hangarNames = {
+  ...models,
+  ...Object.fromEntries(Object.entries(exhibits).map(([id, item]) => [id, item.name])),
+};
+// The flag represents the lead developer's country, independent of the livery.
+export const origins = {
+  vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
+  mq9: "us", mq1b: "us", mq8b: "us", rq4b: "us", rq7b: "us", mq8c: "us",
+  lucas: "us", x47b: "us", neuron: "fr", shahed238: "ir", shahed136: "ir",
+  avenger: "us", akinci: "tr", aksungur: "tr",
+};
 export const proxy = {
   vbat: "tailsitter",
   xbat: "tailsitter",
@@ -216,14 +238,25 @@ function renderer() {
   return { upload, draw, frame, hasRotors: (id) => batches.get(id)?.meshes.length > 1 };
 }
 let gpu;
-export async function loadModels(onchange) {
-  gpu = renderer();
+const requests = new Map();
+export const modelLoading = (id) => requests.get(id) === "loading";
+export async function loadModels(onchange, catalogue = models) {
+  gpu ??= renderer();
   await Promise.all(
-    Object.keys(models).map(async (id) => {
-      const r = await fetch("assets/aircraft/" + id + ".glb");
-      if (!r.ok) throw Error("Unavailable aircraft model " + id);
-      gpu.upload(id, await r.arrayBuffer());
-      onchange(id);
+    Object.keys(catalogue).map(async (id) => {
+      if (requests.has(id)) return;
+      requests.set(id, "loading");
+      try {
+        const r = await fetch("assets/aircraft/" + id + ".glb");
+        if (!r.ok) throw Error("Unavailable aircraft model " + id);
+        gpu.upload(id, await r.arrayBuffer());
+        requests.set(id, "ready");
+      } catch (error) {
+        requests.delete(id); // Retry missing exhibits the next time the hangar opens.
+        throw error;
+      } finally {
+        onchange(id);
+      }
     })
   );
 }

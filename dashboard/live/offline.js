@@ -23,9 +23,10 @@ self.addEventListener("message", (e) => {
     "terrain.js",
     "profile.js",
     "airframes.mjs",
-    ...["vbat", "xbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c"].map(
-      (x) => "assets/aircraft/" + x + ".glb"
-    ),
+    ...[
+      "vbat", "xbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c",
+      "lucas", "x47b", "neuron", "shahed238", "shahed136", "avenger", "akinci", "aksungur",
+    ].map((x) => "assets/aircraft/" + x + ".glb"),
     "scene.js",
     "survey-map.js",
     "tactical.js",
@@ -41,6 +42,10 @@ self.addEventListener("message", (e) => {
     ...[
       "leaflet.js",
       "leaflet.css",
+      "flag-us.svg",
+      "flag-fr.svg",
+      "flag-ir.svg",
+      "flag-tr.svg",
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),
