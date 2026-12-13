@@ -27,6 +27,13 @@ export const hangarNames = {
   ...models,
   ...Object.fromEntries(Object.entries(exhibits).map(([id, item]) => [id, item.name])),
 };
+// Groups are a local gallery preference. Kestrel's repeatable simulation presets
+// start in Reusable. Ungrouped exhibits stay visible in All.
+export function hangarGroup(id, choices = {}) {
+  const group = choices[id];
+  if (group === "single" || group === "reusable" || group === "") return group;
+  return Object.hasOwn(models, id) ? "reusable" : exhibits[id]?.group || "";
+}
 // The flag represents the lead developer's country, independent of the livery.
 export const origins = {
   vbat: "us", xbat: "us", ghostx: "us", bolt: "us",

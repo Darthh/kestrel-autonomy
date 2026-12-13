@@ -15,6 +15,7 @@ import {
 import { setupViews, setView, renderView } from "./layouts.js";
 import {
   exhibits,
+  hangarGroup,
   hangarNames,
   hasRotors,
   loadModels,
@@ -623,6 +624,51 @@ function refreshHangar(id) {
   if (thumbnail) previewModel(thumbnail, id);
   if ($("plane")?.value === id) $("plane").onchange();
 }
+function setupHangarGroups(plane) {
+  const choices = { ...load("hangarGroups", {}) };
+  const options = Array.from(plane.options);
+  const group = $("modelGroup");
+  let filter = "all", selectedId = plane.value;
+  const apply = (next) => {
+    filter = next;
+    const matches = (id) => filter === "all" || hangarGroup(id, choices) === filter;
+    const visible = options.filter((o) => matches(o.value));
+    const empty = !visible.length;
+    each("[data-hangar-group]", (b) => b.setAttribute("aria-pressed", b.dataset.hangarGroup === filter));
+    each("#modelShelf button", (b) => (b.hidden = !matches(b.dataset.model)));
+    each("[data-angle]", (b) => (b.disabled = empty));
+    each(".hangar-stage, #modelShelf, #modelInfo, #modelActions, #downloadModel", (el) => (el.hidden = empty));
+    $("emptyHangar").hidden = !empty;
+    plane.disabled = empty;
+    plane.replaceChildren(...visible);
+    if (empty) {
+      plane.add(new Option("No models", ""));
+      plane.title = "";
+      $("emptyGroup").textContent = filter === "single" ? "Single-use drones" : "Reusable drones";
+      return;
+    }
+    plane.value = matches(selectedId) ? selectedId : visible[0].value;
+    plane.onchange();
+  };
+  each("[data-hangar-group]", (b) => (b.onclick = () => apply(b.dataset.hangarGroup)));
+  $("browseModels").onclick = () => {
+    apply("all");
+    group.focus();
+  };
+  group.onchange = () => {
+    choices[selectedId] = group.value;
+    try {
+      save("hangarGroups", choices);
+    } catch {
+      toast("Group updated for this visit. Browser storage is unavailable.");
+    }
+    if (filter !== "all" && filter !== group.value) apply("all");
+  };
+  return (id) => {
+    selectedId = id;
+    group.value = hangarGroup(id, choices);
+  };
+}
 const actions = {
   preset: () => {
     const base = template(draft.id, presets, model(draft));
@@ -650,9 +696,20 @@ const actions = {
         ) +
         '<div class="segmented" role="group" aria-label="Model view">' +
         '<button data-angle="studio">Studio</button><button data-angle="top">Top</button><button data-angle="side">Side</button></div>' +
+        '<div class="hangar-groups"><span id="hangarGroupTitle">Blender models</span>' +
+        '<div class="segmented" role="group" aria-labelledby="hangarGroupTitle">' +
+        '<button data-hangar-group="all" aria-pressed="true">All</button>' +
+        '<button data-hangar-group="single" aria-pressed="false">Single-use drones</button>' +
+        '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div>' +
         '<a id="downloadModel" download>Download GLB</a></div>' +
+        '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
+        '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
+        '<button id="browseModels" class="outline">Browse all models</button></div>' +
         '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
-        '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label></div></div>' +
+        '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label>' +
+        '<label class="model-group" title="Saved in this browser">Group<select id="modelGroup">' +
+        '<option value="">Ungrouped</option><option value="single">Single-use</option><option value="reusable">Reusable</option>' +
+        '</select></label></div></div>' +
         '<div id="modelShelf" role="group" aria-label="Aircraft models">' +
         Object.entries(hangarNames)
           .map(
@@ -683,6 +740,7 @@ const actions = {
         plane.onchange();
       };
     });
+    const syncGroup = setupHangarGroups(plane);
     let yaw,
       pitch,
       shown,
@@ -690,7 +748,7 @@ const actions = {
       drag = false;
     const draw = () => {
       cancelAnimationFrame(animation);
-      if (!canvas.isConnected || !modal.open) return;
+      if (!canvas.isConnected || !modal.open || plane.disabled) return;
       if (!previewModel(canvas, plane.value, yaw, pitch, spin.checked ? performance.now() / 1000 : 0)) {
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = "#fff";
@@ -737,12 +795,13 @@ const actions = {
     spin.onchange = draw;
     plane.onchange = () => {
       const id = plane.value;
+      syncGroup(id);
+      plane.title = countries[origins[id]];
       spin.parentElement.hidden = !hasRotors(id);
       if (spin.parentElement.hidden) spin.checked = false;
       if (shown === id) return draw();
       shown = id;
       plane.style.setProperty("--flag", "url(" + flagPath(id) + ")");
-      plane.title = countries[origins[id]];
       $("downloadModel").href = "assets/aircraft/" + id + ".glb";
       each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
       const exhibit = exhibits[id];

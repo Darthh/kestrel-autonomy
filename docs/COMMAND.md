@@ -47,6 +47,8 @@ The **Command** view (the default) draws the picture an operator's C2 software w
 
 ## Inspect the aircraft
 
+The **Blender models** buttons beside **Side** filter the aircraft dropdown and the gallery together. Choose **All** to see everything. The simulation presets start under **Reusable drones**. To organize your own collection, select an aircraft and change **Group** below the preview. **Single-use drones** starts empty. Group choices stay in this browser and have no effect on a plan or on the aircraft’s behavior.
+
 Open **Menu → Aircraft hangar** and select one of 18 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. **Download GLB** saves the selected model. The ten simulation presets offer **Use in plan**. The eight gallery models offer **Download Blender scene**, which needs an internet connection.
 
 ![Kestrel aircraft hangar with the X-47B selected and a country flag beside each of the 18 names](assets/aircraft-hangar.png)

@@ -16,6 +16,7 @@ import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/liv
 import {
   decode,
   exhibits,
+  hangarGroup,
   hangarNames,
   models,
   origins,
@@ -177,6 +178,15 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
   assert.deepEqual(heat.seek(0), before);
   assert.equal(rec.at(1.7), 1);
   assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
+});
+test("Personal hangar groups can be changed without affecting the model catalogue", () => {
+  const before = Object.keys(hangarNames);
+  assert.equal(hangarGroup("vbat"), "reusable");
+  assert.equal(hangarGroup("vbat", { vbat: "" }), "");
+  assert.equal(hangarGroup("vbat", { vbat: "unknown" }), "reusable");
+  assert.equal(hangarGroup("example", { example: "single" }), "single");
+  assert.equal(hangarGroup("example"), "");
+  assert.deepEqual(Object.keys(hangarNames), before);
 });
 test("Gallery entries have editable Blender scenes and stay out of simulation plans", () => {
   assert.equal(Object.keys(exhibits).length, 8);

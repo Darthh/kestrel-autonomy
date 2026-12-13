@@ -422,6 +422,14 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .hangar{display:grid;grid-template-columns:minmax(0,1fr) 414px;gap:14px 18px;align-items:start}
 .hangar-head{grid-column:1/-1;display:flex;align-items:end;gap:16px}
 .hangar-head .field{width:214px}
+.hangar-groups{display:grid;gap:4px;font-size:13px;font-weight:500;color:var(--muted)}
+.hangar-groups button{white-space:nowrap}
+.model-group{display:flex;align-items:center;gap:6px}
+#modelGroup{padding:4px 6px;font-size:12px}
+#emptyHangar{grid-column:1/-1;display:grid;justify-items:center;align-content:center;text-align:center;padding:25px;min-height:clamp(250px,51vh,480px);background:var(--panel-hi);border:1px solid var(--edge)}
+#emptyHangar h3{margin:0}
+#emptyHangar p{margin:8px 0 18px;max-width:38ch;color:var(--muted)}
+#plane:disabled{background-image:none}
 #plane{padding-left:32px;background-image:var(--flag);background-size:16px 12px;background-repeat:no-repeat;background-position:9px center}
 /* Keep the native select, including keyboard navigation, on every platform. */
 @supports (appearance:base-select){
@@ -444,6 +452,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 #modelViewer{display:block;width:100%;height:100%;min-height:0;object-fit:contain;cursor:grab;touch-action:none;border-radius:6px;background:radial-gradient(ellipse,#657581,#24333c 78%,#1c2830)}
 #modelViewer:active{cursor:grabbing}
 .hangar-stage .spread,.hangar-actions small{font-size:13px;color:var(--muted)}
+.hangar-stage .spread{flex-wrap:wrap;gap:6px 10px}
 .hangar-stage small{font-size:inherit}
 #modelShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-self:stretch}
 #modelShelf button{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;background:#202a30;border:1px solid #424a52;border-radius:5px;gap:2px;padding:4px;color:#cad4dc}
@@ -462,6 +471,11 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 #plannedModel{width:225px;max-width:100%;display:block}
 #rail .location,.mission-name{min-width:0}
 #where{overflow-wrap:anywhere}
+@media(min-width:861px) and (max-width:1020px){
+  .hangar-head{gap:9px}
+  .hangar-head .segmented button{padding-inline:6px;letter-spacing:0!important}
+  .hangar-head .field{width:198px}
+}
 @media(min-width:861px) and (max-height:800px){
   #sheet:has(#modelViewer){max-height:96dvh}
   #modelShelf canvas{height:clamp(32px,5vh,42px)}
@@ -471,8 +485,9 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
   .hangar-head{flex-wrap:wrap;gap:8px}
   .hangar-head .field{flex:1 1 154px;max-width:214px}
   #plane{letter-spacing:normal}
-  .hangar-head .segmented{order:3;width:100%}
+  .hangar-head>.segmented,.hangar-groups{order:3;width:100%}
   .hangar-head .segmented button{flex:1;min-height:32px}
+  .hangar-groups .segmented button{flex:1 1 auto;white-space:normal;height:auto;line-height:1.25;padding:6px}
   #modelViewer{height:auto}
   #modelShelf{grid-row:5;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr))}
   #modelShelf canvas{height:52px}
