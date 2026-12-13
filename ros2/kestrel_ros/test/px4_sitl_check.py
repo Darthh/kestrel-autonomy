@@ -137,10 +137,10 @@ def main():
     legs += [fly_to(n, e) for n, e in LEGS[1:]]
     ev_only = c.flags is not None and not c.flags.cs_gps and c.flags.cs_ev_pos and c.flags.cs_ev_vel
     px4("commander", "land")
-    for _ in range(60):
+    land_start = time.time()
+    while c.armed and time.time() - land_start < 120:
         spin(1)
-        if not c.armed:
-            break
+    land_s = time.time() - land_start
     node.destroy_node()
     rclpy.shutdown()
 
@@ -157,16 +157,22 @@ def main():
         kh = [h_err(k, k0, t) for _, _, k, _, t, _, _ in rows]
         eh = [h_err(p, p0, t) for p, _, _, _, t, _, _ in rows]
         kv = [math.dist(kv, tv) for _, _, _, kv, _, tv, _ in rows]
-        report[phase] = (len(rows), rms(kh), max(kh, default=math.nan), rms(eh), max(eh, default=math.nan), rms(kv))
+        kz = max((abs(k[2] - k0[2] - t[2] + t0[2]) for _, _, k, _, t, _, _ in rows), default=math.nan)
+        ez = max((abs(p[2] - p0[2] - t[2] + t0[2]) for p, _, _, _, t, _, _ in rows), default=math.nan)
+        report[phase] = (len(rows), rms(kh), max(kh, default=math.nan), rms(eh), max(eh, default=math.nan), rms(kv), kz, ez)
     climb = max(t0[2] - t[2] for *_, t, _, _ in c.samples)
     t_end = c.samples[-1][4]
     landed_off = math.hypot(t_end[0] - t0[0], t_end[1] - t0[1])
     labels = {1: "GPS, EKF2 ignoring Kestrel", 2: "GPS, EKF2 fusing Kestrel", 3: "GPS denied, EKF2 fusing Kestrel"}
-    for phase, (n, krms, kmax, erms, emax, kvel) in report.items():
+    for phase, (n, krms, kmax, erms, emax, kvel, kz, ez) in report.items():
         print(f"{labels[phase]}: {n} samples; horizontal error vs truth, Kestrel RMS {krms:.2f} m (max {kmax:.2f}), "
-              f"EKF2 RMS {erms:.2f} m (max {emax:.2f}); Kestrel velocity RMS {kvel:.2f} m/s")
+              f"EKF2 RMS {erms:.2f} m (max {emax:.2f}); Kestrel velocity RMS {kvel:.2f} m/s; "
+              f"worst height error Kestrel {kz:.2f} m, EKF2 {ez:.2f} m")
+    p_end = c.samples[-1][0]
     print(f"climb {climb:.1f} m; legs {', '.join(f'{s:.0f}' for s in legs)} s; landed {landed_off:.2f} m from launch; "
-          f"EKF2: GPS off {gps_off}, EV only {ev_only}, EV velocity fused {c.ev_vel_fused}; failsafe {c.failsafe}")
+          f"disarmed {not c.armed} {land_s:.0f} s after the land command, at truth height {t0[2] - t_end[2]:.2f} m "
+          f"(EKF2 {p0[2] - p_end[2]:.2f} m); EKF2: GPS off {gps_off}, EV only {ev_only}, "
+          f"EV velocity fused {c.ev_vel_fused}; failsafe {c.failsafe}")
     assert climb > 10.0, "the vehicle did not take off"
     assert c.ev_vel_fused, "EKF2 never fused Kestrel's velocity"
     assert gps_off and ev_only, "EKF2 was not navigating on Kestrel alone after GPS was denied"
