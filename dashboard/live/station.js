@@ -22,6 +22,7 @@ import {
   modelLoading,
   models as aircraftNames,
   origins,
+  specs,
   studioAngles,
   previewModel,
 } from "./airframes.mjs";
@@ -446,6 +447,7 @@ async function seek(time) {
 
 function setDraft(plan, fit = true, redraw = true) {
   draft = plan;
+  loadPlanModels(plan);
   if (redraw) $("workspace").innerHTML = form(plan, models);
   if ($("plannedModel")) previewModel($("plannedModel"), plan.profile);
   $("preview").innerHTML = preview(plan, model(plan));
@@ -563,6 +565,7 @@ function readPlan(data) {
 }
 async function start(plan, at = 0, autoplay = false, spec = null) {
   validate(plan);
+  loadPlanModels(plan);
   play(false);
   const token = ++generation;
   busy = true;
@@ -632,11 +635,16 @@ function aircraftFlag(id) {
   const country = countries[origins[id]];
   return `<img class="aircraft-flag" src="${flagPath(id)}" alt="${country}" title="${country}">`;
 }
-function refreshHangar(id) {
+const planModels = (p) => [p.profile, ...p.fleet];
+function modelReady(id) {
+  if (rec && planModels(rec.plan).includes(id)) render();
+  if ($("plannedModel") && draft?.profile === id) previewModel($("plannedModel"), id);
   const thumbnail = document.querySelector('#modelShelf [data-model="' + id + '"] canvas');
   if (thumbnail) previewModel(thumbnail, id);
   if ($("plane")?.value === id) $("plane").onchange();
 }
+// Fetch only the models a plan flies; the hangar fetches the rest when it opens.
+const loadPlanModels = (p) => loadModels(modelReady, planModels(p)).catch((e) => console.warn(e.message));
 function setupHangarGroups(plane) {
   const choices = { ...load("hangarGroups", {}) };
   const options = Array.from(plane.options);
@@ -650,7 +658,7 @@ function setupHangarGroups(plane) {
     each("[data-hangar-group]", (b) => b.setAttribute("aria-pressed", b.dataset.hangarGroup === filter));
     each("#modelShelf button", (b) => (b.hidden = !matches(b.dataset.model)));
     each("[data-angle]", (b) => (b.disabled = empty));
-    each(".hangar-stage, #modelShelf, #modelInfo, #modelActions, #downloadModel", (el) => (el.hidden = empty));
+    each(".hangar-stage, #modelShelf, #modelInfo, #modelActions", (el) => (el.hidden = empty));
     $("emptyHangar").hidden = !empty;
     plane.disabled = empty;
     plane.replaceChildren(...visible);
@@ -713,8 +721,7 @@ const actions = {
         '<div class="segmented" role="group" aria-labelledby="hangarGroupTitle">' +
         '<button data-hangar-group="all" aria-pressed="true">All</button>' +
         '<button data-hangar-group="single" aria-pressed="false">Single-use drones</button>' +
-        '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div>' +
-        '<a id="downloadModel" download>Download GLB</a></div>' +
+        '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div></div>' +
         '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
         '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
         '<button id="browseModels" class="outline">Browse all models</button></div>' +
@@ -815,22 +822,23 @@ const actions = {
       if (shown === id) return draw();
       shown = id;
       plane.style.setProperty("--flag", "url(" + flagPath(id) + ")");
-      $("downloadModel").href = "assets/aircraft/" + id + ".glb";
       each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
       const exhibit = exhibits[id];
       const entry = exhibit || models.find((m) => m.id === id);
       const title = [entry.maker, entry.name].filter(Boolean).join(" ");
+      const [cost, speed, height, range] = specs[id];
       canvas.setAttribute("aria-label", title + " · interactive 3D model");
       $("modelInfo").innerHTML =
-        "<h3>" + aircraftFlag(id) + esc(title) + "</h3><p>" + esc(entry.summary) + "</p>" +
+        '<div class="model-title"><h3>' + aircraftFlag(id) + esc(title) + "</h3>" +
+        stats([["Avg cost", cost], ["Max speed", speed], ["Max height", height], ["Max range", range]]) +
+        "</div><p>" + esc(entry.summary) + "</p>" +
         (exhibit ? "" : aircraftReference(entry));
       $("modelActions").innerHTML = exhibit
-        ? '<a class="primary" href="https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/design/' +
-          exhibit.scene + '.blend" download>Download Blender scene</a><small>Gallery only · No simulation preset</small>'
+        ? '<button type="button" class="primary" disabled>Coming soon</button><small>Gallery only · Not yet available in plans</small>'
         : btn("choosePlane", "Use in plan", true) + "<small>Simulation preset · Visual model</small>";
       setAngle("studio");
     };
-    loadModels(refreshHangar, exhibits).catch((e) => console.warn(e.message));
+    loadModels(modelReady, Object.keys(hangarNames)).catch((e) => console.warn(e.message));
     plane.onchange();
   },
   choosePlane: () => {
@@ -1631,11 +1639,6 @@ try {
     const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site) ? site : undefined);
     return start(plan, 48, true);
   }
-  loadModels((id) => {
-    if (rec) render();
-    if ($("plannedModel") && draft?.profile === id) previewModel($("plannedModel"), id);
-    refreshHangar(id);
-  }).catch((e) => console.warn(e.message));
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
     if (batchRoute.test(new URL(event.oldURL).hash) && location.hash === missionHash) return;

@@ -11,29 +11,27 @@ export const models = {
   rq4b: "RQ-4B Global Hawk",
   rq7b: "RQ-7B Shadow",
   mq8c: "MQ-8C Fire Scout",
+  lucas: "LUCAS",
+  x47b: "X-47B",
+  neuron: "nEUROn",
+  avenger: "Avenger",
+  akinci: "Bayraktar AKINCI",
+  aksungur: "TAI Aksungur",
+  mavic3: "DJI Mavic 3",
+  evomax: "Autel EVO Max",
+  mq28: "MQ-28 Ghost Bat",
+  vampire: "Vampire",
+  orlan10: "Orlan-10",
+  leleka: "Leleka-100",
+  shark: "Shark",
+  tb2: "Bayraktar TB2",
+  mohajer6: "Mohajer-6",
+  ch95: "CH-95",
+  wingloong2: "Wing Loong II",
+  hermes900: "Hermes 900",
 };
-// Gallery artwork has no simulation profile. Only the hangar uses this combined list.
+// Gallery artwork has no simulation profile yet. Only the hangar uses this combined list.
 export const exhibits = {
-  lucas: {
-    name: "LUCAS",
-    scene: "LUCAS",
-    group: "single",
-    summary: "LUCAS, the Low-cost Uncrewed Combat Attack System, is an American one-way attack drone modeled on Iran’s Shahed-136 and built by SpektreWorks. The team presented it in the Pentagon courtyard in July 2025, and in December 2025 U.S. Central Command formed its first squadron of them.",
-  },
-  x47b: {
-    maker: "Northrop Grumman",
-    name: "X-47B",
-    scene: "X-47B",
-    group: "reusable",
-    summary: "Northrop Grumman built the tailless X-47B jet for the U.S. Navy to prove that drones could operate from carriers; it first flew in 2011. In 2013 it became the first uncrewed aircraft to launch from and land on a carrier, and in 2015 it refueled in flight. The Navy and industry team won the 2013 Collier Trophy for the project.",
-  },
-  neuron: {
-    maker: "Dassault",
-    name: "nEUROn",
-    scene: "nEUROn",
-    group: "reusable",
-    summary: "Dassault Aviation led France, Italy, Sweden, Spain, Greece and Switzerland in building the nEUROn stealth combat drone demonstrator. It first flew at Istres, France, in 2012, and its stealth and autonomy tests feed into Europe’s next-generation fighter. It has flown in formation with a Rafale fighter and a Falcon business jet.",
-  },
   shahed238: {
     name: "Shahed-238",
     scene: "Shahed-238",
@@ -45,37 +43,6 @@ export const exhibits = {
     scene: "Shahed-136",
     group: "single",
     summary: "Iran’s Shahed-136 is a cheap delta-wing one-way attack drone with a small piston engine, first seen around 2021. Russia began launching it at Ukraine in 2022 and now builds its own copy, the Geran-2, in Tatarstan by the thousands each month. Its moped-like engine buzz earned it the nickname “flying moped”.",
-  },
-  avenger: {
-    maker: "General Atomics",
-    name: "Avenger",
-    scene: "Avenger",
-    group: "reusable",
-    summary: "General Atomics’ Avenger, first called Predator C, is a jet-powered drone that first flew in 2009 as a faster, stealthier successor to the Predator family. Its internal weapons bay and S-shaped exhaust reduce its radar and heat signature. General Atomics now uses it as a flying laboratory for autonomy software.",
-  },
-  akinci: {
-    name: "Bayraktar AKINCI",
-    scene: "Bayraktar-Akinci",
-    group: "reusable",
-    summary: "Baykar’s Bayraktar AKINCI is a heavy twin-engine combat drone that first flew in 2019 and entered Turkish service in 2021. Türkiye, Pakistan, Azerbaijan and others fly it, and Sudan’s army uses it against RSF drones. During the 2023 earthquake relief effort, it provided aerial imagery from the affected region in southern Türkiye.",
-  },
-  aksungur: {
-    name: "TAI Aksungur",
-    scene: "TAI-Aksungur",
-    group: "reusable",
-    summary: "Turkish Aerospace developed the twin-engine Aksungur, which first flew in 2019 and can stay aloft for up to about two days. Türkiye’s military and forestry service fly it, and it helps spot wildfires early and coordinate firefighting crews.",
-  },
-  mavic3: {
-    name: "DJI Mavic 3",
-    scene: "DJI-Mavic-3",
-    group: "reusable",
-    summary: "DJI of Shenzhen released the Mavic 3 in 2021 for aerial photography, pairing a Hasselblad camera with a telephoto lens. It became one of the most popular consumer drones in the world, and soldiers on both sides in Ukraine use it as a cheap scout.",
-  },
-  evomax: {
-    name: "Autel EVO Max",
-    scene: "Autel-EVO-Max",
-    group: "reusable",
-    summary: "Autel Robotics of Shenzhen launched the EVO Max 4T in 2023 for inspection, survey and public-safety work. It pairs zoom and thermal cameras with obstacle avoidance, so crews can inspect power lines or search for people at night. Units in Ukraine also fly it for reconnaissance.",
   },
   lancet: {
     maker: "ZALA",
@@ -150,92 +117,71 @@ export const exhibits = {
     group: "single",
     summary: "RAM II is a Ukrainian loitering munition developed during the war as a domestic answer to Russia’s Lancet. Crews launch it from a catapult and steer it by camera toward vehicles and artillery behind Russian lines.",
   },
-  mq28: {
-    maker: "Boeing",
-    name: "MQ-28 Ghost Bat",
-    scene: "MQ-28-Ghost-Bat",
-    group: "reusable",
-    summary: "Boeing Australia designed the MQ-28 Ghost Bat as a “loyal wingman” that flies alongside crewed fighters, scouting ahead and protecting them. It first flew at Woomera in South Australia in 2021, the first military aircraft designed and built in Australia in more than 50 years, and the Royal Australian Air Force is buying it. Its nose swaps out in hours for different sensor packages.",
-  },
   fpv: {
     name: "FPV quadcopter",
     scene: "FPV-Quad",
     group: "single",
     summary: "First-person-view (FPV) quadcopters are racing drones adapted for war, assembled from cheap hobby parts and flown through video goggles. Since 2022 both Russia and Ukraine have built them by the millions to attack troops and vehicles. Fiber-optic versions trail a thin cable kilometres long, so radio jammers cannot stop them.",
   },
-  vampire: {
-    maker: "SkyFall",
-    name: "Vampire",
-    scene: "Vampire",
-    group: "reusable",
-    summary: "Ukrainian company SkyFall builds the Vampire, a large hexacopter that can lift about 15 kg. Ukrainian units fly it at night to strike Russian positions or deliver supplies, and Russian troops nicknamed such drones “Baba Yaga” after the witch of Slavic folklore.",
-  },
-  orlan10: {
-    maker: "STC",
-    name: "Orlan-10",
-    scene: "Orlan-10",
-    group: "reusable",
-    summary: "Russia’s Special Technology Center in St. Petersburg builds the Orlan-10, a small petrol-engined reconnaissance drone that first flew around 2010. Launched from a catapult and recovered by parachute, it spots targets for artillery and electronic warfare. Russia has used it in Syria and Ukraine, and teardowns found parts such as a commercial camera inside.",
-  },
-  leleka: {
-    maker: "DeViRo",
-    name: "Leleka-100",
-    scene: "Leleka-100",
-    group: "reusable",
-    summary: "Ukrainian company DeViRo builds the Leleka-100, an electric reconnaissance drone with a span of about two metres; leleka means “stork”. Ukraine’s armed forces used it before the 2022 invasion and still fly it to watch enemy positions and guide artillery.",
-  },
-  shark: {
-    maker: "Ukrspecsystems",
-    name: "Shark",
-    scene: "Shark",
-    group: "reusable",
-    summary: "Ukrainian company Ukrspecsystems builds the Shark, a catapult-launched reconnaissance drone introduced in 2022. It flies up to about 60 km from its crew and streams stabilized day and night video to guide artillery and rocket fire.",
-  },
-  tb2: {
-    name: "Bayraktar TB2",
-    scene: "Bayraktar-TB2",
-    group: "reusable",
-    summary: "Baykar’s Bayraktar TB2 first flew in 2014 and became one of the most exported armed drones, flown by more than 30 countries. It saw combat in Syria, Libya, Nagorno-Karabakh, Ukraine and Sudan. In 2022 a Ukrainian folk song about it became a viral hit.",
-  },
-  mohajer6: {
-    maker: "Qods",
-    name: "Mohajer-6",
-    scene: "Mohajer-6",
-    group: "reusable",
-    summary: "Iran’s Qods Aviation Industries builds the Mohajer-6, a twin-boom reconnaissance and strike drone first shown in 2017. Iran has exported it to Russia, Ethiopia and Sudan, where it is the backbone of the army’s drone force.",
-  },
-  ch95: {
-    name: "CH-95",
-    scene: "CH-95",
-    group: "reusable",
-    summary: "The CH-95, also reported as the FH-95, is a Chinese medium-altitude drone for reconnaissance and strike. Sudan’s Rapid Support Forces fly it, and in 2025 Yale’s Humanitarian Research Lab identified six at Nyala Airport from satellite images.",
-  },
-  wingloong2: {
-    maker: "AVIC",
-    name: "Wing Loong II",
-    scene: "Wing-Loong-II",
-    group: "reusable",
-    summary: "AVIC’s Chengdu Aircraft Design Institute developed the Wing Loong II reconnaissance and strike drone, which first flew in 2017. The UAE, Saudi Arabia, Egypt and others bought it, and it has flown combat missions over Libya and Yemen. Its shape closely resembles the MQ-9 Reaper.",
-  },
-  hermes900: {
-    maker: "Elbit",
-    name: "Hermes 900",
-    scene: "Hermes-900",
-    group: "reusable",
-    summary: "Elbit Systems builds the Hermes 900, a medium-altitude drone that first flew in 2009 and can stay up for more than 30 hours. Israel’s air force calls it Kochav, Hebrew for “star”, and flies it over Gaza and Lebanon. Switzerland, Brazil, the Philippines and more than a dozen other countries also operate it.",
-  },
 };
 export const hangarNames = {
   ...models,
   ...Object.fromEntries(Object.entries(exhibits).map(([id, item]) => [id, item.name])),
 };
-// Groups are a local gallery preference. Kestrel's repeatable simulation presets
-// start in Reusable. Ungrouped exhibits stay visible in All.
+// Groups are a local gallery preference. Simulation profiles start in Reusable,
+// except the one-way LUCAS. Ungrouped exhibits stay visible in All.
 export function hangarGroup(id, choices = {}) {
   const group = choices[id];
   if (group === "single" || group === "reusable" || group === "") return group;
+  if (id === "lucas") return "single";
   return Object.hasOwn(models, id) ? "reusable" : exhibits[id]?.group || "";
 }
+// Avg cost, max speed, max height (ceiling) and max range from public reports.
+// "~" marks an estimate where sources disagree or publish no figure.
+export const specs = {
+  vbat: ["~$1 million", "~150 km/h", "6,100 m", "130 km"],
+  xbat: ["~$27 million", "~1,000 km/h", "15,200 m", "3,700 km"],
+  ghostx: ["~$150,000", "~100 km/h", "~3,000 m", "25 km"],
+  bolt: ["~$40,000", "~65 km/h", "~1,500 m", "20 km"],
+  mq9: ["$32 million", "480 km/h", "15,200 m", "1,900 km"],
+  mq1b: ["$4 million", "215 km/h", "7,600 m", "1,100 km"],
+  mq8b: ["~$15 million", "215 km/h", "6,100 m", "200 km"],
+  mq8c: ["~$24 million", "215 km/h", "4,900 m", "~280 km"],
+  rq4b: ["$130 million", "575 km/h", "18,300 m", "23,000 km"],
+  rq7b: ["$750,000", "205 km/h", "4,500 m", "110 km"],
+  lucas: ["$35,000", "190 km/h", "~3,000 m", "800 km"],
+  x47b: ["~$400 million", "~1,000 km/h", "12,200 m", "3,900 km"],
+  neuron: ["~$450 million", "~980 km/h", "~14,000 m", "~3,000 km"],
+  avenger: ["~$15 million", "740 km/h", "15,200 m", "~2,900 km"],
+  akinci: ["~$15 million", "360 km/h", "12,200 m", "~7,500 km"],
+  aksungur: ["~$5 million", "215 km/h", "12,000 m", "~3,300 km"],
+  mavic3: ["$2,200", "75 km/h", "6,000 m", "30 km"],
+  evomax: ["~$10,000", "~80 km/h", "7,000 m", "20 km"],
+  mq28: ["~$12 million", "~970 km/h", "~12,200 m", "3,700 km"],
+  vampire: ["~$10,000", "~80 km/h", "~500 m", "~40 km"],
+  orlan10: ["~$100,000", "150 km/h", "5,000 m", "120 km"],
+  leleka: ["~$80,000", "140 km/h", "1,500 m", "~100 km"],
+  shark: ["~$300,000", "130 km/h", "3,000 m", "60 km"],
+  tb2: ["~$5 million", "220 km/h", "7,600 m", "150 km"],
+  mohajer6: ["~$1 million", "200 km/h", "5,500 m", "200 km"],
+  ch95: ["~$2 million", "~280 km/h", "5,000 m", "~4,000 km"],
+  wingloong2: ["~$2 million", "370 km/h", "9,000 m", "~4,000 km"],
+  hermes900: ["~$6.8 million", "220 km/h", "9,100 m", "1,000 km"],
+  shahed238: ["~$1.4 million", "~600 km/h", "~9,000 m", "~1,500 km"],
+  shahed136: ["~$35,000", "185 km/h", "~4,000 m", "~2,500 km"],
+  lancet: ["~$35,000", "~300 km/h", "~5,000 m", "40 km"],
+  switchblade600: ["~$100,000", "185 km/h", "~1,500 m", "40 km"],
+  hx2: ["~$19,000", "220 km/h", "~1,000 m", "100 km"],
+  warmate: ["~$33,000", "150 km/h", "~1,000 m", "30 km"],
+  hornet: ["~$5,000", "~250 km/h", "~1,000 m", "~150 km"],
+  harop: ["~$1 million", "415 km/h", "4,600 m", "1,000 km"],
+  fp1: ["~$55,000", "~400 km/h", "~3,000 m", "1,600 km"],
+  liutyi: ["~$200,000", "~160 km/h", "~2,000 m", "~2,500 km"],
+  gerbera: ["~$10,000", "~160 km/h", "~3,000 m", "~300 km"],
+  molniya: ["~$1,600", "~120 km/h", "~1,000 m", "~50 km"],
+  ram2x: ["~$15,000", "~150 km/h", "~1,500 m", "~30 km"],
+  fpv: ["~$400", "~140 km/h", "~500 m", "~10 km"],
+};
 // The flag represents the lead developer's country, independent of the livery.
 export const origins = {
   vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
@@ -258,7 +204,13 @@ export const proxy = {
   rq4b: "vtol",
   rq7b: "vtol",
   mq8c: "multirotor",
+  // Newer profiles fly the generic physics of their class: rotorcraft hover, fixed wings use the VTOL model.
+  mavic3: "multirotor", evomax: "multirotor", vampire: "multirotor",
+  lucas: "vtol", x47b: "vtol", neuron: "vtol", avenger: "vtol", akinci: "vtol", aksungur: "vtol",
+  mq28: "vtol", orlan10: "vtol", leleka: "vtol", shark: "vtol", tb2: "vtol", mohajer6: "vtol",
+  ch95: "vtol", wingloong2: "vtol", hermes900: "vtol",
 };
+// Largest horizontal extent of each model, which sizes its map symbol.
 const spans = {
   vbat: 3.25,
   xbat: 3.67,
@@ -270,6 +222,9 @@ const spans = {
   rq4b: 4.94,
   rq7b: 3.16,
   mq8c: 2.82,
+  lucas: 2.85, x47b: 4.05, neuron: 3.98, avenger: 4.26, akinci: 4.33, aksungur: 4.85,
+  mavic3: 2.55, evomax: 2.86, mq28: 3.34, vampire: 2.86, orlan10: 3.16, leleka: 2.39,
+  shark: 3.48, tb2: 4.05, mohajer6: 3.65, ch95: 4.15, wingloong2: 4.34, hermes900: 4.05,
 };
 const vertex = `
 attribute vec3 position,normal;
@@ -453,10 +408,10 @@ function renderer() {
 let gpu;
 const requests = new Map();
 export const modelLoading = (id) => requests.get(id) === "loading";
-export async function loadModels(onchange, catalogue = models) {
+export async function loadModels(onchange, ids = Object.keys(models)) {
   gpu ??= renderer();
   await Promise.all(
-    Object.keys(catalogue).map(async (id) => {
+    ids.map(async (id) => {
       if (requests.has(id)) return;
       requests.set(id, "loading");
       try {

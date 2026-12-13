@@ -447,7 +447,6 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .hangar-head .segmented{background:var(--panel-hi)}
 .hangar-head .segmented button{min-height:27px}
 .hangar-head .segmented button[aria-pressed=true]{color:var(--accent);background:var(--bg)}
-#downloadModel{margin-left:auto;align-self:end;padding-block:7px}
 .hangar-stage{align-self:stretch;display:grid;grid-template-rows:1fr auto;gap:7px}
 #modelViewer{display:block;width:100%;height:100%;min-height:0;object-fit:contain;cursor:grab;touch-action:none;border-radius:6px;background:radial-gradient(ellipse,#657581,#24333c 78%,#1c2830)}
 #modelViewer:active{cursor:grabbing}
@@ -462,6 +461,12 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 #modelShelf [data-model=xbat] canvas{filter:drop-shadow(0 0 7px #bed6ef55)}
 #modelInfo{display:grid;gap:6px}
 #modelInfo h3,#modelInfo p,.aircraft-reference p{margin:0}
+.model-title{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px}
+.model-title dl{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;font-size:13px}
+.model-title dl div{justify-content:start;gap:5px}
+.model-title dt{color:var(--muted)}
+.model-title dt::after{content:":"}
+.model-title dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .aircraft-reference{display:grid;gap:6px}
 .aircraft-reference .row{font-size:13px;gap:6px 12px}
 .aircraft-reference strong{font:500 15px var(--mono);color:var(--accent)}

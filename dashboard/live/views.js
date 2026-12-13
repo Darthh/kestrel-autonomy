@@ -1,7 +1,7 @@
 import { callsign, clock, colors } from "./geography.mjs";
 import { missions, weather, sites, estimate, validate, elevations } from "./missions.mjs";
 import { activity, summary } from "./recorder.mjs";
-import { models as names, proxy } from "./airframes.mjs";
+import { models as names, proxy, specs } from "./airframes.mjs";
 export const esc = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export const btn = (id, text, primary = false) =>
@@ -234,6 +234,10 @@ export function checklist(p, model, site) {
           : "Generic " +
             [...new Set((p.fleet.length ? p.fleet : [p.profile]).map((id) => proxy[id]))].join(" / "),
       ],
+      ...[...new Set(p.fleet.length ? p.fleet : [p.profile])].map((id) => {
+        const [cost, speed, height, range] = specs[id];
+        return [names[id] + " (reported)", speed + " max · " + height + " ceiling · " + range + " range · " + cost];
+      }),
       ["Survey bounds (north, east)", [s, w].join(", ") + " to " + [n, e].join(", ") + " m"],
       ...(est.lanes
         ? [

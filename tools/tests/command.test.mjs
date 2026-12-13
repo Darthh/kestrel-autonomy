@@ -24,6 +24,8 @@ import {
   previewPoints,
   previewFrame,
   previewBasis,
+  proxy,
+  specs,
   studioAngles,
 } from "../../dashboard/live/airframes.mjs";
 
@@ -118,7 +120,7 @@ test("Templates produce bounded configurations and preserve skin-independent set
     aircraft.map((m) => m.id),
     Object.keys(models)
   );
-  assert.equal(aircraft.length, 10);
+  assert.equal(aircraft.length, 28);
   assert.throws(() => validate({ ...plan, profile: "scenario" }));
   assert.throws(() => validate({ ...plan, fleet: ["mq9", "mq8b"] }));
   assert.match(
@@ -194,8 +196,31 @@ test("Personal hangar groups can be changed without affecting the model catalogu
   assert.equal(hangarGroup("example"), "");
   assert.deepEqual(Object.keys(hangarNames), before);
 });
+test("Every reusable drone and LUCAS fly in plans with their own airframe class", () => {
+  assert.equal(hangarGroup("lucas"), "single");
+  const plannable = Object.keys(hangarNames).filter((id) => id === "lucas" || hangarGroup(id) === "reusable");
+  assert.equal(plannable.length, 28);
+  for (const id of plannable) {
+    const entry = aircraft.find((a) => a.id === id);
+    assert.ok(entry?.summary, id);
+    const p = validate({ ...template("sandbox", presets, entry), preset: false, count: 2, fleet: [id, "bolt"] });
+    assert.equal(p.profile, id);
+    assert.match(config(p, presets, aircraft, site), new RegExp("airframes = " + proxy[id] + " multirotor\\n"));
+  }
+});
+test("Every hangar aircraft lists cost, speed, height and range", () => {
+  assert.deepEqual(Object.keys(specs).sort(), Object.keys(hangarNames).sort());
+  for (const [id, row] of Object.entries(specs)) {
+    assert.equal(row.length, 4, id);
+    const [cost, speed, height, range] = row;
+    assert.match(cost, /^~?\$[\d,.]+( million)?$/, id);
+    assert.match(speed, /^~?[\d,]+ km\/h$/, id);
+    assert.match(height, /^~?[\d,]+ m$/, id);
+    assert.match(range, /^~?[\d,]+ km$/, id);
+  }
+});
 test("Gallery entries have editable Blender scenes and stay out of simulation plans", () => {
-  assert.equal(Object.keys(exhibits).length, 32);
+  assert.equal(Object.keys(exhibits).length, 14);
   assert.equal(Object.keys(hangarNames).length, Object.keys(models).length + Object.keys(exhibits).length);
   const descriptions = new Set();
   for (const [id, { scene, name, summary }] of Object.entries(exhibits)) {
