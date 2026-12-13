@@ -19,6 +19,11 @@ KestrelLive().then((M) => {
 
   assert.strictEqual(call("kl_zone", "number", ["string", "number", "number", "number"], ["gps_jammers", 300, 0, 120]), 0);
   assert.strictEqual(call("kl_zone", "number", ["string", "number", "number", "number"], ["gps_jammers", 0, 0, -1]), 1, "bad radius refused");
+  const tree = JSON.parse(M.UTF8ToString(call("kl_tree", "number", ["number"], [0])));
+  assert.strictEqual(tree.name, "Root", "behavior tree");
+  assert.ok(tree.children.some((c) => c.status === "running"), "a running branch");
+  assert.strictEqual(M.UTF8ToString(call("kl_tree", "number", ["number"], [99])), "null", "no such drone");
+  assert.ok(JSON.parse(text("kl_layers")).limits.nav_sigma_max > 0, "mission limits");
   assert.strictEqual(call("kl_fail", "number", ["number"], [0]), 0);
   call("kl_advance", null, ["number"], [20]);
   state = JSON.parse(text("kl_state"));

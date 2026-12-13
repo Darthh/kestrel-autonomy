@@ -80,6 +80,17 @@ TEST(LiveSession, ABadCommandIsRefusedAndChangesNothing) {
   EXPECT_NE(live.layers().find("\"lanes\":["), std::string::npos);
 }
 
+TEST(LiveSession, ReportsEachVehiclesTreeAndTheMissionLimits) {
+  LiveSession live(std::string(kScenario) + "nav_sigma_max = 18\n", 2);
+  live.advance(30.0);
+  const std::string tree = live.tree(1);
+  EXPECT_EQ(tree.rfind("{\"name\":\"Root\",\"kind\":\"fallback\",\"status\":\"running\"", 0), 0u) << tree;
+  EXPECT_NE(tree.find("\"name\":\"ReturnToHome\""), std::string::npos) << tree;
+  EXPECT_THROW(live.tree(3), std::runtime_error);
+  EXPECT_NE(live.layers().find("\"nav_sigma_max\":18.00"), std::string::npos) << live.layers();
+  EXPECT_NE(live.layers().find("\"airframe\":\"multirotor\""), std::string::npos) << live.layers();
+}
+
 
 TEST(LiveSession, StreamsEveryVehicleEventOnce) {
   // Polled after every step. The GPS fix taken at the end of the step to 20 s is rejected

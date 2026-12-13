@@ -58,6 +58,10 @@ EMSCRIPTEN_KEEPALIVE const char* kl_export() {
   out = session ? session->exportConfig() : "";
   return out.c_str();
 }
+EMSCRIPTEN_KEEPALIVE const char* kl_tree(int agent) {
+  if (guarded([&] { out = session->tree(agent); })) out = "null";
+  return out.c_str();
+}
 EMSCRIPTEN_KEEPALIVE int kl_zone(const char* key, double north, double east, double radius) {
   return guarded([&] { session->addZone(key, north, east, radius); });
 }

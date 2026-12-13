@@ -15,9 +15,10 @@ The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the 
 ## Follow a handoff
 
 1. Choose **Menu → Guided demo → Start guided simulation**. **Wildfire Watch** opens 50 seconds into a three-aircraft survey at Lake Cuyamaca. Use **Restart** to see the launch. Keep the default seed and settings for this walkthrough.
-2. At 55 seconds KST-02 stops reporting. Select the alert. Check the timestamp of its last report, then select a remaining aircraft and open **Behavior tree** to inspect its current activity. **Operator** shows estimates. The truth view is for evaluating simulation errors.
+2. At 55 seconds KST-02 stops reporting. Select the alert. Check the timestamp of its last report, then select a remaining aircraft and open **Behavior tree** to inspect its current activity. The tree is the engine's own, with every node's status as of the last change of path: which conditions failed (so no emergency or return was needed), which actions succeeded and which one is running. **Operator** shows estimates. The truth view is for evaluating simulation errors.
 3. Open **Fleet** and watch two unfinished lanes change hands. Bookmark the handoff with **B**. Use **Run to end** to finish the exercise.
 4. Open **Debrief**. The two remaining aircraft complete all seven lanes, yet some ground stays unobserved. Lane completion counts finished assignments. Coverage counts sample points in the estimated camera footprint on a 32 × 24 grid. Turn on **Coverage** to find the gaps.
+   If you made instructor changes (a failure, a jammer, an outage), **Fly it without them** reruns the same plan and seed without them in a background worker and reports the difference in survey time.
 5. Choose **View report → Print or save PDF** for an instructor summary. The report follows the current playback time.
 
 ## Build a different exercise

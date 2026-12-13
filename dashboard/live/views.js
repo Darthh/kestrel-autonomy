@@ -475,6 +475,35 @@ function branches(a, frames, id, skill) {
     "<small>Branch history uses the sampled active path. Short transitions can fall between frames.</small>"
   );
 }
+// The engine's own tree: every node with the status it had at the snapshot.
+function engineTree(snapshot) {
+  const word = { running: "Active", success: "Succeeded", failure: "Failed", idle: "Not ticked" };
+  const glyph = { fallback: "?", sequence: "→", condition: "◇", action: "▸" };
+  const rows = [];
+  (function walk(n, depth) {
+    rows.push(
+      '<div class="branch ' +
+        (n.status === "running" ? "active" : n.status === "idle" ? "muted" : "") +
+        '" style="margin-left:' +
+        depth * 16 +
+        'px"><span aria-hidden="true">' +
+        (glyph[n.kind] || "·") +
+        "</span> " +
+        esc(n.name) +
+        " · " +
+        (word[n.status] || n.status) +
+        "</div>"
+    );
+    (n.children || []).forEach((c) => walk(c, depth + 1));
+  })(snapshot.tree, 0);
+  return (
+    "<h3>Behavior tree at " +
+    clock(snapshot.t) +
+    "</h3>" +
+    rows.join("") +
+    "<small>Node statuses read from the engine whenever the active path changed: ? fallback (first branch that does not fail), → sequence, ◇ condition, ▸ action.</small>"
+  );
+}
 export function inspect(rec, k, id, tree = false) {
   const f = rec.frames[k],
     a = f.reports[id],
@@ -498,7 +527,9 @@ export function inspect(rec, k, id, tree = false) {
     " last report</small></div>" +
     (a.lost ? '<p class="danger">Disconnected. The following values are from recorded reports.</p>' : "") +
     (tree
-      ? branches(a, frames, id, rec.plan.skill) +
+      ? ((snapshot) => (snapshot ? engineTree(snapshot) : branches(a, frames, id, rec.plan.skill)))(
+          rec.treeAt?.(id, a.lost && a.seen !== null ? rec.at(a.seen) : k)
+        ) +
         stats([
           ["GPS", a.gps_used ? "Used" : "Unavailable"],
           ["Visual odometry", a.vo ? "Active" : "Offline"],

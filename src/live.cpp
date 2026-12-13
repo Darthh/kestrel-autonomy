@@ -152,13 +152,22 @@ std::string LiveSession::exportConfig() const {
   return o.str();
 }
 
+std::string LiveSession::tree(int agent) const {
+  if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
+  return bt::describe(world_->agent(agent).mission().tree());
+}
+
 std::string LiveSession::layers() const {
   const Scenario& s = world_->scenario();
   const Scenario b = Scenario::fromConfig(Config::parse(base_, "live"));  // the scenario's own zones come first
   std::ostringstream o;
   o << "{\"fence\":" << num(s.fence_radius, 1) << ",\"survey\":[" << num(s.survey[0], 1) << "," << num(s.survey[1], 1) << ","
     << num(s.survey[2], 1) << "," << num(s.survey[3], 1) << "],\"mission\":" << quoted(s.mission_type) << ",\"agents\":" << s.agents
-    << ",\"duration\":" << num(s.duration, 1) << ",";
+    << ",\"duration\":" << num(s.duration, 1) << ",\"airframe\":" << quoted(s.airframe) << ",\"limits\":{\"nav_sigma_max\":"
+    << num(s.nav_sigma_max, 2) << ",\"battery_reserve\":" << num(s.battery_reserve, 1) << ",\"battery_critical\":"
+    << num(s.battery_critical, 1) << ",\"link_timeout\":" << num(s.link_timeout, 1) << ",\"avoid_radius\":" << num(s.avoid_radius, 1)
+    << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
+    << num(s.altitude, 1) << "},";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
   zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());
