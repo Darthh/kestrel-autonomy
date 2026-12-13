@@ -157,7 +157,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "ship", "ship_speed", "ship_heading", "sea_state",
+      "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
@@ -199,6 +199,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.map_nav = c.number("map_nav", 0.0) != 0.0;
   s.map_featureless = parseZones(c, "map_featureless");
   s.map_change = c.number("map_change", s.map_change);
+  s.map_source = c.text("map_source", "");
+  // The site name becomes a folder name: letters, digits and hyphens only.
+  require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
+                                   s.map_source.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", 6) == std::string::npos),
+          "map_source must be atlas:<site>, a lower-case atlas folder name");
 
   s.gps_outages = parseWindows(c, "gps_outages");
   s.vo_outages = parseWindows(c, "vo_outages");

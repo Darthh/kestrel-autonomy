@@ -82,7 +82,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
 | Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU detector; slow-spoofing CUSUM test against a GPS-free reference filter. |
 | Terrain-aided navigation | Particle filter matching laser-altimeter terrain heights against a map, fused as inflated position fixes when GPS is unavailable. |
-| Map-matching navigation | A nadir camera image correlated against a reference orthophoto (with its own registration error) over the filter's 3-sigma area; textureless, weak or ambiguous matches are refused; accepted matches are independent position fixes. |
+| Map-matching navigation | A nadir camera image correlated against a reference orthophoto (procedural, or a ground-station atlas site's real NAIP aerial photo, with its own registration error) over the filter's 3-sigma area; textureless, weak or ambiguous matches are refused; accepted matches are independent position fixes. |
 | Ship operations | Launch from and recovery to a ship's moving, heaving, rolling deck: the ship broadcasts its deck state, an autoregressive model predicts deck motion, the vehicle descends only into a predicted quiet spell and waves off if the deck moves more than predicted, and ship-relative beacons fix its position near the deck without GPS. |
 | Plug-in skills | A versioned interface for outside mission behaviour (sees estimates, may only request motion), with a registry, an orbit, a drifting expanding-square search and a deliberately misbehaving skill that the tree and the safety monitor contain. |
 | Mission autonomy | Behavior-tree engine (sequence with memory, reactive fallback, conditions, actions) running a lawnmower survey. |
@@ -204,7 +204,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 
 ## Scenarios and results
 
-Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario: 700 single-vehicle runs plus the swarm runs and the dashboard studies. CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
+Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers below are the worst case over 20 seeds per scenario: 720 single-vehicle runs plus the swarm runs and the dashboard studies. CI rebuilds them on every push. All runs use 4 m/s gusty wind unless stated.
 
 **Navigation and integrity**
 
@@ -226,6 +226,7 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `ew_transit_unrouted` | Same jammer, routing off | `completed` | Straight through it both ways: at least 36.7 s without GPS |
 | `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst 5.0 m at altitude (`gps_vo_loss`: 56 m, and it gives up); lands within 9.7 m |
 | `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst 7.4 m at altitude |
+| `map_nav_mission_bay` | VTOL at 120 m over Mission Bay without GPS or VO, camera matched to the real aerial photo | `completed` | Matches refused 17–22 % of the time (water, bare fields, the freeway); worst 60 m crossing the bay, metres again on the far shore; lands within 10.5 m |
 
 **Mission autonomy**
 
@@ -333,6 +334,21 @@ Visual odometry and terrain matching are relative: they slow drift down but neve
 The simulation does not hand the matcher an easy problem. The camera sees today's ground (new detail the map lacks, exposure changes, pixel noise, a degree of pointing error), turned by the filter's own heading error. The reference map is registered with an error of about a metre that varies slowly over hundreds of metres and is drawn afresh each run. Over independent positions the fixes are consistent (a unit test measures mean NEES 2.1 against an ideal 2.0). In flight, fixes a few seconds apart share the map's registration error, so they are weighted 2.2× lighter, and the scenarios hold consistency to the same lower bar as terrain matching.
 
 With GPS jammed and visual odometry gone, `gps_vo_loss` drifts to 56 m and gives up the survey. `map_nav` finishes it with a worst error of 5.0 m at altitude. Below about 12 m the image covers too little ground to match, so the last of the descent is inertial and the landing is within 9.7 m. Over the lake in `map_nav_featureless` the matcher refuses every frame, and the filter coasts with honestly growing uncertainty until the far shore.
+
+### Over a real place
+
+`map_source = atlas:<site>` replaces the procedural texture with one of the ground station's seven [atlas sites](dashboard/live/assets/atlas/README.md). The camera sees the site's USDA NAIP aerial photo (about 5 m per pixel) in grey. The reference map is the same photo with its registration error. The ground follows the site's USGS elevation grid, so the simulator and the station's map show the same ground. Local north/east metres map to photo pixels exactly as the station's `FieldSite` maps them; a unit test checks heights against it. Water never looks the same twice (waves, glint, boats), so inside the census water mask the camera sees a fresh, nearly uniform surface instead of the photo's. `python -m kestrel_tools.atlas` (run from `tools/`) decodes a site's WebP once into raw grey levels beside it. These files are git-ignored, and the scenario runner decodes on demand.
+
+Real imagery is harder than the procedural texture. At 120 m (6 m ground pixels), a unit test over Mission Bay accepts 81 % of frames over textured land. It accepts none of 68 frames over water and none of 5 over uniform ground (photo contrast below the camera's own noise). It makes no false fix, and its NEES is 0.84 per axis. The procedural texture accepts 400 of 400 at the same height. On land, the refusals are bare fields and straight roads, where a frame fits equally well anywhere along the road. An accepted fix's uncertainty is 0.4 ground pixels when that exceeds 1.4 m, as measured on the photo.
+
+`map_nav_mission_bay` flies a VTOL from Fiesta Island across the bay's east arm and surveys the far shore at 120 m. GPS is lost after 60 s and visual odometry after 120 s. Over 20 seeds, against the same flight on the procedural texture:
+
+| Same flight, 20 seeds | Time with matches refused | Mean RMSE | Worst error | Landing | Ensemble NEES in bounds |
+|---|---|---|---|---|---|
+| Mission Bay aerial photo | 17–22 % | 4.9 m | 60 m | ≤ 10.5 m | 84 % |
+| Procedural texture | 0–3 % | 2.2 m | 12 m | ≤ 10.8 m | 82 % |
+
+The worst error comes on the way back. Crossing about 450 m of water in wing flight, the aircraft has only the IMU (the simulator has no airspeed sensor). The error grows to 60 m, the filter's uncertainty grows with it, and the first match on the island pulls the estimate back to a few metres. The pad is 200 m south-east of the atlas launch marker, because the marker's bare field is refused at every height. Landing on the marker, the last 90 s of the hover descent would be inertial and end 6–155 m off, though always inside the filter's 3σ.
 
 ## Ship launch and recovery
 
@@ -579,7 +595,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 
 | Layer | What it checks | Where |
 | --- | --- | --- |
-| C++ unit tests (GoogleTest, 108) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image), deck-motion prediction (predicted quiet spells are really quiet), plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, a refused action changes nothing. Reciprocal avoidance (head-on pair, six-way swap), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter and tasking, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone; CBBA convergence, outbidding, re-auction; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
+| C++ unit tests (GoogleTest, 108) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image; samples an atlas photo where the ground station draws it; on the Mission Bay photo refuses water and uniform ground, with no false fix), deck-motion prediction (predicted quiet spells are really quiet), plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, a refused action changes nothing. Reciprocal avoidance (head-on pair, six-way swap), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter and tasking, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone; CBBA convergence, outbidding, re-auction; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay. | [`tests/`](tests) |
 | Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF and UKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](tools/tests) |
 | Failure search (pytest) | Check margins agree with pass and fail; envelope templates; a search finds a planted failure and the scenario file it writes reproduces it. | [`tools/tests/test_falsify.py`](tools/tests/test_falsify.py) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](tools/tests/test_metrics.py) |
@@ -639,7 +655,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── config.hpp              # key = value scenario parser
 │   ├── integrity.hpp           # Sensor health, stuck detector, spoofing CUSUM
 │   ├── live.hpp                # LiveSession: a run an operator can change, export and rewind
-│   ├── mapnav.hpp              # Ground texture, camera image, map matching
+│   ├── mapnav.hpp              # Ground texture or atlas photo, camera image, map matching
 │   ├── mission.hpp             # Mission tree, contingency rules (or a learned policy), controller
 │   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
 │   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf
@@ -656,10 +672,11 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   └── vehicle.hpp             # Truth dynamics: drag, wind, tail-sitter attitude, sensors
 ├── src/                        # Implementations of the above
 ├── tests/                      # GoogleTest unit and closed-loop tests
-├── scenarios/*.cfg             # 42 scenarios, each with its own expectations
+├── scenarios/*.cfg             # 43 scenarios, each with its own expectations
 ├── tools/kestrel_tools/
 │   ├── runner.py               # Run the simulator, load its output, run in parallel
 │   ├── metrics.py              # Error, NEES, ensemble NEES, mission metrics
+│   ├── atlas.py                # Decode the atlas sites' photos for map_source = atlas:<site>
 │   ├── rules.py                # expect_* lines -> pass/fail checks
 │   ├── dashboard.py            # Monte Carlo suite and studies -> site/
 │   ├── contingency.py          # Gymnasium environment, cross-entropy training, rules vs learned
@@ -773,6 +790,7 @@ expect_anees_in_bounds_min = 0.85
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
 | `comm_latency`, `comm_bandwidth`, `comm_relay`, `relay_hold` | 0 s, 0 (unlimited), 0, 0 | Late (±25 % jitter), rate-limited (messages per second) and relayed swarm radio; a multirotor flies out to hold as a relay (needs `comm_relay` and `collision_avoidance`) |
 | `map_nav`, `map_featureless`, `map_change` | 0, none, 0.15 | Camera-to-map matching while GPS is out; circles of ground with no texture; scene change since the map was made |
+| `map_source` | procedural | `atlas:<site>`: match against that atlas site's real aerial photo and fly over its elevation grid |
 | `ship`, `ship_speed`, `ship_heading`, `sea_state`, `deck_window`, `deck_beacon` | 0, 5 m/s, 90°, 3, 1, 1 | Launch from and recover to a moving ship; wait for a predicted quiet deck; ship-relative beacons near the deck |
 | `skill`, `skill_args` | none | A plug-in skill flies the mission instead of the survey |
 | `battery_drain_wing` | built-in estimate | %/s in wing flight for a VTOL (cruise and return costs then use it) |
@@ -797,7 +815,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Collision avoidance is 2-D.** Drones avoid each other in the horizontal plane at survey altitude, using beacons of their estimates; there is no vertical separation and no avoidance of non-cooperative aircraft. It assumes the other drone takes half of the avoiding and flies straight; a wing in cruise does neither, which is why a mixed swarm puts its wings in a band of their own.
 - **Tracking assumes known identities.** Each detection says which vehicle it came from; real tracking would have to associate them, as the search-and-rescue tracker does. Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
-- **Map matching is against a synthetic map.** The ground is procedural texture on flat terrain, with no 3-D relief, seasons, shadows or lens effects. The registration error model (about a metre, slowly varying) and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
+- **Map matching uses one photo for both camera and map.** With `map_source = atlas:<site>` the camera sees a real NAIP orthophoto, but the same photo as the map: no other season, sun angle, parallax from 3-D relief or lens effects, and only the scene-change noise. Mission Bay is the one site with a scenario. NAIP is resampled to about 5 m per pixel, and its registration error is modelled as the procedural map's (about a metre, slowly varying); NAIP's own specification allows several metres. The procedural map remains the default and is flat unless an elevation grid is given. The registration error model and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
 - **Aircraft models** are unarmed visual approximations. Kestrel uses generic rotor, VTOL and tail-sitter dynamics. Optional survey presets use illustrative energy curves. No aircraft-specific flight performance has been validated.
 - **Relays react; they do not plan.** A relay sets off 5 s after a drone falls silent, so the first "presumed lost" still happens before it is in place, and nothing keeps the swarm from splitting in the first place. Only multirotors relay, since a wing cannot hover. A relay knows where the silent drone is only from its last beacon, so a drone that keeps flying away beyond the relay's reach is taken for failed. Drones do not say who is relaying: in `swarm_ddil_relay` a second drone with no lanes left flies out for about 18 s after the first relay has given the failed drone up.

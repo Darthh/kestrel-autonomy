@@ -173,6 +173,7 @@ def compute(run: Run) -> dict:
     vo_lost = first_event(run, "vo_lost")
 
     ship = run.summary.get("ship")
+    home = [float(v) for v in run.config.get("home", "0 0").split()]  # the launch pad, north east
     return {
         **ship_metrics(ship),
         "outcome": run.summary["outcome"],
@@ -198,7 +199,7 @@ def compute(run: Run) -> dict:
         "within_3sigma": float(np.mean(err <= 3.0 * sigma)),
         "yaw_rmse_deg": _rms(yaw_err),
         # From a ship, home is the landing spot on its moving deck.
-        "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1], run.col("py")[-1])),
+        "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1] - home[0], run.col("py")[-1] - home[1])),
         "landing_sigma": float(sigma[-1]),
         "max_range": _max(np.hypot(run.col("px"), run.col("py"))),
         "fence_radius": float(run.summary["fence_radius"]),

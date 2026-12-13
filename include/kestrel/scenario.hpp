@@ -58,6 +58,9 @@ struct Scenario {
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
   double map_change = 0.15;               // scene change since the map was made, 0 to 1
+  // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
+  // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
+  std::string map_source;
 
   // Sensor outages and attacks
   std::vector<Window> gps_outages;

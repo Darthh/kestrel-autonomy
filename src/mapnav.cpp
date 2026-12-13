@@ -2,10 +2,58 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <stdexcept>
 #include <utility>
+
+#ifndef KESTREL_ATLAS_DIR  // set by CMake; a build without it runs from the source tree
+#define KESTREL_ATLAS_DIR "dashboard/live/assets/atlas"
+#endif
 
 namespace kestrel {
 namespace {
+
+constexpr double kEarthRadius = 6378137.0;  // m, WGS 84 and Web Mercator
+constexpr double kE2 = 6.6943799901413165e-3;
+constexpr double kDeg = kPi / 180.0;
+
+std::string readFile(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) throw std::runtime_error("cannot read " + path);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// The `count` numbers after "key" in the builder's site.json.
+std::vector<double> jsonNumbers(const std::string& text, const std::string& key, std::size_t count) {
+  const std::size_t at = text.find('"' + key + '"');
+  if (at == std::string::npos) throw std::runtime_error("site.json has no " + key);
+  const char* p = text.c_str() + at + key.size() + 2;
+  std::vector<double> out;
+  while (out.size() < count) {
+    while (*p != '\0' && std::strchr(" \t\r\n:,[", *p) != nullptr) ++p;
+    char* end = nullptr;
+    const double v = std::strtod(p, &end);
+    if (end == p || !std::isfinite(v)) throw std::runtime_error("site.json: bad " + key);
+    out.push_back(v);
+    p = end;
+  }
+  return out;
+}
+
+// Bilinear sample of a size x size grid with values at pixel centres, at image fraction (u, v).
+template <typename T>
+double sampleGrid(const std::vector<T>& grid, int size, const Vec2& uv) {
+  if (!(uv.x() >= 0.0 && uv.x() <= 1.0 && uv.y() >= 0.0 && uv.y() <= 1.0)) return std::numeric_limits<double>::quiet_NaN();
+  const double x = std::clamp(uv.x() * size - 0.5, 0.0, size - 1.0), y = std::clamp(uv.y() * size - 0.5, 0.0, size - 1.0);
+  const int c = std::min(size - 2, static_cast<int>(x)), r = std::min(size - 2, static_cast<int>(y));
+  const double fx = x - c, fy = y - r;
+  const auto at = [&](int i, int j) { return static_cast<double>(grid[static_cast<std::size_t>(i) * static_cast<std::size_t>(size) + static_cast<std::size_t>(j)]); };
+  return (1 - fy) * ((1 - fx) * at(r, c) + fx * at(r, c + 1)) + fy * ((1 - fx) * at(r + 1, c) + fx * at(r + 1, c + 1));
+}
 
 constexpr double kMinContrast = 0.02;   // image grey-level std below this: nothing to match
 constexpr double kMinPeak = 0.6;        // weakest correlation accepted
@@ -14,9 +62,10 @@ constexpr double kLobe = 8.0;           // m: correlations closer than this belo
 constexpr double kCoarseStep = 3.0;     // m
 constexpr double kFineStep = 0.5;       // m
 constexpr double kFineSpan = 3.0;       // m either side of the coarse peak
-constexpr double kRasterCell = 1.0;     // m
+constexpr double kRasterCell = 1.0;     // m, or a third of a ground pixel when pixels are larger
 constexpr double kMaxSearch = 150.0;    // m: a prior wider than this is not worth searching
 constexpr double kFixSigma = 1.4;       // m, 1-sigma of an accepted fix (measured in MapNav tests)
+constexpr double kFixPixels = 0.4;      // ... or this many ground pixels, when larger (measured on atlas photos)
 constexpr double kPointingSigma = 0.015;  // rad, camera pointing error per axis
 
 std::uint64_t mix(std::uint64_t x) {  // splitmix64 finaliser
@@ -31,10 +80,11 @@ double smooth(double u) { return u * u * (3.0 - 2.0 * u); }
 // The reference map sampled on a grid, so each candidate's patch is bilinear lookups.
 struct Raster {
   Vec2 origin;  // north, east of cell (0, 0)
+  double cell = kRasterCell;
   int rows = 0, cols = 0;
   std::vector<double> v;
   double at(const Vec2& p) const {
-    const double r = (p.x() - origin.x()) / kRasterCell, c = (p.y() - origin.y()) / kRasterCell;
+    const double r = (p.x() - origin.x()) / cell, c = (p.y() - origin.y()) / cell;
     const int r0 = std::clamp(static_cast<int>(std::floor(r)), 0, rows - 2);
     const int c0 = std::clamp(static_cast<int>(std::floor(c)), 0, cols - 2);
     const double fr = std::clamp(r - r0, 0.0, 1.0), fc = std::clamp(c - c0, 0.0, 1.0);
@@ -62,8 +112,80 @@ double correlation(const Raster& map, const std::vector<Vec2>& offsets, const st
 
 }  // namespace
 
-GroundTexture::GroundTexture(std::uint64_t seed, std::vector<Zone> featureless, std::uint64_t map_seed)
-    : seed_(seed), map_seed_(mix(map_seed)), featureless_(std::move(featureless)) {}
+Vec2 AtlasSite::uv(double north, double east) const {
+  // Local metres to degrees on the ellipsoid at the launch point, then Web Mercator.
+  const double d = 1.0 - kE2 * sq(std::sin(lat * kDeg));
+  const double north_degree = kDeg * kEarthRadius * (1.0 - kE2) / std::pow(d, 1.5);
+  const double east_degree = kDeg * kEarthRadius * std::cos(lat * kDeg) / std::sqrt(d);
+  const double x = kEarthRadius * kDeg * (lon + east / east_degree);
+  const double y = kEarthRadius * std::asinh(std::tan(kDeg * (lat + north / north_degree)));
+  const auto [west, south, east_edge, north_edge] = bounds;
+  return {(x - west) / (east_edge - west), (north_edge - y) / (north_edge - south)};
+}
+
+double AtlasSite::greyAt(double north, double east) const { return sampleGrid(grey, size, uv(north, east)) / 255.0; }
+double AtlasSite::wetAt(double north, double east) const { return sampleGrid(water, size, uv(north, east)) / 255.0; }
+double AtlasSite::heightAt(double north, double east) const { return sampleGrid(heights, samples, uv(north, east)) / 10.0; }
+
+std::vector<double> AtlasSite::elevationGrid(double step) const {
+  const double base = heightAt(0.0, 0.0);
+  std::vector<double> grid;
+  grid.reserve(65 * 65);
+  for (int j = -32; j <= 32; ++j) {
+    for (int i = -32; i <= 32; ++i) {
+      const double h = heightAt(j * step, i * step);
+      if (!std::isfinite(h)) throw std::runtime_error("the terrain grid reaches beyond the atlas site");
+      grid.push_back(std::round((h - base) * 10.0) / 10.0);
+    }
+  }
+  return grid;
+}
+
+AtlasSite loadAtlasSite(const std::string& folder) {
+  AtlasSite site;
+  const std::string meta = readFile(folder + "/site.json");
+  const auto base = jsonNumbers(meta, "base", 2), bounds = jsonNumbers(meta, "bounds3857", 4);
+  site.lat = base[0];
+  site.lon = base[1];
+  std::copy(bounds.begin(), bounds.end(), site.bounds.begin());
+  site.samples = static_cast<int>(jsonNumbers(meta, "samples", 1)[0]);
+  const std::string heights = readFile(folder + "/height.i16");
+  if (site.samples < 2 || heights.size() != 2 * static_cast<std::size_t>(site.samples) * static_cast<std::size_t>(site.samples) ||
+      !(bounds[2] > bounds[0] && bounds[3] > bounds[1]))
+    throw std::runtime_error(folder + ": inconsistent site.json and height.i16");
+  site.heights.resize(heights.size() / 2);
+  for (std::size_t i = 0; i < site.heights.size(); ++i) {  // little-endian on disk
+    const auto lo = static_cast<std::uint8_t>(heights[2 * i]), hi = static_cast<std::uint8_t>(heights[2 * i + 1]);
+    site.heights[i] = static_cast<std::int16_t>(static_cast<std::uint16_t>(lo | (hi << 8)));
+  }
+  std::string grey, water;
+  try {
+    grey = readFile(folder + "/aerial.gray");
+    water = readFile(folder + "/water.gray");
+  } catch (const std::runtime_error&) {
+    throw std::runtime_error(folder + " has no decoded photo: run `python -m kestrel_tools.atlas` from tools/");
+  }
+  site.size = static_cast<int>(std::lround(std::sqrt(static_cast<double>(grey.size()))));
+  if (site.size < 2 || grey.size() != static_cast<std::size_t>(site.size) * static_cast<std::size_t>(site.size) || water.size() != grey.size())
+    throw std::runtime_error(folder + ": aerial.gray and water.gray must be the same square size");
+  site.grey.assign(grey.begin(), grey.end());
+  site.water.assign(water.begin(), water.end());
+  double sum = 0.0, count = 0.0;
+  for (std::size_t i = 0; i < site.grey.size(); ++i) {
+    if (site.water[i] > 127) {
+      sum += site.grey[i];
+      count += 1.0;
+    }
+  }
+  if (count > 0.0) site.water_grey = sum / count / 255.0;
+  return site;
+}
+
+std::string atlasFolder(const std::string& site) { return std::string(KESTREL_ATLAS_DIR) + "/" + site; }
+
+GroundTexture::GroundTexture(std::uint64_t seed, std::vector<Zone> featureless, std::uint64_t map_seed,
+                             std::shared_ptr<const AtlasSite> site)
+    : seed_(seed), map_seed_(mix(map_seed)), featureless_(std::move(featureless)), site_(std::move(site)) {}
 
 double GroundTexture::noise(double north, double east, double scale, std::uint64_t salt) const {
   const double x = north / scale, y = east / scale;
@@ -89,8 +211,13 @@ double GroundTexture::flatness(double north, double east) const {
 }
 
 double GroundTexture::ground(double north, double east) const {
-  const double detail = 0.40 * noise(north, east, 40.0, 1) + 0.35 * noise(north, east, 15.0, 2) + 0.25 * noise(north, east, 6.0, 3);
-  return 0.5 + 0.9 * detail * (1.0 - 0.97 * flatness(north, east));
+  const double fade = 1.0 - 0.97 * flatness(north, east);
+  if (!site_) {
+    const double detail = 0.40 * noise(north, east, 40.0, 1) + 0.35 * noise(north, east, 15.0, 2) + 0.25 * noise(north, east, 6.0, 3);
+    return 0.5 + 0.9 * detail * fade;
+  }
+  const double photo = site_->greyAt(north, east);
+  return std::isfinite(photo) ? 0.5 + (photo - 0.5) * fade : 0.5;  // beyond the photo: no map, nothing to match
 }
 
 Vec2 GroundTexture::registrationError(double north, double east) const {
@@ -105,7 +232,10 @@ double GroundTexture::map(double north, double east) const {
 }
 
 double GroundTexture::seen(double north, double east, double change) const {
-  return ground(north, east) + change * 0.3 * noise(north, east, 3.0, 4);
+  const double land = ground(north, east) + change * 0.3 * noise(north, east, 3.0, 4);
+  const double wet = site_ ? site_->wetAt(north, east) : 0.0;
+  if (!(wet > 0.0)) return land;  // also NaN: beyond the photo
+  return (1.0 - wet) * land + wet * (site_->water_grey + 0.02 * noise(north, east, 3.0, 7));
 }
 
 MapImage renderMapImage(const GroundTexture& ground, const MapCameraSpec& spec, const Vec2& true_ne, double height,
@@ -161,10 +291,11 @@ MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& 
   const double reach = radius + half * image.gsd * std::sqrt(2.0) + kFineSpan + 2.0;
   Raster map;
   map.origin = prior - Vec2::Constant(reach);
-  map.rows = map.cols = static_cast<int>(std::ceil(2.0 * reach / kRasterCell)) + 2;
+  map.cell = std::max(kRasterCell, image.gsd / 3.0);
+  map.rows = map.cols = static_cast<int>(std::ceil(2.0 * reach / map.cell)) + 2;
   map.v.reserve(static_cast<std::size_t>(map.rows) * static_cast<std::size_t>(map.cols));
   for (int r = 0; r < map.rows; ++r) {
-    for (int c = 0; c < map.cols; ++c) map.v.push_back(ground.map(map.origin.x() + r * kRasterCell, map.origin.y() + c * kRasterCell));
+    for (int c = 0; c < map.cols; ++c) map.v.push_back(ground.map(map.origin.x() + r * map.cell, map.origin.y() + c * map.cell));
   }
 
   // Coarse: every other pixel, every kCoarseStep metres. Zero-mean, unit-norm image term for each set.
@@ -230,7 +361,7 @@ MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& 
   } else {
     fix.ok = true;
     fix.position = at;
-    fix.cov = Mat2::Identity() * sq(kFixSigma);
+    fix.cov = Mat2::Identity() * sq(std::max(kFixSigma, kFixPixels * image.gsd));
   }
   return fix;
 }

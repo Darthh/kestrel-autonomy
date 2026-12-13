@@ -53,6 +53,8 @@ add_library(kestrel
   src/tracking.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
+# Where map_source = atlas:<site> finds the ground station's field maps.
+target_compile_definitions(kestrel PRIVATE KESTREL_ATLAS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas")
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
 if(MSVC)
   target_compile_options(kestrel PRIVATE /W4 /permissive- /utf-8)
