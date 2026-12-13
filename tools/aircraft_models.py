@@ -16,8 +16,9 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-import fleet_models
+import exhibit_aircraft
 import exhibit_wings
+import fleet_models
 from aircraft_studio import save_studio
 from fleet_geometry import TRIM, Sculpt
 from xbat_model import FINISHES, build_xbat
@@ -58,6 +59,7 @@ def paint_library():
     return materials
 
 
+exhibits = {**exhibit_wings.EXHIBITS, **exhibit_aircraft.EXHIBITS}
 catalogue = {
     "xbat": ("X-BAT", lambda g: build_xbat(g.mesh, g.materials)),
     "bolt": ("Bolt", fleet_models.bolt),
@@ -69,7 +71,7 @@ catalogue = {
     "rq4b": ("RQ-4B", lambda g: fleet_models.fixed(g, "rq4b")),
     "rq7b": ("RQ-7B", fleet_models.shadow),
     "mq8c": ("MQ-8C", lambda g: fleet_models.scout(g, True)),
-    **exhibit_wings.EXHIBITS,
+    **exhibits,
 }
 
 
@@ -204,7 +206,7 @@ if __name__ == "__main__":
     if options.only:
         build(options.only)
     elif options.exhibits:
-        for model_id in exhibit_wings.EXHIBITS:
+        for model_id in exhibits:
             build(model_id)
     else:
         if not options.assemble:
