@@ -613,7 +613,7 @@ function settings() {
   document.body.dataset.layout = prefs.layout;
   document.body.style.setProperty("--rail", prefs.layout === "custom" ? (prefs.width || 355) + "px" : "");
 }
-const countries = { us: "United States", fr: "France", ir: "Iran", tr: "Türkiye" };
+const countries = { us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China" };
 const flagPath = (id) => "assets/vendor/flag-" + origins[id] + ".svg";
 function aircraftFlag(id) {
   const country = countries[origins[id]];
@@ -696,7 +696,7 @@ const actions = {
         ) +
         '<div class="segmented" role="group" aria-label="Model view">' +
         '<button data-angle="studio">Studio</button><button data-angle="top">Top</button><button data-angle="side">Side</button></div>' +
-        '<div class="hangar-groups"><span id="hangarGroupTitle">Blender models</span>' +
+        '<div class="hangar-groups"><span id="hangarGroupTitle">Drone type</span>' +
         '<div class="segmented" role="group" aria-labelledby="hangarGroupTitle">' +
         '<button data-hangar-group="all" aria-pressed="true">All</button>' +
         '<button data-hangar-group="single" aria-pressed="false">Single-use drones</button>' +
@@ -809,10 +809,8 @@ const actions = {
       const title = [entry.maker, entry.name].filter(Boolean).join(" ");
       canvas.setAttribute("aria-label", title + " · interactive 3D model");
       $("modelInfo").innerHTML =
-        "<h3>" + aircraftFlag(id) + esc(title) + "</h3>" +
-        (exhibit
-          ? "<p>Editable Blender scene with separate meshes, materials, a studio camera and lighting.</p>"
-          : "<p>" + esc(entry.summary) + "</p>" + aircraftReference(entry));
+        "<h3>" + aircraftFlag(id) + esc(title) + "</h3><p>" + esc(entry.summary) + "</p>" +
+        (exhibit ? "" : aircraftReference(entry));
       $("modelActions").innerHTML = exhibit
         ? '<a class="primary" href="https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/design/' +
           exhibit.scene + '.blend" download>Download Blender scene</a><small>Gallery only · No simulation preset</small>'

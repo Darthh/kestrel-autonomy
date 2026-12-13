@@ -458,7 +458,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 #modelShelf button{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;background:#202a30;border:1px solid #424a52;border-radius:5px;gap:2px;padding:4px;color:#cad4dc}
 #modelShelf button:hover,#modelShelf button[aria-pressed=true]{border-color:#ffbb72;color:#ffbb72;background:#31383e}
 #modelShelf b{font-size:12px;font-weight:500;line-height:1.2}
-#modelShelf canvas{display:block;width:100%;height:clamp(36px,5.6vh,55px);object-fit:contain}
+#modelShelf canvas{display:block;width:100%;height:clamp(34px,4.75vh,49px);object-fit:contain}
 #modelShelf [data-model=xbat] canvas{filter:drop-shadow(0 0 7px #bed6ef55)}
 #modelInfo{display:grid;gap:6px}
 #modelInfo h3,#modelInfo p,.aircraft-reference p{margin:0}
@@ -478,7 +478,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 }
 @media(min-width:861px) and (max-height:800px){
   #sheet:has(#modelViewer){max-height:96dvh}
-  #modelShelf canvas{height:clamp(32px,5vh,42px)}
+  #modelShelf canvas{height:clamp(28px,4.3vh,36px)}
 }
 @media(max-width:860px){
   .hangar{grid-template-columns:minmax(0,1fr);gap:12px}
@@ -488,6 +488,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
   .hangar-head>.segmented,.hangar-groups{order:3;width:100%}
   .hangar-head .segmented button{flex:1;min-height:32px}
   .hangar-groups .segmented button{flex:1 1 auto;white-space:normal;height:auto;line-height:1.25;padding:6px}
+  .hangar-groups .segmented button:first-child{flex:none;white-space:nowrap;padding-inline:9px}
   #modelViewer{height:auto}
   #modelShelf{grid-row:5;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr))}
   #modelShelf canvas{height:52px}

@@ -182,6 +182,8 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
 test("Personal hangar groups can be changed without affecting the model catalogue", () => {
   const before = Object.keys(hangarNames);
   assert.equal(hangarGroup("vbat"), "reusable");
+  assert.equal(hangarGroup("mavic3"), "reusable");
+  assert.equal(hangarGroup("evomax"), "reusable");
   assert.equal(hangarGroup("vbat", { vbat: "" }), "");
   assert.equal(hangarGroup("vbat", { vbat: "unknown" }), "reusable");
   assert.equal(hangarGroup("example", { example: "single" }), "single");
@@ -189,9 +191,12 @@ test("Personal hangar groups can be changed without affecting the model catalogu
   assert.deepEqual(Object.keys(hangarNames), before);
 });
 test("Gallery entries have editable Blender scenes and stay out of simulation plans", () => {
-  assert.equal(Object.keys(exhibits).length, 8);
+  assert.equal(Object.keys(exhibits).length, 10);
   assert.equal(Object.keys(hangarNames).length, Object.keys(models).length + Object.keys(exhibits).length);
-  for (const [id, { scene, name }] of Object.entries(exhibits)) {
+  const descriptions = new Set();
+  for (const [id, { scene, name, summary }] of Object.entries(exhibits)) {
+    assert.ok(summary?.trim() && !descriptions.has(summary), "Each gallery aircraft needs its own description");
+    descriptions.add(summary);
     assert.equal(hangarNames[id], name);
     assert.ok(existsSync(new URL("design/" + scene + ".blend", base)));
     assert.throws(() => validate({ ...plan, profile: id }), /aircraft/);
@@ -253,6 +258,7 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
       {
         vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3,
         lucas: 2, x47b: 1, neuron: 1, shahed238: 1, shahed136: 2, avenger: 1, akinci: 3, aksungur: 3,
+        mavic3: 5, evomax: 5,
       }[id]
     );
     assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);

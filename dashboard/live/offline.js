@@ -26,6 +26,7 @@ self.addEventListener("message", (e) => {
     ...[
       "vbat", "xbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c",
       "lucas", "x47b", "neuron", "shahed238", "shahed136", "avenger", "akinci", "aksungur",
+      "mavic3", "evomax",
     ].map((x) => "assets/aircraft/" + x + ".glb"),
     "scene.js",
     "survey-map.js",
@@ -46,6 +47,7 @@ self.addEventListener("message", (e) => {
       "flag-fr.svg",
       "flag-ir.svg",
       "flag-tr.svg",
+      "flag-cn.svg",
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),

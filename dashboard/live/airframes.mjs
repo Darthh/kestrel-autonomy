@@ -14,14 +14,61 @@ export const models = {
 };
 // Gallery artwork has no simulation profile. Only the hangar uses this combined list.
 export const exhibits = {
-  lucas: { name: "LUCAS", scene: "LUCAS" },
-  x47b: { maker: "Northrop Grumman", name: "X-47B", scene: "X-47B" },
-  neuron: { maker: "Dassault", name: "nEUROn", scene: "nEUROn" },
-  shahed238: { name: "Shahed-238", scene: "Shahed-238" },
-  shahed136: { name: "Shahed-136", scene: "Shahed-136" },
-  avenger: { maker: "General Atomics", name: "Avenger", scene: "Avenger" },
-  akinci: { name: "Bayraktar AKINCI", scene: "Bayraktar-Akinci" },
-  aksungur: { name: "TAI Aksungur", scene: "TAI-Aksungur" },
+  lucas: {
+    name: "LUCAS",
+    scene: "LUCAS",
+    summary: "LUCAS came out of a U.S. effort to shorten drone development cycles. The project team presented it in the Pentagon courtyard in July 2025.",
+  },
+  x47b: {
+    maker: "Northrop Grumman",
+    name: "X-47B",
+    scene: "X-47B",
+    summary: "Northrop Grumman built the X-47B to study autonomous flight at sea. The U.S. Navy and industry team won the 2013 Collier Trophy for the project.",
+  },
+  neuron: {
+    maker: "Dassault",
+    name: "nEUROn",
+    scene: "nEUROn",
+    summary: "Dassault Aviation led teams from six European countries in developing this experimental aircraft. Its first flight took place in Istres, France, in 2012.",
+  },
+  shahed238: {
+    name: "Shahed-238",
+    scene: "Shahed-238",
+    summary: "Iran presented the Shahed-238 at a university exhibition in Tehran in November 2023 as part of a showcase of its aerospace research.",
+  },
+  shahed136: {
+    name: "Shahed-136",
+    scene: "Shahed-136",
+    summary: "The Shahed-136 is part of an Iranian drone family featured in Kyiv’s War Museum. Its 2023 exhibition documents the impact of the war on civilians in Ukraine.",
+  },
+  avenger: {
+    maker: "General Atomics",
+    name: "Avenger",
+    scene: "Avenger",
+    summary: "General Atomics uses the Avenger as a flying laboratory. Researchers test how autonomous flight software behaves outside the simulator.",
+  },
+  akinci: {
+    name: "Bayraktar AKINCI",
+    scene: "Bayraktar-Akinci",
+    summary: "Baykar developed the AKINCI in Türkiye. During the 2023 earthquake relief effort, it provided aerial imagery from the affected region in the south.",
+  },
+  aksungur: {
+    name: "TAI Aksungur",
+    scene: "TAI-Aksungur",
+    summary: "Turkish Aerospace developed the Aksungur. Türkiye’s forestry service uses it to spot wildfires early and help coordinate firefighting crews.",
+  },
+  mavic3: {
+    name: "DJI Mavic 3",
+    scene: "DJI-Mavic-3",
+    group: "reusable",
+    summary: "DJI designed the Mavic 3 for aerial photography and filmmaking. Its Hasselblad and telephoto cameras capture wide views and close-ups in one flight.",
+  },
+  evomax: {
+    name: "Autel EVO Max",
+    scene: "Autel-EVO-Max",
+    group: "reusable",
+    summary: "Autel Robotics makes the EVO Max series for field surveys and inspections. The 4T version shown here pairs visible and thermal imagery for work such as power line inspections.",
+  },
 };
 export const hangarNames = {
   ...models,
@@ -39,7 +86,7 @@ export const origins = {
   vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
   mq9: "us", mq1b: "us", mq8b: "us", rq4b: "us", rq7b: "us", mq8c: "us",
   lucas: "us", x47b: "us", neuron: "fr", shahed238: "ir", shahed136: "ir",
-  avenger: "us", akinci: "tr", aksungur: "tr",
+  avenger: "us", akinci: "tr", aksungur: "tr", mavic3: "cn", evomax: "cn",
 };
 export const proxy = {
   vbat: "tailsitter",

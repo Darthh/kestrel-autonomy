@@ -47,19 +47,19 @@ The **Command** view (the default) draws the picture an operator's C2 software w
 
 ## Inspect the aircraft
 
-The **Blender models** buttons beside **Side** filter the aircraft dropdown and the gallery together. Choose **All** to see everything. The simulation presets start under **Reusable drones**. To organize your own collection, select an aircraft and change **Group** below the preview. **Single-use drones** starts empty. Group choices stay in this browser and have no effect on a plan or on the aircraft’s behavior.
+The **Drone type** buttons beside **Side** filter the aircraft dropdown and the gallery together. Choose **All** to see everything. The ten simulation presets and the two civilian camera drones start under **Reusable drones**. To organize your own collection, select an aircraft and change **Group** below the preview. **Single-use drones** starts empty. Group choices stay in this browser and have no effect on a plan or on the aircraft’s behavior.
 
-Open **Menu → Aircraft hangar** and select one of 18 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. **Download GLB** saves the selected model. The ten simulation presets offer **Use in plan**. The eight gallery models offer **Download Blender scene**, which needs an internet connection.
+Open **Menu → Aircraft hangar** and select one of 20 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. **Download GLB** saves the selected model. The ten simulation presets offer **Use in plan**. The ten gallery models offer **Download Blender scene**, which needs an internet connection.
 
-![Kestrel aircraft hangar with the X-47B selected and a country flag beside each of the 18 names](assets/aircraft-hangar.png)
+![Kestrel aircraft hangar with the DJI Mavic 3 selected and a country flag beside each of the 20 names](assets/aircraft-hangar.png)
 
 [Open X-BAT in the hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) to inspect the graphite model. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference. The simulator keeps its generic tail-sitter speed and energy settings. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
 
-All 18 models are unarmed visual approximations in normalized display units. The eight gallery models are for viewing and editing only. V-BAT and X-BAT use the tail-sitter simulation. Ghost-X, Bolt and both Fire Scout variants use generic rotor dynamics. MQ-9 Reaper, MQ-1B Predator, RQ-4B Global Hawk and RQ-7B Shadow use a generic VTOL wing approximation.
+All 20 models are unarmed visual approximations in normalized display units. The ten gallery models are for viewing and editing only. V-BAT and X-BAT use the tail-sitter simulation. Ghost-X, Bolt and both Fire Scout variants use generic rotor dynamics. MQ-9 Reaper, MQ-1B Predator, RQ-4B Global Hawk and RQ-7B Shadow use a generic VTOL wing approximation.
 
 ### Edit the models in Blender
 
-Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 18 models. Each aircraft has its own collection and a parent object named after its model ID. The individual files below include a camera, lighting and a studio floor. Press **F12** in any one of them to render the aircraft.
+Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 20 models. Each aircraft has its own collection and a parent object named after its model ID. The individual files below include a camera, lighting and a studio floor. Press **F12** in any one of them to render the aircraft.
 
 ![Blender studio renders of the ten Kestrel aircraft](assets/blender-fleet.jpg)
 
@@ -78,7 +78,7 @@ Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 18 models. 
 
 #### Gallery models
 
-![Studio renders of the eight new Blender scenes](assets/blender-exhibits.jpg)
+![Studio renders of the first eight gallery scenes](assets/blender-exhibits.jpg)
 
 | Hangar preview | Editable scene | Web model |
 | --- | --- | --- |
@@ -90,16 +90,20 @@ Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 18 models. 
 | [Shahed-136](https://darthh.github.io/kestrel-autonomy/live/?hangar=shahed136) | [Shahed-136.blend](../design/Shahed-136.blend) | [shahed136.glb](../dashboard/live/assets/aircraft/shahed136.glb) |
 | [Bayraktar AKINCI](https://darthh.github.io/kestrel-autonomy/live/?hangar=akinci) | [Bayraktar-Akinci.blend](../design/Bayraktar-Akinci.blend) | [akinci.glb](../dashboard/live/assets/aircraft/akinci.glb) |
 | [TAI Aksungur](https://darthh.github.io/kestrel-autonomy/live/?hangar=aksungur) | [TAI-Aksungur.blend](../design/TAI-Aksungur.blend) | [aksungur.glb](../dashboard/live/assets/aircraft/aksungur.glb) |
+| [DJI Mavic 3](https://darthh.github.io/kestrel-autonomy/live/?hangar=mavic3) | [DJI-Mavic-3.blend](../design/DJI-Mavic-3.blend) | [mavic3.glb](../dashboard/live/assets/aircraft/mavic3.glb) |
+| [Autel EVO Max](https://darthh.github.io/kestrel-autonomy/live/?hangar=evomax) | [Autel-EVO-Max.blend](../design/Autel-EVO-Max.blend) | [evomax.glb](../dashboard/live/assets/aircraft/evomax.glb) |
+
+For more on the civilian camera drones, see [DJI’s Mavic 3 introduction](https://www.dji.com/newsroom/news/dji-mavic-3-release) and [Autel Robotics’ EVO Max 4T overview](https://www.autelrobotics.com/productdetail/evo-max-4t/). The gallery also draws on [Dassault’s flight history](https://www.dassault-aviation.com/en/group/news/ten-years-of-neuron-flights/), [Baykar’s account of earthquake relief](https://www.baykartech.com/en/press/bayraktar-uavs-provide-uninterrupted-support-for-earthquake-relief-in-turkiye/) and [Anadolu’s account of wildfire monitoring in Türkiye](https://www.aa.com.tr/en/turkiye/turkiyes-unmanned-aerial-vehicles-active-in-dousing-over-2-000-wildfires-in-2023/3248417).
 
 #### Regenerate the artwork
 
-The [fleet](../tools/fleet_models.py), [X-BAT](../tools/xbat_model.py), [gallery wings](../tools/exhibit_wings.py) and [other gallery aircraft](../tools/exhibit_aircraft.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 18 standalone scenes, the combined fleet and the web models. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
+The [fleet](../tools/fleet_models.py), [X-BAT](../tools/xbat_model.py), [gallery wings](../tools/exhibit_wings.py), [gallery aircraft](../tools/exhibit_aircraft.py) and [camera drones](../tools/exhibit_cameras.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 20 standalone scenes, the combined fleet and the web models. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py
 ```
 
-Append `-- --only vbat` to regenerate just the V-BAT scene and its GLB. Substitute any model ID from the GLB filenames above. The original `-- --xbat-only` option still works. Append `-- --exhibits` to regenerate the eight gallery scenes and their GLBs. Append `-- --assemble` to rebuild the combined fleet from existing Blender scenes, including edits to each aircraft collection.
+Append `-- --only vbat` to regenerate just the V-BAT scene and its GLB. Substitute any model ID from the GLB filenames above. The original `-- --xbat-only` option still works. Append `-- --exhibits` to regenerate the ten gallery scenes and their GLBs. Append `-- --assemble` to rebuild the combined fleet from existing Blender scenes, including edits to each aircraft collection.
 
 The offline hangar includes the [flag-icons](https://github.com/lipis/flag-icons) SVGs under their [MIT license](../dashboard/live/assets/vendor/flag-icons-LICENSE.txt).
 
