@@ -29,6 +29,8 @@ struct Guidance {
   GuidanceMode mode = GuidanceMode::Idle;
   Vec3 target = Vec3::Zero();
   Vec3 velocity = Vec3::Zero();  // the target's own velocity (a moving deck), fed forward
+  // Start of a survey lane ending at target, which a wing follows as a line. NaN: fly at target.
+  Vec3 origin = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
 };
 
 // What the autonomy can see on a tick. It never sees the truth.
@@ -116,6 +118,7 @@ class Mission {
   void updateFeatures();
   bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
+  double wingAccept() const;  // m: waypoint reached, hovering or on the wing
   void planRoute(const Vec3& goal, bool transit);
   std::vector<Zone> knownJammers(bool transit) const;
   int activeZones() const;

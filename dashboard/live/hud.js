@@ -3,6 +3,7 @@
 // cyan advisory, as 14 CFR 25.1322 assigns them), and a primary flight display drawn from the
 // engine's attitude quaternion.
 import { callsign, clock } from "./geography.mjs";
+import { electric } from "./airframes.mjs";
 
 const MODE = {
   Takeoff: "TAKEOFF",
@@ -68,7 +69,7 @@ export function statusBar(rec, k, id) {
     (a.lost ? "NO LINK" : (range / 1000).toFixed(2) + " KM") +
     "</b></span>" +
     cell(
-      a.model === "vbat" ? "FUEL" : "BATT",
+      electric.has(a.model) ? "BATT" : "FUEL",
       a.lost ? "—" : Math.round(a.battery) + "%" + (left === null ? "" : " · " + Math.round(left) + " MIN"),
       !a.lost && a.battery < (L.battery_reserve ?? 12) + 10 ? "caution" : ""
     ) +

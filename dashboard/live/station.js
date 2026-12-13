@@ -476,6 +476,14 @@ function setDraft(plan, fit = true, redraw = true) {
   if (fit) map.fit();
   $("legend").textContent = "Plan preview · " + sites[plan.site];
 }
+// A single aircraft type flies its own survey: area, lanes and altitude sized to its cruise and
+// turns, so a jet's lanes span the field map and a quadcopter's a few fields. Mixed fleets,
+// ships and skills keep the exercise's own area and the generic physics.
+function ownSurvey(plan) {
+  const base = template(plan.id, presets, model(plan));
+  if (!base.preset || plan.fleet.length) return { ...plan, preset: false };
+  return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority };
+}
 function edit(next, fit = false, redraw = true) {
   undo.push(draft);
   if (undo.length > 60) undo.shift();
@@ -490,7 +498,7 @@ $("workspace").addEventListener("change", (e) => {
   if (id === "aircraft") {
     const fleet = draft.fleet.slice();
     if (fleet.length) fleet[0] = value;
-    return edit({ ...draft, profile: value, preset: false, fleet });
+    return edit(ownSurvey({ ...draft, profile: value, fleet }), true);
   }
   if (id === "mixed") {
     const fleet = checked
@@ -691,20 +699,7 @@ function setupHangarGroups(plane) {
   };
 }
 const actions = {
-  preset: () => {
-    const base = template(draft.id, presets, model(draft));
-    edit(
-      {
-        ...draft,
-        preset: base.preset,
-        area: base.area,
-        alt: base.alt,
-        spacing: base.spacing,
-        priority: base.priority,
-      },
-      true
-    );
-  },
+  preset: () => edit(ownSurvey(draft), true),
   models: (initial) => {
     show(
       "Aircraft hangar",
@@ -846,7 +841,7 @@ const actions = {
     if (!Object.hasOwn(aircraftNames, id)) return;
     modal.close();
     if (tab !== "plan") changeTab("plan");
-    if (draft) edit({ ...draft, profile: id, fleet: [], preset: false });
+    if (draft) edit(ownSurvey({ ...draft, profile: id, fleet: [] }), true);
   },
   filterFlags: () => {
     flagged = !flagged;

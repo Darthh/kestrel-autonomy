@@ -1,7 +1,7 @@
 import { callsign, clock, colors } from "./geography.mjs";
 import { missions, weather, sites, estimate, validate, elevations } from "./missions.mjs";
 import { activity, summary } from "./recorder.mjs";
-import { models as names, proxy, specs } from "./airframes.mjs";
+import { electric, models as names, proxy, specs } from "./airframes.mjs";
 export const esc = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export const btn = (id, text, primary = false) =>
@@ -114,7 +114,7 @@ export function form(p, models) {
     "</div></div>" +
     '<div id="preview"></div>' +
     '<div class="pair">' +
-    inp("spacing", "Spacing m", 20, 1500) +
+    inp("spacing", "Spacing m", 20, 10000) +
     choose(
       "weather",
       "Weather",
@@ -269,13 +269,13 @@ export function checklist(p, model, site) {
       ["Goal", goal + " and recover"],
     ]) +
     '<p class="muted">Duration is a distance and speed estimate. Weather changes simulated wind, visual coverage and rescue detection. All performance curves are illustrative.</p>' +
-    (p.preset && model?.lines.length && model.published
+    (p.preset && model?.lines.length
       ? "<p>" +
         esc(model.summary) +
         " Assumptions include " +
         esc(model.assumed) +
         ". " +
-        model.published.sources
+        (model.published?.sources || [])
           .map((u, i) => '<a href="' + esc(u) + '" target="_blank" rel="noopener">Source ' + (i + 1) + "</a>")
           .join(" ") +
         "</p>"
@@ -367,7 +367,7 @@ export function instruments(state, selected, rec, imperial, engineering) {
       ["Navigation", sensors],
       ["Track / range", a.lost ? "—" : course + " / " + units(Math.hypot(n, e))],
       [
-        rec.plan.preset && a.model === "vbat" ? "Fuel / est. left" : "Energy / est. left",
+        electric.has(a.model) ? "Energy / est. left" : "Fuel / est. left",
         battery + " / " + eta,
       ],
       ...(engineering && !a.lost

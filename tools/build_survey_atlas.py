@@ -20,18 +20,18 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/atlas"
 R = 6378137
-EXTENT = 16000   # m on each side: room for the survey areas of long-range aircraft presets
-PHOTO = 4096     # px of photo fetched from NAIP; saved at 3072 (about 5 m per pixel)
-TILES = 2        # fetched as TILES x TILES exports
-SAMPLES = 513    # elevation samples per side (about 31 m apart)
+EXTENT = 32000   # m on each side: room for the survey lanes and turns of jet aircraft presets
+PHOTO = 8192     # px of photo fetched from NAIP; saved at 6144 (about 5 m per pixel)
+TILES = 4        # fetched as TILES x TILES exports
+SAMPLES = 1025   # elevation samples per side (about 31 m apart)
 SITES = {
-    "mission-bay": ((32.7760, -117.2182), (32.7733, -117.2177), "06073"),
-    "torrey-pines": ((32.9194, -117.2530), (32.9168, -117.2572), "06073"),
-    "san-elijo": ((33.0115, -117.2744), (33.0084, -117.2741), "06073"),
-    "hodges": ((33.0711, -117.0864), (33.05935, -117.0910), "06073"),
-    "borrego": ((33.2599, -116.2335), (33.2569, -116.2334), "06073"),
-    "emerald": ((38.9519, -120.1025), (38.9484, -120.1021), "06017"),
-    "cuyamaca": ((32.9881, -116.5818), (32.9833, -116.5821), "06073"),
+    "mission-bay": ((32.7760, -117.2182), (32.7733, -117.2177), ("06073",)),
+    "torrey-pines": ((32.9194, -117.2530), (32.9168, -117.2572), ("06073",)),
+    "san-elijo": ((33.0115, -117.2744), (33.0084, -117.2741), ("06073",)),
+    "hodges": ((33.0711, -117.0864), (33.05935, -117.0910), ("06073",)),
+    "borrego": ((33.2599, -116.2335), (33.2569, -116.2334), ("06073", "06065", "06025")),
+    "emerald": ((38.9519, -120.1025), (38.9484, -120.1021), ("06017", "06061", "06003", "32005", "32031", "32510")),
+    "cuyamaca": ((32.9881, -116.5818), (32.9833, -116.5821), ("06073",)),
 }
 NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer"
 ELEVATION = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
@@ -55,29 +55,30 @@ def cached(path, url, params=None):
     return path
 
 
-def water_mask(archive, bounds, size):
+def water_mask(archives, bounds, size):
     west, south, east, north = bounds
     result = Image.new("L", (size, size))
-    with zipfile.ZipFile(archive) as z:
-        shp = next(name for name in z.namelist() if name.endswith(".shp"))
-        reader = shapefile.Reader(shp=io.BytesIO(z.read(shp)))
-        for shape in reader.iterShapes():
-            left, bottom = mercator(*shape.bbox[:2])
-            right, top = mercator(*shape.bbox[2:])
-            if left > east or right < west or top < south or bottom > north:
-                continue
-            feature = Image.new("L", result.size)
-            draw = ImageDraw.Draw(feature)
-            geometry = shape.__geo_interface__
-            parts = geometry["coordinates"]
-            polygons = [parts] if geometry["type"] == "Polygon" else parts
-            for rings in polygons:
-                # GeoJSON polygons list their exterior first, followed by interior rings.
-                for i, points in enumerate(rings):
-                    xy = [mercator(*p[:2]) for p in points]
-                    draw.polygon([((x-west)/(east-west)*size, (north-y)/(north-south)*size) for x, y in xy],
-                                 fill=0 if i else 255)
-            result = ImageChops.lighter(result, feature)
+    for archive in archives:
+        with zipfile.ZipFile(archive) as z:
+            shp = next(name for name in z.namelist() if name.endswith(".shp"))
+            reader = shapefile.Reader(shp=io.BytesIO(z.read(shp)))
+            for shape in reader.iterShapes():
+                left, bottom = mercator(*shape.bbox[:2])
+                right, top = mercator(*shape.bbox[2:])
+                if left > east or right < west or top < south or bottom > north:
+                    continue
+                feature = Image.new("L", result.size)
+                draw = ImageDraw.Draw(feature)
+                geometry = shape.__geo_interface__
+                parts = geometry["coordinates"]
+                polygons = [parts] if geometry["type"] == "Polygon" else parts
+                for rings in polygons:
+                    # GeoJSON polygons list their exterior first, followed by interior rings.
+                    for i, points in enumerate(rings):
+                        xy = [mercator(*p[:2]) for p in points]
+                        draw.polygon([((x-west)/(east-west)*size, (north-y)/(north-south)*size) for x, y in xy],
+                                     fill=0 if i else 255)
+                result = ImageChops.lighter(result, feature)
     return result
 
 
@@ -101,7 +102,7 @@ def shade(dem, water):
 
 
 def build(name, site, cache):
-    center, base, county = site
+    center, base, counties = site
     cx, cy = mercator(center[1], center[0])
     half = EXTENT / 2 / math.cos(math.radians(center[0]))
     bounds = [cx-half, cy-half, cx+half, cy+half]
@@ -121,18 +122,20 @@ def build(name, site, cache):
                      dict(common, size=f"{SAMPLES},{SAMPLES}", format="lerc", pixelType="F32", lercVersion=2,
                           compressionTolerance=0.02, interpolation="RSP_BilinearInterpolation",
                           renderingRule='{"rasterFunction":"None"}'))
-    water = cached(cache / f"{county}-water.zip",
-                   f"https://www2.census.gov/geo/tiger/TIGER2024/AREAWATER/tl_2024_{county}_areawater.zip")
+    # A wide map crosses county (and, at Lake Tahoe, state) lines: merge every county's water.
+    water = [cached(cache / f"{county}-water.zip",
+                    f"https://www2.census.gov/geo/tiger/TIGER2024/AREAWATER/tl_2024_{county}_areawater.zip")
+             for county in counties]
     dest = DEST / name
     dest.mkdir(parents=True, exist_ok=True)
-    photo.resize((3072, 3072), Image.Resampling.LANCZOS).save(dest / "aerial.webp", quality=78, method=6)
+    photo.resize((6144, 6144), Image.Resampling.LANCZOS).save(dest / "aerial.webp", quality=78, method=6)
     error, dem, valid = lerc.decode(heights.read_bytes())
     if error or (valid is not None and not valid.all()):
         raise ValueError("DEM does not cover the site")
-    if dem.shape != (SAMPLES, SAMPLES) or not np.isfinite(dem).all() or dem.min() < -500 or dem.max() > 3200:
+    if dem.shape != (SAMPLES, SAMPLES) or not np.isfinite(dem).all() or dem.min() < -500 or dem.max() > 4500:
         raise ValueError("Invalid or missing elevation samples")
     np.rint(dem*10).astype("<i2").tofile(dest / "height.i16")
-    mask = water_mask(water, bounds, 2048)
+    mask = water_mask(water, bounds, 4096)
     shade(dem, mask).save(dest / "relief.webp", quality=87)
     shoreline = ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(3)), mask.filter(ImageFilter.MinFilter(3)))
     tint = Image.new("RGB", mask.size, (63, 165, 191))

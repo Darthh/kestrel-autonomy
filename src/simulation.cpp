@@ -166,7 +166,9 @@ struct AgentSim::State {
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
-    if (scenario.airframe != "multirotor") vehicle.setMaxSpeed(std::max(25.0, 1.25 * scenario.wing_speed));
+    // Drag-limited top speed, a quarter above cruise: rotorcraft from cruise_speed, wings from wing_speed.
+    vehicle.setMaxSpeed(std::max(25.0, 1.25 * (scenario.airframe == "multirotor" ? scenario.cruise_speed : scenario.wing_speed)));
+    vehicle.setWingLimits(scenario.wingLateral(), scenario.wing_accel);
     if (scenario.ship) {
       ship = std::make_unique<Ship>(Vec2(scenario.home[0], scenario.home[1]), scenario.ship_speed, scenario.ship_heading,
                                     scenario.sea_state, seed + 41);

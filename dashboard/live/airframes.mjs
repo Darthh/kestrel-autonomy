@@ -182,6 +182,11 @@ export const specs = {
   ram2x: ["~$15,000", "~150 km/h", "~1,500 m", "~30 km"],
   fpv: ["~$400", "~140 km/h", "~500 m", "~10 km"],
 };
+// Battery-powered aircraft. The rest burn fuel, which the instruments label FUEL.
+export const electric = new Set([
+  "ghostx", "bolt", "mavic3", "evomax", "vampire", "leleka", "shark",
+  "lancet", "switchblade600", "hx2", "warmate", "hornet", "molniya", "ram2x", "fpv",
+]);
 // The flag represents the lead developer's country, independent of the livery.
 export const origins = {
   vbat: "us", xbat: "us", ghostx: "us", bolt: "us",

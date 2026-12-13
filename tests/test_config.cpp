@@ -41,6 +41,14 @@ TEST(Scenario, RejectsTyposAndBadValues) {
   EXPECT_THROW(Scenario::fromConfig(Config::parse("gps_outages = 20-10")), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(Config::parse("survey = 1 2 3")), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(Config::parse("cruise_speed = 0")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("cruise_speed = 71")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wing_speed = 301")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wing_bank = 10")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wing_accel = 0")), std::runtime_error);
+  // Helicopters and jets fly their own cruise: up to 70 m/s on rotors and 300 m/s on the wing.
+  const Scenario jet = Scenario::fromConfig(Config::parse("airframe = vtol\nwing_speed = 250\nwing_bank = 60\nwing_accel = 6"));
+  EXPECT_NEAR(jet.wingLateral(), 16.99, 0.01);
+  EXPECT_NEAR(Scenario{}.wingLateral(), 6.87, 0.01);  // the default 35 degrees of bank
   EXPECT_THROW(Scenario::fromConfig(Config::parse("battery_critical = 50")), std::runtime_error);
 }
 

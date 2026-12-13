@@ -71,18 +71,31 @@ test("Mission Bay starts with three V-BATs and seven longer, wider-spaced legs",
   assert.equal(linked.site, "hodges");
   assert.equal(linked.profile, "mq8c");
 });
-test("X-BAT keeps the published cruise figure separate from the generic simulation", () => {
+test("Every aircraft flies its own survey at its cruise, sized to its speed and turns", () => {
+  const field = 15600;
+  const size = {};
+  for (const a of aircraft) {
+    const p = validate(template("sandbox", presets, a));
+    assert.equal(p.profile, a.id);
+    assert.equal(p.preset, true, a.id);
+    const cfg = config(p, presets, aircraft, site);
+    const speed = /wing_speed = ([\d.]+)/.exec(cfg) ?? /cruise_speed = ([\d.]+)/.exec(cfg);
+    assert.equal(Number(speed[1]), a.cruise_ms, a.id);
+    assert.ok(p.area.every((v) => Math.abs(v) <= field), a.id);
+    const [s, w, n, e] = p.area;
+    size[a.id] = (n - s) * (e - w);
+    // The fence leaves room for a wing to loop onto a lane, and stands a turn off beyond that.
+    const bank = Number(/wing_bank = ([\d.]+)/.exec(cfg)?.[1] ?? 35);
+    const radius = /wing_speed/.test(cfg) ? a.cruise_ms ** 2 / (9.80665 * Math.tan((bank * Math.PI) / 180)) : 0;
+    const fence = Number(/fence_radius = ([\d.]+)/.exec(cfg)[1]);
+    assert.ok(fence >= Math.hypot(Math.max(-s, n), Math.max(-w, e)) + radius, a.id);
+  }
+  assert.ok(size.mavic3 < size.tb2 && size.tb2 < size.mq9 && size.mq9 < size.x47b);
+  // X-BAT's published Mach 0.80 cruise stays on display beside its preset.
   const xbat = aircraft.find((a) => a.id === "xbat");
-  const p = template("sandbox", presets, xbat);
-  assert.equal(p.profile, "xbat");
-  assert.equal(p.preset, false);
   assert.equal(xbat.published.cruise_mach, 0.8);
   assert.equal(xbat.published.sources[0], "https://shield.ai/x-bat/");
-  assert.equal(
-    config(p, presets, aircraft, site),
-    config(template("sandbox", presets), presets, aircraft, site)
-  );
-  assert.equal(replaySpec({ version, plan: p }).plan.profile, "xbat");
+  assert.equal(replaySpec({ version, plan: template("sandbox", presets, xbat) }).plan.profile, "xbat");
 });
 const state = (t, n, link = 1) => ({
   t,

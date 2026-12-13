@@ -164,10 +164,12 @@ export function template(id, presets, model, site) {
 }
 const finite = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
 const inside = (v, lo, hi) => Number.isInteger(v) && finite(v, lo, hi);
+// The field maps reach 16 km from the launch point; plans stay 400 m inside their edge.
+const FIELD = 15600;
 const rect = (r) =>
   Array.isArray(r) &&
   r.length === 4 &&
-  r.every((v) => finite(v, -7600, 7600)) &&
+  r.every((v) => finite(v, -FIELD, FIELD)) &&
   r[2] - r[0] >= 30 &&
   r[3] - r[1] >= 30;
 export function validate(p) {
@@ -188,7 +190,7 @@ export function validate(p) {
     !inside(p.seed, 0, 999999) ||
     !inside(p.sea, 0, 6) ||
     !finite(p.alt, 15, 500) ||
-    !finite(p.spacing, 20, 1500) ||
+    !finite(p.spacing, 20, 10000) ||
     !inside(p.loss, 0, 3600) ||
     !finite(p.orbit, 25, 500) ||
     !finite(p.dwell, 10, 600) ||
@@ -209,7 +211,7 @@ export function validate(p) {
   if (
     !Array.isArray(p.marks) ||
     p.marks.length > 24 ||
-    p.marks.some((a) => !Array.isArray(a) || a.length !== 2 || a.some((v) => !finite(v, -8000, 8000)))
+    p.marks.some((a) => !Array.isArray(a) || a.length !== 2 || a.some((v) => !finite(v, -FIELD - 400, FIELD + 400)))
   )
     throw Error("A plan can have up to 24 markers inside the atlas.");
   if (
@@ -249,7 +251,7 @@ export function estimate(p, model) {
   };
 }
 export function elevations(p, site) {
-  const step = Math.ceil(Math.min(7900, Math.max(200, ...p.area.map(Math.abs)) * 1.2) / 32);
+  const step = Math.ceil(Math.min(FIELD + 300, Math.max(200, ...p.area.map(Math.abs)) * 1.2) / 32);
   const grid = [];
   for (let j = -32; j <= 32; j++)
     for (let i = -32; i <= 32; i++) {
@@ -264,7 +266,11 @@ export function config(p, presets, models, site) {
   const m = missions[p.id],
     model = p.preset ? models.find((a) => a.id === p.profile) : null;
   const base = presets[m.source].text,
-    a = params(base);
+    a = params(base),
+    own = params(model?.lines.join("\n") || "");
+  // A wing needs room past the lanes to turn, and lining up from the wrong side takes a loop of
+  // two turns; the fence stands one more turn off, since a wing turns away rather than stops.
+  const radius = own.wing_speed ? own.wing_speed ** 2 / (9.80665 * Math.tan(((own.wing_bank || 35) * Math.PI) / 180)) : 0;
   const [s, w, n, e] = p.area,
     [, , speed, gust] = weather[p.weather];
   const opts = {
@@ -279,14 +285,14 @@ export function config(p, presets, models, site) {
     payload_fraction: p.loaded ? 0.2 : 0,
     fence_radius: Math.max(
       Number(a.fence_radius || 1200),
-      Math.ceil(Math.hypot(Math.max(Math.abs(s), Math.abs(n)), Math.max(Math.abs(w), Math.abs(e))) + 300),
-      Number(params(model?.lines.join("\n") || "").fence_radius || 0)
+      Math.ceil(Math.hypot(Math.max(Math.abs(s), Math.abs(n)) + 2 * radius, Math.max(Math.abs(w), Math.abs(e)) + 2 * radius) + radius + 300),
+      Number(own.fence_radius || 0)
     ),
     duration: Math.min(
       7200,
       Math.max(
         Number(a.duration || 900),
-        Number(params(model?.lines.join("\n") || "").duration || 0),
+        Number(own.duration || 0),
         2 * estimate(p, model).seconds
       )
     ),
@@ -318,7 +324,7 @@ export function config(p, presets, models, site) {
     opts.elevation_grid = grid.join(" ");
     opts.elevation_step = step;
   }
-  const entries = { ...a, ...params(model?.lines.join("\n") || ""), ...opts };
+  const entries = { ...a, ...own, ...opts };
   return Object.entries(entries)
     .filter(([, v]) => v !== "")
     .map(([k, v]) => k + " = " + v + "\n")
@@ -345,8 +351,8 @@ export function replaySpec(data) {
       (kind === "zone" &&
         args.length === 4 &&
         ["gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"].includes(value) &&
-        finite(n, -20000, 20000) &&
-        finite(e, -20000, 20000) &&
+        finite(n, -24000, 24000) &&
+        finite(e, -24000, 24000) &&
         finite(r, 15, 30000));
     if (!inside(frame, last, 14400) || !ok) throw Error("Unsupported instructor action.");
     last = frame;

@@ -73,6 +73,11 @@ class Vehicle {
   Vec3 magField(double disturbance = 0.0);
   bool wingMode() const { return wing_; }
   void setMaxSpeed(double speed) { max_speed_ = speed; }  // m/s, horizontal
+  // Wing flight limits: the turn at the steepest bank and the fastest speed change, in m/s^2.
+  void setWingLimits(double lateral, double along) {
+    wing_lateral_ = lateral;
+    wing_along_ = along;
+  }
   // Ship operations: the vehicle starts on `ship`'s deck and is carried by it while on it. Away
   // from the deck the surface below is the sea, kFreeboard metres under the deck.
   void setShip(const Ship* ship);
@@ -96,6 +101,8 @@ class Vehicle {
   bool tailsitter_ = false;
   const Ship* ship_ = nullptr;
   double max_speed_ = 25.0;
+  double wing_lateral_ = 6.87;  // m/s^2, 35 degrees of bank
+  double wing_along_ = 2.0;     // m/s^2
   double payload_ = 0.0;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there

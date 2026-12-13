@@ -133,8 +133,8 @@ TEST(MapNav, MatchesMissionBayPhotoAndRefusesWaterAndUniformGround) {
   // The ground station's FieldSite.ground() at the same points (dashboard/live/geography.mjs).
   EXPECT_NEAR(site->heightAt(0.0, 0.0), 6.550, 0.002);
   EXPECT_NEAR(site->heightAt(500.0, -300.0), 4.865, 0.002);
-  EXPECT_NEAR(site->heightAt(-1200.0, 900.0), 6.366, 0.002);
-  EXPECT_NEAR(site->heightAt(2500.0, 2500.0), 93.985, 0.002);
+  EXPECT_NEAR(site->heightAt(-1200.0, 900.0), 6.358, 0.002);
+  EXPECT_NEAR(site->heightAt(2500.0, 2500.0), 93.970, 0.002);
 
   const GroundTexture real(11, {}, 3, site), procedural(11, {}, 3);
   const MapCameraSpec cam;

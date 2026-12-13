@@ -23,12 +23,13 @@ constexpr double kSafetyBlockedLimit = 15.0;  // s of safety overrides before gi
 constexpr double kWingAccept = 35.0;    // m, waypoint reached in wing flight
 constexpr double kWingMinLeg = 150.0;   // m, legs longer than this are flown as a fixed wing
 constexpr double kBackTransition = 160.0;  // m from the landing point to start slowing to hover
-constexpr double kMaxLateral = 6.87;    // m/s^2, 35 degrees of bank
 // Wing and hover meet at this speed whatever the cruise: a faster aircraft accelerates the rest
 // of the way on the wing, and slows on the wing before pitching up to hover. (Above about 20 m/s
 // in hover, rotor drag and attitude chase each other and the airframe spins.)
 constexpr double kTransitionSpeed = 18.0;  // m/s
-constexpr double kWingDecel = 2.0;         // m/s^2, slowing on the wing
+// m: a wing turning wider follows lanes as lines and teardrops onto waypoints. Tighter turns
+// stay within a turn of the lane while chasing its end, as the V-BAT always has.
+constexpr double kWideTurn = 300.0;
 // Ship recovery
 constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
 constexpr double kDeckFast = 2.0;       // m/s descent (relative to the deck) above kDeckSlowBelow
@@ -117,8 +118,14 @@ Mission::Mission(const Scenario& scenario)
         log("waypoint_skipped", std::to_string(next_wp_) + " is inside a no-fly zone");
         continue;
       }
-      if (flyTo(waypoints_[next_wp_], wing_ ? kWingAccept : kAcceptRadius, false, transit_[next_wp_] != 0) !=
-          Status::Success) {
+      if (flyTo(waypoints_[next_wp_], wingAccept(), false, transit_[next_wp_] != 0) != Status::Success) {
+        // Lanes are lines for a wing to follow: along a lane, and on the way to one, lined up on
+        // its extension so that a wide-turning wing does not start the lane with a loop.
+        if (route_.empty() && !transit_[next_wp_] && next_wp_ > 0) {
+          guidance_.origin = waypoints_[next_wp_ - 1];
+        } else if (route_.empty() && next_wp_ + 1 < waypoints_.size() && !transit_[next_wp_ + 1]) {
+          guidance_.origin = 2.0 * waypoints_[next_wp_] - waypoints_[next_wp_ + 1];
+        }
         break;
       }
       ++next_wp_;
@@ -299,15 +306,21 @@ bool Mission::learnedReturn() {
 }
 
 bool Mission::geofenceAtRisk() const {
-  // Turn back while the 3-sigma position bound plus braking distance is still inside the fence.
+  // Turn back while the 3-sigma position bound plus the stopping distance is still inside the
+  // fence: braking for a hover, one turn radius for a wing, which turns away instead of stopping.
   const double dist = (in_.nav.p - home_).head<2>().norm();
   const double speed = in_.nav.v.head<2>().norm();
-  const double braking = speed * speed / (2.0 * kMaxAccelH);
+  const double braking = speed * speed / (wing_ ? s_.wingLateral() : 2.0 * kMaxAccelH);
   return dist + 3.0 * horizontalSigma(in_.pos_cov) + braking + kFenceBuffer >= s_.fence_radius;
 }
 
 double Mission::returnCost() const {
   return legCost((in_.nav.p - homeNow()).head<2>().norm());
+}
+
+double Mission::wingAccept() const {
+  // In wing flight, half a second of travel: a jet coming out of a 3 km turn cannot thread a 35 m gate.
+  return wing_ ? std::max(kWingAccept, 0.5 * in_.nav.v.head<2>().norm()) : kAcceptRadius;
 }
 
 bool Mission::reached(const Vec3& target, double tolerance) const {
@@ -332,7 +345,7 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
     if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
-  while (!route_.empty() && reached(route_.front(), wing_ ? kWingAccept : kRouteAccept)) route_.erase(route_.begin());
+  while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : kRouteAccept)) route_.erase(route_.begin());
   guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front(), route_.empty() ? velocity : Vec3::Zero()};
   return reached(target, tolerance) ? bt::Status::Success : bt::Status::Running;
 }
@@ -406,7 +419,7 @@ void Mission::updateFlightMode() {
     wing_ = true;
     log("transition_to_wing", fmt(speed) + " m/s");
   }
-  const double slowing_room = std::max(0.0, sq(speed) - sq(switch_speed)) / (2.0 * kWingDecel);
+  const double slowing_room = std::max(0.0, sq(speed) - sq(switch_speed)) / (2.0 * s_.wing_accel);
   slowing_ = wing_ && goal_is_home && to_goal < kBackTransition + slowing_room + 2.0 * speed;
   if ((wing_ || transitioning_) && (landing || (goal_is_home && to_goal < kBackTransition)) &&
       (!wing_ || speed <= switch_speed + 1.0 || landing)) {
@@ -436,20 +449,43 @@ Vec3 Mission::wingCommand(const NavState& nav) const {
   } else if (transitioning_ || speed < 5.0) {
     if (to.norm() > 1.0) a.head<2>() = 3.0 * to.normalized();
   } else {
-    const Vec2 dir = v / speed;
-    const double eta = std::atan2(dir.x() * to.y() - dir.y() * to.x(), dir.dot(to));
-    double a_lat = 2.0 * speed * speed * std::sin(eta) / std::max(to.norm(), 30.0);
-    if (std::abs(eta) > 0.5 * kPi) {
+    const Vec2 dir = v / speed, left(-dir.y(), dir.x());
+    const double max_lateral = s_.wingLateral(), radius = speed * speed / max_lateral;
+    Vec2 aim = to;
+    bool on_line = false;  // chasing a point down the lane rather than the waypoint itself
+    const bool wide = radius >= kWideTurn;
+    if (wide && guidance_.origin.allFinite()) {
+      // A survey lane is a line to follow: chase a point one look-ahead down the lane from the
+      // nearest point on it. Chasing only the far end, a wide-turning wing wanders off the lane.
+      const Vec2 start = guidance_.origin.head<2>(), leg = (target - guidance_.origin).head<2>();
+      const double length = leg.norm();
+      if (length > 1.0) {
+        const Vec2 u = leg / length;
+        const double along = (nav.p.head<2>() - start).dot(u) + std::max(radius, 60.0);
+        aim = start + std::clamp(along, 0.0, length) * u - nav.p.head<2>();
+        on_line = along < length;
+      }
+    }
+    const double eta = std::atan2(dir.x() * aim.y() - dir.y() * aim.x(), dir.dot(aim));
+    double a_lat = 2.0 * speed * speed * std::sin(eta) / std::max(aim.norm(), 30.0);
+    const bool behind = std::abs(eta) > 0.5 * kPi;
+    const double side = behind && turn_dir_ != 0 ? turn_dir_ : (eta >= 0.0 ? 1.0 : -1.0);
+    if (wide && !on_line && (aim - radius * side * left).norm() < radius) {
+      // A waypoint inside the tightest turn circle, ahead or behind, is never reached, only
+      // orbited: fly on to open the distance, then turn (a teardrop). This matters once the turn
+      // radius reaches half the lane spacing, as it does for jets.
+      a_lat = 0.0;
+    } else if (behind) {
       // Target behind: hardest turn, and keep turning the same way. Directly behind, eta flips
       // between +pi and -pi tick to tick, and so would the bank, rocking the airframe.
       if (turn_dir_ == 0) turn_dir_ = eta >= 0.0 ? 1 : -1;
-      a_lat = turn_dir_ * kMaxLateral;
+      a_lat = turn_dir_ * max_lateral;
     } else {
       turn_dir_ = 0;
     }
-    a_lat = std::clamp(a_lat, -kMaxLateral, kMaxLateral);
+    a_lat = std::clamp(a_lat, -max_lateral, max_lateral);
     const double cruise = slowing_ ? std::min(s_.wing_speed, kTransitionSpeed) : s_.wing_speed;
-    const double a_long = std::clamp(cruise - speed, -kWingDecel, 2.0);
+    const double a_long = std::clamp(cruise - speed, -s_.wing_accel, s_.wing_accel);
     a.head<2>() = a_long * dir + a_lat * Vec2(-dir.y(), dir.x());
   }
   a.z() = std::clamp(1.5 * (0.5 * (target.z() - nav.p.z()) - nav.v.z()), -2.0, 2.0);

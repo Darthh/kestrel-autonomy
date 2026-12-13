@@ -10,7 +10,6 @@ namespace {
 constexpr double kAccelLag = 0.25;               // s
 constexpr double kYawRate = 45.0 * kPi / 180.0;  // rad/s
 constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the velocity
-constexpr double kWingMaxLateral = 6.87;         // m/s^2, 35 degrees of bank
 constexpr double kWingStall = 12.0;              // m/s
 constexpr double kTailsitterRate = 120.0 * kPi / 180.0;  // rad/s, fastest attitude change (transitions)
 
@@ -117,8 +116,8 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     // A wing cannot hover or turn harder than its bank limit.
     const Vec2 dir = x_.v.head<2>() / speed, lat_dir(-dir.y(), dir.x());
     double along = x_.a.head<2>().dot(dir);
-    const double lat = std::clamp(x_.a.head<2>().dot(lat_dir), -kWingMaxLateral, kWingMaxLateral);
-    along = std::clamp(along, -3.0, 2.5);
+    const double lat = std::clamp(x_.a.head<2>().dot(lat_dir), -wing_lateral_, wing_lateral_);
+    along = std::clamp(along, -std::max(3.0, 1.25 * wing_along_), std::max(2.5, 1.25 * wing_along_));
     if (speed < kWingStall && along < 0.0) along = 0.0;
     x_.a.head<2>() = along * dir + lat * lat_dir;
   }

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <string>
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/sensors.hpp"
 #include "kestrel/vehicle.hpp"
@@ -86,6 +88,9 @@ struct Scenario {
   bool safety_monitor = true;      // runtime assurance layer between controller and vehicle
   std::string airframe = "multirotor";  // multirotor | vtol | tailsitter
   double wing_speed = 18.0;        // m/s, VTOL cruise in wing flight
+  double wing_bank = 35.0;         // degrees, steepest coordinated bank in wing flight
+  double wing_accel = 2.0;         // m/s^2, fastest speed change along track in wing flight
+  double wingLateral() const { return kGravity * std::tan(wing_bank * kPi / 180.0); }  // m/s^2 of turn
   std::array<double, 2> home{0.0, 0.0};  // launch pad (north, east)
   // Ship operations: launch from and recover to the deck of a ship that starts at `home` and
   // steams at ship_speed along ship_heading, its deck moving with the sea state (0 to 6).

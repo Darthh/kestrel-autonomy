@@ -153,7 +153,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
-      "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "home", "agents",
+      "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
@@ -224,6 +224,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.safety_monitor = c.number("safety_monitor", 1.0) != 0.0;
   s.airframe = c.text("airframe", s.airframe);
   s.wing_speed = c.number("wing_speed", s.wing_speed);
+  s.wing_bank = c.number("wing_bank", s.wing_bank);
+  s.wing_accel = c.number("wing_accel", s.wing_accel);
   if (c.has("home")) {
     const auto v = c.numbers("home");
     require(v.size() == 2, "home needs two numbers: north east");
@@ -306,7 +308,7 @@ Scenario Scenario::fromConfig(const Config& c) {
 
   require(s.duration > 0.0 && s.duration <= 14400.0, "duration must be in (0, 14400] s");
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
-  require(s.cruise_speed > 0.0 && s.cruise_speed <= 25.0, "cruise_speed must be in (0, 25] m/s");
+  require(s.cruise_speed > 0.0 && s.cruise_speed <= 70.0, "cruise_speed must be in (0, 70] m/s");
   require(s.survey_spacing > 0.0, "survey_spacing must be positive");
   for (const double v : s.survey) require(std::abs(v) <= kMaxDistance, "survey corners must be within 100 km of home");
   require(std::abs(s.survey[0] - s.survey[2]) <= 1000.0 * s.survey_spacing && std::abs(s.survey[1] - s.survey[3]) <= 1000.0 * s.survey_spacing,
@@ -367,7 +369,9 @@ Scenario Scenario::fromConfig(const Config& c) {
           "comm_bandwidth must be 0 (unlimited) or in [1, 100] messages per second");
   // The relay finds its teammates by their position beacons and passes on their claims.
   require(!s.relay_hold || (s.comm_relay && s.collision_avoidance), "relay_hold needs comm_relay and collision_avoidance");
-  require(s.wing_speed >= 14.0 && s.wing_speed <= 45.0, "wing_speed must be in [14, 45] m/s");
+  require(s.wing_speed >= 14.0 && s.wing_speed <= 300.0, "wing_speed must be in [14, 300] m/s");
+  require(s.wing_bank >= 20.0 && s.wing_bank <= 70.0, "wing_bank must be in [20, 70] degrees");
+  require(s.wing_accel >= 0.5 && s.wing_accel <= 10.0, "wing_accel must be in [0.5, 10] m/s^2");
   return s;
 }
 

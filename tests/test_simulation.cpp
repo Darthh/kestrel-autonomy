@@ -72,6 +72,46 @@ TEST(Simulation, SameSeedReplaysBitForBit) {
   EXPECT_NE(a.str(), c.str());
 }
 
+// Seconds of wing flight within 150 m of one of the north-south lanes at `easts`.
+double secondsOnLanes(const std::string& telemetry, const std::vector<double>& easts, double south, double north) {
+  std::istringstream in(telemetry);
+  std::string line, cell;
+  std::getline(in, line);
+  std::vector<std::string> head;
+  for (std::istringstream h(line); std::getline(h, cell, ',');) head.push_back(cell);
+  const auto col = [&](const std::string& name) { return std::find(head.begin(), head.end(), name) - head.begin(); };
+  const auto t = col("t"), n = col("px"), e = col("py"), wing = col("wing");
+  double seconds = 0.0, last = 0.0;
+  while (std::getline(in, line)) {
+    std::vector<std::string> row;
+    for (std::istringstream r(line); std::getline(r, cell, ',');) row.push_back(cell);
+    const double now = std::stod(row[t]), north_m = std::stod(row[n]), east_m = std::stod(row[e]);
+    const bool near = std::any_of(easts.begin(), easts.end(), [&](double x) { return std::abs(east_m - x) < 150.0; });
+    if (row[wing] == "1" && near && north_m >= south && north_m <= north) seconds += now - last;
+    last = now;
+  }
+  return seconds;
+}
+
+// A jet turns about 2.8 km wide at 220 m/s and 60 degrees of bank. It follows each 12 km lane as
+// a line and joins the next with one turn, so most of the 2.7 minutes of lanes are flown on them.
+TEST(Simulation, AJetFliesItsLanesAtCruise) {
+  const std::string common =
+      "airframe = vtol\nwing_speed = 220\nwing_bank = 60\nwing_accel = 6\naltitude = 300\nfence_radius = 30000\n"
+      "duration = 1500\nbattery_drain_hover = 0.02\nbattery_drain_wing = 0.002\nwind_speed = 0\nwind_gust = 0\n";
+  std::ostringstream telemetry;
+  const RunResult r = runScenario(
+      Scenario::fromConfig(Config::parse(common + "survey = -6000 -6000 6000 6000\nsurvey_spacing = 6000")), 1, &telemetry);
+  EXPECT_EQ(r.outcome, "completed");
+  EXPECT_LT(r.end_time, 900.0);  // minutes at 220 m/s, not the 40 it takes at 18 m/s
+  EXPECT_GT(secondsOnLanes(telemetry.str(), {-6000.0, 0.0, 6000.0}, -6000.0, 6000.0), 110.0);
+  // Lanes 3 km apart start inside the jet's turn circle: it flies on, then turns (a teardrop),
+  // instead of circling the waypoint until the run times out.
+  const RunResult tight =
+      runScenario(Scenario::fromConfig(Config::parse(common + "survey = -6000 -3000 6000 3000\nsurvey_spacing = 3000")), 1);
+  EXPECT_EQ(tight.outcome, "completed");
+}
+
 TEST(TailSitter, StandsOnItsTailThenPitchesOverForWingFlight) {
   SensorSpec spec;
   spec.accel_noise = spec.gyro_noise = spec.accel_bias0 = spec.gyro_bias0 = 0.0;
