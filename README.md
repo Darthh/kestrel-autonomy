@@ -105,7 +105,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU log of EuRoC `V1_02_medium` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
-| ROS 2 and PX4 | `kestrel_ros`: simulator, navigation and mission nodes that close the loop over ROS 2 Jazzy topics, with a launch test in CI. A PX4 bridge feeds Kestrel's estimate to EKF2 as external-vision odometry, and a CI job flies it with PX4's SIH simulator. |
+| ROS 2 and PX4 | `kestrel_ros`: simulator, navigation and mission nodes that close the loop over ROS 2 Jazzy topics, with a launch test in CI. A PX4 bridge feeds Kestrel's estimate to EKF2 as external-vision position and velocity, and a CI job has PX4's SIH simulator fly a lawnmower survey on it with GPS denied, scored against SIH's truth. |
 | Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout. |
@@ -486,15 +486,34 @@ The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range 
 | `kestrel_sim` | `/kestrel/accel_cmd` | IMU, position fix, altitude, heading, VO (stamped at capture time, delivered late), truth, battery |
 | `kestrel_nav` | the sensor topics | `/kestrel/odometry` with covariance, at 50 Hz |
 | `kestrel_mission` | odometry, battery | `/kestrel/accel_cmd`, the active tree branch, and the outcome |
-| `kestrel_px4_bridge` | `/fmu/out/sensor_combined`, `/fmu/out/vehicle_gps_position` | `/fmu/in/vehicle_visual_odometry` |
+| `kestrel_px4_bridge` | `/fmu/out/sensor_combined`, `/fmu/out/vehicle_gps_position`, `/fmu/out/vehicle_attitude` (alignment); in simulation, SIH's ground truth for a stand-in camera and compass | `/fmu/in/vehicle_visual_odometry` |
 
 The navigation node applies every measurement at the time in its header stamp, so the filter's delayed-measurement replay absorbs both sensor latency and reordering between topics.
 
-**PX4 software-in-the-loop.** `px4.yml` builds PX4 v1.15.4 and the Micro XRCE-DDS agent, starts PX4's SIH simulator, and runs Kestrel's bridge against it. The bridge aligns once from PX4's attitude, then estimates from the IMU and GPS alone. The check takes off to 15 m with EKF2 ignoring Kestrel, then switches on EKF2's external-vision velocity fusion mid-hover, and lands. Before EKF2 uses it, Kestrel's displacement since arming agrees with PX4's to about 1.0 to 1.3 m RMS and its velocity to about 0.5 m/s. While EKF2 fuses it, the velocities agree to about 0.2 m/s with no navigation failure. Displacement is only compared while the two estimators are independent: once EKF2 fuses Kestrel's velocity, its local position can shift. Getting there took three fixes, each found in CI:
+**PX4 software-in-the-loop: a GPS-denied survey.** `px4.yml` builds PX4 v1.15.4 and the Micro XRCE-DDS agent, starts PX4's SIH simulator, and runs Kestrel's bridge against it. PX4 then flies a small lawnmower survey on Kestrel's estimate with GPS denied:
+
+1. PX4 takes off to 15 m on GPS, with EKF2 ignoring Kestrel.
+2. In the hover, EKF2 starts fusing Kestrel's horizontal position and velocity as external vision, and PX4 flies the first 40 m leg, still on GPS.
+3. SIH's GPS receiver loses its fix (`SIM_GPS_USED=0`), for EKF2 and Kestrel alike. PX4 flies the other five legs (three 40 m lanes 20 m apart, then back to launch: about 180 m and two minutes) and lands, with EKF2 aided by Kestrel alone. Each leg is a `DO_REPOSITION` command sent over DDS, and PX4 decides it has arrived from its own estimate.
+
+The bridge aligns once from PX4's attitude and measures its IMU's noise on the ground, then estimates from PX4's IMU, from GPS while there is a fix, and from a stand-in camera and compass. SIH has no camera and PX4 does not export its compass, so the bridge makes visual-odometry velocity and a compass heading from SIH's ground truth with the error model of Kestrel's own simulator: 0.10 m/s white noise, a drifting 0.15 m/s bias and a 2 % scale error on VO, and 0.03 rad on heading. The camera's error is drawn from a fixed seed, so every run flies with the same camera: a scale of 0.974 (a 2.6 % error, 1.3 sigma) and a bias of (0.11, −0.04, 0.24) m/s, which Kestrel learns only partly in its short time on GPS. `px4.yml` adds SIH's ground-truth topics to PX4's DDS topic list for this and for scoring.
+
+The check scores Kestrel's estimate, and EKF2's, which is what PX4 flies on, against SIH's truth as displacement since arming. Two CI runs:
+
+| Phase | Kestrel horizontal error, RMS (max) | EKF2 horizontal error, RMS (max) | Kestrel velocity error, RMS |
+| --- | --- | --- | --- |
+| GPS, EKF2 ignoring Kestrel | 0.30–0.36 m (0.59) | 0.35–0.37 m (0.63) | 0.13–0.14 m/s |
+| GPS, EKF2 fusing Kestrel | 0.18 m (0.42) | 0.59–0.64 m (1.18) | 0.17 m/s |
+| GPS denied, EKF2 fusing Kestrel | 3.2–4.5 m (7.8) | 3.2–4.6 m (7.6) | 0.20 m/s |
+
+Without GPS the error grows with distance flown, as dead reckoning on VO does, to about 4 % of it, close to the camera's scale error times the distance; PX4 lands 6.5 to 6.8 m from where it took off, believing it is home. Kestrel accepts all but one or two of its 20 Hz VO updates, and PX4 never enters a failsafe. CI fails if either estimate's horizontal error exceeds 12 m without GPS, if PX4 lands more than 12 m from launch, if EKF2 is not navigating on Kestrel alone after GPS is lost, or if PX4 enters a failsafe or does not land and disarm. Getting there took four fixes, each found in CI:
 
 - **Heading:** the bridge started with an unknown heading, which GPS alone cannot observe in a hover.
 - **Noise:** its IMU noise was tuned to Kestrel's own simulator rather than an unknown sensor.
-- **Clock:** it integrated each IMU message over the message's own sample period, so every message the best-effort DDS link dropped slowed the filter's clock. That last one put Kestrel 66 m adrift. CI builds the package in a `ros:jazzy` container and runs a `launch_testing` test that flies the nominal survey over ROS topics and expects `completed`. The PX4 bridge builds against `px4_msgs` (release 1.15) in a second job, so PX4's EKF2 can fuse Kestrel's estimate as external vision while GPS is jammed. It has not been flown in PX4 SITL.
+- **Clock:** it integrated each IMU message over the message's own sample period, so every message the best-effort DDS link dropped slowed the filter's clock. That one put Kestrel 66 m adrift.
+- **Measured noise:** SIH's simulated IMU is noisier still (up to 1.7 m/s² and 0.14 rad/s per sample), so once GPS was gone the overconfident filter rejected VO updates and drifted 42 m; PX4 followed it and landed 40 m from launch. The bridge now measures its IMU's noise on the ground before starting.
+
+CI also builds the package in a `ros:jazzy` container and runs a `launch_testing` test that flies the nominal survey over ROS topics and expects `completed`, and builds the PX4 bridge against `px4_msgs` (release 1.15) in a second job.
 
 Any simulator run exports to [MCAP](https://mcap.dev) for [Foxglove Studio](https://foxglove.dev):
 
@@ -570,7 +589,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | CI | Build with warnings on, run both suites and the allocation gate, fly 440 Monte Carlo runs plus the studies, deploy the dashboard. | [`ci.yml`](.github/workflows/ci.yml) |
 | Quality CI | GCC, Clang, AppleClang and MSVC builds; ASan + UBSan over the C++ tests; clang-tidy (warnings are errors); coverage (91.6 % of lines, 95.7 % of functions in `src`, `include`, `apps` and `firmware`); 60 s of libFuzzer per target; Cortex-M7 cross-compile. | [`quality.yml`](.github/workflows/quality.yml) |
 | ROS 2 CI | Build in `ros:jazzy`, fly the survey over ROS topics with `launch_testing`, build the PX4 bridge against `px4_msgs`. | [`ros2.yml`](.github/workflows/ros2.yml) |
-| PX4 SITL CI | Build PX4 v1.15.4 and the XRCE-DDS agent, fly PX4's SIH simulator with Kestrel's bridge, and compare Kestrel's estimate with PX4's own. | [`px4.yml`](.github/workflows/px4.yml) |
+| PX4 SITL CI | Build PX4 v1.15.4, exporting SIH's ground truth over DDS, and the XRCE-DDS agent; have PX4's SIH simulator take off on GPS, fly a lawnmower with GPS denied on Kestrel's estimate and land; score Kestrel and EKF2 against SIH's truth. | [`px4.yml`](.github/workflows/px4.yml) |
 | Live ground station CI | Build the WebAssembly module with `emcmake` and smoke-test a session (commands, export, rewind) in Node. | [`ci.yml`](.github/workflows/ci.yml) |
 
 The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs 3 seeds (`KESTREL_SWARM_SEEDS`). Set `KESTREL_SEEDS=20` for a heavier run. At the defaults about 250 Python tests pass. The skipped ones are the consistency check on scenarios that declare none, and the real-data and learned-pilot tests until their data or module is built.
@@ -767,7 +786,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Matched noise models.** In simulation the filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. The real-data replay shows what happens without that luxury: datasheet IMU noise makes the filter overconfident, and an 8× inflation fixes it.
 - **Real data is one sequence.** The 8× factor was chosen on `V1_02_medium` and should be checked on other EuRoC sequences. Position, height and heading aiding are made from motion capture; velocity can be real stereo VO, whose noise level (0.15 m/s) was also set on this sequence. The VO front end is frame to frame, with no keyframes, map or loop closure, so its drift over long flights is untested.
 - **Embedded and HIL.** The cross-compiled firmware uses double precision, which suits the M7's double-precision FPU; a single-precision build for smaller parts would need its own consistency checks. CI runs the device as a host program; it has not run on a physical board.
-- **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 test flies PX4's SIH simulator (no Gazebo, no camera) through takeoff, hover and landing; Kestrel's estimate is fed to EKF2 as external-vision velocity, not used to fly a GPS-denied mission.
+- **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 test flies PX4's SIH simulator (no Gazebo, no camera): Kestrel's VO and compass there are made from SIH's truth with Kestrel's own sensor model, one seeded draw of camera error and no VO latency, so the GPS-denied flight tests the filter, the bridge and PX4's use of the estimate, not a vision front end. It is one short survey (about 180 m and two minutes without GPS), not a long mission.
 - **No invariant EKF.** The ESKF, iterated ESKF and UKF are compared; an invariant EKF, whose consistency does not depend on the linearisation point, is the obvious next variant.
 - **Terrain fixes are not independent.** The terrain particle filter moves with the navigation filter's velocity, so its fixes are correlated with the filter. They are inflated 3×, and that scenario's consistency is held to a lower bar (75–85 % inside depending on seed count). A tightly coupled design would avoid this.
 - **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.

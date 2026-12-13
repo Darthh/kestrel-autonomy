@@ -175,10 +175,11 @@ def main():
     assert report[1][1] < 2.0, "Kestrel's position disagrees with the truth on GPS"
     for phase in (1, 2, 3):
         assert report[phase][5] < 0.75, f"phase {phase}: Kestrel's velocity disagrees with the truth"
-    # GPS-denied bound, with margin over measured runs (worst 7.0 m after about 180 m flown on VO;
-    # see README): VO dead reckoning drifts with distance, mostly from the camera's scale error.
-    assert report[3][2] < 10.0 and report[3][4] < 10.0, "horizontal error exceeded 10 m with GPS denied"
-    assert landed_off < 10.0, "PX4 landed more than 10 m from launch"
+    # GPS-denied bounds, about 1.5x the measured runs (worst 7.0-7.8 m after about 180 m on VO,
+    # landed 6.5-6.8 m off; see README): VO dead reckoning drifts with distance, mostly from the
+    # camera's scale error.
+    assert report[3][2] < 12.0 and report[3][4] < 12.0, "horizontal error exceeded 12 m with GPS denied"
+    assert landed_off < 12.0, "PX4 landed more than 12 m from launch"
     print("PX4 SITL check passed")
 
 
