@@ -95,7 +95,7 @@ export function form(p, models) {
       .slice(1)
       .map((id, i) => choose("member" + (i + 1), callsign(i + 1), profiles, id))
       .join("") +
-    '<p class="muted">Unarmed visual model · ' +
+    '<p class="muted">Visual model · ' +
     (p.preset ? "Illustrative survey preset" : "Generic simulation physics") +
     "</p>" +
     '<div class="triple">' +

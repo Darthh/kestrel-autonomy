@@ -1,12 +1,12 @@
 {
-  "note": "All aircraft are unarmed visual approximations. Illustrative curves for the optional V-BAT, Ghost-X and Bolt presets use the low end of the listed duration at nominal cruise. Other profiles use generic simulation dynamics and energy.",
+  "note": "Illustrative curves for the optional V-BAT, Ghost-X and Bolt presets use the low end of the listed duration at nominal cruise. Other profiles use generic simulation dynamics and energy.",
   "models": [
     {
       "id": "vbat",
       "name": "V-BAT",
       "maker": "Shield AI",
       "energy": "Fuel",
-      "summary": "VTOL that cruises on the wing at about 100 km/h; 12+ hours endurance. Flown here with Kestrel's tail-sitter model.",
+      "summary": "Shield AI’s V-BAT takes off and lands standing on its tail, then flies on its wing at about 100 km/h for more than 12 hours. Martin UAV first developed it, and Shield AI bought the company in 2021; the U.S. Coast Guard, Navy and Army and several allies fly it. It needs only a space about the size of a parking spot to launch and land.",
       "published": {
         "endurance_h": 12,
         "cruise_kmh": [
@@ -42,7 +42,7 @@
       "id": "xbat",
       "name": "X-BAT",
       "maker": "Shield AI",
-      "summary": "Shield AI designed this uncrewed jet for vertical takeoff and landing, with Hivemind software as its autonomous pilot.",
+      "summary": "Shield AI unveiled the X-BAT in October 2025 as a jet-powered, fighter-class drone that takes off and lands vertically, so it needs no runway. Its Hivemind software flies it autonomously alongside crewed fighters from ships, islands or small bases.",
       "published": {
         "cruise_mach": 0.8,
         "sources": [
@@ -58,7 +58,7 @@
       "name": "Ghost-X",
       "maker": "Anduril",
       "energy": "Battery",
-      "summary": "Small helicopter-type sUAS: hovers and cruises on its rotor, 75 to 90 minutes endurance, 12 to 25 km link.",
+      "summary": "Anduril’s Ghost-X is a backpackable helicopter drone that hovers and cruises on a single rotor for 75 to 90 minutes. It grew out of the Ghost 4 that Anduril launched in 2020, and the U.S. Army and Ukraine use it for reconnaissance. Soldiers can swap its sensor and battery modules in the field without tools.",
       "published": {
         "endurance_min": [
           75,
@@ -95,7 +95,7 @@
       "name": "Bolt",
       "maker": "Anduril",
       "energy": "Battery",
-      "summary": "Man-portable VTOL quadcopter: 40 to 45 minutes endurance, about 20 km range.",
+      "summary": "Anduril’s Bolt is a man-portable quadcopter that a soldier can unpack and launch in minutes, flying for 40 to 45 minutes over about 20 km. Introduced in 2024, it can autonomously follow a target that its operator taps on a screen.",
       "published": {
         "endurance_min": [
           40,
@@ -130,37 +130,37 @@
     {
       "id": "mq9",
       "name": "MQ-9 Reaper",
-      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "summary": "General Atomics’ MQ-9 Reaper first flew in 2001 and is the U.S. Air Force’s main long-endurance armed drone, flying surveillance and strike missions for more than 24 hours at a time. Britain, France, Italy, Spain, the Netherlands and others also operate it. Crews fly it by satellite link from bases thousands of kilometres away.",
       "lines": []
     },
     {
       "id": "mq1b",
       "name": "MQ-1B Predator",
-      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "summary": "General Atomics’ MQ-1 Predator first flew in 1994 and pioneered long-endurance drone surveillance over the Balkans, Afghanistan and Iraq. It served the U.S. Air Force until 2018, when the larger Reaper replaced it. One now hangs in the Smithsonian’s National Air and Space Museum.",
       "lines": []
     },
     {
       "id": "mq8b",
       "name": "MQ-8B Fire Scout",
-      "summary": "Unarmed visual model. Uses the simulator’s generic rotor approximation.",
+      "summary": "Northrop Grumman’s MQ-8B Fire Scout is an uncrewed helicopter built on the Schweizer 333 light helicopter. From 2009 it flew reconnaissance from U.S. Navy frigates and littoral combat ships, landing on their decks without a pilot, until the larger MQ-8C replaced it.",
       "lines": []
     },
     {
       "id": "rq4b",
       "name": "RQ-4B Global Hawk",
-      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "summary": "Northrop Grumman’s RQ-4 Global Hawk first flew in 1998 and surveys huge areas from about 18 km up for more than 30 hours. The U.S. Air Force, NATO, Japan and South Korea fly the larger RQ-4B. In 2001 a Global Hawk became the first uncrewed aircraft to cross the Pacific, flying nonstop from California to Australia.",
       "lines": []
     },
     {
       "id": "rq7b",
       "name": "RQ-7B Shadow",
-      "summary": "Unarmed visual model. Uses the simulator’s generic VTOL wing approximation.",
+      "summary": "AAI, now Textron Systems, built the RQ-7 Shadow, a catapult-launched drone that gave U.S. Army brigades their own aerial reconnaissance from 2002. It flew more than a million hours, much of it in Iraq and Afghanistan, before the Army retired it in 2024.",
       "lines": []
     },
     {
       "id": "mq8c",
       "name": "MQ-8C Fire Scout",
-      "summary": "Unarmed visual model. Uses the simulator’s generic rotor approximation.",
+      "summary": "The MQ-8C Fire Scout is Northrop Grumman’s larger Fire Scout, built on the Bell 407 helicopter. It first flew in 2013 and flies reconnaissance and targeting missions from U.S. Navy ships for up to about 12 hours, roughly twice as long as the MQ-8B.",
       "lines": []
     }
   ]

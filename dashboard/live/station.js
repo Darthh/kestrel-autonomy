@@ -814,7 +814,7 @@ const actions = {
       $("modelActions").innerHTML = exhibit
         ? '<a class="primary" href="https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/design/' +
           exhibit.scene + '.blend" download>Download Blender scene</a><small>Gallery only · No simulation preset</small>'
-        : btn("choosePlane", "Use in plan", true) + "<small>Unarmed visual models for simulation.</small>";
+        : btn("choosePlane", "Use in plan", true) + "<small>Simulation preset · Visual model</small>";
       setAngle("studio");
     };
     loadModels(refreshHangar, exhibits).catch((e) => console.warn(e.message));
