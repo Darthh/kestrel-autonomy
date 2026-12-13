@@ -94,7 +94,9 @@ class AgentSim;
 // messages arrive out of order) and rate-limited (comm_bandwidth messages per second per
 // vehicle: own claims first, then position beacons, slowed to 2 Hz, then relays), and vehicles
 // can relay each other's claims (comm_relay), so the auction still agrees when not everyone
-// can hear everyone. Lanes are auctioned with CBBA; vehicles also range to each
+// can hear everyone; with relay_hold a multirotor also flies out to hold as a relay for a
+// teammate that has fallen silent. Lanes are auctioned with CBBA, each vehicle bidding at the
+// speed its own airframe flies them; vehicles also range to each
 // other (cooperative localization) and broadcast position beacons (collision avoidance).
 // Steppable, so a ground station can watch and change it while it runs.
 class SwarmWorld {

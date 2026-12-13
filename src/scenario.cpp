@@ -158,7 +158,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "battery_drain_wing"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -259,6 +259,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.comm_latency = c.number("comm_latency", s.comm_latency);
   s.comm_bandwidth = c.number("comm_bandwidth", s.comm_bandwidth);
   s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
+  s.relay_hold = c.number("relay_hold", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");
@@ -358,6 +359,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.comm_latency >= 0.0 && s.comm_latency <= 10.0, "comm_latency must be in [0, 10] s");
   require(s.comm_bandwidth == 0.0 || (s.comm_bandwidth >= 1.0 && s.comm_bandwidth <= 100.0),
           "comm_bandwidth must be 0 (unlimited) or in [1, 100] messages per second");
+  // The relay finds its teammates by their position beacons and passes on their claims.
+  require(!s.relay_hold || (s.comm_relay && s.collision_avoidance), "relay_hold needs comm_relay and collision_avoidance");
   require(s.wing_speed >= 14.0 && s.wing_speed <= 45.0, "wing_speed must be in [14, 45] m/s");
   return s;
 }
