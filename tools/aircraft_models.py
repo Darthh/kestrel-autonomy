@@ -227,53 +227,6 @@ def skids(length, width, level, color="Slate"):
             tube("Support",(j*length*.61,y*.47,-.056),(j*length*.77,y,level),.014,color)
 
 
-def bolt():
-    box("Upper shell",(.011,0,.003),(.808,.264,.161),"Pearl",.034)
-    box("Inset belly",(.007,0,-.074),(.7,.248,.1),"Graphite",.026)
-    box("Ribbed hatch",(-.035,0,.094),(.47,.209,.055),"Cloud",.012)
-    box("Nose trim",(.411,0,.006),(.036,.257,.13),"Rubber",.011)
-    for y in (-.055,.055):
-        tube("Aperture",(.422,y,.01),(.448,y,.01),.035,"Slate")
-        tube("Glass",(.448,y,.01),(.451,y,.01),.024,"Glass")
-    for i in range(16):
-        box("Hatch ridge",(-.212+i*.022,0,.124),(.008,.176,.009),"Ceramic",.002)
-    for d in (-1,1):
-        box("Side fillet",(-.08,d*.132,-.003),(.393,.01,.05),"Sea",.005)
-        for j in (-1,1):
-            x,y=.398*j,.465*d
-            tube("Arm",(.25*j,.089*d,.042),(x,y,.088),.032,"Graphite",.022)
-            tube("Hinge",(.25*j,.092*d,.042),(.281*j,.173*d,.052),.044,"Slate",.036)
-            tube("Rotor mount",(x,y,.046),(x,y,.137),.04,"Rubber",.044)
-            rotor((x,y,.149),.334,"Z",d*j)
-            box("Foot",(.283*j,d*.106,-.126),(.08,.032,.037),"Rubber",.01)
-    tube("Top post",(.275,0,.064),(.275,0,.183),.024,"Graphite",.017)
-
-
-def ghost():
-    box("Dark equipment shell",(.246,0,-.01),(.765,.209,.174),"Graphite",.025)
-    box("Panel",(.175,0,.048),(.55,.228,.101),"Slate",.015)
-    box("Deck",(.148,0,.107),(.499,.212,.029),"Rubber",.01)
-    box("Fairing",(.535,0,.041),(.217,.183,.1),"Graphite",.012)
-    for i in range(9):
-        box("Rib",(-.04+i*.033,0,.124),(.012,.194,.008),"Slate",.001)
-    tube("Boom",(-1.04,0,.046),(-.081,0,.047),.015,"Graphite",.039)
-    tube("Rotor mast",(.161,0,.108),(.161,0,.313),.023,"Titanium")
-    for z in (.162,.198,.257,.292):
-        tube("Hub",(.161,0,z),(.161,0,z+.018),.051,"Graphite")
-    for d in (-1,1):
-        tube("Mast detail",(.213,d*.039,.158),(.138,d*.032,.271),.007,"Slate")
-        tube("Front leg",(.429,d*.074,-.051),(.467,d*.226,-.34),.009,"Rubber")
-        tube("Rear leg",(-.055,d*.07,-.05),(-.119,d*.206,-.34),.009,"Rubber")
-        box("Panel inset",(.303,.114*d,.047),(.181,.004,.062),"Midnight")
-        for j in (-1,1):
-            orb("Fastener",(.301+j*.08,.118*d,.044),(.006,.006,.006),"Titanium")
-    rotor((.161,0,.33),1.146,"Z",1)
-    tube("Tail spar",(-1.048,0,.18),(-.992,0,-.19),.012,"Slate")
-    tube("Tail end",(-1.032,-.036,.07),(-1.032,.044,.07),.026,"Graphite")
-    rotor((-1.032,-.06,.07),.164,"Y",-1,3)
-    camera(.552,-.198,1.23)
-
-
 def wheels(front, rear, track, low):
     for x,y in ((front,0),(rear,-track),(rear,track)):
         tube("Undercarriage",(x,y*.24,-.012),(x,y,low),.011,"Titanium")
@@ -401,9 +354,9 @@ def build(name, constructor, offset):
 art = Sculpt(solid, materials, parts, spinners)
 catalogue = {
     "xbat": ("X-BAT", lambda: build_xbat(solid, materials)),
-    "bolt": ("Bolt", bolt),
+    "bolt": ("Bolt", lambda: fleet_models.bolt(art)),
     "vbat": ("V-BAT", lambda: fleet_models.vbat(art)),
-    "ghostx": ("Ghost-X", ghost),
+    "ghostx": ("Ghost-X", lambda: fleet_models.ghost(art)),
     "mq9": ("MQ-9", lambda: plane("mq9")),
     "mq1b": ("MQ-1B", lambda: plane("mq1b")),
     "mq8b": ("MQ-8B", lambda: helicopter(False)),
