@@ -33,6 +33,28 @@ header.addEventListener("focusout", (event) => {
 });
 matchMedia("(max-width: 960px)").addEventListener("change", () => setMenu(false));
 
+// The links remain visible without JavaScript. Only narrow layouts need disclosure buttons.
+const compactFooter = matchMedia("(max-width: 850px)");
+for (const heading of document.querySelectorAll(".footer-group h2")) {
+  const title = heading.textContent;
+  const links = heading.nextElementSibling;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = title;
+  button.setAttribute("aria-controls", links.id);
+  function expand(open) {
+    links.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  }
+  function layoutGroup() {
+    heading.replaceChildren(compactFooter.matches ? button : title);
+    expand(!compactFooter.matches || links.contains(document.activeElement));
+  }
+  button.addEventListener("click", () => expand(links.hidden));
+  compactFooter.addEventListener("change", layoutGroup);
+  layoutGroup();
+}
+
 // Start inline on arrival. Only an explicit pause should stick when the hero comes back into view.
 const film = document.getElementById("flyover");
 const motion = document.getElementById("motion");
