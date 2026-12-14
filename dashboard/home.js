@@ -63,14 +63,9 @@ film.addEventListener("pause", labelMotion);
 film.addEventListener("error", () => { motion.hidden = true; });
 
 // Load the next opening frame while the current clip plays.
-const clips = [
-  "mission-bay.mp4?v=mq9-start",
-  "station-2d.mp4?v=pullback",
-  "lucas.mp4",
-  "station-3d.mp4?v=orbit",
-].map((file) => {
-  const src = "live/assets/home/" + file;
-  return { src, poster: src.replace(".mp4", ".webp") };
+const clips = ["mission-bay", "station-2d", "lucas", "station-3d"].map((name) => {
+  const base = "live/assets/home/" + name;
+  return { src: base + ".mp4?v=10s", poster: base + ".webp?v=10s" };
 });
 const nextPoster = new Image();
 let clip = 0;
