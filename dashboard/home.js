@@ -66,7 +66,7 @@ film.addEventListener("playing", () => {
 });
 film.addEventListener("error", () => { motion.hidden = true; });
 // Rotate through the hero clips; each poster is its clip's first frame, so a switch never flashes.
-const clips = ["mission-bay.mp4?v=mq9", "station-2d.mp4?v=6s", "station-3d.mp4?v=6s"];
+const clips = ["mission-bay.mp4?v=mq9", "station-3d.mp4?v=6s", "station-2d.mp4?v=6s"];
 let clip = 0;
 film.addEventListener("ended", () => {
   clip = (clip + 1) % clips.length;
