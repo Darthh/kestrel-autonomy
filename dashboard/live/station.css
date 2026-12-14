@@ -544,8 +544,8 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] .panel-head h2 .icon{width:13px;height:13px;color:var(--muted)}
 :root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select,.hangar-picker>button){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
 :root[data-theme=night] nav{gap:4px}
-:root[data-theme=night] #stationTabs button{color:#fff;padding:11px 12px;font:400 12px/1.2 var(--mono);letter-spacing:.11em;text-transform:uppercase}
-:root[data-theme=night] #stationTabs button:is(:hover,:focus-visible){color:var(--signal)}
+:root[data-theme=night] #stationTabs :is(button,a){color:#fff;padding:11px 12px;font:400 12px/1.2 var(--mono);letter-spacing:.11em;text-transform:uppercase}
+:root[data-theme=night] #stationTabs :is(button,a):is(:hover,:focus-visible){color:var(--signal)}
 :root[data-theme=night] nav button[aria-current]::after{display:none}
 :root[data-theme=night] :is(.outline,.button,#commands,#viewButton){background:#ffffff0d;border:1px solid #ffffff26;border-radius:0;color:var(--ink);padding:10px 14px;min-height:36px}
 :root[data-theme=night] .primary{background:#ff6a3d26;border:1px solid #ff6a3d40;border-radius:0;color:var(--ink)!important;font-weight:400;padding:10px 16px;min-height:36px}
@@ -645,8 +645,8 @@ nav.has-pill button[aria-current]::after{content:none}
 
 /* Leave room for the workspace tabs and keep View and Menu in the viewport. */
 :root:not([data-theme=night]) #stationTabs{gap:4px}
-:root:not([data-theme=night]) #stationTabs button{padding:8px;font-size:14px}
-:root:not([data-theme=night]) #stationTabs button:is(:hover,:focus-visible){background:var(--panel-hi);color:var(--accent)}
+:root:not([data-theme=night]) #stationTabs :is(button,a){padding:8px;font-size:14px}
+:root:not([data-theme=night]) #stationTabs :is(button,a):is(:hover,:focus-visible){background:var(--panel-hi);color:var(--accent)}
 @media(max-width:1620px){
   :root[data-theme=night] .masthead{gap:14px}
   .zulu{display:none}
@@ -656,7 +656,7 @@ nav.has-pill button[aria-current]::after{content:none}
 }
 @media(max-width:1330px){
   .connection{display:none}
-  :root[data-theme=night] #stationTabs button{padding-inline:8px;letter-spacing:.06em}
+  :root[data-theme=night] #stationTabs :is(button,a){padding-inline:8px;letter-spacing:.06em}
   .nav-pill{padding-inline:8px}
 }
 @media(max-width:1150px){
@@ -669,7 +669,7 @@ nav.has-pill button[aria-current]::after{content:none}
 }
 @media(max-width:730px){
   :root[data-theme] .masthead{grid-template-columns:1fr auto auto;gap:6px 10px;padding-inline:10px}
-  :root[data-theme] #stationTabs button{font-size:clamp(9px,2.55vw,12px);padding:13px clamp(2px,1vw,7px);letter-spacing:0}
+  :root[data-theme] #stationTabs :is(button,a){font-size:clamp(9px,2.55vw,12px);padding:13px clamp(2px,1vw,7px);letter-spacing:0}
   .nav-pill{padding-inline:3px}
 }
 @media(max-width:420px){
@@ -677,7 +677,7 @@ nav.has-pill button[aria-current]::after{content:none}
   .wordmark svg{width:clamp(108px,33vw,134px)}
 }
 @media(max-width:355px){
-  :root[data-theme] #stationTabs button{padding-inline:1px}
+  :root[data-theme] #stationTabs :is(button,a){padding-inline:1px}
 }
 
 /* The station header stays available while the results document scrolls independently. */
