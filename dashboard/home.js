@@ -60,18 +60,29 @@ function labelMotion() {
 }
 film.addEventListener("play", labelMotion);
 film.addEventListener("pause", labelMotion);
+film.addEventListener("error", () => { motion.hidden = true; });
+
+// Load the next opening frame while the current clip plays.
+const clips = [
+  "mission-bay.mp4?v=mq9-start",
+  "station-2d.mp4?v=pullback",
+  "lucas.mp4",
+  "station-3d.mp4?v=orbit",
+].map((file) => {
+  const src = "live/assets/home/" + file;
+  return { src, poster: src.replace(".mp4", ".webp") };
+});
+const nextPoster = new Image();
+let clip = 0;
 film.addEventListener("playing", () => {
   document.removeEventListener("click", retryPlayback);
   document.removeEventListener("keydown", retryPlayback);
+  nextPoster.src = clips[(clip + 1) % clips.length].poster;
 });
-film.addEventListener("error", () => { motion.hidden = true; });
-// Rotate through the hero clips; each poster is its clip's first frame, so a switch never flashes.
-const clips = ["mission-bay.mp4?v=mq9", "station-2d.mp4?v=6s", "mission-bay.mp4?v=mq9", "station-3d.mp4?v=6s"];
-let clip = 0;
 film.addEventListener("ended", () => {
   clip = (clip + 1) % clips.length;
-  film.poster = "live/assets/home/" + clips[clip].replace(".mp4", ".webp");
-  film.src = "live/assets/home/" + clips[clip];
+  film.poster = clips[clip].poster;
+  film.src = clips[clip].src;
   syncFilm();
 });
 motion.hidden = !film.canPlayType("video/mp4");
