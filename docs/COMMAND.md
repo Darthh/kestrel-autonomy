@@ -51,7 +51,9 @@ The **Drone type** buttons beside **Side** filter the aircraft dropdown and the 
 
 Open **Menu → Aircraft hangar** and select one of 42 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. Beside the aircraft name, the hangar lists its average cost, maximum speed, maximum height (service ceiling) and maximum range from public reports; a "~" marks an estimate where sources disagree or publish no figure. Every aircraft offers **Use in plan**, and the preflight review repeats the reported figures. In the simulator a single-use drone flies the same unarmed survey as any other aircraft and returns to base; no warhead or strike is modelled.
 
-**Sort by** orders the gallery and aircraft dropdown together. The hangar opens with **Country** sorted A–Z. Choose **Creation date** for newest debuts first, or **Avg cost**, **Max speed**, **Max range** or **Max height** for highest values first. Use the arrow to reverse the order. Sorting keeps your selection and **Drone type** filter.
+**Sort by** orders the gallery and aircraft dropdown together. The hangar opens with **Name** sorted A–Z. Choose **Country** to group aircraft alphabetically by country, **Creation date** for newest debuts first, or **Avg cost**, **Max speed**, **Max range** or **Max height** for highest values first. Use the arrow to reverse the order. Sorting keeps your selection and **Drone type** filter.
+
+Hover over or tap **Aircraft** or **Sort by** to open the list below the field. From the keyboard, press **Enter** to open, use the arrow keys or type the start of a name, then press **Enter** to select. **Escape** closes the list without changing the selection.
 
 The debut year refers to a first flight, public unveiling or release. When an exact year is unclear, a `~` marks the estimate. Select the aircraft to see the event used and follow the link below **Use in plan** for the source of the estimate.
 

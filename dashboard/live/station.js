@@ -16,6 +16,7 @@ import {
 import { setupViews, setView, renderView } from "./layouts.js";
 import {
   countries,
+  hangarAscending,
   hangarGroup,
   hangarOrder,
   hangarSorts,
@@ -50,7 +51,7 @@ import { drawCamera } from "./scene.js";
 import { studio, experiment, compare, validation, results } from "./studio.js";
 import { reportView, workload, replayView, briefDebrief } from "./reports.js";
 import { annunciation, statusBar } from "./hud.js";
-import { hoverMenu, slidingUnderline } from "./motion.js";
+import { hoverMenu, slidingUnderline, springPicker } from "./motion.js";
 import { planTutorial } from "./tutorial.js";
 
 const $ = (id) => document.getElementById(id);
@@ -663,13 +664,26 @@ function modelReady(id) {
 }
 // Fetch only the models a plan flies; the hangar fetches the rest when it opens.
 const loadPlanModels = (p) => loadModels(modelReady, planModels(p)).catch((e) => console.warn(e.message));
+function hangarPicker(id, label, items, selected) {
+  const rows = Object.entries(items).map(([value, text]) =>
+    `<div role="option" id="${id}-${value}" data-value="${value}">` +
+    (id === "plane" ? aircraftFlag(value) : "") + "<span>" + esc(text) + "</span></div>"
+  );
+  return `<div class="field hangar-picker">
+    <label for="${id}" id="${id}Label">${label}</label>
+    <button type="button" id="${id}" role="combobox" aria-expanded="false" aria-controls="${id}List" value="${esc(selected)}"></button>
+    <div class="panel hangar-list" id="${id}List" role="listbox" aria-labelledby="${id}Label" hidden>${rows.join("")}</div>
+  </div>`;
+}
 function setupHangarCatalog(plane) {
   const choices = { ...load("hangarGroups", {}) };
   const group = $("modelGroup"), sort = $("hangarSort"), direction = $("sortDirection");
+  const syncPlane = springPicker(plane), syncSort = springPicker(sort);
   const shelf = $("modelShelf");
-  const options = new Map(Array.from(plane.options, (o) => [o.value, o]));
+  const list = $("planeList");
+  const options = new Map(Array.from(list.children, (o) => [o.dataset.value, o]));
   const cards = new Map(Array.from(shelf.children, (b) => [b.dataset.model, b]));
-  let filter = "all", selectedId = plane.value, ascending = true;
+  let filter = "all", selectedId = plane.value, ascending = hangarAscending(sort.value);
   const apply = (next) => {
     filter = next;
     const matches = (id) => filter === "all" || hangarGroup(id, choices) === filter;
@@ -684,6 +698,7 @@ function setupHangarCatalog(plane) {
     }
     shelf.replaceChildren(...order.map(({ id }) => cards.get(id)));
     shelf.scrollTop = 0;
+    syncSort();
     direction.textContent = ascending ? "↑" : "↓";
     direction.title = hangarSorts[sort.value] + (ascending ? " ascending" : " descending") + ". Reverse order";
     direction.setAttribute("aria-label", direction.title);
@@ -693,18 +708,19 @@ function setupHangarCatalog(plane) {
     each(".hangar-stage, #modelShelf, #modelInfo, #modelActions", (el) => (el.hidden = empty));
     $("emptyHangar").hidden = !empty;
     plane.disabled = empty;
-    plane.replaceChildren(...visible);
+    list.replaceChildren(...visible);
     if (empty) {
-      plane.add(new Option("No models", ""));
+      plane.value = "";
       plane.title = "";
+      syncPlane();
       $("emptyGroup").textContent = filter === "single" ? "Single-use drones" : "Reusable drones";
       return;
     }
-    plane.value = matches(selectedId) ? selectedId : visible[0].value;
+    plane.value = matches(selectedId) ? selectedId : visible[0].dataset.value;
     plane.onchange();
   };
   sort.onchange = () => {
-    ascending = sort.value === "country";
+    ascending = hangarAscending(sort.value);
     apply(filter);
   };
   direction.onclick = () => {
@@ -729,6 +745,7 @@ function setupHangarCatalog(plane) {
     apply,
     select(id) {
       selectedId = id;
+      syncPlane();
       group.value = hangarGroup(id, choices);
     },
   };
@@ -746,7 +763,7 @@ const actions = {
     show(
       "Aircraft hangar",
       '<div class="hangar"><div class="hangar-head">' +
-        choose(
+        hangarPicker(
           "plane",
           "Aircraft",
           aircraftNames,
@@ -759,7 +776,7 @@ const actions = {
         '<button data-hangar-group="all" aria-pressed="true">All</button>' +
         '<button data-hangar-group="single" aria-pressed="false">Single-use drones</button>' +
         '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div>' +
-        '<div class="hangar-sort">' + choose("hangarSort", "Sort by:", hangarSorts, "country") +
+        '<div class="hangar-sort">' + hangarPicker("hangarSort", "Sort by:", hangarSorts, "name") +
         '<button type="button" id="sortDirection"></button></div></div>' +
         '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
         '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
@@ -787,11 +804,6 @@ const actions = {
     const canvas = $("modelViewer"),
       plane = $("plane"),
       spin = $("spinRotor");
-    for (const option of plane.options) {
-      const id = option.value;
-      option.style.setProperty("--flag", "url(" + flagPath(id) + ")");
-      option.setAttribute("aria-label", aircraftNames[id] + ", " + countries[origins[id]]);
-    }
     each("#modelShelf button", (b) => {
       previewModel(b.querySelector("canvas"), b.dataset.model);
       b.onclick = () => {
@@ -860,7 +872,6 @@ const actions = {
       if (spin.parentElement.hidden) spin.checked = false;
       if (shown === id) return draw();
       shown = id;
-      plane.style.setProperty("--flag", "url(" + flagPath(id) + ")");
       each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
       const entry = models.find((m) => m.id === id);
       const title = [entry.maker, entry.name].filter(Boolean).join(" ");

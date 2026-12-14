@@ -426,26 +426,26 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .hangar-head .segmented button{white-space:nowrap}
 .hangar-sort{display:flex;flex:none;align-items:end;gap:6px;margin-left:auto}
 .hangar-sort .field{width:154px}
-#hangarSort,#sortDirection{height:32px}
-#sortDirection{width:34px;flex:none;background:var(--panel-hi);border:1px solid var(--edge);font:20px/1 var(--mono)}
+#sortDirection{height:32px;width:34px;flex:none;background:var(--panel-hi);border:1px solid var(--edge);font:20px/1 var(--mono)}
 #sortDirection:hover{border-color:var(--accent)}
 .model-group{display:flex;align-items:center;gap:6px}
 #modelGroup{padding:4px 6px;font-size:12px}
 #emptyHangar{grid-column:1/-1;display:grid;justify-items:center;align-content:center;text-align:center;padding:25px;min-height:clamp(250px,51vh,480px);background:var(--panel-hi);border:1px solid var(--edge)}
 #emptyHangar h3{margin:0}
 #emptyHangar p{margin:8px 0 18px;max-width:38ch;color:var(--muted)}
-#plane:disabled{background-image:none}
-#plane{padding-left:32px;background-image:var(--flag);background-size:16px 12px;background-repeat:no-repeat;background-position:9px center}
-/* Keep the native select, including keyboard navigation, on every platform. */
-@supports (appearance:base-select){
-  #plane,#plane::picker(select){appearance:base-select}
-  #plane{min-height:32px;align-items:center}
-  #plane::picker(select){background:var(--panel);border:1px solid var(--edge);max-height:min(68dvh,560px);margin-block:4px}
-  #plane option{padding:9px 10px;gap:8px;font:inherit}
-  #plane option::before{content:"";width:16px;height:12px;flex:none;background:var(--flag) center/cover}
-  #plane option::checkmark{order:1;margin-left:auto}
-  #plane option:is(:hover,:focus,:checked){color:var(--accent);background:var(--panel-hi)}
-}
+/* Keep both menus anchored below the trigger, including on touch devices. */
+.hangar-picker{position:relative}
+.hangar-picker>button{height:32px;width:100%;min-width:0;padding:0 9px;gap:7px;justify-content:start;text-align:left;color:var(--ink);border:1px solid var(--edge);background:var(--panel-hi)}
+.hangar-picker>button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hangar-picker>button::after{content:"";width:6px;height:6px;flex:none;margin:-3px 2px 0 auto;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
+.hangar-picker>button[aria-expanded=true]{border-color:var(--accent)}
+.hangar-picker>button[aria-expanded=true]::after{transform:rotate(225deg);margin-top:3px}
+.hangar-list{position:absolute;top:calc(100% + 5px);left:0;z-index:1;min-width:100%;width:max-content;max-width:calc(100vw - 70px);padding:4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;box-shadow:0 12px 35px #0008;color:var(--ink)}
+#hangarSortList{left:auto;right:0}
+.hangar-list [role=option]{display:flex;align-items:center;gap:8px;min-height:35px;padding:7px 9px;border-radius:4px;cursor:pointer;font-size:14px}
+.hangar-list [role=option]::after{visibility:hidden;content:"\2713";margin-left:auto}
+.hangar-list [aria-selected=true]::after{visibility:visible}
+.hangar-list [role=option]:hover,.hangar-list:not(:hover) .active{background:var(--panel-hi);color:var(--accent)}
 .aircraft-flag{width:16px;height:12px;flex:none;border-radius:1px;outline:1px solid #ffffff1f}
 #modelInfo h3,#modelShelf b{display:flex;align-items:center;gap:6px}
 #modelInfo h3 .aircraft-flag{width:20px;height:15px}
@@ -542,7 +542,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] .panel,:root[data-theme=night] dialog{border-color:var(--edge);background:var(--panel)}
 :root[data-theme=night] .panel-head h2,:root[data-theme=night] #aircraftBar h2{font:var(--label);letter-spacing:.13em;text-transform:uppercase;color:#cfcfcf}
 :root[data-theme=night] .panel-head h2 .icon{width:13px;height:13px;color:var(--muted)}
-:root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
+:root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select,.hangar-picker>button){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
 :root[data-theme=night] nav{gap:4px}
 :root[data-theme=night] #stationTabs button{color:#fff;padding:11px 12px;font:400 12px/1.2 var(--mono);letter-spacing:.11em;text-transform:uppercase}
 :root[data-theme=night] #stationTabs button:is(:hover,:focus-visible){color:var(--signal)}
@@ -575,7 +575,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] :is(.map-caption,.map-credit,.map-scale,.nav-controls button,.overlay-info,.zoom-pair){border-radius:0;background:#050506d9;border-color:#ffffff26}
 :root[data-theme=night] .map-caption,:root[data-theme=night] .overlay-info{font:var(--label);letter-spacing:.09em;text-transform:uppercase}
 :root[data-theme=night] .map-caption i{background:var(--accent);border-radius:0}
-:root[data-theme=night] select,:root[data-theme=night] input:not([type=checkbox],[type=radio],[type=range]){background:#0f0f11;border-color:#ffffff26}
+:root[data-theme=night] .hangar-picker>button:not([aria-expanded=true]),:root[data-theme=night] select,:root[data-theme=night] input:not([type=checkbox],[type=radio],[type=range]){background:#0f0f11;border-color:#ffffff26}
 :root[data-theme=night] .status-dot{background:var(--green);border-radius:0;width:6px;height:6px}
 :root[data-theme=night] #aircraftList b::before{background:var(--friend)}
 :root[data-theme=night] .danger{color:var(--bad)}
@@ -634,13 +634,13 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 nav.has-pill button[aria-current]::after{content:none}
 @keyframes spring-drop{from{opacity:0;scale:.9 1;clip-path:inset(0 -100px 100% -100px)}to{clip-path:inset(-100px)}}
 @keyframes spring-row{from{opacity:0;translate:0 -14px}}
-:is(#viewList,#layer-menu):not([hidden]){transform-origin:50% 0;animation:spring-drop .61s var(--spring-drop)}
-:is(#viewList,#layer-menu fieldset)>*{animation:spring-row .5s var(--spring-drop) 50ms backwards}
-:is(#viewList,#layer-menu fieldset)>:nth-child(2){animation-delay:95ms}
-:is(#viewList,#layer-menu fieldset)>:nth-child(3){animation-delay:140ms}
-:is(#viewList,#layer-menu fieldset)>:nth-child(4){animation-delay:185ms}
-:is(#viewList,#layer-menu fieldset)>:nth-child(5){animation-delay:230ms}
-:is(#viewList,#layer-menu fieldset)>:nth-child(n+6){animation-delay:275ms}
+:is(#viewList,#layer-menu,.hangar-list):not([hidden]){transform-origin:50% 0;animation:spring-drop .61s var(--spring-drop)}
+:is(#viewList,#layer-menu fieldset,.hangar-list)>*{animation:spring-row .5s var(--spring-drop) calc(50ms + var(--drop-step,0) * 45ms) backwards}
+:is(#viewList,#layer-menu fieldset)>:nth-child(2){--drop-step:1}
+:is(#viewList,#layer-menu fieldset)>:nth-child(3){--drop-step:2}
+:is(#viewList,#layer-menu fieldset)>:nth-child(4){--drop-step:3}
+:is(#viewList,#layer-menu fieldset)>:nth-child(5){--drop-step:4}
+:is(#viewList,#layer-menu fieldset)>:nth-child(n+6){--drop-step:5}
 #layer-menu fieldset+fieldset>*{animation-delay:320ms}
 
 /* Leave room for the workspace tabs and keep View and Menu in the viewport. */

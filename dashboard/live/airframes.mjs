@@ -119,6 +119,7 @@ export const origins = {
   mohajer6: "ir", ch95: "cn", wingloong2: "cn", hermes900: "il",
 };
 export const hangarSorts = {
+  name: "Name",
   country: "Country",
   date: "Creation date",
   cost: "Avg cost",
@@ -128,10 +129,12 @@ export const hangarSorts = {
 };
 const specIndex = { cost: 0, speed: 1, height: 2, range: 3 };
 const alphabet = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+export const hangarAscending = (by) => by === "name" || by === "country";
 
 // Sort a copy for both hangar controls. Keep the plan's catalogue order intact.
-export function hangarOrder(entries, by = "country", ascending = by === "country") {
+export function hangarOrder(entries, by = "name", ascending = hangarAscending(by)) {
   const rows = entries.map(({ id, debut }) => {
+    if (by === "name") return { id, value: models[id], label: "" };
     if (by === "country") return { id, value: countries[origins[id]], label: "" };
     if (by === "date") {
       const label = debut ? (debut.estimated ? "~" : "") + debut.year : "";
@@ -143,7 +146,7 @@ export function hangarOrder(entries, by = "country", ascending = by === "country
   });
   return rows.sort((a, b) => {
     if ((a.value == null) !== (b.value == null)) return a.value == null ? 1 : -1;
-    const delta = by === "country" ? alphabet.compare(a.value, b.value) : a.value - b.value;
+    const delta = typeof a.value === "string" ? alphabet.compare(a.value, b.value) : a.value - b.value;
     return (ascending ? delta : -delta) || alphabet.compare(models[a.id], models[b.id]);
   });
 }

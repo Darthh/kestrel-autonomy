@@ -16,6 +16,7 @@ import {
 import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.js";
 import { clock } from "../../dashboard/live/geography.mjs";
 import { guidePosition } from "../../dashboard/live/tutorial.js";
+import { pickerWindow } from "../../dashboard/live/motion.js";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
 import {
   countries,
@@ -231,12 +232,23 @@ test("Every aircraft, single-use or reusable, flies in plans with its own airfra
     assert.match(config(p, presets, aircraft, site), new RegExp("airframes = " + proxy[id] + " multirotor\\n"));
   }
 });
-test("Hangar sorting uses country names, debut years and numeric specs without changing plan order", () => {
+test("The hangar dropdown fits whole rows below its field and keeps the selected option visible", () => {
+  assert.deepEqual(pickerWindow(6, 1, 400, 35), { first: 0, count: 6 });
+  assert.deepEqual(pickerWindow(42, 41, 490, 35), { first: 29, count: 13 });
+  assert.deepEqual(pickerWindow(42, 21, 194, 35), { first: 19, count: 5 });
+  assert.deepEqual(pickerWindow(42, 0, 194, 35), { first: 0, count: 5 });
+  assert.deepEqual(pickerWindow(1, 0, 24, 35), { first: 0, count: 1 });
+});
+test("Hangar sorting starts with aircraft names and leaves the plan order intact", () => {
   const before = aircraft.map((entry) => entry.id);
   assert.deepEqual(Object.values(hangarSorts), [
-    "Country", "Creation date", "Avg cost", "Max speed", "Max range", "Max height",
+    "Name", "Country", "Creation date", "Avg cost", "Max speed", "Max range", "Max height",
   ]);
-  const countryNames = hangarOrder(aircraft).map(({ id }) => countries[origins[id]]);
+  const names = hangarOrder(aircraft).map(({ id }) => models[id]);
+  const natural = (a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
+  assert.deepEqual(names, Object.values(models).sort(natural));
+  assert.ok(names.indexOf(models.mq9) < names.indexOf(models.mq28));
+  const countryNames = hangarOrder(aircraft, "country").map(({ id }) => countries[origins[id]]);
   assert.deepEqual(countryNames, [...countryNames].sort((a, b) => a.localeCompare(b, "en")));
   const cameras = aircraft.filter(({ id }) => ["mavic3", "evomax"].includes(id));
   const values = (by, ascending) => hangarOrder(cameras, by, ascending).map((row) => row.value);
