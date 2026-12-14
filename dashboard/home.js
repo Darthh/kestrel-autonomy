@@ -65,6 +65,15 @@ film.addEventListener("playing", () => {
   document.removeEventListener("keydown", retryPlayback);
 });
 film.addEventListener("error", () => { motion.hidden = true; });
+// Rotate through the hero clips; each poster is its clip's first frame, so a switch never flashes.
+const clips = ["mission-bay", "station-3d", "station-2d"];
+let clip = 0;
+film.addEventListener("ended", () => {
+  clip = (clip + 1) % clips.length;
+  film.poster = `live/assets/home/${clips[clip]}.webp?v=mq9`;
+  film.src = `live/assets/home/${clips[clip]}.mp4?v=mq9`;
+  syncFilm();
+});
 motion.hidden = !film.canPlayType("video/mp4");
 motion.addEventListener("click", () => {
   enabled = film.paused;
