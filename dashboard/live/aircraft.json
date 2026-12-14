@@ -3,6 +3,7 @@
   "models": [
     {
       "id": "vbat",
+      "debut": {"year": 2012, "estimated": true, "basis": "Early prototype report", "source": "https://saemobilus.sae.org/articles/vertical-take-off-landing-uav-tbmg-15328"},
       "name": "V-BAT",
       "maker": "Shield AI",
       "summary": "Shield AI’s V-BAT takes off and lands standing on its tail, then flies on its wing at about 100 km/h for more than 12 hours. Martin UAV first developed it, and Shield AI bought the company in 2021; the U.S. Coast Guard, Navy and Army and several allies fly it. It needs only a space about the size of a parking spot to launch and land.",
@@ -39,6 +40,7 @@
     },
     {
       "id": "xbat",
+      "debut": {"year": 2025, "basis": "Public unveiling"},
       "name": "X-BAT",
       "maker": "Shield AI",
       "summary": "Shield AI unveiled the X-BAT in October 2025 as a jet-powered, fighter-class drone that takes off and lands vertically, so it needs no runway. Its Hivemind software flies it autonomously alongside crewed fighters from ships, islands or small bases.",
@@ -71,6 +73,7 @@
     },
     {
       "id": "ghostx",
+      "debut": {"year": 2023, "basis": "Public announcement", "source": "https://www.defensenews.com/digital-show-dailies/dsei/2023/09/12/anduril-announces-ghost-x-with-more-payload-capacity-longer-flights/"},
       "name": "Ghost-X",
       "maker": "Anduril",
       "summary": "Anduril’s Ghost-X is a backpackable helicopter drone that hovers and cruises on a single rotor for 75 to 90 minutes. It grew out of the Ghost 4 that Anduril launched in 2020, and the U.S. Army and Ukraine use it for reconnaissance. Soldiers can swap its sensor and battery modules in the field without tools.",
@@ -107,6 +110,7 @@
     },
     {
       "id": "bolt",
+      "debut": {"year": 2024, "basis": "Public introduction"},
       "name": "Bolt",
       "maker": "Anduril",
       "summary": "Anduril’s Bolt is a man-portable quadcopter that a soldier can unpack and launch in minutes, flying for 40 to 45 minutes over about 20 km. Introduced in 2024, it can autonomously follow a target that its operator taps on a screen.",
@@ -143,6 +147,7 @@
     },
     {
       "id": "mq9",
+      "debut": {"year": 2001, "basis": "First flight"},
       "name": "MQ-9 Reaper",
       "summary": "General Atomics’ MQ-9 Reaper first flew in 2001 and is the U.S. Air Force’s main long-endurance armed drone, flying surveillance and strike missions for more than 24 hours at a time. Britain, France, Italy, Spain, the Netherlands and others also operate it. Crews fly it by satellite link from bases thousands of kilometres away.",
       "lines": [
@@ -167,6 +172,7 @@
     },
     {
       "id": "mq1b",
+      "debut": {"year": 2002, "estimated": true, "basis": "MQ-1 designation adopted", "source": "https://www.af.mil/About-Us/Fact-Sheets/Display/article/104469/mq-1b-predator/"},
       "name": "MQ-1B Predator",
       "summary": "General Atomics’ MQ-1 Predator first flew in 1994 and pioneered long-endurance drone surveillance over the Balkans, Afghanistan and Iraq. It served the U.S. Air Force until 2018, when the larger Reaper replaced it. One now hangs in the Smithsonian’s National Air and Space Museum.",
       "lines": [
@@ -191,6 +197,7 @@
     },
     {
       "id": "mq8b",
+      "debut": {"year": 2006, "basis": "First flight", "source": "https://www.somd.com/news/headlines/2006/5044.php"},
       "name": "MQ-8B Fire Scout",
       "summary": "Northrop Grumman’s MQ-8B Fire Scout is an uncrewed helicopter built on the Schweizer 333 light helicopter. From 2009 it flew reconnaissance from U.S. Navy frigates and littoral combat ships, landing on their decks without a pilot, until the larger MQ-8C replaced it.",
       "lines": [
@@ -211,6 +218,7 @@
     },
     {
       "id": "rq4b",
+      "debut": {"year": 2007, "basis": "First flight of the B model", "source": "https://www.gao.gov/assets/gao-08-467sp.pdf#page=98"},
       "name": "RQ-4B Global Hawk",
       "summary": "Northrop Grumman’s RQ-4 Global Hawk first flew in 1998 and surveys huge areas from about 18 km up for more than 30 hours. The U.S. Air Force, NATO, Japan and South Korea fly the larger RQ-4B. In 2001 a Global Hawk became the first uncrewed aircraft to cross the Pacific, flying nonstop from California to Australia.",
       "lines": [
@@ -235,6 +243,7 @@
     },
     {
       "id": "rq7b",
+      "debut": {"year": 2004, "estimated": true, "basis": "First B model delivery", "source": "https://irp.fas.org/program/collect/usroadmap2007.pdf#page=85"},
       "name": "RQ-7B Shadow",
       "summary": "AAI, now Textron Systems, built the RQ-7 Shadow, a catapult-launched drone that gave U.S. Army brigades their own aerial reconnaissance from 2002. It flew more than a million hours, much of it in Iraq and Afghanistan, before the Army retired it in 2024.",
       "lines": [
@@ -259,6 +268,7 @@
     },
     {
       "id": "mq8c",
+      "debut": {"year": 2013, "basis": "First flight"},
       "name": "MQ-8C Fire Scout",
       "summary": "The MQ-8C Fire Scout is Northrop Grumman’s larger Fire Scout, built on the Bell 407 helicopter. It first flew in 2013 and flies reconnaissance and targeting missions from U.S. Navy ships for up to about 12 hours, roughly twice as long as the MQ-8B.",
       "lines": [
@@ -279,6 +289,7 @@
     },
     {
       "id": "lucas",
+      "debut": {"year": 2025, "basis": "Public presentation"},
       "name": "LUCAS",
       "summary": "LUCAS, the Low-cost Uncrewed Combat Attack System, is an American one-way attack drone modeled on Iran’s Shahed-136 and built by SpektreWorks. The team presented it in the Pentagon courtyard in July 2025, and in December 2025 U.S. Central Command formed its first squadron of them.",
       "lines": [
@@ -303,6 +314,7 @@
     },
     {
       "id": "x47b",
+      "debut": {"year": 2011, "basis": "First flight"},
       "name": "X-47B",
       "maker": "Northrop Grumman",
       "summary": "Northrop Grumman built the tailless X-47B jet for the U.S. Navy to prove that drones could operate from carriers; it first flew in 2011. In 2013 it became the first uncrewed aircraft to launch from and land on a carrier, and in 2015 it refueled in flight. The Navy and industry team won the 2013 Collier Trophy for the project.",
@@ -328,6 +340,7 @@
     },
     {
       "id": "neuron",
+      "debut": {"year": 2012, "basis": "First flight"},
       "name": "nEUROn",
       "maker": "Dassault",
       "summary": "Dassault Aviation led France, Italy, Sweden, Spain, Greece and Switzerland in building the nEUROn stealth combat drone demonstrator. It first flew at Istres, France, in 2012, and its stealth and autonomy tests feed into Europe’s next-generation fighter. It has flown in formation with a Rafale fighter and a Falcon business jet.",
@@ -353,6 +366,7 @@
     },
     {
       "id": "avenger",
+      "debut": {"year": 2009, "basis": "First flight"},
       "name": "Avenger",
       "maker": "General Atomics",
       "summary": "General Atomics’ Avenger, first called Predator C, is a jet-powered drone that first flew in 2009 as a faster, stealthier successor to the Predator family. Its internal weapons bay and S-shaped exhaust reduce its radar and heat signature. General Atomics now uses it as a flying laboratory for autonomy software.",
@@ -378,6 +392,7 @@
     },
     {
       "id": "akinci",
+      "debut": {"year": 2019, "basis": "First flight"},
       "name": "Bayraktar AKINCI",
       "summary": "Baykar’s Bayraktar AKINCI is a heavy twin-engine combat drone that first flew in 2019 and entered Turkish service in 2021. Türkiye, Pakistan, Azerbaijan and others fly it, and Sudan’s army uses it against RSF drones. During the 2023 earthquake relief effort, it provided aerial imagery from the affected region in southern Türkiye.",
       "lines": [
@@ -402,6 +417,7 @@
     },
     {
       "id": "aksungur",
+      "debut": {"year": 2019, "basis": "First flight"},
       "name": "TAI Aksungur",
       "summary": "Turkish Aerospace developed the twin-engine Aksungur, which first flew in 2019 and can stay aloft for up to about two days. Türkiye’s military and forestry service fly it, and it helps spot wildfires early and coordinate firefighting crews.",
       "lines": [
@@ -426,6 +442,7 @@
     },
     {
       "id": "mavic3",
+      "debut": {"year": 2021, "basis": "Product release"},
       "name": "DJI Mavic 3",
       "summary": "DJI of Shenzhen released the Mavic 3 in 2021 for aerial photography, pairing a Hasselblad camera with a telephoto lens. It became one of the most popular consumer drones in the world, and soldiers on both sides in Ukraine use it as a cheap scout.",
       "lines": [
@@ -446,6 +463,7 @@
     },
     {
       "id": "evomax",
+      "debut": {"year": 2023, "basis": "Product launch"},
       "name": "Autel EVO Max",
       "summary": "Autel Robotics of Shenzhen launched the EVO Max 4T in 2023 for inspection, survey and public-safety work. It pairs zoom and thermal cameras with obstacle avoidance, so crews can inspect power lines or search for people at night. Units in Ukraine also fly it for reconnaissance.",
       "lines": [
@@ -466,6 +484,7 @@
     },
     {
       "id": "mq28",
+      "debut": {"year": 2021, "basis": "First flight"},
       "name": "MQ-28 Ghost Bat",
       "maker": "Boeing",
       "summary": "Boeing Australia designed the MQ-28 Ghost Bat as a “loyal wingman” that flies alongside crewed fighters, scouting ahead and protecting them. It first flew at Woomera in South Australia in 2021, the first military aircraft designed and built in Australia in more than 50 years, and the Royal Australian Air Force is buying it. Its nose swaps out in hours for different sensor packages.",
@@ -491,6 +510,7 @@
     },
     {
       "id": "vampire",
+      "debut": {"year": 2022, "estimated": true, "basis": "Early reported flights", "source": "https://www.ukrinform.net/rubric-defense/4042343-ukraine-showcases-its-new-battlefield-tested-technologies-at-edif-event-in-the-hague.html"},
       "name": "Vampire",
       "maker": "SkyFall",
       "summary": "Ukrainian company SkyFall builds the Vampire, a large hexacopter that can lift about 15 kg. Ukrainian units fly it at night to strike Russian positions or deliver supplies, and Russian troops nicknamed such drones “Baba Yaga” after the witch of Slavic folklore.",
@@ -512,6 +532,7 @@
     },
     {
       "id": "orlan10",
+      "debut": {"year": 2010, "estimated": true, "basis": "Reported first flight", "source": "https://militarnyi.com/en/news/ukrainian-army-downed-russian-orlan-10-uav/"},
       "name": "Orlan-10",
       "maker": "STC",
       "summary": "Russia’s Special Technology Center in St. Petersburg builds the Orlan-10, a small petrol-engined reconnaissance drone that first flew around 2010. Launched from a catapult and recovered by parachute, it spots targets for artillery and electronic warfare. Russia has used it in Syria and Ukraine, and teardowns found parts such as a commercial camera inside.",
@@ -537,6 +558,7 @@
     },
     {
       "id": "leleka",
+      "debut": {"year": 2015, "estimated": true, "basis": "Early prototypes", "source": "https://ngu.com.ua/leleka-100-iaki-etapy-rozvytku-pryvely-kompleks-na-ozbroiennia/"},
       "name": "Leleka-100",
       "maker": "DeViRo",
       "summary": "Ukrainian company DeViRo builds the Leleka-100, an electric reconnaissance drone with a span of about two metres; leleka means “stork”. Ukraine’s armed forces used it before the 2022 invasion and still fly it to watch enemy positions and guide artillery.",
@@ -562,6 +584,7 @@
     },
     {
       "id": "shark",
+      "debut": {"year": 2022, "basis": "Public introduction"},
       "name": "Shark",
       "maker": "Ukrspecsystems",
       "summary": "Ukrainian company Ukrspecsystems builds the Shark, a catapult-launched reconnaissance drone introduced in 2022. It flies up to about 60 km from its crew and streams stabilized day and night video to guide artillery and rocket fire.",
@@ -587,6 +610,7 @@
     },
     {
       "id": "tb2",
+      "debut": {"year": 2014, "basis": "First flight"},
       "name": "Bayraktar TB2",
       "summary": "Baykar’s Bayraktar TB2 first flew in 2014 and became one of the most exported armed drones, flown by more than 30 countries. It saw combat in Syria, Libya, Nagorno-Karabakh, Ukraine and Sudan. In 2022 a Ukrainian folk song about it became a viral hit.",
       "lines": [
@@ -611,6 +635,7 @@
     },
     {
       "id": "mohajer6",
+      "debut": {"year": 2017, "basis": "First public showing"},
       "name": "Mohajer-6",
       "maker": "Qods",
       "summary": "Iran’s Qods Aviation Industries builds the Mohajer-6, a twin-boom reconnaissance and strike drone first shown in 2017. Iran has exported it to Russia, Ethiopia and Sudan, where it is the backbone of the army’s drone force.",
@@ -636,6 +661,7 @@
     },
     {
       "id": "ch95",
+      "debut": {"year": 2017, "estimated": true, "basis": "Reported first test flight", "source": "https://www.cna.org/Newsletters/China-AI/ChinaAI-Autonomy-Report-Issue-20.pdf#page=5"},
       "name": "CH-95",
       "summary": "The CH-95, also reported as the FH-95, is a Chinese medium-altitude drone for reconnaissance and strike. Sudan’s Rapid Support Forces fly it, and in 2025 Yale’s Humanitarian Research Lab identified six at Nyala Airport from satellite images.",
       "lines": [
@@ -660,6 +686,7 @@
     },
     {
       "id": "wingloong2",
+      "debut": {"year": 2017, "basis": "First flight"},
       "name": "Wing Loong II",
       "maker": "AVIC",
       "summary": "AVIC’s Chengdu Aircraft Design Institute developed the Wing Loong II reconnaissance and strike drone, which first flew in 2017. The UAE, Saudi Arabia, Egypt and others bought it, and it has flown combat missions over Libya and Yemen. Its shape closely resembles the MQ-9 Reaper.",
@@ -685,6 +712,7 @@
     },
     {
       "id": "hermes900",
+      "debut": {"year": 2009, "basis": "First flight"},
       "name": "Hermes 900",
       "maker": "Elbit",
       "summary": "Elbit Systems builds the Hermes 900, a medium-altitude drone that first flew in 2009 and can stay up for more than 30 hours. Israel’s air force calls it Kochav, Hebrew for “star”, and flies it over Gaza and Lebanon. Switzerland, Brazil, the Philippines and more than a dozen other countries also operate it.",
@@ -710,6 +738,7 @@
     },
     {
       "id": "shahed238",
+      "debut": {"year": 2023, "basis": "Exhibition debut"},
       "name": "Shahed-238",
       "summary": "The Shahed-238 is a jet-powered version of Iran’s Shahed-136, faster and harder to shoot down than the propeller original. Iran showed it at a university exhibition in Tehran in November 2023, and Russia now builds a version called the Geran-3 for strikes on Ukraine.",
       "lines": [
@@ -734,6 +763,7 @@
     },
     {
       "id": "shahed136",
+      "debut": {"year": 2021, "basis": "Public unveiling", "source": "https://documents.un.org/doc/undoc/gen/n23/142/60/pdf/n2314260.pdf#page=15"},
       "name": "Shahed-136",
       "summary": "Iran’s Shahed-136 is a cheap delta-wing one-way attack drone with a small piston engine, first seen around 2021. Russia began launching it at Ukraine in 2022 and now builds its own copy, the Geran-2, in Tatarstan by the thousands each month. Its moped-like engine buzz earned it the nickname “flying moped”.",
       "lines": [
@@ -758,6 +788,7 @@
     },
     {
       "id": "lancet",
+      "debut": {"year": 2019, "basis": "Exhibition debut"},
       "name": "Lancet",
       "maker": "ZALA",
       "summary": "ZALA Aero, part of Russia’s Kalashnikov group, unveiled the Lancet loitering munition at the Army-2019 forum near Moscow. It circles over the battlefield, then dives on vehicles, artillery and air defenses, and it is one of Russia’s most-used drones in Ukraine. Its two sets of cross-shaped wings let it turn sharply at low speed.",
@@ -783,6 +814,7 @@
     },
     {
       "id": "switchblade600",
+      "debut": {"year": 2020, "basis": "Introduction"},
       "name": "Switchblade 600",
       "maker": "AeroVironment",
       "summary": "AeroVironment introduced the Switchblade 600 in 2020 as a larger version of its backpack-sized Switchblade 300. It launches from a tube, unfolds its wings in flight and can loiter for about 40 minutes before striking armored vehicles. The U.S. Army and Ukraine use it.",
@@ -808,6 +840,7 @@
     },
     {
       "id": "hx2",
+      "debut": {"year": 2024, "basis": "Public unveiling"},
       "name": "HX-2",
       "maker": "Helsing",
       "summary": "Helsing, a German defense software company founded in 2021, unveiled the HX-2 in December 2024. Onboard AI helps it find targets and keep flying when radio links are jammed. Ukraine ordered 6,000 in 2025, and the German and U.S. armies have tested it.",
@@ -833,6 +866,7 @@
     },
     {
       "id": "warmate",
+      "debut": {"year": 2014, "basis": "MSPO exhibition debut", "source": "https://www.altair.com.pl/prezentacja-mozliwosci-warmate"},
       "name": "Warmate",
       "maker": "WB Electronics",
       "summary": "Poland’s WB Electronics introduced the Warmate loitering munition in the 2010s as a light system one soldier can carry and launch from a tube. Poland, Ukraine and other countries use it, and it can carry either a warhead or a camera for reconnaissance.",
@@ -858,6 +892,7 @@
     },
     {
       "id": "hornet",
+      "debut": {"year": 2025, "estimated": true, "basis": "Early public reference", "source": "https://www.janes.com/defence-intelligence-insights/defence-news/security/ukraine-uses-more-than-10000-hornet-loitering-munitions-in-russia-strikes"},
       "name": "Hornet",
       "summary": "The Hornet is a small foam-bodied loitering munition made in the United States for Ukraine; reports differ on which startup builds it. Forward and downward cameras help its operators find targets well behind the front line. Janes reported that Ukraine has flown more than 10,000 of them.",
       "lines": [
@@ -882,6 +917,7 @@
     },
     {
       "id": "harop",
+      "debut": {"year": 2009, "basis": "Aero India debut", "source": "https://pure.royalholloway.ac.uk/ws/portalfiles/portal/55721928/Loitering-Munitions-Unpredictability-WEB.pdf#page=29"},
       "name": "Harop",
       "maker": "IAI",
       "summary": "Israel Aerospace Industries developed the Harop from its earlier Harpy anti-radar drone and introduced it around 2009. It can circle an area for several hours before diving on a target, and India and Azerbaijan have used it in combat. Its canard wings and tall wingtip fins make it one of the most recognizable loitering munitions.",
@@ -907,6 +943,7 @@
     },
     {
       "id": "fp1",
+      "debut": {"year": 2025, "basis": "Public exhibition debut", "source": "https://militarnyi.com/en/news/fire-point-develops-fp-1-drone-for-intercepting-aerial-targets/"},
       "name": "FP-1",
       "maker": "Fire Point",
       "summary": "Ukrainian company Fire Point builds the FP-1 long-range strike drone, in service since 2024. At about $55,000 each, it flies more than 1,600 km to hit refineries and depots inside Russia. By 2026 it carried out about 60 percent of Ukraine’s deep strikes.",
@@ -932,6 +969,7 @@
     },
     {
       "id": "liutyi",
+      "debut": {"year": 2023, "estimated": true, "basis": "Dated prototype photo", "source": "https://www.pravda.com.ua/eng/articles/2024/05/13/7455462/"},
       "name": "AN-196 Liutyi",
       "maker": "Antonov",
       "summary": "Antonov, the Ukrainian maker of the giant An-225, designed the AN-196 Liutyi long-range strike drone, in service since 2024. Its name means “fierce”, and it strikes oil refineries and airfields deep inside Russia; later versions reportedly reach about 2,500 km.",
@@ -957,6 +995,7 @@
     },
     {
       "id": "gerbera",
+      "debut": {"year": 2024, "estimated": true, "basis": "Early public reports", "source": "https://www.twz.com/air/new-russian-long-range-drone-appears-in-ukraine"},
       "name": "Gerbera",
       "summary": "Gerbera is a cheap Russian decoy drone built from foam and plywood that looks like a small Shahed. Since 2024 Russia has launched it in large numbers alongside Geran strike drones to confuse Ukraine’s air defenses and draw their fire.",
       "lines": [
@@ -981,6 +1020,7 @@
     },
     {
       "id": "molniya",
+      "debut": {"year": 2024, "estimated": true, "basis": "Early public reports", "source": "https://gwaramedia.com/en/russians-attacked-kharkiv-with-drones-previously-used-in-donetsk-region-twice-injured-3-in-photos/"},
       "name": "Molniya",
       "summary": "Molniya, Russian for “lightning”, is a cheap fixed-wing drone with a tube frame, foam wings and electric motors. Russian units began using it in Ukraine around 2024 to strike targets a few dozen kilometres behind the front. It is built from simple parts, so workshops can turn it out in large numbers.",
       "lines": [
@@ -1005,6 +1045,7 @@
     },
     {
       "id": "ram2x",
+      "debut": {"year": 2021, "estimated": true, "basis": "Kyiv exhibition appearance", "source": "https://www.valka.cz/KORT-RAM-II-t258740"},
       "name": "RAM II",
       "summary": "RAM II is a Ukrainian loitering munition developed during the war as a domestic answer to Russia’s Lancet. Crews launch it from a catapult and steer it by camera toward vehicles and artillery behind Russian lines.",
       "lines": [
@@ -1029,6 +1070,7 @@
     },
     {
       "id": "fpv",
+      "debut": {"year": 2014, "estimated": true, "basis": "Early FPV racing events", "source": "https://www.lemonde.fr/la-foire-du-drone/article/2014/10/13/mieux-que-la-f1-les-courses-de-drones_5992923_5037916.html"},
       "name": "FPV quadcopter",
       "summary": "First-person-view (FPV) quadcopters are racing drones adapted for war, assembled from cheap hobby parts and flown through video goggles. Since 2022 both Russia and Ukraine have built them by the millions to attack troops and vehicles. Fiber-optic versions trail a thin cable kilometres long, so radio jammers cannot stop them.",
       "lines": [

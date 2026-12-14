@@ -103,6 +103,10 @@ export const electric = new Set([
   "ghostx", "bolt", "mavic3", "evomax", "vampire", "leleka", "shark",
   "lancet", "switchblade600", "hx2", "warmate", "hornet", "molniya", "ram2x", "fpv",
 ]);
+export const countries = {
+  us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China", ru: "Russia",
+  de: "Germany", pl: "Poland", il: "Israel", ua: "Ukraine", au: "Australia",
+};
 // The flag represents the lead developer's country, independent of the livery.
 export const origins = {
   vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
@@ -114,6 +118,36 @@ export const origins = {
   fpv: "ru", vampire: "ua", orlan10: "ru", leleka: "ua", shark: "ua", tb2: "tr",
   mohajer6: "ir", ch95: "cn", wingloong2: "cn", hermes900: "il",
 };
+export const hangarSorts = {
+  country: "Country",
+  date: "Creation date",
+  cost: "Avg cost",
+  speed: "Max speed",
+  range: "Max range",
+  height: "Max height",
+};
+const specIndex = { cost: 0, speed: 1, height: 2, range: 3 };
+const alphabet = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+// Sort a copy for both hangar controls. Keep the plan's catalogue order intact.
+export function hangarOrder(entries, by = "country", ascending = by === "country") {
+  const rows = entries.map(({ id, debut }) => {
+    if (by === "country") return { id, value: countries[origins[id]], label: "" };
+    if (by === "date") {
+      const label = debut ? (debut.estimated ? "~" : "") + debut.year : "";
+      return { id, value: debut?.year, label };
+    }
+    const label = specs[id][specIndex[by]];
+    const amount = parseFloat(label.replace(/[~$,]/g, ""));
+    return { id, value: label.endsWith(" million") ? amount * 1e6 : amount, label };
+  });
+  return rows.sort((a, b) => {
+    if ((a.value == null) !== (b.value == null)) return a.value == null ? 1 : -1;
+    const delta = by === "country" ? alphabet.compare(a.value, b.value) : a.value - b.value;
+    return (ascending ? delta : -delta) || alphabet.compare(models[a.id], models[b.id]);
+  });
+}
+
 export const proxy = {
   vbat: "tailsitter",
   xbat: "tailsitter",

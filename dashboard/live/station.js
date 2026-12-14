@@ -15,7 +15,10 @@ import {
 } from "./missions.mjs";
 import { setupViews, setView, renderView } from "./layouts.js";
 import {
+  countries,
   hangarGroup,
+  hangarOrder,
+  hangarSorts,
   hasRotors,
   loadModels,
   modelLoading,
@@ -645,10 +648,6 @@ function settings() {
   document.body.dataset.layout = prefs.layout;
   document.body.style.setProperty("--rail", prefs.layout === "custom" ? (prefs.width || 355) + "px" : "");
 }
-const countries = {
-  us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China", ru: "Russia",
-  de: "Germany", pl: "Poland", il: "Israel", ua: "Ukraine", au: "Australia",
-};
 const flagPath = (id) => "assets/vendor/flag-" + origins[id] + ".svg";
 function aircraftFlag(id) {
   const country = countries[origins[id]];
@@ -664,18 +663,32 @@ function modelReady(id) {
 }
 // Fetch only the models a plan flies; the hangar fetches the rest when it opens.
 const loadPlanModels = (p) => loadModels(modelReady, planModels(p)).catch((e) => console.warn(e.message));
-function setupHangarGroups(plane) {
+function setupHangarCatalog(plane) {
   const choices = { ...load("hangarGroups", {}) };
-  const options = Array.from(plane.options);
-  const group = $("modelGroup");
-  let filter = "all", selectedId = plane.value;
+  const group = $("modelGroup"), sort = $("hangarSort"), direction = $("sortDirection");
+  const shelf = $("modelShelf");
+  const options = new Map(Array.from(plane.options, (o) => [o.value, o]));
+  const cards = new Map(Array.from(shelf.children, (b) => [b.dataset.model, b]));
+  let filter = "all", selectedId = plane.value, ascending = true;
   const apply = (next) => {
     filter = next;
     const matches = (id) => filter === "all" || hangarGroup(id, choices) === filter;
-    const visible = options.filter((o) => matches(o.value));
+    const order = hangarOrder(models, sort.value, ascending);
+    const visible = [];
+    // Move existing nodes to retain their loaded previews and event handlers.
+    for (const { id, label } of order) {
+      const card = cards.get(id);
+      card.hidden = !matches(id);
+      card.querySelector("small").textContent = label;
+      if (!card.hidden) visible.push(options.get(id));
+    }
+    shelf.replaceChildren(...order.map(({ id }) => cards.get(id)));
+    shelf.scrollTop = 0;
+    direction.textContent = ascending ? "↑" : "↓";
+    direction.title = hangarSorts[sort.value] + (ascending ? " ascending" : " descending") + ". Reverse order";
+    direction.setAttribute("aria-label", direction.title);
     const empty = !visible.length;
     each("[data-hangar-group]", (b) => b.setAttribute("aria-pressed", b.dataset.hangarGroup === filter));
-    each("#modelShelf button", (b) => (b.hidden = !matches(b.dataset.model)));
     each("[data-angle]", (b) => (b.disabled = empty));
     each(".hangar-stage, #modelShelf, #modelInfo, #modelActions", (el) => (el.hidden = empty));
     $("emptyHangar").hidden = !empty;
@@ -689,6 +702,14 @@ function setupHangarGroups(plane) {
     }
     plane.value = matches(selectedId) ? selectedId : visible[0].value;
     plane.onchange();
+  };
+  sort.onchange = () => {
+    ascending = sort.value === "country";
+    apply(filter);
+  };
+  direction.onclick = () => {
+    ascending = !ascending;
+    apply(filter);
   };
   each("[data-hangar-group]", (b) => (b.onclick = () => apply(b.dataset.hangarGroup)));
   $("browseModels").onclick = () => {
@@ -704,10 +725,20 @@ function setupHangarGroups(plane) {
     }
     if (filter !== "all" && filter !== group.value) apply("all");
   };
-  return (id) => {
-    selectedId = id;
-    group.value = hangarGroup(id, choices);
+  return {
+    apply,
+    select(id) {
+      selectedId = id;
+      group.value = hangarGroup(id, choices);
+    },
   };
+}
+function debutNote(debut) {
+  if (!debut) return "";
+  const basis = debut.source
+    ? '<a href="' + esc(debut.source) + '" target="_blank" rel="noopener">' + esc(debut.basis) + ' ↗</a>'
+    : esc(debut.basis);
+  return "<small>" + (debut.estimated ? "Estimated debut ~" : "Debut ") + debut.year + " · " + basis + "</small>";
 }
 const actions = {
   preset: () => edit(ownSurvey(draft), true),
@@ -727,7 +758,9 @@ const actions = {
         '<div class="segmented" role="group" aria-labelledby="hangarGroupTitle">' +
         '<button data-hangar-group="all" aria-pressed="true">All</button>' +
         '<button data-hangar-group="single" aria-pressed="false">Single-use drones</button>' +
-        '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div></div>' +
+        '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div>' +
+        '<div class="hangar-sort">' + choose("hangarSort", "Sort by:", hangarSorts, "country") +
+        '<button type="button" id="sortDirection"></button></div></div>' +
         '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
         '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
         '<button id="browseModels" class="outline">Browse all models</button></div>' +
@@ -745,7 +778,7 @@ const actions = {
               '"><canvas width="384" height="240"></canvas><b>' +
               aircraftFlag(id) +
               name +
-              "</b></button>"
+              "</b><small></small></button>"
           )
           .join("") +
         '</div><div id="modelInfo" aria-live="polite"></div>' +
@@ -766,7 +799,7 @@ const actions = {
         plane.onchange();
       };
     });
-    const syncGroup = setupHangarGroups(plane);
+    const catalog = setupHangarCatalog(plane);
     let yaw,
       pitch,
       shown,
@@ -821,7 +854,7 @@ const actions = {
     spin.onchange = draw;
     plane.onchange = () => {
       const id = plane.value;
-      syncGroup(id);
+      catalog.select(id);
       plane.title = countries[origins[id]];
       spin.parentElement.hidden = !hasRotors(id);
       if (spin.parentElement.hidden) spin.checked = false;
@@ -838,11 +871,12 @@ const actions = {
         stats([["Avg cost", cost], ["Max speed", speed], ["Max height", height], ["Max range", range]]) +
         "</div><p>" + esc(entry.summary) + "</p>" +
         aircraftReference(entry);
-      $("modelActions").innerHTML = btn("choosePlane", "Use in plan", true) + "<small>Simulation preset · Visual model</small>";
+      $("modelActions").innerHTML = btn("choosePlane", "Use in plan", true) +
+        "<small>Simulation preset · Visual model</small>" + debutNote(entry.debut);
       setAngle("studio");
     };
     loadModels(modelReady).catch((e) => console.warn(e.message));
-    plane.onchange();
+    catalog.apply("all");
   },
   choosePlane: () => {
     const id = $("plane").value;

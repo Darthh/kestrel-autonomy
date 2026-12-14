@@ -18,8 +18,11 @@ import { clock } from "../../dashboard/live/geography.mjs";
 import { guidePosition } from "../../dashboard/live/tutorial.js";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
 import {
+  countries,
   decode,
   hangarGroup,
+  hangarOrder,
+  hangarSorts,
   models,
   origins,
   pose,
@@ -227,6 +230,42 @@ test("Every aircraft, single-use or reusable, flies in plans with its own airfra
     assert.equal(p.profile, id);
     assert.match(config(p, presets, aircraft, site), new RegExp("airframes = " + proxy[id] + " multirotor\\n"));
   }
+});
+test("Hangar sorting uses country names, debut years and numeric specs without changing plan order", () => {
+  const before = aircraft.map((entry) => entry.id);
+  assert.deepEqual(Object.values(hangarSorts), [
+    "Country", "Creation date", "Avg cost", "Max speed", "Max range", "Max height",
+  ]);
+  const countryNames = hangarOrder(aircraft).map(({ id }) => countries[origins[id]]);
+  assert.deepEqual(countryNames, [...countryNames].sort((a, b) => a.localeCompare(b, "en")));
+  const cameras = aircraft.filter(({ id }) => ["mavic3", "evomax"].includes(id));
+  const values = (by, ascending) => hangarOrder(cameras, by, ascending).map((row) => row.value);
+  assert.deepEqual(values("date"), [2023, 2021]);
+  assert.deepEqual(values("date", true), [2021, 2023]);
+  assert.deepEqual(values("cost"), [10000, 2200]);
+  assert.deepEqual(values("speed"), [80, 75]);
+  assert.deepEqual(values("range"), [30, 20]);
+  assert.deepEqual(values("height"), [7000, 6000]);
+  const costs = hangarOrder(aircraft, "cost");
+  assert.ok(costs.some(({ label, value }) => label === "~$6.8 million" && value === 6800000));
+  for (const by of Object.keys(hangarSorts)) {
+    const up = hangarOrder(aircraft, by, true);
+    const down = hangarOrder(aircraft, by, false);
+    assert.deepEqual(up.map((r) => r.value), down.reverse().map((r) => r.value));
+    assert.deepEqual(up, hangarOrder([...aircraft].reverse(), by, true), "deterministic ties for " + by);
+  }
+  assert.deepEqual(aircraft.map((entry) => entry.id), before);
+});
+test("Hangar debut estimates are sourced and marked, and absent dates always sort last", () => {
+  const dates = hangarOrder(aircraft, "date");
+  for (const { id, debut } of aircraft) {
+    assert.ok(Number.isInteger(debut.year) && debut.year > 1900, id);
+    assert.ok(debut.basis, id);
+    if (debut.estimated) assert.match(debut.source, /^https:\/\//, id);
+    assert.equal(dates.find((row) => row.id === id).label, (debut.estimated ? "~" : "") + debut.year);
+  }
+  const sample = [{ id: "mavic3" }, { id: "evomax", debut: { year: 2023 } }];
+  for (const asc of [true, false]) assert.equal(hangarOrder(sample, "date", asc).at(-1).id, "mavic3");
 });
 test("Every hangar aircraft lists cost, speed, height and range", () => {
   assert.deepEqual(Object.keys(specs).sort(), Object.keys(models).sort());

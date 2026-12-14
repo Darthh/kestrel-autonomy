@@ -51,7 +51,11 @@ The **Drone type** buttons beside **Side** filter the aircraft dropdown and the 
 
 Open **Menu → Aircraft hangar** and select one of 42 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. Beside the aircraft name, the hangar lists its average cost, maximum speed, maximum height (service ceiling) and maximum range from public reports; a "~" marks an estimate where sources disagree or publish no figure. Every aircraft offers **Use in plan**, and the preflight review repeats the reported figures. In the simulator a single-use drone flies the same unarmed survey as any other aircraft and returns to base; no warhead or strike is modelled.
 
-![Kestrel aircraft hangar with the DJI Mavic 3 selected and a country flag beside each of the 20 names](assets/aircraft-hangar.png)
+**Sort by** orders the gallery and aircraft dropdown together. The hangar opens with **Country** sorted A–Z. Choose **Creation date** for newest debuts first, or **Avg cost**, **Max speed**, **Max range** or **Max height** for highest values first. Use the arrow to reverse the order. Sorting keeps your selection and **Drone type** filter.
+
+The debut year refers to a first flight, public unveiling or release. When an exact year is unclear, a `~` marks the estimate. Select the aircraft to see the event used and follow the link below **Use in plan** for the source of the estimate.
+
+![Aircraft hangar sorted by debut year with the DJI Mavic 3 selected](assets/aircraft-hangar.png)
 
 [Open X-BAT in the hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) to inspect the graphite model. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference, and its plan flies the tail-sitter model at 250 m/s. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
 
