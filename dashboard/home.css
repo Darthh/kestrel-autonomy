@@ -125,9 +125,14 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;
   gap:6em 1.125em;padding:3.5em 2em;background:#000;color:#fff
 }
-.site-footer .brand{grid-column:span 6;width:8em}
-.site-footer a{width:fit-content;transition:color .2s}
-.site-footer a:hover{color:#999}
+.site-footer .brand{grid-column:span 6;width:calc(8em + 12px);padding:6px;margin:-6px}
+.site-footer .brand:is(:hover,:focus-visible) img{visibility:hidden}
+.site-footer .brand:is(:hover,:focus-visible)::after{
+  content:"";position:absolute;inset:6px;background:currentColor;
+  mask:url("live/assets/kestrel-autonomy.svg?v=wing-k") center/contain no-repeat
+}
+/* Leave room for the corner marks without shifting the text columns. */
+.site-footer a:not(.brand){width:fit-content;padding-inline:7px;margin-inline:-7px;white-space:normal}
 .footer-group{grid-column:span 2}
 .footer-group h2,.footer-legal{font-size:.75em;line-height:1.05;font-weight:500;letter-spacing:.04em}
 .footer-group h2{color:#999;text-transform:uppercase;margin:1em 0 calc(1em + 2 * var(--unit))}
@@ -139,17 +144,19 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
 .footer-legal{grid-column:1/7;grid-row:2;min-height:10.3em;align-content:start}
 .footer-legal p{text-transform:uppercase;margin-bottom:1em}
 .footer-legal a{color:#999}
-.footer-legal a:hover{color:#fff}
 @media(max-width:850px){
-  .site-footer{display:block;padding:49px 20px 63px}
-  .site-footer .brand{margin-bottom:44px}
+  /* Keep the expanding corner animation inside the viewport on wide mobile menus. */
+  .site-footer{display:block;padding:49px 20px 63px;overflow-x:clip}
+  .site-footer .brand{margin-bottom:38px}
   .footer-group h2,.footer-legal{font-size:13px}
   .footer-group h2{margin:0}
   .footer-group button{
-    display:flex;align-items:center;justify-content:space-between;width:100%;height:84px;
+    display:flex;align-items:center;justify-content:space-between;width:calc(100% + 14px);height:84px;
+    padding-inline:7px;margin-inline:-7px;
     text-transform:inherit;letter-spacing:inherit
   }
   .footer-group button::after{content:"+";font:400 28px/1 Arial,sans-serif;color:white}
+  .footer-group button:is(:hover,:focus-visible)::after{color:inherit}
   .footer-group button[aria-expanded=true]::after{content:"−"}
   .footer-group h2+*{padding-block:12px 24px}
   .footer-group a{font-size:23px;line-height:1.5;overflow-wrap:anywhere;max-width:100%}

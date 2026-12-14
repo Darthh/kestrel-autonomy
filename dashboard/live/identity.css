@@ -26,21 +26,21 @@
   --label:500 11px/1.3 var(--mono);
 }
 /* The corner marks lead the tint on entry and disappear first on exit. */
-:root .bracket-nav > :is(a,button) {
+:root .bracket-nav :is(a,button) {
   position:relative;white-space:nowrap;border-radius:0;
   transition:background-color .3s cubic-bezier(.4,0,.2,1),color .3s cubic-bezier(.4,0,.2,1);
 }
-:root .bracket-nav > :is(a,button)::before {
+:root .bracket-nav :is(a,button)::before {
   content:"";position:absolute;inset:-2px;opacity:0;pointer-events:none;
   color:#eaeaea;background:var(--corners);background-repeat:no-repeat;
   transition:opacity .08s,transform .16s ease;transform:scale(1.04,1.09);
 }
-:root .bracket-nav > :is(a,button):is(:hover,:focus-visible) {
+:root .bracket-nav :is(a,button):is(:hover,:focus-visible) {
   color:var(--signal);background-color:rgb(255 255 255 / .1);
 }
-:root .bracket-nav > :is(a,button):is(:hover,:focus-visible)::before {
+:root .bracket-nav :is(a,button):is(:hover,:focus-visible)::before {
   opacity:1;transform:none;
 }
 @media(prefers-reduced-motion:reduce){
-  :root .bracket-nav > :is(a,button),:root .bracket-nav > :is(a,button)::before{transition:none}
+  :root .bracket-nav :is(a,button),:root .bracket-nav :is(a,button)::before{transition:none}
 }
