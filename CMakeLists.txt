@@ -49,6 +49,7 @@ add_library(kestrel
   src/simulation.cpp
   src/skills.cpp
   src/swarm.cpp
+  src/telemetry_log.cpp
   src/terrain.cpp
   src/tracking.cpp
   src/vehicle.cpp)
@@ -70,7 +71,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_feed)
+foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -109,6 +110,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_simulation.cpp
     tests/test_skills.cpp
     tests/test_swarm.cpp
+    tests/test_telemetry_log.cpp
     tests/test_terrain.cpp
     tests/test_tracking.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
