@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "kestrel/nav.hpp"
+#include "kestrel/perception.hpp"
 #include "kestrel/rng.hpp"
 
 namespace kestrel {
@@ -44,6 +45,13 @@ struct TargetTrack {
   // Position covariance `dt` seconds from now, without changing the track.
   Mat2 positionCovAfter(double dt, double accel_sigma) const;
 };
+
+// One camera frame for the vehicle tracks. Detections carry no identity: every track is
+// predicted to `now`, and each takes the detection global nearest neighbour pairs with it inside
+// a 99 % gate (nearestNeighbour in perception.hpp). A detection that fits no track is dropped:
+// the vehicles are all cued, so it is clutter.
+void updateTracks(std::vector<TargetTrack>& tracks, const std::vector<Detection>& detections, double now,
+                  double accel_sigma);
 
 // Information a look would add to a track whose position covariance is P, with a sensor of
 // noise sigma: 0.5 ln(det P / det P_after), in nats.

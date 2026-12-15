@@ -64,6 +64,18 @@ def test_swarm_metric_without_samples_fails_instead_of_crashing(monkeypatch):
     assert "FAIL" in str(checks[0])
 
 
+def test_vehicle_custody_matches_tracks_to_vehicles_without_identity():
+    # Track 0 sits on vehicle 1 and track 1 on vehicle 0: swapped labels, both in custody.
+    # A third track 50 m off its nearest vehicle is not.
+    log = lambda vehicle, track: [[t, *vehicle, *track, 1.0] for t in (60.0, 61.0)]
+    data = {"lane_done_by": [0], "lane_done_at": [1.0],
+            "agent_runs": [{"id": 0, "failed_at": None, "outcome": "completed"}], "assignments": [], "duplicate_lanes": 0,
+            "targets": [log((0, 0), (300, 1)), log((300, 0), (1, 0)), log((600, 0), (650, 0))]}
+    m = metrics.swarm_metrics(data)
+    assert m["custody"] == pytest.approx(2 / 3)
+    assert m["track_error_mean"] == pytest.approx((1 + 1 + 50) / 3)
+
+
 @pytest.mark.parametrize("rule,trigger,alarm", [
     ("imu_fault_within", "gyro_stuck", "imu_fault"),
     ("spoof_detected_within", "gps_spoofs", "gps_spoof_detected"),
