@@ -40,6 +40,11 @@ constexpr double kRelayGiveUp = 90.0;        // s of silence after which a relay
 constexpr double kMissileFlight = 6.0;       // s from an air-defense launch to impact
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
+// Detect-and-avoid sensor for the non-cooperative intruder, read at the beacon rate.
+// shortcut: constant noise and an all-round view; a real radar's error grows with range and it sees a sector.
+constexpr double kIntruderRange = 1000.0;    // m
+constexpr double kIntruderSigma = 3.0;       // m per axis, relative position
+constexpr double kIntruderAccel = 2.0;       // m/s^2, manoeuvre noise of the intruder track
 
 // Speed a vehicle flies its lanes at: a VTOL or tail-sitter flies them on the wing.
 double laneSpeed(const Scenario& s) { return s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed; }
@@ -237,7 +242,7 @@ struct SwarmWorld::Impl {
   Impl(const Scenario& scenario, std::uint64_t seed_)
       : s(scenario), seed(seed_), lanes(surveyLanes(scenario)), n(scenario.agents), un(static_cast<std::size_t>(n)),
         radio(seed_ * 7919 + 1), beacon_rng(seed_ * 104729 + 3), coop_rng(seed_ * 15485863 + 5),
-        lag_rng(seed_ * 32452843 + 7) {
+        lag_rng(seed_ * 32452843 + 7), intruder_rng(seed_ * 49979687 + 9) {
     for (int i = 0; i < n; ++i) {
       const Scenario si = agentScenario(s, i);
       homes.push_back(si.home);
@@ -248,6 +253,7 @@ struct SwarmWorld::Impl {
     relay_for.assign(un, -1);
     relay_arrived.assign(un, -1.0);
     relay_ended.assign(un * un, -1.0);
+    intruder_tracks.resize(un);
     last_ended.assign(un, -1);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
     impact_at.assign(un, std::numeric_limits<double>::infinity());
@@ -442,11 +448,11 @@ struct SwarmWorld::Impl {
         if (received) {
           const NavFilter& f = agents[j]->navigation();
           const Mission& m = agents[j]->mission();
-          const Vec2 v = f.state().v.head<2>();
           // A hover leg ends in a stop at its target (a pad, say); a wing leg turns onto the next.
           const double stops_in = m.wingMode() ? std::numeric_limits<double>::infinity()
-                                               : (m.guidance().target.head<2>() - f.state().p.head<2>()).norm() / std::max(v.norm(), 0.5);
-          const Neighbour nb{f.state().p.head<2>(), v, Mission::horizontalSigma(f.cov().block<3, 3>(0, 0)), m.givesWay(), stops_in};
+                                               : (m.guidance().target.head<2>() - f.state().p.head<2>()).norm() /
+                                                     std::max(f.state().v.head<2>().norm(), 0.5);
+          const Neighbour nb{f.state().p, f.state().v, Mission::horizontalSigma(f.cov().block<3, 3>(0, 0)), m.givesWay(), stops_in};
           if (s.comm_latency > 0.0) {
             send({t + delay(), i, true, j, t, nb, {}});
           } else {
@@ -464,8 +470,47 @@ struct SwarmWorld::Impl {
         nb.sigma = std::hypot(nb.sigma, kDeadReckonGrowth * std::max(0.0, t - heard_at - kBeaconPeriod));
         known.push_back(nb);
       }
+      if (seeIntruder(i)) known.push_back(intruderNeighbour(i));
       agents[i]->setNeighbours(std::move(known));
     }
+  }
+
+  // The non-cooperative intruder: where it truly is, and whether it is flying yet.
+  bool intruderFlying() const { return s.intruder.size() == 6 && t >= s.intruder[5]; }
+  Vec3 intruderVelocity() const { return Vec3(s.intruder[3], s.intruder[4], 0.0); }
+  Vec3 intruderTruth() const {
+    return Vec3(s.intruder[0], s.intruder[1], -s.intruder[2]) + intruderVelocity() * (t - s.intruder[5]);
+  }
+
+  // Drone i's sensor measures the intruder's position relative to itself; placed through its
+  // own navigation estimate, that updates its track. True while the track is fresh.
+  bool seeIntruder(std::size_t i) {
+    IntruderTrack& it = intruder_tracks[i];
+    const Vec3 rel = intruderFlying() ? Vec3(intruderTruth() - agents[i]->truth().p) : Vec3::Constant(1e9);
+    if (airborne(i) && rel.norm() <= kIntruderRange) {
+      const Vec3 z = agents[i]->navigation().state().p + rel + intruder_rng.normal3(kIntruderSigma);
+      if (t - it.seen > kBeaconExpiry) {  // a new track: velocity unknown
+        it.track = TargetTrack{};
+        it.track.x << z.x(), z.y(), 0.0, 0.0;
+        it.track.P.diagonal() << sq(kIntruderSigma), sq(kIntruderSigma), sq(50.0), sq(50.0);
+        it.track.t = t;
+        it.z = z.z();
+        events.push_back({t, static_cast<int>(i), "intruder_tracked", "non-cooperative aircraft " + std::to_string(std::lround(rel.norm())) + " m away"});
+      } else {
+        it.track.predictTo(t, kIntruderAccel);
+        it.track.update(z.head<2>(), Mat2::Identity() * sq(kIntruderSigma));
+        it.z += 0.2 * (z.z() - it.z);  // shortcut: assumes it flies level; track climb rate too if intruders change altitude
+      }
+      it.seen = t;
+    }
+    return t - it.seen <= kBeaconExpiry;
+  }
+
+  Neighbour intruderNeighbour(std::size_t i) {
+    TargetTrack tr = intruder_tracks[i].track;
+    tr.predictTo(t, kIntruderAccel);
+    // It never gives way: the drone takes all of the avoiding.
+    return {Vec3(tr.x(0), tr.x(1), intruder_tracks[i].z), Vec3(tr.x(2), tr.x(3), 0.0), std::sqrt(0.5 * tr.positionCov().trace()), false};
   }
 
   // Radio: a message waiting to arrive, the vehicles' send budgets, and claim relaying.
@@ -586,9 +631,9 @@ struct SwarmWorld::Impl {
     double gap = std::numeric_limits<double>::infinity();
     for (std::size_t j = 0; j < un; ++j) {
       const auto& [at, near] = last_beacon[r * un + j];
-      if (j == r || j == i || at < 0.0 || t - heard[r * un + j] > kLostAfter || (near.p - far.p).norm() >= gap) continue;
-      gap = (near.p - far.p).norm();
-      hold = near.p + (far.p - near.p) * std::min(1.0, kRelayRelease * s.comm_range / std::max(gap, 1.0));
+      if (j == r || j == i || at < 0.0 || t - heard[r * un + j] > kLostAfter || (near.p.head<2>() - far.p.head<2>()).norm() >= gap) continue;
+      gap = (near.p.head<2>() - far.p.head<2>()).norm();
+      hold = near.p.head<2>() + (far.p.head<2>() - near.p.head<2>()) * std::min(1.0, kRelayRelease * s.comm_range / std::max(gap, 1.0));
     }
     return std::isfinite(gap) && (t - seen > kRelayAfter || gap > kRelayRelease * s.comm_range);
   }
@@ -621,13 +666,13 @@ struct SwarmWorld::Impl {
           announced(r, i, seen) || !relayPoint(r, i, hold)) {
         continue;
       }
-      const Vec2 far = last.p;
+      const Vec2 far = last.p.head<2>();
       const auto mine = std::make_pair((position(r) - far).norm(), r);
       bool nearest = true;
       for (std::size_t j = 0; j < un && nearest; ++j) {
         const auto& [at, nb] = last_beacon[r * un + j];
         if (j == r || j == i || !multirotor[j] || at < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
-        nearest = mine < std::make_pair((nb.p - far).norm(), j);
+        nearest = mine < std::make_pair((nb.p.head<2>() - far).norm(), j);
       }
       if (nearest) return static_cast<int>(i);
     }
@@ -704,6 +749,7 @@ struct SwarmWorld::Impl {
       for (std::size_t j = i + 1; j < un; ++j) {
         if (airborne(i) && airborne(j)) min_separation = std::min(min_separation, (agents[i]->truth().p - agents[j]->truth().p).norm());
       }
+      if (airborne(i) && intruderFlying()) intruder_miss = std::min(intruder_miss, (agents[i]->truth().p - intruderTruth()).norm());
     }
 
     if (tracking()) {
@@ -811,7 +857,14 @@ struct SwarmWorld::Impl {
   std::vector<Lane> lanes;
   int n;
   std::size_t un;
-  Rng radio, beacon_rng, coop_rng, lag_rng;
+  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng;
+  struct IntruderTrack {
+    TargetTrack track;  // horizontal
+    double z = 0.0;     // altitude (NED), smoothed
+    double seen = -1e9;
+  };
+  std::vector<IntruderTrack> intruder_tracks;  // each drone's own track of the intruder
+  double intruder_miss = std::numeric_limits<double>::infinity();
   std::vector<Packet> in_flight;
   std::vector<double> tokens, beacon_due;
   std::vector<int> sent, shed;  // messages each vehicle sent, and dropped for lack of bandwidth
@@ -909,6 +962,7 @@ SwarmResult SwarmWorld::result() const {
   result.duplicate_lanes = im_->duplicates;
   result.end_time = im_->t;
   result.min_separation = std::isfinite(im_->min_separation) ? im_->min_separation : 0.0;
+  result.intruder_miss = std::isfinite(im_->intruder_miss) ? im_->intruder_miss : 0.0;
   return result;
 }
 
@@ -917,7 +971,9 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   const SwarmResult r0 = result();
   o << std::fixed << std::setprecision(2);
   o << "{\n  \"scenario\": " << jsonString(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
-    << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation << ",\n  \"lanes\": [";
+    << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation;
+  if (!w.s.intruder.empty()) o << ",\n  \"intruder_miss\": " << r0.intruder_miss;
+  o << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {
     o << (j ? ", " : "") << "[" << w.lanes[j].a.x() << ", " << w.lanes[j].a.y() << ", " << w.lanes[j].b.x() << ", " << w.lanes[j].b.y() << "]";
   }

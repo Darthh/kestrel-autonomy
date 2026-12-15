@@ -91,6 +91,7 @@ def swarm_metrics(data: dict) -> dict:
         "track_error_mean": float(track_err.mean()) if track_err.size else None,
         "custody": float(np.mean(track_err < 20.0)) if track_err.size else None,
         "min_separation": data.get("min_separation"),
+        "intruder_miss": data.get("intruder_miss"),
         "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
         "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),
         "nav_degraded": sum(a["outcome"] == "rth:nav_degraded" for a in runs),

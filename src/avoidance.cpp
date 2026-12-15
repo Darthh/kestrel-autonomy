@@ -3,73 +3,123 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace kestrel {
 namespace {
 
 constexpr double kMinOpening = 1.0;   // m/s the gap must open at when two vehicles are already too close
 constexpr double kLeftPenalty = 0.5;  // m/s-equivalent cost of passing on the left
+constexpr double kStick = 1.0;        // cost per m/s of change from the held velocity: once begun, an escape is kept
+constexpr double kDescendPenalty = 2.0;  // m/s-equivalent: rather climb than descend, the ground is below
+constexpr double kSenseTie = 2.0;     // m: closer in altitude than this, neither knows which one is higher
+constexpr double kInf = std::numeric_limits<double>::infinity();
 
-// Seconds until the relative path d + w t first comes within r, or +inf if it never does
-// within the horizon. Already inside r: 0.
-double timeToConflict(const Vec2& d, const Vec2& w, double r, double horizon) {
-  if (d.norm() < r) return 0.0;
-  // |d + w t| = r  ->  (w.w) t^2 + 2 (d.w) t + (d.d - r^2) = 0
-  const double a = w.squaredNorm(), b = 2.0 * d.dot(w), c = d.squaredNorm() - r * r;
-  if (a < 1e-12) return std::numeric_limits<double>::infinity();
-  const double disc = b * b - 4.0 * a * c;
-  if (disc < 0.0) return std::numeric_limits<double>::infinity();
-  const double t = (-b - std::sqrt(disc)) / (2.0 * a);
-  return t >= 0.0 && t <= horizon ? t : std::numeric_limits<double>::infinity();
+// When the relative path d + w t is inside the protected cylinder (horizontal radius r, half
+// height h): (enter, exit), empty (enter > exit) if never.
+std::pair<double, double> inside(const Vec3& d, const Vec3& w, double r, double h) {
+  // Horizontal: |d + w t| = r  ->  (w.w) t^2 + 2 (d.w) t + (d.d - r^2) = 0
+  const Vec2 dh = d.head<2>(), wh = w.head<2>();
+  const double a = wh.squaredNorm(), b = 2.0 * dh.dot(wh), c = dh.squaredNorm() - r * r;
+  double h0 = -kInf, h1 = kInf;
+  if (a < 1e-12) {
+    if (c >= 0.0) return {kInf, -kInf};
+  } else {
+    const double disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return {kInf, -kInf};
+    h0 = (-b - std::sqrt(disc)) / (2.0 * a);
+    h1 = (-b + std::sqrt(disc)) / (2.0 * a);
+  }
+  // Vertical: |d_z + w_z t| = h
+  double z0 = -kInf, z1 = kInf;
+  if (std::abs(w.z()) < 1e-12) {
+    if (std::abs(d.z()) >= h) return {kInf, -kInf};
+  } else {
+    z0 = std::min((-h - d.z()) / w.z(), (h - d.z()) / w.z());
+    z1 = std::max((-h - d.z()) / w.z(), (h - d.z()) / w.z());
+  }
+  return {std::max(h0, z0), std::min(h1, z1)};
+}
+
+// Seconds until the relative path first enters the cylinder, or +inf if it does not within the
+// horizon. Already inside: 0.
+double timeToConflict(const Vec3& d, const Vec3& w, double r, double h, double horizon) {
+  const auto [enter, exit] = inside(d, w, r, h);
+  if (enter > exit || exit < 0.0 || enter > horizon) return kInf;
+  return std::max(enter, 0.0);
 }
 
 }  // namespace
 
-Vec2 avoidVelocity(const Vec2& p, const Vec2& v, const Vec2& preferred, double sigma,
-                   const std::vector<Neighbour>& neighbours, const AvoidParams& params) {
+Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double sigma,
+                   const std::vector<Neighbour>& neighbours, const AvoidParams& params, const Vec3& held) {
+  const Vec3 keep = held.allFinite() ? held : v;
+  // Only against a neighbour that does not give way: between drones that share the avoiding,
+  // each choosing afresh from the same picture is what keeps their choices mirrored.
+  const double stick = std::any_of(neighbours.begin(), neighbours.end(), [](const Neighbour& n) { return !n.gives_way; }) ? kStick : 0.0;
   // Earliest conflict for candidate velocity u, using the reciprocal relative velocity 2u - v - v_j,
   // or u - v_j against a neighbour that keeps its course; v_j drops to zero once it stops.
-  const auto conflict = [&](const Vec2& u) {
-    double first = std::numeric_limits<double>::infinity();
+  const auto conflict = [&](const Vec3& u) {
+    double first = kInf;
     for (const Neighbour& n : neighbours) {
-      const double r = params.radius + 3.0 * (sigma + n.sigma);
-      const Vec2 d = p - n.p;
-      const Vec2 own = n.gives_way ? Vec2(2.0 * u - v) : u;
-      const double moving = std::clamp(n.stops_in, 0.0, params.horizon);
-      const Vec2 w = moving > 0.0 ? Vec2(own - n.v) : own;
-      double t = timeToConflict(d, w, r, moving);
-      if (!std::isfinite(t) && moving < params.horizon) {
-        t = moving + timeToConflict(d + w * moving, own, r, params.horizon - moving);
+      const double margin = 3.0 * (sigma + n.sigma);
+      const double r = params.radius + margin, h = params.height + margin;
+      const Vec3 d = p - n.p;
+      Vec3 own = u;
+      if (n.gives_way) {
+        own = 2.0 * u - v;
+        // A climb or descent counts only away from the neighbour (NED: the lower one, larger z,
+        // goes down), which it, running the same rule, mirrors; otherwise both might climb.
+        if (std::abs(d.z()) < kSenseTie || (u.z() - v.z()) * d.z() <= 0.0) own.z() = v.z();
       }
-      // Already too close: only velocities that open the gap briskly count as conflict-free.
-      if (t == 0.0 && d.norm() > 1e-6 && d.normalized().dot(w) >= kMinOpening) t = std::numeric_limits<double>::infinity();
+      // Look further ahead for a fast neighbour (an intruder): as far as the horizon at our own top speed.
+      const double horizon = params.horizon * std::max(1.0, n.v.norm() / params.max_speed);
+      const double moving = std::clamp(n.stops_in, 0.0, horizon);
+      const Vec3 w = moving > 0.0 ? Vec3(own - n.v) : own;
+      double t = timeToConflict(d, w, r, h, moving);
+      if (!std::isfinite(t) && moving < horizon) {
+        t = moving + timeToConflict(d + w * moving, own, r, h, horizon - moving);
+      }
+      // Already too close: only velocities that open the gap briskly, across or up and down, count as conflict-free.
+      if (t == 0.0) {
+        const double across = d.head<2>().norm() > 1e-6 ? d.head<2>().normalized().dot(w.head<2>()) : 0.0;
+        const double apart = std::abs(d.z()) > 1e-6 ? std::copysign(1.0, d.z()) * w.z() : 0.0;
+        if (std::max(across, apart) >= kMinOpening) t = kInf;
+      }
       first = std::min(first, t);
     }
     return first;
   };
 
-  Vec2 pref = preferred;
-  if (pref.norm() > params.max_speed) pref *= params.max_speed / pref.norm();
+  Vec3 pref = preferred;
+  if (pref.head<2>().norm() > params.max_speed) pref.head<2>() *= params.max_speed / pref.head<2>().norm();
   if (!std::isfinite(conflict(pref))) return pref;  // no conflict: fly as commanded
 
-  Vec2 best = pref;
-  double best_cost = std::numeric_limits<double>::infinity();
+  Vec3 best = pref;
+  double best_cost = kInf;
   constexpr int kSpeeds = 8, kHeadings = 32;
-  for (int si = 0; si <= kSpeeds; ++si) {
-    const double speed = params.max_speed * si / kSpeeds;
-    for (int hi = 0; hi < (si == 0 ? 1 : kHeadings); ++hi) {
-      const double a = 2.0 * kPi * hi / kHeadings;
-      const Vec2 u(speed * std::cos(a), speed * std::sin(a));
-      const double t = conflict(u);
-      // Free candidates compete on closeness to the preferred velocity; unavoidable ones pay
-      // heavily, more the sooner their conflict comes.
-      double cost = (u - pref).norm() + (std::isfinite(t) ? 1000.0 + 100.0 / std::max(t, 0.05) : 0.0);
-      // Rules of the road: between equal choices, pass on the right. Without it, two vehicles
-      // meeting head-on can both swerve to the same side and keep meeting.
-      if (pref.x() * u.y() - pref.y() * u.x() < 0.0) cost += kLeftPenalty;
-      if (cost < best_cost) {
-        best_cost = cost;
-        best = u;
+  // Vertical options are absolute: the preferred one, or a full climb or descent. Relative to
+  // the preferred one, the altitude hold pulling back would cancel most of the climb.
+  for (const double vz : {pref.z(), -params.max_climb, params.max_climb}) {
+    for (int si = 0; si <= kSpeeds; ++si) {
+      const double speed = params.max_speed * si / kSpeeds;
+      for (int hi = 0; hi < (si == 0 ? 1 : kHeadings); ++hi) {
+        const double a = 2.0 * kPi * hi / kHeadings;
+        const Vec3 u(speed * std::cos(a), speed * std::sin(a), vz);
+        const double t = conflict(u);
+        // Free candidates compete on closeness to the preferred velocity; unavoidable ones pay
+        // heavily, more the sooner their conflict comes.
+        // Straying from the held velocity costs too, or against a noisy track the choice flips
+        // between escapes (up, down, left, right) every frame and the vehicle commits to none.
+        double cost = (u - pref).norm() + stick * (u - keep).norm() + (std::isfinite(t) ? 1000.0 + 100.0 / std::max(t, 0.05) : 0.0);
+        // Rules of the road: between equal choices, pass on the right. Without it, two vehicles
+        // meeting head-on can both swerve to the same side and keep meeting.
+        if (pref.x() * u.y() - pref.y() * u.x() < 0.0) cost += kLeftPenalty;
+        if (u.z() > pref.z() + 1e-9) cost += kDescendPenalty;  // NED: larger z is lower
+        if (cost < best_cost) {
+          best_cost = cost;
+          best = u;
+        }
       }
     }
   }

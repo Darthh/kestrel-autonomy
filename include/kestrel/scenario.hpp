@@ -143,6 +143,9 @@ struct Scenario {
   double coop_sigma = 0.5;         // m, range noise
   bool collision_avoidance = true; // reciprocal velocity obstacles between vehicles
   double avoid_radius = 12.0;      // m, separation to keep, on top of both vehicles' 3-sigma
+  // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
+  // altitude v_north v_east, from a start time on. Drones see it only through a sensor track.
+  std::vector<double> intruder;
   // Tracking moving ground vehicles (mission_type = track): each vehicle is cued with a
   // rough position; drones are tasked to keep every track fresh.
   std::string mission_type = "survey";  // survey | track

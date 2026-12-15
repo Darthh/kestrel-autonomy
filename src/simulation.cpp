@@ -38,7 +38,7 @@ constexpr double kTerrainMinHeight = 10.0;  // m above ground; matching is unrel
 constexpr double kTerrainMinSpeed = 3.0;    // m/s; below this the terrain profile carries no information
 constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty of a failed axis
 constexpr double kAvoidTau = 1.0;           // s, time constant for steering onto the avoidance velocity
-constexpr double kAvoidAccel = 5.0;         // m/s^2, most horizontal acceleration avoidance may command
+constexpr double kAvoidAccel = 5.0;         // m/s^2, most acceleration avoidance may command, across and up or down
 constexpr double kMapFixRate = 0.5;         // Hz, camera-to-map matches while GPS is out
 constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image covers too little ground
 // Fixes a few seconds apart share the map's registration error (it varies over hundreds of
@@ -339,6 +339,7 @@ struct AgentSim::State {
   RowExtras row;
   std::vector<Neighbour> neighbours;
   bool avoiding = false;
+  Vec3 avoid_held = Vec3::Zero();  // the velocity avoidance chose last, kept while it goes on avoiding
   double spoof_entry = -1.0;  // when the vehicle entered a spoofer's footprint
   int wind_index = -1;        // last wind change applied
 
@@ -410,13 +411,15 @@ bool AgentSim::State::step() {
         ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear
         // Never slower than the aircraft flies: a VTOL must reach wing speed to transition.
         ap.max_speed = std::max(ap.max_speed, 1.2 * (s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed));
-        const Vec2 preferred = x.v.head<2>() + accel_cmd.head<2>() * kAvoidTau;
-        const Vec2 safe = avoidVelocity(x.p.head<2>(), x.v.head<2>(), preferred,
-                                        Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)), neighbours, ap);
+        const Vec3 preferred = x.v + accel_cmd * kAvoidTau;
+        const Vec3 safe = avoidVelocity(x.p, x.v, preferred, Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)), neighbours, ap,
+                                        avoiding ? avoid_held : x.v);
+        avoid_held = safe;
         if ((safe - preferred).norm() > 0.05) {
-          Vec2 a = (safe - x.v.head<2>()) / kAvoidTau;
-          if (a.norm() > kAvoidAccel) a *= kAvoidAccel / a.norm();
-          accel_cmd.head<2>() = a;
+          Vec3 a = (safe - x.v) / kAvoidTau;
+          if (a.head<2>().norm() > kAvoidAccel) a.head<2>() *= kAvoidAccel / a.head<2>().norm();
+          a.z() = std::clamp(a.z(), -kAvoidAccel, kAvoidAccel);
+          accel_cmd = a;
           avoiding_now = true;
         }
       }
