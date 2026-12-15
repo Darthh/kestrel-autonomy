@@ -172,6 +172,21 @@ TEST(SwarmWorld, AnIdleMultirotorHoldsAsARelaySoTheFarDronesClaimsGetThrough) {
   EXPECT_THROW(Scenario::fromConfig(no_relay), std::runtime_error);  // needs comm_relay
 }
 
+TEST(SwarmWorld, ARelayAnnouncesItselfSoNoSecondDroneFliesOutForTheSameTeammate) {
+  // swarm_ddil_relay: agent 2 fails out of range at 250 s. One multirotor holds as its relay
+  // and gives it up 10 s later. Before relays announced that, a second drone with no lanes
+  // left flew out for agent 2 at about 320 s.
+  SwarmWorld world(Scenario::fromConfig(Config::load(std::string(KESTREL_SCENARIO_DIR) + "/swarm_ddil_relay.cfg")), 1);
+  while (world.step()) {
+  }
+  std::vector<SwarmEvent> relays;
+  for (const SwarmEvent& e : world.events()) {
+    if (e.kind == "relay") relays.push_back(e);
+  }
+  ASSERT_EQ(relays.size(), 1u);
+  EXPECT_NE(relays[0].detail.find("agent 2"), std::string::npos);
+}
+
 TEST(CooperativeLocalization, RepeatedRangesToOneAnchorDoNotCollapseTheCovariance) {
   // Sixty ranges to one anchor whose estimate is 0.4 m off along the line of sight: an error
   // every range repeats. Fused as independent, the drone's variance along the line collapses
