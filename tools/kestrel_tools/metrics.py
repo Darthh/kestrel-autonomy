@@ -69,11 +69,24 @@ def swarm_metrics(data: dict) -> dict:
             reassigned |= {lane for lane in held[-1] if done_by[lane] not in (-1, agent)}
     finished = [t for t in data["lane_done_at"] if t >= 0]
     runs = data["agent_runs"]
-    # Ground-vehicle tracking: error of each track against its vehicle while drones are tasked
-    # (from 60 s, once they are up, until the first heads home).
+    # Ground-vehicle tracking: error of each track against a vehicle while drones are tasked
+    # (from 60 s, once they are up, until the first heads home). Tracks carry no identity, so
+    # every second they are matched to vehicles one to one, nearest first.
     until = data.get("tracking_until", float("inf"))
-    track_err = np.array([np.hypot(p[1] - p[3], p[2] - p[4]) for log in data.get("targets", []) for p in log
-                          if 60.0 <= p[0] <= until])
+    logs = data.get("targets", [])
+    errors = []
+    for q in range(len(logs[0]) if logs else 0):
+        if not 60.0 <= logs[0][q][0] <= until:
+            continue
+        d = np.array([[np.hypot(tr[q][3] - v[q][1], tr[q][4] - v[q][2]) for v in logs] for tr in logs])
+        used_tr, used_v = set(), set()
+        for flat in np.argsort(d, axis=None, kind="stable"):
+            i, j = divmod(int(flat), len(logs))
+            if i not in used_tr and j not in used_v:
+                used_tr.add(i)
+                used_v.add(j)
+                errors.append(d[i, j])
+    track_err = np.array(errors)
     return {
         "track_error_mean": float(track_err.mean()) if track_err.size else None,
         "custody": float(np.mean(track_err < 20.0)) if track_err.size else None,
