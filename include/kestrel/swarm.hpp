@@ -28,6 +28,12 @@ class CbbaAgent {
     std::vector<double> bid;
     std::vector<char> done;
     double stamp = 0.0;  // when the agent sent them: late or relayed copies may arrive out of order
+    // Relay announcements, which the auction ignores: the silent teammate the sender holds as a
+    // relay for (-1 for none), the last one it stood down from, and the newest beacon it had
+    // heard from that one when it did, so others do not fly out for the same teammate.
+    int relaying = -1;
+    int relay_ended = -1;
+    double ended_seen = -1.0;
   };
 
   CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle = 4);
