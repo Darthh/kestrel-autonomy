@@ -158,7 +158,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -184,6 +184,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(!c.has("battery_drain_wing") || s.battery_drain_wing >= 0.0, "battery_drain_wing must not be negative");
   s.battery_reserve = c.number("battery_reserve", s.battery_reserve);
   s.battery_critical = c.number("battery_critical", s.battery_critical);
+  s.ambient_temp = c.number("ambient_temp", s.ambient_temp);
+  require(s.ambient_temp >= -40.0 && s.ambient_temp <= 60.0, "ambient_temp must be in [-40, 60] deg C");
   s.link_timeout = c.number("link_timeout", s.link_timeout);
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
 

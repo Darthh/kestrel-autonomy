@@ -223,7 +223,7 @@ TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const FilterParams params;
   const Vec3 anchor(30.0, -12.0, -25.0);
   for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
-                              Sensor::Range, Sensor::Mag3}) {
+                              Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight}) {
     const MeasJac H = nav::jacobian(sensor, x, params, anchor);
     constexpr double h = 1e-6;
     for (int i = 0; i < kNavDim; ++i) {

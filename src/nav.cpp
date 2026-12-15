@@ -14,6 +14,7 @@ const char* toString(Sensor sensor) {
     case Sensor::PositionFix: return "fix";
     case Sensor::Range: return "range";
     case Sensor::Mag3: return "mag3";
+    case Sensor::TerrainHeight: return "terrain";
   }
   return "unknown";
 }
@@ -100,6 +101,15 @@ Measurement mag3Measurement(const Vec3& field_body, double sigma) {
   return m;
 }
 
+Measurement terrainHeightMeasurement(double height_agl, double sigma, double c, double dn, double de) {
+  Measurement m;
+  m.sensor = Sensor::TerrainHeight;
+  m.z = MeasVec::Constant(1, height_agl);
+  m.R = MeasMat::Constant(1, 1, sq(sigma));
+  m.anchor = Vec3(c, dn, de);
+  return m;
+}
+
 namespace nav {
 
 void propagate(NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
@@ -181,6 +191,8 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, co
     case Sensor::PositionFix: return x.p.head<2>();
     case Sensor::Range: return MeasVec::Constant(1, (x.p - anchor).norm());
     case Sensor::Mag3: return x.q.toRotationMatrix().transpose() * magneticFieldNed();
+    case Sensor::TerrainHeight:
+      return MeasVec::Constant(1, -x.p.z() - (anchor.x() + anchor.y() * x.p.x() + anchor.z() * x.p.y()));
   }
   return MeasVec();
 }
@@ -239,6 +251,12 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
     case Sensor::Mag3:
       H = MeasJac::Zero(3, kNavDim);
       H.block(0, TH, 3, 3) = skew(Rt * magneticFieldNed());  // d(R'm)/dtheta for R_true = R Exp(theta)
+      break;
+    case Sensor::TerrainHeight:
+      H = MeasJac::Zero(1, kNavDim);
+      H(0, P) = -anchor.y();
+      H(0, P + 1) = -anchor.z();
+      H(0, P + 2) = -1.0;
       break;
   }
   return H;

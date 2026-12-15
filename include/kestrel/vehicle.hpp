@@ -36,6 +36,40 @@ struct Touchdown {
   double tilt = 0.0;         // rad, the deck's larger of roll and pitch at contact
 };
 
+// Battery pack. Charge is in % of a full, warm pack; loads are power draws in % of that per second.
+struct BatterySpec {
+  double start = 100.0;          // % charge at take-off
+  double drain_hover = 0.10;     // %/s hovering
+  double drain_speed2 = 0.0005;  // %/s per (m/s)^2 of rotor-borne flight
+  double drain_wing = -1.0;      // %/s in wing flight; below 0, 0.35 x hover + 0.00005 %/s per (m/s)^2
+  double ambient = 20.0;         // deg C of the air, and of the pack at take-off
+};
+
+// An illustrative lithium pack, not a calibrated cell model. The cell voltage sags under load
+// through an internal resistance that grows in the cold, and the pack warms by I^2 R and cools
+// toward the air. Two things lock charge away: cells colder than 15 C or hotter than 50 C hold
+// less, and charge below the point where the voltage at hover load would sag through the 3.3 V
+// cut-off can't be drawn (landing is in hover). `usable()` is what is left above both, in the
+// same % as the drains, so a return-home cost can be compared against it directly.
+class Battery {
+ public:
+  explicit Battery(const BatterySpec& spec = {}) : spec_(spec), charge_(spec.start), temp_(spec.ambient) {}
+  void step(double load, double dt);   // load in %/s
+  double usable() const;               // %
+  double voltage(double load) const;   // V per cell under `load` (%/s)
+  double charge() const { return charge_; }
+  double temperature() const { return temp_; }  // deg C
+  const BatterySpec& spec() const { return spec_; }
+
+ private:
+  double resistanceScale() const;  // internal resistance relative to 25 C
+  double current(double load) const;  // relative to the hover current
+
+  BatterySpec spec_;
+  double charge_;
+  double temp_;
+};
+
 struct ImuSample {
   Vec3 accel;  // specific force, body frame
   Vec3 gyro;   // angular rate, body frame
@@ -87,6 +121,8 @@ class Vehicle {
     ship_ = ship;
   }
   void setPayloadFraction(double fraction) { payload_ = fraction; }
+  void setBattery(const BatterySpec& spec) { battery_ = Battery(spec); }
+  const Battery& battery() const { return battery_; }
   const Touchdown& touchdown() const { return touchdown_; }
   static constexpr double kDeckRadius = 12.0;  // m of flight deck around the landing spot
   static constexpr double kFreeboard = 6.0;    // m from the deck down to the sea
@@ -109,6 +145,7 @@ class Vehicle {
   double wing_lateral_ = 6.87;  // m/s^2, 35 degrees of bank
   double wing_along_ = 2.0;     // m/s^2
   double payload_ = 0.0;
+  Battery battery_;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;
