@@ -18,37 +18,39 @@ class NavFilter {
  public:
   NavFilter(const FilterParams& params, const NavState& x0, const MatN& P0);
   virtual ~NavFilter() = default;
-  NavFilter(const NavFilter&) = delete;
   NavFilter& operator=(const NavFilter&) = delete;
 
   virtual const char* name() const = 0;
+  // A deep copy: state, covariance and the replay history (sim checkpoints).
+  virtual std::unique_ptr<NavFilter> clone() const = 0;
 
-  void predict(const Vec3& accel, const Vec3& gyro, double dt);
+  void predict(const Vec3& accel, const Vec3& gyro, Scalar dt);
   // Returns false (and leaves the state alone) if the innovation fails its 99.9 % gate
   // or the measurement is older than the history.
   bool update(const Measurement& m);
   // Normalized innovation squared against the current state, without applying anything.
-  virtual double testNis(const Measurement& m) const = 0;
+  virtual Scalar testNis(const Measurement& m) const = 0;
   // Replaces state and covariance (for example with an independent solution) and clears history.
   void reset(const NavState& x, const MatN& P);
   // After a gyro axis fails: model its rate as unknown (extra process noise) and widen the
   // attitude uncertainty so the aiding sensors can pull attitude back.
-  void degradeGyroAxis(int axis, double rate_sigma);
+  void degradeGyroAxis(int axis, Scalar rate_sigma);
 
   const NavState& state() const { return x_; }
   const MatN& cov() const { return P_; }
   const FilterParams& params() const { return params_; }
-  double lastNis() const { return last_nis_; }
+  Scalar lastNis() const { return last_nis_; }
 
  protected:
-  virtual void propagate(const Vec3& accel, const Vec3& gyro, double dt) = 0;
+  NavFilter(const NavFilter&) = default;  // for clone(); protected so a filter is never sliced
+  virtual void propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) = 0;
   virtual bool correct(const Measurement& m) = 0;
-  bool accept(double nis, int dim);
+  bool accept(Scalar nis, int dim);
 
   FilterParams params_;
   NavState x_;
   MatN P_;
-  double last_nis_ = 0.0;
+  Scalar last_nis_ = 0.0;
 
  private:
   static constexpr int kMeasPerStep = 6;
@@ -57,7 +59,7 @@ class NavFilter {
     MatN P;
     Vec3 accel = Vec3::Zero();
     Vec3 gyro = Vec3::Zero();
-    double dt = 0.0;
+    Scalar dt = 0.0;
     std::array<Measurement, kMeasPerStep> applied;  // undelayed updates after this step
     int n_applied = 0;
   };
@@ -71,11 +73,12 @@ class NavFilter {
 class Eskf final : public NavFilter {
  public:
   using NavFilter::NavFilter;
+  std::unique_ptr<NavFilter> clone() const override { return std::make_unique<Eskf>(*this); }
   const char* name() const override { return params_.iterations > 1 ? "ieskf" : "eskf"; }
-  double testNis(const Measurement& m) const override;
+  Scalar testNis(const Measurement& m) const override;
 
  protected:
-  void propagate(const Vec3& accel, const Vec3& gyro, double dt) override;
+  void propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) override;
   bool correct(const Measurement& m) override;
 };
 
@@ -84,11 +87,12 @@ class Eskf final : public NavFilter {
 class Ukf final : public NavFilter {
  public:
   using NavFilter::NavFilter;
+  std::unique_ptr<NavFilter> clone() const override { return std::make_unique<Ukf>(*this); }
   const char* name() const override { return "ukf"; }
-  double testNis(const Measurement& m) const override;
+  Scalar testNis(const Measurement& m) const override;
 
  protected:
-  void propagate(const Vec3& accel, const Vec3& gyro, double dt) override;
+  void propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) override;
   bool correct(const Measurement& m) override;
 
  private:
@@ -109,11 +113,12 @@ class Ukf final : public NavFilter {
 class Iekf final : public NavFilter {
  public:
   using NavFilter::NavFilter;
+  std::unique_ptr<NavFilter> clone() const override { return std::make_unique<Iekf>(*this); }
   const char* name() const override { return "iekf"; }
-  double testNis(const Measurement& m) const override;
+  Scalar testNis(const Measurement& m) const override;
 
  protected:
-  void propagate(const Vec3& accel, const Vec3& gyro, double dt) override;
+  void propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) override;
   bool correct(const Measurement& m) override;
 };
 
@@ -123,7 +128,7 @@ MatN fromInvariant(const NavState& x);
 MatN toInvariant(const NavState& x);
 // Invariant-error transition over one IMU step. Only the bias columns depend on the estimate
 // and the IMU sample; the SE_2(3) block is the same everywhere.
-MatN invariantTransition(const NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params);
+MatN invariantTransition(const NavState& x, const Vec3& accel, const Vec3& gyro, Scalar dt, const FilterParams& params);
 // x corrected by an invariant error: R+ = Exp(dtheta) R, v+ = Exp(dtheta) v + Jl dv, likewise p.
 NavState invariantRetract(const NavState& x, const VecN& xi);
 }  // namespace nav

@@ -9,6 +9,13 @@ namespace kestrel::bt {
 
 enum class Status { Idle, Running, Success, Failure };
 
+// One node's progress: what a copied tree needs to carry on where the original was.
+struct NodeState {
+  Status status = Status::Idle;
+  bool entering = true;
+  std::size_t cursor = 0;  // a sequence's running child
+};
+
 class Node {
  public:
   explicit Node(std::string name) : name_(std::move(name)) {}
@@ -25,7 +32,14 @@ class Node {
   virtual const std::vector<std::unique_ptr<Node>>* children() const { return nullptr; }
   virtual const char* kind() const = 0;  // fallback | sequence | condition | action
 
+  // The subtree's progress, depth first, and back onto a subtree of the same shape (a copied
+  // Mission builds a fresh tree, since the callbacks capture the mission, then restores this).
+  void saveState(std::vector<NodeState>& out) const;
+  void restoreState(const std::vector<NodeState>& in, std::size_t& next);
+
  protected:
+  virtual std::size_t cursor() const { return 0; }
+  virtual void setCursor(std::size_t) {}
   virtual Status onTick() = 0;
   // True on the first tick after the node was idle or finished.
   bool entering() const { return entering_; }
@@ -56,6 +70,8 @@ class Sequence : public Composite {
 
  protected:
   Status onTick() override;
+  std::size_t cursor() const override { return current_; }
+  void setCursor(std::size_t c) override { current_ = c; }
 
  private:
   std::size_t current_ = 0;

@@ -95,16 +95,16 @@ void Vehicle::setTailsitter(bool tailsitter) {
 
 Vec3 Vehicle::magField(double disturbance) {
   const Mat3 Rz = expRot(Vec3(0.0, 0.0, disturbance));
-  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + rng_.normal3(spec_.mag_sigma);
+  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + rng_->normal3(spec_.mag_sigma);
 }
 
 Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
-    : spec_(spec), wind_(wind), terrain_(terrain), rng_(rng) {
+    : spec_(spec), wind_(wind), terrain_(terrain), rng_(&rng) {
   x_.p = Vec3(start.x(), start.y(), -terrain_.height(start.x(), start.y()));
-  x_.ba = rng_.normal3(spec_.accel_bias0);
-  x_.bg = rng_.normal3(spec_.gyro_bias0);
-  x_.bvo = rng_.normal3(spec_.vo_bias_sigma);
-  x_.vo_scale = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+  x_.ba = rng_->normal3(spec_.accel_bias0);
+  x_.bg = rng_->normal3(spec_.gyro_bias0);
+  x_.bvo = rng_->normal3(spec_.vo_bias_sigma);
+  x_.vo_scale = 1.0 + rng_->normal(spec_.vo_scale_sigma);
   setMeanWind(wind_.speed, wind_.from_deg);
   x_.wind = mean_wind_;
 }
@@ -168,7 +168,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
 
   const double gust_phi = std::exp(-dt / wind_.gust_tau);
   const double gust_kick = wind_.gust * std::sqrt(1.0 - gust_phi * gust_phi);
-  gust_ = gust_phi * gust_ + Vec2(rng_.normal(gust_kick), rng_.normal(gust_kick));
+  gust_ = gust_phi * gust_ + Vec2(rng_->normal(gust_kick), rng_->normal(gust_kick));
   x_.wind = mean_wind_ + Vec3(gust_.x(), gust_.y(), 0.0);
 
   const Vec3 v_h(x_.v.x(), x_.v.y(), 0.0);
@@ -244,14 +244,14 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   // Measure the acceleration that actually happened, so touchdown shows up as a shock.
   const Vec3 a_eff = (x_.v - v0) / dt;
   ImuSample imu;
-  imu.accel = R0.transpose() * (a_eff - gravityNed()) + x_.ba + rng_.normal3(spec_.accel_noise);
-  imu.gyro = logRot(R0.transpose() * R1) / dt + x_.bg + rng_.normal3(spec_.gyro_noise);
+  imu.accel = R0.transpose() * (a_eff - gravityNed()) + x_.ba + rng_->normal3(spec_.accel_noise);
+  imu.gyro = logRot(R0.transpose() * R1) / dt + x_.bg + rng_->normal3(spec_.gyro_noise);
 
   const double sqrt_dt = std::sqrt(dt);
   const double phi = std::exp(-dt / spec_.vo_bias_tau);
-  x_.ba += rng_.normal3(spec_.accel_bias_rw * sqrt_dt);
-  x_.bg += rng_.normal3(spec_.gyro_bias_rw * sqrt_dt);
-  x_.bvo = phi * x_.bvo + rng_.normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
+  x_.ba += rng_->normal3(spec_.accel_bias_rw * sqrt_dt);
+  x_.bg += rng_->normal3(spec_.gyro_bias_rw * sqrt_dt);
+  x_.bvo = phi * x_.bvo + rng_->normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
 
   // Power draw. Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
   double load = 0.0;
@@ -266,17 +266,17 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
 }
 
 Vec3 Vehicle::gpsPosition() {
-  return x_.p + Vec3(rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_v));
+  return x_.p + Vec3(rng_->normal(spec_.gps_sigma_h), rng_->normal(spec_.gps_sigma_h), rng_->normal(spec_.gps_sigma_v));
 }
 
-double Vehicle::baroAltitude() { return -x_.p.z() + rng_.normal(spec_.baro_sigma); }
+double Vehicle::baroAltitude() { return -x_.p.z() + rng_->normal(spec_.baro_sigma); }
 
-double Vehicle::magYaw() { return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_.normal(spec_.mag_sigma)); }
+double Vehicle::magYaw() { return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_->normal(spec_.mag_sigma)); }
 
 Vec3 Vehicle::voVelocity() {
-  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_.normal3(spec_.vo_sigma);
+  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_->normal3(spec_.vo_sigma);
 }
 
-double Vehicle::laserRange() { return groundZ(x_.p.head<2>()) - x_.p.z() + rng_.normal(spec_.range_sigma); }
+double Vehicle::laserRange() { return groundZ(x_.p.head<2>()) - x_.p.z() + rng_->normal(spec_.range_sigma); }
 
 }  // namespace kestrel

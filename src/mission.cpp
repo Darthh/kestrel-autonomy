@@ -90,9 +90,6 @@ Mission::Mission(const Scenario& scenario)
   }
   setWaypoints(waypoints_);
 
-  using bt::Action;
-  using bt::Condition;
-  using bt::Status;
   // Stagger transition heights too. The first wing in an all-wing fleet
   // uses the solo transition height. In a mixed fleet reserve it for rotors.
   const bool rotors = std::find(s_.airframes.begin(), s_.airframes.end(), "multirotor") != s_.airframes.end();
@@ -100,6 +97,25 @@ Mission::Mission(const Scenario& scenario)
   hover_height_ = vtol_ && (s_.altitude > kHoverClimbMax || s_.wing_band > 0.0)
                       ? std::min(s_.altitude, kWingClimbFrom + offset)
                       : s_.altitude;
+  buildTree();
+}
+
+bt::Node& Mission::root() const {
+  if (!tree_.root) {
+    // A copy: build this mission's own tree (the callbacks capture `this`), then carry on from
+    // the original's progress. Only tree_, which is mutable, changes.
+    const_cast<Mission*>(this)->buildTree();
+    std::size_t next = 0;
+    tree_.root->restoreState(tree_.saved, next);
+    tree_.saved.clear();
+  }
+  return *tree_.root;
+}
+
+void Mission::buildTree() {
+  using bt::Action;
+  using bt::Condition;
+  using bt::Status;
   const Vec3 above_home(home_.x(), home_.y(), -hover_height_);
 
   auto emergency_required = std::make_unique<Condition>("EmergencyRequired", [this] {
@@ -154,8 +170,9 @@ Mission::Mission(const Scenario& scenario)
     }
     return Status::Running;
   });
-  auto fly_home = [this] {
-    return std::make_unique<Action>("FlyHome", [this, height = 0.0](bool e) mutable {
+  auto fly_home = [this](std::size_t slot) {
+    return std::make_unique<Action>("FlyHome", [this, slot](bool e) {
+      double& height = fly_home_height_[slot];
       // A return during takeoff must not finish climbing to survey altitude first.
       // Latch the return height once so noise cannot move the goal on every tick.
       if (!ship_ && !wing_ && (in_.nav.p - home_).head<2>().norm() < kAcceptRadius) return Status::Success;
@@ -174,15 +191,15 @@ Mission::Mission(const Scenario& scenario)
     return std::make_unique<Action>("Land", [this](bool e) { return ship_ ? recover(e) : land(home_, e); });
   };
 
-  root_ = bt::composite<bt::Fallback>(
+  tree_.root = bt::composite<bt::Fallback>(
       "Root",
       bt::composite<bt::Sequence>(
           "EmergencyLand", std::move(emergency_required),
           std::make_unique<Action>("LandInPlace", [this](bool e) { return land(in_.nav.p, e); })),
       bt::composite<bt::Sequence>(
           "ReturnToHome", std::make_unique<Condition>("RthRequired", [this] { return rthRequired(); }),
-          fly_home(), land_home()),
-      bt::composite<bt::Sequence>("Mission", std::move(takeoff), std::move(survey), fly_home(), land_home()));
+          fly_home(0), land_home()),
+      bt::composite<bt::Sequence>("Mission", std::move(takeoff), std::move(survey), fly_home(1), land_home()));
 }
 
 void Mission::tick(const MissionInputs& in) {
@@ -197,7 +214,7 @@ void Mission::tick(const MissionInputs& in) {
   updateFeatures();
   updateFlightMode();
 
-  const bt::Status status = root_->tick();
+  const bt::Status status = root().tick();
   if (status == bt::Status::Success || status == bt::Status::Failure) {
     finished_ = true;
     if (status == bt::Status::Failure) {
@@ -213,7 +230,7 @@ void Mission::tick(const MissionInputs& in) {
     return;
   }
   const std::string previous = path_;
-  path_ = bt::activePath(*root_);
+  path_ = bt::activePath(root());
   if (path_ != previous) log("behavior", path_);
 }
 
