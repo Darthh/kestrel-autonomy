@@ -102,6 +102,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_safety.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
