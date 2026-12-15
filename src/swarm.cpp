@@ -65,6 +65,18 @@ std::pair<Vec2, Vec2> entryExit(const Lane& lane, const Vec2& from) {
 
 }  // namespace
 
+double intersectedRangeSigma(const Vec3& own, const Mat3& own_cov, const Vec3& anchor, const Mat3& anchor_cov,
+                             double sigma) {
+  const Vec3 d = own - anchor;
+  const Vec3 u = d.norm() > 1e-6 ? Vec3(d.normalized()) : Vec3::UnitX();
+  const double along = u.dot(anchor_cov * u);
+  const double one = sq(sigma) + along;  // the variance one range gives along the line of sight
+  const double prior = u.dot(own_cov * u);
+  if (prior <= one * (1.0 + 1e-6)) return 0.0;
+  // A Kalman update with noise R takes the prior along u to prior * R / (prior + R); pick R so that is `one`.
+  return std::sqrt(one * prior / (prior - one) - along);
+}
+
 CbbaAgent::CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle)
     : id_(id), lanes_(std::move(lanes)), speed_(speed), max_bundle_(max_bundle), winner_(lanes_.size(), -1),
       bid_(lanes_.size(), 0.0), done_(lanes_.size(), 0) {}
@@ -540,7 +552,8 @@ struct SwarmWorld::Impl {
   // and are at least twice as certain. Information flows only from GPS-aided estimates to
   // denied ones, so it never loops back (A helps B, then B "helps" A with A's own information),
   // which is what makes naive cooperative filters overconfident. The anchor's own uncertainty
-  // is folded into the range noise.
+  // is folded into the range noise, and repeated ranges to one anchor are fused by covariance
+  // intersection (intersectedRangeSigma), so its error is not counted once per second.
   void cooperate() {
     for (std::size_t i = 0; i < un; ++i) {
       if (!airborne(i) || agents[i]->status().gps_used) continue;
@@ -552,7 +565,9 @@ struct SwarmWorld::Impl {
         const NavFilter& fj = agents[j]->navigation();
         if (fj.cov().topLeftCorner<2, 2>().trace() >= 0.5 * fi.cov().topLeftCorner<2, 2>().trace()) continue;
         const double range = d + coop_rng.normal(s.coop_sigma);
-        if (agents[i]->fuseRange(fj.state().p, fj.cov().block<3, 3>(0, 0), range, s.coop_sigma)) ++fusions[i];
+        const Mat3 anchor_cov = fj.cov().block<3, 3>(0, 0);
+        const double sigma = intersectedRangeSigma(fi.state().p, fi.cov().block<3, 3>(0, 0), fj.state().p, anchor_cov, s.coop_sigma);
+        if (sigma > 0.0 && agents[i]->fuseRange(fj.state().p, anchor_cov, range, sigma)) ++fusions[i];
       }
     }
   }
