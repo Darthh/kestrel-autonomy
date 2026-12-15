@@ -197,6 +197,7 @@ struct AgentSim::State {
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
+    vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
     vehicle.setBattery({scenario.battery_start, scenario.battery_drain_hover, scenario.battery_drain_speed2,
                         scenario.battery_drain_wing, scenario.ambient_temp});
     // Drag-limited top speed, a quarter above cruise: rotorcraft from cruise_speed, wings from wing_speed.
