@@ -17,8 +17,10 @@ namespace kestrel {
 // Every command becomes a timed item of an ordinary scenario key (a jammer becomes a
 // gps_jammers circle starting now, a killed drone an agent_failures entry), and the world is
 // handed the re-parsed scenario. So exportConfig() is a scenario file that kestrel_swarm
-// replays to the same state, and rewind() simply rebuilds the run from the start with the
-// commands made before the target time.
+// replays to the same state. The session copies the whole world every 30 simulated seconds
+// (a checkpoint); rewind() restores the newest one at or before the target, hands it the
+// commands made before the target and replays only from there, which ends in the state a
+// replay from the start would reach. Commands made after a rewind branch the run from there.
 class LiveSession {
  public:
   LiveSession(std::string config_text, std::uint64_t seed);  // throws std::runtime_error on a bad scenario
@@ -40,7 +42,9 @@ class LiveSession {
   void failAgent(int agent);
   void outage(const std::string& key, double seconds);  // gps_outages, vo_outages or link_losses, from now
   void setWind(double speed, double from_deg);
-  void rewind(double target);
+  // Returns the time it replayed from: a checkpoint's, or 0 when it had to start over.
+  double rewind(double target);
+  std::size_t checkpoints() const { return checkpoints_.size(); }
 
  private:
   struct Command {
@@ -56,6 +60,16 @@ class LiveSession {
   // start would share that instant with the measurements the previous step already took,
   // and a replay that knows the command from the beginning would treat them differently.
   double stamp() const;
+  void checkpoint();  // copies the world when the next checkpoint is due
+
+  struct Checkpoint {
+    double t;
+    std::unique_ptr<SwarmWorld> world;
+  };
+  std::vector<Checkpoint> checkpoints_;  // oldest first
+  double checkpoint_every_ = 30.0;       // s, doubled each time the list is thinned
+  double next_checkpoint_ = 30.0;
+  bool checkpointing_ = true;            // false if the world cannot be copied (a plug-in skill without clone())
 
   std::string base_;
   std::uint64_t seed_;

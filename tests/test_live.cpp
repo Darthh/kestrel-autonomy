@@ -92,6 +92,27 @@ TEST(LiveSession, RewindDropsLaterCommandsAndReplaysTheRest) {
   expectSameAsReplay(live, live.exportConfig(), 9);
 }
 
+TEST(LiveSession, RewindRestoresTheNearestCheckpointAndBranchesFromIt) {
+  LiveSession live(kScenario, 4);
+  live.advance(40.0);
+  live.addZone("gps_jammers", 300, 100, 120);
+  live.advance(60.0);  // checkpoints at 30, 60 and 90 s (then 120)
+  live.setWind(9.0, 200.0);
+  live.outage("vo_outages", 20.0);
+  live.advance(50.0);
+  EXPECT_EQ(live.checkpoints(), 4u);
+  EXPECT_DOUBLE_EQ(live.rewind(95.0), 90.0);  // replays 5 s, not 95
+  EXPECT_DOUBLE_EQ(live.time(), 95.0);
+  EXPECT_EQ(live.exportConfig().find("wind_changes = 9"), std::string::npos);
+  expectSameAsReplay(live, live.exportConfig(), 4);  // bit for bit what a replay from 0 reaches
+  live.failAgent(1);  // a new branch from here
+  live.advance(40.0);
+  EXPECT_FALSE(live.world().alive(1));
+  expectSameAsReplay(live, live.exportConfig(), 4);
+  EXPECT_DOUBLE_EQ(live.rewind(10.0), 0.0);  // before the first checkpoint: from the start
+  expectSameAsReplay(live, live.exportConfig(), 4);
+}
+
 TEST(LiveSession, ABadCommandIsRefusedAndChangesNothing) {
   LiveSession live(kScenario, 1);
   live.advance(10.0);
