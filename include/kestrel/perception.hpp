@@ -25,10 +25,7 @@ struct Detection {
   // The part of cov that comes from navigation error. It is shared by every detection made
   // around the same time, so averaging detections cannot shrink a track below it.
   Mat2 common = Mat2::Zero();
-  // Which target produced it (-1 for a false alarm). Only the moving-vehicle tracker reads it,
-  // as if vehicles were told apart by appearance; the search-and-rescue tracker associates
-  // by position alone.
-  int target = -1;
+  // No identity: which target (or clutter) produced it is for the trackers to work out.
 };
 
 // Simulated nadir camera plus detector. Bearings come from the true pose; geolocation uses
@@ -76,6 +73,12 @@ class TargetTracker {
   double last_t_ = 0.0;
   std::set<std::pair<int, int>> distinct_;  // tracks seen in the same frame: two different targets
 };
+
+// Global nearest neighbour: from the cost of every (detection, track) pair, distance[d][k]
+// (usually the squared Mahalanobis distance), the pairs below `gate`, cheapest first, each
+// detection and each track used at most once. Returned as (detection, track).
+std::vector<std::pair<std::size_t, std::size_t>> nearestNeighbour(const std::vector<std::vector<double>>& distance,
+                                                                  double gate);
 
 // `count` targets placed uniformly in the survey rectangle (north0 east0 north1 east1).
 std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed);
