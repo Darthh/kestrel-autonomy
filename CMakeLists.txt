@@ -105,6 +105,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_precision.cpp
     tests/test_safety.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
@@ -112,7 +113,8 @@ if(KESTREL_BUILD_TESTS)
     tests/test_swarm.cpp
     tests/test_telemetry_log.cpp
     tests/test_terrain.cpp
-    tests/test_tracking.cpp)
+    tests/test_tracking.cpp
+    tests/test_vehicle.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)
@@ -144,3 +146,16 @@ if(EMSCRIPTEN)
 endif()
 
 include(cmake/Quality.cmake)
+
+# Single precision: the navigation filter compiled with float, for parts without a
+# double-precision FPU, and checked for consistency by the same Monte Carlo test as double.
+if(KESTREL_BUILD_TESTS)
+  # The device firmware is included so the float build of what would ship is compiled too.
+  add_library(kestrel_nav_f32 STATIC src/nav.cpp src/nav_filter.cpp firmware/device.cpp)
+  target_include_directories(kestrel_nav_f32 PUBLIC include firmware)
+  target_compile_definitions(kestrel_nav_f32 PUBLIC KESTREL_SCALAR=float)
+  target_link_libraries(kestrel_nav_f32 PUBLIC Eigen3::Eigen)
+  add_executable(kestrel_tests_f32 tests/test_precision.cpp)
+  target_link_libraries(kestrel_tests_f32 PRIVATE kestrel_nav_f32 GTest::gtest_main)
+  gtest_discover_tests(kestrel_tests_f32 DISCOVERY_TIMEOUT 60)
+endif()

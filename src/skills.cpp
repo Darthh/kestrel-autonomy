@@ -26,6 +26,7 @@ class Orbit : public Skill {
     radius_ = a[2];
     seconds_ = a[3];
   }
+  std::unique_ptr<Skill> clone() const override { return std::make_unique<Orbit>(*this); }
   Request tick(const VehicleView& v) override {
     Request r;
     const Vec2 off = (v.position - centre_).head<2>();
@@ -68,6 +69,7 @@ class ExpandingSquare : public Skill {
       dir = Vec2(-dir.y(), dir.x());  // turn right (north -> east -> south -> west)
     }
   }
+  std::unique_ptr<Skill> clone() const override { return std::make_unique<ExpandingSquare>(*this); }
   Request tick(const VehicleView& v) override {
     Request r;
     if (next_ >= corners_.size()) {
@@ -98,6 +100,7 @@ class Rogue : public Skill {
     need(a.size() == 2, "rogue needs: north east");
     goal_ = Vec2(a[0], a[1]);
   }
+  std::unique_ptr<Skill> clone() const override { return std::make_unique<Rogue>(*this); }
   Request tick(const VehicleView& v) override {
     Request r;
     r.kind = Request::Kind::Goto;

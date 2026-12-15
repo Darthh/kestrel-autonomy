@@ -45,6 +45,19 @@ double Terrain::height(double north, double east) const {
   return h;
 }
 
+TerrainPlane Terrain::planeAt(double north, double east, double half_width) const {
+  const double w = half_width;
+  const double h0 = height(north, east);
+  const double hn = height(north + w, east), hs = height(north - w, east);
+  const double he = height(north, east + w), hw = height(north, east - w);
+  TerrainPlane p;
+  p.dn = (hn - hs) / (2.0 * w);
+  p.de = (he - hw) / (2.0 * w);
+  p.c = h0 - p.dn * north - p.de * east;
+  p.misfit = std::sqrt(0.5 * (sq(0.5 * (hn + hs) - h0) + sq(0.5 * (he + hw) - h0)));
+  return p;
+}
+
 TerrainNav::TerrainNav(const Terrain& terrain, int particles, std::uint64_t seed)
     : terrain_(terrain), rng_(seed), particles_(static_cast<std::size_t>(particles)),
       weights_(static_cast<std::size_t>(particles)), scratch_(static_cast<std::size_t>(particles)) {}

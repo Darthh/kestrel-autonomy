@@ -42,6 +42,7 @@ struct Scenario {
   double battery_drain_wing = -1.0;       // %/s in wing flight; below 0, the built-in quad-plane estimate
   double battery_reserve = 12.0;          // % left after a return home
   double battery_critical = 6.0;          // % -> land where you are
+  double ambient_temp = 20.0;             // deg C of the air and the battery pack at take-off
 
   double link_timeout = 3.0;    // s without a C2 heartbeat
   double nav_sigma_max = 25.0;  // m, horizontal 1-sigma before navigation counts as degraded

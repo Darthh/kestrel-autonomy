@@ -120,7 +120,7 @@ class SwarmWorld {
  public:
   SwarmWorld(const Scenario& scenario, std::uint64_t seed);
   ~SwarmWorld();
-  SwarmWorld(const SwarmWorld&) = delete;
+  SwarmWorld(const SwarmWorld& other);  // a deep copy (a checkpoint); see AgentSim's copy
   SwarmWorld& operator=(const SwarmWorld&) = delete;
 
   bool step();  // one IMU step for every vehicle; false once no vehicle is still running

@@ -45,7 +45,9 @@ class AgentSim {
   // telemetry: 10 Hz CSV; log: the same rows as a binary log (telemetry_log.hpp).
   AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr, std::ostream* log = nullptr);
   ~AgentSim();
-  AgentSim(const AgentSim&) = delete;
+  // A deep copy of the whole run at this step (a checkpoint): stepped on, it flies exactly as
+  // the original would. Throws std::logic_error if a plug-in skill cannot be copied.
+  AgentSim(const AgentSim& other);
   AgentSim& operator=(const AgentSim&) = delete;
 
   bool step();  // false once the run is over: mission finished, diverged or out of time

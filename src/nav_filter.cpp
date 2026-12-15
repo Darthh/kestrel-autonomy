@@ -10,12 +10,12 @@ namespace kestrel {
 NavFilter::NavFilter(const FilterParams& params, const NavState& x0, const MatN& P0)
     : params_(params), x_(x0), P_(P0), ring_(static_cast<std::size_t>(std::max(1, params.history))) {}
 
-bool NavFilter::accept(double nis, int dim) {
+bool NavFilter::accept(Scalar nis, int dim) {
   last_nis_ = nis;
   return nis <= nav::gate(dim);  // also rejects NaN
 }
 
-void NavFilter::predict(const Vec3& accel, const Vec3& gyro, double dt) {
+void NavFilter::predict(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   Step& step = ring_[next_];
   step.x = x_;
   step.P = P_;
@@ -46,7 +46,7 @@ bool NavFilter::update(const Measurement& m) {
   x_ = ring_[i].x;
   P_ = ring_[i].P;
   const bool ok = correct(m);
-  const double nis = last_nis_;
+  const Scalar nis = last_nis_;
   if (ok && delay < size_) {  // remember it, so a later, older delayed update replays it too
     Step& before = ring_[(i + cap - 1) % cap];
     if (before.n_applied < kMeasPerStep) {
@@ -66,7 +66,7 @@ bool NavFilter::update(const Measurement& m) {
   return ok;
 }
 
-void NavFilter::degradeGyroAxis(int axis, double rate_sigma) {
+void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma) {
   params_.gyro_extra_noise(axis) = rate_sigma;
   // Widen the history too, or the next delayed update rewinds to the narrower covariance.
   const auto widen = [&](MatN& P) {
@@ -86,7 +86,7 @@ void NavFilter::reset(const NavState& x, const MatN& P) {
 
 // ---------- ESKF ----------
 
-void Eskf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
+void Eskf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   const Transition t = nav::transition(x_, accel, gyro, dt, params_);
   nav::propagate(x_, accel, gyro, dt, params_);
   nav::propagateCovariance(t, P_, nav::processNoise(dt, params_));
@@ -95,7 +95,7 @@ void Eskf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
 namespace {
 
 // NIS of a linearised update. It does not depend on the error coordinates, so the IEKF shares it.
-double linearNis(const Measurement& m, const NavState& x, const MatN& P, const FilterParams& params) {
+Scalar linearNis(const Measurement& m, const NavState& x, const MatN& P, const FilterParams& params) {
   const MeasJac H = nav::jacobian(m.sensor, x, params, m.anchor);
   const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x, params, m.anchor));
   const MeasMat S = H * P * H.transpose() + m.R;
@@ -104,7 +104,7 @@ double linearNis(const Measurement& m, const NavState& x, const MatN& P, const F
 
 }  // namespace
 
-double Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
+Scalar Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
 
 bool Eskf::correct(const Measurement& m) {
   MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
@@ -141,14 +141,14 @@ namespace {
 
 // Columns of the square root of n * P (lambda = 0: every sigma point has weight 1/(2n)).
 MatN sigmaSpread(const MatN& P) {
-  Eigen::LLT<MatN> llt(static_cast<double>(kNavDim) * P);
-  if (llt.info() != Eigen::Success) llt.compute(static_cast<double>(kNavDim) * (P + MatN::Identity() * 1e-12));
+  Eigen::LLT<MatN> llt(static_cast<Scalar>(kNavDim) * P);
+  if (llt.info() != Eigen::Success) llt.compute(static_cast<Scalar>(kNavDim) * (P + MatN::Identity() * 1e-12));
   return llt.matrixL();
 }
 
 }  // namespace
 
-void Ukf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
+void Ukf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   const MatN L = sigmaSpread(P_);
   NavState center = x_;
   nav::propagate(center, accel, gyro, dt, params_);
@@ -197,7 +197,7 @@ Ukf::Innovation Ukf::innovation(const Measurement& m) const {
   return out;
 }
 
-double Ukf::testNis(const Measurement& m) const {
+Scalar Ukf::testNis(const Measurement& m) const {
   const Innovation in = innovation(m);
   return in.r.dot(in.S.inverse() * in.r);
 }
@@ -237,7 +237,7 @@ MatN toInvariant(const NavState& x) {
   return T;
 }
 
-MatN invariantTransition(const NavState& x0, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
+MatN invariantTransition(const NavState& x0, const Vec3& accel, const Vec3& gyro, Scalar dt, const FilterParams& params) {
   // Matches nav::propagate's discretisation: velocity and position use the start attitude, so a
   // bias error tilts them only from the next step. A gyro-bias error rotates the attitude over the
   // step (world frame, mid-step rotation), which the end-of-step v and p then carry.
@@ -263,7 +263,7 @@ MatN invariantTransition(const NavState& x0, const Vec3& accel, const Vec3& gyro
 namespace {
 
 Mat3 leftJacobian(const Vec3& phi) {
-  const double a = phi.norm();
+  const Scalar a = phi.norm();
   const Mat3 K = skew(phi);
   if (a < 1e-8) return Mat3::Identity() + 0.5 * K;
   return Mat3::Identity() + (1.0 - std::cos(a)) / (a * a) * K + (a - std::sin(a)) / (a * a * a) * K * K;
@@ -286,11 +286,11 @@ NavState invariantRetract(const NavState& x, const VecN& xi) {
 
 namespace {
 
-using Rows9 = Eigen::Matrix<double, 9, kNavDim>;
+using Rows9 = Eigen::Matrix<Scalar, 9, kNavDim>;
 
 // P <- M P M' for an M that is the identity except in its p, v, theta rows (`top`) and a VO-bias
 // block of phi * I. Row updates only, like nav::applyTransitionRows: about 5x cheaper than dense.
-void sandwich(MatN& P, const Rows9& top, double phi) {
+void sandwich(MatN& P, const Rows9& top, Scalar phi) {
   const auto rows = [&](MatN& A) {
     const Rows9 r = top * A;
     A.topRows<9>() = r;
@@ -303,7 +303,7 @@ void sandwich(MatN& P, const Rows9& top, double phi) {
 
 }  // namespace
 
-void Iekf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
+void Iekf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   const Rows9 phi_rows = nav::invariantTransition(x_, accel, gyro, dt, params_).topRows<9>() * nav::toInvariant(x_);
   nav::propagate(x_, accel, gyro, dt, params_);
   // fromInvariant's p, v, theta rows only touch the p, v, theta columns.
@@ -312,7 +312,7 @@ void Iekf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
   P_.diagonal() += nav::processNoise(dt, params_);
 }
 
-double Iekf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
+Scalar Iekf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
 
 bool Iekf::correct(const Measurement& m) {
   // Gain and gating are coordinate-free; only the correction and the covariance's re-expression differ.

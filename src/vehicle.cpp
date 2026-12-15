@@ -1,6 +1,7 @@
 #include "kestrel/vehicle.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include "kestrel/nav.hpp"
 
@@ -57,7 +58,35 @@ Mat3 rateLimited(const Mat3& R0, const Mat3& R1, double max_angle) {
   return step.norm() <= max_angle ? R1 : Mat3(R0 * expRot(step * (max_angle / step.norm())));
 }
 
+constexpr double kCellEmpty = 3.5, kCellFull = 4.2, kCellCutoff = 3.3;  // V, open-circuit and cut-off
+constexpr double kHoverSag = 0.08;     // V per cell at hover load and 25 C
+constexpr double kHoverHeating = 0.02;  // C/s at hover load and 25 C: about 12 C above the air when settled
+constexpr double kPackCooling = 600.0;  // s, time constant toward the air
+
 }  // namespace
+
+double Battery::resistanceScale() const { return std::exp((25.0 - temp_) / 30.0); }  // x3.2 at -10 C
+
+double Battery::current(double load) const { return spec_.drain_hover > 0.0 ? load / spec_.drain_hover : 0.0; }
+
+double Battery::voltage(double load) const {
+  const double ocv = kCellEmpty + (kCellFull - kCellEmpty) * std::clamp(charge_ / 100.0, 0.0, 1.0);
+  return ocv - kHoverSag * resistanceScale() * current(load);
+}
+
+void Battery::step(double load, double dt) {
+  charge_ = std::max(0.0, charge_ - load * dt);
+  const double i = current(load);
+  temp_ += (kHoverHeating * i * i * resistanceScale() - (temp_ - spec_.ambient) / kPackCooling) * dt;
+}
+
+double Battery::usable() const {
+  const double capacity = 1.0 - 0.008 * std::max(0.0, 15.0 - temp_) - 0.01 * std::max(0.0, temp_ - 50.0);
+  // The charge at which the voltage at hover load reaches the cut-off.
+  const double sag = kHoverSag * resistanceScale();
+  const double cutoff = std::clamp((kCellCutoff + sag - kCellEmpty) / (kCellFull - kCellEmpty), 0.0, 1.0);
+  return std::max(0.0, charge_ - 100.0 * (1.0 - capacity) - 100.0 * cutoff);
+}
 
 void Vehicle::setTailsitter(bool tailsitter) {
   tailsitter_ = tailsitter;
@@ -66,16 +95,16 @@ void Vehicle::setTailsitter(bool tailsitter) {
 
 Vec3 Vehicle::magField(double disturbance) {
   const Mat3 Rz = expRot(Vec3(0.0, 0.0, disturbance));
-  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + rng_.normal3(spec_.mag_sigma);
+  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + rng_->normal3(spec_.mag_sigma);
 }
 
 Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
-    : spec_(spec), wind_(wind), terrain_(terrain), rng_(rng) {
+    : spec_(spec), wind_(wind), terrain_(terrain), rng_(&rng) {
   x_.p = Vec3(start.x(), start.y(), -terrain_.height(start.x(), start.y()));
-  x_.ba = rng_.normal3(spec_.accel_bias0);
-  x_.bg = rng_.normal3(spec_.gyro_bias0);
-  x_.bvo = rng_.normal3(spec_.vo_bias_sigma);
-  x_.vo_scale = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+  x_.ba = rng_->normal3(spec_.accel_bias0);
+  x_.bg = rng_->normal3(spec_.gyro_bias0);
+  x_.bvo = rng_->normal3(spec_.vo_bias_sigma);
+  x_.vo_scale = 1.0 + rng_->normal(spec_.vo_scale_sigma);
   setMeanWind(wind_.speed, wind_.from_deg);
   x_.wind = mean_wind_;
 }
@@ -124,7 +153,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
 
   const double gust_phi = std::exp(-dt / wind_.gust_tau);
   const double gust_kick = wind_.gust * std::sqrt(1.0 - gust_phi * gust_phi);
-  gust_ = gust_phi * gust_ + Vec2(rng_.normal(gust_kick), rng_.normal(gust_kick));
+  gust_ = gust_phi * gust_ + Vec2(rng_->normal(gust_kick), rng_->normal(gust_kick));
   x_.wind = mean_wind_ + Vec3(gust_.x(), gust_.y(), 0.0);
 
   const Vec3 v_h(x_.v.x(), x_.v.y(), 0.0);
@@ -199,29 +228,39 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   // Measure the acceleration that actually happened, so touchdown shows up as a shock.
   const Vec3 a_eff = (x_.v - v0) / dt;
   ImuSample imu;
-  imu.accel = R0.transpose() * (a_eff - gravityNed()) + x_.ba + rng_.normal3(spec_.accel_noise);
-  imu.gyro = logRot(R0.transpose() * R1) / dt + x_.bg + rng_.normal3(spec_.gyro_noise);
+  imu.accel = R0.transpose() * (a_eff - gravityNed()) + x_.ba + rng_->normal3(spec_.accel_noise);
+  imu.gyro = logRot(R0.transpose() * R1) / dt + x_.bg + rng_->normal3(spec_.gyro_noise);
 
   const double sqrt_dt = std::sqrt(dt);
   const double phi = std::exp(-dt / spec_.vo_bias_tau);
-  x_.ba += rng_.normal3(spec_.accel_bias_rw * sqrt_dt);
-  x_.bg += rng_.normal3(spec_.gyro_bias_rw * sqrt_dt);
-  x_.bvo = phi * x_.bvo + rng_.normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
+  x_.ba += rng_->normal3(spec_.accel_bias_rw * sqrt_dt);
+  x_.bg += rng_->normal3(spec_.gyro_bias_rw * sqrt_dt);
+  x_.bvo = phi * x_.bvo + rng_->normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
+
+  // Power draw. Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
+  double load = 0.0;
+  if (!on_ground_) {
+    const BatterySpec& b = battery_.spec();
+    const double v2 = x_.v.squaredNorm();
+    load = wing_ ? (b.drain_wing >= 0.0 ? b.drain_wing : 0.35 * b.drain_hover + 0.00005 * v2) : b.drain_hover + b.drain_speed2 * v2;
+    load *= std::pow(1.0 + payload_, wing_ ? 1.0 : 1.5);
+  }
+  battery_.step(load, dt);
   return imu;
 }
 
 Vec3 Vehicle::gpsPosition() {
-  return x_.p + Vec3(rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_h), rng_.normal(spec_.gps_sigma_v));
+  return x_.p + Vec3(rng_->normal(spec_.gps_sigma_h), rng_->normal(spec_.gps_sigma_h), rng_->normal(spec_.gps_sigma_v));
 }
 
-double Vehicle::baroAltitude() { return -x_.p.z() + rng_.normal(spec_.baro_sigma); }
+double Vehicle::baroAltitude() { return -x_.p.z() + rng_->normal(spec_.baro_sigma); }
 
-double Vehicle::magYaw() { return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_.normal(spec_.mag_sigma)); }
+double Vehicle::magYaw() { return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_->normal(spec_.mag_sigma)); }
 
 Vec3 Vehicle::voVelocity() {
-  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_.normal3(spec_.vo_sigma);
+  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_->normal3(spec_.vo_sigma);
 }
 
-double Vehicle::laserRange() { return groundZ(x_.p.head<2>()) - x_.p.z() + rng_.normal(spec_.range_sigma); }
+double Vehicle::laserRange() { return groundZ(x_.p.head<2>()) - x_.p.z() + rng_->normal(spec_.range_sigma); }
 
 }  // namespace kestrel

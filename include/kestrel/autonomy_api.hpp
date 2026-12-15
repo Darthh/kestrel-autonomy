@@ -46,6 +46,9 @@ class Skill {
  public:
   virtual ~Skill() = default;
   virtual Request tick(const VehicleView& view) = 0;  // 10 Hz while the skill has control
+  // A copy with the same progress, for sim checkpoints (instant rewind in the live station).
+  // A skill that returns null still flies; rewinding its session replays from the start.
+  virtual std::unique_ptr<Skill> clone() const { return nullptr; }
 };
 
 // Builds a skill from the scenario's `skill_args`; throws std::invalid_argument on bad args.
