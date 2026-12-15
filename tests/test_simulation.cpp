@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <sstream>
 
+#include "kestrel/batch.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/simulation.hpp"
 
@@ -330,4 +331,22 @@ TEST(Simulation, AReassignedLaneInsideTheTurnDoesNotTrapASurveyWing) {
   in.t += 2 * kPi * radius / s.wing_speed + 0.1;
   mission.tick(in);
   EXPECT_NEAR(mission.accelCommand(in.nav).y(), 0.0, 1e-8);
+}
+
+// The Monte Carlo batch runner: seeds on a thread pool match a one-thread run bit for bit.
+TEST(Simulation, ThreadedSeedsMatchOneThreadExactly) {
+  const Scenario s = load("gps_vo_loss");
+  const auto runAll = [&](unsigned threads) {
+    std::vector<std::string> out(6);
+    parallelFor(out.size(), threads, [&](std::size_t i) {
+      std::ostringstream telemetry;
+      const RunResult r = runScenario(s, i + 1, &telemetry);
+      telemetry << r.outcome << ' ' << r.end_time << ' ' << r.final_position.transpose() << ' ' << r.events.size();
+      out[i] = telemetry.str();
+    });
+    return out;
+  };
+  const auto one = runAll(1);
+  EXPECT_EQ(runAll(6), one);
+  EXPECT_NE(one[0], one[1]);  // and the seeds really differ
 }

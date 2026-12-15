@@ -100,7 +100,35 @@ class Ukf final : public NavFilter {
   Innovation innovation(const Measurement& m) const;
 };
 
-// "eskf", "ieskf" (3 iterations) or "ukf". Throws std::invalid_argument otherwise.
+// Right-invariant EKF (Barrau & Bonnabel 2017), the "imperfect" form with IMU biases. Attitude,
+// velocity and position errors live on SE_2(3) in the world frame, where their transition is
+// [I 0 0; g^x dt I 0; g^x dt^2/2 I dt I]: it depends on neither the IMU sample nor the estimate,
+// so a poor estimate cannot create information along unobservable directions. Corrections are
+// applied with the SE_2(3) exponential. cov() stays in the ESKF layout for every consumer; the
+// filter converts to invariant coordinates at the current estimate, which is lossless.
+class Iekf final : public NavFilter {
+ public:
+  using NavFilter::NavFilter;
+  const char* name() const override { return "iekf"; }
+  double testNis(const Measurement& m) const override;
+
+ protected:
+  void propagate(const Vec3& accel, const Vec3& gyro, double dt) override;
+  bool correct(const Measurement& m) override;
+};
+
+namespace nav {
+// d(ESKF error)/d(invariant error) at x, and its inverse.
+MatN fromInvariant(const NavState& x);
+MatN toInvariant(const NavState& x);
+// Invariant-error transition over one IMU step. Only the bias columns depend on the estimate
+// and the IMU sample; the SE_2(3) block is the same everywhere.
+MatN invariantTransition(const NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params);
+// x corrected by an invariant error: R+ = Exp(dtheta) R, v+ = Exp(dtheta) v + Jl dv, likewise p.
+NavState invariantRetract(const NavState& x, const VecN& xi);
+}  // namespace nav
+
+// "eskf", "ieskf" (3 iterations), "ukf" or "iekf". Throws std::invalid_argument otherwise.
 std::unique_ptr<NavFilter> makeFilter(const std::string& kind, FilterParams params, const NavState& x0,
                                       const MatN& P0);
 

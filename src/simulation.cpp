@@ -1,6 +1,7 @@
 #include "kestrel/simulation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -8,12 +9,14 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include "kestrel/integrity.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
+#include "kestrel/telemetry_log.hpp"
 #include "kestrel/terrain.hpp"
 #include "kestrel/vehicle.hpp"
 
@@ -88,12 +91,27 @@ FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind) {
   return p;
 }
 
+// The numeric telemetry columns; the CSV adds mode and behavior as text.
+constexpr int kRowValues = 48;
+constexpr const char* kColumns[kRowValues] = {
+    "t", "px", "py", "pz", "vx", "vy", "vz", "yaw", "ex", "ey", "ez", "evx", "evy", "evz", "eyaw",
+    "pxx", "pyy", "pzz", "pxy", "pxz", "pyz", "syaw", "bvo_x", "bvo_y", "bvo_z", "tbvo_x", "tbvo_y", "tbvo_z",
+    "gps", "vo", "link", "battery", "scale", "tscale", "wn", "we", "twn", "twe", "gps_used", "spoof", "tan_n", "tan_e", "tan_sigma",
+    "baro_ok", "mag_ok", "imu_ok", "safety", "wing"};
+bool isFlag(int column) { return (column >= 28 && column < 31) || column == 38 || column >= 43; }
+
 void writeHeader(std::ostream& out) {
-  out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,"
-         "pxx,pyy,pzz,pxy,pxz,pyz,syaw,bvo_x,bvo_y,bvo_z,tbvo_x,tbvo_y,tbvo_z,"
-         "gps,vo,link,battery,scale,tscale,wn,we,twn,twe,gps_used,spoof,tan_n,tan_e,tan_sigma,"
-         "baro_ok,mag_ok,imu_ok,safety,wing,mode,behavior\n";
-  out << std::fixed << std::setprecision(4);
+  std::string header;
+  for (const char* c : kColumns) header += std::string(c) + ',';
+  out << header << "mode,behavior\n";
+}
+
+// The binary log's columns: the CSV's numeric ones, then the filter's whole covariance diagonal
+// in error-state order (position, velocity, attitude, accel and gyro bias, VO bias, scale, wind).
+std::vector<std::string> logColumns() {
+  std::vector<std::string> columns(std::begin(kColumns), std::end(kColumns));
+  for (int i = 0; i < kNavDim; ++i) columns.push_back("P" + std::to_string(i));
+  return columns;
 }
 
 struct RowExtras {
@@ -104,28 +122,36 @@ struct RowExtras {
   double tan_sigma = std::numeric_limits<double>::quiet_NaN();
 };
 
-void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e,
-              const Mission& mission) {
-  const auto v3 = [&out](const Vec3& v) { out << v.x() << ',' << v.y() << ',' << v.z() << ','; };
+std::array<double, kRowValues> rowValues(double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e) {
   const NavState& x = filter.state();
   const MatN& P = filter.cov();
-  out << t << ',';
-  v3(truth.p);
-  v3(truth.v);
-  out << yawOf(truth.q.toRotationMatrix()) << ',';
-  v3(x.p);
-  v3(x.v);
-  out << yawOf(x.q.toRotationMatrix()) << ',';
-  out << P(0, 0) << ',' << P(1, 1) << ',' << P(2, 2) << ',' << P(0, 1) << ',' << P(0, 2) << ',' << P(1, 2) << ',';
-  out << nav::yawSigma(x, P) << ',';
-  v3(x.bvo);
-  v3(truth.bvo);
-  out << e.gps << ',' << e.vo << ',' << e.link << ',' << e.battery << ',';
-  out << x.scale << ',' << truth.vo_scale << ',' << x.wind.x() << ',' << x.wind.y() << ',' << truth.wind.x() << ','
-      << truth.wind.y() << ',';
-  out << e.gps_used << ',' << e.spoof << ',' << e.tan.x() << ',' << e.tan.y() << ',' << e.tan_sigma << ',';
-  out << e.baro_ok << ',' << e.mag_ok << ',' << e.imu_ok << ',' << e.safety << ',' << e.wing << ',';
-  out << toString(mission.guidance().mode) << ',' << mission.activePath() << '\n';
+  return {t, truth.p.x(), truth.p.y(), truth.p.z(), truth.v.x(), truth.v.y(), truth.v.z(), yawOf(truth.q.toRotationMatrix()),
+          x.p.x(), x.p.y(), x.p.z(), x.v.x(), x.v.y(), x.v.z(), yawOf(x.q.toRotationMatrix()),
+          P(0, 0), P(1, 1), P(2, 2), P(0, 1), P(0, 2), P(1, 2), nav::yawSigma(x, P),
+          x.bvo.x(), x.bvo.y(), x.bvo.z(), truth.bvo.x(), truth.bvo.y(), truth.bvo.z(),
+          double(e.gps), double(e.vo), double(e.link), e.battery,
+          x.scale, truth.vo_scale, x.wind.x(), x.wind.y(), truth.wind.x(), truth.wind.y(),
+          double(e.gps_used), e.spoof, e.tan.x(), e.tan.y(), e.tan_sigma,
+          double(e.baro_ok), double(e.mag_ok), double(e.imu_ok), double(e.safety), double(e.wing)};
+}
+
+// snprintf, not iostream: MSVC's stream formatting takes a process-wide locale lock per
+// number, which stalls the threads of a kestrel_sim --seeds batch. Same text either way.
+void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e,
+              const Mission& mission) {
+  const auto v = rowValues(t, truth, filter, e);
+  std::string line;
+  line.reserve(512);
+  char buf[48];
+  for (int i = 0; i < kRowValues; ++i) {
+    std::snprintf(buf, sizeof buf, isFlag(i) ? "%.0f," : "%.4f,", v[static_cast<std::size_t>(i)]);
+    line += buf;
+  }
+  line += toString(mission.guidance().mode);
+  line += ',';
+  line += mission.activePath();
+  line += '\n';
+  out.write(line.data(), static_cast<std::streamsize>(line.size()));
 }
 
 
@@ -154,6 +180,7 @@ SafetyLimits limitsFrom(const Scenario& s) {
   limits.fence_radius = s.fence_radius;
   limits.fence_center = Vec2(s.home[0], s.home[1]);
   limits.zones = s.no_fly_zones;
+  limits.wing_lateral = s.wingLateral();
   return limits;
 }
 
@@ -237,6 +264,24 @@ struct AgentSim::State {
   Mission mission;
   SafetyMonitor safety;
   std::ostream* csv;
+  std::ostream* klog = nullptr;  // binary telemetry log
+  std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
+
+  void logRecord(double t) {
+    LogRecord r;
+    r.step = static_cast<std::uint32_t>(k);
+    const auto v = rowValues(t, vehicle.truth(), *nav, row);
+    r.values.assign(v.begin(), v.end());
+    for (int i = 0; i < kNavDim; ++i) r.values.push_back(nav->cov()(i, i));
+    r.mode = toString(mission.guidance().mode);
+    r.behavior = mission.activePath();
+    const auto& said = mission.events();
+    r.events.assign(said.begin() + static_cast<std::ptrdiff_t>(logged_mission), said.end());
+    r.events.insert(r.events.end(), events.begin() + static_cast<std::ptrdiff_t>(logged_sensor), events.end());
+    logged_mission = said.size();
+    logged_sensor = events.size();
+    writeLogRecord(*klog, r);
+  }
   std::unique_ptr<SarCamera> camera;
   TargetTracker tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
@@ -335,6 +380,7 @@ bool AgentSim::State::step() {
       mission.tick(in);
       vehicle.setWingMode(mission.wingMode());
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
+      if (klog != nullptr) logRecord(t);
       if (mission.finished()) {
         over = true;
         return false;
@@ -362,8 +408,9 @@ bool AgentSim::State::step() {
       }
       if (avoiding_now != avoiding) events.push_back({t, avoiding_now ? "avoiding" : "avoidance_clear", ""});
       avoiding = avoiding_now;
-      // The safety monitor's braking backup assumes hover-capable flight, so it guards hover only.
-      if (s.safety_monitor && !mission.wingMode()) {
+      // The safety monitor brakes in hover and turns away in wing flight.
+      if (s.safety_monitor) {
+        safety.setWingMode(mission.wingMode());
         const bool near_ground = !mission.airborne() || mission.guidance().mode == GuidanceMode::Land;
         accel_cmd = safety.filter(accel_cmd, nav->state(), Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)),
                                   height_agl, near_ground, t);
@@ -599,8 +646,11 @@ bool AgentSim::State::step() {
   return true;
 }
 
-AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
-    : st_(std::make_unique<State>(scenario, seed, telemetry)) {}
+AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::ostream* log)
+    : st_(std::make_unique<State>(scenario, seed, telemetry)) {
+  st_->klog = log;
+  if (log != nullptr) writeLogHeader(*log, logColumns());
+}
 AgentSim::~AgentSim() = default;
 
 bool AgentSim::step() { return st_->step(); }
@@ -673,8 +723,8 @@ RunResult AgentSim::result() const {
   return result;
 }
 
-RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) {
-  AgentSim agent(s, seed, csv);
+RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log) {
+  AgentSim agent(s, seed, csv, log);
   while (agent.step()) {
   }
   return agent.result();

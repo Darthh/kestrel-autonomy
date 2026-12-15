@@ -49,6 +49,7 @@ add_library(kestrel
   src/simulation.cpp
   src/skills.cpp
   src/swarm.cpp
+  src/telemetry_log.cpp
   src/terrain.cpp
   src/tracking.cpp
   src/vehicle.cpp)
@@ -70,7 +71,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_feed)
+foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -78,6 +79,8 @@ foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_f
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endforeach()
+find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread pool
+target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
 set_target_properties(kestrel_firmware_host PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
   RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
@@ -102,13 +105,15 @@ if(KESTREL_BUILD_TESTS)
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_safety.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
     tests/test_swarm.cpp
+    tests/test_telemetry_log.cpp
     tests/test_terrain.cpp
     tests/test_tracking.cpp)
-  target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main)
+  target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)

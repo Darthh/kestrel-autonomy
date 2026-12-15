@@ -24,7 +24,7 @@ Reference forms:
 | NAV-5 | A late measurement is fused at the time it was taken; one older than the history is refused. | `cpp:AllFilters.DelayedUpdateEqualsFusingItOnTime`, `cpp:AllFilters.AnOlderDelayedUpdateKeepsANewerOne`, `cpp:NavFilter.RejectsMeasurementsOlderThanItsHistory`, `scenario:vo_latency` |
 | NAV-6 | Heading is corrected by the magnetometer, and wind is estimated from rotor drag. | `cpp:AllFilters.MagnetometerCorrectsYaw`, `scenario:high_wind` |
 | NAV-7 | Terrain-aided navigation pulls a drifting estimate back without GPS. | `cpp:Terrain.IsZeroAtHomeAndHasTheRequestedRelief`, `cpp:TerrainNav.ConvergesOnTheTrueTrackFromAWrongStart`, `scenario:terrain_nav` |
-| NAV-8 | The ESKF, iterated ESKF and UKF are interchangeable and each meets the same expectations. | `cpp:NavFilter.FactoryRejectsUnknownFilters`, `py:test_filters.py::test_alternative_filter_meets_scenario_expectations` |
+| NAV-8 | The ESKF, iterated ESKF, UKF and invariant EKF are interchangeable and each meets the same expectations. | `cpp:NavFilter.FactoryRejectsUnknownFilters`, `cpp:Iekf.InvariantTransitionMatchesFiniteDifferences`, `cpp:Iekf.HoveringOnGpsDoesNotInventYaw`, `cpp:Iekf.InvariantCoordinatesRoundTrip`, `py:test_filters.py::test_alternative_filter_meets_scenario_expectations` |
 | NAV-9 | On real IMU data (EuRoC V1_02_medium) the aided filter is within 0.1 m RMS and consistent, and with position fixes cut it stays within 1 m on real stereo visual odometry from the sequence's cameras. Skipped when the data has not been fetched. | `py:test_euroc.py::test_replay_on_real_imu_is_accurate_and_consistent`, `py:test_euroc.py::test_stream_members_reads_data_descriptor_members_in_order` |
 | NAV-10 | With GPS and visual odometry gone, matching a nadir camera image against a reference map gives absolute position fixes with honest uncertainty, so the survey completes. Over featureless ground, or with a badly turned image, the matcher refuses rather than accept a false match. This holds on a real orthophoto too: over a ground-station atlas site (`map_source = atlas:<site>`) the camera and map sample the site's aerial photo at the station's own geometry, and water and uniform ground are refused. | `cpp:MapNav.*`, `scenario:map_nav`, `scenario:map_nav_featureless`, `scenario:map_nav_mission_bay` |
 
@@ -58,7 +58,7 @@ Reference forms:
 | ID | Requirement | Verified by |
 |---|---|---|
 | PLN-1 | Paths route around no-fly zones, including zones that appear mid-flight, and an unreachable goal is reported. | `cpp:Planner.*`, `scenario:no_fly_zone`, `scenario:no_fly_popup` |
-| SAF-1 | The runtime monitor checks rotor commands against restricted zones and terrain. Unexpected surface contact during flight ends the simulation as a crash. | `cpp:SafetyMonitor.*`, `cpp:Simulation.TerrainImpactEndsTheFlight`, `cpp:Simulation.RepeatedTerrainHoldsReturnBeforeTheBatteryRunsLow`, `scenario:nfz_unplanned` |
+| SAF-1 | The runtime monitor checks rotor commands against restricted zones and terrain. Unexpected surface contact during flight ends the simulation as a crash. | `cpp:SafetyMonitor.*`, `cpp:Simulation.TerrainImpactEndsTheFlight`, `cpp:Simulation.RepeatedTerrainHoldsReturnBeforeTheBatteryRunsLow`, `scenario:nfz_unplanned`, `scenario:nfz_unplanned_wing` |
 | EW-1 | Transit legs route around a known GPS jammer when the detour costs less than the jamming, and fly through it when it does not. | `cpp:Planner.GoesAroundAJammerOnlyWhenTheDetourIsWorthIt`, `scenario:ew_transit`, `scenario:ew_transit_unrouted` |
 
 ## Multi-drone search and perception
@@ -87,12 +87,12 @@ Reference forms:
 
 | ID | Requirement | Verified by |
 |---|---|---|
-| SW-1 | A run is deterministic: the same seed reproduces it bit for bit. | `cpp:Simulation.SameSeedReplaysBitForBit` |
+| SW-1 | A run is deterministic: the same seed reproduces it bit for bit, also when seeds run side by side on a thread pool. | `cpp:Simulation.SameSeedReplaysBitForBit`, `cpp:Simulation.ThreadedSeedsMatchOneThreadExactly` |
 | SW-2 | Malformed configuration is rejected with an error, never undefined behavior. | `cpp:Config.*`, `cpp:Scenario.*`, `py:test_scenarios.py::test_simulator_rejects_unknown_scenario_keys`, `ci:fuzz` |
 | SW-3 | The filter's per-sample loop makes no heap allocation. | `ci:build-test` |
 | SW-4 | The code is free of memory errors and undefined behavior under test, and builds on Linux, macOS and Windows. | `ci:sanitizers`, `ci:matrix`, `ci:clang-tidy` |
 | SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `cpp:Simulation.StartsFromTheSharedDefaultCovariance`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_device_ignores_frames_with_insane_values`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
-| SW-6 | Runs export to MCAP for Foxglove with every telemetry column. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through` |
+| SW-6 | Runs export to MCAP for Foxglove with every telemetry column, and to a versioned binary log whose diff reports the first record and field where two runs part. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through`, `cpp:TelemetryLog.*` |
 | SW-7 | The stack closes the loop over ROS 2 topics, and the PX4 bridge builds against px4_msgs. | `ci:sil`, `ci:px4-bridge` |
 | SW-9 | Kestrel's PX4 bridge flies with PX4's SIH simulator: its estimate agrees with PX4's own through takeoff and hover, and PX4's EKF2 fuses its velocity as external vision without a navigation failure. | `ci:sitl` |
 | SW-8 | The live ground station records every operator action as a timed scenario item: an exported session replays bit for bit, rewinding replays the actions before the target, and a refused action changes nothing. The WebAssembly build is smoke-tested in Node. The session reports each vehicle's behavior tree with every node's last status, and the scenario's limits the station explains decisions against. Each aircraft preset flies its default survey at the stated cruise speed, keeping more than 10 m between airborne aircraft in the regression run. | `cpp:LiveSession.*`, `py:test_aircraft.py::test_each_aircraft_flies_its_survey_at_its_cruise_speed`, `ci:build-test` |
