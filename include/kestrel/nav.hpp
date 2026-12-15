@@ -71,6 +71,8 @@ Vec3 magneticFieldNed();
 MatN defaultStartCov();
 
 Measurement gpsMeasurement(const Vec3& position, Scalar sigma_h, Scalar sigma_v);
+// A receiver solution with its full covariance (from the satellite geometry).
+Measurement gpsMeasurement(const Vec3& position, const Mat3& cov);
 Measurement baroMeasurement(Scalar altitude, Scalar sigma);
 Measurement magMeasurement(Scalar yaw, Scalar sigma);
 Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps);

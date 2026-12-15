@@ -81,6 +81,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | GPS-denied navigation | Visual-odometry velocity with estimated bias and scale factor; rotor-drag aiding, which makes air-relative velocity and wind observable from the accelerometer. |
 | Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
 | Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU detector; slow-spoofing CUSUM test against a GPS-free reference filter. |
+| GNSS and RAIM | Optional pseudorange-level GNSS (`gnss_pseudorange = 1`): the receiver solves position and clock by least squares from 8 satellites and fuses the fix with its geometry covariance. RAIM tests the residuals (chi-square, 1 false alarm in 10⁵ epochs), excludes a faulty satellite and keeps it out until it agrees with the others for 10 s, and reports a horizontal protection level. |
 | Terrain-aided navigation | When GPS is unavailable, a particle filter matches laser-altimeter terrain heights against a map to find the vehicle; once it has, each laser height is fused straight into the navigation filter against the terrain plane under the estimate (tightly coupled, so no information is counted twice). |
 | Map-matching navigation | A nadir camera image correlated against a reference orthophoto (procedural, or a ground-station atlas site's real NAIP aerial photo, with its own registration error) over the filter's 3-sigma area; textureless, weak or ambiguous matches are refused; accepted matches are independent position fixes. |
 | Ship operations | Launch from and recovery to a ship's moving, heaving, rolling deck: the ship broadcasts its deck state, an autoregressive model predicts deck motion, the vehicle descends only into a predicted quiet spell and waves off if the deck moves more than predicted, and ship-relative beacons fix its position near the deck without GPS. |
@@ -221,6 +222,8 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.4 m |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 28 s; RMSE 3.9 m, worst 12 m |
 | `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 8.8 m and up to 44 m: the attack is real |
+| `gnss_raim` | One satellite's range drifts at 0.5 m/s for 300 s | `completed` | RAIM excludes it about 15 s in; worst error 5.1 m, RMSE 0.7 m over 20 seeds |
+| `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 18 m, ensemble NEES inside its bounds 30 % of the time |
 | `imu_fault` | Yaw gyro freezes mid-survey | `emergency_land` | Detected in 0.5 s; lands in place with the filter still consistent |
 | `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 2.0 m |
 | `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
@@ -629,7 +632,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 
 ## Requirements and traceability
 
-[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 52 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 55 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
 
 | ID | Requirement | Verified by |
 | --- | --- | --- |
@@ -671,6 +674,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── avoidance.hpp           # Reciprocal velocity obstacles
 │   ├── bt.hpp                  # Behavior-tree engine
 │   ├── config.hpp              # key = value scenario parser
+│   ├── gnss.hpp                # Pseudorange GNSS: satellites, least squares, RAIM
 │   ├── integrity.hpp           # Sensor health, stuck detector, spoofing CUSUM
 │   ├── live.hpp                # LiveSession: a run an operator can change, export and rewind
 │   ├── mapnav.hpp              # Ground texture or atlas photo, camera image, map matching
@@ -809,6 +813,8 @@ expect_anees_in_bounds_min = 0.85
 | `gps_outages`, `vo_outages`, `link_losses` | none | Time windows such as `40-280, 400-420` |
 | `gps_glitches`, `gps_glitch_offset` | none, 80 m | Windows in which GPS reports a position offset north |
 | `gps_spoofs`, `gps_spoof_rate` | none, 0.5 m/s | Windows in which GPS walks east |
+| `gnss_pseudorange`, `gnss_satellites`, `gnss_range_sigma`, `raim` | 0, 8, 1 m, 1 | Pseudorange-level GNSS with RAIM instead of a noisy position |
+| `sat_fault_prn`, `sat_faults`, `sat_fault_bias`, `sat_fault_rate` | 0 (none), none, 0 m, 0 m/s | A satellite whose range is wrong in the given windows: a step plus a ramp |
 | `gyro_stuck`, `gyro_stuck_axis` | none, 2 | A gyro axis freezes at its last reading |
 | `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
@@ -843,7 +849,8 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 test flies PX4's SIH simulator (no Gazebo, no camera) through takeoff, hover and landing; Kestrel's estimate is fed to EKF2 as external-vision velocity, not used to fly a GPS-denied mission.
 - **The invariant EKF is the imperfect kind.** With IMU biases in the state, the bias columns of its transition still depend on the estimate, so its guarantees hold for the attitude, velocity and position block only. On the two hardest scenarios its consistency and accuracy match the ESKF's (20 seeds: ANEES 3.11 and 2.77 against the ESKF's 3.11 and 2.80). The scenarios are not where an ESKF goes inconsistent; long hovers with poor yaw would show the difference more.
 - **Terrain tracking is local.** After the particle filter's one hand-off fix, laser heights are fused against the terrain plane under the estimate. That is only right while the position uncertainty is small next to the hills' wavelength (90–420 m here). Past 20 m (1σ), or after five heights in a row fail their gate, the filter goes back to the particle filter to find the vehicle again. The map is the simulator's own terrain, so there is no map error. Over 20 seeds the ensemble NEES is inside its bounds 95 % of the time (87 % with the old inflated fixes), RMSE fell from 4.5 to 3.2 m and the worst error from 41 to 31 m.
-- **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
+- **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS. RAIM does not help here: a spoofer that moves the whole solution keeps every range consistent with the others (a unit test shows it passing).
+- **The GNSS model is simple.** Satellites sit at fixed directions for the whole flight (the far-satellite approximation, so ranges are linear in position), with white range noise, no multipath correlation, no ionosphere and no satellite motion. RAIM is snapshot RAIM, one epoch at a time: a fault that grows slowly leaks into the fix until it is big enough to see (about 15 s for 0.5 m/s), which the protection level bounds but the filter's NEES shows. The fix is fused loosely (position, not pseudoranges), so the filter carries no clock states.
 - **VTOL models are kinematic.** The quad-plane and tail-sitter follow commanded attitudes with rate limits; there is no aerodynamic model of the transition, where real tail-sitters are hardest to fly. In wing flight the safety monitor's backup is a level loiter circle at the bank limit with a fixed 0.3 s roll lag; it ignores wind drift during the circle and assumes the zone geometry holds still for the whole turn.
 - **Perception** uses synthetic detections. The WebGL camera and thermal-style views illustrate the scenario. The detector draws misses, noise and false alarms from the simulation geometry.
 - **Swarm radio** uses probabilistic drop, range, optional latency and a message budget.

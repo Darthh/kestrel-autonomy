@@ -76,6 +76,17 @@ struct Scenario {
   std::vector<Window> gps_spoofs;    // GPS position walks east at gps_spoof_rate
   double gps_spoof_rate = 0.5;       // m/s
 
+  // GNSS at the pseudorange level (gnss_pseudorange = 1): the receiver solves position from
+  // gnss_satellites ranges with RAIM, instead of reporting a position with Gaussian noise.
+  bool gnss_pseudorange = false;
+  int gnss_satellites = 8;
+  double gnss_range_sigma = 1.0;     // m per pseudorange
+  bool raim = true;                  // receiver autonomous integrity monitoring (fault detection and exclusion)
+  int sat_fault_prn = 0;             // the faulty satellite, 0 = none
+  std::vector<Window> sat_faults;    // when its range is wrong
+  double sat_fault_bias = 0.0;       // m, a step at the start of each window
+  double sat_fault_rate = 0.0;       // m/s, a ramp from the start of each window
+
   // Sensor faults
   std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading
   int gyro_stuck_axis = 2;

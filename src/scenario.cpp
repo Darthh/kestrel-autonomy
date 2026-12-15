@@ -158,7 +158,9 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp",
+      "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
+      "sat_fault_rate"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -214,6 +216,15 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.gps_glitch_offset = c.number("gps_glitch_offset", s.gps_glitch_offset);
   s.gps_spoofs = parseWindows(c, "gps_spoofs");
   s.gps_spoof_rate = c.number("gps_spoof_rate", s.gps_spoof_rate);
+  s.gnss_pseudorange = c.number("gnss_pseudorange", 0.0) != 0.0;
+  s.gnss_satellites = integer(c, "gnss_satellites", s.gnss_satellites, 4, 16);
+  s.gnss_range_sigma = c.number("gnss_range_sigma", s.gnss_range_sigma);
+  require(s.gnss_range_sigma > 0.0 && s.gnss_range_sigma <= 20.0, "gnss_range_sigma must be in (0, 20] m");
+  s.raim = c.number("raim", 1.0) != 0.0;
+  s.sat_fault_prn = integer(c, "sat_fault_prn", s.sat_fault_prn, 0, s.gnss_satellites);
+  s.sat_faults = parseWindows(c, "sat_faults");
+  s.sat_fault_bias = c.number("sat_fault_bias", s.sat_fault_bias);
+  s.sat_fault_rate = c.number("sat_fault_rate", s.sat_fault_rate);
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
   s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
   s.baro_frozen = parseWindows(c, "baro_frozen");

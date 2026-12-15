@@ -37,6 +37,7 @@ Reference forms:
 | INT-2 | A sensor that keeps failing the gate is isolated, and is re-admitted once it is healthy. | `cpp:SensorHealth.*`, `scenario:baro_fault`, `scenario:mag_disturbance` |
 | INT-3 | A slow GPS spoof that passes the gate is detected, with no false alarm on honest GPS. | `cpp:SpoofMonitor.*`, `scenario:gps_spoof`, `scenario:gps_spoof_unmonitored` |
 | INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `cpp:AllFilters.AGyroFaultWideningSurvivesADelayedReplay`, `cpp:Simulation.AnImuFaultDuringTheClimbStillLandsInPlace`, `scenario:imu_fault` |
+| INT-5 | With pseudorange GNSS, RAIM excludes a satellite whose range drifts and keeps the fix accurate; ranges shifted consistently (spoofing the whole solution) pass it, and a fault with only five satellites is detected but refused. | `cpp:Gnss.*`, `scenario:gnss_raim`, `scenario:gnss_raim_off` |
 
 ## Mission and autonomy
 

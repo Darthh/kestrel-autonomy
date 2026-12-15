@@ -34,6 +34,7 @@ endif()
 add_library(kestrel
   src/bt.cpp
   src/config.cpp
+  src/gnss.cpp
   src/integrity.cpp
   src/live.cpp
   src/mapnav.cpp
@@ -100,6 +101,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_bt.cpp
     tests/test_config.cpp
     tests/test_integrity.cpp
+    tests/test_gnss.cpp
     tests/test_live.cpp
     tests/test_mapnav.cpp
     tests/test_nav.cpp
