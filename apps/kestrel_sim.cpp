@@ -6,6 +6,8 @@
 // writes each to <out>/<seed>/. Every seed matches its single-seed run bit for bit.
 //
 //   kestrel_sim scenarios/link_loss.cfg --seeds 1-20 --threads 8 --out runs/link_loss
+//
+// --log also writes telemetry.klog, a binary log of the run that kestrel_logdiff compares.
 
 #include <algorithm>
 #include <cmath>
@@ -31,7 +33,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -46,11 +48,16 @@ std::ofstream openOut(const fs::path& path) {
   return out;
 }
 
-// One run, written to out_dir as telemetry.csv, events.csv and summary.json.
-RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir) {
+// One run, written to out_dir as telemetry.csv, events.csv and summary.json (and telemetry.klog).
+RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir, bool write_log) {
   fs::create_directories(out_dir);
   std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
-  const RunResult result = runScenario(scenario, seed, &telemetry);
+  std::ofstream klog;
+  if (write_log) {
+    klog.open(out_dir / "telemetry.klog", std::ios::binary);
+    if (!klog) throw std::runtime_error("cannot write " + (out_dir / "telemetry.klog").string());
+  }
+  const RunResult result = runScenario(scenario, seed, &telemetry, write_log ? &klog : nullptr);
 
   std::ofstream events = openOut(out_dir / "events.csv");
   events << "t,kind,detail\n";
@@ -129,6 +136,7 @@ int main(int argc, char** argv) {
     bool seed_given = false;
     std::vector<std::string> overrides;
     std::vector<std::uint64_t> seeds;
+    bool write_log = false;
     unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
@@ -143,6 +151,8 @@ int main(int argc, char** argv) {
         seeds = parseSeeds(argv[++i]);
       } else if (arg == "--threads" && has_value) {
         threads = static_cast<unsigned>(std::stoul(argv[++i]));
+      } else if (arg == "--log") {
+        write_log = true;
       } else if (arg == "--out" && has_value) {
         out_dir = argv[++i];
       } else if (arg == "--set" && has_value) {
@@ -167,13 +177,13 @@ int main(int argc, char** argv) {
 
     validating = false;
     if (seeds.empty()) {
-      const RunResult result = writeRun(scenario, seed, out_dir);
+      const RunResult result = writeRun(scenario, seed, out_dir, write_log);
       std::cout << line(scenario, seed, result);
     } else {
       std::vector<std::string> lines(seeds.size());
       fs::create_directories(out_dir);  // once, so the threads only create their own folders
       parallelFor(seeds.size(), threads, [&](std::size_t i) {
-        lines[i] = line(scenario, seeds[i], writeRun(scenario, seeds[i], out_dir / std::to_string(seeds[i])));
+        lines[i] = line(scenario, seeds[i], writeRun(scenario, seeds[i], out_dir / std::to_string(seeds[i]), write_log));
       });
       for (const auto& l : lines) std::cout << l;
     }
