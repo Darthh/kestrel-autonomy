@@ -167,7 +167,7 @@ def _filter_comparison(out_root: Path, seeds: int) -> dict:
     """ESKF vs iterated ESKF vs UKF on the two hardest navigation scenarios, plus filter cost."""
     rows = []
     for scenario in ("gps_denied_survey", "gps_vo_loss"):
-        for kind in ("eskf", "ieskf", "ukf"):
+        for kind in ("eskf", "ieskf", "ukf", "iekf"):
             runs = runner.run_many([scenario], range(1, seeds + 1), out_root / "filters" / kind,
                                    overrides=(f"filter={kind}",))
             ms = [metrics.compute(r) for r in runs]

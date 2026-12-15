@@ -74,7 +74,7 @@ Result measure(const std::string& filter, const std::string& op, int reps, F&& b
 int main(int argc, char** argv) {
   const bool json = argc > 1 && std::strcmp(argv[1], "--json") == 0;
   std::vector<Result> results;
-  for (const char* kind : {"eskf", "ieskf", "ukf"}) {
+  for (const char* kind : {"eskf", "ieskf", "ukf", "iekf"}) {
     NavState x0;
     x0.p = Vec3(0, 0, -40);
     x0.v = Vec3(8, 2, 0);
