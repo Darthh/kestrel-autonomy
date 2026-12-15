@@ -1,6 +1,7 @@
 #include "kestrel/simulation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -8,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include "kestrel/integrity.hpp"
 #include "kestrel/mapnav.hpp"
@@ -93,7 +95,6 @@ void writeHeader(std::ostream& out) {
          "pxx,pyy,pzz,pxy,pxz,pyz,syaw,bvo_x,bvo_y,bvo_z,tbvo_x,tbvo_y,tbvo_z,"
          "gps,vo,link,battery,scale,tscale,wn,we,twn,twe,gps_used,spoof,tan_n,tan_e,tan_sigma,"
          "baro_ok,mag_ok,imu_ok,safety,wing,mode,behavior\n";
-  out << std::fixed << std::setprecision(4);
 }
 
 struct RowExtras {
@@ -104,28 +105,40 @@ struct RowExtras {
   double tan_sigma = std::numeric_limits<double>::quiet_NaN();
 };
 
-void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e,
-              const Mission& mission) {
-  const auto v3 = [&out](const Vec3& v) { out << v.x() << ',' << v.y() << ',' << v.z() << ','; };
+// The numeric telemetry columns, in header order (mode and behavior follow as text).
+constexpr int kRowValues = 48;
+bool isFlag(int column) { return (column >= 28 && column < 31) || column == 38 || column >= 43; }
+
+std::array<double, kRowValues> rowValues(double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e) {
   const NavState& x = filter.state();
   const MatN& P = filter.cov();
-  out << t << ',';
-  v3(truth.p);
-  v3(truth.v);
-  out << yawOf(truth.q.toRotationMatrix()) << ',';
-  v3(x.p);
-  v3(x.v);
-  out << yawOf(x.q.toRotationMatrix()) << ',';
-  out << P(0, 0) << ',' << P(1, 1) << ',' << P(2, 2) << ',' << P(0, 1) << ',' << P(0, 2) << ',' << P(1, 2) << ',';
-  out << nav::yawSigma(x, P) << ',';
-  v3(x.bvo);
-  v3(truth.bvo);
-  out << e.gps << ',' << e.vo << ',' << e.link << ',' << e.battery << ',';
-  out << x.scale << ',' << truth.vo_scale << ',' << x.wind.x() << ',' << x.wind.y() << ',' << truth.wind.x() << ','
-      << truth.wind.y() << ',';
-  out << e.gps_used << ',' << e.spoof << ',' << e.tan.x() << ',' << e.tan.y() << ',' << e.tan_sigma << ',';
-  out << e.baro_ok << ',' << e.mag_ok << ',' << e.imu_ok << ',' << e.safety << ',' << e.wing << ',';
-  out << toString(mission.guidance().mode) << ',' << mission.activePath() << '\n';
+  return {t, truth.p.x(), truth.p.y(), truth.p.z(), truth.v.x(), truth.v.y(), truth.v.z(), yawOf(truth.q.toRotationMatrix()),
+          x.p.x(), x.p.y(), x.p.z(), x.v.x(), x.v.y(), x.v.z(), yawOf(x.q.toRotationMatrix()),
+          P(0, 0), P(1, 1), P(2, 2), P(0, 1), P(0, 2), P(1, 2), nav::yawSigma(x, P),
+          x.bvo.x(), x.bvo.y(), x.bvo.z(), truth.bvo.x(), truth.bvo.y(), truth.bvo.z(),
+          double(e.gps), double(e.vo), double(e.link), e.battery,
+          x.scale, truth.vo_scale, x.wind.x(), x.wind.y(), truth.wind.x(), truth.wind.y(),
+          double(e.gps_used), e.spoof, e.tan.x(), e.tan.y(), e.tan_sigma,
+          double(e.baro_ok), double(e.mag_ok), double(e.imu_ok), double(e.safety), double(e.wing)};
+}
+
+// snprintf, not iostream: MSVC's stream formatting takes a process-wide locale lock per
+// number, which stalls the threads of a kestrel_sim --seeds batch. Same text either way.
+void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e,
+              const Mission& mission) {
+  const auto v = rowValues(t, truth, filter, e);
+  std::string line;
+  line.reserve(512);
+  char buf[48];
+  for (int i = 0; i < kRowValues; ++i) {
+    std::snprintf(buf, sizeof buf, isFlag(i) ? "%.0f," : "%.4f,", v[static_cast<std::size_t>(i)]);
+    line += buf;
+  }
+  line += toString(mission.guidance().mode);
+  line += ',';
+  line += mission.activePath();
+  line += '\n';
+  out.write(line.data(), static_cast<std::streamsize>(line.size()));
 }
 
 
