@@ -87,7 +87,7 @@ Reference forms:
 
 | ID | Requirement | Verified by |
 |---|---|---|
-| SW-1 | A run is deterministic: the same seed reproduces it bit for bit. | `cpp:Simulation.SameSeedReplaysBitForBit` |
+| SW-1 | A run is deterministic: the same seed reproduces it bit for bit, also when seeds run side by side on a thread pool. | `cpp:Simulation.SameSeedReplaysBitForBit`, `cpp:Simulation.ThreadedSeedsMatchOneThreadExactly` |
 | SW-2 | Malformed configuration is rejected with an error, never undefined behavior. | `cpp:Config.*`, `cpp:Scenario.*`, `py:test_scenarios.py::test_simulator_rejects_unknown_scenario_keys`, `ci:fuzz` |
 | SW-3 | The filter's per-sample loop makes no heap allocation. | `ci:build-test` |
 | SW-4 | The code is free of memory errors and undefined behavior under test, and builds on Linux, macOS and Windows. | `ci:sanitizers`, `ci:matrix`, `ci:clang-tidy` |

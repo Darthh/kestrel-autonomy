@@ -1,16 +1,25 @@
 // kestrel_sim: run one scenario and write telemetry.csv, events.csv and summary.json.
 //
 //   kestrel_sim scenarios/link_loss.cfg --seed 7 --out runs/link_loss/7 --set link_timeout=5
+//
+// Monte Carlo batch: --seeds runs every listed seed (1-20, or 1,4,9) on a thread pool and
+// writes each to <out>/<seed>/. Every seed matches its single-seed run bit for bit.
+//
+//   kestrel_sim scenarios/link_loss.cfg --seeds 1-20 --threads 8 --out runs/link_loss
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "kestrel/batch.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/json.hpp"
 #include "kestrel/scenario.hpp"
@@ -22,7 +31,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N] [--out DIR] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -37,6 +46,78 @@ std::ofstream openOut(const fs::path& path) {
   return out;
 }
 
+// One run, written to out_dir as telemetry.csv, events.csv and summary.json.
+RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir) {
+  fs::create_directories(out_dir);
+  std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
+  const RunResult result = runScenario(scenario, seed, &telemetry);
+
+  std::ofstream events = openOut(out_dir / "events.csv");
+  events << "t,kind,detail\n";
+  for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
+
+  std::ofstream summary = openOut(out_dir / "summary.json");
+  summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
+          << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
+          << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
+          << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
+          << ",\n  \"airframe\": " << jsonString(scenario.airframe) << ",\n  \"safety_overrides\": " << result.safety_overrides
+          << ",\n  \"no_fly_zones\": [";
+  for (std::size_t i = 0; i < scenario.no_fly_zones.size(); ++i) {
+    const Zone& z = scenario.no_fly_zones[i];
+    summary << (i ? ", " : "") << "[" << z.center.x() << ", " << z.center.y() << ", " << z.radius << ", " << z.active_from << ", ";
+    if (std::isfinite(z.active_until)) summary << z.active_until;
+    else summary << "null";
+    summary << "]";
+  }
+  summary << "],\n  \"sar_targets\": [";
+  for (std::size_t i = 0; i < result.sar_targets.size(); ++i) {
+    summary << (i ? ", " : "") << "[" << result.sar_targets[i].x() << ", " << result.sar_targets[i].y() << "]";
+  }
+  summary << "],\n  \"sar_tracks\": [";
+  for (std::size_t i = 0; i < result.sar_tracks.size(); ++i) {
+    const Track& tr = result.sar_tracks[i];
+    summary << (i ? ", " : "") << "[" << tr.x.x() << ", " << tr.x.y() << ", " << std::sqrt(tr.P.trace()) << ", "
+            << tr.confirmed_at << "]";
+  }
+  summary << "],\n  \"waypoints\": [";
+  for (std::size_t i = 0; i < result.waypoints.size(); ++i) {
+    summary << (i ? ", " : "") << "[" << result.waypoints[i].x() << ", " << result.waypoints[i].y() << "]";
+  }
+  summary << "]";
+  if (result.ship) {
+    const Touchdown& td = result.touchdown;
+    summary << ",\n  \"ship\": {\"touched_down\": " << (td.t >= 0.0 ? "true" : "false") << ", \"on_deck\": "
+            << (td.on_deck ? "true" : "false") << ", \"deck_offset\": " << td.deck_offset << ", \"rel_speed\": "
+            << td.rel_speed << ", \"tilt_deg\": " << td.tilt * 180.0 / 3.14159265358979323846
+            << ", \"wave_offs\": " << result.wave_offs << "}";
+  }
+  summary << "\n}\n";
+  return result;
+}
+
+std::string line(const Scenario& scenario, std::uint64_t seed, const RunResult& result) {
+  std::ostringstream out;
+  out << scenario.name << " seed=" << seed << " filter=" << result.filter << " outcome=" << result.outcome << " t=" << result.end_time
+      << "s\n";
+  return out.str();
+}
+
+// "1-20" or "1,4,9" (or a mix) -> the seeds in order.
+std::vector<std::uint64_t> parseSeeds(const std::string& spec) {
+  std::vector<std::uint64_t> seeds;
+  std::istringstream in(spec);
+  for (std::string item; std::getline(in, item, ',');) {
+    const auto dash = item.find('-');
+    const std::uint64_t a = std::stoull(item.substr(0, dash));
+    const std::uint64_t b = dash == std::string::npos ? a : std::stoull(item.substr(dash + 1));
+    if (b < a || b - a > 1000000) throw std::runtime_error("bad seed range '" + item + "'");
+    for (std::uint64_t k = a; k <= b; ++k) seeds.push_back(k);
+  }
+  if (seeds.empty()) throw std::runtime_error("--seeds needs at least one seed");
+  return seeds;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -47,6 +128,8 @@ int main(int argc, char** argv) {
     std::uint64_t seed = 0;
     bool seed_given = false;
     std::vector<std::string> overrides;
+    std::vector<std::uint64_t> seeds;
+    unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
       const bool has_value = i + 1 < argc;
@@ -56,6 +139,10 @@ int main(int argc, char** argv) {
       } else if (arg == "--seed" && has_value) {
         seed = std::stoull(argv[++i]);
         seed_given = true;
+      } else if (arg == "--seeds" && has_value) {
+        seeds = parseSeeds(argv[++i]);
+      } else if (arg == "--threads" && has_value) {
+        threads = static_cast<unsigned>(std::stoul(argv[++i]));
       } else if (arg == "--out" && has_value) {
         out_dir = argv[++i];
       } else if (arg == "--set" && has_value) {
@@ -79,54 +166,17 @@ int main(int argc, char** argv) {
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 
     validating = false;
-    fs::create_directories(out_dir);
-    std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
-    const RunResult result = runScenario(scenario, seed, &telemetry);
-
-    std::ofstream events = openOut(out_dir / "events.csv");
-    events << "t,kind,detail\n";
-    for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
-
-    std::ofstream summary = openOut(out_dir / "summary.json");
-    summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
-            << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
-            << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
-            << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
-            << ",\n  \"airframe\": " << jsonString(scenario.airframe) << ",\n  \"safety_overrides\": " << result.safety_overrides
-            << ",\n  \"no_fly_zones\": [";
-    for (std::size_t i = 0; i < scenario.no_fly_zones.size(); ++i) {
-      const Zone& z = scenario.no_fly_zones[i];
-      summary << (i ? ", " : "") << "[" << z.center.x() << ", " << z.center.y() << ", " << z.radius << ", " << z.active_from << ", ";
-      if (std::isfinite(z.active_until)) summary << z.active_until;
-      else summary << "null";
-      summary << "]";
+    if (seeds.empty()) {
+      const RunResult result = writeRun(scenario, seed, out_dir);
+      std::cout << line(scenario, seed, result);
+    } else {
+      std::vector<std::string> lines(seeds.size());
+      fs::create_directories(out_dir);  // once, so the threads only create their own folders
+      parallelFor(seeds.size(), threads, [&](std::size_t i) {
+        lines[i] = line(scenario, seeds[i], writeRun(scenario, seeds[i], out_dir / std::to_string(seeds[i])));
+      });
+      for (const auto& l : lines) std::cout << l;
     }
-    summary << "],\n  \"sar_targets\": [";
-    for (std::size_t i = 0; i < result.sar_targets.size(); ++i) {
-      summary << (i ? ", " : "") << "[" << result.sar_targets[i].x() << ", " << result.sar_targets[i].y() << "]";
-    }
-    summary << "],\n  \"sar_tracks\": [";
-    for (std::size_t i = 0; i < result.sar_tracks.size(); ++i) {
-      const Track& tr = result.sar_tracks[i];
-      summary << (i ? ", " : "") << "[" << tr.x.x() << ", " << tr.x.y() << ", " << std::sqrt(tr.P.trace()) << ", "
-              << tr.confirmed_at << "]";
-    }
-    summary << "],\n  \"waypoints\": [";
-    for (std::size_t i = 0; i < result.waypoints.size(); ++i) {
-      summary << (i ? ", " : "") << "[" << result.waypoints[i].x() << ", " << result.waypoints[i].y() << "]";
-    }
-    summary << "]";
-    if (result.ship) {
-      const Touchdown& td = result.touchdown;
-      summary << ",\n  \"ship\": {\"touched_down\": " << (td.t >= 0.0 ? "true" : "false") << ", \"on_deck\": "
-              << (td.on_deck ? "true" : "false") << ", \"deck_offset\": " << td.deck_offset << ", \"rel_speed\": "
-              << td.rel_speed << ", \"tilt_deg\": " << td.tilt * 180.0 / 3.14159265358979323846
-              << ", \"wave_offs\": " << result.wave_offs << "}";
-    }
-    summary << "\n}\n";
-
-    std::cout << scenario.name << " seed=" << seed << " filter=" << result.filter << " outcome=" << result.outcome << " t=" << result.end_time
-              << "s\n";
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "kestrel_sim: " << e.what() << "\n";
