@@ -50,7 +50,7 @@ struct Scenario {
   // Navigation
   SensorSpec sensors;                     // every field overridable by name
   WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust
-  std::string filter = "eskf";            // eskf | ieskf | ukf
+  std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out

@@ -77,7 +77,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 
 | Capability | Implementation |
 | --- | --- |
-| State estimation | 21-state error-state Kalman filter (position, velocity, attitude, IMU biases, VO bias and scale, wind), Eigen. Iterated ESKF and error-state UKF variants behind one interface. |
+| State estimation | 21-state error-state Kalman filter (position, velocity, attitude, IMU biases, VO bias and scale, wind), Eigen. Iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Visual-odometry velocity with estimated bias and scale factor; rotor-drag aiding, which makes air-relative velocity and wind observable from the accelerometer. |
 | Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
 | Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU detector; slow-spoofing CUSUM test against a GPS-free reference filter. |
@@ -125,7 +125,7 @@ flowchart LR
         Sensors["Sensor models<br/>IMU · GPS · baro · mag · VO"]
     end
     subgraph Autonomy["Autonomy (sees estimates only)"]
-        ESKF["Navigation filter<br/>ESKF · IESKF · UKF, 21 states"]
+        ESKF["Navigation filter<br/>ESKF · IESKF · UKF · IEKF, 21 states"]
         FDIR["Integrity monitors<br/>gates · isolation · spoof CUSUM"]
         BT["Behavior tree<br/>10 Hz"]
         Ctrl["Position and velocity controller<br/>50 Hz"]
@@ -146,7 +146,7 @@ flowchart LR
 | --- | --- | --- |
 | `Vehicle` | Truth state; acceleration follows the command through a 0.25 s lag; body tilts to produce it; yaw follows the track. | 200 Hz |
 | Sensor models | Noisy, biased IMU; GPS (σ 1.5 m horizontal); baro (σ 0.4 m); magnetometer yaw (σ 0.03 rad); VO body velocity (σ 0.1 m/s, Gauss-Markov bias, 2 % scale error, 80 ms latency); laser altimeter (σ 0.3 m). | 200 / 5 / 25 / 10 / 20 / 10 Hz |
-| `NavFilter` (`Eskf`, `Ukf`) | Strapdown propagation, gated and delayed updates, covariance. A GPS-free twin runs alongside as the spoofing reference. | 200 Hz predict |
+| `NavFilter` (`Eskf`, `Ukf`, `Iekf`) | Strapdown propagation, gated and delayed updates, covariance. A GPS-free twin runs alongside as the spoofing reference. | 200 Hz predict |
 | Integrity | `SensorHealth`, `StuckDetector`, `SpoofMonitor`, `TerrainNav` (particle filter). | per sensor |
 | `Mission` | Behavior tree, contingency checks, lawnmower waypoints, landing detection. | 10 Hz |
 | Controller | Position error to velocity setpoint to acceleration command, with limits. | 50 Hz |
@@ -174,7 +174,7 @@ The filter follows Solà, *Quaternion kinematics for the error-state Kalman filt
 | Rotor drag | `b_a,xy − k·(Rᵀ(v − w))_xy` | Horizontal specific force; makes wind and air-relative velocity observable |
 | Terrain fix | `p_xy` | Particle-filter mean, inflated 3× because it shares the filter's velocity |
 
-**One interface, three filters.** `Eskf` (with `iterations > 1` it becomes an iterated, Gauss-Newton update) and `Ukf` (sigma points in the 21-D error space, mapped onto the state with ⊞ so attitude never leaves SO(3)) share the `NavFilter` base, which owns gating and the delay buffer. Scenario files pick one with `filter = eskf | ieskf | ukf`, and the test suite holds the alternatives to the same expectations.
+**One interface, four filters.** `Eskf` (with `iterations > 1` it becomes an iterated, Gauss-Newton update), `Ukf` (sigma points in the 21-D error space, mapped onto the state with ⊞ so attitude never leaves SO(3)) and `Iekf` share the `NavFilter` base, which owns gating and the delay buffer. `Iekf` is a right-invariant EKF (Barrau and Bonnabel), in the "imperfect" form with IMU biases: attitude, velocity and position errors live on SE₂(3) in the world frame, where their transition depends on neither the IMU sample nor the estimate, so a poor estimate cannot invent information along unobservable directions. A unit test hovers it on GPS alone for 60 s and checks it gains no yaw information. It keeps its covariance in the ESKF layout, so every consumer reads it unchanged, and converts to invariant coordinates at the current estimate, which is lossless. Scenario files pick one with `filter = eskf | ieskf | ukf | iekf`, and the test suite holds the alternatives to the same expectations.
 
 **Delayed measurements.** The base class keeps the last 64 IMU steps (state, covariance, IMU sample, measurements applied). A measurement that is *d* steps old rewinds to that step, is applied there, and the filter replays forward. A unit test checks that a measurement applied 10 steps late gives the same state, to 1e-9, as applying it on time.
 
@@ -555,6 +555,7 @@ The filter was written for embedded use from the start: fixed-size Eigen matrice
   | ESKF | 0.46 µs | 0.46 µs | 0.54 µs | 9.4 µs |
   | Iterated ESKF | 0.51 µs | 0.65 µs | 0.57 µs | 9.9 µs |
   | UKF | 11.9 µs | 10.7 µs | 5.7 µs | 164 µs |
+  | Invariant EKF | 2.1 µs | 0.47 µs | 0.54 µs | 34 µs |
 
 - **Cross-compile.** CI builds the device firmware with `arm-none-eabi-g++` for a Cortex-M7 (`-mcpu=cortex-m7 -mfpu=fpv5-d16`), with `EIGEN_NO_MALLOC` so any hidden heap use fails at run time, and reports its size.
 - **Serial protocol and HIL.** [`firmware/`](firmware) defines COBS-framed messages with CRC-16 (IMU, GPS, baro, mag, VO in; estimates out). `kestrel_hil_feed` scripts a flight and writes the sensor stream plus the desktop filter's reference estimates. The HIL test pipes the stream through the device (the host build in CI, or a board over a serial port with `--port`) and requires its 900 estimates to match the desktop filter exactly. They do, to 0.0 m. A second test corrupts frames and checks the device drops them and recovers. A fuzzer feeds the device random bytes.
@@ -592,7 +593,7 @@ The [Monte Carlo tab](https://darthh.github.io/kestrel-autonomy/live/#monte-carl
 | Multi-drone search | Each drone's track, which drone finished each lane, and where one was lost. |
 | Every multi-drone scenario | Lanes done, drones completing, closest approach, worst navigation error, ranges fused and tracking custody, side by side, so feature-on and feature-off pairs show the feature's effect. |
 | Learned pilot | Hand-written rules, the learned policy and the shielded policy on the same held-out flights. |
-| Filter variants | ESKF, iterated ESKF and UKF on the two hardest scenarios (consistency, RMSE, worst error), plus the benchmark timings and allocation counts. |
+| Filter variants | ESKF, iterated ESKF, UKF and invariant EKF on the two hardest scenarios (consistency, RMSE, worst error), plus the benchmark timings and allocation counts. |
 | Sensitivity heatmap | Worst drift without GPS against outage length (60–240 s) and VO bias (0.05–0.35 m/s). |
 | Real flight data | The EuRoC replay results: datasheet and inflated IMU noise, synthetic and real stereo-VO velocity. |
 
@@ -602,8 +603,8 @@ Light and dark themes follow the system setting, with a toggle. The three series
 
 | Layer | What it checks | Where |
 | --- | --- | --- |
-| C++ unit tests (GoogleTest) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image; samples an atlas photo where the ground station draws it; on the Mission Bay photo refuses water and uniform ground, with no false fix), deck-motion prediction (predicted quiet spells are really quiet), plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, a refused action changes nothing. Reciprocal avoidance (head-on pair, six-way swap), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter and tasking, the battery's sag, self-heating and the charge a cold pack locks away, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone and a wing that turns away from the fence, toward the side that stays clear longer; CBBA convergence, outbidding, re-auction; repeated ranges to one anchor that no longer collapse the covariance; a relay that announces itself so no second drone flies out; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF and UKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay, also with seeds run side by side on a thread pool. The binary telemetry log round-trips and matches the CSV, and its diff finds a planted divergence at the right step and field. | [`tests/`](tests) |
-| Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF and UKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](tools/tests) |
+| C++ unit tests (GoogleTest) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image; samples an atlas photo where the ground station draws it; on the Mission Bay photo refuses water and uniform ground, with no false fix), deck-motion prediction (predicted quiet spells are really quiet), plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, a refused action changes nothing. Reciprocal avoidance (head-on pair, six-way swap), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter and tasking, the battery's sag, self-heating and the charge a cold pack locks away, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone and a wing that turns away from the fence, toward the side that stays clear longer; CBBA convergence, outbidding, re-auction; repeated ranges to one anchor that no longer collapse the covariance; a relay that announces itself so no second drone flies out; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF, UKF and IEKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, the invariant EKF's transition against finite differences and its yaw staying unobservable on GPS alone, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, closed-loop runs, and bit-for-bit replay, also with seeds run side by side on a thread pool. The binary telemetry log round-trips and matches the CSV, and its diff finds a planted divergence at the right step and field. | [`tests/`](tests) |
+| Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF, UKF and invariant EKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](tools/tests) |
 | Failure search (pytest) | Check margins agree with pass and fail; envelope templates; a search finds a planted failure and the scenario file it writes reproduces it. | [`tools/tests/test_falsify.py`](tools/tests/test_falsify.py) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](tools/tests/test_metrics.py) |
 | Real data, learning, HIL, export, traceability (pytest) | EuRoC replay accuracy and consistency, with synthetic and real stereo VO (skipped until the data is fetched), and the streaming ZIP reader; the Gymnasium environment passes Gymnasium's checks, its rewards add up to the episode score, and the shielded policy never comes down away from home; device estimates equal the desktop filter's, corrupted frames are dropped; MCAP topics, counts and NED-to-ENU; the requirements table resolves. | [`tools/tests/`](tools/tests) |
@@ -665,7 +666,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── mapnav.hpp              # Ground texture or atlas photo, camera image, map matching
 │   ├── mission.hpp             # Mission tree, contingency rules (or a learned policy), controller
 │   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
-│   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf
+│   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf, Iekf
 │   ├── perception.hpp          # SAR camera, geolocation, multi-target tracker
 │   ├── planner.hpp             # No-fly zones, jammer cost layer, A* with shortcutting
 │   ├── safety.hpp              # Runtime safety monitor (simplex)
@@ -802,7 +803,7 @@ expect_anees_in_bounds_min = 0.85
 | `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
 | `wind_speed`, `wind_from`, `wind_gust` | 4 m/s, 270°, 0.8 m/s | Mean wind and Gauss-Markov gusts |
-| `filter` | `eskf` | `eskf`, `ieskf` or `ukf` |
+| `filter` | `eskf` | `eskf`, `ieskf`, `ukf` or `iekf` |
 | `drag_aiding`, `spoof_monitor`, `terrain_nav` | 1, 1, 0 | Switch navigation features on or off |
 | `terrain_amplitude` | 0 m | Hilly terrain (0 = flat) |
 | Any `SensorSpec` field | see `sensors.hpp` | For example `vo_delay = 0.25` or `gps_sigma_h = 3` |
@@ -830,7 +831,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Real data is one sequence.** The 8× factor was chosen on `V1_02_medium` and should be checked on other EuRoC sequences. Position, height and heading aiding are made from motion capture; velocity can be real stereo VO, whose noise level (0.15 m/s) was also set on this sequence. The VO front end is frame to frame, with no keyframes, map or loop closure, so its drift over long flights is untested.
 - **Embedded and HIL.** The cross-compiled firmware uses double precision, which suits the M7's double-precision FPU; a single-precision build for smaller parts would need its own consistency checks. CI runs the device as a host program; it has not run on a physical board.
 - **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 test flies PX4's SIH simulator (no Gazebo, no camera) through takeoff, hover and landing; Kestrel's estimate is fed to EKF2 as external-vision velocity, not used to fly a GPS-denied mission.
-- **No invariant EKF.** The ESKF, iterated ESKF and UKF are compared; an invariant EKF, whose consistency does not depend on the linearisation point, is the obvious next variant.
+- **The invariant EKF is the imperfect kind.** With IMU biases in the state, the bias columns of its transition still depend on the estimate, so its guarantees hold for the attitude, velocity and position block only. On the two hardest scenarios its consistency and accuracy match the ESKF's (20 seeds: ANEES 3.11 and 2.77 against the ESKF's 3.11 and 2.80). The scenarios are not where an ESKF goes inconsistent; long hovers with poor yaw would show the difference more.
 - **Terrain fixes are not independent.** The terrain particle filter moves with the navigation filter's velocity, so its fixes are correlated with the filter. They are inflated 3×, and that scenario's consistency is held to a lower bar (75–85 % inside depending on seed count). A tightly coupled design would avoid this.
 - **Spoofing.** The CUSUM test catches a 0.5 m/s walk in 13–38 s. Slower walks take longer, and anything inside the GPS-free reference's own uncertainty can't be told apart from honest GPS.
 - **VTOL models are kinematic.** The quad-plane and tail-sitter follow commanded attitudes with rate limits; there is no aerodynamic model of the transition, where real tail-sitters are hardest to fly. In wing flight the safety monitor's backup is a level loiter circle at the bank limit with a fixed 0.3 s roll lag; it ignores wind drift during the circle and assumes the zone geometry holds still for the whole turn.

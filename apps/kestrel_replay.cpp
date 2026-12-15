@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
       else if (arg == "--imu-noise-scale" && has) noise_scale = std::stod(argv[++i]);
       else if (arg == "--vo" && has) vo_file = argv[++i];
       else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
-      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf|iekf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
     }
     if (!(noise_scale > 0.0)) throw std::runtime_error("--imu-noise-scale must be positive");
     if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);

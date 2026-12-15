@@ -92,12 +92,19 @@ void Eskf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
   nav::propagateCovariance(t, P_, nav::processNoise(dt, params_));
 }
 
-double Eskf::testNis(const Measurement& m) const {
-  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
-  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor));
-  const MeasMat S = H * P_ * H.transpose() + m.R;
+namespace {
+
+// NIS of a linearised update. It does not depend on the error coordinates, so the IEKF shares it.
+double linearNis(const Measurement& m, const NavState& x, const MatN& P, const FilterParams& params) {
+  const MeasJac H = nav::jacobian(m.sensor, x, params, m.anchor);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x, params, m.anchor));
+  const MeasMat S = H * P * H.transpose() + m.R;
   return r.dot(S.inverse() * r);
 }
+
+}  // namespace
+
+double Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
 
 bool Eskf::correct(const Measurement& m) {
   MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
@@ -206,6 +213,127 @@ bool Ukf::correct(const Measurement& m) {
   return true;
 }
 
+// ---------- invariant EKF ----------
+
+namespace nav {
+
+using namespace idx;
+
+// Invariant error xi vs ESKF error e at x: xi_th = R e_th, xi_v = e_v + v^x xi_th, xi_p = e_p + p^x xi_th.
+MatN fromInvariant(const NavState& x) {
+  MatN T = MatN::Identity();
+  T.block<3, 3>(TH, TH) = x.q.toRotationMatrix().transpose();
+  T.block<3, 3>(V, TH) = -skew(x.v);
+  T.block<3, 3>(P, TH) = -skew(x.p);
+  return T;
+}
+
+MatN toInvariant(const NavState& x) {
+  const Mat3 R = x.q.toRotationMatrix();
+  MatN T = MatN::Identity();
+  T.block<3, 3>(TH, TH) = R;
+  T.block<3, 3>(V, TH) = skew(x.v) * R;
+  T.block<3, 3>(P, TH) = skew(x.p) * R;
+  return T;
+}
+
+MatN invariantTransition(const NavState& x0, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
+  // Matches nav::propagate's discretisation: velocity and position use the start attitude, so a
+  // bias error tilts them only from the next step. A gyro-bias error rotates the attitude over the
+  // step (world frame, mid-step rotation), which the end-of-step v and p then carry.
+  const Mat3 R0 = x0.q.toRotationMatrix();
+  NavState mid = x0, x1 = x0;
+  propagate(mid, accel, gyro, 0.5 * dt, params);
+  propagate(x1, accel, gyro, dt, params);
+  const Mat3 Rbg = -mid.q.toRotationMatrix() * dt;
+  const Mat3 g = skew(gravityNed());
+  MatN Phi = MatN::Identity();
+  Phi.block<3, 3>(P, V) = Mat3::Identity() * dt;
+  Phi.block<3, 3>(V, TH) = g * dt;
+  Phi.block<3, 3>(P, TH) = 0.5 * g * dt * dt;
+  Phi.block<3, 3>(TH, BG) = Rbg;
+  Phi.block<3, 3>(V, BG) = skew(x1.v) * Rbg;
+  Phi.block<3, 3>(P, BG) = skew(x1.p) * Rbg;
+  Phi.block<3, 3>(V, BA) = -R0 * dt;
+  Phi.block<3, 3>(P, BA) = -0.5 * R0 * dt * dt;
+  Phi.block<3, 3>(BVO, BVO) = Mat3::Identity() * std::exp(-dt / params.vo_bias_tau);
+  return Phi;
+}
+
+namespace {
+
+Mat3 leftJacobian(const Vec3& phi) {
+  const double a = phi.norm();
+  const Mat3 K = skew(phi);
+  if (a < 1e-8) return Mat3::Identity() + 0.5 * K;
+  return Mat3::Identity() + (1.0 - std::cos(a)) / (a * a) * K + (a - std::sin(a)) / (a * a * a) * K * K;
+}
+
+}  // namespace
+
+NavState invariantRetract(const NavState& x, const VecN& xi) {
+  NavState out = boxPlus(x, xi);  // biases, VO terms and wind are additive
+  const Vec3 phi = xi.segment<3>(TH);
+  const Mat3 dR = expRot(phi);
+  const Mat3 J = leftJacobian(phi);
+  out.q = (expQuat(phi) * x.q).normalized();
+  out.v = dR * x.v + J * xi.segment<3>(V);
+  out.p = dR * x.p + J * xi.segment<3>(P);
+  return out;
+}
+
+}  // namespace nav
+
+namespace {
+
+using Rows9 = Eigen::Matrix<double, 9, kNavDim>;
+
+// P <- M P M' for an M that is the identity except in its p, v, theta rows (`top`) and a VO-bias
+// block of phi * I. Row updates only, like nav::applyTransitionRows: about 5x cheaper than dense.
+void sandwich(MatN& P, const Rows9& top, double phi) {
+  const auto rows = [&](MatN& A) {
+    const Rows9 r = top * A;
+    A.topRows<9>() = r;
+    A.middleRows<3>(idx::BVO) *= phi;
+  };
+  rows(P);
+  P.transposeInPlace();
+  rows(P);
+}
+
+}  // namespace
+
+void Iekf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
+  const Rows9 phi_rows = nav::invariantTransition(x_, accel, gyro, dt, params_).topRows<9>() * nav::toInvariant(x_);
+  nav::propagate(x_, accel, gyro, dt, params_);
+  // fromInvariant's p, v, theta rows only touch the p, v, theta columns.
+  const Rows9 top = nav::fromInvariant(x_).topLeftCorner<9, 9>() * phi_rows;
+  sandwich(P_, top, std::exp(-dt / params_.vo_bias_tau));
+  P_.diagonal() += nav::processNoise(dt, params_);
+}
+
+double Iekf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
+
+bool Iekf::correct(const Measurement& m) {
+  // Gain and gating are coordinate-free; only the correction and the covariance's re-expression differ.
+  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor));
+  const GainMat PHt = P_ * H.transpose();
+  const MeasMat S = H * PHt + m.R;
+  const MeasMat S_inv = S.inverse();
+  if (!accept(r.dot(S_inv * r), static_cast<int>(m.z.size()))) return false;
+  const GainMat K = PHt * S_inv;
+  P_ += K * S * K.transpose() - K * PHt.transpose() - PHt * K.transpose();
+  const Rows9 to_inv = nav::toInvariant(x_).topRows<9>();
+  VecN xi = K * r;
+  xi.head<9>() = to_inv * xi;
+  x_ = nav::invariantRetract(x_, xi);
+  // The same invariant error, expressed at the new estimate.
+  sandwich(P_, nav::fromInvariant(x_).topLeftCorner<9, 9>() * to_inv, 1.0);
+  P_ = 0.5 * (P_ + P_.transpose());
+  return true;
+}
+
 // ---------- factory ----------
 
 std::unique_ptr<NavFilter> makeFilter(const std::string& kind, FilterParams params, const NavState& x0,
@@ -219,7 +347,11 @@ std::unique_ptr<NavFilter> makeFilter(const std::string& kind, FilterParams para
     return std::make_unique<Eskf>(params, x0, P0);
   }
   if (kind == "ukf") return std::make_unique<Ukf>(params, x0, P0);
-  throw std::invalid_argument("unknown filter '" + kind + "' (expected eskf, ieskf or ukf)");
+  if (kind == "iekf") {
+    params.iterations = 1;
+    return std::make_unique<Iekf>(params, x0, P0);
+  }
+  throw std::invalid_argument("unknown filter '" + kind + "' (expected eskf, ieskf, ukf or iekf)");
 }
 
 }  // namespace kestrel

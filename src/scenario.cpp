@@ -330,7 +330,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.battery_critical < s.battery_reserve, "battery_critical must be below battery_reserve");
   require(s.link_timeout > 0.0, "link_timeout must be positive");
   require(s.nav_sigma_max > 0.0, "nav_sigma_max must be positive");
-  require(s.filter == "eskf" || s.filter == "ieskf" || s.filter == "ukf", "filter must be eskf, ieskf or ukf");
+  require(s.filter == "eskf" || s.filter == "ieskf" || s.filter == "ukf" || s.filter == "iekf",
+          "filter must be eskf, ieskf, ukf or iekf");
   require(s.gyro_stuck_axis >= 0 && s.gyro_stuck_axis <= 2, "gyro_stuck_axis must be 0, 1 or 2");
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
