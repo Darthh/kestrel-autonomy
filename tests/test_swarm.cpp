@@ -172,6 +172,49 @@ TEST(SwarmWorld, AnIdleMultirotorHoldsAsARelaySoTheFarDronesClaimsGetThrough) {
   EXPECT_THROW(Scenario::fromConfig(no_relay), std::runtime_error);  // needs comm_relay
 }
 
+TEST(SwarmWorld, ARelayAnnouncesItselfSoNoSecondDroneFliesOutForTheSameTeammate) {
+  // swarm_ddil_relay: agent 2 fails out of range at 250 s. One multirotor holds as its relay
+  // and gives it up 10 s later. Before relays announced that, a second drone with no lanes
+  // left flew out for agent 2 at about 320 s.
+  SwarmWorld world(Scenario::fromConfig(Config::load(std::string(KESTREL_SCENARIO_DIR) + "/swarm_ddil_relay.cfg")), 1);
+  while (world.step()) {
+  }
+  std::vector<SwarmEvent> relays;
+  for (const SwarmEvent& e : world.events()) {
+    if (e.kind == "relay") relays.push_back(e);
+  }
+  ASSERT_EQ(relays.size(), 1u);
+  EXPECT_NE(relays[0].detail.find("agent 2"), std::string::npos);
+}
+
+TEST(CooperativeLocalization, RepeatedRangesToOneAnchorDoNotCollapseTheCovariance) {
+  // Sixty ranges to one anchor whose estimate is 0.4 m off along the line of sight: an error
+  // every range repeats. Fused as independent, the drone's variance along the line collapses
+  // and that 0.4 m sits many sigma out; fused by covariance intersection it stays consistent.
+  auto fuse = [](bool intersect) {
+    Config c;
+    AgentSim agent(Scenario::fromConfig(c), 1);
+    const Vec3 truth = agent.truth().p;
+    const Vec3 anchor = truth + Vec3(100.0, 0.0, 0.0);
+    const Mat3 anchor_cov = Mat3::Identity() * 0.09;  // 0.3 m
+    const double sigma = 0.3;
+    for (int k = 0; k < 60; ++k) {
+      const double s = intersect ? intersectedRangeSigma(agent.navigation().state().p, agent.navigation().cov().block<3, 3>(0, 0),
+                                                         anchor + Vec3(0.4, 0.0, 0.0), anchor_cov, sigma)
+                                 : sigma;
+      if (s > 0.0) agent.fuseRange(anchor + Vec3(0.4, 0.0, 0.0), anchor_cov, 100.0, s);
+    }
+    const double var = agent.navigation().cov()(0, 0);  // along the line of sight (north)
+    const double err = agent.navigation().state().p.x() - truth.x();
+    return std::make_pair(var, sq(err) / var);
+  };
+  const auto naive = fuse(false), intersected = fuse(true);
+  EXPECT_LT(naive.first, 0.01);   // 60 "independent" ranges: about 0.18 / 60
+  EXPECT_GT(naive.second, 9.0);   // the shared 0.4 m error is beyond 3 sigma: overconfident
+  EXPECT_GE(intersected.first, 0.18 - 1e-6);  // never below one range: 0.3^2 + 0.3^2
+  EXPECT_LT(intersected.second, 9.0);
+}
+
 TEST(Cbba, ALateOrRelayedOldCopyOfClaimsDoesNotUndoNewerOnes) {
   CbbaAgent a(0, rows(3), 10.0, 4), b(1, rows(3), 10.0, 4);
   a.buildBundle(Vec2(0, 0), 0.0);

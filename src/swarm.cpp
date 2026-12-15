@@ -65,6 +65,18 @@ std::pair<Vec2, Vec2> entryExit(const Lane& lane, const Vec2& from) {
 
 }  // namespace
 
+double intersectedRangeSigma(const Vec3& own, const Mat3& own_cov, const Vec3& anchor, const Mat3& anchor_cov,
+                             double sigma) {
+  const Vec3 d = own - anchor;
+  const Vec3 u = d.norm() > 1e-6 ? Vec3(d.normalized()) : Vec3::UnitX();
+  const double along = u.dot(anchor_cov * u);
+  const double one = sq(sigma) + along;  // the variance one range gives along the line of sight
+  const double prior = u.dot(own_cov * u);
+  if (prior <= one * (1.0 + 1e-6)) return 0.0;
+  // A Kalman update with noise R takes the prior along u to prior * R / (prior + R); pick R so that is `one`.
+  return std::sqrt(one * prior / (prior - one) - along);
+}
+
 CbbaAgent::CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle)
     : id_(id), lanes_(std::move(lanes)), speed_(speed), max_bundle_(max_bundle), winner_(lanes_.size(), -1),
       bid_(lanes_.size(), 0.0), done_(lanes_.size(), 0) {}
@@ -236,6 +248,7 @@ struct SwarmWorld::Impl {
     relay_for.assign(un, -1);
     relay_arrived.assign(un, -1.0);
     relay_ended.assign(un * un, -1.0);
+    last_ended.assign(un, -1);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
     impact_at.assign(un, std::numeric_limits<double>::infinity());
     shot_down.assign(un, 0);
@@ -540,7 +553,8 @@ struct SwarmWorld::Impl {
   // and are at least twice as certain. Information flows only from GPS-aided estimates to
   // denied ones, so it never loops back (A helps B, then B "helps" A with A's own information),
   // which is what makes naive cooperative filters overconfident. The anchor's own uncertainty
-  // is folded into the range noise.
+  // is folded into the range noise, and repeated ranges to one anchor are fused by covariance
+  // intersection (intersectedRangeSigma), so its error is not counted once per second.
   void cooperate() {
     for (std::size_t i = 0; i < un; ++i) {
       if (!airborne(i) || agents[i]->status().gps_used) continue;
@@ -552,7 +566,9 @@ struct SwarmWorld::Impl {
         const NavFilter& fj = agents[j]->navigation();
         if (fj.cov().topLeftCorner<2, 2>().trace() >= 0.5 * fi.cov().topLeftCorner<2, 2>().trace()) continue;
         const double range = d + coop_rng.normal(s.coop_sigma);
-        if (agents[i]->fuseRange(fj.state().p, fj.cov().block<3, 3>(0, 0), range, s.coop_sigma)) ++fusions[i];
+        const Mat3 anchor_cov = fj.cov().block<3, 3>(0, 0);
+        const double sigma = intersectedRangeSigma(fi.state().p, fi.cov().block<3, 3>(0, 0), fj.state().p, anchor_cov, s.coop_sigma);
+        if (sigma > 0.0 && agents[i]->fuseRange(fj.state().p, anchor_cov, range, sigma)) ++fusions[i];
       }
     }
   }
@@ -582,6 +598,17 @@ struct SwarmWorld::Impl {
     return std::isfinite(gap) && (t - seen > kRelayAfter || gap > kRelayRelease * s.comm_range);
   }
 
+  // A teammate r has heard from in the last kLostAfter says it holds as a relay for i, or that
+  // it gave i up with a beacon at least as new as r's last one: going too would learn nothing.
+  bool announced(std::size_t r, std::size_t i, double seen) const {
+    for (std::size_t j = 0; j < un; ++j) {
+      const CbbaAgent::Message& m = relay_store[r][j];
+      if (j == r || m.from < 0 || t - m.stamp > kLostAfter) continue;
+      if (m.relaying == static_cast<int>(i) || (m.relay_ended == static_cast<int>(i) && seen <= m.ended_seen)) return true;
+    }
+    return false;
+  }
+
   // The silent teammate r should relay for, if r is the one to go: of the multirotors r still
   // hears (itself included), the one nearest the silent drone's last beacon, which has the
   // shortest detour and stays nearest as it flies out, so a second drone does not follow. It
@@ -596,7 +623,7 @@ struct SwarmWorld::Impl {
       // Nothing heard since its last relay for i stood down: going back would learn nothing new.
       const auto& [seen, last] = last_beacon[r * un + i];
       if (i == r || t - heard[r * un + i] <= kRelayAfter || t - seen <= kRelayAfter || seen <= relay_ended[r * un + i] ||
-          !relayPoint(r, i, hold)) {
+          announced(r, i, seen) || !relayPoint(r, i, hold)) {
         continue;
       }
       const Vec2 far = last.p;
@@ -627,6 +654,7 @@ struct SwarmWorld::Impl {
       if (was >= 0 && target != was) {
         events.push_back({t, static_cast<int>(r), "relay_end", "agent " + std::to_string(was)});
         relay_ended[r * un + static_cast<std::size_t>(was)] = last_beacon[r * un + static_cast<std::size_t>(was)].first;
+        last_ended[r] = was;
         replan(r);
       }
       if (target < 0) continue;
@@ -743,6 +771,9 @@ struct SwarmWorld::Impl {
       if (!running(i)) continue;
       CbbaAgent::Message msg = cbba[i].message();
       msg.stamp = t;
+      msg.relaying = relay_for[i];
+      msg.relay_ended = last_ended[i];
+      if (last_ended[i] >= 0) msg.ended_seen = relay_ended[i * un + static_cast<std::size_t>(last_ended[i])];
       if (spend(i, 0.0)) broadcastClaims(i, msg);
       if (!s.comm_relay) continue;
       for (std::size_t origin = 0; origin < un; ++origin) {
@@ -798,6 +829,7 @@ struct SwarmWorld::Impl {
   std::vector<int> relay_for;    // the silent teammate each drone is holding as a relay for, or -1
   std::vector<double> relay_arrived;  // when that relay reached its hold point, or -1
   std::vector<double> relay_ended;    // [relay * n + silent]: newest beacon heard when it last stood down
+  std::vector<int> last_ended;        // the teammate each drone last stood down from relaying for, or -1
   std::vector<double> fail_at;
   std::vector<double> impact_at;  // s, when an air-defense missile hits each vehicle
   std::vector<char> shot_down;
