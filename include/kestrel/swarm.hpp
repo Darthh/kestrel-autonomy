@@ -95,6 +95,7 @@ struct SwarmResult {
   int duplicate_lanes = 0;  // lanes flown to completion by more than one agent
   double end_time = 0.0;
   double min_separation = 0.0;  // m, closest two airborne vehicles came (truth)
+  double intruder_miss = 0.0;   // m, closest the intruder came to an airborne vehicle (truth); 0 without one
 };
 
 struct SwarmEvent {
