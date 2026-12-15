@@ -180,6 +180,7 @@ SafetyLimits limitsFrom(const Scenario& s) {
   limits.fence_radius = s.fence_radius;
   limits.fence_center = Vec2(s.home[0], s.home[1]);
   limits.zones = s.no_fly_zones;
+  limits.wing_lateral = s.wingLateral();
   return limits;
 }
 
@@ -407,8 +408,9 @@ bool AgentSim::State::step() {
       }
       if (avoiding_now != avoiding) events.push_back({t, avoiding_now ? "avoiding" : "avoidance_clear", ""});
       avoiding = avoiding_now;
-      // The safety monitor's braking backup assumes hover-capable flight, so it guards hover only.
-      if (s.safety_monitor && !mission.wingMode()) {
+      // The safety monitor brakes in hover and turns away in wing flight.
+      if (s.safety_monitor) {
+        safety.setWingMode(mission.wingMode());
         const bool near_ground = !mission.airborne() || mission.guidance().mode == GuidanceMode::Land;
         accel_cmd = safety.filter(accel_cmd, nav->state(), Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)),
                                   height_agl, near_ground, t);

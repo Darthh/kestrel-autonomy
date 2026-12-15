@@ -7,11 +7,12 @@
 namespace kestrel {
 
 std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, double sigma_h, double height_agl,
-                                     bool near_ground, double t) const {
-  // Backup-maneuver check: follow the command for `kCommit` seconds, then brake as hard as
-  // allowed until stopped. If every point of that path is safe, the command is allowed.
-  // This only intervenes at the last moment, so the behavior tree keeps authority.
-  constexpr double kCommit = 0.5, kStep = 0.1, kMaxBrakeTime = 20.0;
+                                     bool near_ground, double t, int turn, double* broke_at) const {
+  // Backup-maneuver check: follow the command for `kCommit` seconds, then fly the backup. In
+  // hover it brakes as hard as allowed until stopped; in wing flight it turns at the bank limit
+  // until it has flown a full loiter circle. If every point of that path is safe, the command
+  // is allowed. This only intervenes at the last moment, so the behavior tree keeps authority.
+  constexpr double kCommit = 0.5, kStep = 0.1, kMaxBrakeTime = 20.0, kMaxTurnTime = 60.0;
   const double three_sigma = 3.0 * sigma_h;
   // How far a point is past each limit (> 0 means in violation).
   const auto fence_excess = [&](const Vec3& q) {
@@ -28,29 +29,83 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
   constexpr double kTol = 1e-6;
   const double fence_allowed = std::max(0.0, fence_excess(nav.p)) + kTol;
   const double zone_allowed = std::max(0.0, zone_excess(nav.p, t)) + kTol;
+  // Wing flight: the speed changes only along the track, and the track turns at the lateral
+  // acceleration, which takes about kBankLag to roll from one bank to the other.
+  constexpr double kBankLag = 0.3;  // s
+  const double wl = limits_.wing_lateral;
+  const auto right_of_track = [](const Vec3& a, const Vec3& vel) {
+    const double sp = vel.head<2>().norm();
+    return sp > 0.2 ? (vel.x() * a.y() - vel.y() * a.x()) / sp : 0.0;
+  };
   Vec3 p = nav.p, v = nav.v;
-  const int steps = static_cast<int>(std::lround((kCommit + kMaxBrakeTime) / kStep));
+  double lat = std::clamp(right_of_track(accel, v), -wl, wl);  // m/s^2 to the right of the track
+  double turned = 0.0;  // rad of the loiter circle flown so far
+  const int steps = static_cast<int>(std::lround((kCommit + (turn == 0 ? kMaxBrakeTime : kMaxTurnTime)) / kStep));
   for (int k = 1; k <= steps; ++k) {
     const double tau = k * kStep;
-    Vec3 a = accel;
-    if (tau > kCommit) {
-      const double speed = v.head<2>().norm();
-      if (speed < 0.2 && std::abs(v.z()) < 0.2) break;  // stopped: the rest is hover
-      a.head<2>() = speed > 0.0 ? Vec2(-limits_.brake_accel * v.head<2>() / speed) : Vec2::Zero();
-      a.z() = -2.0 * v.z();
+    const bool commit = tau <= kCommit;
+    const double speed = v.head<2>().norm();
+    if (turn == 0) {
+      Vec3 a = accel;
+      if (!commit) {
+        if (speed < 0.2 && std::abs(v.z()) < 0.2) break;  // stopped: the rest is hover
+        a = Vec3::Zero();
+        if (speed > 0.0) a.head<2>() = -limits_.brake_accel * v.head<2>() / speed;
+        a.z() = -2.0 * v.z();
+      }
+      v += a * kStep;
+    } else {
+      if (!commit && (turned >= 2.0 * kPi || speed < 0.2)) break;  // round the circle: the rest repeats it
+      const Vec2 dir = speed > 0.2 ? Vec2(v.head<2>() / speed) : Vec2(1.0, 0.0);
+      const double target = commit ? std::clamp(right_of_track(accel, v), -wl, wl) : turn * wl;
+      lat += (target - lat) * std::min(1.0, kStep / kBankLag);
+      const double dpsi = std::clamp(lat / std::max(speed, 1.0) * kStep, -0.5, 0.5);
+      if (!commit) turned += turn * dpsi;
+      const double new_speed = commit ? std::max(0.0, speed + accel.head<2>().dot(dir) * kStep) : speed;
+      const double c = std::cos(dpsi), s = std::sin(dpsi);
+      v.head<2>() = new_speed * Vec2(c * dir.x() - s * dir.y(), s * dir.x() + c * dir.y());
+      v.z() += (commit ? accel.z() : -2.0 * v.z()) * kStep;
     }
-    v += a * kStep;
     p += v * kStep;
-    if (fence_excess(p) > fence_allowed) return "fence";
-    if (zone_excess(p, t + tau) > zone_allowed) return "no_fly_zone";
-    if (!near_ground && height_agl - (p.z() - nav.p.z()) < limits_.min_agl) return "terrain";
+    std::string why;
+    if (fence_excess(p) > fence_allowed) why = "fence";
+    else if (zone_excess(p, t + tau) > zone_allowed) why = "no_fly_zone";
+    else if (!near_ground && height_agl - (p.z() - nav.p.z()) < limits_.min_agl) why = "terrain";
+    if (!why.empty()) {
+      if (broke_at != nullptr) *broke_at = tau;
+      return why;
+    }
   }
   return "";
 }
 
 Vec3 SafetyMonitor::filter(const Vec3& accel_cmd, const NavState& nav, double sigma_h, double height_agl,
                            bool near_ground, double t) {
-  const std::string reason = violation(accel_cmd, nav, sigma_h, height_agl, near_ground, t);
+  // Level turn at the bank limit, +1 right, -1 left.
+  const auto turn_cmd = [&](int dir) {
+    const double speed = nav.v.head<2>().norm();
+    Vec3 a = Vec3::Zero();
+    if (speed > 0.2) a.head<2>() = dir * limits_.wing_lateral * Vec2(-nav.v.y(), nav.v.x()) / speed;
+    return a;
+  };
+  std::string reason;
+  if (!wing_) {
+    reason = violation(accel_cmd, nav, sigma_h, height_agl, near_ground, t, 0, nullptr);
+  } else {
+    // Safe if either loiter circle is; otherwise turn the way that, started now, stays clear
+    // longer, and keep turning that way until released.
+    const std::string right = violation(accel_cmd, nav, sigma_h, height_agl, near_ground, t, 1, nullptr);
+    const std::string left = right.empty() ? "" : violation(accel_cmd, nav, sigma_h, height_agl, near_ground, t, -1, nullptr);
+    if (!right.empty() && !left.empty()) {
+      if (!overriding_) {
+        double right_at = std::numeric_limits<double>::infinity(), left_at = right_at;
+        violation(turn_cmd(1), nav, sigma_h, height_agl, near_ground, t, 1, &right_at);
+        violation(turn_cmd(-1), nav, sigma_h, height_agl, near_ground, t, -1, &left_at);
+        turn_ = left_at > right_at ? -1 : 1;
+      }
+      reason = turn_ > 0 ? right : left;
+    }
+  }
   if (reason.empty()) {
     overriding_ = false;
     return accel_cmd;
@@ -63,11 +118,15 @@ Vec3 SafetyMonitor::filter(const Vec3& accel_cmd, const NavState& nav, double si
   last_override_ = t;
   overriding_ = true;
   reason_ = reason;
-  // Brake horizontally; hold altitude, or climb if the problem is the ground.
+  // Brake horizontally (in wing flight: turn away); hold altitude, or climb if the problem is the ground.
   Vec3 safe = Vec3::Zero();
-  safe.head<2>() = -2.0 * nav.v.head<2>();
-  const double n = safe.head<2>().norm();
-  if (n > limits_.brake_accel) safe.head<2>() *= limits_.brake_accel / n;
+  if (wing_) {
+    safe = turn_cmd(turn_);
+  } else {
+    safe.head<2>() = -2.0 * nav.v.head<2>();
+    const double n = safe.head<2>().norm();
+    if (n > limits_.brake_accel) safe.head<2>() *= limits_.brake_accel / n;
+  }
   safe.z() = reason == "terrain" ? -3.0 : std::clamp(-2.0 * nav.v.z(), -3.0, 3.0);
   return safe;
 }

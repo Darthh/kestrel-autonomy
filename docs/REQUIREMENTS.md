@@ -58,7 +58,7 @@ Reference forms:
 | ID | Requirement | Verified by |
 |---|---|---|
 | PLN-1 | Paths route around no-fly zones, including zones that appear mid-flight, and an unreachable goal is reported. | `cpp:Planner.*`, `scenario:no_fly_zone`, `scenario:no_fly_popup` |
-| SAF-1 | The runtime monitor checks rotor commands against restricted zones and terrain. Unexpected surface contact during flight ends the simulation as a crash. | `cpp:SafetyMonitor.*`, `cpp:Simulation.TerrainImpactEndsTheFlight`, `cpp:Simulation.RepeatedTerrainHoldsReturnBeforeTheBatteryRunsLow`, `scenario:nfz_unplanned` |
+| SAF-1 | The runtime monitor checks rotor commands against restricted zones and terrain. Unexpected surface contact during flight ends the simulation as a crash. | `cpp:SafetyMonitor.*`, `cpp:Simulation.TerrainImpactEndsTheFlight`, `cpp:Simulation.RepeatedTerrainHoldsReturnBeforeTheBatteryRunsLow`, `scenario:nfz_unplanned`, `scenario:nfz_unplanned_wing` |
 | EW-1 | Transit legs route around a known GPS jammer when the detour costs less than the jamming, and fly through it when it does not. | `cpp:Planner.GoesAroundAJammerOnlyWhenTheDetourIsWorthIt`, `scenario:ew_transit`, `scenario:ew_transit_unrouted` |
 
 ## Multi-drone search and perception
