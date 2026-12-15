@@ -25,7 +25,11 @@ namespace {
 
 constexpr double kControlRate = 50.0;      // Hz
 constexpr double kTickRate = 10.0;         // Hz, behavior tree and telemetry
-constexpr double kTerrainFixRate = 1.0;    // Hz, terrain-matching fixes into the filter
+constexpr double kTerrainHeightRate = 5.0;  // Hz, laser heights fused directly once the terrain lock is held
+// Past this horizontal 1-sigma the local terrain plane says too little about where the vehicle
+// is (it may sit on the wrong hill): fall back to the particle filter to find it again.
+constexpr double kTerrainTrackMaxSigma = 20.0;  // m
+constexpr int kTerrainTrackMaxRejects = 5;      // consecutive gated-out heights that mean the lock is lost
 constexpr std::uint64_t kTerrainSeed = 7;  // the map is the same in every run
 constexpr int kTerrainParticles = 400;
 constexpr double kCameraRate = 5.0;        // Hz
@@ -226,7 +230,7 @@ struct AgentSim::State {
     vo_every = every(spec.imu_rate, spec.vo_rate);
     drag_every = every(spec.imu_rate, spec.drag_rate);
     range_every = every(spec.imu_rate, spec.range_rate);
-    fix_every = every(spec.imu_rate, kTerrainFixRate);
+    terrain_every = every(spec.imu_rate, kTerrainHeightRate);
     map_every = every(spec.imu_rate, kMapFixRate);
     control_every = every(spec.imu_rate, kControlRate);
     tick_every = every(spec.imu_rate, kTickRate);
@@ -291,6 +295,8 @@ struct AgentSim::State {
   MapCameraSpec map_cam;
   SensorHealth map_health;
   long map_every = 1;
+  bool terrain_tracking = false;  // laser heights go straight into the filter
+  int terrain_rejects = 0;
   bool map_active = false;
   bool map_matching = true;  // the last match was accepted
   std::unique_ptr<Ship> ship;
@@ -300,7 +306,7 @@ struct AgentSim::State {
   double last_touchdown = -1.0;
 
   double dt = 0.005;
-  long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, fix_every = 1;
+  long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, terrain_every = 1;
   long control_every = 1, tick_every = 1, steps = 0;
   int vo_delay_steps = 0;
 
@@ -568,28 +574,56 @@ bool AgentSim::State::step() {
     }
     if (s.terrain_nav && n % range_every == 0 && height_agl > kTerrainMinHeight) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
-      if (!gps_usable && !tan.active()) {
+      const auto reacquire = [&](const char* why) {
+        terrain_tracking = false;
+        tan.start(nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>());
+        events.push_back({tn, "terrain_track_lost", why});
+      };
+      if (!gps_usable && !tan.active() && !terrain_tracking) {
         tan.start(nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>());
         events.push_back({tn, "terrain_nav_started", ""});
-      } else if (gps_usable && tan.active()) {
+      } else if (gps_usable && (tan.active() || terrain_tracking)) {
         tan.stop();
+        terrain_tracking = false;
         events.push_back({tn, "terrain_nav_stopped", ""});
       }
+      const double period = static_cast<double>(range_every) * dt;
+      const Vec2 displacement = nav->state().v.head<2>() * period;
+      // A single height reading fits a whole contour line; only a moving vehicle sees a
+      // terrain profile that pins down where it is.
+      const bool moving = displacement.norm() > kTerrainMinSpeed * period;
       if (tan.active()) {
-        const double period = static_cast<double>(range_every) * dt;
-        const Vec2 displacement = nav->state().v.head<2>() * period;
-        // Particle spread grows with distance flown (velocity error), not with time, so a
-        // hovering vehicle does not smear its particles along a terrain contour.
+        // Acquisition. Particle spread grows with distance flown (velocity error), not with time,
+        // so a hovering vehicle does not smear its particles along a terrain contour.
         tan.predict(displacement, 0.05 + 0.3 * displacement.norm());
-        // A single height reading fits a whole contour line; only a moving vehicle sees a
-        // terrain profile that pins down where it is.
-        if (displacement.norm() > kTerrainMinSpeed * period) {
+        if (moving) {
           const double terrain_height = -nav->state().p.z() - vehicle.laserRange();
           tan.update(terrain_height, std::sqrt(sq(spec.range_sigma) + nav->cov()(2, 2) + 0.25));
-          // The particle filter moves with the navigation filter's velocity, so its fix is not
-          // independent of the filter: inflate it rather than trust it at face value.
-          if (n % fix_every == 0 && tan.converged()) {
+          if (tan.converged()) {
+            // Hand over with one fix. The particles moved with the filter's velocity, so it is not
+            // independent of the filter: inflate it. From here on the laser feeds the filter directly.
             nav->update(positionFixMeasurement(tan.mean(), 3.0 * tan.covariance() + Mat2::Identity() * 4.0));
+            tan.stop();
+            terrain_tracking = true;
+            terrain_rejects = 0;
+            events.push_back({tn, "terrain_tracking", ""});
+          }
+        }
+      } else if (terrain_tracking && moving && n % terrain_every == 0) {
+        // Tracking: the measured height against the terrain plane over the estimate's 1-sigma
+        // area. Each reading enters the filter once, so nothing is double counted.
+        const double sigma_h = std::sqrt(0.5 * nav->cov().topLeftCorner<2, 2>().trace());
+        if (sigma_h > kTerrainTrackMaxSigma) {
+          reacquire("horizontal uncertainty too large for the local terrain slope");
+        } else {
+          const Vec3& p = nav->state().p;
+          const TerrainPlane plane = terrain.planeAt(p.x(), p.y(), std::max(2.0, sigma_h));
+          const Measurement m = terrainHeightMeasurement(vehicle.laserRange(), std::hypot(spec.range_sigma, plane.misfit),
+                                                         plane.c, plane.dn, plane.de);
+          if (nav->update(m)) {
+            terrain_rejects = 0;
+          } else if (++terrain_rejects >= kTerrainTrackMaxRejects) {
+            reacquire("terrain heights no longer fit the map");
           }
         }
       }

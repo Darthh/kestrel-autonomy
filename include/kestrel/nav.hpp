@@ -44,7 +44,7 @@ struct FilterParams {
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
 };
 
-enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3 };
+enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight };
 const char* toString(Sensor sensor);
 
 // Measurement vectors are at most 3-D. Fixed maximum sizes keep them off the heap.
@@ -59,7 +59,8 @@ struct Measurement {
   MeasVec z;
   MeasMat R;
   int delay_steps = 0;  // how many IMU steps ago it was taken; 0 = now
-  Vec3 anchor = Vec3::Zero();  // Range: the point ranged to (a neighbour's estimated position)
+  Vec3 anchor = Vec3::Zero();  // Range: the point ranged to (a neighbour's estimated position);
+                               // TerrainHeight: the local terrain plane (c, dh/dn, dh/de)
 };
 
 // Earth's field direction in NED (unit vector), at a mid-latitude 60 degree inclination.
@@ -82,6 +83,9 @@ Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, double 
 // The 3-axis magnetometer's unit field vector in the body frame. Unlike a yaw angle it is
 // defined at any attitude, including a tail-sitter's nose-up hover.
 Measurement mag3Measurement(const Vec3& field_body, double sigma);
+// Laser height above the ground, against the terrain plane height = c + dn * north + de * east
+// fitted around the estimate (the map is linearised by the caller, so this model needs no map).
+Measurement terrainHeightMeasurement(double height_agl, double sigma, double c, double dn, double de);
 
 // The non-identity blocks of the error-state transition F (Sola 2017, eq. 269).
 struct Transition {
