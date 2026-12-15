@@ -73,6 +73,16 @@ class CbbaAgent {
   std::vector<double> newest_;  // newest stamp heard from each agent
 };
 
+// Cooperative ranging without double counting. Ranging to the same anchor every second
+// repeats the same anchor error, so the ranges are not independent. Covariance intersection
+// fuses information whose correlation is unknown, and repeating the same information leaves
+// the estimate where one copy put it. Applied along the line of sight: the range noise to fuse
+// with (to pass to AgentSim::fuseRange, which adds the anchor's own error) so that the
+// drone's variance along the line of sight lands on one range's own variance (range noise
+// plus the anchor's error), never below it. 0 when it is already there: nothing to fuse.
+double intersectedRangeSigma(const Vec3& own, const Mat3& own_cov, const Vec3& anchor, const Mat3& anchor_cov,
+                             double sigma);
+
 struct SwarmResult {
   int lanes = 0;
   int lanes_done = 0;
