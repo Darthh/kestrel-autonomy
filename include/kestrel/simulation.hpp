@@ -42,7 +42,8 @@ struct AgentStatus {
 // drives one; the swarm runner drives several in lockstep and assigns their tasks.
 class AgentSim {
  public:
-  AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr);
+  // telemetry: 10 Hz CSV; log: the same rows as a binary log (telemetry_log.hpp).
+  AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr, std::ostream* log = nullptr);
   ~AgentSim();
   AgentSim(const AgentSim&) = delete;
   AgentSim& operator=(const AgentSim&) = delete;
@@ -78,7 +79,9 @@ class AgentSim {
 // Closed-loop run: truth vehicle -> sensors (with faults and attacks) -> navigation filter
 // (+ integrity monitors, terrain matching) -> behavior tree -> controller -> truth vehicle.
 // The autonomy only ever sees the filter's estimate. Writes 10 Hz telemetry as CSV when
-// `telemetry` is not null. Same scenario and seed, same run.
-RunResult runScenario(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr);
+// `telemetry` is not null, and a binary log (telemetry_log.hpp) when `log` is not null. Same
+// scenario and seed, same run.
+RunResult runScenario(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr,
+                      std::ostream* log = nullptr);
 
 }  // namespace kestrel

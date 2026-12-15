@@ -16,6 +16,7 @@
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
+#include "kestrel/telemetry_log.hpp"
 #include "kestrel/terrain.hpp"
 #include "kestrel/vehicle.hpp"
 
@@ -90,11 +91,27 @@ FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind) {
   return p;
 }
 
+// The numeric telemetry columns; the CSV adds mode and behavior as text.
+constexpr int kRowValues = 48;
+constexpr const char* kColumns[kRowValues] = {
+    "t", "px", "py", "pz", "vx", "vy", "vz", "yaw", "ex", "ey", "ez", "evx", "evy", "evz", "eyaw",
+    "pxx", "pyy", "pzz", "pxy", "pxz", "pyz", "syaw", "bvo_x", "bvo_y", "bvo_z", "tbvo_x", "tbvo_y", "tbvo_z",
+    "gps", "vo", "link", "battery", "scale", "tscale", "wn", "we", "twn", "twe", "gps_used", "spoof", "tan_n", "tan_e", "tan_sigma",
+    "baro_ok", "mag_ok", "imu_ok", "safety", "wing"};
+bool isFlag(int column) { return (column >= 28 && column < 31) || column == 38 || column >= 43; }
+
 void writeHeader(std::ostream& out) {
-  out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,"
-         "pxx,pyy,pzz,pxy,pxz,pyz,syaw,bvo_x,bvo_y,bvo_z,tbvo_x,tbvo_y,tbvo_z,"
-         "gps,vo,link,battery,scale,tscale,wn,we,twn,twe,gps_used,spoof,tan_n,tan_e,tan_sigma,"
-         "baro_ok,mag_ok,imu_ok,safety,wing,mode,behavior\n";
+  std::string header;
+  for (const char* c : kColumns) header += std::string(c) + ',';
+  out << header << "mode,behavior\n";
+}
+
+// The binary log's columns: the CSV's numeric ones, then the filter's whole covariance diagonal
+// in error-state order (position, velocity, attitude, accel and gyro bias, VO bias, scale, wind).
+std::vector<std::string> logColumns() {
+  std::vector<std::string> columns(std::begin(kColumns), std::end(kColumns));
+  for (int i = 0; i < kNavDim; ++i) columns.push_back("P" + std::to_string(i));
+  return columns;
 }
 
 struct RowExtras {
@@ -104,10 +121,6 @@ struct RowExtras {
   Vec2 tan = Vec2::Constant(std::numeric_limits<double>::quiet_NaN());
   double tan_sigma = std::numeric_limits<double>::quiet_NaN();
 };
-
-// The numeric telemetry columns, in header order (mode and behavior follow as text).
-constexpr int kRowValues = 48;
-bool isFlag(int column) { return (column >= 28 && column < 31) || column == 38 || column >= 43; }
 
 std::array<double, kRowValues> rowValues(double t, const TruthState& truth, const NavFilter& filter, const RowExtras& e) {
   const NavState& x = filter.state();
@@ -250,6 +263,24 @@ struct AgentSim::State {
   Mission mission;
   SafetyMonitor safety;
   std::ostream* csv;
+  std::ostream* klog = nullptr;  // binary telemetry log
+  std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
+
+  void logRecord(double t) {
+    LogRecord r;
+    r.step = static_cast<std::uint32_t>(k);
+    const auto v = rowValues(t, vehicle.truth(), *nav, row);
+    r.values.assign(v.begin(), v.end());
+    for (int i = 0; i < kNavDim; ++i) r.values.push_back(nav->cov()(i, i));
+    r.mode = toString(mission.guidance().mode);
+    r.behavior = mission.activePath();
+    const auto& said = mission.events();
+    r.events.assign(said.begin() + static_cast<std::ptrdiff_t>(logged_mission), said.end());
+    r.events.insert(r.events.end(), events.begin() + static_cast<std::ptrdiff_t>(logged_sensor), events.end());
+    logged_mission = said.size();
+    logged_sensor = events.size();
+    writeLogRecord(*klog, r);
+  }
   std::unique_ptr<SarCamera> camera;
   TargetTracker tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
@@ -348,6 +379,7 @@ bool AgentSim::State::step() {
       mission.tick(in);
       vehicle.setWingMode(mission.wingMode());
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
+      if (klog != nullptr) logRecord(t);
       if (mission.finished()) {
         over = true;
         return false;
@@ -612,8 +644,11 @@ bool AgentSim::State::step() {
   return true;
 }
 
-AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
-    : st_(std::make_unique<State>(scenario, seed, telemetry)) {}
+AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::ostream* log)
+    : st_(std::make_unique<State>(scenario, seed, telemetry)) {
+  st_->klog = log;
+  if (log != nullptr) writeLogHeader(*log, logColumns());
+}
 AgentSim::~AgentSim() = default;
 
 bool AgentSim::step() { return st_->step(); }
@@ -686,8 +721,8 @@ RunResult AgentSim::result() const {
   return result;
 }
 
-RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv) {
-  AgentSim agent(s, seed, csv);
+RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log) {
+  AgentSim agent(s, seed, csv, log);
   while (agent.step()) {
   }
   return agent.result();
