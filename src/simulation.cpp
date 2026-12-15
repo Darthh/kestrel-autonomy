@@ -197,6 +197,8 @@ struct AgentSim::State {
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
+    vehicle.setBattery({scenario.battery_start, scenario.battery_drain_hover, scenario.battery_drain_speed2,
+                        scenario.battery_drain_wing, scenario.ambient_temp});
     // Drag-limited top speed, a quarter above cruise: rotorcraft from cruise_speed, wings from wing_speed.
     vehicle.setMaxSpeed(std::max(25.0, 1.25 * (scenario.airframe == "multirotor" ? scenario.cruise_speed : scenario.wing_speed)));
     vehicle.setWingLimits(scenario.wingLateral(), scenario.wing_accel);
@@ -232,7 +234,7 @@ struct AgentSim::State {
     tick_every = every(spec.imu_rate, kTickRate);
     steps = std::lround(s.duration / dt);
     vo_delay_steps = static_cast<int>(std::lround(spec.vo_delay / dt));
-    battery = s.battery_start;
+    battery = vehicle.battery().usable();
     camera_every = every(spec.imu_rate, kCameraRate);
     if (s.sar_targets > 0) {
       CameraSpec cam;
@@ -462,15 +464,7 @@ bool AgentSim::State::step() {
       mag_health.clear();
     }
     if (failed_gyro_axis >= 0) imu.gyro(failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
-    if (!vehicle.onGround()) {
-      // Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
-      const double wing = s.battery_drain_wing >= 0.0 ? s.battery_drain_wing
-                                                      : 0.35 * s.battery_drain_hover + 0.00005 * vehicle.truth().v.squaredNorm();
-      const double drain = vehicle.wingMode() ? wing
-                                              : s.battery_drain_hover + s.battery_drain_speed2 * vehicle.truth().v.squaredNorm();
-      const double effort = std::pow(1.0 + s.payload_fraction, vehicle.wingMode() ? 1.0 : 1.5);
-      battery = std::max(0.0, battery - drain * dt * effort);
-    }
+    battery = vehicle.battery().usable();
     nav->predict(imu.accel, imu.gyro, dt);
     if (reference) reference->predict(imu.accel, imu.gyro, dt);
     accel_sum += imu.accel;
