@@ -158,7 +158,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
@@ -304,6 +304,11 @@ Scenario Scenario::fromConfig(const Config& c) {
     s.target_drift = {v[0], v[1]};
   }
   s.contingency = c.text("contingency", s.contingency);
+  if (c.has("intruder")) {
+    s.intruder = c.numbers("intruder");
+    require(s.intruder.size() == 6 && s.intruder[2] > 0.0 && std::hypot(s.intruder[3], s.intruder[4]) <= 100.0 && s.intruder[5] >= 0.0,
+            "intruder needs north east altitude v_north v_east start: altitude above 0, speed up to 100 m/s, start from 0 s");
+  }
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
   {
     std::istringstream items(c.text("agent_failures", ""));
