@@ -81,6 +81,11 @@ class Vehicle {
   // Ship operations: the vehicle starts on `ship`'s deck and is carried by it while on it. Away
   // from the deck the surface below is the sea, kFreeboard metres under the deck.
   void setShip(const Ship* ship);
+  // After copying the vehicle together with its Rng and ship (a sim checkpoint): point it at the copies.
+  void rebind(Rng& rng, const Ship* ship) {
+    rng_ = &rng;
+    ship_ = ship;
+  }
   void setPayloadFraction(double fraction) { payload_ = fraction; }
   const Touchdown& touchdown() const { return touchdown_; }
   static constexpr double kDeckRadius = 12.0;  // m of flight deck around the landing spot
@@ -91,7 +96,7 @@ class Vehicle {
   SensorSpec spec_;
   WindSpec wind_;
   const Terrain& terrain_;
-  Rng& rng_;
+  Rng* rng_;  // a pointer, so a copied vehicle (a sim checkpoint) can draw from its own copy
   TruthState x_;
   Vec3 mean_wind_ = Vec3::Zero();
   Vec2 gust_ = Vec2::Zero();

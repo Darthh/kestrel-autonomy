@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "kestrel/deep_ptr.hpp"
 #include "kestrel/integrity.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
@@ -189,7 +190,8 @@ SafetyLimits limitsFrom(const Scenario& s) {
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
-      : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)), terrain(terrainFor(scenario, site.get())),
+      : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
+        terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
         safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
@@ -252,11 +254,14 @@ struct AgentSim::State {
   SensorSpec spec;
   Rng rng;
   std::shared_ptr<const AtlasSite> site;
-  Terrain terrain;
+  // Shared and never changed, so a copied State (a checkpoint) keeps its vehicle and terrain
+  // navigator pointing at a surface that outlives either copy.
+  std::shared_ptr<const Terrain> terrain_owner;
+  const Terrain& terrain;
   Vehicle vehicle;
   FilterParams params;
-  std::unique_ptr<NavFilter> nav;
-  std::unique_ptr<NavFilter> reference;
+  DeepPtr<NavFilter> nav;
+  DeepPtr<NavFilter> reference;
   SpoofMonitor spoof;
   SensorHealth gps_health, baro_health, mag_health;
   StuckDetector gyro_stuck, accel_stuck;
@@ -282,7 +287,7 @@ struct AgentSim::State {
     logged_sensor = events.size();
     writeLogRecord(*klog, r);
   }
-  std::unique_ptr<SarCamera> camera;
+  DeepPtr<SarCamera> camera;
   TargetTracker tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
   long camera_every = 1;
@@ -293,7 +298,7 @@ struct AgentSim::State {
   long map_every = 1;
   bool map_active = false;
   bool map_matching = true;  // the last match was accepted
-  std::unique_ptr<Ship> ship;
+  DeepPtr<Ship> ship;
   Rng ship_rng{0};
   SensorHealth beacon_health;
   bool beacon_in_range = false;
@@ -651,6 +656,14 @@ AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* t
   st_->klog = log;
   if (log != nullptr) writeLogHeader(*log, logColumns());
 }
+AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.st_)) {
+  // Every member is copied (filters and plug-in skills through clone()). The copy draws from
+  // its own Rng, rides its own ship and writes no telemetry.
+  st_->vehicle.rebind(st_->rng, st_->ship.get());
+  st_->csv = nullptr;
+  st_->klog = nullptr;
+}
+
 AgentSim::~AgentSim() = default;
 
 bool AgentSim::step() { return st_->step(); }

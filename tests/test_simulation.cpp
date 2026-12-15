@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <iterator>
+#include <memory>
 #include <sstream>
+#include <vector>
 
 #include "kestrel/batch.hpp"
 #include "kestrel/config.hpp"
@@ -349,4 +352,38 @@ TEST(Simulation, ThreadedSeedsMatchOneThreadExactly) {
   const auto one = runAll(1);
   EXPECT_EQ(runAll(6), one);
   EXPECT_NE(one[0], one[1]);  // and the seeds really differ
+}
+
+// Sim checkpoints: a copy taken mid-flight flies on exactly as the original, whatever it carries
+// (behavior tree mid-sequence, plug-in skill, ship, terrain navigator, spoofing reference filter,
+// map camera, search camera and tracker).
+TEST(Simulation, ACopiedRunFliesOnExactlyAsTheOriginal) {
+  const char* names[] = {"link_loss", "ship_recovery", "skill_orbit", "terrain_nav", "gps_spoof", "map_nav", "sar_search", "vtol_survey"};
+  parallelFor(std::size(names), 8, [&](std::size_t k) {
+    const char* name = names[k];
+    AgentSim original(load(name), 3);
+    std::vector<std::unique_ptr<AgentSim>> copies;
+    for (const double at : {40.0, 150.0}) {
+      while (original.time() < at && original.step()) {
+      }
+      copies.push_back(std::make_unique<AgentSim>(original));
+    }
+    while (original.step()) {
+    }
+    const RunResult want = original.result();
+    for (auto& copy : copies) {
+      while (copy->step()) {
+      }
+      const RunResult got = copy->result();
+      EXPECT_EQ(got.outcome, want.outcome) << name;
+      EXPECT_EQ(got.end_time, want.end_time) << name;
+      EXPECT_EQ(got.final_position, want.final_position) << name;
+      EXPECT_EQ(copy->navigation().cov(), original.navigation().cov()) << name;
+      ASSERT_EQ(got.events.size(), want.events.size()) << name;
+      for (std::size_t i = 0; i < want.events.size(); ++i) {
+        EXPECT_EQ(got.events[i].t, want.events[i].t) << name;
+        EXPECT_EQ(got.events[i].detail, want.events[i].detail) << name;
+      }
+    }
+  });
 }

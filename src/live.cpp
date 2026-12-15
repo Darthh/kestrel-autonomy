@@ -50,8 +50,30 @@ bool LiveSession::finished() const { return world_->finished(); }
 
 void LiveSession::advance(double seconds) {
   const double until = world_->nextTime() + seconds;
-  while (world_->nextTime() < until - 1e-9 && world_->step()) {
+  while (world_->nextTime() < until - 1e-9) {
+    checkpoint();
+    if (!world_->step()) break;
   }
+}
+
+void LiveSession::checkpoint() {
+  constexpr std::size_t kMaxCheckpoints = 16;  // about 1-2 MB each for three drones
+  const double t = world_->nextTime();
+  if (!checkpointing_ || t < next_checkpoint_ - 1e-9) return;
+  try {
+    checkpoints_.push_back({t, std::make_unique<SwarmWorld>(*world_)});
+  } catch (const std::logic_error&) {
+    checkpointing_ = false;  // rewinds replay from the start instead
+    checkpoints_.clear();
+    return;
+  }
+  if (checkpoints_.size() > kMaxCheckpoints) {  // keep every other one, twice as far apart
+    std::vector<Checkpoint> kept;
+    for (std::size_t i = 1; i < checkpoints_.size(); i += 2) kept.push_back(std::move(checkpoints_[i]));
+    checkpoints_ = std::move(kept);
+    checkpoint_every_ *= 2.0;
+  }
+  next_checkpoint_ = t + checkpoint_every_;
 }
 
 Config LiveSession::config(double before) const {
@@ -121,7 +143,7 @@ void LiveSession::setWind(double speed, double from_deg) {
   push("wind_changes", num(speed, 2) + " " + num(from_deg, 1) + "@" + num(stamp()));
 }
 
-void LiveSession::rewind(double target) {
+double LiveSession::rewind(double target) {
   std::vector<Command> kept;
   for (Command cmd : commands_) {
     if (cmd.t >= target) continue;
@@ -129,10 +151,22 @@ void LiveSession::rewind(double target) {
     kept.push_back(cmd);
   }
   commands_ = kept;
-  world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(config(1e18)), seed_);
+  // A checkpoint at or before the target knew every command kept (they were made before it)
+  // and none of the dropped ones had taken effect yet, so handing it the kept commands puts it
+  // exactly where a replay from the start would be.
+  while (!checkpoints_.empty() && checkpoints_.back().t > target + 1e-9) checkpoints_.pop_back();
+  if (checkpoints_.empty()) {
+    world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(config(1e18)), seed_);
+  } else {
+    world_ = std::make_unique<SwarmWorld>(*checkpoints_.back().world);
+    apply();
+  }
+  const double from = world_->nextTime();
+  next_checkpoint_ = from + checkpoint_every_;
   sent_agent_.assign(static_cast<std::size_t>(world_->agents()), {0, 0});
   sent_world_.assign(1, 0);
-  advance(target);
+  advance(target - from);
+  return from;
 }
 
 std::string LiveSession::exportConfig() const {

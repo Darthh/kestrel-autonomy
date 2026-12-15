@@ -9,6 +9,7 @@
 
 #include "kestrel/autonomy_api.hpp"
 #include "kestrel/bt.hpp"
+#include "kestrel/deep_ptr.hpp"
 #include "kestrel/nav.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/scenario.hpp"
@@ -71,7 +72,9 @@ struct MissionInputs {
 class Mission {
  public:
   explicit Mission(const Scenario& scenario);
-  Mission(const Mission&) = delete;  // tree callbacks capture `this`, so no copies or moves
+  // A copy (a sim checkpoint) takes every member over, and builds its own behavior tree on
+  // first use, since the tree's callbacks capture the mission they were built for.
+  Mission(const Mission&) = default;
   Mission& operator=(const Mission&) = delete;
 
   void tick(const MissionInputs& in);  // 10 Hz
@@ -80,7 +83,7 @@ class Mission {
   bool finished() const { return finished_; }
   const std::string& outcome() const { return outcome_; }  // completed | rth:<reason> | emergency_land
   const std::string& activePath() const { return path_; }
-  const bt::Node& tree() const { return *root_; }
+  const bt::Node& tree() const { return root(); }
   const Guidance& guidance() const { return guidance_; }
   const std::vector<Event>& events() const { return events_; }
   const std::vector<Vec3>& waypoints() const { return waypoints_; }
@@ -134,13 +137,30 @@ class Mission {
   DeckState deckNow() const;          // the last broadcast, dead-reckoned to now
   Vec3 homeNow() const;               // the pad, or the deck's landing spot
   void log(std::string kind, std::string detail = "");
+  void buildTree();
+  bt::Node& root() const;
 
   Scenario s_;
   Vec3 home_ = Vec3::Zero();
   std::vector<Vec3> waypoints_;
   std::vector<char> transit_;
   std::size_t next_wp_ = 0;
-  std::unique_ptr<bt::Node> root_;
+  // The tree's callbacks capture `this`, so a copy keeps only the original's progress until
+  // root() builds its own tree and restores it.
+  struct Tree {
+    std::unique_ptr<bt::Node> root;
+    std::vector<bt::NodeState> saved;
+    Tree() = default;
+    Tree(const Tree& other) : saved(other.saved) {
+      if (other.root) other.root->saveState(saved);
+    }
+    Tree(Tree&&) = default;
+    Tree& operator=(const Tree&) = delete;
+    Tree& operator=(Tree&&) = default;
+    ~Tree() = default;
+  };
+  mutable Tree tree_;
+  std::array<double, 2> fly_home_height_{};  // return height latched by each FlyHome node
   std::vector<Zone> zones_;
   std::vector<Vec3> route_;  // detour points to the current goal
   Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
@@ -173,7 +193,7 @@ class Mission {
   std::size_t sigma_count_ = 0;
   double next_feature_t_ = 0.0;
   std::string requested_;  // pending outside return request
-  std::unique_ptr<api::Skill> skill_;
+  DeepPtr<api::Skill> skill_;
   std::string skill_status_;
   bool ship_ = false;
   DeckPredictor predictor_;

@@ -1,11 +1,31 @@
 #include "kestrel/bt.hpp"
 
+#include <stdexcept>
+
 namespace kestrel::bt {
 
 Status Node::tick() {
   entering_ = status_ != Status::Running;
   status_ = onTick();
   return status_;
+}
+
+void Node::saveState(std::vector<NodeState>& out) const {
+  out.push_back({status_, entering_, cursor()});
+  if (const auto* kids = children()) {
+    for (const auto& child : *kids) child->saveState(out);
+  }
+}
+
+void Node::restoreState(const std::vector<NodeState>& in, std::size_t& next) {
+  if (next >= in.size()) throw std::logic_error("behavior tree state does not fit this tree");
+  const NodeState& mine = in[next++];
+  status_ = mine.status;
+  entering_ = mine.entering;
+  setCursor(mine.cursor);
+  if (const auto* kids = children()) {
+    for (const auto& child : *kids) child->restoreState(in, next);
+  }
 }
 
 void Composite::reset() {

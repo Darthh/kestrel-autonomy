@@ -18,10 +18,11 @@ class NavFilter {
  public:
   NavFilter(const FilterParams& params, const NavState& x0, const MatN& P0);
   virtual ~NavFilter() = default;
-  NavFilter(const NavFilter&) = delete;
   NavFilter& operator=(const NavFilter&) = delete;
 
   virtual const char* name() const = 0;
+  // A deep copy: state, covariance and the replay history (sim checkpoints).
+  virtual std::unique_ptr<NavFilter> clone() const = 0;
 
   void predict(const Vec3& accel, const Vec3& gyro, double dt);
   // Returns false (and leaves the state alone) if the innovation fails its 99.9 % gate
@@ -41,6 +42,7 @@ class NavFilter {
   double lastNis() const { return last_nis_; }
 
  protected:
+  NavFilter(const NavFilter&) = default;  // for clone(); protected so a filter is never sliced
   virtual void propagate(const Vec3& accel, const Vec3& gyro, double dt) = 0;
   virtual bool correct(const Measurement& m) = 0;
   bool accept(double nis, int dim);
@@ -71,6 +73,7 @@ class NavFilter {
 class Eskf final : public NavFilter {
  public:
   using NavFilter::NavFilter;
+  std::unique_ptr<NavFilter> clone() const override { return std::make_unique<Eskf>(*this); }
   const char* name() const override { return params_.iterations > 1 ? "ieskf" : "eskf"; }
   double testNis(const Measurement& m) const override;
 
@@ -84,6 +87,7 @@ class Eskf final : public NavFilter {
 class Ukf final : public NavFilter {
  public:
   using NavFilter::NavFilter;
+  std::unique_ptr<NavFilter> clone() const override { return std::make_unique<Ukf>(*this); }
   const char* name() const override { return "ukf"; }
   double testNis(const Measurement& m) const override;
 
@@ -109,6 +113,7 @@ class Ukf final : public NavFilter {
 class Iekf final : public NavFilter {
  public:
   using NavFilter::NavFilter;
+  std::unique_ptr<NavFilter> clone() const override { return std::make_unique<Iekf>(*this); }
   const char* name() const override { return "iekf"; }
   double testNis(const Measurement& m) const override;
 

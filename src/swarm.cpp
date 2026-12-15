@@ -822,7 +822,7 @@ struct SwarmWorld::Impl {
   std::vector<int> sent, shed;  // messages each vehicle sent, and dropped for lack of bandwidth
   std::vector<std::vector<CbbaAgent::Message>> relay_store;  // [receiver][origin]: newest claims heard
   std::vector<std::vector<double>> relayed;  // [relayer][origin]: stamp already passed on
-  std::vector<std::unique_ptr<AgentSim>> agents;
+  std::vector<DeepPtr<AgentSim>> agents;
   std::vector<std::array<double, 2>> homes;
   std::vector<CbbaAgent> cbba;
   std::vector<char> multirotor;  // can hover in place, so can hold as a relay
@@ -845,9 +845,9 @@ struct SwarmWorld::Impl {
   std::vector<std::pair<double, std::pair<int, std::vector<int>>>> assignments;
   std::vector<int> fusions;
   std::vector<std::pair<double, Neighbour>> last_beacon;  // [receiver * n + sender]: (time heard, beacon)
-  std::unique_ptr<GroundTraffic> traffic;
+  DeepPtr<GroundTraffic> traffic;
   std::vector<TargetTrack> target_tracks;
-  std::vector<std::unique_ptr<SarCamera>> cameras;
+  std::vector<DeepPtr<SarCamera>> cameras;
   std::vector<int> task;  // track each drone is tasked to, -1 for none
   double tracking_until = std::numeric_limits<double>::infinity();  // when the first tracker headed home
   std::vector<std::vector<std::array<double, 6>>> target_log;  // t, true n, e, estimated n, e, sigma
@@ -859,6 +859,7 @@ struct SwarmWorld::Impl {
 };
 
 SwarmWorld::SwarmWorld(const Scenario& scenario, std::uint64_t seed) : im_(std::make_unique<Impl>(scenario, seed)) {}
+SwarmWorld::SwarmWorld(const SwarmWorld& other) : im_(std::make_unique<Impl>(*other.im_)) {}
 SwarmWorld::~SwarmWorld() = default;
 bool SwarmWorld::step() { return im_->step(); }
 double SwarmWorld::time() const { return im_->t; }
