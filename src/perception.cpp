@@ -54,7 +54,6 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
     if (b.z() < cos_limit || rng_.uniform() > spec_.detect_prob) continue;
     const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
     Detection det;
-    det.target = static_cast<int>(i);
     if (geolocate(noisy, est, P, det)) out.push_back(det);
   }
   // False alarms: a Bernoulli draw per frame is close enough to Poisson at these rates.
@@ -63,6 +62,27 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
     const double a = 2.0 * kPi * rng_.uniform();
     Detection det;
     if (geolocate(Vec3(r * std::cos(a), r * std::sin(a), 1.0).normalized(), est, P, det)) out.push_back(det);
+  }
+  return out;
+}
+
+std::vector<std::pair<std::size_t, std::size_t>> nearestNeighbour(const std::vector<std::vector<double>>& distance,
+                                                                  double gate) {
+  std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
+  std::size_t tracks = 0;
+  for (std::size_t d = 0; d < distance.size(); ++d) {
+    tracks = std::max(tracks, distance[d].size());
+    for (std::size_t k = 0; k < distance[d].size(); ++k) {
+      if (distance[d][k] < gate) pairs.emplace_back(distance[d][k], d, k);
+    }
+  }
+  std::sort(pairs.begin(), pairs.end());
+  std::vector<char> det_used(distance.size(), 0), trk_used(tracks, 0);
+  std::vector<std::pair<std::size_t, std::size_t>> out;
+  for (const auto& [m, d, k] : pairs) {
+    if (det_used[d] || trk_used[k]) continue;
+    det_used[d] = trk_used[k] = 1;
+    out.emplace_back(d, k);
   }
   return out;
 }
@@ -81,20 +101,16 @@ void TargetTracker::update(const std::vector<Detection>& detections, double t) {
   }
   last_t_ = t;
 
-  // Global nearest neighbour: take the closest gated pairs first, each used at most once.
-  std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
+  std::vector<std::vector<double>> distance(detections.size(), std::vector<double>(tracks_.size()));
   for (std::size_t d = 0; d < detections.size(); ++d) {
     for (std::size_t k = 0; k < tracks_.size(); ++k) {
       const Vec2 r = detections[d].position - tracks_[k].x;
-      const double m = r.dot((tracks_[k].P + detections[d].cov).inverse() * r);
-      if (m < kGate) pairs.emplace_back(m, d, k);
+      distance[d][k] = r.dot((tracks_[k].P + detections[d].cov).inverse() * r);
     }
   }
-  std::sort(pairs.begin(), pairs.end());
-  std::vector<char> det_used(detections.size(), 0), trk_used(tracks_.size(), 0);
-  for (const auto& [m, d, k] : pairs) {
-    if (det_used[d] || trk_used[k]) continue;
-    det_used[d] = trk_used[k] = 1;
+  std::vector<char> det_used(detections.size(), 0);
+  for (const auto& [d, k] : nearestNeighbour(distance, kGate)) {
+    det_used[d] = 1;
     Track& tr = tracks_[k];
     const Mat2 K = tr.P * (tr.P + detections[d].cov).inverse();
     tr.x += K * (detections[d].position - tr.x);

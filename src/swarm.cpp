@@ -292,19 +292,14 @@ struct SwarmWorld::Impl {
 
   bool tracking() const { return s.mission_type == "track"; }
 
-  // Camera frames: each drone looks down; detections, geolocated through its own estimate,
-  // update the shared track picture.
+  // Camera frames: each drone looks down; detections, geolocated through its own estimate and
+  // carrying no identity, are associated to the shared track picture.
   void look() {
     for (std::size_t i = 0; i < un; ++i) {
       if (!airborne(i) || -agents[i]->truth().p.z() < 10.0) continue;
       cameras[i]->setTargets(traffic->positions());
       const NavFilter& f = agents[i]->navigation();
-      for (const Detection& d : cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov())) {
-        if (d.target < 0) continue;
-        TargetTrack& tr = target_tracks[static_cast<std::size_t>(d.target)];
-        tr.predictTo(t, kTrackAccel);
-        tr.update(d.position, d.cov);
-      }
+      updateTracks(target_tracks, cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov()), t, kTrackAccel);
     }
   }
 

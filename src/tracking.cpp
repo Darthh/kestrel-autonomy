@@ -13,6 +13,12 @@ constexpr double kSensorSigma = 3.0;   // m, typical geolocation error of one lo
 constexpr double kLookTime = 10.0;     // s spent over a vehicle per visit
 constexpr double kKeepBonus = 1.3;     // a current task must be beaten by 30 % to switch
 constexpr double kVelocityTau = 30.0;  // s over which an unobserved velocity decays to zero
+constexpr double kGate = 9.21;         // chi-square, 2 dof, 99 %
+// m/s: the most a vehicle's velocity can change when it turns at the end of a leg (it can
+// reverse). kTrackAccel's gate would lose a vehicle that does.
+constexpr double kTurnSpeed = 8.0;
+constexpr double kTurnWindow = 30.0;   // s since the last detection beyond which no more widening is added
+constexpr double kRecent = 2.0;        // s: a track detected this lately is on a vehicle
 
 Mat4 transition(double dt) {
   const double decay = std::exp(-dt / kVelocityTau);
@@ -80,6 +86,52 @@ void TargetTrack::update(const Vec2& z, const Mat2& R) {
   x += K * (z - H * x);
   const Mat4 I_KH = Mat4::Identity() - K * H;
   P = I_KH * P * I_KH.transpose() + K * R * K.transpose();  // Joseph form
+}
+
+void updateTracks(std::vector<TargetTrack>& tracks, const std::vector<Detection>& detections, double now,
+                  double accel_sigma) {
+  if (detections.empty()) return;
+  // Gate against the track as it would be had the vehicle turned hard since it was last seen,
+  // so a turn does not lose it; a detection that only fits that way widens the track first.
+  std::vector<Mat4> turned(tracks.size());
+  for (std::size_t k = 0; k < tracks.size(); ++k) {
+    tracks[k].predictTo(now, accel_sigma);
+    // A turn at any moment since: up to kTurnSpeed * since off the prediction (2 sigma), velocity up to kTurnSpeed off.
+    const double since = std::clamp(now - tracks[k].last_seen, 0.0, kTurnWindow);
+    turned[k] = tracks[k].P;
+    turned[k].diagonal() += Vec4(sq(0.5 * kTurnSpeed * since), sq(0.5 * kTurnSpeed * since), sq(0.5 * kTurnSpeed), sq(0.5 * kTurnSpeed));
+  }
+  const auto mahalanobis = [&](std::size_t d, std::size_t k, const Mat2& P) {
+    const Vec2 r = detections[d].position - tracks[k].x.head<2>();
+    return r.dot((P + detections[d].cov).inverse() * r);
+  };
+  // Pairs are ranked by likelihood (Mahalanobis plus ln det S), not Mahalanobis alone, or a
+  // track long unseen, wide enough to fit anything, would take its neighbours' detections.
+  std::vector<std::vector<double>> cost(detections.size(), std::vector<double>(tracks.size()));
+  for (std::size_t d = 0; d < detections.size(); ++d) {
+    for (std::size_t k = 0; k < tracks.size(); ++k) {
+      const Mat2 P = turned[k].topLeftCorner<2, 2>();
+      const double m = mahalanobis(d, k, P);
+      cost[d][k] = m < kGate ? m + std::log((P + detections[d].cov).determinant()) : std::numeric_limits<double>::infinity();
+    }
+  }
+  for (const auto& [d, k] : nearestNeighbour(cost, std::numeric_limits<double>::infinity())) {
+    if (mahalanobis(d, k, tracks[k].positionCov()) >= kGate) tracks[k].P = turned[k];
+    tracks[k].update(detections[d].position, detections[d].cov);
+  }
+  // Two tracks both seen lately that cannot be told apart sit on one vehicle, and since every
+  // vehicle has its own track, the other vehicle is unwatched. The one seen less recently has
+  // lost its own: widen it as if unseen for kTurnWindow, so the next unexplained detection is its.
+  for (std::size_t a = 0; a < tracks.size(); ++a) {
+    for (std::size_t b = a + 1; b < tracks.size(); ++b) {
+      TargetTrack& older = tracks[a].last_seen < tracks[b].last_seen ? tracks[a] : tracks[b];
+      if (now - std::min(tracks[a].last_seen, tracks[b].last_seen) > kRecent) continue;
+      const Vec2 r = tracks[a].x.head<2>() - tracks[b].x.head<2>();
+      if (r.dot((tracks[a].positionCov() + tracks[b].positionCov()).inverse() * r) >= kGate) continue;
+      older.P.diagonal() += Vec4(sq(0.5 * kTurnSpeed * kTurnWindow), sq(0.5 * kTurnSpeed * kTurnWindow), sq(0.5 * kTurnSpeed), sq(0.5 * kTurnSpeed));
+      older.last_seen = now - kTurnWindow;
+    }
+  }
 }
 
 void TargetTrack::clampTo(const std::array<double, 4>& area) {
