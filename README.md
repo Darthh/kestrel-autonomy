@@ -69,7 +69,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Multi-drone search | CBBA auctions over a lossy radio that hills can block, re-auction on failure, radio relays, cooperative localization, and 3-D collision avoidance. |
 | Electronic warfare | GPS jammers, spoofers, radio jammers and air defenses on the map, switched in time; transit legs route around known jammers. |
 | Live ground station | The core in WebAssembly: operator actions recorded as scenario items, sessions exported and replayed bit for bit, rewind and branch from checkpoints. |
-| Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios. |
+| Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, Sobol sensitivity indices and importance-sampled failure probabilities. |
 | Real data | Filter replay of EuRoC IMU logs against motion capture, and PX4 ULog / ArduPilot DataFlash replay against the autopilot's own EKF. |
 | Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot, MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
 | Learning | A Gymnasium environment and batched `VectorEnv`, and a learned contingency pilot flown inside a battery safety floor. |

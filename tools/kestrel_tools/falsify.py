@@ -57,6 +57,15 @@ class Knob:
         return PLACEHOLDER.sub(lambda _: f"{next(it):.4g}", self.template)
 
 
+def overrides(knobs: list[Knob], x: np.ndarray) -> tuple[str, ...]:
+    """One point of [0, 1]^dims (all knobs' placeholders in order) as key=value overrides."""
+    parts, at = [], 0
+    for k in knobs:
+        parts.append(f"{k.key}={k.fill(x[at:at + len(k.ranges)])}")
+        at += len(k.ranges)
+    return tuple(parts)
+
+
 @dataclass
 class Candidate:
     unit: np.ndarray
@@ -93,11 +102,7 @@ def search(scenario: str, knobs: list[Knob], seeds: list[int], iterations: int =
         for it in range(iterations):
             batch = []
             for x in np.clip(rng.normal(mean, std, (population, dims)), 0.0, 1.0):
-                parts, at = [], 0
-                for k in knobs:
-                    parts.append(f"{k.key}={k.fill(x[at:at + len(k.ranges)])}")
-                    at += len(k.ranges)
-                batch.append(Candidate(x, tuple(parts)))
+                batch.append(Candidate(x, overrides(knobs, x)))
 
             def run_one(job: tuple[int, Candidate]) -> None:
                 i, c = job
