@@ -85,9 +85,13 @@ Result monteCarlo(const char* kind, int runs) {
         nees_sum[static_cast<std::size_t>(n / every_s - 1)] += e.dot(P.ldlt().solve(e));
       }
     }
-    const MatN& P = f->cov();
-    const Eigen::SelfAdjointEigenSolver<MatN> eig(P);
-    out.healthy = out.healthy && P.allFinite() && (P - P.transpose()).cwiseAbs().maxCoeff() < 1e-6 &&
+    // Variances span 1e-8 (gyro bias) to 25 (wind), so judge the correlation matrix, in double:
+    // an eigen-solver run on the raw float matrix has more rounding than its smallest eigenvalue.
+    const Eigen::Matrix<double, kNavDim, kNavDim> P = f->cov().cast<double>();
+    const Eigen::Matrix<double, kNavDim, 1> d = P.diagonal().cwiseSqrt().cwiseInverse();
+    const Eigen::Matrix<double, kNavDim, kNavDim> C = d.asDiagonal() * P * d.asDiagonal();
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, kNavDim, kNavDim>> eig(0.5 * (C + C.transpose()));
+    out.healthy = out.healthy && P.allFinite() && (C - C.transpose()).cwiseAbs().maxCoeff() < 1e-5 &&
                   eig.eigenvalues().minCoeff() > 0;
   }
   const double lo = chi2MeanBound(9, runs, -1.96), hi = chi2MeanBound(9, runs, 1.96);
