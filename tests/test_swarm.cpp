@@ -172,6 +172,32 @@ TEST(SwarmWorld, AnIdleMultirotorHoldsAsARelaySoTheFarDronesClaimsGetThrough) {
   EXPECT_THROW(Scenario::fromConfig(no_relay), std::runtime_error);  // needs comm_relay
 }
 
+TEST(SwarmWorld, APlannedRelayIsInPlaceBeforeTheRadioSplits) {
+  // The setup above: agent 2's route takes it out of range at about 55 s. Predicting that from
+  // the routes, agent 1 sets out long before, so nobody is ever presumed lost. Without a relay,
+  // all three are.
+  auto events = [](const char* hold) {
+    Config c;
+    for (const char* kv : {"agents=3", "duration=85", "comm_relay=1", "comm_range=400", "survey=100 -50 300 600",
+                           "survey_spacing=650", hold}) {
+      c.set(kv);
+    }
+    SwarmWorld world(Scenario::fromConfig(c), 1);
+    while (world.step()) {
+    }
+    std::vector<SwarmEvent> out;
+    for (const SwarmEvent& e : world.events()) {
+      if (e.kind == "relay" || e.kind == "agent_presumed_lost") out.push_back(e);
+    }
+    return out;
+  };
+  EXPECT_EQ(events("relay_hold=0").size(), 4u);
+  const std::vector<SwarmEvent> planned = events("relay_hold=1");
+  ASSERT_EQ(planned.size(), 1u);
+  EXPECT_EQ(planned[0].kind, "relay");
+  EXPECT_LT(planned[0].t, 30.0);
+}
+
 TEST(SwarmWorld, ARelayAnnouncesItselfSoNoSecondDroneFliesOutForTheSameTeammate) {
   // swarm_ddil_relay: agent 2 fails out of range at 250 s. One multirotor holds as its relay
   // and gives it up 10 s later. Before relays announced that, a second drone with no lanes
