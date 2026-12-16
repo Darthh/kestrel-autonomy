@@ -57,8 +57,13 @@ $$P \leftarrow F P F^\top + Q$$
 | Rotor drag | $b_{a,xy} - k\,(R^\top(v - w))_{xy}$ | $H_v = -k R^\top_{xy}$, $H_{\delta\theta} = -k[R^\top(v-w)]_{\times,xy}$, $H_{b_a} = [I_2\;0]$, $H_w = k R^\top_{xy,NE}$ |
 | Terrain fix | $p_{xy}$ | $H_{p_{xy}} = I_2$ |
 | Terrain height | $-p_z - (c + g_n p_n + g_e p_e)$ | $H_p = [-g_n,\ -g_e,\ -1]$ |
+| Airspeed (pitot) | $(R^\top(v - w))_x$ | $H_v = R^\top_{x}$, $H_{\delta\theta} = [R^\top(v-w)]_{\times,x}$, $H_w = -R^\top_{x,NE}$ |
+| Optical flow | $(R^\top v)_{xy} - d\,(b_{g,y},\, -b_{g,x})$ | $H_v = R^\top_{xy}$, $H_{\delta\theta} = [R^\top v]_{\times,xy}$, $H_{b_g} = d \begin{bmatrix} 0 & -1 & 0 \\ 1 & 0 & 0 \end{bmatrix}$ |
+| Lidar beam | $s = -(p_z + c + g_n p_n + g_e p_e) / (\gamma^\top R a)$, $\gamma = (g_n, g_e, 1)$ | $H_p = -\gamma^\top / (\gamma^\top R a)$, $H_{\delta\theta} = s\,\gamma^\top R [a]_\times / (\gamma^\top R a)$ |
 
 The VO attitude block follows from $R_\text{true}^\top v = (I - [\delta\theta]_\times) R^\top v = R^\top v + [R^\top v]_\times \delta\theta$. A unit test checks every column of $H$ against finite differences of $h(x \boxplus \delta x)$.
+
+Optical flow is the line-of-sight rate of the ground point on the camera axis (body $z$) at range $d$: $-v_{xy}/d - (\omega_y, -\omega_x)$. The simulator de-rotates it with the raw gyro sample and multiplies by the measured range, $z = -d\,(f + (\omega_{m,y}, -\omega_{m,x}))$, which leaves the body velocity less $d$ times the gyro bias; the range rides along with the measurement. The lidar beam $a$ (body frame) is modelled as the distance to the terrain plane fitted where it hit, so an attitude error that tips every beam is one state error, not independent noise on each. Fusing $d_z$, the drop to the hit point, with the tilt error added to its noise instead was 1.5× overconfident in position (ensemble NEES 8.2 against 3).
 
 The yaw Jacobian is numerical on purpose. The analytic ZYX form is easy to get wrong by a sign, it only runs at 10 Hz, and differencing costs six `atan2` calls.
 

@@ -44,7 +44,7 @@ struct FilterParams {
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
 };
 
-enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight };
+enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar };
 const char* toString(Sensor sensor);
 
 // Measurement vectors are at most 3-D. Fixed maximum sizes keep them off the heap.
@@ -60,7 +60,9 @@ struct Measurement {
   MeasMat R;
   int delay_steps = 0;  // how many IMU steps ago it was taken; 0 = now
   Vec3 anchor = Vec3::Zero();  // Range: the point ranged to (a neighbour's estimated position);
-                               // TerrainHeight: the local terrain plane (c, dh/dn, dh/de)
+                               // TerrainHeight, Lidar: the local terrain plane (c, dh/dn, dh/de);
+                               // Flow: (range, 0, 0)
+  Vec3 axis = Vec3::Zero();    // Lidar: the beam's direction in the body frame
 };
 
 // Earth's field direction in NED (unit vector), at a mid-latitude 60 degree inclination.
@@ -109,8 +111,10 @@ void propagateCovariance(const Transition& t, MatN& cov, const VecN& q);
 MatN denseTransition(const Transition& t);  // reference implementation for tests
 VecN processNoise(Scalar dt, const FilterParams& params);
 
-MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor = Vec3::Zero());
-MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor = Vec3::Zero());
+MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor = Vec3::Zero(),
+                const Vec3& axis = Vec3::Zero());
+MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor = Vec3::Zero(),
+                 const Vec3& axis = Vec3::Zero());
 MeasVec residual(Sensor sensor, const MeasVec& z, const MeasVec& h);  // wraps angles
 Scalar gate(int dim);  // 99.9 % chi-square quantile
 

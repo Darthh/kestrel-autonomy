@@ -48,6 +48,7 @@ add_library(kestrel
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
+  src/sensor_models.cpp
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp
@@ -113,6 +114,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
+    tests/test_sensor_models.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
