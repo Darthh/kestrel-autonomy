@@ -1,0 +1,108 @@
+{
+  "rows": [
+    {
+      "log": "ce57039d-0c26-4e8a-b987-e8d5f13b45b1.ulg",
+      "mode": "aided",
+      "imu_noise_scale": 1.0,
+      "duration": 141.43625,
+      "rms_h": 6148.140237289781,
+      "max_h": 17892.385969838164,
+      "rms_v": 1433.1627640475774,
+      "rms_vel": 211.5717011160122,
+      "anees": 10949.620839967556,
+      "nees_inside": 0.08021806853582554,
+      "source": "PX4 Flight Review, S500 quadrotor (real flight)"
+    },
+    {
+      "log": "ce57039d-0c26-4e8a-b987-e8d5f13b45b1.ulg",
+      "mode": "denied",
+      "imu_noise_scale": 1.0,
+      "duration": 141.43625,
+      "rms_h": 2750.0483418087865,
+      "max_h": 9191.195594048258,
+      "rms_v": 660.679758672174,
+      "rms_vel": 137.4073672234125,
+      "anees": 1931.4202794813493,
+      "nees_inside": 0.0381619937694704,
+      "source": "PX4 Flight Review, S500 quadrotor (real flight)"
+    },
+    {
+      "log": "ce57039d-0c26-4e8a-b987-e8d5f13b45b1.ulg",
+      "mode": "aided",
+      "imu_noise_scale": 64.0,
+      "duration": 141.43625,
+      "rms_h": 1.7929497819436135,
+      "max_h": 6.7589958495696685,
+      "rms_v": 0.3934584019892702,
+      "rms_vel": 1.711754809381488,
+      "anees": 3.188694574688918,
+      "nees_inside": 0.7858255451713395,
+      "source": "PX4 Flight Review, S500 quadrotor (real flight)"
+    },
+    {
+      "log": "ce57039d-0c26-4e8a-b987-e8d5f13b45b1.ulg",
+      "mode": "denied",
+      "imu_noise_scale": 64.0,
+      "duration": 141.43625,
+      "rms_h": 4606.343736570562,
+      "max_h": 11068.543097908821,
+      "rms_v": 0.42418659692703503,
+      "rms_vel": 99.86677389957737,
+      "anees": 12.941668098222953,
+      "nees_inside": 0.23753894080996885,
+      "source": "PX4 Flight Review, S500 quadrotor (real flight)"
+    },
+    {
+      "log": "ArduCopter-Replay-00000870.BIN",
+      "mode": "aided",
+      "imu_noise_scale": 1.0,
+      "duration": 139.15265,
+      "rms_h": 1.3171934971067034,
+      "max_h": 3.9815235383079175,
+      "rms_v": 0.05856516892678118,
+      "rms_vel": 0.540404665973796,
+      "anees": 10.354956794735159,
+      "nees_inside": 0.5129310344827587,
+      "source": "ArduPilot autotest, ArduCopter SITL"
+    },
+    {
+      "log": "ArduCopter-Replay-00000870.BIN",
+      "mode": "denied",
+      "imu_noise_scale": 1.0,
+      "duration": 139.15265,
+      "rms_h": 1630.0152249670246,
+      "max_h": 3228.524612492186,
+      "rms_v": 0.1721612011980417,
+      "rms_vel": 31.82270716461227,
+      "anees": 48.18777954406561,
+      "nees_inside": 0.2377873563218391,
+      "source": "ArduPilot autotest, ArduCopter SITL"
+    },
+    {
+      "log": "ArduCopter-Replay-00000870.BIN",
+      "mode": "aided",
+      "imu_noise_scale": 4.0,
+      "duration": 139.15265,
+      "rms_h": 0.9497351922081072,
+      "max_h": 3.4989711299895,
+      "rms_v": 0.059797173449806236,
+      "rms_vel": 0.5266796165153251,
+      "anees": 3.9531154372826762,
+      "nees_inside": 0.6257183908045977,
+      "source": "ArduPilot autotest, ArduCopter SITL"
+    },
+    {
+      "log": "ArduCopter-Replay-00000870.BIN",
+      "mode": "denied",
+      "imu_noise_scale": 4.0,
+      "duration": 139.15265,
+      "rms_h": 3691.2982237017536,
+      "max_h": 7218.1660210183445,
+      "rms_v": 0.1476251775576321,
+      "rms_vel": 62.94739262748582,
+      "anees": 119.89935335630972,
+      "nees_inside": 0.2557471264367816,
+      "source": "ArduPilot autotest, ArduCopter SITL"
+    }
+  ]
+}
