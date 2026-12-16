@@ -75,7 +75,8 @@ struct ImuSample {
   Vec3 gyro;   // angular rate, body frame
 };
 
-// Multirotor truth model. Acceleration follows the command through a first-order lag; the
+// Multirotor truth model. Acceleration follows the command, saturated at the rotors' thrust
+// limit, through the motors' spin-up lag and then the attitude's first-order lag; the
 // body tilts so that thrust plus linear rotor drag produce it; yaw turns toward the direction
 // of travel. Rotor drag opposes the air-relative velocity in the rotor plane, which is what
 // lets the filter see wind and velocity in the accelerometer. Starts at rest on the home pad.
@@ -122,6 +123,12 @@ class Vehicle {
   }
   void setPayloadFraction(double fraction) { payload_ = fraction; }
   void setBattery(const BatterySpec& spec) { battery_ = Battery(spec); }
+  // Rotor-borne flight: the most thrust, as a multiple of the (unloaded) weight, and the motors'
+  // spin-up time constant. Thrust past the limit is cut horizontal-first.
+  void setMotors(double thrust_to_weight, double motor_tau) {
+    thrust_to_weight_ = thrust_to_weight;
+    motor_tau_ = motor_tau;
+  }
   const Battery& battery() const { return battery_; }
   const Touchdown& touchdown() const { return touchdown_; }
   static constexpr double kDeckRadius = 12.0;  // m of flight deck around the landing spot
@@ -129,6 +136,7 @@ class Vehicle {
 
  private:
   double groundZ(const Vec2& north_east) const;  // NED z of the surface below
+  Vec3 saturate(const Vec3& accel) const;        // the acceleration the rotors can give
   SensorSpec spec_;
   WindSpec wind_;
   const Terrain& terrain_;
@@ -145,6 +153,10 @@ class Vehicle {
   double wing_lateral_ = 6.87;  // m/s^2, 35 degrees of bank
   double wing_along_ = 2.0;     // m/s^2
   double payload_ = 0.0;
+  double thrust_to_weight_ = 2.0;
+  double motor_tau_ = 0.04;          // s
+  Vec3 motor_ = Vec3::Zero();        // acceleration the motors give, before the attitude catches up
+  Vec3 drag_ = Vec3::Zero();         // last step's rotor drag, per unit mass
   Battery battery_;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there

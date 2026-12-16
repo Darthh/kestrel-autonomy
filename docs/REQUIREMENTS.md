@@ -37,6 +37,7 @@ Reference forms:
 | INT-2 | A sensor that keeps failing the gate is isolated, and is re-admitted once it is healthy. | `cpp:SensorHealth.*`, `scenario:baro_fault`, `scenario:mag_disturbance` |
 | INT-3 | A slow GPS spoof that passes the gate is detected, with no false alarm on honest GPS. | `cpp:SpoofMonitor.*`, `scenario:gps_spoof`, `scenario:gps_spoof_unmonitored` |
 | INT-4 | A frozen IMU axis is detected and the vehicle lands in place. | `cpp:StuckDetector.IgnoresNoiseAndCatchesAFrozenAxis`, `cpp:AllFilters.AGyroFaultWideningSurvivesADelayedReplay`, `cpp:Simulation.AnImuFaultDuringTheClimbStillLandsInPlace`, `scenario:imu_fault` |
+| INT-5 | With pseudorange GNSS, RAIM excludes a satellite whose range drifts and keeps the fix accurate; ranges shifted consistently (spoofing the whole solution) pass it, and a fault with only five satellites is detected but refused. | `cpp:Gnss.*`, `scenario:gnss_raim`, `scenario:gnss_raim_off` |
 
 ## Mission and autonomy
 
@@ -54,6 +55,7 @@ Reference forms:
 | MIS-7 | A tail-sitter takes off standing on its tail, pitches over into wing flight and back, and keeps its heading with a 3-axis magnetometer, which works nose-up where a yaw angle does not. Its gyros report every turn it makes, however many transitions it flies. | `cpp:TailSitter.StandsOnItsTailThenPitchesOverForWingFlight`, `cpp:TailSitter.GyroAccountsForEveryRotationThroughRepeatedTransitions`, `scenario:tailsitter_survey` |
 | MIS-11 | Each aircraft flies at its own cruise, up to 70 m/s on rotors and 300 m/s on the wing, with its own bank limit and acceleration. A wing that turns wider than 300 m follows each survey lane as a line, and flies on before turning when a waypoint lies inside its tightest turn, rather than circling it. A solo VTOL cruising above 500 m climbs in hover to 150 m and flies the rest on the wing. It returns to that height before slowing to hover. Fleet wings also offset their transition heights by pad position. | `cpp:Simulation.AJetFliesItsLanesAtCruise`, `cpp:Simulation.AHighFlyingJetClimbsAndDescendsOnTheWing`, `cpp:Simulation.HighVtolWithoutAWingDrainStartsItsSurvey`, `cpp:Simulation.WingStaysInHoverForAShortReturnHome`, `cpp:Simulation.AReassignedLaneInsideTheTurnDoesNotTrapASurveyWing` |
 | MIS-12 | The contingencies see only usable charge: discharge follows power draw, the cell voltage sags under load, and a cold or hot pack locks charge away, so a cold pack that would finish the survey warm turns home early and still lands above the reserve. | `cpp:Battery.*`, `scenario:cold_battery` |
+| MIS-13 | Rotor-borne flight has a thrust limit and a motor lag: past the limit the vehicle gives up horizontal acceleration before height, and the motors' spin-up lag sits in series with the attitude response. Every scenario meets its expectations with the default limits. | `cpp:Vehicle.*`, `py:test_scenarios.py::test_run_meets_its_expectations` |
 
 ## Planning and assurance
 

@@ -18,6 +18,7 @@
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
 #include "kestrel/telemetry_log.hpp"
+#include "kestrel/gnss.hpp"
 #include "kestrel/terrain.hpp"
 #include "kestrel/vehicle.hpp"
 
@@ -47,6 +48,8 @@ constexpr double kMapFixInflation = 2.2;
 constexpr std::uint64_t kMapSeed = 11;      // the reference map is the same in every run
 constexpr double kBeaconRange = 300.0;      // m, ship-relative positioning reach around the deck
 constexpr double kBeaconSigma = 0.3;        // m per axis, relative position
+constexpr std::uint64_t kGnssSkySeed = 5;  // the same satellites in every run
+constexpr int kRaimReadmitEpochs = 50;      // 10 s at 5 Hz
 constexpr double kShipNavSigma = 0.3;       // m per axis, the ship's own broadcast position
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
@@ -200,9 +203,12 @@ struct AgentSim::State {
         params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
         safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     ship_rng = Rng(seed + 43);
+    gnss_rng = Rng(seed + 47);
+    if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
+    vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
     vehicle.setBattery({scenario.battery_start, scenario.battery_drain_hover, scenario.battery_drain_speed2,
                         scenario.battery_drain_wing, scenario.ambient_temp});
     // Drag-limited top speed, a quarter above cruise: rotorcraft from cruise_speed, wings from wing_speed.
@@ -310,6 +316,11 @@ struct AgentSim::State {
   Rng ship_rng{0};
   SensorHealth beacon_health;
   bool beacon_in_range = false;
+  std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
+  Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
+  int raim_excluded = -1;       // the satellite RAIM is holding out
+  int raim_clean = 0;           // epochs in a row that satellite has agreed with the others
+  bool raim_refusing = false;
   double last_touchdown = -1.0;
 
   double dt = 0.005;
@@ -341,6 +352,38 @@ struct AgentSim::State {
   Vec3 avoid_held = Vec3::Zero();  // the velocity avoidance chose last, kept while it goes on avoiding
   double spoof_entry = -1.0;  // when the vehicle entered a spoofer's footprint
   int wind_index = -1;        // last wind change applied
+
+  // One receiver epoch: pseudoranges to every satellite from the apparent position, a clock
+  // that drifts, the scheduled satellite fault, then least squares with RAIM.
+  GnssSolution gnssEpoch(const Vec3& apparent, double t) {
+    std::vector<double> rho;
+    const double clock = 40.0 + 0.3 * t;
+    const double fault_start = windowStart(s.sat_faults, t);
+    for (const Satellite& sat : sats) {
+      double r = -sat.los.dot(apparent) + clock + gnss_rng.normal(s.gnss_range_sigma);
+      if (sat.prn == s.sat_fault_prn && fault_start >= 0.0) r += s.sat_fault_bias + s.sat_fault_rate * (t - fault_start);
+      rho.push_back(r);
+    }
+    const GnssSolution sol = solveGnss(sats, rho, s.gnss_range_sigma, s.raim, raim_excluded);
+    // An excluded satellite stays out until it has agreed with the others (3 sigma) for 10 s;
+    // a snapshot test alone flips a slowly drifting satellite in and out near its threshold.
+    if (sol.ok && sol.excluded_prn >= 0 && sol.excluded_prn == raim_excluded) {
+      raim_clean = sol.held_out_nis < 9.0 ? raim_clean + 1 : 0;
+      if (raim_clean >= kRaimReadmitEpochs) {
+        events.push_back({t, "raim_restored", "PRN " + std::to_string(raim_excluded) + " agrees with the others again"});
+        raim_excluded = -1;
+      }
+    } else if (sol.ok && sol.excluded_prn >= 0) {
+      events.push_back({t, "raim_excluded", "PRN " + std::to_string(sol.excluded_prn)});
+      raim_excluded = sol.excluded_prn;
+      raim_clean = 0;
+    }
+    if (!sol.ok != raim_refusing) {
+      raim_refusing = !sol.ok;
+      events.push_back({t, raim_refusing ? "raim_alarm" : "raim_clear", raim_refusing ? "fault not attributable; GPS not used" : ""});
+    }
+    return sol;
+  }
 
   bool gpsJammed(double t) const {
     return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
@@ -490,7 +533,9 @@ bool AgentSim::State::step() {
     const bool gps_available = !gpsJammed(tn);
 
     if (n % gps_every == 0 && gps_available) {
-      Vec3 z = vehicle.gpsPosition();
+      // Glitches and spoofing move the position the receiver computes: the reported fix, or in
+      // pseudorange mode the point every range is consistent with (so RAIM cannot see it).
+      Vec3 z = s.gnss_pseudorange ? Vec3(vehicle.truth().p) : vehicle.gpsPosition();
       if (inAny(s.gps_glitches, tn)) z.x() += s.gps_glitch_offset;
       const double spoof_start = windowStart(s.gps_spoofs, tn);
       if (spoof_start >= 0.0) z.y() += s.gps_spoof_rate * (tn - spoof_start);
@@ -501,8 +546,16 @@ bool AgentSim::State::step() {
       } else {
         spoof_entry = -1.0;
       }
-      if (gps_trusted) {
-        const bool passed = fuse(*nav, gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v), gps_health, "gps", tn, events);
+      Measurement gps = gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v);
+      bool have_fix = true;
+      if (s.gnss_pseudorange) {
+        const GnssSolution sol = gnssEpoch(z, tn);
+        have_fix = sol.ok;
+        z = sol.position;
+        gps = gpsMeasurement(z, sol.cov);
+      }
+      if (gps_trusted && have_fix) {
+        const bool passed = fuse(*nav, gps, gps_health, "gps", tn, events);
         if (passed != gps_accepting) {
           events.push_back({tn, passed ? "gps_accepted" : "gps_rejected", "NIS " + fmt(nav->lastNis())});
           gps_accepting = passed;

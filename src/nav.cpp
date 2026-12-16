@@ -34,6 +34,14 @@ Measurement gpsMeasurement(const Vec3& position, Scalar sigma_h, Scalar sigma_v)
   return m;
 }
 
+Measurement gpsMeasurement(const Vec3& position, const Mat3& cov) {
+  Measurement m;
+  m.sensor = Sensor::Gps;
+  m.z = position;
+  m.R = cov;
+  return m;
+}
+
 Measurement baroMeasurement(Scalar altitude, Scalar sigma) {
   Measurement m;
   m.sensor = Sensor::Baro;

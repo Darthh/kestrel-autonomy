@@ -58,6 +58,8 @@ struct Scenario {
   // Optional base-relative elevation grid, south to north, west to east.
   std::vector<double> elevation_grid;
   double elevation_step = 0.0;
+  double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight
+  double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
@@ -75,6 +77,17 @@ struct Scenario {
   double gps_glitch_offset = 80.0;
   std::vector<Window> gps_spoofs;    // GPS position walks east at gps_spoof_rate
   double gps_spoof_rate = 0.5;       // m/s
+
+  // GNSS at the pseudorange level (gnss_pseudorange = 1): the receiver solves position from
+  // gnss_satellites ranges with RAIM, instead of reporting a position with Gaussian noise.
+  bool gnss_pseudorange = false;
+  int gnss_satellites = 8;
+  double gnss_range_sigma = 1.0;     // m per pseudorange
+  bool raim = true;                  // receiver autonomous integrity monitoring (fault detection and exclusion)
+  int sat_fault_prn = 0;             // the faulty satellite, 0 = none
+  std::vector<Window> sat_faults;    // when its range is wrong
+  double sat_fault_bias = 0.0;       // m, a step at the start of each window
+  double sat_fault_rate = 0.0;       // m/s, a ramp from the start of each window
 
   // Sensor faults
   std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading

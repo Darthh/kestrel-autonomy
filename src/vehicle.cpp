@@ -129,16 +129,31 @@ void Vehicle::setMeanWind(double speed, double from_deg) {
   mean_wind_ = Vec3(speed * std::cos(toward), speed * std::sin(toward), 0.0);
 }
 
+Vec3 Vehicle::saturate(const Vec3& accel) const {
+  // The rotors give at most thrust_to_weight g, and never pull down. Height comes first: the
+  // horizontal part is cut back to what the thrust has left after the vertical part.
+  const double f_max = thrust_to_weight_ * kGravity / (1.0 + payload_);
+  Vec3 f = accel - gravityNed() - drag_;  // thrust per unit mass, which also has to beat rotor drag
+  f.z() = std::clamp(f.z(), -f_max, 0.0);
+  const double h = f.head<2>().norm(), h_max = std::sqrt(f_max * f_max - f.z() * f.z());
+  if (h > h_max) f.head<2>() *= h_max / h;
+  return f + gravityNed() + drag_;
+}
+
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
+  Vec3 demand = accel_cmd;
+  double lag = kAccelLag;
   if (payload_ > 0.0) {
     // An illustrative external load. Fixed thrust increment, longer response
     // and extra quadratic wind drag. This is not a calibrated airframe model.
     const Vec3 air = x_.v - x_.wind;
-    const Vec3 demand = (accel_cmd - (0.002 * payload_ * air.norm()) * air) / (1.0 + payload_);
-    x_.a += (demand - x_.a) * std::min(1.0, dt / (kAccelLag * (1.0 + payload_)));
-  } else {
-    x_.a += (accel_cmd - x_.a) * std::min(1.0, dt / kAccelLag);
+    demand = (accel_cmd - (0.002 * payload_ * air.norm()) * air) / (1.0 + payload_);
+    lag *= 1.0 + payload_;
   }
+  if (!wing_) demand = saturate(demand);  // on the wing, the bank and speed-change limits below apply
+  // The motors spool up and down first, then the attitude follows: two lags in series.
+  motor_ += (demand - motor_) * (motor_tau_ > 0.0 ? std::min(1.0, dt / motor_tau_) : 1.0);
+  x_.a += (motor_ - x_.a) * std::min(1.0, dt / lag);
   if (on_ground_ && x_.a.z() >= 0.0) x_.a.setZero();  // cannot push into the ground
   const double speed = x_.v.head<2>().norm();
   if (wing_ && speed > 1.0) {
@@ -170,6 +185,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     const Vec3 in_plane = tailsitter_ ? Vec3(0.0, air_body.y(), air_body.z()) : Vec3(air_body.x(), air_body.y(), 0.0);
     drag = -spec_.drag_k * (R0 * in_plane);
   }
+  drag_ = drag;
   if (wing_) yaw_ = std::atan2(x_.v.y(), x_.v.x());
   Mat3 R1;
   if (wing_) {
