@@ -1,6 +1,8 @@
 import json
 import random
+import socket
 import struct
+from contextlib import ExitStack
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,7 +10,7 @@ import pytest
 
 from kestrel_tools.contingency import kestrel_py
 from kestrel_tools.sitl import advance, fly, identify, segment_error
-from kestrel_tools.sitl_links import ArduPilot, hil_frames, json_state, mav, servo_packet
+from kestrel_tools.sitl_links import LOCAL, ArduPilot, bind, hil_frames, json_state, mav, servo_packet
 
 
 def frame(n, channels=16):
@@ -19,6 +21,22 @@ def frame(n, channels=16):
 def stationary():
     return dict(truth=[0., 14., -4.], velocity=[0.]*3, quaternion=[1., 0., 0., 0.],
                 accel=[0., 0., -9.81], gyro=[0.]*3, gps=[0., 14., -4.], gps_valid=True)
+
+
+def test_local_listener_restarts_after_disconnect():
+    with ExitStack() as stack:
+        first = bind(stack, 0, socket.SOCK_STREAM)
+        port = first.getsockname()[1]
+        first.listen(1)
+        with socket.create_connection((LOCAL, port), timeout=2) as client:
+            stream, _ = first.accept()
+            stream.close()
+            assert client.recv(1) == b""
+    with ExitStack() as stack:
+        second = bind(stack, port, socket.SOCK_STREAM)
+        second.listen(1)
+        with pytest.raises(OSError):
+            bind(stack, port, socket.SOCK_STREAM).listen(1)
 
 
 def test_json_wire_and_servo_order():

@@ -77,6 +77,10 @@ def hil_frames(codec, tick, sample, noise):
 
 def bind(stack, port, kind=socket.SOCK_DGRAM):
     endpoint = stack.enter_context(socket.socket(socket.AF_INET, kind))
+    # On Linux a simulator that closes first can leave the local port in TIME_WAIT.
+    # Allow an immediate restart without sharing any live listener or UDP telemetry port.
+    if kind == socket.SOCK_STREAM and os.name == "posix":
+        endpoint.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     endpoint.bind((LOCAL, port))
     endpoint.settimeout(10)
     return endpoint
