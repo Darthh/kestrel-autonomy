@@ -556,7 +556,18 @@ bool AgentSim::State::step() {
     }
 
     const Quat q_before = vehicle.truth().q;
+    const Vec3 last_position = vehicle.truth().p;
     ImuSample imu = vehicle.step(accel_cmd, dt);
+    if (!s.boxes.empty()) {
+      const Vec3 delta = vehicle.truth().p - last_position;
+      const auto hit = traceBoxes(s.boxes, last_position, delta.normalized(), delta.norm(), s.rotor_spec.arm);
+      if (hit.object > 0) {
+        outcome = "crashed";
+        events.push_back({t + dt, "crashed", "contact with scene object " + std::to_string(hit.object)});
+        over = true;
+        return false;
+      }
+    }
     if (vehicle.touchdown().t != last_touchdown) {
       const Touchdown& td = vehicle.touchdown();
       last_touchdown = td.t;
@@ -836,10 +847,14 @@ bool AgentSim::State::step() {
     }
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
-      const double range = lidarRange(vehicle.truth(), terrain, beam, s.lidar_beams, spec, sensor_rng);
+      const auto& truth = vehicle.truth();
+      const auto hit = traceBoxes(s.boxes, truth.p, truth.q * lidarBeam(beam, s.lidar_beams), spec.lidar_range);
+      const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, spec, sensor_rng);
+      const bool obstacle = hit.object > 0 && (!std::isfinite(ground_range) || hit.distance < ground_range);
+      const double range = obstacle ? hit.distance + sensor_rng.normal(spec.lidar_sigma) : ground_range;
       lidar_ranges[static_cast<std::size_t>(beam)] = range;
       // While tracking terrain, each beam is one more terrain height, at the point it hit.
-      if (terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
+      if (!obstacle && terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
         const NavState& x = nav->state();
         const Vec3 d = range * (x.q.toRotationMatrix() * lidarBeam(beam, s.lidar_beams));
         const double sigma_h = std::sqrt(0.5 * nav->cov().topLeftCorner<2, 2>().trace());
