@@ -122,6 +122,9 @@ void Mission::buildTree() {
     if (!emergency_ && flying_ && !in_.imu_ok) {
       emergency_ = true;
       log("emergency", "imu_fault: a gyro or accelerometer axis is stuck");
+    } else if (!emergency_ && flying_ && !in_.motor_ok) {
+      emergency_ = true;
+      log("emergency", "motor_failure: a rotor has lost thrust");
     } else if (!emergency_ && flying_ && in_.battery < s_.battery_critical) {
       emergency_ = true;
       log("emergency", "battery_critical: " + fmt(in_.battery) + "%");
@@ -137,8 +140,9 @@ void Mission::buildTree() {
     }
     return s;
   });
-  auto survey = std::make_unique<Action>(s_.skill.empty() ? "Survey" : "Skill", [this](bool) {
+  auto survey = std::make_unique<Action>(s_.skill.empty() ? "Survey" : "Skill", [this](bool entering) {
     if (skill_) return runSkill();
+    if (usesTrajectory()) return followTrajectory(entering);
     while (next_wp_ < waypoints_.size()) {
       if (insideAnyZone(waypoints_[next_wp_].head<2>(), zones_, zoneMargin(), in_.t)) {
         ++next_wp_;
@@ -249,7 +253,7 @@ Vec3 Mission::accelCommand(const NavState& nav) const {
     v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
   v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : kLandFast);
-  Vec3 a = kVelGain * (v_des - nav.v);
+  Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel;
   limitHorizontal(a, kMaxAccelH);
   a.z() = std::clamp(a.z(), -kMaxAccelV, kMaxAccelV);
   return a;
@@ -397,6 +401,46 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
   while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : kRouteAccept)) route_.erase(route_.begin());
   guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front(), route_.empty() ? velocity : Vec3::Zero()};
   return reached(target, tolerance) ? bt::Status::Success : bt::Status::Running;
+}
+
+bool Mission::usesTrajectory() const {
+  return s_.trajectory == "minsnap" && !vtol_ && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+}
+
+bt::Status Mission::followTrajectory(bool entering) {
+  constexpr double kLeash = 6.0;  // m: the reference waits for a vehicle further behind than this
+  constexpr double kLead = 0.05;  // s: half a tick ahead, so the 50 Hz loop chases it evenly
+  while (next_wp_ < waypoints_.size() && (waypoints_[next_wp_] - in_.nav.p).norm() < 1.0) ++next_wp_;
+  if (next_wp_ == waypoints_.size()) {
+    if (!survey_done_) log("survey_complete");
+    survey_done_ = true;
+    return bt::Status::Success;
+  }
+  if (entering || traj_.empty() || traj_first_ > next_wp_) {
+    std::vector<Vec3> points{in_.nav.p};
+    points.insert(points.end(), waypoints_.begin() + static_cast<std::ptrdiff_t>(next_wp_), waypoints_.end());
+    traj_ = MinSnapTrajectory(points, in_.nav.v, s_.cruise_speed, 0.75 * kMaxAccelH);  // the rest is for feedback
+    traj_first_ = next_wp_;
+    traj_t_ = 0.0;
+    traj_last_ = in_.t;
+    log("trajectory", std::to_string(points.size() - 1) + " legs, " + fmt(traj_.duration()) + " s");
+  }
+  const double dt = in_.t - traj_last_;
+  traj_last_ = in_.t;
+  if ((traj_.at(traj_t_).p - in_.nav.p).norm() < kLeash) traj_t_ += dt;
+  const MinSnapTrajectory::Sample ref = traj_.at(traj_t_ + kLead);
+  guidance_ = {GuidanceMode::Goto, ref.p, ref.v};
+  guidance_.accel = ref.a;
+  while (next_wp_ < waypoints_.size() && traj_t_ >= traj_.timeAt(next_wp_ - traj_first_ + 1)) {
+    ++next_wp_;
+    log("waypoint", std::to_string(next_wp_) + "/" + std::to_string(waypoints_.size()));
+  }
+  if (next_wp_ == waypoints_.size() && reached(waypoints_.back(), kAcceptRadius)) {
+    if (!survey_done_) log("survey_complete");
+    survey_done_ = true;
+    return bt::Status::Success;
+  }
+  return bt::Status::Running;
 }
 
 void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit) {

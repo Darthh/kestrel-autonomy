@@ -13,6 +13,7 @@
 #include "kestrel/nav.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/trajectory.hpp"
 #include "kestrel/ship.hpp"
 
 namespace kestrel {
@@ -32,6 +33,7 @@ struct Guidance {
   Vec3 velocity = Vec3::Zero();  // the target's own velocity (a moving deck), fed forward
   // Start of a survey lane ending at target, which a wing follows as a line. NaN: fly at target.
   Vec3 origin = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  Vec3 accel = Vec3::Zero();  // a trajectory's acceleration, fed forward
 };
 
 // What the autonomy can see on a tick. It never sees the truth.
@@ -46,6 +48,7 @@ struct MissionInputs {
   double safety_blocked = 0.0;  // s the runtime safety monitor has been overriding the tree
   bool deck_valid = false;  // a deck-state broadcast from the ship arrived this tick
   DeckState deck;
+  bool motor_ok = true;  // false once a rotor has failed (ESC telemetry)
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -53,7 +56,7 @@ struct MissionInputs {
 // into an acceleration command.
 //
 //   Root (reactive fallback)
-//   |- EmergencyLand: EmergencyRequired (critical battery or IMU fault) -> LandInPlace
+//   |- EmergencyLand: EmergencyRequired (critical battery, IMU fault or motor failure) -> LandInPlace
 //   |- ReturnToHome:  RthRequired -> FlyHome -> Land
 //   `- Mission:       Takeoff -> Survey -> FlyHome -> Land
 //
@@ -134,6 +137,10 @@ class Mission {
   bt::Status land(const Vec3& target, bool entering);
   bt::Status recover(bool entering);  // land on the ship's deck
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
+  // trajectory = minsnap: one minimum-snap trajectory through the rest of the survey,
+  // tracked with feed-forward, when there are no zones or jammers to route around.
+  bool usesTrajectory() const;
+  bt::Status followTrajectory(bool entering);
   DeckState deckNow() const;          // the last broadcast, dead-reckoned to now
   Vec3 homeNow() const;               // the pad, or the deck's landing spot
   void log(std::string kind, std::string detail = "");
@@ -202,6 +209,10 @@ class Mission {
   bool descending_ = false;   // recovery: in the final descent rather than holding above the deck
   bool deck_waiting_ = false;
   int wave_offs_ = 0;
+  MinSnapTrajectory traj_;
+  std::size_t traj_first_ = 0;  // the waypoint the trajectory's second point is
+  double traj_t_ = 0.0;         // s along it
+  double traj_last_ = 0.0;      // mission time of the last update
 };
 
 }  // namespace kestrel

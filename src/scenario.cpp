@@ -119,6 +119,9 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
     {"vo_delay", &SensorSpec::vo_delay},           {"drag_k", &SensorSpec::drag_k},
     {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
+    {"airspeed_sigma", &SensorSpec::airspeed_sigma}, {"flow_sigma", &SensorSpec::flow_sigma},
+    {"flow_min_range", &SensorSpec::flow_min_range}, {"flow_max_range", &SensorSpec::flow_max_range},
+    {"lidar_range", &SensorSpec::lidar_range},     {"lidar_sigma", &SensorSpec::lidar_sigma},
 };
 
 }  // namespace
@@ -144,6 +147,23 @@ double windowStart(const std::vector<Window>& windows, double t) {
   return -1.0;
 }
 
+// "index@t, ..." pairs, such as agent_failures or motor_failures; each index in [0, hi].
+static std::vector<std::pair<int, double>> indexedTimes(const Config& c, const std::string& key, const std::string& what, int hi) {
+  std::vector<std::pair<int, double>> out;
+  std::istringstream items(c.text(key, ""));
+  std::string item;
+  while (std::getline(items, item, ',')) {
+    const auto at = item.find('@');
+    if (item.find_first_not_of(" \t") == std::string::npos) continue;
+    require(at != std::string::npos, key + " entries look like " + what + "@t");
+    Config f;
+    f.set(key + " " + what + "=" + item.substr(0, at));
+    f.set("t=" + item.substr(at + 1));
+    out.emplace_back(integer(f, key + " " + what, 0, 0, hi), f.number("t", 0.0));
+  }
+  return out;
+}
+
 Scenario Scenario::fromConfig(const Config& c) {
   std::set<std::string> known = {
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
@@ -160,7 +180,9 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
+      "trajectory", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -204,6 +226,12 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.map_featureless = parseZones(c, "map_featureless");
   s.map_change = c.number("map_change", s.map_change);
   s.map_source = c.text("map_source", "");
+  s.airspeed = c.number("airspeed", 0.0) != 0.0;
+  s.airspeed_faults = parseWindows(c, "airspeed_faults");
+  s.airspeed_fault_scale = c.number("airspeed_fault_scale", s.airspeed_fault_scale);
+  s.optical_flow = c.number("optical_flow", 0.0) != 0.0;
+  s.lidar = c.number("lidar", 0.0) != 0.0;
+  s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
   // The site name becomes a folder name: letters, digits and hyphens only.
   require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
                                    s.map_source.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", 6) == std::string::npos),
@@ -315,19 +343,18 @@ Scenario Scenario::fromConfig(const Config& c) {
             "intruder needs north east altitude v_north v_east start: altitude above 0, speed up to 100 m/s, start from 0 s");
   }
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
-  {
-    std::istringstream items(c.text("agent_failures", ""));
-    std::string item;
-    while (std::getline(items, item, ',')) {
-      const auto at = item.find('@');
-      if (item.find_first_not_of(" \t") == std::string::npos) continue;
-      require(at != std::string::npos, "agent_failures entries look like agent@t");
-      Config f;
-      f.set("agent_failures agent=" + item.substr(0, at));
-      f.set("t=" + item.substr(at + 1));
-      s.agent_failures.emplace_back(integer(f, "agent_failures agent", 0, 0, 7), f.number("t", 0.0));
-    }
-  }
+  s.agent_failures = indexedTimes(c, "agent_failures", "agent", 7);
+  s.rotor_model = c.number("rotor_model", 0.0) != 0.0;
+  s.rotors = integer(c, "rotors", s.rotors, 4, 6);
+  s.motor_failures = indexedTimes(c, "motor_failures", "rotor", 5);
+  s.motor_fail_efficiency = c.number("motor_fail_efficiency", s.motor_fail_efficiency);
+  s.ground_effect = c.number("ground_effect", 0.0) != 0.0;
+  s.rotor_wakes = c.number("rotor_wakes", 0.0) != 0.0;
+  s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
+  s.trajectory = c.text("trajectory", s.trajectory);
+  const std::string wind_model = c.text("wind_model", "gm");
+  require(wind_model == "gm" || wind_model == "dryden", "wind_model must be gm or dryden");
+  s.wind.dryden = wind_model == "dryden";
 
   require(s.duration > 0.0 && s.duration <= 14400.0, "duration must be in (0, 14400] s");
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
@@ -343,6 +370,16 @@ Scenario Scenario::fromConfig(const Config& c) {
           "battery_reserve and battery_critical must be in [0, 100]");
   for (const auto& [key, field] : kSensorKeys) require(s.sensors.*field >= 0.0, std::string(key) + " must not be negative");
   require(s.sensors.vo_bias_tau > 0.0, "vo_bias_tau must be positive");
+  require(s.rotors == 4 || s.rotors == 6, "rotors must be 4 or 6");
+  require(s.motor_failures.empty() || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1),
+          "motor_failures need rotor_model on a single multirotor");
+  for (const auto& [rotor, at] : s.motor_failures) {
+    require(rotor < s.rotors && at >= 0.0, "motor_failures entries need an existing rotor and t >= 0");
+  }
+  require(s.motor_fail_efficiency >= 0.0 && s.motor_fail_efficiency < 1.0, "motor_fail_efficiency must be in [0, 1)");
+  require(s.trajectory == "waypoints" || s.trajectory == "minsnap", "trajectory must be waypoints or minsnap");
+  require(s.trajectory == "waypoints" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
+  require(!s.wing_aero || s.airframe != "multirotor", "wing_aero needs a vtol or tailsitter airframe");
   for (const auto& [agent, at] : s.agent_failures) {
     require(agent < s.agents && at >= 0.0, "agent_failures entries need an existing agent and t >= 0");
   }
@@ -357,6 +394,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
+  require(s.airspeed_fault_scale >= 0.0 && s.airspeed_fault_scale <= 2.0, "airspeed_fault_scale must be in [0, 2]");
+  require(s.sensors.flow_max_range > s.sensors.flow_min_range && s.sensors.lidar_range > 0.0,
+          "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
+  // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
+  require(!s.ship || (!s.optical_flow && !s.lidar), "optical_flow and lidar see terrain, not a ship's deck or the sea");
   if (!s.skill.empty()) {
     try {
       api::makeSkill(s.skill, s.skill_args);  // built only to check the name and its arguments

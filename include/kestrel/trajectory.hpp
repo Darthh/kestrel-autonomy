@@ -1,0 +1,48 @@
+#pragma once
+
+#include <array>
+#include <vector>
+
+#include "kestrel/math.hpp"
+
+namespace kestrel {
+
+// A minimum-snap trajectory (Mellinger and Kumar, 2011) through waypoints: one 7th-order
+// polynomial per leg. With only positions fixed at the waypoints, the snap-optimal path is
+// continuous up to its 6th derivative there, which makes it one linear solve, not a QP.
+// It starts from the given velocity and ends at rest. Corners sharper than 45 degrees are
+// taken from rest (velocity, acceleration and jerk zero there), since flying through one at
+// speed swings as wide as the turn radius; gentler corners are flown through. Leg times come
+// from a trapezoidal speed profile at `speed` and `accel`, and the whole is then slowed
+// uniformly, never sped up, until its peak speed and acceleration are within 10 % of those.
+// Long legs are cut into pieces of up to 50 m so that the trajectory can hold its cruise.
+class MinSnapTrajectory {
+ public:
+  struct Sample {
+    Vec3 p = Vec3::Zero();
+    Vec3 v = Vec3::Zero();
+    Vec3 a = Vec3::Zero();
+  };
+
+  MinSnapTrajectory() = default;
+  // `points[0]` is the start. Needs at least two points, each leg at least 0.5 m long.
+  MinSnapTrajectory(const std::vector<Vec3>& points, const Vec3& start_velocity, double speed, double accel);
+
+  bool empty() const { return legs_.empty(); }
+  double duration() const { return empty() ? 0.0 : start_.back() * scale_; }
+  // When it passes points[i].
+  double timeAt(std::size_t i) const { return start_[index_[i]] * scale_; }
+  Sample at(double t) const;
+
+ private:
+  using Coeffs = Eigen::Matrix<double, 8, 3>;  // per leg, in normalised time tau in [0, 1]
+  std::vector<Coeffs> legs_;
+  std::vector<double> T_;      // piece durations, s, before scaling
+  std::vector<std::size_t> index_;  // the piece boundary each input point is
+  std::vector<double> start_;  // time each leg starts, plus the end
+  double scale_ = 1.0;         // time stretch applied after the solve
+  Sample raw(double t) const;  // unscaled
+  void solve(const std::vector<Vec3>& points, const Vec3& start_velocity, const std::vector<char>& stop);
+};
+
+}  // namespace kestrel

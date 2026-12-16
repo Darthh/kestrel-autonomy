@@ -819,6 +819,13 @@ struct SwarmWorld::Impl {
         shot_down[i] = 1;
         events.push_back({t, static_cast<int>(i), "shot_down", "hit by air defense"});
       }
+      if (s.rotor_wakes && running(i)) {
+        std::vector<Vec3> others;
+        for (std::size_t j = 0; j < un; ++j) {
+          if (j != i && airborne(j) && !agents[j]->mission().wingMode()) others.push_back(agents[j]->truth().p);
+        }
+        agents[i]->setRotorWakes(std::move(others));
+      }
       if (running(i)) any = agents[i]->step() || any;
     }
     if (!any) {

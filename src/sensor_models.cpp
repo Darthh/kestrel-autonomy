@@ -1,0 +1,94 @@
+#include "kestrel/sensor_models.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace kestrel {
+
+namespace {
+constexpr double kNoReturn = std::numeric_limits<double>::quiet_NaN();
+}
+
+double raycastTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& dir, double max_range) {
+  // Above the ground (NED z less than minus the terrain height) the clearance is positive.
+  const auto clearance = [&](double s) {
+    const Vec3 q = origin + s * dir;
+    return -q.z() - terrain.height(q.x(), q.y());
+  };
+  constexpr double kStep = 2.0;
+  if (clearance(0.0) <= 0.0) return 0.0;
+  for (double s = 0.0; s < max_range; s += kStep) {
+    const double next = std::min(s + kStep, max_range);
+    if (clearance(next) > 0.0) continue;
+    double lo = s, hi = next;
+    for (int i = 0; i < 20; ++i) {
+      const double mid = 0.5 * (lo + hi);
+      (clearance(mid) > 0.0 ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
+  }
+  return kNoReturn;
+}
+
+double pitotAirspeed(const TruthState& x, double sigma, Rng& rng) {
+  return (x.q.toRotationMatrix().transpose() * (x.v - x.wind)).x() + rng.normal(sigma);
+}
+
+FlowSample opticalFlow(const TruthState& x, const Vec3& body_rate, const Terrain& terrain, const SensorSpec& spec, Rng& rng) {
+  const Mat3 R = x.q.toRotationMatrix();
+  FlowSample f;
+  const double d = raycastTerrain(terrain, x.p, R.col(2), spec.flow_max_range);
+  if (!(d >= spec.flow_min_range)) return f;  // NaN (out of range) fails too
+  const Vec3 vb = R.transpose() * x.v;
+  f.range = d + rng.normal(spec.range_sigma);
+  f.valid = f.range >= spec.flow_min_range;  // the sensor only knows its measured range
+  f.flow = -vb.head<2>() / d - Vec2(body_rate.y(), -body_rate.x());
+  f.flow += Vec2(rng.normal(spec.flow_sigma), rng.normal(spec.flow_sigma));
+  return f;
+}
+
+Vec3 lidarBeam(int i, int n) {
+  const double down = 0.5 * kPi, lowest = 15.0 * kPi / 180.0;
+  const double e = n > 1 ? down - (down - lowest) * i / (n - 1) : down;  // depression below the nose
+  return {std::cos(e), 0.0, std::sin(e)};
+}
+
+double lidarRange(const TruthState& x, const Terrain& terrain, int i, int n, const SensorSpec& spec, Rng& rng) {
+  const double r = raycastTerrain(terrain, x.p, x.q.toRotationMatrix() * lidarBeam(i, n), spec.lidar_range);
+  return std::isfinite(r) ? r + rng.normal(spec.lidar_sigma) : r;
+}
+
+Measurement airspeedMeasurement(double airspeed, Scalar sigma) {
+  Measurement m;
+  m.sensor = Sensor::Airspeed;
+  m.z = MeasVec::Constant(1, airspeed);
+  m.R = MeasMat::Constant(1, 1, sq(sigma));
+  return m;
+}
+
+Measurement flowMeasurement(const FlowSample& f, const Vec3& gyro, const SensorSpec& spec) {
+  const Vec2 v = -f.range * (f.flow + Vec2(gyro.y(), -gyro.x()));
+  Measurement m;
+  m.sensor = Sensor::Flow;
+  m.z = v;
+  m.R = MeasMat::Identity(2, 2) *
+        (sq(f.range) * (sq(spec.flow_sigma) + sq(spec.gyro_noise)) + sq(spec.range_sigma / f.range) * v.squaredNorm());
+  m.anchor = Vec3(f.range, 0.0, 0.0);
+  return m;
+}
+
+std::optional<Measurement> lidarMeasurement(double range, const Vec3& axis, const TerrainPlane& plane, Scalar sigma,
+                                            const NavState& x) {
+  const double den = Vec3(plane.dn, plane.de, 1.0).dot(x.q.toRotationMatrix() * axis);  // cosine-like incidence
+  if (den < 0.3) return std::nullopt;
+  Measurement m;
+  m.sensor = Sensor::Lidar;
+  m.z = MeasVec::Constant(1, range);
+  m.R = MeasMat::Constant(1, 1, sq(sigma) + sq(plane.misfit / den));
+  m.anchor = Vec3(plane.c, plane.dn, plane.de);
+  m.axis = axis;
+  return m;
+}
+
+}  // namespace kestrel
