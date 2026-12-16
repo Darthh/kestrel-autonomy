@@ -6,7 +6,6 @@
 // strapdown propagation, process noise and measurement models.
 namespace kestrel {
 
-using Vec2 = Eigen::Matrix<Scalar, 2, 1>;
 using Mat2 = Eigen::Matrix<Scalar, 2, 2>;
 
 // Error-state layout: dp, dv, dtheta (body frame), dba, dbg, dbvo, dscale, dwind(N, E).

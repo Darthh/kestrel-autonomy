@@ -462,7 +462,7 @@ int main(int argc, char** argv) {
     Vehicle vehicle(s.sensors, s.wind, terrain, rng, Vec2(s.home[0], s.home[1]));
     vehicle.setMotors(s.thrust_to_weight, s.motor_tau);
     vehicle.setPayloadFraction(s.payload_fraction);
-    vehicle.setRotorModel(RotorSpec{});
+    vehicle.setRotorModel(s.rotor_spec);
     vehicle.setGroundEffect(s.ground_effect);
     const double ground0 = -vehicle.truth().p.z();
     Socket gcs = INVALID_SOCKET;
