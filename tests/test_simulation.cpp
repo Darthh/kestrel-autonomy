@@ -12,6 +12,54 @@
 
 using namespace kestrel;
 
+TEST(FlightModels, DensityChangesWingForcesAndLocalWindIsBounded) {
+  Weather w;
+  ASSERT_DOUBLE_EQ(atmosphere(w, 1500).density, 1.225);
+  w.enabled = true;
+  w.temperature = 5;
+  const auto cold = atmosphere(w, 0);
+  w.temperature = 35;
+  const auto warm = atmosphere(w, 0);
+  EXPECT_GT(cold.density, warm.density);
+  EXPECT_GT(warm.pressure, atmosphere(w, 500).pressure);
+  const Vec3 v(11, 0, 0);
+  EXPECT_LT(wingForces({}, v, -gravityNed(), cold.density).lift_deficit.norm(),
+            wingForces({}, v, -gravityNed(), warm.density).lift_deficit.norm());
+  w.local = Vec3(1, 2, -3);
+  w.radius = 20;
+  EXPECT_TRUE(localWind(w, Vec3::Zero(), Vec2::Zero(), v).isApprox(w.local));
+  EXPECT_TRUE(localWind(w, Vec3(20, 0, 0), Vec2::Zero(), v).isZero());
+  w.ridge = 1;
+  EXPECT_LT(localWind(w, Vec3(40, 0, 0), Vec2(0.2, 0), v).z(), 0);
+}
+
+TEST(FlightModels, HotDayTakeoff) {
+  for (const int rotor : {0, 1}) {
+    auto s = Scenario::fromConfig(Config::parse("atmosphere=1\nambient_temp=35\nsite_elevation=300\n"));
+    s.rotor_model = rotor != 0;
+    AgentSim a(s, 1);
+    while (a.time() < 10 && a.step()) {}
+    EXPECT_LT(a.truth().p.z(), -10.0);
+  }
+}
+
+TEST(FlightModels, ProfileValidationAndBlankGround) {
+  for (const auto* cfg : {"inertia=1 1 3", "cg_m=2 0", "battery_wh=30", "wind_zone=0 0 -2 1 2 3",
+                          "profile_status=calibrated", "light=2", "rain_mm_h=-1"}) {
+    EXPECT_THROW(Scenario::fromConfig(Config::parse(cfg)), std::runtime_error) << cfg;
+  }
+  const auto s = Scenario::fromConfig(Config::parse(
+      "scene_vision=1\nmap_featureless=0 0 1000\noptical_flow=1\naltitude=20\nduration=20\n"
+      "rotor_model=1\nmass_kg=2.5\nbattery_wh=100\nhover_w=180\nefficiency=0.5\n"));
+  EXPECT_DOUBLE_EQ(s.rotor_spec.mass, 2.5);
+  EXPECT_NEAR(s.battery_drain_hover, 0.1, 1e-9);
+  AgentSim a(s, 3);
+  while (a.step()) {}
+  const auto r = a.result();
+  EXPECT_FALSE(a.status().vo);
+  EXPECT_TRUE(std::any_of(r.events.begin(), r.events.end(), [](const Event& e) { return e.kind == "texture_lost"; }));
+}
+
 namespace {
 
 Scenario load(const std::string& name) {

@@ -21,6 +21,7 @@ struct WindSpec {
   // Dryden turbulence and a logarithmic wind profile (MIL-F-8785C) instead of the gusts above:
   // `speed` is then the mean wind at 6.1 m (20 ft), and the gusts have a vertical part.
   bool dryden = false;
+  Weather weather{};
 };
 
 struct TruthState {
@@ -155,6 +156,8 @@ class Vehicle {
   // Wing flight with lift, drag, stall and thrust from coefficients (aero.hpp) instead of
   // bank and speed-change limits alone; below the lift the wing can give, the rotors make up
   // the difference at hover power.
+  void setWingSpec(const WingSpec& spec) { wing_spec_ = spec; }
+  Air air() const { return atmosphere(wind_.weather, -x_.p.z()); }
   void setWingAero(bool on) { wing_aero_ = on; }
   double wingAssist() const { return wing_assist_; }  // m/s^2 of lift the rotors are giving
   const Battery& battery() const { return battery_; }

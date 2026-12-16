@@ -33,7 +33,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--profile FILE] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -99,6 +99,9 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << td.rel_speed << ", \"tilt_deg\": " << td.tilt * 180.0 / 3.14159265358979323846
             << ", \"wave_offs\": " << result.wave_offs << "}";
   }
+  summary << ",\n  \"profile\": {\"id\": " << jsonString(scenario.profile_id)
+          << ", \"status\": " << jsonString(scenario.profile_status) << ", \"source\": " << jsonString(scenario.profile_source)
+          << "},\n  \"launch_density\": " << atmosphere(scenario.wind.weather, 0).density;
   summary << "\n}\n";
   return result;
 }
@@ -130,7 +133,7 @@ std::vector<std::uint64_t> parseSeeds(const std::string& spec) {
 int main(int argc, char** argv) {
   bool validating = true;
   try {
-    std::string scenario_path;
+    std::string scenario_path, profile;
     fs::path out_dir = ".";
     std::uint64_t seed = 0;
     bool seed_given = false;
@@ -155,6 +158,8 @@ int main(int argc, char** argv) {
         write_log = true;
       } else if (arg == "--out" && has_value) {
         out_dir = argv[++i];
+      } else if (arg == "--profile" && has_value) {
+        profile = argv[++i];
       } else if (arg == "--set" && has_value) {
         overrides.emplace_back(argv[++i]);
       } else if (!arg.empty() && arg[0] != '-' && scenario_path.empty()) {
@@ -166,6 +171,10 @@ int main(int argc, char** argv) {
     if (scenario_path.empty()) throw std::runtime_error(std::string("missing scenario file\n") + kUsage);
 
     Config config = Config::load(scenario_path);
+    if (!profile.empty()) {
+      const Config model = Config::load(profile);
+      for (const auto& [key, value] : model.entries()) config.set(key + "=" + value);
+    }
     for (const auto& o : overrides) config.set(o);
     if (!seed_given) {
       const double s = config.number("seed", 1.0);
