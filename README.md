@@ -98,6 +98,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Moving-vehicle tracking | Drones keep ground vehicles in custody from rough cues: detections carry no identity and are associated by global nearest neighbour, tolerant of hard turns; a Kalman filter per vehicle, and sensor tasking by expected information gain weighted by the chance of finding the vehicle. |
 | Live ground station | The core compiled to WebAssembly and run in the browser; operator actions recorded as scenario items, exported sessions replay bit for bit; rewind restores the nearest sim-state checkpoint (a deep copy of every vehicle, filter, behavior tree and radio, taken every 30 s) and replays only from there, and new actions branch the run. |
 | Learned pilot | A linear contingency policy trained with the cross-entropy method on a Gymnasium environment (pybind11), flown inside a battery safety floor and scored against the hand-written rules. |
+| Batched learning environment | `ContingencyVectorEnv`, a `gymnasium.vector.VectorEnv`: N flights stepped in one C++ call on the native thread pool with the GIL released, NumPy arrays out, next-step autoreset, and per-episode domain randomization of wind, gusts, IMU/GPS/baro noise, battery temperature, thrust-to-weight and motor lag. Bit for bit the same as `SyncVectorEnv` over single envs, 6.9× faster on 24 cores. |
 | Search-and-rescue perception | Nadir camera with misses and false alarms, geolocation through the navigation estimate, and a multi-target tracker (GNN association, M-hit confirmation, track merging). |
 | Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery or IMU failure. |
 | Rotor limits | Thrust saturates at a thrust-to-weight limit (payload counted), giving up horizontal acceleration before height, and the motors' spin-up lag sits in series with the attitude response; both are scenario keys. |
@@ -114,7 +115,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser and the device's serial input. |
-| Requirements traceability | 52 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Requirements traceability | 57 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
 | Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
@@ -488,12 +489,15 @@ The policy is trained with the cross-entropy method on flights that are always b
 | Learned policy | 0.448 | 54.5 % | 0 % | 9.7 % |
 | Learned policy inside a battery floor (`shielded`) | 0.363 | 46.6 % | 0 % | 10.3 % |
 
+**Batched training.** `ContingencyVectorEnv(num_envs)` steps N flights per call through `kestrel_py.Batch`, which flies them on Kestrel's native thread pool with the GIL released and hands back NumPy arrays; finished episodes restart on the next step (Gymnasium's next-step autoreset). With `randomize=True` (the default) every episode also draws its wind gusts, IMU, GPS and baro noise, ambient (battery) temperature, thrust-to-weight (1.6–2.6) and motor lag (20–60 ms) from the ranges in `contingency.RANDOMIZATION`. Its seeding follows `SyncVectorEnv`, so a seeded run is bit for bit the same as `SyncVectorEnv` over `ContingencyEnv`s at any thread count (a test checks both). `contingency bench` runs the same cross-entropy iteration (24 candidates, every candidate on the same two scenarios, the policy deciding once a second in Python) both ways: 1,178 env steps/s one flight at a time, 8,075 batched, 6.9× faster on 24 cores, ending on identical weights.
+
 The learned policy flies a quarter more survey and lands off home less often, because it turns back sooner when uncertainty grows fast. Nothing guarantees its safety, though: an earlier training run produced a policy that ran out of battery away from home on 5.5 % of held-out flights while still scoring higher than the rules. The `shielded` mode keeps the battery rule as a hard floor, the same runtime-assurance idea as the safety monitor, and still beats the rules on both counts. That is the version a team could field.
 
 ```bash
 cmake -S . -B build -DKESTREL_PYTHON=ON && cmake --build build --target kestrel_py
 PYTHONPATH=tools python -m kestrel_tools.contingency train --mode shielded
 PYTHONPATH=tools python -m kestrel_tools.contingency evaluate --episodes 300
+PYTHONPATH=tools python -m kestrel_tools.contingency bench   # single vs batched env: docs/results/batched_env.json
 ```
 
 ## Real flight data
@@ -793,6 +797,7 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ./build/kestrel_bench                                          # filter timings and allocation check
 ./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
 PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability
+PYTHONPATH=tools python -m kestrel_tools.contingency bench     # batched VectorEnv vs one env at a time (needs -DKESTREL_PYTHON=ON)
 colcon build --base-paths ros2 && colcon test --base-paths ros2   # in a ROS 2 Jazzy environment
 cmake -S . -B build-asan -DKESTREL_SANITIZE=ON                 # GCC or Clang
 emcmake cmake -S . -B build-wasm -DKESTREL_BUILD_TESTS=OFF && cmake --build build-wasm --target kestrel_live
@@ -873,6 +878,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Collision avoidance predicts straight paths.** In hover, drones steer around each other in 3-D from estimates shared by radio, and around a non-cooperative intruder from a sensor track. Every path is predicted straight, so a neighbour that turns hard is caught only by the margins. Wings in cruise do not avoid; they use separate planned altitudes. The intruder sensor is simple: constant 3 m noise, an all-round view to 1 km, an intruder assumed to fly level. These measures do not guarantee separation during all manoeuvres.
 - **Vehicle tracking associates one frame at a time.** Detections carry no identity; global nearest neighbour pairs them with tracks, with no multiple hypotheses and no appearance, so tracks can swap vehicles when they pass unseen, and custody is lower than with known identities (65 % against 68 %). Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
+- **The batched environment batches whole seconds of flight.** Each step is one second of simulated flight per slot, so the speed-up comes from running flights side by side, not from vectorising the physics; the slowest flight in a batch sets the pace of each step. The committed policies were trained with the in-mission trainer (decisions every control tick), not through the vector env, which decides once a second. The randomization ranges are stated, not fitted to any real airframe, and the filter is told the randomized sensor noise, so they test robustness to the vehicle and weather, not to a mistuned filter.
 - **Map matching uses one photo for both camera and map.** With `map_source = atlas:<site>` the camera sees a real NAIP orthophoto, but the same photo as the map: no other season, sun angle, parallax from 3-D relief or lens effects, and only the scene-change noise. Mission Bay is the one site with a scenario. NAIP is resampled to about 5 m per pixel, and its registration error is modelled as the procedural map's (about a metre, slowly varying); NAIP's own specification allows several metres. The procedural map remains the default and is flat unless an elevation grid is given. The registration error model and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
 - **Aircraft models** are unarmed visual approximations. Kestrel uses generic rotor, VTOL and tail-sitter dynamics. Optional survey presets use illustrative energy curves. No aircraft-specific flight performance has been validated.
