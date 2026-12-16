@@ -114,6 +114,10 @@ class Mission {
   const std::array<double, kContingencyFeatures>& contingencyFeatures() const { return features_; }
   // An outside decision (contingency = external) to stop the survey and go home.
   void requestReturn(const std::string& why);
+  // Ground-station commands (kestrel_mavlink --autopilot), in any contingency mode: fly home and
+  // land (outcome rth:operator), or land where it is (outcome landed).
+  void commandReturn();
+  void commandLand();
 
  private:
   bool rthRequired();
@@ -200,6 +204,9 @@ class Mission {
   std::size_t sigma_count_ = 0;
   double next_feature_t_ = 0.0;
   std::string requested_;  // pending outside return request
+  bool commanded_return_ = false;
+  bool land_requested_ = false;  // by a ground station, or mission_end = land after the last waypoint
+  bool holding_ = false;         // mission_end = hold, at the last waypoint
   DeepPtr<api::Skill> skill_;
   std::string skill_status_;
   bool ship_ = false;
