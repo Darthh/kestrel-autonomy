@@ -25,6 +25,26 @@ A profile overlays the scenario and explicit `--set` assignments take precedence
 
 Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit uses each time interval to estimate motor lag and drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
 
+## Trainer, runway and flight envelope
+
+Build the optional Python module. Run `python -m kestrel_tools.envelope --out runs/trainer` to produce a speed, altitude and payload sweep, a trim linearization, an elevator response, a lift-transfer trace, runway scores and a lift-slope sensitivity sweep. Add `--plot` with Matplotlib installed to draw the envelope. A failed solver reports its residual and leaves performance fields empty. It does not establish a physical limit.
+
+```python
+from kestrel_tools.envelope import trainer, trim, linearize
+
+plane = trainer(altitude=100)
+x, u = trim(plane, speed=20, altitude=100)
+A, B = linearize(plane, x, u)
+plane.advance(u, 1.0)
+print(plane.state(), plane.loads(u))
+```
+
+The native `kestrel::Trainer` is an independent flight experiment alongside the mission simulator. Use NED metres, NED velocity, roll/pitch/yaw in radians and body angular rates in rad/s. Inputs in order are throttle, aileron, elevator, rudder, flaps, wheel brake and lift rotors. Primary surfaces accept −1 to 1 and the other inputs accept 0 to 1. Only `hybrid=True` permits lift rotors. The trainer integrates body moments and forces on a rotation matrix, with a smooth post-stall approximation. The hybrid example continuously transfers load between the rotors and wing. Existing waypoint VTOL missions retain their original transition logic.
+
+Three independent spring-damper contacts model a straight northbound runway. Friction, grade and sinusoidal surface roughness are configurable. The example compares two friction coefficients. The hard-landing flag uses the trainer's illustrative 2.5 m/s threshold. Results report first contact, sink rate, peak load, lateral deviation, bounce count, takeoff distance and stopping distance. A distance of −1 means that event has not occurred.
+
+The trim solver assumes still air. It outputs continuous A and B matrices in state order with four input columns (throttle and the three main surfaces). Poles include neutral position modes. The endurance estimate uses a 200 Wh battery, 70% propulsion efficiency and 8 W avionics. These coefficients are illustrative, with no aircraft certification or measured performance claim.
+
 ## Weather
 
 ```sh

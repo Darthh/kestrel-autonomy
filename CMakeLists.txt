@@ -44,6 +44,7 @@ add_library(kestrel
   src/nav_filter.cpp
   src/perception.cpp
   src/aero.cpp
+  src/trainer.cpp
   src/avoidance.cpp
   src/planner.cpp
   src/rotor.cpp
@@ -128,6 +129,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_terrain.cpp
     tests/test_tracking.cpp
     tests/test_trajectory.cpp
+    tests/test_trainer.cpp
     tests/test_vehicle.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
