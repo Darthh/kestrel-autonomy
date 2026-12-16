@@ -103,6 +103,84 @@
       "max_h": 0.5241126611712412,
       "nees_inside": 0.5389221556886228,
       "anees": 2.1800784202640484
+    },
+    {
+      "sequence": "V1_01_easy",
+      "mode": "aided",
+      "filter": "eskf",
+      "seeds": 10,
+      "imu_noise_scale": 1.0,
+      "velocity": "synthetic",
+      "duration": 143.505,
+      "rmse_h": 0.07387731216984082,
+      "max_h": 0.2244262829973352,
+      "nees_inside": 0.18036211699164345,
+      "anees": 16.204027483956864
+    },
+    {
+      "sequence": "V1_01_easy",
+      "mode": "denied",
+      "filter": "eskf",
+      "seeds": 10,
+      "imu_noise_scale": 1.0,
+      "velocity": "synthetic",
+      "duration": 143.505,
+      "rmse_h": 0.44326163424057347,
+      "max_h": 1.1973843901604866,
+      "nees_inside": 0.16295264623955433,
+      "anees": 12.493178471883054
+    },
+    {
+      "sequence": "V1_01_easy",
+      "mode": "inertial",
+      "filter": "eskf",
+      "seeds": 10,
+      "imu_noise_scale": 1.0,
+      "velocity": "synthetic",
+      "duration": 143.505,
+      "rmse_h": 86.91154973564916,
+      "max_h": 235.4545394960212,
+      "nees_inside": 0.08635097493036212,
+      "anees": 30.616851973730814
+    },
+    {
+      "sequence": "V1_01_easy",
+      "mode": "aided",
+      "filter": "eskf",
+      "seeds": 10,
+      "imu_noise_scale": 8.0,
+      "velocity": "synthetic",
+      "duration": 143.505,
+      "rmse_h": 0.04842237872944233,
+      "max_h": 0.13025287136950178,
+      "nees_inside": 0.3767409470752089,
+      "anees": 6.517668296233385
+    },
+    {
+      "sequence": "V1_01_easy",
+      "mode": "denied",
+      "filter": "eskf",
+      "seeds": 10,
+      "imu_noise_scale": 8.0,
+      "velocity": "synthetic",
+      "duration": 143.505,
+      "rmse_h": 0.40883003785254735,
+      "max_h": 0.9518693675604862,
+      "nees_inside": 0.3231197771587744,
+      "anees": 9.149519908023937
+    },
+    {
+      "sequence": "V1_01_easy",
+      "mode": "inertial",
+      "filter": "eskf",
+      "seeds": 10,
+      "imu_noise_scale": 8.0,
+      "velocity": "synthetic",
+      "duration": 143.505,
+      "rmse_h": 163.18533070102438,
+      "max_h": 613.2633386866411,
+      "nees_inside": 0.83008356545961,
+      "anees": 2.6501013603647867
     }
   ]
 }

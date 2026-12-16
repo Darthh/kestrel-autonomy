@@ -805,7 +805,7 @@
     const card = $("#real-table").closest("article");
     if (!rd) { card.hidden = true; return; }
     const r0 = rd.rows[0];
-    $("#real-sub").textContent = "Real ADIS16448 IMU data from " + r0.sequence + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
+    $("#real-sub").textContent = "Real ADIS16448 IMU data from " + [...new Set(rd.rows.map((r) => r.sequence))].join(" and ") + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
       r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate. Rows marked stereo VO replace the synthetic velocity with visual odometry computed from the sequence's own stereo cameras.";
     const MODE = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
     tableRows("#real-table", rd.rows.map((r) => [

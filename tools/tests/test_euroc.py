@@ -50,6 +50,17 @@ def test_replay_on_real_imu_is_accurate_and_consistent(tmp_path):
         assert stereo["rmse_h"] < 0.4 and stereo["max_h"] < 1.0 and stereo["anees"] < 4.5
 
 
+SECOND = runner.ROOT / "data" / "euroc" / "V1_01_easy"
+
+
+@pytest.mark.skipif(not (SECOND / "imu.csv").exists(), reason="EuRoC V1_01_easy not fetched")
+def test_second_sequence_stays_accurate_though_8x_is_not_enough_to_be_consistent(tmp_path):
+    rows = {(r["imu_noise_scale"], r["mode"]): r for r in euroc.evaluate(SECOND, tmp_path, seeds=3)}
+    assert rows[(8.0, "aided")]["rmse_h"] < 0.1 and rows[(8.0, "denied")]["rmse_h"] < 0.6
+    assert rows[(8.0, "aided")]["anees"] < rows[(1.0, "aided")]["anees"]  # inflation helps, as on V1_02
+    assert rows[(8.0, "inertial")]["anees"] < 4.5
+
+
 def test_member_path_refuses_names_that_leave_the_target(tmp_path):
     assert euroc.member_path(tmp_path, "mav0/cam0/data/1.png") == (tmp_path / "cam0" / "data" / "1.png").resolve()
     with pytest.raises(ValueError, match="outside"):
