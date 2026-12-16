@@ -7,7 +7,7 @@
 // the motor outputs straight onto Kestrel's rotor model. Optionally streams HEARTBEAT, ATTITUDE
 // and GLOBAL_POSITION_INT over UDP so a ground station can watch the truth.
 //
-//   kestrel_mavlink [--scenario file.cfg] [--port 4560] [--speed 1] [--seconds N] [--seed N]
+//   kestrel_mavlink [--scenario file.cfg] [--listen 127.0.0.1] [--port 4560] [--speed 1] [--seconds N] [--seed N]
 //                   [--origin lat,lon,alt] [--mag north,east,down] [--gcs host:port] [--log truth.csv]
 //   kestrel_mavlink --examples     one frame of each message with fixed values (pymavlink cross-check)
 //
@@ -65,6 +65,7 @@ constexpr double kGpsSigmaH = 0.3, kGpsSigmaV = 0.5, kGpsVelSigma = 0.05;  // m,
 
 struct Options {
   std::string scenario;
+  std::string listen = "127.0.0.1";  // loopback unless PX4 runs on another machine: the link has no authentication
   int port = 4560;
   double speed = 1.0;    // x real time once PX4 is flying; 0 = as fast as PX4 keeps up
   double seconds = 0.0;  // 0: until PX4 disconnects
@@ -98,6 +99,7 @@ Options parse(int argc, char** argv) {
       return argv[++i];
     };
     if (a == "--scenario") o.scenario = value();
+    else if (a == "--listen") o.listen = value();
     else if (a == "--port") o.port = std::stoi(value());
     else if (a == "--speed") o.speed = std::stod(value());
     else if (a == "--seconds") o.seconds = std::stod(value());
@@ -225,11 +227,11 @@ int main(int argc, char** argv) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<std::uint16_t>(o.port));
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (inet_pton(AF_INET, o.listen.c_str(), &addr.sin_addr) != 1) throw std::invalid_argument("--listen wants an IPv4 address");
     if (server == INVALID_SOCKET || bind(server, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(server, 1) != 0) {
       throw std::runtime_error("cannot listen on TCP port " + std::to_string(o.port));
     }
-    std::cout << "kestrel_mavlink: waiting for PX4 on TCP port " << o.port << std::endl;
+    std::cout << "kestrel_mavlink: waiting for PX4 on TCP " << o.listen << ':' << o.port << std::endl;
     Socket px4 = accept(server, nullptr, nullptr);
     closeSocket(server);
     if (px4 == INVALID_SOCKET) throw std::runtime_error("accept failed");

@@ -49,11 +49,13 @@ add_library(kestrel
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
+  src/sensor_models.cpp
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp
   src/swarm.cpp
   src/telemetry_log.cpp
+  src/trajectory.cpp
   src/terrain.cpp
   src/tracking.cpp
   src/vehicle.cpp)
@@ -117,6 +119,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
+    tests/test_sensor_models.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
@@ -124,6 +127,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_telemetry_log.cpp
     tests/test_terrain.cpp
     tests/test_tracking.cpp
+    tests/test_trajectory.cpp
     tests/test_vehicle.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")

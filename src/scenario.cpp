@@ -119,6 +119,9 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
     {"vo_delay", &SensorSpec::vo_delay},           {"drag_k", &SensorSpec::drag_k},
     {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
+    {"airspeed_sigma", &SensorSpec::airspeed_sigma}, {"flow_sigma", &SensorSpec::flow_sigma},
+    {"flow_min_range", &SensorSpec::flow_min_range}, {"flow_max_range", &SensorSpec::flow_max_range},
+    {"lidar_range", &SensorSpec::lidar_range},     {"lidar_sigma", &SensorSpec::lidar_sigma},
 };
 
 }  // namespace
@@ -179,7 +182,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "trajectory"};
+      "trajectory", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -223,6 +226,12 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.map_featureless = parseZones(c, "map_featureless");
   s.map_change = c.number("map_change", s.map_change);
   s.map_source = c.text("map_source", "");
+  s.airspeed = c.number("airspeed", 0.0) != 0.0;
+  s.airspeed_faults = parseWindows(c, "airspeed_faults");
+  s.airspeed_fault_scale = c.number("airspeed_fault_scale", s.airspeed_fault_scale);
+  s.optical_flow = c.number("optical_flow", 0.0) != 0.0;
+  s.lidar = c.number("lidar", 0.0) != 0.0;
+  s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
   // The site name becomes a folder name: letters, digits and hyphens only.
   require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
                                    s.map_source.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", 6) == std::string::npos),
@@ -385,6 +394,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
+  require(s.airspeed_fault_scale >= 0.0 && s.airspeed_fault_scale <= 2.0, "airspeed_fault_scale must be in [0, 2]");
+  require(s.sensors.flow_max_range > s.sensors.flow_min_range && s.sensors.lidar_range > 0.0,
+          "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
+  // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
+  require(!s.ship || (!s.optical_flow && !s.lidar), "optical_flow and lidar see terrain, not a ship's deck or the sea");
   if (!s.skill.empty()) {
     try {
       api::makeSkill(s.skill, s.skill_args);  // built only to check the name and its arguments
