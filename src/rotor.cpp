@@ -131,8 +131,8 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
       // Spinning: the torque arrives a motor lag late, when the body has turned on by w_z tau.
       // Point it where the body will be, or roll and pitch couple into each other.
       const double lead = -w_.z() * spec_.motor_tau;
-      const double c = std::cos(lead), s = std::sin(lead);
-      tau_cmd.head<2>() = Eigen::Vector2d(c * tau_cmd.x() - s * tau_cmd.y(), s * tau_cmd.x() + c * tau_cmd.y()).cast<Scalar>();
+      const double cl = std::cos(lead), sl = std::sin(lead);
+      tau_cmd.head<2>() = Eigen::Vector2d(cl * tau_cmd.x() - sl * tau_cmd.y(), sl * tau_cmd.x() + cl * tau_cmd.y()).cast<Scalar>();
     }
     const double collective = mass * std::max(0.0, thrust_cmd.dot(-R_.col(2)));
     const std::vector<double> cmd = allocate(collective, tau_cmd);
