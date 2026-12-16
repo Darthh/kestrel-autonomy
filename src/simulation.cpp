@@ -445,6 +445,9 @@ struct AgentSim::State {
     return sol;
   }
 
+  // The C2 antenna, on a 2 m mast at the home pad.
+  Vec3 groundStation() const { return {s.home[0], s.home[1], -terrain.height(s.home[0], s.home[1]) - 2.0}; }
+
   bool gpsJammed(double t) const {
     return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
   }
@@ -482,7 +485,7 @@ bool AgentSim::State::step() {
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
       row.vo = camera_valid && !inAny(s.vo_outages, t);
-      row.link = !inAny(s.link_losses, t);
+      row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || radioClear(terrain, groundStation(), vehicle.truth().p));
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
       row.baro_ok = baro_health.healthy();
@@ -894,6 +897,7 @@ Mission& AgentSim::mission() { return st_->mission; }
 const Mission& AgentSim::mission() const { return st_->mission; }
 const NavFilter& AgentSim::navigation() const { return *st_->nav; }
 const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
+const Terrain& AgentSim::terrain() const { return st_->terrain; }
 double AgentSim::battery() const { return st_->battery; }
 DeckState AgentSim::deck() const { return st_->ship ? st_->ship->at(time()) : DeckState{}; }
 const std::vector<Event>& AgentSim::sensorEvents() const { return st_->events; }

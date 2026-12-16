@@ -9,6 +9,13 @@
 
 namespace kestrel {
 
+class Terrain;
+
+// Radio line of sight from a to b (NED, m): the terrain stays out of 60 % of the first Fresnel
+// zone at this wavelength (0.125 m is 2.4 GHz). shortcut: no diffraction, path loss or
+// vegetation, so a blocked path is simply lost; add a knife-edge loss if links need a margin.
+bool radioClear(const Terrain& terrain, const Vec3& a, const Vec3& b, double wavelength = 0.125);
+
 // A plane fitted to the terrain around a point: height ~ c + dn * north + de * east. `misfit`
 // is how far the terrain curves away from it over the fitting half-width (m, RMS).
 struct TerrainPlane {
