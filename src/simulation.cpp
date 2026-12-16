@@ -8,10 +8,12 @@
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
 #include "kestrel/deep_ptr.hpp"
+#include "kestrel/fdi.hpp"
 #include "kestrel/integrity.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
@@ -228,6 +230,7 @@ struct AgentSim::State {
       RotorSpec rotor;
       rotor.rotors = scenario.rotors;
       vehicle.setRotorModel(rotor);
+      if (scenario.motor_fdi) fdi.emplace(rotor, 1.0 + scenario.payload_fraction, 1.0 / spec.imu_rate);
     }
     vehicle.setGroundEffect(scenario.ground_effect);
     vehicle.setWingAero(scenario.wing_aero);
@@ -396,6 +399,7 @@ struct AgentSim::State {
   int wind_index = -1;        // last wind change applied
   std::vector<char> rotor_failed;  // per motor_failures entry: applied yet
   bool motor_ok = true;
+  std::optional<MotorFdi> fdi;  // motor_fdi: no ESC telemetry, failures isolated from the IMU
 
   // One receiver epoch: pseudoranges to every satellite from the apparent position, a clock
   // that drifts, the scheduled satellite fault, then least squares with RAIM.
@@ -458,10 +462,10 @@ bool AgentSim::State::step() {
       const auto& [rotor, at] = s.motor_failures[i];
       if (rotor_failed[i] || t < at) continue;
       rotor_failed[i] = 1;
-      vehicle.failRotor(rotor, s.motor_fail_efficiency);
-      motor_ok = false;  // the ESCs report it
+      vehicle.failRotor(rotor, s.motor_fail_efficiency, !fdi);
+      if (!fdi) motor_ok = false;  // the ESCs report it
       events.push_back({t, "motor_failure", "rotor " + std::to_string(rotor) + " keeps " + fmt(100.0 * s.motor_fail_efficiency) + " % thrust" +
-                                                (vehicle.rotorcraft()->yawLost() ? "; heading given up" : "")});
+                                                (fdi ? "; not reported" : vehicle.rotorcraft()->yawLost() ? "; heading given up" : "")});
     }
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
@@ -567,6 +571,13 @@ bool AgentSim::State::step() {
     }
     last_accel = imu.accel;
     last_gyro = imu.gyro;
+    // Armed only in flight clear of the ground, where contact and ground effect break the model.
+    if (fdi && fdi->update(imu.gyro, imu.accel, vehicle.rotorcraft()->modelThrust(), mission.airborne() && height_agl > 2.0)) {
+      vehicle.reportRotor(fdi->isolated(), 0.0);
+      motor_ok = false;
+      events.push_back({t, "motor_failure_detected", "rotor " + std::to_string(fdi->isolated()) + " isolated from the IMU, treated as dead" +
+                                                         (vehicle.rotorcraft()->yawLost() ? "; heading given up" : "")});
+    }
     if (imu_ok && (gyro_stuck.update(imu.gyro) || accel_stuck.update(imu.accel))) {
       imu_ok = false;
       failed_gyro_axis = gyro_stuck.stuckAxis();

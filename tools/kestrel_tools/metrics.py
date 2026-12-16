@@ -177,6 +177,8 @@ def compute(run: Run) -> dict:
     spoof_detected = first_event(run, "gps_spoof_detected")
     spoof_windows = windows(run.config, "gps_spoofs")
     imu_fault = first_event(run, "imu_fault")
+    motor_failed = first_event(run, "motor_failure")
+    motor_detected = first_event(run, "motor_failure_detected")
     gyro_windows = windows(run.config, "gyro_stuck")
 
     # Closest the true path came to the edge of any no-fly zone active at that moment (negative = inside).
@@ -210,6 +212,10 @@ def compute(run: Run) -> dict:
         "wind_rmse": _rms(wind_err[-600:]),  # last 60 s airborne, after the estimate has settled
         "spoof_detect_delay": _delay(spoof_detected, spoof_windows[0][0] if spoof_windows else None),
         "imu_fault_delay": _delay(imu_fault, gyro_windows[0][0] if gyro_windows else None),
+        "motor_fdi_delay": _delay(motor_detected, motor_failed["t"] if motor_failed else None),
+        # Details start "rotor <i> ...".
+        "motor_isolated_right": bool(motor_failed and motor_detected and motor_failed["detail"].split()[1] == motor_detected["detail"].split()[1]),
+        "motor_false_alarms": sum(1 for e in run.events if e["kind"] == "motor_failure_detected" and (not motor_failed or e["t"] < motor_failed["t"])),
         "event_kinds": sorted({e["kind"] for e in run.events}),
         "nfz_clearance": float(min(clearance)) if clearance else None,
         "safety_overrides": int(run.summary.get("safety_overrides", 0)),

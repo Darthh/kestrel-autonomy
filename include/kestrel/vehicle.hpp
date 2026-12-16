@@ -144,9 +144,13 @@ class Vehicle {
   // outside autopilot flies it; needs the rotor model. Returns the IMU sample, as step() does.
   ImuSample stepRotors(const std::vector<double>& throttle, double dt);
   const Rotorcraft* rotorcraft() const { return rotor_ ? &*rotor_ : nullptr; }
-  // Rotor i keeps `efficiency` of its thrust (rotor model only).
-  void failRotor(int i, double efficiency) {
-    if (rotor_) rotor_->failRotor(i, efficiency);
+  // Rotor i keeps `efficiency` of its thrust (rotor model only); unless `reported`, the
+  // controller flies on as if it were healthy until reportRotor.
+  void failRotor(int i, double efficiency, bool reported = true) {
+    if (rotor_) rotor_->failRotor(i, efficiency, reported);
+  }
+  void reportRotor(int i, double efficiency) {
+    if (rotor_) rotor_->reportRotor(i, efficiency);
   }
   // Extra rotor thrust near the ground (Cheeseman and Bennett).
   void setGroundEffect(bool on) { ground_effect_ = on; }

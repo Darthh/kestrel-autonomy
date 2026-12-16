@@ -62,7 +62,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser altimeter, optical flow, lidar, and camera-to-orthophoto map matching. |
-| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, slow-spoof CUSUM, and pseudorange GNSS with RAIM. |
+| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM. |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Planning and assurance | A* around no-fly zones with a 3σ margin, re-planning mid-flight, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
 | Airframes | Multirotor, quad-plane and tail-sitter (V-BAT style) models; opt-in 6-DOF rotors, motor failures, Dryden turbulence, wing aerodynamics and a battery thermal model. |

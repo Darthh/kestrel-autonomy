@@ -181,7 +181,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
-      "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
+      "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "trajectory", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
@@ -348,6 +348,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.rotors = integer(c, "rotors", s.rotors, 4, 6);
   s.motor_failures = indexedTimes(c, "motor_failures", "rotor", 5);
   s.motor_fail_efficiency = c.number("motor_fail_efficiency", s.motor_fail_efficiency);
+  s.motor_fdi = c.number("motor_fdi", 0.0) != 0.0;
   s.ground_effect = c.number("ground_effect", 0.0) != 0.0;
   s.rotor_wakes = c.number("rotor_wakes", 0.0) != 0.0;
   s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
@@ -377,6 +378,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(rotor < s.rotors && at >= 0.0, "motor_failures entries need an existing rotor and t >= 0");
   }
   require(s.motor_fail_efficiency >= 0.0 && s.motor_fail_efficiency < 1.0, "motor_fail_efficiency must be in [0, 1)");
+  require(!s.motor_fdi || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1), "motor_fdi needs rotor_model on a single multirotor");
   require(s.trajectory == "waypoints" || s.trajectory == "minsnap", "trajectory must be waypoints or minsnap");
   require(s.trajectory == "waypoints" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
   require(!s.wing_aero || s.airframe != "multirotor", "wing_aero needs a vtol or tailsitter airframe");

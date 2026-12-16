@@ -66,6 +66,8 @@ struct Scenario {
   int rotors = 4;                 // 4 (quad X) or 6 (hex X), with rotor_model
   std::vector<std::pair<int, double>> motor_failures;  // "rotor@t, ...": that rotor loses thrust at t
   double motor_fail_efficiency = 0.0;  // share of thrust a failed rotor keeps
+  // No ESC telemetry: a failed rotor goes unreported until the IMU-residual detector (fdi.hpp) isolates it.
+  bool motor_fdi = false;
   bool ground_effect = false;     // extra rotor thrust near the surface
   bool rotor_wakes = false;       // in a fleet, rotor downwash pushes on vehicles below
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall

@@ -40,7 +40,9 @@ Rotorcraft::Rotorcraft(const RotorSpec& spec) : spec_(spec) {
     B_.col(i) << 1.0, -spec_.arm * std::sin(angle), spec_.arm * std::cos(angle), spec_.yaw_moment * spin;
   }
   efficiency_.assign(static_cast<std::size_t>(n), 1.0);
+  assumed_ = efficiency_;
   thrust_.assign(static_cast<std::size_t>(n), 0.0);
+  model_ = model_avg_ = thrust_;
   updateAllocation();
 }
 
@@ -48,8 +50,8 @@ void Rotorcraft::updateAllocation() {
   Eigen::Matrix<double, 4, Eigen::Dynamic> B = B_;
   int working = 0;
   for (int i = 0; i < spec_.rotors; ++i) {
-    B.col(i) *= efficiency_[static_cast<std::size_t>(i)];
-    if (efficiency_[static_cast<std::size_t>(i)] > 0.5) ++working;
+    B.col(i) *= assumed_[static_cast<std::size_t>(i)];
+    if (assumed_[static_cast<std::size_t>(i)] > 0.5) ++working;
   }
   // A quad that has lost a rotor cannot hold thrust, roll, pitch and yaw at once: drop yaw.
   yaw_lost_ = working < 4;
@@ -60,9 +62,15 @@ void Rotorcraft::updateAllocation() {
   alloc_.leftCols(rows) = pinv;
 }
 
-void Rotorcraft::failRotor(int i, double efficiency) {
+void Rotorcraft::failRotor(int i, double efficiency, bool reported) {
   if (i < 0 || i >= spec_.rotors) return;
   efficiency_[static_cast<std::size_t>(i)] = std::clamp(efficiency, 0.0, 1.0);
+  if (reported) reportRotor(i, efficiency);
+}
+
+void Rotorcraft::reportRotor(int i, double efficiency) {
+  if (i < 0 || i >= spec_.rotors) return;
+  assumed_[static_cast<std::size_t>(i)] = std::clamp(efficiency, 0.0, 1.0);
   updateAllocation();
 }
 
@@ -110,6 +118,7 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
   const Vec3 J = spec_.inertia * mass_factor;  // a payload slung under the centre adds inertia roughly in proportion
   const double motor = spec_.motor_tau > 0.0 ? std::min(1.0, h / spec_.motor_tau) : 1.0;
   thrust_avg_.setZero();
+  std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
   for (int s = 0; s < kSubsteps; ++s) {
     const Vec3 up = thrust_cmd.norm() > 1e-3 ? thrust_cmd : Vec3(-R_.col(2));
     const Mat3 Rd = attitudeFor(up, yaw);
@@ -147,6 +156,7 @@ void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_fac
     cmd[i] = t_max_ * (std::isfinite(throttle[i]) ? std::clamp(throttle[i], 0.0, 1.0) : 0.0);
   }
   thrust_avg_.setZero();
+  std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
   for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
 }
 
@@ -155,6 +165,8 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
   for (std::size_t i = 0; i < thrust_.size(); ++i) {
     thrust_[i] += (efficiency_[i] * cmd[i] - thrust_[i]) * motor;
     actual[i] = thrust_[i] * thrust_gain;
+    model_[i] += (cmd[i] - model_[i]) * motor;
+    model_avg_[i] += model_[i] / kSubsteps;
   }
   double total = 0.0;
   Vec3 tau;
