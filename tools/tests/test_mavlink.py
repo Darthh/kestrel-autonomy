@@ -1,0 +1,155 @@
+"""MAVLink HIL endpoint: the codec against pymavlink, and a lockstep flight with a fake autopilot."""
+
+import math
+import re
+import os
+import socket
+import subprocess
+import time
+
+import pytest
+
+os.environ["MAVLINK20"] = "1"  # before pymavlink is imported
+mavutil = pytest.importorskip("pymavlink.mavutil")
+from pymavlink.dialects.v20 import common as mavlink  # noqa: E402
+
+from kestrel_tools.runner import find_sim  # noqa: E402
+
+HOVER = 0.5  # thrust-to-weight 2: half of every rotor's thrust holds the weight
+
+
+def free_port(kind=socket.SOCK_STREAM) -> int:
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_frames_match_pymavlink_byte_for_byte():
+    out = subprocess.run([str(find_sim("kestrel_mavlink")), "--examples"], check=True, capture_output=True, text=True, timeout=30).stdout
+    ours = dict(line.split() for line in out.splitlines())
+    mav = mavlink.MAVLink(None, srcSystem=42, srcComponent=1)
+    expected = {
+        "HEARTBEAT": mav.heartbeat_encode(2, 0, 129, 65536, 4, 3),
+        "ATTITUDE": mav.attitude_encode(123456, 0.125, -0.25, 3.0, 0.5, -1.5, 0.0),
+        "GLOBAL_POSITION_INT": mav.global_position_int_encode(123456, 473977420, 85455940, 498250, 10250, 120, -35, -50, 9000),
+        "HIL_ACTUATOR_CONTROLS": mav.hil_actuator_controls_encode(1234567890, [0.5, 0.625, 0.75, 0.875] + [0.0] * 12, 129, 1),
+        "HIL_SENSOR": mav.hil_sensor_encode(4000, 0.25, -0.5, -9.75, 0.0625, -0.03125, 0.0, 0.21875, 0.015625, 0.4375,
+                                            955.25, 0.0, 488.5, 11.75, 0x1BFF, 0),
+        "HIL_GPS": mav.hil_gps_encode(200000, 3, 473977420, 85455940, 488000, 30, 50, 125, 100, -75, -20, 32313, 10, 0, 0),
+        "HIL_STATE_QUATERNION": mav.hil_state_quaternion_encode(40000, [0.5, 0.5, -0.5, 0.5], 0.25, -0.125, 1.0, 473977420, 85455940,
+                                                                498000, 150, -20, 5, 0, 0, 12, -40, -1000),
+    }
+    assert set(ours) == set(expected)
+    for name, msg in expected.items():
+        mav.seq = 7
+        assert ours[name] == msg.pack(mav).hex(), name
+
+
+class FakeAutopilot:
+    """Plays PX4's side of the simulator protocol: connects, answers every HIL_SENSOR with motor outputs."""
+
+    def __init__(self, port):
+        for _ in range(100):
+            try:
+                self.link = mavutil.mavlink_connection(f"tcp:127.0.0.1:{port}", source_system=1, source_component=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.link.write(bytes([0xFD, 0x00, 0x13, 0x37]) + os.urandom(40))  # junk the endpoint must skip
+        self.link.mav.heartbeat_send(2, 12, 0, 0, 3)
+        self.sensors, self.truth, self.gps = [], None, 0
+
+    def step(self, motors):
+        """Waits for the next HIL_SENSOR and answers it; returns it."""
+        while True:
+            m = self.link.recv_match(blocking=True, timeout=10)
+            assert m is not None, "the endpoint stopped sending"
+            kind = m.get_type()
+            if kind == "HIL_STATE_QUATERNION":
+                self.truth = m
+            elif kind == "HIL_GPS":
+                self.gps += 1
+            elif kind == "HIL_SENSOR":
+                self.sensors.append(m)
+                self.link.mav.hil_actuator_controls_send(m.time_usec, list(motors) + [0.0] * 12, 128 | 1, 1)
+                return m
+
+    def height(self, ground):
+        return (self.truth.alt - ground) / 1e3, -self.truth.vz / 100.0
+
+
+def test_fake_autopilot_flies_kestrel_in_lockstep(tmp_path):
+    port, gcs_port = free_port(), free_port(socket.SOCK_DGRAM)
+    gcs = mavutil.mavlink_connection(f"udpin:127.0.0.1:{gcs_port}")
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--port", str(port), "--speed", "0", "--seconds", "30",
+                            "--gcs", f"127.0.0.1:{gcs_port}", "--log", str(tmp_path / "truth.csv")],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        ap = FakeAutopilot(port)
+        rest = [ap.step([0.0] * 4) for _ in range(250)]  # 1 s on the ground, disarmed
+        ground = ap.truth.alt
+
+        # At rest, in PX4's units and frames: FRD specific force, hPa, gauss.
+        assert abs(sum(s.zacc for s in rest) / len(rest) + 9.80665) < 0.2  # plus the turn-on bias
+        assert abs(sum(s.xacc for s in rest) / len(rest)) < 0.2
+        assert 950 < rest[-1].abs_pressure < 960 and abs(rest[-1].pressure_alt - 488) < 3  # ISA at 488 m
+        assert abs(rest[-1].zmag - 0.43) < 0.05 and abs(rest[-1].xmag - 0.21) < 0.05
+        assert rest[-1].fields_updated == 0x1BFF
+        assert [b.time_usec - a.time_usec for a, b in zip(rest, rest[1:])] == [4000] * (len(rest) - 1)  # lockstep, 250 Hz
+
+        # Climb to 5 m and hold, with a small attitude and rate loop mixed onto PX4's quad X: a
+        # wrong motor order would turn its damping into a push and tip the vehicle over.
+        target = 5.0
+
+        def fly(steps, boost=(0.0, 0.0, 0.0, 0.0)):
+            for _ in range(steps):
+                h, vz = ap.height(ground)
+                w, x, y, z = ap.truth.attitude_quaternion
+                roll = math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+                pitch = math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
+                g = ap.sensors[-1]
+                r = -0.045 * roll - 0.03 * g.xgyro
+                p = -0.045 * pitch - 0.03 * g.ygyro
+                yaw = -0.5 * g.zgyro
+                u = HOVER + 0.08 * (target - h) - 0.12 * vz
+                mix = [u - r + p + yaw, u + r - p + yaw, u + r + p - yaw, u - r - p - yaw]  # PX4 outputs 0..3
+                ap.step([min(1.0, max(0.0, m + b)) for m, b in zip(mix, boost)])
+
+        fly(250 * 12)
+        h, vz = ap.height(ground)
+        assert abs(h - target) < 0.3 and abs(vz) < 0.2
+
+        # PX4's motor order, by the body rate each pair of motors turns: left side up rolls right,
+        # front up pitches nose up, the counter-clockwise pair yaws right.
+        def kick(boost):
+            fly(25, boost)
+            rates = ap.sensors[-1]
+            fly(500)  # the loop levels it out again
+            return rates
+
+        r = kick([-0.05, 0.05, 0.05, -0.05])  # outputs 1, 2 are rear left and front left
+        assert r.xgyro > 0.1 and abs(r.ygyro) < 0.3 * r.xgyro
+        r = kick([0.05, -0.05, 0.05, -0.05])  # outputs 0, 2 are the front pair
+        assert r.ygyro > 0.1 and abs(r.xgyro) < 0.3 * r.ygyro
+        r = kick([0.1, 0.1, -0.1, -0.1])  # outputs 0, 1 spin counter-clockwise
+        assert r.zgyro > 0.05 and abs(r.xgyro) < 0.3 * r.zgyro
+        h, _ = ap.height(ground)
+        assert abs(h - target) < 0.5
+        assert ap.gps > 20
+
+        # The ground station stream shows the vehicle.
+        seen = {}
+        while (m := gcs.recv_match(blocking=True, timeout=1)) is not None:  # keep the latest of each
+            if m.get_srcSystem() == 42:
+                seen[m.get_type()] = m
+        assert {"HEARTBEAT", "ATTITUDE", "GLOBAL_POSITION_INT"} <= set(seen)
+        assert seen["HEARTBEAT"].type == mavlink.MAV_TYPE_QUADROTOR
+        assert 2.0 < seen["GLOBAL_POSITION_INT"].relative_alt / 1e3 < 8.0
+        assert math.isfinite(seen["ATTITUDE"].roll)
+        ap.link.close()
+        out, _ = sim.communicate(timeout=30)
+    finally:
+        sim.kill()
+    assert re.search(r"done, [1-9]\d* bad frames", out), out  # the junk was seen and dropped
+    rows = (tmp_path / "truth.csv").read_text().splitlines()
+    assert rows[0].startswith("t,north,east,down") and len(rows) > 100

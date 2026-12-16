@@ -5,3 +5,4 @@ pyyaml>=6
 pybind11>=2.12
 gymnasium>=1.0
 pillow>=10
+pymavlink>=2.4  # MAVLink HIL tests

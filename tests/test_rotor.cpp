@@ -86,6 +86,27 @@ TEST(Rotor, QuadWithARotorOutSpinsButKeepsItsThrustUp) {
   EXPECT_NEAR(lift, kGravity, 0.5);
 }
 
+TEST(Rotor, DirectThrottlesHoverAndTorqueAsTheLayoutSays) {
+  Rotorcraft rc;
+  rc.settle(0.0);
+  // Thrust-to-weight 2: half throttle on every rotor holds the weight, with no torque.
+  for (int k = 0; k < 100; ++k) rc.stepRotors({0.5, 0.5, 0.5, 0.5}, 1.0, 1.0, 0.005);
+  EXPECT_NEAR(-rc.thrust().z(), kGravity, 1e-3);  // after the motor lag
+  EXPECT_LT(rc.rates().norm(), 1e-9);
+  // More on rotor 0, front right and counter-clockwise: roll left, nose up, yaw right.
+  for (int k = 0; k < 20; ++k) rc.stepRotors({0.6, 0.5, 0.5, 0.5}, 1.0, 1.0, 0.005);
+  EXPECT_LT(rc.rates().x(), -0.1);
+  EXPECT_GT(rc.rates().y(), 0.1);
+  EXPECT_GT(rc.rates().z(), 0.0);
+  // Out-of-range and non-finite commands are clamped.
+  Rotorcraft other;
+  other.settle(0.0);
+  for (int k = 0; k < 100; ++k) other.stepRotors({2.0, -1.0, std::nan(""), 1.0}, 1.0, 1.0, 0.005);
+  EXPECT_NEAR(other.rotorThrust()[0], other.maxRotorThrust(), 1e-3);
+  EXPECT_NEAR(other.rotorThrust()[1], 0.0, 1e-12);
+  EXPECT_NEAR(other.rotorThrust()[2], 0.0, 1e-12);
+}
+
 TEST(Rotor, GroundEffectAndWake) {
   EXPECT_NEAR(groundEffectGain(10.0, 0.12), 1.0, 1e-3);
   EXPECT_GT(groundEffectGain(0.06, 0.12), 1.3);

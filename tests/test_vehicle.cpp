@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <stdexcept>
 
 #include "kestrel/vehicle.hpp"
 
@@ -100,4 +101,26 @@ TEST(VehiclePhysics, GroundEffectLiftsAHoverNearTheGround) {
     // At 0.15 m the rotors make several percent more thrust: the hold settles above its point.
     EXPECT_LT(hoverSag(rotor_model, {}, true, 0.15), hoverSag(rotor_model, {}, false, 0.15) - 0.01) << rotor_model;
   }
+}
+
+TEST(VehiclePhysics, DirectRotorThrottlesLiftOffHoverAndSettleBack) {
+  Rng rng(3);
+  const Terrain flat;
+  Vehicle v(SensorSpec{}, WindSpec{}, flat, rng);
+  EXPECT_THROW(v.stepRotors({0.5, 0.5, 0.5, 0.5}, 0.004), std::logic_error);  // no rotor model yet
+  v.setRotorModel(RotorSpec{});
+  const std::vector<double> idle(4, 0.1), climb(4, 0.6), hover(4, 0.5);
+  for (int k = 0; k < 250; ++k) v.stepRotors(idle, 0.004);
+  EXPECT_TRUE(v.onGround());
+  ImuSample imu{};
+  for (int k = 0; k < 500; ++k) imu = v.stepRotors(climb, 0.004);
+  EXPECT_FALSE(v.onGround());
+  EXPECT_LT(v.truth().p.z(), -1.0);
+  EXPECT_NEAR(imu.accel.z(), -0.6 * 2.0 * kGravity, 0.5);  // specific force along body -z
+  const double climb_rate = v.truth().v.z();
+  for (int k = 0; k < 500; ++k) v.stepRotors(hover, 0.004);
+  EXPECT_NEAR(v.truth().v.z(), climb_rate, 0.1);  // thrust equals weight: the climb rate holds
+  EXPECT_GT(v.truth().q.toRotationMatrix().col(2).z(), 0.999);  // level: equal throttles, no torque
+  for (int k = 0; k < 2500 && !v.onGround(); ++k) v.stepRotors(idle, 0.004);
+  EXPECT_TRUE(v.onGround());
 }

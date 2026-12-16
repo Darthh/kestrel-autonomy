@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include "kestrel/nav.hpp"
 
@@ -148,6 +149,14 @@ void Vehicle::setRotorModel(RotorSpec spec) {
   rotor_->settle(yaw_);
 }
 
+ImuSample Vehicle::stepRotors(const std::vector<double>& throttle, double dt) {
+  if (!rotor_ || wing_ || tailsitter_) throw std::logic_error("stepRotors needs the rotor model in rotor-borne flight");
+  direct_ = &throttle;
+  const ImuSample imu = step(Vec3::Zero(), dt);
+  direct_ = nullptr;
+  return imu;
+}
+
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   const bool rotor_borne = rotor_ && !wing_ && !tailsitter_;
   Vec3 demand = accel_cmd;
@@ -230,7 +239,11 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
       const Vec3 air = x_.v - x_.wind;
       drag -= (0.002 * payload_ * air.norm()) * air / (1.0 + payload_);
     }
-    rotor_->step(demand - gravityNed() - drag_, yaw_, 1.0 + payload_, gain, dt);
+    if (direct_ != nullptr) {
+      rotor_->stepRotors(*direct_, 1.0 + payload_, gain, dt);
+    } else {
+      rotor_->step(demand - gravityNed() - drag_, yaw_, 1.0 + payload_, gain, dt);
+    }
     x_.a = rotor_->thrust() + gravityNed() + drag;
     if (on_ground_ && x_.a.z() >= 0.0) {  // not enough thrust yet to lift off
       x_.a.setZero();

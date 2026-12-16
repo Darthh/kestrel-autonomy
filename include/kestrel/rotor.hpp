@@ -36,6 +36,11 @@ class Rotorcraft {
   // frame) and `yaw`; `mass_factor` is (1 + payload). `thrust_gain` scales every rotor's
   // thrust (ground effect). Substeps internally.
   void step(const Vec3& thrust_cmd, double yaw, double mass_factor, double thrust_gain, double dt);
+  // Advances by dt with each rotor's thrust commanded directly as a fraction (0..1) of its
+  // maximum, as an autopilot's motor outputs are, bypassing the inner loops and the mixer.
+  // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
+  // front right); even rotors spin counter-clockwise, odd ones clockwise.
+  void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
   // Standing on the ground: level at `yaw` and not rotating. The rotors keep spinning up.
   void settle(double yaw);
 
@@ -59,6 +64,8 @@ class Rotorcraft {
 
  private:
   void updateAllocation();
+  // One substep: the motors toward `cmd` (N per rotor), then the rigid body.
+  void integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h);
 
   RotorSpec spec_;
   double t_max_ = 0.0;

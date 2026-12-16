@@ -135,20 +135,34 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
       tau_cmd.head<2>() = Eigen::Vector2d(c * tau_cmd.x() - s * tau_cmd.y(), s * tau_cmd.x() + c * tau_cmd.y()).cast<Scalar>();
     }
     const double collective = mass * std::max(0.0, thrust_cmd.dot(-R_.col(2)));
-    const std::vector<double> cmd = allocate(collective, tau_cmd);
-    std::vector<double> actual(thrust_.size());
-    for (std::size_t i = 0; i < thrust_.size(); ++i) {
-      thrust_[i] += (efficiency_[i] * cmd[i] - thrust_[i]) * motor;
-      actual[i] = thrust_[i] * thrust_gain;
-    }
-    double total = 0.0;
-    Vec3 tau;
-    wrench(actual, total, tau);
-    tau.z() -= kYawDrag * w_.z() * std::abs(w_.z());
-    w_ += (tau - w_.cross(Jw)).cwiseQuotient(J) * h;
-    R_ = Quat(R_ * expRot(w_ * h)).normalized().toRotationMatrix();
-    thrust_avg_ += -R_.col(2) * (total / mass) / kSubsteps;
+    integrate(allocate(collective, tau_cmd), mass, J, motor, thrust_gain, h);
   }
+}
+
+void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt) {
+  const double h = dt / kSubsteps;
+  const double motor = spec_.motor_tau > 0.0 ? std::min(1.0, h / spec_.motor_tau) : 1.0;
+  std::vector<double> cmd(thrust_.size(), 0.0);
+  for (std::size_t i = 0; i < cmd.size() && i < throttle.size(); ++i) {
+    cmd[i] = t_max_ * (std::isfinite(throttle[i]) ? std::clamp(throttle[i], 0.0, 1.0) : 0.0);
+  }
+  thrust_avg_.setZero();
+  for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
+}
+
+void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h) {
+  std::vector<double> actual(thrust_.size());
+  for (std::size_t i = 0; i < thrust_.size(); ++i) {
+    thrust_[i] += (efficiency_[i] * cmd[i] - thrust_[i]) * motor;
+    actual[i] = thrust_[i] * thrust_gain;
+  }
+  double total = 0.0;
+  Vec3 tau;
+  wrench(actual, total, tau);
+  tau.z() -= kYawDrag * w_.z() * std::abs(w_.z());
+  w_ += (tau - w_.cross(J.cwiseProduct(w_))).cwiseQuotient(J) * h;
+  R_ = Quat(R_ * expRot(w_ * h)).normalized().toRotationMatrix();
+  thrust_avg_ += -R_.col(2) * (total / mass) / kSubsteps;
 }
 
 double groundEffectGain(double height, double rotor_radius) {

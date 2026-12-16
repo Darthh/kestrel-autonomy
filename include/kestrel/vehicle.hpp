@@ -140,6 +140,9 @@ class Vehicle {
   // Six-degree-of-freedom rotor model (rotor.hpp) for rotor-borne flight, in place of the
   // two first-order lags; `spec.thrust_to_weight` and `motor_tau` come from setMotors.
   void setRotorModel(RotorSpec spec);
+  // Rotor-borne flight with each rotor's thrust set directly (Rotorcraft::stepRotors), as an
+  // outside autopilot flies it; needs the rotor model. Returns the IMU sample, as step() does.
+  ImuSample stepRotors(const std::vector<double>& throttle, double dt);
   const Rotorcraft* rotorcraft() const { return rotor_ ? &*rotor_ : nullptr; }
   // Rotor i keeps `efficiency` of its thrust (rotor model only).
   void failRotor(int i, double efficiency) {
@@ -184,6 +187,7 @@ class Vehicle {
   Vec3 drag_ = Vec3::Zero();         // last step's rotor drag, per unit mass
   Battery battery_;
   std::optional<Rotorcraft> rotor_;
+  const std::vector<double>* direct_ = nullptr;  // throttles, during stepRotors only
   bool ground_effect_ = false;
   std::vector<Vec3> wakes_;
   DrydenGust dryden_;
