@@ -18,7 +18,8 @@ double raycastTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& di
   };
   constexpr double kStep = 2.0;
   if (clearance(0.0) <= 0.0) return 0.0;
-  for (double s = 0.0; s < max_range; s += kStep) {
+  for (int k = 0; k * kStep < max_range; ++k) {
+    const double s = k * kStep;  // exact for whole steps, as the old running sum was
     const double next = std::min(s + kStep, max_range);
     if (clearance(next) > 0.0) continue;
     double lo = s, hi = next;
