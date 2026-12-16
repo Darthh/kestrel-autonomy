@@ -66,8 +66,8 @@ MinSnapTrajectory::MinSnapTrajectory(const std::vector<Vec3>& points, const Vec3
   start_.assign(T_.size() + 1, 0.0);
   solve(knots, start_velocity, stop);
   double v_max = 0.0, a_max = 0.0;
-  for (double t = 0.0; t <= start_.back(); t += 0.01) {
-    const Sample s = raw(t);
+  for (int k = 0; k * 0.01 <= start_.back(); ++k) {
+    const Sample s = raw(k * 0.01);
     v_max = std::max(v_max, static_cast<double>(s.v.norm()));
     a_max = std::max(a_max, static_cast<double>(s.a.norm()));
   }
