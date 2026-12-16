@@ -503,7 +503,7 @@ struct AgentSim::State {
       e.rate[i] = -sat.los.dot(v) + rx_clock.y() + gnss_rng.normal(s.gnss_rate_sigma);
       e.rate_sigma[i] = s.gnss_rate_sigma;
     }
-    const GnssCheck c = s.raim ? nav->updateGnss(e, raim_excluded) : nav->updateGnss(e, -1);
+    const GnssCheck c = nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
     raimEvents(c.ok, c.excluded_prn, c.held_out_nis, t, "fault not attributable; GNSS not used");
   }
 

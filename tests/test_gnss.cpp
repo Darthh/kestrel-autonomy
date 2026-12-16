@@ -175,6 +175,11 @@ TEST_P(TightGnss, RaimOnTheInnovationsExcludesABiasedSatellite) {
   EXPECT_TRUE(held.ok);
   EXPECT_EQ(held.excluded_prn, 4);
   EXPECT_GT(held.held_out_nis, 100.0);
+  // With RAIM off the bad range goes in.
+  const GnssCheck off = f->updateGnss(epochAt(sky, 30.0, rng, 4, 40.0), -1, false);
+  EXPECT_TRUE(off.ok);
+  EXPECT_EQ(off.used, 5);
+  EXPECT_EQ(off.excluded_prn, -1);
 }
 
 INSTANTIATE_TEST_SUITE_P(EveryFilter, TightGnss, ::testing::Values("eskf", "ieskf", "ukf", "iekf"));

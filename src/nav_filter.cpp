@@ -119,7 +119,7 @@ Scalar rangeTest(const GnssEpoch& e, const std::array<bool, GnssEpoch::kMaxSats>
 
 }  // namespace
 
-GnssCheck NavFilter::updateGnss(GnssEpoch epoch, int hold_out) {
+GnssCheck NavFilter::updateGnss(GnssEpoch epoch, int hold_out, bool raim) {
   GnssCheck check;
   if (clock_ring_.empty()) return check;
   MatA A;
@@ -133,7 +133,7 @@ GnssCheck NavFilter::updateGnss(GnssEpoch epoch, int hold_out) {
   int used = 0;
   check.test = rangeTest(epoch, use, x_, c_, A, used);
   check.threshold = nav::faultGate(used);
-  check.ok = check.test <= check.threshold;
+  check.ok = !raim || check.test <= check.threshold;
   if (!check.ok && used >= 3) {  // fault exclusion: the one satellite whose removal passes best
     Scalar best = std::numeric_limits<Scalar>::infinity();
     for (int i = 0; i < epoch.count; ++i) {

@@ -69,8 +69,9 @@ class NavFilter {
   // false-alarm rate, so it works with any number of satellites, even fewer than four); if the
   // test fails, the one satellite (of three or more) whose exclusion passes best is left out, or
   // the epoch is refused. Then each range and rate used is fused in turn (rates gated one by one).
-  // `hold_out` (a PRN, or -1) stays out, and its NIS says whether it agrees again.
-  GnssCheck updateGnss(GnssEpoch epoch, int hold_out = -1);
+  // `hold_out` (a PRN, or -1) stays out, and its NIS says whether it agrees again. With `raim`
+  // false every range is fused untested.
+  GnssCheck updateGnss(GnssEpoch epoch, int hold_out = -1, bool raim = true);
 
   const NavState& state() const { return x_; }
   const MatN& cov() const { return P_; }
