@@ -660,7 +660,9 @@ struct SwarmWorld::Impl {
   // in range. Infinite if the link holds.
   double splitTime(std::size_t r, std::size_t i, Vec2& hold) const {
     const bool with_self = relay_for[r] != static_cast<int>(i);
-    for (double when = t; when <= t + kPlanAhead; when += kPlanStep) {
+    const int checks = static_cast<int>(kPlanAhead / kPlanStep + 1e-9);
+    for (int step = 0; step <= checks; ++step) {
+      const double when = t + step * kPlanStep;
       const Vec2 far = expected(r, i, when);
       double gap = std::numeric_limits<double>::infinity();
       Vec2 near = far;

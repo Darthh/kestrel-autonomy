@@ -36,7 +36,9 @@ if(KESTREL_COVERAGE)
   endif()
   foreach(target ${KESTREL_QUALITY_TARGETS})
     if(TARGET ${target})
-      target_compile_options(${target} PRIVATE --coverage -O1)  # -O0 makes Eigen-heavy runs crawl
+      # -O0 makes Eigen-heavy runs crawl. Atomic counters: kestrel_sim --threads runs seeds in
+      # parallel, and racing plain counters give gcovr negative hit counts.
+      target_compile_options(${target} PRIVATE --coverage -O1 -fprofile-update=atomic)
       target_link_options(${target} PRIVATE --coverage)
     endif()
   endforeach()
