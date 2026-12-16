@@ -27,6 +27,7 @@ struct Body {
   std::unique_ptr<NavFilter> nav;
   ImuSample imu{-gravityNed(), Vec3::Zero()};
   Vec3 gps;
+  bool saturated = false;
 
   Body(const Scenario& s, const Terrain& terrain, const Vec2& start, std::uint64_t seed)
       : rng(seed), vehicle(s.sensors, s.wind, terrain, rng, start), gps(vehicle.truth().p) {
@@ -54,10 +55,14 @@ struct Body {
     const double t = tick * dt;
     const auto& spec = s.sensors;
     if (motors) {
+      saturated |= std::any_of(u.begin(), u.end(), [](double value) { return value == 0 || value == 1; });
       imu = vehicle.stepRotors(u, dt);
     } else {
       Vec3 cmd = 1.8 * (Vec3(u[0], u[1], u[2]) - nav->state().v);
-      if (cmd.norm() > 5) cmd *= 5 / cmd.norm();
+      if (cmd.norm() > 5) {
+        saturated = true;
+        cmd *= 5 / cmd.norm();
+      }
       imu = vehicle.step(cmd, dt);
     }
     nav->predict(imu.accel, imu.gyro, dt);
@@ -79,7 +84,7 @@ struct Body {
     return py::dict("p"_a=xyz(est.p), "v"_a=xyz(est.v), "attitude"_a=wxyz(est.q),
                     "truth"_a=xyz(x.p), "velocity"_a=xyz(x.v), "quaternion"_a=wxyz(x.q),
                     "gyro"_a=xyz(imu.gyro), "accel"_a=xyz(imu.accel), "gps"_a=xyz(gps),
-                    "charge"_a=vehicle.battery().charge(), "ground"_a=vehicle.onGround(),
+                    "saturated"_a=saturated, "charge"_a=vehicle.battery().charge(), "ground"_a=vehicle.onGround(),
                     "wind"_a=xyz(x.wind), "touchdown"_a=vehicle.touchdown().rel_speed);
   }
 };
@@ -151,6 +156,7 @@ class World {
     py::list result;
     for (const auto& b : bodies) {
       auto row = b->sample();
+      row["time_s"] = time();
       row["gps_valid"] = !inAny(s.gps_outages, time());
       result.append(row);
     }
@@ -166,6 +172,7 @@ class World {
         if (!std::isfinite(u) || (motors ? u < 0 || u > 1 : std::abs(u) > 20))
           throw std::invalid_argument("thrust outside [0,1] or velocity outside +/-20 m/s");
     }
+    for (auto& b : bodies) b->saturated = false;
     for (int i = 0; i < count && contact.empty(); ++i) advance(actions, motors);
     return sample();
   }

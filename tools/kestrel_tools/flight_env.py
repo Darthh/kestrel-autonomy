@@ -114,6 +114,7 @@ class FlightEnv(gym.Env):
         truncated = self.steps >= self.horizon and not terminated
         self.done = terminated or truncated
         info = {"success": success, "collision": self.world.collision, "time_s": self.world.time,
+                "saturated": np.array([s["saturated"] for s in self.state]),
                 "completion": float(self.index.mean()/n)}
         reward = -20. if failed else float(np.mean(rewards)) + (10. if success else 0.)
         return self._observe(), reward, terminated, truncated, info
