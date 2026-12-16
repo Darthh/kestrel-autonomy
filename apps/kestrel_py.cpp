@@ -73,6 +73,19 @@ class Flight {
   Flight(const std::string& config, std::uint64_t seed)
       : scenario_(Scenario::fromConfig(Config::parse(config, "python"))), agent_(scenario_, seed) {}
 
+  void setCamera(py::function renderer) {
+    // The callback belongs to Flight and is never copied on a worker thread.
+    camera_ = std::move(renderer);
+    agent_.setCamera([this](double t, const TruthState& x, double quality) -> std::optional<Vec3> {
+      py::gil_scoped_acquire lock;
+      py::object result = camera_(t, py::make_tuple(x.p.x(), x.p.y(), x.p.z()),
+                                 py::make_tuple(x.q.w(), x.q.x(), x.q.y(), x.q.z()), quality);
+      if (result.is_none()) return std::nullopt;
+      const auto v = result.cast<std::array<double, 3>>();
+      return Vec3(v[0], v[1], v[2]);
+    });
+  }
+
   // Advances up to `seconds` of simulated time; false once the flight is over.
   bool advance(double seconds) {
     const double until = agent_.time() + seconds;
@@ -114,6 +127,7 @@ class Flight {
 
  private:
   Scenario scenario_;
+  py::function camera_;
   AgentSim agent_;
 };
 
@@ -203,6 +217,7 @@ PYBIND11_MODULE(kestrel_py, m) {
   py::class_<Flight>(m, "Flight")
       .def(py::init<const std::string&, std::uint64_t>(), py::arg("config"), py::arg("seed"))
       .def("advance", &Flight::advance, py::arg("seconds"), py::call_guard<py::gil_scoped_release>())  // threads fly in parallel
+      .def("set_camera", &Flight::setCamera)
       .def("progress", &Flight::progress)
       .def("features", &Flight::features)
       .def("request_return", &Flight::requestReturn, py::arg("why") = "requested")

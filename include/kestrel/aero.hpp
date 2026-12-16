@@ -30,6 +30,25 @@ class DrydenGust {
   double w1_ = 0.0, w2_ = 0.0;
 };
 
+// Local atmosphere. NED is relative to the launch site. The default is the
+// original constant density, even when battery ambient temperature is set.
+struct Weather {
+  bool enabled = false;
+  double elevation = 0.0, temperature = 15.0, sea_pressure = 101325.0;
+  double visibility = 100000.0, rain = 0.0;
+  Vec2 centre = Vec2::Zero();
+  double radius = 0.0, ridge = 0.0;
+  Vec3 local = Vec3::Zero();  // additional wind in m/s at the centre
+};
+
+struct Air {
+  double kelvin, pressure, density;
+};
+
+Air atmosphere(const Weather& weather, double altitude);
+Vec3 localWind(const Weather& weather, const Vec3& position, const Vec2& slope, const Vec3& mean);
+double transmission(const Weather& weather, double range);
+
 // A fixed wing as a point mass with lift and drag from coefficients: CL = CL0 + CLa alpha up
 // to CLmax, drag CD0 + k CL^2, thrust up to a limit along the air-relative velocity. Values
 // are for an illustrative small quad-plane: wing loading for a 12 m/s stall, aspect ratio 8.
@@ -54,6 +73,6 @@ struct WingForces {
 // The forces a wing gives when asked for `specific_force` (world, per unit mass), flying
 // through the air at `air_velocity`: as much of the wanted lift as the wing can make, the
 // drag that comes with it, and the thrust to hold the wanted speed change within the limit.
-WingForces wingForces(const WingSpec& spec, const Vec3& air_velocity, const Vec3& specific_force);
+WingForces wingForces(const WingSpec& spec, const Vec3& air_velocity, const Vec3& specific_force, double density = 1.225);
 
 }  // namespace kestrel

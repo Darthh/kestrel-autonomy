@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -50,6 +52,9 @@ class AgentSim {
   AgentSim(const AgentSim& other);
   AgentSim& operator=(const AgentSim&) = delete;
 
+  // Renderer only. The navigation filter receives just the resulting body velocity.
+  using Camera = std::function<std::optional<Vec3>(double, const TruthState&, double)>;
+  void setCamera(Camera camera);
   bool step();  // false once the run is over: mission finished, diverged or out of time
   double time() const;
   bool done() const;
