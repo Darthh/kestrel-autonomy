@@ -110,12 +110,13 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU log of EuRoC `V1_02_medium` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
+| Autopilot log replay | PX4 ULog and ArduPilot DataFlash logs (small readers of both formats, no extra dependencies): IMU, GPS, baro and magnetometer mapped to Kestrel's frames and units and replayed through `kestrel_replay`, scored against the autopilot's own EKF (RMS position and velocity difference, NEES of the gap). A public PX4 flight and an ArduPilot autotest flight are fetched at test time, never committed. |
 | ROS 2 and PX4 | `kestrel_ros`: simulator, navigation and mission nodes that close the loop over ROS 2 Jazzy topics, with a launch test in CI. A PX4 bridge feeds Kestrel's estimate to EKF2 as external-vision odometry, and a CI job flies it with PX4's SIH simulator. |
 | Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser and the device's serial input. |
-| Requirements traceability | 57 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Requirements traceability | 58 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
 | Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
@@ -544,6 +545,23 @@ PYTHONPATH=tools python -m kestrel_tools.euroc V1_02_medium --cameras    # both 
 PYTHONPATH=tools python -m kestrel_tools.stereo_vo data/euroc/V1_02_medium
 ```
 
+**Autopilot logs.** `flightlog.py` turns a PX4 `.ulg` or ArduPilot `.bin` into a `kestrel_replay` folder: the IMU (PX4 `sensor_combined`; ArduPilot's full-rate `RISI` delta angles and velocities when the log was made for EKF replay, else `IMU`), GPS, barometer and magnetometer as logged, in body FRD and local NED about the autopilot's EKF origin. `kestrel_replay` fuses them as they come (GPS 1.5/3 m, baro 0.5 m tied to the reference height at its first sample, magnetometer heading through the current attitude estimate with the declination taken once at the start). There is no truth in a flight log, so the reference is the autopilot's EKF (PX4 `vehicle_local_position`, ArduPilot `XKF1`/`NKF1` core 0): the RMS is how far Kestrel sits from it, and NEES measures that gap against Kestrel's covariance. Two public logs:
+
+| Log (GPS, baro, mag throughout) | IMU noise | Horizontal RMS from the autopilot | Worst | Velocity RMS | Average NEES | Time in 95 % band |
+| --- | --- | --- | --- | --- | --- | --- |
+| PX4, S500 quadrotor, real 141 s mission | Kestrel's simulated MEMS | diverges | 17.9 km | 212 m/s | 10,950 | 8 % |
+| PX4, S500 quadrotor, real 141 s mission | × 64 | 1.79 m | 6.8 m | 1.71 m/s | 3.19 | 79 % |
+| ArduCopter SITL, 139 s autotest flight | Kestrel's simulated MEMS | 1.32 m | 4.0 m | 0.54 m/s | 10.4 | 51 % |
+| ArduCopter SITL, 139 s autotest flight | × 4 | 0.95 m | 3.5 m | 0.53 m/s | 3.95 | 63 % |
+
+The real flight is the hard one. Its logged IMU drops about one sample in ten, on an airframe vibrating at about 1 rad/s RMS in roll, so integrating the log loses 5–10° of attitude in 5 s even from the autopilot's own attitude. With Kestrel's simulated noise the filter believes its prediction, gates out most GPS fixes and diverges; inflated 64×, every fix passes and it holds within 2 m of PX4's EKF, consistently. Cut GPS at 15 s (`--mode denied`, baro and magnetometer only) and both logs drift kilometres over two minutes, with NEES 13–120: Kestrel's free-inertial covariance on these IMUs is far too small.
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.flightlog --sample px4 --imu-noise-scale 1 64      # 6 MB from PX4 Flight Review
+PYTHONPATH=tools python -m kestrel_tools.flightlog --sample ardupilot --imu-noise-scale 4    # newest ArduCopter replay-test log
+PYTHONPATH=tools python -m kestrel_tools.flightlog my_flight.ulg                             # or .bin
+```
+
 The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range requests and a streaming ZIP reader. The data is licensed for non-commercial use, stays in the git-ignored `data/` folder, and is never committed.
 
 ## ROS 2, PX4 and Foxglove
@@ -798,6 +816,7 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
 PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability
 PYTHONPATH=tools python -m kestrel_tools.contingency bench     # batched VectorEnv vs one env at a time (needs -DKESTREL_PYTHON=ON)
+PYTHONPATH=tools python -m kestrel_tools.flightlog flight.ulg --imu-noise-scale 1 64   # replay a PX4 .ulg or ArduPilot .bin against its own EKF
 colcon build --base-paths ros2 && colcon test --base-paths ros2   # in a ROS 2 Jazzy environment
 cmake -S . -B build-asan -DKESTREL_SANITIZE=ON                 # GCC or Clang
 emcmake cmake -S . -B build-wasm -DKESTREL_BUILD_TESTS=OFF && cmake --build build-wasm --target kestrel_live
@@ -865,6 +884,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Simplified vehicle.** The truth model is a point mass with kinematic attitude, linear rotor drag and a speed cap. Its acceleration goes through a thrust limit (2× weight by default, cut horizontal-first) and two first-order lags, motors (0.04 s) then attitude (0.25 s); there are no individual rotors, torque limits or yaw-authority limits, and the controller isn't tuned for real hardware. At a 0.05 s motor lag one of 20 `track_vehicles` seeds re-tasks badly enough to lose custody, so the default is 0.04 s. The battery is a lumped, illustrative pack: linear open-circuit voltage, one internal resistance, one temperature, no ageing, and the % drain rates stand in for real power and current.
 - **Matched noise models.** In simulation the filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. The real-data replay shows what happens without that luxury: datasheet IMU noise makes the filter overconfident, and an 8× inflation fixes it.
 - **Real data is one sequence.** The 8× factor was chosen on `V1_02_medium` and should be checked on other EuRoC sequences. Position, height and heading aiding are made from motion capture; velocity can be real stereo VO, whose noise level (0.15 m/s) was also set on this sequence. The VO front end is frame to frame, with no keyframes, map or loop closure, so its drift over long flights is untested.
+- **Autopilot logs are scored against the autopilot, not truth.** The reference is the autopilot's own EKF, which has its own errors (a metre or so with GPS). Two logs only: one real PX4 flight and one ArduPilot SITL flight (simulated sensors; the newest autotest log, so it changes between runs). The IMU noise factor is per log (64× and 4×), chosen by hand on the log it is reported on, like EuRoC's 8×. The decoders read only instance 0 of each sensor, ignore ULog appended data, and project GPS flat-earth about the EKF origin. Baro height and magnetic declination are aligned to the autopilot at the first sample, and the magnetometer gets no hard-iron or motor-current compensation beyond the autopilot's own calibration. Without GPS, Kestrel's covariance on these IMUs is badly overconfident.
 - **Embedded and HIL.** The single-precision build is checked for consistency on one Monte Carlo test (GPS, barometer and magnetometer with an outage, positions within a few hundred metres of home); flights far from home, where float positions lose resolution, are untested. The host HIL test runs the double build only. CI runs the device as a host program; it has not run on a physical board.
 - **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 test flies PX4's SIH simulator (no Gazebo, no camera) through takeoff, hover and landing; Kestrel's estimate is fed to EKF2 as external-vision velocity, not used to fly a GPS-denied mission.
 - **The invariant EKF is the imperfect kind.** With IMU biases in the state, the bias columns of its transition still depend on the estimate, so its guarantees hold for the attitude, velocity and position block only. On the two hardest scenarios its consistency and accuracy match the ESKF's (20 seeds: ANEES 3.11 and 2.77 against the ESKF's 3.11 and 2.80). The scenarios are not where an ESKF goes inconsistent; long hovers with poor yaw would show the difference more.
