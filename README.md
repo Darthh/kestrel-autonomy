@@ -263,18 +263,18 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | Scenario | What happens | Result |
 | --- | --- | --- |
 | `swarm_search` | 3 drones, 9 lanes, radio drops 30 % of broadcasts, one drone fails at 150 s | 20/20 seeds cover every lane, 0 lanes flown twice, the failed drone's 2 unfinished lanes re-auctioned every time, coverage done in under 6 minutes |
-| `swarm_contested` | GPS jammed over part of the area, visual odometry lost; cooperative localization on | Every lane done, every drone completes; worst navigation error 13.3 m |
+| `swarm_contested` | GPS jammed over part of the area, visual odometry lost; cooperative localization on | Every lane done, every drone completes; worst navigation error 19.7 m |
 | `swarm_contested_solo` | The same with cooperative localization off | Worst navigation error 17 to 157 m; a drone turns home on 15 of 20 seeds; as few as 5 of 7 lanes done |
 | `swarm_dense` | 6 drones in a small area | Closest approach 14.1 m (0.2 to 11 m with avoidance off) |
-| `swarm_intruder` | A non-cooperative aircraft flies head-on at a survey drone, seen only through a sensor track | Passes at least 16.4 m away on all 20 seeds (within 1.2 m with avoidance off) |
-| `track_vehicles` | 2 drones keep 3 moving vehicles in custody | Detections carry no identity; a track within 20 m of a vehicle 63 % of the time, against 57 % for `track_vehicles_nearest` |
+| `swarm_intruder` | A non-cooperative aircraft flies head-on at a survey drone, seen only through a sensor track | Passes at least 17.3 m away on all 20 seeds (within 1.2 m with avoidance off) |
+| `track_vehicles` | 2 drones keep 3 moving vehicles in custody | Detections carry no identity; a track within 20 m of a vehicle 65 % of the time, against 58 % for `track_vehicles_nearest` |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
 | `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
 | `sea_search` | 6 people adrift at 0.4 m/s, sea clutter; drifting expanding square from a ship | 20/20 find everyone, inside the tracker's 3σ, and land back on the deck; one false track on 3 of 20 runs |
 | `swarm_ddil` | 3 drones; radio 1.5 s late, 30 % loss, 5 messages/s, range shorter than the area | 20/20 cover every lane with none flown twice; closest approach 11.5 m (29 m typical) |
 | `swarm_ddil_relay_off` | `swarm_ddil`, but the drone alone in the east fails at 250 s, out of range | 20/20 cover every lane, but 2 lanes are flown twice on every seed: the ones it finished unheard. Coverage 397 s |
-| `swarm_ddil_relay` | The same with `relay_hold`: a multirotor flies out before the split, predicted from the routes, and holds as a relay | 20/20 cover every lane with none flown twice; no drone presumed lost before the failure on 8 of 20 seeds (2 at most); coverage 369 s; closest approach 11.5 m |
-| `swarm_mixed` | A tail-sitter and 2 multirotors split 11 lanes; bids use each airframe's speed | 20/20 cover every lane, none flown twice. The tail-sitter flies 5 or 6 lanes and coverage takes 220 or 282 s (3 lanes and 293 s on every seed when all bid at one speed); closest approach 20.8 m |
+| `swarm_ddil_relay` | The same with `relay_hold`: a multirotor flies out before the split, predicted from the routes, and holds as a relay | 20/20 cover every lane with none flown twice; no drone presumed lost before the failure on 8 of 20 seeds (2 at most); coverage 369 s; closest approach 11.2 m |
+| `swarm_mixed` | A tail-sitter and 2 multirotors split 11 lanes; bids use each airframe's speed | 20/20 cover every lane, none flown twice. The tail-sitter flies 5 or 6 lanes and coverage takes 220 or 282 s (3 lanes and 293 s on every seed when all bid at one speed); closest approach 21.0 m |
 
 Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The highest honest CUSUM reached 8.7 against an alarm threshold of 40.
 
@@ -326,21 +326,21 @@ Ranging to the same anchor every second repeats the anchor's error, so those ran
 
 **Collision avoidance.** Drones broadcast position beacons five times a second. Each keeps the last beacon it heard from every neighbour and dead-reckons it forward, so one lost beacon does not make a neighbour vanish. It then picks the velocity closest to the one it wants that keeps a 12 m radius plus both drones' 3-sigma clear for six seconds, taking half the avoiding itself (reciprocal velocity obstacles). Two drones meeting head-on both swerved the same way until a pass-on-the-right tie-break went in. A drone landing on its pad does not give way, so the others take all of the avoiding, and each beacon says how soon its sender stops at the end of its leg. Before both fixes (found at 20 seeds), a drone trailing another home ran up behind it as it braked over its pad, and passed 11 m from it.
 
-**In 3-D, and against intruders.** Each drone keeps out of a cylinder around every neighbour: 12 m across and 8 m above and below, each plus both 3-sigma. Vehicles at other altitudes leave each other alone, so a multirotor no longer swerves for a wing surveying 20 m above it, and `swarm_mixed`'s closest approach rose from 13.0 to 20.8 m. With drones that share the work, a climb or descent counts only in the sense both agree on: the higher one goes up. Descending costs extra, because the ground is below.
+**In 3-D, and against intruders.** Each drone keeps out of a cylinder around every neighbour: 12 m across and 8 m above and below, each plus both 3-sigma. Vehicles at other altitudes leave each other alone, so a multirotor no longer swerves for a wing surveying 20 m above it, and `swarm_mixed`'s closest approach rose from 13.0 to 21.0 m. With drones that share the work, a climb or descent counts only in the sense both agree on: the higher one goes up. Descending costs extra, because the ground is below.
 
 An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. Each drone sees it only through its own detect-and-avoid sensor: relative position to 1 km with 3 m noise, placed through the drone's own navigation estimate. That feeds the drone's own track, the same Kalman filter as the ground vehicles. The drone takes all of the avoiding, by turning or climbing, and looks further ahead for a faster neighbour (12 s for one at 30 m/s). Two failures came first:
 
 - Climbs were offset from the velocity the drone wanted, and the altitude hold kept pulling that back, so a "climb" held the drone about 3 m off its height.
-- Against the noisy track, the cheapest escape flipped between up, down, left and right every quarter second, so the drone committed to none. The worst seed passed 1 m from the intruder (median 8 m). Straying from the last escape now costs, so an escape once begun is kept: 16.4 m on the worst seed. This holding applies only against neighbours that do not give way. Between drones that share the work it cut `swarm_mixed`'s closest approach to 10.4 m, because each choosing afresh from the same picture is what keeps their choices mirrored.
+- Against the noisy track, the cheapest escape flipped between up, down, left and right every quarter second, so the drone committed to none. The worst seed passed 1 m from the intruder (median 8 m). Straying from the last escape now costs, so an escape once begun is kept: 17.3 m on the worst seed. This holding applies only against neighbours that do not give way. Between drones that share the work it cut `swarm_mixed`'s closest approach to 10.4 m, because each choosing afresh from the same picture is what keeps their choices mirrored.
 
 **Mixed fleets.** `airframes = tailsitter multirotor multirotor` gives each pad its own type. Each drone bids at the speed it flies lanes: wing speed for a VTOL or tail-sitter, cruise speed for a multirotor. A lane then goes to whoever finishes it sooner. When every drone bid at the multirotor's 10 m/s, the tail-sitter in `swarm_mixed` took 3 of 11 lanes and coverage took 293 s on all 20 seeds. Bidding at its 18 m/s, it takes 5 or 6 lanes and coverage takes 220 s (12 seeds) or 282 s (8 seeds). Every simulated wing in a fleet gets a separate survey height, including when all aircraft are the same type. A wing on the first pad adds 20 m to the planned altitude, one on the second adds 40 m, and so on. Multirotors and solo flights use the planned altitude.
 
 | Scenario | What happens | Result (5 to 20 seeds) |
 | --- | --- | --- |
-| `swarm_contested` | GPS jammed over the east of the area, visual odometry lost after a minute | All 7 lanes done and every drone completes; worst navigation error 13.3 m, median 8 m |
+| `swarm_contested` | GPS jammed over the east of the area, visual odometry lost after a minute | All 7 lanes done and every drone completes; worst navigation error 19.7 m, median 11 m |
 | `swarm_contested_solo` | The same, cooperative localization off | 5 to 7 of 7 lanes; worst navigation error 17 to 157 m (median 34 m). Crossing the jammer's widest lane takes a drone's uncertainty to 22 to 28 m, either side of the 25 m limit: on 15 of 20 seeds a drone turns home (all three on 9), on the other 5 the jammed drone finishes with up to 36 m of error. The 157 m drone reached the limit at the far side of the jammer and flew home back through it |
 | `swarm_dense` | Six drones in a small area, crossing transits | Closest approach 14.1 m, median 19 m (avoidance off: median 9 m, under 0.5 m on 3 of 20 seeds). Coverage takes no longer; on one seed two drones hover 27 s while a third lands between their pads |
-| `swarm_intruder` | `swarm_search` without the failure, plus an aircraft at 30 m/s flying head-on up the lane a drone flies down, at its height | Closest pass 16.4 m, median 19 m; with avoidance off, under 1.2 m on every seed. Coverage takes no longer |
+| `swarm_intruder` | `swarm_search` without the failure, plus an aircraft at 30 m/s flying head-on up the lane a drone flies down, at its height | Closest pass 17.3 m, median 21 m; with avoidance off, under 1.2 m on every seed. Coverage takes no longer |
 
 ## Electronic warfare
 
@@ -457,8 +457,8 @@ Once a second, each drone is tasked with the vehicle where a visit is worth the 
 
 | Scenario (2 drones, 3 vehicles, 20 seeds) | Custody (track within 20 m) | Worst seed | Median track error |
 | --- | --- | --- | --- |
-| `track_vehicles`, information-gain tasking | **62.6 %** | 34 % | 86 m |
-| `track_vehicles_nearest`, chase the nearest | 56.9 % | 34 % | 106 m |
+| `track_vehicles`, information-gain tasking | **65.1 %** | 39 % | 72 m |
+| `track_vehicles_nearest`, chase the nearest | 57.7 % | 32 % | 108 m |
 
 Detections carry no identity. Each frame every track takes the detection that global nearest neighbour pairs with it, the same association the search-and-rescue tracker uses, with three changes for vehicles, each from a failure in the runs:
 
@@ -466,7 +466,7 @@ Detections carry no identity. Each frame every track takes the detection that gl
 - **Likelihood, not distance.** Pairs are ranked by Mahalanobis distance plus the log-determinant of the innovation covariance. On distance alone, a track unseen for a minute, wide enough to fit anything, took its neighbours' detections.
 - **Two tracks on one vehicle.** Every vehicle is cued, so two tracks both seen lately that cannot be told apart mean another vehicle is unwatched. The one seen less recently is widened again, so the next detection nothing else explains is its.
 
-Custody is scored by matching tracks to vehicles one to one each second, since a track can end up following a different vehicle from the one it was cued on. When each detection said which vehicle it came from, custody was 67.8 % and 60.9 %; the worst seeds lose a vehicle while both drones watch the other two, which the tasking, not the association, would have to fix.
+Custody is scored by matching tracks to vehicles one to one each second, since a track can end up following a different vehicle from the one it was cued on. When each detection said which vehicle it came from (before the motor model), custody was 67.8 % and 60.9 %; the worst seeds lose a vehicle while both drones watch the other two, which the tasking, not the association, would have to fix.
 
 ## Tail-sitter VTOL
 
@@ -871,7 +871,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Swarm radio** uses probabilistic drop, range, optional latency and a message budget.
 - **Cooperative localization is conservative.** Covariance intersection keeps a drone from counting an anchor's error twice, but it also never averages down the independent part of the range noise: along each line of sight the drone stays as uncertain as one range leaves it. A joint filter that tracks the cross-correlation would get both.
 - **Collision avoidance predicts straight paths.** In hover, drones steer around each other in 3-D from estimates shared by radio, and around a non-cooperative intruder from a sensor track. Every path is predicted straight, so a neighbour that turns hard is caught only by the margins. Wings in cruise do not avoid; they use separate planned altitudes. The intruder sensor is simple: constant 3 m noise, an all-round view to 1 km, an intruder assumed to fly level. These measures do not guarantee separation during all manoeuvres.
-- **Vehicle tracking associates one frame at a time.** Detections carry no identity; global nearest neighbour pairs them with tracks, with no multiple hypotheses and no appearance, so tracks can swap vehicles when they pass unseen, and custody is lower than with known identities (63 % against 68 %). Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
+- **Vehicle tracking associates one frame at a time.** Detections carry no identity; global nearest neighbour pairs them with tracks, with no multiple hypotheses and no appearance, so tracks can swap vehicles when they pass unseen, and custody is lower than with known identities (65 % against 68 %). Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
 - **Map matching uses one photo for both camera and map.** With `map_source = atlas:<site>` the camera sees a real NAIP orthophoto, but the same photo as the map: no other season, sun angle, parallax from 3-D relief or lens effects, and only the scene-change noise. Mission Bay is the one site with a scenario. NAIP is resampled to about 5 m per pixel, and its registration error is modelled as the procedural map's (about a metre, slowly varying); NAIP's own specification allows several metres. The procedural map remains the default and is flat unless an elevation grid is given. The registration error model and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
