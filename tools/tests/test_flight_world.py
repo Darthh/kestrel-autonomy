@@ -46,6 +46,17 @@ def test_matching_sensors_and_contact(native):
         w.step([[0, 0, 0]])
 
 
+def test_direct_and_batched_trajectory_agree(native):
+    direct = native.World(CALM, 11, [(0, 0)])
+    fleet = native.World(CALM, 11, [(0, 0), (15, 3)])
+    for u in ([[0, 0, -1]], [[5, 0, -1]], [[1, 0, 0]], [[0, 0, 0]]):
+        for _ in range(20):
+            one = direct.step(u)[0]
+        first = fleet.step(u + [[0, 1, -2]], ticks=20)[0]
+        for key in ("time_s", "p", "v", "gyro", "truth", "charge"):
+            assert first[key] == one[key]
+
+
 def test_atomic_actions_and_pair_collision(native):
     w = native.World(CALM + "gps_outages=0.1-0.5\n", 5, [(-2, 0), (2, 0)])
     for commands in ([[1, 1, 0]], [[0]*3, [0, np.nan, 0]], [[0]*3, [0, 0, 21]]):
@@ -56,6 +67,7 @@ def test_atomic_actions_and_pair_collision(native):
     s = w.step(commands, ticks=40)
     assert w.time == .2 and not any(b["gps_valid"] for b in s)
     assert s[0]["gyro"] != s[1]["gyro"]
+    assert all(b["saturated"] and b["time_s"] == w.time for b in s)
     for _ in range(3):
         w.step(commands, ticks=200)
         if w.collision:
