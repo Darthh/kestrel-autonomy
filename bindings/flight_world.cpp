@@ -1,0 +1,198 @@
+// Python stepping API for independent policies and local software-in-the-loop processes.
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+#include "kestrel/config.hpp"
+#include "kestrel/nav_filter.hpp"
+#include "kestrel/scenario.hpp"
+
+namespace py = pybind11;
+using namespace kestrel;
+
+namespace {
+using Triple = std::array<double, 3>;
+Triple xyz(const Vec3& v) { return {v.x(), v.y(), v.z()}; }
+std::array<double, 4> wxyz(const Quat& q) { return {q.w(), q.x(), q.y(), q.z()}; }
+
+struct Body {
+  Rng rng;
+  Vehicle vehicle;
+  std::unique_ptr<NavFilter> nav;
+  ImuSample imu{-gravityNed(), Vec3::Zero()};
+  Vec3 gps;
+
+  Body(const Scenario& s, const Terrain& terrain, const Vec2& start, std::uint64_t seed)
+      : rng(seed), vehicle(s.sensors, s.wind, terrain, rng, start), gps(vehicle.truth().p) {
+    vehicle.setPayloadFraction(s.payload_fraction);
+    vehicle.setMotors(s.thrust_to_weight, s.motor_tau);
+    vehicle.setRotorModel(s.rotor_spec);
+    vehicle.setGroundEffect(s.ground_effect);
+    vehicle.setBattery({s.battery_start, s.battery_drain_hover, s.battery_drain_speed2,
+                        s.battery_drain_wing, s.ambient_temp});
+    NavState initial;
+    initial.p = gps;  // known starting pad
+    FilterParams params;
+    params.accel_noise = s.sensors.accel_noise;
+    params.gyro_noise = s.sensors.gyro_noise;
+    params.accel_bias_rw = s.sensors.accel_bias_rw;
+    params.gyro_bias_rw = s.sensors.gyro_bias_rw;
+    params.drag_k = s.sensors.drag_k;
+    MatN covariance = MatN::Identity() * 1e-4;
+    covariance.block<3, 3>(9, 9) *= 25;
+    nav = makeFilter(s.filter, params, initial, covariance);
+  }
+
+  void advance(const Scenario& s, const std::vector<double>& u, bool motors, int hz, long long tick) {
+    const double dt = 1.0 / hz;
+    const double t = tick * dt;
+    const auto& spec = s.sensors;
+    if (motors) {
+      imu = vehicle.stepRotors(u, dt);
+    } else {
+      Vec3 cmd = 1.8 * (Vec3(u[0], u[1], u[2]) - nav->state().v);
+      if (cmd.norm() > 5) cmd *= 5 / cmd.norm();
+      imu = vehicle.step(cmd, dt);
+    }
+    nav->predict(imu.accel, imu.gyro, dt);
+    const auto due = [tick, hz](double rate) {
+      return std::floor(tick * rate / hz) > std::floor((tick - 1) * rate / hz);
+    };
+    if (due(spec.gps_rate) && !inAny(s.gps_outages, t)) {
+      gps = vehicle.gpsPosition();
+      nav->update(gpsMeasurement(gps, spec.gps_sigma_h, spec.gps_sigma_v));
+    }
+    if (due(spec.baro_rate)) nav->update(baroMeasurement(vehicle.baroAltitude(), spec.baro_sigma));
+    if (due(spec.mag_rate)) nav->update(magMeasurement(vehicle.magYaw(), spec.mag_sigma));
+  }
+
+  py::dict sample() const {
+    const auto& x = vehicle.truth();
+    const auto& est = nav->state();
+    using namespace pybind11::literals;
+    return py::dict("p"_a=xyz(est.p), "v"_a=xyz(est.v), "attitude"_a=wxyz(est.q),
+                    "truth"_a=xyz(x.p), "velocity"_a=xyz(x.v), "quaternion"_a=wxyz(x.q),
+                    "gyro"_a=xyz(imu.gyro), "accel"_a=xyz(imu.accel), "gps"_a=xyz(gps),
+                    "charge"_a=vehicle.battery().charge(), "ground"_a=vehicle.onGround(),
+                    "wind"_a=xyz(x.wind), "touchdown"_a=vehicle.touchdown().rel_speed);
+  }
+};
+
+class World {
+  Scenario s;
+  Terrain terrain;
+  int hz;
+  long long ticks = 0;
+  std::vector<std::unique_ptr<Body>> bodies;
+  std::size_t next_wind = 0;
+  std::string contact;
+
+  void advance(const std::vector<std::vector<double>>& commands, bool motors) {
+    std::vector<Vec3> before;
+    for (const auto& b : bodies) before.push_back(b->vehicle.truth().p);
+    while (next_wind < s.wind_changes.size() && s.wind_changes[next_wind].t <= time()) {
+      const auto& w = s.wind_changes[next_wind++];
+      for (auto& b : bodies) b->vehicle.setMeanWind(w.speed, w.from_deg);
+    }
+    ++ticks;
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+      if (s.rotor_wakes) {
+        auto others = before;
+        others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
+        bodies[i]->vehicle.setWakes(std::move(others));
+      }
+      bodies[i]->advance(s, commands[i], motors, hz, ticks);
+    }
+    // Use relative motion through the entire step, including both endpoints.
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+      const Vec3 d = bodies[i]->vehicle.truth().p - before[i];
+      const auto hit = traceBoxes(s.boxes, before[i], d.normalized(), d.norm(), s.rotor_spec.arm);
+      if (hit.object > 0) contact = "vehicle " + std::to_string(i) + " hit object " + std::to_string(hit.object);
+      for (std::size_t j = 0; j < i; ++j) {
+        const Vec3 offset = before[i] - before[j];
+        const Vec3 relative = d - (bodies[j]->vehicle.truth().p - before[j]);
+        const double f = std::clamp(-offset.dot(relative) / std::max(1e-20, relative.squaredNorm()), 0.0, 1.0);
+        if ((offset + f * relative).norm() <= 2 * s.rotor_spec.arm)
+          contact = "vehicles " + std::to_string(i) + " and " + std::to_string(j) + " collided";
+      }
+    }
+  }
+
+ public:
+  World(const std::string& config, std::uint64_t seed, const std::vector<std::array<double, 2>>& pads, int rate)
+      : s(Scenario::fromConfig(Config::parse(config, "world"))),
+        terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step), hz(rate) {
+    if (pads.empty() || pads.size() > 32 || hz < 100 || hz > 1000 || s.airframe != "multirotor" || s.rotors != 4)
+      throw std::invalid_argument("expected 1..32 quadrotors and 100..1000 Hz");
+    s.sensors.imu_rate = hz;
+    std::stable_sort(s.wind_changes.begin(), s.wind_changes.end(), [](auto a, auto b) { return a.t < b.t; });
+    for (const auto& pad : pads) {
+      const Vec2 start(pad[0], pad[1]);
+      if (!start.allFinite() || start.norm() > 100000) throw std::invalid_argument("invalid pad");
+      auto b = std::make_unique<Body>(s, terrain, start, seed++);
+      const Vec3 p = b->vehicle.truth().p;
+      if (traceBoxes(s.boxes, p, Vec3::Zero(), 0, s.rotor_spec.arm).object > 0)
+        throw std::invalid_argument("pad inside obstacle");
+      for (const auto& prev : bodies)
+        if ((prev->vehicle.truth().p - p).norm() <= 2 * s.rotor_spec.arm)
+          throw std::invalid_argument("overlapping pads");
+      bodies.push_back(std::move(b));
+    }
+  }
+  double time() const { return static_cast<double>(ticks) / hz; }
+  const std::string& collision() const { return contact; }
+  py::list sample() const {
+    py::list result;
+    for (const auto& b : bodies) {
+      auto row = b->sample();
+      row["gps_valid"] = !inAny(s.gps_outages, time());
+      result.append(row);
+    }
+    return result;
+  }
+  py::list step(const std::vector<std::vector<double>>& actions, int count, bool motors) {
+    if (!contact.empty()) throw std::runtime_error("world stopped on contact");
+    if (actions.size() != bodies.size() || count < 1 || count > hz)
+      throw std::invalid_argument("one action per vehicle, 1 tick through 1 second per step");
+    for (const auto& row : actions) {
+      if (row.size() != (motors ? 4u : 3u)) throw std::invalid_argument("expected 4 thrusts or 3 velocities");
+      for (double u : row)
+        if (!std::isfinite(u) || (motors ? u < 0 || u > 1 : std::abs(u) > 20))
+          throw std::invalid_argument("thrust outside [0,1] or velocity outside +/-20 m/s");
+    }
+    for (int i = 0; i < count && contact.empty(); ++i) advance(actions, motors);
+    return sample();
+  }
+  std::pair<std::vector<double>, std::vector<int>> scan(std::size_t index, const std::vector<Triple>& beams,
+                                                        double range, const Triple& offset) const {
+    const auto& x = bodies.at(index)->vehicle.truth();
+    const Vec3 origin = x.p + x.q * Vec3(offset[0], offset[1], offset[2]);
+    std::vector<double> ranges;
+    std::vector<int> labels;
+    for (const auto& d : beams) {
+      const auto hit = traceScene(terrain, s.boxes, origin, x.q * Vec3(d[0], d[1], d[2]), range);
+      ranges.push_back(hit.distance);
+      labels.push_back(hit.object);
+    }
+    return {ranges, labels};
+  }
+};
+}  // namespace
+
+void bindFlightWorld(py::module_& m) {
+  py::class_<World>(m, "World")
+      .def(py::init<const std::string&, std::uint64_t, const std::vector<std::array<double, 2>>&, int>(),
+           py::arg("config"), py::arg("seed"), py::arg("pads"), py::arg("hz") = 200)
+      .def("sample", &World::sample)
+      .def("step", &World::step, py::arg("actions"), py::arg("ticks") = 1, py::arg("motors") = false)
+      .def("scan", &World::scan, py::arg("index"), py::arg("directions"), py::arg("max_range") = 120.0,
+           py::arg("offset") = Triple{0, 0, 0})
+      .def_property_readonly("time", &World::time)
+      .def_property_readonly("collision", &World::collision);
+}

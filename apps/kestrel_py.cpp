@@ -21,6 +21,7 @@
 #include "kestrel/simulation.hpp"
 
 namespace py = pybind11;
+void bindFlightWorld(py::module_& m);
 using namespace kestrel;
 
 namespace {
@@ -204,6 +205,7 @@ class Batch {
 }  // namespace
 
 PYBIND11_MODULE(kestrel_py, m) {
+  bindFlightWorld(m);
   m.attr("API_VERSION") = api::kVersion;
   m.attr("_factories") = py::dict();
   m.def("skill_names", &api::skillNames);

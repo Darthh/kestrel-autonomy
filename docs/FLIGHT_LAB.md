@@ -45,6 +45,25 @@ Three independent spring-damper contacts model a straight northbound runway. Fri
 
 The trim solver assumes still air. It outputs continuous A and B matrices in state order with four input columns (throttle and the three main surfaces). Poles include neutral position modes. The endurance estimate uses a 200 Wh battery, 70% propulsion efficiency and 8 W avionics. These coefficients are illustrative, with no aircraft certification or measured performance claim.
 
+## Training and 3D geometry
+
+```python
+from kestrel_tools.flight_env import FlightEnv, vector_env
+from kestrel_tools.geometry import depth_camera, point_cloud
+
+env = FlightEnv(task="survey", agents=2, config="scene_boxes=10 8 -9 11 9 0")
+obs, info = env.reset(seed=42)
+obs, reward, terminated, truncated, info = env.step([[0, 0, -1], [0, 0, -1]])
+points, ids = point_cloud(env.world)
+depth, labels = depth_camera(env.world)
+```
+
+The Gymnasium tasks are `hover`, `altitude`, `waypoint`, `landing`, `energy`, `wind` and `survey`. Each agent has a row of observations with a NED goal offset, estimated velocity, estimated quaternion (wxyz), measured body rates, charge fraction, ground switch and route progress. Velocity actions in [-1,1] scale to 5/5/2 m/s in NED. Use `controls="motors"` for four individual thrust fractions in [0,1]. Control runs at 10 Hz over 200 Hz physics. The team shares its reward. Progress pays by distance and settled waypoints, energy mode charges for battery use, and ground contact above 2.5 m/s, impact or exhaustion ends the episode. Scoring uses truth. For independent parallel trials, create `vector_env(4, task="hover")` under a Python main guard and call `close()` when done. See the feedback baseline in `tools/tests/test_flight_world.py`.
+
+The native `World` API takes a scenario string, seed, list of launch pads and rate in Hz. It runs the multirotor physics and a separate GPS, barometer, compass and inertial filter per quad. It supports terrain, timed wind changes, rotor wakes, GPS outages and battery settings. It bypasses the mission executive. Supply all vehicles' actions together. The shared clock advances only after input validation. A collision stops the world. Call `sample()` to access truth for analysis.
+
+Set `scene_boxes` to groups of six metres (minimum north/east/down, maximum north/east/down). The GeoJSON helper `geometry.buildings(collection, (lat, lon))` converts local Polygon footprints into axis-aligned bounding boxes. Heights are relative to the launch datum. Rotated or concave buildings will occupy extra space. The native survey and shared world test swept contacts against the boxes. A forward depth camera and a multi-channel lidar share the same ray queries, independent of the downward stereo experiment. Both return building IDs in input order starting at 1, 0 for terrain and -1 for a miss. The cloud uses body coordinates and takes a simultaneous scan. Misses are NaN. Save arrays with `numpy.savez_compressed`.
+
 ## Weather
 
 ```sh
