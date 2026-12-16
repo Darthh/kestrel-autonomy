@@ -10,8 +10,12 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <vector>
+
+#include "kestrel/math.hpp"
 
 namespace kestrel::mavlink {
 
@@ -159,7 +163,92 @@ struct HilStateQuaternion {
   }
 };
 
-constexpr std::uint32_t kCommandLong = 76;  // known to the parser (PX4 sends one), not decoded
+struct SysStatus {
+  static constexpr std::uint32_t kId = 1;
+  std::uint32_t sensors_present = 0, sensors_enabled = 0, sensors_health = 0;  // MAV_SYS_STATUS_SENSOR bits
+  std::uint16_t load = 0, voltage_battery = 65535;  // permille, mV (65535: not sent)
+  std::int16_t current_battery = -1;               // cA (-1: not measured)
+  std::uint16_t drop_rate_comm = 0, errors_comm = 0, errors_count1 = 0, errors_count2 = 0, errors_count3 = 0, errors_count4 = 0;
+  std::int8_t battery_remaining = -1;  // %
+  template <class F> void fields(F& f) {
+    f(sensors_present, sensors_enabled, sensors_health, load, voltage_battery, current_battery, drop_rate_comm, errors_comm,
+      errors_count1, errors_count2, errors_count3, errors_count4, battery_remaining);
+  }
+};
+
+// The mission protocol (https://mavlink.io/en/services/mission.html). mission_type 0 is the
+// flight plan; 1 and 2 are the geofence and rally points.
+struct MissionRequestList {
+  static constexpr std::uint32_t kId = 43;
+  std::uint8_t target_system = 0, target_component = 0, mission_type = 0;
+  template <class F> void fields(F& f) { f(target_system, target_component, mission_type); }
+};
+
+struct MissionCount {
+  static constexpr std::uint32_t kId = 44;
+  std::uint16_t count = 0;
+  std::uint8_t target_system = 0, target_component = 0, mission_type = 0;
+  template <class F> void fields(F& f) { f(count, target_system, target_component, mission_type); }
+};
+
+struct MissionClearAll {
+  static constexpr std::uint32_t kId = 45;
+  std::uint8_t target_system = 0, target_component = 0, mission_type = 0;
+  template <class F> void fields(F& f) { f(target_system, target_component, mission_type); }
+};
+
+struct MissionAck {
+  static constexpr std::uint32_t kId = 47;
+  std::uint8_t target_system = 0, target_component = 0, type = 0, mission_type = 0;  // type: MAV_MISSION_RESULT
+  template <class F> void fields(F& f) { f(target_system, target_component, type, mission_type); }
+};
+
+struct MissionRequestInt {
+  static constexpr std::uint32_t kId = 51;
+  std::uint16_t seq = 0;
+  std::uint8_t target_system = 0, target_component = 0, mission_type = 0;
+  template <class F> void fields(F& f) { f(seq, target_system, target_component, mission_type); }
+};
+
+struct MissionItemInt {
+  static constexpr std::uint32_t kId = 73;
+  float param1 = 0, param2 = 0, param3 = 0, param4 = 0;
+  std::int32_t x = 0, y = 0;  // degE7
+  float z = 0;                // m, in `frame`
+  std::uint16_t seq = 0, command = 0;
+  std::uint8_t target_system = 0, target_component = 0, frame = 0, current = 0, autocontinue = 1, mission_type = 0;
+  template <class F> void fields(F& f) {
+    f(param1, param2, param3, param4, x, y, z, seq, command, target_system, target_component, frame, current, autocontinue,
+      mission_type);
+  }
+};
+
+struct CommandLong {
+  static constexpr std::uint32_t kId = 76;
+  float param1 = 0, param2 = 0, param3 = 0, param4 = 0, param5 = 0, param6 = 0, param7 = 0;
+  std::uint16_t command = 0;
+  std::uint8_t target_system = 0, target_component = 0, confirmation = 0;
+  template <class F> void fields(F& f) {
+    f(param1, param2, param3, param4, param5, param6, param7, command, target_system, target_component, confirmation);
+  }
+};
+
+struct CommandAck {
+  static constexpr std::uint32_t kId = 77;
+  std::uint16_t command = 0;
+  std::uint8_t result = 0;  // MAV_RESULT
+  std::uint8_t progress = 0;
+  std::int32_t result_param2 = 0;
+  std::uint8_t target_system = 0, target_component = 0;
+  template <class F> void fields(F& f) { f(command, result, progress, result_param2, target_system, target_component); }
+};
+
+// MAV_CMD values Kestrel's own autopilot understands, in a mission or as a COMMAND_LONG.
+enum Cmd : std::uint16_t {
+  kNavWaypoint = 16, kNavReturnToLaunch = 20, kNavLand = 21, kNavTakeoff = 22, kMissionStart = 300, kArmDisarm = 400
+};
+enum MissionResult : std::uint8_t { kMissionAccepted = 0, kMissionUnsupportedFrame = 2, kMissionUnsupported = 3, kMissionInvalid = 5 };
+enum Result : std::uint8_t { kAccepted = 0, kTemporarilyRejected = 1, kDenied = 2, kUnsupported = 3, kFailed = 4 };
 
 template <class M>
 std::vector<std::uint8_t> encode(M msg, std::uint8_t seq, std::uint8_t sysid, std::uint8_t compid) {
@@ -176,5 +265,46 @@ std::optional<M> decode(const Frame& frame) {
   msg.fields(r);
   return msg;
 }
+
+// An uploaded mission as Kestrel flies it: waypoints in local NED metres about the origin
+// (lat0, lon0 at north = east = 0, flat earth), the takeoff height above home (0: none given), and
+// what follows the last waypoint: rtl, land (at the NAV_LAND item's position) or hold (hover at
+// the last waypoint, as PX4 does at the end of a mission). Positions are in a relative-altitude
+// global frame (MAV_FRAME_GLOBAL_RELATIVE_ALT or _INT). Throws std::invalid_argument, with
+// `result` set to the MAV_MISSION_RESULT, on an item Kestrel cannot fly.
+struct FlightPlan {
+  std::vector<Vec3> waypoints;
+  double takeoff = 0.0;
+  std::string end = "hold";
+};
+struct PlanError : std::invalid_argument {
+  PlanError(std::uint8_t r, const std::string& what) : std::invalid_argument(what), result(r) {}
+  std::uint8_t result;
+};
+FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, double lon0);
+
+// The vehicle's side of the mission protocol for one ground station link: upload (MISSION_COUNT,
+// then MISSION_REQUEST_INT for each MISSION_ITEM_INT, then MISSION_ACK), download and clear, for
+// the flight plan; the geofence and rally lists are always empty. An upload is checked with
+// toFlightPlan before it is accepted. COMMAND_LONG is decoded and handed to the caller, which acks it.
+// shortcut: no retry timer on this side; a lost request stalls an upload until the ground station
+// times out and starts again, which QGroundControl and pymavlink do.
+class MissionServer {
+ public:
+  MissionServer(std::uint8_t sysid, std::uint8_t compid) : sysid_(sysid), compid_(compid) {}
+  struct Reply {
+    std::vector<std::vector<std::uint8_t>> frames;  // encoded, to send back to the ground station
+    std::optional<CommandLong> command;             // for the caller to act on and acknowledge
+    bool uploaded = false;                          // a new mission was just accepted
+  };
+  // Handles one frame from the ground station; `seq` is the link's sequence counter.
+  Reply handle(const Frame& frame, std::uint8_t& seq);
+  const std::vector<MissionItemInt>& mission() const { return mission_; }
+
+ private:
+  std::uint8_t sysid_, compid_;
+  std::vector<MissionItemInt> mission_, incoming_;
+  std::size_t expected_ = 0;  // items announced by the upload in progress (0: none in progress)
+};
 
 }  // namespace kestrel::mavlink

@@ -435,3 +435,61 @@ TEST(Simulation, ACopiedRunFliesOnExactlyAsTheOriginal) {
     }
   });
 }
+
+namespace {
+
+// Flies a ground-station style plan until it holds at the last waypoint, a few seconds on.
+std::unique_ptr<AgentSim> holdingAtLastWaypoint() {
+  Config c;
+  c.set("waypoints=60 0 25, 60 60 30");
+  c.set("mission_end=hold");
+  c.set("duration=400");
+  auto sim = std::make_unique<AgentSim>(Scenario::fromConfig(c), 3);
+  auto holding = [&] {
+    const auto& e = sim->mission().events();
+    return std::any_of(e.begin(), e.end(), [](const Event& ev) { return ev.kind == "holding"; });
+  };
+  while (!holding() && sim->step()) {
+  }
+  const double until = sim->time() + 5.0;
+  while (sim->time() < until && sim->step()) {
+  }
+  return sim;
+}
+
+}  // namespace
+
+TEST(Simulation, AWaypointPlanHoldsAtItsEndUntilTheOperatorCallsItHome) {
+  auto sim = holdingAtLastWaypoint();
+  EXPECT_FALSE(sim->done());
+  EXPECT_LT((sim->truth().p - Vec3(60, 60, -30)).norm(), 3.0);
+  sim->mission().commandReturn();
+  while (sim->step()) {
+  }
+  EXPECT_EQ(sim->outcome(), "rth:operator");
+  EXPECT_LT(sim->truth().p.head<2>().norm(), 3.0);
+}
+
+TEST(Simulation, AnOperatorLandCommandLandsWhereTheVehicleIs) {
+  auto sim = holdingAtLastWaypoint();
+  sim->mission().commandLand();
+  while (sim->step()) {
+  }
+  EXPECT_EQ(sim->outcome(), "landed");
+  EXPECT_LT((sim->truth().p.head<2>() - Vec2(60, 60)).norm(), 3.0);
+}
+
+TEST(Simulation, WaypointKeysAreCheckedLikeAnyOther) {
+  auto bad = [](const std::string& line) {
+    Config c;
+    c.set(line);
+    EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error) << line;
+  };
+  bad("waypoints=60 0");
+  bad("waypoints=60 0 -5");
+  bad("mission_end=loiter");
+  Config c;
+  c.set("waypoints=60 0 25");
+  c.set("agents=2");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+}
