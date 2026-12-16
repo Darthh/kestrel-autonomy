@@ -147,8 +147,6 @@ if(EMSCRIPTEN)
                       -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString)
 endif()
 
-include(cmake/Quality.cmake)
-
 # Single precision: the navigation filter compiled with float, for parts without a
 # double-precision FPU, and checked for consistency by the same Monte Carlo test as double.
 if(KESTREL_BUILD_TESTS)
@@ -161,3 +159,5 @@ if(KESTREL_BUILD_TESTS)
   target_link_libraries(kestrel_tests_f32 PRIVATE kestrel_nav_f32 GTest::gtest_main)
   gtest_discover_tests(kestrel_tests_f32 DISCOVERY_TIMEOUT 60)
 endif()
+
+include(cmake/Quality.cmake)
