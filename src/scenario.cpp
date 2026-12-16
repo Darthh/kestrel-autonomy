@@ -152,15 +152,15 @@ Scenario Scenario::fromConfig(const Config& c) {
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
+      "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
+      "sat_fault_rate",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder",
-      "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
-      "sat_fault_rate"};
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -265,7 +265,12 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(static_cast<int>(s.airframes.size()) == s.agents, "provide one airframe per agent");
   }
   s.payload_fraction = c.number("payload_fraction", 0.0);
+  s.thrust_to_weight = c.number("thrust_to_weight", s.thrust_to_weight);
+  s.motor_tau = c.number("motor_tau", s.motor_tau);
+  require(s.thrust_to_weight <= 10.0, "thrust_to_weight must be at most 10");
+  require(s.motor_tau >= 0.0 && s.motor_tau <= 1.0, "motor_tau must be in [0, 1] s");
   require(s.payload_fraction >= 0 && s.payload_fraction <= 0.5, "payload_fraction must be in [0, 0.5]");
+  require(s.thrust_to_weight > 1.05 * (1.0 + s.payload_fraction), "thrust_to_weight must lift the payload with 5 % to spare");
   if (c.has("elevation_grid")) {
     s.elevation_grid = c.numbers("elevation_grid");
     s.elevation_step = c.number("elevation_step", 0.0);

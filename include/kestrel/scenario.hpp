@@ -58,6 +58,8 @@ struct Scenario {
   // Optional base-relative elevation grid, south to north, west to east.
   std::vector<double> elevation_grid;
   double elevation_step = 0.0;
+  double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight
+  double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;

@@ -88,7 +88,8 @@ TEST(Scenario, RejectsValuesThatWouldBreakARun) {
   for (const char* bad : {"wind_from = nan", "battery_drain_hover = nan", "gps_outages = nan-50", "no_fly_zones = inf 0 50",
                           "survey_spacing = 1e-9", "no_fly_zones = 0 1e9 10", "vo_bias_tau = -10", "battery_drain_hover = -0.1",
                           "battery_reserve = 500\nbattery_critical = 400", "agents = 3\nagent_failures = 5@100",
-                          "agent_failures = 1@-5"}) {
+                          "agent_failures = 1@-5", "ambient_temp = nan", "motor_tau = -0.1",
+                          "thrust_to_weight = 1.2\npayload_fraction = 0.5"}) {
     EXPECT_THROW(Scenario::fromConfig(Config::parse(bad)), std::runtime_error) << bad;
   }
 }
