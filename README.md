@@ -99,6 +99,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Moving-vehicle tracking | Drones keep ground vehicles in custody from rough cues: detections carry no identity and are associated by global nearest neighbour, tolerant of hard turns; a Kalman filter per vehicle, and sensor tasking by expected information gain weighted by the chance of finding the vehicle. |
 | Live ground station | The core compiled to WebAssembly and run in the browser; operator actions recorded as scenario items, exported sessions replay bit for bit; rewind restores the nearest sim-state checkpoint (a deep copy of every vehicle, filter, behavior tree and radio, taken every 30 s) and replays only from there, and new actions branch the run. |
 | Learned pilot | A linear contingency policy trained with the cross-entropy method on a Gymnasium environment (pybind11), flown inside a battery safety floor and scored against the hand-written rules. |
+| Batched learning environment | `ContingencyVectorEnv`, a `gymnasium.vector.VectorEnv`: N flights stepped in one C++ call on the native thread pool with the GIL released, NumPy arrays out, next-step autoreset, and per-episode domain randomization of wind, gusts, IMU/GPS/baro noise, battery temperature, thrust-to-weight and motor lag. Bit for bit the same as `SyncVectorEnv` over single envs, 6.9× faster on 24 cores. |
 | Search-and-rescue perception | Nadir camera with misses and false alarms, geolocation through the navigation estimate, and a multi-target tracker (GNN association, M-hit confirmation, track merging). |
 | Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery or IMU failure. |
 | Rotor limits | Thrust saturates at a thrust-to-weight limit (payload counted), giving up horizontal acceleration before height, and the motors' spin-up lag sits in series with the attitude response; both are scenario keys. |
@@ -110,12 +111,13 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU log of EuRoC `V1_02_medium` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
+| Autopilot log replay | PX4 ULog and ArduPilot DataFlash logs (small readers of both formats, no extra dependencies): IMU, GPS, baro and magnetometer mapped to Kestrel's frames and units and replayed through `kestrel_replay`, scored against the autopilot's own EKF (RMS position and velocity difference, NEES of the gap). A public PX4 flight and an ArduPilot autotest flight are fetched at test time, never committed. |
 | ROS 2 and PX4 | `kestrel_ros`: simulator, navigation and mission nodes that close the loop over ROS 2 Jazzy topics, with a launch test in CI. A PX4 bridge feeds Kestrel's estimate to EKF2 as external-vision odometry, and a CI job flies it with PX4's SIH simulator. |
 | Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser and the device's serial input. |
-| Requirements traceability | 59 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Requirements traceability | 66 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
 | Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
@@ -237,7 +239,7 @@ Each scenario is a plain-text file in [`scenarios/`](scenarios). The numbers bel
 | `ew_transit_unrouted` | Same jammer, routing off | `completed` | Straight through it both ways: at least 36.7 s without GPS |
 | `flow_survey` | The `gps_vo_loss` losses at 25 m and 7 m/s, with optical flow and its rangefinder | `completed` | Finishes the survey without GPS or VO: worst 10.4 m, lands within 8.8 m (`gps_vo_loss` gives up) |
 | `lidar_terrain_nav` | `terrain_nav` with an 8-beam lidar fan | `completed` | Each beam is a terrain height where it hit: worst 26 m and median 12 m, against `terrain_nav`'s 43 m and 21 m |
-| `airspeed_survey` | `vtol_survey` with a pitot, a wind shift in wing flight and 60 s of pitot icing | `completed` | Icing isolated and re-admitted on every seed; wing-flight wind error 0.9 m/s RMS after the shift, against 8–10 m/s without the pitot |
+| `airspeed_survey` | `vtol_survey` with a pitot, a wind shift in wing flight and 60 s of pitot icing | `completed` | Icing isolated and re-admitted on every seed; wing-flight wind error 0.9–1.3 m/s RMS after the shift, against 8.5–9.7 m/s without the pitot (5 seeds) |
 | `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst 5.0 m at altitude (`gps_vo_loss`: 56 m, and it gives up); lands within 9.7 m |
 | `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst 7.4 m at altitude |
 | `map_nav_mission_bay` | VTOL at 120 m over Mission Bay without GPS or VO, camera matched to the real aerial photo | `completed` | Matches refused 17–22 % of the time (water, bare fields, the freeway); worst 60 m crossing the bay, metres again on the far shore; lands within 10.5 m |
@@ -495,12 +497,15 @@ The policy is trained with the cross-entropy method on flights that are always b
 | Learned policy | 0.448 | 54.5 % | 0 % | 9.7 % |
 | Learned policy inside a battery floor (`shielded`) | 0.363 | 46.6 % | 0 % | 10.3 % |
 
+**Batched training.** `ContingencyVectorEnv(num_envs)` steps N flights per call through `kestrel_py.Batch`, which flies them on Kestrel's native thread pool with the GIL released and hands back NumPy arrays; finished episodes restart on the next step (Gymnasium's next-step autoreset). With `randomize=True` (the default) every episode also draws its wind gusts, IMU, GPS and baro noise, ambient (battery) temperature, thrust-to-weight (1.6–2.6) and motor lag (20–60 ms) from the ranges in `contingency.RANDOMIZATION`. Its seeding follows `SyncVectorEnv`, so a seeded run is bit for bit the same as `SyncVectorEnv` over `ContingencyEnv`s at any thread count (a test checks both). `contingency bench` runs the same cross-entropy iteration (24 candidates, every candidate on the same two scenarios, the policy deciding once a second in Python) both ways: 1,178 env steps/s one flight at a time, 8,075 batched, 6.9× faster on 24 cores, ending on identical weights.
+
 The learned policy flies a quarter more survey and lands off home less often, because it turns back sooner when uncertainty grows fast. Nothing guarantees its safety, though: an earlier training run produced a policy that ran out of battery away from home on 5.5 % of held-out flights while still scoring higher than the rules. The `shielded` mode keeps the battery rule as a hard floor, the same runtime-assurance idea as the safety monitor, and still beats the rules on both counts. That is the version a team could field.
 
 ```bash
 cmake -S . -B build -DKESTREL_PYTHON=ON && cmake --build build --target kestrel_py
 PYTHONPATH=tools python -m kestrel_tools.contingency train --mode shielded
 PYTHONPATH=tools python -m kestrel_tools.contingency evaluate --episodes 300
+PYTHONPATH=tools python -m kestrel_tools.contingency bench   # single vs batched env: docs/results/batched_env.json
 ```
 
 ## Real flight data
@@ -545,6 +550,23 @@ On real images, with no position fixes after 15 s, the filter stays within half 
 ```bash
 PYTHONPATH=tools python -m kestrel_tools.euroc V1_02_medium --cameras    # both cameras, about 1 GB
 PYTHONPATH=tools python -m kestrel_tools.stereo_vo data/euroc/V1_02_medium
+```
+
+**Autopilot logs.** `flightlog.py` turns a PX4 `.ulg` or ArduPilot `.bin` into a `kestrel_replay` folder: the IMU (PX4 `sensor_combined`; ArduPilot's full-rate `RISI` delta angles and velocities when the log was made for EKF replay, else `IMU`), GPS, barometer and magnetometer as logged, in body FRD and local NED about the autopilot's EKF origin. `kestrel_replay` fuses them as they come (GPS 1.5/3 m, baro 0.5 m tied to the reference height at its first sample, magnetometer heading through the current attitude estimate with the declination taken once at the start). There is no truth in a flight log, so the reference is the autopilot's EKF (PX4 `vehicle_local_position`, ArduPilot `XKF1`/`NKF1` core 0): the RMS is how far Kestrel sits from it, and NEES measures that gap against Kestrel's covariance. Two public logs:
+
+| Log (GPS, baro, mag throughout) | IMU noise | Horizontal RMS from the autopilot | Worst | Velocity RMS | Average NEES | Time in 95 % band |
+| --- | --- | --- | --- | --- | --- | --- |
+| PX4, S500 quadrotor, real 141 s mission | Kestrel's simulated MEMS | diverges | 17.9 km | 212 m/s | 10,950 | 8 % |
+| PX4, S500 quadrotor, real 141 s mission | × 64 | 1.79 m | 6.8 m | 1.71 m/s | 3.19 | 79 % |
+| ArduCopter SITL, 139 s autotest flight | Kestrel's simulated MEMS | 1.32 m | 4.0 m | 0.54 m/s | 10.4 | 51 % |
+| ArduCopter SITL, 139 s autotest flight | × 4 | 0.95 m | 3.5 m | 0.53 m/s | 3.95 | 63 % |
+
+The real flight is the hard one. Its logged IMU drops about one sample in ten, on an airframe vibrating at about 1 rad/s RMS in roll, so integrating the log loses 5–10° of attitude in 5 s even from the autopilot's own attitude. With Kestrel's simulated noise the filter believes its prediction, gates out most GPS fixes and diverges; inflated 64×, every fix passes and it holds within 2 m of PX4's EKF, consistently. Cut GPS at 15 s (`--mode denied`, baro and magnetometer only) and both logs drift kilometres over two minutes, with NEES 13–120: Kestrel's free-inertial covariance on these IMUs is far too small.
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.flightlog --sample px4 --imu-noise-scale 1 64      # 6 MB from PX4 Flight Review
+PYTHONPATH=tools python -m kestrel_tools.flightlog --sample ardupilot --imu-noise-scale 4    # newest ArduCopter replay-test log
+PYTHONPATH=tools python -m kestrel_tools.flightlog my_flight.ulg                             # or .bin
 ```
 
 The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range requests and a streaming ZIP reader. The data is licensed for non-commercial use, stays in the git-ignored `data/` folder, and is never committed.
@@ -652,7 +674,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 
 ## Requirements and traceability
 
-[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 59 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) lists 66 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
 
 | ID | Requirement | Verified by |
 | --- | --- | --- |
@@ -800,6 +822,8 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ./build/kestrel_bench                                          # filter timings and allocation check
 ./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
 PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability
+PYTHONPATH=tools python -m kestrel_tools.contingency bench     # batched VectorEnv vs one env at a time (needs -DKESTREL_PYTHON=ON)
+PYTHONPATH=tools python -m kestrel_tools.flightlog flight.ulg --imu-noise-scale 1 64   # replay a PX4 .ulg or ArduPilot .bin against its own EKF
 colcon build --base-paths ros2 && colcon test --base-paths ros2   # in a ROS 2 Jazzy environment
 cmake -S . -B build-asan -DKESTREL_SANITIZE=ON                 # GCC or Clang
 emcmake cmake -S . -B build-wasm -DKESTREL_BUILD_TESTS=OFF && cmake --build build-wasm --target kestrel_live
@@ -870,6 +894,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Simplified vehicle.** The truth model is a point mass with kinematic attitude, linear rotor drag and a speed cap. Its acceleration goes through a thrust limit (2× weight by default, cut horizontal-first) and two first-order lags, motors (0.04 s) then attitude (0.25 s); there are no individual rotors, torque limits or yaw-authority limits, and the controller isn't tuned for real hardware. At a 0.05 s motor lag one of 20 `track_vehicles` seeds re-tasks badly enough to lose custody, so the default is 0.04 s. The battery is a lumped, illustrative pack: linear open-circuit voltage, one internal resistance, one temperature, no ageing, and the % drain rates stand in for real power and current.
 - **Matched noise models.** In simulation the filter is tuned with the same noise parameters the simulator uses, including the wind-gust spectrum. The real-data replay shows what happens without that luxury: datasheet IMU noise makes the filter overconfident, and an 8× inflation fixes it.
 - **Real data is one sequence.** The 8× factor was chosen on `V1_02_medium` and should be checked on other EuRoC sequences. Position, height and heading aiding are made from motion capture; velocity can be real stereo VO, whose noise level (0.15 m/s) was also set on this sequence. The VO front end is frame to frame, with no keyframes, map or loop closure, so its drift over long flights is untested.
+- **Autopilot logs are scored against the autopilot, not truth.** The reference is the autopilot's own EKF, which has its own errors (a metre or so with GPS). Two logs only: one real PX4 flight and one ArduPilot SITL flight (simulated sensors; the newest autotest log, so it changes between runs). The IMU noise factor is per log (64× and 4×), chosen by hand on the log it is reported on, like EuRoC's 8×. The decoders read only instance 0 of each sensor, ignore ULog appended data, and project GPS flat-earth about the EKF origin. Baro height and magnetic declination are aligned to the autopilot at the first sample, and the magnetometer gets no hard-iron or motor-current compensation beyond the autopilot's own calibration. Without GPS, Kestrel's covariance on these IMUs is badly overconfident.
 - **Embedded and HIL.** The single-precision build is checked for consistency on one Monte Carlo test (GPS, barometer and magnetometer with an outage, positions within a few hundred metres of home); flights far from home, where float positions lose resolution, are untested. The host HIL test runs the double build only. CI runs the device as a host program; it has not run on a physical board.
 - **ROS 2 and PX4.** The ROS 2 test closes the loop around Kestrel's own simulator. The PX4 test flies PX4's SIH simulator (no Gazebo, no camera) through takeoff, hover and landing; Kestrel's estimate is fed to EKF2 as external-vision velocity, not used to fly a GPS-denied mission.
 - **The invariant EKF is the imperfect kind.** With IMU biases in the state, the bias columns of its transition still depend on the estimate, so its guarantees hold for the attitude, velocity and position block only. On the two hardest scenarios its consistency and accuracy match the ESKF's (20 seeds: ANEES 3.11 and 2.77 against the ESKF's 3.11 and 2.80). The scenarios are not where an ESKF goes inconsistent; long hovers with poor yaw would show the difference more.
@@ -883,6 +908,7 @@ Expectations (`expect_*`) are read only by the Python harness. They cover outcom
 - **Collision avoidance predicts straight paths.** In hover, drones steer around each other in 3-D from estimates shared by radio, and around a non-cooperative intruder from a sensor track. Every path is predicted straight, so a neighbour that turns hard is caught only by the margins. Wings in cruise do not avoid; they use separate planned altitudes. The intruder sensor is simple: constant 3 m noise, an all-round view to 1 km, an intruder assumed to fly level. These measures do not guarantee separation during all manoeuvres.
 - **Vehicle tracking associates one frame at a time.** Detections carry no identity; global nearest neighbour pairs them with tracks, with no multiple hypotheses and no appearance, so tracks can swap vehicles when they pass unseen, and custody is lower than with known identities (65 % against 68 %). Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
+- **The batched environment batches whole seconds of flight.** Each step is one second of simulated flight per slot, so the speed-up comes from running flights side by side, not from vectorising the physics; the slowest flight in a batch sets the pace of each step. The committed policies were trained with the in-mission trainer (decisions every control tick), not through the vector env, which decides once a second. The randomization ranges are stated, not fitted to any real airframe, and the filter is told the randomized sensor noise, so they test robustness to the vehicle and weather, not to a mistuned filter.
 - **Map matching uses one photo for both camera and map.** With `map_source = atlas:<site>` the camera sees a real NAIP orthophoto, but the same photo as the map: no other season, sun angle, parallax from 3-D relief or lens effects, and only the scene-change noise. Mission Bay is the one site with a scenario. NAIP is resampled to about 5 m per pixel, and its registration error is modelled as the procedural map's (about a metre, slowly varying); NAIP's own specification allows several metres. The procedural map remains the default and is flat unless an elevation grid is given. The registration error model and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Ships are kinematic.** The deck moves as a sum of waves; there is no air wake, no ship manoeuvring, and the vehicle stays level on the deck. The wave-off logic never had to fire in the scenarios, because the predictor was right often enough.
 - **Aircraft models** are unarmed visual approximations. Kestrel uses generic rotor, VTOL and tail-sitter dynamics. Optional survey presets use illustrative energy curves. No aircraft-specific flight performance has been validated.

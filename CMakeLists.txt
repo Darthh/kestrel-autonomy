@@ -42,8 +42,10 @@ add_library(kestrel
   src/nav.cpp
   src/nav_filter.cpp
   src/perception.cpp
+  src/aero.cpp
   src/avoidance.cpp
   src/planner.cpp
+  src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
   src/sensor_models.cpp
@@ -108,6 +110,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
     tests/test_sensor_models.cpp
@@ -149,8 +152,6 @@ if(EMSCRIPTEN)
                       -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString)
 endif()
 
-include(cmake/Quality.cmake)
-
 # Single precision: the navigation filter compiled with float, for parts without a
 # double-precision FPU, and checked for consistency by the same Monte Carlo test as double.
 if(KESTREL_BUILD_TESTS)
@@ -163,3 +164,5 @@ if(KESTREL_BUILD_TESTS)
   target_link_libraries(kestrel_tests_f32 PRIVATE kestrel_nav_f32 GTest::gtest_main)
   gtest_discover_tests(kestrel_tests_f32 DISCOVERY_TIMEOUT 60)
 endif()
+
+include(cmake/Quality.cmake)

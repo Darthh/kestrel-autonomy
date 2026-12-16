@@ -46,6 +46,7 @@ struct MissionInputs {
   double safety_blocked = 0.0;  // s the runtime safety monitor has been overriding the tree
   bool deck_valid = false;  // a deck-state broadcast from the ship arrived this tick
   DeckState deck;
+  bool motor_ok = true;  // false once a rotor has failed (ESC telemetry)
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -53,7 +54,7 @@ struct MissionInputs {
 // into an acceleration command.
 //
 //   Root (reactive fallback)
-//   |- EmergencyLand: EmergencyRequired (critical battery or IMU fault) -> LandInPlace
+//   |- EmergencyLand: EmergencyRequired (critical battery, IMU fault or motor failure) -> LandInPlace
 //   |- ReturnToHome:  RthRequired -> FlyHome -> Land
 //   `- Mission:       Takeoff -> Survey -> FlyHome -> Land
 //

@@ -1,0 +1,66 @@
+{
+  "population": 24,
+  "iterations": 1,
+  "episodes": 2,
+  "threads": 24,
+  "randomization": {
+    "wind_gust": [
+      0.0,
+      3.0
+    ],
+    "accel_noise": [
+      0.025,
+      0.1
+    ],
+    "gyro_noise": [
+      0.001,
+      0.004
+    ],
+    "gps_sigma_h": [
+      0.8,
+      3.0
+    ],
+    "baro_sigma": [
+      0.2,
+      0.8
+    ],
+    "ambient_temp": [
+      -10.0,
+      40.0
+    ],
+    "thrust_to_weight": [
+      1.6,
+      2.6
+    ],
+    "motor_tau": [
+      0.02,
+      0.06
+    ]
+  },
+  "single": {
+    "seconds": 22.89,
+    "steps": 26976,
+    "steps_per_second": 1178,
+    "history": [
+      {
+        "iteration": 1,
+        "best": 0.5454545454545453,
+        "mean": -0.5132575757575758
+      }
+    ]
+  },
+  "batched": {
+    "seconds": 3.34,
+    "steps": 26976,
+    "steps_per_second": 8075,
+    "history": [
+      {
+        "iteration": 1,
+        "best": 0.5454545454545453,
+        "mean": -0.5132575757575758
+      }
+    ]
+  },
+  "speedup": 6.9,
+  "identical_weights": true
+}
