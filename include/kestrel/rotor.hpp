@@ -16,6 +16,7 @@ struct RotorSpec {
   double yaw_moment = 0.016;      // m: reaction torque per newton of thrust
   double rotor_radius = 0.12;     // m, for ground effect
   double thrust_to_weight = 2.0;  // all rotors at full thrust, over the empty weight
+  Vec2 cg = Vec2::Zero();  // horizontal centre of mass relative to hub, m
   double motor_tau = 0.04;        // s, rotor thrust spin-up time constant
 };
 

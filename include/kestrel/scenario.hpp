@@ -62,6 +62,12 @@ struct Scenario {
   double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
   // Vehicle physics (all off by default, which keeps the simple model and every replay)
+  RotorSpec rotor_spec;
+  WingSpec wing_spec;
+  std::string profile_id = "generic", profile_source = "illustrative";
+  std::string profile_status = "illustrative";
+  bool scene_vision = false;
+  double light = 1.0;
   bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
   int rotors = 4;                 // 4 (quad X) or 6 (hex X), with rotor_model
   std::vector<std::pair<int, double>> motor_failures;  // "rotor@t, ...": that rotor loses thrust at t

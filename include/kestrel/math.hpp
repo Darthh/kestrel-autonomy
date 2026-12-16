@@ -12,6 +12,7 @@ namespace kestrel {
 #endif
 using Scalar = KESTREL_SCALAR;
 
+using Vec2 = Eigen::Matrix<Scalar, 2, 1>;
 using Vec3 = Eigen::Matrix<Scalar, 3, 1>;
 using Mat3 = Eigen::Matrix<Scalar, 3, 3>;
 using Quat = Eigen::Quaternion<Scalar>;
