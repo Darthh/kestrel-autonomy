@@ -1,13 +1,21 @@
 // kestrel_py: one simulated flight for Python, stepped a second at a time, for the
-// Gymnasium environment in tools/kestrel_tools/contingency.py. Built with -DKESTREL_PYTHON=ON.
+// Gymnasium environment in tools/kestrel_tools/contingency.py, and a batch of them stepped
+// together on native threads for its vectorized version. Built with -DKESTREL_PYTHON=ON.
+#include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "kestrel/autonomy_api.hpp"
+#include "kestrel/batch.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/simulation.hpp"
 
@@ -109,6 +117,75 @@ class Flight {
   AgentSim agent_;
 };
 
+// N flights in one object: reset and stepped together on the native thread pool with the
+// GIL released, observations returned as NumPy arrays. Flights share no state, so every
+// flight matches the same flight run alone, bit for bit, at any thread count.
+class Batch {
+ public:
+  Batch(std::size_t n, unsigned threads)
+      : flights_(n), threads_(threads > 0 ? threads : std::max(1u, std::thread::hardware_concurrency())) {
+    if (n == 0) throw std::invalid_argument("a batch needs at least one flight");
+  }
+
+  // A fresh flight in each listed slot (replacing what flew there).
+  void reset(const std::vector<std::size_t>& slots, const std::vector<std::string>& configs,
+             const std::vector<std::uint64_t>& seeds) {
+    if (configs.size() != slots.size() || seeds.size() != slots.size()) {
+      throw std::invalid_argument("slots, configs and seeds must have the same length");
+    }
+    std::vector<std::size_t> sorted = slots;
+    std::sort(sorted.begin(), sorted.end());
+    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) throw std::invalid_argument("a slot is listed twice");
+    if (!sorted.empty() && sorted.back() >= flights_.size()) throw std::out_of_range("slot out of range");
+    py::gil_scoped_release release;
+    parallelFor(slots.size(), threads_, [&](std::size_t k) { flights_[slots[k]] = std::make_unique<Flight>(configs[k], seeds[k]); });
+  }
+
+  // Every flight: action 1 turns it home (0 carries on), then `seconds` of flight. Returns
+  // (features N x 6, survey progress N, still flying N).
+  py::tuple step(const py::array_t<std::int64_t, py::array::c_style | py::array::forcecast>& actions, double seconds) {
+    const std::size_t n = flights_.size();
+    if (actions.ndim() != 1 || static_cast<std::size_t>(actions.shape(0)) != n) {
+      throw std::invalid_argument("actions needs one entry per flight");
+    }
+    const std::int64_t* a = actions.data();
+    for (std::size_t i = 0; i < n; ++i) {
+      if (a[i] != 0 && a[i] != 1) throw std::invalid_argument("actions must be 0 or 1");
+      if (!flights_[i]) throw std::logic_error("reset every slot before stepping");
+    }
+    constexpr std::size_t kF = Mission::kContingencyFeatures;
+    py::array_t<double> features({n, kF});
+    py::array_t<double> progress(static_cast<py::ssize_t>(n));
+    py::array_t<bool> running(static_cast<py::ssize_t>(n));
+    double* f = features.mutable_data();
+    double* p = progress.mutable_data();
+    bool* r = running.mutable_data();
+    {
+      py::gil_scoped_release release;
+      parallelFor(n, threads_, [&](std::size_t i) {
+        Flight& flight = *flights_[i];
+        if (a[i] == 1) flight.requestReturn("environment");
+        r[i] = flight.advance(seconds);
+        p[i] = flight.progress();
+        const auto x = flight.features();
+        std::copy(x.begin(), x.end(), f + i * kF);
+      });
+    }
+    return py::make_tuple(features, progress, running);
+  }
+
+  py::dict result(std::size_t slot) const {
+    if (slot >= flights_.size() || !flights_[slot]) throw std::out_of_range("no flight in that slot");
+    return flights_[slot]->result();
+  }
+
+  std::size_t size() const { return flights_.size(); }
+
+ private:
+  std::vector<std::unique_ptr<Flight>> flights_;
+  unsigned threads_;
+};
+
 }  // namespace
 
 PYBIND11_MODULE(kestrel_py, m) {
@@ -132,4 +209,10 @@ PYBIND11_MODULE(kestrel_py, m) {
       .def("result", &Flight::result)
       .def("time", &Flight::time)
       .def("done", &Flight::done);
+  py::class_<Batch>(m, "Batch")
+      .def(py::init<std::size_t, unsigned>(), py::arg("size"), py::arg("threads") = 0)
+      .def("reset", &Batch::reset, py::arg("slots"), py::arg("configs"), py::arg("seeds"))
+      .def("step", &Batch::step, py::arg("actions"), py::arg("seconds") = 1.0)
+      .def("result", &Batch::result, py::arg("slot"))
+      .def("__len__", &Batch::size);
 }
