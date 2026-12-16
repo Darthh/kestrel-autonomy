@@ -17,6 +17,7 @@
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
+#include "kestrel/sensor_models.hpp"
 #include "kestrel/telemetry_log.hpp"
 #include "kestrel/gnss.hpp"
 #include "kestrel/terrain.hpp"
@@ -204,6 +205,7 @@ struct AgentSim::State {
         safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
+    sensor_rng = Rng(seed + 61);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
@@ -241,6 +243,10 @@ struct AgentSim::State {
     drag_every = every(spec.imu_rate, spec.drag_rate);
     range_every = every(spec.imu_rate, spec.range_rate);
     terrain_every = every(spec.imu_rate, kTerrainHeightRate);
+    airspeed_every = every(spec.imu_rate, spec.airspeed_rate);
+    flow_every = every(spec.imu_rate, spec.flow_rate);
+    lidar_every = every(spec.imu_rate, spec.lidar_rate);
+    if (s.lidar) lidar_ranges.assign(static_cast<std::size_t>(s.lidar_beams), std::numeric_limits<double>::quiet_NaN());
     map_every = every(spec.imu_rate, kMapFixRate);
     control_every = every(spec.imu_rate, kControlRate);
     tick_every = every(spec.imu_rate, kTickRate);
@@ -322,6 +328,21 @@ struct AgentSim::State {
   int raim_clean = 0;           // epochs in a row that satellite has agreed with the others
   bool raim_refusing = false;
   double last_touchdown = -1.0;
+  Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
+  SensorHealth airspeed_health, flow_health;
+  long airspeed_every = 1, flow_every = 1, lidar_every = 1;
+  std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
+
+  // Lowest the ground ahead comes below the vehicle along any lidar beam (by the estimated attitude).
+  double lidarFloor() const {
+    double floor = std::numeric_limits<double>::infinity();
+    const Mat3 R = nav->state().q.toRotationMatrix();
+    for (int i = 0; i < s.lidar_beams; ++i) {
+      const double r = lidar_ranges[static_cast<std::size_t>(i)];
+      if (std::isfinite(r)) floor = std::min(floor, r * (R * lidarBeam(i, s.lidar_beams)).z());
+    }
+    return floor;
+  }
 
   double dt = 0.005;
   long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, terrain_every = 1;
@@ -471,8 +492,10 @@ bool AgentSim::State::step() {
       if (s.safety_monitor) {
         safety.setWingMode(mission.wingMode());
         const bool near_ground = !mission.airborne() || mission.guidance().mode == GuidanceMode::Land;
+        // The lidar fan sees rising ground ahead before the altimeter under the vehicle does.
+        const double agl = s.lidar ? std::min(height_agl, lidarFloor()) : height_agl;
         accel_cmd = safety.filter(accel_cmd, nav->state(), Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)),
-                                  height_agl, near_ground, t);
+                                  agl, near_ground, t);
         if (safety.overriding() != safety_was_active) {
           events.push_back({t, safety.overriding() ? "safety_override" : "safety_released", safety.reason()});
           safety_was_active = safety.overriding();
@@ -480,6 +503,7 @@ bool AgentSim::State::step() {
       }
     }
 
+    const Quat q_before = vehicle.truth().q;
     ImuSample imu = vehicle.step(accel_cmd, dt);
     if (vehicle.touchdown().t != last_touchdown) {
       const Touchdown& td = vehicle.touchdown();
@@ -722,6 +746,37 @@ bool AgentSim::State::step() {
           map_matching = fix.ok;
         }
         if (fix.ok) fuse(*nav, positionFixMeasurement(fix.position, kMapFixInflation * fix.cov), map_health, "map", tn, events);
+      }
+    }
+    if (s.airspeed && n % airspeed_every == 0 && vehicle.wingMode()) {
+      // A pitot reads only in wing flight; in hover the speed is too low and the rotor wash swamps it.
+      double tas = pitotAirspeed(vehicle.truth(), spec.airspeed_sigma, sensor_rng);
+      if (inAny(s.airspeed_faults, tn)) tas *= s.airspeed_fault_scale;
+      const Measurement m = airspeedMeasurement(tas, spec.airspeed_sigma);
+      fuse(*nav, m, airspeed_health, "airspeed", tn, events);
+      if (reference && airspeed_health.healthy()) reference->update(m);
+    }
+    if (s.optical_flow && n % flow_every == 0) {
+      const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
+      const FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, spec, sensor_rng);
+      if (f.valid) {
+        // De-rotated with the gyro, as PX4 does; the filter's gyro bias is part of the model.
+        const Measurement m = flowMeasurement(f, imu.gyro, spec);
+        fuse(*nav, m, flow_health, "flow", tn, events);
+        if (reference && flow_health.healthy()) reference->update(m);
+      }
+    }
+    if (s.lidar && n % lidar_every == 0) {
+      const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
+      const double range = lidarRange(vehicle.truth(), terrain, beam, s.lidar_beams, spec, sensor_rng);
+      lidar_ranges[static_cast<std::size_t>(beam)] = range;
+      // While tracking terrain, each beam is one more terrain height, at the point it hit.
+      if (terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
+        const NavState& x = nav->state();
+        const Vec3 d = range * (x.q.toRotationMatrix() * lidarBeam(beam, s.lidar_beams));
+        const double sigma_h = std::sqrt(0.5 * nav->cov().topLeftCorner<2, 2>().trace());
+        const TerrainPlane plane = terrain.planeAt(x.p.x() + d.x(), x.p.y() + d.y(), std::max(2.0, sigma_h));
+        if (const auto m = lidarMeasurement(range, lidarBeam(beam, s.lidar_beams), plane, spec.lidar_sigma, x)) nav->update(*m);
       }
     }
 

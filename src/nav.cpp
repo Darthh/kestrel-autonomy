@@ -15,6 +15,9 @@ const char* toString(Sensor sensor) {
     case Sensor::Range: return "range";
     case Sensor::Mag3: return "mag3";
     case Sensor::TerrainHeight: return "terrain";
+    case Sensor::Airspeed: return "airspeed";
+    case Sensor::Flow: return "flow";
+    case Sensor::Lidar: return "lidar";
   }
   return "unknown";
 }
@@ -189,7 +192,7 @@ Vec3 airVelocityBody(const NavState& x) {
 
 }  // namespace
 
-MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor) {
+MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor, const Vec3& axis) {
   switch (sensor) {
     case Sensor::Gps: return x.p;
     case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
@@ -201,11 +204,20 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, co
     case Sensor::Mag3: return x.q.toRotationMatrix().transpose() * magneticFieldNed();
     case Sensor::TerrainHeight:
       return MeasVec::Constant(1, -x.p.z() - (anchor.x() + anchor.y() * x.p.x() + anchor.z() * x.p.y()));
+    case Sensor::Airspeed: return MeasVec::Constant(1, airVelocityBody(x).x());
+    case Sensor::Flow:  // flow de-rotated by the raw gyro, times the range d (anchor.x): the gyro bias leaks in as d * (bg_y, -bg_x)
+      return (x.q.toRotationMatrix().transpose() * x.v).head<2>() - anchor.x() * Vec2(x.bg.y(), -x.bg.x());
+    case Sensor::Lidar: {
+      // Distance along the beam u = R axis to the plane height = c + dn n + de e.
+      const Vec3 g(anchor.y(), anchor.z(), 1.0);
+      return MeasVec::Constant(1, -(x.p.z() + anchor.x() + anchor.y() * x.p.x() + anchor.z() * x.p.y()) /
+                                      g.dot(x.q.toRotationMatrix() * axis));
+    }
   }
   return MeasVec();
 }
 
-MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor) {
+MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor, const Vec3& axis) {
   const Mat3 Rt = x.q.toRotationMatrix().transpose();
   MeasJac H;
   switch (sensor) {
@@ -266,6 +278,28 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
       H(0, P + 1) = -anchor.z();
       H(0, P + 2) = -1.0;
       break;
+    case Sensor::Airspeed:
+      H = MeasJac::Zero(1, kNavDim);
+      H.block(0, V, 1, 3) = Rt.row(0);
+      H.block(0, TH, 1, 3) = skew(airVelocityBody(x)).row(0);
+      H.block(0, W, 1, 2) = -Rt.topLeftCorner<1, 2>();
+      break;
+    case Sensor::Flow:
+      H = MeasJac::Zero(2, kNavDim);
+      H.block(0, V, 2, 3) = Rt.topRows<2>();
+      H.block(0, TH, 2, 3) = skew(Rt * x.v).topRows<2>();
+      H(0, BG + 1) = -anchor.x();
+      H(1, BG) = anchor.x();
+      break;
+    case Sensor::Lidar: {
+      const Vec3 g(anchor.y(), anchor.z(), 1.0);
+      const Scalar den = g.dot(Rt.transpose() * axis);
+      const Scalar s = predict(sensor, x, params, anchor, axis)(0);
+      H = MeasJac::Zero(1, kNavDim);
+      H.block(0, P, 1, 3) = -g.transpose() / den;
+      H.block(0, TH, 1, 3) = (s / den) * g.transpose() * Rt.transpose() * skew(axis);  // du/dtheta = -R [axis]x
+      break;
+    }
   }
   return H;
 }

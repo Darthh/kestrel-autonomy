@@ -223,13 +223,15 @@ TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const FilterParams params;
   const Vec3 anchor(30.0, -12.0, -25.0);
   for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
-                              Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight}) {
-    const MeasJac H = nav::jacobian(sensor, x, params, anchor);
+                              Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight, Sensor::Airspeed, Sensor::Flow,
+                              Sensor::Lidar}) {
+    const Vec3 axis = Vec3(0.6, 0.0, 0.8);  // a lidar beam ahead and down
+    const MeasJac H = nav::jacobian(sensor, x, params, anchor, axis);
     constexpr double h = 1e-6;
     for (int i = 0; i < kNavDim; ++i) {
       const VecN d = VecN::Unit(i) * h;
-      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params, anchor),
-                                            nav::predict(sensor, nav::boxPlus(x, -d), params, anchor)) / (2.0 * h);
+      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params, anchor, axis),
+                                            nav::predict(sensor, nav::boxPlus(x, -d), params, anchor, axis)) / (2.0 * h);
       EXPECT_LT((numeric - H.col(i)).norm(), 1e-5) << toString(sensor) << " column " << i;
     }
   }

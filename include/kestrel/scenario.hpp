@@ -65,6 +65,13 @@ struct Scenario {
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
   double map_change = 0.15;               // scene change since the map was made, 0 to 1
+  // Opt-in sensors, all off by default.
+  bool airspeed = false;                  // pitot true airspeed, fused in wing flight (makes wind observable there)
+  std::vector<Window> airspeed_faults;    // iced pitot: reads airspeed_fault_scale x the truth
+  double airspeed_fault_scale = 0.3;
+  bool optical_flow = false;              // downward optical flow + rangefinder, fused as velocity over ground
+  bool lidar = false;                     // swept fan of lidar beams: terrain-nav heights and look-ahead ground clearance
+  int lidar_beams = 8;
   // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
   std::string map_source;

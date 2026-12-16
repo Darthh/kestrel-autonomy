@@ -1,0 +1,190 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "kestrel/config.hpp"
+#include "kestrel/scenario.hpp"
+#include "kestrel/sensor_models.hpp"
+#include "kestrel/simulation.hpp"
+
+using namespace kestrel;
+
+namespace {
+
+SensorSpec noiseless() {
+  SensorSpec spec;
+  spec.flow_sigma = 0.0;
+  spec.range_sigma = 0.0;
+  spec.lidar_sigma = 0.0;
+  return spec;
+}
+
+// Telemetry columns by name.
+std::map<std::string, std::vector<double>> columns(const std::string& csv) {
+  std::istringstream in(csv);
+  std::string line, cell;
+  std::getline(in, line);
+  std::vector<std::string> head;
+  for (std::istringstream h(line); std::getline(h, cell, ',');) head.push_back(cell);
+  std::map<std::string, std::vector<double>> out;
+  while (std::getline(in, line)) {
+    std::istringstream row(line);
+    for (std::size_t i = 0; std::getline(row, cell, ',') && i < head.size(); ++i) {
+      if (head[i] != "mode" && head[i] != "behavior") out[head[i]].push_back(std::stod(cell));
+    }
+  }
+  return out;
+}
+
+Scenario load(const std::string& name) {
+  return Scenario::fromConfig(Config::load(std::string(KESTREL_SCENARIO_DIR) + "/" + name + ".cfg"));
+}
+
+TruthState level(const Vec3& p, const Vec3& v) {
+  TruthState x;
+  x.p = p;
+  x.v = v;
+  return x;
+}
+
+}  // namespace
+
+TEST(Raycast, FlatGroundGivesTheSlantRange) {
+  const Terrain flat;
+  const Vec3 origin(0.0, 0.0, -30.0);
+  EXPECT_NEAR(raycastTerrain(flat, origin, Vec3::UnitZ(), 100.0), 30.0, 1e-4);
+  EXPECT_NEAR(raycastTerrain(flat, origin, Vec3(1.0, 0.0, 1.0).normalized(), 100.0), 30.0 * std::sqrt(2.0), 1e-4);
+  EXPECT_TRUE(std::isnan(raycastTerrain(flat, origin, -Vec3::UnitZ(), 100.0)));
+  EXPECT_TRUE(std::isnan(raycastTerrain(flat, origin, Vec3::UnitZ(), 20.0)));  // beyond reach
+}
+
+TEST(Raycast, HitsTheHillsWhereTheRayMeetsThem) {
+  const Terrain hills(25.0, 7);
+  const Vec3 origin(50.0, -20.0, -20.0);
+  int hits = 0;
+  for (int i = 0; i < 8; ++i) {
+    const Vec3 dir = Vec3(std::cos(i * 0.8), std::sin(i * 0.8), 0.4).normalized();
+    const double r = raycastTerrain(hills, origin, dir, 300.0);
+    if (!std::isfinite(r)) continue;
+    ++hits;
+    const Vec3 q = origin + r * dir;
+    EXPECT_NEAR(-q.z(), hills.height(q.x(), q.y()), 1e-3);
+  }
+  EXPECT_GT(hits, 4);
+}
+
+TEST(Pitot, ReadsTheAirRelativeSpeedAlongTheNose) {
+  Rng rng(1);
+  TruthState x = level(Vec3(0.0, 0.0, -50.0), Vec3(15.0, 0.0, 0.0));
+  x.wind = Vec3(-5.0, 2.0, 0.0);  // a headwind and a crosswind the pitot does not see
+  EXPECT_NEAR(pitotAirspeed(x, 0.0, rng), 20.0, 1e-12);
+}
+
+TEST(OpticalFlow, DerotatedFlowTimesRangeIsTheVelocityOverGround) {
+  Rng rng(1);
+  const SensorSpec spec = noiseless();
+  TruthState x = level(Vec3(0.0, 0.0, -20.0), Vec3(5.0, -2.0, 0.0));
+  x.q = expQuat(Vec3(0.05, -0.1, 0.6));
+  const Vec3 rate(0.3, -0.2, 0.1);
+  const FlowSample f = opticalFlow(x, rate, Terrain{}, spec, rng);
+  ASSERT_TRUE(f.valid);
+  const Mat3 R = x.q.toRotationMatrix();
+  EXPECT_NEAR(f.range, 20.0 / R(2, 2), 1e-4);
+  const Measurement m = flowMeasurement(f, rate, spec);
+  EXPECT_LT((m.z - (R.transpose() * x.v).head<2>()).norm(), 1e-4);
+  // Without de-rotation the body rate looks like motion.
+  EXPECT_GT((flowMeasurement(f, Vec3::Zero(), spec).z - m.z).norm(), 1.0);
+}
+
+TEST(OpticalFlow, InvalidOutsideTheRangefinderWindow) {
+  Rng rng(1);
+  const SensorSpec spec = noiseless();
+  EXPECT_FALSE(opticalFlow(level(Vec3(0, 0, -0.2), Vec3::Zero()), Vec3::Zero(), Terrain{}, spec, rng).valid);
+  EXPECT_FALSE(opticalFlow(level(Vec3(0, 0, -spec.flow_max_range - 5.0), Vec3::Zero()), Vec3::Zero(), Terrain{}, spec, rng).valid);
+  EXPECT_TRUE(opticalFlow(level(Vec3(0, 0, -10.0), Vec3::Zero()), Vec3::Zero(), Terrain{}, spec, rng).valid);
+}
+
+TEST(Lidar, FanRunsFromStraightDownToJustBelowTheNose) {
+  EXPECT_LT((lidarBeam(0, 8) - Vec3::UnitZ()).norm(), 1e-12);
+  EXPECT_NEAR(std::asin(lidarBeam(7, 8).z()), 15.0 * kPi / 180.0, 1e-12);
+  Rng rng(1);
+  const SensorSpec spec = noiseless();
+  const TruthState x = level(Vec3(0.0, 0.0, -40.0), Vec3::Zero());
+  EXPECT_NEAR(lidarRange(x, Terrain{}, 0, 8, spec, rng), 40.0, 1e-4);
+  EXPECT_TRUE(std::isnan(lidarRange(x, Terrain{}, 7, 8, spec, rng)));  // 155 m away, past its 120 m reach
+}
+
+TEST(OptionalSensors, AreOffUnlessAScenarioAsks) {
+  Config c;
+  const Scenario off = Scenario::fromConfig(c);
+  EXPECT_FALSE(off.airspeed || off.optical_flow || off.lidar);
+  c.set("airspeed=1");
+  c.set("airspeed_faults=10-20");
+  c.set("optical_flow=1");
+  c.set("lidar=1");
+  c.set("lidar_beams=5");
+  c.set("flow_max_range=40");
+  const Scenario on = Scenario::fromConfig(c);
+  EXPECT_TRUE(on.airspeed && on.optical_flow && on.lidar);
+  EXPECT_EQ(on.lidar_beams, 5);
+  EXPECT_EQ(on.airspeed_faults.size(), 1u);
+  EXPECT_EQ(on.sensors.flow_max_range, 40.0);
+  c.set("ship=1");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+}
+
+// Rotor-drag aiding is off in wing flight, so without a pitot the wind estimate there only
+// drifts, through airspeed_survey's wind shift at 300 s.
+TEST(OptionalSensors, APitotMakesWindObservableInWingFlight) {
+  const auto wingWindError = [](bool pitot) {
+    Scenario s = load("airspeed_survey");
+    s.airspeed = pitot;
+    std::ostringstream csv;
+    runScenario(s, 1, &csv);
+    auto c = columns(csv.str());
+    double sum = 0.0;
+    int n = 0;
+    for (std::size_t i = 0; i < c["t"].size(); ++i) {
+      if (c["wing"][i] < 0.5 || c["t"][i] < 400.0) continue;
+      sum += sq(c["wn"][i] - c["twn"][i]) + sq(c["we"][i] - c["twe"][i]);
+      ++n;
+    }
+    EXPECT_GT(n, 1000);
+    return std::sqrt(sum / std::max(1, n));
+  };
+  const double with = wingWindError(true), without = wingWindError(false);
+  EXPECT_LT(with, 1.5);
+  EXPECT_GT(without, 4.0);
+}
+
+// Ground that ramps up 36 m over 40 m, 250 m north of home, under a survey flown at 40 m. The
+// altimeter sees it only from above; the lidar fan sees it coming and the safety monitor climbs
+// in time to keep its 8 m floor.
+TEST(OptionalSensors, TheLidarFanShowsTheSafetyMonitorRisingGroundAhead) {
+  const auto ridge = [](double north) { return std::clamp((north - 250.0) / 40.0 * 36.0, 0.0, 36.0); };
+  const auto closest = [&](bool lidar) {
+    Scenario s = load("nominal");
+    s.lidar = lidar;
+    s.elevation_step = 20.0;
+    s.elevation_grid.assign(65 * 65, 0.0);
+    for (int j = 0; j < 65; ++j) {
+      for (int i = 0; i < 65; ++i) s.elevation_grid[static_cast<std::size_t>(j * 65 + i)] = ridge((j - 32) * 20.0);
+    }
+    const Terrain ground(0.0, 0, s.elevation_grid, s.elevation_step);
+    std::ostringstream csv;
+    runScenario(s, 1, &csv);
+    auto c = columns(csv.str());
+    double least = 1e9;
+    for (std::size_t i = 0; i < c["t"].size(); ++i) {
+      if (c["px"][i] > 240.0) least = std::min(least, -c["pz"][i] - ground.height(c["px"][i], c["py"][i]));
+    }
+    return least;
+  };
+  EXPECT_GT(closest(true), 7.5);
+  EXPECT_LT(closest(false), 6.0);
+}
