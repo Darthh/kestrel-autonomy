@@ -182,7 +182,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "trajectory", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
+      "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -352,6 +352,19 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.rotor_wakes = c.number("rotor_wakes", 0.0) != 0.0;
   s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
   s.trajectory = c.text("trajectory", s.trajectory);
+  {  // "north east height, ..."
+    std::istringstream items(c.text("waypoints", ""));
+    std::string item;
+    while (std::getline(items, item, ',')) {
+      Config f;
+      f.set("waypoints=" + item);
+      const auto v = f.numbers("waypoints");
+      require(v.size() == 3 && std::abs(v[0]) <= kMaxDistance && std::abs(v[1]) <= kMaxDistance && v[2] > 0.0 && v[2] <= 1000.0,
+              "waypoints entries look like 'north east height': within 100 km of home, height in (0, 1000] m");
+      s.waypoints.emplace_back(v[0], v[1], -v[2]);
+    }
+  }
+  s.mission_end = c.text("mission_end", s.mission_end);
   const std::string wind_model = c.text("wind_model", "gm");
   require(wind_model == "gm" || wind_model == "dryden", "wind_model must be gm or dryden");
   s.wind.dryden = wind_model == "dryden";
@@ -378,6 +391,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   }
   require(s.motor_fail_efficiency >= 0.0 && s.motor_fail_efficiency < 1.0, "motor_fail_efficiency must be in [0, 1)");
   require(s.trajectory == "waypoints" || s.trajectory == "minsnap", "trajectory must be waypoints or minsnap");
+  require(s.mission_end == "rtl" || s.mission_end == "land" || s.mission_end == "hold", "mission_end must be rtl, land or hold");
+  require((s.waypoints.empty() && s.mission_end == "rtl") ||
+              (s.agents == 1 && s.mission_type == "survey" && s.skill.empty() && s.trajectory == "waypoints" && !s.ship),
+          "waypoints and mission_end are for a single vehicle flying legs from a pad: no swarm, track mission, skill, minsnap or ship");
   require(s.trajectory == "waypoints" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
   require(!s.wing_aero || s.airframe != "multirotor", "wing_aero needs a vtol or tailsitter airframe");
   for (const auto& [agent, at] : s.agent_failures) {

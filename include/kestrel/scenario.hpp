@@ -189,6 +189,12 @@ struct Scenario {
   std::string skill;                    // empty: the survey; else orbit | expanding_square | rogue | a registered plug-in
   std::vector<double> skill_args;
   std::array<double, 2> target_drift{0.0, 0.0};  // m/s north, east: people in the water drift with the current
+  // A flight plan as waypoints (north, east as for home; height above the home pad; m) in place of the lawnmower
+  // survey, such as a ground station uploads (kestrel_mavlink --autopilot), and what to do after
+  // the last waypoint: rtl (fly home and land, as after a survey), land (where it is) or hold
+  // (hover there until a ground station command or a contingency ends the flight).
+  std::vector<Vec3> waypoints;
+  std::string mission_end = "rtl";  // rtl | land | hold
   std::string contingency = "rules";  // rules | learned | shielded (learned, battery rule as a floor) | external
   std::vector<double> contingency_weights;
 
