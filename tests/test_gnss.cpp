@@ -1,6 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <memory>
+
 #include "kestrel/gnss.hpp"
+#include "kestrel/nav_filter.hpp"
 #include "kestrel/rng.hpp"
 
 using namespace kestrel;
@@ -85,4 +90,130 @@ TEST(Gnss, ProtectionLevelGrowsWhenTheSkyShrinks) {
   const double hpl_few = solveGnss(few, ranges(few, kTruth, 0.0, 1.0, rng), 1.0, true).hpl;
   EXPECT_GT(hpl_many, 0.0);
   EXPECT_GT(hpl_few, hpl_many);
+}
+
+namespace {
+
+// A receiver at rest at kTruth with a drifting clock: an epoch from the given satellites.
+GnssEpoch epochAt(const std::vector<Satellite>& sats, double t, Rng& rng, int faulty_prn = -1, double fault = 0.0) {
+  GnssEpoch e;
+  for (const Satellite& s : sats) {
+    const auto i = static_cast<std::size_t>(e.count++);
+    e.prn[i] = s.prn;
+    e.los[i] = s.los;
+    e.range[i] = -s.los.dot(kTruth) + 40.0 + 0.3 * t + rng.normal(1.0) + (s.prn == faulty_prn ? fault : 0.0);
+    e.range_sigma[i] = 1.0;
+    e.rate[i] = 0.3 + rng.normal(0.05);
+    e.rate_sigma[i] = 0.05;
+  }
+  return e;
+}
+
+// A filter started 5 m off at kTruth, level and still, with the clock states on.
+std::unique_ptr<NavFilter> tightFilter(const std::string& kind) {
+  NavState x0;
+  x0.p = kTruth + Vec3(4.0, -3.0, 1.0);
+  MatN P0 = defaultStartCov();
+  P0.topLeftCorner<3, 3>() = Mat3::Identity() * 25.0;
+  auto f = makeFilter(kind, FilterParams{}, x0, P0);
+  f->enableClock(300.0, 2.0, 0.1, 0.01);
+  return f;
+}
+
+}  // namespace
+
+class TightGnss : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(TightGnss, ThreeSatellitesAndTheBarometerHoldPositionAndLearnTheClock) {
+  // Three satellites cannot fix position and clock alone; with the clock model, the rates and
+  // a barometer the filter still converges, and its covariance agrees with its error.
+  auto sky = constellation(5, 8);
+  std::sort(sky.begin(), sky.end(), [](const Satellite& a, const Satellite& b) { return a.los.z() < b.los.z(); });
+  sky.resize(3);
+  auto f = tightFilter(GetParam());
+  Rng rng(2);
+  double nees = 0.0;
+  int n = 0;
+  for (int k = 1; k <= 200 * 120; ++k) {
+    f->predict(-gravityNed(), Vec3::Zero(), 0.005);
+    const double t = k * 0.005;
+    if (k % 40 == 0) {
+      const GnssCheck c = f->updateGnss(epochAt(sky, t, rng));
+      ASSERT_TRUE(c.ok);
+      EXPECT_EQ(c.used, 3);
+      ASSERT_TRUE(f->update(baroMeasurement(-kTruth.z() + rng.normal(0.5), 0.5)));
+      if (t > 60.0) {
+        const Vec3 e = f->state().p - kTruth;
+        nees += e.dot(f->cov().topLeftCorner<3, 3>().inverse() * e);
+        ++n;
+      }
+    }
+  }
+  EXPECT_LT((f->state().p - kTruth).norm(), 3.0);
+  EXPECT_NEAR(f->clock().x(), 40.0 + 0.3 * 120.0, 3.0);
+  EXPECT_NEAR(f->clock().y(), 0.3, 0.05);
+  EXPECT_LT(nees / n, 6.0);  // 3 if consistent; a single run wanders
+}
+
+TEST_P(TightGnss, RaimOnTheInnovationsExcludesABiasedSatellite) {
+  const auto sky = constellation(5, 5);
+  auto f = tightFilter(GetParam());
+  Rng rng(3);
+  for (int k = 1; k <= 200 * 30; ++k) {  // settle on clean ranges
+    f->predict(-gravityNed(), Vec3::Zero(), 0.005);
+    if (k % 40 == 0) ASSERT_TRUE(f->updateGnss(epochAt(sky, k * 0.005, rng)).ok);
+  }
+  const Vec3 before = f->state().p;
+  const GnssCheck c = f->updateGnss(epochAt(sky, 30.0, rng, 4, 40.0));
+  EXPECT_TRUE(c.ok);
+  EXPECT_EQ(c.excluded_prn, 4);
+  EXPECT_EQ(c.used, 4);
+  EXPECT_GT(c.held_out_nis, 100.0);
+  EXPECT_LT((f->state().p - before).norm(), 1.0);
+  // Held out by the caller, it stays out and its NIS keeps saying it disagrees.
+  const GnssCheck held = f->updateGnss(epochAt(sky, 30.0, rng, 4, 40.0), 4);
+  EXPECT_TRUE(held.ok);
+  EXPECT_EQ(held.excluded_prn, 4);
+  EXPECT_GT(held.held_out_nis, 100.0);
+}
+
+INSTANTIATE_TEST_SUITE_P(EveryFilter, TightGnss, ::testing::Values("eskf", "ieskf", "ukf", "iekf"));
+
+TEST(Gnss, ADelayedUpdateReplaysTheRangesAfterIt) {
+  // A delayed measurement rewinds the filter and replays the history, the ranges included: one
+  // that carries no information leaves the state where it was.
+  const auto sky = constellation(5, 6);
+  auto a = tightFilter("eskf");
+  auto b = tightFilter("eskf");
+  Rng ra(4), rb(4);
+  for (int k = 1; k <= 40; ++k) {
+    a->predict(-gravityNed(), Vec3::Zero(), 0.005);
+    b->predict(-gravityNed(), Vec3::Zero(), 0.005);
+    if (k == 20) {
+      a->updateGnss(epochAt(sky, 0.1, ra));
+      b->updateGnss(epochAt(sky, 0.1, rb));
+    }
+  }
+  Measurement baro = baroMeasurement(-kTruth.z(), 1e4);  // so loose it changes nothing
+  baro.delay_steps = 30;
+  ASSERT_TRUE(a->update(baro));
+  EXPECT_LT((a->state().p - b->state().p).norm(), 1e-3);
+  EXPECT_NEAR(a->clock().x(), b->clock().x(), 1e-3);
+  EXPECT_LT((a->cov() - b->cov()).norm(), 1e-6);
+}
+
+TEST(Gnss, OrbitsStartOnTheSkyAndMoveAboutHalfADegreeAMinute) {
+  const auto sky = constellation(5, 8);
+  const auto paths = orbits(sky, 6);
+  const auto now = skyAt(paths, 0.0);
+  ASSERT_EQ(now.size(), sky.size());
+  for (std::size_t i = 0; i < sky.size(); ++i) EXPECT_LT((now[i].los - sky[i].los).norm(), 1e-9);
+  const auto later = skyAt(paths, 600.0, 0.0);  // ten minutes on, no mask
+  ASSERT_EQ(later.size(), sky.size());
+  for (std::size_t i = 0; i < sky.size(); ++i) {
+    const double moved = std::acos(std::clamp<double>(later[i].los.dot(sky[i].los), -1.0, 1.0)) * 180.0 / kPi;
+    EXPECT_GT(moved, 2.0);
+    EXPECT_LT(moved, 8.0);
+    EXPECT_NEAR(later[i].los.norm(), 1.0, 1e-12);
+  }
 }

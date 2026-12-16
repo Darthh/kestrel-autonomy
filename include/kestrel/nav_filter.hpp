@@ -9,6 +9,26 @@
 
 namespace kestrel {
 
+// One receiver epoch for tightly coupled GNSS (gnss.hpp's model): per satellite its line of
+// sight, its pseudorange and pseudorange rate relative to the satellite's own range and range
+// rate to the origin (rho = -u.p + clock bias, rate = -u.v + clock drift), and their 1-sigma noise.
+struct GnssEpoch {
+  static constexpr int kMaxSats = 16;
+  int count = 0;
+  std::array<int, kMaxSats> prn{};
+  std::array<Vec3, kMaxSats> los;
+  std::array<Scalar, kMaxSats> range{}, range_sigma{}, rate{}, rate_sigma{};  // rate_sigma 0: no rate
+};
+
+// What RAIM made of an epoch's ranges, tested against the filter's prediction.
+struct GnssCheck {
+  bool ok = false;          // false: the ranges disagree and no single satellite explains it; none fused
+  int used = 0;             // satellites fused
+  int excluded_prn = -1;    // the satellite left out, if any
+  Scalar test = 0, threshold = 0;  // innovation chi-square of the ranges used, and its 1e-5 threshold
+  Scalar held_out_nis = 0;  // the excluded satellite's own innovation NIS
+};
+
 // Common driver for every navigation filter. It owns the state and covariance, gates
 // measurements, and handles latency: it keeps the last few IMU steps (state, covariance,
 // IMU sample, measurements applied) so a delayed measurement can be applied at the time it
@@ -36,6 +56,22 @@ class NavFilter {
   // attitude uncertainty so the aiding sensors can pull attitude back.
   void degradeGyroAxis(int axis, Scalar rate_sigma);
 
+  // Tightly coupled GNSS. enableClock() adds receiver clock bias (m) and drift (m/s) states and
+  // their cross-covariance with the 21 navigation errors, kept here so every filter variant
+  // shares them: each still propagates and corrects its own state as before, while the clock
+  // follows a random-walk drift model, the cross-covariance follows the ESKF error transition,
+  // and every update carries over to the clock through it. Allocates; nothing changes until called.
+  void enableClock(Scalar bias_sigma, Scalar drift_sigma, Scalar bias_rw, Scalar drift_rw);
+  bool clockEnabled() const { return !clock_ring_.empty(); }
+  const Vec2& clock() const { return c_; }
+  const Mat2& clockCov() const { return Pcc_; }
+  // RAIM on the innovations of the epoch's ranges against the prediction (chi-square at a 1e-5
+  // false-alarm rate, so it works with any number of satellites, even fewer than four); if the
+  // test fails, the one satellite (of three or more) whose exclusion passes best is left out, or
+  // the epoch is refused. Then each range and rate used is fused in turn (rates gated one by one).
+  // `hold_out` (a PRN, or -1) stays out, and its NIS says whether it agrees again.
+  GnssCheck updateGnss(GnssEpoch epoch, int hold_out = -1);
+
   const NavState& state() const { return x_; }
   const MatN& cov() const { return P_; }
   const FilterParams& params() const { return params_; }
@@ -46,6 +82,10 @@ class NavFilter {
   virtual void propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) = 0;
   virtual bool correct(const Measurement& m) = 0;
   bool accept(Scalar nis, int dim);
+  // correct(), plus the clock's share of the update when the clock states are on.
+  bool apply(const Measurement& m);
+  void advance(const Vec3& accel, const Vec3& gyro, Scalar dt);  // propagate(), plus the clock
+  void fuseEpoch(const GnssEpoch& e);  // the ranges and rates, sequentially, no RAIM
 
   FilterParams params_;
   NavState x_;
@@ -66,6 +106,19 @@ class NavFilter {
   std::vector<Step> ring_;
   std::size_t next_ = 0;
   std::size_t size_ = 0;
+
+  // Clock states (tightly coupled GNSS), and their history beside ring_ for delayed updates.
+  Vec2 c_ = Vec2::Zero();  // bias m, drift m/s
+  Mat2 Pcc_ = Mat2::Zero();
+  Eigen::Matrix<Scalar, kNavDim, 2> Pxc_ = Eigen::Matrix<Scalar, kNavDim, 2>::Zero();
+  Scalar bias_rw_ = 0, drift_rw_ = 0;
+  struct ClockStep {
+    Vec2 c;
+    Mat2 Pcc;
+    Eigen::Matrix<Scalar, kNavDim, 2> Pxc;
+    GnssEpoch epoch;  // fused after this step (count 0: none)
+  };
+  std::vector<ClockStep> clock_ring_;
 };
 
 // Error-state Kalman filter (Sola 2017). With params.iterations > 1 the update is iterated
