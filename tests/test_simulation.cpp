@@ -33,6 +33,23 @@ TEST(FlightModels, DensityChangesWingForcesAndLocalWindIsBounded) {
   EXPECT_LT(localWind(w, Vec3(40, 0, 0), Vec2(0.2, 0), v).z(), 0);
 }
 
+TEST(FlightModels, SceneOcclusionAndSweptContact) {
+  const auto s = Scenario::fromConfig(Config::parse("scene_boxes=4 -1 -10 4.1 1 0  6 -1 -10 7 1 0\n"));
+  const Terrain ground(0, 1);
+  const Vec3 origin(0, 0, -8);
+  const Hit hit = traceScene(ground, s.boxes, origin, Vec3(1, 0, 1), 20);
+  EXPECT_EQ(hit.object, 1);
+  EXPECT_NEAR(hit.distance, std::sqrt(32.0), 1e-6);
+  EXPECT_EQ(traceScene(ground, {}, origin, Vec3(1, 0, 1), 20).object, 0);
+  EXPECT_EQ(traceBoxes(s.boxes, origin, Vec3::UnitY(), 20).object, -1);
+  EXPECT_DOUBLE_EQ(traceBoxes(s.boxes, origin, Vec3::UnitX(), 10, 0.25).distance, 3.75);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("scene_boxes=0 0 -1 1 0 2")), std::runtime_error);
+  const auto roof = Scenario::fromConfig(Config::parse("scene_boxes=-5 -5 -5 5 5 -4\n"));
+  AgentSim a(roof, 1);
+  while (a.step()) {}
+  EXPECT_EQ(a.outcome(), "crashed");
+}
+
 TEST(FlightModels, HotDayTakeoff) {
   for (const int rotor : {0, 1}) {
     auto s = Scenario::fromConfig(Config::parse("atmosphere=1\nambient_temp=35\nsite_elevation=300\n"));

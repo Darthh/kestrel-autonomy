@@ -75,3 +75,15 @@ TEST(TerrainNav, ALaserHeightPullsTheEstimateAlongTheSlope) {
   EXPECT_GT((f->state().p - x.p).head<2>().dot(uphill), 2.0);
   EXPECT_LT(f->cov()(0, 0) + f->cov()(1, 1), 2.0 * sq(10.0));
 }
+
+TEST(Terrain, RadioNeedsLineOfSightAndFresnelClearance) {
+  std::vector<double> grid(65 * 65, 0.0);
+  for (int row = 0; row < 65; ++row) grid[static_cast<std::size_t>(row * 65 + 42)] = 30.0;  // a 30 m ridge 200 m east
+  const Terrain ridge(0.0, 7, grid, 20.0);
+  const Vec3 mast(0.0, 0.0, -2.0);
+  EXPECT_TRUE(radioClear(Terrain(), mast, Vec3(0.0, 600.0, -40.0)));
+  EXPECT_FALSE(radioClear(ridge, mast, Vec3(0.0, 400.0, -40.0)));                   // the ridge is in the way
+  EXPECT_TRUE(radioClear(ridge, Vec3(0.0, 0.0, -50.0), Vec3(0.0, 400.0, -50.0)));   // 20 m over it
+  EXPECT_FALSE(radioClear(ridge, Vec3(0.0, 0.0, -31.0), Vec3(0.0, 400.0, -31.0)));  // 1 m over it: inside the Fresnel zone
+  EXPECT_TRUE(radioClear(ridge, Vec3(0.0, 0.0, -31.0), Vec3(0.0, 100.0, -31.0)));   // both short of the ridge
+}

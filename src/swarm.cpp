@@ -366,6 +366,9 @@ struct SwarmWorld::Impl {
   bool airborne(std::size_t i) const { return running(i) && agents[i]->mission().airborne(); }
   Vec2 position(std::size_t i) const { return agents[i]->navigation().state().p.head<2>(); }
   bool radioJammed(std::size_t i) const { return coveredByAny(agents[i]->truth().p.head<2>(), s.comm_jammers, t); }
+  bool terrainClear(std::size_t i, std::size_t j) const {
+    return !s.radio_terrain || radioClear(agents[i]->terrain(), agents[i]->truth().p, agents[j]->truth().p);
+  }
 
   // The lane agent i is flying right now (entry reached, exit not yet), if it still owns it.
   int laneInProgress(std::size_t i) const {
@@ -449,7 +452,7 @@ struct SwarmWorld::Impl {
         if (j == i) continue;
         auto& [heard_at, beacon] = last_beacon[i * un + j];
         const bool received = on_air[j] && (position(i) - position(j)).norm() <= s.comm_range &&
-                              beacon_rng.uniform() >= s.comm_drop && !radioJammed(i) && !radioJammed(j);
+                              beacon_rng.uniform() >= s.comm_drop && !radioJammed(i) && !radioJammed(j) && terrainClear(i, j);
         if (received) {
           const NavFilter& f = agents[j]->navigation();
           const Mission& m = agents[j]->mission();
@@ -562,7 +565,7 @@ struct SwarmWorld::Impl {
     for (std::size_t j = 0; j < un; ++j) {
       if (j == i || !running(j) || static_cast<int>(j) == msg.from) continue;
       if ((position(i) - position(j)).norm() > s.comm_range || radio.uniform() < s.comm_drop) continue;
-      if (radioJammed(i) || radioJammed(j)) continue;
+      if (radioJammed(i) || radioJammed(j) || !terrainClear(i, j)) continue;
       if (s.comm_latency > 0.0) {
         send({t + delay(), j, false, i, t, {}, msg});
       } else {
@@ -606,7 +609,7 @@ struct SwarmWorld::Impl {
       for (std::size_t j = 0; j < un; ++j) {
         if (j == i || !airborne(j) || !agents[j]->status().gps_used) continue;
         const double d = (agents[i]->truth().p - agents[j]->truth().p).norm();
-        if (d > s.coop_range || radioJammed(i) || radioJammed(j) || coop_rng.uniform() < s.comm_drop) continue;
+        if (d > s.coop_range || radioJammed(i) || radioJammed(j) || coop_rng.uniform() < s.comm_drop || !terrainClear(i, j)) continue;
         const NavFilter& fi = agents[i]->navigation();
         const NavFilter& fj = agents[j]->navigation();
         if (fj.cov().topLeftCorner<2, 2>().trace() >= 0.5 * fi.cov().topLeftCorner<2, 2>().trace()) continue;

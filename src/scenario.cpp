@@ -180,11 +180,11 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
-      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light",
+      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
       "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
@@ -316,6 +316,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.comm_bandwidth = c.number("comm_bandwidth", s.comm_bandwidth);
   s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
   s.relay_hold = c.number("relay_hold", 0.0) != 0.0;
+  s.radio_terrain = c.number("radio_terrain", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");
@@ -430,6 +431,16 @@ Scenario Scenario::fromConfig(const Config& c) {
     w.radius = v[2];
     w.local = Vec3(v[3], v[4], v[5]);
     require(w.local.norm() <= 30.0, "wind zone too strong");
+  }
+  if (c.has("scene_boxes")) {
+    const auto b = c.numbers("scene_boxes");
+    require(b.size() % 6 == 0 && b.size() <= 6 * 512, "expected at most 512 boxes of six NED coordinates");
+    for (std::size_t i = 0; i < b.size(); i += 6) {
+      Box box{Vec3(b[i], b[i+1], b[i+2]), Vec3(b[i+3], b[i+4], b[i+5])};
+      require((box.lower.array() < box.upper.array()).all() && box.lower.cwiseAbs().maxCoeff() <= kMaxDistance &&
+              box.upper.cwiseAbs().maxCoeff() <= kMaxDistance, "invalid scene box bounds");
+      s.boxes.push_back(box);
+    }
   }
   s.scene_vision = integer(c, "scene_vision", 0, 0, 1) != 0;
   s.light = bounded("light", 1.0, 0.0, 1.0);

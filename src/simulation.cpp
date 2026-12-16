@@ -461,6 +461,9 @@ struct AgentSim::State {
     return sol;
   }
 
+  // The C2 antenna, on a 2 m mast at the home pad.
+  Vec3 groundStation() const { return {s.home[0], s.home[1], -terrain.height(s.home[0], s.home[1]) - 2.0}; }
+
   bool gpsJammed(double t) const {
     return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
   }
@@ -498,7 +501,7 @@ bool AgentSim::State::step() {
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
       row.vo = camera_valid && !inAny(s.vo_outages, t);
-      row.link = !inAny(s.link_losses, t);
+      row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || radioClear(terrain, groundStation(), vehicle.truth().p));
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
       row.baro_ok = baro_health.healthy();
@@ -588,7 +591,18 @@ bool AgentSim::State::step() {
     }
 
     const Quat q_before = vehicle.truth().q;
+    const Vec3 last_position = vehicle.truth().p;
     ImuSample imu = vehicle.step(accel_cmd, dt);
+    if (!s.boxes.empty()) {
+      const Vec3 delta = vehicle.truth().p - last_position;
+      const auto hit = traceBoxes(s.boxes, last_position, delta.normalized(), delta.norm(), s.rotor_spec.arm);
+      if (hit.object > 0) {
+        outcome = "crashed";
+        events.push_back({t + dt, "crashed", "contact with scene object " + std::to_string(hit.object)});
+        over = true;
+        return false;
+      }
+    }
     if (vehicle.touchdown().t != last_touchdown) {
       const Touchdown& td = vehicle.touchdown();
       last_touchdown = td.t;
@@ -877,10 +891,14 @@ bool AgentSim::State::step() {
     }
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
-      const double range = lidarRange(vehicle.truth(), terrain, beam, s.lidar_beams, spec, sensor_rng);
+      const auto& truth = vehicle.truth();
+      const auto hit = traceBoxes(s.boxes, truth.p, truth.q * lidarBeam(beam, s.lidar_beams), spec.lidar_range);
+      const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, spec, sensor_rng);
+      const bool obstacle = hit.object > 0 && (!std::isfinite(ground_range) || hit.distance < ground_range);
+      const double range = obstacle ? hit.distance + sensor_rng.normal(spec.lidar_sigma) : ground_range;
       lidar_ranges[static_cast<std::size_t>(beam)] = range;
       // While tracking terrain, each beam is one more terrain height, at the point it hit.
-      if (terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
+      if (!obstacle && terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
         const NavState& x = nav->state();
         const Vec3 d = range * (x.q.toRotationMatrix() * lidarBeam(beam, s.lidar_beams));
         const double sigma_h = std::sqrt(0.5 * nav->cov().topLeftCorner<2, 2>().trace());
@@ -924,6 +942,7 @@ Mission& AgentSim::mission() { return st_->mission; }
 const Mission& AgentSim::mission() const { return st_->mission; }
 const NavFilter& AgentSim::navigation() const { return *st_->nav; }
 const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
+const Terrain& AgentSim::terrain() const { return st_->terrain; }
 double AgentSim::battery() const { return st_->battery; }
 DeckState AgentSim::deck() const { return st_->ship ? st_->ship->at(time()) : DeckState{}; }
 const std::vector<Event>& AgentSim::sensorEvents() const { return st_->events; }

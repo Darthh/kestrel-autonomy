@@ -22,6 +22,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Plug-in skills](#plug-in-skills)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
+- [Sensitivity and failure probability](#sensitivity-and-failure-probability)
 - [Search-and-rescue perception](#search-and-rescue-perception)
 - [Tracking moving vehicles](#tracking-moving-vehicles)
 - [Tail-sitter VTOL](#tail-sitter-vtol)
@@ -91,7 +92,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults; optionally with the rotor, turbulence and aerodynamic models above. |
 | Reproducibility | Portable seeded RNG: the same scenario and seed replay bit for bit, and a unit test checks it. |
-| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). Python runs every scenario through it and checks each run against the `expect_*` lines in its scenario file. |
+| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). Python runs every scenario through it and checks each run against the `expect_*` lines in its scenario file. `kestrel_tools.sensitivity` ranks which uncertain inputs drive a result (Sobol indices) and estimates rare failure probabilities by importance sampling. |
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU logs of EuRoC `V1_02_medium` and `V1_01_easy` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
@@ -191,7 +192,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | --- | --- |
 | Geofence | Return home when `estimated distance + 3σ + braking distance + 15 m ≥ fence radius`, so the turn happens before the true position could cross, and before the runtime safety monitor's tighter 2 m margin would need to step in. |
 | Navigation degraded | Return home when horizontal 1-sigma exceeds `nav_sigma_max` (25 m by default). |
-| Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). |
+| Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). With `radio_terrain`, hills cut the link too (see below). |
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. |
 | Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
@@ -407,6 +408,8 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 
 Real links are late, lossy, rate-limited and short-ranged. `comm_latency` delays every message by its value ±25 % (so messages arrive out of order). `comm_bandwidth` caps each drone at that many messages a second, spent on its own lane claims first, then position beacons (slowed to 2 Hz), then relays. `comm_relay` makes each drone pass on the newest claims it has heard from each teammate, once.
 
+**Hills block the radio.** With `radio_terrain`, a link also needs line of sight over the terrain, with the ground kept out of 60 % of the first Fresnel zone at 2.4 GHz (about 5 m at the middle of a 1 km link). That applies to the C2 link from an antenna on a 2 m mast at home, and to beacons, claims and cooperative ranging between drones. In `link_terrain` the usual 40 m survey over 20 m hills drops behind a hill within the first minute on all 20 seeds; the lost-link rule sends it home and the link returns on the way. At 60 m it still does; `link_terrain_high` flies at 80 m and finishes on all 20.
+
 - **Stale claims.** Each set of claims carries the time it was sent, and an older copy arriving late, or through a relay, is ignored. Its done flags still count, because they only ever turn on.
 - **Beacons.** Each beacon is dead-reckoned from when it was sent, and its position uncertainty grows with its age, so avoidance gives an old beacon more room.
 
@@ -448,6 +451,52 @@ What the first searches found (96 flights each, about a minute):
 | `gps_denied_survey` | Wind 0–12 m/s from any direction, gusts 0–2 m/s, VO bias 0.05–0.3 m/s, VO scale error 0–5 % | Holds: worst drift 9.9 m against the 15 m limit, with a strong VO bias and scale error |
 | `geofence` | The same wind, cruise speed 6–16 m/s | Holds, but only just: about 15 m inside the fence, the tree's buffer, at the slowest cruise speeds |
 | `link_loss` | Wind, and a link loss starting anywhere from 30 to 400 s | "Fails" when the link drops after the survey is done. The vehicle is already flying home, so it is right not to log a lost-link return. The scenario's expectations assume a loss mid-survey, and the search found that unstated assumption. |
+
+## Sensitivity and failure probability
+
+The failure search finds *where* a scenario breaks. `kestrel_tools.sensitivity` answers two other questions about the same envelope, given in the same `--vary` templates (each `{lo:hi}` placeholder is one input, uniform over its range):
+
+- **Which inputs drive a result** (`sobol`). Saltelli sampling, `n × (inputs + 2)` runs, gives Sobol first-order indices S1 (the share of a metric's variance an input causes alone; Saltelli et al. 2010) and total indices ST (its share including every interaction; Jansen 1999), with bootstrap 95 % intervals. The run's random seed is one more input, so the table also says how much of the spread is just the noise of one flight.
+- **How likely a rare failure is** (`failure`). The probability that a flight breaks one of the scenario's `expect_*` limits (robustness below zero, as in the failure search), by the multilevel cross-entropy method with a Gaussian proposal in standard-normal space and one final importance-sampling stage with exact likelihood-ratio weights. It reports a 95 % interval, the runs it cost and the plain Monte Carlo runs the same standard error would need; `--mc-runs` also runs plain Monte Carlo (Wilson interval) beside it. The seed is not importance-sampled: it is drawn from its own distribution on every run.
+
+Both estimators are plain numpy and are checked on functions with known answers (the Ishigami function's indices, a 10⁻⁴ corner probability).
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.sensitivity sobol gps_denied_survey -n 256 \
+    --vary "wind_speed={0:12}" --vary "accel_noise={0.02:0.3}" --vary "gyro_noise={0.0005:0.01}" \
+    --vary "vo_delay={0:0.3}" --metric landing_error --metric max_err_denied
+PYTHONPATH=tools python -m kestrel_tools.sensitivity failure gps_denied_survey --runs 200 --levels 15 \
+    --mc-runs 1400 --vary "vo_sigma={0.05:0.3}" --vary "vo_bias_sigma={0.05:0.4}" \
+    --vary "vo_scale_sigma={0:0.06}" --vary "wind_speed={0:12}"
+```
+
+What three questions about `gps_denied_survey` (GPS jammed from 40 to 280 s, back for the landing) found, on 24 cores:
+
+**1. Do wind, IMU noise or VO latency drive the errors?** No. Wind 0–12 m/s, accelerometer noise 0.02–0.3 m/s², gyro noise 0.0005–0.01 rad/s and VO latency 0–0.3 s, n = 256 (1792 runs, 2 min). Total indices (95 % interval):
+
+| Input | Landing error ST | Worst GPS-denied error ST |
+| --- | --- | --- |
+| Wind speed | 0.01 [0.01, 0.02] | 0.03 [0.02, 0.04] |
+| Accelerometer noise | 0.01 [0.01, 0.02] | 0.06 [0.04, 0.08] |
+| Gyro noise | 0.01 [0.01, 0.02] | 0.08 [0.06, 0.11] |
+| VO latency | 0.00 [0.00, 0.01] | 0.01 [0.00, 0.01] |
+| Seed (noise of the run) | 1.07 [0.96, 1.19] | 1.01 [0.86, 1.16] |
+
+Landing error (mean 0.45 m, with GPS back) varies only with the run's own noise, and question 2 shows the denied drift (mean 4.6 m) comes from the VO bias each run draws. The filter is told the IMU noise and models the VO delay, so neither hurts within these ranges.
+
+**2. Which part of the VO error budget drives the drift?** The slowly varying bias. VO white noise 0.05–0.3 m/s, bias 0.05–0.4 m/s, scale error 0–6 %, wind 0–12 m/s, n = 256:
+
+| Input | Worst GPS-denied error S1 | ST |
+| --- | --- | --- |
+| VO white noise | 0.03 [−0.12, 0.20] | 0.11 [0.07, 0.16] |
+| VO bias | 0.49 [0.20, 0.86] | 0.63 [0.51, 0.79] |
+| VO scale error | 0.03 [−0.00, 0.06] | 0.00 [0.00, 0.01] |
+| Wind speed | −0.05 [−0.10, 0.00] | 0.02 [0.01, 0.02] |
+| Seed (noise of the run) | 0.28 [−0.02, 0.60] | 0.43 [0.36, 0.52] |
+
+The bias accounts for about two-thirds of the variance; the scale error, which the filter estimates, for none. A better VO front end should go after bias stability first.
+
+**3. How often does the scenario fail in that wider VO envelope?** Rarely, and importance sampling does not help here. Plain Monte Carlo saw 5 failures in 1400 runs: 3.6 × 10⁻³, 95 % interval [1.5 × 10⁻³, 8.3 × 10⁻³]. Cross-entropy stalled at a threshold of robustness 0.28 after 8 levels and stopped (1800 runs in all): 2.1 × 10⁻³, interval [0, 5.2 × 10⁻³], from 2 failures. Its proposal moved to high VO bias, as question 2 predicts, but even there a failure needs an unlucky draw of the run's own noise (the bias's random walk), which an input-space proposal cannot steer. For failures that the inputs decide, such as the 10⁻⁴ corner in the tests, it needs under a twentieth of plain Monte Carlo's runs; for noise-driven ones like this, plain Monte Carlo is the honest tool, and the cross-entropy output says so (the stall warning).
 
 ## Search-and-rescue perception
 
@@ -689,6 +738,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | C++ unit tests (GoogleTest) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image; samples an atlas photo where the ground station draws it; on the Mission Bay photo refuses water and uniform ground, with no false fix), deck-motion prediction (predicted quiet spells are really quiet), plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, restoring the nearest checkpoint equals a replay from the start (also after branching from it), a refused action changes nothing. A run copied mid-flight (behavior tree mid-sequence, plug-in skill, ship, terrain navigator, spoofing reference filter, cameras) flies on bit for bit. Reciprocal avoidance (head-on pair, six-way swap, a vehicle at another altitude left alone, an intruder known only from a track cleared head-on), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter, identity-free association through a crossing and a turn, a second track on one vehicle released, and tasking, the battery's sag, self-heating and the charge a cold pack locks away, the battery's sag, self-heating and the charge a cold pack locks away, a thrust limit that gives up sideways acceleration before height and the motor lag, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone and a wing that turns away from the fence, toward the side that stays clear longer; CBBA convergence, outbidding, re-auction; repeated ranges to one anchor that no longer collapse the covariance; a relay that announces itself so no second drone flies out, and one sent out before a predicted split so nobody is presumed lost; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF, UKF and IEKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, the invariant EKF's transition against finite differences and its yaw staying unobservable on GPS alone, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, the terrain plane fit and a laser height pulling the estimate uphill, closed-loop runs, and bit-for-bit replay, also with seeds run side by side on a thread pool. The binary telemetry log round-trips and matches the CSV, and its diff finds a planted divergence at the right step and field. | [`tests/`](../tests) |
 | Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF, UKF and invariant EKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](../tools/tests) |
 | Failure search (pytest) | Check margins agree with pass and fail; envelope templates; a search finds a planted failure and the scenario file it writes reproduces it. | [`tools/tests/test_falsify.py`](../tools/tests/test_falsify.py) |
+| Sensitivity and failure probability (pytest) | Sobol indices match the Ishigami function's analytic values and an additive model's; rows with a missing metric are dropped; cross-entropy importance sampling brackets a known 10⁻⁴ failure probability for under a twentieth of plain Monte Carlo's runs; the Wilson interval stays sane with no failures; the simulator model returns metrics and robustness. | [`tools/tests/test_sensitivity.py`](../tools/tests/test_sensitivity.py) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, vehicle custody matched without identities, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](../tools/tests/test_metrics.py) |
 | Real data, learning, HIL, export, traceability (pytest) | EuRoC replay accuracy and consistency, with synthetic and real stereo VO (skipped until the data is fetched), and the streaming ZIP reader; the Gymnasium environment passes Gymnasium's checks, its rewards add up to the episode score, and the shielded policy never comes down away from home; device estimates equal the desktop filter's, corrupted frames are dropped; MCAP topics, counts and NED-to-ENU; the requirements table resolves. | [`tools/tests/`](../tools/tests) |
 | CI | Build with warnings on, run both suites and the allocation gate, fly 440 Monte Carlo runs plus the studies, deploy the dashboard. | [`ci.yml`](../.github/workflows/ci.yml) |
@@ -776,6 +826,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── euroc.py                # Stream one EuRoC sequence (IMU, cameras); score the replay
 │   ├── falsify.py              # Search an envelope for flights that break a scenario
 │   ├── hil.py                  # Drive the device over serial, compare with the desktop filter
+│   ├── sensitivity.py          # Sobol indices and rare-event failure probability over an envelope
 │   ├── mcap_export.py          # Run -> MCAP for Foxglove
 │   ├── stereo_vo.py            # Stereo visual odometry on EuRoC's cameras
 │   └── trace.py                # Requirements traceability checker
@@ -905,6 +956,7 @@ expect_anees_in_bounds_min = 0.85
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
 | `intruder` | none | A non-cooperative aircraft, straight and level: north east altitude v_north v_east start time |
+| `radio_terrain` | 0 | Hills block the C2 link and the swarm radio (line of sight with Fresnel clearance) |
 | `comm_latency`, `comm_bandwidth`, `comm_relay`, `relay_hold` | 0 s, 0 (unlimited), 0, 0 | Late (±25 % jitter), rate-limited (messages per second) and relayed swarm radio; a multirotor flies out to hold as a relay (needs `comm_relay` and `collision_avoidance`) |
 | `map_nav`, `map_featureless`, `map_change` | 0, none, 0.15 | Camera-to-map matching while GPS is out; circles of ground with no texture; scene change since the map was made |
 | `map_source` | procedural | `atlas:<site>`: match against that atlas site's real aerial photo and fly over its elevation grid |
@@ -951,6 +1003,7 @@ See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profil
 - **Wind and wakes are textbook models.** Dryden turbulence uses the MIL-F-8785C low-altitude formulas with its intensity tied to the 6 m wind (light turbulence) and frozen-turbulence advection; below 3 m the 3 m values hold, and the profile assumes open ground everywhere, hills included. Vertical air (gusts, wakes) acts on a rotorcraft only through a fixed 0.5 /s axial term, and the rotor wake is a momentum-theory jet with an assumed 6° spread, not CFD. In `swarm_dense` the drones never fly over one another, so the wakes change nothing there; they are checked only in unit tests.
 - **Minimum-snap is slower on a lawnmower.** It stops at each 90° corner and ramps smoothly at up to 3.3 m/s², where straight legs cut the corner at up to 4 m/s², so the survey takes about 40 % longer. It is planned once for the whole survey from where the vehicle is; it is not re-planned around no-fly zones or GPS jammers (those scenarios fall back to straight legs), not used by swarms or VTOLs, and the vehicle is not guaranteed to stay within a corridor between waypoints.
 - **Swarm radio** uses probabilistic drop, range, optional latency and a message budget.
+- **Terrain masking is all or nothing.** `radio_terrain` checks line of sight and Fresnel clearance at 2.4 GHz every 10 m along the path: no diffraction over a ridge, no path loss with distance, no vegetation or buildings, and the C2 antenna is always a 2 m mast at home (on a ship scenario, at the ship's starting point). The relay planner does not know about it: it still predicts splits from range alone, so with hills it may hold where a hill hides it. Drones flying at one altitude rarely lose each other behind hills; the C2 link to the ground is where it bites.
 - **Cooperative localization is conservative.** The filter avoids counting an anchor's error twice. It also gives up the benefit of averaging independent range noise, so uncertainty along each line of sight stays at the level of a single range. A joint filter that tracks the cross-correlation would get both.
 - **Collision avoidance predicts straight paths.** In hover, drones steer around each other in 3-D from estimates shared by radio, and around a non-cooperative intruder from a sensor track. Every path is predicted straight, so a neighbour that turns hard is caught only by the margins. Wings in cruise do not avoid; they use separate planned altitudes. The intruder sensor is simple: constant 3 m noise, an all-round view to 1 km, an intruder assumed to fly level. These measures do not guarantee separation during all manoeuvres.
 - **Vehicle tracking associates one frame at a time.** Detections carry no identity; global nearest neighbour pairs them with tracks, with no multiple hypotheses and no appearance, so tracks can swap vehicles when they pass unseen, and custody is lower than with known identities (65 % against 68 %). Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.
@@ -961,6 +1014,7 @@ See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profil
 - **Aircraft models** are unarmed visual approximations. Kestrel uses generic rotor, VTOL and tail-sitter dynamics. Optional survey presets use illustrative energy curves. No aircraft-specific flight performance has been validated.
 - **Relays plan one link at a time.** Predictions follow each drone's broadcast route at its lane speed, so a re-auction or a detour makes them wrong until the next claims arrive. One relay bridges one link; a fleet stretched over more than about 1.6 × range needs a chain, which nothing plans. Only multirotors relay, since a wing cannot hover. The auction does not know about the relay: it plans routes that split the swarm, and the relay pays for them by leaving its own lanes.
 - **The optional sensors are simple.** The pitot reads the air-relative velocity along the nose plus white noise: no pressure model, no position error, no sideslip, and icing is a fixed scale factor. Optical flow is the line-of-sight rate of the one ground point on the camera axis, with white noise and no texture or lighting dependence, so it never loses track over water or snow; its scale comes only from the rangefinder. At 10 m/s the flow filter runs overconfident: over 40 seeds the horizontal NEES averages 2.5–2.9 against an ideal 2 (20 seeds: 90 % inside the bounds, seeds 1–5 alone 78 %), so `flow_survey` flies at 7 m/s, where it is consistent (95 %). Feeding the filter truth body velocity with the same noise in place of flow shows about half of that, so most of it comes from aiding with horizontal body velocity alone, not from the flow model; the rest is not explained. The lidar raycasts the terrain only (no ship deck, sea or vegetation), sweeps one beam at a time in the body x-z plane, and its look-ahead feeds the safety monitor's flat-ground prediction with the lowest ground any beam sees, so a face steeper than the shallowest beam is not caught. Lidar terrain heights are fused only once the terrain lock is held, not during particle-filter acquisition, and successive beams' plane misfits are treated as independent.
+- **Sensitivity and failure estimates are about the model, over stated ranges.** Sobol indices depend on the ranges chosen (uniform, independent inputs); with n = 256 the first-order intervals are wide (±0.3), the total ones tight, and an input's index says nothing outside its range. The cross-entropy proposal is one Gaussian, so a failure region in two separate places is covered by one blob; its 95 % interval is a normal approximation that came out at about 93 % coverage on the test problem, and it is unreliable when the final stage sees only a few failures. Importance sampling steers only the stated inputs, not the noise of each run, so when a failure needs unlucky noise (as in `gps_denied_survey`) it is no cheaper than plain Monte Carlo. Every number is the simulator's, with its matched noise models, not a real vehicle's failure rate.
 - **Simulated VO is a velocity model.** Inside the simulator, VO is delayed, scaled body-frame velocity with white noise plus a slowly varying bias; the real camera pipeline runs only on the EuRoC replay.
 
 ## License
