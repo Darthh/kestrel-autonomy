@@ -9,6 +9,7 @@
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/sensors.hpp"
+#include "kestrel/scene.hpp"
 #include "kestrel/vehicle.hpp"
 
 namespace kestrel {
@@ -66,6 +67,7 @@ struct Scenario {
   WingSpec wing_spec;
   std::string profile_id = "generic", profile_source = "illustrative";
   std::string profile_status = "illustrative";
+  std::vector<Box> boxes;
   bool scene_vision = false;
   double light = 1.0;
   bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)

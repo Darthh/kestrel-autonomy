@@ -184,7 +184,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
-      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light",
+      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
       "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
@@ -426,6 +426,16 @@ Scenario Scenario::fromConfig(const Config& c) {
     w.radius = v[2];
     w.local = Vec3(v[3], v[4], v[5]);
     require(w.local.norm() <= 30.0, "wind zone too strong");
+  }
+  if (c.has("scene_boxes")) {
+    const auto b = c.numbers("scene_boxes");
+    require(b.size() % 6 == 0 && b.size() <= 6 * 512, "expected at most 512 boxes of six NED coordinates");
+    for (std::size_t i = 0; i < b.size(); i += 6) {
+      Box box{Vec3(b[i], b[i+1], b[i+2]), Vec3(b[i+3], b[i+4], b[i+5])};
+      require((box.lower.array() < box.upper.array()).all() && box.lower.cwiseAbs().maxCoeff() <= kMaxDistance &&
+              box.upper.cwiseAbs().maxCoeff() <= kMaxDistance, "invalid scene box bounds");
+      s.boxes.push_back(box);
+    }
   }
   s.scene_vision = integer(c, "scene_vision", 0, 0, 1) != 0;
   s.light = bounded("light", 1.0, 0.0, 1.0);
