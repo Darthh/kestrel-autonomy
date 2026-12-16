@@ -190,7 +190,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | --- | --- |
 | Geofence | Return home when `estimated distance + 3σ + braking distance + 15 m ≥ fence radius`, so the turn happens before the true position could cross, and before the runtime safety monitor's tighter 2 m margin would need to step in. |
 | Navigation degraded | Return home when horizontal 1-sigma exceeds `nav_sigma_max` (25 m by default). |
-| Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). |
+| Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). With `radio_terrain`, hills cut the link too (see below). |
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. |
 | Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
@@ -402,6 +402,8 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 ## Patchy radio
 
 Real links are late, lossy, rate-limited and short-ranged. `comm_latency` delays every message by its value ±25 % (so messages arrive out of order). `comm_bandwidth` caps each drone at that many messages a second, spent on its own lane claims first, then position beacons (slowed to 2 Hz), then relays. `comm_relay` makes each drone pass on the newest claims it has heard from each teammate, once.
+
+**Hills block the radio.** With `radio_terrain`, a link also needs line of sight over the terrain, with the ground kept out of 60 % of the first Fresnel zone at 2.4 GHz (about 5 m at the middle of a 1 km link). That applies to the C2 link from an antenna on a 2 m mast at home, and to beacons, claims and cooperative ranging between drones. In `link_terrain` the usual 40 m survey over 20 m hills drops behind a hill within the first minute on all 20 seeds; the lost-link rule sends it home and the link returns on the way. At 60 m it still does; `link_terrain_high` flies at 80 m and finishes on all 20.
 
 - **Stale claims.** Each set of claims carries the time it was sent, and an older copy arriving late, or through a relay, is ignored. Its done flags still count, because they only ever turn on.
 - **Beacons.** Each beacon is dead-reckoned from when it was sent, and its position uncertainty grows with its age, so avoidance gives an old beacon more room.
@@ -901,6 +903,7 @@ expect_anees_in_bounds_min = 0.85
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
 | `intruder` | none | A non-cooperative aircraft, straight and level: north east altitude v_north v_east start time |
+| `radio_terrain` | 0 | Hills block the C2 link and the swarm radio (line of sight with Fresnel clearance) |
 | `comm_latency`, `comm_bandwidth`, `comm_relay`, `relay_hold` | 0 s, 0 (unlimited), 0, 0 | Late (±25 % jitter), rate-limited (messages per second) and relayed swarm radio; a multirotor flies out to hold as a relay (needs `comm_relay` and `collision_avoidance`) |
 | `map_nav`, `map_featureless`, `map_change` | 0, none, 0.15 | Camera-to-map matching while GPS is out; circles of ground with no texture; scene change since the map was made |
 | `map_source` | procedural | `atlas:<site>`: match against that atlas site's real aerial photo and fly over its elevation grid |
@@ -945,6 +948,7 @@ See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profil
 - **Wind and wakes are textbook models.** Dryden turbulence uses the MIL-F-8785C low-altitude formulas with its intensity tied to the 6 m wind (light turbulence) and frozen-turbulence advection; below 3 m the 3 m values hold, and the profile assumes open ground everywhere, hills included. Vertical air (gusts, wakes) acts on a rotorcraft only through a fixed 0.5 /s axial term, and the rotor wake is a momentum-theory jet with an assumed 6° spread, not CFD. In `swarm_dense` the drones never fly over one another, so the wakes change nothing there; they are checked only in unit tests.
 - **Minimum-snap is slower on a lawnmower.** It stops at each 90° corner and ramps smoothly at up to 3.3 m/s², where straight legs cut the corner at up to 4 m/s², so the survey takes about 40 % longer. It is planned once for the whole survey from where the vehicle is; it is not re-planned around no-fly zones or GPS jammers (those scenarios fall back to straight legs), not used by swarms or VTOLs, and the vehicle is not guaranteed to stay within a corridor between waypoints.
 - **Swarm radio** uses probabilistic drop, range, optional latency and a message budget.
+- **Terrain masking is all or nothing.** `radio_terrain` checks line of sight and Fresnel clearance at 2.4 GHz every 10 m along the path: no diffraction over a ridge, no path loss with distance, no vegetation or buildings, and the C2 antenna is always a 2 m mast at home (on a ship scenario, at the ship's starting point). The relay planner does not know about it: it still predicts splits from range alone, so with hills it may hold where a hill hides it. Drones flying at one altitude rarely lose each other behind hills; the C2 link to the ground is where it bites.
 - **Cooperative localization is conservative.** The filter avoids counting an anchor's error twice. It also gives up the benefit of averaging independent range noise, so uncertainty along each line of sight stays at the level of a single range. A joint filter that tracks the cross-correlation would get both.
 - **Collision avoidance predicts straight paths.** In hover, drones steer around each other in 3-D from estimates shared by radio, and around a non-cooperative intruder from a sensor track. Every path is predicted straight, so a neighbour that turns hard is caught only by the margins. Wings in cruise do not avoid; they use separate planned altitudes. The intruder sensor is simple: constant 3 m noise, an all-round view to 1 km, an intruder assumed to fly level. These measures do not guarantee separation during all manoeuvres.
 - **Vehicle tracking associates one frame at a time.** Detections carry no identity; global nearest neighbour pairs them with tracks, with no multiple hypotheses and no appearance, so tracks can swap vehicles when they pass unseen, and custody is lower than with known identities (65 % against 68 %). Vehicles drive between random points, not on roads, and the tasking is greedy, one second at a time.

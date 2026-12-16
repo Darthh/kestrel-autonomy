@@ -51,6 +51,7 @@ add_library(kestrel
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
+  src/scene.cpp
   src/sensor_models.cpp
   src/ship.cpp
   src/simulation.cpp
@@ -148,7 +149,7 @@ if(KESTREL_PYTHON)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
   set_target_properties(kestrel PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp)
   target_link_libraries(kestrel_py PRIVATE kestrel)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)

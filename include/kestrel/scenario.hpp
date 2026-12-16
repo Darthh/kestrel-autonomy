@@ -9,6 +9,7 @@
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/sensors.hpp"
+#include "kestrel/scene.hpp"
 #include "kestrel/vehicle.hpp"
 
 namespace kestrel {
@@ -66,6 +67,7 @@ struct Scenario {
   WingSpec wing_spec;
   std::string profile_id = "generic", profile_source = "illustrative";
   std::string profile_status = "illustrative";
+  std::vector<Box> boxes;
   bool scene_vision = false;
   double light = 1.0;
   bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
@@ -171,6 +173,7 @@ struct Scenario {
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
+  bool radio_terrain = false;      // hills block the C2 link (from an antenna 2 m over home) and the swarm radio
   double comm_latency = 0.0;       // s, delay of every message (with +-25 % jitter)
   double comm_bandwidth = 0.0;     // messages per second each vehicle may send; 0 = unlimited
   bool comm_relay = false;         // vehicles pass on each other's lane claims
