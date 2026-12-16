@@ -159,6 +159,7 @@ class Vehicle {
   void setWingSpec(const WingSpec& spec) { wing_spec_ = spec; }
   Air air() const { return atmosphere(wind_.weather, -x_.p.z()); }
   void setWingAero(bool on) { wing_aero_ = on; }
+  double requiredLift() const { return required_lift_; }  // m/s^2 normal to the airspeed
   double wingAssist() const { return wing_assist_; }  // m/s^2 of lift the rotors are giving
   const Battery& battery() const { return battery_; }
   const Touchdown& touchdown() const { return touchdown_; }
@@ -197,6 +198,7 @@ class Vehicle {
   bool wing_aero_ = false;
   WingSpec wing_spec_;
   double wing_assist_ = 0.0;
+  double required_lift_ = 0.0;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;

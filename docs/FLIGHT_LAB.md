@@ -21,13 +21,28 @@ The Python camera replaces the velocity generator inside a running flight. It re
 python -m kestrel_tools.profiles training.csv --holdout evaluation.csv --output runs/fitted.cfg
 ```
 
-A profile overlays the scenario and explicit `--set` assignments take precedence. The example quad and hex are illustrative. The gear geometry uses metres, principal inertia uses kg m², and the loaded horizontal centre of gravity is relative to the hub. Hover power is mechanical watts. Pack watt-hours and conversion efficiency set the percentage drain at hover. Wing profiles accept `wing_area_per_mass`, `wing_cd0` and `wing_cl_max`. The run summary records the profile ID, declared status and source.
+A profile overlays the scenario and explicit `--set` assignments take precedence. The example quad and hex are illustrative. The gear geometry uses metres, principal inertia uses kg m², and the loaded horizontal centre of gravity is relative to the hub. Hover power is mechanical watts. Pack watt-hours and conversion efficiency set the percentage drain at hover. Wing profiles accept `wing_area_per_mass`, `wing_cd0` and `wing_cl_max`. The run summary records the profile ID, declared status, source and schema. Profiles use `profile_schema = 1` by default. The FNV-1a fingerprint covers the parsed profile assignments, sorted by key with comments removed. A separate fingerprint covers the resulting scenario assignments including overrides. Record the seed and simulator revision too.
 
 Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit uses each time interval to estimate motor lag and drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
 
+### A fit on two recorded flights
+
+The [EuRoC MAV dataset](https://projects.asl.ethz.ch/datasets/euroc-mav/) from Burri et al. includes IMU samples and a motion reference. Download the CSVs separately using the existing EuRoC tool. From the repository root, run
+
+```sh
+python -m kestrel_tools.euroc V1_01_easy
+python -m kestrel_tools.euroc V1_02_medium
+python -m kestrel_tools.profiles data/euroc/V1_01_easy --euroc-drag --holdout data/euroc/V1_02_medium --output runs/calibration/euroc.cfg
+./build/kestrel_sim scenarios/nominal.cfg --profile models/euroc_drag.cfg --out runs/drag
+```
+
+The estimator aligns each reference sample to the nearest IMU timestamp within 2.5 ms, removes the recorded accelerometer bias, rotates reference velocity into the IMU frame and averages over 100 ms. It estimates a fixed thrust axis from the training recording and fits lateral specific force against lateral velocity in the perpendicular plane. The assumptions are still indoor air and roughly level flight on average. Both sequences were inspected during development. Only V1_01_easy sets the coefficient and axis.
+
+The example uses 1,435 training windows and 835 evaluation windows. The fitted coefficient is 0.159/s. On V1_02_medium the RMS magnitude of the horizontal acceleration residual was 0.477 m/s², compared with 0.485 m/s² for the generic 0.35/s coefficient. The small improvement is specific to these recordings. Tilt, motion of the sensor relative to the hub, timing and bias errors can affect this comparison. Motor lag, inertia, mass and energy parameters remain generic. The local metrics file includes SHA-256 hashes of all four inputs.
+
 ## Trainer, runway and flight envelope
 
-Build the optional Python module. Run `python -m kestrel_tools.envelope --out runs/trainer` to produce a speed, altitude and payload sweep, a trim linearization, an elevator response, a lift-transfer trace, runway scores and a lift-slope sensitivity sweep. Add `--plot` with Matplotlib installed to draw the envelope. A failed solver reports its residual and leaves performance fields empty. It does not establish a physical limit.
+Build the optional Python module. Run `python -m kestrel_tools.envelope --out runs/trainer` to produce a speed, altitude and payload sweep, a trim linearization, an elevator response, a lift-transfer trace, runway scores and a lift-slope sensitivity sweep. Add `--plot` with Matplotlib installed to draw the envelope. The maneuver output starts the level, 15° bank and power-off glide cases from the same trim at 20 m/s and 100 m. It reports pitch and roll, descent rate, altitude, airspeed, lift-rotor thrust and the sum of translational kinetic and potential energy. A failed solver reports its residual and leaves performance fields empty. It does not establish a physical limit.
 
 ```python
 from kestrel_tools.envelope import trainer, trim, linearize
@@ -86,6 +101,16 @@ For example, a seed 3 run of the first command gave these results. Startup timin
 | Kestrel | 5/5 | 27.6 | 0.22 | 0.14 | 2.83 |
 | PX4 | 5/5 | 32.0 | 1.30 | 0.03 | 2.80 |
 | ArduPilot | 5/5 | 37.0 | 0.13 | 0.28 | 3.20 |
+
+## Paired validation runs
+
+```sh
+python -m kestrel_tools.flight_checks --out runs/validation/paired --seeds 5 --plot
+```
+
+The two visual runs use the same seed and differ by one featureless patch. The report samples the third strip from 150 through 190 seconds and checks recovery. The weather runs compare three temperatures at two launch elevations with the same VTOL and route. The CSVs include outcomes for every seed. Plotting requires Matplotlib. The charts average the seed results at each condition.
+
+When scene vision or the atmosphere is enabled, the native simulator writes an additional 10 Hz `environment.csv` file. It includes density, pressure, true airspeed, dynamic pressure, required lift and rotor assistance per unit mass during aerodynamic wing flight, remaining charge, texture quality and rejection. Unused force fields are zero. Texture quality defaults to one with scene vision off. The original telemetry column layout stays unchanged.
 
 ## Weather
 

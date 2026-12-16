@@ -315,6 +315,7 @@ struct AgentSim::State {
   Mission mission;
   SafetyMonitor safety;
   std::ostream* csv;
+  std::ostream* environment = nullptr;
   std::ostream* klog = nullptr;  // binary telemetry log
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
 
@@ -592,6 +593,15 @@ bool AgentSim::State::step() {
       vehicle.setWingMode(mission.wingMode());
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
       if (klog != nullptr) logRecord(t);
+      if (environment != nullptr) {
+        const auto air = vehicle.air();
+        const auto& x = vehicle.truth();
+        const double speed = (x.v - x.wind).norm();
+        *environment << t << ',' << air.density << ',' << air.pressure << ',' << speed << ','
+                     << 0.5 * air.density * speed * speed << ',' << vehicle.requiredLift() << ','
+                     << vehicle.wingAssist() << ',' << row.battery << ',' << contrast << ','
+                     << (s.scene_vision && contrast < 0.35) << '\n';
+      }
       if (mission.finished()) {
         over = true;
         return false;
@@ -969,9 +979,17 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
   st_->vehicle.rebind(st_->rng, st_->ship.get());
   st_->csv = nullptr;
   st_->klog = nullptr;
+  st_->environment = nullptr;
 }
 
 AgentSim::~AgentSim() = default;
+
+void AgentSim::setEnvironmentLog(std::ostream* output) {
+  st_->environment = output;
+  if (output != nullptr)
+    *output << "t,density_kg_m3,pressure_pa,airspeed_mps,dynamic_pressure_pa,required_lift_mps2,"
+               "rotor_assist_mps2,charge_pct,texture_quality,texture_rejected\n";
+}
 
 void AgentSim::setCamera(Camera camera) { st_->camera_model = std::move(camera); }
 
@@ -1047,8 +1065,9 @@ RunResult AgentSim::result() const {
   return result;
 }
 
-RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log) {
+RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log, std::ostream* environment) {
   AgentSim agent(s, seed, csv, log);
+  agent.setEnvironmentLog(environment);
   while (agent.step()) {
   }
   return agent.result();
