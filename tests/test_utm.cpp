@@ -92,7 +92,8 @@ TEST(Utm, ReadsOpenSkyStyleTrafficAndInterpolates) {
       "time,icao24,callsign,lat,lon,geoaltitude,velocity,heading,vertrate,onground\n"
       "0,abc123,TEST1,32.7767,-117.2283,100,50,90,0,False\n"
       "10,abc123,TEST1,32.7767,-117.2229,100,50,90,0,False\n"
-      "5,def456,,32.80,-117.20,,,,,False\n");  // OpenSky leaves unknown fields empty
+      "5,def456,,32.80,-117.20,,,,,False\n"  // OpenSky leaves unknown fields empty
+      "6,def456,,32.80,-117.20,,,,,\r\n");
   const AdsbTraffic t = AdsbTraffic::read(csv, o);
   ASSERT_EQ(t.aircraft().size(), 1u);
   Vec3 p, v;

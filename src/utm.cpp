@@ -14,15 +14,17 @@ namespace {
 constexpr double kEarthRadius = 6378137.0;  // m, WGS-84 equatorial
 constexpr double kDeg = kPi / 180.0;
 
-std::vector<std::string> splitCsv(const std::string& line) {
+std::vector<std::string> splitCsv(std::string line) {
+  line.erase(line.find_last_not_of("\r\n") + 1);
   std::vector<std::string> out;
   std::stringstream ss(line);
   std::string cell;
   while (std::getline(ss, cell, ',')) {
-    cell.erase(0, cell.find_first_not_of(" \t\r"));
-    cell.erase(cell.find_last_not_of(" \t\r") + 1);
+    cell.erase(0, cell.find_first_not_of(" \t"));
+    cell.erase(cell.find_last_not_of(" \t") + 1);
     out.push_back(cell);
   }
+  if (!line.empty() && line.back() == ',') out.emplace_back();  // getline drops an empty last field
   return out;
 }
 
