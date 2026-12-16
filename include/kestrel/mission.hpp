@@ -49,6 +49,8 @@ struct MissionInputs {
   bool deck_valid = false;  // a deck-state broadcast from the ship arrived this tick
   DeckState deck;
   bool motor_ok = true;  // false once a rotor has failed (ESC telemetry)
+  bool carrying = false;  // a slung load is on the hook
+  Vec3 load_offset = Vec3::Zero();  // where it hangs relative to the vehicle, NED (cable-angle sensor)
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -103,6 +105,7 @@ class Mission {
   std::size_t nextWaypoint() const { return next_wp_; }
   bool wingMode() const { return wing_; }
   int waveOffs() const { return wave_offs_; }
+  bool releaseRequested() const { return release_; }  // a skill asked to drop the slung load
 
   // Horizontal 1-sigma position uncertainty, m.
   static double horizontalSigma(const Mat3& pos_cov);
@@ -216,6 +219,7 @@ class Mission {
   bool descending_ = false;   // recovery: in the final descent rather than holding above the deck
   bool deck_waiting_ = false;
   int wave_offs_ = 0;
+  bool release_ = false;
   MinSnapTrajectory traj_;
   std::size_t traj_first_ = 0;  // the waypoint the trajectory's second point is
   double traj_t_ = 0.0;         // s along it

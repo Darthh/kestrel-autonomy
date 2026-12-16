@@ -662,7 +662,13 @@ bt::Status Mission::runSkill() {
   view.sigma_h = horizontalSigma(in_.pos_cov);
   view.battery = in_.battery;
   view.altitude = s_.altitude;
+  view.carrying = in_.carrying;
+  view.load_offset = in_.load_offset;
   const api::Request r = skill_->tick(view);
+  if (r.release && in_.carrying && !release_) {
+    release_ = true;
+    log("payload_release", s_.skill);
+  }
   if (r.status != skill_status_) {
     skill_status_ = r.status;
     log("skill", s_.skill + ": " + r.status);

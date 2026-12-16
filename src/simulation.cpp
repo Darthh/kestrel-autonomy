@@ -221,6 +221,7 @@ struct AgentSim::State {
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
+    load_rng = Rng(seed + 67);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
@@ -228,6 +229,7 @@ struct AgentSim::State {
     vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
     if (scenario.rotor_model && scenario.airframe == "multirotor") {
       vehicle.setRotorModel(scenario.rotor_spec);
+      if (scenario.slung_mass > 0.0) vehicle.setSlungLoad(scenario.slung_mass, scenario.cable_length);
       if (scenario.motor_fdi) fdi.emplace(vehicle.rotorcraft()->spec(), 1.0 + scenario.payload_fraction, 1.0 / spec.imu_rate);
     }
     vehicle.setGroundEffect(scenario.ground_effect);
@@ -415,6 +417,16 @@ struct AgentSim::State {
   int wind_index = -1;        // last wind change applied
   std::vector<char> rotor_failed;  // per motor_failures entry: applied yet
   bool motor_ok = true;
+  Rng load_rng{0};          // the cable-angle sensor's own stream
+  Vec3 load_offset = Vec3::Zero(), load_rate = Vec3::Zero();  // measured, NED: load relative to the airframe
+  double max_swing = 0.0, release_swing = -1.0;  // rad, truth
+  // A cable-angle sensor at the hook: where the load hangs and how fast it moves relative to the
+  // airframe, modelled as the truth plus white noise.
+  void senseLoad() {
+    const SlungLoad& l = vehicle.slungLoad();
+    load_offset = l.p - vehicle.truth().p + load_rng.normal3(0.05);
+    load_rate = l.v - vehicle.truth().v + load_rng.normal3(0.1);
+  }
   std::optional<MotorFdi> fdi;  // motor_fdi: no ESC telemetry, failures isolated from the IMU
 
   // One receiver epoch: pseudoranges to every satellite from the apparent position, a clock
@@ -502,6 +514,10 @@ bool AgentSim::State::step() {
       link_edge.update(row.link, t, "link_lost", "link_restored", events);
       MissionInputs in{t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
                        safety.blockedFor(t), false, {}, motor_ok};
+      if (vehicle.slungLoad().attached) {
+        in.carrying = true;
+        in.load_offset = load_offset;
+      }
       if (ship && row.link) {  // the ship broadcasts its deck state over the data link
         in.deck = ship->at(t);
         in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
@@ -509,6 +525,13 @@ bool AgentSim::State::step() {
       }
       mission.tick(in);
       vehicle.setWingMode(mission.wingMode());
+      if (mission.releaseRequested() && vehicle.slungLoad().attached) {
+        release_swing = vehicle.slungLoad().swing(vehicle.truth().p);
+        vehicle.releaseLoad();
+        const Vec3& lp = vehicle.slungLoad().p;
+        events.push_back({t, "payload_released", "swing " + fmt(release_swing * 180.0 / kPi) + " deg, load " +
+                                                     fmt(-lp.z() - terrain.height(lp.x(), lp.y())) + " m above the ground"});
+      }
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
       if (klog != nullptr) logRecord(t);
       if (mission.finished()) {
@@ -518,6 +541,15 @@ bool AgentSim::State::step() {
     }
     if (k % control_every == 0) {
       accel_cmd = mission.accelCommand(nav->state());
+      if (vehicle.slungLoad().attached) {
+        senseLoad();
+        // Swing damping: move the hook the way the load is moving relative to it, which adds
+        // 2 zeta omega of damping to the pendulum (omega = sqrt(g / L)), while the cable is taut.
+        if (s.swing_damping > 0.0 && mission.airborne() && load_offset.norm() > 0.95 * s.cable_length) {
+          accel_cmd.head<2>() += 2.0 * s.swing_damping * std::sqrt(kGravity / s.cable_length) * load_rate.head<2>();
+        }
+        if (mission.airborne()) max_swing = std::max(max_swing, vehicle.slungLoad().swing(vehicle.truth().p));
+      }
       // Collision avoidance shapes the command first; the safety monitor still has the last word.
       bool avoiding_now = false;
       if (s.collision_avoidance && !neighbours.empty() && mission.givesWay()) {
@@ -706,7 +738,9 @@ bool AgentSim::State::step() {
       accel_sum.setZero();
       accel_count = 0;
       // The drag model is a multirotor's (rotor disc normal to body z); a tail-sitter's is not.
-      if (s.drag_aiding && !vehicle.tailsitter() && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0) {
+      // A slung load's cable pulls sideways too, which the rotor-drag model would read as wind.
+      if (s.drag_aiding && !vehicle.tailsitter() && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0 &&
+          !vehicle.slungLoad().attached) {
         const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma);
         nav->update(m);
         if (reference) reference->update(m);
@@ -948,6 +982,9 @@ RunResult AgentSim::result() const {
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
   result.wave_offs = st_->mission.waveOffs();
+  result.load = st_->vehicle.slungLoad();
+  result.max_swing = st_->max_swing;
+  result.release_swing = st_->release_swing;
   result.events = st_->mission.events();
   result.events.insert(result.events.end(), st_->events.begin(), st_->events.end());
   std::stable_sort(result.events.begin(), result.events.end(), [](const Event& a, const Event& b) { return a.t < b.t; });

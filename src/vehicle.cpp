@@ -15,6 +15,8 @@ constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the v
 constexpr double kWingStall = 12.0;              // m/s
 constexpr double kTailsitterRate = 120.0 * kPi / 180.0;  // rad/s, fastest attitude change (transitions)
 constexpr double kAxialDrag = 0.5;  // 1/s: vertical acceleration per m/s of vertical air through the rotors
+constexpr double kTensionLag = 0.1;     // s, low-pass on the hook's load cell
+constexpr double kLoadDragArea = 0.02;  // m^2, drag coefficient times frontal area of the slung load (a small parcel)
 
 // Wing flight: nose along the velocity, lift (and so the specific force) in the body x-z
 // plane, which is a coordinated turn with no sideslip.
@@ -134,7 +136,7 @@ void Vehicle::setMeanWind(double speed, double from_deg) {
 Vec3 Vehicle::saturate(const Vec3& accel) const {
   // The rotors give at most thrust_to_weight g, and never pull down. Height comes first: the
   // horizontal part is cut back to what the thrust has left after the vertical part.
-  const double f_max = thrust_to_weight_ * kGravity / (1.0 + payload_) * (air().density / 1.225);
+  const double f_max = thrust_to_weight_ * kGravity / (1.0 + payload_) * (air().density / 1.225) / loadFactor();
   Vec3 f = accel - gravityNed() - drag_;  // thrust per unit mass, which also has to beat rotor drag
   f.z() = std::clamp(f.z(), -f_max, 0.0);
   const double h = f.head<2>().norm(), h_max = std::sqrt(f_max * f_max - f.z() * f.z());
@@ -251,7 +253,8 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     if (direct_ != nullptr) {
       rotor_->stepRotors(*direct_, 1.0 + payload_, gain, dt);
     } else {
-      rotor_->step((demand - gravityNed() - drag_) / density_ratio, yaw_, 1.0 + payload_, gain, dt);
+      // With a slung load, the thrust that also carries the cable tension the hook measures.
+      rotor_->step(loadFactor() * (demand - gravityNed() - drag_) / density_ratio, yaw_, 1.0 + payload_, gain, dt);
     }
     x_.a = rotor_->thrust() + gravityNed() + drag;
     if (on_ground_ && x_.a.z() >= 0.0) {  // not enough thrust yet to lift off
@@ -280,6 +283,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   x_.v += a_total * dt;
   const double speed_h = std::hypot(x_.v.x(), x_.v.y());
   if (speed_h > max_speed_) x_.v.head<2>() *= max_speed_ / speed_h;  // drag-limited top speed
+  if (load_.mass > 0.0) stepLoad(dt, density);
   // Normalised, or the tail-sitter's R0 -> R1 -> q chain lets the rounding grow until the truth
   // attitude jumps without the gyro seeing it.
   x_.q = Quat(R1).normalized();
@@ -339,10 +343,68 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     load = wing_ ? (b.drain_wing >= 0.0 ? b.drain_wing : 0.35 * b.drain_hover + 0.00005 * v2) : b.drain_hover + b.drain_speed2 * v2;
     if (wing_) load += b.drain_hover * wing_assist_ / kGravity;  // rotors holding up what the wing cannot
     if (!wing_ && weather.enabled) load /= std::sqrt(density_ratio);
-    load *= std::pow(1.0 + payload_, wing_ ? 1.0 : 1.5);
+    load *= std::pow((1.0 + payload_) * loadFactor(), wing_ ? 1.0 : 1.5);
   }
   battery_.step(load, dt);
   return imu;
+}
+
+double SlungLoad::swing(const Vec3& hook) const {
+  const Vec3 d = p - hook;
+  if (!attached || d.norm() < 0.99 * length) return 0.0;
+  return std::acos(std::clamp(d.z() / d.norm(), -1.0, 1.0));
+}
+
+void Vehicle::setSlungLoad(double mass, double length) {
+  if (!rotor_) throw std::logic_error("a slung load needs the rotor model");
+  load_ = SlungLoad{};
+  load_.mass = mass;
+  load_.length = length;
+  load_.attached = mass > 0.0;
+  load_.p = x_.p;
+}
+
+double Vehicle::loadFactor() const {
+  if (tension_ff_ == 0.0) return 1.0;
+  return 1.0 + tension_ff_ / (rotor_->spec().mass * (1.0 + payload_) * kGravity);
+}
+
+void Vehicle::stepLoad(double dt, double density) {
+  SlungLoad& l = load_;
+  const Vec3 air = l.v - x_.wind;  // the wind at the airframe, a cable length above
+  l.v += (gravityNed() - (0.5 * density * kLoadDragArea / l.mass * air.norm()) * air) * dt;
+  l.p += l.v * dt;
+  const double ground = groundZ(l.p.head<2>());
+  l.on_ground = l.p.z() >= ground;
+  if (l.on_ground) {
+    l.p.z() = ground;
+    l.v.setZero();  // no bounce, no sliding
+  }
+  l.tension = 0.0;
+  const Vec3 d = l.p - x_.p;
+  const double stretch = d.norm() - l.length;
+  if (l.attached && stretch > 0.0) {
+    // Inextensible: pull the ends back to the cable length and take out their separating speed,
+    // each in inverse proportion to its mass.
+    const Vec3 n = d.normalized();
+    const double mv = rotor_->spec().mass * (1.0 + payload_);
+    const double wv = 1.0 / mv, wl = 1.0 / l.mass;
+    x_.p += n * (stretch * wv / (wv + wl));
+    l.p -= n * (stretch * wl / (wv + wl));
+    const double separating = (l.v - x_.v).dot(n);
+    if (separating > 0.0) {
+      const double impulse = separating / (wv + wl);
+      x_.v += n * (impulse * wv);
+      l.v -= n * (impulse * wl);
+      l.tension = impulse / dt;
+      l.on_ground = false;
+    }
+  }
+  tension_ff_ += (l.tension - tension_ff_) * std::min(1.0, dt / kTensionLag);
+  if (!l.attached && l.on_ground && !l.landed) {
+    l.landed = true;
+    l.landed_at = l.p;
+  }
 }
 
 Vec3 Vehicle::gpsPosition() {

@@ -74,6 +74,11 @@ struct Scenario {
   double motor_fail_efficiency = 0.0;  // share of thrust a failed rotor keeps
   // No ESC telemetry: a failed rotor goes unreported until the IMU-residual detector (fdi.hpp) isolates it.
   bool motor_fdi = false;
+  // A load slung on a cable under a rotor-model multirotor (SlungLoad in vehicle.hpp), dropped
+  // by the deliver skill; the controller damps its swing from a cable-angle sensor.
+  double slung_mass = 0.0;        // kg; 0 = none
+  double cable_length = 3.0;      // m
+  double swing_damping = 0.5;     // damping ratio the controller adds to the swing; 0 = off
   bool ground_effect = false;     // extra rotor thrust near the surface
   bool rotor_wakes = false;       // in a fleet, rotor downwash pushes on vehicles below
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
