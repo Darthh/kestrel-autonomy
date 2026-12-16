@@ -173,7 +173,9 @@ bool receive(Socket s, mav::Parser& parser, double timeout) {
   fd_set set;
   FD_ZERO(&set);
   FD_SET(s, &set);
-  timeval tv{static_cast<long>(timeout), static_cast<long>(std::fmod(timeout, 1.0) * 1e6)};
+  timeval tv{};
+  tv.tv_sec = static_cast<decltype(tv.tv_sec)>(timeout);
+  tv.tv_usec = static_cast<decltype(tv.tv_usec)>(std::fmod(timeout, 1.0) * 1e6);  // int on macOS, long elsewhere
   const int ready = select(static_cast<int>(s + 1), &set, nullptr, nullptr, &tv);
   if (ready < 0) return false;
   if (ready == 0) return true;

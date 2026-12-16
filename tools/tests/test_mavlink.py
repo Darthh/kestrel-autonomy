@@ -55,7 +55,9 @@ class FakeAutopilot:
                 break
             except OSError:
                 time.sleep(0.1)
-        self.link.write(bytes([0xFD, 0x00, 0x13, 0x37]) + os.urandom(40))  # junk the endpoint must skip
+        # Junk the endpoint must skip: a start byte with a bad header, then bytes with no start byte (a
+        # random one could declare a length longer than the rest, and the parser would wait for it).
+        self.link.write(bytes([0xFD, 0x00, 0x13, 0x37]) + bytes(range(40)))
         self.link.mav.heartbeat_send(2, 12, 0, 0, 3)
         self.sensors, self.truth, self.gps = [], None, 0
 
