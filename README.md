@@ -201,6 +201,8 @@ ctest --test-dir build -C Release --output-on-failure
 python -m pytest
 ```
 
+For the optional C++ and Python experiments, see the [flight lab](docs/FLIGHT_LAB.md). It covers stereo odometry, aircraft profiles, weather, fixed-wing performance and runway tests, Gymnasium training, 3D sensors and side-by-side PX4 and ArduPilot surveys.
+
 ### Fly one scenario
 
 ```sh

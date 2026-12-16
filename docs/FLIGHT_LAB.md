@@ -64,6 +64,29 @@ The native `World` API takes a scenario string, seed, list of launch pads and ra
 
 Set `scene_boxes` to groups of six metres (minimum north/east/down, maximum north/east/down). The GeoJSON helper `geometry.buildings(collection, (lat, lon))` converts local Polygon footprints into axis-aligned bounding boxes. Heights are relative to the launch datum. Rotated or concave buildings will occupy extra space. The native survey and shared world test swept contacts against the boxes. A forward depth camera and a multi-channel lidar share the same ray queries, independent of the downward stereo experiment. Both return building IDs in input order starting at 1, 0 for terrain and -1 for a miss. The cloud uses body coordinates and takes a simultaneous scan. Misses are NaN. Save arrays with `numpy.savez_compressed`.
 
+## Local autopilot comparison
+
+Run on Linux with the native Python extension, the repository requirements and local SITL builds. Tested with PX4-Autopilot v1.15.4 (`make px4_sitl_default`) and the ArduCopter 4.7.3 Linux SITL executable. These commands launch simulation processes in separate working directories. Use an isolated machine or container with the simulation ports free. No external vehicles or ground stations are needed.
+
+```sh
+python -m kestrel_tools.sitl --px4 /px4 --ardupilot /ap/arducopter --output runs/comparison
+python -m kestrel_tools.sitl --px4 /px4 --ardupilot /ap/arducopter --fleet px4 ardupilot --output runs/team
+```
+
+The first command runs a Kestrel velocity-feedback reference, PX4 and ArduPilot separately. Omitting a path skips that simulator. The second uses two separate flight stacks, sensor streams and telemetry links in a shared world. Repeat a name for multiple instances. The limit is ten participants because PX4 assigns ten distinct local telemetry ports. Launch pads are 14 m apart. The simulator advances only when the motor commands due for that tick arrive. ArduPilot exchanges JSON and PWM at 1 kHz with a 250 Hz scheduler. PX4 exchanges MAVLink HIL frames at 250 Hz. A mixed run holds each PX4 command for four physics ticks. Each simulator boots on level ground. A process exit, missing response after startup, stale navigation or a collision stops the experiment.
+
+Use a fresh output folder. `experiment.json` records the seed, conditions, NED path, executable digests and available build labels. For PX4 the generated version header must match the compiled binary. The ArduPilot build label comes from the executable. `comparison.csv` and `comparison.json` summarize each vehicle. The trace and event files are in separate instance folders. A nonzero exit indicates an incomplete experiment. Inspect the local logs before retrying.
+
+Each pilot uses its own navigation estimate to reach five local waypoints at 6 m above the pad, then lands. The reference uses the native rotor controller and the Python survey follower. The external stacks supply individual motor commands. Time starts at the first armed sample and ends at disarm on the ground. Route error is the distance from truth to the current 3D leg. Minimum separation is measured between vehicle centers at every physics step. The report compares the latest reported local position with truth at 10 Hz, including telemetry delay and local origin offsets. Touchdown speed is the largest recorded downward contact speed. Battery use comes from the same illustrative pack model. PX4 receives noisy GPS positions and ideal velocities. ArduPilot synthesizes navigation observations internally from the JSON state. The stacks have different estimators, sensor timing and landing logic. A single run cannot rank them.
+
+For example, a seed 3 run of the first command gave these results. Startup timing can change the numbers.
+
+| Controller | Waypoints | Elapsed (s) | Position RMS (m) | Landing error (m) | Charge used (%) |
+|---|---:|---:|---:|---:|---:|
+| Kestrel | 5/5 | 27.6 | 0.22 | 0.14 | 2.83 |
+| PX4 | 5/5 | 32.0 | 1.30 | 0.03 | 2.80 |
+| ArduPilot | 5/5 | 37.0 | 0.13 | 0.28 | 3.20 |
+
 ## Weather
 
 ```sh
