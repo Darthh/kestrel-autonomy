@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -20,6 +22,19 @@ struct Satellite {
 
 // `count` satellites spread in azimuth at random elevations above `mask_deg`, the same for a seed.
 std::vector<Satellite> constellation(std::uint64_t seed, int count, double mask_deg = 15.0);
+
+// A satellite on a circular orbit (gnss_orbits) of GPS's radius and period about a spherical
+// Earth whose centre lies straight below the origin; Earth's rotation is ignored. Each orbit
+// passes through a satellite of `sky` at t = 0 and heads in a random direction (the same for a
+// seed), so the sky starts as constellation() draws it and then moves about 0.5 degrees a minute.
+struct Orbit {
+  int prn = 0;
+  Vec3 e1 = Vec3::UnitX(), e2 = Vec3::UnitY();  // the orbit plane: position at t is a (e1 cos nt + e2 sin nt), NED about Earth's centre
+};
+std::vector<Orbit> orbits(const std::vector<Satellite>& sky, std::uint64_t seed);
+// The satellites above `mask_deg` at time t, with their lines of sight from the origin.
+std::vector<Satellite> skyAt(const std::vector<Orbit>& orbits, double t, double mask_deg = 15.0);
+inline double elevation(const Satellite& s) { return std::asin(std::clamp<double>(-s.los.z(), -1.0, 1.0)); }
 
 struct GnssSolution {
   bool ok = false;              // false: too few satellites, or RAIM found a fault it could not exclude

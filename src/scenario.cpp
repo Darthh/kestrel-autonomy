@@ -173,7 +173,8 @@ Scenario Scenario::fromConfig(const Config& c) {
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
-      "sat_fault_rate",
+      "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
+      "gnss_canyons", "gnss_canyon_keep",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
@@ -256,6 +257,18 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.sat_faults = parseWindows(c, "sat_faults");
   s.sat_fault_bias = c.number("sat_fault_bias", s.sat_fault_bias);
   s.sat_fault_rate = c.number("sat_fault_rate", s.sat_fault_rate);
+  s.gnss_tight = c.number("gnss_tight", 0.0) != 0.0;
+  s.gnss_rate_sigma = c.number("gnss_rate_sigma", s.gnss_rate_sigma);
+  s.gnss_orbits = c.number("gnss_orbits", 0.0) != 0.0;
+  s.gnss_multipath = c.number("gnss_multipath", s.gnss_multipath);
+  s.gnss_multipath_tau = c.number("gnss_multipath_tau", s.gnss_multipath_tau);
+  s.gnss_canyons = parseWindows(c, "gnss_canyons");
+  s.gnss_canyon_keep = integer(c, "gnss_canyon_keep", s.gnss_canyon_keep, 1, 16);
+  require(s.gnss_pseudorange || (!s.gnss_tight && !s.gnss_orbits && s.gnss_multipath == 0.0 && s.gnss_canyons.empty()),
+          "gnss_tight, gnss_orbits, gnss_multipath and gnss_canyons need gnss_pseudorange = 1");
+  require(s.gnss_rate_sigma > 0.0 && s.gnss_rate_sigma <= 5.0, "gnss_rate_sigma must be in (0, 5] m/s");
+  require(s.gnss_multipath >= 0.0 && s.gnss_multipath <= 10.0, "gnss_multipath must be in [0, 10] m");
+  require(s.gnss_multipath_tau > 0.0 && s.gnss_multipath_tau <= 3600.0, "gnss_multipath_tau must be in (0, 3600] s");
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
   s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
   s.baro_frozen = parseWindows(c, "baro_frozen");
