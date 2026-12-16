@@ -104,7 +104,10 @@ jobs:
           python -m pytest -q
       - name: Report
         run: |
+          # Seeds run in parallel (kestrel_sim --threads) race on gcov's plain counters, which can leave a
+          # negative count on a line; it was still run. (Atomic counters made the threaded tests 20x slower.)
           gcovr --root . --filter src/ --filter include/ --filter apps/ --filter firmware/ --exclude-throw-branches \
+                --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
                 --txt coverage.txt --html-details coverage.html --print-summary | tee summary.txt
           { echo '### Line coverage'; echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

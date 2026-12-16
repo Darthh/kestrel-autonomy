@@ -9,7 +9,7 @@ option(KESTREL_FUZZ "Build the libFuzzer targets" OFF)
 
 # kestrel_bench is left out: it replaces operator new to count allocations.
 set(KESTREL_QUALITY_TARGETS kestrel kestrel_device kestrel_sim kestrel_swarm kestrel_replay kestrel_hil_feed kestrel_logdiff
-    kestrel_firmware_host kestrel_tests)
+    kestrel_firmware_host kestrel_tests kestrel_nav_f32 kestrel_tests_f32)
 
 # Instrumented builds skip kestrel_bench: it would link the instrumented library without the
 # runtime, and timings under ASan or gcov mean nothing.
@@ -36,9 +36,7 @@ if(KESTREL_COVERAGE)
   endif()
   foreach(target ${KESTREL_QUALITY_TARGETS})
     if(TARGET ${target})
-      # -O0 makes Eigen-heavy runs crawl. Atomic counters: kestrel_sim --threads runs seeds in
-      # parallel, and racing plain counters give gcovr negative hit counts.
-      target_compile_options(${target} PRIVATE --coverage -O1 -fprofile-update=atomic)
+      target_compile_options(${target} PRIVATE --coverage -O1)  # -O0 makes Eigen-heavy runs crawl
       target_link_options(${target} PRIVATE --coverage)
     endif()
   endforeach()
