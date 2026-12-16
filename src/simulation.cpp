@@ -84,6 +84,19 @@ bool fuse(NavFilter& filter, const Measurement& m, SensorHealth& health, const c
   return passed;
 }
 
+constexpr double kHardLanding = 3.0;  // m/s down onto the surface: the airframe breaks
+
+// The wind the filter is tuned for. With Dryden turbulence the filter keeps its Gauss-Markov
+// wind model, given the Dryden along-flow intensity and correlation time at mission height
+// and cruise speed: a deliberate mismatch, as on a real vehicle.
+WindSpec filterWind(const Scenario& s) {
+  WindSpec w = s.wind;
+  if (!w.dryden) return w;
+  w.gust = drydenSigmaU(w.speed, s.altitude);
+  w.gust_tau = drydenLengthU(s.altitude) / std::max(s.cruise_speed, std::max(w.speed, 1.0));
+  return w;
+}
+
 FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind) {
   FilterParams p;
   // Short-term rate of change of a Gauss-Markov gust: sqrt(2 sigma^2 / tau), plus a small floor.
@@ -200,7 +213,7 @@ struct AgentSim::State {
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, scenario.wind)), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
+        params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
         safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
@@ -209,6 +222,14 @@ struct AgentSim::State {
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
     vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
+    if (scenario.rotor_model && scenario.airframe == "multirotor") {
+      RotorSpec rotor;
+      rotor.rotors = scenario.rotors;
+      vehicle.setRotorModel(rotor);
+    }
+    vehicle.setGroundEffect(scenario.ground_effect);
+    vehicle.setWingAero(scenario.wing_aero);
+    rotor_failed.assign(scenario.motor_failures.size(), 0);
     vehicle.setBattery({scenario.battery_start, scenario.battery_drain_hover, scenario.battery_drain_speed2,
                         scenario.battery_drain_wing, scenario.ambient_temp});
     // Drag-limited top speed, a quarter above cruise: rotorcraft from cruise_speed, wings from wing_speed.
@@ -352,6 +373,8 @@ struct AgentSim::State {
   Vec3 avoid_held = Vec3::Zero();  // the velocity avoidance chose last, kept while it goes on avoiding
   double spoof_entry = -1.0;  // when the vehicle entered a spoofer's footprint
   int wind_index = -1;        // last wind change applied
+  std::vector<char> rotor_failed;  // per motor_failures entry: applied yet
+  bool motor_ok = true;
 
   // One receiver epoch: pseudoranges to every satellite from the apparent position, a clock
   // that drifts, the scheduled satellite fault, then least squares with RAIM.
@@ -410,6 +433,15 @@ bool AgentSim::State::step() {
       }
       wind_index = w;
     }
+    for (std::size_t i = 0; i < s.motor_failures.size(); ++i) {
+      const auto& [rotor, at] = s.motor_failures[i];
+      if (rotor_failed[i] || t < at) continue;
+      rotor_failed[i] = 1;
+      vehicle.failRotor(rotor, s.motor_fail_efficiency);
+      motor_ok = false;  // the ESCs report it
+      events.push_back({t, "motor_failure", "rotor " + std::to_string(rotor) + " keeps " + fmt(100.0 * s.motor_fail_efficiency) + " % thrust" +
+                                                (vehicle.rotorcraft()->yawLost() ? "; heading given up" : "")});
+    }
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
       row.vo = !inAny(s.vo_outages, t);
@@ -428,7 +460,7 @@ bool AgentSim::State::step() {
       vo_edge.update(row.vo, t, "vo_lost", "vo_restored", events);
       link_edge.update(row.link, t, "link_lost", "link_restored", events);
       MissionInputs in{t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
-                       safety.blockedFor(t), false, {}};
+                       safety.blockedFor(t), false, {}, motor_ok};
       if (ship && row.link) {  // the ship broadcasts its deck state over the data link
         in.deck = ship->at(t);
         in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
@@ -487,6 +519,12 @@ bool AgentSim::State::step() {
       if (mission.airborne() && mission.guidance().mode != GuidanceMode::Land) {
         outcome = "crashed";
         events.push_back({t, "crashed", "unexpected surface contact during flight"});
+        over = true;
+        return false;
+      }
+      if (td.rel_speed > kHardLanding) {
+        outcome = "crashed";
+        events.push_back({t, "crashed", "hard landing at " + fmt(td.rel_speed) + " m/s"});
         over = true;
         return false;
       }
@@ -776,6 +814,7 @@ bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double rang
 }
 
 void AgentSim::setNeighbours(std::vector<Neighbour> neighbours) { st_->neighbours = std::move(neighbours); }
+void AgentSim::setRotorWakes(std::vector<Vec3> others) { st_->vehicle.setWakes(std::move(others)); }
 
 AgentStatus AgentSim::status() const {
   const auto& r = st_->row;

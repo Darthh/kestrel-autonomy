@@ -42,8 +42,10 @@ add_library(kestrel
   src/nav.cpp
   src/nav_filter.cpp
   src/perception.cpp
+  src/aero.cpp
   src/avoidance.cpp
   src/planner.cpp
+  src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
   src/ship.cpp
@@ -107,6 +109,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_nav.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
     tests/test_ship.cpp

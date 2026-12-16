@@ -49,7 +49,7 @@ struct Scenario {
 
   // Navigation
   SensorSpec sensors;                     // every field overridable by name
-  WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust
+  WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust, wind_model (gm | dryden)
   std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
@@ -61,6 +61,17 @@ struct Scenario {
   double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight
   double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
+  // Vehicle physics (all off by default, which keeps the simple model and every replay)
+  bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
+  int rotors = 4;                 // 4 (quad X) or 6 (hex X), with rotor_model
+  std::vector<std::pair<int, double>> motor_failures;  // "rotor@t, ...": that rotor loses thrust at t
+  double motor_fail_efficiency = 0.0;  // share of thrust a failed rotor keeps
+  bool ground_effect = false;     // extra rotor thrust near the surface
+  bool rotor_wakes = false;       // in a fleet, rotor downwash pushes on vehicles below
+  bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
+  // Trajectory for the survey: straight legs between waypoints, or one minimum-snap
+  // polynomial through them that the controller tracks with feed-forward.
+  std::string trajectory = "waypoints";  // waypoints | minsnap
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)

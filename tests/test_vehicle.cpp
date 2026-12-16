@@ -59,3 +59,45 @@ TEST(Vehicle, MotorLagSlowsTheResponse) {
   slow.fly(Vec3(0, 0, -3), 0.1);
   EXPECT_LT(instant.v.truth().a.z(), slow.v.truth().a.z() - 0.2);
 }
+
+namespace {
+
+// Climbs to about 20 m, then hovers on a height-hold loop (not the mission) for `seconds`
+// and returns the height lost below the hold point.
+double hoverSag(bool rotor_model, const std::vector<Vec3>& above, bool ground_effect = false, double hold = 20.0) {
+  Terrain flat;
+  Rng rng(1);
+  Vehicle v(SensorSpec{}, WindSpec{0.0, 270.0, 0.0, 20.0}, flat, rng);
+  if (rotor_model) v.setRotorModel(RotorSpec{});
+  v.setGroundEffect(ground_effect);
+  const auto loop = [&](double seconds) {
+    for (int k = 0; k < std::lround(seconds / 0.005); ++k) {
+      const Vec3 a(0.0, 0.0, 1.0 * (v.truth().p.z() + hold) + 1.5 * v.truth().v.z());  // P on height, D on rate (NED)
+      v.step(Vec3(0.0, 0.0, -std::clamp(a.z(), -3.0, 3.0)), 0.005);
+    }
+  };
+  loop(30.0);
+  v.setWakes(above);
+  loop(5.0);
+  return v.truth().p.z() + hold;
+}
+
+}  // namespace
+
+TEST(VehiclePhysics, RotorWakeAbovePushesDownAndFadesToTheSide) {
+  for (const bool rotor_model : {false, true}) {
+    const double calm = hoverSag(rotor_model, {});
+    const double under = hoverSag(rotor_model, {Vec3(0.0, 0.0, -25.0)});  // 5 m above
+    const double beside = hoverSag(rotor_model, {Vec3(15.0, 0.0, -25.0)});
+    EXPECT_NEAR(calm, 0.0, 0.05) << rotor_model;
+    EXPECT_GT(under, 0.5) << rotor_model;  // the hold loop's steady sag under the wake
+    EXPECT_LT(std::abs(beside), 0.1) << rotor_model;
+  }
+}
+
+TEST(VehiclePhysics, GroundEffectLiftsAHoverNearTheGround) {
+  for (const bool rotor_model : {false, true}) {
+    // At 0.15 m the rotors make several percent more thrust: the hold settles above its point.
+    EXPECT_LT(hoverSag(rotor_model, {}, true, 0.15), hoverSag(rotor_model, {}, false, 0.15) - 0.01) << rotor_model;
+  }
+}

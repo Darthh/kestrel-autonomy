@@ -1,7 +1,12 @@
 #pragma once
 
+#include <optional>
+#include <vector>
+
+#include "kestrel/aero.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/rng.hpp"
+#include "kestrel/rotor.hpp"
 #include "kestrel/sensors.hpp"
 #include "kestrel/ship.hpp"
 #include "kestrel/terrain.hpp"
@@ -13,6 +18,9 @@ struct WindSpec {
   double from_deg = 270.0;  // direction the wind blows from, degrees clockwise from north
   double gust = 0.0;        // m/s, 1-sigma Gauss-Markov gusts per horizontal axis
   double gust_tau = 20.0;   // s
+  // Dryden turbulence and a logarithmic wind profile (MIL-F-8785C) instead of the gusts above:
+  // `speed` is then the mean wind at 6.1 m (20 ft), and the gusts have a vertical part.
+  bool dryden = false;
 };
 
 struct TruthState {
@@ -24,7 +32,7 @@ struct TruthState {
   Vec3 bg = Vec3::Zero();
   Vec3 bvo = Vec3::Zero();
   double vo_scale = 1.0;
-  Vec3 wind = Vec3::Zero();  // world frame, horizontal
+  Vec3 wind = Vec3::Zero();  // world frame; vertical only with Dryden turbulence or rotor wakes
 };
 
 // The last time the vehicle came down: on the ship's deck or not, and how hard.
@@ -129,6 +137,23 @@ class Vehicle {
     thrust_to_weight_ = thrust_to_weight;
     motor_tau_ = motor_tau;
   }
+  // Six-degree-of-freedom rotor model (rotor.hpp) for rotor-borne flight, in place of the
+  // two first-order lags; `spec.thrust_to_weight` and `motor_tau` come from setMotors.
+  void setRotorModel(RotorSpec spec);
+  const Rotorcraft* rotorcraft() const { return rotor_ ? &*rotor_ : nullptr; }
+  // Rotor i keeps `efficiency` of its thrust (rotor model only).
+  void failRotor(int i, double efficiency) {
+    if (rotor_) rotor_->failRotor(i, efficiency);
+  }
+  // Extra rotor thrust near the ground (Cheeseman and Bennett).
+  void setGroundEffect(bool on) { ground_effect_ = on; }
+  // Positions of other rotorcraft this step; their wakes push down on this one below them.
+  void setWakes(std::vector<Vec3> others) { wakes_ = std::move(others); }
+  // Wing flight with lift, drag, stall and thrust from coefficients (aero.hpp) instead of
+  // bank and speed-change limits alone; below the lift the wing can give, the rotors make up
+  // the difference at hover power.
+  void setWingAero(bool on) { wing_aero_ = on; }
+  double wingAssist() const { return wing_assist_; }  // m/s^2 of lift the rotors are giving
   const Battery& battery() const { return battery_; }
   const Touchdown& touchdown() const { return touchdown_; }
   static constexpr double kDeckRadius = 12.0;  // m of flight deck around the landing spot
@@ -158,6 +183,13 @@ class Vehicle {
   Vec3 motor_ = Vec3::Zero();        // acceleration the motors give, before the attitude catches up
   Vec3 drag_ = Vec3::Zero();         // last step's rotor drag, per unit mass
   Battery battery_;
+  std::optional<Rotorcraft> rotor_;
+  bool ground_effect_ = false;
+  std::vector<Vec3> wakes_;
+  DrydenGust dryden_;
+  bool wing_aero_ = false;
+  WingSpec wing_spec_;
+  double wing_assist_ = 0.0;
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;

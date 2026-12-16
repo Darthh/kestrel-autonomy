@@ -122,6 +122,9 @@ void Mission::buildTree() {
     if (!emergency_ && flying_ && !in_.imu_ok) {
       emergency_ = true;
       log("emergency", "imu_fault: a gyro or accelerometer axis is stuck");
+    } else if (!emergency_ && flying_ && !in_.motor_ok) {
+      emergency_ = true;
+      log("emergency", "motor_failure: a rotor has lost thrust");
     } else if (!emergency_ && flying_ && in_.battery < s_.battery_critical) {
       emergency_ = true;
       log("emergency", "battery_critical: " + fmt(in_.battery) + "%");
