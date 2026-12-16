@@ -24,6 +24,10 @@ struct AvoidParams {
   double horizon = 6.0;    // s looked ahead
   double max_speed = 15.0;  // m/s
   double max_climb = 3.0;   // m/s of climb or descent avoidance may add
+  // s, how long the vehicle takes to settle on a new velocity (first-order lag); 0 = at once.
+  // With a lag, a candidate is judged from where the vehicle will be once it has settled on it,
+  // so braking hard toward a neighbour no longer looks as safe as swerving.
+  double lag = 0.0;
 };
 
 // Reciprocal velocity obstacles (van den Berg et al., 2008) in 3-D, solved by sampling. Each

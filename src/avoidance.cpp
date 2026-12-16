@@ -64,7 +64,8 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
     for (const Neighbour& n : neighbours) {
       const double margin = 3.0 * (sigma + n.sigma);
       const double r = params.radius + margin, h = params.height + margin;
-      const Vec3 d = p - n.p;
+      const Vec3 d0 = p - n.p;
+      Vec3 d = d0;
       Vec3 own = u;
       if (n.gives_way) {
         own = 2.0 * u - v;
@@ -76,14 +77,16 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
       const double horizon = params.horizon * std::max(1.0, n.v.norm() / params.max_speed);
       const double moving = std::clamp(n.stops_in, 0.0, horizon);
       const Vec3 w = moving > 0.0 ? Vec3(own - n.v) : own;
+      // shortcut: the settling drift (v - own) * lag is taken at once, not spread over the first lag seconds.
+      if (params.lag > 0.0) d += (v - own) * params.lag;
       double t = timeToConflict(d, w, r, h, moving);
       if (!std::isfinite(t) && moving < horizon) {
         t = moving + timeToConflict(d + w * moving, own, r, h, horizon - moving);
       }
       // Already too close: only velocities that open the gap briskly, across or up and down, count as conflict-free.
       if (t == 0.0) {
-        const double across = d.head<2>().norm() > 1e-6 ? d.head<2>().normalized().dot(w.head<2>()) : 0.0;
-        const double apart = std::abs(d.z()) > 1e-6 ? std::copysign(1.0, d.z()) * w.z() : 0.0;
+        const double across = d0.head<2>().norm() > 1e-6 ? d0.head<2>().normalized().dot(w.head<2>()) : 0.0;
+        const double apart = std::abs(d0.z()) > 1e-6 ? std::copysign(1.0, d0.z()) * w.z() : 0.0;
         if (std::max(across, apart) >= kMinOpening) t = kInf;
       }
       first = std::min(first, t);

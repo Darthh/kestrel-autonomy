@@ -523,6 +523,7 @@ bool AgentSim::State::step() {
         const NavState& x = nav->state();
         AvoidParams ap;
         ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear
+        if (s.avoid_predict) ap.lag = kAvoidTau;
         // Never slower than the aircraft flies: a VTOL must reach wing speed to transition.
         ap.max_speed = std::max(ap.max_speed, 1.2 * (s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed));
         const Vec3 preferred = x.v + accel_cmd * kAvoidTau;
