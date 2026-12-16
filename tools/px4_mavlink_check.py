@@ -94,10 +94,12 @@ def main():
         wall = time.time() - wall0
         print(f"PX4 flew {p.t:.0f} s of simulated time in {wall:.0f} s of wall clock", flush=True)
     finally:
-        autopilot.terminate()
-        sim.terminate()
-        autopilot.wait(timeout=30)
-        sim.wait(timeout=30)
+        for proc in (autopilot, sim):
+            proc.terminate()
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
         sim_log.close()
         px4_log.close()
         print(open(f"{LOGS}/kestrel_mavlink.log").read())
