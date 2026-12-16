@@ -8,7 +8,7 @@ namespace {
 
 constexpr double kFeet = 0.3048;          // m per ft
 constexpr double kRoughness = 0.15 * kFeet;  // m, open ground (MIL-F-8785C category C)
-constexpr double kAirDensity = 1.225;     // kg/m^3
+constexpr double kR = 287.05;     // dry air, J/(kg K)
 
 double heightFeet(double height) { return std::clamp(height / kFeet, 10.0, 1000.0); }
 
@@ -53,7 +53,30 @@ Vec3 DrydenGust::step(double wind20, double height, double airspeed, const Vec3&
   return u_ * along + v * across + Vec3(0.0, 0.0, w);
 }
 
-WingForces wingForces(const WingSpec& spec, const Vec3& air_velocity, const Vec3& specific_force) {
+Air atmosphere(const Weather& w, double altitude) {
+  if (!w.enabled) return {288.15, 101325.0, 1.225};
+  constexpr double lapse = 0.0065;
+  const double sea = 273.15 + w.temperature + w.elevation * lapse;
+  const double kelvin = std::max(180.0, sea - lapse * (w.elevation + altitude));
+  const double pressure = w.sea_pressure * std::pow(kelvin / sea, kGravity / (kR * lapse));
+  return {kelvin, pressure, pressure / (kR * kelvin)};
+}
+
+Vec3 localWind(const Weather& w, const Vec3& p, const Vec2& slope, const Vec3& mean) {
+  Vec3 result = Vec3::Zero();
+  if (w.radius > 0.0) {
+    const double r2 = (p.head<2>() - w.centre).squaredNorm() / (w.radius * w.radius);
+    result = w.local * std::pow(std::max(0.0, 1.0 - r2), 2.0);
+  }
+  result.z() -= w.ridge * std::clamp(mean.head<2>().dot(slope), -5.0, 5.0);
+  return result;
+}
+
+double transmission(const Weather& w, double range) {
+  return std::exp(-std::max(0.0, range) * (3.912 / w.visibility + 0.00002 * w.rain));
+}
+
+WingForces wingForces(const WingSpec& spec, const Vec3& air_velocity, const Vec3& specific_force, double density) {
   WingForces out;
   const double speed = air_velocity.norm();
   if (speed < 1.0) {  // no airflow: no lift, no drag
@@ -64,7 +87,7 @@ WingForces wingForces(const WingSpec& spec, const Vec3& air_velocity, const Vec3
   const double f_along = specific_force.dot(along);
   const Vec3 normal = specific_force - f_along * along;
   const double lift_wanted = normal.norm();
-  const double qs = 0.5 * kAirDensity * speed * speed * spec.area_per_mass;  // m/s^2 per unit CL
+  const double qs = 0.5 * density * speed * speed * spec.area_per_mass;  // m/s^2 per unit CL
   const double cl_wanted = lift_wanted / qs;
   const double cl = std::min(cl_wanted, spec.cl_max);
   out.stalled = cl_wanted > spec.cl_max;

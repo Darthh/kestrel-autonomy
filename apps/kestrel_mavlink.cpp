@@ -10,6 +10,20 @@
 //   kestrel_mavlink [--scenario file.cfg] [--listen 127.0.0.1] [--port 4560] [--speed 1] [--seconds N] [--seed N]
 //                   [--origin lat,lon,alt] [--mag north,east,down] [--gcs host:port] [--log truth.csv]
 //   kestrel_mavlink --examples     one frame of each message with fixed values (pymavlink cross-check)
+//   kestrel_mavlink --autopilot [--scenario file.cfg] [--gcs host:port] [--listen 127.0.0.1] [--port N] [--speed 1]
+//                   [--seconds N] [--seed N] [--origin lat,lon,alt]
+//
+// --autopilot: Kestrel's own stack (navigation filter, behavior tree, controller) flies instead,
+// and a ground station plans and commands it over MAVLink on UDP: QGroundControl listens on
+// 14550, the default --gcs, and replies to the port this end binds (--port, default any). The
+// vehicle sends HEARTBEAT and SYS_STATUS at 1 Hz and ATTITUDE and GLOBAL_POSITION_INT (the
+// navigation estimate, not the truth) at 10 Hz. It accepts the mission protocol (upload,
+// download, clear) with NAV_TAKEOFF, NAV_WAYPOINT, NAV_LAND and NAV_RETURN_TO_LAUNCH items, and
+// COMMAND_LONG arm/disarm, NAV_TAKEOFF (param7: altitude above mean sea level), MISSION_START,
+// NAV_RETURN_TO_LAUNCH and NAV_LAND. A flight plan becomes the scenario keys waypoints and
+// mission_end, printed at launch so kestrel_sim can replay the flight. The vehicle waits on its
+// pad, its simulation not yet started, until it is armed and told to take off or start the
+// mission. Message signatures are not checked, which is why it binds loopback unless told otherwise.
 //
 // Motor mapping. PX4's quad X (CA_ROTOR*, none_iris/gazebo-classic_iris airframes): output 0 front
 // right CCW, 1 rear left CCW, 2 front left CW, 3 rear right CW. Kestrel's rotor i sits at
@@ -23,6 +37,8 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -50,6 +66,7 @@ static void closeSocket(Socket s) { close(s); }
 #include "kestrel/config.hpp"
 #include "kestrel/mavlink.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/simulation.hpp"
 #include "kestrel/vehicle.hpp"
 
 using namespace kestrel;
@@ -66,7 +83,7 @@ constexpr double kGpsSigmaH = 0.3, kGpsSigmaV = 0.5, kGpsVelSigma = 0.05;  // m,
 struct Options {
   std::string scenario;
   std::string listen = "127.0.0.1";  // loopback unless PX4 runs on another machine: the link has no authentication
-  int port = 4560;
+  int port = 0;  // 0: 4560 for PX4, any free port with --autopilot
   double speed = 1.0;    // x real time once PX4 is flying; 0 = as fast as PX4 keeps up
   double seconds = 0.0;  // 0: until PX4 disconnects
   std::uint64_t seed = 1;
@@ -75,6 +92,7 @@ struct Options {
   std::string gcs;  // host:port
   std::string log;
   bool examples = false;
+  bool autopilot = false;
 };
 
 std::vector<double> numbers(const std::string& s, std::size_t n) {
@@ -107,6 +125,7 @@ Options parse(int argc, char** argv) {
     else if (a == "--gcs") o.gcs = value();
     else if (a == "--log") o.log = value();
     else if (a == "--examples") o.examples = true;
+    else if (a == "--autopilot") o.autopilot = true;
     else if (a == "--origin") {
       const auto v = numbers(value(), 3);
       o.lat0 = v[0], o.lon0 = v[1], o.alt0 = v[2];
@@ -117,7 +136,7 @@ Options parse(int argc, char** argv) {
       throw std::invalid_argument("unknown option " + a);
     }
   }
-  if (o.port <= 0 || o.port > 65535 || !(o.speed >= 0.0) || !(o.seconds >= 0.0)) throw std::invalid_argument("bad --port, --speed or --seconds");
+  if (o.port < 0 || o.port > 65535 || !(o.speed >= 0.0) || !(o.seconds >= 0.0)) throw std::invalid_argument("bad --port, --speed or --seconds");
   return o;
 }
 
@@ -156,6 +175,34 @@ void printExamples() {
   q.time_usec = 40000, q.attitude_quaternion = {0.5f, 0.5f, -0.5f, 0.5f}, q.rollspeed = 0.25f, q.pitchspeed = -0.125f, q.yawspeed = 1.0f;
   q.lat = 473977420, q.lon = 85455940, q.alt = 498000, q.vx = 150, q.vy = -20, q.vz = 5, q.xacc = 12, q.yacc = -40, q.zacc = -1000;
   hex("HIL_STATE_QUATERNION", mav::encode(q, 7, kSysId, kCompId));
+  mav::SysStatus ss;
+  ss.sensors_present = 0x2F, ss.sensors_enabled = 0x2F, ss.sensors_health = 0x27, ss.load = 250, ss.battery_remaining = 87;
+  hex("SYS_STATUS", mav::encode(ss, 7, kSysId, kCompId));
+  mav::MissionRequestList rl;
+  rl.target_system = 255, rl.target_component = 190, rl.mission_type = 1;
+  hex("MISSION_REQUEST_LIST", mav::encode(rl, 7, kSysId, kCompId));
+  mav::MissionCount mc;
+  mc.count = 513, mc.target_system = 255, mc.target_component = 190;
+  hex("MISSION_COUNT", mav::encode(mc, 7, kSysId, kCompId));
+  mav::MissionClearAll ca;
+  ca.target_system = 255, ca.target_component = 190;
+  hex("MISSION_CLEAR_ALL", mav::encode(ca, 7, kSysId, kCompId));
+  mav::MissionAck ma;
+  ma.target_system = 255, ma.target_component = 190, ma.type = 3, ma.mission_type = 2;
+  hex("MISSION_ACK", mav::encode(ma, 7, kSysId, kCompId));
+  mav::MissionRequestInt rq;
+  rq.seq = 258, rq.target_system = 255, rq.target_component = 190;
+  hex("MISSION_REQUEST_INT", mav::encode(rq, 7, kSysId, kCompId));
+  mav::MissionItemInt it;
+  it.param1 = 0.5f, it.param2 = 2.0f, it.param4 = -1.25f, it.x = 473977420, it.y = 85455940, it.z = 30.5f, it.seq = 3;
+  it.command = mav::kNavWaypoint, it.target_system = 255, it.target_component = 190, it.frame = 6, it.current = 1, it.autocontinue = 1;
+  hex("MISSION_ITEM_INT", mav::encode(it, 7, kSysId, kCompId));
+  mav::CommandLong cl;
+  cl.param1 = 1.0f, cl.param7 = 518.5f, cl.command = mav::kArmDisarm, cl.target_system = 42, cl.target_component = 1, cl.confirmation = 2;
+  hex("COMMAND_LONG", mav::encode(cl, 7, kSysId, kCompId));
+  mav::CommandAck ack;
+  ack.command = mav::kMissionStart, ack.result = mav::kDenied, ack.target_system = 255, ack.target_component = 190;
+  hex("COMMAND_ACK", mav::encode(ack, 7, kSysId, kCompId));
 }
 
 bool sendAll(Socket s, const std::vector<std::uint8_t>& b) {
@@ -188,6 +235,209 @@ bool receive(Socket s, mav::Parser& parser, double timeout) {
 
 double pressureHpa(double alt_msl) { return 1013.25 * std::pow(1.0 - 2.25577e-5 * alt_msl, 5.25588); }  // ISA
 
+sockaddr_in ipv4(const std::string& host, int port, const char* what) {
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(static_cast<std::uint16_t>(port));
+  if (inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) throw std::invalid_argument(std::string(what) + " wants an IPv4 address");
+  return a;
+}
+
+std::string fmt(double v) {
+  std::ostringstream out;
+  out.precision(10);
+  out << v;
+  return out.str();
+}
+
+// Kestrel's own autopilot, driven by a ground station (see the top of this file).
+void runAutopilot(const Options& o) {
+  if (!(o.speed > 0.0)) throw std::invalid_argument("--autopilot runs paced: --speed must be above 0");
+  const Config base = o.scenario.empty() ? Config{} : Config::load(o.scenario);
+  const Scenario s0 = Scenario::fromConfig(base);
+  if (s0.agents != 1 || s0.ship || !s0.skill.empty() || s0.mission_type != "survey") {
+    throw std::invalid_argument("--autopilot flies one vehicle from a pad: no swarm, ship, skill or track scenario");
+  }
+  const double dt = 1.0 / s0.sensors.imu_rate;
+  const long telemetry_every = std::max(1L, std::lround(0.1 / dt)), heartbeat_every = 10 * telemetry_every;
+
+  const std::string gcs_spec = o.gcs.empty() ? "127.0.0.1:14550" : o.gcs;
+  const std::size_t colon = gcs_spec.rfind(':');
+  if (colon == std::string::npos) throw std::invalid_argument("--gcs wants host:port");
+  sockaddr_in gcs = ipv4(gcs_spec.substr(0, colon), std::stoi(gcs_spec.substr(colon + 1)), "--gcs");
+  Socket udp = socket(AF_INET, SOCK_DGRAM, 0);
+  const sockaddr_in local = ipv4(o.listen, o.port, "--listen");
+  if (udp == INVALID_SOCKET || bind(udp, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0) {
+    throw std::runtime_error("cannot bind UDP " + o.listen + ':' + std::to_string(o.port));
+  }
+  sockaddr_in bound{};
+  socklen_t bound_size = sizeof(bound);
+  getsockname(udp, reinterpret_cast<sockaddr*>(&bound), &bound_size);
+  std::cout << "kestrel_mavlink: autopilot on UDP " << o.listen << ':' << ntohs(bound.sin_port) << ", ground station " << gcs_spec
+            << std::endl;
+
+  std::uint8_t seq = 0;
+  auto send = [&](const std::vector<std::uint8_t>& b) {
+    sendto(udp, reinterpret_cast<const char*>(b.data()), static_cast<int>(b.size()), 0, reinterpret_cast<const sockaddr*>(&gcs), sizeof(gcs));
+  };
+  mav::Parser parser;
+  mav::MissionServer server(kSysId, kCompId);
+  std::unique_ptr<AgentSim> sim;
+  bool armed = false, over = false;
+  const double rad = kPi / 180.0;
+  const Vec3 pad(s0.home[0], s0.home[1], 0.0);
+
+  // A flight plan through the scenario parser, so its checks apply, as the lines that replay it.
+  auto scenarioLines = [&](const mav::FlightPlan& plan) {
+    std::string w;
+    for (const Vec3& p : plan.waypoints) w += (w.empty() ? "" : ", ") + fmt(p.x()) + ' ' + fmt(p.y()) + ' ' + fmt(-p.z());
+    std::vector<std::string> lines = {"waypoints = " + w, "mission_end = " + plan.end, "duration = 14400"};
+    if (plan.takeoff > 0.0) lines.push_back("altitude = " + fmt(plan.takeoff));
+    return lines;
+  };
+  auto act = [&](const mav::CommandLong& c) -> std::uint8_t {
+    const bool flying = sim && !over;
+    switch (c.command) {
+      case mav::kArmDisarm:
+        if (c.param1 == 1.0f) {
+          if (over) return mav::kDenied;  // shortcut: one flight per run; restart for the next
+          armed = true;
+        } else {
+          if (flying) return mav::kDenied;  // never in the air
+          armed = false;
+        }
+        return mav::kAccepted;
+      case mav::kNavTakeoff:
+      case mav::kMissionStart: {
+        if (!armed || over || (flying && c.command == mav::kNavTakeoff)) return mav::kDenied;
+        const std::string path = flying ? sim->mission().activePath() : "";
+        if (flying && path.rfind("Root > Mission > Takeoff", 0) != 0 && path.rfind("Root > Mission > Survey", 0) != 0) {
+          return mav::kDenied;  // on the way home or landing
+        }
+        mav::FlightPlan plan;
+        if (c.command == mav::kMissionStart) {
+          if (server.mission().empty()) return mav::kDenied;
+          plan = mav::toFlightPlan(server.mission(), o.lat0, o.lon0);
+        } else if (std::isfinite(c.param7) && c.param7 > o.alt0) {
+          plan.takeoff = c.param7 - o.alt0;
+        }
+        if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : s0.altitude));
+        Config cfg = base;
+        const auto lines = scenarioLines(plan);
+        for (const auto& line : lines) cfg.set(line);
+        Scenario s;
+        try {
+          s = Scenario::fromConfig(cfg);
+        } catch (const std::exception& e) {
+          std::cout << "kestrel_mavlink: cannot fly that plan: " << e.what() << std::endl;
+          return mav::kFailed;
+        }
+        if (!sim) {
+          sim = std::make_unique<AgentSim>(s, o.seed);
+          std::cout << "kestrel_mavlink: launched; kestrel_sim replays this flight with these scenario lines:\n";
+          for (const auto& line : lines) std::cout << "  " << line << '\n';
+          std::cout << std::flush;
+        } else {
+          sim->updateScenario(s);
+          sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
+        }
+        return mav::kAccepted;
+      }
+      case mav::kNavReturnToLaunch:
+      case mav::kNavLand:
+        if (!flying) return mav::kDenied;
+        if (c.command == mav::kNavLand) sim->mission().commandLand();
+        else sim->mission().commandReturn();
+        return mav::kAccepted;
+      default:
+        return mav::kUnsupported;
+    }
+  };
+
+  const auto wall0 = std::chrono::steady_clock::now();
+  for (long k = 1;; ++k) {
+    const double t = static_cast<double>(k) * dt;
+    if (o.seconds > 0.0 && t > o.seconds) break;
+    for (;;) {  // every datagram that has arrived
+      fd_set set;
+      FD_ZERO(&set);
+      FD_SET(udp, &set);
+      timeval none{};
+      if (select(static_cast<int>(udp + 1), &set, nullptr, nullptr, &none) <= 0) break;
+      std::uint8_t buf[2048];
+      sockaddr_in from{};
+      socklen_t from_size = sizeof(from);
+      const int n = recvfrom(udp, reinterpret_cast<char*>(buf), sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_size);
+      if (n <= 0) break;  // Windows reports an earlier datagram to a closed port here: nothing to read
+      gcs = from;         // answer whoever spoke last
+      parser.feed(buf, static_cast<std::size_t>(n));
+    }
+    while (auto f = parser.next()) {
+      const auto reply = server.handle(*f, seq);
+      for (const auto& b : reply.frames) send(b);
+      if (reply.command) {
+        mav::CommandAck ack;
+        ack.command = reply.command->command;
+        ack.result = act(*reply.command);
+        ack.target_system = f->sysid, ack.target_component = f->compid;
+        send(mav::encode(ack, seq++, kSysId, kCompId));
+        std::cout << "kestrel_mavlink: command " << ack.command << " -> result " << int(ack.result) << std::endl;
+      }
+    }
+    if (sim && !over && !sim->step()) {
+      over = true;
+      armed = false;
+      std::cout << "kestrel_mavlink: flight over: " << sim->outcome() << std::endl;
+    }
+
+    if (k % telemetry_every == 0) {
+      const NavState x = sim ? sim->navigation().state() : NavState{pad};
+      const Mat3 R = x.q.toRotationMatrix();
+      const double yaw = yawOf(R);
+      const Vec3 w = sim ? Vec3(sim->status().gyro - x.bg) : Vec3::Zero();
+      const auto boot_ms = static_cast<std::uint32_t>(std::llround(t * 1e3));
+      if (k % heartbeat_every == 0) {
+        mav::Heartbeat hb;
+        hb.type = s0.airframe == "multirotor" ? (s0.rotors == 6 ? 13 : 2) : s0.airframe == "vtol" ? 22 : 23;  // MAV_TYPE
+        hb.autopilot = 0;                                                  // MAV_AUTOPILOT_GENERIC
+        hb.base_mode = armed ? 128 | 4 : 0;                                // armed, auto
+        hb.system_status = armed ? 4 : 3;                                  // active, standby
+        send(mav::encode(hb, seq++, kSysId, kCompId));
+        mav::SysStatus ss;
+        ss.sensors_present = ss.sensors_enabled = 0x2F;  // gyro, accel, mag, baro, GPS
+        if (sim) {
+          const AgentStatus st = sim->status();
+          ss.sensors_health = (st.imu_ok ? 3u : 0u) | (st.mag_ok ? 4u : 0u) | (st.baro_ok ? 8u : 0u) | (st.gps ? 32u : 0u);
+        } else {
+          ss.sensors_health = 0x2F;
+        }
+        ss.battery_remaining = static_cast<std::int8_t>(std::lround(sim ? sim->battery() : s0.battery_start));
+        send(mav::encode(ss, seq++, kSysId, kCompId));
+      }
+      mav::Attitude at;
+      at.time_boot_ms = boot_ms;
+      at.roll = static_cast<float>(std::atan2(R(2, 1), R(2, 2)));
+      at.pitch = static_cast<float>(-std::asin(std::clamp<double>(R(2, 0), -1.0, 1.0)));
+      at.yaw = static_cast<float>(yaw);
+      at.rollspeed = static_cast<float>(w.x()), at.pitchspeed = static_cast<float>(w.y()), at.yawspeed = static_cast<float>(w.z());
+      send(mav::encode(at, seq++, kSysId, kCompId));
+      mav::GlobalPositionInt gp;
+      gp.time_boot_ms = boot_ms;
+      gp.lat = static_cast<std::int32_t>(std::lround((o.lat0 + x.p.x() / kEarthRadius / rad) * 1e7));
+      gp.lon = static_cast<std::int32_t>(std::lround((o.lon0 + x.p.y() / (kEarthRadius * std::cos(o.lat0 * rad)) / rad) * 1e7));
+      gp.alt = static_cast<std::int32_t>(std::lround((o.alt0 - x.p.z()) * 1e3));
+      gp.relative_alt = static_cast<std::int32_t>(std::lround(-x.p.z() * 1e3));
+      gp.vx = static_cast<std::int16_t>(std::lround(x.v.x() * 100)), gp.vy = static_cast<std::int16_t>(std::lround(x.v.y() * 100));
+      gp.vz = static_cast<std::int16_t>(std::lround(x.v.z() * 100));
+      gp.hdg = static_cast<std::uint16_t>(std::lround(std::fmod(yaw / rad + 360.0, 360.0) * 100)) % 36000;
+      send(mav::encode(gp, seq++, kSysId, kCompId));
+    }
+    std::this_thread::sleep_until(wall0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(t / o.speed)));
+  }
+  std::cout << "kestrel_mavlink: done, " << parser.dropped() << " bad frames" << std::endl;
+  closeSocket(udp);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -197,6 +447,14 @@ int main(int argc, char** argv) {
       printExamples();
       return 0;
     }
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
+#endif
+    if (o.autopilot) {
+      runAutopilot(o);
+      return 0;
+    }
     const Scenario s = o.scenario.empty() ? Scenario{} : Scenario::fromConfig(Config::load(o.scenario));
     if (s.airframe != "multirotor" || s.rotors != 4) throw std::invalid_argument("PX4's simulator protocol is flown with a quad X here: airframe = multirotor, rotors = 4");
     const Terrain terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step);  // 7: simulation.cpp's terrain seed
@@ -204,14 +462,9 @@ int main(int argc, char** argv) {
     Vehicle vehicle(s.sensors, s.wind, terrain, rng, Vec2(s.home[0], s.home[1]));
     vehicle.setMotors(s.thrust_to_weight, s.motor_tau);
     vehicle.setPayloadFraction(s.payload_fraction);
-    vehicle.setRotorModel(RotorSpec{});
+    vehicle.setRotorModel(s.rotor_spec);
     vehicle.setGroundEffect(s.ground_effect);
     const double ground0 = -vehicle.truth().p.z();
-
-#ifdef _WIN32
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
-#endif
     Socket gcs = INVALID_SOCKET;
     sockaddr_in gcs_addr{};
     if (!o.gcs.empty()) {
@@ -228,12 +481,12 @@ int main(int argc, char** argv) {
     setsockopt(server, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_port = htons(static_cast<std::uint16_t>(o.port));
+    addr.sin_port = htons(static_cast<std::uint16_t>(o.port == 0 ? 4560 : o.port));
     if (inet_pton(AF_INET, o.listen.c_str(), &addr.sin_addr) != 1) throw std::invalid_argument("--listen wants an IPv4 address");
     if (server == INVALID_SOCKET || bind(server, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(server, 1) != 0) {
-      throw std::runtime_error("cannot listen on TCP port " + std::to_string(o.port));
+      throw std::runtime_error("cannot listen on TCP port " + std::to_string(o.port == 0 ? 4560 : o.port));
     }
-    std::cout << "kestrel_mavlink: waiting for PX4 on TCP " << o.listen << ':' << o.port << std::endl;
+    std::cout << "kestrel_mavlink: waiting for PX4 on TCP " << o.listen << ':' << (o.port == 0 ? 4560 : o.port) << std::endl;
     Socket px4 = accept(server, nullptr, nullptr);
     closeSocket(server);
     if (px4 == INVALID_SOCKET) throw std::runtime_error("accept failed");

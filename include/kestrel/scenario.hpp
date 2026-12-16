@@ -62,6 +62,12 @@ struct Scenario {
   double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
   // Vehicle physics (all off by default, which keeps the simple model and every replay)
+  RotorSpec rotor_spec;
+  WingSpec wing_spec;
+  std::string profile_id = "generic", profile_source = "illustrative";
+  std::string profile_status = "illustrative";
+  bool scene_vision = false;
+  double light = 1.0;
   bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
   int rotors = 4;                 // 4 (quad X) or 6 (hex X), with rotor_model
   std::vector<std::pair<int, double>> motor_failures;  // "rotor@t, ...": that rotor loses thrust at t
@@ -190,6 +196,12 @@ struct Scenario {
   std::string skill;                    // empty: the survey; else orbit | expanding_square | rogue | a registered plug-in
   std::vector<double> skill_args;
   std::array<double, 2> target_drift{0.0, 0.0};  // m/s north, east: people in the water drift with the current
+  // A flight plan as waypoints (north, east as for home; height above the home pad; m) in place of the lawnmower
+  // survey, such as a ground station uploads (kestrel_mavlink --autopilot), and what to do after
+  // the last waypoint: rtl (fly home and land, as after a survey), land (where it is) or hold
+  // (hover there until a ground station command or a contingency ends the flight).
+  std::vector<Vec3> waypoints;
+  std::string mission_end = "rtl";  // rtl | land | hold
   std::string contingency = "rules";  // rules | learned | shielded (learned, battery rule as a floor) | external
   std::vector<double> contingency_weights;
 

@@ -1,5 +1,7 @@
 #include "kestrel/mavlink.hpp"
 
+#include <cmath>
+
 namespace kestrel::mavlink {
 
 std::uint16_t crcX25(const std::uint8_t* data, std::size_t size, std::uint16_t crc) {
@@ -14,9 +16,17 @@ std::uint16_t crcX25(const std::uint8_t* data, std::size_t size, std::uint16_t c
 int crcExtra(std::uint32_t msgid) {
   switch (msgid) {
     case Heartbeat::kId: return 50;
+    case SysStatus::kId: return 124;
+    case MissionRequestList::kId: return 132;
+    case MissionCount::kId: return 221;
+    case MissionClearAll::kId: return 232;
+    case MissionAck::kId: return 153;
+    case MissionRequestInt::kId: return 196;
+    case MissionItemInt::kId: return 38;
+    case CommandAck::kId: return 143;
     case Attitude::kId: return 39;
     case GlobalPositionInt::kId: return 104;
-    case kCommandLong: return 152;
+    case CommandLong::kId: return 152;
     case HilActuatorControls::kId: return 47;
     case HilSensor::kId: return 108;
     case HilGps::kId: return 124;
@@ -73,6 +83,117 @@ std::optional<Frame> Parser::next() {
     return f;
   }
   return std::nullopt;
+}
+
+FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, double lon0) {
+  constexpr double kEarthRadius = 6378137.0;
+  const double rad = kPi / 180.0;
+  FlightPlan plan;
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    const MissionItemInt& it = items[i];
+    const std::string at = "item " + std::to_string(i) + ": ";
+    if (plan.end != "hold") throw PlanError(kMissionInvalid, at + "nothing may follow a land or return-to-launch item");
+    const bool relative = it.frame == 3 || it.frame == 6;  // MAV_FRAME_GLOBAL_RELATIVE_ALT, _INT
+    const bool positioned = it.command == kNavWaypoint || (it.command == kNavLand && (it.x != 0 || it.y != 0));
+    if ((positioned || it.command == kNavTakeoff) && !relative) {
+      throw PlanError(kMissionUnsupportedFrame, at + "positions need a relative-altitude global frame (3 or 6)");
+    }
+    Vec3 p((it.x * 1e-7 - lat0) * rad * kEarthRadius, (it.y * 1e-7 - lon0) * rad * kEarthRadius * std::cos(lat0 * rad), -it.z);
+    switch (it.command) {
+      case kNavTakeoff:
+        if (!plan.waypoints.empty()) throw PlanError(kMissionInvalid, at + "the takeoff comes before the waypoints");
+        if (!(it.z > 0.0f)) throw PlanError(kMissionInvalid, at + "takeoff height must be above 0");
+        plan.takeoff = it.z;
+        continue;
+      case kNavWaypoint:
+        break;
+      case kNavLand:
+        plan.end = "land";
+        if (!positioned) continue;  // land where the last waypoint is
+        p.z() = plan.waypoints.empty() ? -plan.takeoff : plan.waypoints.back().z();  // fly there at the last height
+        break;
+      case kNavReturnToLaunch:
+        plan.end = "rtl";
+        continue;
+      default:
+        throw PlanError(kMissionUnsupported, at + "command " + std::to_string(it.command) + " is not supported");
+    }
+    if (!(p.z() < 0.0)) throw PlanError(kMissionInvalid, at + "waypoint height must be above 0");
+    plan.waypoints.push_back(p);
+  }
+  return plan;
+}
+
+MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq) {
+  Reply r;
+  auto send = [&](auto msg) {
+    msg.target_system = frame.sysid;
+    msg.target_component = frame.compid;
+    r.frames.push_back(encode(msg, seq++, sysid_, compid_));
+  };
+  auto ack = [&](std::uint8_t type, std::uint8_t mission_type) {
+    MissionAck a;
+    a.type = type;
+    a.mission_type = mission_type;
+    send(a);
+  };
+  auto request = [&](std::size_t n) {
+    MissionRequestInt q;
+    q.seq = static_cast<std::uint16_t>(n);
+    send(q);
+  };
+  auto ours = [&](std::uint8_t target) { return target == sysid_ || target == 0; };
+
+  if (auto count = decode<MissionCount>(frame); count && ours(count->target_system)) {
+    expected_ = 0;
+    incoming_.clear();
+    if (count->mission_type != 0) {
+      ack(count->count == 0 ? kMissionAccepted : kMissionUnsupported, count->mission_type);  // no geofence or rally points
+    } else if (count->count == 0) {
+      mission_.clear();
+      r.uploaded = true;
+      ack(kMissionAccepted, 0);
+    } else {
+      expected_ = count->count;
+      request(0);
+    }
+  } else if (auto item = decode<MissionItemInt>(frame); item && ours(item->target_system) && expected_ > 0) {
+    if (item->mission_type == 0 && item->seq == incoming_.size()) incoming_.push_back(*item);
+    if (incoming_.size() < expected_) {
+      request(incoming_.size());  // the next one, or again the one needed after a repeat or a skip
+    } else {
+      expected_ = 0;
+      try {
+        toFlightPlan(incoming_, 0.0, 0.0);  // only to check it
+        mission_ = std::move(incoming_);
+        r.uploaded = true;
+        ack(kMissionAccepted, 0);
+      } catch (const PlanError& e) {
+        ack(e.result, 0);
+      }
+      incoming_.clear();
+    }
+  } else if (auto list = decode<MissionRequestList>(frame); list && ours(list->target_system)) {
+    MissionCount c;
+    c.count = list->mission_type == 0 ? static_cast<std::uint16_t>(mission_.size()) : 0;
+    c.mission_type = list->mission_type;
+    send(c);
+  } else if (auto want = decode<MissionRequestInt>(frame); want && ours(want->target_system)) {
+    if (want->mission_type == 0 && want->seq < mission_.size()) {
+      send(mission_[want->seq]);
+    } else {
+      ack(13, want->mission_type);  // MAV_MISSION_INVALID_SEQUENCE
+    }
+  } else if (auto clear = decode<MissionClearAll>(frame); clear && ours(clear->target_system)) {
+    if (clear->mission_type == 0) {
+      mission_.clear();
+      r.uploaded = true;
+    }
+    ack(kMissionAccepted, clear->mission_type);
+  } else if (auto command = decode<CommandLong>(frame); command && ours(command->target_system)) {
+    r.command = *command;
+  }
+  return r;
 }
 
 }  // namespace kestrel::mavlink

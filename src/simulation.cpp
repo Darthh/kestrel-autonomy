@@ -225,11 +225,10 @@ struct AgentSim::State {
     vehicle.setPayloadFraction(scenario.payload_fraction);
     vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
     if (scenario.rotor_model && scenario.airframe == "multirotor") {
-      RotorSpec rotor;
-      rotor.rotors = scenario.rotors;
-      vehicle.setRotorModel(rotor);
+      vehicle.setRotorModel(scenario.rotor_spec);
     }
     vehicle.setGroundEffect(scenario.ground_effect);
+    vehicle.setWingSpec(scenario.wing_spec);
     vehicle.setWingAero(scenario.wing_aero);
     rotor_failed.assign(scenario.motor_failures.size(), 0);
     vehicle.setBattery({scenario.battery_start, scenario.battery_drain_hover, scenario.battery_drain_speed2,
@@ -376,7 +375,24 @@ struct AgentSim::State {
   std::vector<Event> events;
   Vec3 accel_cmd = Vec3::Zero();
   double battery = 100.0;
-  Edge gps_edge, vo_edge, link_edge;
+  Edge gps_edge, vo_edge, link_edge, texture_edge;
+  Camera camera_model;
+  bool camera_valid = true;
+  double contrast = 1.0;
+  double quality() const {
+    const auto& x = vehicle.truth();
+    const double h = std::max(0.5, -x.p.z() - terrain.height(x.p.x(), x.p.y()));
+    double mean = 0.0, square = 0.0;
+    for (int i = -3; i <= 3; ++i) {
+      for (int j = -3; j <= 3; ++j) {
+        const double pixel = ground.seen(x.p.x() + i * h / 6, x.p.y() + j * h / 6, 0.0);
+        mean += pixel;
+        square += pixel * pixel;
+      }
+    }
+    const double sd = std::sqrt(std::max(0.0, square / 49 - sq(mean / 49)));
+    return std::min(1.0, sd / 0.06) * s.light * transmission(s.wind.weather, h);
+  }
   bool gps_trusted = true, gps_accepting = true, imu_ok = true, safety_was_active = false;
   Vec3 last_accel = Vec3::Zero(), last_gyro = Vec3::Zero();
   int failed_gyro_axis = -1;
@@ -468,7 +484,7 @@ bool AgentSim::State::step() {
     }
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
-      row.vo = !inAny(s.vo_outages, t);
+      row.vo = camera_valid && !inAny(s.vo_outages, t);
       row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || radioClear(terrain, groundStation(), vehicle.truth().p));
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
@@ -660,7 +676,17 @@ bool AgentSim::State::step() {
       fuse(*nav, m, mag_health, "mag", tn, events);
       if (reference && mag_health.healthy()) reference->update(m);
     }
-    if (n % vo_every == 0 && !inAny(s.vo_outages, tn)) vo_queue.emplace_back(n + vo_delay_steps, vehicle.voVelocity());
+    if (s.scene_vision && (n % vo_every == 0 || (s.optical_flow && n % flow_every == 0))) {
+      contrast = quality();
+      texture_edge.update(contrast >= 0.35, tn, "texture_lost", "texture_restored", events);
+    }
+    if (n % vo_every == 0 && !inAny(s.vo_outages, tn)) {
+      std::optional<Vec3> z;
+      if (camera_model) z = camera_model(tn, vehicle.truth(), contrast);
+      else z = vehicle.voVelocity();
+      camera_valid = z && z->allFinite() && contrast >= 0.35;
+      if (camera_valid) vo_queue.emplace_back(n + vo_delay_steps, *z);
+    }
     while (!vo_queue.empty() && vo_queue.front().first <= n) {
       const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
       nav->update(m);
@@ -800,7 +826,7 @@ bool AgentSim::State::step() {
     if (s.optical_flow && n % flow_every == 0) {
       const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
       const FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, spec, sensor_rng);
-      if (f.valid) {
+      if (f.valid && contrast >= 0.35) {
         // De-rotated with the gyro, as PX4 does; the filter's gyro bias is part of the model.
         const Measurement m = flowMeasurement(f, imu.gyro, spec);
         fuse(*nav, m, flow_health, "flow", tn, events);
@@ -837,6 +863,7 @@ AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* t
   if (log != nullptr) writeLogHeader(*log, logColumns());
 }
 AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.st_)) {
+  if (st_->camera_model) throw std::logic_error("external camera does not support checkpoints");
   // Every member is copied (filters and plug-in skills through clone()). The copy draws from
   // its own Rng, rides its own ship and writes no telemetry.
   st_->vehicle.rebind(st_->rng, st_->ship.get());
@@ -845,6 +872,8 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
 }
 
 AgentSim::~AgentSim() = default;
+
+void AgentSim::setCamera(Camera camera) { st_->camera_model = std::move(camera); }
 
 bool AgentSim::step() { return st_->step(); }
 double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }

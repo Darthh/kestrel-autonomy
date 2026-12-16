@@ -134,7 +134,7 @@ void Vehicle::setMeanWind(double speed, double from_deg) {
 Vec3 Vehicle::saturate(const Vec3& accel) const {
   // The rotors give at most thrust_to_weight g, and never pull down. Height comes first: the
   // horizontal part is cut back to what the thrust has left after the vertical part.
-  const double f_max = thrust_to_weight_ * kGravity / (1.0 + payload_);
+  const double f_max = thrust_to_weight_ * kGravity / (1.0 + payload_) * (air().density / 1.225);
   Vec3 f = accel - gravityNed() - drag_;  // thrust per unit mass, which also has to beat rotor drag
   f.z() = std::clamp(f.z(), -f_max, 0.0);
   const double h = f.head<2>().norm(), h_max = std::sqrt(f_max * f_max - f.z() * f.z());
@@ -197,6 +197,15 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     gust_ = gust_phi * gust_ + Vec2(rng_->normal(gust_kick), rng_->normal(gust_kick));
     x_.wind = mean_wind_ + Vec3(gust_.x(), gust_.y(), 0.0);
   }
+  const Weather& weather = wind_.weather;
+  if (weather.radius > 0.0 || weather.ridge > 0.0) {
+    const double n = x_.p.x(), e = x_.p.y();
+    const Vec2 slope(terrain_.height(n + 0.5, e) - terrain_.height(n - 0.5, e),
+                     terrain_.height(n, e + 0.5) - terrain_.height(n, e - 0.5));
+    x_.wind += localWind(weather, x_.p, slope, mean_wind_);
+  }
+  const double density = air().density;
+  const double density_ratio = density / 1.225;
   const RotorSpec rs = rotor_ ? rotor_->spec() : RotorSpec{};  // wake and ground-effect geometry
   if (!wakes_.empty()) {
     for (const Vec3& other : wakes_) {
@@ -216,7 +225,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     const Vec3 air_body = R0.transpose() * (x_.v - x_.wind);
     // The rotor disc is normal to the thrust: body z for a multirotor, body x for a tail-sitter.
     const Vec3 in_plane = tailsitter_ ? Vec3(0.0, air_body.y(), air_body.z()) : Vec3(air_body.x(), air_body.y(), 0.0);
-    drag = -spec_.drag_k * (R0 * in_plane);
+    drag = -spec_.drag_k * density_ratio * (R0 * in_plane);
   }
   drag_ = drag;
   if (wing_) yaw_ = std::atan2(x_.v.y(), x_.v.x());
@@ -233,7 +242,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   // Disturbances the controller did not ask for: vertical air (turbulence, another rotor's
   // wake) pushing on the rotor discs, and ground effect.
   Vec3 extra = Vec3::Zero();
-  const double gain = ground_effect_ && !on_ground_ && !wing_ ? groundEffectGain(height, rs.rotor_radius) : 1.0;
+  const double gain = (rotor_borne ? density_ratio : 1.0) * (ground_effect_ && !on_ground_ && !wing_ ? groundEffectGain(height, rs.rotor_radius) : 1.0);
   if (rotor_borne) {
     if (payload_ > 0.0) {  // the external load's extra quadratic drag, as in the simple model
       const Vec3 air = x_.v - x_.wind;
@@ -242,7 +251,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     if (direct_ != nullptr) {
       rotor_->stepRotors(*direct_, 1.0 + payload_, gain, dt);
     } else {
-      rotor_->step(demand - gravityNed() - drag_, yaw_, 1.0 + payload_, gain, dt);
+      rotor_->step((demand - gravityNed() - drag_) / density_ratio, yaw_, 1.0 + payload_, gain, dt);
     }
     x_.a = rotor_->thrust() + gravityNed() + drag;
     if (on_ground_ && x_.a.z() >= 0.0) {  // not enough thrust yet to lift off
@@ -251,13 +260,13 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
       rotor_->settle(yaw_);
     }
     R1 = rotor_->attitude();
-  } else if (gain != 1.0) {
+  } else if (!wing_ && gain != 1.0) {
     extra.z() += (gain - 1.0) * (x_.a - gravityNed() - drag).z();
   }
   wing_assist_ = 0.0;
   if (wing_ && wing_aero_ && !on_ground_) {
     const Vec3 air = x_.v - x_.wind;
-    const WingForces wf = wingForces(wing_spec_, air, x_.a - gravityNed());
+    const WingForces wf = wingForces(wing_spec_, air, x_.a - gravityNed(), density);
     wing_assist_ = wf.lift_deficit.norm();
     x_.a = wf.specific_force + wf.lift_deficit + gravityNed();  // the rotors make up the lift
     const Mat3 Rw = wingAttitude(air.norm() > 1.0 ? air : x_.v, x_.a - gravityNed(), yaw_);
@@ -329,6 +338,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     const double v2 = x_.v.squaredNorm();
     load = wing_ ? (b.drain_wing >= 0.0 ? b.drain_wing : 0.35 * b.drain_hover + 0.00005 * v2) : b.drain_hover + b.drain_speed2 * v2;
     if (wing_) load += b.drain_hover * wing_assist_ / kGravity;  // rotors holding up what the wing cannot
+    if (!wing_ && weather.enabled) load /= std::sqrt(density_ratio);
     load *= std::pow(1.0 + payload_, wing_ ? 1.0 : 1.5);
   }
   battery_.step(load, dt);
