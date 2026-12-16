@@ -180,7 +180,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "trajectory", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
@@ -313,6 +313,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.comm_bandwidth = c.number("comm_bandwidth", s.comm_bandwidth);
   s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
   s.relay_hold = c.number("relay_hold", 0.0) != 0.0;
+  s.radio_terrain = c.number("radio_terrain", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");

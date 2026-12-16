@@ -57,6 +57,7 @@ class AgentSim {
   const Mission& mission() const;
   const NavFilter& navigation() const;
   const TruthState& truth() const;
+  const Terrain& terrain() const;
   double battery() const;
   DeckState deck() const;
   const std::vector<Event>& sensorEvents() const;  // the vehicle's own events, beside mission().events()
