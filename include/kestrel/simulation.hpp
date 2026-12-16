@@ -55,6 +55,7 @@ class AgentSim {
   // Renderer only. The navigation filter receives just the resulting body velocity.
   using Camera = std::function<std::optional<Vec3>(double, const TruthState&, double)>;
   void setCamera(Camera camera);
+  void setEnvironmentLog(std::ostream* output);
   bool step();  // false once the run is over: mission finished, diverged or out of time
   double time() const;
   bool done() const;
@@ -91,6 +92,6 @@ class AgentSim {
 // `telemetry` is not null, and a binary log (telemetry_log.hpp) when `log` is not null. Same
 // scenario and seed, same run.
 RunResult runScenario(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr,
-                      std::ostream* log = nullptr);
+                      std::ostream* log = nullptr, std::ostream* environment = nullptr);
 
 }  // namespace kestrel

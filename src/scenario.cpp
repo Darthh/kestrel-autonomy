@@ -182,7 +182,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "profile_id", "profile_source", "profile_status", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
+      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
       "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
@@ -376,6 +376,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(val >= lo && val <= hi, key + " outside allowed range");
     return val;
   };
+  require(c.number("profile_schema", 1) == 1, "unknown profile schema");
   s.profile_id = c.text("profile_id", s.profile_id);
   s.profile_source = c.text("profile_source", s.profile_source);
   s.profile_status = c.text("profile_status", s.profile_status);
