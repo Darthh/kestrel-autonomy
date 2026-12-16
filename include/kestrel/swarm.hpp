@@ -34,6 +34,7 @@ class CbbaAgent {
     int relaying = -1;
     int relay_ended = -1;
     double ended_seen = -1.0;
+    std::vector<Vec2> route;  // the waypoints the sender has left to fly, so others can predict where it will be
   };
 
   CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle = 4);
@@ -50,6 +51,7 @@ class CbbaAgent {
   bool receive(const Message& m);
   void markDone(int lane);
   void forget(int agent);  // agent presumed lost: its unfinished lanes become free
+  void releaseAll() { releaseFrom(0); }  // gives up every lane it holds (it is off relaying, say)
 
   // Waypoints along the path, each lane entered at the end nearer the previous point.
   std::vector<Vec3> waypoints(const Vec2& position) const;

@@ -40,6 +40,10 @@ constexpr double kRelayGiveUp = 90.0;        // s of silence after which a relay
 constexpr double kMissileFlight = 6.0;       // s from an air-defense launch to impact
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
+constexpr double kPlanAhead = 60.0;          // s of teammates' routes a relay looks ahead for a radio split
+constexpr double kPlanStep = 2.0;            // s between the predicted moments it checks
+constexpr double kPlanMargin = 10.0;         // s early a relay means to be in place: it has to speed up, and the far drone moves on
+constexpr double kSplitShare = 0.9;          // a split is predicted beyond this share of comm_range; a relay out stays until kRelayRelease
 // Detect-and-avoid sensor for the non-cooperative intruder, read at the beacon rate.
 // shortcut: constant noise and an all-round view; a real radar's error grows with range and it sees a sector.
 constexpr double kIntruderRange = 1000.0;    // m
@@ -249,6 +253,7 @@ struct SwarmWorld::Impl {
       agents.push_back(std::make_unique<AgentSim>(si, seed * 1000 + static_cast<std::uint64_t>(i)));
       cbba.emplace_back(i, lanes, laneSpeed(si));  // in a mixed fleet, lanes go to whoever finishes them sooner
       multirotor.push_back(si.airframe == "multirotor");
+      speed.push_back(laneSpeed(si));
     }
     relay_for.assign(un, -1);
     relay_arrived.assign(un, -1.0);
@@ -616,26 +621,100 @@ struct SwarmWorld::Impl {
   // Landed after finishing: silent, but not lost.
   bool landedDone(std::size_t i) const { return agents[i]->done() && alive[i] && agents[i]->mission().outcome() == "completed"; }
 
+  // The waypoints drone i has left to fly (what it broadcasts as its route).
+  std::vector<Vec2> route(std::size_t i) const {
+    const Mission& m = agents[i]->mission();
+    std::vector<Vec2> out;
+    for (std::size_t w = m.nextWaypoint(); w < m.waypoints().size(); ++w) out.emplace_back(m.waypoints()[w].head<2>());
+    return out;
+  }
+
+  // Where r expects teammate j to be at time `when`: from j's last beacon, along the route j last
+  // broadcast, at the speed it flies its lanes; at the end of its route it holds. Itself: along
+  // its own route.
+  Vec2 expected(std::size_t r, std::size_t j, double when) const {
+    const auto& [at, nb] = last_beacon[r * un + j];
+    const std::vector<Vec2> own = j == r ? route(r) : std::vector<Vec2>{};
+    const std::vector<Vec2>& ahead = j == r ? own : relay_store[r][j].route;
+    Vec2 p = j == r ? position(r) : Vec2(nb.p.head<2>());
+    const Vec2 v = j == r ? Vec2(agents[r]->navigation().state().v.head<2>()) : Vec2(nb.v.head<2>());
+    double left = std::max(0.0, when - (j == r ? t : at)) * speed[j];
+    std::size_t w = 0;
+    // The route was sent before the beacon: skip waypoints already behind the drone.
+    while (w + 1 < ahead.size() && v.norm() > 1.0 && (ahead[w] - p).dot(v) < 0.0) ++w;
+    for (; w < ahead.size(); ++w) {
+      const double d = (ahead[w] - p).norm();
+      if (d >= left) return p + (ahead[w] - p) * (left / std::max(d, 1e-9));
+      left -= d;
+      p = ahead[w];
+    }
+    return p;
+  }
+
+  // When r expects the radio link between i and the rest to break, within kPlanAhead: the
+  // first time i is predicted beyond kSplitShare * comm_range of every teammate r hears, and
+  // of r too on its own route. Once r holds for i, the question is whether i would be beyond
+  // kRelayRelease * comm_range without it (a band between the two, so it does not flicker).
+  // `hold` is then where r should be, on the line from the nearest of the others toward i:
+  // midway, or if they will be too far apart for that, as far out as that teammate stays well
+  // in range. Infinite if the link holds.
+  double splitTime(std::size_t r, std::size_t i, Vec2& hold) const {
+    const bool with_self = relay_for[r] != static_cast<int>(i);
+    for (double when = t; when <= t + kPlanAhead; when += kPlanStep) {
+      const Vec2 far = expected(r, i, when);
+      double gap = std::numeric_limits<double>::infinity();
+      Vec2 near = far;
+      for (std::size_t j = 0; j < un; ++j) {
+        if (j == r || j == i || last_beacon[r * un + j].first < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
+        const Vec2 q = expected(r, j, when);
+        if ((q - far).norm() < gap) {
+          gap = (q - far).norm();
+          near = q;
+        }
+      }
+      if (!std::isfinite(gap)) return gap;
+      const double reach = with_self ? std::min(gap, (expected(r, r, when) - far).norm()) : gap;
+      if (reach > (with_self ? kSplitShare : kRelayRelease) * s.comm_range) {
+        hold = near + (far - near) * std::min(0.5, kRelayRelease * s.comm_range / gap);
+        return when;
+      }
+    }
+    return std::numeric_limits<double>::infinity();
+  }
+
   // Relay repositioning (relay_hold). Each drone decides from what it has heard itself. Where
-  // r should hold to relay for the silent drone i: on the line from the nearest teammate r still
-  // hears to i's last beacon, as far out as that teammate stays well in range, because i was
-  // last heard on its way out of range and is likely further still. False once the relay is not
-  // needed: everything is done, i has been silent too long, or a fresh beacon puts i back within
-  // reach of that teammate.
+  // r should hold to relay for drone i: where the link between i and the rest is predicted to
+  // break (splitTime), or, if i has fallen silent without a predicted split, between i's
+  // expected position and the nearest teammate. False once the relay is not needed:
+  // everything is done, i has been silent too long, or i is expected to stay within reach.
   bool relayPoint(std::size_t r, std::size_t i, Vec2& hold) const {
-    const auto& [seen, far] = last_beacon[r * un + i];
+    const double seen = last_beacon[r * un + i].first;
     if (seen < 0.0 || landedDone(i) || cbba[r].allDone() || t - heard[r * un + i] >= kRelayGiveUp) return false;
     // In place, and nothing heard from i for kLostAfter since: i is gone, not just out of range.
     const bool in_place = relay_for[r] == static_cast<int>(i) && relay_arrived[r] >= 0.0;
     if (in_place && t - std::max(seen, relay_arrived[r]) > kLostAfter) return false;
+    if (std::isfinite(splitTime(r, i, hold))) return true;
+    if (t - seen <= kRelayAfter) return false;
+    // Silent, though its route keeps it in reach: hold at its expected position, or as far toward it as the nearest teammate allows.
+    const Vec2 far = expected(r, i, t);
     double gap = std::numeric_limits<double>::infinity();
     for (std::size_t j = 0; j < un; ++j) {
-      const auto& [at, near] = last_beacon[r * un + j];
-      if (j == r || j == i || at < 0.0 || t - heard[r * un + j] > kLostAfter || (near.p.head<2>() - far.p.head<2>()).norm() >= gap) continue;
-      gap = (near.p.head<2>() - far.p.head<2>()).norm();
-      hold = near.p.head<2>() + (far.p.head<2>() - near.p.head<2>()) * std::min(1.0, kRelayRelease * s.comm_range / std::max(gap, 1.0));
+      if (j == r || j == i || last_beacon[r * un + j].first < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
+      const Vec2 near = expected(r, j, t);
+      if ((near - far).norm() >= gap) continue;
+      gap = (near - far).norm();
+      hold = near + (far - near) * std::min(1.0, kRelayRelease * s.comm_range / std::max(gap, 1.0));
     }
-    return std::isfinite(gap) && (t - seen > kRelayAfter || gap > kRelayRelease * s.comm_range);
+    return std::isfinite(gap);
+  }
+
+  // A teammate holds as a relay for r: r is an end of a link being bridged, not a bridge.
+  bool relayedFor(std::size_t r) const {
+    for (std::size_t j = 0; j < un; ++j) {
+      const CbbaAgent::Message& m = relay_store[r][j];
+      if (j != r && m.from >= 0 && t - m.stamp <= kLostAfter && m.relaying == static_cast<int>(r)) return true;
+    }
+    return false;
   }
 
   // A teammate r has heard from in the last kLostAfter says it holds as a relay for i, or that
@@ -649,30 +728,34 @@ struct SwarmWorld::Impl {
     return false;
   }
 
-  // The silent teammate r should relay for, if r is the one to go: of the multirotors r still
-  // hears (itself included), the one nearest the silent drone's last beacon, which has the
-  // shortest detour and stays nearest as it flies out, so a second drone does not follow. It
-  // finishes a lane in progress first; its other lanes stay in the auction, and a teammate
-  // that can now fly them sooner outbids it.
+  // The teammate r should relay for, if r is the one to go: one whose link to the rest is
+  // predicted to break by the time r could get into place, or that has
+  // fallen silent. Of the multirotors r still hears (itself included), the one nearest the hold
+  // point goes. It finishes a lane in progress first; its other lanes stay in the auction, and
+  // a teammate that can now fly them sooner outbids it.
   int relayTarget(std::size_t r) const {
     // shortcut: only multirotors relay, since a wing cannot hover; give wings a loiter orbit if a wing-only fleet needs relays.
     if (!multirotor[r] || laneInProgress(r) >= 0) return -1;
     for (std::size_t i = 0; i < un; ++i) {
       Vec2 hold;
-      // Silent on claims and beacons both: out of range, not one unlucky run of lost messages.
       // Nothing heard since its last relay for i stood down: going back would learn nothing new.
-      const auto& [seen, last] = last_beacon[r * un + i];
-      if (i == r || t - heard[r * un + i] <= kRelayAfter || t - seen <= kRelayAfter || seen <= relay_ended[r * un + i] ||
-          announced(r, i, seen) || !relayPoint(r, i, hold)) {
+      // A drone holding as a relay is where it means to be: it is not one to relay for.
+      const double seen = last_beacon[r * un + i].first;
+      const CbbaAgent::Message& said = relay_store[r][i];
+      if (i == r || seen <= relay_ended[r * un + i] || announced(r, i, seen) || (said.relaying >= 0 && t - said.stamp <= kLostAfter) ||
+          relayedFor(r) || !relayPoint(r, i, hold)) {
         continue;
       }
-      const Vec2 far = last.p.head<2>();
-      const auto mine = std::make_pair((position(r) - far).norm(), r);
+      // Silent on claims and beacons both: out of range, not one unlucky run of lost messages.
+      const bool silent = t - heard[r * un + i] > kRelayAfter && t - seen > kRelayAfter;
+      // Planned: set out once it would reach the hold point only just before the link breaks.
+      if (!silent && splitTime(r, i, hold) - t > (hold - position(r)).norm() / speed[r] + kPlanMargin) continue;
+      const auto mine = std::make_pair((position(r) - hold).norm(), r);
       bool nearest = true;
       for (std::size_t j = 0; j < un && nearest; ++j) {
         const auto& [at, nb] = last_beacon[r * un + j];
         if (j == r || j == i || !multirotor[j] || at < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
-        nearest = mine < std::make_pair((nb.p.head<2>() - far).norm(), j);
+        nearest = mine < std::make_pair((nb.p.head<2>() - hold).norm(), j);
       }
       if (nearest) return static_cast<int>(i);
     }
@@ -701,6 +784,7 @@ struct SwarmWorld::Impl {
       if (target != was) {
         events.push_back({t, static_cast<int>(r), "relay", "holding between agent " + std::to_string(target) + " and the rest"});
         plan[r].clear();  // no lane is being flown while it holds
+        cbba[r].releaseAll();  // nor bid for: a teammate free to fly them takes them
         relay_arrived[r] = -1.0;
       }
       if (relay_arrived[r] < 0.0 && (position(r) - hold).norm() < kRelayArrive) relay_arrived[r] = t;
@@ -813,6 +897,7 @@ struct SwarmWorld::Impl {
       CbbaAgent::Message msg = cbba[i].message();
       msg.stamp = t;
       msg.relaying = relay_for[i];
+      if (s.relay_hold) msg.route = route(i);
       msg.relay_ended = last_ended[i];
       if (last_ended[i] >= 0) msg.ended_seen = relay_ended[i * un + static_cast<std::size_t>(last_ended[i])];
       if (spend(i, 0.0)) broadcastClaims(i, msg);
@@ -839,13 +924,14 @@ struct SwarmWorld::Impl {
     }
     if (s.coop_localization) cooperate();
     if (s.relay_hold) placeRelays();
-    // Re-plan (a relay keeps bidding but holds its place), and send home anyone who knows every lane is done.
+    // Re-plan, and send home anyone who knows every lane is done.
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
       const int current = laneInProgress(i);
       const Mission& m = agents[i]->mission();
       cbba[i].setInProgress(current, current >= 0 ? Vec2(m.waypoints()[m.nextWaypoint()].head<2>()) : Vec2::Zero());
-      cbba[i].buildBundle(position(i), t);
+      // A relay gives its lanes up while it holds (released when it set out) and bids again once it stands down.
+      if (relay_for[i] < 0) cbba[i].buildBundle(position(i), t);
       if (relay_for[i] < 0 && planLanes(i) != desiredOrder(i)) replan(i);
       if (cbba[i].allDone()) agents[i]->mission().closeSurvey();
     }
@@ -874,6 +960,7 @@ struct SwarmWorld::Impl {
   std::vector<std::array<double, 2>> homes;
   std::vector<CbbaAgent> cbba;
   std::vector<char> multirotor;  // can hover in place, so can hold as a relay
+  std::vector<double> speed;     // m/s each drone flies its lanes at
   std::vector<int> relay_for;    // the silent teammate each drone is holding as a relay for, or -1
   std::vector<double> relay_arrived;  // when that relay reached its hold point, or -1
   std::vector<double> relay_ended;    // [relay * n + silent]: newest beacon heard when it last stood down
