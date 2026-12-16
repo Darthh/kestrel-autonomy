@@ -37,7 +37,7 @@ Rotorcraft::Rotorcraft(const RotorSpec& spec) : spec_(spec) {
   for (int i = 0; i < n; ++i) {
     const double angle = kPi / n + 2.0 * kPi * i / n;  // X layout: no rotor straight ahead
     const double spin = i % 2 == 0 ? 1.0 : -1.0;
-    B_.col(i) << 1.0, -spec_.arm * std::sin(angle), spec_.arm * std::cos(angle), spec_.yaw_moment * spin;
+    B_.col(i) << 1.0, spec_.cg.y() - spec_.arm * std::sin(angle), spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.yaw_moment * spin;
   }
   efficiency_.assign(static_cast<std::size_t>(n), 1.0);
   thrust_.assign(static_cast<std::size_t>(n), 0.0);

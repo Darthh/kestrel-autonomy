@@ -15,6 +15,7 @@ from pymavlink.dialects.v20 import common as mavlink  # noqa: E402
 
 from kestrel_tools.runner import find_sim  # noqa: E402
 
+EARTH_RADIUS = 6378137.0
 HOVER = 0.5  # thrust-to-weight 2: half of every rotor's thrust holds the weight
 
 
@@ -38,6 +39,15 @@ def test_frames_match_pymavlink_byte_for_byte():
         "HIL_GPS": mav.hil_gps_encode(200000, 3, 473977420, 85455940, 488000, 30, 50, 125, 100, -75, -20, 32313, 10, 0, 0),
         "HIL_STATE_QUATERNION": mav.hil_state_quaternion_encode(40000, [0.5, 0.5, -0.5, 0.5], 0.25, -0.125, 1.0, 473977420, 85455940,
                                                                 498000, 150, -20, 5, 0, 0, 12, -40, -1000),
+        "SYS_STATUS": mav.sys_status_encode(0x2F, 0x2F, 0x27, 250, 65535, -1, 87, 0, 0, 0, 0, 0, 0),
+        "MISSION_REQUEST_LIST": mav.mission_request_list_encode(255, 190, 1),
+        "MISSION_COUNT": mav.mission_count_encode(255, 190, 513, 0),
+        "MISSION_CLEAR_ALL": mav.mission_clear_all_encode(255, 190, 0),
+        "MISSION_ACK": mav.mission_ack_encode(255, 190, 3, 2),
+        "MISSION_REQUEST_INT": mav.mission_request_int_encode(255, 190, 258, 0),
+        "MISSION_ITEM_INT": mav.mission_item_int_encode(255, 190, 3, 6, 16, 1, 1, 0.5, 2.0, 0.0, -1.25, 473977420, 85455940, 30.5, 0),
+        "COMMAND_LONG": mav.command_long_encode(42, 1, 400, 2, 1.0, 0, 0, 0, 0, 0, 518.5),
+        "COMMAND_ACK": mav.command_ack_encode(300, 2, 0, 0, 255, 190),
     }
     assert set(ours) == set(expected)
     for name, msg in expected.items():
@@ -155,3 +165,77 @@ def test_fake_autopilot_flies_kestrel_in_lockstep(tmp_path):
     assert re.search(r"done, [1-9]\d* bad frames", out), out  # the junk was seen and dropped
     rows = (tmp_path / "truth.csv").read_text().splitlines()
     assert rows[0].startswith("t,north,east,down") and len(rows) > 100
+
+
+def test_ground_station_uploads_a_mission_and_kestrel_flies_it():
+    """Plays QGroundControl against --autopilot: upload a plan, arm, start it, watch it flown."""
+    gcs_port = free_port(socket.SOCK_DGRAM)
+    gcs = mavutil.mavlink_connection(f"udpin:127.0.0.1:{gcs_port}", source_system=255, source_component=190)
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--autopilot", "--gcs", f"127.0.0.1:{gcs_port}", "--speed", "20",
+                            "--seconds", "600"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lat0, lon0 = 47.397742, 8.545594  # the default --origin
+
+    def expect(kind):
+        m = gcs.recv_match(type=kind, blocking=True, timeout=10)
+        assert m is not None, f"no {kind}"
+        return m
+
+    def local(m):
+        north = (m.lat / 1e7 - lat0) * math.pi / 180 * EARTH_RADIUS
+        east = (m.lon / 1e7 - lon0) * math.pi / 180 * EARTH_RADIUS * math.cos(math.radians(lat0))
+        return north, east
+
+    def command(cmd, *params):
+        gcs.mav.command_long_send(42, 1, cmd, 0, *(list(params) + [0.0] * 7)[:7])
+        ack = expect("COMMAND_ACK")
+        assert ack.command == cmd
+        return ack.result
+
+    try:
+        hb = expect("HEARTBEAT")
+        assert hb.get_srcSystem() == 42 and hb.type == mavlink.MAV_TYPE_QUADROTOR and not hb.base_mode & 128
+        status = expect("SYS_STATUS")
+        assert status.battery_remaining == 100 and status.onboard_control_sensors_health & 0x23 == 0x23
+
+        plan = [(mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 20), (mavlink.MAV_CMD_NAV_WAYPOINT, 80, 0, 25),
+                (mavlink.MAV_CMD_NAV_WAYPOINT, 80, 80, 30), (mavlink.MAV_CMD_NAV_LAND, 0, 80, 0)]
+        assert command(mavlink.MAV_CMD_MISSION_START) == mavlink.MAV_RESULT_DENIED  # nothing uploaded, not armed
+        gcs.mav.mission_count_send(42, 1, len(plan))
+        for _ in plan:
+            req = expect("MISSION_REQUEST_INT")
+            cmd, north, east, height = plan[req.seq]
+            lat = lat0 + north / EARTH_RADIUS * 180 / math.pi
+            lon = lon0 + east / (EARTH_RADIUS * math.cos(math.radians(lat0))) * 180 / math.pi
+            gcs.mav.mission_item_int_send(42, 1, req.seq, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, cmd, int(req.seq == 0), 1,
+                                          0, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), height)
+        assert expect("MISSION_ACK").type == mavlink.MAV_MISSION_ACCEPTED
+
+        assert command(mavlink.MAV_CMD_MISSION_START) == mavlink.MAV_RESULT_DENIED  # not armed yet
+        assert command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1) == mavlink.MAV_RESULT_ACCEPTED
+        assert command(mavlink.MAV_CMD_MISSION_START) == mavlink.MAV_RESULT_ACCEPTED
+
+        targets, reached, peak, landed = [(80, 0, 25), (80, 80, 30), (0, 80, 30)], 0, 0.0, False
+        while not landed:
+            m = gcs.recv_match(type=["GLOBAL_POSITION_INT", "HEARTBEAT"], blocking=True, timeout=10)
+            assert m is not None, "the vehicle stopped talking"
+            if m.get_type() == "HEARTBEAT":
+                landed = reached == len(targets) and not m.base_mode & 128  # disarmed once the flight is over
+                continue
+            north, east = local(m)
+            height = m.relative_alt / 1e3
+            peak = max(peak, height)
+            if reached < len(targets):
+                n, e, h = targets[reached]
+                if math.hypot(north - n, east - e) < 4 and abs(height - h) < 3:
+                    reached += 1
+        assert peak < 34
+        assert math.hypot(north - 0, east - 80) < 4 and height < 0.5  # on the ground at the land point
+        assert command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1) == mavlink.MAV_RESULT_DENIED  # one flight per run
+
+        gcs.mav.mission_request_list_send(42, 1)  # the plan downloads back as sent
+        assert expect("MISSION_COUNT").count == len(plan)
+    finally:
+        sim.kill()
+    out = sim.communicate(timeout=30)[0]
+    assert "flight over: completed" in out, out
+    assert "mission_end = land" in out and "waypoints = " in out, out

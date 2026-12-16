@@ -88,7 +88,12 @@ Mission::Mission(const Scenario& scenario)
     skill_ = api::makeSkill(s_.skill, s_.skill_args);
     waypoints_.clear();  // the skill decides where to fly
   }
-  setWaypoints(waypoints_);
+  std::vector<char> transit;  // empty: every second leg, as between lanes
+  if (!s_.waypoints.empty()) {
+    waypoints_ = s_.waypoints;
+    transit.assign(waypoints_.size(), 1);  // legs between points, not lanes to follow as lines
+  }
+  setWaypoints(waypoints_, transit);
 
   // Stagger transition heights too. The first wing in an all-wing fleet
   // uses the solo transition height. In a mixed fleet reserve it for rotors.
@@ -129,7 +134,7 @@ void Mission::buildTree() {
       emergency_ = true;
       log("emergency", "battery_critical: " + fmt(in_.battery) + "%");
     }
-    return emergency_;
+    return emergency_ || (flying_ && land_requested_);
   });
   auto takeoff = std::make_unique<Action>("Takeoff", [this, above_home](bool entering) {
     flying_ = true;  // from the first tick of the climb, faults and contingencies count
@@ -165,6 +170,17 @@ void Mission::buildTree() {
     if (next_wp_ == waypoints_.size() && external_tasks_ && !survey_closed_) {  // hold for tasks
       // A wing cannot hover where it is: wait over home instead of flying on at the last target.
       if (vtol_) flyTo(homeNow() + Vec3(0.0, 0.0, -s_.altitude), kAcceptRadius, false);
+      return Status::Running;
+    }
+    if (next_wp_ == waypoints_.size() && s_.mission_end != "rtl") {
+      if (s_.mission_end == "land") {
+        if (!survey_done_) log("survey_complete");
+        survey_done_ = true;
+        land_requested_ = true;  // LandInPlace takes over on the next tick
+      } else if (!holding_) {
+        holding_ = true;  // hover at the last waypoint; battery and navigation rules stay in force
+        log("holding", "at the last waypoint");
+      }
       return Status::Running;
     }
     if (next_wp_ == waypoints_.size()) {
@@ -227,6 +243,8 @@ void Mission::tick(const MissionInputs& in) {
       outcome_ = "emergency_land";
     } else if (survey_done_) {
       outcome_ = "completed";
+    } else if (land_requested_) {
+      outcome_ = "landed";
     } else {
       outcome_ = "rth:" + rth_reason_;
     }
@@ -266,7 +284,10 @@ bool Mission::rthRequired() {
   const double sigma = horizontalSigma(in_.pos_cov);
   std::string reason;
   std::string detail;
-  if (geofenceAtRisk()) {
+  if (commanded_return_) {
+    reason = "operator";
+    detail = "return commanded by the ground station";
+  } else if (geofenceAtRisk()) {
     reason = "geofence";
     detail = fmt((in_.nav.p - home_).head<2>().norm()) + " m from home, sigma " + fmt(sigma) + " m";
   } else if (s_.contingency == "rules" && sigma > s_.nav_sigma_max) {
@@ -302,6 +323,16 @@ bool Mission::rthRequired() {
 }
 
 void Mission::requestReturn(const std::string& why) { requested_ = why.empty() ? "requested" : why; }
+
+void Mission::commandReturn() {
+  commanded_return_ = true;
+  log("command", "return");
+}
+
+void Mission::commandLand() {
+  land_requested_ = true;
+  log("command", "land");
+}
 
 double Mission::finishCost() const {
   // Fly the rest of the survey, then home, at the cruise drain rate.
@@ -451,6 +482,7 @@ void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transi
   }
   transit_ = std::move(transit);
   next_wp_ = 0;
+  holding_ = false;
 }
 
 void Mission::updateScenario(const Scenario& scenario) {

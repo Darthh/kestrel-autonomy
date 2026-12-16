@@ -17,6 +17,7 @@
 #include "kestrel/autonomy_api.hpp"
 #include "kestrel/batch.hpp"
 #include "kestrel/config.hpp"
+#include "kestrel/trainer.hpp"
 #include "kestrel/simulation.hpp"
 
 namespace py = pybind11;
@@ -73,6 +74,19 @@ class Flight {
   Flight(const std::string& config, std::uint64_t seed)
       : scenario_(Scenario::fromConfig(Config::parse(config, "python"))), agent_(scenario_, seed) {}
 
+  void setCamera(py::function renderer) {
+    // The callback belongs to Flight and is never copied on a worker thread.
+    camera_ = std::move(renderer);
+    agent_.setCamera([this](double t, const TruthState& x, double quality) -> std::optional<Vec3> {
+      py::gil_scoped_acquire lock;
+      py::object result = camera_(t, py::make_tuple(x.p.x(), x.p.y(), x.p.z()),
+                                 py::make_tuple(x.q.w(), x.q.x(), x.q.y(), x.q.z()), quality);
+      if (result.is_none()) return std::nullopt;
+      const auto v = result.cast<std::array<double, 3>>();
+      return Vec3(v[0], v[1], v[2]);
+    });
+  }
+
   // Advances up to `seconds` of simulated time; false once the flight is over.
   bool advance(double seconds) {
     const double until = agent_.time() + seconds;
@@ -114,6 +128,7 @@ class Flight {
 
  private:
   Scenario scenario_;
+  py::function camera_;
   AgentSim agent_;
 };
 
@@ -200,9 +215,61 @@ PYBIND11_MODULE(kestrel_py, m) {
     return accepted;
   }, py::arg("name"), py::arg("factory"), py::arg("version"));
   m.doc() = "Kestrel's closed-loop flight simulation, one flight at a time";
+  py::class_<Trainer>(m, "Trainer")
+      .def(py::init([](double payload, bool hybrid, double friction, double grade, double roughness,
+                       double lift_slope, double drag_zero, const std::string& weather) {
+        TrainerSpec spec;
+        spec.payload = payload;
+        spec.lift_rotors = hybrid;
+        spec.friction = friction;
+        spec.grade = grade;
+        spec.roughness = roughness;
+        spec.lift_slope = lift_slope;
+        spec.drag_zero = drag_zero;
+        if (!weather.empty()) {
+          const auto s = Scenario::fromConfig(Config::parse(weather));
+          spec.weather = s.wind.weather;
+          const double angle = s.wind.from_deg * kPi / 180;
+          spec.wind = -s.wind.speed * Vec3(std::cos(angle), std::sin(angle), 0);
+        }
+        return Trainer(spec);
+      }), py::arg("payload") = 0., py::arg("hybrid") = false, py::arg("friction") = 0.65,
+          py::arg("grade") = 0., py::arg("roughness") = 0., py::arg("lift_slope") = 5.,
+          py::arg("drag_zero") = 0.035, py::arg("weather") = "")
+      .def("state", &Trainer::state)
+      .def("reset", &Trainer::reset)
+      .def("derivative", &Trainer::derivative)
+      .def("advance", &Trainer::advance, py::call_guard<py::gil_scoped_release>())
+      .def("loads", [](const Trainer& plane, const PlaneInput& input) {
+        const auto l = plane.loads(input);
+        py::dict d;
+        d["alpha"] = l.alpha;
+        d["beta"] = l.beta;
+        d["lift_n"] = l.lift;
+        d["rotor_n"] = l.assist;
+        d["airspeed"] = l.airspeed;
+        d["stalled"] = l.stalled;
+        d["normal_n"] = l.normal;
+        return d;
+      })
+      .def("landing", [](const Trainer& plane) {
+        const auto& l = plane.landing();
+        py::dict d;
+        d["touchdowns"] = l.touchdowns;
+        d["sink_mps"] = l.sink;
+        d["hard_landing"] = l.hard;
+        d["peak_g"] = l.peak_load;
+        d["lateral_m"] = l.lateral;
+        d["first_contact_n"] = l.touchdown_n;
+        d["takeoff_m"] = l.takeoff_distance;
+        d["rollout_m"] = l.rollout;
+        d["bounces"] = std::max(0, l.touchdowns - 1);
+        return d;
+      });
   py::class_<Flight>(m, "Flight")
       .def(py::init<const std::string&, std::uint64_t>(), py::arg("config"), py::arg("seed"))
       .def("advance", &Flight::advance, py::arg("seconds"), py::call_guard<py::gil_scoped_release>())  // threads fly in parallel
+      .def("set_camera", &Flight::setCamera)
       .def("progress", &Flight::progress)
       .def("features", &Flight::features)
       .def("request_return", &Flight::requestReturn, py::arg("why") = "requested")

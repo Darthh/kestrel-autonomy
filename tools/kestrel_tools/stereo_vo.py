@@ -45,6 +45,8 @@ def frames(cam_dir: Path) -> list[tuple[int, Path]]:
 
 
 class StereoOdometry:
+    max_depth = 15.0
+
     def __init__(self, sequence: Path):
         K0, D0, self.T_B_C0, size = calibration(sequence / "cam0")
         K1, D1, T_B_C1, _ = calibration(sequence / "cam1")
@@ -75,7 +77,7 @@ class StereoOdometry:
         f, cx, cy = self.K[0, 0], self.K[0, 2], self.K[1, 2]
         z = f * self.baseline / disparity
         xyz = np.column_stack([(pts[:, 0] - cx) * z / f, (pts[:, 1] - cy) * z / self.K[1, 1], z])
-        keep = z < 15.0  # far points carry little depth information
+        keep = z < self.max_depth  # far points carry little depth information
         return pts[keep], xyz[keep]
 
     def motion(self, prev_left, next_left, pts, xyz):
