@@ -99,6 +99,9 @@ struct Scenario {
   bool optical_flow = false;              // downward optical flow + rangefinder, fused as velocity over ground
   bool lidar = false;                     // swept fan of lidar beams: terrain-nav heights and look-ahead ground clearance
   int lidar_beams = 8;
+  // Precision landing: "irlock" (a beacon's bearing) or "apriltag" (a tag's bearing and distance)
+  // seen by a downward camera on the landing spot, a pad or the deck. Empty: off.
+  std::string landing_target;
   // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
   std::string map_source;

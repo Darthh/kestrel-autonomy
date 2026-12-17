@@ -208,7 +208,7 @@ void Mission::buildTree() {
     });
   };
   auto land_home = [this] {
-    return std::make_unique<Action>("Land", [this](bool e) { return ship_ ? recover(e) : land(home_, e); });
+    return std::make_unique<Action>("Land", [this](bool e) { return ship_ ? recover(e) : land(home_, e, true); });
   };
 
   tree_.root = bt::composite<bt::Fallback>(
@@ -256,12 +256,15 @@ void Mission::tick(const MissionInputs& in) {
   if (path_ != previous) log("behavior", path_);
 }
 
-Vec3 Mission::accelCommand(const NavState& nav) const {
+Vec3 Mission::accelCommand(const NavState& nav, double t) const {
   if (guidance_.mode == GuidanceMode::Idle) return Vec3::Zero();
   if (wing_ || transitioning_ || back_transition_) return wingCommand(nav);
-  Vec3 v_des = kPosGain * (guidance_.target - nav.p);
+  Vec3 target = guidance_.target;
+  // A moving spot travels half a metre between 10 Hz ticks at 5 m/s, which the position loop would lag behind.
+  if (in_.target_valid && t > in_.t) target.head<2>() += guidance_.velocity.head<2>() * (t - in_.t);
+  Vec3 v_des = kPosGain * (target - nav.p);
   // Leave 20% of the horizontal acceleration budget for tracking errors while braking.
-  const double distance = (guidance_.target - nav.p).head<2>().norm();
+  const double distance = (target - nav.p).head<2>().norm();
   limitHorizontal(v_des, std::min(s_.cruise_speed, std::sqrt(1.6 * kMaxAccelH * distance)));
   v_des.head<2>() += guidance_.velocity.head<2>();
   if (guidance_.mode == GuidanceMode::Land && ship_) {
@@ -643,10 +646,16 @@ Vec3 Mission::wingCommand(const NavState& nav) const {
   return a;
 }
 
-bt::Status Mission::land(const Vec3& target, bool entering) {
+bt::Status Mission::land(const Vec3& target, bool entering, bool precise) {
   if (entering) {
     guidance_ = {GuidanceMode::Land, target};
     still_since_ = -1.0;
+  }
+  // On the pad's marker while the camera tracks it, so the vehicle's own position error drops out.
+  // The pad's tracked velocity is fed forward too: it is the vehicle's own velocity error, seen from outside.
+  if (precise) {
+    guidance_.target.head<2>() = in_.target_valid ? Vec2(in_.nav.p.head<2>() + in_.target_offset) : Vec2(target.head<2>());
+    guidance_.velocity.head<2>() = in_.target_valid ? in_.target_velocity : Vec2::Zero();
   }
   if (!landedFor(1.0)) return bt::Status::Running;
   guidance_ = {GuidanceMode::Idle, in_.nav.p};
@@ -718,7 +727,11 @@ Vec3 Mission::homeNow() const {
 }
 
 bt::Status Mission::recover(bool entering) {
-  const DeckState d = deckNow();
+  DeckState d = deckNow();
+  if (in_.target_valid) {  // the camera sees the spot: steer onto it relative to the vehicle
+    d.position = in_.nav.p.head<2>() + in_.target_offset;
+    d.velocity = in_.target_velocity;
+  }
   const Vec3 spot(d.position.x(), d.position.y(), -d.heave);
   const Vec3 deck_velocity(d.velocity.x(), d.velocity.y(), -d.heave_rate);
   if (entering) {

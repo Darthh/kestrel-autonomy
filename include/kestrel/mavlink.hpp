@@ -123,6 +123,20 @@ struct Attitude {
   template <class F> void fields(F& f) { f(time_boot_ms, roll, pitch, yaw, rollspeed, pitchspeed, yawspeed); }
 };
 
+// A precision-landing camera's sighting: bearing in the image, and for a fiducial its position.
+struct LandingTarget {
+  static constexpr std::uint32_t kId = 149;
+  std::uint64_t time_usec = 0;
+  float angle_x = 0, angle_y = 0, distance = 0, size_x = 0, size_y = 0;  // rad, m, rad
+  std::uint8_t target_num = 0, frame = 12;                               // MAV_FRAME_BODY_FRD
+  float x = 0, y = 0, z = 0;                                              // extensions: m, in `frame`
+  std::array<float, 4> q{1, 0, 0, 0};
+  std::uint8_t type = 0, position_valid = 0;  // LANDING_TARGET_TYPE: 0 light beacon, 2 vision fiducial
+  template <class F> void fields(F& f) {
+    f(time_usec, angle_x, angle_y, distance, size_x, size_y, target_num, frame, x, y, z, q, type, position_valid);
+  }
+};
+
 struct GlobalPositionInt {
   static constexpr std::uint32_t kId = 33;
   std::uint32_t time_boot_ms = 0;
