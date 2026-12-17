@@ -279,6 +279,7 @@ struct SwarmWorld::Impl {
     intruder_tracks.resize(un);
     out_of_well_clear.assign(un, 0);
     last_ended.assign(un, -1);
+    recalled.assign(un, 0);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
     impact_at.assign(un, std::numeric_limits<double>::infinity());
     shot_down.assign(un, 0);
@@ -874,6 +875,17 @@ struct SwarmWorld::Impl {
     }
     t = static_cast<double>(k) * dt;
     ++k;
+    // A recall is a flight command, not a failure. Continue flying, reporting
+    // and broadcasting released claims so peers can take the unfinished work.
+    for (const auto& [id, at] : s.agent_returns) {
+      const auto i = static_cast<std::size_t>(id);
+      if (at > t || recalled[i] || !running(i)) continue;
+      recalled[i] = 1;
+      agents[i]->mission().commandReturn();
+      cbba[i].releaseAll();
+      plan[i].clear();
+      events.push_back({t, id, "recall", "released unfinished lanes and requested return to base"});
+    }
     bool any = false;
     for (std::size_t i = 0; i < un; ++i) {
       if (running(i) && t >= fail_at[i]) {
@@ -1019,6 +1031,7 @@ struct SwarmWorld::Impl {
       const Mission& m = agents[i]->mission();
       cbba[i].setInProgress(current, current >= 0 ? Vec2(m.waypoints()[m.nextWaypoint()].head<2>()) : Vec2::Zero());
       // A relay gives its lanes up while it holds (released when it set out) and bids again once it stands down.
+      if (recalled[i]) continue;
       if (relay_for[i] < 0) cbba[i].buildBundle(position(i), t);
       if (relay_for[i] < 0 && planLanes(i) != desiredOrder(i)) replan(i);
       if (cbba[i].allDone()) agents[i]->mission().closeSurvey();
@@ -1064,6 +1077,7 @@ struct SwarmWorld::Impl {
   std::vector<double> heard;
   std::vector<char> forgotten;
   std::vector<std::vector<PlanItem>> plan;
+  std::vector<char> recalled;
   std::vector<int> done_by;
   std::vector<double> done_at;
   int duplicates = 0;

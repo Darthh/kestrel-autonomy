@@ -36,6 +36,7 @@ const returns = {
   safety_blocked: ["Returning: held by the safety monitor", () => "The runtime-assurance monitor kept braking the commanded motion, so the survey could not progress."],
   battery_low: ["Returning: energy reserve", (l) => "Remaining energy only just covers the flight home plus the " + fixed(l.battery_reserve) + " % reserve."],
   learned: ["Returning: learned policy", () => "The learned contingency policy scored a return above continuing."],
+  operator: ["Returning by command", () => "Decision Center requested a return. Peers can claim unfinished lanes."],
   external: ["Returning: requested", () => "An outside caller asked the aircraft to return."],
 };
 export function explain([t, id, kind, detail], state) {
@@ -162,7 +163,7 @@ export class Recorder {
     }
     state.lanes.forEach(([owner, done], j) => {
       const old = prev?.lanes[j]?.[0] ?? -1;
-      if (old >= 0 && done < 0 && !reports[old].alive) this.pending.set(j, old);
+      if (old >= 0 && done < 0 && (!reports[old].alive || this.recalls?.has(old))) this.pending.set(j, old);
       if (this.pending.has(j) && owner >= 0 && owner !== this.pending.get(j)) {
         fresh.push([
           t,
@@ -194,22 +195,24 @@ export class Recorder {
     return lo;
   }
   action(frame, kind, args) {
+    if (kind === "recall") (this.recalls ??= new Set()).add(args[0]);
     const f = this.frames[frame];
     const name = {
       wind: "Wind change",
+      recall: "Return approved",
       fail: "Aircraft failure",
       zone: "Map zone",
       outage: "Sensor or link interruption",
     }[kind];
-    const why = kind === "fail" ? callsign(args[0]) : args.join(" / ").replaceAll("_", " ");
+    const why = ["fail", "recall"].includes(kind) ? callsign(args[0]) : args.join(" / ").replaceAll("_", " ");
     this.events.push({
       frame,
       t: f.t,
       id: -1,
       level: "Advisory",
-      kind: "instructor",
+      kind: kind === "recall" ? "decision" : "instructor",
       title: name,
-      who: "Instructor",
+      who: kind === "recall" ? "Decision Center" : "Instructor",
       why,
       key: [frame, kind, ...args].join("/"),
     });
@@ -351,7 +354,8 @@ export function summary(rec, k = rec.frames.length - 1) {
     finished: f.finished,
     surveyed: events.filter((e) => e.kind === "lane_done").at(-1)?.t ?? null,
     reassignments: events.filter((e) => e.kind === "handoff").length,
-    completed: agents.filter((a) => a.status === "completed").length,
+    // An early return that landed at base also counts toward aircraft recovery.
+    completed: agents.filter((a) => a.status === "completed" || a.status.startsWith("rth:")).length,
   };
   summaries.set(rec, { k, eventCount: f.eventCount, totals, value });
   return value;
@@ -365,6 +369,7 @@ export class Engine {
     this.read = (k) => module.UTF8ToString(module.ccall("kl_" + k, "number", [], []));
     this.ops = {
       zone: module.cwrap("kl_zone", "number", ["string", "number", "number", "number"]),
+      recall: module.cwrap("kl_recall", "number", ["number"]),
       fail: module.cwrap("kl_fail", "number", ["number"]),
       outage: module.cwrap("kl_outage", "number", ["string", "number"]),
       wind: module.cwrap("kl_wind", "number", ["number", "number"]),

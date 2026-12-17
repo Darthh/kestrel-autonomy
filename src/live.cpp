@@ -128,6 +128,14 @@ void LiveSession::endZone(const std::string& key, int index) {
   throw std::runtime_error("no such zone");
 }
 
+void LiveSession::recallAgent(int agent) {
+  if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
+  const AgentSim& a = world_->agent(agent);
+  if (!world_->alive(agent) || a.done() || !a.status().link || !a.mission().airborne())
+    throw std::runtime_error("recall requires a connected airborne aircraft");
+  push("agent_returns", std::to_string(agent) + "@" + num(stamp()));
+}
+
 void LiveSession::failAgent(int agent) {
   if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
   push("agent_failures", std::to_string(agent) + "@" + num(stamp()));
@@ -233,6 +241,8 @@ std::string LiveSession::state() const {
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
       << num(P(0, 1), 3) << "," << num(P(1, 1), 3) << "],\"err\":" << num((x.p - e.p).head<2>().norm(), 2)
       << ",\"sigma\":" << num(Mission::horizontalSigma(P.block<3, 3>(0, 0)), 2) << ",\"battery\":" << num(a.battery(), 1)
+      << ",\"returnMargin\":" << num(20 * m.contingencyFeatures()[1], 2)
+      << ",\"finishMargin\":" << num(20 * m.contingencyFeatures()[5], 2)
       << ",\"behavior\":" << jsonString(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
       << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
       << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)

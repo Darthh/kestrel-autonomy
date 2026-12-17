@@ -189,6 +189,7 @@ struct Scenario {
   // Multi-vehicle search (kestrel_swarm)
   int agents = 1;
   std::vector<std::string> airframes;  // optional per-pad overrides in a simulated survey
+  std::vector<std::pair<int, double>> agent_returns;  // agent@t requests a normal return through the mission tree
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m

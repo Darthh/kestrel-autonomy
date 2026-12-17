@@ -372,7 +372,7 @@ export function replaySpec(data) {
     const [frame, kind, ...args] = row;
     const [value, n, e, r] = args;
     const ok =
-      (kind === "fail" && args.length === 1 && inside(value, 0, plan.count - 1)) ||
+      (["fail", "recall"].includes(kind) && args.length === 1 && inside(value, 0, plan.count - 1)) ||
       (kind === "wind" && args.length === 2 && value === 10 && n === 235) ||
       (kind === "outage" && args.length === 2 && ["gps_outages", "link_losses"].includes(value) && n === 30) ||
       (kind === "zone" &&
