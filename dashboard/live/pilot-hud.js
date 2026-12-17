@@ -1,9 +1,21 @@
-import { WIDTH, HALF, DEG, clamp } from "./pilot-model.mjs";
+import {
+  WIDTH,
+  HALF,
+  DEG,
+  clamp,
+  pad,
+  starts,
+  drones,
+  guidance,
+  places,
+  nearbyTown,
+} from "./pilot-model.mjs";
 import { distance, clock } from "./geography.mjs";
 
 const $ = (id) => document.getElementById(id);
 const mint = "#a4ffce";
 const white = "#fff";
+const gold = "#ffcd59";
 const signed = (x, digits = 0) => {
   const value = Number(x.toFixed(digits));
   return (value > 0 ? "+" : "") + value.toFixed(digits);
@@ -15,7 +27,7 @@ const label = (id, value) => {
   if (el.textContent !== value) el.textContent = value;
 };
 
-function instruments(f, pitch, roll, focal) {
+function instruments(f, pitch, roll, { focal, axes }) {
   const canvas = $("osd"),
     ctx = canvas.getContext("2d");
   const w = canvas.clientWidth,
@@ -51,6 +63,113 @@ function instruments(f, pitch, roll, focal) {
   // Horizontal heading tape in grid degrees, wrapped continuously at north.
   const heading = bearing(f.yaw);
   const top = h < 475 ? 22 : 37 * scale;
+  const speed = Math.round(f.v * 3.6) + " km/h";
+  const climb = signed(Math.abs(f.vz) < 0.05 ? 0 : f.vz, 1) + " m/s";
+  const left = small ? 48 : Math.max(86, w * 0.085);
+  const hdg = String(Math.round(heading) % 360).padStart(3, "0") + "°";
+  if (f.mission && !f.outcome) {
+    const goal = guidance(f);
+    if (!goal.over) {
+      // Project the physical pad through the same camera basis as the terrain,
+      // including any bank and gimbal tilt. Clamp guidance to the visible frame.
+      const relative = [pad.x - f.x, pad.y - f.y, f.terrain.ground(pad.x, pad.y) - f.z];
+      const dot = (i) => axes[i] * relative[0] + axes[i + 1] * relative[1] + axes[i + 2] * relative[2];
+      const z = dot(6);
+      const dx = z > 0 ? (focal * dot(0)) / z : Math.sign(goal.turn || 1) * w;
+      const dy = z > 0 ? (-focal * dot(3)) / z : 0;
+      const k = Math.max(1, Math.abs(dx) / (w * 0.32), Math.abs(dy) / (h * 0.28));
+      const a = k > 1 ? Math.atan2(dy, dx) - Math.PI / 2 : 0;
+      ctx.save();
+      ctx.translate(cx + dx / k, cy + dy / k);
+      ctx.rotate(a);
+      ctx.scale(scale, scale);
+      ctx.shadowBlur = 4;
+      if (k === 1) {
+        const gap = Math.hypot(dx, dy) < 55 * scale ? 56 : 18;
+        if (cy + dy - gap * scale < (h < 475 ? 83 : 130)) {
+          ctx.rotate(Math.PI);
+          ctx.translate(0, -22);
+        } else {
+          line(0, -gap + 4, 0, -5, "#ffdc95c0");
+          ctx.translate(0, -gap);
+        }
+      }
+      for (const y of [-10, 0]) {
+        for (const s of [-1, 1]) {
+          line(12 * s, y - 7, 0, y, "#33200f", 6);
+          line(12 * s, y - 7, 0, y, gold, 3.5);
+        }
+      }
+      ctx.restore();
+    }
+  }
+  if (f.drone === drones.swift) {
+    // Compact white FPV OSD. The dotted horizon moves with the airframe.
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(roll);
+    ctx.shadowBlur = 2;
+    for (let i = -5; i <= 5; i++) {
+      const y = Math.tan(pitch) * focal;
+      if (!i || Math.abs(y) > cy * 0.6) continue;
+      const x = i * Math.min(w * 0.056, 54);
+      line(x - 4, y, x + 4, y, "#0a0b0c", 6);
+      line(x - 3, y, x + 3, y, white, 2.8);
+    }
+    ctx.restore();
+    for (const s of [-1, 1]) {
+      line(cx + s * 14, cy, cx + s * 32, cy, white, 2);
+      line(cx + s * 8, cy, cx, cy - 8, white, 2);
+      line(cx + s * 8, cy, cx, cy + 8, white, 2);
+    }
+    text(cx, top, hdg, 18 * scale);
+    text(left, cy, speed, 19 * scale);
+    text(left, cy + 23, f.v.toFixed(1) + " m/s", 13 * scale);
+    if (f.aboveRoof) text(w - left, cy - 23, "ROOF", 13 * scale);
+    text(w - left, cy, f.agl.toFixed(1) + " m", 19 * scale);
+    text(w - left, cy + 23, climb, 13 * scale);
+    if (!small) text(cx, cy + 42, "P " + signed(f.pitch / DEG) + "°   R " + signed(f.roll / DEG) + "°", 13);
+    return;
+  }
+  if (f.drone === drones.atlas) {
+    // Stabilised survey camera with thirds, a framing guide and a level indicator.
+    const amber = "#ffe28b";
+    for (const s of [-1, 1]) {
+      if (!small) {
+        line(cx + (s * w) / 6, 0.2 * h, cx + (s * w) / 6, 0.78 * h, "#ffffff52", 1);
+        line(0.2 * w, cy + (s * h) / 6, 0.8 * w, cy + (s * h) / 6, "#ffffff52", 1);
+      }
+      for (const t of [-1, 1]) {
+        const x = cx + s * Math.min(91, w * 0.16),
+          y = cy + t * Math.min(60, h * 0.12);
+        line(x - s * 17, y, x, y, amber, 2);
+        line(x, y, x, y - t * 15, amber, 2);
+      }
+      line(cx + s * 12, cy, cx + s * 25, cy, amber, 1.5);
+      line(cx, cy + s * 12, cx, cy + s * 25, amber, 1.5);
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, 2 * Math.PI);
+    ctx.strokeStyle = amber;
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(cx, top);
+    ctx.rotate(roll);
+    for (let j = -6; j <= 6; j++) {
+      if (Math.abs(j) < 2 || tiny) continue;
+      line(j * 14, -2, j * 14, j % 3 ? 4 : 9, amber);
+    }
+    ctx.restore();
+    text(cx, top, hdg, 17 * scale, amber);
+    for (const s of [-1, 1]) {
+      const x = s < 0 ? left : w - left;
+      text(x, cy - 24, s < 0 ? "GROUND" : f.aboveRoof ? "ROOF" : "AGL", 12 * scale, amber);
+      text(x, cy, s < 0 ? f.v.toFixed(1) + " m/s" : f.agl.toFixed(1) + " m", 17 * scale);
+      text(x, cy + 21, s < 0 ? speed : climb, 13 * scale);
+    }
+    if (!small) text(cx, cy + 81, "CAM " + signed(pitch / DEG) + "°", 12, amber);
+    return;
+  }
   const range = tiny ? 0 : small ? 15 : 31;
   const px = tiny ? 0 : Math.min(w * 0.006, 7.8) * scale;
   ctx.save();
@@ -69,7 +188,7 @@ function instruments(f, pitch, roll, focal) {
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#09151599";
   ctx.fillRect(-30, -14, 60, 28);
-  text(0, 0, String(Math.round(heading) % 360).padStart(3, "0") + "°", 17);
+  text(0, 0, hdg, 17);
   line(-6, 18, 0, 23, mint, 2);
   line(0, 23, 6, 18, mint, 2);
   ctx.restore();
@@ -134,20 +253,30 @@ function instruments(f, pitch, roll, focal) {
     text(0, 51, extra, 13);
     ctx.restore();
   }
-  tape(-1, f.v, 1, "SPEED", "m/s", Math.round(f.v * 3.6) + " km/h");
-  tape(1, f.agl, f.agl > 95 ? 5 : 1, "ALT AGL", "m", signed(Math.abs(f.vz) < 0.05 ? 0 : f.vz, 1) + " m/s");
+  tape(-1, f.v, 1, "SPEED", "m/s", speed);
+  tape(1, f.agl, f.agl > 95 ? 5 : 1, f.aboveRoof ? "ROOF" : "ALT AGL", "m", climb);
 }
 
-export function drawMap(canvas, f, pin = null) {
+export function drawMap(canvas, f, pin = null, brief = false) {
   const c = canvas.getContext("2d"),
     w = canvas.width,
     h = canvas.height;
   const full = !!pin,
-    size = full ? WIDTH : 1600;
+    origin = starts[0];
+  const goal = guidance(f);
+  const size = full
+    ? WIDTH
+    : brief
+      ? 6150
+      : f.mission
+        ? clamp(goal.range * 4, 105, 1600)
+        : nearbyTown(f.x, f.y)
+          ? 500
+          : 1600;
   const scale = w / size,
     photo = f.terrain.photo;
-  const x = (e) => w / 2 + (e - (full ? 0 : f.x)) * scale;
-  const y = (n) => h / 2 - (n - (full ? 0 : f.y)) * scale;
+  const x = (e) => w / 2 + (e - (full ? 0 : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
+  const y = (n) => h / 2 - (n - (full ? 0 : brief ? (pad.y + origin.y) / 2 : f.y)) * scale;
   c.fillStyle = "#151619";
   c.fillRect(0, 0, w, h);
   c.save();
@@ -188,11 +317,88 @@ export function drawMap(canvas, f, pin = null) {
   c.strokeStyle = white;
   c.lineWidth = 4;
   c.beginPath();
-  const span = full ? 5000 : 250;
+  const span = full ? 5000 : brief ? 250 : size < 300 ? 20 : size < 900 ? 50 : 250;
   c.moveTo(19, h - 24);
   c.lineTo(19 + span * scale, h - 24);
   c.stroke();
   c.fillText(distance(span), 23 + (span * scale) / 2, h - 51);
+  const labels = [];
+  if (full) {
+    c.font = mono(21);
+    // Labels can move around the settlement point. Keep the dot fixed on the
+    // projected coordinates and make both the name and marker selectable.
+    for (const town of places) {
+      const tx = x(town.x),
+        ty = y(town.y);
+      const width = c.measureText(town.name).width + 14;
+      const options = [];
+      for (const dy of [0, -34, 34, -68, 68])
+        for (const sign of [1, -1]) {
+          const l = tx + (sign > 0 ? 14 : -14 - width),
+            b = ty + dy - 16;
+          if (l < 0 || l + width > w || b < 0 || b + 32 > h) continue;
+          const overlap = labels.some(
+            (r) => r.x < l + width + 1 && r.x + r.width > l - 1 && r.y < b + 32 && r.y + r.height > b
+          );
+          const hides = places.some(
+            (t) => t !== town && x(t) > l - 12 && x(t) < l + width + 12 && Math.abs(y(t) - b - 16) < 28
+          );
+          options.push({ l, b, sign, penalty: Math.abs(dy) + 1000 * Number(overlap) + 500 * Number(hides) });
+        }
+      const { l, b, sign } = options.sort((a, b) => a.penalty - b.penalty)[0];
+      const ink = town.id === origin.id || town.id === pad.id ? mint : gold;
+      c.strokeStyle = ink;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(tx, ty);
+      c.lineTo(tx + sign * 16, b + 16);
+      c.stroke();
+      labels.push(
+        { town, x: l, y: b, width, height: 32 },
+        { town, x: tx - 14, y: ty - 14, width: 28, height: 28 }
+      );
+      c.fillStyle = "#0b100ee6";
+      c.fillRect(l, b, width, 32);
+      c.fillStyle = ink;
+      c.fillRect(tx - 8, ty - 8, 16, 16);
+      c.fillStyle = white;
+      c.textAlign = "left";
+      c.fillText(town.name, l + 7, b + 16);
+    }
+    c.textAlign = "center";
+  }
+  if (brief || (f.mission && !full)) {
+    if (!full) {
+      c.save();
+      c.strokeStyle = gold;
+      c.setLineDash([12, 9]);
+      c.beginPath();
+      c.moveTo(x(brief ? origin.x : f.x), y(brief ? origin.y : f.y));
+      c.lineTo(x(pad.x), y(pad.y));
+      c.stroke();
+      c.restore();
+    }
+    c.strokeStyle = goal.over && !brief ? mint : gold;
+    c.fillStyle = "#ffd4624d";
+    c.beginPath();
+    c.arc(x(pad.x), y(pad.y), Math.max(full ? 10 : 16, pad.radius * scale), 0, 2 * Math.PI);
+    c.fill();
+    c.stroke();
+    if (brief) {
+      c.fillStyle = white;
+      c.font = mono(29);
+      c.textAlign = "left";
+      c.fillText(pad.name, x(pad.x) + 30, y(pad.y));
+      c.textAlign = "right";
+      c.fillText(origin.name, x(origin.x) - 32, y(origin.y));
+      c.fillStyle = mint;
+      c.beginPath();
+      c.arc(x(origin.x), y(origin.y), 15, 0, 2 * Math.PI);
+      c.fill();
+      c.restore();
+      return;
+    }
+  }
   c.strokeStyle = mint;
   c.beginPath();
   for (const [e, n] of f.path) c.lineTo(x(e), y(n));
@@ -224,12 +430,13 @@ export function drawMap(canvas, f, pin = null) {
   c.restore();
   if (pin) mark(pin, "#ff8459", "+");
   c.restore();
+  return labels;
 }
 
 let previous = -1;
-export function drawHud(f, pitch, roll, focus, input, force) {
+export function drawHud(f, pitch, roll, projection, input, force) {
   if ($("display").hidden) return;
-  instruments(f, pitch, roll, focus);
+  instruments(f, pitch, roll, projection);
   for (const [id, x, y] of [
     ["leftStick", input.turn, input.lift],
     ["rightStick", input.right, input.forward],
@@ -241,6 +448,26 @@ export function drawHud(f, pitch, roll, focus, input, force) {
   }
   if (!force && f.time >= previous && f.time - previous < 0.09) return;
   previous = f.time;
+  const place = places.find((p) => Math.hypot(p.x - f.x, p.y - f.y) < 450);
+  label("locality", (place?.name ?? "Kharkiv Oblast") + ", Ukraine");
+  $("direction").hidden = !f.mission || !!f.outcome;
+  if (f.mission) {
+    const goal = guidance(f);
+    const safe = goal.over && f.v < 2 && f.mode === "normal";
+    $("direction").classList.toggle("ready", safe);
+    const instruction = goal.over
+      ? f.v >= 2
+        ? "Brake over pad"
+        : f.mode !== "normal"
+          ? "Switch to Normal"
+          : "Descend gently"
+      : goal.range < 65 && f.v > 6
+        ? "Slow down"
+        : "Land at " + pad.name;
+    label("objective", instruction);
+    label("range", goal.range < 30 ? goal.range.toFixed(1) + " m" : distance(goal.range));
+    $("toward").style.transform = "rotate(" + (goal.over ? Math.PI : goal.turn) + "rad)";
+  }
   if ($("mini").offsetWidth) drawMap($("inset"), f);
   label("clock", clock(f.time));
   label("home", distance(f.home));
@@ -256,7 +483,7 @@ export function drawHud(f, pitch, roll, focus, input, force) {
     "readings",
     "Ground speed " +
       f.v.toFixed(1) +
-      " m/s. Height above ground " +
+      (f.aboveRoof ? " m/s. Height above roof " : " m/s. Height above ground ") +
       f.agl.toFixed(1) +
       " m. Heading " +
       Math.round(bearing(f.yaw)) +

@@ -6,7 +6,9 @@ Kestrel runs a seeded civilian research simulation in your browser. The aircraft
 
 ## Fly a quadcopter
 
-Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. The simulator starts in a hover 38 m above a farm track. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over Nova Serpukhivka. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+
+Follow the gold arrows to Vilne, 1.99 km away. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
 
 | Action | Keys |
 | --- | --- |
@@ -16,14 +18,25 @@ Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-sim
 | Tilt the camera down or up | [ / ] |
 | Fly or pause, restart | P, R |
 | Map, fullscreen, toggle the flight display | M, F, H |
+| Mission briefing or free flight | G |
 
 Movement keys start the flight. With a standard gamepad, select **Fly**. The left stick controls lift and yaw, the right controls pitch and roll. The on-screen sticks work the same way.
 
-**Normal** and **Sport** command ground speeds up to 15 and 30 m/s respectively. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. To practise landing, stop over open ground and descend in Normal. **FPV** uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
+Changing the **Drone** restarts the flight with a fresh pack. Each profile has its own mass, motor response, battery draw, camera and instrument layout.
 
-**ALT AGL** reports clearance over the terrain mesh, **Home** shows horizontal distance to launch and **Trip** integrates the full three-dimensional path. **M** opens a 50 × 50 km map of eastern Ukraine with 5 km grid squares. Pick a new site and height, then choose **Start here** for a fresh flight and battery. The simulation ends at the map edge, on battery depletion or on contact. The whole map is accessible from the launch selector. A single battery cannot cover its width.
+| Practice drone | Display | Normal | Sport |
+| --- | --- | --- | --- |
+| Scout | Green horizon and moving scales | 15 m/s | 30 m/s |
+| Swift FPV | Wide view and white dotted horizon | 18 m/s | 34 m/s |
+| Atlas | Stabilised survey view and amber framing guides | 10 m/s | 20 m/s |
 
-The practice quad uses Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframe, controls, wind and battery are illustrative. No physical drone was used for calibration. [Map sources and limits](../dashboard/live/assets/plains/README.md)
+**Normal** and **Sport** command ground speed. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. **FPV** is a separate control mode available on all three drones. It uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
+
+**ALT AGL** reports clearance over the terrain mesh. Over a flat building the display switches to **ROOF** and measures clearance above that surface. **Home** shows horizontal distance to launch and **Trip** integrates the three-dimensional path.
+
+**M** opens the 50 × 50 km map of eastern Ukraine with 5 km grid squares. Select a name to see its Ukrainian spelling. Gold markers give you a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Look for four painted corners. Pitched roofs, walls, gates and trees are obstacles. A new start opens free flight with a fresh battery. A single battery cannot cover the width of the map.
+
+The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries are illustrative. No physical drone was used for calibration. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 
 ## Start at Mission Bay
 

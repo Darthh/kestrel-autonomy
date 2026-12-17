@@ -36,7 +36,7 @@ KestrelLive().then(async (M) => {
   state = JSON.parse(text("kl_state"));
   assert.ok(Math.abs(state.t - 30) < 0.01 && state.agents[0].alive === 1, "rewound before the failure");
   // Drive the actual browser controller against the compiled quad, with a flat test field.
-  const { Flight, DT, HALF } = await import("../dashboard/live/pilot-model.mjs");
+  const { Flight, DT, HALF, drones, Plains, towns, guidance } = await import("../dashboard/live/pilot-model.mjs");
   const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
   const startPoint = { x: 0, y: 0, yaw: 0 };
   const f = new Flight(M, terrain, startPoint, 38);
@@ -79,6 +79,44 @@ KestrelLive().then(async (M) => {
   fly(3, { forward: 1 });
   assert.strictEqual(f.outcome, "Map boundary");
   assert.strictEqual(f.y, HALF);
+  // Fly the actual practice terrain with every profile. Release the sticks on
+  // approach and descend manually. No position snapping or auto-landing.
+  const read = (name, Type) => {
+    const file = path.resolve(__dirname, "../dashboard/live/assets/plains", name + ".bin");
+    const bytes = require("zlib").gunzipSync(fs.readFileSync(file));
+    return new Type(bytes.buffer, bytes.byteOffset, bytes.length / Type.BYTES_PER_ELEMENT);
+  };
+  const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array));
+  const practice = new Flight(M, plains);
+  const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
+  const remaining = [];
+  for (const drone of Object.values(drones)) {
+    practice.drone = drone;
+    practice.mission = true;
+    practice.reset();
+    const speed = drone.normal.speed;
+    for (let i = 0; i < 10 / DT; i++) drive(1);
+    assert.ok(Math.abs(practice.v - speed) < .1, drone.name + " cruise");
+    remaining.push(practice.battery);
+    for (let i = 0; i < 220 / DT && !practice.outcome && guidance(practice).range > .09 * speed ** 2; i++) drive(1);
+    for (let i = 0; i < 6 / DT; i++) drive();
+    for (let i = 0; i < 22 / DT && !practice.outcome; i++) drive(0, -1);
+    assert.ok(guidance(practice).complete, drone.name + " lands inside the ring");
+  }
+  assert.ok(remaining[1] < remaining[0] && remaining[0] < remaining[2], "airframes draw different power");
+  practice.mission = false;
+  practice.drone = drones.scout;
+  practice.reset(towns[0], 10);
+  for (let i = 0; i < 12 / DT; i++) drive(0, -1);
+  assert.strictEqual(practice.outcome, "Landed");
+  assert.ok(practice.aboveRoof && practice.agl === 0 && practice.z > plains.ground(practice.x, practice.y) + 5);
+  practice.takeoff();
+  for (let i = 0; i < 2 / DT; i++) drive(0, 1);
+  assert.ok(practice.agl > 6 && practice.aboveRoof && !practice.outcome);
+  practice.reset(towns[0], 10);
+  practice.mode = "sport";
+  for (let i = 0; i < 4 / DT; i++) drive(0, -1);
+  assert.strictEqual(practice.outcome, "Hard landing");
   assert.strictEqual(JSON.parse(text("kl_state")).t, state.t, "practice leaves the mission clock alone");
   console.log(`live session smoke test passed (${speed.toFixed(0)}x real time)`);
 });

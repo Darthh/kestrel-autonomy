@@ -2,13 +2,81 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
-import { CELLS, HALF, STEP, WIDTH, Plains, starts, cameraPose } from "../../dashboard/live/pilot-model.mjs";
+import {
+  CELLS,
+  HALF,
+  STEP,
+  WIDTH,
+  Plains,
+  starts,
+  cameraPose,
+  drones,
+  guidance,
+  pad,
+  towns,
+  places,
+  sites,
+  roofHalf,
+} from "../../dashboard/live/pilot-model.mjs";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name) => readFileSync(new URL(name, live));
 const read = (name) => gunzipSync(file("assets/plains/" + name + ".bin"));
 const bytes = read("surface");
 const map = new Plains(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), read("cover"));
+
+test("The three airframes have independent limits, camera damping and field of view", () => {
+  const profiles = Object.values(drones);
+  for (const key of ["id", "lens", "tone"]) assert.equal(new Set(profiles.map((p) => p[key])).size, 3);
+  const poses = profiles.map((drone) =>
+    cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0)
+  );
+  assert.ok(poses[1].roll > poses[0].roll && poses[0].roll > poses[2].roll);
+  for (const drone of profiles) assert.ok(drone.normal.speed < drone.sport.speed);
+});
+
+test("Mission guidance follows the short turn and scores only a safe touchdown in the circle", () => {
+  const launch = guidance({ ...starts[0], yaw: (starts[0].yaw * Math.PI) / 180 });
+  assert.ok(Math.abs(launch.range - 1990.56) < 0.1 && Math.abs(launch.turn) < 0.001);
+  for (const sign of [1, -1]) {
+    const angle = guidance({ x: pad.x - sign * 1, y: pad.y - 100, yaw: sign * (Math.PI * 2 - 0.01) }).turn;
+    assert.ok(Math.sign(angle) === sign && Math.abs(angle) < 0.03);
+  }
+  const atEdge = { x: pad.x + pad.radius, y: pad.y, yaw: 0, outcome: "Landed" };
+  assert.ok(guidance(atEdge).complete);
+  assert.ok(!guidance({ ...atEdge, x: atEdge.x + 0.1 }).complete);
+  assert.ok(!guidance({ ...atEdge, outcome: "Hard landing" }).complete);
+  assert.ok(!guidance({ ...atEdge, aboveRoof: true }).complete);
+  for (let i = -12; i <= 12; i++)
+    for (let j = -12; j <= 12; j++) {
+      const x = pad.x + i,
+        y = pad.y + j;
+      assert.equal(map.collision(x, y, map.ground(x, y) + 0.2), "");
+    }
+});
+
+test("Every labelled settlement has one selectable start within one scenery cell diagonal", () => {
+  assert.equal(new Set(places.map((p) => p.id)).size, 24);
+  for (const place of places) {
+    assert.match(place.uk, /[А-ЯІЄ]/u);
+    const matches = sites.filter((s) => s.id === place.id);
+    assert.equal(matches.length, 1);
+    assert.ok(Math.hypot(matches[0].x - place.x, matches[0].y - place.y) < 15);
+    assert.ok(Math.max(Math.abs(place.x), Math.abs(place.y)) < HALF);
+  }
+});
+
+test("All gold town markers have a flat surface, clear approaches, and solid walls", () => {
+  assert.equal(towns.length, 22);
+  for (const { x, y, name } of towns) {
+    const z = map.roof(x, y);
+    assert.ok(z > map.ground(x, y) + 5, name);
+    assert.equal(map.roof(x + roofHalf[0] - 0.01, y + roofHalf[1] - 0.01), z);
+    assert.equal(map.roof(x + roofHalf[0] + 0.01, y), null);
+    assert.equal(map.collision(x, y, z + 0.2), "", name);
+    assert.equal(map.collision(x + roofHalf[0] - 0.2, y, z - 0.2), "Building contact", name);
+  }
+});
 
 test("A tilted FPV mount turns with a banked quad", () => {
   const body = { mode: "fpv", yaw: 0, pitch: 0, roll: 0 };

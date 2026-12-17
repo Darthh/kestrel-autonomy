@@ -78,21 +78,41 @@ EMSCRIPTEN_KEEPALIVE int kl_outage(const char* key, double seconds) { return gua
 EMSCRIPTEN_KEEPALIVE int kl_wind(double speed, double from_deg) { return guarded([&] { session->setWind(speed, from_deg); }); }
 EMSCRIPTEN_KEEPALIVE int kl_rewind(double target) { return guarded([&] { session->rewind(target); }); }
 
-EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw) {
+EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw, int profile) {
   kestrel::RotorSpec spec;
+  kestrel::BatterySpec battery;
+  // Illustrative quads. Profile indices are shared with pilot-model.mjs.
   spec.mass = 0.72;
   spec.arm = 0.145;
   spec.rotor_radius = 0.075;
   spec.inertia = {0.0045, 0.0045, 0.008};
   spec.motor_tau = 0.024;
   spec.thrust_to_weight = 3.5;
+  battery.drain_hover = 0.138889;
+  battery.drain_speed2 = 0.00005144;
+  if (profile == 1) {  // Swift, light racing quad
+    spec.mass = 0.42;
+    spec.arm = 0.112;
+    spec.rotor_radius = 0.063;
+    spec.inertia = {0.0016, 0.0016, 0.003};
+    spec.motor_tau = 0.016;
+    spec.thrust_to_weight = 4.5;
+    battery.drain_hover = 0.205;
+    battery.drain_speed2 = 0.000063;
+  } else if (profile == 2) {  // Atlas, camera platform
+    spec.mass = 1.32;
+    spec.arm = 0.205;
+    spec.rotor_radius = 0.11;
+    spec.inertia = {0.015, 0.015, 0.027};
+    spec.motor_tau = 0.043;
+    spec.thrust_to_weight = 2.65;
+    battery.drain_hover = 0.062;
+    battery.drain_speed2 = 0.000035;
+  }
   quad = std::make_unique<kestrel::Rotorcraft>(spec);
   quad->settle(yaw);
   // Initialise an airborne start at steady hover without charging the flight clock.
   for (int i = 0; i < 60; ++i) quad->step(-kestrel::gravityNed(), yaw, 1, 1, 1.0 / 120);
-  kestrel::BatterySpec battery;
-  battery.drain_hover = 0.138889;  // FPV profile in aircraft.json
-  battery.drain_speed2 = 0.00005144;
   pack = kestrel::Battery(battery);
 }
 

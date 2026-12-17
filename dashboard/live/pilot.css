@@ -19,6 +19,18 @@ kbd{font:500 11px var(--mono);border:1px solid #ffffff66;min-width:21px;height:2
 #screen:fullscreen{height:100dvh}
 #landscape,#osd,#shade,#display{position:absolute;inset:0;width:100%;height:100%}
 #landscape{filter:saturate(.88) contrast(1.06)}
+#screen[data-drone=swift] #landscape{filter:saturate(.78) contrast(1.12) brightness(1.06)}
+#screen[data-drone=swift] #shade:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 2px,#0708120a 2px 3px)}
+#screen[data-drone=atlas] #landscape{filter:saturate(.95) contrast(1.05) sepia(.08)}
+#cameraName{font-size:12px;text-transform:uppercase;letter-spacing:.09em;margin-top:8px;color:#b6ffda}
+[data-drone=swift] #cameraName{color:#fff;letter-spacing:.2em}
+[data-drone=atlas] #cameraName{color:#ffe28b}
+#direction{position:absolute;top:clamp(61px,9vh,98px);left:50%;transform:translateX(-50%);color:#ffdc88;background:#15140ee0;border:1px solid #ffda7b63;min-height:32px;padding:7px 10px;pointer-events:auto;white-space:nowrap}
+#direction strong{font-weight:500;color:white;border-left:1px solid #fff5;padding-left:10px}
+#direction.ready{color:#a4ffce;border-color:#a4ffce8c}
+#direction:hover{background:#171718;border-color:currentColor}
+#toward{width:16px;height:16px}
+#screen:has(#direction:not([hidden])) #warning{top:clamp(115px,19%,156px)}
 #shade{pointer-events:none;background:linear-gradient(#07101a87,transparent 24%,transparent 69%,#05090e88),radial-gradient(ellipse at center,transparent 49%,#17150e24 104%)}
 #display{font:500 15px/1.2 var(--mono);text-shadow:0 1px 3px #0009;pointer-events:none}
 .top{position:absolute;top:clamp(18px,4vh,46px)}
@@ -65,6 +77,16 @@ kbd{font:500 11px var(--mono);border:1px solid #ffffff66;min-width:21px;height:2
 #load button,#result button{display:inline-flex;margin:16px 4px 0}
 #result p{font:13px var(--mono);white-space:nowrap}
 #result h1{font-size:30px;font-weight:500;margin-top:8px}
+#result{max-width:96vw}
+#result #report{white-space:normal;color:#b2ffdb;line-height:1.45;margin:12px auto 0;max-width:330px}
+#route{display:block;width:100%;border:1px solid var(--edge-hi)}
+.routeStats,.actions{display:flex;gap:12px}
+.routeStats{justify-content:space-between;font:500 16px var(--mono);margin:16px 0}
+.routeStats small{display:block;font-size:11px;color:#b9babe;margin-bottom:4px;letter-spacing:.05em}
+.actions{margin-top:20px;flex-wrap:wrap}
+.actions button{flex:1}
+#mission{color:#ffda88}
+#mission:hover{border-color:#ffda88}
 .toolbar{display:flex;align-items:center;gap:10px;min-height:70px;padding:10px clamp(12px,2vw,38px);background:#0b0b0d;border-top:1px solid #ffffff2a}
 #run{min-width:125px;justify-content:space-between;font-weight:600}
 #run kbd{border-color:#15110d66;background:transparent}
@@ -76,6 +98,7 @@ option{background:#17171a;color:white;font-size:14px}
 #tilt{margin:0;width:100%;height:14px;accent-color:var(--accent)}
 #tiltValue{float:right;color:#fff}
 .spacer{flex:1}
+.settings{display:contents}
 dialog{width:min(540px,94vw);max-height:94dvh;overscroll-behavior:contain;background:#101114;color:#f3f3f4;padding:24px;border:1px solid #ffffff45}
 dialog::backdrop{background:#0008;backdrop-filter:blur(6px)}
 dialog header,dl>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -99,7 +122,7 @@ h3{font:500 18px var(--mono)}
 details{margin-top:16px}
 summary{cursor:pointer;color:#bbb}
 a{color:var(--green)}
-@media(max-width:1050px){
+@media(max-width:1330px){
   .toolbar label{margin-inline-start:5px}
   .toolbar{gap:7px}
   .toolbar button{padding-inline:10px}
@@ -110,15 +133,30 @@ a{color:var(--green)}
   #sticks{gap:9px}
   #cue{gap:12px}
 }
+@media(max-width:1050px){
+  .toolbar select{font-size:12px;padding-right:1px}
+  .toolbar #angle{width:88px}
+  #help span,#mission svg{display:none}
+  .toolbar button{padding-inline:8px}
+  #run{min-width:77px}
+}
 @media(min-width:701px) and (max-width:850px){
   #mini{width:115px}
 }
 @media(max-width:850px){
-  .toolbar #angle{display:none}
+  .toolbar #angle{width:55px}
+  #tiltValue{display:none}
   .toolbar{min-height:58px;padding:7px 10px}
   .toolbar select{font-size:12px}
   #cue{bottom:calc(var(--pad) + 62px)}
-  #help svg{display:none}
+  #cameraName{font-size:10px}
+  #direction{font-size:11px}
+  .toolbar label{margin-inline-start:0}
+  .toolbar{gap:5px}
+  .toolbar small{font-size:9px}
+  .toolbar button{padding-inline:6px}
+  #run svg{display:none}
+  #run{min-width:60px}
 }
 @media(max-width:700px),(pointer:coarse){
   #sticks{left:var(--pad);justify-content:space-between}
@@ -128,13 +166,17 @@ a{color:var(--green)}
   .gauges small{font-size:10px}
 }
 @media(max-width:700px){
-  .toolbar{display:grid;grid-template-columns:auto auto 1fr auto auto auto;gap:8px 6px}
-  .toolbar label,#angle{grid-row:2;margin-inline-start:0}
-  .toolbar label{grid-column:span 2}
-  .toolbar #angle{display:flex;width:100%;grid-column:span 2}
+  .toolbar{display:grid;grid-template-columns:auto auto 1fr auto auto auto auto;gap:8px 5px}
+  .settings{display:grid;grid-row:2;grid-column:1/-1;grid-template-columns:1fr .88fr 1.16fr .85fr;gap:6px}
+  .settings label{min-width:0}
+  .toolbar #angle{width:100%}
+  #cameraName{display:none}
+  #direction{top:75px;font-size:10px}
+  .toolbar select{width:100%;min-width:0}
   .toolbar .spacer{display:none}
   #run{min-width:0;padding:0 9px}
   #mapButton{justify-self:start}
+  #mission{grid-column:3}
   .toolbar button{padding-inline:9px}
   .location,#voltage{font-size:10px}
   .location{max-width:120px;line-height:1.3}
@@ -161,10 +203,24 @@ a{color:var(--green)}
   #bearing{display:none}
   .toolbar button{font-size:11px;gap:5px;padding:0 7px}
   #run svg{display:none}
+  .routeStats small{font-size:9px}
+  .routeStats{font-size:14px}
+  #result{padding:16px}
+  #result p{font-size:11px}
+}
+@media(max-width:370px){
+  .toolbar{gap:8px 4px;padding-inline:6px}
+  .toolbar small{letter-spacing:0}
+  .toolbar button,#run{padding-inline:6px}
+  .toolbar select{font-size:11px}
+  #run svg{display:block}
+  #runLabel{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }
 @media(max-height:490px){
   #screen{--pad:14px}
-  #mini,#cue,.location,#voltage{display:none}
+  #mini,#cue,.location,#voltage,#cameraName{display:none}
+  #direction{top:39px;font-size:10px;padding:3px 8px;min-height:24px}
+  #screen:has(#direction:not([hidden])) #warning{top:11px;left:30%;font-size:10px;padding:4px 7px}
   .stick{width:min(23vh,95px)}
   .gauges{font-size:14px}
   .toolbar{min-height:52px;padding-block:6px}

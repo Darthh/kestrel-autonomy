@@ -7,17 +7,139 @@ export const WIDTH = 50000,
 export const DT = 1 / 120,
   DEG = Math.PI / 180;
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// GeoNames Ukraine, CC BY 4.0. Local east/north in metres from the map centre.
+// These are settlement points, not surveyed footprints. See assets/plains/README.md.
+// Put the first two on the practice route. Keep the remaining selector alphabetical.
+export const places = [
+  [809713, "Nova Serpukhivka", "Нова Серпухівка", 6303, 653],
+  [809701, "Vilne", "Вільне", 6184, -1334],
+  [712926, "Balakliia", "Балаклія", 16779, 20377],
+  [712484, "Biliaivka", "Біляївка", -22574, 408],
+  [710857, "Chepil", "Чепіль", 21595, 5341],
+  [708005, "Hrushuvakha", "Грушуваха", 19658, -17686],
+  [707853, "Husarivka", "Гусарівка", 14655, 9724],
+  [809699, "Ivanivka", "Іванівка", 5716, -6688],
+  [809696, "Kartamysh", "Картамиш", -5944, 1180],
+  [704363, "Krasnopavlivka", "Краснопавлівка", -22466, -13857],
+  [705776, "Kyseli", "Киселі", -12681, 18137],
+  [702748, "Lozovenka", "Лозовенька", 1456, -45],
+  [701473, "Mechebylove", "Мечебилове", 4174, -22576],
+  [701178, "Mykhailivka", "Михайлівка", -10592, 6553],
+  [700524, "Nadezhdivka", "Надеждівка", -4423, -19229],
+  [697828, "Pavlivka Druha", "Павлівка Друга", -2501, -7742],
+  [697273, "Petrivske", "Петрівське", 19613, -11046],
+  [810218, "Piatyhirske", "П’ятигірське", -294, 19198],
+  [696140, "Protopopivka", "Протопопівка", 21185, -3448],
+  [695731, "Rozdollia", "Роздолля", -20769, -6909],
+  [694114, "Shevelivka", "Шевелівка", 9427, 8377],
+  [809601, "Slobidske", "Слобідське", -16448, 9468],
+  [809740, "Slobozhanske", "Слобожанське", -2648, 11524],
+  [689969, "Verbivka", "Вербівка", 15841, 23859],
+].map(([id, name, uk, x, y]) => ({ id, name, uk, x, y }));
+const [origin, destination] = places;
+export const course = Math.atan2(destination.x - origin.x, destination.y - origin.y);
+export const courseLength = Math.hypot(destination.x - origin.x, destination.y - origin.y);
+export const pad = { ...destination, radius: 12, yaw: 0 };
 export const starts = [
-  { name: "Farm track", x: -8700, y: 1170, yaw: 42 },
+  { ...origin, yaw: course / DEG },
   { name: "Open fields", x: -40, y: -170, yaw: 12 },
   { name: "Reservoir", x: -12040, y: -17310, yaw: 8 },
   { name: "Meadow", x: -3400, y: -8480, yaw: 24 },
+  { name: "Farm track", x: -8700, y: 1170, yaw: 42 },
+  pad,
 ];
-export const modes = {
-  normal: { speed: 15, climb: 5, descent: 3, tilt: 29, yaw: 70 },
-  sport: { speed: 30, climb: 9, descent: 6, tilt: 48, yaw: 85 },
-  fpv: { tilt: 45, yaw: 85 },
+export const drones = {
+  scout: {
+    id: 0,
+    name: "Scout",
+    camera: "Horizon",
+    lens: 1,
+    angle: -9,
+    pitch: 0.18,
+    bank: 0.53,
+    tone: 131,
+    normal: { speed: 15, climb: 5, descent: 3, tilt: 29, yaw: 70 },
+    sport: { speed: 30, climb: 9, descent: 6, tilt: 48, yaw: 85 },
+    fpv: { tilt: 45, yaw: 85 },
+  },
+  swift: {
+    id: 1,
+    name: "Swift FPV",
+    camera: "Wide",
+    lens: 0.76,
+    angle: 0,
+    pitch: 0.57,
+    bank: 1,
+    tone: 198,
+    normal: { speed: 18, climb: 6, descent: 3, tilt: 36, yaw: 95 },
+    sport: { speed: 34, climb: 11, descent: 7, tilt: 55, yaw: 130 },
+    fpv: { tilt: 55, yaw: 145 },
+  },
+  atlas: {
+    id: 2,
+    name: "Atlas",
+    camera: "Survey",
+    lens: 1.38,
+    angle: -16,
+    pitch: 0.035,
+    bank: 0.055,
+    tone: 94,
+    normal: { speed: 10, climb: 4, descent: 2.5, tilt: 20, yaw: 45 },
+    sport: { speed: 20, climb: 6, descent: 4, tilt: 34, yaw: 60 },
+    fpv: { tilt: 32, yaw: 60 },
+  },
 };
+
+// Roof practice starts use the nearest even scenery cell. Map labels use
+// unsnapped place coordinates. The route villages have open starts instead.
+export const towns = places.slice(2).map((t) => ({
+  ...t,
+  x: Math.round((t.x - 5) / 20) * 20 + 5,
+  y: Math.round((t.y + 5) / 20) * 20 - 5,
+  yaw: 30,
+  rooftop: true,
+}));
+export const sites = [...starts, ...towns];
+export const flatRoof = 0.89;
+export const roofHalf = [7.3, 5.4];
+export function nearbyTown(x, y, margin = 450) {
+  for (const t of towns) if (Math.abs(x - t.x) < margin && Math.abs(y - t.y) < margin) return t;
+}
+export function guidance(f) {
+  const dx = pad.x - f.x,
+    dy = pad.y - f.y;
+  const range = Math.hypot(dx, dy);
+  const angle = Math.atan2(dx, dy) - f.yaw;
+  return {
+    range,
+    turn: Math.atan2(Math.sin(angle), Math.cos(angle)),
+    over: range <= pad.radius,
+    complete: range <= pad.radius && !f.aboveRoof && f.outcome === "Landed",
+  };
+}
+
+// Keep the centre of the lane and the landing circle unobstructed. Streets run
+// between rows of cottages. The renderer uses this same layout for ground cover.
+export function village(x, y) {
+  const district = nearbyTown(x, y);
+  const town = district || (y > (origin.y + pad.y) / 2 ? starts[0] : pad);
+  const u = x - town.x + (district ? 25 : 0),
+    v = y - town.y + (district ? 25 : 0);
+  if (Math.abs(u) > 420 || Math.abs(v) > 420) return;
+  const side = u * Math.cos(course) - v * Math.sin(course);
+  const d = district ? Math.hypot(u - 25, v - 25) : Math.hypot(u + 88, v + 55);
+  if (d > (district ? 388 : 218)) return;
+  const road = Math.min(Math.abs(u - Math.round(u / 80) * 80), Math.abs(v - Math.round(v / 70) * 70));
+  return {
+    d,
+    road,
+    u,
+    v,
+    side: district ? 100 : side,
+    district,
+    circle: town === pad && Math.hypot(u, v) < 14,
+  };
+}
 
 async function grid(name, ArrayType, size) {
   const response = await fetch("assets/plains/" + name + ".bin");
@@ -74,9 +196,48 @@ export class Plains {
   object(i, j) {
     if (i < 0 || j < 0 || i >= 5000 || j >= 5000) return null;
     const land = this.cover[j * 5000 + i];
-    if (land !== 10 && land !== 30 && land !== 50) return null;
     const hash = seed(i, j),
       r = (hash & 255) / 256;
+    const ex = i * 10 - HALF + 5,
+      ny = HALF - j * 10 - 5;
+    const town = village(ex, ny);
+    if (town?.district && town.d === 0)
+      return { x: ex, y: ny, z: this.ground(ex, ny), house: true, r: 0.94, height: 9.6 };
+    if (town && town.d < (town.district ? 359 : 197) && town.side > -10) {
+      if (
+        Math.abs(town.side) < 20 ||
+        town.road < 9 ||
+        (!town.district && Math.hypot(town.u, town.v) < 39) ||
+        land === 80
+      )
+        return null;
+      const house = !(i % 2 || j % 2) && r > 0.18;
+      if (!house && r > 0.35) return null;
+      const x = ex + ((hash >>> 8) & 255) / 128 - 1,
+        y = ny + ((hash >>> 16) & 255) / 128 - 1;
+      return {
+        x,
+        y,
+        z: this.ground(x, y),
+        house,
+        r,
+        height: house
+          ? r >= flatRoof
+            ? 7 + ((hash >>> 26) % 2) * 3
+            : 4.95 + 1.6 * r
+          : 4 + ((hash >>> 24) / 255) * 8,
+      };
+    }
+    if (town && !town.district && Math.hypot(town.u, town.v) < 36) return null;
+    // An intermittent windbreak on the field side of the training track.
+    if (Math.abs(ex - origin.x) < 190 && ny > pad.y + 55 && ny < origin.y - 55) {
+      const side = (ex - origin.x) * Math.cos(course) - (ny - origin.y) * Math.sin(course);
+      if (Math.abs(side) < 10) return null;
+      if (side < -10 && side > -30 && r > 0.16 && land !== 80) {
+        return { x: ex, y: ny, z: this.ground(ex, ny), height: 6 + 10 * r, house: false, r };
+      }
+    }
+    if (land !== 10 && land !== 30 && land !== 50) return null;
     const house = land === 50;
     if ((house && (i % 2 || j % 2)) || (land === 30 && r > 0.012)) return null;
     const x = i * 10 - HALF + 2 + (6 * ((hash >>> 8) & 255)) / 255;
@@ -88,8 +249,32 @@ export class Plains {
       z: this.ground(x, y),
       house,
       r,
-      height: house ? 5 + h * 3 : land === 30 ? 1.5 + 4 * h : 7 + 11 * h,
+      height: house
+        ? r >= flatRoof
+          ? 7 + Math.floor(h * 2.99) * 3
+          : 4.9 + h * 1.65
+        : land === 30
+          ? 1.5 + 4 * h
+          : 7 + 11 * h,
     };
+  }
+  roof(x, y) {
+    const col = Math.floor((x + HALF) / 10),
+      row = Math.floor((HALF - y) / 10);
+    // Only even grid cells hold buildings.
+    for (let j = row - (row & 1); j <= row + 1; j += 2) {
+      for (let i = col - (col & 1); i <= col + 1; i += 2) {
+        const b = this.object(i, j);
+        if (
+          b?.house &&
+          b.r >= flatRoof &&
+          Math.abs(x - b.x) <= roofHalf[0] &&
+          Math.abs(y - b.y) <= roofHalf[1]
+        )
+          return b.z + b.height;
+      }
+    }
+    return null;
   }
   collision(x, y, z) {
     if (z - this.ground(x, y) > 25) return "";
@@ -102,11 +287,21 @@ export class Plains {
         const dx = x - obj.x,
           dy = y - obj.y,
           h = (z - obj.z - 0.15) / obj.height;
-        if (h > 1) continue;
         if (obj.house) {
-          if (Math.abs(dx) <= 6.2 && Math.abs(dy) <= 4.2 && h < 1 - Math.abs(dy) * 0.07)
-            return "Building contact";
+          if (obj.r >= flatRoof) {
+            if (Math.abs(dx) <= roofHalf[0] + 0.15 && Math.abs(dy) <= roofHalf[1] + 0.15 && h < 1)
+              return "Building contact";
+          } else {
+            const end = Math.max(0, (Math.abs(dx) / 6 - 0.48) / 0.52);
+            const slope = Math.max(Math.abs(dy) / 4, end);
+            if (slope <= 1.04 && h < 1 - 0.41 * slope) return "Building contact";
+            if (Math.abs(dx - 1.68) < 0.47 && Math.abs(dy - 0.72) < 0.42 && h < 1.16)
+              return "Chimney contact";
+            if (Math.abs(dy + 6.4) < 0.18 && Math.abs(dx) < 8.23 && z - this.ground(x, y) < 1.7)
+              return "Fence contact";
+          }
         } else {
+          if (h > 1) continue;
           const crown = Math.sqrt(Math.max(0, 1 - ((h - 0.64) / 0.36) ** 2));
           if (Math.hypot(dx, dy) < 0.34 + obj.height * 0.29 * crown) return "Tree contact";
         }
@@ -125,8 +320,8 @@ export function cameraPose(f, tilt) {
   if (f.mode !== "fpv")
     return {
       yaw: f.yaw,
-      pitch: clamp(tilt + f.pitch * 0.18, -Math.PI * 0.499, Math.PI * 0.499),
-      roll: f.roll * 0.53,
+      pitch: clamp(tilt + f.pitch * f.drone.pitch, -Math.PI * 0.499, Math.PI * 0.499),
+      roll: f.roll * f.drone.bank,
     };
   const cr = Math.cos(f.roll),
     sr = Math.sin(f.roll);
@@ -145,6 +340,8 @@ export class Flight {
   constructor(wasm, terrain, start = starts[0], height = 38) {
     this.wasm = wasm;
     this.terrain = terrain;
+    this.drone = drones.scout;
+    this.mission = false;
     this.mode = "normal";
     this.wind = 0;
     this.reset(start, height);
@@ -155,7 +352,9 @@ export class Flight {
     this.x = start.x;
     this.y = start.y;
     this.agl = height;
-    this.z = this.terrain.ground(this.x, this.y) + height + skid;
+    const roof = this.terrain.roof?.(this.x, this.y);
+    this.aboveRoof = roof != null;
+    this.z = (roof ?? this.terrain.ground(this.x, this.y)) + height + skid;
     this.yaw = start.yaw * DEG;
     this.battery = 100;
     this.voltage = 4.1;
@@ -164,7 +363,7 @@ export class Flight {
     this.outcome = "";
     this.grounded = height === 0;
     this.path = [[this.x, this.y]];
-    this.wasm._kl_pilot_reset(this.yaw);
+    this.wasm._kl_pilot_reset(this.yaw, this.drone.id);
   }
   get home() {
     return Math.hypot(this.x - this.start.x, this.y - this.start.y);
@@ -181,7 +380,7 @@ export class Flight {
       if (lift <= 0.05) return;
       this.grounded = false;
     }
-    const m = modes[this.mode],
+    const m = this.drone[this.mode],
       c = Math.cos(this.yaw),
       s = Math.sin(this.yaw);
     const input = Math.max(1, Math.hypot(forward, right));
@@ -236,7 +435,11 @@ export class Flight {
     this.x = clamp(this.x + this.vx * DT, -HALF, HALF);
     this.y = clamp(this.y + this.vy * DT, -HALF, HALF);
     this.z += this.vz * DT;
-    const floor = this.terrain.ground(this.x, this.y) + skid;
+    // Approaching a roof from the side below its eaves is an impact, never
+    // a snap upwards through the building. Use the roof for landing flare too.
+    const roof = this.terrain.roof?.(this.x, this.y);
+    this.aboveRoof = roof != null && oldZ >= roof + skid - 1e-5;
+    const floor = (this.aboveRoof ? roof : this.terrain.ground(this.x, this.y)) + skid;
     this.z = Math.max(floor, this.z);
     this.agl = this.z - floor;
     this.trip += Math.hypot(this.x - oldX, this.y - oldY, this.z - oldZ);
@@ -249,7 +452,11 @@ export class Flight {
     if (this.agl <= 0 && !this.outcome) {
       const gentle = Math.abs(this.vz) <= 1.6 && this.v < 2.5 && Math.hypot(this.pitch, this.roll) < 0.28;
       this.outcome =
-        this.terrain.land(this.x, this.y) === 80 ? "Water contact" : gentle ? "Landed" : "Hard landing";
+        !this.aboveRoof && this.terrain.land(this.x, this.y) === 80
+          ? "Water contact"
+          : gentle
+            ? "Landed"
+            : "Hard landing";
     }
   }
   takeoff() {
