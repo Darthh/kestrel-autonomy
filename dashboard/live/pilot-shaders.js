@@ -36,7 +36,8 @@ vec3 haze(vec3 dir) {
 }
 vec3 air(vec3 rgb,vec3 p) {
   vec3 ray = p-eye;
-  float d = length(ray);
+  // Haze thins with height (about a 1.6 km scale height), so high sightlines stay clear.
+  float d = length(ray)*exp(-max(0.,.5*(eye.z+p.z)-150.)/1600.);
   float f = max(smoothstep(4200.,11000.,d),1.-exp(-.00034*d));
   float edge = max(abs(p.x),abs(p.y));
   f = max(f,smoothstep(24450.,24999.,edge)*smoothstep(0.,150.,d));

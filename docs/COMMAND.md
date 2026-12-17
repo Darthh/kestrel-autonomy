@@ -16,6 +16,8 @@ Follow the gold arrows to Vilne, 1.99 km away. The mini-map zooms in as you appr
 | Turn left or right | ← / → or Q / E |
 | Climb or descend | ↑ / ↓ or Space / Shift |
 | Tilt the camera down or up | [ / ] |
+| Look around, zoom | Drag the view, scroll or + / − |
+| Recentre the camera, thermal (Mavic 3T, Reaper) | C or double-click, T |
 | Fly or pause, restart | P, R |
 | Map, fullscreen, toggle the flight display | M, F, H |
 | Mission briefing or free flight | G |
@@ -29,8 +31,13 @@ Changing the **Drone** restarts the flight with a fresh pack. Each profile has i
 | Scout | Green horizon and moving scales | 15 m/s | 30 m/s |
 | Swift FPV | Wide view and white dotted horizon | 18 m/s | 34 m/s |
 | Atlas | Stabilised survey view and amber framing guides | 10 m/s | 20 m/s |
+| Mavic 3T | DJI Pilot 2 style: tele frame, zoom presets to 56x, H / D / HS / VS, white or black hot | 15 m/s | 21 m/s |
+| Kolibri 15 fiber FPV | Analog video with a Betaflight OSD, letter-spaced callsign and fiber left on a 20 km spool | 24 m/s | 30 m/s |
+| MQ-9 Reaper | MTS-B style green symbology: KIAS and MSL tapes, MGRS grid references, slant range, engine gauges, to 160x | 51 m/s | 87 m/s |
 
-**Normal** and **Sport** command ground speed. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. **FPV** is a separate control mode available on all three drones. It uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
+The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **50 × 50 km** map, scroll to zoom about the pointer.
+
+**Normal** and **Sport** command ground speed. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. **FPV** is a separate control mode available on every drone. It uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
 
 **ALT AGL** reports clearance over the terrain mesh. Over a flat building the display switches to **ROOF** and measures clearance above that surface. **Home** shows horizontal distance to launch and **Trip** integrates the three-dimensional path.
 

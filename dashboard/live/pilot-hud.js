@@ -9,6 +9,7 @@ import {
   guidance,
   places,
   nearbyTown,
+  mgrs,
 } from "./pilot-model.mjs";
 import { distance, clock } from "./geography.mjs";
 
@@ -27,7 +28,17 @@ const label = (id, value) => {
   if (el.textContent !== value) el.textContent = value;
 };
 
-function instruments(f, pitch, roll, { focal, axes }) {
+// Where the optical axis meets the ground, refined over the terrain under the ray.
+export function target(f, axes) {
+  const up = axes[8];
+  if (up > -0.01) return null;
+  let t = (f.z - f.terrain.ground(f.x, f.y)) / -up;
+  for (let i = 0; i < 6; i++) t = (f.z - f.terrain.ground(f.x + axes[6] * t, f.y + axes[7] * t)) / -up;
+  if (!(t > 0 && t < 30000)) return null;
+  return { x: f.x + axes[6] * t, y: f.y + axes[7] * t, z: f.z + up * t, range: t };
+}
+
+function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.yaw }) {
   const canvas = $("osd"),
     ctx = canvas.getContext("2d");
   const w = canvas.clientWidth,
@@ -103,6 +114,284 @@ function instruments(f, pitch, roll, { focal, axes }) {
       ctx.restore();
     }
   }
+  const fov = (2 * Math.atan(w / 2 / focal)) / DEG;
+  const ir = $("screen").dataset.ir;
+  if (f.drone === drones.reaper) return reaper();
+  if (f.drone === drones.mavic) return mavic();
+  if (f.drone === drones.kolibri) return kolibri();
+  if (zoom > 1.01 || Math.abs(pan) > 0.01)
+    text(cx, cy + (small ? 40 : 64), zoom.toFixed(1) + "x   PAN " + signed(pan / DEG) + "°", 12, "#ffffffd0");
+
+  // MTS-B style overlay, after released Reaper sensor video: green symbology, airspeed and
+  // MSL altitude tapes, sensor and field-of-view names, grid references and engine gauges.
+  function reaper() {
+    const green = "#7dff8a",
+      kt = f.v * 1.944,
+      ft = f.z * 3.281;
+    const L = w * 0.25,
+      R = w * 0.75,
+      T = h * 0.13,
+      B = h * 0.88;
+    const size = clamp(w / 75, 10, 17);
+    const tgt = target(f, axes);
+    ctx.shadowColor = "#000d";
+    ctx.textAlign = "left";
+    const fovName = fov > 12 ? "WFOV" : fov > 3 ? "MFOV" : fov > 0.8 ? "NAR" : "ULT";
+    [fovName, ir === "bht" ? "BHT 1" : ir ? "WHT 1" : "TV", "RATE", fov.toFixed(2) + "°"].forEach((t, i) =>
+      text(w * 0.025, h * 0.06 + i * size * 1.3, t, size, white)
+    );
+    text(w * 0.025, h * 0.95, "TAS " + Math.round(kt * (1 + ft / 50000)), size, white);
+    // Speed and altitude tapes with boxed readouts.
+    function strip(x, side, value, span, minor, major, name) {
+      line(x, T, x, B, green, 1.6);
+      const k = (B - T) / span;
+      for (let v = Math.ceil((value - span / 2) / minor) * minor; v <= value + span / 2; v += minor) {
+        const y = (T + B) / 2 - (v - value) * k;
+        const big = Math.round(v) % major === 0;
+        line(x, y, x + side * (big ? 16 : 9), y, green, 1.4);
+        if (big && Math.abs(y - (T + B) / 2) > 24) {
+          ctx.textAlign = side < 0 ? "right" : "left";
+          text(x + side * 22, y, String(Math.round(v)), size, green);
+        }
+      }
+      const bx = x - side * 8,
+        bw = side * -(size * 4.4);
+      ctx.strokeStyle = green;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x - side * 2, (T + B) / 2);
+      ctx.lineTo(bx, (T + B) / 2 - size * 0.9);
+      ctx.lineTo(bx + bw, (T + B) / 2 - size * 0.9);
+      ctx.lineTo(bx + bw, (T + B) / 2 + size * 0.9);
+      ctx.lineTo(bx, (T + B) / 2 + size * 0.9);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.textAlign = "center";
+      text(bx + bw / 2, (T + B) / 2, String(Math.round(value)), size * 1.25, green);
+      text(x, T - size, name, size, green);
+    }
+    strip(L, -1, kt, 14, 1, 5, "KIAS");
+    strip(R, 1, ft, 1400, 100, 500, "ALT MSL");
+    // Sensor elevation scale, +60 to -120 degrees.
+    const ex = w * 0.1,
+      ey = (deg) => T + ((60 - deg) / 180) * (B - T) * 0.8;
+    line(ex, ey(60), ex, ey(-120), white, 1.4);
+    for (const d of [60, 0, -120]) {
+      line(ex, ey(d), ex + 12, ey(d), white, 1.4);
+      ctx.textAlign = "right";
+      text(ex - 6, ey(d), String(d), size, white);
+    }
+    const el = clamp(pitch / DEG, -120, 60);
+    line(ex + 22, ey(el) - 8, ex + 14, ey(el), green, 2);
+    line(ex + 14, ey(el), ex + 22, ey(el) + 8, green, 2);
+    ctx.textAlign = "left";
+    text(ex + 26, ey(el), signed(el), size, green);
+    ctx.textAlign = "center";
+    // Camera heading tape along the top.
+    const hdg = bearing(yaw);
+    for (let d = Math.ceil(hdg - 30); d <= hdg + 30; d++) {
+      const x = cx + (d - hdg) * (w * 0.006);
+      if (d % 5 === 0) line(x, h * 0.025, x, h * 0.025 + (d % 10 ? 6 : 11), green, 1.4);
+      if (d % 30 === 0) {
+        const b = (d + 360) % 360;
+        text(x, h * 0.06, b % 90 ? String(b / 10).padStart(2, "0") : "NESW"[b / 90], size, green);
+      }
+    }
+    text(cx, h * 0.1, "LASER SAFE", size * 1.1, green);
+    // Attitude line with rate circles, and an open crosshair.
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-f.roll);
+    line(-(R - L) / 2 + 30, 0, -26, 0, green, 1.6);
+    line(26, 0, (R - L) / 2 - 30, 0, green, 1.6);
+    for (const i of [-3, -2, 2, 3]) {
+      ctx.beginPath();
+      ctx.arc(i * w * 0.045, 0, 4, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ])
+      line(cx + dx * 9, cy + dy * 9, cx + dx * 22, cy + dy * 22, green, 1.6);
+    // Aircraft bank indicator.
+    ctx.save();
+    ctx.setLineDash([5, 6]);
+    line(cx - 80, B, cx + 80, B, green, 1.4);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cx, B);
+    ctx.rotate(f.roll);
+    line(-14, 6, 0, -14, green, 1.6);
+    line(0, -14, 14, 6, green, 1.6);
+    ctx.restore();
+    // Grid references: aircraft top right, sensor point of interest bottom right.
+    ctx.textAlign = "right";
+    text(w * 0.88, h * 0.06, mgrs(f.x, f.y), size, white);
+    if (tgt) {
+      text(w * 0.88, h * 0.06 + size * 1.3, Math.round((f.z - tgt.z) * 3.281).toLocaleString() + " HAT", size, white);
+      text(w * 0.88, h * 0.9, "TGT " + mgrs(tgt.x, tgt.y), size, white);
+      text(w * 0.88, h * 0.9 + size * 1.3, "SLR " + Math.round(tgt.range * 3.281).toLocaleString() + " FT", size, white);
+      text(w * 0.88, h * 0.9 + size * 2.6, "BRG " + String(Math.round(hdg)).padStart(3, "0"), size, white);
+    }
+    // Engine gauges: arc dials with green readout boxes.
+    const gauges = [
+      ["SEGT", Math.round(420 + 160 * clamp(f.power, 0, 1.4)), clamp(f.power / 1.4, 0, 1)],
+      ["TRQ", Math.round(28 + 40 * clamp(f.power - 1 + f.v / 90, 0, 1.6)) + "%", clamp(f.power - 0.6, 0, 1)],
+      ["FUEL", Math.round(f.battery * 39), f.battery / 100],
+    ];
+    if (!small)
+      gauges.forEach(([name, value, frac], i) => {
+        const gx = w * 0.94,
+          gy = h * (0.24 + i * 0.24),
+          r = Math.min(w * 0.04, 46);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = green;
+        ctx.beginPath();
+        ctx.arc(gx, gy, r, Math.PI * 0.75, Math.PI * 2.25);
+        ctx.stroke();
+        ctx.strokeStyle = "#ff4d4d";
+        ctx.beginPath();
+        ctx.arc(gx, gy, r, Math.PI * 2.05, Math.PI * 2.25);
+        ctx.stroke();
+        const a = Math.PI * (0.75 + 1.5 * frac);
+        line(gx, gy, gx + Math.cos(a) * r, gy + Math.sin(a) * r, green, 2);
+        ctx.fillStyle = "#33d655";
+        ctx.fillRect(gx - r * 0.9, gy - r * 0.55, r * 1.8, r * 0.7);
+        text(gx, gy - r * 0.2, String(value), size * 1.1, "#04140a");
+        text(gx, gy + r * 0.55, name, size * 0.9, green);
+      });
+  }
+
+  // DJI Pilot 2 style camera view: white reticle, tele frame in wide view, zoom ladder,
+  // H / D / HS / VS telemetry and a gimbal pitch scale. The Mavic 3T has no rangefinder.
+  function mavic() {
+    const size = clamp(w / 85, 10, 15);
+    ctx.shadowColor = "#0009";
+    line(cx - 14, cy, cx - 5, cy, white, 1.5);
+    line(cx + 5, cy, cx + 14, cy, white, 1.5);
+    line(cx, cy - 14, cx, cy - 5, white, 1.5);
+    line(cx, cy + 5, cx, cy + 14, white, 1.5);
+    if (zoom < 7) {
+      // The 7x tele camera's field inside the wide view.
+      const fw = (w / 2) * (zoom / 7),
+        fh = (h / 2) * (zoom / 7),
+        c = Math.min(18, fw / 3);
+      for (const sx of [-1, 1])
+        for (const sy of [-1, 1]) {
+          line(cx + sx * fw, cy + sy * fh, cx + sx * (fw - c), cy + sy * fh, white, 2.4);
+          line(cx + sx * fw, cy + sy * fh, cx + sx * fw, cy + sy * (fh - c), white, 2.4);
+        }
+    }
+    text(
+      cx,
+      top,
+      (ir ? "IR · " + (ir === "bht" ? "BLACK HOT" : "WHITE HOT") : zoom < 7 ? "WIDE" : "ZOOM") +
+        "   " +
+        zoom.toFixed(1) +
+        "x",
+      size * 1.1
+    );
+    text(cx, top + size * 1.6, "N " + String(Math.round(bearing(yaw))).padStart(3, "0") + "°", size, "#ffffffc0");
+    // Zoom presets, current level highlighted.
+    const presets = [1, 2, 7, 14, 28, 56];
+    const near = presets.reduce((a, b) => (Math.abs(Math.log(b / zoom)) < Math.abs(Math.log(a / zoom)) ? b : a));
+    presets.forEach((p, i) => {
+      const x = w - Math.max(56, w * 0.05),
+        y = h * 0.32 + i * size * 2.2;
+      if (p === near) {
+        ctx.fillStyle = "#ffffffd9";
+        ctx.beginPath();
+        ctx.arc(x, y, size * 1.05, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      text(x, y, p === 1 ? "W" : p + "x", size * 0.85, p === near ? "#111" : white);
+    });
+    // Gimbal pitch: 0 at top, -90 at bottom.
+    const gx = Math.max(40, w * 0.035),
+      g0 = h * 0.33,
+      g1 = h * 0.6;
+    line(gx, g0, gx, g1, "#ffffff8c", 3);
+    const gp = g0 + (clamp(-pitch / DEG, 0, 90) / 90) * (g1 - g0);
+    line(gx - 7, gp, gx + 7, gp, white, 3);
+    ctx.textAlign = "left";
+    text(gx + 12, gp, Math.round(pitch / DEG) + "°", size * 0.9);
+    ctx.textAlign = "center";
+    if (!tiny)
+      text(
+        cx,
+        h * 0.91,
+        "H " +
+          f.agl.toFixed(1) +
+          "m    D " +
+          Math.round(f.home) +
+          "m    HS " +
+          f.v.toFixed(1) +
+          "m/s    VS " +
+          signed(f.vz, 1) +
+          "m/s",
+        size * 1.15
+      );
+  }
+
+  // Analog FPV with a Betaflight OSD: letter-spaced craft name, dotted horizon, small
+  // crosshair, pack voltage and timer. Fiber drones show cable left instead of link quality.
+  function kolibri() {
+    const size = clamp(w / 60, 12, 22);
+    const osd = (x, y, str, s = size, color = white) => {
+      ctx.font = "700 " + s + 'px "IBM Plex Mono",monospace';
+      ctx.letterSpacing = s * 0.45 + "px";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#000";
+      ctx.strokeText(str, x, y);
+      ctx.fillStyle = color;
+      ctx.fillText(str, x, y);
+      ctx.letterSpacing = "0px";
+    };
+    ctx.shadowBlur = 0;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(roll);
+    const y = Math.tan(pitch) * focal;
+    if (Math.abs(y) < cy * 0.6)
+      for (let i = -4; i <= 4; i++) {
+        if (!i) continue;
+        ctx.fillStyle = "#000";
+        ctx.beginPath();
+        ctx.ellipse(i * w * 0.045, y, 6, 3.5, 0, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = white;
+        ctx.beginPath();
+        ctx.ellipse(i * w * 0.045, y, 4.5, 2.4, 0, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    ctx.restore();
+    for (const s of [-1, 1]) {
+      line(cx + s * 10, cy, cx + s * 22, cy, "#000", 5);
+      line(cx + s * 10, cy, cx + s * 22, cy, white, 2.5);
+    }
+    line(cx - 5, cy, cx, cy - 5, white, 2.5);
+    line(cx, cy - 5, cx + 5, cy, white, 2.5);
+    line(cx + 5, cy, cx, cy + 5, white, 2.5);
+    line(cx, cy + 5, cx - 5, cy, white, 2.5);
+    osd(cx, h * 0.92, f.drone.callsign, size * 1.15);
+    const fiber = f.drone.spool - f.home;
+    osd(cx, h * 0.08, "FBR " + (fiber / 1000).toFixed(1) + "KM", size, fiber < 2000 ? "#ffd24a" : white);
+    ctx.textAlign = "left";
+    osd(w * 0.05, h * 0.08, (6 * f.voltage).toFixed(1) + "V", size);
+    osd(w * 0.05, h * 0.68, f.grounded ? "DISARM" : "ARM", size);
+    osd(w * 0.05, cy, Math.round(f.v * 3.6) + "KM/H", size);
+    ctx.textAlign = "right";
+    osd(w * 0.95, h * 0.08, clock(f.time), size);
+    osd(w * 0.95, cy, Math.round(f.agl) + "M", size);
+    osd(w * 0.95, h * 0.68, "H " + distance(f.home).replace(" ", "").toUpperCase(), size);
+    ctx.textAlign = "center";
+    if (zoom > 1.01) osd(cx, cy + 40, zoom.toFixed(1) + "X", size * 0.8);
+  }
+
   if (f.drone === drones.swift) {
     // Compact white FPV OSD. The dotted horizon moves with the airframe.
     ctx.save();
@@ -257,7 +546,7 @@ function instruments(f, pitch, roll, { focal, axes }) {
   tape(1, f.agl, f.agl > 95 ? 5 : 1, f.aboveRoof ? "ROOF" : "ALT AGL", "m", climb);
 }
 
-export function drawMap(canvas, f, pin = null, brief = false) {
+export function drawMap(canvas, f, pin = null, brief = false, view = { size: WIDTH, x: 0, y: 0 }) {
   const c = canvas.getContext("2d"),
     w = canvas.width,
     h = canvas.height;
@@ -265,7 +554,7 @@ export function drawMap(canvas, f, pin = null, brief = false) {
     origin = starts[0];
   const goal = guidance(f);
   const size = full
-    ? WIDTH
+    ? view.size
     : brief
       ? 6150
       : f.mission
@@ -275,8 +564,9 @@ export function drawMap(canvas, f, pin = null, brief = false) {
           : 1600;
   const scale = w / size,
     photo = f.terrain.photo;
-  const x = (e) => w / 2 + (e - (full ? 0 : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
-  const y = (n) => h / 2 - (n - (full ? 0 : brief ? (pad.y + origin.y) / 2 : f.y)) * scale;
+  const x = (e) => w / 2 + (e - (full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
+  const y = (n) => h / 2 - (n - (full ? view.y : brief ? (pad.y + origin.y) / 2 : f.y)) * scale;
+  const square = size > 15000 ? 5000 : 1000;
   c.fillStyle = "#151619";
   c.fillRect(0, 0, w, h);
   c.save();
@@ -298,11 +588,11 @@ export function drawMap(canvas, f, pin = null, brief = false) {
     c.strokeStyle = "#ffffff59";
     c.lineWidth = 1.5;
     c.beginPath();
-    for (let i = 1; i < 10; i++) {
-      c.moveTo((i * w) / 10, 0);
-      c.lineTo((i * w) / 10, h);
-      c.moveTo(0, (i * h) / 10);
-      c.lineTo(w, (i * h) / 10);
+    for (let v = -HALF + square; v < HALF; v += square) {
+      c.moveTo(x(v), 0);
+      c.lineTo(x(v), h);
+      c.moveTo(0, y(v));
+      c.lineTo(w, y(v));
     }
     c.stroke();
   }
@@ -317,7 +607,7 @@ export function drawMap(canvas, f, pin = null, brief = false) {
   c.strokeStyle = white;
   c.lineWidth = 4;
   c.beginPath();
-  const span = full ? 5000 : brief ? 250 : size < 300 ? 20 : size < 900 ? 50 : 250;
+  const span = full ? square : brief ? 250 : size < 300 ? 20 : size < 900 ? 50 : 250;
   c.moveTo(19, h - 24);
   c.lineTo(19 + span * scale, h - 24);
   c.stroke();
@@ -330,6 +620,7 @@ export function drawMap(canvas, f, pin = null, brief = false) {
     for (const town of places) {
       const tx = x(town.x),
         ty = y(town.y);
+      if (tx < 0 || tx > w || ty < 0 || ty > h) continue;
       const width = c.measureText(town.name).width + 14;
       const options = [];
       for (const dy of [0, -34, 34, -68, 68])
@@ -345,6 +636,7 @@ export function drawMap(canvas, f, pin = null, brief = false) {
           );
           options.push({ l, b, sign, penalty: Math.abs(dy) + 1000 * Number(overlap) + 500 * Number(hides) });
         }
+      if (!options.length) continue;
       const { l, b, sign } = options.sort((a, b) => a.penalty - b.penalty)[0];
       const ink = town.id === origin.id || town.id === pad.id ? mint : gold;
       c.strokeStyle = ink;

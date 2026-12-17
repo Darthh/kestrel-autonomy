@@ -265,10 +265,14 @@ export class FlightScene {
       },
     };
   }
-  populate(f) {
+  populate(f, axes) {
     const t = this.terrain;
-    const cx = Math.round(f.x / 100),
-      cy = Math.round(f.y / 100);
+    // From altitude, grow trees and houses around where the camera looks, not under the drone.
+    const down = -axes[8];
+    const reach = down > 0.02 ? (f.z - t.ground(f.x, f.y)) / down : 0;
+    const far = reach > 1200 ? Math.min(reach, 9000) : 0;
+    const cx = Math.round((f.x + axes[6] * far) / 100),
+      cy = Math.round((f.y + axes[7] * far) / 100);
     if (cx !== this.cx || cy !== this.cy) {
       this.cx = cx;
       this.cy = cy;
@@ -320,12 +324,12 @@ export class FlightScene {
       this.grass.upload(grass);
     }
   }
-  draw(f, { pitch, roll, yaw }) {
+  draw(f, { pitch, roll, yaw, zoom = 1 }) {
     const gl = this.gl;
     const w = gl.canvas.width,
       h = gl.canvas.height;
     const aspect = w / h,
-      lens = Math.max(0.9, 1.36 / aspect) * f.drone.lens;
+      lens = Math.max(0.9, 1.36 / aspect) * f.drone.lens * zoom;
     const c = Math.cos(yaw),
       s = Math.sin(yaw);
     const ct = Math.cos(pitch),
@@ -350,7 +354,7 @@ export class FlightScene {
       gl.uniform2f(p.lens, lens, lens * aspect);
       gl.uniform1f(p.time, f.time);
     };
-    this.populate(f);
+    this.populate(f, axes);
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);

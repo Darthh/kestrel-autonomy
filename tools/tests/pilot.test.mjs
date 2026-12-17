@@ -17,6 +17,7 @@ import {
   places,
   sites,
   roofHalf,
+  mgrs,
 } from "../../dashboard/live/pilot-model.mjs";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
@@ -25,14 +26,38 @@ const read = (name) => gunzipSync(file("assets/plains/" + name + ".bin"));
 const bytes = read("surface");
 const map = new Plains(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), read("cover"));
 
-test("The three airframes have independent limits, camera damping and field of view", () => {
+test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
   const profiles = Object.values(drones);
-  for (const key of ["id", "lens", "tone"]) assert.equal(new Set(profiles.map((p) => p[key])).size, 3);
-  const poses = profiles.map((drone) =>
-    cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0)
+  assert.equal(profiles.length, 6);
+  for (const key of ["id", "lens", "tone"]) assert.equal(new Set(profiles.map((p) => p[key])).size, 6);
+  const pose = (drone) => cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0);
+  assert.ok(pose(drones.swift).roll > pose(drones.scout).roll && pose(drones.scout).roll > pose(drones.atlas).roll);
+  assert.equal(pose(drones.reaper).roll, 0);
+  for (const drone of profiles) {
+    assert.ok(drone.normal.speed < drone.sport.speed && drone.zoom >= 2, drone.name);
+    assert.equal(drone.id, profiles.indexOf(drone), "wasm profile index");
+  }
+  // Existing airframes keep their speeds.
+  assert.deepEqual(
+    [drones.scout, drones.swift, drones.atlas].map((d) => [d.normal.speed, d.sport.speed]),
+    [
+      [15, 30],
+      [18, 34],
+      [10, 20],
+    ]
   );
-  assert.ok(poses[1].roll > poses[0].roll && poses[0].roll > poses[2].roll);
-  for (const drone of profiles) assert.ok(drone.normal.speed < drone.sport.speed);
+});
+
+test("The camera pans about the vertical in every mode, and grid references match the map", () => {
+  for (const mode of ["normal", "fpv"]) {
+    const body = { drone: drones.scout, mode, yaw: 0.3, pitch: 0, roll: 0 };
+    const ahead = cameraPose(body, -0.2),
+      side = cameraPose(body, -0.2, Math.PI / 2);
+    assert.ok(Math.abs(side.yaw - ahead.yaw - Math.PI / 2) < 1e-10 && Math.abs(side.pitch - ahead.pitch) < 1e-10);
+  }
+  assert.equal(mgrs(0, 0), "37U CQ 27000 60000");
+  assert.equal(mgrs(-HALF, HALF), "37U CQ 02000 85000");
+  assert.equal(mgrs(HALF, -HALF), "37U CQ 52000 35000");
 });
 
 test("Mission guidance follows the short turn and scores only a safe touchdown in the circle", () => {

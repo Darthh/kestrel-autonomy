@@ -22,6 +22,18 @@ kbd{font:500 11px var(--mono);border:1px solid #ffffff66;min-width:21px;height:2
 #screen[data-drone=swift] #landscape{filter:saturate(.78) contrast(1.12) brightness(1.06)}
 #screen[data-drone=swift] #shade:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 2px,#0708120a 2px 3px)}
 #screen[data-drone=atlas] #landscape{filter:saturate(.95) contrast(1.05) sepia(.08)}
+#landscape{cursor:grab}
+#landscape:active{cursor:grabbing}
+#screen[data-drone=kolibri] #landscape{filter:blur(.7px) saturate(.6) contrast(1.22) brightness(1.1)}
+#screen[data-drone=kolibri] #shade:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 1px,#0001 1px 3px),radial-gradient(ellipse at center,transparent 55%,#0007 120%)}
+#screen[data-ir=wht] #landscape{filter:grayscale(1) contrast(1.45) brightness(1.05)}
+#screen[data-ir=bht] #landscape{filter:grayscale(1) invert(1) contrast(1.45)}
+#screen[data-drone=reaper] #shade:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 2px,#ffffff08 2px 3px)}
+[data-drone=reaper] #cameraName{color:#7dff8a}
+[data-drone=kolibri] #cameraName{color:#fff;letter-spacing:.2em}
+/* These three draw their own full camera interface. */
+#screen:is([data-drone=reaper],[data-drone=mavic],[data-drone=kolibri]) :is(.top,.gauges){display:none}
+#screen:is([data-drone=reaper],[data-drone=mavic],[data-drone=kolibri]) #direction{top:15%}
 #cameraName{font-size:12px;text-transform:uppercase;letter-spacing:.09em;margin-top:8px;color:#b6ffda}
 [data-drone=swift] #cameraName{color:#fff;letter-spacing:.2em}
 [data-drone=atlas] #cameraName{color:#ffe28b}

@@ -57,7 +57,8 @@ export const drones = {
     angle: -9,
     pitch: 0.18,
     bank: 0.53,
-    tone: 131,
+    tone: 217,
+    zoom: 4,
     normal: { speed: 15, climb: 5, descent: 3, tilt: 29, yaw: 70 },
     sport: { speed: 30, climb: 9, descent: 6, tilt: 48, yaw: 85 },
     fpv: { tilt: 45, yaw: 85 },
@@ -70,7 +71,8 @@ export const drones = {
     angle: 0,
     pitch: 0.57,
     bank: 1,
-    tone: 198,
+    tone: 650,
+    zoom: 2,
     normal: { speed: 18, climb: 6, descent: 3, tilt: 36, yaw: 95 },
     sport: { speed: 34, climb: 11, descent: 7, tilt: 55, yaw: 130 },
     fpv: { tilt: 55, yaw: 145 },
@@ -83,12 +85,83 @@ export const drones = {
     angle: -16,
     pitch: 0.035,
     bank: 0.055,
-    tone: 94,
+    tone: 133,
+    zoom: 8,
     normal: { speed: 10, climb: 4, descent: 2.5, tilt: 20, yaw: 45 },
     sport: { speed: 20, climb: 6, descent: 4, tilt: 34, yaw: 60 },
     fpv: { tilt: 32, yaw: 60 },
   },
+  // Published limits: Mavic 3T 15 / 21 m/s with a 7x tele and 56x hybrid zoom; 15-17 inch
+  // fiber FPVs cruise about 85 km/h, 110 km/h flat out; MQ-9 loiters near 100 kt and cruises
+  // near 170 kt. Tone is the hover blade-pass frequency (blades x rpm / 60), estimated.
+  mavic: {
+    id: 3,
+    name: "Mavic 3T",
+    camera: "Wide / 56x zoom / thermal",
+    lens: 1.12,
+    angle: -20,
+    pitch: 0,
+    bank: 0,
+    tone: 183,
+    zoom: 56,
+    thermal: true,
+    normal: { speed: 15, climb: 6, descent: 6, tilt: 30, yaw: 90 },
+    sport: { speed: 21, climb: 8, descent: 6, tilt: 35, yaw: 200 },
+    fpv: { tilt: 35, yaw: 200 },
+  },
+  kolibri: {
+    id: 4,
+    name: "Kolibri 15 fiber FPV",
+    callsign: "KOLIBRI_15_OPTO",
+    camera: "Analog",
+    lens: 0.72,
+    angle: 0,
+    pitch: 0.6,
+    bank: 1,
+    tone: 225,
+    zoom: 2,
+    spool: 20000,
+    normal: { speed: 24, climb: 7, descent: 5, tilt: 42, yaw: 110 },
+    sport: { speed: 30, climb: 10, descent: 7, tilt: 55, yaw: 150 },
+    fpv: { tilt: 55, yaw: 150 },
+  },
+  reaper: {
+    id: 5,
+    name: "MQ-9 Reaper",
+    camera: "MTS-B EO/IR",
+    lens: 3,
+    angle: -35,
+    pitch: 0,
+    bank: 0,
+    tone: 100,
+    zoom: 160,
+    thermal: true,
+    turbine: true,
+    // A fixed-wing loiter at a safe height. The quad model stands in for the airframe,
+    // with far less drag. shortcut: it can still hover; add a stall speed if that matters.
+    altitude: 1500,
+    drag: 0.05,
+    normal: { speed: 51, climb: 15, descent: 10, tilt: 30, yaw: 6 },
+    sport: { speed: 87, climb: 20, descent: 15, tilt: 30, yaw: 8 },
+    fpv: { tilt: 30, yaw: 8 },
+  },
 };
+
+// Local metres to an MGRS reference. The map centre is UTM 37U 327000 E, 5460000 N.
+export function mgrs(x, y) {
+  const e = 327000 + x,
+    n = 5460000 + y;
+  const digits = (v) => String(Math.floor(v % 100000)).padStart(5, "0");
+  return (
+    "37U " +
+    "ABCDEFGH"[Math.floor(e / 100000) - 1] +
+    "ABCDEFGHJKLMNPQRSTUV"[Math.floor(n / 100000) % 20] +
+    " " +
+    digits(e) +
+    " " +
+    digits(n)
+  );
+}
 
 // Roof practice starts use the nearest even scenery cell. Map labels use
 // unsnapped place coordinates. The route villages have open starts instead.
@@ -316,10 +389,11 @@ const g = 9.80665,
 
 // Rotate about the airframe's right axis. Adding the camera mount to Euler pitch
 // alone would keep the view pointing straight ahead even in a steep bank.
-export function cameraPose(f, tilt) {
+// Pan turns the view about the vertical, as a gimbal or head tracker does.
+export function cameraPose(f, tilt, pan = 0) {
   if (f.mode !== "fpv")
     return {
-      yaw: f.yaw,
+      yaw: f.yaw + pan,
       pitch: clamp(tilt + f.pitch * f.drone.pitch, -Math.PI * 0.499, Math.PI * 0.499),
       roll: f.roll * f.drone.bank,
     };
@@ -330,7 +404,7 @@ export function cameraPose(f, tilt) {
   const ct = Math.cos(tilt),
     st = Math.sin(tilt);
   return {
-    yaw: f.yaw + Math.atan2(sr * st, cp * ct - sp * cr * st),
+    yaw: f.yaw + pan + Math.atan2(sr * st, cp * ct - sp * cr * st),
     pitch: Math.asin(clamp(sp * ct + cp * cr * st, -1, 1)),
     roll: Math.atan2(cp * sr, cp * cr * ct - sp * st),
   };
@@ -351,17 +425,17 @@ export class Flight {
     this.height = height;
     this.x = start.x;
     this.y = start.y;
-    this.agl = height;
+    this.agl = Math.max(height, this.drone.altitude ?? 0);
     const roof = this.terrain.roof?.(this.x, this.y);
     this.aboveRoof = roof != null;
-    this.z = (roof ?? this.terrain.ground(this.x, this.y)) + height + skid;
+    this.z = (roof ?? this.terrain.ground(this.x, this.y)) + this.agl + skid;
     this.yaw = start.yaw * DEG;
     this.battery = 100;
     this.voltage = 4.1;
     this.pitch = this.roll = this.vx = this.vy = this.vz = this.v = 0;
     this.trip = this.time = this.windX = this.windY = this.power = 0;
     this.outcome = "";
-    this.grounded = height === 0;
+    this.grounded = this.agl === 0;
     this.path = [[this.x, this.y]];
     this.wasm._kl_pilot_reset(this.yaw, this.drone.id);
   }
@@ -394,7 +468,7 @@ export class Flight {
     const ax = this.vx - this.windX,
       ay = this.vy - this.windY;
     const air = Math.hypot(ax, ay);
-    const drag = 0.088 + 0.0074 * air;
+    const drag = (0.088 + 0.0074 * air) * (this.drone.drag ?? 1);
     const dragZ = this.vz * (0.18 + 0.034 * Math.abs(this.vz));
     let tx, ty, up;
     if (this.mode === "fpv") {
