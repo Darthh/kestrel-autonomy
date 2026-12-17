@@ -116,6 +116,7 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
                  const Vec3& axis = Vec3::Zero());
 MeasVec residual(Sensor sensor, const MeasVec& z, const MeasVec& h);  // wraps angles
 Scalar gate(int dim);  // 99.9 % chi-square quantile
+Scalar faultGate(int dim);  // chi-square quantile at RAIM's 1e-5 false-alarm rate, 1 to 16 degrees of freedom
 
 NavState boxPlus(const NavState& x, const VecN& dx);
 VecN boxMinus(const NavState& a, const NavState& b);  // a "minus" b in the error-state space

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -152,4 +153,39 @@ TEST(Avoidance, ClearsANonCooperativeIntruderKnownOnlyFromATrack) {
   EXPECT_LT(meetIntruder(5.0, false), 0.5);
   EXPECT_GT(meetIntruder(0.0, true), 0.9);   // head-on at the same altitude: clear of the cylinder
   EXPECT_GT(meetIntruder(5.0, true), 0.9);   // 5 m above: free to go under it as well as around
+}
+
+// Two drones that turn onto a head-on course 27.5 m apart at 8 m/s, each settling on a new
+// velocity with a 1 s lag (and at most 5 m/s^2), as the simulated vehicles do. Judging
+// candidates as if they were flown at once, braking straight at each other looks safe and
+// they stop too close; allowing for the lag, they swerve and keep the radius.
+TEST(Avoidance, AllowingForTheVelocityLagSwervesInsteadOfBrakingHeadOn) {
+  const auto closest = [](double lag, double gap) {
+    AvoidParams params;
+    params.lag = lag;
+    std::array<Vec3, 2> p{Vec3(0.0, 0.0, -50.0), Vec3(gap, 0.0, -50.0)};
+    std::array<Vec3, 2> v{Vec3(8.0, 0.0, 0.0), Vec3(-8.0, 0.0, 0.0)};
+    std::array<Vec3, 2> held{Vec3::Constant(std::nan("")), Vec3::Constant(std::nan(""))};
+    double nearest = (p[0] - p[1]).norm();
+    const double dt = 0.02;
+    for (int k = 0; k < 500; ++k) {
+      std::array<Vec3, 2> next = v;
+      for (std::size_t i = 0; i < 2; ++i) {
+        const std::size_t j = 1 - i;
+        const Vec3 want = avoidVelocity(p[i], v[i], v[i], 0.3, {{p[j], v[j], 0.3}}, params, held[i]);
+        held[i] = want;
+        Vec3 a = (want - v[i]) / 1.0;
+        if (a.norm() > 5.0) a *= 5.0 / a.norm();
+        next[i] = v[i] + a * dt;
+      }
+      v = next;
+      for (std::size_t i = 0; i < 2; ++i) p[i] += v[i] * dt;
+      nearest = std::min(nearest, (p[0] - p[1]).norm());
+    }
+    return nearest;
+  };
+  // 27.5 m: judged as if flown at once they pass 11.1 m apart; allowing for the lag, 13.1 m.
+  EXPECT_LT(closest(0.0, 27.5), 12.0);
+  EXPECT_GT(closest(1.0, 27.5), 12.5);
+  EXPECT_GT(closest(1.0, 40.0), 13.0);  // and with room to spare nothing is lost
 }

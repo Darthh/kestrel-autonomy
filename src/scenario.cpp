@@ -173,16 +173,17 @@ Scenario Scenario::fromConfig(const Config& c) {
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
-      "sat_fault_rate",
+      "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
+      "gnss_canyons", "gnss_canyon_keep",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "profile_id", "profile_source", "profile_status", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
+      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
       "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
@@ -256,6 +257,18 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.sat_faults = parseWindows(c, "sat_faults");
   s.sat_fault_bias = c.number("sat_fault_bias", s.sat_fault_bias);
   s.sat_fault_rate = c.number("sat_fault_rate", s.sat_fault_rate);
+  s.gnss_tight = c.number("gnss_tight", 0.0) != 0.0;
+  s.gnss_rate_sigma = c.number("gnss_rate_sigma", s.gnss_rate_sigma);
+  s.gnss_orbits = c.number("gnss_orbits", 0.0) != 0.0;
+  s.gnss_multipath = c.number("gnss_multipath", s.gnss_multipath);
+  s.gnss_multipath_tau = c.number("gnss_multipath_tau", s.gnss_multipath_tau);
+  s.gnss_canyons = parseWindows(c, "gnss_canyons");
+  s.gnss_canyon_keep = integer(c, "gnss_canyon_keep", s.gnss_canyon_keep, 1, 16);
+  require(s.gnss_pseudorange || (!s.gnss_tight && !s.gnss_orbits && s.gnss_multipath == 0.0 && s.gnss_canyons.empty()),
+          "gnss_tight, gnss_orbits, gnss_multipath and gnss_canyons need gnss_pseudorange = 1");
+  require(s.gnss_rate_sigma > 0.0 && s.gnss_rate_sigma <= 5.0, "gnss_rate_sigma must be in (0, 5] m/s");
+  require(s.gnss_multipath >= 0.0 && s.gnss_multipath <= 10.0, "gnss_multipath must be in [0, 10] m");
+  require(s.gnss_multipath_tau > 0.0 && s.gnss_multipath_tau <= 3600.0, "gnss_multipath_tau must be in (0, 3600] s");
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
   s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
   s.baro_frozen = parseWindows(c, "baro_frozen");
@@ -317,6 +330,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
   s.relay_hold = c.number("relay_hold", 0.0) != 0.0;
   s.radio_terrain = c.number("radio_terrain", 0.0) != 0.0;
+  s.avoid_predict = c.number("avoid_predict", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");
@@ -381,6 +395,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(val >= lo && val <= hi, key + " outside allowed range");
     return val;
   };
+  require(c.number("profile_schema", 1) == 1, "unknown profile schema");
   s.profile_id = c.text("profile_id", s.profile_id);
   s.profile_source = c.text("profile_source", s.profile_source);
   s.profile_status = c.text("profile_status", s.profile_status);

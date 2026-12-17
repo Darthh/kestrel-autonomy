@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -48,8 +49,28 @@ std::ofstream openOut(const fs::path& path) {
   return out;
 }
 
+// FNV-1a over sorted parsed assignments. Whitespace around values and comments are ignored.
+// This distinguishes experiment inputs across platforms and is not an authenticity check.
+std::string fingerprint(const Config& config) {
+  std::uint64_t hash = 14695981039346656037ULL;
+  for (const auto& [key, value] : config.entries()) {
+    for (const unsigned char byte : key + "=" + value + "\n") {
+      hash ^= byte;
+      hash *= 1099511628211ULL;
+    }
+  }
+  std::ostringstream out;
+  out << "fnv1a64:" << std::hex << std::setfill('0') << std::setw(16) << hash;
+  return out.str();
+}
+
+struct Inputs {
+  std::string profile, config;
+};
+
 // One run, written to out_dir as telemetry.csv, events.csv and summary.json (and telemetry.klog).
-RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir, bool write_log) {
+RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir, bool write_log,
+                   const Inputs& inputs) {
   fs::create_directories(out_dir);
   std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
   std::ofstream klog;
@@ -57,7 +78,11 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     klog.open(out_dir / "telemetry.klog", std::ios::binary);
     if (!klog) throw std::runtime_error("cannot write " + (out_dir / "telemetry.klog").string());
   }
-  const RunResult result = runScenario(scenario, seed, &telemetry, write_log ? &klog : nullptr);
+  std::ofstream environment;
+  if (scenario.scene_vision || scenario.wind.weather.enabled)
+    environment = openOut(out_dir / "environment.csv");
+  const RunResult result = runScenario(scenario, seed, &telemetry, write_log ? &klog : nullptr,
+                                       environment.is_open() ? &environment : nullptr);
 
   std::ofstream events = openOut(out_dir / "events.csv");
   events << "t,kind,detail\n";
@@ -108,7 +133,8 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   }
   summary << ",\n  \"profile\": {\"id\": " << jsonString(scenario.profile_id)
           << ", \"status\": " << jsonString(scenario.profile_status) << ", \"source\": " << jsonString(scenario.profile_source)
-          << "},\n  \"launch_density\": " << atmosphere(scenario.wind.weather, 0).density;
+          << ", \"schema\": 1, \"fingerprint\": " << (inputs.profile.empty() ? "null" : jsonString(inputs.profile))
+          << "},\n  \"config_fingerprint\": " << jsonString(inputs.config) << ",\n  \"launch_density\": " << atmosphere(scenario.wind.weather, 0).density;
   summary << "\n}\n";
   return result;
 }
@@ -178,8 +204,10 @@ int main(int argc, char** argv) {
     if (scenario_path.empty()) throw std::runtime_error(std::string("missing scenario file\n") + kUsage);
 
     Config config = Config::load(scenario_path);
+    Inputs inputs;
     if (!profile.empty()) {
       const Config model = Config::load(profile);
+      inputs.profile = fingerprint(model);
       for (const auto& [key, value] : model.entries()) config.set(key + "=" + value);
     }
     for (const auto& o : overrides) config.set(o);
@@ -188,18 +216,19 @@ int main(int argc, char** argv) {
       if (!(s >= 0.0 && s < 9.0e15)) throw std::runtime_error("seed must be a non-negative integer");
       seed = static_cast<std::uint64_t>(s);
     }
+    inputs.config = fingerprint(config);
     const Scenario scenario = Scenario::fromConfig(config);
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 
     validating = false;
     if (seeds.empty()) {
-      const RunResult result = writeRun(scenario, seed, out_dir, write_log);
+      const RunResult result = writeRun(scenario, seed, out_dir, write_log, inputs);
       std::cout << line(scenario, seed, result);
     } else {
       std::vector<std::string> lines(seeds.size());
       fs::create_directories(out_dir);  // once, so the threads only create their own folders
       parallelFor(seeds.size(), threads, [&](std::size_t i) {
-        lines[i] = line(scenario, seeds[i], writeRun(scenario, seeds[i], out_dir / std::to_string(seeds[i]), write_log));
+        lines[i] = line(scenario, seeds[i], writeRun(scenario, seeds[i], out_dir / std::to_string(seeds[i]), write_log, inputs));
       });
       for (const auto& l : lines) std::cout << l;
     }

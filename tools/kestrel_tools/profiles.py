@@ -46,6 +46,72 @@ def calibrate(train, holdout):
                 train_sha256=digest(train), holdout_sha256=digest(holdout))
 
 
+def _euroc_windows(folder):
+    """Time-align 200 Hz IMU specific force with reference velocity in the IMU frame."""
+    paths = [Path(folder) / name for name in ("imu.csv", "groundtruth.csv")]
+    imu, gt = (np.loadtxt(p, delimiter=",", ndmin=2) for p in paths)
+    for data, cols in ((imu, 7), (gt, 17)):
+        if (data.shape[1] != cols or len(data) < 200 or not np.isfinite(data).all() or
+                np.any(np.diff(data[:, 0]) <= 0)):
+            raise ValueError("expected time-ordered EuRoC measurements and reference")
+    # Align to nearest IMU timestamp. Reject gaps and average over 100 ms for vibration.
+    j = np.clip(np.searchsorted(imu[:, 0], gt[:, 0]), 1, len(imu)-1)
+    j -= np.abs(imu[j-1, 0]-gt[:, 0]) < np.abs(imu[j, 0]-gt[:, 0])
+    keep = np.abs(imu[j, 0]-gt[:, 0]) <= 2.5e6
+    size = len(gt)//20*20
+    good = keep[:size].reshape(-1, 20).all(axis=1)
+    good &= np.ptp(gt[:size, 0].reshape(-1, 20), axis=1) <= 100e6
+    if good.sum() < 10:
+        raise ValueError("too little time overlap")
+    quat = gt[:, 4:8]
+    norm = np.linalg.norm(quat, axis=1, keepdims=True)
+    if np.any(abs(norm-1) > .01):
+        raise ValueError("invalid attitude quaternion")
+    quat = quat/norm
+    # Inverse quaternion rotation of the reference velocity.
+    w, q, v = quat[:, :1], quat[:, 1:], gt[:, 8:11]
+    velocity = v - 2*w*np.cross(q, v) + 2*np.cross(q, np.cross(q, v))
+    force = imu[j, 4:7] - gt[:, 14:17]
+    def average(x):
+        return x[:size].reshape(-1, 20, 3).mean(axis=1)[good]
+    hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
+    return average(velocity), average(force), hashes
+
+
+def euroc_drag(train, holdout):
+    """Fit a single in-plane acceleration coefficient. Never infer motors from an IMU alone."""
+    speed, force, train_hash = _euroc_windows(train)
+    # Assume calm indoor air and near-level flight on average. Freeze the inferred thrust
+    # direction with the coefficient before examining a separate recording.
+    axis = force.mean(axis=0)
+    if not 8 < np.linalg.norm(axis) < 12:
+        raise ValueError("cannot infer a steady thrust axis")
+    axis /= np.linalg.norm(axis)
+
+    def project(x):
+        return x - np.outer(x @ axis, axis)
+
+    def samples(v, f):
+        v = project(v)
+        if np.sum(v*v) < 1.:
+            raise ValueError("insufficient lateral motion")
+        return v, project(f)
+
+    speed, force = samples(speed, force)
+    k = -np.sum(speed*force) / np.sum(speed*speed)
+    if not 0 < k <= 5:
+        raise ValueError("nonphysical drag coefficient")
+    v, f, test_hash = _euroc_windows(holdout)
+    if set(train_hash) & set(test_hash):
+        raise ValueError("hold out an independent sequence")
+    v, f = samples(v, f)
+    def score(drag):
+        return float(np.sqrt(np.mean(np.sum((f + drag*v)**2, axis=1))))
+    return dict(drag_k=float(k), axis=axis.tolist(), training_windows=len(speed), holdout_windows=len(v),
+                held_out_rmse_mps2=score(k), generic_rmse_mps2=score(.35),
+                train_sha256=train_hash, holdout_sha256=test_hash)
+
+
 def weather(path):
     t, speed, direction, temp, pressure, visibility, rain = read(path, [
         "t_s", "wind_mps", "from_deg", "temp_c", "pressure_pa", "visibility_m", "rain_mm_h"])
@@ -62,11 +128,21 @@ if __name__ == "__main__":
     parser.add_argument("log", type=Path)
     parser.add_argument("--holdout", type=Path, help="fit a profile instead of importing weather")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--euroc-drag", action="store_true", help="fit only drag using two EuRoC directories")
     args = parser.parse_args()
-    if args.holdout:
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    if args.euroc_drag:
+        if not args.holdout:
+            parser.error("--euroc-drag requires --holdout")
+        result = euroc_drag(args.log, args.holdout)
+        args.output.with_suffix(".metrics.json").write_text(json.dumps(result, indent=2))
+        args.output.write_text(f"profile_schema = 1\nprofile_id = euroc-drag-{result['train_sha256'][0][:12]}\n"
+                               f"profile_status = calibrated\nprofile_source = EuRoC IMU {result['train_sha256'][0]}\n"
+                               f"rotor_model = 1\ndrag_k = {result['drag_k']}\n")
+    elif args.holdout:
         result = calibrate(args.log, args.holdout)
         args.output.with_suffix(".metrics.json").write_text(json.dumps(result, indent=2))
-        args.output.write_text(f"profile_id = fit-{result['train_sha256'][:12]}\nprofile_status = calibrated\n"
+        args.output.write_text(f"profile_schema = 1\nprofile_id = fit-{result['train_sha256'][:12]}\nprofile_status = calibrated\n"
                                f"profile_source = {result['train_sha256']}\nrotor_model = 1\n"
                                f"motor_tau = {result['motor_tau']}\ndrag_k = {result['drag_k']}\n")
     else:
