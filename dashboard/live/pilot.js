@@ -260,7 +260,7 @@ function reset(start, height) {
 }
 function changeTilt(value) {
   $("tilt").value = value;
-  $("tiltValue").textContent = $("tilt").value + "°";
+  $("tiltValue").textContent = Math.round($("tilt").value) + "°";
   draw(true);
 }
 function full() {
@@ -303,7 +303,7 @@ function selectDrone() {
     "x zoom.";
   $("cameraName").textContent = d.name + "  /  " + d.camera;
   $("tilt").value = f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle;
-  $("tiltValue").textContent = $("tilt").value + "°";
+  $("tiltValue").textContent = Math.round($("tilt").value) + "°";
   look.pan = 0;
   look.zoom = 1;
   screen.dataset.ir = d.id === drones.reaper.id ? "wht" : "";
@@ -323,7 +323,7 @@ view.onpointermove = (e) => {
   if (!view.hasPointerCapture(e.pointerId)) return;
   const k = 0.18 / Math.sqrt(look.zoom);
   $("tilt").value = +$("tilt").value - e.movementY * k;
-  $("tiltValue").textContent = $("tilt").value + "°";
+  $("tiltValue").textContent = Math.round($("tilt").value) + "°";
   lookAround(look.pan + e.movementX * k * DEG, look.zoom);
 };
 view.ondblclick = () => scene && lookAround(0, 1);
