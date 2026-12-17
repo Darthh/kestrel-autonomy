@@ -34,25 +34,38 @@ endif()
 add_library(kestrel
   src/bt.cpp
   src/config.cpp
+  src/fdi.cpp
+  src/gnss.cpp
   src/integrity.cpp
   src/live.cpp
   src/mapnav.cpp
+  src/mavlink.cpp
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
   src/perception.cpp
+  src/aero.cpp
+  src/trainer.cpp
   src/avoidance.cpp
   src/planner.cpp
+  src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
+  src/scene.cpp
+  src/sensor_models.cpp
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp
   src/swarm.cpp
+  src/telemetry_log.cpp
+  src/trajectory.cpp
+  src/utm.cpp
   src/terrain.cpp
   src/tracking.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
+# Where map_source = atlas:<site> finds the ground station's field maps.
+target_compile_definitions(kestrel PRIVATE KESTREL_ATLAS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas")
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
 if(MSVC)
   target_compile_options(kestrel PRIVATE /W4 /permissive- /utf-8)
@@ -68,7 +81,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_feed)
+foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -76,6 +89,11 @@ foreach(app kestrel_sim kestrel_swarm kestrel_replay kestrel_bench kestrel_hil_f
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endforeach()
+find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread pool
+target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
+endif()
 set_target_properties(kestrel_firmware_host PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
   RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
@@ -94,19 +112,32 @@ if(KESTREL_BUILD_TESTS)
     tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_config.cpp
+    tests/test_fdi.cpp
     tests/test_integrity.cpp
+    tests/test_gnss.cpp
     tests/test_live.cpp
     tests/test_mapnav.cpp
+    tests/test_mavlink.cpp
     tests/test_nav.cpp
+    tests/test_payload.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_rotor.cpp
+    tests/test_precision.cpp
+    tests/test_safety.cpp
+    tests/test_sensor_models.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
     tests/test_swarm.cpp
+    tests/test_telemetry_log.cpp
     tests/test_terrain.cpp
-    tests/test_tracking.cpp)
-  target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main)
+    tests/test_tracking.cpp
+    tests/test_trajectory.cpp
+    tests/test_utm.cpp
+    tests/test_trainer.cpp
+    tests/test_vehicle.cpp)
+  target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
@@ -121,7 +152,7 @@ if(KESTREL_PYTHON)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
   set_target_properties(kestrel PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp)
   target_link_libraries(kestrel_py PRIVATE kestrel)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
@@ -134,6 +165,19 @@ if(EMSCRIPTEN)
   set_target_properties(kestrel_live PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
   target_link_options(kestrel_live PRIVATE -sMODULARIZE=1 -sEXPORT_NAME=KestrelLive -sALLOW_MEMORY_GROWTH=1
                       -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString)
+endif()
+
+# Single precision: the navigation filter compiled with float, for parts without a
+# double-precision FPU, and checked for consistency by the same Monte Carlo test as double.
+if(KESTREL_BUILD_TESTS)
+  # The device firmware is included so the float build of what would ship is compiled too.
+  add_library(kestrel_nav_f32 STATIC src/nav.cpp src/nav_filter.cpp firmware/device.cpp)
+  target_include_directories(kestrel_nav_f32 PUBLIC include firmware)
+  target_compile_definitions(kestrel_nav_f32 PUBLIC KESTREL_SCALAR=float)
+  target_link_libraries(kestrel_nav_f32 PUBLIC Eigen3::Eigen)
+  add_executable(kestrel_tests_f32 tests/test_precision.cpp)
+  target_link_libraries(kestrel_tests_f32 PRIVATE kestrel_nav_f32 GTest::gtest_main)
+  gtest_discover_tests(kestrel_tests_f32 DISCOVERY_TIMEOUT 60)
 endif()
 
 include(cmake/Quality.cmake)

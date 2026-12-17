@@ -5,6 +5,7 @@
 
 #include "kestrel/config.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/simulation.hpp"
 #include "kestrel/swarm.hpp"
 
 using namespace kestrel;
@@ -100,6 +101,144 @@ TEST(Cbba, ALaneInProgressIsScoredOnWhatIsLeftAndKept) {
   converge(agents, {Vec2(500, 0), Vec2(100, 30)});
   EXPECT_EQ(agents[0].winner(0), 0);
   EXPECT_EQ(agents[1].winner(0), 0);
+}
+
+TEST(Cbba, AFasterAirframeWinsALaneItFinishesSooner) {
+  // Lane 0 runs from (100, 0) to (900, 0). A multirotor at 10 m/s sits 100 m from it; a wing at
+  // 18 m/s sits 316 m away but still finishes first (62 s against 90 s), so it wins the lane.
+  const std::vector<Lane> lanes = rows(1);
+  std::vector<CbbaAgent> mixed = {CbbaAgent(0, lanes, 10.0), CbbaAgent(1, lanes, 18.0)};
+  converge(mixed, {Vec2(0, 0), Vec2(0, 300)});
+  EXPECT_EQ(mixed[0].winner(0), 1);
+  std::vector<CbbaAgent> same = {CbbaAgent(0, lanes, 10.0), CbbaAgent(1, lanes, 10.0)};
+  converge(same, {Vec2(0, 0), Vec2(0, 300)});
+  EXPECT_EQ(same[0].winner(0), 0);
+}
+
+TEST(SwarmWorld, EachAirframeBidsAtItsOwnSpeedAndWingsFlyAboveRotors) {
+  // One lane, east of the pads (agents 0, 1, 2 launch at -30, 0 and 30 m east). The multirotor
+  // on the east pad is nearest; the tail-sitter on the west pad is faster on the wing.
+  auto owner = [](const char* airframes) {
+    Config c;
+    for (const char* kv : {"agents=3", "duration=5", "survey=100 600 500 600", airframes}) c.set(kv);
+    SwarmWorld world(Scenario::fromConfig(c), 1);
+    while (world.step()) {
+    }
+    return std::make_pair(world.laneOwner(0), world.agent(0).scenario().altitude - world.agent(1).scenario().altitude);
+  };
+  EXPECT_EQ(owner("airframes=multirotor multirotor multirotor"), std::make_pair(2, 0.0));
+  EXPECT_EQ(owner("airframes=tailsitter multirotor multirotor"), std::make_pair(0, 20.0));
+  EXPECT_EQ(owner("airframes=tailsitter vtol tailsitter").second, -20.0);
+}
+
+TEST(SwarmWorld, AnIdleMultirotorHoldsAsARelaySoTheFarDronesClaimsGetThrough) {
+  // Pads at -30, 0 and 30 m east; lane 0 at -50 m, lane 1 at 600 m, radio range 400 m. Agent 2
+  // flies out to lane 1 and out of range; agent 1 has no lane. Ten seconds of silence later the
+  // others presume agent 2 lost and re-auction its lane.
+  struct Outcome {
+    int owner = -1;  // who holds lane 1 at the end
+    std::vector<SwarmEvent> relays;
+    double east[3] = {0, 0, 0};
+  };
+  auto run = [](const char* hold) {
+    Config c;
+    for (const char* kv : {"agents=3", "duration=85", "comm_relay=1", "comm_range=400", "survey=100 -50 300 600",
+                           "survey_spacing=650", hold}) {
+      c.set(kv);
+    }
+    SwarmWorld world(Scenario::fromConfig(c), 1);
+    while (world.step()) {
+    }
+    Outcome o;
+    o.owner = world.laneOwner(1);
+    for (const SwarmEvent& e : world.events()) {
+      if (e.kind == "relay") o.relays.push_back(e);
+    }
+    for (int i = 0; i < 3; ++i) o.east[i] = world.agent(i).truth().p.y();
+    return o;
+  };
+  const Outcome off = run("relay_hold=0");
+  EXPECT_TRUE(off.relays.empty());
+  EXPECT_EQ(off.owner, 1);  // agent 2 still flies it too: two drones on one lane
+  const Outcome on = run("relay_hold=1");
+  ASSERT_EQ(on.relays.size(), 1u);
+  EXPECT_EQ(on.relays[0].agent, 1);
+  EXPECT_NE(on.relays[0].detail.find("agent 2"), std::string::npos);
+  EXPECT_EQ(on.owner, 2);  // its claims got through the relay: only agent 2 holds the lane
+  EXPECT_LT(on.east[0], on.east[1]);  // the relay sits between the others and agent 2
+  EXPECT_LT(on.east[1], on.east[2]);
+  Config no_relay;
+  no_relay.set("relay_hold=1");
+  EXPECT_THROW(Scenario::fromConfig(no_relay), std::runtime_error);  // needs comm_relay
+}
+
+TEST(SwarmWorld, APlannedRelayIsInPlaceBeforeTheRadioSplits) {
+  // The setup above: agent 2's route takes it out of range at about 55 s. Predicting that from
+  // the routes, agent 1 sets out long before, so nobody is ever presumed lost. Without a relay,
+  // all three are.
+  auto events = [](const char* hold) {
+    Config c;
+    for (const char* kv : {"agents=3", "duration=85", "comm_relay=1", "comm_range=400", "survey=100 -50 300 600",
+                           "survey_spacing=650", hold}) {
+      c.set(kv);
+    }
+    SwarmWorld world(Scenario::fromConfig(c), 1);
+    while (world.step()) {
+    }
+    std::vector<SwarmEvent> out;
+    for (const SwarmEvent& e : world.events()) {
+      if (e.kind == "relay" || e.kind == "agent_presumed_lost") out.push_back(e);
+    }
+    return out;
+  };
+  EXPECT_EQ(events("relay_hold=0").size(), 4u);
+  const std::vector<SwarmEvent> planned = events("relay_hold=1");
+  ASSERT_EQ(planned.size(), 1u);
+  EXPECT_EQ(planned[0].kind, "relay");
+  EXPECT_LT(planned[0].t, 30.0);
+}
+
+TEST(SwarmWorld, ARelayAnnouncesItselfSoNoSecondDroneFliesOutForTheSameTeammate) {
+  // swarm_ddil_relay: agent 2 fails out of range at 250 s. One multirotor holds as its relay
+  // and gives it up 10 s later. Before relays announced that, a second drone with no lanes
+  // left flew out for agent 2 at about 320 s.
+  SwarmWorld world(Scenario::fromConfig(Config::load(std::string(KESTREL_SCENARIO_DIR) + "/swarm_ddil_relay.cfg")), 1);
+  while (world.step()) {
+  }
+  std::vector<SwarmEvent> relays;
+  for (const SwarmEvent& e : world.events()) {
+    if (e.kind == "relay") relays.push_back(e);
+  }
+  ASSERT_EQ(relays.size(), 1u);
+  EXPECT_NE(relays[0].detail.find("agent 2"), std::string::npos);
+}
+
+TEST(CooperativeLocalization, RepeatedRangesToOneAnchorDoNotCollapseTheCovariance) {
+  // Sixty ranges to one anchor whose estimate is 0.4 m off along the line of sight: an error
+  // every range repeats. Fused as independent, the drone's variance along the line collapses
+  // and that 0.4 m sits many sigma out; fused by covariance intersection it stays consistent.
+  auto fuse = [](bool intersect) {
+    Config c;
+    AgentSim agent(Scenario::fromConfig(c), 1);
+    const Vec3 truth = agent.truth().p;
+    const Vec3 anchor = truth + Vec3(100.0, 0.0, 0.0);
+    const Mat3 anchor_cov = Mat3::Identity() * 0.09;  // 0.3 m
+    const double sigma = 0.3;
+    for (int k = 0; k < 60; ++k) {
+      const double s = intersect ? intersectedRangeSigma(agent.navigation().state().p, agent.navigation().cov().block<3, 3>(0, 0),
+                                                         anchor + Vec3(0.4, 0.0, 0.0), anchor_cov, sigma)
+                                 : sigma;
+      if (s > 0.0) agent.fuseRange(anchor + Vec3(0.4, 0.0, 0.0), anchor_cov, 100.0, s);
+    }
+    const double var = agent.navigation().cov()(0, 0);  // along the line of sight (north)
+    const double err = agent.navigation().state().p.x() - truth.x();
+    return std::make_pair(var, sq(err) / var);
+  };
+  const auto naive = fuse(false), intersected = fuse(true);
+  EXPECT_LT(naive.first, 0.01);   // 60 "independent" ranges: about 0.18 / 60
+  EXPECT_GT(naive.second, 9.0);   // the shared 0.4 m error is beyond 3 sigma: overconfident
+  EXPECT_GE(intersected.first, 0.18 - 1e-6);  // never below one range: 0.3^2 + 0.3^2
+  EXPECT_LT(intersected.second, 9.0);
 }
 
 TEST(Cbba, ALateOrRelayedOldCopyOfClaimsDoesNotUndoNewerOnes) {

@@ -32,7 +32,9 @@ class Rng {
   double normal(double sigma) { return sigma * normal(); }
 
   // Braced initialisation evaluates left to right, so the draw order is fixed.
-  Vec3 normal3(double sigma) { return Vec3{normal(sigma), normal(sigma), normal(sigma)}; }
+  Vec3 normal3(double sigma) {
+    return Vec3{Scalar(normal(sigma)), Scalar(normal(sigma)), Scalar(normal(sigma))};
+  }
 
  private:
   std::mt19937_64 gen_;

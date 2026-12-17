@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
+import { elevations, template, validate } from "../../dashboard/live/missions.mjs";
 import { FieldSite } from "../../dashboard/live/geography.mjs";
 
 const directory = new URL("../../dashboard/live/assets/atlas/", import.meta.url);
@@ -31,6 +32,18 @@ for (const { name } of sites) {
     const heights = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
     const site = new FieldSite("", meta, heights);
     assert.ok(Number.isFinite(site.baseHeight));
+    const edge = Math.min(15600, site.gridReach - 400);
+    const plan = template("sandbox", { sandbox: { text: "" } }, null, name);
+    plan.area = [100, -200, edge, 200];
+    plan.grid = true;
+    assert.equal(validate(plan, null, site), plan);
+    const { step, grid } = elevations(plan, site);
+    assert.ok(step > 300 && step <= 500 && step * 32 >= edge);
+    assert.ok(grid.every(Number.isFinite));
+    if (edge < 15600) {
+      plan.area[2] = 15600;
+      assert.throws(() => validate(plan, null, site), /field map/);
+    }
     assert.ok(site.baseHeight >= meta.minM - 0.5 && site.baseHeight <= meta.maxM + 0.5);
     assert.ok(Math.abs(site.ground(...site.atUV(0, 0)) - heights[0] / 10) < 1e-6);
     const [lat, lon] = site.latLng(1000, 500);

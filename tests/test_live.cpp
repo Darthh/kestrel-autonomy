@@ -52,6 +52,31 @@ TEST(LiveSession, AnExportedSessionReplaysBitForBit) {
   expectSameAsReplay(live, exported, 4);
 }
 
+TEST(LiveSession, AnAirDefenseDownsEachDroneSixSecondsAfterLaunch) {
+  LiveSession live(kScenario, 4);
+  live.advance(20.0);
+  live.addZone("air_defenses", 300, 0, 500);  // covers the whole survey
+  live.advance(120.0);
+  const auto& events = live.world().events();
+  int downed = 0;
+  for (int i = 0; i < live.world().agents(); ++i) {
+    if (!live.world().shotDown(i)) continue;
+    ++downed;
+    double launch = -1.0, impact = -1.0;
+    for (const auto& ev : events) {
+      if (ev.agent != i) continue;
+      if (ev.kind == "missile_inbound") launch = ev.t;
+      if (ev.kind == "shot_down") impact = ev.t;
+    }
+    ASSERT_GE(launch, 20.0) << "drone " << i;
+    EXPECT_NEAR(impact - launch, 6.0, 0.01) << "drone " << i;
+    EXPECT_FALSE(live.world().alive(i));
+  }
+  EXPECT_GT(downed, 0);
+  EXPECT_NE(live.state().find("\"shot_down\""), std::string::npos);
+  expectSameAsReplay(live, live.exportConfig(), 4);
+}
+
 TEST(LiveSession, RewindDropsLaterCommandsAndReplaysTheRest) {
   LiveSession live(kScenario, 9);
   live.advance(20.0);
@@ -67,6 +92,27 @@ TEST(LiveSession, RewindDropsLaterCommandsAndReplaysTheRest) {
   expectSameAsReplay(live, live.exportConfig(), 9);
 }
 
+TEST(LiveSession, RewindRestoresTheNearestCheckpointAndBranchesFromIt) {
+  LiveSession live(kScenario, 4);
+  live.advance(40.0);
+  live.addZone("gps_jammers", 300, 100, 120);
+  live.advance(60.0);  // checkpoints at 30, 60 and 90 s (then 120)
+  live.setWind(9.0, 200.0);
+  live.outage("vo_outages", 20.0);
+  live.advance(50.0);
+  EXPECT_EQ(live.checkpoints(), 4u);
+  EXPECT_DOUBLE_EQ(live.rewind(95.0), 90.0);  // replays 5 s, not 95
+  EXPECT_DOUBLE_EQ(live.time(), 95.0);
+  EXPECT_EQ(live.exportConfig().find("wind_changes = 9"), std::string::npos);
+  expectSameAsReplay(live, live.exportConfig(), 4);  // bit for bit what a replay from 0 reaches
+  live.failAgent(1);  // a new branch from here
+  live.advance(40.0);
+  EXPECT_FALSE(live.world().alive(1));
+  expectSameAsReplay(live, live.exportConfig(), 4);
+  EXPECT_DOUBLE_EQ(live.rewind(10.0), 0.0);  // before the first checkpoint: from the start
+  expectSameAsReplay(live, live.exportConfig(), 4);
+}
+
 TEST(LiveSession, ABadCommandIsRefusedAndChangesNothing) {
   LiveSession live(kScenario, 1);
   live.advance(10.0);
@@ -78,6 +124,19 @@ TEST(LiveSession, ABadCommandIsRefusedAndChangesNothing) {
   EXPECT_EQ(live.exportConfig(), before);
   EXPECT_NE(live.state().find("\"agents\":["), std::string::npos);
   EXPECT_NE(live.layers().find("\"lanes\":["), std::string::npos);
+}
+
+TEST(LiveSession, ReportsEachVehiclesTreeAndTheMissionLimits) {
+  LiveSession live(std::string(kScenario) + "nav_sigma_max = 18\n", 2);
+  live.advance(30.0);
+  const std::string tree = live.tree(1);
+  EXPECT_EQ(tree.rfind("{\"name\":\"Root\",\"kind\":\"fallback\",\"status\":\"running\"", 0), 0u) << tree;
+  EXPECT_NE(tree.find("\"name\":\"ReturnToHome\""), std::string::npos) << tree;
+  EXPECT_THROW(live.tree(3), std::runtime_error);
+  EXPECT_NE(live.layers().find("\"nav_sigma_max\":18.00"), std::string::npos) << live.layers();
+  EXPECT_NE(live.layers().find("\"airframe\":\"multirotor\""), std::string::npos) << live.layers();
+  EXPECT_NE(live.layers().find("\"comm_range\":"), std::string::npos) << live.layers();
+  EXPECT_NE(live.state().find("\"goal\":["), std::string::npos) << "a flying drone reports where guidance is taking it";
 }
 
 
@@ -120,6 +179,7 @@ TEST(LiveSession, MixedPadsAndPayloadSurviveEventReplay) {
   EXPECT_NE(text.find("\"accel\":["), std::string::npos);
   EXPECT_GT(s.world().agent(0).status().accel.norm(), 0.0);
   EXPECT_EQ(s.world().agent(1).scenario().airframe, "vtol");
+  EXPECT_NE(s.layers().find("\"airframes\":[\"multirotor\",\"vtol\",\"tailsitter\"]"), std::string::npos);
   expectSameAsReplay(s, s.exportConfig(), 3);
   EXPECT_THROW(LiveSession("agents=2\nairframes=vtol\n", 1), std::runtime_error);
   EXPECT_THROW(LiveSession("payload_fraction=-1\n", 1), std::runtime_error);

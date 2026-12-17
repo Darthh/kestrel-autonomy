@@ -9,9 +9,11 @@
 
 #include "kestrel/autonomy_api.hpp"
 #include "kestrel/bt.hpp"
+#include "kestrel/deep_ptr.hpp"
 #include "kestrel/nav.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/trajectory.hpp"
 #include "kestrel/ship.hpp"
 
 namespace kestrel {
@@ -29,6 +31,9 @@ struct Guidance {
   GuidanceMode mode = GuidanceMode::Idle;
   Vec3 target = Vec3::Zero();
   Vec3 velocity = Vec3::Zero();  // the target's own velocity (a moving deck), fed forward
+  // Start of a survey lane ending at target, which a wing follows as a line. NaN: fly at target.
+  Vec3 origin = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  Vec3 accel = Vec3::Zero();  // a trajectory's acceleration, fed forward
 };
 
 // What the autonomy can see on a tick. It never sees the truth.
@@ -43,6 +48,9 @@ struct MissionInputs {
   double safety_blocked = 0.0;  // s the runtime safety monitor has been overriding the tree
   bool deck_valid = false;  // a deck-state broadcast from the ship arrived this tick
   DeckState deck;
+  bool motor_ok = true;  // false once a rotor has failed (ESC telemetry)
+  bool carrying = false;  // a slung load is on the hook
+  Vec3 load_offset = Vec3::Zero();  // where it hangs relative to the vehicle, NED (cable-angle sensor)
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -50,7 +58,7 @@ struct MissionInputs {
 // into an acceleration command.
 //
 //   Root (reactive fallback)
-//   |- EmergencyLand: EmergencyRequired (critical battery or IMU fault) -> LandInPlace
+//   |- EmergencyLand: EmergencyRequired (critical battery, IMU fault or motor failure) -> LandInPlace
 //   |- ReturnToHome:  RthRequired -> FlyHome -> Land
 //   `- Mission:       Takeoff -> Survey -> FlyHome -> Land
 //
@@ -69,7 +77,9 @@ struct MissionInputs {
 class Mission {
  public:
   explicit Mission(const Scenario& scenario);
-  Mission(const Mission&) = delete;  // tree callbacks capture `this`, so no copies or moves
+  // A copy (a sim checkpoint) takes every member over, and builds its own behavior tree on
+  // first use, since the tree's callbacks capture the mission they were built for.
+  Mission(const Mission&) = default;
   Mission& operator=(const Mission&) = delete;
 
   void tick(const MissionInputs& in);  // 10 Hz
@@ -78,10 +88,13 @@ class Mission {
   bool finished() const { return finished_; }
   const std::string& outcome() const { return outcome_; }  // completed | rth:<reason> | emergency_land
   const std::string& activePath() const { return path_; }
+  const bt::Node& tree() const { return root(); }
   const Guidance& guidance() const { return guidance_; }
   const std::vector<Event>& events() const { return events_; }
   const std::vector<Vec3>& waypoints() const { return waypoints_; }
   bool airborne() const { return airborne_; }
+  // Flying a leg in hover flight: the only time collision avoidance steers the vehicle.
+  bool givesWay() const { return airborne_ && !wing_ && guidance_.mode == GuidanceMode::Goto; }
   // Swarm use: replace the remaining survey plan, and say when no more tasks will come.
   // `transit[i]` marks the leg into waypoint i as a transit leg; by default every second one
   // (0, 2, 4, ...) is, as in a list of row entries and exits.
@@ -92,6 +105,7 @@ class Mission {
   std::size_t nextWaypoint() const { return next_wp_; }
   bool wingMode() const { return wing_; }
   int waveOffs() const { return wave_offs_; }
+  bool releaseRequested() const { return release_; }  // a skill asked to drop the slung load
 
   // Horizontal 1-sigma position uncertainty, m.
   static double horizontalSigma(const Mat3& pos_cov);
@@ -103,6 +117,10 @@ class Mission {
   const std::array<double, kContingencyFeatures>& contingencyFeatures() const { return features_; }
   // An outside decision (contingency = external) to stop the survey and go home.
   void requestReturn(const std::string& why);
+  // Ground-station commands (kestrel_mavlink --autopilot), in any contingency mode: fly home and
+  // land (outcome rth:operator), or land where it is (outcome landed).
+  void commandReturn();
+  void commandLand();
 
  private:
   bool rthRequired();
@@ -113,6 +131,7 @@ class Mission {
   void updateFeatures();
   bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
+  double wingAccept() const;  // m: waypoint reached, hovering or on the wing
   void planRoute(const Vec3& goal, bool transit);
   std::vector<Zone> knownJammers(bool transit) const;
   int activeZones() const;
@@ -121,27 +140,52 @@ class Mission {
   Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
   bt::Status flyTo(const Vec3& target, double tolerance, bool entering, bool transit = true,
-                   const Vec3& velocity = Vec3::Zero());
+                   const Vec3& velocity = Vec3::Zero(), bool moving_home = false);
   bt::Status land(const Vec3& target, bool entering);
   bt::Status recover(bool entering);  // land on the ship's deck
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
+  // trajectory = minsnap: one minimum-snap trajectory through the rest of the survey,
+  // tracked with feed-forward, when there are no zones or jammers to route around.
+  bool usesTrajectory() const;
+  bt::Status followTrajectory(bool entering);
   DeckState deckNow() const;          // the last broadcast, dead-reckoned to now
   Vec3 homeNow() const;               // the pad, or the deck's landing spot
   void log(std::string kind, std::string detail = "");
+  void buildTree();
+  bt::Node& root() const;
 
   Scenario s_;
   Vec3 home_ = Vec3::Zero();
   std::vector<Vec3> waypoints_;
   std::vector<char> transit_;
   std::size_t next_wp_ = 0;
-  std::unique_ptr<bt::Node> root_;
+  // The tree's callbacks capture `this`, so a copy keeps only the original's progress until
+  // root() builds its own tree and restores it.
+  struct Tree {
+    std::unique_ptr<bt::Node> root;
+    std::vector<bt::NodeState> saved;
+    Tree() = default;
+    Tree(const Tree& other) : saved(other.saved) {
+      if (other.root) other.root->saveState(saved);
+    }
+    Tree(Tree&&) = default;
+    Tree& operator=(const Tree&) = delete;
+    Tree& operator=(Tree&&) = default;
+    ~Tree() = default;
+  };
+  mutable Tree tree_;
+  std::array<double, 2> fly_home_height_{};  // return height latched by each FlyHome node
   std::vector<Zone> zones_;
   std::vector<Vec3> route_;  // detour points to the current goal
   Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  bool routing_to_deck_ = false;
   int zones_planned_ = -1;  // active zones when the route was planned
   bool vtol_ = false, wing_ = false, transitioning_ = false, back_transition_ = false;
-  mutable int turn_dir_ = 0;
-  bool slowing_ = false;      // wing flight: slowing to transition speed before pitching up to hover  // wing flight: the way a turn toward a target behind was begun
+  double hover_height_ = 0.0;  // m: takeoff and landing height; a high-flying VTOL climbs the rest on the wing
+  mutable int turn_dir_ = 0;  // direction chosen for a turn toward a target behind
+  mutable double circling_since_ = -1.0;
+  mutable bool opening_ = false;  // wing flight: flying on to open the distance to a waypoint inside the turn
+  bool slowing_ = false;      // wing flight: slowing to transition speed before pitching up to hover
 
   MissionInputs in_;
   Guidance guidance_;
@@ -163,7 +207,10 @@ class Mission {
   std::size_t sigma_count_ = 0;
   double next_feature_t_ = 0.0;
   std::string requested_;  // pending outside return request
-  std::unique_ptr<api::Skill> skill_;
+  bool commanded_return_ = false;
+  bool land_requested_ = false;  // by a ground station, or mission_end = land after the last waypoint
+  bool holding_ = false;         // mission_end = hold, at the last waypoint
+  DeepPtr<api::Skill> skill_;
   std::string skill_status_;
   bool ship_ = false;
   DeckPredictor predictor_;
@@ -172,6 +219,11 @@ class Mission {
   bool descending_ = false;   // recovery: in the final descent rather than holding above the deck
   bool deck_waiting_ = false;
   int wave_offs_ = 0;
+  bool release_ = false;
+  MinSnapTrajectory traj_;
+  std::size_t traj_first_ = 0;  // the waypoint the trajectory's second point is
+  double traj_t_ = 0.0;         // s along it
+  double traj_last_ = 0.0;      // mission time of the last update
 };
 
 }  // namespace kestrel

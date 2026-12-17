@@ -1,5 +1,5 @@
 import { callsign, clock, colors, distance } from "./geography.mjs";
-import { missions, sites, weather, estimate } from "./missions.mjs";
+import { missions, sites, weather } from "./missions.mjs";
 import { summary } from "./recorder.mjs";
 import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.js";
 
@@ -60,7 +60,7 @@ export function workload(rec, k, id, c) {
         "</details>"
       : "") +
     stats([
-      ["Est. time left", f.finished ? "Complete" : elapsed(Math.max(0, estimate(rec.plan).seconds - f.t))],
+      ["Est. time left", f.finished ? "Complete" : elapsed(Math.max(0, rec.scheduled - f.t))],
     ]) +
     "<h3>Observation footprint</h3>" +
     coverage(c) +
@@ -126,15 +126,10 @@ function advice(s, c, p) {
   if (s.total && s.done < s.total)
     notes.push(s.total - s.done + " lanes remain. Check the final assignments against early returns.");
   if (s.reassignments) {
-    const t = s.events.find((e) => e.kind === "agent_failed").t;
-    const dt = s.events.find((e) => e.kind === "handoff").t - t;
-    notes.push(
-      "The team reassigned " +
-        s.reassignments +
-        " lanes. The first transfer took " +
-        dt.toFixed(1) +
-        " s after the failure. Compare with an uninterrupted run in Studio."
-    );
+    const handoff = s.events.find((e) => e.kind === "handoff");
+    const loss = s.events.find((e) => ["agent_failed", "shot_down", "crashed"].includes(e.kind) && e.t <= handoff.t);
+    const timing = loss ? " The first transfer took " + (handoff.t - loss.t).toFixed(1) + " s after the loss." : "";
+    notes.push("The team reassigned " + s.reassignments + (s.reassignments === 1 ? " lane." : " lanes.") + timing);
   }
   if (c.pct < 95 && s.done === s.total && s.total)
     notes.push(
@@ -166,6 +161,30 @@ function advice(s, c, p) {
     ? notes
     : ["No coaching flags at this frame. Compare repeat seeds to assess variability."];
 }
+// What the instructor's changes cost: this run against the same plan and seed flown without
+// them (station.js runs that in the worker). The worker samples every 2 s or more.
+function instructorCost(rec, s) {
+  const changes = s.events.filter((e) => e.kind === "instructor").length;
+  if (!changes) return "";
+  const b = rec.baseline?.key === JSON.stringify(rec.plan) ? rec.baseline : null;
+  const line = !b
+    ? btn("baseline", "Fly it without them")
+    : b.running
+      ? "<p>Flying the same plan and seed without them in the background…</p>"
+      : b.error
+        ? '<p class="danger">' + esc(b.error) + "</p>"
+        : stats([
+            ["Survey done, this run", s.surveyed === null ? "Not yet" : clock(s.surveyed)],
+            ["Survey done, no changes", b.survey === null ? "Never" : clock(b.survey)],
+            [
+              "Cost",
+              s.surveyed === null || b.survey === null
+                ? "—"
+                : (s.surveyed >= b.survey ? "+" : "−") + Math.abs(s.surveyed - b.survey).toFixed(0) + " s",
+            ],
+          ]) + '<p class="muted">The no-change run is sampled every 2 s or more, so the cost is good to a couple of seconds.</p>';
+  return "<h3>Cost of " + changes + " instructor change" + (changes > 1 ? "s" : "") + "</h3>" + line;
+}
 export function briefDebrief(rec, k, c) {
   const s = summary(rec, k),
     a = s.agents[0];
@@ -185,6 +204,7 @@ export function briefDebrief(rec, k, c) {
     ]) +
     coverage(c) +
     (a.deck ? touchdown(a.deck) : "") +
+    instructorCost(rec, s) +
     "<h3>Instructor notes</h3>" +
     advice(s, c, rec.plan)
       .map((t) => "<p>" + t + "</p>")
@@ -265,7 +285,7 @@ export function reportView(rec, k, c, marks, decisions, photos, ack, experiment)
     stats([
       ["Alerts acknowledged", s.events.filter((e) => ack.has(e.key)).length],
       ["Instructor changes", s.events.filter((e) => e.kind === "instructor").length],
-      ["Scheduled / elapsed", clock(estimate(p).seconds) + " / " + clock(s.time)],
+      ["Scheduled / elapsed", clock(rec.scheduled) + " / " + clock(s.time)],
     ]) +
     (experiment
       ? "<p>Latest Studio comparison · " +

@@ -1,5 +1,8 @@
 #include "kestrel/nav.hpp"
 
+#include <algorithm>
+#include <limits>
+
 namespace kestrel {
 
 using namespace idx;
@@ -14,6 +17,10 @@ const char* toString(Sensor sensor) {
     case Sensor::PositionFix: return "fix";
     case Sensor::Range: return "range";
     case Sensor::Mag3: return "mag3";
+    case Sensor::TerrainHeight: return "terrain";
+    case Sensor::Airspeed: return "airspeed";
+    case Sensor::Flow: return "flow";
+    case Sensor::Lidar: return "lidar";
   }
   return "unknown";
 }
@@ -24,7 +31,7 @@ MatN defaultStartCov() {
   return sd.cwiseAbs2().asDiagonal();
 }
 
-Measurement gpsMeasurement(const Vec3& position, double sigma_h, double sigma_v) {
+Measurement gpsMeasurement(const Vec3& position, Scalar sigma_h, Scalar sigma_v) {
   Measurement m;
   m.sensor = Sensor::Gps;
   m.z = position;
@@ -33,7 +40,15 @@ Measurement gpsMeasurement(const Vec3& position, double sigma_h, double sigma_v)
   return m;
 }
 
-Measurement baroMeasurement(double altitude, double sigma) {
+Measurement gpsMeasurement(const Vec3& position, const Mat3& cov) {
+  Measurement m;
+  m.sensor = Sensor::Gps;
+  m.z = position;
+  m.R = cov;
+  return m;
+}
+
+Measurement baroMeasurement(Scalar altitude, Scalar sigma) {
   Measurement m;
   m.sensor = Sensor::Baro;
   m.z = MeasVec::Constant(1, altitude);
@@ -41,7 +56,7 @@ Measurement baroMeasurement(double altitude, double sigma) {
   return m;
 }
 
-Measurement magMeasurement(double yaw, double sigma) {
+Measurement magMeasurement(Scalar yaw, Scalar sigma) {
   Measurement m;
   m.sensor = Sensor::Mag;
   m.z = MeasVec::Constant(1, yaw);
@@ -49,7 +64,7 @@ Measurement magMeasurement(double yaw, double sigma) {
   return m;
 }
 
-Measurement voMeasurement(const Vec3& v_body, double sigma, int delay_steps) {
+Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps) {
   Measurement m;
   m.sensor = Sensor::Vo;
   m.z = v_body;
@@ -58,7 +73,7 @@ Measurement voMeasurement(const Vec3& v_body, double sigma, int delay_steps) {
   return m;
 }
 
-Measurement dragMeasurement(const Vec2& accel_xy, double sigma) {
+Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma) {
   Measurement m;
   m.sensor = Sensor::Drag;
   m.z = accel_xy;
@@ -75,11 +90,11 @@ Measurement positionFixMeasurement(const Vec2& north_east, const Mat2& cov) {
 }
 
 Vec3 magneticFieldNed() {
-  const double inclination = 60.0 * kPi / 180.0;
+  const Scalar inclination = 60.0 * kPi / 180.0;
   return Vec3(std::cos(inclination), 0.0, std::sin(inclination));
 }
 
-Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma,
+Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, Scalar range, Scalar sigma,
                              const Vec3& own_position) {
   Measurement m;
   m.sensor = Sensor::Range;
@@ -92,7 +107,7 @@ Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, double 
   return m;
 }
 
-Measurement mag3Measurement(const Vec3& field_body, double sigma) {
+Measurement mag3Measurement(const Vec3& field_body, Scalar sigma) {
   Measurement m;
   m.sensor = Sensor::Mag3;
   m.z = field_body;
@@ -100,9 +115,18 @@ Measurement mag3Measurement(const Vec3& field_body, double sigma) {
   return m;
 }
 
+Measurement terrainHeightMeasurement(Scalar height_agl, Scalar sigma, Scalar c, Scalar dn, Scalar de) {
+  Measurement m;
+  m.sensor = Sensor::TerrainHeight;
+  m.z = MeasVec::Constant(1, height_agl);
+  m.R = MeasMat::Constant(1, 1, sq(sigma));
+  m.anchor = Vec3(c, dn, de);
+  return m;
+}
+
 namespace nav {
 
-void propagate(NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
+void propagate(NavState& x, const Vec3& accel, const Vec3& gyro, Scalar dt, const FilterParams& params) {
   const Vec3 a_world = x.q.toRotationMatrix() * (accel - x.ba) + gravityNed();
   x.p += x.v * dt + 0.5 * a_world * dt * dt;
   x.v += a_world * dt;
@@ -110,7 +134,7 @@ void propagate(NavState& x, const Vec3& accel, const Vec3& gyro, double dt, cons
   x.bvo *= std::exp(-dt / params.vo_bias_tau);
 }
 
-Transition transition(const NavState& x, const Vec3& accel, const Vec3& gyro, double dt, const FilterParams& params) {
+Transition transition(const NavState& x, const Vec3& accel, const Vec3& gyro, Scalar dt, const FilterParams& params) {
   const Mat3 R = x.q.toRotationMatrix();
   Transition t;
   t.dt = dt;
@@ -123,8 +147,8 @@ Transition transition(const NavState& x, const Vec3& accel, const Vec3& gyro, do
 
 void applyTransitionRows(const Transition& t, MatN& M) {
   // Every row block reads the original rows it depends on, so copy the ones that change first.
-  const Eigen::Matrix<double, 3, kNavDim> v_rows = M.middleRows<3>(V);
-  const Eigen::Matrix<double, 3, kNavDim> th_rows = M.middleRows<3>(TH);
+  const Eigen::Matrix<Scalar, 3, kNavDim> v_rows = M.middleRows<3>(V);
+  const Eigen::Matrix<Scalar, 3, kNavDim> th_rows = M.middleRows<3>(TH);
   M.middleRows<3>(P) += t.dt * v_rows;
   M.middleRows<3>(V) += t.Fvth * th_rows + t.Fvba * M.middleRows<3>(BA);
   M.middleRows<3>(TH) = t.Fthth * th_rows - t.dt * M.middleRows<3>(BG);
@@ -149,8 +173,8 @@ MatN denseTransition(const Transition& t) {
   return F;
 }
 
-VecN processNoise(double dt, const FilterParams& params) {
-  const double phi = std::exp(-dt / params.vo_bias_tau);
+VecN processNoise(Scalar dt, const FilterParams& params) {
+  const Scalar phi = std::exp(-dt / params.vo_bias_tau);
   VecN q = VecN::Zero();
   q.segment<3>(V).setConstant(sq(params.accel_noise * dt));
   q.segment<3>(TH) = (Vec3::Constant(sq(params.gyro_noise * dt)) + params.gyro_extra_noise.cwiseAbs2() * dt).eval();
@@ -171,7 +195,7 @@ Vec3 airVelocityBody(const NavState& x) {
 
 }  // namespace
 
-MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor) {
+MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor, const Vec3& axis) {
   switch (sensor) {
     case Sensor::Gps: return x.p;
     case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
@@ -181,11 +205,22 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, co
     case Sensor::PositionFix: return x.p.head<2>();
     case Sensor::Range: return MeasVec::Constant(1, (x.p - anchor).norm());
     case Sensor::Mag3: return x.q.toRotationMatrix().transpose() * magneticFieldNed();
+    case Sensor::TerrainHeight:
+      return MeasVec::Constant(1, -x.p.z() - (anchor.x() + anchor.y() * x.p.x() + anchor.z() * x.p.y()));
+    case Sensor::Airspeed: return MeasVec::Constant(1, airVelocityBody(x).x());
+    case Sensor::Flow:  // flow de-rotated by the raw gyro, times the range d (anchor.x): the gyro bias leaks in as d * (bg_y, -bg_x)
+      return (x.q.toRotationMatrix().transpose() * x.v).head<2>() - anchor.x() * Vec2(x.bg.y(), -x.bg.x());
+    case Sensor::Lidar: {
+      // Distance along the beam u = R axis to the plane height = c + dn n + de e.
+      const Vec3 g(anchor.y(), anchor.z(), 1.0);
+      return MeasVec::Constant(1, -(x.p.z() + anchor.x() + anchor.y() * x.p.x() + anchor.z() * x.p.y()) /
+                                      g.dot(x.q.toRotationMatrix() * axis));
+    }
   }
   return MeasVec();
 }
 
-MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor) {
+MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor, const Vec3& axis) {
   const Mat3 Rt = x.q.toRotationMatrix().transpose();
   MeasJac H;
   switch (sensor) {
@@ -199,7 +234,7 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
       break;
     case Sensor::Mag: {
       // Central differences: the analytic ZYX form is easy to get wrong and this runs at 10 Hz.
-      constexpr double h = 1e-6;
+      constexpr Scalar h = 1e-6;
       const Mat3 R = Rt.transpose();
       H = MeasJac::Zero(1, kNavDim);
       for (int i = 0; i < 3; ++i) {
@@ -240,6 +275,34 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
       H = MeasJac::Zero(3, kNavDim);
       H.block(0, TH, 3, 3) = skew(Rt * magneticFieldNed());  // d(R'm)/dtheta for R_true = R Exp(theta)
       break;
+    case Sensor::TerrainHeight:
+      H = MeasJac::Zero(1, kNavDim);
+      H(0, P) = -anchor.y();
+      H(0, P + 1) = -anchor.z();
+      H(0, P + 2) = -1.0;
+      break;
+    case Sensor::Airspeed:
+      H = MeasJac::Zero(1, kNavDim);
+      H.block(0, V, 1, 3) = Rt.row(0);
+      H.block(0, TH, 1, 3) = skew(airVelocityBody(x)).row(0);
+      H.block(0, W, 1, 2) = -Rt.topLeftCorner<1, 2>();
+      break;
+    case Sensor::Flow:
+      H = MeasJac::Zero(2, kNavDim);
+      H.block(0, V, 2, 3) = Rt.topRows<2>();
+      H.block(0, TH, 2, 3) = skew(Rt * x.v).topRows<2>();
+      H(0, BG + 1) = -anchor.x();
+      H(1, BG) = anchor.x();
+      break;
+    case Sensor::Lidar: {
+      const Vec3 g(anchor.y(), anchor.z(), 1.0);
+      const Scalar den = g.dot(Rt.transpose() * axis);
+      const Scalar s = predict(sensor, x, params, anchor, axis)(0);
+      H = MeasJac::Zero(1, kNavDim);
+      H.block(0, P, 1, 3) = -g.transpose() / den;
+      H.block(0, TH, 1, 3) = (s / den) * g.transpose() * Rt.transpose() * skew(axis);  // du/dtheta = -R [axis]x
+      break;
+    }
   }
   return H;
 }
@@ -250,12 +313,20 @@ MeasVec residual(Sensor sensor, const MeasVec& z, const MeasVec& h) {
   return r;
 }
 
-double gate(int dim) {
+Scalar gate(int dim) {
   switch (dim) {
     case 1: return 10.83;
     case 2: return 13.82;
     default: return 16.27;
   }
+}
+
+Scalar faultGate(int dim) {
+  // Exact quantiles: scipy.stats.chi2.isf(1e-5, k).
+  static constexpr Scalar kTable[] = {19.51, 23.03, 25.90, 28.47, 30.86, 33.11, 35.26, 37.33,
+                                      39.34, 41.30, 43.21, 45.08, 46.91, 48.72, 50.49, 52.24};
+  if (dim < 1) return std::numeric_limits<Scalar>::infinity();
+  return kTable[std::min(dim, 16) - 1];
 }
 
 NavState boxPlus(const NavState& x, const VecN& dx) {
@@ -284,7 +355,7 @@ VecN boxMinus(const NavState& a, const NavState& b) {
   return d;
 }
 
-double yawSigma(const NavState& x, const MatN& cov) {
+Scalar yawSigma(const NavState& x, const MatN& cov) {
   const MeasJac H = jacobian(Sensor::Mag, x, FilterParams{});
   return std::sqrt((H * cov * H.transpose())(0, 0));
 }

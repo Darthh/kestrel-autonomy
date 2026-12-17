@@ -9,14 +9,18 @@ on:
 permissions:
   contents: read
 
+# A newer push supersedes a pull request's run, but a run on main finishes: it builds and deploys
+# the site, and with several commits a few minutes apart, cancelling kept every deploy from landing.
+# GitHub still keeps at most one main run waiting behind the running one.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-test:
     name: Build, test, Monte Carlo
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -25,7 +29,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -c .github/site-constraints.txt
+
+      - name: Decode the Mission Bay aerial photo (read by a C++ test; the scenario runner decodes on demand)
+        run: PYTHONPATH=tools python -m kestrel_tools.atlas mission-bay
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
@@ -60,11 +67,45 @@ jobs:
         with:
           path: site
 
+  regression:
+    name: Regression report against the base branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt -c .github/site-constraints.txt
+
+      - name: Build this branch and the base branch
+        run: |
+          for dir in . base; do
+            cmake -S $dir -B $dir/build-regression -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
+            cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm --parallel
+          done
+
+      - name: Fly every scenario with both builds (5 seeds) and compare
+        run: |
+          PYTHONPATH=tools python -m kestrel_tools.compare run --sim base/build-regression/kestrel_sim --seeds 5 --out base.json
+          PYTHONPATH=tools python -m kestrel_tools.compare run --sim build-regression/kestrel_sim --seeds 5 --out head.json
+          PYTHONPATH=tools python -m kestrel_tools.compare diff base.json head.json | tee -a "$GITHUB_STEP_SUMMARY"
+
   deploy:
     name: Deploy dashboard
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       pages: write
       id-token: write

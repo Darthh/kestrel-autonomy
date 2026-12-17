@@ -23,12 +23,18 @@ constexpr double kSafetyBlockedLimit = 15.0;  // s of safety overrides before gi
 constexpr double kWingAccept = 35.0;    // m, waypoint reached in wing flight
 constexpr double kWingMinLeg = 150.0;   // m, legs longer than this are flown as a fixed wing
 constexpr double kBackTransition = 160.0;  // m from the landing point to start slowing to hover
-constexpr double kMaxLateral = 6.87;    // m/s^2, 35 degrees of bank
 // Wing and hover meet at this speed whatever the cruise: a faster aircraft accelerates the rest
 // of the way on the wing, and slows on the wing before pitching up to hover. (Above about 20 m/s
 // in hover, rotor drag and attitude chase each other and the airframe spins.)
 constexpr double kTransitionSpeed = 18.0;  // m/s
-constexpr double kWingDecel = 2.0;         // m/s^2, slowing on the wing
+// m: a wing turning wider follows lanes as lines and teardrops onto waypoints. Tighter turns
+// stay within a turn of the lane while chasing its end, as the V-BAT always has.
+constexpr double kWideTurn = 300.0;
+// A VTOL cruising above kHoverClimbMax climbs in hover only to kWingClimbFrom and the rest on
+// the wing, and comes home on the wing down to that height before slowing to hover.
+constexpr double kHoverClimbMax = 500.0;  // m
+constexpr double kWingClimbFrom = 150.0;  // m
+constexpr double kLevelBand = 30.0;       // m from the goal height that counts as level
 // Ship recovery
 constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
 constexpr double kDeckFast = 2.0;       // m/s descent (relative to the deck) above kDeckSlowBelow
@@ -71,7 +77,6 @@ Mission::Mission(const Scenario& scenario)
       vtol_(scenario.airframe == "vtol" || scenario.airframe == "tailsitter"),
       external_tasks_(scenario.agents > 1 || scenario.mission_type == "track"), ship_(scenario.ship) {
   // Lawnmower rows run north-south at fixed east offsets, alternating direction.
-  const double z = -s_.altitude;
   const std::vector<Lane> lanes = surveyLanes(s_);
   for (std::size_t r = 0; r < lanes.size(); ++r) {
     const bool forward = r % 2 == 0;
@@ -83,22 +88,53 @@ Mission::Mission(const Scenario& scenario)
     skill_ = api::makeSkill(s_.skill, s_.skill_args);
     waypoints_.clear();  // the skill decides where to fly
   }
-  setWaypoints(waypoints_);
+  std::vector<char> transit;  // empty: every second leg, as between lanes
+  if (!s_.waypoints.empty()) {
+    waypoints_ = s_.waypoints;
+    transit.assign(waypoints_.size(), 1);  // legs between points, not lanes to follow as lines
+  }
+  setWaypoints(waypoints_, transit);
 
+  // Stagger transition heights too. The first wing in an all-wing fleet
+  // uses the solo transition height. In a mixed fleet reserve it for rotors.
+  const bool rotors = std::find(s_.airframes.begin(), s_.airframes.end(), "multirotor") != s_.airframes.end();
+  const double offset = std::max(0.0, s_.wing_band - (rotors ? 0.0 : Scenario::kWingBand));
+  hover_height_ = vtol_ && (s_.altitude > kHoverClimbMax || s_.wing_band > 0.0)
+                      ? std::min(s_.altitude, kWingClimbFrom + offset)
+                      : s_.altitude;
+  buildTree();
+}
+
+bt::Node& Mission::root() const {
+  if (!tree_.root) {
+    // A copy: build this mission's own tree (the callbacks capture `this`), then carry on from
+    // the original's progress. Only tree_, which is mutable, changes.
+    const_cast<Mission*>(this)->buildTree();
+    std::size_t next = 0;
+    tree_.root->restoreState(tree_.saved, next);
+    tree_.saved.clear();
+  }
+  return *tree_.root;
+}
+
+void Mission::buildTree() {
   using bt::Action;
   using bt::Condition;
   using bt::Status;
-  const Vec3 above_home(home_.x(), home_.y(), z);
+  const Vec3 above_home(home_.x(), home_.y(), -hover_height_);
 
   auto emergency_required = std::make_unique<Condition>("EmergencyRequired", [this] {
     if (!emergency_ && flying_ && !in_.imu_ok) {
       emergency_ = true;
       log("emergency", "imu_fault: a gyro or accelerometer axis is stuck");
+    } else if (!emergency_ && flying_ && !in_.motor_ok) {
+      emergency_ = true;
+      log("emergency", "motor_failure: a rotor has lost thrust");
     } else if (!emergency_ && flying_ && in_.battery < s_.battery_critical) {
       emergency_ = true;
       log("emergency", "battery_critical: " + fmt(in_.battery) + "%");
     }
-    return emergency_;
+    return emergency_ || (flying_ && land_requested_);
   });
   auto takeoff = std::make_unique<Action>("Takeoff", [this, above_home](bool entering) {
     flying_ = true;  // from the first tick of the climb, faults and contingencies count
@@ -109,16 +145,23 @@ Mission::Mission(const Scenario& scenario)
     }
     return s;
   });
-  auto survey = std::make_unique<Action>(s_.skill.empty() ? "Survey" : "Skill", [this](bool) {
+  auto survey = std::make_unique<Action>(s_.skill.empty() ? "Survey" : "Skill", [this](bool entering) {
     if (skill_) return runSkill();
+    if (usesTrajectory()) return followTrajectory(entering);
     while (next_wp_ < waypoints_.size()) {
       if (insideAnyZone(waypoints_[next_wp_].head<2>(), zones_, zoneMargin(), in_.t)) {
         ++next_wp_;
         log("waypoint_skipped", std::to_string(next_wp_) + " is inside a no-fly zone");
         continue;
       }
-      if (flyTo(waypoints_[next_wp_], wing_ ? kWingAccept : kAcceptRadius, false, transit_[next_wp_] != 0) !=
-          Status::Success) {
+      if (flyTo(waypoints_[next_wp_], wingAccept(), false, transit_[next_wp_] != 0) != Status::Success) {
+        // Lanes are lines for a wing to follow: along a lane, and on the way to one, lined up on
+        // its extension so that a wide-turning wing does not start the lane with a loop.
+        if (route_.empty() && !transit_[next_wp_] && next_wp_ > 0) {
+          guidance_.origin = waypoints_[next_wp_ - 1];
+        } else if (route_.empty() && next_wp_ + 1 < waypoints_.size() && !transit_[next_wp_ + 1]) {
+          guidance_.origin = 2.0 * waypoints_[next_wp_] - waypoints_[next_wp_ + 1];
+        }
         break;
       }
       ++next_wp_;
@@ -129,6 +172,17 @@ Mission::Mission(const Scenario& scenario)
       if (vtol_) flyTo(homeNow() + Vec3(0.0, 0.0, -s_.altitude), kAcceptRadius, false);
       return Status::Running;
     }
+    if (next_wp_ == waypoints_.size() && s_.mission_end != "rtl") {
+      if (s_.mission_end == "land") {
+        if (!survey_done_) log("survey_complete");
+        survey_done_ = true;
+        land_requested_ = true;  // LandInPlace takes over on the next tick
+      } else if (!holding_) {
+        holding_ = true;  // hover at the last waypoint; battery and navigation rules stay in force
+        log("holding", "at the last waypoint");
+      }
+      return Status::Running;
+    }
     if (next_wp_ == waypoints_.size()) {
       if (!survey_done_) log("survey_complete");
       survey_done_ = true;
@@ -136,27 +190,36 @@ Mission::Mission(const Scenario& scenario)
     }
     return Status::Running;
   });
-  auto fly_home = [this, above_home] {
-    return std::make_unique<Action>("FlyHome", [this, above_home](bool e) {
-      if (!ship_) return flyTo(above_home, kAcceptRadius, e);
+  auto fly_home = [this](std::size_t slot) {
+    return std::make_unique<Action>("FlyHome", [this, slot](bool e) {
+      double& height = fly_home_height_[slot];
+      // A return during takeoff must not finish climbing to survey altitude first.
+      // Latch the return height once so noise cannot move the goal on every tick.
+      if (!ship_ && !wing_ && (in_.nav.p - home_).head<2>().norm() < kAcceptRadius) return Status::Success;
+      if (e) {
+        height = airborne_ ? hover_height_ : std::clamp(-in_.nav.p.z(), 0.0, hover_height_);
+        // Keep the height gained clearing a hill until the rotor is back at the pad.
+        if (!vtol_ && rth_reason_ == "safety_blocked") height = std::max(height, -in_.nav.p.z());
+      }
+      if (!ship_) return flyTo(home_ - Vec3(0.0, 0.0, height), kAcceptRadius, e);
       const DeckState d = deckNow();  // head for where the deck is, matching its speed on arrival
-      return flyTo(Vec3(d.position.x(), d.position.y(), -s_.altitude), 3.0 * kAcceptRadius, e, true,
-                   Vec3(d.velocity.x(), d.velocity.y(), 0.0));
+      return flyTo(Vec3(d.position.x(), d.position.y(), -height), 3.0 * kAcceptRadius, e, true,
+                   Vec3(d.velocity.x(), d.velocity.y(), 0.0), true);
     });
   };
   auto land_home = [this] {
     return std::make_unique<Action>("Land", [this](bool e) { return ship_ ? recover(e) : land(home_, e); });
   };
 
-  root_ = bt::composite<bt::Fallback>(
+  tree_.root = bt::composite<bt::Fallback>(
       "Root",
       bt::composite<bt::Sequence>(
           "EmergencyLand", std::move(emergency_required),
           std::make_unique<Action>("LandInPlace", [this](bool e) { return land(in_.nav.p, e); })),
       bt::composite<bt::Sequence>(
           "ReturnToHome", std::make_unique<Condition>("RthRequired", [this] { return rthRequired(); }),
-          fly_home(), land_home()),
-      bt::composite<bt::Sequence>("Mission", std::move(takeoff), std::move(survey), fly_home(), land_home()));
+          fly_home(0), land_home()),
+      bt::composite<bt::Sequence>("Mission", std::move(takeoff), std::move(survey), fly_home(1), land_home()));
 }
 
 void Mission::tick(const MissionInputs& in) {
@@ -171,7 +234,7 @@ void Mission::tick(const MissionInputs& in) {
   updateFeatures();
   updateFlightMode();
 
-  const bt::Status status = root_->tick();
+  const bt::Status status = root().tick();
   if (status == bt::Status::Success || status == bt::Status::Failure) {
     finished_ = true;
     if (status == bt::Status::Failure) {
@@ -180,6 +243,8 @@ void Mission::tick(const MissionInputs& in) {
       outcome_ = "emergency_land";
     } else if (survey_done_) {
       outcome_ = "completed";
+    } else if (land_requested_) {
+      outcome_ = "landed";
     } else {
       outcome_ = "rth:" + rth_reason_;
     }
@@ -187,7 +252,7 @@ void Mission::tick(const MissionInputs& in) {
     return;
   }
   const std::string previous = path_;
-  path_ = bt::activePath(*root_);
+  path_ = bt::activePath(root());
   if (path_ != previous) log("behavior", path_);
 }
 
@@ -195,7 +260,9 @@ Vec3 Mission::accelCommand(const NavState& nav) const {
   if (guidance_.mode == GuidanceMode::Idle) return Vec3::Zero();
   if (wing_ || transitioning_ || back_transition_) return wingCommand(nav);
   Vec3 v_des = kPosGain * (guidance_.target - nav.p);
-  limitHorizontal(v_des, s_.cruise_speed);
+  // Leave 20% of the horizontal acceleration budget for tracking errors while braking.
+  const double distance = (guidance_.target - nav.p).head<2>().norm();
+  limitHorizontal(v_des, std::min(s_.cruise_speed, std::sqrt(1.6 * kMaxAccelH * distance)));
   v_des.head<2>() += guidance_.velocity.head<2>();
   if (guidance_.mode == GuidanceMode::Land && ship_) {
     // Descend relative to the heaving deck, so touchdown speed does not depend on the waves.
@@ -204,7 +271,7 @@ Vec3 Mission::accelCommand(const NavState& nav) const {
     v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
   v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : kLandFast);
-  Vec3 a = kVelGain * (v_des - nav.v);
+  Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel;
   limitHorizontal(a, kMaxAccelH);
   a.z() = std::clamp(a.z(), -kMaxAccelV, kMaxAccelV);
   return a;
@@ -217,7 +284,10 @@ bool Mission::rthRequired() {
   const double sigma = horizontalSigma(in_.pos_cov);
   std::string reason;
   std::string detail;
-  if (geofenceAtRisk()) {
+  if (commanded_return_) {
+    reason = "operator";
+    detail = "return commanded by the ground station";
+  } else if (geofenceAtRisk()) {
     reason = "geofence";
     detail = fmt((in_.nav.p - home_).head<2>().norm()) + " m from home, sigma " + fmt(sigma) + " m";
   } else if (s_.contingency == "rules" && sigma > s_.nav_sigma_max) {
@@ -254,6 +324,16 @@ bool Mission::rthRequired() {
 
 void Mission::requestReturn(const std::string& why) { requested_ = why.empty() ? "requested" : why; }
 
+void Mission::commandReturn() {
+  commanded_return_ = true;
+  log("command", "return");
+}
+
+void Mission::commandLand() {
+  land_requested_ = true;
+  log("command", "land");
+}
+
 double Mission::finishCost() const {
   // Fly the rest of the survey, then home, at the cruise drain rate.
   double length = 0.0;
@@ -268,11 +348,12 @@ double Mission::finishCost() const {
 
 double Mission::legCost(double length) const {
   // Cruise `length` metres, then descend at about 1 m/s on average, plus 15 s margin. A VTOL
-  // with a known wing burn rate flies it on the wing and only the descent in hover.
+  // with a known wing burn rate flies it on the wing and only the descent from its hover height
+  // in hover.
   if (vtol_ && s_.battery_drain_wing >= 0.0) {
-    return length / s_.wing_speed * s_.battery_drain_wing + (s_.altitude / 1.0 + 15.0) * s_.battery_drain_hover;
+    return length / s_.wing_speed * s_.battery_drain_wing + (hover_height_ / 1.0 + 15.0) * s_.battery_drain_hover;
   }
-  const double seconds = length / s_.cruise_speed + s_.altitude / 1.0 + 15.0;
+  const double seconds = length / s_.cruise_speed + hover_height_ / 1.0 + 15.0;
   return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
 }
 
@@ -299,15 +380,21 @@ bool Mission::learnedReturn() {
 }
 
 bool Mission::geofenceAtRisk() const {
-  // Turn back while the 3-sigma position bound plus braking distance is still inside the fence.
+  // Turn back while the 3-sigma position bound plus the stopping distance is still inside the
+  // fence: braking for a hover, one turn radius for a wing, which turns away instead of stopping.
   const double dist = (in_.nav.p - home_).head<2>().norm();
   const double speed = in_.nav.v.head<2>().norm();
-  const double braking = speed * speed / (2.0 * kMaxAccelH);
+  const double braking = speed * speed / (wing_ ? s_.wingLateral() : 2.0 * kMaxAccelH);
   return dist + 3.0 * horizontalSigma(in_.pos_cov) + braking + kFenceBuffer >= s_.fence_radius;
 }
 
 double Mission::returnCost() const {
   return legCost((in_.nav.p - homeNow()).head<2>().norm());
+}
+
+double Mission::wingAccept() const {
+  // In wing flight, half a second of travel: a jet coming out of a 3 km turn cannot thread a 35 m gate.
+  return wing_ ? std::max(kWingAccept, 0.5 * in_.nav.v.head<2>().norm()) : kAcceptRadius;
 }
 
 bool Mission::reached(const Vec3& target, double tolerance) const {
@@ -326,15 +413,65 @@ bool Mission::landedFor(double seconds) {
   return in_.t - still_since_ >= seconds;
 }
 
-bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, bool transit, const Vec3& velocity) {
-  const bool new_goal = !(target == route_goal_);
+bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, bool transit, const Vec3& velocity,
+                          bool moving_home) {
+  // Track the deck continuously, but only rebuild its detour after significant displacement
+  // or if the moving endpoint would take the last leg through a restricted area.
+  bool new_goal = !(target == route_goal_);
+  if (moving_home && routing_to_deck_) {
+    const Vec3& from = route_.empty() ? in_.nav.p : route_.back();
+    new_goal = (target - route_goal_).head<2>().norm() > kRouteAccept ||
+               (segmentClear(from.head<2>(), route_goal_.head<2>(), zones_, zoneMargin(), in_.t) &&
+                !segmentClear(from.head<2>(), target.head<2>(), zones_, zoneMargin(), in_.t));
+  }
+  routing_to_deck_ = moving_home;
   if (entering || new_goal || activeZones() != zones_planned_) {
     if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
-  while (!route_.empty() && reached(route_.front(), wing_ ? kWingAccept : kRouteAccept)) route_.erase(route_.begin());
+  while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : kRouteAccept)) route_.erase(route_.begin());
   guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front(), route_.empty() ? velocity : Vec3::Zero()};
   return reached(target, tolerance) ? bt::Status::Success : bt::Status::Running;
+}
+
+bool Mission::usesTrajectory() const {
+  return s_.trajectory == "minsnap" && !vtol_ && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+}
+
+bt::Status Mission::followTrajectory(bool entering) {
+  constexpr double kLeash = 6.0;  // m: the reference waits for a vehicle further behind than this
+  constexpr double kLead = 0.05;  // s: half a tick ahead, so the 50 Hz loop chases it evenly
+  while (next_wp_ < waypoints_.size() && (waypoints_[next_wp_] - in_.nav.p).norm() < 1.0) ++next_wp_;
+  if (next_wp_ == waypoints_.size()) {
+    if (!survey_done_) log("survey_complete");
+    survey_done_ = true;
+    return bt::Status::Success;
+  }
+  if (entering || traj_.empty() || traj_first_ > next_wp_) {
+    std::vector<Vec3> points{in_.nav.p};
+    points.insert(points.end(), waypoints_.begin() + static_cast<std::ptrdiff_t>(next_wp_), waypoints_.end());
+    traj_ = MinSnapTrajectory(points, in_.nav.v, s_.cruise_speed, 0.75 * kMaxAccelH);  // the rest is for feedback
+    traj_first_ = next_wp_;
+    traj_t_ = 0.0;
+    traj_last_ = in_.t;
+    log("trajectory", std::to_string(points.size() - 1) + " legs, " + fmt(traj_.duration()) + " s");
+  }
+  const double dt = in_.t - traj_last_;
+  traj_last_ = in_.t;
+  if ((traj_.at(traj_t_).p - in_.nav.p).norm() < kLeash) traj_t_ += dt;
+  const MinSnapTrajectory::Sample ref = traj_.at(traj_t_ + kLead);
+  guidance_ = {GuidanceMode::Goto, ref.p, ref.v};
+  guidance_.accel = ref.a;
+  while (next_wp_ < waypoints_.size() && traj_t_ >= traj_.timeAt(next_wp_ - traj_first_ + 1)) {
+    ++next_wp_;
+    log("waypoint", std::to_string(next_wp_) + "/" + std::to_string(waypoints_.size()));
+  }
+  if (next_wp_ == waypoints_.size() && reached(waypoints_.back(), kAcceptRadius)) {
+    if (!survey_done_) log("survey_complete");
+    survey_done_ = true;
+    return bt::Status::Success;
+  }
+  return bt::Status::Running;
 }
 
 void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit) {
@@ -345,6 +482,7 @@ void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transi
   }
   transit_ = std::move(transit);
   next_wp_ = 0;
+  holding_ = false;
 }
 
 void Mission::updateScenario(const Scenario& scenario) {
@@ -376,6 +514,7 @@ double Mission::zoneMargin() const { return kZoneMargin + 3.0 * horizontalSigma(
 void Mission::planRoute(const Vec3& goal, bool transit) {
   route_.clear();
   route_goal_ = goal;
+  circling_since_ = -1.0;
   zones_planned_ = activeZones();
   if (!s_.path_planning || zones_planned_ == 0) return;
   const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
@@ -393,10 +532,17 @@ void Mission::updateFlightMode() {
   const double speed = in_.nav.v.head<2>().norm();
   const bool landing = guidance_.mode == GuidanceMode::Land;
   const bool has_goal = std::isfinite(route_goal_.x());
-  const double to_goal = has_goal ? (route_goal_ - in_.nav.p).head<2>().norm() : 0.0;
-  const bool goal_is_home = has_goal && (route_goal_ - homeNow()).head<2>().norm() < 2.0;
+  const Vec3 home = homeNow();
+  const Vec3 goal = routing_to_deck_ ? home : route_goal_;
+  const double to_goal = has_goal ? (goal - in_.nav.p).head<2>().norm() : 0.0;
+  const bool goal_is_home = has_goal && (goal - home).head<2>().norm() < 2.0;
+  // Slow to hover only on the way down to land: a high-flying wing waiting over home for tasks,
+  // or still descending from its cruise, keeps flying on the wing, circling home.
+  const bool level = has_goal && std::abs(route_goal_.z() + hover_height_) < 1.0 &&
+                     std::abs(route_goal_.z() - in_.nav.p.z()) < kLevelBand;
+  // The home leg needs hysteresis beyond the back-transition threshold.
   if (!wing_ && !transitioning_ && !back_transition_ && !landing && guidance_.mode == GuidanceMode::Goto &&
-      to_goal > kWingMinLeg) {
+      to_goal > (goal_is_home ? kBackTransition + 20.0 : kWingMinLeg)) {
     transitioning_ = true;
     log("transition_started", "accelerating to wing flight");
   }
@@ -406,9 +552,9 @@ void Mission::updateFlightMode() {
     wing_ = true;
     log("transition_to_wing", fmt(speed) + " m/s");
   }
-  const double slowing_room = std::max(0.0, sq(speed) - sq(switch_speed)) / (2.0 * kWingDecel);
-  slowing_ = wing_ && goal_is_home && to_goal < kBackTransition + slowing_room + 2.0 * speed;
-  if ((wing_ || transitioning_) && (landing || (goal_is_home && to_goal < kBackTransition)) &&
+  const double slowing_room = std::max(0.0, sq(speed) - sq(switch_speed)) / (2.0 * s_.wing_accel);
+  slowing_ = wing_ && goal_is_home && level && to_goal < kBackTransition + slowing_room + 2.0 * speed;
+  if ((wing_ || transitioning_) && (landing || (goal_is_home && level && to_goal < kBackTransition)) &&
       (!wing_ || speed <= switch_speed + 1.0 || landing)) {
     slowing_ = false;
     wing_ = false;
@@ -436,23 +582,62 @@ Vec3 Mission::wingCommand(const NavState& nav) const {
   } else if (transitioning_ || speed < 5.0) {
     if (to.norm() > 1.0) a.head<2>() = 3.0 * to.normalized();
   } else {
-    const Vec2 dir = v / speed;
-    const double eta = std::atan2(dir.x() * to.y() - dir.y() * to.x(), dir.dot(to));
-    double a_lat = 2.0 * speed * speed * std::sin(eta) / std::max(to.norm(), 30.0);
-    if (std::abs(eta) > 0.5 * kPi) {
+    const Vec2 dir = v / speed, left(-dir.y(), dir.x());
+    const double max_lateral = s_.wingLateral(), radius = speed * speed / max_lateral;
+    Vec2 aim = to;
+    bool on_line = false;  // chasing a point down the lane rather than the waypoint itself
+    const bool wide = radius >= kWideTurn;
+    if (wide && guidance_.origin.allFinite()) {
+      // A survey lane is a line to follow: chase a point one look-ahead down the lane from the
+      // nearest point on it. Chasing only the far end, a wide-turning wing wanders off the lane.
+      const Vec2 start = guidance_.origin.head<2>(), leg = (target - guidance_.origin).head<2>();
+      const double length = leg.norm();
+      if (length > 1.0) {
+        const Vec2 u = leg / length;
+        const double along = (nav.p.head<2>() - start).dot(u) + std::max(radius, 60.0);
+        aim = start + std::clamp(along, 0.0, length) * u - nav.p.head<2>();
+        on_line = along < length;
+      }
+    }
+    const double eta = std::atan2(dir.x() * aim.y() - dir.y() * aim.x(), dir.dot(aim));
+    double a_lat = 2.0 * speed * speed * std::sin(eta) / std::max(aim.norm(), 30.0);
+    const bool behind = std::abs(eta) > 0.5 * kPi;
+    const double side = behind && turn_dir_ != 0 ? turn_dir_ : (eta >= 0.0 ? 1.0 : -1.0);
+    const double off = (aim - radius * side * left).norm();  // waypoint from the tightest turn's centre
+    // A waypoint inside the tightest turn circle, ahead or behind, is never reached, only orbited:
+    // fly on until it is well outside, then turn (a teardrop). This matters once the turn radius
+    // reaches half the lane spacing, as it does for jets. Without the margin the choice flips at
+    // the circle's edge every tick and settles into a wide orbit.
+    // A lane reassigned mid-turn can also strand a smaller wing. If the entire
+    // waypoint gate stays inside the turn for one revolution, use the same exit.
+    const bool circling = !wide && guidance_.origin.allFinite() && off + kWingAccept < radius;
+    if (!circling) circling_since_ = -1.0;
+    else if (circling_since_ < 0.0) circling_since_ = in_.t;
+    const bool stuck = circling && in_.t - circling_since_ >= 2.0 * kPi * radius / speed;
+    opening_ = !on_line && ((wide && off < radius) || stuck ||
+                           (opening_ && (wide || guidance_.origin.allFinite()) && off < 1.15 * radius));
+    if (opening_) {
+      a_lat = 0.0;
+    } else if (behind) {
       // Target behind: hardest turn, and keep turning the same way. Directly behind, eta flips
       // between +pi and -pi tick to tick, and so would the bank, rocking the airframe.
       if (turn_dir_ == 0) turn_dir_ = eta >= 0.0 ? 1 : -1;
-      a_lat = turn_dir_ * kMaxLateral;
+      a_lat = turn_dir_ * max_lateral;
     } else {
       turn_dir_ = 0;
     }
-    a_lat = std::clamp(a_lat, -kMaxLateral, kMaxLateral);
+    a_lat = std::clamp(a_lat, -max_lateral, max_lateral);
     const double cruise = slowing_ ? std::min(s_.wing_speed, kTransitionSpeed) : s_.wing_speed;
-    const double a_long = std::clamp(cruise - speed, -kWingDecel, 2.0);
+    const double a_long = std::clamp(cruise - speed, -s_.wing_accel, s_.wing_accel);
     a.head<2>() = a_long * dir + a_lat * Vec2(-dir.y(), dir.x());
   }
-  a.z() = std::clamp(1.5 * (0.5 * (target.z() - nav.p.z()) - nav.v.z()), -2.0, 2.0);
+  // Climb and descend at about 1 in 7 on the wing, at least 5 m/s. Use hover rates in transition.
+  const double climb = transitioning_ || back_transition_ ? kClimbRate : std::max(5.0, 0.15 * s_.wing_speed);
+  // A fast descent also needs room to level off before reaching hover height.
+  constexpr double max_vertical = 2.0;
+  const double dz = target.z() - nav.p.z();
+  const double rate = std::min(climb, std::sqrt(1.6 * max_vertical * std::abs(dz)));
+  a.z() = std::clamp(1.5 * (std::clamp(0.5 * dz, -rate, rate) - nav.v.z()), -max_vertical, max_vertical);
   return a;
 }
 
@@ -477,7 +662,13 @@ bt::Status Mission::runSkill() {
   view.sigma_h = horizontalSigma(in_.pos_cov);
   view.battery = in_.battery;
   view.altitude = s_.altitude;
+  view.carrying = in_.carrying;
+  view.load_offset = in_.load_offset;
   const api::Request r = skill_->tick(view);
+  if (r.release && in_.carrying && !release_) {
+    release_ = true;
+    log("payload_release", s_.skill);
+  }
   if (r.status != skill_status_) {
     skill_status_ = r.status;
     log("skill", s_.skill + ": " + r.status);

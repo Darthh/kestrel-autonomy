@@ -141,7 +141,7 @@ TEST_P(AllFilters, CovarianceStaysSymmetricPositiveDefinite) {
   EXPECT_GT(eig.eigenvalues().minCoeff(), 0.0);
 }
 
-INSTANTIATE_TEST_SUITE_P(Filters, AllFilters, ::testing::Values("eskf", "ieskf", "ukf"));
+INSTANTIATE_TEST_SUITE_P(Filters, AllFilters, ::testing::Values("eskf", "ieskf", "ukf", "iekf"));
 
 TEST(Eskf, GpsUpdateMatchesTheScalarKalmanGain) {
   Eskf f(FilterParams{}, NavState{}, isotropic(2.0));
@@ -166,6 +166,42 @@ TEST(Ukf, MatchesTheKalmanFilterOnALinearMeasurement) {
   EXPECT_LT((eskf.cov() - ukf.cov()).cwiseAbs().maxCoeff(), 1e-9);
 }
 
+TEST(Iekf, InvariantTransitionMatchesFiniteDifferences) {
+  // Perturb the state by an invariant error, run both through the same IMU step, and check the
+  // propagated difference against Phi: column by column, in ESKF coordinates at the new estimate.
+  const NavState x = movingState();
+  const FilterParams params;
+  const Vec3 accel(0.4, -0.3, -9.5), gyro(0.1, -0.05, 0.3);
+  constexpr double dt = 0.005, h = 1e-6;
+  NavState x1 = x;
+  nav::propagate(x1, accel, gyro, dt, params);
+  const MatN predicted = nav::fromInvariant(x1) * nav::invariantTransition(x, accel, gyro, dt, params);
+  for (int i = 0; i < kNavDim; ++i) {
+    NavState plus = nav::invariantRetract(x, VecN::Unit(i) * h), minus = nav::invariantRetract(x, -VecN::Unit(i) * h);
+    nav::propagate(plus, accel, gyro, dt, params);
+    nav::propagate(minus, accel, gyro, dt, params);
+    const VecN numeric = (nav::boxMinus(plus, x1) - nav::boxMinus(minus, x1)) / (2.0 * h);
+    EXPECT_LT((numeric - predicted.col(i)).norm(), 1e-5) << "column " << i;
+  }
+}
+
+TEST(Iekf, InvariantCoordinatesRoundTrip) {
+  EXPECT_LT((nav::fromInvariant(movingState()) * nav::toInvariant(movingState()) - MatN::Identity()).cwiseAbs().maxCoeff(), 1e-12);
+}
+
+TEST(Iekf, HoveringOnGpsDoesNotInventYaw) {
+  // Level and still with GPS only, yaw is unobservable. The IEKF's transition does not depend
+  // on the noisy estimate, so it must not gain yaw information from GPS.
+  Rng rng(12);
+  auto f = makeFilter("iekf", FilterParams{}, NavState{}, realistic());
+  const double yaw0 = nav::yawSigma(f->state(), f->cov());
+  for (int i = 0; i < 12000; ++i) {  // 60 s
+    f->predict(-gravityNed() + rng.normal3(0.05), rng.normal3(0.002), 0.005);
+    if (i % 40 == 0) f->update(gpsMeasurement(rng.normal3(1.5), 1.5, 3.0));
+  }
+  EXPECT_GT(nav::yawSigma(f->state(), f->cov()), 0.95 * yaw0);
+}
+
 TEST(NavModel, SparseCovariancePropagationMatchesDense) {
   Rng rng(2);
   MatN A;
@@ -187,13 +223,15 @@ TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const FilterParams params;
   const Vec3 anchor(30.0, -12.0, -25.0);
   for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
-                              Sensor::Range, Sensor::Mag3}) {
-    const MeasJac H = nav::jacobian(sensor, x, params, anchor);
+                              Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight, Sensor::Airspeed, Sensor::Flow,
+                              Sensor::Lidar}) {
+    const Vec3 axis = Vec3(0.6, 0.0, 0.8);  // a lidar beam ahead and down
+    const MeasJac H = nav::jacobian(sensor, x, params, anchor, axis);
     constexpr double h = 1e-6;
     for (int i = 0; i < kNavDim; ++i) {
       const VecN d = VecN::Unit(i) * h;
-      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params, anchor),
-                                            nav::predict(sensor, nav::boxPlus(x, -d), params, anchor)) / (2.0 * h);
+      const MeasVec numeric = nav::residual(sensor, nav::predict(sensor, nav::boxPlus(x, d), params, anchor, axis),
+                                            nav::predict(sensor, nav::boxPlus(x, -d), params, anchor, axis)) / (2.0 * h);
       EXPECT_LT((numeric - H.col(i)).norm(), 1e-5) << toString(sensor) << " column " << i;
     }
   }

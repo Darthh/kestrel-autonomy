@@ -1,7 +1,11 @@
 #include "kestrel/nav_filter.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace kestrel {
 
@@ -10,12 +14,12 @@ namespace kestrel {
 NavFilter::NavFilter(const FilterParams& params, const NavState& x0, const MatN& P0)
     : params_(params), x_(x0), P_(P0), ring_(static_cast<std::size_t>(std::max(1, params.history))) {}
 
-bool NavFilter::accept(double nis, int dim) {
+bool NavFilter::accept(Scalar nis, int dim) {
   last_nis_ = nis;
   return nis <= nav::gate(dim);  // also rejects NaN
 }
 
-void NavFilter::predict(const Vec3& accel, const Vec3& gyro, double dt) {
+void NavFilter::predict(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   Step& step = ring_[next_];
   step.x = x_;
   step.P = P_;
@@ -23,15 +27,189 @@ void NavFilter::predict(const Vec3& accel, const Vec3& gyro, double dt) {
   step.gyro = gyro;
   step.dt = dt;
   step.n_applied = 0;
+  if (!clock_ring_.empty()) clock_ring_[next_] = {c_, Pcc_, Pxc_, GnssEpoch{}};
   next_ = (next_ + 1) % ring_.size();
   size_ = std::min(size_ + 1, ring_.size());
+  advance(accel, gyro, dt);
+}
+
+void NavFilter::advance(const Vec3& accel, const Vec3& gyro, Scalar dt) {
+  if (!clock_ring_.empty()) {
+    const MatN F = nav::denseTransition(nav::transition(x_, accel, gyro, dt, params_));
+    Mat2 phi;
+    phi << 1, dt, 0, 1;
+    Pxc_ = F * Pxc_ * phi.transpose();
+    c_.x() += c_.y() * dt;
+    Pcc_ = phi * Pcc_ * phi.transpose();
+    Pcc_(0, 0) += sq(bias_rw_) * dt;
+    Pcc_(1, 1) += sq(drift_rw_) * dt;
+  }
   propagate(accel, gyro, dt);
+}
+
+bool NavFilter::apply(const Measurement& m) {
+  if (clock_ring_.empty()) return correct(m);
+  // The clock is not measured, but it moves with the navigation error it is correlated with:
+  // its gain is Pcx H' S^-1, and the cross-covariance loses K S Kc'.
+  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
+  const GainMat PHt = P_ * H.transpose();
+  const MeasMat S = H * PHt + m.R;
+  const Eigen::Matrix<Scalar, 2, Eigen::Dynamic, 0, 2, kMaxMeas> Kc = Pxc_.transpose() * H.transpose() * S.inverse();
+  if (!correct(m)) return false;
+  c_ += Kc * r;
+  Pcc_ -= Kc * S * Kc.transpose();
+  Pcc_ = 0.5 * (Pcc_ + Pcc_.transpose());
+  Pxc_ -= PHt * Kc.transpose();
+  return true;
+}
+
+void NavFilter::enableClock(Scalar bias_sigma, Scalar drift_sigma, Scalar bias_rw, Scalar drift_rw) {
+  c_.setZero();
+  Pcc_ = Vec2(sq(bias_sigma), sq(drift_sigma)).asDiagonal();
+  Pxc_.setZero();
+  bias_rw_ = bias_rw;
+  drift_rw_ = drift_rw;
+  clock_ring_.assign(ring_.size(), ClockStep{c_, Pcc_, Pxc_, GnssEpoch{}});
+}
+
+namespace {
+
+constexpr int kAug = kNavDim + 2;  // navigation errors, then clock bias and drift
+using VecA = Eigen::Matrix<Scalar, kAug, 1>;
+using MatA = Eigen::Matrix<Scalar, kAug, kAug>;
+using RangeJac = Eigen::Matrix<Scalar, Eigen::Dynamic, kAug, 0, GnssEpoch::kMaxSats, kAug>;
+using RangeVec = Eigen::Matrix<Scalar, Eigen::Dynamic, 1, 0, GnssEpoch::kMaxSats, 1>;
+using RangeMat = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic, 0, GnssEpoch::kMaxSats, GnssEpoch::kMaxSats>;
+
+VecA rangeRow(const Vec3& los) {
+  VecA h = VecA::Zero();
+  h.segment<3>(idx::P) = -los;
+  h(kNavDim) = 1;
+  return h;
+}
+
+VecA rateRow(const Vec3& los) {
+  VecA h = VecA::Zero();
+  h.segment<3>(idx::V) = -los;
+  h(kNavDim + 1) = 1;
+  return h;
+}
+
+// Innovation chi-square of the ranges whose `use` flag is set.
+Scalar rangeTest(const GnssEpoch& e, const std::array<bool, GnssEpoch::kMaxSats>& use, const NavState& x, const Vec2& c,
+                 const MatA& A, int& used) {
+  used = 0;
+  for (int i = 0; i < e.count; ++i) used += use[static_cast<std::size_t>(i)] ? 1 : 0;
+  if (used == 0) return 0;
+  RangeJac H(used, kAug);
+  RangeVec r(used);
+  RangeMat R = RangeMat::Zero(used, used);
+  for (int i = 0, k = 0; i < e.count; ++i) {
+    const auto s = static_cast<std::size_t>(i);
+    if (!use[s]) continue;
+    H.row(k) = rangeRow(e.los[s]).transpose();
+    r(k) = e.range[s] - (-e.los[s].dot(x.p) + c.x());
+    R(k, k) = sq(e.range_sigma[s]);
+    ++k;
+  }
+  const RangeMat S = H * A * H.transpose() + R;
+  return r.dot(S.ldlt().solve(r));
+}
+
+}  // namespace
+
+GnssCheck NavFilter::updateGnss(GnssEpoch epoch, int hold_out, bool raim) {
+  GnssCheck check;
+  if (clock_ring_.empty()) return check;
+  MatA A;
+  A << P_, Pxc_, Pxc_.transpose(), Pcc_;
+  std::array<bool, GnssEpoch::kMaxSats> use{};
+  int held = -1;
+  for (int i = 0; i < epoch.count; ++i) {
+    use[static_cast<std::size_t>(i)] = epoch.prn[static_cast<std::size_t>(i)] != hold_out;
+    if (!use[static_cast<std::size_t>(i)]) held = i;
+  }
+  int used = 0;
+  check.test = rangeTest(epoch, use, x_, c_, A, used);
+  check.threshold = nav::faultGate(used);
+  check.ok = !raim || check.test <= check.threshold;
+  if (!check.ok && used >= 3) {  // fault exclusion: the one satellite whose removal passes best
+    Scalar best = std::numeric_limits<Scalar>::infinity();
+    for (int i = 0; i < epoch.count; ++i) {
+      const auto s = static_cast<std::size_t>(i);
+      if (!use[s]) continue;
+      use[s] = false;
+      int n = 0;
+      const Scalar test = rangeTest(epoch, use, x_, c_, A, n);
+      use[s] = true;
+      if (test <= nav::faultGate(n) && test / nav::faultGate(n) < best) {
+        best = test / nav::faultGate(n);
+        held = i;
+        check.test = test;
+        check.threshold = nav::faultGate(n);
+      }
+    }
+    if (std::isfinite(best)) {
+      check.ok = true;
+      check.excluded_prn = epoch.prn[static_cast<std::size_t>(held)];
+      use[static_cast<std::size_t>(held)] = false;
+    }
+  } else if (held >= 0) {
+    check.excluded_prn = hold_out;
+  }
+  if (held >= 0 && check.excluded_prn >= 0) {  // that satellite's own innovation, against the prediction
+    std::array<bool, GnssEpoch::kMaxSats> only{};
+    only[static_cast<std::size_t>(held)] = true;
+    int one = 0;
+    check.held_out_nis = rangeTest(epoch, only, x_, c_, A, one);
+  }
+  if (!check.ok) return check;
+  GnssEpoch kept;  // the satellites used, as replay will need them
+  for (int i = 0; i < epoch.count; ++i) {
+    const auto s = static_cast<std::size_t>(i);
+    if (!use[s]) continue;
+    const auto k = static_cast<std::size_t>(kept.count++);
+    kept.prn[k] = epoch.prn[s], kept.los[k] = epoch.los[s];
+    kept.range[k] = epoch.range[s], kept.range_sigma[k] = epoch.range_sigma[s];
+    kept.rate[k] = epoch.rate[s], kept.rate_sigma[k] = epoch.rate_sigma[s];
+  }
+  check.used = kept.count;
+  fuseEpoch(kept);
+  if (size_ > 0) clock_ring_[(next_ + ring_.size() - 1) % ring_.size()].epoch = std::move(kept);  // for replay
+  return check;
+}
+
+void NavFilter::fuseEpoch(const GnssEpoch& e) {
+  // Linear in the errors, so the ranges and rates go in one at a time about the same estimate.
+  MatA A;
+  A << P_, Pxc_, Pxc_.transpose(), Pcc_;
+  VecA d = VecA::Zero();
+  const auto scalar = [&](const VecA& h, Scalar residual, Scalar var, bool gated) {
+    const Scalar r = residual - h.dot(d);
+    const VecA PHt = A * h;
+    const Scalar S = h.dot(PHt) + var;
+    if (!(S > 0) || (gated && !(r * r / S <= nav::gate(1)))) return;
+    d += PHt * (r / S);
+    A -= PHt * PHt.transpose() / S;
+  };
+  for (int i = 0; i < e.count; ++i) {
+    const auto s = static_cast<std::size_t>(i);
+    scalar(rangeRow(e.los[s]), e.range[s] - (-e.los[s].dot(x_.p) + c_.x()), sq(e.range_sigma[s]), false);
+    if (e.rate_sigma[s] > 0) scalar(rateRow(e.los[s]), e.rate[s] - (-e.los[s].dot(x_.v) + c_.y()), sq(e.rate_sigma[s]), true);
+  }
+  x_ = nav::boxPlus(x_, d.head<kNavDim>());
+  c_ += d.tail<2>();
+  A = 0.5 * (A + A.transpose());
+  P_ = A.topLeftCorner<kNavDim, kNavDim>();
+  Pxc_ = A.topRightCorner<kNavDim, 2>();
+  Pcc_ = A.bottomRightCorner<2, 2>();
 }
 
 bool NavFilter::update(const Measurement& m) {
   const std::size_t cap = ring_.size();
   if (m.delay_steps <= 0) {
-    const bool ok = correct(m);
+    const bool ok = apply(m);
     if (ok && size_ > 0) {  // remember it so a later delayed update can replay it
       Step& last = ring_[(next_ + cap - 1) % cap];
       if (last.n_applied < kMeasPerStep) last.applied[static_cast<std::size_t>(last.n_applied++)] = m;
@@ -45,8 +223,9 @@ bool NavFilter::update(const Measurement& m) {
   std::size_t i = (next_ + cap - delay) % cap;
   x_ = ring_[i].x;
   P_ = ring_[i].P;
-  const bool ok = correct(m);
-  const double nis = last_nis_;
+  if (!clock_ring_.empty()) c_ = clock_ring_[i].c, Pcc_ = clock_ring_[i].Pcc, Pxc_ = clock_ring_[i].Pxc;
+  const bool ok = apply(m);
+  const Scalar nis = last_nis_;
   if (ok && delay < size_) {  // remember it, so a later, older delayed update replays it too
     Step& before = ring_[(i + cap - 1) % cap];
     if (before.n_applied < kMeasPerStep) {
@@ -59,14 +238,19 @@ bool NavFilter::update(const Measurement& m) {
     Step& step = ring_[i];
     step.x = x_;
     step.P = P_;
-    propagate(step.accel, step.gyro, step.dt);
-    for (int k = 0; k < step.n_applied; ++k) correct(step.applied[static_cast<std::size_t>(k)]);
+    if (!clock_ring_.empty()) {
+      ClockStep& cs = clock_ring_[i];
+      cs.c = c_, cs.Pcc = Pcc_, cs.Pxc = Pxc_;
+    }
+    advance(step.accel, step.gyro, step.dt);
+    for (int k = 0; k < step.n_applied; ++k) apply(step.applied[static_cast<std::size_t>(k)]);
+    if (!clock_ring_.empty() && clock_ring_[i].epoch.count > 0) fuseEpoch(clock_ring_[i].epoch);
   }
   last_nis_ = nis;
   return ok;
 }
 
-void NavFilter::degradeGyroAxis(int axis, double rate_sigma) {
+void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma) {
   params_.gyro_extra_noise(axis) = rate_sigma;
   // Widen the history too, or the next delayed update rewinds to the narrower covariance.
   const auto widen = [&](MatN& P) {
@@ -80,28 +264,36 @@ void NavFilter::degradeGyroAxis(int axis, double rate_sigma) {
 void NavFilter::reset(const NavState& x, const MatN& P) {
   x_ = x;
   P_ = P;
+  Pxc_.setZero();  // the new estimate owes nothing to the clock
   next_ = 0;
   size_ = 0;
 }
 
 // ---------- ESKF ----------
 
-void Eskf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
+void Eskf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   const Transition t = nav::transition(x_, accel, gyro, dt, params_);
   nav::propagate(x_, accel, gyro, dt, params_);
   nav::propagateCovariance(t, P_, nav::processNoise(dt, params_));
 }
 
-double Eskf::testNis(const Measurement& m) const {
-  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
-  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor));
-  const MeasMat S = H * P_ * H.transpose() + m.R;
+namespace {
+
+// NIS of a linearised update. It does not depend on the error coordinates, so the IEKF shares it.
+Scalar linearNis(const Measurement& m, const NavState& x, const MatN& P, const FilterParams& params) {
+  const MeasJac H = nav::jacobian(m.sensor, x, params, m.anchor, m.axis);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x, params, m.anchor, m.axis));
+  const MeasMat S = H * P * H.transpose() + m.R;
   return r.dot(S.inverse() * r);
 }
 
+}  // namespace
+
+Scalar Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
+
 bool Eskf::correct(const Measurement& m) {
-  MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor);
-  MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor));
+  MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
+  MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
   GainMat PHt = P_ * H.transpose();
   MeasMat S = H * PHt + m.R;
   MeasMat S_inv = S.inverse();
@@ -112,8 +304,8 @@ bool Eskf::correct(const Measurement& m) {
   // Iterated update: re-linearise at the new estimate and solve again (Gauss-Newton).
   for (int it = 1; it < params_.iterations; ++it) {
     const NavState xi = nav::boxPlus(x_, dx);
-    H = nav::jacobian(m.sensor, xi, params_, m.anchor);
-    r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, xi, params_, m.anchor)) + H * nav::boxMinus(xi, x_);
+    H = nav::jacobian(m.sensor, xi, params_, m.anchor, m.axis);
+    r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, xi, params_, m.anchor, m.axis)) + H * nav::boxMinus(xi, x_);
     PHt = P_ * H.transpose();
     S = H * PHt + m.R;
     S_inv = S.inverse();
@@ -134,14 +326,14 @@ namespace {
 
 // Columns of the square root of n * P (lambda = 0: every sigma point has weight 1/(2n)).
 MatN sigmaSpread(const MatN& P) {
-  Eigen::LLT<MatN> llt(static_cast<double>(kNavDim) * P);
-  if (llt.info() != Eigen::Success) llt.compute(static_cast<double>(kNavDim) * (P + MatN::Identity() * 1e-12));
+  Eigen::LLT<MatN> llt(static_cast<Scalar>(kNavDim) * P);
+  if (llt.info() != Eigen::Success) llt.compute(static_cast<Scalar>(kNavDim) * (P + MatN::Identity() * 1e-12));
   return llt.matrixL();
 }
 
 }  // namespace
 
-void Ukf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
+void Ukf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   const MatN L = sigmaSpread(P_);
   NavState center = x_;
   nav::propagate(center, accel, gyro, dt, params_);
@@ -166,7 +358,7 @@ void Ukf::propagate(const Vec3& accel, const Vec3& gyro, double dt) {
 
 Ukf::Innovation Ukf::innovation(const Measurement& m) const {
   const MatN L = sigmaSpread(P_);
-  const MeasVec h0 = nav::predict(m.sensor, x_, params_, m.anchor);
+  const MeasVec h0 = nav::predict(m.sensor, x_, params_, m.anchor, m.axis);
   const int dim = static_cast<int>(m.z.size());
   constexpr int n = kNavDim;
   std::array<MeasVec, 2 * n> Z;
@@ -174,7 +366,7 @@ Ukf::Innovation Ukf::innovation(const Measurement& m) const {
   for (int i = 0; i < 2 * n; ++i) {
     const VecN offset = (i < n ? 1.0 : -1.0) * L.col(i % n);
     // Measure each sigma point relative to h0 so wrapped angles average correctly.
-    Z[static_cast<std::size_t>(i)] = h0 - nav::residual(m.sensor, h0, nav::predict(m.sensor, nav::boxPlus(x_, offset), params_, m.anchor));
+    Z[static_cast<std::size_t>(i)] = h0 - nav::residual(m.sensor, h0, nav::predict(m.sensor, nav::boxPlus(x_, offset), params_, m.anchor, m.axis));
     mean += Z[static_cast<std::size_t>(i)];
   }
   mean /= 2.0 * n;
@@ -190,7 +382,7 @@ Ukf::Innovation Ukf::innovation(const Measurement& m) const {
   return out;
 }
 
-double Ukf::testNis(const Measurement& m) const {
+Scalar Ukf::testNis(const Measurement& m) const {
   const Innovation in = innovation(m);
   return in.r.dot(in.S.inverse() * in.r);
 }
@@ -202,6 +394,127 @@ bool Ukf::correct(const Measurement& m) {
   const GainMat K = in.Pxz * S_inv;
   x_ = nav::boxPlus(x_, K * in.r);
   P_ -= K * in.S * K.transpose();
+  P_ = 0.5 * (P_ + P_.transpose());
+  return true;
+}
+
+// ---------- invariant EKF ----------
+
+namespace nav {
+
+using namespace idx;
+
+// Invariant error xi vs ESKF error e at x: xi_th = R e_th, xi_v = e_v + v^x xi_th, xi_p = e_p + p^x xi_th.
+MatN fromInvariant(const NavState& x) {
+  MatN T = MatN::Identity();
+  T.block<3, 3>(TH, TH) = x.q.toRotationMatrix().transpose();
+  T.block<3, 3>(V, TH) = -skew(x.v);
+  T.block<3, 3>(P, TH) = -skew(x.p);
+  return T;
+}
+
+MatN toInvariant(const NavState& x) {
+  const Mat3 R = x.q.toRotationMatrix();
+  MatN T = MatN::Identity();
+  T.block<3, 3>(TH, TH) = R;
+  T.block<3, 3>(V, TH) = skew(x.v) * R;
+  T.block<3, 3>(P, TH) = skew(x.p) * R;
+  return T;
+}
+
+MatN invariantTransition(const NavState& x0, const Vec3& accel, const Vec3& gyro, Scalar dt, const FilterParams& params) {
+  // Matches nav::propagate's discretisation: velocity and position use the start attitude, so a
+  // bias error tilts them only from the next step. A gyro-bias error rotates the attitude over the
+  // step (world frame, mid-step rotation), which the end-of-step v and p then carry.
+  const Mat3 R0 = x0.q.toRotationMatrix();
+  NavState mid = x0, x1 = x0;
+  propagate(mid, accel, gyro, 0.5 * dt, params);
+  propagate(x1, accel, gyro, dt, params);
+  const Mat3 Rbg = -mid.q.toRotationMatrix() * dt;
+  const Mat3 g = skew(gravityNed());
+  MatN Phi = MatN::Identity();
+  Phi.block<3, 3>(P, V) = Mat3::Identity() * dt;
+  Phi.block<3, 3>(V, TH) = g * dt;
+  Phi.block<3, 3>(P, TH) = 0.5 * g * dt * dt;
+  Phi.block<3, 3>(TH, BG) = Rbg;
+  Phi.block<3, 3>(V, BG) = skew(x1.v) * Rbg;
+  Phi.block<3, 3>(P, BG) = skew(x1.p) * Rbg;
+  Phi.block<3, 3>(V, BA) = -R0 * dt;
+  Phi.block<3, 3>(P, BA) = -0.5 * R0 * dt * dt;
+  Phi.block<3, 3>(BVO, BVO) = Mat3::Identity() * std::exp(-dt / params.vo_bias_tau);
+  return Phi;
+}
+
+namespace {
+
+Mat3 leftJacobian(const Vec3& phi) {
+  const Scalar a = phi.norm();
+  const Mat3 K = skew(phi);
+  if (a < 1e-8) return Mat3::Identity() + 0.5 * K;
+  return Mat3::Identity() + (1.0 - std::cos(a)) / (a * a) * K + (a - std::sin(a)) / (a * a * a) * K * K;
+}
+
+}  // namespace
+
+NavState invariantRetract(const NavState& x, const VecN& xi) {
+  NavState out = boxPlus(x, xi);  // biases, VO terms and wind are additive
+  const Vec3 phi = xi.segment<3>(TH);
+  const Mat3 dR = expRot(phi);
+  const Mat3 J = leftJacobian(phi);
+  out.q = (expQuat(phi) * x.q).normalized();
+  out.v = dR * x.v + J * xi.segment<3>(V);
+  out.p = dR * x.p + J * xi.segment<3>(P);
+  return out;
+}
+
+}  // namespace nav
+
+namespace {
+
+using Rows9 = Eigen::Matrix<Scalar, 9, kNavDim>;
+
+// P <- M P M' for an M that is the identity except in its p, v, theta rows (`top`) and a VO-bias
+// block of phi * I. Row updates only, like nav::applyTransitionRows: about 5x cheaper than dense.
+void sandwich(MatN& P, const Rows9& top, Scalar phi) {
+  const auto rows = [&](MatN& A) {
+    const Rows9 r = top * A;
+    A.topRows<9>() = r;
+    A.middleRows<3>(idx::BVO) *= phi;
+  };
+  rows(P);
+  P.transposeInPlace();
+  rows(P);
+}
+
+}  // namespace
+
+void Iekf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
+  const Rows9 phi_rows = nav::invariantTransition(x_, accel, gyro, dt, params_).topRows<9>() * nav::toInvariant(x_);
+  nav::propagate(x_, accel, gyro, dt, params_);
+  // fromInvariant's p, v, theta rows only touch the p, v, theta columns.
+  const Rows9 top = nav::fromInvariant(x_).topLeftCorner<9, 9>() * phi_rows;
+  sandwich(P_, top, std::exp(-dt / params_.vo_bias_tau));
+  P_.diagonal() += nav::processNoise(dt, params_);
+}
+
+Scalar Iekf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
+
+bool Iekf::correct(const Measurement& m) {
+  // Gain and gating are coordinate-free; only the correction and the covariance's re-expression differ.
+  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
+  const GainMat PHt = P_ * H.transpose();
+  const MeasMat S = H * PHt + m.R;
+  const MeasMat S_inv = S.inverse();
+  if (!accept(r.dot(S_inv * r), static_cast<int>(m.z.size()))) return false;
+  const GainMat K = PHt * S_inv;
+  P_ += K * S * K.transpose() - K * PHt.transpose() - PHt * K.transpose();
+  const Rows9 to_inv = nav::toInvariant(x_).topRows<9>();
+  VecN xi = K * r;
+  xi.head<9>() = to_inv * xi;
+  x_ = nav::invariantRetract(x_, xi);
+  // The same invariant error, expressed at the new estimate.
+  sandwich(P_, nav::fromInvariant(x_).topLeftCorner<9, 9>() * to_inv, 1.0);
   P_ = 0.5 * (P_ + P_.transpose());
   return true;
 }
@@ -219,7 +532,11 @@ std::unique_ptr<NavFilter> makeFilter(const std::string& kind, FilterParams para
     return std::make_unique<Eskf>(params, x0, P0);
   }
   if (kind == "ukf") return std::make_unique<Ukf>(params, x0, P0);
-  throw std::invalid_argument("unknown filter '" + kind + "' (expected eskf, ieskf or ukf)");
+  if (kind == "iekf") {
+    params.iterations = 1;
+    return std::make_unique<Iekf>(params, x0, P0);
+  }
+  throw std::invalid_argument("unknown filter '" + kind + "' (expected eskf, ieskf, ukf or iekf)");
 }
 
 }  // namespace kestrel

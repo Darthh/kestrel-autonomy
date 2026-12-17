@@ -178,3 +178,35 @@ TEST(Planner, GoesAroundAJammerOnlyWhenTheDetourIsWorthIt) {
   const std::vector<Zone> later = {{Vec2(200, 0), 60.0, 100.0}};
   EXPECT_EQ(planPath(Vec2(0, 0), Vec2(400, 0), {}, 10.0, 0.0, 10.0, later, 3.0).size(), 1u);
 }
+
+TEST(SafetyMonitor, ChecksTheWholeStopAtFullRotorSpeed) {
+  SafetyLimits limits;
+  limits.fence_radius = 640.0;
+  SafetyMonitor monitor(limits);
+  NavState nav;
+  nav.v = Vec3(70, 0, 0);
+  monitor.filter(Vec3::Zero(), nav, 0.0, 20.0, false, 0.0);
+  EXPECT_TRUE(monitor.overriding());
+  EXPECT_EQ(monitor.reason(), "fence");
+}
+
+TEST(SafetyMonitor, ShortClearancesDoNotResetATerrainHold) {
+  SafetyMonitor monitor(SafetyLimits{});
+  NavState nav;
+  for (int t = 0; t <= 16; t++) {
+    monitor.filter(Vec3::Zero(), nav, 0.0, t % 2 == 0 ? 7.0 : 9.0, false, t);
+  }
+  EXPECT_GT(monitor.blockedFor(16.0), 15.0);
+  monitor.filter(Vec3::Zero(), nav, 0.0, 10.0, false, 17.0);
+  monitor.filter(Vec3::Zero(), nav, 0.0, 7.0, false, 22.0);
+  EXPECT_EQ(monitor.blockedFor(22.0), 0.0);
+}
+
+TEST(Planner, LongRoutesKeepClearOfSmallAndLargeZones) {
+  const Vec2 start(0, 0), goal(15600, 0);
+  const std::vector<Zone> zones = {{Vec2(6000, 0), 1200.0}, {Vec2(14000, 0), 40.0}};
+  const auto path = planPath(start, goal, zones, 10.0, 0.0);
+  ASSERT_FALSE(path.empty());
+  EXPECT_EQ(path.back(), goal);
+  EXPECT_TRUE(pathClear(start, path, zones, 10.0));
+}

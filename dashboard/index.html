@@ -1,238 +1,164 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="night">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kestrel · Monte Carlo mission review</title>
+  <meta name="theme-color" content="#000000">
+  <title>Kestrel Autonomy · Drone flight simulator</title>
+  <meta name="description" content="Plan a simulated drone survey over Mission Bay, replay the flight and compare how the same mission unfolds across different sensor conditions.">
+  <script>
+    // Links shared before Monte Carlo moved into the station still open the same run.
+    function followRunLink() {
+      const hash = location.hash.slice(1);
+      if (/^[\w-]+\/\d+$/.test(hash) || /^[\w-]+_[\w-]+$/.test(hash) || hash === "nominal") {
+        location.replace((location.protocol === "file:" ? "monte-carlo.html#" : "live/#monte-carlo/") + hash);
+      } else if (/^monte-carlo(\/|$)/.test(hash)) {
+        location.replace("live/#" + hash);
+      }
+    }
+    followRunLink();
+    window.addEventListener("hashchange", followRunLink);
+  </script>
   <link rel="icon" href="live/assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
-  <meta name="description" content="Monte Carlo results for the Kestrel GPS-denied UAV autonomy stack: navigation accuracy, filter consistency and mission decisions across scenarios.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="preload" as="image" href="live/assets/home/mission-bay.webp?v=10s">
+  <link rel="stylesheet" href="live/identity.css?v=footer-hover">
+  <link rel="stylesheet" href="home.css?v=footer-hover">
+  <script src="home.js?v=footer" defer></script>
 </head>
-<body>
-  <header class="top">
-    <div>
-      <svg class="kestrel-signature" viewBox="0 0 287 58" role="img" aria-label="Kestrel Autonomy"><use href="live/assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg>
-      <h1>Monte Carlo mission review</h1>
-      <p class="meta" id="meta"></p>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 20 20">
+      <path d="M3 17 17 3M4 3h13v13" stroke="currentColor" fill="none" stroke-width="1.7"/>
+    </symbol>
+  </svg>
+  <a href="#intro" class="skip">Skip to introduction</a>
+  <header id="header">
+    <div class="wrap head-inner">
+      <a class="brand" aria-label="Kestrel Autonomy home" href="#top">
+        <svg viewBox="0 0 287 58" aria-hidden="true"><use href="live/assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg>
+      </a>
+      <nav class="bracket-nav" id="navigation" aria-label="Main">
+        <a href="#overview">Overview</a>
+        <a href="#tools">Tools</a>
+        <a href="live/?hangar=vbat">Hangar</a>
+        <a href="live/#monte-carlo">Monte Carlo</a>
+        <a href="https://github.com/Darthh/kestrel-autonomy">GitHub <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </nav>
+      <a class="launch" href="live/">Live station</a>
+      <button type="button" id="menu" aria-controls="navigation" aria-expanded="false" aria-label="Toggle navigation">
+        <span></span><span></span>
+      </button>
     </div>
-    <nav class="top-actions" aria-label="Page">
-      <a class="live-link" href="live/">Live ground station</a>
-      <a href="https://github.com/Darthh/kestrel-autonomy">Source on GitHub</a>
-      <button type="button" id="theme" aria-label="Switch colour theme">Dark theme</button>
-    </nav>
   </header>
 
   <main>
-    <section class="tiles" id="tiles" aria-label="Summary"></section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Scenarios</h2>
-        <p class="sub">Every scenario is flown once per seed. Seeds change sensor noise and biases. A run passes when it meets every expectation in its scenario file. Select a row to explore it below.</p>
-        <div class="toolbar">
-          <label><input type="checkbox" id="failing-only"> Show failing scenarios only</label>
-          <button type="button" id="download-csv">Download per-seed CSV</button>
+    <section id="intro" aria-labelledby="headline">
+      <div class="film">
+        <video id="flyover" autoplay muted playsinline preload="auto" poster="live/assets/home/mission-bay.webp?v=10s" aria-hidden="true">
+          <source src="live/assets/home/mission-bay.mp4?v=10s" type="video/mp4">
+        </video>
+      </div>
+      <div class="wrap intro-inner">
+        <h1 id="headline">Kestrel<br>Autonomy</h1>
+        <div class="story">
+          <p class="label">[ Drone flight simulator ]</p>
+          <p>Plan a survey over Mission Bay and see how simulated drones navigate without GPS.</p>
+          <a href="live/" class="link">Launch simulator <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
       </div>
-      <div class="table-wrap">
-        <table class="data" id="scenario-table">
-          <thead>
-            <tr>
-              <th scope="col">Scenario</th>
-              <th scope="col">Expected outcome</th>
-              <th scope="col" class="num">Runs passing</th>
-              <th scope="col" class="num">Ensemble NEES in bounds</th>
-              <th scope="col" class="num">Worst landing error</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+      <button type="button" id="motion" aria-label="Play background video" hidden>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+          <path class="play" d="M4 2v12l10-6z"/><path class="pause" d="M4 2h2.5v12H4zm5.5 0H12v12H9.5z"/>
+        </svg>
+      </button>
+    </section>
+
+    <section id="overview" aria-label="How Kestrel works">
+      <p>Each drone estimates its position from simulated sensors. Replay the flight to compare that estimate with the path it actually flew.</p>
+    </section>
+
+    <section class="wrap" id="tools" aria-labelledby="tools-heading">
+      <h2 id="tools-heading">Inside Kestrel</h2>
+      <div class="tools">
+        <a href="live/">
+          <div class="art"><img src="live/assets/home/survey.webp" loading="lazy" alt=""></div>
+          <h3>Live Station <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Plan routes and track the fleet</p>
+        </a>
+        <a href="live/lab.html#demo">
+          <div class="art"><img src="live/assets/home/lab.webp?v=mq9" loading="lazy" alt=""></div>
+          <h3>Flight Lab <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Simulate a sensor outage</p>
+        </a>
+        <a href="live/?hangar=vbat">
+          <div class="art"><img src="live/assets/home/hangar.webp" loading="lazy" alt=""></div>
+          <h3>Hangar <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Inspect the aircraft in 3D</p>
+        </a>
+        <a href="live/#monte-carlo">
+          <div class="art"><img src="live/assets/home/ensemble.webp" loading="lazy" alt=""></div>
+          <h3>Monte Carlo <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Compare repeated flights</p>
+        </a>
       </div>
     </section>
 
-    <div class="filters" role="group" aria-label="Run selection">
-      <label>Scenario <select id="pick-scenario"></select></label>
-      <label>Example run <select id="pick-seed"></select></label>
-      <label>Compare with <select id="pick-compare"></select></label>
-      <p class="filter-note" id="scenario-desc"></p>
-    </div>
-
-    <section class="grid">
-      <article class="card">
-        <div class="card-head">
-          <h3>Flight path from above</h3>
-          <p class="sub">True path and the filter's estimate, north up. The autonomy only ever sees the estimate.</p>
-          <ul class="legend" id="map-legend"></ul>
-        </div>
-        <svg id="map" class="chart" role="img" aria-label="Top-down flight path"></svg>
-        <div class="scrubber">
-          <button type="button" id="play" aria-label="Play the flight">Play</button>
-          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time in the flight">
-          <span id="scrub-label" class="sub"></span>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="card-head">
-          <h3>Horizontal position error and the filter's 3-sigma bound</h3>
-          <p class="sub">Error is the distance between estimate and truth. Shaded columns mark sensor outages.</p>
-          <ul class="legend" id="err-legend"></ul>
-        </div>
-        <svg id="err" class="chart" tabindex="0" role="img" aria-label="Position error over time"></svg>
-      </article>
-
-      <article class="card wide">
-        <div class="card-head">
-          <h3>Behavior tree branch and sensor availability over time</h3>
-          <p class="sub">Which branch of the tree was running, and when each sensor or link was lost.</p>
-          <ul class="legend" id="timeline-legend"></ul>
-        </div>
-        <svg id="timeline" class="chart" role="group" aria-label="Behavior timeline"></svg>
-      </article>
-
-      <article class="card">
-        <div class="card-head">
-          <h3>Horizontal error across every seed</h3>
-          <p class="sub" id="ens-sub"></p>
-          <ul class="legend" id="ens-legend"></ul>
-        </div>
-        <svg id="ens" class="chart" tabindex="0" role="img" aria-label="Error across seeds"></svg>
-      </article>
-
-      <article class="card">
-        <div class="card-head">
-          <h3>Filter consistency: average NEES across seeds</h3>
-          <p class="sub" id="nees-sub"></p>
-          <ul class="legend" id="nees-legend"></ul>
-        </div>
-        <svg id="nees" class="chart" tabindex="0" role="img" aria-label="Average NEES over time"></svg>
-      </article>
-
-      <article class="card">
-        <div class="card-head">
-          <h3>Visual-odometry velocity bias, forward axis</h3>
-          <p class="sub">The filter estimates this bias from GPS, and partly from turns when GPS is gone.</p>
-          <ul class="legend" id="bias-legend"></ul>
-        </div>
-        <svg id="bias" class="chart" tabindex="0" role="img" aria-label="VO bias estimate and truth"></svg>
-      </article>
-
-      <article class="card">
-        <div class="card-head">
-          <h3>Expectations for this scenario</h3>
-          <p class="sub">Worst value across all seeds, against the limit in the scenario file.</p>
-        </div>
-        <div class="table-wrap">
-          <table class="data" id="checks">
-            <thead><tr><th scope="col">Check</th><th scope="col" class="num">Worst</th><th scope="col" class="num">Limit</th><th scope="col" class="num">Passing</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
-
-      <article class="card wide">
-        <div class="card-head">
-          <h3>Event log for this run</h3>
-          <p class="sub">Decisions and sensor changes, as written by the simulator.</p>
-        </div>
-        <div class="table-wrap events">
-          <table class="data" id="events">
-            <thead><tr><th scope="col" class="num">Time (s)</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
-    </section>
-
-    <div class="section-head">
-      <h2>Studies</h2>
-      <p class="sub">Beyond the per-scenario runs: the swarm, the filter variants, sensitivity to the sensors, and real flight data.</p>
-    </div>
-    <section class="grid">
-      <article class="card wide">
-        <div class="card-head">
-          <h3>Multi-drone search: tracks, and who finished each lane</h3>
-          <p class="sub" id="swarm-sub"></p>
-          <ul class="legend" id="swarm-legend"></ul>
-        </div>
-        <svg id="swarm-map" class="chart" role="img" aria-label="Swarm tracks and lanes"></svg>
-        <div class="table-wrap">
-          <table class="data" id="swarm-table">
-            <thead><tr><th scope="col">Drone</th><th scope="col">Outcome</th><th scope="col" class="num">Lanes finished</th><th scope="col" class="num">Failed at</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
-      <article class="card">
-        <div class="card-head">
-          <h3>Filter variants on the two hardest navigation scenarios</h3>
-          <p class="sub" id="filters-sub"></p>
-        </div>
-        <div class="table-wrap">
-          <table class="data" id="filters-table">
-            <thead><tr><th scope="col">Scenario</th><th scope="col">Filter</th><th scope="col" class="num">NEES in band</th><th scope="col" class="num">Average NEES</th><th scope="col" class="num">RMSE</th><th scope="col" class="num">Worst</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="table-wrap">
-          <table class="data" id="bench-table">
-            <thead><tr><th scope="col">Filter</th><th scope="col">Operation</th><th scope="col" class="num">Time per call</th><th scope="col" class="num">Heap allocations</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
-      <article class="card">
-        <div class="card-head">
-          <h3>Worst drift without GPS, by outage length and VO bias</h3>
-          <p class="sub" id="sweep-sub"></p>
-        </div>
-        <svg id="sweep" class="chart" role="img" aria-label="Drift heatmap"></svg>
-      </article>
-      <article class="card wide">
-        <div class="card-head">
-          <h3>Every multi-drone scenario</h3>
-          <p class="sub" id="swarms-sub"></p>
-        </div>
-        <div class="table-wrap">
-          <table class="data" id="swarms-table">
-            <thead><tr><th scope="col">Scenario</th><th scope="col" class="num">Lanes done (worst seed)</th><th scope="col" class="num">Drones completing</th><th scope="col" class="num">Closest approach</th><th scope="col" class="num">Worst nav error</th><th scope="col" class="num">Ranges fused</th><th scope="col" class="num">Tracking custody</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
-      <article class="card wide">
-        <div class="card-head">
-          <h3>Learned pilot: when to give up and go home</h3>
-          <p class="sub" id="contingency-sub"></p>
-        </div>
-        <div class="table-wrap">
-          <table class="data" id="contingency-table">
-            <thead><tr><th scope="col">Who decides</th><th scope="col" class="num">Score</th><th scope="col" class="num">Survey flown</th><th scope="col" class="num">Came down away from home</th><th scope="col" class="num">Landed over 15 m off home</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
-      <article class="card wide">
-        <div class="card-head">
-          <h3>Real flight data: EuRoC MAV</h3>
-          <p class="sub" id="real-sub"></p>
-        </div>
-        <div class="table-wrap">
-          <table class="data" id="real-table">
-            <thead><tr><th scope="col">Sequence</th><th scope="col">Mode</th><th scope="col" class="num">Duration</th><th scope="col" class="num">Horizontal RMSE</th><th scope="col" class="num">Worst</th><th scope="col" class="num">NEES in band</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </article>
+    <section class="wrap feature" id="featured" aria-labelledby="case">
+      <a class="screen" href="live/#monte-carlo/gps_denied_survey/1" tabindex="-1" aria-hidden="true">
+        <img loading="lazy" src="live/assets/home/station.webp" alt="" width="1650" height="980">
+      </a>
+      <div>
+        <p class="label">[ Featured scenario ]</p>
+        <h2 id="case">Four minutes without GPS</h2>
+        <p>GPS goes offline during a survey. Compare repeated flights to see how far the drone’s estimated position drifts from its true location as sensor noise changes.</p>
+        <a class="link" href="live/#monte-carlo/gps_denied_survey/1">Review the flight <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
     </section>
   </main>
 
-  <footer class="foot">
-    <p>Everything except the real-data panel comes from a deterministic, seeded simulator: it shows how the software behaves against its own models, not flight-test results. The real-data panel replays logged EuRoC IMU data, with velocity aiding either synthesised from motion capture or measured by stereo visual odometry from the sequence's own cameras.</p>
+  <footer class="site-footer bracket-nav">
+    <a class="brand" href="#top" aria-label="Kestrel Autonomy, back to top">
+      <img src="live/assets/kestrel-autonomy.svg?v=wing-k" width="287" height="58" alt="">
+    </a>
+    <div class="footer-group">
+      <h2 id="project-title">Project</h2>
+      <nav id="project-links" aria-labelledby="project-title">
+        <a href="#overview">Overview</a>
+        <a href="#tools">Tools</a>
+        <a href="#featured">Featured Flight</a>
+        <a href="#top">Back to Top</a>
+      </nav>
+    </div>
+    <div class="footer-group">
+      <h2 id="simulator-title">Simulator</h2>
+      <nav id="simulator-links" aria-labelledby="simulator-title">
+        <a href="live/">Live Station</a>
+        <a href="live/lab.html#demo">Flight Lab</a>
+        <a href="live/?hangar=vbat">Hangar</a>
+        <a href="live/#monte-carlo">Monte Carlo</a>
+      </nav>
+    </div>
+    <div class="footer-group">
+      <h2 id="resources-title">Resources</h2>
+      <nav id="resource-links" aria-labelledby="resources-title">
+        <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/COMMAND.md">Station Guide</a>
+        <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/DESIGN.md">Design Notes</a>
+        <a href="https://github.com/Darthh/kestrel-autonomy">Source Code</a>
+        <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/dashboard/live/assets/atlas/README.md">Map Credits</a>
+        <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/LICENSE">License</a>
+      </nav>
+    </div>
+    <div class="footer-group footer-contact">
+      <h2>Contact</h2>
+      <div id="contact-links">
+        <a href="mailto:patrick@feargreedflow.com">patrick@feargreedflow.com</a>
+      </div>
+    </div>
+    <div class="footer-legal">
+      <p>Copyright © 2026 Kestrel Autonomy</p>
+      <a href="privacy-policy.html">Privacy Policy</a>
+      <a href="terms-of-use.html">Terms of Use</a>
+    </div>
   </footer>
-
-  <div id="tooltip" class="tooltip" role="status" hidden></div>
-  <script src="data.js"></script>
-  <script src="app.js"></script>
 </body>
 </html>

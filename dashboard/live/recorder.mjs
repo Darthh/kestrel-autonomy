@@ -14,7 +14,9 @@ export const activity = (a) =>
   a.lost
     ? a.alive
       ? "Disconnected"
-      : "Failed"
+      : a.outcome === "shot_down"
+        ? "Shot down"
+        : a.outcome === "crashed" ? "Crashed" : "Failed"
     : a.outcome !== "flying"
       ? a.outcome === "completed"
         ? "Landed"
@@ -25,18 +27,34 @@ const capital = (s) =>
     .replaceAll("_", " ")
     .replace(/^./, (c) => c.toUpperCase())
     .replace(/gps|vo\b|imu\b|rth\b/gi, (k) => k.toUpperCase());
+const fixed = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : "the");
+// Why the behavior tree turned for home, in terms of the scenario's own limits (layers.limits).
+const returns = {
+  geofence: ["Returning: geofence risk", (l) => "The estimated position plus 3σ and the braking distance came too close to the " + fixed(l.fence) + " m geofence."],
+  nav_degraded: ["Returning: navigation degraded", (l) => "Horizontal uncertainty passed the " + fixed(l.nav_sigma_max) + " m limit. The aircraft gives up its lanes while it still has a fair idea where home is."],
+  link_lost: ["Returning: lost link", (l) => "No command heartbeat for more than " + fixed(l.link_timeout) + " s, so the aircraft flies its lost-link plan home."],
+  safety_blocked: ["Returning: held by the safety monitor", () => "The runtime-assurance monitor kept braking the commanded motion, so the survey could not progress."],
+  battery_low: ["Returning: energy reserve", (l) => "Remaining energy only just covers the flight home plus the " + fixed(l.battery_reserve) + " % reserve."],
+  learned: ["Returning: learned policy", () => "The learned contingency policy scored a return above continuing."],
+  external: ["Returning: requested", () => "An outside caller asked the aircraft to return."],
+};
 export function explain([t, id, kind, detail], state) {
   const who = id < 0 ? "Team" : callsign(id);
   const left = state.lanes.filter((l) => l[1] < 0).length;
   const impact = left ? left + " lanes unfinished." : "";
+  const limits = { ...state.layers?.limits, fence: state.layers?.fence };
+  const reason = kind === "rth" ? returns[detail.split(":")[0]] : null;
   const name = /agent (\d+)/.exec(detail);
   const lane = /lane (\d+)/.exec(detail);
   const hints = {
+    crashed: ["Critical", "Aircraft crashed", "Unexpected surface contact during flight. " + impact],
     agent_failed: [
       "Critical",
       "Aircraft stopped reporting",
       "Simulator failure. The last reported position is frozen. " + impact,
     ],
+    missile_inbound: ["Critical", "Missile inbound", "An air defense launched at the aircraft. Impact in 6 s."],
+    shot_down: ["Critical", "Shot down", "Air defense destroyed the aircraft. " + impact],
     agent_presumed_lost: [
       "Warning",
       "Team lost contact with " + (name ? callsign(+name[1]) : "a peer"),
@@ -48,7 +66,21 @@ export function explain([t, id, kind, detail], state) {
       lane ? "Lane " + (+lane[1] + 1) + " completed" : "Lane completed",
       impact || "Final survey pass complete.",
     ],
-    rth: ["Warning", "Returning to base", detail.replaceAll("_", " ") + ". " + impact],
+    rth: reason
+      ? ["Warning", reason[0], reason[1](limits) + " Engine: " + detail.split(": ").slice(1).join(": ") + ". " + impact]
+      : ["Warning", "Returning to base", detail.replaceAll("_", " ") + ". " + impact],
+    gps_spoof_detected: ["Critical", "GPS spoofing detected", "GPS drifted away from the independent GPS-free reference solution (CUSUM test), so GPS is isolated. " + detail],
+    imu_fault: ["Critical", "IMU fault", "An accelerometer or gyro axis is stuck; inertial navigation can no longer be trusted. " + detail],
+    gps_lost: ["Warning", "GPS lost", "Navigation continues on visual odometry and inertial sensors. Expect uncertainty to grow."],
+    vo_lost: ["Warning", "Visual odometry lost", "Without GPS as well, the estimate drifts on inertial sensors alone."],
+    link_lost: ["Warning", "Command link lost", "No heartbeat from the ground. After " + fixed(limits.link_timeout) + " s the aircraft returns home."],
+    safety_override: ["Warning", "Safety monitor override", "Following the command for 0.5 s and then braking would have crossed the fence, a no-fly zone or the terrain floor, so the monitor braked instead."],
+    no_route: ["Warning", "No route", "The goal is unreachable around the no-fly zones; the aircraft flies direct under the safety monitor."],
+    replan: ["Advisory", "Route replanned", "The active no-fly zones or known jammers changed. " + detail],
+    route: ["Advisory", "Detour planned", "A* found a path around the no-fly zones and known jammers (10 m + 3σ margin). " + detail],
+    gps_restored: ["Resolved", "GPS restored", detail],
+    vo_restored: ["Resolved", "Visual odometry restored", detail],
+    link_restored: ["Resolved", "Command link restored", detail],
     emergency: ["Critical", "Emergency landing", detail + " " + impact],
     survey_complete: ["Resolved", "Survey complete", "The aircraft can return to its base."],
     landed: ["Resolved", "Landed", detail],
@@ -81,24 +113,42 @@ export function report(a, previous, t) {
     ...(fields || fallback),
     alive: a.alive,
     lost,
-    outcome: a.alive ? (fields?.outcome ?? "flying") : "failed",
+    outcome: a.alive ? (fields?.outcome ?? "flying") : ["shot_down", "crashed"].includes(a.outcome) ? a.outcome : "failed",
   };
 }
 export class Recorder {
-  constructor(plan, layers, site) {
+  constructor(plan, layers, site, scheduled = layers.duration) {
     this.plan = plan;
+    this.scheduled = scheduled;
     this.layers = layers;
     this.site = site;
     this.frames = [];
     this.events = [];
     this.history = Array.from({ length: layers.agents }, () => []);
+    this.trees = Array.from({ length: layers.agents }, () => []);
     this.pending = new Map();
   }
-  push(state) {
+  // The engine's behavior tree with every node's status, kept whenever an aircraft's active
+  // path or outcome changes (tree(i) reads it from the engine at this frame).
+  treeAt(i, k) {
+    const list = this.trees[i] || [];
+    let found = null;
+    for (const s of list) if (s.k <= k) found = s;
+    return found;
+  }
+  push(state, tree) {
     state.agents.forEach((a, id) => (a.model = modelAt(this.plan, id)));
     const prev = this.frames.at(-1),
       t = state.t;
     const reports = state.agents.map((a, i) => report(a, prev?.reports[i], t));
+    if (tree)
+      state.agents.forEach((a, i) => {
+        const before = prev?.agents[i];
+        if (!before || before.behavior !== a.behavior || before.outcome !== a.outcome) {
+          const snapshot = tree(i);
+          if (snapshot) this.trees[i].push({ k: this.frames.length, t, tree: snapshot });
+        }
+      });
     const fresh = [...state.events];
     for (const [i, a] of reports.entries()) {
       const h = this.history[i],
@@ -241,18 +291,23 @@ export class Coverage {
     };
   }
 }
+// Only process newly viewed frames. A backwards seek rebuilds the summary,
+// and a command appended at the current frame refreshes the event list.
+const summaries = new WeakMap();
 export function summary(rec, k = rec.frames.length - 1) {
-  const f = rec.frames[k],
-    events = rec.events.slice(0, f.eventCount);
+  const f = rec.frames[k];
+  const cached = summaries.get(rec);
+  if (cached?.k === k && cached.eventCount === f.eventCount) return cached.value;
+  const previous = cached && cached.k <= k ? cached : null;
+  const totals = [];
+  const events = rec.events.slice(0, f.eventCount);
   const done = f.lanes.filter((l) => l[1] >= 0).length;
   const agents = f.agents.map((a, i) => {
-    const byPhase = {};
-    let error = 0,
-      peak = 0,
-      samples = 0,
-      inside = 0,
-      minHeight = Infinity;
-    for (let j = 0; j <= k; j++) {
+    const byPhase = { ...previous?.value.agents[i].byPhase };
+    let { error = 0, peak = 0, samples = 0, inside = 0, linked = 0, minHeight = Infinity } =
+      previous?.totals[i] ?? {};
+    for (let j = (previous?.k ?? -1) + 1; j <= k; j++) {
+      if (!rec.history[i][j].lost) linked++;
       const frame = rec.frames[j],
         b = frame.agents[i];
       if (!b.alive || b.outcome !== "flying") continue;
@@ -268,7 +323,8 @@ export function summary(rec, k = rec.frames.length - 1) {
         if (g !== null) minHeight = Math.min(minHeight, rec.site.baseHeight + b.p[2] - g);
       }
     }
-    const availability = rec.history[i].slice(0, k + 1).filter((h) => !h.lost).length / (k + 1);
+    totals.push({ error, peak, samples, inside, linked, minHeight });
+    const availability = linked / (k + 1);
     return {
       id: i,
       byPhase,
@@ -285,7 +341,7 @@ export function summary(rec, k = rec.frames.length - 1) {
     };
   });
   const warnings = events.filter((e) => ["Critical", "Warning"].includes(e.level));
-  return {
+  const value = {
     done,
     total: f.lanes.length,
     agents,
@@ -297,10 +353,13 @@ export function summary(rec, k = rec.frames.length - 1) {
     reassignments: events.filter((e) => e.kind === "handoff").length,
     completed: agents.filter((a) => a.status === "completed").length,
   };
+  summaries.set(rec, { k, eventCount: f.eventCount, totals, value });
+  return value;
 }
 
 export class Engine {
   constructor(module) {
+    this.module = module;
     this.create = module.cwrap("kl_create", "number", ["string", "number"]);
     this.advance = module.cwrap("kl_advance", null, ["number"]);
     this.read = (k) => module.UTF8ToString(module.ccall("kl_" + k, "number", [], []));
@@ -317,6 +376,9 @@ export class Engine {
   }
   state() {
     return JSON.parse(this.read("state"));
+  }
+  tree(i) {
+    return JSON.parse(this.module.UTF8ToString(this.module.ccall("kl_tree", "number", ["number"], [i])));
   }
   command(key, ...args) {
     if (this.ops[key](...args)) throw Error(this.read("error"));

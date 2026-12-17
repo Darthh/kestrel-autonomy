@@ -5,7 +5,8 @@ import time
 import unittest
 
 import launch
-import launch_ros.actions
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -14,18 +15,17 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-SPEEDUP = 8.0
+SPEEDUP = 8
 
 
 @pytest.mark.launch_test
 def generate_test_description():
-    scenario = os.path.join(get_package_share_directory("kestrel_ros"), "scenarios", "nominal.cfg")
-    nodes = [
-        launch_ros.actions.Node(package="kestrel_ros", executable="sim_node", parameters=[{"speedup": SPEEDUP}]),
-        launch_ros.actions.Node(package="kestrel_ros", executable="nav_node"),
-        launch_ros.actions.Node(package="kestrel_ros", executable="mission_node", parameters=[{"scenario": scenario}]),
-    ]
-    return launch.LaunchDescription(nodes + [launch_testing.actions.ReadyToTest()])
+    path = os.path.join(get_package_share_directory("kestrel_ros"), "launch", "kestrel_sil.launch.py")
+    # Exercise the installed launch file with the same integer string as speedup:=8.
+    nodes = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(path), launch_arguments={"speedup": str(SPEEDUP)}.items()
+    )
+    return launch.LaunchDescription([nodes, launch_testing.actions.ReadyToTest()])
 
 
 class TestSoftwareInTheLoop(unittest.TestCase):

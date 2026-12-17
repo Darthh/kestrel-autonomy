@@ -5,6 +5,7 @@ import {
   missions,
   sites,
   template,
+  changeSkill,
   config,
   validate,
   estimate,
@@ -13,7 +14,21 @@ import {
   weather,
 } from "./missions.mjs";
 import { setupViews, setView, renderView } from "./layouts.js";
-import { loadModels, models as aircraftNames, previewModel } from "./airframes.mjs";
+import {
+  countries,
+  hangarAscending,
+  hangarGroup,
+  hangarOrder,
+  hangarSorts,
+  hasRotors,
+  loadModels,
+  modelLoading,
+  models as aircraftNames,
+  origins,
+  specs,
+  studioAngles,
+  previewModel,
+} from "./airframes.mjs";
 import { Recorder, Engine, Coverage, summary } from "./recorder.mjs";
 import {
   esc,
@@ -23,6 +38,7 @@ import {
   stats,
   table,
   choose,
+  aircraftReference,
   form,
   preview,
   checklist,
@@ -34,12 +50,18 @@ import {
 import { drawCamera } from "./scene.js";
 import { studio, experiment, compare, validation, results } from "./studio.js";
 import { reportView, workload, replayView, briefDebrief } from "./reports.js";
+import { annunciation, statusBar } from "./hud.js";
+import { hoverMenu, slidingUnderline, springPicker } from "./motion.js";
+import { planTutorial } from "./tutorial.js";
 
 const $ = (id) => document.getElementById(id);
 const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
 const presets = window.KESTREL_PRESETS;
 const map = new SurveyMap(select),
   profile = new FlightProfile($("profile"));
+const underline = slidingUnderline(document.querySelector(".masthead nav"), document.querySelector(".masthead"));
+hoverMenu($("viewButton"), $("viewList"), [$("views")]);
+hoverMenu($("layers-button"), $("layer-menu"), [$("layers-button"), $("layer-menu")]);
 const next = () => new Promise(requestAnimationFrame);
 const current = () => rec.frames[k];
 const model = (p) => models.find((a) => a.id === p.profile);
@@ -79,6 +101,7 @@ let running = false,
   job,
   review;
 const modal = $("sheet");
+const tutorial = planTutorial();
 let flagged = false,
   scheduled = [],
   simulationBusy = 0,
@@ -132,7 +155,7 @@ function download(name, value, type = "application/json") {
   const blob =
     value instanceof Blob
       ? value
-      : new Blob([typeof value === "string" ? value : JSON.stringify(value, null, 2)], { type });
+      : new Blob([typeof value === "string" ? value : JSON.stringify(value)], { type });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -163,6 +186,18 @@ function tool(id = "select") {
       }[id];
   $("tool-hint").textContent = hint;
   if (id !== "select" && $("instructor").hidden) toast(hint);
+}
+// Red banner while an air-defense missile is in the air (6 s), then briefly after impact.
+function missileAlert(t, events) {
+  const inbound = events.filter((e) => e.kind === "missile_inbound" && t < e.t + 6);
+  const down = events.filter((e) => e.kind === "shot_down" && t < e.t + 4);
+  const box = $("missileAlert");
+  box.hidden = !inbound.length && !down.length;
+  if (box.hidden) return;
+  box.innerHTML = inbound.length
+    ? "<strong>Missile inbound</strong>" +
+      inbound.map((e) => callsign(e.id) + " · impact in " + Math.max(0, Math.ceil(e.t + 6 - t)) + " s").join("<br>")
+    : "<strong>Shot down</strong>" + down.map((e) => callsign(e.id)).join(" · ");
 }
 function select(i) {
   if (!rec || i < 0 || i >= rec.plan.count || tab === "plan") return;
@@ -212,6 +247,7 @@ function render() {
   $("timeline").value = f.t;
   renderView(rec, k, selected, marks, prefs, map, flagged);
   const events = rec.events.slice(0, f.eventCount);
+  missileAlert(f.t, events);
   $("ticks").innerHTML = [
     ...events.filter((e) => ["Warning", "Critical", "Advisory"].includes(e.level)),
     ...marks,
@@ -231,9 +267,14 @@ function render() {
           : map.engineering
             ? "Truth + estimate"
             : "Estimate") + (map.flags.coverage ? "  ·  Mint observed  /  Blue repeat  /  Amber >90 s" : "");
+  $("tutorial").disabled = busy;
   $("finish").disabled = busy || f.finished;
   $("insTools").disabled = busy || k < rec.frames.length - 1 || f.finished;
   if ($("insTools").disabled && !$("instructor").hidden) instructor(false);
+  const lights = annunciation(rec, k, ack);
+  $("masterWarning").dataset.lit = lights.warning > 0;
+  $("masterCaution").dataset.lit = lights.caution > 0;
+  $("vehicleBar").innerHTML = statusBar(rec, k, selected);
   if (tab === "operate") {
     $("fleet").innerHTML = fleetRows(f, selected);
     $("instruments").innerHTML = instruments(f, selected, rec, prefs.units === "imperial", map.engineering);
@@ -252,11 +293,69 @@ function render() {
           : briefDebrief(rec, k, counts);
   }
 }
+function highlightTab(id) {
+  each("nav [data-go]", (b) =>
+    b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")
+  );
+  underline();
+}
+
+// Keep the station mounted while reviewing a batch. In particular, a Plan draft and its
+// undo history survive a round trip. Load the multi-megabyte results only on first use.
+const batch = $("results");
+const stationTitle = document.title;
+const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
+let missionHash = history.state?.missionHash || "";
+function syncResults() {
+  const route = location.hash.match(batchRoute);
+  if (!route && batch.hidden) return;
+  batch.hidden = !route;
+  $("station").inert = !!route;
+  document.body.toggleAttribute("data-results", !!route);
+  document.title = route ? "Monte Carlo · Kestrel Autonomy" : stationTitle;
+  highlightTab(route ? "monte-carlo" : tab);
+  window.scrollTo(0, 0);
+  if (!route) {
+    batch.dispatchEvent(new Event("pause-review"));
+    return;
+  }
+  tutorial.end();
+  play(false);
+  modal.close();
+  const run = route[1] || batch.dataset.run || "";
+  if (!batch.hasAttribute("src")) {
+    batch.src = "../monte-carlo.html#" + run;
+  } else {
+    batch.dispatchEvent(new CustomEvent("open-run", { detail: run }));
+  }
+}
+batch.addEventListener("run-selected", ({ detail }) => {
+  if (batch.hidden || !/^[\w-]+\/\d+$/.test(detail)) return;
+  batch.dataset.run = detail;
+  history.replaceState({ missionHash }, "", "#monte-carlo/" + detail);
+});
+window.addEventListener("hashchange", (e) => {
+  if (batch.hidden) missionHash = new URL(e.oldURL).hash;
+  syncResults();
+});
+function switchWorkspace(id) {
+  if (id === "monte-carlo") {
+    if (batch.hidden) location.hash = "monte-carlo";
+    return;
+  }
+  if (!batch.hidden) {
+    history.pushState(null, "", missionHash || location.pathname + location.search);
+    syncResults();
+    if (id === tab) return;
+  }
+  changeTab(id);
+}
 function changeTab(id) {
   if (!rec || busy || !["operate", "fleet", "studio", "replay", "plan", "debrief"].includes(id)) return;
   if (id === "plan" && tab === "plan") return;
   if (id !== "operate" && id !== "fleet") play(false);
   if (tab === "plan") {
+    tutorial.end();
     ++siteToken;
     map.planning = false;
     map.plan = rec.plan;
@@ -267,10 +366,9 @@ function changeTab(id) {
   }
   tab = id;
   setView(prefs, tab, map, rec, selected);
-  each("nav [data-go]", (b) =>
-    b.dataset.go === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")
-  );
+  if (batch.hidden) highlightTab(id);
   $("operate").hidden = id !== "operate";
+  $("vehicleBar").hidden = id === "plan";
   $("workspace").hidden = id === "operate";
   $("rail").scrollTop = 0;
   each(
@@ -324,7 +422,7 @@ function advance() {
   const state = engine.state();
   if (state.t <= current().t && !state.finished) throw Error("The simulator clock stopped.");
   simulated += state.t - current().t;
-  rec.push({ ...state, layers: rec.layers });
+  rec.push({ ...state, layers: rec.layers }, (i) => engine.tree(i));
   k++;
   replayActions();
   simulationBusy += performance.now() - started;
@@ -357,10 +455,13 @@ async function seek(time) {
 
 function setDraft(plan, fit = true, redraw = true) {
   draft = plan;
+  loadPlanModels(plan);
   if (redraw) $("workspace").innerHTML = form(plan, models);
+  tutorial.refresh();
   if ($("plannedModel")) previewModel($("plannedModel"), plan.profile);
-  $("preview").innerHTML = preview(plan, model(plan));
-  if (map.site.path !== "assets/atlas/" + plan.site + "/") {
+  const siteReady = map.site.path === "assets/atlas/" + plan.site + "/";
+  $("preview").innerHTML = preview(plan, model(plan), siteReady ? map.site : undefined);
+  if (!siteReady) {
     const token = ++siteToken;
     FieldSite.load(plan.site)
       .then((site) => {
@@ -385,6 +486,14 @@ function setDraft(plan, fit = true, redraw = true) {
   if (fit) map.fit();
   $("legend").textContent = "Plan preview · " + sites[plan.site];
 }
+// A single aircraft type flies its own survey: area, lanes and altitude sized to its cruise and
+// turns, so a jet's lanes span the field map and a quadcopter's a few fields. Mixed fleets,
+// ships and skills keep the exercise's own area and the generic physics.
+function ownSurvey(plan) {
+  const base = template(plan.id, presets, model(plan));
+  if (!base.preset || plan.fleet.length || plan.skill !== "survey") return { ...plan, preset: false };
+  return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority };
+}
 function edit(next, fit = false, redraw = true) {
   undo.push(draft);
   if (undo.length > 60) undo.shift();
@@ -399,7 +508,9 @@ $("workspace").addEventListener("change", (e) => {
   if (id === "aircraft") {
     const fleet = draft.fleet.slice();
     if (fleet.length) fleet[0] = value;
-    return edit({ ...draft, profile: value, preset: false, fleet });
+    edit(ownSurvey({ ...draft, profile: value, fleet }), true);
+    tutorial.aircraftChosen();
+    return;
   }
   if (id === "mixed") {
     const fleet = checked
@@ -419,7 +530,7 @@ $("workspace").addEventListener("change", (e) => {
     return;
   }
   const p = { ...draft, [id]: type === "number" ? Number(value) : type === "checkbox" ? checked : value };
-  if (id === "skill" && value !== "survey") p.count = 1;
+  if (id === "skill") return edit(changeSkill(p, value, presets), true);
   if (p.count === 1) {
     p.loss = 0;
     p.fleet = [];
@@ -447,7 +558,7 @@ map.onSketch = (type, pts) => {
       ? { ...p, marks: [...p.marks, pts] }
       : { ...p, [type]: box, ...(type === "area" ? { priority: null } : {}) };
   try {
-    validate(updated);
+    validate(updated, model(updated), map.site);
     if (draft) edit(updated);
     else {
       rec.plan = map.plan = updated;
@@ -466,14 +577,15 @@ function instructor(on) {
   if (!on) tool();
 }
 function planFile(plan) {
-  return { version, plan: validate(plan), build: window.KESTREL_BUILD };
+  return { version, plan: validate(plan, model(plan)), build: window.KESTREL_BUILD };
 }
 function readPlan(data) {
   if (data?.version !== version) throw Error("Unsupported plan version.");
   return validate(data.plan);
 }
 async function start(plan, at = 0, autoplay = false, spec = null) {
-  validate(plan);
+  validate(plan, model(plan));
+  loadPlanModels(plan);
   play(false);
   const token = ++generation;
   busy = true;
@@ -482,8 +594,8 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     if (token !== generation) return;
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);
-    const record = new Recorder(plan, layers, site);
-    record.push({ ...engine.state(), layers });
+    const record = new Recorder(plan, layers, site, estimate(plan, model(plan)).seconds);
+    record.push({ ...engine.state(), layers }, (i) => engine.tree(i));
     rec = record;
     coverage = map.coverage = new Coverage(rec);
     selected = 0;
@@ -526,7 +638,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     if (at) await seek(at);
     if (spec?.build && spec.build !== window.KESTREL_BUILD)
       toast("Recorded with another build. This replay uses the current simulator.");
-    if (autoplay && !current().finished && !modal.open) play(true);
+    if (autoplay && batch.hidden && !current().finished && !modal.open) play(true);
   } finally {
     if (generation === token) busy = false;
   }
@@ -537,72 +649,199 @@ function settings() {
   document.body.dataset.layout = prefs.layout;
   document.body.style.setProperty("--rail", prefs.layout === "custom" ? (prefs.width || 355) + "px" : "");
 }
+const flagPath = (id) => "assets/vendor/flag-" + origins[id] + ".svg";
+function aircraftFlag(id) {
+  const country = countries[origins[id]];
+  return `<img class="aircraft-flag" src="${flagPath(id)}" alt="${country}" title="${country}">`;
+}
+const planModels = (p) => [p.profile, ...p.fleet];
+function modelReady(id) {
+  if (rec && planModels(rec.plan).includes(id)) render();
+  if ($("plannedModel") && draft?.profile === id) previewModel($("plannedModel"), id);
+  const thumbnail = document.querySelector('#modelShelf [data-model="' + id + '"] canvas');
+  if (thumbnail) previewModel(thumbnail, id);
+  if ($("plane")?.value === id) $("plane").onchange();
+}
+// Fetch only the models a plan flies; the hangar fetches the rest when it opens.
+const loadPlanModels = (p) => loadModels(modelReady, planModels(p)).catch((e) => console.warn(e.message));
+function hangarPicker(id, label, items, selected) {
+  const rows = Object.entries(items).map(([value, text]) =>
+    `<div role="option" id="${id}-${value}" data-value="${value}">` +
+    (id === "plane" ? aircraftFlag(value) : "") + "<span>" + esc(text) + "</span></div>"
+  );
+  return `<div class="field hangar-picker">
+    <label for="${id}" id="${id}Label">${label}</label>
+    <button type="button" id="${id}" role="combobox" aria-expanded="false" aria-controls="${id}List" value="${esc(selected)}"></button>
+    <div class="panel hangar-list" id="${id}List" role="listbox" aria-labelledby="${id}Label" hidden>${rows.join("")}</div>
+  </div>`;
+}
+function setupHangarCatalog(plane) {
+  const choices = { ...load("hangarGroups", {}) };
+  const group = $("modelGroup"), sort = $("hangarSort"), direction = $("sortDirection");
+  const syncPlane = springPicker(plane), syncSort = springPicker(sort);
+  const shelf = $("modelShelf");
+  const list = $("planeList");
+  const options = new Map(Array.from(list.children, (o) => [o.dataset.value, o]));
+  const cards = new Map(Array.from(shelf.children, (b) => [b.dataset.model, b]));
+  let filter = "all", selectedId = plane.value, ascending = hangarAscending(sort.value);
+  const apply = (next) => {
+    filter = next;
+    const matches = (id) => filter === "all" || hangarGroup(id, choices) === filter;
+    const order = hangarOrder(models, sort.value, ascending);
+    const visible = [];
+    // Move existing nodes to retain their loaded previews and event handlers.
+    for (const { id, label } of order) {
+      const card = cards.get(id);
+      card.hidden = !matches(id);
+      card.querySelector("small").textContent = label;
+      if (!card.hidden) visible.push(options.get(id));
+    }
+    shelf.replaceChildren(...order.map(({ id }) => cards.get(id)));
+    shelf.scrollTop = 0;
+    syncSort();
+    direction.textContent = ascending ? "↑" : "↓";
+    direction.title = hangarSorts[sort.value] + (ascending ? " ascending" : " descending") + ". Reverse order";
+    direction.setAttribute("aria-label", direction.title);
+    const empty = !visible.length;
+    each("[data-hangar-group]", (b) => b.setAttribute("aria-pressed", b.dataset.hangarGroup === filter));
+    each("[data-angle]", (b) => (b.disabled = empty));
+    each(".hangar-stage, #modelShelf, #modelInfo, #modelActions", (el) => (el.hidden = empty));
+    $("emptyHangar").hidden = !empty;
+    plane.disabled = empty;
+    list.replaceChildren(...visible);
+    if (empty) {
+      plane.value = "";
+      plane.title = "";
+      syncPlane();
+      $("emptyGroup").textContent = filter === "single" ? "Single-use drones" : "Reusable drones";
+      return;
+    }
+    plane.value = matches(selectedId) ? selectedId : visible[0].dataset.value;
+    plane.onchange();
+  };
+  sort.onchange = () => {
+    ascending = hangarAscending(sort.value);
+    apply(filter);
+  };
+  direction.onclick = () => {
+    ascending = !ascending;
+    apply(filter);
+  };
+  each("[data-hangar-group]", (b) => (b.onclick = () => apply(b.dataset.hangarGroup)));
+  $("browseModels").onclick = () => {
+    apply("all");
+    group.focus();
+  };
+  group.onchange = () => {
+    choices[selectedId] = group.value;
+    try {
+      save("hangarGroups", choices);
+    } catch {
+      toast("Group updated for this visit. Browser storage is unavailable.");
+    }
+    if (filter !== "all" && filter !== group.value) apply("all");
+  };
+  return {
+    apply,
+    select(id) {
+      selectedId = id;
+      syncPlane();
+      group.value = hangarGroup(id, choices);
+    },
+  };
+}
+function debutNote(debut) {
+  if (!debut) return "";
+  const basis = debut.source
+    ? '<a href="' + esc(debut.source) + '" target="_blank" rel="noopener">' + esc(debut.basis) + ' ↗</a>'
+    : esc(debut.basis);
+  return "<small>" + (debut.estimated ? "Estimated debut ~" : "Debut ") + debut.year + " · " + basis + "</small>";
+}
 const actions = {
-  preset: () => {
-    const base = template(draft.id, presets, model(draft));
-    edit(
-      {
-        ...draft,
-        preset: base.preset,
-        area: base.area,
-        alt: base.alt,
-        spacing: base.spacing,
-        priority: base.priority,
-      },
-      true
-    );
-  },
-  models: () => {
+  preset: () => edit(ownSurvey(draft), true),
+  models: (initial) => {
     show(
       "Aircraft hangar",
-      '<div class="stack"><div class="spread">' +
-        choose("plane", "Aircraft", aircraftNames, draft?.profile || current().reports[selected].model) +
-        '<a id="downloadModel" download>Download GLB</a></div><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
-        '<div id="modelShelf">' +
+      '<div class="hangar"><div class="hangar-head">' +
+        hangarPicker(
+          "plane",
+          "Aircraft",
+          aircraftNames,
+          initial || draft?.profile || current().reports[selected].model
+        ) +
+        '<div class="segmented" role="group" aria-label="Model view">' +
+        '<button data-angle="studio">Studio</button><button data-angle="top">Top</button><button data-angle="side">Side</button></div>' +
+        '<div class="hangar-groups"><span id="hangarGroupTitle">Drone type</span>' +
+        '<div class="segmented" role="group" aria-labelledby="hangarGroupTitle">' +
+        '<button data-hangar-group="all" aria-pressed="true">All</button>' +
+        '<button data-hangar-group="single" aria-pressed="false">Single-use drones</button>' +
+        '<button data-hangar-group="reusable" aria-pressed="false">Reusable drones</button></div></div>' +
+        '<div class="hangar-sort">' + hangarPicker("hangarSort", "Sort by:", hangarSorts, "name") +
+        '<button type="button" id="sortDirection"></button></div></div>' +
+        '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
+        '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
+        '<button id="browseModels" class="outline">Browse all models</button></div>' +
+        '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
+        '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label>' +
+        '<label class="model-group" title="Saved in this browser">Group<select id="modelGroup">' +
+        '<option value="">Ungrouped</option><option value="single">Single-use</option><option value="reusable">Reusable</option>' +
+        '</select></label></div></div>' +
+        '<div id="modelShelf" role="group" aria-label="Aircraft models">' +
         Object.entries(aircraftNames)
           .map(
             ([id, name]) =>
               '<button data-model="' +
               id +
               '"><canvas width="384" height="240"></canvas><b>' +
+              aircraftFlag(id) +
               name +
-              "</b></button>"
+              "</b><small></small></button>"
           )
           .join("") +
-        "</div>" +
-        '<div class="spread"><p class="muted">Drag or use arrow keys to orbit the model.</p><label><input id="spinRotor" type="checkbox"> Animate propellers</label></div>' +
-        "<p>Unarmed visual models for simulation. Proportions and materials are illustrative.</p>" +
-        btn("choosePlane", "Use in plan", true) +
-        "</div>"
+        '</div><div id="modelInfo" aria-live="polite"></div>' +
+        '<div class="hangar-actions" id="modelActions"></div></div>'
     );
     const canvas = $("modelViewer"),
-      plane = $("plane");
+      plane = $("plane"),
+      spin = $("spinRotor");
     each("#modelShelf button", (b) => {
-      previewModel(b.querySelector("canvas"), b.dataset.model, 2.3, 0.47);
+      previewModel(b.querySelector("canvas"), b.dataset.model);
       b.onclick = () => {
         plane.value = b.dataset.model;
-        refresh();
+        plane.onchange();
       };
     });
-    let yaw = 2.54,
-      pitch = 0.53,
+    const catalog = setupHangarCatalog(plane);
+    let yaw,
+      pitch,
+      shown,
+      animation,
       drag = false;
     const draw = () => {
-      if (!canvas.isConnected || !modal.open) return;
-      $("downloadModel").href = "assets/aircraft/" + plane.value + ".glb";
-      each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === plane.value));
-      const moving = $("spinRotor").checked;
-      if (!previewModel(canvas, plane.value, yaw, pitch, moving ? performance.now() / 1000 : 0)) {
+      cancelAnimationFrame(animation);
+      if (!canvas.isConnected || !modal.open || plane.disabled) return;
+      if (!previewModel(canvas, plane.value, yaw, pitch, spin.checked ? performance.now() / 1000 : 0)) {
         const ctx = canvas.getContext("2d");
         ctx.fillStyle = "#fff";
         ctx.font = "26px Barlow";
-        ctx.fillText("3D preview needs WebGL and the model file.", 90, 310);
+        ctx.textAlign = "center";
+        ctx.fillText(
+          modelLoading(plane.value) ? "Loading 3D model…" : "3D preview needs WebGL and the model file.",
+          canvas.width / 2,
+          canvas.height / 2
+        );
       }
-      if (moving) requestAnimationFrame(draw);
+      if (spin.checked) animation = requestAnimationFrame(draw);
     };
-    const refresh = () => {
-      if (!$("spinRotor").checked) draw();
+    const setAngle = (name) => {
+      each("[data-angle]", (b) => b.setAttribute("aria-pressed", b.dataset.angle === name));
+      if (name) {
+        const views = { studio: studioAngles, top: [0, Math.PI / 2], side: [Math.PI / 2, 0] };
+        [yaw, pitch] = views[name];
+      }
+      draw();
     };
+    each("[data-angle]", (b) => (b.onclick = () => setAngle(b.dataset.angle)));
     canvas.onpointerdown = (e) => {
       canvas.setPointerCapture(e.pointerId);
       drag = true;
@@ -612,7 +851,7 @@ const actions = {
       if (drag) {
         yaw += e.movementX * 0.012;
         pitch += e.movementY * 0.012;
-        refresh();
+        setAngle(null);
       }
     };
     canvas.onkeydown = (e) => {
@@ -621,18 +860,44 @@ const actions = {
         e.preventDefault();
         yaw += dir[0] * 0.18;
         pitch += dir[1] * 0.18;
-        refresh();
+        setAngle(null);
       }
     };
-    $("spinRotor").onchange = draw;
-    plane.onchange = refresh;
-    draw();
+    spin.onchange = draw;
+    plane.onchange = () => {
+      const id = plane.value;
+      catalog.select(id);
+      plane.title = countries[origins[id]];
+      spin.parentElement.hidden = !hasRotors(id);
+      if (spin.parentElement.hidden) spin.checked = false;
+      if (shown === id) return draw();
+      shown = id;
+      each("#modelShelf button", (b) => b.setAttribute("aria-pressed", b.dataset.model === id));
+      const entry = models.find((m) => m.id === id);
+      const title = [entry.maker, entry.name].filter(Boolean).join(" ");
+      const [cost, speed, height, range] = specs[id];
+      canvas.setAttribute("aria-label", title + " · interactive 3D model");
+      $("modelInfo").innerHTML =
+        '<div class="model-title"><h3>' + aircraftFlag(id) + esc(title) + "</h3>" +
+        stats([["Avg cost", cost], ["Max speed", speed], ["Max height", height], ["Max range", range]]) +
+        "</div><p>" + esc(entry.summary) + "</p>" +
+        aircraftReference(entry);
+      $("modelActions").innerHTML = btn("choosePlane", "Use in plan", true) +
+        "<small>Simulation preset · Visual model</small>" + debutNote(entry.debut);
+      setAngle("studio");
+    };
+    loadModels(modelReady).catch((e) => console.warn(e.message));
+    catalog.apply("all");
   },
   choosePlane: () => {
     const id = $("plane").value;
+    if (!Object.hasOwn(aircraftNames, id)) return;
     modal.close();
     if (tab !== "plan") changeTab("plan");
-    if (draft) edit({ ...draft, profile: id, fleet: [], preset: false });
+    if (draft) {
+      edit(ownSurvey({ ...draft, profile: id, fleet: [] }), true);
+      tutorial.aircraftChosen();
+    }
   },
   filterFlags: () => {
     flagged = !flagged;
@@ -667,11 +932,15 @@ const actions = {
     if (map.site.path !== "assets/atlas/" + draft.site + "/") throw Error("Wait for the new site to load.");
     config(draft, presets, models, map.site);
     show("Preflight review", checklist(draft, model(draft), map.site));
+    tutorial.preflight();
   },
   edit: () => modal.close(),
   launch: async () => {
+    const guided = tutorial.active;
+    tutorial.end();
     modal.close();
     await start(draft, 0, true);
+    if (guided) $("mission").scrollIntoView({ block: "nearest" });
   },
   cancelPlan: () => changeTab("operate"),
   save: () => {
@@ -733,6 +1002,25 @@ const actions = {
     toast("Simulation link copied.");
   },
   debug: () => show("Behavior tree", inspect(rec, k, selected, true)),
+  // The same plan and seed flown without instructor changes, in the background worker.
+  baseline: () => {
+    if (rec.baseline?.running) return;
+    const key = JSON.stringify(rec.plan);
+    rec.baseline = { key, running: true };
+    render();
+    const worker = new Worker("./worker.js");
+    const done = (result) => {
+      worker.terminate();
+      if (rec.baseline?.key === key) rec.baseline = { key, ...result };
+      render();
+    };
+    worker.onmessage = ({ data }) => {
+      if (data.error) done({ error: data.error });
+      else if (data.series) done({ survey: data.series[0][0].survey, returned: data.series[0][0].returned });
+    };
+    worker.onerror = (e) => done({ error: e.message || "The worker could not start." });
+    worker.postMessage({ configs: [config(rec.plan, presets, models, rec.site)], seed: rec.plan.seed, n: 1 });
+  },
   history: () => show("Flight history", inspect(rec, k, selected, false)),
   log: () => {
     show(
@@ -1167,14 +1455,18 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
-  if (!b || !rec) return;
+  if (!b || (!rec && !b.dataset.go)) return;
   const d = b.dataset;
   invoke(async () => {
-    if (d.go) changeTab(d.go);
+    if (d.go) switchWorkspace(d.go);
     else if (d.select !== undefined) select(Number(d.select));
     else if (d.event !== undefined) {
       const item = (review = rec.events[+d.event]);
       const a = rec.frames[item.frame].reports[item.id];
+      // What it cost: the lanes the auction handed on from this aircraft in the next 30 s.
+      const handed = rec.events.filter(
+        (e) => e.kind === "handoff" && e.t >= item.t && e.t <= item.t + 30 && e.why.includes("from " + item.who + " to")
+      );
       show(
         item.title,
         '<div class="stack"><small>' +
@@ -1192,7 +1484,14 @@ document.addEventListener("click", (e) => {
                 ["Behavior", esc(a.behavior)],
                 ["Energy", a.battery + "%"],
                 ["GPS", a.gps_used ? "Used" : "Unavailable"],
+                ["Navigation", a.gps_used ? "GPS" : a.vo ? "Visual odometry" : "Inertial only"],
+                ["Uncertainty 2σ", (2 * a.sigma).toFixed(1) + " m"],
               ])
+            : "") +
+          (handed.length
+            ? "<h3>Mission impact</h3><p>" +
+              handed.map((e) => esc(e.why)).join(" ") +
+              "</p>"
             : "") +
           "<small>" +
           esc(item.key) +
@@ -1279,6 +1578,13 @@ $("popout").onclick = () => {
 };
 window.addEventListener("pagehide", () => pop?.close());
 $("insTools").onclick = () => instructor($("instructor").hidden);
+$("tutorial").onclick = () => {
+  if (tutorial.active) return tutorial.end();
+  if (busy || !rec) return;
+  if ($("mission").classList.contains("expanded")) $("expand").click();
+  changeTab("plan");
+  tutorial.begin();
+};
 $("wind").onclick = () => command("wind", 10, 235);
 $("lens").onchange = render;
 $("profileToggle").onclick = () => {
@@ -1307,7 +1613,7 @@ for (const [id, act] of Object.entries({
     if (rec) invoke(actions[act]);
   };
 document.addEventListener("keydown", (e) => {
-  if (!rec || modal.open || e.target.matches("input,select,textarea,[contenteditable]")) return;
+  if (!rec || !batch.hidden || modal.open || e.target.matches("input,select,textarea,[contenteditable]")) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     actions.menu();
@@ -1375,33 +1681,31 @@ function tick(now) {
 }
 try {
   settings();
+  syncResults();
   if (!window.KestrelLive || !presets) throw Error("Simulator files unavailable. Rebuild the live dashboard.");
   models = (await fetch("aircraft.json").then((r) => r.json())).models;
   engine = new Engine(await window.KestrelLive());
   const params = new URLSearchParams(location.search),
     site = params.get("site"),
     chosen = models.find((x) => x.id === params.get("aircraft"));
-  function openLocation() {
+  async function openLocation() {
     if (location.hash.startsWith("#plan=")) {
+      const previous = rec;
       try {
         const spec = replaySpec(JSON.parse(decodeURIComponent(location.hash.slice(6))));
-        return start(spec.plan, spec.t, false, spec);
+        return await start(spec.plan, spec.t, false, spec);
       } catch (e) {
-        if (rec) throw e;
-        toast("Invalid shared plan. Opening the default exercise.");
+        if (previous && rec === previous) throw e;
+        toast("Could not start the shared plan. Opening the default exercise.");
+        return start(template("sandbox", presets), 48, true);
       }
     }
     const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site) ? site : undefined);
     return start(plan, 48, true);
   }
-  loadModels(() => {
-    if (rec) render();
-    if ($("plannedModel") && draft) previewModel($("plannedModel"), draft.profile);
-    each("#modelShelf button", (b) => previewModel(b.querySelector("canvas"), b.dataset.model, 2.3, 0.47));
-    $("plane")?.onchange?.();
-  }).catch((e) => console.warn(e.message));
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
+    if (batchRoute.test(new URL(event.oldURL).hash) && location.hash === missionHash) return;
     if (
       location.hash.startsWith("#plan=") ||
       (!location.hash && new URL(event.oldURL).hash.startsWith("#plan="))
@@ -1410,10 +1714,25 @@ try {
       invoke(openLocation);
     }
   });
-  await openLocation();
   requestAnimationFrame(tick);
+  await openLocation();
+  const hangarPick = params.get("hangar");
+  if (Object.hasOwn(aircraftNames, hangarPick) && !location.hash) actions.models(hangarPick);
 } catch (e) {
   $("station-error").textContent = e.message;
   $("station-error").hidden = false;
   console.error(e);
 }
+
+// Master warning / caution: lit while alerts of that level are unacknowledged; selecting one
+// acknowledges them all, as the cockpit switch does.
+for (const id of ["masterWarning", "masterCaution"])
+  $(id).onclick = () => {
+    if (!rec) return;
+    for (const e of rec.events.slice(0, current().eventCount)) if (e.level === $(id).dataset.level) ack.add(e.key);
+    render();
+  };
+const zulu = () => ($("zulu").textContent = new Date().toISOString().slice(11, 19) + "Z");
+zulu();
+setInterval(zulu, 1000);
+

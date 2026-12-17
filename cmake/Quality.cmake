@@ -8,8 +8,8 @@ option(KESTREL_COVERAGE "Build with coverage instrumentation" OFF)
 option(KESTREL_FUZZ "Build the libFuzzer targets" OFF)
 
 # kestrel_bench is left out: it replaces operator new to count allocations.
-set(KESTREL_QUALITY_TARGETS kestrel kestrel_device kestrel_sim kestrel_swarm kestrel_replay kestrel_hil_feed
-    kestrel_firmware_host kestrel_tests)
+set(KESTREL_QUALITY_TARGETS kestrel kestrel_device kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_hil_feed kestrel_logdiff kestrel_mavlink
+    kestrel_firmware_host kestrel_tests kestrel_nav_f32 kestrel_tests_f32)
 
 # Instrumented builds skip kestrel_bench: it would link the instrumented library without the
 # runtime, and timings under ASan or gcov mean nothing.
@@ -49,7 +49,7 @@ if(KESTREL_FUZZ)
   set(kestrel_fuzz_flags -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all)
   target_compile_options(kestrel PRIVATE ${kestrel_fuzz_flags})
   target_compile_options(kestrel_device PRIVATE ${kestrel_fuzz_flags})
-  foreach(name fuzz_scenario fuzz_device)
+  foreach(name fuzz_scenario fuzz_device fuzz_mavlink)
     add_executable(${name} fuzz/${name}.cpp)
     target_link_libraries(${name} PRIVATE kestrel_device)
     target_compile_options(${name} PRIVATE -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all)

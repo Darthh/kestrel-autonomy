@@ -7,28 +7,20 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "kestrel/json.hpp"
 #include "kestrel/mission.hpp"
 #include "kestrel/simulation.hpp"
 
 namespace kestrel {
 namespace {
 
-const std::set<std::string> kZoneKeys = {"gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones"};
+const std::set<std::string> kZoneKeys = {"gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"};
 const std::set<std::string> kWindowKeys = {"gps_outages", "vo_outages", "link_losses"};
 
 std::string num(double x, int digits = 3) {
   char buf[48];
   std::snprintf(buf, sizeof buf, "%.*f", digits, x);
   return buf;
-}
-
-std::string quoted(const std::string& s) {
-  std::string out = "\"";
-  for (const char c : s) {
-    if (c == '"' || c == '\\') out += '\\';
-    if (static_cast<unsigned char>(c) >= 0x20) out += c;
-  }
-  return out + "\"";
 }
 
 // Each zone: [north, east, radius, from, until or null, command index or -1 for the scenario's own].
@@ -58,8 +50,30 @@ bool LiveSession::finished() const { return world_->finished(); }
 
 void LiveSession::advance(double seconds) {
   const double until = world_->nextTime() + seconds;
-  while (world_->nextTime() < until - 1e-9 && world_->step()) {
+  while (world_->nextTime() < until - 1e-9) {
+    checkpoint();
+    if (!world_->step()) break;
   }
+}
+
+void LiveSession::checkpoint() {
+  constexpr std::size_t kMaxCheckpoints = 16;  // about 1-2 MB each for three drones
+  const double t = world_->nextTime();
+  if (!checkpointing_ || t < next_checkpoint_ - 1e-9) return;
+  try {
+    checkpoints_.push_back({t, std::make_unique<SwarmWorld>(*world_)});
+  } catch (const std::logic_error&) {
+    checkpointing_ = false;  // rewinds replay from the start instead
+    checkpoints_.clear();
+    return;
+  }
+  if (checkpoints_.size() > kMaxCheckpoints) {  // keep every other one, twice as far apart
+    std::vector<Checkpoint> kept;
+    for (std::size_t i = 1; i < checkpoints_.size(); i += 2) kept.push_back(std::move(checkpoints_[i]));
+    checkpoints_ = std::move(kept);
+    checkpoint_every_ *= 2.0;
+  }
+  next_checkpoint_ = t + checkpoint_every_;
 }
 
 Config LiveSession::config(double before) const {
@@ -129,7 +143,7 @@ void LiveSession::setWind(double speed, double from_deg) {
   push("wind_changes", num(speed, 2) + " " + num(from_deg, 1) + "@" + num(stamp()));
 }
 
-void LiveSession::rewind(double target) {
+double LiveSession::rewind(double target) {
   std::vector<Command> kept;
   for (Command cmd : commands_) {
     if (cmd.t >= target) continue;
@@ -137,10 +151,22 @@ void LiveSession::rewind(double target) {
     kept.push_back(cmd);
   }
   commands_ = kept;
-  world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(config(1e18)), seed_);
+  // A checkpoint at or before the target knew every command kept (they were made before it)
+  // and none of the dropped ones had taken effect yet, so handing it the kept commands puts it
+  // exactly where a replay from the start would be.
+  while (!checkpoints_.empty() && checkpoints_.back().t > target + 1e-9) checkpoints_.pop_back();
+  if (checkpoints_.empty()) {
+    world_ = std::make_unique<SwarmWorld>(Scenario::fromConfig(config(1e18)), seed_);
+  } else {
+    world_ = std::make_unique<SwarmWorld>(*checkpoints_.back().world);
+    apply();
+  }
+  const double from = world_->nextTime();
+  next_checkpoint_ = from + checkpoint_every_;
   sent_agent_.assign(static_cast<std::size_t>(world_->agents()), {0, 0});
   sent_world_.assign(1, 0);
-  advance(target);
+  advance(target - from);
+  return from;
 }
 
 std::string LiveSession::exportConfig() const {
@@ -152,13 +178,22 @@ std::string LiveSession::exportConfig() const {
   return o.str();
 }
 
+std::string LiveSession::tree(int agent) const {
+  if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
+  return bt::describe(world_->agent(agent).mission().tree());
+}
+
 std::string LiveSession::layers() const {
   const Scenario& s = world_->scenario();
   const Scenario b = Scenario::fromConfig(Config::parse(base_, "live"));  // the scenario's own zones come first
   std::ostringstream o;
   o << "{\"fence\":" << num(s.fence_radius, 1) << ",\"survey\":[" << num(s.survey[0], 1) << "," << num(s.survey[1], 1) << ","
-    << num(s.survey[2], 1) << "," << num(s.survey[3], 1) << "],\"mission\":" << quoted(s.mission_type) << ",\"agents\":" << s.agents
-    << ",\"duration\":" << num(s.duration, 1) << ",";
+    << num(s.survey[2], 1) << "," << num(s.survey[3], 1) << "],\"mission\":" << jsonString(s.mission_type) << ",\"agents\":" << s.agents
+    << ",\"duration\":" << num(s.duration, 1) << ",\"airframe\":" << jsonString(s.airframe) << ",\"limits\":{\"nav_sigma_max\":"
+    << num(s.nav_sigma_max, 2) << ",\"battery_reserve\":" << num(s.battery_reserve, 1) << ",\"battery_critical\":"
+    << num(s.battery_critical, 1) << ",\"link_timeout\":" << num(s.link_timeout, 1) << ",\"avoid_radius\":" << num(s.avoid_radius, 1)
+    << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
+    << num(s.altitude, 1) << "},";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
   zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());
@@ -166,7 +201,11 @@ std::string LiveSession::layers() const {
   zonesJson(o, "gps_spoofers", s.gps_spoofers, b.gps_spoofers.size());
   o << ",";
   zonesJson(o, "comm_jammers", s.comm_jammers, b.comm_jammers.size());
-  o << ",\"lanes\":[";
+  o << ",";
+  zonesJson(o, "air_defenses", s.air_defenses, b.air_defenses.size());
+  o << ",\"airframes\":[";  // each drone's own type, for a mixed fleet
+  for (int i = 0; i < world_->agents(); ++i) o << (i ? "," : "") << jsonString(world_->agent(i).scenario().airframe);
+  o << "],\"lanes\":[";
   const auto& lanes = world_->lanes();
   for (std::size_t j = 0; s.skill.empty() && j < lanes.size(); ++j) {
     o << (j ? "," : "") << "[" << num(lanes[j].a.x(), 1) << "," << num(lanes[j].a.y(), 1) << "," << num(lanes[j].b.x(), 1) << ","
@@ -188,22 +227,28 @@ std::string LiveSession::state() const {
     const MatN& P = f.cov();
     const AgentStatus st = a.status();
     const Mission& m = a.mission();
-    std::string outcome = !w.alive(i) ? "failed" : (a.done() ? a.outcome() : "flying");
-    o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) ? 1 : 0) << ",\"outcome\":" << quoted(outcome)
+    std::string outcome = !w.alive(i) ? (w.shotDown(i) ? "shot_down" : "failed") : (a.done() ? a.outcome() : "flying");
+    o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) && outcome != "crashed" ? 1 : 0) << ",\"outcome\":" << jsonString(outcome)
       << ",\"p\":[" << num(x.p.x(), 2) << "," << num(x.p.y(), 2) << "," << num(-x.p.z(), 1) << "],\"v\":[" << num(x.v.x(), 2) << ","
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
       << num(P(0, 1), 3) << "," << num(P(1, 1), 3) << "],\"err\":" << num((x.p - e.p).head<2>().norm(), 2)
       << ",\"sigma\":" << num(Mission::horizontalSigma(P.block<3, 3>(0, 0)), 2) << ",\"battery\":" << num(a.battery(), 1)
-      << ",\"behavior\":" << quoted(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
+      << ",\"behavior\":" << jsonString(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
       << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
       << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)
       << ",\"fusions\":" << w.rangeFusions(i) << ",\"task\":" << w.task(i)
-      << ",\"airframe\":" << quoted(a.scenario().airframe) << ",\"alt\":" << num(-e.p.z(), 2)
+      << ",\"surveyAlt\":" << num(a.scenario().altitude, 1) << ",\"airframe\":" << jsonString(a.scenario().airframe) << ",\"alt\":" << num(-e.p.z(), 2)
       << ",\"velocity\":[" << num(e.v.x()) << "," << num(e.v.y()) << "," << num(-e.v.z()) << "]"
       << ",\"wind\":[" << num(e.wind.x()) << "," << num(e.wind.y()) << "]"
       << ",\"accel\":[" << num(st.accel.x()) << "," << num(st.accel.y()) << "," << num(st.accel.z()) << "]"
       << ",\"gyro\":[" << num(st.gyro.x(), 5) << "," << num(st.gyro.y(), 5) << "," << num(st.gyro.z(), 5) << "]"
-      << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok
+      << ",\"goal\":";
+    if (m.guidance().mode == GuidanceMode::Idle) {
+      o << "null";
+    } else {
+      o << "[" << num(m.guidance().target.x(), 1) << "," << num(m.guidance().target.y(), 1) << "]";
+    }
+    o << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok
       << ",\"attitude\":[" << num(e.q.w(), 5) << "," << num(e.q.x(), 5) << "," << num(e.q.y(), 5) << "," << num(e.q.z(), 5) << "]";
     if (a.scenario().ship) {
       const auto d = a.deck();
@@ -249,7 +294,7 @@ std::string LiveSession::state() const {
   for (std::size_t q = sent_world_[0]; q < world_events.size(); ++q) {
     const SwarmEvent& ev = world_events[q];
     if (ev.kind == "lane_lost") continue;  // chatty: the auction's normal give and take
-    o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << ev.agent << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
+    o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << ev.agent << "," << jsonString(ev.kind) << "," << jsonString(ev.detail) << "]";
     first = false;
   }
   sent_world_[0] = world_events.size();
@@ -268,7 +313,7 @@ std::string LiveSession::state() const {
     std::stable_sort(fresh.begin(), fresh.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
     for (const Event& ev : fresh) {
       if (ev.kind == "waypoint" || ev.kind == "avoidance_clear") continue;
-      o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << i << "," << quoted(ev.kind) << "," << quoted(ev.detail) << "]";
+      o << (first ? "" : ",") << "[" << num(ev.t, 1) << "," << i << "," << jsonString(ev.kind) << "," << jsonString(ev.detail) << "]";
       first = false;
     }
   }

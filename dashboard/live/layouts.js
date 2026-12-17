@@ -2,6 +2,7 @@ import { callsign, clock, colors } from "./geography.mjs";
 import { drawCamera } from "./scene.js";
 import { previewModel, models } from "./airframes.mjs";
 import { activity } from "./recorder.mjs";
+import { drawPFD } from "./hud.js";
 import { esc, stats, table, btn, options } from "./views.js";
 
 const $ = (id) => document.getElementById(id);
@@ -88,6 +89,7 @@ function inspector(rec, f, id) {
       ["Last report", last],
     ]) +
     "</div>" +
+    '<canvas id="pfd" class="pfd" width="600" height="300" role="img" aria-label="Primary flight display: attitude, ground speed, height and heading of the selected aircraft"></canvas>' +
     '<div class="spread coords"><small>' +
     pos +
     '</small><button data-act="center">Center</button></div>'
@@ -103,7 +105,7 @@ function aircraftRows(f, selected) {
           '" aria-pressed="' +
           (id === selected) +
           '" style="--tone:' +
-          colors[id] +
+          (a.outcome === "shot_down" ? "#ff3b30;--friend:#ff3b30" : colors[id]) +
           '">' +
           '<div class="spread"><b>' +
           callsign(id) +
@@ -139,7 +141,8 @@ function maneuvers(rec, k, id, groups, marks, flagged) {
         a = f.reports[id];
       const cruise = ["Survey", "Skill"].includes(g.name);
       const active = g.start <= k && k <= g.end;
-      const bad = a.lost || a.safety || !a.gps_used || (cruise && Math.abs(a.p[2] - rec.plan.alt) > 5);
+      const height = a.surveyAlt ?? rec.plan.alt;
+      const bad = a.lost || a.safety || !a.gps_used || (cruise && Math.abs(a.p[2] - height) > 5);
       if (flagged && !bad) return "";
       const values = a.lost
         ? "<p>Last known position only.</p>"
@@ -149,8 +152,8 @@ function maneuvers(rec, k, id, groups, marks, flagged) {
               [
                 "Height (m)",
                 a.p[2].toFixed(1),
-                cruise ? rec.plan.alt : "—",
-                cruise ? (a.p[2] - rec.plan.alt).toFixed(1) : "—",
+                cruise ? height : "—",
+                cruise ? (a.p[2] - height).toFixed(1) : "—",
               ],
               ["Speed (m/s)", Math.hypot(...a.v).toFixed(1), "—", "—"],
               ["3σ (m)", (a.sigma * 3).toFixed(2), "—", "—"],
@@ -296,6 +299,9 @@ export function renderView(rec, k, id, marks, prefs, map, flagged) {
   if (map.command) {
     $("aircraftList").innerHTML = aircraftRows(f, id);
     $("detailPanel").innerHTML = inspector(rec, f, id);
+    const r = f.reports[id],
+      ground = rec.plan.grid ? rec.site.ground(r.p[0], r.p[1]) ?? rec.site.baseHeight : rec.site.baseHeight;
+    drawPFD($("pfd"), r, r.p[2] + rec.site.baseHeight - ground);
     const canvas = $("previewModel");
     if (previewModel(canvas, f.reports[id].model)) {
       canvas.hidden = false;

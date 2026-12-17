@@ -69,15 +69,29 @@ def swarm_metrics(data: dict) -> dict:
             reassigned |= {lane for lane in held[-1] if done_by[lane] not in (-1, agent)}
     finished = [t for t in data["lane_done_at"] if t >= 0]
     runs = data["agent_runs"]
-    # Ground-vehicle tracking: error of each track against its vehicle while drones are tasked
-    # (from 60 s, once they are up, until the first heads home).
+    # Ground-vehicle tracking: error of each track against a vehicle while drones are tasked
+    # (from 60 s, once they are up, until the first heads home). Tracks carry no identity, so
+    # every second they are matched to vehicles one to one, nearest first.
     until = data.get("tracking_until", float("inf"))
-    track_err = np.array([np.hypot(p[1] - p[3], p[2] - p[4]) for log in data.get("targets", []) for p in log
-                          if 60.0 <= p[0] <= until])
+    logs = data.get("targets", [])
+    errors = []
+    for q in range(len(logs[0]) if logs else 0):
+        if not 60.0 <= logs[0][q][0] <= until:
+            continue
+        d = np.array([[np.hypot(tr[q][3] - v[q][1], tr[q][4] - v[q][2]) for v in logs] for tr in logs])
+        used_tr, used_v = set(), set()
+        for flat in np.argsort(d, axis=None, kind="stable"):
+            i, j = divmod(int(flat), len(logs))
+            if i not in used_tr and j not in used_v:
+                used_tr.add(i)
+                used_v.add(j)
+                errors.append(d[i, j])
+    track_err = np.array(errors)
     return {
         "track_error_mean": float(track_err.mean()) if track_err.size else None,
         "custody": float(np.mean(track_err < 20.0)) if track_err.size else None,
         "min_separation": data.get("min_separation"),
+        "intruder_miss": data.get("intruder_miss"),
         "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
         "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),
         "nav_degraded": sum(a["outcome"] == "rth:nav_degraded" for a in runs),
@@ -128,8 +142,28 @@ def ship_metrics(ship: dict | None) -> dict:
     }
 
 
+def payload_metrics(run: Run) -> dict:
+    """A slung load's delivery: where it came down against the deliver skill's drop point."""
+    p = run.summary.get("payload")
+    if not p:
+        return {"payload_delivered": None, "drop_error": None, "max_swing_deg": None, "release_swing_deg": None}
+    args = [float(v) for v in run.config.get("skill_args", "").split()]
+    landed = bool(p["released"] and p["landed"])
+    return {
+        "payload_delivered": landed,
+        "drop_error": float(np.hypot(p["landed_at"][0] - args[0], p["landed_at"][1] - args[1])) if landed and len(args) >= 2 else None,
+        "max_swing_deg": float(p["max_swing_deg"]),
+        "release_swing_deg": float(p["release_swing_deg"]) if p["released"] else None,
+    }
+
+
 def first_event(run: Run, kind: str) -> dict | None:
     return next((e for e in run.events if e["kind"] == kind), None)
+
+
+def _delay(event: dict | None, start: float | None) -> float | None:
+    # A premature alarm is a failed timing check, even if another alarm follows.
+    return event["t"] - start if event and start is not None and event["t"] >= start else None
 
 
 def _rms(x: np.ndarray) -> float | None:
@@ -158,12 +192,16 @@ def compute(run: Run) -> dict:
     spoof_detected = first_event(run, "gps_spoof_detected")
     spoof_windows = windows(run.config, "gps_spoofs")
     imu_fault = first_event(run, "imu_fault")
+    motor_failed = first_event(run, "motor_failure")
+    motor_detected = first_event(run, "motor_failure_detected")
     gyro_windows = windows(run.config, "gyro_stuck")
 
     # Closest the true path came to the edge of any no-fly zone active at that moment (negative = inside).
     clearance = []
-    for north, east, radius, active_from in run.summary.get("no_fly_zones", []):
+    for north, east, radius, active_from, *until in run.summary.get("no_fly_zones", []):
         active = t >= active_from
+        if until and until[0] is not None:  # legacy summaries had only a start time
+            active &= t < until[0]
         if active.any():
             clearance.append(np.min(np.hypot(run.col("px") - north, run.col("py") - east)[active]) - radius)
 
@@ -173,8 +211,10 @@ def compute(run: Run) -> dict:
     vo_lost = first_event(run, "vo_lost")
 
     ship = run.summary.get("ship")
+    home = [float(v) for v in run.config.get("home", "0 0").split()]  # the launch pad, north east
     return {
         **ship_metrics(ship),
+        **payload_metrics(run),
         "outcome": run.summary["outcome"],
         "end_time": float(run.summary["end_time"]),
         "rmse_h": _rms(err),
@@ -186,8 +226,12 @@ def compute(run: Run) -> dict:
         "max_err_v": _max(np.abs(run.col("ez") - run.col("pz"))),
         "yaw_max_err_deg": _max(np.abs(yaw_err)),
         "wind_rmse": _rms(wind_err[-600:]),  # last 60 s airborne, after the estimate has settled
-        "spoof_detect_delay": spoof_detected["t"] - spoof_windows[0][0] if spoof_detected and spoof_windows else None,
-        "imu_fault_delay": imu_fault["t"] - gyro_windows[0][0] if imu_fault and gyro_windows else None,
+        "spoof_detect_delay": _delay(spoof_detected, spoof_windows[0][0] if spoof_windows else None),
+        "imu_fault_delay": _delay(imu_fault, gyro_windows[0][0] if gyro_windows else None),
+        "motor_fdi_delay": _delay(motor_detected, motor_failed["t"] if motor_failed else None),
+        # Details start "rotor <i> ...".
+        "motor_isolated_right": bool(motor_failed and motor_detected and motor_failed["detail"].split()[1] == motor_detected["detail"].split()[1]),
+        "motor_false_alarms": sum(1 for e in run.events if e["kind"] == "motor_failure_detected" and (not motor_failed or e["t"] < motor_failed["t"])),
         "event_kinds": sorted({e["kind"] for e in run.events}),
         "nfz_clearance": float(min(clearance)) if clearance else None,
         "safety_overrides": int(run.summary.get("safety_overrides", 0)),
@@ -198,15 +242,15 @@ def compute(run: Run) -> dict:
         "within_3sigma": float(np.mean(err <= 3.0 * sigma)),
         "yaw_rmse_deg": _rms(yaw_err),
         # From a ship, home is the landing spot on its moving deck.
-        "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1], run.col("py")[-1])),
+        "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1] - home[0], run.col("py")[-1] - home[1])),
         "landing_sigma": float(sigma[-1]),
-        "max_range": _max(np.hypot(run.col("px"), run.col("py"))),
+        "max_range": _max(np.hypot(run.col("px") - home[0], run.col("py") - home[1])),
         "fence_radius": float(run.summary["fence_radius"]),
         "min_battery": float(np.min(run.col("battery"))),
         "rth_reason": rth["detail"].split(":")[0] if rth else None,
         "rth_time": rth_time,
-        "rth_after_link_loss": rth_time - link_lost["t"] if rth and link_lost else None,
-        "rth_after_vo_loss": rth_time - vo_lost["t"] if rth and vo_lost else None,
+        "rth_after_link_loss": _delay(rth, link_lost["t"] if link_lost else None),
+        "rth_after_vo_loss": _delay(rth, vo_lost["t"] if vo_lost else None),
         "gps_rejections": sum(e["kind"] == "gps_rejected" for e in run.events),
         "waypoints_reached": sum(e["kind"] == "waypoint" for e in run.events),
         "waypoints_total": len(run.summary["waypoints"]),

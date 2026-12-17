@@ -35,6 +35,11 @@ export class FieldSite {
       [latY(south), west / (R * DEG)],
       [latY(north), east / (R * DEG)],
     ];
+    // Launch points are offset from the image centre. A symmetric terrain grid must
+    // fit the nearest edge and use a whole number of metres between its 65 samples.
+    const [southM, westM] = this.atUV(0, 1);
+    const [northM, eastM] = this.atUV(1, 0);
+    this.gridReach = 32 * Math.floor(Math.min(-southM, -westM, northM, eastM) / 32);
     this.baseHeight = this.ground(0, 0);
   }
   latLng(n, e) {
@@ -77,3 +82,58 @@ export const clock = (t) =>
   [Math.floor(t / 60), Math.floor(t % 60)].map((v) => String(v).padStart(2, "0")).join(":");
 export const distance = (m) => (m >= 1000 ? (m / 1000).toFixed(2) + " km" : Math.round(m) + " m");
 export const colors = ["#ffbb69", "#7ddfe7", "#d1abff", "#a3dc87", "#ff9eac", "#94baff"];
+
+// WGS84 latitude/longitude to UTM (Snyder's series; better than a millimetre inside a zone) and
+// to MGRS, the grid reference military and SAR operators read off the map.
+const K0 = 0.9996,
+  F = 1 / 298.257223563,
+  ES = F * (2 - F),
+  EP = ES / (1 - ES);
+export function utm(lat, lon) {
+  const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
+  const phi = lat * DEG,
+    lam = (lon - ((zone - 1) * 6 - 180 + 3)) * DEG;
+  const s = Math.sin(phi),
+    c = Math.cos(phi),
+    t = Math.tan(phi);
+  const n = R / Math.sqrt(1 - ES * s * s),
+    T = t * t,
+    C = EP * c * c,
+    A = c * lam;
+  const e4 = ES * ES,
+    e6 = e4 * ES;
+  const m =
+    R *
+    ((1 - ES / 4 - (3 * e4) / 64 - (5 * e6) / 256) * phi -
+      ((3 * ES) / 8 + (3 * e4) / 32 + (45 * e6) / 1024) * Math.sin(2 * phi) +
+      ((15 * e4) / 256 + (45 * e6) / 1024) * Math.sin(4 * phi) -
+      ((35 * e6) / 3072) * Math.sin(6 * phi));
+  const x =
+    K0 * n * (A + ((1 - T + C) * A ** 3) / 6 + ((5 - 18 * T + T * T + 72 * C - 58 * EP) * A ** 5) / 120) + 500000;
+  let y =
+    K0 *
+    (m +
+      n *
+        t *
+        ((A * A) / 2 +
+          ((5 - T + 9 * C + 4 * C * C) * A ** 4) / 24 +
+          ((61 - 58 * T + T * T + 600 * C - 330 * EP) * A ** 6) / 720));
+  if (lat < 0) y += 10000000;
+  return { zone, band: "CDEFGHJKLMNPQRSTUVWXX"[Math.floor((lat + 80) / 8)], x, y };
+}
+// "11S MS 81234 70456": zone and band, 100 km square, then easting and northing in metres
+// (digits per axis: 5 = 1 m, 4 = 10 m).
+export function mgrs(lat, lon, digits = 5) {
+  const { zone, band, x, y } = utm(lat, lon);
+  const column = ["STUVWXYZ", "ABCDEFGH", "JKLMNPQR"][zone % 3][Math.floor(x / 100000) - 1];
+  const row = "ABCDEFGHJKLMNPQRSTUV"[(Math.floor(y / 100000) + (zone % 2 ? 0 : 5)) % 20];
+  const part = (v) => String(Math.floor((v % 100000) / 10 ** (5 - digits))).padStart(digits, "0");
+  return `${zone}${band} ${column}${row} ${part(x)} ${part(y)}`;
+}
+export const dms = (value, pos, neg) => {
+  const a = Math.abs(value),
+    d = Math.floor(a),
+    m = Math.floor((a - d) * 60),
+    s = (a - d - m / 60) * 3600;
+  return `${d}°${String(m).padStart(2, "0")}'${s.toFixed(1).padStart(4, "0")}"${value < 0 ? neg : pos}`;
+};

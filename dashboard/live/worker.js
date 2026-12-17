@@ -27,7 +27,7 @@ async function run({ configs, seed, n, previous }) {
           }
         for (const [t, , kind] of f.events) {
           if (kind === "lane_done") survey = t;
-          if (["rth", "emergency", "agent_failed"].includes(kind)) alerts++;
+          if (["rth", "emergency", "agent_failed", "shot_down", "crashed"].includes(kind)) alerts++;
         }
         if (i === 0)
           trace.push([f.t, ...f.agents.map((a) => [...a.e, a.alive, a.behavior.split(" > ").at(-1)])]);

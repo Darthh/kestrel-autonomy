@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -28,6 +30,9 @@ struct RunResult {
   bool ship = false;
   Touchdown touchdown;            // the last touchdown (ship scenarios report it)
   int wave_offs = 0;
+  SlungLoad load;              // a slung load's final state (mass 0: none)
+  double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
+  double release_swing = -1.0; // rad, at the release; < 0: never released
 };
 
 // What a ground station shows for one vehicle, besides its state.
@@ -42,11 +47,18 @@ struct AgentStatus {
 // drives one; the swarm runner drives several in lockstep and assigns their tasks.
 class AgentSim {
  public:
-  AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr);
+  // telemetry: 10 Hz CSV; log: the same rows as a binary log (telemetry_log.hpp).
+  AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr, std::ostream* log = nullptr);
   ~AgentSim();
-  AgentSim(const AgentSim&) = delete;
+  // A deep copy of the whole run at this step (a checkpoint): stepped on, it flies exactly as
+  // the original would. Throws std::logic_error if a plug-in skill cannot be copied.
+  AgentSim(const AgentSim& other);
   AgentSim& operator=(const AgentSim&) = delete;
 
+  // Renderer only. The navigation filter receives just the resulting body velocity.
+  using Camera = std::function<std::optional<Vec3>(double, const TruthState&, double)>;
+  void setCamera(Camera camera);
+  void setEnvironmentLog(std::ostream* output);
   bool step();  // false once the run is over: mission finished, diverged or out of time
   double time() const;
   bool done() const;
@@ -54,6 +66,7 @@ class AgentSim {
   const Mission& mission() const;
   const NavFilter& navigation() const;
   const TruthState& truth() const;
+  const Terrain& terrain() const;
   double battery() const;
   DeckState deck() const;
   const std::vector<Event>& sensorEvents() const;  // the vehicle's own events, beside mission().events()
@@ -68,6 +81,8 @@ class AgentSim {
   bool fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma);
   // The latest position beacons heard from other vehicles, for collision avoidance.
   void setNeighbours(std::vector<Neighbour> neighbours);
+  // Where the other rotor-borne vehicles are (truth), for their downwash on this one.
+  void setRotorWakes(std::vector<Vec3> others);
   AgentStatus status() const;
 
  private:
@@ -78,7 +93,9 @@ class AgentSim {
 // Closed-loop run: truth vehicle -> sensors (with faults and attacks) -> navigation filter
 // (+ integrity monitors, terrain matching) -> behavior tree -> controller -> truth vehicle.
 // The autonomy only ever sees the filter's estimate. Writes 10 Hz telemetry as CSV when
-// `telemetry` is not null. Same scenario and seed, same run.
-RunResult runScenario(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr);
+// `telemetry` is not null, and a binary log (telemetry_log.hpp) when `log` is not null. Same
+// scenario and seed, same run.
+RunResult runScenario(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr,
+                      std::ostream* log = nullptr, std::ostream* environment = nullptr);
 
 }  // namespace kestrel

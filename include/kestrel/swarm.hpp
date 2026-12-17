@@ -28,6 +28,13 @@ class CbbaAgent {
     std::vector<double> bid;
     std::vector<char> done;
     double stamp = 0.0;  // when the agent sent them: late or relayed copies may arrive out of order
+    // Relay announcements, which the auction ignores: the silent teammate the sender holds as a
+    // relay for (-1 for none), the last one it stood down from, and the newest beacon it had
+    // heard from that one when it did, so others do not fly out for the same teammate.
+    int relaying = -1;
+    int relay_ended = -1;
+    double ended_seen = -1.0;
+    std::vector<Vec2> route;  // the waypoints the sender has left to fly, so others can predict where it will be
   };
 
   CbbaAgent(int id, std::vector<Lane> lanes, double speed, std::size_t max_bundle = 4);
@@ -44,6 +51,7 @@ class CbbaAgent {
   bool receive(const Message& m);
   void markDone(int lane);
   void forget(int agent);  // agent presumed lost: its unfinished lanes become free
+  void releaseAll() { releaseFrom(0); }  // gives up every lane it holds (it is off relaying, say)
 
   // Waypoints along the path, each lane entered at the end nearer the previous point.
   std::vector<Vec3> waypoints(const Vec2& position) const;
@@ -73,12 +81,23 @@ class CbbaAgent {
   std::vector<double> newest_;  // newest stamp heard from each agent
 };
 
+// Cooperative ranging without double counting. Ranging to the same anchor every second
+// repeats the same anchor error, so the ranges are not independent. Covariance intersection
+// fuses information whose correlation is unknown, and repeating the same information leaves
+// the estimate where one copy put it. Applied along the line of sight: the range noise to fuse
+// with (to pass to AgentSim::fuseRange, which adds the anchor's own error) so that the
+// drone's variance along the line of sight lands on one range's own variance (range noise
+// plus the anchor's error), never below it. 0 when it is already there: nothing to fuse.
+double intersectedRangeSigma(const Vec3& own, const Mat3& own_cov, const Vec3& anchor, const Mat3& anchor_cov,
+                             double sigma);
+
 struct SwarmResult {
   int lanes = 0;
   int lanes_done = 0;
   int duplicate_lanes = 0;  // lanes flown to completion by more than one agent
   double end_time = 0.0;
   double min_separation = 0.0;  // m, closest two airborne vehicles came (truth)
+  double intruder_miss = 0.0;   // m, closest the intruder came to an airborne vehicle (truth); 0 without one
 };
 
 struct SwarmEvent {
@@ -94,14 +113,16 @@ class AgentSim;
 // messages arrive out of order) and rate-limited (comm_bandwidth messages per second per
 // vehicle: own claims first, then position beacons, slowed to 2 Hz, then relays), and vehicles
 // can relay each other's claims (comm_relay), so the auction still agrees when not everyone
-// can hear everyone. Lanes are auctioned with CBBA; vehicles also range to each
+// can hear everyone; with relay_hold a multirotor also flies out to hold as a relay for a
+// teammate that has fallen silent. Lanes are auctioned with CBBA, each vehicle bidding at the
+// speed its own airframe flies them; vehicles also range to each
 // other (cooperative localization) and broadcast position beacons (collision avoidance).
 // Steppable, so a ground station can watch and change it while it runs.
 class SwarmWorld {
  public:
   SwarmWorld(const Scenario& scenario, std::uint64_t seed);
   ~SwarmWorld();
-  SwarmWorld(const SwarmWorld&) = delete;
+  SwarmWorld(const SwarmWorld& other);  // a deep copy (a checkpoint); see AgentSim's copy
   SwarmWorld& operator=(const SwarmWorld&) = delete;
 
   bool step();  // one IMU step for every vehicle; false once no vehicle is still running
@@ -112,6 +133,7 @@ class SwarmWorld {
   int agents() const;
   const AgentSim& agent(int i) const;
   bool alive(int i) const;
+  bool shotDown(int i) const;  // downed by an air defense, not a simulated failure
   const std::vector<Lane>& lanes() const;
   int laneOwner(int lane) const;   // the agent whose own plan holds it, or -1
   int laneDoneBy(int lane) const;  // -1 while unfinished

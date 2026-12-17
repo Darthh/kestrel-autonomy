@@ -59,7 +59,7 @@ def decode_estimates(wire: bytes) -> np.ndarray:
 
 def run_device(frames: bytes, port: str | None = None, baud: int = 921600) -> bytes:
     if port is None:
-        proc = subprocess.run([str(find_sim("kestrel_firmware_host"))], input=frames, capture_output=True, check=True)
+        proc = subprocess.run([str(find_sim("kestrel_firmware_host"))], input=frames, capture_output=True, check=True, timeout=180)
         return proc.stdout
     import serial  # pyserial, only needed for a real board
 

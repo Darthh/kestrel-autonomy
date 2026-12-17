@@ -28,6 +28,13 @@ RULES = {
     "wind_error_max": ("Wind estimate RMS error (m/s)", "wind_rmse", "max"),
     "spoof_detected_within": ("Spoofing detected after it started (s)", "spoof_detect_delay", "max"),
     "imu_fault_within": ("IMU fault detected after it started (s)", "imu_fault_delay", "max"),
+    "motor_fdi_within": ("Failed rotor isolated from the IMU after it failed (s)", "motor_fdi_delay", "max"),
+    "motor_isolated": ("The rotor isolated is the one that failed", "motor_isolated_right", "true"),
+    "payload_delivered": ("Slung load released and on the ground", "payload_delivered", "true"),
+    "drop_error_max": ("Load's landing point from the drop point (m)", "drop_error", "max"),
+    "max_swing_max_deg": ("Worst cable angle in flight while carrying (deg)", "max_swing_deg", "max"),
+    "release_swing_max_deg": ("Cable angle at the release (deg)", "release_swing_deg", "max"),
+    "motor_false_alarms_max": ("Rotor failures detected before any happened", "motor_false_alarms", "max"),
     "events": ("Events that must occur", "event_kinds", "contains"),
     "nfz_respected": ("Closest approach to a no-fly zone edge (m)", "nfz_clearance", "positive"),
     "targets_found_min": ("Share of people found", "targets_found", "min"),
@@ -102,6 +109,14 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
         else:
             passed, limit = actual is not None and actual >= float(raw), f">= {raw}"
             margin = _relative(actual - float(raw), float(raw)) if actual is not None else None
+        if kind in {"true", "fence", "positive", "3sigma"}:
+            expected = raw.strip().lower()
+            if expected not in {"yes", "no", "true", "false", "1", "0"}:
+                raise ValueError(f"{key} expects a boolean, got {raw!r}")
+            if expected in {"no", "false", "0"}:
+                passed = actual is not None and not passed
+                limit = "false" if kind == "true" else f"not ({limit})"
+                margin = -margin if margin is not None else None
         if margin is None:
             margin = 1.0 if passed else -1.0
         else:  # exactly on the limit: the sign follows pass or fail
@@ -123,9 +138,13 @@ def robustness(checks: list[Check]) -> float:
 SWARM_RULES = {
     "lanes_completed": ("Share of lanes completed", "lanes_completed", "min"),
     "duplicate_lanes_max": ("Lanes flown twice", "duplicate_lanes", "max"),
+    "duplicate_lanes_min": ("Lanes flown twice", "duplicate_lanes", "min"),
+    "coverage_time_max": ("Time until every lane was done (s)", "coverage_time", "max"),
     "reassigned_min": ("Lanes re-auctioned after a failure", "reassigned", "min"),
     "min_separation_min": ("Closest two airborne drones came (m)", "min_separation", "min"),
+    "intruder_miss_min": ("Closest the non-cooperative intruder came to a drone (m)", "intruder_miss", "min"),
     "max_nav_error_max": ("Worst navigation error of any drone (m)", "max_nav_error", "max"),
+    "max_nav_error_min": ("Worst navigation error of any drone (m)", "max_nav_error", "min"),
     "completed_min": ("Share of drones that completed", "agents_completed", "min"),
     "nav_degraded_min": ("Drones that turned home for navigation", "nav_degraded", "min"),
     "range_fusions_min": ("Inter-drone ranges fused", "range_fusions", "min"),
@@ -152,12 +171,12 @@ def evaluate_swarm(data: dict) -> list[Check]:
     return checks
 
 
-def evaluate_ensemble(runs: list[Run]) -> list[Check]:
+def evaluate_ensemble(runs: list[Run], ensemble: dict | None = None) -> list[Check]:
     """Checks that need every seed of one scenario, such as filter consistency."""
     checks = []
     for key, raw in runs[0].config.items():
         rule = key.removeprefix("expect_")
         if key.startswith("expect_") and rule in ENSEMBLE_RULES:
-            inside = metrics.ensemble_nees(runs)["inside"]
+            inside = (ensemble if ensemble is not None else metrics.ensemble_nees(runs))["inside"]
             checks.append(Check(rule, ENSEMBLE_RULES[rule], inside >= float(raw), inside, f">= {raw}"))
     return checks

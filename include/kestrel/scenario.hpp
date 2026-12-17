@@ -1,12 +1,15 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <string>
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/sensors.hpp"
+#include "kestrel/scene.hpp"
 #include "kestrel/vehicle.hpp"
 
 namespace kestrel {
@@ -27,6 +30,8 @@ struct Scenario {
   std::string name = "unnamed";
   double duration = 600.0;      // s, hard stop
   double altitude = 40.0;       // m above home
+  static constexpr double kWingBand = 20.0;
+  double wing_band = 0.0;       // m, assigned internally to each wing in a survey fleet
   double cruise_speed = 10.0;   // m/s
   std::array<double, 4> survey{100.0, -150.0, 400.0, 150.0};  // north0 east0 north1 east1
   double survey_spacing = 60.0;  // m between lawnmower rows
@@ -38,14 +43,15 @@ struct Scenario {
   double battery_drain_wing = -1.0;       // %/s in wing flight; below 0, the built-in quad-plane estimate
   double battery_reserve = 12.0;          // % left after a return home
   double battery_critical = 6.0;          // % -> land where you are
+  double ambient_temp = 20.0;             // deg C of the air and the battery pack at take-off
 
   double link_timeout = 3.0;    // s without a C2 heartbeat
   double nav_sigma_max = 25.0;  // m, horizontal 1-sigma before navigation counts as degraded
 
   // Navigation
   SensorSpec sensors;                     // every field overridable by name
-  WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust
-  std::string filter = "eskf";            // eskf | ieskf | ukf
+  WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust, wind_model (gm | dryden)
+  std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
@@ -53,11 +59,48 @@ struct Scenario {
   // Optional base-relative elevation grid, south to north, west to east.
   std::vector<double> elevation_grid;
   double elevation_step = 0.0;
+  double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight
+  double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
+  // Vehicle physics (all off by default, which keeps the simple model and every replay)
+  RotorSpec rotor_spec;
+  WingSpec wing_spec;
+  std::string profile_id = "generic", profile_source = "illustrative";
+  std::string profile_status = "illustrative";
+  std::vector<Box> boxes;
+  bool scene_vision = false;
+  double light = 1.0;
+  bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
+  int rotors = 4;                 // 4 (quad X) or 6 (hex X), with rotor_model
+  std::vector<std::pair<int, double>> motor_failures;  // "rotor@t, ...": that rotor loses thrust at t
+  double motor_fail_efficiency = 0.0;  // share of thrust a failed rotor keeps
+  // No ESC telemetry: a failed rotor goes unreported until the IMU-residual detector (fdi.hpp) isolates it.
+  bool motor_fdi = false;
+  // A load slung on a cable under a rotor-model multirotor (SlungLoad in vehicle.hpp), dropped
+  // by the deliver skill; the controller damps its swing from a cable-angle sensor.
+  double slung_mass = 0.0;        // kg; 0 = none
+  double cable_length = 3.0;      // m
+  double swing_damping = 0.5;     // damping ratio the controller adds to the swing; 0 = off
+  bool ground_effect = false;     // extra rotor thrust near the surface
+  bool rotor_wakes = false;       // in a fleet, rotor downwash pushes on vehicles below
+  bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
+  // Trajectory for the survey: straight legs between waypoints, or one minimum-snap
+  // polynomial through them that the controller tracks with feed-forward.
+  std::string trajectory = "waypoints";  // waypoints | minsnap
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
   double map_change = 0.15;               // scene change since the map was made, 0 to 1
+  // Opt-in sensors, all off by default.
+  bool airspeed = false;                  // pitot true airspeed, fused in wing flight (makes wind observable there)
+  std::vector<Window> airspeed_faults;    // iced pitot: reads airspeed_fault_scale x the truth
+  double airspeed_fault_scale = 0.3;
+  bool optical_flow = false;              // downward optical flow + rangefinder, fused as velocity over ground
+  bool lidar = false;                     // swept fan of lidar beams: terrain-nav heights and look-ahead ground clearance
+  int lidar_beams = 8;
+  // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
+  // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
+  std::string map_source;
 
   // Sensor outages and attacks
   std::vector<Window> gps_outages;
@@ -67,6 +110,27 @@ struct Scenario {
   double gps_glitch_offset = 80.0;
   std::vector<Window> gps_spoofs;    // GPS position walks east at gps_spoof_rate
   double gps_spoof_rate = 0.5;       // m/s
+
+  // GNSS at the pseudorange level (gnss_pseudorange = 1): the receiver solves position from
+  // gnss_satellites ranges with RAIM, instead of reporting a position with Gaussian noise.
+  bool gnss_pseudorange = false;
+  int gnss_satellites = 8;
+  double gnss_range_sigma = 1.0;     // m per pseudorange
+  bool raim = true;                  // receiver autonomous integrity monitoring (fault detection and exclusion)
+  int sat_fault_prn = 0;             // the faulty satellite, 0 = none
+  std::vector<Window> sat_faults;    // when its range is wrong
+  double sat_fault_bias = 0.0;       // m, a step at the start of each window
+  double sat_fault_rate = 0.0;       // m/s, a ramp from the start of each window
+  // Tightly coupled (gnss_tight = 1): the navigation filter fuses each pseudorange and
+  // pseudorange rate itself, with receiver clock bias and drift states, and RAIM tests its
+  // innovations, so it keeps navigating with fewer than four satellites.
+  bool gnss_tight = false;
+  double gnss_rate_sigma = 0.05;     // m/s per pseudorange rate (tight mode)
+  bool gnss_orbits = false;          // satellites move along circular orbits instead of standing still
+  double gnss_multipath = 0.0;       // m, 1-sigma multipath at zenith, growing as 1/sin(elevation)
+  double gnss_multipath_tau = 30.0;  // s, its correlation time
+  std::vector<Window> gnss_canyons;  // windows when only the gnss_canyon_keep highest satellites are in view
+  int gnss_canyon_keep = 3;
 
   // Sensor faults
   std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading
@@ -83,6 +147,9 @@ struct Scenario {
   bool safety_monitor = true;      // runtime assurance layer between controller and vehicle
   std::string airframe = "multirotor";  // multirotor | vtol | tailsitter
   double wing_speed = 18.0;        // m/s, VTOL cruise in wing flight
+  double wing_bank = 35.0;         // degrees, steepest coordinated bank in wing flight
+  double wing_accel = 2.0;         // m/s^2, fastest speed change along track in wing flight
+  double wingLateral() const { return kGravity * std::tan(wing_bank * kPi / 180.0); }  // m/s^2 of turn
   std::array<double, 2> home{0.0, 0.0};  // launch pad (north, east)
   // Ship operations: launch from and recover to the deck of a ship that starts at `home` and
   // steams at ship_speed along ship_heading, its deck moving with the sea state (0 to 6).
@@ -99,6 +166,9 @@ struct Scenario {
   std::vector<Zone> gps_jammers;
   std::vector<Zone> gps_spoofers;
   std::vector<Zone> comm_jammers;
+  // Simulated air defense: a vehicle flying inside one draws a missile that downs it
+  // kMissileFlight seconds later, wherever it has flown by then.
+  std::vector<Zone> air_defenses;
   bool ew_routing = true;          // transit legs avoid known GPS jammers when the detour is worth it
   double jam_cost = 3.0;           // extra cost per metre inside a known jammer, in metres
   struct WindChange {
@@ -118,20 +188,47 @@ struct Scenario {
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
+  bool radio_terrain = false;      // hills block the C2 link (from an antenna 2 m over home) and the swarm radio
   double comm_latency = 0.0;       // s, delay of every message (with +-25 % jitter)
   double comm_bandwidth = 0.0;     // messages per second each vehicle may send; 0 = unlimited
   bool comm_relay = false;         // vehicles pass on each other's lane claims
+  bool relay_hold = false;         // a multirotor flies between a silent teammate and the rest to relay
   bool coop_localization = true;   // fuse inter-vehicle ranges with better-localised neighbours
   double coop_range = 300.0;       // m, ranging radio reach
   double coop_sigma = 0.5;         // m, range noise
+  bool avoid_predict = false;      // avoidance allows for its own velocity lag, and beacons carry each drone's heading to its target
   bool collision_avoidance = true; // reciprocal velocity obstacles between vehicles
   double avoid_radius = 12.0;      // m, separation to keep, on top of both vehicles' 3-sigma
+  // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
+  // altitude v_north v_east, from a start time on. Drones see it only through a sensor track.
+  std::vector<double> intruder;
+  // Air traffic and UTM (kestrel_utm): several operators' single-drone flights, each
+  // "home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff_s", strategically
+  // deconflicted before take-off against each other and against replayed ADS-B traffic, which
+  // the drones also hear through ADS-B In. Every drone broadcasts Remote ID.
+  struct UtmFlight {
+    std::array<double, 2> home{0.0, 0.0};
+    std::array<double, 4> survey{0.0, 0.0, 0.0, 0.0};
+    double altitude = 40.0;  // m above home, as filed
+    double takeoff = 0.0;    // s, filed take-off time
+  };
+  std::vector<UtmFlight> utm_flights;
+  std::string adsb_traffic;          // OpenSky-style CSV, relative to the scenario file
+  double adsb_drop = 0.1;            // probability an ADS-B message is lost
+  double adsb_sigma = 15.0;          // m, 1-sigma horizontal position noise of ADS-B reports
+  std::array<double, 3> utm_origin{32.7767, -117.2283, 0.0};  // lat, lon, m MSL of north 0, east 0
+  bool utm_deconflict = true;        // strategic deconfliction before take-off
+  double utm_time_buffer = 30.0;     // s, timing uncertainty of a planned flight
+  std::array<double, 2> utm_traffic_margin{300.0, 45.0};  // m, horizontal and vertical, around manned traffic
   // Tracking moving ground vehicles (mission_type = track): each vehicle is cued with a
   // rough position; drones are tasked to keep every track fresh.
   std::string mission_type = "survey";  // survey | track
   int ground_targets = 0;
   double target_speed = 4.0;       // m/s
   std::string tasking = "eig";     // eig (expected information gain) | nearest
+  std::string association = "gnn";  // how the tracker pairs detections with tracks: gnn | jpda (tracking.hpp)
+  double road_spacing = 0.0;        // m: the vehicles drive on a grid of roads this far apart; 0 = anywhere
+  bool road_prediction = true;      // with roads, the tracker keeps each track on its road
   // Who decides when to give up on the survey and go home for battery or navigation reasons:
   // the behavior tree's hand-tuned rules, a learned linear policy over contingency features
   // (contingency_weights, one per feature), or an outside caller (the Python environment).
@@ -140,6 +237,12 @@ struct Scenario {
   std::string skill;                    // empty: the survey; else orbit | expanding_square | rogue | a registered plug-in
   std::vector<double> skill_args;
   std::array<double, 2> target_drift{0.0, 0.0};  // m/s north, east: people in the water drift with the current
+  // A flight plan as waypoints (north, east as for home; height above the home pad; m) in place of the lawnmower
+  // survey, such as a ground station uploads (kestrel_mavlink --autopilot), and what to do after
+  // the last waypoint: rtl (fly home and land, as after a survey), land (where it is) or hold
+  // (hover there until a ground station command or a contingency ends the flight).
+  std::vector<Vec3> waypoints;
+  std::string mission_end = "rtl";  // rtl | land | hold
   std::string contingency = "rules";  // rules | learned | shielded (learned, battery rule as a floor) | external
   std::vector<double> contingency_weights;
 

@@ -1,9 +1,4 @@
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-500-normal.woff2") format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-600-normal.woff2") format("woff2");font-weight:600;font-display:swap}
-@font-face{font-family:Barlow;src:url("assets/vendor/barlow-latin-700-normal.woff2") format("woff2");font-weight:700;font-display:swap}
-@font-face{font-family:"IBM Plex Mono";src:url("assets/vendor/ibm-plex-mono-latin-400-normal.woff2") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:"IBM Plex Mono";src:url("assets/vendor/ibm-plex-mono-latin-500-normal.woff2") format("woff2");font-weight:500;font-display:swap}
+@import url("identity.css");
 :root {
   color-scheme:dark; --bg:#101619; --panel:#192124; --panel-hi:#20292c; --edge:#354044;
   --muted:#a3b0b5; --ink:#f3f2eb; --accent:#ffb869; --green:#8bdab1; --air:#82dce2; --ground:#c9ac7e;
@@ -142,7 +137,6 @@ body:has(.expanded) { overflow:hidden }
 /* Command workspaces share the field map and retain one simulation clock. */
 :root { --g:14px; --rail:clamp(310px,25vw,398px); --bad:#ff9686; --stage:calc(100dvh - 200px) }
 :root[data-theme=day]{color-scheme:light;--bg:#edf1f2;--panel:#fff;--panel-hi:#f3f5f6;--ink:#101b20;--edge:#b6c4c9;--muted:#45565e;--accent:#95440b;--green:#09643d;--air:#086873;--bad:#a72219}
-:root[data-theme=night]{--bg:#030609;--panel:#0b1014;--panel-hi:#111a1e;--ink:#b0bab8;--accent:#de9855;--muted:#92a3a8}
 :root[data-theme=contrast]{--bg:#000;--panel:#000;--panel-hi:#101010;--edge:#fff;--ink:#fff;--muted:#eee;--accent:#ffff56}
 :root[data-density=compact]{--g:9px}
 :root[data-density=touch]{--g:18px}
@@ -424,27 +418,305 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .model-box{width:100%;display:grid;justify-items:center;gap:3px}
 .model-box .model{width:auto;max-width:100%}
 .model-box:hover small{color:var(--accent)}
-#modelViewer{width:100%;cursor:grab;touch-action:none;border-radius:6px;background:radial-gradient(ellipse,#42515b,#0d151b 76%)}
+#sheet:has(#modelViewer){width:min(1160px,96vw)}
+.hangar{display:grid;grid-template-columns:minmax(0,1fr) 414px;gap:14px 18px;align-items:start}
+.hangar-head{grid-column:1/-1;display:flex;align-items:end;gap:16px}
+.hangar-head .field{width:214px}
+.hangar-groups{display:grid;gap:4px;font-size:13px;font-weight:500;color:var(--muted)}
+.hangar-head .segmented button{white-space:nowrap}
+.hangar-sort{display:flex;flex:none;align-items:end;gap:6px;margin-left:auto}
+.hangar-sort .field{width:154px}
+#sortDirection{height:32px;width:34px;flex:none;background:var(--panel-hi);border:1px solid var(--edge);font:20px/1 var(--mono)}
+#sortDirection:hover{border-color:var(--accent)}
+.model-group{display:flex;align-items:center;gap:6px}
+#modelGroup{padding:4px 6px;font-size:12px}
+#emptyHangar{grid-column:1/-1;display:grid;justify-items:center;align-content:center;text-align:center;padding:25px;min-height:clamp(250px,51vh,480px);background:var(--panel-hi);border:1px solid var(--edge)}
+#emptyHangar h3{margin:0}
+#emptyHangar p{margin:8px 0 18px;max-width:38ch;color:var(--muted)}
+/* Keep both menus anchored below the trigger, including on touch devices. */
+.hangar-picker{position:relative}
+.hangar-picker>button{height:32px;width:100%;min-width:0;padding:0 9px;gap:7px;justify-content:start;text-align:left;color:var(--ink);border:1px solid var(--edge);background:var(--panel-hi)}
+.hangar-picker>button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hangar-picker>button::after{content:"";width:6px;height:6px;flex:none;margin:-3px 2px 0 auto;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
+.hangar-picker>button[aria-expanded=true]{border-color:var(--accent)}
+.hangar-picker>button[aria-expanded=true]::after{transform:rotate(225deg);margin-top:3px}
+.hangar-list{position:absolute;top:calc(100% + 5px);left:0;z-index:1;min-width:100%;width:max-content;max-width:calc(100vw - 70px);padding:4px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;box-shadow:0 12px 35px #0008;color:var(--ink)}
+#hangarSortList{left:auto;right:0}
+.hangar-list [role=option]{display:flex;align-items:center;gap:8px;min-height:35px;padding:7px 9px;border-radius:4px;cursor:pointer;font-size:14px}
+.hangar-list [role=option]::after{visibility:hidden;content:"\2713";margin-left:auto}
+.hangar-list [aria-selected=true]::after{visibility:visible}
+.hangar-list [role=option]:hover,.hangar-list:not(:hover) .active{background:var(--panel-hi);color:var(--accent)}
+.aircraft-flag{width:16px;height:12px;flex:none;border-radius:1px;outline:1px solid #ffffff1f}
+#modelInfo h3,#modelShelf b{display:flex;align-items:center;gap:6px}
+#modelInfo h3 .aircraft-flag{width:20px;height:15px}
+.hangar-head .segmented{background:var(--panel-hi)}
+.hangar-head .segmented button{min-height:27px}
+.hangar-head .segmented button[aria-pressed=true]{color:var(--accent);background:var(--bg)}
+.hangar-stage{align-self:stretch;display:grid;grid-template-rows:1fr auto;gap:7px}
+#modelViewer{display:block;width:100%;height:100%;min-height:0;object-fit:contain;cursor:grab;touch-action:none;border-radius:6px;background:radial-gradient(ellipse,#657581,#24333c 78%,#1c2830)}
 #modelViewer:active{cursor:grabbing}
-
-#sheet:has(#modelViewer){width:min(1070px,96vw)}
-#content:has(#modelViewer)>.stack{display:grid;grid-template-columns:minmax(0,1fr) 345px;gap:12px 18px;align-items:center}
-#content:has(#modelViewer)>.stack>:first-child{grid-column:1/-1}
-#content:has(#modelViewer)>.stack>.primary{grid-column:2;grid-row:3}
-#content:has(#modelViewer)>.stack>p{grid-column:1/-1}
-#modelShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#modelShelf button{display:grid;align-content:center;background:#202a30;border:1px solid #424a52;border-radius:5px;gap:1px;padding:4px 3px 9px;color:#cad4dc;min-height:100px}
+.hangar-stage .spread,.hangar-actions small{font-size:13px;color:var(--muted)}
+.hangar-stage .spread{flex-wrap:wrap;gap:6px 10px}
+.hangar-stage small{font-size:inherit}
+#modelShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-content:start;gap:6px;align-self:stretch;max-height:clamp(300px,58vh,560px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin;scrollbar-color:#424a52 transparent}
+#modelShelf button{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;background:#202a30;border:1px solid #424a52;border-radius:5px;gap:2px;padding:4px;color:#cad4dc}
 #modelShelf button:hover,#modelShelf button[aria-pressed=true]{border-color:#ffbb72;color:#ffbb72;background:#31383e}
-#modelShelf b{font-size:11px;font-weight:500}
-#modelShelf canvas,#plannedModel{width:100%;min-width:0;display:block}
+#modelShelf b{font-size:12px;font-weight:500;line-height:1.2}
+#modelShelf small{color:inherit;font-size:11px;line-height:1.3}
+#modelShelf small:empty{display:none}
+#modelShelf canvas{display:block;width:100%;height:clamp(34px,4.75vh,49px);object-fit:contain}
+#modelShelf [data-model=xbat] canvas{filter:drop-shadow(0 0 7px #bed6ef55)}
+#modelInfo{display:grid;gap:6px}
+#modelInfo h3,#modelInfo p,.aircraft-reference p{margin:0}
+.model-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px}
+.model-title dl{flex:1 1 0;min-width:150px;display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;font-size:13px}
+.model-title dl div{justify-content:start;gap:5px}
+.model-title dt{color:var(--muted)}
+.model-title dt::after{content:":"}
+.model-title dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.aircraft-reference{display:grid;gap:6px}
+.aircraft-reference .row{font-size:13px;gap:6px 12px}
+.aircraft-reference strong{font:500 15px var(--mono);color:var(--accent)}
+.aircraft-reference a:first-of-type{margin-left:auto}
+.hangar-actions{display:grid;gap:6px;text-align:center;align-self:center}
+.hangar-actions a{color:var(--ink);text-underline-offset:3px}
+.hangar-actions a:hover{color:var(--accent)}
 #planModelButton{background:radial-gradient(ellipse,#364752,#141c21);border-radius:5px}
-#plannedModel{width:225px;max-width:100%}
-#modelViewer{max-height:52vh;object-fit:contain}
-#modelShelf canvas{aspect-ratio:1.6}
+#plannedModel{width:225px;max-width:100%;display:block}
 #rail .location,.mission-name{min-width:0}
 #where{overflow-wrap:anywhere}
-@media(max-width:860px){
-  #content:has(#modelViewer)>.stack{grid-template-columns:minmax(0,1fr)}
-  #content:has(#modelViewer)>.stack>.primary{grid-row:auto;grid-column:1}
-  #modelShelf button{min-height:68px}
+@media(min-width:861px) and (max-width:1080px){
+  .hangar-head{gap:9px}
+  .hangar-head .segmented button{padding-inline:6px;letter-spacing:0!important}
+  .hangar-head>.field{width:198px}
+  .hangar-sort .field{width:132px}
 }
+@media(max-width:1080px){
+  #sheet #plane,#sheet #hangarSort{letter-spacing:normal}
+  #hangarSort{padding-inline:5px}
+}
+@media(min-width:861px) and (max-height:900px){
+  #sheet:has(#modelViewer){max-height:96dvh}
+}
+@media(min-width:861px) and (max-height:800px){
+  #modelShelf canvas{height:clamp(28px,4.3vh,36px)}
+}
+@media(max-width:860px){
+  .hangar{grid-template-columns:minmax(0,1fr);gap:12px}
+  .hangar-head{flex-wrap:wrap;gap:8px}
+  .hangar-head>.field{flex:1 1 132px;max-width:214px}
+  .hangar-sort{gap:4px}
+  .hangar-sort .field{width:124px}
+  .hangar-head>.segmented,.hangar-groups{order:3;width:100%}
+  .hangar-head .segmented button{flex:1;min-height:32px}
+  .hangar-groups .segmented button{flex:1 1 auto;white-space:normal;height:auto;line-height:1.25;padding:6px}
+  .hangar-groups .segmented button:first-child{flex:none;white-space:nowrap;padding-inline:9px}
+  #modelViewer{height:auto}
+  #modelShelf{grid-row:5;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));max-height:none;overflow:visible;padding-right:0}
+  #modelShelf canvas{height:52px}
+  .aircraft-reference a:first-of-type{margin-left:0}
+  .hangar-stage .spread{flex-wrap:wrap;gap:4px}
+}
+@media(max-width:369px){
+  .hangar-head>.field,.hangar-sort{flex:1 1 100%;max-width:none}
+  .hangar-sort .field{flex:1}
+}
+
+/* ==== Operator theme (night, the default) =================================================
+   Near-black surfaces, a light grotesk for titles, uppercase letter-spaced mono for labels and
+   controls, hairline borders, and corner brackets that frame a control on hover. Alert colours
+   follow 14 CFR 25.1322: red warning, amber caution, cyan advisory. */
+:root[data-theme=night] body[data-view-mode=command]{--panel:#0b0b0c;--panel-hi:#141416;--edge:#ffffff1c;--muted:#8b8b8b;--bg:#050506}
+:root[data-theme=night] body{background:var(--bg);color:var(--ink)}
+:root[data-theme=night] .masthead{background:var(--bg);border-bottom:1px solid var(--edge);height:64px;gap:clamp(14px,2vw,36px)}
+:root[data-theme=night] h1{font:400 clamp(30px,3vw,50px)/1.02 Barlow,"Segoe UI",sans-serif;letter-spacing:-.045em;color:#fff}
+:root[data-theme=night] .location{font:var(--label);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+:root[data-theme=night] .location::before{content:"["}
+:root[data-theme=night] .location::after{content:"]"}
+:root[data-theme=night] .location .icon{display:none}
+:root[data-theme=night] .kpis div{border-left-color:var(--edge)}
+:root[data-theme=night] .kpis small::before{content:"["}
+:root[data-theme=night] .kpis small::after{content:"]"}
+:root[data-theme=night] .kpis strong{font:400 22px var(--mono);color:#fff;letter-spacing:-.02em}
+:root[data-theme=night] :is(.panel,dialog,#aircraftBar,#detailPanel,.layer-menu,select,input:not([type=checkbox],[type=radio],[type=range])){border-radius:0}
+:root[data-theme=night] .panel,:root[data-theme=night] dialog{border-color:var(--edge);background:var(--panel)}
+:root[data-theme=night] .panel-head h2,:root[data-theme=night] #aircraftBar h2{font:var(--label);letter-spacing:.13em;text-transform:uppercase;color:#cfcfcf}
+:root[data-theme=night] .panel-head h2 .icon{width:13px;height:13px;color:var(--muted)}
+:root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.transport button:not(.play),.panel-head button,.map-tools .row button,#lens,select,.hangar-picker>button){font:400 11.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase}
+:root[data-theme=night] nav{gap:4px}
+:root[data-theme=night] #stationTabs :is(button,a){color:#fff;padding:11px 12px;font:400 12px/1.2 var(--mono);letter-spacing:.11em;text-transform:uppercase}
+:root[data-theme=night] #stationTabs :is(button,a):is(:hover,:focus-visible){color:var(--signal)}
+:root[data-theme=night] nav button[aria-current]::after{display:none}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton){background:#ffffff0d;border:1px solid #ffffff26;border-radius:0;color:var(--ink);padding:10px 14px;min-height:36px}
+:root[data-theme=night] .primary{background:#ff6a3d26;border:1px solid #ff6a3d40;border-radius:0;color:var(--ink)!important;font-weight:400;padding:10px 16px;min-height:36px}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary):not(:disabled):hover{background:var(--accent);border-color:var(--accent);color:#fff!important;filter:none}
+:root[data-theme=night] kbd{border-radius:0;border-color:#ffffff30}
+/* Four corner brackets, 6 px L-marks just outside the control. Boxed controls always show them
+   and tuck them in behind the fill on hover; text controls show them only on hover or when current. */
+:root[data-theme=night] :is(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun){position:relative}
+:root[data-theme=night] :where(.outline,.primary,.button,#commands,#viewButton,.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button,.annun)::before{
+  content:"";position:absolute;inset:-3px;pointer-events:none;--k:#eaeaea;
+  background:
+    linear-gradient(var(--k),var(--k)) 0 0/6px 1px,linear-gradient(var(--k),var(--k)) 0 0/1px 6px,
+    linear-gradient(var(--k),var(--k)) 100% 0/6px 1px,linear-gradient(var(--k),var(--k)) 100% 0/1px 6px,
+    linear-gradient(var(--k),var(--k)) 0 100%/6px 1px,linear-gradient(var(--k),var(--k)) 0 100%/1px 6px,
+    linear-gradient(var(--k),var(--k)) 100% 100%/6px 1px,linear-gradient(var(--k),var(--k)) 100% 100%/1px 6px;
+  background-repeat:no-repeat;opacity:0;transition:opacity .1s,transform .1s ease-in-out}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary)::before{opacity:.9}
+:root[data-theme=night] .primary::before{--k:#ff6a3d90}
+:root[data-theme=night] :is(.outline,.button,#commands,#viewButton,.primary):not(:disabled):hover::before{transform:scale(.9);z-index:-1}
+:root[data-theme=night] :is(.segmented button,.tool-row button,#instructor .row button,.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover::before,
+:root[data-theme=night] :is(.tool-row button[aria-pressed=true])::before{opacity:1}
+:root[data-theme=night] :is(.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover{color:#fff}
+:root[data-theme=night] .segmented{border-radius:0;background:#000;border-color:#ffffff26}
+:root[data-theme=night] .segmented button[aria-pressed=true]{background:#eaeaea;color:#050506}
+:root[data-theme=night] .play{border-radius:0;background:var(--accent);color:#fff!important}
+:root[data-theme=night] #timeline{accent-color:var(--accent)}
+:root[data-theme=night] :is(.map-caption,.map-credit,.map-scale,.nav-controls button,.overlay-info,.zoom-pair){border-radius:0;background:#050506d9;border-color:#ffffff26}
+:root[data-theme=night] .map-caption,:root[data-theme=night] .overlay-info{font:var(--label);letter-spacing:.09em;text-transform:uppercase}
+:root[data-theme=night] .map-caption i{background:var(--accent);border-radius:0}
+:root[data-theme=night] .hangar-picker>button:not([aria-expanded=true]),:root[data-theme=night] select,:root[data-theme=night] input:not([type=checkbox],[type=radio],[type=range]){background:#0f0f11;border-color:#ffffff26}
+:root[data-theme=night] .status-dot{background:var(--green);border-radius:0;width:6px;height:6px}
+:root[data-theme=night] #aircraftList b::before{background:var(--friend)}
+:root[data-theme=night] .danger{color:var(--bad)}
+:root[data-theme=night] small.Critical{color:var(--bad)}
+:root[data-theme=night] small.Warning{color:var(--caution)}
+:root[data-theme=night] small.Advisory{color:var(--advisory)}
+:root[data-theme=night] #ticks i{background:var(--caution)}
+:root[data-theme=night] #ticks i.Critical{background:var(--bad)}
+:root[data-theme=night] #ticks i.Advisory{background:var(--advisory)}
+
+/* Master warning / caution annunciators and the Zulu clock */
+.annunciators{display:flex;gap:8px;margin-left:auto}
+.annun{font:600 9.5px/1.1 var(--mono);letter-spacing:.1em;padding:5px 9px;border:1px solid #ffffff26;background:#0f0f11;color:#5f5f5f;min-width:84px;text-align:center}
+.annun.warning[data-lit=true]{background:#ff5d4f;border-color:#ff5d4f;color:#1a0503;animation:annun 1s steps(2,jump-none) infinite}
+.annun.caution[data-lit=true]{background:#ffb020;border-color:#ffb020;color:#1c1300;animation:annun 1s steps(2,jump-none) infinite}
+.annun[data-lit=true]:hover{filter:brightness(1.12)}
+@keyframes annun{50%{filter:brightness(.62)}}
+@media(prefers-reduced-motion:reduce){.annun[data-lit=true]{animation:none}}
+.annunciators+.connection{margin-left:12px}
+.zulu{margin-left:10px;padding-left:10px;border-left:1px solid var(--edge);color:var(--ink);letter-spacing:.06em}
+
+/* Vehicle status strip over the map */
+.vehicle-bar{display:flex;align-items:stretch;gap:0;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--edge);background:#050506}
+.vehicle-bar:empty{display:none}
+.vehicle-bar .cell{display:grid;gap:2px;padding:6px 12px;border-right:1px solid var(--edge);white-space:nowrap}
+.vehicle-bar small{font:500 9px var(--mono);letter-spacing:.12em;color:var(--muted)}
+.vehicle-bar b{font:500 12px var(--mono);letter-spacing:.04em;color:var(--ink)}
+.vehicle-bar .who{display:flex;align-items:center;gap:8px}
+.vehicle-bar .who i{width:8px;height:8px;background:var(--tone);transform:rotate(45deg)}
+.vehicle-bar .caution b{color:var(--caution)}
+.vehicle-bar .bad b{color:var(--bad)}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:11px;margin-right:4px;vertical-align:-1px}
+.bars i{width:3px;background:#ffffff26}
+.bars i:nth-child(1){height:4px}.bars i:nth-child(2){height:6px}.bars i:nth-child(3){height:9px}.bars i:nth-child(4){height:11px}
+.bars i.on{background:var(--green)}
+
+/* Cursor readout: MGRS, latitude/longitude, elevation, range and bearing from HOME */
+.cursor-readout{position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:30px;padding:4px 9px;background:#050506d9;border:1px solid #ffffff26;font:500 10px var(--mono);letter-spacing:.06em;color:var(--ink);white-space:nowrap;pointer-events:none}
+.cursor-readout:empty{display:none}
+
+/* Primary flight display in the aircraft details */
+.pfd{display:block;width:100%;height:auto;aspect-ratio:2/1;margin:8px 0 6px;border:1px solid var(--edge);background:#050506}
+@media(max-width:730px){.annunciators{display:none}.cursor-readout{display:none}}
+.leaflet-layer.dark-tiles{filter:grayscale(1) invert(1) brightness(.72) contrast(1.18)}
+:root[data-theme=night] .masthead nav{height:auto;align-items:center}
+:root[data-theme=night] .masthead nav button{height:auto}
+
+/* Motion from LunaTerminal. The workspace underline slides between tabs; dropdowns grow out of
+   their trigger on a spring (stiffness 300, damping 23, sampled into linear()) with one small
+   overshoot, and their rows fall in 45 ms apart. Like LunaTerminal's, the menu motion plays under
+   reduced motion too, by the owner's choice. */
+:root{--ease-out:cubic-bezier(.16,1,.3,1);--spring-drop:linear(0,.081,.261,.464,.657,.814,.928,1.002,1.042,1.059,1.059,1.051,1.039,1.027,1.016,1.008,1.002,.999,.997,.996,.997,.997,.998,.999,1)}
+.masthead nav{position:relative}
+.nav-pill{display:none;position:absolute;top:0;left:0;height:2px;padding:0 12px;background:var(--accent) content-box;pointer-events:none}
+.has-pill>.nav-pill{display:block;transform:translate3d(var(--pill-x),var(--pill-y),0);transition:transform .24s var(--ease-out),width .24s var(--ease-out)}
+nav.has-pill button[aria-current]::after{content:none}
+@keyframes spring-drop{from{opacity:0;scale:.9 1;clip-path:inset(0 -100px 100% -100px)}to{clip-path:inset(-100px)}}
+@keyframes spring-row{from{opacity:0;translate:0 -14px}}
+:is(#viewList,#layer-menu,.hangar-list):not([hidden]){transform-origin:50% 0;animation:spring-drop .61s var(--spring-drop)}
+:is(#viewList,#layer-menu fieldset,.hangar-list)>*{animation:spring-row .5s var(--spring-drop) calc(50ms + var(--drop-step,0) * 45ms) backwards}
+:is(#viewList,#layer-menu fieldset)>:nth-child(2){--drop-step:1}
+:is(#viewList,#layer-menu fieldset)>:nth-child(3){--drop-step:2}
+:is(#viewList,#layer-menu fieldset)>:nth-child(4){--drop-step:3}
+:is(#viewList,#layer-menu fieldset)>:nth-child(5){--drop-step:4}
+:is(#viewList,#layer-menu fieldset)>:nth-child(n+6){--drop-step:5}
+#layer-menu fieldset+fieldset>*{animation-delay:320ms}
+
+/* Leave room for the workspace tabs and keep View and Menu in the viewport. */
+:root:not([data-theme=night]) #stationTabs{gap:4px}
+:root:not([data-theme=night]) #stationTabs :is(button,a){padding:8px;font-size:14px}
+:root:not([data-theme=night]) #stationTabs :is(button,a):is(:hover,:focus-visible){background:var(--panel-hi);color:var(--accent)}
+@media(max-width:1620px){
+  :root[data-theme=night] .masthead{gap:14px}
+  .zulu{display:none}
+}
+@media(max-width:1480px){
+  #viewName,#commands kbd{display:none}
+}
+@media(max-width:1330px){
+  .connection{display:none}
+  :root[data-theme=night] #stationTabs :is(button,a){padding-inline:8px;letter-spacing:.06em}
+  .nav-pill{padding-inline:8px}
+}
+@media(max-width:1150px){
+  :root[data-theme] .masthead{height:auto;padding:10px 14px 0;display:grid;grid-template-columns:1fr auto auto auto;gap:6px 14px}
+  :root[data-theme] #stationTabs{grid-column:1/-1;grid-row:2;gap:0;justify-content:space-between}
+  :root{--stage:calc(100dvh - 232px)}
+}
+@media(max-width:850px){
+  :root{--stage:64dvh}
+}
+@media(max-width:730px){
+  :root[data-theme] .masthead{grid-template-columns:1fr auto auto;gap:6px 10px;padding-inline:10px}
+  :root[data-theme] #stationTabs :is(button,a){font-size:clamp(9px,2.55vw,12px);padding:13px clamp(2px,1vw,7px);letter-spacing:0}
+  .nav-pill{padding-inline:3px}
+}
+@media(max-width:420px){
+  :root[data-theme=night] .masthead :is(#commands,#viewButton){padding:8px}
+  .wordmark svg{width:clamp(108px,33vw,134px)}
+}
+@media(max-width:355px){
+  :root[data-theme] #stationTabs :is(button,a){padding-inline:1px}
+}
+
+/* The station header stays available while the results document scrolls independently. */
+body[data-results]{display:flex;flex-direction:column;height:100dvh}
+body[data-results] .masthead{flex:none}
+body[data-results] :is(.annunciators,.connection,#views,#commands,.skip){display:none}
+/* Leaflet needs the station's real dimensions when a shared run is the initial URL. */
+body[data-results] #station{position:fixed;inset:0 0 auto;visibility:hidden;pointer-events:none}
+#results{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
+#missileAlert{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:6;min-width:240px;padding:10px 22px;text-align:center;color:#fff;background:#b3121bf2;border:2px solid #ff5a52;box-shadow:0 0 0 4px #ff3b3033,0 8px 24px #000a;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;pointer-events:none;animation:missile-pulse .9s steps(2) infinite}
+#missileAlert strong{display:block;font-size:19px;letter-spacing:.18em;margin-bottom:3px}
+@keyframes missile-pulse{50%{background:#5d0a0ef2}}
+@media(prefers-reduced-motion:reduce){#missileAlert{animation:none}}
+
+/* Guided planning uses the real form and preflight buttons. */
+.map-guides{display:inline-flex;align-items:center;gap:inherit;white-space:nowrap}
+#tutorial{color:var(--accent);min-height:28px;padding:0 8px;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent)}
+#tutorial:is(:hover,[aria-pressed=true]){background:var(--accent);color:var(--bg)}
+#tutorialGuide{position:fixed;inset:0;z-index:2000;pointer-events:none;color:#fff}
+.tutorial-card{position:absolute;width:min(310px,calc(100vw - 24px));background:#101114;border:1px solid #ffffff48;border-left:3px solid #ff754c;box-shadow:0 8px 32px #0006;padding:16px 18px;text-align:left}
+#tutorialStep{font:500 11px/1.3 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#ff916f;margin-bottom:10px}
+#tutorialTitle{display:block;font:600 21px/1.18 Barlow,"Segoe UI",sans-serif;letter-spacing:-.015em}
+#tutorialHint{font:400 16px/1.35 Barlow,"Segoe UI",sans-serif;color:#fff;margin:6px 0 0}
+#endTutorial{position:absolute;top:3px;right:3px;width:34px;height:34px;pointer-events:auto;font:24px/1 sans-serif;color:#fff}
+#endTutorial:hover{background:#fff2}
+.tutorial-arrow{position:absolute;width:88px;height:48px;transform-origin:100% 50%;filter:drop-shadow(0 2px 3px #000c)}
+.tutorial-target{outline:2px solid #fff!important;outline-offset:1px!important;box-shadow:0 0 0 4px #141417,0 0 0 6px #ff754c}
+#content #tutorialGuide{position:static;display:flex;align-items:flex-end;gap:12px;padding-block:10px 12px}
+#content .tutorial-card{position:relative;order:1;box-shadow:none}
+#content .tutorial-arrow{position:static;flex:none;margin-inline:56px 0;transform-origin:center;transform:rotate(135deg)}
+@media(max-width:610px){
+  .map-guides{gap:12px}
+  #content #tutorialGuide{flex-direction:column;align-items:flex-start;padding-bottom:0;gap:0}
+  #content .tutorial-card{order:0;width:100%}
+  #content .tutorial-arrow{margin:13px 0 10px 36px;transform:rotate(90deg);width:72px}
+  .tutorial-card{padding:14px 16px}
+  #tutorialTitle{font-size:19px}
+}
+@media(max-width:490px){
+  .map-guides{width:100%;justify-content:space-between;margin-top:4px}
+}
+@media print{#tutorialGuide{display:none!important}}

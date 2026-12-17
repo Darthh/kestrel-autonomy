@@ -41,6 +41,14 @@ TEST(Scenario, RejectsTyposAndBadValues) {
   EXPECT_THROW(Scenario::fromConfig(Config::parse("gps_outages = 20-10")), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(Config::parse("survey = 1 2 3")), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(Config::parse("cruise_speed = 0")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("cruise_speed = 71")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wing_speed = 301")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wing_bank = 10")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("wing_accel = 0")), std::runtime_error);
+  // Helicopters and jets fly their own cruise: up to 70 m/s on rotors and 300 m/s on the wing.
+  const Scenario jet = Scenario::fromConfig(Config::parse("airframe = vtol\nwing_speed = 250\nwing_bank = 60\nwing_accel = 6"));
+  EXPECT_NEAR(jet.wingLateral(), 16.99, 0.01);
+  EXPECT_NEAR(Scenario{}.wingLateral(), 6.87, 0.01);  // the default 35 degrees of bank
   EXPECT_THROW(Scenario::fromConfig(Config::parse("battery_critical = 50")), std::runtime_error);
 }
 
@@ -80,7 +88,19 @@ TEST(Scenario, RejectsValuesThatWouldBreakARun) {
   for (const char* bad : {"wind_from = nan", "battery_drain_hover = nan", "gps_outages = nan-50", "no_fly_zones = inf 0 50",
                           "survey_spacing = 1e-9", "no_fly_zones = 0 1e9 10", "vo_bias_tau = -10", "battery_drain_hover = -0.1",
                           "battery_reserve = 500\nbattery_critical = 400", "agents = 3\nagent_failures = 5@100",
-                          "agent_failures = 1@-5"}) {
+                          "agent_failures = 1@-5", "ambient_temp = nan", "motor_tau = -0.1",
+                          "thrust_to_weight = 1.2\npayload_fraction = 0.5"}) {
     EXPECT_THROW(Scenario::fromConfig(Config::parse(bad)), std::runtime_error) << bad;
   }
+}
+
+TEST(Scenario, ElevationGridCoversTheFullField) {
+  std::string grid = "elevation_grid =";
+  for (int i = 0; i < 65 * 65; ++i) grid += " 0";
+  Config config;
+  config.set(grid);
+  config.set("elevation_step=500");
+  EXPECT_EQ(Scenario::fromConfig(config).elevation_step, 500.0);
+  config.set("elevation_step=501");
+  EXPECT_THROW(Scenario::fromConfig(config), std::runtime_error);
 }

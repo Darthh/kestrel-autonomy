@@ -257,7 +257,7 @@ def evaluate(sequence_dir: Path, out_root: Path, seeds: int = 10, filter_kind: s
             out = out_root / f"x{scale:g}{'_vo' if vo else ''}" / mode / str(seed)
             extra = ["--vo", str(vo)] if vo else []
             subprocess.run([str(replay), str(sequence_dir), "--mode", mode, "--seed", str(seed), "--filter", filter_kind,
-                            "--imu-noise-scale", str(scale), *extra, "--out", str(out)], check=True, capture_output=True)
+                            "--imu-noise-scale", str(scale), *extra, "--out", str(out)], check=True, capture_output=True, timeout=180)
             runs.append(load_replay(out, f"{sequence_dir.name}/{mode}", seed))
         err = np.concatenate([metrics.horizontal_error(r) for r in runs])
         ens = metrics.ensemble_nees(runs)
@@ -274,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("sequence", help="e.g. V1_02_medium")
     parser.add_argument("--out", type=Path, default=Path("data/euroc"))
     parser.add_argument("--cameras", action="store_true", help="also stream both cameras' images (about 670 MB read)")
-    parser.add_argument("--evaluate", action="store_true", help="replay every mode and write docs/results/euroc.json")
+    parser.add_argument("--evaluate", action="store_true", help="replay every mode and update this sequence's rows in docs/results/euroc.json")
     parser.add_argument("--seeds", type=int, default=10)
     args = parser.parse_args(argv)
     target = fetch(args.sequence, args.out)
@@ -286,7 +286,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  x{r['imu_noise_scale']:<4g}{r['velocity']:10s}{r['mode']:9s} RMSE {r['rmse_h']:.3f} m  worst {r['max_h']:.3f} m  NEES in band {r['nees_inside']:.0%}  ANEES {r['anees']:.2f}")
         result = runner.ROOT / "docs" / "results" / "euroc.json"
         result.parent.mkdir(parents=True, exist_ok=True)
-        result.write_text(json.dumps({"rows": rows}, indent=2) + "\n", encoding="utf-8")
+        others = json.loads(result.read_text(encoding="utf-8"))["rows"] if result.exists() else []
+        others = [r for r in others if r["sequence"] != target.name]  # each sequence keeps its own rows
+        result.write_text(json.dumps({"rows": others + rows}, indent=2) + "\n", encoding="utf-8")
         print(f"wrote {result}")
     return 0
 

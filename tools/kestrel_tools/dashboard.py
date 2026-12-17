@@ -2,8 +2,8 @@
 
     python -m kestrel_tools.dashboard --seeds 20 --out site
 
-Writes site/index.html, app.js, style.css and data.js. Open index.html directly or
-serve the folder; it needs no server-side code and no network access.
+Serve site/ over HTTP to use the station or open site/monte-carlo.html directly
+to review results offline. No server-side application is required.
 """
 
 from __future__ import annotations
@@ -14,7 +14,10 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -77,22 +80,22 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
             "seed": run.seed, "passed": all(c.passed for c in checks), "outcome": m["outcome"],
             "rmse_h": m["rmse_h"], "max_err": m["max_err"], "landing_error": m["landing_error"],
             "rth_time": m["rth_time"], "min_battery": m["min_battery"],
+            "max_err_denied": m["max_err_denied"], "max_range": m["max_range"],
+            "rth_after_link_loss": m["rth_after_link_loss"], "end_time": m["end_time"],
             "failed": [str(c) for c in checks if not c.passed],
         })
         for c in checks:
-            row = check_rows.setdefault(c.rule, {"label": c.label, "limit": c.limit, "passed": 0, "actuals": []})
-            row["passed"] += c.passed
-            row["actuals"].append(c.actual)
+            check_rows.setdefault(c.rule, []).append(c)
 
     ensemble = metrics.ensemble_nees(runs)
-    ensemble_checks = rules.evaluate_ensemble(runs)
+    ensemble_checks = rules.evaluate_ensemble(runs, ensemble)
     checks = []
-    for rule, row in check_rows.items():
-        numeric = [a for a in row["actuals"] if isinstance(a, (int, float)) and not isinstance(a, bool)]
-        kind = rules.RULES[rule][2]
-        worst = (min(numeric) if kind in ("min", "positive") else max(numeric)) if numeric else row["actuals"][0]
-        checks.append({"label": row["label"], "limit": row["limit"], "passed": row["passed"],
-                       "total": len(runs), "worst": worst})
+    for results in check_rows.values():
+        # The least margin can belong to a missing value or a failed text check.
+        # Show that seed's own limit too, e.g. for a changing uncertainty bound.
+        worst = min(results, key=lambda c: (c.passed, c.margin))
+        checks.append({"label": worst.label, "limit": worst.limit, "passed": sum(bool(c.passed) for c in results),
+                       "total": len(runs), "worst": worst.actual})
     for c in ensemble_checks:
         checks.append({"label": c.label, "limit": c.limit, "passed": int(c.passed), "total": 1, "worst": c.actual})
 
@@ -109,6 +112,7 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
         "ensemble_passed": all(c.passed for c in ensemble_checks) if ensemble_checks else None,
         "checks": checks,
         "per_seed": per_seed,
+        "home": [float(v) for v in config.get("home", "0 0").split()],
         "fence_radius": float(runs[0].summary["fence_radius"]),
         "waypoints": runs[0].summary["waypoints"],
         "no_fly_zones": runs[0].summary.get("no_fly_zones", []),
@@ -130,30 +134,32 @@ def _commit() -> str:
     if sha := os.environ.get("GITHUB_SHA"):
         return sha[:7]
     try:
-        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=runner.ROOT, capture_output=True, text=True, check=False)
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=runner.ROOT, capture_output=True, text=True, check=False, timeout=120)
         return out.stdout.strip() or "local"
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return "local"
 
 
-def _overview(scenarios: list[dict], by_name: dict[str, list[runner.Run]]) -> dict:
-    def worst(name: str, key: str, fn=max):
-        values = [metrics.compute(r)[key] for r in by_name.get(name, [])]
-        values = [v for v in values if v is not None]
-        return fn(values) if values else None
+def _overview(scenarios: list[dict]) -> dict:
+    by_name = {s["name"]: s for s in scenarios}
 
-    denied = runner.windows(by_name["gps_denied_survey"][0].config, "gps_outages") if "gps_denied_survey" in by_name else []
-    geofence = by_name.get("geofence", [])
+    def worst(name: str, key: str):
+        values = [r[key] for r in by_name.get(name, {}).get("per_seed", [])]
+        return max((v for v in values if v is not None), default=None)
+
+    denied = by_name.get("gps_denied_survey", {}).get("windows", {}).get("gps", [])
+    geofence = by_name.get("geofence")
+    means = [s["ensemble"]["mean"] for s in scenarios if s["ensemble_passed"] is not None]
     return {
         "runs_passed": sum(s["passed"] for s in scenarios),
         "runs_total": sum(s["total"] for s in scenarios),
         "ensemble_checked": sum(s["ensemble_passed"] is not None for s in scenarios),
         "ensemble_passed": sum(s["ensemble_passed"] is True for s in scenarios),
-        "anees_mean": float(np.mean([s["ensemble"]["mean"] for s in scenarios if s["ensemble_passed"] is not None])),
+        "anees_mean": float(np.mean(means)) if means else None,
         "worst_denied_error": worst("gps_denied_survey", "max_err_denied"),
         "denied_seconds": sum(b - a for a, b in denied),
         "worst_link_reaction": worst("link_loss", "rth_after_link_loss"),
-        "fence_margin": (geofence[0].summary["fence_radius"] - worst("geofence", "max_range")) if geofence else None,
+        "fence_margin": (geofence["fence_radius"] - worst("geofence", "max_range")) if geofence else None,
     }
 
 
@@ -161,17 +167,18 @@ def _filter_comparison(out_root: Path, seeds: int) -> dict:
     """ESKF vs iterated ESKF vs UKF on the two hardest navigation scenarios, plus filter cost."""
     rows = []
     for scenario in ("gps_denied_survey", "gps_vo_loss"):
-        for kind in ("eskf", "ieskf", "ukf"):
-            runs = [runner.run(scenario, s, out_root / "filters" / kind, overrides=(f"filter={kind}",)) for s in range(1, seeds + 1)]
+        for kind in ("eskf", "ieskf", "ukf", "iekf"):
+            runs = runner.run_many([scenario], range(1, seeds + 1), out_root / "filters" / kind,
+                                   overrides=(f"filter={kind}",))
             ms = [metrics.compute(r) for r in runs]
             ens = metrics.ensemble_nees(runs)
             rows.append({"scenario": scenario, "filter": kind, "inside": ens["inside"], "anees": ens["mean"],
                          "rmse": float(np.mean([m["rmse_h"] for m in ms])), "worst": float(max(m["max_err"] for m in ms))})
     bench = []
     try:
-        out = subprocess.run([str(runner.find_sim("kestrel_bench")), "--json"], capture_output=True, text=True, check=False)
+        out = subprocess.run([str(runner.find_sim("kestrel_bench")), "--json"], capture_output=True, text=True, check=False, timeout=120)
         bench = json.loads(out.stdout) if out.stdout.strip() else []
-    except (OSError, ValueError, FileNotFoundError):
+    except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
     return {"seeds": seeds, "rows": rows, "bench": bench}
 
@@ -188,7 +195,6 @@ def _sweep(out_root: Path, seeds: int) -> dict:
                        overrides=(f"gps_outages=40-{40 + length}", f"vo_bias_sigma={bias}"))
         return job, metrics.compute(r)["max_err_denied"]
 
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
         results = list(pool.map(one, jobs))
     cells = {}
@@ -201,7 +207,8 @@ def _sweep(out_root: Path, seeds: int) -> dict:
 def _swarm(out_root: Path, seeds: int) -> list[dict]:
     out = []
     for name in runner.swarm_names():
-        runs = [runner.run_swarm(name, s, out_root / "swarm") for s in range(1, seeds + 1)]
+        with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+            runs = list(pool.map(lambda seed: runner.run_swarm(name, seed, out_root / "swarm"), range(1, seeds + 1)))
         ms = [metrics.swarm_metrics(r) for r in runs]
         first = runs[0]
         out.append({
@@ -224,21 +231,23 @@ def _swarm(out_root: Path, seeds: int) -> list[dict]:
     return out
 
 
-def build(runs: list[runner.Run], seeds: int, traces: int, seconds: float) -> dict:
-    by_name: dict[str, list[runner.Run]] = {}
-    for run in runs:
-        by_name.setdefault(run.scenario, []).append(run)
-    scenarios = [_scenario(name, sorted(rs, key=lambda r: r.seed), traces) for name, rs in by_name.items()]
+def build(runs: Iterable[runner.Run], seeds: int, traces: int, seconds: float) -> dict:
+    """Reduce one scenario at a time so only its seeds need raw telemetry in memory."""
+    if isinstance(runs, list):  # also accept unordered runs supplied by callers
+        runs = sorted(runs, key=lambda r: r.scenario)
+    scenarios = [_scenario(name, sorted(group, key=lambda r: r.seed), traces)
+                 for name, group in groupby(runs, key=lambda r: r.scenario)]
+    per_seed = [r for s in scenarios for r in s["per_seed"]]
     return {
         "meta": {
             "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "commit": _commit(),
             "seeds": seeds,
-            "runs": len(runs),
+            "runs": len(per_seed),
             "wall_seconds": round(seconds, 1),
-            "simulated_minutes": round(sum(float(r.summary["end_time"]) for r in runs) / 60.0),
+            "simulated_minutes": round(sum(r["end_time"] for r in per_seed) / 60.0),
         },
-        "overview": _overview(scenarios, by_name),
+        "overview": _overview(scenarios),
         "scenarios": scenarios,
     }
 
@@ -277,7 +286,10 @@ def write_live(out: Path) -> bool:
     Returns whether the module was found."""
     live = out / "live"
     live.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True)
+    for asset in WEB_DIR.iterdir():
+        if asset.is_file():
+            shutil.copy(asset, out / asset.name)
+    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.gray"))
     presets = {}
     for name in LIVE_PRESETS:
         text = SANDBOX if name == "sandbox" else (runner.SCENARIO_DIR / f"{name}.cfg").read_text(encoding="utf-8")
@@ -312,15 +324,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     start = time.time()
-    runs = runner.run_many(runner.scenario_names(), range(1, args.seeds + 1), args.runs)
+    runs = (r for name in runner.scenario_names()
+            for r in runner.run_many([name], range(1, args.seeds + 1), args.runs))
     data = build(runs, args.seeds, args.traces, time.time() - start)
     data.update(extras(args.runs, args.seeds))
     data["meta"]["wall_seconds"] = round(time.time() - start, 1)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    for asset in WEB_DIR.iterdir():
-        if asset.is_file():
-            shutil.copy(asset, args.out / asset.name)
     write_live(args.out)
     (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
 

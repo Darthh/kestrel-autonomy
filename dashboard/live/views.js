@@ -1,7 +1,7 @@
 import { callsign, clock, colors } from "./geography.mjs";
 import { missions, weather, sites, estimate, validate, elevations } from "./missions.mjs";
 import { activity, summary } from "./recorder.mjs";
-import { models as names, proxy } from "./airframes.mjs";
+import { electric, models as names, proxy, specs } from "./airframes.mjs";
 export const esc = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export const btn = (id, text, primary = false) =>
@@ -95,13 +95,13 @@ export function form(p, models) {
       .slice(1)
       .map((id, i) => choose("member" + (i + 1), callsign(i + 1), profiles, id))
       .join("") +
-    '<p class="muted">Unarmed visual model · ' +
+    '<p class="muted">Visual model · ' +
     (p.preset ? "Illustrative survey preset" : "Generic simulation physics") +
     "</p>" +
     '<div class="triple">' +
     inp("count", "Aircraft", 1, locked ? 1 : 6) +
     inp("seed", "Seed", 0, 999999) +
-    inp("alt", "Altitude m", 15, 500) +
+    inp("alt", "Altitude m", 15, 6000) +
     "</div>" +
     '<div class="row">' +
     btn("area", "Draw area") +
@@ -114,7 +114,7 @@ export function form(p, models) {
     "</div></div>" +
     '<div id="preview"></div>' +
     '<div class="pair">' +
-    inp("spacing", "Spacing m", 20, 1500) +
+    inp("spacing", "Spacing m", 20, 10000) +
     choose(
       "weather",
       "Weather",
@@ -159,9 +159,9 @@ export function form(p, models) {
     "</div></form>"
   );
 }
-export function preview(p, model) {
+export function preview(p, model, site) {
   try {
-    validate(p);
+    validate(p, model, site);
     const e = estimate(p, model);
     return (
       '<div class="triple">' +
@@ -174,19 +174,39 @@ export function preview(p, model) {
     return '<p class="danger">' + esc(e.message) + "</p>";
   }
 }
+// Estimates use the simulated cruise speed in the selected survey preset.
+export function aircraftReference(model) {
+  const spec = model?.published;
+  if (!Number.isFinite(spec?.cruise_mach)) return "";
+  return (
+    '<div class="aircraft-reference"><div class="row"><strong>Mach ' +
+    spec.cruise_mach.toFixed(2) +
+    "</strong><span>Published cruise speed</span>" +
+    '<a href="' +
+    esc(spec.sources[0]) +
+    '" target="_blank" rel="noopener">Shield AI specifications ↗</a>' +
+    '<a href="' +
+    esc(spec.sources[1]) +
+    '" target="_blank" rel="noopener">Design overview ↗</a>' +
+    '</div><p class="muted">' +
+    esc(model.assumed) +
+    "</p></div>"
+  );
+}
 export function checklist(p, model, site) {
-  validate(p);
+  validate(p, model, site);
   const est = estimate(p, model),
     m = missions[p.id],
     brief = [];
   const [s, w, n, e] = p.area;
   const grid = p.grid ? elevations(p, site) : null;
   if (grid && Math.max(...grid.grid) > p.alt)
-    brief.push("Terrain exceeds the plan altitude in the sampled region. This can produce an early touchdown.");
+    brief.push("Terrain rises above the planned altitude. Surface contact during flight ends the run as a crash.");
   if (est.lanes > 1 && p.spacing > est.swath)
     brief.push("Lane spacing exceeds the nominal camera footprint. Expect gaps.");
   if (p.loss) brief.push("KST-02 will stop reporting at " + clock(p.loss) + ".");
-  if (p.fleet.length) brief.push("Different airframes share one survey altitude and a common energy budget.");
+  if (p.count > 1 && Array.from({ length: p.count }, (_, i) => proxy[p.fleet[i] || p.profile]).some((a) => a !== "multirotor"))
+    brief.push("Each wing has a separate survey height. Pad 1 adds 20 m, pad 2 adds 40 m, and so on.");
   if (p.priority) brief.push("The priority box is scored separately and does not change the lane auction.");
   const goal =
     p.skill === "survey"
@@ -215,6 +235,10 @@ export function checklist(p, model, site) {
           : "Generic " +
             [...new Set((p.fleet.length ? p.fleet : [p.profile]).map((id) => proxy[id]))].join(" / "),
       ],
+      ...[...new Set(p.fleet.length ? p.fleet : [p.profile])].map((id) => {
+        const [cost, speed, height, range] = specs[id];
+        return [names[id] + " (reported)", speed + " max · " + height + " ceiling · " + range + " range · " + cost];
+      }),
       ["Survey bounds (north, east)", [s, w].join(", ") + " to " + [n, e].join(", ") + " m"],
       ...(est.lanes
         ? [
@@ -246,17 +270,17 @@ export function checklist(p, model, site) {
       ["Goal", goal + " and recover"],
     ]) +
     '<p class="muted">Duration is a distance and speed estimate. Weather changes simulated wind, visual coverage and rescue detection. All performance curves are illustrative.</p>' +
-    (p.preset && model?.published
+    (p.preset && model?.lines.length
       ? "<p>" +
         esc(model.summary) +
         " Assumptions include " +
         esc(model.assumed) +
         ". " +
-        model.published.sources
+        (model.published?.sources || [])
           .map((u, i) => '<a href="' + esc(u) + '" target="_blank" rel="noopener">Source ' + (i + 1) + "</a>")
           .join(" ") +
         "</p>"
-      : "") +
+      : aircraftReference(model)) +
     brief.map((t) => '<p class="amber">' + t + "</p>").join("") +
     '<div class="row">' +
     btn("launch", "Launch simulation", true) +
@@ -274,7 +298,7 @@ export function fleetRows(state, selected, wide = false) {
         '" class="fleet-row" aria-pressed="' +
         (selected === i) +
         '" style="--tone:' +
-        colors[i % colors.length] +
+        (a.outcome === "shot_down" ? "#ff3b30;--friend:#ff3b30" : colors[i % colors.length]) +
         '"><i></i><strong>' +
         callsign(i) +
         '</strong><span class="' +
@@ -344,7 +368,7 @@ export function instruments(state, selected, rec, imperial, engineering) {
       ["Navigation", sensors],
       ["Track / range", a.lost ? "—" : course + " / " + units(Math.hypot(n, e))],
       [
-        rec.plan.preset && a.model === "vbat" ? "Fuel / est. left" : "Energy / est. left",
+        electric.has(a.model) ? "Energy / est. left" : "Fuel / est. left",
         battery + " / " + eta,
       ],
       ...(engineering && !a.lost
@@ -475,6 +499,35 @@ function branches(a, frames, id, skill) {
     "<small>Branch history uses the sampled active path. Short transitions can fall between frames.</small>"
   );
 }
+// The engine's own tree: every node with the status it had at the snapshot.
+function engineTree(snapshot) {
+  const word = { running: "Active", success: "Succeeded", failure: "Failed", idle: "Not ticked" };
+  const glyph = { fallback: "?", sequence: "→", condition: "◇", action: "▸" };
+  const rows = [];
+  (function walk(n, depth) {
+    rows.push(
+      '<div class="branch ' +
+        (n.status === "running" ? "active" : n.status === "idle" ? "muted" : "") +
+        '" style="margin-left:' +
+        depth * 16 +
+        'px"><span aria-hidden="true">' +
+        (glyph[n.kind] || "·") +
+        "</span> " +
+        esc(n.name) +
+        " · " +
+        (word[n.status] || n.status) +
+        "</div>"
+    );
+    (n.children || []).forEach((c) => walk(c, depth + 1));
+  })(snapshot.tree, 0);
+  return (
+    "<h3>Behavior tree at " +
+    clock(snapshot.t) +
+    "</h3>" +
+    rows.join("") +
+    "<small>Node statuses read from the engine whenever the active path changed: ? fallback (first branch that does not fail), → sequence, ◇ condition, ▸ action.</small>"
+  );
+}
 export function inspect(rec, k, id, tree = false) {
   const f = rec.frames[k],
     a = f.reports[id],
@@ -498,7 +551,9 @@ export function inspect(rec, k, id, tree = false) {
     " last report</small></div>" +
     (a.lost ? '<p class="danger">Disconnected. The following values are from recorded reports.</p>' : "") +
     (tree
-      ? branches(a, frames, id, rec.plan.skill) +
+      ? ((snapshot) => (snapshot ? engineTree(snapshot) : branches(a, frames, id, rec.plan.skill)))(
+          rec.treeAt?.(id, a.lost && a.seen !== null ? rec.at(a.seen) : k)
+        ) +
         stats([
           ["GPS", a.gps_used ? "Used" : "Unavailable"],
           ["Visual odometry", a.vo ? "Active" : "Offline"],

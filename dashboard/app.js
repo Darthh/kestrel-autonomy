@@ -3,8 +3,12 @@
 // as plain SVG. No dependencies, so it works from file:// and on GitHub Pages.
 (function () {
   const D = window.KESTREL;
-  if (!D) {
-    document.querySelector("main").textContent = "data.js is missing. Build it with: python -m kestrel_tools.dashboard";
+  document.body.removeAttribute("data-loading");
+  if (!D?.scenarios?.length) {
+    document.querySelector("#meta").textContent = "Batch unavailable";
+    document.querySelector("main").textContent = "No batch results in this build. Run python -m kestrel_tools.dashboard to generate the Monte Carlo dataset.";
+    document.querySelector("#download-csv").hidden = true;
+    document.querySelector(".foot").hidden = true;
     return;
   }
 
@@ -258,8 +262,9 @@
     const m = { l: 56, r: 16, t: 14, b: 34 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const zones = sc.no_fly_zones || [];
-    const E = tr.te.concat(tr.ee, sc.waypoints.map((w) => w[1]), [0], zones.flatMap((z) => [z[1] - z[2], z[1] + z[2]]));
-    const N = tr.tn.concat(tr.en, sc.waypoints.map((w) => w[0]), [0], zones.flatMap((z) => [z[0] - z[2], z[0] + z[2]]));
+    const [homeN, homeE] = sc.home || [0, 0];
+    const E = tr.te.concat(tr.ee, sc.waypoints.map((w) => w[1]), [homeE], zones.flatMap((z) => [z[1] - z[2], z[1] + z[2]]));
+    const N = tr.tn.concat(tr.en, sc.waypoints.map((w) => w[0]), [homeN], zones.flatMap((z) => [z[0] - z[2], z[0] + z[2]]));
     let e0 = Math.min(...E), e1 = Math.max(...E), n0 = Math.min(...N), n1 = Math.max(...N);
     const pad = Math.max(20, 0.06 * Math.max(e1 - e0, n1 - n0));
     e0 -= pad; e1 += pad; n0 -= pad; n1 += pad;
@@ -284,15 +289,16 @@
 
     const plot = s("g", { "clip-path": clipTo(svg, m.l, m.t, pw, ph) }, svg);
     const fenceR = sc.fence_radius * k;
-    s("circle", { cx: X(0), cy: Y(0), r: fenceR, fill: "none", stroke: "var(--ink-2)", "stroke-width": 1 }, plot);
-    const fx = X(0) + fenceR * Math.SQRT1_2, fy = Y(0) - fenceR * Math.SQRT1_2;
+    s("circle", { cx: X(homeE), cy: Y(homeN), r: fenceR, fill: "none", stroke: "var(--ink-2)", "stroke-width": 1 }, plot);
+    const fx = X(homeE) + fenceR * Math.SQRT1_2, fy = Y(homeN) - fenceR * Math.SQRT1_2;
     if (fx > m.l && fx < W - m.r - 50 && fy > m.t + 10 && fy < H - m.b) label(plot, fx + 6, fy, "geofence " + fmt(sc.fence_radius, 0) + " m");
 
-    for (const [zn, ze, zr, popAt] of zones) {
+    for (const [zn, ze, zr, popAt, until] of zones) {
+      const timing = until != null ? " " + fmt(popAt, 0) + "–" + fmt(until, 0) + " s" : popAt > 0 ? " from " + fmt(popAt, 0) + " s" : "";
       s("circle", { cx: X(ze), cy: Y(zn), r: zr * k, fill: "var(--s3)", "fill-opacity": 0.14, stroke: "var(--s3)", "stroke-width": 1.5 }, plot);
-      label(plot, X(ze), Y(zn) + 4, popAt > 0 ? "no-fly from " + fmt(popAt, 0) + " s" : "no-fly", { "text-anchor": "middle", class: "ink" });
+      label(plot, X(ze), Y(zn) + 4, "no-fly" + timing, { "text-anchor": "middle", class: "ink" });
     }
-    const route = [[0, 0]].concat(sc.waypoints, [[0, 0]]);
+    const route = [[homeN, homeE], ...sc.waypoints, [homeN, homeE]];
     s("path", { d: route.map((p, i) => (i ? "L" : "M") + X(p[1]).toFixed(1) + "," + Y(p[0]).toFixed(1)).join(""), fill: "none", stroke: "var(--axis)", "stroke-width": 1 }, plot);
     for (const w of sc.waypoints) s("circle", { cx: X(w[1]), cy: Y(w[0]), r: 2.5, fill: "var(--axis)" }, plot);
 
@@ -313,8 +319,8 @@
       hoverable(c, "Track confirmed at " + fmt(kt, 1) + " s", [{ value: fmt(3 * ksig, 1) + " m", label: "3-sigma geolocation", color: "var(--s2)" }]);
     }
 
-    s("rect", { x: X(0) - 5, y: Y(0) - 5, width: 10, height: 10, rx: 2, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }, plot);
-    label(plot, X(0) + 10, Y(0) + 16, "home", { class: "ink" });
+    s("rect", { x: X(homeE) - 5, y: Y(homeN) - 5, width: 10, height: 10, rx: 2, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }, plot);
+    label(plot, X(homeE) + 10, Y(homeN) + 16, "home", { class: "ink" });
     const decision = tr.events.find((e) => e.kind === "rth" || e.kind === "emergency");
     if (decision) {
       const i = nearest(tr.t, decision.t);
@@ -424,7 +430,7 @@
       { label: "Average NEES across seeds", value: fmt(o.anees_mean, 2), note: "A consistent filter scores 3.00 · in bounds for " + o.ensemble_passed + " of " + o.ensemble_checked + " checked scenarios" },
       { label: "Worst drift without GPS", value: fmt(o.worst_denied_error) + " m", note: fmt(o.denied_seconds, 0) + " s of jamming, worst of " + D.meta.seeds + " seeds" },
       { label: "Lost-link decision time", value: fmt(o.worst_link_reaction) + " s", note: "From link loss to the return-home decision, worst seed" },
-      { label: "Closest approach to the geofence", value: fmt(o.fence_margin) + " m", note: "Left inside the boundary, worst seed" },
+      { label: "Geofence margin", value: fmt(o.fence_margin) + " m", note: "Closest approach to the boundary across all seeds" },
     ];
     for (const it of items) {
       const tile = h("div", "tile" + (it.hero ? " hero" : ""));
@@ -449,7 +455,6 @@
       const name = h("td");
       const button = h("button", "row-button", sc.name);
       button.type = "button";
-      button.addEventListener("click", () => select(sc.name));
       name.append(button, h("span", "desc", sc.description));
       const expected = h("td");
       expected.append(h("code", null, sc.expected));
@@ -460,7 +465,12 @@
       else nees.append(statusChip(sc.ensemble_passed, pct(sc.ensemble.inside)));
       const landing = h("td", "num", fmt(Math.max(...sc.per_seed.map((p) => p.landing_error)), 1) + " m");
       tr.append(name, expected, runs, nees, landing);
-      tr.addEventListener("click", (e) => { if (e.target !== button) select(sc.name); });
+      tr.addEventListener("click", () => {
+        showView("explorer");
+        select(sc.name);
+        $("#pick-scenario").focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      });
       body.append(tr);
     }
     if (!body.children.length) {
@@ -477,7 +487,7 @@
     clear(body);
     for (const c of sc.checks) {
       const row = h("tr");
-      const worst = typeof c.worst === "number" ? fmt(c.worst, c.worst < 10 ? 2 : 1) : String(c.worst);
+      const worst = c.worst == null ? "Missing" : typeof c.worst === "number" ? fmt(c.worst, c.worst < 10 ? 2 : 1) : String(c.worst);
       const passing = h("td", "num");
       passing.append(statusChip(c.passed === c.total, c.total === 1 ? (c.passed ? "pass" : "fail") : c.passed + "/" + c.total));
       row.append(h("td", null, c.label), h("td", "num", worst), h("td", "num", c.limit), passing);
@@ -515,7 +525,7 @@
     $("#pick-scenario").value = sc.name;
     const cmpPick = $("#pick-compare");
     clear(cmpPick);
-    cmpPick.append(Object.assign(h("option", null, "Nothing"), { value: "" }));
+    cmpPick.append(Object.assign(h("option", null, "None"), { value: "" }));
     for (const seed of seeds) if (seed !== state.seed) cmpPick.append(Object.assign(h("option", null, "Seed " + seed), { value: seed }));
     if (!sc.traces[state.compare] || state.compare === state.seed) state.compare = "";
     cmpPick.value = state.compare;
@@ -616,9 +626,9 @@
     eventsTable(tr);
   }
 
-  // ---------- state, controls, theme ----------
+  // ---------- state and run selection ----------
   const state = { scenario: D.scenarios[0].name, seed: null, compare: "" };
-  const fromHash = decodeURIComponent(location.hash.slice(1)).split("/");
+  const fromHash = location.hash.slice(1).split("/");
   if (D.scenarios.some((x) => x.name === fromHash[0])) {
     state.scenario = fromHash[0];
     state.seed = fromHash[1] || null;
@@ -795,7 +805,7 @@
     const card = $("#real-table").closest("article");
     if (!rd) { card.hidden = true; return; }
     const r0 = rd.rows[0];
-    $("#real-sub").textContent = "Real ADIS16448 IMU data from " + r0.sequence + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
+    $("#real-sub").textContent = "Real ADIS16448 IMU data from " + [...new Set(rd.rows.map((r) => r.sequence))].join(" and ") + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
       r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate. Rows marked stereo VO replace the synthetic velocity with visual odometry computed from the sequence's own stereo cameras.";
     const MODE = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
     tableRows("#real-table", rd.rows.map((r) => [
@@ -806,7 +816,12 @@
   function renderAll() {
     scenarioTable();
     renderExplorer();
-    history.replaceState(null, "", "#" + state.scenario + "/" + state.seed);
+    syncRun();
+  }
+  function syncRun() {
+    const run = state.scenario + "/" + state.seed;
+    if (frameElement) frameElement.dispatchEvent(new CustomEvent("run-selected", { detail: run }));
+    else history.replaceState(null, "", "#" + run);
   }
 
   const scenarioPick = $("#pick-scenario");
@@ -821,29 +836,49 @@
   $("#failing-only").addEventListener("change", scenarioTable);
   $("#download-csv").addEventListener("click", downloadCsv);
 
-  const themeButton = $("#theme");
-  const root = document.documentElement;
-  try { const saved = localStorage.getItem("kestrel-theme"); if (saved) root.dataset.theme = saved; } catch (_) { /* storage blocked */ }
-  const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
-  const syncTheme = () => { themeButton.textContent = isDark() ? "Light theme" : "Dark theme"; };
-  themeButton.addEventListener("click", () => {
-    root.dataset.theme = isDark() ? "light" : "dark";
-    try { localStorage.setItem("kestrel-theme", root.dataset.theme); } catch (_) { /* storage blocked */ }
-    syncTheme();
+  function pauseReview() {
+    cancelAnimationFrame(playTimer);
+    $("#play").textContent = "Play";
+  }
+  function showView(id) {
+    pauseReview();
+    for (const button of document.querySelectorAll("nav button[aria-controls]")) {
+      const panel = document.getElementById(button.getAttribute("aria-controls"));
+      panel.hidden = panel.id !== id;
+      button.setAttribute("aria-pressed", String(!panel.hidden));
+    }
+    // Charts measure their own containers, so draw them only when the panel has a width.
+    if (id === "studies") { swarmStudy(); sweepStudy(); }
+    if (id === "explorer") renderExplorer();
+  }
+  for (const button of document.querySelectorAll("nav button[aria-controls]")) {
+    button.addEventListener("click", () => showView(button.getAttribute("aria-controls")));
+  }
+  frameElement?.addEventListener("pause-review", pauseReview);
+  frameElement?.addEventListener("open-run", ({ detail }) => {
+    const [name, seed] = detail.split("/");
+    if (D.scenarios.some((x) => x.name === name) && (name !== state.scenario || seed !== state.seed)) {
+      showView("explorer");
+      select(name, seed);
+      window.scrollTo(0, 0);
+    } else {
+      syncRun();
+    }
   });
-  syncTheme();
 
   let resizeTimer = 0;
   addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { renderExplorer(); swarmStudy(); sweepStudy(); }, 150);
+    resizeTimer = setTimeout(() => {
+      if (!innerWidth) return;
+      if (!$("#explorer").hidden) renderExplorer();
+      if (!$("#studies").hidden) { swarmStudy(); sweepStudy(); }
+    }, 150);
   });
 
   tiles();
   renderAll();
-  swarmStudy();
   filterStudy();
-  sweepStudy();
   swarmsStudy();
   contingencyStudy();
   realDataStudy();

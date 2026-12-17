@@ -12,12 +12,27 @@ The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the 
 
 ![Mission Bay shoreline survey with three V-BATs](assets/live-ground-station.png)
 
+## Read the operator display
+
+The **Command** view (the default) draws the picture an operator's C2 software would.
+
+- **Tracks.** Each aircraft is a friendly air track in MIL-STD-2525 style: a dome frame with an airframe glyph and a speed leader showing where it will be in 30 s. A data block gives altitude (`A040`), ground speed (`G18`) and, for the selected aircraft, heading, 2σ position uncertainty and a 10 m MGRS reference. History dots mark the last three minutes. A dashed amber frame means no telemetry; red means lost.
+- **Geometry.** Range rings and a compass rose surround HOME. A line from HOME to the selected aircraft is labelled with bearing and range. The selected aircraft also shows its camera footprint on the ground (the synthetic nadir camera's frame, with its centre marked) and a dotted line to the point its guidance is flying to.
+- **Grid and cursor.** The MGRS grid follows UTM, drawn from a local fit that is good to well under a metre across a field map. Move the cursor to read MGRS, latitude and longitude, ground elevation, and range and bearing from HOME.
+- **Status strip.** Across the top of the map for the selected aircraft: flight mode (`MISSION`, `RTL`, `LAND · EMERG`, `NO TLM`), navigation source and 2σ, link bars against the radio range, fuel or battery with minutes left, wind (direction it blows from), remaining lanes and distance to the next waypoint, and mission elapsed time.
+- **Master warning and caution.** In the header, red for critical alerts and amber for warnings. They flash until you select them, which acknowledges every alert of that level. Advisories are cyan in the log.
+- **Instruments and camera.** The detail panel's primary flight display draws attitude from the engine's quaternion, with ground-speed and height tapes and a heading tape. **Camera** shows the synthetic feed with a full-motion-video overlay: sensor and frame-centre MGRS, height, slant range, field of view, UTC and a reticle.
+- **Dark streets.** **Layers → Dark streets** inverts OpenStreetMap to grey, the dark basemap of C2 displays. `?basemap=dark` in the address opens with it.
+
+![The Command view on the dark-streets basemap: tracks with data blocks, range rings, MGRS grid, status strip, master annunciators and the primary flight display](assets/live-ground-station-dark.png)
+
 ## Follow a handoff
 
 1. Choose **Menu → Guided demo → Start guided simulation**. **Wildfire Watch** opens 50 seconds into a three-aircraft survey at Lake Cuyamaca. Use **Restart** to see the launch. Keep the default seed and settings for this walkthrough.
-2. At 55 seconds KST-02 stops reporting. Select the alert. Check the timestamp of its last report, then select a remaining aircraft and open **Behavior tree** to inspect its current activity. **Operator** shows estimates. The truth view is for evaluating simulation errors.
+2. At 55 seconds KST-02 stops reporting. Select the alert. Check the timestamp of its last report, then select a remaining aircraft and open **Behavior tree** to inspect its current activity. The tree is the engine's own, with every node's status as of the last change of path: which conditions failed (so no emergency or return was needed), which actions succeeded and which one is running. **Operator** shows estimates. The truth view is for evaluating simulation errors.
 3. Open **Fleet** and watch two unfinished lanes change hands. Bookmark the handoff with **B**. Use **Run to end** to finish the exercise.
 4. Open **Debrief**. The two remaining aircraft complete all seven lanes, yet some ground stays unobserved. Lane completion counts finished assignments. Coverage counts sample points in the estimated camera footprint on a 32 × 24 grid. Turn on **Coverage** to find the gaps.
+   If you made instructor changes (a failure, a jammer, an outage), **Fly it without them** reruns the same plan and seed without them in a background worker and reports the difference in survey time.
 5. Choose **View report → Print or save PDF** for an instructor summary. The report follows the current playback time.
 
 ## Build a different exercise
@@ -32,17 +47,99 @@ The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the 
 
 ## Inspect the aircraft
 
-**Menu → Aircraft hangar** opens the model gallery. Select a thumbnail, drag or use the arrow keys to orbit, and choose **Use in plan**. **Download GLB** saves the selected model.
+The **Drone type** buttons beside **Side** filter the aircraft dropdown and the gallery together. Choose **All** to see everything. Every model starts in a group. **Single-use drones** holds the one-way and loitering designs, such as the Shahed-136, Lancet and FP-1. **Reusable drones** holds aircraft that land and fly again. Every aircraft in both groups can fly in a plan. To reorganize the collection, select an aircraft and change **Group** below the preview. Group choices stay in this browser and have no effect on a plan or on the aircraft’s behavior.
 
-![Nine aircraft in the hangar with Bolt selected](assets/aircraft-hangar.png)
+Open **Menu → Aircraft hangar** and select one of 42 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top** or **Side**, then drag or use the arrow keys to orbit. Beside the aircraft name, the hangar lists its average cost, maximum speed, maximum height (service ceiling) and maximum range from public reports; a "~" marks an estimate where sources disagree or publish no figure. Every aircraft offers **Use in plan**, and the preflight review repeats the reported figures. In the simulator a single-use drone flies the same unarmed survey as any other aircraft and returns to base; no warhead or strike is modelled.
 
-The nine unarmed models are visual approximations in normalized display units. V-BAT uses the tail-sitter simulation. Ghost-X and Bolt use generic rotor dynamics. MQ-9 Reaper, MQ-1B Predator, RQ-4B Global Hawk and RQ-7B Shadow use a generic VTOL wing approximation. MQ-8B and MQ-8C Fire Scout use a generic rotor approximation. A display model does not establish real performance, aerodynamic fidelity or endurance.
+**Sort by** orders the gallery and aircraft dropdown together. The hangar opens with **Name** sorted A–Z. Choose **Country** to group aircraft alphabetically by country, **Creation date** for newest debuts first, or **Avg cost**, **Max speed**, **Max range** or **Max height** for highest values first. Use the arrow to reverse the order. Sorting keeps your selection and **Drone type** filter.
 
-The [editable Blender scene](../design/Kestrel-Fleet.blend) contains the whole fleet. To regenerate that file and all [nine web models](../dashboard/live/assets/aircraft/) from the [generator](../tools/aircraft_models.py), run the following from the repository root. Back up hand edits first.
+Hover over or tap **Aircraft** or **Sort by** to open the list below the field. From the keyboard, press **Enter** to open, use the arrow keys or type the start of a name, then press **Enter** to select. **Escape** closes the list without changing the selection.
+
+The debut year refers to a first flight, public unveiling or release. When an exact year is unclear, a `~` marks the estimate. Select the aircraft to see the event used and follow the link below **Use in plan** for the source of the estimate.
+
+![Aircraft hangar sorted by debut year with the DJI Mavic 3 selected](assets/aircraft-hangar.png)
+
+[Open X-BAT in the hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) to inspect the graphite model. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference, and its plan flies the tail-sitter model at 250 m/s. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
+
+All 42 models are unarmed visual approximations in normalized display units. V-BAT and X-BAT use the tail-sitter simulation. Ghost-X, Bolt, both Fire Scout variants, the DJI Mavic 3, Autel EVO Max, Vampire and the FPV quadcopter use generic rotor dynamics. The other fixed-wing aircraft, from the MQ-9 Reaper to the Shahed-136, use a generic VTOL wing approximation.
+
+### Each aircraft flies its own survey
+
+Choosing an aircraft in the plan, or **Use in plan** in the hangar, replaces the survey with one sized to that aircraft. It flies at its cruise speed, from 15 m/s for a DJI Mavic 3 to 140 m/s for the jet Shahed-238 and 250 m/s for X-BAT. Its lanes are spaced for its camera footprint and its turn. Its fuel or battery drains over its reported endurance. A Mavic 3 surveys about 1.5 × 0.6 km near the base; an MQ-9 Reaper about 9 × 7 km; an X-47B four lanes across most of the 32 km field map. The preflight review lists each preset's cruise, turn radius, endurance and survey size. **Load survey preset** restores it after you redraw the area.
+
+Winged aircraft follow each lane as a line and turn between lanes at their bank limit: 35° for most, 45° to 65° for the RQ-4B and the jets. A jet turns about 2–3 km wide, so its lanes sit kilometres apart and its first lane may start with a loop to line up. Each winged aircraft flies high enough for its camera strip to span its lanes: jets at 3,000 to 4,400 m, an MQ-9 at 1,700 m. Plans can fly up to 6,000 m. A VTOL cruising above 500 m climbs in hover to 150 m, then climbs the rest on the wing at about 15% of its speed. Coming home, it circles down on the wing to 150 m before it slows to hover and lands. Mixed fleets, ship exercises and skills keep the exercise's area and generic physics. Cruise speeds, banks and endurance are illustrative estimates from public reports, not flight-test data.
+
+### Edit the models in Blender
+
+Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 42 models. Each aircraft has its own collection and a parent object named after its model ID. The individual files below include a camera, lighting and a studio floor. Press **F12** in any one of them to render the aircraft.
+
+![Blender studio renders of the ten Kestrel aircraft](assets/blender-fleet.jpg)
+
+| Hangar preview | Editable scene | Web model |
+| --- | --- | --- |
+| [Shield AI V-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat) | [V-BAT.blend](../design/V-BAT.blend) | [vbat.glb](../dashboard/live/assets/aircraft/vbat.glb) |
+| [Shield AI X-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) | [X-BAT.blend](../design/X-BAT.blend) | [xbat.glb](../dashboard/live/assets/aircraft/xbat.glb) |
+| [Ghost-X](https://darthh.github.io/kestrel-autonomy/live/?hangar=ghostx) | [Ghost-X.blend](../design/Ghost-X.blend) | [ghostx.glb](../dashboard/live/assets/aircraft/ghostx.glb) |
+| [Bolt](https://darthh.github.io/kestrel-autonomy/live/?hangar=bolt) | [Bolt.blend](../design/Bolt.blend) | [bolt.glb](../dashboard/live/assets/aircraft/bolt.glb) |
+| [MQ-8B Fire Scout](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq8b) | [MQ-8B.blend](../design/MQ-8B.blend) | [mq8b.glb](../dashboard/live/assets/aircraft/mq8b.glb) |
+| [MQ-8C Fire Scout](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq8c) | [MQ-8C.blend](../design/MQ-8C.blend) | [mq8c.glb](../dashboard/live/assets/aircraft/mq8c.glb) |
+| [MQ-9 Reaper](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq9) | [MQ-9.blend](../design/MQ-9.blend) | [mq9.glb](../dashboard/live/assets/aircraft/mq9.glb) |
+| [MQ-1B Predator](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq1b) | [MQ-1B.blend](../design/MQ-1B.blend) | [mq1b.glb](../dashboard/live/assets/aircraft/mq1b.glb) |
+| [RQ-4B Global Hawk](https://darthh.github.io/kestrel-autonomy/live/?hangar=rq4b) | [RQ-4B.blend](../design/RQ-4B.blend) | [rq4b.glb](../dashboard/live/assets/aircraft/rq4b.glb) |
+| [RQ-7B Shadow](https://darthh.github.io/kestrel-autonomy/live/?hangar=rq7b) | [RQ-7B.blend](../design/RQ-7B.blend) | [rq7b.glb](../dashboard/live/assets/aircraft/rq7b.glb) |
+
+#### Gallery models
+
+![Studio renders of the first eight gallery scenes](assets/blender-exhibits.jpg)
+
+| Hangar preview | Editable scene | Web model |
+| --- | --- | --- |
+| [Northrop Grumman X-47B](https://darthh.github.io/kestrel-autonomy/live/?hangar=x47b) | [X-47B.blend](../design/X-47B.blend) | [x47b.glb](../dashboard/live/assets/aircraft/x47b.glb) |
+| [Dassault nEUROn](https://darthh.github.io/kestrel-autonomy/live/?hangar=neuron) | [nEUROn.blend](../design/nEUROn.blend) | [neuron.glb](../dashboard/live/assets/aircraft/neuron.glb) |
+| [General Atomics Avenger](https://darthh.github.io/kestrel-autonomy/live/?hangar=avenger) | [Avenger.blend](../design/Avenger.blend) | [avenger.glb](../dashboard/live/assets/aircraft/avenger.glb) |
+| [LUCAS](https://darthh.github.io/kestrel-autonomy/live/?hangar=lucas) | [LUCAS.blend](../design/LUCAS.blend) | [lucas.glb](../dashboard/live/assets/aircraft/lucas.glb) |
+| [Shahed-238](https://darthh.github.io/kestrel-autonomy/live/?hangar=shahed238) | [Shahed-238.blend](../design/Shahed-238.blend) | [shahed238.glb](../dashboard/live/assets/aircraft/shahed238.glb) |
+| [Shahed-136](https://darthh.github.io/kestrel-autonomy/live/?hangar=shahed136) | [Shahed-136.blend](../design/Shahed-136.blend) | [shahed136.glb](../dashboard/live/assets/aircraft/shahed136.glb) |
+| [Bayraktar AKINCI](https://darthh.github.io/kestrel-autonomy/live/?hangar=akinci) | [Bayraktar-Akinci.blend](../design/Bayraktar-Akinci.blend) | [akinci.glb](../dashboard/live/assets/aircraft/akinci.glb) |
+| [TAI Aksungur](https://darthh.github.io/kestrel-autonomy/live/?hangar=aksungur) | [TAI-Aksungur.blend](../design/TAI-Aksungur.blend) | [aksungur.glb](../dashboard/live/assets/aircraft/aksungur.glb) |
+| [DJI Mavic 3](https://darthh.github.io/kestrel-autonomy/live/?hangar=mavic3) | [DJI-Mavic-3.blend](../design/DJI-Mavic-3.blend) | [mavic3.glb](../dashboard/live/assets/aircraft/mavic3.glb) |
+| [Autel EVO Max](https://darthh.github.io/kestrel-autonomy/live/?hangar=evomax) | [Autel-EVO-Max.blend](../design/Autel-EVO-Max.blend) | [evomax.glb](../dashboard/live/assets/aircraft/evomax.glb) |
+| [ZALA Lancet](https://darthh.github.io/kestrel-autonomy/live/?hangar=lancet) | [ZALA-Lancet.blend](../design/ZALA-Lancet.blend) | [lancet.glb](../dashboard/live/assets/aircraft/lancet.glb) |
+| [AeroVironment Switchblade 600](https://darthh.github.io/kestrel-autonomy/live/?hangar=switchblade600) | [Switchblade-600.blend](../design/Switchblade-600.blend) | [switchblade600.glb](../dashboard/live/assets/aircraft/switchblade600.glb) |
+| [Helsing HX-2](https://darthh.github.io/kestrel-autonomy/live/?hangar=hx2) | [Helsing-HX-2.blend](../design/Helsing-HX-2.blend) | [hx2.glb](../dashboard/live/assets/aircraft/hx2.glb) |
+| [WB Electronics Warmate](https://darthh.github.io/kestrel-autonomy/live/?hangar=warmate) | [Warmate.blend](../design/Warmate.blend) | [warmate.glb](../dashboard/live/assets/aircraft/warmate.glb) |
+| [Hornet](https://darthh.github.io/kestrel-autonomy/live/?hangar=hornet) | [Hornet.blend](../design/Hornet.blend) | [hornet.glb](../dashboard/live/assets/aircraft/hornet.glb) |
+| [IAI Harop](https://darthh.github.io/kestrel-autonomy/live/?hangar=harop) | [IAI-Harop.blend](../design/IAI-Harop.blend) | [harop.glb](../dashboard/live/assets/aircraft/harop.glb) |
+| [Fire Point FP-1](https://darthh.github.io/kestrel-autonomy/live/?hangar=fp1) | [FP-1.blend](../design/FP-1.blend) | [fp1.glb](../dashboard/live/assets/aircraft/fp1.glb) |
+| [Antonov AN-196 Liutyi](https://darthh.github.io/kestrel-autonomy/live/?hangar=liutyi) | [Liutyi.blend](../design/Liutyi.blend) | [liutyi.glb](../dashboard/live/assets/aircraft/liutyi.glb) |
+| [Gerbera](https://darthh.github.io/kestrel-autonomy/live/?hangar=gerbera) | [Gerbera.blend](../design/Gerbera.blend) | [gerbera.glb](../dashboard/live/assets/aircraft/gerbera.glb) |
+| [Molniya](https://darthh.github.io/kestrel-autonomy/live/?hangar=molniya) | [Molniya.blend](../design/Molniya.blend) | [molniya.glb](../dashboard/live/assets/aircraft/molniya.glb) |
+| [RAM II](https://darthh.github.io/kestrel-autonomy/live/?hangar=ram2x) | [RAM-2X.blend](../design/RAM-2X.blend) | [ram2x.glb](../dashboard/live/assets/aircraft/ram2x.glb) |
+| [FPV quadcopter](https://darthh.github.io/kestrel-autonomy/live/?hangar=fpv) | [FPV-Quad.blend](../design/FPV-Quad.blend) | [fpv.glb](../dashboard/live/assets/aircraft/fpv.glb) |
+| [Boeing MQ-28 Ghost Bat](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq28) | [MQ-28-Ghost-Bat.blend](../design/MQ-28-Ghost-Bat.blend) | [mq28.glb](../dashboard/live/assets/aircraft/mq28.glb) |
+| [SkyFall Vampire](https://darthh.github.io/kestrel-autonomy/live/?hangar=vampire) | [Vampire.blend](../design/Vampire.blend) | [vampire.glb](../dashboard/live/assets/aircraft/vampire.glb) |
+| [STC Orlan-10](https://darthh.github.io/kestrel-autonomy/live/?hangar=orlan10) | [Orlan-10.blend](../design/Orlan-10.blend) | [orlan10.glb](../dashboard/live/assets/aircraft/orlan10.glb) |
+| [DeViRo Leleka-100](https://darthh.github.io/kestrel-autonomy/live/?hangar=leleka) | [Leleka-100.blend](../design/Leleka-100.blend) | [leleka.glb](../dashboard/live/assets/aircraft/leleka.glb) |
+| [Ukrspecsystems Shark](https://darthh.github.io/kestrel-autonomy/live/?hangar=shark) | [Shark.blend](../design/Shark.blend) | [shark.glb](../dashboard/live/assets/aircraft/shark.glb) |
+| [Bayraktar TB2](https://darthh.github.io/kestrel-autonomy/live/?hangar=tb2) | [Bayraktar-TB2.blend](../design/Bayraktar-TB2.blend) | [tb2.glb](../dashboard/live/assets/aircraft/tb2.glb) |
+| [Qods Mohajer-6](https://darthh.github.io/kestrel-autonomy/live/?hangar=mohajer6) | [Mohajer-6.blend](../design/Mohajer-6.blend) | [mohajer6.glb](../dashboard/live/assets/aircraft/mohajer6.glb) |
+| [CH-95](https://darthh.github.io/kestrel-autonomy/live/?hangar=ch95) | [CH-95.blend](../design/CH-95.blend) | [ch95.glb](../dashboard/live/assets/aircraft/ch95.glb) |
+| [AVIC Wing Loong II](https://darthh.github.io/kestrel-autonomy/live/?hangar=wingloong2) | [Wing-Loong-II.blend](../design/Wing-Loong-II.blend) | [wingloong2.glb](../dashboard/live/assets/aircraft/wingloong2.glb) |
+| [Elbit Hermes 900](https://darthh.github.io/kestrel-autonomy/live/?hangar=hermes900) | [Hermes-900.blend](../design/Hermes-900.blend) | [hermes900.glb](../dashboard/live/assets/aircraft/hermes900.glb) |
+
+For more on the civilian camera drones, see [DJI’s Mavic 3 introduction](https://www.dji.com/newsroom/news/dji-mavic-3-release) and [Autel Robotics’ EVO Max 4T overview](https://www.autelrobotics.com/productdetail/evo-max-4t/). The gallery also draws on [Dassault’s flight history](https://www.dassault-aviation.com/en/group/news/ten-years-of-neuron-flights/), [Baykar’s account of earthquake relief](https://www.baykartech.com/en/press/bayraktar-uavs-provide-uninterrupted-support-for-earthquake-relief-in-turkiye/) and [Anadolu’s account of wildfire monitoring in Türkiye](https://www.aa.com.tr/en/turkiye/turkiyes-unmanned-aerial-vehicles-active-in-dousing-over-2-000-wildfires-in-2023/3248417).
+
+#### Regenerate the artwork
+
+The [fleet](../tools/fleet_models.py), [X-BAT](../tools/xbat_model.py), [gallery wings](../tools/exhibit_wings.py), [gallery aircraft](../tools/exhibit_aircraft.py), [camera drones](../tools/exhibit_cameras.py), [loitering drones](../tools/exhibit_loiter.py), [strike drones](../tools/exhibit_strike.py), [frontline drones](../tools/exhibit_frontline.py) and [long-endurance drones](../tools/exhibit_male.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 42 standalone scenes, the combined fleet and the web models. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py
 ```
+
+Append `-- --only vbat` to regenerate just the V-BAT scene and its GLB. Substitute any model ID from the GLB filenames above. The original `-- --xbat-only` option still works. Append `-- --exhibits` to regenerate the 32 gallery scenes and their GLBs. Append `-- --assemble` to rebuild the combined fleet from existing Blender scenes, including edits to each aircraft collection.
+
+The offline hangar includes the [flag-icons](https://github.com/lipis/flag-icons) SVGs for the United States, France, Iran, Türkiye and China under their [MIT license](../dashboard/live/assets/vendor/flag-icons-LICENSE.txt). The flags of Russia, Ukraine, Germany, Poland, Israel and Australia are simplified drawings made for Kestrel.
 
 ## Review a recording
 

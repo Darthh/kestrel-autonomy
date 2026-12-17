@@ -1,11 +1,31 @@
 #include "kestrel/bt.hpp"
 
+#include <stdexcept>
+
 namespace kestrel::bt {
 
 Status Node::tick() {
   entering_ = status_ != Status::Running;
   status_ = onTick();
   return status_;
+}
+
+void Node::saveState(std::vector<NodeState>& out) const {
+  out.push_back({status_, entering_, cursor()});
+  if (const auto* kids = children()) {
+    for (const auto& child : *kids) child->saveState(out);
+  }
+}
+
+void Node::restoreState(const std::vector<NodeState>& in, std::size_t& next) {
+  if (next >= in.size()) throw std::logic_error("behavior tree state does not fit this tree");
+  const NodeState& mine = in[next++];
+  status_ = mine.status;
+  entering_ = mine.entering;
+  setCursor(mine.cursor);
+  if (const auto* kids = children()) {
+    for (const auto& child : *kids) child->restoreState(in, next);
+  }
 }
 
 void Composite::reset() {
@@ -54,6 +74,22 @@ std::string activePath(const Node& root) {
     node = next;
   }
   return path;
+}
+
+std::string describe(const Node& root) {
+  static const char* const kStatus[] = {"idle", "running", "success", "failure"};
+  std::string out = "{\"name\":\"";
+  for (const char c : root.name()) {
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  out += std::string("\",\"kind\":\"") + root.kind() + "\",\"status\":\"" + kStatus[static_cast<int>(root.status())] + "\"";
+  if (const auto* kids = root.children()) {
+    out += ",\"children\":[";
+    for (std::size_t i = 0; i < kids->size(); ++i) out += (i ? "," : "") + describe(*(*kids)[i]);
+    out += "]";
+  }
+  return out + "}";
 }
 
 }  // namespace kestrel::bt

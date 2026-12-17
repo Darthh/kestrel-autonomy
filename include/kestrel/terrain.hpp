@@ -9,6 +9,19 @@
 
 namespace kestrel {
 
+class Terrain;
+
+// Radio line of sight from a to b (NED, m): the terrain stays out of 60 % of the first Fresnel
+// zone at this wavelength (0.125 m is 2.4 GHz). shortcut: no diffraction, path loss or
+// vegetation, so a blocked path is simply lost; add a knife-edge loss if links need a margin.
+bool radioClear(const Terrain& terrain, const Vec3& a, const Vec3& b, double wavelength = 0.125);
+
+// A plane fitted to the terrain around a point: height ~ c + dn * north + de * east. `misfit`
+// is how far the terrain curves away from it over the fitting half-width (m, RMS).
+struct TerrainPlane {
+  double c = 0.0, dn = 0.0, de = 0.0, misfit = 0.0;
+};
+
 // Smooth procedural terrain: a sum of plane waves with random directions and wavelengths
 // between 90 and 420 m. Heights are in metres up, and 0 at the home pad.
 class Terrain {
@@ -16,6 +29,8 @@ class Terrain {
   Terrain() = default;  // flat
   Terrain(double amplitude, std::uint64_t seed, const std::vector<double>& grid = {}, double step = 0.0);
   double height(double north, double east) const;
+  // Central differences over +-half_width: the slope seen across that area, not just at the point.
+  TerrainPlane planeAt(double north, double east, double half_width) const;
 
  private:
   struct Wave {

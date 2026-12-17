@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "kestrel/nav.hpp"
+#include "kestrel/perception.hpp"
 #include "kestrel/rng.hpp"
 
 namespace kestrel {
@@ -13,16 +14,34 @@ namespace kestrel {
 using Vec4 = Eigen::Matrix<double, 4, 1>;
 using Mat4 = Eigen::Matrix<double, 4, 4>;
 
-// Ground vehicles driving between random points of an area at a steady speed.
+// Straight roads across an area every `spacing` metres, north-south and east-west, crossing at
+// junctions (scenario key road_spacing). A spacing of 0 is no roads.
+struct RoadGrid {
+  std::array<double, 4> area{};  // north0 east0 north1 east1
+  double spacing = 0.0;
+  bool enabled() const { return spacing > 0.0; }
+  int rows() const;  // junctions along north
+  int cols() const;  // junctions along east
+  Vec2 junction(int row, int col) const;
+  // The nearest point on any road, and that road's direction (north or east, unit).
+  Vec2 nearest(const Vec2& p, Vec2* along = nullptr) const;
+  double toJunction(const Vec2& p) const;  // m to the nearest junction
+};
+
+// Ground vehicles driving at a steady speed: between random points of an area, or with roads,
+// along them from junction to junction, turning at random (never straight back unless the road ends).
 class GroundTraffic {
  public:
-  GroundTraffic(int count, const std::array<double, 4>& area, double speed, std::uint64_t seed);
+  GroundTraffic(int count, const std::array<double, 4>& area, double speed, std::uint64_t seed, double road_spacing = 0.0);
   void step(double dt);
   const std::vector<Vec2>& positions() const { return p_; }
 
  private:
   Vec2 randomPoint();
+  void nextJunction(std::size_t i);
   std::array<double, 4> area_;
+  RoadGrid roads_;
+  std::vector<std::array<int, 2>> at_, from_;  // with roads: the junction each is heading for, and the one it left
   double speed_;
   Rng rng_;
   std::vector<Vec2> p_, v_, goal_;
@@ -44,6 +63,28 @@ struct TargetTrack {
   // Position covariance `dt` seconds from now, without changing the track.
   Mat2 positionCovAfter(double dt, double accel_sigma) const;
 };
+
+// How the vehicle tracker associates and predicts.
+struct TrackerOptions {
+  // gnn: global nearest neighbour, one hard pairing per frame. jpda: joint probabilistic data
+  // association, every track updated by every detection in its gate, weighted by the
+  // probability of each joint assignment of this frame's detections.
+  std::string association = "gnn";
+  double detect_prob = 0.85;       // JPDA: chance a vehicle in view is detected
+  const RoadGrid* roads = nullptr;  // road-constrained prediction: tracks kept on the road they are on
+};
+
+// One camera frame for the vehicle tracks. Detections carry no identity: every track is
+// predicted to `now`, and each takes the detection global nearest neighbour pairs with it inside
+// a 99 % gate (nearestNeighbour in perception.hpp), or with JPDA a probability-weighted mix of
+// the detections in its gate. A detection that fits no track is dropped: the vehicles are all
+// cued, so it is clutter.
+void updateTracks(std::vector<TargetTrack>& tracks, const std::vector<Detection>& detections, double now,
+                  double accel_sigma, const TrackerOptions& options = {});
+// Road-constrained prediction: a track sure where it is (position sigma under a quarter of the
+// spacing) and clear of junctions (no turn possible within 2 sigma along the road) is moved onto
+// its road, with a cross-road sigma of half a road's width, and its velocity turned along it.
+void constrainToRoad(TargetTrack& track, const RoadGrid& roads);
 
 // Information a look would add to a track whose position covariance is P, with a sensor of
 // noise sigma: 0.5 ln(det P / det P_after), in nats.

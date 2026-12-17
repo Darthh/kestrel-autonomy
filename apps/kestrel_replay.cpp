@@ -13,6 +13,12 @@
 // Modes: aided    position fixes (10 Hz), VO-style velocity, baro, mag throughout
 //        denied   position fixes stop after 15 s; velocity, baro, mag continue
 //        inertial after 15 s only baro and mag: free-inertial horizontal drift
+//
+// A folder with reference.csv instead of groundtruth.csv is a real autopilot log written by
+// tools/kestrel_tools/flightlog.py (PX4 ULog or ArduPilot DataFlash): imu.csv as EuRoC's, plus
+// the log's own gps.csv (NED, m), baro.csv (height, m) and mag.csv (body field, any unit), all
+// fused as logged. reference.csv is the autopilot's EKF (p, q, v; NED), written where truth
+// goes. A log has no velocity aiding, so denied and inertial are the same there.
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +28,7 @@
 #include <iomanip>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -66,7 +73,7 @@ struct Truth {
   Quat q;
 };
 
-Truth truthAt(const std::vector<Row>& gt, std::size_t& cursor, double t) {
+Truth truthAt(const std::vector<Row>& gt, std::size_t& cursor, double t, const Mat3& flip) {
   while (cursor + 2 < gt.size() && gt[cursor + 1].t <= t) ++cursor;
   const Row& a = gt[cursor];
   const Row& b = gt[cursor + 1];
@@ -74,9 +81,9 @@ Truth truthAt(const std::vector<Row>& gt, std::size_t& cursor, double t) {
   const auto vec = [&](const Row& r, int i) { return Vec3(r.v[i], r.v[i + 1], r.v[i + 2]); };
   const Quat qa(a.v[3], a.v[4], a.v[5], a.v[6]), qb(b.v[3], b.v[4], b.v[5], b.v[6]);
   Truth out;
-  out.p = kWorldFlip * ((1 - s) * vec(a, 0) + s * vec(b, 0));
-  out.v = kWorldFlip * ((1 - s) * vec(a, 7) + s * vec(b, 7));
-  out.q = Quat(kWorldFlip * qa.slerp(s, qb).toRotationMatrix());
+  out.p = flip * ((1 - s) * vec(a, 0) + s * vec(b, 0));
+  out.v = flip * ((1 - s) * vec(a, 7) + s * vec(b, 7));
+  out.q = Quat(flip * qa.slerp(s, qb).toRotationMatrix());
   return out;
 }
 
@@ -99,22 +106,43 @@ int main(int argc, char** argv) {
       else if (arg == "--imu-noise-scale" && has) noise_scale = std::stod(argv[++i]);
       else if (arg == "--vo" && has) vo_file = argv[++i];
       else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
-      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf|iekf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
     }
     if (!(noise_scale > 0.0)) throw std::runtime_error("--imu-noise-scale must be positive");
     if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);
+    const bool log = fs::exists(dir / "reference.csv");  // a real autopilot log, not EuRoC
+    const Mat3 flip = log ? Mat3::Identity() : kWorldFlip;
     const auto imu = readCsv(dir / "imu.csv", 6);
-    const auto gt = readCsv(dir / "groundtruth.csv", 16);
+    const auto gt = log ? readCsv(dir / "reference.csv", 10) : readCsv(dir / "groundtruth.csv", 16);
+    const auto gps = log ? readCsv(dir / "gps.csv", 3) : std::vector<Row>{};
+    const auto baro = log ? readCsv(dir / "baro.csv", 1) : std::vector<Row>{};
+    const auto mag = log ? readCsv(dir / "mag.csv", 3) : std::vector<Row>{};
+    if (imu.size() < 2 || gt.size() < 2) throw std::runtime_error("too few IMU or reference samples");
+    std::size_t next_gps = 0, next_baro = 0, next_mag = 0;
+    // A log's own sensors, at an unknown grade: Kestrel's simulated GPS, a hobby baro and a
+    // magnetometer near motors.
+    constexpr double kLogGpsSigmaH = 1.5, kLogGpsSigmaV = 3.0, kLogBaroSigma = 0.5, kLogMagSigma = 0.05;
     const auto vo = vo_file.empty() ? std::vector<Row>{} : readCsv(vo_file, 4);  // t, body velocity, inliers
     constexpr double kRealVoSigma = 0.15;  // m/s per axis; stereo_vo.py measures about 0.13 RMS against motion capture
     std::size_t next_vo = 0;
 
     // ADIS16448 figures from EuRoC's sensor.yaml, as per-sample (200 Hz) standard deviations.
+    // A log's IMU is unknown: Kestrel's default MEMS figures, rescaled to the log's sample rate
+    // (the defaults are per sample at 200 Hz) so the noise density stays the same.
     FilterParams params;
-    params.gyro_noise = 1.6968e-4 * std::sqrt(200.0);
-    params.accel_noise = 2.0e-3 * std::sqrt(200.0);
-    params.gyro_bias_rw = 1.9393e-5;
-    params.accel_bias_rw = 3.0e-3;
+    if (log) {
+      std::vector<double> dts;
+      for (std::size_t k = 1; k < imu.size(); ++k) dts.push_back(imu[k].t - imu[k - 1].t);
+      std::nth_element(dts.begin(), dts.begin() + static_cast<long>(dts.size() / 2), dts.end());
+      const double per_sample = std::sqrt(1.0 / (200.0 * dts[dts.size() / 2]));
+      params.gyro_noise *= per_sample;
+      params.accel_noise *= per_sample;
+    } else {
+      params.gyro_noise = 1.6968e-4 * std::sqrt(200.0);
+      params.accel_noise = 2.0e-3 * std::sqrt(200.0);
+      params.gyro_bias_rw = 1.9393e-5;
+      params.accel_bias_rw = 3.0e-3;
+    }
     // Datasheet noise leaves out scale-factor, misalignment, vibration and temperature
     // effects; the scale inflates all four IMU terms together to stand in for them.
     params.gyro_noise *= noise_scale;
@@ -129,13 +157,14 @@ int main(int argc, char** argv) {
     while (start < imu.size() && imu[start].t < gt.front().t) ++start;
     std::size_t cursor = 0;
     const double t0 = imu[start].t;
-    const Truth init = truthAt(gt, cursor, t0);
+    const Truth init = truthAt(gt, cursor, t0, flip);
     NavState x0;
     x0.p = init.p;
     x0.v = init.v;
     x0.q = init.q;
     VecN sd;
     sd << 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.02, 0.02, 0.02, 0.2, 0.2, 0.2, 0.03, 0.03, 0.03, 0.01, 0.01, 0.01, 1e-3, 1e-3, 1e-3;
+    if (log) sd.head<9>() << 1.0, 1.0, 1.0, 0.3, 0.3, 0.3, 0.05, 0.05, 0.05;  // the autopilot's own estimate is not truth
     MatN P0 = MatN::Zero();
     P0.diagonal() = sd.cwiseAbs2();
     auto nav = makeFilter(filter, params, x0, P0);
@@ -145,31 +174,66 @@ int main(int argc, char** argv) {
     std::ofstream out(out_dir / "telemetry.csv");
     out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,pxx,pyy,pzz,pxy,pxz,pyz,syaw,aided\n" << std::fixed << std::setprecision(5);
 
+    std::optional<double> baro_offset, declination;
+    int fused[3] = {0, 0, 0}, offered[3] = {0, 0, 0};  // a log's GPS, baro, mag: passed the gate / tried
+    const auto fuse = [&](int sensor, const Measurement& m) {
+      ++offered[sensor];
+      fused[sensor] += nav->update(m) ? 1 : 0;
+    };
     long step = 0;
     for (std::size_t k = start; k + 1 < imu.size() && imu[k + 1].t <= gt.back().t; ++k, ++step) {
       const double dt = imu[k + 1].t - imu[k].t;
-      if (dt <= 0.0 || dt > 0.05) continue;  // dropped samples: skip the gap rather than integrate across it
+      if (dt <= 0.0 || dt > (log ? 0.1 : 0.05)) continue;  // dropped samples: skip the gap rather than integrate across it
       nav->predict(Vec3(imu[k].v[3], imu[k].v[4], imu[k].v[5]), Vec3(imu[k].v[0], imu[k].v[1], imu[k].v[2]), dt);
       const double t = imu[k + 1].t - t0;
-      const Truth truth = truthAt(gt, cursor, imu[k + 1].t);
+      const Truth truth = truthAt(gt, cursor, imu[k + 1].t, flip);
       const bool position_aided = mode == "aided" || t < kAidingEnds;
       const bool velocity_aided = mode != "inertial" || t < kAidingEnds;
-      if (step % 20 == 0 && position_aided) {
-        nav->update(gpsMeasurement(truth.p + rng.normal3(kFixSigma), kFixSigma, kFixSigma));
-      }
-      if (!vo.empty()) {
-        // Real VO, stamped at the middle of each frame interval: fuse it once the IMU clock
-        // passes that time, as a delayed measurement.
-        while (next_vo < vo.size() && vo[next_vo].t <= imu[k + 1].t) {
-          const Row& r = vo[next_vo++];
-          const int delay = static_cast<int>(std::lround((imu[k + 1].t - r.t) / dt));
-          if (velocity_aided && r.t >= t0) nav->update(voMeasurement(Vec3(r.v[0], r.v[1], r.v[2]), kRealVoSigma, delay));
+      if (log) {
+        // The log's sensors, each fused once the IMU clock passes its timestamp.
+        const double now = imu[k + 1].t;
+        for (; next_gps < gps.size() && gps[next_gps].t <= now; ++next_gps) {
+          const Row& r = gps[next_gps];
+          if (position_aided && r.t >= t0) fuse(0, gpsMeasurement(Vec3(r.v[0], r.v[1], r.v[2]), kLogGpsSigmaH, kLogGpsSigmaV));
         }
-      } else if (step % 10 == 5 && velocity_aided) {
-        nav->update(voMeasurement(truth.q.toRotationMatrix().transpose() * truth.v + rng.normal3(kVelSigma), kVelSigma, 0));
+        for (; next_baro < baro.size() && baro[next_baro].t <= now; ++next_baro) {
+          if (baro[next_baro].t < t0) continue;
+          // Baro height has its own datum: tie it to the reference height at its first sample.
+          if (!baro_offset) baro_offset = -truth.p.z() - baro[next_baro].v[0];
+          fuse(1, baroMeasurement(baro[next_baro].v[0] + *baro_offset, kLogBaroSigma));
+        }
+        for (; next_mag < mag.size() && mag[next_mag].t <= now; ++next_mag) {
+          if (mag[next_mag].t < t0) continue;
+          // Heading from the field turned into the world by the current attitude estimate: the
+          // field's azimuth there is the yaw error, less the declination, taken once from the
+          // reference attitude at the first sample.
+          const Vec3 field(mag[next_mag].v[0], mag[next_mag].v[1], mag[next_mag].v[2]);
+          if (!declination) {
+            const Vec3 w = truth.q.toRotationMatrix() * field;
+            declination = std::atan2(w.y(), w.x());
+          }
+          const Mat3 R = nav->state().q.toRotationMatrix();
+          const Vec3 w = R * field;
+          fuse(2, magMeasurement(wrapPi(yawOf(R) - (std::atan2(w.y(), w.x()) - *declination)), kLogMagSigma));
+        }
+      } else {
+        if (step % 20 == 0 && position_aided) {
+          nav->update(gpsMeasurement(truth.p + rng.normal3(kFixSigma), kFixSigma, kFixSigma));
+        }
+        if (!vo.empty()) {
+          // Real VO, stamped at the middle of each frame interval: fuse it once the IMU clock
+          // passes that time, as a delayed measurement.
+          while (next_vo < vo.size() && vo[next_vo].t <= imu[k + 1].t) {
+            const Row& r = vo[next_vo++];
+            const int delay = static_cast<int>(std::lround((imu[k + 1].t - r.t) / dt));
+            if (velocity_aided && r.t >= t0) nav->update(voMeasurement(Vec3(r.v[0], r.v[1], r.v[2]), kRealVoSigma, delay));
+          }
+        } else if (step % 10 == 5 && velocity_aided) {
+          nav->update(voMeasurement(truth.q.toRotationMatrix().transpose() * truth.v + rng.normal3(kVelSigma), kVelSigma, 0));
+        }
+        if (step % 8 == 3) nav->update(baroMeasurement(-truth.p.z() + rng.normal(kBaroSigma), kBaroSigma));
+        if (step % 20 == 7) nav->update(magMeasurement(wrapPi(yawOf(truth.q.toRotationMatrix()) + rng.normal(kMagSigma)), kMagSigma));
       }
-      if (step % 8 == 3) nav->update(baroMeasurement(-truth.p.z() + rng.normal(kBaroSigma), kBaroSigma));
-      if (step % 20 == 7) nav->update(magMeasurement(wrapPi(yawOf(truth.q.toRotationMatrix()) + rng.normal(kMagSigma)), kMagSigma));
 
       if (step % 20 == 0) {
         const NavState& x = nav->state();
@@ -186,7 +250,12 @@ int main(int argc, char** argv) {
       }
       if (!nav->state().p.allFinite()) throw std::runtime_error("filter diverged");
     }
-    std::cout << dir.filename().string() << " mode=" << mode << " filter=" << nav->name() << " samples=" << step << "\n";
+    std::cout << dir.filename().string() << " mode=" << mode << " filter=" << nav->name() << " samples=" << step;
+    if (log) {
+      const char* names[3] = {"gps", "baro", "mag"};
+      for (int i = 0; i < 3; ++i) std::cout << ' ' << names[i] << '=' << fused[i] << '/' << offered[i];
+    }
+    std::cout << "\n";
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "kestrel_replay: " << e.what() << "\n";

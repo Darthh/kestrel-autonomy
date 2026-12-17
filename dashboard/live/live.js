@@ -5,10 +5,10 @@
   const $ = (s) => document.querySelector(s);
   const PALETTE = ["#257de0", "#f47230", "#00b894", "#a35bd6", "#d6a000", "#e0457b", "#3aa6b9", "#7a8a99"];
   const ZONE = {
-    gps_jammers: { label: "GPS jammer", color: "#dc3c3d" },
-    gps_spoofers: { label: "GPS spoofer", color: "#d69400" },
-    comm_jammers: { label: "Radio jammer", color: "#8e57d6" },
-    no_fly_zones: { label: "No-fly zone", color: null },  // var(--s3)
+    gps_jammers: { label: "GPS jammer", color: "#ff6b6b" },
+    gps_spoofers: { label: "GPS spoofer", color: "#f2b03d" },
+    comm_jammers: { label: "Radio jammer", color: "#b98cff" },
+    no_fly_zones: { label: "No-fly zone", color: "#3ddc97" },
   };
   const HINTS = {
     select: "Click a drone to follow it.",
@@ -144,7 +144,7 @@
   let colors = {};
   function readColors() {
     const cs = getComputedStyle(document.documentElement);
-    for (const n of ["page", "surface", "ink", "ink-2", "grid", "axis", "s3", "critical"]) colors[n] = cs.getPropertyValue("--" + n).trim();
+    for (const n of ["bg", "ink", "muted", "edge", "bad", "mono"]) colors[n] = cs.getPropertyValue("--" + n).trim();
   }
   function fit() {
     const dpr = window.devicePixelRatio || 1;
@@ -191,20 +191,20 @@
 
   function draw() {
     if (!state) return;
-    ctx.fillStyle = colors.page;
+    ctx.fillStyle = colors.bg;
     ctx.fillRect(0, 0, view.W, view.H);
     // grid every 100 m
-    ctx.strokeStyle = colors.grid;
+    ctx.strokeStyle = colors.edge;
     ctx.lineWidth = 1;
     const [tn, te] = toWorld(0, 0), [bn, be] = toWorld(view.W, view.H);
     for (let e = Math.ceil(te / 100) * 100; e <= be; e += 100) { ctx.beginPath(); ctx.moveTo(X(e), 0); ctx.lineTo(X(e), view.H); ctx.stroke(); }
     for (let n = Math.ceil(bn / 100) * 100; n <= tn; n += 100) { ctx.beginPath(); ctx.moveTo(0, Y(n)); ctx.lineTo(view.W, Y(n)); ctx.stroke(); }
-    ctx.fillStyle = colors["ink-2"];
-    ctx.font = "11px system-ui, sans-serif";
+    ctx.fillStyle = colors.muted;
+    ctx.font = "11px " + colors.mono;
     ctx.fillText("100 m grid · north up", 8, view.H - 8);
     // fence and survey area
     ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = colors.axis;
+    ctx.strokeStyle = colors.muted;
     circle(0, 0, layers.fence);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -214,7 +214,7 @@
     if (layers.mission !== "track") layers.lanes.forEach((l, j) => {
       const [owner, done] = state.lanes[j] || [-1, -1];
       const who = done >= 0 ? done : owner;
-      ctx.strokeStyle = who >= 0 ? PALETTE[who % PALETTE.length] : colors.axis;
+      ctx.strokeStyle = who >= 0 ? PALETTE[who % PALETTE.length] : colors.muted;
       ctx.globalAlpha = done >= 0 ? 0.55 : 0.3;
       ctx.lineWidth = done >= 0 ? 4 : 2;
       ctx.setLineDash(done >= 0 ? [] : [8, 6]);
@@ -224,7 +224,7 @@
     ctx.globalAlpha = 1;
     // zones and threats
     for (const key of Object.keys(ZONE)) {
-      const color = ZONE[key].color || colors.s3;
+      const color = ZONE[key].color;
       for (const [n, e, r, from, until] of layers[key]) {
         const active = state.t >= from && (until === null || state.t < until);
         ctx.globalAlpha = active ? 0.16 : 0.05;
@@ -240,7 +240,7 @@
         ctx.setLineDash([]);
         ctx.globalAlpha = active ? 1 : 0.4;
         ctx.fillStyle = color;
-        ctx.font = "11px system-ui, sans-serif";
+        ctx.font = "11px " + colors.mono;
         ctx.fillText(ZONE[key].label + (active ? "" : " (off)"), X(e) - 30, Y(n) + 4);
       }
     }
@@ -251,12 +251,12 @@
       ctx.fillRect(X(e) - 4, Y(n) - 4, 8, 8);
       const tr = state.tracks[k];
       if (!tr) return;
-      ctx.strokeStyle = colors["ink-2"];
+      ctx.strokeStyle = colors.muted;
       ctx.setLineDash([3, 3]);
       ellipse(tr[0], tr[1], [tr[2], tr[3], tr[4]], 3);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = colors["ink-2"];
+      ctx.fillStyle = colors.muted;
       ctx.fillText("V" + k, X(e) + 7, Y(n) - 6);
     });
     // drones
@@ -302,7 +302,7 @@
       const speed = Math.hypot(a.v[0], a.v[1]);
       const x = X(a.p[1]), y = Y(a.p[0]);
       if (a.avoiding || a.safety) {
-        ctx.strokeStyle = a.safety ? colors.critical : colors.ink;
+        ctx.strokeStyle = a.safety ? colors.bad : colors.ink;
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(x, y, 11, 0, 2 * Math.PI); ctx.stroke();
       }
@@ -314,12 +314,12 @@
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (a.v[1] / speed) * 16, y - (a.v[0] / speed) * 16); ctx.stroke();
       }
       ctx.fillStyle = colors.ink;
-      ctx.font = (i === selected ? "600 " : "") + "12px system-ui, sans-serif";
+      ctx.font = (i === selected ? "600 " : "") + "12px " + colors.mono;
       ctx.fillText("D" + i, x + 9, y + 14);
     });
     // zone being drawn
     if (drag && drag.r > 0) {
-      ctx.strokeStyle = ZONE[tool].color || colors.s3;
+      ctx.strokeStyle = ZONE[tool].color;
       ctx.setLineDash([5, 4]);
       circle(drag.n, drag.e, drag.r);
       ctx.stroke();
@@ -424,8 +424,8 @@
     cctx.beginPath();
     h.forEach((p, q) => (q ? cctx.lineTo(x(p.t), y(p.err)) : cctx.moveTo(x(p.t), y(p.err))));
     cctx.stroke();
-    cctx.fillStyle = colors["ink-2"];
-    cctx.font = "11px system-ui, sans-serif";
+    cctx.fillStyle = colors.muted;
+    cctx.font = "11px " + colors.mono;
     cctx.fillText(ymax.toFixed(0) + " m", 0, 10);
     cctx.fillText("0", 18, H - 18);
     cctx.fillText(Math.round(t0) + " s", 30, H - 4);
@@ -538,11 +538,12 @@
   addEventListener("resize", () => { if (layers) fit(); });
 
   const themeButton = $("#theme"), root = document.documentElement;
-  const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
-  try { const saved = localStorage.getItem("kestrel-theme"); if (saved) root.dataset.theme = saved; } catch (_) { /* storage blocked */ }
-  const syncTheme = () => { themeButton.textContent = isDark() ? "Light theme" : "Dark theme"; readColors(); };
+  // The station's night and day themes; "light" was saved by earlier versions of this page.
+  const isDark = () => root.dataset.theme !== "day";
+  try { const saved = localStorage.getItem("kestrel-theme"); if (saved === "day" || saved === "light") root.dataset.theme = "day"; } catch (_) { /* storage blocked */ }
+  const syncTheme = () => { themeButton.textContent = isDark() ? "Day theme" : "Night theme"; readColors(); };
   themeButton.addEventListener("click", () => {
-    root.dataset.theme = isDark() ? "light" : "dark";
+    root.dataset.theme = isDark() ? "day" : "night";
     try { localStorage.setItem("kestrel-theme", root.dataset.theme); } catch (_) { /* storage blocked */ }
     syncTheme();
   });

@@ -2,6 +2,8 @@
 cites, with its illustrative energy model enabled."""
 
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -12,11 +14,23 @@ MODELS = json.loads((runner.ROOT / "dashboard" / "live" / "aircraft.json").read_
 REAL = [m for m in MODELS if m["lines"]]
 
 
+@pytest.fixture(scope="module")
+def flights(tmp_path_factory):
+    root = tmp_path_factory.mktemp("aircraft")
+
+    def fly(model):
+        cfg = root / f"live_{model['id']}.cfg"
+        cfg.write_text(dashboard.SANDBOX + "\n".join(model["lines"]) + "\n", encoding="utf-8")
+        return runner.run_swarm(str(cfg), 1, root)
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        yield {model["id"]: pool.submit(fly, model) for model in REAL}
+
+
 @pytest.mark.parametrize("model", REAL, ids=[m["id"] for m in REAL])
-def test_each_aircraft_flies_its_survey_at_its_cruise_speed(model, tmp_path):
-    cfg = tmp_path / f"live_{model['id']}.cfg"
-    cfg.write_text(dashboard.SANDBOX + "\n".join(model["lines"]) + "\n", encoding="utf-8")
-    data = runner.run_swarm(str(cfg), 1, tmp_path)
+def test_each_aircraft_flies_its_survey_at_its_cruise_speed(model, flights):
+    data = flights[model["id"]].result()
+    assert data["min_separation"] > 10, data["min_separation"]
     m = metrics.swarm_metrics(data)
     assert all(0 < a["battery"] < 100 for a in data["agent_runs"])
     assert m["lanes_completed"] == 1.0 and m["agents_completed"] == 1.0, m["outcomes"]

@@ -1,0 +1,124 @@
+# Flight experiments
+
+The new models are opt-in. Use the native simulator for matched seeds and the Python module for live camera experiments. Run from the repository root after building with `-DKESTREL_PYTHON=ON` and installing requirements. Set `PYTHONPATH=tools` (PowerShell uses `$env:PYTHONPATH='tools'`).
+
+## Ground texture and stereo odometry
+
+```sh
+./build/kestrel_sim scenarios/flow_survey.cfg --out runs/texture --seeds 1-20 --set scene_vision=1 --set "map_featureless=0 0 2000"
+python -m kestrel_tools.camera scenarios/flow_survey.cfg --seconds 10 --output runs/stereo
+```
+
+The fast model samples local ground contrast and attenuates it with illumination, visibility and rain. It withholds flow and visual odometry below a normalized contrast of 0.35. Inspect `texture_lost` and `texture_restored` in the events. This heuristic does not simulate the optics of water.
+
+The Python camera replaces the velocity generator inside a running flight. It renders two downward views of a synthetic textured plane at launch elevation. It uses the native scene contrast, with a separately seeded high-resolution texture. OpenCV rectifies the images, triangulates corners, tracks motion and solves for the camera pose change. Only image-derived velocity enters the usual delayed measurement queue. The output directory is optional. It contains calibration and one compressed stereo pair per capture with depth, NED position, quaternion and time. Select a fresh directory per recording. Mount is a rotation vector in radians, focal length is in pixels, baseline in metres and blur is the previous frame fraction. External camera callbacks cannot be checkpointed. Test in flat, low-altitude scenes. The analytic default is much faster.
+
+## Vehicle profiles and independent evaluation
+
+```sh
+./build/kestrel_sim scenarios/nominal.cfg --profile models/survey_quad.cfg --out runs/quad
+./build/kestrel_sim scenarios/nominal.cfg --profile models/survey_hex.cfg --out runs/hex
+python -m kestrel_tools.profiles training.csv --holdout evaluation.csv --output runs/fitted.cfg
+```
+
+A profile overlays the scenario and explicit `--set` assignments take precedence. The example quad and hex are illustrative. The gear geometry uses metres, principal inertia uses kg m², and the loaded horizontal centre of gravity is relative to the hub. Hover power is mechanical watts. Pack watt-hours and conversion efficiency set the percentage drain at hover. Wing profiles accept `wing_area_per_mass`, `wing_cd0` and `wing_cl_max`. The run summary records the profile ID, declared status, source and schema. Profiles use `profile_schema = 1` by default. The FNV-1a fingerprint covers the parsed profile assignments, sorted by key with comments removed. A separate fingerprint covers the resulting scenario assignments including overrides. Record the seed and simulator revision too.
+
+Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit uses each time interval to estimate motor lag and drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
+
+### A fit on two recorded flights
+
+The [EuRoC MAV dataset](https://projects.asl.ethz.ch/datasets/euroc-mav/) from Burri et al. includes IMU samples and a motion reference. Download the CSVs separately using the existing EuRoC tool. From the repository root, run
+
+```sh
+python -m kestrel_tools.euroc V1_01_easy
+python -m kestrel_tools.euroc V1_02_medium
+python -m kestrel_tools.profiles data/euroc/V1_01_easy --euroc-drag --holdout data/euroc/V1_02_medium --output runs/calibration/euroc.cfg
+./build/kestrel_sim scenarios/nominal.cfg --profile models/euroc_drag.cfg --out runs/drag
+```
+
+The estimator aligns each reference sample to the nearest IMU timestamp within 2.5 ms, removes the recorded accelerometer bias, rotates reference velocity into the IMU frame and averages over 100 ms. It estimates a fixed thrust axis from the training recording and fits lateral specific force against lateral velocity in the perpendicular plane. The assumptions are still indoor air and roughly level flight on average. Both sequences were inspected during development. Only V1_01_easy sets the coefficient and axis.
+
+The example uses 1,435 training windows and 835 evaluation windows. The fitted coefficient is 0.159/s. On V1_02_medium the RMS magnitude of the horizontal acceleration residual was 0.477 m/s², compared with 0.485 m/s² for the generic 0.35/s coefficient. The small improvement is specific to these recordings. Tilt, motion of the sensor relative to the hub, timing and bias errors can affect this comparison. Motor lag, inertia, mass and energy parameters remain generic. The local metrics file includes SHA-256 hashes of all four inputs.
+
+## Trainer, runway and flight envelope
+
+Build the optional Python module. Run `python -m kestrel_tools.envelope --out runs/trainer` to produce a speed, altitude and payload sweep, a trim linearization, an elevator response, a lift-transfer trace, runway scores and a lift-slope sensitivity sweep. Add `--plot` with Matplotlib installed to draw the envelope. The maneuver output starts the level, 15° bank and power-off glide cases from the same trim at 20 m/s and 100 m. It reports pitch and roll, descent rate, altitude, airspeed, lift-rotor thrust and the sum of translational kinetic and potential energy. A failed solver reports its residual and leaves performance fields empty. It does not establish a physical limit.
+
+```python
+from kestrel_tools.envelope import trainer, trim, linearize
+
+plane = trainer(altitude=100)
+x, u = trim(plane, speed=20, altitude=100)
+A, B = linearize(plane, x, u)
+plane.advance(u, 1.0)
+print(plane.state(), plane.loads(u))
+```
+
+The native `kestrel::Trainer` is an independent flight experiment alongside the mission simulator. Use NED metres, NED velocity, roll/pitch/yaw in radians and body angular rates in rad/s. Inputs in order are throttle, aileron, elevator, rudder, flaps, wheel brake and lift rotors. Primary surfaces accept −1 to 1 and the other inputs accept 0 to 1. Only `hybrid=True` permits lift rotors. The trainer integrates body moments and forces on a rotation matrix, with a smooth post-stall approximation. The hybrid example continuously transfers load between the rotors and wing. Existing waypoint VTOL missions retain their original transition logic.
+
+Three independent spring-damper contacts model a straight northbound runway. Friction, grade and sinusoidal surface roughness are configurable. The example compares two friction coefficients. The hard-landing flag uses the trainer's illustrative 2.5 m/s threshold. Results report first contact, sink rate, peak load, lateral deviation, bounce count, takeoff distance and stopping distance. A distance of −1 means that event has not occurred.
+
+The trim solver assumes still air. It outputs continuous A and B matrices in state order with four input columns (throttle and the three main surfaces). Poles include neutral position modes. The endurance estimate uses a 200 Wh battery, 70% propulsion efficiency and 8 W avionics. These coefficients are illustrative, with no aircraft certification or measured performance claim.
+
+## Training and 3D geometry
+
+```python
+from kestrel_tools.flight_env import FlightEnv, vector_env
+from kestrel_tools.geometry import depth_camera, point_cloud
+
+env = FlightEnv(task="survey", agents=2, config="scene_boxes=10 8 -9 11 9 0")
+obs, info = env.reset(seed=42)
+obs, reward, terminated, truncated, info = env.step([[0, 0, -1], [0, 0, -1]])
+points, ids = point_cloud(env.world)
+depth, labels = depth_camera(env.world)
+```
+
+The Gymnasium tasks are `hover`, `altitude`, `waypoint`, `landing`, `energy`, `wind` and `survey`. Each agent has a row of observations with a NED goal offset, estimated velocity, estimated quaternion (wxyz), measured body rates, charge fraction, ground switch and route progress. Velocity actions in [-1,1] scale to 5/5/2 m/s in NED. Use `controls="motors"` for four individual thrust fractions in [0,1]. Control runs at 10 Hz over 200 Hz physics. The team shares its reward. Progress pays by distance and settled waypoints, energy mode charges for battery use, and ground contact above 2.5 m/s, impact or exhaustion ends the episode. Scoring uses truth. For independent parallel trials, create `vector_env(4, task="hover")` under a Python main guard and call `close()` when done. See the feedback baseline in `tools/tests/test_flight_world.py`.
+
+The native `World` API takes a scenario string, seed, list of launch pads and rate in Hz. It runs the multirotor physics and a separate GPS, barometer, compass and inertial filter per quad. It supports terrain, timed wind changes, rotor wakes, GPS outages and battery settings. It bypasses the mission executive. Supply all vehicles' actions together. The shared clock advances only after input validation. A collision stops the world. Call `sample()` to access truth for analysis. `time_s` is the world timestamp. `saturated` tracks the 5 m/s² velocity-loop limit or a direct rotor command reaching either endpoint during the most recent step.
+
+Set `scene_boxes` to groups of six metres (minimum north/east/down, maximum north/east/down). The GeoJSON helper `geometry.buildings(collection, (lat, lon))` converts local Polygon footprints into axis-aligned bounding boxes. Heights are relative to the launch datum. Rotated or concave buildings will occupy extra space. The native survey and shared world test swept contacts against the boxes. A forward depth camera and a multi-channel lidar share the same ray queries, independent of the downward stereo experiment. Both return building IDs in input order starting at 1, 0 for terrain and -1 for a miss. The cloud uses body coordinates and takes a simultaneous scan. Misses are NaN. Save arrays with `numpy.savez_compressed`.
+
+## Local autopilot comparison
+
+Run on Linux with the native Python extension, the repository requirements and local SITL builds. Tested with PX4-Autopilot v1.15.4 (`make px4_sitl_default`) and the ArduCopter 4.7.3 Linux SITL executable. These commands launch simulation processes in separate working directories. Use an isolated machine or container with the simulation ports free. No external vehicles or ground stations are needed.
+
+```sh
+python -m kestrel_tools.sitl --px4 /px4 --ardupilot /ap/arducopter --output runs/comparison
+python -m kestrel_tools.sitl --px4 /px4 --ardupilot /ap/arducopter --fleet px4 ardupilot --output runs/team
+```
+
+The first command runs a Kestrel velocity-feedback reference, PX4 and ArduPilot separately. Omitting a path skips that simulator. The second uses two separate flight stacks, sensor streams and telemetry links in a shared world. Repeat a name for multiple instances. The limit is ten participants because PX4 assigns ten distinct local telemetry ports. Launch pads are 14 m apart. The simulator advances only when the motor commands due for that tick arrive. ArduPilot exchanges JSON and PWM at 1 kHz with a 250 Hz scheduler. PX4 exchanges MAVLink HIL frames at 250 Hz. A mixed run holds each PX4 command for four physics ticks. Each simulator boots on level ground. A process exit, missing response after startup, stale navigation or a collision stops the experiment.
+
+Use a fresh output folder. `experiment.json` records the seed, conditions, NED path, executable digests and available build labels. For PX4 the generated version header must match the compiled binary. The ArduPilot build label comes from the executable. `comparison.csv` and `comparison.json` summarize each vehicle. The trace and event files are in separate instance folders. A nonzero exit indicates an incomplete experiment. Inspect the local logs before retrying.
+
+Each pilot uses its own navigation estimate to reach five local waypoints at 6 m above the pad, then lands. The reference uses the native rotor controller and the Python survey follower. The external stacks supply individual motor commands. Time starts at the first armed sample and ends at disarm on the ground. Route error is the distance from truth to the current 3D leg. Minimum separation is measured between vehicle centers at every physics step. The report compares the latest reported local position with truth at 10 Hz, including telemetry delay and local origin offsets. Touchdown speed is the largest recorded downward contact speed. Battery use comes from the same illustrative pack model. PX4 receives noisy GPS positions and ideal velocities. ArduPilot synthesizes navigation observations internally from the JSON state. The stacks have different estimators, sensor timing and landing logic. A single run cannot rank them.
+
+For example, a seed 3 run of the first command gave these results. Startup timing can change the numbers.
+
+| Controller | Waypoints | Elapsed (s) | Position RMS (m) | Landing error (m) | Charge used (%) |
+|---|---:|---:|---:|---:|---:|
+| Kestrel | 5/5 | 27.6 | 0.22 | 0.14 | 2.83 |
+| PX4 | 5/5 | 32.0 | 1.30 | 0.03 | 2.80 |
+| ArduPilot | 5/5 | 37.0 | 0.13 | 0.28 | 3.20 |
+
+## Paired validation runs
+
+```sh
+python -m kestrel_tools.flight_checks --out runs/validation/paired --seeds 5 --plot
+```
+
+The two visual runs use the same seed and differ by one featureless patch. The report samples the third strip from 150 through 190 seconds and checks recovery. The weather runs compare three temperatures at two launch elevations with the same VTOL and route. The CSVs include outcomes for every seed. Plotting requires Matplotlib. The charts average the seed results at each condition.
+
+When scene vision or the atmosphere is enabled, the native simulator writes an additional 10 Hz `environment.csv` file. It includes density, pressure, true airspeed, dynamic pressure, required lift and rotor assistance per unit mass during aerodynamic wing flight, remaining charge, texture quality and rejection. Unused force fields are zero. Texture quality defaults to one with scene vision off. The original telemetry column layout stays unchanged.
+
+## Weather
+
+```sh
+./build/kestrel_sim scenarios/vtol_aero_wind.cfg --profile models/coastal_weather.cfg --out runs/coastal
+python -m kestrel_tools.profiles weather.csv --output runs/imported.cfg
+```
+
+The optional lower-atmosphere model applies a 6.5 K/km lapse rate, hydrostatic pressure and the ideal gas law. Set `site_elevation` in metres, `sea_pressure` in Pa and `ambient_temp` in °C at the site. Density affects wing forces, rotor thrust headroom, drag and hover demand. A wind zone uses north, east, radius, and three additional NED velocity components. It fades smoothly to zero at its edge. A negative last component models an updraft. Ridge lift uses the local slope and mean wind. These are simplified wind fields.
+
+The weather importer takes a time-ordered CSV with columns `t_s,wind_mps,from_deg,temp_c,pressure_pa,visibility_m,rain_mm_h`. It holds the first row's atmospheric conditions and translates subsequent winds into timed changes. Use sea-level pressure. Precipitation and visibility affect camera contrast.

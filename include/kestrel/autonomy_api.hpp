@@ -30,6 +30,8 @@ struct VehicleView {
   double sigma_h = 0.0;          // m, horizontal 1-sigma of the estimate
   double battery = 100.0;        // %
   double altitude = 40.0;        // m, the mission's cruise altitude
+  bool carrying = false;         // a slung load is on the hook
+  Vec3 load_offset = Vec3::Zero();  // where it hangs relative to the vehicle, NED, m (cable-angle sensor)
 };
 
 // What a skill may ask for.
@@ -39,6 +41,7 @@ struct Request {
   Vec3 target = Vec3::Zero();    // Goto: where to fly (NED)
   Vec3 velocity = Vec3::Zero();  // Goto: the target's own velocity, fed forward (a drifting datum)
   bool route = true;             // let the planner route around no-fly zones and known jammers
+  bool release = false;          // open the hook and drop a slung load
   std::string status;            // logged when it changes
 };
 
@@ -46,6 +49,9 @@ class Skill {
  public:
   virtual ~Skill() = default;
   virtual Request tick(const VehicleView& view) = 0;  // 10 Hz while the skill has control
+  // A copy with the same progress, for sim checkpoints (instant rewind in the live station).
+  // A skill that returns null still flies; rewinding its session replays from the start.
+  virtual std::unique_ptr<Skill> clone() const { return nullptr; }
 };
 
 // Builds a skill from the scenario's `skill_args`; throws std::invalid_argument on bad args.

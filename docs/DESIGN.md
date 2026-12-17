@@ -56,8 +56,14 @@ $$P \leftarrow F P F^\top + Q$$
 | Visual odometry | $s\,R^\top v + b_{vo}$ | $H_v = s R^\top$, $H_{\delta\theta} = s[R^\top v]_\times$, $H_{b_{vo}} = I$, $H_s = R^\top v$ |
 | Rotor drag | $b_{a,xy} - k\,(R^\top(v - w))_{xy}$ | $H_v = -k R^\top_{xy}$, $H_{\delta\theta} = -k[R^\top(v-w)]_{\times,xy}$, $H_{b_a} = [I_2\;0]$, $H_w = k R^\top_{xy,NE}$ |
 | Terrain fix | $p_{xy}$ | $H_{p_{xy}} = I_2$ |
+| Terrain height | $-p_z - (c + g_n p_n + g_e p_e)$ | $H_p = [-g_n,\ -g_e,\ -1]$ |
+| Airspeed (pitot) | $(R^\top(v - w))_x$ | $H_v = R^\top_{x}$, $H_{\delta\theta} = [R^\top(v-w)]_{\times,x}$, $H_w = -R^\top_{x,NE}$ |
+| Optical flow | $(R^\top v)_{xy} - d\,(b_{g,y},\, -b_{g,x})$ | $H_v = R^\top_{xy}$, $H_{\delta\theta} = [R^\top v]_{\times,xy}$, $H_{b_g} = d \begin{bmatrix} 0 & -1 & 0 \\ 1 & 0 & 0 \end{bmatrix}$ |
+| Lidar beam | $s = -(p_z + c + g_n p_n + g_e p_e) / (\gamma^\top R a)$, $\gamma = (g_n, g_e, 1)$ | $H_p = -\gamma^\top / (\gamma^\top R a)$, $H_{\delta\theta} = s\,\gamma^\top R [a]_\times / (\gamma^\top R a)$ |
 
 The VO attitude block follows from $R_\text{true}^\top v = (I - [\delta\theta]_\times) R^\top v = R^\top v + [R^\top v]_\times \delta\theta$. A unit test checks every column of $H$ against finite differences of $h(x \boxplus \delta x)$.
+
+Optical flow is the line-of-sight rate of the ground point on the camera axis (body $z$) at range $d$: $-v_{xy}/d - (\omega_y, -\omega_x)$. The simulator de-rotates it with the raw gyro sample and multiplies by the measured range, $z = -d\,(f + (\omega_{m,y}, -\omega_{m,x}))$, which leaves the body velocity less $d$ times the gyro bias; the range rides along with the measurement. The lidar beam $a$ (body frame) is modelled as the distance to the terrain plane fitted where it hit, so an attitude error that tips every beam is one state error, not independent noise on each. Fusing $d_z$, the drop to the hit point, with the tilt error added to its noise instead was 1.5× overconfident in position (ensemble NEES 8.2 against 3).
 
 The yaw Jacobian is numerical on purpose. The analytic ZYX form is easy to get wrong by a sign, it only runs at 10 Hz, and differencing costs six `atan2` calls.
 
@@ -83,6 +89,8 @@ The Joseph form is evaluated expanded, $P - K(PH^\top)^\top - (PH^\top)K^\top + 
 
 The UKF draws $2n$ sigma points $\hat x \boxplus \pm\sqrt{n}\,L_i$ (with $\lambda = 0$ every weight is $1/2n$), propagates them through the same strapdown model, and recovers the mean and covariance in the error space relative to the propagated centre point.
 
+The invariant EKF (right-invariant, Barrau and Bonnabel 2017) defines the attitude, velocity and position error in the world frame on $SE_2(3)$: $R = \mathrm{Exp}(\xi_\theta)\hat R$, $v = \mathrm{Exp}(\xi_\theta)\hat v + J_l(\xi_\theta)\,\xi_v$, and likewise $p$. To first order $\xi_\theta = \hat R\,\delta\theta$, $\xi_v = \delta v + [\hat v]_\times \xi_\theta$, $\xi_p = \delta p + [\hat p]_\times \xi_\theta$. In these coordinates the transition of the navigation block is $\begin{bmatrix} I & 0 & 0 \\ [g]_\times dt & I & 0 \\ \tfrac12 [g]_\times dt^2 & I\,dt & I \end{bmatrix}$ (rows $\theta, v, p$), independent of the estimate and the IMU sample; only the bias columns ($-\hat R\,dt$ and its $[\hat v]_\times$, $[\hat p]_\times$ images) depend on the estimate, which makes it the "imperfect" IEKF. The covariance is stored in the ESKF layout and mapped with $T(\hat x)$ around each step, $P \leftarrow T(\hat x^+)\,\Phi\,T(\hat x)^{-1} P (\cdot)^\top + Q$, which is lossless because both maps are evaluated where the estimate is. Gain and gating are coordinate-free, so the update matches the ESKF's until the correction, which is applied with the $SE_2(3)$ exponential and followed by re-expressing $P$ at the corrected estimate.
+
 The Joseph form keeps $P$ symmetric and positive definite under rounding; a unit test checks both after 4,000 mixed steps. The correction is injected ($p \mathrel{+}= \delta p$, $q \leftarrow q \otimes \mathrm{Exp}(\delta\theta)$, and so on). The reset Jacobian $G = I - [\tfrac12 \delta\theta]_\times$ is approximated by $I$; the difference is second order in the small corrections this filter makes.
 
 ## Integrity monitoring
@@ -93,7 +101,9 @@ The Joseph form keeps $P$ symmetric and positive definite under rounding; a unit
 
 ## Terrain-aided navigation
 
-The map is a sum of eight plane waves (90–420 m wavelengths), 0 at home. 400 particles over horizontal position move with the filter's velocity, with spread proportional to distance flown, and are weighted by $\exp(-\tfrac12 (h(p_i) - (\hat a - r))^2/\sigma^2)$, where $\hat a$ is estimated altitude and $r$ the laser range. Systematic resampling runs when the effective sample size drops below half. Updates only happen above 10 m and faster than 3 m/s: a single height fits a whole contour line, so a hovering vehicle learns nothing. Once the cloud is tighter than 12 m, its mean is fused at 1 Hz with covariance $3\Sigma + 4\,I$.
+The map is a sum of eight plane waves (90–420 m wavelengths), 0 at home. 400 particles over horizontal position move with the filter's velocity, with spread proportional to distance flown, and are weighted by $\exp(-\tfrac12 (h(p_i) - (\hat a - r))^2/\sigma^2)$, where $\hat a$ is estimated altitude and $r$ the laser range. Systematic resampling runs when the effective sample size drops below half. Updates only happen above 10 m and faster than 3 m/s: a single height fits a whole contour line, so a hovering vehicle learns nothing. Once the cloud is tighter than 12 m, its mean is fused once with covariance $3\Sigma + 4\,I$ (inflated because the particles moved with the filter's velocity) and the particle filter stops.
+
+From then on the filter tracks the terrain itself (tightly coupled, SITAN-style). At 5 Hz, while moving, it fits a plane $c + g_n n + g_e e$ to the map by central differences over $\pm\max(2, \sigma_h)$ around the estimate, where $\sigma_h$ is the horizontal 1σ. The laser height is then an ordinary scalar update with noise $\sigma_r^2 + m^2$, where $m$ is the RMS curvature of the terrain over that half-width. Each reading enters once, so unlike the particle filter's fixes nothing is counted twice. If $\sigma_h$ exceeds 20 m, or five heights in a row fail the gate, the plane may be on the wrong hill: the particle filter restarts around the estimate (`terrain_track_lost`).
 
 ## Path planning and runtime assurance
 

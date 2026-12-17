@@ -15,16 +15,21 @@
   <body>
     <a class="skip" href="#mission">Skip to mission map</a>
     <header class="masthead">
-      <a class="wordmark" href="../" aria-label="Kestrel Autonomy results"
+      <a class="wordmark" href="../" aria-label="Kestrel Autonomy home"
         ><svg viewBox="0 0 287 58" aria-hidden="true">
           <use href="assets/kestrel-autonomy.svg?v=wing-k#lockup" /></svg
       ></a>
-      <nav aria-label="Workspace">
+      <nav id="stationTabs" aria-label="Workspace" class="bracket-nav">
         <button data-go="plan">Plan</button><button data-go="operate" aria-current="page">Operate</button>
         <button data-go="fleet">Fleet</button><button data-go="replay">Replay</button>
         <button data-go="debrief">Debrief</button><button data-go="studio">Studio</button>
+        <button data-go="monte-carlo">Monte Carlo</button>
       </nav>
-      <div class="connection"><i class="status-dot"></i> Simulation</div>
+      <div class="annunciators" role="group" aria-label="Master alerts. Select to acknowledge.">
+        <button id="masterWarning" class="annun warning" data-level="Critical" title="Master warning: unacknowledged critical alerts. Select to acknowledge.">MASTER<br />WARNING</button>
+        <button id="masterCaution" class="annun caution" data-level="Warning" title="Master caution: unacknowledged warnings. Select to acknowledge.">MASTER<br />CAUTION</button>
+      </div>
+      <div class="connection"><i class="status-dot"></i> Simulation <span id="zulu" class="zulu">--:--:--Z</span></div>
       <div id="views">
         <button
           id="viewButton"
@@ -62,7 +67,7 @@
       </div>
       <button id="commands" class="outline" title="Commands and settings (Ctrl+K)">Menu <kbd>Ctrl K</kbd></button>
     </header>
-    <main>
+    <main id="station">
       <div class="title-row">
         <div class="mission-name">
           <h1 id="title">Kestrel Command</h1>
@@ -96,7 +101,10 @@
                   <option value="engineering">Engineering</option>
                 </select>
                 <button id="cameraButton" aria-pressed="false">Camera</button>
-                <button id="insTools" aria-pressed="false">Instructor</button>
+                <span class="map-guides">
+                  <button id="insTools" aria-pressed="false">Instructor - Add to map</button>
+                  <button id="tutorial" aria-pressed="false" disabled>TUTORIAL</button>
+                </span>
               </div>
               <div class="map-actions">
                 <div class="segmented" role="group" aria-label="Map perspective">
@@ -132,6 +140,9 @@
                 <button type="button" data-tool="no_fly_zones" aria-pressed="false">
                   <i class="swatch" style="--c: #3ddc97"></i>No-fly zone
                 </button>
+                <button type="button" data-tool="air_defenses" aria-pressed="false">
+                  <i class="swatch" style="--c: #ff3b30"></i>Air defense
+                </button>
                 <button type="button" data-tool="kill" aria-pressed="false">Simulate failure</button>
                 <span class="tool-hint" id="tool-hint" role="status">Click a drone to follow it.</span>
               </div>
@@ -141,7 +152,9 @@
                 <button id="wind">Wind gust</button>
               </div>
             </div>
+            <div id="vehicleBar" class="vehicle-bar" aria-label="Selected aircraft status"></div>
             <div class="map-stage">
+              <div id="missileAlert" role="alert" hidden></div>
               <div id="aircraftBar" class="panel" hidden>
                 <div class="spread">
                   <h2>Aircraft</h2>
@@ -192,6 +205,10 @@
                     ><input type="radio" name="basemap" value="street" /> OpenStreetMap
                     <small>2D · online</small></label
                   >
+                  <label
+                    ><input type="radio" name="basemap" value="dark" /> Dark streets
+                    <small>2D · online</small></label
+                  >
                 </fieldset>
                 <fieldset>
                   <legend>Overlays</legend>
@@ -200,6 +217,8 @@
                   <label><input type="checkbox" data-layer="effects" checked /> Exercise features</label>
                   <label><input type="checkbox" data-layer="lanes" checked /> Survey lanes</label>
                   <label><input type="checkbox" data-layer="tracks" checked /> Flight trails</label>
+                  <label><input type="checkbox" data-layer="rings" checked /> Range rings <small>Command</small></label>
+                  <label><input type="checkbox" data-layer="mgrs" checked /> MGRS grid <small>Command</small></label>
                   <label><input type="checkbox" data-layer="grid" /> Metric grid</label>
                   <label><input type="checkbox" data-layer="water" /> Water boundaries</label>
                   <label><input type="checkbox" data-layer="fence" /> Scenario geofence</label>
@@ -212,6 +231,7 @@
               <div class="map-credit" id="map-credit"></div>
 
               <div class="map-notice" id="map-notice" role="status" hidden></div>
+              <div id="cursor" class="cursor-readout" aria-hidden="true"></div>
               <div id="legend" class="overlay-info"></div>
               <div id="camera" hidden>
                 <div class="row">
@@ -327,9 +347,10 @@
       </div>
       <footer>
         <span id="performance">WebAssembly simulation</span><span id="datum-note"></span>
-        <a href="lab.html">Simulation lab</a><a href="../">Analytics</a>
+        <a href="lab.html">Simulation lab</a><a href="#monte-carlo">Monte Carlo</a>
       </footer>
     </main>
+    <iframe id="results" title="Monte Carlo simulation results" hidden></iframe>
     <dialog id="sheet">
       <div class="panel-head">
         <h2 id="sheet-title"></h2>
@@ -337,6 +358,19 @@
       </div>
       <div id="content"></div>
     </dialog>
+    <div id="tutorialGuide" hidden>
+      <div class="tutorial-card">
+        <button type="button" id="endTutorial" aria-label="End tutorial" title="End tutorial">&times;</button>
+        <div id="tutorialText" role="status" aria-atomic="true">
+          <div id="tutorialStep"></div>
+          <strong id="tutorialTitle"></strong>
+          <p id="tutorialHint"></p>
+        </div>
+      </div>
+      <svg class="tutorial-arrow" viewBox="0 0 88 48" aria-hidden="true">
+        <path d="M2 20H62L49 7L56 0L81 24L56 48L49 41L62 28H2Z" fill="currentColor" />
+      </svg>
+    </div>
     <div id="toast" role="status" hidden></div>
     <input type="file" hidden id="importer" accept=".json" />
     <script src="assets/vendor/leaflet.js"></script>

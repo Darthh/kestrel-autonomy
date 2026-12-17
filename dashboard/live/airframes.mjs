@@ -2,6 +2,7 @@
 // The only moving nodes are rotors with a translated pivot and a known shaft axis.
 export const models = {
   vbat: "V-BAT",
+  xbat: "X-BAT",
   ghostx: "Ghost-X",
   bolt: "Bolt",
   mq9: "MQ-9 Reaper",
@@ -10,9 +11,149 @@ export const models = {
   rq4b: "RQ-4B Global Hawk",
   rq7b: "RQ-7B Shadow",
   mq8c: "MQ-8C Fire Scout",
+  lucas: "LUCAS",
+  x47b: "X-47B",
+  neuron: "nEUROn",
+  avenger: "Avenger",
+  akinci: "Bayraktar AKINCI",
+  aksungur: "TAI Aksungur",
+  mavic3: "DJI Mavic 3",
+  evomax: "Autel EVO Max",
+  mq28: "MQ-28 Ghost Bat",
+  vampire: "Vampire",
+  orlan10: "Orlan-10",
+  leleka: "Leleka-100",
+  shark: "Shark",
+  tb2: "Bayraktar TB2",
+  mohajer6: "Mohajer-6",
+  ch95: "CH-95",
+  wingloong2: "Wing Loong II",
+  hermes900: "Hermes 900",
+  shahed238: "Shahed-238",
+  shahed136: "Shahed-136",
+  lancet: "Lancet",
+  switchblade600: "Switchblade 600",
+  hx2: "HX-2",
+  warmate: "Warmate",
+  hornet: "Hornet",
+  harop: "Harop",
+  fp1: "FP-1",
+  liutyi: "AN-196 Liutyi",
+  gerbera: "Gerbera",
+  molniya: "Molniya",
+  ram2x: "RAM II",
+  fpv: "FPV quadcopter",
 };
+// One-way attack and loitering drones start in the hangar's Single-use group, the rest in
+// Reusable. Groups are a local gallery preference and do not change how an aircraft flies.
+const singleUse = new Set(["lucas", "shahed238", "shahed136", "lancet", "switchblade600", "hx2", "warmate", "hornet", "harop", "fp1", "liutyi", "gerbera", "molniya", "ram2x", "fpv"]);
+export function hangarGroup(id, choices = {}) {
+  const group = choices[id];
+  if (group === "single" || group === "reusable" || group === "") return group;
+  return singleUse.has(id) ? "single" : Object.hasOwn(models, id) ? "reusable" : "";
+}
+// Avg cost, max speed, max height (ceiling) and max range from public reports.
+// "~" marks an estimate where sources disagree or publish no figure.
+export const specs = {
+  vbat: ["~$1 million", "~150 km/h", "6,100 m", "130 km"],
+  xbat: ["~$27 million", "~1,000 km/h", "15,200 m", "3,700 km"],
+  ghostx: ["~$150,000", "~100 km/h", "~3,000 m", "25 km"],
+  bolt: ["~$40,000", "~65 km/h", "~1,500 m", "20 km"],
+  mq9: ["$32 million", "480 km/h", "15,200 m", "1,900 km"],
+  mq1b: ["$4 million", "215 km/h", "7,600 m", "1,100 km"],
+  mq8b: ["~$15 million", "215 km/h", "6,100 m", "200 km"],
+  mq8c: ["~$24 million", "215 km/h", "4,900 m", "~280 km"],
+  rq4b: ["$130 million", "575 km/h", "18,300 m", "23,000 km"],
+  rq7b: ["$750,000", "205 km/h", "4,500 m", "110 km"],
+  lucas: ["$35,000", "190 km/h", "~3,000 m", "800 km"],
+  x47b: ["~$400 million", "~1,000 km/h", "12,200 m", "3,900 km"],
+  neuron: ["~$450 million", "~980 km/h", "~14,000 m", "~3,000 km"],
+  avenger: ["~$15 million", "740 km/h", "15,200 m", "~2,900 km"],
+  akinci: ["~$15 million", "360 km/h", "12,200 m", "~7,500 km"],
+  aksungur: ["~$5 million", "215 km/h", "12,000 m", "~3,300 km"],
+  mavic3: ["$2,200", "75 km/h", "6,000 m", "30 km"],
+  evomax: ["~$10,000", "~80 km/h", "7,000 m", "20 km"],
+  mq28: ["~$12 million", "~970 km/h", "~12,200 m", "3,700 km"],
+  vampire: ["~$10,000", "~80 km/h", "~500 m", "~40 km"],
+  orlan10: ["~$100,000", "150 km/h", "5,000 m", "120 km"],
+  leleka: ["~$80,000", "140 km/h", "1,500 m", "~100 km"],
+  shark: ["~$300,000", "130 km/h", "3,000 m", "60 km"],
+  tb2: ["~$5 million", "220 km/h", "7,600 m", "150 km"],
+  mohajer6: ["~$1 million", "200 km/h", "5,500 m", "200 km"],
+  ch95: ["~$2 million", "~280 km/h", "5,000 m", "~4,000 km"],
+  wingloong2: ["~$2 million", "370 km/h", "9,000 m", "~4,000 km"],
+  hermes900: ["~$6.8 million", "220 km/h", "9,100 m", "1,000 km"],
+  shahed238: ["~$1.4 million", "~600 km/h", "~9,000 m", "~1,500 km"],
+  shahed136: ["~$35,000", "185 km/h", "~4,000 m", "~2,500 km"],
+  lancet: ["~$35,000", "~300 km/h", "~5,000 m", "40 km"],
+  switchblade600: ["~$100,000", "185 km/h", "~1,500 m", "40 km"],
+  hx2: ["~$19,000", "220 km/h", "~1,000 m", "100 km"],
+  warmate: ["~$33,000", "150 km/h", "~1,000 m", "30 km"],
+  hornet: ["~$5,000", "~250 km/h", "~1,000 m", "~150 km"],
+  harop: ["~$1 million", "415 km/h", "4,600 m", "1,000 km"],
+  fp1: ["~$55,000", "~400 km/h", "~3,000 m", "1,600 km"],
+  liutyi: ["~$200,000", "~160 km/h", "~2,000 m", "~2,500 km"],
+  gerbera: ["~$10,000", "~160 km/h", "~3,000 m", "~300 km"],
+  molniya: ["~$1,600", "~120 km/h", "~1,000 m", "~50 km"],
+  ram2x: ["~$15,000", "~150 km/h", "~1,500 m", "~30 km"],
+  fpv: ["~$400", "~140 km/h", "~500 m", "~10 km"],
+};
+// Battery-powered aircraft. The rest burn fuel, which the instruments label FUEL.
+export const electric = new Set([
+  "ghostx", "bolt", "mavic3", "evomax", "vampire", "leleka", "shark",
+  "lancet", "switchblade600", "hx2", "warmate", "hornet", "molniya", "ram2x", "fpv",
+]);
+export const countries = {
+  us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China", ru: "Russia",
+  de: "Germany", pl: "Poland", il: "Israel", ua: "Ukraine", au: "Australia",
+};
+// The flag represents the lead developer's country, independent of the livery.
+export const origins = {
+  vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
+  mq9: "us", mq1b: "us", mq8b: "us", rq4b: "us", rq7b: "us", mq8c: "us",
+  lucas: "us", x47b: "us", neuron: "fr", shahed238: "ir", shahed136: "ir",
+  avenger: "us", akinci: "tr", aksungur: "tr", mavic3: "cn", evomax: "cn",
+  lancet: "ru", switchblade600: "us", hx2: "de", warmate: "pl", hornet: "us", harop: "il",
+  fp1: "ua", liutyi: "ua", gerbera: "ru", molniya: "ru", ram2x: "ua", mq28: "au",
+  fpv: "ru", vampire: "ua", orlan10: "ru", leleka: "ua", shark: "ua", tb2: "tr",
+  mohajer6: "ir", ch95: "cn", wingloong2: "cn", hermes900: "il",
+};
+export const hangarSorts = {
+  name: "Name",
+  country: "Country",
+  date: "Creation date",
+  cost: "Avg cost",
+  speed: "Max speed",
+  range: "Max range",
+  height: "Max height",
+};
+const specIndex = { cost: 0, speed: 1, height: 2, range: 3 };
+const alphabet = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+export const hangarAscending = (by) => by === "name" || by === "country";
+
+// Sort a copy for both hangar controls. Keep the plan's catalogue order intact.
+export function hangarOrder(entries, by = "name", ascending = hangarAscending(by)) {
+  const rows = entries.map(({ id, debut }) => {
+    if (by === "name") return { id, value: models[id], label: "" };
+    if (by === "country") return { id, value: countries[origins[id]], label: "" };
+    if (by === "date") {
+      const label = debut ? (debut.estimated ? "~" : "") + debut.year : "";
+      return { id, value: debut?.year, label };
+    }
+    const label = specs[id][specIndex[by]];
+    const amount = parseFloat(label.replace(/[~$,]/g, ""));
+    return { id, value: label.endsWith(" million") ? amount * 1e6 : amount, label };
+  });
+  return rows.sort((a, b) => {
+    if ((a.value == null) !== (b.value == null)) return a.value == null ? 1 : -1;
+    const delta = typeof a.value === "string" ? alphabet.compare(a.value, b.value) : a.value - b.value;
+    return (ascending ? delta : -delta) || alphabet.compare(models[a.id], models[b.id]);
+  });
+}
+
 export const proxy = {
   vbat: "tailsitter",
+  xbat: "tailsitter",
   bolt: "multirotor",
   ghostx: "multirotor",
   mq9: "vtol",
@@ -21,9 +162,19 @@ export const proxy = {
   rq4b: "vtol",
   rq7b: "vtol",
   mq8c: "multirotor",
+  // The rest fly the physics of their class: rotorcraft hover, fixed wings use the VTOL model.
+  mavic3: "multirotor", evomax: "multirotor", vampire: "multirotor",
+  lucas: "vtol", x47b: "vtol", neuron: "vtol", avenger: "vtol", akinci: "vtol", aksungur: "vtol",
+  mq28: "vtol", orlan10: "vtol", leleka: "vtol", shark: "vtol", tb2: "vtol", mohajer6: "vtol",
+  ch95: "vtol", wingloong2: "vtol", hermes900: "vtol",
+  shahed238: "vtol", shahed136: "vtol", lancet: "vtol", switchblade600: "vtol", hx2: "vtol", warmate: "vtol",
+  hornet: "vtol", harop: "vtol", fp1: "vtol", liutyi: "vtol", gerbera: "vtol", molniya: "vtol", ram2x: "vtol",
+  fpv: "multirotor",
 };
+// Largest horizontal extent of each model, which sizes its map symbol.
 const spans = {
   vbat: 3.25,
+  xbat: 3.67,
   bolt: 1.64,
   ghostx: 2.35,
   mq9: 3.9,
@@ -32,6 +183,11 @@ const spans = {
   rq4b: 4.94,
   rq7b: 3.16,
   mq8c: 2.82,
+  lucas: 2.85, x47b: 4.05, neuron: 3.98, avenger: 4.26, akinci: 4.33, aksungur: 4.85,
+  mavic3: 2.55, evomax: 2.86, mq28: 3.34, vampire: 2.86, orlan10: 3.16, leleka: 2.39,
+  shark: 3.48, tb2: 4.05, mohajer6: 3.65, ch95: 4.15, wingloong2: 4.34, hermes900: 4.05,
+  shahed238: 2.97, shahed136: 3.04, lancet: 3.03, switchblade600: 2.76, hx2: 2.44, warmate: 3.37,
+  hornet: 3.75, harop: 3.28, fp1: 3.6, liutyi: 4.05, gerbera: 2.43, molniya: 2.11, ram2x: 1.85, fpv: 1.09,
 };
 const vertex = `
 attribute vec3 position,normal;
@@ -122,8 +278,7 @@ export function decode(buffer) {
   });
 }
 
-function renderer() {
-  const canvas = document.createElement("canvas");
+function renderer(canvas) {
   const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
   if (!gl) throw Error("Aircraft previews need WebGL.");
   const program = gl.createProgram();
@@ -157,15 +312,25 @@ function renderer() {
   };
   const batches = new Map();
   function upload(name, buffer) {
-    batches.set(
-      name,
-      decode(buffer).map(({ vertices, indices, ...part }) => ({
+    const parts = decode(buffer);
+    batches.set(name, {
+      points: previewPoints(parts),
+      meshes: parts.map(({ vertices, indices, ...part }) => ({
         ...part,
         vertex: load(gl.ARRAY_BUFFER, vertices),
         index: load(gl.ELEMENT_ARRAY_BUFFER, indices),
         count: indices.length,
-      }))
-    );
+      })),
+    });
+  }
+  function frame(id, basis, yaw, pitch, aspect) {
+    const batch = batches.get(id);
+    if (!batch) return null;
+    const last = batch.frame;
+    if (!last || last.yaw !== yaw || last.pitch !== pitch || last.aspect !== aspect) {
+      batch.frame = { yaw, pitch, aspect, ...previewFrame(batch.points, basis, aspect) };
+    }
+    return batch.frame;
   }
   function draw(ctx, name, transform, offset, zoom, t, wing, w, h, perspective) {
     if (!batches.has(name) || gl.isContextLost()) return false;
@@ -183,7 +348,7 @@ function renderer() {
     gl.uniform3fv(uniforms.offset, offset);
     gl.uniform1f(uniforms.perspective, perspective ? 1 : 0);
     gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
-    for (const part of batches.get(name)) {
+    for (const part of batches.get(name).meshes) {
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vertex);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.index);
       attributes.forEach((loc, i) => {
@@ -200,35 +365,124 @@ function renderer() {
     ctx.drawImage(canvas, 0, 0);
     return true;
   }
-  return { upload, draw };
+  return { upload, draw, frame, hasRotors: (id) => batches.get(id)?.meshes.length > 1 };
 }
-let gpu;
-export async function loadModels(onchange) {
-  gpu = renderer();
+let gpu, previewCanvas;
+const requests = new Map();
+export const modelLoading = (id) => requests.get(id) === "loading";
+export async function loadModels(onchange, ids = Object.keys(models)) {
+  if (!previewCanvas) {
+    const canvas = document.createElement("canvas");
+    gpu = renderer(canvas);
+    previewCanvas = canvas;
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      gpu = null;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      // Buffers belonged to the lost context. Reload finished requests from the
+      // browser cache. In-flight requests can upload into the new context.
+      gpu = renderer(canvas);
+      const ready = [...requests.keys()].filter((id) => !modelLoading(id));
+      for (const id of ready) requests.delete(id);
+      loadModels(onchange, ready).catch((error) => console.warn(error.message));
+    });
+  }
   await Promise.all(
-    Object.keys(models).map(async (id) => {
-      const r = await fetch("assets/aircraft/" + id + ".glb");
-      if (!r.ok) throw Error("Unavailable aircraft model " + id);
-      gpu.upload(id, await r.arrayBuffer());
-      onchange();
+    ids.map(async (id) => {
+      if (requests.has(id)) return;
+      requests.set(id, "loading");
+      try {
+        const r = await fetch("assets/aircraft/" + id + ".glb");
+        if (!r.ok) throw Error("Unavailable aircraft model " + id);
+        const buffer = await r.arrayBuffer();
+        gpu?.upload(id, buffer);
+        requests.set(id, "ready");
+      } catch (error) {
+        requests.delete(id); // Retry a missing model the next time it is needed.
+        throw error;
+      } finally {
+        onchange(id);
+      }
     })
   );
 }
-export function previewModel(canvas, id, yaw = 2.51, pitch = 0.55, t = 0) {
+// Bound each spinning part by its full sweep. The camera stays still as the
+// blades turn, even when a long blade would otherwise extend beyond the frame.
+export function previewPoints(parts) {
+  const points = [];
+  for (const { name, pivot, vertices } of parts) {
+    if (name === "Body") {
+      for (let i = 0; i < vertices.length; i += 10) points.push(vertices[i], vertices[i + 1], vertices[i + 2]);
+      continue;
+    }
+    const axis = { X: 0, Y: 2, Z: 1 }[name.split("_")[1]]; // Blender Z-up to glTF Y-up
+    const u = (axis + 1) % 3,
+      v = (axis + 2) % 3;
+    let radius = 0,
+      half = 0;
+    for (let i = 0; i < vertices.length; i += 10) {
+      radius = Math.max(radius, Math.hypot(vertices[i + u], vertices[i + v]));
+      half = Math.max(half, Math.abs(vertices[i + axis]));
+    }
+    const sides = 48;
+    radius /= Math.cos(Math.PI / sides);
+    for (const h of [-half, half]) {
+      const p = [...pivot];
+      p[axis] += h;
+      for (let i = 0; i < sides; i++) {
+        const a = (2 * Math.PI * i) / sides;
+        p[u] = pivot[u] + radius * Math.cos(a);
+        p[v] = pivot[v] + radius * Math.sin(a);
+        points.push(...p);
+      }
+    }
+  }
+  return new Float32Array(points);
+}
+export function previewFrame(vertices, basis, aspect) {
+  const axes = [basis(1, 0, 0), basis(0, 1, 0), basis(0, 0, 1)];
+  let left = Infinity,
+    right = -Infinity,
+    bottom = Infinity,
+    top = -Infinity;
+  for (let i = 0; i < vertices.length; i += 3) {
+    const x = vertices[i],
+      y = vertices[i + 1],
+      z = vertices[i + 2];
+    const u = axes[0][0] * x + axes[1][0] * y + axes[2][0] * z;
+    const v = axes[0][1] * x + axes[1][1] * y + axes[2][1] * z;
+    left = Math.min(left, u);
+    right = Math.max(right, u);
+    bottom = Math.min(bottom, v);
+    top = Math.max(top, v);
+  }
+  return {
+    offset: [-(left + right) / 2, -(bottom + top) / 2, 0],
+    scale: 1.72 / Math.max(right - left, aspect * (top - bottom)),
+  };
+}
+
+export function hasRotors(id) {
+  return gpu?.hasRotors(id) ?? false;
+}
+
+export const studioAngles = [2.51, 0.55];
+
+export function previewBasis(yaw, pitch) {
   const sn = Math.sin(yaw),
     cs = Math.cos(yaw),
     sp = Math.sin(pitch),
     cp = Math.cos(pitch);
-  const basis = (x, y, z) => [
-    cs * z - sn * x,
-    (x * cs + z * sn) * sp + y * cp,
-    (x * cs + z * sn) * cp - y * sp,
-  ];
+  return (x, y, z) => [cs * z - sn * x, (x * cs + z * sn) * sp + y * cp, (x * cs + z * sn) * cp - y * sp];
+}
+export function previewModel(canvas, id, yaw = studioAngles[0], pitch = studioAngles[1], t = 0) {
+  const basis = previewBasis(yaw, pitch);
   const ctx = canvas.getContext("2d"),
     { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
-  const scale = Math.min(1.82, (2.68 * h) / w) / spans[id];
-  return gpu?.draw(ctx, id, basis, [0, 0, 0], scale, t, false, w, h, false);
+  const fit = gpu?.frame(id, basis, yaw, pitch, w / h);
+  return !!fit && gpu.draw(ctx, id, basis, fit.offset, fit.scale, t, false, w, h, false);
 }
 export function pose([q, r, s, f], x, up, y) {
   const z = -up;

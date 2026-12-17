@@ -1,84 +1,94 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="night">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Simulation lab · Kestrel</title>
+  <meta name="theme-color" content="#10171a">
+  <title>Simulation lab · Kestrel Command</title>
   <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="station.css">
   <link rel="stylesheet" href="live.css">
 </head>
 <body>
-  <header class="top">
-    <div>
-      <svg class="kestrel-signature" viewBox="0 0 287 58" role="img" aria-label="Kestrel Autonomy"><use href="assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg>
-      <p class="eyebrow"><a href="./">Ground station</a> · <a href="../">Monte Carlo results</a></p>
-      <h1>Simulation lab</h1>
-      <p class="sub">The real C++ stack (filters, behavior trees, auction, avoidance) compiled to WebAssembly and running in this page. Draw jammers, kill drones, cut links, and watch the autonomy respond. Every action becomes a scenario line you can export and replay exactly.</p>
-    </div>
-    <div class="top-actions">
-      <label>Scenario <select id="preset"></select></label>
-      <label>Seed <input id="seed" type="number" min="1" max="9999" value="1"></label>
-      <button type="button" id="restart">Restart</button>
-      <button type="button" id="demo">Play a demo</button>
-      <button type="button" id="theme">Dark theme</button>
-    </div>
+  <a class="skip" href="#map">Skip to simulation map</a>
+  <header class="masthead">
+    <a class="wordmark" href="../" aria-label="Kestrel Autonomy home"><svg viewBox="0 0 287 58" aria-hidden="true"><use href="assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg></a>
+    <nav id="stationTabs" aria-label="Kestrel Command" class="bracket-nav">
+      <a href="./">Operate</a><a href="./#monte-carlo">Monte Carlo</a><a href="lab.html" aria-current="page">Lab</a>
+    </nav>
+    <button type="button" id="theme" class="outline">Day theme</button>
   </header>
-  <main class="live">
-    <section class="card map-card">
-      <div class="map-bar">
-        <div class="tools" role="radiogroup" aria-label="Map tool">
+  <main>
+    <div class="title-row">
+      <div class="mission-name">
+        <h1>Simulation lab</h1>
+        <div class="location">Real C++ autonomy stack · WebAssembly</div>
+      </div>
+      <div class="row lab-setup">
+        <label class="field"><span class="caption">Scenario</span><select id="preset"></select></label>
+        <label class="field"><span class="caption">Seed</span><input id="seed" type="number" min="1" max="9999" value="1"></label>
+        <button type="button" id="restart" class="outline"><svg aria-hidden="true" class="icon"><use href="assets/icons.svg#refresh"/></svg> Restart</button>
+        <button type="button" id="demo" class="primary">Play demo</button>
+      </div>
+    </div>
+    <div class="console">
+      <section class="panel" aria-label="Simulation map">
+        <div class="tool-row" role="radiogroup" aria-label="Map tool">
           <button type="button" data-tool="select" aria-pressed="true">Select drone</button>
-          <button type="button" data-tool="gps_jammers" aria-pressed="false"><span class="swatch jam"></span>GPS jammer</button>
-          <button type="button" data-tool="gps_spoofers" aria-pressed="false"><span class="swatch spoof"></span>GPS spoofer</button>
-          <button type="button" data-tool="comm_jammers" aria-pressed="false"><span class="swatch comm"></span>Radio jammer</button>
-          <button type="button" data-tool="no_fly_zones" aria-pressed="false"><span class="swatch nfz"></span>No-fly zone</button>
-          <button type="button" data-tool="kill" aria-pressed="false">Kill drone</button>
+          <button type="button" data-tool="gps_jammers" aria-pressed="false"><i class="swatch" style="--c:#ff6b6b"></i>GPS jammer</button>
+          <button type="button" data-tool="gps_spoofers" aria-pressed="false"><i class="swatch" style="--c:#f2b03d"></i>GPS spoofer</button>
+          <button type="button" data-tool="comm_jammers" aria-pressed="false"><i class="swatch" style="--c:#b98cff"></i>Radio jammer</button>
+          <button type="button" data-tool="no_fly_zones" aria-pressed="false"><i class="swatch" style="--c:#3ddc97"></i>No-fly zone</button>
+          <button type="button" data-tool="kill" aria-pressed="false">Simulate failure</button>
+          <span class="tool-hint" id="hint" role="status">Click a drone to follow it.</span>
         </div>
-        <p class="hint" id="hint">Click a drone to follow it.</p>
-      </div>
-      <canvas id="map" aria-label="Map of the drones, their uncertainty and the threats" tabindex="0"></canvas>
-      <div class="playback">
-        <button type="button" id="play" class="primary">Pause</button>
-        <label>Speed <select id="speed">
-          <option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option>
-          <option value="10">10×</option><option value="25">25×</option></select></label>
-        <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Rewind to a past time">
-        <span id="clock" class="clock">t = 0 s</span>
-      </div>
-    </section>
-    <aside class="side">
-      <section class="card">
-        <h3>Events</h3>
-        <div class="actions">
-          <button type="button" data-outage="link_losses" data-seconds="30">Cut C2 link (30 s)</button>
-          <button type="button" data-outage="vo_outages" data-seconds="60">Lose visual odometry (60 s)</button>
-          <button type="button" data-outage="gps_outages" data-seconds="45">Lose GPS everywhere (45 s)</button>
+        <canvas id="map" aria-label="Map of the drones, their uncertainty and the threats" tabindex="0"></canvas>
+        <div class="transport">
+          <button type="button" id="play" class="primary">Pause</button>
+          <label class="select-wrap speed"><select id="speed" aria-label="Playback speed">
+            <option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option>
+            <option value="10">10×</option><option value="25">25×</option></select><svg aria-hidden="true" class="icon"><use href="assets/icons.svg#chevron-down"/></svg></label>
+          <input type="range" id="scrub" min="0" max="1" step="1" value="0" aria-label="Rewind to a past time">
+          <span id="clock" class="mono dim">t = 0 s</span>
         </div>
-        <div class="wind">
-          <label>Wind <input type="range" id="wind-speed" min="0" max="15" step="1" value="4"> <span id="wind-speed-out">4 m/s</span></label>
-          <label>from <input type="number" id="wind-from" min="0" max="359" step="15" value="270"> °</label>
-          <button type="button" id="wind-apply">Set wind</button>
-        </div>
-        <ul class="zones" id="zones"></ul>
       </section>
-      <section class="card">
-        <h3>Drones</h3>
-        <ul class="drones" id="drones"></ul>
-      </section>
-      <section class="card">
-        <h3 id="chart-title">Navigation error</h3>
-        <p class="sub">True error (line) against the filter's own 3-sigma (band), last two minutes.</p>
-        <canvas id="chart" height="130" aria-label="Error and 3-sigma of the selected drone"></canvas>
-      </section>
-      <section class="card">
-        <div class="log-head"><h3>Decision log</h3><button type="button" id="export">Export scenario</button></div>
-        <ol class="log" id="log"></ol>
-      </section>
-    </aside>
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2><svg aria-hidden="true" class="icon"><use href="assets/icons.svg#activity"/></svg> Instructor</h2></div>
+          <div class="pad lab-stack">
+            <div class="row">
+              <button type="button" class="outline" data-outage="link_losses" data-seconds="30">Link loss 30 s</button>
+              <button type="button" class="outline" data-outage="vo_outages" data-seconds="60">VO loss 60 s</button>
+              <button type="button" class="outline" data-outage="gps_outages" data-seconds="45">GPS loss 45 s</button>
+            </div>
+            <div class="row">
+              <label class="row">Wind <input type="range" id="wind-speed" min="0" max="15" step="1" value="4"> <span id="wind-speed-out" class="mono">4 m/s</span></label>
+              <label class="row">from <input type="number" id="wind-from" min="0" max="359" step="15" value="270"> °</label>
+              <button type="button" class="outline" id="wind-apply">Set wind</button>
+            </div>
+            <ul class="zones" id="zones"></ul>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2><svg aria-hidden="true" class="icon"><use href="assets/icons.svg#drone"/></svg> Fleet</h2></div>
+          <ul class="drones" id="drones"></ul>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2 id="chart-title">Navigation error</h2></div>
+          <div class="pad lab-stack"><p class="muted">Line: true error. Band: the filter's own 3σ. Last 2 min.</p><canvas id="chart" height="130" aria-label="Error and 3-sigma of the selected drone over the last two minutes"></canvas></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2><svg aria-hidden="true" class="icon"><use href="assets/icons.svg#timeline"/></svg> Decisions</h2><button type="button" id="export">Export scenario <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#download"/></svg></button></div>
+          <ol class="log" id="log"></ol>
+        </section>
+      </aside>
+    </div>
+    <footer>
+      <span>Simulation: vehicles, sensors and threats are models, not flight hardware.</span>
+      <span>Exported scenarios replay bit for bit with <code>kestrel_swarm file.cfg --seed N</code></span>
+    </footer>
   </main>
-  <div class="overlay" id="overlay" hidden><p id="overlay-text">Loading the WebAssembly module…</p></div>
-  <p class="foot">A simulation: the vehicles, sensors and threats are models, not flight hardware. Exported scenarios replay bit for bit with <code>kestrel_swarm file.cfg --seed N</code>.</p>
+  <div class="overlay" id="overlay" hidden><p class="panel pad" id="overlay-text">Loading the WebAssembly module…</p></div>
   <script src="presets.js"></script>
   <script src="kestrel_live.js"></script>
   <script src="live.js"></script>

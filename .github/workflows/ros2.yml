@@ -17,6 +17,7 @@ jobs:
   sil:
     name: ROS 2 Jazzy software-in-the-loop
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ros:jazzy
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +40,7 @@ jobs:
   px4-bridge:
     name: PX4 bridge (builds against px4_msgs)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: ros:jazzy
     steps:
       - uses: actions/checkout@v7

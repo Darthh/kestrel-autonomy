@@ -54,7 +54,7 @@ export function studio(p, active, history) {
     btn("plugin", "Configure in Plan") +
     "<h3>Engineering</h3>" +
     btn("validation", "Compare recorded flights") +
-    '<div class="row"><a href="../">Analytics</a><a href="lab.html">Simulation lab</a><a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/COMMAND.md">SDK guide</a></div></section>'
+    '<div class="row"><a href="#monte-carlo">Monte Carlo</a><a href="lab.html">Simulation lab</a><a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/COMMAND.md">SDK guide</a></div></section>'
   );
 }
 export function experiment(plan, n, diff, makeConfig, progress, finish) {

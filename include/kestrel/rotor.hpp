@@ -1,0 +1,101 @@
+#pragma once
+
+#include <vector>
+
+#include "kestrel/math.hpp"
+
+namespace kestrel {
+
+// A multirotor airframe: n rotors evenly spaced on arms in an X layout, spinning in
+// alternate directions. Mass and inertia are for the empty airframe; a payload scales both.
+struct RotorSpec {
+  int rotors = 4;                 // 4 (quad X) or 6 (hex X)
+  double mass = 1.5;              // kg
+  double arm = 0.25;              // m, centre to rotor
+  Vec3 inertia{0.015, 0.015, 0.025};  // kg m^2, body x y z
+  double yaw_moment = 0.016;      // m: reaction torque per newton of thrust
+  double rotor_radius = 0.12;     // m, for ground effect
+  double thrust_to_weight = 2.0;  // all rotors at full thrust, over the empty weight
+  Vec2 cg = Vec2::Zero();  // horizontal centre of mass relative to hub, m
+  double motor_tau = 0.04;        // s, rotor thrust spin-up time constant
+};
+
+// Six-degree-of-freedom rotorcraft: per-rotor thrust with a first-order motor lag, rigid-body
+// rotation (J dw/dt = tau - w x J w), and the flight controller's inner loops, which turn a
+// wanted thrust vector and heading into rotor commands:
+//   attitude (SO(3) error, log map) -> body-rate setpoint -> rate loop -> torque -> mixer.
+// The mixer keeps thrust and roll/pitch first and gives up yaw when the rotors saturate, so
+// yaw authority is limited the way it is on a real multirotor. A rotor can fail (a share of
+// its thrust lost); the controller is told, as ESC telemetry would tell it, and re-allocates
+// over the rest. A failure can also go unreported, until a detector (fdi.hpp) isolates it. With too few rotors left to hold yaw (a quad), it stops trying: it keeps the
+// thrust direction only and lets the airframe spin.
+class Rotorcraft {
+ public:
+  explicit Rotorcraft(const RotorSpec& spec = {});
+
+  // Advances the rotation by dt toward `thrust_cmd` (wanted thrust per unit mass, world
+  // frame) and `yaw`; `mass_factor` is (1 + payload). `thrust_gain` scales every rotor's
+  // thrust (ground effect). Substeps internally.
+  void step(const Vec3& thrust_cmd, double yaw, double mass_factor, double thrust_gain, double dt);
+  // Advances by dt with each rotor's thrust commanded directly as a fraction (0..1) of its
+  // maximum, as an autopilot's motor outputs are, bypassing the inner loops and the mixer.
+  // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
+  // front right); even rotors spin counter-clockwise, odd ones clockwise.
+  void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
+  // Standing on the ground: level at `yaw` and not rotating. The rotors keep spinning up.
+  void settle(double yaw);
+
+  // Thrust per unit mass, world frame, averaged over the last step.
+  const Vec3& thrust() const { return thrust_avg_; }
+  const Mat3& attitude() const { return R_; }
+  const Vec3& rates() const { return w_; }  // body frame, rad/s
+  const std::vector<double>& rotorThrust() const { return thrust_; }  // N
+  double maxRotorThrust() const { return t_max_; }  // N per rotor
+  // Per-rotor thrust (N) the last step's commands give through the nominal motor lag, as if
+  // every motor were healthy, averaged over the step: the controller's own motor model.
+  const std::vector<double>& modelThrust() const { return model_avg_; }
+
+  // Rotor i keeps `efficiency` (0 = dead, 1 = healthy) of its thrust from now on. Unless
+  // `reported`, the controller keeps allocating as if it were healthy until reportRotor.
+  void failRotor(int i, double efficiency, bool reported = true);
+  // The controller learns that rotor i keeps `efficiency` and re-allocates over the rest.
+  void reportRotor(int i, double efficiency);
+  bool yawLost() const { return yaw_lost_; }
+  const RotorSpec& spec() const { return spec_; }
+
+  // The mixer: per-rotor thrusts (N) for a collective thrust (N) and body torques (N m),
+  // within [0, max]. Thrust and roll/pitch come first; yaw takes what is left.
+  std::vector<double> allocate(double thrust, const Vec3& torque) const;
+  // Collective thrust (N) and body torque (N m) that per-rotor thrusts produce.
+  void wrench(const std::vector<double>& thrust, double& total, Vec3& torque) const;
+
+ private:
+  void updateAllocation();
+  // One substep: the motors toward `cmd` (N per rotor), then the rigid body.
+  void integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h);
+
+  RotorSpec spec_;
+  double t_max_ = 0.0;
+  Eigen::Matrix<double, 4, Eigen::Dynamic> B_;      // wrench from rotor thrusts
+  Eigen::Matrix<double, Eigen::Dynamic, 4> alloc_;  // pseudo-inverse over working rotors
+  std::vector<double> efficiency_;  // what each rotor gives
+  std::vector<double> assumed_;     // what the controller allocates for
+  std::vector<double> thrust_;  // N, actual (after the motor lag and any failure)
+  std::vector<double> model_;      // N, the commands through the nominal motor lag
+  std::vector<double> model_avg_;  // N, model_ averaged over the last step
+  Mat3 R_ = Mat3::Identity();
+  Vec3 w_ = Vec3::Zero();
+  Vec3 thrust_avg_ = Vec3::Zero();
+  bool yaw_lost_ = false;
+};
+
+// Ground effect on a rotor (Cheeseman and Bennett): thrust at the same power rises as
+// 1 / (1 - (R / 4z)^2) at height z above the surface. Clamped near the ground.
+double groundEffectGain(double height, double rotor_radius);
+
+// Downward air speed (m/s) in the wake of a hovering rotorcraft `above` metres higher and
+// `lateral` metres to the side. Momentum theory gives the far-wake speed 2 v_i, which spreads
+// and slows with distance below the rotors; outside the wake it is zero.
+double rotorWake(double above, double lateral, const RotorSpec& spec, double mass_factor = 1.0);
+
+}  // namespace kestrel

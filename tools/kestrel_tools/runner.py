@@ -12,9 +12,26 @@ from pathlib import Path
 
 import numpy as np
 
+from kestrel_tools import atlas
+
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_DIR = ROOT / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
+
+
+class InvalidScenario(RuntimeError):
+    """The simulator rejected the scenario before starting a run."""
+
+
+def _execute(cmd: list[str], scenario: str, seed, timeout: float = 180) -> None:
+    label = f"{Path(cmd[0]).stem} failed for {scenario} seed {seed}"
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{label}: timed out after {exc.timeout} s") from exc
+    if proc.returncode:
+        error = InvalidScenario if proc.returncode == 2 else RuntimeError
+        raise error(f"{label} (exit {proc.returncode}): {proc.stderr.strip()}")
 
 
 def find_sim(binary: str = "kestrel_sim") -> Path:
@@ -35,8 +52,9 @@ def _agents(name: str) -> int:
 
 
 def scenario_names() -> list[str]:
-    """Single-vehicle scenarios (run with kestrel_sim)."""
-    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg") if _agents(p.stem) == 1)
+    """Single-vehicle scenarios (run with kestrel_sim); UTM scenarios run with kestrel_utm (utm.py)."""
+    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg")
+                  if _agents(p.stem) == 1 and "utm_flights" not in scenario_config(p.stem))
 
 
 def swarm_names() -> list[str]:
@@ -98,20 +116,31 @@ def load_run(directory: Path, scenario: str) -> Run:
     return Run(scenario, int(summary["seed"]), summary, telemetry, events, scenario_config(scenario))
 
 
-def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> Run:
-    """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read."""
-    out = Path(out_root) / scenario_path(scenario).stem / str(seed)
-    cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
+def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...]) -> list[str]:
+    cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out)]
+    source = scenario_config(scenario).get("map_source", "")
     for override in overrides:
         cmd += ["--set", override]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"kestrel_sim failed for {scenario} seed {seed}: {proc.stderr.strip()}")
+        key, _, value = override.partition("=")
+        source = value.strip() if key.strip() == "map_source" else source
+    if source.startswith("atlas:"):
+        atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
+    return cmd
+
+
+def _load(out: Path, scenario: str, overrides: tuple[str, ...]) -> Run:
     result = load_run(out, scenario)
     for override in overrides:
         key, _, value = override.partition("=")
         result.config[key.strip()] = value.strip()
     return result
+
+
+def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> Run:
+    """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read."""
+    out = Path(out_root) / scenario_path(scenario).stem / str(seed)
+    _execute(_sim_cmd(scenario, out, overrides) + ["--seed", str(seed)], scenario, seed)
+    return _load(out, scenario, overrides)
 
 
 def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> dict:
@@ -120,16 +149,27 @@ def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ..
     cmd = [str(find_sim("kestrel_swarm")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
     for override in overrides:
         cmd += ["--set", override]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"kestrel_swarm failed for {scenario} seed {seed}: {proc.stderr.strip()}")
+    _execute(cmd, scenario, seed)
     data = json.loads((out / "swarm.json").read_text(encoding="utf-8"))
     data.update(config=scenario_config(scenario), seed=seed)
     return data
 
 
-def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None) -> list[Run]:
-    """Every scenario x seed, in parallel (each run is its own process)."""
-    jobs = [(name, seed) for name in scenarios for seed in seeds]
-    with ThreadPoolExecutor(max_workers=workers or os.cpu_count()) as pool:
-        return list(pool.map(lambda job: run(job[0], job[1], out_root), jobs))
+def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None,
+             overrides: tuple[str, ...] = ()) -> list[Run]:
+    """Every scenario x seed. Each scenario is one `kestrel_sim --seeds` process that runs its
+    seeds on a native thread pool; several scenarios run at once when there are cores to spare."""
+    seeds = list(seeds)
+    if not seeds:
+        return []
+    cpus = workers or os.cpu_count() or 1
+    threads = max(1, min(len(seeds), cpus))
+
+    def batch(name: str) -> list[Run]:
+        out = Path(out_root) / scenario_path(name).stem
+        cmd = _sim_cmd(name, out, overrides) + ["--seeds", ",".join(map(str, seeds)), "--threads", str(threads)]
+        _execute(cmd, name, f"{seeds[0]}..{seeds[-1]}", timeout=180 * len(seeds) / threads + 60)
+        return [_load(out / str(seed), name, overrides) for seed in seeds]
+
+    with ThreadPoolExecutor(max_workers=max(1, cpus // threads)) as pool:
+        return [r for runs in pool.map(batch, scenarios) for r in runs]

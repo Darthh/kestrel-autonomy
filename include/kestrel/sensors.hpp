@@ -31,6 +31,16 @@ struct SensorSpec {
   double drag_sigma = 0.08;      // m/s^2, drag model error on the averaged specific force
   double range_rate = 10.0;      // Hz, downward laser altimeter
   double range_sigma = 0.3;      // m
+  // Opt-in sensors (scenario keys airspeed, optical_flow, lidar); see sensor_models.hpp.
+  double airspeed_rate = 10.0;   // Hz, pitot, fused in wing flight
+  double airspeed_sigma = 0.5;   // m/s
+  double flow_rate = 20.0;       // Hz, downward optical flow and its rangefinder (range_sigma)
+  double flow_sigma = 0.03;      // rad/s
+  double flow_min_range = 0.5;   // m; closer, the image is out of focus
+  double flow_max_range = 30.0;  // m, the flow rangefinder's reach
+  double lidar_rate = 40.0;      // Hz, one beam per sample, swept across the fan
+  double lidar_range = 120.0;    // m
+  double lidar_sigma = 0.1;      // m
 };
 
 }  // namespace kestrel
