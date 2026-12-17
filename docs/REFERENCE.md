@@ -691,15 +691,15 @@ The navigation node applies every measurement at the time in its header stamp, s
 
 The bridge aligns once from PX4's attitude and measures its IMU's noise on the ground, then estimates from PX4's IMU and barometer, from GPS while there is a fix, and from a stand-in camera and compass. SIH has no camera and PX4 does not export its compass, so the bridge makes visual-odometry velocity and a compass heading from SIH's ground truth with the error model of Kestrel's own simulator: 0.10 m/s white noise, a drifting 0.15 m/s bias and a 2 % scale error on VO, and 0.03 rad on heading. The camera's error is drawn from a fixed seed, so every run flies with the same camera: a scale of 0.974 (a 2.6 % error, 1.3 sigma) and a bias of (0.11, −0.04, 0.24) m/s, which Kestrel learns only partly in its short time on GPS. `px4.yml` adds the barometer and SIH's ground-truth topics to PX4's DDS topic list.
 
-The check scores Kestrel's estimate, and EKF2's, which is what PX4 flies on, against SIH's truth as displacement since arming. Two CI runs:
+The check scores Kestrel's estimate, and EKF2's, which is what PX4 flies on, against SIH's truth as displacement since arming. Three CI runs:
 
 | Phase | Kestrel horizontal error, RMS (max) | EKF2 horizontal error, RMS (max) | Worst height error, Kestrel / EKF2 | Kestrel velocity error, RMS |
 | --- | --- | --- | --- | --- |
-| GPS, EKF2 ignoring Kestrel | 0.17–0.24 m (0.45) | 0.30–0.37 m (0.64) | 0.16 / 1.70 m | 0.12–0.13 m/s |
-| GPS, EKF2 fusing Kestrel | 0.18–0.23 m (0.47) | 0.33–0.37 m (0.65) | 0.14 / 0.63 m | 0.13–0.14 m/s |
-| GPS denied, EKF2 fusing Kestrel | 1.5–2.5 m (4.3) | 1.8–2.7 m (4.5) | 0.18 / 1.08 m | 0.13–0.16 m/s |
+| GPS, EKF2 ignoring Kestrel | 0.17–0.24 m (0.45) | 0.30–0.37 m (0.64) | 0.16 / 1.70 m | 0.11–0.13 m/s |
+| GPS, EKF2 fusing Kestrel | 0.18–0.23 m (0.47) | 0.33–0.50 m (0.97) | 0.14 / 0.63 m | 0.13–0.16 m/s |
+| GPS denied, EKF2 fusing Kestrel | 1.5–2.8 m (4.4) | 1.8–2.8 m (4.5) | 0.18 / 1.11 m | 0.13–0.18 m/s |
 
-Without GPS the horizontal error grows with distance flown, as dead reckoning on VO does: 2.1 to 4.3 m at worst after about 180 m, under the 4.7 m that the camera's scale error alone would give. PX4 lands 1.8 to 4.1 m from where it took off, believing it is home, and the barometer holds Kestrel's height to 0.2 m. Kestrel accepts all but a few of its 20 Hz VO updates, and PX4 never enters a failsafe. CI fails if either estimate's horizontal error exceeds 8 m or its height error 3 m without GPS, if PX4 lands more than 8 m from launch, if EKF2 is not navigating on Kestrel alone after GPS is lost, or if PX4 enters a failsafe or does not land and disarm. Getting there took five fixes, each found in CI:
+Without GPS the horizontal error grows with distance flown, as dead reckoning on VO does: 2.1 to 4.4 m at worst after about 180 m, under the 4.7 m that the camera's scale error alone would give. PX4 lands 1.8 to 4.1 m from where it took off, believing it is home, and the barometer holds Kestrel's height to 0.2 m. Kestrel accepts all but a few of its 20 Hz VO updates, and PX4 never enters a failsafe. CI fails if either estimate's horizontal error exceeds 8 m or its height error 3 m without GPS, if PX4 lands more than 8 m from launch, if EKF2 is not navigating on Kestrel alone after GPS is lost, or if PX4 enters a failsafe or does not land and disarm. Getting there took five fixes, each found in CI:
 
 - **Heading:** the bridge started with an unknown heading, which GPS alone cannot observe in a hover.
 - **Noise:** its IMU noise was tuned to Kestrel's own simulator rather than an unknown sensor.
