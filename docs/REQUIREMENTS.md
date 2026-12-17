@@ -85,6 +85,7 @@ Reference forms:
 | PLN-1 | Paths route around no-fly zones, including zones that appear mid-flight, and an unreachable goal is reported. | `cpp:Planner.*`, `scenario:no_fly_zone`, `scenario:no_fly_popup` |
 | SAF-1 | The runtime monitor checks rotor and wing commands against restricted zones and terrain, braking in hover and turning away at the bank limit in wing flight. Unexpected surface contact during flight ends the simulation as a crash. | `cpp:SafetyMonitor.*`, `cpp:Simulation.TerrainImpactEndsTheFlight`, `cpp:Simulation.RepeatedTerrainHoldsReturnBeforeTheBatteryRunsLow`, `scenario:nfz_unplanned`, `scenario:nfz_unplanned_wing` |
 | EW-1 | Transit legs route around a known GPS jammer when the detour costs less than the jamming, and fly through it when it does not. | `cpp:Planner.GoesAroundAJammerOnlyWhenTheDetourIsWorthIt`, `scenario:ew_transit`, `scenario:ew_transit_unrouted` |
+| EW-2 | With a link budget, a link holds while its signal-to-noise ratio does: path loss with distance, knife-edge diffraction over hills and per-packet fading set it, and a radio jammer raises the noise, so it breaks a long or weak link but a short or powerful one burns through. The video downlink needs more SNR than command and drops first. | `cpp:LinkBudget.*`, `scenario:link_budget_terrain`, `scenario:link_jammer`, `scenario:link_jammer_burnthrough`, `scenario:swarm_link_budget` |
 
 ## Multi-drone search and perception
 

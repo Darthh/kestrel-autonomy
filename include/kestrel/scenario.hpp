@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/sensors.hpp"
@@ -192,6 +193,8 @@ struct Scenario {
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
   bool radio_terrain = false;      // hills block the C2 link (from an antenna 2 m over home) and the swarm radio
+  bool link_budget = false;        // radio by SNR: path loss, diffraction over hills, jammer burn-through, fading
+  LinkSpec link;                   // link_tx_dbm, link_freq_mhz, link_exponent, link_fade_db, video_mbps
   double comm_latency = 0.0;       // s, delay of every message (with +-25 % jitter)
   double comm_bandwidth = 0.0;     // messages per second each vehicle may send; 0 = unlimited
   bool comm_relay = false;         // vehicles pass on each other's lane claims
