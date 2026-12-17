@@ -84,7 +84,11 @@ TEST(Daa, AvoidanceKeepsAWellClearVolume) {
     bool lost = false;
     for (double t = 0.0; t < 100.0; t += 0.1) {
       Neighbour intruder{q, w, 5.0, false};
-      if (keep) intruder.radius = wc.horizontal, intruder.height = wc.vertical, intruder.lookahead = wc.lookahead;
+      if (keep) {
+        intruder.radius = wc.horizontal;
+        intruder.height = wc.vertical;
+        intruder.lookahead = wc.lookahead;
+      }
       v = avoidVelocity(p, v, Vec3::Zero(), 1.0, {intruder}, AvoidParams{});
       p += v * 0.1;
       q += w * 0.1;

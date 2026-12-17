@@ -568,7 +568,12 @@ struct SwarmWorld::Impl {
     tr.predictTo(t, kIntruderAccel);
     // It never gives way: the drone takes all of the avoiding, keeping well clear if asked to.
     Neighbour nb{Vec3(tr.x(0), tr.x(1), intruder_tracks[i].z), Vec3(tr.x(2), tr.x(3), 0.0), std::sqrt(0.5 * tr.positionCov().trace()), false};
-    if (!s.well_clear.empty()) nb.radius = wellClear(s).horizontal, nb.height = wellClear(s).vertical, nb.lookahead = wellClear(s).lookahead;
+    if (!s.well_clear.empty()) {
+      const WellClear wc = wellClear(s);
+      nb.radius = wc.horizontal;
+      nb.height = wc.vertical;
+      nb.lookahead = wc.lookahead;
+    }
     return nb;
   }
 
