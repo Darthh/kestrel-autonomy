@@ -138,6 +138,8 @@ def test_entities_from_another_simulation_come_in(tmp_path):
             send(entity_state(2, 7, 3, 99, 1, 2, (0.0, 0.0, -50.0)))  # another exercise
             send(entity_state(1, 1, 1, 99, 1, 2, (0.0, 0.0, -50.0)))  # our own site and application
             send(entity_state(1, 7, 3, 98, 3, 1, (0.0, 0.0, 0.0)))    # a lifeform
+            send(ESPDU.pack(*ESPDU.unpack(entity_state(1, 7, 3, 97, 1, 2, (0.0, 0.0, 0.0)))[:30], 0.0, 0.0, 0.0,
+                            *ESPDU.unpack(entity_state(1, 7, 3, 97, 1, 2, (0.0, 0.0, 0.0)))[33:]))  # at the earth's centre
 
     thread = threading.Thread(target=federate)
     thread.start()

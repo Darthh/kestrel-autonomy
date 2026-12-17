@@ -203,9 +203,13 @@ int main(int argc, char** argv) {
         const auto e = dis::decode(buf, static_cast<std::size_t>(n));
         if (!e || e->exercise != exercise || (e->id.site == site && e->id.application == application)) continue;
         if (e->type.kind != dis::kPlatform || (e->type.domain != dis::kAir && e->type.domain != dis::kLand)) continue;
+        // Unauthenticated input: only places near the earth's surface (sea floor to low orbit), and nothing that turns non-finite.
+        const double radius = e->location.norm();
+        if (!(radius > 6.3e6 && radius < 7.0e6)) continue;
         const auto g = dis::ecefToGeodetic(e->location);
         const Mat3 r = dis::nedToEcef(g[0], g[1]).transpose();
         const Remote rm{*e, origin.toNed(g[0], g[1], g[2]), r * e->velocity, r * e->acceleration, t};
+        if (!rm.p.allFinite() || !rm.v.allFinite() || !rm.a.allFinite()) continue;
         remote[e->id] = rm;
         ++received;
         log << t << ",rx," << e->id.site << ',' << e->id.application << ',' << e->id.entity << ',' << rm.p.x() << ',' << rm.p.y() << ',' << rm.p.z() << '\n';
