@@ -101,6 +101,14 @@ Reference forms:
 | PER-4 | At sea, a drifting expanding-square search from a ship finds people carried by the current, with tracks carried along by it, despite sea clutter, and the vehicle lands back on the deck. | `cpp:TargetTracker.FollowsPeopleDriftingWithAKnownCurrent`, `scenario:sea_search` |
 | PER-3 | Drones keep moving ground vehicles in custody from rough cues and detections that carry no identity (associated to tracks by global nearest neighbour), tasked by expected information gain weighted by the chance of finding the vehicle; the naive nearest-vehicle rule is the baseline. | `cpp:GroundTracking.*`, `scenario:track_vehicles`, `scenario:track_vehicles_nearest` |
 
+## Air traffic and UTM
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| UTM-1 | Before take-off, each flight's planned 4-D route is checked against the flights approved before it and against manned traffic; a conflicting flight is delayed or re-altituded first come, first served, or refused past the maximum delay, and the flights then fly clear of each other and of the traffic. | `cpp:Utm.HeadOnConflictStartsWhereTheMarginsMeet`, `cpp:Utm.CrossingConflictUsesTheClosestPointOfApproach`, `cpp:Utm.HeightAndTimeSeparateIntents`, `cpp:Utm.DeconflictionKeepsTheFirstFilerAndMovesTheRest`, `scenario:utm_corridor`, `py:test_utm.py::test_without_deconfliction_the_flights_and_the_helicopter_come_close` |
+| UTM-2 | Replayed OpenSky-style ADS-B traffic reaches each drone through ADS-B In with its own noise, 25 ft altitude steps and dropouts, and becomes traffic the drone avoids. | `cpp:Utm.GeoOriginRoundTrips`, `cpp:Utm.ReadsOpenSkyStyleTrafficAndInterpolates`, `cpp:Utm.AdsbInDropsQuantisesAndExpires`, `py:test_utm.py::test_adsb_in_and_remote_id`, `py:test_utm.py::test_a_drone_avoids_traffic_it_hears_by_adsb` |
+| UTM-3 | Every drone broadcasts ASTM F3411 Remote ID fields at 1 Hz from its own estimate, with accuracy categories that hold at least 95 % of the time, logged to remote_id.csv. | `cpp:Utm.RemoteIdEncodesF3411Fields`, `py:test_utm.py::test_adsb_in_and_remote_id` |
+
 ## Verification
 
 | ID | Requirement | Verified by |

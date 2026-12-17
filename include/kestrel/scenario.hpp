@@ -202,6 +202,24 @@ struct Scenario {
   // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
   // altitude v_north v_east, from a start time on. Drones see it only through a sensor track.
   std::vector<double> intruder;
+  // Air traffic and UTM (kestrel_utm): several operators' single-drone flights, each
+  // "home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff_s", strategically
+  // deconflicted before take-off against each other and against replayed ADS-B traffic, which
+  // the drones also hear through ADS-B In. Every drone broadcasts Remote ID.
+  struct UtmFlight {
+    std::array<double, 2> home{0.0, 0.0};
+    std::array<double, 4> survey{0.0, 0.0, 0.0, 0.0};
+    double altitude = 40.0;  // m above home, as filed
+    double takeoff = 0.0;    // s, filed take-off time
+  };
+  std::vector<UtmFlight> utm_flights;
+  std::string adsb_traffic;          // OpenSky-style CSV, relative to the scenario file
+  double adsb_drop = 0.1;            // probability an ADS-B message is lost
+  double adsb_sigma = 15.0;          // m, 1-sigma horizontal position noise of ADS-B reports
+  std::array<double, 3> utm_origin{32.7767, -117.2283, 0.0};  // lat, lon, m MSL of north 0, east 0
+  bool utm_deconflict = true;        // strategic deconfliction before take-off
+  double utm_time_buffer = 30.0;     // s, timing uncertainty of a planned flight
+  std::array<double, 2> utm_traffic_margin{300.0, 45.0};  // m, horizontal and vertical, around manned traffic
   // Tracking moving ground vehicles (mission_type = track): each vehicle is cued with a
   // rough position; drones are tasked to keep every track fresh.
   std::string mission_type = "survey";  // survey | track
