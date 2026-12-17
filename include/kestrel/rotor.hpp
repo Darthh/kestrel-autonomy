@@ -27,7 +27,7 @@ struct RotorSpec {
 // The mixer keeps thrust and roll/pitch first and gives up yaw when the rotors saturate, so
 // yaw authority is limited the way it is on a real multirotor. A rotor can fail (a share of
 // its thrust lost); the controller is told, as ESC telemetry would tell it, and re-allocates
-// over the rest. With too few rotors left to hold yaw (a quad), it stops trying: it keeps the
+// over the rest. A failure can also go unreported, until a detector (fdi.hpp) isolates it. With too few rotors left to hold yaw (a quad), it stops trying: it keeps the
 // thrust direction only and lets the airframe spin.
 class Rotorcraft {
  public:
@@ -51,9 +51,15 @@ class Rotorcraft {
   const Vec3& rates() const { return w_; }  // body frame, rad/s
   const std::vector<double>& rotorThrust() const { return thrust_; }  // N
   double maxRotorThrust() const { return t_max_; }  // N per rotor
+  // Per-rotor thrust (N) the last step's commands give through the nominal motor lag, as if
+  // every motor were healthy, averaged over the step: the controller's own motor model.
+  const std::vector<double>& modelThrust() const { return model_avg_; }
 
-  // Rotor i keeps `efficiency` (0 = dead, 1 = healthy) of its thrust from now on.
-  void failRotor(int i, double efficiency);
+  // Rotor i keeps `efficiency` (0 = dead, 1 = healthy) of its thrust from now on. Unless
+  // `reported`, the controller keeps allocating as if it were healthy until reportRotor.
+  void failRotor(int i, double efficiency, bool reported = true);
+  // The controller learns that rotor i keeps `efficiency` and re-allocates over the rest.
+  void reportRotor(int i, double efficiency);
   bool yawLost() const { return yaw_lost_; }
   const RotorSpec& spec() const { return spec_; }
 
@@ -72,8 +78,11 @@ class Rotorcraft {
   double t_max_ = 0.0;
   Eigen::Matrix<double, 4, Eigen::Dynamic> B_;      // wrench from rotor thrusts
   Eigen::Matrix<double, Eigen::Dynamic, 4> alloc_;  // pseudo-inverse over working rotors
-  std::vector<double> efficiency_;
+  std::vector<double> efficiency_;  // what each rotor gives
+  std::vector<double> assumed_;     // what the controller allocates for
   std::vector<double> thrust_;  // N, actual (after the motor lag and any failure)
+  std::vector<double> model_;      // N, the commands through the nominal motor lag
+  std::vector<double> model_avg_;  // N, model_ averaged over the last step
   Mat3 R_ = Mat3::Identity();
   Vec3 w_ = Vec3::Zero();
   Vec3 thrust_avg_ = Vec3::Zero();
