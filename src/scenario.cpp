@@ -181,7 +181,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -331,6 +331,21 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
   s.relay_hold = c.number("relay_hold", 0.0) != 0.0;
   s.radio_terrain = c.number("radio_terrain", 0.0) != 0.0;
+  s.link_budget = c.number("link_budget", 0.0) != 0.0;
+  s.link.tx_dbm = c.number("link_tx_dbm", s.link.tx_dbm);
+  s.link.freq_mhz = c.number("link_freq_mhz", s.link.freq_mhz);
+  s.link.exponent = c.number("link_exponent", s.link.exponent);
+  s.link.fade_db = c.number("link_fade_db", s.link.fade_db);
+  s.link.video_mbps = c.number("video_mbps", s.link.video_mbps);
+  require(s.link_budget || !(c.has("link_tx_dbm") || c.has("link_freq_mhz") || c.has("link_exponent") || c.has("link_fade_db") || c.has("video_mbps")),
+          "link_tx_dbm, link_freq_mhz, link_exponent, link_fade_db and video_mbps need link_budget = 1");
+  require(!s.link_budget || !c.has("comm_range"), "with link_budget the radio's range comes from the budget: leave out comm_range");
+  require(s.link.tx_dbm >= -10.0 && s.link.tx_dbm <= 50.0, "link_tx_dbm must be in [-10, 50]");
+  require(s.link.freq_mhz >= 100.0 && s.link.freq_mhz <= 10000.0, "link_freq_mhz must be in [100, 10000]");
+  require(s.link.exponent >= 2.0 && s.link.exponent <= 4.0, "link_exponent must be in [2, 4]");
+  require(s.link.fade_db >= 0.0 && s.link.fade_db <= 12.0, "link_fade_db must be in [0, 12]");
+  require(s.link.video_mbps >= 0.0 && s.link.video_mbps <= 50.0, "video_mbps must be in [0, 50]");
+  if (s.link_budget) s.comm_range = halfDeliveryRange(s.link);  // relays plan their splits on it
   s.avoid_predict = c.number("avoid_predict", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
