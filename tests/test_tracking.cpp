@@ -104,3 +104,63 @@ TEST(GroundTracking, TaskingCoversEveryTrackBeforeDoublingUp) {
     EXPECT_EQ(covered, (std::set<int>{0, 1, 2})) << method;
   }
 }
+
+TEST(Tracking, RoadTrafficStaysOnTheRoads) {
+  const std::array<double, 4> area{0.0, 0.0, 600.0, 450.0};
+  const RoadGrid roads{area, 150.0};
+  EXPECT_EQ(roads.rows(), 5);
+  EXPECT_EQ(roads.cols(), 4);
+  Vec2 along;
+  EXPECT_TRUE(roads.nearest(Vec2(160.0, 70.0), &along).isApprox(Vec2(150.0, 70.0)));
+  EXPECT_EQ(along, Vec2(0.0, 1.0));  // an east-west road
+  GroundTraffic traffic(4, area, 4.0, 3, 150.0);
+  for (int k = 0; k < 6000; ++k) {
+    traffic.step(0.1);
+    for (const Vec2& p : traffic.positions()) ASSERT_LT((roads.nearest(p) - p).norm(), 1e-6);
+  }
+}
+
+TEST(Tracking, RoadConstraintPutsATrackOnItsRoadAndIsIdempotent) {
+  const RoadGrid roads{{0.0, 0.0, 600.0, 600.0}, 150.0};
+  TargetTrack tr;
+  tr.x << 154.0, 75.0, 1.0, 4.0;  // 4 m north of the east-west road at 150, drifting across it
+  tr.P.diagonal() << 25.0, 25.0, 1.0, 1.0;
+  constrainToRoad(tr, roads);
+  EXPECT_NEAR(tr.x(0), 150.0, 1e-9);
+  EXPECT_NEAR(tr.x(2), 0.0, 1e-9);  // no speed across the road
+  EXPECT_NEAR(tr.x(3), 4.0, 1e-9);
+  EXPECT_NEAR(tr.P(0, 0), 9.0, 1e-9);
+  const TargetTrack once = tr;
+  constrainToRoad(tr, roads);
+  EXPECT_TRUE(tr.x.isApprox(once.x));
+  EXPECT_TRUE(tr.P.isApprox(once.P));
+  TargetTrack lost = tr;  // unsure which road it is on: left alone
+  lost.P.diagonal() << 2500.0, 2500.0, 1.0, 1.0;
+  lost.x(0) = 200.0;
+  constrainToRoad(lost, roads);
+  EXPECT_EQ(lost.x(0), 200.0);
+}
+
+TEST(Tracking, JpdaSharesAnAmbiguousDetectionAndTakesAClearOne) {
+  TrackerOptions jpda;
+  jpda.association = "jpda";
+  std::vector<TargetTrack> tracks(2);
+  for (std::size_t k = 0; k < 2; ++k) {
+    tracks[k].x << 0.0, k == 0 ? -10.0 : 10.0, 0.0, 0.0;
+    tracks[k].P.diagonal() << 25.0, 25.0, 0.1, 0.1;
+    tracks[k].last_seen = 0.0;
+  }
+  Detection mid;
+  mid.cov = Mat2::Identity() * 9.0;
+  updateTracks(tracks, {mid}, 0.0, 0.5, jpda);  // halfway: both pulled in, neither all the way
+  EXPECT_GT(tracks[0].x(1), -10.0);
+  EXPECT_LT(tracks[0].x(1), -4.0);
+  EXPECT_NEAR(tracks[0].x(1), -tracks[1].x(1), 1e-9);
+  Detection clear;
+  clear.position = Vec2(0.0, 9.0);
+  clear.cov = mid.cov;
+  std::vector<TargetTrack> gnn = tracks;
+  updateTracks(tracks, {clear}, 0.0, 0.5, jpda);
+  updateTracks(gnn, {clear}, 0.0, 0.5);
+  EXPECT_NEAR(tracks[1].x(1), gnn[1].x(1), 0.2);  // nearly certain: about as GNN
+}

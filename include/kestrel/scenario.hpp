@@ -208,6 +208,9 @@ struct Scenario {
   int ground_targets = 0;
   double target_speed = 4.0;       // m/s
   std::string tasking = "eig";     // eig (expected information gain) | nearest
+  std::string association = "gnn";  // how the tracker pairs detections with tracks: gnn | jpda (tracking.hpp)
+  double road_spacing = 0.0;        // m: the vehicles drive on a grid of roads this far apart; 0 = anywhere
+  bool road_prediction = true;      // with roads, the tracker keeps each track on its road
   // Who decides when to give up on the survey and go home for battery or navigation reasons:
   // the behavior tree's hand-tuned rules, a learned linear policy over contingency features
   // (contingency_weights, one per feature), or an outside caller (the Python environment).

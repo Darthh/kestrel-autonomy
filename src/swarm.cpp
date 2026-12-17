@@ -283,7 +283,8 @@ struct SwarmWorld::Impl {
     dt = 1.0 / s.sensors.imu_rate;
     steps = std::lround(s.duration / dt);
     if (tracking()) {
-      traffic = std::make_unique<GroundTraffic>(s.ground_targets, s.survey, s.target_speed, seed * 7 + 11);
+      traffic = std::make_unique<GroundTraffic>(s.ground_targets, s.survey, s.target_speed, seed * 7 + 11, s.road_spacing);
+      roads = RoadGrid{s.survey, s.road_spacing};
       Rng cue(seed * 13 + 17);
       for (const Vec2& p : traffic->positions()) {
         TargetTrack tr;
@@ -310,7 +311,8 @@ struct SwarmWorld::Impl {
       if (!airborne(i) || -agents[i]->truth().p.z() < 10.0) continue;
       cameras[i]->setTargets(traffic->positions());
       const NavFilter& f = agents[i]->navigation();
-      updateTracks(target_tracks, cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov()), t, kTrackAccel);
+      updateTracks(target_tracks, cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov()), t, kTrackAccel,
+                   {s.association, s.detect_prob, roads.enabled() && s.road_prediction ? &roads : nullptr});
     }
   }
 
@@ -999,6 +1001,7 @@ struct SwarmWorld::Impl {
   std::vector<std::pair<double, Neighbour>> last_beacon;  // [receiver * n + sender]: (time heard, beacon)
   DeepPtr<GroundTraffic> traffic;
   std::vector<TargetTrack> target_tracks;
+  RoadGrid roads;  // road_spacing: the map the tracker predicts along
   std::vector<DeepPtr<SarCamera>> cameras;
   std::vector<int> task;  // track each drone is tasked to, -1 for none
   double tracking_until = std::numeric_limits<double>::infinity();  // when the first tracker headed home
