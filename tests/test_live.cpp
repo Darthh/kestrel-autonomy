@@ -32,6 +32,26 @@ void expectSameAsReplay(const LiveSession& live, const std::string& config, std:
 
 }  // namespace
 
+TEST(LiveSession, RecallReleasesClaimsAndSurvivesReplay) {
+  LiveSession live(kScenario, 4);
+  EXPECT_THROW(live.recallAgent(0), std::runtime_error);
+  EXPECT_THROW(live.recallAgent(3), std::runtime_error);
+  live.advance(32);
+  int first = live.world().laneOwner(0);
+  ASSERT_GE(first, 0);
+  live.recallAgent(first);
+  live.advance(8);
+  EXPECT_TRUE(live.world().alive(first));
+  EXPECT_NE(live.world().laneOwner(0), first);
+  EXPECT_NE(live.exportConfig().find("agent_returns"), std::string::npos);
+  expectSameAsReplay(live, live.exportConfig(), 4);
+  live.advance(260);
+  EXPECT_EQ(live.world().agent(first).outcome(), "rth:operator");
+  EXPECT_EQ(live.world().result().lanes_done, 5);
+  live.rewind(30);
+  EXPECT_EQ(live.exportConfig().find("agent_returns"), std::string::npos);
+}
+
 TEST(LiveSession, AnExportedSessionReplaysBitForBit) {
   LiveSession live(kScenario, 4);
   live.advance(30.0);
