@@ -256,6 +256,7 @@ std::array<std::uint8_t, 32> readKey(const std::string& path) {
   std::ifstream in(path);
   std::string hex;
   in >> hex;
+  if (hex.rfind("\xEF\xBB\xBF", 0) == 0) hex.erase(0, 3);  // a UTF-8 byte-order mark, as Windows PowerShell 5 writes
   if (hex.size() != 64 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
     throw std::invalid_argument("--signing-key wants a file holding the 32-byte key as 64 hex digits: " + path);
   }
@@ -405,9 +406,10 @@ void runAutopilot(const Options& o) {
       while (auto f = parser.next()) {
         if (sign) {
           if (const char* why = signing.check(*f)) {
-            ++rejected[why];
-            std::cout << "kestrel_mavlink: rejected message " << f->msgid << " from " << int(f->sysid) << '/' << int(f->compid) << ": "
-                      << why << std::endl;
+            if (++rejected[why] <= 20) {  // a flood is counted, not logged line by line
+              std::cout << "kestrel_mavlink: rejected message " << f->msgid << " from " << int(f->sysid) << '/' << int(f->compid)
+                        << ": " << why << (rejected[why] == 20 ? " (more of these are only counted)" : "") << std::endl;
+            }
             continue;
           }
           gcs = from;  // answer whoever last spoke with the key
