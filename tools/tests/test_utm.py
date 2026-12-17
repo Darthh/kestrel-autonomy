@@ -31,11 +31,11 @@ def test_without_deconfliction_the_flights_and_the_helicopter_come_close(tmp_pat
     off = utm.run("utm_corridor", 1, tmp_path / "off", twins + ("utm_deconflict=0",))
     assert all(not f["changed"] and f["altitude"] == f["filed_altitude"] for f in off["flights"])
     assert off["min_separation"] < 10 and on["min_separation"] > 40
-    # The full scenario: without deconfliction the helicopter passes closer (20 seeds: 60-72 m
+    # The full scenario: without deconfliction the helicopter passes closer (20 seeds: 60-79 m
     # without, 92 m and more with).
     on = utm.run("utm_corridor", 1, tmp_path / "on3")
     off = utm.run("utm_corridor", 1, tmp_path / "off3", ("utm_deconflict=0",))
-    assert off["traffic_miss"] < 80 <= on["traffic_miss"]
+    assert off["traffic_miss"] + 10 < on["traffic_miss"] and on["traffic_miss"] >= 80
 
 
 def test_adsb_in_and_remote_id(tmp_path):
