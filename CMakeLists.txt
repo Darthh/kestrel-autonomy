@@ -53,6 +53,7 @@ add_library(kestrel
   src/scenario.cpp
   src/scene.cpp
   src/sensor_models.cpp
+  src/sha256.cpp
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp

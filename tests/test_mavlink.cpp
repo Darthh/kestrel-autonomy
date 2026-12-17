@@ -4,6 +4,7 @@
 #include <string>
 
 #include "kestrel/mavlink.hpp"
+#include "kestrel/sha256.hpp"
 
 using namespace kestrel::mavlink;
 
@@ -114,6 +115,82 @@ TEST(Mavlink, RejectsUnknownIncompatibilityFlagsAndReadsSignedFrames) {
   const auto frames = parseAll(signed_frame, p);
   ASSERT_EQ(frames.size(), 1u);
   EXPECT_TRUE(decode<Heartbeat>(frames[0]));
+}
+
+namespace {
+
+std::string hex(const std::vector<std::uint8_t>& b) {
+  std::string out;
+  for (std::uint8_t x : b) out += "0123456789abcdef"[x >> 4], out += "0123456789abcdef"[x & 15];
+  return out;
+}
+
+std::string sha256Hex(const std::string& s) {
+  const auto h = kestrel::sha256(reinterpret_cast<const std::uint8_t*>(s.data()), s.size());
+  return hex(std::vector<std::uint8_t>(h.begin(), h.end()));
+}
+
+Signing testKey(std::uint8_t first = 0) {
+  Signing s;
+  for (std::size_t i = 0; i < s.key.size(); ++i) s.key[i] = static_cast<std::uint8_t>(first + i);  // a test key, never a real one
+  return s;
+}
+
+}  // namespace
+
+TEST(Sha256, NistVectors) {  // FIPS 180-2 appendix B and the empty message
+  EXPECT_EQ(sha256Hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  EXPECT_EQ(sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  EXPECT_EQ(sha256Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+  EXPECT_EQ(sha256Hex(std::string(1000000, 'a')), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST(Mavlink, SignedFrameMatchesPymavlink) {
+  // pymavlink: key bytes(range(32)), link_id 3, timestamp 0x123456789A (ours steps up before signing).
+  Signing s = testKey();
+  s.link_id = 3;
+  s.timestamp = 0x1234567899;
+  Heartbeat hb;
+  hb.custom_mode = 65536, hb.type = 2, hb.autopilot = 0, hb.base_mode = 129, hb.system_status = 4;
+  EXPECT_EQ(hex(encode(hb, 7, 42, 1, &s)), "fd090100072a010000000000010002008104039df4039a7856341200e4ed952add93");
+  EXPECT_EQ(s.timestamp, 0x123456789Au);
+}
+
+TEST(Mavlink, SigningAcceptsTheKeyAndRejectsUnsignedForgedAndReplayed) {
+  Signing gcs = testKey(), vehicle = testKey(), attacker = testKey(1);
+  gcs.timestamp = vehicle.timestamp = attacker.timestamp = 1000000000;
+  CommandLong rtl;
+  rtl.command = kNavReturnToLaunch, rtl.target_system = 42, rtl.target_component = 1;
+  auto read = [](const std::vector<std::uint8_t>& bytes) {
+    Parser p;
+    auto frames = parseAll(bytes, p);
+    EXPECT_EQ(frames.size(), 1u);
+    return frames.at(0);
+  };
+
+  const auto good = encode(rtl, 0, 255, 190, &gcs);
+  EXPECT_EQ(vehicle.check(read(good)), nullptr);
+  EXPECT_STREQ(vehicle.check(read(good)), "replay");                             // the same frame again
+  EXPECT_STREQ(vehicle.check(read(encode(rtl, 1, 255, 190))), "unsigned");        // no key
+  EXPECT_STREQ(vehicle.check(read(encode(rtl, 2, 255, 190, &attacker))), "bad signature");  // spoofed sysid, wrong key
+  auto forged = good;
+  forged.back() ^= 1;
+  EXPECT_STREQ(vehicle.check(read(forged)), "bad signature");
+  EXPECT_EQ(vehicle.check(read(encode(rtl, 3, 255, 190, &gcs))), nullptr);         // the next one is fine
+
+  Signing stale = testKey();  // a new stream more than a minute behind the vehicle's clock
+  stale.link_id = 9;
+  stale.timestamp = vehicle.timestamp - 7000000;
+  EXPECT_STREQ(vehicle.check(read(encode(rtl, 0, 255, 190, &stale))), "replay");
+  stale.timestamp = vehicle.timestamp - 5000000;  // within the minute: accepted
+  EXPECT_EQ(vehicle.check(read(encode(rtl, 0, 255, 190, &stale))), nullptr);
+}
+
+TEST(Mavlink, SigningTimeCountsTenMicrosecondsSince2015) {
+  const double years = static_cast<double>(signingTime()) * 1e-5 / (365.25 * 86400);
+  EXPECT_GT(years, 11.0);  // written in 2026
+  EXPECT_LT(years, 100.0);
 }
 
 namespace {
