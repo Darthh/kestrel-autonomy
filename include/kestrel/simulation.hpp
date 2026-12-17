@@ -27,7 +27,8 @@ struct RunResult {
   Vec3 final_position = Vec3::Zero();  // truth, where the run ended
   int safety_overrides = 0;
   std::vector<Vec2> sar_targets;  // truth
-  std::vector<Track> sar_tracks;  // confirmed tracks
+  std::vector<Track> sar_tracks;  // confirmed optical tracks
+  std::vector<Track> sar_thermal_tracks;  // independent detector with the same navigation estimate
   bool ship = false;
   Touchdown touchdown;            // the last touchdown (ship scenarios report it)
   int wave_offs = 0;
@@ -51,7 +52,9 @@ struct AgentStatus {
 class AgentSim {
  public:
   // telemetry: 10 Hz CSV; log: the same rows as a binary log (telemetry_log.hpp).
-  AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr, std::ostream* log = nullptr);
+  // A rescue fleet shares one scene but each aircraft keeps its own sensor noise streams.
+  AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr, std::ostream* log = nullptr,
+           std::optional<std::uint64_t> scene_seed = std::nullopt);
   ~AgentSim();
   // A deep copy of the whole run at this step (a checkpoint): stepped on, it flies exactly as
   // the original would. Throws std::logic_error if a plug-in skill cannot be copied.

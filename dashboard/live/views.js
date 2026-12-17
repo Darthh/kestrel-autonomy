@@ -61,7 +61,7 @@ const chip = (name, val) => '<div class="spread"><span>' + name + "</span><small
 
 export function form(p, models) {
   const m = missions[p.id];
-  const locked = m.ship || m.rescue || p.skill !== "survey";
+  const locked = m.ship || p.skill !== "survey";
   const profiles = Object.fromEntries(models.map((o) => [o.id, [o.maker, o.name].filter(Boolean).join(" ")]));
   const optional = models.find((o) => o.id === p.profile)?.lines.length && !locked && !p.fleet.length;
   const inp = (key, title, lo, hi) => numeric(key, title, p[key], lo, hi);

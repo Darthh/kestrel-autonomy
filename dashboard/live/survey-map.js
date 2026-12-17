@@ -3,6 +3,7 @@ import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.js";
 import { TerrainView } from "./terrain.js";
 import { mapModel } from "./airframes.mjs";
 import { drawExercise, drawUncertainty, drawRect } from "./scene.js";
+import { drawRescue } from "./rescue-view.js";
 
 const $ = (id) => document.getElementById(id);
 const attribution = {
@@ -404,6 +405,13 @@ export class SurveyMap {
     });
   }
   pick(x, y) {
+    if (this.tool === "select" && !this.planning && this.flags.rescue) {
+      const rescue = this.rescueHits?.findLast(
+        (h) => Math.hypot(h.x - x, h.y - y) <= 9 ||
+          (h.w && x >= h.left && x <= h.left + h.w && y >= h.top && y <= h.top + 18)
+      );
+      if (rescue) return this.onRescue?.(rescue.id);
+    }
     const hit = this.hits.findLast(
       (p) =>
         Math.hypot(p.x - x, p.y - y) < 17 || (x >= p.left && x <= p.left + p.w && y >= p.top && y <= p.top + 18)
@@ -773,6 +781,8 @@ export class SurveyMap {
     if (tactical && this.flags.rings) drawRings(this);
     if (tactical) drawTracks(this);
     else if (!this.planning) this.drawAircraft();
+    this.rescueHits = !this.planning && this.flags.rescue && this.state.rescue?.length
+      ? drawRescue(this, this.state.rescue) : [];
   }
 }
 
