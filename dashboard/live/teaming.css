@@ -1,0 +1,71 @@
+@import url("identity.css");
+
+* { box-sizing:border-box }
+body { color-scheme:dark; margin:0 auto; max-width:1360px; background:var(--panel); color:var(--ink); font:15px/1.35 var(--sans); }
+header,.transport,.legend,h2,.selection,.observer,.logHead,.strip { display:flex; align-items:center; gap:8px }
+header { justify-content:space-between; flex-wrap:wrap; margin:0 0 12px }
+h1,h2,p,ol { margin:0 }
+h1 { font-weight:600; font-size:21px }
+h2 { justify-content:space-between; font-size:17px; font-weight:600 }
+small { display:block; font:var(--label); color:#a4aaae; text-transform:uppercase; letter-spacing:.04em }
+header small { color:var(--accent) }
+button,select { border:1px solid var(--edge-hi); font:500 14px var(--sans); background:transparent; color:inherit; min-height:33px; padding:6px 10px; cursor:pointer }
+button:hover:enabled,select:hover:enabled { background:var(--panel-hi); border-color:#aaa }
+button:disabled,select:disabled { opacity:.45; cursor:default }
+:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+.primary { background:var(--accent); color:var(--bg); min-width:74px; font-weight:600 }
+.primary:hover:enabled { background:#ff896b }
+.transport { flex-wrap:wrap }
+output,.strip strong { font:500 16px var(--mono) }
+output { margin-right:6px; font-size:18px }
+main { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) minmax(360px,34%); margin-bottom:12px }
+section,aside { min-width:0; border:1px solid var(--edge); background:var(--bg) }
+.mapPanel { display:flex; flex-direction:column }
+.strip { padding:8px 12px; gap:14px; justify-content:space-between; border-bottom:1px solid var(--edge) }
+.strip strong { display:block; margin-top:3px }
+#map { width:100%; flex:1; min-height:305px; height:0; display:block; background:#11191e }
+.legend { flex-wrap:wrap; gap:6px 14px; padding:7px 12px; font:11px var(--mono); color:#bec3c7; border-top:1px solid var(--edge) }
+#credit { margin-left:auto }
+.mint { color:var(--green) }
+.amber { color:var(--caution) }
+.cyan { color:var(--air) }
+aside h2,.selection,.observer { padding:10px 12px }
+aside h2,.selection { background:var(--panel-hi) }
+#fleet button { display:grid; grid-template-columns:minmax(103px, .9fr) 1.3fr 48px; align-items:center; width:100%; min-height:48px; border:0; border-top:1px solid var(--edge); gap:10px; text-align:left; padding:6px 12px }
+#fleet button[aria-pressed=true] { box-shadow:inset 3px 0 var(--tone); background:color-mix(in srgb,var(--tone) 9%,transparent) }
+#fleet b,.pack { font:500 12px var(--mono) }
+#fleet b { color:var(--tone) }
+#fleet small { font:13px var(--sans); text-transform:none; letter-spacing:0 }
+.pack { text-align:right }
+.pack i { display:block; margin-top:3px; height:3px; background:linear-gradient(to right,currentColor var(--charge),#45484a var(--charge)) }
+.selection { border-top:1px solid var(--edge); justify-content:space-between; min-height:88px; gap:10px; font-size:14px }
+.selection b { font-weight:600 }
+.selection p { margin-top:3px; color:#babfc1 }
+.observer>* { flex:1; min-width:0 }
+.logHead { gap:15px; border-bottom:1px solid var(--edge); padding:6px 12px }
+.logHead button { margin-left:auto; font-size:13px }
+#status { font-size:14px; color:var(--green) }
+#log { padding:0; max-height:148px; overflow-y:auto; scroll-behavior:auto; list-style:none }
+#log li { display:grid; grid-template-columns:50px 64px 1fr; align-items:baseline; gap:8px; padding:6px 12px; border-top:1px solid var(--edge); font-size:14px }
+#log li:first-child { border:0 }
+time,#log b { color:#aeafb3; font:500 12px var(--mono) }
+#log b { color:var(--tone) }
+footer { margin:12px 0; color:#9fa6a8; font-size:13px }
+footer p+p { margin-top:5px }
+@media (max-width:850px) {
+  main { grid-template-columns:1fr }
+  #map { flex:auto; height:auto; aspect-ratio:1.5; min-height:0 }
+  .selection { min-height:75px }
+}
+@media (max-width:540px) {
+  .transport { gap:5px }
+  button,select { padding:6px; font-size:13px }
+  .strip { gap:6px; padding:7px }
+  .strip strong { font-size:13px }
+  small { font-size:10px }
+  .legend { gap:4px 10px; padding:6px 8px; font-size:10px }
+  .logHead { flex-wrap:wrap; gap:7px }
+  #status { order:3; width:100% }
+  #fleet button { gap:4px; grid-template-columns:96px 1fr 42px; padding:6px 8px }
+  #log li { grid-template-columns:40px 54px 1fr; gap:6px; padding:6px }
+}

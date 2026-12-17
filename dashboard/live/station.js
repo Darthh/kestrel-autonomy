@@ -287,7 +287,7 @@ function render() {
   } else if (tab !== "studio") {
     $("workspace").innerHTML =
       tab === "fleet"
-        ? workload(rec, k, selected, counts)
+        ? btn("teaming", "Wildfire teaming exercise", true) + workload(rec, k, selected, counts)
         : tab === "replay"
           ? replayView(rec, k, marks, photos)
           : briefDebrief(rec, k, counts);
@@ -1032,6 +1032,17 @@ const actions = {
     worker.postMessage({ configs: [config(rec.plan, presets, models, rec.site)], seed: rec.plan.seed, n: 1 });
   },
   history: () => show("Flight history", inspect(rec, k, selected, false)),
+  teaming: () => {
+    const params = new URLSearchParams({ site: rec.plan.site, seed: rec.plan.seed });
+    show("Wildfire teaming", '<iframe title="Wildfire teaming exercise" style="display:block;width:100%;height:75dvh;border:0"></iframe>');
+    const frame = $("content").querySelector("iframe");
+    frame.src = "teaming.html?" + params;
+    modal.style.width = "min(1260px, 96vw)";
+    modal.addEventListener("close", () => {
+      frame.remove();
+      modal.style.removeProperty("width");
+    }, { once: true });
+  },
   log: () => {
     show(
       "Event log",
