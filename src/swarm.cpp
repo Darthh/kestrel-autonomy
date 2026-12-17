@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "kestrel/daa.hpp"
 #include "kestrel/json.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/rng.hpp"
@@ -44,11 +45,27 @@ constexpr double kPlanAhead = 60.0;          // s of teammates' routes a relay l
 constexpr double kPlanStep = 2.0;            // s between the predicted moments it checks
 constexpr double kPlanMargin = 10.0;         // s early a relay means to be in place: it has to speed up, and the far drone moves on
 constexpr double kSplitShare = 0.9;          // a split is predicted beyond this share of comm_range; a relay out stays until kRelayRelease
-// Detect-and-avoid sensor for the non-cooperative intruder, read at the beacon rate.
-// shortcut: constant noise and an all-round view; a real radar's error grows with range and it sees a sector.
+// Detect-and-avoid sensor for the non-cooperative intruder, read at the beacon rate: by
+// default an ideal one, all-round with constant noise; daa_sensor = radar swaps in daa.hpp's radar.
 constexpr double kIntruderRange = 1000.0;    // m
 constexpr double kIntruderSigma = 3.0;       // m per axis, relative position
 constexpr double kIntruderAccel = 2.0;       // m/s^2, manoeuvre noise of the intruder track
+
+RadarSpec daaRadar(const Scenario& s) {
+  RadarSpec r;
+  r.half_azimuth = s.daa_fov[0] * kPi / 180.0;
+  r.half_elevation = s.daa_fov[1] * kPi / 180.0;
+  r.range = s.daa_range;
+  return r;
+}
+
+WellClear wellClear(const Scenario& s) {
+  WellClear wc;
+  wc.horizontal = s.well_clear.at(0);
+  wc.vertical = s.well_clear.at(1);
+  wc.tau = s.well_clear.size() > 2 ? s.well_clear[2] : 0.0;
+  return wc;
+}
 
 // Speed a vehicle flies its lanes at: a VTOL or tail-sitter flies them on the wing.
 double laneSpeed(const Scenario& s) { return s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed; }
@@ -259,6 +276,7 @@ struct SwarmWorld::Impl {
     relay_arrived.assign(un, -1.0);
     relay_ended.assign(un * un, -1.0);
     intruder_tracks.resize(un);
+    out_of_well_clear.assign(un, 0);
     last_ended.assign(un, -1);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
     impact_at.assign(un, std::numeric_limits<double>::infinity());
@@ -502,19 +520,43 @@ struct SwarmWorld::Impl {
   bool seeIntruder(std::size_t i) {
     IntruderTrack& it = intruder_tracks[i];
     const Vec3 rel = intruderFlying() ? Vec3(intruderTruth() - agents[i]->truth().p) : Vec3::Constant(1e9);
-    if (airborne(i) && rel.norm() <= kIntruderRange) {
-      const Vec3 z = agents[i]->navigation().state().p + rel + intruder_rng.normal3(kIntruderSigma);
+    Vec3 z;
+    Mat2 R = Mat2::Identity() * sq(kIntruderSigma);
+    double z_var = 0.0;
+    bool seen = false;
+    if (s.daa_sensor == "radar") {
+      const auto hit = airborne(i) && intruderFlying() ? radarLook(daaRadar(s), rel, yawOf(agents[i]->truth().q.toRotationMatrix()), intruder_rng) : std::nullopt;
+      if (hit) {
+        z = agents[i]->navigation().state().p + hit->rel;
+        R = hit->cov.topLeftCorner<2, 2>();
+        z_var = hit->cov(2, 2);
+        seen = true;
+      }
+    } else if (airborne(i) && rel.norm() <= kIntruderRange) {
+      z = agents[i]->navigation().state().p + rel + intruder_rng.normal3(kIntruderSigma);
+      seen = true;
+    }
+    if (seen) {
       if (t - it.seen > kBeaconExpiry) {  // a new track: velocity unknown
         it.track = TargetTrack{};
         it.track.x << z.x(), z.y(), 0.0, 0.0;
-        it.track.P.diagonal() << sq(kIntruderSigma), sq(kIntruderSigma), sq(50.0), sq(50.0);
+        it.track.P.diagonal() << 0.0, 0.0, sq(50.0), sq(50.0);
+        it.track.P.topLeftCorner<2, 2>() = R;
         it.track.t = t;
         it.z = z.z();
+        it.z_var = z_var;
         events.push_back({t, static_cast<int>(i), "intruder_tracked", "non-cooperative aircraft " + std::to_string(std::lround(rel.norm())) + " m away"});
       } else {
         it.track.predictTo(t, kIntruderAccel);
-        it.track.update(z.head<2>(), Mat2::Identity() * sq(kIntruderSigma));
-        it.z += 0.2 * (z.z() - it.z);  // shortcut: assumes it flies level; track climb rate too if intruders change altitude
+        it.track.update(z.head<2>(), R);
+        if (s.daa_sensor == "radar") {  // weigh each look by its own altitude error, which grows with range
+          it.z_var += t - it.seen;      // 1 m^2/s: it may drift in altitude
+          const double gain = it.z_var / (it.z_var + z_var);
+          it.z += gain * (z.z() - it.z);
+          it.z_var *= 1.0 - gain;
+        } else {
+          it.z += 0.2 * (z.z() - it.z);  // shortcut: assumes it flies level; track climb rate too if intruders change altitude
+        }
       }
       it.seen = t;
     }
@@ -524,8 +566,10 @@ struct SwarmWorld::Impl {
   Neighbour intruderNeighbour(std::size_t i) {
     TargetTrack tr = intruder_tracks[i].track;
     tr.predictTo(t, kIntruderAccel);
-    // It never gives way: the drone takes all of the avoiding.
-    return {Vec3(tr.x(0), tr.x(1), intruder_tracks[i].z), Vec3(tr.x(2), tr.x(3), 0.0), std::sqrt(0.5 * tr.positionCov().trace()), false};
+    // It never gives way: the drone takes all of the avoiding, keeping well clear if asked to.
+    Neighbour nb{Vec3(tr.x(0), tr.x(1), intruder_tracks[i].z), Vec3(tr.x(2), tr.x(3), 0.0), std::sqrt(0.5 * tr.positionCov().trace()), false};
+    if (!s.well_clear.empty()) nb.radius = wellClear(s).horizontal, nb.height = wellClear(s).vertical, nb.lookahead = wellClear(s).lookahead;
+    return nb;
   }
 
   // Radio: a message waiting to arrive, the vehicles' send budgets, and claim relaying.
@@ -853,6 +897,13 @@ struct SwarmWorld::Impl {
         if (airborne(i) && airborne(j)) min_separation = std::min(min_separation, (agents[i]->truth().p - agents[j]->truth().p).norm());
       }
       if (airborne(i) && intruderFlying()) intruder_miss = std::min(intruder_miss, (agents[i]->truth().p - intruderTruth()).norm());
+      if (!s.well_clear.empty()) {
+        const bool lost = airborne(i) && intruderFlying() &&
+                          losesWellClear(intruderTruth() - agents[i]->truth().p, intruderVelocity() - agents[i]->truth().v, wellClear(s));
+        if (lost) well_clear_lost += dt;
+        if (lost != (out_of_well_clear[i] != 0)) events.push_back({t, static_cast<int>(i), lost ? "well_clear_lost" : "well_clear_regained", ""});
+        out_of_well_clear[i] = lost;
+      }
     }
 
     if (tracking()) {
@@ -966,10 +1017,13 @@ struct SwarmWorld::Impl {
   struct IntruderTrack {
     TargetTrack track;  // horizontal
     double z = 0.0;     // altitude (NED), smoothed
+    double z_var = 0.0;  // its variance, m^2 (radar only)
     double seen = -1e9;
   };
   std::vector<IntruderTrack> intruder_tracks;  // each drone's own track of the intruder
   double intruder_miss = std::numeric_limits<double>::infinity();
+  double well_clear_lost = 0.0;          // s, summed over drones, inside the intruder's well-clear volume (truth)
+  std::vector<char> out_of_well_clear;   // per drone, right now
   std::vector<Packet> in_flight;
   std::vector<double> tokens, beacon_due;
   std::vector<int> sent, shed;  // messages each vehicle sent, and dropped for lack of bandwidth
@@ -1070,6 +1124,7 @@ SwarmResult SwarmWorld::result() const {
   result.end_time = im_->t;
   result.min_separation = std::isfinite(im_->min_separation) ? im_->min_separation : 0.0;
   result.intruder_miss = std::isfinite(im_->intruder_miss) ? im_->intruder_miss : 0.0;
+  result.well_clear_lost = im_->well_clear_lost;
   return result;
 }
 
@@ -1080,6 +1135,7 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   o << "{\n  \"scenario\": " << jsonString(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
     << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation;
   if (!w.s.intruder.empty()) o << ",\n  \"intruder_miss\": " << r0.intruder_miss;
+  if (!w.s.well_clear.empty()) o << ",\n  \"well_clear_lost\": " << r0.well_clear_lost;
   o << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {
     o << (j ? ", " : "") << "[" << w.lanes[j].a.x() << ", " << w.lanes[j].a.y() << ", " << w.lanes[j].b.x() << ", " << w.lanes[j].b.y() << "]";

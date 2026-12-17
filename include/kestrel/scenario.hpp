@@ -202,6 +202,15 @@ struct Scenario {
   // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
   // altitude v_north v_east, from a start time on. Drones see it only through a sensor track.
   std::vector<double> intruder;
+  // Detect and avoid against it (opt-in). daa_sensor "ideal": all-round, 1 km, 3 m noise;
+  // "radar": a forward sector (daa_fov half-angles, deg), range-dependent error, and one-look
+  // detection chance 0.5 at daa_range. well_clear: horizontal and vertical well-clear
+  // distances, m, and optionally a modified-tau threshold, s; kept from the intruder and
+  // scored as time out of well clear. Empty: avoid_radius only.
+  std::string daa_sensor = "ideal";
+  std::array<double, 2> daa_fov{110.0, 15.0};
+  double daa_range = 2000.0;
+  std::vector<double> well_clear;
   // Air traffic and UTM (kestrel_utm): several operators' single-drone flights, each
   // "home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff_s", strategically
   // deconflicted before take-off against each other and against replayed ADS-B traffic, which

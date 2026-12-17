@@ -143,6 +143,8 @@ SWARM_RULES = {
     "reassigned_min": ("Lanes re-auctioned after a failure", "reassigned", "min"),
     "min_separation_min": ("Closest two airborne drones came (m)", "min_separation", "min"),
     "intruder_miss_min": ("Closest the non-cooperative intruder came to a drone (m)", "intruder_miss", "min"),
+    "intruder_miss_max": ("Closest the non-cooperative intruder came to a drone (m)", "intruder_miss", "max"),
+    "well_clear_lost_max": ("Time drones spent inside the intruder's well-clear volume (s)", "well_clear_lost", "max"),
     "max_nav_error_max": ("Worst navigation error of any drone (m)", "max_nav_error", "max"),
     "max_nav_error_min": ("Worst navigation error of any drone (m)", "max_nav_error", "min"),
     "completed_min": ("Share of drones that completed", "agents_completed", "min"),
