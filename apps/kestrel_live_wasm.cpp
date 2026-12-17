@@ -108,6 +108,33 @@ EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw, int profile) {
     spec.thrust_to_weight = 2.65;
     battery.drain_hover = 0.062;
     battery.drain_speed2 = 0.000035;
+  } else if (profile == 3) {  // Mavic 3T, 920 g folding quad, about 45 min hover
+    spec.mass = 0.92;
+    spec.arm = 0.19;
+    spec.rotor_radius = 0.12;
+    spec.inertia = {0.006, 0.006, 0.011};
+    spec.motor_tau = 0.03;
+    spec.thrust_to_weight = 3.0;
+    battery.drain_hover = 0.037;
+    battery.drain_speed2 = 0.00003;
+  } else if (profile == 4) {  // 15-inch fiber FPV carrying its spool, about 12 min
+    spec.mass = 3.2;
+    spec.arm = 0.3;
+    spec.rotor_radius = 0.19;
+    spec.inertia = {0.045, 0.045, 0.08};
+    spec.motor_tau = 0.05;
+    spec.thrust_to_weight = 3.0;
+    battery.drain_hover = 0.14;
+    battery.drain_speed2 = 0.00006;
+  } else if (profile == 5) {  // MQ-9 stand-in: stable response, fuel for about 27 h
+    spec.mass = 1.32;
+    spec.arm = 0.205;
+    spec.rotor_radius = 0.11;
+    spec.inertia = {0.015, 0.015, 0.027};
+    spec.motor_tau = 0.043;
+    spec.thrust_to_weight = 2.65;
+    battery.drain_hover = 0.001;
+    battery.drain_speed2 = 0.0;
   }
   quad = std::make_unique<kestrel::Rotorcraft>(spec);
   quad->settle(yaw);

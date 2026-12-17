@@ -46,7 +46,10 @@ let f,
   frame,
   pin,
   mapLabels,
-  audio;
+  audio,
+  mapView;
+// Gimbal pan (radians, from the nose) and zoom, set with the mouse.
+const look = { pan: 0, zoom: 1 };
 const modal = () => $("controls").open || $("mapPanel").open || $("brief").open;
 const visible = () => !document.hidden && !window.frameElement?.hidden;
 
@@ -77,11 +80,12 @@ function draw(force = false, input = sticks) {
   if (!scene || !visible() || !view.width) return;
   // A damped camera for the speed-controlled modes. In FPV, pitch and roll are body angles.
   const gust = running ? f.wind * 0.00037 : 0;
-  const camera = cameraPose(f, Number($("tilt").value) * DEG);
+  const camera = cameraPose(f, Number($("tilt").value) * DEG, look.pan);
   camera.roll += gust * Math.sin(f.time * 7);
   camera.pitch += gust * Math.sin(f.time * 4.7);
+  camera.zoom = look.zoom;
   const projection = scene.draw(f, camera);
-  drawHud(f, camera.pitch, camera.roll, projection, input, force);
+  drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
 }
 function resize() {
   if (!scene || !screen.clientWidth || !screen.clientHeight) return;
@@ -97,15 +101,66 @@ function resize() {
   }
   draw(true);
 }
+// Rotor noise is tonal at the blade-pass frequency and its harmonics, over broadband wash.
+// Thrust goes with rpm squared, so pitch follows the square root of thrust. Each rotor speeds
+// up or slows to tilt the airframe, which beats the four tones against each other. The
+// Reaper's constant-speed propeller holds its pitch; torque changes only its loudness.
+function sound() {
+  const ctx = new AudioContext(),
+    out = ctx.createGain(),
+    tone = ctx.createBiquadFilter(),
+    band = ctx.createBiquadFilter(),
+    hiss = ctx.createGain(),
+    whine = ctx.createOscillator(),
+    whineGain = ctx.createGain(),
+    noise = ctx.createBufferSource();
+  out.gain.value = 0;
+  out.connect(ctx.destination);
+  tone.type = "lowpass";
+  tone.connect(out);
+  const rotors = Array.from({ length: 4 }, () => {
+    const osc = ctx.createOscillator(),
+      level = ctx.createGain();
+    osc.type = "sawtooth";
+    level.gain.value = 0.22;
+    osc.connect(level).connect(tone);
+    osc.start();
+    return osc;
+  });
+  noise.buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const white = noise.buffer.getChannelData(0);
+  for (let i = 0; i < white.length; i++) white[i] = Math.random() * 2 - 1;
+  noise.loop = true;
+  band.type = "bandpass";
+  band.Q.value = 0.7;
+  noise.connect(band).connect(hiss).connect(out);
+  noise.start();
+  whine.connect(whineGain).connect(out);
+  whine.start();
+  return { ctx, out, tone, band, hiss, whine, whineGain, rotors };
+}
 function motor() {
   if (!audio) return;
-  const { ctx, gain, rotors } = audio;
+  const { ctx, out, tone, band, hiss, whine, whineGain, rotors } = audio;
+  const d = f.drone,
+    now = ctx.currentTime;
   const enabled = running && !f.grounded && $("sound").getAttribute("aria-pressed") === "true";
-  gain.gain.setTargetAtTime(enabled ? 0.022 : 0, ctx.currentTime, 0.08);
+  out.gain.setTargetAtTime(enabled ? 0.05 : 0, now, 0.08);
+  const thrust = Math.max(0.12, f.power),
+    lift = Math.sqrt(thrust);
   for (const [i, osc] of rotors.entries()) {
-    const hz = (f.drone.tone + i * 2.7) * Math.sqrt(Math.max(0.12, f.power)) + Math.sin(8 * f.time + i) * 1.8;
-    osc.frequency.setTargetAtTime(hz, ctx.currentTime, 0.04);
+    const tilt = [1, 1, -1, -1][i] * Math.sin(f.pitch) + [1, -1, 1, -1][i] * Math.sin(f.roll);
+    const hz = d.turbine
+      ? d.tone * (1 + 0.002 * i)
+      : d.tone * lift * clamp(1 + 0.3 * tilt, 0.8, 1.25) * (1 + 0.004 * i);
+    osc.frequency.setTargetAtTime(hz, now, 0.04);
   }
+  tone.frequency.setTargetAtTime(d.turbine ? 650 + 300 * thrust : d.tone * (2.5 + 3 * lift), now, 0.1);
+  band.frequency.setTargetAtTime(d.turbine ? 380 : d.tone * 4, now, 0.1);
+  hiss.gain.setTargetAtTime((d.turbine ? 0.35 : 0.25) * thrust + 0.012 * f.v, now, 0.1);
+  // Turbine whine for the turboprop; electric motor whine for the multirotors.
+  whine.frequency.setTargetAtTime(d.turbine ? 3400 : d.tone * 6.5 * lift, now, 0.05);
+  whineGain.gain.setTargetAtTime(d.turbine ? 0.03 : 0.018 * thrust, now, 0.1);
 }
 function tick(now) {
   if (!running) return;
@@ -243,11 +298,44 @@ function selectDrone() {
     d.normal.speed +
     " m/s · Sport " +
     d.sport.speed +
-    " m/s.";
+    " m/s · up to " +
+    d.zoom +
+    "x zoom.";
   $("cameraName").textContent = d.name + "  /  " + d.camera;
   $("tilt").value = f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle;
   $("tiltValue").textContent = $("tilt").value + "°";
+  look.pan = 0;
+  look.zoom = 1;
+  screen.dataset.ir = d.id === drones.reaper.id ? "wht" : "";
 }
+// Drag the view to pan and tilt the camera, scroll to zoom, double-click to recentre.
+function lookAround(pan, zoom) {
+  look.pan = Math.atan2(Math.sin(pan), Math.cos(pan));
+  look.zoom = clamp(zoom, 1, f.drone.zoom);
+  if (!running) draw(true);
+}
+view.onpointerdown = (e) => {
+  if (!scene || e.button !== 0) return;
+  view.setPointerCapture(e.pointerId);
+  screen.focus({ preventScroll: true });
+};
+view.onpointermove = (e) => {
+  if (!view.hasPointerCapture(e.pointerId)) return;
+  const k = 0.18 / Math.sqrt(look.zoom);
+  $("tilt").value = +$("tilt").value - e.movementY * k;
+  $("tiltValue").textContent = $("tilt").value + "°";
+  lookAround(look.pan + e.movementX * k * DEG, look.zoom);
+};
+view.ondblclick = () => scene && lookAround(0, 1);
+view.addEventListener(
+  "wheel",
+  (e) => {
+    if (!scene) return;
+    e.preventDefault();
+    lookAround(look.pan, look.zoom * Math.exp(-e.deltaY * 0.0016));
+  },
+  { passive: false }
+);
 $("drone").onchange = () => {
   pause();
   selectDrone();
@@ -268,20 +356,7 @@ $("weather").onchange = () => {
 $("tilt").oninput = () => changeTilt($("tilt").value);
 $("tilt").onchange = () => screen.focus();
 $("sound").onclick = () => {
-  if (!audio) {
-    const ctx = new AudioContext(),
-      gain = ctx.createGain();
-    gain.gain.value = 0;
-    gain.connect(ctx.destination);
-    const rotors = Array.from({ length: 4 }, () => {
-      const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      osc.connect(gain);
-      osc.start();
-      return osc;
-    });
-    audio = { ctx, gain, rotors };
-  }
+  audio ??= sound();
   audio.ctx.resume();
   const on = $("sound").getAttribute("aria-pressed") !== "true";
   $("sound").setAttribute("aria-pressed", on);
@@ -305,25 +380,47 @@ function preview() {
       (roof != null
         ? "Flat roof · " + Math.round(z - f.terrain.ground(pin.x, pin.y)) + " m above ground"
         : "Surface elevation " + Math.round(z) + " m");
-  mapLabels = drawMap($("overview"), f, pin);
+  mapLabels = drawMap($("overview"), f, pin, false, mapView);
 }
 function openMap() {
   if (!scene) return;
   pause();
   pin = f.start;
+  mapView = { size: WIDTH, x: 0, y: 0 };
   $("site").value = sites.includes(pin) ? sites.indexOf(pin) : "custom";
   $("height").value = f.height;
   $("mapPanel").showModal();
   preview();
 }
 $("mapButton").onclick = $("mini").onclick = openMap;
-$("overview").onclick = (e) => {
+// Map coordinates under the pointer, as offsets from the canvas centre in metres.
+function mapPoint(e) {
   const rect = e.currentTarget.getBoundingClientRect();
+  const u = (e.clientX - rect.left) / rect.width - 0.5,
+    v = (e.clientY - rect.top) / rect.height - 0.5;
+  return { u, v, x: mapView.x + u * mapView.size, y: mapView.y - v * mapView.size };
+}
+$("overview").addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    // Zoom about the pointer: the ground under it stays put.
+    const { u, v, x, y } = mapPoint(e);
+    const size = clamp(mapView.size * Math.exp(e.deltaY * 0.0015), 1500, WIDTH),
+      edge = HALF - size / 2;
+    mapView = { size, x: clamp(x - u * size, -edge, edge), y: clamp(y + v * size, -edge, edge) };
+    mapLabels = drawMap($("overview"), f, pin, false, mapView);
+  },
+  { passive: false }
+);
+$("overview").onclick = (e) => {
+  const rect = e.currentTarget.getBoundingClientRect(),
+    point = mapPoint(e);
   pin = {
     name: "Custom",
     yaw: 0,
-    x: clamp(((e.clientX - rect.left) / rect.width) * WIDTH - HALF, -HALF + 1, HALF - 1),
-    y: clamp(HALF - ((e.clientY - rect.top) / rect.height) * WIDTH, -HALF + 1, HALF - 1),
+    x: clamp(point.x, -HALF + 1, HALF - 1),
+    y: clamp(point.y, -HALF + 1, HALF - 1),
   };
   const x = ((e.clientX - rect.left) * e.currentTarget.width) / rect.width;
   const y = ((e.clientY - rect.top) * e.currentTarget.height) / rect.height;
@@ -415,6 +512,24 @@ window.addEventListener("keydown", (e) => {
       break;
     case "KeyG":
       $("mission").click();
+      break;
+    case "KeyT":
+      if (f.drone.thermal) {
+        const modes = ["", "wht", "bht"];
+        screen.dataset.ir = modes[(modes.indexOf(screen.dataset.ir ?? "") + 1) % 3];
+        draw(true);
+      }
+      break;
+    case "KeyC":
+      lookAround(0, 1);
+      break;
+    case "Equal":
+    case "NumpadAdd":
+      lookAround(look.pan, look.zoom * 1.25);
+      break;
+    case "Minus":
+    case "NumpadSubtract":
+      lookAround(look.pan, look.zoom / 1.25);
       break;
     case "KeyH":
       $("display").hidden = !$("display").hidden;

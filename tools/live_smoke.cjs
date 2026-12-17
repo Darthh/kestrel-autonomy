@@ -91,6 +91,7 @@ KestrelLive().then(async (M) => {
   const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
   const remaining = [];
   for (const drone of Object.values(drones)) {
+    if (drone.altitude) continue;
     practice.drone = drone;
     practice.mission = true;
     practice.reset();
@@ -98,12 +99,18 @@ KestrelLive().then(async (M) => {
     for (let i = 0; i < 10 / DT; i++) drive(1);
     assert.ok(Math.abs(practice.v - speed) < .1, drone.name + " cruise");
     remaining.push(practice.battery);
-    for (let i = 0; i < 220 / DT && !practice.outcome && guidance(practice).range > .09 * speed ** 2; i++) drive(1);
+    for (let i = 0; i < 220 / DT && !practice.outcome && guidance(practice).range > speed ** 2 / (2 * 9.81 * Math.tan(drone.normal.tilt * Math.PI / 180)); i++) drive(1);
     for (let i = 0; i < 6 / DT; i++) drive();
     for (let i = 0; i < 22 / DT && !practice.outcome; i++) drive(0, -1);
     assert.ok(guidance(practice).complete, drone.name + " lands inside the ring");
   }
   assert.ok(remaining[1] < remaining[0] && remaining[0] < remaining[2], "airframes draw different power");
+  // The Reaper starts at its loiter height whatever the requested start, and reaches 100 kt.
+  practice.drone = drones.reaper;
+  practice.reset(practice.start, 0);
+  assert.ok(Math.abs(practice.agl - 1500) < .01 && !practice.grounded, "Reaper loiter height");
+  for (let i = 0; i < 40 / DT; i++) drive(1);
+  assert.ok(Math.abs(practice.v - 51) < .5 && practice.battery > 99 && !practice.outcome, "Reaper loiter speed");
   practice.mission = false;
   practice.drone = drones.scout;
   practice.reset(towns[0], 10);
