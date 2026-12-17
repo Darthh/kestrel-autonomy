@@ -20,11 +20,45 @@ std::vector<Satellite> constellation(std::uint64_t seed, int count, double mask_
   return sats;
 }
 
+namespace {
+constexpr double kEarthRadius = 6371e3;     // m
+constexpr double kOrbitRadius = 26560e3;    // m, GPS
+constexpr double kOrbitRate = 1.4585e-4;    // rad/s: sqrt(mu / a^3), a 12-hour orbit
+}  // namespace
+
+std::vector<Orbit> orbits(const std::vector<Satellite>& sky, std::uint64_t seed) {
+  Rng rng(seed);
+  const Vec3 centre(0.0, 0.0, kEarthRadius);
+  std::vector<Orbit> out;
+  for (const Satellite& s : sky) {
+    // The point along the line of sight at orbit radius from Earth's centre.
+    const Vec3 u = s.los.cast<double>();
+    const double b = u.dot(centre);
+    const double range = b + std::sqrt(b * b - kEarthRadius * kEarthRadius + kOrbitRadius * kOrbitRadius);
+    Orbit o;
+    o.prn = s.prn;
+    o.e1 = (range * u - centre).normalized();
+    const Vec3 dir(rng.normal(1.0), rng.normal(1.0), rng.normal(1.0));
+    o.e2 = (dir - dir.dot(o.e1) * o.e1).normalized();
+    out.push_back(o);
+  }
+  return out;
+}
+
+std::vector<Satellite> skyAt(const std::vector<Orbit>& orbits, double t, double mask_deg) {
+  std::vector<Satellite> sky;
+  const double mask = std::sin(mask_deg * kPi / 180.0);
+  const Vec3 centre(0.0, 0.0, kEarthRadius);
+  for (const Orbit& o : orbits) {
+    const Vec3 sat = centre + kOrbitRadius * (o.e1 * std::cos(kOrbitRate * t) + o.e2 * std::sin(kOrbitRate * t));
+    const Vec3 los = sat.normalized();
+    if (-los.z() >= mask) sky.push_back({o.prn, los.cast<Scalar>()});
+  }
+  return sky;
+}
+
 double raimThreshold(int dof) {
-  // Exact quantiles (scipy.stats.chi2.isf(1e-5, k)) for the 1-12 redundant ranges 5-16 satellites give.
-  static constexpr double kTable[] = {19.51, 23.03, 25.90, 28.47, 30.86, 33.11, 35.26, 37.33, 39.34, 41.30, 43.21, 45.08};
-  if (dof < 1) return std::numeric_limits<double>::infinity();
-  return kTable[std::min(dof, 12) - 1];
+  return nav::faultGate(dof);  // 1-12 redundant ranges from 5-16 satellites
 }
 
 namespace {

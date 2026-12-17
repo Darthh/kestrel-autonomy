@@ -1,7 +1,11 @@
 #include "kestrel/nav_filter.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace kestrel {
 
@@ -23,15 +27,189 @@ void NavFilter::predict(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   step.gyro = gyro;
   step.dt = dt;
   step.n_applied = 0;
+  if (!clock_ring_.empty()) clock_ring_[next_] = {c_, Pcc_, Pxc_, GnssEpoch{}};
   next_ = (next_ + 1) % ring_.size();
   size_ = std::min(size_ + 1, ring_.size());
+  advance(accel, gyro, dt);
+}
+
+void NavFilter::advance(const Vec3& accel, const Vec3& gyro, Scalar dt) {
+  if (!clock_ring_.empty()) {
+    const MatN F = nav::denseTransition(nav::transition(x_, accel, gyro, dt, params_));
+    Mat2 phi;
+    phi << 1, dt, 0, 1;
+    Pxc_ = F * Pxc_ * phi.transpose();
+    c_.x() += c_.y() * dt;
+    Pcc_ = phi * Pcc_ * phi.transpose();
+    Pcc_(0, 0) += sq(bias_rw_) * dt;
+    Pcc_(1, 1) += sq(drift_rw_) * dt;
+  }
   propagate(accel, gyro, dt);
+}
+
+bool NavFilter::apply(const Measurement& m) {
+  if (clock_ring_.empty()) return correct(m);
+  // The clock is not measured, but it moves with the navigation error it is correlated with:
+  // its gain is Pcx H' S^-1, and the cross-covariance loses K S Kc'.
+  const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
+  const GainMat PHt = P_ * H.transpose();
+  const MeasMat S = H * PHt + m.R;
+  const Eigen::Matrix<Scalar, 2, Eigen::Dynamic, 0, 2, kMaxMeas> Kc = Pxc_.transpose() * H.transpose() * S.inverse();
+  if (!correct(m)) return false;
+  c_ += Kc * r;
+  Pcc_ -= Kc * S * Kc.transpose();
+  Pcc_ = 0.5 * (Pcc_ + Pcc_.transpose());
+  Pxc_ -= PHt * Kc.transpose();
+  return true;
+}
+
+void NavFilter::enableClock(Scalar bias_sigma, Scalar drift_sigma, Scalar bias_rw, Scalar drift_rw) {
+  c_.setZero();
+  Pcc_ = Vec2(sq(bias_sigma), sq(drift_sigma)).asDiagonal();
+  Pxc_.setZero();
+  bias_rw_ = bias_rw;
+  drift_rw_ = drift_rw;
+  clock_ring_.assign(ring_.size(), ClockStep{c_, Pcc_, Pxc_, GnssEpoch{}});
+}
+
+namespace {
+
+constexpr int kAug = kNavDim + 2;  // navigation errors, then clock bias and drift
+using VecA = Eigen::Matrix<Scalar, kAug, 1>;
+using MatA = Eigen::Matrix<Scalar, kAug, kAug>;
+using RangeJac = Eigen::Matrix<Scalar, Eigen::Dynamic, kAug, 0, GnssEpoch::kMaxSats, kAug>;
+using RangeVec = Eigen::Matrix<Scalar, Eigen::Dynamic, 1, 0, GnssEpoch::kMaxSats, 1>;
+using RangeMat = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic, 0, GnssEpoch::kMaxSats, GnssEpoch::kMaxSats>;
+
+VecA rangeRow(const Vec3& los) {
+  VecA h = VecA::Zero();
+  h.segment<3>(idx::P) = -los;
+  h(kNavDim) = 1;
+  return h;
+}
+
+VecA rateRow(const Vec3& los) {
+  VecA h = VecA::Zero();
+  h.segment<3>(idx::V) = -los;
+  h(kNavDim + 1) = 1;
+  return h;
+}
+
+// Innovation chi-square of the ranges whose `use` flag is set.
+Scalar rangeTest(const GnssEpoch& e, const std::array<bool, GnssEpoch::kMaxSats>& use, const NavState& x, const Vec2& c,
+                 const MatA& A, int& used) {
+  used = 0;
+  for (int i = 0; i < e.count; ++i) used += use[static_cast<std::size_t>(i)] ? 1 : 0;
+  if (used == 0) return 0;
+  RangeJac H(used, kAug);
+  RangeVec r(used);
+  RangeMat R = RangeMat::Zero(used, used);
+  for (int i = 0, k = 0; i < e.count; ++i) {
+    const auto s = static_cast<std::size_t>(i);
+    if (!use[s]) continue;
+    H.row(k) = rangeRow(e.los[s]).transpose();
+    r(k) = e.range[s] - (-e.los[s].dot(x.p) + c.x());
+    R(k, k) = sq(e.range_sigma[s]);
+    ++k;
+  }
+  const RangeMat S = H * A * H.transpose() + R;
+  return r.dot(S.ldlt().solve(r));
+}
+
+}  // namespace
+
+GnssCheck NavFilter::updateGnss(GnssEpoch epoch, int hold_out, bool raim) {
+  GnssCheck check;
+  if (clock_ring_.empty()) return check;
+  MatA A;
+  A << P_, Pxc_, Pxc_.transpose(), Pcc_;
+  std::array<bool, GnssEpoch::kMaxSats> use{};
+  int held = -1;
+  for (int i = 0; i < epoch.count; ++i) {
+    use[static_cast<std::size_t>(i)] = epoch.prn[static_cast<std::size_t>(i)] != hold_out;
+    if (!use[static_cast<std::size_t>(i)]) held = i;
+  }
+  int used = 0;
+  check.test = rangeTest(epoch, use, x_, c_, A, used);
+  check.threshold = nav::faultGate(used);
+  check.ok = !raim || check.test <= check.threshold;
+  if (!check.ok && used >= 3) {  // fault exclusion: the one satellite whose removal passes best
+    Scalar best = std::numeric_limits<Scalar>::infinity();
+    for (int i = 0; i < epoch.count; ++i) {
+      const auto s = static_cast<std::size_t>(i);
+      if (!use[s]) continue;
+      use[s] = false;
+      int n = 0;
+      const Scalar test = rangeTest(epoch, use, x_, c_, A, n);
+      use[s] = true;
+      if (test <= nav::faultGate(n) && test / nav::faultGate(n) < best) {
+        best = test / nav::faultGate(n);
+        held = i;
+        check.test = test;
+        check.threshold = nav::faultGate(n);
+      }
+    }
+    if (std::isfinite(best)) {
+      check.ok = true;
+      check.excluded_prn = epoch.prn[static_cast<std::size_t>(held)];
+      use[static_cast<std::size_t>(held)] = false;
+    }
+  } else if (held >= 0) {
+    check.excluded_prn = hold_out;
+  }
+  if (held >= 0 && check.excluded_prn >= 0) {  // that satellite's own innovation, against the prediction
+    std::array<bool, GnssEpoch::kMaxSats> only{};
+    only[static_cast<std::size_t>(held)] = true;
+    int one = 0;
+    check.held_out_nis = rangeTest(epoch, only, x_, c_, A, one);
+  }
+  if (!check.ok) return check;
+  GnssEpoch kept;  // the satellites used, as replay will need them
+  for (int i = 0; i < epoch.count; ++i) {
+    const auto s = static_cast<std::size_t>(i);
+    if (!use[s]) continue;
+    const auto k = static_cast<std::size_t>(kept.count++);
+    kept.prn[k] = epoch.prn[s], kept.los[k] = epoch.los[s];
+    kept.range[k] = epoch.range[s], kept.range_sigma[k] = epoch.range_sigma[s];
+    kept.rate[k] = epoch.rate[s], kept.rate_sigma[k] = epoch.rate_sigma[s];
+  }
+  check.used = kept.count;
+  fuseEpoch(kept);
+  if (size_ > 0) clock_ring_[(next_ + ring_.size() - 1) % ring_.size()].epoch = std::move(kept);  // for replay
+  return check;
+}
+
+void NavFilter::fuseEpoch(const GnssEpoch& e) {
+  // Linear in the errors, so the ranges and rates go in one at a time about the same estimate.
+  MatA A;
+  A << P_, Pxc_, Pxc_.transpose(), Pcc_;
+  VecA d = VecA::Zero();
+  const auto scalar = [&](const VecA& h, Scalar residual, Scalar var, bool gated) {
+    const Scalar r = residual - h.dot(d);
+    const VecA PHt = A * h;
+    const Scalar S = h.dot(PHt) + var;
+    if (!(S > 0) || (gated && !(r * r / S <= nav::gate(1)))) return;
+    d += PHt * (r / S);
+    A -= PHt * PHt.transpose() / S;
+  };
+  for (int i = 0; i < e.count; ++i) {
+    const auto s = static_cast<std::size_t>(i);
+    scalar(rangeRow(e.los[s]), e.range[s] - (-e.los[s].dot(x_.p) + c_.x()), sq(e.range_sigma[s]), false);
+    if (e.rate_sigma[s] > 0) scalar(rateRow(e.los[s]), e.rate[s] - (-e.los[s].dot(x_.v) + c_.y()), sq(e.rate_sigma[s]), true);
+  }
+  x_ = nav::boxPlus(x_, d.head<kNavDim>());
+  c_ += d.tail<2>();
+  A = 0.5 * (A + A.transpose());
+  P_ = A.topLeftCorner<kNavDim, kNavDim>();
+  Pxc_ = A.topRightCorner<kNavDim, 2>();
+  Pcc_ = A.bottomRightCorner<2, 2>();
 }
 
 bool NavFilter::update(const Measurement& m) {
   const std::size_t cap = ring_.size();
   if (m.delay_steps <= 0) {
-    const bool ok = correct(m);
+    const bool ok = apply(m);
     if (ok && size_ > 0) {  // remember it so a later delayed update can replay it
       Step& last = ring_[(next_ + cap - 1) % cap];
       if (last.n_applied < kMeasPerStep) last.applied[static_cast<std::size_t>(last.n_applied++)] = m;
@@ -45,7 +223,8 @@ bool NavFilter::update(const Measurement& m) {
   std::size_t i = (next_ + cap - delay) % cap;
   x_ = ring_[i].x;
   P_ = ring_[i].P;
-  const bool ok = correct(m);
+  if (!clock_ring_.empty()) c_ = clock_ring_[i].c, Pcc_ = clock_ring_[i].Pcc, Pxc_ = clock_ring_[i].Pxc;
+  const bool ok = apply(m);
   const Scalar nis = last_nis_;
   if (ok && delay < size_) {  // remember it, so a later, older delayed update replays it too
     Step& before = ring_[(i + cap - 1) % cap];
@@ -59,8 +238,13 @@ bool NavFilter::update(const Measurement& m) {
     Step& step = ring_[i];
     step.x = x_;
     step.P = P_;
-    propagate(step.accel, step.gyro, step.dt);
-    for (int k = 0; k < step.n_applied; ++k) correct(step.applied[static_cast<std::size_t>(k)]);
+    if (!clock_ring_.empty()) {
+      ClockStep& cs = clock_ring_[i];
+      cs.c = c_, cs.Pcc = Pcc_, cs.Pxc = Pxc_;
+    }
+    advance(step.accel, step.gyro, step.dt);
+    for (int k = 0; k < step.n_applied; ++k) apply(step.applied[static_cast<std::size_t>(k)]);
+    if (!clock_ring_.empty() && clock_ring_[i].epoch.count > 0) fuseEpoch(clock_ring_[i].epoch);
   }
   last_nis_ = nis;
   return ok;
@@ -80,6 +264,7 @@ void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma) {
 void NavFilter::reset(const NavState& x, const MatN& P) {
   x_ = x;
   P_ = P;
+  Pxc_.setZero();  // the new estimate owes nothing to the clock
   next_ = 0;
   size_ = 0;
 }

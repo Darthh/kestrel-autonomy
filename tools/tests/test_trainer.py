@@ -31,6 +31,16 @@ def test_trim_glide_and_linearization(plane):
         envelope.trim(plane, 4, 100)
 
 
+def test_level_bank_and_glide(plane):
+    results = list(envelope.maneuvers())
+    assert all(row["assist_n"] == 0 for row in results)
+    end = {row["maneuver"]: row for row in results}
+    assert end["level"]["altitude_m"] == pytest.approx(100, abs=.001)
+    assert 12 < end["bank"]["roll_deg"] < 18
+    assert end["glide"]["mechanical_j"] < results[0]["mechanical_j"]
+    assert end["glide"]["altitude_m"] < 99
+
+
 def test_envelope_and_runway(plane):
     transfer = list(envelope.transition())
     assert transfer[0][-1] > 75 and transfer[-1][-1] < 1

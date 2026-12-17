@@ -460,7 +460,12 @@ struct SwarmWorld::Impl {
           const double stops_in = m.wingMode() ? std::numeric_limits<double>::infinity()
                                                : (m.guidance().target.head<2>() - f.state().p.head<2>()).norm() /
                                                      std::max(f.state().v.head<2>().norm(), 0.5);
-          const Neighbour nb{f.state().p, f.state().v, Mission::horizontalSigma(f.cov().block<3, 3>(0, 0)), m.givesWay(), stops_in};
+          Vec3 v = f.state().v;
+          if (s.avoid_predict) {  // the beacon says where it is heading: its speed, turned toward its guidance target
+            const Vec2 to = m.guidance().target.head<2>() - f.state().p.head<2>();
+            if (to.norm() > 1.0) v.head<2>() = v.head<2>().norm() * to.normalized();
+          }
+          const Neighbour nb{f.state().p, v, Mission::horizontalSigma(f.cov().block<3, 3>(0, 0)), m.givesWay(), stops_in};
           if (s.comm_latency > 0.0) {
             send({t + delay(), i, true, j, t, nb, {}});
           } else {

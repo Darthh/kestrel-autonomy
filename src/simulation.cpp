@@ -51,6 +51,11 @@ constexpr double kBeaconRange = 300.0;      // m, ship-relative positioning reac
 constexpr double kBeaconSigma = 0.3;        // m per axis, relative position
 constexpr std::uint64_t kGnssSkySeed = 5;  // the same satellites in every run
 constexpr int kRaimReadmitEpochs = 50;      // 10 s at 5 Hz
+constexpr std::uint64_t kGnssOrbitSeed = 6;  // gnss_orbits: the same orbits in every run
+// Tight GNSS's receiver clock, a TCXO-class oscillator: white frequency noise on the bias and a
+// random-walk drift (m/sqrt(s) and m/s/sqrt(s)). The simulator and the filter share the model.
+constexpr double kClockBiasRw = 0.1;
+constexpr double kClockDriftRw = 0.01;
 constexpr double kShipNavSigma = 0.3;       // m per axis, the ship's own broadcast position
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
@@ -220,6 +225,8 @@ struct AgentSim::State {
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
+    if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
+    multipath.fill(std::numeric_limits<double>::quiet_NaN());
     map_cam.change = scenario.map_change;
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
@@ -254,6 +261,7 @@ struct AgentSim::State {
     nav = makeFilter(s.filter, params, x0, P0);
     // Independent GPS-free solution: the yardstick the spoofing monitor compares GPS against.
     if (s.spoof_monitor) reference = makeFilter("eskf", params, x0, P0);
+    if (s.gnss_tight) nav->enableClock(300.0, 2.0, kClockBiasRw, kClockDriftRw);  // learnt from the first epochs
 
     dt = 1.0 / spec.imu_rate;
     gps_every = every(spec.imu_rate, spec.gps_rate);
@@ -307,6 +315,7 @@ struct AgentSim::State {
   Mission mission;
   SafetyMonitor safety;
   std::ostream* csv;
+  std::ostream* environment = nullptr;
   std::ostream* klog = nullptr;  // binary telemetry log
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
 
@@ -347,6 +356,10 @@ struct AgentSim::State {
   int raim_excluded = -1;       // the satellite RAIM is holding out
   int raim_clean = 0;           // epochs in a row that satellite has agreed with the others
   bool raim_refusing = false;
+  std::vector<Orbit> sat_orbits;  // gnss_orbits: where the sky moves
+  std::array<double, 17> multipath{};  // per PRN, m (NaN until the satellite is first seen)
+  Vec2 rx_clock{40.0, 0.3};       // tight GNSS's receiver clock: bias m, drift m/s
+  double last_gnss_t = -1.0;      // the previous receiver epoch
   double last_touchdown = -1.0;
   Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
   SensorHealth airspeed_health, flow_health;
@@ -413,36 +426,106 @@ struct AgentSim::State {
   std::vector<char> rotor_failed;  // per motor_failures entry: applied yet
   bool motor_ok = true;
 
-  // One receiver epoch: pseudoranges to every satellite from the apparent position, a clock
-  // that drifts, the scheduled satellite fault, then least squares with RAIM.
+  // The satellites in view at t: the fixed sky, or the orbits' (gnss_orbits); in a canyon only
+  // the gnss_canyon_keep highest.
+  std::vector<Satellite> skyNow(double t) const {
+    std::vector<Satellite> sky = s.gnss_orbits ? skyAt(sat_orbits, t) : sats;
+    if (inAny(s.gnss_canyons, t) && static_cast<int>(sky.size()) > s.gnss_canyon_keep) {
+      std::stable_sort(sky.begin(), sky.end(), [](const Satellite& a, const Satellite& b) { return a.los.z() < b.los.z(); });
+      sky.resize(static_cast<std::size_t>(s.gnss_canyon_keep));
+    }
+    return sky;
+  }
+
+  double multipathSigma(const Satellite& sat) const { return s.gnss_multipath / std::sin(elevation(sat)); }
+
+  // Multipath on a satellite's range: first-order Gauss-Markov, gnss_multipath_tau, with a
+  // 1-sigma that grows at low elevation. `gap`: seconds since the previous epoch.
+  double multipathError(const Satellite& sat, double gap) {
+    if (s.gnss_multipath <= 0.0) return 0.0;
+    double& m = multipath[static_cast<std::size_t>(sat.prn)];
+    const double sigma = multipathSigma(sat);
+    const double phi = std::exp(-gap / s.gnss_multipath_tau);
+    m = std::isnan(m) ? gnss_rng.normal(sigma) : phi * m + gnss_rng.normal(sigma * std::sqrt(1.0 - phi * phi));
+    return m;
+  }
+
+  double satFault(const Satellite& sat, double t) const {
+    const double fault_start = windowStart(s.sat_faults, t);
+    return sat.prn == s.sat_fault_prn && fault_start >= 0.0 ? s.sat_fault_bias + s.sat_fault_rate * (t - fault_start) : 0.0;
+  }
+
+  // One receiver epoch: pseudoranges to every satellite in view from the apparent position, a
+  // clock that drifts, the scheduled satellite fault, then least squares with RAIM.
   GnssSolution gnssEpoch(const Vec3& apparent, double t) {
+    const double gap = last_gnss_t < 0.0 ? 1.0 / spec.gps_rate : t - last_gnss_t;
+    last_gnss_t = t;
+    const std::vector<Satellite> sky = skyNow(t);
     std::vector<double> rho;
     const double clock = 40.0 + 0.3 * t;
-    const double fault_start = windowStart(s.sat_faults, t);
-    for (const Satellite& sat : sats) {
+    double var = sq(s.gnss_range_sigma);
+    for (const Satellite& sat : sky) {
       double r = -sat.los.dot(apparent) + clock + gnss_rng.normal(s.gnss_range_sigma);
-      if (sat.prn == s.sat_fault_prn && fault_start >= 0.0) r += s.sat_fault_bias + s.sat_fault_rate * (t - fault_start);
+      r += satFault(sat, t);
+      if (s.gnss_multipath > 0.0) {
+        r += multipathError(sat, gap);
+        var += sq(multipathSigma(sat)) / static_cast<double>(sky.size());  // one weight for all: the mean variance
+      }
       rho.push_back(r);
     }
-    const GnssSolution sol = solveGnss(sats, rho, s.gnss_range_sigma, s.raim, raim_excluded);
+    const GnssSolution sol = solveGnss(sky, rho, s.gnss_multipath > 0.0 ? std::sqrt(var) : s.gnss_range_sigma, s.raim, raim_excluded);
+    raimEvents(sol.ok, sol.excluded_prn, sol.held_out_nis, t,
+               sol.used < 4 ? std::to_string(sol.used) + " satellites in view; GPS not used" : "fault not attributable; GPS not used");
+    return sol;
+  }
+
+  // Tight GNSS: the same ranges, and range rates, straight into the navigation filter, whose
+  // RAIM tests them against its prediction.
+  void tightEpoch(const Vec3& apparent, double t) {
+    const double gap = last_gnss_t < 0.0 ? 1.0 / spec.gps_rate : t - last_gnss_t;
+    last_gnss_t = t;
+    rx_clock.x() += rx_clock.y() * gap + gnss_rng.normal(kClockBiasRw * std::sqrt(gap));
+    rx_clock.y() += gnss_rng.normal(kClockDriftRw * std::sqrt(gap));
+    GnssEpoch e;
+    const Vec3 v = vehicle.truth().v;
+    // Multipath is not a filter state: fused as white noise, its correlated error would be
+    // averaged as if independent every epoch. Widening its variance by the AR(1) sum of
+    // correlations, (1 + phi) / (1 - phi), keeps what the filter learns over a correlation time honest.
+    const double phi = std::exp(-1.0 / (spec.gps_rate * s.gnss_multipath_tau));
+    const double widen = std::sqrt((1.0 + phi) / (1.0 - phi));
+    for (const Satellite& sat : skyNow(t)) {
+      if (e.count == GnssEpoch::kMaxSats) break;
+      const auto i = static_cast<std::size_t>(e.count++);
+      e.prn[i] = sat.prn;
+      e.los[i] = sat.los;
+      e.range[i] = -sat.los.dot(apparent) + rx_clock.x() + gnss_rng.normal(s.gnss_range_sigma) + satFault(sat, t) +
+                   multipathError(sat, gap);
+      e.range_sigma[i] = std::hypot(s.gnss_range_sigma, s.gnss_multipath > 0.0 ? widen * multipathSigma(sat) : 0.0);
+      e.rate[i] = -sat.los.dot(v) + rx_clock.y() + gnss_rng.normal(s.gnss_rate_sigma);
+      e.rate_sigma[i] = s.gnss_rate_sigma;
+    }
+    const GnssCheck c = nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
+    raimEvents(c.ok, c.excluded_prn, c.held_out_nis, t, "fault not attributable; GNSS not used");
+  }
+
+  void raimEvents(bool ok, int excluded_prn, double held_out_nis, double t, const std::string& alarm) {
     // An excluded satellite stays out until it has agreed with the others (3 sigma) for 10 s;
     // a snapshot test alone flips a slowly drifting satellite in and out near its threshold.
-    if (sol.ok && sol.excluded_prn >= 0 && sol.excluded_prn == raim_excluded) {
-      raim_clean = sol.held_out_nis < 9.0 ? raim_clean + 1 : 0;
+    if (ok && excluded_prn >= 0 && excluded_prn == raim_excluded) {
+      raim_clean = held_out_nis < 9.0 ? raim_clean + 1 : 0;
       if (raim_clean >= kRaimReadmitEpochs) {
         events.push_back({t, "raim_restored", "PRN " + std::to_string(raim_excluded) + " agrees with the others again"});
         raim_excluded = -1;
       }
-    } else if (sol.ok && sol.excluded_prn >= 0) {
-      events.push_back({t, "raim_excluded", "PRN " + std::to_string(sol.excluded_prn)});
-      raim_excluded = sol.excluded_prn;
+    } else if (ok && excluded_prn >= 0) {
+      events.push_back({t, "raim_excluded", "PRN " + std::to_string(excluded_prn)});
+      raim_excluded = excluded_prn;
       raim_clean = 0;
     }
-    if (!sol.ok != raim_refusing) {
-      raim_refusing = !sol.ok;
-      events.push_back({t, raim_refusing ? "raim_alarm" : "raim_clear", raim_refusing ? "fault not attributable; GPS not used" : ""});
+    if (!ok != raim_refusing) {
+      raim_refusing = !ok;
+      events.push_back({t, raim_refusing ? "raim_alarm" : "raim_clear", raim_refusing ? alarm : ""});
     }
-    return sol;
   }
 
   // The C2 antenna, on a 2 m mast at the home pad.
@@ -510,6 +593,15 @@ bool AgentSim::State::step() {
       vehicle.setWingMode(mission.wingMode());
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
       if (klog != nullptr) logRecord(t);
+      if (environment != nullptr) {
+        const auto air = vehicle.air();
+        const auto& x = vehicle.truth();
+        const double speed = (x.v - x.wind).norm();
+        *environment << t << ',' << air.density << ',' << air.pressure << ',' << speed << ','
+                     << 0.5 * air.density * speed * speed << ',' << vehicle.requiredLift() << ','
+                     << vehicle.wingAssist() << ',' << row.battery << ',' << contrast << ','
+                     << (s.scene_vision && contrast < 0.35) << '\n';
+      }
       if (mission.finished()) {
         over = true;
         return false;
@@ -523,6 +615,7 @@ bool AgentSim::State::step() {
         const NavState& x = nav->state();
         AvoidParams ap;
         ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear
+        if (s.avoid_predict) ap.lag = kAvoidTau;
         // Never slower than the aircraft flies: a VTOL must reach wing speed to transition.
         ap.max_speed = std::max(ap.max_speed, 1.2 * (s.airframe == "multirotor" ? s.cruise_speed : s.wing_speed));
         const Vec3 preferred = x.v + accel_cmd * kAvoidTau;
@@ -640,7 +733,10 @@ bool AgentSim::State::step() {
       }
       Measurement gps = gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v);
       bool have_fix = true;
-      if (s.gnss_pseudorange) {
+      if (s.gnss_tight) {
+        have_fix = false;  // no fix: the ranges go straight into the filter
+        if (gps_trusted) tightEpoch(z, tn);
+      } else if (s.gnss_pseudorange) {
         const GnssSolution sol = gnssEpoch(z, tn);
         have_fix = sol.ok;
         z = sol.position;
@@ -884,9 +980,17 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
   st_->vehicle.rebind(st_->rng, st_->ship.get());
   st_->csv = nullptr;
   st_->klog = nullptr;
+  st_->environment = nullptr;
 }
 
 AgentSim::~AgentSim() = default;
+
+void AgentSim::setEnvironmentLog(std::ostream* output) {
+  st_->environment = output;
+  if (output != nullptr)
+    *output << "t,density_kg_m3,pressure_pa,airspeed_mps,dynamic_pressure_pa,required_lift_mps2,"
+               "rotor_assist_mps2,charge_pct,texture_quality,texture_rejected\n";
+}
 
 void AgentSim::setCamera(Camera camera) { st_->camera_model = std::move(camera); }
 
@@ -962,8 +1066,9 @@ RunResult AgentSim::result() const {
   return result;
 }
 
-RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log) {
+RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log, std::ostream* environment) {
   AgentSim agent(s, seed, csv, log);
+  agent.setEnvironmentLog(environment);
   while (agent.step()) {
   }
   return agent.result();

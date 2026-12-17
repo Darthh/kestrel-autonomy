@@ -264,8 +264,12 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     extra.z() += (gain - 1.0) * (x_.a - gravityNed() - drag).z();
   }
   wing_assist_ = 0.0;
+  required_lift_ = 0.0;
   if (wing_ && wing_aero_ && !on_ground_) {
     const Vec3 air = x_.v - x_.wind;
+    const Vec3 wanted = x_.a - gravityNed();
+    const Vec3 direction = air.normalized();
+    required_lift_ = (wanted - direction * wanted.dot(direction)).norm();
     const WingForces wf = wingForces(wing_spec_, air, x_.a - gravityNed(), density);
     wing_assist_ = wf.lift_deficit.norm();
     x_.a = wf.specific_force + wf.lift_deficit + gravityNed();  // the rotors make up the lift

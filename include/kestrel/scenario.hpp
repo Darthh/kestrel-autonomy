@@ -114,6 +114,16 @@ struct Scenario {
   std::vector<Window> sat_faults;    // when its range is wrong
   double sat_fault_bias = 0.0;       // m, a step at the start of each window
   double sat_fault_rate = 0.0;       // m/s, a ramp from the start of each window
+  // Tightly coupled (gnss_tight = 1): the navigation filter fuses each pseudorange and
+  // pseudorange rate itself, with receiver clock bias and drift states, and RAIM tests its
+  // innovations, so it keeps navigating with fewer than four satellites.
+  bool gnss_tight = false;
+  double gnss_rate_sigma = 0.05;     // m/s per pseudorange rate (tight mode)
+  bool gnss_orbits = false;          // satellites move along circular orbits instead of standing still
+  double gnss_multipath = 0.0;       // m, 1-sigma multipath at zenith, growing as 1/sin(elevation)
+  double gnss_multipath_tau = 30.0;  // s, its correlation time
+  std::vector<Window> gnss_canyons;  // windows when only the gnss_canyon_keep highest satellites are in view
+  int gnss_canyon_keep = 3;
 
   // Sensor faults
   std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading
@@ -179,6 +189,7 @@ struct Scenario {
   bool coop_localization = true;   // fuse inter-vehicle ranges with better-localised neighbours
   double coop_range = 300.0;       // m, ranging radio reach
   double coop_sigma = 0.5;         // m, range noise
+  bool avoid_predict = false;      // avoidance allows for its own velocity lag, and beacons carry each drone's heading to its target
   bool collision_avoidance = true; // reciprocal velocity obstacles between vehicles
   double avoid_radius = 12.0;      // m, separation to keep, on top of both vehicles' 3-sigma
   // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
