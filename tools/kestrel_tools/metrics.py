@@ -93,6 +93,7 @@ def swarm_metrics(data: dict) -> dict:
         "min_separation": data.get("min_separation"),
         "intruder_miss": data.get("intruder_miss"),
         "well_clear_lost": data.get("well_clear_lost"),
+        "link_delivery": data.get("link_delivery"),
         "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
         "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),
         "nav_degraded": sum(a["outcome"] == "rth:nav_degraded" for a in runs),

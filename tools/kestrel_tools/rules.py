@@ -145,6 +145,8 @@ SWARM_RULES = {
     "intruder_miss_min": ("Closest the non-cooperative intruder came to a drone (m)", "intruder_miss", "min"),
     "intruder_miss_max": ("Closest the non-cooperative intruder came to a drone (m)", "intruder_miss", "max"),
     "well_clear_lost_max": ("Time drones spent inside the intruder's well-clear volume (s)", "well_clear_lost", "max"),
+    "link_delivery_min": ("Share of swarm messages delivered (link budget)", "link_delivery", "min"),
+    "link_delivery_max": ("Share of swarm messages delivered (link budget)", "link_delivery", "max"),
     "max_nav_error_max": ("Worst navigation error of any drone (m)", "max_nav_error", "max"),
     "max_nav_error_min": ("Worst navigation error of any drone (m)", "max_nav_error", "min"),
     "completed_min": ("Share of drones that completed", "agents_completed", "min"),
