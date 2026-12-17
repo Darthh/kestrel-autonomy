@@ -24,13 +24,18 @@ def test_the_committed_traffic_sample_is_the_generated_one():
 
 
 def test_without_deconfliction_the_flights_and_the_helicopter_come_close(tmp_path):
-    # Seed 8 is one where the two flights filed on the same route drift together (20 seeds
-    # without deconfliction: 8.4 m at worst, 59 m typical).
-    on = utm.run("utm_corridor", 8, tmp_path / "on")
-    off = utm.run("utm_corridor", 8, tmp_path / "off", ("utm_deconflict=0",))
+    # Two operators file the same survey at the same time from pads 15 m apart (8 seeds:
+    # 1.7-3.6 m apart without deconfliction, 58-60 m with it).
+    twins = ("utm_flights=0 0 100 -150 400 150 40 0, 0 15 100 -150 400 150 40 0",)
+    on = utm.run("utm_corridor", 1, tmp_path / "on", twins)
+    off = utm.run("utm_corridor", 1, tmp_path / "off", twins + ("utm_deconflict=0",))
     assert all(not f["changed"] and f["altitude"] == f["filed_altitude"] for f in off["flights"])
+    assert off["min_separation"] < 10 and on["min_separation"] > 40
+    # The full scenario: without deconfliction the helicopter passes closer (20 seeds: 60-72 m
+    # without, 92 m and more with).
+    on = utm.run("utm_corridor", 1, tmp_path / "on3")
+    off = utm.run("utm_corridor", 1, tmp_path / "off3", ("utm_deconflict=0",))
     assert off["traffic_miss"] < 80 <= on["traffic_miss"]
-    assert off["min_separation"] < 20 < 40 < on["min_separation"]
 
 
 def test_adsb_in_and_remote_id(tmp_path):
