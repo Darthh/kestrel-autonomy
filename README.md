@@ -74,6 +74,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, Sobol sensitivity indices and importance-sampled failure probabilities. |
 | Real data | Filter replay of EuRoC IMU logs against motion capture, and PX4 ULog / ArduPilot DataFlash replay against the autopilot's own EKF. |
 | Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
+| Military simulation (DIS) | `kestrel_dis` puts a swarm on a DIS network (IEEE 1278.1, version 7) so VBS4, VR-Forces or AFSIM see its drones as Entity State PDUs in WGS-84 geocentric coordinates, and their aircraft and ground vehicles come back in as the swarm's intruder and tracked vehicles, dead-reckoned between PDUs. |
 | Learning | A Gymnasium environment and batched `VectorEnv`, and a learned contingency pilot flown inside a battery safety floor. |
 
 The [technical reference](docs/REFERENCE.md#what-the-project-implements) has the full table, with the models, rates and numbers behind each row.
@@ -170,7 +171,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ```text
 .
-├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_replay, kestrel_mavlink, WebAssembly and Python bindings
+├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_replay, kestrel_mavlink, kestrel_dis, WebAssembly and Python bindings
 ├── include/kestrel/    # Filter, integrity, mission tree, planner, safety monitor, swarm, perception, live session
 ├── src/                # Implementations of the above
 ├── tests/              # GoogleTest unit and closed-loop tests
@@ -261,6 +262,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 - **Small real-data set.** Two EuRoC sequences and two autopilot logs, the latter scored against the autopilot's own EKF rather than truth.
 - **No physical hardware.** The embedded build runs as a host program in CI; PX4 is flown in SITL only: a two-minute GPS-denied survey on Kestrel's estimate, and take-off, hover and landing over MAVLink HIL.
 - **Ground-station link tested by script.** The MAVLink mission and command endpoint is flown by a pymavlink ground station in tests; QGroundControl itself has not been connected.
+- **DIS is Entity State only.** No Fire, Detonation or other PDUs (the drones are unarmed), no HLA RTI, and only one federate aircraft at a time becomes the swarm's intruder. Checked against its own decoder, an independent Python one and `opendis`, not yet against VBS4 or VR-Forces.
 - **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry; map matching uses one photo as both camera and map.
 
 The [full list](docs/REFERENCE.md#limitations-and-next-steps) covers each model's assumptions.
