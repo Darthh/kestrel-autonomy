@@ -275,7 +275,12 @@ def test_command_link_attacks_get_through_unsigned_and_signing_stops_them(tmp_pa
     def answer(conn, kind, timeout=1.5):
         return conn.recv_match(type=kind, blocking=True, timeout=timeout)
 
+    def drain(conn):  # read the telemetry piled up unread: a full socket buffer (Linux) would drop the next reply
+        while conn.recv_match(blocking=False) is not None:
+            pass
+
     def command(conn, cmd, *params, timeout=10):
+        drain(conn)
         conn.mav.command_long_send(42, 1, cmd, 0, *(list(params) + [0.0] * 7)[:7])
         return answer(conn, "COMMAND_ACK", timeout)
 
@@ -286,6 +291,7 @@ def test_command_link_attacks_get_through_unsigned_and_signing_stops_them(tmp_pa
     try:
         assert answer(gcs, "HEARTBEAT", 10) is not None  # signed: Kestrel's signature checked by pymavlink
         captured = gcs.mav.command_long_encode(42, 1, arm, 0, 1, 0, 0, 0, 0, 0, 0).pack(gcs.mav)  # signed by pymavlink
+        drain(gcs)
         gcs.write(captured)
         assert obeyed(answer(gcs, "COMMAND_ACK", 10))  # signed: pymavlink's signature checked by Kestrel
         assert obeyed(command(gcs, *disarm))
@@ -311,6 +317,7 @@ def test_command_link_attacks_get_through_unsigned_and_signing_stops_them(tmp_pa
         assert (answer(hijacker, "HEARTBEAT") is not None) != signed
 
         # Rejections, by reason, in SYS_STATUS: errors_count1 unsigned, 2 bad signature, 3 replay.
+        drain(gcs)  # what follows is from after the attacks
         gcs.mav.mission_request_list_send(42, 1)  # takes the link back without signing
         want = (2, 1, 1) if signed else (0, 0, 0)
         for _ in range(50):
