@@ -45,8 +45,9 @@ struct Signing {
   std::map<std::uint32_t, std::uint64_t> streams;  // sysid << 16 | compid << 8 | link ID -> last timestamp accepted
 
   // Why a frame must be refused when signing is required ("unsigned", "bad signature", "replay"),
-  // or nullptr if it is accepted. Accepting it records its stream's timestamp. A timestamp no
-  // newer than its stream's last, or, for a new stream, over a minute behind ours, is a replay.
+  // or nullptr if it is accepted. Accepting it records its stream's timestamp, as encode does for
+  // what we send. A timestamp no newer than its stream's last (our own frames reflected back
+  // included), or, for a new stream, over a minute behind ours, is a replay.
   // The spec lets unsigned RADIO_STATUS through; this codec does not read that message.
   const char* check(const Frame& frame);
 };
@@ -63,6 +64,7 @@ class Parser {
  public:
   void feed(const std::uint8_t* data, std::size_t size) { buf_.insert(buf_.end(), data, data + size); }
   std::optional<Frame> next();  // the next good frame in what was fed, if a whole one is there
+  void clear() { buf_.clear(); }  // drop a partial frame, e.g. before a datagram from another sender
   std::size_t dropped() const { return dropped_; }
 
  private:

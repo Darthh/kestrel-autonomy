@@ -74,6 +74,8 @@ std::vector<std::uint8_t> encode(const Frame& frame, Signing* signing) {
   out.push_back(static_cast<std::uint8_t>(crc >> 8));
   if (signing) {
     const std::uint64_t ts = ++signing->timestamp;
+    // Our own stream too, so a frame of ours reflected back by someone holds no newer timestamp: a replay.
+    signing->streams[std::uint32_t(frame.sysid) << 16 | std::uint32_t(frame.compid) << 8 | signing->link_id] = ts;
     out.push_back(signing->link_id);
     for (int i = 0; i < 6; ++i) out.push_back(static_cast<std::uint8_t>(ts >> (8 * i)));
     const auto sig = signature(signing->key, out.data(), out.size());

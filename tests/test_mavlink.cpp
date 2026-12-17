@@ -178,6 +178,7 @@ TEST(Mavlink, SigningAcceptsTheKeyAndRejectsUnsignedForgedAndReplayed) {
   forged.back() ^= 1;
   EXPECT_STREQ(vehicle.check(read(forged)), "bad signature");
   EXPECT_EQ(vehicle.check(read(encode(rtl, 3, 255, 190, &gcs))), nullptr);         // the next one is fine
+  EXPECT_STREQ(vehicle.check(read(encode(Heartbeat{}, 0, 42, 1, &vehicle))), "replay");  // its own frame reflected back
 
   Signing stale = testKey();  // a new stream more than a minute behind the vehicle's clock
   stale.link_id = 9;

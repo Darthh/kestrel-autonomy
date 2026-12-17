@@ -400,6 +400,7 @@ void runAutopilot(const Options& o) {
       const int n = recvfrom(udp, reinterpret_cast<char*>(buf), sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_size);
       if (n <= 0) break;     // Windows reports an earlier datagram to a closed port here: nothing to read
       if (!sign) gcs = from;  // answer whoever spoke last
+      if (sign) parser.clear();  // whole frames per datagram: no frame pieced together from two senders
       parser.feed(buf, static_cast<std::size_t>(n));
       while (auto f = parser.next()) {
         if (sign) {
