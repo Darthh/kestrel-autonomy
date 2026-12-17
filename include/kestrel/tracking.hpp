@@ -35,6 +35,7 @@ class GroundTraffic {
   GroundTraffic(int count, const std::array<double, 4>& area, double speed, std::uint64_t seed, double road_spacing = 0.0);
   void step(double dt);
   const std::vector<Vec2>& positions() const { return p_; }
+  void place(std::size_t i, const Vec2& p) { p_[i] = p; }  // moved from outside; it drives on toward its goal from there
 
  private:
   Vec2 randomPoint();

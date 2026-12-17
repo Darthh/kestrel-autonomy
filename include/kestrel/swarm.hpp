@@ -154,6 +154,11 @@ class SwarmWorld {
   // Replaces the scenario's event lists mid-run (failures, windows, zones, jammers, wind).
   // Everything else must be unchanged. Used by the live ground station.
   void update(const Scenario& scenario);
+  // Entities from another simulation (kestrel_dis): the intruder, as the scenario key
+  // (empty: none), and true positions for the first ground vehicles of a track mission. A
+  // vehicle no camera has seen yet is cued where it is.
+  void setIntruder(std::vector<double> intruder);
+  void placeVehicles(const std::vector<Vec2>& positions);
   SwarmResult result() const;
   void writeJson(std::ostream& out) const;
 
