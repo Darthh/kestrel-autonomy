@@ -1062,6 +1062,16 @@ void SwarmWorld::update(const Scenario& scenario) {
   }
 }
 
+void SwarmWorld::setIntruder(std::vector<double> intruder) { im_->s.intruder = std::move(intruder); }
+
+void SwarmWorld::placeVehicles(const std::vector<Vec2>& positions) {
+  for (std::size_t v = 0; im_->traffic && v < positions.size() && v < im_->target_tracks.size(); ++v) {
+    im_->traffic->place(v, positions[v]);
+    TargetTrack& tr = im_->target_tracks[v];
+    if (tr.last_seen < -1e8) tr.x.head<2>() = positions[v];
+  }
+}
+
 SwarmResult SwarmWorld::result() const {
   SwarmResult result;
   result.lanes = static_cast<int>(im_->lanes.size());
