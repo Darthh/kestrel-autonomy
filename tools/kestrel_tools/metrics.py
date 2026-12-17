@@ -142,6 +142,21 @@ def ship_metrics(ship: dict | None) -> dict:
     }
 
 
+def payload_metrics(run: Run) -> dict:
+    """A slung load's delivery: where it came down against the deliver skill's drop point."""
+    p = run.summary.get("payload")
+    if not p:
+        return {"payload_delivered": None, "drop_error": None, "max_swing_deg": None, "release_swing_deg": None}
+    args = [float(v) for v in run.config.get("skill_args", "").split()]
+    landed = bool(p["released"] and p["landed"])
+    return {
+        "payload_delivered": landed,
+        "drop_error": float(np.hypot(p["landed_at"][0] - args[0], p["landed_at"][1] - args[1])) if landed and len(args) >= 2 else None,
+        "max_swing_deg": float(p["max_swing_deg"]),
+        "release_swing_deg": float(p["release_swing_deg"]) if p["released"] else None,
+    }
+
+
 def first_event(run: Run, kind: str) -> dict | None:
     return next((e for e in run.events if e["kind"] == kind), None)
 
@@ -199,6 +214,7 @@ def compute(run: Run) -> dict:
     home = [float(v) for v in run.config.get("home", "0 0").split()]  # the launch pad, north east
     return {
         **ship_metrics(ship),
+        **payload_metrics(run),
         "outcome": run.summary["outcome"],
         "end_time": float(run.summary["end_time"]),
         "rmse_h": _rms(err),

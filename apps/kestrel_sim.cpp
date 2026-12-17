@@ -124,6 +124,13 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << td.rel_speed << ", \"tilt_deg\": " << td.tilt * 180.0 / 3.14159265358979323846
             << ", \"wave_offs\": " << result.wave_offs << "}";
   }
+  if (result.load.mass > 0.0) {
+    const SlungLoad& l = result.load;
+    summary << ",\n  \"payload\": {\"released\": " << (result.release_swing >= 0.0 ? "true" : "false") << ", \"landed\": "
+            << (l.landed ? "true" : "false") << ", \"landed_at\": [" << l.landed_at.x() << ", " << l.landed_at.y()
+            << "], \"max_swing_deg\": " << result.max_swing * 180.0 / 3.14159265358979323846
+            << ", \"release_swing_deg\": " << result.release_swing * 180.0 / 3.14159265358979323846 << "}";
+  }
   summary << ",\n  \"profile\": {\"id\": " << jsonString(scenario.profile_id)
           << ", \"status\": " << jsonString(scenario.profile_status) << ", \"source\": " << jsonString(scenario.profile_source)
           << ", \"schema\": 1, \"fingerprint\": " << (inputs.profile.empty() ? "null" : jsonString(inputs.profile))

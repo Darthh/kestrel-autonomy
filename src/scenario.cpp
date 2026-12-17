@@ -182,7 +182,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
-      "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
+      "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
@@ -400,6 +400,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.motor_failures = indexedTimes(c, "motor_failures", "rotor", 5);
   s.motor_fail_efficiency = c.number("motor_fail_efficiency", s.motor_fail_efficiency);
   s.motor_fdi = c.number("motor_fdi", 0.0) != 0.0;
+  s.slung_mass = c.number("slung_mass", s.slung_mass);
+  s.cable_length = c.number("cable_length", s.cable_length);
+  s.swing_damping = c.number("swing_damping", s.swing_damping);
   s.ground_effect = c.number("ground_effect", 0.0) != 0.0;
   s.rotor_wakes = c.number("rotor_wakes", 0.0) != 0.0;
   s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
@@ -511,6 +514,11 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(rotor < s.rotors && at >= 0.0, "motor_failures entries need an existing rotor and t >= 0");
   }
   require(s.motor_fail_efficiency >= 0.0 && s.motor_fail_efficiency < 1.0, "motor_fail_efficiency must be in [0, 1)");
+  require(s.slung_mass >= 0.0 && s.slung_mass <= 5.0, "slung_mass must be in [0, 5] kg");
+  require(s.cable_length >= 0.5 && s.cable_length <= 30.0, "cable_length must be in [0.5, 30] m");
+  require(s.swing_damping >= 0.0 && s.swing_damping <= 2.0, "swing_damping must be in [0, 2]");
+  require(s.slung_mass == 0.0 || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1 && !s.ship),
+          "slung_mass needs rotor_model on a single multirotor flying from a pad");
   require(!s.motor_fdi || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1), "motor_fdi needs rotor_model on a single multirotor");
   require(s.trajectory == "waypoints" || s.trajectory == "minsnap", "trajectory must be waypoints or minsnap");
   require(s.mission_end == "rtl" || s.mission_end == "land" || s.mission_end == "hold", "mission_end must be rtl, land or hold");

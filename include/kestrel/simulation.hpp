@@ -30,6 +30,9 @@ struct RunResult {
   bool ship = false;
   Touchdown touchdown;            // the last touchdown (ship scenarios report it)
   int wave_offs = 0;
+  SlungLoad load;              // a slung load's final state (mass 0: none)
+  double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
+  double release_swing = -1.0; // rad, at the release; < 0: never released
 };
 
 // What a ground station shows for one vehicle, besides its state.

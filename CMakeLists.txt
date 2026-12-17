@@ -119,6 +119,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_mapnav.cpp
     tests/test_mavlink.cpp
     tests/test_nav.cpp
+    tests/test_payload.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
     tests/test_rotor.cpp

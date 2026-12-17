@@ -114,11 +114,72 @@ class Rogue : public Skill {
   Vec2 goal_;
 };
 
+// Delivers a slung load: flies to the drop point, comes down to `hover_height` m above home,
+// holds the load (not the airframe) over the point, allowing for its steady wind deflection,
+// and opens the hook once the load has stopped swinging there; then climbs back and hands
+// back to come home. args: north east hover_height
+class Deliver : public Skill {
+ public:
+  explicit Deliver(const std::vector<double>& a) {
+    need(a.size() == 3 && a[2] >= 2.0, "deliver needs: north east hover_height(>= 2 m)");
+    drop_ = Vec2(a[0], a[1]);
+    hover_ = a[2];
+  }
+  std::unique_ptr<Skill> clone() const override { return std::make_unique<Deliver>(*this); }
+  Request tick(const VehicleView& v) override {
+    Request r;
+    r.kind = Request::Kind::Goto;
+    if (v.carrying) mean_ += 0.1 * (v.load_offset - mean_);  // about 1 s at 10 Hz: the steady deflection
+    if (!v.carrying && phase_ < kClimb) phase_ = kClimb;  // released (or never loaded)
+    const Vec2 aim = drop_ - mean_.head<2>();               // the airframe upwind of the point
+    const Vec3 low(aim.x(), aim.y(), -hover_);
+    switch (phase_) {
+      case kTransit:
+        r.target = Vec3(drop_.x(), drop_.y(), -v.altitude);
+        r.status = "to the drop point";
+        if ((v.position.head<2>() - drop_).norm() < kReach) phase_ = kDescend;
+        break;
+      case kDescend:
+      case kSettle: {
+        r.target = low;
+        r.route = false;
+        if (phase_ == kDescend && (v.position - low).norm() < 1.5 && v.velocity.norm() < 0.5) {
+          phase_ = kSettle;
+          settle_ = v.t;
+        }
+        const Vec2 load = v.position.head<2>() + v.load_offset.head<2>();
+        const bool steady = (v.load_offset - mean_).norm() < 0.25 && v.velocity.norm() < 0.3;
+        r.release = phase_ == kSettle && (((load - drop_).norm() < 0.75 && steady) || v.t - settle_ > kSettleMax);
+        r.status = phase_ == kDescend ? "descending" : r.release ? "releasing" : "settling the load";
+        break;
+      }
+      default:
+        r.target = Vec3(v.position.x(), v.position.y(), -v.altitude);
+        r.route = false;
+        r.status = "climbing away";
+        if (v.position.z() < 3.0 - v.altitude) {
+          r.kind = Request::Kind::Done;
+          r.status = "delivered";
+        }
+    }
+    return r;
+  }
+
+ private:
+  enum Phase { kTransit, kDescend, kSettle, kClimb };
+  static constexpr double kSettleMax = 30.0;  // s: release anyway, the load never settled
+  Vec2 drop_;
+  double hover_ = 0.0, settle_ = 0.0;
+  Vec3 mean_ = Vec3::Zero();
+  Phase phase_ = kTransit;
+};
+
 std::map<std::string, Factory>& registry() {
   static std::map<std::string, Factory> skills = {
       {"orbit", [](const std::vector<double>& a) { return std::make_unique<Orbit>(a); }},
       {"expanding_square", [](const std::vector<double>& a) { return std::make_unique<ExpandingSquare>(a); }},
       {"rogue", [](const std::vector<double>& a) { return std::make_unique<Rogue>(a); }},
+      {"deliver", [](const std::vector<double>& a) { return std::make_unique<Deliver>(a); }},
   };
   return skills;
 }

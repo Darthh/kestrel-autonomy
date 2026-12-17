@@ -79,6 +79,23 @@ class Battery {
   double temp_;
 };
 
+// A load hung on a cable from the airframe's centre of mass (scenario key slung_mass): a point
+// mass with quadratic air drag on an inextensible cable that can go slack. A taut cable pulls
+// both ends together with whatever impulse stops them separating, so the load swings as a
+// damped pendulum and jerks the airframe when the cable snaps taut.
+struct SlungLoad {
+  double mass = 0.0;     // kg; 0: no load
+  double length = 3.0;   // m of cable
+  bool attached = false;
+  Vec3 p = Vec3::Zero(), v = Vec3::Zero();  // truth, NED
+  bool on_ground = true;
+  double tension = 0.0;  // N over the last step
+  bool landed = false;   // came to rest on the ground after its release
+  Vec3 landed_at = Vec3::Zero();
+  // Angle of the cable from straight down, rad (0 while slack or released).
+  double swing(const Vec3& hook) const;
+};
+
 struct ImuSample {
   Vec3 accel;  // specific force, body frame
   Vec3 gyro;   // angular rate, body frame
@@ -131,6 +148,12 @@ class Vehicle {
     ship_ = ship;
   }
   void setPayloadFraction(double fraction) { payload_ = fraction; }
+  // A slung load of `mass` kg on `length` m of cable, resting on the ground under the vehicle
+  // (rotor model only). A load cell at the hook tells the flight controller the cable tension,
+  // which it lifts on top of the airframe's weight.
+  void setSlungLoad(double mass, double length);
+  void releaseLoad() { load_.attached = false; }
+  const SlungLoad& slungLoad() const { return load_; }
   void setBattery(const BatterySpec& spec) { battery_ = Battery(spec); }
   // Rotor-borne flight: the most thrust, as a multiple of the (unloaded) weight, and the motors'
   // spin-up time constant. Thrust past the limit is cut horizontal-first.
@@ -173,6 +196,8 @@ class Vehicle {
  private:
   double groundZ(const Vec2& north_east) const;  // NED z of the surface below
   Vec3 saturate(const Vec3& accel) const;        // the acceleration the rotors can give
+  double loadFactor() const;                     // 1 + the load cell's tension over the airframe's weight
+  void stepLoad(double dt, double density);      // the slung load and its cable
   SensorSpec spec_;
   WindSpec wind_;
   const Terrain& terrain_;
@@ -206,6 +231,9 @@ class Vehicle {
   double t_ = 0.0;
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;
+  SlungLoad load_;
+  double airframe_mass_ = 1.0;  // kg, the rotor model's, kept when a slung load is attached
+  double tension_ff_ = 0.0;  // N, the hook's load cell, low-passed: the controller lifts this much more
 };
 
 }  // namespace kestrel

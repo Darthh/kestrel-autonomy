@@ -65,7 +65,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Planning and assurance | A* around no-fly zones with a 3σ margin, re-planning mid-flight, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
-| Airframes | Multirotor, quad-plane and tail-sitter (V-BAT style) models; opt-in 6-DOF rotors, motor failures, Dryden turbulence, wing aerodynamics and a battery thermal model. |
+| Airframes | Multirotor, quad-plane and tail-sitter (V-BAT style) models; opt-in 6-DOF rotors, motor failures, cable-slung payload delivery, Dryden turbulence, wing aerodynamics and a battery thermal model. |
 | Multi-drone search | CBBA auctions over a lossy radio that hills can block, re-auction on failure, radio relays, cooperative localization, and 3-D collision avoidance. |
 | Air traffic and UTM | Strategic 4-D deconfliction of several operators' flights before take-off (delay or re-altitude), replayed ADS-B traffic heard through ADS-B In, and ASTM F3411 Remote ID from every drone. |
 | Electronic warfare | GPS jammers, spoofers, radio jammers and air defenses on the map, switched in time; transit legs route around known jammers. |
