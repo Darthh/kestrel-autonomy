@@ -232,6 +232,7 @@ class Vehicle {
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;
   SlungLoad load_;
+  double airframe_mass_ = 1.0;  // kg, the rotor model's, kept when a slung load is attached
   double tension_ff_ = 0.0;  // N, the hook's load cell, low-passed: the controller lifts this much more
 };
 

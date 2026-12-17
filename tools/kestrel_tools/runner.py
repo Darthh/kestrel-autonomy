@@ -52,8 +52,9 @@ def _agents(name: str) -> int:
 
 
 def scenario_names() -> list[str]:
-    """Single-vehicle scenarios (run with kestrel_sim)."""
-    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg") if _agents(p.stem) == 1)
+    """Single-vehicle scenarios (run with kestrel_sim); UTM scenarios run with kestrel_utm (utm.py)."""
+    return sorted(p.stem for p in SCENARIO_DIR.glob("*.cfg")
+                  if _agents(p.stem) == 1 and "utm_flights" not in scenario_config(p.stem))
 
 
 def swarm_names() -> list[str]:
