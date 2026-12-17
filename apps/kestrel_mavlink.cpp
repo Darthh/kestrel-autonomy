@@ -142,12 +142,14 @@ Options parse(int argc, char** argv) {
 }
 
 // A sighting as LANDING_TARGET, body frame (FRD): the angles are the line of sight's offset from
-// the belly camera's axis, toward the nose (x) and the right wing (y), and a tag's position rides along.
-mav::LandingTarget landingTarget(const TargetSighting& s, double t, bool apriltag) {
+// the camera's axis (a multirotor's belly; a tail-sitter's tail, whose image x is its belly), and a
+// tag's position rides along in the body frame.
+mav::LandingTarget landingTarget(const TargetSighting& s, double t, bool apriltag, bool tailsitter) {
   mav::LandingTarget m;
   m.time_usec = static_cast<std::uint64_t>(std::llround(t * 1e6));
-  m.angle_x = static_cast<float>(std::atan2(s.los.x(), s.los.z()));
-  m.angle_y = static_cast<float>(std::atan2(s.los.y(), s.los.z()));
+  const Vec3 c = tailsitter ? Vec3(s.los.z(), s.los.y(), -s.los.x()) : s.los;  // image x, y and the camera axis
+  m.angle_x = static_cast<float>(std::atan2(c.x(), c.z()));
+  m.angle_y = static_cast<float>(std::atan2(c.y(), c.z()));
   m.type = apriltag ? 2 : 0;
   if (apriltag) {
     m.distance = static_cast<float>(s.distance);
@@ -178,7 +180,7 @@ void printExamples() {
   hex("GLOBAL_POSITION_INT", mav::encode(gp, 7, kSysId, kCompId));
   TargetSighting sight;
   sight.los = Vec3(0.0, 0.6, 0.8), sight.distance = 12.5;
-  hex("LANDING_TARGET", mav::encode(landingTarget(sight, 2.5, true), 7, kSysId, kCompId));
+  hex("LANDING_TARGET", mav::encode(landingTarget(sight, 2.5, true, false), 7, kSysId, kCompId));
   mav::HilActuatorControls ac;
   ac.time_usec = 1234567890, ac.flags = 1, ac.mode = 129;
   ac.controls = {0.5f, 0.625f, 0.75f, 0.875f};
@@ -455,7 +457,7 @@ void runAutopilot(const Options& o) {
       send(mav::encode(gp, seq++, kSysId, kCompId));
       if (sim && sim->status().target_t > sent_target_t) {  // a new precision-landing sighting
         sent_target_t = sim->status().target_t;
-        send(mav::encode(landingTarget(sim->status().target, sent_target_t, s0.landing_target == "apriltag"), seq++, kSysId, kCompId));
+        send(mav::encode(landingTarget(sim->status().target, sent_target_t, s0.landing_target == "apriltag", s0.airframe == "tailsitter"), seq++, kSysId, kCompId));
       }
     }
     std::this_thread::sleep_until(wall0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(t / o.speed)));
