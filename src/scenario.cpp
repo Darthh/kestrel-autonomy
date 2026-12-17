@@ -186,7 +186,8 @@ Scenario Scenario::fromConfig(const Config& c) {
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
-      "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
+      "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -359,6 +360,38 @@ Scenario Scenario::fromConfig(const Config& c) {
     s.intruder = c.numbers("intruder");
     require(s.intruder.size() == 6 && s.intruder[2] > 0.0 && std::hypot(s.intruder[3], s.intruder[4]) <= 100.0 && s.intruder[5] >= 0.0,
             "intruder needs north east altitude v_north v_east start: altitude above 0, speed up to 100 m/s, start from 0 s");
+  }
+  {
+    std::istringstream flights(c.text("utm_flights", ""));
+    std::string item;
+    while (std::getline(flights, item, ',')) {
+      std::istringstream in(item);
+      std::vector<double> v;
+      double x = 0.0;
+      while (in >> x) v.push_back(x);
+      if (v.empty() && in.eof()) continue;
+      require(in.eof() && v.size() == 8 && v[6] > 0.0 && v[6] <= 150.0 && v[7] >= 0.0,
+              "utm_flights entries are 'home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff', altitude in (0, 150] m, takeoff >= 0 s");
+      s.utm_flights.push_back({{v[0], v[1]}, {v[2], v[3], v[4], v[5]}, v[6], v[7]});
+    }
+  }
+  s.adsb_traffic = c.text("adsb_traffic", "");
+  s.adsb_drop = c.number("adsb_drop", s.adsb_drop);
+  s.adsb_sigma = c.number("adsb_sigma", s.adsb_sigma);
+  require(s.adsb_drop >= 0.0 && s.adsb_drop < 1.0, "adsb_drop must be in [0, 1)");
+  require(s.adsb_sigma >= 0.0 && s.adsb_sigma <= 1000.0, "adsb_sigma must be in [0, 1000] m");
+  if (c.has("utm_origin")) {
+    const auto v = c.numbers("utm_origin");
+    require(v.size() == 3 && std::abs(v[0]) < 85.0 && std::abs(v[1]) <= 180.0, "utm_origin needs lat lon alt_msl, |lat| < 85");
+    s.utm_origin = {v[0], v[1], v[2]};
+  }
+  s.utm_deconflict = c.number("utm_deconflict", 1.0) != 0.0;
+  s.utm_time_buffer = c.number("utm_time_buffer", s.utm_time_buffer);
+  require(s.utm_time_buffer >= 0.0 && s.utm_time_buffer <= 300.0, "utm_time_buffer must be in [0, 300] s");
+  if (c.has("utm_traffic_margin")) {
+    const auto v = c.numbers("utm_traffic_margin");
+    require(v.size() == 2 && v[0] > 0.0 && v[1] > 0.0, "utm_traffic_margin needs horizontal and vertical margins above 0 m");
+    s.utm_traffic_margin = {v[0], v[1]};
   }
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
   s.agent_failures = indexedTimes(c, "agent_failures", "agent", 7);
