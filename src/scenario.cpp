@@ -181,7 +181,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -378,6 +378,24 @@ Scenario Scenario::fromConfig(const Config& c) {
     s.intruder = c.numbers("intruder");
     require(s.intruder.size() == 6 && s.intruder[2] > 0.0 && std::hypot(s.intruder[3], s.intruder[4]) <= 100.0 && s.intruder[5] >= 0.0,
             "intruder needs north east altitude v_north v_east start: altitude above 0, speed up to 100 m/s, start from 0 s");
+  }
+  s.daa_sensor = c.text("daa_sensor", s.daa_sensor);
+  require(s.daa_sensor == "ideal" || s.daa_sensor == "radar", "daa_sensor must be ideal or radar");
+  require(!(c.has("daa_sensor") || c.has("well_clear")) || !s.intruder.empty(), "daa_sensor and well_clear need an intruder");
+  require(!(c.has("daa_fov") || c.has("daa_range")) || s.daa_sensor == "radar", "daa_fov and daa_range need daa_sensor = radar");
+  if (c.has("daa_fov")) {
+    const auto v = c.numbers("daa_fov");
+    require(v.size() == 2 && v[0] > 0.0 && v[0] <= 180.0 && v[1] > 0.0 && v[1] <= 90.0,
+            "daa_fov needs azimuth and elevation half-angles: (0, 180] and (0, 90] deg");
+    s.daa_fov = {v[0], v[1]};
+  }
+  s.daa_range = c.number("daa_range", s.daa_range);
+  require(s.daa_range > 0.0 && s.daa_range <= 20000.0, "daa_range must be in (0, 20000] m");
+  if (c.has("well_clear")) {
+    s.well_clear = c.numbers("well_clear");
+    require((s.well_clear.size() == 2 || s.well_clear.size() == 3) && s.well_clear[0] > 0.0 && s.well_clear[1] > 0.0 &&
+                (s.well_clear.size() == 2 || s.well_clear[2] >= 0.0),
+            "well_clear needs horizontal and vertical distances above 0 m, and optionally a tau from 0 s");
   }
   {
     std::istringstream flights(c.text("utm_flights", ""));

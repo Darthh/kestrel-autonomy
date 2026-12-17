@@ -63,7 +63,8 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
     double first = kInf;
     for (const Neighbour& n : neighbours) {
       const double margin = 3.0 * (sigma + n.sigma);
-      const double r = params.radius + margin, h = params.height + margin;
+      const double r = (n.radius > 0.0 ? n.radius : params.radius) + margin;
+      const double h = (n.height > 0.0 ? n.height : params.height) + margin;
       const Vec3 d0 = p - n.p;
       Vec3 d = d0;
       Vec3 own = u;
@@ -74,7 +75,7 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
         if (std::abs(d.z()) < kSenseTie || (u.z() - v.z()) * d.z() <= 0.0) own.z() = v.z();
       }
       // Look further ahead for a fast neighbour (an intruder): as far as the horizon at our own top speed.
-      const double horizon = params.horizon * std::max(1.0, n.v.norm() / params.max_speed);
+      const double horizon = n.lookahead > 0.0 ? n.lookahead : params.horizon * std::max(1.0, n.v.norm() / params.max_speed);
       const double moving = std::clamp(n.stops_in, 0.0, horizon);
       const Vec3 w = moving > 0.0 ? Vec3(own - n.v) : own;
       // shortcut: the settling drift (v - own) * lag is taken at once, not spread over the first lag seconds.
@@ -103,7 +104,9 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
   constexpr int kSpeeds = 8, kHeadings = 32;
   // Vertical options are absolute: the preferred one, or a full climb or descent. Relative to
   // the preferred one, the altitude hold pulling back would cancel most of the climb.
-  for (const double vz : {pref.z(), -params.max_climb, params.max_climb}) {
+  // Never under a neighbour's own well-clear volume: it is taller than a small drone flies above the ground.
+  const bool descend = std::none_of(neighbours.begin(), neighbours.end(), [](const Neighbour& n) { return n.height > 0.0; });
+  for (const double vz : {pref.z(), -params.max_climb, descend ? params.max_climb : pref.z()}) {
     for (int si = 0; si <= kSpeeds; ++si) {
       const double speed = params.max_speed * si / kSpeeds;
       for (int hi = 0; hi < (si == 0 ? 1 : kHeadings); ++hi) {
