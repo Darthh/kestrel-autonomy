@@ -165,9 +165,11 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   .footer-legal{min-height:0;margin-top:84px;gap:10px}
   .footer-legal p{margin-bottom:5px}
 }
-@media(max-width:1150px){
+@media(max-width:1270px){
   #navigation{gap:2px}
   #navigation a{padding-inline:10px;font-size:11px}
+}
+@media(max-width:1150px){
   .story{grid-column:8/-1}
   .tools{gap:14px}
   .tools p{font-size:15px}

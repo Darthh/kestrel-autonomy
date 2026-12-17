@@ -24,6 +24,7 @@
         <button data-go="fleet">Fleet</button><button data-go="replay">Replay</button>
         <button data-go="debrief">Debrief</button><button data-go="studio">Studio</button>
         <button data-go="monte-carlo">Monte Carlo</button>
+        <button data-go="drone-simulator">Drone Simulator</button>
       </nav>
       <div class="annunciators" role="group" aria-label="Master alerts. Select to acknowledge.">
         <button id="masterWarning" class="annun warning" data-level="Critical" title="Master warning: unacknowledged critical alerts. Select to acknowledge.">MASTER<br />WARNING</button>
@@ -348,9 +349,11 @@
       <footer>
         <span id="performance">WebAssembly simulation</span><span id="datum-note"></span>
         <a href="lab.html">Simulation lab</a><a href="#monte-carlo">Monte Carlo</a>
+        <a href="#drone-simulator">Drone Simulator</a>
       </footer>
     </main>
     <iframe id="results" title="Monte Carlo simulation results" hidden></iframe>
+    <iframe id="pilot" title="Drone Simulator" allowfullscreen hidden></iframe>
     <dialog id="sheet">
       <div class="panel-head">
         <h2 id="sheet-title"></h2>

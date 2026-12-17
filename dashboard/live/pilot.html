@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <title>Drone Simulator · Kestrel Autonomy</title>
+    <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
+    <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="pilot.css" />
+  </head>
+  <body>
+    <main aria-label="Drone Simulator">
+      <section id="screen" tabindex="-1" aria-label="First-person drone camera">
+        <canvas id="landscape" aria-label="Simulated view over the plains of eastern Ukraine"></canvas>
+        <div id="shade"></div>
+        <div id="display" hidden>
+          <canvas id="osd" aria-hidden="true"></canvas>
+          <div class="top left">
+            <div class="readout"><span id="status" role="status">Ready</span><span id="clock">00:00</span></div>
+            <div class="location"><i></i>Kharkiv Oblast, Ukraine</div>
+          </div>
+          <div class="top right">
+            <div class="readout">
+              <span id="charge">100%</span>
+              <div class="battery"><i id="cell"></i></div>
+            </div>
+            <div id="voltage">4.10 V / cell</div>
+          </div>
+          <button id="mini" aria-label="Open the 50 by 50 kilometre flight map" title="Flight map (M)">
+            <canvas id="inset" width="440" height="296"></canvas>
+            <span
+              ><svg><use href="assets/icons.svg#map-2" /></svg>Map <kbd>M</kbd></span
+            >
+          </button>
+          <div class="gauges">
+            <div>
+              <small>Home</small>
+              <div>
+                <svg id="bearing" viewBox="0 0 24 24"><path d="M12 2l8 19-8-4-8 4Z" fill="currentColor" /></svg
+                ><span id="home">0 m</span>
+              </div>
+            </div>
+            <div><small>Trip</small><span id="trip">0 m</span></div>
+            <div><small>Wind</small><span id="wind">0 m/s</span></div>
+          </div>
+          <div id="sticks">
+            <div id="leftStick" class="stick" role="group" aria-label="Drag to turn and change altitude"><b></b></div>
+            <div id="rightStick" class="stick" role="group" aria-label="Drag to fly forward, back or sideways"><b></b></div>
+          </div>
+          <div id="cue">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+            <span><kbd>←</kbd><kbd>→</kbd> Turn</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> <span id="vertical">Climb / descend</span></span>
+          </div>
+          <span id="warning" role="status" hidden></span>
+          <span id="groundCue" hidden>Lift the left stick or press ↑ to take off</span>
+          <div class="sr" id="readings"></div>
+        </div>
+        <div id="load" role="status">
+          <span id="loadText">Loading the eastern plains…</span><button id="retry" hidden>Reload</button>
+        </div>
+        <div id="result" hidden>
+          <p id="summary"></p>
+          <h1 id="title"></h1>
+          <button id="again" class="primary">Restart flight</button>
+          <button id="continue" hidden>Take off again</button>
+        </div>
+      </section>
+      <div class="toolbar" role="group" aria-label="Flight controls">
+        <button id="run" class="primary" title="Fly or pause (P)" disabled>
+          <svg><use id="runIcon" href="assets/icons.svg#player-play" /></svg><span id="runLabel">Fly</span><kbd>P</kbd>
+        </button>
+        <button id="reset" aria-label="Restart flight" title="Restart flight (R)" disabled>
+          <svg><use href="assets/icons.svg#refresh" /></svg>
+        </button>
+        <label
+          ><small>Flight mode</small
+          ><select id="mode">
+            <option value="normal">Normal</option>
+            <option value="sport">Sport</option>
+            <option value="fpv">FPV</option>
+          </select></label
+        >
+        <label
+          ><small>Wind</small
+          ><select id="weather">
+            <option value="0">Calm</option>
+            <option value="3">Light · 3 m/s</option>
+            <option value="7">Gusts · 7 m/s</option>
+          </select></label
+        >
+        <label id="angle"
+          ><small>Camera <output id="tiltValue" for="tilt">−9°</output></small>
+          <input id="tilt" type="range" min="-85" max="35" value="-9" step="1" aria-label="Camera tilt in degrees" />
+        </label>
+        <div class="spacer"></div>
+        <button id="mapButton" title="Flight map (M)" aria-label="50 × 50 km flight map" disabled>
+          <svg><use href="assets/icons.svg#map-2" /></svg><span>50 × 50 km</span>
+        </button>
+        <button id="help" title="Controls (?)">
+          <svg viewBox="0 0 24 24">
+            <rect x="2" y="5" width="20" height="14" rx="2" />
+            <path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8" /></svg
+          >Controls
+        </button>
+        <button id="sound" aria-pressed="false" aria-label="Motor sound" title="Motor sound">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9h4l5-4v14l-5-4H3Z" />
+            <path id="waves" d="m16 10 5 5m0-5-5 5" />
+          </svg>
+        </button>
+        <button id="expand" aria-label="Enter fullscreen" title="Fullscreen (F)">
+          <svg><use href="assets/icons.svg#arrows-maximize" /></svg>
+        </button>
+      </div>
+      <dialog id="controls" aria-labelledby="helpTitle">
+        <header>
+          <h2 id="helpTitle">Flight controls</h2>
+          <button class="close" aria-label="Close controls">×</button>
+        </header>
+        <dl>
+          <div>
+            <dt>Forward / back</dt>
+            <dd>W / S</dd>
+          </div>
+          <div>
+            <dt>Move left / right</dt>
+            <dd>A / D</dd>
+          </div>
+          <div>
+            <dt>Turn left / right</dt>
+            <dd>← / → or Q / E</dd>
+          </div>
+          <div>
+            <dt>Climb / descend</dt>
+            <dd>↑ / ↓ or Space / Shift</dd>
+          </div>
+          <div>
+            <dt>Camera up / down</dt>
+            <dd>] / [</dd>
+          </div>
+          <div>
+            <dt>Fly or pause / restart</dt>
+            <dd>P / R</dd>
+          </div>
+          <div>
+            <dt>Map / fullscreen / hide HUD</dt>
+            <dd>M / F / H</dd>
+          </div>
+        </dl>
+        <p>
+          <strong>Normal</strong> targets 15 m/s and <strong>Sport</strong> targets 30 m/s. Release the sticks to brake and
+          hover. Watch the terrain rise under you. For a gentle landing, stop over clear ground and descend in Normal.
+        </p>
+        <p>
+          <strong>FPV</strong> gives you tilt and throttle with a body-mounted camera. Centred throttle supports level hover.
+          Add lift in a bank or forward tilt. Release pitch to level off and counter-steer to brake.
+        </p>
+        <p>
+          Drag the two sticks or connect a standard gamepad. The left stick controls lift and turn, the right controls
+          movement. Use Fly to begin.
+        </p>
+        <p id="controller">Keyboard and on-screen sticks available</p>
+      </dialog>
+      <dialog id="mapPanel" aria-labelledby="mapTitle">
+        <header>
+          <h2 id="mapTitle">Kharkiv Oblast, Ukraine</h2>
+          <button class="close" aria-label="Close flight map">×</button>
+        </header>
+        <div class="plan">
+          <canvas
+            id="overview"
+            width="960"
+            height="960"
+            aria-label="50 km square flight map. Choose a new starting point or use the site list."
+          ></canvas>
+          <div>
+            <h3>50 × 50 km</h3>
+            <p>Pick a start on the map or choose a site. Each grid square is 5 km wide.</p>
+            <label>Launch site<select id="site"></select></label>
+            <label
+              >Start height<select id="height">
+                <option value="0">On the ground</option>
+                <option value="10">10 m</option>
+                <option value="38" selected>38 m</option>
+                <option value="100">100 m</option>
+              </select></label
+            >
+            <p id="detail" role="status"></p>
+            <button id="relocate" class="primary">Start here</button>
+            <p class="note">Historical imagery from 2021. Trees and buildings are simulated.</p>
+          </div>
+        </div>
+        <details>
+          <summary>Map credits</summary>
+          <p>
+            Contains modified Copernicus Sentinel data (2021). © ESA WorldCover project 2021 / Contains modified Copernicus
+            Sentinel data (2021) processed by ESA WorldCover consortium.
+            <a href="https://doi.org/10.5281/zenodo.7254221" target="_blank" rel="noopener">WorldCover v200</a> ·
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Reprojected
+            and cropped for the simulation.
+          </p>
+          <p>
+            Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+            provided under COPERNICUS by the European Union and ESA; all rights reserved.
+          </p>
+          <p>
+            The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for
+            any use of the Copernicus WorldDEM-30.
+          </p>
+        </details>
+      </dialog>
+    </main>
+    <script src="kestrel_live.js"></script>
+    <script type="module" src="pilot.js"></script>
+  </body>
+</html>

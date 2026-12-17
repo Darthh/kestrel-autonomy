@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 
 const KestrelLive = require(path.resolve(process.argv[2]));
-KestrelLive().then((M) => {
+KestrelLive().then(async (M) => {
   const call = (name, ret, args, values) => M.ccall(name, ret, args, values);
   const text = (name) => M.UTF8ToString(call(name, "number", [], []));
   assert.strictEqual(call("kl_create", "number", ["string", "number"], [fs.readFileSync(process.argv[3], "utf8"), 1]), 0, text("kl_error"));
@@ -35,5 +35,50 @@ KestrelLive().then((M) => {
   assert.strictEqual(call("kl_rewind", "number", ["number"], [30]), 0);
   state = JSON.parse(text("kl_state"));
   assert.ok(Math.abs(state.t - 30) < 0.01 && state.agents[0].alive === 1, "rewound before the failure");
+  // Drive the actual browser controller against the compiled quad, with a flat test field.
+  const { Flight, DT, HALF } = await import("../dashboard/live/pilot-model.mjs");
+  const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
+  const startPoint = { x: 0, y: 0, yaw: 0 };
+  const f = new Flight(M, terrain, startPoint, 38);
+  const fly = (seconds, input = {}) => {
+    const stick = { forward: 0, right: 0, lift: 0, turn: 0, ...input };
+    for (let i = 0; i < seconds / DT; i++) f.step(stick);
+  };
+  fly(5);
+  assert.ok(f.trip < .01 && Math.abs(f.agl - 38) < .01 && f.battery < 100, "hover and battery drain");
+  for (const [mode, speed] of [["normal", 15], ["sport", 30]]) {
+    f.mode = mode;
+    f.reset();
+    fly(8, { forward: 1 });
+    assert.ok(f.v > speed-.1 && f.v < speed+.1 && f.y < speed*8 && f.pitch < 0, "acceleration and pitch");
+    const before = f.y;
+    fly(60, { forward: 1 });
+    assert.ok(Math.abs(f.y-before-speed*60) < .2, "one minute of cruise covers the right metres");
+    assert.ok(Math.abs(f.trip-f.y)<.1 && Math.abs(f.home-f.y)<.1 && Math.abs(f.time-68)<.001);
+    const cruise = f.y;
+    fly(7);
+    assert.ok(f.v < .05 && f.y > cruise + 3, "braking takes distance");
+  }
+  f.reset(startPoint, 10);
+  f.mode = "normal";
+  fly(10, { lift: -1 });
+  assert.strictEqual(f.outcome, "Landed");
+  f.takeoff();
+  fly(2, { lift: 1 });
+  assert.ok(f.agl > 6 && f.outcome === "", "take off again");
+  fly(1, { turn: 1 });
+  assert.ok(f.yaw > .8 && f.yaw < 1.4, "turn clockwise");
+  f.mode = "fpv";
+  f.reset(startPoint, 38);
+  fly(2, { right: 1 });
+  assert.ok(f.roll > .5 && f.x > 5 && f.agl < 36, "uncompensated tilt costs altitude");
+  fly(8, { lift: -1 });
+  assert.strictEqual(f.outcome, "Hard landing");
+  f.reset({ ...startPoint, y: HALF-3 }, 30);
+  f.mode = "normal";
+  fly(3, { forward: 1 });
+  assert.strictEqual(f.outcome, "Map boundary");
+  assert.strictEqual(f.y, HALF);
+  assert.strictEqual(JSON.parse(text("kl_state")).t, state.t, "practice leaves the mission clock alone");
   console.log(`live session smoke test passed (${speed.toFixed(0)}x real time)`);
 });

@@ -1,0 +1,406 @@
+import { Plains, Flight, starts, DEG, DT, HALF, WIDTH, cameraPose, clamp } from "./pilot-model.mjs";
+import { FlightScene } from "./pilot-scene.js";
+import { drawHud, drawMap } from "./pilot-hud.js";
+import { distance, clock } from "./geography.mjs";
+
+const $ = (id) => document.getElementById(id);
+const screen = $("screen"),
+  view = $("landscape");
+const keys = new Set(),
+  sticks = { turn: 0, lift: 0, forward: 0, right: 0 };
+const movement = [
+  "KeyW",
+  "KeyS",
+  "KeyA",
+  "KeyD",
+  "KeyQ",
+  "KeyE",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Space",
+  "ShiftLeft",
+  "ShiftRight",
+];
+let f,
+  scene,
+  running = false,
+  last,
+  accumulator = 0,
+  frame,
+  pin,
+  audio;
+const modal = () => $("controls").open || $("mapPanel").open;
+const visible = () => !document.hidden && !window.frameElement?.hidden;
+
+function gamepad() {
+  if (document.featurePolicy && !document.featurePolicy.allowsFeature("gamepad")) return;
+  return Array.from(navigator.getGamepads?.() ?? []).find((pad) => pad?.mapping === "standard");
+}
+function sample() {
+  const pad = gamepad();
+  const axis = (i) => {
+    const raw = pad?.axes[i] || 0;
+    return Math.sign(raw) * Math.max(0, (Math.abs(raw) - 0.1) / 0.9) ** 1.45;
+  };
+  const pressed = (...codes) => Number(codes.some((code) => keys.has(code)));
+  const stick = (channel, digital, analog) => clamp(digital + analog + sticks[channel], -1, 1);
+  return {
+    forward: stick("forward", pressed("KeyW") - pressed("KeyS"), -axis(3)),
+    right: stick("right", pressed("KeyD") - pressed("KeyA"), axis(2)),
+    turn: stick("turn", pressed("ArrowRight", "KeyE") - pressed("ArrowLeft", "KeyQ"), axis(0)),
+    lift: stick(
+      "lift",
+      pressed("ArrowUp", "Space") - pressed("ArrowDown", "ShiftLeft", "ShiftRight"),
+      -axis(1)
+    ),
+  };
+}
+function draw(force = false, input = sticks) {
+  if (!scene || !visible() || !view.width) return;
+  // A damped camera for the speed-controlled modes. In FPV, pitch and roll are body angles.
+  const gust = running ? f.wind * 0.00037 : 0;
+  const camera = cameraPose(f, Number($("tilt").value) * DEG);
+  camera.roll += gust * Math.sin(f.time * 7);
+  camera.pitch += gust * Math.sin(f.time * 4.7);
+  const focal = scene.draw(f, camera);
+  drawHud(f, camera.pitch, camera.roll, (focal * view.clientWidth) / view.width, input, force);
+}
+function resize() {
+  if (!scene || !screen.clientWidth || !screen.clientHeight) return;
+  const w = screen.clientWidth,
+    h = screen.clientHeight;
+  for (const canvas of [view, $("osd")]) {
+    const scale =
+      canvas === view
+        ? Math.min(devicePixelRatio, 1.5, Math.sqrt(2800000 / (w * h)))
+        : Math.min(devicePixelRatio, 2);
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+  }
+  draw(true);
+}
+function motor() {
+  if (!audio) return;
+  const { ctx, gain, rotors } = audio;
+  const enabled = running && !f.grounded && $("sound").getAttribute("aria-pressed") === "true";
+  gain.gain.setTargetAtTime(enabled ? 0.022 : 0, ctx.currentTime, 0.08);
+  for (const [i, osc] of rotors.entries()) {
+    const hz = (131 + i * 2.7) * Math.sqrt(Math.max(0.12, f.power)) + Math.sin(8 * f.time + i) * 1.8;
+    osc.frequency.setTargetAtTime(hz, ctx.currentTime, 0.04);
+  }
+}
+function tick(now) {
+  if (!running) return;
+  if (!visible()) return pause();
+  const elapsed = Math.max(0, (now - last) / 1000);
+  last = now;
+  // Do not fly through a long browser stall or a suspended tab.
+  if (elapsed > 1) return pause();
+  accumulator += elapsed;
+  const input = sample();
+  const grounded = f.grounded;
+  while (accumulator >= DT && !f.outcome) {
+    f.step(input);
+    accumulator -= DT;
+  }
+  if (grounded !== f.grounded) status();
+  if (f.outcome) {
+    accumulator = 0;
+    pause();
+    $("display").hidden = false;
+    $("result").hidden = false;
+    $("title").textContent = f.outcome;
+    $("summary").textContent =
+      clock(f.time) + "  ·  " + distance(f.trip) + " flown  ·  " + f.v.toFixed(1) + " m/s";
+    $("continue").hidden = f.outcome !== "Landed";
+    $("run").disabled = true;
+    $("again").focus();
+    draw(true);
+    return;
+  }
+  draw(false, input);
+  motor();
+  frame = requestAnimationFrame(tick);
+}
+function status() {
+  screen.classList.toggle("flying", running);
+  $("groundCue").hidden = !f.grounded;
+  $("cue").hidden = f.grounded || !!f.outcome;
+  $("status").textContent = f.outcome
+    ? "Stopped"
+    : running
+      ? f.grounded
+        ? "Ground"
+        : "Flying"
+      : f.time
+        ? "Paused"
+        : "Ready";
+  $("runLabel").textContent = f.outcome ? "Ended" : running ? "Pause" : f.time ? "Resume" : "Fly";
+  $("runIcon").setAttribute("href", "assets/icons.svg#player-" + (running ? "pause" : "play"));
+}
+function fly() {
+  if (!f || running || f.outcome || !visible() || modal()) return;
+  running = true;
+  last = performance.now();
+  screen.focus({ preventScroll: true });
+  status();
+  frame = requestAnimationFrame(tick);
+}
+function pause() {
+  keys.clear();
+  for (const key in sticks) sticks[key] = 0;
+  if (!running) return;
+  running = false;
+  cancelAnimationFrame(frame);
+  status();
+  motor();
+  draw(true);
+}
+function reset(start, height) {
+  pause();
+  accumulator = 0;
+  f.reset(start, height);
+  $("run").disabled = false;
+  $("result").hidden = true;
+  $("display").hidden = false;
+  screen.focus({ preventScroll: true });
+  status();
+  draw(true);
+}
+function changeTilt(value) {
+  $("tilt").value = value;
+  $("tiltValue").textContent = $("tilt").value + "°";
+  draw(true);
+}
+function full() {
+  const change = document.fullscreenElement
+    ? document.exitFullscreen()
+    : document.querySelector("main").requestFullscreen();
+  change.catch(() => {
+    $("expand").title = "Fullscreen unavailable. Use F11 in Chrome.";
+  });
+}
+$("expand").onclick = full;
+document.addEventListener("fullscreenchange", () => {
+  $("expand").setAttribute("aria-label", document.fullscreenElement ? "Exit fullscreen" : "Enter fullscreen");
+  screen.focus({ preventScroll: true });
+});
+$("run").onclick = () => (running ? pause() : fly());
+$("reset").onclick = $("again").onclick = () => reset();
+$("continue").onclick = () => {
+  f.takeoff();
+  $("result").hidden = true;
+  $("run").disabled = false;
+  status();
+  screen.focus();
+};
+$("mode").onchange = () => {
+  if (!f) return;
+  f.mode = $("mode").value;
+  $("vertical").textContent = f.mode === "fpv" ? "Throttle" : "Climb / descend";
+  changeTilt(f.mode === "fpv" ? 18 : -9);
+  screen.focus();
+};
+$("weather").onchange = () => {
+  if (!f) return;
+  f.wind = Number($("weather").value);
+  screen.focus();
+};
+$("tilt").oninput = () => changeTilt($("tilt").value);
+$("tilt").onchange = () => screen.focus();
+$("sound").onclick = () => {
+  if (!audio) {
+    const ctx = new AudioContext(),
+      gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(ctx.destination);
+    const rotors = Array.from({ length: 4 }, () => {
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.connect(gain);
+      osc.start();
+      return osc;
+    });
+    audio = { ctx, gain, rotors };
+  }
+  audio.ctx.resume();
+  const on = $("sound").getAttribute("aria-pressed") !== "true";
+  $("sound").setAttribute("aria-pressed", on);
+  $("waves").setAttribute("d", on ? "M16 8q4 4 0 8m3-11q7 7 0 14" : "m16 10 5 5m0-5-5 5");
+  motor();
+  screen.focus();
+};
+
+// The overview doubles as a launch selector. Moving a pin never changes the current flight.
+function preview() {
+  const height = +$("height").value,
+    z = f.terrain.ground(pin.x, pin.y);
+  const obstacle = f.terrain.collision(pin.x, pin.y, z + height + 0.2);
+  const invalid = obstacle || (!height && f.terrain.land(pin.x, pin.y) === 80);
+  $("relocate").disabled = !!invalid;
+  $("detail").textContent = invalid
+    ? "Choose a clear spot or start higher."
+    : "Surface elevation " + Math.round(z) + " m";
+  drawMap($("overview"), f, pin);
+}
+function openMap() {
+  if (!scene) return;
+  pause();
+  pin = f.start;
+  $("site").value = starts.includes(pin) ? starts.indexOf(pin) : "custom";
+  $("height").value = f.height;
+  $("mapPanel").showModal();
+  preview();
+}
+$("mapButton").onclick = $("mini").onclick = openMap;
+$("overview").onclick = (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  pin = {
+    name: "Custom",
+    yaw: 0,
+    x: clamp(((e.clientX - rect.left) / rect.width) * WIDTH - HALF, -HALF + 1, HALF - 1),
+    y: clamp(HALF - ((e.clientY - rect.top) / rect.height) * WIDTH, -HALF + 1, HALF - 1),
+  };
+  $("site").value = "custom";
+  preview();
+};
+for (const [i, start] of starts.entries()) $("site").add(new Option(start.name, i));
+const custom = new Option("Map pin", "custom");
+custom.disabled = true;
+$("site").add(custom);
+$("site").onchange = () => {
+  pin = starts[$("site").value];
+  preview();
+};
+$("height").onchange = preview;
+$("relocate").onclick = () => {
+  $("mapPanel").close();
+  reset(pin, Number($("height").value));
+};
+$("help").onclick = () => {
+  pause();
+  $("controls").showModal();
+};
+for (const btn of document.querySelectorAll(".close")) btn.onclick = () => btn.closest("dialog").close();
+for (const dialog of document.querySelectorAll("dialog")) dialog.onclose = () => screen.focus();
+
+window.addEventListener("keydown", (e) => {
+  if (!scene || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (modal()) {
+    if (e.code === "KeyM" && $("mapPanel").open) $("mapPanel").close();
+    return;
+  }
+  if (e.target.matches("select,input") || (e.target.matches("button") && e.code === "Space")) return;
+  if (movement.includes(e.code)) {
+    e.preventDefault();
+    if (f.outcome || (e.repeat && !running)) return;
+    keys.add(e.code);
+    fly();
+    return;
+  }
+  if (e.repeat && !e.code.startsWith("Bracket")) return;
+  switch (e.code) {
+    case "KeyP":
+      $("run").click();
+      break;
+    case "KeyR":
+      reset();
+      break;
+    case "KeyF":
+      full();
+      break;
+    case "KeyM":
+      openMap();
+      break;
+    case "KeyH":
+      $("display").hidden = !$("display").hidden;
+      draw(true);
+      break;
+    case "Slash":
+      $("help").click();
+      break;
+    case "BracketLeft":
+      changeTilt(+$("tilt").value - 2);
+      break;
+    case "BracketRight":
+      changeTilt(+$("tilt").value + 2);
+      break;
+    case "Escape":
+      pause();
+      break;
+    default:
+      return;
+  }
+  e.preventDefault();
+});
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+for (const [id, a, b] of [
+  ["leftStick", "turn", "lift"],
+  ["rightStick", "right", "forward"],
+]) {
+  const el = $(id);
+  const move = (e) => {
+    if (!el.hasPointerCapture(e.pointerId)) return;
+    const r = el.getBoundingClientRect();
+    sticks[a] = clamp(((e.clientX - r.left) / r.width - 0.5) * 2.4, -1, 1);
+    sticks[b] = clamp((0.5 - (e.clientY - r.top) / r.height) * 2.4, -1, 1);
+  };
+  el.onpointerdown = (e) => {
+    if (f.outcome) return;
+    el.setPointerCapture(e.pointerId);
+    fly();
+    move(e);
+  };
+  el.onpointermove = move;
+  el.onlostpointercapture = () => {
+    sticks[a] = sticks[b] = 0;
+  };
+}
+function updatePad() {
+  $("controller").textContent = gamepad()
+    ? "Gamepad connected · Mode 2"
+    : "Keyboard and on-screen sticks available";
+}
+window.addEventListener("gamepadconnected", updatePad);
+window.addEventListener("gamepaddisconnected", () => {
+  pause();
+  updatePad();
+});
+window.addEventListener("blur", pause);
+window.addEventListener("pagehide", pause);
+window.frameElement?.addEventListener("pause-flight", pause);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+});
+new ResizeObserver(resize).observe(screen);
+function failed(message) {
+  $("load").hidden = false;
+  $("loadText").textContent = message;
+  $("retry").hidden = false;
+  $("run").disabled = true;
+}
+view.addEventListener("webglcontextlost", (e) => {
+  e.preventDefault();
+  pause();
+  failed("Graphics interrupted. Reload the simulator to resume practice.");
+});
+$("retry").onclick = () => location.reload();
+try {
+  const [terrain, wasm] = await Promise.all([Plains.load(), window.KestrelLive(), document.fonts.ready]);
+  if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
+  f = new Flight(wasm, terrain);
+  f.mode = $("mode").value;
+  f.wind = Number($("weather").value);
+  scene = new FlightScene(view, terrain);
+  $("display").hidden = false;
+  for (const id of ["reset", "run", "mapButton"]) $(id).disabled = false;
+  $("load").hidden = true;
+  updatePad();
+  resize();
+  if (visible() && !modal()) screen.focus({ preventScroll: true });
+} catch (e) {
+  console.error(e);
+  failed("Unable to start flight. " + e.message);
+}

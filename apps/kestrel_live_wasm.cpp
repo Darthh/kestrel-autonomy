@@ -3,15 +3,22 @@
 // Commands return 0 on success, or 1 with the reason in kl_error().
 #include <emscripten/emscripten.h>
 
+#include <array>
 #include <exception>
 #include <memory>
 #include <string>
 
 #include "kestrel/live.hpp"
+#include "kestrel/vehicle.hpp"
 
 namespace {
 std::unique_ptr<kestrel::LiveSession> session;
 std::string out, error;
+
+// The pilot's quad is independent of the station's mission, recorder and time scale.
+std::unique_ptr<kestrel::Rotorcraft> quad;
+kestrel::Battery pack;
+std::array<double, 8> response{};
 
 template <typename F>
 int guarded(F&& f) {
@@ -70,4 +77,39 @@ EMSCRIPTEN_KEEPALIVE int kl_fail(int agent) { return guarded([&] { session->fail
 EMSCRIPTEN_KEEPALIVE int kl_outage(const char* key, double seconds) { return guarded([&] { session->outage(key, seconds); }); }
 EMSCRIPTEN_KEEPALIVE int kl_wind(double speed, double from_deg) { return guarded([&] { session->setWind(speed, from_deg); }); }
 EMSCRIPTEN_KEEPALIVE int kl_rewind(double target) { return guarded([&] { session->rewind(target); }); }
+
+EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw) {
+  kestrel::RotorSpec spec;
+  spec.mass = 0.72;
+  spec.arm = 0.145;
+  spec.rotor_radius = 0.075;
+  spec.inertia = {0.0045, 0.0045, 0.008};
+  spec.motor_tau = 0.024;
+  spec.thrust_to_weight = 3.5;
+  quad = std::make_unique<kestrel::Rotorcraft>(spec);
+  quad->settle(yaw);
+  // Initialise an airborne start at steady hover without charging the flight clock.
+  for (int i = 0; i < 60; ++i) quad->step(-kestrel::gravityNed(), yaw, 1, 1, 1.0 / 120);
+  kestrel::BatterySpec battery;
+  battery.drain_hover = 0.138889;  // FPV profile in aircraft.json
+  battery.drain_speed2 = 0.00005144;
+  pack = kestrel::Battery(battery);
+}
+
+// Input and output are local east, north, up. Kestrel's rotor model uses north, east, down.
+EMSCRIPTEN_KEEPALIVE const double* kl_pilot_step(double east, double north, double up, double yaw,
+                                                double clearance, double airspeed, double dt) {
+  if (!quad) return nullptr;
+  const double gain = kestrel::groundEffectGain(clearance, quad->spec().rotor_radius);
+  quad->step({north, east, -up}, yaw, 1, gain, dt);
+  const auto& r = quad->attitude();
+  const auto& a = quad->thrust();
+  const double load = pack.spec().drain_hover * std::pow(a.norm() / kestrel::kGravity, 1.5)
+                    + pack.spec().drain_speed2 * airspeed * airspeed;
+  pack.step(load, dt);
+  response = {a.y(), a.x(), -a.z() - kestrel::kGravity, kestrel::yawOf(r),
+              std::atan2(-r(2, 0), std::hypot(r(0, 0), r(1, 0))), std::atan2(r(2, 1), r(2, 2)),
+              pack.usable(), pack.voltage(load)};
+  return response.data();
+}
 }

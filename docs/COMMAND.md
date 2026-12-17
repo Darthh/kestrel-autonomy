@@ -4,6 +4,27 @@
 
 Kestrel runs a seeded civilian research simulation in your browser. The aircraft, telemetry, weather and incidents are simulated. The local survey maps use aerial imagery and elevation data.
 
+## Fly a quadcopter
+
+Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. The simulator starts in a hover 38 m above a farm track. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+
+| Action | Keys |
+| --- | --- |
+| Move forward or back, left or right | W / S, A / D |
+| Turn left or right | ← / → or Q / E |
+| Climb or descend | ↑ / ↓ or Space / Shift |
+| Tilt the camera down or up | [ / ] |
+| Fly or pause, restart | P, R |
+| Map, fullscreen, toggle the flight display | M, F, H |
+
+Movement keys start the flight. With a standard gamepad, select **Fly**. The left stick controls lift and yaw, the right controls pitch and roll. The on-screen sticks work the same way.
+
+**Normal** and **Sport** command ground speeds up to 15 and 30 m/s respectively. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. To practise landing, stop over open ground and descend in Normal. **FPV** uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
+
+**ALT AGL** reports clearance over the terrain mesh, **Home** shows horizontal distance to launch and **Trip** integrates the full three-dimensional path. **M** opens a 50 × 50 km map of eastern Ukraine with 5 km grid squares. Pick a new site and height, then choose **Start here** for a fresh flight and battery. The simulation ends at the map edge, on battery depletion or on contact. The whole map is accessible from the launch selector. A single battery cannot cover its width.
+
+The practice quad uses Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframe, controls, wind and battery are illustrative. No physical drone was used for calibration. [Map sources and limits](../dashboard/live/assets/plains/README.md)
+
 ## Start at Mission Bay
 
 The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the seven survey legs is 750 m long. Adjacent legs are 150 m apart, spanning 900 m across the survey. The planned legs total 5.25 km across the fleet. The recorder also counts travel to the survey, turns and returns to base, so recorded distances vary.
