@@ -15,6 +15,7 @@
 #include "kestrel/deep_ptr.hpp"
 #include "kestrel/fdi.hpp"
 #include "kestrel/integrity.hpp"
+#include "kestrel/link_budget.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
@@ -393,7 +394,7 @@ struct AgentSim::State {
   std::vector<Event> events;
   Vec3 accel_cmd = Vec3::Zero();
   double battery = 100.0;
-  Edge gps_edge, vo_edge, link_edge, texture_edge;
+  Edge gps_edge, vo_edge, link_edge, texture_edge, video_edge;
   Camera camera_model;
   bool camera_valid = true;
   double contrast = 1.0;
@@ -584,7 +585,18 @@ bool AgentSim::State::step() {
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
       row.vo = camera_valid && !inAny(s.vo_outages, t);
-      row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || radioClear(terrain, groundStation(), vehicle.truth().p));
+      if (s.link_budget) {  // mean SNR both ways, through the ground station's mast antenna
+        const Terrain* hills = s.radio_terrain ? &terrain : nullptr;
+        row.link = !inAny(s.link_losses, t) &&
+                   linkSnrDb(s.link, groundStation(), vehicle.truth().p, hills, s.comm_jammers, t, kGroundGainDb) >= kSnrDecodeDb;
+        if (s.link.video_mbps > 0.0) {
+          const bool video = row.link && linkSnrDb(s.link, vehicle.truth().p, groundStation(), hills, s.comm_jammers, t,
+                                                   kGroundGainDb) >= videoSnrDb(s.link);
+          video_edge.update(video, t, "video_lost", "video_restored", events);
+        }
+      } else {
+        row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || radioClear(terrain, groundStation(), vehicle.truth().p));
+      }
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
       row.baro_ok = baro_health.healthy();

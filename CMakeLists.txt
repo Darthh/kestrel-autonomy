@@ -36,6 +36,7 @@ add_library(kestrel
   src/config.cpp
   src/dis.cpp
   src/fdi.cpp
+  src/link_budget.cpp
   src/gnss.cpp
   src/integrity.cpp
   src/live.cpp
@@ -132,6 +133,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
+    tests/test_link_budget.cpp
     tests/test_swarm.cpp
     tests/test_telemetry_log.cpp
     tests/test_terrain.cpp

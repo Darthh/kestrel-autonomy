@@ -98,6 +98,7 @@ struct SwarmResult {
   double end_time = 0.0;
   double min_separation = 0.0;  // m, closest two airborne vehicles came (truth)
   double intruder_miss = 0.0;   // m, closest the intruder came to an airborne vehicle (truth); 0 without one
+  double link_delivery = 0.0;   // share of swarm messages delivered under link_budget; 0 without it
 };
 
 struct SwarmEvent {

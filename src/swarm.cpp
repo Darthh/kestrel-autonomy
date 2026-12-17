@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "kestrel/json.hpp"
+#include "kestrel/link_budget.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/simulation.hpp"
@@ -371,6 +372,20 @@ struct SwarmWorld::Impl {
   bool terrainClear(std::size_t i, std::size_t j) const {
     return !s.radio_terrain || radioClear(agents[i]->terrain(), agents[i]->truth().p, agents[j]->truth().p);
   }
+  // Whether j's message reaches i this time. With link_budget: its SNR, faded per packet, must
+  // clear kSnrDecodeDb, then the comm_drop loss; else range, drop, jammers and terrain as before.
+  bool hears(std::size_t i, std::size_t j, Rng& rng) {
+    if (!s.link_budget) {
+      return (position(i) - position(j)).norm() <= s.comm_range && rng.uniform() >= s.comm_drop && !radioJammed(i) &&
+             !radioJammed(j) && terrainClear(i, j);
+    }
+    const double snr = linkSnrDb(s.link, agents[j]->truth().p, agents[i]->truth().p,
+                                 s.radio_terrain ? &agents[i]->terrain() : nullptr, s.comm_jammers, t);
+    const bool ok = snr + s.link.fade_db * rng.normal() >= kSnrDecodeDb && rng.uniform() >= s.comm_drop;
+    ++link_tries;
+    link_heard += ok ? 1 : 0;
+    return ok;
+  }
 
   // The lane agent i is flying right now (entry reached, exit not yet), if it still owns it.
   int laneInProgress(std::size_t i) const {
@@ -453,8 +468,7 @@ struct SwarmWorld::Impl {
       for (std::size_t j = 0; j < un; ++j) {
         if (j == i) continue;
         auto& [heard_at, beacon] = last_beacon[i * un + j];
-        const bool received = on_air[j] && (position(i) - position(j)).norm() <= s.comm_range &&
-                              beacon_rng.uniform() >= s.comm_drop && !radioJammed(i) && !radioJammed(j) && terrainClear(i, j);
+        const bool received = on_air[j] && hears(i, j, beacon_rng);
         if (received) {
           const NavFilter& f = agents[j]->navigation();
           const Mission& m = agents[j]->mission();
@@ -571,8 +585,7 @@ struct SwarmWorld::Impl {
   void broadcastClaims(std::size_t i, const CbbaAgent::Message& msg) {
     for (std::size_t j = 0; j < un; ++j) {
       if (j == i || !running(j) || static_cast<int>(j) == msg.from) continue;
-      if ((position(i) - position(j)).norm() > s.comm_range || radio.uniform() < s.comm_drop) continue;
-      if (radioJammed(i) || radioJammed(j) || !terrainClear(i, j)) continue;
+      if (!hears(j, i, radio)) continue;
       if (s.comm_latency > 0.0) {
         send({t + delay(), j, false, i, t, {}, msg});
       } else {
@@ -970,6 +983,7 @@ struct SwarmWorld::Impl {
   };
   std::vector<IntruderTrack> intruder_tracks;  // each drone's own track of the intruder
   double intruder_miss = std::numeric_limits<double>::infinity();
+  long link_tries = 0, link_heard = 0;  // swarm messages tried and delivered under link_budget
   std::vector<Packet> in_flight;
   std::vector<double> tokens, beacon_due;
   std::vector<int> sent, shed;  // messages each vehicle sent, and dropped for lack of bandwidth
@@ -1080,6 +1094,7 @@ SwarmResult SwarmWorld::result() const {
   result.end_time = im_->t;
   result.min_separation = std::isfinite(im_->min_separation) ? im_->min_separation : 0.0;
   result.intruder_miss = std::isfinite(im_->intruder_miss) ? im_->intruder_miss : 0.0;
+  result.link_delivery = im_->link_tries > 0 ? static_cast<double>(im_->link_heard) / static_cast<double>(im_->link_tries) : 0.0;
   return result;
 }
 
@@ -1090,6 +1105,7 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   o << "{\n  \"scenario\": " << jsonString(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
     << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation;
   if (!w.s.intruder.empty()) o << ",\n  \"intruder_miss\": " << r0.intruder_miss;
+  if (w.s.link_budget) o << ",\n  \"comm_range\": " << w.s.comm_range << ",\n  \"link_delivery\": " << r0.link_delivery;
   o << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {
     o << (j ? ", " : "") << "[" << w.lanes[j].a.x() << ", " << w.lanes[j].a.y() << ", " << w.lanes[j].b.x() << ", " << w.lanes[j].b.y() << "]";
