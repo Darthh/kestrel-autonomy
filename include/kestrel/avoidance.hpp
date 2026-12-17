@@ -16,6 +16,9 @@ struct Neighbour {
   bool gives_way = true;  // false while it lands, flies on the wing, or never cooperates: it will not swerve
   // s until it reaches the end of its leg and holds there (a hover leg ends in a stop)
   double stops_in = std::numeric_limits<double>::infinity();
+  // A volume of its own to keep out of, instead of AvoidParams' radius and height (a DAA
+  // well-clear volume, say), and how far ahead to look for it, s; 0 = AvoidParams'.
+  double radius = 0.0, height = 0.0, lookahead = 0.0;
 };
 
 struct AvoidParams {

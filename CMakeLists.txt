@@ -34,6 +34,7 @@ endif()
 add_library(kestrel
   src/bt.cpp
   src/config.cpp
+  src/daa.cpp
   src/dis.cpp
   src/fdi.cpp
   src/link_budget.cpp
@@ -117,6 +118,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_config.cpp
+    tests/test_daa.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
     tests/test_integrity.cpp
