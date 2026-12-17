@@ -34,6 +34,7 @@ endif()
 add_library(kestrel
   src/bt.cpp
   src/config.cpp
+  src/dis.cpp
   src/fdi.cpp
   src/link_budget.cpp
   src/gnss.cpp
@@ -82,7 +83,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink)
+foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_dis)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -94,6 +95,7 @@ find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread poo
 target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
 if(WIN32)
   target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
+  target_link_libraries(kestrel_dis PRIVATE ws2_32)
 endif()
 set_target_properties(kestrel_firmware_host PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
@@ -113,6 +115,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_config.cpp
+    tests/test_dis.cpp
     tests/test_fdi.cpp
     tests/test_integrity.cpp
     tests/test_gnss.cpp
