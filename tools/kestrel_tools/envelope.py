@@ -100,6 +100,27 @@ def runway(friction=.65, grade=0., roughness=0.):
     return dict(landing, takeoff_m=plane.landing()["takeoff_m"])
 
 
+def maneuvers():
+    """Three runs from identical trim. Mechanical energy excludes motor and battery losses."""
+    for maneuver in ("level", "bank", "glide"):
+        plane = trainer()
+        _, controls = trim(plane, 20., 100.)
+        for k in range(401):
+            x = plane.state()
+            cmd = controls.copy()
+            if maneuver == "bank":
+                # Roll toward a mild bank and damp the roll rate.
+                cmd[1] = np.clip(.7*(np.deg2rad(15)-x[6]) - .16*x[9], -.3, .3)
+            elif maneuver == "glide":
+                cmd[0] = 0.
+            loads = plane.loads(cmd)
+            energy = 8*(.5*np.dot(x[3:6], x[3:6])-9.80665*x[2])
+            yield dict(maneuver=maneuver, t_s=k*.01, altitude_m=-x[2], speed_mps=loads["airspeed"],
+                       roll_deg=np.degrees(x[6]), pitch_deg=np.degrees(x[7]), down_mps=x[5],
+                       mechanical_j=energy, assist_n=loads["rotor_n"])
+            plane.advance(cmd, .01)
+
+
 def write_report(out, plot=False):
     out.mkdir(parents=True, exist_ok=True)
     rows = [performance(speed, height, payload) for payload in (0., 2., 4.) for height in (100, 1500, 3000)
@@ -126,6 +147,11 @@ def write_report(out, plot=False):
         writer = csv.writer(stream)
         writer.writerow(["time_s", "height_m", "speed_mps", "wing_lift_n", "rotor_thrust_n"])
         writer.writerows(transition())
+    flights = list(maneuvers())
+    with (out / "maneuvers.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(flights[0]))
+        writer.writeheader()
+        writer.writerows(flights)
     report = dict(dry=runway(), wet=runway(.2),
                   sensitivity=[performance(20., 100., lift_slope=slope) for slope in (4., 5., 6.)])
     (out / "runway.json").write_text(json.dumps(report, indent=2, allow_nan=False))
@@ -144,6 +170,17 @@ def write_report(out, plot=False):
             ax.grid(alpha=.2)
         fig.suptitle("Kestrel trainer  /  steady flight")
         fig.savefig(out / "envelope.png", dpi=160)
+        plt.close(fig)
+        fig, axes = plt.subplots(2, 2, figsize=(10, 6), layout="constrained")
+        for ax, key, label in zip(axes.flat, ("speed_mps", "roll_deg", "down_mps", "mechanical_j"),
+                                  ("Airspeed (m/s)", "Roll (°)", "Descent (m/s)", "Mechanical energy (J)")):
+            for mode in ("level", "bank", "glide"):
+                group = [r for r in flights if r["maneuver"] == mode]
+                ax.plot([r["t_s"] for r in group], [r[key] for r in group], label=mode)
+            ax.set(xlabel="Time (s)", ylabel=label)
+            ax.grid(alpha=.2)
+            ax.legend()
+        fig.savefig(out / "maneuvers.png", dpi=150)
         plt.close(fig)
 
 

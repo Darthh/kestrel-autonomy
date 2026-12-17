@@ -1,5 +1,8 @@
 #include "kestrel/nav.hpp"
 
+#include <algorithm>
+#include <limits>
+
 namespace kestrel {
 
 using namespace idx;
@@ -316,6 +319,14 @@ Scalar gate(int dim) {
     case 2: return 13.82;
     default: return 16.27;
   }
+}
+
+Scalar faultGate(int dim) {
+  // Exact quantiles: scipy.stats.chi2.isf(1e-5, k).
+  static constexpr Scalar kTable[] = {19.51, 23.03, 25.90, 28.47, 30.86, 33.11, 35.26, 37.33,
+                                      39.34, 41.30, 43.21, 45.08, 46.91, 48.72, 50.49, 52.24};
+  if (dim < 1) return std::numeric_limits<Scalar>::infinity();
+  return kTable[std::min(dim, 16) - 1];
 }
 
 NavState boxPlus(const NavState& x, const VecN& dx) {
