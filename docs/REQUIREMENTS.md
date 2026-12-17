@@ -100,6 +100,7 @@ Reference forms:
 | PER-2 | Tracks are confirmed by repeated detections, split tracks merge, and nearby people stay apart. | `cpp:TargetTracker.*`, `scenario:sar_search`, `scenario:sar_gps_denied` |
 | PER-4 | At sea, a drifting expanding-square search from a ship finds people carried by the current, with tracks carried along by it, despite sea clutter, and the vehicle lands back on the deck. | `cpp:TargetTracker.FollowsPeopleDriftingWithAKnownCurrent`, `scenario:sea_search` |
 | PER-3 | Drones keep moving ground vehicles in custody from rough cues and detections that carry no identity (associated to tracks by global nearest neighbour), tasked by expected information gain weighted by the chance of finding the vehicle; the naive nearest-vehicle rule is the baseline. | `cpp:GroundTracking.*`, `scenario:track_vehicles`, `scenario:track_vehicles_nearest` |
+| PER-5 | With `association = jpda` the vehicle tracker weighs every joint assignment of a frame's detections and keeps custody about as well as GNN; with `road_spacing` vehicles drive on a road grid and tracks sure of their road are held on it. | `cpp:Tracking.*`, `scenario:track_vehicles_jpda`, `scenario:track_vehicles_roads` |
 
 ## Air traffic and UTM
 

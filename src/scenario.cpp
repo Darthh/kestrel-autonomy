@@ -180,7 +180,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
+      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
@@ -348,6 +348,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.ground_targets = integer(c, "ground_targets", s.ground_targets, 0, 6);
   s.target_speed = c.number("target_speed", s.target_speed);
   s.tasking = c.text("tasking", s.tasking);
+  s.association = c.text("association", s.association);
+  s.road_spacing = c.number("road_spacing", s.road_spacing);
+  s.road_prediction = c.number("road_prediction", 1.0) != 0.0;
   s.skill = c.text("skill", s.skill);
   if (c.has("skill_args")) s.skill_args = c.numbers("skill_args");
   if (c.has("target_drift")) {
@@ -568,6 +571,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.mission_type == "survey" || s.ground_targets > 0, "a track mission needs ground_targets");
   require(s.target_speed >= 0.0 && s.target_speed <= 20.0, "target_speed must be in [0, 20] m/s");
   require(s.tasking == "eig" || s.tasking == "nearest", "tasking must be eig or nearest");
+  require(s.association == "gnn" || s.association == "jpda", "association must be gnn or jpda");
+  require(s.road_spacing == 0.0 || (s.road_spacing >= 20.0 && s.road_spacing <= 5000.0), "road_spacing must be 0 or in [20, 5000] m");
   require(s.contingency == "rules" || s.contingency == "learned" || s.contingency == "shielded" || s.contingency == "external",
           "contingency must be rules, learned, shielded or external");
   require((s.contingency != "learned" && s.contingency != "shielded") || s.contingency_weights.size() == 6,
