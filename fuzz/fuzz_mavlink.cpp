@@ -9,6 +9,7 @@ using namespace kestrel::mavlink;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   Parser parser;
+  Signing signing;
   // Fed in two pieces, so frames split across reads are exercised too.
   const std::size_t half = size / 2;
   for (const auto& [p, n] : {std::pair{data, half}, std::pair{data + half, size - half}}) {
@@ -20,6 +21,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       (void)decode<HilGps>(*f);
       (void)decode<HilStateQuaternion>(*f);
       (void)encode(*f);
+      (void)signing.check(*f);
     }
   }
   return 0;

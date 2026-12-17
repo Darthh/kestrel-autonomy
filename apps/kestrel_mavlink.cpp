@@ -11,7 +11,7 @@
 //                   [--origin lat,lon,alt] [--mag north,east,down] [--gcs host:port] [--log truth.csv]
 //   kestrel_mavlink --examples     one frame of each message with fixed values (pymavlink cross-check)
 //   kestrel_mavlink --autopilot [--scenario file.cfg] [--gcs host:port] [--listen 127.0.0.1] [--port N] [--speed 1]
-//                   [--seconds N] [--seed N] [--origin lat,lon,alt]
+//                   [--seconds N] [--seed N] [--origin lat,lon,alt] [--signing-key file]
 //
 // --autopilot: Kestrel's own stack (navigation filter, behavior tree, controller) flies instead,
 // and a ground station plans and commands it over MAVLink on UDP: QGroundControl listens on
@@ -23,7 +23,12 @@
 // NAV_RETURN_TO_LAUNCH and NAV_LAND. A flight plan becomes the scenario keys waypoints and
 // mission_end, printed at launch so kestrel_sim can replay the flight. The vehicle waits on its
 // pad, its simulation not yet started, until it is armed and told to take off or start the
-// mission. Message signatures are not checked, which is why it binds loopback unless told otherwise.
+// mission. Without --signing-key, message signatures are not checked, which is why it binds
+// loopback unless told otherwise. With --signing-key (a file holding the 32-byte key as 64 hex
+// digits) it signs what it sends and requires MAVLink 2 signing on what it reads: an unsigned,
+// badly signed or replayed frame is dropped, logged, and counted in SYS_STATUS (errors_comm: all,
+// errors_count1: unsigned, errors_count2: bad signature, errors_count3: replay), and only a
+// correctly signed sender becomes the ground station it answers.
 //
 // Motor mapping. PX4's quad X (CA_ROTOR*, none_iris/gazebo-classic_iris airframes): output 0 front
 // right CCW, 1 rear left CCW, 2 front left CW, 3 rear right CW. Kestrel's rotor i sits at
@@ -37,6 +42,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -93,6 +99,7 @@ struct Options {
   std::string log;
   bool examples = false;
   bool autopilot = false;
+  std::string signing_key;  // file with the MAVLink 2 signing key; empty: no signing
 };
 
 std::vector<double> numbers(const std::string& s, std::size_t n) {
@@ -126,6 +133,7 @@ Options parse(int argc, char** argv) {
     else if (a == "--log") o.log = value();
     else if (a == "--examples") o.examples = true;
     else if (a == "--autopilot") o.autopilot = true;
+    else if (a == "--signing-key") o.signing_key = value();
     else if (a == "--origin") {
       const auto v = numbers(value(), 3);
       o.lat0 = v[0], o.lon0 = v[1], o.alt0 = v[2];
@@ -137,6 +145,7 @@ Options parse(int argc, char** argv) {
     }
   }
   if (o.port < 0 || o.port > 65535 || !(o.speed >= 0.0) || !(o.seconds >= 0.0)) throw std::invalid_argument("bad --port, --speed or --seconds");
+  if (!o.signing_key.empty() && !o.autopilot) throw std::invalid_argument("--signing-key is for the --autopilot ground-station link");
   return o;
 }
 
@@ -243,6 +252,19 @@ sockaddr_in ipv4(const std::string& host, int port, const char* what) {
   return a;
 }
 
+std::array<std::uint8_t, 32> readKey(const std::string& path) {
+  std::ifstream in(path);
+  std::string hex;
+  in >> hex;
+  if (hex.rfind("\xEF\xBB\xBF", 0) == 0) hex.erase(0, 3);  // a UTF-8 byte-order mark, as Windows PowerShell 5 writes
+  if (hex.size() != 64 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+    throw std::invalid_argument("--signing-key wants a file holding the 32-byte key as 64 hex digits: " + path);
+  }
+  std::array<std::uint8_t, 32> key{};
+  for (std::size_t i = 0; i < key.size(); ++i) key[i] = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+  return key;
+}
+
 std::string fmt(double v) {
   std::ostringstream out;
   out.precision(10);
@@ -276,12 +298,20 @@ void runAutopilot(const Options& o) {
   std::cout << "kestrel_mavlink: autopilot on UDP " << o.listen << ':' << ntohs(bound.sin_port) << ", ground station " << gcs_spec
             << std::endl;
 
+  mav::Signing signing;
+  mav::Signing* const sign = o.signing_key.empty() ? nullptr : &signing;
+  if (sign) {
+    signing.key = readKey(o.signing_key);
+    std::cout << "kestrel_mavlink: MAVLink 2 signing required" << std::endl;
+  }
+  std::map<std::string, long> rejected;  // by reason
+
   std::uint8_t seq = 0;
   auto send = [&](const std::vector<std::uint8_t>& b) {
     sendto(udp, reinterpret_cast<const char*>(b.data()), static_cast<int>(b.size()), 0, reinterpret_cast<const sockaddr*>(&gcs), sizeof(gcs));
   };
   mav::Parser parser;
-  mav::MissionServer server(kSysId, kCompId);
+  mav::MissionServer server(kSysId, kCompId, sign);
   std::unique_ptr<AgentSim> sim;
   bool armed = false, over = false;
   const double rad = kPi / 180.0;
@@ -358,6 +388,7 @@ void runAutopilot(const Options& o) {
   for (long k = 1;; ++k) {
     const double t = static_cast<double>(k) * dt;
     if (o.seconds > 0.0 && t > o.seconds) break;
+    if (sign) signing.timestamp = std::max(signing.timestamp, mav::signingTime());
     for (;;) {  // every datagram that has arrived
       fd_set set;
       FD_ZERO(&set);
@@ -368,20 +399,31 @@ void runAutopilot(const Options& o) {
       sockaddr_in from{};
       socklen_t from_size = sizeof(from);
       const int n = recvfrom(udp, reinterpret_cast<char*>(buf), sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_size);
-      if (n <= 0) break;  // Windows reports an earlier datagram to a closed port here: nothing to read
-      gcs = from;         // answer whoever spoke last
+      if (n <= 0) break;     // Windows reports an earlier datagram to a closed port here: nothing to read
+      if (!sign) gcs = from;  // answer whoever spoke last
+      if (sign) parser.clear();  // whole frames per datagram: no frame pieced together from two senders
       parser.feed(buf, static_cast<std::size_t>(n));
-    }
-    while (auto f = parser.next()) {
-      const auto reply = server.handle(*f, seq);
-      for (const auto& b : reply.frames) send(b);
-      if (reply.command) {
-        mav::CommandAck ack;
-        ack.command = reply.command->command;
-        ack.result = act(*reply.command);
-        ack.target_system = f->sysid, ack.target_component = f->compid;
-        send(mav::encode(ack, seq++, kSysId, kCompId));
-        std::cout << "kestrel_mavlink: command " << ack.command << " -> result " << int(ack.result) << std::endl;
+      while (auto f = parser.next()) {
+        if (sign) {
+          if (const char* why = signing.check(*f)) {
+            if (++rejected[why] <= 20) {  // a flood is counted, not logged line by line
+              std::cout << "kestrel_mavlink: rejected message " << f->msgid << " from " << int(f->sysid) << '/' << int(f->compid)
+                        << ": " << why << (rejected[why] == 20 ? " (more of these are only counted)" : "") << std::endl;
+            }
+            continue;
+          }
+          gcs = from;  // answer whoever last spoke with the key
+        }
+        const auto reply = server.handle(*f, seq);
+        for (const auto& b : reply.frames) send(b);
+        if (reply.command) {
+          mav::CommandAck ack;
+          ack.command = reply.command->command;
+          ack.result = act(*reply.command);
+          ack.target_system = f->sysid, ack.target_component = f->compid;
+          send(mav::encode(ack, seq++, kSysId, kCompId, sign));
+          std::cout << "kestrel_mavlink: command " << ack.command << " -> result " << int(ack.result) << std::endl;
+        }
       }
     }
     if (sim && !over && !sim->step()) {
@@ -402,7 +444,7 @@ void runAutopilot(const Options& o) {
         hb.autopilot = 0;                                                  // MAV_AUTOPILOT_GENERIC
         hb.base_mode = armed ? 128 | 4 : 0;                                // armed, auto
         hb.system_status = armed ? 4 : 3;                                  // active, standby
-        send(mav::encode(hb, seq++, kSysId, kCompId));
+        send(mav::encode(hb, seq++, kSysId, kCompId, sign));
         mav::SysStatus ss;
         ss.sensors_present = ss.sensors_enabled = 0x2F;  // gyro, accel, mag, baro, GPS
         if (sim) {
@@ -412,7 +454,11 @@ void runAutopilot(const Options& o) {
           ss.sensors_health = 0x2F;
         }
         ss.battery_remaining = static_cast<std::int8_t>(std::lround(sim ? sim->battery() : s0.battery_start));
-        send(mav::encode(ss, seq++, kSysId, kCompId));
+        auto count = [](long v) { return static_cast<std::uint16_t>(std::min(v, 65535L)); };
+        ss.errors_count1 = count(rejected["unsigned"]), ss.errors_count2 = count(rejected["bad signature"]);
+        ss.errors_count3 = count(rejected["replay"]);
+        ss.errors_comm = count(rejected["unsigned"] + rejected["bad signature"] + rejected["replay"]);
+        send(mav::encode(ss, seq++, kSysId, kCompId, sign));
       }
       mav::Attitude at;
       at.time_boot_ms = boot_ms;
@@ -420,7 +466,7 @@ void runAutopilot(const Options& o) {
       at.pitch = static_cast<float>(-std::asin(std::clamp<double>(R(2, 0), -1.0, 1.0)));
       at.yaw = static_cast<float>(yaw);
       at.rollspeed = static_cast<float>(w.x()), at.pitchspeed = static_cast<float>(w.y()), at.yawspeed = static_cast<float>(w.z());
-      send(mav::encode(at, seq++, kSysId, kCompId));
+      send(mav::encode(at, seq++, kSysId, kCompId, sign));
       mav::GlobalPositionInt gp;
       gp.time_boot_ms = boot_ms;
       gp.lat = static_cast<std::int32_t>(std::lround((o.lat0 + x.p.x() / kEarthRadius / rad) * 1e7));
@@ -430,11 +476,16 @@ void runAutopilot(const Options& o) {
       gp.vx = static_cast<std::int16_t>(std::lround(x.v.x() * 100)), gp.vy = static_cast<std::int16_t>(std::lround(x.v.y() * 100));
       gp.vz = static_cast<std::int16_t>(std::lround(x.v.z() * 100));
       gp.hdg = static_cast<std::uint16_t>(std::lround(std::fmod(yaw / rad + 360.0, 360.0) * 100)) % 36000;
-      send(mav::encode(gp, seq++, kSysId, kCompId));
+      send(mav::encode(gp, seq++, kSysId, kCompId, sign));
     }
     std::this_thread::sleep_until(wall0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(t / o.speed)));
   }
-  std::cout << "kestrel_mavlink: done, " << parser.dropped() << " bad frames" << std::endl;
+  std::cout << "kestrel_mavlink: done, " << parser.dropped() << " bad frames";
+  if (sign) {
+    std::cout << ", rejected " << rejected["unsigned"] << " unsigned, " << rejected["bad signature"] << " badly signed, "
+              << rejected["replay"] << " replayed";
+  }
+  std::cout << std::endl;
   closeSocket(udp);
 }
 

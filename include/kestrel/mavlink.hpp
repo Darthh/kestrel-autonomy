@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -30,18 +31,40 @@ struct Frame {
   std::uint8_t seq = 0, sysid = 0, compid = 0;
   std::uint32_t msgid = 0;
   std::vector<std::uint8_t> payload;  // as received: trailing zeros may be cut
+  std::vector<std::uint8_t> wire;     // the whole frame as received if it was signed, else empty
 };
 
-// One v2 frame, unsigned; trailing zero bytes of the payload are cut, as the spec asks.
-std::vector<std::uint8_t> encode(const Frame& frame);
+// MAVLink 2 message signing (https://mavlink.io/en/guide/message_signing.html). A signed frame
+// carries 13 more bytes after the CRC: link ID, a 48-bit timestamp (10 us units since
+// 2015-01-01 00:00 UTC) and the first 48 bits of SHA-256(key + frame + link ID + timestamp).
+// It authenticates the sender; it does not encrypt.
+struct Signing {
+  std::array<std::uint8_t, 32> key{};
+  std::uint8_t link_id = 0;
+  std::uint64_t timestamp = 0;  // the newest sent or accepted; raise it to the clock (signingTime) as time passes
+  std::map<std::uint32_t, std::uint64_t> streams;  // sysid << 16 | compid << 8 | link ID -> last timestamp accepted
+
+  // Why a frame must be refused when signing is required ("unsigned", "bad signature", "replay"),
+  // or nullptr if it is accepted. Accepting it records its stream's timestamp, as encode does for
+  // what we send. A timestamp no newer than its stream's last (our own frames reflected back
+  // included), or, for a new stream, over a minute behind ours, is a replay.
+  // The spec lets unsigned RADIO_STATUS through; this codec does not read that message.
+  const char* check(const Frame& frame);
+};
+std::uint64_t signingTime();  // now, in signing timestamp units, from the system clock
+
+// One v2 frame; trailing zero bytes of the payload are cut, as the spec asks. Signed when
+// `signing` is given, with its timestamp advanced by one.
+std::vector<std::uint8_t> encode(const Frame& frame, Signing* signing = nullptr);
 
 // Stream parser. Skips bytes until a start byte, and drops a frame (resyncing one byte on) whose
 // CRC is wrong, whose message it does not know (no CRC_EXTRA to check it with) or whose
-// incompatibility flags it does not support. A signed frame is read; its signature is not checked.
+// incompatibility flags it does not support. A signed frame is read; Signing::check verifies it.
 class Parser {
  public:
   void feed(const std::uint8_t* data, std::size_t size) { buf_.insert(buf_.end(), data, data + size); }
   std::optional<Frame> next();  // the next good frame in what was fed, if a whole one is there
+  void clear() { buf_.clear(); }  // drop a partial frame, e.g. before a datagram from another sender
   std::size_t dropped() const { return dropped_; }
 
  private:
@@ -251,10 +274,10 @@ enum MissionResult : std::uint8_t { kMissionAccepted = 0, kMissionUnsupportedFra
 enum Result : std::uint8_t { kAccepted = 0, kTemporarilyRejected = 1, kDenied = 2, kUnsupported = 3, kFailed = 4 };
 
 template <class M>
-std::vector<std::uint8_t> encode(M msg, std::uint8_t seq, std::uint8_t sysid, std::uint8_t compid) {
+std::vector<std::uint8_t> encode(M msg, std::uint8_t seq, std::uint8_t sysid, std::uint8_t compid, Signing* signing = nullptr) {
   Writer w;
   msg.fields(w);
-  return encode(Frame{seq, sysid, compid, M::kId, std::move(w.out)});
+  return encode(Frame{seq, sysid, compid, M::kId, std::move(w.out), {}}, signing);
 }
 
 template <class M>
@@ -291,7 +314,8 @@ FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, d
 // times out and starts again, which QGroundControl and pymavlink do.
 class MissionServer {
  public:
-  MissionServer(std::uint8_t sysid, std::uint8_t compid) : sysid_(sysid), compid_(compid) {}
+  // Replies are signed with `signing` when given; checking what arrives is the caller's job.
+  MissionServer(std::uint8_t sysid, std::uint8_t compid, Signing* signing = nullptr) : sysid_(sysid), compid_(compid), signing_(signing) {}
   struct Reply {
     std::vector<std::vector<std::uint8_t>> frames;  // encoded, to send back to the ground station
     std::optional<CommandLong> command;             // for the caller to act on and acknowledge
@@ -303,6 +327,7 @@ class MissionServer {
 
  private:
   std::uint8_t sysid_, compid_;
+  Signing* signing_;
   std::vector<MissionItemInt> mission_, incoming_;
   std::size_t expected_ = 0;  // items announced by the upload in progress (0: none in progress)
 };

@@ -1,5 +1,6 @@
 """MAVLink HIL endpoint: the codec against pymavlink, and a lockstep flight with a fake autopilot."""
 
+import hashlib
 import math
 import re
 import os
@@ -239,3 +240,98 @@ def test_ground_station_uploads_a_mission_and_kestrel_flies_it():
     out = sim.communicate(timeout=30)[0]
     assert "flight over: completed" in out, out
     assert "mission_end = land" in out and "waypoints = " in out, out
+
+
+KEY = hashlib.sha256(b"kestrel test key, not a real one").digest()
+WRONG_KEY = hashlib.sha256(b"an attacker's guess").digest()
+
+
+@pytest.mark.parametrize("signed", [False, True], ids=["signing-off", "signing-on"])
+def test_command_link_attacks_get_through_unsigned_and_signing_stops_them(tmp_path, signed):
+    """Injection, replay and a GCS-ID hijack against --autopilot. Without signing each one is obeyed;
+    with --signing-key each is dropped and counted, and pymavlink's own signing interoperates."""
+    gcs_port, port = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_DGRAM)
+    args = [str(find_sim("kestrel_mavlink")), "--autopilot", "--gcs", f"127.0.0.1:{gcs_port}", "--port", str(port), "--speed", "20",
+            "--seconds", "600"]
+    if signed:
+        (tmp_path / "key").write_text(KEY.hex() + "\n")
+        args += ["--signing-key", str(tmp_path / "key")]
+    gcs = mavutil.mavlink_connection(f"udpin:127.0.0.1:{gcs_port}", source_system=255, source_component=190)
+    if signed:
+        gcs.setup_signing(KEY)  # pymavlink's signing: it drops whatever Kestrel sends unless Kestrel's signatures verify
+    sim = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def attacker(sysid, compid, key=None):
+        a = mavutil.mavlink_connection(f"udpin:127.0.0.1:{free_port(socket.SOCK_DGRAM)}", source_system=sysid, source_component=compid)
+        to = ("127.0.0.1", port)  # send straight to Kestrel (udpout would bind that very port on Windows)
+        a.last_address = to
+        if hasattr(a, "clients"):  # newer pymavlink sends to the peers it has heard from
+            a.clients.add(to)
+            a.clients_last_alive[to] = time.time()
+        if key:
+            a.setup_signing(key, allow_unsigned_callback=lambda *_: True)
+        return a
+
+    def answer(conn, kind, timeout=1.5):
+        return conn.recv_match(type=kind, blocking=True, timeout=timeout)
+
+    def drain(conn):  # read the telemetry piled up unread: a full socket buffer (Linux) would drop the next reply
+        while conn.recv_match(blocking=False) is not None:
+            pass
+
+    def command(conn, cmd, *params, timeout=10):
+        drain(conn)
+        conn.mav.command_long_send(42, 1, cmd, 0, *(list(params) + [0.0] * 7)[:7])
+        return answer(conn, "COMMAND_ACK", timeout)
+
+    def obeyed(ack):  # what each attack shows: obeyed without signing, never even answered with it
+        return ack is not None and ack.result == mavlink.MAV_RESULT_ACCEPTED
+
+    arm, disarm = mavlink.MAV_CMD_COMPONENT_ARM_DISARM, (mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0)
+    try:
+        assert answer(gcs, "HEARTBEAT", 10) is not None  # signed: Kestrel's signature checked by pymavlink
+        captured = gcs.mav.command_long_encode(42, 1, arm, 0, 1, 0, 0, 0, 0, 0, 0).pack(gcs.mav)  # signed by pymavlink
+        drain(gcs)
+        gcs.write(captured)
+        assert obeyed(answer(gcs, "COMMAND_ACK", 10))  # signed: pymavlink's signature checked by Kestrel
+        assert obeyed(command(gcs, *disarm))
+
+        # (b) Replay: the ground station's own arm command, captured off the air and sent again.
+        replayer = attacker(66, 190)
+        replayer.write(captured)
+        assert obeyed(answer(replayer, "COMMAND_ACK")) != signed
+        assert obeyed(command(gcs, *disarm))  # takes the link back, if it was lost
+
+        # (a) Injection from a second ground station: a mission upload with no key, an arm with the wrong one.
+        injector = attacker(66, 190)
+        injector.mav.mission_count_send(42, 1, 1)
+        assert (answer(injector, "MISSION_REQUEST_INT") is not None) != signed
+        forger = attacker(67, 190, WRONG_KEY)
+        assert obeyed(command(forger, arm, 1, timeout=1.5)) != signed
+
+        # (c) Hijack: someone takes the ground station's system ID and disarms; without signing the
+        # vehicle obeys and sends its telemetry to the hijacker from then on.
+        assert obeyed(command(gcs, arm, 1))
+        hijacker = attacker(255, 190)
+        assert obeyed(command(hijacker, *disarm, timeout=1.5)) != signed
+        assert (answer(hijacker, "HEARTBEAT") is not None) != signed
+
+        # Rejections, by reason, in SYS_STATUS: errors_count1 unsigned, 2 bad signature, 3 replay.
+        drain(gcs)  # what follows is from after the attacks
+        gcs.mav.mission_request_list_send(42, 1)  # takes the link back without signing
+        want = (2, 1, 1) if signed else (0, 0, 0)
+        for _ in range(50):
+            status = answer(gcs, "SYS_STATUS", 10)
+            got = (status.errors_count1, status.errors_count2, status.errors_count3)
+            if got == want:
+                break
+        assert got == want and status.errors_comm == sum(want)
+        heartbeat = answer(gcs, "HEARTBEAT", 10)
+        assert bool(heartbeat.base_mode & 128) == signed  # still armed only if the hijacker's disarm was refused
+        if signed:
+            assert gcs.mav.signing.goodsig_count > 0 and gcs.mav.signing.badsig_count == 0
+    finally:
+        sim.kill()
+    out = sim.communicate(timeout=30)[0]
+    for reason in ("unsigned", "bad signature", "replay"):
+        assert (f": {reason}" in out) == signed, out
