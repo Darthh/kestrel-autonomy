@@ -32,6 +32,31 @@ void converge(std::vector<CbbaAgent>& agents, const std::vector<Vec2>& positions
 
 }  // namespace
 
+TEST(Cbba, CommanderWeightsRowsAndUnlocksRevisitsOnlyAfterCoverage) {
+  const auto cfg = Config::parse("agents=2\nsurvey=100 0 300 200\nsurvey_spacing=100\n"
+                                 "survey_priority=120 175 190 200\nsurvey_passes=2\n");
+  const auto lanes = surveyLanes(Scenario::fromConfig(cfg));
+  ASSERT_EQ(lanes.size(), 6u);
+  EXPECT_NE(lanes[2].preferred, lanes[5].preferred);
+  CbbaAgent pilot(0, lanes, 10.0);
+  pilot.buildBundle(Vec2::Zero(), 0);
+  ASSERT_FALSE(pilot.bundle().empty());
+  EXPECT_EQ(pilot.bundle().front(), 2);
+  for (int j : pilot.bundle()) EXPECT_LT(j, 3);
+  for (int j = 0; j < 3; ++j) pilot.markDone(j);
+  EXPECT_TRUE(pilot.buildBundle(Vec2::Zero(), 100));
+  EXPECT_EQ(pilot.bundle().front(), 5);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("survey_priority=0 0 10 20")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("survey_passes=3")), std::runtime_error);
+}
+
+TEST(Swarm, CommanderStopsSurveyForRecovery) {
+  auto scenario = Scenario::fromConfig(Config::parse("agents=2\nsurvey_until=36\nduration=240\n"));
+  SwarmWorld world(scenario, 2);
+  while (world.step()) {}
+  for (int i = 0; i < world.agents(); ++i) EXPECT_EQ(world.agent(i).outcome(), "rth:time_budget");
+}
+
 TEST(Cbba, AgentsConvergeToDisjointBundlesThatCoverEveryLane) {
   std::vector<CbbaAgent> agents;
   for (int i = 0; i < 3; ++i) agents.emplace_back(i, rows(9), 10.0, 4);

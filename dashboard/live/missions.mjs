@@ -1,4 +1,5 @@
 import { models as names, proxy } from "./airframes.mjs";
+import { checkIntent } from "./commander.mjs";
 // Only structured, bounded inputs cross from saved plans into the simulator.
 // Shared links never accept arbitrary scenario text, HTML or remote scripts.
 export const sites = {
@@ -194,6 +195,7 @@ export function validate(p, model, site) {
   )
     throw Error("Choose a supported mission, site, aircraft and filter.");
   const m = missions[p.id];
+  checkIntent(p);
   if (
     !inside(p.count, 1, 6) ||
     !inside(p.seed, 0, 999999) ||
@@ -253,7 +255,8 @@ export function validate(p, model, site) {
 }
 export function estimate(p, model) {
   const [s, w, n, e] = p.area;
-  const lanes = Math.floor((e - w) / p.spacing + 1e-9) + 1;
+  const passes = p.intent?.passes || 1;
+  const lanes = (Math.floor((e - w) / p.spacing + 1e-9) + 1) * passes;
   const speed = (p.preset && model?.cruise_ms) || 10;
   // Up and down: in hover at 3 m/s up and 1.5 m/s down; a wing cruising above 500 m hovers only to
   // 150 m and climbs and descends the rest on the wing at 15% of its speed, at least 5 m/s.
@@ -262,7 +265,7 @@ export function estimate(p, model) {
   const distance = Math.hypot((n + s) / 2, (e + w) / 2);
   const path =
     p.skill === "survey"
-      ? ((n - s) * lanes + e - w) / p.count
+      ? ((n - s) * lanes + (e - w) * passes) / p.count
       : p.skill === "orbit"
         ? p.dwell * speed
         : p.step * Math.floor((p.legs + 1) ** 2 / 4);
@@ -324,6 +327,13 @@ export function config(p, presets, models, site) {
       )
     ),
   };
+  if (p.intent) {
+    opts.battery_reserve = p.intent.reserve;
+    opts.survey_until = 60 * p.intent.minutes;
+    opts.duration = Math.min(MAX_SECONDS, Math.max(opts.duration, opts.survey_until + estimate(p, model).seconds));
+    opts.survey_passes = p.intent.passes;
+    if (p.priority && p.skill === "survey") opts.survey_priority = p.priority.join(" ");
+  }
   opts.airframe = proxy[p.profile];
   if (p.fleet.length) opts.airframes = p.fleet.map((id) => proxy[id]).join(" ");
   if (m.ship) opts.sea_state = p.sea;
@@ -335,9 +345,10 @@ export function config(p, presets, models, site) {
   if (m.rescue || p.id === "sea_search") opts.detect_prob = 0.85 * weather[p.weather][1];
   if (p.skill !== "survey") {
     opts.skill = p.skill;
+    const box = p.intent?.goal === "inspect" && p.priority ? p.priority : p.area;
     opts.skill_args = [
-      (s + n) / 2,
-      (w + e) / 2,
+      (box[0] + box[2]) / 2,
+      (box[1] + box[3]) / 2,
       ...(p.skill === "orbit"
         ? [p.orbit, p.dwell]
         : [p.step, p.legs, ...(p.id === "sea_search" ? [0.3, 0.25] : [0, 0])]),

@@ -6,6 +6,7 @@ import {
   sites,
   template,
   changeSkill,
+  elevations,
   config,
   validate,
   estimate,
@@ -40,6 +41,8 @@ import {
   choose,
   aircraftReference,
   form,
+  commanderForm,
+  objectiveSummary,
   preview,
   checklist,
   fleetRows,
@@ -53,6 +56,8 @@ import { reportView, workload, replayView, briefDebrief } from "./reports.js";
 import { annunciation, statusBar } from "./hud.js";
 import { hoverMenu, slidingUnderline, springPicker } from "./motion.js";
 import { planTutorial } from "./tutorial.js";
+
+import { objectivePlan, objectives } from "./commander.mjs";
 
 const $ = (id) => document.getElementById(id);
 const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
@@ -483,7 +488,7 @@ function setDraft(plan, fit = true, redraw = true) {
     return;
   }
   const [s, w, n, e] = plan.area;
-  const lanes = Array.from({ length: Math.min(48, estimate(plan, model(plan)).lanes) }, (_, j) => [
+  const lanes = Array.from({ length: Math.min(48, estimate(plan, model(plan)).lanes / (plan.intent?.passes || 1)) }, (_, j) => [
     s,
     w + j * plan.spacing,
     n,
@@ -500,9 +505,22 @@ function setDraft(plan, fit = true, redraw = true) {
 // turns, so a jet's lanes span the field map and a quadcopter's a few fields. Mixed fleets,
 // ships and skills keep the exercise's own area and the generic physics.
 function ownSurvey(plan) {
+  if (plan.intent) return { ...plan, preset: false };
   const base = template(plan.id, presets, model(plan));
   if (!base.preset || plan.fleet.length || plan.skill !== "survey") return { ...plan, preset: false };
   return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority };
+}
+function proposedPlan() {
+  const request = {
+    goal: $("purpose").value,
+    coverage: $("minCoverage").disabled ? 90 : +$("minCoverage").value,
+    minutes: +$("windowMinutes").value,
+    reserve: +$("minReserve").value,
+  };
+  const relief = request.goal === "terrain" || draft.grid ? Math.max(0, ...elevations(draft, map.site).grid) : 0;
+  const proposal = objectivePlan(draft, request, weather[draft.weather][1], relief);
+  config(proposal, presets, models, map.site);
+  return proposal;
 }
 function edit(next, fit = false, redraw = true) {
   undo.push(draft);
@@ -540,7 +558,10 @@ $("workspace").addEventListener("change", (e) => {
     return;
   }
   const p = { ...draft, [id]: type === "number" ? Number(value) : type === "checkbox" ? checked : value };
-  if (id === "skill") return edit(changeSkill(p, value, presets), true);
+  if (id === "skill") {
+    delete p.intent;
+    return edit(changeSkill(p, value, presets), true);
+  }
   if (p.count === 1) {
     p.loss = 0;
     p.fleet = [];
@@ -625,7 +646,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     map.setMission(layers);
     tool();
     instructor(false);
-    $("title").textContent = missions[plan.id].title;
+    $("title").textContent = plan.intent ? objectives[plan.intent.goal] : missions[plan.id].title;
     $("where").textContent =
       sites[plan.site] +
       "  ·  " +
@@ -921,6 +942,34 @@ const actions = {
     prefs.view = "survey";
     save("settings", prefs);
     changeTab("operate");
+  },
+  commander: () => {
+    if (map.site.path !== "assets/atlas/" + draft.site + "/") throw Error("Wait for the field map to load.");
+    show("Mission Commander", commanderForm(draft));
+    const update = () => {
+      $("minCoverage").disabled = $("purpose").value === "inspect";
+      try {
+        const p = proposedPlan();
+        $("proposal").innerHTML = objectiveSummary(p) + preview(p, model(p), map.site);
+      } catch (err) {
+        $("proposal").textContent = err.message;
+      }
+    };
+    $("objectives").oninput = update;
+    $("objectives").onsubmit = (e) => e.preventDefault();
+    update();
+  },
+  applyObjective: () => {
+    if (!$("objectives").reportValidity()) return;
+    const p = proposedPlan();
+    modal.close();
+    edit(p, true);
+    $("rail").scrollTop = 0;
+  },
+  clearObjective: () => {
+    const p = { ...draft };
+    delete p.intent;
+    edit(p);
   },
   area: () => tool("area"),
   priority: () => tool("priority"),

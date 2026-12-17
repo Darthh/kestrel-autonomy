@@ -19,6 +19,7 @@ self.addEventListener("message", (e) => {
     "hud.js",
     "motion.js",
     "missions.mjs",
+    "commander.mjs",
     "recorder.mjs",
     "geography.mjs",
     "pilot.html",

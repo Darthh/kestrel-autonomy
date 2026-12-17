@@ -30,6 +30,7 @@ const capital = (s) =>
 const fixed = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : "the");
 // Why the behavior tree turned for home, in terms of the scenario's own limits (layers.limits).
 const returns = {
+  time_budget: ["Returning at work limit", () => "The work window ended. The mission controller is bringing the aircraft home."],
   geofence: ["Returning: geofence risk", (l) => "The estimated position plus 3σ and the braking distance came too close to the " + fixed(l.fence) + " m geofence."],
   nav_degraded: ["Returning: navigation degraded", (l) => "Horizontal uncertainty passed the " + fixed(l.nav_sigma_max) + " m limit. The aircraft gives up its lanes while it still has a fair idea where home is."],
   link_lost: ["Returning: lost link", (l) => "No command heartbeat for more than " + fixed(l.link_timeout) + " s, so the aircraft flies its lost-link plan home."],
@@ -351,7 +352,8 @@ export function summary(rec, k = rec.frames.length - 1) {
     finished: f.finished,
     surveyed: events.filter((e) => e.kind === "lane_done").at(-1)?.t ?? null,
     reassignments: events.filter((e) => e.kind === "handoff").length,
-    completed: agents.filter((a) => a.status === "completed").length,
+    // An early return that landed at base also counts toward aircraft recovery.
+    completed: agents.filter((a) => a.status === "completed" || a.status.startsWith("rth:")).length,
   };
   summaries.set(rec, { k, eventCount: f.eventCount, totals, value });
   return value;

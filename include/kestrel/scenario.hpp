@@ -35,6 +35,9 @@ struct Scenario {
   double wing_band = 0.0;       // m, assigned internally to each wing in a survey fleet
   double cruise_speed = 10.0;   // m/s
   std::array<double, 4> survey{100.0, -150.0, 400.0, 150.0};  // north0 east0 north1 east1
+  std::vector<double> survey_priority;  // optional rectangle within the survey
+  int survey_passes = 1;  // repeated sweeps, each unlocked by completing the last
+  double survey_until = 0.0;  // absolute time to start recovery, zero disables
   double survey_spacing = 60.0;  // m between lawnmower rows
   double fence_radius = 800.0;   // m, circle around home
 
@@ -271,6 +274,9 @@ struct Scenario {
 struct Lane {
   Vec3 a = Vec3::Zero();
   Vec3 b = Vec3::Zero();
+  double weight = 1.0;
+  int pass = 0;
+  int preferred = -1;  // rotate the preferred aircraft on repeated sweeps
 };
 
 // Lawnmower rows of the scenario's survey rectangle, one lane per row.
