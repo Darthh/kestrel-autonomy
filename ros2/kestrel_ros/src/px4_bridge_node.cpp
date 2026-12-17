@@ -3,7 +3,10 @@
 // while GPS is jammed and Kestrel is navigating on visual odometry).
 //
 // Subscribes (uXRCE-DDS, best effort): /fmu/out/sensor_combined, /fmu/out/vehicle_gps_position,
-//                                      /fmu/out/vehicle_attitude (initial alignment only)
+//                                      /fmu/out/vehicle_attitude (initial alignment only),
+//                                      /fmu/out/vehicle_air_data (barometer),
+//                                      /fmu/out/vehicle_{local_position,attitude}_groundtruth
+//                                      (simulator only: stand-in camera and compass)
 // Publishes:                           /fmu/in/vehicle_visual_odometry
 // Built only when px4_msgs is in the workspace; fields follow px4_msgs for PX4 v1.15+.
 #include <algorithm>
@@ -14,10 +17,14 @@
 #include <px4_msgs/msg/sensor_combined.hpp>
 #include <px4_msgs/msg/vehicle_attitude.hpp>
 #include <px4_msgs/msg/sensor_gps.hpp>
+#include <px4_msgs/msg/vehicle_air_data.hpp>
+#include <px4_msgs/msg/vehicle_local_position.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "kestrel/nav_filter.hpp"
+#include "kestrel/rng.hpp"
+#include "kestrel/sensors.hpp"
 
 using namespace kestrel;
 
@@ -26,7 +33,8 @@ constexpr double kEarthRadius = 6378137.0;  // m, WGS-84 equatorial; fine for a 
 MatN startCov() {
   VecN sd;
   // Aligned from PX4's attitude, so attitude starts tight; position is pinned by the first fix.
-  sd << 1.0, 1.0, 1.0, 0.1, 0.1, 0.1, 0.02, 0.02, 0.05, 0.1, 0.1, 0.1, 0.005, 0.005, 0.005, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3, 1e-3;
+  // VO bias and scale start at the camera model's 1-sigma (SensorSpec).
+  sd << 1.0, 1.0, 1.0, 0.1, 0.1, 0.1, 0.02, 0.02, 0.05, 0.1, 0.1, 0.1, 0.005, 0.005, 0.005, 0.15, 0.15, 0.15, 0.02, 1e-3, 1e-3;
   MatN P = MatN::Zero();
   P.diagonal() = sd.cwiseAbs2();
   return P;
@@ -47,6 +55,15 @@ class Px4Bridge : public rclcpp::Node {
                                                                [this](const px4_msgs::msg::SensorCombined& m) { onImu(m); });
     gps_ = create_subscription<px4_msgs::msg::SensorGps>("/fmu/out/vehicle_gps_position", qos,
                                                           [this](const px4_msgs::msg::SensorGps& m) { onGps(m); });
+    // Without GPS, the barometer is the only height reference: VO alone lets height drift with its bias.
+    baro_ = create_subscription<px4_msgs::msg::VehicleAirData>("/fmu/out/vehicle_air_data", qos,
+                                                               [this](const px4_msgs::msg::VehicleAirData& m) {
+                                                                 if (!filter_) return;
+                                                                 // Reference the first reading to the filter's height then.
+                                                                 if (!baro_set_) baro0_ = m.baro_alt_meter + filter_->state().p.z();
+                                                                 baro_set_ = true;
+                                                                 filter_->update(baroMeasurement(m.baro_alt_meter - baro0_, spec_.baro_sigma));
+                                                               });
     // Initial alignment: start from PX4's attitude (heading is unobservable from GPS alone in a
     // hover), then run independently on the IMU and GPS.
     attitude_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude", qos,
@@ -54,6 +71,21 @@ class Px4Bridge : public rclcpp::Node {
                                                                       if (!aligned_) aligned_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
                                                                       aligned_ = true;
                                                                     });
+    // SIH has no camera, and PX4 does not export its compass: stand in for both from the
+    // simulator's truth, with the error model of Kestrel's own simulator (SensorSpec: VO with
+    // white noise, a drifting bias and a scale error; compass heading with white noise), so
+    // Kestrel keeps navigating when GPS is lost. Only a simulator publishes these topics.
+    vo_bias_ = rng_.normal3(spec_.vo_bias_sigma);
+    vo_scale_ = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+    RCLCPP_INFO(get_logger(), "stand-in camera: scale %.3f, bias %.2f %.2f %.2f m/s (seeded, the same every run)", vo_scale_,
+                vo_bias_.x(), vo_bias_.y(), vo_bias_.z());
+    truth_q_sub_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude_groundtruth", qos,
+                                                                       [this](const px4_msgs::msg::VehicleAttitude& m) {
+                                                                         truth_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
+                                                                         truth_q_set_ = true;
+                                                                       });
+    truth_sub_ = create_subscription<px4_msgs::msg::VehicleLocalPosition>(
+        "/fmu/out/vehicle_local_position_groundtruth", qos, [this](const px4_msgs::msg::VehicleLocalPosition& m) { onTruth(m); });
   }
 
  private:
@@ -64,21 +96,62 @@ class Px4Bridge : public rclcpp::Node {
     const double dt = last_imu_us_ > 0 ? (static_cast<double>(m.timestamp) - static_cast<double>(last_imu_us_)) * 1e-6 : 0.0;
     last_imu_us_ = m.timestamp;
     if (dt <= 0.0 || dt > 0.05) return;
+    const Vec3 accel(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]);
+    const Vec3 gyro(m.gyro_rad[0], m.gyro_rad[1], m.gyro_rad[2]);
     if (!filter_) {
-      if (!aligned_ || !origin_set_) return;  // wait for the alignment and the first fix
+      // Before starting, measure the IMU's per-sample noise and model at least that much: SIH's
+      // simulated IMU is far noisier than the inflated default (up to 1.7 m/s^2 and 0.14 rad/s
+      // per sample), and an overconfident filter gates out the VO it needs without GPS.
+      // shortcut: assumes the bridge starts at rest on the ground; started in flight, the motion
+      // inflates the estimate, which is conservative.
+      ++calib_n_;
+      calib_[0] += accel;
+      calib_[1] += accel.cwiseAbs2();
+      calib_[2] += gyro;
+      calib_[3] += gyro.cwiseAbs2();
+      if (!aligned_ || !origin_set_ || calib_n_ < 500) return;  // wait for the alignment, the first fix and the noise
+      const double n = static_cast<double>(calib_n_);
+      const auto worst_sd = [n](const Vec3& sum, const Vec3& sum_sq) { return std::sqrt((sum_sq / n - (sum / n).cwiseAbs2()).maxCoeff()); };
+      params_.accel_noise = std::max(params_.accel_noise, worst_sd(calib_[0], calib_[1]));
+      params_.gyro_noise = std::max(params_.gyro_noise, worst_sd(calib_[2], calib_[3]));
       NavState x0;
       x0.q = aligned_q_;
       filter_ = std::make_unique<Eskf>(params_, x0, startCov());
-      RCLCPP_INFO(get_logger(), "aligned; estimating from IMU and GPS");
+      RCLCPP_INFO(get_logger(), "aligned; IMU noise %.2f m/s^2 and %.3f rad/s per sample; estimating", params_.accel_noise,
+                  params_.gyro_noise);
     }
-    filter_->predict(Vec3(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]),
-                    Vec3(m.gyro_rad[0], m.gyro_rad[1], m.gyro_rad[2]), dt);
+    filter_->predict(accel, gyro, dt);
     last_timestamp_ = m.timestamp;
     if (++samples_ % 4 == 0) publish();
   }
 
+  void onTruth(const px4_msgs::msg::VehicleLocalPosition& m) {
+    if (!filter_ || !truth_q_set_) return;
+    const double t = static_cast<double>(m.timestamp_sample) * 1e-6;
+    if (t - last_vo_s_ >= 1.0 / spec_.vo_rate) {
+      const double phi = std::exp(-(t - last_vo_s_) / spec_.vo_bias_tau);
+      vo_bias_ = phi * vo_bias_ + rng_.normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
+      const Vec3 v_body = vo_scale_ * (truth_q_.toRotationMatrix().transpose() * Vec3(m.vx, m.vy, m.vz)) + vo_bias_ +
+                          rng_.normal3(spec_.vo_sigma);
+      vo_ok_ += filter_->update(voMeasurement(v_body, spec_.vo_sigma, 0));
+      last_vo_s_ = t;
+      if (++vo_n_ % 200 == 0) {  // every 10 s
+        RCLCPP_INFO(get_logger(), "VO: %d of the last 200 updates accepted", vo_ok_);
+        vo_ok_ = 0;
+      }
+    }
+    if (t - last_mag_s_ >= 1.0 / spec_.mag_rate) {
+      filter_->update(magMeasurement(wrapPi(m.heading + rng_.normal(spec_.mag_sigma)), spec_.mag_sigma));
+      last_mag_s_ = t;
+    }
+  }
+
   void onGps(const px4_msgs::msg::SensorGps& m) {
-    if (m.fix_type < 3) return;
+    if ((m.fix_type >= 3) != gps_ok_) {
+      gps_ok_ = m.fix_type >= 3;
+      RCLCPP_INFO(get_logger(), gps_ok_ ? "GPS fix: fusing GPS" : "GPS lost: navigating without it");
+    }
+    if (!gps_ok_) return;
     if (!origin_set_) {  // the first good fix defines the local NED origin
       lat0_ = m.latitude_deg;
       lon0_ = m.longitude_deg;
@@ -117,6 +190,22 @@ class Px4Bridge : public rclcpp::Node {
   bool aligned_ = false;
   Quat aligned_q_ = Quat::Identity();
   rclcpp::Subscription<px4_msgs::msg::VehicleAttitude>::SharedPtr attitude_;
+  SensorSpec spec_;
+  Rng rng_{7};
+  Vec3 vo_bias_ = Vec3::Zero();
+  double vo_scale_ = 1.0;
+  Quat truth_q_ = Quat::Identity();
+  bool truth_q_set_ = false;
+  double last_vo_s_ = 0.0, last_mag_s_ = 0.0;
+  bool gps_ok_ = false;
+  bool baro_set_ = false;
+  double baro0_ = 0.0;
+  rclcpp::Subscription<px4_msgs::msg::VehicleAirData>::SharedPtr baro_;
+  int vo_n_ = 0, vo_ok_ = 0;
+  long calib_n_ = 0;
+  Vec3 calib_[4] = {Vec3::Zero(), Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};  // accel and gyro sums and sums of squares
+  rclcpp::Subscription<px4_msgs::msg::VehicleAttitude>::SharedPtr truth_q_sub_;
+  rclcpp::Subscription<px4_msgs::msg::VehicleLocalPosition>::SharedPtr truth_sub_;
   bool origin_set_ = false;
   double lat0_ = 0.0, lon0_ = 0.0, alt0_ = 0.0;
   std::uint64_t last_timestamp_ = 0;
