@@ -362,6 +362,7 @@ double SlungLoad::swing(const Vec3& hook) const {
 void Vehicle::setSlungLoad(double mass, double length) {
   if (!rotor_) throw std::logic_error("a slung load needs the rotor model");
   load_ = SlungLoad{};
+  airframe_mass_ = rotor_->spec().mass;
   load_.mass = mass;
   load_.length = length;
   load_.attached = mass > 0.0;
@@ -370,7 +371,7 @@ void Vehicle::setSlungLoad(double mass, double length) {
 
 double Vehicle::loadFactor() const {
   if (tension_ff_ == 0.0) return 1.0;
-  return 1.0 + tension_ff_ / (rotor_->spec().mass * (1.0 + payload_) * kGravity);
+  return 1.0 + tension_ff_ / (airframe_mass_ * (1.0 + payload_) * kGravity);
 }
 
 void Vehicle::stepLoad(double dt, double density) {
@@ -391,7 +392,7 @@ void Vehicle::stepLoad(double dt, double density) {
     // Inextensible: pull the ends back to the cable length and take out their separating speed,
     // each in inverse proportion to its mass.
     const Vec3 n = d.normalized();
-    const double mv = rotor_->spec().mass * (1.0 + payload_);
+    const double mv = airframe_mass_ * (1.0 + payload_);
     const double wv = 1.0 / mv, wl = 1.0 / l.mass;
     x_.p += n * (stretch * wv / (wv + wl));
     l.p -= n * (stretch * wl / (wv + wl));
