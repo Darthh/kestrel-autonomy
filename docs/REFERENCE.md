@@ -275,7 +275,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | --- | --- | --- |
 | `swarm_search` | 3 drones, 9 lanes, radio drops 30 % of broadcasts, one drone fails at 150 s | 20/20 seeds cover every lane, 0 lanes flown twice, the failed drone's 2 unfinished lanes re-auctioned every time, coverage done in under 6 minutes |
 | `swarm_contested` | GPS jammed over part of the area, visual odometry lost; cooperative localization on | Every lane done, every drone completes; worst navigation error 19.7 m |
-| `swarm_contested_solo` | The same with cooperative localization off | Worst navigation error 17 to 157 m; a drone turns home on 15 of 20 seeds; as few as 5 of 7 lanes done |
+| `swarm_contested_solo` | The same with cooperative localization off | Worst navigation error 22 to 60 m; a drone turns home on 14 of 20 seeds; as few as 5 of 7 lanes done |
 | `swarm_dense` | 6 drones in a small area | Closest approach 14.1 m (0.2 to 11 m with avoidance off) |
 | `swarm_intruder` | A non-cooperative aircraft flies head-on at a survey drone, seen only through a sensor track | Passes at least 17.3 m away on all 20 seeds (within 1.2 m with avoidance off) |
 | `track_vehicles` | 2 drones keep 3 moving vehicles in custody | Detections carry no identity; a track within 20 m of a vehicle 65 % of the time, against 58 % for `track_vehicles_nearest` |
@@ -353,7 +353,7 @@ An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. 
 | Scenario | What happens | Result (5 to 20 seeds) |
 | --- | --- | --- |
 | `swarm_contested` | GPS jammed over the east of the area, visual odometry lost after a minute | All 7 lanes done and every drone completes; worst navigation error 19.7 m, median 11 m |
-| `swarm_contested_solo` | The same, cooperative localization off | 5 to 7 of 7 lanes; worst navigation error 17 to 157 m (median 34 m). Crossing the jammer's widest lane takes a drone's uncertainty to 22 to 28 m, either side of the 25 m limit: on 15 of 20 seeds a drone turns home (all three on 9), on the other 5 the jammed drone finishes with up to 36 m of error. The 157 m drone reached the limit at the far side of the jammer and flew home back through it |
+| `swarm_contested_solo` | The same, cooperative localization off | 5 to 7 of 7 lanes; worst navigation error 22 to 60 m (median 32 m). Crossing the jammer's widest lane takes a drone's uncertainty to 22 to 28 m, either side of the 25 m limit: on 14 of 20 seeds a drone turns home (all three on 8), on the other 6 the jammed drone finishes with up to 35 m of error. A drone that turns home inside the jammer plans its way out by its 3-sigma uncertainty, as for a no-fly zone; with the old fixed 10 m margin, three seeds flew home back through it and reached 105 to 172 m |
 | `swarm_dense` | Six drones in a small area, crossing transits | Closest approach 14.1 m, median 19 m (avoidance off: median 9 m, under 0.5 m on 3 of 20 seeds). Coverage takes no longer; on one seed two drones hover 27 s while a third lands between their pads |
 | `swarm_intruder` | `swarm_search` without the failure, plus an aircraft at 30 m/s flying head-on up the lane a drone flies down, at its height | Closest pass 17.3 m, median 21 m; with avoidance off, under 1.2 m on every seed. Coverage takes no longer |
 
