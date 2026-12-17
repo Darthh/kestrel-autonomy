@@ -181,7 +181,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -330,6 +330,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.comm_relay = c.number("comm_relay", 0.0) != 0.0;
   s.relay_hold = c.number("relay_hold", 0.0) != 0.0;
   s.radio_terrain = c.number("radio_terrain", 0.0) != 0.0;
+  s.avoid_predict = c.number("avoid_predict", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
   s.comm_jammers = parseZones(c, "comm_jammers");

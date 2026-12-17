@@ -189,6 +189,7 @@ struct Scenario {
   bool coop_localization = true;   // fuse inter-vehicle ranges with better-localised neighbours
   double coop_range = 300.0;       // m, ranging radio reach
   double coop_sigma = 0.5;         // m, range noise
+  bool avoid_predict = false;      // avoidance allows for its own velocity lag, and beacons carry each drone's heading to its target
   bool collision_avoidance = true; // reciprocal velocity obstacles between vehicles
   double avoid_radius = 12.0;      // m, separation to keep, on top of both vehicles' 3-sigma
   // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
