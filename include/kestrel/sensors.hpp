@@ -41,6 +41,13 @@ struct SensorSpec {
   double lidar_rate = 40.0;      // Hz, one beam per sample, swept across the fan
   double lidar_range = 120.0;    // m
   double lidar_sigma = 0.1;      // m
+  // Precision-landing camera (scenario key landing_target); see landing_target.hpp.
+  double target_rate = 20.0;     // Hz, frames
+  double target_latency = 0.05;  // s, frame capture to sighting
+  double target_fov = 60.0;      // degrees, full cone
+  double target_range = 30.0;    // m, farthest the marker is seen
+  double target_noise = 0.3;     // degrees per axis, bearing noise
+  double target_detect = 0.9;    // share of frames the marker is found in
 };
 
 }  // namespace kestrel

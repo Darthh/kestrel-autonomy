@@ -51,6 +51,9 @@ struct MissionInputs {
   bool motor_ok = true;  // false once a rotor has failed (ESC telemetry)
   bool carrying = false;  // a slung load is on the hook
   Vec3 load_offset = Vec3::Zero();  // where it hangs relative to the vehicle, NED (cable-angle sensor)
+  bool target_valid = false;  // the precision-landing camera is tracking the marker on the landing spot
+  Vec2 target_offset = Vec2::Zero();    // m, from the vehicle to the spot: north, east
+  Vec2 target_velocity = Vec2::Zero();  // m/s, the spot's
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -74,6 +77,8 @@ struct MissionInputs {
 // (dead-reckoned when the link is down). Recovery holds above the deck matching its velocity,
 // starts the final descent only when the predicted deck motion stays quiet for the whole
 // descent (deck_window), and waves off and climbs back if the deck moves more than predicted.
+// While a precision-landing camera tracks the marker on the spot (pad or deck), the hold and the
+// descent steer onto the spot relative to the vehicle instead, falling back when it is lost.
 class Mission {
  public:
   explicit Mission(const Scenario& scenario);
@@ -83,7 +88,9 @@ class Mission {
   Mission& operator=(const Mission&) = delete;
 
   void tick(const MissionInputs& in);  // 10 Hz
-  Vec3 accelCommand(const NavState& nav) const;  // uses the latest height above ground for landing
+  // Uses the latest height above ground for landing. t (now) carries a landing target the
+  // precision-landing camera tracks forward along its velocity from the last tick.
+  Vec3 accelCommand(const NavState& nav, double t = -1.0) const;
 
   bool finished() const { return finished_; }
   const std::string& outcome() const { return outcome_; }  // completed | rth:<reason> | emergency_land
@@ -141,7 +148,7 @@ class Mission {
   bool landedFor(double seconds);
   bt::Status flyTo(const Vec3& target, double tolerance, bool entering, bool transit = true,
                    const Vec3& velocity = Vec3::Zero(), bool moving_home = false);
-  bt::Status land(const Vec3& target, bool entering);
+  bt::Status land(const Vec3& target, bool entering, bool precise = false);
   bt::Status recover(bool entering);  // land on the ship's deck
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
   // trajectory = minsnap: one minimum-snap trajectory through the rest of the survey,

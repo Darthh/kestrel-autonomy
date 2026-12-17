@@ -122,6 +122,9 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"airspeed_sigma", &SensorSpec::airspeed_sigma}, {"flow_sigma", &SensorSpec::flow_sigma},
     {"flow_min_range", &SensorSpec::flow_min_range}, {"flow_max_range", &SensorSpec::flow_max_range},
     {"lidar_range", &SensorSpec::lidar_range},     {"lidar_sigma", &SensorSpec::lidar_sigma},
+    {"target_rate", &SensorSpec::target_rate},     {"target_latency", &SensorSpec::target_latency},
+    {"target_fov", &SensorSpec::target_fov},       {"target_range", &SensorSpec::target_range},
+    {"target_noise", &SensorSpec::target_noise},   {"target_detect", &SensorSpec::target_detect},
 };
 
 }  // namespace
@@ -187,7 +190,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams"};
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "landing_target"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -237,6 +240,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.optical_flow = c.number("optical_flow", 0.0) != 0.0;
   s.lidar = c.number("lidar", 0.0) != 0.0;
   s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
+  s.landing_target = c.text("landing_target", "");
   // The site name becomes a folder name: letters, digits and hyphens only.
   require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
                                    s.map_source.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", 6) == std::string::npos),
@@ -549,6 +553,14 @@ Scenario Scenario::fromConfig(const Config& c) {
           "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
   // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
   require(!s.ship || (!s.optical_flow && !s.lidar), "optical_flow and lidar see terrain, not a ship's deck or the sea");
+  require(s.landing_target.empty() || s.landing_target == "irlock" || s.landing_target == "apriltag",
+          "landing_target must be irlock or apriltag");
+  require(s.sensors.target_rate > 0.0 && s.sensors.target_rate <= 100.0, "target_rate must be in (0, 100] Hz");
+  require(s.sensors.target_latency >= 0.0 && s.sensors.target_latency <= 0.2, "target_latency must be in [0, 0.2] s");
+  require(s.sensors.target_fov > 5.0 && s.sensors.target_fov < 170.0, "target_fov must be in (5, 170) degrees");
+  require(s.sensors.target_range > 0.0 && s.sensors.target_range <= 200.0, "target_range must be in (0, 200] m");
+  require(s.sensors.target_noise >= 0.0 && s.sensors.target_noise <= 5.0, "target_noise must be in [0, 5] degrees");
+  require(s.sensors.target_detect > 0.0 && s.sensors.target_detect <= 1.0, "target_detect must be in (0, 1]");
   if (!s.skill.empty()) {
     try {
       api::makeSkill(s.skill, s.skill_args);  // built only to check the name and its arguments

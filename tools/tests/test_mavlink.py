@@ -33,6 +33,8 @@ def test_frames_match_pymavlink_byte_for_byte():
         "HEARTBEAT": mav.heartbeat_encode(2, 0, 129, 65536, 4, 3),
         "ATTITUDE": mav.attitude_encode(123456, 0.125, -0.25, 3.0, 0.5, -1.5, 0.0),
         "GLOBAL_POSITION_INT": mav.global_position_int_encode(123456, 473977420, 85455940, 498250, 10250, 120, -35, -50, 9000),
+        "LANDING_TARGET": mav.landing_target_encode(2500000, 0, 12, math.atan2(0.0, 0.8), math.atan2(0.6, 0.8), 12.5, 0, 0,
+                                                    0.0, 7.5, 10.0, [1, 0, 0, 0], 2, 1),
         "HIL_ACTUATOR_CONTROLS": mav.hil_actuator_controls_encode(1234567890, [0.5, 0.625, 0.75, 0.875] + [0.0] * 12, 129, 1),
         "HIL_SENSOR": mav.hil_sensor_encode(4000, 0.25, -0.5, -9.75, 0.0625, -0.03125, 0.0, 0.21875, 0.015625, 0.4375,
                                             955.25, 0.0, 488.5, 11.75, 0x1BFF, 0),

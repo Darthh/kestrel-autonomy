@@ -15,6 +15,7 @@
 #include "kestrel/deep_ptr.hpp"
 #include "kestrel/fdi.hpp"
 #include "kestrel/integrity.hpp"
+#include "kestrel/landing_target.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
@@ -227,6 +228,7 @@ struct AgentSim::State {
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
+    target_rng = Rng(seed + 71);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
@@ -279,6 +281,7 @@ struct AgentSim::State {
     airspeed_every = every(spec.imu_rate, spec.airspeed_rate);
     flow_every = every(spec.imu_rate, spec.flow_rate);
     lidar_every = every(spec.imu_rate, spec.lidar_rate);
+    target_every = every(spec.imu_rate, spec.target_rate);
     if (s.lidar) lidar_ranges.assign(static_cast<std::size_t>(s.lidar_beams), std::numeric_limits<double>::quiet_NaN());
     map_every = every(spec.imu_rate, kMapFixRate);
     control_every = every(spec.imu_rate, kControlRate);
@@ -370,6 +373,13 @@ struct AgentSim::State {
   SensorHealth airspeed_health, flow_health;
   long airspeed_every = 1, flow_every = 1, lidar_every = 1;
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
+  Rng target_rng{0};  // the precision-landing camera's own stream
+  long target_every = 1;
+  TargetEstimator target_est;
+  std::deque<std::pair<double, TargetFix>> target_queue;  // (deliver at, fix taken target_latency earlier)
+  bool target_tracking = false;
+  TargetSighting last_sight;
+  double last_sight_t = -1.0;
 
   // Lowest the ground ahead comes below the vehicle along any lidar beam (by the estimated attitude).
   double lidarFloor() const {
@@ -609,6 +619,13 @@ bool AgentSim::State::step() {
         in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
         in.deck_valid = true;
       }
+      if (!s.landing_target.empty()) {
+        in.target_valid = target_est.valid(t);
+        in.target_offset = target_est.offset();
+        in.target_velocity = target_est.velocity();
+        if (in.target_valid != target_tracking) events.push_back({t, in.target_valid ? "landing_target_acquired" : "landing_target_lost", ""});
+        target_tracking = in.target_valid;
+      }
       mission.tick(in);
       vehicle.setWingMode(mission.wingMode());
       if (mission.releaseRequested() && vehicle.slungLoad().attached) {
@@ -635,7 +652,7 @@ bool AgentSim::State::step() {
       }
     }
     if (k % control_every == 0) {
-      accel_cmd = mission.accelCommand(nav->state());
+      accel_cmd = mission.accelCommand(nav->state(), t);
       if (vehicle.slungLoad().attached) {
         senseLoad();
         // Swing damping: move the hook the way the load is moving relative to it, which adds
@@ -945,6 +962,28 @@ bool AgentSim::State::step() {
         fuse(*nav, positionFixMeasurement(z, R), beacon_health, "deck_beacon", tn, events);
       }
     }
+    if (!s.landing_target.empty()) {
+      // Precision landing: the camera looks for the marker on the landing spot, the deck's or the pad's.
+      target_est.predict(nav->state().v.head<2>(), dt);
+      if (n % target_every == 0) {
+        Vec3 spot(s.home[0], s.home[1], -terrain.height(s.home[0], s.home[1]));
+        if (ship) {
+          const DeckState d = ship->at(tn);
+          spot << d.position.x(), d.position.y(), -d.heave;
+        }
+        // The camera looks out of the belly of a multirotor, and out of a tail-sitter's tail.
+        const Vec3 axis = vehicle.tailsitter() ? Vec3(-1.0, 0.0, 0.0) : Vec3(0.0, 0.0, 1.0);
+        if (const auto sight = sightTarget(vehicle.truth(), spot, axis, s.landing_target == "apriltag", spec, target_rng)) {
+          last_sight = *sight;
+          last_sight_t = tn;
+          if (const auto fix = targetFix(*sight, nav->state().q, height_agl, spec)) target_queue.emplace_back(tn + spec.target_latency, *fix);
+        }
+      }
+      while (!target_queue.empty() && target_queue.front().first <= tn + 1e-9) {
+        target_est.update(target_queue.front().second, spec.target_latency, nav->state().v.head<2>(), tn);
+        target_queue.pop_front();
+      }
+    }
     if (s.map_nav && n % map_every == 0 && height_agl > kMapMinHeight) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
       if (gps_usable == map_active) {
@@ -1084,6 +1123,8 @@ AgentStatus AgentSim::status() const {
   a.imu_ok = st_->imu_ok;
   a.baro_ok = r.baro_ok;
   a.mag_ok = r.mag_ok;
+  a.target = st_->last_sight;
+  a.target_t = st_->last_sight_t;
   return a;
 }
 

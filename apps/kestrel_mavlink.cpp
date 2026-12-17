@@ -17,8 +17,9 @@
 // and a ground station plans and commands it over MAVLink on UDP: QGroundControl listens on
 // 14550, the default --gcs, and replies to the port this end binds (--port, default any). The
 // vehicle sends HEARTBEAT and SYS_STATUS at 1 Hz and ATTITUDE and GLOBAL_POSITION_INT (the
-// navigation estimate, not the truth) at 10 Hz. It accepts the mission protocol (upload,
-// download, clear) with NAV_TAKEOFF, NAV_WAYPOINT, NAV_LAND and NAV_RETURN_TO_LAUNCH items, and
+// navigation estimate, not the truth) at 10 Hz, and LANDING_TARGET with the precision-landing
+// camera's latest sighting when the scenario has one (landing_target). It accepts the mission
+// protocol (upload, download, clear) with NAV_TAKEOFF, NAV_WAYPOINT, NAV_LAND and NAV_RETURN_TO_LAUNCH items, and
 // COMMAND_LONG arm/disarm, NAV_TAKEOFF (param7: altitude above mean sea level), MISSION_START,
 // NAV_RETURN_TO_LAUNCH and NAV_LAND. A flight plan becomes the scenario keys waypoints and
 // mission_end, printed at launch so kestrel_sim can replay the flight. The vehicle waits on its
@@ -140,6 +141,23 @@ Options parse(int argc, char** argv) {
   return o;
 }
 
+// A sighting as LANDING_TARGET, body frame (FRD): the angles are the line of sight's offset from
+// the belly camera's axis, toward the nose (x) and the right wing (y), and a tag's position rides along.
+mav::LandingTarget landingTarget(const TargetSighting& s, double t, bool apriltag) {
+  mav::LandingTarget m;
+  m.time_usec = static_cast<std::uint64_t>(std::llround(t * 1e6));
+  m.angle_x = static_cast<float>(std::atan2(s.los.x(), s.los.z()));
+  m.angle_y = static_cast<float>(std::atan2(s.los.y(), s.los.z()));
+  m.type = apriltag ? 2 : 0;
+  if (apriltag) {
+    m.distance = static_cast<float>(s.distance);
+    m.x = static_cast<float>(s.distance * s.los.x()), m.y = static_cast<float>(s.distance * s.los.y());
+    m.z = static_cast<float>(s.distance * s.los.z());
+    m.position_valid = 1;
+  }
+  return m;
+}
+
 // Fixed values for every message this endpoint sends or reads; test_mavlink.py builds the same
 // with pymavlink and compares bytes. Floats are exact in binary so both sides agree.
 void printExamples() {
@@ -158,6 +176,9 @@ void printExamples() {
   gp.time_boot_ms = 123456, gp.lat = 473977420, gp.lon = 85455940, gp.alt = 498250, gp.relative_alt = 10250;
   gp.vx = 120, gp.vy = -35, gp.vz = -50, gp.hdg = 9000;
   hex("GLOBAL_POSITION_INT", mav::encode(gp, 7, kSysId, kCompId));
+  TargetSighting sight;
+  sight.los = Vec3(0.0, 0.6, 0.8), sight.distance = 12.5;
+  hex("LANDING_TARGET", mav::encode(landingTarget(sight, 2.5, true), 7, kSysId, kCompId));
   mav::HilActuatorControls ac;
   ac.time_usec = 1234567890, ac.flags = 1, ac.mode = 129;
   ac.controls = {0.5f, 0.625f, 0.75f, 0.875f};
@@ -260,6 +281,7 @@ void runAutopilot(const Options& o) {
   }
   const double dt = 1.0 / s0.sensors.imu_rate;
   const long telemetry_every = std::max(1L, std::lround(0.1 / dt)), heartbeat_every = 10 * telemetry_every;
+  double sent_target_t = -1.0;  // the last precision-landing sighting sent as LANDING_TARGET
 
   const std::string gcs_spec = o.gcs.empty() ? "127.0.0.1:14550" : o.gcs;
   const std::size_t colon = gcs_spec.rfind(':');
@@ -431,6 +453,10 @@ void runAutopilot(const Options& o) {
       gp.vz = static_cast<std::int16_t>(std::lround(x.v.z() * 100));
       gp.hdg = static_cast<std::uint16_t>(std::lround(std::fmod(yaw / rad + 360.0, 360.0) * 100)) % 36000;
       send(mav::encode(gp, seq++, kSysId, kCompId));
+      if (sim && sim->status().target_t > sent_target_t) {  // a new precision-landing sighting
+        sent_target_t = sim->status().target_t;
+        send(mav::encode(landingTarget(sim->status().target, sent_target_t, s0.landing_target == "apriltag"), seq++, kSysId, kCompId));
+      }
     }
     std::this_thread::sleep_until(wall0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(t / o.speed)));
   }

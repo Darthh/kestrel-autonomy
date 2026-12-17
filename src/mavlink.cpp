@@ -26,6 +26,7 @@ int crcExtra(std::uint32_t msgid) {
     case CommandAck::kId: return 143;
     case Attitude::kId: return 39;
     case GlobalPositionInt::kId: return 104;
+    case LandingTarget::kId: return 200;
     case CommandLong::kId: return 152;
     case HilActuatorControls::kId: return 47;
     case HilSensor::kId: return 108;

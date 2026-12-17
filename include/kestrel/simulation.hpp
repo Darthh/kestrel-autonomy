@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "kestrel/avoidance.hpp"
+#include "kestrel/landing_target.hpp"
 #include "kestrel/mission.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
@@ -41,6 +42,8 @@ struct AgentStatus {
   double spoof = 0.0;  // spoofing CUSUM statistic
   Vec3 accel = Vec3::Zero(), gyro = Vec3::Zero();  // most recent simulated IMU sample
   bool imu_ok = true, mag_ok = true, baro_ok = true;
+  TargetSighting target;  // the precision-landing camera's latest sighting
+  double target_t = -1.0;  // s, when it was taken (< 0: none yet)
 };
 
 // One simulated vehicle and its whole stack, advanced one IMU step at a time. runScenario
