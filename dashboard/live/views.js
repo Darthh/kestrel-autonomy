@@ -1,5 +1,6 @@
 import { callsign, clock, colors } from "./geography.mjs";
 import { missions, weather, sites, estimate, validate, elevations } from "./missions.mjs";
+import { objectives } from "./commander.mjs";
 import { activity, summary } from "./recorder.mjs";
 import { electric, models as names, proxy, specs } from "./airframes.mjs";
 export const esc = (s) =>
@@ -59,17 +60,56 @@ const mapped = (obj, fn) => Object.fromEntries(Object.entries(obj).map(([k, v]) 
 export const elapsed = (t) => (Number.isFinite(t) ? clock(t) : "—");
 const chip = (name, val) => '<div class="spread"><span>' + name + "</span><small>" + val + "</small></div>";
 
+export function commanderForm(p) {
+  const v = p.intent || { goal: "search", minutes: 12, reserve: 20, coverage: 90 };
+  return '<form class="stack" id="objectives">' +
+    '<h2>Give the fleet an objective</h2><p>Use the drawn area and selected aircraft. Each proposal replaces the exercise pattern and uses generic flight physics.</p>' +
+    choose("purpose", "Objective", objectives, v.goal) +
+    '<div class="triple">' +
+    numeric("windowMinutes", "Work limit · min", v.minutes, 2, 90) +
+    numeric("minCoverage", "Coverage goal · %", v.coverage, 50, 100) +
+    numeric("minReserve", "Reserve · %", v.reserve, 12, 60) + '</div>' +
+    '<div id="proposal" class="stack" aria-live="polite"></div>' +
+    '<div class="row">' + btn("applyObjective", "Use proposal", true) + btn("edit", "Cancel") + '</div></form>';
+}
+
+export function objectiveSummary(p) {
+  const v = p.intent;
+  if (!v) return "";
+  const descriptions = {
+    search: "Distribute rows across the team. Surviving aircraft bid again when a teammate stops reporting.",
+    monitor: "Sweep the selected region repeatedly. A priority box narrows the search. Score cells seen in the last 90 seconds.",
+    maintain: "Rotate preferred aircraft between sweeps. Score cells with repeat visits or observations from multiple aircraft.",
+    inspect: "One aircraft orbits the priority box centre or area centre. Orbit completion replaces the area coverage goal.",
+    rescue: "One aircraft searches for ten simulated people. Review candidate sightings in Review imagery.",
+    terrain: "Survey overlapping strips above sampled terrain. Export the observed surface in Debrief.",
+  };
+  return '<h3>' + objectives[v.goal] + '</h3><p>' + descriptions[v.goal] + '</p>' +
+    stats([
+      ["Team", p.count + " aircraft · " + p.alt + " m above base"],
+      ["Pattern", p.skill === "orbit" ? p.orbit + " m radius · " + p.dwell + " s dwell" :
+        v.passes + " × " + estimate(p).lanes / v.passes + " lanes · " + p.spacing + " m spacing"],
+      ...(p.skill === "survey" ? [["Goal", v.coverage + "% coverage"]] : []),
+      ["Start return by", v.minutes + " min · " + v.reserve + "% reserve"],
+    ]) +
+    (p.priority && p.skill === "survey" ? '<p>Priority rows receive four times the auction weight.</p>' : "") +
+    (estimate(p).seconds > 60 * v.minutes ? '<p class="danger">Estimated flight exceeds the work window. Recovery may start before all tasks finish.</p>' : "");
+}
+
 export function form(p, models) {
   const m = missions[p.id];
   const locked = m.ship || m.rescue || p.skill !== "survey";
   const profiles = Object.fromEntries(models.map((o) => [o.id, [o.maker, o.name].filter(Boolean).join(" ")]));
-  const optional = models.find((o) => o.id === p.profile)?.lines.length && !locked && !p.fleet.length;
+  const optional = !p.intent && models.find((o) => o.id === p.profile)?.lines.length && !locked && !p.fleet.length;
   const inp = (key, title, lo, hi) => numeric(key, title, p[key], lo, hi);
   return (
     '<form id="planner" class="tall">' +
     '<div class="spread"><h2>Mission plan</h2>' +
     btn("library", "Library") +
     "</div>" +
+    '<div class="row">' + btn("commander", "Mission Commander", true) +
+    (p.intent ? btn("clearObjective", "Clear intent") : "") + "</div>" +
+    (p.intent ? "<strong>" + objectives[p.intent.goal] + " · " + p.intent.minutes + " min · " + p.intent.reserve + "% reserve</strong>" : "") +
     choose(
       "scenario",
       "Exercise",
@@ -77,7 +117,7 @@ export function form(p, models) {
       p.id
     ) +
     '<p class="muted">' +
-    m.objective +
+    (p.intent ? "Review the generated pattern below or change the objective." : m.objective) +
     "</p>" +
     choose("site", "Survey base", sites, p.site) +
     choose("aircraft", p.fleet.length ? "KST-01" : "Aircraft", profiles, p.profile) +
@@ -207,19 +247,19 @@ export function checklist(p, model, site) {
   if (p.loss) brief.push("KST-02 will stop reporting at " + clock(p.loss) + ".");
   if (p.count > 1 && Array.from({ length: p.count }, (_, i) => proxy[p.fleet[i] || p.profile]).some((a) => a !== "multirotor"))
     brief.push("Each wing has a separate survey height. Pad 1 adds 20 m, pad 2 adds 40 m, and so on.");
-  if (p.priority) brief.push("The priority box is scored separately and does not change the lane auction.");
+  if (p.priority && !p.intent) brief.push("The priority box is scored separately and does not change the lane auction.");
   const goal =
     p.skill === "survey"
       ? "Complete " + est.lanes + " lanes"
       : "Complete the " + p.skill.replace("_", " ") + " pattern";
   return (
     '<div class="stack"><h2>' +
-    m.title +
+    (p.intent ? objectives[p.intent.goal] : m.title) +
     " / " +
     sites[p.site] +
     "</h2><p>" +
-    m.objective +
-    "</p><p>" +
+    (p.intent ? "Commander proposal" : m.objective) +
+    "</p>" + objectiveSummary(p) + "<p>" +
     esc(p.note) +
     "</p>" +
     preview(p, model) +

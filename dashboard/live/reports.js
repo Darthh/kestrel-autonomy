@@ -1,4 +1,5 @@
 import { callsign, clock, colors, distance } from "./geography.mjs";
+import { goalStatus, objectives } from "./commander.mjs";
 import { missions, sites, weather } from "./missions.mjs";
 import { summary } from "./recorder.mjs";
 import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.js";
@@ -202,6 +203,7 @@ export function briefDebrief(rec, k, c) {
       ["Transfers", s.reassignments],
       ["Alerts", s.warnings.length],
     ]) +
+    (rec.plan.intent ? stats([[objectives[rec.plan.intent.goal], goalStatus(rec.plan, c, rec.frames[k], s)]]) : "") +
     coverage(c) +
     (a.deck ? touchdown(a.deck) : "") +
     instructorCost(rec, s) +
@@ -258,7 +260,7 @@ export function reportView(rec, k, c, marks, decisions, photos, ack, experiment)
     esc(window.KESTREL_BUILD) +
     "</small>" +
     "<h1>" +
-    missions[p.id].title +
+    (p.intent ? objectives[p.intent.goal] : missions[p.id].title) +
     "</h1><p>" +
     sites[p.site] +
     " · Seed " +
