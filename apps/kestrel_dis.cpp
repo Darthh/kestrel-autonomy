@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -141,8 +142,10 @@ int main(int argc, char** argv) {
       else if (arg == "--origin") origin_spec = value();
       else if (arg == "--entity-type") {
         const auto f = split(value(), '.', 7, "--entity-type");
-        for (const double x : f) {
-          if (x < 0 || x > 255 || x != std::floor(x)) throw std::invalid_argument("--entity-type fields are whole numbers 0 to 255");
+        for (std::size_t j = 0; j < f.size(); ++j) {
+          if (f[j] < 0 || f[j] > (j == 2 ? 65535 : 255) || f[j] != std::floor(f[j])) {
+            throw std::invalid_argument("--entity-type fields are whole numbers 0 to 255 (country: 0 to 65535)");
+          }
         }
         type = {static_cast<std::uint8_t>(f[0]), static_cast<std::uint8_t>(f[1]), static_cast<std::uint16_t>(f[2]), static_cast<std::uint8_t>(f[3]),
                 static_cast<std::uint8_t>(f[4]), static_cast<std::uint8_t>(f[5]), static_cast<std::uint8_t>(f[6])};
@@ -203,13 +206,13 @@ int main(int argc, char** argv) {
         const auto e = dis::decode(buf, static_cast<std::size_t>(n));
         if (!e || e->exercise != exercise || (e->id.site == site && e->id.application == application)) continue;
         if (e->type.kind != dis::kPlatform || (e->type.domain != dis::kAir && e->type.domain != dis::kLand)) continue;
-        // Unauthenticated input: only places near the earth's surface (sea floor to low orbit), and nothing that turns non-finite.
+        // Unauthenticated input: only places near the earth's surface (sea floor to low orbit), at plausible speeds.
         const double radius = e->location.norm();
         if (!(radius > 6.3e6 && radius < 7.0e6)) continue;
         const auto g = dis::ecefToGeodetic(e->location);
         const Mat3 r = dis::nedToEcef(g[0], g[1]).transpose();
         const Remote rm{*e, origin.toNed(g[0], g[1], g[2]), r * e->velocity, r * e->acceleration, t};
-        if (!rm.p.allFinite() || !rm.v.allFinite() || !rm.a.allFinite()) continue;
+        if (!rm.p.allFinite() || !(rm.v.norm() < 1e4) || !(rm.a.norm() < 1e3)) continue;  // m/s, m/s^2: nothing flies faster
         remote[e->id] = rm;
         ++received;
         log << t << ",rx," << e->id.site << ',' << e->id.application << ',' << e->id.entity << ',' << rm.p.x() << ',' << rm.p.y() << ',' << rm.p.z() << '\n';
