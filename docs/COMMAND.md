@@ -43,7 +43,7 @@ The Reaper starts and stays at least 1,500 m up. It uses the quad flight model w
 
 **M** opens the 50 × 50 km map of eastern Ukraine with 5 km grid squares. Select a name to see its Ukrainian spelling. Gold markers give you a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Look for four painted corners. Pitched roofs, walls, gates and trees are obstacles. A new start opens free flight with a fresh battery. A single battery cannot cover the width of the map.
 
-The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries are illustrative. No physical drone was used for calibration. [Map sources and limits](../dashboard/live/assets/plains/README.md)
+The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 
 ## Start at Mission Bay
 

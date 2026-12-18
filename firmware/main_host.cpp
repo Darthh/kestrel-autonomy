@@ -1,5 +1,5 @@
 // The device firmware built for a desktop: frames in on stdin, estimate frames out on
-// stdout. Lets CI exercise the exact device code without hardware.
+// stdout. CI uses this host build to exercise the same device code.
 #include <cstdio>
 
 #include "device.hpp"

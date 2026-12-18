@@ -35,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include "kestrel/imu_model.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/sensors.hpp"
@@ -89,9 +90,38 @@ Truth truthAt(const std::vector<Row>& gt, std::size_t& cursor, double t, const M
   return out;
 }
 
+// A synthetic IMU with its own random stream and navigator. The recorded estimator
+// never sees these biases. Paired trials draw the same variates at each step.
+struct CoastControl {
+  NavState state;
+  Rng rng;
+  ImuOffset offset, bias;
+
+  CoastControl(const NavState& initial, const SensorSpec& spec, std::uint64_t seed,
+               const std::optional<ImuOffset>& fixed = std::nullopt)
+      : state(initial), rng(seed), offset(turnOn(spec, rng)) {
+    if (fixed) offset = *fixed;  // retain the two startup draws for pairing
+    bias = offset;
+  }
+
+  void advance(const SensorSpec& spec, const Vec3& force, const Vec3& rate, double dt, const FilterParams& params) {
+    if (spec.rotors_imu) {
+      const auto error = sampleRotorS(spec, offset, bias.accel, bias.gyro, dt, rng);
+      nav::propagate(state, force + error.accel, rate + error.gyro, dt, params);
+    } else {
+      bias.accel += rng.normal3(spec.accel_bias_rw * std::sqrt(dt));
+      bias.gyro += rng.normal3(spec.gyro_bias_rw * std::sqrt(dt));
+      const Vec3 accel = force + bias.accel + rng.normal3(spec.accel_noise);
+      const Vec3 gyro = rate + bias.gyro + rng.normal3(spec.gyro_noise);
+      nav::propagate(state, accel, gyro, dt, params);
+    }
+  }
+};
+
 // One independent IMU-only window prepared by kestrel_tools.recordings. The reference sets
 // the initial conditions. Only the synthetic control sees subsequent reference motion.
-void coast(const std::vector<Row>& imu, const std::vector<Row>& gt, const fs::path& dir, std::uint64_t seed) {
+void coast(const std::vector<Row>& imu, const std::vector<Row>& gt, const fs::path& dir, std::uint64_t seed,
+           const std::optional<ImuOffset>& study) {
   const auto check = [](const std::vector<Row>& rows, double max_gap) {
     if (rows.size() < 2) throw std::runtime_error("short coast window");
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -114,18 +144,28 @@ void coast(const std::vector<Row>& imu, const std::vector<Row>& gt, const fs::pa
   initial.q = ref.q;
   const FilterParams params;
   auto recorded = makeFilter("eskf", params, initial, defaultStartCov());
-  NavState simulated = initial;
   const SensorSpec spec;
-  Rng rng(seed);
-  Vec3 ba = rng.normal3(spec.accel_bias0);
-  Vec3 bg = rng.normal3(spec.gyro_bias0);
+  CoastControl simulated(initial, spec, seed);
+  SensorSpec rotors;
+  std::vector<CoastControl> trials;
+  if (study) {
+    useRotorS(rotors);
+    constexpr std::uint64_t kTrials = 16;
+    trials.reserve(3 * kTrials);
+    for (std::uint64_t i = 0; i < kTrials; ++i) {
+      const auto paired_seed = seed + (i << 32);
+      trials.emplace_back(initial, spec, paired_seed);
+      trials.emplace_back(initial, rotors, paired_seed);
+      trials.emplace_back(initial, rotors, paired_seed, study);
+    }
+  }
   fs::create_directories(dir);
   std::ofstream out(dir / "coast.csv");
   out << "t,px,py,ex,ey,sx,sy\n" << std::fixed << std::setprecision(9);
   const auto write = [&](double t) {
     const auto& p = recorded->state().p;
     out << t << ',' << ref.p.x() << ',' << ref.p.y() << ',' << p.x() << ',' << p.y()
-        << ',' << simulated.p.x() << ',' << simulated.p.y() << '\n';
+        << ',' << simulated.state.p.x() << ',' << simulated.state.p.y() << '\n';
   };
   write(0);
   for (std::size_t k = 1; k < imu.size(); ++k) {
@@ -137,15 +177,21 @@ void coast(const std::vector<Row>& imu, const std::vector<Row>& gt, const fs::pa
     const Truth next = truthAt(gt, cursor, imu[k].t, kWorldFlip);
     const Vec3 force = ref.q.conjugate() * ((next.v - ref.v) / dt - gravityNed());
     const Eigen::AngleAxisd turn(ref.q.conjugate() * next.q);
-    ba += rng.normal3(spec.accel_bias_rw * std::sqrt(dt));
-    bg += rng.normal3(spec.gyro_bias_rw * std::sqrt(dt));
-    const Vec3 accel = force + ba + rng.normal3(spec.accel_noise);
-    const Vec3 gyro = turn.axis() * (turn.angle() / dt) + bg + rng.normal3(spec.gyro_noise);
-    nav::propagate(simulated, accel, gyro, dt, params);
+    const Vec3 rate = turn.axis() * (turn.angle() / dt);
+    simulated.advance(spec, force, rate, dt, params);
+    for (std::size_t i = 0; i < trials.size(); ++i)
+      trials[i].advance(i % 3 == 0 ? spec : rotors, force, rate, dt, params);
     ref = next;
     if (k % 20 == 0 || k + 1 == imu.size()) write(imu[k].t - imu.front().t);
   }
   if (!out.flush()) throw std::runtime_error("cannot write coast.csv");
+  if (study) {
+    std::ofstream scores(dir / "imu-study.csv");
+    scores << "default_m,rotors_m,calibrated_m\n" << std::setprecision(12);
+    for (std::size_t i = 0; i < trials.size(); ++i)
+      scores << (trials[i].state.p - ref.p).head<2>().norm() << (i % 3 == 2 ? '\n' : ',');
+    if (!scores.flush()) throw std::runtime_error("cannot write imu-study.csv");
+  }
 }
 
 }  // namespace
@@ -157,6 +203,7 @@ int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     double noise_scale = 1.0;
     fs::path vo_file;
+    std::optional<ImuOffset> study;
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
       const bool has = i + 1 < argc;
@@ -166,16 +213,29 @@ int main(int argc, char** argv) {
       else if (arg == "--filter" && has) filter = argv[++i];
       else if (arg == "--imu-noise-scale" && has) noise_scale = std::stod(argv[++i]);
       else if (arg == "--vo" && has) vo_file = argv[++i];
+      else if (arg == "--imu-study" && has) {
+        std::istringstream values(argv[++i]);
+        auto& offset = study.emplace();
+        for (auto* body : {&offset.gyro, &offset.accel}) {
+          for (int j = 0; j < 3; ++j)
+            if (!(values >> (*body)[j]) || !std::isfinite((*body)[j]))
+              throw std::runtime_error("--imu-study needs six finite gyro and accel offsets");
+        }
+        if (!(values >> std::ws).eof()) throw std::runtime_error("extra --imu-study parameters");
+      }
       else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
-      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial|coast] [--filter eskf|ieskf|ukf|iekf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial|coast] "
+                                    "[--filter eskf|ieskf|ukf|iekf] [--seed N] [--imu-noise-scale K] "
+                                    "[--imu-study \"gx gy gz ax ay az\"] [--vo FILE] [--out DIR]");
     }
     if (!(noise_scale > 0.0)) throw std::runtime_error("--imu-noise-scale must be positive");
     if (mode == "coast") {
       if (!vo_file.empty() || filter != "eskf" || noise_scale != 1.0)
         throw std::runtime_error("coast requires the default ESKF without aiding");
-      coast(readCsv(dir / "imu.csv", 6), readCsv(dir / "groundtruth.csv", 10), out_dir, seed);
+      coast(readCsv(dir / "imu.csv", 6), readCsv(dir / "groundtruth.csv", 10), out_dir, seed, study);
       return 0;
     }
+    if (study) throw std::runtime_error("--imu-study requires --mode coast");
     if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);
     const bool log = fs::exists(dir / "reference.csv");  // a real autopilot log, not EuRoC
     const Mat3 flip = log ? Mat3::Identity() : kWorldFlip;

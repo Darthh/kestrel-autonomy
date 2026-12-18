@@ -159,6 +159,43 @@ function tunnel(report) {
   };
 }
 
+function profileStudy(report) {
+  const flights = report.rows.filter((row) => row.profile_rms);
+  if (!report.study || !flights.length) return () => {};
+  const picker = $("holdout"), {profiles, trials} = report.study;
+  for (const flight of flights) picker.add(new Option(flight.title, flight.id));
+  function show(row) {
+    if (!row.profile_rms) return;
+    picker.value = row.id;
+    const recorded = row.endpoint_rms[0];
+    const values = [recorded, ...row.profile_rms];
+    const maximum = Math.max(...values, .01);
+    $("studyMethod").textContent = "Five-second horizontal RMS across " + row.windows +
+      " windows. Each simulated profile uses " + trials + " paired seeds per window on the same reference motion.";
+    $("profiles").replaceChildren(...["Recorded IMU", ...profiles].map((name, i) => {
+      const line = document.createElement("div");
+      const label = document.createElement("span");
+      const track = document.createElement("span");
+      const bar = document.createElement("span");
+      const score = document.createElement("strong");
+      label.textContent = name;
+      bar.className = ["real", "ref", "sim", "base"][i];
+      bar.style.width = (100 * values[i] / maximum) + "%";
+      track.append(bar);
+      score.textContent = metres(values[i]);
+      line.append(label, track, score);
+      return line;
+    }));
+    const gap = row.profile_rms.map((v) => Math.abs(v - recorded));
+    $("profileGap").textContent = "The default model differs from recorded drift by " + metres(gap[0]) +
+      ". With the EuRoC bias, the gap is " + metres(gap[2]) + ".";
+  }
+  picker.onchange = () => show(flights[picker.selectedIndex]);
+  show(flights[0]);
+  $("study").hidden = false;
+  return show;
+}
+
 async function load() {
   const response = await fetch("recordings.json");
   if (!response.ok) throw Error("Benchmark request failed");
@@ -175,6 +212,7 @@ async function load() {
     $("summary").append(group);
   }
   const showReplay = tunnel(report);
+  const showProfiles = profileStudy(report);
   for (const row of [...scored, ...rows.filter((r) => !r.windows)]) {
     const tr = $("flightsBody").insertRow();
     const label = tr.insertCell();
@@ -191,6 +229,7 @@ async function load() {
     tr.onclick = () => {
       select(report, row);
       showReplay(row);
+      showProfiles(row);
     };
   }
   select(report, rows[0]);

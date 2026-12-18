@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/imu_model.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/sensor_models.hpp"
 #include "kestrel/simulation.hpp"
@@ -53,6 +54,55 @@ TruthState level(const Vec3& p, const Vec3& v) {
 }
 
 }  // namespace
+
+TEST(RotorS, ScenarioOptInAppliesDefaultsBeforeExplicitOverrides) {
+  const auto normal = Scenario::fromConfig(Config::parse("imu_profile = default")).sensors;
+  EXPECT_FALSE(normal.rotors_imu);
+  EXPECT_EQ(normal.gyro_noise, SensorSpec{}.gyro_noise);
+  const auto spec = Scenario::fromConfig(Config::parse("imu_profile = rotors\naccel_bias0 = 0.07")).sensors;
+  EXPECT_TRUE(spec.rotors_imu);
+  EXPECT_DOUBLE_EQ(spec.accel_bias0, 0.07);
+  EXPECT_DOUBLE_EQ(spec.accel_noise, 0.004 * std::sqrt(200.0));
+  EXPECT_NEAR(spec.gyro_noise, 0.00479941, 1e-7);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("imu_profile = unknown")), std::runtime_error);
+}
+
+TEST(RotorS, WhiteNoiseScalesWithTheActualInterval) {
+  SensorSpec spec;
+  useRotorS(spec);
+  spec.accel_bias_rw = spec.gyro_bias_rw = 0;
+  Rng a(42), b(42);
+  Vec3 ba = Vec3::Zero(), bg = Vec3::Zero();
+  const auto slow = sampleRotorS(spec, {}, ba, bg, 0.02, a);
+  const auto fast = sampleRotorS(spec, {}, ba, bg, 0.005, b);
+  EXPECT_TRUE(fast.accel.isApprox(2 * slow.accel));
+  EXPECT_TRUE(fast.gyro.isApprox(2 * slow.gyro));
+  EXPECT_THROW(sampleRotorS(spec, {}, ba, bg, 0, b), std::invalid_argument);
+}
+
+TEST(RotorS, OnlyTheDriftingBiasDecaysAndTheInnovationHasExactVariance) {
+  Rng a(23), b(23);
+  const Vec3 offset(0.2, -0.15, 0.1), delta(0.05, 0.01, -0.03);
+  const auto next = correlatedBias(offset + delta, offset, 300, 0.006, 150, a);
+  const Vec3 expected = offset + std::exp(-0.5) * delta +
+      0.006 * std::sqrt(150 * (1 - std::exp(-1.0))) * b.normal3(1.0);
+  EXPECT_TRUE(next.isApprox(expected));
+}
+
+TEST(RotorS, StationaryVehicleUsesProfileAndPreservesTurnOnBias) {
+  SensorSpec spec;
+  useRotorS(spec);
+  spec.accel_noise = spec.gyro_noise = spec.accel_bias_rw = spec.gyro_bias_rw = 0.0;
+  const Terrain flat;
+  Rng rng(11);
+  Vehicle v(spec, {}, flat, rng);
+  const auto initial = v.truth();
+  for (int i = 0; i < 20; ++i) {
+    const auto imu = v.step(Vec3::Zero(), 0.005);
+    EXPECT_TRUE(imu.accel.isApprox(initial.ba - gravityNed()));
+    EXPECT_TRUE(imu.gyro.isApprox(initial.bg));
+  }
+}
 
 TEST(Raycast, FlatGroundGivesTheSlantRange) {
   const Terrain flat;

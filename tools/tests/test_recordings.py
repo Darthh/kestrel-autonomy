@@ -115,6 +115,50 @@ def test_recorded_prediction_has_no_reference_or_seed_aiding(tmp_path):
     assert not np.array_equal(c[:, 4:6], b[:, 4:6])
 
 
+def test_calibration_weights_flights_equally_and_only_reads_verified_development_data(tmp_path, monkeypatch):
+    pins = {}
+    for i, name in enumerate(validation.RECORDINGS):
+        # The last flight is longer than all the others put together.
+        folder = tmp_path / name
+        folder.mkdir()
+        gt = np.zeros((20 if i == 3 else 2, 17))
+        gt[:, 11:] = i + np.arange(6)
+        path = folder / "groundtruth.csv"
+        np.savetxt(path, gt, delimiter=",")
+        pins[name] = {"groundtruth.csv": recorded_imu.digest(path)}
+    monkeypatch.setattr(recordings, "development_pins", lambda: pins)
+    assert recordings.calibration(tmp_path) == pytest.approx(1.5 + np.arange(6))
+    path.write_text("changed")
+    with pytest.raises(ValueError, match="digest"):
+        recordings.calibration(tmp_path)
+    monkeypatch.setitem(recordings.HOLDOUT, validation.RECORDINGS[0], {})
+    with pytest.raises(ValueError, match="disjoint"):
+        recordings.calibration(tmp_path)
+
+
+def test_paired_profiles_are_repeatable_and_cannot_change_recorded_predictions(tmp_path):
+    try:
+        binary = runner.find_sim("kestrel_replay")
+    except FileNotFoundError:
+        pytest.skip("build kestrel_replay to exercise C++")
+    _, imu, ref = next(recordings.windows(*still()))
+    baseline = recordings.replay(binary, tmp_path, imu, ref, 2)
+
+    def study(offset):
+        track = recordings.replay(binary, tmp_path, imu, ref, 2, offset)
+        assert np.array_equal(track, baseline)
+        return np.loadtxt(tmp_path / "imu-study.csv", skiprows=1, delimiter=",")
+
+    a = study(np.zeros(6))
+    b = study([0, 0, 0, 1, 0, 0])
+    assert a.shape == (recordings.TRIALS, 3)
+    assert np.array_equal(a, study(np.zeros(6)))
+    assert np.array_equal(a[:, :2], b[:, :2])
+    assert a[0, 0] == pytest.approx(np.linalg.norm(baseline[-1, 4:6]), abs=1e-8)
+    assert np.all(np.std(a, axis=0) > 0)
+    assert np.mean(b[:, 2]) == pytest.approx(12.5, abs=.5)
+
+
 def test_disjoint_clocks_are_rejected_in_legacy_mode(tmp_path):
     import subprocess
 
@@ -138,11 +182,20 @@ def test_published_report_is_complete_and_recomputable():
     rows = {row["id"]: row for row in report["rows"]}
     assert rows.keys() == {*recordings.HOLDOUT, *validation.RECORDINGS, "runehamar", "fyllingsdalen", "bull-rock"}
     assert set(recordings.HOLDOUT).isdisjoint(validation.RECORDINGS)
+    assert report["study"]["training"] == list(validation.RECORDINGS)
+    assert report["study"]["trials"] == recordings.TRIALS
+    assert len(report["study"]["profiles"]) == 3
     assert rows["bull-rock"]["status"] == "Unscored" and "endpoint" not in rows["bull-rock"]
     for name, row in rows.items():
         assert len(row["sha256"]) == 2
         if name in recordings.HOLDOUT:
             assert row["split"] == "Holdout" and row["sha256"] == recordings.HOLDOUT[name]
+            study = np.array(row["profile_window_rms"])
+            assert study.shape == (row["windows"], 3)
+            assert np.isfinite(study).all() and (study >= 0).all()
+            assert recordings.rms(study, axis=0) == pytest.approx(row["profile_rms"], abs=1e-5)
+        else:
+            assert "profile_rms" not in row
         if name not in ("runehamar", "fyllingsdalen"):
             assert "traces" not in row
         if name == "bull-rock":

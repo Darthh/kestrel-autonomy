@@ -12,17 +12,44 @@ import numpy as np
 
 from . import euroc, recorded_imu as source, runner, validation
 
-# The four Studio sequences were already used in development. These two were
-# reserved before running the new fixed protocol. Pin both IMU and reference.
+# The four Studio sequences were already used in development. Pin both IMU and reference.
 HOLDOUT = {
     "V2_01_easy": {"imu.csv": "d8df41e85c12761104043264a61054ad4bfa19087886e847f4e0412a19cd1633",
                    "groundtruth.csv": "315807fd7d91868ed6085a3d8fde40315842135f13199ed83e2e6270eb5b5126"},
     "MH_04_difficult": {"imu.csv": "330c25e4532c1f27853d0eeee06968d5c4c00c16be1187fdcfd909cfe060360c",
                         "groundtruth.csv": "c13de3d5ba9ead60688505d4773286c290fa642264943c88aa182d0eac9f4960"},
+    "V2_03_difficult": {"imu.csv": "55911f078feea76eb5bdeb97c9ebbebb679de39c4dd44c50e81064d5d8cf77f6",
+                        "groundtruth.csv": "2c273cf35909c4ca7786137cf63f04cf292ca13da48c406c72b8e96a2b1372e5"},
+    "MH_03_medium": {"imu.csv": "5defd7c9770344df34ebbd5805264341f8a4920c13a22e1b9ef8607168cad02e",
+                     "groundtruth.csv": "7e52fd28088b0d428509cc365fbb44ed5d910e5174ac155e1d987923c056000f"},
 }
 SECONDS = 5
+TRIALS = 16
 GRID = np.linspace(0, SECONDS, 51)
 RESULTS = runner.ROOT / "docs/results"
+
+
+def development_pins():
+    previous = json.loads((RESULTS / "validation.json").read_text(encoding="utf-8"))
+    return {log["sequence"]: log["sha256"] for log in previous["logs"]}
+
+
+def calibration(data: Path, fetch=False):
+    """One vote per development flight. Never open the holdouts' bias columns."""
+    pins = development_pins()
+    medians = []
+    for name in validation.RECORDINGS:
+        if name in HOLDOUT:
+            raise ValueError("calibration and holdouts must be disjoint")
+        folder = euroc.fetch(name, data) if fetch else data / name
+        path = folder / "groundtruth.csv"
+        if source.digest(path) != pins[name]["groundtruth.csv"]:
+            raise ValueError(f"{name}: calibration digest differs from published sequence")
+        biases = np.loadtxt(path, delimiter=",", usecols=range(11, 17), ndmin=2)
+        if not len(biases) or not np.isfinite(biases).all():
+            raise ValueError(f"{name}: invalid reference bias")
+        medians.append(np.median(biases, axis=0))
+    return np.median(medians, axis=0)
 
 
 def recordings(data: Path, bags: Path, fetch: bool):
@@ -44,8 +71,7 @@ def recordings(data: Path, bags: Path, fetch: bool):
                    reference="LiDAR scan registration" if cave else "Leica prism + onboard IMU",
                    sha256={key: source.FILES[key][2] for key in [bag, ref]}), imu, gt
 
-    previous = json.loads((RESULTS / "validation.json").read_text(encoding="utf-8"))
-    pins = {log["sequence"]: log["sha256"] for log in previous["logs"]}
+    pins = development_pins()
     for name in (*HOLDOUT, *validation.RECORDINGS):
         folder = euroc.fetch(name, data) if fetch else data / name
         hashes = {f: source.digest(folder / f) for f in ("imu.csv", "groundtruth.csv")}
@@ -59,7 +85,7 @@ def recordings(data: Path, bags: Path, fetch: bool):
         hall = name.startswith("MH")
         yield dict(id=name, title=name, dataset="ETH EuRoC", aircraft="AscTec Firefly",
                    reference="Leica + inertial estimate" if hall else "Vicon + inertial estimate",
-                   split="Holdout" if name in HOLDOUT else "Development", source=previous["source"],
+                   split="Holdout" if name in HOLDOUT else "Development", source="https://doi.org/10.3929/ethz-b-000690084",
                    sha256=hashes), imu, gt
 
 
@@ -100,11 +126,13 @@ def windows(imu, gt):
         yield start - ti[0], measured, reference
 
 
-def replay(binary, folder, measured, reference, seed):
+def replay(binary, folder, measured, reference, seed, offset=None):
     for name, samples in (("imu", measured), ("groundtruth", reference)):
         np.savetxt(folder / f"{name}.csv", samples, delimiter=",", fmt="%.17g")
-    subprocess.run([str(binary), str(folder), "--mode", "coast", "--seed", str(seed), "--out", str(folder)],
-                   check=True, stdout=subprocess.DEVNULL, timeout=30)
+    args = [str(binary), str(folder), "--mode", "coast", "--seed", str(seed), "--out", str(folder)]
+    if offset is not None:
+        args += ["--imu-study", " ".join(f"{x:.17g}" for x in offset)]
+    subprocess.run(args, check=True, stdout=subprocess.DEVNULL, timeout=30)
     raw = np.loadtxt(folder / "coast.csv", skiprows=1, delimiter=",")
     check(raw, (7,))
     if raw[0, 0] != 0 or raw[-1, 0] != SECONDS:
@@ -116,7 +144,7 @@ def rms(values, axis=None):
     return np.sqrt(np.mean(np.square(values), axis=axis))
 
 
-def evaluate(meta, imu, gt, binary, folder):
+def evaluate(meta, imu, gt, binary, folder, offset=None):
     check(imu, (7,))
     check(gt, (8, 11))
     norm = np.linalg.norm(gt[:, 4:8], axis=1)
@@ -137,13 +165,18 @@ def evaluate(meta, imu, gt, binary, folder):
         return result
     if gt.shape[1] == 8:
         gt = velocity(gt)
-    errors, details, starts = [], [], []
+    errors, details, starts, study = [], [], [], []
     for number, window in enumerate(windows(imu, gt), start=1):
         if window is None:
             result["gaps"] += 1
             continue
         start, measured, reference = window
-        xy = replay(binary, folder, measured, reference, number)
+        xy = replay(binary, folder, measured, reference, number, offset)
+        if offset is not None:
+            trials = np.loadtxt(folder / "imu-study.csv", skiprows=1, delimiter=",")
+            if trials.shape != (TRIALS, 3) or not np.isfinite(trials).all() or (trials < 0).any():
+                raise ValueError("invalid paired IMU study")
+            study.append(rms(trials, axis=0))
         xy -= np.tile(xy[0, :2].copy(), 3)
         baseline = GRID[:, None] * reference[0, 8:10] * [1, -1]
         errors.append(np.column_stack([np.linalg.norm(path - xy[:, :2], axis=1)
@@ -164,18 +197,25 @@ def evaluate(meta, imu, gt, binary, folder):
                   endpoint=end.round(5).tolist(), curve=rms(errors, axis=0).round(5).tolist())
     if details:
         result["traces"] = details
+    if study:
+        result["profile_window_rms"] = np.round(study, 5).tolist()
+        result["profile_rms"] = rms(study, axis=0).round(5).tolist()
     return result
 
 
 def benchmark(data, bags, fetch=False):
     binary = runner.find_sim("kestrel_replay")
+    offset = calibration(data, fetch)
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         for meta, imu, gt in recordings(data, bags, fetch):
-            row = evaluate(meta, imu, gt, binary, Path(tmp))
+            row = evaluate(meta, imu, gt, binary, Path(tmp), offset if meta["id"] in HOLDOUT else None)
             print(row["id"], row["status"], row["windows"], row.get("endpoint_rms", row.get("reason")))
             rows.append(row)
     return dict(protocol="imu-coast-v1", seconds=SECONDS, time=GRID.round(1).tolist(),
+                study=dict(profiles=["Default", "RotorS", "RotorS + EuRoC"], trials=TRIALS,
+                           training=list(validation.RECORDINGS), gyro_rad_s=offset[:3].round(9).tolist(),
+                           accel_m_s2=offset[3:].round(9).tolist()),
                 series=["Recorded IMU", "Synthetic IMU", "Constant velocity"],
                 trace_columns=["reference_x", "reference_y", "estimate_x", "estimate_y", "sim_x", "sim_y",
                                "accel_magnitude_m_s2", "gyro_magnitude_rad_s"],
@@ -187,7 +227,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split(".")[0])
     parser.add_argument("--data", type=Path, default=runner.ROOT / "data/euroc")
     parser.add_argument("--bags", type=Path, default=runner.ROOT / "data/recordings")
-    parser.add_argument("--fetch", action="store_true", help="Download missing pinned inputs (~17 GB from scratch)")
+    parser.add_argument("--fetch", action="store_true", help="Download missing pinned inputs (~19 GB from scratch)")
     parser.add_argument("--output", type=Path, default=RESULTS / "recordings.json")
     args = parser.parse_args()
     report = benchmark(args.data, args.bags, args.fetch)

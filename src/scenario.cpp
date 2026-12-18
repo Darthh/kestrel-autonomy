@@ -1,6 +1,7 @@
 #include "kestrel/scenario.hpp"
 
 #include "kestrel/autonomy_api.hpp"
+#include "kestrel/imu_model.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -171,7 +172,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   std::set<std::string> known = {
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
-      "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
+      "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
@@ -221,6 +222,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.link_timeout = c.number("link_timeout", s.link_timeout);
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
 
+  const auto imu_profile = c.text("imu_profile", "default");
+  require(imu_profile == "default" || imu_profile == "rotors", "imu_profile must be default or rotors");
+  if (imu_profile == "rotors") useRotorS(s.sensors);
   for (const auto& [key, field] : kSensorKeys) s.sensors.*field = c.number(key, s.sensors.*field);
   s.wind.speed = c.number("wind_speed", s.wind.speed);
   s.wind.from_deg = c.number("wind_from", s.wind.from_deg);

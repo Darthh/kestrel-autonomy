@@ -54,7 +54,14 @@ dd { margin: 4px 0 0; font: 500 14px var(--mono) }
 #scores dd { font-size: 21px }
 #note { margin-top: 16px; color: var(--ink) }
 #source { display: inline-block; margin-top: 18px }
-#tunnel,.method { margin-top: 16px }
+#tunnel,#study,.method { margin-top: 16px }
+#study p { max-width: 96ch }
+#profiles { margin: 24px 0 }
+#profiles div { display: grid; grid-template-columns: 132px 1fr 86px; align-items: center; gap: 12px; margin: 14px 0; font-size: 14px }
+#profiles div > span:nth-child(2) { background: var(--edge) }
+#profiles span span { display: block; height: 9px; background: currentColor }
+#profiles strong { text-align: right; font: 500 15px var(--mono) }
+#profileGap { color: var(--ink); margin-bottom: 8px }
 .controls { gap: 8px }
 .scrub { margin-top: 20px }
 .scrub button { min-width: 70px }
@@ -85,6 +92,8 @@ output { white-space: nowrap; font: 14px var(--mono) }
   .legend { font-size: 13px }
   .plots { gap: 6px }
   #scores dd { font-size: 16px }
+  #profiles div { grid-template-columns: 105px 1fr 66px; gap: 6px; font-size: 12px }
+  #profiles strong { font-size: 13px }
   dl { gap: 12px }
   #sensors div,#readings div { flex: 1 0 42% }
   #scores div:last-child { flex-basis: 100% }

@@ -24,7 +24,7 @@
         <small>Recorded flights / Offline replay</small>
         <h1>Real-world validation</h1>
         <p>How far does Kestrel drift in five seconds on a drone’s recorded inertial sensors?
-           Each test starts from a known state. Kestrel never controlled these aircraft.</p>
+           These offline tests use flights recorded by ETH Zurich, NTNU and CTU. Each window starts from a known state.</p>
       </div>
       <a class="download" href="recordings.json" download>Download results ↓</a>
     </div>
@@ -85,6 +85,20 @@
         </div>
         <dl id="readings"></dl>
       </section>
+      <section id="study" hidden aria-labelledby="studyTitle">
+        <div class="row">
+          <div>
+            <small>EuRoC / IMU simulation</small>
+            <h2 id="studyTitle">How closely does simulation match recorded drift?</h2>
+          </div>
+          <select id="holdout" aria-label="Compare sensor profiles on a holdout flight"></select>
+        </div>
+        <p id="studyMethod"></p>
+        <div id="profiles" aria-live="polite"></div>
+        <p id="profileGap"></p>
+        <p>“RotorS + EuRoC” uses a fixed starting bias estimated from four separate development flights.
+           A closer match means the simulator better represents drift on this instrument. The recorded estimate stays unchanged.</p>
+      </section>
       <section class="method">
         <h2>How to read these results</h2>
         <p>The estimator starts each five-second window with the reference position, velocity and attitude, and zero sensor biases.
@@ -93,7 +107,7 @@
         <p>Each recording’s score is the root mean square (RMS) of its horizontal endpoint errors. Lower is better.
           The synthetic IMU uses the same reference motion with Kestrel’s default noise model and one seed per window.
           The constant-velocity estimate keeps the initial velocity. Windows within one recording share conditions.</p>
-        <p>Development recordings appeared in earlier Kestrel evaluations. The two EuRoC holdouts were reserved for this protocol.
+        <p>Development recordings appeared in earlier Kestrel evaluations. The EuRoC holdouts are excluded from calibration.
           External recordings come from other institutions. All estimates are offline replays.</p>
         <div class="links">
           <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/RECORDINGS.md">Methods and reproduction ↗</a>

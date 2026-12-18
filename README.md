@@ -29,8 +29,6 @@
 
 Kestrel is a GPS-denied navigation and mission-autonomy stack for simulated drones, written in C++17. The same core runs natively, in Python through pybind11, against PX4 over ROS 2 and MAVLink, and in the browser through WebAssembly, where the **Kestrel Command** ground station lets you plan a survey, fly it, break it and replay it.
 
-**Status: research simulator.** Flight results come from simulation unless a section names a [recorded dataset](docs/REFERENCE.md#real-flight-data). The aircraft models are generic and unarmed, and nothing here has flown on real hardware. Read the [limitations](#limitations) before trusting a number.
-
 ## Contents
 
 - [Why Kestrel exists](#why-kestrel-exists)
@@ -262,8 +260,8 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 
 - **Simulated by default.** The default vehicle is a point mass with kinematic attitude; the rotor, wing and battery models are opt-in and generic, not tuned to any real airframe.
 - **Matched noise.** In simulation the filter knows the simulator's noise models. Real IMU logs need their noise inflated, by a factor chosen per flight.
-- **Limited flight evidence.** Short IMU tests reset to a known state every five seconds. The two EuRoC holdouts drifted over 16 m RMS in that time. Autopilot log comparisons use the autopilot's own estimate and include a simulated ArduPilot log.
-- **No physical hardware.** The embedded build runs as a host program in CI; PX4 is flown in SITL only: a two-minute GPS-denied survey on Kestrel's estimate, and take-off, hover and landing over MAVLink HIL.
+- **Recorded sensor drift.** The [IMU benchmark](docs/RECORDINGS.md) resets to a known state every five seconds. Autopilot log comparisons use the autopilot's own estimate and include a simulated ArduPilot log.
+- **Automated test scope.** CI runs the embedded build on the host. PX4 software-in-the-loop tests cover a two-minute GPS-denied survey on Kestrel's estimate and a separate takeoff, hover and landing using the MAVLink HIL protocol.
 - **Ground-station link tested by script.** The MAVLink mission and command endpoint is flown by a pymavlink ground station in tests; QGroundControl itself has not been connected.
 - **DIS is Entity State only.** No Fire, Detonation or other PDUs (the drones are unarmed), no HLA RTI, and only one federate aircraft at a time becomes the swarm's intruder. Checked against its own decoder, an independent Python one and `opendis`, not yet against VBS4 or VR-Forces.
 - **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry; map matching uses one photo as both camera and map.

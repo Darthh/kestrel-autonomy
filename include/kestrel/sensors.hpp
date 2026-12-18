@@ -48,6 +48,7 @@ struct SensorSpec {
   double target_range = 30.0;    // m, farthest the marker is seen
   double target_noise = 0.3;     // degrees per axis, bearing noise
   double target_detect = 0.9;    // share of frames the marker is found in
+  bool rotors_imu = false;       // imu_profile = rotors, see imu_model.hpp
 };
 
 }  // namespace kestrel

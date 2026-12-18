@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "kestrel/aero.hpp"
+#include "kestrel/imu_model.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/rotor.hpp"
@@ -203,6 +204,7 @@ class Vehicle {
   const Terrain& terrain_;
   Rng* rng_;  // a pointer, so a copied vehicle (a sim checkpoint) can draw from its own copy
   TruthState x_;
+  ImuOffset turn_on_;
   Vec3 mean_wind_ = Vec3::Zero();
   Vec2 gust_ = Vec2::Zero();
   double yaw_ = 0.0;

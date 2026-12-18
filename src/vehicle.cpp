@@ -105,8 +105,9 @@ Vec3 Vehicle::magField(double disturbance) {
 Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
     : spec_(spec), wind_(wind), terrain_(terrain), rng_(&rng) {
   x_.p = Vec3(start.x(), start.y(), -terrain_.height(start.x(), start.y()));
-  x_.ba = rng_->normal3(spec_.accel_bias0);
-  x_.bg = rng_->normal3(spec_.gyro_bias0);
+  turn_on_ = turnOn(spec_, *rng_);
+  x_.ba = turn_on_.accel;
+  x_.bg = turn_on_.gyro;
   x_.bvo = rng_->normal3(spec_.vo_bias_sigma);
   x_.vo_scale = 1.0 + rng_->normal(spec_.vo_scale_sigma);
   setMeanWind(wind_.speed, wind_.from_deg);
@@ -330,13 +331,19 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   // Measure the acceleration that actually happened, so touchdown shows up as a shock.
   const Vec3 a_eff = (x_.v - v0) / dt;
   ImuSample imu;
-  imu.accel = R0.transpose() * (a_eff - gravityNed()) + x_.ba + rng_->normal3(spec_.accel_noise);
-  imu.gyro = logRot(R0.transpose() * R1) / dt + x_.bg + rng_->normal3(spec_.gyro_noise);
-
-  const double sqrt_dt = std::sqrt(dt);
+  imu.accel = R0.transpose() * (a_eff - gravityNed());
+  imu.gyro = logRot(R0.transpose() * R1) / dt;
+  if (spec_.rotors_imu) {
+    const auto error = sampleRotorS(spec_, turn_on_, x_.ba, x_.bg, dt, *rng_);
+    imu.accel += error.accel;
+    imu.gyro += error.gyro;
+  } else {
+    imu.accel = imu.accel + x_.ba + rng_->normal3(spec_.accel_noise);
+    imu.gyro = imu.gyro + x_.bg + rng_->normal3(spec_.gyro_noise);
+    x_.ba += rng_->normal3(spec_.accel_bias_rw * std::sqrt(dt));
+    x_.bg += rng_->normal3(spec_.gyro_bias_rw * std::sqrt(dt));
+  }
   const double phi = std::exp(-dt / spec_.vo_bias_tau);
-  x_.ba += rng_->normal3(spec_.accel_bias_rw * sqrt_dt);
-  x_.bg += rng_->normal3(spec_.gyro_bias_rw * sqrt_dt);
   x_.bvo = phi * x_.bvo + rng_->normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
 
   // Power draw. Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
