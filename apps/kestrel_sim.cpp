@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "kestrel/batch.hpp"
@@ -27,6 +28,7 @@
 #include "kestrel/json.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/simulation.hpp"
+#include "scenario_cli.hpp"
 
 namespace fs = std::filesystem;
 using namespace kestrel;
@@ -84,10 +86,14 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   const RunResult result = runScenario(scenario, seed, &telemetry, write_log ? &klog : nullptr,
                                        environment.is_open() ? &environment : nullptr);
 
+  closeOutput(telemetry, out_dir / "telemetry.csv");
+  if (write_log) closeOutput(klog, out_dir / "telemetry.klog");
+  if (environment.is_open()) closeOutput(environment, out_dir / "environment.csv");
   std::ofstream events = openOut(out_dir / "events.csv");
   events << "t,kind,detail\n";
   for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
 
+  closeOutput(events, out_dir / "events.csv");
   std::ofstream summary = openOut(out_dir / "summary.json");
   summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
           << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
@@ -138,6 +144,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
           << ", \"schema\": 1, \"fingerprint\": " << (inputs.profile.empty() ? "null" : jsonString(inputs.profile))
           << "},\n  \"config_fingerprint\": " << jsonString(inputs.config) << ",\n  \"launch_density\": " << atmosphere(scenario.wind.weather, 0).density;
   summary << "\n}\n";
+  closeOutput(summary, out_dir / "summary.json");
   return result;
 }
 
@@ -151,15 +158,20 @@ std::string line(const Scenario& scenario, std::uint64_t seed, const RunResult& 
 // "1-20" or "1,4,9" (or a mix) -> the seeds in order.
 std::vector<std::uint64_t> parseSeeds(const std::string& spec) {
   std::vector<std::uint64_t> seeds;
+  std::unordered_set<std::uint64_t> seen;
+  if (spec.empty() || spec.back() == ',') throw std::runtime_error("--seeds needs a nonempty list");
   std::istringstream in(spec);
   for (std::string item; std::getline(in, item, ',');) {
     const auto dash = item.find('-');
-    const std::uint64_t a = std::stoull(item.substr(0, dash));
-    const std::uint64_t b = dash == std::string::npos ? a : std::stoull(item.substr(dash + 1));
+    const std::uint64_t a = parseSeed(item.substr(0, dash));
+    const std::uint64_t b = dash == std::string::npos ? a : parseSeed(item.substr(dash + 1));
     if (b < a || b - a > 1000000) throw std::runtime_error("bad seed range '" + item + "'");
-    for (std::uint64_t k = a; k <= b; ++k) seeds.push_back(k);
+    for (std::uint64_t k = a;; ++k) {
+      if (!seen.insert(k).second) throw std::runtime_error("duplicate seed " + std::to_string(k));
+      seeds.push_back(k);
+      if (k == b) break;  // stop before incrementing UINT64_MAX
+    }
   }
-  if (seeds.empty()) throw std::runtime_error("--seeds needs at least one seed");
   return seeds;
 }
 
@@ -183,12 +195,18 @@ int main(int argc, char** argv) {
         std::cout << kUsage;
         return 0;
       } else if (arg == "--seed" && has_value) {
-        seed = std::stoull(argv[++i]);
+        if (seed_given || !seeds.empty()) throw std::runtime_error("choose --seed or --seeds once");
+        seed = parseSeed(argv[++i]);
         seed_given = true;
       } else if (arg == "--seeds" && has_value) {
+        if (seed_given || !seeds.empty()) throw std::runtime_error("choose --seed or --seeds once");
         seeds = parseSeeds(argv[++i]);
       } else if (arg == "--threads" && has_value) {
-        threads = static_cast<unsigned>(std::stoul(argv[++i]));
+        const std::string value = argv[++i];
+        const auto end = value.data() + value.size();
+        const auto result = std::from_chars(value.data(), end, threads);
+        if (result.ec != std::errc{} || result.ptr != end || threads == 0)
+          throw std::runtime_error("--threads needs a positive integer");
       } else if (arg == "--log") {
         write_log = true;
       } else if (arg == "--out" && has_value) {
@@ -215,7 +233,7 @@ int main(int argc, char** argv) {
     for (const auto& o : overrides) config.set(o);
     if (!seed_given) {
       const double s = config.number("seed", 1.0);
-      if (!(s >= 0.0 && s < 9.0e15)) throw std::runtime_error("seed must be a non-negative integer");
+      if (!(s >= 0.0 && s < 9.0e15 && std::trunc(s) == s)) throw std::runtime_error("seed must be a non-negative integer");
       seed = static_cast<std::uint64_t>(s);
     }
     inputs.config = fingerprint(config);

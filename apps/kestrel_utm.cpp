@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-#include "kestrel/config.hpp"
+#include "scenario_cli.hpp"
 #include "kestrel/json.hpp"
 #include "kestrel/mission.hpp"
 #include "kestrel/nav.hpp"
@@ -101,28 +101,7 @@ bool airborne(const Flight& f) {
 int main(int argc, char** argv) {
   bool validating = true;
   try {
-    std::string scenario_path;
-    fs::path out_dir = ".";
-    std::uint64_t seed = 1;
-    std::vector<std::string> overrides;
-    for (int i = 1; i < argc; ++i) {
-      const std::string arg = argv[i];
-      const bool has_value = i + 1 < argc;
-      if (arg == "--seed" && has_value) {
-        seed = std::stoull(argv[++i]);
-      } else if (arg == "--out" && has_value) {
-        out_dir = argv[++i];
-      } else if (arg == "--set" && has_value) {
-        overrides.emplace_back(argv[++i]);
-      } else if (!arg.empty() && arg[0] != '-' && scenario_path.empty()) {
-        scenario_path = arg;
-      } else {
-        throw std::runtime_error("usage: kestrel_utm <scenario.cfg> [--seed N] [--out DIR] [--set key=value]...");
-      }
-    }
-    if (scenario_path.empty()) throw std::runtime_error("missing scenario file");
-    Config config = Config::load(scenario_path);
-    for (const auto& o : overrides) config.set(o);
+    const auto [scenario_path, out_dir, seed, config] = scenarioArgs(argc, argv);
     const Scenario base = Scenario::fromConfig(config);
     if (base.utm_flights.empty()) throw std::runtime_error("kestrel_utm needs utm_flights");
     if (base.agents != 1) throw std::runtime_error("kestrel_utm flies single-drone operations: leave agents at 1");
@@ -259,6 +238,8 @@ int main(int argc, char** argv) {
          << ", \"remote_id_messages\": " << f.messages << "}";
     }
     js << "\n  ]\n}\n";
+    closeOutput(rid, out_dir / "remote_id.csv");
+    closeOutput(js, out_dir / "utm.json");
     int approved = 0;
     for (const auto& f : flights) approved += f.slot.approved ? 1 : 0;
     std::cout << base.name << " seed=" << seed << " flights=" << approved << "/" << flights.size()

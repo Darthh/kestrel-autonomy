@@ -998,7 +998,7 @@ ctest --test-dir build --output-on-failure
 python -m pytest
 ```
 
-On Windows with Visual Studio, add `--config Release` to the build command and `-C Release` to `ctest`. The simulator ends up at `build/kestrel_sim.exe` either way, which is where the Python harness looks. Set `KESTREL_SIM` to use a binary somewhere else.
+On Windows with Visual Studio, add `--config Release` to the build command and `-C Release` to `ctest`. The simulator ends up at `build/kestrel_sim.exe` either way, which is where the Python harness looks. Set `KESTREL_SIM` to the exact simulator executable to select a different build. The runner looks for its companion binaries in the same directory and reports missing files.
 
 ### Run one scenario
 
@@ -1009,7 +1009,7 @@ On Windows with Visual Studio, add `--config Release` to the build command and `
 
 Each run writes `telemetry.csv` (10 Hz truth, estimate, covariance, sensor flags, active behavior), `events.csv` (every decision and sensor change) and `summary.json`.
 
-For a Monte Carlo batch, `--seeds` takes a range or a list and `--threads` the pool size (default: every core). Each seed goes to its own folder, `runs/sweep/<seed>/`, with the same files a single run writes:
+For a Monte Carlo batch, `--seeds` takes a comma-separated list of unsigned integers or inclusive ranges. Each seed must occur only once. Use `--seed` for a single run. The optional `--threads` sets a positive pool size and defaults to the number of cores. Each seed goes to its own folder, `runs/sweep/<seed>/`, with the same files a single run writes:
 
 ```bash
 ./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 8 --out runs/sweep
@@ -1031,6 +1031,8 @@ Runs share no mutable state (each has its own seeded RNGs, filters and map), so 
 ```bash
 PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
 ```
+
+The command writes the report and exits with status 1 if a single flight, ensemble or swarm fails its scenario checks. CI publishes only after a successful run.
 
 Open `site/monte-carlo.html` directly for the standalone results, or serve `site/` over HTTP for the full station. On Windows PowerShell, set `$env:PYTHONPATH = "tools"` first.
 
