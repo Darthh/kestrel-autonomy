@@ -78,17 +78,22 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   const climb = signed(Math.abs(f.vz) < 0.05 ? 0 : f.vz, 1) + " m/s";
   const left = small ? 48 : Math.max(86, w * 0.085);
   const hdg = String(Math.round(heading) % 360).padStart(3, "0") + "°";
+  // Project a world direction through the same banked camera as the terrain.
+  function project(east, north, up) {
+    const dot = (i) => axes[i] * east + axes[i + 1] * north + axes[i + 2] * up;
+    const depth = dot(6);
+    return depth > 0 ? [(focal * dot(0)) / depth, (-focal * dot(3)) / depth] : null;
+  }
   if (f.mission && !f.outcome) {
     const goal = guidance(f);
     if (!goal.over) {
-      // Project the physical pad through the same camera basis as the terrain,
-      // including any bank and gimbal tilt. Clamp guidance to the visible frame.
-      const relative = [pad.x - f.x, pad.y - f.y, f.terrain.ground(pad.x, pad.y) - f.z];
-      const dot = (i) => axes[i] * relative[0] + axes[i + 1] * relative[1] + axes[i + 2] * relative[2];
-      const z = dot(6);
-      const dx = z > 0 ? (focal * dot(0)) / z : Math.sign(goal.turn || 1) * w;
-      const dy = z > 0 ? (-focal * dot(3)) / z : 0;
-      const k = Math.max(1, Math.abs(dx) / (w * 0.32), Math.abs(dy) / (h * 0.28));
+      const [dx, dy] = project(pad.x - f.x, pad.y - f.y, f.terrain.ground(pad.x, pad.y) - f.z) ?? [
+        Math.sign(goal.turn || 1) * w, 0,
+      ];
+      // Keep the off-screen arrows clear of the X10 camera buttons.
+      let span = w * 0.32;
+      if (f.drone === drones.x10) span = clamp(cx - $("palettes").getBoundingClientRect().right - 18, 20, span);
+      const k = Math.max(1, Math.abs(dx) / span, Math.abs(dy) / (h * 0.28));
       const a = k > 1 ? Math.atan2(dy, dx) - Math.PI / 2 : 0;
       ctx.save();
       ctx.translate(cx + dx / k, cy + dy / k);
@@ -97,7 +102,8 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
       ctx.shadowBlur = 4;
       if (k === 1) {
         const gap = Math.hypot(dx, dy) < 55 * scale ? 56 : 18;
-        if (cy + dy - gap * scale < (h < 475 ? 83 : 130)) {
+        const topClearance = f.drone === drones.avata && h <= 360 && w >= 480 ? 18 : h < 475 ? 83 : 130;
+        if (cy + dy - gap * scale < topClearance) {
           ctx.rotate(Math.PI);
           ctx.translate(0, -22);
         } else {
@@ -119,8 +125,128 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   if (f.drone === drones.reaper) return reaper();
   if (f.drone === drones.mavic) return mavic();
   if (f.drone === drones.kolibri) return kolibri();
+  if (f.drone === drones.avata) return avata();
+  if (f.drone === drones.x10) return x10();
   if (zoom > 1.01 || Math.abs(pan) > 0.01)
     text(cx, cy + (small ? 40 : 64), zoom.toFixed(1) + "x   PAN " + signed(pan / DEG) + "°", 12, "#ffffffd0");
+
+  // Goggles 3. The flight path circle follows velocity independently of camera pan.
+  function avata() {
+    const size = clamp(Math.min(w / 65, h / 30), Math.min(w / 25, 14), 24);
+    const edge = Math.max(14, w * 0.065);
+    const base = h - clamp(h * 0.06, 24, 56);
+    const height = f.z - f.homeZ;
+    function read(x, y, str, factor = 1, color = white) {
+      ctx.font = "italic 700 " + size * factor + "px Barlow,sans-serif";
+      ctx.fillStyle = color;
+      ctx.fillText(str, x, y);
+    }
+    const path = f.v > 0.5 ? project(f.vx, f.vy, f.vz) : [0, 0];
+    if (path) {
+      ctx.strokeStyle = white;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx + path[0], cy + path[1], size * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (f.home > 2) {
+      const east = f.start.x - f.x, north = f.start.y - f.y;
+      const home = project(east, north, -height);
+      if (home && Math.abs(home[0]) < w * 0.45)
+        read(cx + home[0], cy + clamp(home[1], -h * 0.32, h * 0.32), "H");
+      else if (Math.sin(Math.atan2(east, north) - yaw) < 0) read(edge, cy, "‹ H");
+      else read(w - edge, cy, "H ›");
+    }
+    // Gimbal scale, with the slider on the commanded mount angle even in FPV.
+    const x = w * (h < 360 ? 0.73 : 0.83), y = h * 0.46, length = Math.min(h * 0.37, 280);
+    const [lo, hi] = f.drone.tiltRange;
+    const tick = (a) => y + length * (0.5 - (a - lo) / (hi - lo));
+    for (let a = lo; a <= hi; a += 5) {
+      const half = a % 20 ? 1 : 4;
+      line(x - half, tick(a), x + half, tick(a), "#ffffffd9", 1.2);
+    }
+    const tilt = Number($("tilt").value);
+    ctx.beginPath();
+    ctx.arc(x, tick(tilt), size * 0.34, 0, 2 * Math.PI);
+    ctx.fillStyle = white;
+    ctx.fill();
+    read(x - 1.6 * size, tick(tilt), signed(tilt) + "°", 0.84);
+    if (zoom > 1 || Math.abs(pan) > 0.01)
+      read(x, y - length / 2 - size, zoom.toFixed(1) + "×  " + signed(pan / DEG) + "°", 0.82);
+
+    ctx.save();
+    ctx.translate(edge + size, base);
+    ctx.transform(1, 0, -0.19, 1, 0, 0);
+    ctx.fillRect(-size, -size * 0.82, size * 2, size * 1.64);
+    ctx.restore();
+    const mode = f.mode === "fpv" ? "FPV" : f.mode[0].toUpperCase();
+    read(edge + size, base, mode, mode === "FPV" ? 0.9 : 1.4, "#13232e");
+    const altitude = edge + size * 4.7, range = edge + size * 10;
+    read(altitude, base - size * 0.55, climb, 0.78);
+    read(altitude, base + size * 0.53, "H " + height.toFixed(1) + "m");
+    read(range, base - size * 0.55, f.v.toFixed(1) + " m/s", 0.78);
+    read(range, base + size * 0.53, "D " + distance(f.home));
+    if (f.agl < 10 || f.aboveRoof) {
+      const clearance = (f.aboveRoof ? "ROOF " : "↓ ") + f.agl.toFixed(1) + "m";
+      read(tiny ? cx : edge + size * 15.2, tiny ? base - size * 3 : base, clearance, 0.85);
+    }
+    const battery = w - edge - size * (tiny ? 5.4 : 10.4);
+    ctx.strokeStyle = white;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(battery - size * 1.25, base - size * 0.65, size * 2.5, size * 1.3);
+    line(battery + size * 1.4, base - size * 0.26, battery + size * 1.4, base + size * 0.26);
+    read(battery, base, Math.ceil(f.battery) + "%", 0.8, f.battery < 20 ? gold : white);
+    read(battery + size * 3.8, base, clock(f.time));
+    if (!tiny) read(w - edge - size * 1.4, base, hdg);
+  }
+
+  // X10 Flight Deck single-camera view, with the map inset and touch controls in HTML.
+  function x10() {
+    const size = clamp(Math.min(w / 68, h / 29), 14, 22);
+    const r = size * 1.07, x = Math.max(12, w * 0.028) + r, y = r + (h < 400 ? 7 : 16);
+    const start = -Math.PI / 2;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffffff6b";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = f.battery < 20 ? gold : "#51f59b";
+    ctx.beginPath();
+    ctx.arc(x, y, r, start, start + Math.PI * 2 * f.battery / 100);
+    ctx.stroke();
+    ctx.font = "700 " + size * 0.82 + "px Barlow,sans-serif";
+    ctx.fillStyle = white;
+    ctx.fillText(Math.ceil(f.battery), x, y);
+    const fields = [
+      [f.aboveRoof ? "ROOF" : "AGL", f.agl.toFixed(1) + " m"],
+      ["HOME", distance(f.home)],
+      ["SPEED", f.v.toFixed(1) + " m/s"],
+      ["CLIMB", climb],
+      ["HEADING", hdg],
+      ["TILT", signed(pitch / DEG) + "°"],
+    ];
+    const count = tiny ? 3 : w < 680 ? 4 : 6;
+    const gap = Math.min(size * 5.2, (w - x - r - (tiny ? 92 : 154)) / count);
+    for (let i = 0; i < count; i++) {
+      const [name, value] = fields[i];
+      const px = x + r + gap * (i + 0.56);
+      text(px, y - size * 0.56, name, Math.max(10, size * 0.58));
+      ctx.font = "600 " + size + "px Barlow,sans-serif";
+      ctx.fillText(value, px, y + size * 0.42);
+    }
+    const lens = ir === "wht" ? "WHITE HOT" : ir ? "BLACK HOT"
+      : zoom < 1 ? "SURROUND" : zoom < 4.3 ? "NARROW" : "TELE";
+    ctx.textAlign = "right";
+    const right = w - x + r;
+    text(right, y - size * 0.56, tiny ? lens : "VT300-Z  /  " + lens, Math.max(10, size * 0.62));
+    ctx.font = "700 " + size + "px Barlow,sans-serif";
+    ctx.fillStyle = "#ffda58";
+    ctx.fillText(zoom.toFixed(1) + "×", right, y + size * 0.44);
+    for (const s of [-1, 1]) {
+      line(cx + 5 * s, cy, cx + 12 * s, cy, white, 2);
+      line(cx, cy + 5 * s, cx, cy + 12 * s, white, 2);
+    }
+  }
 
   // MTS-B style overlay, after released Reaper sensor video: green symbology, airspeed and
   // MSL altitude tapes, sensor and field-of-view names, grid references and engine gauges.

@@ -83,7 +83,8 @@ function draw(force = false, input = sticks) {
   const camera = cameraPose(f, Number($("tilt").value) * DEG, look.pan);
   camera.roll += gust * Math.sin(f.time * 7);
   camera.pitch += gust * Math.sin(f.time * 4.7);
-  camera.zoom = look.zoom;
+  // At 1× the X10 thermal imager covers 41° diagonally versus 50° on the narrow lens.
+  camera.zoom = look.zoom * (f.drone === drones.x10 && screen.dataset.ir ? 1.25 : 1);
   const projection = scene.draw(f, camera);
   drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
 }
@@ -302,18 +303,65 @@ function selectDrone() {
     d.zoom +
     "x zoom.";
   $("cameraName").textContent = d.name + "  /  " + d.camera;
+  $("avataHelp").hidden = d !== drones.avata;
+  $("x10Help").hidden = d !== drones.x10;
+  [$("tilt").min, $("tilt").max] = d.tiltRange ?? [-85, 35];
   $("tilt").value = f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle;
   $("tiltValue").textContent = Math.round($("tilt").value) + "°";
   look.pan = 0;
   look.zoom = 1;
   screen.dataset.ir = d.id === drones.reaper.id ? "wht" : "";
+  if (d === drones.x10) updateOptics(1);
+}
+
+function updateOptics(zoom) {
+  const ir = screen.dataset.ir;
+  look.zoom = ir ? clamp(zoom, 1, 16) : clamp(zoom, 0.5, f.drone.zoom);
+  for (const button of $("palettes").children) button.setAttribute("aria-pressed", button.value === ir);
+  const stops = ir ? [16, 4, 1] : [4.3, 1, 0.5];
+  for (const [i, stop] of stops.entries()) {
+    const button = $("zoomStops").children[i];
+    if (Number(button.value) !== stop) {
+      button.value = stop;
+      button.textContent = stop + "×";
+    }
+    button.setAttribute("aria-pressed", look.zoom === stop);
+  }
 }
 // Drag the view to pan and tilt the camera, scroll to zoom, double-click to recentre.
 function lookAround(pan, zoom) {
   look.pan = Math.atan2(Math.sin(pan), Math.cos(pan));
-  look.zoom = clamp(zoom, 1, f.drone.zoom);
+  if (zoom !== look.zoom) {
+    if (f.drone === drones.x10) updateOptics(zoom);
+    else look.zoom = clamp(zoom, 1, f.drone.zoom);
+  }
   if (!running) draw(true);
 }
+function setPalette(ir) {
+  screen.dataset.ir = ir;
+  if (f.drone === drones.x10) updateOptics(look.zoom);
+  if (!running) draw(true);
+}
+for (const button of $("palettes").children) button.onclick = () => setPalette(button.value);
+for (const button of $("zoomStops").children) button.onclick = () => lookAround(look.pan, Number(button.value));
+$("shutter").onclick = () => {
+  // Redraw before copying the WebGL back buffer, including when paused.
+  draw(true);
+  const photo = document.createElement("canvas");
+  photo.width = view.width;
+  photo.height = view.height;
+  const ctx = photo.getContext("2d");
+  ctx.filter = getComputedStyle(view).filter;
+  ctx.drawImage(view, 0, 0);
+  const link = document.createElement("a");
+  link.download = "kestrel-x10-" + (screen.dataset.ir || "color") + ".png";
+  photo.toBlob((blob) => {
+    if (!blob) return;
+    link.href = URL.createObjectURL(blob);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  });
+};
 view.onpointerdown = (e) => {
   if (!scene || e.button !== 0) return;
   view.setPointerCapture(e.pointerId);
@@ -516,8 +564,7 @@ window.addEventListener("keydown", (e) => {
     case "KeyT":
       if (f.drone.thermal) {
         const modes = ["", "wht", "bht"];
-        screen.dataset.ir = modes[(modes.indexOf(screen.dataset.ir ?? "") + 1) % 3];
-        draw(true);
+        setPalette(modes[(modes.indexOf(screen.dataset.ir) + 1) % modes.length]);
       }
       break;
     case "KeyC":

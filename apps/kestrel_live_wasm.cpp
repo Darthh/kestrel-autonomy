@@ -136,6 +136,24 @@ EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw, int profile) {
     spec.thrust_to_weight = 2.65;
     battery.drain_hover = 0.001;
     battery.drain_speed2 = 0.0;
+  } else if (profile == 6) {  // DJI Avata 2, 377 g, 21 min hover
+    spec.mass = 0.377;
+    spec.arm = 0.085;
+    spec.rotor_radius = 0.038;
+    spec.inertia = {0.0011, 0.0011, 0.002};
+    spec.motor_tau = 0.018;
+    spec.thrust_to_weight = 3.6;
+    battery.drain_hover = 100.0 / (21 * 60);
+    battery.drain_speed2 = 0.000045;
+  } else if (profile == 7) {  // Skydio X10 Connect SL, 2.11 kg, 35 min hover
+    spec.mass = 2.11;
+    spec.arm = 0.27;
+    spec.rotor_radius = 0.14;
+    spec.inertia = {0.028, 0.028, 0.05};
+    spec.motor_tau = 0.04;
+    spec.thrust_to_weight = 2.8;
+    battery.drain_hover = 100.0 / (35 * 60);
+    battery.drain_speed2 = 0.000032;
   }
   quad = std::make_unique<kestrel::Rotorcraft>(spec);
   quad->settle(yaw);

@@ -16,6 +16,26 @@
         <div id="shade"></div>
         <div id="display" hidden>
           <canvas id="osd" aria-hidden="true"></canvas>
+          <div id="x10Controls" role="group" aria-label="Skydio X10 camera">
+            <div id="palettes" role="group" aria-label="Camera view">
+              <button value="">Color</button>
+              <button value="wht">White hot</button>
+              <button value="bht">Black hot</button>
+            </div>
+            <div id="optics">
+              <div id="zoomStops" role="group" aria-label="Zoom presets">
+                <button></button>
+                <button></button>
+                <button></button>
+              </div>
+              <button id="shutter" aria-label="Save camera photo as PNG" title="Save camera photo as PNG">
+                <svg viewBox="0 0 24 24">
+                  <path d="M3 6h4l2-3h6l2 3h4v14H3Z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </button>
+            </div>
+          </div>
           <div class="top left">
             <div class="readout"><span id="status" role="status">Ready</span><span id="clock">00:00</span></div>
             <div class="location"><i></i><span id="locality">Kharkiv Oblast, Ukraine</span></div>
@@ -95,6 +115,8 @@
               <option value="mavic">Mavic 3T</option>
               <option value="kolibri">Kolibri 15 fiber FPV</option>
               <option value="reaper">MQ-9 Reaper</option>
+              <option value="avata">DJI Avata 2</option>
+              <option value="x10">Skydio X10</option>
             </select></label
           >
           <label
@@ -210,7 +232,7 @@
             <dd>Drag the view / scroll or + −</dd>
           </div>
           <div>
-            <dt>Recentre camera / thermal (Mavic 3T, Reaper)</dt>
+            <dt>Recentre camera / thermal (Mavic 3T, Reaper, X10)</dt>
             <dd>C or double-click / T</dd>
           </div>
           <div>
@@ -223,6 +245,14 @@
           </div>
         </dl>
         <p><strong id="spec"></strong> Changing drones restarts from launch with a new battery.</p>
+        <p id="avataHelp" hidden>
+          The circle follows your direction of travel. H measures height from launch, D measures distance home.
+          Below 10 m, the down arrow shows ground clearance. The floating H points home.
+        </p>
+        <p id="x10Help" hidden>
+          Choose a color or simulated thermal view on the left. Tap a zoom preset on the right or scroll for
+          up to 128× in color and 16× in thermal. The shutter saves the camera view without instruments as a PNG.
+        </p>
         <p>
           For rooftop practice, select a town on the map. Flat roofs have four painted corners. The ROOF reading shows
           height above them. Pitched roofs, gates, chimneys and walls are obstacles.
