@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Launch the simulator</strong></a> ·
   <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo results</a> ·
+  <a href="https://darthh.github.io/kestrel-autonomy/live/validation.html">Real-world validation</a> ·
   <a href="https://darthh.github.io/kestrel-autonomy/live/#drone-simulator">Drone Simulator</a> ·
   <a href="#getting-started">Run locally</a> ·
   <a href="docs/REFERENCE.md">Technical reference</a>
@@ -73,7 +74,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Electronic warfare | GPS jammers, spoofers, radio jammers and air defenses on the map, switched in time; transit legs route around known jammers. An opt-in radio link budget (path loss, diffraction over hills, fading, jammer burn-through, video downlink) replaces the fixed radio range. On the MAVLink command link, scripted command injection, replay and ground-station hijack attacks, each obeyed without signing and refused with MAVLink 2 signing. |
 | Live ground station | The core in WebAssembly: operator actions recorded as scenario items, sessions exported and replayed bit for bit, rewind and branch from checkpoints. |
 | Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, Sobol sensitivity indices and importance-sampled failure probabilities. |
-| Real data | Filter replay of EuRoC IMU logs against motion capture, and PX4 ULog / ArduPilot DataFlash replay against the autopilot's own EKF. |
+| Recorded data | [Five-second IMU drift](docs/RECORDINGS.md) on NTNU and ETH flights, a CTU recording with incompatible timestamps, and separate PX4 ULog / ArduPilot DataFlash comparisons against each autopilot's EKF. |
 | Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
 | Military simulation (DIS) | `kestrel_dis` puts a swarm on a DIS network (IEEE 1278.1, version 7) so VBS4, VR-Forces or AFSIM see its drones as Entity State PDUs in WGS-84 geocentric coordinates, and their aircraft and ground vehicles come back in as the swarm's intruder and tracked vehicles, dead-reckoned between PDUs. |
 | Learning | A Gymnasium environment and batched `VectorEnv`, and a learned contingency pilot flown inside a battery safety floor. |
@@ -252,6 +253,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | Document | What it covers |
 | --- | --- |
 | [Station guide](docs/COMMAND.md) | Using Kestrel Command: the operator display, handoffs, building an exercise, the aircraft, recordings and run comparison. |
+| [Recorded flight benchmarks](docs/RECORDINGS.md) | Compare real and simulated IMU drift, inspect holdouts and reproduce each score. |
 | [Technical reference](docs/REFERENCE.md) | Every capability, scenario table, integration and tool, in depth. |
 | [Design notes](docs/DESIGN.md) | Filter equations, Jacobians and design decisions. |
 | [Requirements](docs/REQUIREMENTS.md) | Requirements and what verifies each one. |
@@ -260,7 +262,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 
 - **Simulated by default.** The default vehicle is a point mass with kinematic attitude; the rotor, wing and battery models are opt-in and generic, not tuned to any real airframe.
 - **Matched noise.** In simulation the filter knows the simulator's noise models. Real IMU logs need their noise inflated, by a factor chosen per flight.
-- **Small real-data set.** Two EuRoC sequences and two autopilot logs, the latter scored against the autopilot's own EKF rather than truth.
+- **Limited flight evidence.** Short IMU tests reset to a known state every five seconds. The two EuRoC holdouts drifted over 16 m RMS in that time. Autopilot log comparisons use the autopilot's own estimate and include a simulated ArduPilot log.
 - **No physical hardware.** The embedded build runs as a host program in CI; PX4 is flown in SITL only: a two-minute GPS-denied survey on Kestrel's estimate, and take-off, hover and landing over MAVLink HIL.
 - **Ground-station link tested by script.** The MAVLink mission and command endpoint is flown by a pymavlink ground station in tests; QGroundControl itself has not been connected.
 - **DIS is Entity State only.** No Fire, Detonation or other PDUs (the drones are unarmed), no HLA RTI, and only one federate aircraft at a time becomes the swarm's intruder. Checked against its own decoder, an independent Python one and `opendis`, not yet against VBS4 or VR-Forces.

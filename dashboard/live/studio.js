@@ -49,11 +49,13 @@ export function studio(p, active, history) {
           )
           .join("")
       : "") +
+    '<h3>Real-world validation</h3><p>Compare recorded and simulated IMU drift across flights. Inspect the tunnel replay and sensor readings.</p>' +
+    '<a href="validation.html" target="_blank" rel="noopener">Open flight benchmarks ↗</a>' +
     "<h3>Capability library</h3><small>SIMULATION API / V1</small>" +
     "<p><b>Lane survey</b> redistributes open work across the fleet.</p><p><b>Orbit</b> circles an inspection point for a set time.</p><p><b>Expanding square</b> covers successive legs around a rescue location.</p>" +
     btn("plugin", "Configure in Plan") +
     "<h3>Engineering</h3>" +
-    btn("validation", "Compare recorded flights") +
+    btn("validation", "EuRoC aided replays") +
     '<div class="row"><a href="#monte-carlo">Monte Carlo</a><a href="lab.html">Simulation lab</a><a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/COMMAND.md">SDK guide</a></div></section>'
   );
 }
@@ -262,6 +264,7 @@ export async function validation() {
   const displays = rows.filter((a) => a.imu_noise_scale === 8 && a.velocity === "synthetic");
   return (
     '<div class="stack"><h2>EuRoC · Two Vicon rooms</h2>' +
+    '<a href="validation.html" target="_blank" rel="noopener">View IMU-only benchmarks and held-out flights ↗</a>' +
     "<p>Recorded inertial measurements and reference trajectories. Aided runs use simulated observations. The denied interval removes position aiding. Each log repeats across " +
     seeds +
     " noise seeds.</p>" +

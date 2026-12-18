@@ -240,6 +240,10 @@ API version 1 accepts `hold`, `done` or `goto` with a finite local target. Dupli
 
 ## Interpret the recorded-data evaluation
 
+In Studio, open **Real-world validation → Open flight benchmarks** to compare sensor-only drift with simulated drift. Select a tunnel recording to play or scrub individual windows. **Largest drift** jumps to the worst five-second endpoint. The [benchmark guide](RECORDINGS.md) covers data sources, holdouts and excluded intervals.
+
+### Earlier EuRoC tests with aiding
+
 [Published scores](results/validation.json) cover four EuRoC sequences from two rooms. Ten seeds per condition produce 260 replays. The recorded IMU and reference trajectory come from each log. Position and velocity aids are synthetic except where the velocity source is marked as stereo. The two stereo conditions use the reference sequence only.
 
 | Sequence | Aided horizontal RMSE | Denied horizontal RMSE | Denied NEES inside bounds |

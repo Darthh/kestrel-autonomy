@@ -1,9 +1,9 @@
-// kestrel_replay: run the navigation filter on a real EuRoC MAV IMU log.
+// kestrel_replay: run the navigation filter on recorded IMU samples.
 //
 //   kestrel_replay data/euroc/V1_02_medium --mode denied --out runs/replay/denied
 //
-// The IMU samples are the real ones (ADIS16448, 200 Hz). EuRoC has no GPS, barometer or
-// magnetometer, and Kestrel has no camera pipeline, so the aiding measurements are made
+// The original EuRoC tests use ADIS16448 at 200 Hz. EuRoC has no GPS, barometer or
+// magnetometer, so the default aiding measurements in those tests are made
 // from the motion-capture ground truth plus noise. What this tests is the strapdown model,
 // bias estimation and filter consistency against real inertial data and real motion.
 //
@@ -13,6 +13,7 @@
 // Modes: aided    position fixes (10 Hz), VO-style velocity, baro, mag throughout
 //        denied   position fixes stop after 15 s; velocity, baro, mag continue
 //        inertial after 15 s only baro and mag: free-inertial horizontal drift
+//        coast    no aiding at any time, see docs/RECORDINGS.md for the fixed window format
 //
 // A folder with reference.csv instead of groundtruth.csv is a real autopilot log written by
 // tools/kestrel_tools/flightlog.py (PX4 ULog or ArduPilot DataFlash): imu.csv as EuRoC's, plus
@@ -36,6 +37,7 @@
 
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/rng.hpp"
+#include "kestrel/sensors.hpp"
 
 namespace fs = std::filesystem;
 using namespace kestrel;
@@ -87,6 +89,65 @@ Truth truthAt(const std::vector<Row>& gt, std::size_t& cursor, double t, const M
   return out;
 }
 
+// One independent IMU-only window prepared by kestrel_tools.recordings. The reference sets
+// the initial conditions. Only the synthetic control sees subsequent reference motion.
+void coast(const std::vector<Row>& imu, const std::vector<Row>& gt, const fs::path& dir, std::uint64_t seed) {
+  const auto check = [](const std::vector<Row>& rows, double max_gap) {
+    if (rows.size() < 2) throw std::runtime_error("short coast window");
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+      const auto& row = rows[i];
+      if (!std::isfinite(row.t) || !std::all_of(row.v.begin(), row.v.end(), [](double x) { return std::isfinite(x); }))
+        throw std::runtime_error("non-finite coast sample");
+      if (i && (row.t <= rows[i - 1].t || row.t - rows[i - 1].t > max_gap))
+        throw std::runtime_error("invalid coast timestamps");
+    }
+  };
+  check(imu, 0.05);
+  check(gt, 0.25);
+  if (imu.front().t < gt.front().t || imu.back().t > gt.back().t)
+    throw std::runtime_error("reference does not cover coast window");
+  std::size_t cursor = 0;
+  Truth ref = truthAt(gt, cursor, imu.front().t, kWorldFlip);
+  NavState initial;
+  initial.p = ref.p;
+  initial.v = ref.v;
+  initial.q = ref.q;
+  const FilterParams params;
+  auto recorded = makeFilter("eskf", params, initial, defaultStartCov());
+  NavState simulated = initial;
+  const SensorSpec spec;
+  Rng rng(seed);
+  Vec3 ba = rng.normal3(spec.accel_bias0);
+  Vec3 bg = rng.normal3(spec.gyro_bias0);
+  fs::create_directories(dir);
+  std::ofstream out(dir / "coast.csv");
+  out << "t,px,py,ex,ey,sx,sy\n" << std::fixed << std::setprecision(9);
+  const auto write = [&](double t) {
+    const auto& p = recorded->state().p;
+    out << t << ',' << ref.p.x() << ',' << ref.p.y() << ',' << p.x() << ',' << p.y()
+        << ',' << simulated.p.x() << ',' << simulated.p.y() << '\n';
+  };
+  write(0);
+  for (std::size_t k = 1; k < imu.size(); ++k) {
+    const double dt = imu[k].t - imu[k - 1].t;
+    const auto& m = imu[k - 1].v;
+    recorded->predict(Vec3(m[3], m[4], m[5]), Vec3(m[0], m[1], m[2]), dt);
+    // A matched-motion simulation control, using the simulator's nominal IMU model.
+    // Reconstruct ideal specific force and turn rate from reference increments only.
+    const Truth next = truthAt(gt, cursor, imu[k].t, kWorldFlip);
+    const Vec3 force = ref.q.conjugate() * ((next.v - ref.v) / dt - gravityNed());
+    const Eigen::AngleAxisd turn(ref.q.conjugate() * next.q);
+    ba += rng.normal3(spec.accel_bias_rw * std::sqrt(dt));
+    bg += rng.normal3(spec.gyro_bias_rw * std::sqrt(dt));
+    const Vec3 accel = force + ba + rng.normal3(spec.accel_noise);
+    const Vec3 gyro = turn.axis() * (turn.angle() / dt) + bg + rng.normal3(spec.gyro_noise);
+    nav::propagate(simulated, accel, gyro, dt, params);
+    ref = next;
+    if (k % 20 == 0 || k + 1 == imu.size()) write(imu[k].t - imu.front().t);
+  }
+  if (!out.flush()) throw std::runtime_error("cannot write coast.csv");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -106,9 +167,15 @@ int main(int argc, char** argv) {
       else if (arg == "--imu-noise-scale" && has) noise_scale = std::stod(argv[++i]);
       else if (arg == "--vo" && has) vo_file = argv[++i];
       else if (dir.empty() && !arg.empty() && arg[0] != '-') dir = arg;
-      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial] [--filter eskf|ieskf|ukf|iekf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
+      else throw std::runtime_error("usage: kestrel_replay <sequence dir> [--mode aided|denied|inertial|coast] [--filter eskf|ieskf|ukf|iekf] [--seed N] [--imu-noise-scale K] [--vo FILE] [--out DIR]");
     }
     if (!(noise_scale > 0.0)) throw std::runtime_error("--imu-noise-scale must be positive");
+    if (mode == "coast") {
+      if (!vo_file.empty() || filter != "eskf" || noise_scale != 1.0)
+        throw std::runtime_error("coast requires the default ESKF without aiding");
+      coast(readCsv(dir / "imu.csv", 6), readCsv(dir / "groundtruth.csv", 10), out_dir, seed);
+      return 0;
+    }
     if (mode != "aided" && mode != "denied" && mode != "inertial") throw std::runtime_error("unknown mode " + mode);
     const bool log = fs::exists(dir / "reference.csv");  // a real autopilot log, not EuRoC
     const Mat3 flip = log ? Mat3::Identity() : kWorldFlip;
@@ -155,6 +222,8 @@ int main(int argc, char** argv) {
 
     std::size_t start = 0;
     while (start < imu.size() && imu[start].t < gt.front().t) ++start;
+    if (start + 1 >= imu.size() || imu[start + 1].t > gt.back().t)
+      throw std::runtime_error("no replay interval shared by IMU and reference");
     std::size_t cursor = 0;
     const double t0 = imu[start].t;
     const Truth init = truthAt(gt, cursor, t0, flip);

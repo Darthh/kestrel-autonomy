@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Real-world validation · Kestrel Autonomy</title>
+  <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
+  <link rel="stylesheet" href="identity.css">
+  <link rel="stylesheet" href="validation.css">
+  <script type="module" src="validation.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Kestrel">
+      <a href="../" aria-label="Kestrel Autonomy home">
+        <svg viewBox="0 0 287 58" aria-hidden="true"><use href="assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg>
+      </a>
+      <a href="./">Command</a><a href="./#monte-carlo">Monte Carlo</a>
+    </nav>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <small>Recorded flights / Offline replay</small>
+        <h1>Real-world validation</h1>
+        <p>How far does Kestrel drift in five seconds on a drone’s recorded inertial sensors?
+           Each test starts from a known state. Kestrel never controlled these aircraft.</p>
+      </div>
+      <a class="download" href="recordings.json" download>Download results ↓</a>
+    </div>
+    <p id="status" role="status">Loading flight benchmarks…</p>
+    <div id="results" hidden>
+      <div class="summary" id="summary"></div>
+      <div class="columns">
+        <section aria-labelledby="flights">
+          <h2 id="flights">Recordings</h2>
+          <p>Choose a flight to inspect its error. Both tunnel flights include interactive replays.</p>
+          <table>
+            <thead><tr><th>Flight</th><th>Windows</th><th>5 s RMS</th></tr></thead>
+            <tbody id="flightsBody"></tbody>
+          </table>
+        </section>
+        <section id="detail" aria-live="polite" aria-labelledby="selected">
+          <small id="split"></small>
+          <h2 id="selected"></h2>
+          <p id="reference"></p>
+          <div id="scored">
+            <h3>Horizontal error over time <span>RMS · m</span></h3>
+            <svg id="curve" viewBox="0 0 520 205" role="img" aria-label="Horizontal root mean square error by elapsed second"></svg>
+            <dl id="scores"></dl>
+          </div>
+          <p id="note"></p>
+          <dl id="sensors"></dl>
+          <a id="source" target="_blank" rel="noopener">View dataset ↗</a>
+        </section>
+      </div>
+      <section id="tunnel">
+        <div class="row">
+          <div>
+            <small>NTNU ARL / Hornbill</small>
+            <h2 id="replayTitle">Tunnel replay</h2>
+          </div>
+          <div class="controls">
+            <select id="window" aria-label="Five-second window"></select>
+            <button id="worst">Largest drift</button>
+          </div>
+        </div>
+        <p>Each window starts at the origin. The reference combines Leica prism tracking with the drone’s own IMU.</p>
+        <div class="plots">
+          <div>
+            <h3>Horizontal path <span>Local frame · m</span></h3>
+            <svg id="path" viewBox="0 0 520 205" role="img" aria-label="Horizontal paths at equal scale"></svg>
+            <div class="legend"><span class="ref">Reference</span><span class="real">Kestrel</span><span class="sim">Simulation</span></div>
+          </div>
+          <div>
+            <h3>Distance from reference <span>m</span></h3>
+            <svg id="error" viewBox="0 0 520 205" role="img" aria-label="Horizontal drift during the selected window"></svg>
+            <div class="legend"><span class="real">Kestrel</span><span class="sim">Simulation</span></div>
+          </div>
+        </div>
+        <div class="scrub">
+          <button id="play" aria-label="Play window">Play</button>
+          <input type="range" id="time" aria-label="Elapsed time in window" min="0" max="50" value="50">
+          <output id="stamp" for="time"></output>
+        </div>
+        <dl id="readings"></dl>
+      </section>
+      <section class="method">
+        <h2>How to read these results</h2>
+        <p>The estimator starts each five-second window with the reference position, velocity and attitude, and zero sensor biases.
+          It receives accelerometer and gyroscope samples only. It has no warm-up or corrections from GPS, cameras or other sensors.
+          These short tests measure how quickly uncorrected errors grow. They cannot establish full-flight accuracy.</p>
+        <p>Each recording’s score is the root mean square (RMS) of its horizontal endpoint errors. Lower is better.
+          The synthetic IMU uses the same reference motion with Kestrel’s default noise model and one seed per window.
+          The constant-velocity estimate keeps the initial velocity. Windows within one recording share conditions.</p>
+        <p>Development recordings appeared in earlier Kestrel evaluations. The two EuRoC holdouts were reserved for this protocol.
+          External recordings come from other institutions. All estimates are offline replays.</p>
+        <div class="links">
+          <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/RECORDINGS.md">Methods and reproduction ↗</a>
+          <a href="ntnu-notice.txt">NTNU data notice</a>
+          <a href="validation.json" download>Earlier EuRoC tests ↓</a>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

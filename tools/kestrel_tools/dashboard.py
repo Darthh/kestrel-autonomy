@@ -298,9 +298,8 @@ def write_live(out: Path) -> bool:
         presets[name] = {"title": f"{name}: {desc}"[:90], "text": "\n".join(lines) + "\n"}
     revision = "window.KESTREL_BUILD = " + json.dumps(_commit()) + ";\n"
     (live / "presets.js").write_text(revision + "window.KESTREL_PRESETS = " + json.dumps(presets) + ";\n", encoding="utf-8")
-    validation = runner.ROOT / "docs" / "results" / "validation.json"
-    if validation.is_file():
-        shutil.copy(validation, live / validation.name)
+    for report in ("validation.json", "recordings.json"):
+        shutil.copy(runner.ROOT / "docs" / "results" / report, live / report)
     wasm_dir = Path(os.environ.get("KESTREL_WASM_DIR", runner.ROOT / "build-wasm"))
     found = (wasm_dir / "kestrel_live.wasm").exists()
     if found:

@@ -213,7 +213,8 @@ def fetch(sequence: str, out_dir: Path) -> Path:
         print(f"{sequence}: already in {target}")
         return target
     remote = HttpRangeFile(API.format(bitstream))
-    outer = zipfile.ZipFile(io.BufferedReader(remote, buffer_size=1 << 20))
+    # A sequence can span a gigabyte. Amortize the HTTP round trip across 16 MiB reads.
+    outer = zipfile.ZipFile(io.BufferedReader(remote, buffer_size=1 << 24))
     inner_name = f"{folder}/{sequence}/{sequence}.zip"
     info = outer.getinfo(inner_name)
     print(f"{sequence}: streaming {inner_name} ({info.compress_size / 1e6:.0f} MB) from a {remote.size / 1e9:.1f} GB archive")
