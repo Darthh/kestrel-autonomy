@@ -71,6 +71,19 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
     ctx.fillStyle = color;
     ctx.fillText(str, x, y);
   }
+  function osd(x, y, str, size, color = white) {
+    ctx.font = "700 " + size + 'px "IBM Plex Mono",monospace';
+    ctx.letterSpacing = size * (f.drone === drones.hornet ? 0.12 : 0.45) + "px";
+    ctx.lineWidth = Math.max(3, size * 0.16);
+    ctx.strokeStyle = "#000";
+    ctx.strokeText(str, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(str, x, y);
+    ctx.letterSpacing = "0px";
+  }
+  // Keep guidance in the mission bar so the pad arrow can't cover the central readouts.
+  if (f.drone === drones.shark) return shark();
+  if (f.drone === drones.hornet) return hornet();
   // Horizontal heading tape in grid degrees, wrapped continuously at north.
   const heading = bearing(f.yaw);
   const top = h < 475 ? 22 : 37 * scale;
@@ -78,22 +91,17 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   const climb = signed(Math.abs(f.vz) < 0.05 ? 0 : f.vz, 1) + " m/s";
   const left = small ? 48 : Math.max(86, w * 0.085);
   const hdg = String(Math.round(heading) % 360).padStart(3, "0") + "°";
-  // Project a world direction through the same banked camera as the terrain.
-  function project(east, north, up) {
-    const dot = (i) => axes[i] * east + axes[i + 1] * north + axes[i + 2] * up;
-    const depth = dot(6);
-    return depth > 0 ? [(focal * dot(0)) / depth, (-focal * dot(3)) / depth] : null;
-  }
   if (f.mission && !f.outcome) {
     const goal = guidance(f);
     if (!goal.over) {
-      const [dx, dy] = project(pad.x - f.x, pad.y - f.y, f.terrain.ground(pad.x, pad.y) - f.z) ?? [
-        Math.sign(goal.turn || 1) * w, 0,
-      ];
-      // Keep the off-screen arrows clear of the X10 camera buttons.
-      let span = w * 0.32;
-      if (f.drone === drones.x10) span = clamp(cx - $("palettes").getBoundingClientRect().right - 18, 20, span);
-      const k = Math.max(1, Math.abs(dx) / span, Math.abs(dy) / (h * 0.28));
+      // Project the physical pad through the same camera basis as the terrain,
+      // including any bank and gimbal tilt. Clamp guidance to the visible frame.
+      const relative = [pad.x - f.x, pad.y - f.y, f.terrain.ground(pad.x, pad.y) - f.z];
+      const dot = (i) => axes[i] * relative[0] + axes[i + 1] * relative[1] + axes[i + 2] * relative[2];
+      const z = dot(6);
+      const dx = z > 0 ? (focal * dot(0)) / z : Math.sign(goal.turn || 1) * w;
+      const dy = z > 0 ? (-focal * dot(3)) / z : 0;
+      const k = Math.max(1, Math.abs(dx) / (w * 0.32), Math.abs(dy) / (h * 0.28));
       const a = k > 1 ? Math.atan2(dy, dx) - Math.PI / 2 : 0;
       ctx.save();
       ctx.translate(cx + dx / k, cy + dy / k);
@@ -102,8 +110,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
       ctx.shadowBlur = 4;
       if (k === 1) {
         const gap = Math.hypot(dx, dy) < 55 * scale ? 56 : 18;
-        const topClearance = f.drone === drones.avata && h <= 360 && w >= 480 ? 18 : h < 475 ? 83 : 130;
-        if (cy + dy - gap * scale < topClearance) {
+        if (cy + dy - gap * scale < (h < 475 ? 83 : 130)) {
           ctx.rotate(Math.PI);
           ctx.translate(0, -22);
         } else {
@@ -125,127 +132,101 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   if (f.drone === drones.reaper) return reaper();
   if (f.drone === drones.mavic) return mavic();
   if (f.drone === drones.kolibri) return kolibri();
-  if (f.drone === drones.avata) return avata();
-  if (f.drone === drones.x10) return x10();
   if (zoom > 1.01 || Math.abs(pan) > 0.01)
     text(cx, cy + (small ? 40 : 64), zoom.toFixed(1) + "x   PAN " + signed(pan / DEG) + "°", 12, "#ffffffd0");
 
-  // Goggles 3. The flight path circle follows velocity independently of camera pan.
-  function avata() {
-    const size = clamp(Math.min(w / 65, h / 30), Math.min(w / 25, 14), 24);
-    const edge = Math.max(14, w * 0.065);
-    const base = h - clamp(h * 0.06, 24, 56);
-    const height = f.z - f.homeZ;
-    function read(x, y, str, factor = 1, color = white) {
-      ctx.font = "italic 700 " + size * factor + "px Barlow,sans-serif";
-      ctx.fillStyle = color;
-      ctx.fillText(str, x, y);
+  // SHARK ground station, based on the January 2023 recording linked in COMMAND.md.
+  function shark() {
+    const size = clamp(w / 70, 11, 19);
+    const air = Math.hypot(f.vx - f.windX, f.vy - f.windY);
+    const point = target(f, axes);
+    const range = point && Math.max(Math.abs(point.x), Math.abs(point.y)) <= HALF
+      ? Math.round(point.range) + " m" : "—";
+    const alt = Math.round(f.agl) + " m";
+    const half = Math.min(size * 1.4, h * 0.086);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const x = cx + half * sx, y = cy + half * sy;
+        line(x, y, x - half * sx * 0.56, y, white, 2);
+        line(x, y, x, y - half * sy * 0.56, white, 2);
+      }
+      line(cx + half * sx * 0.3, cy, cx + half * sx * 2.05, cy, "#ee5154", 1.4);
+      line(cx, cy + half * sx * 0.3, cx, cy + half * sx * 2.05, "#ee5154", 1.4);
     }
-    const path = f.v > 0.5 ? project(f.vx, f.vy, f.vz) : [0, 0];
-    if (path) {
-      ctx.strokeStyle = white;
-      ctx.lineWidth = 2;
+    if (h > 240) text(cx, cy - half * 2.7, range, size);
+    ctx.fillStyle = "#14151caa";
+    ctx.fillRect(0, cy - size * 1.6, size * 7.6, size * 3.2);
+    ctx.fillRect(w - size * 7.6, cy - size, size * 7.6, size * 2);
+    ctx.textAlign = "left";
+    text(size * 0.5, cy - size * 0.65, "AS " + Math.round(air) + " m/s", size);
+    text(size * 0.5, cy + size * 0.65, "GS " + Math.round(f.v) + " m/s", size);
+    ctx.textAlign = "center";
+    text(w - size * 3.8, cy, (f.aboveRoof ? "ROOF " : "ALT ") + alt, size);
+    if (h > 260) {
+      const radius = size * 2;
+      ctx.save();
+      ctx.translate(w - radius * 1.35, radius * 1.35);
+      ctx.fillStyle = "#14151c99";
       ctx.beginPath();
-      ctx.arc(cx + path[0], cy + path[1], size * 0.78, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 24; i++) {
+        const a = i * Math.PI / 12 - yaw;
+        const dx = Math.sin(a), dy = -Math.cos(a);
+        const len = radius * (i % 6 ? 0.88 : 0.7);
+        line(dx * len, dy * len, dx * radius, dy * radius, i ? "#fffc" : "#ff444b", i ? 1 : 3);
+      }
+      text(0, 0, String(Math.round(bearing(yaw)) % 360).padStart(3, "0"), size);
+      ctx.restore();
     }
-    if (f.home > 2) {
-      const east = f.start.x - f.x, north = f.start.y - f.y;
-      const home = project(east, north, -height);
-      if (home && Math.abs(home[0]) < w * 0.45)
-        read(cx + home[0], cy + clamp(home[1], -h * 0.32, h * 0.32), "H");
-      else if (Math.sin(Math.atan2(east, north) - yaw) < 0) read(edge, cy, "‹ H");
-      else read(w - edge, cy, "H ›");
-    }
-    // Gimbal scale, with the slider on the commanded mount angle even in FPV.
-    const x = w * (h < 360 ? 0.73 : 0.83), y = h * 0.46, length = Math.min(h * 0.37, 280);
-    const [lo, hi] = f.drone.tiltRange;
-    const tick = (a) => y + length * (0.5 - (a - lo) / (hi - lo));
-    for (let a = lo; a <= hi; a += 5) {
-      const half = a % 20 ? 1 : 4;
-      line(x - half, tick(a), x + half, tick(a), "#ffffffd9", 1.2);
-    }
-    const tilt = Number($("tilt").value);
-    ctx.beginPath();
-    ctx.arc(x, tick(tilt), size * 0.34, 0, 2 * Math.PI);
-    ctx.fillStyle = white;
-    ctx.fill();
-    read(x - 1.6 * size, tick(tilt), signed(tilt) + "°", 0.84);
-    if (zoom > 1 || Math.abs(pan) > 0.01)
-      read(x, y - length / 2 - size, zoom.toFixed(1) + "×  " + signed(pan / DEG) + "°", 0.82);
-
-    ctx.save();
-    ctx.translate(edge + size, base);
-    ctx.transform(1, 0, -0.19, 1, 0, 0);
-    ctx.fillRect(-size, -size * 0.82, size * 2, size * 1.64);
-    ctx.restore();
-    const mode = f.mode === "fpv" ? "FPV" : f.mode[0].toUpperCase();
-    read(edge + size, base, mode, mode === "FPV" ? 0.9 : 1.4, "#13232e");
-    const altitude = edge + size * 4.7, range = edge + size * 10;
-    read(altitude, base - size * 0.55, climb, 0.78);
-    read(altitude, base + size * 0.53, "H " + height.toFixed(1) + "m");
-    read(range, base - size * 0.55, f.v.toFixed(1) + " m/s", 0.78);
-    read(range, base + size * 0.53, "D " + distance(f.home));
-    if (f.agl < 10 || f.aboveRoof) {
-      const clearance = (f.aboveRoof ? "ROOF " : "↓ ") + f.agl.toFixed(1) + "m";
-      read(tiny ? cx : edge + size * 15.2, tiny ? base - size * 3 : base, clearance, 0.85);
-    }
-    const battery = w - edge - size * (tiny ? 5.4 : 10.4);
-    ctx.strokeStyle = white;
-    ctx.lineWidth = 1.6;
-    ctx.strokeRect(battery - size * 1.25, base - size * 0.65, size * 2.5, size * 1.3);
-    line(battery + size * 1.4, base - size * 0.26, battery + size * 1.4, base + size * 0.26);
-    read(battery, base, Math.ceil(f.battery) + "%", 0.8, f.battery < 20 ? gold : white);
-    read(battery + size * 3.8, base, clock(f.time));
-    if (!tiny) read(w - edge - size * 1.4, base, hdg);
+    label("sharkRange", range);
+    label("sharkZoom", Number(zoom.toFixed(1)) + "×");
+    label("sharkDatum", f.aboveRoof ? "Roof clearance" : "Altitude");
+    label("sharkAlt", alt);
   }
 
-  // X10 Flight Deck single-camera view, with the map inset and touch controls in HTML.
-  function x10() {
-    const size = clamp(Math.min(w / 68, h / 29), 14, 22);
-    const r = size * 1.07, x = Math.max(12, w * 0.028) + r, y = r + (h < 400 ? 7 : 16);
-    const start = -Math.PI / 2;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "#ffffff6b";
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = f.battery < 20 ? gold : "#51f59b";
-    ctx.beginPath();
-    ctx.arc(x, y, r, start, start + Math.PI * 2 * f.battery / 100);
-    ctx.stroke();
-    ctx.font = "700 " + size * 0.82 + "px Barlow,sans-serif";
-    ctx.fillStyle = white;
-    ctx.fillText(Math.ceil(f.battery), x, y);
-    const fields = [
-      [f.aboveRoof ? "ROOF" : "AGL", f.agl.toFixed(1) + " m"],
-      ["HOME", distance(f.home)],
-      ["SPEED", f.v.toFixed(1) + " m/s"],
-      ["CLIMB", climb],
-      ["HEADING", hdg],
-      ["TILT", signed(pitch / DEG) + "°"],
-    ];
-    const count = tiny ? 3 : w < 680 ? 4 : 6;
-    const gap = Math.min(size * 5.2, (w - x - r - (tiny ? 92 : 154)) / count);
-    for (let i = 0; i < count; i++) {
-      const [name, value] = fields[i];
-      const px = x + r + gap * (i + 0.56);
-      text(px, y - size * 0.56, name, Math.max(10, size * 0.58));
-      ctx.font = "600 " + size + "px Barlow,sans-serif";
-      ctx.fillText(value, px, y + size * 0.42);
+  // The Wild Hornets flight recording shows fixed, dotted rails and a speedometer.
+  function hornet() {
+    const size = clamp(Math.min(w / 39, h / 19), 14, 34);
+    const width = Math.min(w * 0.235, h * 0.49);
+    const spacing = Math.min(h * 0.035, size * 1.15);
+    const y = cy - spacing * 4;
+    ctx.shadowBlur = 0;
+    function mark(x, y, x2, y2) {
+      line(x, y, x2, y2, "#101018", 5);
+      line(x, y, x2, y2, white, 2);
     }
-    const lens = ir === "wht" ? "WHITE HOT" : ir ? "BLACK HOT"
-      : zoom < 1 ? "SURROUND" : zoom < 4.3 ? "NARROW" : "TELE";
-    ctx.textAlign = "right";
-    const right = w - x + r;
-    text(right, y - size * 0.56, tiny ? lens : "VT300-Z  /  " + lens, Math.max(10, size * 0.62));
-    ctx.font = "700 " + size + "px Barlow,sans-serif";
-    ctx.fillStyle = "#ffda58";
-    ctx.fillText(zoom.toFixed(1) + "×", right, y + size * 0.44);
     for (const s of [-1, 1]) {
-      line(cx + 5 * s, cy, cx + 12 * s, cy, white, 2);
-      line(cx, cy + 5 * s, cx, cy + 12 * s, white, 2);
+      const x = cx + width * s;
+      for (let i = -7; i <= 7; i++) {
+        const dx = i % 2 ? 0.4 : size * 0.13;
+        mark(x - dx, cy + i * spacing, x + dx, cy + i * spacing);
+      }
+      for (const t of [-1, 1]) mark(x - s * size * 0.5, cy + t * size * 0.32, x - s * size * 0.78, cy);
     }
+    const speedX = cx - size * 1.94;
+    for (const color of ["#101018", white]) {
+      ctx.beginPath();
+      ctx.arc(speedX, y + size * 0.2, size * 0.42, Math.PI, 2 * Math.PI);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = color === white ? 2 : 5;
+      ctx.stroke();
+    }
+    const a = Math.PI * clamp(f.v / f.drone.sport.speed, 0, 1);
+    mark(speedX, y + size * 0.2, speedX - Math.cos(a) * size * 0.34, y + size * (0.2 - Math.sin(a) * 0.34));
+    osd(cx, y, String(Math.round(f.v * 3.6)), size);
+    osd(cx + size * 1.85, y - size * 0.24, "km", size * 0.5);
+    mark(cx + size * 1.5, y + size * 0.03, cx + size * 2.15, y + size * 0.03);
+    osd(cx + size * 1.85, y + size * 0.34, "h", size * 0.5);
+    // Estimated from the practice quad's 4:1 thrust-to-weight ratio.
+    const throttle = f.grounded ? 0 : Math.round(clamp(f.power / 4, 0, 1) * 100);
+    osd(cx + width + size * 2.55, cy, "↕ " + throttle, size * 0.84);
+    const foot = h - Math.max(17, h * 0.047);
+    const px = clamp(size * 0.66, 12, 20);
+    osd(w * 0.15, foot, (6 * f.voltage).toFixed(1) + "V", px);
+    osd(cx, foot, clock(f.time), px);
+    osd(w * 0.83, foot, (f.aboveRoof ? "ROOF " : "") + Math.round(f.agl) + "M", px);
+    if (zoom > 1) osd(cx, cy + spacing * 5, zoom.toFixed(1) + "X", px);
   }
 
   // MTS-B style overlay, after released Reaper sensor video: green symbology, airspeed and
@@ -467,16 +448,6 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   // crosshair, pack voltage and timer. Fiber drones show cable left instead of link quality.
   function kolibri() {
     const size = clamp(w / 60, 12, 22);
-    const osd = (x, y, str, s = size, color = white) => {
-      ctx.font = "700 " + s + 'px "IBM Plex Mono",monospace';
-      ctx.letterSpacing = s * 0.45 + "px";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#000";
-      ctx.strokeText(str, x, y);
-      ctx.fillStyle = color;
-      ctx.fillText(str, x, y);
-      ctx.letterSpacing = "0px";
-    };
     ctx.shadowBlur = 0;
     ctx.save();
     ctx.translate(cx, cy);
@@ -678,16 +649,19 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
     h = canvas.height;
   const full = !!pin,
     origin = starts[0];
+  const chart = !full && !brief && f.drone === drones.shark;
   const goal = guidance(f);
   const size = full
     ? view.size
     : brief
       ? 6150
-      : f.mission
-        ? clamp(goal.range * 4, 105, 1600)
-        : nearbyTown(f.x, f.y)
-          ? 500
-          : 1600;
+      : chart
+        ? clamp(f.agl * 9, 480, 6500)
+        : f.mission
+          ? clamp(goal.range * 4, 105, 1600)
+          : nearbyTown(f.x, f.y)
+            ? 500
+            : 1600;
   const scale = w / size,
     photo = f.terrain.photo;
   const x = (e) => w / 2 + (e - (full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
@@ -817,7 +791,7 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
       return;
     }
   }
-  c.strokeStyle = mint;
+  c.strokeStyle = chart ? "#48a9ff" : mint;
   c.beginPath();
   for (const [e, n] of f.path) c.lineTo(x(e), y(n));
   c.lineTo(x(f.x), y(f.y));
@@ -840,12 +814,33 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
   c.lineTo(0, 11);
   c.lineTo(-18, 18);
   c.closePath();
-  c.fillStyle = mint;
+  c.fillStyle = chart ? "#48a9ff" : mint;
   c.fill();
   c.strokeStyle = "#04100d";
   c.lineWidth = 3;
   c.stroke();
   c.restore();
+  if (chart) {
+    c.save();
+    c.translate(w - 52, 52);
+    c.beginPath();
+    c.arc(0, 0, 38, 0, Math.PI * 2);
+    c.strokeStyle = white;
+    c.lineWidth = 2;
+    c.stroke();
+    c.clip();
+    c.fillStyle = "#598fe3";
+    c.fillRect(-38, -38, 76, 76);
+    c.save();
+    c.rotate(-f.roll);
+    c.fillStyle = "#413938";
+    c.fillRect(-55, clamp(f.pitch * 42, -38, 38), 110, 100);
+    c.restore();
+    c.fillStyle = white;
+    c.fillRect(-24, -1, 48, 2);
+    c.fillRect(-1, -5, 2, 10);
+    c.restore();
+  }
   if (pin) mark(pin, "#ff8459", "+");
   c.restore();
   return labels;

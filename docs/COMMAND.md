@@ -17,7 +17,7 @@ Follow the gold arrows to Vilne, 1.99 km away. The mini-map zooms in as you appr
 | Climb or descend | ↑ / ↓ or Space / Shift |
 | Tilt the camera down or up | [ / ] |
 | Look around, zoom | Drag the view, scroll or + / − |
-| Recentre the camera, cycle thermal views (Mavic 3T, Reaper, X10) | C or double-click, T |
+| Recentre the camera, thermal (Mavic 3T, Reaper) | C or double-click, T |
 | Fly or pause, restart | P, R |
 | Map, fullscreen, toggle the flight display | M, F, H |
 | Mission briefing or free flight | G |
@@ -34,12 +34,12 @@ Changing the **Drone** restarts the flight with a fresh pack. Each profile has i
 | Mavic 3T | DJI Pilot 2 style: tele frame, zoom presets to 56x, H / D / HS / VS, white or black hot | 15 m/s | 21 m/s |
 | Kolibri 15 fiber FPV | Analog video with a Betaflight OSD, letter-spaced callsign and fiber left on a 20 km spool | 24 m/s | 30 m/s |
 | MQ-9 Reaper | MTS-B style green symbology: KIAS and MSL tapes, MGRS grid references, slant range, engine gauges, to 160x | 51 m/s | 87 m/s |
-| [DJI Avata 2](https://www.dji.com/avata-2/specs) | Wide goggles view with a flight direction circle, home marker and gimbal scale | 8 m/s | 16 m/s |
-| [Skydio X10](https://www.skydio.com/x10/technical-specs) | Stabilised VT300-Z view with zoom presets, thermal palettes and a photo shutter | 16 m/s | 20 m/s |
+| SHARK | Fixed-wing operator feed with a moving map, compass, airspeed (AS), ground speed (GS) and 1× to 30× zoom | 21 m/s | 36 m/s |
+| Wild Hornets FPV | Dotted guides, speed in km/h, estimated throttle, pack voltage, flight time and clearance | 22 m/s | 33 m/s |
 
-**DJI Avata 2** follows the [Goggles 3 FPV display, pages 68–69](https://dl.djicdn.com/downloads/DJI_Avata_2/UM/20250108/DJI_Avata_2_User_Manual_v1.0_en.pdf#page=68). The circle tracks your direction of travel. The bottom row pairs vertical speed with height above launch (H) and ground speed with horizontal distance home (D). Below 10 m a down arrow shows ground clearance. The wide lens uses the simulator's perspective projection and allows a 2× digital crop.
+**SHARK** opens at 400 m. The split screen and five zoom buttons follow [a January 2023 operator recording over Donetsk](https://en.defence-ua.com/weapon_and_tech/how_the_newest_ukrainian_shark_uav_works_over_donetsk_and_why_its_really_cool_video-5438.html). Slant range estimates the distance along the centre of the view to the terrain. On narrow screens, use the map button or press **M**. The [manufacturer’s published speeds](https://ukrspecsystems.com/drones/shark-uas) inform the practice speeds. Like the Reaper, SHARK uses the simulator’s simplified flight model and can hover.
 
-**Skydio X10** uses the [Flight Deck single view](https://support.skydio.com/hc/article_attachments/48924056567067#page=160) and [VT300-Z zoom controls](https://support.skydio.com/hc/en-us/articles/20836443844635-Understanding-Skydio-X10-camera-and-video-settings). Tap 0.5× for a wider view, 1× for the narrow lens or 4.3× for telephoto. Scroll up to 128× in color or 16× in thermal. White hot and black hot apply contrast filters to the scene and do not measure temperature. The shutter saves a PNG of the current view without instruments. Normal and Sport use the standard obstacle avoidance speed limit and maximum horizontal speed respectively. The simulator leaves obstacle avoidance to the pilot.
+**Wild Hornets FPV** takes its guides, speedometer and throttle display from [a flight test published by Kyiv Post](https://www.kyivpost.com/post/39057). The lower readouts follow [common Betaflight displays](https://oscarliang.com/betaflight-osd/). Practice speeds and power draw are illustrative. Both views use simulated telemetry and show mission guidance in the top bar.
 
 The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **50 × 50 km** map, scroll to zoom about the pointer.
 

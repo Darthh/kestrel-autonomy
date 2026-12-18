@@ -145,36 +145,35 @@ export const drones = {
     sport: { speed: 87, climb: 20, descent: 15, tilt: 30, yaw: 8 },
     fpv: { tilt: 30, yaw: 8 },
   },
-  avata: {
+  shark: {
     id: 6,
-    name: "DJI Avata 2",
-    camera: "Goggles 3 wide",
-    lens: 0.68,
-    angle: -8,
-    tiltRange: [-85, 80],
-    pitch: 0,
-    bank: 1,
-    tone: 545,
-    zoom: 2,
-    normal: { speed: 8, climb: 6, descent: 6, tilt: 26, yaw: 90 },
-    sport: { speed: 16, climb: 9, descent: 9, tilt: 38, yaw: 150 },
-    fpv: { tilt: 50, yaw: 180 },
-  },
-  x10: {
-    id: 7,
-    name: "Skydio X10",
-    camera: "VT300-Z",
-    lens: 2.73,
-    angle: -14,
-    tiltRange: [-90, 90],
+    name: "SHARK",
+    camera: "Operator feed",
+    lens: 1.9,
+    angle: -64,
     pitch: 0,
     bank: 0,
-    tone: 157,
-    zoom: 128,
-    thermal: true,
-    normal: { speed: 16, climb: 6, descent: 4, tilt: 32, yaw: 75 },
-    sport: { speed: 20, climb: 6, descent: 4, tilt: 40, yaw: 100 },
-    fpv: { tilt: 40, yaw: 100 },
+    tone: 148,
+    zoom: 30,
+    altitude: 400,
+    drag: 0.3,
+    normal: { speed: 21, climb: 5, descent: 4, tilt: 30, yaw: 14 },
+    sport: { speed: 36, climb: 7, descent: 6, tilt: 35, yaw: 18 },
+    fpv: { tilt: 35, yaw: 18 },
+  },
+  hornet: {
+    id: 7,
+    name: "Wild Hornets FPV",
+    camera: "Analog pilot HUD",
+    lens: 0.8,
+    angle: -4,
+    pitch: 0.62,
+    bank: 1,
+    tone: 380,
+    zoom: 2,
+    normal: { speed: 22, climb: 7, descent: 4, tilt: 40, yaw: 110 },
+    sport: { speed: 33, climb: 11, descent: 7, tilt: 54, yaw: 145 },
+    fpv: { tilt: 56, yaw: 155 },
   },
 };
 
@@ -459,8 +458,7 @@ export class Flight {
     this.agl = Math.max(height, this.drone.altitude ?? 0);
     const roof = this.terrain.roof?.(this.x, this.y);
     this.aboveRoof = roof != null;
-    this.homeZ = (roof ?? this.terrain.ground(this.x, this.y)) + skid;
-    this.z = this.homeZ + this.agl;
+    this.z = (roof ?? this.terrain.ground(this.x, this.y)) + this.agl + skid;
     this.yaw = start.yaw * DEG;
     this.battery = 100;
     this.voltage = 4.1;

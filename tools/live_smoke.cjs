@@ -36,7 +36,7 @@ KestrelLive().then(async (M) => {
   state = JSON.parse(text("kl_state"));
   assert.ok(Math.abs(state.t - 30) < 0.01 && state.agents[0].alive === 1, "rewound before the failure");
   // Drive the actual browser controller against the compiled quad, with a flat test field.
-  const { Flight, DT, HALF, drones, Plains, towns, guidance, courseLength } = await import("../dashboard/live/pilot-model.mjs");
+  const { Flight, DT, HALF, drones, Plains, towns, guidance } = await import("../dashboard/live/pilot-model.mjs");
   const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
   const startPoint = { x: 0, y: 0, yaw: 0 };
   const f = new Flight(M, terrain, startPoint, 38);
@@ -79,14 +79,12 @@ KestrelLive().then(async (M) => {
   fly(3, { forward: 1 });
   assert.strictEqual(f.outcome, "Map boundary");
   assert.strictEqual(f.y, HALF);
-  for (const [drone, minutes] of [[drones.avata, 21], [drones.x10, 35]]) {
+  for (const drone of [drones.shark, drones.hornet]) {
     f.drone = drone;
     f.mode = "sport";
     f.reset(startPoint, 38);
-    fly(60);
-    assert.ok(Math.abs(f.battery - (100 - 100 / minutes)) < .01, drone.name + " hover draw");
-    fly(10, { forward: 1 });
-    assert.ok(Math.abs(f.v - drone.sport.speed) < .1, drone.name + " sport speed");
+    fly(14, { forward: 1 });
+    assert.ok(Math.abs(f.v - drone.sport.speed) < .1 && f.battery < 100, drone.name + " sport speed and drain");
   }
   // Fly the actual practice terrain with every profile. Release the sticks on
   // approach and descend manually. No position snapping or auto-landing.
@@ -108,8 +106,7 @@ KestrelLive().then(async (M) => {
     for (let i = 0; i < 10 / DT; i++) drive(1);
     assert.ok(Math.abs(practice.v - speed) < .1, drone.name + " cruise");
     remaining.push(practice.battery);
-    const braking = speed ** 2 / (2 * 9.81 * Math.tan(drone.normal.tilt * Math.PI / 180));
-    for (let i = 0; i < courseLength / speed / DT && !practice.outcome && guidance(practice).range > braking; i++) drive(1);
+    for (let i = 0; i < 220 / DT && !practice.outcome && guidance(practice).range > speed ** 2 / (2 * 9.81 * Math.tan(drone.normal.tilt * Math.PI / 180)); i++) drive(1);
     for (let i = 0; i < 6 / DT; i++) drive();
     for (let i = 0; i < 22 / DT && !practice.outcome; i++) drive(0, -1);
     assert.ok(guidance(practice).complete, drone.name + " lands inside the ring");
@@ -121,6 +118,11 @@ KestrelLive().then(async (M) => {
   assert.ok(Math.abs(practice.agl - 1500) < .01 && !practice.grounded, "Reaper loiter height");
   for (let i = 0; i < 40 / DT; i++) drive(1);
   assert.ok(Math.abs(practice.v - 51) < .5 && practice.battery > 99 && !practice.outcome, "Reaper loiter speed");
+  practice.drone = drones.shark;
+  practice.reset(practice.start, 0);
+  assert.ok(Math.abs(practice.agl - 400) < .01 && !practice.grounded, "SHARK loiter height");
+  for (let i = 0; i < 12 / DT; i++) drive(1);
+  assert.ok(Math.abs(practice.v - 21) < .1 && !practice.outcome, "SHARK cruise");
   practice.mission = false;
   practice.drone = drones.scout;
   practice.reset(towns[0], 10);

@@ -31,15 +31,16 @@ test("Every airframe has its own limits, camera damping, field of view, zoom and
   assert.equal(profiles.length, 8);
   for (const key of ["id", "lens", "tone"]) assert.equal(new Set(profiles.map((p) => p[key])).size, profiles.length);
   const menu = file("pilot.html").toString().match(/<select id="drone"[^>]*>([\s\S]*?)<\/select>/)[1];
+  assert.equal(menu.match(/<option /g).length, profiles.length);
   for (const [key, drone] of Object.entries(drones))
     assert.ok(menu.includes(`<option value="${key}">${drone.name}</option>`), drone.name);
   const pose = (drone) => cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0);
   assert.ok(pose(drones.swift).roll > pose(drones.scout).roll && pose(drones.scout).roll > pose(drones.atlas).roll);
   assert.equal(pose(drones.reaper).roll, 0);
-  assert.equal(pose(drones.avata).roll, 0.35);
-  assert.equal(pose(drones.avata).pitch, 0);
-  assert.equal(pose(drones.x10).roll, 0);
-  assert.equal(pose(drones.x10).pitch, 0);
+  assert.equal(pose(drones.shark).roll, 0);
+  assert.equal(pose(drones.shark).pitch, 0);
+  assert.equal(pose(drones.hornet).roll, 0.35);
+  assert.equal(pose(drones.hornet).pitch, -0.155);
   for (const drone of profiles) {
     assert.ok(drone.normal.speed < drone.sport.speed && drone.zoom >= 2, drone.name);
     assert.equal(drone.id, profiles.indexOf(drone), "wasm profile index");
