@@ -5,7 +5,6 @@
 #include <string>
 
 #include <geometry_msgs/msg/vector3_stamped.hpp>
-#include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/float64.hpp>
 #include <std_msgs/msg/string.hpp>
@@ -35,9 +34,10 @@ class MissionNode : public rclcpp::Node {
     MissionInputs in;
     in.t = t;
     in.nav.p = Vec3(m.pose.pose.position.x, m.pose.pose.position.y, m.pose.pose.position.z);
-    in.nav.v = Vec3(m.twist.twist.linear.x, m.twist.twist.linear.y, m.twist.twist.linear.z);
     const auto& o = m.pose.pose.orientation;
     in.nav.q = Quat(o.w, o.x, o.y, o.z);
+    const auto& v = m.twist.twist.linear;
+    in.nav.v = in.nav.q * Vec3(v.x, v.y, v.z);
     for (int r = 0; r < 3; ++r)
       for (int c = 0; c < 3; ++c) in.pos_cov(r, c) = m.pose.covariance[static_cast<std::size_t>(r * 6 + c)];
     in.battery = battery_;

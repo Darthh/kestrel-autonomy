@@ -42,6 +42,10 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../scenarios/nominal.cfg DESTINATIO
 if(BUILD_TESTING)
   find_package(launch_testing_ament_cmake REQUIRED)
   add_launch_test(test/test_sil.py TIMEOUT 300)
+  add_executable(test_odometry test/test_odometry.cpp)
+  target_link_libraries(test_odometry kestrel)
+  ament_target_dependencies(test_odometry nav_msgs)
+  add_test(NAME odometry COMMAND test_odometry)
 endif()
 
 ament_package()

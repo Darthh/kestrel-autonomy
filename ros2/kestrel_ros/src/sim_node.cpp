@@ -8,7 +8,6 @@
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <geometry_msgs/msg/twist_with_covariance_stamped.hpp>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
-#include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <std_msgs/msg/float64.hpp>
@@ -102,21 +101,7 @@ class SimNode : public rclcpp::Node {
     }
     if (k_ % 20 == 0) {
       const TruthState& x = vehicle_.truth();
-      nav_msgs::msg::Odometry o;
-      o.header.stamp = stamp(t);
-      o.header.frame_id = kNedFrame;
-      o.child_frame_id = kBodyFrame;
-      o.pose.pose.position.x = x.p.x();
-      o.pose.pose.position.y = x.p.y();
-      o.pose.pose.position.z = x.p.z();
-      o.pose.pose.orientation.w = x.q.w();
-      o.pose.pose.orientation.x = x.q.x();
-      o.pose.pose.orientation.y = x.q.y();
-      o.pose.pose.orientation.z = x.q.z();
-      o.twist.twist.linear.x = x.v.x();
-      o.twist.twist.linear.y = x.v.y();
-      o.twist.twist.linear.z = x.v.z();
-      truth_->publish(o);
+      truth_->publish(odometry(t, x.p, x.q, x.v));
       std_msgs::msg::Float64 b;
       b.data = battery_level_;
       battery_->publish(b);

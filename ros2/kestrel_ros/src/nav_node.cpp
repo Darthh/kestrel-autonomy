@@ -10,10 +10,10 @@
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <geometry_msgs/msg/twist_with_covariance_stamped.hpp>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
-#include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 
+#include "imu.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "topics.hpp"
 
@@ -44,58 +44,35 @@ class NavNode : public rclcpp::Node {
  private:
   void onImu(const sensor_msgs::msg::Imu& m) {
     const double t = seconds(m.header.stamp);
-    if (last_imu_ >= 0.0 && t > last_imu_) {
-      filter_->predict(Vec3(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z),
-                       Vec3(m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z), t - last_imu_);
-      // shortcut: one period for the whole history assumes a steady IMU rate; per-step times would not.
-      // The median of recent gaps ignores dropped bursts and clock jumps, yet follows a real rate change.
-      gaps_[static_cast<std::size_t>(samples_) % gaps_.size()] = t - last_imu_;
-      const auto n = static_cast<std::ptrdiff_t>(std::min<std::size_t>(static_cast<std::size_t>(samples_) + 1, gaps_.size()));
-      auto recent = gaps_;
-      std::nth_element(recent.begin(), recent.begin() + n / 2, recent.begin() + n);
-      imu_period_ = recent[static_cast<std::size_t>(n / 2)];
-      if (++samples_ % 4 == 0) publish(t);
-    }
-    last_imu_ = t;
+    const double dt = imuInterval(t, last_imu_);
+    if (dt <= 0.0) return;
+    filter_->predict(Vec3(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z),
+                     Vec3(m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z), dt);
+    // shortcut: one period for the whole history assumes a steady IMU rate; per-step times would not.
+    // The median of recent gaps ignores dropped bursts and clock jumps, yet follows a real rate change.
+    gaps_[static_cast<std::size_t>(samples_) % gaps_.size()] = dt;
+    const auto n = static_cast<std::ptrdiff_t>(std::min<std::size_t>(static_cast<std::size_t>(samples_) + 1, gaps_.size()));
+    auto recent = gaps_;
+    std::nth_element(recent.begin(), recent.begin() + n / 2, recent.begin() + n);
+    imu_period_ = recent[static_cast<std::size_t>(n / 2)];
+    if (++samples_ % 4 == 0) publish(t);
   }
 
   void apply(Measurement m, const builtin_interfaces::msg::Time& when) {
-    if (last_imu_ < 0.0) return;
+    if (!last_imu_) return;
     // Clamp before the cast: a stale stamp must not overflow int. Older than the history is refused by update().
-    const double steps = std::clamp((last_imu_ - seconds(when)) / imu_period_, 0.0, 1e6);
+    const double steps = std::clamp((*last_imu_ - seconds(when)) / imu_period_, 0.0, 1e6);
     m.delay_steps = static_cast<int>(std::lround(steps));
     filter_->update(m);
   }
 
   void publish(double t) {
     const NavState& x = filter_->state();
-    const MatN& P = filter_->cov();
-    nav_msgs::msg::Odometry o;
-    o.header.stamp = stamp(t);
-    o.header.frame_id = kNedFrame;
-    o.child_frame_id = kBodyFrame;
-    o.pose.pose.position.x = x.p.x();
-    o.pose.pose.position.y = x.p.y();
-    o.pose.pose.position.z = x.p.z();
-    o.pose.pose.orientation.w = x.q.w();
-    o.pose.pose.orientation.x = x.q.x();
-    o.pose.pose.orientation.y = x.q.y();
-    o.pose.pose.orientation.z = x.q.z();
-    o.twist.twist.linear.x = x.v.x();  // world-frame (NED) velocity
-    o.twist.twist.linear.y = x.v.y();
-    o.twist.twist.linear.z = x.v.z();
-    for (int r = 0; r < 3; ++r) {
-      for (int c = 0; c < 3; ++c) {
-        o.pose.covariance[static_cast<std::size_t>(r * 6 + c)] = P(r, c);
-        o.pose.covariance[static_cast<std::size_t>((r + 3) * 6 + c + 3)] = P(6 + r, 6 + c);
-        o.twist.covariance[static_cast<std::size_t>(r * 6 + c)] = P(3 + r, 3 + c);
-      }
-    }
-    odom_->publish(o);
+    odom_->publish(odometry(t, x.p, x.q, x.v, &filter_->cov()));
   }
 
   std::unique_ptr<NavFilter> filter_;
-  double last_imu_ = -1.0;
+  std::optional<double> last_imu_;
   double imu_period_ = 0.005;  // s, measured: the filter's history counts IMU steps, not seconds
   std::array<double, 15> gaps_{};  // recent IMU sample gaps
   long samples_ = 0;

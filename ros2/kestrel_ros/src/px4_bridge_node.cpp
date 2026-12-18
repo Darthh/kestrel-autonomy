@@ -22,6 +22,7 @@
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include "imu.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/sensors.hpp"
@@ -93,9 +94,9 @@ class Px4Bridge : public rclcpp::Node {
     // Integrate over the time since the previous sample we received, not the sample's own
     // period: a best-effort DDS link drops messages, and skipping their time would make the
     // filter's clock run slow. Gaps longer than 50 ms are not bridged.
-    const double dt = last_imu_us_ > 0 ? (static_cast<double>(m.timestamp) - static_cast<double>(last_imu_us_)) * 1e-6 : 0.0;
-    last_imu_us_ = m.timestamp;
-    if (dt <= 0.0 || dt > 0.05) return;
+    const auto elapsed = kestrel_ros::imuInterval(m.timestamp, last_imu_us_);
+    if (!elapsed || elapsed > 50000) return;
+    const double dt = static_cast<double>(elapsed) * 1e-6;
     const Vec3 accel(m.accelerometer_m_s2[0], m.accelerometer_m_s2[1], m.accelerometer_m_s2[2]);
     const Vec3 gyro(m.gyro_rad[0], m.gyro_rad[1], m.gyro_rad[2]);
     if (!filter_) {
@@ -209,7 +210,7 @@ class Px4Bridge : public rclcpp::Node {
   bool origin_set_ = false;
   double lat0_ = 0.0, lon0_ = 0.0, alt0_ = 0.0;
   std::uint64_t last_timestamp_ = 0;
-  std::uint64_t last_imu_us_ = 0;
+  std::optional<std::uint64_t> last_imu_us_;
   long samples_ = 0;
   rclcpp::Publisher<px4_msgs::msg::VehicleOdometry>::SharedPtr odom_;
   rclcpp::Subscription<px4_msgs::msg::SensorCombined>::SharedPtr imu_;

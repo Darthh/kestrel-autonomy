@@ -732,7 +732,9 @@ The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range 
 | `kestrel_mission` | odometry, battery | `/kestrel/accel_cmd`, the active tree branch, and the outcome |
 | `kestrel_px4_bridge` | `/fmu/out/sensor_combined`, `/fmu/out/vehicle_air_data`, `/fmu/out/vehicle_gps_position`, `/fmu/out/vehicle_attitude` (alignment); in simulation, SIH's ground truth for a stand-in camera and compass | `/fmu/in/vehicle_visual_odometry` |
 
-The navigation node applies every measurement at the time in its header stamp, so the filter's delayed-measurement replay absorbs both sensor latency and reordering between topics.
+On `/kestrel/odometry` and `/kestrel/truth`, pose uses `map_ned` and linear velocity uses `base_link_frd`. The mission node rotates that velocity back into NED. PX4 external vision still uses NED velocity.
+
+The navigation node uses sensor timestamps for delayed measurement replay. Both navigation and the PX4 bridge ignore repeated or older IMU samples. Restart the receiving node if the sensor clock resets.
 
 **PX4 software-in-the-loop: a GPS-denied survey.** `px4.yml` builds PX4 v1.15.4 and the Micro XRCE-DDS agent, starts PX4's SIH simulator, and runs Kestrel's bridge against it. PX4 then flies a small lawnmower survey on Kestrel's estimate with GPS denied:
 
