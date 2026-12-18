@@ -15,10 +15,10 @@ import sys
 import time
 
 import rclpy
-from px4_msgs.msg import EstimatorStatusFlags, VehicleCommand, VehicleLocalPosition, VehicleOdometry, VehicleStatus
+from px4_msgs.msg import (EstimatorStatusFlags, VehicleCommand, VehicleCommandAck, VehicleLocalPosition,
+                         VehicleOdometry, VehicleStatus)
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
-PX4 = sys.argv[1]  # folder with the px4-* client commands
 EARTH_RADIUS = 6371000.0  # m, PX4's CONSTANTS_RADIUS_OF_EARTH
 # Lawnmower legs as (north, east) from launch, m: three 40 m lanes 20 m apart, then home.
 # The first leg is flown on GPS; GPS is denied once PX4 holds at its end.
@@ -26,7 +26,7 @@ LEGS = [(40, 0), (40, 20), (0, 20), (0, 40), (40, 40), (0, 0)]
 
 
 def px4(*args):
-    subprocess.run([f"{PX4}/px4-{args[0]}", *args[1:]], check=True, timeout=30)
+    subprocess.run([f"{sys.argv[1]}/px4-{args[0]}", *args[1:]], check=True, timeout=30)
 
 
 class Check:
@@ -35,11 +35,13 @@ class Check:
         self.node = node
         self.ekf = self.kestrel = self.truth = self.flags = None
         self.armed = self.failsafe = False
+        self.nav_state = self.ack = None
         self.ev_vel_fused = False
         self.samples = []  # (EKF2 position, velocity, Kestrel position, velocity, truth position, velocity, phase)
         self.phase = 1
         self.kestrel_msgs = 0
         self.command = node.create_publisher(VehicleCommand, "/fmu/in/vehicle_command", 10)
+        node.create_subscription(VehicleCommandAck, "/fmu/out/vehicle_command_ack", self.on_ack, qos)
         node.create_subscription(VehicleLocalPosition, "/fmu/out/vehicle_local_position", self.on_ekf, qos)
         node.create_subscription(VehicleLocalPosition, "/fmu/out/vehicle_local_position_groundtruth", self.on_truth, qos)
         node.create_subscription(VehicleOdometry, "/fmu/in/vehicle_visual_odometry", self.on_kestrel, qos)
@@ -66,12 +68,22 @@ class Check:
     def on_status(self, m):
         self.armed = m.arming_state == VehicleStatus.ARMING_STATE_ARMED
         self.failsafe |= self.armed and m.failsafe
+        self.nav_state = m.nav_state
 
-    def reposition(self, north, east):
-        """Sends PX4 to (north, east) of where EKF2 had it at arming, through PX4's own navigator."""
+    def on_ack(self, m):
+        if m.command == VehicleCommand.VEHICLE_CMD_DO_REPOSITION and (m.target_system, m.target_component) == (1, 1):
+            self.ack = m
+
+    def spin(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+
+    def fly_to(self, north, east, timeout=45.0):
+        """Keep one absolute target and one deadline, even if DDS loses the command."""
         e, (x0, y0, _) = self.ekf, self.samples[0][0]
+        assert math.isfinite(e.ref_lat) and math.isfinite(e.ref_lon), "EKF2 has no global reference"
         m = VehicleCommand()
-        m.timestamp = self.node.get_clock().now().nanoseconds // 1000
         m.command = VehicleCommand.VEHICLE_CMD_DO_REPOSITION
         m.param1 = -1.0  # default cruise speed
         m.param2 = 1.0  # switch to Hold and fly there
@@ -80,30 +92,42 @@ class Check:
         m.param6 = e.ref_lon + math.degrees((y0 + east) / (EARTH_RADIUS * math.cos(math.radians(e.ref_lat))))
         m.target_system = m.target_component = m.source_system = m.source_component = 1
         m.from_external = True
-        self.command.publish(m)
+        start = time.monotonic()
+        initial = math.hypot(e.x - x0 - north, e.y - y0 - east)
+        attempts = 0
+        ack = None
+        distance = initial
+        while time.monotonic() - start < timeout:
+            assert self.armed and not self.failsafe, f"PX4 stopped flying: armed={self.armed}, failsafe={self.failsafe}"
+            # Commander acknowledges the mode switch. Navigator applies the target separately.
+            # Reassert it only if the aircraft hasn't started the leg.
+            if attempts < 3 and time.monotonic() - start >= attempts * 4 and initial - distance < 1.0:
+                attempts += 1
+                print(f"Target ({north}, {east}) m, attempt {attempts}, previous ack={ack}, distance={distance:.1f} m")
+                m.timestamp = self.ekf.timestamp  # SIH time, shared with the bridge
+                self.ack = ack = None
+                self.command.publish(m)
+            self.spin(0.5)
+            if self.ack is not None and self.ack.timestamp >= m.timestamp:
+                ack = self.ack.result
+                if ack not in (VehicleCommandAck.VEHICLE_CMD_RESULT_ACCEPTED, VehicleCommandAck.VEHICLE_CMD_RESULT_IN_PROGRESS,
+                               VehicleCommandAck.VEHICLE_CMD_RESULT_TEMPORARILY_REJECTED):
+                    raise AssertionError(f"PX4 rejected target ({north}, {east}) m: result={ack}")
+            p = self.ekf
+            distance = math.hypot(p.x - x0 - north, p.y - y0 - east)
+            speed = math.hypot(p.vx, p.vy)
+            if p.xy_valid and p.v_xy_valid and distance < 1.5 and speed < 0.5:
+                print(f"Reached ({north}, {east}) m, ack={ack}, distance={distance:.2f} m, speed={speed:.2f} m/s")
+                return time.monotonic() - start
+        raise AssertionError(f"PX4 did not reach ({north}, {east}) m within {timeout:.0f} s: "
+                             f"ack={ack}, nav_state={self.nav_state}, distance={distance:.1f} m, speed={speed:.2f} m/s")
 
 
 def main():
     rclpy.init()
     node = rclpy.create_node("kestrel_px4_check")
     c = Check(node)
-
-    def spin(seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            rclpy.spin_once(node, timeout_sec=0.05)
-
-    def fly_to(north, east, timeout=45.0):
-        """Repositions and waits until PX4's estimate is there and slow; returns seconds taken."""
-        c.reposition(north, east)
-        start = time.time()
-        while time.time() - start < timeout:
-            spin(0.5)
-            (x, y, _), (vx, vy, _) = c.samples[-1][0], c.samples[-1][1]
-            (x0, y0, _) = c.samples[0][0]
-            if math.hypot(x - x0 - north, y - y0 - east) < 1.5 and math.hypot(vx, vy) < 0.5:
-                return time.time() - start
-        raise AssertionError(f"PX4 did not reach ({north}, {east}) m within {timeout:.0f} s")
+    spin = c.spin
 
     # PX4's estimator converges and starts publishing its attitude, which the bridge aligns from;
     # how long that takes varies, so wait for the bridge rather than a fixed time.
@@ -126,21 +150,22 @@ def main():
     assert c.armed, "PX4 refused to arm"
     px4("commander", "takeoff")
     spin(30)
+    assert c.samples and c.samples[0][4][2] - c.truth[0][2] > 10.0, "PX4 did not climb before the survey"
     c.phase = 2
     px4("param", "set", "EKF2_EV_CTRL", "5")  # EKF2 fuses Kestrel's horizontal position and velocity
     spin(10)
-    legs = [fly_to(*LEGS[0])]
+    legs = [c.fly_to(*LEGS[0])]
     c.phase = 3
     px4("param", "set", "SIM_GPS_USED", "0")  # SIH's receiver loses its fix: no GPS for anyone
     spin(10)
     gps_off = c.flags is not None and not c.flags.cs_gps
-    legs += [fly_to(n, e) for n, e in LEGS[1:]]
+    legs += [c.fly_to(n, e) for n, e in LEGS[1:]]
     ev_only = c.flags is not None and not c.flags.cs_gps and c.flags.cs_ev_pos and c.flags.cs_ev_vel
     px4("commander", "land")
-    land_start = time.time()
-    while c.armed and time.time() - land_start < 120:
+    land_start = time.monotonic()
+    while c.armed and time.monotonic() - land_start < 120:
         spin(1)
-    land_s = time.time() - land_start
+    land_s = time.monotonic() - land_start
     node.destroy_node()
     rclpy.shutdown()
 

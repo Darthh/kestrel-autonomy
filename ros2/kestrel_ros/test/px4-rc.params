@@ -1,0 +1,5 @@
+# Sourced by PX4's POSIX rcS before EKF2 and the DDS client start.
+# SIH runs on a simulated clock. Keep that clock on both sides of DDS.
+param set UXRCE_DDS_SYNCT 0
+param set EKF2_EV_CTRL 0
+param set SIM_GPS_USED 10
