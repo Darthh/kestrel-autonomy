@@ -157,3 +157,21 @@ def test_legacy_landing_requires_confirmation_and_zero_is_a_valid_distance():
     assert metrics.compute(run)["landing_error"] == 0.0
     run.summary["landing_error"] = None
     assert metrics.compute(run)["landing_sigma"] is None
+
+
+@pytest.mark.parametrize("failure", [None, "seed", "ensemble", "swarm"])
+def test_dashboard_writes_report_but_fails_the_job_on_regressions(tmp_path, monkeypatch, failure):
+    from kestrel_tools import dashboard
+
+    run = make_run(expect_outcome="timeout" if failure == "seed" else "completed")
+    if failure == "ensemble":
+        run.config["expect_anees_in_bounds_min"] = "1"
+        run.telemetry["ex"][:] = 100
+    swarm = {"name": "survey", "failures": ["seed 1: incomplete"] if failure == "swarm" else []}
+    monkeypatch.setattr(dashboard.runner, "scenario_names", lambda: ["synthetic"])
+    monkeypatch.setattr(dashboard.runner, "run_many", lambda *args: [run])
+    monkeypatch.setattr(dashboard, "extras", lambda *args: {"swarm": [swarm]})
+    monkeypatch.setattr(dashboard, "write_live", lambda out: True)
+    status = dashboard.main(["--seeds", "1", "--traces", "0", "--out", str(tmp_path)])
+    assert (tmp_path / "data.js").is_file()
+    assert status == int(failure is not None)

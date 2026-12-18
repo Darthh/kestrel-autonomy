@@ -210,8 +210,11 @@ def _swarm(out_root: Path, seeds: int) -> list[dict]:
         with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
             runs = list(pool.map(lambda seed: runner.run_swarm(name, seed, out_root / "swarm"), range(1, seeds + 1)))
         ms = [metrics.swarm_metrics(r) for r in runs]
+        failures = [f"seed {r['seed']}: {check}" for r, m in zip(runs, ms)
+                    for check in rules.evaluate_swarm(r, m) if not check.passed]
         first = runs[0]
         out.append({
+            "failures": failures,
             "name": name, "description": first["config"].get("description", ""), "seeds": seeds,
             "lanes_completed_min": min(m["lanes_completed"] for m in ms),
             "duplicates_max": max(m["duplicate_lanes"] for m in ms),
@@ -322,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"live ground station written to {args.out / 'live'}" + ("" if found else " (no WebAssembly module found)"))
         return 0
 
+    if args.seeds < 1:
+        parser.error("--seeds must be positive")
     start = time.time()
     runs = (r for name in runner.scenario_names()
             for r in runner.run_many([name], range(1, args.seeds + 1), args.runs))
@@ -335,9 +340,13 @@ def main(argv: list[str] | None = None) -> int:
     for s in data["scenarios"]:
         nees = {True: "ok", False: "FAIL", None: "not checked"}[s["ensemble_passed"]]
         print(f"{s['name']:22s} {s['passed']:3d}/{s['total']} runs pass, ensemble NEES {nees}")
+    for swarm in data["swarm"]:
+        for failure in swarm["failures"]:
+            print(f"{swarm['name']} FAIL {failure}")
     o = data["overview"]
     print(f"{o['runs_passed']}/{o['runs_total']} runs pass; dashboard written to {args.out / 'index.html'}")
-    return 0
+    return int(o["runs_passed"] != o["runs_total"] or o["ensemble_passed"] != o["ensemble_checked"]
+               or any(s["failures"] for s in data["swarm"]))
 
 
 if __name__ == "__main__":

@@ -22,13 +22,16 @@ from pathlib import Path
 
 import numpy as np
 
-from . import metrics, rules, runner
+from . import metrics, rules, runner, utm
 
 # Headline numbers per scenario kind: (key, label, lower is better).
 SINGLE = [("rmse_h", "RMS error (m)", True), ("max_err", "max error (m)", True), ("nees_in_bounds", "NEES in bounds", False),
           ("end_time", "flight time (s)", True)]
 SWARM = [("coverage_time", "survey time (s)", True), ("lanes_completed", "lanes done", False),
          ("max_nav_error", "max nav error (m)", True)]
+UTM = [("min_separation", "flight separation (m)", False), ("traffic_miss", "traffic clearance (m)", False),
+       ("completed", "flights completed", False)]
+HEADLINES = {"single": SINGLE, "swarm": SWARM, "utm": UTM}
 CHANGE = 0.10  # relative change worth marking
 
 
@@ -37,37 +40,24 @@ def _median(values) -> float | None:
     return float(np.median(values)) if values else None
 
 
-def _single(name: str, seeds: range, out: Path) -> dict:
-    runs = [runner.run(name, seed, out) for seed in seeds]
-    checks = [rules.evaluate(r) for r in runs]
-    ensemble = all(c.passed for c in rules.evaluate_ensemble(runs))  # checks over all seeds (filter consistency)
-    computed = [metrics.compute(r) for r in runs]
-    return {
-        "kind": "single",
-        "passed": sum(all(c.passed for c in cs) for cs in checks) if ensemble else 0,
-        "metrics": {key: _median(m[key] for m in computed) for key, _, _ in SINGLE},
-    }
-
-
-def _swarm(name: str, seeds: range, out: Path) -> dict:
-    data = [runner.run_swarm(name, seed, out) for seed in seeds]
-    checks = [rules.evaluate_swarm(d) for d in data]
-    computed = [metrics.swarm_metrics(d) for d in data]
-    return {
-        "kind": "swarm",
-        "passed": sum(all(c.passed for c in cs) for cs in checks),
-        "metrics": {key: _median(m[key] for m in computed) for key, _, _ in SWARM},
-    }
-
-
 def summarize(seeds: int, workers: int | None = None) -> dict:
     """Every scenario with the build KESTREL_SIM points at."""
-    jobs = [(n, _single) for n in runner.scenario_names()] + [(n, _swarm) for n in runner.swarm_names()]
+    jobs = [(n, "single", runner.run, metrics.compute, rules.evaluate) for n in runner.scenario_names()]
+    jobs += [(n, "swarm", runner.run_swarm, metrics.swarm_metrics, rules.evaluate_swarm) for n in runner.swarm_names()]
+    jobs += [(n, "utm", utm.run, utm.metrics, utm.evaluate) for n in utm.utm_names()]
 
     def one(job):
-        name, fly = job
+        name, kind, fly, compute, evaluate = job
         try:
-            return name, {**fly(name, range(1, seeds + 1), Path(tmp)), "seeds": seeds}
+            runs = [fly(name, seed, Path(tmp)) for seed in range(1, seeds + 1)]
+            computed = [compute(r) for r in runs]
+            passed = sum(all(c.passed for c in evaluate(r, m)) for r, m in zip(runs, computed))
+            if kind == "single" and not all(c.passed for c in rules.evaluate_ensemble(runs)):
+                passed = 0
+            return name, {
+                "kind": kind, "seeds": seeds, "passed": passed,
+                "metrics": {key: _median(m[key] for m in computed) for key, _, _ in HEADLINES[kind]},
+            }
         except Exception as err:  # a build that cannot fly a scenario (e.g. a key it does not know) is reported, not fatal
             return name, {"error": str(err).splitlines()[0][:200], "seeds": seeds}
 
@@ -105,7 +95,7 @@ def diff(base: dict, head: dict) -> str:
         elif h["passed"] > b["passed"]:
             mark, better = " ✅", better + 1
         cells = []
-        for key, label, lower in SINGLE if h["kind"] == "single" else SWARM:
+        for key, label, lower in HEADLINES[h["kind"]]:
             x, y = b["metrics"].get(key), h["metrics"].get(key)
             arrow = ""
             if x is not None and y is not None and abs(y - x) > CHANGE * max(abs(x), 1e-9):
@@ -120,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="fly every scenario with one build and write a summary")
-    run.add_argument("--sim", required=True, help="the build's kestrel_sim (kestrel_swarm must sit beside it)")
+    run.add_argument("--sim", required=True, help="the build's kestrel_sim (kestrel_swarm and kestrel_utm must sit beside it)")
     run.add_argument("--seeds", type=int, default=5)
     run.add_argument("--out", type=Path, required=True)
     compare = sub.add_parser("diff", help="Markdown comparison of two summaries")
@@ -128,7 +118,10 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("head", type=Path)
     args = parser.parse_args(argv)
     if args.command == "run":
-        os.environ["KESTREL_SIM"] = str(Path(args.sim).resolve())
+        if args.seeds < 1:
+            parser.error("--seeds must be positive")
+        os.environ["KESTREL_SIM"] = str(Path(args.sim).absolute())
+        runner.find_sim()
         args.out.write_text(json.dumps(summarize(args.seeds), indent=1) + "\n", encoding="utf-8")
         return 0
     sys.stdout.write(diff(json.loads(args.base.read_text(encoding="utf-8")), json.loads(args.head.read_text(encoding="utf-8"))))

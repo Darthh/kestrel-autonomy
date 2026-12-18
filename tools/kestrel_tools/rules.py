@@ -160,9 +160,9 @@ SWARM_RULES = {
 }
 
 
-def evaluate_swarm(data: dict) -> list[Check]:
+def evaluate_swarm(data: dict, m: dict | None = None) -> list[Check]:
     """Checks a kestrel_swarm run against its scenario's expect_ lines."""
-    m = metrics.swarm_metrics(data)
+    m = m if m is not None else metrics.swarm_metrics(data)
     checks = []
     for key, raw in data["config"].items():
         if not key.startswith("expect_"):

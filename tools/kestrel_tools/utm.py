@@ -91,9 +91,9 @@ UTM_RULES = {
 }
 
 
-def evaluate(data: dict) -> list[Check]:
+def evaluate(data: dict, m: dict | None = None) -> list[Check]:
     """Checks a kestrel_utm run against its scenario's expect_ lines (all are minimums)."""
-    m = metrics(data)
+    m = m if m is not None else metrics(data)
     checks = []
     for key, raw in data["config"].items():
         if not key.startswith("expect_"):

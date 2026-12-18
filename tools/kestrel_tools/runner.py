@@ -35,14 +35,20 @@ def _execute(cmd: list[str], scenario: str, seed, timeout: float = 180) -> None:
 
 
 def find_sim(binary: str = "kestrel_sim") -> Path:
-    """A simulator binary: $KESTREL_SIM's folder, else build/. kestrel_swarm sits beside kestrel_sim."""
-    folders = [Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []
-    for folder in folders + [ROOT / "build"]:
-        for name in (binary, binary + ".exe"):
-            if (folder / name).exists():
-                return folder / name
+    """Use only the selected build, with the other binaries beside kestrel_sim."""
+    selected = os.environ.get("KESTREL_SIM")
+    if selected and binary == "kestrel_sim":
+        path = Path(selected).absolute()
+        if not path.is_file():
+            raise FileNotFoundError(f"KESTREL_SIM does not point to a file: {path}")
+        return path
+    folder = Path(selected).absolute().parent if selected else ROOT / "build"
+    for name in (binary, binary + ".exe"):
+        path = folder / name
+        if path.is_file():
+            return path
     raise FileNotFoundError(
-        f"{binary} not found. Build it with `cmake -B build && cmake --build build --config Release` "
+        f"{binary} not found in {folder}. Build it with `cmake -B build && cmake --build build --config Release` "
         "or point KESTREL_SIM at kestrel_sim inside the build folder."
     )
 

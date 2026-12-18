@@ -91,7 +91,7 @@ jobs:
         run: |
           for dir in . base; do
             cmake -S $dir -B $dir/build-regression -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
-            cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm --parallel
+            cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm kestrel_utm --parallel
           done
 
       - name: Fly every scenario with both builds (5 seeds) and compare
