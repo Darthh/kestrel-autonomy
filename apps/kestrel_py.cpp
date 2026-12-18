@@ -119,7 +119,7 @@ class Flight {
     d["end_time"] = r.end_time;
     d["waypoints_reached"] = reached;
     d["waypoints_total"] = static_cast<int>(r.waypoints.size());
-    d["landing_error"] = std::hypot(r.final_position.x() - scenario_.home[0], r.final_position.y() - scenario_.home[1]);
+    d["landing_error"] = r.landing_error;
     d["battery"] = agent_.battery();
     return d;
   }

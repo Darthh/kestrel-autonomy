@@ -25,6 +25,7 @@ struct RunResult {
   std::vector<Event> events;  // mission, sensor and integrity events, in time order
   std::vector<Vec3> waypoints;
   Vec3 final_position = Vec3::Zero();  // truth, where the run ended
+  std::optional<double> landing_error;  // horizontal distance to home after a confirmed landing
   int safety_overrides = 0;
   std::vector<Vec2> sar_targets;  // truth
   std::vector<Track> sar_tracks;  // confirmed tracks

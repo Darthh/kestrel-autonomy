@@ -276,7 +276,6 @@ std::vector<Deconfliction> deconflict(const std::vector<double>& filed_altitudes
       approved.push_back(filed);
       continue;
     }
-    d.changed = true;
     d.approved = false;
     const int delays = static_cast<int>(std::floor(p.max_delay / p.delay_step + 1e-9));
     for (int n = 0; n <= delays && !d.approved; ++n) {
@@ -289,6 +288,7 @@ std::vector<Deconfliction> deconflict(const std::vector<double>& filed_altitudes
         if (conflicts(mine) == 0) {
           d.delay = delay;
           d.altitude = alt;
+          d.changed = true;
           d.approved = true;
           approved.push_back(std::move(mine));
         }

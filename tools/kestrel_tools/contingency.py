@@ -92,7 +92,7 @@ def score(result: dict) -> float:
     s = result["waypoints_reached"] / max(1, result["waypoints_total"])
     if result["outcome"] in ("emergency_land", "diverged", "timeout"):
         s -= 2.0
-    if result["landing_error"] > 15.0:
+    if result["landing_error"] is not None and result["landing_error"] > 15.0:
         s -= 1.0
     return s
 
@@ -295,7 +295,7 @@ def evaluate(episodes: int = 200, first_seed: int = 100_000) -> dict:
                 "score": float(scores.mean()),
                 "survey_flown": float(np.mean([r["waypoints_reached"] / max(1, r["waypoints_total"]) for r in results])),
                 "came_down_away": float(np.mean([r["outcome"] in ("emergency_land", "diverged", "timeout") for r in results])),
-                "landed_off_home": float(np.mean([r["landing_error"] > 15.0 for r in results])),
+                "landed_off_home": float(np.mean([r["landing_error"] is not None and r["landing_error"] > 15.0 for r in results])),
                 "completed": float(np.mean([r["outcome"] == "completed" for r in results])),
             }
     out["episodes"] = episodes

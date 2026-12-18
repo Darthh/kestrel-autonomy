@@ -45,6 +45,18 @@ def test_windows_parse_like_the_simulator():
     assert windows({}, "k") == []
 
 
+def test_gps_outages_count_elapsed_intervals_and_pass_exact_limits():
+    run = make_run(n=3001, expect_gps_denied_time_min="240", expect_gps_denied_time_max="240")
+    run.telemetry["gps"][400:2800] = 0
+    assert all(c.passed for c in rules.evaluate(run))
+    run.telemetry["gps"][:] = 0
+    assert metrics.compute(run)["gps_denied_time"] == 300
+    run.telemetry["gps"][:-1] = 1
+    assert metrics.compute(run)["gps_denied_time"] == 0
+    run.summary["end_time"] = 300.025
+    assert metrics.compute(run)["gps_denied_time"] == 0.025
+
+
 def test_rules_report_pass_and_fail():
     checks = {c.rule: c for c in rules.evaluate(make_run(expect_outcome="completed", expect_rmse_max="0.5"))}
     assert checks["outcome"].passed
@@ -115,19 +127,33 @@ def test_boolean_limits_can_expect_a_negative_result(value):
         rules.evaluate(run)
 
 
-def test_dashboard_reports_the_failing_seed_and_its_actual_limit():
+@pytest.mark.parametrize("outcome,error,limit", [
+    ("timeout", None, "requires landing"),
+    ("rth:link_lost", 6, "<= 4.2"),
+])
+def test_dashboard_reports_the_failing_seed_and_its_actual_limit(outcome, error, limit):
     from kestrel_tools import dashboard
 
     a, b = [make_run(expect_outcome="completed", expect_imu_fault_within="1",
                      expect_landing_within_3sigma="yes", gyro_stuck="2-5") for _ in range(2)]
     a.events = [{"kind": "imu_fault", "t": 2.1}]
+    a.summary["landing_error"] = 8
     b.seed = 2
-    b.summary["outcome"] = "timeout"
+    b.summary.update(outcome=outcome, landing_error=error)
     a.telemetry["pxx"][:] = 100
     a.telemetry["px"][-1] = 8.0
     b.telemetry["px"][-1] = 6.0
     data = dashboard.build(iter([a, b]), seeds=2, traces=0, seconds=0)
     checks = data["scenarios"][0]["checks"]
-    assert [row["worst"] for row in checks] == ["timeout", None, 6]
-    assert checks[-1]["limit"] == "<= 4.2"
+    assert [row["worst"] for row in checks] == [outcome, None, error]
+    assert checks[-1]["limit"] == limit
     assert data["overview"]["runs_passed"] == 1
+
+
+def test_legacy_landing_requires_confirmation_and_zero_is_a_valid_distance():
+    run = make_run(expect_landing_within_3sigma="false")
+    assert not rules.evaluate(run)[0].passed
+    run.events = [{"kind": "landed", "t": 9.9}]
+    assert metrics.compute(run)["landing_error"] == 0.0
+    run.summary["landing_error"] = None
+    assert metrics.compute(run)["landing_sigma"] is None

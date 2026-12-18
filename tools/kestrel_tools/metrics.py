@@ -214,6 +214,13 @@ def compute(run: Run) -> dict:
 
     ship = run.summary.get("ship")
     home = [float(v) for v in run.config.get("home", "0 0").split()]  # the launch pad, north east
+    landing_error = run.summary.get("landing_error")
+    # Older summaries only recorded touchdown for ships. Require a landing event for those runs.
+    if "landing_error" not in run.summary and first_event(run, "landed"):
+        if ship:
+            landing_error = float(ship["deck_offset"]) if ship["touched_down"] else None
+        else:
+            landing_error = math.hypot(run.col("px")[-1] - home[0], run.col("py")[-1] - home[1])
     return {
         **ship_metrics(ship),
         **payload_metrics(run),
@@ -223,7 +230,7 @@ def compute(run: Run) -> dict:
         "rmse_h_gps": _rms(err[gps]),
         "max_err": _max(err),
         "max_err_denied": _max(err[~gps]),
-        "gps_denied_time": float(np.sum(~gps) * np.median(np.diff(t))) if len(t) > 1 else 0.0,
+        "gps_denied_time": round(float(np.diff(t, append=run.summary["end_time"])[~gps].sum()), 9),
         "max_err_glitch": _max(err[in_glitch]),
         "max_err_v": _max(np.abs(run.col("ez") - run.col("pz"))),
         "yaw_max_err_deg": _max(np.abs(yaw_err)),
@@ -243,9 +250,8 @@ def compute(run: Run) -> dict:
         "nees_in_bounds": float(np.mean((nees > lo) & (nees < hi))),
         "within_3sigma": float(np.mean(err <= 3.0 * sigma)),
         "yaw_rmse_deg": _rms(yaw_err),
-        # From a ship, home is the landing spot on its moving deck.
-        "landing_error": float(ship["deck_offset"]) if ship else float(np.hypot(run.col("px")[-1] - home[0], run.col("py")[-1] - home[1])),
-        "landing_sigma": float(sigma[-1]),
+        "landing_error": landing_error,
+        "landing_sigma": float(sigma[-1]) if landing_error is not None else None,
         "max_range": _max(np.hypot(run.col("px") - home[0], run.col("py") - home[1])),
         "fence_radius": float(run.summary["fence_radius"]),
         "min_battery": float(np.min(run.col("battery"))),

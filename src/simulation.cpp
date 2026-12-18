@@ -1157,6 +1157,10 @@ RunResult AgentSim::result() const {
   }
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
+  if (st_->mission.finished() && result.outcome != "failed" && st_->vehicle.onGround() && result.touchdown.t >= 0.0) {
+    result.landing_error = result.ship ? result.touchdown.deck_offset
+                                     : std::hypot(result.final_position.x() - st_->s.home[0], result.final_position.y() - st_->s.home[1]);
+  }
   result.wave_offs = st_->mission.waveOffs();
   result.load = st_->vehicle.slungLoad();
   result.max_swing = st_->max_swing;

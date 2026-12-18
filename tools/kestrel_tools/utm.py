@@ -69,7 +69,7 @@ def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = (
     data = json.loads((out / "utm.json").read_text(encoding="utf-8"))
     with open(out / "remote_id.csv", newline="", encoding="utf-8") as f:
         data["remote_id"] = list(csv.DictReader(f))
-    data["config"] = runner.scenario_config(scenario)
+    data["config"] = runner.scenario_config(scenario, overrides)
     return data
 
 

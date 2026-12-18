@@ -106,6 +106,14 @@ TEST(Simulation, LostLinkTriggersReturnWithinTheTimeout) {
   EXPECT_LE(rth->t - s.link_losses.front().start, s.link_timeout + 0.15);  // 10 Hz decision loop
 }
 
+TEST(Simulation, GroundEffectLandingRequiresContact) {
+  const RunResult r = runScenario(load("dryden_wind"), 1);
+  ASSERT_EQ(r.outcome, "completed");
+  EXPECT_GE(r.touchdown.t, 0.0);
+  EXPECT_TRUE(r.landing_error.has_value());
+  EXPECT_DOUBLE_EQ(r.final_position.z(), 0.0);
+}
+
 TEST(Simulation, CriticalBatteryLandsInPlace) {
   Scenario s = load("nominal");
   s.battery_start = 5.9;  // already critical, before a low-battery return can land on the pad

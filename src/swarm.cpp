@@ -1152,8 +1152,10 @@ SwarmResult SwarmWorld::result() const {
   result.duplicate_lanes = im_->duplicates;
   result.end_time = im_->t;
   result.min_separation = std::isfinite(im_->min_separation) ? im_->min_separation : 0.0;
-  result.intruder_miss = std::isfinite(im_->intruder_miss) ? im_->intruder_miss : 0.0;
-  result.well_clear_lost = im_->well_clear_lost;
+  if (std::isfinite(im_->intruder_miss)) {
+    result.intruder_miss = im_->intruder_miss;
+    if (!im_->s.well_clear.empty()) result.well_clear_lost = im_->well_clear_lost;
+  }
   result.link_delivery = im_->link_tries > 0 ? static_cast<double>(im_->link_heard) / static_cast<double>(im_->link_tries) : 0.0;
   return result;
 }
@@ -1164,8 +1166,16 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   o << std::fixed << std::setprecision(2);
   o << "{\n  \"scenario\": " << jsonString(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
     << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation;
-  if (!w.s.intruder.empty()) o << ",\n  \"intruder_miss\": " << r0.intruder_miss;
-  if (!w.s.well_clear.empty()) o << ",\n  \"well_clear_lost\": " << r0.well_clear_lost;
+  if (!w.s.intruder.empty()) {
+    o << ",\n  \"intruder_miss\": ";
+    if (r0.intruder_miss) o << *r0.intruder_miss;
+    else o << "null";
+  }
+  if (!w.s.well_clear.empty()) {
+    o << ",\n  \"well_clear_lost\": ";
+    if (r0.well_clear_lost) o << *r0.well_clear_lost;
+    else o << "null";
+  }
   if (w.s.link_budget) o << ",\n  \"comm_range\": " << w.s.comm_range << ",\n  \"link_delivery\": " << r0.link_delivery;
   o << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {

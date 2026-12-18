@@ -1067,6 +1067,12 @@ expect_landing_error_max = 3
 expect_anees_in_bounds_min = 0.85
 ```
 
+The Python runners score the effective scenario after applying `--set` overrides in order. GPS outage time counts the elapsed intervals with GPS unavailable, including any partial final interval.
+
+`landing_error` is `null` until the mission finishes with confirmed ground or deck contact. Both landing distance and 3σ checks fail without a landing. For rotor and ground-effect simulations, the controller reduces thrust during the final settling interval on land to prevent hovering just above the pad.
+
+If no drone is airborne while the intruder is present, the configured `intruder_miss` and `well_clear_lost` measurements are `null` and fail their checks. A measured zero remains valid. Only approved air traffic plans with an actual change of altitude or departure time count toward `expect_utm_changed_min`.
+
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `duration`, `altitude`, `cruise_speed` | 600 s, 40 m, 10 m/s | Run length and flight profile |

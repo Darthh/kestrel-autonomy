@@ -116,7 +116,9 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   for (std::size_t i = 0; i < result.waypoints.size(); ++i) {
     summary << (i ? ", " : "") << "[" << result.waypoints[i].x() << ", " << result.waypoints[i].y() << "]";
   }
-  summary << "]";
+  summary << "],\n  \"landing_error\": ";
+  if (result.landing_error) summary << *result.landing_error;
+  else summary << "null";
   if (result.ship) {
     const Touchdown& td = result.touchdown;
     summary << ",\n  \"ship\": {\"touched_down\": " << (td.t >= 0.0 ? "true" : "false") << ", \"on_deck\": "

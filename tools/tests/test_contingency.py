@@ -16,6 +16,13 @@ needs_module = pytest.mark.skipif(not HAVE_MODULE, reason="kestrel_py not built 
 
 
 @needs_module
+def test_timeout_has_no_landing_distance_or_off_home_penalty():
+    result = contingency.fly("duration=10\n", 1)
+    assert result["outcome"] == "timeout" and result["landing_error"] is None
+    assert contingency.score(result) == -2.0
+
+
+@needs_module
 def test_environment_passes_gymnasiums_checks():
     from gymnasium.utils.env_checker import check_env
 

@@ -463,7 +463,8 @@
       const nees = h("td", "num");
       if (sc.ensemble_passed === null) nees.textContent = "not checked";
       else nees.append(statusChip(sc.ensemble_passed, pct(sc.ensemble.inside)));
-      const landing = h("td", "num", fmt(Math.max(...sc.per_seed.map((p) => p.landing_error)), 1) + " m");
+      const errors = sc.per_seed.map((p) => p.landing_error).filter(Number.isFinite);
+      const landing = h("td", "num", errors.length ? fmt(Math.max(...errors), 1) + " m" : "–");
       tr.append(name, expected, runs, nees, landing);
       tr.addEventListener("click", () => {
         showView("explorer");

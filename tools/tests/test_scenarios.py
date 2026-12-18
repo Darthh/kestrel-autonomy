@@ -42,3 +42,12 @@ def test_filter_is_consistent_across_seeds(scenario, suite):
 def test_simulator_rejects_unknown_scenario_keys(runs_dir):
     with pytest.raises(RuntimeError, match="unknown scenario key 'gps_outage'"):
         runner.run("nominal", 1, runs_dir / "bad", overrides=("gps_outage=10-20",))
+
+
+@pytest.mark.parametrize("scenario", ["nominal", "ship_recovery"])
+def test_airborne_timeout_has_no_landing_score(scenario, tmp_path):
+    run = runner.run(scenario, 1, tmp_path, ("duration=10", "expect_landing_within_3sigma=true"))
+    assert run.summary["outcome"] == "timeout" and run.col("pz")[-1] < -20
+    checks = [c for c in rules.evaluate(run) if c.rule.startswith("landing_")]
+    assert len(checks) == 2
+    assert all(c.actual is None and not c.passed and c.margin < 0 for c in checks)

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -97,8 +98,9 @@ struct SwarmResult {
   int duplicate_lanes = 0;  // lanes flown to completion by more than one agent
   double end_time = 0.0;
   double min_separation = 0.0;  // m, closest two airborne vehicles came (truth)
-  double intruder_miss = 0.0;   // m, closest the intruder came to an airborne vehicle (truth); 0 without one
-  double well_clear_lost = 0.0;  // s, summed over vehicles, spent inside the intruder's well-clear volume (truth)
+  // No measurement unless an airborne vehicle and the intruder overlapped in time.
+  std::optional<double> intruder_miss;    // m, closest approach (truth)
+  std::optional<double> well_clear_lost;  // s inside the configured well-clear volume, summed over vehicles
   double link_delivery = 0.0;   // share of swarm messages delivered under link_budget; 0 without it
 };
 

@@ -23,6 +23,14 @@ def test_the_committed_traffic_sample_is_the_generated_one():
     assert utm.SAMPLE.read_text(encoding="utf-8") == utm.synthetic_traffic()
 
 
+def test_air_traffic_scoring_uses_the_last_override(tmp_path):
+    data = utm.run("utm_corridor", 1, tmp_path, ("duration=5", "expect_utm_completed_min=0.5",
+                                                "expect_utm_completed_min = 0"))
+    assert data["config"]["duration"] == "5"
+    check = next(c for c in utm.evaluate(data) if c.rule == "utm_completed_min")
+    assert check.actual == 0 and check.passed
+
+
 def test_without_deconfliction_the_flights_and_the_helicopter_come_close(tmp_path):
     # Two operators file the same survey at the same time from pads 15 m apart (8 seeds:
     # 1.7-3.6 m apart without deconfliction, 58-60 m with it).

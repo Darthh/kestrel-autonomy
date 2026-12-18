@@ -83,7 +83,9 @@ TEST(Utm, DeconflictionKeepsTheFirstFilerAndMovesTheRest) {
   EXPECT_TRUE(w[0].approved && w[0].changed);
   EXPECT_GT(w[0].delay, 0.0);
   p.max_delay = 30.0;
-  EXPECT_FALSE(deconflict({40.0}, plan, {wall}, p)[0].approved);
+  const auto rejected = deconflict({40.0}, plan, {wall}, p);
+  EXPECT_FALSE(rejected[0].approved);
+  EXPECT_FALSE(rejected[0].changed);
 }
 
 TEST(Utm, ReadsOpenSkyStyleTrafficAndInterpolates) {

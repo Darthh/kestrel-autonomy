@@ -67,7 +67,7 @@ def scenario_path(name: str) -> Path:
     return Path(name) if name.endswith(".cfg") else SCENARIO_DIR / f"{name}.cfg"
 
 
-def scenario_config(name: str) -> dict[str, str]:
+def scenario_config(name: str, overrides: tuple[str, ...] = ()) -> dict[str, str]:
     """A scenario file's key/value pairs, parsed with the same rules as the C++ side."""
     config: dict[str, str] = {}
     for line in scenario_path(name).read_text(encoding="utf-8").splitlines():
@@ -75,6 +75,9 @@ def scenario_config(name: str) -> dict[str, str]:
         if line:
             key, _, value = line.partition("=")
             config[key.strip()] = value.strip()
+    for override in overrides:
+        key, _, value = override.partition("=")
+        config[key.strip()] = value.strip()
     return config
 
 
@@ -103,7 +106,7 @@ class Run:
         return self.telemetry[name]
 
 
-def load_run(directory: Path, scenario: str) -> Run:
+def load_run(directory: Path, scenario: str, overrides: tuple[str, ...] = ()) -> Run:
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     with open(directory / "telemetry.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -113,34 +116,24 @@ def load_run(directory: Path, scenario: str) -> Run:
     }
     with open(directory / "events.csv", newline="", encoding="utf-8") as f:
         events = [{"t": float(r["t"]), "kind": r["kind"], "detail": r["detail"]} for r in csv.DictReader(f)]
-    return Run(scenario, int(summary["seed"]), summary, telemetry, events, scenario_config(scenario))
+    return Run(scenario, int(summary["seed"]), summary, telemetry, events, scenario_config(scenario, overrides))
 
 
 def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...]) -> list[str]:
     cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out)]
-    source = scenario_config(scenario).get("map_source", "")
+    source = scenario_config(scenario, overrides).get("map_source", "")
     for override in overrides:
         cmd += ["--set", override]
-        key, _, value = override.partition("=")
-        source = value.strip() if key.strip() == "map_source" else source
     if source.startswith("atlas:"):
         atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
     return cmd
-
-
-def _load(out: Path, scenario: str, overrides: tuple[str, ...]) -> Run:
-    result = load_run(out, scenario)
-    for override in overrides:
-        key, _, value = override.partition("=")
-        result.config[key.strip()] = value.strip()
-    return result
 
 
 def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> Run:
     """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read."""
     out = Path(out_root) / scenario_path(scenario).stem / str(seed)
     _execute(_sim_cmd(scenario, out, overrides) + ["--seed", str(seed)], scenario, seed)
-    return _load(out, scenario, overrides)
+    return load_run(out, scenario, overrides)
 
 
 def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> dict:
@@ -151,7 +144,7 @@ def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ..
         cmd += ["--set", override]
     _execute(cmd, scenario, seed)
     data = json.loads((out / "swarm.json").read_text(encoding="utf-8"))
-    data.update(config=scenario_config(scenario), seed=seed)
+    data.update(config=scenario_config(scenario, overrides), seed=seed)
     return data
 
 
@@ -169,7 +162,7 @@ def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = 
         out = Path(out_root) / scenario_path(name).stem
         cmd = _sim_cmd(name, out, overrides) + ["--seeds", ",".join(map(str, seeds)), "--threads", str(threads)]
         _execute(cmd, name, f"{seeds[0]}..{seeds[-1]}", timeout=180 * len(seeds) / threads + 60)
-        return [_load(out / str(seed), name, overrides) for seed in seeds]
+        return [load_run(out / str(seed), name, overrides) for seed in seeds]
 
     with ThreadPoolExecutor(max_workers=max(1, cpus // threads)) as pool:
         return [r for runs in pool.map(batch, scenarios) for r in runs]

@@ -100,9 +100,12 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
             passed, limit = actual is not None and actual > 0.0, "> 0 (never inside)"
             margin = _relative(actual, 10.0) if actual is not None else None
         elif kind == "3sigma":
-            bound = 3.0 * m["landing_sigma"]
-            passed, limit = actual <= bound, f"<= {bound:.1f}"
-            margin = _relative(bound - actual, bound)
+            if actual is None:
+                passed, limit = False, "requires landing"
+            else:
+                bound = 3.0 * m["landing_sigma"]
+                passed, limit = actual <= bound, f"<= {bound:.1f}"
+                margin = _relative(bound - actual, bound)
         elif kind == "max":
             passed, limit = actual is not None and actual <= float(raw), f"<= {raw}"
             margin = _relative(float(raw) - actual, float(raw)) if actual is not None else None
@@ -113,8 +116,8 @@ def evaluate(run: Run, m: dict | None = None) -> list[Check]:
             expected = raw.strip().lower()
             if expected not in {"yes", "no", "true", "false", "1", "0"}:
                 raise ValueError(f"{key} expects a boolean, got {raw!r}")
-            if expected in {"no", "false", "0"}:
-                passed = actual is not None and not passed
+            if actual is not None and expected in {"no", "false", "0"}:
+                passed = not passed
                 limit = "false" if kind == "true" else f"not ({limit})"
                 margin = -margin if margin is not None else None
         if margin is None:

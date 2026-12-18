@@ -275,6 +275,9 @@ Vec3 Mission::accelCommand(const NavState& nav, double t) const {
   }
   v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : kLandFast);
   Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel;
+  // Unload the rotors while settling on the pad so ground effect cannot hold the aircraft just above it.
+  if (guidance_.mode == GuidanceMode::Land && !ship_ && still_since_ >= 0.0 && (s_.rotor_model || s_.ground_effect))
+    a.z() = kMaxAccelV;
   limitHorizontal(a, kMaxAccelH);
   a.z() = std::clamp(a.z(), -kMaxAccelV, kMaxAccelV);
   return a;
