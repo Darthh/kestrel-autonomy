@@ -140,6 +140,7 @@ class SwarmWorld {
   bool shotDown(int i) const;  // downed by an air defense, not a simulated failure
   const std::vector<Lane>& lanes() const;
   int laneOwner(int lane) const;   // the agent whose own plan holds it, or -1
+  double surveyTime() const;  // first time all lanes were complete, or -1
   int laneDoneBy(int lane) const;  // -1 while unfinished
   const std::vector<SwarmEvent>& events() const;
   int rangeFusions(int i) const;   // ranges agent i has fused from neighbours

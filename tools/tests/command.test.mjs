@@ -382,6 +382,14 @@ test(
   { skip: !existsSync(wasm) },
   async () => {
     const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+    engine.start("agents = 2\nduration = 10\n", 1);
+    engine.advance(0.5);
+    engine.command("wind", 9, 200);
+    const at = engine.time(), expected = engine.read("export");
+    engine.advance(0.5);
+    engine.command("fail", 1);
+    assert.equal(engine.exportAt(at), expected);
+    assert.notEqual(engine.read("export"), expected);
     for (const model of aircraft) {
       const p = template("sandbox", presets, model);
       const flat = { ground: () => 0, baseHeight: 0 };
@@ -410,6 +418,12 @@ test(
         );
         assert.equal(data.done, 7);
         assert.equal(data.completed, 3);
+        const partial = rec.frames.findIndex((f) => f.lanes.some((l) => l[1] >= 0));
+        assert.ok(partial > 0);
+        assert.equal(summary(rec, partial).surveyed, null);
+        const firstComplete = rec.frames.find((f) => f.lanes.every((l) => l[1] >= 0));
+        assert.ok(data.surveyed > 0 && Math.abs(firstComplete.t - data.surveyed) <= 0.51);
+        assert.equal(data.surveyed, firstComplete.surveyed);
       } else if (id === "wildfire") {
         assert.equal(data.reassignments, 2);
         assert.equal(data.done, 7);

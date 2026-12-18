@@ -80,6 +80,7 @@ Config LiveSession::config(double before) const {
   Config c = Config::parse(base_, "live");
   std::vector<std::string> keys;
   for (const Command& cmd : commands_) {
+    if (cmd.t >= before) continue;
     if (std::find(keys.begin(), keys.end(), cmd.key) == keys.end()) keys.push_back(cmd.key);
   }
   for (const std::string& key : keys) {
@@ -169,11 +170,13 @@ double LiveSession::rewind(double target) {
   return from;
 }
 
-std::string LiveSession::exportConfig() const {
+std::string LiveSession::exportConfig(double at) const {
+  // Include commands issued on the selected frame, stamped half a step after time().
+  const double before = at < 0 ? 1e18 : at + 1.0 / world_->scenario().sensors.imu_rate;
   std::ostringstream o;
-  o << "# Exported from the Kestrel live ground station at t = " << num(world_->time(), 1) << " s, seed " << seed_ << ".\n"
+  o << "# Exported from the Kestrel live ground station at t = " << num(at < 0 ? world_->time() : at, 1) << " s, seed " << seed_ << ".\n"
     << "# Replay: kestrel_swarm this.cfg --seed " << seed_ << "\n";
-  const Config c = config(1e18);  // keep it alive: entries() returns a reference into it
+  const Config c = config(before);  // keep it alive: entries() returns a reference into it
   for (const auto& [key, value] : c.entries()) o << key << " = " << value << "\n";
   return o.str();
 }
@@ -227,7 +230,7 @@ std::string LiveSession::state() const {
     const MatN& P = f.cov();
     const AgentStatus st = a.status();
     const Mission& m = a.mission();
-    std::string outcome = !w.alive(i) ? (w.shotDown(i) ? "shot_down" : "failed") : (a.done() ? a.outcome() : "flying");
+    std::string outcome = !w.alive(i) ? (w.shotDown(i) ? "shot_down" : "failed") : ((a.done() || w.finished()) ? a.outcome() : "flying");
     o << (i ? "," : "") << "{\"id\":" << i << ",\"alive\":" << (w.alive(i) && outcome != "crashed" ? 1 : 0) << ",\"outcome\":" << jsonString(outcome)
       << ",\"p\":[" << num(x.p.x(), 2) << "," << num(x.p.y(), 2) << "," << num(-x.p.z(), 1) << "],\"v\":[" << num(x.v.x(), 2) << ","
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
@@ -277,7 +280,8 @@ std::string LiveSession::state() const {
   o << "],\"lanes\":[";
   for (int j = 0; w.scenario().skill.empty() && j < static_cast<int>(w.lanes().size()); ++j)
     o << (j ? "," : "") << "[" << w.laneOwner(j) << "," << w.laneDoneBy(j) << "]";
-  o << "],\"vehicles\":[";
+  const double surveyed = w.surveyTime();
+  o << "],\"surveyed\":" << (surveyed < 0.0 ? "null" : num(surveyed, 2)) << ",\"vehicles\":[";
   const auto vehicles = w.vehicles();
   for (std::size_t k = 0; k < vehicles.size(); ++k) o << (k ? "," : "") << "[" << num(vehicles[k].x(), 1) << "," << num(vehicles[k].y(), 1) << "]";
   o << "],\"tracks\":[";

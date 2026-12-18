@@ -349,7 +349,7 @@ export function summary(rec, k = rec.frames.length - 1) {
     events,
     time: f.t,
     finished: f.finished,
-    surveyed: events.filter((e) => e.kind === "lane_done").at(-1)?.t ?? null,
+    surveyed: f.surveyed ?? null,
     reassignments: events.filter((e) => e.kind === "handoff").length,
     completed: agents.filter((a) => a.status === "completed").length,
   };
@@ -361,6 +361,8 @@ export class Engine {
   constructor(module) {
     this.module = module;
     this.create = module.cwrap("kl_create", "number", ["string", "number"]);
+    this.time = module.cwrap("kl_time", "number", []);
+    this.exportAt = module.cwrap("kl_export_at", "string", ["number"]);
     this.advance = module.cwrap("kl_advance", null, ["number"]);
     this.read = (k) => module.UTF8ToString(module.ccall("kl_" + k, "number", [], []));
     this.ops = {

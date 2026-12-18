@@ -1099,6 +1099,12 @@ const AgentSim& SwarmWorld::agent(int i) const { return *im_->agents[static_cast
 bool SwarmWorld::alive(int i) const { return im_->alive[static_cast<std::size_t>(i)] != 0; }
 bool SwarmWorld::shotDown(int i) const { return im_->shot_down[static_cast<std::size_t>(i)] != 0; }
 const std::vector<Lane>& SwarmWorld::lanes() const { return im_->lanes; }
+double SwarmWorld::surveyTime() const {
+  const auto& times = im_->done_at;
+  if (!im_->s.skill.empty() || times.empty()) return -1.0;
+  const auto bounds = std::minmax_element(times.begin(), times.end());
+  return *bounds.first < 0.0 ? -1.0 : *bounds.second;
+}
 int SwarmWorld::laneDoneBy(int lane) const { return im_->done_by[static_cast<std::size_t>(lane)]; }
 const std::vector<SwarmEvent>& SwarmWorld::events() const { return im_->events; }
 int SwarmWorld::rangeFusions(int i) const { return im_->fusions[static_cast<std::size_t>(i)]; }

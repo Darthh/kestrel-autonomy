@@ -52,6 +52,33 @@ TEST(LiveSession, AnExportedSessionReplaysBitForBit) {
   expectSameAsReplay(live, exported, 4);
 }
 
+TEST(LiveSession, HistoricalExportKeepsOnlyCommandsThroughTheSelectedFrame) {
+  LiveSession live(kScenario, 4);
+  live.advance(1.5);
+  live.addZone("gps_jammers", 300, 100, 120);
+  const auto at = live.time();
+  const auto expected = live.exportConfig();
+  live.advance(0.5);
+  live.endZone("gps_jammers", 0);
+  live.setWind(9.0, 200.0);
+  const auto latest = live.exportConfig();
+  EXPECT_EQ(live.exportConfig(at), expected);
+  EXPECT_NE(latest, expected);
+  EXPECT_EQ(live.exportConfig(), latest);
+}
+
+TEST(LiveSession, TimeLimitEndsFlightWithoutCompletingSurvey) {
+  LiveSession live("duration = 10\nagents = 2\n", 1);
+  live.advance(2.0);
+  EXPECT_NE(live.state().find("\"outcome\":\"flying\""), std::string::npos);
+  live.advance(10.0);
+  ASSERT_TRUE(live.finished());
+  const auto final = live.state();
+  EXPECT_EQ(final.find("\"flying\""), std::string::npos);
+  EXPECT_NE(final.find("\"outcome\":\"timeout\""), std::string::npos);
+  EXPECT_NE(final.find("\"surveyed\":null"), std::string::npos);
+}
+
 TEST(LiveSession, AnAirDefenseDownsEachDroneSixSecondsAfterLaunch) {
   LiveSession live(kScenario, 4);
   live.advance(20.0);

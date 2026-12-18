@@ -101,7 +101,10 @@ export function experiment(plan, n, diff, makeConfig, progress, finish) {
     else progress("Completed " + data.progress + " / " + n + " pairs");
   };
   worker.onerror = (e) => stop(Error(e.message || "The experiment worker could not start."));
-  worker.postMessage({ configs, seed: plan.seed, n, previous: base?.series.map((pair) => pair[0]) });
+  // A saved build comparison holds that build's unchanged plan on the right.
+  const side = JSON.stringify(base?.candidate) === key ? 1 : 0;
+  const previous = base?.series.slice(0, n).map((pair) => pair[side]);
+  worker.postMessage({ configs, seed: plan.seed, n, previous });
   return { active: true, cancel: () => stop(null, null) };
 }
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
@@ -116,14 +119,23 @@ const gap = ([a, b]) =>
     return on !== alive || action !== phase || Math.hypot(y - n, x - e) > 1;
   });
 const traces = (data) => data.series[0].map((s) => s.trace);
-function divergence(data) {
-  const [a, b] = traces(data);
-  let i = 0,
-    j = 0;
-  for (const time of [...new Set([...a, ...b].map((x) => x[0]))].sort((a, b) => a - b)) {
-    while (a[i + 1]?.[0] <= time) i++;
-    while (b[j + 1]?.[0] <= time) j++;
-    if (gap([a[i], b[j]])) return time;
+function sampleAt(rows, t) {
+  const i = rows.findIndex((r) => r[0] >= t);
+  if (i < 0) return rows.at(-1);
+  const b = rows[i];
+  if (!i || b[0] === t) return b;
+  const a = rows[i - 1], u = (t - a[0]) / (b[0] - a[0]);
+  // Only positions interpolate. State changes take effect at their recorded time.
+  return [t, ...a.slice(1).map(([n, e, alive, phase], j) => {
+    const [y, x] = b[j + 1];
+    return [n + u * (y - n), e + u * (x - e), alive, phase];
+  })];
+}
+export function divergence(data) {
+  const paths = traces(data);
+  const times = new Set(paths.flat().map((row) => row[0]));
+  for (const t of [...times].sort((a, b) => a - b)) {
+    if (gap(paths.map((path) => sampleAt(path, t)))) return t;
   }
   return null;
 }
@@ -171,9 +183,9 @@ export function results(data) {
       ])
     ) +
     "</details>" +
-    '<p class="muted">Completion counts all lanes or a recovered skill flight. Error is sampled in flight every ' +
-    data.series[0][0].trace[1]?.[0] +
-    " s. Shorter runs can include early failure.</p>" +
+    '<p class="muted">Completion counts all lanes or a recovered skill flight. In-flight error sampling intervals (A / B) are ' +
+    traces(data).map((path) => path[1] ? path[1][0] + " s" : "—").join(" / ") +
+    ". Shorter runs can include early failure.</p>" +
     '<div class="row">' +
     btn("compare", "Compare first seed", true) +
     btn("download", "Export results") +
@@ -197,8 +209,8 @@ export function compare(data) {
   const at = (t) =>
     paths
       .map((samples, i) => {
-        const rows = samples.filter((row) => row[0] <= t),
-          last = rows.at(-1);
+        const last = sampleAt(samples, t);
+        const rows = [...samples.filter((row) => row[0] < last[0]), last];
         return (
           "<div><small>" +
           (i ? "B · Comparison" : "A · Baseline") +
@@ -254,7 +266,7 @@ export function compare(data) {
     '" step=".1" value="' +
     (first ?? duration) +
     '">' +
-    '<p class="muted">North is up. Both views share a clock and scale. Differences include a changed behavior, loss of an aircraft or more than one metre between position estimates. Sampling limits timing precision.</p></div>'
+    '<p class="muted">North is up. Both views share a clock and scale. Positions are interpolated between samples. Differences include a changed behavior, loss of an aircraft or more than one metre between position estimates. Sampling limits timing precision.</p></div>'
   );
 }
 export async function validation() {

@@ -61,10 +61,11 @@ EMSCRIPTEN_KEEPALIVE const char* kl_layers() {
   out = session ? session->layers() : "{}";
   return out.c_str();
 }
-EMSCRIPTEN_KEEPALIVE const char* kl_export() {
-  out = session ? session->exportConfig() : "";
+EMSCRIPTEN_KEEPALIVE const char* kl_export_at(double at) {
+  out = session ? session->exportConfig(at) : "";
   return out.c_str();
 }
+EMSCRIPTEN_KEEPALIVE const char* kl_export() { return kl_export_at(-1); }
 EMSCRIPTEN_KEEPALIVE const char* kl_tree(int agent) {
   if (guarded([&] { out = session->tree(agent); })) out = "null";
   return out.c_str();

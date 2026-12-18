@@ -432,7 +432,7 @@ function advance() {
   const state = engine.state();
   if (state.t <= current().t && !state.finished) throw Error("The simulator clock stopped.");
   simulated += state.t - current().t;
-  rec.push({ ...state, layers: rec.layers }, (i) => engine.tree(i));
+  rec.push({ ...state, nextTime: engine.time(), layers: rec.layers }, (i) => engine.tree(i));
   k++;
   replayActions();
   simulationBusy += performance.now() - started;
@@ -605,7 +605,7 @@ async function start(plan, at = 0, autoplay = false, spec = null) {
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);
     const record = new Recorder(plan, layers, site, estimate(plan, model(plan)).seconds);
-    record.push({ ...engine.state(), layers }, (i) => engine.tree(i));
+    record.push({ ...engine.state(), nextTime: engine.time(), layers }, (i) => engine.tree(i));
     rec = record;
     coverage = map.coverage = new Coverage(rec);
     selected = 0;
@@ -1118,7 +1118,7 @@ const actions = {
       )
     ),
   print: () => window.print(),
-  cfg: () => download("kestrel.cfg", "# Seed " + rec.plan.seed + "\n" + engine.read("export"), "text/plain"),
+  cfg: () => download("kestrel.cfg", "# Seed " + rec.plan.seed + "\n" + engine.exportAt(current().nextTime), "text/plain"),
   export: () =>
     download("kestrel-run.json", {
       ...planFile(rec.plan),
@@ -1127,7 +1127,7 @@ const actions = {
       marks: marks.filter((o) => o.t <= current().t),
       images: photos.filter((o) => o.t <= current().t),
       decisions: [...decisions],
-      cfg: engine.read("export"),
+      cfg: engine.exportAt(current().nextTime),
       summary: summary(rec, k),
       frames: rec.frames.slice(0, k + 1).map(({ layers, ...f }) => f),
     }),

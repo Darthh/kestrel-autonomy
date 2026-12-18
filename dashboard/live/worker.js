@@ -15,8 +15,7 @@ async function run({ configs, seed, n, previous }) {
       let f = engine.state(),
         sum = 0,
         samples = 0,
-        alerts = 0,
-        survey = null;
+        alerts = 0;
       const step = Math.max(2, Math.ceil(duration / 550)),
         trace = [];
       for (let j = 0; j <= Math.ceil(duration / step) + 1; j++) {
@@ -25,8 +24,7 @@ async function run({ configs, seed, n, previous }) {
             sum += a.err ** 2;
             samples++;
           }
-        for (const [t, , kind] of f.events) {
-          if (kind === "lane_done") survey = t;
+        for (const [, , kind] of f.events) {
           if (["rth", "emergency", "agent_failed", "shot_down", "crashed"].includes(kind)) alerts++;
         }
         if (i === 0)
@@ -37,12 +35,12 @@ async function run({ configs, seed, n, previous }) {
       }
       if (!f.finished) throw Error("The experiment exceeded its scenario clock.");
       const returned = f.agents.filter((a) => a.outcome === "completed").length;
-      const complete = f.lanes.length ? f.lanes.every((l) => l[1] >= 0) : returned === f.agents.length;
+      const complete = f.lanes.length ? f.surveyed != null : returned === f.agents.length;
       pair.push({
         t: f.t,
         complete,
         returned,
-        survey,
+        survey: f.surveyed,
         alerts,
         outcomes: f.agents.map((a) => a.outcome),
         touchdown: f.agents[0].touchdown,
