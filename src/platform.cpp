@@ -11,13 +11,16 @@ namespace {
 
 // Notional figures. DIS: domain 1 land, 2 air; land category 1 tank, 2 armoured fighting vehicle,
 // 28 air defence; air category 1 fighter, 20 attack helicopter.
-constexpr std::array<PlatformKind, 5> kKinds{{
-    {"tank", false, 18.0, 1, 1, 0, 0.0, 0.0, 0.0, 0.0},
-    {"apc", false, 20.0, 1, 2, 0, 0.0, 0.0, 0.0, 0.0},
-    {"sam", false, 15.0, 1, 28, 2, 600.0, 300.0, 0.5, 10.0},
-    {"jet", true, 250.0, 2, 1, 0, 0.0, 0.0, 0.0, 0.0},
-    {"helo", true, 80.0, 2, 20, 0, 0.0, 0.0, 0.0, 0.0},
-}};
+const std::array<PlatformKind, 5>& kinds() {
+  static const std::array<PlatformKind, 5> k{{
+      {"tank", false, 18.0, {1, 1, -1, 1, 0, 0, 0}, 0, 0.0, 0.0, 0.0, 0.0},
+      {"apc", false, 20.0, {1, 1, -1, 2, 0, 0, 0}, 0, 0.0, 0.0, 0.0, 0.0},
+      {"sam", false, 15.0, {1, 1, -1, 28, 0, 0, 0}, 2, 600.0, 300.0, 0.5, 10.0},
+      {"jet", true, 250.0, {1, 2, -1, 1, 0, 0, 0}, 0, 0.0, 0.0, 0.0, 0.0},
+      {"helo", true, 80.0, {1, 2, -1, 20, 0, 0, 0}, 0, 0.0, 0.0, 0.0, 0.0},
+  }};
+  return k;
+}
 constexpr double kMaxGrade = 0.6;     // rise over run at which a ground platform is down to kSlowest
 constexpr double kSlowest = 0.25;     // share of its speed left on the steepest slopes
 constexpr double kGradeLook = 5.0;    // m ahead over which the grade is measured
@@ -25,8 +28,9 @@ constexpr double kGradeLook = 5.0;    // m ahead over which the grade is measure
 }  // namespace
 
 const PlatformKind* platformKind(const std::string& name) {
-  const auto it = std::find_if(kKinds.begin(), kKinds.end(), [&](const PlatformKind& k) { return name == k.name; });
-  return it == kKinds.end() ? nullptr : &*it;
+  const auto& k = kinds();
+  const auto it = std::find_if(k.begin(), k.end(), [&](const PlatformKind& x) { return name == x.name; });
+  return it == k.end() ? nullptr : &*it;
 }
 
 void Platform::step(double dt, const Terrain& terrain) {

@@ -8,6 +8,7 @@
 // network with its own entity type and force. Performance figures are notional, not any real
 // system's.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,25 +19,29 @@ namespace kestrel {
 
 class Terrain;
 
-// One kind of platform: notional performance, and its SISO-REF-010 DIS domain and category.
+// One kind of platform: notional performance, and its SISO-REF-010 DIS entity type. The built-in
+// kinds below; a scenario derives its own types from them (key platform_types).
 struct PlatformKind {
-  const char* name;
-  bool air;
-  double max_speed;  // m/s
-  std::uint8_t dis_domain, dis_category;
+  std::string name;
+  bool air = false;
+  double max_speed = 0.0;  // m/s
+  // kind, domain, country, category, subcategory, specific, extra; country -1: by side (blue 225
+  // United States, red and neutral 0 other).
+  std::array<int, 7> dis{1, 1, -1, 0, 0, 0, 0};
   // Air defence: an unarmed kind has no missiles.
-  int missiles;
-  double radar_range;    // m, slant range at which it engages a drone in line of sight
-  double missile_speed;  // m/s, averaged over the flight
-  double pk;             // chance one missile downs its drone
-  double reload;         // s between launches
+  int missiles = 0;
+  double radar_range = 0.0;    // m, slant range at which it engages a drone in line of sight
+  double missile_speed = 0.0;  // m/s, averaged over the flight
+  double pk = 0.0;             // chance one missile downs its drone
+  double reload = 0.0;         // s between launches
 };
 
 // tank | apc | sam (ground), jet | helo (air); nullptr for any other name.
 const PlatformKind* platformKind(const std::string& name);
 
 struct Platform {
-  std::string kind, side;   // side: blue | red | neutral
+  std::string kind, side;   // kind: its type's name; side: blue | red | neutral
+  PlatformKind type;        // its performance, a built-in kind or the scenario's own type
   double speed = 0.0;       // m/s along the route, at most the kind's max_speed
   std::vector<Vec3> route;  // NED; on the ground the terrain sets the height
   // State, advanced by step().
@@ -46,7 +51,7 @@ struct Platform {
   int missiles = 0;
   double ready = 0.0;  // s, when it can launch again
 
-  const PlatformKind& spec() const { return *platformKind(kind); }
+  const PlatformKind& spec() const { return type; }
   bool tracked() const { return !spec().air && side != "blue"; }  // a ground vehicle the drones track
   // Drives or flies toward the next route point. A ground platform keeps to the terrain and slows
   // on slopes: full speed on the flat, down to a quarter at a 60 % grade or steeper.

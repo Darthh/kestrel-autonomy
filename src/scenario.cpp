@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -185,7 +186,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platforms", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -387,6 +388,47 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(s.intruder.size() == 6 && s.intruder[2] > 0.0 && std::hypot(s.intruder[3], s.intruder[4]) <= 100.0 && s.intruder[5] >= 0.0,
             "intruder needs north east altitude v_north v_east start: altitude above 0, speed up to 100 m/s, start from 0 s");
   }
+  // Platform types, "name base field value ...": a built-in kind with some figures replaced.
+  std::map<std::string, PlatformKind> types;
+  {
+    std::istringstream entries(c.text("platform_types", ""));
+    std::string item;
+    while (std::getline(entries, item, ',')) {
+      std::istringstream in(item);
+      std::string name, base;
+      if (!(in >> name) || name == "none") continue;
+      in >> base;
+      const PlatformKind* k = platformKind(base);
+      require(k != nullptr && platformKind(name) == nullptr && types.count(name) == 0,
+              "platform_types entries are 'name base field value ...': a new name, then tank, apc, sam, jet or helo: '" + item + "'");
+      PlatformKind t = *k;
+      t.name = name;
+      auto number = [&](const std::string& what, const std::string& text, double lo, double hi) {
+        std::istringstream v(text);
+        double x = 0.0;
+        require(static_cast<bool>(v >> x) && v.eof() && x >= lo && x <= hi,
+                "platform_types: " + what + " must be a number in [" + std::to_string(static_cast<long>(lo)) + ", " +
+                    std::to_string(static_cast<long>(hi)) + "] in '" + item + "'");
+        return x;
+      };
+      for (std::string field, value; in >> field;) {
+        require(static_cast<bool>(in >> value), "platform_types: " + field + " needs a value in '" + item + "'");
+        if (field == "speed") {
+          t.max_speed = number(field, value, 0.0, 400.0);
+        } else if (field == "dis") {
+          std::istringstream parts(value);
+          std::string part;
+          std::size_t j = 0;
+          for (; j < 7 && std::getline(parts, part, '.'); ++j) t.dis[j] = static_cast<int>(number("each dis field", part, 0.0, j == 2 ? 65535.0 : 255.0));
+          require(j == 7 && parts.peek() == std::char_traits<char>::eof() && t.dis[0] == 1 && t.dis[1] == (t.air ? 2 : 1),
+                  "platform_types: dis is kind.domain.country.category.subcategory.specific.extra, a platform (1) in its base's domain (1 land, 2 air): '" + item + "'");
+        } else {
+          require(false, "platform_types: unknown field '" + field + "' (speed or dis)");
+        }
+      }
+      types[name] = t;
+    }
+  }
   {
     std::istringstream entries(c.text("platforms", ""));
     std::string item;
@@ -394,8 +436,9 @@ Scenario Scenario::fromConfig(const Config& c) {
       std::istringstream in(item);
       Platform p;
       if (!(in >> p.kind) || p.kind == "none") continue;
-      const PlatformKind* k = platformKind(p.kind);
-      require(k != nullptr, "platforms: unknown kind '" + p.kind + "' (tank, apc, sam, jet or helo)");
+      const auto custom = types.find(p.kind);
+      const PlatformKind* k = custom != types.end() ? &custom->second : platformKind(p.kind);
+      require(k != nullptr, "platforms: unknown kind '" + p.kind + "' (tank, apc, sam, jet, helo or a platform_types name)");
       std::vector<double> v;
       in >> p.side >> p.speed;
       for (double x = 0.0; in >> x;) v.push_back(x);
@@ -403,13 +446,14 @@ Scenario Scenario::fromConfig(const Config& c) {
       require(in.eof() && (p.side == "blue" || p.side == "red" || p.side == "neutral") && p.speed >= 0.0 &&
                   p.speed <= k->max_speed && !v.empty() && v.size() % dims == 0,
               "platforms entries are 'kind side speed north east ...' ('north east altitude ...' in the air), side blue, red or neutral, a " +
-                  p.kind + " at 0 to " + std::to_string(static_cast<int>(k->max_speed)) + " m/s: '" + item + "'");
+                  p.kind + " at 0 to " + std::to_string(static_cast<long>(k->max_speed)) + " m/s: '" + item + "'");
       for (std::size_t j = 0; j < v.size(); j += dims) {
         require(std::abs(v[j]) <= kMaxDistance && std::abs(v[j + 1]) <= kMaxDistance && (dims == 2 || (v[j + 2] > 0.0 && v[j + 2] <= 15000.0)),
                 "platforms: route points within 100 km of home, altitudes in (0, 15000] m");
         p.route.emplace_back(v[j], v[j + 1], dims == 3 ? -v[j + 2] : 0.0);
       }
       p.p = p.route.front();
+      p.type = *k;
       p.missiles = k->missiles;
       s.platforms.push_back(p);
     }

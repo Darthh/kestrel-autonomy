@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@ namespace {
 Platform make(const std::string& kind, double speed, std::vector<Vec3> route) {
   Platform p;
   p.kind = kind;
+  p.type = *platformKind(kind);
   p.side = "red";
   p.speed = speed;
   p.route = std::move(route);
@@ -87,7 +89,7 @@ TEST(Platform, AnAircraftFliesItsRouteIn3DOverTheTerrain) {
   EXPECT_TRUE(jet.p.isApprox(Vec3(0, 0, -100) + 500.0 * Vec3(0, 1000, -200).normalized(), 1e-9));
   EXPECT_FALSE(platformKind("submarine"));
   EXPECT_TRUE(platformKind("helo")->air);
-  EXPECT_EQ(platformKind("sam")->dis_category, 28);
+  EXPECT_EQ(platformKind("sam")->dis[3], 28);
 }
 
 TEST(Scenario, PlatformsParseAndBadOnesAreRefused) {
@@ -174,4 +176,25 @@ TEST(SwarmWorld, ARedSamFiresItsMagazineOnlyAtDronesInLineOfSight) {
   EXPECT_LT(masked.east, -50.0);  // all three flew out west, in range the whole time
   EXPECT_EQ(masked.left, 2);
   EXPECT_TRUE(run("blue", {}).launches.empty());
+}
+
+TEST(Scenario, PlatformTypesSetTheirOwnSpeedAndDisIdentity) {
+  const Scenario s = parse({"agents=2", "platform_types=t90 tank speed 16 dis 1.1.0.1.2.3.0, fast jet speed 300",
+                            "platforms=t90 red 16 0 0 100 0, fast neutral 300 0 0 100 100 0 100, tank red 5 0 0"});
+  ASSERT_EQ(s.platforms.size(), 3u);
+  const PlatformKind& t90 = s.platforms[0].spec();
+  EXPECT_EQ(s.platforms[0].kind, "t90");
+  EXPECT_EQ(t90.max_speed, 16.0);
+  EXPECT_EQ(t90.dis, (std::array<int, 7>{1, 1, 0, 1, 2, 3, 0}));
+  EXPECT_TRUE(s.platforms[0].tracked());  // still a ground vehicle, like its base
+  EXPECT_TRUE(s.platforms[1].spec().air);
+  EXPECT_EQ(s.platforms[1].spec().dis[2], -1);  // country still by side
+  EXPECT_EQ(s.platforms[2].spec().max_speed, platformKind("tank")->max_speed);  // the built-in kind is untouched
+  for (const char* bad : {"platform_types=tank tank speed 10", "platform_types=x boat", "platform_types=x tank wings 3",
+                          "platform_types=x tank speed", "platform_types=x tank speed 500", "platform_types=x tank dis 1.2.0.1.0.0.0",
+                          "platform_types=x tank dis 1.1.0.1", "platform_types=x tank dis 1.1.0.1.0.0.0.0", "platform_types=x tank dis 1.1.0.300.0.0.0",
+                          "platform_types=x tank, x apc"}) {
+    EXPECT_THROW(parse({"agents=2", bad}), std::runtime_error) << bad;
+  }
+  EXPECT_THROW(parse({"agents=2", "platform_types=t90 tank speed 16", "platforms=t90 red 17 0 0"}), std::runtime_error);  // over its top speed
 }

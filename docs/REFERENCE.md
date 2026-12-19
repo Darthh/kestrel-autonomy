@@ -809,7 +809,9 @@ Constructive military simulations such as AFSIM model a battlefield as platforms
 | `jet` | air | 250 m/s | 1.2.*c*.1 fighter | none |
 | `helo` | air | 80 m/s | 1.2.*c*.20 attack helicopter | none |
 
-The figures are notional, chosen for a swarm's few-kilometre world; none is a real system's. Ground platforms keep to the terrain and slow on slopes, from full speed on the flat to a quarter at a 60 % grade, measured 5 m ahead. Aircraft fly straight lines between their points and turn instantly at them.
+The figures are notional, chosen for a swarm's few-kilometre world; none is a real system's.
+
+**Platform types.** As AFSIM's `platform_type` does, a scenario can field its own types derived from these kinds with `platform_types`, comma separated: `name base field value ...`. `speed` sets the type's top speed (0 to 400 m/s) and `dis` its full SISO-REF-010 entity type (kind.domain.country.category.subcategory.specific.extra, a platform in its base's domain), so a federate shows the exact model: `t90 tank speed 16 dis 1.1.0.1.2.3.0` then `platforms = t90 red 12 ...`. A type keeps everything else from its base. Its name goes in markings and events in place of the kind's, and a name may not shadow a built-in kind. Ground platforms keep to the terrain and slow on slopes, from full speed on the flat to a quarter at a 60 % grade, measured 5 m ahead. Aircraft fly straight lines between their points and turn instantly at them.
 
 What the swarm does with them (the drones fly for blue):
 
@@ -1138,6 +1140,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
 | `intruder` | none | A non-cooperative aircraft, straight and level: north east altitude v_north v_east start time |
+| `platform_types` | none | Scenario types from the built-in kinds: `name base speed m/s dis k.d.c.c.s.s.e`, comma separated |
 | `platforms` | none | Battlefield platforms, comma separated: `kind side speed north east ...` (`north east altitude ...` for `jet` and `helo`); kinds `tank`, `apc`, `sam`, `jet`, `helo`; sides `blue`, `red`, `neutral`. See [Battlefield platforms](#battlefield-platforms) |
 | `daa_sensor`, `daa_fov`, `daa_range` | `ideal`, 110 15°, 2000 m | Sensor that tracks the intruder: `ideal` (all-round, 1 km, 3 m noise) or `radar` (forward sector of these half-angles, range-dependent error, one-look detection chance 0.5 at `daa_range`) |
 | `well_clear` | none | Well-clear volume kept from the intruder and scored: horizontal and vertical m, optional modified tau s (`609.6 76.2` is ASTM F3442) |
