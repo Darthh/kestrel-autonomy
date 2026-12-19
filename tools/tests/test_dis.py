@@ -55,8 +55,8 @@ def ecef_to_ned(x, y, z):
     return ((lat - lat0) * DEG * A, (lon - lon0) * DEG * A * math.cos(lat0 * DEG), -(h - alt0))
 
 
-def entity_state(exercise, site, app, entity, kind, domain, ned, marking=b"") -> bytes:
-    return ESPDU.pack(7, exercise, 1, 1, 0, 144, 0, 0, site, app, entity, 1, 0,
+def entity_state(exercise, site, app, entity, kind, domain, ned, marking=b"", force=1) -> bytes:
+    return ESPDU.pack(7, exercise, 1, 1, 0, 144, 0, 0, site, app, entity, force, 0,
                       kind, domain, 225, 1, 0, 0, 0, *([0] * 7), 0.0, 0.0, 0.0, *ned_to_ecef(*ned),
                       0.0, 0.0, 0.0, 0, 2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, marking, 0)
 
@@ -134,7 +134,8 @@ def test_entities_from_another_simulation_come_in(tmp_path):
             send = lambda b: tx.sendto(b, ("127.0.0.1", port))  # noqa: E731
             send(entity_state(1, 7, 3, 1, 1, 2, aircraft, b"HELO"))
             for i, v in enumerate(vehicles):
-                send(entity_state(1, 7, 3, 10 + i, 1, 1, v))
+                send(entity_state(1, 7, 3, 10 + i, 1, 1, v, force=2))  # opposing
+            send(entity_state(1, 7, 3, 12, 1, 1, (300.0, 0.0, 0.0)))  # a friendly tank: the drones' own side, not a target
             send(entity_state(2, 7, 3, 99, 1, 2, (0.0, 0.0, -50.0)))  # another exercise
             send(entity_state(1, 1, 1, 99, 1, 2, (0.0, 0.0, -50.0)))  # our own site and application
             send(entity_state(1, 7, 3, 98, 3, 1, (0.0, 0.0, 0.0)))    # a lifeform
@@ -154,7 +155,7 @@ def test_entities_from_another_simulation_come_in(tmp_path):
         sink.close()
     heard = rows(tmp_path / "dis.csv", "rx")
     assert heard, out.stdout
-    assert {int(r["entity"]) for r in heard} == {1, 10, 11}
+    assert {int(r["entity"]) for r in heard} == {1, 10, 11}  # not the friendly tank
     expected = {1: aircraft, 10: vehicles[0], 11: vehicles[1]}
     for r in heard:
         got = (float(r["north"]), float(r["east"]), float(r["down"]))
@@ -175,3 +176,33 @@ def test_without_a_federate_it_flies_as_kestrel_swarm(tmp_path):
     subprocess.run([str(find_sim("kestrel_swarm")), str(scenario_path("swarm_intruder")), "--seed", "4", "--out", str(tmp_path / "swarm")],
                    check=True, capture_output=True, timeout=300)
     assert (tmp_path / "dis" / "swarm.json").read_bytes() == (tmp_path / "swarm" / "swarm.json").read_bytes()
+
+
+def test_platforms_go_out_with_their_own_type_and_side(tmp_path):
+    rx = free_udp()
+    listen = free_udp()
+    port = listen.getsockname()[1]
+    listen.close()
+    rx.settimeout(5)
+    subprocess.run([str(find_sim("kestrel_dis")), str(scenario_path("armor_column")), "--out", str(tmp_path), "--seconds", "2",
+                    "--speed", "0", "--rate", "1", "--send", f"127.0.0.1:{rx.getsockname()[1]}", "--listen", f"127.0.0.1:{port}"],
+                   check=True, capture_output=True, timeout=120)
+    pdus = []
+    rx.settimeout(0.5)
+    try:
+        while True:
+            pdus.append(ESPDU.unpack(rx.recv(2048)))
+    except socket.timeout:
+        pass
+    rx.close()
+    first = {f[10]: f for f in reversed(pdus)}  # each entity's PDU at t = 0
+    assert sorted(first) == [1, 2, 3, 4, 5, 6, 7]  # three drones, then the column in scenario order
+    assert all(first[e][11] == 1 and first[e][13:17] == (1, 2, 225, 50) for e in (1, 2, 3))  # friendly UAVs
+    expected = {4: (1, b"TANK1"), 5: (2, b"APC2"), 6: (2, b"APC3"), 7: (28, b"SAM4")}  # SISO-REF-010 land categories
+    for e, (category, marking) in expected.items():
+        f = first[e]
+        assert f[11] == 2  # force: opposing
+        assert f[13:17] == (1, 1, 0, category)  # platform, land, country other
+        assert f[45].rstrip(b"\0") == marking  # marking text (after the character-set byte)
+    ned = ecef_to_ned(*first[4][30:33])
+    assert math.dist(ned[:2], (700.0, 0.0)) < 0.5  # the lead tank, where the scenario starts it

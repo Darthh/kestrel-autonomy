@@ -40,6 +40,8 @@ constexpr double kDeadReckonGrowth = 1.0;    // m/s: how fast an old beacon's po
 constexpr double kRelayAfter = 5.0;          // s of silence before a teammate flies out to relay (relay_hold)
 constexpr double kRelayGiveUp = 90.0;        // s of silence after which a relay stops waiting
 constexpr double kMissileFlight = 6.0;       // s from an air-defense launch to impact
+constexpr double kRadarMast = 4.0;           // m above the ground of an air-defence platform's radar
+constexpr double kRadarWavelength = 0.03;    // m (X band): its line of sight clears the terrain by 60 % of this Fresnel zone
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
 constexpr double kPlanAhead = 60.0;          // s of teammates' routes a relay looks ahead for a radio split
@@ -264,7 +266,12 @@ struct SwarmWorld::Impl {
   Impl(const Scenario& scenario, std::uint64_t seed_)
       : s(scenario), seed(seed_), lanes(surveyLanes(scenario)), n(scenario.agents), un(static_cast<std::size_t>(n)),
         radio(seed_ * 7919 + 1), beacon_rng(seed_ * 104729 + 3), coop_rng(seed_ * 15485863 + 5),
-        lag_rng(seed_ * 32452843 + 7), intruder_rng(seed_ * 49979687 + 9) {
+        lag_rng(seed_ * 32452843 + 7), intruder_rng(seed_ * 49979687 + 9), pk_rng(seed_ * 86028121 + 11),
+        platforms(scenario.platforms) {
+    for (std::size_t q = 0; q < platforms.size(); ++q) {
+      if (platforms[q].tracked()) tracked.push_back(q);
+      if (platforms[q].spec().air) aircraft.push_back(q);
+    }
     for (int i = 0; i < n; ++i) {
       const Scenario si = agentScenario(s, i);
       homes.push_back(si.home);
@@ -281,7 +288,9 @@ struct SwarmWorld::Impl {
     last_ended.assign(un, -1);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
     impact_at.assign(un, std::numeric_limits<double>::infinity());
+    impact_pk.assign(un, 1.0);
     shot_down.assign(un, 0);
+    platform_log.resize(platforms.size());
     setFailures();
     alive.assign(un, 1);
     heard.assign(un * un, 0.0);
@@ -302,13 +311,20 @@ struct SwarmWorld::Impl {
     dt = 1.0 / s.sensors.imu_rate;
     steps = std::lround(s.duration / dt);
     if (tracking()) {
-      traffic = std::make_unique<GroundTraffic>(s.ground_targets, s.survey, s.target_speed, seed * 7 + 11, s.road_spacing);
+      // The vehicles are the scenario's random traffic, or else its non-blue ground platforms.
+      double cue_speed = s.target_speed;
+      if (s.ground_targets > 0) {
+        traffic = std::make_unique<GroundTraffic>(s.ground_targets, s.survey, s.target_speed, seed * 7 + 11, s.road_spacing);
+      } else {
+        cue_speed = 0.0;
+        for (std::size_t q : tracked) cue_speed = std::max(cue_speed, platforms[q].speed);
+      }
       roads = RoadGrid{s.survey, s.road_spacing};
       Rng cue(seed * 13 + 17);
-      for (const Vec2& p : traffic->positions()) {
+      for (const Vec2& p : vehiclePositions()) {
         TargetTrack tr;
         tr.x << p.x() + cue.normal(kCueSigma), p.y() + cue.normal(kCueSigma), 0.0, 0.0;
-        tr.P.diagonal() << sq(kCueSigma), sq(kCueSigma), sq(s.target_speed), sq(s.target_speed);
+        tr.P.diagonal() << sq(kCueSigma), sq(kCueSigma), sq(cue_speed), sq(cue_speed);
         target_tracks.push_back(tr);
       }
       target_log.resize(target_tracks.size());
@@ -323,12 +339,69 @@ struct SwarmWorld::Impl {
 
   bool tracking() const { return s.mission_type == "track"; }
 
+  // True positions of the ground vehicles a track mission follows.
+  std::vector<Vec2> vehiclePositions() const {
+    if (traffic) return traffic->positions();
+    std::vector<Vec2> out;
+    for (std::size_t q : tracked) out.push_back(platforms[q].p.head<2>());
+    return out;
+  }
+
+  // Red air-defence platforms: each fires at the nearest airborne drone within radar range and in
+  // line of sight that has no missile on its way, at most one launch per reload.
+  // shortcut: the missile's flight time is set at launch from the range then; add fly-out kinematics if drones are to outrun missiles.
+  void engage() {
+    for (std::size_t q = 0; q < platforms.size(); ++q) {
+      Platform& sam = platforms[q];
+      const PlatformKind& kind = sam.spec();
+      if (sam.side != "red" || sam.missiles <= 0 || t < sam.ready) continue;
+      const Vec3 radar = sam.p - Vec3(0.0, 0.0, kRadarMast);
+      int pick = -1;
+      double range = kind.radar_range;
+      for (std::size_t i = 0; i < un; ++i) {
+        if (!airborne(i) || std::isfinite(impact_at[i])) continue;
+        const double d = (agents[i]->truth().p - radar).norm();
+        if (d <= range && radioClear(agents[i]->terrain(), radar, agents[i]->truth().p, kRadarWavelength)) {
+          range = d;
+          pick = static_cast<int>(i);
+        }
+      }
+      if (pick < 0) continue;
+      --sam.missiles;
+      sam.ready = t + kind.reload;
+      const double flight = range / kind.missile_speed;
+      impact_at[static_cast<std::size_t>(pick)] = t + flight;
+      impact_pk[static_cast<std::size_t>(pick)] = kind.pk;
+      std::ostringstream detail;
+      detail << sam.kind << q + 1 << " launch, impact in " << std::fixed << std::setprecision(1) << flight << " s";
+      events.push_back({t, pick, "missile_inbound", detail.str()});
+    }
+  }
+
+  // The aircraft nearest a running drone is the intruder (the swarm models one), straight and
+  // level from now on; while no drone is running, the first aircraft.
+  void pickIntruder() {
+    const Platform* pick = nullptr;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t q : aircraft) {
+      if (pick == nullptr) pick = &platforms[q];
+      for (std::size_t i = 0; i < un; ++i) {
+        const double d = (agents[i]->truth().p - platforms[q].p).norm();
+        if (running(i) && d < best) {
+          best = d;
+          pick = &platforms[q];
+        }
+      }
+    }
+    if (pick != nullptr) s.intruder = {pick->p.x(), pick->p.y(), -pick->p.z(), pick->v.x(), pick->v.y(), t};
+  }
+
   // Camera frames: each drone looks down; detections, geolocated through its own estimate and
   // carrying no identity, are associated to the shared track picture.
   void look() {
     for (std::size_t i = 0; i < un; ++i) {
       if (!airborne(i) || -agents[i]->truth().p.z() < 10.0) continue;
-      cameras[i]->setTargets(traffic->positions());
+      cameras[i]->setTargets(vehiclePositions());
       const NavFilter& f = agents[i]->navigation();
       updateTracks(target_tracks, cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov()), t, kTrackAccel,
                    {s.association, s.detect_prob, roads.enabled() && s.road_prediction ? &roads : nullptr});
@@ -874,6 +947,9 @@ struct SwarmWorld::Impl {
     }
     t = static_cast<double>(k) * dt;
     ++k;
+    for (Platform& p : platforms) p.step(dt, agents[0]->terrain());
+    if (!aircraft.empty()) pickIntruder();
+    engage();
     bool any = false;
     for (std::size_t i = 0; i < un; ++i) {
       if (running(i) && t >= fail_at[i]) {
@@ -887,9 +963,16 @@ struct SwarmWorld::Impl {
         events.push_back({t, static_cast<int>(i), "missile_inbound", "air defense launch, impact in 6 s"});
       }
       if (alive[i] && t >= impact_at[i]) {
-        alive[i] = 0;
-        shot_down[i] = 1;
-        events.push_back({t, static_cast<int>(i), "shot_down", "hit by air defense"});
+        // An air_defenses missile always hits, without a draw, so those scenarios replay as before.
+        if (impact_pk[i] < 1.0 && pk_rng.uniform() >= impact_pk[i]) {
+          impact_at[i] = std::numeric_limits<double>::infinity();
+          impact_pk[i] = 1.0;
+          events.push_back({t, static_cast<int>(i), "missile_missed", ""});
+        } else {
+          alive[i] = 0;
+          shot_down[i] = 1;
+          events.push_back({t, static_cast<int>(i), "shot_down", "hit by air defense"});
+        }
       }
       if (s.rotor_wakes && running(i)) {
         std::vector<Vec3> others;
@@ -925,7 +1008,7 @@ struct SwarmWorld::Impl {
     }
 
     if (tracking()) {
-      traffic->step(dt);
+      if (traffic) traffic->step(dt);  // platforms moved at the top of the step
       if (t >= next_camera) {
         next_camera += kCameraPeriod;
         look();
@@ -933,11 +1016,15 @@ struct SwarmWorld::Impl {
     }
     if (t >= next_track) {
       next_track += 1.0;
+      const std::vector<Vec2> truth = vehiclePositions();
       for (std::size_t v = 0; v < target_tracks.size(); ++v) {
         TargetTrack tr = target_tracks[v];
         tr.predictTo(t, kTrackAccel);
-        const Vec2 p = traffic->positions()[v];
+        const Vec2 p = truth[v];
         target_log[v].push_back({t, p.x(), p.y(), tr.x(0), tr.x(1), std::sqrt(tr.positionCov().trace())});
+      }
+      for (std::size_t q = 0; q < platforms.size(); ++q) {
+        platform_log[q].push_back({t, platforms[q].p.x(), platforms[q].p.y(), -platforms[q].p.z()});
       }
       for (std::size_t i = 0; i < un; ++i) {
         if (!running(i)) continue;
@@ -1031,7 +1118,10 @@ struct SwarmWorld::Impl {
   std::vector<Lane> lanes;
   int n;
   std::size_t un;
-  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng;
+  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng, pk_rng;
+  std::vector<Platform> platforms;  // the scenario's, moving
+  std::vector<std::size_t> tracked, aircraft;  // indices into platforms: a track mission's vehicles, and the aircraft
+  std::vector<std::vector<std::array<double, 4>>> platform_log;  // t, north, east, altitude
   struct IntruderTrack {
     TargetTrack track;  // horizontal
     double z = 0.0;     // altitude (NED), smoothed
@@ -1059,6 +1149,7 @@ struct SwarmWorld::Impl {
   std::vector<int> last_ended;        // the teammate each drone last stood down from relaying for, or -1
   std::vector<double> fail_at;
   std::vector<double> impact_at;  // s, when an air-defense missile hits each vehicle
+  std::vector<double> impact_pk;  // chance that missile downs it (1 for an air_defenses zone's)
   std::vector<char> shot_down;
   std::vector<char> alive;
   std::vector<double> heard;
@@ -1110,9 +1201,9 @@ const std::vector<SwarmEvent>& SwarmWorld::events() const { return im_->events; 
 int SwarmWorld::rangeFusions(int i) const { return im_->fusions[static_cast<std::size_t>(i)]; }
 double SwarmWorld::maxError(int i) const { return im_->max_error[static_cast<std::size_t>(i)]; }
 
-std::vector<Vec2> SwarmWorld::vehicles() const {
-  return im_->traffic ? im_->traffic->positions() : std::vector<Vec2>{};
-}
+std::vector<Vec2> SwarmWorld::vehicles() const { return im_->tracking() ? im_->vehiclePositions() : std::vector<Vec2>{}; }
+
+const std::vector<Platform>& SwarmWorld::platforms() const { return im_->platforms; }
 
 std::vector<SwarmWorld::TrackView> SwarmWorld::tracks() const {
   std::vector<TrackView> out;
@@ -1144,8 +1235,9 @@ void SwarmWorld::update(const Scenario& scenario) {
 void SwarmWorld::setIntruder(std::vector<double> intruder) { im_->s.intruder = std::move(intruder); }
 
 void SwarmWorld::placeVehicles(const std::vector<Vec2>& positions) {
-  for (std::size_t v = 0; im_->traffic && v < positions.size() && v < im_->target_tracks.size(); ++v) {
-    im_->traffic->place(v, positions[v]);
+  for (std::size_t v = 0; v < positions.size() && v < im_->target_tracks.size(); ++v) {
+    if (im_->traffic) im_->traffic->place(v, positions[v]);
+    else im_->platforms[im_->tracked[v]].p.head<2>() = positions[v];  // it drives on along its route from there
     TargetTrack& tr = im_->target_tracks[v];
     if (tr.last_seen < -1e8) tr.x.head<2>() = positions[v];
   }
@@ -1229,7 +1321,22 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     }
     o << "]";
   }
-  o << "],\n  \"events\": [";
+  o << "]";
+  if (!w.platforms.empty()) {
+    o << ",\n  \"platforms\": [";
+    for (std::size_t q = 0; q < w.platforms.size(); ++q) {
+      const Platform& p = w.platforms[q];
+      o << (q ? ",\n    " : "\n    ") << "{\"kind\": " << jsonString(p.kind) << ", \"side\": " << jsonString(p.side)
+        << ", \"missiles_left\": " << p.missiles << ", \"track\": [";
+      for (std::size_t k = 0; k < w.platform_log[q].size(); ++k) {
+        const auto& x = w.platform_log[q][k];
+        o << (k ? ", " : "") << "[" << x[0] << ", " << x[1] << ", " << x[2] << ", " << x[3] << "]";
+      }
+      o << "]}";
+    }
+    o << "\n  ]";
+  }
+  o << ",\n  \"events\": [";
   for (std::size_t q = 0; q < w.events.size(); ++q) {
     o << (q ? ",\n    " : "\n    ") << "{\"t\": " << w.events[q].t << ", \"agent\": " << w.events[q].agent
       << ", \"kind\": " << jsonString(w.events[q].kind) << ", \"detail\": " << jsonString(w.events[q].detail) << "}";

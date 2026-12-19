@@ -97,6 +97,7 @@ def swarm_metrics(data: dict) -> dict:
         "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
         "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),
         "nav_degraded": sum(a["outcome"] == "rth:nav_degraded" for a in runs),
+        "shot_down": sum(a["outcome"] == "shot_down" for a in runs),
         "range_fusions": sum(a.get("range_fusions", 0) for a in runs),
         "lanes": len(done_by),
         "lanes_completed": sum(a >= 0 for a in done_by) / len(done_by),

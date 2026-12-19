@@ -51,6 +51,7 @@ add_library(kestrel
   src/trainer.cpp
   src/avoidance.cpp
   src/planner.cpp
+  src/platform.cpp
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
@@ -130,6 +131,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_payload.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
+    tests/test_platform.cpp
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp

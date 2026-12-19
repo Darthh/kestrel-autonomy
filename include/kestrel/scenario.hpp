@@ -9,6 +9,7 @@
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
+#include "kestrel/platform.hpp"
 #include "kestrel/sensors.hpp"
 #include "kestrel/scene.hpp"
 #include "kestrel/vehicle.hpp"
@@ -208,7 +209,14 @@ struct Scenario {
   // A non-cooperative aircraft (no beacon, does not avoid), straight and level: north east
   // altitude v_north v_east, from a start time on. Drones see it only through a sensor track.
   std::vector<double> intruder;
-  // Detect and avoid against it (opt-in). daa_sensor "ideal": all-round, 1 km, 3 m noise;
+  // Tanks, armoured vehicles, air-defence launchers and aircraft (platform.hpp), comma separated:
+  // "kind side speed north east ..." on the ground, "kind side speed north east altitude ..." in
+  // the air: a route of one or more points (m; altitude above home) driven or flown at speed
+  // (m/s) and held at its end. Non-blue ground platforms are a track mission's vehicles, in place
+  // of ground_targets; the aircraft nearest a flying drone is the intruder, in place of the
+  // intruder key; red sam platforms fire on drones in range and line of sight.
+  std::vector<Platform> platforms;
+  // Detect and avoid against the intruder (opt-in). daa_sensor "ideal": all-round, 1 km, 3 m noise;
   // "radar": a forward sector (daa_fov half-angles, deg), range-dependent error, and one-look
   // detection chance 0.5 at daa_range. well_clear: horizontal and vertical well-clear
   // distances, m, and optionally a modified-tau threshold, s; kept from the intruder and

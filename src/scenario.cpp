@@ -185,7 +185,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platforms", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -387,9 +387,39 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(s.intruder.size() == 6 && s.intruder[2] > 0.0 && std::hypot(s.intruder[3], s.intruder[4]) <= 100.0 && s.intruder[5] >= 0.0,
             "intruder needs north east altitude v_north v_east start: altitude above 0, speed up to 100 m/s, start from 0 s");
   }
+  {
+    std::istringstream entries(c.text("platforms", ""));
+    std::string item;
+    while (std::getline(entries, item, ',')) {
+      std::istringstream in(item);
+      Platform p;
+      if (!(in >> p.kind) || p.kind == "none") continue;
+      const PlatformKind* k = platformKind(p.kind);
+      require(k != nullptr, "platforms: unknown kind '" + p.kind + "' (tank, apc, sam, jet or helo)");
+      std::vector<double> v;
+      in >> p.side >> p.speed;
+      for (double x = 0.0; in >> x;) v.push_back(x);
+      const std::size_t dims = k->air ? 3 : 2;
+      require(in.eof() && (p.side == "blue" || p.side == "red" || p.side == "neutral") && p.speed >= 0.0 &&
+                  p.speed <= k->max_speed && !v.empty() && v.size() % dims == 0,
+              "platforms entries are 'kind side speed north east ...' ('north east altitude ...' in the air), side blue, red or neutral, a " +
+                  p.kind + " at 0 to " + std::to_string(static_cast<int>(k->max_speed)) + " m/s: '" + item + "'");
+      for (std::size_t j = 0; j < v.size(); j += dims) {
+        require(std::abs(v[j]) <= kMaxDistance && std::abs(v[j + 1]) <= kMaxDistance && (dims == 2 || (v[j + 2] > 0.0 && v[j + 2] <= 15000.0)),
+                "platforms: route points within 100 km of home, altitudes in (0, 15000] m");
+        p.route.emplace_back(v[j], v[j + 1], dims == 3 ? -v[j + 2] : 0.0);
+      }
+      p.p = p.route.front();
+      p.missiles = k->missiles;
+      s.platforms.push_back(p);
+    }
+    require(s.platforms.size() <= 50, "platforms: at most 50");
+  }
+  const bool aircraft = std::any_of(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.spec().air; });
   s.daa_sensor = c.text("daa_sensor", s.daa_sensor);
   require(s.daa_sensor == "ideal" || s.daa_sensor == "radar", "daa_sensor must be ideal or radar");
-  require(!(c.has("daa_sensor") || c.has("well_clear")) || !s.intruder.empty(), "daa_sensor and well_clear need an intruder");
+  require(s.intruder.empty() || !aircraft, "use the intruder key or aircraft platforms, not both");
+  require(!(c.has("daa_sensor") || c.has("well_clear")) || !s.intruder.empty() || aircraft, "daa_sensor and well_clear need an intruder");
   require(!(c.has("daa_fov") || c.has("daa_range")) || s.daa_sensor == "radar", "daa_fov and daa_range need daa_sensor = radar");
   if (c.has("daa_fov")) {
     const auto v = c.numbers("daa_fov");
@@ -617,7 +647,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.coop_range > 0.0 && s.coop_sigma > 0.0, "coop_range and coop_sigma must be positive");
   require(s.avoid_radius > 0.0 && s.avoid_radius <= 100.0, "avoid_radius must be in (0, 100] m");
   require(s.mission_type == "survey" || s.mission_type == "track", "mission_type must be survey or track");
-  require(s.mission_type == "survey" || s.ground_targets > 0, "a track mission needs ground_targets");
+  const auto vehicles = std::count_if(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.tracked(); });
+  require(s.platforms.empty() || s.agents >= 2, "platforms need a swarm (agents >= 2)");
+  require(s.ground_targets == 0 || vehicles == 0, "use ground_targets or non-blue ground platforms, not both");
+  require(s.mission_type == "survey" || s.ground_targets > 0 || vehicles > 0, "a track mission needs ground_targets or non-blue ground platforms");
+  require(s.mission_type == "survey" || vehicles <= 6, "a track mission follows at most 6 ground vehicles");
   require(s.target_speed >= 0.0 && s.target_speed <= 20.0, "target_speed must be in [0, 20] m/s");
   require(s.tasking == "eig" || s.tasking == "nearest", "tasking must be eig or nearest");
   require(s.association == "gnn" || s.association == "jpda", "association must be gnn or jpda");

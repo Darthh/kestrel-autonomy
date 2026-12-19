@@ -33,7 +33,7 @@ struct EntityType {
 // country 225 United States, category 50 unmanned air vehicle; subcategory and specific left 0.
 constexpr EntityType kUav{1, 2, 225, 50, 0, 0, 0};
 constexpr std::uint8_t kPlatform = 1, kLand = 1, kAir = 2;  // SISO-REF-010 kind and domains
-constexpr std::uint8_t kFriendly = 1;                      // force ID
+constexpr std::uint8_t kFriendly = 1, kOpposing = 2, kNeutral = 3;  // force ID
 constexpr std::uint8_t kDrmFvw = 5;  // dead reckoning: fixed orientation, constant world-frame velocity and acceleration
 constexpr std::size_t kEntityStateSize = 144;  // bytes, with no variable parameter (articulation) records
 

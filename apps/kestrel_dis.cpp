@@ -13,22 +13,27 @@
 // SISO-REF-010 unmanned air vehicle (1.2.225.50.0.0.0) unless --entity-type says otherwise. The
 // truth goes out: ECEF position, velocity and acceleration, with dead-reckoning algorithm 5
 // (FVW) so the receiver can extrapolate, and Euler angles from the ECEF frame. NED is placed on
-// the earth at --origin (default: the scenario's utm_origin), as Remote ID places it.
+// the earth at --origin (default: the scenario's utm_origin), as Remote ID places it. The
+// scenario's platforms follow the drones, numbered on after them, each with its own kind's
+// entity type (platform.hpp) and its side as the force: blue friendly (country 225), red
+// opposing and neutral neutral (country 0, other), marked with its kind and number.
 //
 // Inbound: Entity State PDUs on --listen (default 127.0.0.1:3000: DIS has no authentication, so
 // listen wider only on a closed exercise network) from any other site or application in the
 // same exercise. Air platforms become the scenario's non-cooperative intruder, seen by the
 // drones only through their own sensor tracks (the one nearest a flying drone: the swarm models
-// one); land platforms take the place of a track mission's ground vehicles, in entity ID
-// order. Both are dead-reckoned between PDUs and dropped after 12 s without one (DIS's default
+// one); land platforms not on the drones' (friendly) side take the place of a track mission's
+// ground vehicles, in entity ID order. Both are dead-reckoned between PDUs and dropped after 12 s without one (DIS's default
 // 5 s heartbeat times its 2.4 timeout multiplier).
 //
 // Writes swarm.json and dis.csv (every PDU sent and received, with its NED position). Paced at
 // --speed times real time (default 1; 0 runs flat out). Exit status 2: invalid input.
 //
-// Entity State only: no Fire or Detonation (Kestrel's aircraft are unarmed), no HLA RTI.
+// Entity State only: no HLA RTI, and no Fire or Detonation PDUs, so a sam platform's engagements
+// stay inside Kestrel (a downed drone goes out as destroyed).
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -206,6 +211,7 @@ int main(int argc, char** argv) {
         const auto e = dis::decode(buf, static_cast<std::size_t>(n));
         if (!e || e->exercise != exercise || (e->id.site == site && e->id.application == application)) continue;
         if (e->type.kind != dis::kPlatform || (e->type.domain != dis::kAir && e->type.domain != dis::kLand)) continue;
+        if (e->type.domain == dis::kLand && e->force == dis::kFriendly) continue;  // the drones' own side: not a target
         // Unauthenticated input: only places near the earth's surface (sea floor to low orbit), at plausible speeds.
         const double radius = e->location.norm();
         if (!(radius > 6.3e6 && radius < 7.0e6)) continue;
@@ -238,30 +244,47 @@ int main(int argc, char** argv) {
           intruder = {p.x(), p.y(), -p.z(), rm.v.x(), rm.v.y(), t};
         }
       }
-      world.setIntruder(intruder.empty() ? scenario.intruder : intruder);  // the scenario's own, while no federate flies one
+      // The scenario's own, while no federate flies one.
+      // shortcut: a scenario with aircraft platforms re-picks the intruder from those every step, so federate aircraft go unseen; phase 8 of docs/MILITARY_ROADMAP.md tracks many intruders.
+      world.setIntruder(intruder.empty() ? scenario.intruder : intruder);
       world.placeVehicles(ground);
 
       if (t + 1e-9 >= next_send) {
         next_send += 1.0 / rate;
-        for (int i = 0; i < world.agents(); ++i) {
-          const TruthState& x = world.agent(i).truth();
-          const auto g = origin.toGeo(x.p);
+        // One entity, `entity` from 1, at NED position p with body-to-NED attitude q.
+        auto emit = [&](int entity, const Vec3& p, const Vec3& v, const Vec3& a, const Quat& q, dis::EntityState e) {
+          const auto g = origin.toGeo(p);
           const Mat3 r = dis::nedToEcef(g[0], g[1]);
-          dis::EntityState e;
           e.exercise = static_cast<std::uint8_t>(exercise);
           e.timestamp = dis::timestamp(t);
-          e.id = {static_cast<std::uint16_t>(site), static_cast<std::uint16_t>(application), static_cast<std::uint16_t>(i + 1)};
-          e.type = type;
-          e.location = dis::toEcef(origin, x.p);
-          e.velocity = r * x.v;
-          e.acceleration = r * x.a;
-          e.orientation = dis::eulerAngles(x.q, g[0], g[1]);
-          e.appearance = world.alive(i) ? 0u : 3u << 3;  // damage: destroyed
-          e.marking = "KESTREL" + std::to_string(i + 1);
+          e.id = {static_cast<std::uint16_t>(site), static_cast<std::uint16_t>(application), static_cast<std::uint16_t>(entity)};
+          e.location = dis::toEcef(origin, p);
+          e.velocity = r * v;
+          e.acceleration = r * a;
+          e.orientation = dis::eulerAngles(q, g[0], g[1]);
           const auto b = dis::encode(e);
           sendto(udp, reinterpret_cast<const char*>(b.data()), static_cast<int>(b.size()), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
           ++sent;
-          log << t << ",tx," << site << ',' << application << ',' << i + 1 << ',' << x.p.x() << ',' << x.p.y() << ',' << x.p.z() << '\n';
+          log << t << ",tx," << site << ',' << application << ',' << entity << ',' << p.x() << ',' << p.y() << ',' << p.z() << '\n';
+        };
+        for (int i = 0; i < world.agents(); ++i) {
+          const TruthState& x = world.agent(i).truth();
+          dis::EntityState e;
+          e.type = type;
+          e.appearance = world.alive(i) ? 0u : 3u << 3;  // damage: destroyed
+          e.marking = "KESTREL" + std::to_string(i + 1);
+          emit(i + 1, x.p, x.v, x.a, x.q, e);
+        }
+        const auto& platforms = world.platforms();
+        for (std::size_t q = 0; q < platforms.size(); ++q) {
+          const Platform& p = platforms[q];
+          const bool blue = p.side == "blue";
+          dis::EntityState e;
+          e.force = blue ? dis::kFriendly : p.side == "red" ? dis::kOpposing : dis::kNeutral;
+          e.type = {dis::kPlatform, p.spec().dis_domain, static_cast<std::uint16_t>(blue ? 225 : 0), p.spec().dis_category, 0, 0, 0};
+          e.marking = p.kind + std::to_string(q + 1);
+          std::transform(e.marking.begin(), e.marking.end(), e.marking.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+          emit(world.agents() + 1 + static_cast<int>(q), p.p, p.v, Vec3::Zero(), Quat(Eigen::AngleAxisd(p.heading, Vec3::UnitZ())), e);
         }
       }
 
