@@ -25,6 +25,7 @@ Platform make(const std::string& kind, double speed, std::vector<Vec3> route) {
   p.speed = speed;
   p.route = std::move(route);
   p.p = p.route.front();
+  if (p.route.size() > 1) p.heading = std::atan2(p.route[1].y() - p.route[0].y(), p.route[1].x() - p.route[0].x());  // as parsed
   return p;
 }
 
@@ -82,14 +83,72 @@ TEST(Platform, AGroundPlatformKeepsToTheTerrainAndSlowsUphill) {
   EXPECT_NEAR(north.v.z(), -0.3 * north.v.x(), 1e-6);  // climbing with the road, no jump on the first step
 }
 
-TEST(Platform, AnAircraftFliesItsRouteIn3DOverTheTerrain) {
-  const Terrain hills(50.0, 7);
+TEST(Platform, AnAircraftFliesAtItsSpeedAndClimbsAtItsClimbRate) {
+  const Terrain hills(50.0, 7);  // not followed in the air
   Platform jet = make("jet", 100.0, {Vec3(0, 0, -100), Vec3(0, 1000, -300)});
-  drive(jet, 5.0, hills);
-  EXPECT_TRUE(jet.p.isApprox(Vec3(0, 0, -100) + 500.0 * Vec3(0, 1000, -200).normalized(), 1e-9));
+  drive(jet, 2.0, hills);
+  EXPECT_NEAR(jet.p.y(), 200.0, 1e-6);
+  EXPECT_NEAR(jet.p.z(), -100.0 - 2.0 * platformKind("jet")->max_climb, 1e-6);  // climbing at its limit
+  drive(jet, 3.0, hills);
+  EXPECT_TRUE(jet.p.isApprox(Vec3(0, 500, -300), 1e-9));  // level at the new height
   EXPECT_FALSE(platformKind("submarine"));
   EXPECT_TRUE(platformKind("helo")->air);
   EXPECT_EQ(platformKind("sam")->dis[3], 28);
+}
+
+TEST(Platform, AnAircraftTurnsNoFasterThanItsBankAllowsAndFliesByItsRoutePoints) {
+  // East 6 km, then north: at most g tan(60 deg) / 150 rad/s, a turn radius of about 1.3 km.
+  const Terrain flat;
+  const Vec3 corner(0, 6000, -300), end(6000, 6000, -300);
+  Platform jet = make("jet", 150.0, {Vec3(0, 0, -300), corner, end});
+  const double rate = kGravity * std::tan(platformKind("jet")->max_bank) / 150.0, radius = 150.0 / rate;
+  double nearest_corner = 1e9, worst_rate = 0.0;
+  for (int k = 0; k < 6000; ++k) {  // 60 s
+    const double was = jet.heading;
+    jet.step(0.01, flat);
+    worst_rate = std::max(worst_rate, std::abs(wrapPi(jet.heading - was)) / 0.01);
+    nearest_corner = std::min(nearest_corner, (jet.p - corner).norm());
+  }
+  EXPECT_LE(worst_rate, rate * (1.0 + 1e-9));
+  EXPECT_GT(nearest_corner, 0.25 * radius);  // it turned inside the corner, not over it
+  EXPECT_LT(nearest_corner, radius);
+  const Vec3 to = end - jet.p;
+  EXPECT_NEAR(jet.heading, std::atan2(to.y(), to.x()), 0.01);  // turned onto the last point
+  EXPECT_NEAR(jet.v.norm(), 150.0, 1e-6);
+  for (int k = 0; k < 20000; ++k) jet.step(0.01, flat);  // past it: an aeroplane circles its last point
+  for (int k = 0; k < 6000; ++k) {
+    jet.step(0.01, flat);
+    ASSERT_LT((jet.p - end).norm(), 2.0 * radius + 1.0);
+  }
+}
+
+TEST(Platform, AHelicopterHoversAtTheEndAndALoopedRouteGoesRound) {
+  const Terrain flat;
+  Platform helo = make("helo", 40.0, {Vec3(0, 0, -60), Vec3(0, 600, -60)});
+  drive(helo, 30.0, flat);
+  EXPECT_TRUE(helo.p.isApprox(Vec3(0, 600, -60), 1e-9));
+  EXPECT_EQ(helo.v.norm(), 0.0);
+  Platform patrol = make("helo", 40.0, {Vec3(0, 0, -60), Vec3(0, 600, -60)});
+  patrol.loop = true;
+  const double radius = 40.0 * 40.0 / (kGravity * std::tan(platformKind("helo")->max_bank));  // about 280 m
+  int laps = 0;
+  std::size_t was = patrol.next;
+  for (int k = 0; k < 18000; ++k) {  // three minutes
+    patrol.step(0.01, flat);
+    if (patrol.next == 1 && was == 0) ++laps;
+    was = patrol.next;
+    ASSERT_LT(std::abs(patrol.p.x()), 2.2 * radius);  // a racetrack about the line, turning at each end, never wandering off
+  }
+  EXPECT_GE(laps, 2);
+  EXPECT_NEAR(patrol.v.norm(), 40.0, 1e-6);
+  Platform tank = make("tank", 10.0, {Vec3(0, 0, 0), Vec3(0, 100, 0)});
+  tank.loop = true;
+  drive(tank, 15.0, flat);  // there and back, then out again
+  EXPECT_NEAR(tank.p.y(), 50.0, 1e-6);
+  Platform stuck = make("tank", 10.0, {Vec3(5, 5, 0), Vec3(5, 5, 0)});
+  stuck.loop = true;
+  stuck.step(1.0, flat);  // a looped route of no length ends the step instead of spinning
+  EXPECT_TRUE(stuck.p.isApprox(Vec3(5, 5, 0)));
 }
 
 TEST(Scenario, PlatformsParseAndBadOnesAreRefused) {
@@ -101,9 +160,13 @@ TEST(Scenario, PlatformsParseAndBadOnesAreRefused) {
   EXPECT_FALSE(s.platforms[1].tracked());  // blue: the drones' own side
   EXPECT_TRUE(s.platforms[2].route[1].isApprox(Vec3(100, 100, -120)));  // altitude up, NED down
   EXPECT_TRUE(parse({"agents=2", "platforms=none"}).platforms.empty());
+  const Scenario looped = parse({"agents=2", "platforms=helo red 40 0 0 60 0 500 60 loop, tank red 5 0 0 0 100"});
+  EXPECT_TRUE(looped.platforms[0].loop);
+  EXPECT_FALSE(looped.platforms[1].loop);
+  EXPECT_NEAR(looped.platforms[1].heading, kPi / 2, 1e-12);  // facing its first leg from the start
   for (const char* bad : {"platforms=boat red 5 0 0", "platforms=tank green 5 0 0", "platforms=tank red 30 0 0",
                                 "platforms=tank red 5 0 0 100", "platforms=jet red 100 0 0 0", "platforms=tank red 5 0 0 fast",
-                                "platforms=tank red 5"}) {
+                                "platforms=tank red 5", "platforms=tank red 5 0 0 loopy", "platforms=tank red 5 loop"}) {
     EXPECT_THROW(parse({"agents=2", bad}), std::runtime_error) << bad;
   }
   EXPECT_THROW(parse({"platforms=tank red 5 0 0"}), std::runtime_error);  // one drone: not a swarm

@@ -433,8 +433,14 @@ Scenario Scenario::fromConfig(const Config& c) {
     std::istringstream entries(c.text("platforms", ""));
     std::string item;
     while (std::getline(entries, item, ',')) {
-      std::istringstream in(item);
       Platform p;
+      const auto end = item.find_last_not_of(" \t\r");
+      const auto word = end == std::string::npos ? end : item.find_last_of(" \t", end) + 1;
+      if (end != std::string::npos && item.compare(word, end - word + 1, "loop") == 0) {
+        p.loop = true;
+        item.erase(word);
+      }
+      std::istringstream in(item);
       if (!(in >> p.kind) || p.kind == "none") continue;
       const auto custom = types.find(p.kind);
       const PlatformKind* k = custom != types.end() ? &custom->second : platformKind(p.kind);
@@ -453,6 +459,7 @@ Scenario Scenario::fromConfig(const Config& c) {
         p.route.emplace_back(v[j], v[j + 1], dims == 3 ? -v[j + 2] : 0.0);
       }
       p.p = p.route.front();
+      if (p.route.size() > 1) p.heading = std::atan2(p.route[1].y() - p.route[0].y(), p.route[1].x() - p.route[0].x());
       p.type = *k;
       p.missiles = k->missiles;
       s.platforms.push_back(p);
