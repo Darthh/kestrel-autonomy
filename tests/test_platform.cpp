@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -170,13 +171,13 @@ TEST(Scenario, PlatformsParseAndBadOnesAreRefused) {
     EXPECT_THROW(parse({"agents=2", bad}), std::runtime_error) << bad;
   }
   EXPECT_THROW(parse({"platforms=tank red 5 0 0"}), std::runtime_error);  // one drone: not a swarm
-  EXPECT_THROW(parse({"agents=2", "intruder=0 0 50 10 0 0", "platforms=jet red 100 0 0 50"}), std::runtime_error);
+  EXPECT_NO_THROW(parse({"agents=2", "intruder=0 0 50 10 0 0", "platforms=jet red 100 0 0 50"}));  // both in the air picture
   EXPECT_THROW(parse({"agents=2", "mission_type=track", "ground_targets=2", "platforms=tank red 5 0 0"}), std::runtime_error);
   EXPECT_THROW(parse({"agents=2", "mission_type=track", "platforms=tank blue 5 0 0"}), std::runtime_error);  // nothing to track
   EXPECT_NO_THROW(parse({"agents=2", "platforms=jet red 100 0 0 50", "daa_sensor=radar"}));  // the jet is the intruder
 }
 
-TEST(SwarmWorld, PlatformsAreTheTrackedVehiclesAndAnAircraftIsTheIntruder) {
+TEST(SwarmWorld, PlatformsAreTheTrackedVehicles) {
   SwarmWorld world(parse({"agents=2", "duration=5", "mission_type=track",
                           "platforms=tank red 5 300 0 300 100, tank blue 5 200 0, jet neutral 100 0 -500 150 0 500 150"}),
                    1);
@@ -187,12 +188,30 @@ TEST(SwarmWorld, PlatformsAreTheTrackedVehiclesAndAnAircraftIsTheIntruder) {
   EXPECT_EQ(world.vehicles()[0], world.platforms()[0].p.head<2>());
   EXPECT_NEAR(world.vehicles()[0].y(), 5.0 * t, 0.1);
   EXPECT_EQ(world.tracks().size(), 1u);
-  const std::vector<double>& intruder = world.scenario().intruder;
-  ASSERT_EQ(intruder.size(), 6u);
-  EXPECT_EQ(intruder[1], world.platforms()[2].p.y());
-  EXPECT_NEAR(intruder[1], -500.0 + 100.0 * t, 1.0);
-  EXPECT_NEAR(intruder[2], 150.0, 1e-9);
-  EXPECT_NEAR(intruder[4], 100.0, 1e-6);
+  EXPECT_TRUE(world.scenario().intruder.empty());  // aircraft are tracked as themselves, not written into the intruder key
+  EXPECT_NEAR(world.platforms()[2].p.y(), -500.0 + 100.0 * t, 1.0);
+}
+
+TEST(SwarmWorld, EveryDroneTracksEveryAircraftInTheAirPicture) {
+  // The intruder key and two aircraft platforms, all within the drones' 1 km detect-and-avoid range.
+  SwarmWorld world(parse({"agents=2", "duration=30", "intruder=300 -400 80 0 20 0",
+                          "platforms=helo neutral 20 200 300 60 200 -300 60, jet red 100 400 -600 300 400 600 300"}),
+                   2);
+  while (world.step()) {
+  }
+  for (int i = 0; i < 2; ++i) {
+    std::set<std::string> seen;
+    for (const SwarmEvent& e : world.events()) {
+      if (e.agent != i || e.kind != "intruder_tracked") continue;
+      const auto open = e.detail.find('(');
+      seen.insert(open == std::string::npos ? "intruder" : e.detail.substr(open));
+    }
+    EXPECT_EQ(seen, (std::set<std::string>{"intruder", "(helo1)", "(jet2)"})) << "drone " << i;
+  }
+  const SwarmResult r = world.result();
+  ASSERT_TRUE(r.intruder_miss.has_value());
+  EXPECT_LT(*r.intruder_miss, 1000.0);
+  EXPECT_FALSE(world.events().empty());
 }
 
 TEST(SwarmWorld, ARedSamFiresItsMagazineOnlyAtDronesInLineOfSight) {

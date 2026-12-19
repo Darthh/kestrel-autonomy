@@ -244,8 +244,7 @@ int main(int argc, char** argv) {
           intruder = {p.x(), p.y(), -p.z(), rm.v.x(), rm.v.y(), t};
         }
       }
-      // The scenario's own, while no federate flies one.
-      // shortcut: a scenario with aircraft platforms re-picks the intruder from those every step, so federate aircraft go unseen; phase 8 of docs/MILITARY_ROADMAP.md tracks many intruders.
+      // The scenario's own, while no federate flies one. The scenario's aircraft platforms are tracked besides it.
       world.setIntruder(intruder.empty() ? scenario.intruder : intruder);
       world.placeVehicles(ground);
 

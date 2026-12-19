@@ -95,8 +95,8 @@ run in parallel sessions; 3, 5 and 6 all touch `swarm.cpp` and go one at a time.
   against drones.
 - Sides blue, red and neutral. Routes driven or flown at a speed, held at the end. Ground platforms
   keep to the terrain and slow on slopes.
-- Non-blue ground platforms are a track mission's vehicles; the aircraft nearest a drone is the
-  intruder; red air defences can down drones in range and line of sight.
+- Non-blue ground platforms are a track mission's vehicles; aircraft are non-cooperative traffic;
+  red air defences can down drones in range and line of sight.
 - DIS: every platform goes out with its own type, force and marking; friendly land entities coming
   in are not targets of the tracker.
 - Finding: with the air defence present, custody 78 to 86 % and 1.2 drones lost per run; without it

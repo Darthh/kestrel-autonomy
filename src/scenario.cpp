@@ -509,7 +509,6 @@ Scenario Scenario::fromConfig(const Config& c) {
   const bool aircraft = std::any_of(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.spec().air; });
   s.daa_sensor = c.text("daa_sensor", s.daa_sensor);
   require(s.daa_sensor == "ideal" || s.daa_sensor == "radar", "daa_sensor must be ideal or radar");
-  require(s.intruder.empty() || !aircraft, "use the intruder key or aircraft platforms, not both");
   require(!(c.has("daa_sensor") || c.has("well_clear")) || !s.intruder.empty() || aircraft, "daa_sensor and well_clear need an intruder");
   require(!(c.has("daa_fov") || c.has("daa_range")) || s.daa_sensor == "radar", "daa_fov and daa_range need daa_sensor = radar");
   if (c.has("daa_fov")) {
