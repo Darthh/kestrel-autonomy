@@ -69,15 +69,15 @@ track and stay safe in a crowded, contested battlespace.
 | Phase | Needs | Size | Status |
 |---|---|---|---|
 | 1 Platforms | none | done | Sides, movers, air-defence engagements on drones, DIS types |
-| 2 Platform types | 1 | S | Building |
-| 3 Threat-aware drones | 1 | L | Next after the five below |
+| 2 Platform types | 1 | S | Done (SW-19) |
+| 3 Threat-aware drones | 1 | L | Next |
 | 4 Live station | 1 | M | |
 | 5 Red sensors, emission control | 1, 3 | L | |
 | 6 Red behaviour | 1, 5 | M | |
-| 7 Air domain | 1 | L | Building: turn-limited aircraft and patrol orbits; many aircraft in the air picture |
-| 8 Ground mobility, units | 1 | L | Building: units in formation |
+| 7 Air domain | 1 | L | Partly done: turn-limited aircraft and patrol orbits (SW-20), many aircraft in the air picture (SW-22) |
+| 8 Ground mobility, units | 1 | L | Partly done: units in formation (SW-21) |
 | 9 Interop depth | 5, 7 | M | |
-| 10 Analysis | 2 | M | Building: experiment runner |
+| 10 Analysis | 2 | M | Partly done: experiment runner (SW-23) |
 | 11 Scale | 1 | M | |
 | 12 Authoring | 2, 8 | M | |
 | 13 C2 and comms | 6 | L | |
@@ -95,8 +95,8 @@ run in parallel sessions; 3, 5 and 6 all touch `swarm.cpp` and go one at a time.
   against drones.
 - Sides blue, red and neutral. Routes driven or flown at a speed, held at the end. Ground platforms
   keep to the terrain and slow on slopes.
-- Non-blue ground platforms are a track mission's vehicles; the aircraft nearest a drone is the
-  intruder; red air defences can down drones in range and line of sight.
+- Non-blue ground platforms are a track mission's vehicles; aircraft are non-cooperative traffic;
+  red air defences can down drones in range and line of sight.
 - DIS: every platform goes out with its own type, force and marking; friendly land entities coming
   in are not targets of the tracker.
 - Finding: with the air defence present, custody 78 to 86 % and 1.2 drones lost per run; without it
@@ -106,7 +106,7 @@ run in parallel sessions; 3, 5 and 6 all touch `swarm.cpp` and go one at a time.
 Shortcuts left in the code (`shortcut:` comments): aircraft turn instantly at route points
 (phase 7 replaces this).
 
-## Phase 2: platform types in the scenario
+## Phase 2: platform types in the scenario (done)
 
 **Goal.** A scenario defines its own platform types from the built-in kinds, as AFSIM's
 `platform_type` does, so a scenario can field a specific vehicle with its own speed and the exact
@@ -181,22 +181,26 @@ with one that does not.
 **Goal.** Many aircraft with real kinematics, so traffic and patrols behave.
 
 **Design.**
-- **Turn-limited aircraft** (building now): aircraft turn at a bank-limited rate
+- ~~**Turn-limited aircraft**~~ (done, SW-20, `swarm_helo_patrol`): aircraft turn at a bank-limited rate
   (rate = g·tan(bank)/speed) instead of instantly at route points, with a notional bank limit per
   kind, and a route can repeat (`loop`) to fly an orbit or racetrack patrol until the run ends.
-- **Many aircraft in the air picture** (building now): every aircraft platform is non-cooperative
+- ~~**Many aircraft in the air picture**~~ (done, SW-22, `swarm_air_picture`): every aircraft platform is non-cooperative
   traffic; each drone keeps a detect-and-avoid track per aircraft and avoids them all, and
   `intruder_miss` and `well_clear_lost` cover every aircraft. The `intruder` key stays a single
   aircraft and replays bit for bit.
-- Later: climb and acceleration limits, helicopters that hover and follow the terrain, and every
-  federate aircraft over DIS, not only the nearest.
+- Next: **tracking manoeuvring aircraft.** The drones' detect-and-avoid tracks predict straight
+  lines, so a helicopter coming out of a turn onto a drone from behind is seen too late (2 to 4 m
+  passes when `swarm_helo_patrol`'s racetrack is lined up along a lane). An opt-in turn-aware track
+  (a coordinated-turn model or interacting multiple models) and a scenario that shows the gain.
+- Later: acceleration limits, helicopters that follow the terrain, and every federate aircraft over
+  DIS, not only the nearest.
 
 ## Phase 8: ground mobility, units and formations
 
 **Goal.** Realistic movement: units moving as one, real roads, off-road speed by terrain.
 
 **Design.**
-- **Units in formation** (building now): a `units` key fields a group of vehicles of one kind or
+- ~~**Units in formation**~~ (done, SW-21, `armor_platoon`): a `units` key fields a group of vehicles of one kind or
   type behind a leader that drives the route, the others holding formation slots (column, line,
   wedge) at a spacing, turning with the leader's heading.
 - Later: road networks from OpenStreetMap extracts for the atlas sites (ODbL, with attribution) and
@@ -217,7 +221,7 @@ option; an `opendis`-based federate in CI.
 **Goal.** Questions answered with confidence, which is what AFSIM is mostly used for.
 
 **Design.**
-- **Experiment runner** (building now): an experiment file names a base scenario, factors
+- ~~**Experiment runner**~~ (done, SW-23, `experiments/armor_column_radio.exp`): an experiment file names a base scenario, factors
   (scenario keys) with levels, and seeds; `python -m kestrel_tools.experiment` runs every
   combination on the existing tooling and writes a table of measures per design point (mean and a
   bootstrap 95 % interval over seeds), as CSV and Markdown.

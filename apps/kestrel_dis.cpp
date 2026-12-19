@@ -244,8 +244,7 @@ int main(int argc, char** argv) {
           intruder = {p.x(), p.y(), -p.z(), rm.v.x(), rm.v.y(), t};
         }
       }
-      // The scenario's own, while no federate flies one.
-      // shortcut: a scenario with aircraft platforms re-picks the intruder from those every step, so federate aircraft go unseen; phase 8 of docs/MILITARY_ROADMAP.md tracks many intruders.
+      // The scenario's own, while no federate flies one. The scenario's aircraft platforms are tracked besides it.
       world.setIntruder(intruder.empty() ? scenario.intruder : intruder);
       world.placeVehicles(ground);
 
@@ -279,9 +278,11 @@ int main(int argc, char** argv) {
         for (std::size_t q = 0; q < platforms.size(); ++q) {
           const Platform& p = platforms[q];
           const bool blue = p.side == "blue";
+          const auto& t = p.spec().dis;  // validated to fit each field
           dis::EntityState e;
           e.force = blue ? dis::kFriendly : p.side == "red" ? dis::kOpposing : dis::kNeutral;
-          e.type = {dis::kPlatform, p.spec().dis_domain, static_cast<std::uint16_t>(blue ? 225 : 0), p.spec().dis_category, 0, 0, 0};
+          e.type = {static_cast<std::uint8_t>(t[0]), static_cast<std::uint8_t>(t[1]), static_cast<std::uint16_t>(t[2] >= 0 ? t[2] : blue ? 225 : 0),
+                    static_cast<std::uint8_t>(t[3]), static_cast<std::uint8_t>(t[4]), static_cast<std::uint8_t>(t[5]), static_cast<std::uint8_t>(t[6])};
           e.marking = p.kind + std::to_string(q + 1);
           std::transform(e.marking.begin(), e.marking.end(), e.marking.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
           emit(world.agents() + 1 + static_cast<int>(q), p.p, p.v, Vec3::Zero(), Quat(Eigen::AngleAxisd(p.heading, Vec3::UnitZ())), e);

@@ -206,3 +206,25 @@ def test_platforms_go_out_with_their_own_type_and_side(tmp_path):
         assert f[45].rstrip(b"\0") == marking  # marking text (after the character-set byte)
     ned = ecef_to_ned(*first[4][30:33])
     assert math.dist(ned[:2], (700.0, 0.0)) < 0.5  # the lead tank, where the scenario starts it
+
+
+def test_a_platform_type_goes_out_with_its_own_enumeration(tmp_path):
+    rx = free_udp()
+    listen = free_udp()
+    port = listen.getsockname()[1]
+    listen.close()
+    subprocess.run([str(find_sim("kestrel_dis")), str(scenario_path("armor_column")), "--out", str(tmp_path), "--seconds", "1",
+                    "--speed", "0", "--rate", "1", "--set", "platform_types=t90 tank speed 16 dis 1.1.0.1.2.3.0",
+                    "--set", "platforms=t90 red 3 700 0 400 0", "--send", f"127.0.0.1:{rx.getsockname()[1]}", "--listen", f"127.0.0.1:{port}"],
+                   check=True, capture_output=True, timeout=120)
+    rx.settimeout(0.5)
+    pdus = []
+    try:
+        while True:
+            pdus.append(ESPDU.unpack(rx.recv(2048)))
+    except socket.timeout:
+        pass
+    rx.close()
+    tank = next(f for f in pdus if f[10] == 4)
+    assert tank[11] == 2 and tank[13:20] == (1, 1, 0, 1, 2, 3, 0)
+    assert tank[45].rstrip(b"\0") == b"T901"

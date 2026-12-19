@@ -213,8 +213,8 @@ struct Scenario {
   // "kind side speed north east ..." on the ground, "kind side speed north east altitude ..." in
   // the air: a route of one or more points (m; altitude above home) driven or flown at speed
   // (m/s) and held at its end. Non-blue ground platforms are a track mission's vehicles, in place
-  // of ground_targets; the aircraft nearest a flying drone is the intruder, in place of the
-  // intruder key; red sam platforms fire on drones in range and line of sight.
+  // of ground_targets; every aircraft is non-cooperative traffic each drone tracks and avoids,
+  // besides the intruder below; red sam platforms fire on drones in range and line of sight.
   std::vector<Platform> platforms;
   // Detect and avoid against the intruder (opt-in). daa_sensor "ideal": all-round, 1 km, 3 m noise;
   // "radar": a forward sector (daa_fov half-angles, deg), range-dependent error, and one-look
