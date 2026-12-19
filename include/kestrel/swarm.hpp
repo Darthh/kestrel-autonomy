@@ -153,6 +153,7 @@ class SwarmWorld {
   };
   std::vector<TrackView> tracks() const;
   int task(int i) const;
+  const std::vector<Platform>& platforms() const;  // the scenario's platforms where they are now
 
   // Replaces the scenario's event lists mid-run (failures, windows, zones, jammers, wind).
   // Everything else must be unchanged. Used by the live ground station.
