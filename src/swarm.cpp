@@ -1021,7 +1021,7 @@ struct SwarmWorld::Impl {
       for (std::size_t v = 0; v < target_tracks.size(); ++v) {
         TargetTrack tr = target_tracks[v];
         tr.predictTo(t, kTrackAccel);
-        const Vec2 p = truth[v];
+        const Vec2& p = truth[v];
         target_log[v].push_back({t, p.x(), p.y(), tr.x(0), tr.x(1), std::sqrt(tr.positionCov().trace())});
       }
       for (std::size_t q = 0; q < platforms.size(); ++q) {
