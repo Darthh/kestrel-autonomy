@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#050506" />
+    <title>Indoor exploration · Kestrel Studio</title>
+    <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
+    <link rel="stylesheet" href="exploration.css" />
+  </head>
+  <body>
+    <header>
+      <a href="./" aria-label="Kestrel Command"
+        ><svg viewBox="0 0 287 58" aria-hidden="true">
+          <use href="assets/kestrel-autonomy.svg?v=wing-k#lockup" /></svg
+      ></a>
+      <span>Studio <b>/</b> Indoor exploration</span>
+      <a class="back" href="./">Return to Command</a>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <span class="label">Simulation &nbsp; / &nbsp; GPS unavailable</span>
+          <h1>Autonomous 3D mapping</h1>
+        </div>
+        <form id="settings">
+          <label
+            >Indoor layout
+            <select id="layout">
+              <option value="racks">Distribution hall</option>
+              <option value="rooms">Workshops</option>
+            </select>
+          </label>
+          <label
+            >Team
+            <select id="count">
+              <option value="1">1 drone</option>
+              <option value="2" selected>2 drones</option>
+              <option value="3">3 drones</option>
+            </select>
+          </label>
+          <label
+            >Loop closure
+            <select id="closure">
+              <option value="on">Enabled</option>
+              <option value="off">Disabled</option>
+            </select>
+          </label>
+          <button id="apply" type="submit">Reset</button>
+        </form>
+      </div>
+      <div class="workspace">
+        <section class="viewer" aria-label="3D mapping">
+          <div class="modes">
+            <div class="tabs" role="group" aria-label="Data source">
+              <button data-view="shared" aria-pressed="true">Shared map</button>
+              <button data-view="local" aria-pressed="false">Drone perception</button>
+              <button data-view="truth" aria-pressed="false">Ground truth</button>
+            </div>
+            <select id="agent" aria-label="Drone perception source" hidden></select>
+            <select id="render" aria-label="Map display">
+              <option value="cloud">Point cloud</option>
+              <option value="solid">Occupied voxels</option>
+            </select>
+          </div>
+          <div class="scene">
+            <canvas
+              id="volume"
+              tabindex="0"
+              aria-label="3D indoor map. Drag or use arrow keys to orbit. Scroll or press plus and minus to zoom. Home restores the view."
+            ></canvas>
+            <div class="readout">
+              <strong id="status" role="status">Ready</strong><span id="source"></span>
+            </div>
+            <div class="camera">
+              <button id="near" aria-label="Zoom in">+</button>
+              <button id="far" aria-label="Zoom out">−</button>
+              <button id="fit">Fit</button>
+            </div>
+            <div class="height">0 m <i></i> 5 m</div>
+            <div class="hint">Drag to orbit &nbsp; / &nbsp; Scroll to zoom</div>
+          </div>
+          <div class="transport">
+            <button id="play">Start exploration</button>
+            <button id="step">Step</button>
+            <select id="speed" aria-label="Simulation speed">
+              <option value="1">1×</option>
+              <option value="2" selected>2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+            <output id="time">00:00.0</output>
+            <button id="download">Export cloud</button>
+          </div>
+          <p id="summary"></p>
+        </section>
+        <aside>
+          <div class="row">
+            <h2>Map slice</h2>
+            <select id="height" aria-label="Slice height above floor"></select>
+          </div>
+          <canvas
+            id="slice"
+            width="520"
+            height="360"
+            aria-label="Top view of occupancy at the selected height"
+          ></canvas>
+          <div class="legend">
+            <span>Free</span><span>Occupied</span><span id="frontierKey">Frontier</span>
+          </div>
+          <dl>
+            <div>
+              <dt id="metricA">Slice observed</dt>
+              <dd id="coverage"></dd>
+            </div>
+            <div>
+              <dt id="metricB">Frontier cells</dt>
+              <dd id="frontiers"></dd>
+            </div>
+            <div>
+              <dt>LiDAR scans</dt>
+              <dd id="scans"></dd>
+            </div>
+            <div>
+              <dt>Loop closures</dt>
+              <dd id="loops"></dd>
+            </div>
+          </dl>
+          <div class="row">
+            <h2>Aircraft</h2>
+            <span class="label" id="positionType">Estimated</span>
+          </div>
+          <div id="team"></div>
+        </aside>
+      </div>
+      <details>
+        <summary>How the experiment works</summary>
+        <div>
+          <p>
+            <b>Exploration.</b> Drones move 0.5 m per tick in a horizontal plane. A frontier is a free cell
+            beside unknown space. Each drone searches the shared map for a reachable frontier, reserving its
+            next step and favoring different destinations. They return when no path to a frontier remains. A
+            run ends after 180 simulated seconds at most.
+          </p>
+          <p>
+            <b>Mapping.</b> Each scan samples 864 beams up to 6.5 m away. Clouds show measured surfaces.
+            Voxels combine occupied returns and free space along rays. The roof is cut away. Select a height
+            to inspect one layer. Observation counts cells with evidence across the 26 × 18 m footprint.
+            Ground truth shows how often the shared map agrees with the reference among observed cells.
+          </p>
+          <p>
+            <b>Localization.</b> Simulated odometry drifts. On revisits, matching horizontal scans can correct
+            translation and rebuild each map. The drones share a known starting frame and heading. Ground
+            truth shows the simulated geometry and actual positions for evaluation. This lab uses a discrete
+            motion model independent of the flight simulator.
+          </p>
+        </div>
+      </details>
+    </main>
+    <script type="module" src="exploration.js"></script>
+  </body>
+</html>

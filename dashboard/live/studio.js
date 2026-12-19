@@ -32,6 +32,8 @@ export function studio(p, active, history) {
           1
         ) +
         btn("run", "Run comparison", true)) +
+    '<h3>Indoor exploration</h3><p>Send up to three drones into an unknown building and follow their shared LiDAR map.</p>' +
+    '<a href="exploration.html" target="_blank" rel="noopener">Open 3D mapping lab ↗</a>' +
     (history.length
       ? "<h3>Recent comparisons</h3>" +
         history
