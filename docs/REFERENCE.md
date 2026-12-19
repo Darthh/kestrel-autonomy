@@ -24,6 +24,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
 - [Sensitivity and failure probability](#sensitivity-and-failure-probability)
+- [Designed experiments](#designed-experiments)
 - [Search-and-rescue perception](#search-and-rescue-perception)
 - [Tracking moving vehicles](#tracking-moving-vehicles)
 - [Tail-sitter VTOL](#tail-sitter-vtol)
@@ -98,7 +99,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults; optionally with the rotor, turbulence and aerodynamic models above. |
 | Reproducibility | Portable seeded RNG: the same scenario and seed replay bit for bit, and a unit test checks it. |
-| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). Python runs every scenario through it and checks each run against the `expect_*` lines in its scenario file. `kestrel_tools.sensitivity` ranks which uncertain inputs drive a result (Sobol indices) and estimates rare failure probabilities by importance sampling. |
+| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). Python runs every scenario through it and checks each run against the `expect_*` lines in its scenario file. `kestrel_tools.sensitivity` ranks which uncertain inputs drive a result (Sobol indices) and estimates rare failure probabilities by importance sampling. `kestrel_tools.experiment` runs full-factorial designs over scenario keys and tabulates measures with bootstrap intervals. |
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU logs of EuRoC `V1_02_medium` and `V1_01_easy` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
@@ -578,6 +579,33 @@ Landing error (mean 0.45 m, with GPS back) varies only with the run's own noise,
 The bias accounts for about two-thirds of the variance; the scale error, which the filter estimates, for none. A better VO front end should go after bias stability first.
 
 **3. How often does the scenario fail in that wider VO envelope?** Rarely, and importance sampling does not help here. Plain Monte Carlo saw 5 failures in 1400 runs: 3.6 × 10⁻³, 95 % interval [1.5 × 10⁻³, 8.3 × 10⁻³]. Cross-entropy stalled at a threshold of robustness 0.28 after 8 levels and stopped (1800 runs in all): 2.1 × 10⁻³, interval [0, 5.2 × 10⁻³], from 2 failures. Its proposal moved to high VO bias, as question 2 predicts, but even there a failure needs an unlucky draw of the run's own noise (the bias's random walk), which an input-space proposal cannot steer. For failures that the inputs decide, such as the 10⁻⁴ corner in the tests, it needs under a twentieth of plain Monte Carlo's runs; for noise-driven ones like this, plain Monte Carlo is the honest tool, and the cross-entropy output says so (the stall warning).
+
+## Designed experiments
+
+AFSIM is mostly used for studies: the same mission flown many times while a few things change, with the answer as a table. `kestrel_tools.experiment` does that over any scenario. An experiment file names the scenario, the seeds, each factor (a scenario key and its levels, separated by `|`, so a level can be a whole `platforms` line) and the measures to tabulate (names from `metrics.swarm_metrics` or `metrics.compute`):
+
+```
+scenario = armor_column
+seeds = 1-10
+factor comm_drop = 0 | 0.5
+factor agents = 3 | 4
+measures = custody, shot_down, track_error_mean, min_separation
+```
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.experiment experiments/armor_column_radio.exp --out results/radio
+```
+
+Every design point of the full factorial runs on every seed, in parallel, through `kestrel_swarm` or `kestrel_sim` as the scenario needs. It writes `experiment.csv` (one row per point and seed, with whether the seed passed every `expect_` check) and `experiment.md`, where each cell is the mean over seeds with a bootstrap 95 % interval (percentile method, fixed resampling seed). A seed that crashes counts as failed and has no measures; a cell with fewer samples than seeds says how many it has. A design the simulator refuses stops the run with exit status 2. That file, run on seeds 1 to 10:
+
+| comm_drop | agents | passed | custody | shot_down | track_error_mean | min_separation |
+|---|---|---|---|---|---|---|
+| 0 | 3 | 10/10 | 0.844 [0.821, 0.866] | 1.2 [0.7, 1.6] | 24.6 [22.9, 26] | 20.2 [18, 22.9] |
+| 0 | 4 | 10/10 | 0.846 [0.837, 0.859] | 1.2 [0.7, 1.6] | 24.5 [23.5, 25.3] | 16.6 [15.2, 17.7] |
+| 0.5 | 3 | 10/10 | 0.832 [0.817, 0.846] | 1.2 [0.7, 1.6] | 25.4 [24.4, 26.4] | 19.6 [16.9, 22.7] |
+| 0.5 | 4 | 9/10 | 0.84 [0.83, 0.849] | 1.2 [0.7, 1.6] | 24.4 [23.7, 25.3] | 16.3 [14, 17.9] |
+
+Neither losing half the radio messages nor a fourth drone moves custody of this compact column outside the intervals; the fourth drone brings the drones closer together. Losses are the same at every point because each seed draws the same missile outcomes from its own stream, whatever else changes: common random numbers, which make the points directly comparable.
 
 ## Search-and-rescue perception
 
