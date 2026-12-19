@@ -431,8 +431,9 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
                 !segmentClear(from.head<2>(), target.head<2>(), zones_, zoneMargin(), in_.t));
   }
   routing_to_deck_ = moving_home;
-  if (entering || new_goal || activeZones() != zones_planned_) {
-    if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
+  const bool more_or_fewer = activeZones() != zones_planned_;
+  if (entering || new_goal || more_or_fewer || zones_moved_) {
+    if (!new_goal && !entering && more_or_fewer) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
   while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : kRouteAccept)) route_.erase(route_.begin());
@@ -495,6 +496,11 @@ void Mission::updateScenario(const Scenario& scenario) {
   const auto home = s_.home;
   s_ = scenario;
   s_.home = home;
+  const auto same = [](const Zone& a, const Zone& b) {
+    return a.center == b.center && a.radius == b.radius && a.active_from == b.active_from && a.active_until == b.active_until;
+  };
+  // A zone that moved (a known air defence driving) invalidates the route even if none appeared.
+  if (!std::equal(zones_.begin(), zones_.end(), scenario.no_fly_zones.begin(), scenario.no_fly_zones.end(), same)) zones_moved_ = true;
   zones_ = scenario.no_fly_zones;
 }
 
@@ -524,6 +530,7 @@ void Mission::planRoute(const Vec3& goal, bool transit) {
   route_goal_ = goal;
   circling_since_ = -1.0;
   zones_planned_ = activeZones();
+  zones_moved_ = false;
   if (!s_.path_planning || zones_planned_ == 0) return;
   const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
                                           knownJammers(transit), s_.jam_cost);

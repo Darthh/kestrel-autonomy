@@ -32,6 +32,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Real flight data](#real-flight-data)
 - [ROS 2, PX4 and Foxglove](#ros-2-px4-and-foxglove)
 - [Battlefield platforms](#battlefield-platforms)
+- [Threat-aware drones](#threat-aware-drones)
 - [Military simulations over DIS](#military-simulations-over-dis)
 - [Embedded build and hardware-in-the-loop](#embedded-build-and-hardware-in-the-loop)
 - [Dashboard](#dashboard)
@@ -296,6 +297,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `track_vehicles_roads` | Vehicles on a 150 m road grid; JPDA and road-constrained prediction | Custody 54 %; the worst seed keeps 21 %, where predicting off the roads, one seed lost every vehicle |
 | `swarm_helo_patrol` | A helicopter flies a racetrack patrol across the survey at the drones' height | Closest pass 11.4 to 15.2 m on seeds 1 to 10; every lane flown |
 | `swarm_air_picture` | A helicopter patrol, a crossing helicopter and a jet overhead share a survey's sky | Every drone tracks all three; closest pass 10.9 to 16.9 m on seeds 1 to 10; every lane flown |
+| `armor_column_aware` | Drones told where the SAM is watch its column from outside its reach through gimballed cameras | No drone lost on seeds 1 to 10; custody 44 to 78 % (64 % and 1.2 lost knowing nothing) |
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
 | `armor_column` | 3 drones track a red column (tank, 2 APCs, SAM) on the roads while the SAM fires on them | Custody 78 to 86 % on seeds 1 to 10 (84 % without the SAM); 1.2 drones lost on average, never more than 2 |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
@@ -860,6 +862,25 @@ What the swarm does with them (the drones fly for blue):
 
 In `armor_column` the column drives south toward the launch pads at 3 m/s, 40 m apart, then turns east and back west; three drones track it with JPDA and road-constrained prediction. Over seeds 1 to 10 custody was 78 to 86 % (mean 83 %) and the SAM downed 1.2 drones on average (0 to 2). Swapping the SAM for a third APC gave custody of 82 to 86 % (mean 84 %) and no losses: one surviving drone covers a column this compact, so the escort costs drones, not custody. The drones know nothing of the SAM; threat-aware tasking is next on the [military simulation roadmap](MILITARY_ROADMAP.md).
 
+## Threat-aware drones
+
+In `armor_column` the drones know nothing of the SAM and lose 1.2 of 3 on average. With `threats = known` every drone is told where each red air defence is and how far it reaches, as an intelligence feed would tell it, and keeps out:
+
+- **Moving no-fly zones.** Once a second each known air defence becomes a no-fly zone in every drone's mission: its reach plus `threat_margin` (default 100 m), plus as far as it drives in 30 s, so an envelope on the move does not sweep over a drone waiting at its edge. The existing A* planner routes round them and the safety monitor brakes before them. A mission now re-plans when one of its zones moves, not only when one appears or a goal changes (quietly: a `replan` event still marks only zones appearing or going).
+- **Lookouts.** In a track mission a drone whose vehicle is inside an envelope watches it from the nearest point 50 m outside, on the vehicle's side. A drone inside an envelope, or at its edge, first flies straight out.
+- **Stand-off camera.** From 700 m a downward camera (84 m across at 100 m) sees nothing. `camera = gimbal` points the camera at the drone's tasked track, where the drone believes the vehicle is, from where it believes it is. It detects at `detect_prob` out to half of `camera_range` (default 1000 m, slant), fading linearly to nothing at `camera_range`. A grazing look fixes a vehicle far less surely along the line of sight than across it: the angular error spreads along the ray by 1/sin(elevation), about six times at 600 m from 100 m up, and each detection's covariance now says so (a nadir camera keeps its round spread, so earlier scenarios replay unchanged). Over 3000 looks the errors average two in their own covariance's metric, as two degrees of freedom should.
+
+`armor_column_aware` puts a column with a SAM at the rear 1.1 to 1.7 km north of the pads, coming south and then turning east, so the pads stay outside its envelope. Over seeds 1 to 10 (`--set` for the other rows):
+
+| Threats | Camera | Custody | Drones lost |
+|---|---|---|---|
+| none | nadir, 80° | 64 % (55 to 67 %) | 1.2 (0 to 2) |
+| known | nadir, 80° | 0 % | 0 |
+| known | gimbal, 20°, 1 km | 49 % (44 to 78 %) | 0 |
+| none | gimbal, 20°, 1 km | 60 % (32 to 85 %) | 1.2 (0 to 2) |
+
+Knowing the threat alone saves every drone and loses the column; the gimbal keeps most of the custody from outside the SAM's reach. Losses with no threat knowledge are the same 1.2 with either camera because each missile's outcome comes from the SAM's own stream: the drones fly in either way. The threat picture is perfect and shared: no drone has to find the SAM first (phase 5 of the [roadmap](MILITARY_ROADMAP.md) has red radars give themselves away), and overlapping envelopes are handled one at a time by the lookout and left to the planner beyond that.
+
 ## Military simulations over DIS
 
 `kestrel_dis` runs a swarm scenario on a DIS network, the Distributed Interactive Simulation protocol (IEEE 1278.1-2012, protocol version 7) that VBS4, MAK VR-Forces, AFSIM and most military training simulations speak, so they see Kestrel's drones and Kestrel's drones see their entities. It only speaks Entity State PDUs.
@@ -1174,6 +1195,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `path_planning`, `safety_monitor` | 1, 1 | Switch the planner or the runtime safety monitor off |
 | `airframe`, `wing_speed` | `multirotor`, 18 m/s | `vtol` for the quad-plane |
 | `airframes` | none | One per swarm drone, e.g. `tailsitter multirotor multirotor`. Each wing adds 20 m per pad position, counting from one. |
+| `camera`, `camera_range` | `nadir`, 1000 m | Track missions: `gimbal` points the camera at the tasked track, detection fading from half `camera_range` to nothing at it (see [Threat-aware drones](#threat-aware-drones)) |
+| `threats`, `threat_margin` | `none`, 100 m | `known`: the drones keep out of every red air defence's reach plus this margin, as moving no-fly zones |
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
 | `intruder` | none | A non-cooperative aircraft, straight and level: north east altitude v_north v_east start time |

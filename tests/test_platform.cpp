@@ -325,3 +325,35 @@ TEST(Scenario, AUnitHoldsItsFormationThroughATurn) {
   EXPECT_NEAR(world.vehicles()[1].x(), 300.0 - 30.0, 1e-6);  // facing east, the right is south
   EXPECT_NEAR(world.vehicles()[1].y(), world.vehicles()[0].y(), 1e-6);  // abreast of the leader
 }
+
+TEST(SwarmWorld, DronesThatKnowWhereTheSamIsStayOutOfItsReach) {
+  // A tank and a SAM drive slowly east 900 m north of the pads, the tank inside the SAM's 600 m
+  // reach. Told where the SAM is, the drones keep 700 m plus its drift away, as a moving no-fly
+  // zone, and watch the tank through a gimbal from outside; told nothing, they fly in to track it.
+  auto run = [](const char* threats) {
+    SwarmWorld world(parse({"agents=2", "duration=400", "mission_type=track", "altitude=100", "camera=gimbal", "camera_fov=20",
+                            "platforms=tank red 2 850 50 850 300, sam red 2 900 0 900 250", std::string("threats=") + threats}),
+                     4);
+    double closest = 1e9;
+    while (world.step()) {
+      const Vec3 sam = world.platforms()[1].p;
+      for (int i = 0; i < world.agents(); ++i) {
+        if (world.alive(i) && world.agent(i).mission().airborne()) closest = std::min(closest, (world.agent(i).truth().p - sam).head<2>().norm());
+      }
+    }
+    int launches = 0;
+    for (const SwarmEvent& e : world.events()) launches += e.kind == "missile_inbound" ? 1 : 0;
+    return std::make_pair(closest, launches);
+  };
+  const auto [kept, quiet] = run("known");
+  EXPECT_GT(kept, platformKind("sam")->radar_range + 100.0);  // reach plus the margin, never entered
+  EXPECT_EQ(quiet, 0);
+  const auto [flew_in, fired] = run("none");
+  EXPECT_LT(flew_in, platformKind("sam")->radar_range);
+  EXPECT_GT(fired, 0);
+  for (const char* bad : {"threats=maybe", "camera=zoom", "camera_range=0", "threat_margin=-1"}) {
+    EXPECT_THROW(parse({"agents=2", "mission_type=track", "platforms=tank red 2 0 0", bad}), std::runtime_error) << bad;
+  }
+  EXPECT_THROW(parse({"agents=2", "camera=gimbal"}), std::runtime_error);  // a survey has no track to point at
+  EXPECT_THROW(parse({"threats=known"}), std::runtime_error);              // one drone: not a swarm
+}

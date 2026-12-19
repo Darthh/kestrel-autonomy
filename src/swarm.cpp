@@ -42,6 +42,8 @@ constexpr double kRelayGiveUp = 90.0;        // s of silence after which a relay
 constexpr double kMissileFlight = 6.0;       // s from an air-defense launch to impact
 constexpr double kRadarMast = 4.0;           // m above the ground of an air-defence platform's radar
 constexpr double kRadarWavelength = 0.03;    // m (X band): its line of sight clears the terrain by 60 % of this Fresnel zone
+constexpr double kLookoutPad = 50.0;         // m a lookout keeps outside a known envelope, past the planner's own margin
+constexpr double kThreatLead = 30.0;         // s of a moving air defence's travel added to its envelope
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
 constexpr double kPlanAhead = 60.0;          // s of teammates' routes a relay looks ahead for a radio split
@@ -332,6 +334,7 @@ struct SwarmWorld::Impl {
       cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
       cam.detect_prob = s.detect_prob;
       cam.false_alarms = 0.0;
+      cam.max_range = s.camera == "gimbal" ? s.camera_range : 0.0;
       for (int i = 0; i < n; ++i) cameras.push_back(std::make_unique<SarCamera>(cam, std::vector<Vec2>{}, seed * 1000 + 500 + static_cast<std::uint64_t>(i)));
       task.assign(un, -1);
     }
@@ -386,9 +389,61 @@ struct SwarmWorld::Impl {
       if (!airborne(i) || -agents[i]->truth().p.z() < 10.0) continue;
       cameras[i]->setTargets(vehiclePositions());
       const NavFilter& f = agents[i]->navigation();
-      updateTracks(target_tracks, cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov()), t, kTrackAccel,
-                   {s.association, s.detect_prob, roads.enabled() && s.road_prediction ? &roads : nullptr});
+      // A gimbal points where the drone believes its tasked vehicle is, from where it believes it is.
+      Vec3 aim;
+      const bool aimed = s.camera == "gimbal" && task[i] >= 0;
+      if (aimed) {
+        TargetTrack tr = target_tracks[static_cast<std::size_t>(task[i])];
+        tr.predictTo(t, kTrackAccel);
+        aim = (Vec3(tr.x(0), tr.x(1), 0.0) - f.state().p).normalized();
+      }
+      updateTracks(target_tracks, cameras[i]->observe(agents[i]->truth().p, agents[i]->truth().q, f.state(), f.cov(), aimed ? &aim : nullptr),
+                   t, kTrackAccel, {s.association, s.detect_prob, roads.enabled() && s.road_prediction ? &roads : nullptr});
     }
+  }
+
+  // The red air defences the drones know of (threats = known), as no-fly zones: reach plus
+  // threat_margin around each, where it is now, plus as far as it drives in kThreatLead, so a
+  // moving envelope does not sweep over a drone waiting at its edge.
+  std::vector<Zone> threatZones() const {
+    std::vector<Zone> out;
+    for (const Platform& p : platforms) {
+      if (p.side != "red" || p.spec().radar_range <= 0.0) continue;
+      out.push_back({p.p.head<2>(), p.spec().radar_range + s.threat_margin + kThreatLead * p.v.head<2>().norm()});
+    }
+    return out;
+  }
+
+  // Each drone's planner and safety monitor keep out of the known envelopes as they move.
+  void briefThreats() {
+    const std::vector<Zone> threats = threatZones();
+    for (std::size_t i = 0; i < un; ++i) {
+      if (!running(i)) continue;
+      Scenario si = agentScenario(s, static_cast<int>(i));
+      si.no_fly_zones.insert(si.no_fly_zones.end(), threats.begin(), threats.end());
+      agents[i]->updateScenario(si);
+    }
+  }
+
+  // Where to watch `target` from without entering a known envelope. A drone inside one, or at its
+  // edge, first flies straight out; otherwise the target itself when it is clear of them all, else
+  // the nearest point outside the envelope holding it, on the target's side.
+  // shortcut: one envelope at a time; a lookout inside a second, overlapping envelope is left to the planner and safety monitor.
+  Vec2 lookout(const Vec2& target, const Vec2& from) const {
+    const std::vector<Zone> zones = threatZones();
+    for (const Zone& z : zones) {
+      const Vec2 out = from - z.center;
+      const double clear = z.radius + kLookoutPad;
+      if (out.norm() < clear) return z.center + clear * (out.norm() > 1.0 ? Vec2(out.normalized()) : Vec2(1.0, 0.0));
+    }
+    for (const Zone& z : zones) {
+      const Vec2 off = target - z.center;
+      const double clear = z.radius + kLookoutPad;
+      if (off.norm() >= clear) continue;
+      const Vec2 away = off.norm() > 1.0 ? off : from - z.center;  // a target on top of the threat: watch from the drone's side
+      return z.center + clear * (away.norm() > 1.0 ? Vec2(away.normalized()) : Vec2(1.0, 0.0));
+    }
+    return target;
   }
 
   // Sensor tasking, once a second: each drone flies to where its vehicle will be when it gets there.
@@ -428,6 +483,7 @@ struct SwarmWorld::Impl {
         const double angle = s.cruise_speed * (since - kStaleAfter) / std::max(r, footprint);
         goal += r * Vec2(std::cos(angle), std::sin(angle));
       }
+      if (s.threats == "known") goal = lookout(goal, position(i));
       agents[i]->mission().setWaypoints({Vec3(goal.x(), goal.y(), -agents[i]->scenario().altitude)}, {1});
     }
   }
@@ -1041,6 +1097,7 @@ struct SwarmWorld::Impl {
     }
     if (t < next_coordination) return true;
     next_coordination += kCoordinationPeriod;
+    if (s.threats == "known") briefThreats();
     if (tracking()) {
       if (s.coop_localization) cooperate();
       taskTrackers();

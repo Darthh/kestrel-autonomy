@@ -182,7 +182,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_canyons", "gnss_canyon_keep",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
-      "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate",
+      "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
@@ -307,6 +307,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.sar_targets = integer(c, "sar_targets", s.sar_targets, 0, 100);
   s.camera_fov = c.number("camera_fov", s.camera_fov);
   s.detect_prob = c.number("detect_prob", s.detect_prob);
+  s.camera = c.text("camera", s.camera);
+  s.camera_range = c.number("camera_range", s.camera_range);
+  s.threats = c.text("threats", s.threats);
+  s.threat_margin = c.number("threat_margin", s.threat_margin);
   s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
   s.agents = integer(c, "agents", s.agents, 1, 8);
   if (c.has("airframes")) {
@@ -754,6 +758,12 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.agents >= 1 && s.agents <= 8, "agents must be in [1, 8]");
   require(s.sar_targets >= 0 && s.sar_targets <= 100, "sar_targets must be in [0, 100]");
   require(s.camera_fov > 10.0 && s.camera_fov < 170.0, "camera_fov must be in (10, 170) degrees");
+  require(s.camera == "nadir" || s.camera == "gimbal", "camera must be nadir or gimbal");
+  require(s.camera == "nadir" || (s.mission_type == "track" && s.agents >= 2), "camera = gimbal points at tracks: a swarm track mission");
+  require(s.camera_range > 0.0 && s.camera_range <= 20000.0, "camera_range must be in (0, 20000] m");
+  require(s.threats == "none" || s.threats == "known", "threats must be none or known");
+  require(s.threats == "none" || s.agents >= 2, "threats = known is for a swarm (agents >= 2)");
+  require(s.threat_margin >= 0.0 && s.threat_margin <= 5000.0, "threat_margin must be in [0, 5000] m");
   require(s.detect_prob > 0.0 && s.detect_prob <= 1.0, "detect_prob must be in (0, 1]");
   require(s.comm_drop >= 0.0 && s.comm_drop < 1.0, "comm_drop must be in [0, 1)");
   require(s.comm_latency >= 0.0 && s.comm_latency <= 10.0, "comm_latency must be in [0, 10] s");

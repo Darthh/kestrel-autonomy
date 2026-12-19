@@ -40,6 +40,55 @@ TEST(SarCamera, NavigationErrorMovesTheGeolocationAndItsCovarianceSaysSo) {
   EXPECT_GT(dets[0].cov(0, 0), 25.0);
 }
 
+TEST(SarCamera, AGimbalSeesAlongItsAimAndFadesWithRange) {
+  // A drone at 100 m; targets 400, 800 and 1100 m north. Looking straight down it sees none of
+  // them; aimed at each, it sees it at detect_prob out to half of max_range (slant), less often
+  // beyond, falling linearly, and never past max_range.
+  CameraSpec spec;
+  spec.half_angle = 10.0 * kPi / 180.0;
+  spec.detect_prob = 0.8;
+  spec.false_alarms = 0.0;
+  spec.max_range = 1000.0;
+  const Vec3 drone(0, 0, -100);
+  auto rate = [&](double north, bool aimed) {
+    SarCamera cam(spec, {Vec2(north, 0)}, 7);
+    const Vec3 aim = (Vec3(north, 0, 0) - drone).normalized();
+    int seen = 0;
+    for (int k = 0; k < 4000; ++k) seen += static_cast<int>(cam.observe(drone, Quat::Identity(), hoverAt(drone), smallCov(), aimed ? &aim : nullptr).size());
+    return seen / 4000.0;
+  };
+  EXPECT_EQ(rate(400, false), 0.0);
+  EXPECT_NEAR(rate(400, true), 0.8, 0.03);
+  const double at_800 = 0.8 * (2.0 - 2.0 * std::hypot(800.0, 100.0) / 1000.0);
+  EXPECT_NEAR(rate(800, true), at_800, 0.03);
+  EXPECT_EQ(rate(1100, true), 0.0);
+  // Aimed the other way, a target in front is out of view.
+  spec.detect_prob = 1.0;
+  spec.max_range = 0.0;  // no fading: every look sees it
+  SarCamera sure(spec, {Vec2(600, 0)}, 9), below(spec, {Vec2(0, 0)}, 9);
+  const Vec3 behind = (Vec3(-600, 0, 0) - drone).normalized(), ahead = (Vec3(600, 0, 0) - drone).normalized();
+  EXPECT_TRUE(sure.observe(drone, Quat::Identity(), hoverAt(drone), smallCov(), &behind).empty());
+  // A grazing look fixes the target far less surely along the line of sight than across it, and
+  // its covariance says so: over many looks the errors average two (2 dof) in its metric. The
+  // navigation covariance is all but zero, as the pose here is exact: only the detector errs.
+  double nees = 0.0, along = 0.0, across = 0.0;
+  const int looks = 3000;
+  const MatN exact = MatN::Identity() * 1e-12;
+  for (int k = 0; k < looks; ++k) {
+    const auto far = sure.observe(drone, Quat::Identity(), hoverAt(drone), exact, &ahead);
+    ASSERT_EQ(far.size(), 1u);
+    const Vec2 e = far[0].position - Vec2(600, 0);
+    nees += e.dot(far[0].cov.inverse() * e) / looks;
+    along += sq(e.x()) / looks;
+    across += sq(e.y()) / looks;
+  }
+  EXPECT_NEAR(nees, 2.0, 0.3);
+  EXPECT_GT(along, 10.0 * across);  // about 1 / sin^2(elevation) = 37 times
+  const auto near = below.observe(drone, Quat::Identity(), hoverAt(drone), smallCov());
+  ASSERT_EQ(near.size(), 1u);
+  EXPECT_NEAR(near[0].cov(0, 0), near[0].cov(1, 1), 1e-9);  // straight down: no direction is worse
+}
+
 TEST(TargetTracker, ConfirmsRepeatedDetectionsAndDropsOneOffs) {
   TargetTracker tracker;
   const Mat2 R = Mat2::Identity() * 4.0;
