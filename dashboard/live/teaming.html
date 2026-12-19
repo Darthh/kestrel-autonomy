@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Wildfire teaming · Kestrel Command</title>
+    <link rel="stylesheet" href="teaming.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <small>KESTREL / FLEET EXERCISE</small>
+        <h1 id="site">Wildfire response</h1>
+      </div>
+      <div class="transport">
+        <output id="elapsed" aria-label="Elapsed time">00:00</output>
+        <button id="play" class="primary">Start</button>
+        <select id="rate" aria-label="Simulation speed">
+          <option value="1">1×</option>
+          <option value="4">4×</option>
+          <option value="12" selected>12×</option>
+          <option value="30">30×</option>
+        </select>
+        <button id="step">+10 s</button>
+        <button id="finish">Run to end</button>
+        <button id="restart">Restart</button>
+      </div>
+    </header>
+    <main>
+      <section class="mapPanel" aria-label="Survey map">
+        <div class="strip">
+          <div><small>Samples</small><strong id="samples">0 / 54</strong></div>
+          <div><small>Reports closed</small><strong id="checks">0 / 0</strong></div>
+          <div><small>Handoffs</small><strong id="transfers">0</strong></div>
+          <div><small>Relay</small><strong id="radio">Launching</strong></div>
+        </div>
+        <canvas id="map" role="img" aria-label="Survey lanes, aircraft, radio links and simulated heat reports"></canvas>
+        <div class="legend">
+          <span>○ Pending</span><span class="mint">● Sampled</span>
+          <span class="amber">◇ Heat report</span><span class="cyan">┄ Radio</span>
+          <span id="credit">Local grid</span>
+        </div>
+      </section>
+      <aside aria-label="Aircraft assignments">
+        <h2>Team coordination <small>20% RESERVE</small></h2>
+        <div id="fleet" aria-label="Select aircraft" role="group"></div>
+        <div class="selection">
+          <div>
+            <b id="selected"></b>
+            <p id="reason"></p>
+          </div>
+          <button id="recall">Recall</button>
+        </div>
+        <div class="observer">
+          <select id="location" aria-label="Field observer location">
+            <option value="west">West trail</option>
+            <option value="ridge" selected>Ridgeline</option>
+            <option value="east">East trail</option>
+          </select>
+          <button id="report">Add heat report</button>
+        </div>
+      </aside>
+    </main>
+    <section aria-label="Dispatch history">
+      <div class="logHead">
+        <h2>Dispatch log</h2>
+        <span id="status" role="status"></span>
+        <button id="export">Export JSON</button>
+      </div>
+      <ol id="log" tabindex="0" aria-label="Latest decisions first"></ol>
+    </section>
+    <footer>
+      <p>Simulated wildfire response. The fleet shares six lanes, checks heat reports and returns to base.
+      Select an aircraft to see its capabilities or recall it for the rest of the exercise.</p>
+      <p id="limits"></p>
+    </footer>
+    <script type="module" src="teaming.js"></script>
+  </body>
+</html>

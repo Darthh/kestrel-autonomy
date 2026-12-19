@@ -34,6 +34,10 @@ self.addEventListener("message", (e) => {
     "terrain.js",
     "profile.js",
     "airframes.mjs",
+    "teaming.html",
+    "teaming.css",
+    "teaming.js",
+    "teaming.mjs",
     ...[
       "vbat", "xbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c",
       "lucas", "x47b", "neuron", "shahed238", "shahed136", "avenger", "akinci", "aksungur",
