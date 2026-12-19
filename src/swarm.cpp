@@ -343,6 +343,7 @@ struct SwarmWorld::Impl {
   std::vector<Vec2> vehiclePositions() const {
     if (traffic) return traffic->positions();
     std::vector<Vec2> out;
+    out.reserve(tracked.size());
     for (std::size_t q : tracked) out.push_back(platforms[q].p.head<2>());
     return out;
   }

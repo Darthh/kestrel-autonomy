@@ -99,7 +99,7 @@ TEST(Scenario, PlatformsParseAndBadOnesAreRefused) {
   EXPECT_FALSE(s.platforms[1].tracked());  // blue: the drones' own side
   EXPECT_TRUE(s.platforms[2].route[1].isApprox(Vec3(100, 100, -120)));  // altitude up, NED down
   EXPECT_TRUE(parse({"agents=2", "platforms=none"}).platforms.empty());
-  for (const std::string bad : {"platforms=boat red 5 0 0", "platforms=tank green 5 0 0", "platforms=tank red 30 0 0",
+  for (const char* bad : {"platforms=boat red 5 0 0", "platforms=tank green 5 0 0", "platforms=tank red 30 0 0",
                                 "platforms=tank red 5 0 0 100", "platforms=jet red 100 0 0 0", "platforms=tank red 5 0 0 fast",
                                 "platforms=tank red 5"}) {
     EXPECT_THROW(parse({"agents=2", bad}), std::runtime_error) << bad;
@@ -139,7 +139,7 @@ TEST(SwarmWorld, ARedSamFiresItsMagazineOnlyAtDronesInLineOfSight) {
     double east = -1e9;  // m, the farthest east any drone ended
   };
   auto run = [](const std::string& side, std::vector<std::string> kvs) {
-    for (const std::string kv : {"agents=3", "duration=60", "survey=100 -300 300 -100"}) kvs.push_back(kv);
+    for (const char* kv : {"agents=3", "duration=60", "survey=100 -300 300 -100"}) kvs.emplace_back(kv);
     kvs.push_back("platforms=sam " + side + " 0 200 400");
     SwarmWorld world(parse(kvs), 3);
     while (world.step()) {
