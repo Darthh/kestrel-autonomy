@@ -492,7 +492,8 @@ Scenario Scenario::fromConfig(const Config& c) {
       s.platforms.push_back(lead);
       for (int k = 1; k < static_cast<int>(count); ++k) {
         Platform member = lead;
-        const double side = k % 2 == 1 ? 1.0 : -1.0, rank = (k + 1) / 2;
+        const int rank = (k + 1) / 2;  // pairs of places, one each side
+        const double side = k % 2 == 1 ? 1.0 : -1.0;
         member.slot = formation == "column" ? Vec2(-k * spacing, 0.0)
                       : formation == "line" ? Vec2(0.0, side * rank * spacing)
                                             : Vec2(-rank * spacing, side * rank * spacing);
