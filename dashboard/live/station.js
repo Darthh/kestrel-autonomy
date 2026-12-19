@@ -50,6 +50,8 @@ import {
 import { drawCamera } from "./scene.js";
 import { studio, experiment, compare, validation, results } from "./studio.js";
 import { reportView, workload, replayView, briefDebrief } from "./reports.js";
+import { rescueTracks } from "./rescue-world.mjs";
+import { worldPanel } from "./rescue-view.js";
 import { annunciation, statusBar } from "./hud.js";
 import { hoverMenu, slidingUnderline, springPicker } from "./motion.js";
 import { planTutorial } from "./tutorial.js";
@@ -229,7 +231,7 @@ function render() {
   const shown = f.reports.map((a, i) => (map.engineering && !a.lost ? f.agents[i] : a));
   map.setLayers(f.layers);
   map.update(
-    { ...f, agents: shown },
+    { ...f, agents: shown, rescue: rescueTracks(rec, k) },
     rec.history.map((h) => h.slice(0, k + 1)),
     selected
   );
@@ -1158,20 +1160,37 @@ const actions = {
       "text/csv"
     );
   },
+  world: () => openWorld(),
+  rescuePlan: () => {
+    if (busy) throw Error("Wait for the simulation to finish.");
+    modal.close();
+    changeTab("plan");
+    edit(template("mountain", presets), true);
+  },
+  rescueExport: () => {
+    const local = rescuePerspective();
+    download("rescue-tracks.json", {
+      site: rec.plan.site,
+      t: current().t,
+      view: local < 0 ? "shared" : callsign(local) + " onboard",
+      tracks: rescueTracks(rec, k, local),
+    });
+  },
   observations: () => {
     const obs = current().reports.flatMap((a, id) => (a.observations || []).map((o) => ({ ...o, agent: id })));
     show(
       "Observation review",
       '<div class="stack"><p>Review synthetic frames and simulated rescue tracks. Decisions are saved in this run.</p>' +
+        (rec.layers.rescue_drift ? btn("world", "Inspect shared world model", true) : "") +
         (obs.length
           ? table(
               ["Aircraft", "Track", "Reports", "North / east (m)", "Review"],
               obs.map((o) => [
                 callsign(o.agent),
-                o.id,
+                o.sensor + " #" + o.id,
                 o.hits,
                 [o.n, o.e].map(Math.round).join(" / "),
-                decision("track" + o.agent + "-" + o.id),
+                decision("track" + o.agent + "-" + o.sensor + "-" + o.id),
               ])
             )
           : "") +
@@ -1273,6 +1292,7 @@ const actions = {
           ["models", "Aircraft hangar"],
           ["log", "Event log"],
           ["observations", "Review imagery"],
+          ["world", "Shared world model"],
           ["report", "Mission report"],
           ["exportPlan", "Download plan"],
           ["export", "Export recording"],
@@ -1445,6 +1465,24 @@ const actions = {
 function openResult(data) {
   review = data;
   show("Experiment results", results(data));
+}
+const rescuePerspective = () => $("rescueView").selectedIndex - 1;
+map.onRescue = (id) => openWorld(-1, id);
+function openWorld(local = -1, id = 1) {
+  if (!rec.layers.rescue_drift) {
+    show("Shared world model", '<div class="stack"><p>Run Mountain rescue or Maritime rescue to see shared optical and thermal tracks. Select a map marker to inspect its history and contributing sensors.</p>' +
+      btn("rescuePlan", "Plan mountain rescue", true) + "</div>");
+    return;
+  }
+  show("Shared world model", worldPanel(current(), rescueTracks(rec, k, local), local, id));
+  $("rescueView").onchange = () => {
+    openWorld(rescuePerspective());
+    $("rescueView").focus();
+  };
+  if ($("rescueTrack")) $("rescueTrack").onchange = () => {
+    openWorld(local, Number($("rescueTrack").value));
+    $("rescueTrack").focus();
+  };
 }
 function decision(id) {
   return (

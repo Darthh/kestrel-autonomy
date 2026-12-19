@@ -197,6 +197,8 @@ std::string LiveSession::layers() const {
     << num(s.battery_critical, 1) << ",\"link_timeout\":" << num(s.link_timeout, 1) << ",\"avoid_radius\":" << num(s.avoid_radius, 1)
     << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
     << num(s.altitude, 1) << "},";
+  if (s.sar_targets > 0)
+    o << "\"rescue_drift\":[" << num(s.target_drift[0]) << "," << num(s.target_drift[1]) << "],";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
   zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());
@@ -266,13 +268,21 @@ std::string LiveSession::state() const {
       }
     }
     if (a.scenario().sar_targets > 0) {
+      const auto rescue = a.result();
       o << ",\"observations\":[";
       bool comma = false;
-      for (const Track& tr : a.result().sar_tracks) {
-        o << (comma ? "," : "") << "{\"id\":" << tr.id << ",\"n\":" << num(tr.x.x()) << ",\"e\":" << num(tr.x.y())
-          << ",\"hits\":" << tr.hits << ",\"time\":" << num(tr.confirmed_at) << "}";
-        comma = true;
-      }
+      const auto append = [&](const std::vector<Track>& tracks, const char* sensor) {
+        for (const Track& tr : tracks) {
+          o << (comma ? "," : "") << "{\"id\":" << tr.id << ",\"sensor\":\"" << sensor
+            << "\",\"n\":" << num(tr.x.x()) << ",\"e\":" << num(tr.x.y()) << ",\"hits\":" << tr.hits
+            << ",\"time\":" << num(tr.confirmed_at) << ",\"last\":" << num(tr.last)
+            << ",\"at\":" << num(rescue.end_time) << ",\"cov\":[" << num(tr.P(0, 0), 6)
+            << "," << num(tr.P(0, 1), 6) << "," << num(tr.P(1, 1), 6) << "]}";
+          comma = true;
+        }
+      };
+      append(rescue.sar_tracks, "optical");
+      append(rescue.sar_thermal_tracks, "thermal");
       o << "]";
     }
     o << "}";

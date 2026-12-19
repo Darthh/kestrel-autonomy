@@ -47,6 +47,8 @@ self.addEventListener("message", (e) => {
     "survey-map.js",
     "tactical.js",
     "reports.js",
+    "rescue-world.mjs",
+    "rescue-view.js",
     "layouts.js",
     "views.js",
     "studio.js",

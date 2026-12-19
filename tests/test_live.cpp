@@ -231,6 +231,20 @@ TEST(LiveSession, RecordedElevationGridUsesLocalAxesAndClampsAtEdges) {
   EXPECT_THROW(LiveSession(cfg + "\nship=1\n", 1), std::runtime_error);
 }
 
+TEST(LiveSession, RescueAircraftSeeOneSceneThroughSeparateDetectors) {
+  LiveSession live("agents=3\nsurvey=100 -150 400 150\nsurvey_spacing=40\nsar_targets=10\n", 1);
+  live.advance(80);
+  const auto first = live.world().agent(0).result();
+  ASSERT_EQ(first.sar_targets.size(), 10u);
+  for (int i = 1; i < 3; ++i) EXPECT_EQ(first.sar_targets, live.world().agent(i).result().sar_targets);
+  const auto json = live.state();
+  EXPECT_NE(json.find("\"sensor\":\"optical\""), std::string::npos);
+  EXPECT_NE(json.find("\"sensor\":\"thermal\""), std::string::npos);
+  EXPECT_NE(json.find("\"cov\":["), std::string::npos);
+  EXPECT_EQ(json.find("sar_targets"), std::string::npos);
+  EXPECT_NE(live.layers().find("\"rescue_drift\":["), std::string::npos);
+}
+
 TEST(LiveSession, MaritimeSkillExposesDeckAndNoPhantomLanes) {
   LiveSession session("ship=1\nskill=orbit\nskill_args=400 200 80 120\nsar_targets=2\n", 2);
   session.advance(30);
