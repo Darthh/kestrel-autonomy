@@ -65,6 +65,18 @@ void Platform::step(double dt, const Terrain& terrain) {
   if (v.head<2>().norm() > 0.1) heading = std::atan2(v.y(), v.x());
 }
 
+void Platform::follow(const Platform& lead, double dt, const Terrain& terrain) {
+  p.z() = -terrain.height(p.x(), p.y());
+  const Vec3 was = p;
+  const Vec2 forward(std::cos(lead.heading), std::sin(lead.heading)), right(-forward.y(), forward.x());
+  const Vec2 to = lead.p.head<2>() + slot.x() * forward + slot.y() * right - p.head<2>();
+  const double go = spec().max_speed * dt;
+  p.head<2>() += to.norm() <= go ? to : Vec2(to * (go / to.norm()));
+  p.z() = -terrain.height(p.x(), p.y());
+  v = dt > 0.0 ? Vec3((p - was) / dt) : Vec3::Zero();
+  heading = v.head<2>().norm() > 0.1 ? std::atan2(v.y(), v.x()) : lead.heading;
+}
+
 void Platform::fly(double dt) {
   const Vec3 was = p;
   const PlatformKind& k = spec();

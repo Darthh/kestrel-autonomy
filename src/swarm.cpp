@@ -948,7 +948,10 @@ struct SwarmWorld::Impl {
     }
     t = static_cast<double>(k) * dt;
     ++k;
-    for (Platform& p : platforms) p.step(dt, agents[0]->terrain());
+    for (Platform& p : platforms) {
+      if (p.leader < 0) p.step(dt, agents[0]->terrain());
+      else p.follow(platforms[static_cast<std::size_t>(p.leader)], dt, agents[0]->terrain());  // its leader came earlier
+    }
     if (!aircraft.empty()) pickIntruder();
     engage();
     bool any = false;

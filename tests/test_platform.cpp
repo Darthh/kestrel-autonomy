@@ -261,3 +261,48 @@ TEST(Scenario, PlatformTypesSetTheirOwnSpeedAndDisIdentity) {
   }
   EXPECT_THROW(parse({"agents=2", "platform_types=t90 tank speed 16", "platforms=t90 red 17 0 0"}), std::runtime_error);  // over its top speed
 }
+
+TEST(Scenario, AUnitHoldsItsFormationThroughATurn) {
+  // A wedge of three tanks, 20 m apart, driving east then north: facing east, the right is south.
+  Scenario s = parse({"agents=2", "units=wedge 3 20 tank red 5 0 0 0 100 100 100"});
+  ASSERT_EQ(s.platforms.size(), 3u);
+  EXPECT_EQ(s.platforms[0].leader, -1);
+  EXPECT_EQ(s.platforms[1].leader, 0);
+  EXPECT_TRUE(s.platforms[1].p.isApprox(Vec3(-20, -20, 0)));  // behind and to the right
+  EXPECT_TRUE(s.platforms[2].p.isApprox(Vec3(20, -20, 0)));   // behind and to the left
+  const Terrain flat;
+  std::vector<Platform>& unit = s.platforms;
+  auto advance = [&](double seconds) {
+    for (int k = 0; k < static_cast<int>(std::lround(seconds / 0.01)); ++k) {
+      unit[0].step(0.01, flat);
+      for (std::size_t m = 1; m < unit.size(); ++m) unit[m].follow(unit[0], 0.01, flat);
+    }
+  };
+  advance(10.0);
+  EXPECT_TRUE(unit[1].p.isApprox(unit[0].p + Vec3(-20, -20, 0), 1e-9));  // in place on the straight
+  advance(50.0);  // round the corner, then halted at the end
+  EXPECT_TRUE(unit[0].p.isApprox(Vec3(100, 100, 0)));
+  EXPECT_TRUE(unit[1].p.isApprox(Vec3(80, 120, 0), 1e-9));  // facing north now, the right is east
+  EXPECT_TRUE(unit[2].p.isApprox(Vec3(80, 80, 0), 1e-9));
+  EXPECT_EQ(unit[1].v.norm(), 0.0);
+  EXPECT_NEAR(unit[2].heading, 0.0, 1e-9);  // facing the leader's way at the halt
+
+  const Scenario column = parse({"agents=2", "units=column 3 30 apc blue 4 0 0 100 0, line 3 25 tank red 4 500 0 600 0"});
+  ASSERT_EQ(column.platforms.size(), 6u);
+  EXPECT_TRUE(column.platforms[2].p.isApprox(Vec3(-60, 0, 0)));
+  EXPECT_TRUE(column.platforms[4].p.isApprox(Vec3(500, 25, 0)));
+  EXPECT_TRUE(column.platforms[5].p.isApprox(Vec3(500, -25, 0)));
+  EXPECT_EQ(column.platforms[5].leader, 3);
+  for (const char* bad : {"units=wedge 1 20 tank red 5 0 0", "units=wedge 13 20 tank red 5 0 0", "units=vee 3 20 tank red 5 0 0",
+                          "units=wedge 3 2 tank red 5 0 0", "units=wedge 3 20 jet red 100 0 0 50", "units=wedge 3 20",
+                          "units=wedge 2.5 20 tank red 5 0 0"}) {
+    EXPECT_THROW(parse({"agents=2", bad}), std::runtime_error) << bad;
+  }
+  EXPECT_THROW(parse({"agents=2", "mission_type=track", "units=wedge 7 20 tank red 5 0 0"}), std::runtime_error);  // over 6 vehicles
+
+  SwarmWorld world(parse({"agents=2", "duration=5", "mission_type=track", "units=line 3 30 tank red 5 300 0 300 100"}), 1);
+  while (world.time() < 2.0) world.step();
+  ASSERT_EQ(world.vehicles().size(), 3u);  // every member is a tracked vehicle
+  EXPECT_NEAR(world.vehicles()[1].x(), 300.0 - 30.0, 1e-6);  // facing east, the right is south
+  EXPECT_NEAR(world.vehicles()[1].y(), world.vehicles()[0].y(), 1e-6);  // abreast of the leader
+}

@@ -186,7 +186,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -430,9 +430,8 @@ Scenario Scenario::fromConfig(const Config& c) {
     }
   }
   {
-    std::istringstream entries(c.text("platforms", ""));
-    std::string item;
-    while (std::getline(entries, item, ',')) {
+    // "kind side speed north east ... [loop]"
+    auto parsePlatform = [&](std::string item) {
       Platform p;
       const auto end = item.find_last_not_of(" \t\r");
       const auto word = end == std::string::npos ? end : item.find_last_of(" \t", end) + 1;
@@ -441,7 +440,7 @@ Scenario Scenario::fromConfig(const Config& c) {
         item.erase(word);
       }
       std::istringstream in(item);
-      if (!(in >> p.kind) || p.kind == "none") continue;
+      in >> p.kind;
       const auto custom = types.find(p.kind);
       const PlatformKind* k = custom != types.end() ? &custom->second : platformKind(p.kind);
       require(k != nullptr, "platforms: unknown kind '" + p.kind + "' (tank, apc, sam, jet, helo or a platform_types name)");
@@ -462,7 +461,48 @@ Scenario Scenario::fromConfig(const Config& c) {
       if (p.route.size() > 1) p.heading = std::atan2(p.route[1].y() - p.route[0].y(), p.route[1].x() - p.route[0].x());
       p.type = *k;
       p.missiles = k->missiles;
-      s.platforms.push_back(p);
+      return p;
+    };
+    auto blank = [](const std::string& item) {
+      std::istringstream in(item);
+      std::string first;
+      return !(in >> first) || first == "none";
+    };
+    std::istringstream entries(c.text("platforms", ""));
+    for (std::string item; std::getline(entries, item, ',');) {
+      if (!blank(item)) s.platforms.push_back(parsePlatform(item));
+    }
+    // Units, "formation count spacing kind side speed north east ... [loop]": a leader drives the
+    // route and the others hold their places in the formation (platform.hpp).
+    std::istringstream units(c.text("units", ""));
+    for (std::string item; std::getline(units, item, ',');) {
+      if (blank(item)) continue;
+      std::istringstream in(item);
+      std::string formation, rest;
+      double count = 0.0, spacing = 0.0;
+      in >> formation >> count >> spacing;
+      std::getline(in, rest);
+      require(!in.bad() && (formation == "column" || formation == "line" || formation == "wedge") && count >= 2.0 && count <= 12.0 &&
+                  count == std::floor(count) && spacing >= 5.0 && spacing <= 500.0,
+              "units entries are 'formation count spacing kind side speed north east ...': column, line or wedge, 2 to 12 "
+              "vehicles, 5 to 500 m apart: '" + item + "'");
+      const Platform lead = parsePlatform(rest);
+      require(!lead.spec().air, "units are ground formations: '" + item + "'");
+      const int index = static_cast<int>(s.platforms.size());
+      s.platforms.push_back(lead);
+      for (int k = 1; k < static_cast<int>(count); ++k) {
+        Platform member = lead;
+        const double side = k % 2 == 1 ? 1.0 : -1.0, rank = (k + 1) / 2;
+        member.slot = formation == "column" ? Vec2(-k * spacing, 0.0)
+                      : formation == "line" ? Vec2(0.0, side * rank * spacing)
+                                            : Vec2(-rank * spacing, side * rank * spacing);
+        member.leader = index;
+        member.loop = false;
+        const Vec2 forward(std::cos(lead.heading), std::sin(lead.heading)), right(-forward.y(), forward.x());
+        member.p.head<2>() = lead.p.head<2>() + member.slot.x() * forward + member.slot.y() * right;
+        member.route = {member.p};
+        s.platforms.push_back(member);
+      }
     }
     require(s.platforms.size() <= 50, "platforms: at most 50");
   }

@@ -55,6 +55,10 @@ struct Platform {
   std::size_t next = 1;  // route point it is heading for; past the last, it holds there (or orbits it, in the air)
   int missiles = 0;
   double ready = 0.0;  // s, when it can launch again
+  // A unit member's leader (an index into the scenario's platforms, -1 for none) and its place in
+  // the formation: m forward of and to the right of the leader, turning with the leader's heading.
+  int leader = -1;
+  Vec2 slot = Vec2::Zero();
 
   const PlatformKind& spec() const { return type; }
   bool tracked() const { return !spec().air && side != "blue"; }  // a ground vehicle the drones track
@@ -65,6 +69,10 @@ struct Platform {
   // turn radius (fly-by), and at the end of a route a helicopter hovers on the last point while an
   // aeroplane circles it.
   void step(double dt, const Terrain& terrain);
+  // A unit member drives toward its place beside `lead`, which has already stepped, at up to its
+  // kind's top speed so it can close up, and faces the leader's way once there.
+  // shortcut: members hold rigid slots, so a column cuts corners instead of following the leader's track; add a breadcrumb trail if columns must stay on roads.
+  void follow(const Platform& lead, double dt, const Terrain& terrain);
 
  private:
   void fly(double dt);
