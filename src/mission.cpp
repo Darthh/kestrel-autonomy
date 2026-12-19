@@ -432,7 +432,8 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
   }
   routing_to_deck_ = moving_home;
   if (entering || new_goal || activeZones() != zones_planned_) {
-    if (!new_goal && !entering) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
+    // A zone that only moved (zones_planned_ reset to -1) replans quietly.
+    if (!new_goal && !entering && zones_planned_ >= 0) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
   while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : kRouteAccept)) route_.erase(route_.begin());
@@ -495,6 +496,11 @@ void Mission::updateScenario(const Scenario& scenario) {
   const auto home = s_.home;
   s_ = scenario;
   s_.home = home;
+  const auto same = [](const Zone& a, const Zone& b) {
+    return a.center == b.center && a.radius == b.radius && a.active_from == b.active_from && a.active_until == b.active_until;
+  };
+  // A zone that moved (a known air defence driving) invalidates the route even if none appeared.
+  if (!std::equal(zones_.begin(), zones_.end(), scenario.no_fly_zones.begin(), scenario.no_fly_zones.end(), same)) zones_planned_ = -1;
   zones_ = scenario.no_fly_zones;
 }
 

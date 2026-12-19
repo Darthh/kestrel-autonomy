@@ -16,6 +16,7 @@ struct CameraSpec {
   double detect_prob = 0.85;               // per frame, target inside the footprint
   double bearing_sigma = 0.005;            // rad, detector pixel error as an angle
   double false_alarms = 0.05;              // expected false detections per frame
+  double max_range = 0.0;  // m: aimed (gimballed), detection fades from half this range to nothing at it; 0: no limit
 };
 
 // A ground detection, geolocated with the navigation estimate (never the truth).
@@ -28,18 +29,22 @@ struct Detection {
   // No identity: which target (or clutter) produced it is for the trackers to work out.
 };
 
-// Simulated nadir camera plus detector. Bearings come from the true pose; geolocation uses
-// the estimated pose, so navigation error becomes target-location error, and the covariance
-// says by how much (position covariance + altitude and attitude error along the ray).
+// Simulated camera plus detector, looking straight down or, given `aim` (a world-frame unit
+// vector), gimballed along it. Bearings come from the true pose; geolocation uses the estimated
+// pose, so navigation error becomes target-location error, and the covariance says by how much
+// (position covariance + altitude and attitude error along the ray, growing with range).
 class SarCamera {
  public:
   SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed);
-  std::vector<Detection> observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P);
+  std::vector<Detection> observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P,
+                                 const Vec3* aim = nullptr);
   const std::vector<Vec2>& targets() const { return targets_; }
   void setTargets(std::vector<Vec2> targets) { targets_ = std::move(targets); }  // moving targets
 
  private:
-  bool geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out) const;
+  // oblique: spread the angular error along the line of sight by 1 / sin(elevation), as a
+  // grazing look does; a nadir look keeps it round.
+  bool geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique = false) const;
   CameraSpec spec_;
   std::vector<Vec2> targets_;
   Rng rng_;

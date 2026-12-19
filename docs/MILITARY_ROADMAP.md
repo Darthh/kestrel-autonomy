@@ -70,7 +70,7 @@ track and stay safe in a crowded, contested battlespace.
 |---|---|---|---|
 | 1 Platforms | none | done | Sides, movers, air-defence engagements on drones, DIS types |
 | 2 Platform types | 1 | S | Done (SW-19) |
-| 3 Threat-aware drones | 1 | L | Next |
+| 3 Threat-aware drones | 1 | L | Partly done: known threats, moving keep-out, lookouts, gimballed camera (SW-24); revealed threats next |
 | 4 Live station | 1 | M | |
 | 5 Red sensors, emission control | 1, 3 | L | |
 | 6 Red behaviour | 1, 5 | M | |
@@ -122,6 +122,13 @@ enumeration.
 **Tests.** Parsing and refusals; a type's speed limit applies; DIS sends the type's enumeration.
 
 ## Phase 3: threat-aware drones and stand-off sensing
+
+Done (SW-24, `armor_column_aware`): `threats = known` (positions and reaches from an intelligence
+feed) as moving no-fly zones padded by 30 s of each air defence's travel, lookouts outside the
+envelope, missions re-planning when zones move, and `camera = gimbal` with range-faded detection
+and line-of-sight geolocation covariance. No drone lost, custody 49 % against 64 % and 1.2 lost
+knowing nothing. Still to do from the design below: `threats = revealed` and limiting exposure
+when no safe lookout exists.
 
 **Goal.** Drones that know where air defences are keep custody while losing fewer aircraft. This
 answers phase 1's finding.

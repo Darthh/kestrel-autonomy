@@ -27,7 +27,7 @@ std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std
 SarCamera::SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed)
     : spec_(spec), targets_(std::move(targets)), rng_(seed) {}
 
-bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out) const {
+bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique) const {
   const Vec3 d = est.q.toRotationMatrix() * bearing_body;  // world-frame ray, estimated attitude
   if (d.z() < 0.1) return false;                           // not looking down enough to hit the ground
   const double s = -est.p.z() / d.z();                    // flat ground at z = 0
@@ -40,28 +40,45 @@ bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const M
   const double angle_var = (P(idx::TH, idx::TH) + P(idx::TH + 1, idx::TH + 1) + P(idx::TH + 2, idx::TH + 2)) / 3.0 +
                            sq(spec_.bearing_sigma);
   out.common = P.block<2, 2>(idx::P, idx::P) + slope * slope.transpose() * P(idx::P + 2, idx::P + 2);
-  out.cov = out.common + Mat2::Identity() * sq(range) * angle_var;
+  Mat2 spread = Mat2::Identity();
+  // shortcut: a nadir camera keeps the round spread (off-axis it understates along-range error by up to 1 / cos(half_angle)); use the oblique form for it too if that matters.
+  if (oblique && slope.norm() > 1e-6) {
+    const Vec2 along = slope.normalized();
+    const double sin_elevation = d.z() / d.norm();
+    spread += (1.0 / sq(sin_elevation) - 1.0) * along * along.transpose();
+  }
+  out.cov = out.common + spread * sq(range) * angle_var;
   return true;
 }
 
-std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P) {
+std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P,
+                                         const Vec3* aim) {
   std::vector<Detection> out;
   const Mat3 Rt = q_true.toRotationMatrix().transpose();
   const double cos_limit = std::cos(spec_.half_angle);
   for (std::size_t i = 0; i < targets_.size(); ++i) {
     const Vec2& target = targets_[i];
-    const Vec3 b = (Rt * (Vec3(target.x(), target.y(), 0.0) - p_true)).normalized();
-    if (b.z() < cos_limit || rng_.uniform() > spec_.detect_prob) continue;
+    const Vec3 w = Vec3(target.x(), target.y(), 0.0) - p_true;
+    const Vec3 b = (Rt * w).normalized();
+    double prob = spec_.detect_prob;
+    if (aim != nullptr && spec_.max_range > 0.0) prob *= std::clamp(2.0 - 2.0 * w.norm() / spec_.max_range, 0.0, 1.0);
+    const bool in_view = aim != nullptr ? w.normalized().dot(*aim) >= cos_limit : b.z() >= cos_limit;
+    if (!in_view || rng_.uniform() > prob) continue;
     const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
     Detection det;
-    if (geolocate(noisy, est, P, det)) out.push_back(det);
+    if (geolocate(noisy, est, P, det, aim != nullptr)) out.push_back(det);
   }
   // False alarms: a Bernoulli draw per frame is close enough to Poisson at these rates.
   if (rng_.uniform() < spec_.false_alarms) {
     const double r = std::tan(spec_.half_angle) * std::sqrt(rng_.uniform());
     const double a = 2.0 * kPi * rng_.uniform();
+    Vec3 bearing = Vec3(r * std::cos(a), r * std::sin(a), 1.0).normalized();
+    if (aim != nullptr) {  // the same spread about the aim instead of straight down
+      const Vec3 u = aim->unitOrthogonal(), v = aim->cross(u);
+      bearing = Rt * (*aim + r * (std::cos(a) * u + std::sin(a) * v)).normalized();
+    }
     Detection det;
-    if (geolocate(Vec3(r * std::cos(a), r * std::sin(a), 1.0).normalized(), est, P, det)) out.push_back(det);
+    if (geolocate(bearing, est, P, det, aim != nullptr)) out.push_back(det);
   }
   return out;
 }

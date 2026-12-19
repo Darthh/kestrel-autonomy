@@ -185,6 +185,15 @@ struct Scenario {
   int sar_targets = 0;
   double camera_fov = 80.0;       // degrees, full cone
   double detect_prob = 0.85;      // per frame
+  // Track missions: "nadir" looks straight down; "gimbal" points the camera at the drone's tasked
+  // track, seeing at detect_prob out to half camera_range and fading to nothing at camera_range.
+  std::string camera = "nadir";
+  double camera_range = 1000.0;   // m
+  // Threat awareness (swarm): "known" gives every drone the position and reach of each red air
+  // defence (an intelligence feed); it keeps out of each by threat_margin, as moving no-fly zones,
+  // and a track mission looks from outside them. "none": the drones know nothing of them.
+  std::string threats = "none";
+  double threat_margin = 100.0;   // m beyond an air defence's reach
   double false_alarm_rate = 0.05; // false detections per frame
 
   // Multi-vehicle search (kestrel_swarm)
