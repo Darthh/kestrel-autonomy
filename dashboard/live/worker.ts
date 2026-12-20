@@ -1,6 +1,8 @@
 // Isolate the batch engine from the operator's WebAssembly instance.
 importScripts("./kestrel_live.js");
-async function run({ configs, seed, n, previous }) {
+// What studio.ts experiment() posts: the scenario configs of both sides, the first seed, the number
+// of seeds, and side A's earlier trials when comparing against a saved build (sent back unchanged).
+async function run({ configs, seed, n, previous }: { configs: string[]; seed: number; n: number; previous?: unknown[] }) {
   const { Engine } = await import("./recorder.ts");
   const engine = new Engine(await self.KestrelLive());
   const series = [];

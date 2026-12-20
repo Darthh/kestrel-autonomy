@@ -1,11 +1,20 @@
 import { callsign, clock, distance } from "./geography.ts";
+import type { FieldSite } from "./geography.ts";
+import type { TrackPoint } from "./recorder.ts";
 
 export class FlightProfile {
-  constructor(canvas) {
+  declare canvas: HTMLCanvasElement;
+  declare ctx: CanvasRenderingContext2D;
+  /** The inspected fraction of the flown distance, or null for the latest sample. */
+  declare fraction: number | null;
+  declare samples?: TrackPoint[];
+  declare site?: FieldSite;
+  declare selected?: number;
+  constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
+    this.ctx = canvas.getContext("2d")!;
     this.fraction = null;
-    const inspect = (event) => {
+    const inspect = (event: PointerEvent) => {
       const r = canvas.getBoundingClientRect();
       this.fraction = Math.max(0, Math.min(1, (event.clientX - r.left - 46) / (r.width - 66)));
       this.draw();
@@ -27,7 +36,7 @@ export class FlightProfile {
     this.fraction = null;
     this.draw();
   }
-  update(samples, site, selected) {
+  update(samples: TrackPoint[], site: FieldSite, selected: number) {
     if (this.site !== site || this.selected !== selected) this.fraction = null;
     this.samples = samples;
     this.site = site;
@@ -36,7 +45,7 @@ export class FlightProfile {
   }
   draw() {
     if (!this.samples?.length) return;
-    const { canvas, ctx, samples, site } = this;
+    const { canvas, ctx, samples, site } = this as this & { site: FieldSite; samples: TrackPoint[] }; // update() sets both
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
@@ -47,7 +56,7 @@ export class FlightProfile {
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const last = samples.at(-1),
+    const last = samples.at(-1)!,
       total = Math.max(1, last.d);
     let low = site.baseHeight,
       high = low;
@@ -57,15 +66,15 @@ export class FlightProfile {
     }
     const rough = Math.max(10, high - low) / 3;
     const unit = 10 ** Math.floor(Math.log10(rough));
-    const tick = [1, 2, 5, 10].find((f) => f * unit >= rough) * unit;
+    const tick = [1, 2, 5, 10].find((f) => f * unit >= rough)! * unit;
     low = Math.floor((low - 1) / tick) * tick;
     high = Math.ceil((high + 1) / tick) * tick;
     const left = 46,
       right = w - 20,
       top = 8,
       bottom = h - 20;
-    const x = (d) => left + (d / total) * (right - left),
-      y = (v) => bottom - ((v - low) / (high - low)) * (bottom - top);
+    const x = (d: number) => left + (d / total) * (right - left),
+      y = (v: number) => bottom - ((v - low) / (high - low)) * (bottom - top);
     ctx.font = '10px "IBM Plex Mono",monospace';
     ctx.fillStyle = "#a3b0b5";
     ctx.lineWidth = 1;
@@ -97,10 +106,10 @@ export class FlightProfile {
       }
       const start = i;
       ctx.beginPath();
-      ctx.moveTo(x(samples[i].d), y(samples[i].ground));
+      ctx.moveTo(x(samples[i].d), y(samples[i].ground!));
       i++;
       while (i < samples.length && samples[i].ground !== null) {
-        ctx.lineTo(x(samples[i].d), y(samples[i].ground));
+        ctx.lineTo(x(samples[i].d), y(samples[i].ground!));
         i++;
       }
       ctx.strokeStyle = "#c9ac7e";
@@ -122,7 +131,7 @@ export class FlightProfile {
     ctx.strokeStyle = "#82dce2";
     ctx.lineWidth = 2;
     ctx.stroke();
-    const point = this.fraction === null ? last : samples.find((p) => p.d >= total * this.fraction) || last;
+    const point = this.fraction === null ? last : samples.find((p) => p.d >= total * this.fraction!) || last;
     const xx = x(point.d),
       yy = y(site.baseHeight + point.alt);
     ctx.strokeStyle = "#93a2a6";
@@ -138,14 +147,14 @@ export class FlightProfile {
     ctx.fill();
     const detail =
       this.fraction === null
-        ? callsign(this.selected) + " · recorded flight path"
+        ? callsign(this.selected!) + " · recorded flight path"
         : clock(point.t) +
           " · aircraft " +
           Math.round(site.baseHeight + point.alt) +
           " m · ground " +
           (point.ground === null ? "—" : Math.round(point.ground) + " m");
-    document.getElementById("profile-sub").textContent = detail;
-    document.getElementById("flown").textContent = distance(last.d);
+    document.getElementById("profile-sub")!.textContent = detail;
+    document.getElementById("flown")!.textContent = distance(last.d);
     if (this.fraction !== null) canvas.setAttribute("aria-label", detail);
     else
       canvas.setAttribute(

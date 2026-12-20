@@ -2,9 +2,17 @@ import { callsign, clock, colors } from "./geography.ts";
 import { missions, weather, sites, estimate, validate, elevations } from "./missions.ts";
 import { activity, summary } from "./recorder.ts";
 import { electric, models as names, proxy, specs } from "./airframes.ts";
-export const esc = (s) =>
+import type { Ground } from "./geography.ts";
+import type { Plan, Skill } from "./missions.ts";
+import type { AircraftPreset } from "./airframes.ts";
+import type { AgentReport, ExplainedEvent, Frame, Recorder, TreeNode, TreeSnapshot } from "./recorder.ts";
+/** A table or list cell: HTML or a number. */
+export type Cell = string | number;
+/** The plan fields entered as whole numbers. */
+type NumberField = { [K in keyof Plan]: Plan[K] extends number ? K : never }[keyof Plan];
+export const esc = (s: unknown) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-export const btn = (id, text, primary = false) =>
+export const btn = (id: string, text: string, primary = false) =>
   '<button type="button" class="' +
   (primary ? "primary" : "button") +
   '" data-act="' +
@@ -12,19 +20,19 @@ export const btn = (id, text, primary = false) =>
   '">' +
   text +
   "</button>";
-export const icon = (name) =>
+export const icon = (name: string) =>
   '<svg class="icon" aria-hidden="true"><use href="assets/icons.svg#' + name + '"/></svg>';
-export const metric = (name, value) =>
+export const metric = (name: string, value: Cell) =>
   '<div class="metric"><span>' + name + "</span><b>" + value + "</b></div>";
-export const table = (labels, rows) =>
+export const table = (labels: string[], rows: Cell[][]) =>
   '<div class="scroll"><table><thead><tr>' +
   labels.map((t) => "<th>" + t + "</th>").join("") +
   "</tr></thead><tbody>" +
   rows.map((r) => "<tr>" + r.map((t) => "<td>" + t + "</td>").join("") + "</tr>").join("") +
   "</tbody></table></div>";
-export const stats = (rows) =>
+export const stats = (rows: Cell[][]) =>
   "<dl>" + rows.map(([name, val]) => "<div><dt>" + name + "</dt><dd>" + val + "</dd></div>").join("") + "</dl>";
-export function options(items, value) {
+export function options(items: Record<string, string>, value: string | number) {
   return Object.entries(items)
     .map(
       ([id, label]) =>
@@ -38,12 +46,12 @@ export function options(items, value) {
     )
     .join("");
 }
-export function choose(name, label, items, value) {
+export function choose(name: string, label: string, items: Record<string, string>, value: string | number) {
   return (
     '<label class="field">' + label + '<select id="' + name + '">' + options(items, value) + "</select></label>"
   );
 }
-const numeric = (name, label, value, min, max) =>
+const numeric = (name: string, label: string, value: number, min: number, max: number) =>
   '<label class="field">' +
   label +
   '<input type="number" id="' +
@@ -55,16 +63,16 @@ const numeric = (name, label, value, min, max) =>
   '" max="' +
   max +
   '"></label>';
-const mapped = (obj, fn) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, fn(v)]));
-export const elapsed = (t) => (Number.isFinite(t) ? clock(t) : "—");
-const chip = (name, val) => '<div class="spread"><span>' + name + "</span><small>" + val + "</small></div>";
+const mapped = <T, U>(obj: Record<string, T>, fn: (v: T) => U) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, fn(v)]));
+export const elapsed = (t: number | null) => (Number.isFinite(t) ? clock(t!) : "—");
+const chip = (name: string, val: string) => '<div class="spread"><span>' + name + "</span><small>" + val + "</small></div>";
 
-export function form(p, models) {
+export function form(p: Plan, models: AircraftPreset[]) {
   const m = missions[p.id];
   const locked = m.ship || m.rescue || p.skill !== "survey";
   const profiles = Object.fromEntries(models.map((o) => [o.id, [o.maker, o.name].filter(Boolean).join(" ")]));
   const optional = models.find((o) => o.id === p.profile)?.lines.length && !locked && !p.fleet.length;
-  const inp = (key, title, lo, hi) => numeric(key, title, p[key], lo, hi);
+  const inp = (key: NumberField, title: string, lo: number, hi: number) => numeric(key, title, p[key], lo, hi);
   return (
     '<form id="planner" class="tall">' +
     '<div class="spread"><h2>Mission plan</h2>' +
@@ -159,7 +167,7 @@ export function form(p, models) {
     "</div></form>"
   );
 }
-export function preview(p, model, site) {
+export function preview(p: Plan, model?: AircraftPreset | null, site?: Ground | null) {
   try {
     validate(p, model, site);
     const e = estimate(p, model);
@@ -171,33 +179,34 @@ export function preview(p, model, site) {
       "</div>"
     );
   } catch (e) {
-    return '<p class="danger">' + esc(e.message) + "</p>";
+    return '<p class="danger">' + esc((e as Error).message) + "</p>";
   }
 }
 // Estimates use the simulated cruise speed in the selected survey preset.
-export function aircraftReference(model) {
-  const spec = model?.published;
+export function aircraftReference(model?: AircraftPreset | null) {
+  // aircraft.json gives a published entry its cruise Mach number and two source links.
+  const spec = model?.published as { cruise_mach: number; sources: string[] } | undefined;
   if (!Number.isFinite(spec?.cruise_mach)) return "";
   return (
     '<div class="aircraft-reference"><div class="row"><strong>Mach ' +
-    spec.cruise_mach.toFixed(2) +
+    spec!.cruise_mach.toFixed(2) +
     "</strong><span>Published cruise speed</span>" +
     '<a href="' +
-    esc(spec.sources[0]) +
+    esc(spec!.sources[0]) +
     '" target="_blank" rel="noopener">Shield AI specifications ↗</a>' +
     '<a href="' +
-    esc(spec.sources[1]) +
+    esc(spec!.sources[1]) +
     '" target="_blank" rel="noopener">Design overview ↗</a>' +
     '</div><p class="muted">' +
-    esc(model.assumed) +
+    esc(model!.assumed) +
     "</p></div>"
   );
 }
-export function checklist(p, model, site) {
+export function checklist(p: Plan, model: AircraftPreset | null | undefined, site: Ground) {
   validate(p, model, site);
   const est = estimate(p, model),
     m = missions[p.id],
-    brief = [];
+    brief: string[] = [];
   const [s, w, n, e] = p.area;
   const grid = p.grid ? elevations(p, site) : null;
   if (grid && Math.max(...grid.grid) > p.alt)
@@ -262,7 +271,7 @@ export function checklist(p, model, site) {
         m.ship
           ? "Moving deck"
           : p.grid
-            ? "65 × 65 DEM / " + grid.step + " m"
+            ? "65 × 65 DEM / " + grid!.step + " m"
             : "Flat physics / geographic reference",
       ],
       ["Energy", p.loaded ? "Loaded, illustrative" : "Unloaded, illustrative"],
@@ -276,7 +285,7 @@ export function checklist(p, model, site) {
         " Assumptions include " +
         esc(model.assumed) +
         ". " +
-        (model.published?.sources || [])
+        ((model.published?.sources as string[] | undefined) || [])
           .map((u, i) => '<a href="' + esc(u) + '" target="_blank" rel="noopener">Source ' + (i + 1) + "</a>")
           .join(" ") +
         "</p>"
@@ -288,7 +297,7 @@ export function checklist(p, model, site) {
     "</div></div>"
   );
 }
-export function fleetRows(state, selected, wide = false) {
+export function fleetRows(state: Pick<Frame, "reports">, selected: number, wide = false) {
   return state.reports
     .map((a, i) => {
       const pct = Math.round(a.battery);
@@ -321,7 +330,7 @@ export function fleetRows(state, selected, wide = false) {
     })
     .join("");
 }
-export function instruments(state, selected, rec, imperial, engineering) {
+export function instruments(state: Frame, selected: number, rec: Recorder, imperial: boolean, engineering: boolean) {
   const a = state.reports[selected],
     raw = state.agents[selected],
     h = a.lost ? a : engineering ? raw : a;
@@ -329,7 +338,7 @@ export function instruments(state, selected, rec, imperial, engineering) {
     g = rec.plan.grid ? rec.site.ground(n, e) : rec.site.baseHeight;
   const height = z + rec.site.baseHeight - (g ?? rec.site.baseHeight);
   const speed = Math.hypot(...h.v),
-    units = (v) => (imperial ? Math.round(v * 3.28084) + " ft" : v.toFixed(1) + " m");
+    units = (v: number) => (imperial ? Math.round(v * 3.28084) + " ft" : v.toFixed(1) + " m");
   const rate = (100 - a.battery) / Math.max(a.seen || 0, 1);
   const battery = a.lost ? "—" : a.battery.toFixed(1) + "%";
   const eta =
@@ -399,7 +408,7 @@ export function instruments(state, selected, rec, imperial, engineering) {
     "</button></div></div>"
   );
 }
-export function eventButton(e, i, acked = false, details = false) {
+export function eventButton(e: ExplainedEvent, i: number, acked = false, details = false) {
   return (
     '<button class="event" data-event="' +
     i +
@@ -419,7 +428,7 @@ export function eventButton(e, i, acked = false, details = false) {
     "</button>"
   );
 }
-export function chart(points, label, color = "#63c8c8") {
+export function chart(points: number[], label: string, color = "#63c8c8") {
   const a = points.filter(Number.isFinite);
   if (!a.length) return "";
   const low = Math.min(...a),
@@ -447,9 +456,9 @@ export function chart(points, label, color = "#63c8c8") {
     '"/></svg>'
   );
 }
-function branches(a, frames, id, skill) {
+function branches(a: AgentReport, frames: Frame[], id: number, skill: Skill) {
   const paths = frames.map((f) => f.reports[id].behavior);
-  const names = {
+  const names: Record<string, string[]> = {
     EmergencyLand: ["LandInPlace"],
     ReturnToHome: ["FlyHome", "Land"],
     Mission: ["Takeoff", skill === "survey" ? "Survey" : "Skill", "FlyHome", "Land"],
@@ -500,11 +509,11 @@ function branches(a, frames, id, skill) {
   );
 }
 // The engine's own tree: every node with the status it had at the snapshot.
-function engineTree(snapshot) {
-  const word = { running: "Active", success: "Succeeded", failure: "Failed", idle: "Not ticked" };
-  const glyph = { fallback: "?", sequence: "→", condition: "◇", action: "▸" };
-  const rows = [];
-  (function walk(n, depth) {
+function engineTree(snapshot: TreeSnapshot) {
+  const word: Record<string, string> = { running: "Active", success: "Succeeded", failure: "Failed", idle: "Not ticked" };
+  const glyph: Record<string, string> = { fallback: "?", sequence: "→", condition: "◇", action: "▸" };
+  const rows: string[] = [];
+  (function walk(n: TreeNode, depth: number) {
     rows.push(
       '<div class="branch ' +
         (n.status === "running" ? "active" : n.status === "idle" ? "muted" : "") +
@@ -528,7 +537,7 @@ function engineTree(snapshot) {
     "<small>Node statuses read from the engine whenever the active path changed: ? fallback (first branch that does not fail), → sequence, ◇ condition, ▸ action.</small>"
   );
 }
-export function inspect(rec, k, id, tree = false) {
+export function inspect(rec: Recorder, k: number, id: number, tree = false) {
   const f = rec.frames[k],
     a = f.reports[id],
     agent = summary(rec, k).agents[id];
@@ -537,7 +546,7 @@ export function inspect(rec, k, id, tree = false) {
     events = rec.events.slice(0, f.eventCount);
   const initial = frames.find((x) => x.t >= 30);
   const draw = initial ? 100 - initial.reports[id].battery : 0;
-  const prediction = draw > 0 ? (initial.t * 100) / draw : NaN;
+  const prediction = draw > 0 ? (initial!.t * 100) / draw : NaN;
   const trace = events
     .map((e, i) => (e.id === id && e.kind === "behavior" ? eventButton(e, i, false, true) : ""))
     .join("");
@@ -602,11 +611,11 @@ export function inspect(rec, k, id, tree = false) {
         ) +
         (a.deck
           ? chart(
-              v.map((x) => x.deck.heave),
+              v.map((x) => x.deck!.heave),
               "Deck heave (m)"
             ) +
             chart(
-              v.map((x) => x.deck.roll),
+              v.map((x) => x.deck!.roll),
               "Deck roll (deg)"
             )
           : "") +

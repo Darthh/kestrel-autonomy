@@ -4,22 +4,38 @@ import { previewModel, models } from "./airframes.ts";
 import { activity } from "./recorder.ts";
 import { drawPFD } from "./hud.ts";
 import { esc, stats, table, btn, options } from "./views.ts";
+import type { Bookmark } from "./missions.ts";
+import type { AgentReport, EngineAgent, Frame, Recorder } from "./recorder.ts";
+import type { SurveyMap } from "./survey-map.ts";
 
-const $ = (id) => document.getElementById(id);
-const layouts = {
+/** The station settings the views read and write (station.ts saves them). */
+export interface ViewPrefs {
+  view?: string;
+  labels?: boolean;
+}
+/** A run of frames in which an aircraft stayed in one phase. */
+interface Phase {
+  name: string;
+  start: number;
+  end: number;
+  t: number;
+}
+// Elements the station page always holds.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const layouts: Record<string, [name: string, description: string]> = {
   command: ["Command", "Dark map, aircraft list and live inspector"],
   survey: ["Survey", "Full-color atlas and compact telemetry"],
   review: ["Flight review", "Chase camera, maneuvers and notes"],
   cockpit: ["Cockpit", "Forward view and flight instruments"],
   dual: ["Split cameras", "Synchronized views of two aircraft or sensors"],
 };
-const frameName = (a) => models[a.model];
-const cinematic = (name) => ["review", "cockpit", "dual"].includes(name);
-const deg = (a) => Math.round((Math.atan2(a.v[1], a.v[0]) * 180) / Math.PI + 360) % 360;
-const bearing = (a) => (Math.hypot(...a.v) > 0.45 ? String(deg(a)).padStart(3, "0") + "°" : "—");
-const phase = (a) =>
+const frameName = (a: Pick<AgentReport, "model">) => models[a.model];
+const cinematic = (name: string) => ["review", "cockpit", "dual"].includes(name);
+const deg = (a: Pick<EngineAgent, "v">) => Math.round((Math.atan2(a.v[1], a.v[0]) * 180) / Math.PI + 360) % 360;
+const bearing = (a: Pick<EngineAgent, "v">) => (Math.hypot(...a.v) > 0.45 ? String(deg(a)).padStart(3, "0") + "°" : "—");
+const phase = (a: AgentReport) =>
   a.lost ? "No contact" : a.outcome !== "flying" ? activity(a) : a.behavior.split(" > ").at(-1) || "Start";
-const tone = (state) =>
+const tone = (state: string) =>
   ({
     Survey: "#70cfb4",
     Takeoff: "#c6aeff",
@@ -27,10 +43,10 @@ const tone = (state) =>
     FlyHome: "#e9bb70",
     Land: "#799de9",
     "No contact": "#ea8277",
-  })[state] || "#788889";
+  } as Record<string, string>)[state] || "#788889";
 
 // Original schematic, oriented nose-up and shaded to separate the lifting surfaces.
-function aircraft(type) {
+function aircraft(type: string) {
   const booms = [-1, 1]
     .flatMap((i) =>
       [-1, 1].map((j) => {
@@ -61,14 +77,14 @@ function aircraft(type) {
     '<path d="M0 -44C-18 -41 -17 9 -6 30L0 46 6 30C17 9 18 -41 0 -44" fill="url(#metal)"/><path d="M0 -32Q-10 -31 -9 -15L0 -19 9 -15Q10 -31 0 -32" fill="#29363d"/><path d="M-7 4H7" stroke="#ffb460" stroke-width="3"/></svg>'
   );
 }
-function inspector(rec, f, id) {
+function inspector(rec: Recorder, f: Frame, id: number) {
   const a = f.reports[id],
     last = a.seen === null ? "None" : clock(a.seen);
   const d = f.lanes.filter((x) => x[1] === id).length,
     o = f.lanes.filter((x) => x[0] === id && x[1] < 0).length;
   const turn = a.lost ? 0 : deg(a);
   const pos = rec.site
-    .latLng(...a.p)
+    .latLng(...(a.p as [number, number]))
     .map((n) => n.toFixed(5))
     .join(", ");
   return (
@@ -95,7 +111,7 @@ function inspector(rec, f, id) {
     '</small><button data-act="center">Center</button></div>'
   );
 }
-function aircraftRows(f, selected) {
+function aircraftRows(f: Frame, selected: number) {
   return (
     f.reports
       .map(
@@ -123,17 +139,17 @@ function aircraftRows(f, selected) {
       .join("") + '<button class="planFleet" data-go="plan">＋ Configure fleet</button>'
   );
 }
-function phases(rec, id) {
-  const groups = [];
+function phases(rec: Recorder, id: number) {
+  const groups: Phase[] = [];
   for (const [i, f] of rec.frames.entries()) {
     const a = f.reports[id],
       name = phase(a);
-    if (!groups.length || groups.at(-1).name !== name) groups.push({ name, start: i, end: i, t: f.t });
-    groups.at(-1).end = i;
+    if (!groups.length || groups.at(-1)!.name !== name) groups.push({ name, start: i, end: i, t: f.t });
+    groups.at(-1)!.end = i;
   }
   return groups;
 }
-function maneuvers(rec, k, id, groups, marks, flagged) {
+function maneuvers(rec: Recorder, k: number, id: number, groups: Phase[], marks: Bookmark[], flagged: boolean) {
   const rows = groups
     .map((g) => {
       const index = Math.min(g.end, Math.max(g.start, k)),
@@ -203,8 +219,9 @@ function maneuvers(rec, k, id, groups, marks, flagged) {
     "</div>"
   );
 }
-export function setupViews(prefs, save, open, refresh) {
-  prefs.view = Object.hasOwn(layouts, prefs.view) ? prefs.view : "command";
+export function setupViews(prefs: ViewPrefs, save: () => void, open: () => void, refresh: () => void) {
+  // A missing view reads as the key "undefined", which no layout has.
+  prefs.view = Object.hasOwn(layouts, prefs.view as string) ? prefs.view : "command";
   const popup = $("viewList");
   popup.innerHTML =
     '<small class="caption">Station view</small>' +
@@ -215,27 +232,27 @@ export function setupViews(prefs, save, open, refresh) {
       )
       .join("") +
     '<label><input id="labels" type="checkbox"> Aircraft telemetry labels</label>';
-  $("labels").checked = prefs.labels !== false;
+  $<HTMLInputElement>("labels").checked = prefs.labels !== false;
   $("labels").onchange = () => {
-    prefs.labels = $("labels").checked;
+    prefs.labels = $<HTMLInputElement>("labels").checked;
     save();
     refresh();
   };
-  function toggle(on) {
+  function toggle(on: boolean) {
     popup.hidden = !on;
-    $("viewButton").setAttribute("aria-expanded", on);
+    $("viewButton").setAttribute("aria-expanded", String(on));
   }
   $("viewButton").onclick = () => {
-    toggle(popup.hidden);
+    toggle(popup.hidden as boolean);
   };
   document.addEventListener("click", (e) => {
-    const id = e.target.closest("[data-view]")?.dataset.view;
+    const id = (e.target as Element).closest<HTMLElement>("[data-view]")?.dataset.view;
     if (id) {
       prefs.view = id;
       save();
       toggle(false);
       open();
-    } else if (!e.target.closest("#views")) toggle(false);
+    } else if (!(e.target as Element).closest("#views")) toggle(false);
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !popup.hidden) {
@@ -245,19 +262,20 @@ export function setupViews(prefs, save, open, refresh) {
   });
   $("foldAircraft").onclick = () => {
     const collapsed = ($("aircraftList").hidden = !$("aircraftList").hidden);
-    $("foldAircraft").setAttribute("aria-expanded", !collapsed);
+    $("foldAircraft").setAttribute("aria-expanded", String(!collapsed));
     $("foldAircraft").textContent = collapsed ? "＋" : "−";
   };
 }
 
-export function setView(prefs, tab, map, rec, id) {
-  const name = tab === "operate" ? prefs.view : "survey",
+export function setView(prefs: ViewPrefs, tab: string, map: SurveyMap, rec: Recorder, id: number) {
+  // setupViews() has chosen a view.
+  const name = tab === "operate" ? prefs.view! : "survey",
     movie = cinematic(name);
   document.body.dataset.viewMode = name;
   $("viewName").textContent = layouts[name][0];
   document
-    .querySelectorAll("#viewList [data-view]")
-    .forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === name));
+    .querySelectorAll<HTMLElement>("#viewList [data-view]")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === name)));
   $("aircraftBar").hidden = $("detailPanel").hidden = name !== "command";
   $("reviewPanel").hidden = name !== "review";
   $("cinema").hidden = !movie;
@@ -268,10 +286,10 @@ export function setView(prefs, tab, map, rec, id) {
     map.invalidate();
     return;
   }
-  const feeds = { chase: "Chase", cockpit: "Cockpit", rgb: "RGB", thermal: "Thermal" };
+  const feeds: Record<string, string> = { chase: "Chase", cockpit: "Cockpit", rgb: "RGB", thermal: "Thermal" };
   if (rec.frames[0].agents[0].deck) feeds.deck = "Deck";
   const list = Object.fromEntries(rec.history.map((_, i) => [i, callsign(i)]));
-  const picker = (k, which, feed) =>
+  const picker = (k: number, which: number, feed: string) =>
     '<select id="subject' +
     k +
     '" aria-label="Aircraft ' +
@@ -293,7 +311,15 @@ export function setView(prefs, tab, map, rec, id) {
       : "") +
     '<button class="outline" data-act="mapView">Return to map</button>';
 }
-export function renderView(rec, k, id, marks, prefs, map, flagged) {
+export function renderView(
+  rec: Recorder,
+  k: number,
+  id: number,
+  marks: Bookmark[],
+  prefs: ViewPrefs,
+  map: SurveyMap,
+  flagged: boolean
+) {
   const f = rec.frames[k];
   map.labels = prefs.labels !== false;
   if (map.command) {
@@ -301,16 +327,16 @@ export function renderView(rec, k, id, marks, prefs, map, flagged) {
     $("detailPanel").innerHTML = inspector(rec, f, id);
     const r = f.reports[id],
       ground = rec.plan.grid ? rec.site.ground(r.p[0], r.p[1]) ?? rec.site.baseHeight : rec.site.baseHeight;
-    drawPFD($("pfd"), r, r.p[2] + rec.site.baseHeight - ground);
-    const canvas = $("previewModel");
+    drawPFD($<HTMLCanvasElement>("pfd"), r, r.p[2] + rec.site.baseHeight - ground);
+    const canvas = $<HTMLCanvasElement>("previewModel");
     if (previewModel(canvas, f.reports[id].model)) {
       canvas.hidden = false;
-      canvas.nextElementSibling.style.display = "none";
+      (canvas.nextElementSibling as SVGElement).style.display = "none";
     }
   }
   const name = document.body.dataset.viewMode;
   const groups = phases(rec, id);
-  const duration = Number($("timeline").max) || 1;
+  const duration = Number($<HTMLInputElement>("timeline").max) || 1;
   $("segments").innerHTML = groups
     .map(
       (g) =>
@@ -324,14 +350,14 @@ export function renderView(rec, k, id, marks, prefs, map, flagged) {
     )
     .join("");
   if (!map.movie) return;
-  $("subject1").value = id;
+  $<HTMLSelectElement>("subject1").value = String(id);
   map.samplesForCamera = rec.history[id].slice(Math.max(0, k - 300), k + 1);
   map.review = name === "review";
-  drawCamera($("mainFeed"), $("camera1").value, map, f.reports[id], f.t);
+  drawCamera($<HTMLCanvasElement>("mainFeed"), $<HTMLSelectElement>("camera1").value, map, f.reports[id], f.t);
   if (name === "dual") {
-    const second = +$("subject2").value;
+    const second = +$<HTMLSelectElement>("subject2").value;
     map.samplesForCamera = rec.history[second].slice(Math.max(0, k - 300), k + 1);
-    drawCamera($("secondFeed"), $("camera2").value, map, f.reports[second], f.t);
+    drawCamera($<HTMLCanvasElement>("secondFeed"), $<HTMLSelectElement>("camera2").value, map, f.reports[second], f.t);
   }
   if (name === "review") $("reviewPanel").innerHTML = maneuvers(rec, k, id, groups, marks, flagged);
 }

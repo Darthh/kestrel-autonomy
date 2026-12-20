@@ -2,21 +2,24 @@ import { callsign, clock, colors, distance } from "./geography.ts";
 import { missions, sites, weather } from "./missions.ts";
 import { summary } from "./recorder.ts";
 import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.ts";
+import type { Bookmark, Plan } from "./missions.ts";
+import type { CoverageStats, Frame, RecordedEvent, Recorder, Summary, Touchdown } from "./recorder.ts";
+import type { Experiment } from "./studio.ts";
 
-const percent = (x, n) => (n ? Math.round((100 * x) / n) + "%" : "—");
-const laneStats = (f) =>
+const percent = (x: number, n: number) => (n ? Math.round((100 * x) / n) + "%" : "—");
+const laneStats = (f: Pick<Frame, "lanes">) =>
   f.lanes.map(([owner, done], j) => [
     j + 1,
     done >= 0 ? callsign(done) : owner < 0 ? "Unassigned" : callsign(owner),
     done >= 0 ? "Complete" : owner < 0 ? "Pending" : "Assigned",
   ]);
-const eventList = (rec, k, test) =>
+const eventList = (rec: Recorder, k: number, test: (e: RecordedEvent) => boolean) =>
   rec.events
     .slice(0, rec.frames[k].eventCount)
     .map((e, i) => (test(e) ? eventButton(e, i, false, true) : ""))
     .reverse()
     .join("");
-const coverage = (c) =>
+const coverage = (c: CoverageStats) =>
   stats([
     ["Camera coverage", c.pct.toFixed(1) + "%"],
     ["Unobserved", c.total - c.seen + " cells"],
@@ -24,7 +27,7 @@ const coverage = (c) =>
     ["Older than 90 s", c.stale + " cells"],
     ["Priority area", percent(c.observed, c.priority)],
   ]);
-export function workload(rec, k, id, c) {
+export function workload(rec: Recorder, k: number, id: number, c: CoverageStats) {
   const f = rec.frames[k],
     lanes = f.lanes;
   const rows = f.reports.map((a, i) => [
@@ -70,13 +73,13 @@ export function workload(rec, k, id, c) {
     "</div></section>"
   );
 }
-export function replayView(rec, k, marks, photos) {
+export function replayView(rec: Recorder, k: number, marks: Bookmark[], photos: unknown[]) {
   const f = rec.frames[k];
   return (
     '<section><div class="spread"><h2>Flight recorder</h2><small>' +
     clock(f.t) +
     " / " +
-    clock(rec.frames.at(-1).t) +
+    clock(rec.frames.at(-1)!.t) +
     "</small></div>" +
     '<p class="muted">Scrub the map timeline to synchronize instruments, camera, alerts and coverage.</p>' +
     '<div class="row">' +
@@ -120,15 +123,15 @@ export function replayView(rec, k, marks, photos) {
     "</div></section>"
   );
 }
-function advice(s, c, p) {
-  const notes = [];
+function advice(s: Summary, c: CoverageStats, p: Plan) {
+  const notes: string[] = [];
   if (!s.finished) notes.push("This is an interim report. Run to the end to score recovery.");
   if (s.total && s.done < s.total)
     notes.push(s.total - s.done + " lanes remain. Check the final assignments against early returns.");
   if (s.reassignments) {
     const handoff = s.events.find((e) => e.kind === "handoff");
-    const loss = s.events.find((e) => ["agent_failed", "shot_down", "crashed"].includes(e.kind) && e.t <= handoff.t);
-    const timing = loss ? " The first transfer took " + (handoff.t - loss.t).toFixed(1) + " s after the loss." : "";
+    const loss = s.events.find((e) => ["agent_failed", "shot_down", "crashed"].includes(e.kind) && e.t <= handoff!.t);
+    const timing = loss ? " The first transfer took " + (handoff!.t - loss.t).toFixed(1) + " s after the loss." : "";
     notes.push("The team reassigned " + s.reassignments + (s.reassignments === 1 ? " lane." : " lanes.") + timing);
   }
   if (c.pct < 95 && s.done === s.total && s.total)
@@ -163,7 +166,7 @@ function advice(s, c, p) {
 }
 // What the instructor's changes cost: this run against the same plan and seed flown without
 // them (station.js runs that in the worker). The worker samples every 2 s or more.
-function instructorCost(rec, s) {
+function instructorCost(rec: Recorder, s: Summary) {
   const changes = s.events.filter((e) => e.kind === "instructor").length;
   if (!changes) return "";
   const b = rec.baseline?.key === JSON.stringify(rec.plan) ? rec.baseline : null;
@@ -175,17 +178,17 @@ function instructorCost(rec, s) {
         ? '<p class="danger">' + esc(b.error) + "</p>"
         : stats([
             ["Survey done, this run", s.surveyed === null ? "Not yet" : clock(s.surveyed)],
-            ["Survey done, no changes", b.survey === null ? "Never" : clock(b.survey)],
+            ["Survey done, no changes", b.survey === null ? "Never" : clock(b.survey!)],
             [
               "Cost",
               s.surveyed === null || b.survey === null
                 ? "—"
-                : (s.surveyed >= b.survey ? "+" : "−") + Math.abs(s.surveyed - b.survey).toFixed(0) + " s",
+                : (s.surveyed >= b.survey! ? "+" : "−") + Math.abs(s.surveyed - b.survey!).toFixed(0) + " s",
             ],
           ]) + '<p class="muted">The no-change run is sampled every 2 s or more, so the cost is good to a couple of seconds.</p>';
   return "<h3>Cost of " + changes + " instructor change" + (changes > 1 ? "s" : "") + "</h3>" + line;
 }
-export function briefDebrief(rec, k, c) {
+export function briefDebrief(rec: Recorder, k: number, c: CoverageStats) {
   const s = summary(rec, k),
     a = s.agents[0];
   return (
@@ -216,7 +219,7 @@ export function briefDebrief(rec, k, c) {
     "</div></section>"
   );
 }
-function touchdown(d) {
+function touchdown(d: Touchdown) {
   return (
     "<h3>Deck recovery</h3>" +
     stats([
@@ -228,7 +231,16 @@ function touchdown(d) {
     ])
   );
 }
-export function reportView(rec, k, c, marks, decisions, photos, ack, experiment) {
+export function reportView(
+  rec: Recorder,
+  k: number,
+  c: CoverageStats,
+  marks: Bookmark[],
+  decisions: Iterable<[name: string, choice: string]>,
+  photos: { t: number }[],
+  ack: Set<string>,
+  experiment?: Experiment
+) {
   const s = summary(rec, k),
     p = rec.plan,
     f = rec.frames[k];
@@ -302,7 +314,7 @@ export function reportView(rec, k, c, marks, decisions, photos, ack, experiment)
     (s.agents[0].deck
       ? touchdown(s.agents[0].deck) +
         chart(
-          rec.frames.slice(0, k + 1).map((f) => f.agents[0].deck.heave),
+          rec.frames.slice(0, k + 1).map((f) => f.agents[0].deck!.heave),
           "Deck heave (m)"
         )
       : "") +

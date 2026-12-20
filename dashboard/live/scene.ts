@@ -1,11 +1,18 @@
 import { missions, weather, params } from "./missions.ts";
 import { callsign, clock, mgrs } from "./geography.ts";
 import { flightModel } from "./airframes.ts";
+import type { FieldSite } from "./geography.ts";
+import type { Plan } from "./missions.ts";
+import type { EngineAgent } from "./recorder.ts";
+import type { MapAgent, SurveyMap } from "./survey-map.ts";
+
+/** Local north/east metres to screen x, y. */
+export type Projection = (n: number, e: number) => [number, number];
 
 const tau = Math.PI * 2;
-const courseFor = (plan) =>
-  (Number(params(window.KESTREL_PRESETS[missions[plan.id].source].text).ship_heading || 0) * Math.PI) / 180;
-export function drawRect(map, [s, w, n, e], kind) {
+const courseFor = (plan: Plan) =>
+  (Number(params(window.KESTREL_PRESETS![missions[plan.id].source].text).ship_heading || 0) * Math.PI) / 180;
+export function drawRect(map: SurveyMap, [s, w, n, e]: readonly number[], kind: string) {
   const c = map.ctx;
   c.save();
   if (kind === "measure") {
@@ -33,7 +40,7 @@ export function drawRect(map, [s, w, n, e], kind) {
   c.stroke();
   c.restore();
 }
-export function drawUncertainty(map, a, z) {
+export function drawUncertainty(map: SurveyMap, a: Pick<EngineAgent, "P" | "e">, z: number) {
   const [nn, ne, ee] = a.P;
   const l = Math.sqrt(Math.max(nn, 1e-9)),
     u = ne / l,
@@ -54,7 +61,7 @@ export function drawUncertainty(map, a, z) {
   c.fill();
   c.stroke();
   if (map.engineering) {
-    const [x, y] = map.position(...a.e, z);
+    const [x, y] = map.position(...(a.e as [number, number]), z);
     c.beginPath();
     c.arc(x, y, 10, 0, tau);
     c.stroke();
@@ -64,10 +71,10 @@ export function drawUncertainty(map, a, z) {
 
 // Exercise annotations are deterministic functions of the simulation clock.
 // The same scene is drawn in local metres on the map and in the camera.
-function structurePosition([s, w, n, e], i) {
+function structurePosition([s, w, n, e]: readonly number[], i: number): [number, number] {
   return [s + (n - s) * (0.2 + 0.6 * (i % 2)), w + (e - w) * (1 + Math.floor(i / 2)) * 0.25];
 }
-export function features(ctx, p, t, project, thermal = false) {
+export function features(ctx: CanvasRenderingContext2D, p: Plan, t: number, project: Projection, thermal = false) {
   const [s, w, n, e] = p.area,
     k = missions[p.id].effect;
   ctx.save();
@@ -100,7 +107,7 @@ export function features(ctx, p, t, project, thermal = false) {
       ctx.stroke();
     }
   }
-  if (["damage", "inspection", "turbine"].includes(k))
+  if ((["damage", "inspection", "turbine"] as (string | undefined)[]).includes(k))
     for (let i = 0; i < (k === "turbine" ? 1 : 6); i++) {
       const [x, y] =
         k === "turbine" ? project((s + n) / 2, (w + e) / 2) : project(...structurePosition(p.area, i));
@@ -128,13 +135,13 @@ export function features(ctx, p, t, project, thermal = false) {
     }
   ctx.restore();
 }
-export function drawExercise(map) {
+export function drawExercise(map: SurveyMap) {
   const plan = map.plan;
   if (!plan) return;
   const c = map.ctx,
     time = map.state.t;
   c.save();
-  const at = (n, e) => map.position(n, e);
+  const at = (n: number, e: number) => map.position(n, e);
   const effect = missions[plan.id].effect;
   if (!map.planning && map.coverage && (map.flags.coverage || map.flags.effects)) {
     const { cells, dx, dy } = map.coverage;
@@ -147,7 +154,7 @@ export function drawExercise(map) {
       if (
         map.flags.effects &&
         (effect === "flood" || effect === "shore") &&
-        map.site.ground(n, e) <
+        map.site.ground(n, e)! < // null (off the map) compares as 0
           (effect === "flood" ? 2 + Math.min(8, time / 25) : 1 + Math.sin(time / 40) * 1.5)
       )
         tint = "#4395ed85";
@@ -203,8 +210,8 @@ export function drawExercise(map) {
   }
   c.restore();
 }
-export function drawCamera(canvas, feed, map, a, t) {
-  const c = canvas.getContext("2d"),
+export function drawCamera(canvas: HTMLCanvasElement, feed: string, map: SurveyMap, a: MapAgent, t: number) {
+  const c = canvas.getContext("2d")!,
     w = canvas.width,
     h = canvas.height,
     p = map.plan;
@@ -229,10 +236,10 @@ export function drawCamera(canvas, feed, map, a, t) {
       sn = Math.sin(angle);
     const height = Math.max(
       8,
-      alt + map.site.baseHeight - (p.grid ? map.site.ground(n, e) : map.site.baseHeight)
+      alt + map.site.baseHeight - (p.grid ? map.site.ground(n, e)! : map.site.baseHeight)
     );
     const gain = h / (2 * height * Math.tan((40 * Math.PI) / 180));
-    const view = (y, x) => [
+    const view = (y: number, x: number): [number, number] => [
       w / 2 + gain * ((x - e) * cs - (y - n) * sn),
       h / 2 - gain * ((y - n) * cs + (x - e) * sn),
     ];
@@ -272,7 +279,7 @@ export function drawCamera(canvas, feed, map, a, t) {
   const agl = alt + site.baseHeight - ground,
     grid = mgrs(...site.latLng(n, e), 4),
     nadir = feed === "rgb" || feed === "thermal";
-  const three = (d) => String(Math.round(d) % 360).padStart(3, "0");
+  const three = (d: number) => String(Math.round(d) % 360).padStart(3, "0");
   c.fillStyle = "#000000b8";
   c.fillRect(0, 0, w, 40);
   c.fillRect(0, h - 58, w, 58);
@@ -323,10 +330,18 @@ import { TerrainView } from "./terrain.ts";
 
 // Local perspective camera. The mesh, deck and aircraft share the same
 // north/east metres, reference height and projection.
-let view;
-function perspective(c, w, h, map, a, t, feed) {
+let view: TerrainView | undefined;
+function perspective(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  map: SurveyMap,
+  a: MapAgent,
+  t: number,
+  feed: string
+) {
   const [n, e, z] = a.p,
-    deck = a.deck,
+    deck = a.deck!, // read only for the deck feed or at sea, which both have one
     maritime = !!deck,
     site = map.site;
   if (feed === "deck" && !deck) {
@@ -376,7 +391,7 @@ function perspective(c, w, h, map, a, t, feed) {
     }
     const id = site.path + maritime;
     if (view.key !== id) {
-      const surface = Object.create(site);
+      const surface: FieldSite = Object.create(site);
       if (maritime) surface.heightAtUV = () => site.baseHeight;
       view.setSite(surface, !maritime && ["cuyamaca", "emerald", "hodges"].includes(map.plan.site));
       view.key = id;
@@ -394,7 +409,7 @@ function perspective(c, w, h, map, a, t, feed) {
     c.fillText("WebGL unavailable. Select RGB.", 35, 90);
     return;
   }
-  const project = ([y, x, u]) => {
+  const project = ([y, x, u]: number[]): [number, number, number] => {
     const forward = (y - north) * cs + (x - east) * sn,
       right = (x - east) * cs - (y - north) * sn;
     const depth = forward * cp - (u - up) * sp,
@@ -425,7 +440,7 @@ function perspective(c, w, h, map, a, t, feed) {
       const [s, west, northBound, eastBound] = map.plan.area;
       if (project([(s + northBound) * 0.5, (eastBound + west) * 0.5, 0])[2] > 12)
         features(c, map.plan, t, (n, e) =>
-          project([n, e, site.ground(n, e) - site.baseHeight + 1]).slice(0, 2)
+          project([n, e, site.ground(n, e)! - site.baseHeight + 1]).slice(0, 2) as [number, number]
         );
     }
     if (map.labels)
@@ -444,13 +459,22 @@ function perspective(c, w, h, map, a, t, feed) {
         );
       }
   }
-  const faces = [];
-  function face(points, color) {
+  const faces: { flat: [number, number, number][]; color: string; d: number }[] = [];
+  function face(points: number[][], color: string) {
     const flat = points.map(project);
     if (flat.some((p) => p[2] < 0.25)) return;
     faces.push({ flat, color, d: flat.reduce((s, p) => s + p[2], 0) / flat.length });
   }
-  function box(X, Y, Z, dx, dy, dz, transform, colors) {
+  function box(
+    X: number,
+    Y: number,
+    Z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    transform: (x: number, y: number, z: number) => number[],
+    colors: string[]
+  ) {
     const pts = Array.from({ length: 8 }, (_, i) =>
       transform(X + (i & 1 ? 1 : -1) * dx, Y + (i & 2 ? 1 : -1) * dy, Z + (i & 4 ? 1 : -1) * dz)
     );
@@ -481,17 +505,17 @@ function perspective(c, w, h, map, a, t, feed) {
   if (maritime) {
     // The local deck origin follows the replayed heave, pitch and roll. Keep
     // the deck camera astern of either ship as its course changes by scenario.
-    const vessel = (x, y, u) => [
+    const vessel = (x: number, y: number, u: number) => [
       deck.n + x * Math.cos(course) - y * Math.sin(course),
       deck.e + x * Math.sin(course) + y * Math.cos(course),
       deck.heave + u - y * Math.sin((deck.roll * Math.PI) / 180) + x * Math.sin((deck.pitch * Math.PI) / 180),
     ];
-    const plate = (corners, color) =>
+    const plate = (corners: number[][], color: string) =>
       face(
-        corners.map((p) => vessel(...p)),
+        corners.map((p) => vessel(...(p as [number, number, number]))),
         color
       );
-    const rail = (x, y, z, dx, dy, dz, paint) => box(x, y, z, dx, dy, dz, vessel, [paint]);
+    const rail = (x: number, y: number, z: number, dx: number, dy: number, dz: number, paint: string) => box(x, y, z, dx, dy, dz, vessel, [paint]);
     const rim = [
       [-12, -5],
       [-10, -6],
@@ -505,7 +529,7 @@ function perspective(c, w, h, map, a, t, feed) {
       [-10, 6],
       [-12, 5],
     ];
-    const section = (i, z, scale) => [rim[i][0] * scale, rim[i][1] * scale, z];
+    const section = (i: number, z: number, scale: number) => [rim[i][0] * scale, rim[i][1] * scale, z];
     for (let i = 0; i < rim.length; i++) {
       const j = (i + 1) % rim.length;
       for (const [low, high, from, to, color] of [
@@ -513,7 +537,7 @@ function perspective(c, w, h, map, a, t, feed) {
         [-2.8, -0.43, 0.96, 1, i < 5 ? "#173a4a" : "#244957"],
         [-0.43, -0.18, 1, 1, "#e27b36"],
         [-0.18, 0, 1, 1, "#d0dcdb"],
-      ]) {
+      ] as [number, number, number, number, string][]) {
         plate(
           [section(i, low, from), section(j, low, from), section(j, high, to), section(i, high, to)],
           color
@@ -531,7 +555,7 @@ function perspective(c, w, h, map, a, t, feed) {
     paint();
     for (const y of [-5.35, 5.35]) rail(-1, y, 0.04, 9.4, 0.073, 0.02, "#f4c05e");
     for (let i = 0; i < 46; i++) {
-      const p = (k, r) => [Math.cos((k * tau) / 46) * r, Math.sin((k * tau) / 46) * r, 0.06];
+      const p = (k: number, r: number) => [Math.cos((k * tau) / 46) * r, Math.sin((k * tau) / 46) * r, 0.06];
       plate([p(i, 4.2), p(i, 4.45), p(i + 1, 4.45), p(i + 1, 4.2)], "#f9f2cf");
     }
     for (const y of [-1.3, 1.3]) rail(0, y, 0.06, 2.1, 0.21, 0.02, "#fffae3");
@@ -569,8 +593,8 @@ function perspective(c, w, h, map, a, t, feed) {
     // scenario markers as the area is moved or resized in Plan.
     for (let i = 0; i < 6; i++) {
       const [y, x] = structurePosition(map.plan.area, i);
-      const base = site.ground(y, x) - site.baseHeight;
-      const local = (u, v, q) => [y + u, x + v, base + q];
+      const base = site.ground(y, x)! - site.baseHeight;
+      const local = (u: number, v: number, q: number) => [y + u, x + v, base + q];
       const floors = i % 2 ? 1 : 3;
       const walls = ["#635e52", "#d2c6ab", "#b1a387", "#9d937e", "#c8bda4", "#7b7568"];
       box(0, 0, 1.5 * floors - 1, 5, 8, 1.5 * floors + 1, local, walls);
@@ -587,7 +611,7 @@ function perspective(c, w, h, map, a, t, feed) {
   paint();
   if (feed !== "cockpit" && !flightModel(c, a, t, [north, east, up], sn, cs, sp, cp)) {
     const [q, r, s, f] = a.attitude;
-    const body = (x, y, up) => {
+    const body = (x: number, y: number, up: number) => {
       const z = -up;
       return [
         n + (1 - 2 * (s * s + f * f)) * x + 2 * (r * s - q * f) * y + 2 * (r * f + q * s) * z,
@@ -609,7 +633,7 @@ function perspective(c, w, h, map, a, t, feed) {
         for (const j of [-1, 1]) {
           box(i * 0.48, j * 0.35, 0, 0.06, 0.39, 0.06, body, metal);
           box(i * 0.3, 0, 0, 0.3, 0.07, 0.06, body, metal);
-          const rotor = (x, y, u) =>
+          const rotor = (x: number, y: number, u: number) =>
             body(
               0.48 * i + x * Math.cos(t * 8) - y * Math.sin(t * 8),
               0.7 * j + x * Math.sin(t * 8) + y * Math.cos(t * 8),

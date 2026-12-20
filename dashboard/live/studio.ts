@@ -1,7 +1,55 @@
 import { esc, btn, table, stats, choose } from "./views.ts";
 import { clock, colors } from "./geography.ts";
 import { missions } from "./missions.ts";
-const alternatives = (p) => ({
+import type { Cell } from "./views.ts";
+import type { Plan } from "./missions.ts";
+import type { Touchdown } from "./recorder.ts";
+/** One aircraft in a trace sample: estimated north and east, alive, and the active behavior leaf. */
+export type TracePoint = [n: number, e: number, alive: number, phase: string];
+/** A trace sample: the time, then a point per aircraft. */
+export type TraceRow = [t: number, ...agents: TracePoint[]];
+/** One trial of a plan, as worker.ts reports it. */
+export interface Trial {
+  t: number;
+  complete: boolean;
+  returned: number;
+  survey: number | null;
+  alerts: number;
+  outcomes: string[];
+  touchdown?: Touchdown;
+  rmse: number;
+  energy: number;
+  /** The sampled tracks, for the first seed only. */
+  trace?: TraceRow[];
+}
+/** The baseline and the comparison flown from the same seed. */
+export type Pair = [a: Trial, b: Trial];
+/** A finished Studio experiment: what results() shows and the station saves. */
+export interface Experiment {
+  key: string;
+  plan: Plan;
+  candidate: Plan;
+  build: typeof KESTREL_BUILD;
+  title: string;
+  series: Pair[];
+}
+/** What worker.ts posts back. */
+interface WorkerReply {
+  error?: string;
+  series?: Pair[];
+  progress?: number;
+}
+/** A row of validation.json. */
+interface ValidationRow {
+  sequence: string;
+  mode: string;
+  rmse_h: number;
+  max_h: number;
+  nees_inside: number;
+  imu_noise_scale: number;
+  velocity: string;
+}
+const alternatives = (p: Plan): Record<string, string> => ({
   ...(p.count >= 2 ? { loss: p.loss ? "Disable scheduled failure" : "Fail KST-02 at 55 s" } : {}),
   filter: p.filter === "eskf" ? "Iterated ESKF" : "Standard ESKF",
   load: p.loaded ? "Remove payload" : "Add 20% payload",
@@ -11,7 +59,7 @@ const alternatives = (p) => ({
     : { grid: p.grid ? "Flat surface" : "Elevation grid" }),
   ...(p.skill === "survey" ? { spacing: "Reduce spacing by 20%" } : {}),
 });
-export function studio(p, active, history) {
+export function studio(p: Plan, active: boolean | undefined, history: Experiment[]) {
   const past = history.filter((h) => h.key === JSON.stringify(p));
   const variants = alternatives(p);
   if (past.length) variants.build = "Compare last baseline (" + past[0].build + ")";
@@ -59,17 +107,24 @@ export function studio(p, active, history) {
     '<div class="row"><a href="#monte-carlo">Monte Carlo</a><a href="lab.html">Simulation lab</a><a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/COMMAND.md">SDK guide</a></div></section>'
   );
 }
-export function experiment(plan, n, diff, makeConfig, progress, finish) {
+export function experiment(
+  plan: Plan,
+  n: number,
+  diff: string,
+  makeConfig: (p: Plan) => string,
+  progress: (message: string) => void,
+  finish: (err: Error | null, data?: Experiment | null) => void
+) {
   if (!Number.isInteger(n) || n < 1 || n > 1000 || plan.seed + n > 1e6)
     throw Error("Choose 1–1000 seeds with a final seed below one million.");
   const key = JSON.stringify(plan);
   const base =
     diff === "build"
-      ? JSON.parse(localStorage.getItem("kestrel-command.experiments") || "[]").find((h) => h.key === key)
+      ? (JSON.parse(localStorage.getItem("kestrel-command.experiments") || "[]") as Experiment[]).find((h) => h.key === key)
       : null;
   if (diff === "build" && (!base || base.series.length < n))
     throw Error("Use a saved baseline with at least as many seeds for this plan.");
-  const changes = {
+  const changes: Record<string, Partial<Plan>> = {
     loss: { loss: plan.loss ? 0 : 55 },
     load: { loaded: !plan.loaded },
     filter: { filter: plan.filter === "eskf" ? "ieskf" : "eskf" },
@@ -83,11 +138,11 @@ export function experiment(plan, n, diff, makeConfig, progress, finish) {
   const configs = [makeConfig(plan), makeConfig(candidate)];
   const label = base ? base.build + " vs " + window.KESTREL_BUILD : alternatives(plan)[diff];
   const worker = new Worker("./worker.js");
-  function stop(err, data) {
+  function stop(err: Error | null, data?: Experiment | null) {
     worker.terminate();
     finish(err, data);
   }
-  worker.onmessage = ({ data }) => {
+  worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
     if (data.error) stop(Error(data.error));
     else if (data.series)
       stop(null, {
@@ -107,31 +162,31 @@ export function experiment(plan, n, diff, makeConfig, progress, finish) {
   worker.postMessage({ configs, seed: plan.seed, n, previous });
   return { active: true, cancel: () => stop(null, null) };
 }
-const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
-const median = (a) => {
+const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
+const median = (a: number[]) => {
   const b = a.slice().sort((x, y) => x - y);
   return (b[Math.floor((b.length - 1) / 2)] + b[Math.floor(b.length / 2)]) / 2;
 };
-const gap = ([a, b]) =>
+const gap = ([a, b]: TraceRow[]) =>
   a.length !== b.length ||
-  a.slice(1).some(([n, e, on, phase], i) => {
-    const [y, x, alive, action] = b[i + 1];
+  (a.slice(1) as TracePoint[]).some(([n, e, on, phase], i) => {
+    const [y, x, alive, action] = b[i + 1] as TracePoint;
     return on !== alive || action !== phase || Math.hypot(y - n, x - e) > 1;
   });
-const traces = (data) => data.series[0].map((s) => s.trace);
-function sampleAt(rows, t) {
+const traces = (data: Pick<Experiment, "series">) => data.series[0].map((s) => s.trace!);
+function sampleAt(rows: TraceRow[], t: number): TraceRow {
   const i = rows.findIndex((r) => r[0] >= t);
-  if (i < 0) return rows.at(-1);
+  if (i < 0) return rows.at(-1)!;
   const b = rows[i];
   if (!i || b[0] === t) return b;
   const a = rows[i - 1], u = (t - a[0]) / (b[0] - a[0]);
   // Only positions interpolate. State changes take effect at their recorded time.
-  return [t, ...a.slice(1).map(([n, e, alive, phase], j) => {
-    const [y, x] = b[j + 1];
+  return [t, ...(a.slice(1) as TracePoint[]).map(([n, e, alive, phase], j): TracePoint => {
+    const [y, x] = b[j + 1] as TracePoint;
     return [n + u * (y - n), e + u * (x - e), alive, phase];
   })];
 }
-export function divergence(data) {
+export function divergence(data: Pick<Experiment, "series">) {
   const paths = traces(data);
   const times = new Set(paths.flat().map((row) => row[0]));
   for (const t of [...times].sort((a, b) => a - b)) {
@@ -139,10 +194,10 @@ export function divergence(data) {
   }
   return null;
 }
-export function results(data) {
+export function results(data: Experiment) {
   const n = data.series.length;
   const cohorts = [0, 1].map((i) => data.series.map((r) => r[i]));
-  const line = (name, fn) => [name, ...cohorts.map(fn)];
+  const line = (name: string, fn: (cohort: Trial[]) => Cell): Cell[] => [name, ...cohorts.map(fn)];
   const delta = data.series.map(([a, b]) => b.t - a.t);
   const worse = data.series.filter(([a, b]) => a.complete && !b.complete).length;
   const rows = [
@@ -193,11 +248,11 @@ export function results(data) {
   );
 }
 
-export function compare(data) {
+export function compare(data: Experiment) {
   const paths = traces(data),
     first = divergence(data),
-    duration = Math.max(...paths.map((x) => x.at(-1)[0]));
-  const all = paths.flatMap((a) => a.flatMap((row) => row.slice(1)));
+    duration = Math.max(...paths.map((x) => x.at(-1)![0]));
+  const all = paths.flatMap((a) => a.flatMap((row) => row.slice(1) as TracePoint[]));
   const north = all.map((x) => x[0]),
     east = all.map((x) => x[1]);
   const n = Math.max(...north),
@@ -205,8 +260,8 @@ export function compare(data) {
     w = Math.min(...east),
     e = Math.max(...east);
   const scale = 284 / Math.max(1, n - s, e - w);
-  const xy = ([y, x]) => [165 + (x - (e + w) / 2) * scale, 165 - (y - (n + s) / 2) * scale];
-  const at = (t) =>
+  const xy = ([y, x]: TracePoint) => [165 + (x - (e + w) / 2) * scale, 165 - (y - (n + s) / 2) * scale];
+  const at = (t: number) =>
     paths
       .map((samples, i) => {
         const last = sampleAt(samples, t);
@@ -218,8 +273,7 @@ export function compare(data) {
           clock(last[0]) +
           "</small>" +
           '<svg class="chart" viewBox="0 0 330 330" aria-label="North-up track map">' +
-          last
-            .slice(1)
+          (last.slice(1) as TracePoint[])
             .map((a, j) => {
               const [x, y] = xy(a);
               return (
@@ -227,8 +281,8 @@ export function compare(data) {
                 colors[j] +
                 '" points="' +
                 rows
-                  .filter((r) => r[j + 1][2])
-                  .map((r) => xy(r[j + 1]).join(","))
+                  .filter((r) => (r[j + 1] as TracePoint)[2])
+                  .map((r) => xy(r[j + 1] as TracePoint).join(","))
                   .join(" ") +
                 '"/>' +
                 '<circle cx="' +
@@ -242,8 +296,7 @@ export function compare(data) {
             })
             .join("") +
           "</svg><small>" +
-          last
-            .slice(1)
+          (last.slice(1) as TracePoint[])
             .map((a) => (a[2] ? esc(a[3]) : "Failed"))
             .join(" / ") +
           "</small></div>"
@@ -251,9 +304,9 @@ export function compare(data) {
       })
       .join("");
   queueMicrotask(() => {
-    const slider = document.getElementById("compareTime");
-    slider.oninput = () => (document.getElementById("pair").innerHTML = at(+slider.value));
-    slider.oninput();
+    const slider = document.getElementById("compareTime") as HTMLInputElement;
+    slider.oninput = () => (document.getElementById("pair")!.innerHTML = at(+slider.value));
+    (slider.oninput as () => void)();
   });
   return (
     '<div class="stack"><h2>' +
@@ -272,7 +325,7 @@ export function compare(data) {
 export async function validation() {
   const r = await fetch("validation.json");
   if (!r.ok) throw Error("Generate the recorded flight evaluation with kestrel_tools.validation.");
-  const { rows, reference, seeds } = await r.json();
+  const { rows, reference, seeds } = (await r.json()) as { rows: ValidationRow[]; reference: string; seeds: number };
   const displays = rows.filter((a) => a.imu_noise_scale === 8 && a.velocity === "synthetic");
   return (
     '<div class="stack"><h2>EuRoC · Two Vicon rooms</h2>' +

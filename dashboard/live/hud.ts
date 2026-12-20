@@ -4,8 +4,9 @@
 // engine's attitude quaternion.
 import { callsign, clock } from "./geography.ts";
 import { electric } from "./airframes.ts";
+import type { AgentReport, Limits, Recorder } from "./recorder.ts";
 
-const MODE = {
+const MODE: Record<string, string> = {
   Takeoff: "TAKEOFF",
   Survey: "MISSION",
   Skill: "GUIDED",
@@ -13,18 +14,18 @@ const MODE = {
   Land: "LAND",
   LandInPlace: "LAND · EMERG",
 };
-const three = (deg) => String(Math.round(((deg % 360) + 360) % 360) % 360).padStart(3, "0");
+const three = (deg: number) => String(Math.round(((deg % 360) + 360) % 360) % 360).padStart(3, "0");
 
-export function flightMode(a) {
+export function flightMode(a: Pick<AgentReport, "lost" | "alive" | "outcome" | "behavior">) {
   if (a.lost) return a.alive ? "NO TLM" : a.outcome === "shot_down" ? "DOWN" : "LOST";
   if (a.outcome !== "flying") return "ON GROUND";
   const path = a.behavior.split(" > ");
   if (path.includes("ReturnToHome") && path.at(-1) !== "Land") return "RTL";
-  return MODE[path.at(-1)] || "STANDBY";
+  return MODE[path.at(-1)!] || "STANDBY";
 }
 
 // Energy drain over the last 30 s of reports, to minutes left (null when not draining).
-function minutesLeft(rec, id, k) {
+function minutesLeft(rec: Pick<Recorder, "history">, id: number, k: number) {
   const h = rec.history[id],
     now = h[k],
     then = h[Math.max(0, k - 60)];
@@ -33,10 +34,10 @@ function minutesLeft(rec, id, k) {
   return rate > 1e-5 ? now.battery / rate / 60 : null;
 }
 
-export function statusBar(rec, k, id) {
+export function statusBar(rec: Pick<Recorder, "frames" | "layers" | "history">, k: number, id: number) {
   const f = rec.frames[k],
     a = f.reports[id],
-    L = rec.layers.limits || {};
+    L: Partial<Limits> = rec.layers.limits || {};
   const [n, e] = a.p,
     range = Math.hypot(n, e);
   const quality = a.lost ? 0 : L.comm_range ? Math.max(0, 1 - range / L.comm_range) : 1;
@@ -46,7 +47,7 @@ export function statusBar(rec, k, id) {
     wind = Math.hypot(wn, we);
   const lanes = f.lanes.filter(([owner, done]) => owner === id && done < 0).length;
   const goal = a.goal ? Math.hypot(a.goal[0] - n, a.goal[1] - e) : null;
-  const cell = (label, value, tone = "") =>
+  const cell = (label: string, value: string, tone = "") =>
     '<span class="cell ' + tone + '"><small>' + label + "</small><b>" + value + "</b></span>";
   const mode = flightMode(a);
   return (
@@ -80,28 +81,30 @@ export function statusBar(rec, k, id) {
 }
 
 // Unacknowledged alerts by level, for the master warning and caution lights.
-export function annunciation(rec, k, ack) {
+export function annunciation(rec: Pick<Recorder, "frames" | "events">, k: number, ack: Set<string>) {
   const events = rec.events.slice(0, rec.frames[k].eventCount).filter((e) => !ack.has(e.key));
-  const count = (level) => events.filter((e) => e.level === level).length;
+  const count = (level: string) => events.filter((e) => e.level === level).length;
   return { warning: count("Critical"), caution: count("Warning"), advisory: count("Advisory") };
 }
 
-const euler = ([w, x, y, z]) => ({
+const euler = ([w, x, y, z]: number[]) => ({
   roll: Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
   pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))),
   yaw: Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)),
 });
 
 // A glass-cockpit PFD: horizon and pitch ladder, roll scale, speed and altitude tapes, heading tape.
-export function drawPFD(canvas, a, agl) {
-  const c = canvas.getContext("2d"),
+/** Sets the canvas font to IBM Plex Mono at a pixel size and weight. */
+type Mono = (size: number, weight?: number) => string;
+export function drawPFD(canvas: HTMLCanvasElement, a: Pick<AgentReport, "lost" | "seen" | "attitude" | "velocity">, agl: number) {
+  const c = canvas.getContext("2d")!,
     W = canvas.width,
     H = canvas.height;
   c.save();
   c.clearRect(0, 0, W, H);
   c.fillStyle = "#050506";
   c.fillRect(0, 0, W, H);
-  const mono = (size, weight = 500) => (c.font = `${weight} ${size}px "IBM Plex Mono", monospace`);
+  const mono: Mono = (size, weight = 500) => (c.font = `${weight} ${size}px "IBM Plex Mono", monospace`);
   if (a.lost || !a.attitude) {
     mono(15);
     c.fillStyle = "#ffb020";
@@ -114,7 +117,7 @@ export function drawPFD(canvas, a, agl) {
   const cx = W / 2,
     cy = H / 2 + 2,
     ppd = 5.2; // pixels per degree of pitch
-  const deg = (r) => (r * 180) / Math.PI;
+  const deg = (r: number) => (r * 180) / Math.PI;
   // Attitude: sky and ground, rotated by roll and shifted by pitch.
   c.save();
   c.beginPath();
@@ -205,7 +208,7 @@ export function drawPFD(canvas, a, agl) {
     const x = 92 + ((d - (hdg - span / 2)) / span) * width;
     c.fillStyle = "#eaeaea";
     c.fillRect(x, 22, 1, d % 10 ? 4 : 7);
-    if (!(d % 15)) c.fillText({ 0: "N", 90: "E", 180: "S", 270: "W" }[(d + 360) % 360] ?? three(d), x, 16);
+    if (!(d % 15)) c.fillText(({ 0: "N", 90: "E", 180: "S", 270: "W" } as Record<number, string>)[(d + 360) % 360] ?? three(d), x, 16);
   }
   c.fillStyle = "#ffb020";
   c.beginPath();
@@ -225,7 +228,19 @@ export function drawPFD(canvas, a, agl) {
   c.restore();
 }
 
-function tape(c, mono, x, y, w, h, value, minor, major, label, left) {
+function tape(
+  c: CanvasRenderingContext2D,
+  mono: Mono,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  value: number,
+  minor: number,
+  major: number,
+  label: string,
+  left: boolean
+) {
   const ppu = 34 / minor,
     mid = y + h / 2;
   c.save();

@@ -3,9 +3,45 @@ import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.ts";
 import { TerrainView } from "./terrain.ts";
 import { mapModel } from "./airframes.ts";
 import { drawExercise, drawUncertainty, drawRect } from "./scene.ts";
+import type { FieldSite } from "./geography.ts";
+import type { Plan } from "./missions.ts";
+import type { AgentReport, Coverage, EngineState, FrameAgent, Layers, TrackPoint, ZoneKey } from "./recorder.ts";
 
-const $ = (id) => document.getElementById(id);
-const attribution = {
+/** An aircraft as the map draws it: a report (estimate, with lost and seen) or the engine's truth. */
+export type MapAgent = FrameAgent & Partial<Pick<AgentReport, "lost" | "seen">>;
+/** The frame the map draws. */
+export interface MapState {
+  t: number;
+  lanes: EngineState["lanes"];
+  agents: MapAgent[];
+}
+/** A drawn aircraft or label, for picking by click. Tactical tracks also record their label height. */
+export interface Hit {
+  i: number;
+  x: number;
+  y: number;
+  left: number;
+  top: number;
+  w: number;
+  h?: number;
+}
+/** A zone, area or measurement being dragged out: centre (or first corner), radius and the pointer. */
+export interface Draft {
+  key: string;
+  n: number;
+  e: number;
+  r: number;
+  end: number[];
+}
+export interface Zone {
+  label: string;
+  color: string;
+}
+/** ZONES looked up by a tool or draft key, which need not be a zone. */
+type ZoneTable = Partial<Record<string, Zone>>;
+
+const $ = (id: string) => document.getElementById(id)!;
+const attribution: Record<string, string> = {
   aerial:
     '<a href="https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer">USDA NAIP / USGS</a>',
   topo: '<a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a>',
@@ -16,11 +52,11 @@ const attribution = {
 };
 // Online basemaps; the atlas imagery and relief work offline. "Dark streets" is the same
 // OpenStreetMap tiles inverted to grey (station.css .dark-tiles), the look of a C2 basemap.
-const TILES = {
+const TILES: Record<string, string> = {
   street: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   dark: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
 };
-const TACTICAL = {
+const TACTICAL: Record<string, string> = {
   gps_jammers: "EW · GPS JAM",
   gps_spoofers: "EW · GPS SPOOF",
   comm_jammers: "EW · C2 JAM",
@@ -28,20 +64,73 @@ const TACTICAL = {
   air_defenses: "AD · SAM",
 };
 // Threats an operator can draw, as LiveSession scenario keys.
-export const ZONES = {
+export const ZONES: Record<ZoneKey, Zone> = {
   gps_jammers: { label: "GPS jammer", color: "#ff6b6b" },
   gps_spoofers: { label: "GPS spoofer", color: "#f2b03d" },
   comm_jammers: { label: "Radio jammer", color: "#b98cff" },
   no_fly_zones: { label: "No-fly zone", color: "#3ddc97" },
   air_defenses: { label: "Air defense", color: "#ff3b30" },
 };
-const metricStep = (m) => {
+const metricStep = (m: number) => {
   const unit = 10 ** Math.floor(Math.log10(Math.max(m, 0.01)));
   return ([5, 2, 1].find((v) => v <= m / unit) || 1) * unit;
 };
 
 export class SurveyMap {
-  constructor(selectAircraft) {
+  declare selectAircraft: (i: number) => void;
+  declare map: L.Map;
+  declare overlay: HTMLCanvasElement;
+  declare ctx: CanvasRenderingContext2D;
+  declare canvas: HTMLCanvasElement;
+  /** aerial | topo | street | dark */
+  declare mode: string;
+  declare in3D: boolean;
+  /** The layer menu's checkboxes, by data-layer. */
+  declare flags: Record<string, boolean>;
+  declare hits: Hit[];
+  /** select | kill | pin | area | priority | measure | a ZONES key. */
+  declare tool: string;
+  declare draft: Draft | null;
+  declare observer: ResizeObserver;
+  // Set by setSite() before anything is drawn; draw() and the handlers check for it.
+  declare site: FieldSite;
+  declare images: Record<string, L.ImageOverlay>;
+  declare cameraTexture: HTMLImageElement;
+  declare tiles?: Record<string, L.TileLayer>;
+  declare scene?: TerrainView | null;
+  declare layers: Layers;
+  declare state: MapState;
+  /** Each aircraft's track so far. */
+  declare samples: TrackPoint[][];
+  declare selected: number;
+  /** Screen pixels per metre. */
+  declare pixelScale: number;
+  declare noticeTimer?: number;
+  declare dirty: boolean;
+  declare pending?: number;
+  declare w: number;
+  declare h: number;
+  declare hatch?: CanvasPattern;
+  // Set by the station and its layouts.
+  declare plan: Plan;
+  declare planning?: boolean;
+  /** The plan's weather visibility, scaling the camera swath drawn while planning. */
+  declare visibility: number;
+  declare command?: boolean;
+  declare labels?: boolean;
+  declare movie?: boolean;
+  declare review?: boolean;
+  declare engineering?: boolean;
+  /** A measured line, [north, east, north, east]. */
+  declare measure?: number[] | null;
+  declare coverage?: Coverage;
+  /** The chase camera's angle round the aircraft, radians. */
+  declare orbit?: number;
+  declare samplesForCamera?: TrackPoint[];
+  declare onSketch?: (kind: string, points: number[]) => void;
+  declare onZone?: (draft: Draft) => void;
+  declare onKill?: (i: number) => void;
+  constructor(selectAircraft: (i: number) => void) {
     this.selectAircraft = selectAircraft;
     this.map = L.map("geo-map", {
       attributionControl: false,
@@ -54,15 +143,15 @@ export class SurveyMap {
       maxZoom: 19,
       worldCopyJump: true,
     });
-    this.overlay = $("flight-overlay");
-    this.ctx = this.overlay.getContext("2d");
-    this.canvas = $("terrain");
+    this.overlay = $("flight-overlay") as HTMLCanvasElement;
+    this.ctx = this.overlay.getContext("2d")!;
+    this.canvas = $("terrain") as HTMLCanvasElement;
     // ?basemap=aerial|topo|street|dark picks the starting basemap (for shared views).
     const wanted = new URLSearchParams(location.search).get("basemap");
-    this.mode = ["aerial", "topo", "street", "dark"].includes(wanted) ? wanted : "aerial";
+    this.mode = ["aerial", "topo", "street", "dark"].includes(wanted as string) ? (wanted as string) : "aerial";
     this.in3D = false;
     this.flags = Object.fromEntries(
-      [...document.querySelectorAll("[data-layer]")].map((box) => [box.dataset.layer, box.checked])
+      [...document.querySelectorAll<HTMLInputElement>("[data-layer]")].map((box): [string, boolean] => [box.dataset.layer!, box.checked])
     );
     this.hits = [];
     this.tool = "select";
@@ -96,9 +185,9 @@ export class SurveyMap {
       if (this.site && this.mode !== "street") this.localBounds();
       this.invalidate();
     });
-    this.observer.observe(this.overlay.parentElement);
+    this.observer.observe(this.overlay.parentElement!);
   }
-  setSite(site) {
+  setSite(site: FieldSite) {
     for (const layer of Object.values(this.images || {})) layer.remove();
     this.site = site;
     this.hits = [];
@@ -114,30 +203,30 @@ export class SurveyMap {
       layer.on("load", () => this.invalidate());
       layer.on("error", () => this.notice("Could not load the " + name + " layer. Reload to retry."));
     }
-    if (this.in3D) this.scene.setSite(site);
+    if (this.in3D) this.scene!.setSite(site);
     this.setMode(this.mode);
     this.fit();
   }
-  setMission(layers) {
+  setMission(layers: Layers) {
     this.layers = layers;
     this.fit();
   }
-  setLayers(layers) {
+  setLayers(layers: Layers) {
     if (this.layers === layers) return;
     this.layers = layers;
     this.invalidate();
   }
   // select | kill | a ZONES key. Drawing a zone takes the drag, so the map does not pan.
-  setTool(tool) {
+  setTool(tool: string) {
     this.tool = tool;
     this.draft = null;
-    if (ZONES[tool] || ["area", "priority", "measure"].includes(tool)) this.map.dragging.disable();
+    if ((ZONES as ZoneTable)[tool] || ["area", "priority", "measure"].includes(tool)) this.map.dragging.disable();
     else this.map.dragging.enable();
     this.map.getContainer().classList.toggle("drawing", tool !== "select");
   }
   bindDrawing() {
     const box = this.map.getContainer();
-    const local = (ev) => {
+    const local = (ev: MouseEvent) => {
       const ll = this.map.mouseEventToLatLng(ev);
       return this.site.local(ll.lat, ll.lng);
     };
@@ -147,7 +236,7 @@ export class SurveyMap {
         this.onSketch?.("pin", local(ev).map(Math.round));
         return;
       }
-      if (!ZONES[this.tool] && !["area", "priority", "measure"].includes(this.tool)) return;
+      if (!(ZONES as ZoneTable)[this.tool] && !["area", "priority", "measure"].includes(this.tool)) return;
       const [n, e] = local(ev);
       this.draft = { key: this.tool, n, e, r: 0, end: [n, e] };
       box.setPointerCapture(ev.pointerId);
@@ -165,7 +254,7 @@ export class SurveyMap {
       const draft = this.draft;
       this.draft = null;
       this.invalidate();
-      if (ZONES[draft.key]) this.onZone?.(draft);
+      if ((ZONES as ZoneTable)[draft.key]) this.onZone?.(draft);
       else this.onSketch?.(draft.key, [draft.n, draft.e, ...draft.end].map(Math.round));
     };
     box.addEventListener("pointerup", finish);
@@ -179,7 +268,7 @@ export class SurveyMap {
     this.map.setMinZoom(Math.min(18, this.map.getBoundsZoom(bounds, true)));
     this.map.setMaxBounds(bounds);
   }
-  setMode(mode) {
+  setMode(mode: string) {
     if (!this.site) return;
     if (TILES[mode] && this.in3D) this.perspective(false);
     this.mode = mode;
@@ -204,7 +293,7 @@ export class SurveyMap {
       this.images[mode].addTo(this.map);
     }
     if (this.flags.water || this.in3D) this.images.water.addTo(this.map).setOpacity(this.flags.water ? 1 : 0);
-    document.querySelector(`input[name="basemap"][value="${mode}"]`).checked = true;
+    document.querySelector<HTMLInputElement>(`input[name="basemap"][value="${mode}"]`)!.checked = true;
     this.updateScale();
     this.invalidate();
   }
@@ -236,7 +325,7 @@ export class SurveyMap {
     });
     this.invalidate();
   }
-  perspective(on) {
+  perspective(on: boolean) {
     if (!this.site || this.in3D === on) return;
     if (on) {
       try {
@@ -261,7 +350,7 @@ export class SurveyMap {
     this.updateScale();
     this.invalidate();
   }
-  notice(message) {
+  notice(message: string) {
     const el = $("map-notice");
     el.textContent = message;
     el.hidden = false;
@@ -279,7 +368,7 @@ export class SurveyMap {
     $("scale-text").textContent = scale < 1000 ? scale + " m" : scale / 1000 + " km";
     $("scale-bar").style.width = scale * this.pixelScale + "px";
     const grid = this.flags.grid ? ` · ${this.gridSize()} m grid` : "";
-    const caption = { aerial: "Aerial imagery", topo: "Relief · 20 m contours", street: "OpenStreetMap", dark: "Dark streets" };
+    const caption: Record<string, string> = { aerial: "Aerial imagery", topo: "Relief · 20 m contours", street: "OpenStreetMap", dark: "Dark streets" };
     $("map-source").textContent = caption[this.mode] + (this.in3D ? " · 3D" : "") + grid;
     $("height-key").hidden = this.mode !== "topo";
     $("low-height").textContent = this.site.meta.minM + " m";
@@ -304,15 +393,15 @@ export class SurveyMap {
       button.setAttribute("aria-expanded", String(!menu.hidden));
     };
     document.addEventListener("pointerdown", (e) => {
-      if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) closeMenu();
+      if (!menu.hidden && !menu.contains(e.target as Node) && !button.contains(e.target as Node)) closeMenu();
     });
     document
-      .querySelectorAll("input[name=basemap]")
+      .querySelectorAll<HTMLInputElement>("input[name=basemap]")
       .forEach((el) => (el.onchange = () => this.setMode(el.value)));
-    document.querySelectorAll("[data-layer]").forEach(
+    document.querySelectorAll<HTMLInputElement>("[data-layer]").forEach(
       (el) =>
         (el.onchange = () => {
-          this.flags[el.dataset.layer] = el.checked;
+          this.flags[el.dataset.layer!] = el.checked;
           if (el.dataset.layer === "water") this.setMode(this.mode);
           if (el.dataset.layer === "fence") this.fit();
           this.updateScale();
@@ -346,12 +435,12 @@ export class SurveyMap {
         $("expand").focus();
       }
     });
-    const orbit = (dx, dy) => {
-      this.scene.bearing = (this.scene.bearing + dx + 360) % 360;
-      this.scene.pitch = Math.max(20, Math.min(72, this.scene.pitch + dy));
+    const orbit = (dx: number, dy: number) => {
+      this.scene!.bearing = (this.scene!.bearing + dx + 360) % 360;
+      this.scene!.pitch = Math.max(20, Math.min(72, this.scene!.pitch + dy));
       this.invalidate();
     };
-    let drag;
+    let drag: { x: number; y: number; travel: number } | null | undefined;
     this.canvas.onpointerdown = (e) => {
       drag = { x: e.clientX, y: e.clientY, travel: 0 };
       this.canvas.setPointerCapture(e.pointerId);
@@ -384,7 +473,7 @@ export class SurveyMap {
       { passive: false }
     );
     this.canvas.onkeydown = (e) => {
-      const dirs = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] };
+      const dirs: Record<string, [number, number]> = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] };
       if (dirs[e.key]) {
         e.preventDefault();
         orbit(...dirs[e.key]);
@@ -403,7 +492,7 @@ export class SurveyMap {
       this.scene = null;
     });
   }
-  pick(x, y) {
+  pick(x: number, y: number) {
     const hit = this.hits.findLast(
       (p) =>
         Math.hypot(p.x - x, p.y - y) < 17 || (x >= p.left && x <= p.left + p.w && y >= p.top && y <= p.top + 18)
@@ -412,7 +501,7 @@ export class SurveyMap {
     if (this.tool === "kill") this.onKill?.(hit.i);
     else this.selectAircraft(hit.i);
   }
-  update(state, samples, selected) {
+  update(state: MapState, samples: TrackPoint[][], selected: number) {
     this.state = state;
     this.samples = samples;
     this.selected = selected;
@@ -429,12 +518,12 @@ export class SurveyMap {
         this.draw();
       });
   }
-  position(n, e, altitude) {
-    if (this.in3D) return this.scene.project(n, e, altitude ?? this.site.ground(n, e) ?? this.site.baseHeight);
+  position(n: number, e: number, altitude?: number): [number, number] {
+    if (this.in3D) return this.scene!.project(n, e, altitude ?? this.site.ground(n, e) ?? this.site.baseHeight);
     const p = this.map.latLngToContainerPoint(this.site.latLng(n, e));
     return [p.x, p.y];
   }
-  path(points, close = false) {
+  path(points: number[][], close = false) {
     const ctx = this.ctx;
     ctx.beginPath();
     points.forEach(([n, e, z], i) => {
@@ -444,7 +533,7 @@ export class SurveyMap {
     });
     if (close) ctx.closePath();
   }
-  groundLine(a, b) {
+  groundLine(a: number[], b: number[]) {
     const segments = this.in3D ? Math.max(1, Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / 40)) : 1;
     return Array.from({ length: segments + 1 }, (_, i) => [
       a[0] + ((b[0] - a[0]) * i) / segments,
@@ -503,8 +592,8 @@ export class SurveyMap {
     ctx.stroke();
     for (const [i, l] of layers.lanes.entries()) {
       const [owner, done] = this.state.lanes[i] || [-1, -1];
-      const a = l.slice(0, 2),
-        b = l.slice(2, 4);
+      const a = l.slice(0, 2) as [number, number],
+        b = l.slice(2, 4) as [number, number];
       this.path(this.groundLine(a, b));
       const ink = colors[(done >= 0 ? done : owner) % colors.length] || "#efead9";
       if (this.planning && this.plan.skill === "survey") {
@@ -554,7 +643,7 @@ export class SurveyMap {
         }
     }
   }
-  circle(n, e, r) {
+  circle(n: number, e: number, r: number) {
     this.path(
       Array.from({ length: 72 }, (_, i) => [
         n + r * Math.cos((i * Math.PI) / 36),
@@ -566,7 +655,9 @@ export class SurveyMap {
   drawZones() {
     const ctx = this.ctx,
       t = this.state.t;
-    const zones = Object.entries(ZONES).flatMap(([key, z]) =>
+    const zones: { key: string; z: Zone; n: number; e: number; r: number; on: boolean; draft?: boolean }[] = (
+      Object.entries(ZONES) as [ZoneKey, Zone][]
+    ).flatMap(([key, z]) =>
       (this.layers[key] || []).map(([n, e, r, from, until]) => ({
         key,
         z,
@@ -576,8 +667,8 @@ export class SurveyMap {
         on: t >= from && (until === null || t < until),
       }))
     );
-    if (this.draft && ZONES[this.draft.key])
-      zones.push({ key: this.draft.key, z: ZONES[this.draft.key], ...this.draft, on: true, draft: true });
+    if (this.draft && (ZONES as ZoneTable)[this.draft.key])
+      zones.push({ key: this.draft.key, z: (ZONES as ZoneTable)[this.draft.key]!, ...(this.draft as Omit<Draft, "key">), on: true, draft: true });
     else if (this.draft) drawRect(this, [this.draft.n, this.draft.e, ...this.draft.end], this.draft.key);
     for (const { key, z, n, e, r, on, draft } of zones) {
       if (r <= 0) continue;
@@ -606,7 +697,7 @@ export class SurveyMap {
       this.tag(label, x - 34, y - 9, z.color);
     }
   }
-  tag(text, x, y, color) {
+  tag(text: string, x: number, y: number, color: string) {
     const ctx = this.ctx;
     ctx.font = '500 10px "IBM Plex Mono", monospace';
     const w = Math.ceil(ctx.measureText(text).width) + 12;
@@ -700,7 +791,7 @@ export class SurveyMap {
         ctx.fill();
         ctx.stroke();
       }
-      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene, active)) {
+      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene!, active)) {
         ctx.rotate(Math.hypot(...a.v) > 0.45 ? Math.atan2(tx - x, y - ty) : 0);
         ctx.beginPath();
         ctx.moveTo(0, -10);
@@ -759,10 +850,10 @@ export class SurveyMap {
     if (this.in3D && this.dirty) {
       const center = this.map.getCenter(),
         [n, e] = this.site.local(center.lat, center.lng);
-      this.scene.camera(n, e, this.pixelScale, w, h);
-      this.scene.draw(this.images[this.mode].getElement(), this.images.water.getElement(), this.flags.water);
+      this.scene!.camera(n, e, this.pixelScale, w, h);
+      this.scene!.draw(this.images[this.mode].getElement()!, this.images.water.getElement()!, this.flags.water);
     }
-    $("north").querySelector("i").style.transform = `rotate(${this.in3D ? -this.scene.bearing : 0}deg)`;
+    $("north").querySelector("i")!.style.transform = `rotate(${this.in3D ? -this.scene!.bearing : 0}deg)`;
     this.dirty = false;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.clearRect(0, 0, w, h);
@@ -777,15 +868,15 @@ export class SurveyMap {
 }
 
 // Diagonal hatching for no-fly zones, as aeronautical charts draw restricted airspace.
-function hatch(color) {
+function hatch(color: string) {
   const tile = document.createElement("canvas");
   tile.width = tile.height = 10;
-  const c = tile.getContext("2d");
+  const c = tile.getContext("2d")!;
   c.strokeStyle = color;
   c.lineWidth = 1.2;
   c.beginPath();
   c.moveTo(0, 10);
   c.lineTo(10, 0);
   c.stroke();
-  return c.createPattern(tile, "repeat");
+  return c.createPattern(tile, "repeat")!; // null only for an empty canvas
 }

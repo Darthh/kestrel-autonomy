@@ -5,6 +5,7 @@
 // flying, and an MGRS grid. Everything is in the map's local metres, so 2D and 3D agree.
 import { callsign, clock, mgrs, utm } from "./geography.ts";
 import { drawUncertainty } from "./scene.ts";
+import type { MapAgent, SurveyMap } from "./survey-map.ts";
 
 export const FRIEND = "#86d7ff"; // MIL-STD-2525 friendly (light blue), brightened for a dark map
 const STALE = "#ffb020";
@@ -13,15 +14,15 @@ const MONO = '"IBM Plex Mono", monospace';
 const HFOV_HALF = (40 * Math.PI) / 180; // the synthetic camera: 80° along track, see scene.js drawCamera
 const ASPECT = 760 / 440;
 
-const nice = (m) => {
+const nice = (m: number) => {
   const u = 10 ** Math.floor(Math.log10(Math.max(m, 1)));
-  return [1, 2, 2.5, 5, 10].map((k) => k * u).find((v) => v >= m);
+  return [1, 2, 2.5, 5, 10].map((k) => k * u).find((v) => v >= m)!; // 10u ≥ m always
 };
-const range = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 2) + " KM" : Math.round(m) + " M");
-export const bearingTo = (n, e) => (((Math.atan2(e, n) * 180) / Math.PI + 360) % 360);
-const three = (deg) => String(Math.round(deg) % 360).padStart(3, "0");
+const range = (m: number) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 2) + " KM" : Math.round(m) + " M");
+export const bearingTo = (n: number, e: number) => (((Math.atan2(e, n) * 180) / Math.PI + 360) % 360);
+const three = (deg: number) => String(Math.round(deg) % 360).padStart(3, "0");
 
-function text(ctx, s, x, y, color, size = 10, weight = 500) {
+function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, size = 10, weight = 500) {
   ctx.font = `${weight} ${size}px ${MONO}`;
   ctx.letterSpacing = "0.6px";
   ctx.fillStyle = color;
@@ -30,7 +31,7 @@ function text(ctx, s, x, y, color, size = 10, weight = 500) {
 }
 
 // Range rings round HOME every "nice" step about 110 px apart, with a 30° compass rose outside.
-export function drawRings(map) {
+export function drawRings(map: SurveyMap) {
   const ctx = map.ctx,
     step = nice(110 / map.pixelScale),
     rings = 4;
@@ -58,7 +59,7 @@ export function drawRings(map) {
     ctx.stroke();
     if (major) {
       const [lx, ly] = map.position(outer * 1.05 * Math.cos(a), outer * 1.05 * Math.sin(a));
-      const label = { 0: "N", 90: "E", 180: "S", 270: "W" }[deg] ?? three(deg);
+      const label = ({ 0: "N", 90: "E", 180: "S", 270: "W" } as Record<number, string>)[deg] ?? three(deg);
       ctx.textAlign = "center";
       text(ctx, label, lx, ly + 3, deg === 0 ? "#ffffffd0" : "#ffffff70", deg % 90 ? 9 : 10.5);
       ctx.textAlign = "start";
@@ -69,16 +70,16 @@ export function drawRings(map) {
 
 // UTM grid lines (an MGRS grid) through the visible map, from a local linear fit of UTM at HOME:
 // across the 16 km atlas the fit is good to well under a metre.
-export function drawGrid(map) {
+export function drawGrid(map: SurveyMap) {
   const site = map.site,
     ctx = map.ctx;
-  const at = (n, e) => utm(...site.latLng(n, e));
+  const at = (n: number, e: number) => utm(...site.latLng(n, e));
   const o = at(0, 0),
     dn = at(100, 0),
     de = at(0, 100);
   const J = [(dn.x - o.x) / 100, (de.x - o.x) / 100, (dn.y - o.y) / 100, (de.y - o.y) / 100];
   const det = J[0] * J[3] - J[1] * J[2];
-  const local = (x, y) => {
+  const local = (x: number, y: number): [number, number] => {
     const dx = x - o.x,
       dy = y - o.y;
     return [(J[3] * dx - J[1] * dy) / det, (-J[2] * dx + J[0] * dy) / det];
@@ -94,7 +95,7 @@ export function drawGrid(map) {
   ctx.save();
   ctx.strokeStyle = "#ffffff24";
   ctx.lineWidth = 1;
-  const label = (v) => (step === 1000 ? String(Math.floor(v / 1000) % 100).padStart(2, "0") : String(Math.floor(v / 100) % 1000).padStart(3, "0"));
+  const label = (v: number) => (step === 1000 ? String(Math.floor(v / 1000) % 100).padStart(2, "0") : String(Math.floor(v / 100) % 1000).padStart(3, "0"));
   for (let x = Math.ceil(Math.min(...xs) / step) * step; x <= Math.max(...xs); x += step) {
     const [a, c] = [local(x, Math.min(...ys)), local(x, Math.max(...ys))].map((p) => map.position(...p));
     ctx.beginPath();
@@ -117,7 +118,7 @@ export function drawGrid(map) {
 }
 
 // Where the nadir camera sees: the frame rotated with the track, centred under the aircraft.
-function drawFootprint(map, a, z) {
+function drawFootprint(map: SurveyMap, a: MapAgent, z: number) {
   const site = map.site,
     [n, e, alt] = a.p;
   const ground = map.plan?.grid ? site.ground(n, e) ?? site.baseHeight : site.baseHeight;
@@ -127,7 +128,7 @@ function drawFootprint(map, a, z) {
   const heading = Math.atan2(a.v[1], a.v[0]),
     c = Math.cos(heading),
     s = Math.sin(heading);
-  const corner = (u, v) => [n + u * c - v * s, e + u * s + v * c];
+  const corner = (u: number, v: number): [number, number] => [n + u * c - v * s, e + u * s + v * c];
   const ctx = map.ctx;
   ctx.save();
   map.path([corner(along, -across), corner(along, across), corner(-along, across), corner(-along, -across)], true);
@@ -151,7 +152,7 @@ function drawFootprint(map, a, z) {
 }
 
 // MIL-STD-2525 friendly air frame (a dome open at the bottom) with an airframe glyph inside.
-function symbol(ctx, x, y, color, airframe, dashed) {
+function symbol(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, airframe: string, dashed?: boolean) {
   const w = 11,
     h = 10;
   ctx.beginPath();
@@ -185,7 +186,7 @@ function symbol(ctx, x, y, color, airframe, dashed) {
 
 // Every track: history dots, uncertainty, speed leader, frame, data block. The selected one also
 // gets its camera footprint, its leg and the range-and-bearing line from HOME.
-export function drawTracks(map) {
+export function drawTracks(map: SurveyMap) {
   const ctx = map.ctx,
     base = map.site.baseHeight,
     t = map.state.t;
@@ -300,7 +301,7 @@ export function drawTracks(map) {
       top = y - 16;
     const w = 6 + Math.max(...lines.map((l) => l.length)) * 6.6,
       h = lines.length * 12 + 4;
-    while (map.hits.some((q) => left < q.left + q.w && left + w > q.left && top < q.top + q.h && top + h > q.top)) top += 14;
+    while (map.hits.some((q) => left < q.left + q.w && left + w > q.left && top < q.top + q.h! && top + h > q.top)) top += 14; // hits here are all tracks, with h
     ctx.fillStyle = active ? "#050506e0" : "#05050699";
     ctx.fillRect(left, top, w, h);
     if (active) {
