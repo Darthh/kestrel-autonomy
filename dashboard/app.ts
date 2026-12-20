@@ -885,7 +885,7 @@
       const tr = h("tr");
       cells.forEach((c, i) => {
         const td = h("td", i >= numFrom || typeof c === "number" ? "num" : null);
-        if (c instanceof Node) td.append(c); else td.textContent = String(c);
+        if (c instanceof Node) td.append(c); else td.textContent = String(c ?? ""); // JSON may hold null: shown empty, as before
         tr.append(td);
       });
       body.append(tr);
