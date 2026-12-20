@@ -1,7 +1,9 @@
 // Opt-in cache limited to this station, same-origin simulator and chosen atlas.
-const name = "kestrel-command-1-" + self.registration.scope;
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener("message", (e) => {
+// A classic service-worker script: self is the ServiceWorkerGlobalScope (the webworker lib types it as a plain worker).
+const sw = self as unknown as ServiceWorkerGlobalScope;
+const cacheName = "kestrel-command-1-" + sw.registration.scope;
+sw.addEventListener("activate", (e) => e.waitUntil(sw.clients.claim()));
+sw.addEventListener("message", (e) => {
   const site = e.data,
     port = e.ports[0];
   if (!port || typeof site !== "string" || !/^[a-z-]+$/.test(site)) return;
@@ -83,7 +85,7 @@ self.addEventListener("message", (e) => {
   ];
   e.waitUntil(
     caches
-      .open(name)
+      .open(cacheName)
       .then((cache) => cache.addAll(files))
       .then(() =>
         port.postMessage("Site saved. Bookmark the shared simulation link to reopen this plan offline.")
@@ -91,11 +93,11 @@ self.addEventListener("message", (e) => {
       .catch(() => port.postMessage("Could not store all files. Check the connection and available space."))
   );
 });
-self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET" || !e.request.url.startsWith(self.registration.scope)) return;
+sw.addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET" || !e.request.url.startsWith(sw.registration.scope)) return;
   e.respondWith(
     fetch(e.request).catch(async () => {
-      const cache = await caches.open(name);
+      const cache = await caches.open(cacheName);
       return (
         (await cache.match(e.request, { ignoreSearch: e.request.mode === "navigate" })) || Response.error()
       );

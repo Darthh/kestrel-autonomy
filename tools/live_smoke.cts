@@ -1,29 +1,45 @@
 // Smoke test of the WebAssembly live session, run in CI with Node:
-//   node tools/live_smoke.cjs build-wasm/kestrel_live.js scenarios/swarm_search.cfg
-const assert = require("assert");
-const fs = require("fs");
-const path = require("path");
+//   node tools/live_smoke.cts build-wasm/kestrel_live.js scenarios/swarm_search.cfg
+const assert: typeof import("assert") = require("assert");
+const fs: typeof import("fs") = require("fs");
+const path: typeof import("path") = require("path");
 
-const KestrelLive = require(path.resolve(process.argv[2]));
+import type { Drone, PilotWasm, Site, Sticks } from "../dashboard/live/pilot-model.ts";
+
+/** kl_state, as far as this test reads it. */
+interface LiveState {
+  t: number;
+  agents: { alive: number }[];
+}
+/** A behavior-tree node from kl_tree. */
+interface TreeNode {
+  name: string;
+  status: string;
+  children: TreeNode[];
+}
+
+// The same module also exports the pilot's flight-model entry points.
+const KestrelLive: (options?: object) => Promise<KestrelModule & PilotWasm> = require(path.resolve(process.argv[2]));
 KestrelLive().then(async (M) => {
-  const call = (name, ret, args, values) => M.ccall(name, ret, args, values);
-  const text = (name) => M.UTF8ToString(call(name, "number", [], []));
+  // The entry points that return nothing (ret null) give undefined, which no caller reads.
+  const call = (name: string, ret: "number" | null, args: string[], values: (string | number)[]) => M.ccall(name, ret as "number", args, values);
+  const text = (name: string) => M.UTF8ToString(call(name, "number", [], []));
   assert.strictEqual(call("kl_create", "number", ["string", "number"], [fs.readFileSync(process.argv[3], "utf8"), 1]), 0, text("kl_error"));
 
   const start = Date.now();
   call("kl_advance", null, ["number"], [60]);
   const speed = 60000 / Math.max(1, Date.now() - start);
-  let state = JSON.parse(text("kl_state"));
+  let state = JSON.parse(text("kl_state")) as LiveState;
   assert.ok(Math.abs(state.t - 60) < 0.01, "time advanced");
   assert.ok(state.agents.length >= 1 && state.agents.every((a) => a.alive), "drones flying");
 
   assert.strictEqual(call("kl_zone", "number", ["string", "number", "number", "number"], ["gps_jammers", 300, 0, 120]), 0);
   assert.strictEqual(call("kl_zone", "number", ["string", "number", "number", "number"], ["gps_jammers", 0, 0, -1]), 1, "bad radius refused");
-  const tree = JSON.parse(M.UTF8ToString(call("kl_tree", "number", ["number"], [0])));
+  const tree = JSON.parse(M.UTF8ToString(call("kl_tree", "number", ["number"], [0]))) as TreeNode;
   assert.strictEqual(tree.name, "Root", "behavior tree");
   assert.ok(tree.children.some((c) => c.status === "running"), "a running branch");
   assert.strictEqual(M.UTF8ToString(call("kl_tree", "number", ["number"], [99])), "null", "no such drone");
-  assert.ok(JSON.parse(text("kl_layers")).limits.nav_sigma_max > 0, "mission limits");
+  assert.ok((JSON.parse(text("kl_layers")) as { limits: { nav_sigma_max: number } }).limits.nav_sigma_max > 0, "mission limits");
   assert.strictEqual(call("kl_fail", "number", ["number"], [0]), 0);
   call("kl_advance", null, ["number"], [20]);
   state = JSON.parse(text("kl_state"));
@@ -38,15 +54,16 @@ KestrelLive().then(async (M) => {
   // Drive the actual browser controller against the compiled quad, with a flat test field.
   const { Flight, DT, HALF, drones, Plains, towns, guidance } = await import("../dashboard/live/pilot-model.ts");
   const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
-  const startPoint = { x: 0, y: 0, yaw: 0 };
+  // A Site without a name: the flight reads only its position and heading.
+  const startPoint = { x: 0, y: 0, yaw: 0 } as Site;
   const f = new Flight(M, terrain, startPoint, 38);
-  const fly = (seconds, input = {}) => {
+  const fly = (seconds: number, input: Partial<Sticks> = {}) => {
     const stick = { forward: 0, right: 0, lift: 0, turn: 0, ...input };
     for (let i = 0; i < seconds / DT; i++) f.step(stick);
   };
   fly(5);
   assert.ok(f.trip < .01 && Math.abs(f.agl - 38) < .01 && f.battery < 100, "hover and battery drain");
-  for (const [mode, speed] of [["normal", 15], ["sport", 30]]) {
+  for (const [mode, speed] of [["normal", 15], ["sport", 30]] as const) {
     f.mode = mode;
     f.reset();
     fly(8, { forward: 1 });
@@ -65,7 +82,7 @@ KestrelLive().then(async (M) => {
   assert.strictEqual(f.outcome, "Landed");
   f.takeoff();
   fly(2, { lift: 1 });
-  assert.ok(f.agl > 6 && f.outcome === "", "take off again");
+  assert.ok(f.agl > 6 && (f.outcome as string) === "", "take off again"); // strictEqual above narrowed it to "Landed"
   fly(1, { turn: 1 });
   assert.ok(f.yaw > .8 && f.yaw < 1.4, "turn clockwise");
   f.mode = "fpv";
@@ -88,16 +105,16 @@ KestrelLive().then(async (M) => {
   }
   // Fly the actual practice terrain with every profile. Release the sticks on
   // approach and descend manually. No position snapping or auto-landing.
-  const read = (name, Type) => {
+  const read = <T,>(name: string, Type: { new (buffer: ArrayBufferLike, byteOffset: number, length: number): T; BYTES_PER_ELEMENT: number }) => {
     const file = path.resolve(__dirname, "../dashboard/live/assets/plains", name + ".bin");
-    const bytes = require("zlib").gunzipSync(fs.readFileSync(file));
+    const bytes = (require("zlib") as typeof import("zlib")).gunzipSync(fs.readFileSync(file));
     return new Type(bytes.buffer, bytes.byteOffset, bytes.length / Type.BYTES_PER_ELEMENT);
   };
   const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array));
   const practice = new Flight(M, plains);
   const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
-  const remaining = [];
-  for (const drone of Object.values(drones)) {
+  const remaining: number[] = [];
+  for (const drone of Object.values<Drone>(drones)) {
     if (drone.altitude) continue;
     practice.drone = drone;
     practice.mission = true;

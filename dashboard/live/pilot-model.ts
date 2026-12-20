@@ -6,11 +6,32 @@ export const WIDTH = 50000,
   STEP = WIDTH / CELLS;
 export const DT = 1 / 120,
   DEG = Math.PI / 180;
-export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 // GeoNames Ukraine, CC BY 4.0. Local east/north in metres from the map centre.
 // These are settlement points, not surveyed footprints. See assets/plains/README.md.
 // Put the first two on the practice route. Keep the remaining selector alphabetical.
-export const places = [
+/** A GeoNames settlement, in local metres. */
+export interface Place {
+  id: number;
+  name: string;
+  uk: string;
+  x: number;
+  y: number;
+}
+/** A launch point: a settlement, a named field, a town rooftop or a map pin. */
+export interface Site {
+  name: string;
+  x: number;
+  y: number;
+  /** Heading in degrees. */
+  yaw: number;
+  id?: number;
+  uk?: string;
+  rooftop?: boolean;
+  radius?: number;
+}
+export type Town = Place & { yaw: number; rooftop: boolean };
+export const places: Place[] = ([
   [809713, "Nova Serpukhivka", "Нова Серпухівка", 6303, 653],
   [809701, "Vilne", "Вільне", 6184, -1334],
   [712926, "Balakliia", "Балаклія", 16779, 20377],
@@ -35,12 +56,12 @@ export const places = [
   [809601, "Slobidske", "Слобідське", -16448, 9468],
   [809740, "Slobozhanske", "Слобожанське", -2648, 11524],
   [689969, "Verbivka", "Вербівка", 15841, 23859],
-].map(([id, name, uk, x, y]) => ({ id, name, uk, x, y }));
+] satisfies [number, string, string, number, number][]).map(([id, name, uk, x, y]) => ({ id, name, uk, x, y }));
 const [origin, destination] = places;
 export const course = Math.atan2(destination.x - origin.x, destination.y - origin.y);
 export const courseLength = Math.hypot(destination.x - origin.x, destination.y - origin.y);
 export const pad = { ...destination, radius: 12, yaw: 0 };
-export const starts = [
+export const starts: Site[] = [
   { ...origin, yaw: course / DEG },
   { name: "Open fields", x: -40, y: -170, yaw: 12 },
   { name: "Reservoir", x: -12040, y: -17310, yaw: 8 },
@@ -48,6 +69,38 @@ export const starts = [
   { name: "Farm track", x: -8700, y: 1170, yaw: 42 },
   pad,
 ];
+export interface ModeLimits {
+  /** m/s */
+  speed: number;
+  climb: number;
+  descent: number;
+  /** Degrees. */
+  tilt: number;
+  /** Degrees per second. */
+  yaw: number;
+}
+export type FlightMode = "normal" | "sport" | "fpv";
+/** An airframe: limits per flight mode, camera, and sound. */
+export interface Drone {
+  id: number;
+  name: string;
+  callsign?: string;
+  camera: string;
+  lens: number;
+  angle: number;
+  pitch: number;
+  bank: number;
+  tone: number;
+  zoom: number;
+  thermal?: boolean;
+  turbine?: boolean;
+  altitude?: number;
+  drag?: number;
+  spool?: number;
+  normal: ModeLimits;
+  sport: ModeLimits;
+  fpv: Pick<ModeLimits, "tilt" | "yaw">;
+}
 export const drones = {
   scout: {
     id: 0,
@@ -175,13 +228,14 @@ export const drones = {
     sport: { speed: 33, climb: 11, descent: 7, tilt: 54, yaw: 145 },
     fpv: { tilt: 56, yaw: 155 },
   },
-};
+} satisfies Record<string, Drone>;
+export type DroneName = keyof typeof drones;
 
 // Local metres to an MGRS reference. The map centre is UTM 37U 327000 E, 5460000 N.
-export function mgrs(x, y) {
+export function mgrs(x: number, y: number) {
   const e = 327000 + x,
     n = 5460000 + y;
-  const digits = (v) => String(Math.floor(v % 100000)).padStart(5, "0");
+  const digits = (v: number) => String(Math.floor(v % 100000)).padStart(5, "0");
   return (
     "37U " +
     "ABCDEFGH"[Math.floor(e / 100000) - 1] +
@@ -195,20 +249,28 @@ export function mgrs(x, y) {
 
 // Roof practice starts use the nearest even scenery cell. Map labels use
 // unsnapped place coordinates. The route villages have open starts instead.
-export const towns = places.slice(2).map((t) => ({
+export const towns: Town[] = places.slice(2).map((t) => ({
   ...t,
   x: Math.round((t.x - 5) / 20) * 20 + 5,
   y: Math.round((t.y + 5) / 20) * 20 - 5,
   yaw: 30,
   rooftop: true,
 }));
-export const sites = [...starts, ...towns];
+export const sites: Site[] = [...starts, ...towns];
 export const flatRoof = 0.89;
-export const roofHalf = [7.3, 5.4];
-export function nearbyTown(x, y, margin = 450) {
+export const roofHalf: [number, number] = [7.3, 5.4];
+export function nearbyTown(x: number, y: number, margin = 450): Town | undefined {
   for (const t of towns) if (Math.abs(x - t.x) < margin && Math.abs(y - t.y) < margin) return t;
 }
-export function guidance(f) {
+/** What guidance needs of a flight. The tests pass bare positions. */
+export interface GuidanceInput {
+  x: number;
+  y: number;
+  yaw: number;
+  aboveRoof?: boolean;
+  outcome?: string;
+}
+export function guidance(f: GuidanceInput) {
   const dx = pad.x - f.x,
     dy = pad.y - f.y;
   const range = Math.hypot(dx, dy);
@@ -223,7 +285,7 @@ export function guidance(f) {
 
 // Keep the centre of the lane and the landing circle unobstructed. Streets run
 // between rows of cottages. The renderer uses this same layout for ground cover.
-export function village(x, y) {
+export function village(x: number, y: number) {
   const district = nearbyTown(x, y);
   const town = district || (y > (origin.y + pad.y) / 2 ? starts[0] : pad);
   const u = x - town.x + (district ? 25 : 0),
@@ -244,23 +306,47 @@ export function village(x, y) {
   };
 }
 
-async function grid(name, ArrayType, size) {
+async function grid<T extends Int16Array | Uint8Array>(
+  name: string,
+  ArrayType: new (buffer: ArrayBuffer) => T,
+  size: number
+): Promise<T> {
   const response = await fetch("assets/plains/" + name + ".bin");
   if (!response.ok) throw Error("Could not load " + name + " data.");
-  const decoded = response.body.pipeThrough(new DecompressionStream("gzip"));
+  const decoded = response.body!.pipeThrough(new DecompressionStream("gzip"));
   const data = new ArrayType(await new Response(decoded).arrayBuffer());
   if (data.length !== size * size) throw Error("Incomplete " + name + " data.");
   return data;
 }
 
-export function seed(i, j) {
+export function seed(i: number, j: number) {
   let a = Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801);
   a = Math.imul(a ^ (a >>> 16), 0x7feb352d);
   a = Math.imul(a ^ (a >>> 15), 0x846ca68b);
   return (a ^ (a >>> 16)) >>> 0;
 }
 
-export class Plains {
+/** Scenery in one 10 m cell: a tree, hedge or house. */
+export interface Scenery {
+  x: number;
+  y: number;
+  z: number;
+  house: boolean;
+  r: number;
+  height: number;
+}
+/** What a flight needs of the ground. live_smoke.cts flies over a flat stand-in. */
+export interface Terrain {
+  ground(e: number, n: number): number;
+  land(e: number, n: number): number;
+  collision(x: number, y: number, z: number): string;
+  roof?(x: number, y: number): number | null;
+}
+
+export class Plains implements Terrain {
+  declare z: Int16Array;
+  declare cover: Uint8Array;
+  declare photo: HTMLImageElement;
   static async load() {
     const photo = new Image();
     photo.src = "assets/plains/fields.webp";
@@ -271,12 +357,13 @@ export class Plains {
     ]);
     return new Plains(z, cover, photo);
   }
-  constructor(z, cover, photo) {
+  // The Node tests build terrain without the photo; only the renderer and maps read it.
+  constructor(z: Int16Array, cover: Uint8Array, photo?: HTMLImageElement) {
     this.z = z;
     this.cover = cover;
-    this.photo = photo;
+    this.photo = photo!;
   }
-  ground(e, n) {
+  ground(e: number, n: number) {
     const x = clamp((e + HALF) / STEP, 0, CELLS),
       y = clamp((HALF - n) / STEP, 0, CELLS);
     const i = Math.min(CELLS - 1, Math.floor(x)),
@@ -290,13 +377,13 @@ export class Plains {
       d = this.z[k + CELLS + 2];
     return (u + v < 1 ? a + u * (b - a) + v * (c - a) : d + (1 - v) * (b - d) + (1 - u) * (c - d)) / 10;
   }
-  land(e, n) {
+  land(e: number, n: number) {
     const i = clamp(Math.floor((e + HALF) / 10), 0, 4999);
     const j = clamp(Math.floor((HALF - n) / 10), 0, 4999);
     return this.cover[j * 5000 + i];
   }
   // Stable scenery from the same 10 m cells for the renderer and collision tests.
-  object(i, j) {
+  object(i: number, j: number): Scenery | null {
     if (i < 0 || j < 0 || i >= 5000 || j >= 5000) return null;
     const land = this.cover[j * 5000 + i];
     const hash = seed(i, j),
@@ -361,7 +448,7 @@ export class Plains {
           : 7 + 11 * h,
     };
   }
-  roof(x, y) {
+  roof(x: number, y: number) {
     const col = Math.floor((x + HALF) / 10),
       row = Math.floor((HALF - y) / 10);
     // Only even grid cells hold buildings.
@@ -379,7 +466,7 @@ export class Plains {
     }
     return null;
   }
-  collision(x, y, z) {
+  collision(x: number, y: number, z: number) {
     if (z - this.ground(x, y) > 25) return "";
     const col = Math.floor((x + HALF) / 10),
       row = Math.floor((HALF - y) / 10);
@@ -420,7 +507,39 @@ const g = 9.80665,
 // Rotate about the airframe's right axis. Adding the camera mount to Euler pitch
 // alone would keep the view pointing straight ahead even in a steep bank.
 // Pan turns the view about the vertical, as a gimbal or head tracker does.
-export function cameraPose(f, tilt, pan = 0) {
+export interface CameraPose {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  zoom?: number;
+}
+/** The projection FlightScene.draw returns, with the look state the HUD needs. */
+export interface HudView {
+  focal: number;
+  axes: number[];
+  zoom?: number;
+  pan?: number;
+  yaw?: number;
+}
+/** The overview map's window: centre and width in metres. */
+export interface MapView {
+  size: number;
+  x: number;
+  y: number;
+}
+/** A clickable town label or marker on the overview map, in canvas pixels. */
+export interface MapLabel {
+  town: Place;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export function cameraPose(
+  f: Pick<Flight, "drone" | "mode" | "roll" | "pitch" | "yaw">,
+  tilt: number,
+  pan = 0
+): CameraPose {
   if (f.mode !== "fpv")
     return {
       yaw: f.yaw + pan,
@@ -440,8 +559,53 @@ export function cameraPose(f, tilt, pan = 0) {
   };
 }
 
-export class Flight {
-  constructor(wasm, terrain, start = starts[0], height = 38) {
+/** The flight engine exported by kestrel_live.js (apps/kestrel_live_wasm.cpp). */
+export interface PilotWasm {
+  _kl_pilot_reset(yaw: number, profile: number): void;
+  /** Returns a byte pointer to 8 doubles: acceleration xyz, yaw, pitch, roll, battery, voltage. */
+  _kl_pilot_step(tx: number, ty: number, up: number, yaw: number, agl: number, air: number, dt: number): number;
+  HEAPF64: Float64Array;
+}
+/** Stick positions, each -1 to 1. */
+export interface Sticks {
+  forward: number;
+  right: number;
+  lift: number;
+  turn: number;
+}
+
+export class Flight<T extends Terrain = Terrain> {
+  declare wasm: PilotWasm;
+  declare terrain: T;
+  declare drone: Drone;
+  declare mission: boolean;
+  declare mode: FlightMode;
+  declare wind: number;
+  declare start: Site;
+  declare height: number;
+  declare x: number;
+  declare y: number;
+  declare z: number;
+  declare agl: number;
+  declare aboveRoof: boolean;
+  declare yaw: number;
+  declare pitch: number;
+  declare roll: number;
+  declare battery: number;
+  declare voltage: number;
+  declare vx: number;
+  declare vy: number;
+  declare vz: number;
+  declare v: number;
+  declare trip: number;
+  declare time: number;
+  declare windX: number;
+  declare windY: number;
+  declare power: number;
+  declare outcome: string;
+  declare grounded: boolean;
+  declare path: [number, number][];
+  constructor(wasm: PilotWasm, terrain: T, start = starts[0], height = 38) {
     this.wasm = wasm;
     this.terrain = terrain;
     this.drone = drones.scout;
@@ -478,13 +642,14 @@ export class Flight {
 
   // Fixed simulation ticks. Normal/Sport command ground velocity, FPV commands tilt and
   // collective around hover. All use the same actual rotor lag, attitude, drag and contact.
-  step({ forward, right, lift, turn }) {
+  step({ forward, right, lift, turn }: Sticks) {
     if (this.outcome) return;
     if (this.grounded) {
       if (lift <= 0.05) return;
       this.grounded = false;
     }
-    const m = this.drone[this.mode],
+    // FPV reads only tilt and yaw.
+    const m = this.drone[this.mode] as ModeLimits,
       c = Math.cos(this.yaw),
       s = Math.sin(this.yaw);
     const input = Math.max(1, Math.hypot(forward, right));
@@ -500,7 +665,7 @@ export class Flight {
     const air = Math.hypot(ax, ay);
     const drag = (0.088 + 0.0074 * air) * (this.drone.drag ?? 1);
     const dragZ = this.vz * (0.18 + 0.034 * Math.abs(this.vz));
-    let tx, ty, up;
+    let tx: number, ty: number, up: number;
     if (this.mode === "fpv") {
       const angle = Math.hypot(east, north) * m.tilt * DEG;
       const collective = g * (1 + lift * (lift > 0 ? 1.6 : 0.92));
@@ -543,12 +708,12 @@ export class Flight {
     // a snap upwards through the building. Use the roof for landing flare too.
     const roof = this.terrain.roof?.(this.x, this.y);
     this.aboveRoof = roof != null && oldZ >= roof + skid - 1e-5;
-    const floor = (this.aboveRoof ? roof : this.terrain.ground(this.x, this.y)) + skid;
+    const floor = (this.aboveRoof ? roof! : this.terrain.ground(this.x, this.y)) + skid;
     this.z = Math.max(floor, this.z);
     this.agl = this.z - floor;
     this.trip += Math.hypot(this.x - oldX, this.y - oldY, this.z - oldZ);
     this.time += DT;
-    const last = this.path.at(-1);
+    const last = this.path.at(-1)!;
     if (Math.hypot(this.x - last[0], this.y - last[1]) > 12) this.path.push([this.x, this.y]);
     this.outcome = this.terrain.collision(this.x, this.y, this.z);
     if (this.margin <= 0) this.outcome = "Map boundary";

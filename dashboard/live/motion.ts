@@ -5,13 +5,13 @@
 // One bar under the current tab, on the bottom edge of `header`, moved with transform and width
 // so a quick run of picks reverses smoothly. The first placement jumps there, so the page does not
 // open with a slide from the left.
-export function slidingUnderline(nav, header) {
+export function slidingUnderline(nav: HTMLElement, header: HTMLElement): () => void {
   const pill = document.createElement("span");
   pill.className = "nav-pill";
   pill.setAttribute("aria-hidden", "true");
   nav.prepend(pill);
   const place = () => {
-    const tab = nav.querySelector("[aria-current]");
+    const tab = nav.querySelector<HTMLElement>("[aria-current]");
     if (!tab?.offsetWidth) return nav.classList.remove("has-pill");
     const first = !nav.classList.contains("has-pill");
     if (first) pill.style.transition = "none";
@@ -34,10 +34,10 @@ export function slidingUnderline(nav, header) {
 // click sets them); leaving them all closes it after a short grace to cross the gap. A click
 // right after a hover-open keeps the menu open instead of toggling it shut. Mouse only: touch
 // and keyboard keep the click.
-export function hoverMenu(button, menu, zones) {
-  let timer = 0,
+export function hoverMenu(button: HTMLButtonElement, menu: HTMLElement, zones: HTMLElement[]): void {
+  let timer: ReturnType<typeof setTimeout> | 0 = 0, // a number in the browser; the tests type-check it under Node too
     opened = 0;
-  const set = (open) => {
+  const set = (open: boolean) => {
     if (menu.hidden !== open) return;
     if (!open) opened = 0; // the guard below is for the user's click, not this one
     button.click();
@@ -65,7 +65,7 @@ export function hoverMenu(button, menu, zones) {
 }
 
 // Fit whole rows below the trigger, keeping the selection near the middle.
-export function pickerWindow(length, index, room, rowHeight) {
+export function pickerWindow(length: number, index: number, room: number, rowHeight: number): { first: number; count: number } {
   const count = Math.min(length, 13, Math.max(1, Math.floor(room / rowHeight)));
   const first = Math.max(0, Math.min(length - count, index - Math.floor(count / 2)));
   return { first, count };
@@ -73,13 +73,13 @@ export function pickerWindow(length, index, room, rowHeight) {
 
 // A select-only combobox. Focus stays on the trigger while the user explores the
 // list. Only a click, Enter or Space commits the highlighted option.
-export function springPicker(button) {
-  const list = document.getElementById(button.getAttribute("aria-controls"));
-  const dialog = button.closest("dialog");
-  let active, listeners, prefix = "", typedAt = 0;
-  const options = () => Array.from(list.children);
+export function springPicker(button: HTMLButtonElement): () => void {
+  const list = document.getElementById(button.getAttribute("aria-controls")!)!;
+  const dialog = button.closest("dialog")!;
+  let active: HTMLElement | undefined, listeners: AbortController | undefined, prefix = "", typedAt = 0;
+  const options = () => Array.from(list.children) as HTMLElement[];
   const selected = () => options().find((row) => row.dataset.value === button.value);
-  function highlight(row) {
+  function highlight(row: HTMLElement) {
     active?.classList.remove("active");
     active = row;
     row.classList.add("active");
@@ -107,12 +107,12 @@ export function springPicker(button) {
     list.style.maxHeight = count * height + inset + "px";
     list.scrollTop = first * height;
     // Stagger the visible rows even when opening deep in the aircraft list.
-    rows.forEach((row, i) => row.style.setProperty("--drop-step", Math.min(5, Math.max(0, i - first))));
+    rows.forEach((row, i) => row.style.setProperty("--drop-step", String(Math.min(5, Math.max(0, i - first)))));
     highlight(current);
     listeners = new AbortController();
     const { signal } = listeners;
-    const outside = (e) => {
-      if (!button.contains(e.target) && !list.contains(e.target)) close();
+    const outside = (e: Event) => {
+      if (!button.contains(e.target as Node) && !list.contains(e.target as Node)) close();
     };
     dialog.addEventListener("click", outside, { capture: true, signal });
     dialog.addEventListener("focusin", outside, { signal });
@@ -124,11 +124,11 @@ export function springPicker(button) {
       }
     }, { signal });
   }
-  function commit(row) {
+  function commit(row: HTMLElement) {
     close();
     button.focus({ preventScroll: true });
     if (button.value === row.dataset.value) return;
-    button.value = row.dataset.value;
+    button.value = row.dataset.value!;
     button.dispatchEvent(new Event("change", { bubbles: true }));
   }
   hoverMenu(button, list, [button, list]);
@@ -136,7 +136,7 @@ export function springPicker(button) {
   // The dialog would otherwise take focus and dismiss the list before click.
   list.onmousedown = (e) => e.preventDefault();
   list.onclick = (e) => {
-    const row = e.target.closest('[role="option"]');
+    const row = (e.target as Element).closest<HTMLElement>('[role="option"]');
     if (row) commit(row);
   };
   button.onkeydown = (e) => {
@@ -144,29 +144,29 @@ export function springPicker(button) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      return list.hidden ? open() : commit(active);
+      return list.hidden ? open() : commit(active!);
     }
     const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
     if (!keys.includes(e.key) && e.key.length !== 1) return;
     e.preventDefault();
     open();
-    const rows = options(), index = rows.indexOf(active);
+    const rows = options(), index = rows.indexOf(active!);
     if (e.key === "Home") highlight(rows[0]);
-    else if (e.key === "End") highlight(rows.at(-1));
+    else if (e.key === "End") highlight(rows.at(-1)!);
     else if (e.key === "ArrowDown") highlight(rows[Math.min(index + 1, rows.length - 1)]);
     else if (e.key === "ArrowUp") highlight(rows[Math.max(0, index - 1)]);
     else {
       const now = performance.now();
       prefix = (now - typedAt < 700 ? prefix : "") + e.key.toLowerCase();
       typedAt = now;
-      const match = rows.find((row) => row.textContent.toLowerCase().startsWith(prefix));
+      const match = rows.find((row) => row.textContent!.toLowerCase().startsWith(prefix));
       if (match) highlight(match);
     }
   };
   // Filtering moves option nodes, and a gallery click can change the value.
   return () => {
     const current = selected();
-    for (const row of list.children) row.setAttribute("aria-selected", row === current);
+    for (const row of list.children) row.setAttribute("aria-selected", String(row === current));
     button.innerHTML = current?.innerHTML ?? "<span>No models</span>";
   };
 }

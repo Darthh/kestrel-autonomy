@@ -11,25 +11,27 @@ import {
   nearbyTown,
   mgrs,
 } from "./pilot-model.ts";
+import type { Flight, Plains, Site, Sticks, HudView, MapView, MapLabel } from "./pilot-model.ts";
 import { distance, clock } from "./geography.ts";
 
-const $ = (id) => document.getElementById(id);
+// pilot.html has every id looked up here.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const mint = "#a4ffce";
 const white = "#fff";
 const gold = "#ffcd59";
-const signed = (x, digits = 0) => {
+const signed = (x: number, digits = 0) => {
   const value = Number(x.toFixed(digits));
   return (value > 0 ? "+" : "") + value.toFixed(digits);
 };
-const bearing = (rad) => (((rad / DEG) % 360) + 360) % 360;
-const mono = (px) => "500 " + px + 'px "IBM Plex Mono",monospace';
-const label = (id, value) => {
+const bearing = (rad: number) => (((rad / DEG) % 360) + 360) % 360;
+const mono = (px: number) => "500 " + px + 'px "IBM Plex Mono",monospace';
+const label = (id: string, value: string) => {
   const el = $(id);
   if (el.textContent !== value) el.textContent = value;
 };
 
 // Where the optical axis meets the ground, refined over the terrain under the ray.
-export function target(f, axes) {
+export function target(f: Flight, axes: number[]) {
   const up = axes[8];
   if (up > -0.01) return null;
   let t = (f.z - f.terrain.ground(f.x, f.y)) / -up;
@@ -38,9 +40,9 @@ export function target(f, axes) {
   return { x: f.x + axes[6] * t, y: f.y + axes[7] * t, z: f.z + up * t, range: t };
 }
 
-function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.yaw }) {
-  const canvas = $("osd"),
-    ctx = canvas.getContext("2d");
+function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom = 1, pan = 0, yaw = f.yaw }: HudView) {
+  const canvas = $<HTMLCanvasElement>("osd"),
+    ctx = canvas.getContext("2d")!;
   const w = canvas.clientWidth,
     h = canvas.clientHeight,
     cx = w / 2,
@@ -58,7 +60,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   ctx.shadowColor = "#000b";
   ctx.shadowBlur = 3;
   ctx.shadowOffsetY = 1;
-  function line(x, y, x2, y2, color = white, size = 1.5) {
+  function line(x: number, y: number, x2: number, y2: number, color = white, size = 1.5) {
     ctx.lineWidth = size;
     ctx.strokeStyle = color;
     ctx.beginPath();
@@ -66,12 +68,12 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
     ctx.lineTo(x2, y2);
     ctx.stroke();
   }
-  function text(x, y, str, size = 13, color = white) {
+  function text(x: number, y: number, str: string, size = 13, color = white) {
     ctx.font = mono(size);
     ctx.fillStyle = color;
     ctx.fillText(str, x, y);
   }
-  function osd(x, y, str, size, color = white) {
+  function osd(x: number, y: number, str: string, size: number, color = white) {
     ctx.font = "700 " + size + 'px "IBM Plex Mono",monospace';
     ctx.letterSpacing = size * (f.drone === drones.hornet ? 0.12 : 0.45) + "px";
     ctx.lineWidth = Math.max(3, size * 0.16);
@@ -97,7 +99,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
       // Project the physical pad through the same camera basis as the terrain,
       // including any bank and gimbal tilt. Clamp guidance to the visible frame.
       const relative = [pad.x - f.x, pad.y - f.y, f.terrain.ground(pad.x, pad.y) - f.z];
-      const dot = (i) => axes[i] * relative[0] + axes[i + 1] * relative[1] + axes[i + 2] * relative[2];
+      const dot = (i: number) => axes[i] * relative[0] + axes[i + 1] * relative[1] + axes[i + 2] * relative[2];
       const z = dot(6);
       const dx = z > 0 ? (focal * dot(0)) / z : Math.sign(goal.turn || 1) * w;
       const dy = z > 0 ? (-focal * dot(3)) / z : 0;
@@ -192,7 +194,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
     const spacing = Math.min(h * 0.035, size * 1.15);
     const y = cy - spacing * 4;
     ctx.shadowBlur = 0;
-    function mark(x, y, x2, y2) {
+    function mark(x: number, y: number, x2: number, y2: number) {
       line(x, y, x2, y2, "#101018", 5);
       line(x, y, x2, y2, white, 2);
     }
@@ -249,7 +251,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
     );
     text(w * 0.025, h * 0.95, "TAS " + Math.round(kt * (1 + ft / 50000)), size, white);
     // Speed and altitude tapes with boxed readouts.
-    function strip(x, side, value, span, minor, major, name) {
+    function strip(x: number, side: number, value: number, span: number, minor: number, major: number, name: string) {
       line(x, T, x, B, green, 1.6);
       const k = (B - T) / span;
       for (let v = Math.ceil((value - span / 2) / minor) * minor; v <= value + span / 2; v += minor) {
@@ -281,7 +283,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
     strip(R, 1, ft, 1400, 100, 500, "ALT MSL");
     // Sensor elevation scale, +60 to -120 degrees.
     const ex = w * 0.1,
-      ey = (deg) => T + ((60 - deg) / 180) * (B - T) * 0.8;
+      ey = (deg: number) => T + ((60 - deg) / 180) * (B - T) * 0.8;
     line(ex, ey(60), ex, ey(-120), white, 1.4);
     for (const d of [60, 0, -120]) {
       line(ex, ey(d), ex + 12, ey(d), white, 1.4);
@@ -349,7 +351,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
       ["SEGT", Math.round(420 + 160 * clamp(f.power, 0, 1.4)), clamp(f.power / 1.4, 0, 1)],
       ["TRQ", Math.round(28 + 40 * clamp(f.power - 1 + f.v / 90, 0, 1.6)) + "%", clamp(f.power - 0.6, 0, 1)],
       ["FUEL", Math.round(f.battery * 39), f.battery / 100],
-    ];
+    ] satisfies [string, string | number, number][];
     if (!small)
       gauges.forEach(([name, value, frac], i) => {
         const gx = w * 0.94,
@@ -474,8 +476,8 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
     line(cx, cy - 5, cx + 5, cy, white, 2.5);
     line(cx + 5, cy, cx, cy + 5, white, 2.5);
     line(cx, cy + 5, cx - 5, cy, white, 2.5);
-    osd(cx, h * 0.92, f.drone.callsign, size * 1.15);
-    const fiber = f.drone.spool - f.home;
+    osd(cx, h * 0.92, f.drone.callsign!, size * 1.15);
+    const fiber = f.drone.spool! - f.home;
     osd(cx, h * 0.08, "FBR " + (fiber / 1000).toFixed(1) + "KM", size, fiber < 2000 ? "#ffd24a" : white);
     ctx.textAlign = "left";
     osd(w * 0.05, h * 0.08, (6 * f.voltage).toFixed(1) + "V", size);
@@ -612,7 +614,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   }
   ctx.restore();
 
-  function tape(side, value, step, name, unit, extra) {
+  function tape(side: number, value: number, step: number, name: string, unit: string, extra: string) {
     const left = side < 0;
     ctx.save();
     ctx.translate(left ? Math.max(48, w * 0.086) : w - Math.max(48, w * 0.086), cy);
@@ -625,7 +627,7 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
         if (Math.abs(y) > radius) continue;
         ctx.globalAlpha = clamp((radius - Math.abs(y)) / 38, 0, 1);
         line(x, y, x - side * (i % 5 ? 7 : 15), y, white, 1.35);
-        if (i % 5 === 0 && Math.abs(y) > 67) text(x + side * 21, y, i * step, 12);
+        if (i % 5 === 0 && Math.abs(y) > 67) text(x + side * 21, y, String(i * step), 12);
       }
       ctx.globalAlpha = 1;
       line(x - 5 * side, -5, x - 13 * side, 0, mint, 2);
@@ -643,8 +645,14 @@ function instruments(f, pitch, roll, { focal, axes, zoom = 1, pan = 0, yaw = f.y
   tape(1, f.agl, f.agl > 95 ? 5 : 1, f.aboveRoof ? "ROOF" : "ALT AGL", "m", climb);
 }
 
-export function drawMap(canvas, f, pin = null, brief = false, view = { size: WIDTH, x: 0, y: 0 }) {
-  const c = canvas.getContext("2d"),
+export function drawMap(
+  canvas: HTMLCanvasElement,
+  f: Flight<Plains>,
+  pin: Site | null = null,
+  brief = false,
+  view: MapView = { size: WIDTH, x: 0, y: 0 }
+) {
+  const c = canvas.getContext("2d")!,
     w = canvas.width,
     h = canvas.height;
   const full = !!pin,
@@ -664,8 +672,8 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
             : 1600;
   const scale = w / size,
     photo = f.terrain.photo;
-  const x = (e) => w / 2 + (e - (full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
-  const y = (n) => h / 2 - (n - (full ? view.y : brief ? (pad.y + origin.y) / 2 : f.y)) * scale;
+  const x = (e: number) => w / 2 + (e - (full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
+  const y = (n: number) => h / 2 - (n - (full ? view.y : brief ? (pad.y + origin.y) / 2 : f.y)) * scale;
   const square = size > 15000 ? 5000 : 1000;
   c.fillStyle = "#151619";
   c.fillRect(0, 0, w, h);
@@ -712,7 +720,7 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
   c.lineTo(19 + span * scale, h - 24);
   c.stroke();
   c.fillText(distance(span), 23 + (span * scale) / 2, h - 51);
-  const labels = [];
+  const labels: MapLabel[] = [];
   if (full) {
     c.font = mono(21);
     // Labels can move around the settlement point. Keep the dot fixed on the
@@ -722,7 +730,7 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
         ty = y(town.y);
       if (tx < 0 || tx > w || ty < 0 || ty > h) continue;
       const width = c.measureText(town.name).width + 14;
-      const options = [];
+      const options: { l: number; b: number; sign: number; penalty: number }[] = [];
       for (const dy of [0, -34, 34, -68, 68])
         for (const sign of [1, -1]) {
           const l = tx + (sign > 0 ? 14 : -14 - width),
@@ -731,8 +739,14 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
           const overlap = labels.some(
             (r) => r.x < l + width + 1 && r.x + r.width > l - 1 && r.y < b + 32 && r.y + r.height > b
           );
+          // shortcut: x() and y() get the whole place, not t.x and t.y, so they return NaN and
+          // hides is always false (as in the JavaScript); pass t.x and t.y to make it work.
           const hides = places.some(
-            (t) => t !== town && x(t) > l - 12 && x(t) < l + width + 12 && Math.abs(y(t) - b - 16) < 28
+            (t) =>
+              t !== town &&
+              x(t as unknown as number) > l - 12 &&
+              x(t as unknown as number) < l + width + 12 &&
+              Math.abs(y(t as unknown as number) - b - 16) < 28
           );
           options.push({ l, b, sign, penalty: Math.abs(dy) + 1000 * Number(overlap) + 500 * Number(hides) });
         }
@@ -796,7 +810,7 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
   for (const [e, n] of f.path) c.lineTo(x(e), y(n));
   c.lineTo(x(f.x), y(f.y));
   c.stroke();
-  const mark = (point, col, value) => {
+  const mark = (point: { x: number; y: number }, col: string, value: string) => {
     c.fillStyle = col;
     c.beginPath();
     c.arc(x(point.x), y(point.y), 18, 0, 2 * Math.PI);
@@ -847,14 +861,14 @@ export function drawMap(canvas, f, pin = null, brief = false, view = { size: WID
 }
 
 let previous = -1;
-export function drawHud(f, pitch, roll, projection, input, force) {
+export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projection: HudView, input: Sticks, force: boolean) {
   if ($("display").hidden) return;
   instruments(f, pitch, roll, projection);
   for (const [id, x, y] of [
     ["leftStick", input.turn, input.lift],
     ["rightStick", input.right, input.forward],
-  ]) {
-    const dot = $(id).firstElementChild;
+  ] satisfies [string, number, number][]) {
+    const dot = $(id).firstElementChild as HTMLElement;
     const k = 42 / Math.max(1, Math.hypot(x, y));
     dot.style.left = 50 + k * x + "%";
     dot.style.top = 50 - k * y + "%";
@@ -881,7 +895,7 @@ export function drawHud(f, pitch, roll, projection, input, force) {
     label("range", goal.range < 30 ? goal.range.toFixed(1) + " m" : distance(goal.range));
     $("toward").style.transform = "rotate(" + (goal.over ? Math.PI : goal.turn) + "rad)";
   }
-  if ($("mini").offsetWidth) drawMap($("inset"), f);
+  if ($("mini").offsetWidth) drawMap($<HTMLCanvasElement>("inset"), f);
   label("clock", clock(f.time));
   label("home", distance(f.home));
   label("trip", distance(f.trip));

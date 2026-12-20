@@ -3,26 +3,56 @@
 const R = 6378137,
   DEG = Math.PI / 180,
   E2 = 6.6943799901413165e-3;
-const mercY = (lat) => R * Math.asinh(Math.tan(lat * DEG));
-const latY = (y) => Math.atan(Math.sinh(y / R)) / DEG;
+const mercY = (lat: number) => R * Math.asinh(Math.tan(lat * DEG));
+const latY = (y: number) => Math.atan(Math.sinh(y / R)) / DEG;
 
-async function read(url, format) {
+function read(url: string, format: "json"): Promise<unknown>;
+function read(url: string, format: "arrayBuffer"): Promise<ArrayBuffer>;
+async function read(url: string, format: "json" | "arrayBuffer") {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Could not load ${url.split("/").pop()} (${response.status})`);
   return response[format]();
 }
 
+/** A field site's site.json: launch datum, EPSG:3857 image bounds and DEM grid size. */
+export interface SiteMeta {
+  /** Launch point latitude and longitude. */
+  base: [number, number];
+  /** West, south, east, north in EPSG:3857 metres. */
+  bounds3857: [number, number, number, number];
+  /** DEM samples per side. */
+  samples: number;
+  minM: number;
+  maxM: number;
+}
+export type LatLng = [lat: number, lng: number];
+/** What the planner and recorder need of a site's terrain (FieldSite, or a stand-in in tests). */
+export interface Ground {
+  /** Ground height in metres at local north/east metres, or null outside the map. */
+  ground(n: number, e: number): number | null;
+  baseHeight: number;
+  gridReach?: number;
+}
+
 export class FieldSite {
-  static async load(key) {
+  declare path: string;
+  declare meta: SiteMeta;
+  declare heights: Int16Array;
+  declare northDegree: number;
+  declare eastDegree: number;
+  declare bounds: [LatLng, LatLng];
+  declare gridReach: number;
+  declare baseHeight: number;
+  static async load(key: string) {
     const path = `assets/atlas/${key}/`;
     const [meta, data] = await Promise.all([
-      read(path + "site.json", "json"),
+      read(path + "site.json", "json") as Promise<SiteMeta>,
       read(path + "height.i16", "arrayBuffer"),
     ]);
     if (data.byteLength !== meta.samples ** 2 * 2) throw new Error("Incomplete terrain data");
     return new FieldSite(path, meta, new Int16Array(data));
   }
-  constructor(path, meta, heights) {
+  constructor(path: string, meta: SiteMeta, heights: Int16Array) {
     this.path = path;
     this.meta = meta;
     this.heights = heights;
@@ -40,19 +70,19 @@ export class FieldSite {
     const [southM, westM] = this.atUV(0, 1);
     const [northM, eastM] = this.atUV(1, 0);
     this.gridReach = 32 * Math.floor(Math.min(-southM, -westM, northM, eastM) / 32);
-    this.baseHeight = this.ground(0, 0);
+    this.baseHeight = this.ground(0, 0)!; // the launch point is always on the map
   }
-  latLng(n, e) {
+  latLng(n: number, e: number): LatLng {
     return [this.meta.base[0] + n / this.northDegree, this.meta.base[1] + e / this.eastDegree];
   }
-  local(lat, lng) {
+  local(lat: number, lng: number): [n: number, e: number] {
     return [(lat - this.meta.base[0]) * this.northDegree, (lng - this.meta.base[1]) * this.eastDegree];
   }
-  atUV(u, v) {
+  atUV(u: number, v: number) {
     const [w, s, e, n] = this.meta.bounds3857;
     return this.local(latY(n + v * (s - n)), (w + u * (e - w)) / (R * DEG));
   }
-  ground(n, e) {
+  ground(n: number, e: number) {
     const [lat, lng] = this.latLng(n, e);
     const [w, south, east, north] = this.meta.bounds3857;
     const u = (R * lng * DEG - w) / (east - w),
@@ -60,7 +90,7 @@ export class FieldSite {
     if (u < -1e-9 || u > 1 + 1e-9 || v < -1e-9 || v > 1 + 1e-9) return null;
     return this.heightAtUV(u, v);
   }
-  heightAtUV(u, v) {
+  heightAtUV(u: number, v: number) {
     const count = this.meta.samples;
     const x = Math.max(0, Math.min(count - 1, u * count - 0.5));
     const y = Math.max(0, Math.min(count - 1, v * count - 0.5));
@@ -77,10 +107,10 @@ export class FieldSite {
   }
 }
 
-export const callsign = (index) => "KST-" + String(index + 1).padStart(2, "0");
-export const clock = (t) =>
+export const callsign = (index: number) => "KST-" + String(index + 1).padStart(2, "0");
+export const clock = (t: number) =>
   [Math.floor(t / 60), Math.floor(t % 60)].map((v) => String(v).padStart(2, "0")).join(":");
-export const distance = (m) => (m >= 1000 ? (m / 1000).toFixed(2) + " km" : Math.round(m) + " m");
+export const distance = (m: number) => (m >= 1000 ? (m / 1000).toFixed(2) + " km" : Math.round(m) + " m");
 export const colors = ["#ffbb69", "#7ddfe7", "#d1abff", "#a3dc87", "#ff9eac", "#94baff"];
 
 // WGS84 latitude/longitude to UTM (Snyder's series; better than a millimetre inside a zone) and
@@ -89,7 +119,7 @@ const K0 = 0.9996,
   F = 1 / 298.257223563,
   ES = F * (2 - F),
   EP = ES / (1 - ES);
-export function utm(lat, lon) {
+export function utm(lat: number, lon: number) {
   const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
   const phi = lat * DEG,
     lam = (lon - ((zone - 1) * 6 - 180 + 3)) * DEG;
@@ -123,14 +153,14 @@ export function utm(lat, lon) {
 }
 // "11S MS 81234 70456": zone and band, 100 km square, then easting and northing in metres
 // (digits per axis: 5 = 1 m, 4 = 10 m).
-export function mgrs(lat, lon, digits = 5) {
+export function mgrs(lat: number, lon: number, digits = 5) {
   const { zone, band, x, y } = utm(lat, lon);
   const column = ["STUVWXYZ", "ABCDEFGH", "JKLMNPQR"][zone % 3][Math.floor(x / 100000) - 1];
   const row = "ABCDEFGHJKLMNPQRSTUV"[(Math.floor(y / 100000) + (zone % 2 ? 0 : 5)) % 20];
-  const part = (v) => String(Math.floor((v % 100000) / 10 ** (5 - digits))).padStart(digits, "0");
+  const part = (v: number) => String(Math.floor((v % 100000) / 10 ** (5 - digits))).padStart(digits, "0");
   return `${zone}${band} ${column}${row} ${part(x)} ${part(y)}`;
 }
-export const dms = (value, pos, neg) => {
+export const dms = (value: number, pos: string, neg: string) => {
   const a = Math.abs(value),
     d = Math.floor(a),
     m = Math.floor((a - d) * 60),

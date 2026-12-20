@@ -12,25 +12,26 @@ import {
   roofHalf,
   course,
 } from "./pilot-model.ts";
+import type { Flight, Plains, CameraPose } from "./pilot-model.ts";
 import * as shader from "./pilot-shaders.ts";
 
-function compile(gl, vertex, fragment) {
+function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
   const program = gl.createProgram();
   for (const [type, text] of [
     [gl.VERTEX_SHADER, vertex],
     [gl.FRAGMENT_SHADER, fragment],
-  ]) {
-    const stage = gl.createShader(type);
+  ] as const) {
+    const stage = gl.createShader(type)!;
     gl.shaderSource(stage, shader.common + text);
     gl.compileShader(stage);
-    if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(stage));
+    if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(stage)!);
     gl.attachShader(program, stage);
     gl.deleteShader(stage);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program)!);
   gl.useProgram(program);
-  const loc = (name) => gl.getUniformLocation(program, name);
+  const loc = (name: string) => gl.getUniformLocation(program, name);
   for (const [index, name] of ["photo", "grain", "grid", "cover", "leaves", "detail"].entries()) {
     gl.uniform1i(loc(name), index);
   }
@@ -48,13 +49,21 @@ function compile(gl, vertex, fragment) {
     district: loc("district"),
   };
 }
+type Program = ReturnType<typeof compile>;
+
+/** An instanced attribute buffer. count is set by the first upload. */
+interface Instances {
+  vao: WebGLVertexArrayObject;
+  count: number;
+  upload(data: number[]): void;
+}
 
 // Seamless near-field materials. Bake bright and shaded sides of stubble,
 // clods and small stones into a repeating tile, then vary scale in world space.
 function fieldDetail() {
   const tile = document.createElement("canvas");
   tile.width = tile.height = 512;
-  const c = tile.getContext("2d");
+  const c = tile.getContext("2d")!;
   c.fillStyle = "#807f7b";
   c.fillRect(0, 0, 512, 512);
   let j = 0;
@@ -91,10 +100,10 @@ function foliage() {
   const canvas = document.createElement("canvas");
   canvas.width = 2048;
   canvas.height = 512;
-  const c = canvas.getContext("2d");
+  const c = canvas.getContext("2d")!;
   let i = 7;
   const random = () => seed(i++, 17) / 4294967296;
-  const line = (x, y, u, v, w, color) => {
+  const line = (x: number, y: number, u: number, v: number, w: number, color: string) => {
     c.beginPath();
     c.moveTo(x, y);
     c.lineTo(u, v);
@@ -105,7 +114,7 @@ function foliage() {
   for (let t = 0; t < 3; t++) {
     const width = [182, 126, 199][t];
     const hue = [79, 85, 72][t];
-    const blobs = [];
+    const blobs: [number, number, number][] = [];
     line(256, 512, 249, 160, 10, "#3a3325");
     for (let j = 0; j < 80; j++) {
       const angle = random() * 6.28,
@@ -143,8 +152,8 @@ function foliage() {
 }
 
 function cottage() {
-  const points = [];
-  const face = (part, a, b, c, d) => {
+  const points: number[] = [];
+  const face = (part: number, a: number[], b: number[], c: number[], d: number[]) => {
     for (const v of [a, b, c, a, c, d]) points.push(...v, part);
   };
   // One instanced mesh. Hip roof, brick chimney and roadside gate use their
@@ -165,7 +174,23 @@ function cottage() {
 }
 
 export class FlightScene {
-  constructor(canvas, terrain) {
+  declare gl: WebGL2RenderingContext;
+  declare terrain: Plains;
+  declare sky: Program;
+  declare land: Program;
+  declare plants: Program;
+  declare houses: Program;
+  declare tiles: Instances;
+  declare trees: Instances;
+  declare grass: Instances;
+  declare homes: Instances;
+  declare vertices: number;
+  // The 100 m and 10 m cells last populated, unset until the first frame.
+  declare cx?: number;
+  declare cy?: number;
+  declare gx?: number;
+  declare gy?: number;
+  constructor(canvas: HTMLCanvasElement, terrain: Plains) {
     const gl = canvas.getContext("webgl2", {
       alpha: false,
       antialias: true,
@@ -178,7 +203,15 @@ export class FlightScene {
     this.land = compile(gl, shader.landVertex, shader.landFragment);
     this.plants = compile(gl, shader.plantVertex, shader.plantFragment);
     this.houses = compile(gl, shader.houseVertex, shader.houseFragment);
-    const texture = (i, format, type, internal, size, data, repeat = false) => {
+    const texture = (
+      i: number,
+      format: GLenum,
+      type: GLenum,
+      internal: GLint,
+      size: number,
+      data: ArrayBufferView | TexImageSource,
+      repeat = false
+    ) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       const dem = type === gl.SHORT;
@@ -186,16 +219,16 @@ export class FlightScene {
         gl.texParameteri(gl.TEXTURE_2D, p, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, dem ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, dem ? gl.NEAREST : gl.LINEAR);
-      if (size) gl.texImage2D(gl.TEXTURE_2D, 0, internal, size, size, 0, format, type, data);
-      else gl.texImage2D(gl.TEXTURE_2D, 0, internal, format, type, data);
+      if (size) gl.texImage2D(gl.TEXTURE_2D, 0, internal, size, size, 0, format, type, data as ArrayBufferView);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, internal, format, type, data as TexImageSource);
       if (!dem) gl.generateMipmap(gl.TEXTURE_2D);
     };
-    const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    let photo = terrain.photo;
+    const limit: number = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    let photo: HTMLImageElement | HTMLCanvasElement = terrain.photo;
     if (photo.width > limit) {
       const reduced = document.createElement("canvas");
       reduced.width = reduced.height = limit;
-      reduced.getContext("2d").drawImage(photo, 0, 0, limit, limit);
+      reduced.getContext("2d")!.drawImage(photo, 0, 0, limit, limit);
       photo = reduced;
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -224,7 +257,7 @@ export class FlightScene {
 
     // Reuse one indexed 40x40 patch for every visible portion of the terrain.
     this.tiles = this.instances(2);
-    const indices = [];
+    const indices: number[] = [];
     for (let j = 0; j < 40; j++)
       for (let i = 0; i < 40; i++) {
         const a = 41 * j + i;
@@ -245,7 +278,7 @@ export class FlightScene {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthFunc(gl.LEQUAL);
   }
-  instances(stride) {
+  instances(stride: number): Instances {
     const gl = this.gl,
       vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
@@ -258,14 +291,14 @@ export class FlightScene {
     }
     return {
       vao,
-      upload(data) {
+      upload(data: number[]) {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
         this.count = data.length / stride;
       },
-    };
+    } as Instances;
   }
-  populate(f, axes) {
+  populate(f: Flight, axes: number[]) {
     const t = this.terrain;
     // From altitude, grow trees and houses around where the camera looks, not under the drone.
     const down = -axes[8];
@@ -276,8 +309,8 @@ export class FlightScene {
     if (cx !== this.cx || cy !== this.cy) {
       this.cx = cx;
       this.cy = cy;
-      const trees = [],
-        homes = [];
+      const trees: number[] = [],
+        homes: number[] = [];
       for (let j = -144; j <= 144; j++)
         for (let i = -144; i <= 144; i++) {
           if (i * i + j * j > 144 * 144) continue;
@@ -292,7 +325,7 @@ export class FlightScene {
     if (f.agl < 48 && (gx !== this.gx || gy !== this.gy)) {
       this.gx = gx;
       this.gy = gy;
-      const grass = [];
+      const grass: number[] = [];
       for (let j = gy * 20 - 76; j <= gy * 20 + 76; j++) {
         for (let i = gx * 20 - 76; i <= gx * 20 + 76; i++) {
           const bits = seed(i, j);
@@ -324,7 +357,7 @@ export class FlightScene {
       this.grass.upload(grass);
     }
   }
-  draw(f, { pitch, roll, yaw, zoom = 1 }) {
+  draw(f: Flight, { pitch, roll, yaw, zoom = 1 }: CameraPose) {
     const gl = this.gl;
     const w = gl.canvas.width,
       h = gl.canvas.height;
@@ -347,7 +380,7 @@ export class FlightScene {
       c * ct,
       st,
     ];
-    const use = (p) => {
+    const use = (p: Program) => {
       gl.useProgram(p.program);
       gl.uniform3f(p.eye, f.x, f.y, f.z);
       gl.uniformMatrix3fv(p.axes, false, axes);
@@ -365,7 +398,7 @@ export class FlightScene {
     use(this.land);
     const town = nearbyTown(f.x, f.y, 2400);
     gl.uniform2f(this.land.district, town?.x ?? 50000, town?.y ?? 50000);
-    const patches = [];
+    const patches: number[] = [];
     for (let j = 0; j < CELLS; j += 40)
       for (let i = 0; i < CELLS; i += 40) {
         const x = (i + 20) * STEP - HALF - f.x,
@@ -406,6 +439,6 @@ export class FlightScene {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, this.grass.count);
       gl.disable(gl.BLEND);
     }
-    return { focal: (lens * gl.canvas.clientWidth) / 2, axes };
+    return { focal: (lens * (gl.canvas as HTMLCanvasElement).clientWidth) / 2, axes };
   }
 }

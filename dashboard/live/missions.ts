@@ -1,7 +1,106 @@
 import { models as names, proxy } from "./airframes.ts";
+import type { AircraftPreset } from "./airframes.ts";
+import type { Ground } from "./geography.ts";
+import type { CommandKind } from "./recorder.ts";
+
+/** A box in local metres: [south, west, north, east]. */
+export type Rect = [s: number, w: number, n: number, e: number];
+export type Skill = "survey" | "orbit" | "expanding_square";
+export type NavFilter = "eskf" | "ieskf" | "ukf";
+/** [label, visibility (scales detection and camera swath), wind m/s, gust m/s]. */
+export type Weather = [label: string, visibility: number, wind: number, gust: number];
+/** The scenario texts the planner builds on, by name (presets.js, or the .cfg files in tests). */
+export type Presets = Record<string, Pick<KestrelPreset, "text">>;
+/** A mission in the planner's catalogue. */
+export interface Mission {
+  title: string;
+  site: string;
+  objective: string;
+  /** Default survey box, or null to take the scenario's own. */
+  area: Rect | null;
+  /** Presets key of the scenario it builds on. */
+  source: string;
+  loss?: number;
+  priority?: Rect;
+  effect?: string;
+  spacing?: number;
+  profile?: string;
+  ship?: boolean;
+  skill?: Skill;
+  count?: number;
+  weather?: string;
+  rescue?: number;
+}
+/** A flight plan: everything a saved plan or shared link holds. validate() checks every field. */
+export interface Plan {
+  id: string;
+  site: string;
+  /** Lead aircraft model id. */
+  profile: string;
+  /** Model id per aircraft for a mixed fleet, or empty. */
+  fleet: string[];
+  /** Fly the aircraft's own preset lines (aircraft.json). */
+  preset: boolean;
+  count: number;
+  seed: number;
+  weather: string;
+  /** Seconds into the flight at which one aircraft fails, or 0. */
+  loss: number;
+  /** Fly over the site's terrain grid. */
+  grid: boolean;
+  loaded: boolean;
+  sea: number;
+  filter: NavFilter;
+  note: string;
+  priority: Rect | null;
+  area: Rect;
+  spacing: number;
+  alt: number;
+  skill: Skill;
+  orbit: number;
+  dwell: number;
+  step: number;
+  legs: number;
+  /** Map markers, [north, east]. */
+  marks: [n: number, e: number][];
+}
+/** An instructor action at a frame: [frame, kind, ...the Engine.command arguments]. */
+export type ReplayCommand = [frame: number, kind: CommandKind, ...args: (string | number)[]];
+export interface Bookmark {
+  t: number;
+  label: string;
+  /** The aircraft selected when it was made. */
+  selected: number;
+}
+/** A shared recording as parsed from a link or file, before replaySpec() checks it. */
+export interface ReplayData {
+  version?: unknown;
+  plan?: unknown;
+  commands?: unknown;
+  marks?: unknown;
+  t?: unknown;
+  build?: unknown;
+}
+/** A checked recording: replay the plan and apply the commands at their frames. */
+export interface Replay {
+  plan: Plan;
+  commands: ReplayCommand[];
+  marks: Bookmark[];
+  t: number;
+  build: unknown;
+}
+/** What estimate() works out for a plan. */
+export interface Estimate {
+  lanes: number;
+  seconds: number;
+  /** Survey area, km². */
+  area: number;
+  /** Camera strip width, m. */
+  swath: number;
+}
 // Only structured, bounded inputs cross from saved plans into the simulator.
 // Shared links never accept arbitrary scenario text, HTML or remote scripts.
-export const sites = {
+export const sites: Record<string, string> = {
   "mission-bay": "Mission Bay",
   "torrey-pines": "Torrey Pines",
   "san-elijo": "San Elijo Lagoon",
@@ -10,7 +109,7 @@ export const sites = {
   borrego: "Borrego Badlands",
   emerald: "Emerald Bay",
 };
-export const weather = {
+export const weather: Record<string, Weather> = {
   clear: ["Clear", 1, 4, 0.8],
   haze: ["Haze", 0.72, 5, 1.1],
   rain: ["Rain", 0.55, 7, 1.3],
@@ -18,7 +117,13 @@ export const weather = {
   fog: ["Fog", 0.35, 3, 0.5],
   night: ["Night", 0.45, 4, 0.8],
 };
-const mission = (title, site, objective, area, options = {}) => ({
+const mission = (
+  title: string,
+  site: string,
+  objective: string,
+  area: Rect | null,
+  options: Partial<Omit<Mission, "title" | "site" | "objective" | "area">> = {}
+): Mission => ({
   title,
   site,
   objective,
@@ -26,7 +131,7 @@ const mission = (title, site, objective, area, options = {}) => ({
   source: "sandbox",
   ...options,
 });
-export const missions = {
+export const missions: Record<string, Mission> = {
   wildfire: mission(
     "Wildfire Watch",
     "cuyamaca",
@@ -121,16 +226,17 @@ export const missions = {
 };
 export const version = 1;
 export const profileTypes = Object.keys(names);
-export const modelAt = (plan, id) => plan.fleet?.[id] || plan.profile;
-export function params(config) {
-  const entries = {};
+export const modelAt = (plan: Pick<Plan, "fleet" | "profile">, id: number) => plan.fleet?.[id] || plan.profile;
+/** A scenario config's "key = value" lines, by key (comments dropped). */
+export function params(config: string) {
+  const entries: Record<string, string> = {};
   for (const row of config.split("\n")) {
     const [key, val] = row.split("#")[0].split("=");
     if (val !== undefined) entries[key.trim()] = val.trim();
   }
   return entries;
 }
-export function template(id, presets, model, site) {
+export function template(id: string, presets: Presets, model?: AircraftPreset | null, site?: string): Plan {
   const m = missions[id];
   const a = params(presets[m.source].text);
   const custom = model?.lines?.length && !m.ship && !m.skill;
@@ -151,7 +257,7 @@ export function template(id, presets, model, site) {
     filter: "eskf",
     note: "",
     priority: custom ? null : m.priority || null,
-    area: !custom && m.area ? [...m.area] : a.survey.split(/\s+/).map(Number),
+    area: !custom && m.area ? [...m.area] : (a.survey.split(/\s+/).map(Number) as Rect),
     spacing: Number((!custom && m.spacing) || a.survey_spacing || 60),
     alt: Number(a.altitude || 40),
     skill: m.skill || "survey",
@@ -162,12 +268,13 @@ export function template(id, presets, model, site) {
     marks: [],
   };
 }
-const finite = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
-const inside = (v, lo, hi) => Number.isInteger(v) && finite(v, lo, hi);
+const finite = (v: unknown, low: number, high: number): v is number =>
+  Number.isFinite(v) && (v as number) >= low && (v as number) <= high;
+const inside = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && finite(v, lo, hi);
 // The loaded atlas can have a nearer edge than the nominal 16 km half width.
 const FIELD = 15600;
 const MAX_SECONDS = 7200;
-export function changeSkill(p, skill, presets) {
+export function changeSkill(p: Plan, skill: Skill, presets: Presets): Plan {
   if (skill === "survey") return { ...p, skill };
   const base = p.preset ? template(p.id, presets) : p;
   return {
@@ -175,16 +282,16 @@ export function changeSkill(p, skill, presets) {
     area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority,
   };
 }
-const rect = (r) =>
+const rect = (r: unknown): r is Rect =>
   Array.isArray(r) &&
   r.length === 4 &&
   r.every((v) => finite(v, -FIELD, FIELD)) &&
   r[2] - r[0] >= 30 &&
   r[3] - r[1] >= 30;
-export function validate(p, model, site) {
+export function validate(p: Plan, model?: Pick<AircraftPreset, "cruise_ms"> | null, site?: Ground | null) {
   if (
     !p ||
-    ["id", "site", "weather"].some((k) => typeof p[k] !== "string") ||
+    (["id", "site", "weather"] as const).some((k) => typeof p[k] !== "string") ||
     !Object.hasOwn(missions, p.id) ||
     !Object.hasOwn(sites, p.site) ||
     !Object.hasOwn(weather, p.weather) ||
@@ -240,7 +347,7 @@ export function validate(p, model, site) {
   if ((m.ship && p.grid) || (p.loss && p.count < 2))
     throw Error("Review fleet size, loss exercise and surface selection.");
   if ((p.area[3] - p.area[1]) / p.spacing >= 48) throw Error("Increase lane spacing to stay within 48 lanes.");
-  if (site?.gridReach && p.area.some((v) => Math.abs(v) > site.gridReach - 400))
+  if (site?.gridReach && p.area.some((v) => Math.abs(v) > site.gridReach! - 400))
     throw Error("Keep the survey at least 400 m inside the selected field map.");
   if (site && p.marks.some(([n, e]) => !Number.isFinite(site.ground(n, e))))
     throw Error("Keep all markers inside the selected field map.");
@@ -251,7 +358,7 @@ export function validate(p, model, site) {
     throw Error("Estimated flight exceeds two hours. Reduce the area or altitude, or increase lane spacing.");
   return p;
 }
-export function estimate(p, model) {
+export function estimate(p: Plan, model?: Pick<AircraftPreset, "cruise_ms"> | null): Estimate {
   const [s, w, n, e] = p.area;
   const lanes = Math.floor((e - w) / p.spacing + 1e-9) + 1;
   const speed = (p.preset && model?.cruise_ms) || 10;
@@ -273,21 +380,45 @@ export function estimate(p, model) {
     swath: 2 * p.alt * Math.tan((40 * Math.PI) / 180) * weather[p.weather][1],
   };
 }
-export function elevations(p, site) {
+export function elevations(p: Plan, site: Ground) {
   const reach = Math.max(200, ...p.area.map(Math.abs));
   const maxReach = Math.min(16000, site.gridReach ?? 16000);
   if (reach > maxReach) throw Error("Survey extends beyond the terrain grid.");
   const step = Math.ceil(Math.min(maxReach, reach * 1.2) / 32);
-  const grid = [];
+  const grid: number[] = [];
   for (let j = -32; j <= 32; j++)
     for (let i = -32; i <= 32; i++) {
       const h = site.ground(j * step, i * step);
       if (!Number.isFinite(h)) throw Error("Terrain unavailable beyond the atlas.");
-      grid.push(Math.round((h - site.baseHeight) * 10) / 10);
+      grid.push(Math.round(((h as number) - site.baseHeight) * 10) / 10);
     }
   return { step, grid };
 }
-export function config(p, presets, models, site) {
+/** The scenario keys config() sets over the preset's own. */
+interface ScenarioOptions {
+  name: string;
+  agents: number;
+  survey: string;
+  survey_spacing: number;
+  altitude: number;
+  wind_speed: number;
+  wind_gust: number;
+  filter: NavFilter;
+  payload_fraction: number;
+  fence_radius: number;
+  duration: number;
+  airframe?: string;
+  airframes?: string;
+  sea_state?: number;
+  agent_failures?: string;
+  sar_targets?: number;
+  detect_prob?: number;
+  skill?: string;
+  skill_args?: string;
+  elevation_grid?: string;
+  elevation_step?: number;
+}
+export function config(p: Plan, presets: Presets, models: AircraftPreset[], site: Ground) {
   const model = p?.preset ? models.find((a) => a.id === p.profile) : null;
   validate(p, model, site);
   if (p.preset && !model) throw Error("Aircraft preset unavailable.");
@@ -297,10 +428,11 @@ export function config(p, presets, models, site) {
     own = params(model?.lines.join("\n") || "");
   // A wing needs room past the lanes to turn, and lining up from the wrong side takes a loop of
   // two turns; the fence stands one more turn off, since a wing turns away rather than stops.
-  const radius = own.wing_speed ? own.wing_speed ** 2 / (9.80665 * Math.tan(((own.wing_bank || 35) * Math.PI) / 180)) : 0;
+  // The values are numeric strings; the arithmetic converts them.
+  const radius = own.wing_speed ? (own.wing_speed as unknown as number) ** 2 / (9.80665 * Math.tan((((own.wing_bank as unknown as number) || 35) * Math.PI) / 180)) : 0;
   const [s, w, n, e] = p.area,
     [, , speed, gust] = weather[p.weather];
-  const opts = {
+  const opts: ScenarioOptions = {
     name: p.id,
     agents: p.count,
     survey: p.area.join(" "),
@@ -360,24 +492,24 @@ export function config(p, presets, models, site) {
 
 // A shared replay is an instruction list for this build. Only the same bounded
 // actions as the local controls are permitted. Never execute an uploaded cfg.
-export function replaySpec(data) {
+export function replaySpec(data: ReplayData | null | undefined): Replay {
   if (data?.version !== version) throw Error("Unsupported recording version.");
-  const plan = validate(data.plan);
+  const plan = validate(data.plan as Plan);
   const commands = data.commands ?? [],
     marks = data.marks ?? [];
   if (!Array.isArray(commands) || commands.length > 48) throw Error("Invalid command count.");
   let last = 0;
   for (const row of commands) {
     if (!Array.isArray(row)) throw Error("Expected a timed action.");
-    const [frame, kind, ...args] = row;
+    const [frame, kind, ...args]: unknown[] = row;
     const [value, n, e, r] = args;
     const ok =
       (kind === "fail" && args.length === 1 && inside(value, 0, plan.count - 1)) ||
       (kind === "wind" && args.length === 2 && value === 10 && n === 235) ||
-      (kind === "outage" && args.length === 2 && ["gps_outages", "link_losses"].includes(value) && n === 30) ||
+      (kind === "outage" && args.length === 2 && ["gps_outages", "link_losses"].includes(value as string) && n === 30) ||
       (kind === "zone" &&
         args.length === 4 &&
-        ["gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"].includes(value) &&
+        ["gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"].includes(value as string) &&
         finite(n, -24000, 24000) &&
         finite(e, -24000, 24000) &&
         finite(r, 15, 30000));
@@ -388,7 +520,7 @@ export function replaySpec(data) {
     !Array.isArray(marks) ||
     marks.length > 80 ||
     marks.some(
-      (m) =>
+      (m: Partial<Bookmark> | null) =>
         !m ||
         !inside(m.selected, 0, plan.count - 1) ||
         !finite(m.t, 0, MAX_SECONDS) ||
@@ -401,8 +533,8 @@ export function replaySpec(data) {
   if (!finite(t, 0, MAX_SECONDS)) throw Error("Invalid recording time.");
   return {
     plan,
-    commands,
-    marks: marks.map(({ t, label, selected }) => ({ t, label, selected })),
+    commands, // checked above, row by row
+    marks: marks.map(({ t, label, selected }: Bookmark) => ({ t, label, selected })),
     t,
     build: data.build,
   };

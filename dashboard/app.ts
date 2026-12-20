@@ -2,23 +2,212 @@
 // Kestrel dashboard: renders window.KESTREL (written by tools/kestrel_tools/dashboard.py)
 // as plain SVG. No dependencies, so it works from file:// and on GitHub Pages.
 (function () {
-  const D = window.KESTREL;
+  // The shape of window.KESTREL, from build() and extras() in tools/kestrel_tools/dashboard.py.
+  // Declared in here: this classic script shares the global scope with the other pages' scripts.
+  type Span = [number, number];
+  type WindowKey = "gps" | "vo" | "link" | "glitch";
+  interface SeedResult {
+    seed: number;
+    passed: boolean;
+    outcome: string;
+    rmse_h: number | null;
+    max_err: number | null;
+    landing_error: number | null;
+    rth_time: number | null;
+    min_battery: number | null;
+    max_err_denied: number | null;
+    max_range: number | null;
+    rth_after_link_loss: number | null;
+    end_time: number;
+    failed: string[];
+  }
+  interface Check {
+    label: string;
+    limit: string;
+    passed: number;
+    total: number;
+    /** The worst seed's value: a number, a text result, or null when missing. */
+    worst: number | string | boolean | null;
+  }
+  interface TraceEvent {
+    t: number;
+    kind: string;
+    detail: string;
+  }
+  /** One run at 2 Hz: truth (tn, te) and estimate (en, ee) north/east. */
+  interface Trace {
+    t: number[];
+    tn: number[];
+    te: number[];
+    en: number[];
+    ee: number[];
+    err: number[];
+    sig3: number[];
+    bvo_t: number[];
+    bvo_e: number[];
+    battery: number[];
+    /** [start, end, branch, leaf] of the active behavior. */
+    segments: [number, number, string, string][];
+    events: TraceEvent[];
+    /** [north, east] of each person to find. */
+    sar_targets?: number[][];
+    /** [north, east, sigma, confirmed at]. */
+    sar_tracks?: [number, number, number, number][];
+  }
+  interface Scenario {
+    name: string;
+    description: string;
+    expected: string;
+    passed: number;
+    total: number;
+    /** null: the scenario declares no consistency check. */
+    ensemble_passed: boolean | null;
+    checks: Check[];
+    per_seed: SeedResult[];
+    home: number[];
+    fence_radius: number;
+    /** [north, east, ...] */
+    waypoints: number[][];
+    /** [north, east, radius, from, until or null] */
+    no_fly_zones?: [number, number, number, number, number | null][];
+    windows: Record<WindowKey, Span[]>;
+    ensemble: {
+      t: number[];
+      err: number[][];
+      sig3_median: number[];
+      anees: number[];
+      bounds: Span;
+      inside: number;
+      mean: number;
+    };
+    /** By seed. */
+    traces: Record<string, Trace>;
+  }
+  interface SwarmAgent {
+    id: number;
+    failed_at: number | null;
+    outcome: string;
+    /** [t, north, east] */
+    track: number[][];
+  }
+  interface Swarm {
+    failures: string[];
+    name: string;
+    description: string;
+    seeds: number;
+    lanes_completed_min: number;
+    duplicates_max: number;
+    reassigned: number[];
+    coverage_time: (number | null)[];
+    completed_min: number;
+    min_separation: number;
+    max_nav_error: number;
+    range_fusions: number;
+    custody: number | null;
+    example: {
+      /** [n0, e0, n1, e1] */
+      lanes: number[][];
+      lane_done_by: number[];
+      lane_done_at: number[];
+      agents: SwarmAgent[];
+      events: TraceEvent[];
+    };
+  }
+  interface PolicyScore {
+    score: number;
+    survey_flown: number;
+    came_down_away: number;
+    landed_off_home: number;
+  }
+  interface RealDataRow {
+    sequence: string;
+    mode: string;
+    filter: string;
+    seeds: number;
+    imu_noise_scale: number;
+    velocity: string;
+    duration: number;
+    rmse_h: number;
+    max_h: number;
+    nees_inside: number;
+    anees: number;
+  }
+  interface KestrelData {
+    meta: { generated: string; commit: string; seeds: number; runs: number; wall_seconds: number; simulated_minutes: number };
+    overview: {
+      runs_passed: number;
+      runs_total: number;
+      ensemble_checked: number;
+      ensemble_passed: number;
+      anees_mean: number | null;
+      worst_denied_error: number | null;
+      denied_seconds: number;
+      worst_link_reaction: number | null;
+      fence_margin: number | null;
+    };
+    scenarios: Scenario[];
+    // extras(): absent or null when that study was not run.
+    contingency?: ({ episodes: number } & Partial<Record<"rules" | "learned" | "shielded", PolicyScore>>) | null;
+    filters?: {
+      seeds: number;
+      rows: { scenario: string; filter: string; inside: number; anees: number; rmse: number; worst: number }[];
+      bench: { filter: string; op: string; us: number; allocations: number }[];
+    } | null;
+    sweep?: { seeds: number; lengths: number[]; biases: number[]; worst: number[][] } | null;
+    swarm?: Swarm[] | null;
+    real_data?: { rows: RealDataRow[] } | null;
+  }
+  interface LegendItem {
+    label: string;
+    color: string;
+    rect?: boolean;
+    opacity?: number;
+  }
+  interface TipRow {
+    value: string;
+    label: string;
+    color?: string;
+    rect?: boolean;
+  }
+  interface Series {
+    values: (number | null)[];
+    color: string;
+    width?: number;
+    opacity?: number;
+    faint?: boolean;
+  }
+  interface ChartOptions {
+    t: number[];
+    xMax: number;
+    yMin?: number;
+    yMax: number;
+    unit?: string;
+    series: Series[];
+    area?: { hi: number[]; lo?: number[]; color: string };
+    bands?: { label: string; windows: Span[] }[];
+    refs?: { y: number; label?: string }[];
+    tip: (i: number) => TipRow[];
+    height?: number;
+  }
+  type Scale = (v: number) => number;
+
+  const D = window.KESTREL as KestrelData; // undefined without data.js: checked just below
   document.body.removeAttribute("data-loading");
   if (!D?.scenarios?.length) {
-    document.querySelector("#meta").textContent = "Batch unavailable";
-    document.querySelector("main").textContent = "No batch results in this build. Run python -m kestrel_tools.dashboard to generate the Monte Carlo dataset.";
-    document.querySelector("#download-csv").hidden = true;
-    document.querySelector(".foot").hidden = true;
+    document.querySelector("#meta")!.textContent = "Batch unavailable";
+    document.querySelector("main")!.textContent = "No batch results in this build. Run python -m kestrel_tools.dashboard to generate the Monte Carlo dataset.";
+    document.querySelector<HTMLElement>("#download-csv")!.hidden = true;
+    document.querySelector<HTMLElement>(".foot")!.hidden = true;
     return;
   }
 
   const NS = "http://www.w3.org/2000/svg";
   const ORDER = ["nominal", "gps_denied_survey", "gps_vo_loss", "gps_glitch", "link_loss", "low_battery", "geofence"];
-  const BRANCH = { Mission: "var(--s1)", ReturnToHome: "var(--s2)", EmergencyLand: "var(--s3)" };
-  const BRANCH_LABEL = { Mission: "Mission", ReturnToHome: "Return to home", EmergencyLand: "Emergency land" };
-  const LEAF_LABEL = { FlyHome: "Fly home", LandInPlace: "Land in place" };
-  const WINDOW_LABEL = { gps: "GPS lost", vo: "VO lost", link: "Link lost", glitch: "GPS glitch" };
-  const EVENT_LABEL = {
+  const BRANCH: Record<string, string> = { Mission: "var(--s1)", ReturnToHome: "var(--s2)", EmergencyLand: "var(--s3)" };
+  const BRANCH_LABEL: Record<string, string> = { Mission: "Mission", ReturnToHome: "Return to home", EmergencyLand: "Emergency land" };
+  const LEAF_LABEL: Record<string, string> = { FlyHome: "Fly home", LandInPlace: "Land in place" };
+  const WINDOW_LABEL: Record<WindowKey, string> = { gps: "GPS lost", vo: "VO lost", link: "Link lost", glitch: "GPS glitch" };
+  const EVENT_LABEL: Record<string, string> = {
     takeoff_complete: "Takeoff complete", survey_complete: "Survey complete", rth: "Return home decided",
     emergency: "Emergency landing decided", landed: "Landed", finished: "Run finished",
     gps_lost: "GPS lost", gps_restored: "GPS restored", vo_lost: "Visual odometry lost",
@@ -27,38 +216,38 @@
   };
 
   D.scenarios.sort((a, b) => rank(a.name) - rank(b.name));
-  function rank(name) { const i = ORDER.indexOf(name); return i < 0 ? ORDER.length : i; }
+  function rank(name: string) { const i = ORDER.indexOf(name); return i < 0 ? ORDER.length : i; }
 
   // ---------- small helpers ----------
-  const $ = (sel) => document.querySelector(sel);
-  function h(tag, cls, text) {
+  const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+  function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text != null) n.textContent = text;
     return n;
   }
-  function s(tag, attrs, parent) {
+  function s(tag: string, attrs: Record<string, string | number>, parent?: Element) {
     const n = document.createElementNS(NS, tag);
-    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    for (const k in attrs) n.setAttribute(k, String(attrs[k]));
     if (parent) parent.appendChild(n);
     return n;
   }
-  function label(parent, x, y, text, attrs) {
+  function label(parent: Element, x: number, y: number, text: string, attrs?: Record<string, string | number>) {
     const t = s("text", Object.assign({ x, y }, attrs || {}), parent);
     t.textContent = text;
     return t;
   }
-  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
-  const fmt = (v, d = 1) => (v == null || Number.isNaN(v) ? "–" : Number(v).toFixed(d).replace("-", "−"));
-  const pct = (v) => (v == null ? "–" : Math.round(v * 100) + "%");
+  function clear(n: Node) { while (n.firstChild) n.removeChild(n.firstChild); }
+  const fmt = (v: number | null | undefined, d = 1) => (v == null || Number.isNaN(v) ? "–" : Number(v).toFixed(d).replace("-", "−"));
+  const pct = (v: number | null | undefined) => (v == null ? "–" : Math.round(v * 100) + "%");
 
-  function linear(d0, d1, r0, r1) {
+  function linear(d0: number, d1: number, r0: number, r1: number) {
     const k = (r1 - r0) / ((d1 - d0) || 1);
-    const f = (v) => r0 + (v - d0) * k;
-    f.invert = (p) => d0 + (p - r0) / k;
+    const f = (v: number) => r0 + (v - d0) * k;
+    f.invert = (p: number) => d0 + (p - r0) / k;
     return f;
   }
-  function nice(lo, hi, count) {
+  function nice(lo: number, hi: number, count: number) {
     if (!(hi > lo)) hi = lo + 1;
     const raw = (hi - lo) / count;
     const mag = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -66,15 +255,15 @@
     const step = (r >= 7.5 ? 10 : r >= 3.5 ? 5 : r >= 1.5 ? 2 : 1) * mag;
     const a = Math.floor(lo / step + 1e-9) * step;
     const b = Math.ceil(hi / step - 1e-9) * step;
-    const ticks = [];
+    const ticks: number[] = [];
     for (let v = a; v <= b + step * 1e-6; v += step) ticks.push(Math.round(v / step) * step);
     return { lo: a, hi: b, ticks, step };
   }
-  function tickText(v, step) {
+  function tickText(v: number, step: number) {
     const digits = step < 1 ? Math.min(3, Math.ceil(-Math.log10(step) - 1e-9)) : 0;
     return v.toFixed(digits).replace("-", "−");
   }
-  function nearest(t, v) {
+  function nearest(t: number[], v: number) {
     let lo = 0, hi = t.length - 1;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
@@ -82,42 +271,42 @@
     }
     return Math.abs(t[lo] - v) <= Math.abs(t[hi] - v) ? lo : hi;
   }
-  function linePath(t, v, X, Y) {
+  function linePath(t: number[], v: (number | null)[], X: Scale, Y: Scale) {
     let d = "", pen = false;
     for (let i = 0; i < t.length; i++) {
       if (v[i] == null) { pen = false; continue; }
-      d += (pen ? "L" : "M") + X(t[i]).toFixed(1) + "," + Y(v[i]).toFixed(1);
+      d += (pen ? "L" : "M") + X(t[i]).toFixed(1) + "," + Y(v[i]!).toFixed(1);
       pen = true;
     }
     return d;
   }
   let clipId = 0;
-  function clipTo(svg, x, y, w, hgt) {
+  function clipTo(svg: Element, x: number, y: number, w: number, hgt: number) {
     const id = "clip" + ++clipId;
     const cp = s("clipPath", { id }, s("defs", {}, svg));
     s("rect", { x, y, width: w, height: hgt }, cp);
     return "url(#" + id + ")";
   }
-  function frame(svg, height) {
+  function frame(svg: SVGSVGElement, height: number) {
     clear(svg);
-    const W = Math.max(300, Math.round(svg.getBoundingClientRect().width || svg.parentNode.clientWidth));
+    const W = Math.max(300, Math.round(svg.getBoundingClientRect().width || (svg.parentNode as Element).clientWidth));
     svg.setAttribute("viewBox", "0 0 " + W + " " + height);
-    svg.setAttribute("height", height);
+    svg.setAttribute("height", String(height));
     return W;
   }
-  function legend(id, items) {
-    const ul = document.getElementById(id);
+  function legend(id: string, items: LegendItem[]) {
+    const ul = document.getElementById(id)!;
     clear(ul);
     for (const it of items) {
       const li = h("li");
       const key = h("span", it.rect ? "key-rect" : "key-line");
       key.style.background = it.color;
-      if (it.opacity) key.style.opacity = it.opacity;
+      if (it.opacity) key.style.opacity = String(it.opacity);
       li.append(key, document.createTextNode(it.label));
       ul.append(li);
     }
   }
-  function statusChip(ok, text, badWord = "failing") {
+  function statusChip(ok: boolean, text: string, badWord = "failing") {
     const chip = h("span", "status " + (ok ? "ok" : "bad"));
     const icon = h("span", "icon", ok ? "✓" : "✕");
     icon.setAttribute("aria-hidden", "true");
@@ -127,7 +316,7 @@
 
   // ---------- tooltip ----------
   const tip = $("#tooltip");
-  function showTip(x, y, title, rows) {
+  function showTip(x: number, y: number, title: string, rows: TipRow[]) {
     clear(tip);
     tip.append(h("div", "tip-title", title));
     for (const r of rows) {
@@ -149,7 +338,7 @@
     tip.style.top = Math.max(8, top) + "px";
   }
   function hideTip() { tip.hidden = true; }
-  function hoverable(el, title, rows) {
+  function hoverable(el: SVGElement, title: string, rows: TipRow[]) {
     el.setAttribute("tabindex", "0");
     el.setAttribute("aria-label", title + ": " + rows.map((r) => r.value + " " + r.label).join(", "));
     el.style.cursor = "default";
@@ -162,7 +351,7 @@
   // ---------- generic time-series chart ----------
   // o: { t, xMax, yMin, yMax, unit, series:[{values,color,width,opacity,faint}], area:{hi,lo,color},
   //      bands:[{label, windows}], refs:[{y,label}], tip(i) -> rows, height }
-  function timeChart(svg, o) {
+  function timeChart(svg: SVGSVGElement, o: ChartOptions) {
     const H = o.height || 250;
     const W = frame(svg, H);
     const m = { l: 52, r: 16, t: 14, b: 30 };
@@ -220,17 +409,17 @@
       se, c: s("circle", { r: 4, fill: se.color, stroke: "var(--surface)", "stroke-width": 2 }, hover),
     }));
     const hit = s("rect", { x: m.l, y: m.t, width: pw, height: ph, fill: "transparent" }, svg);
-    let idx = null;
-    function show(i, cx, cy) {
+    let idx: number | null = null;
+    function show(i: number, cx: number, cy: number) {
       idx = i;
       const xi = X(o.t[i]);
       hover.setAttribute("visibility", "visible");
-      vline.setAttribute("x1", xi);
-      vline.setAttribute("x2", xi);
+      vline.setAttribute("x1", String(xi));
+      vline.setAttribute("x2", String(xi));
       for (const { se, c } of dots) {
         const v = se.values[i];
         c.setAttribute("visibility", v == null ? "hidden" : "visible");
-        if (v != null) { c.setAttribute("cx", xi); c.setAttribute("cy", Y(Math.min(Math.max(v, ys.lo), ys.hi))); }
+        if (v != null) { c.setAttribute("cx", String(xi)); c.setAttribute("cy", String(Y(Math.min(Math.max(v, ys.lo), ys.hi)))); }
       }
       showTip(cx, cy, "t = " + fmt(o.t[i]) + " s", o.tip(i));
     }
@@ -251,12 +440,12 @@
     svg.onblur = hide;
   }
 
-  function bandsFor(sc) {
-    return Object.keys(WINDOW_LABEL).map((k) => ({ label: WINDOW_LABEL[k], windows: sc.windows[k] }));
+  function bandsFor(sc: Scenario) {
+    return (Object.keys(WINDOW_LABEL) as WindowKey[]).map((k) => ({ label: WINDOW_LABEL[k], windows: sc.windows[k] }));
   }
 
   // ---------- map ----------
-  function mapChart(svg, sc, tr, cmp) {
+  function mapChart(svg: SVGSVGElement, sc: Scenario, tr: Trace, cmp: Trace | null) {
     const H = 400;
     const W = frame(svg, H);
     const m = { l: 56, r: 16, t: 14, b: 34 };
@@ -270,8 +459,8 @@
     e0 -= pad; e1 += pad; n0 -= pad; n1 += pad;
     const k = Math.min(pw / (e1 - e0), ph / (n1 - n0));  // same metres per pixel on both axes
     const ec = (e0 + e1) / 2, nc = (n0 + n1) / 2;
-    const X = (e) => m.l + pw / 2 + (e - ec) * k;
-    const Y = (n) => m.t + ph / 2 - (n - nc) * k;
+    const X = (e: number) => m.l + pw / 2 + (e - ec) * k;
+    const Y = (n: number) => m.t + ph / 2 - (n - nc) * k;
     const eLo = ec - pw / 2 / k, eHi = ec + pw / 2 / k, nLo = nc - ph / 2 / k, nHi = nc + ph / 2 / k;
     const step = nice(eLo, eHi, Math.max(3, Math.floor(pw / 90))).step;
 
@@ -302,7 +491,7 @@
     s("path", { d: route.map((p, i) => (i ? "L" : "M") + X(p[1]).toFixed(1) + "," + Y(p[0]).toFixed(1)).join(""), fill: "none", stroke: "var(--axis)", "stroke-width": 1 }, plot);
     for (const w of sc.waypoints) s("circle", { cx: X(w[1]), cy: Y(w[0]), r: 2.5, fill: "var(--axis)" }, plot);
 
-    const path = (east, north) => east.map((e, i) => (i ? "L" : "M") + X(e).toFixed(1) + "," + Y(north[i]).toFixed(1)).join("");
+    const path = (east: number[], north: number[]) => east.map((e, i) => (i ? "L" : "M") + X(e).toFixed(1) + "," + Y(north[i]).toFixed(1)).join("");
     s("path", { d: path(tr.ee, tr.en), fill: "none", stroke: "var(--s2)", "stroke-width": 2, "stroke-linejoin": "round" }, plot);
     s("path", { d: path(tr.te, tr.tn), fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round" }, plot);
     if (cmp) {
@@ -346,9 +535,9 @@
       if (bestD > 40 * 40) { hover.setAttribute("visibility", "hidden"); hideTip(); return; }
       const i = best;
       hover.setAttribute("visibility", "visible");
-      for (const [el, ex, ny] of [[dotT, tr.te[i], tr.tn[i]], [dotE, tr.ee[i], tr.en[i]]]) { el.setAttribute("cx", X(ex)); el.setAttribute("cy", Y(ny)); }
-      link.setAttribute("x1", X(tr.te[i])); link.setAttribute("y1", Y(tr.tn[i]));
-      link.setAttribute("x2", X(tr.ee[i])); link.setAttribute("y2", Y(tr.en[i]));
+      for (const [el, ex, ny] of [[dotT, tr.te[i], tr.tn[i]], [dotE, tr.ee[i], tr.en[i]]] as const) { el.setAttribute("cx", String(X(ex))); el.setAttribute("cy", String(Y(ny))); }
+      link.setAttribute("x1", String(X(tr.te[i]))); link.setAttribute("y1", String(Y(tr.tn[i])));
+      link.setAttribute("x2", String(X(tr.ee[i]))); link.setAttribute("y2", String(Y(tr.en[i])));
       showTip(e.clientX, e.clientY, "t = " + fmt(tr.t[i]) + " s", [
         { value: fmt(tr.err[i], 2) + " m", label: "estimate off by", color: "var(--s2)" },
         { value: fmt(tr.sig3[i], 1) + " m", label: "filter 3-sigma" },
@@ -361,16 +550,16 @@
     const ring = s("circle", { fill: "var(--s2)", "fill-opacity": 0.12, stroke: "var(--s2)", "stroke-width": 1 }, now);
     const nowE = s("circle", { r: 5, fill: "var(--s2)", stroke: "var(--surface)", "stroke-width": 2 }, now);
     const nowT = s("circle", { r: 5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }, now);
-    return (i) => {
-      nowT.setAttribute("cx", X(tr.te[i])); nowT.setAttribute("cy", Y(tr.tn[i]));
-      nowE.setAttribute("cx", X(tr.ee[i])); nowE.setAttribute("cy", Y(tr.en[i]));
-      ring.setAttribute("cx", X(tr.ee[i])); ring.setAttribute("cy", Y(tr.en[i])); ring.setAttribute("r", Math.max(0, tr.sig3[i] * k));
+    return (i: number) => {
+      nowT.setAttribute("cx", String(X(tr.te[i]))); nowT.setAttribute("cy", String(Y(tr.tn[i])));
+      nowE.setAttribute("cx", String(X(tr.ee[i]))); nowE.setAttribute("cy", String(Y(tr.en[i])));
+      ring.setAttribute("cx", String(X(tr.ee[i]))); ring.setAttribute("cy", String(Y(tr.en[i]))); ring.setAttribute("r", String(Math.max(0, tr.sig3[i] * k)));
     };
   }
 
   // ---------- behavior + sensor timeline ----------
-  function timelineChart(svg, sc, tr) {
-    const rows = [
+  function timelineChart(svg: SVGSVGElement, sc: Scenario, tr: Trace) {
+    const rows: { key: "behavior" | WindowKey; label: string; h: number }[] = [
       { key: "behavior", label: "Behavior tree", h: 28 },
       { key: "gps", label: "GPS", h: 8 },
       { key: "vo", label: "Visual odometry", h: 8 },
@@ -447,7 +636,7 @@
   function scenarioTable() {
     const body = $("#scenario-table tbody");
     clear(body);
-    const failingOnly = $("#failing-only").checked;
+    const failingOnly = $<HTMLInputElement>("#failing-only").checked;
     for (const sc of D.scenarios) {
       if (failingOnly && sc.passed === sc.total && sc.ensemble_passed !== false) continue;
       const tr = h("tr", "selectable");
@@ -463,7 +652,7 @@
       const nees = h("td", "num");
       if (sc.ensemble_passed === null) nees.textContent = "not checked";
       else nees.append(statusChip(sc.ensemble_passed, pct(sc.ensemble.inside)));
-      const errors = sc.per_seed.map((p) => p.landing_error).filter(Number.isFinite);
+      const errors = sc.per_seed.map((p) => p.landing_error).filter(Number.isFinite) as number[];
       const landing = h("td", "num", errors.length ? fmt(Math.max(...errors), 1) + " m" : "–");
       tr.append(name, expected, runs, nees, landing);
       tr.addEventListener("click", () => {
@@ -483,7 +672,7 @@
     }
   }
 
-  function checksTable(sc) {
+  function checksTable(sc: Scenario) {
     const body = $("#checks tbody");
     clear(body);
     for (const c of sc.checks) {
@@ -496,7 +685,7 @@
     }
   }
 
-  function eventsTable(tr) {
+  function eventsTable(tr: Trace) {
     const body = $("#events tbody");
     clear(body);
     for (const e of tr.events) {
@@ -508,23 +697,23 @@
 
   // ---------- explorer ----------
   function renderExplorer() {
-    const sc = D.scenarios.find((x) => x.name === state.scenario);
+    const sc = D.scenarios.find((x) => x.name === state.scenario)!;
     const seeds = Object.keys(sc.traces);
-    if (!sc.traces[state.seed]) state.seed = seeds[0];
-    const tr = sc.traces[state.seed];
+    if (!sc.traces[state.seed!]) state.seed = seeds[0];
+    const tr = sc.traces[state.seed!];
     const tEnd = tr.t[tr.t.length - 1];
     $("#scenario-desc").textContent = sc.description;
 
-    const seedPick = $("#pick-seed");
+    const seedPick = $<HTMLSelectElement>("#pick-seed");
     clear(seedPick);
     for (const seed of seeds) {
       const opt = h("option", null, "Seed " + seed);
       opt.value = seed;
       seedPick.append(opt);
     }
-    seedPick.value = state.seed;
-    $("#pick-scenario").value = sc.name;
-    const cmpPick = $("#pick-compare");
+    seedPick.value = state.seed!;
+    $<HTMLSelectElement>("#pick-scenario").value = sc.name;
+    const cmpPick = $<HTMLSelectElement>("#pick-compare");
     clear(cmpPick);
     cmpPick.append(Object.assign(h("option", null, "None"), { value: "" }));
     for (const seed of seeds) if (seed !== state.seed) cmpPick.append(Object.assign(h("option", null, "Seed " + seed), { value: seed }));
@@ -532,14 +721,14 @@
     cmpPick.value = state.compare;
     const cmp = state.compare ? sc.traces[state.compare] : null;
 
-    legend("map-legend", [
+    legend("map-legend", ([
       { label: "True path", color: "var(--s1)" },
       { label: "Estimated path", color: "var(--s2)" },
       { label: "Planned route", color: "var(--axis)" },
-    ].concat(cmp ? [{ label: "Seed " + state.compare + " (dashed)", color: "var(--ink-2)" }] : [],
+    ] as LegendItem[]).concat(cmp ? [{ label: "Seed " + state.compare + " (dashed)", color: "var(--ink-2)" }] : [],
       (sc.no_fly_zones || []).length ? [{ label: "No-fly zone", color: "var(--s3)", rect: true, opacity: 0.4 }] : [],
       (tr.sar_targets || []).length ? [{ label: "Person (×) and track", color: "var(--s2)" }] : []));
-    const place = mapChart($("#map"), sc, tr, cmp);
+    const place = mapChart($<SVGSVGElement>("#map"), sc, tr, cmp);
     scrubber(tr, place);
 
     legend("err-legend", [
@@ -547,13 +736,13 @@
       { label: "Filter 3-sigma bound", color: "var(--s2)", rect: true, opacity: 0.35 },
       { label: "Sensor outage", color: "var(--band)", rect: true },
     ]);
-    timeChart($("#err"), {
+    timeChart($<SVGSVGElement>("#err"), {
       t: tr.t, xMax: tEnd, yMax: Math.max(1, ...tr.err, ...tr.sig3), unit: "m", bands: bandsFor(sc), height: 360,
       area: { hi: tr.sig3, color: "var(--s2)" },
-      series: [{ values: tr.err, color: "var(--s1)" }].concat(cmp ? [{ values: tr.t.map((t) => cmp.err[nearest(cmp.t, t)]), color: "var(--s1)", width: 1.5, opacity: 0.5 }] : []),
-      tip: (i) => [
+      series: ([{ values: tr.err, color: "var(--s1)" }] as Series[]).concat(cmp ? [{ values: tr.t.map((t) => cmp.err[nearest(cmp.t, t)]), color: "var(--s1)", width: 1.5, opacity: 0.5 }] : []),
+      tip: (i) => ([
         { value: fmt(tr.err[i], 2) + " m", label: "position error", color: "var(--s1)" },
-      ].concat(cmp ? [{ value: fmt(cmp.err[nearest(cmp.t, tr.t[i])], 2) + " m", label: "seed " + state.compare }] : [], [
+      ] as TipRow[]).concat(cmp ? [{ value: fmt(cmp.err[nearest(cmp.t, tr.t[i])], 2) + " m", label: "seed " + state.compare }] : [], [
 
         { value: fmt(tr.sig3[i], 2) + " m", label: "3-sigma bound", color: "var(--s2)" },
       ]),
@@ -565,7 +754,7 @@
       { label: "Emergency-land branch", color: BRANCH.EmergencyLand, rect: true },
       { label: "Sensor or link lost", color: "var(--ink-2)", rect: true },
     ]);
-    timelineChart($("#timeline"), sc, tr);
+    timelineChart($<SVGSVGElement>("#timeline"), sc, tr);
 
     const ens = sc.ensemble;
     const median = ens.t.map((_, i) => {
@@ -579,9 +768,9 @@
       { label: "Median error", color: "var(--s1)" },
       { label: "Median 3-sigma bound", color: "var(--s2)" },
     ]);
-    timeChart($("#ens"), {
+    timeChart($<SVGSVGElement>("#ens"), {
       t: ens.t, xMax: ens.t[ens.t.length - 1], yMax: Math.max(1, ...worst, ...ens.sig3_median), unit: "m", bands: bandsFor(sc),
-      series: ens.err.map((e) => ({ values: e, color: "var(--s1)", width: 1, opacity: 0.22, faint: true }))
+      series: ens.err.map((e): Series => ({ values: e, color: "var(--s1)", width: 1, opacity: 0.22, faint: true }))
         .concat([{ values: median, color: "var(--s1)" }, { values: ens.sig3_median, color: "var(--s2)" }]),
       tip: (i) => [
         { value: fmt(median[i], 2) + " m", label: "median error", color: "var(--s1)" },
@@ -598,7 +787,7 @@
       { label: "95% chi-square band", color: "var(--ink-2)", rect: true, opacity: 0.3 },
       { label: "Ideal value, 3", color: "var(--ink-2)" },
     ]);
-    timeChart($("#nees"), {
+    timeChart($<SVGSVGElement>("#nees"), {
       t: ens.t, xMax: ens.t[ens.t.length - 1], yMax: Math.max(hi * 1.5, Math.min(12, Math.max(...ens.anees))),
       bands: bandsFor(sc), area: { hi: ens.t.map(() => hi), lo: ens.t.map(() => lo), color: "var(--ink-2)" },
       refs: [{ y: 3 }],
@@ -614,7 +803,7 @@
       { label: "True bias", color: "var(--s1)" },
       { label: "Filter estimate", color: "var(--s2)" },
     ]);
-    timeChart($("#bias"), {
+    timeChart($<SVGSVGElement>("#bias"), {
       t: tr.t, xMax: tEnd, yMin: -lim, yMax: lim, unit: "m/s", bands: bandsFor(sc),
       series: [{ values: tr.bvo_t, color: "var(--s1)" }, { values: tr.bvo_e, color: "var(--s2)" }],
       tip: (i) => [
@@ -628,7 +817,8 @@
   }
 
   // ---------- state and run selection ----------
-  const state = { scenario: D.scenarios[0].name, seed: null, compare: "" };
+  // The run on show: scenario name, seed (a key of its traces; null for the first) and the seed overlaid, if any.
+  const state: { scenario: string; seed: string | null; compare: string } = { scenario: D.scenarios[0].name, seed: null, compare: "" };
   const fromHash = location.hash.slice(1).split("/");
   if (D.scenarios.some((x) => x.name === fromHash[0])) {
     state.scenario = fromHash[0];
@@ -637,7 +827,7 @@
     state.scenario = "gps_denied_survey";
   }
 
-  function select(name, seed) {
+  function select(name: string, seed?: string) {
     if (name !== state.scenario) state.compare = "";
     state.scenario = name;
     state.seed = seed || null;
@@ -646,12 +836,12 @@
 
   // ---------- playback ----------
   let playTimer = 0;
-  function scrubber(tr, place) {
-    const range = $("#scrub"), play = $("#play"), out = $("#scrub-label");
+  function scrubber(tr: Trace, place: (i: number) => void) {
+    const range = $<HTMLInputElement>("#scrub"), play = $("#play"), out = $("#scrub-label");
     cancelAnimationFrame(playTimer);
     play.textContent = "Play";
-    range.max = tr.t.length - 1;
-    if (+range.value > tr.t.length - 1) range.value = 0;
+    range.max = String(tr.t.length - 1);
+    if (+range.value > tr.t.length - 1) range.value = "0";
     const show = () => {
       const i = +range.value;
       place(i);
@@ -660,11 +850,11 @@
     range.oninput = show;
     play.onclick = () => {
       if (play.textContent === "Pause") { cancelAnimationFrame(playTimer); play.textContent = "Play"; return; }
-      if (+range.value >= tr.t.length - 1) range.value = 0;
+      if (+range.value >= tr.t.length - 1) range.value = "0";
       play.textContent = "Pause";
       let last = 0;
-      const tick = (now) => {
-        if (now - last > 40) { last = now; range.value = +range.value + 1; show(); }
+      const tick = (now: number) => {
+        if (now - last > 40) { last = now; range.value = String(+range.value + 1); show(); }
         if (+range.value < tr.t.length - 1) playTimer = requestAnimationFrame(tick); else play.textContent = "Play";
       };
       playTimer = requestAnimationFrame(tick);
@@ -674,10 +864,10 @@
 
   // ---------- CSV ----------
   function downloadCsv() {
-    const cols = ["seed", "passed", "outcome", "rmse_h", "max_err", "landing_error", "rth_time", "min_battery"];
-    const quote = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
+    const cols: (keyof SeedResult)[] = ["seed", "passed", "outcome", "rmse_h", "max_err", "landing_error", "rth_time", "min_battery"];
+    const quote = (v: unknown) => (v == null ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
     const lines = [["scenario"].concat(cols, ["failed"]).join(",")];
-    for (const sc of D.scenarios) for (const p of sc.per_seed) lines.push([sc.name].concat(cols.map((c) => p[c]), [p.failed.join("; ")]).map(quote).join(","));
+    for (const sc of D.scenarios) for (const p of sc.per_seed) lines.push(([sc.name] as unknown[]).concat(cols.map((c) => p[c]), [p.failed.join("; ")]).map(quote).join(","));
     const a = h("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
     a.download = "kestrel-" + D.meta.commit + "-per-seed.csv";
@@ -688,14 +878,14 @@
   }
 
   // ---------- studies ----------
-  function tableRows(id, rows, numFrom = 2) {
+  function tableRows(id: string, rows: (string | number | Node)[][], numFrom = 2) {
     const body = $(id + " tbody");
     clear(body);
     for (const cells of rows) {
       const tr = h("tr");
       cells.forEach((c, i) => {
         const td = h("td", i >= numFrom || typeof c === "number" ? "num" : null);
-        if (c instanceof Node) td.append(c); else td.textContent = c;
+        if (c instanceof Node) td.append(c); else td.textContent = String(c);
         tr.append(td);
       });
       body.append(tr);
@@ -704,7 +894,7 @@
 
   function swarmStudy() {
     const sw = (D.swarm || []).find((x) => x.name === "swarm_search") || (D.swarm || [])[0];
-    const card = $("#swarm-map").closest("article");
+    const card = $("#swarm-map").closest("article")!;
     if (!sw) { card.hidden = true; return; }
     const ex = sw.example;
     $("#swarm-sub").textContent = sw.description + " Across " + sw.seeds + " seeds every lane was finished in " +
@@ -714,13 +904,13 @@
     legend("swarm-legend", ex.agents.map((a, i) => ({
       label: "Drone " + a.id + (a.failed_at != null && a.failed_at >= 0 ? " (fails at " + fmt(a.failed_at, 0) + " s)" : ""), color: colors[i % colors.length],
     })).concat([{ label: "Survey lane", color: "var(--axis)" }]));
-    const svg = $("#swarm-map"), H = 360, W = frame(svg, H), m = { l: 56, r: 16, t: 14, b: 34 };
+    const svg = $<SVGSVGElement>("#swarm-map"), H = 360, W = frame(svg, H), m = { l: 56, r: 16, t: 14, b: 34 };
     // track samples are [t, north, east]; lanes are [n0, e0, n1, e1]
     const pts = ex.agents.flatMap((a) => a.track.map((p) => [p[1], p[2]])).concat(ex.lanes.flatMap((l) => [[l[0], l[1]], [l[2], l[3]]]));
     const n0 = Math.min(...pts.map((p) => p[0])) - 20, n1 = Math.max(...pts.map((p) => p[0])) + 20;
     const e0 = Math.min(...pts.map((p) => p[1])) - 20, e1 = Math.max(...pts.map((p) => p[1])) + 20;
     const k = Math.min((W - m.l - m.r) / (e1 - e0), (H - m.t - m.b) / (n1 - n0));
-    const X = (e) => m.l + (e - e0) * k, Y = (n) => H - m.b - (n - n0) * k;
+    const X = (e: number) => m.l + (e - e0) * k, Y = (n: number) => H - m.b - (n - n0) * k;
     const nt = nice(n0, n1, 4), et = nice(e0, e1, 5);
     for (const v of et.ticks) if (v >= e0 && v <= e1) label(svg, X(v), H - m.b + 16, tickText(v, et.step), { "text-anchor": "middle" });
     for (const v of nt.ticks) if (v >= n0 && v <= n1) label(svg, m.l - 8, Y(v) + 4, tickText(v, nt.step), { "text-anchor": "end" });
@@ -745,9 +935,9 @@
 
   function filterStudy() {
     const f = D.filters;
-    const card = $("#filters-table").closest("article");
+    const card = $("#filters-table").closest("article")!;
     if (!f) { card.hidden = true; return; }
-    const NAME = { eskf: "Error-state EKF", ieskf: "Iterated ESKF", ukf: "Unscented (UKF)" };
+    const NAME: Record<string, string> = { eskf: "Error-state EKF", ieskf: "Iterated ESKF", ukf: "Unscented (UKF)" };
     $("#filters-sub").textContent = "Same scenarios and seeds (" + f.seeds + " each); only the filter changes. NEES in band is the share of time the seed-averaged NEES sits inside its 95% chi-square band.";
     tableRows("#filters-table", f.rows.map((r) => [r.scenario, NAME[r.filter] || r.filter, pct(r.inside), fmt(r.anees, 2), fmt(r.rmse, 2) + " m", fmt(r.worst, 1) + " m"]));
     const bench = $("#bench-table");
@@ -757,10 +947,10 @@
 
   function sweepStudy() {
     const sw = D.sweep;
-    const card = $("#sweep").closest("article");
+    const card = $("#sweep").closest("article")!;
     if (!sw) { card.hidden = true; return; }
     $("#sweep-sub").textContent = "gps_denied_survey with the outage and VO bias changed; each cell is the worst of " + sw.seeds + " seeds. Stronger colour means more drift.";
-    const svg = $("#sweep"), H = 300, W = frame(svg, H), m = { l: 70, r: 16, t: 10, b: 44 };
+    const svg = $<SVGSVGElement>("#sweep"), H = 300, W = frame(svg, H), m = { l: 70, r: 16, t: 10, b: 44 };
     const cw = (W - m.l - m.r) / sw.biases.length, ch = (H - m.t - m.b) / sw.lengths.length;
     const all = sw.worst.flat(), lo = Math.min(...all), hi = Math.max(...all);
     sw.lengths.forEach((len, r) => {
@@ -780,7 +970,7 @@
 
   function swarmsStudy() {
     const list = D.swarm || [];
-    const card = $("#swarms-table").closest("article");
+    const card = $("#swarms-table").closest("article")!;
     if (!list.length) { card.hidden = true; return; }
     $("#swarms-sub").textContent = "Each scenario flown on " + list[0].seeds + " seeds. Pairs such as swarm_contested and swarm_contested_solo differ in one switch (here cooperative localization), so the difference is that feature's effect.";
     const dash = "–";
@@ -792,23 +982,23 @@
 
   function contingencyStudy() {
     const c = D.contingency;
-    const card = $("#contingency-table").closest("article");
+    const card = $("#contingency-table").closest("article")!;
     if (!c) { card.hidden = true; return; }
     $("#contingency-sub").textContent = c.episodes + " held-out flights, each battery-limited and often without GPS or visual odometry. A linear policy over six mission features was trained with the cross-entropy method; the shielded version keeps the battery rule as a hard floor, which is the one that can be trusted.";
     const NAME = { rules: "Hand-written behavior-tree rules", learned: "Learned policy", shielded: "Learned policy inside a battery floor" };
-    tableRows("#contingency-table", ["rules", "learned", "shielded"].filter((k) => c[k]).map((k) => [
-      NAME[k], fmt(c[k].score, 3), pct(c[k].survey_flown), pct(c[k].came_down_away), pct(c[k].landed_off_home),
+    tableRows("#contingency-table", (["rules", "learned", "shielded"] as const).filter((k) => c[k]).map((k) => [
+      NAME[k], fmt(c[k]!.score, 3), pct(c[k]!.survey_flown), pct(c[k]!.came_down_away), pct(c[k]!.landed_off_home),
     ]), 1);
   }
 
   function realDataStudy() {
     const rd = D.real_data;
-    const card = $("#real-table").closest("article");
+    const card = $("#real-table").closest("article")!;
     if (!rd) { card.hidden = true; return; }
     const r0 = rd.rows[0];
     $("#real-sub").textContent = "Real ADIS16448 IMU data from " + [...new Set(rd.rows.map((r) => r.sequence))].join(" and ") + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
       r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate. Rows marked stereo VO replace the synthetic velocity with visual odometry computed from the sequence's own stereo cameras.";
-    const MODE = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
+    const MODE: Record<string, string> = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
     tableRows("#real-table", rd.rows.map((r) => [
       r.sequence + (r.imu_noise_scale === 1 ? " · datasheet noise" : " · noise ×" + r.imu_noise_scale) + (r.velocity === "stereo VO" ? " · stereo VO" : ""), MODE[r.mode] || r.mode,
       fmt(r.duration, 0) + " s", fmt(r.rmse_h, 3) + " m", fmt(r.max_h, 2) + " m", statusChip(r.anees > 1.5 && r.anees < 4.5, pct(r.nees_inside) + " · ANEES " + fmt(r.anees, 2), r.anees >= 4.5 ? "overconfident" : "underconfident"),
@@ -825,15 +1015,15 @@
     else history.replaceState(null, "", "#" + run);
   }
 
-  const scenarioPick = $("#pick-scenario");
+  const scenarioPick = $<HTMLSelectElement>("#pick-scenario");
   for (const sc of D.scenarios) {
     const opt = h("option", null, sc.name);
     opt.value = sc.name;
     scenarioPick.append(opt);
   }
   scenarioPick.addEventListener("change", () => select(scenarioPick.value));
-  $("#pick-seed").addEventListener("change", (e) => select(state.scenario, e.target.value));
-  $("#pick-compare").addEventListener("change", (e) => { state.compare = e.target.value; renderExplorer(); });
+  $("#pick-seed").addEventListener("change", (e) => select(state.scenario, (e.target as HTMLSelectElement).value));
+  $("#pick-compare").addEventListener("change", (e) => { state.compare = (e.target as HTMLSelectElement).value; renderExplorer(); });
   $("#failing-only").addEventListener("change", scenarioTable);
   $("#download-csv").addEventListener("click", downloadCsv);
 
@@ -841,10 +1031,10 @@
     cancelAnimationFrame(playTimer);
     $("#play").textContent = "Play";
   }
-  function showView(id) {
+  function showView(id: string | null) {
     pauseReview();
     for (const button of document.querySelectorAll("nav button[aria-controls]")) {
-      const panel = document.getElementById(button.getAttribute("aria-controls"));
+      const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
       panel.hidden = panel.id !== id;
       button.setAttribute("aria-pressed", String(!panel.hidden));
     }
@@ -856,7 +1046,7 @@
     button.addEventListener("click", () => showView(button.getAttribute("aria-controls")));
   }
   frameElement?.addEventListener("pause-review", pauseReview);
-  frameElement?.addEventListener("open-run", ({ detail }) => {
+  frameElement?.addEventListener("open-run", (({ detail }: CustomEvent<string>) => {
     const [name, seed] = detail.split("/");
     if (D.scenarios.some((x) => x.name === name) && (name !== state.scenario || seed !== state.seed)) {
       showView("explorer");
@@ -865,7 +1055,7 @@
     } else {
       syncRun();
     }
-  });
+  }) as EventListener);
 
   let resizeTimer = 0;
   addEventListener("resize", () => {

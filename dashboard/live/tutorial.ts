@@ -1,7 +1,26 @@
 // Keep the pointer on the live Plan control, or on the edge of its scroll area
 // until the user brings that control into view.
-export function guidePosition(target, rail, card, width, height) {
-  const limit = (v, max) => Math.max(12, Math.min(v, max - 12));
+/** The screen boxes guidePosition reads: DOMRects, or plain objects in the tests. */
+export type Box<K extends keyof DOMRect> = Pick<DOMRect, K>;
+
+/** Where the tutorial card and its arrow go; edge says whether the target is scrolled below (1) or above (-1) the rail. */
+export interface GuidePlacement {
+  left: number;
+  top: number;
+  x: number;
+  y: number;
+  angle: number;
+  edge: number;
+}
+
+export function guidePosition(
+  target: Box<"left" | "top" | "bottom" | "width" | "height">,
+  rail: Box<"top" | "bottom">,
+  card: Box<"width" | "height">,
+  width: number,
+  height: number
+): GuidePlacement {
+  const limit = (v: number, max: number) => Math.max(12, Math.min(v, max - 12));
   const top = Math.max(0, Math.min(height, rail.top));
   const bottom = Math.max(0, Math.min(height, rail.bottom));
   const edge = target.bottom > bottom ? 1 : target.top < top ? -1 : 0;
@@ -29,12 +48,16 @@ export function guidePosition(target, rail, card, width, height) {
   };
 }
 
+/** The plan tutorial's controls, as station.ts drives them. */
+export type Tutorial = ReturnType<typeof planTutorial>;
+
 export function planTutorial() {
-  const byId = (id) => document.getElementById(id);
-  const guide = byId("tutorialGuide"), rail = byId("rail"), sheet = byId("sheet");
-  const card = guide.querySelector(".tutorial-card"), arrow = guide.querySelector("svg");
-  let step = 0, target, frame;
-  function describe(title, hint) {
+  const byId = (id: string) => document.getElementById(id)!;
+  const guide = byId("tutorialGuide"), rail = byId("rail"), sheet = byId("sheet") as HTMLDialogElement;
+  const card = guide.querySelector<HTMLElement>(".tutorial-card")!, arrow = guide.querySelector("svg")!;
+  // The aircraft picker, then the preflight and launch buttons: all buttons.
+  let step = 0, target: HTMLButtonElement | null | undefined, frame: number | null | undefined;
+  function describe(title: string, hint: string) {
     if (byId("tutorialTitle").textContent === title && byId("tutorialHint").textContent === hint) return;
     byId("tutorialStep").textContent = "Tutorial  /  " + step + " of 3";
     byId("tutorialTitle").textContent = title;
@@ -43,7 +66,7 @@ export function planTutorial() {
   function position() {
     frame = null;
     if (!step || step === 3) return;
-    const rect = target.getBoundingClientRect(), bounds = rail.getBoundingClientRect();
+    const rect = target!.getBoundingClientRect(), bounds = rail.getBoundingClientRect();
     const { left, top, x, y, angle, edge } = guidePosition(rect, bounds, card.getBoundingClientRect(), innerWidth, innerHeight);
     if (step === 2) {
       describe(edge > 0 ? "Scroll down in Plan" : edge < 0 ? "Scroll up in Plan" : "Review your plan",
@@ -60,28 +83,28 @@ export function planTutorial() {
     target?.classList.remove("tutorial-target");
     target?.removeAttribute("aria-describedby");
   }
-  function pointTo(control) {
+  function pointTo(control: HTMLButtonElement) {
     clearTarget();
     target = control;
     target.classList.add("tutorial-target");
     target.setAttribute("aria-describedby", "tutorialText");
   }
   function planTarget() {
-    return step === 1 ? byId("aircraft") : rail.querySelector('[data-act="preflight"]');
+    return (step === 1 ? byId("aircraft") : rail.querySelector('[data-act="preflight"]')) as HTMLButtonElement;
   }
-  function planStep(number) {
+  function planStep(number: number) {
     step = number;
     document.body.append(guide);
     guide.hidden = false;
     pointTo(planTarget());
     if (number === 1) {
-      const example = target.value === "xbat" ? "Shield AI V-BAT" : "Shield AI X-BAT";
+      const example = target!.value === "xbat" ? "Shield AI V-BAT" : "Shield AI X-BAT";
       describe("Choose a different aircraft", "Try " + example + " or pick another model from the list.");
-      target.scrollIntoView({ block: "center" });
+      target!.scrollIntoView({ block: "center" });
     } else {
       describe("Scroll down in Plan", "Select Review preflight to check the flight details.");
     }
-    target.focus({ preventScroll: true });
+    target!.focus({ preventScroll: true });
     refresh();
   }
   function end() {
@@ -115,7 +138,7 @@ export function planTutorial() {
     },
     refresh() {
       // Editing a plan can replace the entire form, including the highlighted field.
-      if (step && step !== 3 && !target.isConnected) pointTo(planTarget());
+      if (step && step !== 3 && !target!.isConnected) pointTo(planTarget());
       refresh();
     },
     aircraftChosen() {
@@ -124,14 +147,14 @@ export function planTutorial() {
     preflight() {
       if (!step) return;
       step = 3;
-      pointTo(sheet.querySelector('[data-act="launch"]'));
+      pointTo(sheet.querySelector<HTMLButtonElement>('[data-act="launch"]')!);
       // Keep the hint with the launch row inside the native dialog. The entire
       // checklist stays readable when the user scrolls back through it.
       card.removeAttribute("style");
       arrow.removeAttribute("style");
-      target.parentElement.before(guide);
+      target!.parentElement!.before(guide);
       describe("Start the flight", "Select Launch simulation to begin.");
-      target.focus({ preventScroll: true });
+      target!.focus({ preventScroll: true });
       sheet.scrollTop = sheet.scrollHeight;
     },
     end,

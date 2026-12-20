@@ -1,6 +1,69 @@
+import type { AgentReport } from "./recorder.ts";
 // Small renderer for Kestrel's own Blender assets. Static geometry is batched once.
 // The only moving nodes are rotors with a translated pivot and a known shaft axis.
-export const models = {
+
+/** The physics class an aircraft flies in the engine (its `airframe` config key). */
+export type Airframe = "multirotor" | "vtol" | "tailsitter";
+/** [avg cost, max speed, max height, max range], as display strings. */
+export type Specs = [cost: string, speed: string, height: string, range: string];
+export type HangarGroup = "single" | "reusable" | "";
+export type HangarSort = keyof typeof hangarSorts;
+/** First flight or reveal of an aircraft, from aircraft.json. */
+export interface AircraftDebut {
+  year: number;
+  estimated?: boolean;
+  basis: string;
+  source?: string;
+}
+/** An aircraft preset in aircraft.json `models`: what the hangar shows and the config lines it flies. */
+export interface AircraftPreset {
+  id: string;
+  debut?: AircraftDebut;
+  name: string;
+  maker: string;
+  summary: string;
+  published?: Record<string, number | number[] | string[]>;
+  assumed?: string;
+  /** Survey cruise speed, m/s. */
+  cruise_ms: number;
+  /** Scenario config lines ("key = value") this preset adds. */
+  lines: string[];
+}
+export type Vec3 = [number, number, number];
+/** Maps a model-space axis to view space. */
+export type Basis = (x: number, y: number, z: number) => Vec3;
+/** One draw batch of a decoded .glb: the static body, or one rotor about its pivot. */
+export interface MeshPart {
+  name: string;
+  pivot: number[];
+  /** Interleaved position, normal, colour and roughness: 10 floats per vertex. */
+  vertices: Float32Array<ArrayBuffer>;
+  indices: Uint16Array<ArrayBuffer>;
+}
+export interface PreviewFit {
+  offset: Vec3;
+  scale: number;
+}
+/** The agent fields the 3D drawing reads. */
+export type PosedAgent = Pick<AgentReport, "attitude" | "model" | "p" | "outcome" | "wing">;
+
+// recorder.ts brings this module into the batch worker's build, which has no DOM types, so the
+// canvas surfaces drawn on here are described by what they need. Only the pages draw.
+interface Canvas extends EventTarget {
+  width: number;
+  height: number;
+  getContext(id: "2d"): Context2D | null;
+  getContext(id: "webgl", options?: WebGLContextAttributes): WebGLRenderingContext | null;
+}
+type Context2D = Pick<
+  OffscreenCanvasRenderingContext2D,
+  "clearRect" | "save" | "restore" | "shadowColor" | "shadowOffsetY" | "shadowBlur" | "drawImage"
+> & { canvas: { width: number; height: number } };
+/** A canvas that can also be drawn onto another (an HTMLCanvasElement in the pages). */
+type SourceCanvas = Canvas & CanvasImageSource;
+declare const document: { createElement(tag: "canvas"): SourceCanvas };
+
+export const models: Record<string, string> = {
   vbat: "V-BAT",
   xbat: "X-BAT",
   ghostx: "Ghost-X",
@@ -47,14 +110,14 @@ export const models = {
 // One-way attack and loitering drones start in the hangar's Single-use group, the rest in
 // Reusable. Groups are a local gallery preference and do not change how an aircraft flies.
 const singleUse = new Set(["lucas", "shahed238", "shahed136", "lancet", "switchblade600", "hx2", "warmate", "hornet", "harop", "fp1", "liutyi", "gerbera", "molniya", "ram2x", "fpv"]);
-export function hangarGroup(id, choices = {}) {
+export function hangarGroup(id: string, choices: Record<string, string> = {}): HangarGroup {
   const group = choices[id];
   if (group === "single" || group === "reusable" || group === "") return group;
   return singleUse.has(id) ? "single" : Object.hasOwn(models, id) ? "reusable" : "";
 }
 // Avg cost, max speed, max height (ceiling) and max range from public reports.
 // "~" marks an estimate where sources disagree or publish no figure.
-export const specs = {
+export const specs: Record<string, Specs> = {
   vbat: ["~$1 million", "~150 km/h", "6,100 m", "130 km"],
   xbat: ["~$27 million", "~1,000 km/h", "15,200 m", "3,700 km"],
   ghostx: ["~$150,000", "~100 km/h", "~3,000 m", "25 km"],
@@ -103,12 +166,12 @@ export const electric = new Set([
   "ghostx", "bolt", "mavic3", "evomax", "vampire", "leleka", "shark",
   "lancet", "switchblade600", "hx2", "warmate", "hornet", "molniya", "ram2x", "fpv",
 ]);
-export const countries = {
+export const countries: Record<string, string> = {
   us: "United States", fr: "France", ir: "Iran", tr: "Türkiye", cn: "China", ru: "Russia",
   de: "Germany", pl: "Poland", il: "Israel", ua: "Ukraine", au: "Australia",
 };
 // The flag represents the lead developer's country, independent of the livery.
-export const origins = {
+export const origins: Record<string, string> = {
   vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
   mq9: "us", mq1b: "us", mq8b: "us", rq4b: "us", rq7b: "us", mq8c: "us",
   lucas: "us", x47b: "us", neuron: "fr", shahed238: "ir", shahed136: "ir",
@@ -129,10 +192,14 @@ export const hangarSorts = {
 };
 const specIndex = { cost: 0, speed: 1, height: 2, range: 3 };
 const alphabet = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-export const hangarAscending = (by) => by === "name" || by === "country";
+export const hangarAscending = (by: HangarSort) => by === "name" || by === "country";
 
 // Sort a copy for both hangar controls. Keep the plan's catalogue order intact.
-export function hangarOrder(entries, by = "name", ascending = hangarAscending(by)) {
+export function hangarOrder(
+  entries: { id: string; debut?: Pick<AircraftDebut, "year" | "estimated"> }[],
+  by: HangarSort = "name",
+  ascending = hangarAscending(by)
+) {
   const rows = entries.map(({ id, debut }) => {
     if (by === "name") return { id, value: models[id], label: "" };
     if (by === "country") return { id, value: countries[origins[id]], label: "" };
@@ -146,12 +213,13 @@ export function hangarOrder(entries, by = "name", ascending = hangarAscending(by
   });
   return rows.sort((a, b) => {
     if ((a.value == null) !== (b.value == null)) return a.value == null ? 1 : -1;
-    const delta = typeof a.value === "string" ? alphabet.compare(a.value, b.value) : a.value - b.value;
+    const delta =
+      typeof a.value === "string" ? alphabet.compare(a.value, b.value as string) : (a.value as number) - (b.value as number);
     return (ascending ? delta : -delta) || alphabet.compare(models[a.id], models[b.id]);
   });
 }
 
-export const proxy = {
+export const proxy: Record<string, Airframe> = {
   vbat: "tailsitter",
   xbat: "tailsitter",
   bolt: "multirotor",
@@ -172,7 +240,7 @@ export const proxy = {
   fpv: "multirotor",
 };
 // Largest horizontal extent of each model, which sizes its map symbol.
-const spans = {
+const spans: Record<string, number> = {
   vbat: 3.25,
   xbat: 3.67,
   bolt: 1.64,
@@ -224,16 +292,37 @@ void main(){
   vec3 c=paint.rgb*light+vec3(.23*gloss+.06*rim);
   gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);
 }`;
-export function decode(buffer) {
+/** The parts of a glTF 2 document that decode() reads. */
+interface Gltf {
+  accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }[];
+  bufferViews: { byteOffset?: number; byteStride?: number }[];
+  nodes: {
+    name: string;
+    mesh: number;
+    translation?: number[];
+    rotation?: number[];
+    scale?: number[];
+    matrix?: number[];
+    children?: number[];
+  }[];
+  meshes: { primitives: { attributes: { POSITION: number; NORMAL: number }; indices: number; material: number }[] }[];
+  materials: { pbrMetallicRoughness: { baseColorFactor?: number[]; roughnessFactor?: number } }[];
+}
+type MeshArray = Uint16Array | Uint32Array | Float32Array;
+export function decode(buffer: ArrayBuffer): MeshPart[] {
   const h = new DataView(buffer);
   if (h.getUint32(0, true) !== 0x46546c67 || h.getUint32(4, true) !== 2)
     throw Error("Expected a glTF 2 binary.");
   const length = h.getUint32(12, true),
-    data = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, length)));
-  function read(i) {
+    data = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, length))) as Gltf;
+  function read(i: number) {
     const a = data.accessors[i],
       v = data.bufferViews[a.bufferView];
-    const Type = { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType];
+    const Type = (
+      { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array } as Partial<
+        Record<number, new (buffer: ArrayBuffer, byteOffset: number, length: number) => MeshArray>
+      >
+    )[a.componentType];
     if (!Type || v.byteStride) throw Error("Unsupported mesh data layout.");
     return new Type(
       buffer,
@@ -241,7 +330,7 @@ export function decode(buffer) {
       a.count * (a.type === "SCALAR" ? 1 : 3)
     );
   }
-  const groups = new Map();
+  const groups = new Map<string, { name: string; pivot: number[]; vertices: number[]; indices: number[] }>();
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
       name = rotor ? node.name : "Body";
@@ -249,7 +338,7 @@ export function decode(buffer) {
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
       groups.set(name, { name, pivot: node.translation || [0, 0, 0], vertices: [], indices: [] });
-    const batch = groups.get(name);
+    const batch = groups.get(name)!;
     for (const prim of data.meshes[node.mesh].primitives) {
       const pos = read(prim.attributes.POSITION),
         normal = read(prim.attributes.NORMAL);
@@ -278,23 +367,24 @@ export function decode(buffer) {
   });
 }
 
-function renderer(canvas) {
-  const gl = canvas.getContext("webgl", { alpha: true, antialias: true });
+function renderer(canvas: SourceCanvas) {
+  // Checked just below; `!` keeps that for the hoisted helpers, which lose the narrowing.
+  const gl = canvas.getContext("webgl", { alpha: true, antialias: true })!;
   if (!gl) throw Error("Aircraft previews need WebGL.");
   const program = gl.createProgram();
   for (const [kind, source] of [
     [gl.VERTEX_SHADER, vertex],
     [gl.FRAGMENT_SHADER, fragment],
-  ]) {
-    const shader = gl.createShader(kind);
+  ] as const) {
+    const shader = gl.createShader(kind)!; // null only when the context is lost
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader)!);
     gl.attachShader(program, shader);
     gl.deleteShader(shader);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program)!);
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   const uniforms = Object.fromEntries(
@@ -304,14 +394,21 @@ function renderer(canvas) {
     ])
   );
   const attributes = ["position", "normal", "finish"].map((s) => gl.getAttribLocation(program, s));
-  const load = (target, data) => {
+  const load = (target: GLenum, data: BufferSource) => {
     const storage = gl.createBuffer();
     gl.bindBuffer(target, storage);
     gl.bufferData(target, data, gl.STATIC_DRAW);
     return storage;
   };
-  const batches = new Map();
-  function upload(name, buffer) {
+  const batches = new Map<
+    string,
+    {
+      points: Float32Array;
+      meshes: (Omit<MeshPart, "vertices" | "indices"> & { vertex: WebGLBuffer; index: WebGLBuffer; count: number })[];
+      frame?: PreviewFit & { yaw: number; pitch: number; aspect: number };
+    }
+  >();
+  function upload(name: string, buffer: ArrayBuffer) {
     const parts = decode(buffer);
     batches.set(name, {
       points: previewPoints(parts),
@@ -323,7 +420,7 @@ function renderer(canvas) {
       })),
     });
   }
-  function frame(id, basis, yaw, pitch, aspect) {
+  function frame(id: string, basis: Basis, yaw: number, pitch: number, aspect: number) {
     const batch = batches.get(id);
     if (!batch) return null;
     const last = batch.frame;
@@ -332,7 +429,18 @@ function renderer(canvas) {
     }
     return batch.frame;
   }
-  function draw(ctx, name, transform, offset, zoom, t, wing, w, h, perspective) {
+  function draw(
+    ctx: Context2D,
+    name: string,
+    transform: Basis,
+    offset: number[],
+    zoom: number,
+    t: number,
+    wing: number | boolean,
+    w: number,
+    h: number,
+    perspective: boolean
+  ) {
     if (!batches.has(name) || gl.isContextLost()) return false;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
@@ -348,7 +456,7 @@ function renderer(canvas) {
     gl.uniform3fv(uniforms.offset, offset);
     gl.uniform1f(uniforms.perspective, perspective ? 1 : 0);
     gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
-    for (const part of batches.get(name).meshes) {
+    for (const part of batches.get(name)!.meshes) {
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vertex);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.index);
       attributes.forEach((loc, i) => {
@@ -365,12 +473,13 @@ function renderer(canvas) {
     ctx.drawImage(canvas, 0, 0);
     return true;
   }
-  return { upload, draw, frame, hasRotors: (id) => batches.get(id)?.meshes.length > 1 };
+  // An unloaded model has no rotors: undefined > 1 is false.
+  return { upload, draw, frame, hasRotors: (id: string) => batches.get(id)?.meshes.length! > 1 };
 }
-let gpu, previewCanvas;
-const requests = new Map();
-export const modelLoading = (id) => requests.get(id) === "loading";
-export async function loadModels(onchange, ids = Object.keys(models)) {
+let gpu: ReturnType<typeof renderer> | null | undefined, previewCanvas: SourceCanvas | undefined;
+const requests = new Map<string, "loading" | "ready">();
+export const modelLoading = (id: string) => requests.get(id) === "loading";
+export async function loadModels(onchange: (id: string) => void, ids = Object.keys(models)): Promise<void> {
   if (!previewCanvas) {
     const canvas = document.createElement("canvas");
     gpu = renderer(canvas);
@@ -409,14 +518,14 @@ export async function loadModels(onchange, ids = Object.keys(models)) {
 }
 // Bound each spinning part by its full sweep. The camera stays still as the
 // blades turn, even when a long blade would otherwise extend beyond the frame.
-export function previewPoints(parts) {
-  const points = [];
+export function previewPoints(parts: { name: string; pivot: number[]; vertices: ArrayLike<number> }[]) {
+  const points: number[] = [];
   for (const { name, pivot, vertices } of parts) {
     if (name === "Body") {
       for (let i = 0; i < vertices.length; i += 10) points.push(vertices[i], vertices[i + 1], vertices[i + 2]);
       continue;
     }
-    const axis = { X: 0, Y: 2, Z: 1 }[name.split("_")[1]]; // Blender Z-up to glTF Y-up
+    const axis = ({ X: 0, Y: 2, Z: 1 } as Record<string, number>)[name.split("_")[1]]; // Blender Z-up to glTF Y-up
     const u = (axis + 1) % 3,
       v = (axis + 2) % 3;
     let radius = 0,
@@ -440,7 +549,7 @@ export function previewPoints(parts) {
   }
   return new Float32Array(points);
 }
-export function previewFrame(vertices, basis, aspect) {
+export function previewFrame(vertices: ArrayLike<number>, basis: Basis, aspect: number): PreviewFit {
   const axes = [basis(1, 0, 0), basis(0, 1, 0), basis(0, 0, 1)];
   let left = Infinity,
     right = -Infinity,
@@ -463,28 +572,29 @@ export function previewFrame(vertices, basis, aspect) {
   };
 }
 
-export function hasRotors(id) {
+export function hasRotors(id: string) {
   return gpu?.hasRotors(id) ?? false;
 }
 
-export const studioAngles = [2.51, 0.55];
+export const studioAngles: [yaw: number, pitch: number] = [2.51, 0.55];
 
-export function previewBasis(yaw, pitch) {
+export function previewBasis(yaw: number, pitch: number): Basis {
   const sn = Math.sin(yaw),
     cs = Math.cos(yaw),
     sp = Math.sin(pitch),
     cp = Math.cos(pitch);
   return (x, y, z) => [cs * z - sn * x, (x * cs + z * sn) * sp + y * cp, (x * cs + z * sn) * cp - y * sp];
 }
-export function previewModel(canvas, id, yaw = studioAngles[0], pitch = studioAngles[1], t = 0) {
+export function previewModel(canvas: Canvas, id: string, yaw = studioAngles[0], pitch = studioAngles[1], t = 0) {
   const basis = previewBasis(yaw, pitch);
-  const ctx = canvas.getContext("2d"),
+  const ctx = canvas.getContext("2d")!,
     { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
   const fit = gpu?.frame(id, basis, yaw, pitch, w / h);
-  return !!fit && gpu.draw(ctx, id, basis, fit.offset, fit.scale, t, false, w, h, false);
+  return !!fit && gpu!.draw(ctx, id, basis, fit.offset, fit.scale, t, false, w, h, false);
 }
-export function pose([q, r, s, f], x, up, y) {
+/** Rotate body axes (forward, up, right) by the attitude quaternion [w, x, y, z] into north, east, down. */
+export function pose([q, r, s, f]: number[], x: number, up: number, y: number): Vec3 {
   const z = -up;
   return [
     (1 - 2 * (s * s + f * f)) * x + 2 * (r * s - q * f) * y + 2 * (r * f + q * s) * z,
@@ -492,12 +602,21 @@ export function pose([q, r, s, f], x, up, y) {
     -2 * (r * f - q * s) * x - 2 * (s * f + q * r) * y - (1 - 2 * (r * r + s * s)) * z,
   ];
 }
-export function flightModel(ctx, a, t, eye, sn, cs, sp, cp) {
-  const view = ([n, e, u]) => {
+export function flightModel(
+  ctx: Context2D,
+  a: PosedAgent,
+  t: number,
+  eye: number[],
+  sn: number,
+  cs: number,
+  sp: number,
+  cp: number
+) {
+  const view = ([n, e, u]: number[]): Vec3 => {
     const forward = n * cs + e * sn;
     return [e * cs - n * sn, forward * sp + u * cp, forward * cp - u * sp];
   };
-  const basis = (...axis) => view(pose(a.attitude, ...axis));
+  const basis = (...axis: Vec3) => view(pose(a.attitude, ...axis));
   return gpu?.draw(
     ctx,
     a.model,
@@ -512,18 +631,26 @@ export function flightModel(ctx, a, t, eye, sn, cs, sp, cp) {
   );
 }
 
-let symbol;
-export function mapModel(ctx, a, x, y, t, scene, selected) {
+let symbol: SourceCanvas | undefined;
+export function mapModel(
+  ctx: Context2D,
+  a: PosedAgent,
+  x: number,
+  y: number,
+  t: number,
+  scene: { sb: number; cb: number; sp: number; cp: number },
+  selected: boolean
+) {
   if (!gpu) return false;
   if (!symbol) symbol = document.createElement("canvas");
   const size = selected ? 60 : 43;
   symbol.width = symbol.height = 104;
-  const basis = (...axis) => {
+  const basis = (...axis: Vec3): Vec3 => {
     const [n, e, z] = pose(a.attitude, ...axis);
     const front = e * scene.sb + n * scene.cb;
     return [e * scene.cb - n * scene.sb, front * scene.cp + z * scene.sp, front * scene.sp - z * scene.cp];
   };
-  const c = symbol.getContext("2d");
+  const c = symbol.getContext("2d")!;
   if (
     !gpu.draw(
       c,

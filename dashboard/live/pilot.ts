@@ -14,15 +14,17 @@ import {
   courseLength,
   pad,
 } from "./pilot-model.ts";
+import type { DroneName, FlightMode, MapLabel, MapView, PilotWasm, Site, Sticks } from "./pilot-model.ts";
 import { FlightScene } from "./pilot-scene.ts";
 import { drawHud, drawMap } from "./pilot-hud.ts";
 import { distance, clock } from "./geography.ts";
 
-const $ = (id) => document.getElementById(id);
+// pilot.html has every id looked up here.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const screen = $("screen"),
-  view = $("landscape");
+  view = $<HTMLCanvasElement>("landscape");
 const keys = new Set(),
-  sticks = { turn: 0, lift: 0, forward: 0, right: 0 };
+  sticks: Sticks = { turn: 0, lift: 0, forward: 0, right: 0 };
 const movement = [
   "KeyW",
   "KeyS",
@@ -38,33 +40,40 @@ const movement = [
   "ShiftLeft",
   "ShiftRight",
 ];
-let f,
-  scene,
+let f: Flight<Plains>,
+  scene: FlightScene | undefined,
   running = false,
-  last,
+  last: number,
   accumulator = 0,
-  frame,
-  pin,
-  mapLabels,
-  audio,
-  mapView;
+  frame: number,
+  pin: Site,
+  mapLabels: MapLabel[] | undefined,
+  audio: ReturnType<typeof sound> | undefined,
+  mapView: MapView;
 // Gimbal pan (radians, from the nose) and zoom, set with the mouse.
 const look = { pan: 0, zoom: 1 };
-const modal = () => $("controls").open || $("mapPanel").open || $("brief").open;
-const visible = () => !document.hidden && !window.frameElement?.hidden;
+const modal = () =>
+  $<HTMLDialogElement>("controls").open || $<HTMLDialogElement>("mapPanel").open || $<HTMLDialogElement>("brief").open;
+const visible = () => !document.hidden && !(window.frameElement as HTMLElement | null)?.hidden;
 
+// Chrome's Permissions Policy API, missing from the DOM typings.
+type PolicyDocument = Document & { featurePolicy?: { allowsFeature(feature: string): boolean } };
 function gamepad() {
-  if (document.featurePolicy && !document.featurePolicy.allowsFeature("gamepad")) return;
+  if (
+    (document as PolicyDocument).featurePolicy &&
+    !(document as PolicyDocument).featurePolicy!.allowsFeature("gamepad")
+  )
+    return;
   return Array.from(navigator.getGamepads?.() ?? []).find((pad) => pad?.mapping === "standard");
 }
 function sample() {
   const pad = gamepad();
-  const axis = (i) => {
+  const axis = (i: number) => {
     const raw = pad?.axes[i] || 0;
     return Math.sign(raw) * Math.max(0, (Math.abs(raw) - 0.1) / 0.9) ** 1.45;
   };
-  const pressed = (...codes) => Number(codes.some((code) => keys.has(code)));
-  const stick = (channel, digital, analog) => clamp(digital + analog + sticks[channel], -1, 1);
+  const pressed = (...codes: string[]) => Number(codes.some((code) => keys.has(code)));
+  const stick = (channel: keyof Sticks, digital: number, analog: number) => clamp(digital + analog + sticks[channel], -1, 1);
   return {
     forward: stick("forward", pressed("KeyW") - pressed("KeyS"), -axis(3)),
     right: stick("right", pressed("KeyD") - pressed("KeyA"), axis(2)),
@@ -80,7 +89,7 @@ function draw(force = false, input = sticks) {
   if (!scene || !visible() || !view.width) return;
   // A damped camera for the speed-controlled modes. In FPV, pitch and roll are body angles.
   const gust = running ? f.wind * 0.00037 : 0;
-  const camera = cameraPose(f, Number($("tilt").value) * DEG, look.pan);
+  const camera = cameraPose(f, Number($<HTMLInputElement>("tilt").value) * DEG, look.pan);
   camera.roll += gust * Math.sin(f.time * 7);
   camera.pitch += gust * Math.sin(f.time * 4.7);
   camera.zoom = look.zoom;
@@ -92,10 +101,10 @@ function resize() {
   const w = view.clientWidth,
     h = view.clientHeight;
   // The SHARK map occupies a full column. Keep the same metres per pixel on both axes.
-  const inset = $("inset");
+  const inset = $<HTMLCanvasElement>("inset");
   inset.height = f.drone === drones.shark && inset.clientWidth
     ? Math.round(inset.width * inset.clientHeight / inset.clientWidth) : 296;
-  for (const canvas of [view, $("osd")]) {
+  for (const canvas of [view, $<HTMLCanvasElement>("osd")]) {
     const scale =
       canvas === view
         ? Math.min(devicePixelRatio, 1.5, Math.sqrt(2800000 / (w * h)))
@@ -166,7 +175,7 @@ function motor() {
   whine.frequency.setTargetAtTime(d.turbine ? 3400 : d.tone * 6.5 * lift, now, 0.05);
   whineGain.gain.setTargetAtTime(d.turbine ? 0.03 : 0.018 * thrust, now, 0.1);
 }
-function tick(now) {
+function tick(now: number) {
   if (!running) return;
   if (!visible()) return pause();
   const elapsed = Math.max(0, (now - last) / 1000);
@@ -207,7 +216,7 @@ function tick(now) {
     $("summary").textContent =
       clock(f.time) + "  ·  " + distance(f.trip) + " flown  ·  " + f.v.toFixed(1) + " m/s";
     $("continue").hidden = f.outcome !== "Landed" || complete;
-    $("run").disabled = true;
+    $<HTMLButtonElement>("run").disabled = true;
     $("again").focus();
     draw(true);
     return;
@@ -242,7 +251,7 @@ function fly() {
 }
 function pause() {
   keys.clear();
-  for (const key in sticks) sticks[key] = 0;
+  for (const key in sticks) sticks[key as keyof Sticks] = 0;
   if (!running) return;
   running = false;
   cancelAnimationFrame(frame);
@@ -250,11 +259,11 @@ function pause() {
   motor();
   draw(true);
 }
-function reset(start, height) {
+function reset(start?: Site, height?: number) {
   pause();
   accumulator = 0;
   f.reset(start, height);
-  $("run").disabled = false;
+  $<HTMLButtonElement>("run").disabled = false;
   $("result").hidden = true;
   $("again").textContent = f.mission ? "Restart mission" : "Restart flight";
   $("display").hidden = false;
@@ -262,15 +271,15 @@ function reset(start, height) {
   status();
   draw(true);
 }
-function changeTilt(value) {
-  $("tilt").value = value;
-  $("tiltValue").textContent = Math.round($("tilt").value) + "°";
+function changeTilt(value: number | string) {
+  $<HTMLInputElement>("tilt").value = String(value);
+  $("tiltValue").textContent = Math.round(+$<HTMLInputElement>("tilt").value) + "°";
   draw(true);
 }
 function full() {
   const change = document.fullscreenElement
     ? document.exitFullscreen()
-    : document.querySelector("main").requestFullscreen();
+    : document.querySelector("main")!.requestFullscreen();
   change.catch(() => {
     $("expand").title = "Fullscreen unavailable. Use F11 in Chrome.";
   });
@@ -280,19 +289,19 @@ document.addEventListener("fullscreenchange", () => {
   $("expand").setAttribute("aria-label", document.fullscreenElement ? "Exit fullscreen" : "Enter fullscreen");
   screen.focus({ preventScroll: true });
 });
-$("run").onclick = () => (running ? pause() : fly());
+$<HTMLButtonElement>("run").onclick = () => (running ? pause() : fly());
 $("reset").onclick = $("again").onclick = () => reset();
 $("continue").onclick = () => {
   f.takeoff();
   $("result").hidden = true;
-  $("run").disabled = false;
+  $<HTMLButtonElement>("run").disabled = false;
   status();
   draw(true);
   screen.focus();
 };
 function selectDrone() {
-  f.drone = drones[$("drone").value];
-  screen.dataset.drone = $("drone").value;
+  f.drone = drones[$<HTMLSelectElement>("drone").value as DroneName];
+  screen.dataset.drone = $<HTMLSelectElement>("drone").value;
   const d = f.drone;
   $("spec").textContent =
     d.name +
@@ -308,19 +317,19 @@ function selectDrone() {
   $("cameraName").textContent = d.name + "  /  " + d.camera;
   $("sharkHelp").hidden = d !== drones.shark;
   $("hornetHelp").hidden = d !== drones.hornet;
-  $("tilt").value = f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle;
-  $("tiltValue").textContent = Math.round($("tilt").value) + "°";
+  $<HTMLInputElement>("tilt").value = String(f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle);
+  $("tiltValue").textContent = Math.round(+$<HTMLInputElement>("tilt").value) + "°";
   look.pan = 0;
   look.zoom = 1;
   if (d === drones.shark) updateStops();
   screen.dataset.ir = d.id === drones.reaper.id ? "wht" : "";
 }
 function updateStops() {
-  for (const button of $("sharkStops").children)
-    button.setAttribute("aria-pressed", Number(button.value) === look.zoom);
+  for (const button of $("sharkStops").children as HTMLCollectionOf<HTMLButtonElement>)
+    button.setAttribute("aria-pressed", String(Number(button.value) === look.zoom));
 }
 // Drag the view to pan and tilt the camera, scroll to zoom, double-click to recentre.
-function lookAround(pan, zoom) {
+function lookAround(pan: number, zoom: number) {
   look.pan = Math.atan2(Math.sin(pan), Math.cos(pan));
   if (zoom !== look.zoom) {
     look.zoom = clamp(zoom, 1, f.drone.zoom);
@@ -328,7 +337,7 @@ function lookAround(pan, zoom) {
   }
   if (!running) draw(true);
 }
-for (const button of $("sharkStops").children) button.onclick = () => lookAround(look.pan, Number(button.value));
+for (const button of $("sharkStops").children as HTMLCollectionOf<HTMLButtonElement>) button.onclick = () => lookAround(look.pan, Number(button.value));
 view.onpointerdown = (e) => {
   if (!scene || e.button !== 0) return;
   view.setPointerCapture(e.pointerId);
@@ -337,8 +346,8 @@ view.onpointerdown = (e) => {
 view.onpointermove = (e) => {
   if (!view.hasPointerCapture(e.pointerId)) return;
   const k = 0.18 / Math.sqrt(look.zoom);
-  $("tilt").value = +$("tilt").value - e.movementY * k;
-  $("tiltValue").textContent = Math.round($("tilt").value) + "°";
+  $<HTMLInputElement>("tilt").value = String(+$<HTMLInputElement>("tilt").value - e.movementY * k);
+  $("tiltValue").textContent = Math.round(+$<HTMLInputElement>("tilt").value) + "°";
   lookAround(look.pan + e.movementX * k * DEG, look.zoom);
 };
 view.ondblclick = () => scene && lookAround(0, 1);
@@ -351,30 +360,30 @@ view.addEventListener(
   },
   { passive: false }
 );
-$("drone").onchange = () => {
+$<HTMLSelectElement>("drone").onchange = () => {
   pause();
   selectDrone();
   reset();
 };
-$("mode").onchange = () => {
+$<HTMLSelectElement>("mode").onchange = () => {
   if (!f) return;
-  f.mode = $("mode").value;
+  f.mode = $<HTMLSelectElement>("mode").value as FlightMode;
   $("vertical").textContent = f.mode === "fpv" ? "Throttle" : "Climb / descend";
   changeTilt(f.mode === "fpv" ? 18 : f.drone.angle);
   screen.focus();
 };
-$("weather").onchange = () => {
+$<HTMLSelectElement>("weather").onchange = () => {
   if (!f) return;
-  f.wind = Number($("weather").value);
+  f.wind = Number($<HTMLSelectElement>("weather").value);
   screen.focus();
 };
-$("tilt").oninput = () => changeTilt($("tilt").value);
-$("tilt").onchange = () => screen.focus();
+$<HTMLInputElement>("tilt").oninput = () => changeTilt($<HTMLInputElement>("tilt").value);
+$<HTMLInputElement>("tilt").onchange = () => screen.focus();
 $("sound").onclick = () => {
   audio ??= sound();
   audio.ctx.resume();
   const on = $("sound").getAttribute("aria-pressed") !== "true";
-  $("sound").setAttribute("aria-pressed", on);
+  $("sound").setAttribute("aria-pressed", String(on));
   $("waves").setAttribute("d", on ? "M16 8q4 4 0 8m3-11q7 7 0 14" : "m16 10 5 5m0-5-5 5");
   motor();
   screen.focus();
@@ -382,40 +391,40 @@ $("sound").onclick = () => {
 
 // The overview doubles as a launch selector. Moving a pin never changes the current flight.
 function preview() {
-  const height = +$("height").value,
+  const height = +$<HTMLSelectElement>("height").value,
     roof = f.terrain.roof(pin.x, pin.y),
     z = roof ?? f.terrain.ground(pin.x, pin.y);
   const obstacle = f.terrain.collision(pin.x, pin.y, z + height + 0.2);
   const invalid = obstacle || (roof == null && !height && f.terrain.land(pin.x, pin.y) === 80);
-  $("height").options[0].textContent = roof == null ? "On the ground" : "On the roof";
-  $("relocate").disabled = !!invalid;
+  $<HTMLSelectElement>("height").options[0].textContent = roof == null ? "On the ground" : "On the roof";
+  $<HTMLButtonElement>("relocate").disabled = !!invalid;
   $("detail").textContent = invalid
     ? "Choose a clear spot or start higher."
     : (pin.uk ? pin.uk + " · " : "") +
       (roof != null
         ? "Flat roof · " + Math.round(z - f.terrain.ground(pin.x, pin.y)) + " m above ground"
         : "Surface elevation " + Math.round(z) + " m");
-  mapLabels = drawMap($("overview"), f, pin, false, mapView);
+  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
 }
 function openMap() {
   if (!scene) return;
   pause();
   pin = f.start;
   mapView = { size: WIDTH, x: 0, y: 0 };
-  $("site").value = sites.includes(pin) ? sites.indexOf(pin) : "custom";
-  $("height").value = f.height;
-  $("mapPanel").showModal();
+  $<HTMLSelectElement>("site").value = String(sites.includes(pin) ? sites.indexOf(pin) : "custom");
+  $<HTMLSelectElement>("height").value = String(f.height);
+  $<HTMLDialogElement>("mapPanel").showModal();
   preview();
 }
 $("mapButton").onclick = $("mini").onclick = openMap;
 // Map coordinates under the pointer, as offsets from the canvas centre in metres.
-function mapPoint(e) {
-  const rect = e.currentTarget.getBoundingClientRect();
+function mapPoint(e: MouseEvent) {
+  const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
   const u = (e.clientX - rect.left) / rect.width - 0.5,
     v = (e.clientY - rect.top) / rect.height - 0.5;
   return { u, v, x: mapView.x + u * mapView.size, y: mapView.y - v * mapView.size };
 }
-$("overview").addEventListener(
+$<HTMLCanvasElement>("overview").addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
@@ -424,12 +433,12 @@ $("overview").addEventListener(
     const size = clamp(mapView.size * Math.exp(e.deltaY * 0.0015), 1500, WIDTH),
       edge = HALF - size / 2;
     mapView = { size, x: clamp(x - u * size, -edge, edge), y: clamp(y + v * size, -edge, edge) };
-    mapLabels = drawMap($("overview"), f, pin, false, mapView);
+    mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
   },
   { passive: false }
 );
-$("overview").onclick = (e) => {
-  const rect = e.currentTarget.getBoundingClientRect(),
+$<HTMLCanvasElement>("overview").onclick = (e) => {
+  const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect(),
     point = mapPoint(e);
   pin = {
     name: "Custom",
@@ -437,31 +446,32 @@ $("overview").onclick = (e) => {
     x: clamp(point.x, -HALF + 1, HALF - 1),
     y: clamp(point.y, -HALF + 1, HALF - 1),
   };
-  const x = ((e.clientX - rect.left) * e.currentTarget.width) / rect.width;
-  const y = ((e.clientY - rect.top) * e.currentTarget.height) / rect.height;
-  const town = mapLabels.find((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height)?.town;
-  if (town) pin = sites.find((s) => s.id === town.id);
-  $("site").value = town ? sites.indexOf(pin) : "custom";
+  const x = ((e.clientX - rect.left) * (e.currentTarget as HTMLCanvasElement).width) / rect.width;
+  const y = ((e.clientY - rect.top) * (e.currentTarget as HTMLCanvasElement).height) / rect.height;
+  // The map is drawn before it can be clicked.
+  const town = mapLabels!.find((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height)?.town;
+  if (town) pin = sites.find((s) => s.id === town.id)!;
+  $<HTMLSelectElement>("site").value = String(town ? sites.indexOf(pin) : "custom");
   preview();
 };
 const roofs = document.createElement("optgroup");
 roofs.label = "Town rooftops";
 for (const [i, start] of sites.entries())
-  (start.rooftop ? roofs : $("site")).append(new Option(start.name, i));
-$("site").append(roofs);
+  (start.rooftop ? roofs : $<HTMLSelectElement>("site")).append(new Option(start.name, String(i)));
+$<HTMLSelectElement>("site").append(roofs);
 const custom = new Option("Map pin", "custom");
 custom.disabled = true;
-$("site").add(custom);
-$("site").onchange = () => {
-  pin = sites[$("site").value];
+$<HTMLSelectElement>("site").add(custom);
+$<HTMLSelectElement>("site").onchange = () => {
+  pin = sites[Number($<HTMLSelectElement>("site").value)];
   preview();
 };
-$("height").onchange = preview;
-$("relocate").onclick = () => {
-  $("mapPanel").close();
+$<HTMLSelectElement>("height").onchange = preview;
+$<HTMLButtonElement>("relocate").onclick = () => {
+  $<HTMLDialogElement>("mapPanel").close();
   f.mission = false;
   const wasRoof = f.start.rooftop;
-  reset(pin, Number($("height").value));
+  reset(pin, Number($<HTMLSelectElement>("height").value));
   if (pin.rooftop || wasRoof) changeTilt(pin.rooftop && f.height ? -65 : f.drone.angle);
 };
 $("mission").onclick = $("direction").onclick = () => {
@@ -470,17 +480,17 @@ $("mission").onclick = $("direction").onclick = () => {
   $("routeLength").textContent = distance(courseLength);
   $("estimate").textContent = f.mode === "fpv" ? "Manual" : clock(courseLength / f.drone[f.mode].speed);
   $("free").hidden = !f.mission;
-  $("brief").showModal();
-  drawMap($("route"), f, null, true);
+  $<HTMLDialogElement>("brief").showModal();
+  drawMap($<HTMLCanvasElement>("route"), f, null, true);
 };
 $("startMission").onclick = () => {
-  $("brief").close();
+  $<HTMLDialogElement>("brief").close();
   f.mission = true;
   if (f.start.rooftop) changeTilt(f.mode === "fpv" ? 18 : f.drone.angle);
   reset(starts[0], 38);
 };
 $("free").onclick = () => {
-  $("brief").close();
+  $<HTMLDialogElement>("brief").close();
   f.mission = false;
   if (f.outcome) reset();
   else {
@@ -491,19 +501,20 @@ $("free").onclick = () => {
 };
 $("help").onclick = () => {
   pause();
-  $("controls").showModal();
+  $<HTMLDialogElement>("controls").showModal();
 };
-for (const btn of document.querySelectorAll(".close")) btn.onclick = () => btn.closest("dialog").close();
+for (const btn of document.querySelectorAll<HTMLButtonElement>(".close")) btn.onclick = () => btn.closest("dialog")!.close();
 for (const dialog of document.querySelectorAll("dialog")) dialog.onclose = () => screen.focus();
 
 window.addEventListener("keydown", (e) => {
   if (!scene || e.metaKey || e.ctrlKey || e.altKey) return;
   if (modal()) {
-    if (e.code === "KeyM" && $("mapPanel").open) $("mapPanel").close();
-    if (e.code === "KeyG" && $("brief").open) $("brief").close();
+    if (e.code === "KeyM" && $<HTMLDialogElement>("mapPanel").open) $<HTMLDialogElement>("mapPanel").close();
+    if (e.code === "KeyG" && $<HTMLDialogElement>("brief").open) $<HTMLDialogElement>("brief").close();
     return;
   }
-  if (e.target.matches("select,input") || (e.target.matches("button") && e.code === "Space")) return;
+  if ((e.target as Element).matches("select,input") || ((e.target as Element).matches("button") && e.code === "Space"))
+    return;
   if (movement.includes(e.code)) {
     e.preventDefault();
     if (f.outcome || (e.repeat && !running)) return;
@@ -514,7 +525,7 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat && !e.code.startsWith("Bracket")) return;
   switch (e.code) {
     case "KeyP":
-      $("run").click();
+      $<HTMLButtonElement>("run").click();
       break;
     case "KeyR":
       reset();
@@ -554,10 +565,10 @@ window.addEventListener("keydown", (e) => {
       $("help").click();
       break;
     case "BracketLeft":
-      changeTilt(+$("tilt").value - 2);
+      changeTilt(+$<HTMLInputElement>("tilt").value - 2);
       break;
     case "BracketRight":
-      changeTilt(+$("tilt").value + 2);
+      changeTilt(+$<HTMLInputElement>("tilt").value + 2);
       break;
     case "Escape":
       pause();
@@ -571,9 +582,9 @@ window.addEventListener("keyup", (e) => keys.delete(e.code));
 for (const [id, a, b] of [
   ["leftStick", "turn", "lift"],
   ["rightStick", "right", "forward"],
-]) {
+] satisfies [string, keyof Sticks, keyof Sticks][]) {
   const el = $(id);
-  const move = (e) => {
+  const move = (e: PointerEvent) => {
     if (!el.hasPointerCapture(e.pointerId)) return;
     const r = el.getBoundingClientRect();
     sticks[a] = clamp(((e.clientX - r.left) / r.width - 0.5) * 2.4, -1, 1);
@@ -607,11 +618,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
 new ResizeObserver(resize).observe(view);
-function failed(message) {
+function failed(message: string) {
   $("load").hidden = false;
   $("loadText").textContent = message;
   $("retry").hidden = false;
-  $("run").disabled = true;
+  $<HTMLButtonElement>("run").disabled = true;
 }
 view.addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
@@ -620,23 +631,23 @@ view.addEventListener("webglcontextlost", (e) => {
 });
 $("retry").onclick = () => location.reload();
 try {
-  const [terrain, wasm] = await Promise.all([Plains.load(), window.KestrelLive(), document.fonts.ready]);
+  const [terrain, wasm] = await Promise.all([Plains.load(), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
   if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
   f = new Flight(wasm, terrain);
-  f.mode = $("mode").value;
-  f.wind = Number($("weather").value);
+  f.mode = $<HTMLSelectElement>("mode").value as FlightMode;
+  f.wind = Number($<HTMLSelectElement>("weather").value);
   f.mission = true;
   selectDrone();
   f.reset();
   $("again").textContent = "Restart mission";
   scene = new FlightScene(view, terrain);
   $("display").hidden = false;
-  for (const id of ["reset", "run", "mapButton", "drone", "mission"]) $(id).disabled = false;
+  for (const id of ["reset", "run", "mapButton", "drone", "mission"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
   $("load").hidden = true;
   updatePad();
   resize();
   if (visible() && !modal()) screen.focus({ preventScroll: true });
 } catch (e) {
   console.error(e);
-  failed("Unable to start flight. " + e.message);
+  failed("Unable to start flight. " + (e as Error).message);
 }

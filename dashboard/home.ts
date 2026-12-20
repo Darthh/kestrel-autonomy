@@ -1,8 +1,8 @@
 export {}; // an ES module: index.html loads it with type="module"
 
-const header = document.getElementById("header");
-const menu = document.getElementById("menu");
-const navigation = document.getElementById("navigation");
+const header = document.getElementById("header")!;
+const menu = document.getElementById("menu")!;
+const navigation = document.getElementById("navigation")!;
 
 function scrollHeader() {
   header.classList.toggle("solid", window.scrollY > 0);
@@ -10,17 +10,17 @@ function scrollHeader() {
 scrollHeader();
 window.addEventListener("scroll", scrollHeader, { passive: true });
 
-function setMenu(open) {
+function setMenu(open: boolean) {
   menu.setAttribute("aria-expanded", String(open));
   header.classList.toggle("open", open);
 }
 menu.addEventListener("click", () => {
   const open = !header.classList.contains("open");
   setMenu(open);
-  if (open) navigation.querySelector("a").focus({ preventScroll: true });
+  if (open) navigation.querySelector("a")!.focus({ preventScroll: true });
 });
 document.addEventListener("click", (event) => {
-  if (!menu.contains(event.target)) setMenu(false);
+  if (!menu.contains(event.target as Node)) setMenu(false);
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && header.classList.contains("open")) {
@@ -29,7 +29,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 header.addEventListener("focusout", (event) => {
-  if (event.relatedTarget && !header.contains(event.relatedTarget)) setMenu(false);
+  if (event.relatedTarget && !header.contains(event.relatedTarget as Node)) setMenu(false);
 });
 matchMedia("(max-width: 960px)").addEventListener("change", () => setMenu(false));
 
@@ -37,12 +37,12 @@ matchMedia("(max-width: 960px)").addEventListener("change", () => setMenu(false)
 const compactFooter = matchMedia("(max-width: 850px)");
 for (const heading of document.querySelectorAll(".footer-group h2")) {
   const title = heading.textContent;
-  const links = heading.nextElementSibling;
+  const links = heading.nextElementSibling as HTMLElement;
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = title;
   button.setAttribute("aria-controls", links.id);
-  function expand(open) {
+  function expand(open: boolean) {
     links.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
   }
@@ -50,20 +50,20 @@ for (const heading of document.querySelectorAll(".footer-group h2")) {
     heading.replaceChildren(compactFooter.matches ? button : title);
     expand(!compactFooter.matches || links.contains(document.activeElement));
   }
-  button.addEventListener("click", () => expand(links.hidden));
+  button.addEventListener("click", () => expand(links.hidden as boolean));
   compactFooter.addEventListener("change", layoutGroup);
   layoutGroup();
 }
 
 // Start inline on arrival. Only an explicit pause should stick when the hero comes back into view.
-const film = document.getElementById("flyover");
-const motion = document.getElementById("motion");
+const film = document.getElementById("flyover") as HTMLVideoElement;
+const motion = document.getElementById("motion")!;
 film.muted = true;
 let enabled = true;
 let visible = film.getBoundingClientRect().bottom > 0;
 function syncFilm() {
   if (enabled && visible && !document.hidden) {
-    film.play().catch((error) => {
+    film.play().catch((error: Error) => {
       if (error.name === "NotAllowedError") {
         document.addEventListener("click", retryPlayback);
         document.addEventListener("keydown", retryPlayback);
@@ -73,8 +73,8 @@ function syncFilm() {
     film.pause();
   }
 }
-function retryPlayback(event) {
-  if (!motion.contains(event.target)) syncFilm();
+function retryPlayback(event: Event) {
+  if (!motion.contains(event.target as Node)) syncFilm();
 }
 function labelMotion() {
   motion.classList.toggle("playing", !film.paused);
@@ -113,4 +113,4 @@ document.addEventListener("visibilitychange", syncFilm);
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;
   syncFilm();
-}).observe(document.getElementById("intro"));
+}).observe(document.getElementById("intro")!);

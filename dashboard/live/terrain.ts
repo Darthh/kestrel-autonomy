@@ -91,25 +91,25 @@ const fragment = `
     gl_FragColor = vec4(mix(color,vec3(.78,.84,.88),fade),foliage.a>0. ? foliage.a : 1.);
   }`;
 
-function shader(gl, kind, source) {
-  const s = gl.createShader(kind);
+function shader(gl: WebGLRenderingContext, kind: number, source: string) {
+  const s = gl.createShader(kind)!;
   gl.shaderSource(s, source);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)!);
   return s;
 }
 
 // Decorative trees live only in the perspective scene. Use the same triangles
 // as the rendered terrain for their roots and keep the layout stable on replay.
-function woodland(mesh, stride) {
-  const trees = [],
-    shadows = [];
+function woodland(mesh: Float32Array, stride: number) {
+  const trees: number[] = [],
+    shadows: number[] = [];
   let seed = 14217;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-  const ground = (x, y) => {
+  const ground = (x: number, y: number) => {
     const u = (x - mesh[0]) / (mesh[5] - mesh[0]);
     let row = Math.floor((y - mesh[1]) / (mesh[stride * 5 + 1] - mesh[1]));
-    const north = (index) => mesh[index * stride * 5 + 1];
+    const north = (index: number) => mesh[index * stride * 5 + 1];
     while (north(row) < y) row--;
     while (north(row + 1) > y) row++;
     const col = Math.floor(u);
@@ -132,7 +132,7 @@ function woodland(mesh, stride) {
       const z = ground(x, y),
         h = 6 + random() * 10,
         radius = h * (0.15 + random() * 0.11);
-      const rim = (angle) => {
+      const rim = (angle: number) => {
         const sx = x + radius * Math.cos(angle) - 0.23 * h,
           sy = y + 0.39 * h * Math.sin(angle) + 0.19 * h;
         return [sx, sy, ground(sx, sy) + 0.18, 0.05, 0.075, 0.04, 0.002];
@@ -180,7 +180,7 @@ function woodland(mesh, stride) {
             width = radius * (1 - 0.75 * ratio) * (0.7 + 0.35 * random());
           const light = 0.48 + 0.36 * ratio + 0.28 * random() + 0.23 * Math.cos(a + 0.51);
           const [r, g, b] = base;
-          const tip = (angle) => {
+          const tip = (angle: number) => {
             const side = width * (0.75 + random() * 0.27);
             return [
               x + Math.cos(angle) * side,
@@ -210,8 +210,57 @@ function woodland(mesh, stride) {
   return { vertices: new Float32Array(shadows.concat(trees)), first: shadows.length / 7 };
 }
 
+/** What the terrain mesh needs from a site: geography.ts's FieldSite, or scene.ts's flattened copy of one. */
+export interface TerrainSite {
+  baseHeight: number;
+  /** [north, east] metres from the launch point at texture coordinates (u, v). */
+  atUV(u: number, v: number): readonly number[];
+  heightAtUV(u: number, v: number): number;
+  ground(n: number, e: number): number | null;
+}
+
+/** The perspective camera's extras (scene.ts); without one, draw renders the orthographic map. */
+export interface PerspectiveCamera {
+  t: number;
+  sea: boolean;
+  /** Sea state, when sea is set. */
+  state: number;
+  deck?: { n: number; e: number } | null;
+  course: number;
+}
+
 export class TerrainView {
-  constructor(canvas, transparent = false) {
+  declare canvas: HTMLCanvasElement;
+  declare gl: WebGLRenderingContext;
+  declare program: WebGLProgram;
+  declare uniform: Record<string, WebGLUniformLocation | null>;
+  declare points: WebGLBuffer;
+  declare indices: WebGLBuffer;
+  declare wood: WebGLBuffer;
+  declare position: number;
+  declare tint: number;
+  declare uv: number;
+  declare textures: Map<string, WebGLTexture>;
+  declare bearing: number;
+  declare pitch: number;
+  declare site?: TerrainSite;
+  declare count: number;
+  declare treeCount: number;
+  declare firstTree: number;
+  // The camera: centre, pixels per metre, viewport, datum height and bearing/pitch cosines and sines.
+  declare n: number;
+  declare e: number;
+  declare px: number;
+  declare w: number;
+  declare h: number;
+  declare z: number;
+  declare cb: number;
+  declare sb: number;
+  declare cp: number;
+  declare sp: number;
+  /** scene.ts tags the view with the site it last loaded. */
+  declare key?: string;
+  constructor(canvas: HTMLCanvasElement, transparent = false) {
     this.canvas = canvas;
     const gl = canvas.getContext("webgl", { alpha: transparent, antialias: true });
     if (!gl) throw new Error("3D requires WebGL in this browser.");
@@ -220,14 +269,14 @@ export class TerrainView {
     for (const [kind, source] of [
       [gl.VERTEX_SHADER, vertex],
       [gl.FRAGMENT_SHADER, fragment],
-    ]) {
+    ] as const) {
       const s = shader(gl, kind, source);
       gl.attachShader(this.program, s);
       gl.deleteShader(s);
     }
     gl.linkProgram(this.program);
     if (!gl.getProgramParameter(this.program, gl.LINK_STATUS))
-      throw new Error(gl.getProgramInfoLog(this.program));
+      throw new Error(gl.getProgramInfoLog(this.program)!);
     gl.useProgram(this.program);
     this.uniform = {};
     for (const name of [
@@ -255,7 +304,7 @@ export class TerrainView {
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.095, 0.14, 0.15, 1);
   }
-  setSite(site, withTrees = false) {
+  setSite(site: TerrainSite, withTrees = false) {
     if (this.site === site) return;
     const gl = this.gl;
     for (const tex of this.textures.values()) gl.deleteTexture(tex);
@@ -285,7 +334,7 @@ export class TerrainView {
     for (const [name, count, offset] of [
       ["position", 3, 0],
       ["uv", 2, 12],
-    ]) {
+    ] as const) {
       const loc = gl.getAttribLocation(this.program, name);
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, count, gl.FLOAT, false, 20, offset);
@@ -302,19 +351,19 @@ export class TerrainView {
       this.treeCount = wood.length / 7 - first;
     }
   }
-  texture(image) {
+  texture(image: HTMLImageElement) {
     const gl = this.gl;
     if (!this.textures.has(image.src)) {
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      let source = image;
+      let source: HTMLImageElement | HTMLCanvasElement = image;
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if (image.width > max || image.height > max) {
         source = document.createElement("canvas");
         const k = max / Math.max(image.width, image.height);
         source.width = Math.round(k * image.width);
         source.height = Math.round(k * image.height);
-        source.getContext("2d").drawImage(image, 0, 0, source.width, source.height);
+        source.getContext("2d")!.drawImage(image, 0, 0, source.width, source.height);
       }
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
       for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -323,15 +372,15 @@ export class TerrainView {
         gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
       this.textures.set(image.src, texture);
     }
-    return this.textures.get(image.src);
+    return this.textures.get(image.src)!;
   }
-  camera(n, e, px, w, h) {
+  camera(n: number, e: number, px: number, w: number, h: number) {
     this.n = n;
     this.e = e;
     this.px = px;
     this.w = w;
     this.h = h;
-    this.z = this.site.ground(n, e) ?? this.site.baseHeight;
+    this.z = this.site!.ground(n, e) ?? this.site!.baseHeight;
     const b = (this.bearing * Math.PI) / 180,
       p = (this.pitch * Math.PI) / 180;
     this.cb = Math.cos(b);
@@ -339,7 +388,7 @@ export class TerrainView {
     this.cp = Math.cos(p);
     this.sp = Math.sin(p);
   }
-  project(n, e, z) {
+  project(n: number, e: number, z: number): [number, number] {
     const dx = e - this.e,
       dy = n - this.n;
     return [
@@ -347,7 +396,7 @@ export class TerrainView {
       this.h / 2 - ((dx * this.sb + dy * this.cb) * this.cp + (z - this.z) * this.sp) * this.px,
     ];
   }
-  draw(base, water, showWater, camera = null) {
+  draw(base: HTMLImageElement, water: HTMLImageElement, showWater: boolean, camera: PerspectiveCamera | null = null) {
     const gl = this.gl,
       uni = this.uniform;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -356,7 +405,7 @@ export class TerrainView {
     for (const [i, img, loc] of [
       [0, base, uni.basemap],
       [1, water, uni.water],
-    ]) {
+    ] as const) {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, this.texture(img));
       gl.uniform1i(loc, i);
