@@ -85,7 +85,7 @@ film.addEventListener("pause", labelMotion);
 film.addEventListener("error", () => { motion.hidden = true; });
 
 // Load the next opening frame while the current clip plays.
-const clips = ["mission-bay", "station-2d", "lucas", "station-3d"].map((name) => {
+const clips = ["mission-bay", "station-2d", "station-3d"].map((name) => {
   const base = "live/assets/home/" + name;
   return { src: base + ".mp4?v=10s", poster: base + ".webp?v=10s" };
 });
