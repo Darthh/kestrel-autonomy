@@ -1,7 +1,7 @@
-import { callsign, clock, colors, distance } from "./geography.mjs";
-import { missions, sites, weather } from "./missions.mjs";
-import { summary } from "./recorder.mjs";
-import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.js";
+import { callsign, clock, colors, distance } from "./geography.ts";
+import { missions, sites, weather } from "./missions.ts";
+import { summary } from "./recorder.ts";
+import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.ts";
 
 const percent = (x, n) => (n ? Math.round((100 * x) / n) + "%" : "—");
 const laneStats = (f) =>

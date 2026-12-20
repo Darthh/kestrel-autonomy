@@ -1,6 +1,6 @@
-import { esc, btn, table, stats, choose } from "./views.js";
-import { clock, colors } from "./geography.mjs";
-import { missions } from "./missions.mjs";
+import { esc, btn, table, stats, choose } from "./views.ts";
+import { clock, colors } from "./geography.ts";
+import { missions } from "./missions.ts";
 const alternatives = (p) => ({
   ...(p.count >= 2 ? { loss: p.loss ? "Disable scheduled failure" : "Fail KST-02 at 55 s" } : {}),
   filter: p.filter === "eskf" ? "Iterated ESKF" : "Standard ESKF",

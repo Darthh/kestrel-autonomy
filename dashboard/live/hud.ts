@@ -2,8 +2,8 @@
 // QGroundControl's fly view), master warning / caution annunciation (red warning, amber caution,
 // cyan advisory, as 14 CFR 25.1322 assigns them), and a primary flight display drawn from the
 // engine's attitude quaternion.
-import { callsign, clock } from "./geography.mjs";
-import { electric } from "./airframes.mjs";
+import { callsign, clock } from "./geography.ts";
+import { electric } from "./airframes.ts";
 
 const MODE = {
   Takeoff: "TAKEOFF",

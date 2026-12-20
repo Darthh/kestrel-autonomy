@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
-import { elevations, template, validate } from "../../dashboard/live/missions.mjs";
-import { FieldSite } from "../../dashboard/live/geography.mjs";
+import { elevations, template, validate } from "../../dashboard/live/missions.ts";
+import { FieldSite } from "../../dashboard/live/geography.ts";
 
 const directory = new URL("../../dashboard/live/assets/atlas/", import.meta.url);
 const sites = readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory());

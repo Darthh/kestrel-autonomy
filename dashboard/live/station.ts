@@ -1,6 +1,6 @@
-import { FieldSite, callsign, clock, distance } from "./geography.mjs";
-import { SurveyMap, ZONES } from "./survey-map.js";
-import { FlightProfile } from "./profile.js";
+import { FieldSite, callsign, clock, distance } from "./geography.ts";
+import { SurveyMap, ZONES } from "./survey-map.ts";
+import { FlightProfile } from "./profile.ts";
 import {
   missions,
   sites,
@@ -12,8 +12,8 @@ import {
   version,
   replaySpec,
   weather,
-} from "./missions.mjs";
-import { setupViews, setView, renderView } from "./layouts.js";
+} from "./missions.ts";
+import { setupViews, setView, renderView } from "./layouts.ts";
 import {
   countries,
   hangarAscending,
@@ -28,8 +28,8 @@ import {
   specs,
   studioAngles,
   previewModel,
-} from "./airframes.mjs";
-import { Recorder, Engine, Coverage, summary } from "./recorder.mjs";
+} from "./airframes.ts";
+import { Recorder, Engine, Coverage, summary } from "./recorder.ts";
 import {
   esc,
   btn,
@@ -46,13 +46,13 @@ import {
   instruments,
   eventButton,
   inspect,
-} from "./views.js";
-import { drawCamera } from "./scene.js";
-import { studio, experiment, compare, validation, results } from "./studio.js";
-import { reportView, workload, replayView, briefDebrief } from "./reports.js";
-import { annunciation, statusBar } from "./hud.js";
-import { hoverMenu, slidingUnderline, springPicker } from "./motion.js";
-import { planTutorial } from "./tutorial.js";
+} from "./views.ts";
+import { drawCamera } from "./scene.ts";
+import { studio, experiment, compare, validation, results } from "./studio.ts";
+import { reportView, workload, replayView, briefDebrief } from "./reports.ts";
+import { annunciation, statusBar } from "./hud.ts";
+import { hoverMenu, slidingUnderline, springPicker } from "./motion.ts";
+import { planTutorial } from "./tutorial.ts";
 
 const $ = (id) => document.getElementById(id);
 const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);

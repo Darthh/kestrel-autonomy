@@ -1,6 +1,6 @@
-import { callsign } from "./geography.mjs";
-import { weather, modelAt } from "./missions.mjs";
-import { models } from "./airframes.mjs";
+import { callsign } from "./geography.ts";
+import { weather, modelAt } from "./missions.ts";
+import { models } from "./airframes.ts";
 
 export const labels = {
   Survey: "Surveying",

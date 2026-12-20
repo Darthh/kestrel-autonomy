@@ -1118,6 +1118,7 @@ Runs share no mutable state (each has its own seeded RNGs, filters and map), so 
 ### Build the dashboard
 
 ```bash
+npm ci && npm run build     # the pages' TypeScript, compiled into build-web/
 PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
 ```
 
@@ -1140,7 +1141,8 @@ PYTHONPATH=tools python -m kestrel_tools.flightlog flight.ulg --imu-noise-scale 
 colcon build --base-paths ros2 && colcon test --base-paths ros2   # in a ROS 2 Jazzy environment
 cmake -S . -B build-asan -DKESTREL_SANITIZE=ON                 # GCC or Clang
 emcmake cmake -S . -B build-wasm -DKESTREL_BUILD_TESTS=OFF && cmake --build build-wasm --target kestrel_live
-PYTHONPATH=tools python -m kestrel_tools.dashboard --live-only # site/live: the ground station page
+npm run build && PYTHONPATH=tools python -m kestrel_tools.dashboard --live-only # site/live: the ground station page
+npm run typecheck && npm test                                  # type-check and run the TypeScript tests (tools/tests/*.test.ts)
 ```
 
 The live page loads `kestrel_live.wasm` with `fetch`, so serve `site/` over HTTP (for example `python -m http.server --directory site`) rather than opening it from disk.

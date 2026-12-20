@@ -36,7 +36,7 @@ KestrelLive().then(async (M) => {
   state = JSON.parse(text("kl_state"));
   assert.ok(Math.abs(state.t - 30) < 0.01 && state.agents[0].alive === 1, "rewound before the failure");
   // Drive the actual browser controller against the compiled quad, with a flat test field.
-  const { Flight, DT, HALF, drones, Plains, towns, guidance } = await import("../dashboard/live/pilot-model.mjs");
+  const { Flight, DT, HALF, drones, Plains, towns, guidance } = await import("../dashboard/live/pilot-model.ts");
   const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
   const startPoint = { x: 0, y: 0, yaw: 0 };
   const f = new Flight(M, terrain, startPoint, 38);

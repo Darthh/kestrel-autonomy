@@ -1,9 +1,9 @@
-import { callsign, clock, colors } from "./geography.mjs";
-import { drawCamera } from "./scene.js";
-import { previewModel, models } from "./airframes.mjs";
-import { activity } from "./recorder.mjs";
-import { drawPFD } from "./hud.js";
-import { esc, stats, table, btn, options } from "./views.js";
+import { callsign, clock, colors } from "./geography.ts";
+import { drawCamera } from "./scene.ts";
+import { previewModel, models } from "./airframes.ts";
+import { activity } from "./recorder.ts";
+import { drawPFD } from "./hud.ts";
+import { esc, stats, table, btn, options } from "./views.ts";
 
 const $ = (id) => document.getElementById(id);
 const layouts = {

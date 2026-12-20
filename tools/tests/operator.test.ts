@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mgrs, utm } from "../../dashboard/live/geography.mjs";
-import { annunciation, flightMode, statusBar } from "../../dashboard/live/hud.js";
+import { mgrs, utm } from "../../dashboard/live/geography.ts";
+import { annunciation, flightMode, statusBar } from "../../dashboard/live/hud.ts";
 
 test("MGRS: the origin, a central meridian and the southern hemisphere", () => {
   assert.equal(mgrs(0, 0), "31N AA 66021 00000");

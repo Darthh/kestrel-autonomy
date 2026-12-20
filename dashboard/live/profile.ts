@@ -1,4 +1,4 @@
-import { callsign, clock, distance } from "./geography.mjs";
+import { callsign, clock, distance } from "./geography.ts";
 
 export class FlightProfile {
   constructor(canvas) {

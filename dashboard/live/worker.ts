@@ -1,7 +1,7 @@
 // Isolate the batch engine from the operator's WebAssembly instance.
 importScripts("./kestrel_live.js");
 async function run({ configs, seed, n, previous }) {
-  const { Engine } = await import("./recorder.mjs");
+  const { Engine } = await import("./recorder.ts");
   const engine = new Engine(await self.KestrelLive());
   const series = [];
   for (let i = 0; i < n; i++) {

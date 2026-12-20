@@ -18,7 +18,7 @@ import {
   sites,
   roofHalf,
   mgrs,
-} from "../../dashboard/live/pilot-model.mjs";
+} from "../../dashboard/live/pilot-model.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name) => readFileSync(new URL(name, live));
@@ -175,13 +175,13 @@ test("Drone Simulator sits after Monte Carlo and all flight assets are available
     file("index.html").toString(),
     /data-go="monte-carlo">Monte Carlo<\/button>\s*<button data-go="drone-simulator">Drone Simulator/
   );
-  const manifest = file("offline.js").toString();
+  const manifest = file("offline.ts").toString();
   for (const name of [
     "pilot.html",
     "pilot.css",
     "pilot.js",
     "pilot-hud.js",
-    "pilot-model.mjs",
+    "pilot-model.js",
     "pilot-scene.js",
     "pilot-shaders.js",
     "assets/plains/fields.webp",

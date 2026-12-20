@@ -12,12 +12,12 @@ import {
   template,
   validate,
   version,
-} from "../../dashboard/live/missions.mjs";
-import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.js";
-import { clock } from "../../dashboard/live/geography.mjs";
-import { guidePosition } from "../../dashboard/live/tutorial.js";
-import { pickerWindow } from "../../dashboard/live/motion.js";
-import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.mjs";
+} from "../../dashboard/live/missions.ts";
+import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.ts";
+import { clock } from "../../dashboard/live/geography.ts";
+import { guidePosition } from "../../dashboard/live/tutorial.ts";
+import { pickerWindow } from "../../dashboard/live/motion.ts";
+import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.ts";
 import {
   countries,
   decode,
@@ -33,7 +33,7 @@ import {
   proxy,
   specs,
   studioAngles,
-} from "../../dashboard/live/airframes.mjs";
+} from "../../dashboard/live/airframes.ts";
 
 const base = new URL("../../", import.meta.url);
 const file = (path) => readFileSync(new URL(path, base), "utf8");
@@ -291,7 +291,7 @@ test("Every hangar aircraft lists cost, speed, height and range", () => {
   }
 });
 test("The offline hangar includes all aircraft and the station module graph", () => {
-  const manifest = file("dashboard/live/offline.js");
+  const manifest = file("dashboard/live/offline.ts");
   assert.deepEqual(Object.keys(origins).sort(), Object.keys(models).sort());
   for (const code of new Set(Object.values(origins))) {
     const flag = "flag-" + code + ".svg";
@@ -301,9 +301,10 @@ test("The offline hangar includes all aircraft and the station module graph", ()
   const modules = new Set(["station.js", "worker.js"]);
   for (const name of modules) {
     assert.ok(manifest.includes(JSON.stringify(name)), "Missing offline module " + name);
-    const source = file("dashboard/live/" + name);
-    for (const [, dependency] of source.matchAll(/(?:from|import)\s+["']\.\/([^"']+\.m?js)["']/g))
-      modules.add(dependency);
+    // The manifest names the compiled .js files; the sources import each other as .ts.
+    const source = file("dashboard/live/" + name.replace(/\.js$/, ".ts"));
+    for (const [, dependency] of source.matchAll(/(?:from|import)\s+["']\.\/([^"']+)\.ts["']/g))
+      modules.add(dependency + ".js");
   }
   for (const id of Object.keys(models))
     assert.ok(manifest.includes(JSON.stringify(id)), "Missing offline aircraft " + id);

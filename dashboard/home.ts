@@ -1,4 +1,4 @@
-"use strict";
+export {}; // an ES module: index.html loads it with type="module"
 
 const header = document.getElementById("header");
 const menu = document.getElementById("menu");

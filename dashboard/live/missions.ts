@@ -1,4 +1,4 @@
-import { models as names, proxy } from "./airframes.mjs";
+import { models as names, proxy } from "./airframes.ts";
 // Only structured, bounded inputs cross from saved plans into the simulator.
 // Shared links never accept arbitrary scenario text, HTML or remote scripts.
 export const sites = {

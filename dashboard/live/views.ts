@@ -1,7 +1,7 @@
-import { callsign, clock, colors } from "./geography.mjs";
-import { missions, weather, sites, estimate, validate, elevations } from "./missions.mjs";
-import { activity, summary } from "./recorder.mjs";
-import { electric, models as names, proxy, specs } from "./airframes.mjs";
+import { callsign, clock, colors } from "./geography.ts";
+import { missions, weather, sites, estimate, validate, elevations } from "./missions.ts";
+import { activity, summary } from "./recorder.ts";
+import { electric, models as names, proxy, specs } from "./airframes.ts";
 export const esc = (s) =>
   String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export const btn = (id, text, primary = false) =>

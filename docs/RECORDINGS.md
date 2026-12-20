@@ -72,6 +72,7 @@ cmake --build build --config Release --target kestrel_replay --parallel
 export PYTHONPATH=tools
 python -m kestrel_tools.recordings --fetch
 python -m pytest -q tools/tests/test_recordings.py
+npm ci && npm run build
 python -m kestrel_tools.dashboard --live-only
 python -m http.server 8000 --directory site --bind 127.0.0.1
 ```

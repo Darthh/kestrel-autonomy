@@ -13,10 +13,10 @@ import {
   guidance,
   courseLength,
   pad,
-} from "./pilot-model.mjs";
-import { FlightScene } from "./pilot-scene.js";
-import { drawHud, drawMap } from "./pilot-hud.js";
-import { distance, clock } from "./geography.mjs";
+} from "./pilot-model.ts";
+import { FlightScene } from "./pilot-scene.ts";
+import { drawHud, drawMap } from "./pilot-hud.ts";
+import { distance, clock } from "./geography.ts";
 
 const $ = (id) => document.getElementById(id);
 const screen = $("screen"),

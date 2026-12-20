@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { Engine, Recorder, explain } from "../../dashboard/live/recorder.mjs";
+import { Engine, Recorder, explain } from "../../dashboard/live/recorder.ts";
 
 const wasm = new URL("../../build-wasm/kestrel_live.js", import.meta.url);
 

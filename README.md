@@ -223,11 +223,12 @@ For a Monte Carlo batch, `--seeds` takes a range and `--threads` the pool size; 
 
 ### Run the ground station locally
 
-The station needs [Emscripten](https://emscripten.org) for the WebAssembly build:
+The station needs [Emscripten](https://emscripten.org) for the WebAssembly build and Node.js 22.18 or later for its TypeScript:
 
 ```sh
 emcmake cmake -S . -B build-wasm -DKESTREL_BUILD_TESTS=OFF
 cmake --build build-wasm --target kestrel_live
+npm ci && npm run build     # compiles dashboard/**/*.ts into build-web/
 PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
 python -m http.server --directory site
 ```

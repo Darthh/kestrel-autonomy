@@ -11,8 +11,8 @@ import {
   flatRoof,
   roofHalf,
   course,
-} from "./pilot-model.mjs";
-import * as shader from "./pilot-shaders.js";
+} from "./pilot-model.ts";
+import * as shader from "./pilot-shaders.ts";
 
 function compile(gl, vertex, fragment) {
   const program = gl.createProgram();

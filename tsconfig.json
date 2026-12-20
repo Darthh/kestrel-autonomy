@@ -1,0 +1,12 @@
+{
+  // The pages: compiled to build-web/, which the site build copies over dashboard/.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["leaflet"],
+    "rootDir": "dashboard",
+    "outDir": "build-web"
+  },
+  "include": ["dashboard/**/*.ts"],
+  "exclude": ["dashboard/live/worker.ts", "dashboard/live/offline.ts"]
+}

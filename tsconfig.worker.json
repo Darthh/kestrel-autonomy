@@ -1,0 +1,10 @@
+{
+  // The batch worker and the offline service worker run without a DOM.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "webworker"],
+    "rootDir": "dashboard",
+    "outDir": "build-web"
+  },
+  "files": ["dashboard/globals.d.ts", "dashboard/live/worker.ts", "dashboard/live/offline.ts"]
+}

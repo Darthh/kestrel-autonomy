@@ -1,6 +1,6 @@
-import { missions, weather, params } from "./missions.mjs";
-import { callsign, clock, mgrs } from "./geography.mjs";
-import { flightModel } from "./airframes.mjs";
+import { missions, weather, params } from "./missions.ts";
+import { callsign, clock, mgrs } from "./geography.ts";
+import { flightModel } from "./airframes.ts";
 
 const tau = Math.PI * 2;
 const courseFor = (plan) =>
@@ -319,7 +319,7 @@ export function drawCamera(canvas, feed, map, a, t) {
   c.restore();
 }
 
-import { TerrainView } from "./terrain.js";
+import { TerrainView } from "./terrain.ts";
 
 // Local perspective camera. The mesh, deck and aircraft share the same
 // north/east metres, reference height and projection.

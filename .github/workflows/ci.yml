@@ -43,14 +43,25 @@ jobs:
       - name: C++ unit tests
         run: ctest --test-dir build --output-on-failure
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"  # runs the .ts tests directly (type stripping)
+          cache: npm
+
+      - name: Type-check and compile the pages (TypeScript)
+        run: |
+          npm ci
+          npm run build
+          npm run typecheck
+
       - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984  # v16; pinned: this job builds the published site
 
       - name: Live ground station (WebAssembly build and smoke test)
         run: |
           emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
           cmake --build build-wasm --target kestrel_live --parallel
-          node tools/live_smoke.cjs build-wasm/kestrel_live.js scenarios/swarm_search.cfg
-          node --test tools/tests/*.test.mjs
+          node tools/live_smoke.cts build-wasm/kestrel_live.js scenarios/swarm_search.cfg
+          npm test
 
       - name: Filter benchmark (fails if the hot loop allocates)
         run: ./build/kestrel_bench

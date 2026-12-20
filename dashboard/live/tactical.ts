@@ -3,8 +3,8 @@
 // trails, range rings and a range-and-bearing line from HOME, the camera footprint on the
 // ground (as MISB ST 0601 frame-centre and corner metadata is drawn), the leg each aircraft is
 // flying, and an MGRS grid. Everything is in the map's local metres, so 2D and 3D agree.
-import { callsign, clock, mgrs, utm } from "./geography.mjs";
-import { drawUncertainty } from "./scene.js";
+import { callsign, clock, mgrs, utm } from "./geography.ts";
+import { drawUncertainty } from "./scene.ts";
 
 export const FRIEND = "#86d7ff"; // MIL-STD-2525 friendly (light blue), brightened for a dark map
 const STALE = "#ffb020";

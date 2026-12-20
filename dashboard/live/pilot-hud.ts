@@ -10,8 +10,8 @@ import {
   places,
   nearbyTown,
   mgrs,
-} from "./pilot-model.mjs";
-import { distance, clock } from "./geography.mjs";
+} from "./pilot-model.ts";
+import { distance, clock } from "./geography.ts";
 
 const $ = (id) => document.getElementById(id);
 const mint = "#a4ffce";

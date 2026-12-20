@@ -1,8 +1,8 @@
-import { callsign, colors, dms, mgrs } from "./geography.mjs";
-import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.js";
-import { TerrainView } from "./terrain.js";
-import { mapModel } from "./airframes.mjs";
-import { drawExercise, drawUncertainty, drawRect } from "./scene.js";
+import { callsign, colors, dms, mgrs } from "./geography.ts";
+import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.ts";
+import { TerrainView } from "./terrain.ts";
+import { mapModel } from "./airframes.ts";
+import { drawExercise, drawUncertainty, drawRect } from "./scene.ts";
 
 const $ = (id) => document.getElementById(id);
 const attribution = {

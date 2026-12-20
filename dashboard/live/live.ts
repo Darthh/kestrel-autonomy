@@ -1,4 +1,4 @@
-"use strict";
+export {}; // an ES module: lab.html loads it with type="module"
 // Kestrel live ground station: drives the WebAssembly LiveSession (apps/kestrel_live_wasm.cpp)
 // and draws it on a canvas. North is up, east is right.
 (function () {
