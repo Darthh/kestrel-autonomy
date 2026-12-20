@@ -6,6 +6,8 @@ interface KestrelModule {
   cwrap(name: string, returns: "string", args: string[]): (...args: (string | number)[]) => string;
   cwrap(name: string, returns: null, args: string[]): (...args: (string | number)[]) => void;
   ccall(name: string, returns: "number", argTypes: string[], args: (string | number)[]): number;
+  ccall(name: string, returns: "string", argTypes: string[], args: (string | number)[]): string;
+  ccall(name: string, returns: null, argTypes: string[], args: (string | number)[]): void;
   UTF8ToString(pointer: number): string;
   HEAPF64: Float64Array;
 }

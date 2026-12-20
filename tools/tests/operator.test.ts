@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mgrs, utm } from "../../dashboard/live/geography.ts";
 import { annunciation, flightMode, statusBar } from "../../dashboard/live/hud.ts";
+import type { Frame, Layers, RecordedEvent, TrackPoint } from "../../dashboard/live/recorder.ts";
 
 test("MGRS: the origin, a central meridian and the southern hemisphere", () => {
   assert.equal(mgrs(0, 0), "31N AA 66021 00000");
@@ -28,12 +29,12 @@ test("flight modes read like an autopilot's", () => {
 });
 
 test("the status strip and the master lights", () => {
-  const frame = { t: 75, lanes: [[0, -1], [0, 2], [1, -1]], reports: [report()], eventCount: 3 };
+  const frame = { t: 75, lanes: [[0, -1], [0, 2], [1, -1]], reports: [report()], eventCount: 3 } as Frame;
   const rec = {
     frames: [frame],
-    layers: { limits: { comm_range: 1000, battery_reserve: 12 } },
-    history: [[{ t: 0, battery: 100 }]],
-    events: [{ level: "Critical", key: "a" }, { level: "Warning", key: "b" }, { level: "Warning", key: "c" }],
+    layers: { limits: { comm_range: 1000, battery_reserve: 12 } } as Layers,
+    history: [[{ t: 0, battery: 100 } as TrackPoint]],
+    events: [{ level: "Critical", key: "a" }, { level: "Warning", key: "b" }, { level: "Warning", key: "c" }] as RecordedEvent[],
   };
   const html = statusBar(rec, 0, 0);
   for (const s of ["MISSION", "GPS · 2σ 1.0 M", "0.50 KM", "80%", "1 LANE · WP 300 M", "T+01:15", "090° / 4.0"])

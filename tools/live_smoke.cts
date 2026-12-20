@@ -21,8 +21,7 @@ interface TreeNode {
 // The same module also exports the pilot's flight-model entry points.
 const KestrelLive: (options?: object) => Promise<KestrelModule & PilotWasm> = require(path.resolve(process.argv[2]));
 KestrelLive().then(async (M) => {
-  // The entry points that return nothing (ret null) give undefined, which no caller reads.
-  const call = (name: string, ret: "number" | null, args: string[], values: (string | number)[]) => M.ccall(name, ret as "number", args, values);
+  const call = M.ccall.bind(M);
   const text = (name: string) => M.UTF8ToString(call(name, "number", [], []));
   assert.strictEqual(call("kl_create", "number", ["string", "number"], [fs.readFileSync(process.argv[3], "utf8"), 1]), 0, text("kl_error"));
 

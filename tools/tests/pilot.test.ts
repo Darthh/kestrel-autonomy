@@ -19,22 +19,23 @@ import {
   roofHalf,
   mgrs,
 } from "../../dashboard/live/pilot-model.ts";
+import type { Drone, Flight } from "../../dashboard/live/pilot-model.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
-const file = (name) => readFileSync(new URL(name, live));
-const read = (name) => gunzipSync(file("assets/plains/" + name + ".bin"));
+const file = (name: string) => readFileSync(new URL(name, live));
+const read = (name: string) => gunzipSync(file("assets/plains/" + name + ".bin"));
 const bytes = read("surface");
 const map = new Plains(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), read("cover"));
 
 test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
   const profiles = Object.values(drones);
   assert.equal(profiles.length, 8);
-  for (const key of ["id", "lens", "tone"]) assert.equal(new Set(profiles.map((p) => p[key])).size, profiles.length);
-  const menu = file("pilot.html").toString().match(/<select id="drone"[^>]*>([\s\S]*?)<\/select>/)[1];
-  assert.equal(menu.match(/<option /g).length, profiles.length);
+  for (const key of ["id", "lens", "tone"] as const) assert.equal(new Set(profiles.map((p) => p[key])).size, profiles.length);
+  const menu = file("pilot.html").toString().match(/<select id="drone"[^>]*>([\s\S]*?)<\/select>/)![1];
+  assert.equal(menu.match(/<option /g)!.length, profiles.length);
   for (const [key, drone] of Object.entries(drones))
     assert.ok(menu.includes(`<option value="${key}">${drone.name}</option>`), drone.name);
-  const pose = (drone) => cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0);
+  const pose = (drone: Drone) => cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0);
   assert.ok(pose(drones.swift).roll > pose(drones.scout).roll && pose(drones.scout).roll > pose(drones.atlas).roll);
   assert.equal(pose(drones.reaper).roll, 0);
   assert.equal(pose(drones.shark).roll, 0);
@@ -57,7 +58,7 @@ test("Every airframe has its own limits, camera damping, field of view, zoom and
 });
 
 test("The camera pans about the vertical in every mode, and grid references match the map", () => {
-  for (const mode of ["normal", "fpv"]) {
+  for (const mode of ["normal", "fpv"] as const) {
     const body = { drone: drones.scout, mode, yaw: 0.3, pitch: 0, roll: 0 };
     const ahead = cameraPose(body, -0.2),
       side = cameraPose(body, -0.2, Math.PI / 2);
@@ -102,7 +103,7 @@ test("Every labelled settlement has one selectable start within one scenery cell
 test("All gold town markers have a flat surface, clear approaches, and solid walls", () => {
   assert.equal(towns.length, 22);
   for (const { x, y, name } of towns) {
-    const z = map.roof(x, y);
+    const z = map.roof(x, y)!;
     assert.ok(z > map.ground(x, y) + 5, name);
     assert.equal(map.roof(x + roofHalf[0] - 0.01, y + roofHalf[1] - 0.01), z);
     assert.equal(map.roof(x + roofHalf[0] + 0.01, y), null);
@@ -112,7 +113,8 @@ test("All gold town markers have a flat surface, clear approaches, and solid wal
 });
 
 test("A tilted FPV mount turns with a banked quad", () => {
-  const body = { mode: "fpv", yaw: 0, pitch: 0, roll: 0 };
+  // No airframe: the FPV mount does not read one.
+  const body = { mode: "fpv", yaw: 0, pitch: 0, roll: 0 } as Pick<Flight, "drone" | "mode" | "roll" | "pitch" | "yaw">;
   const tilt = Math.PI / 6;
   assert.ok(Math.abs(cameraPose(body, tilt).pitch - tilt) < 1e-10);
   const banked = cameraPose({ ...body, roll: Math.PI / 2 }, tilt);
@@ -156,13 +158,13 @@ test("The same stable scenery drives rendering and collisions", () => {
   for (const [kind, expected] of [
     [10, "Tree contact"],
     [50, "Building contact"],
-  ]) {
+  ] as const) {
     const i = 2500,
       j = 2500;
     const cover = new Uint8Array(map.cover.length);
     cover[5000 * j + i] = kind;
     const t = new Plains(map.z, cover);
-    const obj = t.object(i, j);
+    const obj = t.object(i, j)!;
     assert.deepEqual(obj, t.object(i, j));
     assert.equal(t.collision(obj.x, obj.y, obj.z + 2), expected);
     assert.equal(t.collision(obj.x, obj.y, obj.z + obj.height + 1), "");

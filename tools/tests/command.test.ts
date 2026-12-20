@@ -34,10 +34,14 @@ import {
   specs,
   studioAngles,
 } from "../../dashboard/live/airframes.ts";
+import type { AircraftPreset, HangarSort, Vec3 } from "../../dashboard/live/airframes.ts";
+import type { FieldSite, Ground } from "../../dashboard/live/geography.ts";
+import type { Plan } from "../../dashboard/live/missions.ts";
+import type { CoverageStats, EngineEvent, FrameAgent, Layers, StateSample } from "../../dashboard/live/recorder.ts";
 
 const base = new URL("../../", import.meta.url);
-const file = (path) => readFileSync(new URL(path, base), "utf8");
-const aircraft = JSON.parse(file("dashboard/live/aircraft.json")).models;
+const file = (path: string) => readFileSync(new URL(path, base), "utf8");
+const aircraft = (JSON.parse(file("dashboard/live/aircraft.json")) as { models: AircraftPreset[] }).models;
 const sandbox =
   "agents=3\nsurvey=100 -300 600 300\nsurvey_spacing=100\ncomm_drop=0.2\ncomm_range=1500\nfence_radius=1200\nduration=900";
 const presets = Object.fromEntries(
@@ -55,7 +59,7 @@ const presets = Object.fromEntries(
   ])
 );
 const plan = template("wildfire", presets);
-const site = { ground: (n, e) => 100 + n / 10 + e / 5, baseHeight: 100 };
+const site: Ground = { ground: (n, e) => 100 + n / 10 + e / 5, baseHeight: 100 };
 test("Mission Bay starts with three V-BATs and seven longer, wider-spaced legs", () => {
   const p = template("sandbox", presets);
   assert.equal(p.site, "mission-bay");
@@ -79,21 +83,21 @@ test("Mission Bay starts with three V-BATs and seven longer, wider-spaced legs",
 });
 test("Every aircraft flies its own survey at its cruise, sized to its speed and turns", () => {
   const field = 15600;
-  const size = {};
+  const size: Record<string, number> = {};
   for (const a of aircraft) {
     const p = validate(template("sandbox", presets, a));
     assert.equal(p.profile, a.id);
     assert.equal(p.preset, true, a.id);
     const cfg = config(p, presets, aircraft, site);
     const speed = /wing_speed = ([\d.]+)/.exec(cfg) ?? /cruise_speed = ([\d.]+)/.exec(cfg);
-    assert.equal(Number(speed[1]), a.cruise_ms, a.id);
+    assert.equal(Number(speed![1]), a.cruise_ms, a.id);
     assert.ok(p.area.every((v) => Math.abs(v) <= field), a.id);
     const [s, w, n, e] = p.area;
     size[a.id] = (n - s) * (e - w);
     // The fence leaves room for a wing to loop onto a lane, and stands a turn off beyond that.
     const bank = Number(/wing_bank = ([\d.]+)/.exec(cfg)?.[1] ?? 35);
     const radius = /wing_speed/.test(cfg) ? a.cruise_ms ** 2 / (9.80665 * Math.tan((bank * Math.PI) / 180)) : 0;
-    const fence = Number(/fence_radius = ([\d.]+)/.exec(cfg)[1]);
+    const fence = Number(/fence_radius = ([\d.]+)/.exec(cfg)![1]);
     assert.ok(fence >= Math.hypot(Math.max(-s, n), Math.max(-w, e)) + radius, a.id);
     // Wings fly high enough for the camera strip to span their lanes, so no gaps between them.
     if (radius) assert.ok(estimate(p, a).swath >= p.spacing, a.id);
@@ -101,14 +105,14 @@ test("Every aircraft flies its own survey at its cruise, sized to its speed and 
   }
   assert.ok(size.mavic3 < size.tb2 && size.tb2 < size.mq9 && size.mq9 < size.x47b);
   // X-BAT's published Mach 0.80 cruise stays on display beside its preset.
-  const xbat = aircraft.find((a) => a.id === "xbat");
-  assert.equal(xbat.published.cruise_mach, 0.8);
-  assert.equal(xbat.published.sources[0], "https://shield.ai/x-bat/");
+  const xbat = aircraft.find((a) => a.id === "xbat")!;
+  assert.equal(xbat.published!.cruise_mach, 0.8);
+  assert.equal((xbat.published!.sources as string[])[0], "https://shield.ai/x-bat/");
   assert.equal(replaySpec({ version, plan: template("sandbox", presets, xbat) }).plan.profile, "xbat");
 });
-const state = (t, n, link = 1) => ({
+const state = (t: number, n: number, link = 1) => ({
   t,
-  events: [],
+  events: [] as EngineEvent[],
   lanes: [[0, -1]],
   agents: [
     {
@@ -127,7 +131,7 @@ const state = (t, n, link = 1) => ({
       outcome: "flying",
     },
   ],
-});
+}) as StateSample;
 test("Templates produce bounded configurations and preserve skin-independent settings", () => {
   for (const id of Object.keys(missions)) {
     const p = validate(template(id, presets));
@@ -153,10 +157,10 @@ test("Templates produce bounded configurations and preserve skin-independent set
   assert.equal(grid.length, 65 ** 2);
   assert.equal(grid[32 * 65 + 32], 0);
   assert.equal(grid[32 * 65 + 33], step / 5);
-  assert.throws(() => elevations(plan, { ground: () => null }));
+  assert.throws(() => elevations(plan, { ground: () => null } as unknown as Ground));
   assert.throws(() => validate({ ...plan, area: [1, 2, 3, 4] }));
   assert.throws(() => validate({ ...plan, site: "../live" }));
-  assert.throws(() => validate({ ...plan, id: ["wildfire"] }));
+  assert.throws(() => validate({ ...plan, id: ["wildfire"] } as unknown as Plan));
 });
 test("Replay instructions accept only bounded simulator actions in order", () => {
   const recording = {
@@ -182,7 +186,7 @@ test("Replay instructions accept only bounded simulator actions in order", () =>
   }
 });
 test("Losing contact freezes reports, excludes coverage and preserves engineering truth", () => {
-  const rec = new Recorder(plan, { agents: 1 }, site);
+  const rec = new Recorder(plan, { agents: 1 } as Layers, site as FieldSite);
   rec.push(state(0, 130));
   rec.push(state(1, 300, 0));
   rec.push(state(2, 300));
@@ -201,7 +205,7 @@ test("Losing contact freezes reports, excludes coverage and preserves engineerin
   assert.ok(heat.seek(2).seen > before.seen);
   assert.deepEqual(heat.seek(0), before);
   assert.equal(rec.at(1.7), 1);
-  assert.equal(report({ ...state(1, 100).agents[0], alive: 0 }, stale, 1).outcome, "failed");
+  assert.equal(report({ ...state(1, 100).agents[0], alive: 0 } as FrameAgent, stale, 1).outcome, "failed");
 });
 test("Personal hangar groups can be changed without affecting the model catalogue", () => {
   const before = Object.keys(models);
@@ -222,11 +226,11 @@ test("Personal hangar groups can be changed without affecting the model catalogu
 });
 test("Every aircraft, single-use or reusable, flies in plans with its own airframe class", () => {
   assert.equal(hangarGroup("lucas"), "single");
-  const descriptions = new Set();
+  const descriptions = new Set<string>();
   for (const id of Object.keys(models)) {
     const entry = aircraft.find((a) => a.id === id);
     assert.ok(entry?.summary?.trim() && !descriptions.has(entry.summary), "Each aircraft needs its own description");
-    descriptions.add(entry.summary);
+    descriptions.add(entry!.summary);
     const p = validate({ ...template("sandbox", presets, entry), preset: false, count: 2, fleet: [id, "bolt"] });
     assert.equal(p.profile, id);
     assert.match(config(p, presets, aircraft, site), new RegExp("airframes = " + proxy[id] + " multirotor\\n"));
@@ -245,13 +249,13 @@ test("Hangar sorting starts with aircraft names and leaves the plan order intact
     "Name", "Country", "Creation date", "Avg cost", "Max speed", "Max range", "Max height",
   ]);
   const names = hangarOrder(aircraft).map(({ id }) => models[id]);
-  const natural = (a, b) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
+  const natural = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
   assert.deepEqual(names, Object.values(models).sort(natural));
   assert.ok(names.indexOf(models.mq9) < names.indexOf(models.mq28));
   const countryNames = hangarOrder(aircraft, "country").map(({ id }) => countries[origins[id]]);
   assert.deepEqual(countryNames, [...countryNames].sort((a, b) => a.localeCompare(b, "en")));
   const cameras = aircraft.filter(({ id }) => ["mavic3", "evomax"].includes(id));
-  const values = (by, ascending) => hangarOrder(cameras, by, ascending).map((row) => row.value);
+  const values = (by: HangarSort, ascending?: boolean) => hangarOrder(cameras, by, ascending).map((row) => row.value);
   assert.deepEqual(values("date"), [2023, 2021]);
   assert.deepEqual(values("date", true), [2021, 2023]);
   assert.deepEqual(values("cost"), [10000, 2200]);
@@ -260,7 +264,7 @@ test("Hangar sorting starts with aircraft names and leaves the plan order intact
   assert.deepEqual(values("height"), [7000, 6000]);
   const costs = hangarOrder(aircraft, "cost");
   assert.ok(costs.some(({ label, value }) => label === "~$6.8 million" && value === 6800000));
-  for (const by of Object.keys(hangarSorts)) {
+  for (const by of Object.keys(hangarSorts) as HangarSort[]) {
     const up = hangarOrder(aircraft, by, true);
     const down = hangarOrder(aircraft, by, false);
     assert.deepEqual(up.map((r) => r.value), down.reverse().map((r) => r.value));
@@ -270,14 +274,14 @@ test("Hangar sorting starts with aircraft names and leaves the plan order intact
 });
 test("Hangar debut estimates are sourced and marked, and absent dates always sort last", () => {
   const dates = hangarOrder(aircraft, "date");
-  for (const { id, debut } of aircraft) {
+  for (const { id, debut } of aircraft as Required<AircraftPreset>[]) {
     assert.ok(Number.isInteger(debut.year) && debut.year > 1900, id);
     assert.ok(debut.basis, id);
-    if (debut.estimated) assert.match(debut.source, /^https:\/\//, id);
-    assert.equal(dates.find((row) => row.id === id).label, (debut.estimated ? "~" : "") + debut.year);
+    if (debut.estimated) assert.match(debut.source!, /^https:\/\//, id);
+    assert.equal(dates.find((row) => row.id === id)!.label, (debut.estimated ? "~" : "") + debut.year);
   }
   const sample = [{ id: "mavic3" }, { id: "evomax", debut: { year: 2023 } }];
-  for (const asc of [true, false]) assert.equal(hangarOrder(sample, "date", asc).at(-1).id, "mavic3");
+  for (const asc of [true, false]) assert.equal(hangarOrder(sample, "date", asc).at(-1)!.id, "mavic3");
 });
 test("Every hangar aircraft lists cost, speed, height and range", () => {
   assert.deepEqual(Object.keys(specs).sort(), Object.keys(models).sort());
@@ -319,17 +323,17 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
     ["X", [0, 1, 0], (c, s) => [0, c, s]],
     ["Y", [1, 0, 0], (c, s) => [c, -s, 0]],
     ["Z", [0, 0, 1], (c, s) => [s, 0, c]],
-  ]) {
+  ] as [string, number[], (c: number, s: number) => number[]][]) {
     const points = previewPoints([
       { name: "Rotor_" + axis + "_CW_0", pivot, vertices: [...tip, 0, 0, 0, 0, 0, 0, 0] },
     ]);
-    for (const angles of [studioAngles, [0, Math.PI / 2], [Math.PI / 2, 0]]) {
+    for (const angles of [studioAngles, [0, Math.PI / 2], [Math.PI / 2, 0]] as [number, number][]) {
       const project = previewBasis(...angles);
       const aspect = 1120 / 660;
       const { offset, scale } = previewFrame(points, project, aspect);
       for (let i = 0; i < 96; i++) {
         const a = (i * Math.PI) / 48;
-        const tipAt = sweep(Math.cos(a), Math.sin(a)).map((v, j) => v + pivot[j]);
+        const tipAt = sweep(Math.cos(a), Math.sin(a)).map((v, j) => v + pivot[j]) as Vec3;
         const [x, y] = project(...tipAt);
         assert.ok(Math.abs(x + offset[0]) * scale <= 0.86001);
         assert.ok(Math.abs(y + offset[1]) * scale * aspect <= 0.86001);
@@ -352,9 +356,9 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
         tb2: 2, mohajer6: 2, ch95: 2, wingloong2: 2, hermes900: 2,
       }[id]
     );
-    assert.ok(parts.find((b) => b.name === "Body").indices.length > 3000);
+    assert.ok(parts.find((b) => b.name === "Body")!.indices.length > 3000);
     const points = previewPoints(parts);
-    for (const angles of [studioAngles, [0, Math.PI / 2], [Math.PI / 2, 0], [1.1, -0.8]]) {
+    for (const angles of [studioAngles, [0, Math.PI / 2], [Math.PI / 2, 0], [1.1, -0.8]] as [number, number][]) {
       const project = previewBasis(...angles);
       const aspect = 1120 / 660;
       const { offset, scale } = previewFrame(points, project, aspect);
@@ -404,9 +408,9 @@ test(
       assert.equal(layers.agents, p.count);
       assert.equal(engine.state().agents[0].gyro.length, 3);
       if (!["sandbox", "wildfire", "sea_search"].includes(id)) continue;
-      const rec = new Recorder(p, layers, site);
+      const rec = new Recorder(p, layers, site as FieldSite);
       rec.push(engine.state());
-      while (!rec.frames.at(-1).finished && rec.frames.length < 2400) {
+      while (!rec.frames.at(-1)!.finished && rec.frames.length < 2400) {
         engine.advance(0.5);
         rec.push(engine.state());
       }
@@ -422,8 +426,8 @@ test(
         const partial = rec.frames.findIndex((f) => f.lanes.some((l) => l[1] >= 0));
         assert.ok(partial > 0);
         assert.equal(summary(rec, partial).surveyed, null);
-        const firstComplete = rec.frames.find((f) => f.lanes.every((l) => l[1] >= 0));
-        assert.ok(data.surveyed > 0 && Math.abs(firstComplete.t - data.surveyed) <= 0.51);
+        const firstComplete = rec.frames.find((f) => f.lanes.every((l) => l[1] >= 0))!;
+        assert.ok(data.surveyed! > 0 && Math.abs(firstComplete.t - data.surveyed!) <= 0.51);
         assert.equal(data.surveyed, firstComplete.surveyed);
       } else if (id === "wildfire") {
         assert.equal(data.reassignments, 2);
@@ -432,8 +436,8 @@ test(
         assert.equal(data.completed, 2);
       } else {
         assert.equal(data.total, 0);
-        assert.ok(data.agents[0].deck.onDeck);
-        assert.ok(rec.frames.at(-1).agents[0].observations.length > 0);
+        assert.ok(data.agents[0].deck!.onDeck);
+        assert.ok(rec.frames.at(-1)!.agents[0].observations!.length > 0);
       }
     }
   }
@@ -445,7 +449,7 @@ test("The planner rejects flights longer than the recorder and clears presets fo
   assert.throws(() => validate(long), /two hours/);
   assert.throws(() => config(long, presets, aircraft, site), /two hours/);
   const fast = template("sandbox", presets, aircraft.find((a) => a.id === "xbat"));
-  for (const skill of ["orbit", "expanding_square"]) {
+  for (const skill of ["orbit", "expanding_square"] as const) {
     const p = changeSkill(fast, skill, presets);
     assert.deepEqual(p.area, template("sandbox", presets).area);
     assert.equal(p.preset, false);
@@ -458,18 +462,18 @@ test("The planner rejects flights longer than the recorder and clears presets fo
 
 test("Lost aircraft transfers and the model schedule render in both reports", (t) => {
   const old = globalThis.window;
-  globalThis.window = { KESTREL_BUILD: "test" };
+  globalThis.window = { KESTREL_BUILD: "test" } as Window & typeof globalThis;
   t.after(() => {
-    if (old === undefined) delete globalThis.window;
+    if (old === undefined) delete (globalThis as Partial<typeof globalThis>).window;
     else globalThis.window = old;
   });
   const model = aircraft.find((a) => a.id === "xbat");
   const p = template("sandbox", presets, model);
   const seconds = estimate(p, model).seconds;
   assert.notEqual(seconds, estimate(p).seconds);
-  const c = { pct: 100, total: 1, seen: 1, overlap: 0, stale: 0 };
+  const c = { pct: 100, total: 1, seen: 1, overlap: 0, stale: 0 } as CoverageStats;
   for (const kind of ["shot_down", "agent_failed", "crashed", null]) {
-    const rec = new Recorder(p, { agents: 2 }, site, seconds);
+    const rec = new Recorder(p, { agents: 2 } as Layers, site as FieldSite, seconds);
     for (const time of [0, 5, 8]) {
       const f = state(time, 100);
       f.agents.push({ ...f.agents[0], id: 1 });
@@ -491,7 +495,7 @@ test("Lost aircraft transfers and the model schedule render in both reports", (t
 });
 
 test("Cached debrief agrees with a fresh calculation on replay and after a command", () => {
-  const rec = new Recorder(plan, { agents: 1 }, site);
+  const rec = new Recorder(plan, { agents: 1 } as Layers, site as FieldSite);
   rec.push(state(0, 1));
   const start = summary(rec);
   rec.push(state(1, 2, 0));
@@ -502,14 +506,14 @@ test("Cached debrief agrees with a fresh calculation on replay and after a comma
   assert.deepEqual(summary(rec, 0), start);
   assert.deepEqual(summary(rec), end);
   rec.action(2, "wind", [10, 235]);
-  assert.equal(summary(rec).events.at(-1).kind, "instructor");
+  assert.equal(summary(rec).events.at(-1)!.kind, "instructor");
   assert.equal(end.events.length, 2);
 });
 
 test("Tutorial follows the preflight button as it scrolls into the Plan panel", () => {
   const card = { width: 310, height: 132 };
   const rail = { top: 150, bottom: 750 };
-  const positionAt = (top) => guidePosition(
+  const positionAt = (top: number) => guidePosition(
     { left: 1050, top, width: 160, height: 36, bottom: top + 36 }, rail, card, 1440, 900
   );
   const below = positionAt(980);

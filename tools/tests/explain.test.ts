@@ -3,11 +3,17 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Engine, Recorder, explain } from "../../dashboard/live/recorder.ts";
+import type { Layers } from "../../dashboard/live/recorder.ts";
+import type { FieldSite, Ground } from "../../dashboard/live/geography.ts";
+import type { Plan } from "../../dashboard/live/missions.ts";
 
 const wasm = new URL("../../build-wasm/kestrel_live.js", import.meta.url);
 
 test("a return home is explained against the scenario's own limits", () => {
-  const state = { lanes: [[0, -1], [1, 3]], layers: { fence: 1200, limits: { nav_sigma_max: 25, battery_reserve: 12 } } };
+  const state = {
+    lanes: [[0, -1], [1, 3]] as [number, number][],
+    layers: { fence: 1200, limits: { nav_sigma_max: 25, battery_reserve: 12 } } as Layers,
+  };
   const nav = explain([80, 0, "rth", "nav_degraded: horizontal sigma 26.1 m"], state);
   assert.equal(nav.level, "Warning");
   assert.equal(nav.title, "Returning: navigation degraded");
@@ -27,21 +33,21 @@ test(
     const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
     const cfg = readFileSync(new URL("../../scenarios/swarm_search.cfg", import.meta.url), "utf8");
     const layers = engine.start(cfg, 1);
-    const site = { baseHeight: 0, ground: () => 0 };
-    const rec = new Recorder({ count: layers.agents, area: [0, 0, 1, 1] }, layers, site);
+    const site: Ground = { baseHeight: 0, ground: () => 0 };
+    const rec = new Recorder({ count: layers.agents, area: [0, 0, 1, 1] } as Plan, layers, site as FieldSite);
     rec.push({ ...engine.state(), layers }, (i) => engine.tree(i));
-    while (rec.frames.at(-1).t < 90) {
+    while (rec.frames.at(-1)!.t < 90) {
       engine.advance(0.5);
       rec.push({ ...engine.state(), layers }, (i) => engine.tree(i));
     }
     const snapshots = rec.trees[0];
     assert.ok(snapshots.length >= 2, "takeoff, then the survey");
     assert.equal(snapshots[0].k, 0);
-    const now = rec.treeAt(0, rec.frames.length - 1).tree;
+    const now = rec.treeAt(0, rec.frames.length - 1)!.tree;
     assert.equal(now.name, "Root");
-    const mission = now.children.find((c) => c.name === "Mission");
+    const mission = now.children!.find((c) => c.name === "Mission")!;
     assert.equal(mission.status, "running");
-    assert.equal(mission.children.find((c) => c.name === "Takeoff").status, "success");
+    assert.equal(mission.children!.find((c) => c.name === "Takeoff")!.status, "success");
     assert.equal(engine.tree(99), null);
   }
 );
