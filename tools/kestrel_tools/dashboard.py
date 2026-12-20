@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -290,9 +291,15 @@ def write_live(out: Path) -> bool:
     live = out / "live"
     live.mkdir(parents=True, exist_ok=True)
     for asset in WEB_DIR.iterdir():
-        if asset.is_file():
+        if asset.is_file() and asset.suffix != ".ts":
             shutil.copy(asset, out / asset.name)
-    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.gray"))
+    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.gray", "*.ts"))
+    # The pages' scripts are TypeScript, compiled by `npm run build` into build-web/.
+    web_build = Path(os.environ.get("KESTREL_WEB_BUILD", runner.ROOT / "build-web"))
+    if (web_build / "app.js").exists():
+        shutil.copytree(web_build, out, dirs_exist_ok=True)
+    else:
+        print(f"warning: no compiled scripts in {web_build}; run `npm ci && npm run build` first", file=sys.stderr)
     presets = {}
     for name in LIVE_PRESETS:
         text = SANDBOX if name == "sandbox" else (runner.SCENARIO_DIR / f"{name}.cfg").read_text(encoding="utf-8")

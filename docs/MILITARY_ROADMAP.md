@@ -158,7 +158,7 @@ custody and drones lost.
 platforms are drawn with NATO joint military symbology (MIL-STD-2525D / APP-6) from `milsymbol`
 (MIT licence, vendored with its licence), framed by side; air-defence reach rings; the missile
 banner uses each engagement's own flight time; instructor tools place platforms and draw routes;
-`armor_column` joins the live presets. Tested with the existing `.test.mjs` suite and a headless
+`armor_column` joins the live presets. Tested with the existing `.test.ts` suite and a headless
 screenshot.
 
 ## Phase 5: red sensors and emission control

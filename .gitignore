@@ -12,3 +12,4 @@ __pycache__/
 data/
 # Raw grey levels decoded from the atlas photos (python -m kestrel_tools.atlas)
 dashboard/live/assets/atlas/*/*.gray
+node_modules/
