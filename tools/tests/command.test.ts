@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   changeSkill,
@@ -293,6 +293,17 @@ test("Every hangar aircraft lists cost, speed, height and range", () => {
     assert.match(height, /^~?[\d,]+ m$/, id);
     assert.match(range, /^~?[\d,]+ km$/, id);
   }
+});
+test("Pages carry no inline scripts and the dashboard has no hand-written JavaScript", () => {
+  // Every script is TypeScript compiled into build-web/; only vendored libraries stay .js.
+  const listed = (dir: string): string[] =>
+    readdirSync(new URL(dir, base), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (e.name === "vendor" ? [] : listed(dir + e.name + "/")) : [dir + e.name]
+    );
+  const files = listed("dashboard/");
+  assert.deepEqual(files.filter((f) => /\.[cm]?js$/.test(f)), []);
+  for (const page of files.filter((f) => f.endsWith(".html")))
+    assert.doesNotMatch(file(page), /<script(?![^>]*\bsrc=)[^>]*>/, page + " has an inline script");
 });
 test("The offline hangar includes all aircraft and the station module graph", () => {
   const manifest = file("dashboard/live/offline.ts");

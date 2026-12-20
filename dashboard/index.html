@@ -6,19 +6,7 @@
   <meta name="theme-color" content="#000000">
   <title>Kestrel Autonomy · Drone flight simulator</title>
   <meta name="description" content="Plan a simulated drone survey over Mission Bay, replay the flight and compare how the same mission unfolds across different sensor conditions.">
-  <script>
-    // Links shared before Monte Carlo moved into the station still open the same run.
-    function followRunLink() {
-      const hash = location.hash.slice(1);
-      if (/^[\w-]+\/\d+$/.test(hash) || /^[\w-]+_[\w-]+$/.test(hash) || hash === "nominal") {
-        location.replace((location.protocol === "file:" ? "monte-carlo.html#" : "live/#monte-carlo/") + hash);
-      } else if (/^monte-carlo(\/|$)/.test(hash)) {
-        location.replace("live/#" + hash);
-      }
-    }
-    followRunLink();
-    window.addEventListener("hashchange", followRunLink);
-  </script>
+  <script src="run-links.js"></script>
   <link rel="icon" href="live/assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
   <link rel="preload" as="image" href="live/assets/home/mission-bay.webp?v=10s">
   <link rel="stylesheet" href="live/identity.css?v=footer-hover">

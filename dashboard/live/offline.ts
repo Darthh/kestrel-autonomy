@@ -15,6 +15,7 @@ sw.addEventListener("message", (e) => {
     "kestrel_live.js",
     "kestrel_live.wasm",
     "station.js",
+    "demo-link.js",
     "tutorial.js",
     "station.css",
     "identity.css",
