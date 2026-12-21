@@ -13,6 +13,24 @@ The fast model samples local ground contrast and attenuates it with illumination
 
 The Python camera replaces the velocity generator inside a running flight. It renders two downward views of a synthetic textured plane at launch elevation. It uses the native scene contrast, with a separately seeded high-resolution texture. OpenCV rectifies the images, triangulates corners, tracks motion and solves for the camera pose change. Only image-derived velocity enters the usual delayed measurement queue. The output directory is optional. It contains calibration and one compressed stereo pair per capture with depth, NED position, quaternion and time. Select a fresh directory per recording. Mount is a rotation vector in radians, focal length is in pixels, baseline in metres and blur is the previous frame fraction. External camera callbacks cannot be checkpointed. Test in flat, low-altitude scenes. The analytic default is much faster.
 
+### Path-traced stereo
+
+Build the Python extension as above. Install the optional renderer in the same environment. The default camera and dependency list are unchanged.
+
+```sh
+python -m pip install mitsuba==3.7.1
+python -m kestrel_tools.render experiments/yard.cfg --light noon --output runs/noon
+python -m kestrel_tools.render experiments/yard.cfg --light sunset --output runs/sunset
+python -m kestrel_tools.render experiments/yard.cfg --light night --output runs/night
+python -m pytest -q tools/tests/test_render.py
+```
+
+Each run starts with the same seed, cuts GPS at 3 s in this example, and advances for 6 s by default. The CPU path tracer renders two pinhole views per capture. Only grayscale images go into the stereo tracker. Its velocity enters the delayed flight filter. The JSON reports the number of estimates and their vector RMSE against interval displacement in the previous body frame. Dropouts count against availability and are excluded from RMSE. An unlit night may yield no estimates. The closed-loop flight paths can diverge.
+
+Use a fresh output folder for each recording. Alongside the usual NPZ stereo and depth files, PNGs show the left view in color. Depth is approximate at silhouettes where pixel samples cover several surfaces. The default render is 160×120 at 8 samples per pixel. Increase `--spp` to reduce noise. This is slower than real time.
+
+The built-in yard places physical materials and roof ribs on `scene_boxes` above a flat, textured apron. Roof ribs are cosmetic. Lighting uses fixed exposure, directional sun and ambient sky. These are illustrative settings without sensor calibration. For detailed mesh scenes, pass `--scene local.xml` in place of `--light` with a trusted Mitsuba scene containing its own lights, in NED metres. The renderer supplies cameras and integrator. Keep the simulation's collision boxes aligned with the scene yourself. XML geometry affects the images only.
+
 ## Vehicle profiles and independent evaluation
 
 ```sh
