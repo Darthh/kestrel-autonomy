@@ -34,6 +34,28 @@ def test_recovery_needs_a_verified_place():
     assert tracker.recoveries == 1 and np.linalg.norm(tracker.pose[:3, 3]) < .05
 
 
+def test_relocalize_with_changed_gain_and_focal_length(tmp_path):
+    camera = StereoSurvey()
+    camera.tracker = first = StereoMap(camera)
+    pose = (0, 0, -10), (1, 0, 0, 0)
+    camera(0., *pose, 1.)
+    anchor = np.eye(4)
+    anchor[:3, 3] = [14., -6., -10.]
+    path = tmp_path / "survey.npz"
+    first.save(path, anchor)
+    second = StereoSurvey(focal=225.)
+    second.tracker = revisit = StereoMap(second)
+    assert np.array_equal(revisit.load(path), anchor)
+    second.texture = (second.texture * .74).astype(np.uint8)
+    second(0., *pose, 1.)
+    assert revisit.recoveries == 1 and revisit.fixed
+    assert np.linalg.norm(revisit.pose[:3, 3]) < .5
+    anchor[0, 0] = -1
+    first.save(path, anchor)
+    with pytest.raises(ValueError):
+        StereoMap(camera).load(path)
+
+
 def test_filter_gate_and_camera_flight():
     try:
         sim = kestrel_py()

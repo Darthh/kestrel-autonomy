@@ -105,6 +105,7 @@ struct Scenario {
   std::string landing_target;
   // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
+  bool map_camera_alt = false;
   std::string map_source;
 
   // Sensor outages and attacks
