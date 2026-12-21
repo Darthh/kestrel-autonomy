@@ -51,3 +51,17 @@ def test_flight_runs_on_pixels():
     result = fly(Path(__file__).parents[2] / "experiments/yard.cfg", 3.5, spp=4)
     assert result["frames"] == 70 and result["velocities"] > 0
     assert np.isfinite(result["velocity_rmse_mps"])
+    assert 0 < result["vio_updates"] <= result["velocities"]
+    assert np.isfinite(result["vio_relative_rmse_m"])
+
+
+def test_no_features_no_visual_update():
+    camera = RenderedSurvey(water=True)
+    camera(0., POSE, LEVEL, 1.)
+    assert camera(.05, (.1, 0., -9.), LEVEL, 1.) is None
+    camera = RenderedSurvey(shutter_ms=40.)
+    camera(0., POSE, LEVEL, 1.)
+    camera(.05, (.25, 0., -9.), LEVEL, 1.)
+    assert np.isfinite(camera.rgb).all()
+    with pytest.raises(ValueError):
+        RenderedSurvey(shutter_ms=60.)

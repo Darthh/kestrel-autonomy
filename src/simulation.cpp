@@ -406,6 +406,8 @@ struct AgentSim::State {
   double battery = 100.0;
   Edge gps_edge, vo_edge, link_edge, texture_edge, video_edge;
   Camera camera_model;
+  DeepPtr<NavFilter> vio;
+  int vio_updates = 0;
   bool camera_valid = true;
   double contrast = 1.0;
   double quality() const {
@@ -780,6 +782,7 @@ bool AgentSim::State::step() {
     if (failed_gyro_axis >= 0) imu.gyro(failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
     battery = vehicle.battery().usable();
     nav->predict(imu.accel, imu.gyro, dt);
+    if (vio) vio->predict(imu.accel, imu.gyro, dt);
     if (reference) reference->predict(imu.accel, imu.gyro, dt);
     accel_sum += imu.accel;
     ++accel_count;
@@ -870,6 +873,11 @@ bool AgentSim::State::step() {
       const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
       nav->update(m);
       if (reference) reference->update(m);
+      // The image displacement spans two exposures. Fuse at its midpoint.
+      if (vio) {
+        const int lag = vo_delay_steps + static_cast<int>(vo_every / 2);
+        if (vio->update(voMeasurement(vo_queue.front().second, spec.vo_sigma, lag))) ++vio_updates;
+      }
       vo_queue.pop_front();
     }
     if (n % drag_every == 0) {
@@ -1088,7 +1096,26 @@ void AgentSim::setEnvironmentLog(std::ostream* output) {
                "rotor_assist_mps2,charge_pct,texture_quality,texture_rejected\n";
 }
 
-void AgentSim::setCamera(Camera camera) { st_->camera_model = std::move(camera); }
+void AgentSim::setCamera(Camera camera) {
+  st_->camera_model = std::move(camera);
+  st_->vio.reset();
+  st_->vio_updates = 0;
+}
+
+void AgentSim::enableVio() {
+  if (!st_->camera_model || time() != 0.0) throw std::logic_error("VIO needs a camera at launch");
+  auto params = st_->params;
+  params.history += static_cast<int>(st_->vo_every);
+  // Calibrated metric stereo. Synthetic velocity bias and scale walks do not apply.
+  params.vo_bias_sigma = 0;
+  params.scale_rw = 0;
+  MatN cov = defaultStartCov();
+  cov.diagonal().segment<4>(idx::BVO).setConstant(1e-12);
+  st_->vio = makeFilter("eskf", params, NavState{}, cov);
+}
+
+const NavFilter* AgentSim::vio() const { return st_->vio.get(); }
+int AgentSim::vioUpdates() const { return st_->vio_updates; }
 
 bool AgentSim::step() { return st_->step(); }
 double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }

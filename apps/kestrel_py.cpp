@@ -75,11 +75,30 @@ class Flight {
   Flight(const std::string& config, std::uint64_t seed)
       : scenario_(Scenario::fromConfig(Config::parse(config, "python"))), agent_(scenario_, seed) {}
 
+  void setVio(py::function renderer) {
+    if (agent_.time() != 0.0 || !py::hasattr(renderer, "predict_pose"))
+      throw std::invalid_argument("set_vio needs a predictive stereo camera before launch");
+    setCamera(std::move(renderer));
+    agent_.enableVio();
+  }
+
+  py::dict vioState() const {
+    if (!agent_.vio()) throw std::logic_error("call set_vio before launch");
+    const auto& x = agent_.vio()->state();
+    py::dict result;
+    result["p"] = py::make_tuple(x.p.x(), x.p.y(), x.p.z());
+    result["q"] = py::make_tuple(x.q.w(), x.q.x(), x.q.y(), x.q.z());
+    result["v"] = py::make_tuple(x.v.x(), x.v.y(), x.v.z());
+    result["updates"] = agent_.vioUpdates();
+    return result;
+  }
+
   void setCamera(py::function renderer) {
     // The callback belongs to Flight and is never copied on a worker thread.
     camera_ = std::move(renderer);
     agent_.setCamera([this](double t, const TruthState& x, double quality) -> std::optional<Vec3> {
       py::gil_scoped_acquire lock;
+      if (agent_.vio()) camera_.attr("predict_pose")(t, vioState());
       py::object result = camera_(t, py::make_tuple(x.p.x(), x.p.y(), x.p.z()),
                                  py::make_tuple(x.q.w(), x.q.x(), x.q.y(), x.q.z()), quality);
       if (result.is_none()) return std::nullopt;
@@ -277,6 +296,8 @@ PYBIND11_MODULE(kestrel_py, m) {
       .def("request_return", &Flight::requestReturn, py::arg("why") = "requested")
       .def("result", &Flight::result)
       .def("time", &Flight::time)
+      .def("set_vio", &Flight::setVio)
+      .def("vio_state", &Flight::vioState)
       .def("done", &Flight::done);
   py::class_<Batch>(m, "Batch")
       .def(py::init<std::size_t, unsigned>(), py::arg("size"), py::arg("threads") = 0)

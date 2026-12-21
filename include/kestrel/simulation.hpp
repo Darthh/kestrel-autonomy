@@ -62,6 +62,9 @@ class AgentSim {
   // Renderer only. The navigation filter receives just the resulting body velocity.
   using Camera = std::function<std::optional<Vec3>(double, const TruthState&, double)>;
   void setCamera(Camera camera);
+  void enableVio();
+  const NavFilter* vio() const;
+  int vioUpdates() const;
   void setEnvironmentLog(std::ostream* output);
   bool step();  // false once the run is over: mission finished, diverged or out of time
   double time() const;

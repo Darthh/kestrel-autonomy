@@ -22,10 +22,18 @@ python -m pip install mitsuba==3.7.1
 python -m kestrel_tools.render experiments/yard.cfg --light noon --output runs/noon
 python -m kestrel_tools.render experiments/yard.cfg --light sunset --output runs/sunset
 python -m kestrel_tools.render experiments/yard.cfg --light night --output runs/night
-python -m pytest -q tools/tests/test_render.py
+python -m kestrel_tools.render experiments/yard.cfg --water
+python -m kestrel_tools.render experiments/yard.cfg --light sunset --shutter-ms 30 --exposure 2
+python -m pytest -q tools/tests/test_render.py tools/tests/test_vio.py
 ```
 
-Each run starts with the same seed, cuts GPS at 3 s in this example, and advances for 6 s by default. The CPU path tracer renders two pinhole views per capture. Only grayscale images go into the stereo tracker. Its velocity enters the delayed flight filter. The JSON reports the number of estimates and their vector RMSE against interval displacement in the previous body frame. Dropouts count against availability and are excluded from RMSE. An unlit night may yield no estimates. The closed-loop flight paths can diverge.
+Each run starts with the same seed, cuts GPS at 3 s in this example, and advances for 6 s by default. The CPU path tracer renders two pinhole views per capture. The tracker takes grayscale stereo and an inertial prediction. Its image-derived velocity enters the delayed flight filter. The JSON reports the number of estimates and their vector RMSE against interval displacement in the previous body frame. Dropouts count against availability and are excluded from RMSE. An unlit night may yield no estimates. The closed-loop flight paths can diverge.
+
+The rendered runner uses `Flight.set_vio(camera)`. It runs a separate loosely coupled error-state Kalman filter starting level and at rest in a local frame. Each IMU sample propagates position, velocity, attitude and bias estimates. These poses predict the projection of stereo landmarks at the next capture. Optical flow, a reverse tracking check and RANSAC PnP estimate motion from the images. The VIO filter fuses accepted velocities at the middle of each exposure interval and replays the subsequent IMU samples. Tracking loss leaves it inertial. The primary flight filter receives the original image measurement and its usual aids, avoiding double fusion of the VIO estimate.
+
+`vio.csv` records the predicted trajectory at camera times with simulator truth alongside for scoring. `vio_relative_rmse_m` compares 3D displacements from the first frame, including frames with visual dropouts. `vio_updates` counts visual measurements accepted after latency and innovation gating. GPS, heading, terrain, range and truth never enter this independent estimator. This is Kestrel's own VIO implementation. It assumes a calibrated camera and IMU and does not estimate time offset.
+
+The optional shutter integrates five poses over the last 0–50 ms. Exposure scales radiance before saturation. High values can wash out features on reflective surfaces. The water option replaces pavement with a smooth refractive surface. The tracker can fail from the images alone. These effects and the renderer's sampling noise are illustrative.
 
 Use a fresh output folder for each recording. Alongside the usual NPZ stereo and depth files, PNGs show the left view in color. Depth is approximate at silhouettes where pixel samples cover several surfaces. The default render is 160×120 at 8 samples per pixel. Increase `--spp` to reduce noise. This is slower than real time.
 
