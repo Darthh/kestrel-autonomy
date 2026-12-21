@@ -43,7 +43,7 @@ struct FilterParams {
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
 };
 
-enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar };
+enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly };
 const char* toString(Sensor sensor);
 
 // Measurement vectors are at most 3-D. Fixed maximum sizes keep them off the heap.
@@ -60,6 +60,7 @@ struct Measurement {
   int delay_steps = 0;  // how many IMU steps ago it was taken; 0 = now
   Vec3 anchor = Vec3::Zero();  // Range: the point ranged to (a neighbour's estimated position);
                                // TerrainHeight, Lidar: the local terrain plane (c, dh/dn, dh/de);
+                               // Anomaly: local field (intercept, nT/m north, nT/m east)
                                // Flow: (range, 0, 0)
   Vec3 axis = Vec3::Zero();    // Lidar: the beam's direction in the body frame
 };

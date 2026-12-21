@@ -230,6 +230,7 @@ struct AgentSim::State {
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
     target_rng = Rng(seed + 71);
+    if (s.mag_nav) anomaly_rng.emplace(seed + 79);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
@@ -350,7 +351,9 @@ struct AgentSim::State {
   GroundTexture ground;
   Rng map_rng;  // its own stream, so switching map navigation on leaves the rest of the run alike
   MapCameraSpec map_cam;
-  SensorHealth map_health;
+  SensorHealth map_health, anomaly_health;
+  std::optional<Rng> anomaly_rng;
+  Edge anomaly_tracking{false};
   long map_every = 1;
   bool terrain_tracking = false;  // laser heights go straight into the filter
   int terrain_rejects = 0;
@@ -854,6 +857,29 @@ bool AgentSim::State::step() {
       }
       fuse(*nav, m, mag_health, "mag", tn, events);
       if (reference && mag_health.healthy()) reference->update(m);
+    }
+    if (anomaly_rng && n % every(spec.imu_rate, 2.0) == 0) {
+      const auto& field = s.mag_truth_grid.empty() ? s.mag_grid : s.mag_truth_grid;
+      const auto sample = anomalyAt(field, s.mag_step, vehicle.truth().p.head<2>());
+      bool used = false;
+      if (sample && !inAny(s.mag_disturbances, tn) && mag_health.healthy()) {
+        const double reading = sample->x() + s.mag_bias_nt + anomaly_rng->normal(s.mag_noise_nt);
+        // Each filter linearizes at its own position. Only the scalar reading comes from truth.
+        const auto measure = [&](const NavFilter& filter) -> std::optional<Measurement> {
+          const auto& p = filter.state().p;
+          if (std::abs(-p.z() - s.mag_height) > 5.0 ||
+              filter.cov().topLeftCorner<2, 2>().trace() > sq(0.5 * s.mag_step)) return std::nullopt;
+          return anomalyMeasurement(reading, s.mag_noise_nt, s.mag_grid, s.mag_step, p.head<2>());
+        };
+        if (const auto m = measure(*nav)) {
+          const bool healthy = anomaly_health.healthy();
+          used = fuse(*nav, *m, anomaly_health, "mag_nav", tn, events) && healthy;
+        }
+        if (reference && anomaly_health.healthy()) {
+          if (const auto m = measure(*reference)) reference->update(*m);
+        }
+      }
+      anomaly_tracking.update(used, tn, "mag_nav_lost", "mag_nav_tracking", events);
     }
     if (s.scene_vision && (n % vo_every == 0 || (s.optical_flow && n % flow_every == 0))) {
       contrast = quality();

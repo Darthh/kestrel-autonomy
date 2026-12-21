@@ -431,6 +431,23 @@ On 20 seeds each:
 
 
 
+## Magnetic anomaly navigation
+
+With `mag_nav=1` the simulator adds a 2 Hz scalar magnetometer reading in nanotesla (nT), independent of the compass heading update. Try the same seeded survey with and without it.
+
+```sh
+./build/kestrel_sim experiments/magnetic.cfg --out runs/mag --seeds 1-20
+./build/kestrel_sim experiments/magnetic.cfg --out runs/no-mag --seeds 1-20 --set mag_nav=0
+```
+
+The example cuts GPS and VO together from 25 to 115 s. It uses a synthetic, high-gradient field and a slightly different sensor grid. The simulated sensor samples `mag_truth_grid` at the true location and adds `mag_bias_nt` (default 0) and white noise with standard deviation `mag_noise_nt` (default 2). Omit the truth grid to use the same field as the map. A separate random stream keeps other sensors reproducible.
+
+For a local survey, supply a compensated, constant-height anomaly grid as one whitespace-separated `mag_grid` line. Use an odd square (3–257 samples per side), centred on NED (0,0), with rows running south to north and columns west to east. Set `mag_step` to equal spacing in metres and `mag_height` to height above the NED datum (default mission altitude). No main-field or aircraft interference compensation is performed here. A raw compass or total field is unsuitable.
+
+Each filter independently interpolates its reference map at its own estimate. Its scalar update uses the two local horizontal derivatives, so a single observation constrains only the direction of the gradient. It needs a nearby starting estimate and changing gradients to constrain both axes. It skips out-of-map samples, altitude offsets above 5 m, horizontal uncertainty above half a cell, field changes smaller than one noise sigma per cell, unhealthy heading and configured magnetic disturbances. The usual innovation and sensor health gates apply. Inspect `mag_nav_tracking`, `mag_nav_lost`, `mag_nav_isolated` and `mag_nav_readmitted`.
+
+This is a local simulation experiment. The model holds the field constant within the height band and omits temporal field variation. Interference, map errors and low gradients can degrade it. The example includes no measured flight data.
+
 ## Map-matching navigation
 
 Visual odometry and terrain matching are relative: they slow drift down but never remove it. With `map_nav = 1`, a gimballed nadir camera (24 × 24 pixels, 60° field of view) gives absolute fixes while GPS is out. Its image is correlated (normalized cross-correlation) against a reference orthophoto over the filter's 3-sigma area, on a coarse grid and then a fine one. A match is refused when the image has no texture, the peak is weak, or another place fits almost as well.

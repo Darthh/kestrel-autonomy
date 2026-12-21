@@ -171,6 +171,7 @@ static std::vector<std::pair<int, double>> indexedTimes(const Config& c, const s
 
 Scenario Scenario::fromConfig(const Config& c) {
   std::set<std::string> known = {
+      "mag_nav", "mag_grid", "mag_truth_grid", "mag_step", "mag_height", "mag_noise_nt", "mag_bias_nt",
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
       "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
@@ -329,6 +330,26 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.motor_tau >= 0.0 && s.motor_tau <= 1.0, "motor_tau must be in [0, 1] s");
   require(s.payload_fraction >= 0 && s.payload_fraction <= 0.5, "payload_fraction must be in [0, 0.5]");
   require(s.thrust_to_weight > 1.05 * (1.0 + s.payload_fraction), "thrust_to_weight must lift the payload with 5 % to spare");
+  s.mag_nav = c.number("mag_nav", 0.0) != 0.0;
+  s.mag_step = c.number("mag_step", 0.0);
+  s.mag_height = c.number("mag_height", s.altitude);
+  s.mag_noise_nt = c.number("mag_noise_nt", s.mag_noise_nt);
+  s.mag_bias_nt = c.number("mag_bias_nt", 0.0);
+  if (c.has("mag_grid")) s.mag_grid = c.numbers("mag_grid");
+  if (c.has("mag_truth_grid")) s.mag_truth_grid = c.numbers("mag_truth_grid");
+  if (s.mag_nav || c.has("mag_grid") || c.has("mag_truth_grid")) {
+    const auto side = static_cast<std::size_t>(std::sqrt(s.mag_grid.size()));
+    require(side >= 3 && side <= 257 && side * side == s.mag_grid.size() && side % 2 == 1,
+            "mag_grid needs an odd square from 3x3 to 257x257");
+    require(!c.has("mag_truth_grid") || s.mag_truth_grid.size() == s.mag_grid.size(),
+            "mag_truth_grid must match mag_grid");
+    for (const auto* grid : {&s.mag_grid, &s.mag_truth_grid})
+      for (double value : *grid) require(std::abs(value) <= 100000, "invalid anomaly in nT");
+    require(s.mag_step >= 1 && s.mag_step <= 10000 && s.mag_height >= 0 && s.mag_height <= 10000,
+            "invalid anomaly grid step or height");
+    require(s.mag_noise_nt >= 0.01 && s.mag_noise_nt <= 10000 && std::abs(s.mag_bias_nt) <= 100000,
+            "invalid magnetic noise or bias in nT");
+  }
   if (c.has("elevation_grid")) {
     s.elevation_grid = c.numbers("elevation_grid");
     s.elevation_step = c.number("elevation_step", 0.0);
