@@ -88,6 +88,16 @@ class Flight {
     });
   }
 
+  py::tuple estimatedPose() const {
+    const auto& x = agent_.navigation().state();
+    return py::make_tuple(py::make_tuple(x.p.x(), x.p.y(), x.p.z()),
+                          py::make_tuple(x.q.w(), x.q.x(), x.q.y(), x.q.z()));
+  }
+
+  bool visualFix(double north, double east, double sigma) {
+    return agent_.fuseVisualFix(Vec2(north, east), sigma);
+  }
+
   // Advances up to `seconds` of simulated time; false once the flight is over.
   bool advance(double seconds) {
     const double until = agent_.time() + seconds;
@@ -272,6 +282,8 @@ PYBIND11_MODULE(kestrel_py, m) {
       .def(py::init<const std::string&, std::uint64_t>(), py::arg("config"), py::arg("seed"))
       .def("advance", &Flight::advance, py::arg("seconds"), py::call_guard<py::gil_scoped_release>())  // threads fly in parallel
       .def("set_camera", &Flight::setCamera)
+      .def("estimated_pose", &Flight::estimatedPose)
+      .def("visual_fix", &Flight::visualFix)
       .def("progress", &Flight::progress)
       .def("features", &Flight::features)
       .def("request_return", &Flight::requestReturn, py::arg("why") = "requested")
