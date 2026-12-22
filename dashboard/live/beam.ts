@@ -2,28 +2,64 @@
 import { BeamScene } from "./beam-scene.ts";
 import type { View } from "./beam-scene.ts";
 
-/** Each city's name and views; the first view opens. */
-const CITIES: Record<string, { name: string; views: Record<string, View> }> = {
+/** Each area's name and views, and the city it lies in if that has another name. The first view opens. */
+const CITIES: Record<string, { name: string; folder?: string; views: Record<string, View> }> = {
   "san-diego": { name: "San Diego", views: {
-  Downtown: { target: [-250, 640, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
-  Waterfront: { target: [-1000, 560, 15], yaw: 1.35, pitch: 0.2, distance: 950 },
-  "Coronado Bridge": { target: [650, -1750, 40], yaw: -0.62, pitch: 0.24, distance: 1900 },
-  "Balboa Park": { target: [1050, 2350, 80], yaw: 3.55, pitch: 0.3, distance: 1500 },
-  Airport: { target: [-2500, 2550, 10], yaw: 2.2, pitch: 0.28, distance: 1900 },
-  "Hotel del Coronado": { target: [-1530, -3000, 12], yaw: 0.75, pitch: 0.24, distance: 750 },
+    Downtown: { target: [-250, 640, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
+    "USS Midway": { target: [-1239, 536, 24], yaw: 0.75, pitch: 0.32, distance: 440 },
+    Waterfront: { target: [-1000, 1050, 15], yaw: 1.35, pitch: 0.2, distance: 900 },
+    "Petco Park": { target: [464, -172, 20], yaw: 0.35, pitch: 0.46, distance: 480 },
+    "Coronado Bridge": { target: [650, -1750, 40], yaw: -0.62, pitch: 0.24, distance: 1900 },
+    "Balboa Park": { target: [1010, 2500, 100], yaw: 0.5, pitch: 0.34, distance: 520 },
+    Airport: { target: [-3100, 2650, 10], yaw: 5.3, pitch: 0.28, distance: 1700 },
+    "Hotel del Coronado": { target: [-1525, -3110, 18], yaw: 0.4, pitch: 0.3, distance: 420 },
   } },
   "mission-bay": { name: "Mission Bay", views: {
     "Mission Bay": { target: [-100, -300, 10], yaw: 0.35, pitch: 0.36, distance: 2900 },
-    SeaWorld: { target: [-650, -1230, 15], yaw: 0.5, pitch: 0.3, distance: 900 },
+    SeaWorld: { target: [-780, -1130, 25], yaw: 0.5, pitch: 0.3, distance: 760 },
+    "Giant Dipper": { target: [-3125, -530, 12], yaw: 5.1, pitch: 0.24, distance: 330 },
     "Mission Beach": { target: [-3150, -700, 10], yaw: 0.95, pitch: 0.26, distance: 1100 },
-    "Pacific Beach": { target: [-2850, 2150, 15], yaw: 0.75, pitch: 0.3, distance: 1500 },
+    "Ocean Beach Pier": { target: [-3650, -2950, 8], yaw: 0.6, pitch: 0.26, distance: 760 },
     "Fiesta Island": { target: [900, 300, 5], yaw: 2.4, pitch: 0.3, distance: 1700 },
     "Old Town": { target: [1920, -2340, 30], yaw: 0.6, pitch: 0.3, distance: 1300 },
+    "University of San Diego": { target: [2575, -420, 90], yaw: 0.5, pitch: 0.28, distance: 420 },
+  } },
+  "pacific-beach": { name: "Pacific Beach", folder: "mission-bay", views: {
+    "Pacific Beach": { target: [-2850, 2150, 15], yaw: 0.75, pitch: 0.3, distance: 1500 },
+    "Crystal Pier": { target: [-3690, 2230, 8], yaw: 0.65, pitch: 0.28, distance: 400 },
+    "Garnet Avenue": { target: [-3050, 2430, 15], yaw: 1.2, pitch: 0.34, distance: 620 },
+    "Sail Bay": { target: [-2600, 1250, 5], yaw: 0.2, pitch: 0.28, distance: 1300 },
+    "Kate Sessions Park": { target: [-1750, 3550, 90], yaw: 3.4, pitch: 0.3, distance: 1100 },
+  } },
+  "la-jolla": { name: "La Jolla", views: {
+    "La Jolla": { target: [-1700, -700, 40], yaw: 0.75, pitch: 0.34, distance: 2700 },
+    "La Jolla Cove": { target: [-2380, -1300, 15], yaw: 2.6, pitch: 0.32, distance: 800 },
+    "Children's Pool": { target: [-2950, -1500, 5], yaw: 2.4, pitch: 0.4, distance: 260 },
+    "Scripps Pier": { target: [-820, 625, 10], yaw: 0.45, pitch: 0.24, distance: 620 },
+    "UC San Diego": { target: [882, 2230, 130], yaw: 0.6, pitch: 0.32, distance: 330 },
+    "Salk Institute": { target: [78, 2894, 118], yaw: 1.2, pitch: 0.5, distance: 280 },
+    "Mount Soledad": { target: [217, -2350, 255], yaw: 0.6, pitch: 0.26, distance: 240 },
+    "University City": { target: [1713, 598, 125], yaw: 0.65, pitch: 0.24, distance: 420 },
+  } },
+  miramar: { name: "Miramar", views: {
+    Miramar: { target: [-100, -500, 135], yaw: 0.35, pitch: 0.36, distance: 2900 },
+    "Flight line": { target: [-60, -680, 135], yaw: 0.6, pitch: 0.34, distance: 620 },
+    "Miramar Road": { target: [150, 1450, 130], yaw: 0.9, pitch: 0.32, distance: 1200 },
+    "Mira Mesa": { target: [-700, 3000, 130], yaw: 0.2, pitch: 0.36, distance: 1500 },
+    "Miramar Reservoir": { target: [3400, 3500, 200], yaw: 0.5, pitch: 0.32, distance: 1300 },
+  } },
+  oceanside: { name: "Oceanside", views: {
+    Oceanside: { target: [-2150, -900, 20], yaw: 0.8, pitch: 0.32, distance: 2300 },
+    "Oceanside Pier": { target: [-2480, -1320, 10], yaw: 0.7, pitch: 0.24, distance: 700 },
+    Harbor: { target: [-3050, 250, 5], yaw: 0.6, pitch: 0.34, distance: 1200 },
+    "Mission San Luis Rey": { target: [3780, 3040, 35], yaw: 0.05, pitch: 0.3, distance: 260 },
+    Airport: { target: [774, 1441, 15], yaw: 1.0, pitch: 0.32, distance: 1300 },
   } },
 };
 const asked = new URLSearchParams(location.search).get("city") ?? "";
 const CITY = Object.hasOwn(CITIES, asked) ? asked : "san-diego";
-const PATH = `assets/beam/${CITY}/`;
+const FOLDER = CITIES[CITY].folder ?? CITY;
+const PATH = `assets/beam/${FOLDER}/`;
 const PLACES = CITIES[CITY].views;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -169,7 +205,7 @@ function listen() {
     $("places").append(button);
   }
   $("where").textContent = CITIES[CITY].name + ", 8 × 8 km";
-  // The other city opens in a fresh page, which frees this one's graphics memory.
+  // Another city opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(CITIES)) $("city-name").append(new Option(name, key, false, key === CITY));
   $("city-name").onchange = () => location.replace("?city=" + $<HTMLSelectElement>("city-name").value);
   hour.addEventListener("input", setHour);
@@ -184,7 +220,7 @@ function listen() {
 
 try {
   const loading = new BeamScene(canvas);
-  await loading.load(CITY);
+  await loading.load(FOLDER);
   scene = loading;
   listen();
   setHour();

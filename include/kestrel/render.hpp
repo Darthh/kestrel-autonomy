@@ -28,6 +28,7 @@ struct RenderMesh {
   std::vector<std::uint8_t> label, surface;
   std::vector<std::int32_t> object;
   std::vector<float> base;  // height a facade counts its floors from
+  std::vector<float> bays;  // empty, or four each: a facade's bay and floor in metres and the shares of them that are window, 0 to vary by object
   std::size_t size() const { return label.size(); }
   void append(const RenderMesh& other);
   void check() const;  // throws std::invalid_argument when the columns disagree

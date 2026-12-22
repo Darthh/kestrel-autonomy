@@ -110,6 +110,10 @@ export interface Estimate {
 export const sites: Record<string, string> = {
   "mission-bay": "Mission Bay",
   "san-diego": "Downtown San Diego",
+  "pacific-beach": "Pacific Beach",
+  "la-jolla": "La Jolla",
+  miramar: "Miramar",
+  oceanside: "Oceanside",
   "torrey-pines": "Torrey Pines",
   "san-elijo": "San Elijo Lagoon",
   hodges: "Lake Hodges",

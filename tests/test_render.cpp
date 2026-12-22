@@ -112,3 +112,24 @@ TEST(Render, CornersBehindTheCameraAreClippedAndBadInputIsRefused) {
   EXPECT_THROW(s.render(c, {}), std::invalid_argument);
   EXPECT_THROW(RenderScene(400, std::vector<float>(10), 21, std::vector<std::uint8_t>(1), 1), std::invalid_argument);
 }
+
+TEST(Render, AWallWithItsOwnBaysHasItsWindowsThere) {
+  RenderScene s = field();
+  RenderMesh wall;  // 20 m wide, 50 m north: bays of 10 m, half of each window
+  quad(wall, {{{-110, 50, 2}, {-90, 50, 2}, {-90, 50, 12}, {-110, 50, 12}}}, Label::Building, 7, Surface::Facade);
+  wall.bays = {10, 10, 0.5f, 0.8f, 10, 10, 0.5f, 0.8f};
+  RenderMesh plain;  // a mesh without the column may join one with it
+  quad(plain, {{{-60, 50, 2}, {-50, 50, 2}, {-50, 50, 12}, {-60, 50, 12}}}, Label::Building, 8);
+  s.add(plain);
+  s.add(wall);
+  const Picture p = s.render(north(-100, 0, 7), {});
+  const auto red = [&](double east) { return static_cast<int>(p.rgb[3 * pixel(static_cast<int>(50 + east), 40)]); };
+  // Windows sit from 2.5 to 7.5 m in each bay, and the wall between them.
+  EXPECT_EQ(red(-5.5), red(4.5));
+  EXPECT_EQ(red(-1.5), red(0.5));
+  EXPECT_GT(red(0.5), red(4.5) + 30);
+  wall.bays.pop_back();
+  EXPECT_THROW(s.add(wall), std::invalid_argument);
+  wall.bays = {10, 0, 0.5f, 0.8f, 10, 10, 0.5f, 0.8f};
+  EXPECT_THROW(s.add(wall), std::invalid_argument);
+}

@@ -322,6 +322,96 @@ void main() {
   color = vec4(air(wireframe(rgb,world,wires(bary)),world),1.);
 }`;
 
+// Landmarks: models of their own, with a table of materials (tools/beam_landmarks/kit.py).
+export const markVertex = `
+layout(location=0) in vec3 place;
+layout(location=1) in vec3 facing;
+layout(location=2) in vec2 spot;     // along and up the wall, in 1/20 m
+layout(location=3) in float material;
+out vec3 world, normal;
+out vec2 wall, quad;
+flat out int look;
+void main() {
+  world = place;
+  normal = facing;
+  wall = spot*.05;
+  look = int(material+.5);
+  int k = gl_VertexID%4;
+  quad = vec2(k==1||k==2,k>1);
+  gl_Position = project(world);
+}`;
+
+export const markFragment = `
+uniform sampler2D materials;
+in vec3 world, normal;
+in vec2 wall, quad;
+flat in int look;
+out vec4 color;
+float bars(float x,float w) {
+  float soft = max(fwidth(x),.0001);
+  float edge = abs(fract(x)-.5);
+  return mix(1.-smoothstep(w*.5-soft*.5,w*.5+soft*.5,edge),w,smoothstep(.35,.9,soft));
+}
+void main() {
+  vec4 paint = texelFetch(materials,ivec2(0,look),0), size = texelFetch(materials,ivec2(1,look),0);
+  int kind = int(paint.a+.5);
+  if (kind==9) {
+    // A lattice or a net: bars and diagonals, and the gaps between them.
+    vec2 g = wall/size.x, f = abs(fract(g)-.5), s = fwidth(g);
+    float line = max(max(f.x,f.y),.5-.7*min(abs(fract(g.x+g.y)-.5),abs(fract(g.x-g.y)-.5)));
+    float some = max(s.x,s.y);
+    if (some>.5 ? hash(vec3(gl_FragCoord.xy,1.))>1.6*size.y : line<.5-.5*size.y) discard;
+  }
+  if (casting!=0) return;
+  float far = distance(world,eye), close = 1.-smoothstep(90.,420.,far);
+  vec3 d = (world-eye)/far, n = normalize(normal);
+  if (dot(n,d)>0.) n = -n;
+  vec3 r = reflect(d,n), rgb = paint.rgb, emit = vec3(0);
+  float fresnel = .16+.84*pow(1.-abs(dot(d,n)),4.);
+  float grime = noise(world.xy*.31+world.z*.17)*.6+noise(vec2(wall.x*1.3,wall.y*.35))*.4;
+  if (kind==0) rgb *= (.93+.13*grime)*(1.+close*.07*(noise(wall*9.)-.5));
+  else if (kind==1) { rgb *= .95+.08*grime; emit = haze(r)*fresnel*.4*(1.-dark()); }
+  else if (kind==2 || kind==3) {
+    // A curtain wall, or windows in masonry: bays and floors, lit rooms at night, blinds and reveals close by.
+    vec2 grid = wall/size.xy, cell = fract(grid), room = floor(grid);
+    float seed = float(look), pane = bars(grid.x,size.z)*bars(grid.y,size.w);
+    if (abs(n.z)>.7) pane = 0.;
+    bool glass = kind==2;
+    vec2 off = abs(cell-.5)/size.zw;
+    float frame = pane*smoothstep(.42,.48,max(off.x,off.y))*close;
+    float reveal = glass ? 0. : close*pane*smoothstep(.16,.5,(cell.y-.5)/size.w);
+    float blind = close*step(.62,hash(vec3(room,seed+2.)))*step(cell.y,.5+size.w*.5)*step(.5-size.w*.1,cell.y);
+    vec3 inside = glass ? paint.rgb*(.86+.2*hash(vec3(room,seed+6.))) : mix(vec3(.12,.14,.16),vec3(.5,.48,.44),blind*.55);
+    vec3 solid = glass ? mix(paint.rgb,vec3(.62,.65,.67),.45) : paint.rgb*(.95+.09*grime);
+    rgb = mix(solid,inside,pane);
+    rgb = mix(rgb,glass ? solid*.8 : vec3(.78,.77,.74),frame*.6)*(1.-.45*reveal);
+    if (!glass) rgb *= 1.-.12*smoothstep(.93,1.,cell.y)*(1.-smoothstep(.25,.7,fwidth(grid.y)));
+    emit = haze(r)*fresnel*(pane-frame*.7)*(glass ? .7 : .3)*(1.-dark())*(1.-reveal);
+    float on = mix(step(.62,hash(vec3(room,seed))),.38,smoothstep(.4,1.1,max(fwidth(grid.x),fwidth(grid.y))));
+    vec3 lamp = mix(vec3(1.,.74,.42),vec3(.86,.93,1.),step(.6,hash(vec3(room.y,seed,9.))));
+    emit += dark()*(pane-frame*.7)*on*lamp*(.85+.7*hash(vec3(room,seed+4.)));
+  } else if (kind==4) {
+    // Clay tiles: barrels down the slope and courses across it.
+    vec2 g = vec2(wall.x/size.x,world.z*3.1);
+    float round = 1.-.34*pow(abs(fract(g.x)-.5)*2.,2.)*(1.-smoothstep(.3,.8,fwidth(g.x)));
+    float course = 1.-.2*smoothstep(.75,.98,fract(g.y))*(1.-smoothstep(.2,.7,fwidth(g.y)));
+    rgb *= mix(1.,round*course,close)*(.86+.28*hash(vec3(floor(g),4.))*close+.14*(1.-close))*(.92+.16*grime);
+  } else if (kind==5) rgb = photoAt(world.xy)*1.12;
+  else if (kind==6) emit = dark()*paint.rgb*1.7;
+  else if (kind==7) {
+    // Fabric glows with the light behind it, by day and by night.
+    rgb *= .97+.05*grime;
+    emit = paint.rgb*(.12*sunlight()*max(0.,dot(-n,sun))+dark()*vec3(.5,.47,.42));
+  } else if (kind==8) {
+    float g = wall.y/size.x;
+    rgb *= (1.-.4*close*smoothstep(.86,.98,fract(g))*(1.-smoothstep(.3,.8,fwidth(g))))*(.84+.26*hash(vec3(floor(g),floor(wall.x/3.),2.)));
+  }
+  rgb = shine(rgb,world,n)+emit;
+  vec2 f = quad;
+  float line = wires(f.x>f.y ? vec3(1.-f.x,f.x-f.y,f.y) : vec3(1.-f.y,f.y-f.x,f.x));
+  color = vec4(air(wireframe(rgb,world,line),world),1.);
+}`;
+
 // Broad crowns and palms, each a unit shape scaled to the tree the lidar measured.
 export const treeVertex = `
 layout(location=0) in vec2 place;

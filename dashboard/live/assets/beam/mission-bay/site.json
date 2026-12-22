@@ -13,14 +13,14 @@
   "minM": -6,
   "maxM": 116,
   "counts": {
-    "prisms": 37935,
-    "rings": 38017,
-    "points": 247385,
-    "triangles": 138947,
-    "trees": 96526,
+    "prisms": 38171,
+    "rings": 38253,
+    "points": 248318,
+    "triangles": 138767,
+    "trees": 96485,
     "lights": 14847,
     "cars": 11760,
-    "decks": 148,
-    "deckPoints": 2004
+    "decks": 144,
+    "deckPoints": 1980
   }
 }

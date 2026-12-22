@@ -120,13 +120,21 @@ void RenderMesh::append(const RenderMesh& o) {
   surface.insert(surface.end(), o.surface.begin(), o.surface.end());
   object.insert(object.end(), o.object.begin(), o.object.end());
   base.insert(base.end(), o.base.begin(), o.base.end());
+  if (!bays.empty() || !o.bays.empty()) {
+    bays.resize(4 * (label.size() - o.label.size()));
+    bays.insert(bays.end(), o.bays.begin(), o.bays.end());
+    bays.resize(4 * label.size());
+  }
 }
 
 void RenderMesh::check() const {
   const std::size_t n = label.size();
-  if (corners.size() != 9 * n || color.size() != 3 * n || surface.size() != n || object.size() != n || base.size() != n)
+  if (corners.size() != 9 * n || color.size() != 3 * n || surface.size() != n || object.size() != n || base.size() != n || (!bays.empty() && bays.size() != 4 * n))
     throw std::invalid_argument("mesh columns differ in length");
   if (!std::all_of(corners.begin(), corners.end(), [](float v) { return std::isfinite(v); })) throw std::invalid_argument("mesh corners must be finite");
+  for (std::size_t i = 0; i < bays.size(); i += 4)
+    if (!std::all_of(&bays[i], &bays[i] + 4, [](float v) { return std::isfinite(v) && v >= 0.0f; }) || (bays[i] > 0.0f && !(bays[i + 1] > 0.0f)))
+      throw std::invalid_argument("a facade needs bays and floors above 0 m");
   if (std::any_of(label.begin(), label.end(), [](std::uint8_t v) { return v > static_cast<std::uint8_t>(Label::Drone); }) ||
       std::any_of(surface.begin(), surface.end(), [](std::uint8_t v) { return v > static_cast<std::uint8_t>(Surface::Leaves); }))
     throw std::invalid_argument("unknown label or surface");
@@ -165,6 +173,7 @@ RenderScene::RenderScene(double side, std::vector<float> heights, int samples, s
 
 // Put triangles into squares of ground, so that a view can skip those it cannot see.
 void RenderScene::sort(const RenderMesh& mesh, RenderMesh& sorted, std::vector<Chunk>& chunks) const {
+  if (!mesh.bays.empty()) sorted.bays.resize(4 * sorted.size());
   std::map<std::pair<int, int>, std::vector<std::uint32_t>> squares;
   for (std::size_t i = 0; i < mesh.size(); ++i) {
     const float* v = &mesh.corners[9 * i];
@@ -188,9 +197,11 @@ void RenderScene::sort(const RenderMesh& mesh, RenderMesh& sorted, std::vector<C
       sorted.surface.push_back(mesh.surface[i]);
       sorted.object.push_back(mesh.object[i]);
       sorted.base.push_back(mesh.base[i]);
+      if (!mesh.bays.empty()) sorted.bays.insert(sorted.bays.end(), &mesh.bays[4 * i], &mesh.bays[4 * i] + 4);
     }
     chunks.push_back(c);
   }
+  if (!sorted.bays.empty()) sorted.bays.resize(4 * sorted.size());
 }
 
 void RenderScene::add(const RenderMesh& mesh) {
@@ -460,11 +471,13 @@ Picture RenderScene::render(const PinholeCamera& cam, const Daylight& light, con
               const Vector2f along = Vector2f(-normal.y(), normal.x()).normalized();
               const float height = p.z() - mesh.base[row], u = along.dot(p.head<2>());
               const float style = hash(object, 11), glass = style > 0.72f ? 1.0f : 0.0f;
-              const float bay = glass > 0 ? 1.6f : 2.6f + 1.6f * hash(object, 12), floor = 3.3f + 0.5f * hash(object, 13);
+              const float* own = !mesh.bays.empty() && mesh.bays[4 * row] > 0.0f ? &mesh.bays[4 * row] : nullptr;
+              const float bay = own ? own[0] : glass > 0 ? 1.6f : 2.6f + 1.6f * hash(object, 12), floor = own ? own[1] : 3.3f + 0.5f * hash(object, 13);
               const auto column = static_cast<std::int32_t>(std::floor(u / bay)), storey = static_cast<std::int32_t>(std::floor(height / floor));
               const float edge = glass > 0 ? 0.04f : 0.22f, fu = fract(u / bay), fv = fract(height / floor);
-              const float inside = fu > edge && fu < 1.0f - edge && fv > (glass > 0 ? 0.08f : 0.28f) && fv < (glass > 0 ? 0.94f : 0.82f) ? 1.0f : 0.0f;
-              const float share = glass > 0 ? 0.80f : 0.30f;
+              const float inside = own ? (std::abs(fu - 0.5f) < 0.5f * own[2] && std::abs(fv - 0.5f) < 0.5f * own[3] ? 1.0f : 0.0f)
+                                       : fu > edge && fu < 1.0f - edge && fv > (glass > 0 ? 0.08f : 0.28f) && fv < (glass > 0 ? 0.94f : 0.82f) ? 1.0f : 0.0f;
+              const float share = own ? own[2] * own[3] : glass > 0 ? 0.80f : 0.30f;
               const float window = mix(inside, share, smooth(0.25f, 0.9f, footprint / bay));
               const Vector3f bounce = ray / stretch - 2.0f * normal.dot(ray / stretch) * normal;
               const Vector3f pane = mix(Vector3f(0.10f, 0.13f, 0.17f), skyColor(bounce, sun), 0.38f);
