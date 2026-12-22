@@ -131,3 +131,36 @@ def test_the_list_of_city_files_is_complete_and_true():
         if name.endswith(".json"):
             content = content.replace(b"\r\n", b"\n")  # Git may rewrite line ends on Windows
         assert hashlib.sha256(content).hexdigest() == listed[name], name
+
+
+def test_an_installed_copy_gets_the_files_of_its_own_release(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import urllib.error
+    new, asked = b"the city as this version knows it", []
+    (tmp_path / "SHA256SUMS").write_text(f"{hashlib.sha256(new).hexdigest()}  san-diego/x.bin\n")
+    monkeypatch.setattr(cities, "__file__", str(tmp_path / "city.py"))
+    monkeypatch.setattr(cities, "ASSETS", tmp_path / "none")
+    monkeypatch.setattr(cities, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(cities.importlib.metadata, "version", lambda name: "9.8.7")
+    served = {"v9.8.7": new, "main": b"a later city"}
+
+    def urlopen(url, timeout):
+        place = url.split("/kestrel-autonomy/")[1].split("/")[0]
+        asked.append(place)
+        if place not in served:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return io.BytesIO(served[place])
+    monkeypatch.setattr(cities.urllib.request, "urlopen", urlopen)
+    assert cities.data("san-diego/x.bin").read_bytes() == new and asked == ["v9.8.7"]
+    cities.data("san-diego/x.bin")
+    assert asked == ["v9.8.7"]  # kept
+    (tmp_path / "cache" / "san-diego" / "x.bin").write_bytes(b"left by an older version")
+    assert cities.data("san-diego/x.bin").read_bytes() == new
+    # Not released yet: from the main branch, and refused if that has moved on.
+    (tmp_path / "cache" / "san-diego" / "x.bin").unlink()
+    del served["v9.8.7"]
+    with pytest.raises(ValueError):
+        cities.data("san-diego/x.bin")
+    served["main"] = new
+    assert cities.data("san-diego/x.bin").read_bytes() == new

@@ -20,9 +20,11 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
+import urllib.error
 import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -32,8 +34,9 @@ import numpy as np
 from PIL import Image
 
 ASSETS = Path(__file__).resolve().parents[2] / "dashboard" / "live" / "assets" / "beam"
-# An installed copy fetches the city's files as it needs them, and keeps them.
-SOURCE = "https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/dashboard/live/assets/beam/"
+# An installed copy fetches the city's files as it needs them, and keeps them: those of its own release,
+# since the city goes on changing, or of a version not released yet, from the main branch.
+SOURCE = "https://raw.githubusercontent.com/Darthh/kestrel-autonomy/{}/dashboard/live/assets/beam/"
 CACHE = Path(os.environ.get("KESTREL_CACHE") or Path.home() / ".cache" / "kestrel") / "beam"
 SIZE = 8000.0
 TILES = 7
@@ -87,10 +90,17 @@ def data(path, assets=None):
     sums = dict(reversed(line.split()) for line in (Path(__file__).parent / "SHA256SUMS").read_text().splitlines())
     if path not in sums:
         raise FileNotFoundError(f"no city file {path}")
-    if not kept.is_file():
-        with urllib.request.urlopen(SOURCE + path, timeout=60) as reply:
-            content = reply.read(1 << 26)
-        if hashlib.sha256(content).hexdigest() != sums[path]:
+    right = lambda content: hashlib.sha256(content).hexdigest() == sums[path]
+    if not kept.is_file() or not right(kept.read_bytes()):  # another version may have left its own there
+        for place in (f"v{importlib.metadata.version('kestrel-autonomy')}", "main"):
+            try:
+                with urllib.request.urlopen(SOURCE.format(place) + path, timeout=60) as reply:
+                    content = reply.read(1 << 26)
+                break
+            except urllib.error.HTTPError as error:
+                if error.code != 404 or place == "main":
+                    raise
+        if not right(content):
             raise ValueError(f"{path} does not match this version of Kestrel: update the package")
         kept.parent.mkdir(parents=True, exist_ok=True)
         part = kept.with_name(f"{kept.name}.{os.getpid()}.part")
