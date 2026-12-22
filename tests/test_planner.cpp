@@ -240,3 +240,17 @@ TEST(Planner, AreasWithCornersAndAreasToStayInside) {
   EXPECT_TRUE(segmentClear(Vec2(-80, 0), Vec2(80, 0), {disc}, 10.0, 0.0));
   EXPECT_FALSE(segmentClear(Vec2(-80, 0), Vec2(95, 0), {disc}, 10.0, 0.0));
 }
+
+TEST(SafetyMonitor, NewLimitsTakeEffectInFlight) {
+  SafetyLimits limits;
+  limits.fence_radius = 800.0;
+  SafetyMonitor monitor(limits);
+  NavState nav;
+  nav.p = Vec3(150, 0, -30);
+  nav.v = Vec3(8, 0, 0);
+  EXPECT_EQ(monitor.filter(Vec3::Zero(), nav, 0.5, 30.0, false, 0.0), Vec3::Zero());
+  limits.fence_radius = 160.0;
+  monitor.setLimits(limits);
+  EXPECT_LT(monitor.filter(Vec3::Zero(), nav, 0.5, 30.0, false, 0.1).x(), -1.0);
+  EXPECT_EQ(monitor.reason(), "fence");
+}
