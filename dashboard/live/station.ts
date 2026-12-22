@@ -627,7 +627,7 @@ $("workspace").addEventListener("change", (e) => {
   if (id === "mixed") {
     const fleet = checked
       ? Array.from({ length: draft!.count }, (_, i) =>
-          i === 0 ? draft!.profile : ["bolt", "ghostx", "vbat"][i % 3]
+          i === 0 ? draft!.profile : ["bolt", "ghostx", draft!.count > 8 ? "mq8b" : "vbat"][i % 3]
         )
       : [];
     return edit({ ...draft!, fleet, preset: false });

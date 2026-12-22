@@ -87,7 +87,7 @@ Scenario agentScenario(const Scenario& s, int i) {
   // One line of launch pads, or for a larger team rows of ten, one behind another.
   constexpr int kRow = 10;
   if (s.agents <= Scenario::kMaxWings) si.home = {0.0, (i - 0.5 * (s.agents - 1)) * kPadSpacing};
-  else si.home = {-kPadSpacing * (i / kRow), (i % kRow - 0.5 * (kRow - 1)) * kPadSpacing};
+  else si.home = {-kPadSpacing * std::floor(1.0 * i / kRow), (i % kRow - 0.5 * (kRow - 1)) * kPadSpacing};
   return si;
 }
 
