@@ -79,6 +79,16 @@ The native `World` API takes a scenario string, seed, list of launch pads and ra
 
 Set `scene_boxes` to groups of six metres (minimum north/east/down, maximum north/east/down). The GeoJSON helper `geometry.buildings(collection, (lat, lon))` converts local Polygon footprints into axis-aligned bounding boxes. Heights are relative to the launch datum. Rotated or concave buildings will occupy extra space. The native survey and shared world test swept contacts against the boxes. A forward depth camera and a multi-channel lidar share the same ray queries, independent of the downward stereo experiment. Both return building IDs in input order starting at 1, 0 for terrain and -1 for a miss. The cloud uses body coordinates and takes a simultaneous scan. Misses are NaN. Save arrays with `numpy.savez_compressed`.
 
+### LiDAR mapping and replanning
+
+```sh
+python -m kestrel_tools.voxel experiments/voxel.cfg --goal 18 0 -3 --output runs/voxels.npz
+```
+
+Create the output directory first. The GPS-denied example takes off from a clear pad, climbs over a wall, then descends under a suspended obstruction. Change the scene boxes to try other layouts. The planner receives only estimated poses and simulated ranges. Every 200 ms it clears cells along rays, inflates hits by one cell, and searches six connected directions through observed free space. When the goal is unseen it flies toward a reachable boundary of known space. The NPZ contains estimated NED path samples and occupied and traversable cell centres in metres. The final truth error is used only for scoring. Success requires estimated arrival and at most 1 m of actual error.
+
+The Python World option `visual_odometry=True` adds delayed simulated body velocity, including configured VO outages. It defaults off. The example assumes low VO bias, stationary obstacles, a level pad and ideal ranges. The map keeps hits for the whole flight, so drift can leave false obstacles. One-metre cells, finite beams and controller lag can miss thin obstacles or cut corners. Goals are limited to ±24 m north/east and 2–12 m altitude. The search stops on contact, a blocked route, estimated arrival or a 40 s timeout. Frontier selection is greedy and can revisit a dead end.
+
 ## Local autopilot comparison
 
 Run on Linux with the native Python extension, the repository requirements and local SITL builds. Tested with PX4-Autopilot v1.15.4 (`make px4_sitl_default`) and the ArduCopter 4.7.3 Linux SITL executable. These commands launch simulation processes in separate working directories. Use an isolated machine or container with the simulation ports free. No external vehicles or ground stations are needed.
