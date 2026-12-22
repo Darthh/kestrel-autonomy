@@ -8,7 +8,7 @@
   <meta name="description" content="Plan a simulated drone survey over Mission Bay, replay the flight and compare how the same mission unfolds across different sensor conditions.">
   <script src="run-links.js"></script>
   <link rel="icon" href="live/assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml">
-  <link rel="preload" as="image" href="live/assets/home/mission-bay.webp?v=10s">
+  <link rel="preload" as="image" href="live/assets/home/reaper.webp">
   <link rel="stylesheet" href="live/identity.css?v=footer-hover">
   <link rel="stylesheet" href="home.css?v=footer-hover">
   <script type="module" src="home.js?v=footer"></script>
@@ -44,9 +44,8 @@
   <main>
     <section id="intro" aria-labelledby="headline">
       <div class="film">
-        <video id="flyover" autoplay muted playsinline preload="auto" poster="live/assets/home/mission-bay.webp?v=10s" aria-hidden="true">
-          <source src="live/assets/home/mission-bay.mp4?v=10s" type="video/mp4">
-        </video>
+        <video class="showing" autoplay muted playsinline preload="auto" poster="live/assets/home/reaper.webp" src="live/assets/home/reaper.mp4" aria-hidden="true"></video>
+        <video muted playsinline preload="auto" aria-hidden="true"></video>
       </div>
       <div class="wrap intro-inner">
         <h1 id="headline">Kestrel<br>Autonomy</h1>

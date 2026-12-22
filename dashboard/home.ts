@@ -56,9 +56,12 @@ for (const heading of document.querySelectorAll(".footer-group h2")) {
 }
 
 // Start inline on arrival. Only an explicit pause should stick when the hero comes back into view.
-const film = document.getElementById("flyover") as HTMLVideoElement;
+// Two players take turns: while one shows a clip, the other has the next one loaded and on its first frame.
+const clips = ["reaper", "station-2d", "station-3d"].map((name) => `live/assets/home/${name}.mp4`);
+let [film, next] = document.querySelectorAll<HTMLVideoElement>(".film video");
 const motion = document.getElementById("motion")!;
-film.muted = true;
+film.muted = next.muted = true;
+let clip = 0;
 let enabled = true;
 let visible = film.getBoundingClientRect().bottom > 0;
 function syncFilm() {
@@ -80,28 +83,34 @@ function labelMotion() {
   motion.classList.toggle("playing", !film.paused);
   motion.setAttribute("aria-label", film.paused ? "Play background video" : "Pause background video");
 }
-film.addEventListener("play", labelMotion);
-film.addEventListener("pause", labelMotion);
-film.addEventListener("error", () => { motion.hidden = true; });
-
-// Load the next opening frame while the current clip plays.
-const clips = ["mission-bay", "station-2d", "station-3d"].map((name) => {
-  const base = "live/assets/home/" + name;
-  return { src: base + ".mp4?v=10s", poster: base + ".webp?v=10s" };
-});
-const nextPoster = new Image();
-let clip = 0;
-film.addEventListener("playing", () => {
-  document.removeEventListener("click", retryPlayback);
-  document.removeEventListener("keydown", retryPlayback);
-  nextPoster.src = clips[(clip + 1) % clips.length].poster;
-});
-film.addEventListener("ended", () => {
+/** Bring the waiting clip to the front. The old one keeps its last frame until the new one has drawn. */
+function turn() {
+  if (next.error) return syncFilm(); // it did not load: go round again with this one
+  [film, next] = [next, film];
   clip = (clip + 1) % clips.length;
-  film.poster = clips[clip].poster;
-  film.src = clips[clip].src;
+  const front = () => {
+    film.classList.add("showing");
+    next.classList.remove("showing");
+  };
+  if (film.readyState >= film.HAVE_CURRENT_DATA) front();
+  else film.addEventListener("loadeddata", front, { once: true });
   syncFilm();
-});
+}
+for (const player of [film, next]) {
+  player.addEventListener("play", labelMotion);
+  player.addEventListener("pause", labelMotion);
+  player.addEventListener("playing", () => {
+    document.removeEventListener("click", retryPlayback);
+    document.removeEventListener("keydown", retryPlayback);
+    const wanted = clips[(clip + 1) % clips.length];
+    if (player === film && next.getAttribute("src") !== wanted) {
+      next.autoplay = false; // the page sets it on the first player, which must now wait like the other
+      next.src = wanted;
+    }
+  });
+  player.addEventListener("ended", turn);
+  player.addEventListener("error", () => { if (player === film) motion.hidden = true; });
+}
 motion.hidden = !film.canPlayType("video/mp4");
 motion.addEventListener("click", () => {
   enabled = film.paused;
