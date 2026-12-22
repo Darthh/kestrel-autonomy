@@ -177,6 +177,7 @@ class Drone:
         self.command(mavlink.MAV_CMD_DO_SET_MODE, 1, *MODES["offboard"])
         while time.monotonic() < end:
             self.send(velocity=(north, east, up))
+            self.poll()  # unread, the reports fill the buffer and the next answer is dropped
             time.sleep(0.1 / max(1.0, self.speed))
         self.set_mode("hold")
 
