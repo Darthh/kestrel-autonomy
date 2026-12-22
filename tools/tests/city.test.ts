@@ -29,6 +29,13 @@ test("each city puts its landmarks at their real distance from the launch point"
   assert.ok(sky.top - bay.baseHeight > 75 && sky.top - bay.baseHeight < 125, String(sky.top));
   for (const site of [bay, downtown]) {
     assert.ok(site.city!.parts.every((p) => p.ring.length >= 3 && p.top > p.base));
+    // Every corner of the widest part finds it, not only the first.
+    const span = (p: { ring: number[][] }) => Math.max(...p.ring.map((c) => c[0])) - Math.min(...p.ring.map((c) => c[0]));
+    const wide = site.city!.parts.reduce((a, b) => (span(b) > span(a) ? b : a));
+    for (const [x, y] of wide.ring) {
+      const [n, e] = [y - site.city!.north, x - site.city!.east];
+      assert.ok(site.city!.near([n, e, n, e], 1).includes(wide));
+    }
     assert.ok(site.city!.near([-20, -20, 20, 20], 15).every((p) => p.top - site.baseHeight < 3), "the pads are clear");
   }
 });

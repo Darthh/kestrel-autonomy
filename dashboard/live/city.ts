@@ -36,10 +36,8 @@ export class City {
   }
   /** The parts within `margin` of a box of ground [south, west, north, east], tallest first. */
   near([s, w, n, e]: number[], margin: number) {
-    const found = this.parts.filter((p) => {
-      const [x, y] = p.ring[0];
-      return y - this.north > s - margin && y - this.north < n + margin && x - this.east > w - margin && x - this.east < e + margin;
-    });
+    [s, w, n, e] = [s - margin + this.north, w - margin + this.east, n + margin + this.north, e + margin + this.east];
+    const found = this.parts.filter((p) => p.ring.some(([x, y]) => y > s && y < n && x > w && x < e));
     return found.sort((a, b) => b.top - a.top);
   }
   /** The ground station's antennas as [north, east, height above the launch point], one after
