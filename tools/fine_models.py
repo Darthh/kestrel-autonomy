@@ -9,6 +9,7 @@ import math
 import random
 from math import cos, pi, sin, tau
 
+from mathutils.bvhtree import BVHTree
 from mathutils import Matrix, Vector
 
 import fine_kit as k
@@ -394,6 +395,22 @@ def xbat(g):
         fu, fv = ease(u - a), ease(v - b)
         return lerp(lerp(pick(a, b), pick(a + 1, b), fu), lerp(pick(a, b + 1), pick(a + 1, b + 1), fu), fv)
 
+    drawn = BVHTree.FromPolygons(verts, faces)
+
+    def on_skin(x, y, gap):  # the skin as its facets lie, which the hollows beside the engine need
+        return (x, y, drawn.ray_cast(Vector((x, y, 2)), Vector((0, 0, -1)))[0].z + gap)
+
+    def patch(surface, x0, x1, y0, y1):
+        """One flat pixel, or a fine grid where the skin curves up through it."""
+        flat = lambda nx, ny: [[surface(lerp(x0, x1, i / nx), lerp(y0, y1, j / ny), 0.0011) for i in range(nx + 1)] for j in range(ny + 1)]
+        (a, b), (d, c) = flat(1, 1)
+        rows = flat(4 * round((x1 - x0) / cell), 4)
+        n, m = len(rows[0]) - 1, 4
+        sunk = max(p[2] - lerp(lerp(a[2], b[2], i / n), lerp(d[2], c[2], i / n), j / m) for j, row in enumerate(rows) for i, p in enumerate(row))
+        if sunk < 0.0007:
+            return [a, b, c, d], [(0, 1, 2, 3)]
+        return [p for row in rows for p in row], [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(m) for i in range(n)]
+
     def camo(surface, inside, tones, seed, flip):
         piles = {tone: Pile() for tone, _ in tones}
         for j in range(-62, 63):
@@ -403,9 +420,8 @@ def xbat(g):
                 noise = 0.62 * value(i, j, 7.0, seed) + 0.38 * value(i, j, 2.4, seed + 1)
                 tone = next((name for name, level in tones if noise > level), None) if inside(x, y) and inside(x + cell, y + cell) and inside(x, y + cell) and inside(x + cell, y) else None
                 if run and (tone != run[0] or i - run[1] >= 3):
-                    x0, x1 = run[1] * cell, i * cell
-                    q = [surface(x0, y, 0.0011), surface(x1, y, 0.0011), surface(x1, y + cell, 0.0011), surface(x0, y + cell, 0.0011)]
-                    piles[run[0]].add(q, [(3, 2, 1, 0) if flip else (0, 1, 2, 3)])
+                    q, quads = patch(surface, run[1] * cell, i * cell, y, y + cell)
+                    piles[run[0]].add(q, [f[::-1] if flip else f for f in quads])
                     run = None
                 if tone and not run:
                     run = (tone, i)
@@ -416,7 +432,7 @@ def xbat(g):
         rear, front = x_edges(y)
         return rear + 0.012 < x < front - 0.088 and abs(y) < 1.755 and not (abs(y) < 0.088 and -0.60 < x < 0.86)
 
-    camo(top, on_top, [("CamoDark", 0.655), ("CamoMid", 0.515)], 3, False)
+    camo(on_skin, on_top, [("CamoDark", 0.655), ("CamoMid", 0.515)], 3, False)
 
     # The spine: dark serrated panels, the name, two flush vents and the round blister beside them.
     def panel(name, outline, color, lift, surface=top, flip=False):
@@ -479,7 +495,7 @@ def xbat(g):
         seams(g, top, [m(zigzag(-0.02, 0.24, 0.20, 0.36, 2, 0.022)), m(zigzag(-0.42, -0.10, 0.24, 0.42, 3, 0.020)), m(zigzag(-0.40, -0.22, 0.56, 0.72, 2, 0.018)), m(zigzag(0.42, 0.62, 0.11, 0.23, 2, 0.018)), m(zigzag(-0.62, -0.48, 1.16, 1.30, 2, 0.014))], 0.0026, "XSeam")
         seams(g, top, [m([(0.86, 0.12), (0.30, 0.42), (-0.20, 0.56), (-0.62, 0.62), (-1.10, 0.31)]), m([(-0.62, 0.14), (-1.02, 0.17)]), m([(-0.70, 0.40), (-1.00, 0.27)])], 0.0026, "XSeam")
         fasteners(g, top, m([(lerp(-0.42, -0.10, i / 9), y) for y in (0.25, 0.41) for i in range(10)] + [(lerp(-0.02, 0.24, i / 8), y) for y in (0.21, 0.35) for i in range(9)]), 0.0020, "Bolt")
-        for x, y in ((0.05, 0.47), (-0.52, 0.50), (-0.36, 0.86), (-0.62, 1.42)):  # small arrowhead stencils
+        for x, y in ((0.05, 0.47), (-0.52, 0.50), (-0.36, 0.86), (-0.50, 1.10)):  # small arrowhead stencils
             pile = Pile()
             pile.add([top(x + 0.017, f * y, 0.0022), top(x - 0.013, f * (y + 0.013), 0.0022), top(x - 0.013, f * (y - 0.013), 0.0022)], [(0, 1, 2) if f > 0 else (2, 1, 0)])
             pile.done(g, "Service arrow", "RedTag")
@@ -500,15 +516,15 @@ def xbat(g):
         c = Vector((-0.900, f * 0.495)) + up * 0.055
         k.letters(g, "HIVEMIND", 0.34, lambda a, b: top(c.x + way.x * a + up.x * b, c.y + way.y * a + up.y * b, 0.0024), "XSpine")
     for f, text in ((-1, "Shield AI"), (1, None)):
-        cx, cy = -0.600, f * 1.50
+        cx, cy = -0.605, f * 1.405
         if text:
-            k.letters(g, text, 0.235, lambda a, b: top(cx + b, cy - a, 0.0024), "XText")
+            k.letters(g, text, 0.180, lambda a, b: top(cx + b, cy - a, 0.0024), "XText")
         else:
             disc = lambda r, z: [top(cx + r * cos(i * tau / 40), cy + r * sin(i * tau / 40), z) for i in range(40)]
             for dx in (1, -1):
-                g.mesh("Insignia bar", [top(cx + b, cy + dx * a, 0.0022) for a, b in ((0.040, -0.016), (0.105, -0.016), (0.105, 0.016), (0.040, 0.016))], [(0, 1, 2, 3) if dx < 0 else (3, 2, 1, 0)], "XText")
-            g.mesh("Insignia disc", disc(0.052, 0.0026), [tuple(range(40))], "XText")
-            star = [top(cx + r * cos(i * pi / 5), cy + r * sin(i * pi / 5), 0.0032) for i in range(10) for r in [0.050 if i % 2 == 0 else 0.0195]]
+                g.mesh("Insignia bar", [top(cx + b, cy + dx * a, 0.0022) for a, b in ((0.036, -0.013), (0.086, -0.013), (0.086, 0.013), (0.036, 0.013))], [(0, 1, 2, 3) if dx < 0 else (3, 2, 1, 0)], "XText")
+            g.mesh("Insignia disc", disc(0.043, 0.0026), [tuple(range(40))], "XText")
+            star = [top(cx + r * cos(i * pi / 5), cy + r * sin(i * pi / 5), 0.0032) for i in range(10) for r in [0.041 if i % 2 == 0 else 0.0160]]
             g.mesh("Insignia star", star, [tuple(range(10))], "CamoDark")
     for obj in g.parts:
         if obj.name.startswith("Insignia"):
