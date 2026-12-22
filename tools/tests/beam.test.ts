@@ -165,7 +165,10 @@ test("every area's landmarks load, face outwards and leave the drawn city their 
       assert.ok(Math.abs(middle[0]) < SIZE / 2 && Math.abs(middle[1]) < SIZE / 2 && radius > 1 && radius < 1500, area);
     }
     for (let v = 0; v < count; v += 97) assert.ok([0, 1, 2].every((k) => Math.abs(places[(v * MARK_STRIDE) / 4 + k]) < 5000));
-    assert.ok(materials.length > 40);
+    // The shader divides by a pattern's sizes: windows and curtain walls have four, a lattice two, tiles and planks one.
+    const sizes: Record<number, number> = { 2: 4, 3: 4, 4: 1, 8: 1, 9: 2 };
+    for (let k = 0; k < materials.length; k += 8)
+      assert.ok(materials.slice(k + 4, k + 4 + (sizes[materials[k + 3]] ?? 0)).every((size) => size > 0), `${area}: material ${k / 8} has no size`);
     // The simulator meets blocks in the landmarks' shape. The page draws the models instead.
     const own: CityMeta = JSON.parse(file(at + "site.json").toString());
     const words = unpack(bytes(at + "city.bin"), own.counts);

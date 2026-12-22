@@ -30,7 +30,7 @@ MATERIALS = {
     "photo": (255, 255, 255, PHOTO), "lamp": (255, 236, 200, LAMP), "redlamp": (255, 70, 50, LAMP), "pane": (44, 56, 66, GLASS, 1.2, 1.4, 0.93, 0.93),
     "navy": (142, 150, 156, PAINT), "flightdeck": (86, 91, 95, PAINT), "rust": (120, 74, 52, PAINT), "water": (52, 120, 128, GLOSS),
     "bluetile": (38, 92, 150, GLOSS), "goldtile": (222, 170, 62, GLOSS), "lath": (138, 84, 62, LATTICE, 0.5, 0.62), "iron": (44, 44, 46, PAINT), "flag": (186, 60, 62, FABRIC), "pine": (52, 88, 50, PAINT), "redwood": (122, 70, 50, PAINT), "bronze": (92, 78, 56, GLOSS), "spray": (232, 242, 246, PAINT),
-    "pond": (42, 66, 58, GLOSS), "bench": (176, 172, 160, PAINT), "southwest": (36, 72, 158, GLOSS), "delroof": (158, 66, 54, TILES),
+    "pond": (42, 66, 58, GLOSS), "bench": (176, 172, 160, PAINT), "southwest": (36, 72, 158, GLOSS), "delroof": (158, 66, 54, TILES, 0.3),
     "pradowall": (226, 210, 178, WINDOWS, 6.0, 5.6, 0.32, 0.5), "delwall": (240, 238, 232, WINDOWS, 3.4, 3.4, 0.42, 0.6), "shoreswall": (206, 200, 190, WINDOWS, 3.6, 2.95, 0.72, 0.76),
     "pink": (226, 160, 146, PAINT), "pinkwall": (226, 160, 146, WINDOWS, 3.4, 3.3, 0.36, 0.5), "templewall": (244, 244, 240, WINDOWS, 3.0, 9.0, 0.22, 0.72), "cottage": (150, 186, 200, WINDOWS, 2.6, 3.4, 0.36, 0.5),
     "rose": (184, 150, 138, PAINT), "sandpale": (214, 200, 180, PAINT), "terracotta": (190, 122, 92, PAINT), "greenlamp": (70, 255, 130, LAMP), "soffit": (255, 246, 226, LAMP),
