@@ -1,8 +1,7 @@
-"""Finer modelling helpers for the detailed aircraft, and the inert stores they carry.
+"""Finer modelling helpers for the detailed aircraft.
 
 A surface here is a function (u, v, gap) -> point: a hull's (x, angle), a wing's (span, chord). Seams, fasteners and
-lettering are laid on it, so they follow its curves. The stores are hollow props for display: outside shapes only, in
-the blue bands and INERT stencils of training rounds.
+lettering are laid on it, so they follow its curves.
 """
 
 import itertools
@@ -17,8 +16,8 @@ from mathutils import Matrix, Vector
 from fleet_geometry import Section, lerp, sample, smooth_rows
 
 PALETTE = {
-    "Olive": "4f5540", "OliveDark": "3a4030", "Stencil": "d8d9cf", "Training": "2f62a8", "Launcher": "4a5157", "MissileBlack": "1a1c1f",
-    "MissileGrey": "aab1b5", "Radome": "c9c6b8", "Bay": "cfd3cd", "BayRib": "a9b0a6", "Zinc": "8f9a5e", "Hose": "23272b", "Wire": "b9893b",
+    "Training": "2f62a8", "Launcher": "4a5157", "MissileBlack": "1a1c1f",
+    "Bay": "cfd3cd", "BayRib": "a9b0a6", "Hose": "23272b", "Wire": "b9893b",
     "Soot": "3c4146", "Burnt": "6d5a4c", "Liner": "97784c", "Titanium": "7f7a74", "CopperPipe": "a5623c", "CopperDark": "6f4029",
     "Weave": "1d2126", "Lens": "1f5e54", "LensBlue": "264a7a", "Gold": "a88c55", "RedTag": "b3262b", "Tyre": "15181b", "Alloy": "b4bbc0",
 }
@@ -222,11 +221,6 @@ def turned(g, name, profile, paint, n=28, centre=(0, 0, 0), caps=True):
     return obj
 
 
-def ogive(x0, x1, r0, r1, n=8):
-    """Rows of a curved nose from (x0, r0) to (x1, r1)."""
-    return [(lerp(x0, x1, i / n), r0 + (r1 - r0) * math.sqrt(1 - (1 - i / n) ** 2)) for i in range(n + 1)]
-
-
 def plate(g, name, outline, thick, paint, edge=0.35):
     """A flat fin in the x-z plane (its outline as (x, z)), thinned towards its edges."""
     c = Vector((sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)))
@@ -242,122 +236,6 @@ def plate(g, name, outline, thick, paint, edge=0.35):
     if obj.data.polygons[0].normal.y < 0:
         obj.data.flip_normals()
     return obj
-
-
-def cross(g, outline, thick, paint, turn=pi / 4, count=4, name="Fin"):
-    """The same fin several times round the x axis."""
-    for i in range(count):
-        with placed(g, Matrix.Rotation(turn + i * tau / count, 4, "X")):
-            plate(g, name, outline, thick, paint)
-
-
-def ring_text(g, text, x, r, width, low=0.35, paint="Stencil"):
-    """Stencilling on both sides of a store, a little below its middle. r is its radius, or a function of x where it tapers."""
-    at = r if callable(r) else lambda _: r
-    for side in (1, -1):
-        surface = lambda u, v, gap, side=side: (u, side * (at(u) + gap) * cos(v - low), (at(u) + gap) * sin(v - low))
-        stencil(g, surface, text, x, 0, width, paint, True, 1 / at(x), side > 0, 0.0009)
-
-
-# Inert stores. Metres, nose to +x, hung from the origin's height.
-
-
-def hellfire(g):
-    """A Hellfire-shaped training round, 1.63 m long."""
-    r = 0.089
-    turned(g, "Seeker dome", [(0.815, 0.004), *[(0.815 - 0.07 * (1 - cos(t)), 0.07 * sin(t)) for t in (0.4, 0.8, 1.2, pi / 2)], (0.735, 0.072)], "Lens", 24)
-    turned(g, "Seeker ring", [(0.752, 0.073), (0.75, 0.08), (0.72, r)], "Alloy", 24, caps=False)
-    turned(g, "Store body", [(0.72, r), (0.30, r), (-0.10, r), (-0.50, r), (-0.80, r), (-0.812, 0.082)], "MissileBlack", 28)
-    for x, w, paint in ((0.60, 0.012, "Launcher"), (0.38, 0.05, "Training"), (0.24, 0.012, "Launcher"), (-0.05, 0.05, "Training"), (-0.36, 0.012, "Launcher")):
-        turned(g, "Band", [(x + w / 2, r + 0.0012), (x - w / 2, r + 0.0012)], paint, 28, caps=False)
-    turned(g, "Nozzle", [(-0.80, 0.055), (-0.822, 0.058), (-0.822, 0.045), (-0.79, 0.03)], "Titanium", 20)
-    cross(g, [(0.60, r - 0.004), (0.52, 0.142), (0.49, 0.142), (0.49, r - 0.004)], 0.007, "Launcher")
-    cross(g, [(-0.40, r - 0.004), (-0.60, 0.163), (-0.79, 0.163), (-0.79, r - 0.004)], 0.008, "MissileBlack")
-    for x in (0.12, -0.42):
-        g.box("Hanger shoe", (x, 0, r + 0.008), (0.07, 0.05, 0.022), "Alloy")
-    ring_text(g, "INERT", 0.17, r + 0.0008, 0.11, 0.35)
-    ring_text(g, "AGM-114 TRAINER", -0.24, r + 0.0008, 0.20, 0.35)
-
-
-def paveway(g):
-    """A GBU-12-shaped training round, 3.27 m long: a bomb body with a laser seeker and a winged tail."""
-    turned(g, "Seeker glass", [(1.635, 0.02), (1.625, 0.04), (1.60, 0.048)], "Lens", 20)
-    turned(g, "Seeker head", [(1.60, 0.05), (1.50, 0.052), (1.44, 0.035), (1.40, 0.022)], "MissileGrey", 20)
-    g.torus("Seeker ring", (1.47, 0, 0), (1, 0, 0), 0.078, 0.007, "MissileGrey", 28, 6)
-    for i in range(4):
-        with placed(g, Matrix.Rotation(i * pi / 2, 4, "X")):
-            g.box("Ring vane", (1.475, 0, 0.062), (0.05, 0.004, 0.034), "MissileGrey")
-    turned(g, "Guidance section", [(1.42, 0.03), (1.38, 0.062), (1.32, 0.072), (0.98, 0.078), (0.93, 0.098)], "MissileGrey", 28)
-    for x in (1.30, 1.17, 1.02):
-        turned(g, "Collar", [(x + 0.006, 0.0785), (x - 0.006, 0.0785)], "Launcher", 28, caps=False)
-    cross(g, [(1.26, 0.07), (1.10, 0.235), (1.05, 0.235), (1.06, 0.07)], 0.008, "MissileGrey")
-    turned(g, "Bomb body", [(0.93, 0.098), (0.80, 0.112), (0.55, 0.129), (0.30, 0.1365), (-0.05, 0.1365), (-0.35, 0.130), (-0.62, 0.114), (-0.78, 0.098)], "Olive", 36)
-    for x, r in ((0.62, 0.1262), (0.50, 0.1322)):
-        turned(g, "Band", [(x + 0.03, r - 0.0004), (x - 0.03, r + 0.0025)], "Training", 36, caps=False)
-    turned(g, "Tail section", [(-0.72, 0.106), (-0.76, 0.115), (-1.50, 0.112), (-1.60, 0.098), (-1.62, 0.07)], "MissileGrey", 32)
-    for x in (-0.80, -1.12, -1.44):
-        turned(g, "Collar", [(x + 0.007, 0.1165), (x - 0.007, 0.1165)], "Launcher", 32, caps=False)
-    cross(g, [(-0.86, 0.105), (-1.22, 0.255), (-1.60, 0.255), (-1.58, 0.105)], 0.012, "MissileGrey")
-    for x in (0.18, -0.178):
-        g.box("Lug base", (x, 0, 0.138), (0.05, 0.04, 0.012), "OliveDark")
-        g.torus("Lug", (x, 0, 0.158), (0, 1, 0), 0.017, 0.005, "Alloy", 18, 6)
-    g.box("Conduit", (0.0, 0, 0.139), (1.1, 0.03, 0.01), "OliveDark")
-    ring_text(g, "INERT", 0.16, 0.1372, 0.24, 0.3)
-    ring_text(g, "TRAINING ONLY", -0.23, lambda u: 0.1365 + 0.0065 * min(0, u + 0.05) / 0.30, 0.32, 0.3)
-
-
-def amraam(g):
-    """An AIM-120-shaped captive trainer, 3.66 m long."""
-    r = 0.089
-    turned(g, "Radome", [(1.83, 0.003), *[(1.83 - 0.55 * t, r * (1 - (1 - t) ** 1.9) ** 0.8) for t in (0.04, 0.1, 0.2, 0.32, 0.46, 0.62, 0.8, 1)]], "Radome", 28)
-    turned(g, "Store body", [(1.28, r), (0.55, r), (-0.20, r), (-1.0, r), (-1.72, r), (-1.80, 0.08)], "MissileGrey", 28)
-    for x, w, paint in ((1.27, 0.014, "Launcher"), (0.95, 0.05, "Training"), (0.72, 0.012, "Launcher"), (0.10, 0.012, "Launcher"), (-0.55, 0.05, "Training"), (-1.18, 0.012, "Launcher"), (-1.36, 0.02, "Launcher")):
-        turned(g, "Band", [(x + w / 2, r + 0.0011), (x - w / 2, r + 0.0011)], paint, 28, caps=False)
-    turned(g, "Nozzle", [(-1.79, 0.066), (-1.83, 0.07), (-1.83, 0.056), (-1.76, 0.03)], "Titanium", 24)
-    cross(g, [(0.10, r - 0.004), (-0.17, 0.264), (-0.24, 0.264), (-0.24, r - 0.004)], 0.008, "MissileGrey")
-    cross(g, [(-1.38, r - 0.004), (-1.56, 0.30), (-1.70, 0.315), (-1.74, r - 0.004)], 0.009, "MissileGrey")
-    g.box("Umbilical", (0.45, 0, r + 0.004), (0.16, 0.03, 0.012), "Launcher")
-    for x in (0.62, -0.62):
-        g.box("Hanger", (x, 0, r + 0.008), (0.08, 0.05, 0.02), "Alloy")
-    ring_text(g, "INERT", 0.42, r + 0.0008, 0.16, 0.3, "Seal")
-    ring_text(g, "CATM TRAINER", -0.85, r + 0.0008, 0.26, 0.3, "Seal")
-
-
-def standoff(g):
-    """A large, straked missile shape like the AARGM-ER, 4.1 m long, as an inert trainer."""
-    r = 0.146
-    turned(g, "Radome", [(2.05, 0.004), *[(2.05 - 0.75 * t, r * (1 - (1 - t) ** 2) ** 0.72) for t in (0.03, 0.08, 0.16, 0.28, 0.42, 0.6, 0.8, 1)]], "Radome", 36)
-    turned(g, "Store body", [(1.30, r), (0.60, r), (-0.40, r), (-1.40, r), (-1.88, r), (-1.98, 0.132)], "MissileGrey", 36)
-    for x, w, paint in ((1.29, 0.02, "Launcher"), (1.02, 0.07, "Training"), (0.78, 0.014, "Launcher"), (-0.30, 0.014, "Launcher"), (-0.70, 0.07, "Training"), (-1.42, 0.014, "Launcher")):
-        turned(g, "Band", [(x + w / 2, r + 0.0014), (x - w / 2, r + 0.0014)], paint, 36, caps=False)
-    turned(g, "Nozzle", [(-1.96, 0.105), (-2.05, 0.115), (-2.05, 0.095), (-1.92, 0.05)], "Titanium", 28)
-    for side in (0, pi):
-        for tilt in (0.42, -0.42):
-            with placed(g, Matrix.Rotation(side + pi / 2 + tilt, 4, "X")):
-                plate(g, "Strake", [(0.75, r - 0.006), (0.35, r + 0.075), (-1.30, r + 0.075), (-1.36, r - 0.006)], 0.012, "MissileGrey", 0.12)
-    cross(g, [(-1.48, r - 0.006), (-1.70, 0.36), (-1.92, 0.38), (-1.90, r - 0.006)], 0.014, "MissileGrey")
-    for x in (0.40, -0.40):
-        g.box("Hanger", (x, 0, r + 0.012), (0.12, 0.07, 0.03), "Alloy")
-    ring_text(g, "INERT", 0.42, r + 0.001, 0.26, 0.05, "Seal")
-    ring_text(g, "TRAINING ROUND", -1.05, r + 0.001, 0.36, 0.05, "Seal")
-
-
-def micro(g):
-    """A hand-sized glide munition shape for small drones, 0.56 m long."""
-    r = 0.031
-    turned(g, "Seeker dome", [(0.28, 0.002), *[(0.28 - 0.026 * (1 - cos(t)), 0.026 * sin(t)) for t in (0.5, 1.0, pi / 2)], (0.248, 0.027)], "LensBlue", 20)
-    turned(g, "Seeker ring", [(0.252, 0.0275), (0.246, r)], "Alloy", 24, caps=False)
-    turned(g, "Store body", [(0.246, r), (0.05, r), (-0.15, r), (-0.24, r), (-0.272, 0.021)], "Olive", 24)
-    for x, w, paint in ((0.19, 0.022, "Training"), (0.135, 0.005, "OliveDark"), (-0.05, 0.005, "OliveDark"), (-0.12, 0.022, "Training")):
-        turned(g, "Band", [(x + w / 2, r + 0.0006), (x - w / 2, r + 0.0006)], paint, 24, caps=False)
-    for s in (-1, 1):  # glide wings, folded back along the body
-        with placed(g, Matrix.Translation((0, s * 0.012, r + 0.004)) @ Matrix.Rotation(s * 0.05, 4, "Z") @ Matrix.Rotation(pi / 2, 4, "X")):
-            plate(g, "Folded wing", [(0.11, -0.011), (0.12, 0.0), (0.11, 0.011), (-0.16, 0.011), (-0.17, -0.011)], 0.004, "MissileGrey", 0.2)
-    cross(g, [(-0.175, r - 0.002), (-0.215, 0.066), (-0.262, 0.069), (-0.262, r - 0.008)], 0.004, "MissileGrey")
-    ring_text(g, "INERT", 0.045, r + 0.0004, 0.075, 0.2)
-
-
-# Fittings.
 
 
 def pylon(g, x0, x1, top, bottom, y, wide, paint, edge="Steel", sway=True):

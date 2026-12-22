@@ -28,7 +28,6 @@ import fleet_models
 from aircraft_studio import save_studio
 from fleet_geometry import TRIM, Sculpt
 from mathutils.bvhtree import BVHTree
-from xbat_model import FINISHES
 
 OUT = ROOT / "dashboard/live/assets/aircraft"
 OUT.mkdir(exist_ok=True, parents=True)
@@ -41,7 +40,6 @@ palette = {
     "Glass": "213d52",
     "Rubber": "101922",
     "Ember": "843e33",
-    **FINISHES,
     **TRIM,
     **exhibit_wings.PALETTE,
     **exhibit_cameras.PALETTE,
@@ -52,7 +50,7 @@ palette = {
     **fine_models.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
-METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire"}
+METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
 
 
 def paint_library():
@@ -61,11 +59,8 @@ def paint_library():
         m = bpy.data.materials.new(key)
         rgb = [(k / 255) ** 2.2 for k in bytes.fromhex(color)]
         m.diffuse_color = (*rgb, 1)
-        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy") else 0.44
+        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy", "XCone") else 0.36 if key in ("XSkin", "XBelly", "XPatch", "XEdge") else 0.44
         m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.05
-        if key in FINISHES:
-            m.roughness = 0.40 if key.endswith(("Edge", "Gunmetal")) else 0.55
-            m.metallic = 0.4 if key.endswith(("Graphite", "Gunmetal", "Bevel")) else 0.08
         shader = m.node_tree.nodes.get("Principled BSDF")
         shader.inputs["Base Color"].default_value = m.diffuse_color
         shader.inputs["Metallic"].default_value = m.metallic
@@ -85,7 +80,7 @@ exhibits = {
 }
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
-           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, TRIM, FINISHES]
+           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
