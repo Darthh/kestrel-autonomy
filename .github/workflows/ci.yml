@@ -38,7 +38,7 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4
 
       - name: C++ unit tests
         run: ctest --test-dir build --output-on-failure
@@ -59,7 +59,7 @@ jobs:
       - name: Live ground station (WebAssembly build and smoke test)
         run: |
           emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
-          cmake --build build-wasm --target kestrel_live --parallel
+          cmake --build build-wasm --target kestrel_live --parallel 4
           node tools/live_smoke.cts build-wasm/kestrel_live.js scenarios/swarm_search.cfg
           npm test
 
@@ -102,7 +102,7 @@ jobs:
         run: |
           for dir in . base; do
             cmake -S $dir -B $dir/build-regression -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
-            cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm kestrel_utm --parallel
+            cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm kestrel_utm --parallel 4
           done
 
       - name: Fly every scenario with both builds (5 seeds) and compare
