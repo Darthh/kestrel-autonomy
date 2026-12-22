@@ -104,14 +104,22 @@ class Drone:
     def command(self, number, *params, place=None):
         """Send one command and wait for its answer. `place` is (latitude, longitude, height above home)."""
         params = (list(params) + [0.0] * 7)[:7]
-        with self.lock:
-            if place is None:
-                self.link.mav.command_long_send(self.system, self.component, number, 0, *params)
-            else:
-                lat, lon, up = place
-                self.link.mav.command_int_send(self.system, self.component, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, number, 0, 0,
-                                               *params[:4], round(lat * 1e7), round(lon * 1e7), up)
-        result = self.wait("COMMAND_ACK", lambda m: m.command == number).result
+        self.poll()
+        tries = 5
+        for attempt in range(tries):  # a radio loses packets: ask again, marked as a repeat
+            with self.lock:
+                if place is None:
+                    self.link.mav.command_long_send(self.system, self.component, number, attempt, *params)
+                else:
+                    lat, lon, up = place
+                    self.link.mav.command_int_send(self.system, self.component, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, number, 0, 0,
+                                                   *params[:4], round(lat * 1e7), round(lon * 1e7), up)
+            try:
+                result = self.wait("COMMAND_ACK", lambda m: m.command == number, self.timeout / tries).result
+                break
+            except TimeoutError:
+                if attempt == tries - 1:
+                    raise
         if result != mavlink.MAV_RESULT_ACCEPTED:
             raise Refused(f"command {number}: {mavlink.enums['MAV_RESULT'][result].name}")
 

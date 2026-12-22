@@ -282,6 +282,21 @@ def test_a_plan_the_simulator_refuses_fails_and_the_link_stays_up(tmp_path):
     assert "cannot fly that plan" in sim.communicate(timeout=30)[0]  # too far, or no generated atlas on this machine
 
 
+def test_a_command_whose_answer_is_lost_is_sent_again_and_done_once():
+    with simulate(speed=8) as drone:
+        receive, lost = drone.link.recv_match, []
+
+        def lossy(**options):
+            message = receive(**options)
+            if message is not None and message.get_type() == "COMMAND_ACK" and message.command not in lost:
+                lost.append(message.command)
+                return None
+            return message
+        drone.link.recv_match, drone.timeout = lossy, 5.0
+        drone.takeoff(15)  # done twice, the second would be refused: it is already flying
+        assert lost == [mavlink.MAV_CMD_COMPONENT_ARM_DISARM, mavlink.MAV_CMD_NAV_TAKEOFF]
+
+
 def test_live_control_settings_and_fence_through_the_python_client():
     """kestrel_tools.drone against the real thing: steer it, change it, fence it, bring it home."""
     with simulate("wind_speed = 3\nfence_areas = out_circle -160 0 40", speed=8) as drone:

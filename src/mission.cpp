@@ -14,6 +14,7 @@ constexpr double kVelGain = 1.8;        // 1/s, velocity error -> acceleration
 constexpr double kMaxAccelH = 4.0;      // m/s^2
 constexpr double kMaxAccelV = 3.0;      // m/s^2
 constexpr double kClimbRate = 3.0;      // m/s
+constexpr double kFollowSlope = 0.6;    // the steepest ground followed, 31 degrees
 constexpr double kLandFast = 1.5;       // m/s descent above kLandFastAbove
 constexpr double kLandSlow = 0.5;       // m/s final descent
 constexpr double kLandFastAbove = 6.0;  // m
@@ -234,8 +235,28 @@ void Mission::buildTree() {
       bt::composite<bt::Sequence>("Mission", std::move(takeoff), std::move(survey), fly_home(1), land_home()));
 }
 
+void Mission::followTerrain(const Terrain& ground) {
+  // A rotorcraft slows down where it is steep (slopeSpeed). A wing cannot, so it takes half the climb it
+  // could make at its speed, which leaves the rest for correcting its height.
+  const double slope = vtol_ ? std::min(0.5 * std::max(5.0, 0.15 * s_.wing_speed) / s_.wing_speed, kFollowSlope) : kFollowSlope;
+  follow_ = std::make_shared<const FollowSurface>(ground, home_.head<2>(), s_.fence_radius, slope);
+  if (map_) map_ = follow_->flattened(map_->buildings());
+}
+
+double Mission::slopeSpeed(const Vec2& p, const Vec2& along) const {
+  const double grade = std::abs(follow_->slope(p).dot(along));
+  return std::min(s_.cruise_speed, 0.75 * kClimbRate / std::max(grade, 1e-6));
+}
+
+void Mission::toFollowed(NavState& nav) const {
+  if (!follow_) return;
+  nav.v.z() += follow_->slope(nav.p.head<2>()).dot(nav.v.head<2>());
+  nav.p = fromNed(nav.p);
+}
+
 void Mission::tick(const MissionInputs& in) {
   in_ = in;
+  toFollowed(in_.nav);
   if (in.link_ok) last_link_ = in.t;
   if (in.deck_valid) {
     deck_ = in.deck;
@@ -268,8 +289,10 @@ void Mission::tick(const MissionInputs& in) {
   if (path_ != previous) log("behavior", path_);
 }
 
-Vec3 Mission::accelCommand(const NavState& nav, double t) const {
+Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
   if (guidance_.mode == GuidanceMode::Idle) return Vec3::Zero();
+  NavState nav = estimate;
+  toFollowed(nav);
   if (wing_ || transitioning_ || back_transition_) return wingCommand(nav);
   Vec3 target = guidance_.target;
   // A moving spot travels half a metre between 10 Hz ticks at 5 m/s, which the position loop would lag behind.
@@ -278,6 +301,14 @@ Vec3 Mission::accelCommand(const NavState& nav, double t) const {
   // Leave 20% of the horizontal acceleration budget for tracking errors while braking.
   const double distance = (target - nav.p).head<2>().norm();
   limitHorizontal(v_des, std::min(s_.cruise_speed, std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
+  if (const double speed = v_des.head<2>().norm(); follow_ && speed > 0.1) {
+    // Slow enough for the slope here, and braking gently for a steeper one ahead.
+    const Vec2 along = v_des.head<2>() / speed;
+    double limit = speed;
+    for (const double ahead : {0.0, 8.0, 16.0, 24.0})
+      limit = std::min(limit, std::sqrt(sq(slopeSpeed(nav.p.head<2>() + ahead * along, along)) + 2.0 * ahead));
+    limitHorizontal(v_des, limit);
+  }
   const double climb = target.z() - nav.p.z();
   if (map_ && guidance_.mode == GuidanceMode::Goto && std::abs(climb) > 1.0) {
     // Keep to the straight line of a climbing leg, which is what was found clear.
@@ -417,7 +448,15 @@ bool Mission::geofenceAtRisk() const {
 }
 
 double Mission::returnCost() const {
-  return legCost((in_.nav.p - homeNow()).head<2>().norm());
+  const Vec2 from = in_.nav.p.head<2>(), way = homeNow().head<2>() - from;
+  double length = way.norm();
+  if (follow_ && !vtol_ && length > 1.0) {  // count steep ground as longer by as much as it takes longer
+    constexpr int kSamples = 32;
+    double slower = 0.0;
+    for (int k = 0; k < kSamples; ++k) slower += s_.cruise_speed / slopeSpeed(from + way * ((k + 0.5) / kSamples), way / length) / kSamples;
+    length *= slower;
+  }
+  return legCost(length);
 }
 
 double Mission::wingAccept() const {
@@ -729,6 +768,7 @@ bt::Status Mission::land(const Vec3& target, bool entering, bool precise) {
 
 void Mission::steer(const Steer& s) {
   steer_ = s;
+  steer_.position = fromNed(s.position);
   limitHorizontal(steer_.velocity, s_.cruise_speed);
   steer_.velocity.z() = std::clamp<double>(steer_.velocity.z(), -kClimbRate, kLandFast);
   if (!steered_) {

@@ -75,6 +75,74 @@ TerrainPlane Terrain::planeAt(double north, double east, double half_width) cons
   return p;
 }
 
+FollowSurface::FollowSurface(const Terrain& ground, const Vec2& center, double reach, double max_slope)
+    : low_(center - Vec2::Constant(reach)), cell_(std::max(4.0, reach / 128.0)), max_slope_(max_slope),
+      n_(static_cast<int>(std::ceil(2.0 * reach / cell_)) + 1) {
+  const auto index = [this](int i, int j) { return static_cast<std::size_t>(i) * static_cast<std::size_t>(n_) + static_cast<std::size_t>(j); };
+  heights_.resize(static_cast<std::size_t>(n_) * static_cast<std::size_t>(n_));
+  for (int i = 0; i < n_; ++i) {
+    for (int j = 0; j < n_; ++j) {
+      const Vec2 p = low_ + cell_ * Vec2(i, j);
+      double top = ground.height(p.x(), p.y());
+      // Wide cells: a knoll between the corners counts too.
+      if (cell_ > 12.0) {
+        for (const auto& [dn, de] : {std::pair{0.5, 0.0}, {-0.5, 0.0}, {0.0, 0.5}, {0.0, -0.5}, {0.5, 0.5}, {0.5, -0.5}, {-0.5, 0.5}, {-0.5, -0.5}})
+          top = std::max(top, ground.height(p.x() + dn * cell_, p.y() + de * cell_));
+      }
+      heights_[index(i, j)] = top;
+    }
+  }
+  // Raise every cell to within the slope of its neighbours: once down the grid and once back up.
+  const double side = max_slope * cell_, corner = side * std::sqrt(2.0);
+  const auto lift = [&](int i, int j, int di, int dj, double drop) {
+    if (i + di < 0 || i + di >= n_ || j + dj < 0 || j + dj >= n_) return;
+    heights_[index(i, j)] = std::max(heights_[index(i, j)], heights_[index(i + di, j + dj)] - drop);
+  };
+  for (const int s : {-1, 1}) {
+    for (int a = 0; a < n_; ++a) {
+      for (int b = 0; b < n_; ++b) {
+        const int i = s < 0 ? a : n_ - 1 - a, j = s < 0 ? b : n_ - 1 - b;
+        lift(i, j, s, 0, side);
+        lift(i, j, 0, s, side);
+        lift(i, j, s, s, corner);
+        lift(i, j, s, -s, corner);
+      }
+    }
+  }
+}
+
+std::pair<Eigen::Vector2i, Vec2> FollowSurface::cellOf(const Vec2& p) const {
+  const Vec2 at = ((p - low_) / cell_).cwiseMax(0.0).cwiseMin(static_cast<double>(n_ - 1));
+  const Eigen::Vector2i k = at.cast<int>().cwiseMin(n_ - 2);
+  return {k, at - k.cast<double>()};
+}
+
+double FollowSurface::height(const Vec2& p) const {
+  const auto [k, f] = cellOf(p);
+  const int i = k.x(), j = k.y();
+  return (1 - f.x()) * ((1 - f.y()) * at(i, j) + f.y() * at(i, j + 1)) + f.x() * ((1 - f.y()) * at(i + 1, j) + f.y() * at(i + 1, j + 1));
+}
+
+Vec2 FollowSurface::slope(const Vec2& p) const {
+  const double h = 0.5 * cell_;
+  return Vec2(height(p + Vec2(h, 0)) - height(p - Vec2(h, 0)), height(p + Vec2(0, h)) - height(p - Vec2(0, h))) / cell_;
+}
+
+std::shared_ptr<const Terrain> FollowSurface::flattened(const Buildings* buildings) const {
+  auto flat = std::make_shared<Terrain>();
+  if (buildings == nullptr) return flat;
+  std::vector<Building> list = buildings->list();
+  for (Building& b : list) {
+    double under = std::numeric_limits<double>::infinity();
+    for (const Vec2& corner : b.ring) under = std::min(under, height(corner));
+    under -= max_slope_ * 20.0;  // what passes beside it may be over ground this much lower
+    b.base -= under;
+    b.top -= under;
+  }
+  flat->setBuildings(std::make_shared<const Buildings>(std::move(list)));
+  return flat;
+}
+
 TerrainNav::TerrainNav(const Terrain& terrain, int particles, std::uint64_t seed)
     : terrain_(terrain), rng_(seed), particles_(static_cast<std::size_t>(particles)),
       weights_(static_cast<std::size_t>(particles)), scratch_(static_cast<std::size_t>(particles)) {}

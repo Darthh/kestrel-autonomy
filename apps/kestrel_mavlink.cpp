@@ -380,11 +380,12 @@ void runAutopilot(const Options& o) {
   const Vec3 pad(s0.home[0], s0.home[1], 0.0);
 
   // A flight plan through the scenario parser, so its checks apply, as the lines that replay it.
-  auto scenarioLines = [&](const mav::FlightPlan& plan) {
+  auto scenarioLines = [&](const mav::FlightPlan& plan, bool mission) {
     std::string w;
     for (const Vec3& p : plan.waypoints) w += (w.empty() ? "" : ", ") + fmt(p.x()) + ' ' + fmt(p.y()) + ' ' + fmt(-p.z());
     std::vector<std::string> lines = {"waypoints = " + w, "mission_end = " + plan.end, "duration = 14400"};
     if (plan.takeoff > 0.0) lines.push_back("altitude = " + fmt(plan.takeoff));
+    if (mission) lines.push_back(std::string("terrain_follow = ") + (plan.terrain ? "1" : "0"));  // as its heights say
     return lines;
   };
   std::vector<std::string> flown;  // the plan's lines, once launched
@@ -501,12 +502,13 @@ void runAutopilot(const Options& o) {
         }
         if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : s0.altitude));
         Config cfg = base;
-        const auto lines = scenarioLines(plan);
+        const auto lines = scenarioLines(plan, c.command == mav::kMissionStart);
         auto_mode = c.command == mav::kMissionStart ? mav::kAutoMission : mav::kAutoTakeoff;
         for (const auto& line : lines) cfg.set(line);
         try {  // the simulator refuses some plans too, once it has the ground
           const Scenario s = Scenario::fromConfig(cfg);
           if (sim) {
+            if (s.terrain_follow != sim->scenario().terrain_follow) throw std::invalid_argument("heights cannot change between home and the terrain in the air");
             sim->updateScenario(s);
             sim->mission().release();
             sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
@@ -569,6 +571,8 @@ void runAutopilot(const Options& o) {
     }
   };
 
+  mav::CommandAck answered;  // the last command's answer
+  double answered_t = -1e9;
   const auto wall0 = std::chrono::steady_clock::now();
   for (long k = 1;; ++k) {
     const double t = static_cast<double>(k) * dt;
@@ -622,7 +626,11 @@ void runAutopilot(const Options& o) {
         if (reply.command) {
           mav::CommandAck ack;
           ack.command = reply.command->command;
-          ack.result = act(act, *reply.command, reply.frame, reply.place);
+          // Sent again because our answer was lost: give the same answer, do not do it twice.
+          const bool repeat = reply.command->confirmation > 0 && ack.command == answered.command && t - answered_t < 10.0 * o.speed;
+          ack.result = repeat ? answered.result : act(act, *reply.command, reply.frame, reply.place);
+          answered = ack;
+          answered_t = t;
           ack.target_system = f->sysid, ack.target_component = f->compid;
           send(mav::encode(ack, seq++, kSysId, kCompId, sign));
           std::cout << "kestrel_mavlink: command " << ack.command << " -> result " << int(ack.result) << std::endl;

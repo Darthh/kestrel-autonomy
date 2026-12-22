@@ -39,14 +39,14 @@ class SarCamera {
  public:
   SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed);
   std::vector<Detection> observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P,
-                                 const Vec3* aim = nullptr, const Terrain* walls = nullptr);  // walls: hides people behind buildings
+                                 const Vec3* aim = nullptr, const Terrain* ground = nullptr);  // else flat, at the launch height
   const std::vector<Vec2>& targets() const { return targets_; }
   void setTargets(std::vector<Vec2> targets) { targets_ = std::move(targets); }  // moving targets
 
  private:
   // oblique: spread the angular error along the line of sight by 1 / sin(elevation), as a
   // grazing look does; a nadir look keeps it round.
-  bool geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique = false) const;
+  bool geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique, const Terrain* ground) const;
   CameraSpec spec_;
   std::vector<Vec2> targets_;
   Rng rng_;

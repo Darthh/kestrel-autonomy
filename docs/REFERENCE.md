@@ -21,6 +21,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Map-matching navigation](#map-matching-navigation)
 - [Ship launch and recovery](#ship-launch-and-recovery)
 - [Plug-in skills](#plug-in-skills)
+- [Following the ground](#following-the-ground)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
 - [Sensitivity and failure probability](#sensitivity-and-failure-probability)
@@ -222,6 +223,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.6 m worst drift: delayed fusion costs almost nothing |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 85 m off, inside the filter's 3σ |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 43 m over 20 seeds, RMSE 3.9 m |
+| `terrain_follow` | Survey 40 m above hills up to about 45 m tall | `completed` | 38 to 52 m above the ground, no safety interventions |
 | `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.4 m |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 28 s; RMSE 3.9 m, worst 12 m |
 | `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 8.8 m and up to 44 m: the attack is real |
@@ -515,6 +517,21 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 - **Limits of the routes.** The map is the simulated world itself, with no survey error or new obstacles. A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
 - **Sensors.** The laser altimeter and the lidar fan see roofs and walls. The search camera does not see a person behind a building, and no one is placed inside one.
 - **Radio.** With `radio_terrain`, a building between two antennas counts as ground. An `antennas` entry on a roof sees over it.
+
+## Following the ground
+
+With `terrain_follow = 1`, `altitude` and every waypoint's height are above the ground below the aircraft, not above the launch point. A survey over hills then keeps its camera footprint and its clearance.
+
+The drone follows a surface that lies on the mapped ground and is never steeper than it can climb: 31° for rotors, which slow down where it is steep, and half a wing's climb at its cruise speed. So it starts up before a cliff, comes down after it, and passes over a narrow gorge instead of diving in. It is never planned below its height above ground. Routes, buildings, return, landing, live control and swarms work as before, because everything the mission plans is converted to and from this surface in one place.
+
+In `terrain_follow`, a survey at 40 m over hills up to about 45 m tall, the drone stays 38 to 52 m above the ground, 41 m on average, with no safety interventions. Flying the same survey 40 m above the launch point, it comes within 4 m of the hilltops.
+
+- A ground station's mission in a terrain-relative frame (MAVLink frames 10 and 11) is flown this way. Heights above home and above the terrain cannot be mixed in one mission, or swapped in the air.
+- In the station, tick **Follow the ground** in a plan that uses real elevations.
+- A wing keeps its speed, so it follows gentle slopes only. A tail-sitter at 25 m/s over 20 m hills averages 69 m for a planned 60 m, and far more over mountains.
+- Slowing down takes longer. The return reserve counts that; the station's time estimate does not. A minimum-snap trajectory (`trajectory = minsnap`) does not slow down and is refused.
+- The ground comes from the map, not from the laser altimeter, which only guards the minimum height. In the simulation the map is exact.
+- The search camera now places people on the mapped ground, with or without following.
 
 ## Patchy radio
 
@@ -844,8 +861,8 @@ The motor mapping follows PX4's quad X (the `none_iris` airframe): output 0 fron
 **MAVLink ground station: QGroundControl planning and flying Kestrel.** `kestrel_mavlink --autopilot` turns it around again: Kestrel's own stack (navigation filter, behavior tree, controller) flies, and a ground station talks to it over UDP as system 42. It sends to `--gcs` (default 127.0.0.1:14550, where QGroundControl listens) and answers whoever spoke last; it binds `--listen` (loopback by default, since without `--signing-key` message signatures are not checked) on `--port` (default: any free port).
 
 - **Telemetry.** HEARTBEAT (generic autopilot; armed and auto flags) and SYS_STATUS (sensor health from Kestrel's fault monitors, battery %) at 1 Hz, ATTITUDE and GLOBAL_POSITION_INT at 10 Hz. Position, velocity and attitude are the navigation estimate, as a real autopilot reports, not the truth.
-- **Missions.** Upload (MISSION_COUNT, then MISSION_REQUEST_INT for each MISSION_ITEM_INT, repeated or skipped items asked for again, then MISSION_ACK), download and clear, for the flight plan and the geofence; the rally list is always empty. Items: NAV_TAKEOFF (sets the climb height), NAV_WAYPOINT, NAV_LAND (flies to its position, if it has one, at the last height and lands there) and NAV_RETURN_TO_LAUNCH, in a relative-altitude global frame. Anything else is refused with MAV_MISSION_UNSUPPORTED, a sea-level frame with UNSUPPORTED_FRAME, and a misordered plan with INVALID.
-- **Commands.** COMMAND_LONG arm and disarm (never in the air), NAV_TAKEOFF (param7 is the altitude above sea level; climbs over the pad and holds), MISSION_START (from the pad, or in the air while taking off, holding or flying the plan), NAV_RETURN_TO_LAUNCH and NAV_LAND, each answered with a COMMAND_ACK. Anything else is UNSUPPORTED.
+- **Missions.** Upload (MISSION_COUNT, then MISSION_REQUEST_INT for each MISSION_ITEM_INT, repeated or skipped items asked for again, then MISSION_ACK), download and clear, for the flight plan and the geofence; the rally list is always empty. Items: NAV_TAKEOFF (sets the climb height), NAV_WAYPOINT, NAV_LAND (flies to its position, if it has one, at the last height and lands there) and NAV_RETURN_TO_LAUNCH, in a global frame with heights above home, or above the terrain for a [terrain-following](#following-the-ground) mission. Anything else is refused with MAV_MISSION_UNSUPPORTED, a sea-level frame with UNSUPPORTED_FRAME, and a misordered plan with INVALID.
+- **Commands.** COMMAND_LONG arm and disarm (never in the air), NAV_TAKEOFF (param7 is the altitude above sea level; climbs over the pad and holds), MISSION_START (from the pad, or in the air while taking off, holding or flying the plan), NAV_RETURN_TO_LAUNCH and NAV_LAND, each answered with a COMMAND_ACK. A command sent again because its answer was lost (`confirmation` above 0) gets the same answer and is not done twice. Anything else is UNSUPPORTED.
 - **Geofence.** Polygons and circles to stay inside or out of become `fence_areas`, in the air too. An upload is accepted only once it is enforced, and adds to the scenario's own areas. Routes go round them and the safety monitor stops short of them. `GF_RADIUS` is the separate limit on distance from home, where the drone turns back.
 - **Live control.** While the drone flies its mission leg or holds, a companion computer can steer it with SET_POSITION_TARGET_LOCAL_NED or _GLOBAL_INT: a position (routed round buildings and zones), a velocity, or both; yaw and acceleration are ignored. As with PX4, setpoints must already be arriving when DO_SET_MODE asks for offboard mode, and must keep coming at least once a second. If they stop, the drone holds where it is. DO_REPOSITION flies to a place and stays; a place outside the fence is refused. DO_CHANGE_SPEED sets the speed. The battery, link, fence and fault rules stay in force throughout, and take over from live control. Rotorcraft only.
 - **Modes.** HEARTBEAT's `custom_mode` and DO_SET_MODE use PX4's mode numbers: offboard, and auto takeoff, hold, mission, return and land. The autopilot type is still reported as generic, because this is not PX4.
@@ -1228,6 +1245,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
 | `wind_speed`, `wind_from`, `wind_gust` | 4 m/s, 270°, 0.8 m/s | Mean wind and Gauss-Markov gusts |
 | `filter` | `eskf` | `eskf`, `ieskf`, `ukf` or `iekf` |
+| `terrain_follow` | 0 | 1 holds `altitude` and waypoint heights above the ground below ([Following the ground](#following-the-ground)) |
 | `drag_aiding`, `spoof_monitor`, `terrain_nav` | 1, 1, 0 | Switch navigation features on or off |
 | `terrain_amplitude` | 0 m | Hilly terrain (0 = flat) |
 | Any `SensorSpec` field | see `sensors.hpp` | For example `vo_delay = 0.25` or `gps_sigma_h = 3` |

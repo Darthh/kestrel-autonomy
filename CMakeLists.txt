@@ -124,6 +124,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_buildings.cpp
+    tests/test_follow.cpp
     tests/test_route3d.cpp
     tests/test_render.cpp
     tests/test_config.cpp

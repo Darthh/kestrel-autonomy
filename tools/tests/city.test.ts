@@ -109,6 +109,34 @@ test("surveys above and between downtown's towers finish, and one that ignores t
   assert.equal(summary(street).completed, 3);
   const routes = street.frames.flatMap((f) => f.agents.flatMap((a) => (a.route ? [a.route] : [])));
   assert.ok(routes.length > 5 && routes.every((r) => r.length >= 2 && r.every((p) => p.length === 3 && p.every(Number.isFinite))));
+  const follow = { ...downtownPlan, follow: true, alt: 100 };
+  assert.match(config(follow, presets, [], downtown), /terrain_follow = 1/);
+  assert.match(checklist(follow, null, downtown), /100 m above the ground below/);
+  assert.equal(summary(fly(follow)).done, 7);
   const low = fly({ ...downtownPlan, alt: 40 }, "path_planning = 0\nsafety_monitor = 0\n").frames.at(-1)!;
   assert.ok(low.agents.some((a) => a.outcome === "crashed"));
+});
+
+test("a survey that follows the ground keeps its height over real hills", { skip: !existsSync(wasm) }, async () => {
+  const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+  const site = await FieldSite.load("hodges");
+  const plan = { ...template("sandbox", presets, null, "hodges"), grid: true, follow: true, alt: 60, profile: "ghostx" };
+  const rec = new Recorder(plan, engine.start(config(plan, presets, [], site), plan.seed), site);
+  rec.push(engine.state());
+  const heights: number[] = [];
+  const ground: number[] = [];
+  while (!rec.frames.at(-1)!.finished) {
+    engine.advance(1);
+    rec.push(engine.state());
+    for (const a of rec.frames.at(-1)!.agents) {
+      if (!a.behavior.endsWith("Survey")) continue;
+      ground.push(site.ground(a.p[0], a.p[1])! - site.baseHeight);
+      heights.push(a.p[2] - ground.at(-1)!);
+    }
+  }
+  assert.equal(summary(rec).completed, 3);
+  heights.sort((x, y) => x - y);
+  assert.ok(Math.max(...ground) - Math.min(...ground) > 100, "the hills are real");
+  const at = (share: number) => heights[Math.floor(share * (heights.length - 1))];
+  assert.ok(at(0) > 50 && at(0.5) < 75 && at(0.9) < 95, `${at(0)} to ${at(0.5)}, ${at(0.9)} and ${at(1)} m above the ground`);
 });

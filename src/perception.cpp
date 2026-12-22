@@ -82,12 +82,14 @@ const std::vector<Vec2>& Walkers::at(double t, const Buildings* buildings) {
 SarCamera::SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed)
     : spec_(spec), targets_(std::move(targets)), rng_(seed) {}
 
-bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique) const {
+bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique,
+                          const Terrain* ground) const {
   const Vec3 d = est.q.toRotationMatrix() * bearing_body;  // world-frame ray, estimated attitude
   // Not looking down enough to hit the ground. On a banked wing the detector also drops looks more
   // than 60 degrees from straight down, where a pixel covers too much ground to place anyone.
   if (d.z() < (spec_.banks ? 0.5 : 0.1)) return false;
-  const double s = -est.p.z() / d.z();                    // flat ground at z = 0
+  double s = -est.p.z() / d.z();  // to the launch height, then to the mapped ground where the ray meets it
+  for (int k = 0; ground && k < 6; ++k) s = (-est.p.z() - ground->height(est.p.x() + s * d.x(), est.p.y() + s * d.y())) / d.z();
   if (s <= 0.0) return false;
   out.position = (est.p + s * d).head<2>();
   // First-order error propagation: horizontal position, altitude along the ray, and angular
@@ -109,22 +111,23 @@ bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const M
 }
 
 std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P,
-                                         const Vec3* aim, const Terrain* walls) {
+                                         const Vec3* aim, const Terrain* ground) {
   std::vector<Detection> out;
   const Mat3 Rt = q_true.toRotationMatrix().transpose();
   const double cos_limit = std::cos(spec_.half_angle);
   for (std::size_t i = 0; i < targets_.size(); ++i) {
     const Vec2& target = targets_[i];
-    const Vec3 w = Vec3(target.x(), target.y(), 0.0) - p_true;
+    const double up = ground ? ground->height(target.x(), target.y()) : 0.0;
+    const Vec3 w = Vec3(target.x(), target.y(), -up) - p_true;
     const Vec3 b = (Rt * w).normalized();
     double prob = spec_.detect_prob;
     if (aim != nullptr && spec_.max_range > 0.0) prob *= std::clamp(2.0 - 2.0 * w.norm() / spec_.max_range, 0.0, 1.0);
     const bool in_view = aim != nullptr ? w.normalized().dot(*aim) >= cos_limit : b.z() >= cos_limit;
     if (!in_view || rng_.uniform() > prob) continue;
-    if (walls && walls->buildings()->between(p_true, Vec3(target.x(), target.y(), -walls->height(target.x(), target.y()) - 1.0))) continue;
+    if (ground && ground->buildings() && ground->buildings()->between(p_true, Vec3(target.x(), target.y(), -up - 1.0))) continue;
     const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
     Detection det;
-    if (geolocate(noisy, est, P, det, aim != nullptr || spec_.banks)) out.push_back(det);
+    if (geolocate(noisy, est, P, det, aim != nullptr || spec_.banks, ground)) out.push_back(det);
   }
   // False alarms: a Bernoulli draw per frame is close enough to Poisson at these rates.
   if (rng_.uniform() < spec_.false_alarms) {
@@ -136,7 +139,7 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
       bearing = Rt * (*aim + r * (std::cos(a) * u + std::sin(a) * v)).normalized();
     }
     Detection det;
-    if (geolocate(bearing, est, P, det, aim != nullptr || spec_.banks)) out.push_back(det);
+    if (geolocate(bearing, est, P, det, aim != nullptr || spec_.banks, ground)) out.push_back(det);
   }
   return out;
 }

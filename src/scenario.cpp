@@ -219,7 +219,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
       "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
-      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
+      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
@@ -291,6 +291,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.spoof_monitor = c.number("spoof_monitor", 1.0) != 0.0;
   s.terrain_nav = c.number("terrain_nav", 0.0) != 0.0;
   s.terrain_amplitude = c.number("terrain_amplitude", s.terrain_amplitude);
+  s.terrain_follow = c.number("terrain_follow", 0.0) != 0.0;
   s.map_nav = c.number("map_nav", 0.0) != 0.0;
   s.map_featureless = parseZones(c, "map_featureless");
   s.map_change = c.number("map_change", s.map_change);
@@ -857,6 +858,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.ship_speed >= 0.0 && s.ship_speed <= 15.0, "ship_speed must be in [0, 15] m/s");
   require(s.sea_state >= 0.0 && s.sea_state <= 6.0, "sea_state must be in [0, 6]");
   require(s.elevation_grid.empty() || (!s.ship && s.terrain_amplitude == 0.0), "choose one surface model");
+  require(!s.terrain_follow || !s.ship, "terrain_follow needs land under the flight");
+  require(!s.terrain_follow || s.trajectory != "minsnap", "a minsnap trajectory does not slow down for terrain_follow");
   require(!s.ship || (s.terrain_amplitude == 0.0 && s.agents == 1), "a ship scenario is a single vehicle at sea (no terrain)");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
   require(s.airframe == "multirotor" || s.airframe == "vtol" || s.airframe == "tailsitter",

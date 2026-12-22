@@ -234,6 +234,7 @@ struct AgentSim::State {
         params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings) mission.setMap(terrain_owner);
+    if (s.terrain_follow) mission.followTerrain(terrain);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
@@ -971,9 +972,8 @@ bool AgentSim::State::step() {
         camera->setTargets(std::move(now));
       }
       const int before = tracker.confirmed();
-      const Terrain* walls = terrain.buildings() ? &terrain : nullptr;
-      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, walls), tn);
-      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, walls), tn);
+      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain), tn);
+      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain), tn);
       if (tracker.confirmed() > before) {
         events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
       }

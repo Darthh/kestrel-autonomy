@@ -68,6 +68,8 @@ struct Scenario {
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
   double terrain_amplitude = 0.0;         // m; 0 = flat ground
   // Optional base-relative elevation grid, south to north, west to east.
+  // Hold `altitude` and every waypoint's height above the ground below instead of above the launch point.
+  bool terrain_follow = false;
   std::vector<double> elevation_grid;
   double elevation_step = 0.0;
   double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight

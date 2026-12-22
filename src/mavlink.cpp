@@ -160,10 +160,11 @@ FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, d
     const MissionItemInt& it = items[i];
     const std::string at = "item " + std::to_string(i) + ": ";
     if (plan.end != "hold") throw PlanError(kMissionInvalid, at + "nothing may follow a land or return-to-launch item");
-    const bool relative = it.frame == 3 || it.frame == 6;  // MAV_FRAME_GLOBAL_RELATIVE_ALT, _INT
+    const bool terrain = it.frame == 10 || it.frame == 11;              // MAV_FRAME_GLOBAL_TERRAIN_ALT, _INT
+    const bool relative = terrain || it.frame == 3 || it.frame == 6;  // MAV_FRAME_GLOBAL_RELATIVE_ALT, _INT
     const bool positioned = it.command == kNavWaypoint || (it.command == kNavLand && (it.x != 0 || it.y != 0));
     if ((positioned || it.command == kNavTakeoff) && !relative) {
-      throw PlanError(kMissionUnsupportedFrame, at + "positions need a relative-altitude global frame (3 or 6)");
+      throw PlanError(kMissionUnsupportedFrame, at + "positions need a height above home (frame 3 or 6) or above the terrain (10 or 11)");
     }
     Vec3 p((it.x * 1e-7 - lat0) * rad * kEarthRadius, (it.y * 1e-7 - lon0) * rad * kEarthRadius * std::cos(lat0 * rad), -it.z);
     switch (it.command) {
@@ -186,6 +187,8 @@ FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, d
         throw PlanError(kMissionUnsupported, at + "command " + std::to_string(it.command) + " is not supported");
     }
     if (!(p.z() < 0.0)) throw PlanError(kMissionInvalid, at + "waypoint height must be above 0");
+    if (!plan.waypoints.empty() && plan.terrain != terrain) throw PlanError(kMissionUnsupportedFrame, at + "heights above home and above the terrain cannot be mixed");
+    plan.terrain = terrain;
     plan.waypoints.push_back(p);
   }
   return plan;
