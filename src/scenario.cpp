@@ -182,7 +182,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_canyons", "gnss_canyon_keep",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
-      "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
+      "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
@@ -563,6 +563,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     s.utm_traffic_margin = {v[0], v[1]};
   }
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
+  s.agent_returns = indexedTimes(c, "agent_returns", "agent", 7);
   s.agent_failures = indexedTimes(c, "agent_failures", "agent", 7);
   s.rotor_model = c.number("rotor_model", 0.0) != 0.0;
   s.rotors = integer(c, "rotors", s.rotors, 4, 6);
@@ -696,6 +697,9 @@ Scenario Scenario::fromConfig(const Config& c) {
           "waypoints and mission_end are for a single vehicle flying legs from a pad: no swarm, track mission, skill, minsnap or ship");
   require(s.trajectory == "waypoints" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
   require(!s.wing_aero || s.airframe != "multirotor", "wing_aero needs a vtol or tailsitter airframe");
+  for (const auto& [agent, at] : s.agent_returns) {
+    require(agent < s.agents && at >= 0.0, "agent_returns entries need an existing agent and t >= 0");
+  }
   for (const auto& [agent, at] : s.agent_failures) {
     require(agent < s.agents && at >= 0.0, "agent_failures entries need an existing agent and t >= 0");
   }

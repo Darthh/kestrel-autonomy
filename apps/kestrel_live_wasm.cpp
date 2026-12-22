@@ -74,6 +74,7 @@ EMSCRIPTEN_KEEPALIVE int kl_zone(const char* key, double north, double east, dou
   return guarded([&] { session->addZone(key, north, east, radius); });
 }
 EMSCRIPTEN_KEEPALIVE int kl_end_zone(const char* key, int index) { return guarded([&] { session->endZone(key, index); }); }
+EMSCRIPTEN_KEEPALIVE int kl_recall(int agent) { return guarded([&] { session->recallAgent(agent); }); }
 EMSCRIPTEN_KEEPALIVE int kl_fail(int agent) { return guarded([&] { session->failAgent(agent); }); }
 EMSCRIPTEN_KEEPALIVE int kl_outage(const char* key, double seconds) { return guarded([&] { session->outage(key, seconds); }); }
 EMSCRIPTEN_KEEPALIVE int kl_wind(double speed, double from_deg) { return guarded([&] { session->setWind(speed, from_deg); }); }

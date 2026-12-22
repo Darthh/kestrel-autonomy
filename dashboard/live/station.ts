@@ -52,6 +52,7 @@ import { studio, experiment, compare, validation, results } from "./studio.ts";
 import { reportView, workload, replayView, briefDebrief } from "./reports.ts";
 import { annunciation, statusBar } from "./hud.ts";
 import { hoverMenu, slidingUnderline, springPicker } from "./motion.ts";
+import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
 import type { Plan, ReplayCommand, Bookmark, ReplayData, Replay, Skill } from "./missions.ts";
 import type { AircraftPreset, AircraftDebut, HangarSort } from "./airframes.ts";
@@ -150,6 +151,19 @@ let running = false,
   review: RecordedEvent | Experiment;
 const modal = $<HTMLDialogElement>("sheet");
 const tutorial = planTutorial();
+const center = decisionCenter({
+  modal, show,
+  read: () => ({
+    rec, k, commands, selected, config: () => config(rec.plan, presets, models, rec.site),
+    live: tab !== "plan" && k === rec.frames.length - 1 && !current().finished && !scheduled.length,
+  }),
+  send: (id) => {
+    recordCommand("recall", [id]);
+    render();
+    toast(callsign(id) + " returning. Remaining lanes released to the team.");
+  },
+});
+$("decisionCenter").onclick = () => center.open();
 let flagged = false,
   scheduled: ReplayCommand[] = [],
   simulationBusy = 0,
@@ -317,6 +331,7 @@ function render() {
             ? "Truth + estimate"
             : "Estimate") + (map.flags.coverage ? "  ·  Mint observed  /  Blue repeat  /  Amber >90 s" : "");
   $<HTMLButtonElement>("tutorial").disabled = busy;
+  $<HTMLButtonElement>("decisionCenter").disabled = busy;
   $<HTMLButtonElement>("finish").disabled = busy || f.finished;
   $<HTMLButtonElement>("insTools").disabled = busy || k < rec.frames.length - 1 || f.finished;
   if ($<HTMLButtonElement>("insTools").disabled && !$("instructor").hidden) instructor(false);
@@ -428,6 +443,7 @@ function changeTab(id: string) {
   if (inStation()) highlightTab(id);
   $("operate").hidden = id !== "operate";
   $("vehicleBar").hidden = id === "plan";
+  $<HTMLButtonElement>("decisionCenter").disabled = id === "plan";
   $("workspace").hidden = id === "operate";
   $("rail").scrollTop = 0;
   each<HTMLButtonElement | HTMLInputElement>(
@@ -445,16 +461,18 @@ function changeTab(id: string) {
   } else if (id === "studio") $("workspace").innerHTML = studio(rec.plan, job?.active, load("experiments"));
   if (id !== "plan") render();
 }
+function recordCommand(kind: CommandKind, args: (string | number)[]) {
+  const layers = engine.command(kind, ...args);
+  commands.push([k, kind, ...args]);
+  rec.action(k, kind, args);
+  rec.layers = current().layers = layers;
+}
 function command(kind: CommandKind, ...args: (string | number)[]) {
   try {
     if (busy || tab === "plan" || k !== rec.frames.length - 1 || current().finished)
       throw Error("Return to the latest unfinished frame first.");
     if (commands.length >= 48) throw Error("This run already has 48 instructor changes.");
-    const layers = engine.command(kind, ...args);
-    commands.push([k, kind, ...args]);
-    rec.action(k, kind, args);
-    rec.layers = layers;
-    current().layers = layers;
+    recordCommand(kind, args);
     tool();
     render();
     toast("Simulation updated. The next sample will reflect the change.");
@@ -468,6 +486,7 @@ function replayActions() {
     rec.layers = current().layers = engine.command(...(row.slice(1) as [CommandKind, ...(string | number)[]]));
     commands.push(row);
     rec.action(k, row[1], row.slice(2));
+    if (row[1] === "recall") center.replay(row[2] as number);
   }
 }
 function advance() {
@@ -485,6 +504,7 @@ function advance() {
   k++;
   replayActions();
   simulationBusy += performance.now() - started;
+  return center.step();
 }
 async function seek(time: number) {
   if (tab === "plan" || !rec) return;
@@ -496,7 +516,7 @@ async function seek(time: number) {
   try {
     let mark = performance.now();
     while (current().t + 0.24 < time && !current().finished) {
-      advance();
+      if (advance()) break;
       if (performance.now() - mark > 45) {
         render();
         await next();
@@ -664,6 +684,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
     marks = spec?.marks || [];
     photos = [];
     commands = [];
+    center.reset();
     ack.clear();
     decisions.clear();
     scheduled = spec?.commands.slice() || [];
@@ -1181,6 +1202,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
       marks: marks.filter((o) => o.t <= current().t),
       images: photos.filter((o) => o.t <= current().t),
       decisions: [...decisions],
+      returnDecisions: center.history(k),
       cfg: engine.exportAt(current().nextTime!),
       summary: summary(rec, k),
       frames: rec.frames.slice(0, k + 1).map(({ layers, ...f }) => f),
@@ -1734,7 +1756,7 @@ function tick(now: number) {
     if (credit >= 0.5) {
       try {
         while (credit >= 0.5 && !current().finished && performance.now() - now < 42) {
-          advance();
+          if (advance()) break;
           credit -= 0.5;
         }
         render();
