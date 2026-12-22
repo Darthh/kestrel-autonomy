@@ -189,7 +189,7 @@ It never arms the aircraft or changes its mode. It goes quiet when the position 
 
 Before a real flight, try the plan in PX4's or ArduPilot's simulator, then on the aircraft with the propellers off, then over open ground with a second person watching. Follow your local rules. Kestrel's estimator is not used here: the autopilot's own is. Yaw is left to the autopilot, and other aircraft are not avoided.
 
-Anything that can reach the MAVLink link can command the aircraft. Use a cable or a loopback address, or `--signing-key` with the autopilot's key.
+Anything that can reach the MAVLink link can command the aircraft. A network address other than the computer's own needs `--signing-key` with the autopilot's key, or `--allow-unsigned`.
 
 ## Paired validation runs
 

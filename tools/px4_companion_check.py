@@ -5,7 +5,7 @@
 The aircraft is PX4 SITL as in px4_mavlink_check.py. This script plays the person with the transmitter: it
 arms, takes off and selects Offboard with PX4's own commander. kestrel_tools.companion then flies a survey
 round a closed area. Half-way the "pilot" takes over for a while and hands back. Passes if the survey is
-flown, the closed area kept clear in Kestrel's truth log, and PX4 lands and disarms by the launch point.
+flown, the closed area kept clear in Kestrel's truth log, and PX4 touches down by the launch point and disarms.
 """
 
 import csv
@@ -107,9 +107,11 @@ def main():
     aloft = [r for r in rows if ground - r["down"] > 15]
     closest = min(math.hypot(r["north"] - 65, r["east"]) for r in aloft)
     far = max(r["north"] for r in aloft)
-    end = math.hypot(rows[-1]["north"], rows[-1]["east"])
-    print(f"truth: reached {far:.0f} m north, {closest:.1f} m from the middle of the closed area (radius 8 m), landed {end:.1f} m from launch")
-    assert far > 100 and closest > 8 and end < 6 and rows[-1]["armed"] == 0
+    last = max(i for i, r in enumerate(rows) if ground - r["down"] > 0.3)
+    touchdown = rows[last + 1]  # not the last row: PX4 can slide the aircraft on this simple ground before it disarms
+    end = math.hypot(touchdown["north"], touchdown["east"])
+    print(f"truth: reached {far:.0f} m north, {closest:.1f} m from the middle of the closed area (radius 8 m), touched down {end:.2f} m from launch")
+    assert far > 100 and closest > 8 and end < 2 and rows[-1]["armed"] == 0
     print("PX4 companion check passed")
     return 0
 
