@@ -189,7 +189,24 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ## Getting started
 
-### Requirements
+### Install
+
+Nothing to install for the [ground station](https://darthh.github.io/kestrel-autonomy/live/): it runs in the browser. For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
+
+```sh
+pip install "kestrel-autonomy @ git+https://github.com/Darthh/kestrel-autonomy"
+```
+
+```sh
+kestrel list                                         # the scenarios it comes with
+kestrel sim gps_denied_survey --seed 1 --out demo    # GPS drops out for four minutes
+kestrel mavlink --autopilot                          # a simulated drone for QGroundControl or MAVSDK
+kestrel city san-diego --count 20 --out pictures     # labeled pictures of the real city
+```
+
+Add `[train]` for Gymnasium environments and `[vision]` for camera navigation, as in `kestrel-autonomy[train]`. The city's photos and maps are fetched from this repository when first used, checked, and kept in `~/.cache/kestrel`. Camera-to-map scenarios need the source checkout below.
+
+### Requirements for working on the code
 
 - A C++17 compiler: GCC 9+, Clang 10+ or Visual Studio 2019+
 - CMake 3.20+
@@ -201,7 +218,7 @@ CMake downloads GoogleTest, and Eigen if it isn't installed, both pinned by SHA-
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
+cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
 python -m pytest
 ```

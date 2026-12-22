@@ -8,7 +8,9 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 sys.path = [p for p in sys.path if p and Path(p).resolve() not in (here, here.parent)]
 os.environ.pop("KESTREL_SIM", None)
-with tempfile.TemporaryDirectory() as folder:
+
+
+def check(folder):
     os.chdir(folder)
     # A build folder lying about in the working directory must not be loaded.
     Path("build").mkdir()
@@ -29,4 +31,13 @@ with tempfile.TemporaryDirectory() as folder:
     with drone.simulate(speed=20) as d:
         d.takeoff(15)
         assert d.position[2] > 12
-print("installed copy works")
+
+
+if __name__ == "__main__":
+    start = os.getcwd()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        try:
+            check(folder)
+        finally:
+            os.chdir(start)
+    print("installed copy works")

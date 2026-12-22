@@ -1,0 +1,63 @@
+# Wheels for `pip install`, and a GitHub release with them when a version tag is pushed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [pyproject.toml, CMakeLists.txt, tools/kestrel_tools/cli.py, tools/kestrel_tools/runner.py, tools/tests/installed.py, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    name: Wheels (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # A pull request builds one wheel, to see that installing works.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build and check the wheels
+        run: |
+          pip install cibuildwheel==3.*
+          python -m cibuildwheel --output-dir wheels
+        env:
+          CIBW_BUILD: ${{ github.event_name == 'pull_request' && 'cp312-*' || 'cp310-* cp311-* cp312-* cp313-* cp314-*' }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheels/*.whl
+
+  release:
+    name: Publish the release
+    needs: wheels
+    if: startsWith(github.ref, 'refs/tags/v') && !cancelled()  # without a Mac to build on, release the rest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: wheels-*
+          path: wheels
+          merge-multiple: true
+      - name: Check the tag against the version
+        run: |
+          grep -q "^version = \"${GITHUB_REF_NAME#v}\"$" pyproject.toml
+          ls wheels/*manylinux* wheels/*win_amd64*
+          cd wheels && sha256sum *.whl > SHA256SUMS
+      - name: Create the release
+        run: gh release create "$GITHUB_REF_NAME" wheels/* --title "Kestrel ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
