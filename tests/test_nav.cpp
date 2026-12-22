@@ -224,7 +224,7 @@ TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const Vec3 anchor(30.0, -12.0, -25.0);
   for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
                               Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight, Sensor::Airspeed, Sensor::Flow,
-                              Sensor::Lidar}) {
+                              Sensor::Lidar, Sensor::Anomaly}) {
     const Vec3 axis = Vec3(0.6, 0.0, 0.8);  // a lidar beam ahead and down
     const MeasJac H = nav::jacobian(sensor, x, params, anchor, axis);
     constexpr double h = 1e-6;

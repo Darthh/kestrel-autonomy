@@ -55,6 +55,46 @@ TruthState level(const Vec3& p, const Vec3& v) {
 
 }  // namespace
 
+TEST(MagneticNavigation, InterpolatesAndOnlyConstrainsTheLocalGradient) {
+  const std::vector<double> grid{0, 10, 20, 20, 30, 40, 40, 50, 60};
+  const auto field = anomalyAt(grid, 10, Vec2(5, -3));
+  ASSERT_TRUE(field);
+  EXPECT_TRUE(field->isApprox(Vec3(37, 2, 1)));
+  EXPECT_DOUBLE_EQ(anomalyAt(grid, 10, Vec2(10, 10))->x(), 60);
+  EXPECT_FALSE(anomalyAt(grid, 10, Vec2(-11, 0)));
+  EXPECT_FALSE(anomalyMeasurement(1, 1, std::vector<double>(9, 1), 10, Vec2::Zero()));
+  const auto m = anomalyMeasurement(35, 1, grid, 10, Vec2::Zero());
+  ASSERT_TRUE(m);
+  Eskf filter(FilterParams{}, NavState{}, defaultStartCov());
+  ASSERT_TRUE(filter.update(*m));
+  EXPECT_GT(filter.state().p.x(), 0);
+  EXPECT_NEAR(filter.state().p.x(), 2 * filter.state().p.y(), 1e-9);
+  EXPECT_EQ(filter.state().p.z(), 0);
+}
+
+TEST(MagneticNavigation, RejectsMalformedMaps) {
+  for (const auto* input : {"mag_nav=1", "mag_grid=0 0 0 0\nmag_step=10",
+                            "mag_grid=0 0 0 0 0 0 0 0 0\nmag_step=0",
+                            "mag_grid=0 0 0 0 0 0 0 0 0\nmag_step=10\nmag_truth_grid=0"}) {
+    EXPECT_THROW(Scenario::fromConfig(Config::parse(input)), std::runtime_error);
+  }
+}
+
+TEST(MagneticNavigation, CrossesSimultaneousGpsAndCameraOutage) {
+  Scenario s = load("../experiments/magnetic");
+  s.mag_disturbances = {{40, 42}};
+  const auto run = runScenario(s, 1);
+  EXPECT_EQ(run.outcome, "completed");
+  bool lost = false, resumed = false;
+  for (const auto& event : run.events) {
+    if (event.kind == "mag_nav_lost" && event.t == 40) lost = true;
+    if (event.kind == "mag_nav_tracking" && event.t >= 42) resumed = true;
+  }
+  EXPECT_TRUE(lost && resumed);
+  s.mag_nav = false;
+  EXPECT_EQ(runScenario(s, 1).outcome, "rth:nav_degraded");
+}
+
 TEST(RotorS, ScenarioOptInAppliesDefaultsBeforeExplicitOverrides) {
   const auto normal = Scenario::fromConfig(Config::parse("imu_profile = default")).sensors;
   EXPECT_FALSE(normal.rotors_imu);

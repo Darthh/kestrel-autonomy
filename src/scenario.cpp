@@ -179,6 +179,7 @@ static std::vector<std::pair<int, double>> indexedTimes(const Config& c, const s
 
 Scenario Scenario::fromConfig(const Config& c) {
   std::set<std::string> known = {
+      "mag_nav", "mag_grid", "mag_truth_grid", "mag_step", "mag_height", "mag_noise_nt", "mag_bias_nt",
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "survey_priority", "survey_passes", "survey_until",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
@@ -194,7 +195,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "ship", "ship_speed", "ship_heading", "sea_state",
+      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
@@ -260,6 +261,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.map_featureless = parseZones(c, "map_featureless");
   s.map_change = c.number("map_change", s.map_change);
   s.map_source = c.text("map_source", "");
+  s.map_camera_alt = integer(c, "map_camera_alt", 0, 0, 1) != 0;
+  require(!s.map_camera_alt || !s.map_source.empty(), "map_camera_alt needs an atlas map_source");
   s.airspeed = c.number("airspeed", 0.0) != 0.0;
   s.airspeed_faults = parseWindows(c, "airspeed_faults");
   s.airspeed_fault_scale = c.number("airspeed_fault_scale", s.airspeed_fault_scale);
@@ -350,6 +353,26 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.motor_tau >= 0.0 && s.motor_tau <= 1.0, "motor_tau must be in [0, 1] s");
   require(s.payload_fraction >= 0 && s.payload_fraction <= 0.5, "payload_fraction must be in [0, 0.5]");
   require(s.thrust_to_weight > 1.05 * (1.0 + s.payload_fraction), "thrust_to_weight must lift the payload with 5 % to spare");
+  s.mag_nav = c.number("mag_nav", 0.0) != 0.0;
+  s.mag_step = c.number("mag_step", 0.0);
+  s.mag_height = c.number("mag_height", s.altitude);
+  s.mag_noise_nt = c.number("mag_noise_nt", s.mag_noise_nt);
+  s.mag_bias_nt = c.number("mag_bias_nt", 0.0);
+  if (c.has("mag_grid")) s.mag_grid = c.numbers("mag_grid");
+  if (c.has("mag_truth_grid")) s.mag_truth_grid = c.numbers("mag_truth_grid");
+  if (s.mag_nav || c.has("mag_grid") || c.has("mag_truth_grid")) {
+    const auto side = static_cast<std::size_t>(std::sqrt(s.mag_grid.size()));
+    require(side >= 3 && side <= 257 && side * side == s.mag_grid.size() && side % 2 == 1,
+            "mag_grid needs an odd square from 3x3 to 257x257");
+    require(!c.has("mag_truth_grid") || s.mag_truth_grid.size() == s.mag_grid.size(),
+            "mag_truth_grid must match mag_grid");
+    for (const auto* grid : {&s.mag_grid, &s.mag_truth_grid})
+      for (double value : *grid) require(std::abs(value) <= 100000, "invalid anomaly in nT");
+    require(s.mag_step >= 1 && s.mag_step <= 10000 && s.mag_height >= 0 && s.mag_height <= 10000,
+            "invalid anomaly grid step or height");
+    require(s.mag_noise_nt >= 0.01 && s.mag_noise_nt <= 10000 && std::abs(s.mag_bias_nt) <= 100000,
+            "invalid magnetic noise or bias in nT");
+  }
   if (c.has("elevation_grid")) {
     s.elevation_grid = c.numbers("elevation_grid");
     s.elevation_step = c.number("elevation_step", 0.0);

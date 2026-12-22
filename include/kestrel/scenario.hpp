@@ -59,6 +59,10 @@ struct Scenario {
   std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
+  bool mag_nav = false;
+  std::vector<double> mag_grid, mag_truth_grid;  // nT, rows south to north, columns west to east
+  double mag_step = 0.0, mag_height = 0.0;      // metres
+  double mag_noise_nt = 2.0, mag_bias_nt = 0.0;
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
   double terrain_amplitude = 0.0;         // m; 0 = flat ground
   // Optional base-relative elevation grid, south to north, west to east.
@@ -108,6 +112,7 @@ struct Scenario {
   std::string landing_target;
   // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
+  bool map_camera_alt = false;
   std::string map_source;
 
   // Sensor outages and attacks

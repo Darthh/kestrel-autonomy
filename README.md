@@ -62,7 +62,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Capability | Implementation |
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
-| GPS-denied navigation | Visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser altimeter, optical flow, lidar, and camera-to-orthophoto map matching. |
+| GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser altimeter, optical flow, lidar, and camera-to-orthophoto map matching. |
 | Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Median touchdown error on a pitching deck drops from 0.23 m to 0.006 m; with GPS jammed it drops from 3.3 m to 0.012 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
@@ -267,7 +267,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 - **Automated test scope.** CI runs the embedded build on the host. PX4 software-in-the-loop tests cover a two-minute GPS-denied survey on Kestrel's estimate and a separate takeoff, hover and landing using the MAVLink HIL protocol.
 - **Ground-station link tested by script.** The MAVLink mission and command endpoint is flown by a pymavlink ground station in tests; QGroundControl itself has not been connected.
 - **DIS is Entity State only.** No Fire, Detonation or other PDUs (the drones are unarmed), no HLA RTI, and only one federate aircraft at a time becomes the swarm's intruder. Checked against its own decoder, an independent Python one and `opendis`, not yet against VBS4 or VR-Forces.
-- **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry; map matching uses one photo as both camera and map.
+- **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry; atlas matching defaults to one photo. A [separate camera raster and reusable SLAM maps](docs/SLAM.md) are optional.
 
 The [full list](docs/REFERENCE.md#limitations-and-next-steps) covers each model's assumptions.
 

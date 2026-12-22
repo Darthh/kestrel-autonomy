@@ -6,6 +6,35 @@
 
 namespace kestrel {
 
+std::optional<Vec3> anomalyAt(const std::vector<double>& grid, double step, const Vec2& position) {
+  const auto n = static_cast<std::size_t>(std::sqrt(grid.size()));
+  if (n < 2 || n * n != grid.size() || !(step > 0) || !position.allFinite()) return std::nullopt;
+  const double centre = (static_cast<double>(n) - 1) / 2;
+  const Vec2 uv = (position / step).array() + centre;
+  if (uv.minCoeff() < 0 || uv.maxCoeff() > 2 * centre) return std::nullopt;
+  const auto row = std::min(static_cast<std::size_t>(uv.x()), n - 2);
+  const auto col = std::min(static_cast<std::size_t>(uv.y()), n - 2);
+  const double u = uv.x() - static_cast<double>(row), v = uv.y() - static_cast<double>(col);
+  const auto i = row * n + col;
+  const double a = grid[i], b = grid[i + n] - a, c = grid[i + 1] - a;
+  const double d = grid[i + n + 1] - a - b - c;
+  return Vec3(a + b * u + c * v + d * u * v, (b + d * v) / step, (c + d * u) / step);
+}
+
+std::optional<Measurement> anomalyMeasurement(double reading, double sigma, const std::vector<double>& grid,
+                                              double step, const Vec2& estimate) {
+  const auto field = anomalyAt(grid, step, estimate);
+  if (!field || !std::isfinite(reading) || !(sigma > 0) || !std::isfinite(sigma) ||
+      field->tail<2>().norm() * step < sigma) return std::nullopt;
+  Measurement m;
+  m.sensor = Sensor::Anomaly;
+  m.anchor = *field;
+  m.anchor.x() -= estimate.dot(field->tail<2>());
+  m.z = MeasVec::Constant(1, reading);
+  m.R = MeasMat::Constant(1, 1, sigma * sigma);
+  return m;
+}
+
 namespace {
 constexpr double kNoReturn = std::numeric_limits<double>::quiet_NaN();
 }

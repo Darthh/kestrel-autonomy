@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -28,8 +29,10 @@ struct Body {
   ImuSample imu{-gravityNed(), Vec3::Zero()};
   Vec3 gps;
   bool saturated = false;
+  int delay = -1;
+  std::deque<std::pair<long long, Vec3>> pending;
 
-  Body(const Scenario& s, const Terrain& terrain, const Vec2& start, std::uint64_t seed)
+  Body(const Scenario& s, const Terrain& terrain, const Vec2& start, std::uint64_t seed, int vo_delay)
       : rng(seed), vehicle(s.sensors, s.wind, terrain, rng, start), gps(vehicle.truth().p) {
     vehicle.setPayloadFraction(s.payload_fraction);
     vehicle.setMotors(s.thrust_to_weight, s.motor_tau);
@@ -40,6 +43,8 @@ struct Body {
     NavState initial;
     initial.p = gps;  // known starting pad
     FilterParams params;
+    delay = vo_delay;
+    if (delay >= 0) params.history = delay + 8;
     params.accel_noise = s.sensors.accel_noise;
     params.gyro_noise = s.sensors.gyro_noise;
     params.accel_bias_rw = s.sensors.accel_bias_rw;
@@ -72,6 +77,12 @@ struct Body {
     if (due(spec.gps_rate) && !inAny(s.gps_outages, t)) {
       gps = vehicle.gpsPosition();
       nav->update(gpsMeasurement(gps, spec.gps_sigma_h, spec.gps_sigma_v));
+    }
+    if (delay >= 0 && due(spec.vo_rate) && !inAny(s.vo_outages, t))
+      pending.emplace_back(tick + delay, vehicle.voVelocity());
+    if (!pending.empty() && pending.front().first <= tick) {
+      nav->update(voMeasurement(pending.front().second, spec.vo_sigma, delay));
+      pending.pop_front();
     }
     if (due(spec.baro_rate)) nav->update(baroMeasurement(vehicle.baroAltitude(), spec.baro_sigma));
     if (due(spec.mag_rate)) nav->update(magMeasurement(vehicle.magYaw(), spec.mag_sigma));
@@ -130,7 +141,7 @@ class World {
   }
 
  public:
-  World(const std::string& config, std::uint64_t seed, const std::vector<std::array<double, 2>>& pads, int rate)
+  World(const std::string& config, std::uint64_t seed, const std::vector<std::array<double, 2>>& pads, int rate, bool visual_odometry)
       : s(Scenario::fromConfig(Config::parse(config, "world"))),
         terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step), hz(rate) {
     if (pads.empty() || pads.size() > 32 || hz < 100 || hz > 1000 || s.airframe != "multirotor" || s.rotors != 4)
@@ -140,7 +151,8 @@ class World {
     for (const auto& pad : pads) {
       const Vec2 start(pad[0], pad[1]);
       if (!start.allFinite() || start.norm() > 100000) throw std::invalid_argument("invalid pad");
-      auto b = std::make_unique<Body>(s, terrain, start, seed++);
+      const int delay = visual_odometry ? static_cast<int>(std::lround(s.sensors.vo_delay * hz)) : -1;
+      auto b = std::make_unique<Body>(s, terrain, start, seed++, delay);
       const Vec3 p = b->vehicle.truth().p;
       if (traceBoxes(s.boxes, p, Vec3::Zero(), 0, s.rotor_spec.arm).object > 0)
         throw std::invalid_argument("pad inside obstacle");
@@ -194,8 +206,8 @@ class World {
 
 void bindFlightWorld(py::module_& m) {
   py::class_<World>(m, "World")
-      .def(py::init<const std::string&, std::uint64_t, const std::vector<std::array<double, 2>>&, int>(),
-           py::arg("config"), py::arg("seed"), py::arg("pads"), py::arg("hz") = 200)
+      .def(py::init<const std::string&, std::uint64_t, const std::vector<std::array<double, 2>>&, int, bool>(),
+           py::arg("config"), py::arg("seed"), py::arg("pads"), py::arg("hz") = 200, py::arg("visual_odometry") = false)
       .def("sample", &World::sample)
       .def("step", &World::step, py::arg("actions"), py::arg("ticks") = 1, py::arg("motors") = false)
       .def("scan", &World::scan, py::arg("index"), py::arg("directions"), py::arg("max_range") = 120.0,
