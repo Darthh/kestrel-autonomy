@@ -42,10 +42,16 @@ class Craft:
 
 
 def profile(name=None):
-    """An aircraft's numbers: a name from models/, a profile file, or the simulator's default quad."""
+    """An aircraft's numbers: a name from models/, a profile file, the simulator's default quad, or such numbers, checked."""
     found = {"rotors": 4, "mass_kg": 1.5, "arm_m": 0.25, "inertia": [0.015, 0.015, 0.025], "yaw_moment": 0.016, "cg_m": [0.0, 0.0],
              "thrust_to_weight": 2.0, "motor_tau": 0.04, "drag_k": 0.35}
-    if name:
+    if isinstance(name, dict):  # perhaps from someone else's file: only numbers get through
+        for key, usual in found.items():
+            numbers = [float(v) for v in (name[key] if isinstance(usual, list) else [name[key]])]
+            if len(numbers) != np.size(usual) or not np.isfinite(numbers).all():
+                raise ValueError(f"{key} must be {np.size(usual)} finite numbers")
+            found[key] = numbers if isinstance(usual, list) else type(usual)(numbers[0])
+    elif name:
         path = next((p for p in [Path(name)] + [folder / f"{name}.cfg" for folder in MODELS] if p.is_file()), None)
         if path is None:
             raise FileNotFoundError(f"no aircraft profile {name}")
@@ -416,7 +422,7 @@ def main():
     import torch
     if a.do == "train":
         actor = train(a.aircraft, a.drones, a.rounds, a.device, a.seed)
-        torch.save({"aircraft": a.aircraft, "weights": actor.state_dict()}, a.out)
+        torch.save({"aircraft": profile(a.aircraft), "weights": actor.state_dict()}, a.out)
         miss, crashed = score(actor, a.aircraft, device=a.device)
         print(f"{a.out}: on new drones, {np.median(miss):.2f} m from the place after 8 s (90 % within {np.quantile(miss, 0.9):.2f} m), {crashed:.1%} crashed")
     else:

@@ -15,3 +15,4 @@ pluggy==1.6.0
 pygments==2.20.0
 typing-extensions==4.15.0
 zstandard==0.25.0
+warp-lang==1.19.0

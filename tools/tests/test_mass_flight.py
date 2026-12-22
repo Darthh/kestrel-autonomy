@@ -43,7 +43,10 @@ def test_every_drone_can_be_a_little_different():
     again = mass.MassFlight(200, device="cpu", spread=0.2, wind=5.0, seed=4)
     again.step(power, 200)
     np.testing.assert_array_equal(again.place.numpy(), varied.place.numpy())
-    for bad in (dict(count=0), dict(count=2, spread=1.0), dict(count=2, aircraft="no such aircraft")):
+    crazyflie = mass.profile("crazyflie_2x")
+    assert mass.profile(crazyflie) == crazyflie  # as a saved pilot carries it: numbers, never a path or a scenario line
+    sneaky = {**crazyflie, "mass_kg": "1\nprofile = //elsewhere/x"}, {**crazyflie, "arm_m": float("nan")}, {**crazyflie, "inertia": [1.0]}
+    for bad in (dict(count=0), dict(count=2, spread=1.0), dict(count=2, aircraft="no such aircraft"), *(dict(count=2, aircraft=s) for s in sneaky)):
         with pytest.raises((ValueError, FileNotFoundError)):
             mass.MassFlight(**{"device": "cpu", **bad})
     with pytest.raises(ValueError):
