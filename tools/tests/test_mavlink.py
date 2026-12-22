@@ -244,6 +244,31 @@ def test_ground_station_uploads_a_mission_and_kestrel_flies_it():
     assert "mission_end = land" in out and "waypoints = " in out, out
 
 
+def test_a_plan_the_simulator_refuses_fails_and_the_link_stays_up(tmp_path):
+    """Some checks need the ground loaded, after the plan has parsed. They must not end the program."""
+    scenario = tmp_path / "beyond.cfg"
+    scenario.write_text("map_source = atlas:mission-bay\nsurvey = 100 0 40000 100\nsurvey_spacing = 100\n")
+    port = free_port(socket.SOCK_DGRAM)
+    gcs = mavutil.mavlink_connection(f"udpin:127.0.0.1:{port}", source_system=255, source_component=190)
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--autopilot", "--scenario", str(scenario), "--gcs", f"127.0.0.1:{port}",
+                            "--seconds", "600"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def command(cmd, *params):
+        gcs.mav.command_long_send(42, 1, cmd, 0, *(list(params) + [0.0] * 7)[:7])
+        ack = gcs.recv_match(type="COMMAND_ACK", blocking=True, timeout=20)
+        assert ack is not None, "the simulator stopped answering"
+        return ack.result
+
+    try:
+        assert gcs.recv_match(type="HEARTBEAT", blocking=True, timeout=10) is not None
+        assert command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1) == mavlink.MAV_RESULT_ACCEPTED
+        assert command(mavlink.MAV_CMD_NAV_TAKEOFF) == mavlink.MAV_RESULT_FAILED
+        assert command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0) == mavlink.MAV_RESULT_ACCEPTED  # still there
+    finally:
+        sim.kill()
+    assert "cannot fly that plan" in sim.communicate(timeout=30)[0]  # too far, or no generated atlas on this machine
+
+
 KEY = hashlib.sha256(b"kestrel test key, not a real one").digest()
 WRONG_KEY = hashlib.sha256(b"an attacker's guess").digest()
 

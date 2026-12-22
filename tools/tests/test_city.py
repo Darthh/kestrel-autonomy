@@ -1,0 +1,80 @@
+"""The software city camera: does what it draws agree with what the simulator flies through?"""
+import json
+
+import numpy as np
+import pytest
+
+pytest.importorskip("kestrel_py")
+from kestrel_tools import city as cities  # noqa: E402
+from kestrel_tools.contingency import kestrel_py  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def downtown():
+    return cities.City("san-diego")
+
+
+def test_depth_agrees_with_the_simulators_laser(downtown):
+    """The same rays, through the drawn city and through the ground and buildings in the scenario."""
+    world = kestrel_py().World(downtown.scenario((100, -300, 700, 300)), 1, [(0, 0)])
+    up = 90.0
+    shot = downtown.shot((0, 0, -up), yaw=35, pitch=-35, size=(160, 120), fov=80, shadows=False)
+    rows, cols = np.mgrid[2:120:4, 2:160:4]
+    fx, fy, cx, cy = shot.lens
+    rays = np.stack([(cols + 0.5 - cx) / fx, (rows + 0.5 - cy) / fy, np.ones(rows.shape)], -1) @ shot.rotation
+    pad = -world.sample()[0]["truth"][2]
+    ranges, _ = world.scan(0, rays.reshape(-1, 3), 900.0, (0.0, 0.0, -(up - pad)))
+    drawn = (shot.depth[rows, cols] * np.linalg.norm(rays, axis=-1)).ravel()
+    ranges, label = np.asarray(ranges), shot.label[rows, cols].ravel()
+    solid = np.isin(label, (cities.GROUND, cities.BUILDING)) & (drawn < 500)  # the scenario ends 300 m past the survey
+    assert solid.sum() > 400 and (label == cities.BUILDING).sum() > 150
+    off = np.abs(drawn - np.nan_to_num(ranges, nan=1e4))[solid]
+    # Hills are 37 m cells in the scenario and 10 m in the city, and pitched roofs are flat blocks there.
+    assert np.median(off) < 0.3 and np.mean(off < 3) > 0.9
+
+
+def test_a_person_in_the_open_gets_a_box_and_a_mask_of_the_right_size(downtown):
+    # The lawn of Waterfront Park, 13 m up, looking down at two people and a car.
+    lat, lon = 32.7217, -117.1725
+    n, e = (a - b for a, b in zip(downtown.local(lat, lon), (downtown.north, downtown.east)))
+    ground = downtown.scene.ground(e + downtown.east, n + downtown.north) - downtown.datum
+    things = [cities.person(n + 8, e - 2), cities.person(n + 8, e + 2), cities.car(n + 14, e)]
+    shot = downtown.shot((n, e, -(ground + 13)), yaw=0, pitch=-55, things=things)
+    found = [a for a in shot.annotations() if a["object"] > downtown.objects]
+    assert [a["category_id"] for a in found] == [cities.PERSON, cities.PERSON, cities.CAR]
+    for a in found:
+        height, width = a["segmentation"]["size"]
+        counts = a["segmentation"]["counts"]
+        mask = np.repeat(np.arange(len(counts)) % 2, counts).reshape(width, height).T == 1
+        assert mask.sum() == a["area"] and (shot.object[mask] == a["object"]).all()
+        x, y, w, h = a["bbox"]
+        assert mask[y:y + h, x:x + w].sum() == a["area"] and mask[:, x].any() and mask[y].any()
+    left, right, car = found
+    assert left["bbox"][0] < right["bbox"][0] and car["area"] > 5 * left["area"]
+    # 1.74 m tall about 15 m away, seen from above at about 58 degrees.
+    assert left["distance_m"] == pytest.approx(15, abs=1.5)
+    assert 1.74 * 0.4 < left["bbox"][3] * left["distance_m"] / shot.lens[1] < 1.74
+
+
+def test_a_dataset_is_complete_and_the_same_for_the_same_seed(tmp_path, downtown):
+    def write(name):
+        data = cities.Dataset(tmp_path / name, downtown)
+        for shot, hour in cities.random_views(downtown, 2, seed=4, size=(320, 240)):
+            data.add(shot, hour=hour)
+        data.close()
+        return tmp_path / name
+    a, b = write("a"), write("b")
+    index = json.loads((a / "annotations.json").read_text())
+    assert len(index["images"]) == 2 and len(index["annotations"]) > 5
+    assert (a / "annotations.json").read_text() == (b / "annotations.json").read_text()
+    for image in index["images"]:
+        assert (a / image["file_name"]).read_bytes() == (b / image["file_name"]).read_bytes()
+    assert "OpenStreetMap" in index["info"]["source"]
+    assert len((a / "poses.csv").read_text().splitlines()) == 3
+
+
+def test_stereo_odometry_works_from_pictures_of_the_real_ground():
+    pytest.importorskip("cv2")
+    flown = cities.fly(cities.City("mission-bay"), "nominal", 12.0)
+    assert flown["velocities"] > 0.4 * flown["frames"]
+    assert flown["velocity_rmse_mps"] < 0.6

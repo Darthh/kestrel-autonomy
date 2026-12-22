@@ -2,9 +2,11 @@
 
 #include <array>
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
@@ -77,6 +79,12 @@ struct Scenario {
   std::string profile_id = "generic", profile_source = "illustrative";
   std::string profile_status = "illustrative";
   std::vector<Box> boxes;
+  // Real buildings round the flight. Drones crash into them, radio and cameras do not see through
+  // them, lasers range to their roofs, and routes go between, round or over them.
+  std::shared_ptr<const Buildings> buildings;
+  double building_clearance = 8.0;  // m kept from walls, roofs and the ground, on top of 3-sigma
+  // The ground station's antennas; the link uses whichever hears best. Empty: one 2 m above home.
+  std::vector<Vec3> antennas;
   bool scene_vision = false;
   double light = 1.0;
   bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)

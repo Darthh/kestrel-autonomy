@@ -5,7 +5,7 @@ body,h1,p{margin:0}
 main{position:relative;height:100dvh;overflow:hidden;user-select:none}
 #city{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-3px}
 #city:active{cursor:grabbing}
-:is(#city,button,input,a):focus-visible{outline:2px solid #ff9974}
+:is(#city,button,input,select,a):focus-visible{outline:2px solid #ff9974}
 :is(button,input,a):focus-visible{outline-offset:3px}
 header{position:absolute;top:0;left:0;padding:clamp(16px,2.2vw,34px);pointer-events:none;text-shadow:0 1px 12px #000a}
 h1{font:600 clamp(26px,2.6vw,42px)/1.05 var(--sans);letter-spacing:-.03em}
@@ -13,11 +13,12 @@ header p{font:500 12px var(--mono);letter-spacing:.06em;margin-top:8px}
 #status{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:min(90vw,460px);padding:12px 18px;background:#050506e0;border:1px solid var(--edge-hi);font:500 13px var(--mono);text-align:center}
 #controls{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;gap:1px;max-width:calc(100% - 24px);background:var(--edge-hi);border:1px solid var(--edge-hi)}
 #places{display:flex;gap:1px}
-button,.time{min-height:42px;padding:0 15px;border:0;border-radius:0;background:#0b0b0cf2;color:#fff;font:500 12px var(--mono);letter-spacing:.04em;white-space:nowrap}
+button,.time,.city{min-height:42px;padding:0 15px;border:0;border-radius:0;background:#0b0b0cf2;color:#fff;font:500 12px var(--mono);letter-spacing:.04em;white-space:nowrap}
 button{cursor:pointer}
 button:hover{color:var(--accent)}
 button[aria-pressed=true]{background:var(--accent);color:#110d0a}
-.time{display:flex;align-items:center;gap:12px}
+.time,.city{display:flex;align-items:center;gap:12px}
+.city select{font:inherit;color:inherit;background:#141416;border:1px solid var(--edge-hi);border-radius:0;padding:6px 8px;cursor:pointer}
 .time input{width:clamp(110px,14vw,220px);accent-color:var(--accent);cursor:pointer}
 .time output{min-width:5ch;font-variant-numeric:tabular-nums}
 footer{position:absolute;inset:auto 0 0;display:flex;justify-content:space-between;gap:8px 24px;padding:9px 14px;font:400 11px/1.4 var(--mono);color:#e6e6e6;background:#050506b8}
@@ -28,6 +29,7 @@ footer a{color:inherit}
   #places button{flex:1;padding:0 6px}
   .time{flex:1}
   .time input{flex:1;min-width:0}
+  .city{flex:1 0 100%}
   .hint{display:none}
 }
 #status.corner{inset:clamp(16px,2.2vw,34px) clamp(16px,2.2vw,34px) auto auto;transform:none;padding:8px 12px}

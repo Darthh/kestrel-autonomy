@@ -8,6 +8,7 @@
 
 #include "kestrel/nav.hpp"
 #include "kestrel/rng.hpp"
+#include "kestrel/terrain.hpp"
 
 namespace kestrel {
 
@@ -38,7 +39,7 @@ class SarCamera {
  public:
   SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t seed);
   std::vector<Detection> observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P,
-                                 const Vec3* aim = nullptr);
+                                 const Vec3* aim = nullptr, const Terrain* walls = nullptr);  // walls: hides people behind buildings
   const std::vector<Vec2>& targets() const { return targets_; }
   void setTargets(std::vector<Vec2> targets) { targets_ = std::move(targets); }  // moving targets
 
@@ -87,6 +88,7 @@ std::vector<std::pair<std::size_t, std::size_t>> nearestNeighbour(const std::vec
                                                                   double gate);
 
 // `count` targets placed uniformly in the survey rectangle (north0 east0 north1 east1).
-std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed);
+std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed,
+                               const Buildings* buildings = nullptr);
 
 }  // namespace kestrel

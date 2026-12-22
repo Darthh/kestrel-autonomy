@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "kestrel/route3d.hpp"
+
 namespace kestrel {
 namespace {
 
@@ -18,6 +20,10 @@ constexpr double kLandFastAbove = 6.0;  // m
 constexpr double kAcceptRadius = 4.0;   // m, waypoint reached
 constexpr double kFenceBuffer = 15.0;   // m, kept clear of the fence on top of 3-sigma and braking
 constexpr double kRouteAccept = 6.0;    // m, detour point passed
+constexpr double kCityAccept = 4.0;     // m, the same among buildings, where a cut corner may be a real one
+constexpr double kCityBrake = 2.0;      // m/s^2, planned braking there: half of what the safety monitor assumes
+constexpr double kHeld = 2.0;           // s of safety overrides among buildings before planning again
+constexpr double kMarginGrowth = 3.0;   // m: a route planned with this much less margin than is now needed is stale
 constexpr double kZoneMargin = 10.0;    // m kept from no-fly zones, on top of 3-sigma
 constexpr double kSafetyBlockedLimit = 15.0;  // s of safety overrides before giving up and going home
 constexpr double kWingAccept = 35.0;    // m, waypoint reached in wing flight
@@ -149,9 +155,12 @@ void Mission::buildTree() {
     if (skill_) return runSkill();
     if (usesTrajectory()) return followTrajectory(entering);
     while (next_wp_ < waypoints_.size()) {
-      if (insideAnyZone(waypoints_[next_wp_].head<2>(), zones_, zoneMargin(), in_.t)) {
+      const Vec3& next = waypoints_[next_wp_];
+      const bool in_zone = insideAnyZone(next.head<2>(), zones_, zoneMargin(), in_.t);
+      // A wing holds its height, so it cannot pass over what stands at the end of a lane.
+      if (in_zone || (map_ && vtol_ && -next.z() < clearHeight(*map_, next.head<2>(), mapMargin()))) {
         ++next_wp_;
-        log("waypoint_skipped", std::to_string(next_wp_) + " is inside a no-fly zone");
+        log("waypoint_skipped", std::to_string(next_wp_) + (in_zone ? " is inside a no-fly zone" : " is too close to a building or the ground"));
         continue;
       }
       if (flyTo(waypoints_[next_wp_], wingAccept(), false, transit_[next_wp_] != 0) != Status::Success) {
@@ -265,7 +274,13 @@ Vec3 Mission::accelCommand(const NavState& nav, double t) const {
   Vec3 v_des = kPosGain * (target - nav.p);
   // Leave 20% of the horizontal acceleration budget for tracking errors while braking.
   const double distance = (target - nav.p).head<2>().norm();
-  limitHorizontal(v_des, std::min(s_.cruise_speed, std::sqrt(1.6 * kMaxAccelH * distance)));
+  limitHorizontal(v_des, std::min(s_.cruise_speed, std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
+  const double climb = target.z() - nav.p.z();
+  if (map_ && guidance_.mode == GuidanceMode::Goto && std::abs(climb) > 1.0) {
+    // Keep to the straight line of a climbing leg, which is what was found clear.
+    v_des.z() = std::clamp(v_des.z(), -kClimbRate, kClimbRate);
+    limitHorizontal(v_des, distance * std::abs(v_des.z() / climb));
+  }
   v_des.head<2>() += guidance_.velocity.head<2>();
   if (guidance_.mode == GuidanceMode::Land && ship_) {
     // Descend relative to the heaving deck, so touchdown speed does not depend on the waves.
@@ -273,7 +288,7 @@ Vec3 Mission::accelCommand(const NavState& nav, double t) const {
   } else if (guidance_.mode == GuidanceMode::Land) {
     v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
-  v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : kLandFast);
+  v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : map_ && guidance_.mode == GuidanceMode::Goto ? kClimbRate : kLandFast);
   Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel;
   // Unload the rotors while settling on the pad so ground effect cannot hold the aircraft just above it.
   if (guidance_.mode == GuidanceMode::Land && !ship_ && still_since_ >= 0.0 && (s_.rotor_model || s_.ground_effect))
@@ -435,13 +450,17 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
   }
   routing_to_deck_ = moving_home;
   const bool more_or_fewer = activeZones() != zones_planned_;
-  if (entering || new_goal || more_or_fewer || zones_moved_) {
+  const bool tighter = map_ && mapMargin() > route_margin_ + kMarginGrowth;  // the position has become less certain
+  // Held by the safety monitor on the way: plan again from here rather than push on.
+  const bool held = map_ && in_.safety_blocked > kHeld && in_.t - route_t_ > kHeld;
+  if (entering || new_goal || more_or_fewer || zones_moved_ || tighter || held) {
     if (!new_goal && !entering && more_or_fewer) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
-  while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : kRouteAccept)) route_.erase(route_.begin());
-  guidance_ = {GuidanceMode::Goto, route_.empty() ? target : route_.front(), route_.empty() ? velocity : Vec3::Zero()};
-  return reached(target, tolerance) ? bt::Status::Success : bt::Status::Running;
+  while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : map_ ? kCityAccept : kRouteAccept)) route_.erase(route_.begin());
+  if (!map_) route_end_ = target;  // a moving deck, between plans
+  guidance_ = {GuidanceMode::Goto, route_.empty() ? route_end_ : route_.front(), route_.empty() ? velocity : Vec3::Zero()};
+  return reached(route_end_, tolerance) ? bt::Status::Success : bt::Status::Running;
 }
 
 bool Mission::usesTrajectory() const {
@@ -528,13 +547,38 @@ std::vector<Zone> Mission::knownJammers(bool transit) const {
 
 double Mission::zoneMargin() const { return kZoneMargin + 3.0 * horizontalSigma(in_.pos_cov); }
 
+double Mission::mapMargin() const {
+  // A wing also needs room to swing wide of a corner before it is on the next leg.
+  const double swing = vtol_ ? 0.5 * sq(std::min(s_.wing_speed, 40.0)) / s_.wingLateral() : 0.0;
+  return s_.building_clearance + 3.0 * horizontalSigma(in_.pos_cov) + swing;
+}
+
 void Mission::planRoute(const Vec3& goal, bool transit) {
   route_.clear();
-  route_goal_ = goal;
+  route_goal_ = route_end_ = goal;
   circling_since_ = -1.0;
   zones_planned_ = activeZones();
   zones_moved_ = false;
-  if (!s_.path_planning || zones_planned_ == 0) return;
+  if (!s_.path_planning) return;
+  if (map_) {
+    RouteLimits limits;
+    limits.margin = route_margin_ = mapMargin();
+    route_t_ = in_.t;
+    limits.level = vtol_;
+    limits.zone_margin = zoneMargin();
+    const Vec2 to_home = goal.head<2>() - home_.head<2>();
+    // A survey point inside a building, or too close over a hill, is flown above instead.
+    if (!vtol_ && !skill_ && to_home.norm() > 1.0) route_end_.z() = std::min(goal.z(), -clearHeight(*map_, goal.head<2>(), limits.margin));
+    route_ = planRoute3d(in_.nav.p, route_end_, *map_, limits, zones_, in_.t, knownJammers(transit), s_.jam_cost);
+    if (route_.empty()) {
+      log("no_route", "goal unreachable around the buildings and no-fly zones; flying direct under the safety monitor");
+      return;
+    }
+    route_.pop_back();  // the goal itself
+    if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around buildings, no-fly zones and known jammers");
+    return;
+  }
+  if (zones_planned_ == 0) return;
   const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
                                           knownJammers(transit), s_.jam_cost);
   if (path.empty()) {

@@ -229,7 +229,47 @@ export interface PerspectiveCamera {
   course: number;
 }
 
-export class TerrainView {
+/** The station map's 3D camera: straight down at pitch 0, level at 90. */
+export class MapCamera {
+  bearing = -24;
+  pitch = 55;
+  declare site?: TerrainSite;
+  // Centre, pixels per metre, viewport, datum height and bearing/pitch cosines and sines.
+  declare n: number;
+  declare e: number;
+  declare px: number;
+  declare w: number;
+  declare h: number;
+  declare z: number;
+  declare cb: number;
+  declare sb: number;
+  declare cp: number;
+  declare sp: number;
+  camera(n: number, e: number, px: number, w: number, h: number) {
+    this.n = n;
+    this.e = e;
+    this.px = px;
+    this.w = w;
+    this.h = h;
+    this.z = this.site!.ground(n, e) ?? this.site!.baseHeight;
+    const b = (this.bearing * Math.PI) / 180,
+      p = (this.pitch * Math.PI) / 180;
+    this.cb = Math.cos(b);
+    this.sb = Math.sin(b);
+    this.cp = Math.cos(p);
+    this.sp = Math.sin(p);
+  }
+  project(n: number, e: number, z: number): [number, number] {
+    const dx = e - this.e,
+      dy = n - this.n;
+    return [
+      this.w / 2 + (dx * this.cb - dy * this.sb) * this.px,
+      this.h / 2 - ((dx * this.sb + dy * this.cb) * this.cp + (z - this.z) * this.sp) * this.px,
+    ];
+  }
+}
+
+export class TerrainView extends MapCamera {
   declare canvas: HTMLCanvasElement;
   declare gl: WebGLRenderingContext;
   declare program: WebGLProgram;
@@ -241,26 +281,13 @@ export class TerrainView {
   declare tint: number;
   declare uv: number;
   declare textures: Map<string, WebGLTexture>;
-  declare bearing: number;
-  declare pitch: number;
-  declare site?: TerrainSite;
   declare count: number;
   declare treeCount: number;
   declare firstTree: number;
-  // The camera: centre, pixels per metre, viewport, datum height and bearing/pitch cosines and sines.
-  declare n: number;
-  declare e: number;
-  declare px: number;
-  declare w: number;
-  declare h: number;
-  declare z: number;
-  declare cb: number;
-  declare sb: number;
-  declare cp: number;
-  declare sp: number;
   /** scene.ts tags the view with the site it last loaded. */
   declare key?: string;
   constructor(canvas: HTMLCanvasElement, transparent = false) {
+    super();
     this.canvas = canvas;
     const gl = canvas.getContext("webgl", { alpha: transparent, antialias: true });
     if (!gl) throw new Error("3D requires WebGL in this browser.");
@@ -299,8 +326,6 @@ export class TerrainView {
     this.tint = gl.getAttribLocation(this.program, "tint");
     this.uv = gl.getAttribLocation(this.program, "uv");
     this.textures = new Map();
-    this.bearing = -24;
-    this.pitch = 55;
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.095, 0.14, 0.15, 1);
   }
@@ -373,28 +398,6 @@ export class TerrainView {
       this.textures.set(image.src, texture);
     }
     return this.textures.get(image.src)!;
-  }
-  camera(n: number, e: number, px: number, w: number, h: number) {
-    this.n = n;
-    this.e = e;
-    this.px = px;
-    this.w = w;
-    this.h = h;
-    this.z = this.site!.ground(n, e) ?? this.site!.baseHeight;
-    const b = (this.bearing * Math.PI) / 180,
-      p = (this.pitch * Math.PI) / 180;
-    this.cb = Math.cos(b);
-    this.sb = Math.sin(b);
-    this.cp = Math.cos(p);
-    this.sp = Math.sin(p);
-  }
-  project(n: number, e: number, z: number): [number, number] {
-    const dx = e - this.e,
-      dy = n - this.n;
-    return [
-      this.w / 2 + (dx * this.cb - dy * this.sb) * this.px,
-      this.h / 2 - ((dx * this.sb + dy * this.cb) * this.cp + (z - this.z) * this.sp) * this.px,
-    ];
   }
   draw(base: HTMLImageElement, water: HTMLImageElement, showWater: boolean, camera: PerspectiveCamera | null = null) {
     const gl = this.gl,

@@ -28,6 +28,11 @@ Terrain::Terrain(double amplitude, std::uint64_t seed, const std::vector<double>
   offset_ = height(0.0, 0.0);
 }
 
+double Terrain::surface(double north, double east) const {
+  const double ground = height(north, east);
+  return buildings_ ? std::max(ground, buildings_->roof(north, east)) : ground;
+}
+
 double Terrain::height(double north, double east) const {
   if (!grid_.empty()) {
     // Clamp off-map samples at the border. Never extrapolate a mountain slope.
@@ -54,7 +59,7 @@ bool radioClear(const Terrain& terrain, const Vec3& a, const Vec3& b, double wav
     const double fresnel = std::sqrt(wavelength * s * (1.0 - s) * d);
     if (-q.z() - terrain.height(q.x(), q.y()) < 0.6 * fresnel) return false;
   }
-  return true;
+  return !(terrain.buildings() && terrain.buildings()->between(a, b));
 }
 
 TerrainPlane Terrain::planeAt(double north, double east, double half_width) const {

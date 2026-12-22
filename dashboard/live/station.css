@@ -74,6 +74,7 @@ select option,select optgroup { color:var(--ink); background:var(--panel) }
 #geo-map,#terrain,#flight-overlay { position:absolute; inset:0; width:100%; height:100% }
 #geo-map { z-index:0; background:#263634; font-family:inherit }
 #terrain { z-index:1; cursor:grab; touch-action:none }
+#city-map { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none }
 #terrain:active { cursor:grabbing }
 #flight-overlay { z-index:2; pointer-events:none }
 .map-caption,.map-credit,.map-scale,.nav-controls,.layer-menu,.map-notice { position:absolute; z-index:3 }
@@ -569,7 +570,7 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] :is(.tool-row button[aria-pressed=true])::before{opacity:1}
 :root[data-theme=night] :is(.underbar button,.panel-head button,.map-tools .row button):not(:disabled):hover{color:#fff}
 :root[data-theme=night] .segmented{border-radius:0;background:#000;border-color:#ffffff26}
-:root[data-theme=night] .segmented button[aria-pressed=true]{background:#eaeaea;color:#050506}
+:root[data-theme=night] .segmented button[aria-pressed=true],:root[data-theme=night] .segmented button[aria-pressed=true]:not(:disabled):hover{background:#eaeaea;color:#050506}
 :root[data-theme=night] .play{border-radius:0;background:var(--accent);color:#fff!important}
 :root[data-theme=night] #timeline{accent-color:var(--accent)}
 :root[data-theme=night] :is(.map-caption,.map-credit,.map-scale,.nav-controls button,.overlay-info,.zoom-pair){border-radius:0;background:#050506d9;border-color:#ffffff26}

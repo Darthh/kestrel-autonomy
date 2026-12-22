@@ -2,8 +2,10 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "kestrel/buildings.hpp"
 #include "kestrel/nav.hpp"
 #include "kestrel/rng.hpp"
 
@@ -12,7 +14,7 @@ namespace kestrel {
 class Terrain;
 
 // Radio line of sight from a to b (NED, m): the terrain stays out of 60 % of the first Fresnel
-// zone at this wavelength (0.125 m is 2.4 GHz). No diffraction, path loss or vegetation, so a
+// zone at this wavelength (0.125 m is 2.4 GHz), and no building stands between. No diffraction, path loss or vegetation, so a
 // blocked path is simply lost; link_budget (link_budget.hpp) gives a knife-edge loss instead.
 bool radioClear(const Terrain& terrain, const Vec3& a, const Vec3& b, double wavelength = 0.125);
 
@@ -29,6 +31,10 @@ class Terrain {
   Terrain() = default;  // flat
   Terrain(double amplitude, std::uint64_t seed, const std::vector<double>& grid = {}, double step = 0.0);
   double height(double north, double east) const;
+  // The ground, or the roof of a building standing on it: what a laser or a camera sees from above.
+  double surface(double north, double east) const;
+  void setBuildings(std::shared_ptr<const Buildings> buildings) { buildings_ = std::move(buildings); }
+  const Buildings* buildings() const { return buildings_.get(); }
   // Central differences over +-half_width: the slope seen across that area, not just at the point.
   TerrainPlane planeAt(double north, double east, double half_width) const;
 
@@ -41,6 +47,7 @@ class Terrain {
   double offset_ = 0.0;
   std::vector<double> grid_;
   double step_ = 0.0;
+  std::shared_ptr<const Buildings> buildings_;
 };
 
 // Terrain-aided navigation: a particle filter over horizontal position. Particles move with

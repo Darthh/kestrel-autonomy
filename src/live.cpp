@@ -263,6 +263,12 @@ std::string LiveSession::state() const {
     } else {
       o << "[" << num(m.guidance().target.x(), 1) << "," << num(m.guidance().target.y(), 1) << "]";
     }
+    if (!m.route().empty()) {  // the detour points still ahead, then where they lead
+      o << ",\"route\":[";
+      for (const Vec3& p : m.route()) o << "[" << num(p.x(), 1) << "," << num(p.y(), 1) << "," << num(-p.z(), 1) << "],";
+      const Vec3& end = m.routeEnd();
+      o << "[" << num(end.x(), 1) << "," << num(end.y(), 1) << "," << num(-end.z(), 1) << "]]";
+    }
     o << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok
       << ",\"attitude\":[" << num(e.q.w(), 5) << "," << num(e.q.x(), 5) << "," << num(e.q.y(), 5) << "," << num(e.q.z(), 5) << "]";
     if (a.scenario().ship) {

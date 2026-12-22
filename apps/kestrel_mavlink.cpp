@@ -379,22 +379,21 @@ void runAutopilot(const Options& o) {
         Config cfg = base;
         const auto lines = scenarioLines(plan);
         for (const auto& line : lines) cfg.set(line);
-        Scenario s;
-        try {
-          s = Scenario::fromConfig(cfg);
+        try {  // the simulator refuses some plans too, once it has the ground
+          const Scenario s = Scenario::fromConfig(cfg);
+          if (sim) {
+            sim->updateScenario(s);
+            sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
+            return mav::kAccepted;
+          }
+          sim = std::make_unique<AgentSim>(s, o.seed);
         } catch (const std::exception& e) {
           std::cout << "kestrel_mavlink: cannot fly that plan: " << e.what() << std::endl;
           return mav::kFailed;
         }
-        if (!sim) {
-          sim = std::make_unique<AgentSim>(s, o.seed);
-          std::cout << "kestrel_mavlink: launched; kestrel_sim replays this flight with these scenario lines:\n";
-          for (const auto& line : lines) std::cout << "  " << line << '\n';
-          std::cout << std::flush;
-        } else {
-          sim->updateScenario(s);
-          sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
-        }
+        std::cout << "kestrel_mavlink: launched; kestrel_sim replays this flight with these scenario lines:\n";
+        for (const auto& line : lines) std::cout << "  " << line << '\n';
+        std::cout << std::flush;
         return mav::kAccepted;
       }
       case mav::kNavReturnToLaunch:

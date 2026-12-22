@@ -1,5 +1,5 @@
 import { missions, weather, params } from "./missions.ts";
-import { callsign, clock, mgrs } from "./geography.ts";
+import { callsign, clock, mgrs, colors } from "./geography.ts";
 import { flightModel } from "./airframes.ts";
 import type { FieldSite } from "./geography.ts";
 import type { Plan } from "./missions.ts";
@@ -205,6 +205,15 @@ export function drawExercise(map: SurveyMap) {
         c.restore();
         map.tag("DECK", x + 13, y + 14, "#8cdeff");
       }
+      if (a.route) {
+        const points = [[...a.e, a.alt], ...a.route].map(([n, e, up]) => [n, e, up + map.site.baseHeight]);
+        map.path(points);
+        c.setLineDash([2, 5]);
+        c.lineWidth = 2;
+        c.strokeStyle = colors[a.id % colors.length];
+        c.stroke();
+        c.setLineDash([]);
+      }
       for (const ob of a.observations || []) map.tag("OBS " + ob.id, ...at(ob.n, ob.e), "#ffda74");
     }
   }
@@ -249,7 +258,15 @@ export function drawCamera(canvas: HTMLCanvasElement, feed: string, map: SurveyM
     c.translate(w / 2, h / 2);
     c.rotate(-angle);
     if (thermal) c.filter = "grayscale(1) invert(1) contrast(1.35)";
-    if (image.complete && image.naturalWidth)
+    const city = cityWorld(map.site, () => map.invalidate());
+    if (city?.ready) {
+      // Straight down through the same 80 degree lens, over the real city.
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      city.light(p.weather === "night" ? 20 : 15);
+      const lens = 1 / Math.tan((40 * Math.PI) / 180);
+      const eye = city.place(n, e, map.site.baseHeight + alt);
+      city.paint(c, city.aim(eye, angle, Math.PI / 2, [(lens * h) / w, lens], height), w, h, false);
+    } else if (image.complete && image.naturalWidth)
       c.drawImage(image, (west - e) * gain, (n - north) * gain, (east - west) * gain, (north - south) * gain);
     c.restore();
     features(c, p, t, view, thermal);
@@ -327,6 +344,7 @@ export function drawCamera(canvas: HTMLCanvasElement, feed: string, map: SurveyM
 }
 
 import { TerrainView } from "./terrain.ts";
+import { cityWorld } from "./city-view.ts";
 
 // Local perspective camera. The mesh, deck and aircraft share the same
 // north/east metres, reference height and projection.
@@ -362,52 +380,59 @@ function perspective(
   const north = (feed === "deck" ? deck.n : n) - back * cs,
     east = (feed === "deck" ? deck.e : e) - back * sn;
   const up = feed === "deck" ? 15 : z + back * 0.23;
-  const horizon = h * 0.5 - w * 0.64 * Math.tan(pitch);
-  const sky = c.createLinearGradient(0, 0, 0, Math.max(1, horizon));
-  sky.addColorStop(0, "#70abe0");
-  sky.addColorStop(1, "#c8d9df");
-  c.fillStyle = sky;
-  c.fillRect(0, 0, w, h);
-  for (let i = 0; i < 12; i++) {
-    const x = ((i * 317 + t * 1.9) % (w + 370)) - 180,
-      y = horizon * (0.12 + ((0.17 * i) % 1));
-    c.save();
-    c.translate(x, y);
-    c.scale(1, 0.14);
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, 160);
-    g.addColorStop(0, "#ffffff55");
-    g.addColorStop(1, "#ffffff00");
-    c.fillStyle = g;
-    c.fillRect(-160, -160, 320, 320);
-    c.restore();
-  }
-  try {
-    if (!view) {
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      view = new TerrainView(canvas, true);
-      view.gl.clearColor(0, 0, 0, 0);
+  const city = maritime ? undefined : cityWorld(site, () => map.invalidate());
+  if (city?.ready) {
+    city.light(map.plan.weather === "night" ? 20 : 15);
+    const eye = city.place(north, east, site.baseHeight + up);
+    city.paint(c, city.aim(eye, yaw, pitch, [1.28, (1.28 * w) / h], 60 + 2 * up), w, h, false);
+  } else {
+    const horizon = h * 0.5 - w * 0.64 * Math.tan(pitch);
+    const sky = c.createLinearGradient(0, 0, 0, Math.max(1, horizon));
+    sky.addColorStop(0, "#70abe0");
+    sky.addColorStop(1, "#c8d9df");
+    c.fillStyle = sky;
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 12; i++) {
+      const x = ((i * 317 + t * 1.9) % (w + 370)) - 180,
+        y = horizon * (0.12 + ((0.17 * i) % 1));
+      c.save();
+      c.translate(x, y);
+      c.scale(1, 0.14);
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 160);
+      g.addColorStop(0, "#ffffff55");
+      g.addColorStop(1, "#ffffff00");
+      c.fillStyle = g;
+      c.fillRect(-160, -160, 320, 320);
+      c.restore();
     }
-    const id = site.path + maritime;
-    if (view.key !== id) {
-      const surface: FieldSite = Object.create(site);
-      if (maritime) surface.heightAtUV = () => site.baseHeight;
-      view.setSite(surface, !maritime && ["cuyamaca", "emerald", "hodges"].includes(map.plan.site));
-      view.key = id;
+    try {
+      if (!view) {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        view = new TerrainView(canvas, true);
+        view.gl.clearColor(0, 0, 0, 0);
+      }
+      const id = site.key + maritime;
+      if (view.key !== id) {
+        const surface: FieldSite = Object.create(site);
+        if (maritime) surface.heightAtUV = () => site.baseHeight;
+        view.setSite(surface, !maritime && ["cuyamaca", "emerald", "hodges"].includes(map.plan.site));
+        view.key = id;
+      }
+      const image = map.images.aerial.getElement() || map.cameraTexture;
+      view.bearing = (yaw * 180) / Math.PI;
+      view.pitch = 90 - (pitch * 180) / Math.PI;
+      view.camera(north, east, 1, w, h);
+      view.z = site.baseHeight + up;
+      view.draw(image, image, false, { t, sea: maritime, deck, course, state: map.plan.sea });
+      c.drawImage(view.canvas, 0, 0, w, h);
+    } catch {
+      c.fillStyle = "white";
+      c.font = "22px Barlow";
+      c.fillText("WebGL unavailable. Select RGB.", 35, 90);
+      return;
     }
-    const image = map.images.aerial.getElement() || map.cameraTexture;
-    view.bearing = (yaw * 180) / Math.PI;
-    view.pitch = 90 - (pitch * 180) / Math.PI;
-    view.camera(north, east, 1, w, h);
-    view.z = site.baseHeight + up;
-    view.draw(image, image, false, { t, sea: maritime, deck, course, state: map.plan.sea });
-    c.drawImage(view.canvas, 0, 0, w, h);
-  } catch {
-    c.fillStyle = "white";
-    c.font = "22px Barlow";
-    c.fillText("WebGL unavailable. Select RGB.", 35, 90);
-    return;
   }
   const project = ([y, x, u]: number[]): [number, number, number] => {
     const forward = (y - north) * cs + (x - east) * sn,

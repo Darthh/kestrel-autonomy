@@ -39,6 +39,35 @@ Use a fresh output folder for each recording. Alongside the usual NPZ stereo and
 
 The built-in yard places physical materials and roof ribs on `scene_boxes` above a flat, textured apron. Roof ribs are cosmetic. Lighting uses fixed exposure, directional sun and ambient sky. These are illustrative settings without sensor calibration. For detailed mesh scenes, pass `--scene local.xml` in place of `--light` with a trusted Mitsuba scene containing its own lights, in NED metres. The renderer supplies cameras and integrator. Keep the simulation's collision boxes aligned with the scene yourself. XML geometry affects the images only.
 
+### Pictures of the real city
+
+`kestrel_tools.city` photographs the surveyed San Diego and Mission Bay from any pose. Each picture has color, depth, a class (ground, water, building, boat, bridge, tree, car, person or drone) and an object number for every pixel. It is drawn by a C++ software renderer in `kestrel_py`, so it needs no graphics card or browser and gives the same pictures for the same seed.
+
+```sh
+python -m kestrel_tools.city san-diego --count 200 --out runs/city              # random views, with people and cars
+python -m kestrel_tools.city san-diego --telemetry runs/flight.csv --out runs/city   # along a recorded flight
+python -m kestrel_tools.city mission-bay --fly scenarios/nominal.cfg --seconds 25    # stereo odometry over the city
+```
+
+```python
+from kestrel_tools.city import City, person
+city = City("san-diego")
+shot = city.shot((0, 0, -60), yaw=45, pitch=-30, hour=17, things=[person(40, 40)])   # north, east, down in m
+shot.rgb, shot.depth, shot.label, shot.object
+config = city.scenario((100, -300, 700, 300))   # the same ground and buildings as scenario lines
+```
+
+A dataset folder holds `rgb/`, `label/` and 16-bit `depth/` PNGs (centimetres, 0 for sky), `object/` arrays, `poses.csv`, and `annotations.json` with boxes and masks in COCO's format. `poses.csv` gives the camera's right, down and forward axes in north, east, down.
+
+With the scenario lines loaded, the Python `World` collides with the buildings, and its lidar and depth rays measure them. On the walls and flat ground they share, the drawn depth and those rays agree within a millimetre. In the example above, an image-only velocity estimate over the drawn Mission Bay had an error of 0.30 m/s RMS over 25 s.
+
+A 640 × 480 picture takes about 50 ms on a 24-thread desktop, and up to 250 ms when the view moves to a place whose shadows are not drawn yet. Keep in mind:
+
+- The aerial photo contains boats and parked cars that have no label. Only the modeled ones do.
+- `boat` also covers docks, piers and moored ships.
+- Windows, wall colors and tree shapes are generated. Tall buildings' roofs are plain.
+- The camera is a perfect pinhole, with no lens distortion, blur or sensor noise. The stereo camera's `blur` and contrast still apply.
+
 ## Vehicle profiles and independent evaluation
 
 ```sh

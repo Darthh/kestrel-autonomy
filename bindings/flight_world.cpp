@@ -130,6 +130,7 @@ class World {
       const Vec3 d = bodies[i]->vehicle.truth().p - before[i];
       const auto hit = traceBoxes(s.boxes, before[i], d.normalized(), d.norm(), s.rotor_spec.arm);
       if (hit.object > 0) contact = "vehicle " + std::to_string(i) + " hit object " + std::to_string(hit.object);
+      if (s.buildings && s.buildings->touches(bodies[i]->vehicle.truth().p, s.rotor_spec.arm)) contact = "vehicle " + std::to_string(i) + " hit a building";
       for (std::size_t j = 0; j < i; ++j) {
         const Vec3 offset = before[i] - before[j];
         const Vec3 relative = d - (bodies[j]->vehicle.truth().p - before[j]);
@@ -146,6 +147,7 @@ class World {
         terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step), hz(rate) {
     if (pads.empty() || pads.size() > 32 || hz < 100 || hz > 1000 || s.airframe != "multirotor" || s.rotors != 4)
       throw std::invalid_argument("expected 1..32 quadrotors and 100..1000 Hz");
+    terrain.setBuildings(s.buildings);
     s.sensors.imu_rate = hz;
     std::stable_sort(s.wind_changes.begin(), s.wind_changes.end(), [](auto a, auto b) { return a.t < b.t; });
     for (const auto& pad : pads) {
@@ -154,7 +156,7 @@ class World {
       const int delay = visual_odometry ? static_cast<int>(std::lround(s.sensors.vo_delay * hz)) : -1;
       auto b = std::make_unique<Body>(s, terrain, start, seed++, delay);
       const Vec3 p = b->vehicle.truth().p;
-      if (traceBoxes(s.boxes, p, Vec3::Zero(), 0, s.rotor_spec.arm).object > 0)
+      if (traceBoxes(s.boxes, p, Vec3::Zero(), 0, s.rotor_spec.arm).object > 0 || (s.buildings && s.buildings->touches(p, s.rotor_spec.arm)))
         throw std::invalid_argument("pad inside obstacle");
       for (const auto& prev : bodies)
         if ((prev->vehicle.truth().p - p).norm() <= 2 * s.rotor_spec.arm)

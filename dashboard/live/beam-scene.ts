@@ -18,6 +18,19 @@ export interface View {
   distance: number;
 }
 
+/** A camera anywhere in the city. */
+export interface Shot {
+  eye: Vec3;
+  right: Vec3;
+  up: Vec3;
+  forward: Vec3;
+  /** Half-widths to clip space, across and up. */
+  lens: [number, number];
+  /** What is being looked at, for the mesh view, the close shadows and the sharp photos. */
+  focus: Vec3;
+  distance: number;
+}
+
 type Program = { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null };
 
 async function get(url: string) {
@@ -138,18 +151,19 @@ export class BeamScene {
   }
 
   /** Load everything but the photo tiles, which arrive afterwards through loadPhotos. */
-  async load(path: string) {
-    const gl = this.gl;
+  async load(city: string) {
+    const gl = this.gl,
+      path = `assets/beam/${city}/`;
     const [site, wide, words, water, wideWater, aerial] = await Promise.all([
-      FieldSite.load("san-diego", "beam"),
-      FieldSite.load("mission-bay"),
+      FieldSite.read(path),
+      FieldSite.read("assets/atlas/mission-bay/"), // the land round every city so far
       get(path + "city.bin").then((r) => r.arrayBuffer()),
       picture(path + "water.png"),
       picture("assets/atlas/mission-bay/water.png", 2048),
       picture("assets/atlas/mission-bay/aerial.webp", 3072),
     ]);
     this.site = site;
-    const city = unpack(words, (site.meta as CityMeta).counts);
+    const model = unpack(words, (site.meta as CityMeta).counts);
     // The wider map is positioned by the corners of the square, so the two photos meet at its edge.
     const [w, s, e, n] = site.meta.bounds3857,
       [W, S, E, N] = wide.meta.bounds3857;
@@ -169,7 +183,7 @@ export class BeamScene {
     this.image(1, aerial);
     this.image(2, wideWater);
     this.image(3, water);
-    this.image(4, this.pools(city));
+    this.image(4, this.pools(model));
     const cells = site.meta.samples - 1;
     this.surface(5, cells, (i, j) => site.heightAtUV(i / cells, j / cells));
     const [reachX, reachY] = [1 / this.around[2], -1 / this.around[3]];
@@ -200,7 +214,7 @@ export class BeamScene {
       return { frame, unit, size };
     });
 
-    this.buffers(city);
+    this.buffers(model);
     gl.depthFunc(gl.LEQUAL);
   }
 
@@ -252,19 +266,18 @@ export class BeamScene {
   }
 
   /** Swap in the full-size photos around the view, a few at a time. */
-  stream(path: string, view: View, arrived: () => void) {
-    if (!this.sharp.length || view.distance > 1500) return; // further out, a screen pixel is coarser than the half-size photos
-    const { eye } = this.camera(view);
+  stream(path: string, { eye, focus, distance }: Shot, arrived: () => void) {
+    if (!this.sharp.length || distance > 1500) return; // further out, a screen pixel is coarser than the half-size photos
     const reach = SIZE / TILES;
     // Look between the target and the ground below the camera, which fills the bottom of the frame.
-    const from = [0, 1].map((k) => view.target[k] * 0.7 + eye[k] * 0.3);
+    const from = [0, 1].map((k) => focus[k] * 0.7 + eye[k] * 0.3);
     const away = (i: number) =>
       Math.hypot(
         Math.max(0, Math.abs(from[0] + SIZE / 2 - ((i % TILES) + 0.5) * reach) - reach / 2),
         Math.max(0, Math.abs(SIZE / 2 - from[1] - (Math.floor(i / TILES) + 0.5) * reach) - reach / 2)
       );
     const wanted = Array.from({ length: TILES * TILES }, (_, i) => i)
-      .filter((i) => away(i) < 300 + view.distance)
+      .filter((i) => away(i) < 300 + distance)
       .sort((a, b) => away(a) - away(b))
       .slice(0, this.sharp.length);
     for (const tile of wanted) {
@@ -530,25 +543,31 @@ export class BeamScene {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, this.count.carCorners, this.count.cars);
   }
 
-  draw(view: View, wire: number) {
-    const gl = this.gl,
-      canvas = gl.canvas as HTMLCanvasElement;
-    const { eye, forward, right, up } = this.camera(view);
-    const aspect = canvas.width / canvas.height,
+  /** The camera for a view that fills the canvas. */
+  shot(view: View): Shot {
+    const { width, height } = this.gl.canvas,
+      aspect = width / height,
       // Portrait windows get a slightly longer lens.
       lens = aspect > 1 ? 1.35 : 1.7;
-    const near = Math.max(0.6, view.distance * 0.02),
+    return { ...this.camera(view), lens: [lens, lens * aspect], focus: view.target, distance: view.distance };
+  }
+
+  /** Draw a shot into the top left of the canvas, the whole of it by default. `follow` lets the
+   *  close shadows move to it; a second camera in the same frame should leave them be. */
+  draw({ eye, forward, right, up, lens, focus, distance }: Shot, wire = 0, width = this.gl.canvas.width, height = this.gl.canvas.height, follow = true) {
+    const gl = this.gl;
+    const near = Math.max(0.6, distance * 0.02),
       far = 40000;
     const use = (casting: number) => (p: Program) => {
       gl.useProgram(p.program);
       gl.uniform3fv(p.at("eye"), eye);
       gl.uniform3fv(p.at("sun"), this.sun);
       gl.uniformMatrix3fv(p.at("axes"), false, [...right, ...up, ...forward]);
-      gl.uniform4f(p.at("lens"), lens, lens * aspect, (far + near) / (far - near), (-2 * far * near) / (far - near));
+      gl.uniform4f(p.at("lens"), lens[0], lens[1], (far + near) / (far - near), (-2 * far * near) / (far - near));
       gl.uniformMatrix4fv(p.at("sunView"), false, this.sunView);
       gl.uniformMatrix4fv(p.at("sunClose"), false, this.sunClose);
       gl.uniform1i(p.at("casting"), casting);
-      gl.uniform4f(p.at("mesh"), wire, view.target[0], view.target[1], Math.min(2600, 250 + view.distance * 0.9));
+      gl.uniform4f(p.at("mesh"), wire, focus[0], focus[1], Math.min(2600, 250 + distance * 0.9));
       gl.uniform4fv(p.at("around"), this.around);
       gl.uniform2iv(p.at("slots"), this.slots);
     };
@@ -574,12 +593,12 @@ export class BeamScene {
       gl.bindTexture(gl.TEXTURE_2D, depth);
     };
     // Follow the view with the sharp map, a step at a time.
-    const half = Math.min(1500, 160 + view.distance * 0.55),
+    const half = Math.min(1500, 160 + distance * 0.55),
       last = this.closeUp;
-    const moved = Math.hypot(view.target[0] - last.x, view.target[1] - last.y) > 0.2 * last.half || Math.abs(half / last.half - 1) > 0.25;
+    const moved = !last.half || (follow && (Math.hypot(focus[0] - last.x, focus[1] - last.y) > 0.2 * last.half || Math.abs(half / last.half - 1) > 0.25));
     if (this.shadowsStale || moved) {
-      this.closeUp = { x: view.target[0], y: view.target[1], half };
-      this.sunClose = sunMatrix(sun, minM - 65, maxM + 160, [view.target[0], view.target[1]], half);
+      this.closeUp = { x: focus[0], y: focus[1], half };
+      this.sunClose = sunMatrix(sun, minM - 65, maxM + 160, [focus[0], focus[1]], half);
       if (this.shadowsStale) {
         this.sunView = sunMatrix(sun, minM - 65, maxM + 160);
         cast(0);
@@ -587,7 +606,7 @@ export class BeamScene {
       cast(1);
       this.shadowsStale = false;
     }
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.viewport(0, gl.canvas.height - height, width, height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.solids(0, use(0), eye, forward);
     // The sky fills what is left, at the far plane.
@@ -596,7 +615,7 @@ export class BeamScene {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (this.sun[2] < 0.08) {
       use(0)(this.programs.lamps);
-      gl.uniform1f(this.programs.lamps.at("pixels"), canvas.width * lens * 0.5);
+      gl.uniform1f(this.programs.lamps.at("pixels"), width * lens[0] * 0.5);
       gl.bindVertexArray(this.vao.lamps);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);

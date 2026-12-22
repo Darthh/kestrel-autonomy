@@ -2,15 +2,29 @@
 import { BeamScene } from "./beam-scene.ts";
 import type { View } from "./beam-scene.ts";
 
-const PATH = "assets/beam/san-diego/";
-const PLACES: Record<string, View> = {
+/** Each city's name and views; the first view opens. */
+const CITIES: Record<string, { name: string; views: Record<string, View> }> = {
+  "san-diego": { name: "San Diego", views: {
   Downtown: { target: [-250, 640, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
   Waterfront: { target: [-1000, 560, 15], yaw: 1.35, pitch: 0.2, distance: 950 },
   "Coronado Bridge": { target: [650, -1750, 40], yaw: -0.62, pitch: 0.24, distance: 1900 },
   "Balboa Park": { target: [1050, 2350, 80], yaw: 3.55, pitch: 0.3, distance: 1500 },
   Airport: { target: [-2500, 2550, 10], yaw: 2.2, pitch: 0.28, distance: 1900 },
   "Hotel del Coronado": { target: [-1530, -3000, 12], yaw: 0.75, pitch: 0.24, distance: 750 },
+  } },
+  "mission-bay": { name: "Mission Bay", views: {
+    "Mission Bay": { target: [-100, -300, 10], yaw: 0.35, pitch: 0.36, distance: 2900 },
+    SeaWorld: { target: [-650, -1230, 15], yaw: 0.5, pitch: 0.3, distance: 900 },
+    "Mission Beach": { target: [-3150, -700, 10], yaw: 0.95, pitch: 0.26, distance: 1100 },
+    "Pacific Beach": { target: [-2850, 2150, 15], yaw: 0.75, pitch: 0.3, distance: 1500 },
+    "Fiesta Island": { target: [900, 300, 5], yaw: 2.4, pitch: 0.3, distance: 1700 },
+    "Old Town": { target: [1920, -2340, 30], yaw: 0.6, pitch: 0.3, distance: 1300 },
+  } },
 };
+const asked = new URLSearchParams(location.search).get("city") ?? "";
+const CITY = Object.hasOwn(CITIES, asked) ? asked : "san-diego";
+const PATH = `assets/beam/${CITY}/`;
+const PLACES = CITIES[CITY].views;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("city"),
@@ -20,7 +34,7 @@ const still = matchMedia("(prefers-reduced-motion:reduce)");
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const copy = (v: View): View => ({ ...v, target: [...v.target] });
 
-const goal = copy(PLACES.Downtown),
+const goal = copy(Object.values(PLACES)[0]),
   view = copy(goal);
 let scene: BeamScene,
   wire = 0,
@@ -57,8 +71,9 @@ function tick(now: number) {
   // Never let the eye sink into a hill.
   const eye = scene.camera(view).eye;
   const floor = scene.height(eye[0], eye[1]) + 4;
-  scene.draw(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view, wire);
-  scene.stream(PATH, view, redraw);
+  const shot = scene.shot(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view);
+  scene.draw(shot, wire);
+  scene.stream(PATH, shot, redraw);
   last = moving ? now : 0;
   if (moving) redraw();
 }
@@ -150,6 +165,10 @@ function listen() {
     };
     $("places").append(button);
   }
+  $("where").textContent = CITIES[CITY].name + ", 8 × 8 km";
+  // The other city opens in a fresh page, which frees this one's graphics memory.
+  for (const [key, { name }] of Object.entries(CITIES)) $("city-name").append(new Option(name, key, false, key === CITY));
+  $("city-name").onchange = () => location.replace("?city=" + $<HTMLSelectElement>("city-name").value);
   hour.addEventListener("input", setHour);
   $("mesh").onclick = () => {
     $("mesh").setAttribute("aria-pressed", String($("mesh").getAttribute("aria-pressed") !== "true"));
@@ -160,7 +179,7 @@ function listen() {
 
 try {
   const loading = new BeamScene(canvas);
-  await loading.load(PATH);
+  await loading.load(CITY);
   scene = loading;
   listen();
   setHour();

@@ -15,6 +15,7 @@
 #include "kestrel/scenario.hpp"
 #include "kestrel/trajectory.hpp"
 #include "kestrel/ship.hpp"
+#include "kestrel/terrain.hpp"
 
 namespace kestrel {
 
@@ -70,7 +71,8 @@ struct MissionInputs {
 //
 // Every leg is routed around active no-fly zones (A*, re-planned when a zone appears), and
 // waypoints inside a zone are skipped. Transit legs (to the survey, between rows, home) also
-// weigh known GPS jammers: they go around one when the detour costs less than the jamming. A VTOL airframe takes off and lands in hover and flies
+// weigh known GPS jammers: they go around one when the detour costs less than the jamming. With a
+// surveyed city (setMap) legs are routed in 3-D, between, round or over the buildings. A VTOL airframe takes off and lands in hover and flies
 // legs longer than 150 m as a fixed wing, with transitions in between.
 //
 // From a ship, "home" is the landing spot on its moving deck, as the ship last broadcast it
@@ -88,6 +90,8 @@ class Mission {
   Mission& operator=(const Mission&) = delete;
 
   void tick(const MissionInputs& in);  // 10 Hz
+  // The surveyed ground and buildings, for routes in 3-D.
+  void setMap(std::shared_ptr<const Terrain> map) { map_ = std::move(map); }
   // Uses the latest height above ground for landing. t (now) carries a landing target the
   // precision-landing camera tracks forward along its velocity from the last tick.
   Vec3 accelCommand(const NavState& nav, double t = -1.0) const;
@@ -97,6 +101,8 @@ class Mission {
   const std::string& activePath() const { return path_; }
   const bt::Node& tree() const { return root(); }
   const Guidance& guidance() const { return guidance_; }
+  const std::vector<Vec3>& route() const { return route_; }  // detour points still ahead, before the goal
+  const Vec3& routeEnd() const { return route_end_; }
   const std::vector<Event>& events() const { return events_; }
   const std::vector<Vec3>& waypoints() const { return waypoints_; }
   bool airborne() const { return airborne_; }
@@ -143,6 +149,7 @@ class Mission {
   std::vector<Zone> knownJammers(bool transit) const;
   int activeZones() const;
   double zoneMargin() const;
+  double mapMargin() const;  // m kept from the ground and buildings
   void updateFlightMode();
   Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
@@ -185,6 +192,9 @@ class Mission {
   std::vector<Zone> zones_;
   std::vector<Vec3> route_;  // detour points to the current goal
   Vec3 route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  Vec3 route_end_ = Vec3::Zero();  // where it is flown to: the goal, or above what stands there
+  double route_margin_ = 0.0;      // mapMargin() when the route was planned
+  double route_t_ = 0.0;           // and the time
   bool routing_to_deck_ = false;
   int zones_planned_ = -1;  // active zones when the route was planned
   bool zones_moved_ = false;  // a zone changed since (updateScenario): replan quietly
@@ -219,6 +229,7 @@ class Mission {
   bool land_requested_ = false;  // by a ground station, or mission_end = land after the last waypoint
   bool holding_ = false;         // mission_end = hold, at the last waypoint
   DeepPtr<api::Skill> skill_;
+  std::shared_ptr<const Terrain> map_;
   std::string skill_status_;
   bool ship_ = false;
   DeckPredictor predictor_;

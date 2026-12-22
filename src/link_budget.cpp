@@ -22,12 +22,13 @@ double pathLossDb(const LinkSpec& spec, double distance) {
 
 double diffractionLossDb(const Terrain& terrain, const Vec3& a, const Vec3& b, double wavelength) {
   const double d = (b - a).norm();
-  const int n = static_cast<int>(std::ceil(d / 10.0));  // a sample every 10 m or less, as radioClear
+  // A sample every 10 m or less, as radioClear; every 3 m among buildings, so none slips between.
+  const int n = static_cast<int>(std::ceil(d / (terrain.buildings() ? 3.0 : 10.0)));
   double v_max = -1e9;
   for (int k = 1; k < n; ++k) {
     const double s = static_cast<double>(k) / n;
     const Vec3 q = a + s * (b - a);
-    const double h = terrain.height(q.x(), q.y()) + q.z();  // obstacle above the line of sight
+    const double h = terrain.surface(q.x(), q.y()) + q.z();  // obstacle above the line of sight
     v_max = std::max(v_max, h * std::sqrt(2.0 / (wavelength * s * (1.0 - s) * d)));
   }
   if (v_max <= -0.78) return 0.0;

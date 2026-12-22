@@ -114,6 +114,8 @@ export interface EngineAgent {
   accel: number[];
   gyro: number[];
   goal: number[] | null;
+  /** The detour still ahead, to the goal: [north, east, metres above the launch point] each. */
+  route?: number[][];
   imu_ok: number;
   baro_ok: number;
   mag_ok: number;
@@ -288,10 +290,10 @@ export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSam
     gps_lost: ["Warning", "GPS lost", "Navigation continues on visual odometry and inertial sensors. Expect uncertainty to grow."],
     vo_lost: ["Warning", "Visual odometry lost", "Without GPS as well, the estimate drifts on inertial sensors alone."],
     link_lost: ["Warning", "Command link lost", "No heartbeat from the ground. After " + fixed(limits.link_timeout) + " s the aircraft returns home."],
-    safety_override: ["Warning", "Safety monitor override", "Following the command for 0.5 s and then braking would have crossed the fence, a no-fly zone or the terrain floor, so the monitor braked instead."],
-    no_route: ["Warning", "No route", "The goal is unreachable around the no-fly zones; the aircraft flies direct under the safety monitor."],
+    safety_override: ["Warning", "Safety monitor override", "Following the command for 0.5 s and then braking would have crossed the fence, a no-fly zone, a building's margin or the terrain floor, so the monitor braked instead."],
+    no_route: ["Warning", "No route", "The goal is unreachable around the buildings and no-fly zones; the aircraft flies direct under the safety monitor."],
     replan: ["Advisory", "Route replanned", "The active no-fly zones or known jammers changed. " + detail],
-    route: ["Advisory", "Detour planned", "A* found a path around the no-fly zones and known jammers (10 m + 3σ margin). " + detail],
+    route: ["Advisory", "Detour planned", "A* found a path around the buildings (8 m + 3σ margin), no-fly zones (10 m + 3σ) and known jammers. " + detail],
     gps_restored: ["Resolved", "GPS restored", detail],
     vo_restored: ["Resolved", "Visual odometry restored", detail],
     link_restored: ["Resolved", "Command link restored", detail],

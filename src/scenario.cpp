@@ -200,7 +200,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
-      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes",
+      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
       "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "landing_target"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
@@ -703,6 +703,41 @@ Scenario Scenario::fromConfig(const Config& c) {
               box.upper.cwiseAbs().maxCoeff() <= kMaxDistance, "invalid scene box bounds");
       s.boxes.push_back(box);
     }
+  }
+  if (c.has("antennas")) {
+    const auto v = c.numbers("antennas");
+    require(!v.empty() && v.size() % 3 == 0 && v.size() <= 24, "antennas needs a north, an east and a height for each of up to 8");
+    for (size_t i = 0; i < v.size(); i += 3) {
+      require(std::abs(v[i]) <= kMaxDistance && std::abs(v[i + 1]) <= kMaxDistance && std::abs(v[i + 2]) <= 5000.0,
+              "antennas must be within the map");
+      s.antennas.emplace_back(v[i], v[i + 1], -v[i + 2]);
+    }
+  }
+  s.building_clearance = c.number("building_clearance", s.building_clearance);
+  require(s.building_clearance >= 0.0 && s.building_clearance <= 200.0, "building_clearance must be in [0, 200] m");
+  if (c.has("buildings")) {
+    // Each building is: base, top, corners, then north and east of every corner.
+    const auto b = c.numbers("buildings");
+    std::vector<Building> list;
+    for (std::size_t i = 0; i < b.size();) {
+      require(i + 3 <= b.size() && b[i + 2] >= 3.0 && b[i + 2] <= 512.0 && b[i + 2] == std::floor(b[i + 2]),
+              "buildings needs a base, a top and 3 to 512 corners for each");
+      Building one;
+      one.base = b[i];
+      one.top = b[i + 1];
+      const auto corners = static_cast<std::size_t>(b[i + 2]);
+      i += 3;
+      require(i + 2 * corners <= b.size(), "buildings ends in the middle of a footprint");
+      for (std::size_t k = 0; k < corners; ++k, i += 2) {
+        require(std::abs(b[i]) <= kMaxDistance && std::abs(b[i + 1]) <= kMaxDistance, "building corners must be within 100 km of home");
+        one.ring.emplace_back(b[i], b[i + 1]);
+      }
+      require(one.top > one.base && std::abs(one.base) <= 5000.0 && std::abs(one.top) <= 5000.0, "a building's top must be above its base");
+      list.push_back(std::move(one));
+      require(list.size() <= 10000, "at most 10000 buildings");
+    }
+    require(!s.ship, "buildings do not go with a ship");
+    s.buildings = std::make_shared<const Buildings>(std::move(list));
   }
   s.scene_vision = integer(c, "scene_vision", 0, 0, 1) != 0;
   s.light = bounded("light", 1.0, 0.0, 1.0);

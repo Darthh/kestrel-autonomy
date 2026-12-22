@@ -1,5 +1,6 @@
 import { callsign, clock, colors } from "./geography.ts";
-import { missions, weather, sites, estimate, validate, elevations } from "./missions.ts";
+import { CLEARANCE, missions, weather, sites, estimate, validate, elevations } from "./missions.ts";
+import { cities } from "./city.ts";
 import { objectives } from "./commander.ts";
 import { activity, summary } from "./recorder.ts";
 import { electric, models as names, proxy, specs } from "./airframes.ts";
@@ -194,7 +195,7 @@ export function form(p: Plan, models: AircraftPreset[]) {
       ? inp("sea", "Sea state", 0, 6)
       : '<label><input id="grid" type="checkbox" ' +
         (p.grid ? "checked" : "") +
-        "> Use map elevations in the simulation</label>") +
+        (Object.hasOwn(cities, p.site) ? "> Fly over the real ground and among the real buildings</label>" : "> Use map elevations in the simulation</label>")) +
     '<label><input id="loaded" type="checkbox" ' +
     (p.loaded ? "checked" : "") +
     "> External load (+20% mass and drag)</label>" +
@@ -250,8 +251,12 @@ export function checklist(p: Plan, model: AircraftPreset | null | undefined, sit
     brief: string[] = [];
   const [s, w, n, e] = p.area;
   const grid = p.grid ? elevations(p, site) : null;
-  if (grid && Math.max(...grid.grid) > p.alt)
+  if (grid && !site.city && Math.max(...grid.grid) > p.alt)
     brief.push("Terrain rises above the planned altitude. Surface contact during flight ends the run as a crash.");
+  const high = p.grid && site.city ? site.city.near([Math.min(s, 0), Math.min(w, 0), Math.max(n, 0), Math.max(e, 0)], 50)
+    .filter((b) => b.top - site.baseHeight > p.alt - CLEARANCE && b.base - site.baseHeight < p.alt + CLEARANCE) : [];
+  if (high.length)
+    brief.push(`${high.length} building part${high.length > 1 ? "s come" : " comes"} within ${CLEARANCE} m of the planned altitude or higher, the tallest ${Math.round(high[0].top - site.baseHeight)} m. Rotorcraft fly between, round or over them. Wings hold their height, go round, and skip lane ends beside them.`);
   if (est.lanes > 1 && p.spacing > est.swath)
     brief.push("Lane spacing exceeds the nominal camera footprint. Expect gaps.");
   if (p.loss) brief.push("KST-02 will stop reporting at " + clock(p.loss) + ".");
@@ -312,7 +317,7 @@ export function checklist(p: Plan, model: AircraftPreset | null | undefined, sit
         m.ship
           ? "Moving deck"
           : p.grid
-            ? "65 × 65 DEM / " + grid!.step + " m"
+            ? "65 × 65 DEM / " + grid!.step + " m" + (site.city ? " and surveyed buildings" : "")
             : "Flat physics / geographic reference",
       ],
       ["Energy", p.loaded ? "Loaded, illustrative" : "Unloaded, illustrative"],

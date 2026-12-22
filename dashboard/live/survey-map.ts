@@ -1,7 +1,9 @@
 import { callsign, colors, dms, mgrs } from "./geography.ts";
 import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.ts";
 import { TerrainView } from "./terrain.ts";
+import { CityView, cityWorld } from "./city-view.ts";
 import { mapModel } from "./airframes.ts";
+import { SIZE } from "./beam-model.ts";
 import { drawExercise, drawUncertainty, drawRect } from "./scene.ts";
 import { drawRescue } from "./rescue-view.ts";
 import type { RescueHit } from "./rescue-view.ts";
@@ -50,6 +52,7 @@ const attribution: Record<string, string> = {
   aerial:
     '<a href="https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer">USDA NAIP / USGS</a>',
   topo: '<a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a>',
+  city: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://overturemaps.org/">Overture</a>',
   water:
     '<a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html">U.S. Census TIGER/Line</a>',
   street: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
@@ -104,7 +107,12 @@ export class SurveyMap {
   declare images: Record<string, L.ImageOverlay>;
   declare cameraTexture: HTMLImageElement;
   declare tiles?: Record<string, L.TileLayer>;
-  declare scene?: TerrainView | null;
+  /** The plain terrain, and KestrelBeam's city over it where there is one. */
+  declare terrain?: TerrainView | null;
+  declare city?: CityView;
+  declare cityCanvas: HTMLCanvasElement;
+  /** City photos laid over the 2D map, by tile. */
+  photos = new Map<string, L.ImageOverlay>();
   declare layers: Layers;
   declare state: MapState;
   /** Each aircraft's track so far. */
@@ -158,6 +166,11 @@ export class SurveyMap {
     const wanted = new URLSearchParams(location.search).get("basemap");
     this.mode = ["aerial", "topo", "street", "dark"].includes(wanted as string) ? (wanted as string) : "aerial";
     this.in3D = false;
+    // The city is drawn over the plain terrain's canvas, which keeps taking the drags.
+    this.cityCanvas = document.createElement("canvas");
+    this.cityCanvas.id = "city-map";
+    this.cityCanvas.hidden = true;
+    this.canvas.after(this.cityCanvas);
     this.flags = Object.fromEntries(
       [...document.querySelectorAll<HTMLInputElement>("[data-layer]")].map((box): [string, boolean] => [box.dataset.layer!, box.checked])
     );
@@ -168,6 +181,7 @@ export class SurveyMap {
     this.map.on("click", (event) => this.pick(event.containerPoint.x, event.containerPoint.y));
     this.bindDrawing();
     this.map.on("zoomend", () => this.updateScale());
+    this.map.on("moveend", () => this.sharpen());
     // Cursor readout, as on an operator map: MGRS, latitude/longitude, ground height, and range
     // and bearing from HOME.
     this.map.on("mousemove", (event) => {
@@ -211,7 +225,10 @@ export class SurveyMap {
       layer.on("load", () => this.invalidate());
       layer.on("error", () => this.notice("Could not load the " + name + " layer. Reload to retry."));
     }
-    if (this.in3D) this.scene!.setSite(site);
+    for (const photo of this.photos.values()) photo.remove();
+    this.photos.clear();
+    this.city = undefined;
+    if (this.in3D) this.terrain!.setSite(site);
     this.setMode(this.mode);
     this.fit();
   }
@@ -303,6 +320,7 @@ export class SurveyMap {
     if (this.flags.water || this.in3D) this.images.water.addTo(this.map).setOpacity(this.flags.water ? 1 : 0);
     document.querySelector<HTMLInputElement>(`input[name="basemap"][value="${mode}"]`)!.checked = true;
     this.updateScale();
+    this.sharpen();
     this.invalidate();
   }
   fit() {
@@ -337,8 +355,8 @@ export class SurveyMap {
     if (!this.site || this.in3D === on) return;
     if (on) {
       try {
-        this.scene ||= new TerrainView(this.canvas);
-        this.scene.setSite(this.site);
+        this.terrain ||= new TerrainView(this.canvas);
+        this.terrain.setSite(this.site);
       } catch (_) {
         this.notice("3D terrain needs WebGL. The 2D map is available.");
         return;
@@ -351,12 +369,44 @@ export class SurveyMap {
     }
     this.in3D = on;
     this.canvas.hidden = !on;
+    if (!on) this.cityCanvas.hidden = true;
     this.map.getContainer().setAttribute("aria-hidden", String(on));
     this.map.getContainer().tabIndex = on ? -1 : 0;
     $("flat").setAttribute("aria-pressed", String(!on));
     $("relief").setAttribute("aria-pressed", String(on));
     this.updateScale();
+    this.sharpen();
     this.invalidate();
+  }
+  /** What 3D shows: the city on the aerial map once it has loaded, else the plain terrain. */
+  get scene(): TerrainView | CityView {
+    const world = this.mode === "aerial" ? cityWorld(this.site, () => this.invalidate()) : undefined;
+    if (!world?.ready) return this.terrain!;
+    if (this.city?.world !== world || this.city.site !== this.site) {
+      const { bearing, pitch } = this.city ?? this.terrain!;
+      this.city = Object.assign(new CityView(world), { bearing, pitch });
+    }
+    return this.city;
+  }
+  /** Lay the city's 1 m photos over the 5 m field photo where the 2D map is zoomed in. */
+  sharpen() {
+    const { city } = this.site ?? {};
+    if (!city || this.in3D || this.mode !== "aerial" || this.map.getZoom() < 15) {
+      for (const photo of this.photos.values()) photo.remove();
+      return;
+    }
+    const view = this.map.getBounds().pad(0.2),
+      side = SIZE / 7;
+    for (let i = 0; i < 49; i++) {
+      const name = `${Math.floor(i / 7)}${i % 7}`;
+      const north = SIZE / 2 - Math.floor(i / 7) * side - city.north,
+        west = (i % 7) * side - SIZE / 2 - city.east;
+      const bounds = L.latLngBounds(this.site.latLng(north - side, west), this.site.latLng(north, west + side));
+      if (!view.intersects(bounds)) continue;
+      if (!this.photos.has(name)) this.photos.set(name, L.imageOverlay(`assets/beam/${city.key}/far-${name}.webp`, bounds, { interactive: false }));
+      const photo = this.photos.get(name)!;
+      if (!this.map.hasLayer(photo)) photo.addTo(this.map);
+    }
   }
   notice(message: string) {
     const el = $("map-notice");
@@ -384,6 +434,7 @@ export class SurveyMap {
     const credits = [attribution[this.mode]];
     if (this.in3D && this.mode !== "topo") credits.push(attribution.topo);
     if (this.flags.water || this.mode === "topo") credits.push(attribution.water);
+    if (!this.cityCanvas.hidden) credits.push(attribution.city);
     $("map-credit").innerHTML = credits.join(" · ");
   }
   gridSize() {
@@ -422,7 +473,7 @@ export class SurveyMap {
     $("zoom-out").onclick = () => this.map.zoomOut(0.5, { animate: false });
     $("fit").onclick = () => this.fit();
     $("north").onclick = () => {
-      if (this.scene) this.scene.bearing = 0;
+      if (this.in3D) this.scene.bearing = 0;
       this.invalidate();
     };
     const expand = () => {
@@ -444,8 +495,9 @@ export class SurveyMap {
       }
     });
     const orbit = (dx: number, dy: number) => {
-      this.scene!.bearing = (this.scene!.bearing + dx + 360) % 360;
-      this.scene!.pitch = Math.max(20, Math.min(72, this.scene!.pitch + dy));
+      const { scene } = this;
+      scene.bearing = (scene.bearing + dx + 360) % 360;
+      scene.pitch = Math.max(20, Math.min(78, scene.pitch + dy));
       this.invalidate();
     };
     let drag: { x: number; y: number; travel: number } | null | undefined;
@@ -497,7 +549,7 @@ export class SurveyMap {
       this.notice("3D graphics were interrupted. Showing the 2D map.");
     });
     this.canvas.addEventListener("webglcontextrestored", () => {
-      this.scene = null;
+      this.terrain = null;
     });
   }
   pick(x: number, y: number) {
@@ -534,7 +586,7 @@ export class SurveyMap {
       });
   }
   position(n: number, e: number, altitude?: number): [number, number] {
-    if (this.in3D) return this.scene!.project(n, e, altitude ?? this.site.ground(n, e) ?? this.site.baseHeight);
+    if (this.in3D) return this.scene.project(n, e, altitude ?? this.site.ground(n, e) ?? this.site.baseHeight);
     const p = this.map.latLngToContainerPoint(this.site.latLng(n, e));
     return [p.x, p.y];
   }
@@ -806,7 +858,7 @@ export class SurveyMap {
         ctx.fill();
         ctx.stroke();
       }
-      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene!, active)) {
+      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene, active)) {
         ctx.rotate(Math.hypot(...a.v) > 0.45 ? Math.atan2(tx - x, y - ty) : 0);
         ctx.beginPath();
         ctx.moveTo(0, -10);
@@ -865,10 +917,20 @@ export class SurveyMap {
     if (this.in3D && this.dirty) {
       const center = this.map.getCenter(),
         [n, e] = this.site.local(center.lat, center.lng);
-      this.scene!.camera(n, e, this.pixelScale, w, h);
-      this.scene!.draw(this.images[this.mode].getElement()!, this.images.water.getElement()!, this.flags.water);
+      const { scene } = this;
+      if (this.cityCanvas.hidden !== (scene !== this.city)) {
+        this.cityCanvas.hidden = scene !== this.city;
+        this.updateScale();
+      }
+      scene.camera(n, e, this.pixelScale, w, h);
+      if (scene === this.city) {
+        if (this.cityCanvas.width !== this.canvas.width || this.cityCanvas.height !== this.canvas.height)
+          [this.cityCanvas.width, this.cityCanvas.height] = [this.canvas.width, this.canvas.height];
+        this.city.world.light(this.plan?.weather === "night" ? 20 : 15);
+        this.city.draw(this.cityCanvas.getContext("2d")!);
+      } else this.terrain!.draw(this.images[this.mode].getElement()!, this.images.water.getElement()!, this.flags.water);
     }
-    $("north").querySelector("i")!.style.transform = `rotate(${this.in3D ? -this.scene!.bearing : 0}deg)`;
+    $("north").querySelector("i")!.style.transform = `rotate(${this.in3D ? -this.scene.bearing : 0}deg)`;
     this.dirty = false;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.clearRect(0, 0, w, h);

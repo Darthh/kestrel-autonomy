@@ -47,7 +47,7 @@ test("Limit shared recalls to valid aircraft and preserve action and lane histor
   for (const row of [[1,"recall",3], [1,"recall",-1], [1,"recall",1,2], [1,"recall",0.5]])
     assert.throws(() => check(row));
   assert.deepEqual(check([1,"recall",2]).commands, [[1,"recall",2]]);
-  const rec = new Recorder(plan, { agents: 3 } as Layers, { baseHeight: 0 } as FieldSite);
+  const rec = new Recorder(plan, { agents: 3 } as Layers, { ground: () => 0, baseHeight: 0 } as unknown as FieldSite);
   const state = (owner: number) => ({
     t: rec.frames.length, events: [], lanes: [[owner, -1]],
     agents: frame.reports.map(a => ({ ...a, link: true, e: [0,0], velocity: [0,0], alt: 40 })),
@@ -62,7 +62,7 @@ test("Limit shared recalls to valid aircraft and preserve action and lane histor
 test("Compare two isolated WASM flights at the same command and weather history",
   { skip: !existsSync(new URL("../../build-wasm/kestrel_live.js", import.meta.url)) }, async () => {
     const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
-    const site = { baseHeight: 0 } as FieldSite;
+    const site = { ground: () => 0, baseHeight: 0 } as unknown as FieldSite;
     const cfg = config(plan, presets, [], site);
     const [keep, recall] = forecast(engine, site, { plan, cfg, commands: [[20, "wind", 10, 235]] as ReplayCommand[], frame: 96, id: 2 });
     assert.equal(recall.outcome, "rth:operator");

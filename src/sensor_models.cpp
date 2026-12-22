@@ -39,7 +39,7 @@ namespace {
 constexpr double kNoReturn = std::numeric_limits<double>::quiet_NaN();
 }
 
-double raycastTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& dir, double max_range) {
+static double marchTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& dir, double max_range) {
   // Above the ground (NED z less than minus the terrain height) the clearance is positive.
   const auto clearance = [&](double s) {
     const Vec3 q = origin + s * dir;
@@ -59,6 +59,16 @@ double raycastTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& di
     return 0.5 * (lo + hi);
   }
   return kNoReturn;
+}
+
+double raycastTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& dir, double max_range) {
+  if (terrain.buildings()) {
+    const double wall = terrain.buildings()->raycast(origin, dir, max_range);
+    if (std::isfinite(wall)) max_range = wall;  // the ground counts only if it comes first
+    const double ground = marchTerrain(terrain, origin, dir, max_range);
+    return std::isfinite(ground) ? ground : wall;
+  }
+  return marchTerrain(terrain, origin, dir, max_range);
 }
 
 double pitotAirspeed(const TruthState& x, double sigma, Rng& rng) {
