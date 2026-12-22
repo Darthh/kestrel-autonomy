@@ -246,7 +246,7 @@ bool RenderScene::waterAt(float x, float y) const {
 }
 
 Vector3f RenderScene::photoAt(float x, float y, float footprint) const {
-  const Vector3f bare(0.52f, 0.50f, 0.44f);
+  Vector3f bare(0.52f, 0.50f, 0.44f);
   const float u = x / static_cast<float>(side_) + 0.5f, v = 0.5f - y / static_cast<float>(side_);
   if (tiles_ == 0 || u < 0.0f || v < 0.0f || u >= 1.0f || v >= 1.0f) return bare;
   const float tu = u * static_cast<float>(tiles_), tv = v * static_cast<float>(tiles_);
@@ -482,7 +482,7 @@ Picture RenderScene::render(const PinholeCamera& cam, const Daylight& light, con
           out.label[at] = static_cast<std::uint8_t>(label);
           out.object[at] = object;
         }
-        for (int k = 0; k < 3; ++k) out.rgb[3 * at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(std::clamp(shade(k), 0.0f, 1.0f) * 255.0f + 0.5f);
+        for (int k = 0; k < 3; ++k) out.rgb[3 * at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(std::lround(std::clamp(shade(k), 0.0f, 1.0f) * 255.0f));
       }
     }
   });
