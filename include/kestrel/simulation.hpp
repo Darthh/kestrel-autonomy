@@ -13,6 +13,7 @@
 #include "kestrel/mission.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/perception.hpp"
+#include "kestrel/safety.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/vehicle.hpp"
 
@@ -47,6 +48,9 @@ struct AgentStatus {
   TargetSighting target;  // the precision-landing camera's latest sighting
   double target_t = -1.0;  // s, when it was taken (< 0: none yet)
 };
+
+// The limits a scenario sets for the safety monitor.
+SafetyLimits safetyLimits(const Scenario& s);
 
 // One simulated vehicle and its whole stack, advanced one IMU step at a time. runScenario
 // drives one; the swarm runner drives several in lockstep and assigns their tasks.
