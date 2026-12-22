@@ -1,4 +1,4 @@
-"""Rebuild the ground-station field maps. Requires numpy, Pillow, pyshp, lerc and requests.
+"""Rebuild the ground-station field maps. Requires numpy, Pillow, pyshp, lerc, rasterio and requests.
 
 Run python tools/build_survey_atlas.py DIRECTORY to cache the original public rasters and
 county water polygons in DIRECTORY. The dashboard build uses the checked-in derivatives.
@@ -10,6 +10,7 @@ import json
 import math
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import lerc
@@ -30,11 +31,14 @@ SITES = {
     "torrey-pines": ((32.9194, -117.2530), (32.9168, -117.2572), ("06073",)),
     "san-elijo": ((33.0115, -117.2744), (33.0084, -117.2741), ("06073",)),
     "hodges": ((33.0711, -117.0864), (33.05935, -117.0910), ("06073",)),
+    "miramar": ((32.8800, -117.1430), (32.8939, -117.1414), ("06073",), 2024),  # the year, for photos from NAIP_FILES
+    "oceanside": ((33.2050, -117.3600), (33.1946, -117.3850), ("06073",), 2024),
     "borrego": ((33.2599, -116.2335), (33.2569, -116.2334), ("06073", "06065", "06025")),
     "emerald": ((38.9519, -120.1025), (38.9484, -120.1021), ("06017", "06061", "06003", "32005", "32031", "32510")),
     "cuyamaca": ((32.9881, -116.5818), (32.9833, -116.5821), ("06073",)),
 }
 NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer"
+NAIP_FILES = "https://planetarycomputer.microsoft.com/api/"  # the same photos as whole files, by year
 ELEVATION = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
 
 
@@ -58,6 +62,65 @@ def cached(path, url, params=None):
             raise ValueError(f"Unexpected content from {url}")
         path.write_bytes(response.content)
     return path
+
+
+def naip(cache, name, bounds, size, year):
+    """One year's NAIP photo of a square in EPSG:3857: red, green, blue and near infrared, (4, size, size). Unlike the
+    image service it is always the same photo, and much faster."""
+    import rasterio
+    from rasterio.transform import from_bounds
+    from rasterio.warp import Resampling, reproject, transform_bounds
+
+    saved = cache / f"{name}-naip-{year}-{size}.npy"
+    if saved.exists():
+        return np.load(saved)
+    box = [math.degrees(v) for x, y in (bounds[:2], bounds[2:]) for v in (x / R, math.atan(math.sinh(y / R)))]
+    query = {"collections": ["naip"], "bbox": box, "limit": 250, "datetime": f"{year}-01-01/{year}-12-31"}
+    found = requests.post(NAIP_FILES + "stac/v1/search", json=query, timeout=60)
+    token = requests.get(NAIP_FILES + "sas/v1/token/naip", timeout=60)
+    found.raise_for_status()
+    token.raise_for_status()
+    token, place = token.json()["token"], from_bounds(*bounds, size, size)
+    metres = (bounds[2] - bounds[0]) / size * math.cos(math.radians(box[1]))
+
+    def read(item):
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="2"), \
+                rasterio.open(f"{item['assets']['image']['href']}?{token}") as src:
+            west, south, east, north = transform_bounds("EPSG:3857", src.crs, *bounds)
+            west, south = max(west, src.bounds.left), max(south, src.bounds.bottom)
+            east, north = min(east, src.bounds.right), min(north, src.bounds.top)
+            if east - west < 1 or north - south < 1:
+                return None
+            window = src.window(west, south, east, north).round_offsets().round_lengths()
+            shrink = max(1, math.floor(metres / src.res[0]))
+            data = src.read(window=window, out_shape=(4, math.ceil(window.height / shrink), math.ceil(window.width / shrink)),
+                            resampling=Resampling.average)
+            here = src.window_transform(window) * rasterio.Affine.scale(window.width / data.shape[2], window.height / data.shape[1])
+            part = np.zeros((4, size, size), np.uint8)
+            reproject(data, part, src_transform=here, src_crs=src.crs, dst_transform=place, dst_crs="EPSG:3857",
+                      resampling=Resampling.cubic)
+            return part
+
+    whole = np.zeros((4, size, size), np.uint8)
+    items = sorted(found.json()["features"], key=lambda item: item["id"])
+    with ThreadPoolExecutor(4) as pool:
+        for start in range(0, len(items), 4):  # a few at a time: each is as big as the whole
+            for part in pool.map(read, items[start:start + 4]):
+                if part is not None:
+                    new = ~whole[:3].any(axis=0) & part[:3].any(axis=0)
+                    whole[:, new] = part[:, new]
+    # The photos stop some way out to sea. Beyond, the water keeps the color it has at their edge.
+    empty = ~whole[:3].any(axis=0)
+    if empty.mean() > 0.3:
+        raise ValueError(f"the {year} photos cover only {1 - empty.mean():.0%} of {name}")
+    if empty.any():
+        rim = np.zeros_like(empty)
+        rim[:, 60:] |= empty[:, :-60]  # 60 px landward of the edge, on this west coast
+        whole[:, empty] = np.median(whole[:, rim & ~empty], axis=1).astype(np.uint8)[:, None]
+    # The files use the whole range of brightness. The image service's photos, which the other maps have, stop short of white.
+    whole = np.rint(8 + 0.78 * np.arange(256)).astype(np.uint8)[whole]
+    np.save(saved, whole)
+    return whole
 
 
 def water_mask(archives, bounds, size):
@@ -87,6 +150,16 @@ def water_mask(archives, bounds, size):
     return result
 
 
+def open_sea(dem, water):
+    """Water beyond the counties' polygons, which end three nautical miles out: ground at sea level that joins the corner."""
+    level = Image.fromarray(np.uint8(dem < 0.5) * 255).copy()  # its own memory, so it can be drawn on
+    for corner in ((0, dem.shape[0] - 1), (0, 0)):
+        if level.getpixel(corner) == 255:
+            ImageDraw.floodfill(level, corner, 128)
+    sea = level.point(lambda p: 255 * (p == 128)).filter(ImageFilter.MinFilter(5))  # keep off the beach, which the polygons draw better
+    return ImageChops.lighter(water, sea.resize(water.size, Image.Resampling.BILINEAR).point(lambda p: 255 * (p > 127)))
+
+
 def shade(dem, water):
     size = water.width
     z = np.asarray(Image.fromarray(dem).resize((size, size), Image.Resampling.BILINEAR))
@@ -107,7 +180,7 @@ def shade(dem, water):
 
 
 def build(name, site, cache):
-    center, base, counties = site
+    center, base, counties, *year = site
     cx, cy = mercator(center[1], center[0])
     half = EXTENT / 2 / math.cos(math.radians(center[0]))
     bounds = [cx-half, cy-half, cx+half, cy+half]
@@ -115,7 +188,9 @@ def build(name, site, cache):
     # The photo comes as TILES x TILES pieces: one large export times out.
     tile_px, photo = PHOTO // TILES, Image.new("RGB", (PHOTO, PHOTO))
     w, s_, e, n = bounds
-    for i in range(TILES):
+    if year:
+        photo = Image.fromarray(np.moveaxis(naip(cache, name, bounds, PHOTO, *year)[:3], 0, 2))
+    for i in range(0 if year else TILES):
         for j in range(TILES):
             box = [w + (e - w) * j / TILES, n - (n - s_) * (i + 1) / TILES, w + (e - w) * (j + 1) / TILES, n - (n - s_) * i / TILES]
             part = cached(cache / f"{name}-photo-{i}{j}.jpg", NAIP + "/exportImage",
@@ -140,7 +215,7 @@ def build(name, site, cache):
     if dem.shape != (SAMPLES, SAMPLES) or not np.isfinite(dem).all() or dem.min() < -500 or dem.max() > 4500:
         raise ValueError("Invalid or missing elevation samples")
     np.rint(dem*10).astype("<i2").tofile(dest / "height.i16")
-    mask = water_mask(water, bounds, 4096)
+    mask = open_sea(dem, water_mask(water, bounds, 4096))
     shade(dem, mask).save(dest / "relief.webp", quality=87)
     shoreline = ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(3)), mask.filter(ImageFilter.MinFilter(3)))
     tint = Image.new("RGB", mask.size, (63, 165, 191))

@@ -3,8 +3,15 @@
 import { SIZE, footprints, unpack } from "./beam-model.ts";
 import type { City as Words, CityMeta, Footprint } from "./beam-model.ts";
 
-/** Field sites that lie inside a KestrelBeam city, with the city's name. */
-export const cities: Record<string, string> = { "mission-bay": "Mission Bay", "san-diego": "San Diego" };
+/** Field sites that lie inside a KestrelBeam city, with the city's folder. */
+export const cities: Record<string, string> = {
+  "mission-bay": "mission-bay",
+  "san-diego": "san-diego",
+  "pacific-beach": "mission-bay",
+  "la-jolla": "la-jolla",
+  miramar: "miramar",
+  oceanside: "oceanside",
+};
 
 /** The most buildings the simulator takes (scenario.cpp). */
 const MOST = 10000;

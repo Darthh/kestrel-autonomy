@@ -33,6 +33,17 @@ def test_depth_agrees_with_the_simulators_laser(downtown):
     assert np.median(off) < 0.3 and np.mean(off < 3) > 0.9
 
 
+def test_the_cameras_see_the_landmark_models_as_what_they_are(downtown):
+    """USS Midway from the bay, and the Coronado Bridge from the water: one object each, a ship and a bridge."""
+    def look(east, north, height, yaw, pitch):
+        n, e = north - downtown.north, east - downtown.east
+        return downtown.shot((n, e, -(height - downtown.datum)), yaw=yaw, pitch=pitch, size=(320, 200), fov=60, shadows=False)
+    ship = look(-1239, 536 - 260, 60, 0, -8)
+    middle = ship.object[90:125, 130:190]
+    assert (ship.label[90:125, 130:190] == cities.BOAT).mean() > 0.8 and len(np.unique(middle)) <= 3
+    assert (look(900, -2050, 30, 350, 8).label == cities.BRIDGE).mean() > 0.3
+
+
 def test_a_person_in_the_open_gets_a_box_and_a_mask_of_the_right_size(downtown):
     # The lawn of Waterfront Park, 13 m up, looking down at two people and a car.
     lat, lon = 32.7217, -117.1725
@@ -82,7 +93,7 @@ def test_stereo_odometry_works_from_pictures_of_the_real_ground():
 
 def test_cars_and_people_move_along_the_real_streets(downtown):
     # The page computes these places too: tools/tests/beam.test.ts holds the same numbers.
-    for walking, number, there in ((False, 0, (1030.43, -1270.02, 2.96)), (False, 5000, (146.59, -66.35, 3.57)), (True, 900, (-1017.5, 2020.24, 5.5))):
+    for walking, number, there in ((False, 0, (1030.43, -1270.02, 2.96)), (False, 5000, (146.59, -66.35, 3.57)), (True, 900, (742.79, 516.9, 20.39))):
         n, e, d, _ = downtown.movers(100.0, walking)[number]
         assert (e + downtown.east, n + downtown.north, downtown.datum - d) == pytest.approx(there, abs=0.05)
     for walking, count, fastest in ((False, 5000, 31), (True, 1500, 1.6)):

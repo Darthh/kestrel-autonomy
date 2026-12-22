@@ -22,8 +22,8 @@ std::vector<T> column(const Array<T>& a) {
 }
 
 RenderMesh mesh(const Array<float>& corners, const Array<std::uint8_t>& color, const Array<std::uint8_t>& label,
-                const Array<std::uint8_t>& surface, const Array<std::int32_t>& object, const Array<float>& base) {
-  RenderMesh m{column(corners), column(color), column(label), column(surface), column(object), column(base)};
+                const Array<std::uint8_t>& surface, const Array<std::int32_t>& object, const Array<float>& base, const Array<float>& bays) {
+  RenderMesh m{column(corners), column(color), column(label), column(surface), column(object), column(base), column(bays)};
   m.check();
   return m;
 }
@@ -43,7 +43,7 @@ py::array_t<T> image(std::vector<T>&& data, std::vector<py::ssize_t> shape) {
 
 void bindRender(py::module_& m) {
   py::class_<RenderMesh>(m, "RenderMesh")
-      .def(py::init(&mesh), py::arg("corners"), py::arg("color"), py::arg("label"), py::arg("surface"), py::arg("object"), py::arg("base"))
+      .def(py::init(&mesh), py::arg("corners"), py::arg("color"), py::arg("label"), py::arg("surface"), py::arg("object"), py::arg("base"), py::arg("bays") = Array<float>())
       .def("__len__", &RenderMesh::size);
   py::class_<RenderScene>(m, "RenderScene")
       .def(py::init([](double side, const Array<float>& heights, const Array<std::uint8_t>& water) {

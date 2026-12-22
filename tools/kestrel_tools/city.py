@@ -26,6 +26,7 @@ import math
 import os
 import urllib.error
 import urllib.request
+import zlib
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +45,8 @@ LABELS = ("sky", "ground", "water", "building", "boat", "bridge", "tree", "car",
 SKY, GROUND, WATER, BUILDING, BOAT, BRIDGE, TREE, CAR, PERSON, DRONE = range(len(LABELS))
 PLAIN, PHOTO, FACADE, LEAVES = range(4)
 # The launch points of the ground station's two city bases (geography.ts).
-LAUNCH = {"san-diego": (32.7126, -117.1745), "mission-bay": (32.7733, -117.2177)}
+LAUNCH = {"san-diego": (32.7126, -117.1745), "mission-bay": (32.7733, -117.2177), "la-jolla": (32.8579, -117.2575),
+          "miramar": (32.8939, -117.1414), "oceanside": (33.1946, -117.3850)}
 # Sections of city.bin in order, and the 16-bit words of a record (beam-model.ts).
 LAYOUT = {"prisms": 4, "rings": 1, "points": 2, "triangles": 3, "trees": 4, "lights": 3, "cars": 4, "decks": 2, "deckPoints": 3}
 
@@ -142,12 +144,13 @@ class Mesh:
     def __init__(self):
         self.parts = []
 
-    def add(self, corners, label, color, surface=PLAIN, object=0, base=0.0):
+    def add(self, corners, label, color, surface=PLAIN, object=0, base=0.0, bays=0.0):
         corners = np.asarray(corners, dtype=np.float32).reshape(-1, 3, 3)
         n = len(corners)
         full = lambda v, t: np.broadcast_to(np.asarray(v, dtype=t), (n,)).copy()
         self.parts.append((corners.reshape(-1), np.broadcast_to(np.asarray(color, dtype=np.uint8), (n, 3)).copy().reshape(-1),
-                           full(label, np.uint8), full(surface, np.uint8), full(object, np.int32), full(base, np.float32)))
+                           full(label, np.uint8), full(surface, np.uint8), full(object, np.int32), full(base, np.float32),
+                           np.broadcast_to(np.asarray(bays, dtype=np.float32), (n, 4)).copy().reshape(-1)))
 
     def build(self):
         from .contingency import kestrel_py
@@ -209,6 +212,7 @@ class City:
         mesh = Mesh()
         number = self.buildings(mesh, part, flat(part["points"]), signed, rng)
         self.solid += self.decks(mesh, part, flat(part["deckPoints"]), signed)
+        number = self.landmarks(mesh, number)
         number = self.trees(mesh, flat(part["trees"]), part["trees"][:, 2:].astype(float) / 10, number, rng)
         spots, z = flat(part["cars"]), signed(part["cars"][:, 2].copy())
         paint = rng.choice(np.array([[235, 235, 235], [40, 42, 46], [150, 153, 158], [96, 100, 106], [122, 28, 30], [34, 58, 104]], np.uint8), len(spots))
@@ -223,8 +227,13 @@ class City:
         base, top = signed(prisms[:, 2].copy()), signed(prisms[:, 3].copy())
         labels = np.full(len(prisms) + 1, BUILDING, np.uint8)
         for i, (head, faces) in enumerate(prisms[:, :2].astype(int)):
-            loops, rise, plain, first = head & 0xff, ((head >> 8) & 0x7f) / 10, head >> 15, point
+            loops, rise, plain, first = head & 0x7f, ((head >> 8) & 0x7f) / 10, head >> 15, point
             low, high = base[i], top[i]
+            if head & 0x80:  # stands in for a landmark, which has a model of its own
+                point += rings[ring]
+                ring += 1
+                self.solid.append((points[first:point], low, high))
+                continue
             edge = high + (0.9 if not plain and not rise and high - low > 6.5 else 0)
             for r in range(loops):
                 n = rings[ring]
@@ -261,6 +270,27 @@ class City:
             who = np.concatenate([np.full(len(p), i) for i, p in slope])
             mesh.add(np.concatenate([p for _, p in slope]), labels[who + 1], (255, 255, 255), PHOTO, who + 1)
         return len(prisms) + 1
+
+    def landmarks(self, mesh, number):
+        """The detailed models (tools/beam_landmarks), where the city has them. Each is one object."""
+        try:
+            packed = self.file("landmarks.bin").read_bytes()
+        except FileNotFoundError:
+            return number
+        label = {"building": BUILDING, "boat": BOAT, "bridge": BRIDGE}
+        for entry, table, quads, about, _ in unpack_landmarks(packed):
+            table = np.array([(row + [0] * 4)[:8] for row in table], float)
+            corners = quads[:, :, [0, 1, 2]]
+            keep = ~np.all(corners[:, 3] == corners[:, 2], 1)
+            kind = table[about[:, 0].astype(int)]
+            # Curtain walls (2) and windows (3) have their own bays and floors; 5 shows the aerial photo, as roofs do.
+            walls = np.isin(kind[:, 3], (2, 3))
+            surface = np.select([kind[:, 3] == 5, walls], [PHOTO, FACADE], PLAIN).astype(np.uint8)
+            bays = kind[:, 4:] * walls[:, None]
+            for pick, who in (((0, 1, 2), np.ones(len(quads), bool)), ((0, 2, 3), keep)):
+                mesh.add(corners[who][:, pick], label[entry["kind"]], kind[who, :3].astype(np.uint8), surface[who], number, about[who, 2], bays[who])
+            number += 1
+        return number
 
     @staticmethod
     def decks(mesh, part, points, signed):
@@ -417,6 +447,39 @@ class City:
                 words.append(f"{base - self.datum:.1f} {top - self.datum:.1f} {len(p)} " + " ".join(f"{v:.1f}" for v in p.ravel()))
         return (f"survey = {' '.join(map(str, area))}\nelevation_step = {step}\nelevation_grid = {' '.join(f'{v:.1f}' for v in ground)}\n"
                 f"buildings = {' '.join(words)}\n")
+
+
+def unpack_landmarks(data):
+    """The models in landmarks.bin (tools/beam_landmarks/kit.py writes it): for each its index entry, the material table,
+    quads (n, 4, 3), and for each quad (material, level of detail, foot, smooth) and where along its wall it starts."""
+    raw = zlib.decompress(data)
+    size = int.from_bytes(raw[:4], "little")
+    index, words, at = json.loads(raw[4:4 + size]), np.frombuffer(raw, "<i2", offset=4 + size), 0
+
+    def take(runs):
+        nonlocal at
+        n = sum(run[0] for run in runs)
+        first = words[at:at + 3 * n].reshape(3, n).T.astype(np.int32)
+        rest = words[at + 3 * n:at + 12 * n].reshape(9, n).T.reshape(n, 3, 3).astype(np.int32)
+        along = words[at + 12 * n:at + 13 * n] / 20
+        at += 13 * n
+        quads = np.concatenate([first[:, None], first[:, None] + rest], 1) / index["step"]
+        return quads, np.repeat(np.array([run[1:] for run in runs], float), [run[0] for run in runs], 0), along
+
+    for entry in index["models"]:
+        found = [take(entry["runs"])] if entry["runs"] else []
+        parts = [take(runs) for runs in entry["parts"]]
+        for k, x, y, z, turn, scale in entry["placed"]:
+            quads, about, along = parts[k]
+            c, s = scale * math.cos(math.radians(turn)), scale * math.sin(math.radians(turn))
+            about = about.copy()
+            about[:, 2] = about[:, 2] * scale + z
+            found.append((quads @ np.array([[c, s, 0], [-s, c, 0], [0, 0, scale]]) + [x, y, z], about, along * scale))
+        quads, about, along = (np.concatenate(column) for column in zip(*found))
+        about[:, 2] += entry["middle"][2]
+        yield entry, index["materials"], quads + entry["middle"], about, along
+    if at != len(words):
+        raise ValueError("landmark data does not match its index")
 
 
 def streets(words):

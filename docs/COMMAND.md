@@ -51,9 +51,20 @@ The Reaper starts and stays at least 1,500 m up. It uses the quad flight model w
 
 The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 
-## Explore San Diego in 3D
+## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of two 8 × 8 km squares, and **City** switches between them. **San Diego** holds downtown, the bay and the Coronado Bridge, from the airport and Balboa Park to Hotel del Coronado. **Mission Bay** holds the bay and its islands, SeaWorld, Mission Beach, Pacific Beach and Old Town. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar. Sharper photos load around the place you are looking at.
+Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of five 8 × 8 km squares of San Diego County, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Sharper photos load around the place you are looking at.
+
+| Area | Holds |
+| --- | --- |
+| San Diego | Downtown, the bay and the Coronado Bridge, from the airport and Balboa Park to Hotel del Coronado |
+| Mission Bay | The bay and its islands, SeaWorld, Mission Beach, Ocean Beach Pier and Old Town |
+| Pacific Beach | The north-west of the Mission Bay square, with Crystal Pier |
+| La Jolla | The cove, Scripps Pier, Mount Soledad, UC San Diego and University City |
+| Miramar | The air station, Miramar Road and the south of Mira Mesa |
+| Oceanside | The pier, the harbor and downtown, inland to Mission San Luis Rey |
+
+The buttons under **Area** go to its landmarks. About 140 buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, the California Tower, the Giant Dipper and Geisel Library.
 
 | Action | Mouse or touch | Keys |
 | --- | --- | --- |
@@ -65,7 +76,7 @@ Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) 
 
 ## Fly over the real city
 
-Missions based at **Mission Bay** and **Downtown San Diego** fly in the same world that KestrelBeam shows. Downtown flights start from Tuna Harbor Park, beside the USS Midway.
+Missions based at **Mission Bay**, **Downtown San Diego**, **Pacific Beach**, **La Jolla**, **Miramar** and **Oceanside** fly in the same world that KestrelBeam shows. Downtown flights start from Tuna Harbor Park beside the USS Midway, Pacific Beach's from the sand beside Crystal Pier, La Jolla's from Kellogg Park, Miramar's from a business park on Miramar Road and Oceanside's from the beach by the pier.
 
 - **On screen.** With the aerial map on, **3D** shows the city under the drones, lanes and zones. The chase, cockpit, color and thermal cameras look at it too. In 2D, sharper photos appear as you zoom in.
 - **In the simulation.** The ground is surveyed every 10 m, and buildings, docks and bridge decks are solid. Quads fly between, around or over buildings, and wings go around them. A drone that hits one crashes, and one behind a tower can lose the radio. The dotted line ahead of a drone is its planned detour. The laser altimeter measures roofs, and cameras cannot see people behind walls.

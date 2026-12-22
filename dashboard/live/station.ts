@@ -1,4 +1,5 @@
-import { FieldSite, callsign, clock, distance } from "./geography.ts";
+import { FieldSite, atlasOf, callsign, clock, distance } from "./geography.ts";
+import { cities } from "./city.ts";
 import { SurveyMap, ZONES } from "./survey-map.ts";
 import { FlightProfile } from "./profile.ts";
 import {
@@ -1562,7 +1563,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
       if (modal.open) $("content").textContent = e.data;
       else toast(e.data);
     };
-    sw.active!.postMessage(id, [channel.port2]);
+    sw.active!.postMessage({ atlas: atlasOf(id), city: Object.hasOwn(cities, id) ? cities[id] : undefined }, [channel.port2]);
   },
   run: () => {
     const n = Number($<HTMLSelectElement>("trials").value),
