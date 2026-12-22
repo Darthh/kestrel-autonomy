@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .runner import ROOT
+from .runner import INSTALLED, PACKAGE, ROOT
 
 BASE = """name = contingency
 duration = 900
@@ -37,7 +37,7 @@ survey_spacing = 50
 fence_radius = 1200
 spoof_monitor = 0
 """
-POLICY_FILE = ROOT / "models" / "contingency_policy.json"
+POLICY_FILE = (PACKAGE if INSTALLED else ROOT) / "models" / "contingency_policy.json"
 RESULT_FILE = ROOT / "docs" / "results" / "contingency.json"
 BENCH_FILE = ROOT / "docs" / "results" / "batched_env.json"
 OBS_LIMIT = 50.0

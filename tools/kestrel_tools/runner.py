@@ -14,8 +14,10 @@ import numpy as np
 
 from kestrel_tools import atlas
 
-ROOT = Path(__file__).resolve().parents[2]
-SCENARIO_DIR = ROOT / "scenarios"
+PACKAGE = Path(__file__).resolve().parent
+INSTALLED = (PACKAGE / "bin").is_dir()  # from a wheel, with the programs and scenarios inside the package
+ROOT = Path.cwd() if INSTALLED else PACKAGE.parents[1]
+SCENARIO_DIR = (PACKAGE if INSTALLED else ROOT) / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
 
 
@@ -42,7 +44,7 @@ def find_sim(binary: str = "kestrel_sim") -> Path:
         if not path.is_file():
             raise FileNotFoundError(f"KESTREL_SIM does not point to a file: {path}")
         return path
-    folder = Path(selected).absolute().parent if selected else ROOT / "build"
+    folder = Path(selected).absolute().parent if selected else PACKAGE / "bin" if INSTALLED else ROOT / "build"
     for name in (binary, binary + ".exe"):
         path = folder / name
         if path.is_file():

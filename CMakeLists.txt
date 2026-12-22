@@ -178,6 +178,22 @@ if(KESTREL_PYTHON)
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endif()
 
+# pip install: the module, the programs and the scenarios inside the Python package.
+if(SKBUILD)
+  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_dis kestrel_logdiff kestrel_replay)
+  add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS})
+  install(TARGETS kestrel_py LIBRARY DESTINATION .)
+  install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)
+  install(DIRECTORY scenarios/ DESTINATION kestrel_tools/scenarios FILES_MATCHING PATTERN "*.cfg" PATTERN "*.csv")
+  install(FILES models/contingency_policy.json DESTINATION kestrel_tools/models)
+  install(FILES dashboard/live/assets/beam/SHA256SUMS DESTINATION kestrel_tools)
+  if(NOT MSVC AND NOT APPLE)  # run on systems with an older C++ library
+    foreach(program ${KESTREL_PROGRAMS})
+      target_link_options(${program} PRIVATE -static-libstdc++ -static-libgcc)
+    endforeach()
+  endif()
+endif()
+
 # The live ground station: the core library compiled to WebAssembly (emcmake cmake ...).
 if(EMSCRIPTEN)
   add_executable(kestrel_live apps/kestrel_live_wasm.cpp)
