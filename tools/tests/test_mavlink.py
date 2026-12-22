@@ -244,6 +244,33 @@ def test_ground_station_uploads_a_mission_and_kestrel_flies_it():
     assert "mission_end = land" in out and "waypoints = " in out, out
 
 
+def test_a_takeoff_too_low_among_buildings_is_refused_and_the_link_stays_up(tmp_path):
+    """An uploaded height reaches the simulator's own checks, which must not end the program."""
+    towers = " ".join(f"0 60 4 {n} {e} {n + 10} {e} {n + 10} {e + 10} {n} {e + 10}" for n in range(100, 940, 40) for e in range(0, 800, 40))
+    scenario = tmp_path / "towers.cfg"
+    scenario.write_text(f"altitude = 100\nbuildings = {towers}\n")
+    port = free_port(socket.SOCK_DGRAM)
+    gcs = mavutil.mavlink_connection(f"udpin:127.0.0.1:{port}", source_system=255, source_component=190)
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--autopilot", "--scenario", str(scenario), "--gcs", f"127.0.0.1:{port}",
+                            "--seconds", "600"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def command(cmd, *params):
+        gcs.mav.command_long_send(42, 1, cmd, 0, *(list(params) + [0.0] * 7)[:7])
+        ack = gcs.recv_match(type="COMMAND_ACK", blocking=True, timeout=10)
+        assert ack is not None, "the simulator stopped answering"
+        return ack.result
+
+    try:
+        assert gcs.recv_match(type="HEARTBEAT", blocking=True, timeout=10) is not None
+        assert command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1) == mavlink.MAV_RESULT_ACCEPTED
+        takeoff = [0.0] * 6
+        assert command(mavlink.MAV_CMD_NAV_TAKEOFF, *takeoff, 488 + 30) == mavlink.MAV_RESULT_FAILED
+        assert command(mavlink.MAV_CMD_NAV_TAKEOFF, *takeoff, 488 + 100) == mavlink.MAV_RESULT_ACCEPTED
+    finally:
+        sim.kill()
+    assert "fly higher" in sim.communicate(timeout=30)[0]
+
+
 KEY = hashlib.sha256(b"kestrel test key, not a real one").digest()
 WRONG_KEY = hashlib.sha256(b"an attacker's guess").digest()
 

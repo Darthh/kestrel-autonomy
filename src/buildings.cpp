@@ -10,6 +10,7 @@ namespace kestrel {
 namespace {
 constexpr double kCell = 50.0;         // m
 constexpr double kMaxSpan = 60000.0;   // m each way: bounds the index grid
+constexpr double kMaxWidth = 2000.0;   // m, one building: bounds the cells it is listed in
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
 double cross(const Vec2& a, const Vec2& b) { return a.x() * b.y() - a.y() * b.x(); }
@@ -83,6 +84,7 @@ Buildings::Buildings(std::vector<Building> list) : list_(std::move(list)) {
       a = a.cwiseMin(p);
       b = b.cwiseMax(p);
     }
+    if ((b - a).maxCoeff() > kMaxWidth) throw std::invalid_argument("a building is at most 2 km across");
     const auto [i0, j0] = cellOf(a.x(), a.y());
     const auto [i1, j1] = cellOf(b.x(), b.y());
     for (int i = i0; i <= i1; ++i)

@@ -52,6 +52,7 @@ const attribution: Record<string, string> = {
   aerial:
     '<a href="https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer">USDA NAIP / USGS</a>',
   topo: '<a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a>',
+  city: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://overturemaps.org/">Overture</a>',
   water:
     '<a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html">U.S. Census TIGER/Line</a>',
   street: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
@@ -433,6 +434,7 @@ export class SurveyMap {
     const credits = [attribution[this.mode]];
     if (this.in3D && this.mode !== "topo") credits.push(attribution.topo);
     if (this.flags.water || this.mode === "topo") credits.push(attribution.water);
+    if (!this.cityCanvas.hidden) credits.push(attribution.city);
     $("map-credit").innerHTML = credits.join(" · ");
   }
   gridSize() {
@@ -916,7 +918,10 @@ export class SurveyMap {
       const center = this.map.getCenter(),
         [n, e] = this.site.local(center.lat, center.lng);
       const { scene } = this;
-      this.cityCanvas.hidden = scene !== this.city;
+      if (this.cityCanvas.hidden !== (scene !== this.city)) {
+        this.cityCanvas.hidden = scene !== this.city;
+        this.updateScale();
+      }
       scene.camera(n, e, this.pixelScale, w, h);
       if (scene === this.city) {
         if (this.cityCanvas.width !== this.canvas.width || this.cityCanvas.height !== this.canvas.height)
