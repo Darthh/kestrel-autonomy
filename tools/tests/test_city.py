@@ -78,3 +78,17 @@ def test_stereo_odometry_works_from_pictures_of_the_real_ground():
     flown = cities.fly(cities.City("mission-bay"), "nominal", 12.0)
     assert flown["velocities"] > 0.4 * flown["frames"]
     assert flown["velocity_rmse_mps"] < 0.6
+
+
+def test_the_list_of_city_files_is_complete_and_true():
+    """An installed copy fetches these one by one and trusts nothing that does not match."""
+    import hashlib
+    folder = cities.ASSETS
+    listed = dict(reversed(line.split()) for line in (folder / "SHA256SUMS").read_text().splitlines())
+    there = {p.relative_to(folder).as_posix() for p in folder.glob("*/*")}
+    assert set(listed) == there
+    for name in there:
+        content = (folder / name).read_bytes()
+        if name.endswith(".json"):
+            content = content.replace(b"\r\n", b"\n")  # Git may rewrite line ends on Windows
+        assert hashlib.sha256(content).hexdigest() == listed[name], name

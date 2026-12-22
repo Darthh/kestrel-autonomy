@@ -58,8 +58,9 @@ FEATURES = ["bias", "battery margin over return", "sigma / limit", "sigma growth
 
 
 def kestrel_py():
-    """The compiled module: next to KESTREL_SIM, or in build/."""
-    for folder in ([Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []) + [ROOT / "build"]:
+    """The compiled module: the wheel's own when installed, else next to KESTREL_SIM or in build/."""
+    chosen = [Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []
+    for folder in chosen + ([] if INSTALLED else [ROOT / "build"]):
         if any(folder.glob("kestrel_py*")):
             if str(folder) not in sys.path:  # called once per flight while training
                 sys.path.insert(0, str(folder))

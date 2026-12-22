@@ -16,7 +16,7 @@ from kestrel_tools import atlas
 
 PACKAGE = Path(__file__).resolve().parent
 INSTALLED = (PACKAGE / "bin").is_dir()  # from a wheel, with the programs and scenarios inside the package
-ROOT = Path.cwd() if INSTALLED else PACKAGE.parents[1]
+ROOT = Path.cwd() if INSTALLED else PACKAGE.parents[1]  # installed: for results and data only, never for code
 SCENARIO_DIR = (PACKAGE if INSTALLED else ROOT) / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
 

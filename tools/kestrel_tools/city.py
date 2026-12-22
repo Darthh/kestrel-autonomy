@@ -19,8 +19,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
+import os
+import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +32,9 @@ import numpy as np
 from PIL import Image
 
 ASSETS = Path(__file__).resolve().parents[2] / "dashboard" / "live" / "assets" / "beam"
+# An installed copy fetches the city's files as it needs them, and keeps them.
+SOURCE = "https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/dashboard/live/assets/beam/"
+CACHE = Path(os.environ.get("KESTREL_CACHE") or Path.home() / ".cache" / "kestrel") / "beam"
 SIZE = 8000.0
 TILES = 7
 LABELS = ("sky", "ground", "water", "building", "boat", "bridge", "tree", "car", "person", "drone")
@@ -69,6 +75,28 @@ class Shot:
                           "distance_m": round(float(np.median(self.depth[mask])), 2),
                           "segmentation": {"size": list(mask.shape), "counts": counts}})
         return found
+
+
+def data(path, assets=None):
+    """A file of the city data: from a source checkout, from the cache, or fetched and checked into it."""
+    path = str(path).replace("\\", "/")
+    local = Path(assets or ASSETS) / path
+    if local.is_file() or assets:
+        return local
+    kept = CACHE / path
+    sums = dict(reversed(line.split()) for line in (Path(__file__).parent / "SHA256SUMS").read_text().splitlines())
+    if path not in sums:
+        raise FileNotFoundError(f"no city file {path}")
+    if not kept.is_file():
+        with urllib.request.urlopen(SOURCE + path, timeout=60) as reply:
+            content = reply.read(1 << 26)
+        if hashlib.sha256(content).hexdigest() != sums[path]:
+            raise ValueError(f"{path} does not match this version of Kestrel: update the package")
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_name(f"{kept.name}.{os.getpid()}.part")
+        part.write_bytes(content)
+        part.replace(kept)
+    return kept
 
 
 def sun(hour):
@@ -112,22 +140,24 @@ class Mesh:
                            full(label, np.uint8), full(surface, np.uint8), full(object, np.int32), full(base, np.float32)))
 
     def build(self):
-        import kestrel_py
+        from .contingency import kestrel_py
         if not self.parts:
             return None
-        return kestrel_py.RenderMesh(*(np.concatenate(c) for c in zip(*self.parts)))
+        return kestrel_py().RenderMesh(*(np.concatenate(c) for c in zip(*self.parts)))
 
 
 class City:
-    def __init__(self, name="san-diego", launch=None, assets=ASSETS, sharp=True, seed=0):
-        import kestrel_py
-        self.name, self.folder, self.sharp = name, Path(assets) / name, sharp
-        if not (self.folder / "site.json").is_file():
-            raise ValueError(f"no city data in {self.folder}")
-        self.meta = json.loads((self.folder / "site.json").read_text())
+    def __init__(self, name="san-diego", launch=None, assets=None, sharp=True, seed=0):
+        from .contingency import kestrel_py as module
+        kestrel_py = module()
+        self.name, self.sharp = name, sharp
+        self.file = lambda what: data(f"{name}/{what}", assets)
+        if name not in LAUNCH and not assets:
+            raise ValueError(f"no city called {name}: there are {' and '.join(sorted(LAUNCH))}")
+        self.meta = json.loads(self.file("site.json").read_text())
         n = self.meta["samples"]
-        self.heights = np.fromfile(self.folder / "height.i16", dtype="<i2").reshape(n, n).astype(np.float32) / 10
-        water = np.asarray(Image.open(self.folder / "water.png").convert("L"))
+        self.heights = np.fromfile(self.file("height.i16"), dtype="<i2").reshape(n, n).astype(np.float32) / 10
+        water = np.asarray(Image.open(self.file("water.png")).convert("L"))
         self.scene = kestrel_py.RenderScene(SIZE, self.heights, water)
         self.water = water
         self.north, self.east = self.local(*(launch or LAUNCH.get(name) or self.meta["base"]))
@@ -154,7 +184,7 @@ class City:
         return self.water[row, col] > 127
 
     def load(self, rng):
-        words = np.fromfile(self.folder / "city.bin", dtype="<u2")
+        words = np.fromfile(self.file("city.bin"), dtype="<u2")
         part, at = {}, 0
         for key, width in LAYOUT.items():
             count = self.meta["counts"][key] * width
@@ -281,7 +311,7 @@ class City:
         for tile in sorted(self.tiles_for(x, y, reach) | near):
             kind = "photo" if tile in near else "far"
             if self.photos.get(tile) not in (kind, "photo"):
-                picture = Image.open(self.folder / f"{kind}-{tile[0]}{tile[1]}.webp").convert("RGB")
+                picture = Image.open(self.file(f"{kind}-{tile[0]}{tile[1]}.webp")).convert("RGB")
                 self.scene.set_photo(TILES, *tile, np.asarray(picture))
                 self.photos[tile] = kind
             self.photos.move_to_end(tile)
