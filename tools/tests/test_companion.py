@@ -145,9 +145,51 @@ def test_a_low_battery_brings_it_home(craft):
 @pytest.mark.parametrize("address, safe", [
     ("/dev/ttyUSB0", True), ("COM7", True), ("udpin:127.0.0.1:14540", True), ("tcp:localhost:5760", True), ("127.8.1.2:14550", True),
     ("udpin:0.0.0.0:14540", False), ("udpout:10.127.0.1:14550", False), ("tcp:localhost.example.com:5760", False), ("192.168.1.127:14550", False),
-    ("mcast:", False), ("udp:127.0.0.1.example.com:14550", False)])
+    ("mcast:", False), ("udpout:127.0.0.1:14550", False), ("udpbcast:127.0.0.1:14550", False), ("wsserver:127.0.0.1:80", False), ("udp:127.0.0.1.example.com:14550", False)])
 def test_only_this_computer_counts_as_a_private_link(address, safe):
     assert companion.local(address) is safe
+
+
+def flies_past(px4, north, east, radius):
+    return min(math.hypot(p[0] - north, p[1] - east) for p in px4.track) < radius
+
+
+def test_an_emergency_lands_where_it_is_and_never_crosses_a_closed_area_to_get_home():
+    px4, said = FakePX4(), []
+    px4.p = [0.0, 0.0, -25.0]
+    # A closed area stands between the end of the first lane and home.
+    craft = companion.Companion(px4, PLAN + "no_fly_zones = 60 -20 14\n", say=said.append, clock=lambda: px4.t)
+    px4.track = []
+
+    def fly(seconds, until=lambda: False):
+        end = px4.t + seconds
+        while px4.t < end and not until():
+            px4.tick()
+            px4.track.append(tuple(px4.p))
+            if not craft.step():
+                return False
+        return True
+    fly(0.5)
+    px4.mode = OFFBOARD
+    fly(60, until=lambda: px4.p[0] > 110)
+    at = tuple(px4.p)
+    assert at[0] > 110
+    px4.track.clear()
+    px4.battery = 3  # below battery_critical: land now, here
+    assert fly(90) is False
+    assert math.dist(px4.p[:2], at[:2]) < 12 and not flies_past(px4, 60, -20, 14)
+    assert any("battery_critical" in s for s in said)
+
+
+def test_a_plan_that_ends_in_a_landing_lands_there(craft):
+    px4, said = FakePX4(), []
+    there = companion.Companion(px4, "waypoints = 60 0 25, 60 40 25\nmission_end = land\naltitude = 25\nfence_radius = 400\n", say=said.append, clock=lambda: px4.t)
+    px4.mode = OFFBOARD
+    for _ in range(3000):
+        px4.tick()
+        if not there.step():
+            break
+    assert there.done and math.dist(px4.p[:2], (60, 40)) < 6  # a waypoint counts as reached within 4 m
 
 
 def test_plans_a_real_aircraft_should_not_fly_are_refused():

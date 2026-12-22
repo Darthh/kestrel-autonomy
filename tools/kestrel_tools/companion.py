@@ -45,7 +45,7 @@ PX4, ARDUPILOT = mavlink.MAV_AUTOPILOT_PX4, mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA
 RATE = 20.0        # setpoints a second
 STALE = 0.5        # s without a position before going quiet
 SLOW = 5.0         # s the once-a-second readings (accuracy, battery) stay good
-SETTLE = 12.0      # s at most to come to a stop over the launch point before landing
+SETTLE = 12.0      # s at most to come to a stop over the landing point before landing
 WORST_SIGMA = 5.0  # m of position error at which a mission is not started
 VELOCITY_ONLY = 0b0000110111000111  # ignore position, acceleration, yaw and yaw rate
 
@@ -66,7 +66,7 @@ class Companion:
         self.readings = {}                    # name: (value, when)
         self.gps = 0
         self.surveyed = False
-        self.over_pad_t = None                # when it began to settle over the launch point
+        self.landing_t = None                 # when the mission chose to land
         self.flying = self.had_control = self.landing = self.done = False
         self.last = {}
         self.started = None
@@ -234,13 +234,13 @@ class Companion:
             if what != "behavior":
                 self.say(f"  {t:6.1f} s  {what} {detail}")
         if out["mode"] == "land" or out["finished"]:
-            if self.over_pad_t is None:
-                self.over_pad_t = now
-            still = math.hypot(*p[:2]) < 1.0 and math.hypot(*self.velocity) < 0.4
-            if not still and now - self.over_pad_t < SETTLE:
-                # A landing ordered on the move drifts, so stop over the launch point first.
-                away = max(1.0, 0.6 * math.hypot(*p[:2]) / 2.0)
-                self.send((-0.6 * p[0] / away, -0.6 * p[1] / away, 0.0))
+            if self.landing_t is None:
+                self.landing_t = now
+            # A landing ordered on the move drifts, so stop first, over the point the mission chose: the launch
+            # point, or right here in an emergency. The velocity is the mission's own, past the safety monitor.
+            still = math.dist(p[:2], out["target"][:2]) < 1.0 and math.hypot(*self.velocity) < 0.4
+            if out["mode"] == "land" and not still and now - self.landing_t < SETTLE:
+                self.send((*out["velocity"][:2], 0.0))
                 return True
             self.say("Over the landing point: the autopilot lands from here.")
             self.command(mavlink.MAV_CMD_NAV_LAND, 0, 0, 0, math.nan, math.nan, math.nan, 0)
@@ -299,10 +299,16 @@ def takeoff(craft, height, seconds=90.0):
 
 
 def local(address):
-    """Whether an address is a serial port or this computer itself, so that no one else can reach it."""
+    """Whether an address is a serial port, or a socket that only this computer can reach."""
     if ":" not in address:
         return True  # a device: pymavlink's network addresses all have a port
-    host = address.split(":")[-2]
+    scheme, _, rest = address.partition(":")
+    if scheme not in ("udp", "udpin", "tcp", "tcpin"):
+        # A bare host:port listens there. Others (udpout, broadcast, multicast) take packets from anywhere.
+        if address.count(":") != 1 or scheme in ("udpout", "udpbcast", "mcast"):
+            return False
+        rest = address
+    host = rest.rpartition(":")[0]
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
