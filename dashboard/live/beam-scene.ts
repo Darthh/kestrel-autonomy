@@ -5,8 +5,10 @@ import { SIZE, STRIDE, cityMesh, cross, sunAt, sunMatrix, unpack } from "./beam-
 import type { City, CityMeta, Vec3 } from "./beam-model.ts";
 import * as shader from "./beam-shaders.ts";
 
-const TILES = 4;
+const TILES = 7;
 const WIDE_CELLS = 256;
+/** Trees are drawn and skipped in square cells of this many metres. */
+const GROVE = 500;
 
 export interface View {
   /** The point the camera circles, in metres. */
@@ -26,37 +28,106 @@ async function get(url: string) {
 const picture = async (url: string, size?: number) =>
   createImageBitmap(await (await get(url)).blob(), size ? { resizeWidth: size, resizeHeight: size, resizeQuality: "high" } : {});
 
-/** Six-sided crown (z 0 to 1) and three-sided trunk (z below 0) shared by every tree. */
-function treeShape() {
-  const rings = [[0, 0.12], [0.86, 0.02], [1, 0.42], [0.55, 0.86], [0, 1]];
+/** A trunk below a crown lathed from rings of [radius, height], as triangles (z below 0: trunk). */
+function treeShape(rings: number[][], sides: number) {
   const points: number[] = [];
-  const at = (r: number[], k: number) => [r[0] * Math.cos((k * Math.PI) / 3), r[0] * Math.sin((k * Math.PI) / 3), r[1]];
+  const at = (r: number[], k: number) => {
+    const a = ((k % sides) * 2 * Math.PI) / sides;
+    return [r[0] * Math.cos(a), r[0] * Math.sin(a), r[1]];
+  };
   for (let j = 0; j + 1 < rings.length; j++)
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < sides; k++) {
       const [a, b, c, d] = [at(rings[j], k), at(rings[j], k + 1), at(rings[j + 1], k + 1), at(rings[j + 1], k)];
       // The first and last rings are single points.
       if (j) points.push(...a, ...b, ...c);
       if (j < rings.length - 2) points.push(...a, ...c, ...d);
     }
+  return trunk(points);
+}
+function trunk(points: number[]) {
   for (let k = 0; k < 3; k++) {
-    const [p, q] = [k, k + 1].map((i) => [Math.cos((i * 2 * Math.PI) / 3), Math.sin((i * 2 * Math.PI) / 3)]);
+    const [p, q] = [k, (k + 1) % 3].map((i) => [Math.cos((i * 2 * Math.PI) / 3), Math.sin((i * 2 * Math.PI) / 3)]);
     points.push(...p, -1, ...q, -1, ...q, -0.5, ...p, -1, ...q, -0.5, ...p, -0.5);
   }
   return new Float32Array(points);
+}
+/** A palm: fronds that rise from the top of the trunk and droop. */
+function palmShape(fronds: number) {
+  const points: number[] = [];
+  for (let k = 0; k < fronds; k++) {
+    const a = (k * 2 * Math.PI) / fronds,
+      lift = k % 2 ? 0.25 : 0;
+    const at = (r: number, z: number, side: number) => [
+      r * Math.cos(a) - side * Math.sin(a),
+      r * Math.sin(a) + side * Math.cos(a),
+      Math.max(0, z + lift),
+    ];
+    const [root, l, r, tip] = [at(0, 0.55, 0), at(0.55, 0.75, 0.17), at(0.55, 0.75, -0.17), at(1, 0.05, 0)];
+    points.push(...root, ...r, ...l, ...l, ...r, ...tip);
+  }
+  return trunk(points);
+}
+/** Body, cabin, headlights and tail lights: metres forward, left and up, the part, and the way it faces. */
+function carShape() {
+  const points: number[] = [];
+  const box = ([x0, x1]: number[], [y0, y1]: number[], [z0, z1]: number[], part: number, taper = 0) => {
+    const v = (x: number, y: number, z: number) => [x ? x1 - z * taper : x0 + z * taper, y ? y1 - (z * taper) / 3 : y0 + (z * taper) / 3, z ? z1 : z0];
+    for (const [quad, face] of [
+      [[[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], [1, 0, 0]],
+      [[[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]], [-1, 0, 0]],
+      [[[1, 1, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1]], [0, 1, 0]],
+      [[[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [0, -1, 0]],
+      [[[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [0, 0, 1]],
+    ] as [number[][], number[]][])
+      for (const k of [0, 1, 2, 0, 2, 3]) points.push(...v(...(quad[k] as [number, number, number])), part, ...face);
+  };
+  box([-2.2, 2.2], [-0.9, 0.9], [0.25, 0.95], 0);
+  box([-1.5, 0.95], [-0.78, 0.78], [0.95, 1.5], 1, 0.4);
+  for (const y of [-0.75, 0.45]) {
+    box([2.2, 2.24], [y, y + 0.3], [0.55, 0.75], 2);
+    box([-2.24, -2.2], [y, y + 0.3], [0.6, 0.78], 3);
+  }
+  return new Float32Array(points);
+}
+
+/** Trees of one kind, sorted into square groves so far ones can be skipped or drawn simply. */
+interface Grove {
+  x: number;
+  y: number;
+  first: number;
+  count: number;
+}
+interface Wood {
+  buffer: WebGLBuffer;
+  total: number;
+  groves: Grove[];
+  /** Shapes for close by, further off and the distance, with their corner counts. */
+  shapes: { vao: WebGLVertexArrayObject; corners: number }[];
+}
+interface SharpTile {
+  tile: number;
+  loaded: boolean;
 }
 
 export class BeamScene {
   declare gl: WebGL2RenderingContext;
   declare site: FieldSite;
   declare around: number[];
-  declare shadowMap: WebGLFramebuffer;
-  declare shadowSize: number;
+  /** The whole city, then a sharper square around the view. */
+  declare shadows: { frame: WebGLFramebuffer; unit: number; size: number }[];
   declare grid: { vao: WebGLVertexArrayObject; count: number; frame: number[]; cells: number; unit: number }[];
-  declare vao: Record<"city" | "trees" | "lamps", WebGLVertexArrayObject>;
-  declare count: Record<"city" | "trees" | "lamps" | "crown", number>;
-  declare programs: Record<"sky" | "land" | "city" | "trees" | "lamps", Program>;
+  declare vao: Record<"city" | "cars" | "lamps", WebGLVertexArrayObject>;
+  declare count: Record<"city" | "cars" | "carCorners" | "lamps", number>;
+  declare woods: Wood[];
+  declare programs: Record<"sky" | "land" | "city" | "trees" | "cars" | "lamps", Program>;
   declare sunView: Float32Array;
-  ready = 0;
+  declare sunClose: Float32Array;
+  /** Where and how wide the sharp shadow map was last drawn. */
+  closeUp = { x: 0, y: 0, half: 0 };
+  /** Per photo tile: whether it has arrived, and its layer in the sharp set or -1. */
+  slots = new Int32Array(TILES * TILES * 2).map((_, i) => (i % 2 ? -1 : 0));
+  sharp: (SharpTile | null)[] = [];
+  fetching = 0;
   sun: Vec3 = sunAt(12);
   shadowsStale = true;
 
@@ -90,6 +161,7 @@ export class BeamScene {
       land: this.compile(shader.landVertex, shader.landFragment),
       city: this.compile(shader.cityVertex, shader.cityFragment),
       trees: this.compile(shader.treeVertex, shader.treeFragment),
+      cars: this.compile(shader.carVertex, shader.carFragment),
       lamps: this.compile(shader.lampVertex, shader.lampFragment),
     };
 
@@ -112,18 +184,21 @@ export class BeamScene {
       },
     ];
 
-    this.shadowSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), this.small() ? 2048 : 4096);
-    gl.activeTexture(gl.TEXTURE7);
-    const depth = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, depth);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, this.shadowSize, this.shadowSize);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
-    this.shadowMap = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowMap);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.shadows = [7, 9].map((unit) => {
+      const size = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), this.small() ? 2048 : 4096);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      const depth = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, depth);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+      const frame = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return { frame, unit, size };
+    });
 
     this.buffers(city);
     gl.depthFunc(gl.LEQUAL);
@@ -131,39 +206,90 @@ export class BeamScene {
 
   small = () => matchMedia("(pointer:coarse)").matches || this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) < 8192;
 
-  /** Fetch the photo tiles nearest the middle first. Each one shows as soon as it arrives. */
-  async loadPhotos(path: string, arrived: (done: number, of: number) => void) {
-    const gl = this.gl,
-      size = this.small() ? 1024 : 2048,
-      total = TILES * TILES;
-    gl.activeTexture(gl.TEXTURE0);
+  layers(unit: number, size: number, count: number) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.RGBA8, size, size, total);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.RGBA8, size, size, count);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, gl.CLAMP_TO_EDGE);
     const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
     if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-    const middle = (i: number) => Math.hypot((i % TILES) - 1.5, Math.floor(i / TILES) - 1.5);
+  }
+  layer(unit: number, index: number, tile: ImageBitmap) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index, tile.width, tile.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, tile);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    tile.close();
+  }
+
+  /** Fetch the half-size photo of every tile, middle first. Each one shows as soon as it arrives. */
+  async loadPhotos(path: string, arrived: (done: number, of: number) => void) {
+    const size = this.small() ? 512 : 1024,
+      total = TILES * TILES;
+    this.layers(0, size, total);
+    this.sharp = Array.from({ length: this.small() ? 4 : 9 }, () => null);
+    this.layers(8, this.small() ? 1024 : 2048, this.sharp.length);
+    const middle = (i: number) => Math.hypot((i % TILES) - (TILES - 1) / 2, Math.floor(i / TILES) - (TILES - 1) / 2);
     const order = Array.from({ length: total }, (_, i) => i).sort((a, b) => middle(a) - middle(b));
     let done = 0,
       missing = 0;
     const worker = async () => {
       for (let i = order.shift(); i !== undefined; i = order.shift()) {
-        const tile = await picture(`${path}photo-${Math.floor(i / TILES)}${i % TILES}.webp`, size === 2048 ? undefined : size).catch(() => null);
+        const tile = await picture(`${path}far-${Math.floor(i / TILES)}${i % TILES}.webp`, size === 1024 ? undefined : size).catch(() => null);
         if (!tile) {
           missing++;
           continue;
         }
-        gl.activeTexture(gl.TEXTURE0);
-        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, tile);
-        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-        tile.close();
-        this.ready |= 1 << i;
+        this.layer(0, i, tile);
+        this.slots[2 * i] = 1;
         arrived(++done, total);
       }
     };
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    await Promise.all(Array.from({ length: 6 }, worker));
     if (missing) throw new Error(`${missing} photos did not load`);
+  }
+
+  /** Swap in the full-size photos around the view, a few at a time. */
+  stream(path: string, view: View, arrived: () => void) {
+    if (!this.sharp.length || view.distance > 3200) return;
+    const { eye } = this.camera(view);
+    const reach = SIZE / TILES;
+    // Look between the target and the ground below the camera, which fills the bottom of the frame.
+    const from = [0, 1].map((k) => view.target[k] * 0.7 + eye[k] * 0.3);
+    const away = (i: number) =>
+      Math.hypot(
+        Math.max(0, Math.abs(from[0] + SIZE / 2 - ((i % TILES) + 0.5) * reach) - reach / 2),
+        Math.max(0, Math.abs(SIZE / 2 - from[1] - (Math.floor(i / TILES) + 0.5) * reach) - reach / 2)
+      );
+    const wanted = Array.from({ length: TILES * TILES }, (_, i) => i)
+      .filter((i) => away(i) < 300 + view.distance)
+      .sort((a, b) => away(a) - away(b))
+      .slice(0, this.sharp.length);
+    for (const tile of wanted) {
+      if (this.fetching >= 3) return;
+      if (this.sharp.some((s) => s?.tile === tile)) continue;
+      const free = this.sharp.findIndex((s) => !s || (s.loaded && !wanted.includes(s.tile)));
+      if (free < 0) return;
+      const old = this.sharp[free];
+      if (old) this.slots[2 * old.tile + 1] = -1;
+      const next: SharpTile = { tile, loaded: false };
+      this.sharp[free] = next;
+      this.fetching++;
+      picture(`${path}photo-${Math.floor(tile / TILES)}${tile % TILES}.webp`, this.small() ? 1024 : undefined)
+        .then((image) => {
+          this.layer(8, free, image);
+          this.slots[2 * tile + 1] = free;
+          next.loaded = true;
+        })
+        // The half-size photo stays. A later visit tries again.
+        .catch(() => (this.sharp[free] = null))
+        .finally(() => {
+          this.fetching--;
+          if (next.loaded) arrived();
+        });
+    }
   }
 
   compile(vertex: string, fragment: string): Program {
@@ -185,7 +311,7 @@ export class BeamScene {
       if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name));
       return cache.get(name)!;
     };
-    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
+    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
     gl.uniform1i(at("surface"), 5);
     return { program, at };
   }
@@ -204,9 +330,10 @@ export class BeamScene {
   /** The pool of light under each street lamp, painted once from above. */
   pools(city: City) {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 2048;
+    const size = this.small() ? 2048 : 4096;
+    canvas.width = canvas.height = size;
     const c = canvas.getContext("2d")!;
-    c.fillRect(0, 0, 2048, 2048);
+    c.fillRect(0, 0, size, size);
     const stamp = document.createElement("canvas");
     stamp.width = stamp.height = 24;
     const s = stamp.getContext("2d")!;
@@ -217,7 +344,7 @@ export class BeamScene {
     s.fillStyle = fade;
     s.fillRect(0, 0, 24, 24);
     c.globalCompositeOperation = "lighter";
-    for (let i = 0; i < city.lights.length; i += 3) c.drawImage(stamp, city.lights[i] / 32 - 12, city.lights[i + 1] / 32 - 12);
+    for (let i = 0; i < city.lights.length; i += 3) c.drawImage(stamp, (city.lights[i] * size) / 65536 - 12, (city.lights[i + 1] * size) / 65536 - 12);
     return canvas;
   }
 
@@ -271,18 +398,95 @@ export class BeamScene {
     field(1, 3, gl.SHORT, STRIDE, 4);
     field(2, 2, gl.UNSIGNED_SHORT, STRIDE, 10);
     field(3, 2, gl.UNSIGNED_BYTE, STRIDE, 14);
-    const trees = start(city.trees);
-    field(0, 2, gl.UNSIGNED_SHORT, 8, 0, 1);
-    field(1, 2, gl.UNSIGNED_SHORT, 8, 4, 1);
-    const shape = treeShape();
+    // Tall, narrow crowns are palms.
+    const palm = (i: number) => city.trees[i + 2] > 80 && city.trees[i + 3] < 26;
+    const trees = Array.from({ length: city.trees.length / 4 }, (_, k) => 4 * k);
+    this.woods = [
+      this.wood(city.trees, trees.filter((i) => !palm(i)), [
+        treeShape([[0, 0.04], [0.72, 0.1], [1, 0.38], [0.93, 0.64], [0.55, 0.9], [0, 1]], 8),
+        treeShape([[0, 0.12], [0.86, 0.02], [1, 0.42], [0.55, 0.86], [0, 1]], 5),
+        treeShape([[0, 0], [1, 0.4], [0, 1]], 4).subarray(0, 72),
+      ]),
+      this.wood(city.trees, trees.filter(palm), [palmShape(13), palmShape(6), palmShape(6)]),
+    ];
+    const cars = start(city.cars);
+    field(0, 4, gl.UNSIGNED_SHORT, 8, 0, 1);
+    const shape = carShape();
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, shape, gl.STATIC_DRAW);
-    field(2, 3, gl.FLOAT, 12, 0);
+    field(1, 4, gl.FLOAT, 28, 0);
+    field(2, 3, gl.FLOAT, 28, 16);
     const lamps = start(city.lights);
     field(0, 3, gl.UNSIGNED_SHORT, 6, 0);
     gl.bindVertexArray(null);
-    this.vao = { city: solid, trees, lamps };
-    this.count = { city: mesh.count, trees: city.trees.length / 4, crown: shape.length / 3, lamps: city.lights.length / 3 };
+    this.vao = { city: solid, cars, lamps };
+    this.count = { city: mesh.count, cars: city.cars.length / 4, carCorners: shape.length / 7, lamps: city.lights.length / 3 };
+  }
+
+  /** Sort some trees into groves and set up both of their shapes. */
+  wood(trees: Uint16Array, picks: number[], shapes: Float32Array[]): Wood {
+    const gl = this.gl,
+      across = Math.ceil(SIZE / GROVE);
+    const grove = (i: number) => {
+      const at = (q: number) => Math.min(across - 1, Math.floor(((q / 65535) * SIZE) / GROVE));
+      return at(trees[i + 1]) * across + at(trees[i]);
+    };
+    picks.sort((a, b) => grove(a) - grove(b));
+    const groves: Grove[] = [];
+    let last = -1;
+    picks.forEach((i, k) => {
+      const g = grove(i);
+      if (g !== last) groves.push({ x: ((g % across) + 0.5) * GROVE - SIZE / 2, y: SIZE / 2 - (Math.floor(g / across) + 0.5) * GROVE, first: k, count: 0 });
+      last = g;
+      groves[groves.length - 1].count++;
+    });
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, Uint16Array.from(picks.flatMap((i) => [...trees.subarray(i, i + 4)])), gl.STATIC_DRAW);
+    return {
+      buffer,
+      total: picks.length,
+      groves,
+      shapes: shapes.map((shape) => {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, shape, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 12, 0);
+        for (const slot of [0, 1]) {
+          gl.enableVertexAttribArray(slot);
+          gl.vertexAttribDivisor(slot, 1);
+        }
+        return { vao, corners: shape.length / 3 };
+      }),
+    };
+  }
+
+  drawTrees(casting: number, use: (p: Program) => void, eye: Vec3, forward: Vec3) {
+    const gl = this.gl,
+      at = this.programs.trees.at;
+    use(this.programs.trees);
+    const run = (wood: Wood, detail: number, first: number, count: number) => {
+      const { vao, corners } = wood.shapes[detail];
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, wood.buffer);
+      gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, 8, 8 * first);
+      gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, false, 8, 8 * first + 4);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, count);
+    };
+    this.woods.forEach((wood, kind) => {
+      gl.uniform1i(at("palm"), kind);
+      if (casting === 1) return run(wood, 2, 0, wood.total);
+      for (const { x, y, first, count } of wood.groves) {
+        const away = Math.hypot(x - eye[0], y - eye[1]);
+        if (casting) {
+          const { closeUp } = this;
+          if (Math.max(Math.abs(x - closeUp.x), Math.abs(y - closeUp.y)) > closeUp.half + GROVE) continue;
+        } else if (away > GROVE && (x - eye[0]) * forward[0] + (y - eye[1]) * forward[1] - eye[2] * forward[2] < -GROVE) continue;
+        run(wood, away < 900 ? 0 : away < 2200 ? 1 : 2, first, count);
+      }
+    });
   }
 
   setHour(hour: number) {
@@ -304,7 +508,7 @@ export class BeamScene {
     return { eye, forward, right, up: cross(right, forward) };
   }
 
-  solids(casting: boolean, use: (p: Program) => void) {
+  solids(casting: number, use: (p: Program) => void, eye: Vec3, forward: Vec3) {
     const gl = this.gl;
     use(this.programs.land);
     for (const land of casting ? this.grid.slice(0, 1) : this.grid) {
@@ -319,9 +523,11 @@ export class BeamScene {
     use(this.programs.city);
     gl.bindVertexArray(this.vao.city);
     gl.drawArrays(gl.TRIANGLES, 0, this.count.city);
-    use(this.programs.trees);
-    gl.bindVertexArray(this.vao.trees);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, this.count.crown, this.count.trees);
+    this.drawTrees(casting, use, eye, forward);
+    if (casting === 1 || eye[2] > 2600) return;
+    use(this.programs.cars);
+    gl.bindVertexArray(this.vao.cars);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, this.count.carCorners, this.count.cars);
   }
 
   draw(view: View, wire: number) {
@@ -331,49 +537,65 @@ export class BeamScene {
     const aspect = canvas.width / canvas.height,
       // Portrait windows get a slightly longer lens.
       lens = aspect > 1 ? 1.35 : 1.7;
-    const near = Math.max(1, view.distance * 0.02),
+    const near = Math.max(0.6, view.distance * 0.02),
       far = 40000;
-    const use = (casting: boolean) => (p: Program) => {
+    const use = (casting: number) => (p: Program) => {
       gl.useProgram(p.program);
       gl.uniform3fv(p.at("eye"), eye);
       gl.uniform3fv(p.at("sun"), this.sun);
       gl.uniformMatrix3fv(p.at("axes"), false, [...right, ...up, ...forward]);
       gl.uniform4f(p.at("lens"), lens, lens * aspect, (far + near) / (far - near), (-2 * far * near) / (far - near));
       gl.uniformMatrix4fv(p.at("sunView"), false, this.sunView);
-      gl.uniform1i(p.at("casting"), Number(casting));
+      gl.uniformMatrix4fv(p.at("sunClose"), false, this.sunClose);
+      gl.uniform1i(p.at("casting"), casting);
       gl.uniform4f(p.at("mesh"), wire, view.target[0], view.target[1], Math.min(2600, 250 + view.distance * 0.9));
       gl.uniform4fv(p.at("around"), this.around);
-      gl.uniform1i(p.at("ready"), this.ready);
+      gl.uniform2iv(p.at("slots"), this.slots);
     };
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    if (this.shadowsStale) {
-      this.shadowsStale = false;
-      // After sunset nothing is lit by the sun, so any map from above will do.
-      this.sunView = sunMatrix(this.sun[2] > 0.03 ? this.sun : [0.6, 0, 0.8], this.site.meta.minM - 65, this.site.meta.maxM + 160);
+    // After sunset nothing is lit by the sun, so any map from above will do.
+    const sun: Vec3 = this.sun[2] > 0.03 ? this.sun : [0.6, 0, 0.8];
+    const { minM, maxM } = this.site.meta;
+    const cast = (index: number) => {
+      const { frame, unit, size } = this.shadows[index];
       // The map cannot be read while it is being drawn.
-      gl.activeTexture(gl.TEXTURE7);
+      gl.activeTexture(gl.TEXTURE0 + unit);
       const depth = gl.getParameter(gl.TEXTURE_BINDING_2D);
       gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowMap);
-      gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.viewport(0, 0, size, size);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.5, 3);
-      this.solids(true, use(true));
+      this.solids(index + 1, use(index + 1), eye, forward);
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, depth);
+    };
+    // Follow the view with the sharp map, a step at a time.
+    const half = Math.min(1500, 160 + view.distance * 0.55),
+      last = this.closeUp;
+    const moved = Math.hypot(view.target[0] - last.x, view.target[1] - last.y) > 0.2 * last.half || Math.abs(half / last.half - 1) > 0.25;
+    if (this.shadowsStale || moved) {
+      this.closeUp = { x: view.target[0], y: view.target[1], half };
+      this.sunClose = sunMatrix(sun, minM - 65, maxM + 160, [view.target[0], view.target[1]], half);
+      if (this.shadowsStale) {
+        this.sunView = sunMatrix(sun, minM - 65, maxM + 160);
+        cast(0);
+      }
+      cast(1);
+      this.shadowsStale = false;
     }
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    this.solids(false, use(false));
+    this.solids(0, use(0), eye, forward);
     // The sky fills what is left, at the far plane.
-    use(false)(this.programs.sky);
+    use(0)(this.programs.sky);
     gl.bindVertexArray(null);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (this.sun[2] < 0.08) {
-      use(false)(this.programs.lamps);
+      use(0)(this.programs.lamps);
       gl.uniform1f(this.programs.lamps.at("pixels"), canvas.width * lens * 0.5);
       gl.bindVertexArray(this.vao.lamps);
       gl.enable(gl.BLEND);

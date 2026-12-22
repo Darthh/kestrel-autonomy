@@ -7,7 +7,9 @@ const PLACES: Record<string, View> = {
   Downtown: { target: [-250, 640, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
   Waterfront: { target: [-1000, 560, 15], yaw: 1.35, pitch: 0.2, distance: 950 },
   "Coronado Bridge": { target: [650, -1750, 40], yaw: -0.62, pitch: 0.24, distance: 1900 },
-  "Balboa Park": { target: [700, 1050, 45], yaw: 3.75, pitch: 0.3, distance: 1450 },
+  "Balboa Park": { target: [1050, 2350, 80], yaw: 3.55, pitch: 0.3, distance: 1500 },
+  Airport: { target: [-2500, 2550, 10], yaw: 2.2, pitch: 0.28, distance: 1900 },
+  "Hotel del Coronado": { target: [-1530, -3000, 12], yaw: 0.75, pitch: 0.24, distance: 750 },
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -56,6 +58,7 @@ function tick(now: number) {
   const eye = scene.camera(view).eye;
   const floor = scene.height(eye[0], eye[1]) + 4;
   scene.draw(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view, wire);
+  scene.stream(PATH, view, redraw);
   last = moving ? now : 0;
   if (moving) redraw();
 }
@@ -76,13 +79,13 @@ function turn(dx: number, dy: number) {
 }
 function move(right: number, ahead: number) {
   const [s, c] = [Math.sin(goal.yaw), Math.cos(goal.yaw)];
-  goal.target[0] = clamp(goal.target[0] + c * right + s * ahead, -2500, 2500);
-  goal.target[1] = clamp(goal.target[1] - s * right + c * ahead, -2500, 2500);
+  goal.target[0] = clamp(goal.target[0] + c * right + s * ahead, -4000, 4000);
+  goal.target[1] = clamp(goal.target[1] - s * right + c * ahead, -4000, 4000);
   goal.target[2] = scene.height(goal.target[0], goal.target[1]) + 15;
   redraw();
 }
 function zoom(factor: number) {
-  goal.distance = clamp(goal.distance * factor, 90, 7500);
+  goal.distance = clamp(goal.distance * factor, 45, 11000);
   redraw();
 }
 function setHour() {

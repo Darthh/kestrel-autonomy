@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { SIZE, STRIDE, cityMesh, dot, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
 import type { City, CityMeta, Vec3 } from "../../dashboard/live/beam-model.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
@@ -38,18 +38,45 @@ test("a block becomes four outward walls and a roof", () => {
     rings: Uint16Array.of(4),
     points: Uint16Array.of(q(2500), q(2500), q(2600), q(2500), q(2600), q(2550), q(2500), q(2550)),
     triangles: Uint16Array.of(0, 1, 2, 0, 2, 3),
-    trees: none, lights: none, decks: none, deckPoints: none,
+    trees: none, lights: none, cars: none, decks: none, deckPoints: none,
   };
   const points = corners(cityMesh(block, () => 0));
   assert.equal(points.length, 4 * 6 + 2 * 3);
-  const middle = [50, -25];
+  const middle = [2550 - SIZE / 2, SIZE / 2 - 2525];
   for (const { at, facing } of points.filter((p) => p.facing !== 255)) {
     const angle = (facing / 254) * 2 * Math.PI;
     const out = Math.cos(angle) * (at[0] - middle[0]) + Math.sin(angle) * (at[1] - middle[1]);
     assert.ok(out > 20, "a wall faces into the building");
   }
-  assert.deepEqual([...new Set(points.map((p) => p.at[2]))].sort((a, b) => a - b), [-1, 9]);
+  // The walls carry on 0.9 m above the flat roof as a parapet.
+  assert.deepEqual([...new Set(points.map((p) => p.at[2]))].sort((a, b) => a - b), [-1, 9, 9.9]);
   assert.ok(points.filter((p) => p.facing === 255).every((p) => p.at[2] === 9));
+});
+
+test("a house with a rise gets a hipped roof that sheds water outwards", () => {
+  // 16 m x 10 m with 3 m walls, and a ridge 2 m above them along the long side.
+  const q = (m: number) => Math.round((m / SIZE) * 65535);
+  const none = new Uint16Array(0);
+  const house: City = {
+    prisms: Uint16Array.of(1 | (20 << 8), 0, 0, 30),
+    rings: Uint16Array.of(4),
+    points: Uint16Array.of(q(3000), q(3000), q(3016), q(3000), q(3016), q(3010), q(3000), q(3010)),
+    triangles: none, trees: none, lights: none, cars: none, decks: none, deckPoints: none,
+  };
+  const points = corners(cityMesh(house, () => 0));
+  const roof = points.slice(4 * 6);
+  assert.equal(roof.length, 2 * 6 + 2 * 3);
+  const ridge = roof.filter((p) => p.at[2] === 5);
+  assert.ok(ridge.length > 0 && roof.every((p) => p.at[2] === 3 || p.at[2] === 5));
+  const middle = [3008 - SIZE / 2, SIZE / 2 - 3005];
+  // The ridge runs east to west, and stops 5 m short of each end.
+  for (const { at } of ridge) assert.ok(Math.abs(at[1] - middle[1]) < 0.2 && Math.abs(Math.abs(at[0] - middle[0]) - 3) < 0.2);
+  for (let i = 0; i < roof.length; i += 3) {
+    const angle = (roof[i].facing / 254) * 2 * Math.PI;
+    const low = roof.slice(i, i + 3).filter((p) => p.at[2] === 3);
+    const out = Math.max(...low.map((p) => Math.cos(angle) * (p.at[0] - middle[0]) + Math.sin(angle) * (p.at[1] - middle[1])));
+    assert.ok(out > 4.5, "a roof face slopes towards the ridge");
+  }
 });
 
 test("the packed city matches its index and stands on San Diego", () => {
@@ -58,7 +85,12 @@ test("the packed city matches its index and stands on San Diego", () => {
   const R = 6378137;
   assert.ok(Math.abs((lng * Math.PI * R) / 180 - e) < 1.5 && Math.abs(R * Math.asinh(Math.tan((lat * Math.PI) / 180)) - n) < 1.5);
   assert.ok(w < e && s < n);
-  assert.ok(meta.counts.prisms > 9000 && meta.counts.trees > 5000 && meta.counts.lights > 3000);
+  assert.ok(meta.counts.prisms > 25000 && meta.counts.trees > 50000 && meta.counts.lights > 10000 && meta.counts.cars > 10000);
+  let houses = 0;
+  for (let i = 0; i < city.prisms.length; i += 4) if ((city.prisms[i] >> 8) & 0x7f) houses++;
+  assert.ok(houses > 7000, `${houses} pitched roofs`);
+  for (let i = 0; i < 49; i++)
+    for (const kind of ["photo", "far"]) assert.ok(existsSync(new URL(`../../dashboard/live/${folder}${kind}-${Math.floor(i / 7)}${i % 7}.webp`, import.meta.url)));
   const points = corners(cityMesh(city, (x, y) => site.ground(y, x) ?? 0));
   const highest = points.reduce((a, b) => (b.at[2] > a.at[2] ? b : a));
   // One America Plaza is 152 m tall and is the tallest building in San Diego.
@@ -76,9 +108,14 @@ test("the sun rises in the east, stands in the south at noon and fills the shado
   assert.ok(sunAt(5)[2] < 0 && sunAt(20)[2] < 0);
   for (const hour of [7, 12, 16]) {
     const m = sunMatrix(sunAt(hour), -5, 260);
-    for (const x of [-2500, 2500]) for (const y of [-2500, 2500]) for (const z of [-5, 260])
-      for (const row of [0, 1, 2])
-        assert.ok(Math.abs(m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]) <= 1.0001);
+    const inside = (m: Float32Array, x: number, y: number, z: number, rows: number[]) =>
+      rows.every((row) => Math.abs(m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]) <= 1.0001);
+    for (const x of [-SIZE / 2, SIZE / 2]) for (const y of [-SIZE / 2, SIZE / 2]) for (const z of [-5, 260])
+      assert.ok(inside(m, x, y, z, [0, 1, 2]));
+    // The close map covers its own square, but keeps the depth of the whole city for tall neighbours.
+    const near = sunMatrix(sunAt(hour), -5, 260, [900, -1200], 300);
+    for (const x of [600, 1200]) for (const y of [-1500, -900]) for (const z of [-5, 260]) assert.ok(inside(near, x, y, z, [0, 1, 2]));
+    assert.ok(inside(near, SIZE / 2, SIZE / 2, 260, [2]) && !inside(near, SIZE / 2, SIZE / 2, 260, [0, 1]));
   }
 });
 

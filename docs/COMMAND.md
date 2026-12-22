@@ -53,7 +53,7 @@ The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAss
 
 ## Explore San Diego in 3D
 
-Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of a 5 × 5 km square of San Diego: downtown, the bay, the whole Coronado Bridge and the southern part of Balboa Park. The terrain and photos are USGS survey data. Building heights were measured by aerial lidar.
+Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of an 8 × 8 km square of San Diego: downtown, the bay and the Coronado Bridge, from the airport and Balboa Park to Hotel del Coronado. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar. Sharper photos load around the place you are looking at.
 
 | Action | Mouse or touch | Keys |
 | --- | --- | --- |

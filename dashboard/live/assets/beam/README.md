@@ -1,27 +1,30 @@
 # KestrelBeam city data
 
-KestrelBeam shows a 5,000 × 5,000 m square of San Diego centred on 32.7089° N, 117.1620° W. It holds downtown, the bay, the whole Coronado Bridge and the southern part of Balboa Park. Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 88.
+KestrelBeam shows an 8,000 × 8,000 m square of San Diego centred on 32.7089° N, 117.1620° W. It holds downtown, the bay and the whole Coronado Bridge, from the airport and Balboa Park in the north to Hotel del Coronado in the south. Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 88.
 
 | File | Holds | Source |
 | --- | --- | --- |
-| `photo-RC.webp` | 16 aerial photos, row R and column C from the north-west, 0.61 m per pixel | [USGS NAIP Plus](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer) |
-| `height.i16` | 513 × 513 ground heights in decimetres, about 10 m apart | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
-| `city.bin` | Buildings, bridge decks, trees and street lights, packed in 16-bit words | Lidar, Overture Maps and OpenStreetMap |
-| `water.png` | The bay and ponds | Overture Maps and OpenStreetMap |
+| `photo-RC.webp` | 49 aerial photos, row R and column C from the north-west, 0.56 m per pixel. The page fetches the few around the view | [USGS NAIP Plus](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer) |
+| `far-RC.webp` | The same photos at half size, for the whole square | |
+| `height.i16` | 801 × 801 ground heights in decimetres, 10 m apart | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
+| `city.bin` | Buildings, boats, bridge decks, trees, street lights and cars, packed in 16-bit words | Lidar, photos, Overture Maps and OpenStreetMap |
+| `water.png` | The bay, the ocean and ponds | Overture Maps and OpenStreetMap |
 | `site.json` | Bounds in EPSG:3857 and the number of records in `city.bin` | |
 
 ## How the city is made
 
-- **Buildings.** Footprints come from [Overture Maps](https://docs.overturemaps.org/guides/buildings/), release 2026-12-16. Heights come from the 2014 USGS lidar survey `CA_SanDiegoQL2_2014`, read from the [public point cloud](https://registry.opendata.aws/usgs-lidar/). Where the lidar shows a tower on a podium, the footprint is split into both.
-- **Bridges.** Road and rail lines marked as bridges take their deck height from the lidar. Piers are drawn every 40 m and are not surveyed.
-- **Trees.** Each tree is a peak in the lidar canopy that is still green in the near-infrared photo.
-- **Street lights.** Lights are spaced 34 m apart along mapped roads. Their positions are illustrative.
+- **Buildings.** Footprints come from [Overture Maps](https://docs.overturemaps.org/guides/buildings/), release 2026-12-16. Heights come from the 2014 USGS lidar survey `CA_SanDiegoQL2_2014`, read from the [public point cloud](https://registry.opendata.aws/usgs-lidar/). Where the lidar shows a tower on a podium or plant rooms on a roof, the footprint is split into both.
+- **Pitched roofs.** Where the lidar returns over a small house rise to a ridge, it gets a hipped roof of that height over its bounding rectangle.
+- **Boats and docks.** Pale, compact shapes that the photo shows on the bay are raised out of the water. Boats packed side by side stay flat.
+- **Bridges.** Road and rail lines marked as bridges take their deck height from the lidar. Their asphalt, lane markings and piers are drawn and are not surveyed.
+- **Trees.** Each tree is a peak in the lidar canopy that is still green in the near-infrared photo. Where there is no lidar, trees are placed on rough green spots in the photo and their heights are guesses.
+- **Street lights and cars.** They follow the mapped roads. Their positions are illustrative.
 - **Land outside the square.** This is the Mission Bay [survey field map](../atlas/README.md), at about 10 m per pixel, without buildings.
 
 ## Limits
 
-- The public lidar leaves out several tiles on the waterfront, about 19% of the land. There, and for buildings newer than 2014, heights come from the map data, or default to 6 m where the map has none. Those tiles have no trees.
-- Windows, wall colours and lit rooms are generated. Only the roofs and the ground show real photos, and tall towers lean in the photo, so their roofs are plain.
+- The public lidar leaves out whole tiles on the waterfront and around the naval bases, about 36% of the land. There, and for buildings newer than 2014, heights come from the map data, or default to 6 m where the map has none.
+- The photos have 0.6 m of real detail. Closer in, windows, doors, wall colours, roof courses and the grain of the ground are generated. Tall towers lean in the photos, so their roofs are plain.
 - This is a visual model. The flight simulator does not use it for collision, radio or camera calculations.
 
 ## Licences
