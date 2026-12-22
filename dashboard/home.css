@@ -55,8 +55,10 @@ a:hover .arrow{transform:translate(2px,-2px)}
 #intro{isolation:isolate;position:relative;display:grid;min-height:max(610px,100svh);align-items:end}
 .film,.film::after{position:absolute;inset:0;z-index:-1;overflow:hidden}
 .film{background:#040607}
-.film::after{content:"";z-index:0;background:linear-gradient(180deg,#000c 0%,#0007 18%,transparent 36%,#0002 50%,#000c 84%,#000 100%),radial-gradient(ellipse at 85% 90%,#0009,transparent 36%)}
-#flyover{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 39%}
+.film::after{content:"";z-index:2;background:linear-gradient(180deg,#000c 0%,#0007 18%,transparent 36%,#0002 50%,#000c 84%,#000 100%),radial-gradient(ellipse at 85% 90%,#0009,transparent 36%)}
+.film video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 39%}
+/* The next clip waits underneath, drawn already, so that it is there the moment it is wanted. */
+.film video.showing{z-index:1}
 .intro-inner,.feature{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px}
 .intro-inner{padding-block:280px 80px;align-items:end}
 h1,h2,h3{font-weight:400;line-height:1;letter-spacing:-.04em}
@@ -207,7 +209,7 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   #menu{margin-right:-10px;margin-left:10px}
   #intro{min-height:max(575px,100svh)}
   .film{height:min(74%,86vw);top:11%}
-  #flyover{object-position:50% 50%}
+  .film video{object-position:50% 50%}
   .film::after{background:linear-gradient(#000,transparent 30%,#0002 55%,#000 100%)}
   .intro-inner{display:flex;flex-direction:column;align-items:flex-start;gap:clamp(22px,5.3svh,64px);padding-block:246px 44px}
   h1{font-size:clamp(48px,12.3vw,64px)}
