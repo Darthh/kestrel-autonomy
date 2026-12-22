@@ -73,6 +73,39 @@ A 640 × 480 picture takes about 50 ms on a 24-thread desktop, and up to 250 ms 
 - Windows, wall colors and tree shapes are generated. Tall buildings' roofs are plain.
 - The camera is a perfect pinhole, with no lens distortion, blur or sensor noise. The stereo camera's `blur` and contrast still apply.
 
+## Learning on the graphics card
+
+`kestrel_tools.mass_flight` flies many drones at once with [NVIDIA Warp](https://github.com/NVIDIA/warp), so that learning what would take one simulated drone years takes seconds.
+
+```sh
+pip install warp-lang torch                                      # or kestrel-autonomy[gpu]; see pytorch.org for a CUDA build
+python -m kestrel_tools.mass_flight bench
+python -m kestrel_tools.mass_flight train --out pilot.pt         # add --aircraft crazyflie_21_brushless, or your own profile
+python -m kestrel_tools.mass_flight check pilot.pt               # the same policy in the full simulator
+```
+
+It has Kestrel's rotor physics: motor lag, torques, gyroscopic coupling, rotor drag, steady wind and the ground, at 200 Hz with four substeps. Given the same motor commands for 2 s, it stays within 2 mm of the full simulator on three aircraft.
+
+| | RTX 5070 Ti, 1,048,576 drones | Processor, one core, 16,384 drones |
+| --- | --- | --- |
+| Physics steps a second | 7.8 billion | 3.4 million |
+| Learning decisions a second (4 steps, view, reward, restart) | 690 million | 0.8 million |
+
+`train` teaches a small network to fly to a place using the four motors directly, with no controller underneath. Every drone's mass, inertia, thrust, motor lag and drag differ by up to 10 %, and each has a wind of up to 3 m/s. After 52 million decisions, about 45 s on that card:
+
+| Aircraft | On new drones, after 8 s | In the full simulator, by the drone's own estimate | In truth |
+| --- | --- | --- | --- |
+| Kestrel's default quad | 0.07 m from the place, none crashed | 0.39 m, 0 of 60 legs crashed | 0.76 m |
+| Crazyflie 2.1 Brushless | 0.08 m, none crashed | 0.42 m, 0 of 60 legs crashed | 0.64 m |
+
+The full simulator adds what the policy never saw: gusts, noisy sensors, and a navigation filter's estimate in place of the truth. Distances are medians.
+
+For your own task, start from `MassFlight` (physics only) or `Goals` (with a task). Their arrays stay on the card, and `warp.to_torch` shares them without a copy.
+
+- There are no sensors, navigation, battery, gusts, buildings or other drones here. Always finish with `check` or a scenario.
+- The learner is a short proximal policy optimization. Its settings were tuned on the default quad only.
+- `Goals` flies quads. The physics flies hexes too.
+
 ## Vehicle profiles and independent evaluation
 
 ```sh

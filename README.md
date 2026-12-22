@@ -77,7 +77,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red and neutral sides, on routes over the terrain: drones track a red armoured column while its SAM escort fires on them with a kill probability, masked by hills. Told where the SAM is, they keep out of its reach as a moving no-fly zone and watch the column through gimballed cameras from outside it: no drone lost, against 1.2 of 3 knowing nothing. Performance figures are notional. See the [military simulation roadmap](docs/MILITARY_ROADMAP.md). |
 | Military simulation (DIS) | `kestrel_dis` puts a swarm and its platforms on a DIS network (IEEE 1278.1, version 7) so VBS4, VR-Forces or AFSIM see them as Entity State PDUs with their own types and sides in WGS-84 geocentric coordinates, and their aircraft and hostile ground vehicles come back in as the swarm's intruder and tracked vehicles, dead-reckoned between PDUs. |
-| Learning | A Gymnasium environment and batched `VectorEnv`, and a learned contingency pilot flown inside a battery safety floor. |
+| Learning | Billions of rotor-physics steps a second on a graphics card, a Gymnasium environment and batched `VectorEnv`, and a learned contingency pilot flown inside a battery safety floor. |
 
 The [technical reference](docs/REFERENCE.md#what-the-project-implements) has the full table, with the models, rates and numbers behind each row.
 
@@ -204,7 +204,7 @@ kestrel mavlink --autopilot                          # a simulated drone for QGr
 kestrel city san-diego --count 20 --out pictures     # labeled pictures of the real city
 ```
 
-Add `[train]` for Gymnasium environments and `[vision]` for camera navigation, as in `kestrel-autonomy[train]`. The city's photos and maps are fetched from this repository when first used, checked, and kept in `~/.cache/kestrel`. Camera-to-map scenarios need the source checkout below.
+Add `[train]` for Gymnasium environments, `[gpu]` for learning on a graphics card and `[vision]` for camera navigation, as in `kestrel-autonomy[train]`. The city's photos and maps are fetched from this repository when first used, checked, and kept in `~/.cache/kestrel`. Camera-to-map scenarios need the source checkout below.
 
 ### Requirements for working on the code
 
