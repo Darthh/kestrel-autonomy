@@ -232,6 +232,7 @@ const fixed = (x: number | undefined, d = 0) => (Number.isFinite(x) ? (x as numb
 type LimitsSeen = Partial<Limits> & { fence?: number };
 // Why the behavior tree turned for home, in terms of the scenario's own limits (layers.limits).
 const returns: Record<string, [title: string, why: (l: LimitsSeen) => string]> = {
+  time_budget: ["Returning at work limit", () => "The work window ended. The mission controller is bringing the aircraft home."],
   geofence: ["Returning: geofence risk", (l) => "The estimated position plus 3σ and the braking distance came too close to the " + fixed(l.fence) + " m geofence."],
   nav_degraded: ["Returning: navigation degraded", (l) => "Horizontal uncertainty passed the " + fixed(l.nav_sigma_max) + " m limit. The aircraft gives up its lanes while it still has a fair idea where home is."],
   link_lost: ["Returning: lost link", (l) => "No command heartbeat for more than " + fixed(l.link_timeout) + " s, so the aircraft flies its lost-link plan home."],

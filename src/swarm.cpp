@@ -122,13 +122,18 @@ std::pair<Vec2, Vec2> CbbaAgent::legOf(int lane, const Vec2& at) const {
   return entryExit(lanes_[static_cast<std::size_t>(lane)], at);
 }
 
+double CbbaAgent::reward(int j) const {
+  const Lane& lane = lanes_[static_cast<std::size_t>(j)];
+  return kReward * lane.weight * (lane.preferred == id_ ? 1.5 : 1.0);
+}
+
 double CbbaAgent::score(const Vec2& position, const std::vector<int>& path, double now) const {
   Vec2 at = position;
   double t = now, total = 0.0;
   for (const int j : path) {
     const auto [in, out] = legOf(j, at);
     t += ((in - at).norm() + (out - in).norm()) / speed_;
-    total += kReward * std::pow(kDiscount, t);
+    total += reward(j) * std::pow(kDiscount, t);
     at = out;
   }
   return total;
@@ -144,10 +149,14 @@ bool CbbaAgent::buildBundle(const Vec2& position, double now) {
     for (const int j : path_) {
       const auto [in, out] = legOf(j, at);
       t += ((in - at).norm() + (out - in).norm()) / speed_;
-      bid_[static_cast<std::size_t>(j)] = kReward * std::pow(kDiscount, t);
+      bid_[static_cast<std::size_t>(j)] = reward(j) * std::pow(kDiscount, t);
       at = out;
     }
   }
+  // Use only locally received completions to unlock the next pass.
+  const auto pending = std::find(done_.begin(), done_.end(), 0);
+  if (pending == done_.end()) return false;
+  const int pass = lanes_[static_cast<std::size_t>(pending - done_.begin())].pass;
   bool grew = false;
   while (bundle_.size() < max_bundle_) {
     const double base = score(position, path_, now);
@@ -155,7 +164,7 @@ bool CbbaAgent::buildBundle(const Vec2& position, double now) {
     std::size_t best_pos = 0;
     double best_gain = 0.0;
     for (std::size_t j = 0; j < lanes_.size(); ++j) {
-      if (done_[j] || winner_[j] == id_) continue;
+      if (done_[j] || winner_[j] == id_ || lanes_[j].pass != pass) continue;
       const bool locked_front = !path_.empty() && path_.front() == progress_lane_;
       for (std::size_t pos = locked_front ? 1 : 0; pos <= path_.size(); ++pos) {
         std::vector<int> trial = path_;

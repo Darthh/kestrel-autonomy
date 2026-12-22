@@ -6,6 +6,7 @@ import {
   sites,
   template,
   changeSkill,
+  elevations,
   config,
   validate,
   estimate,
@@ -40,6 +41,8 @@ import {
   choose,
   aircraftReference,
   form,
+  commanderForm,
+  objectiveSummary,
   preview,
   checklist,
   fleetRows,
@@ -52,10 +55,12 @@ import { studio, experiment, compare, validation, results } from "./studio.ts";
 import { reportView, workload, replayView, briefDebrief } from "./reports.ts";
 import { annunciation, statusBar } from "./hud.ts";
 import { hoverMenu, slidingUnderline, springPicker } from "./motion.ts";
+import { objectivePlan, objectives } from "./commander.ts";
 import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
 import type { Plan, ReplayCommand, Bookmark, ReplayData, Replay, Skill } from "./missions.ts";
 import type { AircraftPreset, AircraftDebut, HangarSort } from "./airframes.ts";
+import type { Goal } from "./commander.ts";
 import type { Experiment, Pair } from "./studio.ts";
 import type { CoverageStats, CommandKind, RecordedEvent, Baseline, ZoneKey } from "./recorder.ts";
 
@@ -552,7 +557,7 @@ function setDraft(plan: Plan, fit = true, redraw = true) {
     return;
   }
   const [s, w, n, e] = plan.area;
-  const lanes = Array.from({ length: Math.min(48, estimate(plan, model(plan)).lanes) }, (_, j) => [
+  const lanes = Array.from({ length: Math.min(48, estimate(plan, model(plan)).lanes / (plan.intent?.passes || 1)) }, (_, j) => [
     s,
     w + j * plan.spacing,
     n,
@@ -569,9 +574,23 @@ function setDraft(plan: Plan, fit = true, redraw = true) {
 // turns, so a jet's lanes span the field map and a quadcopter's a few fields. Mixed fleets,
 // ships and skills keep the exercise's own area and the generic physics.
 function ownSurvey(plan: Plan): Plan {
+  if (plan.intent) return { ...plan, preset: false };
   const base = template(plan.id, presets, model(plan));
   if (!base.preset || plan.fleet.length || plan.skill !== "survey") return { ...plan, preset: false };
   return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority };
+}
+function proposedPlan() {
+  const number = (id: string) => Number($<HTMLInputElement>(id).value);
+  const request = {
+    goal: $<HTMLSelectElement>("purpose").value as Goal,
+    coverage: $<HTMLInputElement>("minCoverage").disabled ? 90 : number("minCoverage"),
+    minutes: number("windowMinutes"),
+    reserve: number("minReserve"),
+  };
+  const relief = request.goal === "terrain" || draft!.grid ? Math.max(0, ...elevations(draft!, map.site).grid) : 0;
+  const proposal = objectivePlan(draft!, request, weather[draft!.weather][1], relief);
+  config(proposal, presets, models, map.site);
+  return proposal;
 }
 function edit(next: Plan, fit = false, redraw = true) {
   undo.push(draft!);
@@ -610,7 +629,10 @@ $("workspace").addEventListener("change", (e) => {
     return;
   }
   const p: Plan = { ...draft!, [id]: type === "number" ? Number(value) : type === "checkbox" ? checked : value };
-  if (id === "skill") return edit(changeSkill(p, value as Skill, presets), true);
+  if (id === "skill") {
+    delete p.intent;
+    return edit(changeSkill(p, value as Skill, presets), true);
+  }
   if (p.count === 1) {
     p.loss = 0;
     p.fleet = [];
@@ -697,7 +719,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
     map.setMission(layers);
     tool();
     instructor(false);
-    $("title").textContent = missions[plan.id].title;
+    $("title").textContent = plan.intent ? objectives[plan.intent.goal] : missions[plan.id].title;
     $("where").textContent =
       sites[plan.site] +
       "  ·  " +
@@ -995,6 +1017,34 @@ const actions: Record<string, (initial?: string) => unknown> = {
     prefs.view = "survey";
     save("settings", prefs);
     changeTab("operate");
+  },
+  commander: () => {
+    if (map.site.path !== "assets/atlas/" + draft!.site + "/") throw Error("Wait for the field map to load.");
+    show("Mission Commander", commanderForm(draft!));
+    const update = () => {
+      $<HTMLInputElement>("minCoverage").disabled = $<HTMLSelectElement>("purpose").value === "inspect";
+      try {
+        const p = proposedPlan();
+        $("proposal").innerHTML = objectiveSummary(p) + preview(p, model(p), map.site);
+      } catch (err) {
+        $("proposal").textContent = (err as Error).message;
+      }
+    };
+    $("objectives").oninput = update;
+    $("objectives").onsubmit = (e) => e.preventDefault();
+    update();
+  },
+  applyObjective: () => {
+    if (!$<HTMLFormElement>("objectives").reportValidity()) return;
+    const p = proposedPlan();
+    modal.close();
+    edit(p, true);
+    $("rail").scrollTop = 0;
+  },
+  clearObjective: () => {
+    const p = { ...draft! };
+    delete p.intent;
+    edit(p);
   },
   area: () => tool("area"),
   priority: () => tool("priority"),

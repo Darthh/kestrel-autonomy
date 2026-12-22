@@ -22,6 +22,7 @@ sw.addEventListener("message", (e) => {
     "hud.js",
     "motion.js",
     "missions.js",
+    "commander.js",
     "recorder.js",
     "geography.js",
     "pilot.html",

@@ -136,9 +136,17 @@ std::vector<Lane> surveyLanes(const Scenario& s) {
   const int rows = static_cast<int>(std::floor(std::abs(e1 - e0) / s.survey_spacing + 1e-9)) + 1;
   const double step = e1 >= e0 ? s.survey_spacing : -s.survey_spacing;
   std::vector<Lane> lanes;
-  for (int r = 0; r < rows; ++r) {
-    const double e = e0 + r * step;
-    lanes.push_back({Vec3(n0, e, -s.altitude), Vec3(n1, e, -s.altitude)});
+  // A narrow priority box between rows promotes the nearest row on each side
+  // within half a lane spacing. All rows remain eligible for reassignment.
+  const auto& p = s.survey_priority;
+  for (int pass = 0; pass < s.survey_passes; ++pass) {
+    for (int r = 0; r < rows; ++r) {
+      const double e = e0 + r * step;
+      const bool focus = !p.empty() && (e >= p[1] - s.survey_spacing / 2 || r == rows - 1) &&
+                         e <= p[3] + s.survey_spacing / 2;
+      const int preferred = s.survey_passes > 1 ? (r + pass) % s.agents : -1;
+      lanes.push_back({Vec3(n0, e, -s.altitude), Vec3(n1, e, -s.altitude), focus ? 4.0 : 1.0, pass, preferred});
+    }
   }
   return lanes;
 }
@@ -172,6 +180,7 @@ static std::vector<std::pair<int, double>> indexedTimes(const Config& c, const s
 Scenario Scenario::fromConfig(const Config& c) {
   std::set<std::string> known = {
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
+      "survey_priority", "survey_passes", "survey_until",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
       "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
@@ -209,6 +218,18 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(v.size() == 4, "survey needs four numbers: north0 east0 north1 east1");
     s.survey = {v[0], v[1], v[2], v[3]};
   }
+  if (c.has("survey_priority")) {
+    s.survey_priority = c.numbers("survey_priority");
+    const auto& p = s.survey_priority;
+    const auto& a = s.survey;
+    require(p.size() == 4 && a[0] <= p[0] && p[0] < p[2] && p[2] <= a[2] &&
+                a[1] <= p[1] && p[1] < p[3] && p[3] <= a[3],
+            "survey_priority needs a rectangle within the survey");
+  }
+  s.survey_passes = integer(c, "survey_passes", 1, 1, 4);
+  s.survey_until = c.number("survey_until", 0.0);
+  require(s.survey_until == 0.0 || (s.survey_until >= 10.0 && s.survey_until < s.duration),
+          "survey_until needs time for recovery before duration");
   s.survey_spacing = c.number("survey_spacing", s.survey_spacing);
   s.fence_radius = c.number("fence_radius", s.fence_radius);
   s.battery_start = c.number("battery_start", s.battery_start);
@@ -667,6 +688,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
   require(s.cruise_speed > 0.0 && s.cruise_speed <= 70.0, "cruise_speed must be in (0, 70] m/s");
   require(s.survey_spacing > 0.0, "survey_spacing must be positive");
+  require(s.survey_passes == 1 || (s.skill.empty() && s.mission_type == "survey" && s.agents > 1 &&
+              (1 + std::abs(s.survey[1] - s.survey[3]) / s.survey_spacing) * s.survey_passes <= 256),
+          "repeated passes need a lane survey team and at most 256 lanes");
   for (const double v : s.survey) require(std::abs(v) <= kMaxDistance, "survey corners must be within 100 km of home");
   require(std::abs(s.survey[0] - s.survey[2]) <= 1000.0 * s.survey_spacing && std::abs(s.survey[1] - s.survey[3]) <= 1000.0 * s.survey_spacing,
           "survey_spacing is too small for the survey: at most 1000 rows");
