@@ -253,7 +253,7 @@ export class BeamScene {
 
   /** Swap in the full-size photos around the view, a few at a time. */
   stream(path: string, view: View, arrived: () => void) {
-    if (!this.sharp.length || view.distance > 3200) return;
+    if (!this.sharp.length || view.distance > 1500) return; // further out, a screen pixel is coarser than the half-size photos
     const { eye } = this.camera(view);
     const reach = SIZE / TILES;
     // Look between the target and the ground below the camera, which fills the bottom of the frame.
