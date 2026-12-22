@@ -87,7 +87,7 @@ def test_it_waits_for_the_pilot_flies_the_plan_and_lands(craft):
     craft.px4.mode = OFFBOARD
     assert craft.fly(240) is False
     assert craft.done and not craft.px4.armed and "the plan is complete" in craft.said[-1]
-    assert math.hypot(*craft.px4.p[:2]) < 5
+    assert math.hypot(*craft.px4.p[:2]) < 1.5  # it stopped over the pad before ordering the landing
     # It asked for telemetry and a landing. It never armed, took off or changed mode.
     assert set(craft.px4.commands) == {mav.MAV_CMD_SET_MESSAGE_INTERVAL, mav.MAV_CMD_NAV_LAND}
 
@@ -140,6 +140,14 @@ def test_a_low_battery_brings_it_home(craft):
     craft.px4.battery = 9
     assert craft.fly(120) is False
     assert "not finished" in craft.said[-1] and math.hypot(*craft.px4.p[:2]) < 5
+
+
+@pytest.mark.parametrize("address, safe", [
+    ("/dev/ttyUSB0", True), ("COM7", True), ("udpin:127.0.0.1:14540", True), ("tcp:localhost:5760", True), ("127.8.1.2:14550", True),
+    ("udpin:0.0.0.0:14540", False), ("udpout:10.127.0.1:14550", False), ("tcp:localhost.example.com:5760", False), ("192.168.1.127:14550", False),
+    ("mcast:", False), ("udp:127.0.0.1.example.com:14550", False)])
+def test_only_this_computer_counts_as_a_private_link(address, safe):
+    assert companion.local(address) is safe
 
 
 def test_plans_a_real_aircraft_should_not_fly_are_refused():

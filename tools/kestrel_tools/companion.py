@@ -15,9 +15,9 @@ velocities. The person with the transmitter stays in charge:
   lost offboard control takes over. Set and test that failsafe first (PX4: COM_OF_LOSS_T, COM_OBL_RC_ACT).
 - At the end, or on any return, it brings the aircraft over the launch point and orders a landing.
 
-Anything that can reach a network link can command the aircraft and feed this program false positions. Use a
-cable, a serial port or a loopback address, or `--signing-key` (the same 32-byte key as the autopilot's, in
-hex), with which unsigned messages are ignored.
+Anything that can reach a network link can command the aircraft and feed this program false positions. So a
+network address other than this computer's own needs `--signing-key` (the same 32-byte key as the autopilot's,
+in hex; unsigned messages are then ignored) or an explicit `--allow-unsigned`.
 
 `--check` only connects, runs the checks and prints the plan. `--takeoff` arms and takes off by itself; it
 is for simulators and is refused unless the aircraft says it is one or `--simulator` is given.
@@ -28,9 +28,9 @@ with propellers off, then over open ground with a second person watching.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import math
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -45,6 +45,7 @@ PX4, ARDUPILOT = mavlink.MAV_AUTOPILOT_PX4, mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA
 RATE = 20.0        # setpoints a second
 STALE = 0.5        # s without a position before going quiet
 SLOW = 5.0         # s the once-a-second readings (accuracy, battery) stay good
+SETTLE = 12.0      # s at most to come to a stop over the launch point before landing
 WORST_SIGMA = 5.0  # m of position error at which a mission is not started
 VELOCITY_ONLY = 0b0000110111000111  # ignore position, acceleration, yaw and yaw rate
 
@@ -65,6 +66,7 @@ class Companion:
         self.readings = {}                    # name: (value, when)
         self.gps = 0
         self.surveyed = False
+        self.over_pad_t = None                # when it began to settle over the launch point
         self.flying = self.had_control = self.landing = self.done = False
         self.last = {}
         self.started = None
@@ -232,6 +234,14 @@ class Companion:
             if what != "behavior":
                 self.say(f"  {t:6.1f} s  {what} {detail}")
         if out["mode"] == "land" or out["finished"]:
+            if self.over_pad_t is None:
+                self.over_pad_t = now
+            still = math.hypot(*p[:2]) < 1.0 and math.hypot(*self.velocity) < 0.4
+            if not still and now - self.over_pad_t < SETTLE:
+                # A landing ordered on the move drifts, so stop over the launch point first.
+                away = max(1.0, 0.6 * math.hypot(*p[:2]) / 2.0)
+                self.send((-0.6 * p[0] / away, -0.6 * p[1] / away, 0.0))
+                return True
             self.say("Over the landing point: the autopilot lands from here.")
             self.command(mavlink.MAV_CMD_NAV_LAND, 0, 0, 0, math.nan, math.nan, math.nan, 0)
             self.landing, self.flying = True, False
@@ -288,6 +298,17 @@ def takeoff(craft, height, seconds=90.0):
     raise NotReady("the takeoff did not finish")
 
 
+def local(address):
+    """Whether an address is a serial port or this computer itself, so that no one else can reach it."""
+    if ":" not in address:
+        return True  # a device: pymavlink's network addresses all have a port
+    host = address.split(":")[-2]
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.lower() == "localhost"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--connect", required=True, help="a pymavlink address: udpin:0.0.0.0:14540, tcp:host:port or a serial port")
@@ -297,7 +318,10 @@ def main():
     p.add_argument("--takeoff", action="store_true", help="arm and take off by itself (simulators only)")
     p.add_argument("--simulator", action="store_true", help="this is a simulated aircraft")
     p.add_argument("--signing-key", type=Path, help="a file with the link's 32-byte key in hex; unsigned messages are then ignored")
+    p.add_argument("--allow-unsigned", action="store_true", help="accept a network link that anyone on the network can use")
     a = p.parse_args()
+    if not (local(a.connect) or a.signing_key or a.allow_unsigned):
+        p.error("anyone who reaches this network link could command the aircraft: use --signing-key, or --allow-unsigned if you accept that")
     if a.takeoff and not a.simulator:
         p.error("--takeoff arms the motors, so it needs --simulator. On a real aircraft, take off yourself")
     link = mavutil.mavlink_connection(a.connect, baud=a.baud, source_system=255 if a.simulator else 1,
@@ -307,8 +331,6 @@ def main():
         if len(key) != 32:
             p.error("--signing-key wants 32 bytes in hex")
         link.setup_signing(key, sign_outgoing=True)
-    elif re.match(r"(udp|tcp)", a.connect) and not re.search(r"127\.|localhost", a.connect):
-        print("WARNING: this network link is not signed. Anything that reaches it can command the aircraft.")
     try:
         craft = Companion(link, a.plan.read_text()).connect()
         print(craft.summary())
