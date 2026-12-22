@@ -46,9 +46,8 @@ export function checkIntent(p: Plan) {
 export function objectivePlan(draft: Plan, request: Request, visibility: number, relief = 0): Plan {
   const { goal, minutes, reserve, coverage } = request;
   const inspect = goal === "inspect";
-  const single = inspect || goal === "rescue";
   const repeated = goal === "maintain" || goal === "monitor";
-  const count = single ? 1 : Math.max(draft.count, repeated ? 2 : 1);
+  const count = inspect ? 1 : Math.max(draft.count, repeated ? 2 : 1);
   const area = (goal === "monitor" && draft.priority ? draft.priority : draft.area).slice() as Rect;
   const [south, west, north, east] = area;
   const width = east - west;
@@ -72,7 +71,7 @@ export function objectivePlan(draft: Plan, request: Request, visibility: number,
     // explicitly chosen mixed fleet when the objective supports its size.
     id: goal === "rescue" ? "mountain" : goal === "terrain" ? "forest" :
       inspect ? "offshore" : goal === "maintain" ? "infrastructure" : "sandbox",
-    fleet: !single && draft.fleet.length === count ? [...draft.fleet] : [],
+    fleet: !inspect && draft.fleet.length === count ? [...draft.fleet] : [],
     skill: inspect ? "orbit" : "survey", loss: count > 1 ? draft.loss : 0,
     sea: 0, grid: goal === "terrain" || draft.grid,
     priority: goal === "monitor" ? null : draft.priority,

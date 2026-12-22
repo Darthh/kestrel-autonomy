@@ -51,6 +51,8 @@ sw.addEventListener("message", (e) => {
     "survey-map.js",
     "tactical.js",
     "reports.js",
+    "rescue-world.js",
+    "rescue-view.js",
     "layouts.js",
     "views.js",
     "studio.js",

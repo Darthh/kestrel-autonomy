@@ -286,7 +286,8 @@ struct SwarmWorld::Impl {
     for (int i = 0; i < n; ++i) {
       const Scenario si = agentScenario(s, i);
       homes.push_back(si.home);
-      agents.push_back(std::make_unique<AgentSim>(si, seed * 1000 + static_cast<std::uint64_t>(i)));
+      agents.push_back(std::make_unique<AgentSim>(si, seed * 1000 + static_cast<std::uint64_t>(i),
+                                                  nullptr, nullptr, seed * 1000));
       cbba.emplace_back(i, lanes, laneSpeed(si));  // in a mixed fleet, lanes go to whoever finishes them sooner
       multirotor.push_back(si.airframe == "multirotor");
       speed.push_back(laneSpeed(si));

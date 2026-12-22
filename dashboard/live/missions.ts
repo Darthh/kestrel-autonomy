@@ -167,9 +167,9 @@ export const missions: Record<string, Mission> = {
   mountain: mission(
     "Mountain rescue",
     "emerald",
-    "Review simulated rescue observations in variable visibility.",
+    "Compare optical and thermal detections from the team. Select a rescue track on the map to inspect its sources.",
     [100, -150, 400, 150],
-    { rescue: 10, spacing: 60, weather: "haze", count: 1 }
+    { rescue: 10, spacing: 40, weather: "haze", count: 3 }
   ),
   offshore: mission(
     "Offshore inspection",
@@ -347,8 +347,8 @@ export function validate(p: Plan, model?: Pick<AircraftPreset, "cruise_ms"> | nu
     throw Error("Check the individual aircraft selections.");
   if (p.preset && (p.skill !== "survey" || m.ship))
     throw Error("Only land surveys can use an aircraft preset.");
-  if ((p.skill !== "survey" || m.ship || m.rescue) && p.count !== 1)
-    throw Error("Use a single aircraft for a skill, rescue or ship exercise.");
+  if ((p.skill !== "survey" || m.ship) && p.count !== 1)
+    throw Error("Use a single aircraft for a skill or ship exercise.");
   if ((m.ship && p.grid) || (p.loss && p.count < 2))
     throw Error("Review fleet size, loss exercise and surface selection.");
   if ((p.area[3] - p.area[1]) / p.spacing >= 48) throw Error("Increase lane spacing to stay within 48 lanes.");

@@ -90,7 +90,7 @@ export function objectiveSummary(p: Plan) {
     monitor: "Sweep the selected region repeatedly. A priority box narrows the search. Score cells seen in the last 90 seconds.",
     maintain: "Rotate preferred aircraft between sweeps. Score cells with repeat visits or observations from multiple aircraft.",
     inspect: "One aircraft orbits the priority box centre or area centre. Orbit completion replaces the area coverage goal.",
-    rescue: "One aircraft searches for ten simulated people. Review candidate sightings in Review imagery.",
+    rescue: "The team searches for ten simulated people and shares its optical and thermal sightings. Select a rescue track to inspect it.",
     terrain: "Survey overlapping strips above sampled terrain. Export the observed surface in Debrief.",
   };
   return '<h3>' + objectives[v.goal] + '</h3><p>' + descriptions[v.goal] + '</p>' +
@@ -107,7 +107,7 @@ export function objectiveSummary(p: Plan) {
 
 export function form(p: Plan, models: AircraftPreset[]) {
   const m = missions[p.id];
-  const locked = m.ship || m.rescue || p.skill !== "survey";
+  const locked = m.ship || p.skill !== "survey";
   const profiles = Object.fromEntries(models.map((o) => [o.id, [o.maker, o.name].filter(Boolean).join(" ")]));
   const optional = !p.intent && models.find((o) => o.id === p.profile)?.lines.length && !locked && !p.fleet.length;
   const inp = (key: NumberField, title: string, lo: number, hi: number) => numeric(key, title, p[key], lo, hi);

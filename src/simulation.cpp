@@ -219,7 +219,7 @@ SafetyLimits limitsFrom(const Scenario& s) {
 
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
-  State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
+  State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
@@ -296,9 +296,15 @@ struct AgentSim::State {
       cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
       cam.detect_prob = s.detect_prob;
       cam.false_alarms = s.false_alarm_rate;
-      sar_start = placeTargets(s.sar_targets, s.survey, seed * 31 + 7);
+      sar_start = placeTargets(s.sar_targets, s.survey, scene_seed * 31 + 7);
       camera = std::make_unique<SarCamera>(cam, sar_start, seed + 99);
       tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
+      // Illustrative thermal detector: coarser bearings, narrower field, independent
+      // detector noise. Both views share the same pose error and simulated people.
+      cam.half_angle *= 0.8;
+      cam.bearing_sigma *= 2.0;
+      thermal = std::make_unique<SarCamera>(cam, sar_start, seed + 271828);
+      thermal_tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
     }
     if (csv != nullptr) writeHeader(*csv);
   }
@@ -343,8 +349,8 @@ struct AgentSim::State {
     logged_sensor = events.size();
     writeLogRecord(*klog, r);
   }
-  DeepPtr<SarCamera> camera;
-  TargetTracker tracker;
+  DeepPtr<SarCamera> camera, thermal;
+  TargetTracker tracker, thermal_tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
   long camera_every = 1;
   GroundTexture ground;
@@ -891,10 +897,12 @@ bool AgentSim::State::step() {
       if (drift.squaredNorm() > 0.0) {
         std::vector<Vec2> now = sar_start;
         for (Vec2& p : now) p += drift * tn;
+        thermal->setTargets(now);
         camera->setTargets(std::move(now));
       }
       const int before = tracker.confirmed();
       tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
+      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
       if (tracker.confirmed() > before) {
         events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
       }
@@ -1064,8 +1072,9 @@ bool AgentSim::State::step() {
   return true;
 }
 
-AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::ostream* log)
-    : st_(std::make_unique<State>(scenario, seed, telemetry)) {
+AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::ostream* log,
+                   std::optional<std::uint64_t> scene_seed)
+    : st_(std::make_unique<State>(scenario, seed, telemetry, scene_seed.value_or(seed))) {
   st_->klog = log;
   if (log != nullptr) writeLogHeader(*log, logColumns());
 }
@@ -1153,6 +1162,9 @@ RunResult AgentSim::result() const {
     for (Vec2& p : result.sar_targets) p += Vec2(st_->s.target_drift[0], st_->s.target_drift[1]) * result.end_time;
     for (const Track& tr : st_->tracker.tracksAt(result.end_time)) {
       if (tr.confirmed_at >= 0.0) result.sar_tracks.push_back(tr);
+    }
+    for (const Track& tr : st_->thermal_tracker.tracksAt(result.end_time)) {
+      if (tr.confirmed_at >= 0.0) result.sar_thermal_tracks.push_back(tr);
     }
   }
   result.ship = st_->s.ship;

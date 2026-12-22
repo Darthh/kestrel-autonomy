@@ -36,6 +36,8 @@ export interface Layers extends Record<ZoneKey, ZoneRow[]> {
   airframes: string[];
   /** Survey lanes [north, east, north, east] from start to end; empty for a skill. */
   lanes: number[][];
+  /** Rescue exercises: the current that carries the people, north and east m/s. */
+  rescue_drift?: [n: number, e: number];
 }
 export interface Deck {
   n: number;
@@ -56,11 +58,19 @@ export interface Touchdown {
 }
 export interface Observation {
   id: number;
+  sensor: "optical" | "thermal";
   n: number;
   e: number;
   hits: number;
   time: number;
+  /** When it was last detected, and the time n, e and cov are for. */
+  last: number;
+  at: number;
+  /** Position covariance [nn, ne, ee], m². */
+  cov: Cov;
 }
+/** A symmetric 2 x 2 matrix as [nn, ne, ee]. */
+export type Cov = [nn: number, ne: number, ee: number];
 /** One aircraft in kl_state(). */
 export interface EngineAgent {
   id: number;

@@ -7,7 +7,7 @@ In Kestrel Command, open **Plan**, draw a survey rectangle and optionally a prio
 | Search area | Split the field into survey rows sized from weather, altitude and the coverage target. |
 | Monitor area | Narrow the field to the priority box if present. Repeat two to four sweeps and score cells observed within 90 seconds. |
 | Inspect structure | Fly one timed orbit around the centre of the priority box or survey. Inspect the selected location visually. |
-| Search and rescue | Search for ten simulated people using the rescue exercise and review sightings. |
+| Search and rescue | Search for ten simulated people with the whole team and inspect the [shared rescue tracks](RESCUE_WORLD.md). |
 | Maintain coverage | Repeat two to four sweeps. Change the preferred aircraft for each row between passes. Score repeat observations. |
 | Map terrain | Use the atlas elevation grid, allow for the sampled relief, increase overlap and export the surveyed surface in Debrief. |
 
