@@ -40,7 +40,7 @@ export function footprints(city: City): Footprint[] {
   const out: Footprint[] = [];
   const xy = (words: Uint16Array, i: number): [number, number] => [metres(words[i]), -metres(words[i + 1])];
   for (let i = 0, ring = 0, point = 0; i < city.prisms.length; i += 4) {
-    const loops = city.prisms[i] & 0xff,
+    const loops = city.prisms[i] & 0x7f,
       rise = (city.prisms[i] >> 8) & 0x7f;
     const corners = city.rings[ring];
     out.push({
@@ -141,8 +141,13 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number) {
     triangle = 0;
   for (let i = 0; i < city.prisms.length; i += 4) {
     const [head, faces] = city.prisms.subarray(i, i + 2);
-    const loops = head & 0xff,
+    const loops = head & 0x7f,
       rise = (head >> 8) & 0x7f; // a hipped roof, in decimetres; the top bit marks walls without windows
+    if (head & 0x80) {
+      // Stands in for a landmark in the simulator. The landmark's own model is what one sees.
+      point += city.rings[ring++];
+      continue;
+    }
     const base = signed(city.prisms[i + 2]),
       top = signed(city.prisms[i + 3]);
     const first = point;

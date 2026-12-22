@@ -41,7 +41,7 @@ The built-in yard places physical materials and roof ribs on `scene_boxes` above
 
 ### Pictures of the real city
 
-`kestrel_tools.city` photographs the surveyed San Diego and Mission Bay from any pose. Each picture has color, depth, a class (ground, water, building, boat, bridge, tree, car, person or drone) and an object number for every pixel. It is drawn by a C++ software renderer in `kestrel_py`, so it needs no graphics card or browser and gives the same pictures for the same seed.
+`kestrel_tools.city` photographs the surveyed cities (`san-diego`, `mission-bay`, `la-jolla`, `miramar` and `oceanside`) from any pose. Each picture has color, depth, a class (ground, water, building, boat, bridge, tree, car, person or drone) and an object number for every pixel. It is drawn by a C++ software renderer in `kestrel_py`, so it needs no graphics card or browser and gives the same pictures for the same seed.
 
 ```sh
 python -m kestrel_tools.city san-diego --count 200 --out runs/city              # random views, with people and cars

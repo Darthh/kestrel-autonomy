@@ -4,9 +4,11 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 const cacheName = "kestrel-command-1-" + sw.registration.scope;
 sw.addEventListener("activate", (e) => e.waitUntil(sw.clients.claim()));
 sw.addEventListener("message", (e) => {
-  const site = e.data,
-    port = e.ports[0];
-  if (!port || typeof site !== "string" || !/^[a-z-]+$/.test(site)) return;
+  // The folders of the site's wider map and, where it has one, its KestrelBeam city.
+  const { atlas, city } = (e.data ?? {}) as { atlas?: unknown; city?: unknown },
+    port = e.ports[0],
+    folder = (v: unknown): v is string => typeof v === "string" && /^[a-z-]+$/.test(v);
+  if (!port || !folder(atlas) || (city !== undefined && !folder(city))) return;
   const files = [
     "./",
     "index.html",
@@ -42,6 +44,7 @@ sw.addEventListener("message", (e) => {
     "beam-scene.js",
     "beam-shaders.js",
     "streets.js",
+    "landmarks.js",
     "profile.js",
     "airframes.js",
     ...[
@@ -93,15 +96,14 @@ sw.addEventListener("message", (e) => {
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),
-    // Downtown shares Mission Bay's field map.
     ...["site.json", "aerial.webp", "height.i16", "relief.webp", "water.png"].map(
-      (x) => "assets/atlas/" + (site === "san-diego" ? "mission-bay" : site) + "/" + x
+      (x) => "assets/atlas/" + atlas + "/" + x
     ),
-    ...(site === "mission-bay" || site === "san-diego"
+    ...(city
       ? [
-          "site.json", "height.i16", "city.bin", "streets.bin", "water.png",
+          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin",
           ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
-        ].map((x) => "assets/beam/" + site + "/" + x)
+        ].map((x) => "assets/beam/" + city + "/" + x)
       : []),
   ];
   e.waitUntil(

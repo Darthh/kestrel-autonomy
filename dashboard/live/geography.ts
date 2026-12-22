@@ -43,7 +43,13 @@ export interface Ground {
 const shared: Record<string, { from: string; base: [number, number] }> = {
   // Tuna Harbor Park, on the bay beside the USS Midway.
   "san-diego": { from: "mission-bay", base: [32.7126, -117.1745] },
+  // The sand beside Crystal Pier.
+  "pacific-beach": { from: "mission-bay", base: [32.7956, -117.2571] },
+  // Kellogg Park, on La Jolla Shores beach.
+  "la-jolla": { from: "torrey-pines", base: [32.8579, -117.2575] },
 };
+/** The atlas folder with the imagery and terrain round a site or a KestrelBeam city. */
+export const atlasOf = (key: string) => shared[key]?.from ?? key;
 
 export class FieldSite {
   /** Its name in missions.ts's sites. */
@@ -58,12 +64,12 @@ export class FieldSite {
   declare gridReach: number;
   declare baseHeight: number;
   static async load(key: string) {
-    const site = await FieldSite.read(`assets/atlas/${shared[key]?.from ?? key}/`, shared[key]?.base);
+    const site = await FieldSite.read(`assets/atlas/${atlasOf(key)}/`, shared[key]?.base);
     site.key = key;
     if (Object.hasOwn(cities, key)) {
-      const path = `assets/beam/${key}/`;
+      const path = `assets/beam/${cities[key]}/`;
       const [grid, words] = await Promise.all([FieldSite.read(path), read(path + "city.bin", "arrayBuffer")]);
-      site.city = new City(key, grid.meta as CityMeta, words, grid, site.meta.base);
+      site.city = new City(cities[key], grid.meta as CityMeta, words, grid, site.meta.base);
       site.baseHeight = site.ground(0, 0)!;
     }
     return site;

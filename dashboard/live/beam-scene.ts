@@ -1,9 +1,11 @@
 // KestrelBeam's WebGL 2 renderer: aerial photos on USGS terrain, lidar-height buildings, bridges,
-// trees and street lights, with the wider Mission Bay field map around the square.
-import { FieldSite } from "./geography.ts";
+// trees and street lights, with the wider field map around the square.
+import { FieldSite, atlasOf } from "./geography.ts";
 import { SIZE, STRIDE, cityMesh, cross, sunAt, sunMatrix, unpack } from "./beam-model.ts";
 import type { City, CityMeta, Vec3 } from "./beam-model.ts";
 import * as shader from "./beam-shaders.ts";
+import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
+import type { Landmark, LandmarkMesh } from "./landmarks.ts";
 import { place, readStreets } from "./streets.ts";
 import type { Loop } from "./streets.ts";
 
@@ -158,7 +160,10 @@ export class BeamScene {
   declare movers: Movers[];
   /** Seconds, which alone set where the traffic and the people are; null keeps the streets empty. */
   clock: number | null = 0;
-  declare programs: Record<"sky" | "land" | "city" | "trees" | "cars" | "lamps", Program>;
+  declare programs: Record<"sky" | "land" | "city" | "marks" | "trees" | "cars" | "lamps", Program>;
+  /** The landmarks with a model of their own, and their mesh. */
+  marks: Landmark[] = [];
+  declare markShapes: WebGLVertexArrayObject;
   declare sunView: Float32Array;
   declare sunClose: Float32Array;
   /** Where and how wide the sharp shadow map was last drawn. */
@@ -179,15 +184,17 @@ export class BeamScene {
   /** Load everything but the photo tiles, which arrive afterwards through loadPhotos. */
   async load(city: string) {
     const gl = this.gl,
-      path = `assets/beam/${city}/`;
-    const [site, wide, words, streets, water, wideWater, aerial] = await Promise.all([
+      path = `assets/beam/${city}/`,
+      region = `assets/atlas/${atlasOf(city)}/`; // the land round the city
+    const [site, wide, words, streets, water, models, wideWater, aerial] = await Promise.all([
       FieldSite.read(path),
-      FieldSite.read("assets/atlas/mission-bay/"), // the land round every city so far
+      FieldSite.read(region),
       get(path + "city.bin").then((r) => r.arrayBuffer()),
       get(path + "streets.bin").then((r) => r.arrayBuffer()),
       picture(path + "water.png"),
-      picture("assets/atlas/mission-bay/water.png", 2048),
-      picture("assets/atlas/mission-bay/aerial.webp", 3072),
+      get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks),
+      picture(region + "water.png", 2048),
+      picture(region + "aerial.webp", 3072),
     ]);
     this.site = site;
     this.loops = readStreets(streets);
@@ -202,6 +209,7 @@ export class BeamScene {
       sky: this.compile(shader.skyVertex, shader.skyFragment),
       land: this.compile(shader.landVertex, shader.landFragment),
       city: this.compile(shader.cityVertex, shader.cityFragment),
+      marks: this.compile(shader.markVertex, shader.markFragment),
       trees: this.compile(shader.treeVertex, shader.treeFragment),
       cars: this.compile(shader.carVertex, shader.carFragment),
       lamps: this.compile(shader.lampVertex, shader.lampFragment),
@@ -243,6 +251,7 @@ export class BeamScene {
     });
 
     this.buffers(model);
+    this.landmarks(landmarkMesh(models));
     gl.depthFunc(gl.LEQUAL);
   }
 
@@ -477,6 +486,46 @@ export class BeamScene {
     this.count = { city: mesh.count, cars: city.cars.length / 4, carCorners: shape.length / 7, lamps: city.lights.length / 3 };
   }
 
+  /** Set up the landmarks' mesh and the table of what they are made of. */
+  landmarks({ marks, materials, vertices, indices }: LandmarkMesh) {
+    const gl = this.gl;
+    this.marks = marks;
+    this.markShapes = gl.createVertexArray();
+    gl.bindVertexArray(this.markShapes);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    for (const [slot, size, type, normalized, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 2, gl.SHORT, false, 16], [3, 1, gl.UNSIGNED_BYTE, false, 20]] as [number, number, GLenum, boolean, number][]) {
+      gl.enableVertexAttribArray(slot);
+      gl.vertexAttribPointer(slot, size, type, normalized, MARK_STRIDE, offset);
+    }
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0 + 10);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, materials.length / 8, 0, gl.RGBA, gl.FLOAT, materials);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+  }
+
+  /** The landmarks in view, in as much detail as their distance asks for. */
+  drawMarks(casting: number, use: (p: Program) => void, eye: Vec3, forward: Vec3) {
+    if (!this.marks.length) return;
+    const gl = this.gl;
+    use(this.programs.marks);
+    gl.uniform1i(this.programs.marks.at("materials"), 10);
+    gl.bindVertexArray(this.markShapes);
+    for (const { middle, radius, near, levels } of this.marks) {
+      const off = middle.map((v, i) => v - eye[i]),
+        away = Math.hypot(...off) - radius;
+      if (casting === 2) {
+        const { closeUp } = this;
+        if (Math.max(Math.abs(middle[0] - closeUp.x), Math.abs(middle[1] - closeUp.y)) > closeUp.half + radius + 200) continue;
+      } else if (!casting && off[0] * forward[0] + off[1] * forward[1] + off[2] * forward[2] < -radius) continue;
+      const level = casting === 1 ? 1 : away < 420 ? LEVELS : away < near ? 2 : 1;
+      gl.drawElements(gl.TRIANGLES, levels[level] - levels[0], gl.UNSIGNED_INT, 4 * levels[0]);
+    }
+  }
+
   /** Sort some trees into groves and set up both of their shapes. */
   wood(trees: Uint16Array, picks: number[], shapes: Float32Array[]): Wood {
     const gl = this.gl,
@@ -577,6 +626,7 @@ export class BeamScene {
     use(this.programs.city);
     gl.bindVertexArray(this.vao.city);
     gl.drawArrays(gl.TRIANGLES, 0, this.count.city);
+    this.drawMarks(casting, use, eye, forward);
     this.drawTrees(casting, use, eye, forward);
     if (casting === 1 || eye[2] > 2600) return;
     use(this.programs.cars);
