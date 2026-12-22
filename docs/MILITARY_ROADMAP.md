@@ -267,6 +267,7 @@ only when an order reaches a unit. Measure: decision cycle time per side.
 - Another agent ("Astra") owns realistic computer vision, aircraft-specific physics, full
   fixed-wing 6-DOF and the atmosphere for Kestrel's own drones. Phase 7's movers are for other
   aircraft only; phase 3's stand-off camera is a detection model, not image synthesis.
-- Open Codex draft pull requests touch nearby ground: a shared world model (#28), mixed-fleet
-  teaming (#29), Mission Commander objective plans (#31) and a Decision Center for early returns
-  (#32). Phase 3's threat picture should reuse #28's world model if it lands first.
+- The ground station has [shared rescue tracks](RESCUE_WORLD.md) (#28), [Mission
+  Commander](COMMANDER.md) objective plans (#31) and a [Decision Center](DECISION_CENTER.md) for
+  early returns (#32). Phase 3's threat picture should reuse #28's track fusion. The browser-only
+  teaming (#29) and indoor mapping (#30) exercises were closed: they did not use Kestrel's engine.
