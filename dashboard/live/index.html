@@ -23,11 +23,8 @@
         <button data-go="debrief">Debrief</button><button data-go="studio">Studio</button>
         <button data-go="monte-carlo">Monte Carlo</button>
         <button data-go="drone-simulator">Drone Simulator</button>
+        <button data-go="kestrelbeam">KestrelBeam</button>
       </nav>
-      <div class="annunciators" role="group" aria-label="Master alerts. Select to acknowledge.">
-        <button id="masterWarning" class="annun warning" data-level="Critical" title="Master warning: unacknowledged critical alerts. Select to acknowledge.">MASTER<br />WARNING</button>
-        <button id="masterCaution" class="annun caution" data-level="Warning" title="Master caution: unacknowledged warnings. Select to acknowledge.">MASTER<br />CAUTION</button>
-      </div>
       <div class="connection"><i class="status-dot"></i> Simulation <span id="zulu" class="zulu">--:--:--Z</span></div>
       <div id="views">
         <button
@@ -74,6 +71,10 @@
             <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#map-pin" /></svg
             ><span id="where">Loading field map</span>
           </div>
+        </div>
+        <div class="annunciators" role="group" aria-label="Master alerts. Select to acknowledge.">
+          <button id="masterWarning" class="annun warning" data-level="Critical" title="Master warning: unacknowledged critical alerts. Select to acknowledge.">MASTER<br />WARNING</button>
+          <button id="masterCaution" class="annun caution" data-level="Warning" title="Master caution: unacknowledged warnings. Select to acknowledge.">MASTER<br />CAUTION</button>
         </div>
         <div class="kpis">
           <div><small>Survey lanes</small><strong id="progress">—</strong></div>
@@ -349,11 +350,12 @@
       <footer>
         <span id="performance">WebAssembly simulation</span><span id="datum-note"></span>
         <a href="lab.html">Simulation lab</a><a href="#monte-carlo">Monte Carlo</a>
-        <a href="#drone-simulator">Drone Simulator</a>
+        <a href="#drone-simulator">Drone Simulator</a><a href="#kestrelbeam">KestrelBeam</a>
       </footer>
     </main>
     <iframe id="results" title="Monte Carlo simulation results" hidden></iframe>
     <iframe id="pilot" title="Drone Simulator" allowfullscreen hidden></iframe>
+    <iframe id="beam" title="KestrelBeam" hidden></iframe>
     <dialog id="sheet">
       <div class="panel-head">
         <h2 id="sheet-title"></h2>

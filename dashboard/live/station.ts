@@ -371,26 +371,31 @@ function highlightTab(id: string) {
   underline();
 }
 
-// Keep the station and its draft mounted behind the two lazy-loaded workspaces.
+// Keep the station and its draft mounted behind the three lazy-loaded workspaces.
 const batch = $<HTMLIFrameElement>("results");
 const pilot = $<HTMLIFrameElement>("pilot");
-const inStation = () => batch.hidden && pilot.hidden;
+const beam = $<HTMLIFrameElement>("beam");
+const inStation = () => batch.hidden && pilot.hidden && beam.hidden;
 const stationTitle = document.title;
 const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
 const pilotRoute = /^#drone-simulator\/?$/;
+const beamRoute = /^#kestrelbeam\/?$/;
 let missionHash: string = history.state?.missionHash || "";
 function syncWorkspace() {
   const route = location.hash.match(batchRoute);
   const flying = pilotRoute.test(location.hash);
-  if (!route && !flying && inStation()) return;
+  const mapping = beamRoute.test(location.hash);
+  if (!route && !flying && !mapping && inStation()) return;
   if (!batch.hidden && !route) batch.dispatchEvent(new Event("pause-review"));
   if (!pilot.hidden && !flying) pilot.dispatchEvent(new Event("pause-flight"));
   batch.hidden = !route;
   pilot.hidden = !flying;
+  beam.hidden = !mapping;
   $("station").inert = !inStation();
   document.body.toggleAttribute("data-results", !inStation());
-  document.title = flying ? "Drone Simulator · Kestrel Autonomy" : route ? "Monte Carlo · Kestrel Autonomy" : stationTitle;
-  highlightTab(flying ? "drone-simulator" : route ? "monte-carlo" : tab);
+  const name = flying ? "Drone Simulator" : mapping ? "KestrelBeam" : route ? "Monte Carlo" : "";
+  document.title = name ? name + " · Kestrel Autonomy" : stationTitle;
+  highlightTab(name.toLowerCase().replace(" ", "-") || tab);
   window.scrollTo(0, 0);
   if (inStation()) return;
   history.replaceState({ missionHash }, "", location.href);
@@ -400,6 +405,11 @@ function syncWorkspace() {
   if (flying) {
     if (!pilot.hasAttribute("src")) pilot.src = "pilot.html";
     pilot.contentWindow!.focus();
+    return;
+  }
+  if (mapping) {
+    if (!beam.hasAttribute("src")) beam.src = "beam.html";
+    beam.contentWindow!.focus();
     return;
   }
   const run = route![1] || batch.dataset.run || "";
@@ -419,9 +429,10 @@ window.addEventListener("hashchange", (e) => {
   syncWorkspace();
 });
 function switchWorkspace(id: string) {
-  if (id === "monte-carlo" || id === "drone-simulator") {
-    if (id === "monte-carlo" ? batch.hidden : pilot.hidden) location.hash = id;
-    else if (id === "drone-simulator") pilot.contentWindow!.focus();
+  const workspace = { "monte-carlo": batch, "drone-simulator": pilot, kestrelbeam: beam }[id];
+  if (workspace) {
+    if (workspace.hidden) location.hash = id;
+    else if (workspace !== batch) workspace.contentWindow!.focus();
     return;
   }
   if (!inStation()) {
@@ -1886,7 +1897,7 @@ try {
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
     const oldHash = new URL(event.oldURL).hash;
-    if ((batchRoute.test(oldHash) || pilotRoute.test(oldHash)) && location.hash === missionHash) return;
+    if ([batchRoute, pilotRoute, beamRoute].some((r) => r.test(oldHash)) && location.hash === missionHash) return;
     if (
       location.hash.startsWith("#plan=") ||
       (!location.hash && new URL(event.oldURL).hash.startsWith("#plan="))
