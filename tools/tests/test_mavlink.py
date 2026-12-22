@@ -266,7 +266,7 @@ def test_a_plan_the_simulator_refuses_fails_and_the_link_stays_up(tmp_path):
         assert command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0) == mavlink.MAV_RESULT_ACCEPTED  # still there
     finally:
         sim.kill()
-    assert "beyond the atlas site" in sim.communicate(timeout=30)[0]
+    assert "cannot fly that plan" in sim.communicate(timeout=30)[0]  # too far, or no generated atlas on this machine
 
 
 KEY = hashlib.sha256(b"kestrel test key, not a real one").digest()

@@ -37,7 +37,7 @@ jobs:
           if [ -n "${{ matrix.cxx }}" ]; then export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}; fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4
       - name: C++ tests
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Python tests (2 seeds)
@@ -60,7 +60,7 @@ jobs:
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKESTREL_SANITIZE="address;undefined"
-          cmake --build build --parallel
+          cmake --build build --parallel 4
       - name: Tests under sanitizers
         env:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
@@ -97,7 +97,7 @@ jobs:
         run: |
           pip install -r requirements.txt mitsuba==3.7.1
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
-          cmake --build build --target kestrel_py --parallel
+          cmake --build build --target kestrel_py --parallel 4
       - name: Render, track and navigate
         run: python -m pytest -q tools/tests/test_render.py tools/tests/test_vio.py
 
@@ -113,7 +113,7 @@ jobs:
       - name: Build with coverage
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DKESTREL_COVERAGE=ON
-          cmake --build build --parallel
+          cmake --build build --parallel 4
       - name: Run C++ and Python tests
         env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1", KESTREL_SIM: "${{ github.workspace }}/build/debug/kestrel_sim" }
         run: |
@@ -143,7 +143,7 @@ jobs:
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKESTREL_FUZZ=ON -DKESTREL_BUILD_TESTS=OFF
-          cmake --build build --target fuzz_scenario fuzz_device fuzz_mavlink --parallel
+          cmake --build build --target fuzz_scenario fuzz_device fuzz_mavlink --parallel 4
       - name: Fuzz the scenario parser (60 s)
         run: |
           mkdir -p corpus/scenario && cp scenarios/*.cfg corpus/scenario/
