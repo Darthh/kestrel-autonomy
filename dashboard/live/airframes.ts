@@ -38,7 +38,8 @@ export interface MeshPart {
   pivot: number[];
   /** Interleaved position, normal, colour and roughness: 10 floats per vertex. */
   vertices: Float32Array<ArrayBuffer>;
-  indices: Uint16Array<ArrayBuffer>;
+  /** 32-bit where a batch has more vertices than 16 bits can count. */
+  indices: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
 }
 export interface PreviewFit {
   offset: Vec3;
@@ -241,7 +242,7 @@ export const proxy: Record<string, Airframe> = {
 };
 // Largest horizontal extent of each model, which sizes its map symbol.
 const spans: Record<string, number> = {
-  vbat: 3.25,
+  vbat: 3.1,
   xbat: 3.67,
   bolt: 1.64,
   ghostx: 2.35,
@@ -305,7 +306,7 @@ interface Gltf {
     matrix?: number[];
     children?: number[];
   }[];
-  meshes: { primitives: { attributes: { POSITION: number; NORMAL: number }; indices: number; material: number }[] }[];
+  meshes: { primitives: { attributes: { POSITION: number; NORMAL: number; COLOR_0?: number }; indices: number; material: number }[] }[];
   materials: { pbrMetallicRoughness: { baseColorFactor?: number[]; roughnessFactor?: number } }[];
 }
 type MeshArray = Uint16Array | Uint32Array | Float32Array;
@@ -327,7 +328,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
     return new Type(
       buffer,
       28 + length + (v.byteOffset || 0) + (a.byteOffset || 0),
-      a.count * (a.type === "SCALAR" ? 1 : 3)
+      a.count * ({ SCALAR: 1, VEC4: 4 }[a.type] ?? 3)
     );
   }
   const groups = new Map<string, { name: string; pivot: number[]; vertices: number[]; indices: number[] }>();
@@ -341,11 +342,15 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
     const batch = groups.get(name)!;
     for (const prim of data.meshes[node.mesh].primitives) {
       const pos = read(prim.attributes.POSITION),
-        normal = read(prim.attributes.NORMAL);
+        normal = read(prim.attributes.NORMAL),
+        // The detailed models carry their contact shadows as 16-bit greys, four numbers a vertex.
+        shade = prim.attributes.COLOR_0 === undefined ? null : read(prim.attributes.COLOR_0);
+      if (shade && !(shade instanceof Uint16Array && shade.length === (pos.length / 3) * 4)) throw Error("Unsupported vertex colors.");
       const mat = data.materials[prim.material].pbrMetallicRoughness;
       const [r, g, b] = mat.baseColorFactor || [1, 1, 1],
         offset = batch.vertices.length / 10;
-      for (let i = 0; i < pos.length; i += 3)
+      for (let i = 0; i < pos.length; i += 3) {
+        const light = shade ? shade[(i / 3) * 4] / 65535 : 1;
         batch.vertices.push(
           pos[i],
           pos[i + 1],
@@ -353,17 +358,18 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
           normal[i],
           normal[i + 1],
           normal[i + 2],
-          r,
-          g,
-          b,
+          r * light,
+          g * light,
+          b * light,
           mat.roughnessFactor ?? 0.5
         );
+      }
       for (const index of read(prim.indices)) batch.indices.push(index + offset);
     }
   }
   return [...groups.values()].map((b) => {
-    if (b.vertices.length / 10 > 65535) throw Error("Aircraft exceeds the 16-bit index limit.");
-    return { ...b, vertices: new Float32Array(b.vertices), indices: new Uint16Array(b.indices) };
+    const Index = b.vertices.length / 10 > 65535 ? Uint32Array : Uint16Array;
+    return { ...b, vertices: new Float32Array(b.vertices), indices: new Index(b.indices) };
   });
 }
 
@@ -387,6 +393,8 @@ function renderer(canvas: SourceCanvas) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program)!);
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
+  // Every browser with WebGL has had this since 2014.
+  if (!gl.getExtension("OES_element_index_uint")) throw Error("Aircraft previews need 32-bit indices.");
   const uniforms = Object.fromEntries(
     ["basis", "offset", "pivot", "spin", "scale", "perspective"].map((s) => [
       s,
@@ -404,7 +412,7 @@ function renderer(canvas: SourceCanvas) {
     string,
     {
       points: Float32Array;
-      meshes: (Omit<MeshPart, "vertices" | "indices"> & { vertex: WebGLBuffer; index: WebGLBuffer; count: number })[];
+      meshes: (Omit<MeshPart, "vertices" | "indices"> & { vertex: WebGLBuffer; index: WebGLBuffer; count: number; type: GLenum })[];
       frame?: PreviewFit & { yaw: number; pitch: number; aspect: number };
     }
   >();
@@ -417,6 +425,7 @@ function renderer(canvas: SourceCanvas) {
         vertex: load(gl.ARRAY_BUFFER, vertices),
         index: load(gl.ELEMENT_ARRAY_BUFFER, indices),
         count: indices.length,
+        type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
       })),
     });
   }
@@ -468,7 +477,7 @@ function renderer(canvas: SourceCanvas) {
       const a = spin ? t * 11.3 * (part.name.includes("CCW") ? -1 : 1) : 0;
       gl.uniform3fv(uniforms.pivot, part.pivot);
       gl.uniform3f(uniforms.spin, x ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
-      gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_SHORT, 0);
+      gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
     ctx.drawImage(canvas, 0, 0);
     return true;

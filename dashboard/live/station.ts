@@ -894,7 +894,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
           initial || draft?.profile || current().reports[selected].model
         ) +
         '<div class="segmented" role="group" aria-label="Model view">' +
-        '<button data-angle="studio">Studio</button><button data-angle="top">Top</button><button data-angle="side">Side</button></div>' +
+        '<button data-angle="studio">Studio</button><button data-angle="top">Top</button><button data-angle="side">Side</button><button data-angle="under">Under</button></div>' +
         '<div class="hangar-groups"><span id="hangarGroupTitle">Drone type</span>' +
         '<div class="segmented" role="group" aria-labelledby="hangarGroupTitle">' +
         '<button data-hangar-group="all" aria-pressed="true">All</button>' +
@@ -961,7 +961,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     const setAngle = (name: string | null | undefined) => {
       each("[data-angle]", (b) => b.setAttribute("aria-pressed", String(b.dataset.angle === name)));
       if (name) {
-        const views: Record<string, [yaw: number, pitch: number]> = { studio: studioAngles, top: [0, Math.PI / 2], side: [Math.PI / 2, 0] };
+        const views: Record<string, [yaw: number, pitch: number]> = { studio: studioAngles, top: [0, Math.PI / 2], side: [Math.PI / 2, 0], under: [studioAngles[0], -0.8] };
         [yaw, pitch] = views[name];
       }
       draw();
