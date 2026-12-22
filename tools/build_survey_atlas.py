@@ -54,7 +54,7 @@ def cached(path, url, params=None):
                 break
             time.sleep(10 * (attempt + 1))
         response.raise_for_status()
-        if not response.content.startswith((b"PK", b"Lerc2", b"\xff\xd8")):
+        if not response.content.startswith((b"PK", b"Lerc2", b"\xff\xd8", b"\x89PNG")):
             raise ValueError(f"Unexpected content from {url}")
         path.write_bytes(response.content)
     return path

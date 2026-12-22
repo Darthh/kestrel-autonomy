@@ -8,18 +8,20 @@ precision highp sampler2DShadow;
 uniform vec3 eye, sun;
 uniform mat3 axes;
 uniform vec4 lens;
-uniform mat4 sunView;
-uniform bool casting;
+uniform mat4 sunView, sunClose; // the whole city, and a sharper square around the view
+uniform int casting;            // 0 on screen, or which of those shadow maps is being drawn
 uniform vec4 mesh;       // wireframe strength, its centre and its radius
 uniform vec4 around;     // where the square lies in the wider map: u, v and the size of a metre
-uniform int ready;       // one bit for each photo tile that has arrived
-uniform sampler2DArray photo;
+uniform ivec2 slots[49];  // per photo tile: has it arrived, and its layer in the sharp set or -1
+uniform sampler2DArray photo, sharp;
 uniform sampler2D wide, wideWater, water, glow, heights;
-uniform sampler2DShadow shadow;
-const float HALF = 2500.;
+uniform sampler2DShadow shadow, shadowClose;
+const float HALF = 4000.;
+const int TILES = 7;
 
 vec4 project(vec3 p) {
-  if (casting) return sunView*vec4(p,1.);
+  if (casting==1) return sunView*vec4(p,1.);
+  if (casting==2) return sunClose*vec4(p,1.);
   vec3 v = (p-eye)*axes;
   return vec4(v.xy*lens.xy, v.z*lens.z+lens.w, v.z);
 }
@@ -66,23 +68,32 @@ vec3 neutral(vec3 rgb) {
   return mix(vec3(grey),rgb,smoothstep(.16,.38,grey));
 }
 vec3 photoAt(vec2 p) {
-  vec2 q = clamp(.5+p*vec2(1.,-1.)/(2.*HALF),.00001,.99999)*4.;
+  vec2 q = clamp(.5+p*vec2(1.,-1.)/(2.*HALF),.00001,.99999)*float(TILES);
   ivec2 t = ivec2(q);
-  int layer = t.y*4+t.x;
+  int tile = t.y*TILES+t.x;
+  ivec2 slot = slots[tile];
   vec2 far = around.xy+p*around.zw;
   vec2 dx = dFdx(q), dy = dFdy(q);
   vec3 rough = texture(wide,far).rgb;
-  if ((ready>>layer&1)==0 || max(abs(p.x),abs(p.y))>HALF) return neutral(rough);
-  return neutral(textureGrad(photo,vec3(fract(q),layer),dx,dy).rgb);
+  if (max(abs(p.x),abs(p.y))>HALF) return neutral(rough);
+  if (slot.y>=0) return neutral(textureGrad(sharp,vec3(fract(q),slot.y),dx,dy).rgb);
+  if (slot.x==0) return neutral(rough);
+  return neutral(textureGrad(photo,vec3(fract(q),tile),dx,dy).rgb);
 }
 float lit(vec3 p,vec3 n) {
+  vec3 c = (sunClose*vec4(p+n*.35,1.)).xyz*.5+.5;
+  float edge = max(abs(c.x-.5),abs(c.y-.5)), sum = 0.;
+  if (edge<.49) {
+    float px = 1./float(textureSize(shadowClose,0).x);
+    for (int j=0;j<9;j++) sum += texture(shadowClose,vec3(c.xy+px*1.1*(vec2(j%3,j/3)-1.),c.z-.00022));
+    sum /= 9.;
+    if (edge<.44) return sum;
+  }
   if (max(abs(p.x),abs(p.y))>HALF) return 1.;
-  vec4 s = sunView*vec4(p+n*1.6,1.);
-  vec3 c = s.xyz*.5+.5;
-  c.z -= .0006;
-  float px = 1./float(textureSize(shadow,0).x), sum = 0.;
-  for (int j=0;j<4;j++) sum += texture(shadow,vec3(c.xy+px*(vec2(j&1,j>>1)*1.5-.75),c.z));
-  return sum*.25;
+  c = (sunView*vec4(p+n*2.4,1.)).xyz*.5+.5;
+  float px = 1./float(textureSize(shadow,0).x), wide = 0.;
+  for (int j=0;j<4;j++) wide += texture(shadow,vec3(c.xy+px*(vec2(j&1,j>>1)*1.5-.75),c.z-.0007));
+  return mix(sum,wide*.25,edge<.49 ? (edge-.44)/.05 : 1.);
 }
 vec3 shine(vec3 base,vec3 p,vec3 n) {
   // The square root keeps low sun on flat ground as bright as a camera would.
@@ -154,7 +165,7 @@ in vec2 cell;
 uniform bool outside;
 out vec4 color;
 void main() {
-  if (casting) return;
+  if (casting!=0) return;
   vec2 p = world.xy;
   if (outside && max(abs(p.x),abs(p.y))<HALF) discard;
   vec2 far = around.xy+p*around.zw, near = .5+p*vec2(1.,-1.)/(2.*HALF);
@@ -163,6 +174,13 @@ void main() {
   // The mapped bay runs under piers and boats, which are pale in the photo.
   if (!outside) sea *= 1.-smoothstep(.36,.52,dot(image,vec3(.4,.4,.2)));
   vec3 n = normalize(normal);
+  // The photo runs out at 0.6 m. Close by, add the grain of asphalt, or tufts where it is green.
+  float near2 = 1.-smoothstep(120.,520.,distance(world,eye));
+  if (near2>0. && sea<1.) {
+    float green = smoothstep(.0,.05,image.g-max(image.r,image.b));
+    float grain = mix(noise(p*7.)*.5+noise(p*19.)*.5,noise(p*2.1)*.55+noise(p*6.3)*.45,green)-.5;
+    image *= 1.+near2*grain*mix(.16,.5,green);
+  }
   vec3 rgb = shine(image*1.12,world,n);
   float pool = outside ? 0. : texture(glow,near).r;
   rgb += dark()*pool*(image*.8+.08)*vec3(1.25,.74,.34);
@@ -204,10 +222,10 @@ out vec3 wall;                       // metres along, metres up, metres long
 flat out vec3 normal, kind;          // kind: seed, height, roof
 void main() {
   world = vec3((place/65535.-.5)*vec2(2.,-2.)*HALF,level.x*.1);
-  bool roof = look.x>254.5;
-  float a = look.x/254.*6.2831853;
-  normal = roof ? vec3(0,0,1) : vec3(cos(a),sin(a),0);
-  kind = vec3(look.y,(level.z-level.y)*.1,float(roof));
+  bool sloped = run.y==0. && look.x<254.5, roof = sloped || look.x>254.5;
+  float a = look.x/254.*6.2831853, pitch = sloped ? run.x*.01 : roof ? 0. : 1.5707963;
+  normal = vec3(vec2(cos(a),sin(a))*sin(pitch),cos(pitch));
+  kind = vec3(look.y,(level.z-level.y)*.1,sloped ? 2. : float(roof));
   wall = vec3(run.x,level.x-level.y,run.y)*.1;
   int k = gl_VertexID%3;
   bary = vec3(k==0,k==1,k==2);
@@ -225,51 +243,92 @@ float bars(float x,float w) {
   return mix(1.-smoothstep(w*.5-soft*.5,w*.5+soft*.5,edge),w,smoothstep(.35,.9,soft));
 }
 void main() {
-  if (casting) return;
-  float seed = kind.x, tall = kind.y;
-  vec3 rgb, emit = vec3(0);
+  if (casting!=0) return;
+  float seed = kind.x, tall = kind.y, far = distance(world,eye);
+  float close = 1.-smoothstep(90.,420.,far);
+  vec3 rgb, emit = vec3(0), n = normal;
   vec3 image = photoAt(world.xy);
   float a = hash(vec3(seed,1.,7.)), b = hash(vec3(seed,2.,7.));
   if (kind.z>.5) {
     // Aerial photos lean tall roofs away from the camera, so towers get a plain gravel roof.
     vec3 plain = mix(vec3(.42,.41,.4),vec3(.66,.65,.62),a)*(.9+.2*noise(world.xy*.35));
     rgb = mix(image*1.12,plain,seed<.5 ? 0. : smoothstep(18.,45.,tall)*.8);
+    if (wall.z>.05 && kind.z<1.5) {
+      // A bridge deck. Photos show it shifted by its height, so it gets fresh asphalt and paint.
+      float across = wall.z-.1, soft = max(fwidth(across),.02);
+      rgb = vec3(.36,.36,.355)*(.93+.14*noise(world.xy*.6))*(1.+close*.2*(noise(world.xy*11.)-.5));
+      if (tall>7.5) {
+        float shoulder = min(across,tall-across)-.9, lane = abs(fract(across/3.6-.25)-.5)*3.6;
+        float paint = 1.-smoothstep(.08,.08+soft,abs(shoulder));
+        paint = max(paint,step(1.6,shoulder)*step(fract(wall.x/12.),.3)*(1.-smoothstep(.08,.08+soft,lane)));
+        rgb = mix(rgb,vec3(.85),paint*(1.-smoothstep(.3,1.6,soft)));
+      }
+    } else if (kind.z>1.5) {
+      // Courses of tile or shingle run level across the slope.
+      float course = fract(world.z*4.2);
+      rgb *= 1.-close*.2*smoothstep(.72,.98,course)*(1.-smoothstep(.2,.7,fwidth(world.z*4.2)));
+    } else rgb *= 1.+close*.16*(noise(world.xy*9.)-.5);
   } else if (seed<.5) {
-    rgb = vec3(.56,.56,.55);
+    rgb = vec3(.56,.56,.55)*(1.+close*.12*(noise(vec2(wall.x,wall.y)*1.7)-.5));
   } else {
+    if (tall>7.4) tall -= .9;            // the parapet above the roof is plain wall
+    bool parapet = wall.y>tall, house = tall<9.;
     // San Diego stucco and concrete, with more glass the taller the building is.
     vec3 paint = a<.3 ? vec3(.74,.70,.63) : a<.55 ? vec3(.66,.60,.51) : a<.75 ? vec3(.72,.72,.70)
                : a<.88 ? vec3(.57,.50,.44) : vec3(.60,.44,.36);
-    bool glass = tall>38. && b>.45;
+    bool glass = tall>38. && b>.45, balconies = !glass && tall>14. && b<.3;
     if (tall>38.) paint = mix(paint,vec3(.62,.63,.63),.55);
     float floors = max(1.,round(tall/3.5)), bays = max(1.,round(wall.z/(glass ? 1.7 : 2.6+2.*b)));
     vec2 grid = vec2(wall.x/max(wall.z,.1)*bays,wall.y/max(tall,.1)*floors);
-    float pane = bars(grid.x,glass ? .9 : tall<9. ? .34 : .56)*bars(grid.y,glass ? .8 : tall<9. ? .4 : .5);
-    pane *= step(1.2,wall.z);
+    vec2 cell = fract(grid), room = floor(grid);
+    bool shop = !house && room.y<.5 && b>.12;
+    vec2 open = glass ? vec2(.9,.8) : house ? vec2(.34,.4) : shop ? vec2(.86,.74) : balconies ? vec2(.8,.62) : vec2(.56,.5);
+    float pane = bars(grid.x,open.x)*bars(grid.y,open.y);
+    if (wall.z<1.2 || parapet) pane = 0.;
+    // Houses skip some windows and have a door by the ground.
+    if (house && hash(vec3(room,seed+8.))<.25) pane *= 1.-close;
     vec3 d = normalize(world-eye), r = reflect(d,normal);
     float fresnel = .16+.84*pow(1.-abs(dot(d,normal)),4.);
     vec3 pale = glass ? mix(vec3(.16,.25,.3),vec3(.22,.3,.32),a) : vec3(.12,.14,.16);
-    rgb = mix(paint*(.94+.1*hash(vec3(floor(grid.y),seed,2.))),pale,pane);
-    emit = haze(r)*fresnel*pane*(glass ? .62 : .3)*(1.-dark());
+    // A window sits back from the wall: its head is in shade and its frame catches light.
+    vec2 off = abs(cell-.5)/open;
+    float frame = pane*smoothstep(.40,.47,max(off.x,off.y))*close;
+    float reveal = close*pane*smoothstep(.16,.5,(cell.y-.5)/open.y);
+    // A lighter curtain or blind in some rooms.
+    float blind = close*step(.6,hash(vec3(room,seed+2.)))*step(cell.y,.5+open.y*.5)*step(.5-open.y*.1,cell.y);
+    vec3 inside = mix(pale,vec3(.52,.5,.46),glass ? 0. : blind*.6);
+    rgb = paint*(.94+.1*hash(vec3(room.y,seed,2.)))*(1.+close*.1*(noise(vec2(wall.x*.5,wall.y*.16)*3.)-.5));
+    rgb = mix(rgb,inside,pane);
+    rgb = mix(rgb,glass ? vec3(.35,.38,.4) : vec3(.8,.79,.76),frame*.75)*(1.-.45*reveal);
+    // Floor slabs, or balcony edges with their shadow below.
+    float slab = (glass ? .0 : 1.)*smoothstep(balconies ? .84 : .93,1.,cell.y)*(1.-smoothstep(.25,.7,fwidth(grid.y)));
+    if (!house && !parapet) rgb = mix(rgb,paint*(balconies ? 1.12 : .82),slab*(balconies ? .9 : .5));
+    if (shop) rgb = mix(rgb,mix(vec3(.45,.16,.12),vec3(.13,.25,.3),a),close*smoothstep(.86,.89,cell.y)*step(.35,a));
+    if (house && room.y<.5 && hash(vec3(room.x,seed,5.))>.86) {
+      float door = step(abs(cell.x-.5),.16)*step(cell.y,.6);
+      rgb = mix(rgb,mix(vec3(.3,.17,.1),vec3(.16,.24,.3),b),door*close);
+      pane *= 1.-door;
+    }
+    emit = haze(r)*fresnel*(pane-frame*.8)*(glass ? .62 : .3)*(1.-dark())*(1.-reveal);
     // Lit rooms, averaged once they are too small to see one by one.
-    vec2 room = floor(grid);
-    float share = tall<9. ? .22 : .34;
+    float share = house ? .22 : shop ? .7 : .34;
     float on = step(1.-share,hash(vec3(room,seed)));
     on = mix(on,share,smoothstep(.4,1.1,max(fwidth(grid.x),fwidth(grid.y))));
-    vec3 lamp = mix(vec3(1.,.72,.38),vec3(.86,.93,1.),step(.62,hash(vec3(floor(grid.y),seed,9.)))*step(20.,tall));
-    emit += dark()*pane*on*lamp*(.95+.75*hash(vec3(room,seed+4.)));
-    rgb *= mix(.72,1.,smoothstep(0.,14.,wall.y));
+    vec3 lamp = mix(vec3(1.,.72,.38),vec3(.86,.93,1.),step(.62,hash(vec3(room.y,seed,9.)))*step(20.,tall));
+    emit += dark()*(pane-frame*.8)*on*lamp*(.95+.75*hash(vec3(room,seed+4.)));
+    rgb *= mix(.72,1.,smoothstep(0.,14.,wall.y))*(1.-.28*close*smoothstep(1.2,0.,wall.y));
   }
-  rgb = shine(rgb,world,normal)+emit;
+  rgb = shine(rgb,world,n)+emit;
   color = vec4(air(wireframe(rgb,world,wires(bary)),world),1.);
 }`;
 
-// Crowns are six-sided and lathed; slim, tall ones are palms.
+// Broad crowns and palms, each a unit shape scaled to the tree the lidar measured.
 export const treeVertex = `
 layout(location=0) in vec2 place;
 layout(location=1) in vec2 size;     // height and radius in decimetres
 layout(location=2) in vec3 shape;    // unit crown (z from 0 to 1), or the trunk (z below 0)
 uniform sampler2D surface;
+uniform bool palm;
 out vec3 world, bary, normal, leaf;
 void main() {
   vec2 p = (place/65535.-.5)*vec2(2.,-2.)*HALF;
@@ -279,14 +338,16 @@ void main() {
   float z = mix(mix(texelFetch(surface,i,0).r,texelFetch(surface,i+ivec2(1,0),0).r,f.x),
                 mix(texelFetch(surface,i+ivec2(0,1),0).r,texelFetch(surface,i+1,0).r,f.x),f.y);
   float tall = size.x*.1, r = size.y*.1, spin = hash(vec3(place,1.))*6.28;
-  bool palm = tall>8. && r<2.6;
-  float foot = palm ? tall-2.6 : tall*.22;
+  float foot = palm ? tall-1.6 : tall*.22;
   bool trunk = shape.z<0.;
-  vec2 xy = mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*shape.xy;
-  world = vec3(p+xy*(trunk ? .28 : r),z+(trunk ? (shape.z+1.)*foot*2.*step(-.75,shape.z)+0. : mix(foot,tall,shape.z)));
-  if (trunk) world.z = z+(shape.z>-.75 ? foot+.4 : -.5);
-  normal = normalize(vec3(xy,(shape.z-.35)*1.3));
-  leaf = trunk ? vec3(.3,.25,.19) : mix(vec3(.17,.23,.11),vec3(.30,.33,.18),hash(vec3(place,2.)));
+  // Every crown is lopsided in its own way. Shared corners get the same push.
+  float push = trunk || palm ? 1. : .78+.44*hash(vec3(shape.xy*3.7+place*.013,shape.z*5.1));
+  vec2 xy = mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*shape.xy*push;
+  world = vec3(p+xy*(trunk ? (palm ? .2 : .28) : palm ? max(r,1.9)*1.25 : r),
+               trunk ? z+(shape.z>-.75 ? foot+.4 : -.5) : z+mix(foot,tall,shape.z));
+  normal = normalize(palm && !trunk ? vec3(xy*.5,1.) : vec3(xy,(shape.z-.35)*1.3));
+  leaf = trunk ? vec3(.33,.28,.21) : palm ? mix(vec3(.22,.28,.12),vec3(.33,.36,.17),hash(vec3(place,2.)))
+       : mix(vec3(.17,.23,.11),vec3(.30,.33,.18),hash(vec3(place,2.)));
   int k = gl_VertexID%3;
   bary = vec3(k==0,k==1,k==2);
   gl_Position = project(world);
@@ -296,10 +357,50 @@ export const treeFragment = `
 in vec3 world, bary, normal, leaf;
 out vec4 color;
 void main() {
-  if (casting) return;
+  if (casting!=0) return;
+  float close = 1.-smoothstep(60.,380.,distance(world,eye));
   vec3 rgb = mix(leaf,photoAt(world.xy)*.8,.35)*(.8+.4*noise(world.xy*1.7+world.z));
-  rgb = shine(rgb,world,normalize(normal))*1.1;
+  // Clumps of leaves and the gaps between them.
+  vec3 w = mat3(.8,-.5,-.3,.5,.86,-.2,.33,.1,.93)*world*2.6;  // turned, so no axis shows
+  float clump = (noise(w.xy)+noise(w.yz+7.)+noise(w.zx+13.))*.2+(noise(w.xy*2.9)+noise(w.yz*2.9)+noise(w.zx*2.9))*.1333;
+  rgb *= 1.+close*2.4*(clump-.5);
+  vec3 n = normalize(normal+close*.5*(vec3(noise(world.yz*4.),noise(world.xz*4.+9.),noise(world.xy*4.+5.))-.5));
+  rgb = shine(rgb,world,n)*1.1;
   color = vec4(air(wireframe(rgb,world,wires(bary)*.6),world),1.);
+}`;
+
+export const carVertex = `
+layout(location=0) in vec4 spot;     // x, y, height in decimetres and heading (65536 to a turn)
+layout(location=1) in vec4 shape;    // metres forward, left and up, and the part
+layout(location=2) in vec3 face;
+out vec3 world, normal;
+flat out vec2 look;                  // part and a random number
+void main() {
+  vec2 p = (spot.xy/65535.-.5)*vec2(2.,-2.)*HALF;
+  float a = spot.w/65536.*6.2831853, pick = hash(vec3(spot.xy,3.));
+  // A quarter of the traffic is vans and pickups.
+  vec3 s = shape.xyz*(pick>.76 ? vec3(1.15,1.05,1.3) : vec3(1.));
+  mat2 turn = mat2(cos(a),sin(a),-sin(a),cos(a));
+  world = vec3(p+turn*s.xy,(spot.z>32767. ? spot.z-65536. : spot.z)*.1+s.z);
+  normal = vec3(turn*face.xy,face.z);
+  look = vec2(shape.w,hash(vec3(spot.xy,4.)));
+  gl_Position = distance(vec3(p,world.z),eye)>2600. ? vec4(2.,2.,2.,1.) : project(world);
+}`;
+
+export const carFragment = `
+in vec3 world, normal;
+flat in vec2 look;
+out vec4 color;
+void main() {
+  if (casting!=0) return;
+  float c = look.y;
+  vec3 paint = c<.3 ? vec3(.86) : c<.5 ? vec3(.12,.12,.13) : c<.7 ? vec3(.5,.52,.54) : c<.8 ? vec3(.5,.08,.07)
+             : c<.9 ? vec3(.1,.2,.42) : vec3(.33,.32,.28);
+  vec3 rgb = look.x>.5 && look.x<1.5 && normal.z<.5 ? vec3(.05,.07,.08) : paint;
+  vec3 r = reflect(normalize(world-eye),normalize(normal));
+  rgb = shine(rgb,world,normalize(normal))+haze(vec3(r.xy,abs(r.z)))*.16*(1.-dark());
+  if (look.x>1.5) rgb += dark()*(look.x<2.5 ? vec3(1.6,1.5,1.2) : vec3(1.2,.08,.05));
+  color = vec4(air(wireframe(rgb,world,0.),world),1.);
 }`;
 
 export const lampVertex = `

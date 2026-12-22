@@ -2,11 +2,11 @@
 // the square. tools/build_beam_city.py writes the packed file this reads.
 import type { SiteMeta } from "./geography.ts";
 
-export const SIZE = 5000;
+export const SIZE = 8000;
 export type Vec3 = [number, number, number];
 
 /** The sections of city.bin in file order, with the 16-bit words each record takes. */
-const LAYOUT = { prisms: 4, rings: 1, points: 2, triangles: 3, trees: 4, lights: 3, decks: 2, deckPoints: 3 };
+const LAYOUT = { prisms: 4, rings: 1, points: 2, triangles: 3, trees: 4, lights: 3, cars: 4, decks: 2, deckPoints: 3 };
 type Section = keyof typeof LAYOUT;
 export type City = Record<Section, Uint16Array>;
 export type CityMeta = SiteMeta & { counts: Record<Section, number> };
@@ -28,7 +28,8 @@ const metres = (q: number) => (q / 65535 - 0.5) * SIZE;
 const signed = (q: number) => (q << 16) >> 16; // decimetres are stored as signed 16-bit words
 
 /** Bytes per vertex: x, y (1/65535 of the square), z, wall base and top (dm), distance along the
- *  wall and its length (dm), wall direction (255 = roof) and a per-building seed (0 = concrete). */
+ *  wall and its length (dm), wall direction (255 = flat roof) and a per-building seed (0 = concrete).
+ *  A length of 0 marks a sloping face: the distance is then its pitch in hundredths of a radian. */
 export const STRIDE = 16;
 class Mesh {
   bytes = new ArrayBuffer(1 << 20);
@@ -48,17 +49,43 @@ class Mesh {
     this.view.setUint8(o + 14, facing);
     this.view.setUint8(o + 15, seed);
   }
+  /** Direction a wall from a to b faces, in 1/254 turns from east. */
+  facing(a: number[], b: number[]) {
+    return Math.round(((Math.atan2(a[0] - b[0], a[1] - b[1]) / (2 * Math.PI) + 1) % 1) * 254);
+  }
   /** A wall from a to b (packed x, y) between two heights at each end. */
   wall(a: number[], b: number[], low: number[], high: number[], seed: number) {
     const east = ((b[0] - a[0]) * SIZE) / 65535,
       north = ((a[1] - b[1]) * SIZE) / 65535;
     const length = Math.round(Math.hypot(east, north) * 10);
     if (!length) return;
-    const facing = Math.round(((Math.atan2(-east, north) / (2 * Math.PI) + 1) % 1) * 254);
+    const facing = this.facing(a, b);
     const corner = (end: number, up: boolean) =>
       this.vertex(...(end ? b : a) as [number, number], (up ? high : low)[end], low[end], high[end], end * length, length, facing, seed);
     corner(0, false), corner(1, false), corner(1, true);
     corner(0, false), corner(1, true), corner(0, true);
+  }
+}
+
+/** A hipped roof over four corners, given anticlockwise as seen from above. */
+function hip(mesh: Mesh, corners: number[][], base: number, eave: number, rise: number, seed: number) {
+  const span = (a: number[], b: number[]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  // Start on a long side, so the ridge runs from the middle of one short side towards the other.
+  const [a, b, c, d] = span(corners[0], corners[1]) >= span(corners[1], corners[2]) ? corners : [...corners.slice(1), corners[0]];
+  const long = span(a, b),
+    short = span(b, c);
+  const mix = (p: number[], q: number[], t: number) => p.map((v, i) => v + (q[i] - v) * t);
+  const inset = Math.min(0.5, (0.5 * short) / long);
+  const west = mix(a, d, 0.5),
+    east = mix(b, c, 0.5);
+  const [r, s] = [mix(west, east, inset), mix(west, east, 1 - inset)];
+  const pitch = Math.round(100 * Math.atan2(rise / 10, (short / 2) * (SIZE / 65535)));
+  for (const [from, to, face] of [[a, b, [a, b, s, a, s, r]], [b, c, [b, c, s]], [c, d, [c, d, r, c, r, s]], [d, a, [d, a, r]]] as [number[], number[], number[][]][]) {
+    const facing = mesh.facing(from, to);
+    for (const p of face) {
+      const ridge = p === r || p === s;
+      mesh.vertex(Math.round(p[0]), Math.round(p[1]), ridge ? eave + rise : eave, base, eave, pitch, 0, facing, seed);
+    }
   }
 }
 
@@ -70,19 +97,23 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number) {
     triangle = 0;
   for (let i = 0; i < city.prisms.length; i += 4) {
     const [head, faces] = city.prisms.subarray(i, i + 2);
-    const loops = head & 0x7fff; // the top bit marks walls without windows
+    const loops = head & 0xff,
+      rise = (head >> 8) & 0x7f; // a hipped roof, in decimetres; the top bit marks walls without windows
     const base = signed(city.prisms[i + 2]),
       top = signed(city.prisms[i + 3]);
     const first = point;
     const at = (k: number) => [city.points[2 * k], city.points[2 * k + 1]];
     // The podium and tower of one building start at nearly the same corner, but may differ in style.
     const seed = head >> 15 ? 0 : 1 + (((city.points[2 * first] * 73856093) ^ (city.points[2 * first + 1] * 19349663)) >>> 0) % 255;
+    // A parapet runs round every flat roof above two storeys.
+    const edge = seed && !rise && top - base > 65 ? top + 9 : top;
     for (let r = 0; r < loops; r++) {
       const n = city.rings[ring++];
       // Rows run south, so a ring that is counter-clockwise in the file is clockwise on the ground.
-      for (let k = 0; k < n; k++) mesh.wall(at(point + ((k + 1) % n)), at(point + k), [base, base], [top, top], seed);
+      for (let k = 0; k < n; k++) mesh.wall(at(point + ((k + 1) % n)), at(point + k), [base, base], [edge, edge], seed);
       point += n;
     }
+    if (rise) hip(mesh, [0, 1, 2, 3].map((k) => at(first + 3 - k)), base, top, rise, seed);
     for (let k = 0; k < faces * 3; k++) {
       const [x, y] = at(first + city.triangles[triangle++]);
       mesh.vertex(x, y, top, base, top, 0, 0, 255, seed);
@@ -108,9 +139,13 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number) {
       const [a, b] = sides[k],
         [d, c] = sides[k + 1];
       const [z, w] = [line[k][2], line[k + 1][2]];
-      for (const drop of [0, 16])
-        for (const [p, h] of [[a, z], [b, z], [c, w], [a, z], [c, w], [d, w]] as [number[], number][])
-          mesh.vertex(p[0], p[1], h - drop, h - 16, h, 0, 0, drop ? 254 : 255, 0);
+      // The top carries its own coordinates for lane markings: metres along, and across from the
+      // right edge (plus 0.1). Its wall height holds the width of the deck.
+      const step = 80 * (k % 100);
+      for (const [p, h, along, across] of [[a, z, 0, 1], [b, z, 0, 1 + 10 * width], [c, w, 80, 1 + 10 * width], [a, z, 0, 1], [c, w, 80, 1 + 10 * width], [d, w, 80, 1]] as [number[], number, number, number][])
+        mesh.vertex(p[0], p[1], h, h - 10 * width, h, step + along, across, 255, 0);
+      for (const [p, h] of [[a, z], [b, z], [c, w], [a, z], [c, w], [d, w]] as [number[], number][])
+        mesh.vertex(p[0], p[1], h - 16, h - 16, h, 314, 0, 0, 0);
       mesh.wall(a, d, [z - 16, w - 16], [z + 9, w + 9], 0);
       mesh.wall(c, b, [w - 16, z - 16], [w + 9, z + 9], 0);
       if (k % 5 !== 2 || width < 8) continue;
@@ -149,16 +184,19 @@ export const cross = (a: Vec3, b: Vec3): Vec3 => [
 ];
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/** Column-major matrix that maps the whole square, as the sun sees it, onto the shadow map. */
-export function sunMatrix(sun: Vec3, minZ: number, maxZ: number) {
+/** Column-major matrix that maps a square of ground, as the sun sees it, onto a shadow map. The
+ *  depth always spans the whole city, so buildings outside the square still cast into it. */
+export function sunMatrix(sun: Vec3, minZ: number, maxZ: number, middle = [0, 0], half = SIZE / 2) {
   const flat = Math.hypot(sun[0], sun[1]) || 1;
   const right: Vec3 = [-sun[1] / flat, sun[0] / flat, 0];
   const axes = [right, cross(sun, right), sun.map((v) => -v) as Vec3];
-  const h = SIZE / 2;
-  const corners = [-h, h].flatMap((x) => [-h, h].flatMap((y) => [minZ, maxZ].map((z): Vec3 => [x, y, z])));
+  const box = ([cx, cy]: number[], h: number) =>
+    [cx - h, cx + h].flatMap((x) => [cy - h, cy + h].flatMap((y) => [minZ, maxZ].map((z): Vec3 => [x, y, z])));
+  const near = box(middle, half),
+    all = box([0, 0], SIZE / 2);
   const m = new Float32Array(16);
   axes.forEach((axis, row) => {
-    const reach = corners.map((c) => dot(axis, c));
+    const reach = (row === 2 ? all : near).map((c) => dot(axis, c));
     const lo = Math.min(...reach),
       hi = Math.max(...reach);
     axis.forEach((v, col) => (m[4 * col + row] = (2 * v) / (hi - lo)));
