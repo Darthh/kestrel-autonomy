@@ -145,10 +145,15 @@ export class BeamScene {
     if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     const middle = (i: number) => Math.hypot((i % TILES) - 1.5, Math.floor(i / TILES) - 1.5);
     const order = Array.from({ length: total }, (_, i) => i).sort((a, b) => middle(a) - middle(b));
-    let done = 0;
+    let done = 0,
+      missing = 0;
     const worker = async () => {
       for (let i = order.shift(); i !== undefined; i = order.shift()) {
-        const tile = await picture(`${path}photo-${Math.floor(i / TILES)}${i % TILES}.webp`, size === 2048 ? undefined : size);
+        const tile = await picture(`${path}photo-${Math.floor(i / TILES)}${i % TILES}.webp`, size === 2048 ? undefined : size).catch(() => null);
+        if (!tile) {
+          missing++;
+          continue;
+        }
         gl.activeTexture(gl.TEXTURE0);
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, tile);
         gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
@@ -158,6 +163,7 @@ export class BeamScene {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
+    if (missing) throw new Error(`${missing} photos did not load`);
   }
 
   compile(vertex: string, fragment: string): Program {
