@@ -54,8 +54,12 @@ test("the simulator gets the buildings round the plan, from the launch point's g
   }
   assert.ok(parts > 300 && highest > 130, `${parts} parts, ${highest} m`);
   assert.equal(key("radio_terrain"), "1");
-  // A mast at the launch point and a relay on a roof.
-  assert.equal(key("antennas").split(" ").length, 6);
+  // A mast at the launch point and relays on roofs well above the streets, apart from each other.
+  const antennas = key("antennas").split(" ").map(Number);
+  assert.deepEqual(antennas.slice(0, 3), [0, 0, 10]);
+  const roofs = Array.from({ length: antennas.length / 3 - 1 }, (_, i) => antennas.slice(3 * i + 3, 3 * i + 6));
+  assert.ok(roofs.length >= 3 && roofs.length <= 7 && roofs.every((r) => r[2] > 35), JSON.stringify(roofs));
+  assert.ok(roofs.every((a, i) => roofs.slice(i + 1).every((b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 299)));
   const flat = config({ ...downtownPlan, grid: false }, presets, [], downtown);
   assert.ok(!flat.includes("buildings") && !flat.includes("antennas"));
 });
@@ -65,7 +69,7 @@ test("city sites plan over the real world by default and other sites do not", ()
   assert.ok(downtownPlan.alt > bayPlan.alt);
   assert.equal(template("sandbox", presets, null, "hodges").grid, false);
   validate(downtownPlan, null, downtown);
-  assert.match(checklist(downtownPlan, null, downtown), new RegExp(`building parts come within ${CLEARANCE} m of the planned altitude`));
+  assert.match(checklist(downtownPlan, null, downtown), new RegExp(`building parts come within ${CLEARANCE} m of the planned altitude or higher`));
   assert.doesNotMatch(checklist(bayPlan, null, bay), /building part/);
 });
 
@@ -85,7 +89,7 @@ test("the 3D map's camera and its labels agree", () => {
 });
 
 const wasm = new URL("../../build-wasm/kestrel_live.js", import.meta.url);
-test("a survey among downtown's towers finishes, and one flown into them at 40 m does not", { skip: !existsSync(wasm) }, async () => {
+test("surveys above and between downtown's towers finish, and one that ignores them at 40 m does not", { skip: !existsSync(wasm) }, async () => {
   const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
   const fly = (plan: typeof downtownPlan, extra = "") => {
     const rec = new Recorder(plan, engine.start(config(plan, presets, [], downtown) + extra, plan.seed), downtown);
@@ -99,6 +103,12 @@ test("a survey among downtown's towers finishes, and one flown into them at 40 m
   const survey = summary(fly(downtownPlan));
   assert.equal(survey.done, 7);
   assert.equal(survey.completed, 3);
+  // Quads at 40 m, below most roofs: they route through the streets, and the route is there to draw.
+  const street = fly({ ...downtownPlan, profile: "ghostx", alt: 40 });
+  assert.equal(summary(street).done, 7);
+  assert.equal(summary(street).completed, 3);
+  const routes = street.frames.flatMap((f) => f.agents.flatMap((a) => (a.route ? [a.route] : [])));
+  assert.ok(routes.length > 5 && routes.every((r) => r.length >= 2 && r.every((p) => p.length === 3 && p.every(Number.isFinite))));
   const low = fly({ ...downtownPlan, alt: 40 }, "path_planning = 0\nsafety_monitor = 0\n").frames.at(-1)!;
   assert.ok(low.agents.some((a) => a.outcome === "crashed"));
 });

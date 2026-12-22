@@ -80,10 +80,9 @@ struct Scenario {
   std::string profile_status = "illustrative";
   std::vector<Box> boxes;
   // Real buildings round the flight. Drones crash into them, radio and cameras do not see through
-  // them, lasers range to their roofs, and routes keep clear of any that come within
-  // building_clearance of the cruise height.
+  // them, lasers range to their roofs, and routes go between, round or over them.
   std::shared_ptr<const Buildings> buildings;
-  double building_clearance = 15.0;  // m
+  double building_clearance = 8.0;  // m kept from walls, roofs and the ground, on top of 3-sigma
   // The ground station's antennas; the link uses whichever hears best. Empty: one 2 m above home.
   std::vector<Vec3> antennas;
   bool scene_vision = false;

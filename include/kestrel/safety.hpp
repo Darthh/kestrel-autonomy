@@ -1,8 +1,10 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "kestrel/buildings.hpp"
 #include "kestrel/nav.hpp"
 #include "kestrel/planner.hpp"
 
@@ -12,19 +14,21 @@ struct SafetyLimits {
   double fence_radius = 800.0;  // m
   Vec2 fence_center = Vec2::Zero();  // home, the same centre the mission measures from
   std::vector<Zone> zones;
+  std::shared_ptr<const Buildings> buildings;  // surveyed, or none
   double min_agl = 8.0;         // m above ground, except while landing or taking off
   // Margins on top of 3-sigma position uncertainty. They are smaller than the mission's own
   // (fence buffer 15 m, zone margin 10 m) so the behavior tree always acts first and the
   // monitor only catches what the tree missed.
   double fence_margin = 2.0;    // m
   double zone_margin = 5.0;     // m
+  double building_margin = 4.0; // m
   double brake_accel = 4.0;     // m/s^2
   double wing_lateral = 6.87;   // m/s^2, the wing's turn at its bank limit (35 degrees)
 };
 
 // Runtime assurance in the simplex style: a small, independent check that sits between the
 // behavior tree's controller and the vehicle. If following the command for half a second and
-// then braking hard would cross the fence, enter a no-fly zone or descend into terrain, it
+// then braking hard would cross the fence, enter a no-fly zone, reach a building or descend into terrain, it
 // substitutes the braking (and climbing) command itself. A wing in cruise cannot brake to a
 // hover, so in wing flight the backup is a level turn at the bank limit, left or right, flown
 // round a full loiter circle; if neither circle is safe it takes the turn itself. If the

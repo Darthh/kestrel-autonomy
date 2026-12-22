@@ -258,8 +258,8 @@ export function template(id: string, presets: Presets, model?: AircraftPreset | 
     seed: 1,
     weather: m.weather || "clear",
     loss: m.loss || 0,
-    // The real world, wherever it has been surveyed.
-    grid: Object.hasOwn(cities, place) && !m.ship && !custom,
+    // The real world, wherever it has been surveyed. A jet's survey is far above it and beyond.
+    grid: Object.hasOwn(cities, place) && !m.ship && (!custom || (Number(a.altitude) <= 300 && a.survey.split(/\s+/).every((v) => Math.abs(Number(v)) <= 3000))),
     loaded: false,
     sea: m.ship ? 3 : 0,
     filter: "eskf",
@@ -283,8 +283,8 @@ const inside = (v: unknown, lo: number, hi: number): v is number => Number.isInt
 // The loaded atlas can have a nearer edge than the nominal 16 km half width.
 const FIELD = 15600;
 const MAX_SECONDS = 7200;
-/** Metres kept above or below a building before a route goes round it. */
-export const CLEARANCE = 15;
+/** Metres kept from walls, roofs and the ground, on top of 3-sigma. */
+export const CLEARANCE = 8;
 export function changeSkill(p: Plan, skill: Skill, presets: Presets): Plan {
   if (skill === "survey") return { ...p, skill };
   const base = p.preset ? template(p.id, presets) : p;
@@ -516,7 +516,7 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
       opts.building_clearance = CLEARANCE;
       // Hills and buildings now cut the radio, so the ground station gets proper antennas.
       opts.radio_terrain = 1;
-      opts.antennas = site.city.antennas(site.baseHeight).join(" ");
+      opts.antennas = site.city.antennas(p.area, site.baseHeight).join(" ");
     }
   }
   const entries = { ...a, ...own, ...opts };

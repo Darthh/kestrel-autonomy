@@ -56,6 +56,7 @@ add_library(kestrel
   src/safety.cpp
   src/scenario.cpp
   src/buildings.cpp
+  src/route3d.cpp
   src/scene.cpp
   src/landing_target.cpp
   src/sensor_models.cpp
@@ -120,6 +121,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_buildings.cpp
+    tests/test_route3d.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_dis.cpp

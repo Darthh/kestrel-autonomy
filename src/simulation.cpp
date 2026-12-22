@@ -212,21 +212,13 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
   return terrain;
 }
 
-// Buildings that come too near the height this vehicle cruises or hovers at join its no-fly zones,
-// so the planner goes round them and the safety monitor keeps it out.
-Scenario withBuildings(Scenario s) {
-  if (!s.buildings) return s;
-  const auto tall = s.buildings->keepOuts(std::min(s.altitude, 150.0), s.building_clearance);
-  if (tall.size() > 400) throw std::runtime_error("too many buildings reach the flight height: fly higher");
-  s.no_fly_zones.insert(s.no_fly_zones.end(), tall.begin(), tall.end());
-  return s;
-}
-
 SafetyLimits limitsFrom(const Scenario& s) {
   SafetyLimits limits;
   limits.fence_radius = s.fence_radius;
   limits.fence_center = Vec2(s.home[0], s.home[1]);
   limits.zones = s.no_fly_zones;
+  limits.buildings = s.buildings;
+  limits.building_margin = 0.5 * s.building_clearance;
   limits.wing_lateral = s.wingLateral();
   return limits;
 }
@@ -236,11 +228,12 @@ SafetyLimits limitsFrom(const Scenario& s) {
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
-      : s(withBuildings(scenario)), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
+      : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(limitsFrom(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
+    if (s.buildings) mission.setMap(terrain_owner);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
@@ -1206,7 +1199,7 @@ const Scenario& AgentSim::scenario() const { return st_->s; }
 
 void AgentSim::updateScenario(const Scenario& scenario) {
   const auto home = st_->s.home;
-  st_->s = withBuildings(scenario);
+  st_->s = scenario;
   st_->s.home = home;
   st_->mission.updateScenario(st_->s);
   st_->safety.setZones(st_->s.no_fly_zones);

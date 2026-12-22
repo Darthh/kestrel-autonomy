@@ -251,12 +251,12 @@ export function checklist(p: Plan, model: AircraftPreset | null | undefined, sit
     brief: string[] = [];
   const [s, w, n, e] = p.area;
   const grid = p.grid ? elevations(p, site) : null;
-  if (grid && Math.max(...grid.grid) > p.alt)
+  if (grid && !site.city && Math.max(...grid.grid) > p.alt)
     brief.push("Terrain rises above the planned altitude. Surface contact during flight ends the run as a crash.");
   const high = p.grid && site.city ? site.city.near([Math.min(s, 0), Math.min(w, 0), Math.max(n, 0), Math.max(e, 0)], 50)
     .filter((b) => b.top - site.baseHeight > p.alt - CLEARANCE && b.base - site.baseHeight < p.alt + CLEARANCE) : [];
   if (high.length)
-    brief.push(`${high.length} building part${high.length > 1 ? "s come" : " comes"} within ${CLEARANCE} m of the planned altitude, the tallest ${Math.round(high[0].top - site.baseHeight)} m. Routes go round them, and waypoints beside them are skipped.`);
+    brief.push(`${high.length} building part${high.length > 1 ? "s come" : " comes"} within ${CLEARANCE} m of the planned altitude or higher, the tallest ${Math.round(high[0].top - site.baseHeight)} m. Rotorcraft fly between, round or over them. Wings hold their height, go round, and skip lane ends beside them.`);
   if (est.lanes > 1 && p.spacing > est.swath)
     brief.push("Lane spacing exceeds the nominal camera footprint. Expect gaps.");
   if (p.loss) brief.push("KST-02 will stop reporting at " + clock(p.loss) + ".");

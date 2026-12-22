@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "kestrel/nav.hpp"
-#include "kestrel/planner.hpp"
 
 namespace kestrel {
 
@@ -15,6 +14,9 @@ struct Building {
   double base = 0.0, top = 0.0;   // m up from the launch datum
 };
 
+// Metres from a point to a footprint, 0 inside it.
+double footprintDistance(const Building& building, const Vec2& p);
+
 // Buildings around a flight, on an index grid so that a query looks only at the few nearby.
 class Buildings {
  public:
@@ -22,21 +24,24 @@ class Buildings {
 
   // The highest roof over a point, or -infinity in the open.
   double roof(double north, double east) const;
-  // Whether a body of this radius at p (NED) touches a wall, a roof or an underside.
-  bool touches(const Vec3& p, double radius) const;
+  // The highest roof with a footprint closer than `radius` to a point, or -infinity.
+  double roofWithin(const Vec2& p, double radius) const;
+  // Distance from p (NED) to the closest wall, roof or underside, 0 inside; `radius` if none is closer.
+  double clearance(const Vec3& p, double radius) const;
+  // Whether a body of this radius at p touches a building.
+  bool touches(const Vec3& p, double radius) const { return clearance(p, radius) < radius; }
   // Distance along the unit ray to the first wall or roof, or NaN within max_range.
   double raycast(const Vec3& origin, const Vec3& dir, double max_range) const;
   // Whether a building stands between two points (NED).
   bool between(const Vec3& a, const Vec3& b) const;
-  // Circles around every building within `clearance` above or below a flight level, for the planner
-  // and the safety monitor: one round a compact footprint, a row of them along a long one.
-  std::vector<Zone> keepOuts(double level, double clearance) const;
 
-  std::size_t size() const { return list_.size(); }
+  const std::vector<Building>& list() const { return list_; }
 
  private:
   std::pair<int, int> cellOf(double north, double east) const;
   const std::vector<int>* at(int i, int j) const;
+  template <class F>
+  void eachWithin(const Vec2& p, double radius, F visit) const;  // may visit one twice
 
   std::vector<Building> list_;
   std::vector<std::vector<int>> cells_;

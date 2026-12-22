@@ -25,10 +25,15 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
     }
     return worst;
   };
+  const double building_reach = three_sigma + limits_.building_margin;
+  const auto building_excess = [&](const Vec3& q) {
+    return limits_.buildings ? building_reach - limits_.buildings->clearance(q, building_reach) : 0.0;
+  };
   // Already past a limit: allow anything that does not go deeper, so the vehicle can leave or land.
   constexpr double kTol = 1e-6;
   const double fence_allowed = std::max(0.0, fence_excess(nav.p)) + kTol;
   const double zone_allowed = std::max(0.0, zone_excess(nav.p, t)) + kTol;
+  const double building_allowed = building_excess(nav.p) + kTol;
   // Wing flight: the speed changes only along the track, and the track turns at the lateral
   // acceleration, which takes about kBankLag to roll from one bank to the other.
   constexpr double kBankLag = 0.3;  // s
@@ -70,6 +75,7 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
     std::string why;
     if (fence_excess(p) > fence_allowed) why = "fence";
     else if (zone_excess(p, t + tau) > zone_allowed) why = "no_fly_zone";
+    else if (building_excess(p) > building_allowed) why = "building";
     else if (!near_ground && height_agl - (p.z() - nav.p.z()) < limits_.min_agl) why = "terrain";
     if (!why.empty()) {
       if (broke_at != nullptr) *broke_at = tau;

@@ -509,7 +509,9 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 
 `buildings` puts solid blocks with flat roofs and upright walls into the world. Each is an outline of 3 to 512 corners with a base and a top, so a bridge deck can be raised off the ground and a tower can stand on a podium. The station fills it with the surveyed buildings of [KestrelBeam](../dashboard/live/assets/beam/README.md) for flights over Mission Bay and downtown San Diego.
 
-- **Flight.** Flying into a wall or roof ends the flight as a crash. Buildings within `building_clearance` of the flight height become no-fly circles, so the planner and the safety monitor keep out of them. A lane end inside one is skipped. If more than 400 circles are needed, the scenario is refused with advice to fly higher.
+- **Flight.** Flying into a wall or roof ends the flight as a crash. Routes are planned in 3-D among them (below), and the safety monitor brakes or turns away before half of `building_clearance` plus 3σ from one.
+- **Routes.** Each leg is searched with A* on a grid of 4 m cells and 5 m heights over the surveyed ground and roofs, where a metre of climb costs as much as two of level flight. So a quad goes round a tower, down a street, or over a long low block, whichever is shorter. The result is cut to straight legs, and each is measured against the real walls. The margin is `building_clearance` (8 m) plus 3σ of position uncertainty. When GPS is lost and that grows, the route is planned again, wider or higher. A survey point inside a building is flown above its roof. Wings hold their height, with room for their turns, and skip a lane end they cannot reach.
+- **Limits of the routes.** The map is the simulated world itself, with no survey error or new obstacles. A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
 - **Sensors.** The laser altimeter and the lidar fan see roofs and walls. The search camera does not see a person behind a building, and no one is placed inside one.
 - **Radio.** With `radio_terrain`, a building between two antennas counts as ground. An `antennas` entry on a roof sees over it.
 
@@ -1234,7 +1236,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `well_clear` | none | Well-clear volume kept from the intruder and scored: horizontal and vertical m, optional modified tau s (`609.6 76.2` is ASTM F3442) |
 | `avoid_predict` | 0 | Avoidance allows for the drone's own 1 s steering lag, and beacons carry each drone's heading to its target |
 | `radio_terrain` | 0 | Hills and buildings block the C2 link and the swarm radio (line of sight with Fresnel clearance) |
-| `buildings`, `building_clearance` | none, 15 m | Solid blocks, one after another: `base top corners north east north east ...`, heights above the launch datum, up to 10,000 (see [Buildings](#buildings)); metres a route keeps above or below one before it goes round |
+| `buildings`, `building_clearance` | none, 8 m | Solid blocks, one after another: `base top corners north east north east ...`, heights above the launch datum, up to 10,000 (see [Buildings](#buildings)); metres a route keeps from walls, roofs and the ground, on top of 3σ |
 | `antennas` | one 2 m above home | The ground station's antennas, up to 8: `north east height ...`; the C2 link uses whichever hears best |
 | `link_budget`, `link_tx_dbm`, `link_freq_mhz`, `link_exponent`, `link_fade_db`, `video_mbps` | 0, 20 dBm, 2400 MHz, 2.5, 3 dB, 0 | Links by signal-to-noise ratio (see [Radio link budget](#radio-link-budget)); `comm_range` then comes from the budget |
 | `utm_flights` | none | Operators' flights for `kestrel_utm`, comma-separated: `home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff` |

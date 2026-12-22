@@ -68,10 +68,10 @@ Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) 
 Missions based at **Mission Bay** and **Downtown San Diego** fly in the same world that KestrelBeam shows. Downtown flights start from Tuna Harbor Park, beside the USS Midway.
 
 - **On screen.** With the aerial map on, **3D** shows the city under the drones, lanes and zones. The chase, cockpit, color and thermal cameras look at it too. In 2D, sharper photos appear as you zoom in.
-- **In the simulation.** The ground is surveyed every 10 m, and buildings, docks and bridge decks are solid. Drones route around towers near their height, crash if they hit one, and lose the radio behind one. The laser altimeter measures roofs, and cameras cannot see people behind walls.
-- **Radio.** The ground station has a 10 m mast at the launch point. Downtown it also has a relay on the tallest roof within 1.5 km.
+- **In the simulation.** The ground is surveyed every 10 m, and buildings, docks and bridge decks are solid. Quads fly between, around or over buildings, and wings go around them. A drone that hits one crashes, and one behind a tower can lose the radio. The dotted line ahead of a drone is its planned detour. The laser altimeter measures roofs, and cameras cannot see people behind walls.
+- **Radio.** The ground station has a 10 m mast at the launch point. Downtown it also has relays on up to seven tall roofs over the plan, at least 300 m apart.
 
-The preflight brief counts the buildings near the planned altitude. To fly over open, flat ground instead, clear **Fly over the real ground and among the real buildings** in the plan. Ship missions, aircraft survey presets and the other bases do not use the city.
+The preflight brief counts the buildings that reach the planned altitude. To fly over open, flat ground instead, clear **Fly over the real ground and among the real buildings** in the plan. Ship missions, aircraft survey presets and the other bases do not use the city.
 
 ## Start at Mission Bay
 

@@ -88,14 +88,16 @@ TEST(Buildings, BlockRadioLasersAndTheViewOfPeople) {
   for (const Vec2& p : placeTargets(200, {90, -50, 130, 50}, 3, ground.buildings())) EXPECT_TRUE(std::isinf(ground.buildings()->roof(p.x(), p.y())));
 }
 
-TEST(Buildings, KeepOutCirclesCoverOnlyWhatTheFlightCouldHit) {
-  const Buildings b({block(0, 0, 200, 20, 0, 50), block(300, 0, 320, 20, 0, 10), block(400, 0, 420, 20, 60, 62)});
-  const auto zones = b.keepOuts(40.0, 15.0);
-  EXPECT_GT(zones.size(), 5u);  // a row along the long block; not the low one, nor the high deck
-  for (const Zone& z : zones) EXPECT_LT(z.center.x(), 210.0);
-  for (double n = 0; n <= 200; n += 5)
-    for (const double e : {0.0, 20.0}) EXPECT_TRUE(insideAnyZone(Vec2(n, e), zones, 1e-6, 0.0));
-  EXPECT_NEAR(b.keepOuts(55.0, 15.0).back().center.x(), 410.0, 1e-6);  // near the deck's height it counts
+TEST(Buildings, ClearanceIsTheDistanceToTheNearestWallRoofOrDeck) {
+  const Buildings b({block(0, 0, 200, 20, 0, 50), block(400, 0, 420, 20, 60, 62)});
+  EXPECT_DOUBLE_EQ(b.clearance(Vec3(100, 32, -10), 30), 12.0);
+  EXPECT_DOUBLE_EQ(b.clearance(Vec3(100, 10, -57), 30), 7.0);
+  EXPECT_NEAR(b.clearance(Vec3(100, 23, -54), 30), 5.0, 1e-9);  // off the edge of the roof
+  EXPECT_DOUBLE_EQ(b.clearance(Vec3(100, 10, -10), 30), 0.0);   // inside
+  EXPECT_DOUBLE_EQ(b.clearance(Vec3(410, 10, -50), 30), 10.0);  // under the deck
+  EXPECT_DOUBLE_EQ(b.clearance(Vec3(300, 10, -10), 30), 30.0);  // none within reach
+  EXPECT_DOUBLE_EQ(b.roofWithin(Vec2(100, 30), 11), 50.0);
+  EXPECT_TRUE(std::isinf(b.roofWithin(Vec2(100, 30), 9)));
 }
 
 TEST(Buildings, ADroneRoutesRoundATowerAndOneFlyingIntoItCrashes) {
@@ -107,7 +109,7 @@ TEST(Buildings, ADroneRoutesRoundATowerAndOneFlyingIntoItCrashes) {
   EXPECT_EQ(blind.outcome, "crashed");
   // The same flight without it is untouched by the feature.
   EXPECT_EQ(fly("").outcome, "completed");
-  EXPECT_EQ(fly("").end_time, fly("antennas = 0 0 2\nbuilding_clearance = 15\n").end_time);
+  EXPECT_EQ(fly("").end_time, fly("antennas = 0 0 2\nbuilding_clearance = 8\n").end_time);
 }
 
 TEST(Buildings, ALowBlockCutsTheLinkOnlyWhereItStandsInTheWay) {

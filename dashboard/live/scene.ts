@@ -1,5 +1,5 @@
 import { missions, weather, params } from "./missions.ts";
-import { callsign, clock, mgrs } from "./geography.ts";
+import { callsign, clock, mgrs, colors } from "./geography.ts";
 import { flightModel } from "./airframes.ts";
 import type { FieldSite } from "./geography.ts";
 import type { Plan } from "./missions.ts";
@@ -204,6 +204,15 @@ export function drawExercise(map: SurveyMap) {
         c.stroke();
         c.restore();
         map.tag("DECK", x + 13, y + 14, "#8cdeff");
+      }
+      if (a.route) {
+        const points = [[...a.e, a.alt], ...a.route].map(([n, e, up]) => [n, e, up + map.site.baseHeight]);
+        map.path(points);
+        c.setLineDash([2, 5]);
+        c.lineWidth = 2;
+        c.strokeStyle = colors[a.id % colors.length];
+        c.stroke();
+        c.setLineDash([]);
       }
       for (const ob of a.observations || []) map.tag("OBS " + ob.id, ...at(ob.n, ob.e), "#ffda74");
     }

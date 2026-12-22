@@ -379,7 +379,7 @@ void runAutopilot(const Options& o) {
         Config cfg = base;
         const auto lines = scenarioLines(plan);
         for (const auto& line : lines) cfg.set(line);
-        try {  // the simulator refuses some plans too, such as one too low among buildings
+        try {  // the simulator refuses some plans too, once it has the ground
           const Scenario s = Scenario::fromConfig(cfg);
           if (sim) {
             sim->updateScenario(s);

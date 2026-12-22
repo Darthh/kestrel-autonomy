@@ -41,13 +41,17 @@ export class City {
     return found.sort((a, b) => b.top - a.top);
   }
   /** The ground station's antennas as [north, east, height above the launch point], one after
-   *  another: a 10 m mast there and, among towers, a relay on the roof of the tallest nearby. */
-  antennas(datum: number) {
-    const mast = [0, 0, 10],
-      [tallest] = this.near([0, 0, 0, 0], 1500);
-    if (!tallest || tallest.top - datum < 100) return mast;
-    const middle = (axis: 0 | 1) => tallest.ring.reduce((sum, p) => sum + p[axis], 0) / tallest.ring.length;
-    return [...mast, ...[middle(1) - this.north, middle(0) - this.east, tallest.top - datum + 6].map((v) => Math.round(v * 10) / 10)];
+   *  another: a 10 m mast there and, among towers, relays on up to seven of the tallest roofs over
+   *  the plan, at least 300 m apart, as a phone network has them. */
+  antennas([s, w, n, e]: number[], datum: number) {
+    const placed = [[0, 0, 10]];
+    for (const roof of this.near([Math.min(s, 0), Math.min(w, 0), Math.max(n, 0), Math.max(e, 0)], 200)) {
+      if (placed.length === 8 || roof.top - datum < 30) break;
+      const middle = (axis: 0 | 1) => roof.ring.reduce((sum, p) => sum + p[axis], 0) / roof.ring.length;
+      const at = [middle(1) - this.north, middle(0) - this.east, roof.top - datum + 6];
+      if (placed.slice(1).every((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) > 300)) placed.push(at);
+    }
+    return placed.flat().map((v) => Math.round(v * 10) / 10);
   }
   /** Parts for the simulator's `buildings` key, with heights from the launch point's ground. */
   obstacles(area: number[], datum: number) {

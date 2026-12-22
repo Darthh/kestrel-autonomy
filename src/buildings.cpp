@@ -34,6 +34,11 @@ double edgeDistance(const Building& b, const Vec2& p) {
   return best;
 }
 
+}  // namespace
+
+double footprintDistance(const Building& building, const Vec2& p) { return contains(building, p) ? 0.0 : edgeDistance(building, p); }
+
+namespace {
 // Where the ray is first inside the prism, or infinity. Heights bound one interval of the ray and
 // each pair of wall crossings another.
 double enter(const Building& b, const Vec3& origin, const Vec3& dir, double max_range) {
@@ -102,30 +107,39 @@ const std::vector<int>* Buildings::at(int i, int j) const {
   return &cells_[static_cast<std::size_t>(i) * static_cast<std::size_t>(cols_) + static_cast<std::size_t>(j)];
 }
 
+template <class F>
+void Buildings::eachWithin(const Vec2& p, double radius, F visit) const {
+  const auto [i0, j0] = cellOf(p.x() - radius, p.y() - radius);
+  const auto [i1, j1] = cellOf(p.x() + radius, p.y() + radius);
+  for (int i = std::max(i0, 0); i <= std::min(i1, rows_ - 1); ++i)
+    for (int j = std::max(j0, 0); j <= std::min(j1, cols_ - 1); ++j)
+      for (const int k : *at(i, j)) visit(list_[static_cast<std::size_t>(k)]);
+}
+
 double Buildings::roof(double north, double east) const {
   double best = -kInf;
-  const auto [i, j] = cellOf(north, east);
-  if (const auto* near = at(i, j))
-    for (const int k : *near) {
-      const Building& b = list_[static_cast<std::size_t>(k)];
-      if (b.top > best && contains(b, Vec2(north, east))) best = b.top;
-    }
+  eachWithin(Vec2(north, east), 0.0, [&](const Building& b) {
+    if (b.top > best && contains(b, Vec2(north, east))) best = b.top;
+  });
   return best;
 }
 
-bool Buildings::touches(const Vec3& p, double radius) const {
-  const Vec2 q = p.head<2>();
-  const auto [i0, j0] = cellOf(q.x() - radius, q.y() - radius);
-  const auto [i1, j1] = cellOf(q.x() + radius, q.y() + radius);
-  for (int i = i0; i <= i1; ++i)
-    for (int j = j0; j <= j1; ++j)
-      if (const auto* near = at(i, j))
-        for (const int k : *near) {
-          const Building& b = list_[static_cast<std::size_t>(k)];
-          if (-p.z() < b.base - radius || -p.z() > b.top + radius) continue;
-          if (contains(b, q) || edgeDistance(b, q) < radius) return true;
-        }
-  return false;
+double Buildings::roofWithin(const Vec2& p, double radius) const {
+  double best = -kInf;
+  eachWithin(p, radius, [&](const Building& b) {
+    if (b.top > best && footprintDistance(b, p) < radius) best = b.top;
+  });
+  return best;
+}
+
+double Buildings::clearance(const Vec3& p, double radius) const {
+  double best = radius;
+  const double up = -p.z();
+  eachWithin(p.head<2>(), radius, [&](const Building& b) {
+    const double over = std::max({b.base - up, up - b.top, 0.0});
+    if (over < best) best = std::min(best, std::hypot(over, footprintDistance(b, p.head<2>())));
+  });
+  return best;
 }
 
 double Buildings::raycast(const Vec3& origin, const Vec3& dir, double max_range) const {
@@ -161,38 +175,6 @@ double Buildings::raycast(const Vec3& origin, const Vec3& dir, double max_range)
 bool Buildings::between(const Vec3& a, const Vec3& b) const {
   const double d = (b - a).norm();
   return d > 1e-6 && std::isfinite(raycast(a, (b - a) / d, d));
-}
-
-std::vector<Zone> Buildings::keepOuts(double level, double clearance) const {
-  std::vector<Zone> out;
-  for (const Building& b : list_) {
-    if (b.top <= level - clearance || b.base >= level + clearance) continue;
-    // The longest line between two corners is the axis; circles along it cover the width.
-    Vec2 p = b.ring[0], q = b.ring[1];
-    for (std::size_t i = 0; i < b.ring.size(); ++i)
-      for (std::size_t j = i + 1; j < b.ring.size(); ++j)
-        if ((b.ring[i] - b.ring[j]).norm() > (p - q).norm()) {
-          p = b.ring[i];
-          q = b.ring[j];
-        }
-    const double length = std::max(1e-6, (q - p).norm());
-    const Vec2 along = (q - p) / length;
-    double left = 0.0, right = 0.0;
-    for (const Vec2& c : b.ring) {
-      left = std::min(left, cross(along, c - p));
-      right = std::max(right, cross(along, c - p));
-    }
-    const double width = right - left;
-    const int n = std::max(1, static_cast<int>(std::ceil(length / std::max(width, 10.0) - 1e-6)));
-    const Vec2 start = p + 0.5 * (left + right) * Vec2(-along.y(), along.x());
-    for (int k = 0; k < n; ++k) {
-      Zone z;
-      z.center = start + along * (length * (k + 0.5) / n);
-      z.radius = std::hypot(0.5 * length / n, 0.5 * width);
-      out.push_back(z);
-    }
-  }
-  return out;
 }
 
 }  // namespace kestrel
