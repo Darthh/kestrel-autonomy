@@ -20,6 +20,7 @@ struct AtlasSite {
   std::array<double, 4> bounds{};           // Web Mercator metres: west, south, east, north
   int size = 0;                             // photo pixels per side
   std::vector<std::uint8_t> grey, water;    // photo grey level; 255 where the census maps water
+  std::vector<std::uint8_t> observation;   // optional independent camera raster on the same grid
   double water_grey = 0.3;                  // mean grey of the photo's water, 0 to 1
   int samples = 0;                          // height samples per side
   std::vector<std::int16_t> heights;        // decimetres; rows north to south, like the photo
@@ -37,7 +38,7 @@ struct AtlasSite {
 
 // Reads site.json and height.i16, plus aerial.gray and water.gray, the raw grey levels that
 // `python -m kestrel_tools.atlas <site>` decodes from the site's aerial.webp and water.png.
-AtlasSite loadAtlasSite(const std::string& folder);
+AtlasSite loadAtlasSite(const std::string& folder, bool alternate = false);
 // The folder of a named site in the source tree's atlas.
 std::string atlasFolder(const std::string& site);
 
@@ -61,7 +62,7 @@ class GroundTexture {
 
  private:
   double noise(double north, double east, double scale, std::uint64_t salt) const;
-  double ground(double north, double east) const;  // the ground as it really is
+  double ground(double north, double east, bool camera = false) const;  // the ground as it really is
   double flatness(double north, double east) const;
   std::uint64_t seed_, map_seed_;
   std::vector<Zone> featureless_;

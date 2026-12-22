@@ -22,6 +22,7 @@ class StereoTracker(StereoOdometry):
         self.inliers = 0
 
     def observe(self, t, left, right):
+        self.delta = None
         prev = self.prev
         self.inliers = 0
         if left.std() < 6 or right.std() < 6:
@@ -34,7 +35,10 @@ class StereoTracker(StereoOdometry):
         if transform is None:
             return None
         v = self.rotation @ transform[:3, 3] / (t - prev[0])
-        return tuple(v) if np.linalg.norm(v) < 45 else None
+        if np.linalg.norm(v) < 45:
+            self.delta = transform
+            return tuple(v)
+        return None
 
 
 class StereoSurvey:

@@ -69,6 +69,9 @@ class StereoOdometry:
         if corners is None:
             return np.empty((0, 2), np.float32), np.empty((0, 3))
         pts = corners.reshape(-1, 2).astype(np.float32)
+        return self.triangulate(left, right, pts)[:2]
+
+    def triangulate(self, left, right, pts):
         matched, ok, _ = cv2.calcOpticalFlowPyrLK(left, right, pts, None, **self.lk)
         ok = ok.ravel() == 1
         disparity = pts[:, 0] - matched[:, 0]
@@ -78,7 +81,7 @@ class StereoOdometry:
         z = f * self.baseline / disparity
         xyz = np.column_stack([(pts[:, 0] - cx) * z / f, (pts[:, 1] - cy) * z / self.K[1, 1], z])
         keep = z < self.max_depth  # far points carry little depth information
-        return pts[keep], xyz[keep]
+        return pts[keep], xyz[keep], np.flatnonzero(ok)[keep]
 
     def motion(self, prev_left, next_left, pts, xyz):
         """Camera motion between two left frames, as a 4x4 transform in rectified coordinates."""

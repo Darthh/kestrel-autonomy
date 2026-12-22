@@ -48,7 +48,19 @@ def decode(site: str) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("sites", nargs="*", help="site folders under dashboard/live/assets/atlas (default: all)")
+    parser.add_argument("--observation", type=Path, help="second north-up image on the same grid")
     args = parser.parse_args()
+    if args.observation:
+        if len(args.sites) != 1 or Path(args.sites[0]).name != args.sites[0] or args.sites[0] in (".", ".."):
+            parser.error("supply one atlas site for --observation")
+        from PIL import Image
+
+        folder = decode(args.sites[0])
+        with Image.open(args.observation) as image, Image.open(folder / "aerial.webp") as ref:
+            if image.size != ref.size:
+                parser.error("observation dimensions must match aerial.webp")
+            (folder / "observation.gray").write_bytes(image.convert("L").tobytes())
+        return
     for site in args.sites or sorted(p.name for p in ATLAS.iterdir() if (p / "aerial.webp").exists()):
         print(decode(site))
 

@@ -81,6 +81,7 @@ class AgentSim {
   // home pad is kept. Used by the live ground station.
   void updateScenario(const Scenario& scenario);
   const Scenario& scenario() const;
+  bool fuseVisualFix(const Vec2& position, double sigma);
   // A measured range to a neighbour at its estimated position. Fused if it passes the gate.
   bool fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma);
   // The latest position beacons heard from other vehicles, for collision avoidance.

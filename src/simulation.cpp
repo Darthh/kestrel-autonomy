@@ -189,7 +189,7 @@ void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFil
 // An atlas site for map_source = atlas:<site>: the map camera's real photo and the ground's heights.
 std::shared_ptr<const AtlasSite> siteFor(const Scenario& s) {
   if (s.map_source.empty()) return nullptr;
-  return std::make_shared<const AtlasSite>(loadAtlasSite(atlasFolder(s.map_source.substr(6))));
+  return std::make_shared<const AtlasSite>(loadAtlasSite(atlasFolder(s.map_source.substr(6)), s.map_camera_alt));
 }
 
 // On an atlas site the ground follows its elevation grid, sized to the survey as the ground
@@ -1136,6 +1136,14 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   st_->s.home = home;
   st_->mission.updateScenario(st_->s);
   st_->safety.setZones(st_->s.no_fly_zones);
+}
+
+bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {
+  if (!position.allFinite() || !(sigma >= 0.1 && sigma <= 1000.0))
+    throw std::invalid_argument("invalid visual fix or uncertainty");
+  const auto fix = positionFixMeasurement(position, Mat2::Identity() * (sigma * sigma));
+  if (st_->reference) st_->reference->update(fix);
+  return st_->nav->update(fix);
 }
 
 bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma) {
