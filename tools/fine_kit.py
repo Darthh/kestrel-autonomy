@@ -252,10 +252,11 @@ def cross(g, outline, thick, paint, turn=pi / 4, count=4, name="Fin"):
 
 
 def ring_text(g, text, x, r, width, low=0.35, paint="Stencil"):
-    """Stencilling on both sides of a store, a little below its middle."""
+    """Stencilling on both sides of a store, a little below its middle. r is its radius, or a function of x where it tapers."""
+    at = r if callable(r) else lambda _: r
     for side in (1, -1):
-        surface = lambda u, v, gap, side=side: (u, side * (r + gap) * cos(v - low), (r + gap) * sin(v - low))
-        stencil(g, surface, text, x, 0, width, paint, True, 1 / r, side > 0, 0.0009)
+        surface = lambda u, v, gap, side=side: (u, side * (at(u) + gap) * cos(v - low), (at(u) + gap) * sin(v - low))
+        stencil(g, surface, text, x, 0, width, paint, True, 1 / at(x), side > 0, 0.0009)
 
 
 # Inert stores. Metres, nose to +x, hung from the origin's height.
@@ -302,7 +303,7 @@ def paveway(g):
         g.torus("Lug", (x, 0, 0.158), (0, 1, 0), 0.017, 0.005, "Alloy", 18, 6)
     g.box("Conduit", (0.0, 0, 0.139), (1.1, 0.03, 0.01), "OliveDark")
     ring_text(g, "INERT", 0.16, 0.1372, 0.24, 0.3)
-    ring_text(g, "TRAINING ONLY", -0.22, 0.1345, 0.32, 0.3)
+    ring_text(g, "TRAINING ONLY", -0.23, lambda u: 0.1365 + 0.0065 * min(0, u + 0.05) / 0.30, 0.32, 0.3)
 
 
 def amraam(g):
