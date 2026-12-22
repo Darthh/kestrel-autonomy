@@ -46,6 +46,7 @@ def frames(cam_dir: Path) -> list[tuple[int, Path]]:
 
 class StereoOdometry:
     max_depth = 15.0
+    motion_prior = None
 
     def __init__(self, sequence: Path):
         K0, D0, self.T_B_C0, size = calibration(sequence / "cam0")
@@ -87,7 +88,16 @@ class StereoOdometry:
         """Camera motion between two left frames, as a 4x4 transform in rectified coordinates."""
         if len(pts) < MIN_INLIERS:
             return None, 0
-        fwd, ok1, _ = cv2.calcOpticalFlowPyrLK(prev_left, next_left, pts, None, **self.lk)
+        initial, flags = None, 0
+        if self.motion_prior is not None:
+            # Project the stereo landmarks into the IMU-predicted next camera.
+            predicted = xyz @ self.motion_prior[:3, :3].T + self.motion_prior[:3, 3]
+            pixels = predicted @ self.K.T
+            valid = pixels[:, 2] > .1
+            initial = pts.copy()
+            initial[valid] = pixels[valid, :2] / pixels[valid, 2:]
+            flags = cv2.OPTFLOW_USE_INITIAL_FLOW
+        fwd, ok1, _ = cv2.calcOpticalFlowPyrLK(prev_left, next_left, pts, initial, flags=flags, **self.lk)
         back, ok2, _ = cv2.calcOpticalFlowPyrLK(next_left, prev_left, fwd, None, **self.lk)
         ok = (ok1.ravel() == 1) & (ok2.ravel() == 1) & (np.linalg.norm(back - pts, axis=1) < 0.7)
         if ok.sum() < MIN_INLIERS:

@@ -10,6 +10,12 @@ import numpy as np
 from .stereo_vo import StereoOdometry
 
 
+def rotation(q):
+    w, x, y, z = q
+    skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
+    return np.eye(3) + 2 * (w * skew + skew @ skew)
+
+
 class StereoTracker(StereoOdometry):
     """Rectified camera motion. No position, simulated velocity or ground-truth depth input."""
 
@@ -68,15 +74,24 @@ class StereoSurvey:
         self.rectify = cv2.initUndistortRectifyMap(self.K, d, None, self.K, size, cv2.CV_32FC1)
         self.output = Path(output) if output else None
         self.frames = self.accepted = 0
+        self.prediction = None
         if self.output:
             self.output.mkdir(parents=True, exist_ok=True)
             (self.output / "camera.json").write_text(json.dumps(dict(K=self.K.tolist(), baseline_m=baseline,
                 camera_to_body=self.R.tolist(), distortion=d.tolist(), size=size, seed=seed, blur=blur)))
 
+    def predict_pose(self, t, state):
+        """Seed feature search from the independent visual-inertial filter, never renderer pose."""
+        current = np.eye(4)
+        current[:3, :3] = rotation(state["q"]) @ self.R
+        current[:3, 3] = state["p"]
+        self.tracker.motion_prior = None
+        if self.prediction is not None and 0 < t - self.prediction[0] < .3:
+            self.tracker.motion_prior = np.linalg.inv(current) @ self.prediction[1]
+        self.prediction = t, current
+
     def render(self, position, q, contrast=1.):
-        w, x, y, z = q
-        skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
-        R = (np.eye(3) + 2 * (w * skew + skew @ skew)) @ self.R
+        R = rotation(q) @ self.R
         rays = self.rays @ R.T.astype(np.float32)
         views = []
         for offset in (0., self.baseline):
