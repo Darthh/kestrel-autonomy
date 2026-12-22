@@ -23,6 +23,7 @@
   <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo results</a> ·
   <a href="https://darthh.github.io/kestrel-autonomy/live/validation.html">Real-world validation</a> ·
   <a href="https://darthh.github.io/kestrel-autonomy/live/#drone-simulator">Drone Simulator</a> ·
+  <a href="https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam">KestrelBeam</a> ·
   <a href="#getting-started">Run locally</a> ·
   <a href="docs/REFERENCE.md">Technical reference</a>
 </p>
