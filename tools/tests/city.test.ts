@@ -16,6 +16,7 @@ const presets = {
 };
 const bay = await FieldSite.load("mission-bay"),
   downtown = await FieldSite.load("san-diego");
+const sites = [bay, downtown, ...(await Promise.all(["pacific-beach", "la-jolla", "miramar", "oceanside"].map((key) => FieldSite.load(key))))];
 const [bayPlan, downtownPlan] = ["mission-bay", "san-diego"].map((site) => template("sandbox", presets, null, site));
 
 test("each city puts its landmarks at their real distance from the launch point", () => {
@@ -27,7 +28,7 @@ test("each city puts its landmarks at their real distance from the launch point"
   const [sn, se] = bay.local(32.7655, -117.2272);
   const sky = bay.city!.near([sn, se, sn, se], 150)[0];
   assert.ok(sky.top - bay.baseHeight > 75 && sky.top - bay.baseHeight < 125, String(sky.top));
-  for (const site of [bay, downtown]) {
+  for (const site of sites) {
     assert.ok(site.city!.parts.every((p) => p.ring.length >= 3 && p.top > p.base));
     // Every corner of the widest part finds it, not only the first.
     const span = (p: { ring: number[][] }) => Math.max(...p.ring.map((c) => c[0])) - Math.min(...p.ring.map((c) => c[0]));
@@ -36,7 +37,27 @@ test("each city puts its landmarks at their real distance from the launch point"
       const [n, e] = [y - site.city!.north, x - site.city!.east];
       assert.ok(site.city!.near([n, e, n, e], 1).includes(wide));
     }
-    assert.ok(site.city!.near([-20, -20, 20, 20], 15).every((p) => p.top - site.baseHeight < 3), "the pads are clear");
+    assert.ok(site.city!.near([-20, -20, 20, 20], 15).every((p) => p.top - site.baseHeight < 3), `${site.key}'s pad is clear`);
+    assert.ok(site.gridReach > 7000, `${site.key} has room to fly: ${site.gridReach} m`);
+  }
+});
+
+test("the landmark models stand where they do in the world, as high as they are", () => {
+  // Published heights and positions, not the models' own: name, latitude, longitude, height above the ground there.
+  const known: [string, number, number, number][] = [
+    ["la-jolla", 32.8664, -117.2284, 58], // the San Diego California Temple's spires
+    ["la-jolla", 32.8811, -117.2376, 36], // Geisel Library
+    ["la-jolla", 32.8399, -117.2447, 13], // the cross on Mount Soledad
+    ["oceanside", 33.2324, -117.3194, 25], // Mission San Luis Rey's bell tower
+    ["mission-bay", 32.772, -117.1905, 43], // the Immaculata's
+    ["san-diego", 32.7315, -117.1522, 60], // the California Tower
+  ];
+  for (const [key, lat, lon, high] of known) {
+    const site = sites.find((s) => s.key === key)!;
+    const [n, e] = site.local(lat, lon);
+    const tallest = site.city!.near([n, e, n, e], 45)[0];
+    const above = tallest.top - site.ground(n, e)!;
+    assert.ok(Math.abs(above - high) < 0.15 * high + 2, `${key} ${lat}: ${above.toFixed(1)} m, not ${high} m`);
   }
 });
 
@@ -115,6 +136,22 @@ test("surveys above and between downtown's towers finish, and one that ignores t
   assert.equal(summary(fly(follow)).done, 7);
   const low = fly({ ...downtownPlan, alt: 40 }, "path_planning = 0\nsafety_monitor = 0\n").frames.at(-1)!;
   assert.ok(low.agents.some((a) => a.outcome === "crashed"));
+});
+
+test("the shoreline survey finishes from every launch point in the cities", { skip: !existsSync(wasm) }, async () => {
+  const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+  for (const site of sites.slice(2)) {
+    const plan = template("sandbox", presets, null, site.key);
+    validate(plan, null, site);
+    const rec = new Recorder(plan, engine.start(config(plan, presets, [], site), plan.seed), site);
+    rec.push(engine.state());
+    while (!rec.frames.at(-1)!.finished) {
+      engine.advance(1);
+      rec.push(engine.state());
+    }
+    const { done, completed } = summary(rec);
+    assert.deepEqual([site.key, done, completed], [site.key, 7, 3]);
+  }
 });
 
 test("a survey that follows the ground keeps its height over real hills", { skip: !existsSync(wasm) }, async () => {

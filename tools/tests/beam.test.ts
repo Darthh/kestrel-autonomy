@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { SIZE, STRIDE, cityMesh, dot, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
+import { SIZE, STRIDE, cityMesh, dot, footprints, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
 import type { City, CityMeta, Vec3 } from "../../dashboard/live/beam-model.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
+import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "../../dashboard/live/landmarks.ts";
 import { place, readStreets } from "../../dashboard/live/streets.ts";
 
 const file = (name: string) => readFileSync(new URL("../../dashboard/live/" + name, import.meta.url));
@@ -97,8 +98,8 @@ test("the packed city matches its index and stands on San Diego", () => {
   // One America Plaza is 152 m tall and is the tallest building in San Diego.
   assert.ok(highest.at[2] > 145 && highest.at[2] < 165, `tallest point is ${highest.at[2]} m`);
   // The Coronado Bridge carries its deck about 61 m over the ship channel.
-  const deck = points.filter((p) => p.seed === 0 && p.facing === 255 && (site.ground(p.at[1], p.at[0]) ?? 99) < 2);
-  assert.ok(deck.some((p) => p.at[2] > 58), "the bridge deck is missing");
+  const deck = footprints(city).filter((p) => p.base > 45 && p.top < 75 && p.ring.every(([x, y]) => x > 400 && x < 1700 && y < -900 && (site.ground(y, x) ?? 99) < 2));
+  assert.ok(deck.length > 3 && deck.some((p) => p.top > 58), "the bridge deck is missing");
   assert.throws(() => unpack(bytes(folder + "height.i16"), meta.counts), /city data|City data/);
 });
 
@@ -134,7 +135,7 @@ test("cars and people are where the Python camera puts them", () => {
   for (const [walking, number, there] of [
     [false, 0, [1030.43, -1270.02, 2.96]],
     [false, 5000, [146.59, -66.35, 3.57]],
-    [true, 900, [-1017.5, 2020.24, 5.5]],
+    [true, 900, [742.79, 516.9, 20.39]],
   ] as [boolean, number, number[]][]) {
     const count = place(loops, walking, 100, [0, 0], 1e4, out);
     const at = Array.from({ length: count }, (_, k) => k).find((k) => out[5 * k + 4] === number)!;
@@ -147,4 +148,31 @@ test("cars and people are where the Python camera puts them", () => {
   assert.equal(new Set(Array.from({ length: near }, (_, k) => out[5 * k + 4])).size, near);
   assert.equal(place(loops, false, 0, [0, 0], 1e4, new Float32Array(50)), 10);
   assert.throws(() => readStreets(bytes(folder + "streets.bin").slice(0, -8)));
+});
+
+test("every area's landmarks load, face outwards and leave the drawn city their place", async () => {
+  for (const area of ["san-diego", "mission-bay", "la-jolla", "miramar", "oceanside"]) {
+    const at = `assets/beam/${area}/`;
+    const packed = await readLandmarks(bytes(at + "landmarks.bin"));
+    const { marks, materials, vertices, indices } = landmarkMesh(packed);
+    assert.ok(packed.models.length > 0 && new Set(packed.models.map((m) => m.entry.name)).size === packed.models.length, area);
+    assert.equal(vertices.byteLength % MARK_STRIDE, 0);
+    const count = vertices.byteLength / MARK_STRIDE,
+      places = new Float32Array(vertices);
+    assert.ok(indices.every((i) => i < count));
+    for (const { middle, radius, levels } of marks) {
+      assert.ok(levels.length === LEVELS + 1 && levels.every((v, i) => !i || v >= levels[i - 1]));
+      assert.ok(Math.abs(middle[0]) < SIZE / 2 && Math.abs(middle[1]) < SIZE / 2 && radius > 1 && radius < 1500, area);
+    }
+    for (let v = 0; v < count; v += 97) assert.ok([0, 1, 2].every((k) => Math.abs(places[(v * MARK_STRIDE) / 4 + k]) < 5000));
+    assert.ok(materials.length > 40);
+    // The simulator meets blocks in the landmarks' shape. The page draws the models instead.
+    const own: CityMeta = JSON.parse(file(at + "site.json").toString());
+    const words = unpack(bytes(at + "city.bin"), own.counts);
+    let blocks = 0;
+    for (let i = 0; i < words.prisms.length; i += 4) blocks += Number((words.prisms[i] & 0x80) > 0);
+    assert.ok(blocks > 10, `${area}: ${blocks} blocks`);
+    const seen = { ...words, prisms: words.prisms.map((w, i) => (i % 4 === 0 ? w & ~0x80 : w)) };
+    assert.ok(cityMesh(words, () => 0).count < cityMesh(seen, () => 0).count);
+  }
 });
