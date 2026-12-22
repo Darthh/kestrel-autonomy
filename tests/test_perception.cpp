@@ -40,6 +40,34 @@ TEST(SarCamera, NavigationErrorMovesTheGeolocationAndItsCovarianceSaysSo) {
   EXPECT_GT(dets[0].cov(0, 0), 25.0);
 }
 
+TEST(SarCamera, AWingsCameraIsHonestInATurnAndDropsGrazingLooks) {
+  // Banked 35 degrees at 60 m, a camera fixed to the wing looks far out to the side: at one person
+  // 50 degrees from straight down, and at another 65 degrees out, where a pixel is too coarse.
+  const double bank = 35.0 * kPi / 180.0, h = 60.0;
+  NavState x = hoverAt(Vec3(0, 0, -h));
+  x.q = Quat(Eigen::AngleAxis<double>(bank, Vec3::UnitX()));
+  const Vec2 person(0, -h * std::tan(50.0 * kPi / 180.0)), grazing(0, -h * std::tan(65.0 * kPi / 180.0));
+  const MatN P = MatN::Identity() * 1e-10;
+  CameraSpec spec;
+  spec.detect_prob = 1.0;
+  spec.false_alarms = 0.0;
+  double nees[2] = {0.0, 0.0};
+  for (const bool banks : {false, true}) {
+    spec.banks = banks;
+    SarCamera both(spec, {person, grazing}, 3);
+    EXPECT_EQ(both.observe(x.p, x.q, x, P).size(), banks ? 1u : 2u);
+    SarCamera cam(spec, {person}, 4);
+    for (int i = 0; i < 2000; ++i) {
+      const auto dets = cam.observe(x.p, x.q, x, P);
+      ASSERT_EQ(dets.size(), 1u);
+      const Vec2 r = dets[0].position - person;
+      nees[banks] += r.dot(dets[0].cov.inverse() * r) / 2000.0;
+    }
+  }
+  EXPECT_NEAR(nees[1], 2.0, 0.25);  // two dimensions: 2 means the stated uncertainty is right
+  EXPECT_GT(nees[0], 3.0);          // the straight-down form is overconfident here
+}
+
 TEST(SarCamera, AGimbalSeesAlongItsAimAndFadesWithRange) {
   // A drone at 100 m; targets 400, 800 and 1100 m north. Looking straight down it sees none of
   // them; aimed at each, it sees it at detect_prob out to half of max_range (slant), less often

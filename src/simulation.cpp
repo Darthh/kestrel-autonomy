@@ -297,6 +297,7 @@ struct AgentSim::State {
       cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
       cam.detect_prob = s.detect_prob;
       cam.false_alarms = s.false_alarm_rate;
+      cam.banks = s.airframe != "multirotor";
       sar_start = placeTargets(s.sar_targets, s.survey, scene_seed * 31 + 7);
       camera = std::make_unique<SarCamera>(cam, sar_start, seed + 99);
       tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));

@@ -14,7 +14,7 @@ For the default Mountain rescue exercise, a local WebAssembly run at seed 1 prod
 
 ## Model and limits
 
-The simulation places one set of people for the entire fleet. Each aircraft has independent optical and thermal detector noise. The thermal proxy uses 80% of the optical field angle, twice its angular noise and the same weather-dependent detection probability. Both detectors use the existing simulated bearing and geolocation model and share the aircraft's estimated pose. There is no radiometric simulation or image classifier. Existing optical-only reference metrics retain their original meaning.
+The simulation places one set of people for the entire fleet. Each aircraft has independent optical and thermal detector noise. The thermal proxy uses 80% of the optical field angle, twice its angular noise and the same weather-dependent detection probability. Both detectors use the existing simulated bearing and geolocation model and share the aircraft's estimated pose. There is no radiometric simulation or image classifier. A camera fixed to a wing looks far to the side in a turn. Its position error is stretched along that line of sight, and it drops looks more than 60 degrees from straight down. Existing optical-only reference metrics retain their original meaning.
 
 The browser receives confirmed local tracks with their last detection time, estimated position and horizontal covariance. It associates new sources by the nearest compatible estimate inside a two-dimensional 99% chi-square gate. It never merges two different IDs from the same detector. Each new cumulative report replaces the previous one from that source. Equal weights on the inverse covariances limit overconfidence from correlated navigation error.
 

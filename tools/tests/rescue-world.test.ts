@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Engine, Recorder } from "../../dashboard/live/recorder.ts";
 import { config, template } from "../../dashboard/live/missions.ts";
+import { objectivePlan } from "../../dashboard/live/commander.ts";
 import { ellipse, rescueTracks } from "../../dashboard/live/rescue-world.ts";
 import { worldPanel } from "../../dashboard/live/rescue-view.ts";
 import type { Observation } from "../../dashboard/live/recorder.ts";
@@ -96,4 +97,24 @@ test("Mountain rescue fuses real optical and thermal WASM outputs across aircraf
   assert.ok(tracks.some((t) => new Set(t.sources.map((s) => s.sensor)).size === 2));
   assert.ok(tracks.every((t) => [t.n, t.e, ...t.cov, t.score].every(Number.isFinite)));
   assert.deepEqual(rescueTracks(rec, 0), []);
+});
+
+test("A V-BAT fleet banking over the search does not turn ten people into a hundred", {
+  skip: !existsSync(wasm),
+}, async () => {
+  const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+  const presets = { sandbox: { title: "sandbox", text: "comm_drop=0.2\ncomm_range=1500\nfence_radius=1200\nduration=900" } };
+  const draft = { ...template("sandbox", presets), profile: "vbat", preset: false, count: 3 };
+  const plan = objectivePlan(draft, { goal: "rescue", minutes: 12, reserve: 20, coverage: 90 }, 1);
+  assert.equal(plan.count, 3);
+  const layers = engine.start(config(plan, presets, [], {} as FieldSite), 1);
+  assert.equal(layers.airframe, "tailsitter");
+  const rec = new Recorder(plan, layers, { baseHeight: 0 } as FieldSite);
+  rec.push(engine.state());
+  while (!rec.frames.at(-1)!.finished) {
+    engine.advance(0.5);
+    rec.push(engine.state());
+  }
+  const found = rescueTracks(rec, rec.frames.length - 1).length;
+  assert.ok(found >= 7 && found <= 16, `${found} shared tracks for ten people`);
 });

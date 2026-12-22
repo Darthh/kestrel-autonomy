@@ -88,8 +88,8 @@ export function decisionCenter({ read, show, send, modal }: Station) {
         ["Estimated margin after current assignments", signed(pilot.finishMargin)],
         ["Estimated margin returning now", signed(pilot.returnMargin)],
         ["Lanes released", f.lanes.filter(([owner, done]) => owner === id && done < 0).length],
-      ]) + '<div class="row"><button id="compareReturn">Simulate both options</button>' +
-        '<button id="approveReturn" class="primary">Approve return</button><button id="declineReturn">Decline</button></div>' +
+      ]) + '<div class="row"><button id="compareReturn" class="button">Simulate both options</button>' +
+        '<button id="approveReturn" class="primary">Approve return</button><button id="declineReturn" class="button">Decline</button></div>' +
         '<div id="returnForecast" aria-live="polite"></div>' : ""}
       ${history.length ? "<h3>Decision history</h3>" + history.map(x =>
         "<p>" + clock(x.t) + " · " + esc(x.text) + "</p>").join("") : ""}
