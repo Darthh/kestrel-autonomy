@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <title>KestrelBeam · Kestrel Autonomy</title>
+    <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
+    <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="beam.css" />
+  </head>
+  <body>
+    <main>
+      <canvas
+        id="city"
+        tabindex="0"
+        role="img"
+        aria-label="3D map of downtown San Diego. Arrow keys move, Q and E turn, R and F tilt, plus and minus zoom."
+      ></canvas>
+      <header>
+        <h1>KestrelBeam</h1>
+        <p>San Diego, 5 × 5 km</p>
+      </header>
+      <p id="status" role="status">Loading San Diego</p>
+      <form id="controls" aria-label="Map controls" hidden>
+        <div id="places" role="group" aria-label="Views"></div>
+        <label class="time">Time <input id="hour" type="range" min="5" max="22" step="0.1" value="16" /><output id="clock" for="hour"></output></label>
+        <button type="button" id="mesh" aria-pressed="false" title="Show the triangles the city is built from">Mesh</button>
+      </form>
+      <footer>
+        <span class="hint">Drag to turn · Right-drag to move · Scroll to zoom</span>
+        <span
+          >Photos, terrain and lidar: USGS. Map data:
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>,
+          <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></span
+        >
+      </footer>
+    </main>
+    <script type="module" src="beam.js"></script>
+  </body>
+</html>

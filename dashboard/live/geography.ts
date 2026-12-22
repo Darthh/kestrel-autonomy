@@ -43,8 +43,8 @@ export class FieldSite {
   declare bounds: [LatLng, LatLng];
   declare gridReach: number;
   declare baseHeight: number;
-  static async load(key: string) {
-    const path = `assets/atlas/${key}/`;
+  static async load(key: string, folder = "atlas") {
+    const path = `assets/${folder}/${key}/`;
     const [meta, data] = await Promise.all([
       read(path + "site.json", "json") as Promise<SiteMeta>,
       read(path + "height.i16", "arrayBuffer"),

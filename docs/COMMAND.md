@@ -51,6 +51,18 @@ The Reaper starts and stays at least 1,500 m up. It uses the quad flight model w
 
 The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 
+## Explore San Diego in 3D
+
+Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of a 5 × 5 km square of San Diego: downtown, the bay, the whole Coronado Bridge and the southern part of Balboa Park. The terrain and photos are USGS survey data. Building heights were measured by aerial lidar.
+
+| Action | Mouse or touch | Keys |
+| --- | --- | --- |
+| Turn and tilt | Drag | Q / E, R / F |
+| Move | Right-drag, or Shift-drag, or two fingers | W A S D or arrows |
+| Zoom | Scroll or pinch | + / − |
+
+**Time** moves the sun from 05:00 to 22:00 solar time. After sunset the windows and street lights come on. **Mesh** shows the triangles around the point you are looking at. [How the city is built, and its limits](../dashboard/live/assets/beam/README.md)
+
 ## Start at Mission Bay
 
 The station opens **Shoreline survey** with three Shield AI V-BATs. Each of the seven survey legs is 750 m long. Adjacent legs are 150 m apart, spanning 900 m across the survey. The planned legs total 5.25 km across the fleet. The recorder also counts travel to the survey, turns and returns to base, so recorded distances vary.
@@ -67,7 +79,7 @@ The **Command** view (the default) draws the picture an operator's C2 software w
 - **Geometry.** Range rings and a compass rose surround HOME. A line from HOME to the selected aircraft is labelled with bearing and range. The selected aircraft also shows its camera footprint on the ground (the synthetic nadir camera's frame, with its centre marked) and a dotted line to the point its guidance is flying to.
 - **Grid and cursor.** The MGRS grid follows UTM, drawn from a local fit that is good to well under a metre across a field map. Move the cursor to read MGRS, latitude and longitude, ground elevation, and range and bearing from HOME.
 - **Status strip.** Across the top of the map for the selected aircraft: flight mode (`MISSION`, `RTL`, `LAND · EMERG`, `NO TLM`), navigation source and 2σ, link bars against the radio range, fuel or battery with minutes left, wind (direction it blows from), remaining lanes and distance to the next waypoint, and mission elapsed time.
-- **Master warning and caution.** In the header, red for critical alerts and amber for warnings. They flash until you select them, which acknowledges every alert of that level. Advisories are cyan in the log.
+- **Master warning and caution.** Left of the survey figures, red for critical alerts and amber for warnings. They flash until you select them, which acknowledges every alert of that level. Advisories are cyan in the log.
 - **Instruments and camera.** The detail panel's primary flight display draws attitude from the engine's quaternion, with ground-speed and height tapes and a heading tape. **Camera** shows the synthetic feed with a full-motion-video overlay: sensor and frame-centre MGRS, height, slant range, field of view, UTC and a reticle.
 - **Dark streets.** **Layers → Dark streets** inverts OpenStreetMap to grey, the dark basemap of C2 displays. `?basemap=dark` in the address opens with it.
 
