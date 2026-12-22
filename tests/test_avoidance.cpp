@@ -189,3 +189,22 @@ TEST(Avoidance, AllowingForTheVelocityLagSwervesInsteadOfBrakingHeadOn) {
   EXPECT_GT(closest(1.0, 27.5), 12.5);
   EXPECT_GT(closest(1.0, 40.0), 13.0);  // and with room to spare nothing is lost
 }
+
+TEST(Avoidance, DronesFarAwayChangeNothing) {
+  AvoidParams params;
+  for (int k = 0; k < 64; ++k) {
+    const double a = 0.1 * k;
+    Neighbour close;
+    close.p = Vec3(40.0 * std::cos(a), 40.0 * std::sin(a), 0.0);
+    close.v = -0.15 * close.p;
+    std::vector<Neighbour> crowd{close};
+    const Vec3 alone = avoidVelocity(Vec3::Zero(), Vec3(5, 0, 0), Vec3(6, 1, 0), 0.5, crowd, params);
+    for (int i = 0; i < 60; ++i) {
+      Neighbour far;
+      far.p = Vec3(2000.0 + 30.0 * i, -900.0, 0.0);
+      far.v = Vec3(-8, 0, 0);
+      crowd.insert(crowd.begin() + i / 2, far);
+    }
+    EXPECT_EQ(avoidVelocity(Vec3::Zero(), Vec3(5, 0, 0), Vec3(6, 1, 0), 0.5, crowd, params), alone) << k;
+  }
+}

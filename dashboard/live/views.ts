@@ -1,5 +1,5 @@
 import { callsign, clock, colors } from "./geography.ts";
-import { CLEARANCE, missions, weather, sites, estimate, validate, elevations } from "./missions.ts";
+import { CLEARANCE, MAX_FLEET, missions, weather, sites, estimate, validate, elevations } from "./missions.ts";
 import { cities } from "./city.ts";
 import { objectives } from "./commander.ts";
 import { activity, summary } from "./recorder.ts";
@@ -149,7 +149,7 @@ export function form(p: Plan, models: AircraftPreset[]) {
     (p.preset ? "Illustrative survey preset" : "Generic simulation physics") +
     "</p>" +
     '<div class="triple">' +
-    inp("count", "Aircraft", 1, locked ? 1 : 6) +
+    inp("count", "Aircraft", 1, locked ? 1 : MAX_FLEET) +
     inp("seed", "Seed", 0, 999999) +
     inp("alt", "Altitude m", 15, 6000) +
     "</div>" +

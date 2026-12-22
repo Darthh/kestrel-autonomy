@@ -315,3 +315,47 @@ TEST(SwarmWorld, LateRateLimitedRelayedMessagesStillReachTheAuction) {
   owners.erase(-1);
   EXPECT_EQ(owners.size(), 3u);
 }
+
+TEST(LargeFleet, SharesTheRowsInPiecesAndKeepsApart) {
+  const Scenario s = Scenario::fromConfig(Config::parse(
+      "agents = 24\nsurvey = 100 -200 400 200\nsurvey_spacing = 50\nlane_length = 100\nfence_radius = 1500\ncomm_range = 3000\nduration = 300\naltitude = 20"));
+  SwarmWorld world(s, 1);
+  ASSERT_EQ(world.lanes().size(), 27u);  // nine rows of 300 m
+  for (const Lane& lane : world.lanes()) EXPECT_NEAR((lane.b - lane.a).norm(), 100.0, 1e-9);
+  // Launch pads stand in rows of ten, not in a line of 700 m.
+  for (int i = 0; i < 24; ++i) {
+    EXPECT_LE(std::abs(world.agent(i).scenario().home[1]), 135.0);
+    EXPECT_LE(world.agent(i).scenario().home[0], 0.0);
+    for (int j = 0; j < i; ++j) EXPECT_GE(std::hypot(world.agent(i).scenario().home[0] - world.agent(j).scenario().home[0],
+                                                     world.agent(i).scenario().home[1] - world.agent(j).scenario().home[1]), 29.9);
+  }
+  double apart = 1e9;
+  long k = 0;
+  while (world.step()) {
+    if (++k % 20) continue;
+    for (int i = 0; i < 24; ++i) {
+      for (int j = 0; j < i; ++j) {
+        if (world.agent(i).mission().airborne() && world.agent(j).mission().airborne())
+          apart = std::min(apart, (world.agent(i).truth().p - world.agent(j).truth().p).norm());
+      }
+    }
+  }
+  EXPECT_GT(apart, 8.0);
+  std::set<int> workers;
+  for (std::size_t lane = 0; lane < world.lanes().size(); ++lane) {
+    EXPECT_GE(world.laneDoneBy(static_cast<int>(lane)), 0) << lane;
+    workers.insert(world.laneDoneBy(static_cast<int>(lane)));
+  }
+  EXPECT_GT(workers.size(), 8u);
+  for (int i = 0; i < 24; ++i) EXPECT_EQ(world.agent(i).outcome(), "completed") << i;
+}
+
+TEST(LargeFleet, HasItsLimits) {
+  const auto read = [](const std::string& text) { return Scenario::fromConfig(Config::parse(text)); };
+  EXPECT_EQ(read("agents = 100\nagent_failures = 99@50").agents, 100);
+  EXPECT_ANY_THROW(read("agents = 101"));
+  EXPECT_ANY_THROW(read("agents = 9\nairframe = tailsitter"));  // too few heights for so many wings
+  EXPECT_EQ(read("agents = 8\nairframe = tailsitter").agents, 8);
+  EXPECT_ANY_THROW(read("agents = 1\nlane_length = 100"));
+  EXPECT_ANY_THROW(read("agents = 4\nlane_length = 10"));
+}

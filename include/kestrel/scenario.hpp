@@ -35,6 +35,7 @@ struct Scenario {
   double duration = 600.0;      // s, hard stop
   double altitude = 40.0;       // m above home
   static constexpr double kWingBand = 20.0;
+  static constexpr int kMaxAgents = 100, kMaxWings = 8;  // each wing needs a survey height of its own
   double wing_band = 0.0;       // m, assigned internally to each wing in a survey fleet
   double cruise_speed = 10.0;   // m/s
   std::array<double, 4> survey{100.0, -150.0, 400.0, 150.0};  // north0 east0 north1 east1
@@ -42,6 +43,7 @@ struct Scenario {
   int survey_passes = 1;  // repeated sweeps, each unlocked by completing the last
   double survey_until = 0.0;  // absolute time to start recovery, zero disables
   double survey_spacing = 60.0;  // m between lawnmower rows
+  double lane_length = 0.0;      // m: a team shares each row in pieces of at most this; 0 = whole rows
   double fence_radius = 800.0;   // m, circle around home
 
   double battery_start = 100.0;           // %

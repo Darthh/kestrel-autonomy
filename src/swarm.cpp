@@ -84,7 +84,10 @@ Scenario agentScenario(const Scenario& s, int i) {
     si.wing_band = Scenario::kWingBand * (i + 1);
     si.altitude += si.wing_band;
   }
-  si.home = {0.0, (i - 0.5 * (s.agents - 1)) * kPadSpacing};
+  // One line of launch pads, or for a larger team rows of ten, one behind another.
+  constexpr int kRow = 10;
+  if (s.agents <= Scenario::kMaxWings) si.home = {0.0, (i - 0.5 * (s.agents - 1)) * kPadSpacing};
+  else si.home = {-kPadSpacing * std::floor(1.0 * i / kRow), (i % kRow - 0.5 * (kRow - 1)) * kPadSpacing};
   return si;
 }
 
@@ -293,6 +296,7 @@ struct SwarmWorld::Impl {
       speed.push_back(laneSpeed(si));
     }
     relay_for.assign(un, -1);
+    waiting.assign(un, 0);
     relay_arrived.assign(un, -1.0);
     relay_ended.assign(un * un, -1.0);
     intruder_tracks.assign(un, std::vector<IntruderTrack>(aircraftCount()));
@@ -581,6 +585,7 @@ struct SwarmWorld::Impl {
     }
     m.setWaypoints(std::move(wps), std::move(transit));
     plan[i] = std::move(items);
+    waiting[i] = 0;
     assignments.push_back({agents[i]->time(), {static_cast<int>(i), cbba[i].path()}});
   }
 
@@ -1190,6 +1195,12 @@ struct SwarmWorld::Impl {
       if (recalled[i]) continue;
       if (relay_for[i] < 0) cbba[i].buildBundle(position(i), t);
       if (relay_for[i] < 0 && planLanes(i) != desiredOrder(i)) replan(i);
+      // Hovering where its last lane ended, an idle drone would block the others' lanes and way home.
+      // Where there are few of them, it waits there, ready.
+      if (un > static_cast<std::size_t>(Scenario::kMaxWings) && relay_for[i] < 0 && cbba[i].path().empty() && airborne(i) && !waiting[i]) {
+        agents[i]->mission().setWaypoints({Vec3(homes[i][0], homes[i][1], -agents[i]->scenario().altitude)}, {1});
+        waiting[i] = 1;
+      }
       if (cbba[i].allDone()) agents[i]->mission().closeSurvey();
     }
     return true;
@@ -1225,6 +1236,7 @@ struct SwarmWorld::Impl {
   std::vector<CbbaAgent> cbba;
   std::vector<char> multirotor;  // can hover in place, so can hold as a relay
   std::vector<double> speed;     // m/s each drone flies its lanes at
+  std::vector<char> waiting;     // sent to wait over its pad, with nothing to do
   std::vector<int> relay_for;    // the silent teammate each drone is holding as a relay for, or -1
   std::vector<double> relay_arrived;  // when that relay reached its hold point, or -1
   std::vector<double> relay_ended;    // [relay * n + silent]: newest beacon heard when it last stood down

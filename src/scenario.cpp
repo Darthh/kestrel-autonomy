@@ -179,7 +179,12 @@ std::vector<Lane> surveyLanes(const Scenario& s) {
       const bool focus = !p.empty() && (e >= p[1] - s.survey_spacing / 2 || r == rows - 1) &&
                          e <= p[3] + s.survey_spacing / 2;
       const int preferred = s.survey_passes > 1 ? (r + pass) % s.agents : -1;
-      lanes.push_back({Vec3(n0, e, -s.altitude), Vec3(n1, e, -s.altitude), focus ? 4.0 : 1.0, pass, preferred});
+      // A large team shares each row in pieces, or there would be fewer rows than drones.
+      const int pieces = s.lane_length > 0.0 ? std::max(1, static_cast<int>(std::ceil(std::abs(n1 - n0) / s.lane_length - 1e-9))) : 1;
+      for (int k = 0; k < pieces; ++k) {
+        const double a = n0 + (n1 - n0) * k / pieces, b = n0 + (n1 - n0) * (k + 1) / pieces;
+        lanes.push_back({Vec3(a, e, -s.altitude), Vec3(b, e, -s.altitude), focus ? 4.0 : 1.0, pass, preferred});
+      }
     }
   }
   return lanes;
@@ -216,7 +221,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "mag_nav", "mag_grid", "mag_truth_grid", "mag_step", "mag_height", "mag_noise_nt", "mag_bias_nt",
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "survey_priority", "survey_passes", "survey_until",
-      "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
+      "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing", "lane_length",
       "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "vo_outages",
@@ -372,7 +377,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.threats = c.text("threats", s.threats);
   s.threat_margin = c.number("threat_margin", s.threat_margin);
   s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
-  s.agents = integer(c, "agents", s.agents, 1, 8);
+  s.lane_length = c.number("lane_length", s.lane_length);
+  s.agents = integer(c, "agents", s.agents, 1, Scenario::kMaxAgents);
   if (c.has("airframes")) {
     std::istringstream frames(c.text("airframes", ""));
     std::string frame;
@@ -645,8 +651,8 @@ Scenario Scenario::fromConfig(const Config& c) {
     s.utm_traffic_margin = {v[0], v[1]};
   }
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
-  s.agent_returns = indexedTimes(c, "agent_returns", "agent", 7);
-  s.agent_failures = indexedTimes(c, "agent_failures", "agent", 7);
+  s.agent_returns = indexedTimes(c, "agent_returns", "agent", Scenario::kMaxAgents - 1);
+  s.agent_failures = indexedTimes(c, "agent_failures", "agent", Scenario::kMaxAgents - 1);
   s.rotor_model = c.number("rotor_model", 0.0) != 0.0;
   s.rotors = integer(c, "rotors", s.rotors, 4, 6);
   s.motor_failures = indexedTimes(c, "motor_failures", "rotor", 5);
@@ -881,7 +887,11 @@ Scenario Scenario::fromConfig(const Config& c) {
           "contingency must be rules, learned, shielded or external");
   require((s.contingency != "learned" && s.contingency != "shielded") || s.contingency_weights.size() == 6,
           "a learned contingency policy needs six contingency_weights");
-  require(s.agents >= 1 && s.agents <= 8, "agents must be in [1, 8]");
+  require(s.agents >= 1 && s.agents <= Scenario::kMaxAgents, "agents must be in [1, 100]");
+  require(s.agents <= Scenario::kMaxWings || (s.airframes.empty() ? s.airframe == "multirotor"
+                                                                  : std::all_of(s.airframes.begin(), s.airframes.end(), [](const std::string& a) { return a == "multirotor"; })),
+          "more than 8 drones must all be multirotors: each wing needs a survey height of its own");
+  require(s.lane_length == 0.0 || (s.lane_length >= 30.0 && s.agents > 1), "lane_length is for a team, and at least 30 m");
   require(s.sar_targets >= 0 && s.sar_targets <= 100, "sar_targets must be in [0, 100]");
   require(s.camera_fov > 10.0 && s.camera_fov < 170.0, "camera_fov must be in (10, 170) degrees");
   require(s.camera == "nadir" || s.camera == "gimbal", "camera must be nadir or gimbal");
