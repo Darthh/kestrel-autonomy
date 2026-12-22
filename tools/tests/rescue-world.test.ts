@@ -82,8 +82,8 @@ test("Mountain rescue fuses real optical and thermal WASM outputs across aircraf
   const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
   const presets = { sandbox: { title: "sandbox", text: "comm_drop=0.2\ncomm_range=1500\nfence_radius=1200\nduration=900" } };
   const plan = template("mountain", presets);
-  const layers = engine.start(config(plan, presets, [], {} as FieldSite), plan.seed);
-  const rec = new Recorder(plan, layers, { baseHeight: 0 } as FieldSite);
+  const layers = engine.start(config(plan, presets, [], { ground: () => 0, baseHeight: 0 }), plan.seed);
+  const rec = new Recorder(plan, layers, { ground: () => 0, baseHeight: 0 } as unknown as FieldSite);
   assert.equal(plan.count, 3);
   assert.deepEqual(layers.rescue_drift, [0, 0]);
   rec.push(engine.state());
@@ -107,9 +107,9 @@ test("A V-BAT fleet banking over the search does not turn ten people into a hund
   const draft = { ...template("sandbox", presets), profile: "vbat", preset: false, count: 3 };
   const plan = objectivePlan(draft, { goal: "rescue", minutes: 12, reserve: 20, coverage: 90 }, 1);
   assert.equal(plan.count, 3);
-  const layers = engine.start(config(plan, presets, [], {} as FieldSite), 1);
+  const layers = engine.start(config(plan, presets, [], { ground: () => 0, baseHeight: 0 }), 1);
   assert.equal(layers.airframe, "tailsitter");
-  const rec = new Recorder(plan, layers, { baseHeight: 0 } as FieldSite);
+  const rec = new Recorder(plan, layers, { ground: () => 0, baseHeight: 0 } as unknown as FieldSite);
   rec.push(engine.state());
   while (!rec.frames.at(-1)!.finished) {
     engine.advance(0.5);

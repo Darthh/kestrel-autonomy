@@ -27,6 +27,50 @@ export function unpack(data: ArrayBuffer, counts: CityMeta["counts"]): City {
 const metres = (q: number) => (q / 65535 - 0.5) * SIZE;
 const signed = (q: number) => (q << 16) >> 16; // decimetres are stored as signed 16-bit words
 
+/** The outline and height of one building part, boat or stretch of bridge deck. */
+export interface Footprint {
+  /** Corners as [x, y] metres from the middle of the square. */
+  ring: [x: number, y: number][];
+  /** Metres above NAVD 88. */
+  base: number;
+  top: number;
+}
+/** Everything solid in the city, for the simulator. Courtyards are left out of a ring. */
+export function footprints(city: City): Footprint[] {
+  const out: Footprint[] = [];
+  const xy = (words: Uint16Array, i: number): [number, number] => [metres(words[i]), -metres(words[i + 1])];
+  for (let i = 0, ring = 0, point = 0; i < city.prisms.length; i += 4) {
+    const loops = city.prisms[i] & 0xff,
+      rise = (city.prisms[i] >> 8) & 0x7f;
+    const corners = city.rings[ring];
+    out.push({
+      ring: Array.from({ length: corners }, (_, k) => xy(city.points, 2 * (point + k))),
+      base: signed(city.prisms[i + 2]) / 10,
+      top: (signed(city.prisms[i + 3]) + rise) / 10,
+    });
+    for (let r = 0; r < loops; r++) point += city.rings[ring++];
+  }
+  // Decks in stretches of up to 24 m, 1.6 m thick with 0.9 m parapets.
+  for (let i = 0, at = 0; i < city.decks.length; i += 2) {
+    const [n, width] = city.decks.subarray(i, i + 2);
+    for (let k = 0; k + 1 < n; k += 3) {
+      const end = Math.min(n - 1, k + 3);
+      const [[ax, ay], [bx, by]] = [k, end].map((j) => xy(city.deckPoints, 3 * (at + j)));
+      const heights = Array.from({ length: end - k + 1 }, (_, j) => signed(city.deckPoints[3 * (at + k + j) + 2]) / 10);
+      const length = Math.hypot(bx - ax, by - ay);
+      if (length < 1) continue;
+      const [sx, sy] = [(-(by - ay) / length) * (width / 2), ((bx - ax) / length) * (width / 2)];
+      out.push({
+        ring: [[ax + sx, ay + sy], [bx + sx, by + sy], [bx - sx, by - sy], [ax - sx, ay - sy]],
+        base: Math.min(...heights) - 1.6,
+        top: Math.max(...heights) + 0.9,
+      });
+    }
+    at += n;
+  }
+  return out.filter((p) => p.top - p.base > 0.2); // the simulator refuses a part with no height
+}
+
 /** Bytes per vertex: x, y (1/65535 of the square), z, wall base and top (dm), distance along the
  *  wall and its length (dm), wall direction (255 = flat roof) and a per-building seed (0 = concrete).
  *  A length of 0 marks a sloping face: the distance is then its pitch in hundredths of a radian. */

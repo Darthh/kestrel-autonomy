@@ -1,4 +1,5 @@
 import { models as names, proxy } from "./airframes.ts";
+import { cities } from "./city.ts";
 import { checkIntent } from "./commander.ts";
 import type { AircraftPreset } from "./airframes.ts";
 import type { Intent } from "./commander.ts";
@@ -48,7 +49,7 @@ export interface Plan {
   weather: string;
   /** Seconds into the flight at which one aircraft fails, or 0. */
   loss: number;
-  /** Fly over the site's terrain grid. */
+  /** Fly over the site's real ground, and among its buildings where there is a city. */
   grid: boolean;
   loaded: boolean;
   sea: number;
@@ -106,6 +107,7 @@ export interface Estimate {
 // Shared links never accept arbitrary scenario text, HTML or remote scripts.
 export const sites: Record<string, string> = {
   "mission-bay": "Mission Bay",
+  "san-diego": "Downtown San Diego",
   "torrey-pines": "Torrey Pines",
   "san-elijo": "San Elijo Lagoon",
   hodges: "Lake Hodges",
@@ -245,9 +247,10 @@ export function template(id: string, presets: Presets, model?: AircraftPreset | 
   const a = params(presets[m.source].text);
   const custom = model?.lines?.length && !m.ship && !m.skill;
   if (custom) Object.assign(a, params(model.lines.join("\n")));
+  const place = site || m.site;
   return {
     id,
-    site: site || m.site,
+    site: place,
     profile: model?.id || m.profile || (m.ship ? "mq8c" : "bolt"),
     fleet: [],
     preset: !!custom,
@@ -255,7 +258,8 @@ export function template(id: string, presets: Presets, model?: AircraftPreset | 
     seed: 1,
     weather: m.weather || "clear",
     loss: m.loss || 0,
-    grid: false,
+    // The real world, wherever it has been surveyed.
+    grid: Object.hasOwn(cities, place) && !m.ship && !custom,
     loaded: false,
     sea: m.ship ? 3 : 0,
     filter: "eskf",
@@ -263,7 +267,8 @@ export function template(id: string, presets: Presets, model?: AircraftPreset | 
     priority: custom ? null : m.priority || null,
     area: !custom && m.area ? [...m.area] : (a.survey.split(/\s+/).map(Number) as Rect),
     spacing: Number((!custom && m.spacing) || a.survey_spacing || 60),
-    alt: Number(a.altitude || 40),
+    // Above most of downtown; its tallest towers are flown round.
+    alt: place === "san-diego" && !custom ? 120 : Number(a.altitude || 40),
     skill: m.skill || "survey",
     orbit: 80,
     dwell: 120,
@@ -278,6 +283,8 @@ const inside = (v: unknown, lo: number, hi: number): v is number => Number.isInt
 // The loaded atlas can have a nearer edge than the nominal 16 km half width.
 const FIELD = 15600;
 const MAX_SECONDS = 7200;
+/** Metres kept above or below a building before a route goes round it. */
+export const CLEARANCE = 15;
 export function changeSkill(p: Plan, skill: Skill, presets: Presets): Plan {
   if (skill === "survey") return { ...p, skill };
   const base = p.preset ? template(p.id, presets) : p;
@@ -427,6 +434,10 @@ interface ScenarioOptions {
   skill_args?: string;
   elevation_grid?: string;
   elevation_step?: number;
+  buildings?: string;
+  building_clearance?: number;
+  radio_terrain?: number;
+  antennas?: string;
 }
 export function config(p: Plan, presets: Presets, models: AircraftPreset[], site: Ground) {
   const model = p?.preset ? models.find((a) => a.id === p.profile) : null;
@@ -500,6 +511,13 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
     const { grid, step } = elevations(p, site);
     opts.elevation_grid = grid.join(" ");
     opts.elevation_step = step;
+    if (site.city) {
+      opts.buildings = site.city.obstacles(p.area, site.baseHeight);
+      opts.building_clearance = CLEARANCE;
+      // Hills and buildings now cut the radio, so the ground station gets proper antennas.
+      opts.radio_terrain = 1;
+      opts.antennas = site.city.antennas(site.baseHeight).join(" ");
+    }
   }
   const entries = { ...a, ...own, ...opts };
   return Object.entries(entries)

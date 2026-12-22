@@ -194,7 +194,7 @@ std::shared_ptr<const AtlasSite> siteFor(const Scenario& s) {
 
 // On an atlas site the ground follows its elevation grid, sized to the survey as the ground
 // station's mission planner sizes it, unless the scenario gives a surface of its own.
-Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
+Terrain groundFor(const Scenario& s, const AtlasSite* site) {
   if (site == nullptr || !s.elevation_grid.empty() || s.terrain_amplitude != 0.0 || s.ship)
     return {s.terrain_amplitude, kTerrainSeed, s.elevation_grid, s.elevation_step};
   const auto [n0, e0, n1, e1] = s.survey;
@@ -204,6 +204,22 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
                         !std::isfinite(site->heightAt(32 * step, 32 * step)))) --step;
   if (32 * step < reach) throw std::runtime_error("survey reaches beyond the atlas site");
   return {0.0, kTerrainSeed, site->elevationGrid(step), step};
+}
+
+Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
+  Terrain terrain = groundFor(s, site);
+  terrain.setBuildings(s.buildings);
+  return terrain;
+}
+
+// Buildings that come too near the height this vehicle cruises or hovers at join its no-fly zones,
+// so the planner goes round them and the safety monitor keeps it out.
+Scenario withBuildings(Scenario s) {
+  if (!s.buildings) return s;
+  const auto tall = s.buildings->keepOuts(std::min(s.altitude, 150.0), s.building_clearance);
+  if (tall.size() > 400) throw std::runtime_error("too many buildings reach the flight height: fly higher");
+  s.no_fly_zones.insert(s.no_fly_zones.end(), tall.begin(), tall.end());
+  return s;
 }
 
 SafetyLimits limitsFrom(const Scenario& s) {
@@ -220,11 +236,11 @@ SafetyLimits limitsFrom(const Scenario& s) {
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
-      : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
+      : s(withBuildings(scenario)), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(scenario),
-        safety(limitsFrom(scenario)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
+        params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        safety(limitsFrom(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
@@ -298,7 +314,7 @@ struct AgentSim::State {
       cam.detect_prob = s.detect_prob;
       cam.false_alarms = s.false_alarm_rate;
       cam.banks = s.airframe != "multirotor";
-      sar_start = placeTargets(s.sar_targets, s.survey, scene_seed * 31 + 7);
+      sar_start = placeTargets(s.sar_targets, s.survey, scene_seed * 31 + 7, terrain.buildings());
       camera = std::make_unique<SarCamera>(cam, sar_start, seed + 99);
       tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
       // Illustrative thermal detector: coarser bearings, narrower field, independent
@@ -567,8 +583,22 @@ struct AgentSim::State {
     }
   }
 
-  // The C2 antenna, on a 2 m mast at the home pad.
-  Vec3 groundStation() const { return {s.home[0], s.home[1], -terrain.height(s.home[0], s.home[1]) - 2.0}; }
+  // The C2 antennas: one on a 2 m mast at the home pad, unless the scenario places its own.
+  std::vector<Vec3> groundAntennas() const {
+    if (!s.antennas.empty()) return s.antennas;
+    return {Vec3(s.home[0], s.home[1], -terrain.height(s.home[0], s.home[1]) - 2.0)};
+  }
+
+  // Mean SNR of the C2 link through the ground antenna that hears best, up to the vehicle or down from it.
+  double groundSnrDb(bool down, double t) const {
+    const Terrain* hills = s.radio_terrain ? &terrain : nullptr;
+    const Vec3& p = vehicle.truth().p;
+    double best = -std::numeric_limits<double>::infinity();
+    for (const Vec3& antenna : groundAntennas()) {
+      best = std::max(best, linkSnrDb(s.link, down ? p : antenna, down ? antenna : p, hills, s.comm_jammers, t, kGroundGainDb));
+    }
+    return best;
+  }
 
   bool gpsJammed(double t) const {
     return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
@@ -607,17 +637,16 @@ bool AgentSim::State::step() {
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
       row.vo = camera_valid && !inAny(s.vo_outages, t);
-      if (s.link_budget) {  // mean SNR both ways, through the ground station's mast antenna
-        const Terrain* hills = s.radio_terrain ? &terrain : nullptr;
-        row.link = !inAny(s.link_losses, t) &&
-                   linkSnrDb(s.link, groundStation(), vehicle.truth().p, hills, s.comm_jammers, t, kGroundGainDb) >= kSnrDecodeDb;
+      if (s.link_budget) {
+        row.link = !inAny(s.link_losses, t) && groundSnrDb(false, t) >= kSnrDecodeDb;
         if (s.link.video_mbps > 0.0) {
-          const bool video = row.link && linkSnrDb(s.link, vehicle.truth().p, groundStation(), hills, s.comm_jammers, t,
-                                                   kGroundGainDb) >= videoSnrDb(s.link);
+          const bool video = row.link && groundSnrDb(true, t) >= videoSnrDb(s.link);
           video_edge.update(video, t, "video_lost", "video_restored", events);
         }
       } else {
-        row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || radioClear(terrain, groundStation(), vehicle.truth().p));
+        const auto hears = [&](const Vec3& antenna) { return radioClear(terrain, antenna, vehicle.truth().p); };
+        const auto antennas = groundAntennas();
+        row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || std::any_of(antennas.begin(), antennas.end(), hears));
       }
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
@@ -736,6 +765,13 @@ bool AgentSim::State::step() {
         over = true;
         return false;
       }
+    }
+    if (terrain.buildings() && terrain.buildings()->touches(vehicle.truth().p, s.rotor_spec.arm)) {
+      const Vec3& p = vehicle.truth().p;
+      outcome = "crashed";
+      events.push_back({t + dt, "crashed", "hit a building at " + fmt(p.x()) + " m north, " + fmt(p.y()) + " m east"});
+      over = true;
+      return false;
     }
     if (vehicle.touchdown().t != last_touchdown) {
       const Touchdown& td = vehicle.touchdown();
@@ -936,8 +972,9 @@ bool AgentSim::State::step() {
         camera->setTargets(std::move(now));
       }
       const int before = tracker.confirmed();
-      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
-      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
+      const Terrain* walls = terrain.buildings() ? &terrain : nullptr;
+      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, walls), tn);
+      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, walls), tn);
       if (tracker.confirmed() > before) {
         events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
       }
@@ -1169,7 +1206,7 @@ const Scenario& AgentSim::scenario() const { return st_->s; }
 
 void AgentSim::updateScenario(const Scenario& scenario) {
   const auto home = st_->s.home;
-  st_->s = scenario;
+  st_->s = withBuildings(scenario);
   st_->s.home = home;
   st_->mission.updateScenario(st_->s);
   st_->safety.setZones(st_->s.no_fly_zones);

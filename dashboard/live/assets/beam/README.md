@@ -1,6 +1,13 @@
 # KestrelBeam city data
 
-KestrelBeam shows an 8,000 × 8,000 m square of San Diego centred on 32.7089° N, 117.1620° W. It holds downtown, the bay and the whole Coronado Bridge, from the airport and Balboa Park in the north to Hotel del Coronado in the south. Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 88.
+KestrelBeam shows two squares of 8,000 × 8,000 m. The flight simulator and the station's 3D map use the same files.
+
+| Folder | Centre | Holds |
+| --- | --- | --- |
+| `san-diego` | 32.7089° N, 117.1620° W | Downtown, the bay and the whole Coronado Bridge, from the airport and Balboa Park in the north to Hotel del Coronado in the south |
+| `mission-bay` | 32.7760° N, 117.2182° W | The bay and Fiesta Island, SeaWorld, Mission Beach, Pacific Beach and Old Town |
+
+Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 88.
 
 | File | Holds | Source |
 | --- | --- | --- |
@@ -23,12 +30,12 @@ KestrelBeam shows an 8,000 × 8,000 m square of San Diego centred on 32.7089° N
 
 ## Limits
 
-- The public lidar leaves out whole tiles on the waterfront and around the naval bases, about 36% of the land. There, and for buildings newer than 2014, heights come from the map data, or default to 6 m where the map has none.
+- The public lidar leaves out whole tiles. In San Diego they are on the waterfront and around the naval bases, about 36% of the land. There, and for buildings newer than 2014, heights come from the map data, or default to 6 m where the map has none.
 - The photos have 0.6 m of real detail. Closer in, windows, doors, wall colours, roof courses and the grain of the ground are generated. Tall towers lean in the photos, so their roofs are plain.
-- This is a visual model. The flight simulator does not use it for collision, radio or camera calculations.
+- In the simulator every building is a block with a flat roof at its highest point. Trees, street lights and cars are drawn but not solid, and courtyards are filled in.
 
 ## Licences
 
 USGS photos, terrain and lidar are in the public domain. `city.bin` and `water.png` contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 
-[Build script](../../../../tools/build_beam_city.py)
+[Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER mission-bay` rebuilds one city.

@@ -14,12 +14,18 @@ constexpr double kTrackDrift = 0.05;       // m^2/s: detections share navigation
 
 }  // namespace
 
-std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed) {
+std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed, const Buildings* buildings) {
   Rng rng(seed);
   std::vector<Vec2> out;
   out.reserve(static_cast<std::size_t>(std::max(0, count)));
   for (int i = 0; i < count; ++i) {
-    out.emplace_back(area[0] + (area[2] - area[0]) * rng.uniform(), area[1] + (area[3] - area[1]) * rng.uniform());
+    // Out in the open: draw again for a spot inside a building.
+    for (int tries = 0; tries < 50; ++tries) {
+      const double n = area[0] + (area[2] - area[0]) * rng.uniform(), e = area[1] + (area[3] - area[1]) * rng.uniform();
+      if (tries < 49 && buildings && std::isfinite(buildings->roof(n, e))) continue;
+      out.emplace_back(n, e);
+      break;
+    }
   }
   return out;
 }
@@ -54,7 +60,7 @@ bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const M
 }
 
 std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true, const NavState& est, const MatN& P,
-                                         const Vec3* aim) {
+                                         const Vec3* aim, const Terrain* walls) {
   std::vector<Detection> out;
   const Mat3 Rt = q_true.toRotationMatrix().transpose();
   const double cos_limit = std::cos(spec_.half_angle);
@@ -66,6 +72,7 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
     if (aim != nullptr && spec_.max_range > 0.0) prob *= std::clamp(2.0 - 2.0 * w.norm() / spec_.max_range, 0.0, 1.0);
     const bool in_view = aim != nullptr ? w.normalized().dot(*aim) >= cos_limit : b.z() >= cos_limit;
     if (!in_view || rng_.uniform() > prob) continue;
+    if (walls && walls->buildings()->between(p_true, Vec3(target.x(), target.y(), -walls->height(target.x(), target.y()) - 1.0))) continue;
     const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
     Detection det;
     if (geolocate(noisy, est, P, det, aim != nullptr || spec_.banks)) out.push_back(det);

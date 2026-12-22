@@ -1,6 +1,6 @@
-"""Rebuild KestrelBeam's 8 km x 8 km San Diego from public data.
+"""Rebuild KestrelBeam's 8 km x 8 km cities from public data.
 
-Run python tools/build_beam_city.py DIRECTORY to cache the source data (about 2 GB) in DIRECTORY.
+Run python tools/build_beam_city.py DIRECTORY [CITY ...] to cache the source data (about 2 GB) in DIRECTORY.
 Requires numpy, scipy, opencv-python-headless, Pillow, pyshp, lerc, requests, pyarrow, shapely,
 mapbox_earcut, laspy and lazrs. The dashboard build uses the checked-in result.
 """
@@ -27,20 +27,29 @@ from scipy import ndimage
 
 from build_survey_atlas import ELEVATION, NAIP, R, cached, mercator
 
-DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/beam/san-diego"
-CENTER = (32.7089, -117.162)  # downtown and the bay, from the airport and Balboa Park to Hotel del Coronado
+DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/beam"
+CITIES = {
+    "san-diego": (32.7089, -117.1620),    # downtown and the bay, from the airport and Balboa Park to Hotel del Coronado
+    "mission-bay": (32.7760, -117.2182),  # the middle of the field map: Pacific Beach to Ocean Beach, SeaWorld and Old Town
+}
 SIZE = 8000                  # m on each side; the working rasters hold one pixel per metre
 SAMPLES = 801                # terrain samples per side (10 m apart)
 PHOTO, TILES = 14336, 7      # px of photo in all (0.56 m each; the source has 0.6 m), in TILES x TILES images
 LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanDiegoQL2_2014/"
 OVERTURE = "overturemaps-us-west-2/release/2026-12-16.0/"
 
-# The square measures SIZE metres on the WGS 84 ellipsoid.
-_s = 1 - 6.6943799901413165e-3 * math.sin(math.radians(CENTER[0])) ** 2
-DLAT = math.degrees(SIZE / 2 * _s ** 1.5 / (R * (1 - 6.6943799901413165e-3)))
-DLON = math.degrees(SIZE / 2 * math.sqrt(_s) / (R * math.cos(math.radians(CENTER[0]))))
-WEST, SOUTH = mercator(CENTER[1] - DLON, CENTER[0] - DLAT)
-EAST, NORTH = mercator(CENTER[1] + DLON, CENTER[0] + DLAT)
+
+
+def locate(city):
+    """Aim the module at one city. The square measures SIZE metres on the WGS 84 ellipsoid."""
+    global CENTER, DLAT, DLON, WEST, SOUTH, EAST, NORTH
+    CENTER = CITIES[city]
+    e2 = 6.6943799901413165e-3
+    s = 1 - e2 * math.sin(math.radians(CENTER[0])) ** 2
+    DLAT = math.degrees(SIZE / 2 * s ** 1.5 / (R * (1 - e2)))
+    DLON = math.degrees(SIZE / 2 * math.sqrt(s) / (R * math.cos(math.radians(CENTER[0]))))
+    WEST, SOUTH = mercator(CENTER[1] - DLON, CENTER[0] - DLAT)
+    EAST, NORTH = mercator(CENTER[1] + DLON, CENTER[0] + DLAT)
 
 
 def pixels(lonlat):
@@ -69,7 +78,7 @@ def photo(cache, bands, size, tiles, name):
             with Image.open(part) as im:
                 tile = np.asarray(im.convert("RGB"))
             # The server's JPEGs now and then lose the green of a block of pixels. Its PNGs do not.
-            if not ((tile[:, :, 1] < 6) & (tile[:, :, ::2].min(axis=2) > 40)).mean() > 1e-4:
+            if name != "photo" or not ((tile[:, :, 1] < 6) & (tile[:, :, ::2].min(axis=2) > 40)).mean() > 1e-4:
                 break
         whole[row * px:(row + 1) * px, col * px:(col + 1) * px] = tile
 
@@ -108,7 +117,7 @@ def surface(cache):
         for key, count in page.items():
             if inside(key):
                 (pages if count == -1 else nodes).append(key)
-    folder = cache / "beam-lidar"
+    folder = cache.parent / "beam-lidar"  # neighbouring cities share tiles
     folder.mkdir(exist_ok=True)
 
     def fetch(key):
@@ -406,8 +415,12 @@ def pack(city, decks, lights, woods, cars):
     return data, {name: len(s) for name, s in sections.items()}
 
 
-def build(cache):
-    DEST.mkdir(parents=True, exist_ok=True)
+def build(city_name, cache):
+    locate(city_name)
+    cache = cache / city_name
+    dest = DEST / city_name
+    for folder in (cache, dest):
+        folder.mkdir(parents=True, exist_ok=True)
     picture = photo(cache, "0,1,2", PHOTO, TILES, "photo")
     infrared = cv2.resize(photo(cache, "3,0,1", 8192, 4, "infrared"), (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
     dem = elevation(cache, 4000)
@@ -443,30 +456,31 @@ def build(cache):
     woods = trees(height, seen, cv2.dilate(built, np.ones((3, 3), np.uint8)), water, infrared)
 
     data, counts = pack(city, decks, lights, woods, cars)
-    data.tofile(DEST / "city.bin")
+    data.tofile(dest / "city.bin")
     dem = cv2.resize(dem, (SAMPLES, SAMPLES), interpolation=cv2.INTER_AREA)
-    np.rint(dem * 10).astype("<i2").tofile(DEST / "height.i16")
+    np.rint(dem * 10).astype("<i2").tofile(dest / "height.i16")
     Image.fromarray(cv2.resize(water * 255, (4096, 4096), interpolation=cv2.INTER_AREA)).save(
-        DEST / "water.png", optimize=True)
+        dest / "water.png", optimize=True)
     px = PHOTO // TILES
 
     def save(place):
         row, col = place
         tile = Image.fromarray(picture[row * px:(row + 1) * px, col * px:(col + 1) * px])
-        tile.save(DEST / f"photo-{row}{col}.webp", quality=84, method=6)  # seen from close by
-        tile.resize((px // 2, px // 2), Image.Resampling.LANCZOS).save(DEST / f"far-{row}{col}.webp", quality=80, method=6)
+        tile.save(dest / f"photo-{row}{col}.webp", quality=84, method=6)  # seen from close by
+        tile.resize((px // 2, px // 2), Image.Resampling.LANCZOS).save(dest / f"far-{row}{col}.webp", quality=80, method=6)
 
     with ThreadPoolExecutor() as pool:
         list(pool.map(save, np.ndindex(TILES, TILES)))
     meta = dict(base=CENTER, bounds3857=[WEST, SOUTH, EAST, NORTH], samples=SAMPLES,
                 minM=round(float(dem.min())), maxM=round(float(dem.max())), counts=counts)
-    (DEST / "site.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    (dest / "site.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(counts))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
+    parser.add_argument("cities", nargs="*", metavar="CITY", help=f"default: all of {', '.join(CITIES)}")
     args = parser.parse_args()
-    args.cache.mkdir(parents=True, exist_ok=True)
-    build(args.cache)
+    for name in args.cities or CITIES:
+        build(name, args.cache)

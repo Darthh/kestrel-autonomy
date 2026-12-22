@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { CityView, CityWorld } from "../../dashboard/live/city-view.ts";
+import { FieldSite } from "../../dashboard/live/geography.ts";
+import { CLEARANCE, config, template, validate } from "../../dashboard/live/missions.ts";
+import { checklist } from "../../dashboard/live/views.ts";
+import { Engine, Recorder, summary } from "../../dashboard/live/recorder.ts";
+import type { Vec3 } from "../../dashboard/live/beam-model.ts";
+
+const live = new URL("../../dashboard/live/", import.meta.url);
+globalThis.fetch = (async (path: string) => new Response(readFileSync(new URL(path, live)))) as typeof fetch;
+const presets = {
+  sandbox: { title: "sandbox", text: "agents=3\nsurvey=100 -300 600 300\ncomm_drop=0.2\ncomm_range=1500\nfence_radius=1200\nduration=900\n" },
+};
+const bay = await FieldSite.load("mission-bay"),
+  downtown = await FieldSite.load("san-diego");
+const [bayPlan, downtownPlan] = ["mission-bay", "san-diego"].map((site) => template("sandbox", presets, null, site));
+
+test("each city puts its landmarks at their real distance from the launch point", () => {
+  // One America Plaza, the city's tallest building, is 152 m and stands 32.7156 N, 117.1690 W.
+  const [n, e] = downtown.local(32.7156, -117.169);
+  const tallest = downtown.city!.near([n, e, n, e], 120)[0];
+  assert.ok(tallest.top - downtown.baseHeight > 140 && tallest.top - downtown.baseHeight < 170, String(tallest.top));
+  // The SeaWorld SkyTower is 98 m, at 32.7655 N, 117.2272 W.
+  const [sn, se] = bay.local(32.7655, -117.2272);
+  const sky = bay.city!.near([sn, se, sn, se], 150)[0];
+  assert.ok(sky.top - bay.baseHeight > 75 && sky.top - bay.baseHeight < 125, String(sky.top));
+  for (const site of [bay, downtown]) {
+    assert.ok(site.city!.parts.every((p) => p.ring.length >= 3 && p.top > p.base));
+    assert.ok(site.city!.near([-20, -20, 20, 20], 15).every((p) => p.top - site.baseHeight < 3), "the pads are clear");
+  }
+});
+
+test("the simulator gets the buildings round the plan, from the launch point's ground", () => {
+  const text = config(downtownPlan, presets, [], downtown);
+  const key = (name: string) => text.match(new RegExp(`^${name} = (.*)$`, "m"))![1];
+  const numbers = key("buildings").split(" ").map(Number);
+  let parts = 0, highest = 0;
+  for (let i = 0; i < numbers.length; parts++) {
+    const [base, top, corners] = numbers.slice(i, i + 3);
+    assert.ok(top > base && corners >= 3);
+    highest = Math.max(highest, top);
+    i += 3 + 2 * corners;
+    assert.ok(i <= numbers.length);
+  }
+  assert.ok(parts > 300 && highest > 130, `${parts} parts, ${highest} m`);
+  assert.equal(key("radio_terrain"), "1");
+  // A mast at the launch point and a relay on a roof.
+  assert.equal(key("antennas").split(" ").length, 6);
+  const flat = config({ ...downtownPlan, grid: false }, presets, [], downtown);
+  assert.ok(!flat.includes("buildings") && !flat.includes("antennas"));
+});
+
+test("city sites plan over the real world by default and other sites do not", () => {
+  assert.ok(bayPlan.grid && downtownPlan.grid);
+  assert.ok(downtownPlan.alt > bayPlan.alt);
+  assert.equal(template("sandbox", presets, null, "hodges").grid, false);
+  validate(downtownPlan, null, downtown);
+  assert.match(checklist(downtownPlan, null, downtown), new RegExp(`building parts come within ${CLEARANCE} m of the planned altitude`));
+  assert.doesNotMatch(checklist(bayPlan, null, bay), /building part/);
+});
+
+test("the 3D map's camera and its labels agree", () => {
+  const world = Object.assign(Object.create(CityWorld.prototype), { site: downtown }) as CityWorld;
+  const view = new CityView(world);
+  view.camera(300, 200, 0.5, 1000, 600);
+  const close = (got: number[], want: number[], within: number) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < within, `${got} against ${want}`));
+  close(view.project(300, 200, view.z), [500, 300], 1e-6);
+  // At the centre a metre covers the pixels the map's zoom asks for.
+  const right = view.shot.right as Vec3;
+  const [x] = view.project(300 + right[1], 200 + right[0], view.z);
+  assert.ok(Math.abs(x - 500 - 0.5) < 1e-3);
+  assert.ok(view.project(300, 200, view.z + 100)[1] < 300, "up is up");
+  Object.assign(view, { bearing: 0, pitch: 0 }).camera(300, 200, 0.5, 1000, 600); // straight down, north up
+  close(view.project(301, 200, view.z), [500, 299.5], 1e-3);
+});
+
+const wasm = new URL("../../build-wasm/kestrel_live.js", import.meta.url);
+test("a survey among downtown's towers finishes, and one flown into them at 40 m does not", { skip: !existsSync(wasm) }, async () => {
+  const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+  const fly = (plan: typeof downtownPlan, extra = "") => {
+    const rec = new Recorder(plan, engine.start(config(plan, presets, [], downtown) + extra, plan.seed), downtown);
+    rec.push(engine.state());
+    while (!rec.frames.at(-1)!.finished) {
+      engine.advance(1);
+      rec.push(engine.state());
+    }
+    return rec;
+  };
+  const survey = summary(fly(downtownPlan));
+  assert.equal(survey.done, 7);
+  assert.equal(survey.completed, 3);
+  const low = fly({ ...downtownPlan, alt: 40 }, "path_planning = 0\nsafety_monitor = 0\n").frames.at(-1)!;
+  assert.ok(low.agents.some((a) => a.outcome === "crashed"));
+});

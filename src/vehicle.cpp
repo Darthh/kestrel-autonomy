@@ -431,6 +431,10 @@ Vec3 Vehicle::voVelocity() {
   return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_->normal3(spec_.vo_sigma);
 }
 
-double Vehicle::laserRange() { return groundZ(x_.p.head<2>()) - x_.p.z() + rng_->normal(spec_.range_sigma); }
+double Vehicle::laserRange() {
+  double below = groundZ(x_.p.head<2>());
+  if (terrain_.buildings()) below = std::min(below, -terrain_.buildings()->roof(x_.p.x(), x_.p.y()));
+  return below - x_.p.z() + rng_->normal(spec_.range_sigma);
+}
 
 }  // namespace kestrel

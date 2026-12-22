@@ -74,6 +74,7 @@ select option,select optgroup { color:var(--ink); background:var(--panel) }
 #geo-map,#terrain,#flight-overlay { position:absolute; inset:0; width:100%; height:100% }
 #geo-map { z-index:0; background:#263634; font-family:inherit }
 #terrain { z-index:1; cursor:grab; touch-action:none }
+#city-map { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none }
 #terrain:active { cursor:grabbing }
 #flight-overlay { z-index:2; pointer-events:none }
 .map-caption,.map-credit,.map-scale,.nav-controls,.layer-menu,.map-notice { position:absolute; z-index:3 }

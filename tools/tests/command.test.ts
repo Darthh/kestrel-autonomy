@@ -406,16 +406,16 @@ test(
     engine.command("fail", 1);
     assert.equal(engine.exportAt(at), expected);
     assert.notEqual(engine.read("export"), expected);
+    const flat: Ground = { ground: () => 0, baseHeight: 0 };
     for (const model of aircraft) {
       const p = template("sandbox", presets, model);
-      const flat = { ground: () => 0, baseHeight: 0 };
       engine.start(config({ ...p, grid: true }, presets, aircraft, flat), p.seed);
       engine.advance(1);
       assert.equal(engine.state().agents.length, p.count);
     }
     for (const id of Object.keys(missions)) {
       const p = template(id, presets);
-      const layers = engine.start(config(p, presets, aircraft, site), p.seed);
+      const layers = engine.start(config(p, presets, aircraft, flat), p.seed);
       assert.equal(layers.agents, p.count);
       assert.equal(engine.state().agents[0].gyro.length, 3);
       if (!["sandbox", "wildfire", "sea_search"].includes(id)) continue;

@@ -556,7 +556,7 @@ function setDraft(plan: Plan, fit = true, redraw = true) {
   if (redraw) $("workspace").innerHTML = form(plan, models);
   tutorial.refresh();
   if ($("plannedModel")) previewModel($<HTMLCanvasElement>("plannedModel"), plan.profile);
-  const siteReady = map.site.path === "assets/atlas/" + plan.site + "/";
+  const siteReady = map.site.key === plan.site;
   $("preview").innerHTML = preview(plan, model(plan), siteReady ? map.site : undefined);
   if (!siteReady) {
     const token = ++siteToken;
@@ -650,7 +650,12 @@ $("workspace").addEventListener("change", (e) => {
     p.loss = 0;
     p.fleet = [];
   } else if (p.fleet.length) p.fleet = Array.from({ length: p.count }, (_, i) => p.fleet[i] || p.profile);
-  edit(p, id === "site", ["count", "skill"].includes(id));
+  if (id === "site" && !p.preset) {
+    // A new place brings its own height and, where it is surveyed, its real buildings.
+    const { alt, grid } = template(p.id, presets, null, p.site);
+    Object.assign(p, { alt, grid });
+  }
+  edit(p, id === "site", ["count", "skill", "site"].includes(id));
 });
 map.onSketch = (type, pts) => {
   tool();
@@ -742,7 +747,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
       "  ·  Seed " +
       plan.seed;
     $("datum-note").textContent =
-      (plan.grid ? "Terrain grid" : missions[plan.id].ship ? "Moving deck" : "Flat surface") +
+      (plan.grid ? (site.city ? "Real ground and buildings" : "Terrain grid") : missions[plan.id].ship ? "Moving deck" : "Flat surface") +
       " · Base " +
       Math.round(site.baseHeight) +
       " m MSL";
@@ -1032,7 +1037,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     changeTab("operate");
   },
   commander: () => {
-    if (map.site.path !== "assets/atlas/" + draft!.site + "/") throw Error("Wait for the field map to load.");
+    if (map.site.key !== draft!.site) throw Error("Wait for the field map to load.");
     show("Mission Commander", commanderForm(draft!));
     const update = () => {
       $<HTMLInputElement>("minCoverage").disabled = $<HTMLSelectElement>("purpose").value === "inspect";
@@ -1076,7 +1081,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
   },
   preflight: () => {
     if (!$<HTMLFormElement>("planner").reportValidity()) return;
-    if (map.site.path !== "assets/atlas/" + draft!.site + "/") throw Error("Wait for the new site to load.");
+    if (map.site.key !== draft!.site) throw Error("Wait for the new site to load.");
     config(draft!, presets, models, map.site);
     show("Preflight review", checklist(draft!, model(draft!), map.site));
     tutorial.preflight();

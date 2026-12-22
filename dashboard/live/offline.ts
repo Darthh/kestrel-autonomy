@@ -36,6 +36,11 @@ sw.addEventListener("message", (e) => {
     "assets/plains/surface.bin",
     "assets/plains/cover.bin",
     "terrain.js",
+    "city.js",
+    "city-view.js",
+    "beam-model.js",
+    "beam-scene.js",
+    "beam-shaders.js",
     "profile.js",
     "airframes.js",
     ...[
@@ -87,9 +92,16 @@ sw.addEventListener("message", (e) => {
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),
+    // Downtown shares Mission Bay's field map.
     ...["site.json", "aerial.webp", "height.i16", "relief.webp", "water.png"].map(
-      (x) => "assets/atlas/" + site + "/" + x
+      (x) => "assets/atlas/" + (site === "san-diego" ? "mission-bay" : site) + "/" + x
     ),
+    ...(site === "mission-bay" || site === "san-diego"
+      ? [
+          "site.json", "height.i16", "city.bin", "water.png",
+          ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
+        ].map((x) => "assets/beam/" + site + "/" + x)
+      : []),
   ];
   e.waitUntil(
     caches

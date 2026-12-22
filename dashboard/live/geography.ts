@@ -1,3 +1,6 @@
+import { City, cities } from "./city.ts";
+import type { CityMeta } from "./beam-model.ts";
+
 // The simulator reports local north/east metres and height above the launch datum.
 // Images are north-up EPSG:3857. USGS DEM samples lie at pixel centres.
 const R = 6378137,
@@ -32,10 +35,21 @@ export interface Ground {
   ground(n: number, e: number): number | null;
   baseHeight: number;
   gridReach?: number;
+  /** The surveyed buildings around the site, where KestrelBeam has a city. */
+  city?: Pick<City, "obstacles" | "near" | "antennas">;
 }
 
+/** Launch points that share another site's imagery and terrain. */
+const shared: Record<string, { from: string; base: [number, number] }> = {
+  // Tuna Harbor Park, on the bay beside the USS Midway.
+  "san-diego": { from: "mission-bay", base: [32.7126, -117.1745] },
+};
+
 export class FieldSite {
+  /** Its name in missions.ts's sites. */
+  declare key: string;
   declare path: string;
+  declare city?: City;
   declare meta: SiteMeta;
   declare heights: Int16Array;
   declare northDegree: number;
@@ -43,14 +57,25 @@ export class FieldSite {
   declare bounds: [LatLng, LatLng];
   declare gridReach: number;
   declare baseHeight: number;
-  static async load(key: string, folder = "atlas") {
-    const path = `assets/${folder}/${key}/`;
+  static async load(key: string) {
+    const site = await FieldSite.read(`assets/atlas/${shared[key]?.from ?? key}/`, shared[key]?.base);
+    site.key = key;
+    if (Object.hasOwn(cities, key)) {
+      const path = `assets/beam/${key}/`;
+      const [grid, words] = await Promise.all([FieldSite.read(path), read(path + "city.bin", "arrayBuffer")]);
+      site.city = new City(key, grid.meta as CityMeta, words, grid, site.meta.base);
+      site.baseHeight = site.ground(0, 0)!;
+    }
+    return site;
+  }
+  /** One folder of terrain: an atlas site, or a KestrelBeam city's own. */
+  static async read(path: string, base?: [number, number]) {
     const [meta, data] = await Promise.all([
       read(path + "site.json", "json") as Promise<SiteMeta>,
       read(path + "height.i16", "arrayBuffer"),
     ]);
     if (data.byteLength !== meta.samples ** 2 * 2) throw new Error("Incomplete terrain data");
-    return new FieldSite(path, meta, new Int16Array(data));
+    return new FieldSite(path, base ? { ...meta, base } : meta, new Int16Array(data));
   }
   constructor(path: string, meta: SiteMeta, heights: Int16Array) {
     this.path = path;
@@ -83,6 +108,8 @@ export class FieldSite {
     return this.local(latY(n + v * (s - n)), (w + u * (e - w)) / (R * DEG));
   }
   ground(n: number, e: number) {
+    const surveyed = this.city?.ground(n, e);
+    if (surveyed != null) return surveyed; // the city's 10 m ground, inside it
     const [lat, lng] = this.latLng(n, e);
     const [w, south, east, north] = this.meta.bounds3857;
     const u = (R * lng * DEG - w) / (east - w),

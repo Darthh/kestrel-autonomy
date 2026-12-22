@@ -55,6 +55,7 @@ add_library(kestrel
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
+  src/buildings.cpp
   src/scene.cpp
   src/landing_target.cpp
   src/sensor_models.cpp
@@ -118,6 +119,7 @@ if(KESTREL_BUILD_TESTS)
   add_executable(kestrel_tests
     tests/test_avoidance.cpp
     tests/test_bt.cpp
+    tests/test_buildings.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_dis.cpp
@@ -175,7 +177,7 @@ if(EMSCRIPTEN)
   add_executable(kestrel_live apps/kestrel_live_wasm.cpp)
   target_link_libraries(kestrel_live PRIVATE kestrel)
   set_target_properties(kestrel_live PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-  target_link_options(kestrel_live PRIVATE -sMODULARIZE=1 -sEXPORT_NAME=KestrelLive -sALLOW_MEMORY_GROWTH=1
+  target_link_options(kestrel_live PRIVATE -sMODULARIZE=1 -sEXPORT_NAME=KestrelLive -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB
                       -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,HEAPF64)
 endif()
 
