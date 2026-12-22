@@ -287,6 +287,9 @@ const FIELD = 15600;
 const MAX_SECONDS = 7200;
 /** Metres kept from walls, roofs and the ground, on top of 3-sigma. */
 export const CLEARANCE = 8;
+/** Aircraft in one plan. Past the engine's eight, wings run out of survey heights to fly at. */
+export const MAX_FLEET = 24;
+const MAX_WINGS = 8;
 export function changeSkill(p: Plan, skill: Skill, presets: Presets): Plan {
   if (skill === "survey") return { ...p, skill };
   const base = p.preset ? template(p.id, presets) : p;
@@ -316,7 +319,7 @@ export function validate(p: Plan, model?: Pick<AircraftPreset, "cruise_ms"> | nu
   const m = missions[p.id];
   checkIntent(p);
   if (
-    !inside(p.count, 1, 6) ||
+    !inside(p.count, 1, MAX_FLEET) ||
     !inside(p.seed, 0, 999999) ||
     !inside(p.sea, 0, 6) ||
     !finite(p.alt, 15, 6000) ||
@@ -357,6 +360,8 @@ export function validate(p: Plan, model?: Pick<AircraftPreset, "cruise_ms"> | nu
     throw Error("Check the individual aircraft selections.");
   if (p.preset && (p.skill !== "survey" || m.ship))
     throw Error("Only land surveys can use an aircraft preset.");
+  if (p.count > MAX_WINGS && Array.from({ length: p.count }, (_, i) => proxy[p.fleet[i] || p.profile]).some((a) => a !== "multirotor"))
+    throw Error(`More than ${MAX_WINGS} aircraft must all be rotorcraft: each wing needs a survey height of its own.`);
   if ((p.skill !== "survey" || m.ship) && p.count !== 1)
     throw Error("Use a single aircraft for a skill or ship exercise.");
   if ((m.ship && p.grid) || (p.loss && p.count < 2))
@@ -416,6 +421,7 @@ interface ScenarioOptions {
   agents: number;
   survey: string;
   survey_spacing: number;
+  lane_length?: number;
   survey_priority?: string;
   survey_passes?: number;
   survey_until?: number;
@@ -492,6 +498,9 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
   opts.airframe = proxy[p.profile];
   if (p.fleet.length) opts.airframes = p.fleet.map((id) => proxy[id]).join(" ");
   if (m.ship) opts.sea_state = p.sea;
+  // Fewer rows than half as many again as aircraft: share each row in pieces, so that all have work.
+  const rows = Math.floor((e - w) / p.spacing + 1e-9) + 1;
+  if (p.count > MAX_WINGS && rows < 1.5 * p.count) opts.lane_length = Math.max(50, Math.ceil((n - s) / Math.ceil((1.5 * p.count) / rows)));
   if (p.loss) {
     if (p.loss >= opts.duration) throw Error("Choose a failure time inside the simulation.");
     opts.agent_failures = "1@" + p.loss;

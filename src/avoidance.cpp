@@ -52,14 +52,23 @@ double timeToConflict(const Vec3& d, const Vec3& w, double r, double h, double h
 }  // namespace
 
 Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double sigma,
-                   const std::vector<Neighbour>& neighbours, const AvoidParams& params, const Vec3& held) {
+                   const std::vector<Neighbour>& all, const AvoidParams& params, const Vec3& held) {
   const Vec3 keep = held.allFinite() ? held : v;
+  // In a large fleet most are too far off for any velocity considered here to meet them.
+  std::vector<Neighbour> neighbours;
+  for (const Neighbour& n : all) {
+    const double top = 2.0 * params.max_speed + v.norm() + n.v.norm();
+    const double ahead = std::max(n.lookahead, params.horizon * std::max(1.0, n.v.norm() / params.max_speed)) + params.lag;
+    const double r = std::max(n.radius, params.radius) + 3.0 * (sigma + n.sigma);
+    if ((p - n.p).head<2>().norm() <= r + top * ahead) neighbours.push_back(n);
+  }
   // Only against a neighbour that does not give way: between drones that share the avoiding,
   // each choosing afresh from the same picture is what keeps their choices mirrored.
-  const double stick = std::any_of(neighbours.begin(), neighbours.end(), [](const Neighbour& n) { return !n.gives_way; }) ? kStick : 0.0;
+  const double stick = std::any_of(all.begin(), all.end(), [](const Neighbour& n) { return !n.gives_way; }) ? kStick : 0.0;
   // Earliest conflict for candidate velocity u, using the reciprocal relative velocity 2u - v - v_j,
   // or u - v_j against a neighbour that keeps its course; v_j drops to zero once it stops.
-  const auto conflict = [&](const Vec3& u) {
+  // Any conflict within `enough` seconds rules u out, so the search need not go on to find the first.
+  const auto conflict = [&](const Vec3& u, double enough = 0.0) {
     double first = kInf;
     for (const Neighbour& n : neighbours) {
       const double margin = 3.0 * (sigma + n.sigma);
@@ -91,6 +100,7 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
         if (std::max(across, apart) >= kMinOpening) t = kInf;
       }
       first = std::min(first, t);
+      if (first < enough) return first;
     }
     return first;
   };
@@ -112,16 +122,21 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
       for (int hi = 0; hi < (si == 0 ? 1 : kHeadings); ++hi) {
         const double a = 2.0 * kPi * hi / kHeadings;
         const Vec3 u(speed * std::cos(a), speed * std::sin(a), vz);
-        const double t = conflict(u);
         // Free candidates compete on closeness to the preferred velocity; unavoidable ones pay
         // heavily, more the sooner their conflict comes.
         // Straying from the held velocity costs too, or against a noisy track the choice flips
         // between escapes (up, down, left, right) every frame and the vehicle commits to none.
-        double cost = (u - pref).norm() + stick * (u - keep).norm() + (std::isfinite(t) ? 1000.0 + 100.0 / std::max(t, 0.05) : 0.0);
-        // Rules of the road: between equal choices, pass on the right. Without it, two vehicles
-        // meeting head-on can both swerve to the same side and keep meeting.
-        if (pref.x() * u.y() - pref.y() * u.x() < 0.0) cost += kLeftPenalty;
-        if (u.z() > pref.z() + 1e-9) cost += kDescendPenalty;  // NED: larger z is lower
+        const double strays = (u - pref).norm() + stick * (u - keep).norm();
+        const auto costAt = [&](double t) {
+          double cost = strays + (std::isfinite(t) ? 1000.0 + 100.0 / std::max(t, 0.05) : 0.0);
+          // Rules of the road: between equal choices, pass on the right. Without it, two vehicles
+          // meeting head-on can both swerve to the same side and keep meeting.
+          if (pref.x() * u.y() - pref.y() * u.x() < 0.0) cost += kLeftPenalty;
+          if (u.z() > pref.z() + 1e-9) cost += kDescendPenalty;  // NED: larger z is lower
+          return cost;
+        };
+        if (costAt(kInf) >= best_cost) continue;  // it could not win even without a conflict
+        const double cost = costAt(conflict(u, best_cost < 1000.0 ? kInf : 0.0));
         if (cost < best_cost) {
           best_cost = cost;
           best = u;

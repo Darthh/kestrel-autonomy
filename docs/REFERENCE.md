@@ -381,9 +381,26 @@ An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. 
 | `swarm_contested` | GPS jammed over the east of the area, visual odometry lost after a minute | All 7 lanes done and every drone completes; worst navigation error 19.7 m, median 11 m |
 | `swarm_contested_solo` | The same, cooperative localization off | 5 to 7 of 7 lanes; worst navigation error 22 to 60 m (median 32 m). Crossing the jammer's widest lane takes a drone's uncertainty to 22 to 28 m, either side of the 25 m limit: on 14 of 20 seeds a drone turns home (all three on 8), on the other 6 the jammed drone finishes with up to 35 m of error. A drone that turns home inside the jammer plans its way out by its 3-sigma uncertainty, as for a no-fly zone; with the old fixed 10 m margin, three seeds flew home back through it and reached 105 to 172 m |
 | `swarm_dense` | Six drones in a small area, crossing transits | Closest approach 14.1 m, median 19 m (avoidance off: median 9 m, under 0.5 m on 3 of 20 seeds). Coverage takes no longer; on one seed two drones hover 27 s while a third lands between their pads |
+| `swarm_fifty` | Fifty drones over a square kilometre, three of them failing | Every lane flown by 160 to 179 s on seeds 1 to 8 and the other 47 home; closest approach 13.2 m |
 | `swarm_intruder` | `swarm_search` without the failure, plus an aircraft at 30 m/s flying head-on up the lane a drone flies down, at its height | Closest pass 17.3 m, median 21 m; with avoidance off, under 1.2 m on every seed. Coverage takes no longer |
 | `swarm_daa_radar` | The same aircraft from 5 km south, seen only by each drone's forward-looking radar; the drones keep the F3442 well clear | Never out of well clear on 20 seeds; closest pass 112 m, as the drones climb over it. Coverage 466 to 524 s against about 445 s |
 | `swarm_daa_blind` | It appears 390 m behind a drone and overtakes it down its lane | The radar never sees it: 0.05 to 1.4 m on 20 seeds. An all-round sensor turns the drone away (38 m at worst) |
+
+### Large fleets
+
+`agents` goes up to 100 multirotors. Wings stay at eight, because each flies its survey at a height of its own.
+
+- **Work for everyone.** `lane_length` cuts the survey rows into pieces, which are auctioned like whole rows.
+- **Out of the way.** Past eight drones, launch pads stand in rows of ten, 30 m apart, and a drone with nothing left to do waits over its own pad. Hovering where they finished, idle drones once blocked the last four lanes of a 60-drone survey until the batteries ran low.
+- **Speed.** Collision avoidance leaves out neighbours too far away to matter and stops weighing an escape once it cannot win. It picks the same escapes as before, about 19 times faster over a whole 60-drone flight.
+
+| Fleet | Survey | All lanes flown after | Closest approach | Computing time for the flight |
+| --- | --- | --- | --- | --- |
+| 30 | 1 × 1 km, 105 pieces | 159 s | 17.7 m | 11 s |
+| 60 | 1 × 1 km, 105 pieces | 152 s | 16.2 m | 20 s |
+| 100 | 2 × 2 km, 328 pieces | 304 s | 10.5 m | 66 s |
+
+One run each, on one thread of a desktop. On 1 × 1 km a survey of 105 pieces gains little past 30 drones: most of the time goes into flying out. The station plans up to 24 aircraft.
 
 ## Air traffic and UTM
 
@@ -1256,7 +1273,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `camera`, `camera_range` | `nadir`, 1000 m | Track missions: `gimbal` points the camera at the tasked track, detection fading from half `camera_range` to nothing at it (see [Threat-aware drones](#threat-aware-drones)) |
 | `threats`, `threat_margin` | `none`, 100 m | `known`: the drones keep out of every red air defence's reach plus this margin, as moving no-fly zones |
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
-| `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`); failures look like `1@150` |
+| `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`), up to 100 multirotors or 8 with wings; failures look like `1@150` |
+| `lane_length` | 0 | Longest piece of a survey row one drone takes, m (at least 30; 0 = whole rows). A team with more drones than rows needs it |
 | `intruder` | none | A non-cooperative aircraft, straight and level: north east altitude v_north v_east start time |
 | `platform_types` | none | Scenario types from the built-in kinds: `name base speed m/s dis k.d.c.c.s.s.e`, comma separated |
 | `units` | none | Formations, comma separated: `column`, `line` or `wedge`, vehicle count (2 to 12), spacing (5 to 500 m), then a ground `platforms` entry for the leader |

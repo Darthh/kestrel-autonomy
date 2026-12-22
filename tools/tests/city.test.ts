@@ -140,3 +140,22 @@ test("a survey that follows the ground keeps its height over real hills", { skip
   const at = (share: number) => heights[Math.floor(share * (heights.length - 1))];
   assert.ok(at(0) > 50 && at(0.5) < 75 && at(0.9) < 95, `${at(0)} to ${at(0.5)}, ${at(0.9)} and ${at(1)} m above the ground`);
 });
+
+test("twenty-four quads share the rows, and as many wings are refused", { skip: !existsSync(wasm) }, async () => {
+  const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
+  const plan = { ...bayPlan, count: 24, profile: "ghostx" };
+  validate(plan, null, bay);
+  assert.throws(() => validate({ ...plan, profile: "vbat" }, null, bay), /must all be rotorcraft/);
+  assert.throws(() => validate({ ...plan, count: 25 }, null, bay));
+  assert.doesNotMatch(config({ ...plan, count: 6 }, presets, [], bay), /lane_length/);
+  const rec = new Recorder(plan, engine.start(config(plan, presets, [], bay), plan.seed), bay);
+  assert.ok(rec.layers.lanes.length >= 36);
+  rec.push(engine.state());
+  while (!rec.frames.at(-1)!.finished) {
+    engine.advance(1);
+    rec.push(engine.state());
+  }
+  const flown = summary(rec);
+  assert.equal(flown.done, rec.layers.lanes.length);
+  assert.equal(flown.completed, 24);
+});
