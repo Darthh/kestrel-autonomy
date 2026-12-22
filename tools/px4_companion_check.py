@@ -102,7 +102,8 @@ def main():
         for f in logs:
             f.close()
 
-    rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(truth_csv))]
+    # Stopping the simulator can cut its last line short.
+    rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(truth_csv)) if all(r.values())]
     ground = rows[0]["down"]
     aloft = [r for r in rows if ground - r["down"] > 15]
     closest = min(math.hypot(r["north"] - 65, r["east"]) for r in aloft)
