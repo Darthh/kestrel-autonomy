@@ -36,8 +36,8 @@ async function run({ configs, seed, n, previous }: { configs: string[]; seed: nu
         f = engine.state();
       }
       if (!f.finished) throw Error("The experiment exceeded its scenario clock.");
-      const returned = f.agents.filter((a) => a.outcome === "completed").length;
-      const complete = f.lanes.length ? f.surveyed != null : returned === f.agents.length;
+      const returned = f.agents.filter((a) => a.outcome === "completed" || a.outcome.startsWith("rth:")).length;
+      const complete = f.lanes.length ? f.surveyed != null : f.agents.every((a) => a.outcome === "completed");
       pair.push({
         t: f.t,
         complete,

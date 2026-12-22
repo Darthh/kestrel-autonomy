@@ -189,7 +189,7 @@ void writeRow(std::ostream& out, double t, const TruthState& truth, const NavFil
 // An atlas site for map_source = atlas:<site>: the map camera's real photo and the ground's heights.
 std::shared_ptr<const AtlasSite> siteFor(const Scenario& s) {
   if (s.map_source.empty()) return nullptr;
-  return std::make_shared<const AtlasSite>(loadAtlasSite(atlasFolder(s.map_source.substr(6))));
+  return std::make_shared<const AtlasSite>(loadAtlasSite(atlasFolder(s.map_source.substr(6)), s.map_camera_alt));
 }
 
 // On an atlas site the ground follows its elevation grid, sized to the survey as the ground
@@ -219,7 +219,7 @@ SafetyLimits limitsFrom(const Scenario& s) {
 
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
-  State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry)
+  State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
@@ -230,6 +230,7 @@ struct AgentSim::State {
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
     target_rng = Rng(seed + 71);
+    if (s.mag_nav) anomaly_rng.emplace(seed + 79);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
@@ -296,9 +297,16 @@ struct AgentSim::State {
       cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
       cam.detect_prob = s.detect_prob;
       cam.false_alarms = s.false_alarm_rate;
-      sar_start = placeTargets(s.sar_targets, s.survey, seed * 31 + 7);
+      cam.banks = s.airframe != "multirotor";
+      sar_start = placeTargets(s.sar_targets, s.survey, scene_seed * 31 + 7);
       camera = std::make_unique<SarCamera>(cam, sar_start, seed + 99);
       tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
+      // Illustrative thermal detector: coarser bearings, narrower field, independent
+      // detector noise. Both views share the same pose error and simulated people.
+      cam.half_angle *= 0.8;
+      cam.bearing_sigma *= 2.0;
+      thermal = std::make_unique<SarCamera>(cam, sar_start, seed + 271828);
+      thermal_tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
     }
     if (csv != nullptr) writeHeader(*csv);
   }
@@ -343,14 +351,16 @@ struct AgentSim::State {
     logged_sensor = events.size();
     writeLogRecord(*klog, r);
   }
-  DeepPtr<SarCamera> camera;
-  TargetTracker tracker;
+  DeepPtr<SarCamera> camera, thermal;
+  TargetTracker tracker, thermal_tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
   long camera_every = 1;
   GroundTexture ground;
   Rng map_rng;  // its own stream, so switching map navigation on leaves the rest of the run alike
   MapCameraSpec map_cam;
-  SensorHealth map_health;
+  SensorHealth map_health, anomaly_health;
+  std::optional<Rng> anomaly_rng;
+  Edge anomaly_tracking{false};
   long map_every = 1;
   bool terrain_tracking = false;  // laser heights go straight into the filter
   int terrain_rejects = 0;
@@ -406,6 +416,8 @@ struct AgentSim::State {
   double battery = 100.0;
   Edge gps_edge, vo_edge, link_edge, texture_edge, video_edge;
   Camera camera_model;
+  DeepPtr<NavFilter> vio;
+  int vio_updates = 0;
   bool camera_valid = true;
   double contrast = 1.0;
   double quality() const {
@@ -780,6 +792,7 @@ bool AgentSim::State::step() {
     if (failed_gyro_axis >= 0) imu.gyro(failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
     battery = vehicle.battery().usable();
     nav->predict(imu.accel, imu.gyro, dt);
+    if (vio) vio->predict(imu.accel, imu.gyro, dt);
     if (reference) reference->predict(imu.accel, imu.gyro, dt);
     accel_sum += imu.accel;
     ++accel_count;
@@ -855,6 +868,29 @@ bool AgentSim::State::step() {
       fuse(*nav, m, mag_health, "mag", tn, events);
       if (reference && mag_health.healthy()) reference->update(m);
     }
+    if (anomaly_rng && n % every(spec.imu_rate, 2.0) == 0) {
+      const auto& field = s.mag_truth_grid.empty() ? s.mag_grid : s.mag_truth_grid;
+      const auto sample = anomalyAt(field, s.mag_step, vehicle.truth().p.head<2>());
+      bool used = false;
+      if (sample && !inAny(s.mag_disturbances, tn) && mag_health.healthy()) {
+        const double reading = sample->x() + s.mag_bias_nt + anomaly_rng->normal(s.mag_noise_nt);
+        // Each filter linearizes at its own position. Only the scalar reading comes from truth.
+        const auto measure = [&](const NavFilter& filter) -> std::optional<Measurement> {
+          const auto& p = filter.state().p;
+          if (std::abs(-p.z() - s.mag_height) > 5.0 ||
+              filter.cov().topLeftCorner<2, 2>().trace() > sq(0.5 * s.mag_step)) return std::nullopt;
+          return anomalyMeasurement(reading, s.mag_noise_nt, s.mag_grid, s.mag_step, p.head<2>());
+        };
+        if (const auto m = measure(*nav)) {
+          const bool healthy = anomaly_health.healthy();
+          used = fuse(*nav, *m, anomaly_health, "mag_nav", tn, events) && healthy;
+        }
+        if (reference && anomaly_health.healthy()) {
+          if (const auto m = measure(*reference)) reference->update(*m);
+        }
+      }
+      anomaly_tracking.update(used, tn, "mag_nav_lost", "mag_nav_tracking", events);
+    }
     if (s.scene_vision && (n % vo_every == 0 || (s.optical_flow && n % flow_every == 0))) {
       contrast = quality();
       texture_edge.update(contrast >= 0.35, tn, "texture_lost", "texture_restored", events);
@@ -870,6 +906,11 @@ bool AgentSim::State::step() {
       const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
       nav->update(m);
       if (reference) reference->update(m);
+      // The image displacement spans two exposures. Fuse at its midpoint.
+      if (vio) {
+        const int lag = vo_delay_steps + static_cast<int>(vo_every / 2);
+        if (vio->update(voMeasurement(vo_queue.front().second, spec.vo_sigma, lag))) ++vio_updates;
+      }
       vo_queue.pop_front();
     }
     if (n % drag_every == 0) {
@@ -891,10 +932,12 @@ bool AgentSim::State::step() {
       if (drift.squaredNorm() > 0.0) {
         std::vector<Vec2> now = sar_start;
         for (Vec2& p : now) p += drift * tn;
+        thermal->setTargets(now);
         camera->setTargets(std::move(now));
       }
       const int before = tracker.confirmed();
       tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
+      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov()), tn);
       if (tracker.confirmed() > before) {
         events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
       }
@@ -1064,8 +1107,9 @@ bool AgentSim::State::step() {
   return true;
 }
 
-AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::ostream* log)
-    : st_(std::make_unique<State>(scenario, seed, telemetry)) {
+AgentSim::AgentSim(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::ostream* log,
+                   std::optional<std::uint64_t> scene_seed)
+    : st_(std::make_unique<State>(scenario, seed, telemetry, scene_seed.value_or(seed))) {
   st_->klog = log;
   if (log != nullptr) writeLogHeader(*log, logColumns());
 }
@@ -1088,7 +1132,26 @@ void AgentSim::setEnvironmentLog(std::ostream* output) {
                "rotor_assist_mps2,charge_pct,texture_quality,texture_rejected\n";
 }
 
-void AgentSim::setCamera(Camera camera) { st_->camera_model = std::move(camera); }
+void AgentSim::setCamera(Camera camera) {
+  st_->camera_model = std::move(camera);
+  st_->vio.reset();
+  st_->vio_updates = 0;
+}
+
+void AgentSim::enableVio() {
+  if (!st_->camera_model || time() != 0.0) throw std::logic_error("VIO needs a camera at launch");
+  auto params = st_->params;
+  params.history += static_cast<int>(st_->vo_every);
+  // Calibrated metric stereo. Synthetic velocity bias and scale walks do not apply.
+  params.vo_bias_sigma = 0;
+  params.scale_rw = 0;
+  MatN cov = defaultStartCov();
+  cov.diagonal().segment<4>(idx::BVO).setConstant(1e-12);
+  st_->vio = makeFilter("eskf", params, NavState{}, cov);
+}
+
+const NavFilter* AgentSim::vio() const { return st_->vio.get(); }
+int AgentSim::vioUpdates() const { return st_->vio_updates; }
 
 bool AgentSim::step() { return st_->step(); }
 double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }
@@ -1110,6 +1173,14 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   st_->s.home = home;
   st_->mission.updateScenario(st_->s);
   st_->safety.setZones(st_->s.no_fly_zones);
+}
+
+bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {
+  if (!position.allFinite() || !(sigma >= 0.1 && sigma <= 1000.0))
+    throw std::invalid_argument("invalid visual fix or uncertainty");
+  const auto fix = positionFixMeasurement(position, Mat2::Identity() * (sigma * sigma));
+  if (st_->reference) st_->reference->update(fix);
+  return st_->nav->update(fix);
 }
 
 bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma) {
@@ -1153,6 +1224,9 @@ RunResult AgentSim::result() const {
     for (Vec2& p : result.sar_targets) p += Vec2(st_->s.target_drift[0], st_->s.target_drift[1]) * result.end_time;
     for (const Track& tr : st_->tracker.tracksAt(result.end_time)) {
       if (tr.confirmed_at >= 0.0) result.sar_tracks.push_back(tr);
+    }
+    for (const Track& tr : st_->thermal_tracker.tracksAt(result.end_time)) {
+      if (tr.confirmed_at >= 0.0) result.sar_thermal_tracks.push_back(tr);
     }
   }
   result.ship = st_->s.ship;

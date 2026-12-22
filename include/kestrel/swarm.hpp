@@ -64,6 +64,7 @@ class CbbaAgent {
 
  private:
   // Time-discounted value of flying `path` from `position`: sum of R * lambda^(finish time).
+  double reward(int j) const;
   double score(const Vec2& position, const std::vector<int>& path, double now) const;
   std::pair<Vec2, Vec2> legOf(int lane, const Vec2& at) const;  // (entry, exit) from `at`
   void releaseFrom(std::size_t index);

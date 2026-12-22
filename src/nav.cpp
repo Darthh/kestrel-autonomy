@@ -21,6 +21,7 @@ const char* toString(Sensor sensor) {
     case Sensor::Airspeed: return "airspeed";
     case Sensor::Flow: return "flow";
     case Sensor::Lidar: return "lidar";
+    case Sensor::Anomaly: return "anomaly";
   }
   return "unknown";
 }
@@ -205,6 +206,8 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, co
     case Sensor::PositionFix: return x.p.head<2>();
     case Sensor::Range: return MeasVec::Constant(1, (x.p - anchor).norm());
     case Sensor::Mag3: return x.q.toRotationMatrix().transpose() * magneticFieldNed();
+    case Sensor::Anomaly:
+      return MeasVec::Constant(1, anchor.x() + anchor.tail<2>().dot(x.p.head<2>()));
     case Sensor::TerrainHeight:
       return MeasVec::Constant(1, -x.p.z() - (anchor.x() + anchor.y() * x.p.x() + anchor.z() * x.p.y()));
     case Sensor::Airspeed: return MeasVec::Constant(1, airVelocityBody(x).x());
@@ -274,6 +277,10 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
     case Sensor::Mag3:
       H = MeasJac::Zero(3, kNavDim);
       H.block(0, TH, 3, 3) = skew(Rt * magneticFieldNed());  // d(R'm)/dtheta for R_true = R Exp(theta)
+      break;
+    case Sensor::Anomaly:
+      H = MeasJac::Zero(1, kNavDim);
+      H.block(0, P, 1, 2) = anchor.tail<2>().transpose();
       break;
     case Sensor::TerrainHeight:
       H = MeasJac::Zero(1, kNavDim);

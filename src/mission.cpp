@@ -305,6 +305,9 @@ bool Mission::rthRequired() {
   } else if (in_.safety_blocked > kSafetyBlockedLimit) {
     reason = "safety_blocked";
     detail = "safety monitor held the vehicle for " + fmt(in_.safety_blocked) + " s";
+  } else if (s_.survey_until > 0.0 && in_.t >= s_.survey_until) {
+    reason = "time_budget";
+    detail = "planned end of work window";
   } else if (s_.contingency == "shielded" && in_.battery < s_.battery_reserve + returnCost()) {
     // The learned policy flies inside a safety envelope: the battery rule is a hard floor.
     reason = "battery_low";

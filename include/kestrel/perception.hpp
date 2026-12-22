@@ -17,6 +17,7 @@ struct CameraSpec {
   double bearing_sigma = 0.005;            // rad, detector pixel error as an angle
   double false_alarms = 0.05;              // expected false detections per frame
   double max_range = 0.0;  // m: aimed (gimballed), detection fades from half this range to nothing at it; 0: no limit
+  bool banks = false;      // fixed to a wing: it looks far to the side in turns, so use the oblique error form
 };
 
 // A ground detection, geolocated with the navigation estimate (never the truth).

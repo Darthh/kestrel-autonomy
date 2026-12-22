@@ -3,6 +3,9 @@ import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.ts";
 import { TerrainView } from "./terrain.ts";
 import { mapModel } from "./airframes.ts";
 import { drawExercise, drawUncertainty, drawRect } from "./scene.ts";
+import { drawRescue } from "./rescue-view.ts";
+import type { RescueHit } from "./rescue-view.ts";
+import type { RescueTrack } from "./rescue-world.ts";
 import type { FieldSite } from "./geography.ts";
 import type { Plan } from "./missions.ts";
 import type { AgentReport, Coverage, EngineState, FrameAgent, Layers, TrackPoint, ZoneKey } from "./recorder.ts";
@@ -14,6 +17,8 @@ export interface MapState {
   t: number;
   lanes: EngineState["lanes"];
   agents: MapAgent[];
+  /** Fused rescue tracks, in a rescue exercise. */
+  rescue?: RescueTrack[];
 }
 /** A drawn aircraft or label, for picking by click. Tactical tracks also record their label height. */
 export interface Hit {
@@ -88,6 +93,8 @@ export class SurveyMap {
   /** The layer menu's checkboxes, by data-layer. */
   declare flags: Record<string, boolean>;
   declare hits: Hit[];
+  /** The rescue markers drawn over them. */
+  declare rescueHits?: RescueHit[];
   /** select | kill | pin | area | priority | measure | a ZONES key. */
   declare tool: string;
   declare draft: Draft | null;
@@ -130,6 +137,7 @@ export class SurveyMap {
   declare onSketch?: (kind: string, points: number[]) => void;
   declare onZone?: (draft: Draft) => void;
   declare onKill?: (i: number) => void;
+  declare onRescue?: (id: number) => void;
   constructor(selectAircraft: (i: number) => void) {
     this.selectAircraft = selectAircraft;
     this.map = L.map("geo-map", {
@@ -493,6 +501,13 @@ export class SurveyMap {
     });
   }
   pick(x: number, y: number) {
+    if (this.tool === "select" && !this.planning && this.flags.rescue) {
+      const rescue = this.rescueHits?.findLast(
+        (h) => Math.hypot(h.x - x, h.y - y) <= 9 ||
+          (h.w && x >= h.left && x <= h.left + h.w && y >= h.top && y <= h.top + 18)
+      );
+      if (rescue) return this.onRescue?.(rescue.id);
+    }
     const hit = this.hits.findLast(
       (p) =>
         Math.hypot(p.x - x, p.y - y) < 17 || (x >= p.left && x <= p.left + p.w && y >= p.top && y <= p.top + 18)
@@ -864,6 +879,8 @@ export class SurveyMap {
     if (tactical && this.flags.rings) drawRings(this);
     if (tactical) drawTracks(this);
     else if (!this.planning) this.drawAircraft();
+    this.rescueHits = !this.planning && this.flags.rescue && this.state.rescue?.length
+      ? drawRescue(this, this.state.rescue) : [];
   }
 }
 

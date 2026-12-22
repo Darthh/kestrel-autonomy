@@ -141,7 +141,7 @@ std::vector<double> AtlasSite::elevationGrid(double step) const {
   return grid;
 }
 
-AtlasSite loadAtlasSite(const std::string& folder) {
+AtlasSite loadAtlasSite(const std::string& folder, bool alternate) {
   AtlasSite site;
   const std::string meta = readFile(folder + "/site.json");
   const auto base = jsonNumbers(meta, "base", 2), bounds = jsonNumbers(meta, "bounds3857", 4);
@@ -168,12 +168,17 @@ AtlasSite loadAtlasSite(const std::string& folder) {
   site.size = static_cast<int>(std::lround(std::sqrt(static_cast<double>(grey.size()))));
   if (site.size < 2 || grey.size() != static_cast<std::size_t>(site.size) * static_cast<std::size_t>(site.size) || water.size() != grey.size())
     throw std::runtime_error(folder + ": aerial.gray and water.gray must be the same square size");
+  if (alternate) {
+    const auto photo = readFile(folder + "/observation.gray");
+    if (photo.size() != grey.size()) throw std::runtime_error("observation.gray must match the atlas grid");
+    site.observation.assign(photo.begin(), photo.end());
+  }
   site.grey.assign(grey.begin(), grey.end());
   site.water.assign(water.begin(), water.end());
   double sum = 0.0, count = 0.0;
   for (std::size_t i = 0; i < site.grey.size(); ++i) {
     if (site.water[i] > 127) {
-      sum += site.grey[i];
+      sum += alternate ? site.observation[i] : site.grey[i];
       count += 1.0;
     }
   }
@@ -210,13 +215,15 @@ double GroundTexture::flatness(double north, double east) const {
   return f;
 }
 
-double GroundTexture::ground(double north, double east) const {
+double GroundTexture::ground(double north, double east, bool camera) const {
   const double fade = 1.0 - 0.97 * flatness(north, east);
   if (!site_) {
     const double detail = 0.40 * noise(north, east, 40.0, 1) + 0.35 * noise(north, east, 15.0, 2) + 0.25 * noise(north, east, 6.0, 3);
     return 0.5 + 0.9 * detail * fade;
   }
-  const double photo = site_->greyAt(north, east);
+  const double photo = camera && !site_->observation.empty()
+      ? sampleGrid(site_->observation, site_->size, site_->uv(north, east)) / 255.0
+      : site_->greyAt(north, east);
   return std::isfinite(photo) ? 0.5 + (photo - 0.5) * fade : 0.5;  // beyond the photo: no map, nothing to match
 }
 
@@ -232,7 +239,7 @@ double GroundTexture::map(double north, double east) const {
 }
 
 double GroundTexture::seen(double north, double east, double change) const {
-  const double land = ground(north, east) + change * 0.3 * noise(north, east, 3.0, 4);
+  const double land = ground(north, east, true) + change * 0.3 * noise(north, east, 3.0, 4);
   const double wet = site_ ? site_->wetAt(north, east) : 0.0;
   if (!(wet > 0.0)) return land;  // also NaN: beyond the photo
   return (1.0 - wet) * land + wet * (site_->water_grey + 0.02 * noise(north, east, 3.0, 7));

@@ -13,6 +13,11 @@
 // noise from the Rng it is given, so a scenario that leaves them off replays unchanged.
 namespace kestrel {
 
+// Bilinear anomaly and horizontal gradients in nT, nT/m at a local NED position.
+std::optional<Vec3> anomalyAt(const std::vector<double>& grid, double step, const Vec2& position);
+std::optional<Measurement> anomalyMeasurement(double reading, double sigma, const std::vector<double>& grid,
+                                              double step, const Vec2& estimate);
+
 // Distance along the unit ray `dir` (world NED) from `origin` to the terrain, or NaN if the
 // ground is not reached within max_range. Marches in 2 m steps, then bisects the last one: the
 // terrain's shortest wavelength is 90 m, so a step cannot jump a ridge.

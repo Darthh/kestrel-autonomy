@@ -6,6 +6,7 @@ import {
   sites,
   template,
   changeSkill,
+  elevations,
   config,
   validate,
   estimate,
@@ -40,6 +41,8 @@ import {
   choose,
   aircraftReference,
   form,
+  commanderForm,
+  objectiveSummary,
   preview,
   checklist,
   fleetRows,
@@ -50,11 +53,16 @@ import {
 import { drawCamera } from "./scene.ts";
 import { studio, experiment, compare, validation, results } from "./studio.ts";
 import { reportView, workload, replayView, briefDebrief } from "./reports.ts";
+import { rescueTracks } from "./rescue-world.ts";
+import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
 import { hoverMenu, slidingUnderline, springPicker } from "./motion.ts";
+import { objectivePlan, objectives } from "./commander.ts";
+import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
 import type { Plan, ReplayCommand, Bookmark, ReplayData, Replay, Skill } from "./missions.ts";
 import type { AircraftPreset, AircraftDebut, HangarSort } from "./airframes.ts";
+import type { Goal } from "./commander.ts";
 import type { Experiment, Pair } from "./studio.ts";
 import type { CoverageStats, CommandKind, RecordedEvent, Baseline, ZoneKey } from "./recorder.ts";
 
@@ -150,6 +158,19 @@ let running = false,
   review: RecordedEvent | Experiment;
 const modal = $<HTMLDialogElement>("sheet");
 const tutorial = planTutorial();
+const center = decisionCenter({
+  modal, show,
+  read: () => ({
+    rec, k, commands, selected, config: () => config(rec.plan, presets, models, rec.site),
+    live: tab !== "plan" && k === rec.frames.length - 1 && !current().finished && !scheduled.length,
+  }),
+  send: (id) => {
+    recordCommand("recall", [id]);
+    render();
+    toast(callsign(id) + " returning. Remaining lanes released to the team.");
+  },
+});
+$("decisionCenter").onclick = () => center.open();
 let flagged = false,
   scheduled: ReplayCommand[] = [],
   simulationBusy = 0,
@@ -278,7 +299,7 @@ function render() {
   const shown = f.reports.map((a, i) => (map.engineering && !a.lost ? f.agents[i] : a));
   map.setLayers(f.layers!);
   map.update(
-    { ...f, agents: shown },
+    { ...f, agents: shown, rescue: rescueTracks(rec, k) },
     rec.history.map((h) => h.slice(0, k + 1)),
     selected
   );
@@ -317,6 +338,7 @@ function render() {
             ? "Truth + estimate"
             : "Estimate") + (map.flags.coverage ? "  ·  Mint observed  /  Blue repeat  /  Amber >90 s" : "");
   $<HTMLButtonElement>("tutorial").disabled = busy;
+  $<HTMLButtonElement>("decisionCenter").disabled = busy;
   $<HTMLButtonElement>("finish").disabled = busy || f.finished;
   $<HTMLButtonElement>("insTools").disabled = busy || k < rec.frames.length - 1 || f.finished;
   if ($<HTMLButtonElement>("insTools").disabled && !$("instructor").hidden) instructor(false);
@@ -439,6 +461,7 @@ function changeTab(id: string) {
   if (inStation()) highlightTab(id);
   $("operate").hidden = id !== "operate";
   $("vehicleBar").hidden = id === "plan";
+  $<HTMLButtonElement>("decisionCenter").disabled = id === "plan";
   $("workspace").hidden = id === "operate";
   $("rail").scrollTop = 0;
   each<HTMLButtonElement | HTMLInputElement>(
@@ -456,16 +479,18 @@ function changeTab(id: string) {
   } else if (id === "studio") $("workspace").innerHTML = studio(rec.plan, job?.active, load("experiments"));
   if (id !== "plan") render();
 }
+function recordCommand(kind: CommandKind, args: (string | number)[]) {
+  const layers = engine.command(kind, ...args);
+  commands.push([k, kind, ...args]);
+  rec.action(k, kind, args);
+  rec.layers = current().layers = layers;
+}
 function command(kind: CommandKind, ...args: (string | number)[]) {
   try {
     if (busy || tab === "plan" || k !== rec.frames.length - 1 || current().finished)
       throw Error("Return to the latest unfinished frame first.");
     if (commands.length >= 48) throw Error("This run already has 48 instructor changes.");
-    const layers = engine.command(kind, ...args);
-    commands.push([k, kind, ...args]);
-    rec.action(k, kind, args);
-    rec.layers = layers;
-    current().layers = layers;
+    recordCommand(kind, args);
     tool();
     render();
     toast("Simulation updated. The next sample will reflect the change.");
@@ -479,6 +504,7 @@ function replayActions() {
     rec.layers = current().layers = engine.command(...(row.slice(1) as [CommandKind, ...(string | number)[]]));
     commands.push(row);
     rec.action(k, row[1], row.slice(2));
+    if (row[1] === "recall") center.replay(row[2] as number);
   }
 }
 function advance() {
@@ -496,6 +522,7 @@ function advance() {
   k++;
   replayActions();
   simulationBusy += performance.now() - started;
+  return center.step();
 }
 async function seek(time: number) {
   if (tab === "plan" || !rec) return;
@@ -507,7 +534,7 @@ async function seek(time: number) {
   try {
     let mark = performance.now();
     while (current().t + 0.24 < time && !current().finished) {
-      advance();
+      if (advance()) break;
       if (performance.now() - mark > 45) {
         render();
         await next();
@@ -543,7 +570,7 @@ function setDraft(plan: Plan, fit = true, redraw = true) {
     return;
   }
   const [s, w, n, e] = plan.area;
-  const lanes = Array.from({ length: Math.min(48, estimate(plan, model(plan)).lanes) }, (_, j) => [
+  const lanes = Array.from({ length: Math.min(48, estimate(plan, model(plan)).lanes / (plan.intent?.passes || 1)) }, (_, j) => [
     s,
     w + j * plan.spacing,
     n,
@@ -560,9 +587,23 @@ function setDraft(plan: Plan, fit = true, redraw = true) {
 // turns, so a jet's lanes span the field map and a quadcopter's a few fields. Mixed fleets,
 // ships and skills keep the exercise's own area and the generic physics.
 function ownSurvey(plan: Plan): Plan {
+  if (plan.intent) return { ...plan, preset: false };
   const base = template(plan.id, presets, model(plan));
   if (!base.preset || plan.fleet.length || plan.skill !== "survey") return { ...plan, preset: false };
   return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority };
+}
+function proposedPlan() {
+  const number = (id: string) => Number($<HTMLInputElement>(id).value);
+  const request = {
+    goal: $<HTMLSelectElement>("purpose").value as Goal,
+    coverage: $<HTMLInputElement>("minCoverage").disabled ? 90 : number("minCoverage"),
+    minutes: number("windowMinutes"),
+    reserve: number("minReserve"),
+  };
+  const relief = request.goal === "terrain" || draft!.grid ? Math.max(0, ...elevations(draft!, map.site).grid) : 0;
+  const proposal = objectivePlan(draft!, request, weather[draft!.weather][1], relief);
+  config(proposal, presets, models, map.site);
+  return proposal;
 }
 function edit(next: Plan, fit = false, redraw = true) {
   undo.push(draft!);
@@ -601,7 +642,10 @@ $("workspace").addEventListener("change", (e) => {
     return;
   }
   const p: Plan = { ...draft!, [id]: type === "number" ? Number(value) : type === "checkbox" ? checked : value };
-  if (id === "skill") return edit(changeSkill(p, value as Skill, presets), true);
+  if (id === "skill") {
+    delete p.intent;
+    return edit(changeSkill(p, value as Skill, presets), true);
+  }
   if (p.count === 1) {
     p.loss = 0;
     p.fleet = [];
@@ -675,6 +719,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
     marks = spec?.marks || [];
     photos = [];
     commands = [];
+    center.reset();
     ack.clear();
     decisions.clear();
     scheduled = spec?.commands.slice() || [];
@@ -687,7 +732,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
     map.setMission(layers);
     tool();
     instructor(false);
-    $("title").textContent = missions[plan.id].title;
+    $("title").textContent = plan.intent ? objectives[plan.intent.goal] : missions[plan.id].title;
     $("where").textContent =
       sites[plan.site] +
       "  ·  " +
@@ -986,6 +1031,34 @@ const actions: Record<string, (initial?: string) => unknown> = {
     save("settings", prefs);
     changeTab("operate");
   },
+  commander: () => {
+    if (map.site.path !== "assets/atlas/" + draft!.site + "/") throw Error("Wait for the field map to load.");
+    show("Mission Commander", commanderForm(draft!));
+    const update = () => {
+      $<HTMLInputElement>("minCoverage").disabled = $<HTMLSelectElement>("purpose").value === "inspect";
+      try {
+        const p = proposedPlan();
+        $("proposal").innerHTML = objectiveSummary(p) + preview(p, model(p), map.site);
+      } catch (err) {
+        $("proposal").textContent = (err as Error).message;
+      }
+    };
+    $("objectives").oninput = update;
+    $("objectives").onsubmit = (e) => e.preventDefault();
+    update();
+  },
+  applyObjective: () => {
+    if (!$<HTMLFormElement>("objectives").reportValidity()) return;
+    const p = proposedPlan();
+    modal.close();
+    edit(p, true);
+    $("rail").scrollTop = 0;
+  },
+  clearObjective: () => {
+    const p = { ...draft! };
+    delete p.intent;
+    edit(p);
+  },
   area: () => tool("area"),
   priority: () => tool("priority"),
   clearPriority: () => edit({ ...draft!, priority: null }),
@@ -1192,6 +1265,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
       marks: marks.filter((o) => o.t <= current().t),
       images: photos.filter((o) => o.t <= current().t),
       decisions: [...decisions],
+      returnDecisions: center.history(k),
       cfg: engine.exportAt(current().nextTime!),
       summary: summary(rec, k),
       frames: rec.frames.slice(0, k + 1).map(({ layers, ...f }) => f),
@@ -1223,20 +1297,37 @@ const actions: Record<string, (initial?: string) => unknown> = {
       "text/csv"
     );
   },
+  world: () => openWorld(),
+  rescuePlan: () => {
+    if (busy) throw Error("Wait for the simulation to finish.");
+    modal.close();
+    changeTab("plan");
+    edit(template("mountain", presets), true);
+  },
+  rescueExport: () => {
+    const local = rescuePerspective();
+    download("rescue-tracks.json", {
+      site: rec.plan.site,
+      t: current().t,
+      view: local < 0 ? "shared" : callsign(local) + " onboard",
+      tracks: rescueTracks(rec, k, local),
+    });
+  },
   observations: () => {
     const obs = current().reports.flatMap((a, id) => (a.observations || []).map((o) => ({ ...o, agent: id })));
     show(
       "Observation review",
       '<div class="stack"><p>Review synthetic frames and simulated rescue tracks. Decisions are saved in this run.</p>' +
+        (rec.layers.rescue_drift ? btn("world", "Inspect shared world model", true) : "") +
         (obs.length
           ? table(
               ["Aircraft", "Track", "Reports", "North / east (m)", "Review"],
               obs.map((o) => [
                 callsign(o.agent),
-                o.id,
+                o.sensor + " #" + o.id,
                 o.hits,
                 [o.n, o.e].map(Math.round).join(" / "),
-                decision("track" + o.agent + "-" + o.id),
+                decision("track" + o.agent + "-" + o.sensor + "-" + o.id),
               ])
             )
           : "") +
@@ -1338,6 +1429,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
           ["models", "Aircraft hangar"],
           ["log", "Event log"],
           ["observations", "Review imagery"],
+          ["world", "Shared world model"],
           ["report", "Mission report"],
           ["exportPlan", "Download plan"],
           ["export", "Export recording"],
@@ -1511,6 +1603,25 @@ const actions: Record<string, (initial?: string) => unknown> = {
 function openResult(data: Experiment) {
   review = data;
   show("Experiment results", results(data));
+}
+const rescuePerspective = () => $<HTMLSelectElement>("rescueView").selectedIndex - 1;
+map.onRescue = (id) => openWorld(-1, id);
+function openWorld(local = -1, id = 1) {
+  if (!rec.layers.rescue_drift) {
+    show("Shared world model", '<div class="stack"><p>Run Mountain rescue or Maritime rescue to see shared optical and thermal tracks. Select a map marker to inspect its history and contributing sensors.</p>' +
+      btn("rescuePlan", "Plan mountain rescue", true) + "</div>");
+    return;
+  }
+  show("Shared world model", worldPanel(current(), rescueTracks(rec, k, local), local, id));
+  $("rescueView").onchange = () => {
+    openWorld(rescuePerspective());
+    $("rescueView").focus();
+  };
+  const track = $<HTMLSelectElement | null>("rescueTrack");
+  if (track) track.onchange = () => {
+    openWorld(local, Number(track.value));
+    $("rescueTrack").focus();
+  };
 }
 function decision(id: string) {
   return (
@@ -1745,7 +1856,7 @@ function tick(now: number) {
     if (credit >= 0.5) {
       try {
         while (credit >= 0.5 && !current().finished && performance.now() - now < 42) {
-          advance();
+          if (advance()) break;
           credit -= 0.5;
         }
         render();
