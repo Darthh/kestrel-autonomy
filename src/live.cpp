@@ -129,6 +129,14 @@ void LiveSession::endZone(const std::string& key, int index) {
   throw std::runtime_error("no such zone");
 }
 
+void LiveSession::recallAgent(int agent) {
+  if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
+  const AgentSim& a = world_->agent(agent);
+  if (!world_->alive(agent) || a.done() || !a.status().link || !a.mission().airborne())
+    throw std::runtime_error("recall requires a connected airborne aircraft");
+  push("agent_returns", std::to_string(agent) + "@" + num(stamp()));
+}
+
 void LiveSession::failAgent(int agent) {
   if (agent < 0 || agent >= world_->agents()) throw std::runtime_error("no such drone");
   push("agent_failures", std::to_string(agent) + "@" + num(stamp()));
@@ -197,6 +205,8 @@ std::string LiveSession::layers() const {
     << num(s.battery_critical, 1) << ",\"link_timeout\":" << num(s.link_timeout, 1) << ",\"avoid_radius\":" << num(s.avoid_radius, 1)
     << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
     << num(s.altitude, 1) << "},";
+  if (s.sar_targets > 0)
+    o << "\"rescue_drift\":[" << num(s.target_drift[0]) << "," << num(s.target_drift[1]) << "],";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
   zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());
@@ -236,6 +246,8 @@ std::string LiveSession::state() const {
       << num(x.v.y(), 2) << "],\"e\":[" << num(e.p.x(), 2) << "," << num(e.p.y(), 2) << "],\"P\":[" << num(P(0, 0), 3) << ","
       << num(P(0, 1), 3) << "," << num(P(1, 1), 3) << "],\"err\":" << num((x.p - e.p).head<2>().norm(), 2)
       << ",\"sigma\":" << num(Mission::horizontalSigma(P.block<3, 3>(0, 0)), 2) << ",\"battery\":" << num(a.battery(), 1)
+      << ",\"returnMargin\":" << num(20 * m.contingencyFeatures()[1], 2)
+      << ",\"finishMargin\":" << num(20 * m.contingencyFeatures()[5], 2)
       << ",\"behavior\":" << jsonString(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
       << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
       << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)
@@ -266,13 +278,21 @@ std::string LiveSession::state() const {
       }
     }
     if (a.scenario().sar_targets > 0) {
+      const auto rescue = a.result();
       o << ",\"observations\":[";
       bool comma = false;
-      for (const Track& tr : a.result().sar_tracks) {
-        o << (comma ? "," : "") << "{\"id\":" << tr.id << ",\"n\":" << num(tr.x.x()) << ",\"e\":" << num(tr.x.y())
-          << ",\"hits\":" << tr.hits << ",\"time\":" << num(tr.confirmed_at) << "}";
-        comma = true;
-      }
+      const auto append = [&](const std::vector<Track>& tracks, const char* sensor) {
+        for (const Track& tr : tracks) {
+          o << (comma ? "," : "") << "{\"id\":" << tr.id << ",\"sensor\":\"" << sensor
+            << "\",\"n\":" << num(tr.x.x()) << ",\"e\":" << num(tr.x.y()) << ",\"hits\":" << tr.hits
+            << ",\"time\":" << num(tr.confirmed_at) << ",\"last\":" << num(tr.last)
+            << ",\"at\":" << num(rescue.end_time) << ",\"cov\":[" << num(tr.P(0, 0), 6)
+            << "," << num(tr.P(0, 1), 6) << "," << num(tr.P(1, 1), 6) << "]}";
+          comma = true;
+        }
+      };
+      append(rescue.sar_tracks, "optical");
+      append(rescue.sar_thermal_tracks, "thermal");
       o << "]";
     }
     o << "}";

@@ -1,4 +1,5 @@
 import { callsign, clock, colors, distance } from "./geography.ts";
+import { goalStatus, objectives } from "./commander.ts";
 import { missions, sites, weather } from "./missions.ts";
 import { summary } from "./recorder.ts";
 import { esc, btn, metric, table, stats, fleetRows, eventButton, chart, elapsed } from "./views.ts";
@@ -205,6 +206,7 @@ export function briefDebrief(rec: Recorder, k: number, c: CoverageStats) {
       ["Transfers", s.reassignments],
       ["Alerts", s.warnings.length],
     ]) +
+    (rec.plan.intent ? stats([[objectives[rec.plan.intent.goal], goalStatus(rec.plan, c, rec.frames[k], s)]]) : "") +
     coverage(c) +
     (a.deck ? touchdown(a.deck) : "") +
     instructorCost(rec, s) +
@@ -270,7 +272,7 @@ export function reportView(
     esc(window.KESTREL_BUILD) +
     "</small>" +
     "<h1>" +
-    missions[p.id].title +
+    (p.intent ? objectives[p.intent.goal] : missions[p.id].title) +
     "</h1><p>" +
     sites[p.site] +
     " · Seed " +

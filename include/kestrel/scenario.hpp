@@ -36,6 +36,9 @@ struct Scenario {
   double wing_band = 0.0;       // m, assigned internally to each wing in a survey fleet
   double cruise_speed = 10.0;   // m/s
   std::array<double, 4> survey{100.0, -150.0, 400.0, 150.0};  // north0 east0 north1 east1
+  std::vector<double> survey_priority;  // optional rectangle within the survey
+  int survey_passes = 1;  // repeated sweeps, each unlocked by completing the last
+  double survey_until = 0.0;  // absolute time to start recovery, zero disables
   double survey_spacing = 60.0;  // m between lawnmower rows
   double fence_radius = 800.0;   // m, circle around home
 
@@ -56,6 +59,10 @@ struct Scenario {
   std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
+  bool mag_nav = false;
+  std::vector<double> mag_grid, mag_truth_grid;  // nT, rows south to north, columns west to east
+  double mag_step = 0.0, mag_height = 0.0;      // metres
+  double mag_noise_nt = 2.0, mag_bias_nt = 0.0;
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
   double terrain_amplitude = 0.0;         // m; 0 = flat ground
   // Optional base-relative elevation grid, south to north, west to east.
@@ -105,6 +112,7 @@ struct Scenario {
   std::string landing_target;
   // "atlas:<site>": the camera and reference map are that ground-station atlas site's real
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
+  bool map_camera_alt = false;
   std::string map_source;
 
   // Sensor outages and attacks
@@ -199,6 +207,7 @@ struct Scenario {
   // Multi-vehicle search (kestrel_swarm)
   int agents = 1;
   std::vector<std::string> airframes;  // optional per-pad overrides in a simulated survey
+  std::vector<std::pair<int, double>> agent_returns;  // agent@t requests a normal return through the mission tree
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
@@ -288,6 +297,9 @@ struct Scenario {
 struct Lane {
   Vec3 a = Vec3::Zero();
   Vec3 b = Vec3::Zero();
+  double weight = 1.0;
+  int pass = 0;
+  int preferred = -1;  // rotate the preferred aircraft on repeated sweeps
 };
 
 // Lawnmower rows of the scenario's survey rectangle, one lane per row.

@@ -29,7 +29,9 @@ SarCamera::SarCamera(CameraSpec spec, std::vector<Vec2> targets, std::uint64_t s
 
 bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const MatN& P, Detection& out, bool oblique) const {
   const Vec3 d = est.q.toRotationMatrix() * bearing_body;  // world-frame ray, estimated attitude
-  if (d.z() < 0.1) return false;                           // not looking down enough to hit the ground
+  // Not looking down enough to hit the ground. On a banked wing the detector also drops looks more
+  // than 60 degrees from straight down, where a pixel covers too much ground to place anyone.
+  if (d.z() < (spec_.banks ? 0.5 : 0.1)) return false;
   const double s = -est.p.z() / d.z();                    // flat ground at z = 0
   if (s <= 0.0) return false;
   out.position = (est.p + s * d).head<2>();
@@ -41,7 +43,7 @@ bool SarCamera::geolocate(const Vec3& bearing_body, const NavState& est, const M
                            sq(spec_.bearing_sigma);
   out.common = P.block<2, 2>(idx::P, idx::P) + slope * slope.transpose() * P(idx::P + 2, idx::P + 2);
   Mat2 spread = Mat2::Identity();
-  // shortcut: a nadir camera keeps the round spread (off-axis it understates along-range error by up to 1 / cos(half_angle)); use the oblique form for it too if that matters.
+  // shortcut: a nadir camera keeps the round spread (off-axis it understates along-range error by up to 1 / cos(half_angle)); wings use the oblique form, whose turns make it matter.
   if (oblique && slope.norm() > 1e-6) {
     const Vec2 along = slope.normalized();
     const double sin_elevation = d.z() / d.norm();
@@ -66,7 +68,7 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
     if (!in_view || rng_.uniform() > prob) continue;
     const Vec3 noisy = (b + rng_.normal3(spec_.bearing_sigma)).normalized();
     Detection det;
-    if (geolocate(noisy, est, P, det, aim != nullptr)) out.push_back(det);
+    if (geolocate(noisy, est, P, det, aim != nullptr || spec_.banks)) out.push_back(det);
   }
   // False alarms: a Bernoulli draw per frame is close enough to Poisson at these rates.
   if (rng_.uniform() < spec_.false_alarms) {
@@ -78,7 +80,7 @@ std::vector<Detection> SarCamera::observe(const Vec3& p_true, const Quat& q_true
       bearing = Rt * (*aim + r * (std::cos(a) * u + std::sin(a) * v)).normalized();
     }
     Detection det;
-    if (geolocate(bearing, est, P, det, aim != nullptr)) out.push_back(det);
+    if (geolocate(bearing, est, P, det, aim != nullptr || spec_.banks)) out.push_back(det);
   }
   return out;
 }

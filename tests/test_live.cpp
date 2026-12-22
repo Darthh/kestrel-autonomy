@@ -32,6 +32,26 @@ void expectSameAsReplay(const LiveSession& live, const std::string& config, std:
 
 }  // namespace
 
+TEST(LiveSession, RecallReleasesClaimsAndSurvivesReplay) {
+  LiveSession live(kScenario, 4);
+  EXPECT_THROW(live.recallAgent(0), std::runtime_error);
+  EXPECT_THROW(live.recallAgent(3), std::runtime_error);
+  live.advance(32);
+  int first = live.world().laneOwner(0);
+  ASSERT_GE(first, 0);
+  live.recallAgent(first);
+  live.advance(8);
+  EXPECT_TRUE(live.world().alive(first));
+  EXPECT_NE(live.world().laneOwner(0), first);
+  EXPECT_NE(live.exportConfig().find("agent_returns"), std::string::npos);
+  expectSameAsReplay(live, live.exportConfig(), 4);
+  live.advance(260);
+  EXPECT_EQ(live.world().agent(first).outcome(), "rth:operator");
+  EXPECT_EQ(live.world().result().lanes_done, 5);
+  live.rewind(30);
+  EXPECT_EQ(live.exportConfig().find("agent_returns"), std::string::npos);
+}
+
 TEST(LiveSession, AnExportedSessionReplaysBitForBit) {
   LiveSession live(kScenario, 4);
   live.advance(30.0);
@@ -229,6 +249,20 @@ TEST(LiveSession, RecordedElevationGridUsesLocalAxesAndClampsAtEdges) {
   expectSameAsReplay(s, s.exportConfig(), 4);
   EXPECT_THROW(LiveSession("elevation_grid=0 1\n", 1), std::runtime_error);
   EXPECT_THROW(LiveSession(cfg + "\nship=1\n", 1), std::runtime_error);
+}
+
+TEST(LiveSession, RescueAircraftSeeOneSceneThroughSeparateDetectors) {
+  LiveSession live("agents=3\nsurvey=100 -150 400 150\nsurvey_spacing=40\nsar_targets=10\n", 1);
+  live.advance(80);
+  const auto first = live.world().agent(0).result();
+  ASSERT_EQ(first.sar_targets.size(), 10u);
+  for (int i = 1; i < 3; ++i) EXPECT_EQ(first.sar_targets, live.world().agent(i).result().sar_targets);
+  const auto json = live.state();
+  EXPECT_NE(json.find("\"sensor\":\"optical\""), std::string::npos);
+  EXPECT_NE(json.find("\"sensor\":\"thermal\""), std::string::npos);
+  EXPECT_NE(json.find("\"cov\":["), std::string::npos);
+  EXPECT_EQ(json.find("sar_targets"), std::string::npos);
+  EXPECT_NE(live.layers().find("\"rescue_drift\":["), std::string::npos);
 }
 
 TEST(LiveSession, MaritimeSkillExposesDeckAndNoPhantomLanes) {

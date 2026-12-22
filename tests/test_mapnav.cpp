@@ -101,7 +101,8 @@ std::string writeSyntheticSite() {
 }  // namespace
 
 TEST(MapNav, AtlasSiteSamplesThePhotoWhereTheGroundStationDrawsIt) {
-  const AtlasSite site = loadAtlasSite(writeSyntheticSite());
+  const auto folder = writeSyntheticSite();
+  const AtlasSite site = loadAtlasSite(folder);
   ASSERT_EQ(site.size, 256);
   // Pixel centres: column = u * 256 - 0.5, u = 0.5 + east / 2000 m (to within the ellipsoid's 0.5 %).
   for (const double e : {-800.0, 0.0, 800.0}) {
@@ -123,6 +124,15 @@ TEST(MapNav, AtlasSiteSamplesThePhotoWhereTheGroundStationDrawsIt) {
   EXPECT_NEAR(ground.seen(900.0, 500.0, 0.0) - ground.seen(900.0, -500.0, 0.0), 0.5, 0.05);   // dry north
   EXPECT_LT(std::abs(ground.seen(-990.0, 500.0, 0.0) - ground.seen(-990.0, -500.0, 0.0)), 0.05);  // wet south
   EXPECT_NEAR(site.water_grey, 0.5, 0.01);
+
+  const auto alternate = folder + "/observation.gray";
+  std::ofstream(alternate, std::ios::binary) << "small";
+  EXPECT_THROW(loadAtlasSite(folder, true), std::runtime_error);
+  std::ofstream(alternate, std::ios::binary) << std::string(site.grey.size(), ' ');
+  const GroundTexture winter(11, {}, 0, std::make_shared<const AtlasSite>(loadAtlasSite(folder, true)));
+  EXPECT_DOUBLE_EQ(winter.map(900, 500), ground.map(900, 500));
+  EXPECT_LT(winter.seen(900, 500, 0), ground.seen(900, 500, 0) - .4);
+  std::filesystem::remove(alternate);
 }
 
 // Needs the decoded photo (python -m kestrel_tools.atlas mission-bay, run from tools/).

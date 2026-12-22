@@ -36,6 +36,8 @@ export interface Layers extends Record<ZoneKey, ZoneRow[]> {
   airframes: string[];
   /** Survey lanes [north, east, north, east] from start to end; empty for a skill. */
   lanes: number[][];
+  /** Rescue exercises: the current that carries the people, north and east m/s. */
+  rescue_drift?: [n: number, e: number];
 }
 export interface Deck {
   n: number;
@@ -56,11 +58,19 @@ export interface Touchdown {
 }
 export interface Observation {
   id: number;
+  sensor: "optical" | "thermal";
   n: number;
   e: number;
   hits: number;
   time: number;
+  /** When it was last detected, and the time n, e and cov are for. */
+  last: number;
+  at: number;
+  /** Position covariance [nn, ne, ee], m². */
+  cov: Cov;
 }
+/** A symmetric 2 x 2 matrix as [nn, ne, ee]. */
+export type Cov = [nn: number, ne: number, ee: number];
 /** One aircraft in kl_state(). */
 export interface EngineAgent {
   id: number;
@@ -79,6 +89,9 @@ export interface EngineAgent {
   err: number;
   sigma: number;
   battery: number;
+  /** Estimated charge above the reserve after landing, in points: returning now, or after the assigned work. */
+  returnMargin: number;
+  finishMargin: number;
   /** Active behavior-tree path, "A > B > C". */
   behavior: string;
   wing: number;
@@ -135,7 +148,7 @@ export interface TreeNode {
   children?: TreeNode[];
 }
 /** The instructor actions Engine.command() takes. */
-export type CommandKind = "zone" | "fail" | "outage" | "wind";
+export type CommandKind = "zone" | "fail" | "outage" | "wind" | "recall";
 /** What Recorder.push() takes: the engine state, plus what the station adds. */
 export interface StateSample extends EngineState {
   nextTime?: number;
@@ -229,12 +242,14 @@ const fixed = (x: number | undefined, d = 0) => (Number.isFinite(x) ? (x as numb
 type LimitsSeen = Partial<Limits> & { fence?: number };
 // Why the behavior tree turned for home, in terms of the scenario's own limits (layers.limits).
 const returns: Record<string, [title: string, why: (l: LimitsSeen) => string]> = {
+  time_budget: ["Returning at work limit", () => "The work window ended. The mission controller is bringing the aircraft home."],
   geofence: ["Returning: geofence risk", (l) => "The estimated position plus 3σ and the braking distance came too close to the " + fixed(l.fence) + " m geofence."],
   nav_degraded: ["Returning: navigation degraded", (l) => "Horizontal uncertainty passed the " + fixed(l.nav_sigma_max) + " m limit. The aircraft gives up its lanes while it still has a fair idea where home is."],
   link_lost: ["Returning: lost link", (l) => "No command heartbeat for more than " + fixed(l.link_timeout) + " s, so the aircraft flies its lost-link plan home."],
   safety_blocked: ["Returning: held by the safety monitor", () => "The runtime-assurance monitor kept braking the commanded motion, so the survey could not progress."],
   battery_low: ["Returning: energy reserve", (l) => "Remaining energy only just covers the flight home plus the " + fixed(l.battery_reserve) + " % reserve."],
   learned: ["Returning: learned policy", () => "The learned contingency policy scored a return above continuing."],
+  operator: ["Returning by command", () => "Decision Center requested a return. Peers can claim unfinished lanes."],
   external: ["Returning: requested", () => "An outside caller asked the aircraft to return."],
 };
 export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSample, "lanes" | "layers">): ExplainedEvent {
@@ -328,6 +343,8 @@ export class Recorder {
   declare trees: TreeSnapshot[][];
   /** Lanes whose owner was lost, by lane, with that owner. */
   declare pending: Map<number, number>;
+  /** Aircraft recalled by the operator, whose lanes go back to the team. */
+  declare recalls: Set<number>;
   /** Set by the station: the no-change baseline run. */
   declare baseline?: Baseline;
   constructor(plan: Plan, layers: Layers, site: FieldSite, scheduled = layers.duration) {
@@ -340,6 +357,7 @@ export class Recorder {
     this.history = Array.from({ length: layers.agents }, () => []);
     this.trees = Array.from({ length: layers.agents }, () => []);
     this.pending = new Map();
+    this.recalls = new Set();
   }
   // The engine's behavior tree with every node's status, kept whenever an aircraft's active
   // path or outcome changes (tree(i) reads it from the engine at this frame).
@@ -375,7 +393,7 @@ export class Recorder {
     }
     state.lanes.forEach(([owner, done], j) => {
       const old = prev?.lanes[j]?.[0] ?? -1;
-      if (old >= 0 && done < 0 && !reports[old].alive) this.pending.set(j, old);
+      if (old >= 0 && done < 0 && (!reports[old].alive || this.recalls.has(old))) this.pending.set(j, old);
       if (this.pending.has(j) && owner >= 0 && owner !== this.pending.get(j)) {
         fresh.push([
           t,
@@ -408,22 +426,24 @@ export class Recorder {
     return lo;
   }
   action(frame: number, kind: CommandKind, args: (string | number)[]) {
+    if (kind === "recall") this.recalls.add(args[0] as number);
     const f = this.frames[frame];
     const name = {
       wind: "Wind change",
+      recall: "Return approved",
       fail: "Aircraft failure",
       zone: "Map zone",
       outage: "Sensor or link interruption",
     }[kind];
-    const why = kind === "fail" ? callsign(args[0] as number) : args.join(" / ").replaceAll("_", " ");
+    const why = ["fail", "recall"].includes(kind) ? callsign(args[0] as number) : args.join(" / ").replaceAll("_", " ");
     this.events.push({
       frame,
       t: f.t,
       id: -1,
       level: "Advisory",
-      kind: "instructor",
+      kind: kind === "recall" ? "decision" : "instructor",
       title: name,
-      who: "Instructor",
+      who: kind === "recall" ? "Decision Center" : "Instructor",
       why,
       key: [frame, kind, ...args].join("/"),
     });
@@ -631,7 +651,8 @@ export function summary(rec: Recorder, k = rec.frames.length - 1): Summary {
     finished: f.finished,
     surveyed: f.surveyed ?? null,
     reassignments: events.filter((e) => e.kind === "handoff").length,
-    completed: agents.filter((a) => a.status === "completed").length,
+    // An early return that landed at base also counts toward aircraft recovery.
+    completed: agents.filter((a) => a.status === "completed" || a.status.startsWith("rth:")).length,
   };
   summaries.set(rec, { k, eventCount: f.eventCount, totals, value });
   return value;
@@ -659,6 +680,7 @@ export class Engine {
     this.read = (k: string) => module.UTF8ToString(module.ccall("kl_" + k, "number", [], []));
     this.ops = {
       zone: module.cwrap("kl_zone", "number", ["string", "number", "number", "number"]),
+      recall: module.cwrap("kl_recall", "number", ["number"]),
       fail: module.cwrap("kl_fail", "number", ["number"]),
       outage: module.cwrap("kl_outage", "number", ["string", "number"]),
       wind: module.cwrap("kl_wind", "number", ["number", "number"]),

@@ -8,5 +8,5 @@
     "outDir": "build-web"
   },
   "include": ["dashboard/**/*.ts"],
-  "exclude": ["dashboard/live/worker.ts", "dashboard/live/offline.ts"]
+  "exclude": ["dashboard/live/worker.ts", "dashboard/live/decision-worker.ts", "dashboard/live/offline.ts"]
 }

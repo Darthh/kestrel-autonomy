@@ -32,20 +32,31 @@ def buildings(features, origin):
     return "scene_boxes=" + " ".join(f"{v:.12g}" for v in boxes) + "\n"
 
 
+def rotation(q):
+    """Body-to-NED matrix of a unit quaternion (w, x, y, z)."""
+    w, x, y, z = q
+    skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
+    return np.eye(3) + 2 * (w * skew + skew @ skew)
+
+
+def lidar_rays(channels, columns, elevation):
+    yaw, angle = np.meshgrid(2*np.pi*np.arange(columns)/columns,
+                             np.radians(np.linspace(*elevation, channels)))
+    return np.stack((np.cos(angle)*np.cos(yaw), np.cos(angle)*np.sin(yaw), -np.sin(angle)), axis=-1)
+
+
 def point_cloud(world, index=0, channels=16, columns=360, elevation=(-30., 10.),
                 max_range=120., offset=(0., 0., -.1), sigma=0., seed=0):
     """Organized body-frame XYZ points (NED at zero attitude) and object IDs."""
     if not (1 <= channels <= 128 and 1 <= columns <= 4096 and
             -90 <= elevation[0] <= elevation[1] <= 90 and 0 <= sigma < max_range):
         raise ValueError("invalid lidar parameters")
-    yaw, angle = np.meshgrid(2*np.pi*np.arange(columns)/columns,
-                             np.radians(np.linspace(*elevation, channels)))
-    rays = np.stack((np.cos(angle)*np.cos(yaw), np.cos(angle)*np.sin(yaw), -np.sin(angle)), axis=-1)
+    rays = lidar_rays(channels, columns, elevation)
     ranges, labels = world.scan(index, rays.reshape(-1, 3), max_range, offset)
-    ranges = np.asarray(ranges).reshape(yaw.shape)
+    ranges = np.asarray(ranges).reshape(channels, columns)
     if sigma:
-        ranges = np.clip(ranges + np.random.default_rng(seed).normal(0, sigma, yaw.shape), 0., max_range)
-    return offset + rays*ranges[..., None], np.asarray(labels).reshape(yaw.shape)
+        ranges = np.clip(ranges + np.random.default_rng(seed).normal(0, sigma, ranges.shape), 0., max_range)
+    return offset + rays*ranges[..., None], np.asarray(labels).reshape(ranges.shape)
 
 
 def depth_camera(world, index=0, width=81, height=61, focal=60., max_range=120., offset=(0., 0., -.1)):

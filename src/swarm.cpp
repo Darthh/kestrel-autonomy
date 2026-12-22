@@ -122,13 +122,18 @@ std::pair<Vec2, Vec2> CbbaAgent::legOf(int lane, const Vec2& at) const {
   return entryExit(lanes_[static_cast<std::size_t>(lane)], at);
 }
 
+double CbbaAgent::reward(int j) const {
+  const Lane& lane = lanes_[static_cast<std::size_t>(j)];
+  return kReward * lane.weight * (lane.preferred == id_ ? 1.5 : 1.0);
+}
+
 double CbbaAgent::score(const Vec2& position, const std::vector<int>& path, double now) const {
   Vec2 at = position;
   double t = now, total = 0.0;
   for (const int j : path) {
     const auto [in, out] = legOf(j, at);
     t += ((in - at).norm() + (out - in).norm()) / speed_;
-    total += kReward * std::pow(kDiscount, t);
+    total += reward(j) * std::pow(kDiscount, t);
     at = out;
   }
   return total;
@@ -144,10 +149,14 @@ bool CbbaAgent::buildBundle(const Vec2& position, double now) {
     for (const int j : path_) {
       const auto [in, out] = legOf(j, at);
       t += ((in - at).norm() + (out - in).norm()) / speed_;
-      bid_[static_cast<std::size_t>(j)] = kReward * std::pow(kDiscount, t);
+      bid_[static_cast<std::size_t>(j)] = reward(j) * std::pow(kDiscount, t);
       at = out;
     }
   }
+  // Use only locally received completions to unlock the next pass.
+  const auto pending = std::find(done_.begin(), done_.end(), 0);
+  if (pending == done_.end()) return false;
+  const int pass = lanes_[static_cast<std::size_t>(pending - done_.begin())].pass;
   bool grew = false;
   while (bundle_.size() < max_bundle_) {
     const double base = score(position, path_, now);
@@ -155,7 +164,7 @@ bool CbbaAgent::buildBundle(const Vec2& position, double now) {
     std::size_t best_pos = 0;
     double best_gain = 0.0;
     for (std::size_t j = 0; j < lanes_.size(); ++j) {
-      if (done_[j] || winner_[j] == id_) continue;
+      if (done_[j] || winner_[j] == id_ || lanes_[j].pass != pass) continue;
       const bool locked_front = !path_.empty() && path_.front() == progress_lane_;
       for (std::size_t pos = locked_front ? 1 : 0; pos <= path_.size(); ++pos) {
         std::vector<int> trial = path_;
@@ -277,7 +286,8 @@ struct SwarmWorld::Impl {
     for (int i = 0; i < n; ++i) {
       const Scenario si = agentScenario(s, i);
       homes.push_back(si.home);
-      agents.push_back(std::make_unique<AgentSim>(si, seed * 1000 + static_cast<std::uint64_t>(i)));
+      agents.push_back(std::make_unique<AgentSim>(si, seed * 1000 + static_cast<std::uint64_t>(i),
+                                                  nullptr, nullptr, seed * 1000));
       cbba.emplace_back(i, lanes, laneSpeed(si));  // in a mixed fleet, lanes go to whoever finishes them sooner
       multirotor.push_back(si.airframe == "multirotor");
       speed.push_back(laneSpeed(si));
@@ -288,6 +298,7 @@ struct SwarmWorld::Impl {
     intruder_tracks.assign(un, std::vector<IntruderTrack>(aircraftCount()));
     out_of_well_clear.assign(un, 0);
     last_ended.assign(un, -1);
+    recalled.assign(un, 0);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
     impact_at.assign(un, std::numeric_limits<double>::infinity());
     impact_pk.assign(un, 1.0);
@@ -1004,6 +1015,17 @@ struct SwarmWorld::Impl {
       else p.follow(platforms[static_cast<std::size_t>(p.leader)], dt, agents[0]->terrain());  // its leader came earlier
     }
     engage();
+    // A recall is a flight command, not a failure. Continue flying, reporting
+    // and broadcasting released claims so peers can take the unfinished work.
+    for (const auto& [id, at] : s.agent_returns) {
+      const auto i = static_cast<std::size_t>(id);
+      if (at > t || recalled[i] || !running(i)) continue;
+      recalled[i] = 1;
+      agents[i]->mission().commandReturn();
+      cbba[i].releaseAll();
+      plan[i].clear();
+      events.push_back({t, id, "recall", "released unfinished lanes and requested return to base"});
+    }
     bool any = false;
     for (std::size_t i = 0; i < un; ++i) {
       if (running(i) && t >= fail_at[i]) {
@@ -1165,6 +1187,7 @@ struct SwarmWorld::Impl {
       const Mission& m = agents[i]->mission();
       cbba[i].setInProgress(current, current >= 0 ? Vec2(m.waypoints()[m.nextWaypoint()].head<2>()) : Vec2::Zero());
       // A relay gives its lanes up while it holds (released when it set out) and bids again once it stands down.
+      if (recalled[i]) continue;
       if (relay_for[i] < 0) cbba[i].buildBundle(position(i), t);
       if (relay_for[i] < 0 && planLanes(i) != desiredOrder(i)) replan(i);
       if (cbba[i].allDone()) agents[i]->mission().closeSurvey();
@@ -1214,6 +1237,7 @@ struct SwarmWorld::Impl {
   std::vector<double> heard;
   std::vector<char> forgotten;
   std::vector<std::vector<PlanItem>> plan;
+  std::vector<char> recalled;
   std::vector<int> done_by;
   std::vector<double> done_at;
   int duplicates = 0;

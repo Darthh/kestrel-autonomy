@@ -82,6 +82,7 @@
           <div><small>Fleet</small><strong id="active">—</strong></div>
         </div>
         <div class="row actions">
+          <button id="decisionCenter" class="outline" title="Review return decisions" disabled>Decisions</button>
           <button id="share" class="outline">Share</button>
           <button id="restart" class="outline">
             <svg aria-hidden="true" class="icon"><use href="assets/icons.svg#refresh" /></svg> Restart
@@ -214,6 +215,7 @@
                   <legend>Overlays</legend>
                   <label><input type="checkbox" data-layer="coverage" checked /> Camera coverage</label>
                   <label><input type="checkbox" data-layer="confidence" checked /> Position uncertainty</label>
+                  <label><input type="checkbox" data-layer="rescue" checked /> Shared rescue tracks</label>
                   <label><input type="checkbox" data-layer="effects" checked /> Exercise features</label>
                   <label><input type="checkbox" data-layer="lanes" checked /> Survey lanes</label>
                   <label><input type="checkbox" data-layer="tracks" checked /> Flight trails</label>
