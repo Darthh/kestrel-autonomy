@@ -102,6 +102,23 @@ TEST(TerrainFollowing, HeightsGoInAndComeOutAboveTheLaunchPoint) {
   EXPECT_LT((sim.mission().inNed(sim.mission().guidance().target) - there).norm(), 1e-6);
 }
 
+TEST(TerrainFollowing, TheFenceStaysOverTheMappedGround) {
+  Config plan = Config::parse("altitude = 40\nfence_radius = 800\nterrain_amplitude = 20\nterrain_follow = 1");
+  AgentSim sim(Scenario::fromConfig(plan), 1);
+  const auto with = [&plan](const char* line) {
+    Config next = plan;
+    next.set(line);
+    return Scenario::fromConfig(next);
+  };
+  EXPECT_THROW(sim.updateScenario(with("fence_radius = 2000")), std::invalid_argument);
+  EXPECT_THROW(sim.updateScenario(with("terrain_follow = 0")), std::invalid_argument);
+  EXPECT_EQ(sim.scenario().fence_radius, 800.0);
+  EXPECT_TRUE(sim.scenario().terrain_follow);
+  sim.updateScenario(with("fence_radius = 600"));
+  sim.updateScenario(with("fence_radius = 800"));  // back to where the ground is known
+  EXPECT_EQ(sim.scenario().fence_radius, 800.0);
+}
+
 TEST(TerrainFollowing, PeopleOnHillsAreFoundWhereTheyStand) {
   const Terrain hills(25.0, 3);
   CameraSpec cam;

@@ -101,12 +101,14 @@ class Drone:
         return next((name for name, m in MODES.items() if m == pair or m == (pair[0], 0)), "ready")
 
     # --- commands
-    def command(self, number, *params, place=None):
-        """Send one command and wait for its answer. `place` is (latitude, longitude, height above home)."""
+    def command(self, number, *params, place=None, first=lambda: None):
+        """Send one command and wait for its answer. `place` is (latitude, longitude, height above home). `first` is
+        called before every try, for what has to be fresh when the command arrives."""
         params = (list(params) + [0.0] * 7)[:7]
         self.poll()
         tries = 5
         for attempt in range(tries):  # a radio loses packets: ask again, marked as a repeat
+            first()
             with self.lock:
                 if place is None:
                     self.link.mav.command_long_send(self.system, self.component, number, attempt, *params)
@@ -172,9 +174,7 @@ class Drone:
     def move(self, north, east, up, seconds):
         """Fly a velocity (m/s) for some seconds of flight, then hold."""
         end = time.monotonic() + seconds / self.speed
-        self.send(velocity=(north, east, up))
-        time.sleep(0.05)
-        self.command(mavlink.MAV_CMD_DO_SET_MODE, 1, *MODES["offboard"])
+        self.command(mavlink.MAV_CMD_DO_SET_MODE, 1, *MODES["offboard"], first=lambda: self.send(velocity=(north, east, up)))
         while time.monotonic() < end:
             self.send(velocity=(north, east, up))
             self.poll()  # unread, the reports fill the buffer and the next answer is dropped

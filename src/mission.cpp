@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 
 #include "kestrel/route3d.hpp"
 
@@ -558,6 +559,8 @@ void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transi
 }
 
 void Mission::updateScenario(const Scenario& scenario) {
+  if (scenario.terrain_follow != s_.terrain_follow) throw std::invalid_argument("heights cannot change between home and the ground in the air");
+  if (follow_ && scenario.fence_radius > follow_->reach()) throw std::invalid_argument("the fence cannot grow past the ground mapped for terrain_follow");
   const auto home = s_.home;
   s_ = scenario;
   s_.home = home;

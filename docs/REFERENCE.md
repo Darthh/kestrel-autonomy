@@ -303,7 +303,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
 | `armor_column` | 3 drones track a red column (tank, 2 APCs, SAM) on the roads while the SAM fires on them | Custody 78 to 86 % on seeds 1 to 10 (84 % without the SAM); 1.2 drones lost on average, never more than 2 |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
-| `sar_walking` | The same people, walking about at 0.5 m/s | 20/20 find at least 9 of 10 (99.5 % on average), one false track on 6 of 20 runs; every final position inside the tracker's own 3σ, which reaches tens of metres for someone last seen minutes ago |
+| `sar_walking` | The same people, walking about at 0.5 m/s | 200/200 find at least 9 of 10 (99 % on average). Someone is counted twice in 40 % of runs, at most three people in one run; every final position inside the tracker's own 3σ, which reaches tens of metres for someone last seen minutes ago |
 | `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
 | `sea_search` | 6 people adrift at 0.4 m/s, sea clutter; drifting expanding square from a ship | 20/20 find everyone, inside the tracker's 3σ, and land back on the deck; one false track on 3 of 20 runs |
 | `swarm_ddil` | 3 drones; radio 1.5 s late, 30 % loss, 5 messages/s, range shorter than the area | 20/20 cover every lane with none flown twice; closest approach 11.2 m (29 m typical) |

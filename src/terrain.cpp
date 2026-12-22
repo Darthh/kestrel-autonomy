@@ -76,7 +76,7 @@ TerrainPlane Terrain::planeAt(double north, double east, double half_width) cons
 }
 
 FollowSurface::FollowSurface(const Terrain& ground, const Vec2& center, double reach, double max_slope)
-    : low_(center - Vec2::Constant(reach)), cell_(std::max(4.0, reach / 128.0)), max_slope_(max_slope),
+    : low_(center - Vec2::Constant(reach)), reach_(reach), cell_(std::max(4.0, reach / 128.0)), max_slope_(max_slope),
       n_(static_cast<int>(std::ceil(2.0 * reach / cell_)) + 1) {
   const auto index = [this](int i, int j) { return static_cast<std::size_t>(i) * static_cast<std::size_t>(n_) + static_cast<std::size_t>(j); };
   heights_.resize(static_cast<std::size_t>(n_) * static_cast<std::size_t>(n_));

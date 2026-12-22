@@ -508,7 +508,6 @@ void runAutopilot(const Options& o) {
         try {  // the simulator refuses some plans too, once it has the ground
           const Scenario s = Scenario::fromConfig(cfg);
           if (sim) {
-            if (s.terrain_follow != sim->scenario().terrain_follow) throw std::invalid_argument("heights cannot change between home and the terrain in the air");
             sim->updateScenario(s);
             sim->mission().release();
             sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
@@ -571,7 +570,8 @@ void runAutopilot(const Options& o) {
     }
   };
 
-  mav::CommandAck answered;  // the last command's answer
+  std::vector<std::uint8_t> answered;  // the last command carried out, its answer and when
+  std::uint8_t answer = 0;
   double answered_t = -1e9;
   const auto wall0 = std::chrono::steady_clock::now();
   for (long k = 1;; ++k) {
@@ -627,10 +627,18 @@ void runAutopilot(const Options& o) {
           mav::CommandAck ack;
           ack.command = reply.command->command;
           // Sent again because our answer was lost: give the same answer, do not do it twice.
-          const bool repeat = reply.command->confirmation > 0 && ack.command == answered.command && t - answered_t < 10.0 * o.speed;
-          ack.result = repeat ? answered.result : act(act, *reply.command, reply.frame, reply.place);
-          answered = ack;
-          answered_t = t;
+          // Only the very same request from the same sender counts, whatever its confirmation number (the last byte).
+          std::vector<std::uint8_t> request{f->sysid, f->compid};
+          request.insert(request.end(), f->payload.begin(), f->payload.end());
+          request.resize(2 + 33);
+          request.back() = 0;
+          if (reply.command->confirmation > 0 && request == answered && t - answered_t < 10.0 * o.speed) {
+            ack.result = answer;
+          } else {
+            ack.result = answer = act(act, *reply.command, reply.frame, reply.place);
+            answered = std::move(request);
+            answered_t = t;
+          }
           ack.target_system = f->sysid, ack.target_component = f->compid;
           send(mav::encode(ack, seq++, kSysId, kCompId, sign));
           std::cout << "kestrel_mavlink: command " << ack.command << " -> result " << int(ack.result) << std::endl;

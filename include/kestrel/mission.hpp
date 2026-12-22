@@ -117,7 +117,8 @@ class Mission {
   // `transit[i]` marks the leg into waypoint i as a transit leg; by default every second one
   // (0, 2, 4, ...) is, as in a list of row entries and exits.
   void setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit = {});
-  // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept.
+  // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept. Throws
+  // std::invalid_argument, and changes nothing, for what cannot change in the air.
   void updateScenario(const Scenario& scenario);
   void closeSurvey() { survey_closed_ = true; }
 

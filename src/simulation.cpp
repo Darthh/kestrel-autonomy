@@ -1204,10 +1204,10 @@ std::string AgentSim::outcome() const { return st_->outcome.empty() ? st_->missi
 const Scenario& AgentSim::scenario() const { return st_->s; }
 
 void AgentSim::updateScenario(const Scenario& scenario) {
-  const auto home = st_->s.home;
-  st_->s = scenario;
-  st_->s.home = home;
-  st_->mission.updateScenario(st_->s);
+  Scenario next = scenario;
+  next.home = st_->s.home;
+  st_->mission.updateScenario(next);  // first: it may refuse, and then nothing has changed
+  st_->s = std::move(next);
   st_->safety.setLimits(safetyLimits(st_->s));
 }
 
