@@ -167,6 +167,30 @@ For example, a seed 3 run of the first command gave these results. Startup timin
 | PX4 | 5/5 | 32.0 | 1.30 | 0.03 | 2.80 |
 | ArduPilot | 5/5 | 37.0 | 0.13 | 0.28 | 3.20 |
 
+## Flying a real autopilot
+
+`kestrel_tools.companion` puts Kestrel's mission logic, 3-D routes and safety monitor in charge of an aircraft that PX4 or ArduCopter flies. It runs on a computer aboard, reads the autopilot's position over MAVLink, and sends velocities back.
+
+**It has flown simulated aircraft only.** CI flies it on PX4 v1.15.4 over Kestrel's physics. ArduCopter has not been tried. No real aircraft has flown it.
+
+```sh
+python -m kestrel_tools.companion --connect /dev/ttyUSB0 --plan survey.cfg --check   # checks and plan, nothing else
+python -m kestrel_tools.companion --connect /dev/ttyUSB0 --plan survey.cfg
+```
+
+The plan is a scenario file with a survey or waypoints, height, speed, fence and no-fly zones. For a flight among buildings, add the lines from `City.scenario()`. The plan's origin is the launch point, below where you hand over control.
+
+1. Arm, take off and hover over the launch point yourself.
+2. Select Offboard (PX4) or Guided (ArduCopter). The mission starts.
+3. Select any other mode to take over. Kestrel stops at once and does not switch back. Select Offboard or Guided again to carry on.
+4. At the end, or on a low battery or another return, it flies back over the launch point and orders the autopilot to land.
+
+It never arms the aircraft or changes its mode. It goes quiet when the position is half a second old, or when the heartbeat, battery level or position accuracy is missing. The autopilot's own failsafe for lost offboard control then takes over, so set and test that first. It refuses to start without a 3D fix, 5 m accuracy, half a battery and a plan inside the fence.
+
+Before a real flight, try the plan in PX4's or ArduPilot's simulator, then on the aircraft with the propellers off, then over open ground with a second person watching. Follow your local rules. Kestrel's estimator is not used here: the autopilot's own is. Yaw is left to the autopilot, and other aircraft are not avoided.
+
+Anything that can reach the MAVLink link can command the aircraft. Use a cable or a loopback address, or `--signing-key` with the autopilot's key.
+
 ## Paired validation runs
 
 ```sh

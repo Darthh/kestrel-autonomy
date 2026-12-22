@@ -1,6 +1,6 @@
 """Kestrel as the pilot of a real autopilot: its missions, 3-D routes and safety monitor, over MAVLink.
 
-    python -m kestrel_tools.companion --connect udpin:0.0.0.0:14540 --plan survey.cfg
+    python -m kestrel_tools.companion --connect udpin:127.0.0.1:14540 --plan survey.cfg
     python -m kestrel_tools.companion --connect /dev/ttyUSB0 --baud 921600 --plan survey.cfg
 
 It runs on a computer aboard (or on the ground) next to PX4 or ArduCopter, which keep flying the
@@ -11,9 +11,13 @@ velocities. The person with the transmitter stays in charge:
   switch to Offboard (PX4) or Guided (ArduCopter) yourself; the mission starts then.
 - Any other flight mode, from the transmitter or a ground station, stops Kestrel at once. It does not
   switch back. Selecting Offboard or Guided again carries on.
-- If the position goes stale or this program stops, it goes quiet, and the autopilot's own failsafe for
+- If the position goes stale, its accuracy is unknown or this program stops, it goes quiet, and the autopilot's own failsafe for
   lost offboard control takes over. Set and test that failsafe first (PX4: COM_OF_LOSS_T, COM_OBL_RC_ACT).
 - At the end, or on any return, it brings the aircraft over the launch point and orders a landing.
+
+Anything that can reach a network link can command the aircraft and feed this program false positions. Use a
+cable, a serial port or a loopback address, or `--signing-key` (the same 32-byte key as the autopilot's, in
+hex), with which unsigned messages are ignored.
 
 `--check` only connects, runs the checks and prints the plan. `--takeoff` arms and takes off by itself; it
 is for simulators and is refused unless the aircraft says it is one or `--simulator` is given.
@@ -25,18 +29,22 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
+import re
 import sys
 import time
 from pathlib import Path
 
-from pymavlink import mavutil
+os.environ["MAVLINK20"] = "1"  # before pymavlink is imported; signing needs it
+from pymavlink import mavutil  # noqa: E402
 
-from .contingency import kestrel_py
+from .contingency import kestrel_py  # noqa: E402
 
 mavlink = mavutil.mavlink
 PX4, ARDUPILOT = mavlink.MAV_AUTOPILOT_PX4, mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA
 RATE = 20.0        # setpoints a second
 STALE = 0.5        # s without a position before going quiet
+SLOW = 5.0         # s the once-a-second readings (accuracy, battery) stay good
 WORST_SIGMA = 5.0  # m of position error at which a mission is not started
 VELOCITY_ONLY = 0b0000110111000111  # ignore position, acceleration, yaw and yaw rate
 
@@ -54,8 +62,9 @@ class Companion:
         self.position = self.velocity = None  # in the autopilot's own local frame
         self.position_t = self.beat_t = -math.inf
         self.pad = None                       # where the plan's origin is in that frame
-        self.battery = self.range = None
-        self.sigma, self.gps = 1.0, 0
+        self.readings = {}                    # name: (value, when)
+        self.gps = 0
+        self.surveyed = False
         self.flying = self.had_control = self.landing = self.done = False
         self.last = {}
         self.started = None
@@ -76,23 +85,51 @@ class Companion:
         if self.system is None or m.get_srcSystem() != self.system:
             return
         now = self.clock()
+        if m.get_srcComponent() != self.component and kind != "DISTANCE_SENSOR":
+            return  # a camera or a second computer aboard does not speak for the autopilot
         if kind == "HEARTBEAT" and m.autopilot == self.kind:
             self.mode, self.beat_t = m.custom_mode, now
             self.armed = bool(m.base_mode & mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-        elif kind == "LOCAL_POSITION_NED":
+        elif kind == "LOCAL_POSITION_NED" and all(map(math.isfinite, (m.x, m.y, m.z, m.vx, m.vy, m.vz))):
             self.position, self.velocity, self.position_t = (m.x, m.y, m.z), (m.vx, m.vy, m.vz), now
         elif kind == "SYS_STATUS" and m.battery_remaining >= 0:
-            self.battery = float(m.battery_remaining)
+            self.readings["battery"] = min(100.0, float(m.battery_remaining)), now
         elif kind == "GPS_RAW_INT":
             self.gps = m.fix_type
         elif kind == "ESTIMATOR_STATUS":
-            self.sigma = max(0.1, m.pos_horiz_accuracy)
+            self.note_sigma(m.pos_horiz_accuracy, 0.1, now)
         elif kind == "EKF_STATUS_REPORT":  # ArduPilot: a ratio to its limit, so near 1 is already poor
-            self.sigma = max(0.5, 5.0 * m.pos_horiz_variance)
+            self.note_sigma(5.0 * m.pos_horiz_variance, 0.5, now)
         elif kind == "DISTANCE_SENSOR" and m.orientation == mavlink.MAV_SENSOR_ROTATION_PITCH_270:
-            self.range = m.current_distance / 100 if m.min_distance < m.current_distance < m.max_distance else None
+            if m.min_distance < m.current_distance < m.max_distance:
+                self.readings["range"] = m.current_distance / 100, now
         elif kind == "STATUSTEXT":
             self.say(f"  aircraft: {m.text}")
+
+    def note_sigma(self, value, least, now):
+        if math.isfinite(value) and value >= 0:
+            self.readings["sigma"] = max(least, value), now
+        else:
+            self.readings.pop("sigma", None)  # the autopilot says it does not know
+
+    def reading(self, name, age=SLOW):
+        """A reading no older than `age` seconds, or None."""
+        value, when = self.readings.get(name, (None, -math.inf))
+        return value if self.clock() - when <= age else None
+
+    @property
+    def sigma(self):
+        value = self.reading("sigma")
+        # Kestrel's own simulator reports no accuracy; a real autopilot does, or does not fly this.
+        return 1.0 if value is None and self.kind == mavlink.MAV_AUTOPILOT_GENERIC else value
+
+    @property
+    def battery(self):
+        return self.reading("battery")
+
+    @property
+    def range(self):
+        return self.reading("range", STALE)
 
     def ask_for_telemetry(self):
         for number, rate in ((mavlink.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 30), (mavlink.MAVLINK_MSG_ID_SYS_STATUS, 1), (mavlink.MAVLINK_MSG_ID_GPS_RAW_INT, 1),
@@ -118,10 +155,10 @@ class Companion:
         end = self.clock() + seconds
         while self.clock() < end:
             self.listen()
-            if self.position is not None and self.battery is not None and self.mode is not None:
+            if None not in (self.position, self.battery, self.mode, self.sigma):
                 return self
             time.sleep(0.02)
-        missing = [n for n, v in (("heartbeat", self.system), ("local position", self.position), ("battery level", self.battery)) if v is None]
+        missing = [n for n, v in (("heartbeat", self.system), ("local position", self.position), ("battery level", self.battery), ("position accuracy", self.sigma)) if v is None]
         raise NotReady("no " + " or ".join(missing) + " from the aircraft")
 
     def checks(self):
@@ -131,9 +168,13 @@ class Companion:
             wrong.append(f"Autopilot type {self.kind} is not PX4 or ArduPilot.")
         if self.gps < 3:
             wrong.append("There is no 3D GPS fix.")
-        if self.sigma > WORST_SIGMA:
+        if self.sigma is None:
+            wrong.append("The aircraft does not say how good its position is.")
+        elif self.sigma > WORST_SIGMA:
             wrong.append(f"The position is only good to {self.sigma:.1f} m.")
-        if self.battery is not None and self.battery < 50:
+        if self.battery is None:
+            wrong.append("The aircraft does not report its battery.")
+        elif self.battery < 50:
             wrong.append(f"The battery is at {self.battery:.0f}%.")
         far = max((math.hypot(n, e) for n, e, _ in self.pilot.waypoints), default=0)
         if far + 20 > self.pilot.fence:
@@ -154,14 +195,16 @@ class Companion:
         now = self.clock()
         if self.done:
             return False
-        if now - self.position_t > STALE or now - self.beat_t > 3.0:
+        lost = ("position" if now - self.position_t > STALE else "heartbeat" if now - self.beat_t > 3.0 else
+                "position accuracy" if self.sigma is None else "battery level" if self.battery is None else None)
+        if lost and not self.landing:
             if self.flying:
-                self.say("Position lost: going quiet, and the autopilot's failsafe takes over.")
+                self.say(f"No {lost} from the aircraft: going quiet, and the autopilot's failsafe takes over.")
                 self.flying = False
             return True
         if self.had_control and self.armed is False:
             self.done = True
-            self.say(f"Landed and disarmed: {self.last.get('outcome', 'stopped')}.")
+            self.say("Landed and disarmed: " + ("the plan is complete." if self.surveyed else "the plan was not finished."))
             return False
         if self.landing:  # the autopilot's own landing, already ordered
             return True
@@ -185,6 +228,7 @@ class Companion:
         p = tuple(a - b for a, b in zip(self.position, self.pad))
         out = self.last = self.pilot.tick(now - self.started, p, self.velocity, self.sigma, self.battery, True, self.range)
         for t, what, detail in out["events"]:
+            self.surveyed |= what == "survey_complete"
             if what != "behavior":
                 self.say(f"  {t:6.1f} s  {what} {detail}")
         if out["mode"] == "land" or out["finished"]:
@@ -197,7 +241,8 @@ class Companion:
 
     def pad_down(self):
         """The ground's height in the autopilot's frame: its local origin, unless a rangefinder knows better."""
-        return self.position[2] + self.range if self.range is not None else 0.0
+        above = self.range
+        return self.position[2] + above if above is not None else 0.0
 
     def run(self, seconds=math.inf, each=lambda: None):
         end = self.clock() + seconds
@@ -251,11 +296,19 @@ def main():
     p.add_argument("--check", action="store_true", help="run the checks and print the plan, and nothing else")
     p.add_argument("--takeoff", action="store_true", help="arm and take off by itself (simulators only)")
     p.add_argument("--simulator", action="store_true", help="this is a simulated aircraft")
+    p.add_argument("--signing-key", type=Path, help="a file with the link's 32-byte key in hex; unsigned messages are then ignored")
     a = p.parse_args()
     if a.takeoff and not a.simulator:
         p.error("--takeoff arms the motors, so it needs --simulator. On a real aircraft, take off yourself")
     link = mavutil.mavlink_connection(a.connect, baud=a.baud, source_system=255 if a.simulator else 1,
                                       source_component=mavlink.MAV_COMP_ID_ONBOARD_COMPUTER)
+    if a.signing_key:
+        key = bytes.fromhex(a.signing_key.read_text().strip())
+        if len(key) != 32:
+            p.error("--signing-key wants 32 bytes in hex")
+        link.setup_signing(key, sign_outgoing=True)
+    elif re.match(r"(udp|tcp)", a.connect) and not re.search(r"127\.|localhost", a.connect):
+        print("WARNING: this network link is not signed. Anything that reaches it can command the aircraft.")
     try:
         craft = Companion(link, a.plan.read_text()).connect()
         print(craft.summary())

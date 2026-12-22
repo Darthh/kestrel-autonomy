@@ -1202,7 +1202,7 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   st_->s = scenario;
   st_->s.home = home;
   st_->mission.updateScenario(st_->s);
-  st_->safety.setLimits(limitsFrom(st_->s));
+  st_->safety.setLimits(safetyLimits(st_->s));
 }
 
 bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {
