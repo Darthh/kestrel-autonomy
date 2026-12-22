@@ -67,8 +67,8 @@ def test_a_drone_that_crashes_or_runs_out_of_time_starts_again():
     assert (world.reward.numpy()[world.crashed.numpy() > 0] == -2).all()
 
 
-def test_the_learner_runs_and_its_pilot_flies_the_full_simulator():
-    pytest.importorskip("torch")
+def test_the_learner_runs_and_its_pilot_flies_the_full_simulator(tmp_path):
+    torch = pytest.importorskip("torch")
     pytest.importorskip("kestrel_py")
     said = []
     pilot = mass.train(count=64, rounds=2, device="cpu", log=said.append)
@@ -76,3 +76,10 @@ def test_the_learner_runs_and_its_pilot_flies_the_full_simulator():
     assert len(miss) == round(64 * (1 - crashed))
     legs = mass.check(pilot, flights=1)
     assert legs.shape == (3, 2)
+    saved = {"aircraft": mass.profile("crazyflie_2x"), "weights": pilot.state_dict()}
+    torch.save(saved, tmp_path / "pilot.pt")
+    assert mass.load(tmp_path / "pilot.pt")[1]["mass_kg"] == 0.0328
+    for aircraft in ("crazyflie_2x", "//elsewhere/share/x.cfg", None, ["a"]):  # a saved pilot never names a file to read
+        torch.save({**saved, "aircraft": aircraft}, tmp_path / "bad.pt")
+        with pytest.raises(ValueError):
+            mass.load(tmp_path / "bad.pt")

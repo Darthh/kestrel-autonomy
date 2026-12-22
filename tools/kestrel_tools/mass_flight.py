@@ -325,6 +325,17 @@ def train(aircraft=None, count=4096, rounds=400, device=None, seed=0, spread=0.1
     return actor.cpu()
 
 
+def load(path):
+    """A pilot that `train` saved, perhaps by someone else: (policy, its aircraft's numbers). Names and paths are refused."""
+    import torch
+    saved = torch.load(path, weights_only=True)
+    if not isinstance(saved, dict) or not isinstance(saved.get("aircraft"), dict):
+        raise ValueError("this pilot does not carry its aircraft's numbers")
+    actor = policy()
+    actor.load_state_dict(saved["weights"])
+    return actor, profile(saved["aircraft"])
+
+
 def score(actor, aircraft=None, count=4096, device=None, seed=1000, spread=0.1, wind=3.0):
     """Fly fresh drones for 8 s without exploring. How far each is from its place at the end, and the share that crashed."""
     import torch
@@ -419,17 +430,16 @@ def main():
     if a.do == "bench":
         print(json.dumps(bench(a.device), indent=2))
         return
-    import torch
     if a.do == "train":
+        import torch
         actor = train(a.aircraft, a.drones, a.rounds, a.device, a.seed)
         torch.save({"aircraft": profile(a.aircraft), "weights": actor.state_dict()}, a.out)
         miss, crashed = score(actor, a.aircraft, device=a.device)
         print(f"{a.out}: on new drones, {np.median(miss):.2f} m from the place after 8 s (90 % within {np.quantile(miss, 0.9):.2f} m), {crashed:.1%} crashed")
     else:
-        saved = torch.load(a.pilot, weights_only=True)
-        actor = policy()
-        actor.load_state_dict(saved["weights"])
-        miss = check(actor, saved["aircraft"], a.flights)
+        miss = check(*load(a.pilot), a.flights)
+        if np.isnan(miss).all():
+            raise SystemExit("full simulator: every leg ended in a crash")
         truth, estimate = np.nanmedian(miss, axis=0)
         print(f"full simulator: {np.isnan(miss[:, 0]).mean():.0%} of {len(miss)} legs lost to a crash. The rest end {estimate:.2f} m from the place "
               f"by the drone's own estimate and {truth:.2f} m in truth (medians), which adds the error of its GPS")
