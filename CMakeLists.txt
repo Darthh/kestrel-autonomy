@@ -124,6 +124,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_avoidance.cpp
     tests/test_bt.cpp
     tests/test_buildings.cpp
+    tests/test_follow.cpp
     tests/test_route3d.cpp
     tests/test_render.cpp
     tests/test_config.cpp
@@ -176,6 +177,22 @@ if(KESTREL_PYTHON)
   target_link_libraries(kestrel_py PRIVATE kestrel kestrel_render)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
+endif()
+
+# pip install: the module, the programs and the scenarios inside the Python package.
+if(SKBUILD)
+  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_dis kestrel_logdiff kestrel_replay)
+  add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS})
+  install(TARGETS kestrel_py LIBRARY DESTINATION .)
+  install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)
+  install(DIRECTORY scenarios/ DESTINATION kestrel_tools/scenarios FILES_MATCHING PATTERN "*.cfg" PATTERN "*.csv")
+  install(DIRECTORY models/ DESTINATION kestrel_tools/models FILES_MATCHING PATTERN "*.cfg" PATTERN "*.json")
+  install(FILES dashboard/live/assets/beam/SHA256SUMS DESTINATION kestrel_tools)
+  if(NOT MSVC AND NOT APPLE)  # run on systems with an older C++ library
+    foreach(program ${KESTREL_PROGRAMS})
+      target_link_options(${program} PRIVATE -static-libstdc++ -static-libgcc)
+    endforeach()
+  endif()
 endif()
 
 # The live ground station: the core library compiled to WebAssembly (emcmake cmake ...).

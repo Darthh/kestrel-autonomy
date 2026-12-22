@@ -219,7 +219,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing",
       "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
-      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_amplitude", "gps_outages", "vo_outages",
+      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
@@ -230,7 +230,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -291,6 +291,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.spoof_monitor = c.number("spoof_monitor", 1.0) != 0.0;
   s.terrain_nav = c.number("terrain_nav", 0.0) != 0.0;
   s.terrain_amplitude = c.number("terrain_amplitude", s.terrain_amplitude);
+  s.terrain_follow = c.number("terrain_follow", 0.0) != 0.0;
   s.map_nav = c.number("map_nav", 0.0) != 0.0;
   s.map_featureless = parseZones(c, "map_featureless");
   s.map_change = c.number("map_change", s.map_change);
@@ -460,6 +461,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.road_prediction = c.number("road_prediction", 1.0) != 0.0;
   s.skill = c.text("skill", s.skill);
   if (c.has("skill_args")) s.skill_args = c.numbers("skill_args");
+  s.target_walk = c.number("target_walk", s.target_walk);
+  require(s.target_walk >= 0.0 && s.target_walk <= 3.0, "target_walk must be in [0, 3] m/s");
   if (c.has("target_drift")) {
     const auto v = c.numbers("target_drift");
     require(v.size() == 2 && std::abs(v[0]) <= 5.0 && std::abs(v[1]) <= 5.0, "target_drift needs north east, each within 5 m/s");
@@ -855,6 +858,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.ship_speed >= 0.0 && s.ship_speed <= 15.0, "ship_speed must be in [0, 15] m/s");
   require(s.sea_state >= 0.0 && s.sea_state <= 6.0, "sea_state must be in [0, 6]");
   require(s.elevation_grid.empty() || (!s.ship && s.terrain_amplitude == 0.0), "choose one surface model");
+  require(!s.terrain_follow || !s.ship, "terrain_follow needs land under the flight");
+  require(!s.terrain_follow || s.trajectory != "minsnap", "a minsnap trajectory does not slow down for terrain_follow");
   require(!s.ship || (s.terrain_amplitude == 0.0 && s.agents == 1), "a ship scenario is a single vehicle at sea (no terrain)");
   require(s.wind.speed >= 0.0 && s.wind.speed <= 15.0, "wind_speed must be in [0, 15] m/s");
   require(s.airframe == "multirotor" || s.airframe == "vtol" || s.airframe == "tailsitter",

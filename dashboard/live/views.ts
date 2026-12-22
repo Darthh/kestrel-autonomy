@@ -195,7 +195,8 @@ export function form(p: Plan, models: AircraftPreset[]) {
       ? inp("sea", "Sea state", 0, 6)
       : '<label><input id="grid" type="checkbox" ' +
         (p.grid ? "checked" : "") +
-        (Object.hasOwn(cities, p.site) ? "> Fly over the real ground and among the real buildings</label>" : "> Use map elevations in the simulation</label>")) +
+        (Object.hasOwn(cities, p.site) ? "> Fly over the real ground and among the real buildings</label>" : "> Use map elevations in the simulation</label>") +
+        (p.grid ? '<label><input id="follow" type="checkbox" ' + (p.follow ? "checked" : "") + "> Follow the ground: hold the altitude above it</label>" : "")) +
     '<label><input id="loaded" type="checkbox" ' +
     (p.loaded ? "checked" : "") +
     "> External load (+20% mass and drag)</label>" +
@@ -251,8 +252,10 @@ export function checklist(p: Plan, model: AircraftPreset | null | undefined, sit
     brief: string[] = [];
   const [s, w, n, e] = p.area;
   const grid = p.grid ? elevations(p, site) : null;
-  if (grid && !site.city && Math.max(...grid.grid) > p.alt)
+  if (grid && !site.city && !p.follow && Math.max(...grid.grid) > p.alt)
     brief.push("Terrain rises above the planned altitude. Surface contact during flight ends the run as a crash.");
+  if (p.grid && p.follow && Array.from({ length: p.count }, (_, i) => proxy[p.fleet[i] || p.profile]).some((a) => a !== "multirotor"))
+    brief.push("A wing cannot climb steep ground at its speed. It follows gentle slopes and passes higher over steep ones.");
   const high = p.grid && site.city ? site.city.near([Math.min(s, 0), Math.min(w, 0), Math.max(n, 0), Math.max(e, 0)], 50)
     .filter((b) => b.top - site.baseHeight > p.alt - CLEARANCE && b.base - site.baseHeight < p.alt + CLEARANCE) : [];
   if (high.length)
@@ -301,7 +304,7 @@ export function checklist(p: Plan, model: AircraftPreset | null | undefined, sit
             ["Total on survey legs", ((est.lanes * (n - s)) / 1000).toFixed(2) + " km"],
           ]
         : []),
-      ["Reference", p.alt + " m above the base"],
+      ["Reference", p.alt + (p.grid && p.follow ? " m above the ground below" : " m above the base")],
       ["Observation", Math.round(est.swath) + " m nominal footprint"],
       ["Navigation", p.filter.toUpperCase() + " / GPS, visual, inertial"],
       [

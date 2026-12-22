@@ -373,17 +373,20 @@ export const carVertex = `
 layout(location=0) in vec4 spot;     // x, y, height in decimetres and heading (65536 to a turn)
 layout(location=1) in vec4 shape;    // metres forward, left and up, and the part
 layout(location=2) in vec3 face;
+layout(location=3) in float number;
+uniform float moving;                // the spot is in metres and radians, and the number sets the looks
 out vec3 world, normal;
 flat out vec2 look;                  // part and a random number
 void main() {
-  vec2 p = (spot.xy/65535.-.5)*vec2(2.,-2.)*HALF;
-  float a = spot.w/65536.*6.2831853, pick = hash(vec3(spot.xy,3.));
+  vec2 p = moving>.5 ? spot.xy : (spot.xy/65535.-.5)*vec2(2.,-2.)*HALF;
+  vec2 who = moving>.5 ? vec2(number,7.) : spot.xy;
+  float a = moving>.5 ? spot.w : spot.w/65536.*6.2831853, pick = hash(vec3(who,3.));
   // A quarter of the traffic is vans and pickups.
-  vec3 s = shape.xyz*(pick>.76 ? vec3(1.15,1.05,1.3) : vec3(1.));
+  vec3 s = shape.xyz*(shape.w<3.5 && pick>.76 ? vec3(1.15,1.05,1.3) : vec3(1.));
   mat2 turn = mat2(cos(a),sin(a),-sin(a),cos(a));
-  world = vec3(p+turn*s.xy,(spot.z>32767. ? spot.z-65536. : spot.z)*.1+s.z);
+  world = vec3(p+turn*s.xy,(moving>.5 ? spot.z : (spot.z>32767. ? spot.z-65536. : spot.z)*.1)+s.z);
   normal = vec3(turn*face.xy,face.z);
-  look = vec2(shape.w,hash(vec3(spot.xy,4.)));
+  look = vec2(shape.w,hash(vec3(who,4.)));
   gl_Position = distance(vec3(p,world.z),eye)>2600. ? vec4(2.,2.,2.,1.) : project(world);
 }`;
 
@@ -396,6 +399,12 @@ void main() {
   float c = look.y;
   vec3 paint = c<.3 ? vec3(.86) : c<.5 ? vec3(.12,.12,.13) : c<.7 ? vec3(.5,.52,.54) : c<.8 ? vec3(.5,.08,.07)
              : c<.9 ? vec3(.1,.2,.42) : vec3(.33,.32,.28);
+  if (look.x>3.5) {                    // people: legs, shirt, head
+    vec3 cloth = look.x<4.5 ? vec3(.1,.11,.16) : look.x>5.5 ? mix(vec3(.24,.13,.08),vec3(.68,.46,.36),fract(c*7.))
+               : .12+.7*vec3(hash(vec3(c,1.,1.)),hash(vec3(c,2.,1.)),hash(vec3(c,3.,1.)));
+    color = vec4(air(wireframe(shine(cloth,world,normalize(normal)),world,0.),world),1.);
+    return;
+  }
   vec3 rgb = look.x>.5 && look.x<1.5 && normal.z<.5 ? vec3(.05,.07,.08) : paint;
   vec3 r = reflect(normalize(world-eye),normalize(normal));
   rgb = shine(rgb,world,normalize(normal))+haze(vec3(r.xy,abs(r.z)))*.16*(1.-dark());

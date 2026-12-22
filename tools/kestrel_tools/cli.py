@@ -1,0 +1,48 @@
+"""The `kestrel` command of an installed copy.
+
+    kestrel list                              the scenarios that come with it
+    kestrel sim gps_denied_survey --seed 3    fly one (or your own .cfg file)
+    kestrel swarm swarm_search                several drones
+    kestrel mavlink --autopilot               a simulated drone for QGroundControl, MAVSDK or kestrel_tools.drone
+    kestrel city san-diego --count 20 --out pictures
+    kestrel fit my_flight.ulg --output my_drone.cfg     match the simulated aircraft to yours
+    kestrel learn train --out pilot.pt        teach many simulated drones at once, on the graphics card
+    kestrel pilot --connect ... --plan ...    fly PX4 or ArduPilot (kestrel_tools.companion)
+"""
+from __future__ import annotations
+
+import importlib
+import subprocess
+import sys
+
+from . import runner
+
+PROGRAMS = {name: f"kestrel_{name}" for name in ("sim", "swarm", "utm", "mavlink", "dis", "logdiff", "replay")}
+MODULES = {"city": "city", "pilot": "companion", "fit": "fitlog", "learn": "mass_flight", "sensitivity": "sensitivity", "experiment": "experiment"}
+TAKES_SCENARIO = ("sim", "swarm", "utm", "dis")
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    what, rest = args[0], args[1:]
+    if what == "list":
+        for path in sorted(runner.SCENARIO_DIR.glob("*.cfg")):
+            about = runner.scenario_config(path.stem).get("description", "")
+            print(f"{path.stem:26} {about[:120]}")
+        return 0
+    if what in PROGRAMS:
+        if what in TAKES_SCENARIO and rest and not rest[0].startswith("-"):
+            rest[0] = str(runner.scenario_path(rest[0]))
+        return subprocess.call([str(runner.find_sim(PROGRAMS[what])), *rest])
+    if what in MODULES:
+        sys.argv = [f"kestrel {what}", *rest]
+        return importlib.import_module(f"kestrel_tools.{MODULES[what]}").main() or 0
+    print(f"kestrel: no command '{what}'. Try kestrel --help", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

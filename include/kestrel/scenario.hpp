@@ -68,6 +68,8 @@ struct Scenario {
   bool terrain_nav = false;               // particle-filter terrain matching when GPS is out
   double terrain_amplitude = 0.0;         // m; 0 = flat ground
   // Optional base-relative elevation grid, south to north, west to east.
+  // Hold `altitude` and every waypoint's height above the ground below instead of above the launch point.
+  bool terrain_follow = false;
   std::vector<double> elevation_grid;
   double elevation_step = 0.0;
   double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight
@@ -285,6 +287,7 @@ struct Scenario {
   // A plug-in skill (autonomy_api.hpp) flies the mission instead of the lawnmower survey.
   std::string skill;                    // empty: the survey; else orbit | expanding_square | rogue | a registered plug-in
   std::vector<double> skill_args;
+  double target_walk = 0.0;  // m/s: people on land wander at this pace instead of waiting where they are
   std::array<double, 2> target_drift{0.0, 0.0};  // m/s north, east: people in the water drift with the current
   // A flight plan as waypoints (north, east as for home; height above the home pad; m) in place of the lawnmower
   // survey, such as a ground station uploads (kestrel_mavlink --autopilot), and what to do after

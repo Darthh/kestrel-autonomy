@@ -10,7 +10,7 @@
     3870385.6681705993
   ],
   "samples": 801,
-  "minM": -2,
+  "minM": -6,
   "maxM": 116,
   "counts": {
     "prisms": 37935,
@@ -19,7 +19,7 @@
     "triangles": 138947,
     "trees": 96526,
     "lights": 14847,
-    "cars": 17202,
+    "cars": 11760,
     "decks": 148,
     "deckPoints": 2004
   }

@@ -206,7 +206,8 @@ std::string LiveSession::layers() const {
     << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
     << num(s.altitude, 1) << "},";
   if (s.sar_targets > 0)
-    o << "\"rescue_drift\":[" << num(s.target_drift[0]) << "," << num(s.target_drift[1]) << "],";
+    o << "\"rescue_drift\":[" << num(s.target_drift[0]) << "," << num(s.target_drift[1]) << "],\"rescue_spread\":"
+      << num(walkNoise(s.target_walk)) << ",";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
   zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());
@@ -265,8 +266,11 @@ std::string LiveSession::state() const {
     }
     if (!m.route().empty()) {  // the detour points still ahead, then where they lead
       o << ",\"route\":[";
-      for (const Vec3& p : m.route()) o << "[" << num(p.x(), 1) << "," << num(p.y(), 1) << "," << num(-p.z(), 1) << "],";
-      const Vec3& end = m.routeEnd();
+      for (const Vec3& q : m.route()) {
+        const Vec3 p = m.inNed(q);
+        o << "[" << num(p.x(), 1) << "," << num(p.y(), 1) << "," << num(-p.z(), 1) << "],";
+      }
+      const Vec3 end = m.inNed(m.routeEnd());
       o << "[" << num(end.x(), 1) << "," << num(end.y(), 1) << "," << num(-end.z(), 1) << "]]";
     }
     o << ",\"imu_ok\":" << st.imu_ok << ",\"baro_ok\":" << st.baro_ok << ",\"mag_ok\":" << st.mag_ok

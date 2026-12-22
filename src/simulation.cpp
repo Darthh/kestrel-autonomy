@@ -234,6 +234,7 @@ struct AgentSim::State {
         params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings) mission.setMap(terrain_owner);
+    if (s.terrain_follow) mission.followTerrain(terrain);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
@@ -316,6 +317,11 @@ struct AgentSim::State {
       cam.bearing_sigma *= 2.0;
       thermal = std::make_unique<SarCamera>(cam, sar_start, seed + 271828);
       thermal_tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
+      if (s.target_walk > 0.0) {
+        walkers.emplace(sar_start, s.target_walk, s.survey, scene_seed * 41 + 3);
+        tracker.setWalk(s.target_walk);
+        thermal_tracker.setWalk(s.target_walk);
+      }
     }
     if (csv != nullptr) writeHeader(*csv);
   }
@@ -363,6 +369,7 @@ struct AgentSim::State {
   DeepPtr<SarCamera> camera, thermal;
   TargetTracker tracker, thermal_tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
+  std::optional<Walkers> walkers;  // or wander on foot (target_walk)
   long camera_every = 1;
   GroundTexture ground;
   Rng map_rng;  // its own stream, so switching map navigation on leaves the rest of the run alike
@@ -958,16 +965,15 @@ bool AgentSim::State::step() {
     if (n % range_every == 0) height_agl += 0.3 * (vehicle.laserRange() - height_agl);
     if (camera && n % camera_every == 0 && height_agl > 10.0) {
       const Vec2 drift(s.target_drift[0], s.target_drift[1]);
-      if (drift.squaredNorm() > 0.0) {
-        std::vector<Vec2> now = sar_start;
+      if (drift.squaredNorm() > 0.0 || walkers) {
+        std::vector<Vec2> now = walkers ? walkers->at(tn, terrain.buildings()) : sar_start;
         for (Vec2& p : now) p += drift * tn;
         thermal->setTargets(now);
         camera->setTargets(std::move(now));
       }
       const int before = tracker.confirmed();
-      const Terrain* walls = terrain.buildings() ? &terrain : nullptr;
-      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, walls), tn);
-      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, walls), tn);
+      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain), tn);
+      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain), tn);
       if (tracker.confirmed() > before) {
         events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
       }
@@ -1198,10 +1204,10 @@ std::string AgentSim::outcome() const { return st_->outcome.empty() ? st_->missi
 const Scenario& AgentSim::scenario() const { return st_->s; }
 
 void AgentSim::updateScenario(const Scenario& scenario) {
-  const auto home = st_->s.home;
-  st_->s = scenario;
-  st_->s.home = home;
-  st_->mission.updateScenario(st_->s);
+  Scenario next = scenario;
+  next.home = st_->s.home;
+  st_->mission.updateScenario(next);  // first: it may refuse, and then nothing has changed
+  st_->s = std::move(next);
   st_->safety.setLimits(safetyLimits(st_->s));
 }
 
@@ -1250,7 +1256,7 @@ RunResult AgentSim::result() const {
   result.final_position = st_->vehicle.truth().p;
   result.safety_overrides = st_->safety.overrides();
   if (st_->camera) {
-    result.sar_targets = st_->sar_start;  // where the people are when the run ends
+    result.sar_targets = st_->walkers ? Walkers(*st_->walkers).at(result.end_time, st_->terrain.buildings()) : st_->sar_start;  // at the end
     for (Vec2& p : result.sar_targets) p += Vec2(st_->s.target_drift[0], st_->s.target_drift[1]) * result.end_time;
     for (const Track& tr : st_->tracker.tracksAt(result.end_time)) {
       if (tr.confirmed_at >= 0.0) result.sar_tracks.push_back(tr);

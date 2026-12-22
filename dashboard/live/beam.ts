@@ -72,10 +72,13 @@ function tick(now: number) {
   const eye = scene.camera(view).eye;
   const floor = scene.height(eye[0], eye[1]) + 4;
   const shot = scene.shot(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view);
+  // From higher up nothing on the streets can be made out.
+  const traffic = $("traffic").getAttribute("aria-pressed") === "true" && eye[2] < 2600;
+  if (traffic && last) scene.clock! += dt;
   scene.draw(shot, wire);
   scene.stream(PATH, shot, redraw);
-  last = moving ? now : 0;
-  if (moving) redraw();
+  last = moving || traffic ? now : 0;
+  if (moving || traffic) redraw();
 }
 
 function resize() {
@@ -170,10 +173,12 @@ function listen() {
   for (const [key, { name }] of Object.entries(CITIES)) $("city-name").append(new Option(name, key, false, key === CITY));
   $("city-name").onchange = () => location.replace("?city=" + $<HTMLSelectElement>("city-name").value);
   hour.addEventListener("input", setHour);
-  $("mesh").onclick = () => {
-    $("mesh").setAttribute("aria-pressed", String($("mesh").getAttribute("aria-pressed") !== "true"));
-    redraw();
-  };
+  if (still.matches) $("traffic").setAttribute("aria-pressed", "false");
+  for (const id of ["mesh", "traffic"])
+    $(id).onclick = () => {
+      $(id).setAttribute("aria-pressed", String($(id).getAttribute("aria-pressed") !== "true"));
+      redraw();
+    };
   new ResizeObserver(resize).observe(canvas);
 }
 

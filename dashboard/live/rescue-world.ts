@@ -37,6 +37,11 @@ type Picture = Pick<Frame, "t" | "reports" | "agents">;
 // Rescue track fusion uses geolocated detector reports only. A source is a cumulative
 // local track, so replacing it is important: counting every replay frame as new evidence
 // would drive uncertainty to zero. Symmetric matrices are stored as [NN, NE, EE].
+/** How the people move between looks: with the current, and at random on foot (m²/s). */
+interface Motion {
+  drift: Drift;
+  spread: number;
+}
 function inverse([a, b, c]: Cov): Cov {
   const det = a * c - b * b;
   return [c / det, -b / det, a / det];
@@ -54,7 +59,7 @@ export function ellipse([a, b, c]: Cov) {
   };
 }
 
-function project(source: Report, t: number, drift: Drift): Source {
+function project(source: Report, t: number, { drift, spread }: Motion): Source {
   // The engine already moved the position to the report time, including during
   // link loss. Advance only the remaining interval, preserving the original hit time.
   const dt = Math.max(0, t - source.at);
@@ -64,7 +69,7 @@ function project(source: Report, t: number, drift: Drift): Source {
     ...source,
     n: source.n + dt * drift[0],
     e: source.e + dt * drift[1],
-    cov: [a + 0.05 * dt, b, c + 0.05 * dt],
+    cov: [a + (0.05 + spread) * dt, b, c + (0.05 + spread) * dt],
     age,
     score: (1 - Math.exp(-source.hits / 4)) * 2 ** (-age / 90),
   };
@@ -72,8 +77,8 @@ function project(source: Report, t: number, drift: Drift): Source {
 
 // Average information matrices rather than add them: optical and thermal channels
 // share pose errors. This keeps two identical reports at their original covariance.
-function estimate(track: Track, t: number, drift: Drift): Fused {
-  const sources = [...track.sources.values()].map((s) => project(s, t, drift));
+function estimate(track: Track, t: number, motion: Motion): Fused {
+  const sources = [...track.sources.values()].map((s) => project(s, t, motion));
   const info: Cov = [0, 0, 0], rhs: Drift = [0, 0];
   let last = -Infinity, score = 0;
   for (const source of sources) {
@@ -89,20 +94,24 @@ function estimate(track: Track, t: number, drift: Drift): Fused {
   return { id: track.id, n, e, cov, last, age: Math.max(0, t - last), score, sources };
 }
 
-function associate(tracks: Track[], source: Report, t: number, drift: Drift) {
-  let best: Track | undefined, gate = 9.21; // 99% chi-square, two horizontal dimensions
-  const sample = project(source, t, drift);
+function associate(tracks: Track[], source: Report, t: number, motion: Motion) {
+  let best: Track | undefined, closest = 9.21; // 99% chi-square, two horizontal dimensions
+  const sample = project(source, t, motion);
   for (const track of tracks) {
     // A detector can distinguish neighbours even if another sensor cannot.
     if (track.sources.has(source.channel)) continue;
-    const prior = estimate(track, t, drift);
+    const prior = estimate(track, t, motion);
     const d: Drift = [sample.n - prior.n, sample.e - prior.e];
-    const W = inverse(prior.cov.map((v, i) => v + sample.cov[i]) as Cov);
+    const S = prior.cov.map((v, i) => v + sample.cov[i]) as Cov;
+    // As the engine's tracker does (perception.cpp): someone who walks could be nearly anywhere after a
+    // while, so two sightings must also be likelier one person than two, at one person to a hectare.
+    const alike = motion.spread ? -2 * Math.log(2 * Math.PI * Math.sqrt(S[0] * S[2] - S[1] ** 2) * 1e-4) : Infinity;
+    const W = inverse(S);
     const r = multiply(W, d);
     const cost = r[0] * d[0] + r[1] * d[1];
-    if (cost < gate) {
+    if (cost < Math.min(closest, alike)) {
       best = track;
-      gate = cost;
+      closest = cost;
     }
   }
   return best;
@@ -112,14 +121,14 @@ class RescueWorld {
   declare rec: Recorder;
   /** The aircraft whose own picture this is, or -1 for the station's. */
   declare local: number;
-  declare drift: Drift;
+  declare motion: Motion;
   frame = -1;
   tracks: Track[] = [];
   owners = new Map<string, Track>();
   constructor(rec: Recorder, local: number) {
     this.rec = rec;
     this.local = local;
-    this.drift = rec.layers.rescue_drift!;
+    this.motion = { drift: rec.layers.rescue_drift!, spread: rec.layers.rescue_spread ?? 0 };
   }
   reset() {
     this.frame = -1;
@@ -137,7 +146,7 @@ class RescueWorld {
         const [x, y, z] = o.cov;
         const source: Report = { ...o, channel, agent, received: t, cov: [x + 0.0025, y, z + 0.0025] };
         if (!track) {
-          track = associate(this.tracks, source, t, this.drift);
+          track = associate(this.tracks, source, t, this.motion);
           if (!track) {
             track = { id: this.tracks.length + 1, sources: new Map(), history: [] };
             this.tracks.push(track);
@@ -159,7 +168,7 @@ class RescueWorld {
     for (const track of this.tracks) {
       if (!track.changed) continue;
       track.changed = false;
-      const { n, e } = estimate(track, t, this.drift);
+      const { n, e } = estimate(track, t, this.motion);
       track.history.push({ t, n, e });
       if (track.history.length > 240) track.history.shift();
     }
@@ -169,7 +178,7 @@ class RescueWorld {
     while (this.frame < k) this.ingest(this.rec.frames[++this.frame]);
     const { t } = this.rec.frames[k];
     return this.tracks.map((track) => ({
-      ...estimate(track, t, this.drift),
+      ...estimate(track, t, this.motion),
       history: track.history.slice(),
     }));
   }

@@ -262,7 +262,7 @@ export function drawCamera(canvas: HTMLCanvasElement, feed: string, map: SurveyM
     if (city?.ready) {
       // Straight down through the same 80 degree lens, over the real city.
       c.setTransform(1, 0, 0, 1, 0, 0);
-      city.light(p.weather === "night" ? 20 : 15);
+      city.light(p.weather === "night" ? 20 : 15, t);
       const lens = 1 / Math.tan((40 * Math.PI) / 180);
       const eye = city.place(n, e, map.site.baseHeight + alt);
       city.paint(c, city.aim(eye, angle, Math.PI / 2, [(lens * h) / w, lens], height), w, h, false);
@@ -382,7 +382,7 @@ function perspective(
   const up = feed === "deck" ? 15 : z + back * 0.23;
   const city = maritime ? undefined : cityWorld(site, () => map.invalidate());
   if (city?.ready) {
-    city.light(map.plan.weather === "night" ? 20 : 15);
+    city.light(map.plan.weather === "night" ? 20 : 15, t);
     const eye = city.place(north, east, site.baseHeight + up);
     city.paint(c, city.aim(eye, yaw, pitch, [1.28, (1.28 * w) / h], 60 + 2 * up), w, h, false);
   } else {

@@ -1,4 +1,50 @@
-# Python tooling lives in tools/ and runs from the source tree; see requirements.txt.
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "kestrel-autonomy"
+version = "0.1.0"
+description = "Drone autonomy that keeps flying without GPS, with a simulator over the real San Diego"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "pillow>=10", "pymavlink>=2.4"]
+keywords = ["drone", "uav", "simulator", "autonomy", "mavlink", "px4", "gps-denied"]
+classifiers = ["Programming Language :: C++", "Programming Language :: Python :: 3", "Topic :: Scientific/Engineering"]
+
+[project.optional-dependencies]
+train = ["gymnasium>=1.0"]
+gpu = ["warp-lang>=1.9", "torch>=2.5"]
+vision = ["opencv-python-headless>=4.10,<5.0"]
+
+[project.scripts]
+kestrel = "kestrel_tools.cli:main"
+
+[project.urls]
+Homepage = "https://darthh.github.io/kestrel-autonomy/live/"
+Source = "https://github.com/Darthh/kestrel-autonomy"
+
+[tool.scikit-build]
+minimum-version = "0.10"
+wheel.packages = ["tools/kestrel_tools"]
+sdist.exclude = ["dashboard/live/assets", "design", "docs", "site", "node_modules", "runs", "data", "build*"]
+cmake.build-type = "Release"
+build.targets = ["kestrel_wheel"]
+
+[tool.scikit-build.cmake.define]
+KESTREL_PYTHON = "ON"
+KESTREL_BUILD_TESTS = "OFF"
+
+# Wheels for the release: see .github/workflows/release.yml.
+[tool.cibuildwheel]
+build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
+skip = "*-musllinux* *-win32 *_i686"
+test-requires = ["pytest"]
+test-command = "python {project}/tools/tests/installed.py"
+
+# From a source checkout the tests run on the tree itself.
 [tool.pytest.ini_options]
 testpaths = ["tools/tests"]
 pythonpath = ["tools"]

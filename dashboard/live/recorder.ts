@@ -38,6 +38,8 @@ export interface Layers extends Record<ZoneKey, ZoneRow[]> {
   lanes: number[][];
   /** Rescue exercises: the current that carries the people, north and east m/s. */
   rescue_drift?: [n: number, e: number];
+  /** m²/s: how fast the place of someone out of sight grows uncertain, because they may walk. */
+  rescue_spread?: number;
 }
 export interface Deck {
   n: number;

@@ -19,8 +19,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
+import os
+import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +32,9 @@ import numpy as np
 from PIL import Image
 
 ASSETS = Path(__file__).resolve().parents[2] / "dashboard" / "live" / "assets" / "beam"
+# An installed copy fetches the city's files as it needs them, and keeps them.
+SOURCE = "https://raw.githubusercontent.com/Darthh/kestrel-autonomy/main/dashboard/live/assets/beam/"
+CACHE = Path(os.environ.get("KESTREL_CACHE") or Path.home() / ".cache" / "kestrel") / "beam"
 SIZE = 8000.0
 TILES = 7
 LABELS = ("sky", "ground", "water", "building", "boat", "bridge", "tree", "car", "person", "drone")
@@ -69,6 +75,28 @@ class Shot:
                           "distance_m": round(float(np.median(self.depth[mask])), 2),
                           "segmentation": {"size": list(mask.shape), "counts": counts}})
         return found
+
+
+def data(path, assets=None):
+    """A file of the city data: from a source checkout, from the cache, or fetched and checked into it."""
+    path = str(path).replace("\\", "/")
+    local = Path(assets or ASSETS) / path
+    if local.is_file() or assets:
+        return local
+    kept = CACHE / path
+    sums = dict(reversed(line.split()) for line in (Path(__file__).parent / "SHA256SUMS").read_text().splitlines())
+    if path not in sums:
+        raise FileNotFoundError(f"no city file {path}")
+    if not kept.is_file():
+        with urllib.request.urlopen(SOURCE + path, timeout=60) as reply:
+            content = reply.read(1 << 26)
+        if hashlib.sha256(content).hexdigest() != sums[path]:
+            raise ValueError(f"{path} does not match this version of Kestrel: update the package")
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_name(f"{kept.name}.{os.getpid()}.part")
+        part.write_bytes(content)
+        part.replace(kept)
+    return kept
 
 
 def sun(hour):
@@ -112,28 +140,31 @@ class Mesh:
                            full(label, np.uint8), full(surface, np.uint8), full(object, np.int32), full(base, np.float32)))
 
     def build(self):
-        import kestrel_py
+        from .contingency import kestrel_py
         if not self.parts:
             return None
-        return kestrel_py.RenderMesh(*(np.concatenate(c) for c in zip(*self.parts)))
+        return kestrel_py().RenderMesh(*(np.concatenate(c) for c in zip(*self.parts)))
 
 
 class City:
-    def __init__(self, name="san-diego", launch=None, assets=ASSETS, sharp=True, seed=0):
-        import kestrel_py
-        self.name, self.folder, self.sharp = name, Path(assets) / name, sharp
-        if not (self.folder / "site.json").is_file():
-            raise ValueError(f"no city data in {self.folder}")
-        self.meta = json.loads((self.folder / "site.json").read_text())
+    def __init__(self, name="san-diego", launch=None, assets=None, sharp=True, seed=0):
+        from .contingency import kestrel_py as module
+        kestrel_py = module()
+        self.name, self.sharp = name, sharp
+        self.file = lambda what: data(f"{name}/{what}", assets)
+        if name not in LAUNCH and not assets:
+            raise ValueError(f"no city called {name}: there are {' and '.join(sorted(LAUNCH))}")
+        self.meta = json.loads(self.file("site.json").read_text())
         n = self.meta["samples"]
-        self.heights = np.fromfile(self.folder / "height.i16", dtype="<i2").reshape(n, n).astype(np.float32) / 10
-        water = np.asarray(Image.open(self.folder / "water.png").convert("L"))
+        self.heights = np.fromfile(self.file("height.i16"), dtype="<i2").reshape(n, n).astype(np.float32) / 10
+        water = np.asarray(Image.open(self.file("water.png")).convert("L"))
         self.scene = kestrel_py.RenderScene(SIZE, self.heights, water)
         self.water = water
         self.north, self.east = self.local(*(launch or LAUNCH.get(name) or self.meta["base"]))
         self.datum = self.scene.ground(self.east, self.north)
         self.photos = OrderedDict()
         self.load(np.random.default_rng(seed))
+        self.loops = streets(np.fromfile(self.file("streets.bin"), dtype="<u2"))
 
     def local(self, lat, lon):
         """Metres north and east of the middle of the city."""
@@ -154,7 +185,7 @@ class City:
         return self.water[row, col] > 127
 
     def load(self, rng):
-        words = np.fromfile(self.folder / "city.bin", dtype="<u2")
+        words = np.fromfile(self.file("city.bin"), dtype="<u2")
         part, at = {}, 0
         for key, width in LAYOUT.items():
             count = self.meta["counts"][key] * width
@@ -281,7 +312,7 @@ class City:
         for tile in sorted(self.tiles_for(x, y, reach) | near):
             kind = "photo" if tile in near else "far"
             if self.photos.get(tile) not in (kind, "photo"):
-                picture = Image.open(self.folder / f"{kind}-{tile[0]}{tile[1]}.webp").convert("RGB")
+                picture = Image.open(self.file(f"{kind}-{tile[0]}{tile[1]}.webp")).convert("RGB")
                 self.scene.set_photo(TILES, *tile, np.asarray(picture))
                 self.photos[tile] = kind
             self.photos.move_to_end(tile)
@@ -311,6 +342,54 @@ class City:
             rgb = big.reshape(height, 2, width, 2, 3).mean(axis=(1, 3)).round().astype(np.uint8)
         return Shot(rgb, depth, label, number, tuple(float(v) for v in position), axes, lens)
 
+    def movers(self, t, walking):
+        """Everyone (or every car) on the streets at a time: north, east, down from the launch point and heading (degrees
+        from north), one row each. The row of a mover is the same at every time."""
+        rows = []
+        for on_foot, movers, phase, points, times in self.loops:
+            if on_foot != walking:
+                continue
+            when = (t / times[-1] + phase + np.arange(movers) / movers) % 1 * times[-1]
+            k = np.clip(np.searchsorted(times, when, side="right") - 1, 0, len(points) - 1)
+            a, b = points[k], points[(k + 1) % len(points)]
+            share = ((when - times[k]) / np.maximum(1e-6, times[k + 1] - times[k]))[:, None]
+            rows.append(np.column_stack([a + (b - a) * share, np.arctan2(b[:, 0] - a[:, 0], b[:, 1] - a[:, 1])]))
+        x, y, z, heading = np.concatenate(rows).T
+        return np.column_stack([y - self.north, x - self.east, self.datum - z, np.degrees(heading) % 360])
+
+    def street(self, t):
+        """The cars and people on the streets at a time, as one of the `things` of a picture. Each keeps its object number."""
+        def draw(mesh, city, number):
+            for walking in (False, True):
+                rows = city.movers(t, walking)
+                numbers = 1_000_000 * (2 if walking else 1) + np.arange(len(rows))
+                x, y, z, heading = rows[:, 1] + city.east, rows[:, 0] + city.north, city.datum - rows[:, 2], np.radians(rows[:, 3])
+                spots, rng = np.column_stack([x, y]), np.random.default_rng(5)
+                if walking:
+                    shirt = rng.integers(40, 225, (len(rows), 3)).astype(np.uint8)
+                    for (deep, wide, low, high), paint in zip(PERSON_BOXES, ((48, 54, 74), shirt, (176, 134, 108))):
+                        faces, k = boxes(spots, (deep, wide), heading, (z + low, z + high))
+                        mesh.add(faces, PERSON, np.repeat(paint, k, 0) if np.ndim(paint) == 2 else paint, PLAIN, np.repeat(numbers, k))
+                else:
+                    paint = rng.choice(np.array([[235, 235, 235], [40, 42, 46], [150, 153, 158], [96, 100, 106], [122, 28, 30], [34, 58, 104]], np.uint8), len(rows))
+                    cars(mesh, spots, z, np.pi / 2 - heading, paint, numbers)
+        return draw
+
+    def vehicles(self, area, count=3, seed=1):
+        """A scenario's `platforms` line: cars driving real streets inside an area (south, west, north, east), for
+        kestrel_swarm's mission_type = track. Each goes round one of the city's loops at its mean speed."""
+        inside = []
+        for walking, _, _, points, times in self.loops:
+            p = points[:, [1, 0]] - (self.north, self.east)
+            if not walking and (p >= area[:2]).all() and (p <= area[2:]).all():
+                step = np.hypot(*np.diff(p, axis=0, append=p[:1]).T)
+                inside.append((p, step.sum() / times[-1]))
+        if len(inside) < count:
+            raise ValueError(f"only {len(inside)} street loops lie inside that area")
+        picks = np.random.default_rng(seed).choice(len(inside), count, replace=False)
+        return ("platform_types = car apc speed 30\nplatforms = " + ", ".join(
+            f"car neutral {speed:.1f} " + " ".join(f"{v:.1f}" for v in p.ravel()) + " loop" for p, speed in (inside[k] for k in picks)) + "\n")
+
     def scenario(self, area):
         """Scenario lines for the ground and buildings round a survey (south, west, north, east), as the station writes them."""
         reach = max(200.0, *map(abs, area))
@@ -328,6 +407,22 @@ class City:
                 words.append(f"{base - self.datum:.1f} {top - self.datum:.1f} {len(p)} " + " ".join(f"{v:.1f}" for v in p.ravel()))
         return (f"survey = {' '.join(map(str, area))}\nelevation_step = {step}\nelevation_grid = {' '.join(f'{v:.1f}' for v in ground)}\n"
                 f"buildings = {' '.join(words)}\n")
+
+
+def streets(words):
+    """The loops that cars and people follow (streets.ts reads the same file the same way)."""
+    count = int(words[0])
+    heads, at, loops = words[1:1 + 4 * count].reshape(-1, 4).astype(int), 1 + 4 * count, []
+    for kind, n, movers, phase in heads:
+        rows = words[at:at + 4 * n].reshape(-1, 4)
+        at += 4 * n
+        points = np.column_stack([(rows[:, 0] / 65535 - 0.5) * SIZE, (0.5 - rows[:, 1] / 65535) * SIZE, rows[:, 2].copy().view("<i2") / 10])
+        speed = rows[:, 3] / 10
+        step = np.hypot(*(np.roll(points[:, :2], -1, axis=0) - points[:, :2]).T) / np.maximum(0.5, (speed + np.roll(speed, -1)) / 2)
+        loops.append((kind == 1, movers, phase / 65536, points, np.concatenate([[0.0], np.cumsum(step)])))
+    if at != len(words):
+        raise ValueError("street data does not match its index")
+    return loops
 
 
 def grid(heights, spots):
@@ -381,8 +476,11 @@ def standing(north, east, sizes, heading, color, label):
     return draw
 
 
+PERSON_BOXES = [(0.28, 0.36, 0.0, 0.85), (0.26, 0.48, 0.85, 1.45), (0.2, 0.18, 1.48, 1.74)]  # legs, trunk, head
+
+
 def person(north, east, heading=0.0, shirt=(190, 60, 50)):
-    return standing(north, east, [(0.28, 0.36, 0.0, 0.85), (0.26, 0.48, 0.85, 1.45), (0.2, 0.18, 1.48, 1.74)], heading,
+    return standing(north, east, PERSON_BOXES, heading,
                     [(48, 54, 74), shirt, (176, 134, 108)], PERSON)
 
 
@@ -460,6 +558,7 @@ def random_views(city, count, seed=1, low=15.0, high=120.0, size=(640, 480), hou
                 continue
             color = tuple(int(v) for v in rng.integers(30, 230, 3))
             things.append(person(*at, rng.uniform(0, 360), color) if k < people else car(*at, rng.uniform(0, 360), color))
+        things.append(city.street(float(rng.uniform(0, 3600))))
         yield city.shot((n, e, d), yaw, pitch, size=size, hour=hour, smooth=True, things=things), hour
         made += 1
 
@@ -474,7 +573,7 @@ def flight_views(city, telemetry, every=1.0, size=(640, 480), pitch=-45.0, hour=
                 continue
             due = t + every
             position = [float(row[k]) for k in ("px", "py", "pz")]  # the true pose, not the estimate
-            yield city.shot(position, math.degrees(float(row["yaw"])), pitch, size=size, hour=hour, smooth=True), t
+            yield city.shot(position, math.degrees(float(row["yaw"])), pitch, size=size, hour=hour, smooth=True, things=[city.street(t)]), t
 
 
 def stereo(city, hour=15.0, **optics):

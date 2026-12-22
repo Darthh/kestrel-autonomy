@@ -5,6 +5,7 @@ Requires numpy, scipy, opencv-python-headless, Pillow, pyshp, lerc, requests, py
 mapbox_earcut, laspy and lazrs. The dashboard build uses the checked-in result.
 """
 import argparse
+import heapq
 import json
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -321,20 +322,19 @@ def roads(cache, surface, ground):
     return decks, np.array(lights)
 
 
-def traffic(cache, surface, ground, deck):
-    """x, y, height and heading of cars along the mapped roads. Their places are made up."""
+def parked_cars(cache, surface, ground, deck):
+    """x, y, height and heading of cars at the kerb of quiet streets. Their places are made up."""
     rng, cars = np.random.default_rng(8), []
     for row in overture(cache, "transportation", "segment", None):
         width = ROADS.get(row["class"], 0) if row["subtype"] == "road" else 0
         flags = {value for flag in row["road_flags"] or [] for value in flag["values"]}
-        if width < 8 or "is_tunnel" in flags:
+        if row["class"] not in ("residential", "unclassified", "living_street") or "is_tunnel" in flags:
             continue
         line, at = row["shape"], rng.uniform(0, 30)
-        parked = row["class"] in ("residential", "unclassified")
         while at < line.length - 3:
             a, b = shapely.get_coordinates([line.interpolate(at), line.interpolate(at + 2)])
             along = (b - a) / max(1e-6, np.hypot(*(b - a)))
-            side = rng.choice([-1, 1]) * (width / 2 - 1 if parked else rng.choice([1.8, 4.6] if width > 9 else [1.8]))
+            side = rng.choice([-1, 1]) * (width / 2 - 1)
             # Traffic keeps to the right. Rows run south, so right of (x, y) is (-y, x).
             x, y = a + np.array([-along[1], along[0]]) * side
             if 3 <= x < SIZE - 3 and 3 <= y < SIZE - 3:
@@ -345,8 +345,129 @@ def traffic(cache, surface, ground, deck):
                 heading = math.atan2(along[0] * np.sign(side), -along[1] * np.sign(side))
                 if np.isfinite(z):
                     cars.append((x, y, z, heading))
-            at += rng.uniform(9, 45) if parked else rng.uniform(16, 90)
+            at += rng.uniform(9, 45)
     return np.array(cars)
+
+
+# m/s where the map gives no limit, and who may use each class of road.
+DRIVE = {"motorway": 28, "trunk": 22, "primary": 17, "secondary": 15, "tertiary": 13, "residential": 10, "unclassified": 10, "living_street": 5}
+WALK = {"footway", "pedestrian", "path", "living_street", "residential", "unclassified", "tertiary", "secondary"}
+
+
+def network(cache, walking):
+    """Directed stretches of road between junctions: {from: [(to, seconds, points, m/s, raised, half width)]}."""
+    ways = {}
+    for row in overture(cache, "transportation", "segment", None):
+        kind = row["class"]
+        flags = {value for flag in row["road_flags"] or [] for value in flag["values"]}
+        if row["subtype"] != "road" or "is_tunnel" in flags or kind not in (WALK if walking else DRIVE) or row["shape"].length < 1:
+            continue
+        limits = [rule["max_speed"] for rule in row["speed_limits"] or [] if rule["max_speed"]]
+        speed = 1.35 if walking else max(4, 0.9 * limits[0]["value"] * (0.44704 if limits[0]["unit"] == "mph" else 1 / 3.6)) if limits else DRIVE[kind]
+        closed = {rule["when"]["heading"] for rule in row["access_restrictions"] or [] if rule["access_type"] == "denied"
+                  and rule["when"] and rule["when"]["heading"] and not rule["when"]["mode"] and not rule["when"]["using"]}
+        raised = [flag["between"] or [0, 1] for flag in row["road_flags"] or [] if "is_bridge" in flag["values"]]
+        stops = sorted((c["at"], c["connector_id"]) for c in row["connectors"] or [])
+        half = 0 if walking and kind in ("footway", "path", "pedestrian") else ROADS.get(kind, 4) / 2 + 1.2 if walking else 1.8 if "backward" not in closed else 0
+        for (a, start), (b, end) in zip(stops, stops[1:]):
+            line = shapely.ops.substring(row["shape"], a, b, normalized=True)
+            if line.length < 0.5:
+                continue
+            count = max(2, math.ceil(line.length / 18) + 1)
+            share = np.unique(np.concatenate([np.linspace(0, 1, count), [line.project(shapely.Point(p), normalized=True) for p in line.coords]]))
+            xy = shapely.get_coordinates(shapely.line_interpolate_point(line, share, normalized=True))
+            up = np.array([any(lo <= a + (b - a) * s <= hi for lo, hi in raised) for s in share])
+            seconds = line.length / speed
+            if walking or "forward" not in closed:
+                ways.setdefault(start, []).append((end, seconds, xy, speed, up, half))
+            if walking or "backward" not in closed:
+                ways.setdefault(end, []).append((start, seconds, xy[::-1], speed, up[::-1], half))
+    return ways
+
+
+def way_back(ways, start, goal, used):
+    """The quickest way from start to goal, rather not on stretches already used."""
+    best, queue, came = {start: 0.0}, [(0.0, start)], {}
+    while queue:
+        cost, at = heapq.heappop(queue)
+        if at == goal:
+            out = []
+            while at != start:
+                at, way = came[at]
+                out.append(way)
+            return out[::-1]
+        if cost > best[at]:
+            continue
+        for way in ways.get(at, ()):
+            next_cost = cost + way[1] * (3 if (at, way[0]) in used or (way[0], at) in used else 1)
+            if next_cost < best.get(way[0], math.inf):
+                best[way[0]] = next_cost
+                came[way[0]] = (at, way)
+                heapq.heappush(queue, (next_cost, way[0]))
+    return None
+
+
+def streets(cache, dest, ground, deck, built):
+    """Closed loops along the real streets and paths, for cars and people that move: streets.bin.
+
+    16-bit words: the number of loops, then for each its kind (0 cars, 1 people), points, movers and a phase,
+    then every loop's points as x, y, height (as in city.bin) and the speed there in dm/s. A mover's place at
+    any time follows from these alone, so every view and the simulator agree (streets.ts, city.py)."""
+    rng = np.random.default_rng(11)
+    heads, rows = [], []
+    for kind, wanted, seconds in ((0, 260, (150, 420)), (1, 340, (200, 700))):
+        ways = network(cache, walking=kind == 1)
+        inside = lambda way: ((way[2] > 20) & (way[2] < SIZE - 20)).all()
+        ways = {a: [w for w in out if inside(w)] for a, out in ways.items()}
+        # Start where there are many streets: junctions, and more of them near the middle.
+        starts = [a for a, out in ways.items() if len(out) >= 2]
+        middle = np.array([np.hypot(*(ways[a][0][2][0] - SIZE / 2)) for a in starts])
+        weight = np.exp(-middle / 2200)
+        made = 0
+        for start in rng.choice(len(starts), size=4 * wanted, p=weight / weight.sum()):
+            if made == wanted:
+                break
+            start, trip, spent, used = starts[start], [], 0.0, set()
+            at, aim = start, rng.uniform(*seconds) / 2
+            while spent < aim and ways.get(at):
+                options = [w for w in ways[at] if (w[0], at) not in used and (at, w[0]) not in used] or ways[at]
+                way = options[rng.integers(len(options))]
+                used.add((at, way[0]))
+                trip.append(way)
+                spent += way[1]
+                at = way[0]
+            back = way_back(ways, at, start, used) if spent >= aim and at != start else None
+            if not back or not seconds[0] < spent + sum(w[1] for w in back) < 3 * seconds[1]:
+                continue
+            points = []
+            for _, _, xy, speed, up, half in trip + back:
+                step = np.gradient(xy, axis=0)
+                step /= np.maximum(np.hypot(*step.T), 1e-6)[:, None]
+                # Keep right: rows run south, so right of (x, y) is (-y, x).
+                points += [(*p, speed, u) for p, u in zip(xy + np.column_stack([-step[:, 1], step[:, 0]]) * half, up)]
+            points = np.array(points)
+            keep = np.concatenate([[True], np.hypot(*np.diff(points[:, :2], axis=0).T) > 1.5])
+            points = points[keep]
+            if len(points) < 6:
+                continue
+            # Round the corners, and slow down for them.
+            before, after = np.roll(points[:, :2], 1, axis=0), np.roll(points[:, :2], -1, axis=0)
+            turn = np.abs(np.angle(np.exp(1j * (np.angle((after - points[:, :2]) @ (1, 1j)) - np.angle((points[:, :2] - before) @ (1, 1j))))))
+            points[:, :2] = 0.7 * points[:, :2] + 0.15 * (before + after) if kind == 0 else points[:, :2]
+            points[:, 2] = np.minimum(points[:, 2], np.where(turn > 0.35, 5.0 if kind == 0 else 1.35, 99))
+            x, y = np.clip(points[:, :2].astype(int), 0, SIZE - 1).T
+            if kind == 1 and built[y, x].mean() > 0.15:
+                continue  # the map runs it through a building
+            z = np.where((points[:, 3] > 0) & np.isfinite(deck[y, x]), np.nan_to_num(deck[y, x]), ground[y, x])
+            length = np.hypot(*(after - points[:, :2]).T).sum()
+            movers = int(np.clip(length / (95 if kind == 0 else 110), 2, 24))
+            heads.append([kind, len(points), movers, int(rng.integers(65536))])
+            rows.append(np.column_stack([np.clip(np.rint(points[:, :2] / SIZE * 65535), 0, 65535).astype(np.uint16),
+                                         np.rint(z * 10).astype(np.int16).view(np.uint16), np.rint(points[:, 2] * 10).astype(np.uint16)]))
+            made += 1
+    words = np.concatenate([[len(heads)], np.array(heads).ravel(), np.concatenate(rows).ravel()])
+    words.astype("<u2").tofile(dest / "streets.bin")
+    print(f"streets: {sum(h[2] for h in heads if h[0] == 0)} cars and {sum(h[2] for h in heads if h[0] == 1)} people on {len(heads)} loops, {2 * len(words) // 1024} KB")
 
 
 def boats(picture, water):
@@ -415,7 +536,7 @@ def pack(city, decks, lights, woods, cars):
     return data, {name: len(s) for name, s in sections.items()}
 
 
-def build(city_name, cache):
+def build(city_name, cache, pictures=True):
     locate(city_name)
     cache = cache / city_name
     dest = DEST / city_name
@@ -451,12 +572,19 @@ def build(city_name, cache):
         for a, b in zip(line, line[1:]):
             cv2.line(deck, np.round(a[:2]).astype(int).tolist(), np.round(b[:2]).astype(int).tolist(),
                      float(a[2] + b[2]) / 2, max(1, int(width) - 2))
-    cars = traffic(cache, top, ground, deck)
+    streets(cache, dest, ground, deck, built)
+    cars = parked_cars(cache, top, ground, deck)
     print(f"{sum(1 for c in city if c[4])} pitched roofs, {len(afloat)} boats and docks, {len(cars)} cars")
     woods = trees(height, seen, cv2.dilate(built, np.ones((3, 3), np.uint8)), water, infrared)
 
     data, counts = pack(city, decks, lights, woods, cars)
     data.tofile(dest / "city.bin")
+    print(json.dumps(counts))
+    meta = dict(base=CENTER, bounds3857=[WEST, SOUTH, EAST, NORTH], samples=SAMPLES,
+                minM=round(float(dem.min())), maxM=round(float(dem.max())), counts=counts)
+    (dest / "site.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
+    if not pictures:
+        return
     dem = cv2.resize(dem, (SAMPLES, SAMPLES), interpolation=cv2.INTER_AREA)
     np.rint(dem * 10).astype("<i2").tofile(dest / "height.i16")
     Image.fromarray(cv2.resize(water * 255, (4096, 4096), interpolation=cv2.INTER_AREA)).save(
@@ -471,16 +599,13 @@ def build(city_name, cache):
 
     with ThreadPoolExecutor() as pool:
         list(pool.map(save, np.ndindex(TILES, TILES)))
-    meta = dict(base=CENTER, bounds3857=[WEST, SOUTH, EAST, NORTH], samples=SAMPLES,
-                minM=round(float(dem.min())), maxM=round(float(dem.max())), counts=counts)
-    (dest / "site.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(counts))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
     parser.add_argument("cities", nargs="*", metavar="CITY", help=f"default: all of {', '.join(CITIES)}")
+    parser.add_argument("--keep-pictures", action="store_true", help="rebuild everything but the photos, terrain and water")
     args = parser.parse_args()
     for name in args.cities or CITIES:
-        build(name, args.cache)
+        build(name, args.cache, pictures=not args.keep_pictures)

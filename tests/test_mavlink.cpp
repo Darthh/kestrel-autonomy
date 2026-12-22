@@ -319,6 +319,14 @@ TEST(Mavlink, MissionUploadRejectsWhatKestrelCannotFly) {
   EXPECT_NEAR(land.waypoints[1].x(), 50.0, 0.02);
   EXPECT_NEAR(land.waypoints[1].z(), -30.0, 1e-6);
   EXPECT_EQ(toFlightPlan({item(0, kNavWaypoint, 10, 10, 30)}, 47.0, 8.0).end, "hold");
+
+  // Heights above the terrain (frames 10 and 11) make a terrain-following plan, but not half of one.
+  MissionItemInt low = item(0, kNavWaypoint, 10, 10, 30), next = item(1, kNavWaypoint, 50, 10, 30);
+  EXPECT_FALSE(toFlightPlan({low, next}, 47.0, 8.0).terrain);
+  low.frame = 10;
+  EXPECT_THROW(toFlightPlan({low, next}, 47.0, 8.0), PlanError);
+  next.frame = 11;
+  EXPECT_TRUE(toFlightPlan({low, next}, 47.0, 8.0).terrain);
 }
 
 TEST(Mavlink, CommandsGoToTheCallerAndOtherSystemsAreIgnored) {

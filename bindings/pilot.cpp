@@ -39,6 +39,7 @@ class Pilot {
     if (!s_.safety_monitor) throw std::invalid_argument("a real flight keeps the safety monitor on");
     map_->setBuildings(s_.buildings);
     if (s_.buildings) mission_.setMap(map_);
+    if (s_.terrain_follow) mission_.followTerrain(*map_);
   }
 
   // The vehicle's estimate (NED about the pad) at t seconds, its 1-sigma position error and battery %.
@@ -70,7 +71,7 @@ class Pilot {
     // The controller asks for 1.8 /s times its velocity error, so this is the velocity it steers to.
     out["velocity"] = tuple(nav.v + allowed / 1.8);
     out["mode"] = toString(mission_.guidance().mode);
-    out["target"] = tuple(mission_.guidance().target);
+    out["target"] = tuple(mission_.inNed(mission_.guidance().target));
     out["phase"] = mission_.activePath();
     out["finished"] = mission_.finished();
     out["outcome"] = mission_.outcome();

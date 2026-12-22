@@ -426,6 +426,7 @@ struct FlightPlan {
   std::vector<Vec3> waypoints;
   double takeoff = 0.0;
   std::string end = "hold";
+  bool terrain = false;  // the waypoints' heights are above the ground below, not above home
 };
 struct PlanError : std::invalid_argument {
   PlanError(std::uint8_t r, const std::string& what) : std::invalid_argument(what), result(r) {}

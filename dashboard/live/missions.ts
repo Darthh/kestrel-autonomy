@@ -51,6 +51,8 @@ export interface Plan {
   loss: number;
   /** Fly over the site's real ground, and among its buildings where there is a city. */
   grid: boolean;
+  /** Hold the altitude above the ground below, not above the launch point (with `grid`). Plans from before this lack it. */
+  follow?: boolean;
   loaded: boolean;
   sea: number;
   filter: NavFilter;
@@ -325,6 +327,7 @@ export function validate(p: Plan, model?: Pick<AircraftPreset, "cruise_ms"> | nu
     !finite(p.step, 20, 200) ||
     !inside(p.legs, 2, 24) ||
     typeof p.grid !== "boolean" ||
+    !["boolean", "undefined"].includes(typeof p.follow) ||
     typeof p.loaded !== "boolean" ||
     typeof p.note !== "string" ||
     p.note.length > 120
@@ -429,6 +432,8 @@ interface ScenarioOptions {
   sea_state?: number;
   agent_failures?: string;
   sar_targets?: number;
+  target_walk?: number;
+  terrain_follow?: number;
   detect_prob?: number;
   skill?: string;
   skill_args?: string;
@@ -491,7 +496,7 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
     if (p.loss >= opts.duration) throw Error("Choose a failure time inside the simulation.");
     opts.agent_failures = "1@" + p.loss;
   }
-  if (m.rescue) opts.sar_targets = m.rescue;
+  if (m.rescue) Object.assign(opts, { sar_targets: m.rescue, target_walk: 0.5 }); // lost, tired and on foot
   if (m.rescue || p.id === "sea_search") opts.detect_prob = 0.85 * weather[p.weather][1];
   if (p.skill !== "survey") {
     opts.skill = p.skill;
@@ -511,6 +516,7 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
     const { grid, step } = elevations(p, site);
     opts.elevation_grid = grid.join(" ");
     opts.elevation_step = step;
+    if (p.follow) opts.terrain_follow = 1;
     if (site.city) {
       opts.buildings = site.city.obstacles(p.area, site.baseHeight);
       opts.building_clearance = CLEARANCE;

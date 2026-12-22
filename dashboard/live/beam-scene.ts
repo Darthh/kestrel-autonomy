@@ -4,6 +4,8 @@ import { FieldSite } from "./geography.ts";
 import { SIZE, STRIDE, cityMesh, cross, sunAt, sunMatrix, unpack } from "./beam-model.ts";
 import type { City, CityMeta, Vec3 } from "./beam-model.ts";
 import * as shader from "./beam-shaders.ts";
+import { place, readStreets } from "./streets.ts";
+import type { Loop } from "./streets.ts";
 
 const TILES = 7;
 const WIDE_CELLS = 256;
@@ -80,10 +82,10 @@ function palmShape(fronds: number) {
   }
   return trunk(points);
 }
-/** Body, cabin, headlights and tail lights: metres forward, left and up, the part, and the way it faces. */
-function carShape() {
+/** Boxes of five faces: metres forward, left and up, the part, and the way each faces. */
+function blocks(build: (box: (x: number[], y: number[], z: number[], part: number, taper?: number) => void) => void) {
   const points: number[] = [];
-  const box = ([x0, x1]: number[], [y0, y1]: number[], [z0, z1]: number[], part: number, taper = 0) => {
+  build(([x0, x1], [y0, y1], [z0, z1], part, taper = 0) => {
     const v = (x: number, y: number, z: number) => [x ? x1 - z * taper : x0 + z * taper, y ? y1 - (z * taper) / 3 : y0 + (z * taper) / 3, z ? z1 : z0];
     for (const [quad, face] of [
       [[[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], [1, 0, 0]],
@@ -93,14 +95,34 @@ function carShape() {
       [[[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [0, 0, 1]],
     ] as [number[][], number[]][])
       for (const k of [0, 1, 2, 0, 2, 3]) points.push(...v(...(quad[k] as [number, number, number])), part, ...face);
-  };
+  });
+  return new Float32Array(points);
+}
+/** Body, cabin, headlights and tail lights. */
+const carShape = () => blocks((box) => {
   box([-2.2, 2.2], [-0.9, 0.9], [0.25, 0.95], 0);
   box([-1.5, 0.95], [-0.78, 0.78], [0.95, 1.5], 1, 0.4);
   for (const y of [-0.75, 0.45]) {
     box([2.2, 2.24], [y, y + 0.3], [0.55, 0.75], 2);
     box([-2.24, -2.2], [y, y + 0.3], [0.6, 0.78], 3);
   }
-  return new Float32Array(points);
+});
+/** Legs, shirt and head. */
+const personShape = () => blocks((box) => {
+  box([-0.14, 0.14], [-0.18, 0.18], [0, 0.85], 4);
+  box([-0.13, 0.13], [-0.24, 0.24], [0.85, 1.45], 5);
+  box([-0.1, 0.1], [-0.09, 0.09], [1.48, 1.74], 6);
+});
+
+/** Cars or people on the move: their places are written again for every picture. */
+interface Movers {
+  walking: boolean;
+  /** How far from the camera they are drawn, metres. */
+  reach: number;
+  places: Float32Array;
+  vao: WebGLVertexArrayObject;
+  buffer: WebGLBuffer;
+  corners: number;
 }
 
 /** Trees of one kind, sorted into square groves so far ones can be skipped or drawn simply. */
@@ -132,6 +154,10 @@ export class BeamScene {
   declare vao: Record<"city" | "cars" | "lamps", WebGLVertexArrayObject>;
   declare count: Record<"city" | "cars" | "carCorners" | "lamps", number>;
   declare woods: Wood[];
+  declare loops: Loop[];
+  declare movers: Movers[];
+  /** Seconds, which alone set where the traffic and the people are; null keeps the streets empty. */
+  clock: number | null = 0;
   declare programs: Record<"sky" | "land" | "city" | "trees" | "cars" | "lamps", Program>;
   declare sunView: Float32Array;
   declare sunClose: Float32Array;
@@ -154,15 +180,17 @@ export class BeamScene {
   async load(city: string) {
     const gl = this.gl,
       path = `assets/beam/${city}/`;
-    const [site, wide, words, water, wideWater, aerial] = await Promise.all([
+    const [site, wide, words, streets, water, wideWater, aerial] = await Promise.all([
       FieldSite.read(path),
       FieldSite.read("assets/atlas/mission-bay/"), // the land round every city so far
       get(path + "city.bin").then((r) => r.arrayBuffer()),
+      get(path + "streets.bin").then((r) => r.arrayBuffer()),
       picture(path + "water.png"),
       picture("assets/atlas/mission-bay/water.png", 2048),
       picture("assets/atlas/mission-bay/aerial.webp", 3072),
     ]);
     this.site = site;
+    this.loops = readStreets(streets);
     const model = unpack(words, (site.meta as CityMeta).counts);
     // The wider map is positioned by the corners of the square, so the two photos meet at its edge.
     const [w, s, e, n] = site.meta.bounds3857,
@@ -429,6 +457,19 @@ export class BeamScene {
     gl.bufferData(gl.ARRAY_BUFFER, shape, gl.STATIC_DRAW);
     field(1, 4, gl.FLOAT, 28, 0);
     field(2, 3, gl.FLOAT, 28, 16);
+    this.movers = [false, true].map((walking) => {
+      const places = new Float32Array(5 * this.loops.reduce((sum, l) => sum + (l.walking === walking ? l.movers : 0), 0));
+      const vao = start(places),
+        buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+      field(0, 4, gl.FLOAT, 20, 0, 1);
+      field(3, 1, gl.FLOAT, 20, 16, 1);
+      const body = walking ? personShape() : shape;
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, body, gl.STATIC_DRAW);
+      field(1, 4, gl.FLOAT, 28, 0);
+      field(2, 3, gl.FLOAT, 28, 16);
+      return { walking, reach: walking ? 700 : 2600, places, vao, buffer, corners: body.length / 7 };
+    });
     const lamps = start(city.lights);
     field(0, 3, gl.UNSIGNED_SHORT, 6, 0);
     gl.bindVertexArray(null);
@@ -539,8 +580,20 @@ export class BeamScene {
     this.drawTrees(casting, use, eye, forward);
     if (casting === 1 || eye[2] > 2600) return;
     use(this.programs.cars);
+    gl.uniform1f(this.programs.cars.at("moving"), 0);
     gl.bindVertexArray(this.vao.cars);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, this.count.carCorners, this.count.cars);
+    // shortcut: what moves casts no shadow, since the shadow maps are only drawn again when the view moves.
+    if (casting || this.clock === null) return;
+    gl.uniform1f(this.programs.cars.at("moving"), 1);
+    for (const { walking, reach, places, vao, buffer, corners } of this.movers) {
+      const count = place(this.loops, walking, this.clock, eye, reach, places);
+      if (!count) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, places, 0, 5 * count);
+      gl.bindVertexArray(vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, count);
+    }
   }
 
   /** The camera for a view that fills the canvas. */

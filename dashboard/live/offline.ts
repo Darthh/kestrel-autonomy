@@ -41,6 +41,7 @@ sw.addEventListener("message", (e) => {
     "beam-model.js",
     "beam-scene.js",
     "beam-shaders.js",
+    "streets.js",
     "profile.js",
     "airframes.js",
     ...[
@@ -98,7 +99,7 @@ sw.addEventListener("message", (e) => {
     ),
     ...(site === "mission-bay" || site === "san-diego"
       ? [
-          "site.json", "height.i16", "city.bin", "water.png",
+          "site.json", "height.i16", "city.bin", "streets.bin", "water.png",
           ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
         ].map((x) => "assets/beam/" + site + "/" + x)
       : []),

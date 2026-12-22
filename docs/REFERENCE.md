@@ -21,6 +21,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Map-matching navigation](#map-matching-navigation)
 - [Ship launch and recovery](#ship-launch-and-recovery)
 - [Plug-in skills](#plug-in-skills)
+- [Following the ground](#following-the-ground)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
 - [Sensitivity and failure probability](#sensitivity-and-failure-probability)
@@ -222,6 +223,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.6 m worst drift: delayed fusion costs almost nothing |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 85 m off, inside the filter's 3σ |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 43 m over 20 seeds, RMSE 3.9 m |
+| `terrain_follow` | Survey 40 m above hills up to about 45 m tall | `completed` | 38 to 52 m above the ground, no safety interventions |
 | `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.4 m |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 28 s; RMSE 3.9 m, worst 12 m |
 | `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 8.8 m and up to 44 m: the attack is real |
@@ -301,6 +303,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
 | `armor_column` | 3 drones track a red column (tank, 2 APCs, SAM) on the roads while the SAM fires on them | Custody 78 to 86 % on seeds 1 to 10 (84 % without the SAM); 1.2 drones lost on average, never more than 2 |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
+| `sar_walking` | The same people, walking about at 0.5 m/s | 200/200 find at least 9 of 10 (99 % on average). Someone is counted twice in 40 % of runs, at most three people in one run; every final position inside the tracker's own 3σ, which reaches tens of metres for someone last seen minutes ago |
 | `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
 | `sea_search` | 6 people adrift at 0.4 m/s, sea clutter; drifting expanding square from a ship | 20/20 find everyone, inside the tracker's 3σ, and land back on the deck; one false track on 3 of 20 runs |
 | `swarm_ddil` | 3 drones; radio 1.5 s late, 30 % loss, 5 messages/s, range shorter than the area | 20/20 cover every lane with none flown twice; closest approach 11.2 m (29 m typical) |
@@ -514,6 +517,21 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 - **Limits of the routes.** The map is the simulated world itself, with no survey error or new obstacles. A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
 - **Sensors.** The laser altimeter and the lidar fan see roofs and walls. The search camera does not see a person behind a building, and no one is placed inside one.
 - **Radio.** With `radio_terrain`, a building between two antennas counts as ground. An `antennas` entry on a roof sees over it.
+
+## Following the ground
+
+With `terrain_follow = 1`, `altitude` and every waypoint's height are above the ground below the aircraft, not above the launch point. A survey over hills then keeps its camera footprint and its clearance.
+
+The drone follows a surface that lies on the mapped ground and is never steeper than it can climb: 31° for rotors, which slow down where it is steep, and half a wing's climb at its cruise speed. So it starts up before a cliff, comes down after it, and passes over a narrow gorge instead of diving in. It is never planned below its height above ground. Routes, buildings, return, landing, live control and swarms work as before, because everything the mission plans is converted to and from this surface in one place.
+
+In `terrain_follow`, a survey at 40 m over hills up to about 45 m tall, the drone stays 38 to 52 m above the ground, 41 m on average, with no safety interventions. Flying the same survey 40 m above the launch point, it comes within 4 m of the hilltops.
+
+- A ground station's mission in a terrain-relative frame (MAVLink frames 10 and 11) is flown this way. Heights above home and above the terrain cannot be mixed in one mission, or swapped in the air.
+- In the station, tick **Follow the ground** in a plan that uses real elevations.
+- A wing keeps its speed, so it follows gentle slopes only. A tail-sitter at 25 m/s over 20 m hills averages 69 m for a planned 60 m, and far more over mountains.
+- Slowing down takes longer. The return reserve counts that; the station's time estimate does not. A minimum-snap trajectory (`trajectory = minsnap`) does not slow down and is refused.
+- The ground comes from the map, not from the laser altimeter, which only guards the minimum height. In the simulation the map is exact.
+- The search camera now places people on the mapped ground, with or without following.
 
 ## Patchy radio
 
@@ -843,8 +861,8 @@ The motor mapping follows PX4's quad X (the `none_iris` airframe): output 0 fron
 **MAVLink ground station: QGroundControl planning and flying Kestrel.** `kestrel_mavlink --autopilot` turns it around again: Kestrel's own stack (navigation filter, behavior tree, controller) flies, and a ground station talks to it over UDP as system 42. It sends to `--gcs` (default 127.0.0.1:14550, where QGroundControl listens) and answers whoever spoke last; it binds `--listen` (loopback by default, since without `--signing-key` message signatures are not checked) on `--port` (default: any free port).
 
 - **Telemetry.** HEARTBEAT (generic autopilot; armed and auto flags) and SYS_STATUS (sensor health from Kestrel's fault monitors, battery %) at 1 Hz, ATTITUDE and GLOBAL_POSITION_INT at 10 Hz. Position, velocity and attitude are the navigation estimate, as a real autopilot reports, not the truth.
-- **Missions.** Upload (MISSION_COUNT, then MISSION_REQUEST_INT for each MISSION_ITEM_INT, repeated or skipped items asked for again, then MISSION_ACK), download and clear, for the flight plan and the geofence; the rally list is always empty. Items: NAV_TAKEOFF (sets the climb height), NAV_WAYPOINT, NAV_LAND (flies to its position, if it has one, at the last height and lands there) and NAV_RETURN_TO_LAUNCH, in a relative-altitude global frame. Anything else is refused with MAV_MISSION_UNSUPPORTED, a sea-level frame with UNSUPPORTED_FRAME, and a misordered plan with INVALID.
-- **Commands.** COMMAND_LONG arm and disarm (never in the air), NAV_TAKEOFF (param7 is the altitude above sea level; climbs over the pad and holds), MISSION_START (from the pad, or in the air while taking off, holding or flying the plan), NAV_RETURN_TO_LAUNCH and NAV_LAND, each answered with a COMMAND_ACK. Anything else is UNSUPPORTED.
+- **Missions.** Upload (MISSION_COUNT, then MISSION_REQUEST_INT for each MISSION_ITEM_INT, repeated or skipped items asked for again, then MISSION_ACK), download and clear, for the flight plan and the geofence; the rally list is always empty. Items: NAV_TAKEOFF (sets the climb height), NAV_WAYPOINT, NAV_LAND (flies to its position, if it has one, at the last height and lands there) and NAV_RETURN_TO_LAUNCH, in a global frame with heights above home, or above the terrain for a [terrain-following](#following-the-ground) mission. Anything else is refused with MAV_MISSION_UNSUPPORTED, a sea-level frame with UNSUPPORTED_FRAME, and a misordered plan with INVALID.
+- **Commands.** COMMAND_LONG arm and disarm (never in the air), NAV_TAKEOFF (param7 is the altitude above sea level; climbs over the pad and holds), MISSION_START (from the pad, or in the air while taking off, holding or flying the plan), NAV_RETURN_TO_LAUNCH and NAV_LAND, each answered with a COMMAND_ACK. A command sent again because its answer was lost (`confirmation` above 0) gets the same answer and is not done twice. Anything else is UNSUPPORTED.
 - **Geofence.** Polygons and circles to stay inside or out of become `fence_areas`, in the air too. An upload is accepted only once it is enforced, and adds to the scenario's own areas. Routes go round them and the safety monitor stops short of them. `GF_RADIUS` is the separate limit on distance from home, where the drone turns back.
 - **Live control.** While the drone flies its mission leg or holds, a companion computer can steer it with SET_POSITION_TARGET_LOCAL_NED or _GLOBAL_INT: a position (routed round buildings and zones), a velocity, or both; yaw and acceleration are ignored. As with PX4, setpoints must already be arriving when DO_SET_MODE asks for offboard mode, and must keep coming at least once a second. If they stop, the drone holds where it is. DO_REPOSITION flies to a place and stays; a place outside the fence is refused. DO_CHANGE_SPEED sets the speed. The battery, link, fence and fault rules stay in force throughout, and take over from live control. Rotorcraft only.
 - **Modes.** HEARTBEAT's `custom_mode` and DO_SET_MODE use PX4's mode numbers: offboard, and auto takeoff, hold, mission, return and land. The autopilot type is still reported as generic, because this is not PX4.
@@ -1227,6 +1245,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
 | `wind_speed`, `wind_from`, `wind_gust` | 4 m/s, 270°, 0.8 m/s | Mean wind and Gauss-Markov gusts |
 | `filter` | `eskf` | `eskf`, `ieskf`, `ukf` or `iekf` |
+| `terrain_follow` | 0 | 1 holds `altitude` and waypoint heights above the ground below ([Following the ground](#following-the-ground)) |
 | `drag_aiding`, `spoof_monitor`, `terrain_nav` | 1, 1, 0 | Switch navigation features on or off |
 | `terrain_amplitude` | 0 m | Hilly terrain (0 = flat) |
 | Any `SensorSpec` field | see `sensors.hpp` | For example `vo_delay = 0.25` or `gps_sigma_h = 3` |
@@ -1264,6 +1283,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `battery_drain_wing` | built-in estimate | %/s in wing flight for a VTOL (cruise and return costs then use it) |
 | `ambient_temp` | 20 °C | Air temperature, and the battery pack's at take-off |
 | `thrust_to_weight`, `motor_tau` | 2, 0.04 s | Most rotor thrust as a multiple of the unloaded weight (must lift any payload), and the motors' spin-up time constant |
+| `target_walk` | 0 | People on land wander at this speed (m/s, up to 3), turning every 20 s and keeping inside the survey area and out of buildings. Tracks grow less certain while a person is out of sight |
 | `target_drift` | 0 0 | People in the water drift with the current (m/s north, east) |
 | `rotor_model`, `rotors` | 0, 4 | Six-degree-of-freedom rotor model, quad X or hex X (multirotor airframe only) |
 | `motor_failures`, `motor_fail_efficiency` | none, 0 | Rotor failures like `1@150` (single multirotor with `rotor_model`); the share of thrust a failed rotor keeps |
@@ -1312,6 +1332,7 @@ See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profil
 - **Collision avoidance predicts straight paths.** In hover, drones steer around each other in 3-D from estimates shared by radio, and around a non-cooperative intruder from a sensor track. Every path is predicted straight, so a neighbour that turns hard is caught only by the margins. With `avoid_predict` the straight path points at the neighbour's guidance target instead of along its velocity, which helps when the target jumps but not along a curved route, and the steering lag is taken as an instant offset rather than spread over the first second. Wings in cruise do not avoid; they use separate planned altitudes. The default intruder sensor is simple: constant 3 m noise, an all-round view to 1 km, an intruder assumed to fly level. The radar is a geometric model, not a signal one: no clutter, multipath, false tracks or second target, its antenna is stabilised in pitch and roll, and its error figures and detection range are illustrative, not one product's. Well clear is kept with one 60 s lookahead, not DAIDALUS's alert levels and guidance bands, and a manoeuvre is chosen from the same velocity samples as collision avoidance, so no alerting time or resolution is graded against DO-365. These measures do not guarantee separation during all manoeuvres.
 - **Vehicle tracking associates one frame at a time.** Detections carry no identity and no appearance. Global nearest neighbour pairs them with tracks; the opt-in JPDA weighs the joint assignments of one frame but keeps no hypotheses across frames (no MHT), and its clutter density and 30 % pruning were tuned on `track_vehicles` alone. Neither beat the other on custody over 20 seeds, and both are below known identities (65 % against 68 %). The opt-in road grid is regular and every road is two-way and drivable; road-constrained prediction holds a track on one road and does not branch at junctions (no multiple-model or per-road hypotheses), and it lowered mean custody by about 3 points. The tasking is greedy, one second at a time.
 - **The learned pilot is small.** A linear policy over six features, trained on one distribution of scenarios. It shows that the decision can be learned and fenced in; it is not a general learned flight controller.
+- **The mass simulation is physics only.** `kestrel_tools.mass_flight` runs billions of rotor steps a second on a graphics card, without sensors, navigation, buildings or other drones ([Learning on the graphics card](FLIGHT_LAB.md#learning-on-the-graphics-card)).
 - **The batched environment batches whole seconds of flight.** Each step is one second of simulated flight per slot, so the speed-up comes from running flights side by side, not from vectorising the physics; the slowest flight in a batch sets the pace of each step. The committed policies were trained with the in-mission trainer (decisions every control tick), not through the vector env, which decides once a second. The randomization ranges are stated, not fitted to any real airframe, and the filter is told the randomized sensor noise, so they test robustness to the vehicle and weather, not to a mistuned filter.
 - **Atlas imagery.** With `map_source = atlas:<site>` the camera defaults to the reference photo. Use [an independent observation raster](SLAM.md#independent-atlas-observations) to test another season, sun angle or sensor. Both rasters are flat and omit parallax and lens effects. Mission Bay is the one site with a scenario. NAIP is resampled to about 5 m per pixel, and its registration error is modelled as the procedural map's (about a metre, slowly varying); NAIP's own specification allows several metres. The procedural map remains the default and is flat unless an elevation grid is given. The registration error model and the 2.2× de-weighting were chosen together. Below about 12 m it cannot match, so landings are inertial.
 - **Precision landing sees a perfect marker.** There is no false detection, no lens distortion or camera calibration error, no camera offset from the centre of mass, no glare, and the marker stays visible down to touchdown range unless it leaves the cone. The tag's range error grows with distance, not with its square over the tag's size. Nothing searches for a marker that is not in view: guidance falls back to the estimate. Touchdown error is measured at the centre of mass at first contact, with no gear or contact physics, so the centimetre figures are guidance and sensing error only. A real system's error is usually decimetres, set mostly by what is not modelled here.

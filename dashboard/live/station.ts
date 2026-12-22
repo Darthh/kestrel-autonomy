@@ -600,7 +600,7 @@ function proposedPlan() {
     minutes: number("windowMinutes"),
     reserve: number("minReserve"),
   };
-  const relief = request.goal === "terrain" || draft!.grid ? Math.max(0, ...elevations(draft!, map.site).grid) : 0;
+  const relief = (request.goal === "terrain" || draft!.grid) && !draft!.follow ? Math.max(0, ...elevations(draft!, map.site).grid) : 0;
   const proposal = objectivePlan(draft!, request, weather[draft!.weather][1], relief);
   config(proposal, presets, models, map.site);
   return proposal;
@@ -655,7 +655,7 @@ $("workspace").addEventListener("change", (e) => {
     const { alt, grid } = template(p.id, presets, p.preset ? model(p) : null, p.site);
     Object.assign(p, { alt, grid });
   }
-  edit(p, id === "site", ["count", "skill", "site"].includes(id));
+  edit(p, id === "site", ["count", "skill", "site", "grid"].includes(id));
 });
 map.onSketch = (type, pts) => {
   tool();
@@ -1518,7 +1518,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     if (map.in3D) {
       map.dirty = true;
       map.draw();
-      c.drawImage(map.canvas, 0, 0, out.width, out.height);
+      c.drawImage(map.cityCanvas.hidden ? map.canvas : map.cityCanvas, 0, 0, out.width, out.height);
     } else {
       if (map.mode === "street") throw Error("Choose local imagery or relief to save a map.");
       const bounds = source.getBoundingClientRect(),

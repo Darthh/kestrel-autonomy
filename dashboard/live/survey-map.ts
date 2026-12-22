@@ -914,6 +914,8 @@ export class SurveyMap {
         this.dirty = true;
       }
     }
+    // The city's streets move with the flight's clock.
+    if (this.in3D && this.cityCanvas.hidden === false && this.city?.world.beam.clock !== this.state.t) this.dirty = true;
     if (this.in3D && this.dirty) {
       const center = this.map.getCenter(),
         [n, e] = this.site.local(center.lat, center.lng);
@@ -926,7 +928,7 @@ export class SurveyMap {
       if (scene === this.city) {
         if (this.cityCanvas.width !== this.canvas.width || this.cityCanvas.height !== this.canvas.height)
           [this.cityCanvas.width, this.cityCanvas.height] = [this.canvas.width, this.canvas.height];
-        this.city.world.light(this.plan?.weather === "night" ? 20 : 15);
+        this.city.world.light(this.plan?.weather === "night" ? 20 : 15, this.state.t);
         this.city.draw(this.cityCanvas.getContext("2d")!);
       } else this.terrain!.draw(this.images[this.mode].getElement()!, this.images.water.getElement()!, this.flags.water);
     }

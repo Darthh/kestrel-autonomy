@@ -50,6 +50,28 @@ class Terrain {
   std::shared_ptr<const Buildings> buildings_;
 };
 
+// The surface a vehicle follows to keep its height above hilly ground: never below the ground, and
+// no steeper than it can climb at speed, so it starts up before a steep hill and comes down after it.
+class FollowSurface {
+ public:
+  // Covers the square `reach` metres around a centre; beyond it, the height at the edge.
+  FollowSurface(const Terrain& ground, const Vec2& center, double reach, double max_slope);
+  double height(const Vec2& p) const;  // m up from the launch datum
+  Vec2 slope(const Vec2& p) const;     // m up for each metre north and east
+  double reach() const { return reach_; }
+  // The same buildings on flat ground, as tall as they stand above this surface.
+  std::shared_ptr<const Terrain> flattened(const Buildings* buildings) const;
+
+ private:
+  double at(int i, int j) const { return heights_[static_cast<std::size_t>(i) * static_cast<std::size_t>(n_) + static_cast<std::size_t>(j)]; }
+  // The cell under a point and the place in it, 0 to 1.
+  std::pair<Eigen::Vector2i, Vec2> cellOf(const Vec2& p) const;
+  Vec2 low_ = Vec2::Zero();
+  double reach_ = 0.0, cell_ = 1.0, max_slope_ = 0.0;
+  int n_ = 0;
+  std::vector<double> heights_;
+};
+
 // Terrain-aided navigation: a particle filter over horizontal position. Particles move with
 // the navigation filter's velocity and are weighted by how well the terrain height under
 // them matches altitude minus laser range. With GPS gone it bounds horizontal drift over

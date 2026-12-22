@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("kestrel_py")
-from kestrel_tools import city as cities  # noqa: E402
+from kestrel_tools import city as cities, runner  # noqa: E402
 from kestrel_tools.contingency import kestrel_py  # noqa: E402
 
 
@@ -78,3 +78,56 @@ def test_stereo_odometry_works_from_pictures_of_the_real_ground():
     flown = cities.fly(cities.City("mission-bay"), "nominal", 12.0)
     assert flown["velocities"] > 0.4 * flown["frames"]
     assert flown["velocity_rmse_mps"] < 0.6
+
+
+def test_cars_and_people_move_along_the_real_streets(downtown):
+    # The page computes these places too: tools/tests/beam.test.ts holds the same numbers.
+    for walking, number, there in ((False, 0, (1030.43, -1270.02, 2.96)), (False, 5000, (146.59, -66.35, 3.57)), (True, 900, (-1017.5, 2020.24, 5.5))):
+        n, e, d, _ = downtown.movers(100.0, walking)[number]
+        assert (e + downtown.east, n + downtown.north, downtown.datum - d) == pytest.approx(there, abs=0.05)
+    for walking, count, fastest in ((False, 5000, 31), (True, 1500, 1.6)):
+        a, b = downtown.movers(50.0, walking), downtown.movers(50.5, walking)
+        assert len(a) == len(b) > count
+        speed = np.hypot(*(b - a)[:, :2].T) / 0.5
+        assert 0 < speed.min() and speed.max() < fastest
+        wet = np.mean([downtown.is_water(e + downtown.east, n + downtown.north) for n, e in a[:, :2]])
+        assert wet < 0.01  # a few cross narrow water on bridges
+    # The same car keeps its number from one picture to the next.
+    car = downtown.movers(0.0, False)[5000]
+    seen = [downtown.shot((car[0], car[1], car[2] - 40), pitch=-89, size=(200, 200), shadows=False, things=[downtown.street(t)]) for t in (0.0, 0.4)]
+    assert all(((s.label == cities.CAR) & (s.object == 1_005_000)).sum() > 100 for s in seen)
+
+
+def test_a_drone_team_tracks_cars_on_real_streets(downtown, tmp_path):
+    area = (-900, -900, 900, 900)
+    plan = tmp_path / "cars.cfg"
+    plan.write_text(f"""name = cars
+agents = 2
+mission_type = track
+survey = {' '.join(map(str, area))}
+fence_radius = 2500
+altitude = 120
+duration = 120
+comm_range = 3000
+tasking = eig
+{downtown.vehicles(area, 3)}""")
+    data = runner.run_swarm(str(plan), 1, tmp_path / "out")
+    assert [p["kind"] for p in data["platforms"]] == ["car"] * 3 and len(data["targets"]) == 3
+    track = np.array(data["platforms"][0]["track"], dtype=float)
+    streets = np.concatenate([points[:, [1, 0]] - (downtown.north, downtown.east) for walking, _, _, points, _ in downtown.loops if not walking])
+    assert np.hypot(*np.diff(track[:, 1:3], axis=0).T).sum() > 300
+    assert max(np.hypot(*(streets - p).T).min() for p in track[:, 1:3]) < 12  # corners lie at most 18 m apart along a street
+
+
+def test_the_list_of_city_files_is_complete_and_true():
+    """An installed copy fetches these one by one and trusts nothing that does not match."""
+    import hashlib
+    folder = cities.ASSETS
+    listed = dict(reversed(line.split()) for line in (folder / "SHA256SUMS").read_text().splitlines())
+    there = {p.relative_to(folder).as_posix() for p in folder.glob("*/*")}
+    assert set(listed) == there
+    for name in there:
+        content = (folder / name).read_bytes()
+        if name.endswith(".json"):
+            content = content.replace(b"\r\n", b"\n")  # Git may rewrite line ends on Windows
+        assert hashlib.sha256(content).hexdigest() == listed[name], name

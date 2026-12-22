@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .runner import ROOT
+from .runner import INSTALLED, PACKAGE, ROOT
 
 BASE = """name = contingency
 duration = 900
@@ -37,7 +37,7 @@ survey_spacing = 50
 fence_radius = 1200
 spoof_monitor = 0
 """
-POLICY_FILE = ROOT / "models" / "contingency_policy.json"
+POLICY_FILE = (PACKAGE if INSTALLED else ROOT) / "models" / "contingency_policy.json"
 RESULT_FILE = ROOT / "docs" / "results" / "contingency.json"
 BENCH_FILE = ROOT / "docs" / "results" / "batched_env.json"
 OBS_LIMIT = 50.0
@@ -58,8 +58,9 @@ FEATURES = ["bias", "battery margin over return", "sigma / limit", "sigma growth
 
 
 def kestrel_py():
-    """The compiled module: next to KESTREL_SIM, or in build/."""
-    for folder in ([Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []) + [ROOT / "build"]:
+    """The compiled module: the wheel's own when installed, else next to KESTREL_SIM or in build/."""
+    chosen = [Path(os.environ["KESTREL_SIM"]).parent] if os.environ.get("KESTREL_SIM") else []
+    for folder in chosen + ([] if INSTALLED else [ROOT / "build"]):
         if any(folder.glob("kestrel_py*")):
             if str(folder) not in sys.path:  # called once per flight while training
                 sys.path.insert(0, str(folder))

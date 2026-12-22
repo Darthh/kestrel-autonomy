@@ -54,8 +54,12 @@ from kestrel_tools.city import City, person
 city = City("san-diego")
 shot = city.shot((0, 0, -60), yaw=45, pitch=-30, hour=17, things=[person(40, 40)])   # north, east, down in m
 shot.rgb, shot.depth, shot.label, shot.object
+shot = city.shot((0, 0, -60), yaw=45, pitch=-30, things=[city.street(12.0)])         # with the traffic 12 s in
 config = city.scenario((100, -300, 700, 300))   # the same ground and buildings as scenario lines
+config += city.vehicles((-900, -900, 900, 900), 3)   # and three cars on real streets, for a track mission
 ```
+
+About 6,000 cars and 2,000 people move along each city's real streets and footpaths. They keep to the right, obey one-way streets and speed limits, and slow for corners. `city.movers(t, walking=False)` gives everyone's position and heading at a time, always in the same order, and each keeps its object number from picture to picture. KestrelBeam, the station's 3D map and the drones' cameras show the same traffic at the same second.
 
 A dataset folder holds `rgb/`, `label/` and 16-bit `depth/` PNGs (centimetres, 0 for sky), `object/` arrays, `poses.csv`, and `annotations.json` with boxes and masks in COCO's format. `poses.csv` gives the camera's right, down and forward axes in north, east, down.
 
@@ -64,9 +68,43 @@ With the scenario lines loaded, the Python `World` collides with the buildings, 
 A 640 × 480 picture takes about 50 ms on a 24-thread desktop, and up to 250 ms when the view moves to a place whose shadows are not drawn yet. Keep in mind:
 
 - The aerial photo contains boats and parked cars that have no label. Only the modeled ones do.
+- The traffic is made up. Nobody stops at lights, gives way or avoids a collision, and the simulated flight does not collide with cars or people.
 - `boat` also covers docks, piers and moored ships.
 - Windows, wall colors and tree shapes are generated. Tall buildings' roofs are plain.
 - The camera is a perfect pinhole, with no lens distortion, blur or sensor noise. The stereo camera's `blur` and contrast still apply.
+
+## Learning on the graphics card
+
+`kestrel_tools.mass_flight` flies many drones at once with [NVIDIA Warp](https://github.com/NVIDIA/warp), so that learning what would take one simulated drone years takes seconds.
+
+```sh
+pip install warp-lang torch                                      # or kestrel-autonomy[gpu]; see pytorch.org for a CUDA build
+python -m kestrel_tools.mass_flight bench
+python -m kestrel_tools.mass_flight train --out pilot.pt         # add --aircraft crazyflie_21_brushless, or your own profile
+python -m kestrel_tools.mass_flight check pilot.pt               # the same policy in the full simulator
+```
+
+It has Kestrel's rotor physics: motor lag, torques, gyroscopic coupling, rotor drag, steady wind and the ground, at 200 Hz with four substeps. Given the same motor commands for 2 s, it stays within 2 mm of the full simulator on three aircraft.
+
+| | RTX 5070 Ti, 1,048,576 drones | Processor, one core, 16,384 drones |
+| --- | --- | --- |
+| Physics steps a second | 7.8 billion | 3.4 million |
+| Learning decisions a second (4 steps, view, reward, restart) | 690 million | 0.8 million |
+
+`train` teaches a small network to fly to a place using the four motors directly, with no controller underneath. Every drone's mass, inertia, thrust, motor lag and drag differ by up to 10 %, and each has a wind of up to 3 m/s. After 52 million decisions, about 45 s on that card:
+
+| Aircraft | On new drones, after 8 s | In the full simulator, by the drone's own estimate | In truth |
+| --- | --- | --- | --- |
+| Kestrel's default quad | 0.07 m from the place, none crashed | 0.39 m, 0 of 60 legs crashed | 0.76 m |
+| Crazyflie 2.1 Brushless | 0.08 m, none crashed | 0.42 m, 0 of 60 legs crashed | 0.64 m |
+
+The full simulator adds what the policy never saw: gusts, noisy sensors, and a navigation filter's estimate in place of the truth. Distances are medians.
+
+For your own task, start from `MassFlight` (physics only) or `Goals` (with a task). Their arrays stay on the card, and `warp.to_torch` shares them without a copy.
+
+- There are no sensors, navigation, battery, gusts, buildings or other drones here. Always finish with `check` or a scenario.
+- The learner is a short proximal policy optimization. Its settings were tuned on the default quad only.
+- `Goals` flies quads. The physics flies hexes too.
 
 ## Vehicle profiles and independent evaluation
 
@@ -79,6 +117,27 @@ python -m kestrel_tools.profiles training.csv --holdout evaluation.csv --output 
 A profile overlays the scenario and explicit `--set` assignments take precedence. The example quad and hex are illustrative. The gear geometry uses metres, principal inertia uses kg m², and the loaded horizontal centre of gravity is relative to the hub. Hover power is mechanical watts. Pack watt-hours and conversion efficiency set the percentage drain at hover. Wing profiles accept `wing_area_per_mass`, `wing_cd0` and `wing_cl_max`. The run summary records the profile ID, declared status, source and schema. Profiles use `profile_schema = 1` by default. The FNV-1a fingerprint covers the parsed profile assignments, sorted by key with comments removed. A separate fingerprint covers the resulting scenario assignments including overrides. Record the seed and simulator revision too.
 
 Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit uses each time interval to estimate motor lag and drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
+
+### Measured aircraft, and your own
+
+| Profile | Where the numbers come from |
+| --- | --- |
+| `models/crazyflie_2x.cfg`, `models/crazyflie_21_brushless.cfg` | [Crazyflow](https://github.com/learnsyslab/crazyflow)'s parameters identified from the real aircraft: mass, thrust, motor response, drag and torque. Its Crazyflie 2.x inertia is provisional. Hover power is from the maker's flight times of 7 and 10 minutes |
+| `models/px4_log_quad.cfg` | Fitted here to a quadcopter's public PX4 flight log |
+| `models/euroc_drag.cfg` | Drag only, fitted to recorded flights (below) |
+
+Fly the Crazyflies small and slow, for example `survey = 5 -5 25 5`, `altitude = 12`, `cruise_speed = 2` and little wind.
+
+To match your own aircraft, give `fitlog` a PX4 log (`.ulg`) of an ordinary flight:
+
+```sh
+python -m kestrel_tools.fitlog my_flight.ulg --output my_drone.cfg --mass 1.4 --arm 0.23
+./build/kestrel_sim scenarios/nominal.cfg --profile my_drone.cfg
+```
+
+It fits full thrust over weight, motor lag, sideways drag with the wind beside it, hover power and pack energy. The first 60% of the time in the air is fitted, and the rest scores the result against the generic numbers. A value that predicts no better than the generic one is left out, and the profile says why.
+
+On the public log's unseen part, the fitted drag of 0.162 /s predicts sideways force to 0.43 m/s², against 0.48 with the generic 0.35. That log records thrust commands 20 times a second, too seldom to show motor lag, so the lag was left out. Full thrust is estimated from the hover command as if thrust grew in proportion to it, which understates most propellers. Mass, inertia and arm length do not show in a log.
 
 ### A fit on two recorded flights
 

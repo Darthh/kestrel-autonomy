@@ -92,6 +92,11 @@ class Mission {
   void tick(const MissionInputs& in);  // 10 Hz
   // The surveyed ground and buildings, for routes in 3-D.
   void setMap(std::shared_ptr<const Terrain> map) { map_ = std::move(map); }
+  // Terrain following. From here on every height the mission flies, plans and compares is above
+  // FollowSurface instead of the launch datum: inside, that surface is the ground, and flat. Heights
+  // that go in and out (estimate, steering, route) are converted at the edge. Call after setMap.
+  void followTerrain(const Terrain& ground);
+  Vec3 inNed(const Vec3& p) const { return follow_ ? Vec3(p.x(), p.y(), p.z() - follow_->height(p.head<2>())) : p; }
   // Uses the latest height above ground for landing. t (now) carries a landing target the
   // precision-landing camera tracks forward along its velocity from the last tick.
   Vec3 accelCommand(const NavState& nav, double t = -1.0) const;
@@ -112,7 +117,8 @@ class Mission {
   // `transit[i]` marks the leg into waypoint i as a transit leg; by default every second one
   // (0, 2, 4, ...) is, as in a list of row entries and exits.
   void setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit = {});
-  // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept.
+  // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept. Throws
+  // std::invalid_argument, and changes nothing, for what cannot change in the air.
   void updateScenario(const Scenario& scenario);
   void closeSurvey() { survey_closed_ = true; }
 
@@ -244,6 +250,10 @@ class Mission {
   bool land_requested_ = false;  // by a ground station, or mission_end = land after the last waypoint
   bool holding_ = false;         // mission_end = hold, at the last waypoint
   DeepPtr<api::Skill> skill_;
+  Vec3 fromNed(const Vec3& p) const { return follow_ ? Vec3(p.x(), p.y(), p.z() + follow_->height(p.head<2>())) : p; }
+  void toFollowed(NavState& nav) const;
+  double slopeSpeed(const Vec2& p, const Vec2& along) const;  // m/s that a rotorcraft can climb or descend this ground at
+  std::shared_ptr<const FollowSurface> follow_;  // or none: heights are above the launch datum
   std::shared_ptr<const Terrain> map_;
   std::string skill_status_;
   bool ship_ = false;
