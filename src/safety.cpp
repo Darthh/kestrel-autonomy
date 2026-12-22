@@ -21,7 +21,8 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
   const auto zone_excess = [&](const Vec3& q, double at) {
     double worst = -std::numeric_limits<double>::infinity();
     for (const Zone& z : limits_.zones) {
-      if (z.activeAt(at)) worst = std::max(worst, z.radius + three_sigma + limits_.zone_margin - (q.head<2>() - z.center).norm());
+      if (z.activeAt(at)) worst = std::max(worst, z.keep_in || !z.ring.empty() ? z.depth(q.head<2>(), three_sigma + limits_.zone_margin)
+                                                                              : z.radius + three_sigma + limits_.zone_margin - (q.head<2>() - z.center).norm());
     }
     return worst;
   };

@@ -115,6 +115,20 @@ class Mission {
   // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept.
   void updateScenario(const Scenario& scenario);
   void closeSurvey() { survey_closed_ = true; }
+
+  // Live control in place of the mission leg, for rotorcraft in the air. The battery, link, fence
+  // and fault rules, the planner and the safety monitor stay in force.
+  struct Steer {
+    bool to_position = false;
+    Vec3 position = Vec3::Zero();  // NED, routed like any leg
+    Vec3 velocity = Vec3::Zero();  // m/s NED: flown as it is, or on the way through a position
+    bool stays = false;            // stands until replaced; otherwise it must be repeated every second
+  };
+  void steer(const Steer& s);  // capped at the cruise speed and the climb rate
+  void release();              // back to the plan
+  bool steerable() const;      // on the mission leg in the air, with no return or landing under way
+  bool allows(const Vec3& position) const;  // inside the fence and clear of the no-fly zones
+  bool steered() const { return steered_ && steerable(); }
   std::size_t nextWaypoint() const { return next_wp_; }
   bool wingMode() const { return wing_; }
   int waveOffs() const { return wave_offs_; }
@@ -158,6 +172,7 @@ class Mission {
   bt::Status land(const Vec3& target, bool entering, bool precise = false);
   bt::Status recover(bool entering);  // land on the ship's deck
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
+  bt::Status flySteered();
   // trajectory = minsnap: one minimum-snap trajectory through the rest of the survey,
   // tracked with feed-forward, when there are no zones or jammers to route around.
   bool usesTrajectory() const;
@@ -239,6 +254,10 @@ class Mission {
   bool deck_waiting_ = false;
   int wave_offs_ = 0;
   bool release_ = false;
+  Steer steer_;
+  bool steered_ = false, steer_new_ = false;
+  double steer_t_ = 0.0;            // when the last one arrived
+  Vec3 steer_at_ = Vec3::Zero();    // where a velocity has carried the reference
   MinSnapTrajectory traj_;
   std::size_t traj_first_ = 0;  // the waypoint the trajectory's second point is
   double traj_t_ = 0.0;         // s along it

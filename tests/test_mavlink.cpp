@@ -4,6 +4,7 @@
 #include <string>
 
 #include "kestrel/mavlink.hpp"
+#include "kestrel/scenario.hpp"
 #include "kestrel/sha256.hpp"
 
 using namespace kestrel::mavlink;
@@ -334,4 +335,56 @@ TEST(Mavlink, CommandsGoToTheCallerAndOtherSystemsAreIgnored) {
   MissionCount count;
   count.count = 2, count.target_system = 7;
   EXPECT_TRUE(g.send(count).empty());
+}
+
+TEST(Mavlink, AGeofenceUploadsBesideThePlanAndBecomesFenceAreas) {
+  MissionServer vehicle{42, 1};
+  std::uint8_t seq = 0;
+  const auto corner = [](std::uint16_t command, double north, double east, float corners) {
+    MissionItemInt it;
+    it.command = command, it.mission_type = 1, it.target_system = 42, it.param1 = corners;
+    it.x = static_cast<std::int32_t>(std::lround(north / 6378137.0 * 180.0 / kestrel::kPi * 1e7));
+    it.y = static_cast<std::int32_t>(std::lround(east / 6378137.0 * 180.0 / kestrel::kPi * 1e7));
+    return it;
+  };
+  const std::vector<MissionItemInt> fence = {corner(kFenceCornerIn, 0, 0, 3), corner(kFenceCornerIn, 500, 0, 3), corner(kFenceCornerIn, 0, 500, 3),
+                                             corner(kFenceCircleOut, 100, 100, 25.5f)};
+  const auto say = [&](auto msg) {
+    Parser p;
+    const auto b = encode(msg, 0, 255, 190);
+    p.feed(b.data(), b.size());
+    return vehicle.handle(*p.next(), seq);
+  };
+  MissionCount count;
+  count.count = 4, count.target_system = 42, count.mission_type = 1;
+  say(count);
+  MissionServer::Reply last;
+  for (std::size_t i = 0; i < fence.size(); ++i) {
+    MissionItemInt it = fence[i];
+    it.seq = static_cast<std::uint16_t>(i);
+    last = say(it);
+  }
+  EXPECT_TRUE(last.fenced);
+  EXPECT_FALSE(last.uploaded);
+  EXPECT_EQ(vehicle.fence().size(), 4u);
+  EXPECT_TRUE(vehicle.mission().empty());
+  EXPECT_EQ(toFenceAreas(vehicle.fence(), 0.0, 0.0), "in 0.00 0.00 500.00 0.00 0.00 500.00, out_circle 100.00 100.00 25.50");
+  const kestrel::Scenario s = kestrel::Scenario::fromConfig(kestrel::Config::parse("fence_areas = " + toFenceAreas(vehicle.fence(), 0.0, 0.0)));
+  ASSERT_EQ(s.no_fly_zones.size(), 2u);
+  EXPECT_TRUE(s.no_fly_zones[0].keep_in);
+
+  auto result = [](std::vector<MissionItemInt> items) {
+    try {
+      toFenceAreas(items, 0.0, 0.0);
+    } catch (const PlanError& e) {
+      return int(e.result);
+    }
+    return 0;
+  };
+  EXPECT_EQ(result({fence[0], fence[1]}), kMissionInvalid);               // a corner short
+  EXPECT_EQ(result({fence[0], fence[1], fence[3]}), kMissionInvalid);     // interrupted
+  EXPECT_EQ(result({corner(kFenceCircleIn, 0, 0, 0)}), kMissionInvalid);  // no radius
+  EXPECT_EQ(result({corner(5000, 0, 0, 0)}), kMissionUnsupported);
+  for (const char* bad : {"in 0 0 1 1", "around 0 0 5", "in_circle 0 0", "out 0 0 1 0 1 1 2", "in_circle 0 0 -5"})
+    EXPECT_THROW(kestrel::Scenario::fromConfig(kestrel::Config::parse(std::string("fence_areas = ") + bad)), std::runtime_error) << bad;
 }

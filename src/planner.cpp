@@ -6,6 +6,8 @@
 #include <queue>
 #include <tuple>
 
+#include "kestrel/polygon.hpp"
+
 namespace kestrel {
 
 namespace {
@@ -14,12 +16,27 @@ namespace {
 double penetration(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
   double deepest = -std::numeric_limits<double>::infinity();
   for (const auto& z : zones) {
-    if (z.activeAt(t)) deepest = std::max(deepest, z.radius + margin - (p - z.center).norm());
+    if (z.activeAt(t)) deepest = std::max(deepest, z.depth(p, margin));
   }
   return deepest;
 }
 
 }  // namespace
+
+double Zone::depth(const Vec2& p, double margin) const {
+  if (ring.empty() && !keep_in) return radius + margin - (p - center).norm();
+  const double inside = ring.empty() ? radius - (p - center).norm() : (polygon::contains(ring, p) ? 1.0 : -1.0) * polygon::edgeDistance(ring, p);
+  return (keep_in ? -inside : inside) + margin;
+}
+
+Zone areaZone(std::vector<Vec2> ring, bool keep_in) {
+  Zone z;
+  for (const Vec2& p : ring) z.center += p / static_cast<double>(ring.size());
+  for (const Vec2& p : ring) z.radius = std::max<double>(z.radius, (p - z.center).norm());
+  z.ring = std::move(ring);
+  z.keep_in = keep_in;
+  return z;
+}
 
 bool coveredByAny(const Vec2& p, const std::vector<Zone>& zones, double t) {
   return std::any_of(zones.begin(), zones.end(), [&](const Zone& z) { return z.covers(p, t); });
@@ -36,7 +53,7 @@ double costlyLength(const Vec2& a, const Vec2& b, const std::vector<Zone>& costl
 
 bool insideAnyZone(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
   for (const auto& z : zones) {
-    if (z.activeAt(t) && (p - z.center).norm() < z.radius + margin) return true;
+    if (z.activeAt(t) && z.depth(p, margin) > 0.0) return true;
   }
   return false;
 }
@@ -46,6 +63,11 @@ bool segmentClear(const Vec2& a, const Vec2& b, const std::vector<Zone>& zones, 
   const double len2 = ab.squaredNorm();
   for (const auto& z : zones) {
     if (!z.activeAt(t)) continue;
+    if (z.keep_in || !z.ring.empty()) {
+      // Both ends clear, and no edge in between: a circle bulges outward, so its ends decide.
+      if (z.depth(a, margin) > 0.0 || z.depth(b, margin) > 0.0 || (!z.ring.empty() && polygon::edgeDistance(z.ring, a, b) < margin)) return false;
+      continue;
+    }
     const double s = len2 > 0.0 ? std::clamp((z.center - a).dot(ab) / len2, 0.0, 1.0) : 0.0;
     if ((a + s * ab - z.center).norm() < z.radius + margin) return false;
   }

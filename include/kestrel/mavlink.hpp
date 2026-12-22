@@ -280,10 +280,122 @@ struct CommandAck {
   template <class F> void fields(F& f) { f(command, result, progress, result_param2, target_system, target_component); }
 };
 
-// MAV_CMD values Kestrel's own autopilot understands, in a mission or as a COMMAND_LONG.
-enum Cmd : std::uint16_t {
-  kNavWaypoint = 16, kNavReturnToLaunch = 20, kNavLand = 21, kNavTakeoff = 22, kMissionStart = 300, kArmDisarm = 400
+// As COMMAND_LONG, with a position in degE7 or local 1e-4 m.
+struct CommandInt {
+  static constexpr std::uint32_t kId = 75;
+  float param1 = 0, param2 = 0, param3 = 0, param4 = 0;
+  std::int32_t x = 0, y = 0;
+  float z = 0;
+  std::uint16_t command = 0;
+  std::uint8_t target_system = 0, target_component = 0, frame = 0, current = 0, autocontinue = 0;
+  template <class F> void fields(F& f) {
+    f(param1, param2, param3, param4, x, y, z, command, target_system, target_component, frame, current, autocontinue);
+  }
 };
+
+// Live control (https://mavlink.io/en/services/offboard_control.html). type_mask bits say what to
+// ignore: 1, 2, 4 the position, 8, 16, 32 the velocity, then acceleration, yaw and yaw rate.
+struct SetPositionTargetLocalNed {
+  static constexpr std::uint32_t kId = 84;
+  std::uint32_t time_boot_ms = 0;
+  float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0, afx = 0, afy = 0, afz = 0, yaw = 0, yaw_rate = 0;
+  std::uint16_t type_mask = 0;
+  std::uint8_t target_system = 0, target_component = 0, coordinate_frame = 1;  // 1 local NED, 8 body (velocity only)
+  template <class F> void fields(F& f) {
+    f(time_boot_ms, x, y, z, vx, vy, vz, afx, afy, afz, yaw, yaw_rate, type_mask, target_system, target_component, coordinate_frame);
+  }
+};
+
+struct SetPositionTargetGlobalInt {
+  static constexpr std::uint32_t kId = 86;
+  std::uint32_t time_boot_ms = 0;
+  std::int32_t lat_int = 0, lon_int = 0;
+  float alt = 0, vx = 0, vy = 0, vz = 0, afx = 0, afy = 0, afz = 0, yaw = 0, yaw_rate = 0;
+  std::uint16_t type_mask = 0;
+  std::uint8_t target_system = 0, target_component = 0, coordinate_frame = 6;  // 5 sea level, 6 above home
+  template <class F> void fields(F& f) {
+    f(time_boot_ms, lat_int, lon_int, alt, vx, vy, vz, afx, afy, afz, yaw, yaw_rate, type_mask, target_system, target_component, coordinate_frame);
+  }
+};
+
+// The parameter protocol (https://mavlink.io/en/services/parameter.html), all as 32-bit floats.
+using ParamId = std::array<char, 16>;
+struct ParamRequestRead {
+  static constexpr std::uint32_t kId = 20;
+  std::int16_t param_index = -1;
+  std::uint8_t target_system = 0, target_component = 0;
+  ParamId param_id{};
+  template <class F> void fields(F& f) { f(param_index, target_system, target_component, param_id); }
+};
+struct ParamRequestList {
+  static constexpr std::uint32_t kId = 21;
+  std::uint8_t target_system = 0, target_component = 0;
+  template <class F> void fields(F& f) { f(target_system, target_component); }
+};
+struct ParamValue {
+  static constexpr std::uint32_t kId = 22;
+  float param_value = 0;
+  std::uint16_t param_count = 0, param_index = 0;
+  ParamId param_id{};
+  std::uint8_t param_type = 9;  // MAV_PARAM_TYPE_REAL32
+  template <class F> void fields(F& f) { f(param_value, param_count, param_index, param_id, param_type); }
+};
+struct ParamSet {
+  static constexpr std::uint32_t kId = 23;
+  float param_value = 0;
+  std::uint8_t target_system = 0, target_component = 0;
+  ParamId param_id{};
+  std::uint8_t param_type = 9;
+  template <class F> void fields(F& f) { f(param_value, target_system, target_component, param_id, param_type); }
+};
+
+struct LocalPositionNed {
+  static constexpr std::uint32_t kId = 32;
+  std::uint32_t time_boot_ms = 0;
+  float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0;
+  template <class F> void fields(F& f) { f(time_boot_ms, x, y, z, vx, vy, vz); }
+};
+struct GpsRawInt {
+  static constexpr std::uint32_t kId = 24;
+  std::uint64_t time_usec = 0;
+  std::int32_t lat = 0, lon = 0, alt = 0;
+  std::uint16_t eph = 65535, epv = 65535, vel = 65535, cog = 65535;
+  std::uint8_t fix_type = 0, satellites_visible = 255;
+  template <class F> void fields(F& f) { f(time_usec, lat, lon, alt, eph, epv, vel, cog, fix_type, satellites_visible); }
+};
+struct HomePosition {
+  static constexpr std::uint32_t kId = 242;
+  std::int32_t latitude = 0, longitude = 0, altitude = 0;
+  float x = 0, y = 0, z = 0;
+  std::array<float, 4> q{1, 0, 0, 0};
+  float approach_x = 0, approach_y = 0, approach_z = 0;
+  template <class F> void fields(F& f) { f(latitude, longitude, altitude, x, y, z, q, approach_x, approach_y, approach_z); }
+};
+struct ExtendedSysState {
+  static constexpr std::uint32_t kId = 245;
+  std::uint8_t vtol_state = 0, landed_state = 0;  // 1 on the ground, 2 in the air, 3 taking off, 4 landing
+  template <class F> void fields(F& f) { f(vtol_state, landed_state); }
+};
+struct AutopilotVersion {
+  static constexpr std::uint32_t kId = 148;
+  std::uint64_t capabilities = 0, uid = 0;
+  std::uint32_t flight_sw_version = 0, middleware_sw_version = 0, os_sw_version = 0, board_version = 0;
+  std::uint16_t vendor_id = 0, product_id = 0;
+  template <class F> void fields(F& f) {
+    f(capabilities, uid, flight_sw_version, middleware_sw_version, os_sw_version, board_version, vendor_id, product_id);
+  }
+};
+
+// MAV_CMD values Kestrel's own autopilot understands, in a mission or fence or as a command.
+enum Cmd : std::uint16_t {
+  kNavWaypoint = 16, kNavReturnToLaunch = 20, kNavLand = 21, kNavTakeoff = 22, kDoSetMode = 176, kDoChangeSpeed = 178, kDoReposition = 192,
+  kMissionStart = 300, kArmDisarm = 400, kRequestMessage = 512, kFenceCornerIn = 5001, kFenceCornerOut = 5002, kFenceCircleIn = 5003,
+  kFenceCircleOut = 5004
+};
+// DO_SET_MODE's param2 and param3, numbered as PX4 numbers its modes; HEARTBEAT's custom_mode holds
+// the main mode in its third byte and the sub-mode in its fourth.
+enum Mode : std::uint8_t { kModeAuto = 4, kModeOffboard = 6 };
+enum AutoMode : std::uint8_t { kAutoReady = 1, kAutoTakeoff = 2, kAutoHold = 3, kAutoMission = 4, kAutoReturn = 5, kAutoLand = 6 };
 enum MissionResult : std::uint8_t { kMissionAccepted = 0, kMissionUnsupportedFrame = 2, kMissionUnsupported = 3, kMissionInvalid = 5 };
 enum Result : std::uint8_t { kAccepted = 0, kTemporarilyRejected = 1, kDenied = 2, kUnsupported = 3, kFailed = 4 };
 
@@ -320,10 +432,15 @@ struct PlanError : std::invalid_argument {
 };
 FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, double lon0);
 
+// An uploaded geofence as the scenario key `fence_areas`: circles and polygons to stay inside or
+// out of, at every height. Throws PlanError like toFlightPlan.
+std::string toFenceAreas(const std::vector<MissionItemInt>& items, double lat0, double lon0);
+
 // The vehicle's side of the mission protocol for one ground station link: upload (MISSION_COUNT,
 // then MISSION_REQUEST_INT for each MISSION_ITEM_INT, then MISSION_ACK), download and clear, for
-// the flight plan; the geofence and rally lists are always empty. An upload is checked with
-// toFlightPlan before it is accepted. COMMAND_LONG is decoded and handed to the caller, which acks it.
+// the flight plan and the geofence; the rally list is always empty. An upload is checked with
+// toFlightPlan or toFenceAreas before it is accepted. COMMAND_LONG and COMMAND_INT are decoded and
+// handed to the caller, which acks them.
 // shortcut: no retry timer on this side; a lost request stalls an upload until the ground station
 // times out and starts again, which QGroundControl and pymavlink do.
 class MissionServer {
@@ -333,16 +450,22 @@ class MissionServer {
   struct Reply {
     std::vector<std::vector<std::uint8_t>> frames;  // encoded, to send back to the ground station
     std::optional<CommandLong> command;             // for the caller to act on and acknowledge
+    std::uint8_t frame = 255;                       // of a COMMAND_INT (255: not one), with its position in degrees and metres
+    std::array<double, 3> place{};
     bool uploaded = false;                          // a new mission was just accepted
+    bool fenced = false;                            // a new geofence was
   };
   // Handles one frame from the ground station; `seq` is the link's sequence counter.
   Reply handle(const Frame& frame, std::uint8_t& seq);
-  const std::vector<MissionItemInt>& mission() const { return mission_; }
+  const std::vector<MissionItemInt>& mission() const { return lists_[0]; }
+  const std::vector<MissionItemInt>& fence() const { return lists_[1]; }
 
  private:
   std::uint8_t sysid_, compid_;
   Signing* signing_;
-  std::vector<MissionItemInt> mission_, incoming_;
+  std::array<std::vector<MissionItemInt>, 2> lists_;  // by mission_type: the plan, the geofence
+  std::vector<MissionItemInt> incoming_;
+  std::uint8_t incoming_type_ = 0;
   std::size_t expected_ = 0;  // items announced by the upload in progress (0: none in progress)
 };
 

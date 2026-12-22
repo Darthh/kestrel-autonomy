@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 
 #include "kestrel/sha256.hpp"
 
@@ -32,6 +33,18 @@ int crcExtra(std::uint32_t msgid) {
     case GlobalPositionInt::kId: return 104;
     case LandingTarget::kId: return 200;
     case CommandLong::kId: return 152;
+    case CommandInt::kId: return 158;
+    case SetPositionTargetLocalNed::kId: return 143;
+    case SetPositionTargetGlobalInt::kId: return 5;
+    case ParamRequestRead::kId: return 214;
+    case ParamRequestList::kId: return 159;
+    case ParamValue::kId: return 220;
+    case ParamSet::kId: return 168;
+    case LocalPositionNed::kId: return 185;
+    case GpsRawInt::kId: return 24;
+    case HomePosition::kId: return 104;
+    case ExtendedSysState::kId: return 130;
+    case AutopilotVersion::kId: return 178;
     case HilActuatorControls::kId: return 47;
     case HilSensor::kId: return 108;
     case HilGps::kId: return 124;
@@ -177,6 +190,42 @@ FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, d
   return plan;
 }
 
+std::string toFenceAreas(const std::vector<MissionItemInt>& items, double lat0, double lon0) {
+  constexpr double kEarthRadius = 6378137.0;
+  const double rad = kPi / 180.0;
+  std::string areas;
+  const auto number = [](double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, " %.2f", v);
+    return std::string(buf);
+  };
+  const auto local = [&](const MissionItemInt& it) {
+    return number((it.x * 1e-7 - lat0) * rad * kEarthRadius) + number((it.y * 1e-7 - lon0) * rad * kEarthRadius * std::cos(lat0 * rad));
+  };
+  for (std::size_t i = 0; i < items.size();) {
+    const MissionItemInt& it = items[i];
+    const std::string at = "fence item " + std::to_string(i) + ": ";
+    if (it.frame != 0 && it.frame != 3 && it.frame != 5 && it.frame != 6) throw PlanError(kMissionUnsupportedFrame, at + "positions need a global frame");
+    areas += areas.empty() ? "" : ", ";
+    if (it.command == kFenceCircleIn || it.command == kFenceCircleOut) {
+      if (!(it.param1 > 0.0f && it.param1 <= 1e5f)) throw PlanError(kMissionInvalid, at + "a circle needs a radius");
+      areas += (it.command == kFenceCircleIn ? "in_circle" : "out_circle") + local(it) + number(it.param1);
+      ++i;
+    } else if (it.command == kFenceCornerIn || it.command == kFenceCornerOut) {
+      const auto corners = static_cast<std::size_t>(it.param1 >= 3.0f && it.param1 <= 128.0f ? it.param1 : 0.0f);
+      if (corners == 0 || i + corners > items.size()) throw PlanError(kMissionInvalid, at + "a polygon has 3 to 128 corners");
+      areas += it.command == kFenceCornerIn ? "in" : "out";
+      for (std::size_t k = 0; k < corners; ++k, ++i) {
+        if (items[i].command != it.command || items[i].param1 != it.param1) throw PlanError(kMissionInvalid, at + "its corners are interrupted");
+        areas += local(items[i]);
+      }
+    } else {
+      throw PlanError(kMissionUnsupported, at + "command " + std::to_string(it.command) + " is not supported");
+    }
+  }
+  return areas;
+}
+
 MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq) {
   Reply r;
   auto send = [&](auto msg) {
@@ -193,58 +242,70 @@ MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq
   auto request = [&](std::size_t n) {
     MissionRequestInt q;
     q.seq = static_cast<std::uint16_t>(n);
+    q.mission_type = incoming_type_;
     send(q);
+  };
+  auto changed = [&](std::uint8_t type) -> std::vector<MissionItemInt>& {
+    (type == 0 ? r.uploaded : r.fenced) = true;
+    return lists_[type];
   };
   auto ours = [&](std::uint8_t target) { return target == sysid_ || target == 0; };
 
   if (auto count = decode<MissionCount>(frame); count && ours(count->target_system)) {
     expected_ = 0;
     incoming_.clear();
-    if (count->mission_type != 0) {
-      ack(count->count == 0 ? kMissionAccepted : kMissionUnsupported, count->mission_type);  // no geofence or rally points
+    if (count->mission_type > 1) {
+      ack(count->count == 0 ? kMissionAccepted : kMissionUnsupported, count->mission_type);  // no rally points
     } else if (count->count == 0) {
-      mission_.clear();
-      r.uploaded = true;
-      ack(kMissionAccepted, 0);
+      changed(count->mission_type).clear();
+      ack(kMissionAccepted, count->mission_type);
     } else {
       expected_ = count->count;
+      incoming_type_ = count->mission_type;
       request(0);
     }
   } else if (auto item = decode<MissionItemInt>(frame); item && ours(item->target_system) && expected_ > 0) {
-    if (item->mission_type == 0 && item->seq == incoming_.size()) incoming_.push_back(*item);
+    if (item->mission_type == incoming_type_ && item->seq == incoming_.size()) incoming_.push_back(*item);
     if (incoming_.size() < expected_) {
       request(incoming_.size());  // the next one, or again the one needed after a repeat or a skip
     } else {
       expected_ = 0;
       try {
-        toFlightPlan(incoming_, 0.0, 0.0);  // only to check it
-        mission_ = std::move(incoming_);
-        r.uploaded = true;
-        ack(kMissionAccepted, 0);
+        if (incoming_type_ == 0) toFlightPlan(incoming_, 0.0, 0.0);  // only to check it
+        else toFenceAreas(incoming_, 0.0, 0.0);
+        changed(incoming_type_) = std::move(incoming_);
+        ack(kMissionAccepted, incoming_type_);
       } catch (const PlanError& e) {
-        ack(e.result, 0);
+        ack(e.result, incoming_type_);
       }
       incoming_.clear();
     }
   } else if (auto list = decode<MissionRequestList>(frame); list && ours(list->target_system)) {
     MissionCount c;
-    c.count = list->mission_type == 0 ? static_cast<std::uint16_t>(mission_.size()) : 0;
+    c.count = list->mission_type < 2 ? static_cast<std::uint16_t>(lists_[list->mission_type].size()) : 0;
     c.mission_type = list->mission_type;
     send(c);
   } else if (auto want = decode<MissionRequestInt>(frame); want && ours(want->target_system)) {
-    if (want->mission_type == 0 && want->seq < mission_.size()) {
-      send(mission_[want->seq]);
+    if (want->mission_type < 2 && want->seq < lists_[want->mission_type].size()) {
+      send(lists_[want->mission_type][want->seq]);
     } else {
       ack(13, want->mission_type);  // MAV_MISSION_INVALID_SEQUENCE
     }
   } else if (auto clear = decode<MissionClearAll>(frame); clear && ours(clear->target_system)) {
-    if (clear->mission_type == 0) {
-      mission_.clear();
-      r.uploaded = true;
-    }
+    if (clear->mission_type == 0 || clear->mission_type == 255) changed(0).clear();  // 255: every list
+    if (clear->mission_type == 1 || clear->mission_type == 255) changed(1).clear();
     ack(kMissionAccepted, clear->mission_type);
   } else if (auto command = decode<CommandLong>(frame); command && ours(command->target_system)) {
     r.command = *command;
+  } else if (auto place = decode<CommandInt>(frame); place && ours(place->target_system)) {
+    CommandLong c;
+    c.target_system = place->target_system, c.target_component = place->target_component;
+    c.param5 = static_cast<float>(place->x), c.param6 = static_cast<float>(place->y), c.param7 = place->z;
+    c.param1 = place->param1, c.param2 = place->param2, c.param3 = place->param3, c.param4 = place->param4;
+    c.command = place->command;
+    r.command = c;
+    r.frame = place->frame;
+    r.place = {place->x * 1e-7, place->y * 1e-7, place->z};
   }
   return r;
 }

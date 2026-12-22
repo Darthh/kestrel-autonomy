@@ -8,15 +8,23 @@
 namespace kestrel {
 
 // Circle (north, east, radius) active from `active_from` until `active_until` seconds: a
-// no-fly zone, or the footprint of a jammer or spoofer.
+// no-fly zone, or the footprint of a jammer or spoofer. A no-fly zone can have corners instead,
+// and can close everything outside itself, as a geofence does.
 struct Zone {
   Vec2 center = Vec2::Zero();
   double radius = 0.0;
   double active_from = 0.0;
   double active_until = std::numeric_limits<double>::infinity();
+  std::vector<Vec2> ring;  // corners in order; center and radius then only bound them
+  bool keep_in = false;    // closed outside the circle or ring rather than inside
   bool activeAt(double t) const { return t >= active_from && t < active_until; }
-  bool covers(const Vec2& p, double t) const { return activeAt(t) && (p - center).norm() < radius; }
+  // Metres a point is inside the closed side widened by `margin`; negative: metres outside it.
+  double depth(const Vec2& p, double margin = 0.0) const;
+  bool covers(const Vec2& p, double t) const { return activeAt(t) && depth(p) > 0.0; }
 };
+
+// A zone with these corners.
+Zone areaZone(std::vector<Vec2> ring, bool keep_in);
 
 // True if `p` is inside any of the zones at time t (no margin).
 bool coveredByAny(const Vec2& p, const std::vector<Zone>& zones, double t);
