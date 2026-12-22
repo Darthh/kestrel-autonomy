@@ -19,7 +19,7 @@ from fleet_geometry import lerp, sample, smooth_rows
 PALETTE = {
     **k.PALETTE,
     "ReaperGrey": "959ea4", "ReaperPale": "a9b1b6", "ReaperSeam": "66717a", "ReaperDark": "454f57", "ReaperBelly": "8a949a",
-    "XSkin": "24282c", "XBelly": "212529", "XEdge": "1b1e21", "XPatch": "121416", "XSeam": "101214", "XGroove": "08090a", "XLine": "565e64", "XText": "d3d8db", "XCone": "5d5f61", "XConeSeam": "343638",
+    "XSkin": "353a3f", "XPale": "4c5356", "XEdge": "4d5456", "XFlap": "3e4448", "XCover": "272b2f", "XBelly": "2b2f33", "XPatch": "1c1f22", "XSeam": "1d2023", "XGroove": "0f1113", "XText": "c6ccce", "XBlue": "74cdea", "XCone": "5d5f61",
     "BatWhite": "c6cacc", "BatShade": "adb3b7", "BatSeam": "7d868c",
 }
 
@@ -288,19 +288,16 @@ def reaper(g):
         g.line("Bay pipe", [(0.37, 0.007 * i, -0.004), (0.47, 0.009 * i, -0.002), (0.59, 0.007 * i, -0.004)], 0.0015, ("Alloy", "Wire", "Hose")[i + 1], 6)
 
 
-# The X-BAT's half planform: (distance from the middle, trailing edge, leading edge).
-X_NOSE, X_TIP = 1.215, (1.835, -0.800)
-X_ENGINE = (0.172, -0.012)  # the radius of its round back, and the height of its middle
-X_REAR = [(0.0, -0.980), (0.178, -0.980), (0.192, -0.660), (0.262, -1.165), (0.690, -0.640), (1.785, -0.945), (1.835, -0.830)]
+# The X-BAT's half planform, measured from a photograph taken square to its back: (distance from the middle, edge).
+X_FRONT = [(0.0, 1.215), (0.262, 1.026), (0.620, 0.170), (1.835, -0.680)]
+X_REAR = [(0.0, -1.222), (0.080, -1.222), (0.124, -1.150), (0.186, -1.020), (0.932, -0.671), (1.735, -1.062), (1.835, -0.700)]
+
+X_TAIL = [(-1.222, 0.0815, 0.074), (-1.150, 0.1255, 0.098), (-1.020, 0.1880, 0.128), (-0.620, 0.2600, 0.150)]  # its half width and height
 
 
 def x_edges(y):
-    y = min(abs(y), X_TIP[0])
-    front = X_NOSE if y < 0.022 else lerp(X_NOSE, X_TIP[1], (y - 0.022) / (X_TIP[0] - 0.022))
-    for a, b in itertools.pairwise(X_REAR):
-        if y <= b[0] + 1e-9:
-            return lerp(a[1], b[1], (y - a[0]) / (b[0] - a[0])), front
-    return X_REAR[-1][1], front
+    y = min(abs(y), X_FRONT[-1][0])
+    return tuple(sample(edge, y)[0] for edge in (X_REAR, X_FRONT))
 
 
 def ease(t):
@@ -309,21 +306,21 @@ def ease(t):
 
 
 def x_skin(x, y, side=1):
-    """Height of the upper (1) or lower (-1) skin: a thin sharp-edged wing, a long hump behind the nose, and the round
-    back of the engine between the two booms."""
+    """Height of the upper (1) or lower (-1) skin: thin wings that swell into a broad back, with a faint keel on the nose."""
     d = abs(y)
     rear, front = x_edges(d)
-    chord = max(1e-6, front - rear)
-    u = max(0.0, min(1.0, (front - x) / chord))
-    thin = lerp(0.060, 0.013, ease(d / 1.5)) * min(1, chord / 0.35)
-    wing = thin * (4 * u * (1 - u)) ** 0.62
+    t = max(0.0, min(1.0, (x - rear) / (front - rear)))
+    root = math.exp(-((d / 0.53) ** 3))
+    section = (0.042 * (1 - 0.65 * d / X_FRONT[-1][0]) + 0.054 * root) * math.sqrt(4 * t * (1 - t))
     if side < 0:
-        return -0.004 - 0.45 * wing
-    body = 0.042 * math.exp(-((d / 0.50) ** 4)) * ease((front - x) / 0.45) * ease((x - rear) / 0.16)
-    hump = 0.098 * ease((1.12 - x) / 0.42) * (1 - ease((0.62 - x) / 0.62)) * math.exp(-((d / 0.088) ** 2)) * ease((front - x) / 0.12)
-    low = 0.004 + wing + body + hump
-    back = X_ENGINE[1] + math.sqrt(max(0, X_ENGINE[0] ** 2 - d * d)) if d < X_ENGINE[0] else 0
-    return low + max(0, back - low) * ease((0.60 - x) / 0.95)
+        return -0.004 - 0.35 * section
+    wide = 0.185 + 0.14 * ease((x + 1.04) / 0.97) - 0.175 * ease((x - 0.18) / 1.03)
+    crown = 0.121 + 0.031 * ease((x + 0.8) / 0.9) - 0.138 * ease((x - 0.41) / 0.81)
+    keel = 0.022 * max(0, 1 - d / 0.26) * ease((x - 0.80) / 0.20)
+    back = crown * math.exp(-((d / wide) ** 2.25)) * ease((x - rear) / 0.16)
+    low = 0.004 + section + (back + keel) * math.sqrt(ease((front - x) / 0.14))
+    half, high = sample(X_TAIL, x)  # the back runs on into the tail, which is round on top
+    return low + max(0, high * math.sqrt(max(0, 1 - (d / half) ** 2)) - low) * ease((-0.62 - x) / 0.34)
 
 
 def xbat(g):
@@ -332,8 +329,8 @@ def xbat(g):
 
     # The skin, as one closed shell.
     half = [0.022 * i / 2 for i in range(2)] + [0.022 + 0.0245 * i for i in range(0, 32)] + [0.80 + 0.052 * i for i in range(20)] + [1.785, 1.81, 1.835]
-    corners = [0.150, 0.165, 0.1715, 0.178, 0.192, 0.262, 0.690]
-    half = sorted([round(v, 5) for v in half if min(abs(v - c) for c in corners) > 0.006] + corners)
+    corners = [0.040, 0.060, 0.072, 0.080, 0.090, 0.107, 0.124, 0.140, 0.155, 0.170, 0.186, 0.262, 0.620, 0.932, 1.735]
+    half = sorted([round(v, 5) for v in half if min(abs(v - c) for c in corners) > 0.007] + corners)
     columns = [-v for v in reversed(half[1:])] + half
     steps = 64
     verts, faces = [], []
@@ -355,18 +352,23 @@ def xbat(g):
     skins = len(faces)
     faces += [(b, a, a + size, b + size) for a, b in zip(rim, rim[1:] + rim[:1])]
     shell = g.mesh("Blended skin", verts, faces, "XSkin", True)
-    for name in ("XBelly", "XEdge"):
-        shell.data.materials.append(g.materials[name])
+    shell.data.materials.append(g.materials["XBelly"])
     for f in shell.data.polygons:
-        f.material_index = 0 if f.index < lower else 1 if f.index < skins else 2
+        f.material_index = 1 if lower <= f.index < skins else 0
         if f.index >= skins:
             f.use_smooth = False
     drawn = BVHTree.FromPolygons(verts, faces)
+    bm = bmesh.new()  # the exhaust runs through the tail, so nothing closes it there
+    bm.from_mesh(shell.data)
+    inside = lambda q: all(v.co.x < -0.82 and abs(v.co.y) < 0.171 for v in q.verts)
+    bmesh.ops.delete(bm, geom=[q for q in bm.faces if (lower <= q.index < skins and inside(q)) or all(v.co.x < -1.2219 for v in q.verts)], context="FACES_ONLY")
+    bm.to_mesh(shell.data)
+    bm.free()
 
     def on_skin(x, y, gap=0):  # the skin as its facets lie, which the hollows beside the engine need
         return (x, y, drawn.ray_cast(Vector((x, y, 2)), Vector((0, 0, -1)))[0].z + gap)
 
-    # Darker hexagons over the aerials and hatches, as on the full-size aircraft.
+    # The pattern on its back: pale hexagons in joined pairs, pale strips along the leading edges, and lighter flaps.
     def panel(name, outline, color, lift, surface=top, flip=False):
         cx = sum(p[0] for p in outline) / len(outline)
         cy = sum(p[1] for p in outline) / len(outline)
@@ -387,73 +389,88 @@ def xbat(g):
         if (sum(f.normal.z * f.area for f in obj.data.polygons) < 0) != flip:
             obj.data.flip_normals()
 
-    for x, y, long, wide in ((0.70, 0.105, 0.070, 0.038), (0.585, 0.160, 0.085, 0.044), (0.290, 0.190, 0.165, 0.058), (-0.030, 0.445, 0.105, 0.019), (-0.100, 0, 0.088, 0.038), (-0.570, 0, 0.095, 0.033)):
-        point = min(0.045, wide * 0.9)
-        for f in (1, -1) if y else (1,):
-            panel("Hexagon", [(x + long, f * y), (x + long - point, f * y + wide), (x - long + point, f * y + wide), (x - long, f * y), (x - long + point, f * y - wide), (x + long - point, f * y - wide)], "XPatch", 0.0016, on_skin)
+    mirrored = lambda half: [*half, *((x, -y) for x, y in reversed(half) if y)]
+    panel("Hexagons", mirrored([(0.880, 0), (0.931, 0.139), (0.885, 0.236), (0.813, 0.253), (0.600, 0.170), (0.665, 0.086), (0.622, 0)]), "XPale", 0.0016, on_skin)
+    panel("Hexagons", mirrored([(0.490, 0), (0.528, 0.080), (0.426, 0.220), (0.222, 0.138), (0.262, 0.075), (0.211, 0)]), "XPale", 0.0016, on_skin)
+    panel("Hexagon", mirrored([(-0.544, 0), (-0.585, 0.062), (-0.667, 0.062), (-0.708, 0)]), "XPale", 0.0016, on_skin)
+    panel("Cover", mirrored([(-0.080, 0), (-0.080, 0.226), (-0.312, 0.226), (-0.312, 0)]), "XCover", 0.0012, on_skin)
+    panel("Hexagon", mirrored([(-0.108, 0), (-0.150, 0.062), (-0.256, 0.062), (-0.298, 0)]), "XPale", 0.0020, on_skin)
+    strip = lambda ys, wide: [(x_edges(y)[1] - 0.010, y) for y in ys] + [(x_edges(y)[1] - wide, y) for y in reversed(ys)]
+    for f in (1, -1):
+        for ys, wide in (((0.004, 0.09, 0.18, 0.258), 0.040), ((0.66, 0.79, 0.92, 1.05), 0.062), ((1.05, 1.30, 1.55, 1.790), 0.044)):
+            path = strip(ys, wide)
+            n = len(ys)
+            pile = Pile()
+            for i in range(n - 1):
+                for j in range(12):
+                    a, b = ([(lerp(p[0], q[0], s), lerp(p[1], q[1], s)) for p, q in ((path[i], path[i + 1]), (path[2 * n - 1 - i], path[2 * n - 2 - i]))] for s in (j / 12, (j + 1) / 12))
+                    q = [(lerp(e[0][0], e[1][0], r / 3), lerp(e[0][1], e[1][1], r / 3)) for e in (a, b) for r in range(4)]
+                    pile.add([top(x, f * y, 0.0014) for x, y in q], [((r, r + 1, r + 5, r + 4) if f > 0 else (r, r + 4, r + 5, r + 1)) for r in range(3)])
+            obj = pile.done(g, "Leading-edge strip", "XEdge", True, True)
+            obj.data.update()
+            if sum(q.normal.z * q.area for q in obj.data.polygons) < 0:
+                obj.data.flip_normals()
+        flap = lambda y: x_edges(y)[0] + 0.100
+        panel("Flap", [(flap(0.950), f * 0.950), (flap(1.605), f * 1.605), (x_edges(1.605)[0] + 0.006, f * 1.605), (x_edges(0.950)[0] + 0.006, f * 0.950)], "XFlap", 0.0010, on_skin)
 
-    # Joints: serrated panels, hinge lines, the wing fold and the edge treatment.
-    def zigzag(x0, x1, y0, y1, teeth, deep):
-        front = [(x1 + (deep if i % 2 else 0), lerp(y0, y1, i / (2 * teeth))) for i in range(2 * teeth + 1)]
-        back = [(x0 - (deep if i % 2 else 0), lerp(y1, y0, i / (2 * teeth))) for i in range(2 * teeth + 1)]
-        return front + back + [front[0]]
-
+    # Joints: the flaps' hinges, the seam where the wing meets the body, and the bolted cover on its back.
+    cover = [(-0.078, 0.220), (-0.086, 0.228), (-0.306, 0.228), (-0.314, 0.220)]
+    seams(g, on_skin, [[*mirrored(cover), cover[0]]], 0.0040, "XGroove", 0.0022)
+    side_bolts = [(x, lerp(-0.210, 0.210, i / 8)) for x in (-0.092, -0.300) for i in range(9)] + [(lerp(-0.134, -0.258, i / 3), f * 0.214) for i in range(4) for f in (1, -1)]
+    fasteners(g, on_skin, side_bolts, 0.0024, "XGroove")
+    c = Vector(on_skin(0.505, 0))
+    g.tube("Air port", c - Vector((0, 0, 0.004)), c + Vector((0, 0, 0.0030)), 0.0085, "XGroove", n=24)
     for f in (1, -1):
         m = lambda path, f=f: [(x, f * y) for x, y in path]
         for surface in (top, under):
-            hinge = lambda y: x_edges(y)[0] + 0.135
-            seams(g, surface, [m([(hinge(y), y) for y in (0.71, 1.00, 1.30)]), m([(hinge(y), y) for y in (1.32, 1.50, 1.72)])], 0.0034, "XLine")
-            seams(g, surface, [m([(hinge(y), y), (x_edges(y)[0] + 0.004, y)]) for y in (0.71, 1.31, 1.72)], 0.0034, "XSeam")
-            seams(g, surface, [m([(x_edges(0.98)[1] - 0.05, 0.98), (x_edges(0.98)[0] + 0.14, 0.98)])], 0.0034, "XSeam")
-            fasteners(g, surface, m([(lerp(x_edges(0.98)[1] - 0.06, x_edges(0.98)[0] + 0.15, i / 24), 0.98 + dy) for i in range(25) for dy in (-0.012, 0.012)]), 0.0020, "XSeam")
-            seams(g, surface, [m([(x_edges(y)[1] - 0.060, y) for y in (0.05, 0.30, 0.60, 0.90, 1.20, 1.50, 1.75)])], 0.0026, "XSeam")
-        seams(g, top, [m(zigzag(-0.02, 0.24, 0.26, 0.40, 2, 0.022)), m(zigzag(-0.42, -0.16, 0.24, 0.40, 3, 0.020)), m(zigzag(-0.42, -0.24, 0.70, 0.86, 2, 0.018)), m(zigzag(-0.62, -0.48, 1.12, 1.26, 2, 0.014))], 0.0026, "XSeam")
-        seams(g, top, [m([(0.86, 0.12), (0.30, 0.46), (-0.20, 0.56), (-0.62, 0.62), (-1.08, 0.30)]), m([(-0.62, 0.24), (-1.00, 0.27)])], 0.0026, "XSeam")
-        seams(g, top, [m([(x, 0.160 * i / 12) for i in range(13)]) for x in (-0.30, -0.78)], 0.0026, "XSeam")
-        fasteners(g, top, m([(lerp(-0.40, -0.18, i / 8), y) for y in (0.255, 0.385) for i in range(9)] + [(lerp(-0.01, 0.23, i / 8), y) for y in (0.275, 0.385) for i in range(9)]), 0.0018, "XSeam")
+            seams(g, surface, [m([(flap(y), y) for y in (0.945, 1.10, 1.25, 1.43, 1.610)])], 0.0058, "XGroove")
+            seams(g, surface, [m([(flap(y), y), (x_edges(y)[0] + 0.004, y)]) for y in (0.945, 1.610)], 0.0044, "XGroove")
+            seams(g, surface, [m([(flap(1.245), 1.245), (x_edges(1.245)[0] + 0.004, 1.245)])], 0.0026, "XSeam")
+            seams(g, surface, [m([(lerp(0.165, -0.800, i / 12), 0.606) for i in range(13)])], 0.0030, "XSeam")
+        c, n = k.normal(top, -0.640, f * 0.267)
+        g.tube("Service port", c - 0.004 * n, c + 0.0016 * n, 0.0150, "XGroove", n=28)
+        for x, y in ((0.560, 0.270), (0.090, 0.150), (-0.625, 0.098)):  # triangles that point outboard
+            seams(g, on_skin, [m([(x + 0.018, y), (x, y + 0.029), (x - 0.018, y), (x + 0.018, y)])], 0.0040, "XBlue", 0.0024)
         c = Vector(top(x_edges(1.80)[1] - 0.040, f * 1.80, 0))
         g.ball("Tip light", c, (0.016, 0.006, 0.004), "Red" if f > 0 else "Jade", 14, 8)
         for i in range(5):
-            y = 1.36 + 0.075 * i
+            y = 1.34 + 0.065 * i
             c = Vector((x_edges(y)[0] + 0.002, f * y, 0.001))
-            g.tube("Static wick", c, c + Vector((-0.034, 0, 0)), 0.0012, "XEdge", 0.0007, 6)
-        for y in (0.95, 1.20, 1.45):  # elevon actuator humps, below
-            x = x_edges(y)[0] + 0.140
+            g.tube("Static wick", c, c + Vector((-0.034, 0, 0)), 0.0012, "XPatch", 0.0007, 6)
+        for y in (1.02, 1.27, 1.52):  # elevon actuator humps, below
+            x = x_edges(y)[0] + 0.105
             z = x_skin(x, y, -1)
             Hull(g, "Elevon actuator", [(x + 0.075 * t, 0.013 * r, 0.013 * r, 0.013 * r, z, 1, 1) for t, r in ((-1.0, 0.1), (-0.6, 0.8), (0.0, 1.0), (0.6, 0.7), (1.0, 0.1))], "XBelly", 3, 16, f * y)
-    # White markings, all read with the nose up: names and warnings run along the trailing edges.
+    # Pale markings, all read with the nose up: names along the trailing edges.
     def frame(x, y, slope):  # (right, up) on the paper to (x, y, gap) on the skin
         way = Vector((slope, -1)).normalized()
         return lambda a, b, gap=0.0022: top(x + way.x * a - way.y * b, y + way.y * a + way.x * b, gap)
 
-    wing, boom = 0.305 / 1.095, 0.525 / 0.428  # how the two trailing edges run
-    on = frame(-0.600, -1.360, -wing)
-    k.letters(g, "Shield AI", 0.185, on, "XText")
-    for col, row in ((0, 0), (1, 0), (2, 0), (0.5, 1), (1.5, 1), (1, 2)):
-        c = (-0.135 + 0.0125 * col, 0.0125 * (1 - row))
-        mark = g.mesh("Mosaic", [on(c[0] + a, c[1] + b) for a, b in ((-0.0048, -0.0034), (0.0046, -0.0055), (0.0040, 0.0040), (-0.0043, 0.0053))], [(0, 1, 2, 3)], "XText")
+    wing, boom = 0.391 / 0.803, 0.349 / 0.746  # how the trailing edges run on the wing and behind the body
+    on = frame(-0.735, -1.525, -wing)
+    k.letters(g, "Shield AI", 0.250, on, "XText")
+    for col, row in ((0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (2, 1), (3, 1), (0.5, 2), (1.5, 2), (2.5, 2), (1, 3), (2, 3)):
+        c = (-0.194 + 0.0150 * col, 0.024 - 0.0150 * row)
+        mark = g.mesh("Mosaic", [on(c[0] + a, c[1] + b) for a, b in ((-0.0054, -0.0038), (0.0052, -0.0060), (0.0044, 0.0046), (-0.0050, 0.0060))], [(0, 1, 2, 3)], "XText")
         mark["flat"] = True
-    on = frame(-0.880, -0.440, boom)
-    k.letters(g, "HIVEMIND", 0.260, on, "XText")
-    k.letters(g, "Powered by", 0.095, lambda a, b: on(a - 0.082, b + 0.034), "XText")
-    on = frame(-0.585, 1.360, wing)
+    on = frame(-0.868, -0.420, boom)
+    k.letters(g, "H I V E M I N D", 0.215, on, "XText")
+    k.letters(g, "Powered by", 0.070, lambda a, b: on(a - 0.072, b + 0.026), "XText")
+    on = frame(-0.705, 1.610, wing)
+    bar = lambda x0, x1, y0, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     for name, points, gap, color in (
-        ("Insignia bars", [(-0.078, -0.013), (0.078, -0.013), (0.078, 0.013), (-0.078, 0.013)], 0.0020, "XText"),
-        ("Insignia stripe", [(-0.073, -0.0022), (0.073, -0.0022), (0.073, 0.0022), (-0.073, 0.0022)], 0.0025, "XSkin"),
-        ("Insignia disc", [(0.036 * cos(i * tau / 40), 0.036 * sin(i * tau / 40)) for i in range(40)], 0.0030, "XText"),
-        ("Insignia star", [(r * sin(-i * pi / 5), r * cos(i * pi / 5)) for i in range(10) for r in [0.0125 if i % 2 else 0.032]], 0.0036, "XSkin"),
+        ("Insignia bars", bar(-0.106, 0.106, -0.0185, 0.0185), 0.0020, "XText"),
+        ("Insignia stripe", bar(-0.101, 0.101, 0.0035, 0.0135), 0.0026, "XSkin"),
+        ("Insignia stripe", bar(-0.101, 0.101, -0.0135, -0.0035), 0.0026, "XSkin"),
+        ("Insignia disc", [(0.050 * cos(i * tau / 40), 0.050 * sin(i * tau / 40)) for i in range(40)], 0.0032, "XText"),
+        ("Insignia star", [(r * sin(-i * pi / 5), r * cos(i * pi / 5)) for i in range(10) for r in [0.0170 if i % 2 else 0.044]], 0.0038, "XSkin"),
     ):
         g.mesh(name, [on(a, b, gap) for a, b in points], [tuple(range(len(points)))], color)["flat"] = True
-    for f in (1, -1):
-        for y in (0.78, 1.24, 1.38, 1.65):
-            k.letters(g, "NO STEP", 0.070, frame(x_edges(y)[0] + 0.030, f * y, f * wing), "XText")
-        for y in (0.330, 0.620):
-            k.letters(g, "NO STEP", 0.060, frame(x_edges(y)[0] + 0.030, f * y, -f * boom), "XText")
 
     # The belly: a deep keel that begins with the intake and holds a bay on each side of the engine.
     keel_rows = smooth_rows([
         # x, half width at the wing, half width at the bottom, depth
-        (-1.000, 0.158, 0.070, 0.154), (-0.860, 0.170, 0.110, 0.178), (-0.720, 0.184, 0.155, 0.200), (-0.590, 0.265, 0.225, 0.216), (-0.440, 0.375, 0.302, 0.230), (-0.200, 0.455, 0.365, 0.238), (0.100, 0.490, 0.385, 0.240),
+        (-1.000, 0.150, 0.060, 0.122), (-0.860, 0.170, 0.110, 0.166), (-0.720, 0.184, 0.155, 0.200), (-0.590, 0.265, 0.225, 0.216), (-0.440, 0.375, 0.302, 0.230), (-0.200, 0.455, 0.365, 0.238), (0.100, 0.490, 0.385, 0.240),
         (0.450, 0.440, 0.352, 0.232), (0.660, 0.375, 0.318, 0.214), (0.860, 0.312, 0.270, 0.186), (0.940, 0.285, 0.248, 0.172)], 6)
     bay_x, bay_y = (-0.420, 0.690), (0.078, 0.268)
     lip = lambda x: 0.105 * ease((x - 0.72) / 0.22)  # the lower lip sits behind the upper
@@ -501,13 +518,13 @@ def xbat(g):
         for i in range(8):
             q = [Vector(flank(0.755 - 0.013 * i - dx, t, gap)) for dx, gap in ((0, 0.0005), (0.007, 0.0045)) for t in (0.18, 0.40)]
             pile.add(q, [(0, 1, 3, 2), (2, 3, 1, 0)])
-        pile.done(g, "Bleed louvres", "XEdge")
+        pile.done(g, "Bleed louvres", "XPatch")
     seams(g, bottom, [[(x, -sample(keel_rows, x)[1] + 0.02), (x, sample(keel_rows, x)[1] - 0.02)] for x in (0.755, -0.50, -0.68)], 0.0028, "XSeam")
     hatch(g, bottom, -0.83, -0.71, -0.070, 0.070, "XSeam", "XSeam", (5, 5))
     for x0, x1 in ((0.46, 0.64), (0.16, 0.40), (-0.12, 0.10), (-0.38, -0.18)):
         hatch(g, bottom, x0, x1, -0.054, 0.054, "XSeam", "XSeam", (6, 4), 0.12)
-    blade(g, 0.725, 0.0, bottom(0.725, 0)[2], 0.040, 0.040, "XEdge", 0.5, False)
-    blade(g, -0.600, 0.06, bottom(-0.600, 0)[2], 0.034, 0.034, "XEdge", 0.5, False)
+    blade(g, 0.725, 0.0, bottom(0.725, 0)[2], 0.040, 0.040, "XPatch", 0.5, False)
+    blade(g, -0.600, 0.06, bottom(-0.600, 0)[2], 0.034, 0.034, "XPatch", 0.5, False)
     for f in (1, -1):  # the lugs the launch cradle holds
         for x in (0.785, -0.480):
             c = Vector(bottom(x, f * 0.175, 0))
@@ -529,7 +546,7 @@ def xbat(g):
     pile.add([p for row in duct for p in row], [(j * m + i, j * m + (i + 1) % m, (j + 1) * m + (i + 1) % m, (j + 1) * m + i) for j in range(len(duct) - 1) for i in range(m)])
     pile.done(g, "Intake duct", "Soot", True)
     g.mesh("Intake back", circle, [tuple(range(m)), tuple(range(m - 1, -1, -1))], "MissileBlack")
-    g.line("Intake lip", [*front, front[0]], 0.0044, "XEdge", 8)
+    g.line("Intake lip", [*front, front[0]], 0.0044, "XPatch", 8)
     g.ball("Boundary-layer bump", (0.895, 0, -0.012), (0.105, 0.120, 0.024), "XBelly", 40, 14)
     hub = Vector((0.664, 0, mid.z))
     for i in range(24):
@@ -544,13 +561,11 @@ def xbat(g):
     low = [Vector((lerp(p.x, 1.070, 0.42), p.y * 0.55, p.z - 0.021)) for p in ring]
     g.mesh("Sensor window", ring + low, [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)] + [tuple(range(6, 12))], "Gold")
     for a, b in list(zip(ring, ring[1:] + ring[:1])) + list(zip(low, low[1:] + low[:1])) + list(zip(ring, low)):
-        g.tube("Window frame", a, b, 0.0022, "XEdge", n=6)
+        g.tube("Window frame", a, b, 0.0022, "XPatch", n=6)
     for f in (1, -1):
-        for x, y in ((0.60, 0.40), (-0.30, 1.20)):
+        for x, y in ((0.60, 0.45), (-0.30, 1.20)):
             c = [(x_edges(y + d)[1] - e, f * (y + d)) for d, e in ((-0.05, 0.012), (0.05, 0.012), (0.05, 0.040), (-0.05, 0.040))]
-            for surface in (top, under):
-                q = [surface(*p, 0.0016) for p in c]
-                g.mesh("Flush aperture", q, [(0, 1, 2, 3), (3, 2, 1, 0)], "XPatch")
+            g.mesh("Flush aperture", [under(*p, 0.0016) for p in c], [(0, 1, 2, 3), (3, 2, 1, 0)], "XPatch")
 
     # Weapon bays, shut: two doors each, with toothed ends, a joint down the middle, hinge covers and a row of bolts.
     x0, x1 = bay_x
@@ -569,28 +584,33 @@ def xbat(g):
                 g.ball("Hinge cover", c, (0.030, 0.0055, 0.0045), "XBelly", 16, 8)
         fasteners(g, bottom, [(lerp(x0 + 0.05, x1 - 0.05, i / 30), f * (middle + dy)) for i in range(31) for dy in (-0.011, 0.011)], 0.0016, "XSeam")
 
-    # Engine: its round back runs on into a plain metal cone, with the gold liner and the burner inside.
-    mid = Vector((0, 0, X_ENGINE[1]))
-    r = X_ENGINE[0]
-    turned(g, "Engine fairing", [(-0.80, r - 0.004), (-0.976, r - 0.0015), (-0.984, r), (-1.005, r), (-1.008, r - 0.006)], "XSkin", 72, mid, caps=False)
-    cone = [(-1.000, r - 0.003), (-1.060, 0.1655), (-1.150, 0.1440), (-1.240, 0.1180)]
-    turned(g, "Nozzle", [*cone, (-1.242, 0.1150), (-1.238, 0.1130)], "XCone", 72, mid, caps=False)
-    around = lambda x, a, gap: mid + Vector((x, (sample(cone[::-1], x)[0] + gap) * cos(a), (sample(cone[::-1], x)[0] + gap) * sin(a)))
+    # Tail: the body narrows to a blunt end with the exhaust in it, the gold liner and the burner inside.
+    fairing = Hull(g, "Tail fairing", [(-1.222, 0.0795, 0.040, 0.082, 0, 1, 0.90), (-1.150, 0.1220, 0.050, 0.112, 0, 1, 0.84), (-1.020, 0.1820, 0.050, 0.148, 0, 1, 0.80), (-0.940, 0.1800, 0.040, 0.156, 0, 1, 0.80), (-0.800, 0.1500, 0.030, 0.150, 0, 1, 0.80)], "XSkin", 5, 72)
+    bm = bmesh.new()  # open at the back, for the exhaust
+    bm.from_mesh(fairing.obj.data)
+    bmesh.ops.delete(bm, geom=[q for q in bm.faces if len(q.verts) > 4 and q.calc_center_median().x < -1.2], context="FACES_ONLY")
+    bm.to_mesh(fairing.obj.data)
+    bm.free()
+    mid = Vector((0, 0, -0.006))
+    around = [i * tau / 72 for i in range(72)]
+    rows = [[Vector((-1.222, 0.0805 * cos(a), 0.0765 * sin(a))) if sin(a) > 0 else Vector(fairing.point(-1.2219, a, 0.0006)) for a in around], [mid + Vector((-1.229, 0.074 * cos(a), 0.070 * sin(a))) for a in around], [mid + Vector((-1.218, 0.064 * cos(a), 0.063 * sin(a))) for a in around]]
+    rim = g.mesh("Exhaust rim", [p for row in rows for p in row], [(j * 72 + i, j * 72 + (i + 1) % 72, (j + 1) * 72 + (i + 1) % 72, (j + 1) * 72 + i) for j in range(2) for i in range(72)], "XCone", True)
+    rim.data.update()
+    if sum(q.normal.x * q.area for q in rim.data.polygons) > 0:
+        rim.data.flip_normals()
+    seams(g, fairing.point, [[(x, a) for a in (*around, tau) if a >= pi] for x in (-1.075, -1.190)], 0.0024, "XSeam")
     petals = 15
-    seams(g, around, [[(-1.012, i * tau / petals), (-1.236, i * tau / petals)] for i in range(petals)], 0.0018, "XConeSeam", 0.0006)
-    seams(g, around, [[(x, i * tau / 72) for i in range(73)] for x in (-1.020, -1.215)], 0.0022, "XConeSeam", 0.0006)
-    fasteners(g, around, [(-1.030, (i + 0.5) * tau / 60) for i in range(60)], 0.0020, "XConeSeam", 0.0008)
     for i in range(petals):
         a = i * tau / petals
         half = tau / petals * 0.97 / 2
-        strip = [[mid + Vector((x, r * cos(a + half * t), r * sin(a + half * t))) for t in (-1, 0, 1)] for x, r in ((-1.238, 0.1130), (-1.16, 0.1230), (-1.085, 0.1290), (-1.0, 0.1340), (-0.86, 0.138))]
+        strip = [[mid + Vector((x, r * cos(a + half * t), r * sin(a + half * t))) for t in (-1, 0, 1)] for x, r in ((-1.218, 0.0635), (-1.14, 0.0800), (-1.05, 0.0960), (-0.96, 0.1000), (-0.86, 0.1020))]
         obj = g.mesh("Inner petal", [p for row in strip for p in row], [(3 * j + q, 3 * j + q + 1, 3 * j + q + 4, 3 * j + q + 3) for j in range(4) for q in range(2)] + [(3 * j + q + 3, 3 * j + q + 4, 3 * j + q + 1, 3 * j + q) for j in range(4) for q in range(2)], "Liner")
-    for r in (0.040, 0.075, 0.108):
+    for r in (0.030, 0.056, 0.082):
         g.torus("Flame holder", mid + Vector((-0.90, 0, 0)), (1, 0, 0), r, 0.0045, "Burnt", 40, 6)
     for i in range(12):
         a = i * tau / 12
-        g.tube("Flame-holder spoke", mid + Vector((-0.895, 0.022 * cos(a), 0.022 * sin(a))), mid + Vector((-0.895, 0.134 * cos(a), 0.134 * sin(a))), 0.0030, "Burnt", n=6)
-    turned(g, "Turbine face", [(-0.868, 0.137), (-0.866, 0.0005)], "MissileBlack", 40, mid, caps=False)
+        g.tube("Flame-holder spoke", mid + Vector((-0.895, 0.022 * cos(a), 0.022 * sin(a))), mid + Vector((-0.895, 0.100 * cos(a), 0.100 * sin(a))), 0.0030, "Burnt", n=6)
+    turned(g, "Turbine face", [(-0.868, 0.103), (-0.866, 0.0005)], "MissileBlack", 40, mid, caps=False)
     turned(g, "Tail cone", [(-0.868, 0.036), (-0.94, 0.022), (-0.985, 0.002)], "Titanium", 28, mid)
 
 

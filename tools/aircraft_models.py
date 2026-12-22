@@ -59,8 +59,8 @@ def paint_library():
         m = bpy.data.materials.new(key)
         rgb = [(k / 255) ** 2.2 for k in bytes.fromhex(color)]
         m.diffuse_color = (*rgb, 1)
-        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy", "XCone") else 0.36 if key in ("XSkin", "XBelly", "XPatch", "XEdge") else 0.44
-        m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.05
+        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy", "XCone") else 0.34 if key in ("XSkin", "XBelly", "XFlap") else 0.44
+        m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.35 if key in ("XSkin", "XFlap") else 0.05
         shader = m.node_tree.nodes.get("Principled BSDF")
         shader.inputs["Base Color"].default_value = m.diffuse_color
         shader.inputs["Metallic"].default_value = m.metallic
