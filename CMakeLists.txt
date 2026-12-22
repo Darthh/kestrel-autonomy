@@ -98,6 +98,9 @@ foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench k
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endforeach()
 find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread pool
+# The software city camera, for Python and the tests; the simulator itself does not need it.
+add_library(kestrel_render STATIC src/render.cpp)
+target_link_libraries(kestrel_render PUBLIC kestrel Threads::Threads)
 target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
 if(WIN32)
   target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
@@ -122,6 +125,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_bt.cpp
     tests/test_buildings.cpp
     tests/test_route3d.cpp
+    tests/test_render.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_dis.cpp
@@ -153,7 +157,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_utm.cpp
     tests/test_trainer.cpp
     tests/test_vehicle.cpp)
-  target_link_libraries(kestrel_tests PRIVATE kestrel GTest::gtest_main Threads::Threads)
+  target_link_libraries(kestrel_tests PRIVATE kestrel kestrel_render GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
@@ -167,9 +171,9 @@ if(KESTREL_PYTHON)
     execute_process(COMMAND ${Python_EXECUTABLE} -m pybind11 --cmakedir OUTPUT_VARIABLE pybind11_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
-  set_target_properties(kestrel PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp)
-  target_link_libraries(kestrel_py PRIVATE kestrel)
+  set_target_properties(kestrel kestrel_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp)
+  target_link_libraries(kestrel_py PRIVATE kestrel kestrel_render)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endif()

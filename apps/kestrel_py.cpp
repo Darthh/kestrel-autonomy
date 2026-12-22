@@ -22,6 +22,7 @@
 
 namespace py = pybind11;
 void bindFlightWorld(py::module_& m);
+void bindRender(py::module_& m);
 using namespace kestrel;
 
 namespace {
@@ -235,6 +236,7 @@ class Batch {
 
 PYBIND11_MODULE(kestrel_py, m) {
   bindFlightWorld(m);
+  bindRender(m);
   m.attr("API_VERSION") = api::kVersion;
   m.attr("_factories") = py::dict();
   m.def("skill_names", &api::skillNames);

@@ -674,6 +674,10 @@ Road-constrained prediction did not raise custody. It stops the collapse of the 
 
 Custody is scored by matching tracks to vehicles one to one each second, since a track can end up following a different vehicle from the one it was cued on. When each detection said which vehicle it came from (before the motor model), custody was 67.8 % and 60.9 %; the worst seeds lose a vehicle while both drones watch the other two, which the tasking, not the association, would have to fix.
 
+## Cameras over the real city
+
+`kestrel_tools.city` draws the surveyed San Diego and Mission Bay for a camera at any pose, with depth, classes and objects for every pixel, and writes labeled datasets. See [Pictures of the real city](FLIGHT_LAB.md#pictures-of-the-real-city).
+
 ## Tail-sitter VTOL
 
 `airframe = tailsitter` models a V-BAT-style aircraft. It stands on its tail on the pad with the thrust along body x, so the accelerometer feels the ground's push along the nose. It pitches over 90° into wing flight and back up to land, rotating no faster than 120°/s, so the gyros see the transition. In hover, rotor drag acts in the body y-z plane, and the filter's multirotor drag model is switched off.
