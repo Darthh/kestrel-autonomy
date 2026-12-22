@@ -407,6 +407,12 @@ void runAutopilot(const Options& o) {
       return false;
     }
   };
+  // An uploaded fence joins the scenario's own, which no upload can take away. It is accepted only once it is enforced.
+  const std::string own_fence = base.text("fence_areas", "");
+  server.use_fence = [&](const std::vector<mav::MissionItemInt>& items) {
+    const std::string added = mav::toFenceAreas(items, o.lat0, o.lon0);
+    if (!apply("fence_areas = " + own_fence + (own_fence.empty() || added.empty() ? "" : ", ") + added)) throw mav::PlanError(mav::kMissionInvalid, "the fence was refused");
+  };
   // Settings a ground station can read and change: scenario keys, checked as such.
   struct Param {
     const char* name;
@@ -595,7 +601,6 @@ void runAutopilot(const Options& o) {
         }
         const auto reply = server.handle(*f, seq);
         for (const auto& b : reply.frames) send(b);
-        if (reply.fenced) apply("fence_areas = " + mav::toFenceAreas(server.fence(), o.lat0, o.lon0));
         if (auto s = mav::decode<mav::SetPositionTargetLocalNed>(*f); s && ours(s->target_system) && (s->coordinate_frame == 1 || s->coordinate_frame == 8)) {
           takeSetpoint(s->type_mask, Vec3(s->x, s->y, s->z), Vec3(s->vx, s->vy, s->vz), s->coordinate_frame == 8);
         } else if (auto g = mav::decode<mav::SetPositionTargetGlobalInt>(*f); g && ours(g->target_system) && (g->coordinate_frame == 5 || g->coordinate_frame == 6)) {

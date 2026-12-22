@@ -284,7 +284,7 @@ def test_a_plan_the_simulator_refuses_fails_and_the_link_stays_up(tmp_path):
 
 def test_live_control_settings_and_fence_through_the_python_client():
     """kestrel_tools.drone against the real thing: steer it, change it, fence it, bring it home."""
-    with simulate("wind_speed = 3", speed=8) as drone:
+    with simulate("wind_speed = 3\nfence_areas = out_circle -160 0 40", speed=8) as drone:
         with pytest.raises(Refused):
             drone.go(50, 0, 20, wait=False)  # still on the pad
         drone.takeoff(25)
@@ -321,6 +321,12 @@ def test_live_control_settings_and_fence_through_the_python_client():
         drone.go(20, 160, 30)
         with pytest.raises(Refused):
             drone.fence([(0, 0), (1, 1)])  # two corners are no area
+        with pytest.raises(Refused):
+            drone.fence(circles=[(200000, 0, 50)])  # beyond the map: refused, and the old fence stays
+        drone.fence()  # clearing it leaves the scenario's own area closed
+        drone.go(60, 90, 30)
+        with pytest.raises(Refused):
+            drone.go(-160, 0, 30)
         drone.home()
         assert math.dist(drone.position, (0, 0, 0)) < 3
 

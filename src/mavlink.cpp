@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 #include "kestrel/sha256.hpp"
 
@@ -202,8 +203,10 @@ std::string toFenceAreas(const std::vector<MissionItemInt>& items, double lat0, 
   const auto local = [&](const MissionItemInt& it) {
     return number((it.x * 1e-7 - lat0) * rad * kEarthRadius) + number((it.y * 1e-7 - lon0) * rad * kEarthRadius * std::cos(lat0 * rad));
   };
+  int count = 0;
   for (std::size_t i = 0; i < items.size();) {
     const MissionItemInt& it = items[i];
+    if (++count > 32) throw PlanError(kMissionInvalid, "a fence has at most 32 areas");
     const std::string at = "fence item " + std::to_string(i) + ": ";
     if (it.frame != 0 && it.frame != 3 && it.frame != 5 && it.frame != 6) throw PlanError(kMissionUnsupportedFrame, at + "positions need a global frame");
     areas += areas.empty() ? "" : ", ";
@@ -245,9 +248,21 @@ MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq
     q.mission_type = incoming_type_;
     send(q);
   };
-  auto changed = [&](std::uint8_t type) -> std::vector<MissionItemInt>& {
+  // Take a list into use and answer for it. One that is refused leaves the old list in place.
+  auto adopt = [&](std::uint8_t type, std::vector<MissionItemInt> items) -> std::uint8_t {
+    try {
+      if (type == 0) {
+        toFlightPlan(items, 0.0, 0.0);  // only to check it
+      } else {
+        toFenceAreas(items, 0.0, 0.0);
+        if (use_fence) use_fence(items);
+      }
+    } catch (const PlanError& e) {
+      return e.result;
+    }
+    lists_[type] = std::move(items);
     (type == 0 ? r.uploaded : r.fenced) = true;
-    return lists_[type];
+    return kMissionAccepted;
   };
   auto ours = [&](std::uint8_t target) { return target == sysid_ || target == 0; };
 
@@ -257,8 +272,7 @@ MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq
     if (count->mission_type > 1) {
       ack(count->count == 0 ? kMissionAccepted : kMissionUnsupported, count->mission_type);  // no rally points
     } else if (count->count == 0) {
-      changed(count->mission_type).clear();
-      ack(kMissionAccepted, count->mission_type);
+      ack(adopt(count->mission_type, {}), count->mission_type);
     } else {
       expected_ = count->count;
       incoming_type_ = count->mission_type;
@@ -270,15 +284,7 @@ MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq
       request(incoming_.size());  // the next one, or again the one needed after a repeat or a skip
     } else {
       expected_ = 0;
-      try {
-        if (incoming_type_ == 0) toFlightPlan(incoming_, 0.0, 0.0);  // only to check it
-        else toFenceAreas(incoming_, 0.0, 0.0);
-        changed(incoming_type_) = std::move(incoming_);
-        ack(kMissionAccepted, incoming_type_);
-      } catch (const PlanError& e) {
-        ack(e.result, incoming_type_);
-      }
-      incoming_.clear();
+      ack(adopt(incoming_type_, std::exchange(incoming_, {})), incoming_type_);
     }
   } else if (auto list = decode<MissionRequestList>(frame); list && ours(list->target_system)) {
     MissionCount c;
@@ -292,9 +298,10 @@ MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq
       ack(13, want->mission_type);  // MAV_MISSION_INVALID_SEQUENCE
     }
   } else if (auto clear = decode<MissionClearAll>(frame); clear && ours(clear->target_system)) {
-    if (clear->mission_type == 0 || clear->mission_type == 255) changed(0).clear();  // 255: every list
-    if (clear->mission_type == 1 || clear->mission_type == 255) changed(1).clear();
-    ack(kMissionAccepted, clear->mission_type);
+    std::uint8_t result = kMissionAccepted;
+    if (clear->mission_type == 0 || clear->mission_type == 255) result = adopt(0, {});  // 255: every list
+    if (clear->mission_type == 1 || clear->mission_type == 255) result = std::max(result, adopt(1, {}));
+    ack(result, clear->mission_type);
   } else if (auto command = decode<CommandLong>(frame); command && ours(command->target_system)) {
     r.command = *command;
   } else if (auto place = decode<CommandInt>(frame); place && ours(place->target_system)) {

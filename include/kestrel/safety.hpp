@@ -38,7 +38,7 @@ struct SafetyLimits {
 class SafetyMonitor {
  public:
   explicit SafetyMonitor(SafetyLimits limits) : limits_(std::move(limits)) {}
-  void setZones(std::vector<Zone> zones) { limits_.zones = std::move(zones); }
+  void setLimits(SafetyLimits limits) { limits_ = std::move(limits); }  // in flight: what it is doing carries on
   void setWingMode(bool wing) { wing_ = wing; }  // wing (cruise) flight: turn away instead of braking
 
   Vec3 filter(const Vec3& accel_cmd, const NavState& nav, double sigma_h, double height_agl, bool near_ground, double t);

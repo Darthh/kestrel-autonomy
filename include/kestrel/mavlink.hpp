@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -453,8 +454,11 @@ class MissionServer {
     std::uint8_t frame = 255;                       // of a COMMAND_INT (255: not one), with its position in degrees and metres
     std::array<double, 3> place{};
     bool uploaded = false;                          // a new mission was just accepted
-    bool fenced = false;                            // a new geofence was
+    bool fenced = false;                            // a new geofence was, and is in force
   };
+  // Puts an uploaded geofence into force before it is accepted (an empty one clears it), and throws
+  // PlanError to refuse it. Without this, a fence that reads correctly is only stored.
+  std::function<void(const std::vector<MissionItemInt>&)> use_fence;
   // Handles one frame from the ground station; `seq` is the link's sequence counter.
   Reply handle(const Frame& frame, std::uint8_t& seq);
   const std::vector<MissionItemInt>& mission() const { return lists_[0]; }

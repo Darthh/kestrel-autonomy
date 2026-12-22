@@ -388,3 +388,40 @@ TEST(Mavlink, AGeofenceUploadsBesideThePlanAndBecomesFenceAreas) {
   for (const char* bad : {"in 0 0 1 1", "around 0 0 5", "in_circle 0 0", "out 0 0 1 0 1 1 2", "in_circle 0 0 -5"})
     EXPECT_THROW(kestrel::Scenario::fromConfig(kestrel::Config::parse(std::string("fence_areas = ") + bad)), std::runtime_error) << bad;
 }
+
+TEST(Mavlink, AFenceIsAcceptedOnlyOnceItIsInForce) {
+  MissionServer vehicle{42, 1};
+  std::uint8_t seq = 0;
+  bool refuse = true;
+  std::size_t in_force = 99;
+  vehicle.use_fence = [&](const std::vector<MissionItemInt>& items) {
+    if (refuse) throw PlanError(kMissionInvalid, "too far away");
+    in_force = items.size();
+  };
+  const auto say = [&](auto msg) {
+    Parser p;
+    const auto b = encode(msg, 0, 255, 190);
+    p.feed(b.data(), b.size());
+    auto reply = vehicle.handle(*p.next(), seq);
+    Parser q;
+    q.feed(reply.frames.back().data(), reply.frames.back().size());
+    const auto ack = decode<MissionAck>(*q.next());
+    return ack ? int(ack->type) : -1;
+  };
+  MissionCount count;
+  count.count = 1, count.target_system = 42, count.mission_type = 1;
+  MissionItemInt circle;
+  circle.command = kFenceCircleIn, circle.param1 = 200.0f, circle.mission_type = 1, circle.target_system = 42;
+  say(count);
+  EXPECT_EQ(say(circle), kMissionInvalid);
+  EXPECT_TRUE(vehicle.fence().empty());
+  refuse = false;
+  say(count);
+  EXPECT_EQ(say(circle), kMissionAccepted);
+  EXPECT_EQ(in_force, 1u);
+  refuse = true;  // even clearing it can be refused, and then it stays
+  MissionClearAll clear;
+  clear.target_system = 42, clear.mission_type = 1;
+  EXPECT_EQ(say(clear), kMissionInvalid);
+  EXPECT_EQ(vehicle.fence().size(), 1u);
+}
