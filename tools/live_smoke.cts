@@ -109,7 +109,7 @@ KestrelLive().then(async (M) => {
     const bytes = (require("zlib") as typeof import("zlib")).gunzipSync(fs.readFileSync(file));
     return new Type(bytes.buffer, bytes.byteOffset, bytes.length / Type.BYTES_PER_ELEMENT);
   };
-  const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array));
+  const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array), read("city", Uint16Array));
   const practice = new Flight(M, plains);
   const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
   const remaining: number[] = [];

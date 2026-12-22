@@ -34,6 +34,8 @@ export interface Footprint {
   /** Metres above NAVD 88. */
   base: number;
   top: number;
+  /** How far a hipped roof climbs from the walls to the ridge, which is at top. 0 is a flat roof. */
+  rise: number;
 }
 /** Everything solid in the city, for the simulator. Courtyards are left out of a ring. */
 export function footprints(city: City): Footprint[] {
@@ -47,6 +49,7 @@ export function footprints(city: City): Footprint[] {
       ring: Array.from({ length: corners }, (_, k) => xy(city.points, 2 * (point + k))),
       base: signed(city.prisms[i + 2]) / 10,
       top: (signed(city.prisms[i + 3]) + rise) / 10,
+      rise: rise / 10,
     });
     for (let r = 0; r < loops; r++) point += city.rings[ring++];
   }
@@ -64,6 +67,7 @@ export function footprints(city: City): Footprint[] {
         ring: [[ax + sx, ay + sy], [bx + sx, by + sy], [bx - sx, by - sy], [ax - sx, ay - sy]],
         base: Math.min(...heights) - 1.6,
         top: Math.max(...heights) + 0.9,
+        rise: 0,
       });
     }
     at += n;

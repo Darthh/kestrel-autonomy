@@ -8,14 +8,24 @@ import {
   drones,
   guidance,
   places,
-  nearbyTown,
   mgrs,
 } from "./pilot-model.ts";
-import type { Flight, Plains, Site, Sticks, HudView, MapView, MapLabel } from "./pilot-model.ts";
+import type { Flight, Place, PlaceKind, Plains, Site, Sticks, HudView, MapView, MapLabel } from "./pilot-model.ts";
+import { GroundPainter } from "./pilot-ground.ts";
 import { distance, clock } from "./geography.ts";
 
 // pilot.html has every id looked up here.
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+// How a name is written over each kind of place: its importance, its size and the metres from which it shows.
+const NAMES: Record<PlaceKind, [rank: number, size: number, reach: number, color: string]> = {
+  city: [0, 19, 15000, "#fff"],
+  town: [1, 16, 9000, "#fff"],
+  village: [2, 15, 8000, "#fff"],
+  district: [3, 14, 3800, "#ffe3a3"],
+  hill: [4, 13, 4500, "#e3d3b6"],
+  water: [5, 13, 4000, "#a9dcff"],
+  park: [6, 13, 2200, "#b9f2ad"],
+};
 const mint = "#a4ffce";
 const white = "#fff";
 const gold = "#ffcd59";
@@ -83,6 +93,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     ctx.fillText(str, x, y);
     ctx.letterSpacing = "0px";
   }
+  names();
   // Keep guidance in the mission bar so the pad arrow can't cover the central readouts.
   if (f.drone === drones.shark) return shark();
   if (f.drone === drones.hornet) return hornet();
@@ -137,6 +148,67 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
   if (zoom > 1.01 || Math.abs(pan) > 0.01)
     text(cx, cy + (small ? 40 : 64), zoom.toFixed(1) + "x   PAN " + signed(pan / DEG) + "°", 12, "#ffffffd0");
 
+  /** Names over the towns, districts, waters and hills in view, each on a stem from where it stands. */
+  function names() {
+    type Box = [left: number, top: number, right: number, bottom: number];
+    const side = Math.max(48, w * 0.086) + 62 * scale;
+    // The status and battery, the heading, the speed and height tapes and the reticle stay clear.
+    const taken: Box[] = [
+      [0, 0, 270, 104],
+      [w - 160, 0, w, 86],
+      [cx - 250 * scale, 0, cx + 250 * scale, 68 * scale],
+      [0, cy - 150 * scale, side, cy + 75 * scale],
+      [w - side, cy - 150 * scale, w, cy + 75 * scale],
+      [cx - 90 * scale, cy - 16, cx + 90 * scale, cy + 16],
+    ];
+    const seen = places
+      .map((place) => ({ place, away: Math.hypot(place.x - f.x, place.y - f.y) }))
+      .filter(({ place, away }) => away > 60 && away < NAMES[place.kind][2] * Math.max(1, Math.sqrt(zoom)))
+      .sort((a, b) => NAMES[a.place.kind][0] - NAMES[b.place.kind][0] || a.away - b.away);
+    let left = small ? 5 : 12;
+    ctx.save();
+    for (const { place, away } of seen) {
+      const [, size, reach, color] = NAMES[place.kind];
+      const foot = f.terrain.ground(place.x, place.y);
+      const project = (up: number) => {
+        const rel = [place.x - f.x, place.y - f.y, foot + up - f.z];
+        const dot = (i: number) => axes[i] * rel[0] + axes[i + 1] * rel[1] + axes[i + 2] * rel[2];
+        const z = dot(6);
+        return z > 1 ? [cx + (focal * dot(0)) / z, cy - (focal * dot(3)) / z] : null;
+      };
+      const base = project(0),
+        peak = project(clamp(away * 0.05, 34, 220));
+      if (!base || !peak || peak[0] < 0 || peak[0] > w || base[1] < 0 || peak[1] > h) continue;
+      const px = size * clamp(scale, 0.8, 1.15);
+      const under = place.uk + " · " + distance(away);
+      ctx.font = `600 ${px}px Barlow,"Segoe UI",sans-serif`;
+      const wide = Math.max(ctx.measureText(place.name).width, under.length * px * 0.41) / 2 + 5,
+        tall = px * 1.9;
+      const x = clamp(peak[0], wide, w - wide);
+      // Climb until the name is clear of the readouts and of more important names.
+      let y = Math.min(peak[1], h * 0.86);
+      const box = (): Box => [x - wide, y - tall, x + wide, y];
+      const blocked = () => taken.find(([l, t, r, b]) => x - wide < r && x + wide > l && y - tall < b && y > t);
+      for (let hit = blocked(), tries = 0; hit && tries < 8; hit = blocked(), tries++) y = hit[1] - 3;
+      if (y - tall < 0 || blocked()) continue;
+      taken.push(box());
+      ctx.globalAlpha = clamp((reach * Math.max(1, Math.sqrt(zoom)) - away) / (reach * 0.15), 0.5, 1);
+      line(x, y + 2, base[0], base[1], color + "90", 1.2);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(base[0], base[1], 2.6, 0, 7);
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#0a1210b0";
+      ctx.strokeText(place.name, x, y - tall + px * 0.55);
+      ctx.fillText(place.name, x, y - tall + px * 0.55);
+      ctx.font = `500 ${px * 0.72}px Barlow,"Segoe UI",sans-serif`;
+      ctx.strokeText(under, x, y - px * 0.42);
+      ctx.fillText(under, x, y - px * 0.42);
+      if (!--left) break;
+    }
+    ctx.restore();
+  }
   // SHARK ground station, based on the January 2023 recording linked in COMMAND.md.
   function shark() {
     const size = clamp(w / 70, 11, 19);
@@ -645,6 +717,9 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
   tape(1, f.agl, f.agl > 95 ? 5 : 1, f.aboveRoof ? "ROOF" : "ALT AGL", "m", climb);
 }
 
+// The maps' own squares of painted streets, for windows up to 5 km wide.
+let streets: GroundPainter | undefined;
+
 export function drawMap(
   canvas: HTMLCanvasElement,
   f: Flight<Plains>,
@@ -662,23 +737,23 @@ export function drawMap(
   const size = full
     ? view.size
     : brief
-      ? 6150
+      ? 4000
       : chart
         ? clamp(f.agl * 9, 480, 6500)
         : f.mission
           ? clamp(goal.range * 4, 105, 1600)
-          : nearbyTown(f.x, f.y)
-            ? 500
-            : 1600;
+          : 900;
   const scale = w / size,
     photo = f.terrain.photo;
-  const x = (e: number) => w / 2 + (e - (full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x)) * scale;
-  const y = (n: number) => h / 2 - (n - (full ? view.y : brief ? (pad.y + origin.y) / 2 : f.y)) * scale;
-  const square = size > 15000 ? 5000 : 1000;
+  const east = full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x,
+    north = full ? view.y : brief ? (pad.y + origin.y) / 2 : f.y;
+  const x = (e: number) => w / 2 + (e - east) * scale;
+  const y = (n: number) => h / 2 - (n - north) * scale;
+  const square = size > 9000 ? 2000 : 1000;
   c.fillStyle = "#151619";
   c.fillRect(0, 0, w, h);
   c.save();
-  c.filter = "brightness(1.45) saturate(.82)";
+  c.filter = "brightness(1.3) saturate(.85)";
   const res = photo.width / WIDTH;
   c.drawImage(
     photo,
@@ -691,6 +766,15 @@ export function drawMap(
     w,
     h
   );
+  streets ??= new GroundPainter(f.terrain, 1536, [700, 2800, 7000], "#26444c");
+  // A square is painted again only when the map's middle has moved by a seventh of it.
+  const level = streets.windows.findIndex((across) => across * 0.72 >= Math.max(size, h / scale));
+  if (level >= 0) {
+    streets.update(level, east, north);
+    const across = streets.windows[level],
+      [mx, my] = streets.middles[level];
+    c.drawImage(streets.canvases[level], x(mx - across / 2), y(my + across / 2), across * scale, across * scale);
+  }
   c.restore();
   if (full) {
     c.strokeStyle = "#ffffff59";
@@ -725,10 +809,15 @@ export function drawMap(
     c.font = mono(21);
     // Labels can move around the settlement point. Keep the dot fixed on the
     // projected coordinates and make both the name and marker selectable.
-    for (const town of places) {
+    const inside = (town: Place) => Math.abs(x(town.x) - w / 2) < w / 2 && Math.abs(y(town.y) - h / 2) < h / 2;
+    const shown = places.filter(inside).sort((a, b) => NAMES[a.kind][0] - NAMES[b.kind][0]);
+    for (const town of shown) {
       const tx = x(town.x),
         ty = y(town.y);
-      if (tx < 0 || tx > w || ty < 0 || ty > h) continue;
+      const [rank, , , color] = NAMES[town.kind];
+      // Hills, waters and parks wait until the map is zoomed in.
+      if (rank > 3 && size > 12000) continue;
+      c.font = mono(rank < 3 ? 21 : 17);
       const width = c.measureText(town.name).width + 14;
       const options: { l: number; b: number; sign: number; penalty: number }[] = [];
       for (const dy of [0, -34, 34, -68, 68])
@@ -739,20 +828,15 @@ export function drawMap(
           const overlap = labels.some(
             (r) => r.x < l + width + 1 && r.x + r.width > l - 1 && r.y < b + 32 && r.y + r.height > b
           );
-          // shortcut: x() and y() get the whole place, not t.x and t.y, so they return NaN and
-          // hides is always false (as in the JavaScript); pass t.x and t.y to make it work.
-          const hides = places.some(
-            (t) =>
-              t !== town &&
-              x(t as unknown as number) > l - 12 &&
-              x(t as unknown as number) < l + width + 12 &&
-              Math.abs(y(t as unknown as number) - b - 16) < 28
+          const hides = shown.some(
+            (t) => t !== town && NAMES[t.kind][0] <= rank && x(t.x) > l - 8 && x(t.x) < l + width + 8 && Math.abs(y(t.y) - b - 16) < 22
           );
           options.push({ l, b, sign, penalty: Math.abs(dy) + 1000 * Number(overlap) + 500 * Number(hides) });
         }
       if (!options.length) continue;
-      const { l, b, sign } = options.sort((a, b) => a.penalty - b.penalty)[0];
-      const ink = town.id === origin.id || town.id === pad.id ? mint : gold;
+      const { l, b, sign, penalty } = options.sort((a, b) => a.penalty - b.penalty)[0];
+      if (rank > 2 && penalty >= 1000) continue; // no room until the map is zoomed in
+      const ink = town.id === origin.id ? mint : rank < 3 ? gold : color;
       c.strokeStyle = ink;
       c.lineWidth = 2;
       c.beginPath();
@@ -766,12 +850,14 @@ export function drawMap(
       c.fillStyle = "#0b100ee6";
       c.fillRect(l, b, width, 32);
       c.fillStyle = ink;
-      c.fillRect(tx - 8, ty - 8, 16, 16);
+      const dot = rank < 3 ? 16 : 11;
+      c.fillRect(tx - dot / 2, ty - dot / 2, dot, dot);
       c.fillStyle = white;
       c.textAlign = "left";
       c.fillText(town.name, l + 7, b + 16);
     }
     c.textAlign = "center";
+    c.font = mono(25);
   }
   if (brief || (f.mission && !full)) {
     if (!full) {
@@ -793,10 +879,8 @@ export function drawMap(
     if (brief) {
       c.fillStyle = white;
       c.font = mono(29);
-      c.textAlign = "left";
-      c.fillText(pad.name, x(pad.x) + 30, y(pad.y));
-      c.textAlign = "right";
-      c.fillText(origin.name, x(origin.x) - 32, y(origin.y));
+      c.fillText(pad.name, x(pad.x), y(pad.y) - 38);
+      c.fillText(origin.name, x(origin.x), y(origin.y) + 42);
       c.fillStyle = mint;
       c.beginPath();
       c.arc(x(origin.x), y(origin.y), 15, 0, 2 * Math.PI);
@@ -875,8 +959,9 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
   }
   if (!force && f.time >= previous && f.time - previous < 0.09) return;
   previous = f.time;
-  const place = places.find((p) => Math.hypot(p.x - f.x, p.y - f.y) < 450);
-  label("locality", (place?.name ?? "Kharkiv Oblast") + ", Ukraine");
+  const near = (p: Place) => Math.hypot(p.x - f.x, p.y - f.y);
+  const place = places.filter((p) => NAMES[p.kind][0] < 4 && near(p) < 1200).sort((a, b) => near(a) - near(b))[0];
+  label("locality", (place?.name ?? "Donetsk Oblast") + ", Ukraine");
   $("direction").hidden = !f.mission || !!f.outcome;
   if (f.mission) {
     const goal = guidance(f);
