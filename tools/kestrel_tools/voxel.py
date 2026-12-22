@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .contingency import kestrel_py
-from .geometry import lidar_rays
+from .geometry import lidar_rays, rotation
 
 BEAMS = lidar_rays(19, 72, (-72, 72)).reshape(-1, 3)
 RANGE = 8.
@@ -104,11 +104,8 @@ def fly(config, goal=(18, 0, -3), seed=1, output=None):
                 break
             delta = np.array([0., 0., -3.]) - p
         else:
-            w, x, y, z = s["attitude"]
-            skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
-            rotation = np.eye(3) + 2 * (w * skew + skew @ skew)
             ranges, _ = world.scan(0, BEAMS, RANGE)
-            grid.scan(p, BEAMS @ rotation.T, ranges)
+            grid.scan(p, BEAMS @ rotation(s["attitude"]).T, ranges)
             path = grid.route(cell(p), goal)
             if not path:
                 status = "blocked"
@@ -122,6 +119,7 @@ def fly(config, goal=(18, 0, -3), seed=1, output=None):
     if world.collision:
         status = "collision"
     if output:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(output, path=trace, occupied=sorted(grid.occupied), free=sorted(grid.free))
     error = np.linalg.norm(goal - np.asarray(world.sample()[0]["truth"]))
     return {"status": status, "time": world.time, "occupied": len(grid.occupied), "free": len(grid.free),

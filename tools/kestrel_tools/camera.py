@@ -7,13 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .geometry import rotation
 from .stereo_vo import StereoOdometry
-
-
-def rotation(q):
-    w, x, y, z = q
-    skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
-    return np.eye(3) + 2 * (w * skew + skew @ skew)
 
 
 class StereoTracker(StereoOdometry):

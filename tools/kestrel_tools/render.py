@@ -7,8 +7,9 @@ import cv2
 import mitsuba as mi
 import numpy as np
 
-from .camera import StereoSurvey, rotation
+from .camera import StereoSurvey
 from .contingency import kestrel_py
+from .geometry import rotation
 from .runner import scenario_config
 
 LIGHT = {
@@ -32,11 +33,11 @@ def yard(boxes, light, seed, water):
     for i in range(0, 1024, 128):
         pavement[i:i+2] *= .45
         pavement[:, i:i+2] *= .45
-    paint = np.zeros_like(pavement)
-    cv2.circle(paint, (512, 512), 47, 1., 4)
-    cv2.putText(paint, "H", (490, 535), cv2.FONT_HERSHEY_SIMPLEX, 2, 1., 6)
+    paint = np.zeros(pavement.shape, np.uint8)  # OpenCV 5 draws text on 8-bit images only
+    cv2.circle(paint, (512, 512), 47, 1, 4)
+    cv2.putText(paint, "H", (490, 535), cv2.FONT_HERSHEY_SIMPLEX, 2, 1, 6)
     for i in range(0, 1024, 64):
-        paint[i:i+38, 560:565] = 1.
+        paint[i:i+38, 560:565] = 1
     texture = pavement[..., None] + paint[..., None] * np.array([.58, .38, .025])
     bitmap = mi.Bitmap(np.clip(texture, .015, .96).astype(np.float32))
     direction, sun, sky = LIGHT[light]

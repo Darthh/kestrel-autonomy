@@ -8,6 +8,7 @@ import numpy as np
 
 from .camera import StereoSurvey, StereoTracker
 from .contingency import kestrel_py
+from .geometry import rotation
 
 
 class StereoMap(StereoTracker):
@@ -159,15 +160,15 @@ def fly(config, seconds, seed=1, output=None, map_in=None, gain=1., focal=240.):
         if before == camera.frames or slam.pose is None:
             continue
         if anchor is None:
-            position, (w, x, y, z) = flight.estimated_pose()
-            skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
+            position, attitude = flight.estimated_pose()
             anchor = np.eye(4)
             anchor[:3, 3] = position
-            anchor[:3, :3] = (np.eye(3) + 2 * (w * skew + skew @ skew)) @ camera.R
+            anchor[:3, :3] = rotation(attitude) @ camera.R
         if slam.fixed:
             fix = (anchor @ slam.pose)[:3, 3]
             fused += flight.visual_fix(*fix[:2], 2.)
     if output and slam.keys:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
         slam.save(output, anchor)
     return {"frames": camera.frames, "keyframes": len(slam.keys), "closures": slam.closures,
                 "recoveries": slam.recoveries, "fused": fused, "time": flight.time()}

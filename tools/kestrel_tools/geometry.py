@@ -32,6 +32,13 @@ def buildings(features, origin):
     return "scene_boxes=" + " ".join(f"{v:.12g}" for v in boxes) + "\n"
 
 
+def rotation(q):
+    """Body-to-NED matrix of a unit quaternion (w, x, y, z)."""
+    w, x, y, z = q
+    skew = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
+    return np.eye(3) + 2 * (w * skew + skew @ skew)
+
+
 def lidar_rays(channels, columns, elevation):
     yaw, angle = np.meshgrid(2*np.pi*np.arange(columns)/columns,
                              np.radians(np.linspace(*elevation, channels)))
