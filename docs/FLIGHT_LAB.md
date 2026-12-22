@@ -80,6 +80,27 @@ A profile overlays the scenario and explicit `--set` assignments take precedence
 
 Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit uses each time interval to estimate motor lag and drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
 
+### Measured aircraft, and your own
+
+| Profile | Where the numbers come from |
+| --- | --- |
+| `models/crazyflie_2x.cfg`, `models/crazyflie_21_brushless.cfg` | [Crazyflow](https://github.com/learnsyslab/crazyflow)'s parameters identified from the real aircraft: mass, thrust, motor response, drag and torque. Its Crazyflie 2.x inertia is provisional. Hover power is from the maker's flight times of 7 and 10 minutes |
+| `models/px4_log_quad.cfg` | Fitted here to a quadcopter's public PX4 flight log |
+| `models/euroc_drag.cfg` | Drag only, fitted to recorded flights (below) |
+
+Fly the Crazyflies small and slow, for example `survey = 5 -5 25 5`, `altitude = 12`, `cruise_speed = 2` and little wind.
+
+To match your own aircraft, give `fitlog` a PX4 log (`.ulg`) of an ordinary flight:
+
+```sh
+python -m kestrel_tools.fitlog my_flight.ulg --output my_drone.cfg --mass 1.4 --arm 0.23
+./build/kestrel_sim scenarios/nominal.cfg --profile my_drone.cfg
+```
+
+It fits full thrust over weight, motor lag, sideways drag with the wind beside it, hover power and pack energy. The first 60% of the time in the air is fitted, and the rest scores the result against the generic numbers. A value that predicts no better than the generic one is left out, and the profile says why.
+
+On the public log's unseen part, the fitted drag of 0.162 /s predicts sideways force to 0.43 m/s², against 0.48 with the generic 0.35. That log records thrust commands 20 times a second, too seldom to show motor lag, so the lag was left out. Full thrust is estimated from the hover command as if thrust grew in proportion to it, which understates most propellers. Mass, inertia and arm length do not show in a log.
+
 ### A fit on two recorded flights
 
 The [EuRoC MAV dataset](https://projects.asl.ethz.ch/datasets/euroc-mav/) from Burri et al. includes IMU samples and a motion reference. Download the CSVs separately using the existing EuRoC tool. From the repository root, run

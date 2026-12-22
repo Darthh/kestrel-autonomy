@@ -185,7 +185,7 @@ if(SKBUILD)
   install(TARGETS kestrel_py LIBRARY DESTINATION .)
   install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)
   install(DIRECTORY scenarios/ DESTINATION kestrel_tools/scenarios FILES_MATCHING PATTERN "*.cfg" PATTERN "*.csv")
-  install(FILES models/contingency_policy.json DESTINATION kestrel_tools/models)
+  install(DIRECTORY models/ DESTINATION kestrel_tools/models FILES_MATCHING PATTERN "*.cfg" PATTERN "*.json")
   install(FILES dashboard/live/assets/beam/SHA256SUMS DESTINATION kestrel_tools)
   if(NOT MSVC AND NOT APPLE)  # run on systems with an older C++ library
     foreach(program ${KESTREL_PROGRAMS})
