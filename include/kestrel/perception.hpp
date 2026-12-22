@@ -63,19 +63,21 @@ struct Track {
 
 // Multi-target tracker for stationary ground targets: global-nearest-neighbour association
 // inside a chi-square gate, a Kalman update per track, M-hit confirmation, and deletion of
-// tentative tracks that go unseen. Confirmed tracks are kept: the targets do not move, or (at
-// sea) all drift together with a known surface current.
+// tentative tracks that go unseen. Confirmed tracks are kept: the targets do not move, (at sea)
+// all drift together with a known surface current, or wander on foot at up to a known pace.
 class TargetTracker {
  public:
   void update(const std::vector<Detection>& detections, double t);
   const std::vector<Track>& tracks() const { return tracks_; }
   void setDrift(const Vec2& velocity) { drift_ = velocity; }
+  void setWalk(double speed) { walk_ = speed; }  // m/s: they wander, so a track unseen grows less certain
   std::vector<Track> tracksAt(double t) const;  // carried forward with the drift to time t
   int confirmed() const;
 
  private:
   std::vector<Track> tracks_;
   Vec2 drift_ = Vec2::Zero();
+  double walk_ = 0.0;
   int next_id_ = 1;
   double last_t_ = 0.0;
   std::set<std::pair<int, int>> distinct_;  // tracks seen in the same frame: two different targets
@@ -90,5 +92,25 @@ std::vector<std::pair<std::size_t, std::size_t>> nearestNeighbour(const std::vec
 // `count` targets placed uniformly in the survey rectangle (north0 east0 north1 east1).
 std::vector<Vec2> placeTargets(int count, const std::array<double, 4>& area, std::uint64_t seed,
                                const Buildings* buildings = nullptr);
+
+// People wandering on foot: each walks straight for kWalkLeg seconds, then picks a new direction,
+// keeping inside the area and out of buildings (someone with nowhere to go waits out the leg).
+constexpr double kWalkLeg = 20.0;
+class Walkers {
+ public:
+  Walkers(std::vector<Vec2> people, double speed, const std::array<double, 4>& area, std::uint64_t seed);
+  const std::vector<Vec2>& at(double t, const Buildings* buildings = nullptr);  // t never goes back
+
+ private:
+  void turn(std::size_t i, const Buildings* buildings);
+  std::vector<Vec2> p_, v_;
+  double speed_, t_ = 0.0;
+  std::array<double, 4> area_;
+  std::vector<double> until_;
+  std::vector<Rng> rng_;  // one each, so where someone is does not depend on how often it is asked
+};
+
+// The variance a wandering person's place gains each second, m^2/s per axis.
+constexpr double walkNoise(double speed) { return 0.5 * speed * speed * kWalkLeg; }
 
 }  // namespace kestrel

@@ -206,7 +206,8 @@ std::string LiveSession::layers() const {
     << ",\"comm_range\":" << num(s.comm_range, 1) << ",\"cruise_speed\":" << num(s.cruise_speed, 1) << ",\"wing_speed\":" << num(s.wing_speed, 1) << ",\"altitude\":"
     << num(s.altitude, 1) << "},";
   if (s.sar_targets > 0)
-    o << "\"rescue_drift\":[" << num(s.target_drift[0]) << "," << num(s.target_drift[1]) << "],";
+    o << "\"rescue_drift\":[" << num(s.target_drift[0]) << "," << num(s.target_drift[1]) << "],\"rescue_spread\":"
+      << num(walkNoise(s.target_walk)) << ",";
   zonesJson(o, "no_fly_zones", s.no_fly_zones, b.no_fly_zones.size());
   o << ",";
   zonesJson(o, "gps_jammers", s.gps_jammers, b.gps_jammers.size());

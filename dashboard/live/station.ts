@@ -1518,7 +1518,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     if (map.in3D) {
       map.dirty = true;
       map.draw();
-      c.drawImage(map.canvas, 0, 0, out.width, out.height);
+      c.drawImage(map.cityCanvas.hidden ? map.canvas : map.cityCanvas, 0, 0, out.width, out.height);
     } else {
       if (map.mode === "street") throw Error("Choose local imagery or relief to save a map.");
       const bounds = source.getBoundingClientRect(),

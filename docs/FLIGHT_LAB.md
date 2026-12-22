@@ -54,8 +54,12 @@ from kestrel_tools.city import City, person
 city = City("san-diego")
 shot = city.shot((0, 0, -60), yaw=45, pitch=-30, hour=17, things=[person(40, 40)])   # north, east, down in m
 shot.rgb, shot.depth, shot.label, shot.object
+shot = city.shot((0, 0, -60), yaw=45, pitch=-30, things=[city.street(12.0)])         # with the traffic 12 s in
 config = city.scenario((100, -300, 700, 300))   # the same ground and buildings as scenario lines
+config += city.vehicles((-900, -900, 900, 900), 3)   # and three cars on real streets, for a track mission
 ```
+
+About 6,000 cars and 2,000 people move along each city's real streets and footpaths. They keep to the right, obey one-way streets and speed limits, and slow for corners. `city.movers(t, walking=False)` gives everyone's position and heading at a time, always in the same order, and each keeps its object number from picture to picture. KestrelBeam, the station's 3D map and the drones' cameras show the same traffic at the same second.
 
 A dataset folder holds `rgb/`, `label/` and 16-bit `depth/` PNGs (centimetres, 0 for sky), `object/` arrays, `poses.csv`, and `annotations.json` with boxes and masks in COCO's format. `poses.csv` gives the camera's right, down and forward axes in north, east, down.
 
@@ -64,6 +68,7 @@ With the scenario lines loaded, the Python `World` collides with the buildings, 
 A 640 × 480 picture takes about 50 ms on a 24-thread desktop, and up to 250 ms when the view moves to a place whose shadows are not drawn yet. Keep in mind:
 
 - The aerial photo contains boats and parked cars that have no label. Only the modeled ones do.
+- The traffic is made up. Nobody stops at lights, gives way or avoids a collision, and the simulated flight does not collide with cars or people.
 - `boat` also covers docks, piers and moored ships.
 - Windows, wall colors and tree shapes are generated. Tall buildings' roofs are plain.
 - The camera is a perfect pinhole, with no lens distortion, blur or sensor noise. The stereo camera's `blur` and contrast still apply.

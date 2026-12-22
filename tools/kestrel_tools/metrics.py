@@ -109,7 +109,8 @@ def swarm_metrics(data: dict) -> dict:
 
 
 def sar_metrics(summary: dict) -> dict:
-    """Match confirmed tracks to true targets (nearest first, within 20 m, one to one)."""
+    """Match confirmed tracks to true targets (nearest first, one to one), within 20 m or,
+    for people who may have walked on since they were seen, the track's own 3 sigma."""
     targets = np.array(summary.get("sar_targets", []), dtype=float).reshape(-1, 2)
     tracks = np.array(summary.get("sar_tracks", []), dtype=float).reshape(-1, 4)
     if not len(targets):
@@ -117,7 +118,7 @@ def sar_metrics(summary: dict) -> dict:
     pairs = sorted((np.hypot(*(tr[:2] - tg)), i, j) for i, tr in enumerate(tracks) for j, tg in enumerate(targets))
     used_tr, used_tg, errors, within = set(), set(), [], []
     for d, i, j in pairs:
-        if d > 20.0 or i in used_tr or j in used_tg:
+        if d > max(20.0, 3.0 * tracks[i][2]) or i in used_tr or j in used_tg:
             continue
         used_tr.add(i)
         used_tg.add(j)

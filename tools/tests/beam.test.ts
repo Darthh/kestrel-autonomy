@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { SIZE, STRIDE, cityMesh, dot, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
 import type { City, CityMeta, Vec3 } from "../../dashboard/live/beam-model.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
+import { place, readStreets } from "../../dashboard/live/streets.ts";
 
 const file = (name: string) => readFileSync(new URL("../../dashboard/live/" + name, import.meta.url));
 const bytes = (name: string) => new Uint8Array(file(name)).buffer;
@@ -85,7 +86,7 @@ test("the packed city matches its index and stands on San Diego", () => {
   const R = 6378137;
   assert.ok(Math.abs((lng * Math.PI * R) / 180 - e) < 1.5 && Math.abs(R * Math.asinh(Math.tan((lat * Math.PI) / 180)) - n) < 1.5);
   assert.ok(w < e && s < n);
-  assert.ok(meta.counts.prisms > 25000 && meta.counts.trees > 50000 && meta.counts.lights > 10000 && meta.counts.cars > 10000);
+  assert.ok(meta.counts.prisms > 25000 && meta.counts.trees > 50000 && meta.counts.lights > 10000 && meta.counts.cars > 5000);
   let houses = 0;
   for (let i = 0; i < city.prisms.length; i += 4) if ((city.prisms[i] >> 8) & 0x7f) houses++;
   assert.ok(houses > 7000, `${houses} pitched roofs`);
@@ -124,4 +125,26 @@ test("KestrelBeam sits after Drone Simulator, and the master lights sit left of 
   assert.match(page, /data-go="drone-simulator">Drone Simulator<\/button>\s*<button data-go="kestrelbeam">KestrelBeam</);
   const order = ['</header>', 'id="masterWarning"', 'id="masterCaution"', "Survey lanes</small>"].map((s) => page.indexOf(s));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
+test("cars and people are where the Python camera puts them", () => {
+  const loops = readStreets(bytes(folder + "streets.bin"));
+  const out = new Float32Array(5 * 7000);
+  // The same numbers as tools/tests/test_city.py.
+  for (const [walking, number, there] of [
+    [false, 0, [1030.43, -1270.02, 2.96]],
+    [false, 5000, [146.59, -66.35, 3.57]],
+    [true, 900, [-1017.5, 2020.24, 5.5]],
+  ] as [boolean, number, number[]][]) {
+    const count = place(loops, walking, 100, [0, 0], 1e4, out);
+    const at = Array.from({ length: count }, (_, k) => k).find((k) => out[5 * k + 4] === number)!;
+    there.forEach((v, i) => assert.ok(Math.abs(out[5 * at + i] - v) < 0.05, `${out[5 * at + i]} is not ${v}`));
+  }
+  // Only those near the camera are placed, each keeps its number, and time may run backwards.
+  const near = place(loops, false, -40, [0, 0], 500, out);
+  assert.ok(near > 20 && near < 2000);
+  for (let k = 0; k < near; k++) assert.ok(Math.hypot(out[5 * k], out[5 * k + 1]) <= 500);
+  assert.equal(new Set(Array.from({ length: near }, (_, k) => out[5 * k + 4])).size, near);
+  assert.equal(place(loops, false, 0, [0, 0], 1e4, new Float32Array(50)), 10);
+  assert.throws(() => readStreets(bytes(folder + "streets.bin").slice(0, -8)));
 });

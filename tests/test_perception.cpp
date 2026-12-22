@@ -171,3 +171,53 @@ TEST(TargetTracker, FollowsPeopleDriftingWithAKnownCurrent) {
   EXPECT_EQ(tracker.tracks().size(), 1u);
   EXPECT_NEAR((tracker.tracksAt(400.0)[0].x - Vec2(0.4, 0.3) * 400.0).norm(), 0.0, 1.0);
 }
+
+TEST(Walkers, StayInTheAreaOutOfBuildingsAndAgreeAtAnyTimeStep) {
+  const Buildings buildings({{{{40.0, 40.0}, {40.0, 60.0}, {60.0, 60.0}, {60.0, 40.0}}, 0.0, 10.0}});
+  const std::array<double, 4> area{0.0, 0.0, 100.0, 100.0};
+  const std::vector<Vec2> start = placeTargets(20, area, 5, &buildings);
+  Walkers fine(start, 1.0, area, 9), coarse(start, 1.0, area, 9);
+  double moved = 0.0;
+  for (int k = 1; k <= 3000; ++k) {
+    const std::vector<Vec2> before = fine.at(0.2 * (k - 1), &buildings);
+    const std::vector<Vec2>& now = fine.at(0.2 * k, &buildings);
+    for (std::size_t i = 0; i < now.size(); ++i) {
+      EXPECT_LE((now[i] - before[i]).norm(), 0.2 + 1e-9);
+      ASSERT_TRUE(now[i].minCoeff() >= -1e-9 && now[i].maxCoeff() <= 100.0 + 1e-9);
+      ASSERT_FALSE(std::isfinite(buildings.roof(now[i].x(), now[i].y())));
+      moved += (now[i] - before[i]).norm();
+    }
+  }
+  EXPECT_GT(moved / 20.0, 400.0);  // of 600 m at 1 m/s: they rarely have nowhere to go
+  coarse.at(7.0, &buildings);
+  const std::vector<Vec2>& there = coarse.at(600.0, &buildings);
+  for (std::size_t i = 0; i < there.size(); ++i) EXPECT_NEAR((there[i] - fine.at(600.0, &buildings)[i]).norm(), 0.0, 1e-6);
+}
+
+TEST(TargetTracker, KeepsPeopleWhoWalkedWhileUnseen) {
+  // Seen, then again 80 s later wherever each has wandered to. The walk's own uncertainty keeps the
+  // track, and says honestly how far off it may be. Without it, the same person is counted twice.
+  const std::array<double, 4> area{-500.0, -500.0, 500.0, 500.0};
+  const Mat2 R = Mat2::Identity();
+  int kept = 0, kept_blind = 0, inside = 0;
+  for (std::uint64_t seed = 0; seed < 100; ++seed) {
+    Walkers person({Vec2::Zero()}, 0.5, area, seed);
+    TargetTracker walking, blind;
+    walking.setWalk(0.5);
+    const auto look = [&](double t) {
+      const Vec2 p = person.at(t)[0];
+      walking.update({{p, R}}, t);
+      blind.update({{p, R}}, t);
+    };
+    for (int i = 0; i < 5; ++i) look(0.2 * i);
+    const Track last = walking.tracksAt(80.0)[0];
+    const Vec2 off = person.at(80.0)[0] - last.x;
+    inside += off.dot(last.P.inverse() * off) < 9.21 ? 1 : 0;
+    for (int i = 0; i < 5; ++i) look(80.0 + 0.2 * i);
+    kept += walking.confirmed() == 1 ? 1 : 0;
+    kept_blind += blind.confirmed() == 1 ? 1 : 0;
+  }
+  EXPECT_GE(kept, 90);  // the rest walked so far that a second person is the likelier story
+  EXPECT_GE(inside, 97);
+  EXPECT_LT(kept_blind, 60);
+}

@@ -36,12 +36,14 @@ export class CityWorld {
     const { city } = this.site,
       path = `assets/beam/${city!.key}/`;
     await this.beam.load(city!.key);
-    this.light(15);
+    this.light(15, 0);
     this.ready = true;
     this.wake();
     await this.beam.loadPhotos(path, this.wake).catch(() => {}); // the coarser map fills in
   }
-  light(hour: number) {
+  /** The time of day, and the seconds into the flight that place the traffic and the people. */
+  light(hour: number, t: number) {
+    this.beam.clock = t;
     if (hour === this.hour) return;
     this.hour = hour;
     this.beam.setHour(hour);

@@ -429,6 +429,7 @@ interface ScenarioOptions {
   sea_state?: number;
   agent_failures?: string;
   sar_targets?: number;
+  target_walk?: number;
   detect_prob?: number;
   skill?: string;
   skill_args?: string;
@@ -491,7 +492,7 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
     if (p.loss >= opts.duration) throw Error("Choose a failure time inside the simulation.");
     opts.agent_failures = "1@" + p.loss;
   }
-  if (m.rescue) opts.sar_targets = m.rescue;
+  if (m.rescue) Object.assign(opts, { sar_targets: m.rescue, target_walk: 0.5 }); // lost, tired and on foot
   if (m.rescue || p.id === "sea_search") opts.detect_prob = 0.85 * weather[p.weather][1];
   if (p.skill !== "survey") {
     opts.skill = p.skill;

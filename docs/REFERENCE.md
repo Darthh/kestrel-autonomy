@@ -301,6 +301,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
 | `armor_column` | 3 drones track a red column (tank, 2 APCs, SAM) on the roads while the SAM fires on them | Custody 78 to 86 % on seeds 1 to 10 (84 % without the SAM); 1.2 drones lost on average, never more than 2 |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
+| `sar_walking` | The same people, walking about at 0.5 m/s | 20/20 find at least 9 of 10 (99.5 % on average), one false track on 6 of 20 runs; every final position inside the tracker's own 3σ, which reaches tens of metres for someone last seen minutes ago |
 | `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 4.9 m, always inside the tracker's own 3σ |
 | `sea_search` | 6 people adrift at 0.4 m/s, sea clutter; drifting expanding square from a ship | 20/20 find everyone, inside the tracker's 3σ, and land back on the deck; one false track on 3 of 20 runs |
 | `swarm_ddil` | 3 drones; radio 1.5 s late, 30 % loss, 5 messages/s, range shorter than the area | 20/20 cover every lane with none flown twice; closest approach 11.2 m (29 m typical) |
@@ -1264,6 +1265,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `battery_drain_wing` | built-in estimate | %/s in wing flight for a VTOL (cruise and return costs then use it) |
 | `ambient_temp` | 20 °C | Air temperature, and the battery pack's at take-off |
 | `thrust_to_weight`, `motor_tau` | 2, 0.04 s | Most rotor thrust as a multiple of the unloaded weight (must lift any payload), and the motors' spin-up time constant |
+| `target_walk` | 0 | People on land wander at this speed (m/s, up to 3), turning every 20 s and keeping inside the survey area and out of buildings. Tracks grow less certain while a person is out of sight |
 | `target_drift` | 0 0 | People in the water drift with the current (m/s north, east) |
 | `rotor_model`, `rotors` | 0, 4 | Six-degree-of-freedom rotor model, quad X or hex X (multirotor airframe only) |
 | `motor_failures`, `motor_fail_efficiency` | none, 0 | Rotor failures like `1@150` (single multirotor with `rotor_model`); the share of thrust a failed rotor keeps |

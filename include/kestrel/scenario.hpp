@@ -285,6 +285,7 @@ struct Scenario {
   // A plug-in skill (autonomy_api.hpp) flies the mission instead of the lawnmower survey.
   std::string skill;                    // empty: the survey; else orbit | expanding_square | rogue | a registered plug-in
   std::vector<double> skill_args;
+  double target_walk = 0.0;  // m/s: people on land wander at this pace instead of waiting where they are
   std::array<double, 2> target_drift{0.0, 0.0};  // m/s north, east: people in the water drift with the current
   // A flight plan as waypoints (north, east as for home; height above the home pad; m) in place of the lawnmower
   // survey, such as a ground station uploads (kestrel_mavlink --autopilot), and what to do after

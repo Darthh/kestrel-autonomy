@@ -316,6 +316,11 @@ struct AgentSim::State {
       cam.bearing_sigma *= 2.0;
       thermal = std::make_unique<SarCamera>(cam, sar_start, seed + 271828);
       thermal_tracker.setDrift(Vec2(s.target_drift[0], s.target_drift[1]));
+      if (s.target_walk > 0.0) {
+        walkers.emplace(sar_start, s.target_walk, s.survey, scene_seed * 41 + 3);
+        tracker.setWalk(s.target_walk);
+        thermal_tracker.setWalk(s.target_walk);
+      }
     }
     if (csv != nullptr) writeHeader(*csv);
   }
@@ -363,6 +368,7 @@ struct AgentSim::State {
   DeepPtr<SarCamera> camera, thermal;
   TargetTracker tracker, thermal_tracker;
   std::vector<Vec2> sar_start;  // where the people were at t = 0; they drift with target_drift
+  std::optional<Walkers> walkers;  // or wander on foot (target_walk)
   long camera_every = 1;
   GroundTexture ground;
   Rng map_rng;  // its own stream, so switching map navigation on leaves the rest of the run alike
@@ -958,8 +964,8 @@ bool AgentSim::State::step() {
     if (n % range_every == 0) height_agl += 0.3 * (vehicle.laserRange() - height_agl);
     if (camera && n % camera_every == 0 && height_agl > 10.0) {
       const Vec2 drift(s.target_drift[0], s.target_drift[1]);
-      if (drift.squaredNorm() > 0.0) {
-        std::vector<Vec2> now = sar_start;
+      if (drift.squaredNorm() > 0.0 || walkers) {
+        std::vector<Vec2> now = walkers ? walkers->at(tn, terrain.buildings()) : sar_start;
         for (Vec2& p : now) p += drift * tn;
         thermal->setTargets(now);
         camera->setTargets(std::move(now));
@@ -1250,7 +1256,7 @@ RunResult AgentSim::result() const {
   result.final_position = st_->vehicle.truth().p;
   result.safety_overrides = st_->safety.overrides();
   if (st_->camera) {
-    result.sar_targets = st_->sar_start;  // where the people are when the run ends
+    result.sar_targets = st_->walkers ? Walkers(*st_->walkers).at(result.end_time, st_->terrain.buildings()) : st_->sar_start;  // at the end
     for (Vec2& p : result.sar_targets) p += Vec2(st_->s.target_drift[0], st_->s.target_drift[1]) * result.end_time;
     for (const Track& tr : st_->tracker.tracksAt(result.end_time)) {
       if (tr.confirmed_at >= 0.0) result.sar_tracks.push_back(tr);
