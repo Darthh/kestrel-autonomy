@@ -14,6 +14,7 @@ os.environ["MAVLINK20"] = "1"  # before pymavlink is imported
 mavutil = pytest.importorskip("pymavlink.mavutil")
 from pymavlink.dialects.v20 import common as mavlink  # noqa: E402
 
+from kestrel_tools.drone import Refused, simulate  # noqa: E402
 from kestrel_tools.runner import find_sim  # noqa: E402
 
 EARTH_RADIUS = 6378137.0
@@ -51,6 +52,18 @@ def test_frames_match_pymavlink_byte_for_byte():
         "MISSION_ITEM_INT": mav.mission_item_int_encode(255, 190, 3, 6, 16, 1, 1, 0.5, 2.0, 0.0, -1.25, 473977420, 85455940, 30.5, 0),
         "COMMAND_LONG": mav.command_long_encode(42, 1, 400, 2, 1.0, 0, 0, 0, 0, 0, 518.5),
         "COMMAND_ACK": mav.command_ack_encode(300, 2, 0, 0, 255, 190),
+        "COMMAND_INT": mav.command_int_encode(42, 1, 6, 192, 0, 0, -1.0, 0, 0, 0, 473977420, 85455940, 25.5),
+        "SET_POSITION_TARGET_LOCAL_NED": mav.set_position_target_local_ned_encode(4000, 42, 1, 1, 0xDC0, 10.5, -4.0, -20.0, 1.5, 0.25, -0.5, 0, 0, 0, 1.0, 0),
+        "SET_POSITION_TARGET_GLOBAL_INT": mav.set_position_target_global_int_encode(4000, 42, 1, 6, 0xDC0, 473977420, 85455940, 20.0, 1.5, 0, 0, 0, 0, 0, 0, 0),
+        "PARAM_REQUEST_READ": mav.param_request_read_encode(42, 1, b"GF_RADIUS", -1),
+        "PARAM_REQUEST_LIST": mav.param_request_list_encode(42, 1),
+        "PARAM_VALUE": mav.param_value_encode(b"GF_RADIUS", 350.5, 9, 8, 2),
+        "PARAM_SET": mav.param_set_encode(42, 1, b"GF_RADIUS", 350.5, 9),
+        "LOCAL_POSITION_NED": mav.local_position_ned_encode(4000, 10.5, -4.0, -20.0, 1.5, 0.25, -0.5),
+        "GPS_RAW_INT": mav.gps_raw_int_encode(200000, 3, 473977420, 85455940, 488000, 65535, 65535, 65535, 65535, 10),
+        "HOME_POSITION": mav.home_position_encode(473977420, 85455940, 488000, 1.0, 2.0, 0, [1, 0, 0, 0], 0, 0, 0),
+        "EXTENDED_SYS_STATE": mav.extended_sys_state_encode(0, 2),
+        "AUTOPILOT_VERSION": mav.autopilot_version_encode(156044, 1 << 24, 0, 0, 0, [0] * 8, [0] * 8, [0] * 8, 0, 0, 0),
     }
     assert set(ours) == set(expected)
     for name, msg in expected.items():
@@ -267,6 +280,55 @@ def test_a_plan_the_simulator_refuses_fails_and_the_link_stays_up(tmp_path):
     finally:
         sim.kill()
     assert "cannot fly that plan" in sim.communicate(timeout=30)[0]  # too far, or no generated atlas on this machine
+
+
+def test_live_control_settings_and_fence_through_the_python_client():
+    """kestrel_tools.drone against the real thing: steer it, change it, fence it, bring it home."""
+    with simulate("wind_speed = 3\nfence_areas = out_circle -160 0 40", speed=8) as drone:
+        with pytest.raises(Refused):
+            drone.go(50, 0, 20, wait=False)  # still on the pad
+        drone.takeoff(25)
+        drone.go(60, 30, 30)
+        assert math.dist(drone.position, (60, 30, 30)) < 6 and drone.mode == "hold"
+
+        before = drone.position
+        drone.move(4, 0, 1, seconds=8)
+        moved = [b - a for a, b in zip(before, drone.position)]
+        assert 24 < moved[0] < 42 and abs(moved[1]) < 4 and 4 < moved[2] < 12
+        time.sleep(0.5)  # 4 s of flight
+        with pytest.raises(Refused):
+            drone.set_mode("offboard")  # nothing streaming any more
+
+        # Live control that goes quiet ends in a hold within a second or so, not a fly-away.
+        drone.send(velocity=(0, 5, 0))
+        time.sleep(0.05)
+        drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 6, 0)
+        start = drone.position[1]
+        time.sleep(1.2)  # near 10 s of flight
+        assert drone.position[1] - start < 20
+
+        settings = drone.settings()
+        assert len(settings) == 8 and settings["GF_RADIUS"] == 800
+        drone.set("MIS_SPEED", 7)
+        assert drone.get("MIS_SPEED") == 7
+        with pytest.raises(Refused):
+            drone.set("MIS_SPEED", 5000)
+        assert drone.get("MIS_SPEED") == 7
+
+        drone.fence([(-100, -100), (-100, 250), (250, 250), (250, -100)], outside=[[(20, 60), (20, 120), (60, 120), (60, 60)]])
+        with pytest.raises(Refused):
+            drone.go(400, 0, 30)
+        drone.go(20, 160, 30)
+        with pytest.raises(Refused):
+            drone.fence([(0, 0), (1, 1)])  # two corners are no area
+        with pytest.raises(Refused):
+            drone.fence(circles=[(200000, 0, 50)])  # beyond the map: refused, and the old fence stays
+        drone.fence()  # clearing it leaves the scenario's own area closed
+        drone.go(60, 90, 30)
+        with pytest.raises(Refused):
+            drone.go(-160, 0, 30)
+        drone.home()
+        assert math.dist(drone.position, (0, 0, 0)) < 3
 
 
 KEY = hashlib.sha256(b"kestrel test key, not a real one").digest()

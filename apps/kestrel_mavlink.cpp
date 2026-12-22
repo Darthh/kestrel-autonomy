@@ -210,6 +210,44 @@ void printExamples() {
   mav::SysStatus ss;
   ss.sensors_present = 0x2F, ss.sensors_enabled = 0x2F, ss.sensors_health = 0x27, ss.load = 250, ss.battery_remaining = 87;
   hex("SYS_STATUS", mav::encode(ss, 7, kSysId, kCompId));
+  mav::CommandInt ci;
+  ci.param1 = -1.0f, ci.x = 473977420, ci.y = 85455940, ci.z = 25.5f, ci.command = 192, ci.target_system = 42, ci.target_component = 1, ci.frame = 6;
+  hex("COMMAND_INT", mav::encode(ci, 7, kSysId, kCompId));
+  mav::SetPositionTargetLocalNed sl;
+  sl.time_boot_ms = 4000, sl.x = 10.5f, sl.y = -4.0f, sl.z = -20.0f, sl.vx = 1.5f, sl.vy = 0.25f, sl.vz = -0.5f, sl.yaw = 1.0f;
+  sl.type_mask = 0xDC0, sl.target_system = 42, sl.target_component = 1;
+  hex("SET_POSITION_TARGET_LOCAL_NED", mav::encode(sl, 7, kSysId, kCompId));
+  mav::SetPositionTargetGlobalInt sg;
+  sg.time_boot_ms = 4000, sg.lat_int = 473977420, sg.lon_int = 85455940, sg.alt = 20.0f, sg.vx = 1.5f, sg.type_mask = 0xDC0, sg.target_system = 42, sg.target_component = 1;
+  hex("SET_POSITION_TARGET_GLOBAL_INT", mav::encode(sg, 7, kSysId, kCompId));
+  const mav::ParamId id{'G', 'F', '_', 'R', 'A', 'D', 'I', 'U', 'S'};
+  mav::ParamRequestRead pr;
+  pr.param_index = -1, pr.target_system = 42, pr.target_component = 1, pr.param_id = id;
+  hex("PARAM_REQUEST_READ", mav::encode(pr, 7, kSysId, kCompId));
+  mav::ParamRequestList pl;
+  pl.target_system = 42, pl.target_component = 1;
+  hex("PARAM_REQUEST_LIST", mav::encode(pl, 7, kSysId, kCompId));
+  mav::ParamValue pv;
+  pv.param_value = 350.5f, pv.param_count = 8, pv.param_index = 2, pv.param_id = id;
+  hex("PARAM_VALUE", mav::encode(pv, 7, kSysId, kCompId));
+  mav::ParamSet ps;
+  ps.param_value = 350.5f, ps.target_system = 42, ps.target_component = 1, ps.param_id = id;
+  hex("PARAM_SET", mav::encode(ps, 7, kSysId, kCompId));
+  mav::LocalPositionNed lp;
+  lp.time_boot_ms = 4000, lp.x = 10.5f, lp.y = -4.0f, lp.z = -20.0f, lp.vx = 1.5f, lp.vy = 0.25f, lp.vz = -0.5f;
+  hex("LOCAL_POSITION_NED", mav::encode(lp, 7, kSysId, kCompId));
+  mav::GpsRawInt gr;
+  gr.time_usec = 200000, gr.lat = 473977420, gr.lon = 85455940, gr.alt = 488000, gr.fix_type = 3, gr.satellites_visible = 10;
+  hex("GPS_RAW_INT", mav::encode(gr, 7, kSysId, kCompId));
+  mav::HomePosition ho;
+  ho.latitude = 473977420, ho.longitude = 85455940, ho.altitude = 488000, ho.x = 1.0f, ho.y = 2.0f;
+  hex("HOME_POSITION", mav::encode(ho, 7, kSysId, kCompId));
+  mav::ExtendedSysState es;
+  es.landed_state = 2;
+  hex("EXTENDED_SYS_STATE", mav::encode(es, 7, kSysId, kCompId));
+  mav::AutopilotVersion av;
+  av.capabilities = 156044, av.flight_sw_version = 1u << 24;
+  hex("AUTOPILOT_VERSION", mav::encode(av, 7, kSysId, kCompId));
   mav::MissionRequestList rl;
   rl.target_system = 255, rl.target_component = 190, rl.mission_type = 1;
   hex("MISSION_REQUEST_LIST", mav::encode(rl, 7, kSysId, kCompId));
@@ -298,7 +336,7 @@ std::string fmt(double v) {
 // Kestrel's own autopilot, driven by a ground station (see the top of this file).
 void runAutopilot(const Options& o) {
   if (!(o.speed > 0.0)) throw std::invalid_argument("--autopilot runs paced: --speed must be above 0");
-  const Config base = o.scenario.empty() ? Config{} : Config::load(o.scenario);
+  Config base = o.scenario.empty() ? Config{} : Config::load(o.scenario);  // parameters and the fence change it
   const Scenario s0 = Scenario::fromConfig(base);
   if (s0.agents != 1 || s0.ship || !s0.skill.empty() || s0.mission_type != "survey") {
     throw std::invalid_argument("--autopilot flies one vehicle from a pad: no swarm, ship, skill or track scenario");
@@ -349,8 +387,94 @@ void runAutopilot(const Options& o) {
     if (plan.takeoff > 0.0) lines.push_back("altitude = " + fmt(plan.takeoff));
     return lines;
   };
-  auto act = [&](const mav::CommandLong& c) -> std::uint8_t {
+  std::vector<std::string> flown;  // the plan's lines, once launched
+  // Take one scenario line into use, in the air too. False, and nothing changed, when it is refused.
+  auto apply = [&](const std::string& line) {
+    try {
+      Config next = base;
+      next.set(line);
+      Scenario::fromConfig(next);
+      if (sim) {
+        Config now = next;
+        for (const auto& l : flown) now.set(l);
+        if (line.rfind("altitude", 0) == 0) now.set(line);
+        sim->updateScenario(Scenario::fromConfig(now));
+      }
+      base = std::move(next);
+      return true;
+    } catch (const std::exception& e) {
+      std::cout << "kestrel_mavlink: refused " << line.substr(0, 80) << ": " << e.what() << std::endl;
+      return false;
+    }
+  };
+  // An uploaded fence joins the scenario's own, which no upload can take away. It is accepted only once it is enforced.
+  const std::string own_fence = base.text("fence_areas", "");
+  server.use_fence = [&](const std::vector<mav::MissionItemInt>& items) {
+    const std::string added = mav::toFenceAreas(items, o.lat0, o.lon0);
+    if (!apply("fence_areas = " + own_fence + (own_fence.empty() || added.empty() ? "" : ", ") + added)) throw mav::PlanError(mav::kMissionInvalid, "the fence was refused");
+  };
+  // Settings a ground station can read and change: scenario keys, checked as such.
+  struct Param {
+    const char* name;
+    const char* key;
+    double Scenario::* value;
+  };
+  static constexpr Param kParams[] = {{"MIS_SPEED", "cruise_speed", &Scenario::cruise_speed}, {"MIS_ALTITUDE", "altitude", &Scenario::altitude},
+                                      {"GF_RADIUS", "fence_radius", &Scenario::fence_radius}, {"GF_BLD_CLEAR", "building_clearance", &Scenario::building_clearance},
+                                      {"BAT_RESERVE", "battery_reserve", &Scenario::battery_reserve}, {"BAT_CRITICAL", "battery_critical", &Scenario::battery_critical},
+                                      {"COM_LINK_LOSS_T", "link_timeout", &Scenario::link_timeout}, {"NAV_SIGMA_MAX", "nav_sigma_max", &Scenario::nav_sigma_max}};
+  constexpr std::size_t kParamCount = std::size(kParams);
+  auto paramName = [](const mav::ParamId& id) { return std::string(id.begin(), std::find(id.begin(), id.end(), '\0')); };
+  auto sendParam = [&](std::size_t i) {
+    mav::ParamValue p;
+    p.param_value = static_cast<float>(Scenario::fromConfig(base).*kParams[i].value);
+    p.param_count = static_cast<std::uint16_t>(kParamCount);
+    p.param_index = static_cast<std::uint16_t>(i);
+    std::copy_n(kParams[i].name, std::char_traits<char>::length(kParams[i].name), p.param_id.begin());
+    send(mav::encode(p, seq++, kSysId, kCompId, sign));
+  };
+  // Live control: the last setpoint, and when it came, on the simulation's clock.
+  Mission::Steer setpoint;
+  double setpoint_t = -1e9;
+  mav::AutoMode auto_mode = mav::kAutoReady;
+  auto toLocal = [&](double lat, double lon, double up) {
+    return Vec3((lat - o.lat0) * rad * kEarthRadius, (lon - o.lon0) * rad * kEarthRadius * std::cos(o.lat0 * rad), -up);
+  };
+  // A position is taken whole or not at all, and so is a velocity; the rest of the message is not used.
+  auto takeSetpoint = [&](std::uint16_t mask, const Vec3& p, Vec3 v, bool body) {
+    Mission::Steer s;
+    s.to_position = (mask & 7) == 0;
+    const bool moving = (mask & 56) == 0;
+    if (((mask & 7) != 0 && (mask & 7) != 7) || ((mask & 56) != 0 && (mask & 56) != 56) || (!s.to_position && !moving) || (body && s.to_position)) return;
+    if (body && sim) {
+      const double yaw = yawOf(sim->navigation().state().q.toRotationMatrix());
+      v = Vec3(std::cos(yaw) * v.x() - std::sin(yaw) * v.y(), std::sin(yaw) * v.x() + std::cos(yaw) * v.y(), v.z());
+    }
+    if (s.to_position) s.position = p;
+    if (moving) s.velocity = v;
+    if (!s.position.allFinite() || !s.velocity.allFinite() || s.position.norm() > 1e5 || (s.to_position && !(p.z() < 0.0))) return;
+    setpoint = s;
+    setpoint_t = sim ? sim->time() : -1e9;
+    if (sim && !over && sim->mission().steered() && auto_mode == mav::kAutoReady) sim->mission().steer(s);
+  };
+  auto ours = [](std::uint8_t target) { return target == kSysId || target == 0; };
+  auto sendVersion = [&] {
+    mav::AutopilotVersion v;
+    // Integer missions and commands, live control in local and global frames, MAVLink 2, geofence, float parameters.
+    v.capabilities = 4 | 8 | 128 | 256 | 8192 | 16384 | 131072;
+    v.flight_sw_version = 1u << 24;
+    send(mav::encode(v, seq++, kSysId, kCompId, sign));
+  };
+  // Fly to a place and stay until told otherwise.
+  auto hold = [&](bool steerable, const Vec3& at) -> std::uint8_t {
+    if (!steerable) return mav::kDenied;
+    auto_mode = mav::kAutoHold;
+    sim->mission().steer({true, at, Vec3::Zero(), true});
+    return mav::kAccepted;
+  };
+  auto act = [&](auto& self, const mav::CommandLong& c, std::uint8_t frame, const std::array<double, 3>& place) -> std::uint8_t {
     const bool flying = sim && !over;
+    const bool steerable = flying && sim->mission().steerable();
     switch (c.command) {
       case mav::kArmDisarm:
         if (c.param1 == 1.0f) {
@@ -378,15 +502,19 @@ void runAutopilot(const Options& o) {
         if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : s0.altitude));
         Config cfg = base;
         const auto lines = scenarioLines(plan);
+        auto_mode = c.command == mav::kMissionStart ? mav::kAutoMission : mav::kAutoTakeoff;
         for (const auto& line : lines) cfg.set(line);
         try {  // the simulator refuses some plans too, once it has the ground
           const Scenario s = Scenario::fromConfig(cfg);
           if (sim) {
             sim->updateScenario(s);
+            sim->mission().release();
             sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
+            flown = lines;
             return mav::kAccepted;
           }
           sim = std::make_unique<AgentSim>(s, o.seed);
+          flown = lines;
         } catch (const std::exception& e) {
           std::cout << "kestrel_mavlink: cannot fly that plan: " << e.what() << std::endl;
           return mav::kFailed;
@@ -401,6 +529,40 @@ void runAutopilot(const Options& o) {
         if (!flying) return mav::kDenied;
         if (c.command == mav::kNavLand) sim->mission().commandLand();
         else sim->mission().commandReturn();
+        auto_mode = c.command == mav::kNavLand ? mav::kAutoLand : mav::kAutoReturn;
+        return mav::kAccepted;
+      case mav::kDoSetMode: {
+        const auto main = static_cast<int>(c.param2), sub = static_cast<int>(c.param3);
+        if (main == mav::kModeOffboard) {
+          if (!steerable || sim->time() - setpoint_t > 1.0) return mav::kDenied;  // it needs setpoints already streaming
+          auto_mode = mav::kAutoReady;
+          sim->mission().steer(setpoint);
+          return mav::kAccepted;
+        }
+        if (main != mav::kModeAuto) return mav::kUnsupported;
+        if (sub == mav::kAutoHold) return hold(steerable, sim ? sim->navigation().state().p : Vec3::Zero());
+        mav::CommandLong as;
+        as.command = sub == mav::kAutoMission ? mav::kMissionStart : sub == mav::kAutoReturn ? mav::kNavReturnToLaunch : sub == mav::kAutoLand ? mav::kNavLand : 0;
+        if (as.command == 0) return mav::kUnsupported;
+        if (sub == mav::kAutoMission && flying && sim->mission().steered()) {  // carry on with the plan where it was left
+          sim->mission().release();
+          auto_mode = mav::kAutoMission;
+          return mav::kAccepted;
+        }
+        return self(self, as, 0, {});
+      }
+      case mav::kDoReposition: {
+        const bool sea = frame == 0 || frame == 5;  // the height is above sea level, not above home
+        if (!sea && frame != 3 && frame != 6) return mav::kUnsupported;
+        if (c.param1 > 0.0f && !apply("cruise_speed = " + fmt(c.param1))) return mav::kFailed;
+        const Vec3 to = toLocal(place[0], place[1], place[2] - (sea ? o.alt0 : 0.0));
+        return to.allFinite() && to.norm() < 1e5 && to.z() < 0.0 && sim && sim->mission().allows(to) ? hold(steerable, to) : mav::kDenied;
+      }
+      case mav::kDoChangeSpeed:
+        return c.param2 > 0.0f && apply("cruise_speed = " + fmt(c.param2)) ? mav::kAccepted : mav::kFailed;
+      case mav::kRequestMessage:
+        if (c.param1 != float(mav::AutopilotVersion::kId)) return mav::kUnsupported;
+        sendVersion();
         return mav::kAccepted;
       default:
         return mav::kUnsupported;
@@ -439,10 +601,28 @@ void runAutopilot(const Options& o) {
         }
         const auto reply = server.handle(*f, seq);
         for (const auto& b : reply.frames) send(b);
+        if (auto s = mav::decode<mav::SetPositionTargetLocalNed>(*f); s && ours(s->target_system) && (s->coordinate_frame == 1 || s->coordinate_frame == 8)) {
+          takeSetpoint(s->type_mask, Vec3(s->x, s->y, s->z), Vec3(s->vx, s->vy, s->vz), s->coordinate_frame == 8);
+        } else if (auto g = mav::decode<mav::SetPositionTargetGlobalInt>(*f); g && ours(g->target_system) && (g->coordinate_frame == 5 || g->coordinate_frame == 6)) {
+          const double up = g->coordinate_frame == 5 ? g->alt - o.alt0 : g->alt;
+          takeSetpoint(g->type_mask, toLocal(g->lat_int * 1e-7, g->lon_int * 1e-7, up), Vec3(g->vx, g->vy, g->vz), false);
+        } else if (auto list = mav::decode<mav::ParamRequestList>(*f); list && ours(list->target_system)) {
+          for (std::size_t i = 0; i < kParamCount; ++i) sendParam(i);
+        } else if (auto read = mav::decode<mav::ParamRequestRead>(*f); read && ours(read->target_system)) {
+          for (std::size_t i = 0; i < kParamCount; ++i) {
+            if (read->param_index >= 0 ? static_cast<std::size_t>(read->param_index) == i : paramName(read->param_id) == kParams[i].name) sendParam(i);
+          }
+        } else if (auto set = mav::decode<mav::ParamSet>(*f); set && ours(set->target_system)) {
+          for (std::size_t i = 0; i < kParamCount; ++i) {
+            if (paramName(set->param_id) != kParams[i].name) continue;
+            if (std::isfinite(set->param_value)) apply(std::string(kParams[i].key) + " = " + fmt(set->param_value));
+            sendParam(i);  // the value now in use: the old one if this was refused
+          }
+        }
         if (reply.command) {
           mav::CommandAck ack;
           ack.command = reply.command->command;
-          ack.result = act(*reply.command);
+          ack.result = act(act, *reply.command, reply.frame, reply.place);
           ack.target_system = f->sysid, ack.target_component = f->compid;
           send(mav::encode(ack, seq++, kSysId, kCompId, sign));
           std::cout << "kestrel_mavlink: command " << ack.command << " -> result " << int(ack.result) << std::endl;
@@ -465,7 +645,9 @@ void runAutopilot(const Options& o) {
         mav::Heartbeat hb;
         hb.type = s0.airframe == "multirotor" ? (s0.rotors == 6 ? 13 : 2) : s0.airframe == "vtol" ? 22 : 23;  // MAV_TYPE
         hb.autopilot = 0;                                                  // MAV_AUTOPILOT_GENERIC
-        hb.base_mode = armed ? 128 | 4 : 0;                                // armed, auto
+        const bool offboard = sim && !over && sim->mission().steered() && auto_mode == mav::kAutoReady;
+        hb.base_mode = static_cast<std::uint8_t>((armed ? 128 | 8 : 0) | (offboard ? 0 : 4) | 1);  // armed, guided, auto, custom mode
+        hb.custom_mode = offboard ? std::uint32_t(mav::kModeOffboard) << 16 : std::uint32_t(mav::kModeAuto) << 16 | std::uint32_t(armed ? auto_mode : mav::kAutoReady) << 24;
         hb.system_status = armed ? 4 : 3;                                  // active, standby
         send(mav::encode(hb, seq++, kSysId, kCompId, sign));
         mav::SysStatus ss;
@@ -482,6 +664,16 @@ void runAutopilot(const Options& o) {
         ss.errors_count3 = count(rejected["replay"]);
         ss.errors_comm = count(rejected["unsigned"] + rejected["bad signature"] + rejected["replay"]);
         send(mav::encode(ss, seq++, kSysId, kCompId, sign));
+        mav::ExtendedSysState ex;
+        const bool aloft = sim && !over && x.p.z() < pad.z() - 0.5;
+        ex.landed_state = !aloft ? 1 : sim->mission().guidance().mode == GuidanceMode::Land ? 4 : sim->mission().airborne() ? 2 : 3;
+        send(mav::encode(ex, seq++, kSysId, kCompId, sign));
+        mav::HomePosition home;
+        home.latitude = static_cast<std::int32_t>(std::lround((o.lat0 + pad.x() / kEarthRadius / rad) * 1e7));
+        home.longitude = static_cast<std::int32_t>(std::lround((o.lon0 + pad.y() / (kEarthRadius * std::cos(o.lat0 * rad)) / rad) * 1e7));
+        home.altitude = static_cast<std::int32_t>(std::lround(o.alt0 * 1e3));
+        home.x = static_cast<float>(pad.x()), home.y = static_cast<float>(pad.y());
+        send(mav::encode(home, seq++, kSysId, kCompId, sign));
       }
       mav::Attitude at;
       at.time_boot_ms = boot_ms;
@@ -500,6 +692,17 @@ void runAutopilot(const Options& o) {
       gp.vz = static_cast<std::int16_t>(std::lround(x.v.z() * 100));
       gp.hdg = static_cast<std::uint16_t>(std::lround(std::fmod(yaw / rad + 360.0, 360.0) * 100)) % 36000;
       send(mav::encode(gp, seq++, kSysId, kCompId, sign));
+      mav::LocalPositionNed lp;
+      lp.time_boot_ms = boot_ms;
+      lp.x = static_cast<float>(x.p.x()), lp.y = static_cast<float>(x.p.y()), lp.z = static_cast<float>(x.p.z());
+      lp.vx = static_cast<float>(x.v.x()), lp.vy = static_cast<float>(x.v.y()), lp.vz = static_cast<float>(x.v.z());
+      send(mav::encode(lp, seq++, kSysId, kCompId, sign));
+      mav::GpsRawInt gr;
+      const bool gps = !sim || sim->status().gps;
+      gr.time_usec = static_cast<std::uint64_t>(std::llround(t * 1e6));
+      gr.lat = gp.lat, gr.lon = gp.lon, gr.alt = gp.alt;
+      gr.fix_type = gps ? 3 : 1, gr.satellites_visible = gps ? 10 : 0;
+      send(mav::encode(gr, seq++, kSysId, kCompId, sign));
       if (sim && sim->status().target_t > sent_target_t) {  // a new precision-landing sighting
         sent_target_t = sim->status().target_t;
         send(mav::encode(landingTarget(sim->status().target, sent_target_t, s0.landing_target == "apriltag", s0.airframe == "tailsitter"),

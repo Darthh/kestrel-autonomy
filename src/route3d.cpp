@@ -23,7 +23,7 @@ constexpr int kMaxLevels = 64;
 double zoneDepth(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
   double deepest = -kInf;
   for (const Zone& z : zones) {
-    if (z.activeAt(t)) deepest = std::max(deepest, z.radius + margin - (p - z.center).norm());
+    if (z.activeAt(t)) deepest = std::max(deepest, z.depth(p, margin));
   }
   return deepest;
 }

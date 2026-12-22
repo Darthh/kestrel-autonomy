@@ -210,3 +210,47 @@ TEST(Planner, LongRoutesKeepClearOfSmallAndLargeZones) {
   EXPECT_EQ(path.back(), goal);
   EXPECT_TRUE(pathClear(start, path, zones, 10.0));
 }
+
+TEST(Planner, AreasWithCornersAndAreasToStayInside) {
+  const Zone block = areaZone({Vec2(100, -50), Vec2(200, -50), Vec2(200, 50), Vec2(100, 50)}, false);
+  EXPECT_DOUBLE_EQ(block.depth(Vec2(150, 0)), 50.0);
+  EXPECT_DOUBLE_EQ(block.depth(Vec2(80, 0)), -20.0);
+  EXPECT_TRUE(block.covers(Vec2(110, 0), 0.0));
+  EXPECT_FALSE(segmentClear(Vec2(0, 0), Vec2(300, 0), {block}, 5.0, 0.0));   // through it, both ends clear
+  EXPECT_FALSE(segmentClear(Vec2(0, 54), Vec2(300, 54), {block}, 5.0, 0.0)); // past it, 4 m off
+  EXPECT_TRUE(segmentClear(Vec2(0, 56), Vec2(300, 56), {block}, 5.0, 0.0));
+  const auto round = planPath(Vec2(0, 0), Vec2(300, 0), {block}, 10.0, 0.0);
+  ASSERT_GE(round.size(), 2u);
+  EXPECT_TRUE(pathClear(Vec2(0, 0), round, {block}, 10.0));
+
+  // An L to stay inside: the way from one arm to the other goes by the corner, not across.
+  const Zone yard = areaZone({Vec2(0, 0), Vec2(300, 0), Vec2(300, 100), Vec2(100, 100), Vec2(100, 300), Vec2(0, 300)}, true);
+  EXPECT_DOUBLE_EQ(yard.depth(Vec2(50, 50)), -50.0);
+  EXPECT_DOUBLE_EQ(yard.depth(Vec2(200, 200)), 100.0);
+  const Vec2 from(250, 50), to(50, 250);
+  EXPECT_FALSE(segmentClear(from, to, {yard}, 5.0, 0.0));
+  const auto inside = planPath(from, to, {yard}, 10.0, 0.0);
+  ASSERT_GE(inside.size(), 2u);
+  EXPECT_TRUE(pathClear(from, inside, {yard}, 10.0));
+  EXPECT_TRUE(planPath(from, Vec2(200, 200), {yard}, 10.0, 0.0).empty());
+
+  Zone disc{Vec2(0, 0), 100.0};
+  disc.keep_in = true;
+  EXPECT_DOUBLE_EQ(disc.depth(Vec2(0, 130)), 30.0);
+  EXPECT_TRUE(segmentClear(Vec2(-80, 0), Vec2(80, 0), {disc}, 10.0, 0.0));
+  EXPECT_FALSE(segmentClear(Vec2(-80, 0), Vec2(95, 0), {disc}, 10.0, 0.0));
+}
+
+TEST(SafetyMonitor, NewLimitsTakeEffectInFlight) {
+  SafetyLimits limits;
+  limits.fence_radius = 800.0;
+  SafetyMonitor monitor(limits);
+  NavState nav;
+  nav.p = Vec3(150, 0, -30);
+  nav.v = Vec3(8, 0, 0);
+  EXPECT_EQ(monitor.filter(Vec3::Zero(), nav, 0.5, 30.0, false, 0.0), Vec3::Zero());
+  limits.fence_radius = 160.0;
+  monitor.setLimits(limits);
+  EXPECT_LT(monitor.filter(Vec3::Zero(), nav, 0.5, 30.0, false, 0.1).x(), -1.0);
+  EXPECT_EQ(monitor.reason(), "fence");
+}

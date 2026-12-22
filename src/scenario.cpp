@@ -40,6 +40,40 @@ std::vector<Window> parseWindows(const Config& config, const std::string& key) {
 
 constexpr double kMaxDistance = 1e5;  // m: keeps grids, row counts and int casts bounded
 
+// "in 0 0 0 400 400 400 400 0, out 100 100 100 150 150 150, in_circle 0 0 500": areas to stay inside
+// or out of, by their corners (north east ...) or as a circle (north east radius).
+std::vector<Zone> parseAreas(const std::string& spec) {
+  std::vector<Zone> areas;
+  std::istringstream items(spec);
+  std::string item;
+  while (std::getline(items, item, ',')) {
+    std::istringstream words(item);
+    std::string kind, rest;
+    words >> kind;
+    std::getline(words, rest);
+    Config parts;
+    parts.set("v=" + rest);
+    const auto v = parts.numbers("v");
+    const bool circle = kind == "in_circle" || kind == "out_circle";
+    if (!(circle ? v.size() == 3 && v[2] > 0.0 : (kind == "in" || kind == "out") && v.size() >= 6 && v.size() <= 256 && v.size() % 2 == 0) ||
+        std::any_of(v.begin(), v.end(), [](double x) { return std::abs(x) > kMaxDistance; }) || areas.size() >= 32) {
+      throw std::runtime_error("config key 'fence_areas': expected up to 32 of 'in|out north east ...' (3 to 128 corners) or 'in_circle|out_circle north east radius', got '" + item + "'");
+    }
+    Zone z;
+    if (circle) {
+      z.center = Vec2(v[0], v[1]);
+      z.radius = v[2];
+      z.keep_in = kind == "in_circle";
+    } else {
+      std::vector<Vec2> ring;
+      for (std::size_t i = 0; i < v.size(); i += 2) ring.emplace_back(v[i], v[i + 1]);
+      z = areaZone(std::move(ring), kind == "in");
+    }
+    areas.push_back(std::move(z));
+  }
+  return areas;
+}
+
 // "250 0 70, 300 100 40@150, 0 0 50@20-80" -> circles; the second appears at t = 150 s, the
 // third exists from 20 s to 80 s.
 std::vector<Zone> parseZones(const Config& config, const std::string& key) {
@@ -191,7 +225,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep",
       "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
-      "no_fly_zones", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
+      "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
@@ -311,6 +345,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.mag_disturbances = parseWindows(c, "mag_disturbances");
   s.mag_disturbance = c.number("mag_disturbance", s.mag_disturbance);
   s.no_fly_zones = parseZones(c, "no_fly_zones");
+  for (Zone& z : parseAreas(c.text("fence_areas", ""))) s.no_fly_zones.push_back(std::move(z));
   s.path_planning = c.number("path_planning", 1.0) != 0.0;
   s.safety_monitor = c.number("safety_monitor", 1.0) != 0.0;
   s.airframe = c.text("airframe", s.airframe);

@@ -212,7 +212,9 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
   return terrain;
 }
 
-SafetyLimits limitsFrom(const Scenario& s) {
+}  // namespace
+
+SafetyLimits safetyLimits(const Scenario& s) {
   SafetyLimits limits;
   limits.fence_radius = s.fence_radius;
   limits.fence_center = Vec2(s.home[0], s.home[1]);
@@ -223,8 +225,6 @@ SafetyLimits limitsFrom(const Scenario& s) {
   return limits;
 }
 
-}  // namespace
-
 // Everything one simulated vehicle needs; declaration order is construction order.
 struct AgentSim::State {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
@@ -232,7 +232,7 @@ struct AgentSim::State {
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
-        safety(limitsFrom(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
+        safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings) mission.setMap(terrain_owner);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
@@ -1202,7 +1202,7 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   st_->s = scenario;
   st_->s.home = home;
   st_->mission.updateScenario(st_->s);
-  st_->safety.setZones(st_->s.no_fly_zones);
+  st_->safety.setLimits(safetyLimits(st_->s));
 }
 
 bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {

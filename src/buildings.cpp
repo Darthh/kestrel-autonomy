@@ -5,6 +5,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "kestrel/polygon.hpp"
+
 namespace kestrel {
 
 namespace {
@@ -13,30 +15,12 @@ constexpr double kMaxSpan = 60000.0;   // m each way: bounds the index grid
 constexpr double kMaxWidth = 2000.0;   // m, one building: bounds the cells it is listed in
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-double cross(const Vec2& a, const Vec2& b) { return a.x() * b.y() - a.y() * b.x(); }
+using polygon::cross;
 
-bool contains(const Building& b, const Vec2& p) {
-  bool in = false;
-  for (std::size_t i = 0, j = b.ring.size() - 1; i < b.ring.size(); j = i++) {
-    const Vec2 &u = b.ring[i], &v = b.ring[j];
-    if ((u.y() > p.y()) != (v.y() > p.y()) && p.x() < (v.x() - u.x()) * (p.y() - u.y()) / (v.y() - u.y()) + u.x()) in = !in;
-  }
-  return in;
-}
-
-double edgeDistance(const Building& b, const Vec2& p) {
-  double best = kInf;
-  for (std::size_t i = 0, j = b.ring.size() - 1; i < b.ring.size(); j = i++) {
-    const Vec2 ab = b.ring[i] - b.ring[j], ap = p - b.ring[j];
-    const double s = ab.squaredNorm() > 0.0 ? std::clamp(ap.dot(ab) / ab.squaredNorm(), 0.0, 1.0) : 0.0;
-    best = std::min(best, (ap - s * ab).norm());
-  }
-  return best;
-}
-
+bool contains(const Building& b, const Vec2& p) { return polygon::contains(b.ring, p); }
 }  // namespace
 
-double footprintDistance(const Building& building, const Vec2& p) { return contains(building, p) ? 0.0 : edgeDistance(building, p); }
+double footprintDistance(const Building& building, const Vec2& p) { return contains(building, p) ? 0.0 : polygon::edgeDistance(building.ring, p); }
 
 namespace {
 // Where the ray is first inside the prism, or infinity. Heights bound one interval of the ray and

@@ -22,6 +22,8 @@ constexpr double kFenceBuffer = 15.0;   // m, kept clear of the fence on top of 
 constexpr double kRouteAccept = 6.0;    // m, detour point passed
 constexpr double kCityAccept = 4.0;     // m, the same among buildings, where a cut corner may be a real one
 constexpr double kCityBrake = 2.0;      // m/s^2, planned braking there: half of what the safety monitor assumes
+constexpr double kSteerTimeout = 1.0;   // s without a repeat before live control is lost
+constexpr double kSteerLeash = 3.0;     // m a velocity's reference may run ahead
 constexpr double kHeld = 2.0;           // s of safety overrides among buildings before planning again
 constexpr double kMarginGrowth = 3.0;   // m: a route planned with this much less margin than is now needed is stale
 constexpr double kZoneMargin = 10.0;    // m kept from no-fly zones, on top of 3-sigma
@@ -152,6 +154,7 @@ void Mission::buildTree() {
     return s;
   });
   auto survey = std::make_unique<Action>(s_.skill.empty() ? "Survey" : "Skill", [this](bool entering) {
+    if (steered_) return flySteered();
     if (skill_) return runSkill();
     if (usesTrajectory()) return followTrajectory(entering);
     while (next_wp_ < waypoints_.size()) {
@@ -282,6 +285,7 @@ Vec3 Mission::accelCommand(const NavState& nav, double t) const {
     limitHorizontal(v_des, distance * std::abs(v_des.z() / climb));
   }
   v_des.head<2>() += guidance_.velocity.head<2>();
+  if (steered_ && guidance_.mode == GuidanceMode::Goto) v_des.z() += guidance_.velocity.z();
   if (guidance_.mode == GuidanceMode::Land && ship_) {
     // Descend relative to the heaving deck, so touchdown speed does not depend on the waves.
     v_des.z() = guidance_.velocity.z() + (in_.height_agl > kDeckSlowBelow ? kDeckFast : kDeckSlow);
@@ -519,7 +523,8 @@ void Mission::updateScenario(const Scenario& scenario) {
   s_ = scenario;
   s_.home = home;
   const auto same = [](const Zone& a, const Zone& b) {
-    return a.center == b.center && a.radius == b.radius && a.active_from == b.active_from && a.active_until == b.active_until;
+    return a.center == b.center && a.radius == b.radius && a.active_from == b.active_from && a.active_until == b.active_until &&
+           a.ring == b.ring && a.keep_in == b.keep_in;
   };
   // A zone that moved (a known air defence driving) invalidates the route even if none appeared.
   if (!std::equal(zones_.begin(), zones_.end(), scenario.no_fly_zones.begin(), scenario.no_fly_zones.end(), same)) zones_moved_ = true;
@@ -720,6 +725,56 @@ bt::Status Mission::land(const Vec3& target, bool entering, bool precise) {
   flying_ = false;
   log("landed", fmt((in_.nav.p - homeNow()).head<2>().norm()) + " m from home (estimated)");
   return bt::Status::Success;
+}
+
+void Mission::steer(const Steer& s) {
+  steer_ = s;
+  limitHorizontal(steer_.velocity, s_.cruise_speed);
+  steer_.velocity.z() = std::clamp<double>(steer_.velocity.z(), -kClimbRate, kLandFast);
+  if (!steered_) {
+    steered_ = true;
+    steer_at_ = in_.nav.p;
+    log("steered", s.stays ? "to a commanded position" : "by a companion computer or ground station");
+  }
+  steer_new_ = true;
+}
+
+bool Mission::steerable() const {
+  return !vtol_ && airborne_ && !survey_done_ && rth_reason_.empty() && !land_requested_ && !emergency_ && !finished_;
+}
+
+bool Mission::allows(const Vec3& position) const {
+  return !insideAnyZone(position.head<2>(), zones_, zoneMargin(), in_.t) &&
+         (position - home_).head<2>().norm() + 3.0 * horizontalSigma(in_.pos_cov) + kFenceBuffer < s_.fence_radius;
+}
+
+void Mission::release() {
+  if (!steered_) return;
+  steered_ = false;
+  route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());  // plan the next leg from here
+  log("released", "back to the plan");
+}
+
+bt::Status Mission::flySteered() {
+  if (steer_new_) steer_t_ = in_.t;
+  steer_new_ = false;
+  if (!steer_.stays && in_.t - steer_t_ > kSteerTimeout) {
+    log("steer_lost", "no command for " + fmt(in_.t - steer_t_) + " s; holding here");
+    steer_ = {true, in_.nav.p, Vec3::Zero(), true};
+  }
+  if (steer_.to_position) {
+    steer_at_ = in_.nav.p;
+    flyTo(steer_.position, kAcceptRadius, false, true, steer_.velocity);
+    return bt::Status::Running;
+  }
+  // Move a reference at the commanded velocity, so that wind and lag do not add up.
+  steer_at_ += steer_.velocity * 0.1;
+  const Vec3 ahead = steer_at_ - in_.nav.p;
+  if (ahead.norm() > kSteerLeash) steer_at_ = in_.nav.p + ahead * (kSteerLeash / ahead.norm());
+  route_.clear();
+  route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  guidance_ = {GuidanceMode::Goto, steer_at_, steer_.velocity};
+  return bt::Status::Running;
 }
 
 bt::Status Mission::runSkill() {
