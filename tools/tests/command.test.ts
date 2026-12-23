@@ -353,7 +353,7 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
   }
 });
 const gearBays = ["mq9", "mq1b", "rq4b", "avenger", "x47b"];
-const landingGear = [...gearBays, "ghostx", "mq8b", "mq8c", "rq7b", "liutyi", "neuron", "akinci", "aksungur", "mq28", "tb2", "mohajer6", "ch95", "wingloong2", "hermes900"];
+const landingGear = [...gearBays, "ghostx", "vampire", "mq8b", "mq8c", "rq7b", "liutyi", "neuron", "akinci", "aksungur", "mq28", "tb2", "mohajer6", "ch95", "wingloong2", "hermes900"];
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
   for (const id of Object.keys(models)) {
     const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));

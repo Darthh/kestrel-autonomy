@@ -12,6 +12,7 @@ from math import cos, pi, sin, tau
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 from fleet_geometry import Section, landing_gear, lerp, sample, smooth_rows
 
@@ -341,6 +342,16 @@ def outward(obj, n):
     return obj
 
 
+def recalc(obj):
+    """Turn the faces of a closed part outwards."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
 def crisp(obj, degrees=35):
     """Keep the edges of a smooth part sharp where it turns a corner."""
     obj.data.set_sharp_from_angle(angle=math.radians(degrees))
@@ -577,6 +588,17 @@ def tile(g, name, surface, outline, paint, gap=0.0014, up=(0, 0, 1), m=7, step=0
     return outward(obj, Vector(up))
 
 
+def cast(obj, origin, u, v):
+    """The skin of `obj` as a surface of (across, up), seen from `origin` along -(u x v)."""
+    tree = BVHTree.FromPolygons([p.co for p in obj.data.vertices], [tuple(f.vertices) for f in obj.data.polygons])
+    origin, u, v = Vector(origin), Vector(u).normalized(), Vector(v).normalized()
+    way = v.cross(u)
+
+    def at(a, b, gap):
+        return tree.ray_cast(origin + a * u + b * v, way)[0] - way * gap
+    return at
+
+
 def quiet(g, size=0.075):
     """Small fittings cast no contact shadow: it would smear over the wide faces of the skin they stand on."""
     for obj in g.parts:
@@ -739,13 +761,12 @@ def prism(g, name, outline, x0, x1, paint, lean=(0.0, 0.0), r=0.004, n=3, trim=0
     rings = []
     for x, k, tilt in ((x0, 1 - trim / size, lean[0]), (x0 + way * trim, 1, lean[0]), (x1 - way * trim, 1, lean[1]), (x1, 1 - trim / size, lean[1])):
         rings.append([(x + tilt * (p.y - mid.y), *(mid + (p - mid) * k)) for p in ring])
-    obj = g.loft(name, rings, paint)
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(obj.data)
-    bm.free()
-    return crisp(obj, 28)
+    return crisp(recalc(g.loft(name, rings, paint)), 28)
+
+
+def stack(g, name, outline, levels, paint, degrees=12):
+    """An upright solid with the plan `outline` of (x, y), from (height, share of the plan) levels."""
+    return crisp(recalc(g.loft(name, [[(x * q, y * q, z) for x, y in outline] for z, q in levels], paint)), degrees)
 
 
 def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1):

@@ -1,7 +1,7 @@
 """Kestrel gallery sculptures: frontline group. Unarmed exteriors in arbitrary Blender units.
 
 Shapes follow public photos only: airframes, motors, props, cameras, batteries
-and legs. No payloads are modelled; the Vampire's plate is an empty accessory rail.
+and legs. No payloads are modelled.
 """
 
 from math import asin, copysign, cos, pi, sin, tau
@@ -16,15 +16,8 @@ PALETTE = {
     "FPV battery": "2b3036",
     "FPV label": "e0b43a",
     "FPV strap": "a3262a",
-    "Vampire shell": "23282c",
-    "Vampire fitting": "5d666d",
-    "Vampire battery": "3a4046",
     "Orlan grey": "a3abad",
     "Orlan shade": "6f797d",
-    "Shark grey": "b9c0c3",
-    "Shark charcoal": "3f474d",
-    "Front UA blue": "1f5aa6",
-    "Front UA yellow": "f2c832",
     "Front RU blue": "2547a0",
     "Front RU red": "c4342b",
 }
@@ -161,77 +154,6 @@ def fpv(g):
         g.tube("Whip", (-0.2, 0.1 * j, 0.115), (-0.235, 0.13 * j, 0.122), 0.0022, "Sole", n=6)
 
 
-def vampire(g):
-    # Large hexacopter, six folding carbon arms on a hexagonal hub, skid landing gear.
-    g.tube("Lower plate", (0, 0, -0.03), (0, 0, -0.012), 0.3, "Carbon", n=6)
-    g.tube("Upper plate", (0, 0, 0.11), (0, 0, 0.128), 0.3, "Carbon", n=6)
-    g.tube("Hub shroud", (0, 0, -0.012), (0, 0, 0.11), 0.255, "Vampire shell", n=6)
-    for k in range(6):
-        a = k * tau / 6
-        g.box("Shroud vent", (0.26 * cos(a), 0.26 * sin(a), 0.05), (0.03, 0.12, 0.05), "Sole", 0.004,
-              Matrix.Rotation(a, 4, "Z"))
-    for k in range(6):
-        a = pi / 6 + k * tau / 6
-        c, s = cos(a), sin(a)
-        rot = Matrix.Rotation(a, 4, "Z")
-        front = c > 0
-        g.tube("Arm", (0.2 * c, 0.2 * s, 0.05), (0.95 * c, 0.95 * s, 0.05), 0.032, "Carbon", 0.028, 20)
-        g.box("Root clamp", (0.29 * c, 0.29 * s, 0.05), (0.09, 0.085, 0.085), "Vampire fitting", 0.015, rot)
-        g.box("Fold joint", (0.39 * c, 0.39 * s, 0.05), (0.08, 0.075, 0.08), "Vampire fitting", 0.015, rot)
-        g.tube("Fold pin", (0.39 * c, 0.39 * s, 0.09), (0.39 * c, 0.39 * s, 0.1), 0.018, "Steel", n=12)
-        for t in (0.47, 0.73):
-            g.tube("Arm band", (t * c, t * s, 0.05), ((t + 0.012) * c, (t + 0.012) * s, 0.05), 0.0335,
-                   "Charcoal", n=20)
-        x, y = 0.95 * c, 0.95 * s
-        g.box("Motor mount", (x, y, 0.06), (0.11, 0.085, 0.035), "Vampire fitting", 0.01, rot)
-        g.box("ESC", ((0.8) * c, 0.8 * s, 0.012), (0.1, 0.05, 0.035), "Sole", 0.006, rot)
-        for f in range(4):
-            g.box("ESC fin", ((0.76 + 0.025 * f) * c, (0.76 + 0.025 * f) * s, -0.008), (0.006, 0.046, 0.008),
-                  "Vampire fitting", 0, rot)
-        motor(g, x, y, 0.078, 0.078, 0.085, "Vampire shell", "Steel", 12)
-        g.ball("Arm light", (x, y, 0.035), (0.02, 0.02, 0.012), "Red" if front else "Jade", 16, 8)
-        g.prop((x, y, 0.185), 0.455, "Z", 1 if k % 2 else -1, offset=a + 0.7)
-    # Battery pair on the top plate.
-    for j in (-1, 1):
-        y = 0.08 * j
-        g.box("Battery", (-0.02, y, 0.19), (0.34, 0.13, 0.12), "Vampire battery", 0.014)
-        g.box("Battery cap", (0.155, y, 0.19), (0.018, 0.12, 0.11), "Charcoal", 0.006)
-        g.box("Battery label", (-0.02, y, 0.2505), (0.2, 0.09, 0.002), "Vampire fitting", 0.001)
-        for x in (-0.155, 0.115):
-            g.box("Strap", (x, y, 0.252), (0.03, 0.136, 0.004), "Charcoal", 0.001)
-        g.line("Power lead", [(0.165, y + 0.03 * j, 0.21), (0.2, y + 0.02 * j, 0.19), (0.2, 0.02 * j, 0.13)],
-               0.009, "Red" if j > 0 else "Sole", 8)
-    g.lettering("VAMPIRE", 0.15, lambda u, v: (-0.02 + u, 0.08 + v, 0.2525), "Ink")
-    for i, paint in enumerate(["Front UA blue", "Front UA yellow"]):
-        g.box("Flag patch", (-0.02, -0.08 + 0.02 * (0.5 - i), 0.2525), (0.09, 0.02, 0.001), paint)
-    # GPS mast, radio whips and the thermal camera under the nose.
-    g.tube("GPS mast", (-0.22, 0, 0.128), (-0.22, 0, 0.36), 0.012, "Carbon", n=12)
-    g.tube("GPS puck", (-0.22, 0, 0.36), (-0.22, 0, 0.385), 0.06, "Vampire shell", 0.055, n=28)
-    g.tube("GPS arrow", (-0.22, 0, 0.385), (-0.22, 0, 0.388), 0.03, "Mark", 0.02, n=3)
-    for j in (-1, 1):
-        g.tube("Radio whip", (-0.2, 0.2 * j, 0.128), (-0.24, 0.23 * j, 0.36), 0.008, "Sole", 0.005, 10)
-        g.tube("Whip base", (-0.2, 0.2 * j, 0.128), (-0.204, 0.203 * j, 0.15), 0.014, "Vampire fitting", n=12)
-    g.globe(0.25, -0.125, 0.85, "Charcoal")
-    # Skid gear and an empty accessory plate.
-    for j in (-1, 1):
-        g.tube("Skid", (0.5, 0.36 * j, -0.45), (-0.5, 0.36 * j, -0.45), 0.022, "Carbon", n=16)
-        for x in (0.5, -0.5):
-            g.ball("Skid cap", (x, 0.36 * j, -0.45), (0.026, 0.026, 0.026), "Rubber", 16, 8)
-        for i in (-1, 1):
-            top = (0.16 * i, 0.15 * j, -0.03)
-            foot = (0.3 * i, 0.36 * j, -0.45)
-            g.tube("Leg", top, foot, 0.026, "Carbon", 0.022, 16)
-            g.box("Leg tee", foot, (0.06, 0.05, 0.05), "Vampire fitting", 0.012)
-            g.box("Leg clamp", (top[0], top[1], top[2] - 0.02), (0.06, 0.06, 0.04), "Vampire fitting", 0.01)
-        g.tube("Brace", (0.23, 0.25 * j, -0.24), (-0.23, 0.25 * j, -0.24), 0.011, "Carbon", n=12)
-    for i in (-1, 1):
-        for j in (-1, 1):
-            g.tube("Rail post", (0.1 * i, 0.09 * j, -0.03), (0.1 * i, 0.09 * j, -0.12), 0.008, "Steel", n=10)
-    g.box("Accessory plate", (-0.02, 0, -0.125), (0.28, 0.22, 0.012), "Vampire fitting", 0.004)
-    for k in range(5):
-        g.box("Plate slot", (-0.12 + 0.05 * k, 0, -0.1325), (0.016, 0.16, 0.003), "Sole", 0.001)
-
-
 def orlan10(g):
     # Russian STC Orlan-10: tractor nose prop, high straight wing, slim boom, conventional tail.
     hull = body(g, 
@@ -335,107 +257,7 @@ def orlan10(g):
     g.box("Catapult shoe", (-0.12, 0, -0.06), (0.1, 0.04, 0.03), "Charcoal", 0.008)
 
 
-def shark(g):
-    # Ukrainian Ukrspecsystems Shark: long high wing, twin booms, inverted V-tail, pusher motor.
-    pod = body(g, 
-        [
-            (0.8, 0.02, 0.02, -0.005),
-            (0.76, 0.066, 0.064, -0.004),
-            (0.64, 0.098, 0.096, 0.0),
-            (0.38, 0.11, 0.112, 0.008),
-            (0.06, 0.106, 0.106, 0.016),
-            (-0.15, 0.072, 0.076, 0.022),
-            (-0.28, 0.044, 0.046, 0.026),
-            (-0.31, 0.036, 0.036, 0.026),
-        ],
-        "Shark grey",
-        "Shark pod",
-        4,
-        48,
-        exponent=0.82,
-    )
-    pod.panel("Nose cap", 0.68, 0.8, -pi, pi, "Shark charcoal", 0.001)
-    pod.band(0.68, 0.004, "Steel")
-    pod.band(0.2, 0.004, "Steel")
-    pod.band(-0.12, 0.004, "Steel")
-    pod.hatch(0.36, 0.56, 1.1, 2.04, "Shark grey", "Steel")
-    pod.hatch(-0.1, 0.12, 1.2, 1.94, "Caution", "Steel")
-    pod.panel("Belly", -0.2, 0.68, -2.3, -0.84, "Shark charcoal")
-    for d, a in [(1, 0), (-1, pi)]:
-        side_words(g, pod, "SHARK", 0.2, 0.36, -0.005, d, "Shark charcoal")
-        pod.hatch(-0.05, 0.14, a - 0.36, a + 0.36, "Shark grey", "Steel")
-        for k in range(5):
-            x = -0.16 + 0.016 * k
-            pod.panel("Cooling slot", x - 0.005, x + 0.005, a - 0.22, a + 0.22, "Sole", 0.003)
-    body(g, 
-        [(0.42, 0.02, 0.01, 0.1), (0.34, 0.07, 0.04, 0.115), (0.0, 0.075, 0.045, 0.12), (-0.1, 0.03, 0.018, 0.11)],
-        "Shark grey",
-        "Wing saddle",
-        3,
-        32,
-        exponent=0.7,
-    )
-    by = 0.42
-    for d in (-1, 1):
-        wing = g.wing(
-            [
-                (0.004, 0.3, 0.3, 0.15, 0.034),
-                (0.95, 0.29, 0.28, 0.162, 0.031),
-                (1.6, 0.24, 0.18, 0.182, 0.02),
-                (1.69, 0.22, 0.14, 0.186, 0.015),
-                (1.71, 0.2, 0.1, 0.187, 0.011),
-            ],
-            "Shark grey",
-            d,
-            "Long wing",
-            "Shark charcoal",
-        )
-        wing.seams(0.75, [0.06, by - 0.04, by + 0.04, 0.95, 1.6], "Steel", "Shark grey")
-        wing.seams(0.75, [0.06, by - 0.04, by + 0.04, 0.95, 1.6], "Steel", "Shark grey", -1)
-        wing.stripe(0.06, 1.65, 0.02, 0.06, "Fog")
-        wing.stripe(1.55, 1.6, 0.04, 0.95, "Shark charcoal")
-        if d > 0:
-            flag(wing, 1.2, 1.4, 0.18, 0.62, ["Front UA blue", "Front UA yellow"], along_span=False)
-        x, y, z = wing.at(1.71, 0.4)
-        g.ball("Tip light", (x, y, z), (0.02, 0.006, 0.007), "Red" if d > 0 else "Jade", 14, 8)
-        y = by * d
-        zb = 0.135
-        g.tube("Tail boom", (0.42, y, zb), (-1.12, y, zb), 0.026, "Shark grey", 0.019, 24)
-        g.ball("Boom nose", (0.42, y, zb), (0.07, 0.026, 0.026), "Shark grey", 20, 10)
-        g.ball("Boom lamp", (0.48, y, zb), (0.012, 0.012, 0.012), "Frost", 10, 6)
-        for t in (-0.2, -0.65):
-            g.tube("Boom band", (t, y, zb), (t - 0.012, y, zb), 0.024, "Shark charcoal", n=24)
-        g.tube("Boom end", (-1.12, y, zb), (-1.15, y, zb), 0.019, "Shark charcoal", 0.01, 16)
-        # Inverted V: each half climbs from its boom to the shared apex.
-        tail = g.wing(
-            [
-                (0.004, -0.9, 0.17, zb + (by - 0.004) * 0.62, 0.012),
-                (by - 0.03, -0.88, 0.2, zb + 0.03 * 0.62, 0.014),
-                (by, -0.875, 0.21, zb, 0.015),
-            ],
-            "Shark grey",
-            d,
-            "Inverted V tail",
-            "Shark charcoal",
-        )
-        tail.stripe(0.03, by - 0.03, 0.74, 0.98, "Shark charcoal")
-        tail.stripe(0.03, by - 0.03, 0.74, 0.98, "Shark charcoal", -1)
-    # Pusher motor at the end of the pod.
-    g.tube("Motor fairing", (-0.3, 0, 0.026), (-0.35, 0, 0.026), 0.034, "Shark charcoal", 0.03, 24)
-    g.tube("Motor bell", (-0.35, 0, 0.026), (-0.38, 0, 0.026), 0.03, "Bolt", 0.026, 24)
-    g.prop((-0.39, 0, 0.026), 0.24, "X", -1, offset=0.4)
-    g.ball("Spinner", (-0.4, 0, 0.026), (0.035, 0.022, 0.022), "Shark charcoal", 18, 8)
-    # Gimbal under the pod, antennas, skid.
-    g.globe(0.46, -0.18, 0.9, "Shark charcoal")
-    g.tube("GPS dome", (0.1, 0, 0.165), (0.1, 0, 0.18), 0.03, "Porcelain", 0.024, 20)
-    for x in (-0.02, 0.22):
-        g.tube("Whip antenna", (x, 0, 0.165), (x - 0.05, 0, 0.32), 0.005, "Sole", 0.003, 8)
-    g.box("Belly skid", (0.25, 0, -0.112), (0.42, 0.05, 0.016), "Shark charcoal", 0.006)
-
-
 EXHIBITS = {
     "fpv": ("FPV-Quad", fpv),
-    "vampire": ("Vampire", vampire),
     "orlan10": ("Orlan-10", orlan10),
-    "shark": ("Shark", shark),
 }

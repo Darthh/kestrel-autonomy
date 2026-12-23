@@ -25,6 +25,7 @@ import exhibit_strike
 import exhibit_wings
 import fine_jets
 import fine_models
+import fine_russia
 import fine_ukraine
 import fine_us
 import fleet_models
@@ -53,6 +54,7 @@ palette = {
     **fine_jets.PALETTE,
     **fine_us.PALETTE,
     **fine_ukraine.PALETTE,
+    **fine_russia.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
@@ -86,7 +88,7 @@ exhibits = {
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
            exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
-           fine_ukraine.PALETTE, TRIM]
+           fine_ukraine.PALETTE, fine_russia.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -99,6 +101,7 @@ fine = {
     **fine_jets.EXHIBITS,
     **fine_us.EXHIBITS,
     **fine_ukraine.EXHIBITS,
+    **fine_russia.EXHIBITS,
 }
 fleet = {
     "xbat": fine["xbat"],
@@ -145,7 +148,7 @@ def bounds(objects):
 
 def contact_shadows(parts, around, rays=40, reach=0.16):
     """Darken each corner by how much of the parts `around` it stands close, as vertex colors. Only the detailed models
-    have crevices enough to need it."""
+    have crevices enough to need it. A part marked "lit" takes none: one half sunk in another would get a ragged edge."""
     verts, faces = [], []
     for obj in around:
         if obj.get("flat"):
@@ -168,7 +171,7 @@ def contact_shadows(parts, around, rays=40, reach=0.16):
             a = n.orthogonal().normalized()
             b = n.cross(a)
             start, near = world @ v.co + n * 0.0009, 0.0
-            for r, turn in spread:
+            for r, turn in () if obj.get("lit") else spread:
                 way = n * math.sqrt(1 - r * r) + r * (math.cos(turn) * a + math.sin(turn) * b)
                 hit = tree.ray_cast(start, way, reach)[3]
                 if hit is not None:
