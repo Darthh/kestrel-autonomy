@@ -16,7 +16,8 @@ const GROVE = 500;
 const PLOT = 1000;
 /** Terrain, in blocks of this many samples a side. */
 const BLOCK = 100;
-/** Past this many metres trees and low buildings are smaller than a pixel. */
+/** Trees are drawn out to this many metres, and low buildings too on a phone. Elsewhere those go on twice as far, so the
+ *  tall ones beyond never stand alone on empty ground. */
 const FAR = 6500;
 /** The first shadow map covers this many metres each way: a square of 8 km, or that much round the view in a wider one. */
 const SHADED = SIZE / 2;
@@ -329,8 +330,12 @@ export class BeamScene {
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, MIPS, gl.RGBA8, size, size, count);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, gl.CLAMP_TO_EDGE);
-    const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    this.slanted(gl.TEXTURE_2D_ARRAY);
+  }
+  /** Keep the bound photo sharp where it is seen at a low angle, as the ground far off is. */
+  slanted(target: GLenum) {
+    const aniso = this.gl.getExtension("EXT_texture_filter_anisotropic");
+    if (aniso) this.gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
   }
   /** Put a photo, from its full size down, into one layer. */
   layer(unit: number, index: number, tile: ImageBitmap[]) {
@@ -471,6 +476,7 @@ export class BeamScene {
     gl.generateMipmap(gl.TEXTURE_2D);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    this.slanted(gl.TEXTURE_2D);
     if (source instanceof ImageBitmap) source.close();
   }
 
@@ -776,7 +782,7 @@ export class BeamScene {
     gl.drawArrays(gl.TRIANGLES, 0, this.count.decks);
     for (const { plot, meshes } of this.plots) {
       if (!meshes || !seen(plot.x, plot.y, this.height(plot.x, plot.y), plot.reach)) continue;
-      const far = !casting && Math.hypot(plot.x - eye[0], plot.y - eye[1], eye[2]) > FAR + plot.reach;
+      const far = !casting && Math.hypot(plot.x - eye[0], plot.y - eye[1], eye[2]) > (this.small() ? FAR : 2 * FAR) + plot.reach;
       for (const { vao, count } of far ? meshes.slice(0, 1) : meshes) {
         gl.bindVertexArray(vao);
         gl.drawArrays(gl.TRIANGLES, 0, count);
