@@ -15,8 +15,6 @@ PALETTE = {
     "Gerbera foam": "e3e1d6",
     "Gerbera shade": "c9c7bb",
     "Gerbera tape": "8e9396",
-    "Molniya olive": "596142",
-    "Molniya foam": "d4d5ca",
     "Ghost Bat grey": "7c868d",
     "Ghost Bat edge": "5f6970",
     "Ghost Bat panel": "88929a",
@@ -129,93 +127,6 @@ def gerbera(g):
     g.ball("Nose cap", (1.0, 0, -0.008), (0.04, 0.035, 0.03), "Gerbera shade")
 
 
-# --- Molniya-2: tube frame, plywood fin, foam straight wing with two tractor motors, plain nose fairing.
-def molniya(g):
-    for d in (-1, 1):
-        g.tube("Frame tube", (0.5, 0.055 * d, -0.01), (-1.0, 0.055 * d, -0.01), 0.013, "Light alloy", n=16)
-        for x in (-0.5, -0.88):
-            g.tube("Cable tie", (x + 0.008, 0.055 * d, -0.01), (x - 0.008, 0.055 * d, -0.01), 0.016, "Carbon", n=16)
-    g.box("Plywood deck", (0.12, 0, -0.03), (0.72, 0.15, 0.012), "Strike plywood", 0.003)
-    for x in (-0.6, -0.3):
-        g.box("Plywood rib", (x, 0, -0.01), (0.012, 0.14, 0.04), "Strike plywood", 0.002)
-    pod = g.body(
-        [
-            (-0.32, 0.01, 0.01, 0.03),
-            (-0.22, 0.07, 0.05, 0.035),
-            (0.1, 0.095, 0.08, 0.045),
-            (0.45, 0.09, 0.072, 0.04),
-            (0.62, 0.06, 0.05, 0.03),
-            (0.69, 0.012, 0.012, 0.025),
-        ],
-        "Molniya olive",
-        "Upper fairing",
-        sides=48,
-        exponent=0.7,
-    )
-    pod.band(0.28, 0.006, "Seal")
-    pod.hatch(-0.15, 0.05, pi / 2 - 0.5, pi / 2 + 0.5, "Molniya olive", "Seal")
-    g.tube("Lens", (0.66, 0, 0.03), (0.7, 0, 0.03), 0.014, "Carbon", n=16)
-    g.ball("Camera glass", (0.7, 0, 0.03), (0.006, 0.01, 0.01), "Glass", 12, 6)
-    g.tube("Whip antenna", (-0.12, 0, 0.1), (-0.3, 0, 0.3), 0.004, "Carbon", 0.002, 8)
-    for d in (-1, 1):
-        wing = g.wing(
-            [
-                (0.03, 0.28, 0.26, 0.135, 0.035),
-                (1.0, 0.28, 0.26, 0.14, 0.033),
-                (1.03, 0.27, 0.24, 0.14, 0.025),
-            ],
-            "Molniya foam",
-            d,
-            "Foam wing",
-            "Molniya olive",
-        )
-        for face in (-1, 1):
-            wing.stripe(0.45, 0.98, 0.78, 0.99, "Gerbera shade", face, 0.0018, "Aileron")
-            wing.stripe(0.45, 0.98, 0.77, 0.776, "Gerbera tape", face, 0.0024, "Hinge tape")
-        for y in (0.15, 0.6):
-            wing.stripe(y, y + 0.04, 0.0, 0.98, "Gerbera tape", 1, 0.0026, "Tape strip")
-        wing.stripe(0.7, 0.95, 0.15, 0.35, "Molniya olive", 1, 0.0026)
-        y = 0.36 * d
-        nacelle = g.body(
-            [
-                (0.08, 0.012, 0.012, 0.135),
-                (0.18, 0.03, 0.03, 0.135),
-                (0.33, 0.034, 0.034, 0.135),
-                (0.37, 0.028, 0.028, 0.135),
-            ],
-            "Charcoal",
-            "Motor pod",
-            sides=24,
-            y=y,
-        )
-        nacelle.band(0.3, 0.012, "Bolt", 0.001)
-        g.tube("Motor bell", (0.37, y, 0.135), (0.4, y, 0.135), 0.026, "Bolt", 0.022, 20)
-        g.prop((0.41, y, 0.135), 0.16, "X", d, blades=2, offset=0.5 * d)
-        g.ball("Prop nut", (0.42, y, 0.135), (0.016, 0.01, 0.01), "Steel", 12, 6)
-        stab = g.wing(
-            [(0.02, -0.78, 0.17, 0.0, 0.02), (0.3, -0.79, 0.15, 0.0, 0.018), (0.32, -0.8, 0.13, 0.0, 0.012)],
-            "Molniya foam",
-            d,
-            "Tailplane",
-            "Molniya olive",
-        )
-        for face in (-1, 1):
-            stab.stripe(0.03, 0.3, 0.7, 0.99, "Gerbera shade", face, 0.0018, "Elevator")
-    fin = g.wing(
-        [(0.0, -0.74, 0.22, 0.0, 0.012), (0.18, -0.82, 0.15, 0.0, 0.01), (0.22, -0.85, 0.11, 0.0, 0.008)],
-        "Strike plywood",
-        1,
-        "Plywood fin",
-        "Molniya olive",
-        vertical=True,
-    )
-    for face in (-1, 1):
-        fin.stripe(0.0, 0.21, 0.72, 0.99, "Molniya olive", face, 0.002, "Rudder")
-    g.box("Tail clamp", (-0.85, 0, -0.01), (0.12, 0.14, 0.03), "Charcoal", 0.006)
-    for d in (-1, 1):
-        g.lettering("M-2", 0.11, lambda u, v, d=d: (-0.12 - d * u, 0.097 * d, 0.045 + v), "Ink")
-
-
 # --- Boeing MQ-28A Ghost Bat: chined jet, dorsal intake, swept shoulder wing, canted V-tail, wheels.
 def mq28(g):
     body = Chined(
@@ -322,6 +233,5 @@ def mq28(g):
 
 EXHIBITS = {
     "gerbera": ("Gerbera", gerbera),
-    "molniya": ("Molniya", molniya),
     "mq28": ("MQ-28-Ghost-Bat", mq28),
 }
