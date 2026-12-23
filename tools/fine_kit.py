@@ -902,3 +902,102 @@ def flag(g, at, wide, high, paints):
     n = len(paints)
     for i, paint in enumerate(paints):
         outward(g.patch("Flag", lambda u, v, i=i: at(lerp(-wide / 2, wide / 2, u), high * (0.5 - (i + v) / n), 0.0018), paint, 8, 3), face)["flat"] = True
+
+
+def facing(at):
+    return (Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0))).normalized()
+
+
+def spinner(g, x0, x1, r, y, z, paint, blades, offset):
+    """A pointed spinner from the propeller plane x0 to its tip x1, with a collar where each blade leaves it."""
+    long = x1 - x0
+    turned(g, "Spinner", [(x0 - long * 0.10, r * 0.98), (x0, r), (x0 + long * 0.22, r * 0.93), (x0 + long * 0.50, r * 0.70), (x0 + long * 0.78, r * 0.38), (x0 + long * 0.95, r * 0.12), (x1, 0.0005)], paint, 36, (0, y, z))
+    g.torus("Spinner joint", (x0 - long * 0.04, y, z), (1, 0, 0), r * 1.0, r * 0.022, "Steel", 40, 5)
+    for i in range(blades):
+        a = offset + i * tau / blades
+        c = Vector((x0 + long * 0.10, y + r * 0.90 * cos(a), z + r * 0.90 * sin(a)))
+        g.tube("Blade collar", c, c + Vector((0, cos(a), sin(a))) * r * 0.24, r * 0.22, "Steel", n=18)
+
+
+def stub(g, a, way, r, long, paint="Burnt"):
+    """An exhaust stub that opens along `way`."""
+    a, way = Vector(a), Vector(way).normalized()
+    u = way.orthogonal().normalized()
+    v = way.cross(u)
+    rings = [[a + way * d + q * (cos(i * tau / 24) * u + sin(i * tau / 24) * v) for i in range(24)] for d, q in ((-long * 0.4, r), (long, r), (long * 1.03, r * 0.86), (long * 0.1, r * 0.84))]
+    g.loft("Exhaust stub", rings, paint, False, False)
+    g.mesh("Exhaust throat", rings[-1], [tuple(range(24)), tuple(range(23, -1, -1))], "MissileBlack")
+    g.torus("Exhaust collar", a + way * long * 0.12, way, r * 1.04, r * 0.10, "Steel", 24, 6)
+
+
+def probe(g, a, b, r, paint, vane=0.5):
+    """An air-data boom from `a` to its tip `b`, with a pair of vanes on it."""
+    a, b = Vector(a), Vector(b)
+    g.tube("Air-data boom", a, a.lerp(b, 0.62), r, paint, r * 0.72, 16)
+    g.tube("Air-data probe", a.lerp(b, 0.62), b, r * 0.66, "Alloy", r * 0.28, 12)
+    for t, axis in ((vane, Vector((0, 0, 1))), (vane + 0.12, Vector((0, 1, 0)))):
+        c = a.lerp(b, t)
+        g.torus("Vane collar", c, b - a, r * 1.0, r * 0.25, "Steel", 16, 5)
+        g.tube("Vane shaft", c, c + axis * r * 3.6, r * 0.24, "Alloy", n=8)
+        g.box("Vane", c + axis * r * 3.6 - Vector((r * 1.7, 0, 0)), (r * 4.4, r * 0.3 if axis.z else r * 1.9, r * 1.9 if axis.z else r * 0.3), "Seal")
+
+
+def dome(g, c, r, paint="BatWhite", flat=0.62):
+    g.tube("Antenna plate", Vector(c) - Vector((0, 0, 0.0015)), Vector(c) + Vector((0, 0, 0.0008)), r * 1.18, "Pewter", n=26)
+    g.ball("Antenna dome", c, (r, r, r * flat), paint, 18, 8)
+
+
+def strobe(g, c, up=1, r=0.0062, paint="Red"):
+    c = Vector(c)
+    g.tube("Strobe base", c - Vector((0, 0, up * 0.003)), c + Vector((0, 0, up * 0.003)), r * 1.25, "Alloy", n=16)
+    g.ball("Strobe", c + Vector((0, 0, up * 0.003)), (r, r, r * 1.15), paint, 12, 6)
+
+
+def fairing(g, c, long, r, paint, name="Actuator fairing"):
+    """A teardrop along the flow, over a hinge or an actuator."""
+    Hull(g, name, [(c[0] + long * t, r * q, r * q, r * q, c[2], 1, 1) for t, q in ((-0.55, 0.08), (-0.40, 0.45), (-0.12, 0.85), (0.15, 1), (0.36, 0.80), (0.50, 0.08))], paint, 2, 12, c[1]).obj["flat"] = True
+
+
+def open_root(wing):
+    """Take the cap off the root of a half that meets its twin, so the skin runs on across the join."""
+    mesh = wing.obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(abs(v.co.y) < 1e-6 for v in f.verts)], context="FACES_ONLY")
+    bm.to_mesh(mesh)
+    bm.free()
+
+
+def on_fin(fin, z, u, face):
+    """A fin's skin as a surface of (aft, up) about height z and chord u."""
+    chord = sample(fin.rows, z)[1]
+    return lambda a, b, gap: fin.at(z + b, u + a / chord, face, gap)
+
+
+def drains(g, body, spots):
+    for x, a in spots:
+        c = Vector(body(x, a))
+        g.tube("Drain mast", c + Vector((0, 0, 0.002)), c + Vector((-0.009, 0, -0.014)), 0.0021, "Alloy", 0.0015, 8)
+
+
+@landing_gear
+def spring_leg(g, path, hub, r, wide, side, root, tip, paint, spokes=6, rim="Alloy"):
+    """A one-piece spring leg: a flat strap bent along `path`, from `root` to `tip` (half width, half depth), with its wheel."""
+    path, hub = curve(path, 6), Vector(hub)
+    rings = []
+    for i, c in enumerate(path):
+        way = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
+        flow = Vector((1, 0, 0))
+        deep = way.cross(flow).normalized()
+        a, b = (lerp(root[j], tip[j], i / (len(path) - 1)) for j in (0, 1))
+        rings.append([c + flow * a * math.copysign(abs(cos(t)) ** 0.7, cos(t)) + deep * b * math.copysign(abs(sin(t)) ** 0.7, sin(t)) for t in (j * tau / 20 for j in range(20))])
+    recalc(g.loft("Spring leg", rings, paint))
+    foot = path[-1]
+    g.box("Axle block", foot, (tip[0] * 2.6, tip[1] * 3.4, tip[0] * 2.6), paint, tip[1] * 0.5)
+    g.tube("Axle", foot, hub, r * 0.13, "Steel", n=16)
+    wheel(g, hub, r, wide, side, spokes, rim)
+    for i, q in enumerate((0.50, 0.40)):
+        g.tube("Brake disc", hub + Vector((0, -side * wide * (0.46 + 0.08 * i), 0)), hub + Vector((0, -side * wide * (0.51 + 0.08 * i), 0)), r * q, "Titanium" if i else "Steel", n=28)
+    g.box("Brake caliper", hub + Vector((r * 0.33, -side * wide * 0.52, r * 0.27)), (r * 0.36, wide * 0.24, r * 0.30), "Launcher", 0.0015)
+    back = Vector((-lerp(root[0], tip[0], 0.5) * 1.05, 0, 0))
+    g.line("Brake line", [p + back for p in path[2::3]] + [hub + Vector((-r * 0.1, -side * wide * 0.52, r * 0.2))], 0.0014, "Hose", 7)
