@@ -22,6 +22,7 @@ PALETTE = {
     "Weave": "1d2126", "Lens": "1f5e54", "LensBlue": "264a7a", "Gold": "a88c55", "RedTag": "b3262b", "Tyre": "15181b", "Alloy": "b4bbc0",
 }
 
+DOWN = 1.5 * pi  # the angle of a hull's keel
 
 @contextmanager
 def placed(g, matrix):
@@ -468,8 +469,8 @@ def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thi
         g.tube("Taxi light glass", c + Vector((q * 2.65, 0, 0)), c + Vector((q * 2.85, 0, 0)), q * 1.25, "Frost", n=24)
 
 
-def insignia(g, at, r, ink="Seal", base="Ice", bars=True, gap=0.0020):
-    """The star and bars on a surface at(across, up, gap), centred on (0, 0)."""
+def insignia(g, at, r, ink="Seal", base="Ice", bars=True, gap=0.0020, bend=1):
+    """The star and bars on a surface at(across, up, gap), centred on (0, 0). Raise `bend` where the skin curves sharply."""
     face = (Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0))).normalized()
     if bars:
         for i, (w, h, paint) in enumerate(((1.92, 0.37, ink), (1.81, 0.27, base), (1.82, 0.062, ink))):
@@ -477,8 +478,12 @@ def insignia(g, at, r, ink="Seal", base="Ice", bars=True, gap=0.0020):
     for i, (q, paint) in enumerate(((1.0, ink),)):
         disc = [at(q * r * k * cos(a * tau / 36), q * r * k * sin(a * tau / 36), gap + 0.0016) for k in (0.5, 1) for a in range(36)]
         outward(g.mesh("Roundel", disc, [tuple(range(36))] + [(a, (a + 1) % 36, 36 + (a + 1) % 36, 36 + a) for a in range(36)], paint, True), face)["flat"] = True
-    star = [at(0, 0, gap + 0.0022)] + [at(k * r * sin(-i * pi / 5), k * r * cos(-i * pi / 5), gap + 0.0022) for i in range(10) for k in (0.37 if i % 2 else 0.90,)]
-    outward(g.mesh("Star", star, [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)], base), face)["flat"] = True
+    points = [(k * r * sin(-i * pi / 5), k * r * cos(-i * pi / 5)) for i in range(10) for k in (0.37 if i % 2 else 0.90,)]
+    rim = [(lerp(p[0], q[0], j / bend), lerp(p[1], q[1], j / bend)) for p, q in zip(points, points[1:] + points[:1]) for j in range(bend)]
+    n = len(rim)
+    star = [at(0, 0, gap + 0.0022)] + [at(x * j / bend, y * j / bend, gap + 0.0022) for j in range(1, bend + 1) for x, y in rim]
+    faces = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)] + [(1 + j * n + i, 1 + (j + 1) * n + i, 1 + (j + 1) * n + (i + 1) % n, 1 + j * n + (i + 1) % n) for j in range(bend - 1) for i in range(n)]
+    outward(g.mesh("Star", star, faces, base), face)["flat"] = True
 
 
 def on_wing(wing, y, u, face=1):
@@ -564,3 +569,137 @@ def quiet(g, size=0.075):
     for obj in g.parts:
         if max(obj.dimensions) < size:
             obj["flat"] = True
+
+
+def ring_of(x, w, h, z, n=48, e=1.0, rake=0.0, y=0):
+    """An oval ring across the airframe; `rake` leans its top forward."""
+    shape = lambda v: math.copysign(abs(v) ** e, v)
+    return [(x + rake * h * shape(sin(i * tau / n)), y + w * shape(cos(i * tau / n)), z + h * shape(sin(i * tau / n))) for i in range(n)]
+
+
+def round_seams(g, hull, xs, seam, a0=0.0, a1=tau, bolts=36, width=0.0024):
+    """Joints right round a hull, with a row of fasteners behind each."""
+    body = hull.point
+    seams(g, body, [[(x, lerp(a0, a1, i / 48)) for i in range(49)] for x in xs], width, seam)
+    if bolts:
+        fasteners(g, body, [(x - 0.007, lerp(a0, a1, (i + 0.5) / bolts)) for x in xs for i in range(bolts)], 0.0015)
+
+
+def both_sides(a0, a1):
+    """An angle range on the port side and its mirror on the starboard side."""
+    return ((1, a0, a1), (-1, pi - a1, pi - a0))
+
+
+def w_below(wing, c):
+    """Whether a face's centre lies on the lower side of a wing."""
+    return c.z < sample(wing.rows, max(wing.rows[0][0], min(wing.rows[-1][0], abs(c.y))))[2]
+
+
+def k_ease(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def louvres(g, surface, u0, u1, v0, v1, n, paint, rise=0.0036):
+    """A bank of slats across `u`, each lifted at its rear edge."""
+    pile = Pile()
+    step = (u1 - u0) / n
+    for i in range(n):
+        pts = [Vector(surface(u0 + step * (i + t), lerp(v0, v1, j / 4), gap)) for t, gap in ((0, 0.0004), (0.62, rise)) for j in range(5)]
+        pile.add(pts, [(j, j + 1, j + 6, j + 5) for j in range(4)] + [(j + 5, j + 6, j + 1, j) for j in range(4)])
+    return pile.done(g, "Cooling louvres", paint)
+
+
+def rounded(u0, u1, v0, v1, r=0.25, n=5):
+    """The outline of a door with rounded corners; `r` is a share of its shorter side."""
+    r *= min(abs(u1 - u0), abs(v1 - v0))
+    out = []
+    for cu, cv, a in ((u1 - r, v1 - r, 0), (u0 + r, v1 - r, 1), (u0 + r, v0 + r, 2), (u1 - r, v0 + r, 3)):
+        out += [(cu + r * cos((a + i / n) * pi / 2), cv + r * sin((a + i / n) * pi / 2)) for i in range(n + 1)]
+    return [*out, out[0]]
+
+
+def skids(g, x0, x1, y, floor, crossings, r, paint, shoe="Steel"):
+    """A pair of landing skids and the bowed tubes that carry them. `crossings` are (x, y, z) where a tube meets the belly."""
+    for f in (1, -1):
+        rise = r * 4.5
+        g.line("Skid", curve([(x0, f * y, floor), (lerp(x0, x1, 0.5), f * y, floor), (x1 - rise * 1.6, f * y, floor), (x1 - rise * 0.5, f * y, floor + rise * 0.30), (x1, f * y, floor + rise)], 6), r, paint, 14)
+        g.ball("Skid cap", (x0, f * y, floor), (r * 0.7, r * 1.02, r * 1.02), "Seal", 14, 8)
+        for a, b in ((0.04, 0.24), (0.42, 0.60), (0.70, 0.88)):
+            g.box("Skid shoe", (lerp(x0, x1, (a + b) / 2), f * y, floor - r * 0.86), ((x1 - x0) * (b - a), r * 1.5, r * 0.5), shoe, r * 0.12)
+        for x, inner, z in crossings:
+            foot = Vector((x, f * y, floor + r * 0.9))
+            g.line("Skid tube", curve([(x, 0, z), (x, f * inner, z - r * 0.3), (x, f * lerp(inner, y, 0.62), lerp(z, floor, 0.42)), foot], 7), r * 0.92, paint, 14)
+            g.box("Skid saddle", foot, (r * 4.2, r * 2.7, r * 1.9), paint, r * 0.4)
+            g.torus("Skid clamp", (x, f * inner, z - r * 0.3), (0, 1, -0.2), r * 1.0, r * 0.28, "Steel", 20, 6)
+            for d in (1, -1):
+                g.tube("Saddle bolt", foot + Vector((d * r * 1.5, 0, r * 0.8)), foot + Vector((d * r * 1.5, 0, r * 1.25)), r * 0.28, "Bolt", n=6)
+
+
+def rotor_head(g, centre, r, chord, blades, sign, root, paint="Carbon", tip="Ice", grip="Alloy", bulbs=False, drop=0.0, offset=pi / 4, cone=0.03):
+    """A helicopter's main rotor: twisted blades on grips around a bolted hub, with the links down to its swashplate."""
+    start = len(g.parts)
+    h = chord * 0.30
+    for i in range(blades):
+        with placed(g, Matrix.Rotation(offset + i * tau / blades, 4, "Z")):
+            rows = [(r * t, chord * (0.30 - 0.03 * t) * c, chord * c, cone * r * t * t, chord * w) for t, c, w in ((root, 0.62, 0.17), (root * 1.35, 1.0, 0.115), (0.30, 1.0, 0.105), (0.55, 1.0, 0.100), (0.80, 1.0, 0.095), (0.955, 1.0, 0.09), (0.985, 0.88, 0.07), (1.0, 0.62, 0.03))]
+            w = g.wing(rows, paint, 1, "Rotor blade", None, borders=[r * (0.32 + 0.08 * j) for j in range(8)])
+            for face in (1, -1):
+                w.stripe(0.955 * r, 0.985 * r, 0.02, 0.98, tip, face, 0.0008, "Tip band")
+                w.stripe(root * 1.5 * r, 0.95 * r, 0.0, 0.05, "Steel", face, 0.0007, "Leading edge strip")
+                seams(g, lambda y, u, gap, face=face: w.at(y, u, face, gap), [[(r * t, 0.06), (r * t, 0.96)] for t in (root * 1.5, 0.52)] + [[(root * 1.5 * r, 0.80), (0.95 * r, 0.80)]], 0.0014, "Steel", 0.0010, 0.08)
+            g.box("Trim tab", (chord * -0.76, 0.72 * r, cone * r * 0.52), (chord * 0.14, r * 0.07, 0.0012), "Steel")
+            near = root * r
+            g.box("Hub arm", (0, near * 0.42, 0), (h * 1.7, near * 0.72, h * 0.46), grip, h * 0.14)
+            for d in (1, -1):  # the grip's two cheeks, pinned through the blade's root
+                g.box("Blade grip", (0, near * 0.95, d * h * 0.42), (h * 1.5, near * 0.62, h * 0.26), "Pewter", h * 0.08)
+            for y in (0.76, 1.02, 1.14):
+                for d in (1, -1) if y > 1 else (0,):
+                    g.tube("Grip pin", (d * h * 0.36, near * y, -h * 0.72), (d * h * 0.36, near * y, h * 0.72), h * 0.17, "Bolt", n=10)
+            if bulbs:  # lag dampers
+                with placed(g, Matrix.Translation((h * 1.15, near * 0.56, 0)) @ Matrix.Rotation(pi / 2, 4, "Z")):
+                    turned(g, "Lag damper", [(-h * 1.5, h * 0.2), (-h * 1.2, h * 0.55), (-h * 0.3, h * 0.72), (h * 0.3, h * 0.72), (h * 1.2, h * 0.5), (h * 1.5, h * 0.2)], "Seal", 20)
+                    for x in (-0.35, 0.0, 0.35):
+                        g.torus("Damper rib", (h * x, 0, 0), (1, 0, 0), h * 0.72, h * 0.07, "Pewter", 20, 5)
+            g.box("Pitch horn", (h * 1.35, near * 0.80, -h * 0.1), (h * 1.7, h * 0.5, h * 0.34), grip, h * 0.1)
+            if drop:
+                low, high = Vector((h * 1.7, near * 0.52, -drop)), Vector((h * 2.0, near * 0.80, -h * 0.1))
+                g.tube("Pitch link", low, high, h * 0.13, "Alloy", n=10)
+                for c in (low, high):
+                    g.ball("Rod end", c, (h * 0.24, h * 0.24, h * 0.24), "Steel", 12, 8)
+                g.tube("Link nut", low.lerp(high, 0.2), low.lerp(high, 0.34), h * 0.20, "Bolt", n=6)
+    for z0, z1, q0, q1, m in ((-0.62, -0.30, 1.25, 1.35, "Steel"), (-0.30, 0.30, 1.42, 1.42, grip), (0.30, 0.55, 1.30, 1.05, "Pewter"), (0.55, 0.95, 0.72, 0.60, "Steel"), (0.95, 1.12, 0.50, 0.30, "Bolt")):
+        g.tube("Rotor hub", (0, 0, h * z0), (0, 0, h * z1), h * q0, m, h * q1, 32)
+    for i in range(blades * 2):
+        a = offset + (i + 0.5) * tau / (blades * 2)
+        g.tube("Hub bolt", (h * 1.08 * cos(a), h * 1.08 * sin(a), h * 0.32), (h * 1.08 * cos(a), h * 1.08 * sin(a), h * 0.58), h * 0.13, "Bolt", n=6)
+    if drop:
+        g.tube("Rotor mast", (0, 0, -drop * 1.25), (0, 0, -h * 0.5), h * 0.52, "Alloy", n=24)
+        g.tube("Swashplate", (0, 0, -drop - h * 0.25), (0, 0, -drop), h * 1.9, "Steel", h * 1.75, 32)
+    g.rotor(start, centre, "Z", sign)
+
+
+def tail_rotor(g, centre, r, chord, sign, paint="BatWhite", stripes=("Red", "Ice"), side=1, offset=0.5):
+    """A two-bladed tail rotor on the `side` of its boom, and the gearbox behind it."""
+    start = len(g.parts)
+    h = chord * 0.34
+    for i in range(2):
+        with placed(g, Matrix.Rotation(offset + i * pi, 4, "Z")):
+            rows = [(r * t, chord * 0.32 * c, chord * c, 0, chord * w) for t, c, w in ((0.20, 0.60, 0.13), (0.30, 1.0, 0.10), (0.65, 1.0, 0.09), (0.96, 1.0, 0.08), (1.0, 0.75, 0.03))]
+            w = g.wing(rows, paint, 1, "Tail blade", None, borders=[r * t for t in (0.42, 0.54, 0.78, 0.88)])
+            for face in (1, -1):
+                for a, b, m in ((0.40, 0.55, stripes[0]), (0.68, 0.82, stripes[0]), (0.93, 0.985, stripes[1])):
+                    w.stripe(a * r, b * r, 0.02, 0.98, m, face, 0.0007, "Warning band")
+            g.box("Tail grip", (0, r * 0.17, 0), (h * 1.1, r * 0.22, h * 0.8), "Alloy", h * 0.15)
+            g.tube("Tail pitch link", (h * 0.9, r * 0.17, 0), (h * 0.5, r * 0.10, h * 1.5), h * 0.14, "Steel", n=8)
+            for y in (0.13, 0.23):
+                g.tube("Tail bolt", (0, r * y, -h * 0.6), (0, r * y, h * 0.6), h * 0.17, "Bolt", n=6)
+    for z0, z1, q, m in ((-1.2, 1.0, 0.62, "Steel"), (1.0, 1.7, 0.95, "Alloy"), (1.7, 2.1, 0.45, "Bolt")):
+        g.tube("Tail hub", (0, 0, h * z0), (0, 0, h * z1), h * q, m, n=20)
+    if side > 0:  # the join turns z towards -y
+        for obj in g.parts[start:]:
+            obj.data.transform(Matrix.Rotation(pi, 4, "X"))
+    g.rotor(start, centre, "Y", sign)
+    x, y, z = centre
+    for a, b, q0, q1, m in ((0.35, 0.95, 0.75, 0.6, "Alloy"), (0.95, 1.75, 1.35, 1.0, "Pewter")):
+        g.tube("Tail gearbox", (x, y - side * h * 2 * a, z), (x, y - side * h * 2 * b, z), h * q0, m, h * q1, 24)

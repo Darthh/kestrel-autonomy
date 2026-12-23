@@ -25,6 +25,7 @@ import exhibit_strike
 import exhibit_wings
 import fine_jets
 import fine_models
+import fine_us
 import fleet_models
 from aircraft_studio import save_studio
 from fleet_geometry import TRIM, Sculpt
@@ -40,7 +41,6 @@ palette = {
     "Slate": "555e65",
     "Glass": "213d52",
     "Rubber": "101922",
-    "Ember": "843e33",
     **TRIM,
     **exhibit_wings.PALETTE,
     **exhibit_cameras.PALETTE,
@@ -50,6 +50,7 @@ palette = {
     **exhibit_male.PALETTE,
     **fine_models.PALETTE,
     **fine_jets.PALETTE,
+    **fine_us.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
@@ -82,7 +83,7 @@ exhibits = {
 }
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
-           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, TRIM]
+           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -93,6 +94,7 @@ fine = {
     "vbat": ("V-BAT", fine_models.vbat),
     "mq9": ("MQ-9", fine_models.reaper),
     **fine_jets.EXHIBITS,
+    **fine_us.EXHIBITS,
 }
 fleet = {
     "xbat": fine["xbat"],
@@ -100,11 +102,11 @@ fleet = {
     "vbat": fine["vbat"],
     "ghostx": ("Ghost-X", fleet_models.ghost),
     "mq9": fine["mq9"],
-    "mq1b": ("MQ-1B", lambda g: fleet_models.fixed(g, "mq1b")),
-    "mq8b": ("MQ-8B", lambda g: fleet_models.scout(g, False)),
+    "mq1b": fine["mq1b"],
+    "mq8b": fine["mq8b"],
     "rq4b": fine["rq4b"],
     "rq7b": ("RQ-7B", fleet_models.shadow),
-    "mq8c": ("MQ-8C", lambda g: fleet_models.scout(g, True)),
+    "mq8c": fine["mq8c"],
 }
 exhibits.update({name: model for name, model in fine.items() if name not in fleet})
 catalogue = {**fleet, **exhibits}

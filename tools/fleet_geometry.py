@@ -391,6 +391,10 @@ class Sculpt:
                 paint,
                 n=20,
             )
+        self.rotor(start, center, axis, sign)
+
+    def rotor(self, start, center, axis, sign):
+        """Join every part built since `start`, around the z axis, into one that the viewer spins."""
         moving = self.parts[start:]
         del self.parts[start:]
         verts, faces, mats, smooth = [], [], [], []
