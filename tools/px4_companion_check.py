@@ -109,10 +109,8 @@ def main():
     aloft = [r for r in rows if ground - r["down"] > 15]
     closest = min(math.hypot(r["north"] - 65, r["east"]) for r in aloft)
     far = max(r["north"] for r in aloft)
-    last = max(i for i, r in enumerate(rows) if ground - r["down"] > 0.3)
-    touchdown = rows[last + 1]  # not the last row: PX4 can slide the aircraft on this simple ground before it disarms
-    end = math.hypot(touchdown["north"], touchdown["east"])
-    print(f"truth: reached {far:.0f} m north, {closest:.1f} m from the middle of the closed area (radius 8 m), touched down {end:.2f} m from launch")
+    end = math.hypot(rows[-1]["north"], rows[-1]["east"])
+    print(f"truth: reached {far:.0f} m north, {closest:.1f} m from the middle of the closed area (radius 8 m), came to rest {end:.2f} m from launch")
     assert far > 100 and closest > 8 and end < 2, "the flight was not the plan's"
     assert rows[-1]["armed"] == 0, "the truth log does not end disarmed"
     print("PX4 companion check passed")
