@@ -2,6 +2,7 @@
 // the square. tools/build_beam_city.py writes the packed file this reads.
 import type { SiteMeta } from "./geography.ts";
 
+/** Metres on each side of a square, unless its site.json gives another size. */
 export const SIZE = 8000;
 export type Vec3 = [number, number, number];
 
@@ -9,7 +10,8 @@ export type Vec3 = [number, number, number];
 const LAYOUT = { prisms: 4, rings: 1, points: 2, triangles: 3, trees: 4, lights: 3, cars: 4, decks: 2, deckPoints: 3 };
 type Section = keyof typeof LAYOUT;
 export type City = Record<Section, Uint16Array>;
-export type CityMeta = SiteMeta & { counts: Record<Section, number> };
+/** A wide city also says how large it is and into how many photo tiles a side it is cut. */
+export type CityMeta = SiteMeta & { counts: Record<Section, number>; size?: number; tiles?: number };
 
 export function unpack(data: ArrayBuffer, counts: CityMeta["counts"]): City {
   const city = {} as City;
@@ -24,7 +26,7 @@ export function unpack(data: ArrayBuffer, counts: CityMeta["counts"]): City {
   return city;
 }
 
-const metres = (q: number) => (q / 65535 - 0.5) * SIZE;
+const metres = (q: number, size: number) => (q / 65535 - 0.5) * size;
 const signed = (q: number) => (q << 16) >> 16; // decimetres are stored as signed 16-bit words
 
 /** The outline and height of one building part, boat or stretch of bridge deck. */
@@ -40,9 +42,9 @@ export interface Footprint {
   rise: number;
 }
 /** Everything solid in the city, for the simulators. KestrelBeam's treats a courtyard as solid. */
-export function footprints(city: City): Footprint[] {
+export function footprints(city: City, size = SIZE): Footprint[] {
   const out: Footprint[] = [];
-  const xy = (words: Uint16Array, i: number): [number, number] => [metres(words[i]), -metres(words[i + 1])];
+  const xy = (words: Uint16Array, i: number): [number, number] => [metres(words[i], size), -metres(words[i + 1], size)];
   for (let i = 0, ring = 0, point = 0; i < city.prisms.length; i += 4) {
     const loops = city.prisms[i] & 0x7f,
       rise = (city.prisms[i] >> 8) & 0x7f;
@@ -89,6 +91,10 @@ class Mesh {
   bytes = new ArrayBuffer(1 << 20);
   view = new DataView(this.bytes);
   count = 0;
+  declare size: number;
+  constructor(size: number) {
+    this.size = size;
+  }
   vertex(x: number, y: number, z: number, base: number, top: number, along: number, length: number, facing: number, seed: number) {
     if ((this.count + 1) * STRIDE > this.bytes.byteLength) {
       const grown = new ArrayBuffer(this.bytes.byteLength * 2);
@@ -109,8 +115,8 @@ class Mesh {
   }
   /** A wall from a to b (packed x, y) between two heights at each end. */
   wall(a: number[], b: number[], low: number[], high: number[], seed: number) {
-    const east = ((b[0] - a[0]) * SIZE) / 65535,
-      north = ((a[1] - b[1]) * SIZE) / 65535;
+    const east = ((b[0] - a[0]) * this.size) / 65535,
+      north = ((a[1] - b[1]) * this.size) / 65535;
     const length = Math.round(Math.hypot(east, north) * 10);
     if (!length) return;
     const facing = this.facing(a, b);
@@ -133,7 +139,7 @@ function hip(mesh: Mesh, corners: number[][], base: number, eave: number, rise: 
   const west = mix(a, d, 0.5),
     east = mix(b, c, 0.5);
   const [r, s] = [mix(west, east, inset), mix(west, east, 1 - inset)];
-  const pitch = Math.round(100 * Math.atan2(rise / 10, (short / 2) * (SIZE / 65535)));
+  const pitch = Math.round(100 * Math.atan2(rise / 10, (short / 2) * (mesh.size / 65535)));
   for (const [from, to, face] of [[a, b, [a, b, s, a, s, r]], [b, c, [b, c, s]], [c, d, [c, d, r, c, r, s]], [d, a, [d, a, r]]] as [number[], number[], number[][]][]) {
     const facing = mesh.facing(from, to);
     for (const p of face) {
@@ -143,21 +149,108 @@ function hip(mesh: Mesh, corners: number[][], base: number, eave: number, rise: 
   }
 }
 
-/** Every building, bridge deck and bridge pier as one list of triangles. */
-export function cityMesh(city: City, ground: (x: number, y: number) => number) {
-  const mesh = new Mesh();
-  let ring = 0,
-    point = 0,
-    triangle = 0;
-  for (let i = 0; i < city.prisms.length; i += 4) {
+/** Where the rings, points and triangle corners of each prism start, three numbers a prism. */
+export function starts(city: City) {
+  const out = new Uint32Array((city.prisms.length / 4) * 3);
+  let [ring, point, triangle] = [0, 0, 0];
+  for (let i = 0, k = 0; i < city.prisms.length; i += 4) {
+    out[k++] = ring;
+    out[k++] = point;
+    out[k++] = triangle;
+    for (const end = ring + (city.prisms[i] & 0x7f); ring < end; ring++) point += city.rings[ring];
+    triangle += 3 * city.prisms[i + 1];
+  }
+  return out;
+}
+
+/** A square block of the city: its buildings, the tall ones first. */
+export interface Plot {
+  /** Its middle, and how far its buildings reach from there. */
+  x: number;
+  y: number;
+  reach: number;
+  prisms: number[];
+  /** How many of them stand over 14 m, and so show from far off. */
+  tall: number;
+}
+/** The buildings one sees, sorted into square blocks of `cell` metres. */
+export function plots(city: City, size: number, cell: number): Plot[] {
+  const from = starts(city),
+    across = Math.ceil(size / cell),
+    found = new Map<number, Plot>();
+  const high = (k: number) => signed(city.prisms[4 * k + 3]) - signed(city.prisms[4 * k + 2]);
+  for (let k = 0; k < city.prisms.length / 4; k++) {
+    if (city.prisms[4 * k] & 0x80) continue;
+    const at = 2 * from[3 * k + 1];
+    const [col, row] = [0, 1].map((axis) => Math.min(across - 1, Math.floor(((city.points[at + axis] / 65535) * size) / cell)));
+    const key = row * across + col;
+    if (!found.has(key)) found.set(key, { x: (col + 0.5) * cell - size / 2, y: size / 2 - (row + 0.5) * cell, reach: cell * 0.8, prisms: [], tall: 0 });
+    found.get(key)!.prisms.push(k);
+  }
+  for (const plot of found.values()) {
+    plot.prisms.sort((a, b) => high(b) - high(a));
+    plot.tall = plot.prisms.findIndex((k) => high(k) <= 140);
+    if (plot.tall < 0) plot.tall = plot.prisms.length;
+  }
+  return [...found.values()];
+}
+
+/** What stands over any point of the city, landmarks included, found through cells of 50 m. */
+export class Blocks {
+  cells = new Map<number, number[]>();
+  declare city: City;
+  declare size: number;
+  declare from: Uint32Array;
+  constructor(city: City, size: number, from = starts(city)) {
+    Object.assign(this, { city, size, from });
+    for (let k = 0; k < city.prisms.length / 4; k++) {
+      const [x, y] = [0, 1].map((axis) => {
+        let [low, high] = [65535, 0];
+        for (let i = from[3 * k + 1]; i < from[3 * k + 1] + city.rings[from[3 * k]]; i++) {
+          low = Math.min(low, city.points[2 * i + axis]);
+          high = Math.max(high, city.points[2 * i + axis]);
+        }
+        return [low, high].map((q) => Math.floor(((q / 65535) * size) / 50));
+      });
+      for (let row = y[0]; row <= y[1]; row++)
+        for (let col = x[0]; col <= x[1]; col++) {
+          const key = row * 4096 + col;
+          if (!this.cells.has(key)) this.cells.set(key, []);
+          this.cells.get(key)!.push(k);
+        }
+    }
+  }
+  /** Base and top of each part over a point, in metres. */
+  parts(x: number, y: number): [base: number, top: number][] {
+    const { city, size, from } = this;
+    const [u, v] = [x / size + 0.5, 0.5 - y / size].map((share) => share * 65535);
+    const found = this.cells.get(Math.floor((v / 65535) * (size / 50)) * 4096 + Math.floor((u / 65535) * (size / 50))) ?? [];
+    return found.flatMap((k): [number, number][] => {
+      const first = from[3 * k + 1],
+        n = city.rings[from[3 * k]];
+      let inside = false;
+      for (let i = first, j = first + n - 1; i < first + n; j = i++) {
+        const [ax, ay, bx, by] = [city.points[2 * i], city.points[2 * i + 1], city.points[2 * j], city.points[2 * j + 1]];
+        if (ay > v !== by > v && u < ((bx - ax) * (v - ay)) / (by - ay) + ax) inside = !inside;
+      }
+      return inside ? [[signed(city.prisms[4 * k + 2]) / 10, (signed(city.prisms[4 * k + 3]) + ((city.prisms[4 * k] >> 8) & 0x7f)) / 10]] : [];
+    });
+  }
+}
+
+/** Every building, bridge deck and bridge pier as one list of triangles, or only some of the buildings. */
+export function cityMesh(city: City, ground: (x: number, y: number) => number, size = SIZE, some?: number[], from = starts(city)) {
+  const mesh = new Mesh(size);
+  const all = city.prisms.length / 4;
+  for (let j = 0; j < (some ? some.length : all); j++) {
+    const which = some ? some[j] : j,
+      i = 4 * which;
+    let [ring, point, triangle] = from.subarray(3 * which, 3 * which + 3);
     const [head, faces] = city.prisms.subarray(i, i + 2);
     const loops = head & 0x7f,
       rise = (head >> 8) & 0x7f; // a hipped roof, in decimetres; the top bit marks walls without windows
-    if (head & 0x80) {
-      // Stands in for a landmark in the simulator. The landmark's own model is what one sees.
-      point += city.rings[ring++];
-      continue;
-    }
+    // This stands in for a landmark in the simulator. The landmark's own model is what one sees.
+    if (head & 0x80) continue;
     const base = signed(city.prisms[i + 2]),
       top = signed(city.prisms[i + 3]);
     const first = point;
@@ -178,14 +271,14 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number) {
       mesh.vertex(x, y, top, base, top, 0, 0, 255, seed);
     }
   }
-  for (let i = 0, at = 0; i < city.decks.length; i += 2) {
+  for (let i = 0, at = 0; i < (some ? 0 : city.decks.length); i += 2) {
     const [n, width] = city.decks.subarray(i, i + 2);
     const line = Array.from({ length: n }, (_, k) => {
       const [x, y, z] = city.deckPoints.subarray(3 * (at + k), 3 * (at + k) + 3);
       return [x, y, signed(z)];
     });
     at += n;
-    const half = ((width / 2) * 65535) / SIZE;
+    const half = ((width / 2) * 65535) / size;
     const sides = line.map(([x, y], k) => {
       const [p, q] = [line[Math.max(0, k - 1)], line[Math.min(n - 1, k + 1)]];
       const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
@@ -208,7 +301,7 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number) {
       mesh.wall(a, d, [z - 16, w - 16], [z + 9, w + 9], 0);
       mesh.wall(c, b, [w - 16, z - 16], [w + 9, z + 9], 0);
       if (k % 5 !== 2 || width < 8) continue;
-      const floor = Math.round(ground(metres(line[k][0]), -metres(line[k][1])) * 10) - 10;
+      const floor = Math.round(ground(metres(line[k][0], size), -metres(line[k][1], size)) * 10) - 10;
       if (z - floor < 60) continue;
       const pier = [[a, 0.55, -1], [a, 0.55, 1], [b, 0.55, -1], [b, 0.55, 1]].map(([side, reach, along]) => {
         const s = side as number[];
@@ -245,14 +338,14 @@ export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 /** Column-major matrix that maps a square of ground, as the sun sees it, onto a shadow map. The
  *  depth always spans the whole city, so buildings outside the square still cast into it. */
-export function sunMatrix(sun: Vec3, minZ: number, maxZ: number, middle = [0, 0], half = SIZE / 2) {
+export function sunMatrix(sun: Vec3, minZ: number, maxZ: number, middle = [0, 0], half = SIZE / 2, size = SIZE) {
   const flat = Math.hypot(sun[0], sun[1]) || 1;
   const right: Vec3 = [-sun[1] / flat, sun[0] / flat, 0];
   const axes = [right, cross(sun, right), sun.map((v) => -v) as Vec3];
   const box = ([cx, cy]: number[], h: number) =>
     [cx - h, cx + h].flatMap((x) => [cy - h, cy + h].flatMap((y) => [minZ, maxZ].map((z): Vec3 => [x, y, z])));
   const near = box(middle, half),
-    all = box([0, 0], SIZE / 2);
+    all = box([0, 0], size / 2);
   const m = new Float32Array(16);
   axes.forEach((axis, row) => {
     const reach = (row === 2 ? all : near).map((c) => dot(axis, c));

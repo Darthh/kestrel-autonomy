@@ -19,7 +19,7 @@ export interface Loop {
 }
 
 /** Reads streets.bin (tools/build_beam_city.py). */
-export function readStreets(data: ArrayBuffer): Loop[] {
+export function readStreets(data: ArrayBuffer, size = SIZE): Loop[] {
   const words = new Uint16Array(data);
   const count = words[0];
   const loops: Loop[] = [];
@@ -31,7 +31,7 @@ export function readStreets(data: ArrayBuffer): Loop[] {
       times = new Float32Array(n);
     for (let k = 0; k < n; k++) {
       const [x, y, z] = words.subarray(at + 4 * k, at + 4 * k + 3);
-      points.set([(x / 65535 - 0.5) * SIZE, (0.5 - y / 65535) * SIZE, ((z << 16) >> 16) / 10], 3 * k);
+      points.set([(x / 65535 - 0.5) * size, (0.5 - y / 65535) * size, ((z << 16) >> 16) / 10], 3 * k);
     }
     let total = 0;
     for (let k = 0; k < n; k++) {
