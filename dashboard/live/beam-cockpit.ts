@@ -56,7 +56,7 @@ export class Cockpit {
     this.keys.clear();
     $<HTMLDialogElement>("hangar").returnValue = "";
     $<HTMLDialogElement>("hangar").showModal();
-    this.show(this.pick);
+    this.show(this.flight?.id ?? this.pick);
   }
   /** Show one aircraft of the hangar, turning slowly. */
   show(id: string) {
@@ -92,11 +92,12 @@ export class Cockpit {
     }
     if (!this.flight) this.start = this.begin();
     else this.start = { place: [this.flight.p[0], this.flight.p[1]], yaw: this.flight.yaw };
-    this.restart();
+    this.restart(id);
     this.changed();
   }
-  restart() {
-    this.flight = this.craft.flight = new Flight(this.pick, this.world, this.start.place, this.start.yaw);
+  /** Begin again, in the aircraft that is flying and not one only looked at in the hangar. */
+  restart(id = this.flight!.id) {
+    this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
     const was = this.chase;
     this.chase = new Chase(this.flight);
     this.look(!!was?.first);

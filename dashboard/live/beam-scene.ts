@@ -1,7 +1,7 @@
 // KestrelBeam's WebGL 2 renderer: aerial photos on USGS terrain, lidar-height buildings, bridges,
 // trees and street lights, with the wider field map around the square.
 import { FieldSite, atlasOf } from "./geography.ts";
-import { SIZE, STRIDE, cityMesh, cross, plots, starts, sunAt, sunMatrix, unpack } from "./beam-model.ts";
+import { SIZE, STRIDE, bridges, cityMesh, cross, plots, starts, sunAt, sunMatrix, unpack } from "./beam-model.ts";
 import type { City, CityMeta, Plot, Vec3 } from "./beam-model.ts";
 import * as shader from "./beam-shaders.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
@@ -533,9 +533,9 @@ export class BeamScene {
   }
 
   /** Send some of the city's buildings, or its decks, to the graphics card. */
-  mesh(some?: number[]) {
+  mesh(city: City, some?: number[]) {
     const gl = this.gl;
-    const { data, count } = cityMesh(this.city, (x, y) => this.height(x, y), this.size, some, this.starts);
+    const { data, count } = cityMesh(city, (x, y) => this.height(x, y), this.size, some, this.starts);
     const vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -566,7 +566,7 @@ export class BeamScene {
     do {
       const built = missing.pop()!,
         { prisms, tall } = built.plot;
-      built.meshes = [prisms.slice(0, tall), prisms.slice(tall)].map((some) => this.mesh(some));
+      built.meshes = [prisms.slice(0, tall), prisms.slice(tall)].map((some) => this.mesh(this.city, some));
       if (away(built) < 1.5 * SHADED) this.shadowsStale = true;
     } while (missing.length && performance.now() < until);
     return missing.length > 0;
@@ -589,7 +589,7 @@ export class BeamScene {
     this.city = city;
     this.starts = starts(city);
     this.plots = plots(city, this.size, PLOT).map((plot) => ({ plot }));
-    const decks = this.mesh([]);
+    const decks = this.mesh(bridges(city));
     if (this.size === SIZE) this.build([0, 0], Infinity); // a wide city fills in from the view outwards
     // Tall, narrow crowns are palms.
     const palm = (i: number) => city.trees[i + 2] > 80 && city.trees[i + 3] < 26;

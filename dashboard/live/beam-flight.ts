@@ -142,7 +142,7 @@ export class Flight {
   }
 
   /** Go where the speed leads, unless something is in the way.
-   *  shortcut: trees, traffic and wires are not solid, add them to World.parts if flying low should matter. */
+   *  shortcut: trees, traffic, wires and road bridges are not solid, add them to World.parts if flying low should matter. */
   move(dt: number) {
     const steps = Math.max(1, Math.ceil((this.speed * dt) / 2)),
       belly = Math.min(1.5, this.size * 0.14);

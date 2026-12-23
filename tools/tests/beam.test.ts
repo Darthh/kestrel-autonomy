@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { Blocks, SIZE, STRIDE, cityMesh, dot, footprints, plots, starts, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
+import { Blocks, SIZE, STRIDE, bridges, cityMesh, dot, footprints, plots, starts, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
 import type { City, CityMeta, Vec3 } from "../../dashboard/live/beam-model.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "../../dashboard/live/landmarks.ts";
@@ -225,6 +225,8 @@ test("a wide area comes whole: every photo tile, and every building in just one 
     let triangles = 0;
     for (const { prisms } of found) triangles += cityMesh(words, () => 0, size, prisms, from).count;
     // What is left over in the whole mesh is the bridges.
-    assert.equal(triangles + cityMesh({ ...words, prisms: new Uint16Array(0) }, () => 0, size).count, cityMesh(words, () => 0, size).count);
+    const decks = cityMesh(bridges(words), () => 0, size, undefined, from).count;
+    assert.ok(decks > 1000, `${name} has its bridges`);
+    assert.equal(triangles + decks, cityMesh(words, () => 0, size).count);
   }
 });

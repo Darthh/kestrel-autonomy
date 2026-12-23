@@ -238,6 +238,9 @@ export class Blocks {
   }
 }
 
+/** A city's bridge decks and piers without its buildings. */
+export const bridges = (city: City): City => ({ ...city, prisms: city.prisms.subarray(0, 0) });
+
 /** Every building, bridge deck and bridge pier as one list of triangles, or only some of the buildings. */
 export function cityMesh(city: City, ground: (x: number, y: number) => number, size = SIZE, some?: number[], from = starts(city)) {
   const mesh = new Mesh(size);
