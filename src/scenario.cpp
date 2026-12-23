@@ -809,7 +809,11 @@ Scenario Scenario::fromConfig(const Config& c) {
       require(list.size() <= 10000, "at most 10000 buildings");
     }
     require(!s.ship, "buildings do not go with a ship");
-    s.buildings = std::make_shared<const Buildings>(std::move(list));
+    try {
+      s.buildings = std::make_shared<const Buildings>(std::move(list));
+    } catch (const std::invalid_argument& e) {
+      require(false, e.what());
+    }
   }
   s.safe_landing = integer(c, "safe_landing", 0, 0, 1) != 0;
   s.ground_cover = parseCover(c.text("ground_cover", ""));
