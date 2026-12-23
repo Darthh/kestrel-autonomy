@@ -17,6 +17,7 @@ import {
 } from "./missions.ts";
 import { setupViews, setView, renderView } from "./layouts.ts";
 import {
+  aircraftFlag,
   countries,
   hangarAscending,
   hangarGroup,
@@ -771,11 +772,6 @@ function settings() {
   document.documentElement.dataset.density = prefs.density;
   document.body.dataset.layout = prefs.layout;
   document.body.style.setProperty("--rail", prefs.layout === "custom" ? (prefs.width || 355) + "px" : "");
-}
-const flagPath = (id: string) => "assets/vendor/flag-" + origins[id] + ".svg";
-function aircraftFlag(id: string) {
-  const country = countries[origins[id]];
-  return `<img class="aircraft-flag" src="${flagPath(id)}" alt="${country}" title="${country}">`;
 }
 const planModels = (p: Plan) => [p.profile, ...p.fleet];
 function modelReady(id: string) {

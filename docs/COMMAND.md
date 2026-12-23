@@ -66,7 +66,9 @@ Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) 
 
 The buttons under **Area** go to its landmarks, and **Go to** lists its towns, neighborhoods and a few more landmarks. Hundreds of buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, Snapdragon Stadium, the ships at Naval Base San Diego, the Giant Dipper and Geisel Library.
 
-**Companies** shows or hides the logo and name of companies with their headquarters there, such as Sempra and Shield AI downtown, and Qualcomm and LPL Financial near UTC. Select one to go to its building.
+**Landmarks** shows or hides the names of well-known places, such as USS Midway, Petco Park, the San Diego Zoo, Naval Base San Diego and Liberty Station. **Companies** does the same for the logo and name of companies with their headquarters there, such as Sempra and Shield AI downtown, and Qualcomm and LPL Financial near UTC. Select a name to go there. Where two would overlap, the better known one shows until you come closer.
+
+**How to get around**, on the left, lists the controls below, and those of your aircraft while you fly. Select its title to fold it away.
 
 | Action | Mouse or touch | Keys |
 | --- | --- | --- |
@@ -78,7 +80,7 @@ The buttons under **Area** go to its landmarks, and **Go to** lists its towns, n
 
 ### Fly a drone round the city
 
-**Fly a drone** opens the hangar. Pick any of its aircraft and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
+**Fly a drone** opens the hangar, which shows each aircraft with the flag of its lead developer's country. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
 
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
