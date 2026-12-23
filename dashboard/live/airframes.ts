@@ -249,7 +249,7 @@ const spans: Record<string, number> = {
   mq9: 3.9,
   mq1b: 4.1,
   mq8b: 2.82,
-  rq4b: 4.94,
+  rq4b: 4.9,
   rq7b: 3.16,
   mq8c: 2.82,
   lucas: 2.85, x47b: 4.05, neuron: 3.98, avenger: 4.26, akinci: 4.33, aksungur: 4.85,

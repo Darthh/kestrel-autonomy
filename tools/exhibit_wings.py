@@ -198,122 +198,6 @@ def deck_art(m, d, base, edge, paint, breaks):
         stroke(m.g, m.point, [(x, 0.316 * d), (x - 0.014, 0.36 * d)], 0.008, edge, 0.003, "Painted grille")
 
 
-def x47b(g):
-    m = Mantle(
-        g,
-        [
-            (0, 1.02, -0.788),
-            (0.035, 1.012, -0.788),
-            (0.133, 0.952, -0.787),
-            (0.194, 0.907, -0.762),
-            (0.50, 0.65, -0.616),
-            (0.76, 0.449, -0.773),
-            (0.96, 0.291, -0.645),
-            (1.085, 0.19, -0.574),
-            (1.17, 0.163, -0.558),
-            (1.935, -0.092, -0.439),
-            (1.973, -0.12, -0.431),
-            (1.991, -0.174, -0.408),
-            (2.0, -0.227, -0.355),
-        ],
-        "Carrier",
-        "Ghost grey",
-        "Sterling",
-        "Satin",
-        0.202,
-    )
-    surface = m.point
-    cowl(
-        g,
-        surface,
-        [
-            (-0.42, 0.055, 0.006),
-            (-0.12, 0.124, 0.043),
-            (0.17, 0.157, 0.078),
-            (0.35, 0.166, 0.082),
-            (0.464, 0.152, 0.095),
-            (0.498, 0.148, 0.1),
-            (0.515, 0.144, 0.098),
-        ],
-        "Carrier",
-        "Satin",
-    )
-    cowl(
-        g,
-        surface,
-        [
-            (-0.806, 0.123, 0.065),
-            (-0.76, 0.143, 0.076),
-            (-0.644, 0.162, 0.059),
-            (-0.54, 0.127, 0.015),
-            (-0.48, 0.045, 0.004),
-        ],
-        "Sterling",
-        "Trim",
-        False,
-    )
-    # Dark metallic rear collar and a layered nose cap.
-    for x, h, r, paint in [(-0.802, 0.043, 0.12, "Pewter"), (-0.807, 0.032, 0.104, "Charcoal")]:
-        g.ball("Tail inlay", (x, 0, 0.032), (0.01, r, h), paint)
-    for d in (-1, 1):
-        deck_art(m, d, "Haze", "Satin", "Ghost grey", [0.225, 0.5, 0.76, 0.96, 1.085, 1.17, 1.906])
-        m.band(d, 1.91, 1.956, 0.075, 0.92, "Satin")
-        m.band(d, 1.916, 1.948, 0.098, 0.885, "Ghost grey", 0.003)
-        m.band(d, 1.055, 1.068, 0.035, 0.96, "Satin", 0.004)
-        m.band(d, 1.068, 1.074, 0.04, 0.965, "Haze", 0.004)
-        for u in (0.26, 0.36, 0.73):
-            m.band(d, 1.04, 1.093, u, u + 0.044, "Trim", 0.006)
-        for a, b in [(0.194, 0.5), (0.5, 0.76), (0.76, 0.96), (0.96, 1.085)]:
-            m.band(d, a, b, 0.026, 0.08, "Haze", 0.003, True)
-        for j in range(4):
-            m.band(d, 1.81 + 0.018 * j, 1.817 + 0.018 * j, 0.33, 0.47, "Seal", 0.005)
-        # Painted panel outlines break up the light grey deck.
-        stencil(g, surface, 0.237, 0.484 * d, 0.32, 0.185, "Ghost grey", "Satin", 0.045)
-        stencil(g, surface, -0.159, 0.533 * d, 0.171, 0.24, "Haze", "Steel", 0.036)
-        stencil(g, surface, -0.074, 0.867 * d, 0.325, 0.152, "Carrier", "Satin", 0.03)
-        stroke(
-            g,
-            surface,
-            [
-                (x, d * y)
-                for x, y in [
-                    (0.692, 0.182),
-                    (0.536, 0.374),
-                    (0.462, 0.374),
-                    (0.345, 0.308),
-                    (-0.153, 0.308),
-                    (-0.284, 0.223),
-                    (-0.534, 0.223),
-                ]
-            ],
-            0.004,
-            "Satin",
-        )
-        stroke(
-            g,
-            surface,
-            [(0.299, 0.607 * d), (0.178, 0.731 * d), (-0.2, 0.731 * d), (-0.333, 0.869 * d)],
-            0.0038,
-            "Satin",
-        )
-        for j in range(5):
-            disk(g, surface, 0.115 - j * 0.054, 0.258 * d, 0.0075, "Satin", 0.004)
-        for y in (0.271, 0.407, 0.823, 1.15, 1.69):
-            x = sample(m.outline, y)[0]
-            stroke(g, surface, [(x - 0.059, d * y), (x - 0.093, d * y)], 0.009, "Pewter", 0.003)
-        g.ball("Wingtip glass", (-0.175, d * 1.99, -0.027), (0.042, 0.012, 0.012), "Red" if d > 0 else "Jade")
-        g.tube("Dress strut", (-0.23, 0.44 * d, -0.054), (-0.165, 0.45 * d, -0.309), 0.017, "Ice", 0.014)
-        g.box("Gear door", (-0.205, 0.515 * d, -0.157), (0.174, 0.012, 0.157), "Ghost grey", 0.005)
-    stroke(
-        g, surface, [(0.78, -0.224), (0.704, -0.156), (0.745, 0), (0.704, 0.156), (0.78, 0.224)], 0.005, "Satin"
-    )
-    bars(g, surface, -0.106, 1.456, 0.084, "Shadow", "Haze")
-    g.lettering("NAVY", 0.36, lambda u, v: surface(-0.132 + v, -1.483 - u, 0.004), "Shadow")
-    g.lettering("502", 0.115, lambda u, v: surface(0.231 + v, -0.487 - u, 0.005), "Seal")
-    g.lettering("X-47B", 0.163, lambda u, v: surface(-0.156 + v, 0.533 - u, 0.006), "Shadow")
-    wheels(g, 0.586, -0.18, 0.457, -0.443, 1.36)
-
-
 def neuron(g):
     m = Mantle(
         g,
@@ -650,7 +534,6 @@ def delta(g, style):
 
 
 EXHIBITS = {
-    "x47b": ("X-47B", x47b),
     "neuron": ("nEUROn", neuron),
     "lucas": ("LUCAS", lambda g: delta(g, "lucas")),
     "shahed238": ("Shahed-238", lambda g: delta(g, "shahed238")),

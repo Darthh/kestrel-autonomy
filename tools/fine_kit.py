@@ -317,3 +317,250 @@ def wheel(g, centre, r, wide, side=1, spokes=6):
             g.tube("Hub web", (x + r * 0.10 * cos(a), yy + s * 0.0012, z + r * 0.10 * sin(a)), (x + r * 0.46 * cos(a), yy + s * 0.0012, z + r * 0.46 * sin(a)), r * 0.05, "Alloy", n=6)
             g.tube("Hub bolt", (x + r * 0.30 * cos(a + 0.5), yy, z + r * 0.30 * sin(a + 0.5)), (x + r * 0.30 * cos(a + 0.5), yy + s * 0.003, z + r * 0.30 * sin(a + 0.5)), r * 0.035, "Bolt", n=6)
         g.tube("Axle cap", (x, yy, z), (x, yy + s * r * 0.10, z), r * 0.14, "Steel", r * 0.09, n=16)
+
+
+def drawn(s, nose, rows):
+    """Hull rows from a side view in metres, (distance behind the nose, half width, top, bottom, chine, roundness above,
+    roundness below), as the rows a Hull takes. `s` is units to a metre and `nose` how far forward the nose lies."""
+    return [((nose - d) * s, w * s, max(1e-4, (top - z) * s), max(1e-4, (z - low) * s), z * s, a, b) for d, w, top, low, z, a, b in reversed(rows)]
+
+
+def panelled(s, nose, rows):
+    """Wing rows in metres, (span, distance behind the nose, chord, height, thickness), as the rows a wing takes."""
+    return [(y * s, (nose - d) * s, c * s, z * s, t * s) for y, d, c, z, t in rows]
+
+
+def outward(obj, n):
+    """Turn a sheet's faces to the side `n` points to."""
+    obj.data.update()
+    if sum(f.normal.dot(n) * f.area for f in obj.data.polygons) < 0:
+        obj.data.flip_normals()
+    return obj
+
+
+def crisp(obj, degrees=35):
+    """Keep the edges of a smooth part sharp where it turns a corner."""
+    obj.data.set_sharp_from_angle(angle=math.radians(degrees))
+    return obj
+
+
+def second_paint(g, obj, paint, test):
+    """Repaint the faces of an object whose centre passes the test."""
+    obj.data.materials.append(g.materials[paint])
+    for f in obj.data.polygons:
+        if test(f.center):
+            f.material_index = len(obj.data.materials) - 1
+
+
+def carve(g, obj, name, verts, faces, liner):
+    """Cut a closed shape out of a closed object. The walls it leaves take the liner's paint."""
+    tool = g.mesh(name, verts, faces, liner)
+    g.parts.remove(tool)
+    cut = obj.modifiers.new(name, "BOOLEAN")
+    cut.object, cut.operation, cut.solver, cut.material_mode = tool, "DIFFERENCE", "EXACT", "TRANSFER"
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    obj.modifiers.clear()
+    old, obj.data = obj.data, mesh
+    bpy.data.meshes.remove(old)
+    bpy.data.objects.remove(tool, do_unlink=True)
+    assert obj.data.polygons, "The cut left nothing"
+    return crisp(obj)
+
+
+def well(g, obj, outline, low, high, liner="Bay"):
+    """Carve a bay of an (x, y) outline between two heights."""
+    n = len(outline)
+    if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(outline, outline[1:] + outline[:1])) < 0:
+        outline = outline[::-1]
+    verts = [(*p, z) for z in (low, high) for p in outline]
+    return carve(g, obj, "Bay", verts, [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], liner)
+
+
+def joints(g, wing, seam, dark, moving=(), spars=(), ribs=(), rivets=(), faces=(1, -1), width=0.0018):
+    """A wing's joints on both faces: moving surfaces (y0, y1, hinge), spars (y0, y1, chord), ribs (y, u0, u1) and
+    rows of rivets (y0, y1, chord, count)."""
+    for face in faces:
+        on = lambda y, u, gap, face=face: wing.at(y, u, face, gap)
+        if moving:
+            seams(g, on, [[(a, h), (b, h)] for a, b, h in moving] + [[(y, h), (y, 0.985)] for a, b, h in moving for y in (a, b)], width * 1.7, dark, 0.0012, 0.05, "Hinge line")
+        if spars or ribs:
+            seams(g, on, [[(a, u), (b, u)] for a, b, u in spars] + [[(y, a), (y, b)] for y, a, b in ribs], width, seam, 0.0010, 0.05)
+        if rivets:
+            fasteners(g, on, [(lerp(a, b, i / (n - 1)), u) for a, b, u, n in rivets for i in range(n)], 0.00135, "Bolt", 0.0011)
+
+
+def wicks(g, wing, spans, long=0.028):
+    """Static wicks along the trailing edge."""
+    for y in spans:
+        c = Vector(wing.at(y, 0.995, 1, 0))
+        g.tube("Static wick", c, c + Vector((-long, 0, 0)), 0.0010, "Seal", 0.0006, 6)
+
+
+def tip_light(g, wing, y, u=0.25, size=1.0):
+    c = Vector(wing.at(y, u, 1, 0))
+    g.ball("Navigation light", (c.x, c.y + wing.sign * 0.004 * size, c.z), (0.018 * size, 0.008 * size, 0.006 * size), "Red" if wing.sign > 0 else "Jade", 18, 10)
+
+
+def door(g, a, b, out, paint, inner=1, ribs=3, thick=0.0030, liner="Bay"):
+    """A door hinged along a-b that reaches `out` from it, with its stiffeners on the `inner` side and its hinges."""
+    a, b, out = Vector(a), Vector(b), Vector(out)
+    x, y = (b - a).normalized(), out.normalized()
+    long, wide = (b - a).length, out.length
+    turn = Matrix((x, y, x.cross(y))).transposed().to_4x4()
+    turn.translation = (a + b) / 2
+    with placed(g, turn):
+        g.box("Door", (0, wide / 2, 0), (long, wide, thick), paint, thick * 0.3)
+        g.box("Door lining", (0, wide / 2, inner * thick * 0.65), (long * 0.93, wide * 0.88, thick * 0.5), liner)
+        g.box("Door stiffener", (0, wide * 0.55, inner * thick * 1.2), (long * 0.9, wide * 0.07, thick), liner)
+        for i in range(ribs):
+            t = (i + 0.5) / ribs - 0.5
+            g.box("Door rib", (t * long, wide / 2, inner * thick * 1.2), (thick * 1.5, wide * 0.84, thick), "BayRib")
+            g.tube("Door hinge", (t * long - thick * 2, 0, 0), (t * long + thick * 2, 0, 0), thick * 0.9, "Alloy", n=8)
+
+
+def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thick=1.0, spokes=6, lamp=False):
+    """An oleo leg from `top` to its wheel: in a fork, on one side of the leg (`side`), or a pair `twin` apart."""
+    top, hub = Vector(top), Vector(hub)
+    foot = hub + Vector((0, -side * wide * 0.95, 0))
+    q = 0.0125 * thick
+    if not twin and not side:
+        foot = hub + Vector((0, 0, r * 1.25))
+    way = (foot - top).normalized()
+    knee, crown = top.lerp(foot, 0.62), top.lerp(foot, 0.86)
+    g.tube("Leg", top, knee, q, paint, q * 0.96, 20)
+    g.tube("Oleo", knee, crown, q * 0.66, "Alloy", n=20)
+    g.tube("Leg casting", crown, foot, q * 0.92, paint, q * 0.85, 18)
+    for t in (0.10, 0.55, 0.97):
+        g.torus("Leg collar", top.lerp(knee, t), way, q * 1.05, q * 0.18, "Steel", 22, 6)
+    back = Vector((-1, 0, 0))
+    for d in (1, -1):
+        y = Vector((0, d * q * 0.45, 0))
+        g.line("Torque link", [knee.lerp(top, 0.04) + y + back * q, knee.lerp(crown, 0.5) + y * 0.8 + back * q * 3.0, crown + y + back * q * 0.9], q * 0.26, "Steel", 8)
+    if twin:
+        g.tube("Axle", hub - Vector((0, twin, 0)), hub + Vector((0, twin, 0)), q * 0.62, "Steel", n=16)
+        for d in (1, -1):
+            wheel(g, hub + Vector((0, d * twin, 0)), r, wide, d, spokes)
+            g.tube("Brake disc", hub + Vector((0, d * (twin - wide * 0.55), 0)), hub + Vector((0, d * (twin - wide * 0.45), 0)), r * 0.42, "Titanium", n=24)
+    elif side:
+        g.tube("Axle", foot, hub + Vector((0, side * wide * 0.2, 0)), q * 0.75, "Steel", n=16)
+        wheel(g, hub, r, wide, side, spokes)
+        for i, k in enumerate((0.50, 0.40)):
+            g.tube("Brake disc", hub + Vector((0, -side * wide * (0.46 + 0.08 * i), 0)), hub + Vector((0, -side * wide * (0.51 + 0.08 * i), 0)), r * k, "Titanium" if i else "Steel", n=28)
+        g.box("Brake caliper", hub + Vector((r * 0.33, -side * wide * 0.52, r * 0.27)), (r * 0.36, wide * 0.24, r * 0.30), "Launcher", 0.0015)
+    else:
+        wheel(g, hub, r, wide, 1, spokes)
+        g.box("Fork crown", foot, (q * 2.2, wide * 1.5, q), paint, q * 0.2)
+        for d in (1, -1):
+            g.line("Fork", [foot + Vector((0, d * wide * 0.62, 0)), hub + Vector((0, d * wide * 0.66, r * 0.7)), hub + Vector((0, d * wide * 0.66, 0))], q * 0.44, paint, 12)
+            g.tube("Axle nut", hub + Vector((0, d * wide * 0.60, 0)), hub + Vector((0, d * wide * 0.82, 0)), q * 0.62, "Bolt", n=6)
+    for start, t in braces:
+        end = top.lerp(knee, t)
+        g.tube("Brace", start, end, q * 0.46, "Alloy", n=12)
+        g.torus("Brace eye", end, Vector((0, 1, 0)), q * 0.7, q * 0.24, "Steel", 16, 6)
+    d = -side or 1
+    g.line("Brake line", curve([top + Vector((-q * 1.3, d * q * 0.5, 0)), top.lerp(knee, 0.5) + Vector((-q * 1.7, d * q * 0.5, 0)), knee + Vector((-q * 2.2, d * q * 0.6, 0)), crown + Vector((-q * 1.8, d * q * 0.6, 0)), foot + Vector((-q * 0.9, d * q * 0.5, 0))], 4), q * 0.17, "Hose", 7)
+    for t in (0.25, 0.75):
+        g.torus("Line clamp", top.lerp(knee, t) + Vector((-q * 1.55, d * q * 0.5, 0)), way, q * 0.27, q * 0.09, "Alloy", 10, 5)
+    if lamp:
+        c = top.lerp(knee, 0.6)
+        g.tube("Taxi light", c + Vector((q * 0.9, 0, 0)), c + Vector((q * 2.7, 0, 0)), q * 1.15, "Alloy", q * 1.4, 24)
+        g.tube("Taxi light glass", c + Vector((q * 2.65, 0, 0)), c + Vector((q * 2.85, 0, 0)), q * 1.25, "Frost", n=24)
+
+
+def insignia(g, at, r, ink="Seal", base="Ice", bars=True, gap=0.0020):
+    """The star and bars on a surface at(across, up, gap), centred on (0, 0)."""
+    face = (Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0))).normalized()
+    if bars:
+        for i, (w, h, paint) in enumerate(((1.92, 0.37, ink), (1.81, 0.27, base), (1.82, 0.062, ink))):
+            outward(g.patch("Insignia bar", lambda u, v: at(lerp(-w, w, u) * r, lerp(-h, h, v) * r, gap + 0.0005 * i), paint, 12, 2), face)["flat"] = True
+    for i, (q, paint) in enumerate(((1.0, ink),)):
+        disc = [at(q * r * k * cos(a * tau / 36), q * r * k * sin(a * tau / 36), gap + 0.0016) for k in (0.5, 1) for a in range(36)]
+        outward(g.mesh("Roundel", disc, [tuple(range(36))] + [(a, (a + 1) % 36, 36 + (a + 1) % 36, 36 + a) for a in range(36)], paint, True), face)["flat"] = True
+    star = [at(0, 0, gap + 0.0022)] + [at(k * r * sin(-i * pi / 5), k * r * cos(-i * pi / 5), gap + 0.0022) for i in range(10) for k in (0.37 if i % 2 else 0.90,)]
+    outward(g.mesh("Star", star, [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)], base), face)["flat"] = True
+
+
+def on_wing(wing, y, u, face=1):
+    """A wing's skin as (across, up) with the nose up, centred on span y and chord u, for markings."""
+    front, chord = sample(wing.rows, y)[:2]
+    x = front - chord * u
+
+    def at(a, b, gap):
+        t = y - wing.sign * face * a
+        f, c = sample(wing.rows, t)[:2]
+        return wing.at(t, (f - x - b) / c, face, gap)
+
+    return at
+
+
+def wing_text(g, wing, text, y, u, width, paint="Seal", face=1, gap=0.0020):
+    at = on_wing(wing, y, u, face)
+    obj = letters(g, text, width, lambda a, b: at(a, b, gap), paint)
+    return outward(obj, Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0)))
+
+
+def blotch(g, surface, u, v, ru, rv, paint, seed=0, gap=0.0007, halo=None):
+    """A patch of camouflage on a surface, with a halo of a paint between its own and the skin's to soften its edge."""
+    if halo:
+        blotch(g, surface, u, v, ru * 1.13, rv * 1.13, halo, seed, gap * 0.6)
+    edge = lambda a: 1 + 0.20 * sin(2 * a + seed * 1.7) + 0.13 * sin(3 * a + seed * 2.9) + 0.07 * sin(5 * a + seed * 0.7)
+    n, m = 44, 7
+    verts = [surface(u, v, gap)] + [surface(u + ru * j / m * edge(i * tau / n) * cos(i * tau / n), v + rv * j / m * edge(i * tau / n) * sin(i * tau / n), gap) for j in range(1, m + 1) for i in range(n)]
+    faces = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)] + [(1 + j * n + i, 1 + (j + 1) * n + i, 1 + (j + 1) * n + (i + 1) % n, 1 + j * n + (i + 1) % n) for j in range(m - 1) for i in range(n)]
+    obj = g.mesh("Camouflage", verts, faces, paint, True)
+    obj["flat"] = True
+    return outward(obj, normal(surface, u, v)[1])
+
+
+def fan(g, x, centre, r, blades=22, paint="Titanium", hub="Launcher", face=1):
+    """A jet engine's face: its blades and spinner, looking along +x (or -x)."""
+    y, z = centre
+    turned(g, "Fan case", [(x - face * 0.004, r * 1.02), (x - face * 0.0045, 0.0005)], "MissileBlack", 40, (0, y, z), caps=False)
+    pile = Pile()
+    for i in range(blades):
+        a = i * tau / blades
+        at = lambda q, d, dx: (x + face * dx, y + q * cos(a + d), z + q * sin(a + d))
+        pile.add([at(r * 0.26, -0.10, 0), at(r * 0.98, -0.02, -0.001), at(r * 0.98, 0.19, 0.006), at(r * 0.26, 0.20, 0.005)], [(0, 1, 2, 3), (3, 2, 1, 0)])
+    pile.done(g, "Fan blades", paint)
+    turned(g, "Fan spinner", [(x - face * 0.002, r * 0.30), (x + face * r * 0.16, r * 0.24), (x + face * r * 0.40, r * 0.10), (x + face * r * 0.46, 0.0005)], hub, 24, (0, y, z))
+
+
+def bore(g, name, rings, paint, smooth=True):
+    """The inside of a duct: a loft whose faces look inwards."""
+    n = len(rings[0])
+    obj = g.loft(name, rings, paint, False)
+    obj.data.update()
+    middle = sum((Vector(p) for p in rings[0]), Vector()) / n
+    f = obj.data.polygons[0]
+    if f.normal.dot(f.center - middle) > 0:
+        obj.data.flip_normals()
+    return obj
+
+
+def tile(g, name, surface, outline, paint, gap=0.0014, up=(0, 0, 1), m=7, step=0.03):
+    """A painted area of any convex outline of (u, v), cut finely enough to follow the surface it lies on."""
+    cu, cv = (sum(p[i] for p in outline) / len(outline) for i in (0, 1))
+    verts, faces = [], []
+    for a, b in zip(outline, outline[1:] + outline[:1]):
+        n = max(1, math.ceil(math.dist(a, b) / step))
+        for q in range(n):
+            first = len(verts)
+            verts += [surface(lerp(cu, lerp(a[0], b[0], t / n), r / m), lerp(cv, lerp(a[1], b[1], t / n), r / m), gap) for r in range(m + 1) for t in (q, q + 1)]
+            faces += [(first + 2 * r, first + 2 * r + 2, first + 2 * r + 3, first + 2 * r + 1) for r in range(m)]
+    obj = g.mesh(name, verts, faces, paint, True)
+    bm = bmesh.new()  # one smooth sheet, so that it shines like the skin under it
+    bm.from_mesh(obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj["flat"] = True
+    return outward(obj, Vector(up))
+
+
+def quiet(g, size=0.075):
+    """Small fittings cast no contact shadow: it would smear over the wide faces of the skin they stand on."""
+    for obj in g.parts:
+        if max(obj.dimensions) < size:
+            obj["flat"] = True

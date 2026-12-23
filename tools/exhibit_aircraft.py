@@ -76,128 +76,6 @@ def fin_badge(g, fin, level, width, label, faces):
         )
 
 
-def avenger(g):
-    body = g.body(
-        [
-            (-1.074, 0.072, 0.036, 0.069),
-            (-1.02, 0.116, 0.06, 0.06),
-            (-0.88, 0.139, 0.084, 0.045),
-            (-0.62, 0.158, 0.106, 0.027),
-            (-0.27, 0.175, 0.117, 0.012),
-            (0.19, 0.188, 0.123, 0.004),
-            (0.45, 0.19, 0.138, 0.014),
-            (0.72, 0.178, 0.166, 0.034),
-            (0.9, 0.165, 0.165, 0.032),
-            (1.064, 0.141, 0.138, 0.015),
-            (1.221, 0.096, 0.091, -0.012),
-            (1.315, 0.04, 0.036, -0.036),
-            (1.339, 0.007, 0.008, -0.041),
-        ],
-        "Carrier",
-        "Avenger shell",
-        exponent=0.82,
-    )
-    for x in (-0.931, -0.651, -0.273, 0.264, 0.627, 1.093):
-        body.band(x, 0.005, "Sterling")
-    for d in (-1, 1):
-        a = 0 if d > 0 else pi
-        body.panel("Chine shadow", -0.852, 1.287, a - 0.091 - d * 0.14, a + 0.091 - d * 0.14, "Sterling")
-        body.panel("Hairline", -0.85, 1.285, a - 0.04 - d * 0.14, a - 0.015 - d * 0.14, "Flint", 0.003)
-        body.hatch(0.696, 0.858, a - 0.218 + d * 0.67, a + 0.218 + d * 0.67, "Haze", "Steel")
-        for j in range(5):
-            x = -0.61 + j * 0.021
-            body.panel("Short strokes", x, x + 0.01, a - 0.15 + d * 0.4, a + 0.15 + d * 0.4, "Pewter")
-        # A broad, swept root blends the wing and the narrow waist.
-        wing = g.wing(
-            [
-                (0.078, 0.585, 1.165, 0.006, 0.079),
-                (0.214, 0.412, 0.878, 0.018, 0.063),
-                (0.384, 0.291, 0.646, 0.027, 0.045),
-                (0.634, 0.181, 0.529, 0.035, 0.033),
-                (1.161, -0.045, 0.401, 0.043, 0.025),
-                (1.589, -0.232, 0.301, 0.052, 0.019),
-                (1.971, -0.394, 0.217, 0.062, 0.013),
-                (2.08, -0.448, 0.192, 0.065, 0.011),
-                (2.105, -0.479, 0.16, 0.066, 0.008),
-            ],
-            "Carrier",
-            d,
-            "Swept wing",
-            "Steel",
-        )
-        wing_paint(g, wing, [0.214, 0.384, 0.634, 1.161, 1.589, 1.971], "Ghost grey")
-        if d > 0:
-            g.roundel(wing, 1.754, 0.058, "Flint", "Ice", 0.382)
-        else:
-
-            def swept_logo(u, v):
-                y = 1.452 + u
-                chord = sample(wing.rows, y)[1]
-                return wing.at(y, 0.363 - v / chord, 1, 0.0036)
-
-            g.lettering("AVENGER", 0.255, swept_logo, "Dusk")
-        wing.stripe(0.34, 0.357, 0.1, 0.595, "Mist")
-        wing.stripe(0.367, 0.38, 0.1, 0.595, "Ice")
-        for y in (0.77, 1.31):
-            wing.stripe(y, y + 0.004, 0.09, 0.596, "Sterling")
-        # A fin on each side, with separate masks on both faces.
-        tail = g.wing(
-            [
-                (0.012, -0.59, 0.46, 0.092 * d, 0.033),
-                (0.116, -0.741, 0.371, 0.205 * d, 0.026),
-                (0.372, -1.039, 0.258, 0.488 * d, 0.018),
-                (0.476, -1.157, 0.206, 0.597 * d, 0.012),
-                (0.502, -1.198, 0.173, 0.623 * d, 0.009),
-            ],
-            "Ghost grey",
-            1,
-            "Canted tail",
-            "Flint",
-            vertical=True,
-        )
-        for face in (-1, 1):
-            tail.seams(0.686, [0.117, 0.372, 0.467], "Flint", "Sterling", face)
-            tail.stripe(0.419, 0.433, 0.027, 0.977, "Dusk", face, 0.004)
-            tail.stripe(0.438, 0.452, 0.04, 0.977, "Ice", face, 0.004)
-            tail.stripe(0.457, 0.463, 0.03, 0.973, "Ochre", face, 0.004)
-
-            def mark(u, v):
-                z = 0.31 + v
-                x, c, *_ = sample(tail.rows, z)
-                return tail.at(z, (x + 1.082 + face * u) / c, face, 0.004)
-
-            g.lettering("01", 0.068, mark, "Seal")
-    body.hatch(0.849, 1.046, 1.105, 2.04, "Haze", "Sterling")
-    side_label(g, body, 0.467, 0.36, 0.268, "AVENGER")
-    shoulder = g.body(
-        [
-            (-1.081, 0.085, 0.04, 0.08),
-            (-0.946, 0.104, 0.067, 0.09),
-            (-0.783, 0.116, 0.09, 0.11),
-            (-0.56, 0.125, 0.103, 0.139),
-            (-0.24, 0.128, 0.099, 0.163),
-            (-0.147, 0.126, 0.086, 0.181),
-            (-0.115, 0.123, 0.079, 0.184),
-        ],
-        "Ghost grey",
-        "Spine",
-        exponent=0.78,
-    )
-    for x in (-0.851, -0.472, -0.213):
-        shoulder.band(x, 0.005, "Steel")
-    shoulder.hatch(-0.701, -0.524, 1.17, 1.97, "Carrier", "Steel")
-    for x0, x1, w, h, z, paint in [
-        (-0.137, -0.109, 0.126, 0.081, 0.185, "Steel"),
-        (-0.111, -0.102, 0.12, 0.074, 0.184, "Haze"),
-        (-0.104, -0.1, 0.112, 0.065, 0.185, "Sole"),
-        (-1.152, -1.025, 0.09, 0.044, 0.075, "Trim"),
-        (-1.162, -1.141, 0.092, 0.044, 0.075, "Steel"),
-        (-1.165, -1.159, 0.084, 0.038, 0.075, "Carbon"),
-    ]:
-        g.body([(x0, w, h, z), (x1, w, h, z)], paint, "Inset trim", steps=1, exponent=0.8)
-    wheels(g, 0.797, -0.178, 0.268, -0.386, 1.15)
-
-
 def pod(g, d, twin):
     """Sculpt the long and short nacelle variants with a silver spinner."""
     y = d * (0.571 if twin else 0.54)
@@ -471,7 +349,6 @@ def aksungur(g):
 
 
 EXHIBITS = {
-    "avenger": ("Avenger", avenger),
     "akinci": ("Bayraktar-Akinci", akinci),
     "aksungur": ("TAI-Aksungur", aksungur),
 }
