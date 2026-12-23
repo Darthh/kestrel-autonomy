@@ -7,6 +7,8 @@ import {
   HALF,
   STEP,
   WIDTH,
+  BLOCK,
+  COVER,
   Plains,
   starts,
   cameraPose,
@@ -16,7 +18,6 @@ import {
   towns,
   places,
   sites,
-  roofHalf,
   mgrs,
 } from "../../dashboard/live/pilot-model.ts";
 import type { Drone, Flight } from "../../dashboard/live/pilot-model.ts";
@@ -24,8 +25,9 @@ import type { Drone, Flight } from "../../dashboard/live/pilot-model.ts";
 const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name: string) => readFileSync(new URL(name, live));
 const read = (name: string) => gunzipSync(file("assets/plains/" + name + ".bin"));
-const bytes = read("surface");
-const map = new Plains(new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2), read("cover"));
+const words = (name: string) => new Uint16Array(new Uint8Array(read(name)).buffer);
+const map = new Plains(new Int16Array(words("surface").buffer), read("cover"), words("city"), words("ground"));
+const all = Array.from({ length: (WIDTH / BLOCK) ** 2 }, (_, i) => map.block(i % (WIDTH / BLOCK), Math.floor(i / (WIDTH / BLOCK)))!);
 
 test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
   const profiles = Object.values(drones);
@@ -64,14 +66,15 @@ test("The camera pans about the vertical in every mode, and grid references matc
       side = cameraPose(body, -0.2, Math.PI / 2);
     assert.ok(Math.abs(side.yaw - ahead.yaw - Math.PI / 2) < 1e-10 && Math.abs(side.pitch - ahead.pitch) < 1e-10);
   }
-  assert.equal(mgrs(0, 0), "37U CQ 27000 60000");
-  assert.equal(mgrs(-HALF, HALF), "37U CQ 02000 85000");
-  assert.equal(mgrs(HALF, -HALF), "37U CQ 52000 35000");
+  // The square reaches over the corner of four 100 km grid squares.
+  assert.equal(mgrs(0, 0), "37U CP 95920 99400");
+  assert.equal(mgrs(-HALF, HALF), "37U CQ 85920 09400");
+  assert.equal(mgrs(HALF, -HALF), "37U DP 05920 89400");
 });
 
 test("Mission guidance follows the short turn and scores only a safe touchdown in the circle", () => {
   const launch = guidance({ ...starts[0], yaw: (starts[0].yaw * Math.PI) / 180 });
-  assert.ok(Math.abs(launch.range - 1990.56) < 0.1 && Math.abs(launch.turn) < 0.001);
+  assert.ok(Math.abs(launch.range - 2050.56) < 0.1 && Math.abs(launch.turn) < 0.001);
   for (const sign of [1, -1]) {
     const angle = guidance({ x: pad.x - sign * 1, y: pad.y - 100, yaw: sign * (Math.PI * 2 - 0.01) }).turn;
     assert.ok(Math.sign(angle) === sign && Math.abs(angle) < 0.03);
@@ -89,27 +92,71 @@ test("Mission guidance follows the short turn and scores only a safe touchdown i
     }
 });
 
-test("Every labelled settlement has one selectable start within one scenery cell diagonal", () => {
-  assert.equal(new Set(places.map((p) => p.id)).size, 24);
+test("Every labelled place has one selectable start close to its label", () => {
+  assert.equal(new Set(places.map((p) => p.id)).size, 39);
   for (const place of places) {
     assert.match(place.uk, /[А-ЯІЄ]/u);
     const matches = sites.filter((s) => s.id === place.id);
     assert.equal(matches.length, 1);
-    assert.ok(Math.hypot(matches[0].x - place.x, matches[0].y - place.y) < 15);
+    assert.ok(Math.hypot(matches[0].x - place.x, matches[0].y - place.y) < 700, place.name);
     assert.ok(Math.max(Math.abs(place.x), Math.abs(place.y)) < HALF);
+    if (place.kind === "water") assert.equal(map.land(place.x, place.y), 80, place.name);
   }
 });
 
-test("All gold town markers have a flat surface, clear approaches, and solid walls", () => {
-  assert.equal(towns.length, 22);
+test("Every town and district start stands on a flat roof with a clear approach and solid walls", () => {
+  assert.equal(towns.length, 24);
   for (const { x, y, name } of towns) {
     const z = map.roof(x, y)!;
-    assert.ok(z > map.ground(x, y) + 5, name);
-    assert.equal(map.roof(x + roofHalf[0] - 0.01, y + roofHalf[1] - 0.01), z);
-    assert.equal(map.roof(x + roofHalf[0] + 0.01, y), null);
-    assert.equal(map.collision(x, y, z + 0.2), "", name);
-    assert.equal(map.collision(x + roofHalf[0] - 0.2, y, z - 0.2), "Building contact", name);
+    assert.ok(z > map.ground(x, y) + 2.4, name);
+    for (const height of [0.2, 10, 38, 100]) assert.equal(map.collision(x, y, z + height), "", name);
+    assert.equal(map.collision(x, y, z - 0.2), "Building contact", name);
   }
+});
+
+test("The city holds the real buildings, and none stands inside the practice pad or in the air", () => {
+  const solids = all.flatMap((block) => block.solids);
+  const houses = solids.filter((s) => !s.fence);
+  assert.ok(houses.length > 70000 && solids.length - houses.length > 40000);
+  for (const { ring, base, rise } of houses) {
+    const [x, y] = ring[0];
+    assert.ok(Math.max(Math.abs(x), Math.abs(y)) < HALF + 250);
+    assert.ok(Math.hypot(x - pad.x, y - pad.y) > pad.radius + 10);
+    if (rise) assert.ok(base < map.ground(x, y) + 0.2, `a house floats at ${x}, ${y}`);
+  }
+});
+
+test("A hipped roof is solid up to its slope, and a fence only up to its top", () => {
+  const solids = all[210].solids;
+  const house = solids.find((s) => s.rise > 1.5 && s.ring.length === 4 && !s.fence)!;
+  const middle = [0, 1].map((i) => house.ring.reduce((sum, p) => sum + p[i], 0) / 4);
+  const [x, y] = middle;
+  assert.equal(map.roof(x, y), null, "one cannot land on a pitched roof");
+  assert.equal(map.collision(x, y, house.top - 0.3), "Building contact");
+  assert.equal(map.collision(x, y, house.top + 12), "");
+  const [cx, cy] = house.ring[0].map((v, i) => v + (middle[i] - v) * 0.04);
+  assert.equal(map.collision(cx, cy, house.top - house.rise - 0.2), "Building contact");
+  assert.notEqual(map.collision(cx, cy, house.top - 0.2), "Building contact", "there is air over the eaves");
+  const fence = all.flatMap((block) => block.solids).find((s) => s.fence)!;
+  const [fx, fy] = [0, 1].map((i) => fence.ring.reduce((sum, p) => sum + p[i], 0) / 4);
+  assert.equal(map.collision(fx, fy, fence.top - 0.5), "Fence contact");
+});
+
+test("One can fly down into a courtyard, and the river is water from bank to bank", () => {
+  const [x, y] = [2201, 1423];
+  assert.equal(map.roof(x, y), null);
+  assert.equal(map.collision(x, y, map.ground(x, y) + 8), "");
+  assert.ok([-30, 30].some((d) => map.roof(x + d, y) !== null), "the building stands round it");
+  // The Kazennyi Torets is about 55 m wide here.
+  let wet = 0;
+  for (let e = -1900; e < -1500; e += 10) if (map.land(e, 3000) === 80) wet++;
+  assert.ok(wet >= 5 && wet <= 9, `${wet} cells`);
+});
+
+test("Truncated map files are refused", () => {
+  const city = words("city");
+  assert.throws(() => new Plains(map.z, map.cover, city.subarray(0, city.length - 1)), /Incomplete city/);
+  assert.throws(() => new Plains(map.z.subarray(1), map.cover), /Incomplete map/);
 });
 
 test("A tilted FPV mount turns with a banked quad", () => {
@@ -121,11 +168,11 @@ test("A tilted FPV mount turns with a banked quad", () => {
   assert.ok(Math.abs(banked.yaw - tilt) < 1e-10 && Math.abs(banked.pitch) < 1e-10);
 });
 
-test("The eastern plains cover a 50 km square, including the four edge vertices", () => {
-  assert.equal(WIDTH, 50000);
+test("The map covers a 20 km square, including the four edge vertices", () => {
+  assert.equal(WIDTH, 20000);
   assert.equal(CELLS * STEP, WIDTH);
   assert.equal(map.z.length, (CELLS + 1) ** 2);
-  assert.equal(map.cover.length, (WIDTH / 10) ** 2);
+  assert.equal(map.cover.length, COVER ** 2);
   assert.equal(file("assets/plains/fields.webp").toString("ascii", 8, 12), "WEBP");
   for (const [x, y, i] of [
     [-HALF, HALF, 0],
@@ -154,21 +201,17 @@ test("Ground contacts follow the mesh diagonal even on a saddle", () => {
   assert.equal(t.ground(-HALF + STEP / 2, HALF - STEP / 2), 15);
 });
 
-test("The same stable scenery drives rendering and collisions", () => {
-  for (const [kind, expected] of [
-    [10, "Tree contact"],
-    [50, "Building contact"],
-  ] as const) {
-    const i = 2500,
-      j = 2500;
+test("The same stable trees drive rendering and collisions", () => {
+  for (const kind of [10, 12]) {
+    const i = COVER / 2;
     const cover = new Uint8Array(map.cover.length);
-    cover[5000 * j + i] = kind;
+    cover[COVER * i + i] = kind;
     const t = new Plains(map.z, cover);
-    const obj = t.object(i, j)!;
-    assert.deepEqual(obj, t.object(i, j));
-    assert.equal(t.collision(obj.x, obj.y, obj.z + 2), expected);
-    assert.equal(t.collision(obj.x, obj.y, obj.z + obj.height + 1), "");
-    assert.equal(t.collision(obj.x + 8, obj.y, obj.z + 2), "");
+    const tree = t.object(i, i)!;
+    assert.deepEqual(tree, t.object(i, i));
+    assert.equal(t.collision(tree.x, tree.y, tree.z + 2), "Tree contact");
+    assert.equal(t.collision(tree.x, tree.y, tree.z + tree.height + 1), "");
+    assert.equal(t.collision(tree.x + 8, tree.y, tree.z + 2), "");
   }
 });
 
@@ -182,13 +225,17 @@ test("Drone Simulator sits after Monte Carlo and all flight assets are available
     "pilot.html",
     "pilot.css",
     "pilot.js",
+    "pilot-ground.js",
     "pilot-hud.js",
     "pilot-model.js",
     "pilot-scene.js",
     "pilot-shaders.js",
     "assets/plains/fields.webp",
+    "assets/plains/fields-small.webp",
     "assets/plains/cover.bin",
     "assets/plains/surface.bin",
+    "assets/plains/city.bin",
+    "assets/plains/ground.bin",
   ]) {
     assert.ok(manifest.includes(JSON.stringify(name)), name);
   }

@@ -13,13 +13,13 @@
     <main aria-labelledby="simulatorTitle">
       <h1 class="sr" id="simulatorTitle">Drone Simulator</h1>
       <section id="screen" tabindex="-1" aria-label="First-person drone camera">
-        <canvas id="landscape" aria-label="Simulated view over the plains of eastern Ukraine"></canvas>
+        <canvas id="landscape" aria-label="Simulated view over Kramatorsk, Ukraine"></canvas>
         <div id="shade"></div>
         <div id="display" hidden>
           <canvas id="osd" aria-hidden="true"></canvas>
           <div class="top left">
             <div class="readout"><span id="status" role="status">Ready</span><span id="clock">00:00</span></div>
-            <div class="location"><i></i><span id="locality">Kharkiv Oblast, Ukraine</span></div>
+            <div class="location"><i></i><span id="locality">Donetsk Oblast, Ukraine</span></div>
             <div id="cameraName"></div>
           </div>
           <div class="top right">
@@ -35,7 +35,7 @@
             </svg>
             <span id="objective"></span><strong id="range"></strong>
           </button>
-          <button id="mini" aria-label="Open the 50 by 50 kilometre flight map" title="Flight map (M)">
+          <button id="mini" aria-label="Open the 20 by 20 kilometre flight map" title="Flight map (M)">
             <canvas id="inset" width="440" height="296"></canvas>
             <span
               ><svg><use href="assets/icons.svg#map-2" /></svg>Map <kbd>M</kbd></span
@@ -82,7 +82,7 @@
           <div class="sr" id="readings"></div>
         </div>
         <div id="load" role="status">
-          <span id="loadText">Loading the eastern plains…</span><button id="retry" hidden>Reload</button>
+          <span id="loadText">Loading Kramatorsk…</span><button id="retry" hidden>Reload</button>
         </div>
         <div id="result" hidden>
           <p id="summary"></p>
@@ -148,8 +148,8 @@
           <svg viewBox="0 0 24 24"><path d="M5 22V4m0 0c5-5 10 4 15 0v10c-5 4-10-5-15 0" /></svg>
           <span>Mission</span>
         </button>
-        <button id="mapButton" title="Flight map (M)" aria-label="50 × 50 km flight map" disabled>
-          <svg><use href="assets/icons.svg#map-2" /></svg><span>50 × 50 km</span>
+        <button id="mapButton" title="Flight map (M)" aria-label="20 × 20 km flight map" disabled>
+          <svg><use href="assets/icons.svg#map-2" /></svg><span>20 × 20 km</span>
         </button>
         <button id="help" title="Controls (?)" aria-label="Controls">
           <svg viewBox="0 0 24 24">
@@ -169,14 +169,14 @@
       </div>
       <dialog id="brief" aria-labelledby="briefTitle">
         <header>
-          <h2 id="briefTitle">Land at Vilne</h2>
+          <h2 id="briefTitle">Land at Lazurnyi Field</h2>
           <button class="close" aria-label="Close mission">×</button>
         </header>
         <canvas
           id="route"
           width="940"
           height="412"
-          aria-label="Route from Nova Serpukhivka to the Vilne practice pad"
+          aria-label="Route from Sotsmistechko to the Lazurnyi Field practice pad"
         ></canvas>
         <div class="routeStats">
           <div><small>Route</small><span id="routeLength"></span></div>
@@ -184,8 +184,8 @@
           <div><small>Pad diameter</small>24 m</div>
         </div>
         <p>
-          Fly from <strong>Nova Serpukhivka</strong> to <strong>Vilne</strong>. Follow the gold arrows to the
-          simulated landing pad.
+          Fly from <strong>Sotsmistechko</strong> in the city centre to <strong>Lazurnyi Field</strong> on its
+          eastern edge. Follow the gold arrows to the simulated landing pad.
         </p>
         <p>
           Release movement controls to brake in Normal. Once the arrow turns green, descend gently to touch down
@@ -250,8 +250,8 @@
           on the right. The lower readouts show pack voltage, flight time and clearance.
         </p>
         <p>
-          For rooftop practice, select a town on the map. Flat roofs have four painted corners. The ROOF reading shows
-          height above them. Pitched roofs, gates, chimneys and walls are obstacles.
+          For rooftop practice, select a town on the map. The ROOF reading shows your height above a flat roof.
+          Pitched roofs, walls, fences and trees are obstacles.
         </p>
         <p>
           In <strong>Normal</strong> and <strong>Sport</strong>, release the sticks to brake and hover. Watch the
@@ -269,7 +269,7 @@
       </dialog>
       <dialog id="mapPanel" aria-labelledby="mapTitle">
         <header>
-          <h2 id="mapTitle">Kharkiv Oblast, Ukraine</h2>
+          <h2 id="mapTitle">Kramatorsk, Ukraine</h2>
           <button class="close" aria-label="Close flight map">×</button>
         </header>
         <div class="plan">
@@ -277,13 +277,13 @@
             id="overview"
             width="960"
             height="960"
-            aria-label="50 km square flight map. Choose a new starting point or use the site list."
+            aria-label="20 km square flight map. Choose a new starting point or use the site list."
           ></canvas>
           <div>
-            <h3>50 × 50 km</h3>
+            <h3>20 × 20 km</h3>
             <p>
-              Choose a point or a town. Gold markers offer rooftop practice. Scroll to zoom. Squares are 5 km wide, 1 km
-              when zoomed in.
+              Choose a point or a town. Gold markers are towns and districts. Scroll to zoom in on streets, parks, lakes
+              and hills. Squares are 2 km wide, 1 km when zoomed in.
             </p>
             <label>Launch site<select id="site"></select></label>
             <label
@@ -297,17 +297,20 @@
             <p id="detail" role="status"></p>
             <button id="relocate" class="primary">Start here</button>
             <p class="note">
-              Starts free flight. Real place names on 2021 imagery. Streets, buildings and pads are simulated.
+              Starts free flight. Real streets, building outlines, names and terrain, on 2021 imagery. Facades, most
+              building heights, garden fences, single trees and the pad are estimated or made up.
             </p>
           </div>
         </div>
         <details>
           <summary>Map credits</summary>
           <p>
-            Place names and settlement points from
-            <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>, Ukraine extract. Selected
-            and projected into the flight map under
-            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+            Buildings, streets, water, land use and place names ©
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>
+            and Microsoft, from the
+            <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>,
+            under the
+            <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>.
           </p>
           <p>
             Contains modified Copernicus Sentinel data (2021). © ESA WorldCover project 2021 / Contains modified

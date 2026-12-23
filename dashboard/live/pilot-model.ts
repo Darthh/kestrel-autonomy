@@ -1,24 +1,32 @@
-// Local east / north / up metres. Both aerial and land cover cells are 10 m wide.
+// Local east / north / up metres. Land cover cells are 10 m wide.
 // The surface is a vertex grid. Contacts must interpolate the triangles actually drawn.
-export const WIDTH = 50000,
+import { cityMesh, footprints, unpack } from "./beam-model.ts";
+import type { City, CityMeta, Footprint } from "./beam-model.ts";
+
+export const WIDTH = 20000,
   HALF = WIDTH / 2,
-  CELLS = 1600,
-  STEP = WIDTH / CELLS;
+  CELLS = 640,
+  STEP = WIDTH / CELLS,
+  /** Land cover cells per side. */
+  COVER = WIDTH / 10;
+/** Buildings, streets and trees come in blocks of this many metres. */
+export const BLOCK = 1000;
 export const DT = 1 / 120,
   DEG = Math.PI / 180;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-// GeoNames Ukraine, CC BY 4.0. Local east/north in metres from the map centre.
-// These are settlement points, not surveyed footprints. See assets/plains/README.md.
-// Put the first two on the practice route. Keep the remaining selector alphabetical.
-/** A GeoNames settlement, in local metres. */
+// Settlements, districts, parks, waters and hills from Overture Maps (OpenStreetMap, ODbL), in metres from
+// the map centre. tools/build_flight_map.py prints the settlements and the flat roof nearest to each.
+export type PlaceKind = "city" | "town" | "village" | "district" | "park" | "water" | "hill";
+/** A named place, in local metres. */
 export interface Place {
   id: number;
   name: string;
   uk: string;
+  kind: PlaceKind;
   x: number;
   y: number;
 }
-/** A launch point: a settlement, a named field, a town rooftop or a map pin. */
+/** A launch point: a named place, a field, a town rooftop or a map pin. */
 export interface Site {
   name: string;
   x: number;
@@ -31,42 +39,59 @@ export interface Site {
   radius?: number;
 }
 export type Town = Place & { yaw: number; rooftop: boolean };
-export const places: Place[] = ([
-  [809713, "Nova Serpukhivka", "Нова Серпухівка", 6303, 653],
-  [809701, "Vilne", "Вільне", 6184, -1334],
-  [712926, "Balakliia", "Балаклія", 16779, 20377],
-  [712484, "Biliaivka", "Біляївка", -22574, 408],
-  [710857, "Chepil", "Чепіль", 21595, 5341],
-  [708005, "Hrushuvakha", "Грушуваха", 19658, -17686],
-  [707853, "Husarivka", "Гусарівка", 14655, 9724],
-  [809699, "Ivanivka", "Іванівка", 5716, -6688],
-  [809696, "Kartamysh", "Картамиш", -5944, 1180],
-  [704363, "Krasnopavlivka", "Краснопавлівка", -22466, -13857],
-  [705776, "Kyseli", "Киселі", -12681, 18137],
-  [702748, "Lozovenka", "Лозовенька", 1456, -45],
-  [701473, "Mechebylove", "Мечебилове", 4174, -22576],
-  [701178, "Mykhailivka", "Михайлівка", -10592, 6553],
-  [700524, "Nadezhdivka", "Надеждівка", -4423, -19229],
-  [697828, "Pavlivka Druha", "Павлівка Друга", -2501, -7742],
-  [697273, "Petrivske", "Петрівське", 19613, -11046],
-  [810218, "Piatyhirske", "П’ятигірське", -294, 19198],
-  [696140, "Protopopivka", "Протопопівка", 21185, -3448],
-  [695731, "Rozdollia", "Роздолля", -20769, -6909],
-  [694114, "Shevelivka", "Шевелівка", 9427, 8377],
-  [809601, "Slobidske", "Слобідське", -16448, 9468],
-  [809740, "Slobozhanske", "Слобожанське", -2648, 11524],
-  [689969, "Verbivka", "Вербівка", 15841, 23859],
-] satisfies [number, string, string, number, number][]).map(([id, name, uk, x, y]) => ({ id, name, uk, x, y }));
-const [origin, destination] = places;
-export const course = Math.atan2(destination.x - origin.x, destination.y - origin.y);
-export const courseLength = Math.hypot(destination.x - origin.x, destination.y - origin.y);
-export const pad = { ...destination, radius: 12, yaw: 0 };
+type Row = [name: string, uk: string, kind: PlaceKind, x: number, y: number, roofX?: number, roofY?: number];
+const gazetteer: Row[] = [
+  ["Kramatorsk", "Краматорськ", "city", 0, 0, -63.9, -16.3],
+  ["Bilenke", "Біленьке", "town", 2495, 2210, 2518.1, 2073.5],
+  ["Krasnotorka", "Красноторка", "town", -4785, -6471, -4990, -6391.1],
+  ["Malotaranivka", "Малотаранівка", "town", -5367, -7833, -5182.6, -7986.4],
+  ["Oleksandrivka", "Олександрівка", "town", -7277, 720, -7205.7, 1001.9],
+  ["Shabelkivka", "Шабельківка", "town", -6856, 1435, -6866.8, 1275.2],
+  ["Sofiivka", "Софіївка", "town", -5203, 343, -5152.3, 443.4],
+  ["Yasna Poliana", "Ясна Поляна", "town", -4166, 636, -4356.1, 363.1],
+  ["Yasnohirka", "Ясногірка", "town", -2176, 4460, -2035.9, 4540.8],
+  ["Ashurkove", "Ашуркове", "village", 3554, -9132],
+  ["Bilokuzmynivka", "Білокузьминівка", "village", 6601, -9582, 6615.5, -9584.8],
+  ["Novoselivka", "Новоселівка", "village", -8551, 9249, -8490.7, 9259],
+  ["Pershomarivka", "Першомар’ївка", "village", 8598, -603],
+  ["Semenivka", "Семенівка", "village", 4612, -7975, 3982.4, -7940.3],
+  ["Sukhanivka", "Суханівка", "village", -2060, 8855, -1846.1, 9464.1],
+  ["Vasylivska Pustosh", "Василівська Пустош", "village", 8462, 2281, 8629.3, 2049.4],
+  ["Cherevkivka", "Черевківка", "district", 4258, 9455, 4289.4, 9518],
+  ["Damanskyi", "Даманський", "district", 1001, -1880, 1033.4, -1926.5],
+  ["Ivanivka", "Іванівка", "district", -4648, -3883, -4481, -3785.5],
+  ["Lazurnyi", "Лазурний", "district", 2285, 1093, 2286.7, 1043.5],
+  ["Novyi Svit", "Новий Світ", "district", -538, -2309, -349.5, -2384.4],
+  ["Old Town", "Старе місто", "district", -4140, -925, -4104.6, -868.2],
+  ["Partyzanskyi", "Партизанський", "district", -2530, -3048, -2518.2, -2860],
+  ["Sotsmistechko", "Соцмістечко", "district", 811, -299, 795.5, -258.5],
+  ["Stankobud", "Станкобуд", "district", 519, 2692, 520.7, 2719.9],
+  ["Stara Petrivka", "Стара Петрівка", "district", -1856, -1734, -1762.1, -1838.7],
+  ["Bernatskyi Garden", "Сад Бернацького", "park", -2458, -2305],
+  ["Family Park", "Парк культури і відпочинку", "park", 130, 1058],
+  ["Jubilee Park", "Ювілейний парк", "park", 13, -1201],
+  ["Myru Square", "Площа Миру", "park", 34, -15],
+  ["Abazivka Reservoir", "Абазівка", "water", 1553, -5810],
+  ["Kazennyi Torets", "Казенний Торець", "water", -2175, 575],
+  ["Pustosh Pond", "Ставок Пустош", "water", 8976, 3288],
+  ["Shvachky Reservoir", "Швачки", "water", 4488, 7598],
+  ["Trykutne Lake", "Трикутне озеро", "water", -3697, 5317],
+  ["Dragon’s Ridge", "Хребет дракона", "hill", 3706, 3670],
+  ["Karachun Hill", "Карачун", "hill", -2137, 8125],
+  ["Lypova Valley", "Липова балка", "hill", 5211, -2611],
+  ["Morozova Hill", "Морозова гора", "hill", 5316, 2519],
+];
+export const places: Place[] = gazetteer.map(([name, uk, kind, x, y], i) => ({ id: i + 1, name, uk, kind, x, y }));
+const origin = { ...places.find((p) => p.name === "Sotsmistechko")!, rooftop: false };
+export const pad = { name: "Lazurnyi Field", x: 2654, y: 600, radius: 12, yaw: 0 };
+export const course = Math.atan2(pad.x - origin.x, pad.y - origin.y);
+export const courseLength = Math.hypot(pad.x - origin.x, pad.y - origin.y);
 export const starts: Site[] = [
-  { ...origin, yaw: course / DEG },
-  { name: "Open fields", x: -40, y: -170, yaw: 12 },
-  { name: "Reservoir", x: -12040, y: -17310, yaw: 8 },
-  { name: "Meadow", x: -3400, y: -8480, yaw: 24 },
-  { name: "Farm track", x: -8700, y: 1170, yaw: 42 },
+  { name: origin.name + " streets", x: origin.x, y: origin.y, yaw: course / DEG },
+  { name: "Farm fields", x: -8000, y: -3000, yaw: 60 },
+  { name: "Chalk hills", x: 3000, y: 3300, yaw: 20 },
+  { name: "Reservoir shore", x: 2055, y: -5985, yaw: 289 },
+  { name: "Lake meadow", x: -3605, y: 5585, yaw: 199 },
   pad,
 ];
 export interface ModeLimits {
@@ -231,10 +256,10 @@ export const drones = {
 } satisfies Record<string, Drone>;
 export type DroneName = keyof typeof drones;
 
-// Local metres to an MGRS reference. The map centre is UTM 37U 327000 E, 5460000 N.
+// Local metres to an MGRS reference. The map centre is UTM 37U 395920 E, 5399400 N.
 export function mgrs(x: number, y: number) {
-  const e = 327000 + x,
-    n = 5460000 + y;
+  const e = 395920 + x,
+    n = 5399400 + y;
   const digits = (v: number) => String(Math.floor(v % 100000)).padStart(5, "0");
   return (
     "37U " +
@@ -247,21 +272,13 @@ export function mgrs(x: number, y: number) {
   );
 }
 
-// Roof practice starts use the nearest even scenery cell. Map labels use
-// unsnapped place coordinates. The route villages have open starts instead.
-export const towns: Town[] = places.slice(2).map((t) => ({
-  ...t,
-  x: Math.round((t.x - 5) / 20) * 20 + 5,
-  y: Math.round((t.y + 5) / 20) * 20 - 5,
-  yaw: 30,
-  rooftop: true,
-}));
-export const sites: Site[] = [...starts, ...towns];
-export const flatRoof = 0.89;
-export const roofHalf: [number, number] = [7.3, 5.4];
-export function nearbyTown(x: number, y: number, margin = 450): Town | undefined {
-  for (const t of towns) if (Math.abs(x - t.x) < margin && Math.abs(y - t.y) < margin) return t;
-}
+// Roof practice starts stand on the flat roof nearest to the settlement. The other places start over open ground.
+export const towns: Town[] = places.flatMap((place, i) => {
+  const [, , , , , x, y] = gazetteer[i];
+  return x === undefined || y === undefined ? [] : [{ ...place, x, y, yaw: 30, rooftop: true }];
+});
+const open: Site[] = places.filter((p) => !towns.some((t) => t.id === p.id)).map(({ id, name, uk, x, y }) => ({ id, name, uk, x, y, yaw: 0 }));
+export const sites: Site[] = [...starts, ...open, ...towns];
 /** What guidance needs of a flight. The tests pass bare positions. */
 export interface GuidanceInput {
   x: number;
@@ -283,40 +300,13 @@ export function guidance(f: GuidanceInput) {
   };
 }
 
-// Keep the centre of the lane and the landing circle unobstructed. Streets run
-// between rows of cottages. The renderer uses this same layout for ground cover.
-export function village(x: number, y: number) {
-  const district = nearbyTown(x, y);
-  const town = district || (y > (origin.y + pad.y) / 2 ? starts[0] : pad);
-  const u = x - town.x + (district ? 25 : 0),
-    v = y - town.y + (district ? 25 : 0);
-  if (Math.abs(u) > 420 || Math.abs(v) > 420) return;
-  const side = u * Math.cos(course) - v * Math.sin(course);
-  const d = district ? Math.hypot(u - 25, v - 25) : Math.hypot(u + 88, v + 55);
-  if (d > (district ? 388 : 218)) return;
-  const road = Math.min(Math.abs(u - Math.round(u / 80) * 80), Math.abs(v - Math.round(v / 70) * 70));
-  return {
-    d,
-    road,
-    u,
-    v,
-    side: district ? 100 : side,
-    district,
-    circle: town === pad && Math.hypot(u, v) < 14,
-  };
-}
+/** Phones and tablets have less memory and slower graphics: they get a smaller photo, fewer pixels and thinner grass. */
+export const touch = () => matchMedia("(pointer: coarse)").matches;
 
-async function grid<T extends Int16Array | Uint8Array>(
-  name: string,
-  ArrayType: new (buffer: ArrayBuffer) => T,
-  size: number
-): Promise<T> {
+async function data(name: string) {
   const response = await fetch("assets/plains/" + name + ".bin");
   if (!response.ok) throw Error("Could not load " + name + " data.");
-  const decoded = response.body!.pipeThrough(new DecompressionStream("gzip"));
-  const data = new ArrayType(await new Response(decoded).arrayBuffer());
-  if (data.length !== size * size) throw Error("Incomplete " + name + " data.");
-  return data;
+  return new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
 export function seed(i: number, j: number) {
@@ -326,14 +316,28 @@ export function seed(i: number, j: number) {
   return (a ^ (a >>> 16)) >>> 0;
 }
 
-/** Scenery in one 10 m cell: a tree, hedge or house. */
-export interface Scenery {
+/** A tree or shrub in one 10 m cell. */
+export interface Tree {
   x: number;
   y: number;
   z: number;
-  house: boolean;
   r: number;
   height: number;
+}
+/** A building, a fence or a bridge deck, in local metres. */
+export interface Solid extends Footprint {
+  box: [west: number, south: number, east: number, north: number];
+  /** Metres across its first four corners: the ridge of a hipped roof stands over the middle. */
+  across: number;
+  fence: boolean;
+}
+/** One square kilometre of the map. */
+export interface Block {
+  /** Its middle. */
+  x: number;
+  y: number;
+  city: City | null;
+  solids: Solid[];
 }
 /** What a flight needs of the ground. live_smoke.cts flies over a flat stand-in. */
 export interface Terrain {
@@ -343,25 +347,102 @@ export interface Terrain {
   roof?(x: number, y: number): number | null;
 }
 
+/** How far a point inside a ring lies from its nearest side, or -1 outside. */
+function inset(ring: Footprint["ring"], x: number, y: number) {
+  let inside = false,
+    near = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[j],
+      [bx, by] = ring[i];
+    if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside;
+    const dx = bx - ax,
+      dy = by - ay;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    near = Math.min(near, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return inside ? near : -1;
+}
+
+// city.bin opens with an index: how many blocks, then the column, row and section counts of each.
+const SECTIONS = ["prisms", "rings", "points", "triangles", "trees", "lights", "cars", "decks", "deckPoints"] as const;
+const WORDS = [4, 1, 2, 3, 4, 3, 4, 2, 3];
+
 export class Plains implements Terrain {
   declare z: Int16Array;
   declare cover: Uint8Array;
+  declare city: Uint16Array;
+  /** The flat shapes of ground.bin, which only the page paints (pilot-ground.ts). */
+  declare flat: Uint16Array;
   declare photo: HTMLImageElement;
+  /** Where each block's words start in the city file, and how many each section has. */
+  index = new Map<number, { at: number; counts: CityMeta["counts"] }>();
+  blocks = new Map<number, Block>();
   static async load() {
     const photo = new Image();
-    photo.src = "assets/plains/fields.webp";
-    const [z, cover] = await Promise.all([
-      grid("surface", Int16Array, CELLS + 1),
-      grid("cover", Uint8Array, WIDTH / 10),
-      photo.decode(),
-    ]);
-    return new Plains(z, cover, photo);
+    photo.src = "assets/plains/fields" + (touch() ? "-small" : "") + ".webp";
+    const [z, cover, city, flat] = await Promise.all([data("surface"), data("cover"), data("city"), data("ground"), photo.decode()]);
+    return new Plains(new Int16Array(z), new Uint8Array(cover), new Uint16Array(city), new Uint16Array(flat), photo);
   }
   // The Node tests build terrain without the photo; only the renderer and maps read it.
-  constructor(z: Int16Array, cover: Uint8Array, photo?: HTMLImageElement) {
+  constructor(z: Int16Array, cover: Uint8Array, city = new Uint16Array(1), flat = new Uint16Array(1), photo?: HTMLImageElement) {
+    if (z.length !== (CELLS + 1) ** 2 || cover.length !== COVER * COVER) throw Error("Incomplete map data.");
     this.z = z;
     this.cover = cover;
+    this.city = city;
+    this.flat = flat;
     this.photo = photo!;
+    const head = 2 + SECTIONS.length;
+    let at = 1 + head * city[0];
+    for (let i = 0; i < city[0]; i++) {
+      const [col, row, ...counts] = city.subarray(1 + head * i, 1 + head * (i + 1));
+      this.index.set(this.key(col, row), { at, counts: Object.fromEntries(SECTIONS.map((name, k) => [name, counts[k]])) as CityMeta["counts"] });
+      at += counts.reduce((sum, count, k) => sum + count * WORDS[k], 0);
+    }
+    if (at !== city.length) throw Error("Incomplete city data.");
+  }
+  key = (col: number, row: number) => row * (WIDTH / BLOCK) + col;
+  /** A block by its column from the west and row from the north. Its solids are unpacked once. */
+  block(col: number, row: number): Block | undefined {
+    if (col < 0 || row < 0 || col >= WIDTH / BLOCK || row >= WIDTH / BLOCK) return;
+    const key = this.key(col, row);
+    let block = this.blocks.get(key);
+    if (block) return block;
+    const x = (col + 0.5) * BLOCK - HALF,
+      y = HALF - (row + 0.5) * BLOCK;
+    const entry = this.index.get(key);
+    block = { x, y, city: null, solids: [] };
+    if (entry) {
+      const words = SECTIONS.reduce((sum, name, k) => sum + entry.counts[name] * WORDS[k], 0);
+      block.city = unpack(this.city.slice(entry.at, entry.at + words).buffer, entry.counts);
+      block.solids = footprints(block.city).map((part) => {
+        const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
+        const ring = part.ring.map(place);
+        const xs = ring.map((p) => p[0]),
+          ys = ring.map((p) => p[1]);
+        const side = (i: number) => Math.hypot(ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]);
+        const across = Math.min(side(0), side(1));
+        return { ...part, ring, holes: part.holes?.map((hole) => hole.map(place)), across, fence: ring.length === 4 && across < 0.6, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+      });
+    }
+    this.blocks.set(key, block);
+    return block;
+  }
+  /** Everything solid over or under a point. A block also holds what reaches out of it by up to 250 m. */
+  *under(x: number, y: number): Generator<[solid: Solid, inset: number]> {
+    const [west, east] = [x - 250, x + 250].map((v) => Math.floor((v + HALF) / BLOCK)),
+      [north, south] = [y + 250, y - 250].map((v) => Math.floor((HALF - v) / BLOCK));
+    for (let row = north; row <= south; row++)
+      for (let col = west; col <= east; col++)
+        for (const solid of this.block(col, row)?.solids ?? []) {
+          const [x0, y0, x1, y1] = solid.box;
+          if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+          const d = inset(solid.ring, x, y);
+          if (d >= 0 && !solid.holes?.some((hole) => inset(hole, x, y) >= 0)) yield [solid, d];
+        }
+  }
+  /** One block's triangles for the renderer. */
+  mesh(block: Block) {
+    return block.city && cityMesh(block.city, (x, y) => this.ground(x + block.x, y + block.y));
   }
   ground(e: number, n: number) {
     const x = clamp((e + HALF) / STEP, 0, CELLS),
@@ -378,123 +459,48 @@ export class Plains implements Terrain {
     return (u + v < 1 ? a + u * (b - a) + v * (c - a) : d + (1 - v) * (b - d) + (1 - u) * (c - d)) / 10;
   }
   land(e: number, n: number) {
-    const i = clamp(Math.floor((e + HALF) / 10), 0, 4999);
-    const j = clamp(Math.floor((HALF - n) / 10), 0, 4999);
-    return this.cover[j * 5000 + i];
+    const i = clamp(Math.floor((e + HALF) / 10), 0, COVER - 1);
+    const j = clamp(Math.floor((HALF - n) / 10), 0, COVER - 1);
+    return this.cover[j * COVER + i];
   }
-  // Stable scenery from the same 10 m cells for the renderer and collision tests.
-  object(i: number, j: number): Scenery | null {
-    if (i < 0 || j < 0 || i >= 5000 || j >= 5000) return null;
-    const land = this.cover[j * 5000 + i];
+  // Stable trees from the same 10 m cells for the renderer and collision tests: 10 is woodland, 12 a garden
+  // tree and 30 grassland with a rare shrub. The builder has cleared the cells whose tree would stand in a
+  // street or a house, so this scatter must stay as it is.
+  object(i: number, j: number): Tree | null {
+    if (i < 0 || j < 0 || i >= COVER || j >= COVER) return null;
+    const land = this.cover[j * COVER + i];
+    if (land !== 10 && land !== 12 && land !== 30) return null;
     const hash = seed(i, j),
       r = (hash & 255) / 256;
-    const ex = i * 10 - HALF + 5,
-      ny = HALF - j * 10 - 5;
-    const town = village(ex, ny);
-    if (town?.district && town.d === 0)
-      return { x: ex, y: ny, z: this.ground(ex, ny), house: true, r: 0.94, height: 9.6 };
-    if (town && town.d < (town.district ? 359 : 197) && town.side > -10) {
-      if (
-        Math.abs(town.side) < 20 ||
-        town.road < 9 ||
-        (!town.district && Math.hypot(town.u, town.v) < 39) ||
-        land === 80
-      )
-        return null;
-      const house = !(i % 2 || j % 2) && r > 0.18;
-      if (!house && r > 0.35) return null;
-      const x = ex + ((hash >>> 8) & 255) / 128 - 1,
-        y = ny + ((hash >>> 16) & 255) / 128 - 1;
-      return {
-        x,
-        y,
-        z: this.ground(x, y),
-        house,
-        r,
-        height: house
-          ? r >= flatRoof
-            ? 7 + ((hash >>> 26) % 2) * 3
-            : 4.95 + 1.6 * r
-          : 4 + ((hash >>> 24) / 255) * 8,
-      };
-    }
-    if (town && !town.district && Math.hypot(town.u, town.v) < 36) return null;
-    // An intermittent windbreak on the field side of the training track.
-    if (Math.abs(ex - origin.x) < 190 && ny > pad.y + 55 && ny < origin.y - 55) {
-      const side = (ex - origin.x) * Math.cos(course) - (ny - origin.y) * Math.sin(course);
-      if (Math.abs(side) < 10) return null;
-      if (side < -10 && side > -30 && r > 0.16 && land !== 80) {
-        return { x: ex, y: ny, z: this.ground(ex, ny), height: 6 + 10 * r, house: false, r };
-      }
-    }
-    if (land !== 10 && land !== 30 && land !== 50) return null;
-    const house = land === 50;
-    if ((house && (i % 2 || j % 2)) || (land === 30 && r > 0.012)) return null;
+    if (land === 30 && r > 0.012) return null;
     const x = i * 10 - HALF + 2 + (6 * ((hash >>> 8) & 255)) / 255;
     const y = HALF - j * 10 - 2 - (6 * ((hash >>> 16) & 255)) / 255;
+    if (Math.hypot(x - pad.x, y - pad.y) < pad.radius + 8) return null;
     const h = (hash >>> 24) / 255;
-    return {
-      x,
-      y,
-      z: this.ground(x, y),
-      house,
-      r,
-      height: house
-        ? r >= flatRoof
-          ? 7 + Math.floor(h * 2.99) * 3
-          : 4.9 + h * 1.65
-        : land === 30
-          ? 1.5 + 4 * h
-          : 7 + 11 * h,
-    };
+    return { x, y, z: this.ground(x, y), r, height: land === 30 ? 1.5 + 4 * h : land === 12 ? 3.5 + 6 * h : 7 + 11 * h };
   }
+  /** The flat roof under a point. */
   roof(x: number, y: number) {
-    const col = Math.floor((x + HALF) / 10),
-      row = Math.floor((HALF - y) / 10);
-    // Only even grid cells hold buildings.
-    for (let j = row - (row & 1); j <= row + 1; j += 2) {
-      for (let i = col - (col & 1); i <= col + 1; i += 2) {
-        const b = this.object(i, j);
-        if (
-          b?.house &&
-          b.r >= flatRoof &&
-          Math.abs(x - b.x) <= roofHalf[0] &&
-          Math.abs(y - b.y) <= roofHalf[1]
-        )
-          return b.z + b.height;
-      }
-    }
-    return null;
+    let top: number | null = null;
+    for (const [solid] of this.under(x, y)) if (!solid.rise && !solid.fence && (top === null || solid.top > top)) top = solid.top;
+    return top;
   }
   collision(x: number, y: number, z: number) {
-    if (z - this.ground(x, y) > 25) return "";
+    if (z - this.ground(x, y) > 120) return "";
+    for (const [solid, d] of this.under(x, y)) {
+      const top = solid.top - solid.rise * (1 - Math.min(1, d / (solid.across / 2)));
+      if (z < top + 0.1 && z > solid.base) return solid.fence ? "Fence contact" : "Building contact";
+    }
     const col = Math.floor((x + HALF) / 10),
       row = Math.floor((HALF - y) / 10);
     for (let j = row - 1; j <= row + 1; j++) {
       for (let i = col - 1; i <= col + 1; i++) {
-        const obj = this.object(i, j);
-        if (!obj) continue;
-        const dx = x - obj.x,
-          dy = y - obj.y,
-          h = (z - obj.z - 0.15) / obj.height;
-        if (obj.house) {
-          if (obj.r >= flatRoof) {
-            if (Math.abs(dx) <= roofHalf[0] + 0.15 && Math.abs(dy) <= roofHalf[1] + 0.15 && h < 1)
-              return "Building contact";
-          } else {
-            const end = Math.max(0, (Math.abs(dx) / 6 - 0.48) / 0.52);
-            const slope = Math.max(Math.abs(dy) / 4, end);
-            if (slope <= 1.04 && h < 1 - 0.41 * slope) return "Building contact";
-            if (Math.abs(dx - 1.68) < 0.47 && Math.abs(dy - 0.72) < 0.42 && h < 1.16)
-              return "Chimney contact";
-            if (Math.abs(dy + 6.4) < 0.18 && Math.abs(dx) < 8.23 && z - this.ground(x, y) < 1.7)
-              return "Fence contact";
-          }
-        } else {
-          if (h > 1) continue;
-          const crown = Math.sqrt(Math.max(0, 1 - ((h - 0.64) / 0.36) ** 2));
-          if (Math.hypot(dx, dy) < 0.34 + obj.height * 0.29 * crown) return "Tree contact";
-        }
+        const tree = this.object(i, j);
+        if (!tree) continue;
+        const h = (z - tree.z - 0.15) / tree.height;
+        if (h > 1) continue;
+        const crown = Math.sqrt(Math.max(0, 1 - ((h - 0.64) / 0.36) ** 2));
+        if (Math.hypot(x - tree.x, y - tree.y) < 0.34 + tree.height * 0.29 * crown) return "Tree contact";
       }
     }
     return "";

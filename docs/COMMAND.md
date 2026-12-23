@@ -6,9 +6,9 @@ Kestrel runs a seeded civilian research simulation in your browser. The aircraft
 
 ## Fly a quadcopter
 
-Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over Nova Serpukhivka. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over the streets of Kramatorsk. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
 
-Follow the gold arrows to Vilne, 1.99 km away. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
+Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
 
 | Action | Keys |
 | --- | --- |
@@ -41,13 +41,13 @@ Changing the **Drone** restarts the flight with a fresh pack. Each profile has i
 
 **Wild Hornets FPV** takes its guides, speedometer and throttle display from [a flight test published by Kyiv Post](https://www.kyivpost.com/post/39057). The lower readouts follow [common Betaflight displays](https://oscarliang.com/betaflight-osd/). Practice speeds and power draw are illustrative. Both views use simulated telemetry and show mission guidance in the top bar.
 
-The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **50 × 50 km** map, scroll to zoom about the pointer.
+The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **20 × 20 km** map, scroll to zoom about the pointer.
 
 **Normal** and **Sport** command ground speed. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. **FPV** is a separate control mode available on every drone. It uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
 
 **ALT AGL** reports clearance over the terrain mesh. Over a flat building the display switches to **ROOF** and measures clearance above that surface. **Home** shows horizontal distance to launch and **Trip** integrates the three-dimensional path.
 
-**M** opens the 50 × 50 km map of eastern Ukraine with 5 km grid squares. Select a name to see its Ukrainian spelling. Gold markers give you a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Look for four painted corners. Pitched roofs, walls, gates and trees are obstacles. A new start opens free flight with a fresh battery. A single battery cannot cover the width of the map.
+The map holds 20 × 20 km of Kramatorsk, Ukraine, with its villages, fields, chalk hills and lakes. Buildings, streets, names and terrain are real. Names stand over the towns and landmarks as you fly. **M** opens the flight map with 2 km grid squares. Zoom in for streets, parks, lakes and hills. Select a name to see its Ukrainian spelling. Gold markers give most towns and districts a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Pitched roofs, walls, fences and trees are obstacles. A new start opens free flight with a fresh battery. The small quads cannot cross the whole map on one battery.
 
 The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 

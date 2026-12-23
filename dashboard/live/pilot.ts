@@ -46,6 +46,7 @@ let f: Flight<Plains>,
   last: number,
   accumulator = 0,
   frame: number,
+  filling = 0,
   pin: Site,
   mapLabels: MapLabel[] | undefined,
   audio: ReturnType<typeof sound> | undefined,
@@ -94,7 +95,13 @@ function draw(force = false, input = sticks) {
   camera.pitch += gust * Math.sin(f.time * 4.7);
   camera.zoom = look.zoom;
   const projection = scene.draw(f, camera);
-  drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
+  const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
+  // A paused view still fills in the towns and streets that are being built.
+  if ((scene.pending || late) && !running)
+    filling ||= requestAnimationFrame(() => {
+      filling = 0;
+      if (!running) draw(true);
+    });
 }
 function resize() {
   if (!scene || !view.clientWidth || !view.clientHeight) return;
@@ -616,6 +623,7 @@ window.addEventListener("pagehide", pause);
 window.frameElement?.addEventListener("pause-flight", pause);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
+  else if (!running) draw(true); // a page opened in the background has not drawn anything yet
 });
 new ResizeObserver(resize).observe(view);
 function failed(message: string) {
