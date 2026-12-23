@@ -617,7 +617,7 @@ What the first searches found (`nominal`, `gps_denied_survey` and `motor_fdi_dry
 | --- | --- | --- |
 | `frozen_baro`, alone on some seeds and with `vo_loss`, `part_charged_battery` or `strong_wind` | The frozen reading passed its gate while it dragged the height along, so the vehicle sank believing it was level; the spoofing test then threw out a healthy GPS, and it flew up to 9 km away | Fixed: a barometer that repeats itself for 10 readings (0.4 s) is set aside. On 12 seeds of `nominal` with a 115 s freeze the worst height error went from 40–3000 m to 0.7–1.6 m |
 | `slow_spoof` + `vo_loss` | Without the camera the GPS-free reference is too uncertain to expose the spoof, so the vehicle lands up to 190 m from home, sure of its position to 1.3 m | Open, see [Spoofing](#limitations-and-next-steps) |
-| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn that causes, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Open |
+| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn rate of the vehicle's reaction, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Open |
 | `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | Nothing honest is left to measure heading, and the emergency landing flies off the same way | Open |
 
 ## Sensitivity and failure probability

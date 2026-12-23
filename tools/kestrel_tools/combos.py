@@ -123,7 +123,10 @@ def survival_scenario(scenario: str, combo: tuple[Fault, ...], folder: Path) -> 
 class Result:
     combo: tuple[Fault, ...]
     flight: falsify.Candidate
-    verdict: str = "survives"  # or "fails alone", "interaction", "contains <smaller combination that fails>"
+    verdict: str = ""  # "fails alone", "interaction" or "contains <smaller combination that fails>", once judged
+
+    def __post_init__(self) -> None:
+        self.verdict = self.verdict or ("survives" if self.flight.robustness >= 0 else "fails")
 
     @property
     def name(self) -> str:
@@ -138,8 +141,12 @@ class Bench:
     folder: Path
     max_flights: int
     workers: int | None = None
-    flown: int = 0
+    log: list[Result] = field(default_factory=list)  # every flight, in order
     short: list[str] = field(default_factory=list)  # what the limit cut
+
+    @property
+    def flown(self) -> int:
+        return len(self.log)
 
     def fly(self, jobs: list[tuple[tuple[Fault, ...], np.ndarray, int]]) -> list[Result]:
         """One flight per (combination, point of its knobs' unit cube, seed), in order."""
@@ -156,7 +163,7 @@ class Bench:
 
         with ThreadPoolExecutor(self.workers) as pool:
             results = list(pool.map(one, range(len(jobs))))
-        self.flown += len(jobs)
+        self.log += results
         return results
 
 
@@ -198,22 +205,24 @@ def worsen(bench: Bench, found: Result, iterations: int, population: int, keep: 
     if allowed < iterations:
         bench.short.append(f"all of the search of {found.name}")
     iterations = allowed
-    tried = [found.flight]
+    tried = [found]
     if iterations:
         base = survival_scenario(bench.scenario, found.combo, bench.folder)
-        tried += falsify.search(base, [k for f in found.combo for k in f.knobs], [found.flight.seed], iterations, population,
-                                rng_seed=rng_seed, workers=bench.workers)
-        bench.flown += iterations * population
-    tried.sort(key=lambda c: c.robustness)
+        searched = falsify.search(base, [k for f in found.combo for k in f.knobs], [found.flight.seed], iterations, population,
+                                  rng_seed=rng_seed, workers=bench.workers)
+        tried += [Result(found.combo, c) for c in searched]
+        bench.log += tried[1:]
+    tried.sort(key=lambda r: r.flight.robustness)
     out: list[Result] = []
-    for c in falsify.distinct_failures(tried, 2 * keep):
+    for c in falsify.distinct_failures([r.flight for r in tried], 2 * keep):
         if len(out) == keep:
             break
         strength = dict(zip(found.combo, np.split(c.unit, np.cumsum([dims(f) for f in found.combo])[:-1])))
         parts = smaller(found.combo)
         alone = bench.fly([(p, np.concatenate([strength[f] for f in p]), c.seed) for p in parts])
         if len(alone) == len(parts) and all(r.flight.robustness >= 0 for r in alone):
-            out.append(Result(found.combo, c, "interaction"))
+            out.append(next(r for r in tried if r.flight is c))
+            out[-1].verdict = "interaction"
     return out or [found]  # the version from the screen, whose parts have already passed
 
 
@@ -274,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     with open(table, "w", newline="", encoding="utf-8") as f:
         out = csv.writer(f)
         out.writerow(["faults", "seed", "verdict", "robustness", "failed", "overrides"])
-        for r in baseline + results + [v for _, v in written]:
+        for r in bench.log:
             out.writerow([r.name, r.flight.seed, r.verdict, f"{r.flight.robustness:.4f}", "; ".join(r.flight.failed), "; ".join(r.flight.overrides)])
 
     def show(title: str, rows: list[Result]) -> None:
