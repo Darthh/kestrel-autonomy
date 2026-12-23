@@ -17,10 +17,10 @@ PALETTE = {
 UP, LOW = Vector((0, 0, 1)), Vector((0, 0, -1))
 
 
-def half(g, s, nose, rows, paint, f):
+def half(g, s, nose, rows, paint, f, steps=3):
     """One half of a delta from (span, distance behind the nose, chord, height, thickness) rows, and its two faces as
-    surfaces of (span, distance behind the nose), in metres."""
-    rows = k.smooth_rows(panelled(s, nose, rows), 3)
+    surfaces of (span, distance behind the nose), in metres. One step keeps every edge between rows straight."""
+    rows = k.smooth_rows(panelled(s, nose, rows), steps)
     w = g.wing(rows, paint, f, "Delta wing", None, borders=[lerp(rows[0][0], rows[-1][0], i / 34) for i in range(1, 34)])
     w.obj["flat"] = True  # its shadow would smear over the body
 

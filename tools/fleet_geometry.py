@@ -22,7 +22,6 @@ TRIM = {
     "Hull": "adb7c0",
     "Shadow": "556574",
     "Seal": "394650",
-    "Charcoal": "202930",
     "Carbon": "151b22",
     "Sole": "0e131b",
     "Ink": "26323f",
@@ -444,43 +443,3 @@ class Sculpt:
             face.use_smooth = sm
         batch.location = center
         self.spinners[batch.name] = axis
-
-    def globe(self, x, z, s=1, paint="Ceramic", stem=0.122):
-        self.tube("Mount", (x, 0, z + 0.04 * s), (x, 0, z + stem * s), 0.047 * s, "Trim", 0.062 * s, n=32)
-        self.tube("Swivel", (x, 0, z + 0.07 * s), (x, 0, z + 0.089 * s), 0.067 * s, "Steel", n=32)
-        self.ball("Camera housing", (x, 0, z), (0.09 * s, 0.086 * s, 0.09 * s), paint, 36, 20)
-        for d in (-1, 1):
-            for r, j, k, p in [
-                (0.041, 0.072, 0.082, "Trim"),
-                (0.033, 0.082, 0.087, "Bolt"),
-                (0.021, 0.087, 0.09, paint),
-            ]:
-                self.tube("Side medallion", (x, d * j * s, z), (x, d * k * s, z), r * s, p, n=24)
-        for i, (r, finish) in enumerate(
-            [(0.07, "Seal"), (0.064, "Carbon"), (0.049, "Bolt"), (0.042, "Cobalt"), (0.036, "Glass")]
-        ):
-            self.tube(
-                "Optical bezel",
-                (x + (0.053 + 0.010 * i) * s, 0, z),
-                (x + (0.064 + 0.010 * i) * s, 0, z),
-                r * s,
-                finish,
-                n=36,
-            )
-        self.ball("Glass", (x + 0.103 * s, 0, z), (0.009 * s, 0.034 * s, 0.034 * s), "Cerulean", 24, 10)
-        self.ball(
-            "Dark reflection",
-            (x + 0.109 * s, 0.002 * s, z - 0.002 * s),
-            (0.005 * s, 0.024 * s, 0.024 * s),
-            "Cobalt",
-            20,
-            10,
-        )
-        self.ball(
-            "Glint",
-            (x + 0.114 * s, 0.012 * s, z + 0.011 * s),
-            (0.002 * s, 0.009 * s, 0.006 * s),
-            "Frost",
-            12,
-            6,
-        )
