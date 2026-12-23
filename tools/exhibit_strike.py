@@ -19,9 +19,6 @@ PALETTE = {
     "FP drab": "676c5b",
     "FP drab light": "7b806d",
     "FP seam": "4b5044",
-    "Liutyi grey": "b9c0c3",
-    "Liutyi seam": "8a959b",
-    "Liutyi belly": "9fa9ae",
     "Gerbera foam": "e3e1d6",
     "Gerbera shade": "c9c7bb",
     "Gerbera tape": "8e9396",
@@ -229,112 +226,6 @@ def fp1(g):
     g.tube("Prop shaft", (-0.64, 0, 0.03), (-0.71, 0, 0.03), 0.03, "Charcoal", 0.026, 20)
     g.prop((-0.72, 0, 0.03), 0.3, "X", 1, blades=2, offset=0.4)
     g.ball("Spinner", (-0.745, 0, 0.03), (0.04, 0.03, 0.03), "Charcoal")
-
-
-# --- Antonov An-196 Liutyi: slim fuselage, long straight low wing, twin booms and fins, 3-blade pusher.
-def liutyi(g):
-    body = g.body(
-        [
-            (-0.86, 0.04, 0.04, 0.05),
-            (-0.78, 0.08, 0.085, 0.045),
-            (-0.6, 0.12, 0.13, 0.035),
-            (-0.2, 0.14, 0.15, 0.03),
-            (0.4, 0.145, 0.155, 0.03),
-            (0.95, 0.135, 0.14, 0.02),
-            (1.3, 0.11, 0.11, 0.005),
-            (1.5, 0.07, 0.065, -0.01),
-            (1.6, 0.025, 0.022, -0.018),
-            (1.62, 0.004, 0.004, -0.02),
-        ],
-        "Liutyi grey",
-        "Liutyi shell",
-        exponent=0.75,
-    )
-    for x in (-0.66, -0.3, 0.05, 0.62, 1.12, 1.42):
-        body.band(x, 0.005, "Liutyi seam")
-    body.panel("Belly", -0.8, 1.55, 3 * pi / 2 - 0.7, 3 * pi / 2 + 0.7, "Liutyi belly", 0.001)
-    body.hatch(0.72, 1.05, pi / 2 - 0.5, pi / 2 + 0.5, "Haze", "Liutyi seam")
-    body.hatch(0.15, 0.5, pi / 2 - 0.45, pi / 2 + 0.45, "Haze", "Liutyi seam")
-    body.hatch(-0.55, -0.35, pi / 2 - 0.4, pi / 2 + 0.4, "Haze", "Liutyi seam")
-    for side in (0, pi):
-        for i in range(6):
-            x = -0.58 + 0.022 * i
-            body.panel("Intake slot", x, x + 0.01, side - 0.22, side + 0.22, "Seal", 0.003)
-        body.hatch(0.72, 1.0, side - 0.38, side + 0.38, "Haze", "Liutyi seam")
-    side_flag(body, -0.25, -0.1, 0.28)
-    side_label(g, body, 0.5, 0.05, 0.34, "LIUTYI", "Dusk")
-    g.ball("Sensor window", (1.42, 0, -0.07), (0.06, 0.05, 0.03), "Glass", 24, 10)
-    g.ball("Window glint", (1.46, 0.014, -0.085), (0.014, 0.01, 0.005), "Frost", 12, 6)
-    g.tube("Antenna", (0.3, 0, 0.18), (0.24, 0, 0.32), 0.008, "Charcoal", 0.004, 10)
-    g.tube("Antenna", (-0.1, 0, 0.18), (-0.13, 0, 0.26), 0.006, "Charcoal", 0.004, 10)
-    for d in (-1, 1):
-        wing = g.wing(
-            [
-                (0.1, 0.43, 0.43, -0.065, 0.055),
-                (0.5, 0.43, 0.42, -0.058, 0.052),
-                (1.2, 0.39, 0.32, -0.03, 0.04),
-                (1.95, 0.34, 0.23, 0.0, 0.03),
-                (2.0, 0.32, 0.19, 0.002, 0.022),
-            ],
-            "Liutyi grey",
-            d,
-            "Long wing",
-            "Liutyi seam",
-        )
-        plain_wing(wing, [0.14, 0.5, 0.9, 1.4, 1.92], "Liutyi seam", "Haze", "Liutyi seam")
-        if d > 0:
-            wing_flag(wing, 1.35, 1.55, 0.25, 0.6)
-        else:
-            g.logo(wing, 1.2, 0.36, "AN-196", "Dusk", 0.48, False)
-        g.ball("Tip light", wing.at(1.99, 0.12, 1, 0), (0.014, 0.012, 0.009), "Red" if d > 0 else "Jade", 16, 8)
-        boom = g.body(
-            [
-                (-1.33, 0.012, 0.012, -0.045),
-                (-1.25, 0.03, 0.03, -0.045),
-                (0.3, 0.043, 0.043, -0.06),
-                (0.56, 0.035, 0.035, -0.06),
-                (0.64, 0.004, 0.004, -0.06),
-            ],
-            "Liutyi grey",
-            "Tail boom",
-            sides=28,
-            y=0.5 * d,
-        )
-        for x in (0.1, -0.7):
-            boom.band(x, 0.005, "Liutyi seam")
-        fin = g.wing(
-            [
-                (-0.04, -0.93, 0.38, 0.5 * d, 0.03),
-                (0.08, -1.0, 0.33, 0.5 * d, 0.026),
-                (0.3, -1.12, 0.22, 0.5 * d, 0.018),
-                (0.34, -1.15, 0.18, 0.5 * d, 0.012),
-            ],
-            "Liutyi grey",
-            1,
-            "Twin fin",
-            "Liutyi seam",
-            vertical=True,
-        )
-        for face in (-1, 1):
-            fin.stripe(0.0, 0.33, 0.72, 0.735, "Liutyi seam", face)
-            fin.stripe(0.0, 0.33, 0.74, 0.97, "Haze", face, 0.0026)
-        fin_flag(fin, 0.16, 0.27, 0.2, 0.55, (d,))
-        stab = g.wing(
-            [
-                (0.0, -1.03, 0.25, -0.04, 0.022),
-                (0.48, -1.04, 0.24, -0.04, 0.02),
-                (0.5, -1.045, 0.23, -0.04, 0.016),
-            ],
-            "Liutyi grey",
-            d,
-            "Tailplane",
-            "Liutyi seam",
-        )
-        stab.seams(0.7, [0.02, 0.24, 0.47], "Liutyi seam", "Haze")
-    g.tube("Prop shaft", (-0.84, 0, 0.05), (-0.9, 0, 0.05), 0.03, "Charcoal", 0.026, 20)
-    g.prop((-0.91, 0, 0.05), 0.33, "X", 1, blades=3, offset=0.3)
-    g.ball("Spinner", (-0.94, 0, 0.05), (0.05, 0.034, 0.034), "Pewter")
-    wheels(g, 1.0, 0.18, 0.32, -0.42, 1.1)
 
 
 # --- Gerbera: a cheap foam-and-plywood decoy shaped like a smaller cropped delta, pusher prop.
@@ -659,7 +550,6 @@ def mq28(g):
 
 EXHIBITS = {
     "fp1": ("FP-1", fp1),
-    "liutyi": ("Liutyi", liutyi),
     "gerbera": ("Gerbera", gerbera),
     "molniya": ("Molniya", molniya),
     "ram2x": ("RAM-2X", ram2x),
