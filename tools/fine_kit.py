@@ -13,7 +13,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-from fleet_geometry import Section, lerp, sample, smooth_rows
+from fleet_geometry import Section, landing_gear, lerp, sample, smooth_rows
 
 PALETTE = {
     "Training": "2f62a8", "Launcher": "4a5157", "MissileBlack": "1a1c1f",
@@ -304,6 +304,7 @@ def blade(g, x, y, z, high, chord, paint="Porcelain", lean=0.35, up=True, thick=
         g.box("Antenna foot", (0, 0, 0.0012), (chord * 1.35, chord * 0.5, 0.0024), "Pewter")
 
 
+@landing_gear
 def wheel(g, centre, r, wide, side=1, spokes=6):
     x, y, z = centre
     g.torus("Tyre", centre, (0, 1, 0), r * 0.74, r * 0.27, "Tyre", 40, 14)
@@ -404,6 +405,7 @@ def tip_light(g, wing, y, u=0.25, size=1.0):
     g.ball("Navigation light", (c.x, c.y + wing.sign * 0.004 * size, c.z), (0.018 * size, 0.008 * size, 0.006 * size), "Red" if wing.sign > 0 else "Jade", 18, 10)
 
 
+@landing_gear
 def door(g, a, b, out, paint, inner=1, ribs=3, thick=0.0030, liner="Bay"):
     """A door hinged along a-b that reaches `out` from it, with its stiffeners on the `inner` side and its hinges."""
     a, b, out = Vector(a), Vector(b), Vector(out)
@@ -421,6 +423,16 @@ def door(g, a, b, out, paint, inner=1, ribs=3, thick=0.0030, liner="Bay"):
             g.tube("Door hinge", (t * long - thick * 2, 0, 0), (t * long + thick * 2, 0, 0), thick * 0.9, "Alloy", n=8)
 
 
+def shut(g, surface, outline, paint, seam, joints=()):
+    """Gear doors flush over their bay, seen while the gear is up. `outline` and the `joints` between doors are paths on the surface."""
+    with g.gear(up=True):
+        tile(g, "Shut gear door", surface, list(outline), paint, 0.0010, (0, 0, -1))
+        seams(g, surface, [[*outline, outline[0]], *joints], 0.0026, seam, 0.0020)
+        for a, b in joints:
+            fasteners(g, surface, [(lerp(a[0], b[0], (i + 0.5) / 12), lerp(a[1], b[1], (i + 0.5) / 12) + d) for i in range(12) for d in (-0.05, 0.05)], 0.0015, "Bolt", 0.0020)
+
+
+@landing_gear
 def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thick=1.0, spokes=6, lamp=False):
     """An oleo leg from `top` to its wheel: in a fork, on one side of the leg (`side`), or a pair `twin` apart."""
     top, hub = Vector(top), Vector(hub)
@@ -620,6 +632,7 @@ def rounded(u0, u1, v0, v1, r=0.25, n=5):
     return [*out, out[0]]
 
 
+@landing_gear
 def skids(g, x0, x1, y, floor, crossings, r, paint, shoe="Steel"):
     """A pair of landing skids and the bowed tubes that carry them. `crossings` are (x, y, z) where a tube meets the belly."""
     for f in (1, -1):

@@ -156,11 +156,16 @@ def predator(g):
         a, b = P(4.12, f * 0.27, -0.25), P(4.28, f * 1.40, -1.52)
         leg(g, a, b, 0.053, 0.027, skin, side=f, braces=((P(4.75, f * 0.26, -0.27), 0.42),), thick=0.72, spokes=6)
         for d0, d1, gap in ((3.95, 4.95, 0.0),):
-            k.tile(g, "Gear slot", lambda x, q, up: body(x, q, up), [(X(d1), DOWN + f * 0.36), (X(d0), DOWN + f * 0.36), (X(d0), DOWN + f * 0.82), (X(d1), DOWN + f * 0.82)], "MissileBlack", 0.0014, (0, 0, -1), 4, 0.04)
+            slot = [(X(d1), DOWN + f * 0.36), (X(d0), DOWN + f * 0.36), (X(d0), DOWN + f * 0.82), (X(d1), DOWN + f * 0.82)]
+            with g.gear():
+                k.tile(g, "Gear slot", body, slot, "MissileBlack", 0.0014, (0, 0, -1), 4, 0.04)
+            k.shut(g, body, slot, skin, seam)
             q = Vector(body(X(4.45), DOWN + f * 0.36))
             door(g, (X(d1), q.y, q.z), (X(d0), q.y, q.z), (0, f * 0.006, -0.045), skin, f, 4, 0.0026)
 
     # The nose leg rakes forward out of its bay to a wheel under the camera.
+    a0, a1 = DOWN - 3 * step, DOWN + 3 * step
+    k.shut(g, body, [(X(2.35), a0), (X(1.42), a0), (X(1.42), a1), (X(2.35), a1)], skin, seam, [[(X(2.35), DOWN), (X(1.42), DOWN)]])
     leg(g, P(1.95, 0, -0.22), P(1.18, 0, -1.55), 0.046, 0.026, skin, braces=((P(2.28, 0.05, -0.27), 0.60), (P(2.28, -0.05, -0.27), 0.60)), thick=0.78, lamp=True)
     for f in (1, -1):
         c = Vector(body(X(1.9), DOWN + f * 3 * step))
@@ -568,12 +573,13 @@ def ghost(g):
         top, foot = Vector((0.062, f * 0.084, -0.050)), Vector((0.098, f * 0.318, -0.352))
         g.box("Leg hinge", top + Vector((0, f * 0.004, 0.002)), (0.036, 0.030, 0.026), dark, 0.005)
         g.tube("Hinge pin", top + Vector((-0.024, 0, 0)), top + Vector((0.024, 0, 0)), 0.0060, "Bolt", n=12)
-        g.torus("Leg lock", top.lerp(foot, 0.07), foot - top, 0.0115, 0.0036, tag, 20, 7)
-        g.tube("Leg", top, foot, 0.0090, frame, 0.0078, 18)
-        for t in (0.13, 0.52, 0.91):
-            g.tube("Leg sleeve", top.lerp(foot, t), top.lerp(foot, t + 0.05), 0.0116, dark, n=18)
-        g.ball("Foot", foot, (0.0165, 0.0165, 0.0190), "Sole", 20, 12)
-        g.torus("Foot tread", foot - Vector((0, 0, 0.008)), (0, 0, 1), 0.0135, 0.0034, "Seal", 20, 6)
+        with g.gear():
+            g.torus("Leg lock", top.lerp(foot, 0.07), foot - top, 0.0115, 0.0036, tag, 20, 7)
+            g.tube("Leg", top, foot, 0.0090, frame, 0.0078, 18)
+            for t in (0.13, 0.52, 0.91):
+                g.tube("Leg sleeve", top.lerp(foot, t), top.lerp(foot, t + 0.05), 0.0116, dark, n=18)
+            g.ball("Foot", foot, (0.0165, 0.0165, 0.0190), "Sole", 20, 12)
+            g.torus("Foot tread", foot - Vector((0, 0, 0.008)), (0, 0, 1), 0.0135, 0.0034, "Seal", 20, 6)
         # A stub aerial trails from each shoulder.
         a, b = Vector((-0.120, f * 0.066, 0.052)), Vector((-0.262, f * 0.205, -0.078))
         g.tube("Aerial socket", a, a.lerp(b, 0.20), 0.0088, "Pewter", n=16)
@@ -714,11 +720,12 @@ def ghost(g):
     top, foot = Vector((-0.968, 0, -0.010)), Vector((-1.012, 0, -0.350))
     g.box("Leg hinge", top + Vector((0, 0, -0.004)), (0.030, 0.034, 0.026), dark, 0.005)
     g.tube("Hinge pin", top + Vector((0, -0.024, -0.008)), top + Vector((0, 0.024, -0.008)), 0.0062, "Bolt", n=12)
-    g.torus("Leg lock", top.lerp(foot, 0.10), foot - top, 0.0110, 0.0034, tag, 20, 7)
-    g.tube("Leg", top, foot, 0.0082, frame, 0.0070, 18)
-    for t in (0.16, 0.90):
-        g.tube("Leg sleeve", top.lerp(foot, t), top.lerp(foot, t + 0.05), 0.0106, dark, n=18)
-    g.ball("Foot", foot, (0.0145, 0.0145, 0.0165), "Sole", 20, 12)
+    with g.gear():
+        g.torus("Leg lock", top.lerp(foot, 0.10), foot - top, 0.0110, 0.0034, tag, 20, 7)
+        g.tube("Leg", top, foot, 0.0082, frame, 0.0070, 18)
+        for t in (0.16, 0.90):
+            g.tube("Leg sleeve", top.lerp(foot, t), top.lerp(foot, t + 0.05), 0.0106, dark, n=18)
+        g.ball("Foot", foot, (0.0145, 0.0145, 0.0165), "Sole", 20, 12)
     k.quiet(g)
 
 

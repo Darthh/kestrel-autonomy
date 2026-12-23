@@ -143,11 +143,11 @@ def bounds(objects):
     return [[round(fn(v[k] for v in corners), 4) for k in range(3)] for fn in (min, max)]
 
 
-def contact_shadows(parts, rays=40, reach=0.16):
-    """Darken each corner by how much of the model stands close around it, as vertex colors. Only the detailed models
+def contact_shadows(parts, around, rays=40, reach=0.16):
+    """Darken each corner by how much of the parts `around` it stands close, as vertex colors. Only the detailed models
     have crevices enough to need it."""
     verts, faces = [], []
-    for obj in parts:
+    for obj in around:
         if obj.get("flat"):
             continue
         first = len(verts)
@@ -229,8 +229,13 @@ def build(name):
             assert all(abs((matrix @ v.co).length - r) < 1e-5 for v, r in zip(obj.data.vertices, radii))
             assert ((matrix @ Vector()) + obj.location - pivot).length < 1e-6
     print("INSPECT", json.dumps({"name": name, "bounds": bounds_rest, "parts": len(parts), "rotors": spinners}))
+    # Landing gear and shut bay doors take turns, so neither may leave its shadow on the airframe.
+    gear, stowed = ([obj for obj in parts if obj.name.startswith(p)] for p in ("Gear_", "Stowed_"))
+    airframe = [obj for obj in parts if obj not in gear and obj not in stowed]
     if name in fine:
-        contact_shadows(parts)
+        contact_shadows(airframe, airframe)
+        for own in filter(None, (gear, stowed)):
+            contact_shadows(own, airframe + own)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in parts:
         obj.select_set(True)
@@ -245,6 +250,14 @@ def build(name):
         export_normals=True,
         export_vertex_color="ACTIVE",
     )
+    for label_, own in (("gear down", gear), ("gear up", stowed)):
+        if own:
+            layer = bpy.data.collections.new(f"{name} {label_}")
+            collection.children.link(layer)
+            for obj in own:
+                collection.objects.unlink(obj)
+                layer.objects.link(obj)
+            layer.hide_viewport = layer.hide_render = own is stowed
     root = bpy.data.objects.new(name + " master", None)
     collection.objects.link(root)
     for obj in parts:

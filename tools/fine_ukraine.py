@@ -182,39 +182,41 @@ def liutyi(g):
     k.propeller(g, hub, 0.585 * s, 0.062, 3, 1, "Carbon", "Steel", "X", 0.52, 0.9, "Alloy")
 
     # One bowed spring carries both main wheels; the nose leg trails its wheel in a fork.
-    path = k.curve([(0, 0, -0.150), (0, 0.18, -0.165), (0, 0.38, -0.300), (0, 0.66, -0.700), (0, 0.735, -0.795)], 8)
-    d0 = 2.31
-    for f in (1, -1):
-        rings = []
-        for i, p in enumerate(path):
-            q0, q1 = path[max(0, i - 1)], path[min(len(path) - 1, i + 1)]
-            way = Vector((0, q1.y - q0.y, q1.z - q0.z)).normalized()
-            n = Vector((0, -way.z, way.y))
-            t = i / (len(path) - 1)
-            wide, thick = lerp(0.090, 0.034, t), lerp(0.017, 0.013, t)
-            ring = [p + Vector((wide * c, 0, 0)) + n * (thick * v) for c, v in ((-1, 0), (-0.9, 0.8), (-0.5, 1), (0.5, 1), (0.9, 0.8), (1, 0), (0.9, -0.8), (0.5, -1), (-0.5, -1), (-0.9, -0.8))]
-            rings.append([(X(d0) + v.x * s, f * v.y * s, v.z * s) for v in ring])
-        g.loft("Spring leg", rings, legs, True, f < 0)
-        foot = P(d0, f * 0.735, -0.795)
-        g.box("Axle block", foot, (0.048, 0.024, 0.036), "Alloy", 0.004)
-        for dx in (0.013, -0.013):
-            g.tube("Axle bolt", foot + Vector((dx, f * 0.010, 0.008)), foot + Vector((dx, f * 0.016, 0.008)), 0.0038, "Bolt", n=6)
-        hubc = P(d0, f * 0.855, -0.795)
-        g.tube("Axle", foot, hubc, 0.0085, "Steel", n=16)
-        k.wheel(g, hubc, 0.150 * s, 0.050, f, 8)
-        for q, off, m0 in ((0.050, 0.030, "Titanium"), (0.036, 0.034, "Steel")):
-            g.tube("Brake disc", hubc - Vector((0, f * off, 0)), hubc - Vector((0, f * (off + 0.003), 0)), q, m0, n=32)
-        g.box("Brake caliper", hubc + Vector((0.030, -f * 0.031, 0.026)), (0.030, 0.014, 0.026), "Launcher", 0.003)
-        g.line("Brake line", [(X(d0 + 0.055), f * p.y * s, (p.z + 0.022) * s) for p in path[8:]], 0.0020, "Hose", 7)
-        for i in (12, 20, 27):
-            p = path[i]
-            g.box("Line clip", (X(d0 + 0.045), f * p.y * s, (p.z + 0.018) * s), (0.020, 0.008, 0.007), "Pewter", 0.001)
-    g.box("Spring clamp", P(d0, 0, -0.178), (0.110, 0.150, 0.016), "Pewter", 0.004)
-    for x in (0.042, -0.042):
-        for y in (0.060, 0.0, -0.060):
-            g.tube("Clamp bolt", P(d0, 0, -0.190) + Vector((x, y, 0.002)), P(d0, 0, -0.190) + Vector((x, y, -0.005)), 0.0048, "Bolt", n=6)
+    with g.gear():
+        path = k.curve([(0, 0, -0.150), (0, 0.18, -0.165), (0, 0.38, -0.300), (0, 0.66, -0.700), (0, 0.735, -0.795)], 8)
+        d0 = 2.31
+        for f in (1, -1):
+            rings = []
+            for i, p in enumerate(path):
+                q0, q1 = path[max(0, i - 1)], path[min(len(path) - 1, i + 1)]
+                way = Vector((0, q1.y - q0.y, q1.z - q0.z)).normalized()
+                n = Vector((0, -way.z, way.y))
+                t = i / (len(path) - 1)
+                wide, thick = lerp(0.090, 0.034, t), lerp(0.017, 0.013, t)
+                ring = [p + Vector((wide * c, 0, 0)) + n * (thick * v) for c, v in ((-1, 0), (-0.9, 0.8), (-0.5, 1), (0.5, 1), (0.9, 0.8), (1, 0), (0.9, -0.8), (0.5, -1), (-0.5, -1), (-0.9, -0.8))]
+                rings.append([(X(d0) + v.x * s, f * v.y * s, v.z * s) for v in ring])
+            g.loft("Spring leg", rings, legs, True, f < 0)
+            foot = P(d0, f * 0.735, -0.795)
+            g.box("Axle block", foot, (0.048, 0.024, 0.036), "Alloy", 0.004)
+            for dx in (0.013, -0.013):
+                g.tube("Axle bolt", foot + Vector((dx, f * 0.010, 0.008)), foot + Vector((dx, f * 0.016, 0.008)), 0.0038, "Bolt", n=6)
+            hubc = P(d0, f * 0.855, -0.795)
+            g.tube("Axle", foot, hubc, 0.0085, "Steel", n=16)
+            k.wheel(g, hubc, 0.150 * s, 0.050, f, 8)
+            for q, off, m0 in ((0.050, 0.030, "Titanium"), (0.036, 0.034, "Steel")):
+                g.tube("Brake disc", hubc - Vector((0, f * off, 0)), hubc - Vector((0, f * (off + 0.003), 0)), q, m0, n=32)
+            g.box("Brake caliper", hubc + Vector((0.030, -f * 0.031, 0.026)), (0.030, 0.014, 0.026), "Launcher", 0.003)
+            g.line("Brake line", [(X(d0 + 0.055), f * p.y * s, (p.z + 0.022) * s) for p in path[8:]], 0.0020, "Hose", 7)
+            for i in (12, 20, 27):
+                p = path[i]
+                g.box("Line clip", (X(d0 + 0.045), f * p.y * s, (p.z + 0.018) * s), (0.020, 0.008, 0.007), "Pewter", 0.001)
+        g.box("Spring clamp", P(d0, 0, -0.178), (0.110, 0.150, 0.016), "Pewter", 0.004)
+        for x in (0.042, -0.042):
+            for y in (0.060, 0.0, -0.060):
+                g.tube("Clamp bolt", P(d0, 0, -0.190) + Vector((x, y, 0.002)), P(d0, 0, -0.190) + Vector((x, y, -0.005)), 0.0048, "Bolt", n=6)
     leg(g, P(0.50, 0, -0.215), P(0.36, 0, -0.810), 0.130 * s, 0.036, "Alloy", braces=((P(0.78, 0, -0.232), 0.42),), thick=0.95, spokes=8)
-    g.box("Leg collar plate", (X(0.50), 0, keel(0.50) - 0.003), (0.070, 0.060, 0.010), "Pewter", 0.003)
+    with g.gear():
+        g.box("Leg collar plate", (X(0.50), 0, keel(0.50) - 0.003), (0.070, 0.060, 0.010), "Pewter", 0.003)
     k.quiet(g)
 
 
