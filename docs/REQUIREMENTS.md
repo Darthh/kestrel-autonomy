@@ -138,6 +138,7 @@ Reference forms:
 | ID | Requirement | Verified by |
 |---|---|---|
 | VER-1 | A search over a scenario's operating envelope finds flights that break its expectations, scores them by how far they miss, and writes each one out as a scenario file that reproduces it. | `py:test_falsify.py::test_search_finds_a_failure_and_the_written_scenario_reproduces_it`, `py:test_falsify.py::test_margins_agree_with_pass_and_fail`, `py:test_falsify.py::test_templates_fill_ordered_windows_and_reject_bad_specs` |
+| VER-2 | A failed flight is traced to the conditions of its scenario by flying the same seed without each of them. Causes that hide each other are told apart, a condition is only called a cause if the failure rate on other seeds drops without it, and the smallest scenario that still fails the same way is written out. | `py:test_investigate.py::test_finds_the_one_cause_among_harmless_conditions`, `py:test_investigate.py::test_tells_both_needed_from_either_enough`, `py:test_investigate.py::test_a_condition_that_only_tipped_one_seed_is_not_called_a_cause`, `py:test_investigate.py::test_a_check_that_waits_for_a_reaction_is_not_blamed_on_a_condition`, `py:test_investigate.py::test_writes_the_smallest_scenario_and_it_fails_alone` |
 
 ## Software
 
