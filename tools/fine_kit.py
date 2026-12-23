@@ -82,7 +82,7 @@ def seams(g, surface, paths, width=0.0028, paint="Steel", lift=0.0012, step=0.03
             side = side.normalized() * width / 2 if side.length > 1e-12 else Vector()
             verts += [p + n * lift + side, p + n * lift - side]
         pile.add(verts, [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(frames) - 1)])
-    return pile.done(g, name, paint, flat=True)
+    return pile.done(g, name, paint, True, True)
 
 
 def fasteners(g, surface, points, r=0.0026, paint="Bolt", lift=0.0016, sides=6, name="Fasteners"):
@@ -136,7 +136,7 @@ def letters(g, text, width, project, paint, curve=2):
     verts = [project((v.co.x - (low[0] + high[0]) / 2) * size, (v.co.y - (low[1] + high[1]) / 2) * size) for v in bm.verts]
     faces = [tuple(v.index for v in f.verts) for f in bm.faces]
     bm.free()
-    obj = g.mesh(text, verts, faces, paint)
+    obj = g.mesh(text, verts, faces, paint, True)
     obj["flat"] = True
     return obj
 
@@ -313,19 +313,19 @@ def blade(g, x, y, z, high, chord, paint="Porcelain", lean=0.35, up=True, thick=
 
 
 @landing_gear
-def wheel(g, centre, r, wide, side=1, spokes=6):
+def wheel(g, centre, r, wide, side=1, spokes=6, rim="Alloy"):
     x, y, z = centre
     g.torus("Tyre", centre, (0, 1, 0), r * 0.74, r * 0.27, "Tyre", 40, 14)
     for k in (-1, 0, 1):  # grooves in the tread
         g.torus("Tread groove", (x, y + k * wide * 0.13, z), (0, 1, 0), r * (1.003 - 0.012 * abs(k)), r * 0.010, "MissileBlack", 40, 4)
-    g.tube("Hub", (x, y - wide * 0.34, z), (x, y + wide * 0.34, z), r * 0.56, "Alloy", n=32)
+    g.tube("Hub", (x, y - wide * 0.34, z), (x, y + wide * 0.34, z), r * 0.56, rim, n=32)
     for s in (1, -1):
         yy = y + s * wide * 0.34
-        g.torus("Hub lip", (x, yy, z), (0, 1, 0), r * 0.52, r * 0.028, "Alloy", 32, 8)
+        g.torus("Hub lip", (x, yy, z), (0, 1, 0), r * 0.52, r * 0.028, rim, 32, 8)
         g.tube("Hub well", (x, yy, z), (x, yy + s * 0.0008, z), r * 0.46, "Launcher", n=28)
         for i in range(spokes):
             a = i * tau / spokes
-            g.tube("Hub web", (x + r * 0.10 * cos(a), yy + s * 0.0012, z + r * 0.10 * sin(a)), (x + r * 0.46 * cos(a), yy + s * 0.0012, z + r * 0.46 * sin(a)), r * 0.05, "Alloy", n=6)
+            g.tube("Hub web", (x + r * 0.10 * cos(a), yy + s * 0.0012, z + r * 0.10 * sin(a)), (x + r * 0.46 * cos(a), yy + s * 0.0012, z + r * 0.46 * sin(a)), r * 0.05, rim, n=6)
             g.tube("Hub bolt", (x + r * 0.30 * cos(a + 0.5), yy, z + r * 0.30 * sin(a + 0.5)), (x + r * 0.30 * cos(a + 0.5), yy + s * 0.003, z + r * 0.30 * sin(a + 0.5)), r * 0.035, "Bolt", n=6)
         g.tube("Axle cap", (x, yy, z), (x, yy + s * r * 0.10, z), r * 0.14, "Steel", r * 0.09, n=16)
 
@@ -457,7 +457,7 @@ def shut(g, surface, outline, paint, seam, joints=()):
 
 
 @landing_gear
-def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thick=1.0, spokes=6, lamp=False):
+def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thick=1.0, spokes=6, lamp=False, rim="Alloy"):
     """An oleo leg from `top` to its wheel: in a fork, on one side of the leg (`side`), or a pair `twin` apart."""
     top, hub = Vector(top), Vector(hub)
     foot = hub + Vector((0, -side * wide * 0.95, 0))
@@ -478,16 +478,16 @@ def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thi
     if twin:
         g.tube("Axle", hub - Vector((0, twin, 0)), hub + Vector((0, twin, 0)), q * 0.62, "Steel", n=16)
         for d in (1, -1):
-            wheel(g, hub + Vector((0, d * twin, 0)), r, wide, d, spokes)
+            wheel(g, hub + Vector((0, d * twin, 0)), r, wide, d, spokes, rim)
             g.tube("Brake disc", hub + Vector((0, d * (twin - wide * 0.55), 0)), hub + Vector((0, d * (twin - wide * 0.45), 0)), r * 0.42, "Titanium", n=24)
     elif side:
         g.tube("Axle", foot, hub + Vector((0, side * wide * 0.2, 0)), q * 0.75, "Steel", n=16)
-        wheel(g, hub, r, wide, side, spokes)
+        wheel(g, hub, r, wide, side, spokes, rim)
         for i, k in enumerate((0.50, 0.40)):
             g.tube("Brake disc", hub + Vector((0, -side * wide * (0.46 + 0.08 * i), 0)), hub + Vector((0, -side * wide * (0.51 + 0.08 * i), 0)), r * k, "Titanium" if i else "Steel", n=28)
         g.box("Brake caliper", hub + Vector((r * 0.33, -side * wide * 0.52, r * 0.27)), (r * 0.36, wide * 0.24, r * 0.30), "Launcher", 0.0015)
     else:
-        wheel(g, hub, r, wide, 1, spokes)
+        wheel(g, hub, r, wide, 1, spokes, rim)
         g.box("Fork crown", foot, (q * 2.2, wide * 1.5, q), paint, q * 0.2)
         for d in (1, -1):
             g.line("Fork", [foot + Vector((0, d * wide * 0.62, 0)), hub + Vector((0, d * wide * 0.66, r * 0.7)), hub + Vector((0, d * wide * 0.66, 0))], q * 0.44, paint, 12)
@@ -506,15 +506,20 @@ def leg(g, top, hub, r, wide, paint="BatWhite", twin=0.0, side=0, braces=(), thi
         g.tube("Taxi light glass", c + Vector((q * 2.65, 0, 0)), c + Vector((q * 2.85, 0, 0)), q * 1.25, "Frost", n=24)
 
 
+def disc(g, at, r, paint, gap, n=36):
+    """A painted disc on a surface at(across, up, gap), centred on (0, 0)."""
+    points = [at(r * k * cos(a * tau / n), r * k * sin(a * tau / n), gap) for k in (0.5, 1) for a in range(n)]
+    faces = [tuple(range(n))] + [(a, n + a, n + (a + 1) % n, (a + 1) % n) for a in range(n)]
+    outward(g.mesh("Roundel", points, faces, paint, True), Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0)))["flat"] = True
+
+
 def insignia(g, at, r, ink="Seal", base="Ice", bars=True, gap=0.0020, bend=1):
     """The star and bars on a surface at(across, up, gap), centred on (0, 0). Raise `bend` where the skin curves sharply."""
     face = (Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0))).normalized()
     if bars:
         for i, (w, h, paint) in enumerate(((1.92, 0.37, ink), (1.81, 0.27, base), (1.82, 0.062, ink))):
             outward(g.patch("Insignia bar", lambda u, v: at(lerp(-w, w, u) * r, lerp(-h, h, v) * r, gap + 0.0005 * i), paint, 12, 2), face)["flat"] = True
-    for i, (q, paint) in enumerate(((1.0, ink),)):
-        disc = [at(q * r * k * cos(a * tau / 36), q * r * k * sin(a * tau / 36), gap + 0.0016) for k in (0.5, 1) for a in range(36)]
-        outward(g.mesh("Roundel", disc, [tuple(range(36))] + [(a, (a + 1) % 36, 36 + (a + 1) % 36, 36 + a) for a in range(36)], paint, True), face)["flat"] = True
+    disc(g, at, r, ink, gap + 0.0016)
     points = [(k * r * sin(-i * pi / 5), k * r * cos(-i * pi / 5)) for i in range(10) for k in (0.37 if i % 2 else 0.90,)]
     rim = [(lerp(p[0], q[0], j / bend), lerp(p[1], q[1], j / bend)) for p, q in zip(points, points[1:] + points[:1]) for j in range(bend)]
     n = len(rim)
@@ -796,13 +801,13 @@ def stack(g, name, outline, levels, paint, degrees=12):
     return crisp(recalc(g.loft(name, [[(x * q, y * q, z) for x, y in outline] for z, q in levels], paint)), degrees)
 
 
-def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1, bolts=6):
+def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1, bolts=6, stations=15):
     """A propeller with twisted blades, a clamped hub and its bolts. `pitch` is the advance per turn in radii, and `front` the side its bolts show on."""
     start = len(g.parts)
     for i in range(blades):
         first = len(g.parts)
         rows = [(r * t, chord * a, chord * c, 0, chord * w) for t, a, c, w in ((0.05, 0.26, 0.52, 0.26), (0.13, 0.36, 0.68, 0.20), (0.28, 0.50, 1.00, 0.13), (0.50, 0.48, 0.96, 0.10), (0.72, 0.42, 0.78, 0.085), (0.88, 0.35, 0.56, 0.075), (0.96, 0.28, 0.40, 0.06), (1.0, 0.17, 0.17, 0.03))]
-        w = g.wing(rows, paint, 1, "Propeller blade", None, borders=[r * (0.2 + 0.05 * j) for j in range(15)])
+        w = g.wing(rows, paint, 1, "Propeller blade", None, borders=[r * (0.2 + 0.75 * j / stations) for j in range(stations)])
         for face in (1, -1):
             w.stripe(0.45 * r, 0.97 * r, 0.0, 0.085, edge, face, 0.0006, "Leading edge guard")
             w.stripe(0.90 * r, 0.95 * r, 0.09, 0.98, edge, face, 0.0006, "Tip band")
