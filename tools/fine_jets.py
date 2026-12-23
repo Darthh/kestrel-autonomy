@@ -1,7 +1,8 @@
-"""The detailed RQ-4B Global Hawk, MQ-20 Avenger and X-47B, undersides included, unarmed.
+"""The detailed RQ-4B Global Hawk, MQ-20 Avenger, X-47B and nEUROn, undersides included, unarmed.
 
 Shapes follow published dimensions, three-view drawings and photographs. Lengths are in metres behind the nose or from the
-middle, scaled so that each span suits the hangar: 1 unit is 8.2 m for the RQ-4B, 4.8 m for the Avenger and 4.7 m for the X-47B.
+middle, scaled so that each span suits the hangar: 1 unit is 8.2 m for the RQ-4B, 4.8 m for the Avenger, 4.7 m for the X-47B
+and 3.1 m for the nEUROn.
 """
 
 import math
@@ -12,13 +13,14 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import fine_kit as k
-from fine_kit import DOWN, Hull, Pile, blade, blotch, bore, both_sides, door, drawn, fasteners, hatch, insignia, joints, k_ease, leg, on_wing, outward, panelled, plate, ring_of, round_seams, seams, shut, stencil, tip_light, turned, turret, w_below, wicks, wing_text
+from fine_kit import DOWN, Hull, Pile, blade, blotch, bore, both_sides, door, drawn, fasteners, hatch, insignia, joints, k_ease, leg, on_wing, outward, panelled, plate, probe, ring_of, round_seams, seams, shut, stencil, tip_light, turned, turret, w_below, wicks, wing_text
 from fleet_geometry import lerp, sample, smooth_rows
 
 PALETTE = {
     "HawkGrey": "565f64", "HawkDome": "5f686c", "HawkSeam": "383f44", "HawkDark": "2c3236", "HawkWing": "c4c9ca", "HawkEdge": "a3aaad", "HawkBand": "e07a2c",
     "AvGrey": "a4abaf", "AvPatch": "8a9398", "AvBlend": "979fa4", "AvBelly": "667077", "AvSeam": "6b757b", "AvDark": "3b444a",
     "UcasGrey": "8b9499", "UcasEdge": "747d83", "UcasBelly": "99a1a5", "UcasSeam": "596268", "UcasDark": "363d42", "UcasText": "444c52", "UcasDeck": "1f2224", "DoorEdge": "b3322c",
+    "NeuSkin": "a6abad", "NeuBelly": "8f969a", "NeuEdge": "989ea1", "NeuSeam": "6d7479", "NeuDark": "2f3438", "NeuMark": "f0f1ee", "NeuBlue": "2c4d92", "NeuOrange": "eaa224", "NeuGreen": "2f8a55",
 }
 
 
@@ -457,6 +459,101 @@ def ucas_skin(x, y, side):
     return -edge * thick * 0.75 - depth * math.exp(-((d / 2.45) ** 4)) * min(1.0, edge * 1.6)
 
 
+def blended(g, s, half, edges, height, paint, belly, steps=72):
+    """A flying wing's skin as one closed shell, `s` units per metre. `half` lists the distances from the middle to cut it
+    at, `edges(y)` gives its rear and front and `height(x, y, side)` its surface. Returns the shell, and its top and
+    underside as surfaces of (x, y) in metres."""
+    P = lambda x, y, z: Vector((x, y, z)) * s
+    columns = [-v for v in reversed(half[1:])] + half
+    n = steps + 1
+    size = len(columns) * n
+    verts, faces = [], []
+    for side in (1, -1):
+        first = len(verts)
+        for i, y in enumerate(columns):
+            rear, front = edges(y)
+            for j in range(n):
+                x = lerp(rear, front, 0.5 - 0.5 * cos(pi * j / steps))
+                verts.append(P(x, y, height(x, y, side)))
+                if i and j:
+                    a = first + i * n + j
+                    f = (a - n - 1, a - n, a, a - 1)
+                    faces.append(f if side > 0 else f[::-1])
+    lower, skins = len(faces) // 2, len(faces)
+    faces += [(i * n + j, (i + 1) * n + j, (i + 1) * n + j + size, i * n + j + size) if j else ((i + 1) * n, i * n, i * n + size, (i + 1) * n + size) for i in range(len(columns) - 1) for j in (0, steps)]
+    faces += [(j + 1, j, j + size, j + 1 + size) if i else (j, j + 1, j + 1 + size, j + size) for i in (0, len(columns) - 1) for j in range(steps) for j in (j + i * n,)]
+    shell = g.mesh("Blended skin", verts, faces, paint, True)
+    bm = bmesh.new()
+    bm.from_mesh(shell.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(shell.data)
+    bm.free()
+    shell.data.materials.append(g.materials[belly])
+    for f in shell.data.polygons:
+        f.use_smooth = True
+        f.material_index = 1 if lower <= f.index < skins else 0
+    drawn_skin = BVHTree.FromPolygons([v.co for v in shell.data.vertices], [p.vertices for p in shell.data.polygons])
+
+    def lay(side):  # the skin as its facets lie
+        def at(x, y, gap=0):
+            hit = drawn_skin.ray_cast(Vector((x * s, y * s, side * 2)), Vector((0, 0, -side)))[0]
+            z = hit.z if hit else height(x, y, side) * s
+            return (x * s, y * s, z + side * gap)
+        return at
+
+    return shell, lay(1), lay(-1)
+
+
+def edge_bands(g, surface, up, edges, spans, tip, paint):
+    """Radar-absorbing edges on one face of a flying wing. `spans` are (ends, on the front edge, width, pieces), and `tip`
+    the distances out where the cut tip starts at the rear, ends, and starts at the front."""
+    for f in (1, -1):
+        for ends, front_edge, wide, count in spans:
+            def band(u, v, f=f, ends=ends, front_edge=front_edge, wide=wide):
+                y = lerp(*ends, u)
+                rear, front = edges(y)
+                w = min(wide * v * v + 0.004, (front - rear) * 0.45)
+                return surface(front - w if front_edge else rear + w, f * y, 0.0016)
+            outward(g.patch("Edge treatment", band, paint, count, 9), Vector((0, 0, up)))["flat"] = True
+        a, end, b = tip
+        tips = [(edges(y)[0] + 0.02, f * y) for y in (a, end)] + [(edges(y)[1] - 0.02, f * y) for y in (end, b)]
+        k.tile(g, "Tip treatment", surface, tips, paint, 0.0018, (0, 0, up), 6, 0.15)
+
+
+def dorsal(g, s, height, wide, high, lip, power, rear, end, skin, edge, seam):
+    """An engine's cowl on a flying wing's back, from its flat exhaust at x = `rear` to its intake's lip at x = lip(v),
+    where v runs from -1 to 1 across it. The duct goes dark by x = `end`. Returns the cowl as a surface of (x, v)."""
+    P = lambda x, y, z: Vector((x, y, z)) * s
+
+    def cowl(x, v, gap=0, inset=0.0):
+        y = v * (wide(x) - inset)
+        return Vector((x * s, y * s, (height(x, y, 1) - 0.012 - 0.07 * abs(v) ** 14 + (high(x) - inset) * max(0.0, 1 - v * v) ** power(x)) * s + gap))
+
+    across = [sin(pi / 2 * (2 * i / 56 - 1)) for i in range(57)]
+    along = [i / 46 for i in range(47)]
+    rows = [[cowl(lerp(rear, lip(v), t), v) for v in across] for t in along]
+    outward(g.mesh("Engine cowl", [p for row in rows for p in row], [(j * 57 + i, j * 57 + i + 1, (j + 1) * 57 + i + 1, (j + 1) * 57 + i) for j in range(46) for i in range(56)], skin, True), Vector((0, 0, 1)))["flat"] = True  # its shadow would smear over the skin
+    sheet = lambda name, rows, paint, face, smooth=True: outward(g.mesh(name, [p for row in rows for p in row], [(j * 57 + i, j * 57 + i + 1, (j + 1) * 57 + i + 1, (j + 1) * 57 + i) for j in range(len(rows) - 1) for i in range(56)], paint, smooth), Vector(face))
+    outer = rows[-1]
+    inner = [cowl(lip(v), v, 0, 0.055) for v in across]
+    sheet("Intake lip", [outer, [p + P(0.035, 0, -0.012) for p in outer], [p + P(0.030, 0, 0) for p in inner], inner], edge, (1, 0, 0.1))
+    floor = lambda x, y, gap: P(x, y, height(x, y, 1)) + Vector((0, 0, gap))
+    roof = lambda t: [Vector((lerp(p.x, end * s, t), p.y * lerp(1, 0.55, t), lerp(p.z, max(p.z - 0.10 * s, height(end, 0, 1) * s), t))) for p in inner]
+    sheet("Intake roof", [roof(t) for t in (0, 0.15, 0.3)], seam, (0, 0, -1))
+    sheet("Intake roof", [roof(t) for t in (0.3, 0.6, 1.0)], "MissileBlack", (0, 0, -1))
+    for a, b, paint in ((0.0, 0.32, seam), (0.32, 1.0, "MissileBlack")):
+        base = [[floor(lerp(lip(v), end, t), v * (wide(lip(1)) - 0.04) * lerp(1, 0.6, t), 0.0022) for v in across] for t in (a, (a + b) / 2, b)]
+        sheet("Intake floor", base, paint, (0, 0, 1))["flat"] = True
+    back = roof(1.0)
+    g.mesh("Intake end", back + [Vector((p.x, p.y, height(end, 0, 1) * s)) for p in back], [(i, i + 1, 58 + i, 57 + i) for i in range(56)] + [(57 + i, 58 + i, i + 1, i) for i in range(56)], "MissileBlack")
+    rear_edge = rows[0]
+    low = [floor(rear, v * wide(rear), 0.002) for v in across]
+    sheet("Exhaust rim", [rear_edge, [p.lerp(q, 0.12) + P(-0.02, 0, 0) for p, q in zip(rear_edge, low)], [p.lerp(q, 0.16) + P(0.06, 0, 0) for p, q in zip(rear_edge, low)]], "Titanium", (-1, 0, 0))
+    sheet("Exhaust mouth", [[p.lerp(q, 0.14) + P(0.05, 0, 0) for p, q in zip(rear_edge, low)], [q + P(0.05, 0, 0) for q in low]], "MissileBlack", (-1, 0, 0))
+    return cowl
+
+
 def x47b(g):
     s = 4.05 / 18.92
     skin, edge, seam, dark = "UcasGrey", "UcasEdge", "UcasSeam", "UcasDark"
@@ -465,91 +562,19 @@ def x47b(g):
     half = [0.09 * i for i in range(24)] + [2.10 + 0.17 * i for i in range(15)] + [4.80 + 0.28 * i for i in range(17)]
     corners = [4.53, 8.03, 8.53, 9.40]
     half = sorted([v for v in half if v < 9.3 and min(abs(v - c) for c in corners) > 0.06] + corners)
-    columns = [-v for v in reversed(half[1:])] + half
-    steps = 72
-    n = steps + 1
-    size = len(columns) * n
-    verts, faces = [], []
-    for side in (1, -1):
-        first = len(verts)
-        for i, y in enumerate(columns):
-            rear, front = ucas_edges(y)
-            for j in range(n):
-                x = lerp(rear, front, 0.5 - 0.5 * cos(pi * j / steps))
-                verts.append(P(x, y, ucas_skin(x, y, side)))
-                if i and j:
-                    a = first + i * n + j
-                    f = (a - n - 1, a - n, a, a - 1)
-                    faces.append(f if side > 0 else f[::-1])
-    lower, skins = len(faces) // 2, len(faces)
-    faces += [(i * n + j, (i + 1) * n + j, (i + 1) * n + j + size, i * n + j + size) if j else ((i + 1) * n, i * n, i * n + size, (i + 1) * n + size) for i in range(len(columns) - 1) for j in (0, steps)]
-    faces += [(j + 1, j, j + size, j + 1 + size) if i else (j, j + 1, j + 1 + size, j + size) for i in (0, len(columns) - 1) for j in range(steps) for j in (j + i * n,)]
-    shell = g.mesh("Blended skin", verts, faces, skin, True)
-    bm = bmesh.new()
-    bm.from_mesh(shell.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(shell.data)
-    bm.free()
-    shell.data.materials.append(g.materials["UcasBelly"])
-    for f in shell.data.polygons:
-        f.use_smooth = True
-        f.material_index = 1 if lower <= f.index < skins else 0
-    drawn_skin = BVHTree.FromPolygons([v.co for v in shell.data.vertices], [p.vertices for p in shell.data.polygons])
-
-    def lay(side):  # the skin as its facets lie, in metres
-        def at(x, y, gap=0):
-            hit = drawn_skin.ray_cast(Vector((x * s, y * s, side * 2)), Vector((0, 0, -side)))[0]
-            z = hit.z if hit else ucas_skin(x, y, side) * s
-            return (x * s, y * s, z + side * gap)
-        return at
-
-    top, under = lay(1), lay(-1)
+    shell, top, under = blended(g, s, half, ucas_edges, ucas_skin, skin, "UcasBelly")
     mirror = lambda path, f: [(x, f * y) for x, y in path]
     # Radar-absorbing edges: a darker band that follows the outline, above and below.
+    outer = [((0.0, 4.53), True, 0.52, 40), ((4.53, 8.53), True, 0.40, 30)], ((4.53, 8.03), False, 0.34, 28)
     for surface, up in ((top, 1), (under, -1)):
-        for f in (1, -1):
-            for ends, front_edge, wide, count in (((0.0, 4.53), True, 0.52, 40), ((4.53, 8.53), True, 0.40, 30), ((0.95 if up > 0 else 0.0, 4.53), False, 0.36, 34), ((4.53, 8.03), False, 0.34, 28)):
-                def band(u, v, f=f, ends=ends, front_edge=front_edge, wide=wide, surface=surface):
-                    y = lerp(*ends, u)
-                    rear, front = ucas_edges(y)
-                    w = min(wide * v * v + 0.004, (front - rear) * 0.45)
-                    return surface(front - w if front_edge else rear + w, f * y, 0.0016)
-                outward(g.patch("Edge treatment", band, edge, count, 9), Vector((0, 0, up)))["flat"] = True
-            tips = [(sample(UCAS_REAR, y)[0] + 0.02, f * y) for y in (8.03, 9.38)] + [(sample(UCAS_FRONT, y)[0] - 0.02, f * y) for y in (9.38, 8.53)]
-            k.tile(g, "Tip treatment", surface, tips, edge, 0.0018, (0, 0, up), 6, 0.15)
+        edge_bands(g, surface, up, ucas_edges, [*outer[0], ((0.95 if up > 0 else 0.0, 4.53), False, 0.36, 34), outer[1]], (8.03, 9.38, 8.53), edge)
 
     # The engine's cowl: a raked intake with a notched lip, a broad back, and a flat exhaust that ends short of the tail.
     wide = lambda x: sample([(-4.3, 0.82), (-3.2, 1.14), (-2.0, 1.42), (-0.6, 1.60), (0.6, 1.60), (1.76, 1.44), (2.67, 1.16)], x)[0]
     high = lambda x: sample([(-4.3, 0.23), (-3.2, 0.35), (-2.0, 0.47), (-1.0, 0.57), (0.0, 0.62), (1.0, 0.61), (1.76, 0.54), (2.67, 0.36)], x)[0]
     lip = lambda v: 1.76 + 0.91 * abs(v)
-
-    def cowl(x, v, gap=0, inset=0.0):
-        y = v * (wide(x) - inset)
-        power = lerp(1.45, 0.50, k_ease((x - 0.2) / 1.7))
-        return Vector((x * s, y * s, (ucas_skin(x, y, 1) - 0.012 - 0.07 * abs(v) ** 14 + (high(x) - inset) * max(0.0, 1 - v * v) ** power) * s + gap))
-
-    across = [sin(pi / 2 * (2 * i / 56 - 1)) for i in range(57)]
-    along = [i / 46 for i in range(47)]
-    rows = [[cowl(lerp(-4.3, lip(v), t), v) for v in across] for t in along]
-    outward(g.mesh("Engine cowl", [p for row in rows for p in row], [(j * 57 + i, j * 57 + i + 1, (j + 1) * 57 + i + 1, (j + 1) * 57 + i) for j in range(46) for i in range(56)], skin, True), Vector((0, 0, 1)))["flat"] = True  # its shadow would smear over the skin
-    sheet = lambda name, rows, paint, face, smooth=True: outward(g.mesh(name, [p for row in rows for p in row], [(j * 57 + i, j * 57 + i + 1, (j + 1) * 57 + i + 1, (j + 1) * 57 + i) for j in range(len(rows) - 1) for i in range(56)], paint, smooth), Vector(face))
-    outer = rows[-1]
-    inner = [cowl(lip(v), v, 0, 0.055) for v in across]
-    sheet("Intake lip", [outer, [p + P(0.035, 0, -0.012) for p in outer], [p + P(0.030, 0, 0) for p in inner], inner], edge, (1, 0, 0.1))
-    floor = lambda x, y, gap: P(x, y, ucas_skin(x, y, 1)) + Vector((0, 0, gap))
-    roof = lambda t: [Vector((lerp(p.x, 0.05 * s, t), p.y * lerp(1, 0.55, t), lerp(p.z, max(p.z - 0.10 * s, ucas_skin(0.05, 0, 1) * s), t))) for p in inner]
-    sheet("Intake roof", [roof(t) for t in (0, 0.15, 0.3)], seam, (0, 0, -1))
-    sheet("Intake roof", [roof(t) for t in (0.3, 0.6, 1.0)], "MissileBlack", (0, 0, -1))
-    for a, b, paint in ((0.0, 0.32, seam), (0.32, 1.0, "MissileBlack")):
-        base = [[floor(lerp(lip(v), 0.05, t), v * 1.12 * lerp(1, 0.6, t), 0.0022) for v in across] for t in (a, (a + b) / 2, b)]
-        sheet("Intake floor", base, paint, (0, 0, 1))["flat"] = True
-    back = roof(1.0)
-    g.mesh("Intake end", back + [Vector((p.x, p.y, ucas_skin(0.05, 0, 1) * s)) for p in back], [(i, i + 1, 58 + i, 57 + i) for i in range(56)] + [(57 + i, 58 + i, i + 1, i) for i in range(56)], "MissileBlack")
-    rear_edge = rows[0]
-    low = [floor(-4.3, v * 0.82, 0.002) for v in across]
-    sheet("Exhaust rim", [rear_edge, [p.lerp(q, 0.12) + P(-0.02, 0, 0) for p, q in zip(rear_edge, low)], [p.lerp(q, 0.16) + P(0.06, 0, 0) for p, q in zip(rear_edge, low)]], "Titanium", (-1, 0, 0))
-    sheet("Exhaust mouth", [[p.lerp(q, 0.14) + P(0.05, 0, 0) for p, q in zip(rear_edge, low)], [q + P(0.05, 0, 0) for q in low]], "MissileBlack", (-1, 0, 0))
+    power = lambda x: lerp(1.45, 0.50, k_ease((x - 0.2) / 1.7))
+    cowl = dorsal(g, s, ucas_skin, wide, high, lip, power, -4.3, 0.05, skin, edge, seam)
     for y in (-0.5, -0.25, 0.0, 0.25, 0.5):
         g.box("Exhaust vane", P(-4.30, y, ucas_skin(-4.3, y, 1) + 0.085), (0.026, 0.0035, 0.034), "Burnt")
     k.tile(g, "Exhaust deck", top, [(-4.31, 0.84), (-4.60, 0.98), (-5.24, 0.92), (-5.72, 0.06), (-5.72, -0.06), (-5.24, -0.92), (-4.60, -0.98), (-4.31, -0.84)], "UcasDeck", 0.0024, m=9, step=0.12)
@@ -697,6 +722,200 @@ def x47b(g):
     k.quiet(g)
 
 
+# The nEUROn's half planform in metres, measured from a published plan view: (distance from the middle, edge).
+NEURON_FRONT = [(0.0, 5.10), (6.25, -4.14)]
+NEURON_REAR = [(0.0, -4.40), (2.24, -2.58), (5.17, -5.09), (6.25, -4.20)]
+
+
+def neuron_edges(y):
+    y = min(abs(y), 6.25)
+    return tuple(sample(edge, y)[0] for edge in (NEURON_REAR, NEURON_FRONT))
+
+
+def neuron_skin(x, y, side):
+    """Height in metres of the upper (1) or lower (-1) skin, without the engine's cowl: a thin wing swelling into a keel."""
+    d = abs(y)
+    rear, front = neuron_edges(d)
+    t = max(0.0, min(1.0, (x - rear) / max(front - rear, 1e-6)))
+    edge = (4 * t * (1 - t)) ** 0.62
+    thick = sample([(0, 0.25), (1.6, 0.25), (2.24, 0.235), (3.6, 0.185), (5.17, 0.12), (6.0, 0.06), (6.25, 0.012)], d)[0]
+    if side > 0:
+        swell = sample([(-4.4, 0.0), (-3.8, 0.04), (-2.6, 0.13), (-1.0, 0.24), (0.8, 0.28), (2.0, 0.26), (3.0, 0.17), (3.8, 0.07), (4.6, 0.01), (5.1, 0.0)], x)[0]
+        return edge * thick + swell * math.exp(-((d / 1.55) ** 3))
+    depth = sample([(-4.4, 0.0), (-3.7, 0.04), (-2.8, 0.14), (-1.6, 0.25), (0.0, 0.29), (1.6, 0.28), (2.8, 0.22), (3.8, 0.11), (4.6, 0.02), (5.1, 0.0)], x)[0]
+    return -edge * thick * 0.75 - depth * math.exp(-((d / 2.1) ** 4)) * min(1.0, edge * 1.6)
+
+
+def neuron(g):
+    s = 3.98 / 12.5
+    skin, belly, edge, seam, dark, mark = "NeuSkin", "NeuBelly", "NeuEdge", "NeuSeam", "NeuDark", "NeuMark"
+    P = lambda x, y, z: Vector((x, y, z)) * s
+    corners = [2.24, 5.17, 6.25]
+    half = sorted([v for v in [0.075 * i for i in range(34)] + [2.60 + 0.15 * i for i in range(25)] if min(abs(v - c) for c in corners) > 0.05] + corners)
+    shell, top, under = blended(g, s, half, neuron_edges, neuron_skin, skin, belly)
+    mirror = lambda path, f: [(x, f * y) for x, y in path]
+    for surface, up in ((top, 1), (under, -1)):
+        edge_bands(g, surface, up, neuron_edges, [((0.0, 5.60), True, 0.30, 60), ((0.62 if up > 0 else 0.0, 2.24), False, 0.22, 20), ((2.24, 5.17), False, 0.22, 26)], (5.17, 6.23, 5.60), edge)
+
+    # The back: a hood over the intake with a notched lip, then a long hump down to a slot of an exhaust.
+    wide = lambda x: sample([(-3.80, 0.50), (-3.10, 0.92), (-1.90, 1.42), (-0.40, 1.72), (0.90, 1.66), (2.10, 1.28), (3.00, 0.84), (3.65, 0.66)], x)[0]
+    high = lambda x: sample([(-3.80, 0.15), (-3.10, 0.27), (-1.90, 0.47), (-0.40, 0.65), (0.90, 0.71), (2.10, 0.66), (2.80, 0.56), (3.20, 0.49), (3.65, 0.43)], x)[0]
+    lip = lambda v: lerp(3.55, 3.16, abs(v) / 0.52) if abs(v) < 0.52 else lerp(3.16, 3.62, (abs(v) - 0.52) / 0.48)
+    cowl = dorsal(g, s, neuron_skin, wide, high, lip, lambda x: lerp(1.85, 0.58, k_ease((x - 1.4) / 1.8)), -3.80, 1.10, skin, edge, seam)
+    crest = lambda x, y, gap: cowl(x, y / wide(x), gap)
+    for y in (-0.30, -0.10, 0.10, 0.30):
+        g.box("Exhaust vane", P(-3.79, y, neuron_skin(-3.8, y, 1) + 0.060), (0.026, 0.0030, 0.030), "Burnt")
+    k.tile(g, "Exhaust deck", top, [(-3.81, 0.50), (-3.97, 0.47), (-4.34, 0.05), (-4.34, -0.05), (-3.97, -0.47), (-3.81, -0.50)], "UcasDeck", 0.0022, m=7, step=0.1)
+    seams(g, top, [[(x, -w), (x, w)] for x, w in ((-3.92, 0.46), (-4.04, 0.36), (-4.16, 0.23))] + [[(-3.84, y), (-4.10, y)] for y in (-0.22, 0, 0.22)], 0.0020, "Soot", 0.0030, 0.03)
+
+    # Joints and hatches on the hump, in (x, across) terms.
+    bend = lambda x, a=0.93: [(x, lerp(-a, a, i / 30)) for i in range(31)]
+    joins = (2.35, 1.15, -0.15, -1.45, -2.70)
+    seams(g, cowl, [bend(x) for x in joins], 0.0030, seam)
+    fasteners(g, cowl, [(x - 0.05, lerp(-0.88, 0.88, i / 34)) for x in joins for i in range(35)], 0.0018)
+    seams(g, cowl, [[(2.7, v), (-3.6, v)] for v in (-0.62, 0.62)], 0.0022, seam)
+    for x0, x1, v0, v1 in ((1.30, 2.15, -0.34, -0.10), (-1.30, -0.35, 0.28, 0.54), (-1.30, -0.35, -0.54, -0.28), (-2.55, -1.65, -0.24, 0.24), (0.05, 0.95, 0.36, 0.56), (0.05, 0.95, -0.56, -0.36), (-3.45, -2.90, -0.30, 0.30)):
+        hatch(g, cowl, x0, x1, v0, v1, seam, "Bolt", (7, 4), 0.12, 0.0024, r=0.0018)
+    # The formation markings that its chase aircraft read: a comb of bars, a framed honeycomb and two open hexagons.
+    ring = lambda x, y, r, n=6: [(x + r * cos(i * tau / n), y + r * sin(i * tau / n)) for i in range(n + 1)]
+    paint_line = lambda surface, paths, width=0.0105: seams(g, surface, paths, width, mark, 0.0024, 0.03, "White marking")
+    paint_line(crest, [[(2.42, -0.42), (1.55, -0.62), (1.55, 0.62), (2.42, 0.42)], [(2.42, -0.42), (2.42, 0.42)], [(2.12, -0.49), (2.12, 0.49)]])
+    paint_line(crest, [[(0.38, -0.46), (-0.52, -0.46), (-0.52, 0.46), (0.38, 0.46), (0.38, -0.46)], ring(-1.12, 0, 0.36), ring(-2.28, 0, 0.27)])
+    for a, b in ((0.0, 0.0), (0.0, 0.30), (0.0, -0.30), (0.26, 0.15), (0.26, -0.15), (-0.26, 0.15), (-0.26, -0.15)):
+        k.tile(g, "Honeycomb cell", crest, ring(-0.07 + a, b, 0.150)[:6], mark, 0.0024, m=3, step=0.1)
+    k.tile(g, "Yellow panel", crest, [(-1.78, 0.02), (-1.78, 0.22), (-1.98, 0.22), (-1.98, 0.02)], "NeuOrange", 0.0026, m=3, step=0.1)
+    c = crest(-1.52, 0, 0)
+    blade(g, c[0], c[1], c[2] - 0.001, 0.036, 0.030, "NeuOrange", 0.5)
+    for x, y in ((2.75, 0.0), (0.72, 0.0), (-1.98, -0.20), (-3.0, 0.0)):
+        q, n = k.normal(crest, x, y, 0.01, 0.01)
+        g.tube("Flush aerial", q - 0.003 * n, q + 0.0018 * n, 0.0165, "BatWhite", n=28)
+        g.tube("Aerial seat", q - 0.003 * n, q + 0.0012 * n, 0.0195, seam, n=28)
+    for x, v in ((1.72, 0.55), (1.72, -0.55), (-0.62, 0.0), (-2.62, 0.45), (-2.62, -0.45)):
+        q, n = k.normal(cowl, x, v, 0.01, 0.01)
+        g.tube("Service port", q - 0.003 * n, q + 0.0016 * n, 0.0095, "MissileBlack", n=22)
+
+    box = lambda *q: [(q[0], q[2]), (q[1], q[2]), (q[1], q[3]), (q[0], q[3]), (q[0], q[2])]
+    hinge = lambda y: -1.72 - 0.907 * (y - 2.24)
+    def label(text, x, y, width, f, paint=dark, surface=top, up=1):
+        outward(k.letters(g, text, width, lambda a, b: surface(x - f * up * a / s, f * (y - b / s), 0.0030), paint), Vector((0, 0, up)))
+    for f in (1, -1):
+        for surface in (top, under):
+            for a, b in ((2.42, 3.86), (3.92, 5.30)):  # elevons, inner and outer
+                seams(g, surface, [mirror([(hinge(lerp(a, b, i / 8)), lerp(a, b, i / 8)) for i in range(9)], f)] + [mirror([(hinge(y), y), (neuron_edges(y)[0] + 0.02, y)], f) for y in (a, b)], 0.0056, dark, 0.0024, 0.05)
+                fasteners(g, surface, [(hinge(y) - 0.07, f * y) for y in (lerp(a + 0.06, b - 0.06, i / 15) for i in range(16))], 0.0017, "Bolt", 0.0022)
+            # The dark slot where the outer wing joins the body.
+            seams(g, surface, [mirror([(1.10, 2.29), (-2.42, 2.29)], f)], 0.0200, dark, 0.0020, 0.05, "Wing joint")
+            fasteners(g, surface, [(lerp(1.0, -2.35, i / 30), f * (2.29 + e)) for i in range(31) for e in (0.09, -0.09)], 0.0018, "Bolt", 0.0024)
+            front = lambda y: neuron_edges(y)[1]
+            seams(g, surface, [mirror([(front(y) - 0.62, y) for y in (2.40, 3.4, 4.4, 5.2)], f)] + [mirror([(front(y) - 0.34, y), (hinge(y) + 0.02, y)], f) for y in (3.10, 3.86, 4.62)], 0.0022, seam, 0.0020, 0.05)
+            fasteners(g, surface, [(front(y) - 0.67, f * y) for y in (2.45 + 0.085 * i for i in range(33))], 0.0015, "Bolt", 0.0020)
+        # White bars along the hinges with a hook at the tip, and boxes that mark where to lift the wing.
+        paint_line(top, [mirror([(hinge(y) + 0.10, y) for y in (2.40, 3.3, 4.2, 5.46)] + [(hinge(5.46) + 0.42, 5.62), (hinge(5.46) + 0.30, 5.76)], f)], 0.0125)
+        for y in (3.42, 4.86):
+            x = hinge(y) + 0.46
+            paint_line(top, [mirror([(x + 0.15, y - 0.10), (x + 0.02, y + 0.16), (x - 0.15, y + 0.10), (x - 0.02, y - 0.16), (x + 0.15, y - 0.10)], f)], 0.0090)
+        paint_line(top, [mirror([(1.92, 1.92), (1.55, 1.92), (1.40, 2.12)], f), mirror([(4.18, 0.34), (3.70, 0.66), (3.62, 0.52)], f)], 0.0070)
+        for x, y in ((2.62, 1.30), (2.30, 1.52)):  # round blue tracking targets
+            at = lambda a, b, gap, x=x, y=y: top(x + a / s, f * y + b / s, gap)
+            k.disc(g, at, 0.0215, "NeuBlue", 0.0020)
+            for quarter in (0, pi):
+                fan = [at(0, 0, 0.0028)] + [at(0.0200 * cos(quarter + i * pi / 16), 0.0200 * sin(quarter + i * pi / 16), 0.0028) for i in range(9)]
+                outward(g.mesh("Target quarter", fan, [(0, i, i + 1) for i in range(1, 9)], mark), Vector((0, 0, 1)))["flat"] = True
+        for q in (box(0.10, 0.80, 1.86, 2.14), box(-1.60, -0.95, 1.72, 2.10), box(-0.62, -0.05, 2.56, 2.98), box(-1.55, -1.00, 2.75, 3.20)):
+            seams(g, top, [mirror(q, f)], 0.0026, seam, 0.0020)
+            (x0, y0), (x1, _), (_, y1) = q[0], q[1], q[2]
+            fasteners(g, top, [(lerp(x0 + 0.05, x1 - 0.05, i / 6), f * y) for i in range(7) for y in (y0 + 0.05, y1 - 0.05)], 0.0016, "Bolt", 0.0020)
+        # The partners' names run along the hump, each side the right way up.
+        side = lambda x, a, b, f=f: cowl(x - f * a / s, f * (0.66 - b / s / 1.5), 0.0026)
+        for text, x, width in (("DASSAULT", 1.62, 0.115), ("SAAB", 0.86, 0.060), ("ALENIA", 0.30, 0.076), ("CASA", -0.26, 0.058), ("HAI", -0.74, 0.040), ("RUAG", -1.22, 0.058), ("THALES", -1.82, 0.076)):
+            outward(k.letters(g, text, width, lambda a, b, x=x: side(x, a, b), "NeuBlue"), Vector((0, f * 0.7, 0.7)))
+        delta = [(2.52, 0.50), (2.26, 0.42), (2.26, 0.60)]
+        k.tile(g, "Maker's delta", lambda x, v, gap: cowl(x, f * v, gap), delta, dark, 0.0024, (0, f * 0.7, 0.7), 4, 0.08)
+        label("NO STEP", -2.05, 3.05, 0.070, f, "Red")
+        label("DANGER", 3.55, 0.92, 0.070, f, "Red")
+        c = Vector(top(neuron_edges(6.05)[1] - 0.10, f * 6.05))
+        g.ball("Tip light", c, (0.020, 0.007, 0.0045), "Red" if f > 0 else "Jade", 16, 8)
+        for i in range(5):
+            y = 3.2 + 0.42 * i
+            c = Vector((neuron_edges(y)[0] * s + 0.004, f * y * s, 0.0))
+            g.tube("Static wick", c, c + Vector((-0.030, 0, 0)), 0.0012, "Seal", 0.0007, 6)
+
+    # Underneath: wells for the gear, the shut bays between them, hatches, windows and aerials.
+    nose_bay = [(2.12, -0.24), (2.24, -0.34), (3.92, -0.34), (4.02, -0.24), (4.02, 0.24), (3.92, 0.34), (2.24, 0.34), (2.12, 0.24)]
+    k.well(g, shell, [(x * s, y * s) for x, y in nose_bay], -2 * s, 0.02 * s)
+    shut(g, under, nose_bay, belly, dark)
+    for f in (1, -1):
+        main_bay = [(x, f * y) for x, y in ((-0.98, 1.60), (-0.74, 1.30), (0.76, 1.30), (0.98, 1.60), (0.76, 1.92), (-0.74, 1.92))]
+        k.well(g, shell, [(x * s, y * s) for x, y in main_bay], -2 * s, 0.03 * s)
+        shut(g, under, main_bay, belly, dark)
+        # The long bay doors stay shut: they meet beside the keel, their ends in sawteeth.
+        tooth = lambda i: 0.14 if i % 2 else 0.0
+        ends = [lerp(0.26, 1.02, i / 6) for i in range(7)]
+        rear, fore = [(-2.05 + tooth(i), f * y) for i, y in enumerate(ends)], [(1.60 - tooth(i), f * y) for i, y in enumerate(ends)]
+        seams(g, under, [rear, fore, [rear[0], fore[0]], [rear[-1], fore[-1]], [rear[3], fore[3]]], 0.0048, dark, 0.0018)
+        for y, d in ((0.26, 1), (1.02, -1), (0.64, 1), (0.64, -1)):
+            fasteners(g, under, [(lerp(-1.82, 1.38, i / 34), f * (y + d * 0.05)) for i in range(35)], 0.0018, "Bolt", 0.0018)
+        for i in range(5):
+            g.ball("Hinge cover", under(lerp(-1.65, 1.20, i / 4), f * 1.06), (0.030, 0.0055, 0.0045), belly, 16, 8)
+        hexagon = lambda x, y, a, b: [(x + a, y), (x + a * 0.5, y + b), (x - a * 0.5, y + b), (x - a, y), (x - a * 0.5, y - b), (x + a * 0.5, y - b), (x + a, y)]
+        for q in (hexagon(-1.45, 1.62, 0.36, 0.22), hexagon(1.70, 1.20, 0.34, 0.20), hexagon(-2.60, 0.62, 0.34, 0.22), hexagon(-0.45, 2.72, 0.36, 0.20), hexagon(-1.75, 2.90, 0.30, 0.18)):
+            seams(g, under, [mirror(q, f)], 0.0030, seam, 0.0016)
+            x, y = (q[0][0] + q[3][0]) / 2, q[0][1]
+            fasteners(g, under, [(x + (a - x) * 0.82, f * (y + (b - y) * 0.82)) for (a, b), (c, d) in zip(q, q[1:]) for a, b in ((a, b), ((a + c) / 2, (b + d) / 2))], 0.0016, "Bolt", 0.0018)
+        label("F-ZWLO", -0.72, 3.62, 0.170, f, surface=under, up=-1)
+        for y in (2.75, 3.55, 4.25, 4.95):  # elevon actuator humps
+            x = hinge(y) + 0.02
+            Hull(g, "Elevon actuator", [(x * s + 0.060 * t, 0.010 * r, 0.010 * r, 0.010 * r, neuron_skin(x, y, -1) * s, 1, 1) for t, r in ((-1.0, 0.1), (-0.6, 0.8), (0.0, 1.0), (0.6, 0.7), (1.0, 0.1))], belly, 3, 16, f * y * s)
+        for x, y in ((2.55, 0.62), (-2.35, 0.30), (1.15, 1.55)):
+            c = Vector(under(x, f * y))
+            g.tube("Drain mast", c, c + Vector((-0.010, 0, -0.014)), 0.0024, "Alloy", 0.0018, 8)
+    seams(g, under, [box(-2.35, 1.90, -0.20, 0.20)], 0.0030, seam, 0.0016)
+    # Its infrared eye sits off-centre behind the nose, under faceted glass.
+    eye = [(3.10, 0.78), (2.92, 0.98), (2.58, 0.98), (2.40, 0.78), (2.58, 0.58), (2.92, 0.58)]
+    k.tile(g, "Window frame", under, [(2.75 + (x - 2.75) * 1.16, 0.78 + (y - 0.78) * 1.20) for x, y in eye], dark, 0.0016, (0, 0, -1), 4, 0.1)
+    k.tile(g, "Sensor window", under, eye, "Cobalt", 0.0026, (0, 0, -1), 4, 0.1)
+    seams(g, under, [[(2.75, 0.58), (2.75, 0.98)], [(3.10, 0.78), (2.40, 0.78)]], 0.0022, dark, 0.0032)
+    for x, y, r in ((0.95, 0.0, 0.026), (-0.30, 0.0, 0.026), (-1.40, 0.0, 0.020)):
+        c = Vector(under(x, y))
+        g.tube("Antenna base", c + Vector((0, 0, 0.003)), c - Vector((0, 0, 0.003)), r, "Pewter", n=30)
+        g.ball("Antenna dome", c - Vector((0, 0, 0.002)), (r * 0.86, r * 0.86, r * 0.42), skin, 26, 10)
+    for x in (1.45, 0.35, -2.0):
+        c = under(x, 0)
+        blade(g, c[0], c[1], c[2] + 0.001, 0.034, 0.028, skin, 0.4, False)
+
+    # Twin nosewheels behind one deep door; single main wheels that swing forward beside doors bearing the partners' flags.
+    leg(g, P(3.42, 0, -0.02), P(3.72, 0, -1.66), 0.190 * s, 0.115 * s, twin=0.145 * s, braces=((P(2.50, 0.13, -0.04), 0.66), (P(2.50, -0.13, -0.04), 0.66)), thick=1.25, lamp=True)
+    door(g, under(2.24, -0.34), under(3.90, -0.34), (0, -0.018, -0.160), belly, 1, 6, 0.0034)
+    door(g, under(3.45, 0.34), under(3.90, 0.34), (0, 0.022, -0.060), belly, -1, 2, 0.0034)
+    for f in (1, -1):
+        leg(g, P(-0.62, f * 1.58, -0.04), P(-0.40, f * 1.78, -1.72), 0.300 * s, 0.200 * s, side=f, braces=((P(0.55, f * 1.52, -0.05), 0.60), (P(-0.55, f * 1.34, -0.10), 0.48)), thick=1.55, spokes=8)
+        a, b, out = Vector(under(-0.72, f * 1.92)), Vector(under(0.74, f * 1.92)), Vector((0, f * 0.030, -0.158))
+        door(g, a, b, out, belly, -f, 5, 0.0034)
+        door(g, under(-0.72, f * 1.30), under(0.74, f * 1.30), (0, -f * 0.034, -0.070), belly, f, 5, 0.0034)
+        inner = Vector((0, -f * 0.0105, 0))  # what is painted on the door's inside, clear of its ribs
+        inside = lambda u, v: a.lerp(b, u) + out * v + inner
+        with g.gear():
+            outward(k.letters(g, "F-ZWLO", 0.170, lambda p, q: inside(0.36 + f * p / (b - a).length, 0.48 - q / out.length), dark), Vector((0, -f, 0)))
+            for i, paints in enumerate((("NeuBlue", mark, "Red"), ("NeuGreen", mark, "Red"), ("NeuBlue", "NeuOrange", "NeuBlue"), ("Red", "NeuOrange", "Red"), ("NeuBlue", mark, "NeuBlue"), ("Red", mark, "Red"))):
+                u0, v0 = 0.66 + 0.10 * (i % 3), 0.24 + 0.34 * (i // 3)
+                for j, paint in enumerate(paints):
+                    u, w = u0 + 0.027 * (j if f > 0 else 2 - j), 0.026
+                    outward(g.mesh("Partner flag", [inside(u, v0), inside(u + w, v0), inside(u + w, v0 + 0.22), inside(u, v0 + 0.22)], [(0, 1, 2, 3)], paint), Vector((0, -f, 0)))
+        for x in (-0.5, 0.1, 0.6):
+            g.box("Bay frame", P(x, f * 1.61, 0.0), (0.006, 0.170, 0.026), "BayRib")
+        for i in range(3):
+            g.line("Bay pipe", [P(-0.7, f * (1.42 + 0.18 * i), 0.0), P(0.0, f * (1.44 + 0.17 * i), 0.01), P(0.7, f * (1.42 + 0.18 * i), 0.0)], 0.0022, ("Alloy", "Wire", "Hose")[i], 6)
+        g.line("Bay pipe", [P(2.3, f * 0.22, -0.01), P(3.0, f * 0.24, 0.0), P(3.85, f * 0.22, -0.01)], 0.0020, "Alloy" if f > 0 else "Wire", 6)
+    for x in (2.6, 3.1, 3.7):
+        g.box("Bay frame", P(x, 0, -0.01), (0.006, 0.190, 0.026), "BayRib")
+
+    # The long flight-test boom on its nose.
+    tip = P(5.02, 0, 0.0)
+    g.tube("Boom root", tip, tip + Vector((0.050, 0, 0)), 0.0115, "BatWhite", 0.0078, 24)
+    probe(g, tip + Vector((0.040, 0, 0)), P(6.48, 0, 0.0), 0.0066, "BatWhite", 0.80)
+    k.quiet(g)
+
+
 def sample_y(wing, up):
     """The span at which a canted tail has risen `up` from its root."""
     y0, y1 = wing.rows[0][0], wing.rows[-1][0]
@@ -708,4 +927,5 @@ EXHIBITS = {
     "rq4b": ("RQ-4B", global_hawk),
     "avenger": ("Avenger", avenger),
     "x47b": ("X-47B", x47b),
+    "neuron": ("nEUROn", neuron),
 }
