@@ -16,7 +16,6 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-import exhibit_loiter
 import fine_allied
 import fine_asia
 import fine_cameras
@@ -38,12 +37,10 @@ SOURCE = ROOT / "design"
 SOURCE.mkdir(exist_ok=True)
 
 palette = {
-    "Ceramic": "d6dadb",
     "Slate": "555e65",
     "Glass": "213d52",
     "Rubber": "101922",
     **TRIM,
-    **exhibit_loiter.PALETTE,
     **fine_models.PALETTE,
     **fine_jets.PALETTE,
     **fine_us.PALETTE,
@@ -76,12 +73,8 @@ def paint_library():
     return materials
 
 
-exhibits = {
-    **exhibit_loiter.EXHIBITS,
-}
 # Gallery paint names are shared across modules, so a reused name must keep its color.
-_paints = [exhibit_loiter.PALETTE,
-           fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
+_paints = [fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
            fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
@@ -115,7 +108,7 @@ fleet = {
     "rq7b": fine["rq7b"],
     "mq8c": fine["mq8c"],
 }
-exhibits.update({name: model for name, model in fine.items() if name not in fleet})
+exhibits = {name: model for name, model in fine.items() if name not in fleet}
 catalogue = {**fleet, **exhibits}
 
 
