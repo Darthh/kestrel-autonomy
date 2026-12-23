@@ -791,9 +791,9 @@ def reaper(g):
     k.quiet(g, 0.045)
 
 
-def weather(materials):
+def weather(materials, finish):
     """Detail for Blender's renders that the web viewer does without: grime, uneven gloss and turning marks in the metal."""
-    for paint, (metal, rough, _) in FINISH.items():
+    for paint, (metal, rough, _) in finish.items():
         tree = materials[paint].node_tree
         add, link, shader = tree.nodes.new, tree.links.new, tree.nodes["Principled BSDF"]
         shade, mix, where, cloud, gloss, bump = (add("ShaderNode" + kind) for kind in ("Attribute", "Mix", "TexCoord", "TexNoise", "MapRange", "Bump"))
