@@ -40,6 +40,7 @@ class Pilot {
     map_->setBuildings(s_.buildings);
     if (s_.buildings) mission_.setMap(map_);
     if (s_.terrain_follow) mission_.followTerrain(*map_);
+    if (s_.safe_landing) mission_.setLandingMap(map_);
   }
 
   // The vehicle's estimate (NED about the pad) at t seconds, its 1-sigma position error and battery %.

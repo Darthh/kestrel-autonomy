@@ -28,6 +28,8 @@ class Buildings {
   double roofWithin(const Vec2& p, double radius) const;
   // Distance from p (NED) to the closest wall, roof or underside, 0 inside; `radius` if none is closer.
   double clearance(const Vec3& p, double radius) const;
+  // Distance over the ground from a point to the nearest footprint at any height, 0 inside; `radius` if none is closer.
+  double room(const Vec2& p, double radius) const;
   // Whether a body of this radius at p touches a building.
   bool touches(const Vec3& p, double radius) const { return clearance(p, radius) < radius; }
   // Distance along the unit ray to the first wall or roof, or NaN within max_range.

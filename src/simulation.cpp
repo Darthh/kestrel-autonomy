@@ -235,6 +235,7 @@ struct AgentSim::State {
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings) mission.setMap(terrain_owner);
     if (s.terrain_follow) mission.followTerrain(terrain);
+    if (s.safe_landing) mission.setLandingMap(terrain_owner);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
@@ -1270,6 +1271,18 @@ RunResult AgentSim::result() const {
   if (st_->mission.finished() && result.outcome != "failed" && st_->vehicle.onGround() && result.touchdown.t >= 0.0) {
     result.landing_error = result.ship ? result.touchdown.deck_offset
                                      : std::hypot(result.final_position.x() - st_->s.home[0], result.final_position.y() - st_->s.home[1]);
+  }
+  if (!result.ship) {
+    // What it really came down on. A crash into a building ends the flight at its wall or roof.
+    const Vec2 at = result.final_position.head<2>();
+    const Buildings* buildings = st_->terrain.buildings();
+    const bool hit = buildings != nullptr && buildings->touches(result.final_position, 2.0 * st_->s.rotor_spec.arm);
+    if (hit || (st_->vehicle.onGround() && result.touchdown.t >= 0.0)) {
+      const TerrainPlane ground = st_->terrain.planeAt(at.x(), at.y(), 1.0);
+      result.came_down = CameDown{hit ? "building" : toString(coverAt(st_->s.ground_cover, at, 0.0)), std::nullopt,
+                                  std::atan(std::hypot(ground.dn, ground.de)) * 180.0 / kPi};
+      if (buildings != nullptr) result.came_down->room = hit ? 0.0 : buildings->room(at, 200.0);
+    }
   }
   result.wave_offs = st_->mission.waveOffs();
   result.load = st_->vehicle.slungLoad();

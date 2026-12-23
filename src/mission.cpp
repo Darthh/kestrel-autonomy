@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <stdexcept>
 
+#include "kestrel/landing_spot.hpp"
 #include "kestrel/route3d.hpp"
 
 namespace kestrel {
@@ -16,9 +17,6 @@ constexpr double kMaxAccelH = 4.0;      // m/s^2
 constexpr double kMaxAccelV = 3.0;      // m/s^2
 constexpr double kClimbRate = 3.0;      // m/s
 constexpr double kFollowSlope = 0.6;    // the steepest ground followed, 31 degrees
-constexpr double kLandFast = 1.5;       // m/s descent above kLandFastAbove
-constexpr double kLandSlow = 0.5;       // m/s final descent
-constexpr double kLandFastAbove = 6.0;  // m
 constexpr double kAcceptRadius = 4.0;   // m, waypoint reached
 constexpr double kFenceBuffer = 15.0;   // m, kept clear of the fence on top of 3-sigma and braking
 constexpr double kRouteAccept = 6.0;    // m, detour point passed
@@ -45,6 +43,16 @@ constexpr double kWideTurn = 300.0;
 constexpr double kHoverClimbMax = 500.0;  // m
 constexpr double kWingClimbFrom = 150.0;  // m
 constexpr double kLevelBand = 30.0;       // m from the goal height that counts as level
+// Emergency landing with safe_landing: s that each failure leaves for reaching better ground.
+constexpr double kDivertBattery = 30.0;
+constexpr double kDivertMotor = 20.0;
+constexpr double kDivertImu = 10.0;      // attitude is no longer certain, so only to get off a roof, water or a steep slope
+constexpr double kSpareThrust = 1.3;     // times the weight: with less thrust left, a failed rotor means straight down
+constexpr double kEmptyBattery = 1.0;    // %, not planned with
+constexpr double kDivertFloor = 5.0;     // m above the ground: lower than this it comes straight down
+constexpr double kApproach = 12.0;       // m above the spot, where the final descent starts
+constexpr double kSpotAccept = 2.0;      // m
+constexpr int kSpotTries = 6;            // routes planned before giving up
 // Ship recovery
 constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
 constexpr double kDeckFast = 2.0;       // m/s descent (relative to the deck) above kDeckSlowBelow
@@ -229,7 +237,7 @@ void Mission::buildTree() {
       "Root",
       bt::composite<bt::Sequence>(
           "EmergencyLand", std::move(emergency_required),
-          std::make_unique<Action>("LandInPlace", [this](bool e) { return land(in_.nav.p, e); })),
+          std::make_unique<Action>("LandInPlace", [this](bool e) { return emergencyLand(e); })),
       bt::composite<bt::Sequence>(
           "ReturnToHome", std::make_unique<Condition>("RthRequired", [this] { return rthRequired(); }),
           fly_home(0), land_home()),
@@ -324,7 +332,7 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
   } else if (guidance_.mode == GuidanceMode::Land) {
     v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
-  v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : map_ && guidance_.mode == GuidanceMode::Goto ? kClimbRate : kLandFast);
+  v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : (map_ || divert_ != Divert::No) && guidance_.mode == GuidanceMode::Goto ? kClimbRate : kLandFast);
   Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel;
   // Unload the rotors while settling on the pad so ground effect cannot hold the aircraft just above it.
   if (guidance_.mode == GuidanceMode::Land && !ship_ && still_since_ >= 0.0 && (s_.rotor_model || s_.ground_effect))
@@ -600,13 +608,13 @@ double Mission::mapMargin() const {
   return s_.building_clearance + 3.0 * horizontalSigma(in_.pos_cov) + swing;
 }
 
-void Mission::planRoute(const Vec3& goal, bool transit) {
+bool Mission::planRoute(const Vec3& goal, bool transit) {
   route_.clear();
   route_goal_ = route_end_ = goal;
   circling_since_ = -1.0;
   zones_planned_ = activeZones();
   zones_moved_ = false;
-  if (!s_.path_planning) return;
+  if (!s_.path_planning) return true;
   if (map_) {
     RouteLimits limits;
     limits.margin = route_margin_ = mapMargin();
@@ -619,21 +627,22 @@ void Mission::planRoute(const Vec3& goal, bool transit) {
     route_ = planRoute3d(in_.nav.p, route_end_, *map_, limits, zones_, in_.t, knownJammers(transit), s_.jam_cost);
     if (route_.empty()) {
       log("no_route", "goal unreachable around the buildings and no-fly zones; flying direct under the safety monitor");
-      return;
+      return false;
     }
     route_.pop_back();  // the goal itself
     if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around buildings, no-fly zones and known jammers");
-    return;
+    return true;
   }
-  if (zones_planned_ == 0) return;
+  if (zones_planned_ == 0) return true;
   const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
                                           knownJammers(transit), s_.jam_cost);
   if (path.empty()) {
     log("no_route", "goal unreachable around the no-fly zones; flying direct under the safety monitor");
-    return;
+    return false;
   }
   for (std::size_t i = 0; i + 1 < path.size(); ++i) route_.emplace_back(path[i].x(), path[i].y(), goal.z());
   if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around no-fly zones and known jammers");
+  return true;
 }
 
 void Mission::updateFlightMode() {
@@ -767,6 +776,120 @@ bt::Status Mission::land(const Vec3& target, bool entering, bool precise) {
   flying_ = false;
   log("landed", fmt((in_.nav.p - homeNow()).head<2>().norm()) + " m from home (estimated)");
   return bt::Status::Success;
+}
+
+double Mission::divertTime() const {
+  if (!in_.imu_ok) return kDivertImu;
+  if (in_.motor_ok) return kDivertBattery;
+  // The rotor opposite a dead one idles to balance it, so the thrust of two is gone.
+  return s_.thrust_to_weight * (s_.rotors - 2) / s_.rotors >= kSpareThrust * weight() ? kDivertMotor : 0.0;
+}
+
+double Mission::weight() const { return 1.0 + s_.payload_fraction + (in_.carrying ? s_.slung_mass / s_.rotor_spec.mass : 0.0); }
+
+void Mission::chooseLanding() {
+  const Vec3 here = inNed(in_.nav.p);
+  LandingLimits limits;
+  limits.three_sigma = 3.0 * horizontalSigma(in_.pos_cov);
+  limits.clearance = s_.building_clearance;
+  limits.speed = s_.cruise_speed;
+  limits.wind = in_.nav.wind;
+  limits.approach = std::max(kApproach, mapMargin());
+  limits.time = divertTime();
+  limits.battery = in_.battery - kEmptyBattery;
+  const double load = std::pow(weight(), 1.5);
+  limits.drain_hover = load * s_.battery_drain_hover;
+  limits.drain_cruise = limits.drain_hover + load * s_.battery_drain_speed2 * sq(s_.cruise_speed);
+
+  const auto describe = [](const LandingSpot& s) {
+    return "slope " + fmt(s.slope) + " deg, clear of buildings for " + fmt(s.room) + " m, cover " + toString(s.cover);
+  };
+  LandingSpot below = judgeLanding(*ground_, s_.ground_cover, here.head<2>(), limits);
+  // The pad is where a normal flight lands, whatever stands around it.
+  const auto pad = [&](LandingSpot spot) {
+    spot.good = true;
+    spot.cost = spot.flight.seconds;
+    return spot;
+  };
+  const bool on_pad = (here - home_).head<2>().norm() < kAcceptRadius;
+  if (on_pad) below = pad(below);
+  if (insideAnyZone(here.head<2>(), zones_, 0.0, in_.t)) {
+    below.good = false;
+    below.cost += 1000.0;
+  }
+  const auto stay = [&](const std::string& why) { log("land_in_place", why + "; below: " + describe(below)); };
+  if (on_pad && below.good) return stay("on the pad");
+  if (in_.height_agl < kDivertFloor && below.room > 0.0) return stay("already low");
+  if (limits.time <= 0.0) return stay("too little thrust left to divert");
+  if (!in_.imu_ok && below.good) return stay("no diversion on a failed IMU while the ground below will do");
+
+  std::vector<LandingSpot> spots = landingSpots(*ground_, s_.ground_cover, here, limits, [this](const Vec2& p) { return allows(Vec3(p.x(), p.y(), 0.0)); });
+  LandingSpot home = judgeLanding(*ground_, s_.ground_cover, home_.head<2>(), limits);
+  home.flight = landingFlight(here, home.p, (home.p - here.head<2>()).norm(), *ground_, limits);
+  if (inReach(home.flight, limits) && home.room >= 0.5 * s_.building_clearance + limits.three_sigma && allows(home_)) {
+    home = pad(home);
+    spots.insert(std::find_if(spots.begin(), spots.end(), [&](const LandingSpot& s) { return s.cost >= home.cost; }), home);
+  }
+  const auto map = map_;
+  if (!map_ && !follow_) map_ = ground_;  // route over the hills too
+  std::vector<Vec2> tried;
+  for (const LandingSpot& spot : spots) {
+    if (spot.cost >= below.cost || tried.size() >= static_cast<std::size_t>(kSpotTries)) break;
+    if (std::any_of(tried.begin(), tried.end(), [&](const Vec2& p) { return (p - spot.p).norm() < 20.0; })) continue;
+    tried.push_back(spot.p);
+    spot_ = fromNed(Vec3(spot.p.x(), spot.p.y(), -ground_->height(spot.p.x(), spot.p.y()) - spot.flight.height));
+    const std::size_t logged = events_.size();
+    const bool way = planRoute(spot_, false);
+    double length = 0.0;
+    Vec2 at = in_.nav.p.head<2>();
+    for (const Vec3& p : route_) {
+      length += (p.head<2>() - at).norm();
+      at = p.head<2>();
+    }
+    length += (spot.p - at).norm();
+    const LandingFlight flight = landingFlight(here, spot.p, length, *ground_, limits);
+    if (!way || !inReach(flight, limits)) {
+      events_.resize(logged);  // a route that is not flown is no event
+      continue;
+    }
+    divert_ = Divert::Across;
+    divert_from_ = in_.t;
+    approach_ = limits.approach;
+    log("divert", fmt(length) + " m to " + fmt(spot.p.x()) + " m north " + fmt(spot.p.y()) + " m east in about " + fmt(flight.seconds) + " of " +
+                      fmt(limits.time) + " s: " + describe(spot) + "; below: " + describe(below));
+    return;
+  }
+  map_ = map;
+  route_.clear();
+  stay("nothing better within " + fmt(limits.time) + " s and " + fmt(std::max(0.0, limits.battery)) + "% of battery");
+}
+
+bt::Status Mission::emergencyLand(bool entering) {
+  if (entering) {
+    divert_ = Divert::No;
+    if (ground_ && emergency_) chooseLanding();
+  }
+  if (divert_ == Divert::No) return land(in_.nav.p, entering);
+  // A second failure on the way leaves less time than the first. Going down may take no longer than landing would.
+  const Vec3 above = fromNed(Vec3(spot_.x(), spot_.y(), -ground_->height(spot_.x(), spot_.y()) - approach_));
+  const double limit = divert_ == Divert::Across ? divertTime() : (above.z() - descend_from_) / kLandFast;
+  if (in_.t - divert_from_ <= limit && in_.height_agl > kDivertFloor && flyTo(spot_, kSpotAccept, false, false) != bt::Status::Success)
+    return bt::Status::Running;
+  const double off = (spot_ - in_.nav.p).head<2>().norm();
+  const bool there = off < kAcceptRadius;
+  if (divert_ == Divert::Across) {
+    log(there ? "divert_arrived" : "divert_stopped", "after " + fmt(in_.t - divert_from_) + " s, " + fmt(off) + " m from the spot");
+    if (there && in_.height_agl > kDivertFloor && above.z() > in_.nav.p.z()) {
+      divert_ = Divert::Down;
+      divert_from_ = in_.t;
+      descend_from_ = in_.nav.p.z();
+      spot_ = above;
+      return bt::Status::Running;
+    }
+  }
+  divert_ = Divert::No;
+  route_.clear();
+  return land(there ? spot_ : in_.nav.p, true);
 }
 
 void Mission::steer(const Steer& s) {

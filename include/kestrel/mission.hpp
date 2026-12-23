@@ -63,6 +63,7 @@ struct MissionInputs {
 //
 //   Root (reactive fallback)
 //   |- EmergencyLand: EmergencyRequired (critical battery, IMU fault or motor failure) -> LandInPlace
+//   |                 (with safe_landing, on the best ground the failure leaves time to reach)
 //   |- ReturnToHome:  RthRequired -> FlyHome -> Land
 //   `- Mission:       Takeoff -> Survey -> FlyHome -> Land
 //
@@ -92,6 +93,8 @@ class Mission {
   void tick(const MissionInputs& in);  // 10 Hz
   // The surveyed ground and buildings, for routes in 3-D.
   void setMap(std::shared_ptr<const Terrain> map) { map_ = std::move(map); }
+  // safe_landing: the surveyed ground and buildings to choose an emergency landing spot on.
+  void setLandingMap(std::shared_ptr<const Terrain> ground) { ground_ = std::move(ground); }
   // Terrain following. From here on every height the mission flies, plans and compares is above
   // FollowSurface instead of the launch datum: inside, that surface is the ground, and flat. Heights
   // that go in and out (estimate, steering, route) are converted at the edge. Call after setMap.
@@ -165,7 +168,7 @@ class Mission {
   bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
   double wingAccept() const;  // m: waypoint reached, hovering or on the wing
-  void planRoute(const Vec3& goal, bool transit);
+  bool planRoute(const Vec3& goal, bool transit);  // false: no way there
   std::vector<Zone> knownJammers(bool transit) const;
   int activeZones() const;
   double zoneMargin() const;
@@ -177,6 +180,10 @@ class Mission {
                    const Vec3& velocity = Vec3::Zero(), bool moving_home = false);
   bt::Status land(const Vec3& target, bool entering, bool precise = false);
   bt::Status recover(bool entering);  // land on the ship's deck
+  bt::Status emergencyLand(bool entering);
+  void chooseLanding();       // sets divert_ and spot_, or neither
+  double divertTime() const;  // s of flight the failure leaves, 0: come straight down
+  double weight() const;      // with its payload, as a multiple of the empty weight
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
   bt::Status flySteered();
   // trajectory = minsnap: one minimum-snap trajectory through the rest of the survey,
@@ -256,6 +263,12 @@ class Mission {
   std::shared_ptr<const FollowSurface> follow_;  // or none: heights are above the launch datum
   std::shared_ptr<const Terrain> map_;
   std::string skill_status_;
+  std::shared_ptr<const Terrain> ground_;  // to choose a landing spot on, or none
+  enum class Divert { No, Across, Down } divert_ = Divert::No;  // to above the chosen spot, then down to the approach height
+  Vec3 spot_ = Vec3::Zero();               // where that takes it
+  double divert_from_ = 0.0;               // since when
+  double approach_ = 0.0;                  // m above the spot, where the final descent starts
+  double descend_from_ = 0.0;              // the height (down) that going down to it began at
   bool ship_ = false;
   DeckPredictor predictor_;
   DeckState deck_;

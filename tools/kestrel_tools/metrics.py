@@ -161,6 +161,16 @@ def payload_metrics(run: Run) -> dict:
     }
 
 
+def touchdown_metrics(summary: dict) -> dict:
+    """What the drone really came down on: open ground, a road, water, a building ... None while it never came down."""
+    down = summary.get("came_down") or {}
+    return {
+        "touchdown_on": down.get("on"),
+        "touchdown_room": down.get("room"),
+        "touchdown_slope_deg": down.get("slope_deg"),
+    }
+
+
 def first_event(run: Run, kind: str) -> dict | None:
     return next((e for e in run.events if e["kind"] == kind), None)
 
@@ -226,6 +236,7 @@ def compute(run: Run) -> dict:
     return {
         **ship_metrics(ship),
         **payload_metrics(run),
+        **touchdown_metrics(run.summary),
         "outcome": run.summary["outcome"],
         "end_time": float(run.summary["end_time"]),
         "rmse_h": _rms(err),

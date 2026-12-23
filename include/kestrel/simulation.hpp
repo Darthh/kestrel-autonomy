@@ -19,6 +19,13 @@
 
 namespace kestrel {
 
+// What a drone came down on, from the truth.
+struct CameDown {
+  std::string on;              // open | road | people | water (from ground_cover) | building
+  std::optional<double> room;  // m to the nearest building, at most 200; none in a scenario without buildings
+  double slope_deg = 0.0;
+};
+
 struct RunResult {
   std::string outcome;  // completed | rth:<reason> | emergency_land | timeout | diverged
   std::string filter;
@@ -27,6 +34,7 @@ struct RunResult {
   std::vector<Vec3> waypoints;
   Vec3 final_position = Vec3::Zero();  // truth, where the run ended
   std::optional<double> landing_error;  // horizontal distance to home after a confirmed landing
+  std::optional<CameDown> came_down;    // none while it is still in the air, or from a ship
   int safety_overrides = 0;
   std::vector<Vec2> sar_targets;  // truth
   std::vector<Track> sar_tracks;  // confirmed optical tracks
