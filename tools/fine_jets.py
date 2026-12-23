@@ -12,7 +12,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import fine_kit as k
-from fine_kit import Hull, Pile, blade, blotch, bore, door, drawn, fasteners, hatch, insignia, joints, leg, on_wing, outward, panelled, plate, seams, stencil, tip_light, turned, turret, wicks, wing_text
+from fine_kit import DOWN, Hull, Pile, blade, blotch, bore, both_sides, door, drawn, fasteners, hatch, insignia, joints, k_ease, leg, on_wing, outward, panelled, plate, ring_of, round_seams, seams, stencil, tip_light, turned, turret, w_below, wicks, wing_text
 from fleet_geometry import lerp, sample, smooth_rows
 
 PALETTE = {
@@ -20,26 +20,6 @@ PALETTE = {
     "AvGrey": "a4abaf", "AvPatch": "8a9398", "AvBlend": "979fa4", "AvBelly": "667077", "AvSeam": "6b757b", "AvDark": "3b444a",
     "UcasGrey": "8b9499", "UcasEdge": "747d83", "UcasBelly": "99a1a5", "UcasSeam": "596268", "UcasDark": "363d42", "UcasText": "444c52", "UcasDeck": "1f2224", "DoorEdge": "b3322c",
 }
-DOWN = 1.5 * pi
-
-
-def ring_of(x, w, h, z, n=48, e=1.0, rake=0.0, y=0):
-    """An oval ring across the airframe; `rake` leans its top forward."""
-    shape = lambda v: math.copysign(abs(v) ** e, v)
-    return [(x + rake * h * shape(sin(i * tau / n)), y + w * shape(cos(i * tau / n)), z + h * shape(sin(i * tau / n))) for i in range(n)]
-
-
-def round_seams(g, hull, xs, seam, a0=0.0, a1=tau, bolts=36, width=0.0024):
-    """Joints right round a hull, with a row of fasteners behind each."""
-    body = hull.point
-    seams(g, body, [[(x, lerp(a0, a1, i / 48)) for i in range(49)] for x in xs], width, seam)
-    if bolts:
-        fasteners(g, body, [(x - 0.007, lerp(a0, a1, (i + 0.5) / bolts)) for x in xs for i in range(bolts)], 0.0015)
-
-
-def both_sides(a0, a1):
-    """An angle range on the port side and its mirror on the starboard side."""
-    return ((1, a0, a1), (-1, pi - a1, pi - a0))
 
 
 def global_hawk(g):
@@ -709,16 +689,6 @@ def sample_y(wing, up):
     y0, y1 = wing.rows[0][0], wing.rows[-1][0]
     z0 = wing.rows[0][3]
     return y0 + max(0.0, min(1.0, up / (wing.rows[-1][3] - z0))) * (y1 - y0)
-
-
-def w_below(wing, c):
-    """Whether a face's centre lies on the lower side of a wing."""
-    return c.z < sample(wing.rows, max(wing.rows[0][0], min(wing.rows[-1][0], abs(c.y))))[2]
-
-
-def k_ease(t):
-    t = max(0.0, min(1.0, t))
-    return t * t * (3 - 2 * t)
 
 
 EXHIBITS = {
