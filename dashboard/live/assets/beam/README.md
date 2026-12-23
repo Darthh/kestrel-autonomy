@@ -1,12 +1,14 @@
 # KestrelBeam city data
 
-KestrelBeam shows five squares of 8,000 × 8,000 m. The flight simulator and the station's 3D map use the same files.
+The flight simulator and the station's 3D map use the five squares of 8 × 8 km. KestrelBeam shows the same ones, but opens the two wide squares for San Diego and La Jolla.
 
 | Folder | Centre | Holds |
 | --- | --- | --- |
 | `san-diego` | 32.7089° N, 117.1620° W | Downtown, the bay and the whole Coronado Bridge, from the airport and Balboa Park in the north to Hotel del Coronado in the south |
 | `mission-bay` | 32.7760° N, 117.2182° W | The bay and Fiesta Island, SeaWorld, Mission Beach, Pacific Beach, Ocean Beach Pier and Old Town |
 | `la-jolla` | 32.8610° N, 117.2470° W | La Jolla, Mount Soledad, La Jolla Shores, UC San Diego, the Salk Institute and University City |
+| `san-diego-wide` | 32.7089° N, 117.1620° W | 20 × 20 km: also Mission Bay, Mission Valley, Point Loma, North Park, Encanto, National City, Naval Base San Diego and the Chula Vista bayfront |
+| `la-jolla-wide` | 32.8610° N, 117.2470° W | 16 × 16 km: also UTC, Sorrento Valley, Sorrento Mesa, Torrey Pines State Reserve, Clairemont and Pacific Beach |
 | `miramar` | 32.8800° N, 117.1430° W | The air station, Miramar Road and the south of Mira Mesa |
 | `oceanside` | 33.2050° N, 117.3600° W | The pier, the harbor and downtown, inland to the airport and Mission San Luis Rey |
 
@@ -14,12 +16,13 @@ Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 8
 
 | File | Holds | Source |
 | --- | --- | --- |
-| `photo-RC.webp` | 49 aerial photos, row R and column C from the north-west, 0.56 m per pixel. The page fetches the few around the view | [USGS NAIP Plus](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer) for San Diego and Mission Bay, and the 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) for the others |
-| `far-RC.webp` | The same photos at half size, for the whole square | |
-| `height.i16` | 801 × 801 ground heights in decimetres, 10 m apart | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
+| `photo-RC.webp` | 49 aerial photos, row R and column C from the north-west, 0.56 m per pixel. A wide square has 16 × 16 or 13 × 13 of them, numbered 0 to f. The page fetches the few around the view | [USGS NAIP Plus](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer) for `san-diego` and `mission-bay`, and the 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) for the others |
+| `far-RC.webp` | The same photos at half size. An 8 km square loads them all, a wide one those in sight | |
+| `whole.webp` | The whole of a wide square in one small photo | |
+| `height.i16` | Ground heights in decimetres, 10 m apart: 801 × 801 in an 8 km square | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
 | `city.bin` | Buildings, boats, bridge decks, trees, street lights and parked cars, packed in 16-bit words | Lidar, photos, Overture Maps and OpenStreetMap |
 | `landmarks.bin` | Detailed models of the landmarks, compressed | [Modelled by hand](../../../../tools/beam_landmarks/) on the lidar, the photos and the mapped outlines |
-| `streets.bin` | 600 closed loops along real streets and footpaths, with the speed at every point, for the cars and people that move | Overture Maps and OpenStreetMap |
+| `streets.bin` | 600 closed loops along real streets and footpaths, more in a wide square, with the speed at every point, for the cars and people that move | Overture Maps and OpenStreetMap |
 | `water.png` | The bay, the ocean and ponds | Overture Maps and OpenStreetMap |
 | `site.json` | Bounds in EPSG:3857 and the number of records in `city.bin` | |
 
@@ -27,7 +30,8 @@ Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 8
 
 - **Buildings.** Footprints come from [Overture Maps](https://docs.overturemaps.org/guides/buildings/), release 2026-12-16. Heights come from the 2014 USGS lidar survey `CA_SanDiegoQL2_2014`, read from the [public point cloud](https://registry.opendata.aws/usgs-lidar/). Where the lidar shows a tower on a podium or plant rooms on a roof, the footprint is split into both.
 - **Pitched roofs.** Where the lidar returns over a small house rise to a ridge, it gets a hipped roof of that height over its bounding rectangle.
-- **Landmarks.** About 140 buildings, bridges, piers and ships have models of their own, among them USS Midway and its aircraft, the Coronado Bridge, downtown's towers, Balboa Park, the Giant Dipper, Geisel Library and Mission San Luis Rey. Each takes the place of what the survey made of it, and of the ship or bridge that the photo shows on the water. Positions, outlines and heights are measured where there is lidar. Where there is none, as at Hotel del Coronado, heights come from published figures or are estimates. Windows, ornament and colors are drawn from what the buildings look like and are not surveyed. The two coasters' tracks are OpenStreetMap's, at the heights the lidar measured.
+- **Landmarks.** Buildings, bridges, piers and ships have models of their own, among them USS Midway and its aircraft, the Coronado Bridge, downtown's towers, Balboa Park, the Giant Dipper, Geisel Library, Snapdragon Stadium, the towers of UTC and Mission San Luis Rey. The Navy's ships lie where the 2024 photo shows them, as types and not as named ships: their hull numbers are examples. Each takes the place of what the survey made of it, and of the ship or bridge that the photo shows on the water. Positions, outlines and heights are measured where there is lidar. Where there is none, as at Hotel del Coronado, heights come from published figures or are estimates. Windows, ornament and colors are drawn from what the buildings look like and are not surveyed. The two coasters' tracks are OpenStreetMap's, at the heights the lidar measured.
+- **Towers without a name.** In the wide squares, every tower over 34 m (28 m in La Jolla) gets facades, balconies and a roof in the style of its height and shape. Its outline and height are surveyed, the rest is made up.
 - **Boats and docks.** Pale, compact shapes that the photo shows on the bay are raised out of the water. Boats packed side by side stay flat.
 - **Bridges.** Road and rail lines marked as bridges take their deck height from the lidar. Their asphalt, lane markings and piers are drawn and are not surveyed.
 - **Trees.** Each tree is a peak in the lidar canopy that is still green in the near-infrared photo. Where there is no lidar, trees are placed on rough green spots in the photo and their heights are guesses.

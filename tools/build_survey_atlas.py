@@ -28,6 +28,9 @@ TILES = 4        # fetched as TILES x TILES exports
 SAMPLES = 1025   # elevation samples per side (about 31 m apart)
 SITES = {
     "mission-bay": ((32.7760, -117.2182), (32.7733, -117.2177), ("06073",)),
+    # The land round KestrelBeam's two wide squares.
+    "san-diego-wide": ((32.7089, -117.1620), (32.7126, -117.1745), ("06073",), 2024),
+    "la-jolla-wide": ((32.8610, -117.2470), (32.8579, -117.2575), ("06073",), 2024),
     "torrey-pines": ((32.9194, -117.2530), (32.9168, -117.2572), ("06073",)),
     "san-elijo": ((33.0115, -117.2744), (33.0084, -117.2741), ("06073",)),
     "hodges": ((33.0711, -117.0864), (33.05935, -117.0910), ("06073",)),
@@ -64,61 +67,71 @@ def cached(path, url, params=None):
     return path
 
 
-def naip(cache, name, bounds, size, year):
-    """One year's NAIP photo of a square in EPSG:3857: red, green, blue and near infrared, (4, size, size). Unlike the
-    image service it is always the same photo, and much faster."""
-    import rasterio
-    from rasterio.transform import from_bounds
-    from rasterio.warp import Resampling, reproject, transform_bounds
-
-    saved = cache / f"{name}-naip-{year}-{size}.npy"
-    if saved.exists():
-        return np.load(saved)
+def naip_files(bounds, year):
+    """The addresses of one year's NAIP photos over a square in EPSG:3857, each with its own west, south, east and north."""
     box = [math.degrees(v) for x, y in (bounds[:2], bounds[2:]) for v in (x / R, math.atan(math.sinh(y / R)))]
     query = {"collections": ["naip"], "bbox": box, "limit": 250, "datetime": f"{year}-01-01/{year}-12-31"}
     found = requests.post(NAIP_FILES + "stac/v1/search", json=query, timeout=60)
     token = requests.get(NAIP_FILES + "sas/v1/token/naip", timeout=60)
     found.raise_for_status()
     token.raise_for_status()
-    token, place = token.json()["token"], from_bounds(*bounds, size, size)
-    metres = (bounds[2] - bounds[0]) / size * math.cos(math.radians(box[1]))
+    token = token.json()["token"]
+    return [(f"{item['assets']['image']['href']}?{token}", mercator(*item["bbox"][:2]) + mercator(*item["bbox"][2:]))
+            for item in sorted(found.json()["features"], key=lambda item: item["id"])]
 
-    def read(item):
-        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="2"), \
-                rasterio.open(f"{item['assets']['image']['href']}?{token}") as src:
-            west, south, east, north = transform_bounds("EPSG:3857", src.crs, *bounds)
-            west, south = max(west, src.bounds.left), max(south, src.bounds.bottom)
-            east, north = min(east, src.bounds.right), min(north, src.bounds.top)
-            if east - west < 1 or north - south < 1:
-                return None
-            window = src.window(west, south, east, north).round_offsets().round_lengths()
-            shrink = max(1, math.floor(metres / src.res[0]))
-            data = src.read(window=window, out_shape=(4, math.ceil(window.height / shrink), math.ceil(window.width / shrink)),
-                            resampling=Resampling.average)
-            here = src.window_transform(window) * rasterio.Affine.scale(window.width / data.shape[2], window.height / data.shape[1])
-            part = np.zeros((4, size, size), np.uint8)
-            reproject(data, part, src_transform=here, src_crs=src.crs, dst_transform=place, dst_crs="EPSG:3857",
-                      resampling=Resampling.cubic)
-            return part
 
+def naip_part(address, bounds, size):
+    """What one NAIP file shows of a square in EPSG:3857, (4, size, size), zero beyond it; or None."""
+    import rasterio
+    from rasterio.transform import from_bounds
+    from rasterio.warp import Resampling, reproject, transform_bounds
+
+    metres = (bounds[2] - bounds[0]) / size / math.cosh(bounds[1] / R)
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="2"), \
+            rasterio.open(address) as src:
+        west, south, east, north = transform_bounds("EPSG:3857", src.crs, *bounds)
+        west, south = max(west, src.bounds.left), max(south, src.bounds.bottom)
+        east, north = min(east, src.bounds.right), min(north, src.bounds.top)
+        if east - west < 1 or north - south < 1:
+            return None
+        window = src.window(west, south, east, north).round_offsets().round_lengths()
+        shrink = max(1, math.floor(metres / src.res[0]))
+        data = src.read(window=window, out_shape=(4, math.ceil(window.height / shrink), math.ceil(window.width / shrink)),
+                        resampling=Resampling.average)
+        here = src.window_transform(window) * rasterio.Affine.scale(window.width / data.shape[2], window.height / data.shape[1])
+        part = np.zeros((4, size, size), np.uint8)
+        reproject(data, part, src_transform=here, src_crs=src.crs, dst_transform=from_bounds(*bounds, size, size),
+                  dst_crs="EPSG:3857", resampling=Resampling.cubic)
+        return part
+
+
+# The files use the whole range of brightness. The image service's photos, which the other maps have, stop short of white.
+SOFTER = np.rint(8 + 0.78 * np.arange(256)).astype(np.uint8)
+
+
+def naip(cache, name, bounds, size, year):
+    """One year's NAIP photo of a square in EPSG:3857: red, green, blue and near infrared, (4, size, size). Unlike the
+    image service it is always the same photo, and much faster."""
+    saved = cache / f"{name}-naip-{year}-{size}.npy"
+    if saved.exists():
+        return np.load(saved)
     whole = np.zeros((4, size, size), np.uint8)
-    items = sorted(found.json()["features"], key=lambda item: item["id"])
+    files = [address for address, _ in naip_files(bounds, year)]
     with ThreadPoolExecutor(4) as pool:
-        for start in range(0, len(items), 4):  # a few at a time: each is as big as the whole
-            for part in pool.map(read, items[start:start + 4]):
+        for start in range(0, len(files), 4):  # a few at a time: each is as big as the whole
+            for part in pool.map(lambda address: naip_part(address, bounds, size), files[start:start + 4]):
                 if part is not None:
                     new = ~whole[:3].any(axis=0) & part[:3].any(axis=0)
                     whole[:, new] = part[:, new]
     # The photos stop some way out to sea. Beyond, the water keeps the color it has at their edge.
     empty = ~whole[:3].any(axis=0)
-    if empty.mean() > 0.3:
+    if empty.mean() > 0.35:
         raise ValueError(f"the {year} photos cover only {1 - empty.mean():.0%} of {name}")
     if empty.any():
         rim = np.zeros_like(empty)
         rim[:, 60:] |= empty[:, :-60]  # 60 px landward of the edge, on this west coast
         whole[:, empty] = np.median(whole[:, rim & ~empty], axis=1).astype(np.uint8)[:, None]
-    # The files use the whole range of brightness. The image service's photos, which the other maps have, stop short of white.
-    whole = np.rint(8 + 0.78 * np.arange(256)).astype(np.uint8)[whole]
+    whole = SOFTER[whole]
     np.save(saved, whole)
     return whole
 

@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { models, specs } from "../../dashboard/live/airframes.ts";
+import { COMPANIES, project } from "../../dashboard/live/beam-companies.ts";
+import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
+import type { Input, World } from "../../dashboard/live/beam-flight.ts";
+import { cross, dot } from "../../dashboard/live/beam-model.ts";
+
+const still: Input = { forward: 0, right: 0, turn: 0, lift: 0 };
+/** Flat ground at 10 m with one tower, 40 m square and 100 m tall, 300 m north of the middle. */
+const world: World = {
+  half: 4000,
+  ground: () => 10,
+  parts: (x, y) => (Math.abs(x) < 20 && Math.abs(y - 300) < 20 ? [[8, 110]] : []),
+};
+const fly = (flight: Flight, input: Partial<Input>, seconds: number) => {
+  for (let t = 0; t < seconds * 120; t++) flight.step({ ...still, ...input }, 1 / 120);
+  return flight;
+};
+
+test("every aircraft in the hangar flies, keeps to its top speed and stays inside the city", () => {
+  for (const id of Object.keys(models)) {
+    const flight = new Flight(id, world, [500, 500], 1);
+    const top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
+    assert.ok(flight.size > 0.2 && flight.size < 45 && flight.top === top && flight.slow < top, id);
+    fly(flight, { forward: 1 }, 25);
+    assert.ok(!flight.crashed && Math.abs(flight.speed - top) < top * 0.03, `${id} flies at ${flight.speed} m/s, not ${top}`);
+    let furthest = 0;
+    for (let k = 0; k < 90; k++) {
+      fly(flight, { forward: 1 }, 1);
+      furthest = Math.max(furthest, Math.abs(flight.p[0]), Math.abs(flight.p[1]));
+    }
+    assert.ok(!flight.crashed && furthest < world.half + 400, `${id} went ${furthest} m out`);
+  }
+});
+
+test("sticks turn and climb the way they point", () => {
+  for (const id of ["mavic3", "tb2"]) {
+    const flight = new Flight(id, world, [0, -1000], 0);
+    fly(flight, { turn: 1 }, 1);
+    assert.ok(flight.yaw > 0.1, "right is clockwise");
+    const before = flight.p[2];
+    fly(flight, { lift: 1 }, 2);
+    assert.ok(flight.p[2] > before + 5);
+    fly(flight, { lift: 1 }, 600);
+    assert.ok(flight.p[2] <= 3000);
+  }
+  const drone = fly(new Flight("mavic3", world, [0, -1000], 0), { right: 1 }, 2);
+  assert.ok(drone.p[0] > 5 && Math.abs(drone.p[1] + 1000) < 0.1 && drone.roll > 0);
+});
+
+test("towers stop an aircraft, and a slow drone can land and take off again", () => {
+  const clear = new Flight("tb2", world, [0, 0], 0);
+  assert.ok(clear.p[2] > 110, "a wing starts above what stands ahead");
+  clear.p[2] = 60;
+  assert.ok(fly(clear, {}, 15).crashed && Math.abs(clear.p[1] - 280) < 5);
+  const place = [...clear.p];
+  assert.deepEqual(fly(clear, { forward: 1 }, 2).p, place);
+
+  const drone = new Flight("mavic3", world, [0, 300], 0);
+  fly(drone, { lift: -0.4 }, 30);
+  assert.ok(drone.landed && !drone.crashed && Math.abs(drone.p[2] - 110) < 0.5, "it lands on the roof");
+  fly(drone, { lift: 1 }, 2);
+  assert.ok(!drone.landed && drone.p[2] > 115);
+  // A drone below a roof's edge meets the wall and not the roof.
+  const low = new Flight("mavic3", world, [0, 200], 0);
+  low.p[2] = 50;
+  fly(low, { forward: 1 }, 10);
+  assert.ok(low.crashed && low.p[1] < 281);
+});
+
+test("both cameras look at what they should, level or banked", () => {
+  const flight = fly(new Flight("tb2", world, [0, -1500], 0.7), { right: 1 }, 1);
+  const chase = new Chase(flight);
+  for (const first of [true, false]) {
+    chase.first = first;
+    const { eye, forward, right, up, lens } = chase.shot(flight, 16 / 9, 1 / 60);
+    for (const [a, b, want] of [[forward, forward, 1], [right, right, 1], [up, up, 1], [forward, right, 0], [forward, up, 0], [right, up, 0]] as const) assert.ok(Math.abs(dot(a, b) - want) < 1e-9);
+    cross(right, forward).forEach((v, i) => assert.ok(Math.abs(v - up[i]) < 1e-9, "the picture is not mirrored"));
+    if (first) assert.ok(right[2] < -0.3, "the right wing is down");
+    else {
+      const { u, v, z } = project({ eye, forward, right, up, lens }, flight.p);
+      assert.ok(z > flight.size && Math.abs(u - 0.5) < 0.2 && Math.abs(v - 0.5) < 0.2);
+    }
+  }
+});
+
+test("every company has a logo and a building in one of the two wide areas", () => {
+  assert.ok(COMPANIES.length >= 4 && new Set(COMPANIES.map((c) => c.name)).size === COMPANIES.length);
+  for (const { name, logo, at } of COMPANIES) {
+    assert.ok(existsSync(new URL(`../../dashboard/live/assets/companies/${logo}.png`, import.meta.url)), name);
+    const inside = [[32.7089, -117.162, 10000], [32.861, -117.247, 8000]].some(([lat, lon, half]) => Math.abs(at[0] - lat) * 110900 < half && Math.abs(at[1] - lon) * 93600 < half);
+    assert.ok(inside, name);
+  }
+});

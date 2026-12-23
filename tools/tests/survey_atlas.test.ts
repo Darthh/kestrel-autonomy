@@ -34,7 +34,8 @@ for (const { name } of sites) {
     const site = new FieldSite("", meta, heights);
     assert.ok(Number.isFinite(site.baseHeight));
     const edge = Math.min(15600, site.gridReach - 400);
-    const plan = template("sandbox", { sandbox: { text: "" } }, null, name);
+    // The land round KestrelBeam's wide squares is scenery, and no mission starts there.
+    const plan = template("sandbox", { sandbox: { text: "" } }, null, name.endsWith("-wide") ? "mission-bay" : name);
     plan.area = [100, -200, edge, 200];
     plan.grid = true;
     assert.equal(validate(plan, null, site), plan);

@@ -34,7 +34,7 @@ MATERIALS = {
     "pradowall": (226, 210, 178, WINDOWS, 6.0, 5.6, 0.32, 0.5), "delwall": (240, 238, 232, WINDOWS, 3.4, 3.4, 0.42, 0.6), "shoreswall": (206, 200, 190, WINDOWS, 3.6, 2.95, 0.72, 0.76),
     "pink": (226, 160, 146, PAINT), "pinkwall": (226, 160, 146, WINDOWS, 3.4, 3.3, 0.36, 0.5), "templewall": (244, 244, 240, WINDOWS, 3.0, 9.0, 0.22, 0.72), "cottage": (150, 186, 200, WINDOWS, 2.6, 3.4, 0.36, 0.5),
     "rose": (184, 150, 138, PAINT), "sandpale": (214, 200, 180, PAINT), "terracotta": (190, 122, 92, PAINT), "greenlamp": (70, 255, 130, LAMP), "soffit": (255, 246, 226, LAMP),
-    "louvre": (136, 138, 140, WINDOWS, 40.0, 0.5, 0.99, 0.5), "podium": (188, 180, 168, WINDOWS, 4.4, 4.6, 0.7, 0.62),
+    "louvre": (156, 158, 158, PLANKS, 0.5), "podium": (188, 180, 168, WINDOWS, 4.4, 4.6, 0.7, 0.62),
     "resident": (214, 210, 202, WINDOWS, 3.3, 3.05, 0.7, 0.68), "resident2": (190, 190, 188, WINDOWS, 2.9, 3.0, 0.74, 0.7), "tanresident": (206, 188, 162, WINDOWS, 3.4, 2.95, 0.6, 0.6),
     "granderose": (212, 190, 174, WINDOWS, 3.2, 3.1, 0.66, 0.66), "hotelwhite": (222, 220, 214, WINDOWS, 3.6, 3.1, 0.62, 0.58), "greytower": (172, 172, 170, WINDOWS, 2.4, 4.0, 0.66, 0.56),
     "stonetower": (196, 184, 164, WINDOWS, 2.6, 3.9, 0.5, 0.64), "oldstone": (208, 196, 172, WINDOWS, 3.2, 4.2, 0.5, 0.56), "oldcream": (224, 208, 178, WINDOWS, 3.1, 3.4, 0.4, 0.54),
@@ -295,6 +295,20 @@ class Model(Shape):
     def solid(self, ring, z0, z1):
         ring = np.column_stack([ccw(ring), np.zeros(len(ring))]) @ self.turn.T + self.shift
         self.solids.append((ccw(ring[:, :2]), z0 + self.shift[2], z1 + self.shift[2]))
+
+    def middle(self):
+        """Its middle on the ground, (east, north)."""
+        points = np.concatenate([r[4].reshape(-1, 3)[:, :2] for r in self.runs] or [np.array([p[1:3] for p in self.placed])])
+        return (points.min(0) + points.max(0)) / 2
+
+    def moved(self, east, north):
+        """The whole model, finished, somewhere else."""
+        by = np.array([east, north, 0.0])
+        self.runs = [(material, level, foot, smooth, quads + by, along) for material, level, foot, smooth, quads, along in self.runs]
+        self.placed = [(name, x + east, y + north, z, turn, scale) for name, x, y, z, turn, scale in self.placed]
+        self.solids = [(ring + by[:2], z0, z1) for ring, z0, z1 in self.solids]
+        self.clear, self.wash = ([ring[:, :2] + by[:2] for ring in rings] for rings in (self.clear, self.wash))
+        return self
 
     def part(self, name, build):
         """Something that comes many times: built once, by build(shape), round its own origin."""

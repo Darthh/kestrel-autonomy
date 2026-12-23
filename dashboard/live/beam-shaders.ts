@@ -1,23 +1,26 @@
 // Lighting, sky and haze are shared by every KestrelBeam pass, like the Drone Simulator's shaders.
-export const common = `#version 300 es
+/** For a square of `size` metres whose photo comes in `tiles` x `tiles` pieces. */
+export const common = (size: number, tiles: number) => `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 precision highp sampler2DArray;
 precision highp sampler2DShadow;
+precision highp isampler2D;
 uniform vec3 eye, sun;
 uniform mat3 axes;
 uniform vec4 lens;
-uniform mat4 sunView, sunClose; // the whole city, and a sharper square around the view
+uniform mat4 sunView, sunClose; // the whole city or a wide part of it, and a sharper square around the view
 uniform int casting;            // 0 on screen, or which of those shadow maps is being drawn
 uniform vec4 mesh;       // wireframe strength, its centre and its radius
 uniform vec4 around;     // where the square lies in the wider map: u, v and the size of a metre
-uniform ivec2 slots[49];  // per photo tile: has it arrived, and its layer in the sharp set or -1
+uniform isampler2D slots; // per photo tile: its layer in the half-size set and in the sharp set, or -1
 uniform sampler2DArray photo, sharp;
-uniform sampler2D wide, wideWater, water, glow, heights;
+uniform sampler2D wide, wideWater, water, glow, heights, whole;
 uniform sampler2DShadow shadow, shadowClose;
-const float HALF = 4000.;
-const int TILES = 7;
+const float HALF = ${(size / 2).toFixed(1)};
+const int TILES = ${tiles};
+const bool WHOLE = ${tiles > 7};       // a small photo of the whole square shows where no tile has arrived
 
 vec4 project(vec3 p) {
   if (casting==1) return sunView*vec4(p,1.);
@@ -55,7 +58,7 @@ vec3 air(vec3 rgb,vec3 p) {
   float d = length(ray);
   // Marine haze thins with height, and hides the far edge of the wider map.
   float f = 1.-exp(-d*.00006*exp(-max(0.,.5*(eye.z+p.z)-100.)/1500.));
-  f = max(f,smoothstep(9000.,15500.,length(p.xy)));
+  f = max(f,smoothstep(${size > 8000 ? "12500.,15800." : "9000.,15500."},length(p.xy)));
   return mix(rgb,haze(ray/d),f);
 }
 `;
@@ -70,15 +73,14 @@ vec3 neutral(vec3 rgb) {
 vec3 photoAt(vec2 p) {
   vec2 q = clamp(.5+p*vec2(1.,-1.)/(2.*HALF),.00001,.99999)*float(TILES);
   ivec2 t = ivec2(q);
-  int tile = t.y*TILES+t.x;
-  ivec2 slot = slots[tile];
+  ivec2 slot = texelFetch(slots,t,0).rg;
   vec2 far = around.xy+p*around.zw;
   vec2 dx = dFdx(q), dy = dFdy(q);
   vec3 rough = texture(wide,far).rgb;
   if (max(abs(p.x),abs(p.y))>HALF) return neutral(rough);
   if (slot.y>=0) return neutral(textureGrad(sharp,vec3(fract(q),slot.y),dx,dy).rgb);
-  if (slot.x==0) return neutral(rough);
-  return neutral(textureGrad(photo,vec3(fract(q),tile),dx,dy).rgb);
+  if (slot.x>=0) return neutral(textureGrad(photo,vec3(fract(q),slot.x),dx,dy).rgb);
+  return neutral(WHOLE ? textureGrad(whole,q/float(TILES),dx/float(TILES),dy/float(TILES)).rgb : rough);
 }
 float lit(vec3 p,vec3 n) {
   vec3 c = (sunClose*vec4(p+n*.35,1.)).xyz*.5+.5;
@@ -89,11 +91,12 @@ float lit(vec3 p,vec3 n) {
     sum /= 9.;
     if (edge<.44) return sum;
   }
-  if (max(abs(p.x),abs(p.y))>HALF) return 1.;
   c = (sunView*vec4(p+n*2.4,1.)).xyz*.5+.5;
+  float rim = max(abs(c.x-.5),abs(c.y-.5));
+  if (rim>.499) return 1.;
   float px = 1./float(textureSize(shadow,0).x), wide = 0.;
   for (int j=0;j<4;j++) wide += texture(shadow,vec3(c.xy+px*(vec2(j&1,j>>1)*1.5-.75),c.z-.0007));
-  return mix(sum,wide*.25,edge<.49 ? (edge-.44)/.05 : 1.);
+  return mix(sum,mix(wide*.25,1.,smoothstep(.46,.499,rim)),edge<.49 ? (edge-.44)/.05 : 1.);
 }
 vec3 shine(vec3 base,vec3 p,vec3 n) {
   // The square root keeps low sun on flat ground as bright as a camera would.
@@ -142,17 +145,18 @@ void main() {
   color = vec4(sky,1.);
 }`;
 
-// One indexed grid with a skirt, used for the city (its own heights) and for the land around it.
+// One indexed grid with a skirt, used for blocks of the city (its own heights) and for the land around it.
 export const landVertex = `
-uniform int cells;
+uniform int cells, limit;
+uniform ivec3 block;   // the first cell east and south, and how many cells each step takes
 uniform vec4 frame;    // west, north and the two cell sizes
 out vec3 world, normal;
 out vec2 cell;
-float z(ivec2 i) { return texelFetch(heights,clamp(i,ivec2(0),ivec2(cells)),0).r; }
+float z(ivec2 i) { return texelFetch(heights,clamp(i,ivec2(0),ivec2(limit)),0).r; }
 void main() {
   ivec2 raw = ivec2(gl_VertexID%(cells+3),gl_VertexID/(cells+3))-1;
-  ivec2 i = clamp(raw,ivec2(0),ivec2(cells));
-  world = vec3(frame.xy+vec2(i)*frame.zw, z(i)-(raw==i ? 0. : 60.));
+  ivec2 near = clamp(raw,ivec2(0),ivec2(cells)), i = near*block.z+block.xy;
+  world = vec3(frame.xy+vec2(i)*frame.zw, z(i)-(raw==near ? 0. : 60.));
   normal = normalize(vec3((z(i-ivec2(1,0))-z(i+ivec2(1,0)))/(2.*frame.z),
                           (z(i-ivec2(0,1))-z(i+ivec2(0,1)))/(2.*frame.w),1.));
   cell = vec2(i);
@@ -521,3 +525,55 @@ void main() {
   float r = length(gl_PointCoord-.5)*2.;
   color = vec4(tint*(pow(max(0.,1.-r),2.)*.9+smoothstep(.4,.1,r)*.6),1.);
 }`;
+
+/** An aircraft one flies: its model stands nose to x, up y and right wing to z, and its rotors turn about their pivots. */
+export const craftVertex = `
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 finish;
+uniform mat3 body;
+uniform vec3 place, pivot, spin;
+uniform float tip;
+out vec3 world, facing;
+out vec4 paint;
+out float side;
+vec3 rotate(vec3 p) {
+  vec3 axis = spin.x<-.5 ? vec3(0.,0.,-1.) : vec3(spin.x,1.-spin.x,0.);
+  return p*spin.y+cross(axis,p)*spin.z+axis*dot(axis,p)*(1.-spin.y);
+}
+void main() {
+  vec3 own = rotate(position)+pivot;
+  side = own.z/tip;
+  world = place+body*own;
+  facing = body*rotate(normal);
+  paint = finish;
+  gl_Position = project(world);
+}`;
+export const craftFragment = `
+in vec3 world, facing;
+in vec4 paint;
+in float side;
+out vec4 color;
+void main() {
+  vec3 n = normalize(facing), toward = normalize(eye-world);
+  if (dot(n,toward)<0.) n = -n;
+  vec3 base = pow(paint.rgb,vec3(1./2.2));
+  float gloss = pow(max(0.,dot(n,normalize(sun+toward))),mix(90.,12.,paint.a))*(1.-paint.a);
+  vec3 rgb = shine(base,world,n)+sunlight()*gloss*.6*lit(world,n)+haze(reflect(-toward,n))*pow(1.-max(0.,dot(n,toward)),4.)*.35*(1.-paint.a);
+  // At night a red light shines on the left wingtip and a green one on the right, and the rest shows faintly.
+  rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
+  color = vec4(air(rgb,world),1.);
+}`;
+/** Its shadow, a soft spot on the ground below. */
+export const shadeVertex = `
+layout(location=0) in vec3 position;
+out vec2 at;
+void main() {
+  at = position.xy;
+  gl_Position = project(position);
+}`;
+export const shadeFragment = `
+in vec2 at;
+uniform vec4 spot;
+out vec4 color;
+void main() { color = vec4(0.,0.,0.,spot.w*(1.-smoothstep(.25,1.,distance(at,spot.xy)/spot.z))*day()); }`;
