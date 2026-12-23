@@ -1,13 +1,13 @@
 """Detailed builders for the Ukrainian aircraft. Measured in metres from drawings and photographs, then scaled to hangar units.
 Exterior art only: they carry nothing."""
 
-from math import acos, cos, pi, sin
+from math import cos, pi, sin
 
 from mathutils import Matrix, Vector
 
 import fine_kit as k
-from fine_kit import DOWN, Hull, both_sides, drawn, fasteners, hatch, joints, leg, on_wing, panelled, plate, round_seams, rounded, seams, stack, stencil, tip_light, turned, turret, wicks, wing_text
-from fleet_geometry import lerp, sample
+from fine_kit import DOWN, Hull, both_sides, drawn, fasteners, hatch, joints, knob, leg, on_wing, panelled, plate, round_seams, rounded, seams, stack, stencil, tip_light, turned, turret, wicks, wing_text
+from fleet_geometry import lerp
 
 PALETTE = {
     "FlagBlue": "2f62b5", "FlagYellow": "e3bd3a",
@@ -228,15 +228,6 @@ def liutyi(g):
 def camera_bay(g, hull, x0, x1, steps=10):
     """Darkens a hull's underside between two stations, along whole rows of its mesh so that the edge stays clean."""
     k.second_paint(g, hull.obj, "MissileBlack", lambda c: x0 < c.x < x1 and c.z < 0 and abs(c.y) < -hull.point(c.x, pi + steps * 2 * pi / hull.sides)[1])
-
-
-def knob(g, surface, u, v, r=0.007, high=0.008, paint="Seal", cap=None):
-    """A round fastener that stands on a surface, slotted or with a smaller cap."""
-    c, n = k.normal(surface, u, v)
-    g.tube("Knob base", c - n * 0.001, c + n * high * 0.35, r * 1.25, paint, r * 1.15, 18)
-    g.tube("Knob", c + n * high * 0.35, c + n * high, r, paint, r * 0.85, 16)
-    if cap:
-        g.tube("Knob cap", c + n * high, c + n * high * 1.12, r * 0.45, cap, n=10)
 
 
 def roundel(g, at, r):
@@ -562,11 +553,7 @@ def leleka(g):
     crown = lambda d: body(X(d), pi / 2)[2]
     keel = lambda d: body(X(d), DOWN)[2]
 
-    def back(x, y, gap):
-        """The top of the hull as a surface of (x, y)."""
-        wide, _, _, _, e, _ = sample(hull.rows, x)
-        return (x, y, body(x, acos(min(1, abs(y) / wide) ** (1 / e)))[2] + gap)
-
+    back = hull.face(1)
     round_seams(g, hull, [X(0.112)], dark, bolts=0, width=0.0026)
     round_seams(g, hull, [X(0.130)], seam, 0.0, pi, 0, 0.0016)
     round_seams(g, hull, [X(1.050)], seam, bolts=20, width=0.0018)

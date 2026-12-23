@@ -111,10 +111,10 @@ def hatch(g, surface, u0, u1, v0, v1, paint="Steel", bolts="Bolt", every=(5, 4),
         fasteners(g, surface, [p for row in rows for p in row[:-1]], r, bolts)
 
 
-def letters(g, text, width, project, paint):
+def letters(g, text, width, project, paint, curve=2):
     """Lettering cut into small enough pieces to bend with the surface it lies on."""
     font = bpy.data.curves.new(text, "FONT")
-    font.body, font.resolution_u = text, 2
+    font.body, font.resolution_u = text, curve
     obj = bpy.data.objects.new(text, font)
     bpy.context.scene.collection.objects.link(obj)
     drawn = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -153,13 +153,13 @@ def curve(points, n=5):
     return [*out, p[-2]]
 
 
-def stencil(g, surface, text, u, v, width, paint="Seal", along_u=True, scale_v=1.0, flip=False, gap=0.0022):
+def stencil(g, surface, text, u, v, width, paint="Seal", along_u=True, scale_v=1.0, flip=False, gap=0.0022, curve=2):
     """Lettering centred on (u, v). `scale_v` turns metres of surface into units of v."""
     if along_u:
         project = lambda a, b: surface(u + (-a if flip else a), v + b * scale_v, gap)
     else:
         project = lambda a, b: surface(u + (-b if flip else b), v - a * scale_v, gap)
-    mesh = letters(g, text, width, project, paint).data
+    mesh = letters(g, text, width, project, paint, curve).data
     mesh.update()
     n = normal(surface, u, v)[1]
     if sum(f.normal.dot(n) * f.area for f in mesh.polygons) < 0:  # face it outwards
@@ -213,6 +213,13 @@ class Hull(Section):
             e, h = (et, above) if up >= 0 else (eb, below)
             s = min(1.0, abs(up) / h) ** (1 / e)
             return (x, self.y + side * (w * max(0.0, 1 - s * s) ** (e / 2) + gap), z + up)
+        return at
+
+    def face(self, up):
+        """The top (1) or underside (-1) as a surface of (x, y)."""
+        def at(x, y, gap):
+            row = sample(self.rows, x)
+            return (x, self.y + y, self.point(x, up * math.acos(min(1, abs(y) / row[0]) ** (1 / row[4 if up > 0 else 5])))[2] + up * gap)
         return at
 
 
@@ -368,7 +375,7 @@ def second_paint(g, obj, paint, test):
 
 def carve(g, obj, name, verts, faces, liner):
     """Cut a closed shape out of a closed object. The walls it leaves take the liner's paint."""
-    tool = g.mesh(name, verts, faces, liner)
+    tool = recalc(g.mesh(name, verts, faces, liner))
     g.parts.remove(tool)
     cut = obj.modifiers.new(name, "BOOLEAN")
     cut.object, cut.operation, cut.solver, cut.material_mode = tool, "DIFFERENCE", "EXACT", "TRANSFER"
@@ -382,13 +389,19 @@ def carve(g, obj, name, verts, faces, liner):
     return crisp(obj)
 
 
+def drill(g, obj, shapes, place, low, high, liner):
+    """Cut openings with flat outlines through an object. `place` turns (u, v, depth) into a point."""
+    verts, faces = [], []
+    for outline in shapes:
+        m, n = len(verts), len(outline)
+        verts += [place(u, v, t) for t in (low, high) for u, v in outline]
+        faces += [tuple(range(m, m + n)), tuple(range(m + n, m + 2 * n))] + [(m + i, m + (i + 1) % n, m + n + (i + 1) % n, m + n + i) for i in range(n)]
+    return carve(g, obj, "Bay", verts, faces, liner)
+
+
 def well(g, obj, outline, low, high, liner="Bay"):
     """Carve a bay of an (x, y) outline between two heights."""
-    n = len(outline)
-    if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(outline, outline[1:] + outline[:1])) < 0:
-        outline = outline[::-1]
-    verts = [(*p, z) for z in (low, high) for p in outline]
-    return carve(g, obj, "Bay", verts, [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], liner)
+    return drill(g, obj, [outline], lambda x, y, z: (x, y, z), low, high, liner)
 
 
 def joints(g, wing, seam, dark, moving=(), spars=(), ribs=(), rivets=(), faces=(1, -1), width=0.0018):
@@ -523,9 +536,9 @@ def on_wing(wing, y, u, face=1):
     return at
 
 
-def wing_text(g, wing, text, y, u, width, paint="Seal", face=1, gap=0.0020):
+def wing_text(g, wing, text, y, u, width, paint="Seal", face=1, gap=0.0020, curve=2):
     at = on_wing(wing, y, u, face)
-    obj = letters(g, text, width, lambda a, b: at(a, b, gap), paint)
+    obj = letters(g, text, width, lambda a, b: at(a, b, gap), paint, curve)
     return outward(obj, Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0)))
 
 
@@ -597,6 +610,20 @@ def cast(obj, origin, u, v):
     def at(a, b, gap):
         return tree.ray_cast(origin + a * u + b * v, way)[0] - way * gap
     return at
+
+
+def twill(g, surface, outline, holes=(), size=5.0, paint="Weave", lift=0.3):
+    """The weave of a carbon plate: short threads, stepped from row to row, over a flat outline and clear of its holes."""
+    inside = lambda ring, u, v: sum((a[1] > v) != (b[1] > v) and u < a[0] + (v - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) for a, b in zip(ring, ring[1:] + ring[:1])) % 2
+    (u0, u1), (v0, v1) = ([fn(p[i] for p in outline) for fn in (min, max)] for i in (0, 1))
+    pile = Pile()
+    for j in range(int((v1 - v0) / (0.36 * size)) + 1):
+        for i in range(int((u1 - u0) / size) + 1):
+            u, v = u0 + size * (i + j * 0.25 % 1), v0 + size * 0.36 * j
+            quad = [(u + a * size, v + b * size) for a, b in ((0, 0), (0.60, 0), (0.70, 0.25), (0.10, 0.25))]
+            if all(inside(outline, *p) and not any(inside(h, *p) for h in holes) for p in quad):
+                pile.add([surface(*p, lift) for p in quad], [(0, 1, 2, 3)])
+    return outward(pile.done(g, "Carbon weave", paint, flat=True), Vector(surface(u0, v0, 1)) - Vector(surface(u0, v0, 0)))
 
 
 def quiet(g, size=0.075):
@@ -769,7 +796,7 @@ def stack(g, name, outline, levels, paint, degrees=12):
     return crisp(recalc(g.loft(name, [[(x * q, y * q, z) for x, y in outline] for z, q in levels], paint)), degrees)
 
 
-def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1):
+def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1, bolts=6):
     """A propeller with twisted blades, a clamped hub and its bolts. `pitch` is the advance per turn in radii, and `front` the side its bolts show on."""
     start = len(g.parts)
     for i in range(blades):
@@ -791,8 +818,8 @@ def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDar
     q = max(0.075 * r, 0.42 * chord)
     for z0, z1, k, m in ((-0.42, 0.42, 0.98, paint), (0.42, 0.56, 0.94, hub), (-0.56, -0.42, 0.94, hub), (0.56 * front, 0.86 * front, 0.42, "Steel"), (0.86 * front, 1.04 * front, 0.24, "Bolt")):
         g.tube("Propeller hub", (0, 0, q * z0), (0, 0, q * z1), q * k, m, n=28)
-    for i in range(6):
-        a = i * tau / 6
+    for i in range(bolts):
+        a = i * tau / bolts
         x, y = q * 0.68 * cos(a), q * 0.68 * sin(a)
         g.tube("Propeller bolt", (x, y, q * 0.56 * front), (x, y, q * 0.74 * front), q * 0.13, "Bolt", n=6)
     g.rotor(start, centre, axis, sign)
@@ -837,6 +864,15 @@ def boxer(g, centre, s, roll=0.0, pipes=True, case="Alloy"):
         g.tube("Filter cap", (0.20, 0, 0.80), (0.20, 0, 0.83), 0.142, "Steel", n=24)
         g.box("Ignition unit", (0.48, 0, 0.30), (0.12, 0.40, 0.16), "Launcher", 0.02)
         g.line("Fuel line", curve([(0.20, 0.12, 0.42), (0.34, 0.22, 0.38), (0.60, 0.20, 0.10)], 5), 0.018, "Wire", 7)
+
+
+def knob(g, surface, u, v, r=0.007, high=0.008, paint="Seal", cap=None):
+    """A round fastener that stands on a surface, slotted or with a smaller cap."""
+    c, n = normal(surface, u, v)
+    g.tube("Knob base", c - n * 0.001, c + n * high * 0.35, r * 1.25, paint, r * 1.15, 18)
+    g.tube("Knob", c + n * high * 0.35, c + n * high, r, paint, r * 0.85, 16)
+    if cap:
+        g.tube("Knob cap", c + n * high, c + n * high * 1.12, r * 0.45, cap, n=10)
 
 
 def linkage(g, wing, y, hinge, reach=0.05, high=0.018, face=1, paint="Seal"):

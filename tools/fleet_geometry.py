@@ -231,7 +231,8 @@ class Sculpt:
                 bm,
                 geom=list(bm.edges),
                 offset=min(bevel, 0.48 * min(size)),
-                segments=3,
+                segments=2,
+                profile=0.5,  # Blender's default cuts a notch
                 affect="EDGES",
                 clamp_overlap=True,
             )

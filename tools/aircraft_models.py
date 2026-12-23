@@ -18,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import exhibit_aircraft
 import exhibit_cameras
-import exhibit_frontline
 import exhibit_loiter
 import exhibit_male
 import exhibit_strike
@@ -48,7 +47,6 @@ palette = {
     **exhibit_cameras.PALETTE,
     **exhibit_loiter.PALETTE,
     **exhibit_strike.PALETTE,
-    **exhibit_frontline.PALETTE,
     **exhibit_male.PALETTE,
     **fine_models.PALETTE,
     **fine_jets.PALETTE,
@@ -82,12 +80,11 @@ exhibits = {
     **exhibit_cameras.EXHIBITS,
     **exhibit_loiter.EXHIBITS,
     **exhibit_strike.EXHIBITS,
-    **exhibit_frontline.EXHIBITS,
     **exhibit_male.EXHIBITS,
 }
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
-           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
+           exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
            fine_ukraine.PALETTE, fine_russia.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
