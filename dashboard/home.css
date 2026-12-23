@@ -76,7 +76,7 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
 #overview::before{
   content:"";position:absolute;inset:0;z-index:-1;
   background:radial-gradient(ellipse at center,#0009,#0005 44%,transparent 75%),
-    linear-gradient(#000,#0005 30%,#0007 70%,#000),url("live/assets/home/detail.webp?v=mq9") center/cover
+    linear-gradient(#000,#0005 30%,#0007 70%,#000),url("live/assets/home/detail.webp?v=mq9-metal") center/cover
 }
 #overview p{position:relative;width:min(840px,90vw);padding:52px min(5vw,68px);font-size:clamp(27px,3.05vw,46px);line-height:1.06;letter-spacing:-.04em;text-align:center;text-wrap:balance}
 #overview p::before{color:white}
