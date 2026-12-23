@@ -6,11 +6,10 @@ fleet they carry nothing: exterior art only, with bare pylons.
 
 from math import cos, pi, sin, tau
 
-import bmesh
 from mathutils import Matrix, Vector
 
 import fine_kit as k
-from fine_kit import DOWN, Hull, blade, both_sides, door, drawn, fasteners, hatch, joints, leg, louvres, on_wing, outward, panelled, propeller, round_seams, rounded, seams, stencil, tile, tip_light, turned, turret, wicks, wing_text
+from fine_kit import DOWN, Hull, blade, both_sides, dome, door, drains, drawn, facing, fairing, fasteners, hatch, joints, leg, louvres, on_fin, on_wing, open_root, outward, panelled, probe, propeller, round_seams, rounded, seams, spinner, stencil, strobe, stub, tile, tip_light, turned, turret, wicks, wing_text
 from fleet_geometry import lerp, sample, smooth_rows
 
 PALETTE = {
@@ -20,10 +19,6 @@ PALETTE = {
     "AksSkin": "97a4ae", "AksPanel": "8995a0", "AksSeam": "5b6771", "AksDark": "2d353c", "AksRim": "b0372d", "AksSoot": "717d87",
     "BladeBlack": "23272b", "BladeTip": "d9dcdc",
 }
-
-
-def facing(at):
-    return (Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0))).normalized()
 
 
 def roundel(g, at, r):
@@ -43,78 +38,6 @@ def crescent(g, at, high):
     outward(g.mesh("Crescent", rim, [(i, i + 1, n + 2 + i, n + 1 + i) for i in range(n)], "TurkWhite"), face)["flat"] = True
     star = [spot(0.821 - q * cos(i * pi / 5), q * sin(i * pi / 5), 0.0022) for i in range(10) for q in (0.048 if i % 2 else 0.125,)]
     outward(g.mesh("Star", [spot(0.821, 0, 0.0022), *star], [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)], "TurkWhite"), face)["flat"] = True
-
-
-def spinner(g, x0, x1, r, y, z, paint, blades, offset):
-    """A pointed spinner from the propeller plane x0 to its tip x1, with a collar where each blade leaves it."""
-    long = x1 - x0
-    turned(g, "Spinner", [(x0 - long * 0.10, r * 0.98), (x0, r), (x0 + long * 0.22, r * 0.93), (x0 + long * 0.50, r * 0.70), (x0 + long * 0.78, r * 0.38), (x0 + long * 0.95, r * 0.12), (x1, 0.0005)], paint, 36, (0, y, z))
-    g.torus("Spinner joint", (x0 - long * 0.04, y, z), (1, 0, 0), r * 1.0, r * 0.022, "Steel", 40, 5)
-    for i in range(blades):
-        a = offset + i * tau / blades
-        c = Vector((x0 + long * 0.10, y + r * 0.90 * cos(a), z + r * 0.90 * sin(a)))
-        g.tube("Blade collar", c, c + Vector((0, cos(a), sin(a))) * r * 0.24, r * 0.22, "Steel", n=18)
-
-
-def stub(g, a, way, r, long, paint="Burnt"):
-    """An exhaust stub that opens along `way`."""
-    a, way = Vector(a), Vector(way).normalized()
-    u = way.orthogonal().normalized()
-    v = way.cross(u)
-    rings = [[a + way * d + q * (cos(i * tau / 24) * u + sin(i * tau / 24) * v) for i in range(24)] for d, q in ((-long * 0.4, r), (long, r), (long * 1.03, r * 0.86), (long * 0.1, r * 0.84))]
-    g.loft("Exhaust stub", rings, paint, False, False)
-    g.mesh("Exhaust throat", rings[-1], [tuple(range(24)), tuple(range(23, -1, -1))], "MissileBlack")
-    g.torus("Exhaust collar", a + way * long * 0.12, way, r * 1.04, r * 0.10, "Steel", 24, 6)
-
-
-def probe(g, a, b, r, paint, vane=0.5):
-    """An air-data boom from `a` to its tip `b`, with a pair of vanes on it."""
-    a, b = Vector(a), Vector(b)
-    g.tube("Air-data boom", a, a.lerp(b, 0.62), r, paint, r * 0.72, 16)
-    g.tube("Air-data probe", a.lerp(b, 0.62), b, r * 0.66, "Alloy", r * 0.28, 12)
-    for t, axis in ((vane, Vector((0, 0, 1))), (vane + 0.12, Vector((0, 1, 0)))):
-        c = a.lerp(b, t)
-        g.torus("Vane collar", c, b - a, r * 1.0, r * 0.25, "Steel", 16, 5)
-        g.tube("Vane shaft", c, c + axis * r * 3.6, r * 0.24, "Alloy", n=8)
-        g.box("Vane", c + axis * r * 3.6 - Vector((r * 1.7, 0, 0)), (r * 4.4, r * 0.3 if axis.z else r * 1.9, r * 1.9 if axis.z else r * 0.3), "Seal")
-
-
-def dome(g, c, r, paint="BatWhite", flat=0.62):
-    g.tube("Antenna plate", Vector(c) - Vector((0, 0, 0.0015)), Vector(c) + Vector((0, 0, 0.0008)), r * 1.18, "Pewter", n=26)
-    g.ball("Antenna dome", c, (r, r, r * flat), paint, 18, 8)
-
-
-def strobe(g, c, up=1, r=0.0062, paint="Red"):
-    c = Vector(c)
-    g.tube("Strobe base", c - Vector((0, 0, up * 0.003)), c + Vector((0, 0, up * 0.003)), r * 1.25, "Alloy", n=16)
-    g.ball("Strobe", c + Vector((0, 0, up * 0.003)), (r, r, r * 1.15), paint, 12, 6)
-
-
-def fairing(g, c, long, r, paint, name="Actuator fairing"):
-    """A teardrop along the flow, over a hinge or an actuator."""
-    Hull(g, name, [(c[0] + long * t, r * q, r * q, r * q, c[2], 1, 1) for t, q in ((-0.55, 0.08), (-0.40, 0.45), (-0.12, 0.85), (0.15, 1), (0.36, 0.80), (0.50, 0.08))], paint, 2, 12, c[1]).obj["flat"] = True
-
-
-def open_root(wing):
-    """Take the cap off the root of a half that meets its twin, so the skin runs on across the join."""
-    mesh = wing.obj.data
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(abs(v.co.y) < 1e-6 for v in f.verts)], context="FACES_ONLY")
-    bm.to_mesh(mesh)
-    bm.free()
-
-
-def on_fin(fin, z, u, face):
-    """A fin's skin as a surface of (aft, up) about height z and chord u."""
-    chord = sample(fin.rows, z)[1]
-    return lambda a, b, gap: fin.at(z + b, u + a / chord, face, gap)
-
-
-def drains(g, body, spots):
-    for x, a in spots:
-        c = Vector(body(x, a))
-        g.tube("Drain mast", c + Vector((0, 0, 0.002)), c + Vector((-0.009, 0, -0.014)), 0.0021, "Alloy", 0.0015, 8)
 
 
 def tb2(g):

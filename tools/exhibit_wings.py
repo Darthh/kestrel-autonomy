@@ -11,10 +11,7 @@ from fleet_geometry import lerp, sample
 from fleet_models import wheels
 
 PALETTE = {
-    "Carrier": "b6bfc5",
-    "Haze": "c1c9ce",
     "Sterling": "99a6af",
-    "Ghost grey": "abb6bd",
     "Satin": "788795",
     "Parchment": "dfded2",
     "Linen": "c8c7bb",
@@ -27,10 +24,7 @@ PALETTE = {
     "Flint": "657482",
     "Light alloy": "bfcad1",
     "Deep blue": "204369",
-    "Vermilion": "b93436",
     "Ochre": "d0a64d",
-    "Garnet": "8b2e2f",
-    "Glacier": "e4e9eb",
 }
 
 
