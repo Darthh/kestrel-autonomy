@@ -1,4 +1,4 @@
-"""The detailed DJI Mavic 3 and Autel EVO Max 4T, undersides included.
+"""The detailed folding quadcopters: DJI Mavic 3, Autel EVO Max 4T and Anduril Bolt, undersides included, unarmed.
 
 Built in millimetres from published dimensions and photographs: x runs from midway between the front and rear motors to the
 nose, and z up from the feet. Each is scaled so that its widest side, rotors included, suits the hangar.
@@ -14,18 +14,20 @@ from fleet_geometry import lerp, smooth_rows
 
 PALETTE = {
     "MavGrey": "7f8389", "MavTop": "8f9398", "MavCap": "3a3d43", "MavSeam": "4c5056", "MavDark": "1d2024", "MavMetal": "8b9095", "MavTip": "e8702a", "MavBlade": "3c3f44", "MavAmber": "d99a3a",
+    "BoltShell": "dad9d1", "BoltSeam": "9b9b95", "BoltDark": "25272b", "BoltPanel": "3a3d42", "BoltMetal": "70757b", "BoltLamp": "d9cf5e", "BoltProp": "35383c",
     "EvoGrey": "b9bec1", "EvoLight": "c7cbcd", "EvoSeam": "868c91", "EvoDark": "25282c", "EvoMetal": "9aa1a6", "EvoOrange": "ef7a26", "EvoBlade": "33363a", "EvoGreen": "1f5a4c", "EvoHeat": "c9a85c", "EvoText": "3b4045",
 }
 
 
-def moulded(g, name, rows, paint, crown, r, steps=4):
+def moulded(g, name, rows, paint, crown, r, steps=4, sharp=40):
     """A shell drawn along x. Each row is x, then the (y, z) corners of its port half from the middle of the top round to the
-    middle of the underside; `r` rounds them. The paint above its second corner is `crown`."""
+    middle of the underside; `r` rounds them. The paint above its second corner is `crown`, and edges over `sharp` degrees stay
+    crisp."""
     rings = []
     for x, *flat in smooth_rows([(x, *(v for p in half for v in p)) for x, *half in rows], steps):
         half = list(zip(flat[::2], flat[1::2]))
         rings.append([(x, *p) for p in k.eased(half + [(-y, z) for y, z in reversed(half[1:-1])], r)])
-    obj = k.crisp(k.recalc(g.loft(name, rings, paint)), 40)
+    obj = k.crisp(k.recalc(g.loft(name, rings, paint)), sharp)
     obj.data.materials.append(g.materials[crown])
     n = len(rings[0])
     for f in list(obj.data.polygons)[:-2]:
@@ -558,7 +560,232 @@ def evomax(g):
         folding(g, T @ Vector((x, y, z + 27)), 131.5 * s, 21 * s, f if sx > 0 else -f, (1.02, -0.70, 0.36, -1.22)[i], "EvoBlade")
 
 
+def bolt(g):
+    """The reconnaissance version, its accessory rail bare. Its maker publishes no dimensions, so these come from photographs."""
+    white, seam, dark, panel, metal, lampy = "BoltShell", "BoltSeam", "BoltDark", "BoltPanel", "BoltMetal", "BoltLamp"
+    s = 2.4 / 1020
+    T = Matrix.Scale(s, 4) @ Matrix.Translation((0, 0, -75))
+    motors = [(sx, f, Vector((250 * sx, f * 320, 122 if sx > 0 else 142))) for sx in (1, -1) for f in (1, -1)]
+    half = lambda x, top, deck, shoulder, waist, low, foot: (x, (0, top), deck, shoulder, waist, low, foot, (0, foot[1]))
+    ring = lambda u, v, r, n=28: [(u + r * cos(i * tau / n), v + r * sin(i * tau / n)) for i in range(n + 1)]
+    U, D, B, A = (0, 0, 1), (0, 0, -1), (-1, 0, 0), (1, 0, 0)
+    with k.placed(g, T):
+        # A white faceted shell: broad shoulders that carry the arms, a ribbed waist, and cheeks that run down to the keel.
+        shell = moulded(g, "Body", [
+            half(-162, 70, (34, 70), (47, 68), (56, 64), (53, 52), (40, 49)),
+            half(-142, 118, (34, 118), (47, 108), (62, 90), (54, 50), (40, 48)),
+            half(-125, 121, (35, 121), (49, 111), (65, 92), (56, 49), (40, 48)),
+            half(-95, 120, (35, 120), (46, 111), (64, 92), (56, 49), (40, 48)),
+            half(-78, 116, (34, 116), (44, 107), (58, 91), (55, 49), (40, 48)),
+            half(6, 112, (33, 112), (43, 103), (57, 87), (55, 49), (40, 48)),
+            half(53, 109, (32, 109), (42, 100), (57, 84), (50, 8), (38, 4)),
+            half(75, 107, (32, 107), (43, 98), (60, 82), (49, 6), (37, 2)),
+            half(112, 103, (31, 103), (43, 94), (62, 77), (47, 5), (36, 1)),
+            half(130, 100, (30, 100), (41, 91), (58, 73), (45, 12), (35, 8)),
+            half(160, 94, (28, 94), (38, 86), (52, 70), (42, 25), (33, 21)),
+            half(166, 90, (26, 90), (35, 83), (48, 69), (40, 29), (31, 26)),
+        ], white, white, 2.2, 1, 17)
+        top, under, back, flank = looks(shell)
+
+        # The deck: ribs down both edges, the navigation box, the bare accessory rail and the hinged aerials.
+        for i in range(37):
+            x = -84 + 5 * i
+            line(g, top, [[(f * y, x) for y in (20, 32, 38, 41, 44, 47, 50)] for f in (1, -1)], dark, 2.1, 0.3)
+            for f in (1, -1):
+                g.box("Deck rib", Vector(top(f * 25.5, x + 2.5, 0.7)), (2.7, 12, 2.0), white, 0.5)
+        with k.placed(g, Matrix.Translation((50, 0, 108))):
+            plan = [(32, 17), (24, 25), (-24, 25), (-32, 17), (-32, -17), (-24, -25), (24, -25), (32, -17)]
+            k.stack(g, "Navigation box", plan, [(-4, 1), (12, 1), (21, 0.80), (22.4, 0.76)], dark)
+            k.stack(g, "Box gasket", plan, [(2.4, 1.02), (3.6, 1.02)], "MissileBlack")
+            lid = k.sheet((0, 0, 22.4), (0, -1, 0), (1, 0, 0))
+            line(g, lid, [ring(0, 0, 6.5), rounded(-15, 15, -20, 20, 0.2)], panel, 0.7, 0.35)
+            screws(g, lid, [(f * 15.5, a * 21) for f in (1, -1) for a in (1, -1)], 1.4)
+            k.disc(g, lambda a, b, gap: lid(a, b, gap), 3.0, lampy, 0.5, 24)
+        for f in (1, -1):
+            k.prism(g, "Accessory rail", [(f * 9 + y, 113.5 + z) for y, z in ((-3.4, -3), (3.4, -3), (3.4, 5), (4.6, 7), (-4.6, 7), (-3.4, 5))], -92, 6, dark, r=0.6)
+            for i in range(9):
+                g.box("Rail notch", (lerp(-84, -2, i / 8), f * 9, 120.6), (3.6, 9.6, 1.0), "MissileBlack")
+        g.box("Rail socket", (-20, 0, 115.6), (16, 9, 6), "MissileBlack", 1)
+        for i in range(8):
+            g.tube("Socket pin", (-26 + 4 * (i % 4), 2 * (2 * (i // 4) - 1), 118.4), (-26 + 4 * (i % 4), 2 * (2 * (i // 4) - 1), 119.6), 0.8, "Gold", n=8)
+        screws(g, top, [(0, -88), (0, -60), (0, 10), (0, 92)], 2.0)
+        k.prism(g, "Aerial mount", [(-31, 117), (-31, 133), (-27, 137), (27, 137), (31, 133), (31, 117)], -150, -124, dark, (0.10, 0), 2.0)
+        g.box("Mount bridge", (-137, 0, 136), (24, 15, 6), panel, 1.6)
+        rear = k.sheet((-150.6, 0, 128), (0, -1, 0), (0, 0, 1))
+        for f in (1, -1):
+            for words, wide, z in (("POSITION", 13, 3.4), ("BEFORE FLIGHT", 18, -0.6)):
+                text(g, words, wide, rear, "Fog", B, (f * 18, z), 0.5)
+            tile(g, "Mount arrow", rear, [(f * 28.6, 6.0), (f * 28.6, 2.8), (f * 25.4, 6.0)], "Fog", B, 0.5)
+            g.tube("Aerial hinge", (-137, f * 30, 128), (-137, f * 38, 128), 5.4, dark, 5.0, 26)
+            g.tube("Hinge screw", (-137, f * 38, 128), (-137, f * 39.2, 128), 2.6, "Bolt", n=16)
+            with k.placed(g, Matrix.Translation((-137, f * 35, 128)) @ Matrix.Rotation(-f * 0.09, 4, "X") @ Matrix.Rotation(-0.05, 4, "Y")):
+                g.box("Aerial foot", (0, 0, 7), (9.5, 5.4, 14), dark, 1.2)
+                g.box("Whip aerial", (0, 0, 42), (8.0, 3.6, 62), panel, 1.4)
+                g.box("Aerial mark", (0, 0, 60), (8.3, 3.9, 2.2), "Fog", 0.4)
+        tile(g, "Mount lamp", rear, rounded(-5.5, 5.5, -8.6, -6.8, 0.4)[:-1], lampy, B, 0.5)
+
+        # Behind: the status panel on the sloping tail, with the number under it and two corner vents.
+        plan = [(29, 86), (31, 88.5), (31, 104), (27, 108), (-29, 108), (-31, 105.5), (-31, 90), (-27, 86)]
+        tile(g, "Status panel", back, plan, panel, B, 0.4)
+        line(g, back, [[*plan, plan[0]]], "MissileBlack", 0.9, 0.55)
+        for u, z, paint in ((-17, 103, "Fog"), (-2, 103, "Fog"), (9, 103, "LensBlue"), (-17, 91, lampy), (-9, 97, "Fog"), (-2, 91, "Fog")):
+            tile(g, "Status lamp", back, ring(u, z, 1.7, 14)[:-1], paint, B, 0.7)
+            line(g, back, [ring(u, z, 2.3, 16)], "MissileBlack", 0.6, 0.8)
+        for words, wide, u, z in (("SYSTEM", 8, -24, 103), ("LINK", 5, -8, 103), ("PWR", 4.4, 4, 103), ("BATT", 5.4, -24, 92.4), ("STATUS", 7, -24, 89.4)):
+            text(g, words, wide, back, "Fog", B, (u, z), 0.7)
+        c, n = k.normal(back, 21, 96.5, 0.5, 0.5)
+        g.tube("Power button", c, c + n * 2.4, 6.2, "MissileBlack", 5.8, 32)
+        g.torus("Button ring", c + n * 1.0, n, 6.6, 0.6, metal, 32, 5)
+        text(g, "007", 18, back, "MissileBlack", B, (18, 77), 0.4)
+        text(g, "AI", 4.6, back, "MissileBlack", B, (5.4, 75), 0.4)
+        for f in (1, -1):
+            tile(g, "Corner vent", back, [(f * 50, 54), (f * 50, 64), (f * 43, 54)], "MissileBlack", B, 0.4)
+        line(g, back, [[(-46, 70.5), (46, 70.5)]], seam, 0.6)
+
+        # The battery slides in from behind, under the shell: ribbed flanks, a release at the tail and a taped keel.
+        pack = k.prism(g, "Battery", [(-38, 4), (-35, 1), (35, 1), (38, 4), (38, 60), (-38, 60)], -159, 48, dark, (0.12, 0), 2.6)
+        _, keel, tail, wall = looks(pack)
+        for f in (1, -1):
+            N, side = (0, f, 0), wall(f)
+            at = lambda x, z, f=f: (-f * x, z)
+            line(g, side, [[at(*q) for q in ((-150, 7), (-150, 45), (4, 45), (34, 7), (-150, 7))]], "MissileBlack", 1.0, 0.35)
+            for i in range(47):  # its diagonal ribs, cut to the panel
+                x = -184 + 4.6 * i
+                t0, t1 = max(0, (-147 - x) / 34), min(1, (31 - x) / 62)
+                if t1 - t0 > 0.05:
+                    line(g, side, [[at(x + 34 * t, 9 + 34 * t) for t in (t0, (t0 + t1) / 2, t1)]], panel, 1.7, 0.4)
+            tile(g, "Battery label", side, [at(*q) for q in ((-146, 28), (-146, 42), (-102, 42), (-102, 28))], dark, N, 0.6)
+            for words, wide, z in (("BATTERY", 17, 38.4), ("RELEASE", 17, 34.4)):
+                text(g, words, wide, side, "Fog", N, at(-130, z), 0.9)
+            for i in range(3):
+                tile(g, "Label bar", side, [at(-116 + 4.4 * i + u, 36 + v) for u, v in ((-1.6, -3), (0.6, -3), (2.0, 3), (-0.2, 3))], "Fog", N, 0.9)
+            tile(g, "Charge strip", side, [at(*q) for q in rounded(-96, -20, 11, 13.4, 0.45)[:-1]], metal, N, 0.9)
+            g.box("Release tab", (-151, f * 39.5, 40), (15, 6, 11), dark, 1.4)
+            for i in range(4):
+                g.box("Tab grip", (-155.5 + 3 * i, f * 42.6, 40), (1.2, 0.9, 8.6), "Launcher")
+            k.prism(g, "Keel strip", [(f * 27, 1.6), (f * 34, 1.6), (f * 33, -2.6), (f * 28, -2.6)], -150, 46, "Rubber", r=0.8)
+            tile(g, "Release arrow", tail, [(f * 17, 40.4), (f * 17, 44.6), (f * 12.8, 40.4)], "Fog", B, 0.4)
+        text(g, "RELEASE", 14, tail, "Fog", B, (0, 42.4), 0.4)
+        line(g, tail, [rounded(-31, 31, 8, 36, 0.12)], "MissileBlack", 0.8, 0.35)
+        for i in range(6):
+            line(g, tail, [[(-25, 12 + 4 * i), (25, 12 + 4 * i)]], panel, 1.4, 0.35)
+        for x0, x1 in ((-148, -104), (-98, -54), (-48, -4), (2, 40)):
+            field = rounded(-23, 23, x0, x1, 0.12)
+            line(g, keel, [field], "MissileBlack", 1.0, 0.4)
+            for i in range(9):
+                line(g, keel, [[(-20 + 5 * i, x0 + 3), (-20 + 5 * i, x1 - 3)]], panel, 1.8, 0.45)
+        tile(g, "Keel label", keel, rounded(-17, 17, -92, -60, 0.1)[:-1], "Fog", D, 0.9)
+        for words, wide, x in (("BATTERY PACK", 27, -67), ("LI-ION", 13, -73.5), ("RECHARGEABLE", 24, -80)):
+            text(g, words, wide, keel, "MissileBlack", D, (0, x), 1.3)
+        for i in range(17):
+            tile(g, "Bar code", keel, [(-14 + 1.7 * i + u, x) for u, x in ((0, -89), (0.5 + 0.25 * (i % 3), -89), (0.5 + 0.25 * (i % 3), -84), (0, -84))], "MissileBlack", D, 1.3)
+
+        # Flanks: joints, the number and marks, screws, and a round camera on each cheek.
+        for f in (1, -1):
+            N, side = (0, f, 0), flank(f)
+            at = lambda x, z, f=f: (-f * x, z)
+            line(g, side, [[at(x, z) for x, z in ((-140, 87), (-96, 88.5), (-79, 87.5), (6, 83.5), (52, 80.5))], [at(-92, z) for z in (52, 64, 76, 88)], [at(x, z) for x, z in ((58, 20), (64, 50), (72, 78))], [at(x, z) for x, z in ((146, 24), (140, 48), (144, 72))]], seam, 0.6, 0.3)
+            text(g, "007", 25, side, "MissileBlack", N, at(-64, 68), 0.4)
+            text(g, "AI", 5, side, "MissileBlack", N, (64 * f - 9.4, 78), 0.4)
+            text(g, "ANDURIL", 24, side, "MissileBlack", N, at(92, 58), 0.4)
+            line(g, side, [[at(78, 40), at(112, 52)]], "MissileBlack", 0.9, 0.4)
+            for i in range(9):
+                tile(g, "Data block", side, [at(-4 + 2.3 * i + u, z) for u, z in ((0, 72), (1.3, 72), (1.3, 79), (0, 79))], seam, N, 0.4)
+            screws(g, side, [at(x, z) for x, z in ((-84, 80), (24, 77), (-86, 56), (-20, 56), (106, 24), (68, 14), (148, 62))], 1.9)
+            eye(g, side(*at(124, 56), 0.4), N, 6.8, dark, "LensBlue", 0.55, metal)
+            for i in range(5):
+                tile(g, "Shoulder vent", side, [at(-121 + 4.6 * i + u, z) for u, z in ((0, 60), (2.2, 60), (5.2, 74), (3.0, 74))], "MissileBlack", N, 0.9)
+
+        # The nose: a camera turret recessed between two cheek plates, under a dark hood.
+        k.prism(g, "Turret bay", [(-38, 36), (-38, 84), (38, 84), (38, 36)], 158, 184, "MissileBlack", r=3)
+        k.prism(g, "Nose hood", [(-39, 82), (-30, 90.5), (30, 90.5), (39, 82)], 158, 199, dark, (0, -0.5), 1.4)
+        k.prism(g, "Nose chin", [(-33, 38), (33, 38), (27, 28), (-27, 28)], 158, 196, white, (0, 0.5), 1.4)
+        hood = k.sheet((180, 0, 90.5), (0, -1, 0), (1, 0, 0))
+        line(g, hood, [[(-24, -10), (24, -10), (20, 12), (-20, 12), (-24, -10)]], panel, 0.8, 0.35)
+        screws(g, hood, [(f * 26, 10) for f in (1, -1)], 1.6)
+        for f in (1, -1):
+            with k.placed(g, Matrix.Translation((150, f * 48.5, 0)) @ Matrix.Rotation(-f * 0.10, 4, "Z")):
+                k.plate(g, "Cheek plate", [(-6, 90), (42, 88), (61, 74), (63, 58), (47, 38), (-6, 22)], 7, white, 0.07)
+                face = k.sheet((0, f * 3.5, 0), (-f, 0, 0), (0, 0, 1))
+                line(g, face, [[(-f * x, z) for x, z in ((2, 80), (38, 79), (52, 69), (54, 59), (42, 45), (2, 33), (2, 80))]], seam, 0.6, 0.4)
+                screws(g, face, [(-f * x, z) for x, z in ((7, 74), (7, 40), (45, 66))], 1.7)
+            for i in range(5):
+                g.box("Turret louvre", (185, f * 31, 44 + 7.6 * i), (3, 11, 3.0), panel, 0.6)
+        g.tube("Tilt axle", (184, -27, 61), (184, 27, 61), 7.5, metal, n=28)
+        with k.placed(g, Matrix.Translation((188, 0, 61)) @ Matrix.Rotation(0.12, 4, "Y")):
+            k.prism(g, "Camera", [(-21, -17), (-21, 17), (21, 17), (21, -17)], -12, 12, dark, r=4, n=5, trim=1.4)
+            k.prism(g, "Camera bezel", [(-18.5, -14.5), (-18.5, 14.5), (18.5, 14.5), (18.5, -14.5)], 11, 13.4, panel, r=3, n=5, trim=0.7)
+            for y, z, r, glass, rim in ((-6.4, 0.4, 10.6, "Gold", metal), (10.8, 6.6, 5.4, "LensBlue", "MissileBlack"), (10.8, -6.4, 5.4, "Lens", "MissileBlack")):
+                with k.placed(g, Matrix.Translation((13.2, y, z))):
+                    turned(g, "Lens rim", [(-1, r * 1.06), (2.0, r * 1.02), (2.0, r * 0.88), (0.8, r * 0.82), (0.8, 0.1)], rim, 40)
+                    turned(g, "Lens glass", [(0.9, r * 0.80), (1.8, r * 0.52), (2.1, r * 0.05)], glass, 36)
+                    if r < 8:
+                        turned(g, "Lens iris", [(1.6, r * 0.36), (2.3, r * 0.30), (2.35, 0.05)], "MissileBlack", 24)
+            for f in (1, -1):
+                g.tube("Tilt cap", (0, f * 21, 0), (0, f * 23.4, 0), 8.6, metal, 8.0, 32)
+                g.tube("Cap screw", (0, f * 23.4, 0), (0, f * 24.2, 0), 2.4, "Bolt", n=6)
+        label = rounded(-12, 12, 128, 135, 0.2)
+        tile(g, "Caution label", top, label[:-1], "MissileBlack", U, 0.4)
+        line(g, top, [label], lampy, 0.5, 0.6)
+        tile(g, "Caution mark", top, [(-9.6, 129.4), (-5.4, 129.4), (-7.5, 133.6)], lampy, U, 0.7)
+        text(g, "BOLT", 10, top, lampy, U, (4, 131.5), 0.7)
+        line(g, top, [[(-30, 118), (30, 118)], [(-34, -108), (34, -108)]], seam, 0.6, 0.3)
+
+        # Underneath the nose: a downward camera, a range finder and small covers.
+        eye(g, under(0, 126, 0.3), D, 7.5, dark, "LensBlue", 0.40, metal)
+        for f in (1, -1):
+            c = Vector(under(f * 17, 126, 0))
+            g.tube("Range finder", c, c - Vector((0, 0, 1.6)), 3.6, "MissileBlack", 3.3, 24)
+            g.tube("Finder glass", c - Vector((0, 0, 1.4)), c - Vector((0, 0, 2.0)), 2.4, "Cobalt", n=20)
+        for x0, x1 in ((62, 82), (88, 110)):
+            line(g, under, [rounded(-26, 26, x0, x1, 0.12)], seam, 0.7, 0.35)
+            screws(g, under, [(f * 22.5, x) for f in (1, -1) for x in (x0 + 4, x1 - 4)], 1.7)
+        text(g, "ANDURIL", 30, under, "MissileBlack", D, (0, 72), 0.4)
+
+        # Each arm folds at a latched hinge: a cast knuckle and lever, a woven carbon tube, and a clamp under the motor.
+        for i, (sx, f, m) in enumerate(motors):
+            root = Vector((100, f * 46, 107)) if sx > 0 else Vector((-112, f * 46, 127))
+            way, long = (m - root).normalized(), (m - root).length
+            g.tube("Arm hinge", root - Vector((0, 0, 24)), root + Vector((0, 0, 13)), 14.5, dark, 13.8, 40)
+            g.torus("Hinge joint", root + Vector((0, 0, 13)), U, 11.5, 0.7, metal, 36, 5)
+            g.tube("Hinge pin", root + Vector((0, 0, 12)), root + Vector((0, 0, 14.6)), 5.0, "Bolt", n=6)
+            with k.placed(g, Matrix.Translation(root) @ way.to_track_quat("X", "Z").to_matrix().to_4x4()):
+                limb(g, "Arm knuckle", [(0, 0, 0, 12, 11), (18, 0, 0, 14, 12.5), (34, 0, 0, 15.6, 14.4), (46, 0, 0, 16, 15.4)], dark, e=0.45, steps=3)
+                g.tube("Arm collar", (45, 0, 0), (86, 0, 0), 16.2, dark, n=40)
+                for x in (50, 80):
+                    g.torus("Collar groove", (x, 0, 0), A, 16.2, 0.6, "MissileBlack", 40, 5)
+                limb(g, "Latch lever", [(8, 0, 13, 9.5, 3.4), (24, 0, 19.5, 9.5, 3.0), (52, 0, 20, 8.0, 2.6), (72, 0, 22, 6.4, 2.2)], metal, e=0.45, steps=3, n=28)
+                g.tube("Latch pin", (15, -11.5, 15), (15, 11.5, 15), 3.0, "Bolt", n=18)
+                for y in (1, -1):
+                    g.tube("Knuckle bolt", (30, y * 14.4, 0), (30, y * 17.2, 0), 3.4, "Bolt", n=6)
+                    g.tube("Clamp bolt", (long - 24, y * 14, -9), (long - 24, y * 14, 9), 2.4, "Bolt", n=10)
+                    g.box("Clamp ear", (long - 24, y * 14, 0), (18, 8, 11), dark, 1.4)
+                g.tube("Arm tube", (84, 0, 0), (long - 34, 0, 0), 12.6, "Carbon", n=40)
+                skin = lambda u, v, gap: Vector((u, (12.6 + gap) * cos(v / 12.6), (12.6 + gap) * sin(v / 12.6)))
+                k.twill(g, skin, [(89, -39.4), (long - 38, -39.4), (long - 38, 39.4), (89, 39.4)], size=8.4, paint=panel, lift=0.3)
+                over = lambda u, v, gap: skin(u, 12.6 * pi / 2 + v, gap)
+                for j in range(8):  # narrow strips, to follow the round tube
+                    tile(g, "Arm label", over, [(94, 1.5 * j - 6), (116, 1.5 * j - 6), (116, 1.5 * j - 4.5), (94, 1.5 * j - 4.5)], "Fog", U, 0.55)
+                k.outward(k.letters(g, f"M{i + 1}", 10, lambda a, b: over(105 + a, -b, 0.9), "MissileBlack", 4), Vector(U))
+                g.tube("Motor clamp", (long - 38, 0, 0), (long - 6, 0, 0), 15.4, dark, n=40)
+                g.torus("Clamp lip", (long - 38, 0, 0), A, 15.2, 0.8, "MissileBlack", 40, 5)
+            up = lambda a, b, q, paint, name, end=None, m=m: g.tube(name, m + Vector((0, 0, a)), m + Vector((0, 0, b)), q, paint, end, 40)
+            up(-13, 12, 18, dark, "Motor mount")
+            up(-18, -13, 13, dark, "Mount cap", 17.4)
+            up(8, 12.4, 22.6, "Launcher", "Motor plate")
+            for j in range(6):
+                a = j * tau / 6
+                spot = m + Vector((18.6 * cos(a), 18.6 * sin(a), 0))
+                g.box("Mount rib", spot, (4.4, 3.0, 21), dark, 0.8, Matrix.Rotation(a, 4, "Z"))
+                g.tube("Mount screw", m + Vector((9 * cos(a), 9 * sin(a), -17)), m + Vector((9 * cos(a), 9 * sin(a), -19)), 1.8, "Bolt", n=8)
+            motor(g, (m.x, m.y, m.z + 12), 25, 18, "MissileBlack")
+        k.quiet(g, 40)
+    for i, (sx, f, m) in enumerate(motors):
+        folding(g, T @ (m + Vector((0, 0, 37.5))), 190 * s, 33 * s, f if sx > 0 else -f, (0.80, -0.55, 0.30, -1.05)[i], "BoltProp")
+
+
 EXHIBITS = {
+    "bolt": ("Bolt", bolt),
     "mavic3": ("DJI-Mavic-3", mavic),
     "evomax": ("Autel-EVO-Max", evomax),
 }

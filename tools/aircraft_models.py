@@ -28,7 +28,6 @@ import fine_russia
 import fine_turkey
 import fine_ukraine
 import fine_us
-import fleet_models
 from aircraft_studio import save_studio
 from fleet_geometry import TRIM, Sculpt
 from mathutils.bvhtree import BVHTree
@@ -106,7 +105,7 @@ fine = {
 }
 fleet = {
     "xbat": fine["xbat"],
-    "bolt": ("Bolt", fleet_models.bolt),
+    "bolt": fine["bolt"],
     "vbat": fine["vbat"],
     "ghostx": fine["ghostx"],
     "mq9": fine["mq9"],

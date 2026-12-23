@@ -245,7 +245,7 @@ export const proxy: Record<string, Airframe> = {
 const spans: Record<string, number> = {
   vbat: 3.1,
   xbat: 3.67,
-  bolt: 1.64,
+  bolt: 2.4,
   ghostx: 2.35,
   mq9: 3.9,
   mq1b: 4.1,

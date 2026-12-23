@@ -37,7 +37,6 @@ TRIM = {
     "Cobalt": "244164",
     "Cerulean": "266d8e",
     "Pewter": "778692",
-    "Sand": "c7c5bb",
 }
 
 
