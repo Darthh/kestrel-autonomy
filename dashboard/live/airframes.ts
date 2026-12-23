@@ -257,7 +257,7 @@ const spans: Record<string, number> = {
   mavic3: 2.55, evomax: 2.86, mq28: 3.34, vampire: 2.86, orlan10: 3.16, leleka: 2.39,
   shark: 3.48, tb2: 4.05, mohajer6: 3.65, ch95: 4.15, wingloong2: 4.34, hermes900: 4.05,
   shahed238: 2.97, shahed136: 3.04, lancet: 3.03, switchblade600: 2.76, hx2: 2.44, warmate: 3.37,
-  hornet: 3.75, harop: 3.28, fp1: 3.6, liutyi: 4.04, gerbera: 2.43, molniya: 2.11, ram2x: 1.85, fpv: 1.09,
+  hornet: 3.75, harop: 3.28, fp1: 3.61, liutyi: 4.04, gerbera: 2.43, molniya: 2.11, ram2x: 1.87, fpv: 1.09,
 };
 const vertex = `
 attribute vec3 position,normal;

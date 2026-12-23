@@ -21,8 +21,6 @@ PALETTE = {
     "Vampire battery": "3a4046",
     "Orlan grey": "a3abad",
     "Orlan shade": "6f797d",
-    "Leleka grey": "858d8b",
-    "Leleka graphite": "464d4f",
     "Shark grey": "b9c0c3",
     "Shark charcoal": "3f474d",
     "Front UA blue": "1f5aa6",
@@ -337,95 +335,6 @@ def orlan10(g):
     g.box("Catapult shoe", (-0.12, 0, -0.06), (0.1, 0.04, 0.03), "Charcoal", 0.008)
 
 
-def leleka(g):
-    # Ukrainian DeViRo Leleka-100: compact pod, broad high wing, V-tail, rear pusher prop.
-    hull = body(g, 
-        [
-            (0.6, 0.02, 0.022, 0.0),
-            (0.57, 0.058, 0.06, 0.0),
-            (0.5, 0.083, 0.085, 0.002),
-            (0.3, 0.096, 0.1, 0.006),
-            (0.02, 0.09, 0.094, 0.012),
-            (-0.25, 0.06, 0.064, 0.022),
-            (-0.5, 0.036, 0.038, 0.026),
-            (-0.58, 0.03, 0.03, 0.026),
-        ],
-        "Leleka grey",
-        "Leleka fuselage",
-        4,
-        48,
-        exponent=0.85,
-    )
-    hull.band(0.46, 0.004, "Leleka graphite")
-    hull.band(-0.12, 0.004, "Leleka graphite")
-    hull.panel("Nose cap", 0.5, 0.6, -pi, pi, "Leleka graphite", 0.001)
-    hull.hatch(-0.06, 0.12, 1.15, 1.99, "Leleka grey", "Leleka graphite")
-    hull.hatch(0.33, 0.44, 1.2, 1.94, "Leleka graphite", "Leleka graphite")
-    hull.panel("Belly", -0.3, 0.45, -2.35, -0.79, "Leleka graphite")
-    for d, a in [(1, 0), (-1, pi)]:
-        side_words(g, hull, "LELEKA-100", 0.2, -0.3, 0.0, d, "Mark")
-        # Blue over yellow: on the -Y flank the upper half lies below pi.
-        up, down = ((a + 0.01, a + 0.2), (a - 0.2, a - 0.01)) if d > 0 else ((a - 0.2, a - 0.01), (a + 0.01, a + 0.2))
-        hull.panel("Flag blue", 0.3, 0.38, *up, "Front UA blue", 0.0024)
-        hull.panel("Flag yellow", 0.3, 0.38, *down, "Front UA yellow", 0.0024)
-    for d in (-1, 1):
-        wing = g.wing(
-            [
-                (0.004, 0.22, 0.345, 0.098, 0.036),
-                (0.48, 0.21, 0.325, 0.108, 0.033),
-                (1.02, 0.15, 0.225, 0.132, 0.024),
-                (1.13, 0.12, 0.165, 0.138, 0.018),
-                (1.17, 0.095, 0.11, 0.14, 0.012),
-            ],
-            "Leleka grey",
-            d,
-            "Broad wing",
-            "Leleka graphite",
-        )
-        wing.seams(0.74, [0.07, 0.5, 1.06], "Leleka graphite", "Leleka grey")
-        wing.seams(0.74, [0.07, 0.5, 1.06], "Leleka graphite", "Leleka grey", -1)
-        wing.stripe(0.07, 1.1, 0.02, 0.07, "Leleka graphite")
-        wing.stripe(1.08, 1.1, 0.04, 0.95, "Front UA yellow")
-        wing.stripe(1.1, 1.12, 0.04, 0.95, "Front UA blue")
-        body(g, 
-            [(0.25, 0.01, 0.008, 0.09), (0.17, 0.035, 0.03, 0.098), (-0.04, 0.03, 0.028, 0.095),
-             (-0.12, 0.006, 0.006, 0.09)],
-            "Leleka grey",
-            "Wing root",
-            3,
-            24,
-            0.05 * d,
-            0.8,
-        )
-        # V-tail: a lifting surface whose height grows with span.
-        tail = g.wing(
-            [
-                (0.008, -0.33, 0.17, 0.03, 0.013),
-                (0.12, -0.37, 0.14, 0.03 + 0.12 * 0.8, 0.011),
-                (0.27, -0.43, 0.095, 0.03 + 0.27 * 0.8, 0.008),
-                (0.29, -0.445, 0.07, 0.03 + 0.29 * 0.8, 0.006),
-            ],
-            "Leleka grey",
-            d,
-            "V-tail",
-            "Leleka graphite",
-        )
-        tail.stripe(0.03, 0.26, 0.72, 0.98, "Leleka graphite")
-        tail.stripe(0.03, 0.26, 0.72, 0.98, "Leleka graphite", -1)
-        flag(tail, 0.14, 0.26, 0.05, 0.68, ["Front UA blue", "Front UA yellow"], (1, -1))
-    # Rear electric motor and pusher prop.
-    g.tube("Motor fairing", (-0.57, 0, 0.026), (-0.62, 0, 0.026), 0.03, "Leleka graphite", 0.026, 24)
-    g.tube("Motor bell", (-0.62, 0, 0.026), (-0.645, 0, 0.026), 0.026, "Bolt", 0.022, 24)
-    g.prop((-0.655, 0, 0.026), 0.17, "X", -1, offset=0.3)
-    g.ball("Spinner", (-0.665, 0, 0.026), (0.03, 0.018, 0.018), "Leleka graphite", 18, 8)
-    # Gimbal under the nose, antennas and belly skid.
-    g.globe(0.3, -0.155, 0.72, "Leleka graphite")
-    g.tube("GPS dome", (-0.05, 0, 0.12), (-0.05, 0, 0.132), 0.026, "Porcelain", 0.02, 20)
-    g.tube("Whip antenna", (-0.32, 0, 0.07), (-0.37, 0, 0.21), 0.004, "Sole", 0.0025, 8)
-    g.box("Belly skid", (0.05, 0, -0.098), (0.4, 0.04, 0.014), "Leleka graphite", 0.006)
-    g.tube("Pitot", (0.45, 0.07, -0.04), (0.6, 0.07, -0.04), 0.004, "Steel", n=8)
-
-
 def shark(g):
     # Ukrainian Ukrspecsystems Shark: long high wing, twin booms, inverted V-tail, pusher motor.
     pod = body(g, 
@@ -528,6 +437,5 @@ EXHIBITS = {
     "fpv": ("FPV-Quad", fpv),
     "vampire": ("Vampire", vampire),
     "orlan10": ("Orlan-10", orlan10),
-    "leleka": ("Leleka-100", leleka),
     "shark": ("Shark", shark),
 }

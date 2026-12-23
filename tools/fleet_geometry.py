@@ -130,7 +130,8 @@ class Wing:
         self.start, self.end = rows[0][0], rows[-1][0]
         n = 40
         rings = []
-        for y in sorted(set([r[0] for r in rows] + list(borders))):
+        spans = sorted(set([r[0] for r in rows] + list(borders)))
+        for y in [y for i, y in enumerate(spans) if i == 0 or y - spans[i - 1] > 1e-6]:  # twin rings would dent the skin
             rings.append([self.at(y, (1 - cos(tau * i / n)) / 2, 1 if i < n / 2 else -1, 0) for i in range(n)])
         flip = (sign > 0) != vertical
         obj = g.loft(name, rings, paint, flip=flip)
