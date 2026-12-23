@@ -82,7 +82,8 @@ vec3 photoAt(vec2 p) {
   return neutral(textureGrad(whole,q/float(TILES),dx/float(TILES),dy/float(TILES)).rgb);
 }
 float lit(vec3 p,vec3 n) {
-  vec3 c = (sunClose*vec4(p+n*.35,1.)).xyz*.5+.5;
+  // Land outside the square can lie past the far end of the maps. Not every graphics chip clamps that depth to 1 itself.
+  vec3 c = min((sunClose*vec4(p+n*.35,1.)).xyz*.5+.5,1.);
   float edge = max(abs(c.x-.5),abs(c.y-.5)), sum = 0.;
   if (edge<.49) {
     float px = 1./float(textureSize(shadowClose,0).x);
@@ -90,7 +91,7 @@ float lit(vec3 p,vec3 n) {
     sum /= 9.;
     if (edge<.44) return sum;
   }
-  c = (sunView*vec4(p+n*2.4,1.)).xyz*.5+.5;
+  c = min((sunView*vec4(p+n*2.4,1.)).xyz*.5+.5,1.);
   float rim = max(abs(c.x-.5),abs(c.y-.5));
   if (rim>.499) return 1.;
   float px = 1./float(textureSize(shadow,0).x), wide = 0.;
