@@ -319,9 +319,8 @@ def neuron(g):
 
 
 def delta(g, style):
-    """Three display sculptures. The panel lines, ports and trim are decorative paint."""
+    """Two display sculptures. The panel lines, ports and trim are decorative paint."""
     charcoal = style == "shahed238"
-    pearl = style == "lucas"
     if charcoal:
         hull, wing, mask, seam, accent = "Ash", "Ash", "Basalt", "Onyx", "Ochre"
         span = 1.246
@@ -336,22 +335,6 @@ def delta(g, style):
             (1.34, 0.088, 0.081, -0.015),
             (1.53, 0.038, 0.042, -0.027),
             (1.59, 0.004, 0.006, -0.033),
-        ]
-    elif pearl:
-        hull, wing, mask, seam, accent = "Glacier", "Porcelain", "Ice", "Sterling", "SlateBlue"
-        span = 1.39
-        profile = [
-            (-1.14, 0.111, 0.092, 0.0),
-            (-1.083, 0.137, 0.12, 0.005),
-            (-0.878, 0.16, 0.16, 0.004),
-            (-0.39, 0.189, 0.169, 0.012),
-            (0.168, 0.189, 0.156, 0.008),
-            (0.54, 0.161, 0.13, -0.002),
-            (0.994, 0.153, 0.12, -0.005),
-            (1.275, 0.129, 0.105, -0.013),
-            (1.404, 0.082, 0.071, -0.022),
-            (1.437, 0.045, 0.039, -0.026),
-            (1.45, 0.009, 0.009, -0.027),
         ]
     else:
         hull, wing, mask, seam, accent = "Parchment", "Parchment", "Linen", "Putty", "Trim"
@@ -369,10 +352,9 @@ def delta(g, style):
             (1.543, 0.008, 0.009, -0.028),
         ]
     shell = g.body(profile, hull, "Satin centre shell", steps=6, sides=64, exponent=0.93)
-    cuff = 0.725 if pearl else 0.802
-    shell.band(cuff, 0.081 if charcoal else 0.049, accent, 0.0016, "Nose livery")
+    shell.band(0.802, 0.081 if charcoal else 0.049, accent, 0.0016, "Nose livery")
     for dx in (-0.057, 0.057):
-        shell.band(cuff + dx, 0.007, seam, 0.002)
+        shell.band(0.802 + dx, 0.007, seam, 0.002)
     for x in [-1.047, -0.76, -0.241, 0.32, 1.22]:
         shell.band(x, 0.004, seam, 0.0013)
     if charcoal:
@@ -389,24 +371,14 @@ def delta(g, style):
                 "Fine stencil", 0.552 + 0.019 * j, 0.562 + 0.019 * j, mid - 0.193, mid + 0.127, seam, 0.003
             )
         # Looped section changes keep the delicate seam paint glued to the model.
-        if pearl:
-            rows = [
-                (0.024, 0.876, 1.955, -0.008, 0.114),
-                (0.184, 0.647, 1.745, -0.008, 0.097),
-                (0.37, 0.401, 1.514, -0.009, 0.081),
-                (0.95, -0.348, 0.82, -0.018, 0.054),
-                (1.337, -0.792, 0.416, -0.006, 0.036),
-                (span, -0.835, 0.38, -0.006, 0.029),
-            ]
-        else:
-            rows = [
-                (0.026, 0.965, 2.052, -0.018, 0.115),
-                (0.17, 0.692, 1.807, -0.013, 0.096),
-                (0.304, 0.46, 1.577, -0.009, 0.083),
-                (0.79, -0.326, 0.855, -0.003, 0.054),
-                (span - 0.041, -0.821, 0.402, 0.001, 0.04),
-                (span, -0.873, 0.355, 0.002, 0.028),
-            ]
+        rows = [
+            (0.026, 0.965, 2.052, -0.018, 0.115),
+            (0.17, 0.692, 1.807, -0.013, 0.096),
+            (0.304, 0.46, 1.577, -0.009, 0.083),
+            (0.79, -0.326, 0.855, -0.003, 0.054),
+            (span - 0.041, -0.821, 0.402, 0.001, 0.04),
+            (span, -0.873, 0.355, 0.002, 0.028),
+        ]
         w = g.wing(rows, wing, d, "Swept panel", seam, borders=[span * 0.44, span * 0.8])
         for i, (a, b) in enumerate(pairwise(rows)):
             a, b = a[0], b[0]
@@ -427,10 +399,9 @@ def delta(g, style):
         # Two thin tip plates with inlaid colour blocks and staggered pinstripes.
         p = span * d
         y = p - 0.012 * d
-        z0 = -0.088 if pearl else -0.177
         fin = g.wing(
             [
-                (z0, -0.963, 0.214, y, 0.009),
+                (-0.177, -0.963, 0.214, y, 0.009),
                 (-0.035, -0.85, 0.365, y, 0.015),
                 (0.031, -0.847, 0.372, y, 0.015),
                 (0.291, -0.929, 0.264, y, 0.011),
@@ -446,24 +417,13 @@ def delta(g, style):
             for a, b in pairwise(fin.rows):
                 fin.stripe(a[0], b[0], 0.787, 0.805, seam, face)
             fin.stripe(0.035, 0.099, 0.15, 0.762, mask, face)
-            if pearl:
-                fin.stripe(0.257, 0.281, 0.026, 0.963, "SlateBlue", face)
-                fin.stripe(0.232, 0.247, 0.04, 0.95, "Sterling", face)
-            else:
-                for i, color in enumerate(("Red", "Porcelain", "Jade")):
-                    fin.stripe(0.209 + i * 0.023, 0.232 + i * 0.023, 0.09, 0.725, color, face, 0.0027)
-                fin.stripe(0.146, 0.158, 0.18, 0.653, seam, face)
-        if pearl:
-            g.side_text("LUCAS", 0.137, (-1.047, y + d * 0.017, 0.164), d, "Seal")
+            for i, color in enumerate(("Red", "Porcelain", "Jade")):
+                fin.stripe(0.209 + i * 0.023, 0.232 + i * 0.023, 0.09, 0.725, color, face, 0.0027)
+            fin.stripe(0.146, 0.158, 0.18, 0.653, seam, face)
         # Skin-following miniature paintwork.
         for j in range(4):
             w.stripe(0.432 + 0.014 * j, 0.437 + 0.014 * j, 0.218, 0.273, seam, 1, 0.003)
-        if pearl:
-            if d < 0:
-                g.logo(w, 0.664, 0.234, "LUCAS", "Shadow", 0.412, False)
-            else:
-                g.roundel(w, 0.677, 0.057, "Shadow", "Glacier", 0.424)
-        elif charcoal:
+        if charcoal:
             w.stripe(0.951, 0.971, 0.197, 0.503, "Ochre", 1, 0.003)
             w.stripe(0.977, 0.982, 0.197, 0.503, "Ochre", 1, 0.003)
         else:
@@ -520,22 +480,11 @@ def delta(g, style):
             "Top fairing",
             sides=40,
         )
-        if pearl:
-            g.box("Spine surround", (-0.28, 0, 0.184), (0.359, 0.196, 0.041), "Sterling", 0.018)
-            g.box("Spine panel", (-0.28, 0, 0.204), (0.333, 0.181, 0.014), "Ice", 0.006)
-            for d in (-1, 1):
-                for j in range(3):
-                    g.ball(
-                        "Fastener", (-0.39 + j * 0.103, 0.072 * d, 0.21), (0.005, 0.005, 0.003), "Steel", 12, 6
-                    )
-            shell.panel("Chin panel", 0.878, 1.08, 4.38, 5.04, "Trim")
-        else:
-            shell.hatch(-0.381, -0.028, 1.166, 1.976, mask, seam)
+        shell.hatch(-0.381, -0.028, 1.166, 1.976, mask, seam)
 
 
 EXHIBITS = {
     "neuron": ("nEUROn", neuron),
-    "lucas": ("LUCAS", lambda g: delta(g, "lucas")),
     "shahed238": ("Shahed-238", lambda g: delta(g, "shahed238")),
     "shahed136": ("Shahed-136", lambda g: delta(g, "shahed136")),
 }

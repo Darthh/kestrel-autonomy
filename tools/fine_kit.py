@@ -20,6 +20,7 @@ PALETTE = {
     "Bay": "cfd3cd", "BayRib": "a9b0a6", "Hose": "23272b", "Wire": "b9893b",
     "Soot": "3c4146", "Burnt": "6d5a4c", "Liner": "97784c", "Titanium": "7f7a74", "CopperPipe": "a5623c", "CopperDark": "6f4029",
     "Weave": "1d2126", "Lens": "1f5e54", "LensBlue": "264a7a", "Gold": "a88c55", "RedTag": "b3262b", "Tyre": "15181b", "Alloy": "b4bbc0",
+    "PropWood": "b98a54", "PropDark": "7d5630",
 }
 
 DOWN = 1.5 * pi  # the angle of a hull's keel
@@ -703,3 +704,126 @@ def tail_rotor(g, centre, r, chord, sign, paint="BatWhite", stripes=("Red", "Ice
     x, y, z = centre
     for a, b, q0, q1, m in ((0.35, 0.95, 0.75, 0.6, "Alloy"), (0.95, 1.75, 1.35, 1.0, "Pewter")):
         g.tube("Tail gearbox", (x, y - side * h * 2 * a, z), (x, y - side * h * 2 * b, z), h * q0, m, h * q1, 24)
+
+
+def sheet(origin, u, v):
+    """A flat surface through `origin`, spanned by two directions, that faces u x v."""
+    origin, u, v = Vector(origin), Vector(u), Vector(v)
+    n = u.cross(v).normalized()
+    return lambda a, b, gap: origin + a * u + b * v + gap * n
+
+
+def prism(g, name, outline, x0, x1, paint, lean=(0.0, 0.0), r=0.004, n=3, trim=0.004):
+    """A (y, z) outline drawn along x, its corners rounded to `r` and its ends eased by `trim`. Each end leans by a share of its height."""
+    ring = []
+    for a, p, b in zip(outline[-1:] + outline[:-1], outline, outline[1:] + outline[:1]):
+        a, p, b = Vector(a), Vector(p), Vector(b)
+        c, d = (p + (q - p).normalized() * min(r, (q - p).length * 0.45) for q in (a, b))
+        ring += [(1 - t) ** 2 * c + 2 * t * (1 - t) * p + t * t * d for t in (i / n for i in range(n + 1))]
+    mid = sum(ring, Vector((0, 0))) / len(ring)
+    size = max((p - mid).length for p in ring)
+    way = 1 if x1 > x0 else -1
+    rings = []
+    for x, k, tilt in ((x0, 1 - trim / size, lean[0]), (x0 + way * trim, 1, lean[0]), (x1 - way * trim, 1, lean[1]), (x1, 1 - trim / size, lean[1])):
+        rings.append([(x + tilt * (p.y - mid.y), *(mid + (p - mid) * k)) for p in ring])
+    obj = g.loft(name, rings, paint)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    return crisp(obj, 28)
+
+
+def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1):
+    """A propeller with twisted blades, a clamped hub and its bolts. `pitch` is the advance per turn in radii, and `front` the side its bolts show on."""
+    start = len(g.parts)
+    for i in range(blades):
+        first = len(g.parts)
+        rows = [(r * t, chord * a, chord * c, 0, chord * w) for t, a, c, w in ((0.05, 0.26, 0.52, 0.26), (0.13, 0.36, 0.68, 0.20), (0.28, 0.50, 1.00, 0.13), (0.50, 0.48, 0.96, 0.10), (0.72, 0.42, 0.78, 0.085), (0.88, 0.35, 0.56, 0.075), (0.96, 0.28, 0.40, 0.06), (1.0, 0.17, 0.17, 0.03))]
+        w = g.wing(rows, paint, 1, "Propeller blade", None, borders=[r * (0.2 + 0.05 * j) for j in range(15)])
+        for face in (1, -1):
+            w.stripe(0.45 * r, 0.97 * r, 0.0, 0.085, edge, face, 0.0006, "Leading edge guard")
+            w.stripe(0.90 * r, 0.95 * r, 0.09, 0.98, edge, face, 0.0006, "Tip band")
+        turn = Matrix.Rotation(offset + i * tau / blades, 4, "Z")
+        for obj in g.parts[first:]:
+            for v in obj.data.vertices:  # twist, so that every station advances alike
+                a = math.atan(pitch / tau / max(0.10, v.co.y / r))
+                x, z = v.co.x, v.co.z
+                v.co.x, v.co.z = x * cos(a) - z * sin(a), x * sin(a) + z * cos(a)
+            obj.data.transform(turn if sign > 0 else turn @ Matrix.Diagonal((-1, 1, 1, 1)))
+            if sign < 0:
+                obj.data.flip_normals()
+    q = max(0.075 * r, 0.42 * chord)
+    for z0, z1, k, m in ((-0.42, 0.42, 0.98, paint), (0.42, 0.56, 0.94, hub), (-0.56, -0.42, 0.94, hub), (0.56 * front, 0.86 * front, 0.42, "Steel"), (0.86 * front, 1.04 * front, 0.24, "Bolt")):
+        g.tube("Propeller hub", (0, 0, q * z0), (0, 0, q * z1), q * k, m, n=28)
+    for i in range(6):
+        a = i * tau / 6
+        x, y = q * 0.68 * cos(a), q * 0.68 * sin(a)
+        g.tube("Propeller bolt", (x, y, q * 0.56 * front), (x, y, q * 0.74 * front), q * 0.13, "Bolt", n=6)
+    g.rotor(start, centre, axis, sign)
+
+
+def boxer(g, centre, s, roll=0.0, pipes=True, case="Alloy"):
+    """A flat-twin piston engine ahead of a pusher propeller, `s` from its shaft to each cylinder head: finned cylinders,
+    plugs and leads, carburettor and filter, exhaust cans."""
+    with placed(g, Matrix.Translation(centre) @ Matrix.Rotation(roll, 4, "X") @ Matrix.Scale(s, 4)):
+        turned(g, "Crankcase", [(0.34, 0.15), (0.34, 0.27), (0.12, 0.31), (-0.14, 0.31), (-0.28, 0.25), (-0.34, 0.17), (-0.60, 0.14)], case, 32)
+        turned(g, "Propeller flange", [(-0.58, 0.20), (-0.66, 0.20)], "Steel", 28)
+        turned(g, "Case joint", [(0.012, 0.325), (-0.012, 0.325)], "Pewter", 32)
+        for i in range(8):
+            a = (i + 0.5) * tau / 8
+            turned(g, "Case bolt", [(0.04, 0.026), (-0.05, 0.026)], "Bolt", 6, (0, 0.335 * cos(a), 0.335 * sin(a)))
+        for y in (1, -1):
+            for z in (1, -1):
+                g.tube("Engine mount", (0.28, y * 0.17, z * 0.17), (0.74, y * 0.27, z * 0.27), 0.034, "Steel", n=12)
+                g.tube("Mount rubber", (0.60, y * 0.24, z * 0.24), (0.74, y * 0.27, z * 0.27), 0.062, "Rubber", n=16)
+            g.tube("Cylinder", (0, y * 0.24, 0), (0, y * 0.80, 0), 0.165, "Pewter", n=24)
+            for i in range(9):
+                r = 0.245 if i > 1 else 0.215
+                g.tube("Cooling fin", (0, y * (0.33 + 0.053 * i), 0), (0, y * (0.349 + 0.053 * i), 0), r, case, n=28)
+            g.tube("Cylinder head", (0, y * 0.80, 0), (0, y * 0.92, 0), 0.215, case, 0.150, 28)
+            for i in range(5):
+                g.box("Head fin", ((i - 2) * 0.072, y * 0.91, 0), (0.018, 0.10, 0.30), case)
+            g.tube("Spark plug", (0, y * 0.90, 0), (0, y * 1.02, 0), 0.036, "Ice", n=12)
+            g.tube("Plug cap", (0, y * 1.00, 0), (0, y * 1.09, 0), 0.055, "Seal", 0.040, 14)
+            g.line("Plug lead", curve([(0, y * 1.07, 0), (0.12, y * 1.04, 0.14), (0.26, y * 0.70, 0.32), (0.40, y * 0.24, 0.30)], 5), 0.022, "RedTag", 7)
+            g.line("Inlet pipe", curve([(0.10, y * 0.62, 0.16), (0.16, y * 0.48, 0.34), (0.20, y * 0.16, 0.42)], 5), 0.055, "Rubber", 12)
+            if pipes:
+                g.line("Exhaust stub", curve([(-0.04, y * 0.60, -0.16), (-0.04, y * 0.60, -0.34), (0.02, y * 0.50, -0.46)], 5), 0.062, "Burnt", 14)
+                turned(g, "Exhaust can", [(0.42, 0.05), (0.38, 0.115), (-0.24, 0.115), (-0.28, 0.05)], "Titanium", 24, (0, y * 0.44, -0.50))
+                for x in (0.30, 0.07, -0.16):
+                    g.torus("Can band", (x, y * 0.44, -0.50), (1, 0, 0), 0.115, 0.010, "Steel", 24, 5)
+                g.tube("Exhaust tip", (-0.26, y * 0.44, -0.50), (-0.44, y * 0.44, -0.55), 0.040, "Burnt", n=14)
+                g.tube("Exhaust hole", (-0.439, y * 0.44, -0.55), (-0.443, y * 0.44, -0.551), 0.030, "MissileBlack", n=12)
+        g.box("Carburettor", (0.20, 0, 0.44), (0.22, 0.24, 0.20), "Titanium", 0.025)
+        g.tube("Air filter", (0.20, 0, 0.54), (0.20, 0, 0.80), 0.135, "Seal", n=24)
+        for i in range(5):
+            g.torus("Filter pleat", (0.20, 0, 0.575 + 0.048 * i), (0, 0, 1), 0.136, 0.011, "Launcher", 24, 5)
+        g.tube("Filter cap", (0.20, 0, 0.80), (0.20, 0, 0.83), 0.142, "Steel", n=24)
+        g.box("Ignition unit", (0.48, 0, 0.30), (0.12, 0.40, 0.16), "Launcher", 0.02)
+        g.line("Fuel line", curve([(0.20, 0.12, 0.42), (0.34, 0.22, 0.38), (0.60, 0.20, 0.10)], 5), 0.018, "Wire", 7)
+
+
+def linkage(g, wing, y, hinge, reach=0.05, high=0.018, face=1, paint="Seal"):
+    """The horn on a control surface and the rod that moves it from a slot in the wing."""
+    chord = sample(wing.rows, y)[1]
+    up = Vector((0, 0, face))
+    a, b = (Vector(wing.at(y, hinge + d / chord, face, 0)) for d in (-reach, high * 0.5))
+    g.box("Servo slot", a + up * 0.0006, (reach * 0.42, reach * 0.12, 0.0012), "MissileBlack")
+    g.tube("Servo arm", a, a + up * high * 0.72, high * 0.10, paint, n=8)
+    fin = [(high * 0.55, 0), (-high * 0.62, high * 1.0), (-high * 0.95, high * 0.95), (-high * 0.75, 0)]
+    with placed(g, Matrix.Translation(b) @ Matrix.Diagonal((1, 1, face, 1))):
+        plate(g, "Control horn", fin, high * 0.16, paint, 0.1)
+    end = b + Vector((-high * 0.70, 0, face * high * 0.80))
+    g.tube("Control rod", a + up * high * 0.66, end, high * 0.075, "Alloy", n=8)
+    for c in (a + up * high * 0.66, end):
+        g.ball("Rod end", c, (high * 0.13,) * 3, "Steel", 10, 6)
+
+
+def flag(g, at, wide, high, paints):
+    """Level bands of colour on a surface at(across, up, gap), first paint on top."""
+    face = (Vector(at(0, 0, 0.01)) - Vector(at(0, 0, 0))).normalized()
+    n = len(paints)
+    for i, paint in enumerate(paints):
+        outward(g.patch("Flag", lambda u, v, i=i: at(lerp(-wide / 2, wide / 2, u), high * (0.5 - (i + v) / n), 0.0018), paint, 8, 3), face)["flat"] = True

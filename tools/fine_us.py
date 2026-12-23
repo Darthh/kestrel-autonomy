@@ -1,4 +1,4 @@
-"""Detailed builders for the MQ-1B Predator and the MQ-8B and MQ-8C Fire Scouts.
+"""Detailed builders for the MQ-1B Predator, the MQ-8B and MQ-8C Fire Scouts, Ghost-X and LUCAS.
 
 Measured in metres from dimensioned drawings and photographs, then scaled to hangar units. Like the rest of the fleet they
 carry nothing: exterior art only.
@@ -15,6 +15,8 @@ from fleet_geometry import lerp, sample
 PALETTE = {
     "PredGrey": "8d969c", "PredDome": "aab1b5", "PredSeam": "5f696f", "PredDark": "3d464c",
     "ScoutGrey": "9ba3a8", "ScoutPanel": "8a9398", "ScoutSeam": "646d73", "ScoutDark": "3a4248",
+    "GhostFrame": "454b51", "GhostPack": "3a3f45", "GhostPanel": "5a6168", "GhostDark": "1c2024", "GhostEye": "c3c9cb", "GhostBlade": "2a2e33",
+    "LucasSkin": "9fabb7", "LucasPanel": "b9c2ca", "LucasTip": "6d757c", "LucasSeam": "5e6972", "LucasDark": "2d3338",
 }
 
 
@@ -489,8 +491,382 @@ def _keel(hull, x, y):
     return z - below * max(0.0, 1 - min(1.0, abs(y) / w) ** (2 / e)) ** (e / 2)
 
 
+def ghost(g):
+    """Built in hangar units from photographs and line drawings: an open frame with a pack on each flank, on three legs."""
+    frame, pack, panel, dark, tag = "GhostFrame", "GhostPack", "GhostPanel", "GhostDark", "Caution"
+    mirror = lambda f, pts: [(f * y, z) for y, z in pts]
+    # The backbone: six ribbed bays, finned on top, with a toothed rail along each lower edge.
+    spine = [(-0.052, 0.066), (0.052, 0.066), (0.074, 0.040), (0.074, -0.030), (0.056, -0.050), (-0.056, -0.050), (-0.074, -0.030), (-0.074, 0.040)]
+    k.prism(g, "Backbone", spine, -0.265, 0.500, frame, r=0.007)
+    k.prism(g, "Nose block", [(y * 0.92, z * 0.88) for y, z in spine], 0.500, 0.540, dark, r=0.007)
+    k.prism(g, "Tail block", [(y * 0.86, z * 0.80) for y, z in spine], -0.300, -0.265, dark, r=0.007)
+    ends = [-0.265, -0.140, -0.015, 0.110, 0.235, 0.360, 0.500]
+    for a, b in zip(ends, ends[1:]):
+        for f in (1, -1):
+            side = k.sheet(((a + b) / 2, f * 0.074, 0.005), (-f, 0, 0), (0, 0, 1))
+            w = (b - a) / 2
+            seams(g, side, [rounded(-w * 0.86, w * 0.86, -0.028, 0.030, 0.22)], 0.0024, dark)
+            k.tile(g, "Bay panel", side, rounded(-w * 0.72, w * 0.72, -0.021, 0.023, 0.22)[:-1], panel, 0.0010, (0, f, 0), 2, 0.05)
+            fasteners(g, side, [(u * w * 0.93, v) for u in (1, -1) for v in (-0.030, 0.032)], 0.0024)
+            g.box("Frame rib", (a, f * 0.074, 0.005), (0.007, 0.006, 0.070), dark, 0.0015)
+            slope = k.sheet(((a + b) / 2, f * 0.063, 0.053), (-f, 0, 0), (0, -f * 0.022, 0.026))
+            for i in range(5):
+                k.tile(g, "Vent", slope, [(u * 0.010 + (i - 2) * 0.018, v) for u, v in ((-0.3, -0.36), (0.3, -0.36), (0.3, 0.36), (-0.3, 0.36))], "MissileBlack", 0.0008, (0, f, 1), 1, 0.1)
+    for i in range(62):  # cooling fins, clear of the mast
+        x = -0.255 + i * 0.0122
+        if not 0.045 < x < 0.165 and not -0.200 < x < -0.130:
+            g.box("Cooling fin", (x, 0, 0.0695), (0.0046, 0.098, 0.009), dark)
+    for x, long in ((-0.232, 0.030), (0.260, 0.050), (0.420, 0.060)):
+        g.box("Deck cover", (x, 0, 0.074), (long, 0.070, 0.010), panel, 0.003)
+        for dx in (-0.38, 0.38):
+            for y in (0.027, -0.027):
+                g.tube("Cover screw", (x + dx * long, y, 0.078), (x + dx * long, y, 0.0805), 0.0026, "Bolt", n=6)
+    for f in (1, -1):
+        g.box("Lower rail", (0.120, f * 0.050, -0.057), (0.760, 0.016, 0.012), dark, 0.003)
+        for i in range(47):
+            g.box("Rail tooth", (-0.252 + i * 0.0162, f * 0.059, -0.0585), (0.0075, 0.006, 0.009), "Seal")
+    k.prism(g, "Belly tray", [(-0.044, -0.050), (0.044, -0.050), (0.034, -0.072), (-0.034, -0.072)], -0.240, 0.470, "Launcher", r=0.004)
+    under = k.sheet((0, 0, -0.072), (0, 1, 0), (1, 0, 0))
+    for x0, x1 in ((-0.22, -0.10), (-0.08, 0.02), (0.20, 0.32), (0.34, 0.45)):
+        hatch(g, under, -0.026, 0.026, x0, x1, "Bolt", "Bolt", (2, 5), 0.10, 0.0016)
+    for i in range(9):
+        g.box("Belly fin", (0.045 + i * 0.016, 0, -0.077), (0.006, 0.056, 0.012), dark)
+    outward(k.letters(g, "GHOST-X", 0.090, lambda a, b: under(b, 0.395 - a, 0.0016), "Ice"), Vector((0, 0, -1)))
+
+    # A battery pack leans out on each flank, latched to the rail, with its label on the sloping front.
+    for f in (1, -1):
+        shape = mirror(f, [(0.084, -0.046), (0.140, -0.052), (0.182, -0.020), (0.172, 0.052), (0.106, 0.070), (0.084, 0.052)])
+        k.prism(g, "Battery pack", shape, -0.235, 0.255, pack, (0.05, -0.32), 0.008)
+        k.prism(g, "Pack nose", [(0.131 * f + (y - 0.131 * f) * 0.90, 0.007 + (z - 0.007) * 0.90) for y, z in shape], 0.250, 0.268, dark, (-0.32, -0.32), 0.008)
+        k.prism(g, "Pack tail", [(0.131 * f + (y - 0.131 * f) * 0.90, 0.007 + (z - 0.007) * 0.90) for y, z in shape], -0.248, -0.232, dark, (0.05, 0.05), 0.008)
+        out = k.sheet((0.010, f * 0.177, 0.016), (-f, 0, 0), (0, -f * 0.139, 0.990))
+        seams(g, out, [rounded(-0.212, 0.205, -0.030, 0.030, 0.2)], 0.0020, dark)
+        fasteners(g, out, [(lerp(-0.222, 0.215, i / 9), v) for i in range(10) for v in (-0.0245, 0.0245)], 0.0022)
+        text = k.letters(g, "GHOST-X", 0.135, lambda a, b: out(a - 0.040 * f, b + 0.004, 0.0016), "Ice")
+        outward(text, Vector((0, f, 0)))
+        outward(k.letters(g, "ANDURIL", 0.070, lambda a, b: out(a + 0.130 * f, b + 0.012, 0.0016), "Fog"), Vector((0, f, 0)))
+        for i, w in enumerate((0.066, 0.050, 0.060, 0.034)):
+            k.tile(g, "Label line", out, [(0.130 * f + q * w / 2, -0.006 - 0.0075 * i + v) for q, v in ((-1, -0.0011), (1, -0.0011), (1, 0.0011), (-1, 0.0011))], "Fog", 0.0014, (0, f, 0), 1, 0.1)
+        lid = k.sheet((0.010, f * 0.139, 0.061), (-f, 0, 0), (0, -f * 0.965, 0.262))
+        seams(g, lid, [rounded(-0.200, 0.190, -0.020, 0.020, 0.25)], 0.0018, dark)
+        lower = k.sheet((0.010, f * 0.161, -0.036), (f, 0, 0), (0, f * 0.795, 0.606))
+        seams(g, lower, [[(-0.215, 0), (0.215, 0)]], 0.0018, dark)
+        fasteners(g, lower, [(lerp(-0.2, 0.2, i / 8), v) for i in range(9) for v in (0.016, -0.016)], 0.0020)
+        slope = k.sheet((0.2705, f * 0.131, 0.008), (0, f, 0), (-0.305, 0, 0.952))
+        for i, w in enumerate((0.050, 0.030, 0.040, 0.026, 0.044)):
+            k.tile(g, "Label line", slope, [(q * w / 2 - (0.05 - w) / 2, 0.026 - 0.011 * i + v) for q, v in ((-1, -0.0014), (1, -0.0014), (1, 0.0014), (-1, 0.0014))], "Ice", 0.0014, (1, 0, 0.3), 1, 0.1)
+        for x in (-0.170, 0.030, 0.200):
+            g.box("Pack bracket", (x, f * 0.080, -0.050), (0.030, 0.030, 0.012), dark, 0.003)
+            g.box("Pack latch", (x, f * 0.096, -0.059), (0.024, 0.016, 0.008), tag, 0.002)
+            g.torus("Latch ring", (x, f * 0.108, -0.062), (0, 0.3, 1), 0.0075, 0.0021, tag, 16, 6)
+        # Looms loop out from under the pack to the tail block.
+        for x, d, r in ((-0.120, 0.050, 0.0045), (-0.205, 0.062, 0.0052), (0.080, 0.036, 0.0036)):
+            g.line("Loom", k.curve([(x + 0.044, f * 0.072, -0.052), (x + 0.034, f * 0.098, -0.052 - d * 0.7), (x, f * 0.104, -0.052 - d), (x - 0.034, f * 0.094, -0.052 - d * 0.7), (x - 0.044, f * 0.064, -0.050)], 6), r, "Rubber", 9)
+            g.tube("Loom plug", (x + 0.044, f * 0.072, -0.060), (x + 0.044, f * 0.072, -0.044), r * 1.8, "Steel", n=12)
+
+        # The two main legs, on hinges, splay out to rubber feet.
+        top, foot = Vector((0.062, f * 0.084, -0.050)), Vector((0.098, f * 0.318, -0.352))
+        g.box("Leg hinge", top + Vector((0, f * 0.004, 0.002)), (0.036, 0.030, 0.026), dark, 0.005)
+        g.tube("Hinge pin", top + Vector((-0.024, 0, 0)), top + Vector((0.024, 0, 0)), 0.0060, "Bolt", n=12)
+        g.torus("Leg lock", top.lerp(foot, 0.07), foot - top, 0.0115, 0.0036, tag, 20, 7)
+        g.tube("Leg", top, foot, 0.0090, frame, 0.0078, 18)
+        for t in (0.13, 0.52, 0.91):
+            g.tube("Leg sleeve", top.lerp(foot, t), top.lerp(foot, t + 0.05), 0.0116, dark, n=18)
+        g.ball("Foot", foot, (0.0165, 0.0165, 0.0190), "Sole", 20, 12)
+        g.torus("Foot tread", foot - Vector((0, 0, 0.008)), (0, 0, 1), 0.0135, 0.0034, "Seal", 20, 6)
+        # A stub aerial trails from each shoulder.
+        a, b = Vector((-0.120, f * 0.066, 0.052)), Vector((-0.262, f * 0.205, -0.078))
+        g.tube("Aerial socket", a, a.lerp(b, 0.20), 0.0088, "Pewter", n=16)
+        g.tube("Aerial", a.lerp(b, 0.16), b, 0.0108, dark, 0.0098, 18)
+        g.ball("Aerial tip", b, (0.0098,) * 3, dark, 16, 8)
+
+    # The nose: a two-eyed gimbal under a forked bracket that carries a sensor disc on each side.
+    c = Vector((0.612, 0, -0.082))
+    eye = "GhostEye"
+    g.tube("Gimbal cap", (c.x, 0, 0.050), (c.x, 0, 0.062), 0.050, "Pewter", 0.046, 36)
+    g.tube("Gimbal motor", (c.x, 0, -0.004), (c.x, 0, 0.050), 0.047, eye, 0.050, 40)
+    g.torus("Gimbal seam", (c.x, 0, 0.022), (0, 0, 1), 0.0487, 0.0014, "Seal", 40, 6)
+    for i in range(8):
+        a = i * pi / 4
+        g.tube("Cap screw", (c.x + 0.038 * cos(a), 0.038 * sin(a), 0.062), (c.x + 0.038 * cos(a), 0.038 * sin(a), 0.0645), 0.0030, "Bolt", n=6)
+    arm = [(c.x - 0.004, -0.030, 0.004), (c.x - 0.008, -0.070, -0.014), (c.x - 0.004, -0.092, -0.050), (c.x, -0.093, -0.088)]
+    g.line("Gimbal arm", k.curve(arm, 7), 0.0205, eye, 20)["flat"] = True
+    g.tube("Tilt motor", c + Vector((0, -0.112, -0.004)), c + Vector((0, -0.070, -0.004)), 0.040, eye, 0.042, 36)
+    g.tube("Tilt cap", c + Vector((0, -0.116, -0.004)), c + Vector((0, -0.112, -0.004)), 0.032, "Pewter", n=32)
+    for i in range(6):
+        a = i * pi / 3
+        g.tube("Tilt screw", c + Vector((0.034 * cos(a), -0.1125, -0.004 + 0.034 * sin(a))), c + Vector((0.034 * cos(a), -0.1145, -0.004 + 0.034 * sin(a))), 0.0026, "Bolt", n=6)
+    with k.placed(g, Matrix.Translation(c) @ Matrix.Rotation(0.10, 4, "Y")):
+        turned(g, "Camera drum", [(-0.066, 0.020), (-0.060, 0.046), (-0.040, 0.066), (-0.010, 0.0745), (0.030, 0.072), (0.052, 0.063), (0.060, 0.056)], eye, 44, (0, 0, 0.006))
+        k.prism(g, "Lower housing", [(-0.042, -0.030), (0.042, -0.030), (0.036, -0.088), (0.018, -0.100), (-0.018, -0.100), (-0.036, -0.088)], -0.034, 0.050, eye, (0.10, 0.22), 0.014, 5)
+        turned(g, "Main lens hood", [(0.056, 0.055), (0.068, 0.053), (0.068, 0.045), (0.052, 0.042)], dark, 44, (0, 0, 0.006), caps=False)
+        turned(g, "Main lens", [(0.053, 0.0430), (0.060, 0.034), (0.064, 0.018), (0.0655, 0.0006)], "Cobalt", 40, (0, 0, 0.006))
+        turned(g, "Lens ring", [(0.054, 0.0445), (0.0615, 0.0430), (0.0555, 0.0400)], "Pewter", 40, (0, 0, 0.006), caps=False)
+        turned(g, "Second lens hood", [(0.044, 0.026), (0.063, 0.025), (0.063, 0.020), (0.050, 0.019)], dark, 32, (0, 0, -0.066), caps=False)
+        turned(g, "Second lens", [(0.053, 0.0200), (0.058, 0.014), (0.0605, 0.0005)], "Gold", 28, (0, 0, -0.066))
+        for i in range(10):
+            a = i * 2 * pi / 10
+            turned(g, "Housing screw", [(0.0575, 0.0022), (0.0615, 0.0020)], "Bolt", 6, (0, 0.0600 * cos(a), 0.006 + 0.0600 * sin(a)))
+        for y in (0.044, -0.044):
+            for z in (-0.045, -0.075):
+                g.tube("Side screw", (0.005, y * 0.92, z), (0.005, y * 0.985, z), 0.0025, "Bolt", n=6)
+        drum = lambda u, v, gap: (u, (0.0745 + gap) * cos(v), 0.006 + (0.0745 + gap) * sin(v))
+        seams(g, drum, [[(-0.012, i * 2 * pi / 40) for i in range(41)]], 0.0018, "Seal", 0.0008, 1)
+    for f in (1, -1):
+        g.line("Sensor bracket", k.curve([(0.520, f * 0.046, 0.030), (0.556, f * 0.060, 0.070), (0.600, f * 0.082, 0.064), (0.650, f * 0.122, 0.022)], 6), 0.0085, dark, 10)
+        g.line("Bracket brace", [(0.530, f * 0.056, -0.004), (0.590, f * 0.092, 0.012), (0.646, f * 0.120, 0.018)], 0.0056, dark, 10)
+        g.box("Bracket root", (0.520, f * 0.050, 0.018), (0.030, 0.022, 0.050), dark, 0.004)
+        for z0, z1, r, m in ((-0.002, 0.018, 0.0290, dark), (-0.006, -0.002, 0.0270, eye), (0.018, 0.022, 0.0245, "Pewter")):
+            g.tube("Sensor disc", (0.656, f * 0.127, z0), (0.656, f * 0.127, z1), r, m, n=32)
+        g.tube("Sensor glass", (0.656, f * 0.127, -0.0085), (0.656, f * 0.127, -0.006), 0.0180, "LensBlue", n=28)
+
+    # Mast: three servos round the shaft push a swashplate, which feathers a two-blade head.
+    mx = 0.105
+    g.tube("Mast ring", (mx, 0, 0.062), (mx, 0, 0.082), 0.058, dark, 0.055, 40)
+    for i in range(18):
+        a = i * 2 * pi / 18
+        g.box("Ring gear", (mx + 0.0580 * cos(a), 0.0580 * sin(a), 0.074), (0.006, 0.007, 0.010), "Seal", rotation=Matrix.Rotation(a, 4, "Z"))
+    g.tube("Mast", (mx, 0, 0.070), (mx, 0, 0.296), 0.0105, "Alloy", n=22)
+    for i in range(3):
+        a = pi / 3 + i * 2 * pi / 3
+        turn = Matrix.Rotation(a, 4, "Z")
+        at = lambda r, z, t=0.0, turn=turn: Vector((mx, 0, z)) + turn @ Vector((r, t, 0))
+        g.box("Servo", at(0.037, 0.120), (0.030, 0.046, 0.066), frame, 0.004, turn)
+        g.box("Servo lid", at(0.037, 0.155), (0.032, 0.048, 0.006), dark, 0.002, turn)
+        g.box("Servo flange", at(0.037, 0.106), (0.012, 0.062, 0.005), dark, 0.001, turn)
+        for t in (-0.0265, 0.0265):
+            g.tube("Servo screw", at(0.037, 0.1085, t), at(0.037, 0.112, t), 0.0026, "Bolt", n=6)
+        for j in range(3):
+            g.box("Servo mark", at(0.0528, 0.112 + 0.009 * j), (0.0008, 0.026 - 0.006 * j, 0.0024), "Ice", rotation=turn)
+        g.tube("Servo horn hub", at(0.050, 0.140, -0.012), at(0.060, 0.140, -0.012), 0.0065, "Steel", n=14)
+        g.box("Servo horn", at(0.058, 0.143, 0.002), (0.004, 0.034, 0.008), "Alloy", 0.001, turn)
+        low, high = at(0.060, 0.144, 0.016), at(0.038, 0.206, 0.008)
+        g.tube("Servo rod", low, high, 0.0024, "Alloy", n=8)
+        for p in (low, high):
+            g.ball("Rod end", p, (0.0044,) * 3, "Steel", 12, 8)
+        g.line("Servo lead", k.curve([at(0.030, 0.090, 0.020), at(0.054, 0.080, 0.026), at(0.062, 0.070, 0.010)], 4), 0.0020, "Hose", 6)
+    for z0, z1, r, m in ((0.198, 0.206, 0.034, "Steel"), (0.206, 0.210, 0.030, tag), (0.210, 0.218, 0.031, "Alloy")):
+        g.tube("Swashplate", (mx, 0, z0), (mx, 0, z1), r, m, n=36)
+    head = 0.300
+    start, r = len(g.parts), 1.130
+    for i in range(2):
+        with k.placed(g, Matrix.Rotation(0.42 + i * pi, 4, "Z")):
+            rows = [(0.165, 0.014, 0.028, 0, 0.0120), (0.210, 0.018, 0.034, 0.001, 0.0095), (0.300, 0.024, 0.046, 0.003, 0.0080), (0.400, 0.036, 0.074, 0.006, 0.0085), (0.480, 0.043, 0.092, 0.009, 0.0090), (0.640, 0.042, 0.094, 0.014, 0.0085), (0.820, 0.032, 0.084, 0.021, 0.0075), (0.960, 0.014, 0.070, 0.027, 0.0062), (1.060, -0.010, 0.054, 0.032, 0.0050), (1.110, -0.030, 0.036, 0.034, 0.0036), (r, -0.044, 0.016, 0.035, 0.0018)]
+            w = g.wing(k.smooth_rows(rows, 4), "GhostBlade", 1, "Rotor blade")
+            for face in (1, -1):
+                seams(g, lambda y, u, gap, face=face: w.at(y, u, face, gap), [[(0.20, 0.10), (0.40, 0.10), (1.06, 0.10)], [(0.40, 0.80), (1.02, 0.80)]], 0.0016, "GhostPanel", 0.0008, 0.05)
+                w.stripe(1.030, 1.058, 0.03, 0.97, tag, face, 0.0008, "Tip band")
+            wing_text(g, w, "GX-114", 0.33, 0.50, 0.050, "Fog")
+            axis = Matrix.Rotation(pi / 2, 4, "Z")  # turned parts lie along x; the grips lie along the blade
+            with k.placed(g, axis):
+                turned(g, "Blade grip", [(0.034, 0.012), (0.036, 0.0165), (0.058, 0.0165), (0.060, 0.0205), (0.076, 0.0205), (0.078, 0.0160), (0.116, 0.0150), (0.118, 0.0185), (0.130, 0.0185), (0.133, 0.0140), (0.150, 0.0130)], "Seal", 28)
+                for x, q in ((0.047, 0.0170), (0.068, 0.0212), (0.097, 0.0160), (0.124, 0.0190)):
+                    g.torus("Grip band", (x, 0, 0), (1, 0, 0), q, 0.0011, "Alloy", 28, 5)
+            for z in (0.0085, -0.0085):
+                g.box("Blade cheek", (0, 0.166, z), (0.022, 0.052, 0.0045), "Launcher", 0.0015)
+            for y in (0.152, 0.182):
+                g.tube("Blade bolt", (0, y, -0.0140), (0, y, 0.0140), 0.0036, "Bolt", n=6)
+            g.box("Pitch arm", (0.021, 0.064, 0), (0.026, 0.011, 0.009), "Alloy", 0.002)
+            low, high = Vector((0.030, 0.018, -0.082)), Vector((0.032, 0.064, 0))
+            g.tube("Pitch link", low, high, 0.0023, "Alloy", n=8)
+            for p in (low, high):
+                g.ball("Rod end", p, (0.0045,) * 3, "Steel", 12, 8)
+    g.box("Head yoke", (0, 0, 0), (0.030, 0.074, 0.024), "Seal", 0.005, Matrix.Rotation(0.42, 4, "Z"))
+    for z0, z1, q, m in ((-0.022, 0.018, 0.0170, "Launcher"), (0.018, 0.024, 0.0140, tag), (0.024, 0.031, 0.0080, "Bolt"), (-0.080, -0.072, 0.0300, "Steel")):
+        g.tube("Head cap", (0, 0, z0), (0, 0, z1), q, m, n=28)
+    g.rotor(start, (mx, 0, head), "Z", 1)
+
+    # Satellite puck behind the mast.
+    for z0, z1, q, m in ((0.062, 0.074, 0.0320, dark), (0.074, 0.134, 0.0265, "Pewter"), (0.134, 0.139, 0.0245, "Steel")):
+        g.tube("Navigation puck", (-0.166, 0, z0), (-0.166, 0, z1), q, m, n=36)
+
+    # The boom, and a raked fin that carries the tail motor.
+    g.tube("Boom socket", (-0.285, 0, 0.008), (-0.345, 0, 0.010), 0.0310, dark, 0.0270, 32)
+    boom = lambda x, a, gap: (x, (0.0205 + gap) * cos(a), 0.010 + 0.008 * (-0.33 - x) / 0.7 + (0.0205 + gap) * sin(a))
+    g.loft("Boom", [[boom(x, i * 2 * pi / 30, 0) for i in range(30)] for x in (-0.300, -0.520, -0.760, -1.000)], frame, True, True)
+    for x in (-0.352, -0.640, -0.944):
+        g.tube("Boom clamp", boom(x, 0, -0.0205), boom(x - 0.016, 0, -0.0205), 0.0238, dark, n=30)
+        g.tube("Clamp screw", (x - 0.008, -0.010, boom(x, pi / 2, 0)[2] + 0.004), (x - 0.008, 0.010, boom(x, pi / 2, 0)[2] + 0.004), 0.0028, "Bolt", n=8)
+    for f, a0 in ((1, 0.0), (-1, pi)):
+        stencil(g, boom, "KEEP CLEAR OF TAIL ROTOR", -0.795, a0 + 0.10 * f, 0.170, "Ice", True, 49.0 * f, f > 0, 0.0008)
+        seams(g, boom, [[(-0.36, a0 - 0.55 * f), (-0.93, a0 - 0.55 * f)]], 0.0014, dark)
+    fin = [(-0.952, 0.034), (-1.008, 0.034), (-1.062, 0.150), (-1.050, 0.178), (-1.016, 0.178), (-1.002, 0.156)]
+    for f in (1, -1):
+        with k.placed(g, Matrix.Translation((0, f * 0.013, 0))):
+            plate(g, "Tail cheek", fin, 0.0065, frame, 0.10)
+        face = k.sheet((0, f * 0.0163, 0), (-f, 0, 0), (0, 0, 1))
+        hole = lambda x, h, q, f=f: rounded(-f * x - q, -f * x + q, h - q * 1.3, h + q * 1.3, 0.5)
+        for x, h in ((-0.990, 0.060), (-1.004, 0.090), (-1.018, 0.120)):
+            k.tile(g, "Lightening hole", face, hole(x, h, 0.0085)[:-1], "MissileBlack", 0.0007, (0, f, 0), 1, 0.05)
+            seams(g, face, [hole(x, h, 0.0095)], 0.0016, "Steel")
+        fasteners(g, face, [(-f * x, h) for x, h in ((-0.965, 0.044), (-0.997, 0.042), (-1.014, 0.152), (-1.050, 0.150), (-1.036, 0.170))], 0.0026)
+    for z0, z1, q, m in ((0.034, 0.046, 0.0190, dark), (0.046, 0.092, 0.0165, "Pewter"), (0.092, 0.096, 0.0150, "Steel")):
+        g.tube("Tail aerial", (-0.918, 0, z0), (-0.918, 0, z1), q, m, n=28)
+    tail = Vector((-1.034, 0, 0.158))
+    for y0, y1, q, m in ((-0.052, -0.018, 0.0290, dark), (-0.056, -0.052, 0.0230, "Pewter"), (-0.018, 0.022, 0.0170, "Seal"), (0.022, 0.034, 0.0100, "Alloy")):
+        g.tube("Tail motor", tail + Vector((0, y0, 0)), tail + Vector((0, y1, 0)), q, m, n=32)
+    for i in range(14):
+        a = i * 2 * pi / 14
+        g.box("Motor fin", tail + Vector((0.0290 * cos(a), -0.035, 0.0290 * sin(a))), (0.0050, 0.026, 0.0030), "Pewter", rotation=Matrix.Rotation(-a, 4, "Y"))
+    k.propeller(g, tail + Vector((0, 0.044, 0)), 0.158, 0.030, 3, -1, "GhostBlade", tag, "Y", 0.5, 0.8, "Seal")
+    g.line("Motor lead", k.curve([tail + Vector((0.010, -0.040, -0.022)), (-1.006, -0.030, 0.090), (-0.972, -0.026, 0.040), (-0.950, -0.018, 0.026)], 5), 0.0028, "Hose", 7)
+    # The tail leg folds on its own knuckle.
+    top, foot = Vector((-0.968, 0, -0.010)), Vector((-1.012, 0, -0.350))
+    g.box("Leg hinge", top + Vector((0, 0, -0.004)), (0.030, 0.034, 0.026), dark, 0.005)
+    g.tube("Hinge pin", top + Vector((0, -0.024, -0.008)), top + Vector((0, 0.024, -0.008)), 0.0062, "Bolt", n=12)
+    g.torus("Leg lock", top.lerp(foot, 0.10), foot - top, 0.0110, 0.0034, tag, 20, 7)
+    g.tube("Leg", top, foot, 0.0082, frame, 0.0070, 18)
+    for t in (0.16, 0.90):
+        g.tube("Leg sleeve", top.lerp(foot, t), top.lerp(foot, t + 0.05), 0.0106, dark, n=18)
+    g.ball("Foot", foot, (0.0145, 0.0145, 0.0165), "Sole", 20, 12)
+    k.quiet(g)
+
+
+def lucas(g):
+    """A delta of about 2.5 m span, measured from photographs: tube body, twin-cylinder pusher, a plate on each tip."""
+    s, nose = 1.0, 1.52
+    X = lambda d: (nose - d) * s
+    P = lambda d, y, z: Vector((X(d), y * s, z * s))
+    skin, panel, seam, dark = "LucasSkin", "LucasPanel", "LucasSeam", "LucasDark"
+    hull = Hull(g, "Fuselage", drawn(s, nose, [
+        (0.085, 0.098, 0.098, -0.098, 0, 1, 1), (0.14, 0.113, 0.113, -0.113, 0, 1, 1), (0.25, 0.134, 0.134, -0.134, 0, 1, 1), (0.42, 0.150, 0.150, -0.150, 0, 1, 1), (0.62, 0.157, 0.157, -0.157, 0, 1, 1),
+        (1.20, 0.158, 0.160, -0.158, 0, 1, 1), (1.90, 0.158, 0.164, -0.158, 0, 1, 1), (2.45, 0.156, 0.160, -0.156, 0, 1, 1), (2.70, 0.150, 0.150, -0.150, 0, 1, 1)]), skin, 5, 72)
+    body = hull.point
+    round_seams(g, hull, [X(d) for d in (0.30, 0.56, 0.92)], seam, bolts=34)
+    round_seams(g, hull, [X(d) for d in (1.42, 2.02, 2.52)], seam, 0.62, pi - 0.62, 16)
+    round_seams(g, hull, [X(d) for d in (1.42, 2.02, 2.52)], seam, pi + 0.62, 2 * pi - 0.62, 16)
+    seams(g, body, [[(X(0.32), a), (X(0.92), a)] for a in (0.0, pi)], 0.0020, seam)
+    # A camera ball looks out of the nose through a bolted ring.
+    turned(g, "Nose ring", [(X(0.098), 0.1035), (X(0.074), 0.1015), (X(0.070), 0.0960), (X(0.078), 0.0880)], panel, 48, caps=False)
+    for i in range(12):
+        a = (i + 0.5) * pi / 6
+        turned(g, "Ring bolt", [(X(0.076), 0.0032), (X(0.0685), 0.0028)], "Bolt", 6, (0, 0.0945 * cos(a), 0.0945 * sin(a)))
+    ball = lambda u, v, gap: (X(0.105) + (0.0895 + gap) * cos(u), (0.0895 + gap) * sin(u) * cos(v), (0.0895 + gap) * sin(u) * sin(v))
+    turned(g, "Camera ball", [(X(0.105) + 0.0895 * cos(t * pi / 28), max(0.0004, 0.0895 * sin(t * pi / 28))) for t in range(14, -1, -1)], "Fog", 44)
+    seams(g, ball, [[(1.05, i * 2 * pi / 40) for i in range(41)]], 0.0022, dark, 0.0008, 1)
+    for y, z, r, glass in ((-0.018, -0.012, 0.030, "Lens"), (0.034, 0.018, 0.015, "LensBlue"), (0.030, -0.030, 0.012, "Gold")):
+        way = Vector(((0.0895 ** 2 - y * y - z * z) ** 0.5, y, z))
+        rim = (0.0895 ** 2 - r * r) ** 0.5  # where the ball's surface meets the window
+        with k.placed(g, Matrix.Translation((X(0.105), 0, 0)) @ way.to_track_quat("X", "Z").to_matrix().to_4x4()):
+            turned(g, "Lens rim", [(rim - 0.010, r * 1.20), (rim + 0.005, r * 1.16), (rim + 0.005, r)], "Seal", 32, caps=False)
+            turned(g, "Lens glass", [(rim, r), (rim + 0.0040, r * 0.7), (rim + 0.0058, 0.0005)], glass, 32)
+
+    # The delta: thick where it fairs into the body, thin at its tips, elevons across the back.
+    rows = [(0.105, 0.90, 1.880, 0.000, 0.205), (0.150, 0.955, 1.825, 0.000, 0.182), (0.205, 1.030, 1.752, 0.000, 0.146), (0.280, 1.135, 1.650, 0.000, 0.116), (0.420, 1.332, 1.458, 0.000, 0.096), (0.700, 1.726, 1.074, 0.002, 0.074), (1.000, 2.148, 0.662, 0.004, 0.050), (1.215, 2.450, 0.366, 0.006, 0.032), (1.232, 2.475, 0.340, 0.006, 0.026)]
+    for f in (1, -1):
+        w = g.wing(k.smooth_rows(panelled(s, nose, rows), 3), skin, f, "Delta wing", None, borders=[0.12 + 0.035 * i for i in range(32)])
+        w.obj["flat"] = True  # its shadow would smear over the body
+        hinge = lambda y: 1 - 0.120 / sample(w.rows, y)[1]
+        chordwise = lambda y, d: (sample(w.rows, y)[0] - X(d)) / sample(w.rows, y)[1]
+        across = lambda d, y0, y1: [(lerp(y0, y1, i / 12), chordwise(lerp(y0, y1, i / 12), d)) for i in range(13)]  # straight joints, whatever the taper
+        for face in (1, -1):
+            on = lambda y, u, gap, face=face: w.at(y, u, face, gap)
+            line = [(lerp(0.30, 1.17, i / 16), hinge(lerp(0.30, 1.17, i / 16))) for i in range(17)]
+            seams(g, on, [line, [line[0], (0.30, 0.992)], [line[-1], (1.17, 0.988)], [(0.735, hinge(0.735)), (0.735, 0.992)]], 0.0034, dark, 0.0012, 0.05, "Elevon hinge")
+            fasteners(g, on, [(y, u - 0.022) for y, u in line[1:-1]], 0.0015)
+            seams(g, on, [[(y, 0.05), (y, hinge(y))] for y in (0.45, 0.735, 1.02)] + [across(d, y0, y1) for d, y0, y1 in ((1.42, 0.26, 0.44), (1.86, 0.26, 0.74), (2.36, 0.26, 1.10))], 0.0018, seam, 0.0010, 0.04)
+            fasteners(g, on, [(y + d, lerp(0.09, hinge(y) - 0.04, i / 22)) for y in (0.45, 0.735, 1.02) for d in (-0.009, 0.009) for i in range(23)], 0.0013)
+            for y, d, a, b in ((0.60, 2.10, 0.075, 0.085), (0.88, 2.48, 0.070, 0.060), (0.38, 2.12, 0.045, 0.080)):
+                hatch(g, on_wing(w, y, chordwise(y, d), face), -a, a, -b, b, seam, "Bolt", (5, 4), 0.12, 0.0020, r=0.0016)
+            w.stripe(0.24, 1.21, 0.0, 0.020, panel, face, 0.0008, "Leading edge tape")
+            for y in (0.60, 0.80):
+                k.linkage(g, w, y, hinge(y), 0.085, 0.030, face, dark)
+        for d, y, u in ((1.62, 0.30, 0.30), (2.18, 0.30, 0.66)):  # drain and vent slots
+            c = Vector(w.at(y, u, 1, 0))
+            g.box("Flush aerial", c + Vector((0, 0, 0.001)), (0.052, 0.016, 0.005), dark, 0.002, Matrix.Rotation(-0.5 * f if d < 2 else 1.57, 4, "Z"))
+        tip_light(g, w, 1.205, 0.30, 0.8)
+        for y, d in ((0.60, 2.26), (0.88, 2.20)):
+            wing_text(g, w, "NO STEP", y, chordwise(y, d), 0.075, dark)
+        wing_text(g, w, "LUCAS" if f > 0 else "FLM 136", 0.57, chordwise(0.57, 1.80), 0.190, dark)
+        insignia(g, on_wing(w, 0.66, 0.42, -1), 0.062, dark, panel)
+
+        # Six-sided plates stand on the tips, taller above than below.
+        y = f * 1.236
+        outline = [(X(2.455), 0.000), (X(2.600), 0.405), (X(2.835), 0.375), (X(2.850), -0.215), (X(2.640), -0.165)]
+        with k.placed(g, Matrix.Translation((0, y, 0))):
+            plate(g, "Tip plate", outline, 0.014, "LucasTip", 0.055)
+        for d in (1, -1):
+            wall = k.sheet((0, y + d * 0.0072, 0), (-d, 0, 0), (0, 0, 1))
+            line = [(-d * X(2.70), 0.350), (-d * X(2.72), -0.160)]
+            seams(g, wall, [line, [(-d * X(2.535), 0.140), (-d * X(2.815), 0.140)], [(-d * X(2.560), -0.075), (-d * X(2.815), -0.075)]], 0.0020, dark)
+            fasteners(g, wall, [(-d * X(2.690 + 0.004 * i), lerp(0.335, -0.150, i / 14)) for i in range(15)] + [(-d * X(q), 0.0) for q in (2.52, 2.60, 2.68, 2.76)], 0.0030)
+        wall = k.sheet((0, y + f * 0.0072, 0), (-f, 0, 0), (0, 0, 1))
+        outward(k.letters(g, "FLM-07", 0.125, lambda a, b: wall(a - f * X(2.755) + 0.0 * f, b + 0.215, 0.0016), "Ice"), Vector((0, f, 0)))
+        g.box("Plate bracket", (X(2.62), f * 1.222, 0.012), (0.120, 0.020, 0.010), "Pewter", 0.002)
+        g.box("Plate bracket", (X(2.62), f * 1.222, -0.006), (0.120, 0.020, 0.010), "Pewter", 0.002)
+
+    # Along the spine: satellite pucks, a flat-panel aerial in a raised tray, whips and hatches.
+    crown = lambda d: body(X(d), pi / 2)[2]
+    k.prism(g, "Aerial tray", [(-0.120, 0.120), (0.120, 0.120), (0.104, 0.186), (-0.104, 0.186)], X(2.36), X(1.86), skin, (0.6, -0.6), 0.010, 4)
+    k.prism(g, "Flat-panel aerial", [(-0.090, 0.184), (0.090, 0.184), (0.086, 0.200), (-0.086, 0.200)], X(2.31), X(1.91), "BatWhite", (0, 0), 0.006, 4)
+    lid = k.sheet((X(2.11), 0, 0.200), (1, 0, 0), (0, 1, 0))
+    seams(g, lid, [rounded(-0.185, 0.185, -0.074, 0.074, 0.16)], 0.0018, "Fog")
+    fasteners(g, k.sheet((X(2.11), 0, 0.186), (1, 0, 0), (0, 1, 0)), [(lerp(-0.23, 0.23, i / 8), y) for i in range(9) for y in (0.097, -0.097)], 0.0028)
+    outward(k.letters(g, "DO NOT PAINT", 0.120, lambda a, b: lid(-b, a, 0.0014), "Pewter"), Vector((0, 0, 1)))
+    for d, r, h, m in ((1.28, 0.034, 0.026, dark), (1.60, 0.026, 0.018, "Pewter")):
+        g.tube("Puck base", (X(d), 0, crown(d) - 0.004), (X(d), 0, crown(d) + 0.004), r * 1.22, panel, n=36)
+        g.tube("Navigation puck", (X(d), 0, crown(d) + 0.004), (X(d), 0, crown(d) + h), r, m, r * 0.90, 36)
+        for i in range(6):
+            a = i * pi / 3
+            g.tube("Puck bolt", (X(d) + r * 1.1 * cos(a), r * 1.1 * sin(a), crown(d) + 0.004), (X(d) + r * 1.1 * cos(a), r * 1.1 * sin(a), crown(d) + 0.0065), 0.0024, "Bolt", n=6)
+    for f in (1, -1):
+        a = Vector(body(X(0.80), pi / 2 - f * 0.62))
+        b = a + Vector((-0.060, f * 0.085, 0.165))
+        g.tube("Whip base", a - (b - a) * 0.03, a.lerp(b, 0.14), 0.0120, dark, 0.0085, 18)
+        g.tube("Whip aerial", a.lerp(b, 0.12), b, 0.0046, dark, 0.0040, 12)
+        g.ball("Whip tip", b, (0.0052,) * 3, dark, 12, 8)
+    for d0, d1, w in ((0.62, 0.86, 0.40), (1.02, 1.20, 0.55), (1.46, 1.84, 0.50)):
+        hatch(g, body, X(d1), X(d0), pi / 2 - w, pi / 2 + w, seam, "Bolt", (7, 6), 0.10, 0.0022, r=0.0018)
+    for f, a0, a1 in both_sides(-0.55, 0.55):
+        flank = hull.flank(f)
+        hatch(g, body, X(0.86), X(0.64), lerp(a0, a1, 0.18), lerp(a0, a1, 0.60) if f > 0 else lerp(a0, a1, 0.82), seam, "Bolt", (5, 4), 0.12, 0.0020, r=0.0018)
+        for d, up in ((0.40, -0.03), (0.47, 0.045)):  # static ports
+            c = Vector(flank(X(d), up, 0.0004))
+            g.tube("Port ring", c, c + Vector((0, f * 0.0016, 0)), 0.0115, "Pewter", n=24)
+            g.tube("Port", c + Vector((0, f * 0.0016, 0)), c + Vector((0, f * 0.0022, 0)), 0.0070, "MissileBlack", n=20)
+        stencil(g, flank, "SPEKTREWORKS", X(0.72), 0.085, 0.190, dark, True, 1.0, f > 0)
+        stencil(g, flank, "STATIC PORT", X(0.435), -0.062, 0.070, "Red", True, 1.0, f > 0)
+
+    # Underneath: the launch rail's shoes, a long bay cover, belly aerials and a pitot under the wing.
+    keel = lambda d: body(X(d), DOWN)[2]
+    hatch(g, body, X(1.92), X(1.10), DOWN - 0.62, DOWN + 0.62, seam, "Bolt", (14, 6), 0.08, 0.0026, panel, r=0.0020)
+    hatch(g, body, X(0.86), X(0.62), DOWN - 0.55, DOWN + 0.55, seam, "Bolt", (6, 5), 0.10, 0.0022, r=0.0018)
+    hatch(g, body, X(2.48), X(2.10), DOWN - 0.55, DOWN + 0.55, seam, "Bolt", (8, 5), 0.10, 0.0022, r=0.0018)
+    for d in (1.00, 2.04):
+        for f in (1, -1):
+            c = Vector(body(X(d), DOWN + f * 0.45))
+            g.box("Launch shoe", c - Vector((0, 0, 0.006)), (0.090, 0.022, 0.026), "Steel", 0.004)
+            g.box("Shoe pad", c - Vector((0, 0, 0.021)), (0.080, 0.026, 0.006), dark, 0.002)
+            for dx in (0.030, -0.030):
+                g.tube("Shoe bolt", c + Vector((dx, f * 0.0105, -0.006)), c + Vector((dx, f * 0.0145, -0.006)), 0.0045, "Bolt", n=6)
+    blade(g, X(0.98), 0.075, keel(0.98) + 0.020, 0.075, 0.050, dark, 0.35, False)
+    blade(g, X(2.30), 0, keel(2.30) + 0.001, 0.070, 0.050, dark, 0.35, False)
+    g.tube("Altimeter", (X(0.50), 0, keel(0.50) + 0.004), (X(0.50), 0, keel(0.50) - 0.007), 0.030, "Pewter", 0.027, 32)
+    g.tube("Altimeter glass", (X(0.50), 0, keel(0.50) - 0.007), (X(0.50), 0, keel(0.50) - 0.0085), 0.021, "LensBlue", n=28)
+    outward(k.letters(g, "LIFT HERE", 0.085, lambda a, b: body(X(2.06) + b, DOWN + a / 0.158, 0.0024), "Red"), Vector((0, 0, -1)))
+    outward(k.letters(g, "FLM 136", 0.160, lambda a, b: body(X(1.50) + b, DOWN + a / 0.158, 0.0030), dark), Vector((0, 0, -1)))
+    a = P(1.62, 0.52, -0.030)
+    g.line("Pitot mast", k.curve([a, a + Vector((0.004, 0, -0.040)), a + Vector((0.030, 0, -0.060)), a + Vector((0.170, 0, -0.060))], 6), 0.0050, "Alloy", 12)
+    g.box("Pitot foot", a + Vector((0, 0, -0.004)), (0.036, 0.016, 0.006), "Pewter", 0.002)
+    for f in (1, -1):
+        c = P(1.35, f * 0.21, -0.105)
+        g.tube("Drain mast", c, c + Vector((-0.014, 0, -0.026)), 0.0034, "Alloy", 0.0024, 10)
+
+    # The engine hangs in the open behind a scalloped firewall and turns a wooden propeller.
+    turned(g, "Firewall", [(X(2.700), 0.146), (X(2.712), 0.146), (X(2.714), 0.139)], "Steel", 48)
+    turned(g, "Engine bay", [(X(2.7145), 0.128), (X(2.7150), 0.0005)], "MissileBlack", 48, caps=False)
+    for i in range(10):
+        a = (i + 0.5) * pi / 5
+        turned(g, "Firewall bolt", [(X(2.713), 0.0042), (X(2.720), 0.0036)], "Bolt", 6, (0, 0.134 * cos(a), 0.134 * sin(a)))
+    k.boxer(g, (X(2.838), 0, 0.012), 0.170, 0.0, True)
+    k.propeller(g, (X(2.972), 0, 0.012), 0.360, 0.066, 2, 1, "PropWood", "PropDark", "X", 1.05)
+    k.quiet(g)
+
+
 EXHIBITS = {
     "mq1b": ("MQ-1B", predator),
     "mq8b": ("MQ-8B", fire_scout_b),
     "mq8c": ("MQ-8C", fire_scout_c),
+    "ghostx": ("Ghost-X", ghost),
+    "lucas": ("LUCAS", lucas),
 }
