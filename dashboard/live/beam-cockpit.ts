@@ -1,5 +1,5 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, and the instruments.
-import { countries, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
@@ -43,7 +43,7 @@ export class Cockpit {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.id = id;
-      button.textContent = models[id];
+      button.innerHTML = aircraftFlag(id) + models[id];
       button.onclick = () => this.show(id);
       button.ondblclick = () => void this.fly();
       list.append(button);
