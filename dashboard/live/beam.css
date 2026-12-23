@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
 :root{color-scheme:dark;background:#09090a;color:#fff;font:16px/1.4 var(--sans)}
-body,h1,p{margin:0}
+body,h1,h2,h3,p,dl,dd{margin:0}
 [hidden]{display:none!important}
 main{position:relative;height:100dvh;overflow:hidden;user-select:none}
 #city{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-3px}
@@ -38,3 +38,46 @@ footer a{color:inherit}
 @media(max-width:700px){.city{flex:1 0 100%}}
 #status.corner{inset:clamp(16px,2.2vw,34px) clamp(16px,2.2vw,34px) auto auto;transform:none;padding:8px 12px}
 @media(max-width:480px){#places{display:grid;grid-template-columns:1fr 1fr}#controls{bottom:58px}}
+.go{flex:1 0 auto;background:var(--accent);color:#110d0a;font-weight:600}
+.picked .go{flex:none}
+.go:hover{color:#110d0a;background:#ff9974}
+#companies{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#companies button{position:absolute;top:0;left:0;display:flex;align-items:center;gap:8px;min-height:36px;padding:5px 12px 5px 5px;background:#0b0b0ce8;border:1px solid var(--edge-hi);font:600 12.5px var(--sans);letter-spacing:0;pointer-events:auto;will-change:transform}
+#companies button::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:44px;background:linear-gradient(#fff,#fff6)}
+#companies img{width:24px;height:24px;display:block}
+.flying .hint,.flying header p{display:none}
+#flight{position:absolute;inset:0;pointer-events:none}
+#flight dl{position:absolute;left:50%;bottom:112px;transform:translateX(-50%);display:flex;gap:1px;background:var(--edge-hi);border:1px solid var(--edge-hi)}
+#flight dl div{min-width:104px;padding:8px 14px;background:#0b0b0ce0}
+dt{font:500 10.5px var(--mono);letter-spacing:.06em;color:#b9b9bd}
+dd{font:600 17px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.deck{display:flex;gap:1px}
+#flight .deck{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);background:var(--edge-hi);border:1px solid var(--edge-hi);pointer-events:auto}
+#advice{position:absolute;top:18%;left:50%;transform:translateX(-50%);max-width:90vw;padding:10px 16px;background:#050506d0;border:1px solid var(--edge-hi);font:500 13px var(--mono);text-align:center}
+#sight{position:absolute;top:50%;left:50%;width:220px;height:1px;background:linear-gradient(90deg,#fff 38%,#0000 38% 62%,#fff 62%);filter:drop-shadow(0 0 2px #000);transform:translate(-50%,-50%)}
+#sight i{position:absolute;left:50%;top:-3px;width:7px;height:7px;margin-left:-3.5px;border:1px solid #fff;border-radius:50%}
+.stick{display:none;position:absolute;bottom:190px;width:120px;height:120px;border:1px solid #ffffff80;border-radius:50%;background:#0b0b0c60;pointer-events:auto;touch-action:none}
+.stick i{position:absolute;inset:36px;border-radius:50%;background:#ffffffb0}
+#stick-left{left:20px}
+#stick-right{right:20px}
+@media(pointer:coarse){.stick{display:block}}
+dialog{width:min(980px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--edge-hi);background:#0b0b0c;color:#fff;overflow:auto}
+dialog::backdrop{background:#000a}
+#hangar form{display:grid;grid-template-columns:minmax(200px,280px) 1fr;grid-template-rows:auto minmax(0,1fr);gap:16px 24px;padding:24px;height:min(620px,calc(100dvh - 26px))}
+#hangar h2{grid-column:1/-1;font:600 24px/1.1 var(--sans);letter-spacing:-.02em}
+#aircraft{overflow:auto;display:grid;align-content:start;gap:1px;padding:3px}
+#aircraft button{text-align:left;min-height:38px;background:#141416}
+#aircraft button[aria-pressed=true]{background:var(--accent)}
+.picked{display:flex;flex-direction:column;min-width:0;min-height:0}
+#preview{flex:1;min-height:0;width:100%;object-fit:contain}
+#picked{font:600 22px/1.2 var(--sans);letter-spacing:-.02em}
+#picked-facts{margin:6px 0 16px;font:400 12.5px/1.5 var(--mono);color:#d5d5d8}
+@media(max-width:700px){
+  #hangar form{grid-template-columns:1fr;grid-template-rows:auto minmax(120px,1fr) auto;padding:16px}
+  #preview{height:170px;flex:none}
+  #flight dl{flex-wrap:wrap;width:calc(100% - 24px);bottom:auto;top:84px}
+  #flight dl div{flex:1;min-width:30%}
+  #advice{top:205px;width:max-content}
+  #flight .deck{width:calc(100% - 24px)}
+  #flight .deck button{flex:1;padding:0 4px;white-space:normal}
+}

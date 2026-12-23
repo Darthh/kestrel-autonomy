@@ -53,18 +53,20 @@ The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAss
 
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of five 8 × 8 km squares of San Diego County, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Sharper photos load around the place you are looking at.
+Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in squares, and **Area** switches between them. San Diego covers 20 × 20 km, La Jolla and UTC 16 × 16 km, and the others 8 × 8 km. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Sharper photos load around the place you are looking at.
 
 | Area | Holds |
 | --- | --- |
-| San Diego | Downtown, the bay and the Coronado Bridge, from the airport and Balboa Park to Hotel del Coronado |
+| San Diego | Downtown, the bay and the Coronado Bridge, from Mission Bay and Mission Valley to National City and the Chula Vista bayfront, and from Point Loma to Encanto |
 | Mission Bay | The bay and its islands, SeaWorld, Mission Beach, Ocean Beach Pier and Old Town |
 | Pacific Beach | The north-west of the Mission Bay square, with Crystal Pier |
-| La Jolla | The cove, Scripps Pier, Mount Soledad, UC San Diego and University City |
+| La Jolla and UTC | The cove, Scripps Pier, Mount Soledad, UC San Diego, the towers of UTC, Sorrento Valley and Sorrento Mesa, from Pacific Beach to Torrey Pines State Reserve |
 | Miramar | The air station, Miramar Road and the south of Mira Mesa |
 | Oceanside | The pier, the harbor and downtown, inland to Mission San Luis Rey |
 
-The buttons under **Area** go to its landmarks. About 140 buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, the California Tower, the Giant Dipper and Geisel Library.
+The buttons under **Area** go to its landmarks, and **Go to** lists its towns, neighborhoods and a few more landmarks. Hundreds of buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, Snapdragon Stadium, the ships at Naval Base San Diego, the Giant Dipper and Geisel Library.
+
+**Companies** shows or hides the logo and name of companies with their headquarters there, such as Sempra and Shield AI downtown, and Qualcomm and LPL Financial near UTC. Select one to go to its building.
 
 | Action | Mouse or touch | Keys |
 | --- | --- | --- |
@@ -73,6 +75,21 @@ The buttons under **Area** go to its landmarks. About 140 buildings, bridges, pi
 | Zoom | Scroll or pinch | + / − |
 
 **Time** moves the sun from 05:00 to 22:00 solar time. After sunset the windows and street lights come on. **Mesh** shows the triangles around the point you are looking at. [How the city is built, and its limits](../dashboard/live/assets/beam/README.md)
+
+### Fly a drone round the city
+
+**Fly a drone** opens the hangar. Pick any of its aircraft and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
+
+| Action | Keys | Gamepad and touch |
+| --- | --- | --- |
+| Multirotors and helicopters: fly ahead, back and sideways | W A S D | Right stick |
+| Multirotors and helicopters: climb and turn | Arrows, or Space, Shift, Q and E | Left stick |
+| Fixed wings: set the speed, and bank | W / S, and A / D | Right stick |
+| Fixed wings: climb and dive | Up / Down | Left stick |
+| Look round, move closer | | Drag, scroll |
+| Restart, change aircraft, leave | R, H, Esc | Buttons |
+
+This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one, has no battery and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
 ## Fly over the real city
 

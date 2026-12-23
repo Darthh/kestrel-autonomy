@@ -15,8 +15,9 @@
         id="city"
         tabindex="0"
         role="img"
-        aria-label="3D map of San Diego. Arrow keys move, Q and E turn, R and F tilt, plus and minus zoom."
+        aria-label="3D map of the city. Arrow keys move, Q and E turn, R and F tilt, plus and minus zoom."
       ></canvas>
+      <div id="companies" role="group" aria-label="Companies" hidden></div>
       <header>
         <h1>KestrelBeam</h1>
         <p id="where"></p>
@@ -24,11 +25,48 @@
       <p id="status" role="status">Loading the city</p>
       <form id="controls" aria-label="Map controls" hidden>
         <label class="city">Area <select id="city-name"></select></label>
+        <label class="city">Go to <select id="town"><option value="">Town or landmark</option></select></label>
         <div id="places" role="group" aria-label="Views"></div>
         <label class="time">Time <input id="hour" type="range" min="5" max="22" step="0.1" value="16" /><output id="clock" for="hour"></output></label>
         <button type="button" id="mesh" aria-pressed="false" title="Show the triangles the city is built from">Mesh</button>
         <button type="button" id="traffic" aria-pressed="true" title="Let the cars and people move">Traffic</button>
+        <button type="button" id="company" aria-pressed="true" title="Show companies with their headquarters here">Companies</button>
+        <button type="button" id="fly" class="go">Fly a drone</button>
       </form>
+      <section id="flight" aria-label="Flight" hidden>
+        <div id="sight" hidden><i></i></div>
+        <p id="advice" role="status"></p>
+        <dl>
+          <div><dt>Speed</dt><dd><span id="speed">0</span> km/h</dd></div>
+          <div hidden><dt>Throttle</dt><dd><span id="throttle">0</span>%</dd></div>
+          <div><dt>Altitude</dt><dd><span id="height">0</span> m</dd></div>
+          <div><dt>Clearance</dt><dd><span id="above">0</span> m</dd></div>
+          <div><dt>Heading</dt><dd id="heading">000° N</dd></div>
+        </dl>
+        <div class="stick" id="stick-left" aria-hidden="true"><i></i></div>
+        <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
+        <div class="deck">
+          <button type="button" id="eye" title="C">First person</button>
+          <button type="button" id="again" title="R">Restart</button>
+          <button type="button" id="swap" title="H">Change aircraft</button>
+          <button type="button" id="leave" title="Esc">Leave</button>
+        </div>
+      </section>
+      <dialog id="hangar" aria-labelledby="hangar-title">
+        <form method="dialog">
+          <h2 id="hangar-title">Pick an aircraft</h2>
+          <div id="aircraft" role="group" aria-label="Aircraft"></div>
+          <div class="picked">
+            <canvas id="preview" width="720" height="440" role="img" aria-label="The aircraft you picked"></canvas>
+            <h3 id="picked"></h3>
+            <p id="picked-facts"></p>
+            <div class="deck">
+              <button value="fly" class="go">Fly it</button>
+              <button value="">Cancel</button>
+            </div>
+          </div>
+        </form>
+      </dialog>
       <footer>
         <span class="hint">Drag to turn · Right-drag to move · Scroll to zoom</span>
         <span

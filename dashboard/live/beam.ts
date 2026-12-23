@@ -1,10 +1,27 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
+import { CompanyLabels } from "./beam-companies.ts";
+import { Cockpit } from "./beam-cockpit.ts";
+import { Blocks } from "./beam-model.ts";
 import { BeamScene } from "./beam-scene.ts";
 import type { View } from "./beam-scene.ts";
 
-/** Each area's name and views, and the city it lies in if that has another name. The first view opens. */
-const CITIES: Record<string, { name: string; folder?: string; views: Record<string, View> }> = {
-  "san-diego": { name: "San Diego", views: {
+/** Each area's name and views, the city it lies in if that has another name, and its towns and neighborhoods by latitude and
+ *  longitude, with a few more views among them. The first view opens. */
+const CITIES: Record<string, { name: string; folder?: string; views: Record<string, View>; towns?: Record<string, [number, number] | View> }> = {
+  "san-diego": { name: "San Diego", folder: "san-diego-wide", towns: {
+    "Little Italy": [32.7230, -117.1680], "Gaslamp Quarter": [32.7115, -117.1600], "East Village": [32.7120, -117.1510], "Barrio Logan": [32.6985, -117.1430],
+    "Logan Heights": [32.7010, -117.1290], "Golden Hill": [32.7185, -117.1340], "South Park": [32.7240, -117.1295], Hillcrest: [32.7480, -117.1610],
+    "Mission Hills": [32.7510, -117.1760], "Old Town": [32.7540, -117.1970], "Liberty Station": [32.7340, -117.2140], "Point Loma": [32.7230, -117.2330],
+    "Cabrillo National Monument": [32.6735, -117.2400], "Ocean Beach": [32.7480, -117.2480], "Mission Beach": [32.7710, -117.2520], "Mission Bay": [32.7800, -117.2300],
+    "Linda Vista": [32.7830, -117.1700], "Mission Valley": [32.7680, -117.1560], "University Heights": [32.7600, -117.1450], "North Park": [32.7480, -117.1300],
+    "Normal Heights": [32.7633, -117.1210], Kensington: [32.7640, -117.1060], "City Heights": [32.7490, -117.1010], "College Area": [32.7700, -117.0750],
+    Encanto: [32.7110, -117.0640], "National City": [32.6780, -117.0990], "Chula Vista Bayfront": [32.6310, -117.1070], "Coronado Village": [32.6900, -117.1790], "Silver Strand": [32.6420, -117.1470],
+    "Naval Base": { target: [3350, -3500, 15], yaw: 0.75, pitch: 0.3, distance: 1500 },
+    "North Island carrier": { target: [-2420, -300, 25], yaw: 2.7, pitch: 0.26, distance: 620 },
+    "Snapdragon Stadium": { target: [3713, 8348, 35], yaw: 0.7, pitch: 0.42, distance: 560 },
+    SeaWorld: { target: [-5985, 6330, 25], yaw: 0.5, pitch: 0.3, distance: 760 },
+    "Point Loma lighthouses": { target: [-7406, -4098, 130], yaw: 0.2, pitch: 0.24, distance: 260 },
+  }, views: {
     Downtown: { target: [-250, 640, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
     "USS Midway": { target: [-1239, 536, 24], yaw: 0.75, pitch: 0.32, distance: 440 },
     Waterfront: { target: [-1000, 1050, 15], yaw: 1.35, pitch: 0.2, distance: 900 },
@@ -31,7 +48,12 @@ const CITIES: Record<string, { name: string; folder?: string; views: Record<stri
     "Sail Bay": { target: [-2600, 1250, 5], yaw: 0.2, pitch: 0.28, distance: 1300 },
     "Kate Sessions Park": { target: [-1750, 3550, 90], yaw: 3.4, pitch: 0.3, distance: 1100 },
   } },
-  "la-jolla": { name: "La Jolla", views: {
+  "la-jolla": { name: "La Jolla and UTC", folder: "la-jolla-wide", towns: {
+    "La Jolla Village": [32.8450, -117.2740], "La Jolla Shores": [32.8580, -117.2550], "Bird Rock": [32.8150, -117.2700], "Pacific Beach": [32.7990, -117.2450],
+    "UTC": [32.8720, -117.2110], "University City South": [32.8510, -117.2080], "Torrey Pines Golf Course": [32.9010, -117.2470], "Torrey Pines State Reserve": [32.9200, -117.2540],
+    "Black's Beach": [32.8890, -117.2530], "Sorrento Valley": [32.9010, -117.2260], "Sorrento Mesa": [32.8970, -117.1960], "Mira Mesa": [32.9120, -117.1720],
+    Clairemont: [32.8180, -117.2000], "Kearny Mesa": [32.8280, -117.1680], "Los Peñasquitos Lagoon": [32.9290, -117.2540],
+  }, views: {
     "La Jolla": { target: [-1700, -700, 40], yaw: 0.75, pitch: 0.34, distance: 2700 },
     "La Jolla Cove": { target: [-2380, -1300, 15], yaw: 2.6, pitch: 0.32, distance: 800 },
     "Children's Pool": { target: [-2950, -1500, 5], yaw: 2.4, pitch: 0.4, distance: 260 },
@@ -39,7 +61,10 @@ const CITIES: Record<string, { name: string; folder?: string; views: Record<stri
     "UC San Diego": { target: [882, 2230, 130], yaw: 0.6, pitch: 0.32, distance: 330 },
     "Salk Institute": { target: [78, 2894, 118], yaw: 1.2, pitch: 0.5, distance: 280 },
     "Mount Soledad": { target: [217, -2350, 255], yaw: 0.6, pitch: 0.26, distance: 240 },
-    "University City": { target: [1713, 598, 125], yaw: 0.65, pitch: 0.24, distance: 420 },
+    "San Diego Temple": { target: [1713, 598, 125], yaw: 0.65, pitch: 0.24, distance: 420 },
+    "LPL Financial": { target: [3900, 1640, 145], yaw: 0.75, pitch: 0.3, distance: 620 },
+    Qualcomm: { target: [4850, 4150, 125], yaw: 0.5, pitch: 0.34, distance: 1100 },
+    Aventine: { target: [1940, 1090, 125], yaw: 0.35, pitch: 0.3, distance: 420 },
   } },
   miramar: { name: "Miramar", views: {
     Miramar: { target: [-100, -500, 135], yaw: 0.35, pitch: 0.36, distance: 2900 },
@@ -73,6 +98,8 @@ const copy = (v: View): View => ({ ...v, target: [...v.target] });
 const goal = copy(Object.values(PLACES)[0]),
   view = copy(goal);
 let scene: BeamScene,
+  labels: CompanyLabels,
+  cockpit: Cockpit,
   wire = 0,
   frame = 0,
   last = 0;
@@ -107,14 +134,18 @@ function tick(now: number) {
   // Never let the eye sink into a hill.
   const eye = scene.camera(view).eye;
   const floor = scene.height(eye[0], eye[1]) + 4;
-  const shot = scene.shot(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view);
+  const flying = !!cockpit.flight;
+  const shot = flying
+    ? cockpit.frame(dt, canvas.width / canvas.height)
+    : scene.shot(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view);
   // From higher up nothing on the streets can be made out.
-  const traffic = $("traffic").getAttribute("aria-pressed") === "true" && eye[2] < 2600;
+  const traffic = $("traffic").getAttribute("aria-pressed") === "true" && shot.eye[2] < 2600;
   if (traffic && last) scene.clock! += dt;
   scene.draw(shot, wire);
   scene.stream(PATH, shot, redraw);
-  last = moving || traffic ? now : 0;
-  if (moving || traffic) redraw();
+  if (!$("companies").hidden) labels.show(shot, canvas.clientWidth, canvas.clientHeight);
+  last = moving || traffic || flying ? now : 0;
+  if (last) redraw();
 }
 
 function resize() {
@@ -133,13 +164,14 @@ function turn(dx: number, dy: number) {
 }
 function move(right: number, ahead: number) {
   const [s, c] = [Math.sin(goal.yaw), Math.cos(goal.yaw)];
-  goal.target[0] = clamp(goal.target[0] + c * right + s * ahead, -4000, 4000);
-  goal.target[1] = clamp(goal.target[1] - s * right + c * ahead, -4000, 4000);
+  const edge = scene.size / 2;
+  goal.target[0] = clamp(goal.target[0] + c * right + s * ahead, -edge, edge);
+  goal.target[1] = clamp(goal.target[1] - s * right + c * ahead, -edge, edge);
   goal.target[2] = scene.height(goal.target[0], goal.target[1]) + 15;
   redraw();
 }
 function zoom(factor: number) {
-  goal.distance = clamp(goal.distance * factor, 45, 11000);
+  goal.distance = clamp(goal.distance * factor, 45, scene.size * 1.4);
   redraw();
 }
 function setHour() {
@@ -147,6 +179,53 @@ function setHour() {
   $("clock").textContent = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   scene.setHour(Number(hour.value));
   redraw();
+}
+
+/** Metres east and north of the middle for a place on the map, or null if it lies outside the square. */
+function spot(lat: number, lon: number): [number, number] | null {
+  const R = 6378137,
+    [w, s, e, n] = scene.site.meta.bounds3857;
+  const x = (((R * lon * Math.PI) / 180 - w) / (e - w) - 0.5) * scene.size,
+    y = ((R * Math.asinh(Math.tan((lat * Math.PI) / 180)) - s) / (n - s) - 0.5) * scene.size;
+  return Math.max(Math.abs(x), Math.abs(y)) < scene.size / 2 ? [x, y] : null;
+}
+function visit(place: View) {
+  if (cockpit.flight) return;
+  Object.assign(goal, copy(place));
+  // Turn the short way round.
+  goal.yaw += Math.round((view.yaw - goal.yaw) / (2 * Math.PI)) * 2 * Math.PI;
+  redraw();
+}
+
+function companies(blocks: Blocks) {
+  // The label points at the tallest part of the building at its address.
+  const roof = (x: number, y: number) => {
+    const near = [0, 20, -20, 40, -40].flatMap((dx) => [0, 20, -20, 40, -40].flatMap((dy) => blocks.parts(x + dx, y + dy).map(([, top]) => top)));
+    return Math.max(scene.height(x, y), ...near);
+  };
+  labels = new CompanyLabels($("companies"), spot, roof, ([x, y, z]) => visit({ target: [x, y, z - 25], yaw: goal.yaw, pitch: 0.32, distance: 520 }));
+  $("company").hidden = !labels.marks.length;
+  $("companies").hidden = !labels.marks.length;
+}
+
+/** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
+function fleet(blocks: Blocks) {
+  const world = { half: scene.size / 2, ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => blocks.parts(x, y) };
+  const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
+  cockpit = new Cockpit(scene, world, begin, () => {
+    const { flight } = cockpit;
+    const flying = !$("flight").hidden;
+    $("controls").hidden = flying;
+    document.body.classList.toggle("flying", flying);
+    if (!flying && flight) {
+      const [x, y, z] = flight.p;
+      Object.assign(goal, { target: [x, y, z], yaw: flight.yaw, pitch: 0.35, distance: 500 });
+      Object.assign(view, copy(goal));
+    }
+    canvas.focus();
+    redraw();
+  });
+  $("fly").onclick = () => cockpit.choose();
 }
 
 function listen() {
@@ -159,6 +238,13 @@ function listen() {
     const was = held.get(e.pointerId);
     if (!was) return;
     const [dx, dy] = [e.clientX - was[0], e.clientY - was[1]];
+    if (cockpit.chase) {
+      // In flight a drag looks round the aircraft.
+      cockpit.chase.around -= dx * 0.006;
+      cockpit.chase.above = clamp(cockpit.chase.above + dy * 0.004, -0.3, 1.4);
+      held.set(e.pointerId, [e.clientX, e.clientY]);
+      return;
+    }
     const metre = (goal.distance * 1.5) / canvas.clientWidth;
     if (held.size === 2) {
       // Two fingers move the map with their middle and zoom with their spread.
@@ -173,10 +259,12 @@ function listen() {
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0012));
+    const factor = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0012);
+    if (cockpit.chase) cockpit.chase.away = clamp(cockpit.chase.away * factor, 1.3, 14);
+    else zoom(factor);
   }, { passive: false });
   canvas.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || cockpit.flight) return;
     const step = goal.distance * 0.07;
     const action = {
       arrowup: () => move(0, step), w: () => move(0, step),
@@ -196,23 +284,32 @@ function listen() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
-    button.onclick = () => {
-      Object.assign(goal, copy(place));
-      // Turn the short way round.
-      goal.yaw += Math.round((view.yaw - goal.yaw) / (2 * Math.PI)) * 2 * Math.PI;
-      redraw();
-    };
+    button.onclick = () => visit(place);
     $("places").append(button);
   }
-  $("where").textContent = CITIES[CITY].name + ", 8 × 8 km";
+  const { name, towns = {} } = CITIES[CITY],
+    side = scene.size / 1000,
+    town = $<HTMLSelectElement>("town");
+  town.parentElement!.hidden = !Object.keys(towns).length;
+  for (const key of Object.keys(towns).sort()) town.append(new Option(key));
+  town.onchange = () => {
+    const place = towns[town.value],
+      here = Array.isArray(place) && spot(...place);
+    if (!Array.isArray(place)) visit(place);
+    else if (here) visit({ target: [...here, scene.height(...here) + 15], yaw: 0.6, pitch: 0.36, distance: 1300 });
+    town.selectedIndex = 0; // the same town can be picked again
+  };
+  $("where").textContent = `${name}, ${side} × ${side} km`;
   // Another city opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(CITIES)) $("city-name").append(new Option(name, key, false, key === CITY));
   $("city-name").onchange = () => location.replace("?city=" + $<HTMLSelectElement>("city-name").value);
   hour.addEventListener("input", setHour);
   if (still.matches) $("traffic").setAttribute("aria-pressed", "false");
-  for (const id of ["mesh", "traffic"])
+  for (const id of ["mesh", "traffic", "company"])
     $(id).onclick = () => {
-      $(id).setAttribute("aria-pressed", String($(id).getAttribute("aria-pressed") !== "true"));
+      const on = $(id).getAttribute("aria-pressed") !== "true";
+      $(id).setAttribute("aria-pressed", String(on));
+      if (id === "company") $("companies").hidden = !on;
       redraw();
     };
   new ResizeObserver(resize).observe(canvas);
@@ -222,6 +319,9 @@ try {
   const loading = new BeamScene(canvas);
   await loading.load(FOLDER);
   scene = loading;
+  const blocks = new Blocks(scene.city, scene.size, scene.starts);
+  companies(blocks);
+  fleet(blocks);
   listen();
   setHour();
   $("controls").hidden = false;
