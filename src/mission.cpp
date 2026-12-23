@@ -780,10 +780,9 @@ bt::Status Mission::land(const Vec3& target, bool entering, bool precise) {
 }
 
 double Mission::divertTime() const {
-  if (!in_.imu_ok) return kDivertImu;
-  if (in_.motor_ok) return kDivertBattery;
   // The rotor opposite a dead one idles to balance it, so the thrust of two is gone.
-  return s_.thrust_to_weight * (s_.rotors - 2) / s_.rotors >= kSpareThrust * weight() ? kDivertMotor : 0.0;
+  if (!in_.motor_ok && s_.thrust_to_weight * (s_.rotors - 2) / s_.rotors < kSpareThrust * weight()) return 0.0;
+  return !in_.imu_ok ? kDivertImu : !in_.motor_ok ? kDivertMotor : kDivertBattery;
 }
 
 double Mission::weight() const { return 1.0 + s_.payload_fraction + (in_.carrying ? s_.slung_mass / s_.rotor_spec.mass : 0.0); }

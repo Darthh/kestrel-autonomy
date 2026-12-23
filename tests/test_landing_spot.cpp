@@ -157,6 +157,14 @@ TEST(SafeLanding, ComesStraightDownWithoutThrustToSpare) {
   EXPECT_EQ(find(weak, "divert"), nullptr);
 }
 
+TEST(SafeLanding, ASecondFailureOnTheWayEndsTheDiversion) {
+  // The gyro trips the detector at 149.9 s over a pond, and the rotor that it cannot do without fails at 150 s.
+  const RunResult r = fly("motor_failure_quad_weak", "safe_landing = 1\ngyro_stuck = 149.4-600\nground_cover = water 380 -5 425 35");
+  ASSERT_NE(find(r, "divert"), nullptr);
+  ASSERT_NE(find(r, "divert_stopped"), nullptr);
+  EXPECT_LT(find(r, "divert_stopped")->t, 150.2);
+}
+
 TEST(SafeLanding, LandsOnAPadBetweenBuildings) {
   // Critical on the final descent to a pad that is closer to a wall than it would choose itself.
   const RunResult r = fly("nominal", "safe_landing = 1\nbuildings = 0 10 4 9 -20 30 -20 30 20 9 20\nbattery_start = 6.4\ncontingency = external\nwaypoints = 0 30 40");
@@ -169,7 +177,7 @@ TEST(SafeLanding, LandsOnAPadBetweenBuildings) {
 TEST(SafeLanding, StaysOutOfNoFlyZones) {
   const RunResult r = fly("safe_landing_city", "no_fly_zones = 250 40 35");  // the park is closed
   ASSERT_NE(find(r, "emergency"), nullptr);
-  if (r.came_down) EXPECT_GT((r.final_position.head<2>() - Vec2(250, 40)).norm(), 35.0);
+  EXPECT_GT((r.final_position.head<2>() - Vec2(250, 40)).norm(), 35.0);
 }
 
 TEST(SafeLanding, RejectsBadKeys) {
