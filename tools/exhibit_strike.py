@@ -4,52 +4,25 @@ Shapes follow public photos and descriptions only. Noses are plain fairings or
 sensor windows; there are no payloads or internal parts.
 """
 
-from math import copysign, cos, pi, radians, sin, tau
-
-from mathutils import Matrix
+from math import copysign, cos, pi, sin, tau
 
 from exhibit_wings import cowl
 from fleet_geometry import Section, sample
 from fleet_models import wheels
 
 PALETTE = {
-    "Strike UA blue": "2a5d9f",
-    "Strike UA yellow": "e8c33a",
     "Strike plywood": "b98d5a",
-    "FP drab": "676c5b",
-    "FP drab light": "7b806d",
-    "FP seam": "4b5044",
     "Gerbera foam": "e3e1d6",
     "Gerbera shade": "c9c7bb",
     "Gerbera tape": "8e9396",
     "Molniya olive": "596142",
     "Molniya foam": "d4d5ca",
-    "RAM grey": "6c757a",
-    "RAM light": "8f989c",
-    "RAM seam": "4d565b",
     "Ghost Bat grey": "7c868d",
     "Ghost Bat edge": "5f6970",
     "Ghost Bat panel": "88929a",
     "RAAF blue": "27467c",
     "RAAF red": "b8333a",
 }
-
-UA = ("Strike UA blue", "Strike UA yellow")
-
-
-def fin_flag(fin, z0, z1, u0, u1, faces=(-1, 1), gap=0.004):
-    """Blue over yellow on a vertical surface, upper band blue."""
-    mid = (z0 + z1) / 2
-    for face in faces:
-        fin.stripe(mid, z1, u0, u1, UA[0], face, gap)
-        fin.stripe(z0, mid, u0, u1, UA[1], face, gap)
-
-
-def side_flag(body, x0, x1, half, gap=0.0035):
-    """Flag on both fuselage sides; angle 0 is port, pi is starboard."""
-    for side in (0, pi):
-        body.panel("Flag", x0, x1, side, side + half if side == 0 else side - half, UA[0], gap)
-        body.panel("Flag", x0, x1, side - half if side == 0 else side + half, side, UA[1], gap)
 
 
 def side_label(g, body, x, angle, width, text, ink, gap=0.009):
@@ -61,13 +34,6 @@ def side_label(g, body, x, angle, width, text, ink, gap=0.009):
             return body.point(t, (0 if d > 0 else pi) + d * (angle + v / sample(body.rows, t)[1]), gap)
 
         g.lettering(text, width, project, ink)
-
-
-def wing_flag(wing, y0, y1, u0, u1, gap=0.003):
-    """Flag on the upper skin, blue toward the leading edge."""
-    um = (u0 + u1) / 2
-    wing.stripe(y0, y1, u0, um, UA[0], 1, gap, "Flag")
-    wing.stripe(y0, y1, um, u1, UA[1], 1, gap, "Flag")
 
 
 def wing_mark(g, wing, y, u, radius, paint, gap, shape=None, name="Wing mark"):
@@ -85,15 +51,6 @@ def wing_mark(g, wing, y, u, radius, paint, gap, shape=None, name="Wing mark"):
     g.mesh(name, [at(0, 0)] + [at(a, b) for a, b in shape], [(0, j + 1, (j + 1) % n + 1) for j in range(n)], paint)
 
 
-def turned(g, angle, build):
-    """Build parts, then roll them about the fuselage (X) axis."""
-    start = len(g.parts)
-    build()
-    m = Matrix.Rotation(angle, 4, "X")
-    for obj in g.parts[start:]:
-        obj.data.transform(m)
-
-
 class Chined(Section):
     """Fuselage section with sharp side chines, a rounded spine and a flat belly."""
 
@@ -107,125 +64,6 @@ class Chined(Section):
         up = s >= 0
         dz = copysign(abs(s) ** (1.9 if up else 2.4), s) * ((h if up else h * self.belly) + gap)
         return (x, self.y + copysign(abs(c) ** 0.7, c) * (r + gap), z + dz)
-
-
-def plain_wing(wing, breaks, edge, fill, lead):
-    """Control-surface seams, a leading-edge mask and a tip band."""
-    wing.seams(0.72, breaks, edge, fill)
-    for a, b in zip(breaks, breaks[1:]):
-        wing.stripe(a, b, 0.0, 0.045, lead, 1, 0.0016)
-        wing.stripe(a, b, 0.0, 0.045, lead, -1, 0.0016)
-        wing.stripe(a, b, 0.33, 0.336, edge, 1, 0.0022)
-
-
-# --- Fire Point FP-1: box fuselage, straight high wing, carbon booms, inverted-V tail, pusher.
-def fp1(g):
-    body = g.body(
-        [
-            (-0.66, 0.035, 0.035, 0.03),
-            (-0.6, 0.075, 0.075, 0.03),
-            (-0.48, 0.11, 0.11, 0.025),
-            (-0.25, 0.135, 0.13, 0.02),
-            (0.35, 0.14, 0.135, 0.015),
-            (0.95, 0.135, 0.13, 0.005),
-            (1.18, 0.12, 0.112, -0.005),
-            (1.3, 0.085, 0.08, -0.015),
-            (1.36, 0.035, 0.035, -0.02),
-            (1.375, 0.005, 0.005, -0.02),
-        ],
-        "FP drab",
-        "FP-1 shell",
-        sides=56,
-        exponent=0.42,
-    )
-    for x in (-0.47, -0.2, 0.62, 0.98, 1.2):
-        body.band(x, 0.005, "FP seam")
-    body.hatch(0.66, 0.94, pi / 2 - 0.55, pi / 2 + 0.55, "FP drab light", "FP seam")
-    body.hatch(-0.18, 0.04, pi / 2 - 0.45, pi / 2 + 0.45, "FP drab light", "FP seam")
-    body.band(-0.53, 0.05, "Charcoal", 0.0015, "Engine collar")
-    for side in (0, pi):
-        for i in range(5):
-            x = -0.44 + 0.024 * i
-            body.panel("Cooling louvre", x, x + 0.011, side - 0.3, side + 0.3, "Seal", 0.003)
-        body.hatch(0.66, 0.94, side - 0.42, side + 0.42, "FP drab light", "FP seam")
-        body.panel("Side seam", -0.45, 1.25, side - 0.75 * (1 if side == 0 else -1) - 0.012,
-                   side - 0.75 * (1 if side == 0 else -1) + 0.012, "FP seam")
-    side_flag(body, 1.0, 1.13, 0.32)
-    side_label(g, body, -0.13, 0.02, 0.24, "FP-1", "Mark")
-    g.ball("Sensor window", (1.23, 0, -0.1), (0.05, 0.045, 0.022), "Glass", 24, 10)
-    g.ball("Window glint", (1.255, 0.012, -0.112), (0.012, 0.01, 0.004), "Frost", 12, 6)
-    g.tube("Pitot", (1.3, 0.07, 0.06), (1.48, 0.07, 0.06), 0.005, "Bolt", 0.003, 10)
-    g.tube("Antenna", (0.2, 0, 0.14), (0.16, 0, 0.27), 0.007, "Charcoal", 0.004, 10)
-    for d in (-1, 1):
-        wing = g.wing(
-            [
-                (0.08, 0.5, 0.44, 0.165, 0.052),
-                (0.55, 0.5, 0.44, 0.168, 0.05),
-                (1.3, 0.49, 0.42, 0.178, 0.046),
-                (1.72, 0.48, 0.4, 0.184, 0.042),
-                (1.76, 0.47, 0.38, 0.185, 0.034),
-            ],
-            "FP drab",
-            d,
-            "Straight wing",
-            "FP seam",
-        )
-        plain_wing(wing, [0.12, 0.5, 0.95, 1.38, 1.7], "FP seam", "FP drab light", "FP seam")
-        wing.stripe(0.6, 0.85, 0.12, 0.3, "FP drab light", 1, 0.0028)
-        if d < 0:
-            g.logo(wing, 1.12, 0.36, "FIRE POINT", "Mark", 0.5, False)
-        else:
-            wing_flag(wing, 1.1, 1.3, 0.3, 0.6)
-        # Early airframes carried small tip plates.
-        plate = g.wing(
-            [
-                (0.11, 0.53, 0.47, 1.765 * d, 0.014),
-                (0.18, 0.5, 0.44, 1.765 * d, 0.014),
-                (0.27, 0.43, 0.32, 1.765 * d, 0.01),
-            ],
-            "FP drab",
-            1,
-            "Tip plate",
-            "FP seam",
-            vertical=True,
-        )
-        plate.stripe(0.11, 0.27, 0.0, 0.05, "FP seam", 1)
-        boom = g.body(
-            [
-                (-1.26, 0.012, 0.012, 0.155),
-                (-1.18, 0.026, 0.026, 0.155),
-                (-0.2, 0.033, 0.033, 0.15),
-                (0.46, 0.04, 0.04, 0.145),
-                (0.62, 0.03, 0.03, 0.14),
-                (0.68, 0.004, 0.004, 0.14),
-            ],
-            "Carbon",
-            "Carbon boom",
-            sides=24,
-            y=0.55 * d,
-        )
-        for x in (0.3, -0.6):
-            boom.band(x, 0.012, "Trim", 0.001)
-        tail = g.wing(
-            [
-                (0.15, -0.98, 0.27, 0.55 * d, 0.02),
-                (0.3, -1.01, 0.245, 0.34 * d, 0.018),
-                (0.53, -1.05, 0.21, 0.01 * d, 0.015),
-                (0.545, -1.055, 0.2, 0.0, 0.012),
-            ],
-            "FP drab",
-            1,
-            "Inverted-V tail",
-            "FP seam",
-            vertical=True,
-        )
-        for face in (-1, 1):
-            tail.stripe(0.15, 0.545, 0.7, 0.72, "FP seam", face)
-            tail.stripe(0.15, 0.545, 0.725, 0.97, "FP drab light", face, 0.0026)
-        fin_flag(tail, 0.24, 0.34, 0.25, 0.55, (d,))
-    g.tube("Prop shaft", (-0.64, 0, 0.03), (-0.71, 0, 0.03), 0.03, "Charcoal", 0.026, 20)
-    g.prop((-0.72, 0, 0.03), 0.3, "X", 1, blades=2, offset=0.4)
-    g.ball("Spinner", (-0.745, 0, 0.03), (0.04, 0.03, 0.03), "Charcoal")
 
 
 # --- Gerbera: a cheap foam-and-plywood decoy shaped like a smaller cropped delta, pusher prop.
@@ -378,72 +216,6 @@ def molniya(g):
         g.lettering("M-2", 0.11, lambda u, v, d=d: (-0.12 - d * u, 0.097 * d, 0.045 + v), "Ink")
 
 
-# --- RAM-2X: slim round fuselage, X-wing mid set, small X tail, electric pusher. RAM II lineage.
-def ram2x(g):
-    body = g.body(
-        [
-            (-0.8, 0.028, 0.028, 0.0),
-            (-0.72, 0.055, 0.055, 0.0),
-            (-0.5, 0.075, 0.075, 0.0),
-            (0.5, 0.078, 0.078, 0.0),
-            (0.72, 0.07, 0.07, 0.0),
-            (0.86, 0.045, 0.045, 0.0),
-            (0.92, 0.012, 0.012, 0.0),
-        ],
-        "RAM grey",
-        "RAM shell",
-        sides=48,
-    )
-    for x in (-0.6, -0.3, 0.42, 0.68):
-        body.band(x, 0.005, "RAM seam")
-    body.band(0.55, 0.04, "RAM light", 0.0015, "Nose band")
-    body.hatch(-0.25, 0.08, pi / 2 - 0.5, pi / 2 + 0.5, "RAM light", "RAM seam")
-    body.hatch(-0.25, 0.08, 3 * pi / 2 - 0.5, 3 * pi / 2 + 0.5, "RAM light", "RAM seam")
-    side_label(g, body, -0.38, 0.0, 0.2, "RAM-2X", "Mark")
-    side_flag(body, 0.3, 0.38, 0.22)
-    g.ball("Camera window", (0.86, 0, -0.012), (0.045, 0.034, 0.03), "Glass", 24, 10)
-    g.ball("Window glint", (0.89, 0.01, 0.0), (0.01, 0.008, 0.005), "Frost", 12, 6)
-    g.tube("Antenna", (-0.1, 0, 0.07), (-0.16, 0, 0.17), 0.006, "Charcoal", 0.003, 10)
-
-    def main_wing(sign):
-        w = g.wing(
-            [
-                (0.05, 0.38, 0.32, 0.0, 0.032),
-                (0.5, 0.33, 0.26, 0.0, 0.026),
-                (0.9, 0.27, 0.18, 0.0, 0.018),
-                (0.93, 0.25, 0.15, 0.0, 0.01),
-            ],
-            "RAM grey",
-            sign,
-            "X wing",
-            "RAM seam",
-        )
-        w.seams(0.72, [0.1, 0.5, 0.88], "RAM seam", "RAM light")
-        w.stripe(0.1, 0.92, 0.0, 0.05, "RAM seam", 1, 0.0016)
-        w.stripe(0.1, 0.92, 0.0, 0.05, "RAM seam", -1, 0.0016)
-        w.stripe(0.84, 0.87, 0.05, 0.7, "RAM light", 1, 0.0024)
-        if sign > 0:
-            wing_flag(w, 0.56, 0.74, 0.15, 0.6)
-
-    def tail_fin(sign):
-        f = g.wing(
-            [(0.05, -0.49, 0.18, 0.0, 0.014), (0.22, -0.58, 0.11, 0.0, 0.01), (0.24, -0.6, 0.08, 0.0, 0.006)],
-            "RAM grey",
-            sign,
-            "X tail",
-            "RAM seam",
-        )
-        f.stripe(0.06, 0.23, 0.68, 0.98, "RAM light", 1, 0.0022)
-
-    cant = radians(35)
-    for sign, angle in [(1, cant), (1, -cant), (-1, -cant), (-1, cant)]:
-        turned(g, angle, lambda: main_wing(sign))
-        turned(g, angle * 45 / 35, lambda: tail_fin(sign))
-    g.tube("Motor", (-0.78, 0, 0), (-0.82, 0, 0), 0.03, "Charcoal", 0.026, 20)
-    g.prop((-0.83, 0, 0), 0.22, "X", 1, blades=2, offset=0.2)
-    g.ball("Spinner", (-0.85, 0, 0), (0.03, 0.022, 0.022), "Charcoal")
-
-
 # --- Boeing MQ-28A Ghost Bat: chined jet, dorsal intake, swept shoulder wing, canted V-tail, wheels.
 def mq28(g):
     body = Chined(
@@ -549,9 +321,7 @@ def mq28(g):
 
 
 EXHIBITS = {
-    "fp1": ("FP-1", fp1),
     "gerbera": ("Gerbera", gerbera),
     "molniya": ("Molniya", molniya),
-    "ram2x": ("RAM-2X", ram2x),
     "mq28": ("MQ-28-Ghost-Bat", mq28),
 }
