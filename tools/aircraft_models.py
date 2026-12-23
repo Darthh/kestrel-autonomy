@@ -23,6 +23,7 @@ import exhibit_loiter
 import exhibit_male
 import exhibit_strike
 import exhibit_wings
+import fine_jets
 import fine_models
 import fleet_models
 from aircraft_studio import save_studio
@@ -48,6 +49,7 @@ palette = {
     **exhibit_frontline.PALETTE,
     **exhibit_male.PALETTE,
     **fine_models.PALETTE,
+    **fine_jets.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
@@ -80,24 +82,32 @@ exhibits = {
 }
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
-           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, TRIM]
+           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
 
-catalogue = {
+# The models built in detail, undersides included.
+fine = {
     "xbat": ("X-BAT", fine_models.xbat),
-    "bolt": ("Bolt", fleet_models.bolt),
     "vbat": ("V-BAT", fine_models.vbat),
-    "ghostx": ("Ghost-X", fleet_models.ghost),
     "mq9": ("MQ-9", fine_models.reaper),
+    **fine_jets.EXHIBITS,
+}
+fleet = {
+    "xbat": fine["xbat"],
+    "bolt": ("Bolt", fleet_models.bolt),
+    "vbat": fine["vbat"],
+    "ghostx": ("Ghost-X", fleet_models.ghost),
+    "mq9": fine["mq9"],
     "mq1b": ("MQ-1B", lambda g: fleet_models.fixed(g, "mq1b")),
     "mq8b": ("MQ-8B", lambda g: fleet_models.scout(g, False)),
-    "rq4b": ("RQ-4B", lambda g: fleet_models.fixed(g, "rq4b")),
+    "rq4b": fine["rq4b"],
     "rq7b": ("RQ-7B", fleet_models.shadow),
     "mq8c": ("MQ-8C", lambda g: fleet_models.scout(g, True)),
-    **exhibits,
 }
+exhibits.update({name: model for name, model in fine.items() if name not in fleet})
+catalogue = {**fleet, **exhibits}
 
 
 def viewport(center, distance):
@@ -213,7 +223,7 @@ def build(name):
             assert all(abs((matrix @ v.co).length - r) < 1e-5 for v, r in zip(obj.data.vertices, radii))
             assert ((matrix @ Vector()) + obj.location - pivot).length < 1e-6
     print("INSPECT", json.dumps({"name": name, "bounds": bounds_rest, "parts": len(parts), "rotors": spinners}))
-    if name in ("xbat", "vbat", "mq9"):
+    if name in fine:
         contact_shadows(parts)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in parts:
