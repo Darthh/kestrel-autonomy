@@ -474,13 +474,15 @@ def petco(city):
         s.faces([[(-6.6, -0.65, 16.4), (6.6, -0.65, 16.4), (6.6, -0.65, 22.1), (-6.6, -0.65, 22.1)]], "lamp")
     for x, y, z, t in ((379, -170, 39, 118), (420, -236, 40, 155), (502, -237, 40, 205), (556, -170, 39, 242), (408, -70, 22, 40), (520, -72, 22, -40)):
         m.place(m.part("lights", lights), x, y, g + z, t - 180)
+        if z < 30:  # the two behind the outfield stand on masts of their own
+            m.box(x - 0.5, x + 0.5, y - 0.5, y + 0.5, g, g + z + 0.5, "white")
     yield m
 
 
 def piers(city):
     """The Broadway Pier pavilion, the B Street cruise terminal and the kiosks of the promenade."""
     m = Model("Broadway Pier pavilion", clear=[rect(-1342, -1199, 740, 767)])
-    g = 3.4
+    g = city.ground(-1270, 753)
     ring = rect(-1341, -1200, 741.5, 765)
     m.prism(ring, g, g + 11, "metalwall", foot=g)
     m.prism(rect(-1341, -1296, 741.5, 765), g + 11, g + 16.5, "silverwall", "white", foot=g + 11)
@@ -493,7 +495,7 @@ def piers(city):
     m.solid(ring, g, g + 14)
     yield m
     m = Model("B Street cruise terminal", clear=[rect(-1354, -1083, 944, 998), rect(-1330, -1240, 900, 928)])
-    ring = rect(-1352, -1084, 947, 993)
+    ring, g = rect(-1352, -1084, 947, 993), city.ground(-1218, 970)
     m.prism(ring, g, g + 11.5, "shedwall", foot=g)
     with m.at(-1218, 970, 0):
         m.gable(-134, 134, -23, 23, g + 11.5, 4.2, "white", "pale", 0.8)

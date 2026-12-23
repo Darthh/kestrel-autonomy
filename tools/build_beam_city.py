@@ -1,6 +1,7 @@
-"""Rebuild KestrelBeam's 8 km x 8 km cities from public data.
+"""Rebuild KestrelBeam's cities from public data: squares of 8 km, and two wide ones of 20 and 16 km.
 
-Run python tools/build_beam_city.py DIRECTORY [CITY ...] to cache the source data (about 2 GB) in DIRECTORY.
+Run python tools/build_beam_city.py DIRECTORY [CITY ...] to cache the source data in DIRECTORY: about 2 GB for a
+square of 8 km, and 25 GB for a wide one, whose rasters live there too.
 Requires numpy, scipy, opencv-python-headless, Pillow, pyshp, lerc, requests, pyarrow, shapely,
 mapbox_earcut, laspy, lazrs and rasterio. The dashboard build uses the checked-in result.
 """
@@ -27,7 +28,7 @@ from PIL import Image
 from scipy import ndimage
 
 import beam_landmarks
-from build_survey_atlas import ELEVATION, NAIP, R, cached, mercator, naip
+from build_survey_atlas import ELEVATION, NAIP, R, SOFTER, cached, mercator, naip, naip_files, naip_part
 
 DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/beam"
 CITIES = {
@@ -36,11 +37,17 @@ CITIES = {
     "la-jolla": (32.8610, -117.2470),     # La Jolla Cove and Mount Soledad to UC San Diego, the Salk Institute and University City
     "miramar": (32.8800, -117.1430),      # the air station, Miramar Road and the south of Mira Mesa
     "oceanside": (33.2050, -117.3600),    # the pier, the harbor and downtown, inland to the airport and Mission San Luis Rey
+    "san-diego-wide": (32.7089, -117.1620),  # Point Loma to San Diego State, Mission Valley to National City and Chula Vista
+    "la-jolla-wide": (32.8610, -117.2470),   # Pacific Beach to Torrey Pines, inland past University City and Sorrento Mesa
 }
-YEAR = {"la-jolla": 2024, "miramar": 2024, "oceanside": 2024}  # their photo is one year's NAIP files; the others' is the image service's
+WIDE = {"san-diego-wide": (20000, 16), "la-jolla-wide": (16000, 13)}  # m on each side, and photo tiles on each side
+# Their photo is one year's NAIP files; the others' is the image service's.
+YEAR = {"la-jolla": 2024, "miramar": 2024, "oceanside": 2024, "san-diego-wide": 2024, "la-jolla-wide": 2024}
 SIZE = 8000                  # m on each side; the working rasters hold one pixel per metre
-SAMPLES = 801                # terrain samples per side (10 m apart)
-PHOTO, TILES = 14336, 7      # px of photo in all (0.56 m each; the source has 0.6 m), in TILES x TILES images
+SAMPLES = 801                # terrain samples per side (10 m apart, or up to 12.5 m in a wide city)
+TILE = 2048                  # px of a photo tile, of 0.56 to 0.61 m each; the source has 0.6 m
+PHOTO, TILES = 14336, 7      # px of photo in all, in TILES x TILES images
+BLOCK, MARGIN = 4000, 100    # m: wide rasters are worked through in squares that overlap
 LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanDiegoQL2_2014/"
 OVERTURE = "overturemaps-us-west-2/release/2026-12-16.0/"
 
@@ -48,8 +55,10 @@ OVERTURE = "overturemaps-us-west-2/release/2026-12-16.0/"
 
 def locate(city):
     """Aim the module at one city. The square measures SIZE metres on the WGS 84 ellipsoid."""
-    global CENTER, DLAT, DLON, WEST, SOUTH, EAST, NORTH
-    CENTER = CITIES[city]
+    global NAME, CENTER, DLAT, DLON, WEST, SOUTH, EAST, NORTH, SIZE, SAMPLES, PHOTO, TILES
+    NAME, CENTER = city, CITIES[city]
+    SIZE, TILES = WIDE.get(city, (8000, 7))
+    SAMPLES, PHOTO = 1601 if city in WIDE else 801, TILE * TILES
     e2 = 6.6943799901413165e-3
     s = 1 - e2 * math.sin(math.radians(CENTER[0])) ** 2
     DLAT = math.degrees(SIZE / 2 * s ** 1.5 / (R * (1 - e2)))
@@ -63,6 +72,40 @@ def pixels(lonlat):
     x = R * np.radians(lonlat[:, 0])
     y = R * np.arcsinh(np.tan(np.radians(lonlat[:, 1])))
     return np.stack([(x - WEST) / (EAST - WEST), (NORTH - y) / (NORTH - SOUTH)], axis=1) * SIZE
+
+
+def across(city):
+    """Scale and shift, each (east, north), from another city's metres to this one's. The two squares may share a centre and
+    still differ by a few metres, since the middle of a Mercator square is not quite its middle on the ground."""
+    here = NAME
+    locate(city)
+    size, low, high = SIZE, np.array([WEST, SOUTH]), np.array([EAST, NORTH])
+    locate(here)
+    a, b = np.array([WEST, SOUTH]), np.array([EAST, NORTH])
+    return (high - low) / size * SIZE / (b - a), ((low + high) / 2 - (a + b) / 2) / (b - a) * SIZE
+
+
+def on_disk(cache, name, shape, dtype, empty=0):
+    """A fresh raster kept on disk, so that a wide city need not fit in memory."""
+    data = np.lib.format.open_memmap(cache / f"work-{name}.npy", "w+", dtype, shape)
+    if empty != 0:
+        data[:] = empty
+    return data
+
+
+def squares():
+    """The square in blocks of (rows, columns) with a margin, and which part of each is its own."""
+    for top in range(0, SIZE, BLOCK):
+        for left in range(0, SIZE, BLOCK):
+            box = [max(0, top - MARGIN), min(SIZE, top + BLOCK + MARGIN), max(0, left - MARGIN), min(SIZE, left + BLOCK + MARGIN)]
+            own = lambda y, x, top=top, left=left: (y >= top) & (y < top + BLOCK) & (x >= left) & (x < left + BLOCK)
+            yield slice(*box[:2]), slice(*box[2:]), own
+
+
+def own_axis(span):
+    """Which places along one side of a block, from its slice, are its own."""
+    start = span.start + (MARGIN if span.start else 0)
+    return np.arange(start, min(start + BLOCK, SIZE)) - span.start
 
 
 def export(cache, name, service, size, box, **params):
@@ -79,7 +122,7 @@ def photo(cache, bands, size, tiles, name):
         w, n = WEST + (EAST - WEST) * col / tiles, NORTH - (NORTH - SOUTH) * row / tiles
         box = [w, n - (NORTH - SOUTH) / tiles, w + (EAST - WEST) / tiles, n]
         for kind in ("jpg", "png"):
-            part = export(cache, f"beam-{name}-{row}{col}.{kind}", NAIP, px, box, format=kind,
+            part = export(cache, f"beam-{name}-{row:x}{col:x}.{kind}", NAIP, px, box, format=kind,
                           compressionQuality=95, bandIds=bands)
             with Image.open(part) as im:
                 tile = np.asarray(im.convert("RGB"))
@@ -93,22 +136,72 @@ def photo(cache, bands, size, tiles, name):
     return whole
 
 
-def elevation(cache, size):
-    part = export(cache, "beam-dem.lerc", ELEVATION, size, [WEST, SOUTH, EAST, NORTH], format="lerc",
-                  pixelType="F32", lercVersion=2, compressionTolerance=0.02,
-                  interpolation="RSP_BilinearInterpolation", renderingRule='{"rasterFunction":"None"}')
-    error, dem, valid = lerc.decode(part.read_bytes())
-    if error or dem.shape != (size, size) or (valid is not None and not valid.all()) or not np.isfinite(dem).all():
-        raise ValueError("DEM does not cover the city")
+def photo_files(cache, year):
+    """The photo of a wide city, (PHOTO, PHOTO, 3), and its infrared, red and green, (SIZE, SIZE, 3), straight from the NAIP
+    files and tile by tile, since the whole does not fit in memory."""
+    names = [cache / f"beam-{which}-{year}.npy" for which in ("photo", "infrared")]
+    if all(name.exists() for name in names):
+        return [np.load(name, mmap_mode="r+") for name in names]
+    whole, coarse = on_disk(cache, "photo", (PHOTO, PHOTO, 3), np.uint8), on_disk(cache, "infrared", (SIZE, SIZE, 3), np.uint8)
+    files, px = naip_files([WEST, SOUTH, EAST, NORTH], year), PHOTO // TILES
+    edge = [round(SIZE * k / TILES) for k in range(TILES + 1)]
+    seen = np.zeros((TILES * 64, TILES * 64), bool)
+
+    def fetch(place):
+        row, col = place
+        w, n = WEST + (EAST - WEST) * col / TILES, NORTH - (NORTH - SOUTH) * row / TILES
+        box = [w, n - (NORTH - SOUTH) / TILES, w + (EAST - WEST) / TILES, n]
+        tile = np.zeros((4, px, px), np.uint8)
+        for address, (west, south, east, north) in files:
+            if west < box[2] and east > box[0] and south < box[3] and north > box[1] and not tile[:3].any(axis=0).all():
+                part = naip_part(address, box, px)
+                if part is not None:
+                    new = ~tile[:3].any(axis=0) & part[:3].any(axis=0)
+                    tile[:, new] = part[:, new]
+        tile = np.moveaxis(tile, 0, 2)
+        seen[row * 64:(row + 1) * 64, col * 64:(col + 1) * 64] = tile[::px // 64, ::px // 64, :3].any(axis=2)
+        whole[row * px:(row + 1) * px, col * px:(col + 1) * px] = tile[:, :, :3]
+        rows, cols = slice(edge[row], edge[row + 1]), slice(edge[col], edge[col + 1])
+        coarse[rows, cols] = SOFTER[cv2.resize(tile[:, :, [3, 0, 1]], (cols.stop - cols.start, rows.stop - rows.start), interpolation=cv2.INTER_AREA)]
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(fetch, np.ndindex(TILES, TILES)))
+    # The photos stop some way out to sea. Beyond, the water keeps the colour it has at their edge.
+    if seen.mean() < 0.6:
+        raise ValueError(f"the {year} photos cover only {seen.mean():.0%} of {NAME}")
+    small = whole[::px // 64, ::px // 64].copy()
+    rim = seen & ndimage.shift(~seen, (0, 3), order=0, cval=False)  # landward of the edge, on this west coast
+    sea = np.median(small[rim], axis=0).astype(np.uint8) if rim.any() else np.zeros(3, np.uint8)
+    for row, col in np.ndindex(TILES, TILES):
+        tile = whole[row * px:(row + 1) * px, col * px:(col + 1) * px]
+        tile[~tile.any(axis=2)] = sea
+        tile[:] = SOFTER[tile]
+    for raster, name, saved in ((whole, "photo", names[0]), (coarse, "infrared", names[1])):
+        raster.flush()
+        (cache / f"work-{name}.npy").rename(saved)
+    return [np.load(name, mmap_mode="r+") for name in names]
+
+
+def elevation(cache, size, parts=1):
+    dem, px = np.zeros((size, size), np.float32), size // parts
+    for row, col in np.ndindex(parts, parts):
+        w, n = WEST + (EAST - WEST) * col / parts, NORTH - (NORTH - SOUTH) * row / parts
+        box = [w, n - (NORTH - SOUTH) / parts, w + (EAST - WEST) / parts, n]
+        part = export(cache, "beam-dem.lerc", ELEVATION, px, box, format="lerc",
+                      pixelType="F32", lercVersion=2, compressionTolerance=0.02,
+                      interpolation="RSP_BilinearInterpolation", renderingRule='{"rasterFunction":"None"}')
+        error, tile, valid = lerc.decode(part.read_bytes())
+        if error or tile.shape != (px, px) or (valid is not None and not valid.all()) or not np.isfinite(tile).all():
+            raise ValueError("DEM does not cover the city")
+        dem[row * px:(row + 1) * px, col * px:(col + 1) * px] = tile
     return dem
 
 
 def surface(cache):
     """Highest lidar return in every square metre (NaN where there is none)."""
-    saved = cache / "beam-lidar.npz"
+    saved = cache / "beam-lidar.npy"
     if saved.exists():
-        with np.load(saved) as data:
-            return data["top"]
+        return np.load(saved, mmap_mode="r")
     ept = requests.get(LIDAR + "ept.json", timeout=60).json()
     x0, y0, _, x1 = ept["bounds"][:4]
 
@@ -134,21 +227,27 @@ def surface(cache):
             path.write_bytes(response.content)
         return path
 
+    def read(key):
+        points = laspy.read(fetch(key))
+        col = np.floor((np.asarray(points.x) - WEST) / (EAST - WEST) * SIZE).astype(int)
+        row = np.floor((NORTH - np.asarray(points.y)) / (NORTH - SOUTH) * SIZE).astype(int)
+        keep = ((col >= 0) & (col < SIZE) & (row >= 0) & (row < SIZE)
+                & ~np.isin(np.asarray(points.classification), (7, 18)))  # low and high noise
+        return row[keep] * SIZE + col[keep], np.asarray(points.z, np.float32)[keep]
+
     top = np.full(SIZE * SIZE, -np.inf, np.float32)
     with ThreadPoolExecutor(12) as pool:
-        for path in pool.map(fetch, nodes):
-            points = laspy.read(path)
-            col = np.floor((np.asarray(points.x) - WEST) / (EAST - WEST) * SIZE).astype(int)
-            row = np.floor((NORTH - np.asarray(points.y)) / (NORTH - SOUTH) * SIZE).astype(int)
-            z = np.asarray(points.z, np.float32)
-            keep = ((col >= 0) & (col < SIZE) & (row >= 0) & (row < SIZE)
-                    & ~np.isin(np.asarray(points.classification), (7, 18)))  # low and high noise
-            cell = row[keep] * SIZE + col[keep]
-            np.maximum.at(top, cell, z[keep])
-    top[~np.isfinite(top)] = np.nan
-    top = top.reshape(SIZE, SIZE)
-    np.savez_compressed(saved, top=top)
-    return top
+        for start in range(0, len(nodes), 96):  # a few at a time, so that what is read does not pile up
+            for cell, z in pool.map(read, nodes[start:start + 96]):
+                np.maximum.at(top, cell, z)
+    top[top == -np.inf] = np.nan
+    np.save(saved, top.reshape(SIZE, SIZE))
+    return np.load(saved, mmap_mode="r")
+
+
+NEEDS = {"building": ("id", "subtype", "class", "is_underground", "height", "num_floors", "names"),
+         "building_part": ("building_id", "min_height", "height", "num_floors"), "water": ("subtype",),
+         "segment": ("subtype", "class", "road_flags", "rail_flags", "connectors", "speed_limits", "access_restrictions")}
 
 
 def overture(cache, theme, kind, columns):
@@ -160,7 +259,7 @@ def overture(cache, theme, kind, columns):
         near = ((pc.field("bbox", "xmin") < CENTER[1] + DLON) & (pc.field("bbox", "xmax") > CENTER[1] - DLON)
                 & (pc.field("bbox", "ymin") < CENTER[0] + DLAT) & (pc.field("bbox", "ymax") > CENTER[0] - DLAT))
         pyarrow.parquet.write_table(source.to_table(columns=columns, filter=near), saved)
-    rows = pyarrow.parquet.read_table(saved).to_pylist()
+    rows = pyarrow.parquet.read_table(saved, columns=[*NEEDS[kind], "geometry"]).to_pylist()
     for row in rows:
         row["shape"] = shapely.transform(shapely.from_wkb(row.pop("geometry")), pixels)
     return rows
@@ -239,7 +338,7 @@ def pitched(shape, mask, height, origin):
     return shapely.Polygon(cv2.boxPoints(rect)), eave - 0.3, ridge + 0.2
 
 
-def buildings(cache, height, ground, water):
+def buildings(cache, surface, ground, water):
     """(footprint, base, top, plain, rise) for every building, in metres above NAVD 88. A house with
     a rise has a hipped roof that much above its walls."""
     parts = {}
@@ -258,7 +357,8 @@ def buildings(cache, height, ground, water):
             mask = fill(shape, box=(x0, y0, x1, y1))
             if not mask.any():
                 continue
-            window, floor = height[y0:y1, x0:x1], float(np.percentile(ground[y0:y1, x0:x1][mask > 0], 10))
+            land = ground[y0:y1, x0:x1]
+            window, floor = np.nan_to_num(surface[y0:y1, x0:x1] - land), float(np.percentile(land[mask > 0], 10))
             seen = float(np.percentile(window[mask > 0], 80))
             # Museum ships and pier sheds stand over mapped water. Like open roofs, they have no windows.
             plain = row["subtype"] == "outbuilding" or water[y0:y1, x0:x1][mask > 0].mean() > 0.5
@@ -282,6 +382,25 @@ def buildings(cache, height, ground, water):
                     if poly.geom_type == "Polygon" and poly.area > 6:
                         yield poly, floor + base, floor + top, plain, 0
     print(f"{newer} buildings newer than the lidar use mapped heights")
+
+
+def settled(parts, ground, others=()):
+    """The parts of buildings with each one on the ground or on another. The map and the lidar now and then give a tower
+    without what is under it, which would leave it in the air. `others` are blocks that also bear."""
+    parts = list(parts)
+    bearing = [(p[0], p[1], p[2]) for p in parts] + list(others)
+    tree, moved = shapely.STRtree([b[0] for b in bearing]), 0
+    for i, (shape, base, top, plain, rise) in enumerate(parts):
+        x, y = (int(np.clip(v, 0, SIZE - 1)) for v in shape.representative_point().coords[0])
+        floor = float(ground[y, x])
+        if base - floor < 3 or (top - base < 2.5 and base - floor < 12):  # on a slope, or a canopy
+            continue
+        under = [bearing[j] for j in tree.query(shape, predicate="intersects") if j != i and bearing[j][1] < base - 0.1]
+        held = max((min(z1, base) for other, z0, z1 in under if shapely.intersection(shape, other).area > 0.35 * shape.area), default=floor)
+        if held < base - 0.6:
+            parts[i], moved = (shape, held, top, plain, rise), moved + 1
+    print(f"{moved} parts of buildings that hung in the air now stand")
+    return parts
 
 
 ROADS = {"motorway": 13, "trunk": 13, "primary": 13, "secondary": 11, "tertiary": 9, "residential": 8,
@@ -420,14 +539,15 @@ def streets(cache, dest, ground, deck, built):
     any time follows from these alone, so every view and the simulator agree (streets.ts, city.py)."""
     rng = np.random.default_rng(11)
     heads, rows = [], []
-    for kind, wanted, seconds in ((0, 260, (150, 420)), (1, 340, (200, 700))):
+    many = (SIZE / 8000) ** 2
+    for kind, wanted, seconds in ((0, round(260 * many), (150, 420)), (1, round(340 * many), (200, 700))):
         ways = network(cache, walking=kind == 1)
         inside = lambda way: ((way[2] > 20) & (way[2] < SIZE - 20)).all()
         ways = {a: [w for w in out if inside(w)] for a, out in ways.items()}
         # Start where there are many streets: junctions, and more of them near the middle.
         starts = [a for a, out in ways.items() if len(out) >= 2]
         middle = np.array([np.hypot(*(ways[a][0][2][0] - SIZE / 2)) for a in starts])
-        weight = np.exp(-middle / 2200)
+        weight = np.exp(-middle / (0.275 * SIZE))
         made = 0
         for start in rng.choice(len(starts), size=4 * wanted, p=weight / weight.sum()):
             if made == wanted:
@@ -477,34 +597,49 @@ def streets(cache, dest, ground, deck, built):
 
 def boats(picture, water):
     """Footprints of the boats and docks the photo shows: pale, compact shapes on the bay."""
-    grey = cv2.resize(picture, (2 * SIZE, 2 * SIZE), interpolation=cv2.INTER_AREA).max(axis=2)
-    bay = cv2.erode(cv2.resize(water, (2 * SIZE, 2 * SIZE), interpolation=cv2.INTER_NEAREST), np.ones((3, 3), np.uint8))
-    pale = ((grey > 165) & (bay > 0)).astype(np.uint8)
-    for contour in cv2.findContours(pale, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]:
-        area = cv2.contourArea(contour) / 4
-        if 8 < area < 900:
-            rect = cv2.minAreaRect(contour)
-            long, short = max(rect[1]) / 2 + 0.5, min(rect[1]) / 2 + 0.5
-            if 4.5 < long < 80 and 1.7 < long / short < 7 and area > 0.5 * long * short:
-                yield shapely.Polygon(cv2.boxPoints(rect) / 2), min(9.0, 0.8 + 0.13 * long)
+    k = PHOTO / SIZE
+    for rows, cols, own in squares():
+        if not water[rows, cols].any():
+            continue
+        twice = 2 * (cols.stop - cols.start), 2 * (rows.stop - rows.start)
+        window = picture[round(rows.start * k):round(rows.stop * k), round(cols.start * k):round(cols.stop * k)]
+        grey = cv2.resize(window, twice, interpolation=cv2.INTER_AREA).max(axis=2)
+        bay = cv2.erode(cv2.resize(water[rows, cols], twice, interpolation=cv2.INTER_NEAREST), np.ones((3, 3), np.uint8))
+        pale = ((grey > 165) & (bay > 0)).astype(np.uint8)
+        for contour in cv2.findContours(pale, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]:
+            area = cv2.contourArea(contour) / 4
+            if 8 < area < 900:
+                rect = cv2.minAreaRect(contour)
+                long, short = max(rect[1]) / 2 + 0.5, min(rect[1]) / 2 + 0.5
+                if 4.5 < long < 80 and 1.7 < long / short < 7 and area > 0.5 * long * short:
+                    ring = cv2.boxPoints(rect) / 2 + (cols.start, rows.start)
+                    if own(*ring.mean(0)[::-1]):
+                        yield shapely.Polygon(ring), min(9.0, 0.8 + 0.13 * long)
 
 
-def trees(height, seen, built, water, infrared):
+def trees(top, ground, built, water, infrared):
     """x, y, height and crown radius of every canopy peak over ground that is still green."""
-    nir, red = infrared[:, :, 0].astype(np.float32), infrared[:, :, 1].astype(np.float32)
-    lush = ndimage.uniform_filter((nir - red) / np.maximum(nir + red, 1), 3)
-    open_land = (built == 0) & (water == 0)
-    canopy = ndimage.median_filter(np.where((lush > 0.02) & open_land & (height < 45), height, 0), 3)
-    # Where there is no lidar, crowns are the dark-edged, very green spots; lawns are smooth.
-    rough = np.sqrt(np.maximum(0, ndimage.uniform_filter(nir ** 2, 5) - ndimage.uniform_filter(nir, 5) ** 2))
-    guess = ndimage.distance_transform_edt((lush > 0.16) & (rough > 14) & open_land & ~seen)
-    canopy = np.where(seen, canopy, np.where(guess > 1.2, 3 + 1.6 * np.minimum(guess, 5), 0))
-    smooth = ndimage.gaussian_filter(canopy, 1.0)
-    peak = (smooth == ndimage.maximum_filter(smooth, 6)) & (canopy > 2.6)
-    y, x = np.nonzero(peak)
-    radius = ndimage.distance_transform_edt(canopy > 0.4 * ndimage.maximum_filter(canopy, 7))[y, x]
-    tall = ndimage.maximum_filter(canopy, 3)[y, x]
-    return np.column_stack([x + 0.5, y + 0.5, tall, np.clip(1.25 * radius, 1.2, 7)])
+    found = []
+    for rows, cols, own in squares():
+        part = np.s_[rows, cols]
+        seen = np.isfinite(top[part])
+        height = np.nan_to_num(top[part] - ground[part])
+        nir, red = infrared[part][:, :, 0].astype(np.float32), infrared[part][:, :, 1].astype(np.float32)
+        lush = ndimage.uniform_filter((nir - red) / np.maximum(nir + red, 1), 3)
+        open_land = (cv2.dilate(built[part], np.ones((3, 3), np.uint8)) == 0) & (water[part] == 0)
+        canopy = ndimage.median_filter(np.where((lush > 0.02) & open_land & (height < 45), height, 0), 3)
+        # Where there is no lidar, crowns are the dark-edged, very green spots; lawns are smooth.
+        rough = np.sqrt(np.maximum(0, ndimage.uniform_filter(nir ** 2, 5) - ndimage.uniform_filter(nir, 5) ** 2))
+        guess = ndimage.distance_transform_edt((lush > 0.16) & (rough > 14) & open_land & ~seen)
+        canopy = np.where(seen, canopy, np.where(guess > 1.2, 3 + 1.6 * np.minimum(guess, 5), 0))
+        smooth = ndimage.gaussian_filter(canopy, 1.0)
+        peak = (smooth == ndimage.maximum_filter(smooth, 6)) & (canopy > 2.6)
+        y, x = np.nonzero(peak)
+        radius = ndimage.distance_transform_edt(canopy > 0.4 * ndimage.maximum_filter(canopy, 7))[y, x]
+        tall = ndimage.maximum_filter(canopy, 3)[y, x]
+        rows_ = np.column_stack([x + cols.start + 0.5, y + rows.start + 0.5, tall, np.clip(1.25 * radius, 1.2, 7)])
+        found.append(rows_[own(rows_[:, 1], rows_[:, 0])])
+    return np.concatenate(found)
 
 
 def pack(city, decks, lights, woods, cars, blocks=()):
@@ -572,12 +707,64 @@ class Survey:
         return [(beam_landmarks.kit.ccw(np.asarray(shape.exterior.coords)[:-1] * (1, -1) + (-SIZE / 2, SIZE / 2)), z0, z1)
                 for shape, z0, z1, *_ in found if shapely.intersection(shape, whole).area > 0.7 * shape.area]
 
+    def tall(self, least):
+        """A point in every building that stands `least` metres over its ground, tallest first, and that height."""
+        found = {}
+        for shape, _, z1, *_ in self.city:
+            spot = shape.representative_point()
+            high = z1 - self.ground(spot.x - SIZE / 2, SIZE / 2 - spot.y)
+            if high >= least:
+                whole = self.tree.nearest(spot)
+                found[whole] = max(found.get(whole, (0,)), (high, spot.x - SIZE / 2, SIZE / 2 - spot.y))
+        return [(x, y, high) for high, x, y in sorted(found.values(), reverse=True)]
+
+    def seen_from(self, city):
+        return Elsewhere(self, city)
+
+    def spot(self, lat, lon):
+        """Metres east and north of the middle for a place on the map."""
+        x, y = pixels(np.array([[lon, lat]]))[0]
+        return float(x - SIZE / 2), float(SIZE / 2 - y)
+
     def outline(self, x, y, simplify=0.3):
         """The mapped outline of the building over a point, counter-clockwise, or of the nearest one."""
         spot = shapely.Point(x + SIZE / 2, SIZE / 2 - y)
         shape = shapely.simplify(self.shapes[self.tree.nearest(spot)], simplify)
         ring = np.asarray(shape.exterior.coords)[:-1] * (1, -1) + (-SIZE / 2, SIZE / 2)
         return beam_landmarks.kit.ccw(ring)
+
+
+class Elsewhere:
+    """This city's survey in the metres of another, so that the models made for that one can be made here too."""
+    def __init__(self, survey, city):
+        self.survey, (self.scale, self.shift) = survey, across(city)
+        self.decks = [(width, np.column_stack([self.back(line[:, :2]), line[:, 2]])) for width, line in survey.decks]
+
+    def out(self, x, y):
+        return np.array([x, y]) * self.scale + self.shift
+
+    def back(self, ring):
+        return (np.asarray(ring) - self.shift) / self.scale
+
+    def ground(self, x, y):
+        return self.survey.ground(*self.out(x, y))
+
+    def top(self, x, y, r=1):
+        return self.survey.top(*self.out(x, y), r)
+
+    def parts(self, x, y):
+        return [(self.back(ring), z0, z1) for ring, z0, z1 in self.survey.parts(*self.out(x, y))]
+
+    def outline(self, x, y, simplify=0.3):
+        return self.back(self.survey.outline(*self.out(x, y), simplify))
+
+    def bring(self, models):
+        """The models moved from the other city's metres to this one's, leaving out what lies beyond the square."""
+        for m in models:
+            middle = m.middle()
+            spot = self.out(*middle)
+            if np.abs(spot).max() < SIZE / 2 - 60:
+                yield m.moved(*(spot - middle))
 
 
 def washed(picture, models):
@@ -615,27 +802,39 @@ def build(city_name, cache, pictures=True):
     dest = DEST / city_name
     for folder in (cache, dest):
         folder.mkdir(parents=True, exist_ok=True)
-    if city_name in YEAR:
+    if city_name in WIDE:
+        picture, infrared = photo_files(cache, YEAR[city_name])
+    elif city_name in YEAR:
         bands = naip(cache, city_name, [WEST, SOUTH, EAST, NORTH], PHOTO, YEAR[city_name])
         picture, infrared = (np.ascontiguousarray(np.moveaxis(bands[which], 0, 2)) for which in ([0, 1, 2], [3, 0, 1]))
     else:
-        picture, infrared = photo(cache, "0,1,2", PHOTO, TILES, "photo"), photo(cache, "3,0,1", 8192, 4, "infrared")
-    infrared = cv2.resize(infrared, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
-    dem = elevation(cache, 4000)
+        picture = photo(cache, "0,1,2", PHOTO, TILES, "photo")
+        infrared = photo(cache, "3,0,1", 8192, 4, "infrared")
+    if infrared.shape[0] != SIZE:
+        infrared = cv2.resize(infrared, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
+    dem = elevation(cache, 8000, 2) if city_name in WIDE else elevation(cache, 4000)
     ground = cv2.resize(dem, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
-    top = surface(cache)
+    bare = surface(cache)
     # Dark roofs return no pulse now and then: borrow the nearest neighbour. The public lidar also
     # leaves out whole tiles on the waterfront, which stay NaN.
-    gap, near = ndimage.distance_transform_edt(np.isnan(top), return_indices=True)
-    top = np.where(gap <= 5, top[tuple(near)], np.nan)
-    seen = np.isfinite(top)
-    height = np.nan_to_num(top - ground)
+    top = on_disk(cache, "top", (SIZE, SIZE), np.float32)
+    for rows, cols, own in squares():
+        part = bare[rows, cols]
+        gap, near = ndimage.distance_transform_edt(np.isnan(part), return_indices=True)
+        inner = np.ix_(*(own_axis(axis) for axis in (rows, cols)))
+        top[rows, cols][inner] = np.where(gap <= 5, part[tuple(near)], np.nan)[inner]
 
     water = np.zeros((SIZE, SIZE), np.uint8)
     for row in overture(cache, "base", "water", None):
         if row["subtype"] != "human_made" and row["shape"].area > 400:
-            water |= fill(shapely.intersection(shapely.make_valid(row["shape"]), shapely.box(-9, -9, SIZE + 9, SIZE + 9)))
-    city = list(buildings(cache, height, ground, water))
+            shape = shapely.intersection(shapely.make_valid(row["shape"]), shapely.box(-9, -9, SIZE + 9, SIZE + 9))
+            if shape.is_empty:
+                continue
+            x0, y0 = np.maximum(np.floor(shape.bounds[:2]).astype(int), 0)
+            x1, y1 = np.minimum(np.ceil(shape.bounds[2:]).astype(int) + 1, SIZE)
+            if x1 > x0 and y1 > y0:
+                water[y0:y1, x0:x1] |= fill(shape, box=(x0, y0, x1, y1))
+    city = settled(buildings(cache, top, ground, water), ground)
     decks, lights = roads(cache, top, ground)
     # The landmarks have models of their own. What the survey made of them goes, and simple blocks in
     # their shape stay for the simulator, unseen.
@@ -648,6 +847,7 @@ def build(city_name, cache, pictures=True):
     all_decks = decks  # traffic goes on using the surveyed ones
     decks = [(width, line) for width, line in decks if not shapely.intersects(room, shapely.LineString(line[:, :2]).interpolate(0.5, normalized=True))]
     blocks = [(shapely.Polygon(raster(ring)), z0, z1) for m in models for ring, z0, z1 in m.solids]
+    city = settled(city, ground, blocks)  # a landmark may have taken what a neighbour stood on
     built = np.zeros((SIZE, SIZE), np.uint8)
     for shape in [*shapely.get_parts(room), *(b[0] for b in blocks)]:
         if shape.geom_type == "Polygon" and not shape.is_empty:
@@ -658,7 +858,7 @@ def build(city_name, cache, pictures=True):
         cv2.polylines(built, [np.round(line[:, :2]).astype(np.int32)], False, 1, width + 6)
     afloat = [(hull, tall) for hull, tall in boats(picture, water) if not taken(hull)]
     city.extend((hull, 0.3, 0.3 + tall, True, 0) for hull, tall in afloat if shapely.box(0, 0, SIZE, SIZE).contains(hull))
-    deck = np.full((SIZE, SIZE), np.nan, np.float32)
+    deck = on_disk(cache, "deck", (SIZE, SIZE), np.float32, np.nan)
     for width, line in all_decks:
         for a, b in zip(line, line[1:]):
             cv2.line(deck, np.round(a[:2]).astype(int).tolist(), np.round(b[:2]).astype(int).tolist(),
@@ -666,14 +866,14 @@ def build(city_name, cache, pictures=True):
     streets(cache, dest, ground, deck, built)
     cars = parked_cars(cache, top, ground, deck)
     print(f"{sum(1 for c in city if c[4])} pitched roofs, {len(afloat)} boats and docks, {len(cars)} cars")
-    woods = trees(height, seen, cv2.dilate(built, np.ones((3, 3), np.uint8)), water, infrared)
+    woods = trees(top, ground, built, water, infrared)
 
     data, counts = pack(city, decks, lights, woods, cars, blocks)
     (dest / "landmarks.bin").write_bytes(beam_landmarks.kit.pack(models))
     print(f"{len(models)} landmarks, {(dest / 'landmarks.bin').stat().st_size // 1024} KB")
     data.tofile(dest / "city.bin")
     print(json.dumps(counts))
-    meta = dict(base=CENTER, bounds3857=[WEST, SOUTH, EAST, NORTH], samples=SAMPLES,
+    meta = dict(base=CENTER, bounds3857=[WEST, SOUTH, EAST, NORTH], samples=SAMPLES, **({"size": SIZE, "tiles": TILES} if city_name in WIDE else {}),
                 minM=round(float(dem.min())), maxM=round(float(dem.max())), counts=counts)
     (dest / "site.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
     changed = washed(picture, models)
@@ -683,8 +883,15 @@ def build(city_name, cache, pictures=True):
         return
     dem = cv2.resize(dem, (SAMPLES, SAMPLES), interpolation=cv2.INTER_AREA)
     np.rint(dem * 10).astype("<i2").tofile(dest / "height.i16")
-    Image.fromarray(cv2.resize(water * 255, (4096, 4096), interpolation=cv2.INTER_AREA)).save(
-        dest / "water.png", optimize=True)
+    sea = (8192, 8192) if city_name in WIDE else (4096, 4096)
+    Image.fromarray(cv2.resize(water * 255, sea, interpolation=cv2.INTER_AREA)).save(dest / "water.png", optimize=True)
+    if city_name in WIDE:  # what shows until the tiles arrive, and beyond the nearest of them
+        px, small = PHOTO // TILES, 4096 // TILES
+        whole = np.zeros((small * TILES, small * TILES, 3), np.uint8)
+        for row, col in np.ndindex(TILES, TILES):
+            tile = picture[row * px:(row + 1) * px, col * px:(col + 1) * px]
+            whole[row * small:(row + 1) * small, col * small:(col + 1) * small] = cv2.resize(tile, (small, small), interpolation=cv2.INTER_AREA)
+        Image.fromarray(whole).save(dest / "whole.webp", quality=82, method=6)
     with ThreadPoolExecutor() as pool:
         list(pool.map(lambda place: save_photo(dest, picture, place), np.ndindex(TILES, TILES)))
 
@@ -692,8 +899,9 @@ def build(city_name, cache, pictures=True):
 def save_photo(dest, picture, place):
     (row, col), px = place, PHOTO // TILES
     tile = Image.fromarray(picture[row * px:(row + 1) * px, col * px:(col + 1) * px])
-    tile.save(dest / f"photo-{row}{col}.webp", quality=84, method=6)  # seen from close by
-    tile.resize((px // 2, px // 2), Image.Resampling.LANCZOS).save(dest / f"far-{row}{col}.webp", quality=80, method=6)
+    wide = TILES > 7  # five times the ground, so a little more compression
+    tile.save(dest / f"photo-{row:x}{col:x}.webp", quality=74 if wide else 84, method=6)  # seen from close by
+    tile.resize((px // 2, px // 2), Image.Resampling.LANCZOS).save(dest / f"far-{row:x}{col:x}.webp", quality=72 if wide else 80, method=6)
 
 
 if __name__ == "__main__":

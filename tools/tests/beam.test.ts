@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { SIZE, STRIDE, cityMesh, dot, footprints, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
+import { Blocks, SIZE, STRIDE, cityMesh, dot, footprints, plots, starts, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
 import type { City, CityMeta, Vec3 } from "../../dashboard/live/beam-model.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "../../dashboard/live/landmarks.ts";
@@ -13,6 +13,14 @@ const folder = "assets/beam/san-diego/";
 const meta: CityMeta = JSON.parse(file(folder + "site.json").toString());
 const city = unpack(bytes(folder + "city.bin"), meta.counts);
 const site = new FieldSite(folder, meta, new Int16Array(bytes(folder + "height.i16")));
+
+/** Every area, the five of the station and the two wide ones that only KestrelBeam opens. */
+const AREAS = ["san-diego", "mission-bay", "la-jolla", "miramar", "oceanside", "san-diego-wide", "la-jolla-wide"];
+function area(name: string) {
+  const at = `assets/beam/${name}/`,
+    meta: CityMeta = JSON.parse(file(at + "site.json").toString());
+  return { at, meta, size: meta.size ?? SIZE, tiles: meta.tiles ?? 7, words: unpack(bytes(at + "city.bin"), meta.counts), site: new FieldSite(at, meta, new Int16Array(bytes(at + "height.i16"))) };
+}
 
 /** Corners of a mesh in metres, with each vertex's facing and seed. */
 function corners(mesh: ReturnType<typeof cityMesh>) {
@@ -151,31 +159,72 @@ test("cars and people are where the Python camera puts them", () => {
 });
 
 test("every area's landmarks load, face outwards and leave the drawn city their place", async () => {
-  for (const area of ["san-diego", "mission-bay", "la-jolla", "miramar", "oceanside"]) {
-    const at = `assets/beam/${area}/`;
+  for (const name of AREAS) {
+    const { at, size, words } = area(name);
     const packed = await readLandmarks(bytes(at + "landmarks.bin"));
     const { marks, materials, vertices, indices } = landmarkMesh(packed);
-    assert.ok(packed.models.length > 0 && new Set(packed.models.map((m) => m.entry.name)).size === packed.models.length, area);
+    assert.ok(packed.models.length > 0 && new Set(packed.models.map((m) => m.entry.name)).size === packed.models.length, name);
     assert.equal(vertices.byteLength % MARK_STRIDE, 0);
     const count = vertices.byteLength / MARK_STRIDE,
       places = new Float32Array(vertices);
     assert.ok(indices.every((i) => i < count));
     for (const { middle, radius, levels } of marks) {
       assert.ok(levels.length === LEVELS + 1 && levels.every((v, i) => !i || v >= levels[i - 1]));
-      assert.ok(Math.abs(middle[0]) < SIZE / 2 && Math.abs(middle[1]) < SIZE / 2 && radius > 1 && radius < 1500, area);
+      assert.ok(Math.abs(middle[0]) < size / 2 && Math.abs(middle[1]) < size / 2 && radius > 1 && radius < 1500, name);
     }
-    for (let v = 0; v < count; v += 97) assert.ok([0, 1, 2].every((k) => Math.abs(places[(v * MARK_STRIDE) / 4 + k]) < 5000));
+    for (let v = 0; v < count; v += 97) assert.ok([0, 1, 2].every((k) => Math.abs(places[(v * MARK_STRIDE) / 4 + k]) < size * 0.625));
     // The shader divides by a pattern's sizes: windows and curtain walls have four, a lattice two, tiles and planks one.
     const sizes: Record<number, number> = { 2: 4, 3: 4, 4: 1, 8: 1, 9: 2 };
     for (let k = 0; k < materials.length; k += 8)
-      assert.ok(materials.slice(k + 4, k + 4 + (sizes[materials[k + 3]] ?? 0)).every((size) => size > 0), `${area}: material ${k / 8} has no size`);
+      assert.ok(materials.slice(k + 4, k + 4 + (sizes[materials[k + 3]] ?? 0)).every((size) => size > 0), `${name}: material ${k / 8} has no size`);
     // The simulator meets blocks in the landmarks' shape. The page draws the models instead.
-    const own: CityMeta = JSON.parse(file(at + "site.json").toString());
-    const words = unpack(bytes(at + "city.bin"), own.counts);
     let blocks = 0;
     for (let i = 0; i < words.prisms.length; i += 4) blocks += Number((words.prisms[i] & 0x80) > 0);
-    assert.ok(blocks > 10, `${area}: ${blocks} blocks`);
+    assert.ok(blocks > 10, `${name}: ${blocks} blocks`);
     const seen = { ...words, prisms: words.prisms.map((w, i) => (i % 4 === 0 ? w & ~0x80 : w)) };
-    assert.ok(cityMesh(words, () => 0).count < cityMesh(seen, () => 0).count);
+    assert.ok(cityMesh(words, () => 0, size).count < cityMesh(seen, () => 0, size).count);
+  }
+});
+
+test("no part of a building floats: each stands on the ground or on the part below it", () => {
+  for (const name of AREAS) {
+    const { size, words, site } = area(name);
+    const blocks = new Blocks(words, size),
+      from = starts(words);
+    const floating: string[] = [];
+    let raised = 0;
+    for (let k = 0; k < words.prisms.length / 4; k++) {
+      if (words.prisms[4 * k] & 0x80) continue; // a landmark's stand-in, which is not drawn
+      const base = ((words.prisms[4 * k + 2] << 16) >> 16) / 10;
+      const n = words.rings[from[3 * k]],
+        first = from[3 * k + 1];
+      const ring = Array.from({ length: n }, (_, i) => [(words.points[2 * (first + i)] / 65535 - 0.5) * size, (0.5 - words.points[2 * (first + i) + 1] / 65535) * size]);
+      const [x, y] = [0, 1].map((axis) => ring.reduce((sum, p) => sum + p[axis], 0) / n);
+      if (base <= Math.max(...ring.map(([x, y]) => site.ground(y, x) ?? -99), site.ground(y, x) ?? -99) + 2) continue; // the page takes its walls down to the ground
+      raised++;
+      const under = [[x, y], ...ring.map(([a, b]) => [a + (x - a) * 0.15, b + (y - b) * 0.15])];
+      const held = under.some(([a, b]) => blocks.parts(a, b).some(([low, top]) => low < base - 0.2 && top >= base - 0.5));
+      if (!held) floating.push(`${name}: a part at ${x.toFixed()}, ${y.toFixed()} starts at ${base} m with nothing below`);
+    }
+    assert.ok(raised > 0 && floating.length === 0, `${floating.length} of ${raised} raised parts float. ${floating.slice(0, 5).join("; ")}`);
+  }
+});
+
+test("a wide area comes whole: every photo tile, and every building in just one of its blocks", () => {
+  for (const [name, size] of [["san-diego-wide", 20000], ["la-jolla-wide", 16000]] as const) {
+    const { at, meta, tiles, words } = area(name);
+    assert.equal(meta.size, size);
+    for (let row = 0; row < tiles; row++)
+      for (let col = 0; col < tiles; col++)
+        for (const kind of ["photo", "far"]) assert.ok(existsSync(new URL(`../../dashboard/live/${at}${kind}-${row.toString(16)}${col.toString(16)}.webp`, import.meta.url)));
+    assert.ok(existsSync(new URL(`../../dashboard/live/${at}whole.webp`, import.meta.url)));
+    const found = plots(words, size, 1000),
+      from = starts(words);
+    const seen = found.flatMap((plot) => plot.prisms);
+    assert.equal(new Set(seen).size, seen.length);
+    let triangles = 0;
+    for (const { prisms } of found) triangles += cityMesh(words, () => 0, size, prisms, from).count;
+    // What is left over in the whole mesh is the bridges.
+    assert.equal(triangles + cityMesh({ ...words, prisms: new Uint16Array(0) }, () => 0, size).count, cityMesh(words, () => 0, size).count);
   }
 });

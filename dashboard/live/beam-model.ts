@@ -242,6 +242,15 @@ export class Blocks {
 export function cityMesh(city: City, ground: (x: number, y: number) => number, size = SIZE, some?: number[], from = starts(city)) {
   const mesh = new Mesh(size);
   const all = city.prisms.length / 4;
+  /** The survey gives a building on a slope one level foot. Its walls go on down to the lowest ground round it. */
+  const footing = (base: number, corners: number[][]) => {
+    const around = corners.flatMap(([x, y], k) => {
+      const [u, v] = corners[(k + 1) % corners.length];
+      return [0, 0.5].map((f) => 10 * ground(metres(x + (u - x) * f, size), -metres(y + (v - y) * f, size)));
+    });
+    // A part that starts 2 m above all the ground round it stands on another part.
+    return base > Math.max(...around) + 20 ? base : Math.min(base, Math.floor(Math.min(...around)) - 2);
+  };
   for (let j = 0; j < (some ? some.length : all); j++) {
     const which = some ? some[j] : j,
       i = 4 * which;
@@ -251,10 +260,10 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number, s
       rise = (head >> 8) & 0x7f; // a hipped roof, in decimetres; the top bit marks walls without windows
     // This stands in for a landmark in the simulator. The landmark's own model is what one sees.
     if (head & 0x80) continue;
-    const base = signed(city.prisms[i + 2]),
-      top = signed(city.prisms[i + 3]);
+    const top = signed(city.prisms[i + 3]);
     const first = point;
     const at = (k: number) => [city.points[2 * k], city.points[2 * k + 1]];
+    const base = footing(signed(city.prisms[i + 2]), Array.from({ length: city.rings[ring] }, (_, k) => at(point + k)));
     // The podium and tower of one building start at nearly the same corner, but may differ in style.
     const seed = head >> 15 ? 0 : 1 + (((city.points[2 * first] * 73856093) ^ (city.points[2 * first + 1] * 19349663)) >>> 0) % 255;
     // A parapet runs round every flat roof above two storeys.

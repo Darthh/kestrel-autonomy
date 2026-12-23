@@ -3,11 +3,12 @@ the facades, balconies, crowns and roofs are modelled after the buildings."""
 import math
 
 import numpy as np
+import shapely
 
 from .civic import cornice, parapet, rect
 from .kit import Model, area, ccw, circle, shrink
 
-FONT = {"A": "010101111101101", "B": "110101110101110", "H": "101101111101101", "V": "101101101101010", "W": "101101101111101", "Y": "101101010010010", "C": "111100100100111", "D": "110101101101110", "E": "111100111100111", "F": "111100110100100", "G": "111100101101111",
+FONT = {"A": "010101111101101", "B": "110101110101110", "H": "101101111101101", "V": "101101101101010", "W": "101101101111101", "X": "101101010101101", "Y": "101101010010010", "C": "111100100100111", "D": "110101101101110", "E": "111100111100111", "F": "111100110100100", "G": "111100101101111",
         "I": "111010010010111", "K": "101101110101101", "L": "100100100100111", "M": "101111111101101", "N": "110101101101101", "O": "111101101101111", "P": "111101111100100",
         "Q": "111101101111001", "R": "110101110101101", "S": "111100111001111", "T": "111010010010010", "U": "101101101101111", "Z": "111001010100111", " ": "0" * 15}
 
@@ -25,14 +26,46 @@ def sign(m, text, at, turn, high, material):
 
 
 def merge(parts):
-    """The survey lists some parts twice, once for the building and once for a part of it. Keep the taller of two alike."""
+    """The survey lists some parts twice, once for the building and once for a part of it. Keep the taller of two alike,
+    down to the foot of the lower one, and leave out steps too thin to see. What is left stands on the rest or on the ground."""
     kept = []
     for ring, z0, z1 in sorted(parts, key=lambda p: -p[2]):
         c, a = ring.mean(0), area(ccw(ring))
-        if any(abs(a - b) < 0.12 * max(a, b) and np.hypot(*(c - d)) < 4 for d, b in ((r.mean(0), area(ccw(r))) for r, _, _ in kept)):
-            continue
-        kept.append((ccw(ring), z0, z1))
+        for i, (r, low, high) in enumerate(kept):
+            if abs(a - area(r)) < 0.12 * max(a, area(r)) and np.hypot(*(c - r.mean(0))) < 4:
+                kept[i] = (r, min(low, z0), high)
+                break
+        else:
+            kept.append((ccw(ring), z0, z1))
+    foot = min((z0 for _, z0, _ in kept), default=0)
+    kept = [part for part in kept if part[2] - part[1] >= 2.5]
+    shapes = [shapely.make_valid(shapely.Polygon(r)) for r, _, _ in kept]
+    for i, (ring, z0, z1) in sorted(enumerate(kept), key=lambda p: p[1][1]):
+        under = [min(kept[j][2], z0) for j, other in enumerate(shapes) if j != i and kept[j][1] < z0 - 0.1
+                 and shapely.intersection(shapes[i], other).area > 0.35 * shapes[i].area]
+        kept[i] = (ring, max(under, default=foot), z1)
     return kept
+
+
+def heart(ring):
+    """The middle of a roof, and how far it is from there to the edge. On an L or a U that is the widest spot of an arm, as
+    their middle lies over the yard."""
+    shape = shapely.make_valid(shapely.Polygon(ring))
+    spot = shapely.Point(ring.mean(0))
+    deepest = shapely.maximum_inscribed_circle(shape, tolerance=0.5)  # a line from its middle to the edge
+    if not shape.contains(spot) or shape.boundary.distance(spot) < 0.6 * deepest.length:
+        spot = shapely.Point(deepest.coords[0])
+    return np.array(spot.coords[0]), shape.boundary.distance(spot)
+
+
+def inner(ring, share):
+    """A smaller outline of the same shape round the middle of a roof, or a square where that shape would hang over the edge."""
+    c, room = heart(ring)
+    core = c + (ring - ring.mean(0)) * share
+    if shapely.make_valid(shapely.Polygon(ring)).buffer(-0.5).contains(shapely.Polygon(core)):
+        return core
+    _, _, ahead, out, _ = max(edges(ring, 0), key=lambda e: e[4])
+    return ccw(np.array([c + (ahead * i + out * j) * min(room * 0.68, math.sqrt(area(ring)) * share / 2) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]))
 
 
 def edges(ring, least):
@@ -80,21 +113,21 @@ def balconies(m, ring, z0, z1, floor, material="pale", deep=1.7, share=0.42, lea
 
 def plant(m, ring, z, rng, material="pale"):
     """The machine rooms on a flat roof."""
-    c = ring.mean(0)
     size = math.sqrt(area(ring))
     if size < 12:
         return
-    core = c + (ring - c) * 0.42
+    core = inner(ring, 0.42)
+    c, room = heart(ring)
     high = rng.uniform(3.2, 5.0)
     m.prism(core, z, z + high, "louvre", "gravel", foot=z)
     with m.detail(1):
         for _ in range(4):
-            p = c + rng.uniform(-0.33, 0.33, 2) * size
+            p = c + rng.uniform(-0.6, 0.6, 2) * room
             w, d, h = rng.uniform(1.2, 2.6), rng.uniform(1.2, 2.6), rng.uniform(1.2, 2.4)
             m.box(p[0] - w, p[0] + w, p[1] - d, p[1] + d, z, z + h, material)
         for k in range(2):
-            p = c + rng.uniform(-0.2, 0.2, 2) * size
-            m.tube([(*p, z + high), (*p, z + high + rng.uniform(4, 8))], 0.07, "steel", 4)
+            p = c + rng.uniform(-0.2, 0.2, 2) * room
+            m.tube([(*p, z), (*p, z + high + rng.uniform(4, 8))], 0.07, "steel", 4)
 
 
 # x, y: (name, facade, podium facade, and what makes it up)
@@ -183,30 +216,29 @@ def crown(m, kind, ring, z, wall):
     """What stands on the tallest part."""
     c = ring.mean(0)
     size = math.sqrt(area(ring))
-    if kind == "frame":  # an open frame carried up past the roof
-        with m.detail(1):
-            for p in ring:
-                m.box(p[0] - 0.4, p[0] + 0.4, p[1] - 0.4, p[1] + 0.4, z, z + 6.5, "white")
+    if kind == "frame":  # the glass carried up past the roof as a screen, under a white rim
+        m.prism(shrink(ring, 0.4), z, z + 6.4, wall, foot=z)
         big = shrink(ring, -1.0)
-        inner = shrink(ring, min(4.0, size * 0.16))
+        hole = shrink(ring, min(4.0, size * 0.16))
         m.loft([np.column_stack([big, np.full(len(big), z + 6.2)]), np.column_stack([big, np.full(len(big), z + 7.0)])], "white")
         for h, order in ((z + 7.0, 1), (z + 6.2, -1)):
-            m.faces([[(*a, h), (*b, h), (*d, h), (*e, h)][::order] for a, b, d, e in zip(big, np.roll(big, -1, 0), np.roll(inner, -1, 0), inner)], "white")
+            m.faces([[(*a, h), (*b, h), (*d, h), (*e, h)][::order] for a, b, d, e in zip(big, np.roll(big, -1, 0), np.roll(hole, -1, 0), hole)], "white")
         return 7
     if kind == "steps":
         for k in range(3):
-            step = c + (ring - c) * (0.78 - 0.2 * k)
+            step = inner(ring, 0.78 - 0.2 * k)
             m.prism(step, z + 3.4 * k, z + 3.4 * (k + 1), wall, "gravel", foot=z)
             cornice(m, step, z + 3.4 * (k + 1) - 0.4, 0.3, 0.5, "lamp")
         return 11
     if kind == "notched":
-        step = c + (ring - c) * 0.72
+        step = inner(ring, 0.72)
         m.prism(step, z, z + 8.5, wall, "gravel", foot=z)
-        step = c + (ring - c) * 0.42
+        step = inner(ring, 0.42)
         m.prism(step, z + 8.5, z + 13, "louvre", "gravel", foot=z)
         return 13
     if kind == "drum":
-        r = size * 0.3
+        c, room = heart(ring)
+        r = min(size * 0.3, room - 1.4)
         m.lathe([(r, z), (r, z + 6.5)], "clearglass", 24, *c, foot=z)
         m.lathe([(r + 1.2, z + 6.5), (r + 1.2, z + 7.2)], "white", 24, *c)
         m.flat(circle(r + 1.2, 24, *c), z + 7.2, "white")
@@ -236,8 +268,6 @@ def tower(city, at, name, facade, base, extra):
     top = max(z1 for _, _, z1 in parts)
     for ring, z0, z1 in parts:
         low = z1 - g < 32 and top - g > 60  # the podium
-        if z1 - z0 < 2.5:
-            continue
         wall = base if low else facade
         m.prism(ring, z0, z1, wall, "gravel", foot=g)
         parapet(m, ring, z1, 1.1, "pale" if low else m_trim(facade))
@@ -258,12 +288,14 @@ def tower(city, at, name, facade, base, extra):
             cornice(m, ring, g + 9, 0.5, 0.7, "stone")
         if z1 > top - 6 and extra.get("crown"):
             up = crown(m, extra["crown"], ring, z1, facade)
-            m.solid(ring.mean(0) + (ring - ring.mean(0)) * 0.6, z1, z1 + up)
+            m.solid(inner(ring, 0.6), z1, z1 + up)
         elif area(ring) > 250:
             plant(m, ring, z1, rng)
         if z1 - g > 100:
             with m.detail(1):
-                m.lathe([(0.15, z1 + 9), (0.3, z1 + 9.3), (0.15, z1 + 9.7)], "redlamp", 6, *ring.mean(0))
+                c, _ = heart(ring)
+                m.tube([(*c, z1), (*c, z1 + 9)], 0.1, "steel", 4)
+                m.lathe([(0.15, z1 + 9), (0.3, z1 + 9.3), (0.15, z1 + 9.7)], "redlamp", 6, *c)
     return m
 
 
@@ -398,7 +430,7 @@ def marquis(city):
         bands(m, ring, g + 6, g + 76, 3.05, 0.25, 0.8, "sandpale")
         parapet(m, ring, g + 76, 1.6, "sandpale", 0.6)
         c = ring.mean(0)
-        m.prism(c + (ring - c) * 0.55, g + 76, g + 80, "louvre", "gravel", foot=g)
+        m.prism(inner(ring, 0.55), g + 76, g + 80, "louvre", "gravel", foot=g)
         m.solid(ring, g, g + 78)
     hall = city.outline(-400, 20, 0.6)
     if area(hall) > 1500:
@@ -439,8 +471,10 @@ def cortez(city):
     for turn in (-90, 90):
         a = math.radians(turn)
         spot = c + np.array([math.cos(a), math.sin(a)]) * 3
-        for k in range(-4, 5):
-            m.beam((spot[0] + 3.4 * k, spot[1], z), (spot[0] + 3.4 * k, spot[1], z + 5), 0.15, 0.15, "dark")
+        for k in range(-4, 5):  # its frame, from the highest roof under each post
+            x, y = spot[0] + 3.4 * k, spot[1]
+            foot = max((z1 for r, _, z1 in parts if shapely.Polygon(r).covers(shapely.Point(x, y))), default=z)
+            m.beam((x, y, foot), (x, y, z + 5), 0.15, 0.15, "dark")
         sign(m, "EL CORTEZ", (*spot, z + 4.6), turn, 4.6, "redlamp")
     m.tube([(*c, z), (*c, z + 24)], [0.3, 0.1], "steel", 6)
     return m

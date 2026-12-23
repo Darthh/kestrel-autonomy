@@ -146,7 +146,8 @@ def soledad(city):
         for s in np.arange(a0, a1, 24):
             t = np.radians(np.linspace(s, min(a1, s + 19), 6))
             ring = np.concatenate([np.column_stack([x + r * np.cos(t), y + r * np.sin(t)]), np.column_stack([x + (r + 0.5) * np.cos(t[::-1]), y + (r + 0.5) * np.sin(t[::-1])])])
-            m.prism(ring, g - 0.5, g + 1.7, "black", "stone")
+            low = min(city.ground(*p) for p in ring)  # the walls step down with the hill
+            m.prism(ring, low - 0.5, low + 1.7, "black", "stone")
     fx, fy = x + 14, y + 3
     m.tube([(fx, fy, g), (fx, fy, g + 21)], [0.2, 0.1], "white", 8)
     flag(m, fx, fy, g + 20.6, 4.4)
