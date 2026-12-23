@@ -23,6 +23,7 @@ import fine_deltas
 import fine_jets
 import fine_loiter
 import fine_models
+import fine_reaper
 import fine_russia
 import fine_turkey
 import fine_ukraine
@@ -52,6 +53,7 @@ palette = {
     **fine_cameras.PALETTE,
     **fine_deltas.PALETTE,
     **fine_loiter.PALETTE,
+    **fine_reaper.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
@@ -66,6 +68,8 @@ def paint_library():
         m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy", "XCone") else 0.34 if key in ("XSkin", "XBelly", "XFlap") else 0.44
         m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.35 if key in ("XSkin", "XFlap") else 0.05
         shader = m.node_tree.nodes.get("Principled BSDF")
+        if key in fine_reaper.FINISH:
+            m.metallic, m.roughness, shader.inputs["Coat Weight"].default_value = fine_reaper.FINISH[key]
         shader.inputs["Base Color"].default_value = m.diffuse_color
         shader.inputs["Metallic"].default_value = m.metallic
         shader.inputs["Roughness"].default_value = m.roughness
@@ -75,7 +79,7 @@ def paint_library():
 
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
-           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, TRIM]
+           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, fine_reaper.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -84,7 +88,7 @@ for _a in _paints:
 fine = {
     "xbat": ("X-BAT", fine_models.xbat),
     "vbat": ("V-BAT", fine_models.vbat),
-    "mq9": ("MQ-9", fine_models.reaper),
+    "mq9": ("MQ-9", fine_reaper.reaper),
     **fine_jets.EXHIBITS,
     **fine_us.EXHIBITS,
     **fine_ukraine.EXHIBITS,
@@ -159,6 +163,7 @@ def contact_shadows(parts, around, rays=40, reach=0.16):
         for p in mesh.polygons:
             for i in p.vertices:
                 normals[i] += p.normal * p.area
+        grime = mesh.attributes.get("Grime")
         for v, n in zip(mesh.vertices, normals):
             n = n.normalized() if n.length > 1e-12 else Vector((0, 0, 1))
             a = n.orthogonal().normalized()
@@ -169,7 +174,7 @@ def contact_shadows(parts, around, rays=40, reach=0.16):
                 hit = tree.ray_cast(start, way, reach)[3]
                 if hit is not None:
                     near += 1 - (hit / reach) ** 0.7
-            light = 1 - 0.80 * near / rays
+            light = (1 - 0.80 * near / rays) * (grime.data[v.index].value if grime else 1)
             shade.data[v.index].color = (light, light, light, 1)
 
 
@@ -246,6 +251,8 @@ def build(name):
         export_normals=True,
         export_vertex_color="ACTIVE",
     )
+    if name == "mq9":
+        fine_reaper.weather(materials)
     for label_, own in (("gear down", gear), ("gear up", stowed)):
         if own:
             layer = bpy.data.collections.new(f"{name} {label_}")
