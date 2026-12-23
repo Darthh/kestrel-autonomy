@@ -17,10 +17,38 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  build-test:
-    name: Build, test, Monte Carlo
+  # The slow work, one machine each, so a deploy waits for the longest row and not for the sum.
+  # To speed it up again, add a row: another share for the dashboard (change every K/N), or a test file
+  # of its own (and an --ignore in the last row).
+  simulate:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: C++ unit tests and filter benchmark (fails if the hot loop allocates)
+            unit-tests: "ON"
+            run: ctest --test-dir build --output-on-failure && ./build/kestrel_bench
+          - name: Monte Carlo dashboard 1/4 (20 seeds per scenario)
+            part: 1
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 1/4
+          - name: Monte Carlo dashboard 2/4 (20 seeds per scenario)
+            part: 2
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 2/4
+          - name: Monte Carlo dashboard 3/4 (20 seeds per scenario)
+            part: 3
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 3/4
+          - name: Monte Carlo dashboard 4/4 (20 seeds per scenario)
+            part: 4
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 4/4
+          - name: Scenario regression (5 seeds per scenario)
+            run: python -m pytest -v tools/tests/test_scenarios.py
+          - name: Swarm regression (3 seeds per scenario)
+            run: python -m pytest -v tools/tests/test_swarm.py
+          - name: All other Python tests
+            run: python -m pytest -v --ignore=tools/tests/test_scenarios.py --ignore=tools/tests/test_swarm.py
     steps:
       - uses: actions/checkout@v7
 
@@ -34,14 +62,28 @@ jobs:
       - name: Decode the Mission Bay aerial photo (read by a C++ test; the scenario runner decodes on demand)
         run: PYTHONPATH=tools python -m kestrel_tools.atlas mission-bay
 
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
-
       - name: Build
-        run: cmake --build build --parallel 4
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=${{ matrix.unit-tests || 'OFF' }} -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
+          cmake --build build --parallel 4
 
-      - name: C++ unit tests
-        run: ctest --test-dir build --output-on-failure
+      - name: Run
+        env:
+          PYTHONPATH: tools
+        run: ${{ matrix.run }}
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.part
+        with:
+          name: monte-carlo-${{ matrix.part }}
+          path: site/part-${{ matrix.part }}.json
+
+  pages:
+    name: Pages and WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v6
         with:
@@ -63,14 +105,43 @@ jobs:
           node tools/live_smoke.cts build-wasm/kestrel_live.js scenarios/swarm_search.cfg
           npm test
 
-      - name: Filter benchmark (fails if the hot loop allocates)
-        run: ./build/kestrel_bench
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages
+          path: |
+            build-web
+            build-wasm/kestrel_live.js
+            build-wasm/kestrel_live.wasm
 
-      - name: Scenario regression (5 seeds per scenario)
-        run: python -m pytest -v
+  site:
+    name: Assemble the dashboard
+    needs: [simulate, pages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Monte Carlo dashboard (20 seeds per scenario)
-        run: PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install numpy pillow -c .github/site-constraints.txt
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: pages
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: monte-carlo-*
+          path: parts
+          merge-multiple: true
+
+      - name: Join the Monte Carlo shares and write the site
+        run: |
+          PYTHONPATH=tools python -m kestrel_tools.dashboard --merge parts
+          test -s site/live/kestrel_live.wasm && test -s site/app.js
 
       - name: Upload dashboard
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -113,7 +184,7 @@ jobs:
 
   deploy:
     name: Deploy dashboard
-    needs: build-test
+    needs: site
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45

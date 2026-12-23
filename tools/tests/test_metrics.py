@@ -1,5 +1,7 @@
 """Metric and rule logic on small synthetic runs, independent of the simulator."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -175,3 +177,35 @@ def test_dashboard_writes_report_but_fails_the_job_on_regressions(tmp_path, monk
     status = dashboard.main(["--seeds", "1", "--traces", "0", "--out", str(tmp_path)])
     assert (tmp_path / "data.js").is_file()
     assert status == int(failure is not None)
+
+
+def test_dashboard_parts_join_into_the_same_report(tmp_path, monkeypatch):
+    from kestrel_tools import dashboard
+
+    def flown(names, *args, **kwargs):
+        run = make_run(expect_outcome="completed")
+        run.scenario = names[0]
+        return [run]
+
+    def read(folder):
+        data = json.loads((folder / "data.js").read_text(encoding="utf-8")[len("window.KESTREL = "):-2])
+        for key in ("generated", "wall_seconds"):
+            data["meta"].pop(key)
+        data["filters"].pop("bench")
+        return data
+
+    monkeypatch.setattr(dashboard.runner, "scenario_names", lambda: list("abcde"))
+    monkeypatch.setattr(dashboard.runner, "swarm_names", lambda: list("vwxyz"))
+    monkeypatch.setattr(dashboard.runner, "run_many", flown)
+    monkeypatch.setattr(dashboard, "_sweep", lambda *args: {"worst": [[1.0]]})
+    monkeypatch.setattr(dashboard, "_swarm", lambda out, seeds, share: [
+        {"name": name, "failures": []} for name in dashboard.runner.swarm_names()[share]])
+    monkeypatch.setattr(dashboard, "write_live", lambda out: out.mkdir(exist_ok=True))
+    assert dashboard.main(["--seeds", "1", "--traces", "0", "--out", str(tmp_path / "whole")]) == 0
+    for k in (1, 2, 3):
+        with pytest.raises(SystemExit):  # a missing part must stop the site, not shrink it
+            dashboard.main(["--merge", str(tmp_path / "parts"), "--out", str(tmp_path / "joined")])
+        assert dashboard.main(["--seeds", "1", "--traces", "0", "--part", f"{k}/3", "--out", str(tmp_path / "parts")]) == 0
+    assert dashboard.main(["--merge", str(tmp_path / "parts"), "--out", str(tmp_path / "joined")]) == 0
+    assert read(tmp_path / "joined") == read(tmp_path / "whole")
+    assert [s["name"] for s in read(tmp_path / "joined")["scenarios"]] == list("abcde")

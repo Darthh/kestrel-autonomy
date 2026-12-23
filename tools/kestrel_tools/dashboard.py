@@ -2,6 +2,9 @@
 
     python -m kestrel_tools.dashboard --seeds 20 --out site
 
+Several machines can share the flying: each runs one `--part K/N`, then `--merge` joins the
+part-K.json files they wrote in --out and writes the same site.
+
 Serve site/ over HTTP to use the station or open site/monte-carlo.html directly
 to review results offline. No server-side application is required.
 """
@@ -18,7 +21,7 @@ import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from itertools import groupby
+from itertools import groupby, product, zip_longest
 from pathlib import Path
 
 import numpy as np
@@ -164,17 +167,16 @@ def _overview(scenarios: list[dict]) -> dict:
     }
 
 
-def _filter_comparison(out_root: Path, seeds: int) -> dict:
+def _filter_comparison(out_root: Path, seeds: int, share: slice) -> dict:
     """ESKF vs iterated ESKF vs UKF on the two hardest navigation scenarios, plus filter cost."""
     rows = []
-    for scenario in ("gps_denied_survey", "gps_vo_loss"):
-        for kind in ("eskf", "ieskf", "ukf", "iekf"):
-            runs = runner.run_many([scenario], range(1, seeds + 1), out_root / "filters" / kind,
-                                   overrides=(f"filter={kind}",))
-            ms = [metrics.compute(r) for r in runs]
-            ens = metrics.ensemble_nees(runs)
-            rows.append({"scenario": scenario, "filter": kind, "inside": ens["inside"], "anees": ens["mean"],
-                         "rmse": float(np.mean([m["rmse_h"] for m in ms])), "worst": float(max(m["max_err"] for m in ms))})
+    for scenario, kind in list(product(("gps_denied_survey", "gps_vo_loss"), ("eskf", "ieskf", "ukf", "iekf")))[share]:
+        runs = runner.run_many([scenario], range(1, seeds + 1), out_root / "filters" / kind,
+                               overrides=(f"filter={kind}",))
+        ms = [metrics.compute(r) for r in runs]
+        ens = metrics.ensemble_nees(runs)
+        rows.append({"scenario": scenario, "filter": kind, "inside": ens["inside"], "anees": ens["mean"],
+                     "rmse": float(np.mean([m["rmse_h"] for m in ms])), "worst": float(max(m["max_err"] for m in ms))})
     bench = []
     try:
         out = subprocess.run([str(runner.find_sim("kestrel_bench")), "--json"], capture_output=True, text=True, check=False, timeout=120)
@@ -205,9 +207,9 @@ def _sweep(out_root: Path, seeds: int) -> dict:
             "worst": [[round(max(cells[(length, bias)]), 2) for bias in biases] for length in lengths]}
 
 
-def _swarm(out_root: Path, seeds: int) -> list[dict]:
+def _swarm(out_root: Path, seeds: int, share: slice) -> list[dict]:
     out = []
-    for name in runner.swarm_names():
+    for name in runner.swarm_names()[share]:
         with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
             runs = list(pool.map(lambda seed: runner.run_swarm(name, seed, out_root / "swarm"), range(1, seeds + 1)))
         ms = [metrics.swarm_metrics(r) for r in runs]
@@ -241,6 +243,10 @@ def build(runs: Iterable[runner.Run], seeds: int, traces: int, seconds: float) -
         runs = sorted(runs, key=lambda r: r.scenario)
     scenarios = [_scenario(name, sorted(group, key=lambda r: r.seed), traces)
                  for name, group in groupby(runs, key=lambda r: r.scenario)]
+    return _report(scenarios, seeds, seconds)
+
+
+def _report(scenarios: list[dict], seeds: int, seconds: float) -> dict:
     per_seed = [r for s in scenarios for r in s["per_seed"]]
     return {
         "meta": {
@@ -256,16 +262,35 @@ def build(runs: Iterable[runner.Run], seeds: int, traces: int, seconds: float) -
     }
 
 
-def extras(out_root: Path, seeds: int) -> dict:
+def extras(out_root: Path, seeds: int, share: slice = slice(None)) -> dict:
     """The studies beyond the per-scenario Monte Carlo: filters, sensitivity, swarm, real data."""
     real = runner.ROOT / "docs" / "results" / "euroc.json"
     learned = runner.ROOT / "docs" / "results" / "contingency.json"
     return {
         "contingency": json.loads(learned.read_text(encoding="utf-8")) if learned.exists() else None,
-        "filters": _filter_comparison(out_root, max(3, seeds // 2)),
-        "sweep": _sweep(out_root, 3),
-        "swarm": _swarm(out_root, max(3, seeds // 4)),
+        "filters": _filter_comparison(out_root, max(3, seeds // 2), share),
+        "sweep": None if share.start else _sweep(out_root, 3),  # short: the first part flies all of it
+        "swarm": _swarm(out_root, max(3, seeds // 4), share),
         "real_data": json.loads(real.read_text(encoding="utf-8")) if real.exists() else None,
+    }
+
+
+def merge(folder: Path) -> dict:
+    """The whole suite's data from its parts, in the order one machine would have flown it."""
+    parts = sorted((json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("part-*.json")), key=lambda d: d["part"])
+    found = [d["part"] for d in parts]
+    if not parts or found != [[k, found[0][1]] for k in range(1, found[0][1] + 1)]:
+        raise SystemExit(f"{folder} needs every part of one run, found {['/'.join(map(str, p)) for p in found]}")
+
+    def dealt(rows) -> list:
+        return [row for hand in zip_longest(*map(rows, parts)) for row in hand if row is not None]
+
+    first = parts[0]
+    return {
+        **first,
+        **_report(dealt(lambda d: d["scenarios"]), first["meta"]["seeds"], max(d["meta"]["wall_seconds"] for d in parts)),
+        "filters": {**first["filters"], "rows": dealt(lambda d: d["filters"]["rows"])},
+        "swarm": dealt(lambda d: d["swarm"]),
     }
 
 
@@ -324,6 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--traces", type=int, default=3, help="seeds per scenario kept as full traces (default 3)")
     parser.add_argument("--out", type=Path, default=runner.ROOT / "site")
     parser.add_argument("--runs", type=Path, default=runner.ROOT / "runs", help="where raw simulator output goes")
+    parser.add_argument("--part", metavar="K/N", help="fly only share K of N and write its data to part-K.json in --out")
+    parser.add_argument("--merge", type=Path, metavar="DIR", help="build from the part-K.json files in DIR instead of flying")
     parser.add_argument("--live-only", action="store_true", help="only (re)write the live ground station page")
     args = parser.parse_args(argv)
 
@@ -334,15 +361,29 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.seeds < 1:
         parser.error("--seeds must be positive")
-    start = time.time()
-    runs = (r for name in runner.scenario_names()
-            for r in runner.run_many([name], range(1, args.seeds + 1), args.runs))
-    data = build(runs, args.seeds, args.traces, time.time() - start)
-    data.update(extras(args.runs, args.seeds))
-    data["meta"]["wall_seconds"] = round(time.time() - start, 1)
+    part, parts = map(int, (args.part or "1/1").split("/"))
+    if not 1 <= part <= parts:
+        parser.error("--part must be K/N with K from 1 to N")
+    if args.merge:
+        data = merge(args.merge)
+    else:
+        start = time.time()
+        share = slice(part - 1, None, parts)
+        runs = (r for name in runner.scenario_names()[share]
+                for r in runner.run_many([name], range(1, args.seeds + 1), args.runs))
+        data = build(runs, args.seeds, args.traces, time.time() - start)
+        data.update(extras(args.runs, args.seeds, share))
+        data["meta"]["wall_seconds"] = round(time.time() - start, 1)
 
-    write_live(args.out)
-    (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
+    if args.part:
+        written = args.out / f"part-{part}.json"
+        written.parent.mkdir(parents=True, exist_ok=True)
+        written.write_text(json.dumps({**data, "part": [part, parts]}), encoding="utf-8")
+    else:
+        data.pop("part", None)
+        written = args.out / "index.html"
+        write_live(args.out)
+        (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
 
     for s in data["scenarios"]:
         nees = {True: "ok", False: "FAIL", None: "not checked"}[s["ensemble_passed"]]
@@ -351,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         for failure in swarm["failures"]:
             print(f"{swarm['name']} FAIL {failure}")
     o = data["overview"]
-    print(f"{o['runs_passed']}/{o['runs_total']} runs pass; dashboard written to {args.out / 'index.html'}")
+    print(f"{o['runs_passed']}/{o['runs_total']} runs pass; written to {written}")
     return int(o["runs_passed"] != o["runs_total"] or o["ensemble_passed"] != o["ensemble_checked"]
                or any(s["failures"] for s in data["swarm"]))
 
