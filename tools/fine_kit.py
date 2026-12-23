@@ -981,17 +981,22 @@ def drains(g, body, spots):
 
 
 @landing_gear
-def spring_leg(g, path, hub, r, wide, side, root, tip, paint, spokes=6, rim="Alloy"):
-    """A one-piece spring leg: a flat strap bent along `path`, from `root` to `tip` (half width, half depth), with its wheel."""
-    path, hub = curve(path, 6), Vector(hub)
+def strap(g, path, root, tip, paint, flow=(1, 0, 0)):
+    """A flat spring strap bent along `path`, its width along `flow`, from `root` to `tip` (half width, half depth)."""
+    path, flow = curve(path, 6), Vector(flow)
     rings = []
     for i, c in enumerate(path):
-        way = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
-        flow = Vector((1, 0, 0))
-        deep = way.cross(flow).normalized()
+        deep = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).cross(flow).normalized()
         a, b = (lerp(root[j], tip[j], i / (len(path) - 1)) for j in (0, 1))
         rings.append([c + flow * a * math.copysign(abs(cos(t)) ** 0.7, cos(t)) + deep * b * math.copysign(abs(sin(t)) ** 0.7, sin(t)) for t in (j * tau / 20 for j in range(20))])
     recalc(g.loft("Spring leg", rings, paint))
+    return path
+
+
+@landing_gear
+def spring_leg(g, path, hub, r, wide, side, root, tip, paint, spokes=6, rim="Alloy"):
+    """A one-piece spring leg bent along `path`, with its brake and wheel at `hub`."""
+    path, hub = strap(g, path, root, tip, paint), Vector(hub)
     foot = path[-1]
     g.box("Axle block", foot, (tip[0] * 2.6, tip[1] * 3.4, tip[0] * 2.6), paint, tip[1] * 0.5)
     g.tube("Axle", foot, hub, r * 0.13, "Steel", n=16)

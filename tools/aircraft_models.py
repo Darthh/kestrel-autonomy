@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import exhibit_cameras
 import exhibit_loiter
-import exhibit_male
 import exhibit_strike
 import exhibit_wings
+import fine_allied
 import fine_asia
 import fine_jets
 import fine_models
@@ -48,7 +48,6 @@ palette = {
     **exhibit_cameras.PALETTE,
     **exhibit_loiter.PALETTE,
     **exhibit_strike.PALETTE,
-    **exhibit_male.PALETTE,
     **fine_models.PALETTE,
     **fine_jets.PALETTE,
     **fine_us.PALETTE,
@@ -56,6 +55,7 @@ palette = {
     **fine_russia.PALETTE,
     **fine_turkey.PALETTE,
     **fine_asia.PALETTE,
+    **fine_allied.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
@@ -82,12 +82,11 @@ exhibits = {
     **exhibit_cameras.EXHIBITS,
     **exhibit_loiter.EXHIBITS,
     **exhibit_strike.EXHIBITS,
-    **exhibit_male.EXHIBITS,
 }
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
-           exhibit_male.PALETTE, fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
-           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, TRIM]
+           fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
+           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -103,6 +102,7 @@ fine = {
     **fine_russia.EXHIBITS,
     **fine_turkey.EXHIBITS,
     **fine_asia.EXHIBITS,
+    **fine_allied.EXHIBITS,
 }
 fleet = {
     "xbat": fine["xbat"],
@@ -113,7 +113,7 @@ fleet = {
     "mq1b": fine["mq1b"],
     "mq8b": fine["mq8b"],
     "rq4b": fine["rq4b"],
-    "rq7b": ("RQ-7B", fleet_models.shadow),
+    "rq7b": fine["rq7b"],
     "mq8c": fine["mq8c"],
 }
 exhibits.update({name: model for name, model in fine.items() if name not in fleet})
