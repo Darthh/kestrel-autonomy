@@ -187,19 +187,26 @@ class Investigation:
                     kept, shrinking = kept - {c}, True
         return kept
 
-    def causes(self, check: rules.Check) -> list[frozenset[Condition]]:
-        """The smallest sets of conditions that each bring the failure on. Several when one trouble
-        hides behind another: then no single condition can be blamed by taking it away alone."""
+    def causes(self, check: rules.Check, limit: int = 60) -> tuple[list[frozenset[Condition]], bool]:
+        """The smallest sets of conditions that each bring the failure on, and whether the search was
+        complete. There are several when one trouble hides behind another: then no single condition
+        can be blamed by taking it away alone."""
         everything = frozenset(self.names)
         self.fly_all([everything - {c} for c in self.names])
         needed = {c for c in self.names if not same_failure(check, self.fly(everything - {c}))}
-        found, left = [], everything
-        while same_failure(check, self.fly(left)):
-            found.append(self.smallest(check, left))
-            if found[-1] <= needed:
-                break
-            left -= found[-1] - needed
-        return found
+        # Any other set lacks some condition of this one, so look again without each of them in turn.
+        found, tried, queue = [], set(), [everything]
+        while queue and len(tried) < limit:
+            left = queue.pop(0)
+            if left in tried or not same_failure(check, self.fly(left)):
+                continue
+            tried.add(left)
+            kept = next((f for f in found if f <= left), None)
+            if kept is None:
+                kept = self.smallest(check, left)
+                found.append(kept)
+            queue += [left - {c} for c in self.names if c in kept - needed]
+        return found, not queue
 
     def failures(self, check: rules.Check, kept: frozenset[Condition], seeds: list[int]) -> int:
         self.fly_all([kept], seeds)
@@ -229,7 +236,8 @@ def describe(flight: Flight | None, rule: str) -> str:
 def report(inv: Investigation, check: rules.Check, seeds: list[int]) -> tuple[list[str], list[frozenset[Condition]], bool]:
     """What the flights showed about one failed check: lines of text, the smallest sets that
     still fail, and whether it was traced to a cause."""
-    n, found = len(seeds), inv.causes(check)
+    n = len(seeds)
+    found, complete = inv.causes(check)
     if found == [frozenset()]:
         lines = [str(check), "  Not caused by any condition: it fails the same way with all of them taken away. Look at the mission",
                  "  and aircraft settings, or at the check: it may expect a reaction to something."]
@@ -271,6 +279,8 @@ def report(inv: Investigation, check: rules.Check, seeds: list[int]) -> tuple[li
     spare = inv.named(inv.names.keys() - frozenset().union(*sets))
     if spare:
         out.append(f"  Not needed for it: {'; '.join(spare)}")
+    if not complete:
+        out.append("  There may be more ways: so many conditions can stand in for each other that the search was cut short.")
     return out, sets, frozenset() not in ways
 
 

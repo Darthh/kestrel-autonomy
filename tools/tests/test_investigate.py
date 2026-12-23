@@ -42,15 +42,23 @@ def test_the_simulator_knows_every_condition_and_accepts_its_harmless_value(tmp_
 
 def test_finds_the_one_cause_among_harmless_conditions(investigation):
     inv, check = investigation(expect_landing_error_max="3", gps_outages="60-90, 200-500", baro_frozen="100-130", battery_start="92")
-    assert inv.causes(check) == [{("gps_outages", 1)}]
+    assert inv.causes(check) == ([{("gps_outages", 1)}], True)
 
 
 def test_tells_both_needed_from_either_enough(investigation):
     first, second = ("gps_outages", 0), ("gps_outages", 1)
     inv, check = investigation(expect_gps_denied_time_max="50", **OUTAGES)
-    assert inv.causes(check) == [{first, second}]
+    assert inv.causes(check) == ([{first, second}], True)
     inv, check = investigation(expect_gps_denied_time_max="20", **OUTAGES)
-    assert sorted(inv.causes(check), key=sorted) == [{first}, {second}]
+    assert sorted(inv.causes(check)[0], key=sorted) == [{first}, {second}]
+
+
+def test_finds_every_pair_when_any_two_of_three_are_enough(investigation):
+    inv, check = investigation(expect_gps_denied_time_max="50", gps_outages="60-90, 120-150, 180-210")
+    a, b, c = (("gps_outages", i) for i in range(3))
+    found, complete = inv.causes(check)
+    assert sorted(map(sorted, found)) == [[a, b], [a, c], [b, c]] and complete
+    assert not inv.causes(check, limit=1)[1], "a search cut short says so"
 
 
 def test_a_check_that_waits_for_a_reaction_is_not_blamed_on_a_condition(investigation):

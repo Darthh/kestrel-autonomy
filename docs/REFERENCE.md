@@ -608,7 +608,7 @@ PYTHONPATH=tools python -m kestrel_tools.investigate runs/falsified/nominal_fals
 
 - **What it takes away.** Every outage, attack, fault, zone and platform in the file, one entry at a time; wind; battery, temperature and sensor-noise settings; and protections that are switched off, which it switches back on. The mission and the aircraft stay as they are, and it lists what it left alone.
 - **The same failure.** A check has to fail in the same way: not landing at all is not a wide landing, and coming home for the battery is not coming home for the link.
-- **Causes that hide each other.** With two outages that are each enough, taking either away changes nothing. It strips conditions until nothing more can go, then looks for another set in what is left.
+- **Causes that hide each other.** With two outages that are each enough, taking either away changes nothing. It strips conditions until nothing more can go, then looks again without each condition of that set in turn, so it also finds sets that share one.
 - **Luck.** One seed can fail by chance of its sensor noise. What is left is flown on 20 other seeds with and without each condition, and only a condition whose absence lowers the failure rate (Fisher's exact test, 5 %) is called a cause.
 - **The output.** The evidence for each cause, and the smallest scenario that still fails, as a file, with the events of that flight. The exit status is 0 when every failed check was traced to a condition.
 
