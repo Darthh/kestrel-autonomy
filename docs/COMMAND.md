@@ -53,7 +53,7 @@ The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAss
 
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in squares, and **Area** switches between them. San Diego covers 20 × 20 km, La Jolla and UTC 16 × 16 km, and the others 8 × 8 km. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Sharper photos load around the place you are looking at.
+Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in squares, and **Area** switches between them. San Diego covers 20 × 20 km, La Jolla and UTC 16 × 16 km, and the others 8 × 8 km. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
 
 | Area | Holds |
 | --- | --- |

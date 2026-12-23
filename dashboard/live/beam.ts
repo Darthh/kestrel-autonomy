@@ -1,7 +1,6 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
 import { CompanyLabels } from "./beam-companies.ts";
 import { Cockpit } from "./beam-cockpit.ts";
-import { Blocks } from "./beam-model.ts";
 import { BeamScene } from "./beam-scene.ts";
 import type { View } from "./beam-scene.ts";
 
@@ -102,7 +101,9 @@ let scene: BeamScene,
   cockpit: Cockpit,
   wire = 0,
   frame = 0,
-  last = 0;
+  last = 0,
+  /** Shares of the city that were loaded when the labels were last measured. */
+  known = 0;
 
 function fail(error: unknown) {
   cancelAnimationFrame(frame);
@@ -143,13 +144,14 @@ function tick(now: number) {
   if (traffic && last) scene.clock! += dt;
   scene.draw(shot, wire);
   scene.stream(PATH, shot, redraw);
+  if (known !== (known = scene.shares.length)) labels.measure();
   if (!$("companies").hidden) labels.show(shot, canvas.clientWidth, canvas.clientHeight);
   last = moving || traffic || flying ? now : 0;
   if (last) redraw();
 }
 
 function resize() {
-  const ratio = Math.min(devicePixelRatio, scene?.small() ? 1.5 : 2);
+  const ratio = Math.min(devicePixelRatio, scene?.small ? 1.5 : 2);
   const w = Math.round(canvas.clientWidth * ratio),
     h = Math.round(canvas.clientHeight * ratio);
   if (!w || !h) return; // the station has hidden this frame
@@ -197,10 +199,10 @@ function visit(place: View) {
   redraw();
 }
 
-function companies(blocks: Blocks) {
+function companies() {
   // The label points at the tallest part of the building at its address.
   const roof = (x: number, y: number) => {
-    const near = [0, 20, -20, 40, -40].flatMap((dx) => [0, 20, -20, 40, -40].flatMap((dy) => blocks.parts(x + dx, y + dy).map(([, top]) => top)));
+    const near = [0, 20, -20, 40, -40].flatMap((dx) => [0, 20, -20, 40, -40].flatMap((dy) => scene.over(x + dx, y + dy).map(([, top]) => top)));
     return Math.max(scene.height(x, y), ...near);
   };
   labels = new CompanyLabels($("companies"), spot, roof, ([x, y, z]) => visit({ target: [x, y, z - 25], yaw: goal.yaw, pitch: 0.32, distance: 520 }));
@@ -209,8 +211,8 @@ function companies(blocks: Blocks) {
 }
 
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
-function fleet(blocks: Blocks) {
-  const world = { half: scene.size / 2, ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => blocks.parts(x, y) };
+function fleet() {
+  const world = { half: scene.size / 2, ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y) };
   const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
   cockpit = new Cockpit(scene, world, begin, () => {
     const { flight } = cockpit;
@@ -319,22 +321,19 @@ try {
   const loading = new BeamScene(canvas);
   await loading.load(FOLDER);
   scene = loading;
-  const blocks = new Blocks(scene.city, scene.size, scene.starts);
-  companies(blocks);
-  fleet(blocks);
+  companies();
+  fleet();
   listen();
   setHour();
   $("controls").hidden = false;
   resize();
   status.classList.add("corner");
-  // The city still works without its photos: the coarser map around it fills in.
+  status.textContent = "Loading landmarks and traffic";
+  // The city still works without them: what is coarser fills in.
   scene
-    .loadPhotos(PATH, (done, of) => {
-      status.textContent = `Loading photos ${done}/${of}`;
-      status.hidden = done === of;
-      redraw();
-    })
-    .catch(() => (status.textContent = "Some photos did not load. Reload the page to try again."));
+    .fill(FOLDER, redraw)
+    .then(() => (status.hidden = true))
+    .catch(() => (status.textContent = "Some of the city did not load. Reload the page to try again."));
 } catch (error) {
   fail(error);
 }

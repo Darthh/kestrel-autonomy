@@ -1,4 +1,5 @@
-import { STRIDE } from "./beam-model.ts";
+import { STRIDE, apart } from "./beam-model.ts";
+import type { Vec3 } from "./beam-model.ts";
 import { GroundPainter, WINDOWS } from "./pilot-ground.ts";
 import { BLOCK, CELLS, COVER, HALF, STEP, WIDTH, clamp, pad, seed, touch } from "./pilot-model.ts";
 import type { Block, CameraPose, Flight, Plains } from "./pilot-model.ts";
@@ -8,6 +9,8 @@ import * as shader from "./pilot-shaders.ts";
 const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "detail", "turf", "sprigs"];
 /** Metres within which buildings and trees are drawn. The haze has taken what is further away. */
 const CITY = 7500,
+  /** Blocks this far away are freed again. The gap keeps those at the edge from coming and going. */
+  GONE = 9000,
   WOODS = 2450;
 /** Blocks this near are built before the next frame is shown. The others follow a few milliseconds at a time. */
 const AT_ONCE = 1100;
@@ -56,6 +59,7 @@ type Program = ReturnType<typeof compile>;
 /** Something to draw: attributes, and how many vertices or instances they hold. */
 interface Batch {
   vao: WebGLVertexArrayObject;
+  buffer: WebGLBuffer;
   count: number;
 }
 interface Built {
@@ -270,9 +274,8 @@ export class FlightScene {
   declare grass: Program;
   declare city: Program;
   declare tiles: Batch;
-  declare tileBuffer: WebGLBuffer;
   declare bare: WebGLVertexArrayObject;
-  /** What is on the graphics card, by block. shortcut: never freed, as the whole map takes about 100 MB. */
+  /** What is on the graphics card, by block. */
   built = new Map<number, Built>();
   /** Blocks in sight are still to be built, so the next frame will show more. */
   pending = false;
@@ -353,7 +356,6 @@ export class FlightScene {
 
     // Reuse one indexed 40x40 patch for every visible portion of the terrain.
     this.tiles = this.instances(2, []);
-    this.tileBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
     const indices: number[] = [];
     for (let j = 0; j < 40; j++)
       for (let i = 0; i < 40; i++) {
@@ -369,16 +371,17 @@ export class FlightScene {
   }
   instances(stride: number, data: number[]): Batch {
     const gl = this.gl,
-      vao = gl.createVertexArray();
+      vao = gl.createVertexArray(),
+      buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
     for (let slot = 0; slot * 4 < stride; slot++) {
       gl.enableVertexAttribArray(slot);
       gl.vertexAttribPointer(slot, Math.min(4, stride - slot * 4), gl.FLOAT, false, stride * 4, slot * 16);
       gl.vertexAttribDivisor(slot, 1);
     }
-    return { vao, count: data.length / stride };
+    return { vao, buffer, count: data.length / stride };
   }
   /** Send one block's buildings and trees to the graphics card. */
   build(col: number, row: number): Built {
@@ -387,9 +390,10 @@ export class FlightScene {
     const mesh = terrain.mesh(block);
     let city: Batch | null = null;
     if (mesh) {
-      const vao = gl.createVertexArray();
+      const vao = gl.createVertexArray(),
+        buffer = gl.createBuffer();
       gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, mesh.data, gl.STATIC_DRAW);
       // The vertex layout of beam-model.ts.
       for (const [slot, size, type, offset] of [
@@ -401,7 +405,7 @@ export class FlightScene {
         gl.enableVertexAttribArray(slot);
         gl.vertexAttribPointer(slot, size, type, false, STRIDE, offset);
       }
-      city = { vao, count: mesh.count };
+      city = { vao, buffer, count: mesh.count };
     }
     const trees: number[] = [],
       cells = BLOCK / 10;
@@ -412,27 +416,42 @@ export class FlightScene {
       }
     return { block, city, trees: this.instances(5, trees) };
   }
-  /** Build what is missing round the camera, the nearest first. Returns the blocks in reach, the nearest first. */
-  stream(f: Flight) {
+  /** Build what is missing round the camera, the nearest first and what lies ahead before what lies behind, and free what
+   *  it has left. Returns the blocks in reach, the nearest first. */
+  stream(f: Flight, forward: Vec3) {
     const side = WIDTH / BLOCK,
-      begun = performance.now();
-    const near: [away: number, col: number, row: number][] = [];
+      begun = performance.now(),
+      eye: Vec3 = [f.x, f.y, f.z];
+    const near: { away: number; turn: number; col: number; row: number }[] = [];
     for (let row = 0; row < side; row++)
       for (let col = 0; col < side; col++) {
-        const away = Math.hypot((col + 0.5) * BLOCK - HALF - f.x, HALF - (row + 0.5) * BLOCK - f.y);
-        if (away < CITY) near.push([away, col, row]);
+        const [x, y] = [(col + 0.5) * BLOCK - HALF, HALF - (row + 0.5) * BLOCK],
+          away = Math.hypot(x - f.x, y - f.y);
+        if (away < CITY) near.push({ away, turn: away < AT_ONCE ? 0 : apart({ eye, forward }, { x, y, z: f.z, reach: 0 }), col, row });
+        else if (away > GONE) this.leave(this.terrain.key(col, row));
       }
-    near.sort((a, b) => a[0] - b[0]);
+    near.sort((a, b) => a.turn - b.turn);
     this.pending = false;
     const ready: [away: number, built: Built][] = [];
-    for (const [away, col, row] of near) {
+    for (const { away, col, row } of near) {
       const key = this.terrain.key(col, row);
       let built = this.built.get(key);
       if (!built && (away < AT_ONCE || performance.now() - begun < 5)) this.built.set(key, (built = this.build(col, row)));
       if (built) ready.push([away, built]);
       else this.pending = true;
     }
-    return ready;
+    return ready.sort((a, b) => a[0] - b[0]);
+  }
+  leave(key: number) {
+    const built = this.built.get(key);
+    if (!built) return;
+    for (const batch of [built.city, built.trees]) {
+      if (!batch) continue;
+      this.gl.deleteVertexArray(batch.vao);
+      this.gl.deleteBuffer(batch.buffer);
+    }
+    this.built.delete(key);
+    this.terrain.blocks.delete(key);
   }
   draw(f: Flight, { pitch, roll, yaw, zoom = 1 }: CameraPose) {
     const { gl, painter } = this;
@@ -490,7 +509,7 @@ export class FlightScene {
       return d > -radius && Math.abs(x * axes[0] + y * axes[1] + z * axes[2]) < d / lens + 1.55 * radius;
     };
     // Blocks reach a little over their own edges.
-    const blocks = this.stream(f).filter(([, { block }]) => seen(block.x, block.y, 100, 760));
+    const blocks = this.stream(f, [axes[6], axes[7], axes[8]]).filter(([, { block }]) => seen(block.x, block.y, 100, 760));
     this.pending ||= late;
     const woods = blocks.filter(([away]) => away < WOODS + 760);
     gl.viewport(0, 0, w, h);
@@ -520,7 +539,7 @@ export class FlightScene {
         if (Math.hypot(x - f.x, y - f.y) < 12000 && seen(x, y, 125, 900)) patches.push(i, j);
       }
     gl.bindVertexArray(this.tiles.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.tileBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.tiles.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(patches), gl.DYNAMIC_DRAW);
     gl.drawElementsInstanced(gl.TRIANGLES, 40 * 40 * 6, gl.UNSIGNED_SHORT, 0, patches.length / 2);
     use(this.sky);

@@ -32,9 +32,11 @@ export function project({ eye, right, up, forward, lens }: Pick<Shot, "eye" | "r
 export class CompanyLabels {
   declare marks: { place: Vec3; label: HTMLButtonElement }[];
   declare layer: HTMLElement;
+  declare roof: (x: number, y: number) => number;
   /** `spot` turns a latitude and longitude into metres in the city, or null outside it, and `roof` gives the height there. */
   constructor(layer: HTMLElement, spot: (lat: number, lon: number) => [number, number] | null, roof: (x: number, y: number) => number, visit: (place: Vec3) => void) {
     this.layer = layer;
+    this.roof = roof;
     this.marks = COMPANIES.flatMap(({ name, symbol, logo, at }) => {
       const here = spot(...at);
       if (!here) return [];
@@ -50,6 +52,11 @@ export class CompanyLabels {
       layer.append(label);
       return [{ place, label }];
     });
+  }
+
+  /** Lift the labels onto roofs that have loaded since. */
+  measure() {
+    for (const { place } of this.marks) place[2] = Math.max(place[2], this.roof(place[0], place[1]));
   }
 
   /** Move every label to its building in this shot, and hide what is behind the camera, far off or under another label. */

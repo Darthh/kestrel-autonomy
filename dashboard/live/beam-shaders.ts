@@ -20,7 +20,6 @@ uniform sampler2D wide, wideWater, water, glow, heights, whole;
 uniform sampler2DShadow shadow, shadowClose;
 const float HALF = ${(size / 2).toFixed(1)};
 const int TILES = ${tiles};
-const bool WHOLE = ${tiles > 7};       // a small photo of the whole square shows where no tile has arrived
 
 vec4 project(vec3 p) {
   if (casting==1) return sunView*vec4(p,1.);
@@ -80,7 +79,7 @@ vec3 photoAt(vec2 p) {
   if (max(abs(p.x),abs(p.y))>HALF) return neutral(rough);
   if (slot.y>=0) return neutral(textureGrad(sharp,vec3(fract(q),slot.y),dx,dy).rgb);
   if (slot.x>=0) return neutral(textureGrad(photo,vec3(fract(q),slot.x),dx,dy).rgb);
-  return neutral(WHOLE ? textureGrad(whole,q/float(TILES),dx/float(TILES),dy/float(TILES)).rgb : rough);
+  return neutral(textureGrad(whole,q/float(TILES),dx/float(TILES),dy/float(TILES)).rgb);
 }
 float lit(vec3 p,vec3 n) {
   vec3 c = (sunClose*vec4(p+n*.35,1.)).xyz*.5+.5;
