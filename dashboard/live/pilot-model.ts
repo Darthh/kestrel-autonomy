@@ -415,12 +415,13 @@ export class Plains implements Terrain {
       const words = SECTIONS.reduce((sum, name, k) => sum + entry.counts[name] * WORDS[k], 0);
       block.city = unpack(this.city.slice(entry.at, entry.at + words).buffer, entry.counts);
       block.solids = footprints(block.city).map((part) => {
-        const ring = part.ring.map(([u, v]): [number, number] => [u + x, v + y]);
+        const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
+        const ring = part.ring.map(place);
         const xs = ring.map((p) => p[0]),
           ys = ring.map((p) => p[1]);
         const side = (i: number) => Math.hypot(ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]);
         const across = Math.min(side(0), side(1));
-        return { ...part, ring, across, fence: ring.length === 4 && across < 0.6, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+        return { ...part, ring, holes: part.holes?.map((hole) => hole.map(place)), across, fence: ring.length === 4 && across < 0.6, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
       });
     }
     this.blocks.set(key, block);
@@ -436,7 +437,7 @@ export class Plains implements Terrain {
           const [x0, y0, x1, y1] = solid.box;
           if (x < x0 || x > x1 || y < y0 || y > y1) continue;
           const d = inset(solid.ring, x, y);
-          if (d >= 0) yield [solid, d];
+          if (d >= 0 && !solid.holes?.some((hole) => inset(hole, x, y) >= 0)) yield [solid, d];
         }
   }
   /** One block's triangles for the renderer. */

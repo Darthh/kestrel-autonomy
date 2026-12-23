@@ -21,6 +21,7 @@ import requests
 import shapely
 import shapely.ops
 from PIL import Image
+from rasterio.features import shapes
 from rasterio.merge import merge
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject, transform, transform_bounds
@@ -32,7 +33,7 @@ WEST, NORTH = 395920 - WIDTH // 2, 5399400 + WIDTH // 2  # UTM 37N
 CELLS = 640  # terrain cells per side, 31.25 m each
 CITY = 8000  # city.bin holds positions in 1/65535 of this many metres (beam-model.ts)
 DEM = "Copernicus_DSM_COG_10_N48_00_E037_00_DEM"
-# m: rivers and streams that are mapped as a line only. The Kazennyi Torets is as wide as in the photo.
+# m: rivers and streams that are mapped as a line only. Where they are wider, the land cover shows it.
 WATERWAYS = {"river": 7, "canal": 6, "stream": 1.8, "drain": 1.5, "ditch": 1.5}
 SCENES = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/37/U/{0}/2021/7/S2B_37U{0}_20210727_0_L2A/{1}.tif"
 COVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N48E036_Map.tif"
@@ -193,7 +194,7 @@ LINES = {"track": FIELD_TRACK, "path": PATH, "bridleway": PATH, "footway": FOOTW
 UNPAVED = {"unpaved", "gravel", "dirt"}
 
 
-def ground_shapes(cache):
+def ground_shapes(cache, cover):
     """(kind, shape) of everything flat, and the raised decks of the bridges as (width, line)."""
     square, flat, decks = shapely.box(0, 0, WIDTH, WIDTH), [], []
 
@@ -201,11 +202,18 @@ def ground_shapes(cache):
         flat.extend((kind, p) for p in parts(shapely.intersection(shape, square), "LineString" if kind in WIDE else "Polygon"))
 
     for row in overture(cache, "base", "water"):
-        name, width = (row["names"] or {}).get("primary"), WATERWAYS.get(row["class"])
+        width = WATERWAYS.get(row["class"])
         if row["shape"].geom_type.endswith("Polygon"):
             add(WATER, shapely.make_valid(row["shape"]))
         elif width and row["shape"].geom_type.endswith("LineString"):
-            add(WATER, row["shape"].buffer((28 if name == "Казенний Торець" else width) / 2, quad_segs=2))
+            add(WATER, row["shape"].buffer(width / 2, quad_segs=2))
+    # Rivers and lakes as wide as the land cover has them. What touches no mapped water is a dark roof or a shadow.
+    mapped = shapely.union_all([s for k, s in flat if k == WATER])
+    wet = ndimage.gaussian_filter(np.kron((cover == 80).astype(np.float32), np.ones((4, 4), np.float32)), 2.5) > 0.5
+    for outline, _ in shapes(wet.astype(np.uint8), wet, transform=from_origin(0, 0, CELL / 4, -CELL / 4)):
+        shape = shapely.simplify(shapely.geometry.shape(outline), 2.5)
+        if shape.intersects(mapped):
+            add(WATER, shape)
     for layer, field in (("land_use", "class"), ("infrastructure", "class"), ("land", "class")):
         for row in overture(cache, "base", layer):
             kind = PARKING if row[field] == "parking" else AREAS.get(row[field])
@@ -297,7 +305,7 @@ def plant(cover, green, flat, decks, city):
     for kind, shape in flat:
         if kind == WATER:
             cv2.fillPoly(wet, [np.round(np.asarray(r.coords) / 2).astype(np.int32) for r in (shape.exterior, *shape.interiors)], 1)
-    out = cover.copy()
+    out = np.where(cover == 80, 30, cover).astype(np.uint8)  # only what the page paints as water is water
     out[cv2.resize(wet.astype(np.float32), (n, n), interpolation=cv2.INTER_AREA) > 0.5] = 80
     j, i = np.mgrid[0:n, 0:n]
     bits = scatter(i, j)
@@ -409,7 +417,7 @@ def build(cache):
     raised = cv2.resize(np.isin(cover, (10, 50, 60)).astype(np.float32), (CELLS + 1, CELLS + 1), interpolation=cv2.INTER_AREA)
     z = surface + (low - surface) * np.clip(1.6 * ndimage.gaussian_filter(raised, 1), 0, 1)
     z = np.rint(z * 10) / 10
-    flat, decks = ground_shapes(cache)
+    flat, decks = ground_shapes(cache, cover)
     city = buildings(cache, z, surface - low)
     print(f"{len(city)} buildings, {sum(1 for c in city if c[4])} with hipped roofs, {len(decks)} bridges, {len(flat)} streets, paths and areas")
     rooftops(cache, city)

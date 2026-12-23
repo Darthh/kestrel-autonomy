@@ -95,12 +95,12 @@ function draw(force = false, input = sticks) {
   camera.pitch += gust * Math.sin(f.time * 4.7);
   camera.zoom = look.zoom;
   const projection = scene.draw(f, camera);
-  drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
-  // A paused view still fills in the towns that are being built.
-  if (scene.pending && !running)
+  const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
+  // A paused view still fills in the towns and streets that are being built.
+  if ((scene.pending || late) && !running)
     filling ||= requestAnimationFrame(() => {
       filling = 0;
-      if (!running) draw();
+      if (!running) draw(true);
     });
 }
 function resize() {

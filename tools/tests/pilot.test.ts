@@ -142,6 +142,17 @@ test("A hipped roof is solid up to its slope, and a fence only up to its top", (
   assert.equal(map.collision(fx, fy, fence.top - 0.5), "Fence contact");
 });
 
+test("One can fly down into a courtyard, and the river is water from bank to bank", () => {
+  const [x, y] = [2201, 1423];
+  assert.equal(map.roof(x, y), null);
+  assert.equal(map.collision(x, y, map.ground(x, y) + 8), "");
+  assert.ok([-30, 30].some((d) => map.roof(x + d, y) !== null), "the building stands round it");
+  // The Kazennyi Torets is about 55 m wide here.
+  let wet = 0;
+  for (let e = -1900; e < -1500; e += 10) if (map.land(e, 3000) === 80) wet++;
+  assert.ok(wet >= 5 && wet <= 9, `${wet} cells`);
+});
+
 test("Truncated map files are refused", () => {
   const city = words("city");
   assert.throws(() => new Plains(map.z, map.cover, city.subarray(0, city.length - 1)), /Incomplete city/);

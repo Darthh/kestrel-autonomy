@@ -31,27 +31,33 @@ const signed = (q: number) => (q << 16) >> 16; // decimetres are stored as signe
 export interface Footprint {
   /** Corners as [x, y] metres from the middle of the square. */
   ring: [x: number, y: number][];
+  /** The outlines of its courtyards. */
+  holes?: [x: number, y: number][][];
   /** Metres above NAVD 88. */
   base: number;
   top: number;
   /** How far a hipped roof climbs from the walls to the ridge, which is at top. 0 is a flat roof. */
   rise: number;
 }
-/** Everything solid in the city, for the simulator. Courtyards are left out of a ring. */
+/** Everything solid in the city, for the simulators. KestrelBeam's treats a courtyard as solid. */
 export function footprints(city: City): Footprint[] {
   const out: Footprint[] = [];
   const xy = (words: Uint16Array, i: number): [number, number] => [metres(words[i]), -metres(words[i + 1])];
   for (let i = 0, ring = 0, point = 0; i < city.prisms.length; i += 4) {
     const loops = city.prisms[i] & 0x7f,
       rise = (city.prisms[i] >> 8) & 0x7f;
-    const corners = city.rings[ring];
+    const [outline, ...holes] = Array.from({ length: loops }, () => {
+      const start = point;
+      point += city.rings[ring];
+      return Array.from({ length: city.rings[ring++] }, (_, k) => xy(city.points, 2 * (start + k)));
+    });
     out.push({
-      ring: Array.from({ length: corners }, (_, k) => xy(city.points, 2 * (point + k))),
+      ring: outline,
+      ...(holes.length && { holes }),
       base: signed(city.prisms[i + 2]) / 10,
       top: (signed(city.prisms[i + 3]) + rise) / 10,
       rise: rise / 10,
     });
-    for (let r = 0; r < loops; r++) point += city.rings[ring++];
   }
   // Decks in stretches of up to 24 m, 1.6 m thick with 0.9 m parapets.
   for (let i = 0, at = 0; i < city.decks.length; i += 2) {

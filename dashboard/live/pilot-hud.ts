@@ -769,8 +769,10 @@ export function drawMap(
   streets ??= new GroundPainter(f.terrain, 1536, [700, 2800, 7000], "#26444c");
   // A square is painted again only when the map's middle has moved by a seventh of it.
   const level = streets.windows.findIndex((across) => across * 0.72 >= Math.max(size, h / scale));
+  streets.waiting = false;
   if (level >= 0) {
-    streets.update(level, east, north);
+    // The small map must not hold up the flight. The large ones have nothing else to wait for.
+    streets.update(level, east, north, full || brief ? Infinity : performance.now() + 2);
     const across = streets.windows[level],
       [mx, my] = streets.middles[level];
     c.drawImage(streets.canvases[level], x(mx - across / 2), y(my + across / 2), across * scale, across * scale);
@@ -945,8 +947,9 @@ export function drawMap(
 }
 
 let previous = -1;
+/** Returns whether the small map still waits for its streets. */
 export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projection: HudView, input: Sticks, force: boolean) {
-  if ($("display").hidden) return;
+  if ($("display").hidden) return false;
   instruments(f, pitch, roll, projection);
   for (const [id, x, y] of [
     ["leftStick", input.turn, input.lift],
@@ -957,7 +960,7 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
     dot.style.left = 50 + k * x + "%";
     dot.style.top = 50 - k * y + "%";
   }
-  if (!force && f.time >= previous && f.time - previous < 0.09) return;
+  if (!force && f.time >= previous && f.time - previous < 0.09) return false;
   previous = f.time;
   const near = (p: Place) => Math.hypot(p.x - f.x, p.y - f.y);
   const place = places.filter((p) => NAMES[p.kind][0] < 4 && near(p) < 1200).sort((a, b) => near(a) - near(b))[0];
@@ -980,7 +983,8 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
     label("range", goal.range < 30 ? goal.range.toFixed(1) + " m" : distance(goal.range));
     $("toward").style.transform = "rotate(" + (goal.over ? Math.PI : goal.turn) + "rad)";
   }
-  if ($("mini").offsetWidth) drawMap($<HTMLCanvasElement>("inset"), f);
+  const map = $("mini").offsetWidth > 0;
+  if (map) drawMap($<HTMLCanvasElement>("inset"), f);
   label("clock", clock(f.time));
   label("home", distance(f.home));
   label("trip", distance(f.trip));
@@ -1011,4 +1015,5 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
           : "";
   $("warning").hidden = !warning || !!f.outcome;
   label("warning", warning);
+  return map && !!streets?.waiting;
 }

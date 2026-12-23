@@ -276,6 +276,8 @@ export class FlightScene {
   built = new Map<number, Built>();
   /** Blocks in sight are still to be built, so the next frame will show more. */
   pending = false;
+  /** The first picture waits for its streets. After that they are prepared a few milliseconds at a time. */
+  shown = false;
   /** The share of the tufts along each side of the grass squares. */
   lush = touch() ? 0.7 : 1;
   constructor(canvas: HTMLCanvasElement, terrain: Plains) {
@@ -458,14 +460,18 @@ export class FlightScene {
     const above = Math.max(0, f.z - this.terrain.ground(f.x, f.y));
     // Paint the streets round the ground in the lower half of the picture, not round the drone.
     const slope = 0.6 / (lens * aspect) - Math.tan(pitch);
+    let late = false;
     for (const [level, size] of WINDOWS.entries()) {
       const reach = Math.min(slope > 0 ? above / slope : Infinity, Math.max(0.3 * size * lens, 3 * above), 9000);
       const [x, y] = [f.x + s * reach, f.y + c * reach].map((v) => clamp(v, -HALF, HALF));
-      if (!painter.update(level, x, y)) continue;
+      const painted = painter.update(level, x, y, this.shown ? performance.now() + 3 : Infinity);
+      late ||= painter.waiting;
+      if (!painted) continue;
       gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf("planNear") + level);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, painter.canvases[level]);
       gl.generateMipmap(gl.TEXTURE_2D);
     }
+    this.shown = true;
     // From high up nothing is close, so a far near plane keeps the depth of roofs and ground apart.
     const nearest = clamp(0.008 * above, 0.06, 15);
     const use = (p: Program) => {
@@ -485,6 +491,7 @@ export class FlightScene {
     };
     // Blocks reach a little over their own edges.
     const blocks = this.stream(f).filter(([, { block }]) => seen(block.x, block.y, 100, 760));
+    this.pending ||= late;
     const woods = blocks.filter(([away]) => away < WOODS + 760);
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT);

@@ -41,6 +41,8 @@ interface Sheet {
   /** Paved strips round blocks of flats and halls, and trodden yards round cottages. */
   aprons: Path2D;
   yards: Path2D;
+  /** How many buildings and fences are in it so far. */
+  done: number;
 }
 
 export class GroundPainter {
@@ -55,13 +57,15 @@ export class GroundPainter {
   /** The middle of each painted square, east and north. */
   declare middles: number[][];
   scratch: CanvasRenderingContext2D;
+  /** The last update ran out of time, so the square is still the old one. */
+  waiting = false;
 
   /** `size` is in pixels, `windows` in metres. The maps want water that looks like water. */
   constructor(terrain: Plains, size: number, windows = WINDOWS, water = GROUND[0] as string) {
     this.terrain = terrain;
     this.windows = windows;
     this.water = water;
-    this.middles = windows.map(() => [Infinity, Infinity]);
+    this.middles = windows.map(() => [1e6, 1e6]);
     const { flat } = terrain;
     let at = 1 + 3 * flat[0];
     for (let i = 0; i < flat[0]; i++) {
@@ -75,12 +79,23 @@ export class GroundPainter {
     this.scratch = canvas().getContext("2d")!;
   }
 
-  sheet(col: number, row: number): Sheet {
+  /** The outlines of a block, or nothing if they are not ready by the time `until`. */
+  sheet(col: number, row: number, until: number): Sheet | undefined {
+    const key = this.terrain.key(col, row);
+    let sheet = GroundPainter.sheets.get(key);
+    if (!sheet) GroundPainter.sheets.set(key, (sheet = this.streets(col, row)));
+    const solids = this.terrain.block(col, row)?.solids ?? [];
+    while (sheet.done < solids.length) {
+      if (sheet.done % 32 === 0 && performance.now() > until) return;
+      this.cast(sheet, solids[sheet.done++]);
+    }
+    return sheet;
+  }
+
+  streets(col: number, row: number): Sheet {
     const { terrain } = this,
       key = terrain.key(col, row);
-    let sheet = GroundPainter.sheets.get(key);
-    if (sheet) return sheet;
-    sheet = { kinds: new Map(), shadows: new Path2D(), roofs: new Path2D(), aprons: new Path2D(), yards: new Path2D() };
+    const sheet: Sheet = { kinds: new Map(), shadows: new Path2D(), roofs: new Path2D(), aprons: new Path2D(), yards: new Path2D(), done: 0 };
     const [start, words] = this.index.get(key) ?? [0, 0];
     const { flat } = terrain;
     const place = (q: number, cell: number) => (q / 65535 - 0.5) * 8000 + (cell + 0.5) * BLOCK;
@@ -96,41 +111,43 @@ export class GroundPainter {
       }
       at = point;
     }
-    for (const solid of terrain.block(col, row)?.solids ?? []) this.cast(sheet, solid);
-    GroundPainter.sheets.set(key, sheet);
     return sheet;
   }
 
   /** Add what one building leaves on the ground: its shadow, and the paving or trodden earth round it. */
-  cast(sheet: Sheet, { ring, top, rise, fence, across }: Solid) {
-    const corners = ring.map(([x, y]) => [x + HALF, HALF - y]);
-    const foot = this.terrain.ground(...ring[0]);
-    const tall = Math.max(0, top - rise * 0.4 - foot) / SUN[2];
-    const [dx, dy] = [-SUN[0] * tall, SUN[1] * tall];
-    // The union of the outline, its shifted copy and a quad for every side. All turn the same way, so that
-    // overlaps never cancel out.
+  cast(sheet: Sheet, { ring, holes, top, rise, fence, across }: Solid) {
     const add = (path: Path2D, points: number[][]) => {
-      const turn = points.reduce((sum, [x, y], i) => sum + x * points[(i + 1) % points.length][1] - y * points[(i + 1) % points.length][0], 0);
-      (turn < 0 ? [...points].reverse() : points).forEach(([x, y], i) => path[i ? "lineTo" : "moveTo"](x, y));
+      points.forEach(([x, y], i) => path[i ? "lineTo" : "moveTo"](x, y));
       path.closePath();
     };
+    // Everything turns the same way, so that overlaps never cancel out. Courtyards turn the other way.
+    const turned = (points: number[][], way: number) => {
+      const corners = points.map(([x, y]) => [x + HALF, HALF - y]);
+      const area = corners.reduce((sum, [x, y], i) => sum + x * corners[(i + 1) % corners.length][1] - y * corners[(i + 1) % corners.length][0], 0);
+      return area * way < 0 ? corners.reverse() : corners;
+    };
+    const corners = turned(ring, 1);
+    const tall = Math.max(0, top - rise * 0.4 - this.terrain.ground(...ring[0])) / SUN[2];
+    const [dx, dy] = [-SUN[0] * tall, SUN[1] * tall];
+    // A shadow is the outline and what its sides away from the sun sweep over.
     add(sheet.shadows, corners);
-    add(sheet.shadows, corners.map(([x, y]) => [x + dx, y + dy]));
     corners.forEach(([x, y], i) => {
       const [u, v] = corners[(i + 1) % corners.length];
-      add(sheet.shadows, [[x, y], [u, v], [u + dx, v + dy], [x + dx, y + dy]]);
+      if (dx * (v - y) > dy * (u - x)) add(sheet.shadows, [[x, y], [x + dx, y + dy], [u + dx, v + dy], [u, v]]);
     });
     if (fence) return;
     add(sheet.roofs, corners);
+    for (const hole of holes ?? []) add(sheet.roofs, turned(hole, -1));
     if (across > 3) add(rise ? sheet.yards : sheet.aprons, corners);
   }
 
-  /** Paint one square again if the camera has come near its edge. Returns whether it has. */
-  update(level: number, x: number, y: number) {
+  /** Paint one square again if the camera has come near its edge. Returns whether it has. Without the time to
+   *  prepare all its blocks before `until`, the old square stays and a later call goes on. */
+  update(level: number, x: number, y: number, until = Infinity) {
+    this.waiting = false;
     const size = this.windows[level],
       [oldX, oldY] = this.middles[level];
     if (Math.max(Math.abs(x - oldX), Math.abs(y - oldY)) < SLACK * size) return false;
-    this.middles[level] = [x, y];
     const canvas = this.canvases[level],
       c = canvas.getContext("2d")!;
     const west = x + HALF - size / 2,
@@ -139,7 +156,13 @@ export class GroundPainter {
     const sheets: Sheet[] = [];
     const cells = (from: number) => [Math.floor((from - 60) / BLOCK), Math.floor((from + size + 60) / BLOCK)].map((v) => Math.max(0, Math.min(WIDTH / BLOCK - 1, v)));
     const [[col0, col1], [row0, row1]] = [cells(west), cells(north)];
-    for (let row = row0; row <= row1; row++) for (let col = col0; col <= col1; col++) sheets.push(this.sheet(col, row));
+    for (let row = row0; row <= row1; row++) for (let col = col0; col <= col1; col++) {
+      const sheet = this.sheet(col, row, until);
+      if (sheet) sheets.push(sheet);
+      else this.waiting = true;
+    }
+    if (this.waiting) return false;
+    this.middles[level] = [x, y];
     for (const context of [c, this.scratch]) {
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, canvas.width, canvas.height);
