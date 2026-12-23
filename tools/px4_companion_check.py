@@ -92,6 +92,8 @@ def main():
         px4("commander", "mode", "offboard")
         until(lambda: craft.done, 300, "the flight did not finish")
         assert craft.surveyed, "the survey was not finished"
+        landed = now[0]
+        until(lambda: now[0] > landed + 1, 60, "the clock stopped")  # the truth log, at 10 Hz, sees the disarm too
     finally:
         for proc in (autopilot, sim):
             proc.terminate()
@@ -102,8 +104,7 @@ def main():
         for f in logs:
             f.close()
 
-    # Stopping the simulator can cut its last line short.
-    rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(truth_csv)) if all(r.values())]
+    rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(truth_csv))]
     ground = rows[0]["down"]
     aloft = [r for r in rows if ground - r["down"] > 15]
     closest = min(math.hypot(r["north"] - 65, r["east"]) for r in aloft)
@@ -112,7 +113,8 @@ def main():
     touchdown = rows[last + 1]  # not the last row: PX4 can slide the aircraft on this simple ground before it disarms
     end = math.hypot(touchdown["north"], touchdown["east"])
     print(f"truth: reached {far:.0f} m north, {closest:.1f} m from the middle of the closed area (radius 8 m), touched down {end:.2f} m from launch")
-    assert far > 100 and closest > 8 and end < 2 and rows[-1]["armed"] == 0
+    assert far > 100 and closest > 8 and end < 2, "the flight was not the plan's"
+    assert rows[-1]["armed"] == 0, "the truth log does not end disarmed"
     print("PX4 companion check passed")
     return 0
 

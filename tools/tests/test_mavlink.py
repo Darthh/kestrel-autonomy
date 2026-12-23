@@ -183,6 +183,28 @@ def test_fake_autopilot_flies_kestrel_in_lockstep(tmp_path):
     assert rows[0].startswith("t,north,east,down") and len(rows) > 100
 
 
+def test_a_hard_landing_fits_px4s_accelerometer_and_a_stopped_simulator_keeps_its_log(tmp_path):
+    port, log = free_port(), tmp_path / "truth.csv"
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--port", str(port), "--speed", "0", "--log", str(log)], stdout=subprocess.DEVNULL)
+    try:
+        ap = FakeAutopilot(port)
+        for throttle in [0.0] * 250 + [0.6] * 250 + [0.0] * 750:  # rest, climb, then fall and hit the ground
+            ap.step([throttle] * 4)
+    finally:
+        sim.terminate()  # while it waits for the next answer, as the PX4 checks stop it
+        sim.wait(timeout=10)
+    # PX4 holds the reading in 16 bits at 2048 a g, so from 16 g up it would turn into a push the other way.
+    assert max(abs(a) for s in ap.sensors for a in (s.xacc, s.yacc, s.zacc)) < 16 * 9.80665
+    # At rest before and after, so all the acceleration felt adds up to no change of speed.
+    rest = sum(s.zacc for s in ap.sensors[:250]) / 250
+    assert min(s.zacc for s in ap.sensors) < -100
+    assert abs(sum(s.zacc - rest for s in ap.sensors) * 0.004) < 0.1
+    text = log.read_text()
+    last = text.splitlines()[-1].split(",")
+    assert text.endswith("\n") and len(last) == 15
+    assert float(last[0]) > ap.sensors[-1].time_usec / 1e6 - 0.11
+
+
 def test_ground_station_uploads_a_mission_and_kestrel_flies_it():
     """Plays QGroundControl against --autopilot: upload a plan, arm, start it, watch it flown."""
     gcs_port = free_port(socket.SOCK_DGRAM)
