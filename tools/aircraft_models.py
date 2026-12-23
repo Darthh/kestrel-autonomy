@@ -23,10 +23,11 @@ import exhibit_loiter
 import exhibit_male
 import exhibit_strike
 import exhibit_wings
+import fine_models
 import fleet_models
 from aircraft_studio import save_studio
 from fleet_geometry import TRIM, Sculpt
-from xbat_model import FINISHES, build_xbat
+from mathutils.bvhtree import BVHTree
 
 OUT = ROOT / "dashboard/live/assets/aircraft"
 OUT.mkdir(exist_ok=True, parents=True)
@@ -39,7 +40,6 @@ palette = {
     "Glass": "213d52",
     "Rubber": "101922",
     "Ember": "843e33",
-    **FINISHES,
     **TRIM,
     **exhibit_wings.PALETTE,
     **exhibit_cameras.PALETTE,
@@ -47,7 +47,10 @@ palette = {
     **exhibit_strike.PALETTE,
     **exhibit_frontline.PALETTE,
     **exhibit_male.PALETTE,
+    **fine_models.PALETTE,
 }
+GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
+METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
 
 
 def paint_library():
@@ -56,11 +59,8 @@ def paint_library():
         m = bpy.data.materials.new(key)
         rgb = [(k / 255) ** 2.2 for k in bytes.fromhex(color)]
         m.diffuse_color = (*rgb, 1)
-        m.roughness = 0.17 if key in ("Glass", "Cobalt", "Frost", "Cerulean") else 0.44
-        m.metallic = 0.55 if key in ("Slate", "Steel", "Bolt", "Copper", "Pewter") else 0.05
-        if key in FINISHES:
-            m.roughness = 0.40 if key.endswith(("Edge", "Gunmetal")) else 0.55
-            m.metallic = 0.4 if key.endswith(("Graphite", "Gunmetal", "Bevel")) else 0.08
+        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy", "XCone") else 0.34 if key in ("XSkin", "XBelly", "XFlap") else 0.44
+        m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.35 if key in ("XSkin", "XFlap") else 0.05
         shader = m.node_tree.nodes.get("Principled BSDF")
         shader.inputs["Base Color"].default_value = m.diffuse_color
         shader.inputs["Metallic"].default_value = m.metallic
@@ -80,17 +80,17 @@ exhibits = {
 }
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_wings.PALETTE, exhibit_cameras.PALETTE, exhibit_loiter.PALETTE, exhibit_strike.PALETTE,
-           exhibit_frontline.PALETTE, exhibit_male.PALETTE, TRIM, FINISHES]
+           exhibit_frontline.PALETTE, exhibit_male.PALETTE, fine_models.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
 
 catalogue = {
-    "xbat": ("X-BAT", lambda g: build_xbat(g.mesh, g.materials)),
+    "xbat": ("X-BAT", fine_models.xbat),
     "bolt": ("Bolt", fleet_models.bolt),
-    "vbat": ("V-BAT", fleet_models.vbat),
+    "vbat": ("V-BAT", fine_models.vbat),
     "ghostx": ("Ghost-X", fleet_models.ghost),
-    "mq9": ("MQ-9", lambda g: fleet_models.fixed(g, "mq9")),
+    "mq9": ("MQ-9", fine_models.reaper),
     "mq1b": ("MQ-1B", lambda g: fleet_models.fixed(g, "mq1b")),
     "mq8b": ("MQ-8B", lambda g: fleet_models.scout(g, False)),
     "rq4b": ("RQ-4B", lambda g: fleet_models.fixed(g, "rq4b")),
@@ -125,6 +125,40 @@ def reset():
 def bounds(objects):
     corners = [obj.matrix_world @ Vector(point) for obj in objects for point in obj.bound_box]
     return [[round(fn(v[k] for v in corners), 4) for k in range(3)] for fn in (min, max)]
+
+
+def contact_shadows(parts, rays=40, reach=0.16):
+    """Darken each corner by how much of the model stands close around it, as vertex colors. Only the detailed models
+    have crevices enough to need it."""
+    verts, faces = [], []
+    for obj in parts:
+        if obj.get("flat"):
+            continue
+        first = len(verts)
+        verts += [obj.matrix_world @ v.co for v in obj.data.vertices]
+        faces += [[first + i for i in p.vertices] for p in obj.data.polygons]
+    tree = BVHTree.FromPolygons(verts, faces)
+    # Directions spread evenly over a hemisphere, thicker towards its middle.
+    spread = [(math.sqrt((i + 0.5) / rays), i * math.pi * (3 - math.sqrt(5))) for i in range(rays)]
+    for obj in parts:
+        mesh, world = obj.data, obj.matrix_world
+        shade = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+        normals = [Vector() for _ in mesh.vertices]
+        for p in mesh.polygons:
+            for i in p.vertices:
+                normals[i] += p.normal * p.area
+        for v, n in zip(mesh.vertices, normals):
+            n = n.normalized() if n.length > 1e-12 else Vector((0, 0, 1))
+            a = n.orthogonal().normalized()
+            b = n.cross(a)
+            start, near = world @ v.co + n * 0.0009, 0.0
+            for r, turn in spread:
+                way = n * math.sqrt(1 - r * r) + r * (math.cos(turn) * a + math.sin(turn) * b)
+                hit = tree.ray_cast(start, way, reach)[3]
+                if hit is not None:
+                    near += 1 - (hit / reach) ** 0.7
+            light = 1 - 0.80 * near / rays
+            shade.data[v.index].color = (light, light, light, 1)
 
 
 def build(name):
@@ -179,6 +213,8 @@ def build(name):
             assert all(abs((matrix @ v.co).length - r) < 1e-5 for v, r in zip(obj.data.vertices, radii))
             assert ((matrix @ Vector()) + obj.location - pivot).length < 1e-6
     print("INSPECT", json.dumps({"name": name, "bounds": bounds_rest, "parts": len(parts), "rotors": spinners}))
+    if name in ("xbat", "vbat", "mq9"):
+        contact_shadows(parts)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in parts:
         obj.select_set(True)
@@ -191,6 +227,7 @@ def build(name):
         export_yup=True,
         export_texcoords=False,
         export_normals=True,
+        export_vertex_color="ACTIVE",
     )
     root = bpy.data.objects.new(name + " master", None)
     collection.objects.link(root)
