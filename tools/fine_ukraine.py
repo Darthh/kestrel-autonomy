@@ -6,7 +6,7 @@ from math import acos, cos, pi, sin
 from mathutils import Matrix, Vector
 
 import fine_kit as k
-from fine_kit import DOWN, Hull, both_sides, drawn, fasteners, hatch, joints, leg, on_wing, panelled, plate, round_seams, rounded, seams, stencil, tip_light, turned, turret, wicks, wing_text
+from fine_kit import DOWN, Hull, both_sides, drawn, fasteners, hatch, joints, leg, on_wing, panelled, plate, round_seams, rounded, seams, stack, stencil, tip_light, turned, turret, wicks, wing_text
 from fleet_geometry import lerp, sample
 
 PALETTE = {
@@ -15,6 +15,8 @@ PALETTE = {
     "FireSkin": "8b9195", "FireSeam": "545b60", "FireDark": "2b3034",
     "RamSkin": "a7adb0", "RamSeam": "687075", "RamTape": "a98f5e", "RamGreen": "3f7a44", "RamOrange": "d2743a",
     "LelSkin": "adb3b6", "LelSeam": "6f777b", "LelInk": "33383c",
+    "ShaSkin": "a3a9ac", "ShaSeam": "656d71", "ShaRed": "b23a34", "ShaTooth": "d5d8d6",
+    "VamBody": "343a40", "VamPlate": "272c31", "VamTube": "3f464c", "VamPack": "7c8388", "VamMetal": "596167",
 }
 UKRAINE = ("FlagBlue", "FlagYellow")
 
@@ -619,7 +621,7 @@ def leleka(g):
     shoe = Hull(g, "Launch shoe", drawn(s, nose, [(0.150, 0.008, -0.060, -0.080, -0.070, 1, 0.9), (0.172, 0.030, -0.055, -0.106, -0.068, 1, 0.7), (0.200, 0.041, -0.050, -0.121, -0.068, 1, 0.6), (0.260, 0.044, -0.050, -0.127, -0.068, 1, 0.55), (0.330, 0.042, -0.050, -0.126, -0.068, 1, 0.55), (0.380, 0.033, -0.050, -0.113, -0.068, 1, 0.65), (0.426, 0.008, -0.055, -0.083, -0.068, 1, 0.9)]), skin, 5, 56)
     rail = Hull(g, "Keel", drawn(s, nose, [(0.720, 0.005, -0.040, -0.0605, -0.050, 1, 1), (0.780, 0.016, -0.030, -0.076, -0.046, 1, 0.9), (0.850, 0.021, -0.020, -0.102, -0.042, 1, 0.8), (0.915, 0.021, -0.010, -0.121, -0.040, 1, 0.75), (0.975, 0.019, 0.0, -0.122, -0.036, 1, 0.75), (1.000, 0.016, 0.0, -0.106, -0.030, 1, 0.8), (1.030, 0.011, 0.004, -0.066, -0.015, 1, 0.9), (1.058, 0.006, 0.006, -0.020, -0.002, 1, 1)]), skin, 5, 48)
     for part, d0, d1 in ((shoe, 0.200, 0.360), (rail, 0.86, 0.985)):
-        part.obj["flat"] = True  # its shadow would look ragged on the slim body
+        part.obj["flat"] = part.obj["lit"] = True  # shadows would look ragged where it leaves the slim body
         seams(g, part.point, [[(X(d0), a), (X(d1), a)] for a in (DOWN - 0.85, DOWN + 0.85)], 0.0016, seam)
         fasteners(g, part.point, [(X(lerp(d0 + 0.008, d1 - 0.008, i / 6)), a) for i in range(7) for a in (DOWN - 1.0, DOWN + 1.0)], 0.0016)
     low = shoe.point(X(0.30), DOWN)[2]
@@ -690,7 +692,340 @@ def leleka(g):
     k.quiet(g)
 
 
+def shark(g):
+    s, nose = 3.48 / 3.40, 0.78
+    X = lambda d: (nose - d) * s
+    P = lambda d, y, z: Vector((X(d), y * s, z * s))
+    skin, seam, dark = "ShaSkin", "ShaSeam", "Seal"
+    # A broad shark's head that overhangs the camera, then a long taper to the motor.
+    hull = Hull(g, "Fuselage", drawn(s, nose, [
+        (0.000, 0.005, -0.005, -0.015, -0.010, 1, 1), (0.008, 0.021, 0.004, -0.021, -0.010, 1, 1), (0.035, 0.043, 0.018, -0.029, -0.009, 0.95, 0.9), (0.067, 0.058, 0.030, -0.033, -0.009, 0.92, 0.85), (0.105, 0.071, 0.040, -0.036, -0.008, 0.9, 0.75), (0.150, 0.081, 0.052, -0.036, -0.007, 0.9, 0.7), (0.202, 0.090, 0.063, -0.037, -0.006, 0.9, 0.65),
+        (0.209, 0.091, 0.064, -0.077, -0.006, 0.9, 0.85), (0.272, 0.100, 0.076, -0.092, -0.005, 0.9, 0.9), (0.362, 0.108, 0.088, -0.100, -0.004, 0.9, 0.9), (0.515, 0.112, 0.099, -0.099, 0.0, 0.9, 0.9), (0.708, 0.107, 0.099, -0.088, 0.003, 0.9, 0.9), (0.919, 0.090, 0.093, -0.074, 0.008, 0.9, 0.9),
+        (1.100, 0.073, 0.082, -0.056, 0.012, 0.9, 0.9), (1.260, 0.061, 0.071, -0.042, 0.014, 0.9, 0.9), (1.380, 0.054, 0.059, -0.036, 0.012, 0.92, 0.92), (1.480, 0.048, 0.048, -0.032, 0.008, 0.95, 0.95), (1.500, 0.043, 0.043, -0.028, 0.008, 1, 1)]), skin, 5, 80)
+    body = hull.point
+    camera_bay(g, hull, X(0.2089), X(0.1051))
+    turret(g, P(0.156, 0, -0.077), 0.050 * s, "Launcher", 0.32, 0.012, "Lens")
+    crown = lambda d: body(X(d), pi / 2)[2]
+    keel = lambda d: body(X(d), DOWN)[2]
+    # The lid runs back from the nose to a latch between the wings; two more covers follow it.
+    lid = [(0.018, 0.30), (0.080, 0.40), (0.220, 0.50), (0.400, 0.58), (0.560, 0.66), (0.610, 0.92), (0.624, 1.25), (0.626, pi / 2)]
+    edge = k.curve([(X(d), a, 0) for d, a in lid], 6)
+    seams(g, body, [[(p.x, p.y) for p in edge], [(p.x, pi - p.y) for p in edge]], 0.0028, dark)
+    fasteners(g, body, [(p.x, q) for p in edge[6:-3:2] for q in (p.y - 0.07, pi - p.y + 0.07)], 0.0018)
+    seams(g, body, [[(X(0.626), pi / 2), (X(1.49), pi / 2)]], 0.0018, seam)
+    round_seams(g, hull, [X(0.945)], seam, bolts=36, width=0.0022)
+    round_seams(g, hull, [X(1.470)], seam, bolts=24, width=0.0022)
+    round_seams(g, hull, [X(0.300)], seam, pi + 0.95, 2 * pi - 0.95, 12, 0.0020)
+    for d0, d1, w in ((0.68, 0.86, 0.46), (1.02, 1.18, 0.50)):
+        hatch(g, body, X(d1), X(d0), pi / 2 - w, pi / 2 + w, seam, "Bolt", (7, 5), 0.10, 0.0020, r=0.0017)
+    for d0, d1, w in ((0.315, 0.440, 0.55), (0.52, 0.68, 0.55), (0.74, 0.88, 0.50)):
+        hatch(g, body, X(d1), X(d0), DOWN - w, DOWN + w, seam, "Bolt", (6, 6), 0.10, 0.0021, r=0.0017)
+    c = Vector((X(0.512), 0, crown(0.512)))
+    g.box("Lid latch", c + Vector((0, 0, 0.0006)), (0.030, 0.034, 0.0036), "Pewter", 0.001)
+    g.tube("Latch screw", c + Vector((0, 0, 0.002)), c + Vector((0, 0, 0.0038)), 0.0060, "Bolt", n=16)
+    for d in (0.385, 0.655):
+        knob(g, body, X(d), pi / 2, 0.0065, 0.0055)
+
+    # Red lips, white teeth and an eye on each side.
+    top = [(0.216, -0.43), (0.232, -0.345), (0.260, -0.305), (0.300, -0.310), (0.340, -0.350), (0.372, -0.405), (0.396, -0.470)]
+    low = [(0.216, -0.43), (0.224, -0.66), (0.248, -0.82), (0.285, -0.86), (0.325, -0.76), (0.365, -0.62), (0.396, -0.470)]
+    for f in (1, -1):
+        flank = hull.flank(f)
+        jaw = lambda x, a, gap, f=f: body(x, a if f > 0 else pi - a, gap)
+        at = lambda d, up, flank=flank, f=f: lambda a, b, gap: flank(X(d) - f * a, up * s + b, gap)
+        over, under = ([(p.x, p.y) for p in k.curve([(X(d), a, 0) for d, a in line], 5)] for line in (top, low))
+        lips = over + under[-2:0:-1]
+        k.tile(g, "Mouth", jaw, lips, "MissileBlack", 0.0010, (0, f, 0), 9, 0.02)
+        seams(g, jaw, [lips + lips[:1]], 0.0070, "ShaRed", 0.0014, 0.01)
+        for line, n, reach in ((over, 11, 0.52), (under, 10, 0.44)):
+            other = under if line is over else over
+            spot = lambda row, t: Vector(row[min(len(row) - 1, round(t * (len(row) - 1)))])
+            for i in range(n):
+                t0, t1 = 0.09 + 0.80 * i / n, 0.09 + 0.80 * (i + 0.90) / n
+                a, b, c = spot(line, t0), spot(line, t1), spot(line, (t0 + t1) / 2).lerp(spot(other, (t0 + t1) / 2), reach)
+                k.tile(g, "Tooth", jaw, [tuple(a), tuple(b), tuple(c)], "ShaTooth", 0.0020, (0, f, 0), 3, 0.02)
+        white = at(0.236, 0.028)
+        lens = lambda w, h, dx=0.0: [(dx + w * cos(q), h * sin(q)) for q in (i * pi / 10 for i in range(20))]
+        k.tile(g, "Eye rim", white, lens(0.0165, 0.0100), "ShaRed", 0.0012, (0, f, 0), 3, 0.02)
+        k.tile(g, "Eye", white, lens(0.0125, 0.0070), "ShaTooth", 0.0018, (0, f, 0), 3, 0.02)
+        k.tile(g, "Pupil", white, lens(0.0044, 0.0056, f * 0.003), "MissileBlack", 0.0024, (0, f, 0), 3, 0.02)
+        label(g, at(0.092, 0.002), "ОБЕРЕЖНО!", 0.036, 0.013)
+        label(g, at(0.835, 0.046), "НЕ БРАТИСЯ", 0.056, 0.018)
+        # A gold port near the nose, pairs of vents on the shoulder and a slot at the tail.
+        tip = Vector(flank(X(0.045), 0.008 * s, 0))
+        g.tube("Nose port", tip - Vector((0, f * 0.002, 0)), tip + Vector((0.002, f * 0.005, 0)), 0.0068, "Gold", 0.0055, 18)
+        g.tube("Nose jet", tip + Vector((0, f * 0.004, 0)), tip + Vector((0.010, f * 0.009, 0)), 0.0026, dark, n=12)
+        for a in (0.84, 1.10):
+            a0, a1 = (a - 0.10, a + 0.10) if f > 0 else (pi - a - 0.10, pi - a + 0.10)
+            k.tile(g, "Vent", body, [(X(0.518), a0), (X(0.462), a0), (X(0.462), a1), (X(0.518), a1)], "MissileBlack", 0.0010, (0, f, 1), 3, 0.02)
+            for i in range(5):
+                x = X(lerp(0.468, 0.512, i / 4))
+                g.tube("Vent bar", body(x, a0, 0.0015), body(x, a1, 0.0015), 0.0013, "Pewter", n=6)
+        k.tile(g, "Tail slot", flank, [(X(1.424), -0.024), (X(1.372), -0.024), (X(1.372), -0.012), (X(1.424), -0.012)], "MissileBlack", 0.0012, (0, f, 0), 2, 0.02)
+        stencil(g, flank, "S16", X(1.318), 0.004, 0.028, "ShaRed", True, 1.0, f > 0)
+        arrow = [(X(1.345), 0.014), (X(1.435), 0.014), (X(1.435), 0.006), (X(1.468), 0.022), (X(1.435), 0.038), (X(1.435), 0.030), (X(1.345), 0.030)]
+        seams(g, flank, [arrow + arrow[:1]], 0.0022, "ShaRed", step=0.01)
+        stencil(g, flank, "ОБЕРЕЖНО", X(1.392), 0.0215, 0.070, "ShaRed", True, 1.0, f > 0)
+        stencil(g, flank, "SHARK", X(1.045), 0.012, 0.115, dark, True, 1.0, f > 0)
+        k.flag(g, at(1.180, 0.016), 0.052, 0.032, UKRAINE)
+        fasteners(g, flank, [(X(lerp(0.66, 1.44, i / 24)), -0.030 * s) for i in range(25)], 0.0014)
+        for d in (0.470, 0.700):  # hooks for the catapult's cradle
+            c = Vector(body(X(d), DOWN + f * 0.62))
+            g.box("Cradle hook", c + Vector((0, 0, -0.005)), (0.032, 0.011, 0.016), "Launcher", 0.002)
+            g.tube("Hook pin", c + Vector((0.017, 0, -0.010)), c + Vector((-0.017, 0, -0.010)), 0.0034, "Steel", n=10)
+
+    # The fin under the body keeps the propeller off the ground.
+    fin = Hull(g, "Keel", drawn(s, nose, [(0.895, 0.004, -0.040, -0.0765, -0.055, 1, 1), (0.960, 0.017, -0.040, -0.108, -0.050, 1, 0.9), (1.030, 0.022, -0.030, -0.146, -0.044, 1, 0.8), (1.075, 0.022, -0.020, -0.167, -0.040, 1, 0.75), (1.112, 0.021, -0.020, -0.163, -0.036, 1, 0.75), (1.142, 0.018, -0.010, -0.134, -0.032, 1, 0.8), (1.190, 0.014, -0.005, -0.088, -0.028, 1, 0.9), (1.260, 0.008, 0.0, -0.053, -0.024, 1, 1), (1.320, 0.004, 0.002, -0.037, -0.020, 1, 1)]), skin, 5, 48)
+    fin.obj["flat"] = fin.obj["lit"] = True
+    seams(g, fin.point, [[(X(0.99), a), (X(1.12), a)] for a in (DOWN - 0.95, DOWN + 0.95)], 0.0016, seam)
+    foot = fin.point(X(1.090), DOWN)[2]
+    with k.placed(g, Matrix.Translation((X(1.088), 0, foot))):
+        plate(g, "Skid shoe", [(0.052, 0.016), (0.030, -0.004), (-0.022, -0.006), (-0.036, 0.004), (-0.040, 0.020)], 0.0170, "Launcher", 0.10)
+    c = Vector((X(0.600), 0, keel(0.600)))
+    g.tube("Belly lamp base", c + Vector((0, 0, 0.002)), c - Vector((0, 0, 0.003)), 0.0095, "Alloy", n=18)
+    g.ball("Belly lamp", c - Vector((0, 0, 0.003)), (0.0072, 0.0072, 0.0070), "Ice", 16, 8)
+    k.blade(g, X(0.710), 0, keel(0.710), 0.045, 0.040, dark, 0.35, False)
+
+    # Long wings with a flared root and a swept, pointed tip.
+    m = lambda *v: tuple(q * s for q in v[:2]) + v[2:]
+    span = [(0.060, 0.470, 0.340, -0.022, 0.054), (0.115, 0.485, 0.305, -0.021, 0.046), (0.200, 0.498, 0.256, -0.019, 0.039), (0.300, 0.503, 0.224, -0.016, 0.034), (0.440, 0.507, 0.194, -0.012, 0.029), (0.580, 0.511, 0.176, -0.008, 0.026), (0.820, 0.517, 0.162, -0.001, 0.023), (1.100, 0.524, 0.148, 0.007, 0.020), (1.400, 0.533, 0.133, 0.016, 0.017), (1.500, 0.546, 0.121, 0.019, 0.015), (1.580, 0.572, 0.101, 0.023, 0.012), (1.640, 0.607, 0.074, 0.027, 0.009), (1.680, 0.644, 0.043, 0.031, 0.006), (1.700, 0.676, 0.016, 0.033, 0.003)]
+    for f in (1, -1):
+        w = g.wing(k.smooth_rows(panelled(s, nose, span), 4), skin, f, "Wing", None, borders=[s * 0.06 * i for i in range(2, 28)])
+        w.obj["flat"] = True
+        joints(g, w, seam, dark, [m(0.830, 1.440, 0.735)], [m(0.150, 1.46, 0.28)], [(y * s, 0.02, 0.98) for y in (0.160, 0.815)] + [(1.455 * s, 0.02, 0.98)], [m(0.17, 1.44, 0.31, 52), m(0.18, 0.80, 0.90, 24)], width=0.0017)
+        for face in (1, -1):
+            on = lambda y, u, gap, w=w, face=face: w.at(y, u, face, gap)
+            hatch(g, on, 0.980 * s, 1.080 * s, 0.38, 0.62, seam, "Bolt", (4, 3), 0.12, 0.0017, r=0.0016)
+            hatch(g, on, 0.340 * s, 0.440 * s, 0.38, 0.62, seam, "Bolt", (4, 3), 0.12, 0.0017, r=0.0016)
+            for u in (0.24, 0.66):
+                knob(g, on, 0.178 * s, u, 0.0068, 0.0055)
+            wing_text(g, w, "НЕ БРАТИСЯ", 1.250 * s, 0.86, 0.130, "FlagYellow", face)
+            roundel(g, on_wing(w, 0.620 * s, 0.46, face), 0.050)
+        k.linkage(g, w, 1.030 * s, 0.735, 0.036, 0.013, -1, dark)
+        wing_text(g, w, "UKRSPECSYSTEMS", 0.400 * s, 0.26, 0.200, dark, 1)
+        c = Vector(w.at(0.500 * s, 0.42, -1, 0))
+        g.tube("Aerial base", c + Vector((0, 0, 0.002)), c - Vector((0, 0, 0.005)), 0.0120, dark, 0.0110, 20)
+        k.blade(g, *(c - Vector((0, 0, 0.004))), 0.042, 0.026, dark, 0.10, False, 0.007)
+        tip_light(g, w, 1.600 * s, 0.10, 0.6)
+        wicks(g, w, [s * (1.47 + 0.05 * i) for i in range(3)], 0.018)
+        # Tail surfaces droop at 32 degrees, each with a moving rear half.
+        tail = g.wing(k.smooth_rows(panelled(s, nose, [(0.030, 1.316, 0.184, -0.014, 0.020), (0.060, 1.333, 0.167, -0.033, 0.0185), (0.160, 1.363, 0.137, -0.096, 0.0155), (0.262, 1.394, 0.106, -0.160, 0.012), (0.288, 1.409, 0.090, -0.176, 0.009), (0.300, 1.438, 0.056, -0.184, 0.004)]), 3), skin, f, "Tail", None, borders=[s * 0.02 * i for i in range(2, 15)])
+        joints(g, tail, seam, dark, [m(0.074, 0.284, 0.640)], [m(0.070, 0.280, 0.27)], [(0.068 * s, 0.02, 0.98)], [m(0.080, 0.276, 0.31, 12)], width=0.0017)
+        for face in (1, -1):
+            on = lambda y, u, gap, w=tail, face=face: w.at(y, u, face, gap)
+            hatch(g, on, 0.095 * s, 0.135 * s, 0.36, 0.56, seam, "Bolt", (3, 3), 0.14, 0.0015, r=0.0015)
+            k.linkage(g, tail, 0.165 * s, 0.640, 0.036, 0.013, face, dark)
+            wing_text(g, tail, "НЕ БРАТИСЯ", 0.200 * s, 0.84, 0.105, "FlagYellow", face)
+            knob(g, on, 0.080 * s, 0.46, 0.0055, 0.0045)
+        tip_light(g, tail, 0.286 * s, 0.50, 0.45)
+
+    # The motor, its fins and a two-blade pusher propeller.
+    z = 0.008 * s
+    turned(g, "Motor mount", [(X(1.498), 0.0425), (X(1.506), 0.0405), (X(1.510), 0.0330)], "Pewter", 36, (0, 0, z))
+    turned(g, "Motor", [(X(1.508), 0.028), (X(1.512), 0.0325), (X(1.545), 0.0325), (X(1.551), 0.026), (X(1.554), 0.012)], "Launcher", 36, (0, 0, z))
+    for i in range(14):
+        a = i * pi / 7
+        g.box("Motor slot", (X(1.529), 0.0325 * cos(a), z + 0.0325 * sin(a)), (0.022, 0.0022, 0.0054), "MissileBlack", rotation=Matrix.Rotation(a, 4, "X"))
+    turned(g, "Motor ring", [(X(1.513), 0.0332), (X(1.516), 0.0332)], "Alloy", 36, (0, 0, z))
+    k.propeller(g, (X(1.570), 0, z), 0.190 * s, 0.032, 2, 1, "Carbon", "Steel", "X", 1.0, 0.9, "Launcher")
+    k.quiet(g)
+
+
+def vampire(g):
+    """Built in hangar units from photographs: six folding arms on a hub, two packs across it, and bare rails below them."""
+    shell, sheet, pipe, pack, metal = "VamBody", "VamPlate", "VamTube", "VamPack", "VamMetal"
+    span, axis = 0.950, 0.012
+    plan = [(0.250, 0.095), (0.180, 0.185), (0.070, 0.222), (-0.070, 0.222), (-0.180, 0.185), (-0.250, 0.095), (-0.250, -0.095), (-0.180, -0.185), (-0.070, -0.222), (0.070, -0.222), (0.180, -0.185), (0.250, -0.095)]
+    grown = lambda q: [(x * q, y * q) for x, y in plan]
+    screw = lambda x, y, z, r=0.0055, up=1: g.tube("Screw", (x, y, z), (x, y, z + up * r * 0.75), r, "Bolt", n=6)
+    # The hub: two carbon plates that grip the arms, a faceted cover and the round aerial housing on it.
+    stack(g, "Lower plate", grown(1.06), [(-0.037, 0.992), (-0.036, 1), (-0.031, 1), (-0.030, 0.992)], sheet)
+    stack(g, "Upper plate", grown(1.06), [(0.053, 0.992), (0.054, 1), (0.059, 1), (0.060, 0.992)], sheet)
+    stack(g, "Hub core", grown(0.80), [(-0.031, 1), (0.055, 1)], "MissileBlack")
+    stack(g, "Hub cover", plan, [(0.060, 1), (0.108, 1), (0.142, 0.80), (0.146, 0.77)], shell)
+    for i, (x, y) in enumerate(plan):
+        u, v = plan[(i + 1) % len(plan)]
+        for t in (0.15, 0.85):
+            a, b = lerp(x, u, t) * 1.03, lerp(y, v, t) * 1.03
+            screw(a, b, -0.037, 0.0060, -1)
+            screw(a, b, 0.060, 0.0050)
+        out = Vector((y - v, u - x, 0)).normalized() * (1 if (y - v) * (x + u) + (u - x) * (y + v) > 0 else -1)
+        middle = Vector(((x + u) / 2, (y + v) / 2, 0.084))
+        g.tube("Cover screw", middle - out * 0.001, middle + out * 0.0028, 0.0050, "Bolt", n=12)
+        g.tube("Standoff", (lerp(x, u, 0.5) * 0.97, lerp(y, v, 0.5) * 0.97, -0.031), (lerp(x, u, 0.5) * 0.97, lerp(y, v, 0.5) * 0.97, 0.054), 0.0062, "Alloy", n=10)
+    for i in range(10):
+        a = (i + 0.5) * pi / 5
+        screw(0.090 * cos(a), 0.090 * sin(a), -0.037, 0.0060, -1)
+    dome = [(0.140, 0.086), (0.156, 0.088), (0.157, 0.106), (0.164, 0.110), (0.206, 0.110), (0.210, 0.108), (0.244, 0.088), (0.252, 0.078), (0.256, 0.060), (0.257, 0.001)]
+    stack(g, "Aerial housing", [(cos(i * pi / 28), sin(i * pi / 28)) for i in range(56)], dome, shell, 24)
+    for z in (0.1585, 0.2080):
+        g.torus("Housing joint", (0, 0, z), (0, 0, 1), 0.1085, 0.0016, "MissileBlack", 56, 5)
+    for i in range(8):
+        a = (i + 0.5) * pi / 4
+        g.tube("Housing screw", (0.109 * cos(a), 0.109 * sin(a), 0.180), (0.1125 * cos(a), 0.1125 * sin(a), 0.180), 0.0046, "Bolt", n=10)
+    deck = lambda x, y, gap: (x, y, 0.146 + gap)
+    k.outward(k.letters(g, "VAMPIRE", 0.115, lambda a, b: deck(0.154 - b, a, 0.0016), "Fog"), Vector((0, 0, 1)))
+    k.flag(g, lambda a, b, gap: deck(-0.150 - b, a, gap), 0.060, 0.036, UKRAINE)
+    for x, y, blue in ((-0.205, 0.165, False), (-0.205, -0.165, True), (0.205, 0.165, False), (0.205, -0.165, False)):
+        with k.placed(g, Matrix.Translation((x, y, 0.060)) @ Matrix.Rotation(-0.12 if x > 0 else 0.12, 4, "Y")):
+            g.box("Paddle clip", (0, 0, 0.012), (0.026, 0.034, 0.026), metal, 0.003)
+            g.box("Paddle aerial", (0, 0, 0.092), (0.012, 0.030, 0.150), shell, 0.004)
+            g.box("Paddle label", (0, 0, 0.120 if blue else 0.150), (0.0128, 0.0308, 0.034 if blue else 0.008), "FlagBlue" if blue else "Fog", 0.001)
+    for f in (1, -1):  # ring pins that lock the side arms, and the power switches
+        g.tube("Lock pin", (0.055, f * 0.228, 0.058), (0.055, f * 0.228, 0.078), 0.0045, "Steel", n=10)
+        g.torus("Pin ring", (0.055, f * 0.236, 0.092), (0.4, 1, 0), 0.0150, 0.0022, "Steel", 24, 6)
+        g.box("Power socket", (-0.120, f * 0.200, 0.012), (0.050, 0.030, 0.026), "Launcher", 0.003)
+        for dx in (0.012, -0.012):
+            g.tube("Socket contact", (-0.120 + dx, f * 0.214, 0.012), (-0.120 + dx, f * 0.217, 0.012), 0.0062, "Gold", n=12)
+
+    # Each arm: a clamped root, a folding joint, a carbon tube and a caged motor.
+    for i in range(6):
+        a = pi / 6 + i * pi / 3
+        with k.placed(g, Matrix.Rotation(a, 4, "Z") @ Matrix.Translation((0, 0, axis))):
+            g.tube("Arm root", (0.120, 0, 0), (0.400, 0, 0), 0.0245, pipe, n=28)
+            g.box("Root clamp", (0.205, 0, 0), (0.050, 0.070, 0.080), metal, 0.006)
+            g.tube("Root collar", (0.232, 0, 0), (0.262, 0, 0), 0.0320, sheet, 0.0295, 28)
+            for x in (0.345, 0.392):
+                g.tube("Fold collar", (x, 0, 0), (x + 0.030, 0, 0), 0.0350, metal, n=28)
+                for f in (1, -1):
+                    g.box("Collar ear", (x + 0.015, f * 0.038, 0), (0.024, 0.018, 0.026), metal, 0.003)
+                    g.tube("Collar bolt", (x + 0.015, f * 0.041, -0.017), (x + 0.015, f * 0.041, 0.017), 0.0046, "Bolt", n=8)
+            g.tube("Fold hinge", (0.381, -0.034, -0.026), (0.381, -0.034, 0.026), 0.0085, "Steel", n=16)
+            g.box("Fold latch", (0.381, 0.044, 0.004), (0.060, 0.009, 0.018), "Alloy", 0.002)
+            g.tube("Latch knob", (0.381, 0.046, 0.004), (0.381, 0.058, 0.004), 0.0085, "Launcher", n=14)
+            g.tube("Arm tube", (0.400, 0, 0), (0.872, 0, 0), 0.0265, pipe, n=28)
+            for x in (0.445, 0.560, 0.690):
+                g.torus("Cable tie", (x, 0, 0), (1, 0, 0), 0.0268, 0.0016, "Seal", 28, 5)
+                g.box("Tie lock", (x, 0, -0.0285), (0.0065, 0.0065, 0.0050), "Seal")
+            g.line("Motor lead", [(0.430, 0.006, -0.0290), (0.560, -0.003, -0.0300), (0.690, 0.005, -0.0300), (0.830, 0, -0.0290)], 0.0042, "Sole", 8)
+            g.box("Arm tag", (0.625, 0, 0.0262), (0.052, 0.020, 0.0016), "Fog", 0.0005)
+            for x in (0.826, 0.866):
+                g.tube("Motor clamp", (x, 0, 0), (x + 0.024, 0, 0), 0.0345, metal, n=28)
+                for f in (1, -1):
+                    g.tube("Clamp bolt", (x + 0.012, f * 0.034, -0.014), (x + 0.012, f * 0.034, 0.014), 0.0046, "Bolt", n=8)
+            g.box("Lamp base", (0.846, 0, -0.0365), (0.052, 0.026, 0.008), metal, 0.002)
+            g.ball("Arm lamp", (0.846, 0, -0.0420), (0.0230, 0.0110, 0.0085), "Red" if cos(a) > 0.1 else "Ice" if cos(a) > -0.1 else "Jade", 18, 8)
+        c = Vector((span * cos(a), span * sin(a), axis))
+        up = lambda z: c + Vector((0, 0, z))
+        g.tube("Motor base", up(-0.030), up(-0.018), 0.0660, metal, n=36)
+        g.tube("Motor stator", up(-0.018), up(0.002), 0.0600, "Launcher", n=36)
+        g.tube("Motor bell", up(0.004), up(0.058), 0.0720, shell, n=44)
+        g.tube("Motor cap", up(0.058), up(0.068), 0.0720, shell, 0.0560, 44)
+        g.torus("Bell band", up(0.0065), (0, 0, 1), 0.0720, 0.0016, "Alloy", 44, 5)
+        g.torus("Bell band", up(0.0560), (0, 0, 1), 0.0720, 0.0014, "Pewter", 44, 5)
+        g.tube("Bearing cap", up(-0.030), up(-0.036), 0.0260, "Pewter", n=24)
+        for j in range(18):
+            q = j * pi / 9
+            g.box("Bell slot", up(0.031) + Vector((0.0718 * cos(q), 0.0718 * sin(q), 0)), (0.0020, 0.0068, 0.032), "MissileBlack", rotation=Matrix.Rotation(q, 4, "Z"))
+            if j % 3 == 0:
+                g.box("Cap vent", up(0.0635) + Vector((0.0600 * cos(q), 0.0600 * sin(q), 0)), (0.0120, 0.0090, 0.0060), "MissileBlack", rotation=Matrix.Rotation(q, 4, "Z"))
+                g.tube("Base bolt", up(-0.030) + Vector((0.050 * cos(q), 0.050 * sin(q), 0)), up(-0.034) + Vector((0.050 * cos(q), 0.050 * sin(q), 0)), 0.0046, "Bolt", n=6)
+        for z in (-0.024, 0.052):  # the cage guards the outer side
+            g.line("Cage hoop", [up(z) + Vector((0.0880 * cos(a + q), 0.0880 * sin(a + q), 0)) for q in (lerp(-2.1, 2.1, j / 24) for j in range(25))], 0.0036, metal, 8)
+        for q in (-2.1, -1.4, -0.7, 0.0, 0.7, 1.4, 2.1):
+            d = Vector((cos(a + q), sin(a + q), 0))
+            g.tube("Cage bar", up(-0.024) + d * 0.0880, up(0.052) + d * 0.0880, 0.0036, metal, n=8)
+            g.tube("Cage foot", up(-0.024) + d * 0.0600, up(-0.024) + d * 0.0880, 0.0036, metal, n=8)
+        g.tube("Motor shaft", up(0.066), up(0.098), 0.0095, "Steel", n=16)
+        k.propeller(g, up(0.092), 0.455, 0.056, 2, 1 if i % 2 else -1, "Carbon", "Trim", "Z", 0.55 + 0.9 * i, 0.55, "Pewter", 1)
+
+    # Two taped battery packs lie across the hub in a truss-sided tray, with their leads looped up to it.
+    tray = -0.156
+    stack(g, "Tray floor", [(0.135, 0.330), (-0.135, 0.330), (-0.135, -0.330), (0.135, -0.330)], [(tray - 0.003, 1), (tray + 0.003, 1)], sheet)
+    under = lambda y, x, gap: (x, y, tray - 0.003 - gap)
+    for x in (0.066, -0.066):  # lightening holes show the packs above
+        for y in (-0.262, -0.158, -0.053, 0.053, 0.158, 0.262):
+            hole = rounded(y - 0.040, y + 0.040, x - 0.042, x + 0.042, 0.3)
+            k.tile(g, "Tray hole", under, hole[:-1], pack, 0.0008, (0, 0, -1), 2, 0.2)
+            seams(g, under, [hole], 0.0050, "MissileBlack")
+    fasteners(g, under, [(lerp(-0.320, 0.320, i / 9), x) for i in range(10) for x in (-0.126, 0.0, 0.126)], 0.0042, sides=10)
+    for f in (1, -1):
+        for z in (tray + 0.005, tray + 0.046):
+            g.box("Tray rail", (f * 0.137, 0, z), (0.005, 0.680, 0.008), metal, 0.001)
+        for i in range(12):
+            y0, y1 = lerp(-0.336, 0.336, i / 12), lerp(-0.336, 0.336, (i + 1) / 12)
+            z0, z1 = (tray + 0.007, tray + 0.044) if i % 2 else (tray + 0.044, tray + 0.007)
+            g.tube("Tray truss", (f * 0.137, y0, z0), (f * 0.137, y1, z1), 0.0030, metal, n=6)
+        g.box("Tray end", (0, f * 0.334, tray + 0.014), (0.270, 0.005, 0.026), metal, 0.001)
+        x = f * 0.064
+        g.box("Battery pack", (x, 0, -0.108), (0.116, 0.610, 0.086), pack, 0.014)
+        for y in (-0.232, -0.075, 0.082, 0.240):
+            g.box("Pack tape", (x, y, -0.108), (0.1176, 0.030, 0.0876), "VamBody" if abs(y) > 0.2 else "Fog", 0.0145)
+        g.box("Pack label", (x, -0.158, -0.0646), (0.070, 0.074, 0.0012), "Ice", 0.0004)
+        for i in range(4):
+            g.box("Label line", (x + 0.022 - 0.014 * i, -0.158, -0.0638), (0.0045, 0.056 - 0.010 * (i % 3), 0.0008), "Seal")
+        for y in (0.160, -0.010):
+            g.box("Strap", (x, y, -0.108), (0.1215, 0.022, 0.0915), "Seal", 0.0150)
+            g.box("Strap buckle", (x + f * 0.020, y, -0.0605), (0.030, 0.028, 0.005), "Launcher", 0.001)
+        for y in (0.150, -0.150):
+            g.box("Tray hanger", (f * 0.150, y, -0.088), (0.012, 0.030, 0.110), metal, 0.002)
+            g.box("Hanger foot", (f * 0.150, y, -0.039), (0.034, 0.030, 0.005), metal, 0.001)
+            for z in (-0.120, -0.105):
+                g.tube("Hanger bolt", (f * 0.155, y, z), (f * 0.160, y, z), 0.0050, "Bolt", n=6)
+        # The leads come out at one end of each pack.
+        for x, paint in ((0.030, "Red"), (0.052, "Sole"), (-0.030, "Red"), (-0.052, "Sole")):
+            g.line("Power lead", k.curve([(x, f * 0.295, -0.098), (x, f * 0.345, -0.096), (x * 1.1, f * 0.385, -0.070), (x * 1.2, f * 0.350, -0.018), (x * 1.3, f * 0.270, -0.006), (x * 1.3, f * 0.200, -0.004)], 7), 0.0078, paint, 12)
+            g.tube("Lead plug", (x, f * 0.300, -0.098), (x, f * 0.326, -0.0975), 0.0115, "FlagYellow", n=16)
+
+    # Bare carbon rails under the tray; nothing hangs from them.
+    rail = -0.222
+    for x in (0.075, -0.075):
+        g.tube("Rail", (x, -0.285, rail), (x, 0.285, rail), 0.0120, pipe, n=20)
+        for f in (1, -1):
+            g.tube("Rail plug", (x, f * 0.283, rail), (x, f * 0.292, rail), 0.0128, "Seal", n=20)
+            g.box("Rail post", (x, f * 0.215, (tray + rail) / 2), (0.022, 0.012, tray - rail), metal, 0.002)
+            g.box("Rail clamp", (x, f * 0.215, rail), (0.034, 0.024, 0.034), metal, 0.004)
+            for dx in (0.011, -0.011):
+                g.tube("Clamp screw", (x + dx, f * 0.215, rail - 0.017), (x + dx, f * 0.215, rail - 0.021), 0.0040, "Bolt", n=6)
+    for y in (-0.120, -0.040, 0.040, 0.120):
+        g.box("Rail tie", (0, y, rail), (0.176, 0.016, 0.010), sheet, 0.002)
+        for x in (0.075, -0.075):
+            g.tube("Tie band", (x, y - 0.010, rail), (x, y + 0.010, rail), 0.0150, metal, n=20)
+            g.tube("Tie screw", (x, y, rail - 0.014), (x, y, rail - 0.0185), 0.0040, "Bolt", n=6)
+
+    # The nose shelf holds the camera, its receiver and a mast.
+    shelf = [(0.375, 0.050), (0.350, 0.075), (0.215, 0.090), (0.215, -0.090), (0.350, -0.075), (0.375, -0.050)]
+    for z in (-0.034, 0.030):
+        stack(g, "Nose shelf", shelf, [(z - 0.0025, 1), (z + 0.0025, 1)], sheet)
+    for x, y in ((0.350, 0.056), (0.350, -0.056), (0.270, 0.068), (0.270, -0.068)):
+        g.tube("Shelf post", (x, y, -0.032), (x, y, 0.028), 0.0050, "Alloy", n=10)
+        screw(x, y, 0.0325, 0.0052)
+        screw(x, y, -0.0365, 0.0052, -1)
+    g.box("Video sender", (0.300, 0, -0.012), (0.074, 0.070, 0.034), "Launcher", 0.003)
+    for i in range(6):
+        g.box("Sender fin", (0.275 + 0.010 * i, 0, 0.007), (0.0035, 0.066, 0.008), "Pewter")
+    g.tube("Mast foot", (0.310, 0, 0.032), (0.310, 0, 0.044), 0.0260, "Launcher", 0.0160, 24)
+    g.tube("Mast", (0.310, 0, 0.044), (0.310, 0, 0.112), 0.0085, pipe, 0.0065, 14)
+    g.tube("Mast cap", (0.310, 0, 0.112), (0.310, 0, 0.128), 0.0220, shell, 0.0190, 24)
+    turret(g, (0.312, 0, -0.092), 0.040, "Launcher", 0.45, 0.014, "Lens")
+
+    with g.gear():  # four splayed legs on two rubber-tipped skids
+        floor = -0.560
+        for f in (1, -1):
+            g.tube("Skid", (0.440, f * 0.430, floor), (-0.440, f * 0.430, floor), 0.0180, pipe, n=20)
+            for e in (1, -1):
+                g.tube("Skid bumper", (e * 0.395, f * 0.430, floor), (e * 0.470, f * 0.430, floor), 0.0270, "Rubber", 0.0250, 24)
+                for q in (0.410, 0.430, 0.450):
+                    g.torus("Bumper rib", (e * q, f * 0.430, floor), (1, 0, 0), 0.0262, 0.0022, "Seal", 24, 5)
+                a, b = Vector((e * 0.185, f * 0.190, -0.045)), Vector((e * 0.265, f * 0.430, floor))
+                g.box("Leg bracket", a + Vector((0, 0, 0.002)), (0.052, 0.044, 0.022), metal, 0.004)
+                g.tube("Leg socket", a, a.lerp(b, 0.10), 0.0215, metal, n=20)
+                g.tube("Leg", a, b, 0.0155, pipe, n=20)
+                g.tube("Leg pin", a.lerp(b, 0.06) - Vector((0.026, 0, 0)), a.lerp(b, 0.06) + Vector((0.026, 0, 0)), 0.0048, "Bolt", n=8)
+                for t in (0.40, 0.58):
+                    g.tube("Leg collar", a.lerp(b, t), a.lerp(b, t + 0.035), 0.0210, metal, n=20)
+                g.tube("Foot socket", a.lerp(b, 0.92), b, 0.0215, metal, n=20)
+                g.tube("Foot tee", b - Vector((0.036, 0, 0)), b + Vector((0.036, 0, 0)), 0.0235, metal, n=20)
+                for dx in (0.024, -0.024):
+                    g.tube("Tee screw", b + Vector((dx, 0, -0.022)), b + Vector((dx, 0, -0.0265)), 0.0042, "Bolt", n=6)
+            t = 0.5975
+            a, b = Vector((0.185, f * 0.190, -0.045)).lerp(Vector((0.265, f * 0.430, floor)), t), Vector((-0.185, f * 0.190, -0.045)).lerp(Vector((-0.265, f * 0.430, floor)), t)
+            g.tube("Leg brace", a, b, 0.0085, pipe, n=14)
+    k.quiet(g)
+
+
 EXHIBITS = {
+    "shark": ("Shark", shark), "vampire": ("Vampire", vampire),
     "liutyi": ("Liutyi", liutyi),
     "fp1": ("FP-1", fp1), "ram2x": ("RAM-2X", ram2x), "leleka": ("Leleka-100", leleka),
 }

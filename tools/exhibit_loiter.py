@@ -1,6 +1,6 @@
 """Kestrel gallery sculptures: loiter group. Unarmed exteriors in arbitrary Blender units.
 
-Six loitering drones drawn from public photos as plain display shells. Noses are
+Five loitering drones drawn from public photos as plain display shells. Noses are
 fairings or camera windows only; nothing inside the skin is modelled.
 """
 
@@ -12,9 +12,6 @@ from exhibit_cameras import lens
 from fleet_geometry import lerp, sample
 
 PALETTE = {
-    "Lancet grey": "a9ada2",
-    "Lancet panel": "b6b9af",
-    "Lancet seam": "7a7f74",
     "Switchblade drab": "777b6b",
     "Switchblade panel": "83877a",
     "Switchblade seam": "55594c",
@@ -105,59 +102,6 @@ def pusher(g, x, z, radius, collar, paint, blades=2):
     g.tube("Motor ring", (x - 0.02, 0, z), (x - 0.045, 0, z), collar * 0.8, "Bolt", collar * 0.6, 32)
     g.prop((x - 0.075, 0, z), radius, "X", 1, blades=blades, offset=0.63)
     g.ball("Spinner", (x - 0.1, 0, z), (0.045, collar * 0.45, collar * 0.45), paint)
-
-
-def lancet(g):
-    """ZALA Lancet-3: round tube with two tandem cruciform wing sets and a tail pusher."""
-    grey, panel, seam = "Lancet grey", "Lancet panel", "Lancet seam"
-    shell = g.body(
-        [
-            (-1.37, 0.06, 0.06, 0),
-            (-1.31, 0.092, 0.092, 0),
-            (-1.18, 0.128, 0.128, 0),
-            (-0.95, 0.146, 0.146, 0),
-            (0.70, 0.15, 0.15, 0),
-            (1.08, 0.147, 0.147, 0),
-            (1.30, 0.128, 0.127, 0),
-            (1.43, 0.094, 0.093, 0),
-            (1.49, 0.05, 0.05, 0),
-            (1.505, 0.012, 0.012, 0),
-        ],
-        grey,
-        "Lancet fuselage",
-        steps=5,
-        sides=56,
-    )
-    shell.band(1.44, 0.13, "Charcoal", 0.0012, "Sensor fairing")
-    shell.band(1.372, 0.008, seam, 0.0026)
-    lens(g, (1.478, 0, 0), 0.046, "Trim", "Lens blue")
-    seams(shell, (1.08, 0.64, 0.05, -0.36, -0.98, -1.2), seam)
-    for a in (pi / 2, -pi / 2):
-        shell.hatch(0.70, 0.98, a - 0.3, a + 0.3, panel, seam)
-        shell.hatch(-0.30, 0.0, a - 0.3, a + 0.3, panel, seam)
-    for a in (0, pi):
-        shell.hatch(0.72, 1.0, a - 0.24, a + 0.24, panel, seam)
-        for j in range(3):
-            shell.panel("Vent", -0.16 + 0.035 * j, -0.145 + 0.035 * j, a - 0.14, a + 0.14, "Charcoal", 0.002)
-    front = [(0.12, 0.42, 0.25, 0, 0.022), (0.84, 0.40, 0.235, 0, 0.017), (0.90, 0.385, 0.2, 0, 0.012)]
-    rear = [(0.12, -0.84, 0.30, 0, 0.024), (0.90, -0.86, 0.275, 0, 0.018), (0.96, -0.875, 0.235, 0, 0.012)]
-    for a in (pi / 4, 3 * pi / 4, -pi / 4, -3 * pi / 4):
-
-        def wings():
-            w = surface(g, front, grey, seam, panel, name="Forward cruciform wing")
-            w.stripe(0.70, 0.73, 0.06, 0.9, seam, 1, 0.0024)
-            surface(g, rear, grey, seam, panel, flap=0.7, name="Aft cruciform wing")
-            for x, c in ((0.42, 0.25), (-0.84, 0.30)):
-                g.box("Root fillet", (x - c * 0.48, 0.155, 0), (c * 0.86, 0.03, 0.036), seam, 0.012)
-
-        roll(g, a, wings)
-    pusher(g, -1.33, 0, 0.3, 0.078, "Charcoal")
-    g.box("Datalink blade", (-0.52, 0, 0.19), (0.085, 0.012, 0.08), "Charcoal", 0.005)
-    g.tube("GNSS puck", (0.3, 0, 0.14), (0.3, 0, 0.162), 0.038, "Charcoal", n=24)
-    g.box("Belly skid", (-0.1, 0, -0.152), (0.42, 0.03, 0.02), seam, 0.008)
-    for d in (1, -1):
-        label(g, shell, "ZALA", 0.2, 0.32, d, "Charcoal")
-        flank(shell, -0.58, d, 0.15, 0.1, [WHITE, BLUE, RED])
 
 
 def switchblade600(g):
@@ -477,7 +421,6 @@ def harop(g):
 
 
 EXHIBITS = {
-    "lancet": ("ZALA-Lancet", lancet),
     "switchblade600": ("Switchblade-600", switchblade600),
     "hx2": ("Helsing-HX-2", hx2),
     "warmate": ("Warmate", warmate),
