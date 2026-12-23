@@ -88,7 +88,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Learned pilot | A linear contingency policy trained with the cross-entropy method on a Gymnasium environment (pybind11), flown inside a battery safety floor and scored against the hand-written rules. |
 | Batched learning environment | `ContingencyVectorEnv`, a `gymnasium.vector.VectorEnv`: N flights stepped in one C++ call on the native thread pool with the GIL released, NumPy arrays out, next-step autoreset, and per-episode domain randomization of wind, gusts, IMU/GPS/baro noise, battery temperature, thrust-to-weight and motor lag. Bit for bit the same as `SyncVectorEnv` over single envs, 6.9× faster on 24 cores. |
 | Search-and-rescue perception | Nadir camera with misses and false alarms, geolocation through the navigation estimate, and a multi-target tracker (GNN association, M-hit confirmation, track merging). |
-| Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery or IMU failure. |
+| Contingency logic | Return home on lost link, low battery (distance-aware), geofence risk or navigation degradation; land in place on critical battery, IMU failure or a failed rotor, or with `safe_landing` on the best ground the failure leaves time to reach. |
 | Rotor limits | Thrust saturates at a thrust-to-weight limit (payload counted), giving up horizontal acceleration before height, and the motors' spin-up lag sits in series with the attitude response; both are scenario keys. |
 | Six-degree-of-freedom rotors | Opt-in (`rotor_model`): a quad-X or hex-X rigid body with per-rotor thrust behind the motor lag and rotation from the torques (J dω/dt = τ − ω × Jω), flown by the flight controller's inner loops: a geometric attitude loop (tilt by the shortest rotation, heading apart, as PX4 does), a rate loop, and a mixer that keeps thrust, roll and pitch and gives up yaw when the rotors saturate. |
 | Motor failures | `motor_failures` takes a rotor's thrust away mid-flight. The controller re-allocates: a hex keeps attitude and heading; a quad gives up its heading and spins at about 20 rad/s on a reduced-attitude loop whose torque leads the spin by one motor lag. The tree lands in place, and a touchdown faster than 3 m/s counts as a crash. Over 10 seeds and each rotor, quads at 2.5:1 thrust to weight all landed and 36 of 40 at 2:1 crashed. With `motor_fdi` there is no ESC report: the controller flies on as if the rotor were healthy until a residual detector (PX4 and ArduPilot style) isolates it from the IMU alone, comparing the angular acceleration (from the gyro over a 0.05 s window) and body-z specific force with what the commanded thrusts predict through the motor lag, and fitting each single-rotor loss to the residual. It isolated the right rotor 0.050 to 0.055 s after the failure on all 20 seeds of the quad and hex scenarios, with no false alarm over 20 healthy seeds each of a quad and a hex in Dryden turbulence; the isolated rotor is then treated as dead. |
@@ -205,10 +205,43 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | Navigation degraded | Return home when horizontal 1-sigma exceeds `nav_sigma_max` (25 m by default). |
 | Lost link | Return home when no C2 heartbeat has arrived for `link_timeout` (3 s). With `radio_terrain`, hills cut the link too (see below). |
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
-| Critical battery | Land where the vehicle is, preempting everything else. |
+| Critical battery | Land where the vehicle is, preempting everything else. With `safe_landing`, land on better ground nearby (below). |
 | Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
 | IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is. |
 | Latching | The first return-home reason is latched and logged. Later conditions don't change the decision. |
+
+### Choosing where to come down
+
+By default an emergency lands the drone straight down. Over a building that never ends well: the safety monitor holds it a few metres above the roof until the battery is empty. With `safe_landing = 1` a multirotor looks at its onboard map (the height grid, `buildings` and `ground_cover`) and lands on the best ground it can still reach ([`landing_spot.cpp`](../src/landing_spot.cpp)).
+
+- **Score.** Every spot on a 5 m grid costs seconds: 1 for each degree of slope and 10 more for each degree past 10°, up to 6 for a building close by, 20 for a road, 30 where people walk, 60 for water, and the flight there. Straight down is scored the same way and wins ties. The launch pad costs only the flight.
+- **Uncertainty.** A spot must be `building_clearance` plus 3σ from every building, inside the fence and outside no-fly zones with the usual margins. Slope and cover are the worst within 3σ.
+- **Reach.** The flight has to fit the time that the failure leaves and at most 250 m, against the estimated wind, and the battery must cover it and the landing with 1 % to spare. The way there is a real route round buildings and zones, and the drone comes down on the way.
+- **Safety.** The fence, the no-fly zones and the safety monitor stay in force. When the time is up it lands where it is.
+
+| Failure | Time to divert | Comes straight down when |
+| --- | --- | --- |
+| Critical battery | 30 s | nothing better is in reach |
+| Failed rotor | 20 s | nothing better is in reach, or the rotors left lift less than 1.3 times the weight (two are counted as gone, since the one opposite idles) |
+| IMU fault | 10 s | the ground below is not a building, water or steeper than 10°: without a gyro it may not keep its attitude for long |
+
+It also comes straight down on the launch pad and below 5 m. The log says what it chose and why: `divert`, `divert_arrived`, `divert_stopped` or `land_in_place`. `summary.json` holds what the drone really came down on, from the truth, for `expect_touchdown_on`, `expect_touchdown_room_min` and `expect_touchdown_slope_max_deg`.
+
+[`tools/landing_study.py`](../tools/landing_study.py) flies the same 600 emergencies both ways, 40 for each row. These are the flights that ended on a building or held above one, in water, on ground steeper than 10° or with an empty battery:
+
+| Bad landings, straight down → `safe_landing` | Downtown San Diego | La Jolla | Open hills |
+| --- | --- | --- | --- |
+| Critical battery | 20 → 0 | 16 → 0 | 32 → 0 |
+| Critical battery, no GPS | 35 → 18 | 30 → 19 | 31 → 4 |
+| Critical battery, 12 m/s wind | 19 → 0 | 16 → 0 | 32 → 0 |
+| IMU fault | 16 → 6 | 20 → 0 | 32 → 0 |
+| Failed rotor | 16 → 0 | 18 → 1 | 30 → 0 |
+
+All together, 363 of 600 became 48. It diverted 430 times, moved at most 135 m and never ran out of time. The median flight reached the ground sooner than straight down (37 to 41 s against 48 s in the cities), because it comes down faster on the way. Touchdown was as close to its estimate as before: 0.2 to 0.4 m in the median, and about 4 m without GPS. One flight did worse, over the hills without GPS: it left ground that was flat by the truth and landed on a 15° slope, 9 m from where it thought it was.
+
+- **Without GPS in a city it often finds nothing.** 3σ grows to 20 m or more and no spot is that far from a building, so it comes straight down, and the safety monitor then holds it in the air near the buildings, as without the key. That is 37 of the 48.
+- **What it cannot see.** The map has no trees, wires, parked cars or moving people, and the simulator's map is exact, which a real one is not. A height grid has no detail finer than its cells (10 to 40 m here). `ground_cover` is only as good as its source: in the study it is the city's water mask and the 600 streets and footpaths that its traffic uses, not every road.
+- **What the simulator leaves out.** A drone with a stuck gyro keeps its attitude here, so the gain after an IMU fault is an upper bound. An empty battery does not make it fall, so the study counts one as a bad landing.
 
 ## Scenarios and results
 
@@ -244,6 +277,8 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `motor_failure_quad` | Quad with 3:1 thrust loses a rotor | `emergency_land` | Spins at about 20 rad/s with its thrust held up and lands, on all 20 seeds |
 | `motor_failure_hex_fdi` | `motor_failure_hex` with no ESC report (`motor_fdi`) | `emergency_land` | The IMU detector isolates rotor 0 within 0.1 s and the hex lands, on all 20 seeds |
 | `motor_failure_quad_fdi` | `motor_failure_quad` with no ESC report | `emergency_land` | Rotor 1 isolated within 0.1 s; the quad gives up its heading and lands, on all 20 seeds |
+| `safe_landing_city` | Critical battery over a roof between city blocks, with `safe_landing` | `emergency_land` | Lands in the one open block, at least 21.9 m from a building and with 2.4 % left; without the key it hangs over the roof until the battery is empty |
+| `safe_landing_hills` | Hexacopter loses a rotor over a 35° hillside, with `safe_landing` | `emergency_land` | Lands on ground no steeper than 2.6°, on all 20 seeds |
 | `delivery` | Quad delivers a 0.5 kg parcel on a 3 m cable to a drop point and comes home | `completed` | Parcel within 2 m of the point, swing under 35 degrees in flight and 8 at the release, on all 20 seeds |
 | `delivery_dryden` | The same in 8 m/s wind with Dryden turbulence | `completed` | Parcel within 4 m of the point, swing under 55 degrees in flight and 25 at the release, on all 20 seeds |
 | `motor_fdi_dryden`, `motor_fdi_dryden_hex` | Healthy quad and hex in Dryden turbulence, detector on | `completed` | No false alarm on any of 20 seeds |
@@ -1285,6 +1320,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `radio_terrain` | 0 | Hills and buildings block the C2 link and the swarm radio (line of sight with Fresnel clearance) |
 | `fence_areas` | none | Areas to stay inside or out of at every height, comma-separated: `in` or `out` and the corners' `north east ...` (3 to 128), or `in_circle` or `out_circle` and `north east radius`. Routed around and guarded like `no_fly_zones` |
 | `buildings`, `building_clearance` | none, 8 m | Solid blocks, one after another: `base top corners north east north east ...`, heights above the launch datum, up to 10,000 (see [Buildings](#buildings)); metres a route keeps from walls, roofs and the ground, on top of 3σ |
+| `safe_landing` | 0 | In an emergency, land on the best ground in reach instead of straight down (see [Choosing where to come down](#choosing-where-to-come-down)); multirotors over land |
+| `ground_cover` | none | What `safe_landing` keeps off, comma-separated: `water`, `road` or `people` and two opposite corners `north east north east`, up to 20,000 |
 | `antennas` | one 2 m above home | The ground station's antennas, up to 8: `north east height ...`; the C2 link uses whichever hears best |
 | `link_budget`, `link_tx_dbm`, `link_freq_mhz`, `link_exponent`, `link_fade_db`, `video_mbps` | 0, 20 dBm, 2400 MHz, 2.5, 3 dB, 0 | Links by signal-to-noise ratio (see [Radio link budget](#radio-link-budget)); `comm_range` then comes from the budget |
 | `utm_flights` | none | Operators' flights for `kestrel_utm`, comma-separated: `home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff` |
