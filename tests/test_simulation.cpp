@@ -134,6 +134,18 @@ TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
   EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
 }
 
+TEST(Simulation, AFrozenBarometerIsSetAsideBeforeItDragsTheHeightAway) {
+  // Believed, it sinks the vehicle toward the ground and turns the spoofing test against a healthy GPS.
+  Scenario s = load("nominal");
+  s.baro_frozen = {{135.0, 250.0}};
+  AgentSim a(s, 1);
+  double worst = 0.0;
+  while (a.step()) worst = std::max(worst, std::abs(a.truth().p.z() - a.navigation().state().p.z()));
+  EXPECT_LT(worst, 3.0);
+  EXPECT_EQ(a.outcome(), "completed");
+  EXPECT_EQ(findEvent(a.result(), "gps_spoof_detected"), nullptr);
+}
+
 TEST(Simulation, AbortedTakeoffLandsDirectlyOnThePad) {
   Scenario s = load("nominal");
   s.altitude = 6000.0;

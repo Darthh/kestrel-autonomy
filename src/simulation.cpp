@@ -342,7 +342,7 @@ struct AgentSim::State {
   DeepPtr<NavFilter> reference;
   SpoofMonitor spoof;
   SensorHealth gps_health, baro_health, mag_health;
-  StuckDetector gyro_stuck, accel_stuck;
+  StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
   TerrainNav tan;
   Mission mission;
   SafetyMonitor safety;
@@ -889,8 +889,13 @@ bool AgentSim::State::step() {
       }
       if (inAny(s.baro_biases, tn)) altitude += s.baro_bias;
       const Measurement m = baroMeasurement(altitude, spec.baro_sigma);
-      fuse(*nav, m, baro_health, "baro", tn, events);
-      if (reference && baro_health.healthy()) reference->update(m);
+      if (baro_stuck.update(Vec3::Constant(altitude))) {
+        // A frozen reading passes the gate while it drags the height along with it, so it is not even tested.
+        if (baro_health.record(false)) events.push_back({tn, "baro_isolated", "the same reading over and over"});
+      } else {
+        fuse(*nav, m, baro_health, "baro", tn, events);
+        if (reference && baro_health.healthy()) reference->update(m);
+      }
     }
     if (n % mag_every == 0) {
       const double disturbance = inAny(s.mag_disturbances, tn) ? s.mag_disturbance : 0.0;
