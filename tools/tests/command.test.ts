@@ -391,9 +391,9 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
       }
       assert.ok(Math.abs(edge * scale - 0.86) < 1e-6, id + " should fit inside its preview");
     }
-    // The finish has 1 added on coated paint and 2 on bare metal, which only the Reaper has so far.
+    // The finish has 1 added on coated paint and 2 on bare metal, which these three aircraft have so far.
     const finishes = new Set(parts.flatMap((b) => [...b.vertices.filter((_, i) => i % 10 === 9)].map(Math.floor)));
-    assert.deepEqual([...finishes].sort(), id === "mq9" ? [0, 1, 2] : [0], id + " finishes");
+    assert.deepEqual([...finishes].sort(), ["mq9", "vbat", "xbat"].includes(id) ? [0, 1, 2] : [0], id + " finishes");
     for (const part of parts) {
       assert.ok(part.vertices.every(Number.isFinite));
       assert.ok(part.indices.every((x) => x < part.vertices.length / 10));

@@ -83,7 +83,7 @@ The [technical reference](docs/REFERENCE.md#what-the-project-implements) has the
 
 ## Mission Bay survey
 
-**Operate in 2D** &nbsp; Two minutes into the survey, three drones have covered 58% of the area.
+**Operate in 2D** &nbsp; Two minutes into the survey, three drones have covered 62% of the area.
 
 ![Kestrel's 2D map showing three drones, seven survey lanes and camera coverage in green](docs/assets/live-ground-station.png)
 

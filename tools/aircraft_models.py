@@ -55,8 +55,9 @@ palette = {
     **fine_loiter.PALETTE,
     **fine_reaper.PALETTE,
 }
+FINISH = {**fine_reaper.FINISH, **fine_models.FINISH}
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
-METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
+METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire"}
 
 
 def paint_library():
@@ -65,11 +66,11 @@ def paint_library():
         m = bpy.data.materials.new(key)
         rgb = [(k / 255) ** 2.2 for k in bytes.fromhex(color)]
         m.diffuse_color = (*rgb, 1)
-        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy", "XCone") else 0.34 if key in ("XSkin", "XBelly", "XFlap") else 0.44
-        m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.35 if key in ("XSkin", "XFlap") else 0.05
+        m.roughness = 0.17 if key in GLASS else 0.26 if key in ("CopperPipe", "Alloy") else 0.44
+        m.metallic = 0.85 if key in ("CopperPipe", "Alloy", "Liner") else 0.55 if key in METAL else 0.05
         shader = m.node_tree.nodes.get("Principled BSDF")
-        if key in fine_reaper.FINISH:
-            m.metallic, m.roughness, shader.inputs["Coat Weight"].default_value = fine_reaper.FINISH[key]
+        if key in FINISH:
+            m.metallic, m.roughness, shader.inputs["Coat Weight"].default_value = FINISH[key]
         shader.inputs["Base Color"].default_value = m.diffuse_color
         shader.inputs["Metallic"].default_value = m.metallic
         shader.inputs["Roughness"].default_value = m.roughness
@@ -251,8 +252,8 @@ def build(name):
         export_normals=True,
         export_vertex_color="ACTIVE",
     )
-    if name == "mq9":
-        fine_reaper.weather(materials)
+    if name in ("mq9", "vbat", "xbat"):
+        fine_reaper.weather(materials, FINISH)
     for label_, own in (("gear down", gear), ("gear up", stowed)):
         if own:
             layer = bpy.data.collections.new(f"{name} {label_}")
