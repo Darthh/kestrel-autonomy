@@ -558,8 +558,13 @@ void main() {
   vec3 n = normalize(facing), toward = normalize(eye-world);
   if (dot(n,toward)<0.) n = -n;
   vec3 base = pow(paint.rgb,vec3(1./2.2));
-  float gloss = pow(max(0.,dot(n,normalize(sun+toward))),mix(90.,12.,paint.a))*(1.-paint.a);
-  vec3 rgb = shine(base,world,n)+sunlight()*gloss*.6*lit(world,n)+haze(reflect(-toward,n))*pow(1.-max(0.,dot(n,toward)),4.)*.35*(1.-paint.a);
+  float rough = fract(paint.a); // plus 1 on clear-coated paint or 2 on bare metal, as decode() packs it
+  float gloss = pow(max(0.,dot(n,normalize(sun+toward))),mix(90.,12.,rough))*(1.-rough);
+  vec3 back = reflect(-toward,n), seen = haze(back);
+  vec3 rgb = shine(base,world,n)+sunlight()*gloss*.6*lit(world,n)+seen*pow(1.-max(0.,dot(n,toward)),4.)*.35*(1.-rough);
+  // Metal mirrors the sky above and the darker ground below in its own colour.
+  if (paint.a>=2.) rgb = base*(seen*mix(.35,1.1,smoothstep(-.1-rough,.1+rough,back.z))+sunlight()*gloss*1.6*lit(world,n));
+  else if (paint.a>=1.) rgb += seen*.03;
   // At night a red light shines on the left wingtip and a green one on the right, and the rest shows faintly.
   rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
   color = vec4(air(rgb,world),1.);

@@ -37,7 +37,8 @@ export type Basis = (x: number, y: number, z: number) => Vec3;
 export interface MeshPart {
   name: string;
   pivot: number[];
-  /** Interleaved position, normal, colour and roughness: 10 floats per vertex. */
+  /** Interleaved position, normal, colour and finish: 10 floats per vertex. The finish is the roughness, plus 1 on
+   *  clear-coated paint or 2 on bare metal, which both reflect their surroundings. */
   vertices: Float32Array<ArrayBuffer>;
   /** 32-bit where a batch has more vertices than 16 bits can count. */
   indices: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
@@ -283,15 +284,32 @@ const fragment = `
 precision highp float;
 varying vec3 N;
 varying vec4 paint;
+const vec3 l=normalize(vec3(.55,.88,-.46));
+// What a shiny surface sees of the studio: a pale ceiling over a dark floor, the key light and a tall strip light.
+vec3 studio(vec3 r,float rough){
+  vec3 up=mix(vec3(.60,.64,.68),vec3(.17,.25,.36),smoothstep(0.,1.,r.y));
+  vec3 down=mix(vec3(.21,.20,.19),vec3(.05,.055,.06),smoothstep(0.,.9,-r.y));
+  float soft=.04+.75*rough;
+  vec3 c=mix(down,up,smoothstep(-soft,soft,r.y));
+  c+=vec3(2.5,2.35,2.1)*smoothstep(.93-.45*rough,.985,dot(r,l))*(1.-.7*rough);
+  c+=vec3(.75,.85,1.)*(1.-smoothstep(.12,.30+.3*rough,abs(r.x+.72)))*smoothstep(-.35,.1,r.y)*(1.-smoothstep(.6,1.,r.y));
+  return c;
+}
 void main(){
   vec3 n=normalize(N);
-  vec3 l=normalize(vec3(.55,.88,-.46));
+  float rough=fract(paint.a);
   float diffuse=max(0.,dot(n,l));
   float rim=pow(1.-abs(n.z),3.);
-  float gloss=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,-1.)))),mix(64.,10.,paint.a));
+  float gloss=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,-1.)))),mix(64.,10.,rough));
   float fill=max(0.,dot(n,normalize(vec3(-.78,.42,-.24))));
   vec3 light=vec3(.28,.32,.38)+.26*fill+vec3(1.04,.95,.84)*diffuse;
   vec3 c=paint.rgb*light+vec3(.23*gloss+.06*rim);
+  if(paint.a>=1.){
+    vec3 seen=studio(reflect(vec3(0.,0.,1.),n),rough);
+    float edge=pow(1.-abs(n.z),5.);
+    if(paint.a>=2.) c=mix(paint.rgb,vec3(1.),edge*.6)*(seen*1.15+.12*light);
+    else c+=seen*(.075+.55*edge);
+  }
   gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);
 }`;
 /** The parts of a glTF 2 document that decode() reads. */
@@ -308,7 +326,10 @@ interface Gltf {
     children?: number[];
   }[];
   meshes: { primitives: { attributes: { POSITION: number; NORMAL: number; COLOR_0?: number }; indices: number; material: number }[] }[];
-  materials: { pbrMetallicRoughness: { baseColorFactor?: number[]; roughnessFactor?: number } }[];
+  materials: {
+    pbrMetallicRoughness: { baseColorFactor?: number[]; metallicFactor?: number; roughnessFactor?: number };
+    extensions?: { KHR_materials_clearcoat?: object };
+  }[];
 }
 type MeshArray = Uint16Array | Uint32Array | Float32Array;
 export function decode(buffer: ArrayBuffer): MeshPart[] {
@@ -347,7 +368,8 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
         // The detailed models carry their contact shadows as 16-bit greys, four numbers a vertex.
         shade = prim.attributes.COLOR_0 === undefined ? null : read(prim.attributes.COLOR_0);
       if (shade && !(shade instanceof Uint16Array && shade.length === (pos.length / 3) * 4)) throw Error("Unsupported vertex colors.");
-      const mat = data.materials[prim.material].pbrMetallicRoughness;
+      const { pbrMetallicRoughness: mat, extensions } = data.materials[prim.material];
+      const shiny = (mat.metallicFactor ?? 1) > 0.9 ? 2 : extensions?.KHR_materials_clearcoat ? 1 : 0; // glTF leaves out a metalness of 1
       const [r, g, b] = mat.baseColorFactor || [1, 1, 1],
         offset = batch.vertices.length / 10;
       for (let i = 0; i < pos.length; i += 3) {
@@ -362,7 +384,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
           r * light,
           g * light,
           b * light,
-          mat.roughnessFactor ?? 0.5
+          Math.min(mat.roughnessFactor ?? 0.5, 0.99) + shiny
         );
       }
       for (const index of read(prim.indices)) batch.indices.push(index + offset);
