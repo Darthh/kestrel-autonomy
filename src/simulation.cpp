@@ -1277,7 +1277,9 @@ RunResult AgentSim::result() const {
     const Vec2 at = result.final_position.head<2>();
     const Buildings* buildings = st_->terrain.buildings();
     const bool hit = buildings != nullptr && buildings->touches(result.final_position, 2.0 * st_->s.rotor_spec.arm);
-    if (hit || (st_->vehicle.onGround() && result.touchdown.t >= 0.0)) {
+    // The mission may call it landed, and stop the rotors, a few centimetres up.
+    const bool settled = st_->mission.finished() && -result.final_position.z() - st_->terrain.height(at.x(), at.y()) < 1.0;
+    if (hit || settled || (st_->vehicle.onGround() && result.touchdown.t >= 0.0)) {
       const TerrainPlane ground = st_->terrain.planeAt(at.x(), at.y(), 1.0);
       result.came_down = CameDown{hit ? "building" : toString(coverAt(st_->s.ground_cover, at, 0.0)), std::nullopt,
                                   std::atan(std::hypot(ground.dn, ground.de)) * 180.0 / kPi};

@@ -52,6 +52,7 @@ constexpr double kEmptyBattery = 1.0;    // %, not planned with
 constexpr double kDivertFloor = 5.0;     // m above the ground: lower than this it comes straight down
 constexpr double kApproach = 12.0;       // m above the spot, where the final descent starts
 constexpr double kSpotAccept = 2.0;      // m
+constexpr double kCoast = 1.5;           // s of travel before it has turned round or stopped
 constexpr int kSpotTries = 6;            // routes planned before giving up
 // Ship recovery
 constexpr double kDeckHold = 10.0;      // m above the deck to hold while waiting for a quiet spell
@@ -823,9 +824,12 @@ void Mission::chooseLanding() {
   if (limits.time <= 0.0) return stay("too little thrust left to divert");
   if (!in_.imu_ok && below.good) return stay("no diversion on a failed IMU while the ground below will do");
 
-  std::vector<LandingSpot> spots = landingSpots(*ground_, s_.ground_cover, here, limits, [this](const Vec2& p) { return allows(Vec3(p.x(), p.y(), 0.0)); });
+  // The way there counts from where it can turn: a spot behind a moving drone is further off than it looks.
+  Vec3 from = here;
+  from.head<2>() += kCoast * in_.nav.v.head<2>();
+  std::vector<LandingSpot> spots = landingSpots(*ground_, s_.ground_cover, from, limits, [this](const Vec2& p) { return allows(Vec3(p.x(), p.y(), 0.0)); });
   LandingSpot home = judgeLanding(*ground_, s_.ground_cover, home_.head<2>(), limits);
-  home.flight = landingFlight(here, home.p, (home.p - here.head<2>()).norm(), *ground_, limits);
+  home.flight = landingFlight(from, home.p, (home.p - from.head<2>()).norm(), *ground_, limits);
   if (inReach(home.flight, limits) && home.room >= 0.5 * s_.building_clearance + limits.three_sigma && allows(home_)) {
     home = pad(home);
     spots.insert(std::find_if(spots.begin(), spots.end(), [&](const LandingSpot& s) { return s.cost >= home.cost; }), home);
@@ -841,13 +845,13 @@ void Mission::chooseLanding() {
     const std::size_t logged = events_.size();
     const bool way = planRoute(spot_, false);
     double length = 0.0;
-    Vec2 at = in_.nav.p.head<2>();
+    Vec2 at = from.head<2>();
     for (const Vec3& p : route_) {
       length += (p.head<2>() - at).norm();
       at = p.head<2>();
     }
     length += (spot.p - at).norm();
-    const LandingFlight flight = landingFlight(here, spot.p, length, *ground_, limits);
+    const LandingFlight flight = landingFlight(from, spot.p, length, *ground_, limits);
     if (!way || !inReach(flight, limits)) {
       events_.resize(logged);  // a route that is not flown is no event
       continue;

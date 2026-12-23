@@ -30,6 +30,7 @@ struct LandingLimits {
   double clearance = 8.0;    // m kept from buildings, on top of 3-sigma
   double three_sigma = 0.0;  // m, how far off the estimate the drone may really come down
   double time = 0.0;         // s the flight there may take
+  double distance = 250.0;   // m, and how far it may be
   double battery = 100.0;    // % it may use to get there and land
   double drain_cruise = 0.15, drain_hover = 0.1;  // %/s
   double speed = 10.0;       // m/s
@@ -39,6 +40,7 @@ struct LandingLimits {
 
 // The flight to a spot.
 struct LandingFlight {
+  double length = 0.0;   // m
   double seconds = 0.0;  // to get there
   double height = 0.0;   // m above the spot on arrival, coming down on the way without slowing for it
   double battery = 0.0;  // % to get there and land

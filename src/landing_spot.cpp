@@ -63,6 +63,7 @@ LandingFlight landingFlight(const Vec3& from, const Vec2& to, double length, con
   const double against = way.norm() > 1e-6 ? std::max(0.0, -limits.wind.dot(way.normalized())) : 0.0;
   const double across = length / std::max(kSlowest * limits.speed, limits.speed - against);
   LandingFlight f;
+  f.length = length;
   f.seconds = kSettle + across;
   f.height = std::max(limits.approach, -from.z() - map.height(to.x(), to.y()) - kSlantRate * across);
   const double descent = (f.height - limits.approach) / kSlantRate + std::max(0.0, limits.approach - kLandFastAbove) / kLandFast +
@@ -71,12 +72,14 @@ LandingFlight landingFlight(const Vec3& from, const Vec2& to, double length, con
   return f;
 }
 
-bool inReach(const LandingFlight& flight, const LandingLimits& limits) { return flight.seconds <= limits.time && flight.battery <= limits.battery; }
+bool inReach(const LandingFlight& flight, const LandingLimits& limits) {
+  return flight.length <= limits.distance && flight.seconds <= limits.time && flight.battery <= limits.battery;
+}
 
 std::vector<LandingSpot> landingSpots(const Terrain& map, const std::vector<CoverBox>& cover, const Vec3& from,
                                       const LandingLimits& limits, const std::function<bool(const Vec2&)>& allowed) {
   std::vector<LandingSpot> spots;
-  const int n = static_cast<int>(std::max(0.0, limits.time - kSettle) * limits.speed / kSpacing);
+  const int n = static_cast<int>(std::min(limits.distance, std::max(0.0, limits.time - kSettle) * limits.speed) / kSpacing);
   for (int i = -n; i <= n; ++i) {
     for (int j = -n; j <= n; ++j) {
       const Vec2 p = from.head<2>() + kSpacing * Vec2(i, j);

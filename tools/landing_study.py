@@ -1,9 +1,9 @@
-"""Emergencies over San Diego, La Jolla and steep hills, flown with safe_landing off and on.
+"""Emergencies over downtown San Diego, the hills of La Jolla and open hills, flown with safe_landing off and on.
 
     python tools/landing_study.py --seeds 40
 
 Each seed is one emergency at a random moment of a survey: the battery at 6 %, a stuck gyro or a dead rotor on a
-hexacopter. Both ways fly the same seed, so they are over the same ground when it happens. What the drone
+hexacopter. The battery also fails without GPS and in a strong wind. Both ways fly the same seed, so they are over the same ground when it happens. What the drone
 came down on is taken from the truth. It needs the kestrel_py module for the city's data.
 """
 import argparse
@@ -27,7 +27,7 @@ from kestrel_tools.city import City  # noqa: E402
 CELL = 5.0       # m, the grid that water, roads and footpaths are put on
 AFTER = 120.0    # s a flight goes on after the emergency; a landing from 60 m takes about 50 s
 STEEP = 10.0     # degrees
-PLACES = {"downtown": ("san-diego", (100, -300, 700, 300)), "la-jolla": ("la-jolla", (100, -300, 700, 300)), "hills": None}
+PLACES = {"downtown": ("san-diego", (100, 0, 700, 600)), "la-jolla": ("la-jolla", (100, 200, 700, 800)), "hills": None}
 
 
 def ground_cover(city, area):
@@ -61,7 +61,7 @@ def ground_cover(city, area):
 def write_place(name, folder):
     lines = f"name = {name}\ncontingency = external\nbattery_reserve = 7\nfence_radius = 1200\n"
     if PLACES[name] is None:
-        lines += "terrain_amplitude = 30\nterrain_follow = 1\nsurvey = 100 -300 700 300\n"
+        lines += "terrain_amplitude = 15\nterrain_follow = 1\nsurvey = 100 -300 700 300\n"
     else:
         site, area = PLACES[name]
         city = City(site)
@@ -72,16 +72,17 @@ def write_place(name, folder):
 def emergency(cause, seed):
     """Overrides for one emergency, and when it can start at the earliest."""
     rng = np.random.default_rng([seed, 5])
-    at = rng.uniform(40, 260)
-    if cause == "battery":
-        return [f"battery_start={6 + 0.13 * at:.2f}", "duration=600"]
+    at = rng.uniform(40, 650)
+    if cause.startswith("battery"):
+        more = ["gps_outages=30-9000"] if cause == "battery, no GPS" else ["wind_speed=12", "wind_gust=2"] if cause == "battery, 12 m/s wind" else []
+        return [f"battery_start={6 + 0.13 * at:.2f}", f"duration={1.3 * at + AFTER:.0f}", *more]
     fault = f"gyro_stuck={at:.1f}-900" if cause == "imu" else f"motor_failures={seed % 6}@{at:.1f}"
     return [fault, f"duration={at + AFTER:.1f}"] + (["rotor_model=1", "rotors=6"] if cause == "rotor" else [])
 
 
 def fly(job, folder):
     place, cause, seed, on = job
-    out = folder / f"{place}-{cause}-{seed}-{on}"
+    out = folder / f"{place}-{cause.replace(',', '').replace('/', ' ')}-{seed}-{on}"
     args = [str(runner.find_sim()), str(folder / f"{place}.cfg"), "--seed", str(seed), "--out", str(out)]
     for item in [*emergency(cause, seed), f"safe_landing={on}"]:
         args += ["--set", item]
@@ -126,7 +127,7 @@ def main():
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     ap.add_argument("--json", type=Path, help="write every flight here")
     args = ap.parse_args()
-    causes = ("battery", "imu", "rotor")
+    causes = ("battery", "battery, no GPS", "battery, 12 m/s wind", "imu", "rotor")
     with tempfile.TemporaryDirectory(prefix="landing-") as tmp, ThreadPoolExecutor(args.workers) as pool:
         folder = Path(tmp)
         for place in args.places:

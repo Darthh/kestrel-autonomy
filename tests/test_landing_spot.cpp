@@ -120,6 +120,8 @@ TEST(LandingSpot, ReachIsBoundByTimeBatteryWindAndHeight) {
   EXPECT_NEAR(to(kOver).seconds, 25.0, 1e-9);
   limits.wind = Vec2(5, 0);
   EXPECT_NEAR(to(kOver).seconds, 15.0, 1e-9);  // a tailwind is not counted on
+  limits.time = 1000.0;
+  for (const LandingSpot& spot : landingSpots(flat, {}, kOver, limits, kAnywhere)) ASSERT_LE(spot.p.norm(), limits.distance);
   limits.time = 0.0;
   EXPECT_TRUE(landingSpots(flat, {}, kOver, limits, kAnywhere).empty());
   limits.time = 30.0;
