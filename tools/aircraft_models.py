@@ -22,6 +22,7 @@ import fine_asia
 import fine_cameras
 import fine_deltas
 import fine_jets
+import fine_loiter
 import fine_models
 import fine_russia
 import fine_turkey
@@ -53,6 +54,7 @@ palette = {
     **fine_allied.PALETTE,
     **fine_cameras.PALETTE,
     **fine_deltas.PALETTE,
+    **fine_loiter.PALETTE,
 }
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire", "XCone"}
@@ -80,7 +82,7 @@ exhibits = {
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [exhibit_loiter.PALETTE,
            fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
-           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, TRIM]
+           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, TRIM]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -99,6 +101,7 @@ fine = {
     **fine_allied.EXHIBITS,
     **fine_cameras.EXHIBITS,
     **fine_deltas.EXHIBITS,
+    **fine_loiter.EXHIBITS,
 }
 fleet = {
     "xbat": fine["xbat"],
