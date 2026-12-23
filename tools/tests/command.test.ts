@@ -321,8 +321,12 @@ test("The offline hangar includes all aircraft and the station module graph", ()
     for (const [, dependency] of source.matchAll(/(?:from|import)\s+["']\.\/([^"']+)\.ts["']/g))
       modules.add(dependency + ".js");
   }
-  for (const id of Object.keys(models))
+  for (const id of Object.keys(models)) {
     assert.ok(manifest.includes(JSON.stringify(id)), "Missing offline aircraft " + id);
+    // The gallery shows a picture of each aircraft, so that it need not load every model.
+    const picture = readFileSync(new URL("dashboard/live/assets/aircraft/thumb/" + id + ".webp", base));
+    assert.ok(picture.subarray(8, 12).toString() === "WEBP" && picture.length < 40_000, "Gallery picture of " + id);
+  }
 });
 test("Studio looks toward the nose of every +X-forward model, including X-BAT", () => {
   const [x, y, depth] = previewBasis(...studioAngles)(1, 0, 0);
