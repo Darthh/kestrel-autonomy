@@ -31,18 +31,21 @@ jobs:
           - name: C++ unit tests and filter benchmark (fails if the hot loop allocates)
             unit-tests: "ON"
             run: ctest --test-dir build --output-on-failure && ./build/kestrel_bench
-          - name: Monte Carlo dashboard 1/4 (20 seeds per scenario)
+          - name: Monte Carlo dashboard 1/5 (20 seeds per scenario)
             part: 1
-            run: python -m kestrel_tools.dashboard --seeds 20 --part 1/4
-          - name: Monte Carlo dashboard 2/4 (20 seeds per scenario)
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 1/5
+          - name: Monte Carlo dashboard 2/5 (20 seeds per scenario)
             part: 2
-            run: python -m kestrel_tools.dashboard --seeds 20 --part 2/4
-          - name: Monte Carlo dashboard 3/4 (20 seeds per scenario)
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 2/5
+          - name: Monte Carlo dashboard 3/5 (20 seeds per scenario)
             part: 3
-            run: python -m kestrel_tools.dashboard --seeds 20 --part 3/4
-          - name: Monte Carlo dashboard 4/4 (20 seeds per scenario)
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 3/5
+          - name: Monte Carlo dashboard 4/5 (20 seeds per scenario)
             part: 4
-            run: python -m kestrel_tools.dashboard --seeds 20 --part 4/4
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 4/5
+          - name: Monte Carlo dashboard 5/5 (20 seeds per scenario)
+            part: 5
+            run: python -m kestrel_tools.dashboard --seeds 20 --part 5/5
           - name: Scenario regression (5 seeds per scenario)
             run: python -m pytest -v tools/tests/test_scenarios.py
           - name: Swarm regression (3 seeds per scenario)
