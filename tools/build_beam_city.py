@@ -29,6 +29,7 @@ from scipy import ndimage
 
 import beam_landmarks
 from build_survey_atlas import ELEVATION, NAIP, R, SOFTER, cached, mercator, naip, naip_files, naip_part
+from split_beam_city import split
 
 DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/beam"
 CITIES = {
@@ -871,7 +872,10 @@ def build(city_name, cache, pictures=True):
     data, counts = pack(city, decks, lights, woods, cars, blocks)
     (dest / "landmarks.bin").write_bytes(beam_landmarks.kit.pack(models))
     print(f"{len(models)} landmarks, {(dest / 'landmarks.bin').stat().st_size // 1024} KB")
-    data.tofile(dest / "city.bin")
+    if city_name in WIDE:
+        counts = split(dest, data, counts, TILES)
+    else:
+        data.tofile(dest / "city.bin")
     print(json.dumps(counts))
     meta = dict(base=CENTER, bounds3857=[WEST, SOUTH, EAST, NORTH], samples=SAMPLES, **({"size": SIZE, "tiles": TILES} if city_name in WIDE else {}),
                 minM=round(float(dem.min())), maxM=round(float(dem.max())), counts=counts)
@@ -885,13 +889,13 @@ def build(city_name, cache, pictures=True):
     np.rint(dem * 10).astype("<i2").tofile(dest / "height.i16")
     sea = (8192, 8192) if city_name in WIDE else (4096, 4096)
     Image.fromarray(cv2.resize(water * 255, sea, interpolation=cv2.INTER_AREA)).save(dest / "water.png", optimize=True)
-    if city_name in WIDE:  # what shows until the tiles arrive, and beyond the nearest of them
-        px, small = PHOTO // TILES, 4096 // TILES
-        whole = np.zeros((small * TILES, small * TILES, 3), np.uint8)
-        for row, col in np.ndindex(TILES, TILES):
-            tile = picture[row * px:(row + 1) * px, col * px:(col + 1) * px]
-            whole[row * small:(row + 1) * small, col * small:(col + 1) * small] = cv2.resize(tile, (small, small), interpolation=cv2.INTER_AREA)
-        Image.fromarray(whole).save(dest / "whole.webp", quality=82, method=6)
+    # What shows until the tiles arrive, and beyond the nearest of them.
+    px, small = PHOTO // TILES, (4096 if city_name in WIDE else 2048) // TILES
+    whole = np.zeros((small * TILES, small * TILES, 3), np.uint8)
+    for row, col in np.ndindex(TILES, TILES):
+        tile = picture[row * px:(row + 1) * px, col * px:(col + 1) * px]
+        whole[row * small:(row + 1) * small, col * small:(col + 1) * small] = cv2.resize(tile, (small, small), interpolation=cv2.INTER_AREA)
+    Image.fromarray(whole).save(dest / "whole.webp", quality=82, method=6)
     with ThreadPoolExecutor() as pool:
         list(pool.map(lambda place: save_photo(dest, picture, place), np.ndindex(TILES, TILES)))
 

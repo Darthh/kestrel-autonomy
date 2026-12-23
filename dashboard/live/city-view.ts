@@ -33,13 +33,12 @@ export class CityWorld {
     });
   }
   async load() {
-    const { city } = this.site,
-      path = `assets/beam/${city!.key}/`;
-    await this.beam.load(city!.key);
+    const { key } = this.site.city!;
+    await this.beam.load(key);
     this.light(15, 0);
     this.ready = true;
     this.wake();
-    await this.beam.loadPhotos(path, this.wake).catch(() => {}); // the coarser map fills in
+    await this.beam.fill(key, this.wake).catch(() => {}); // what is coarser fills in
   }
   /** The time of day, and the seconds into the flight that place the traffic and the people. */
   light(hour: number, t: number) {

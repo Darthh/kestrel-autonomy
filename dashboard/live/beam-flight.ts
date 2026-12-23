@@ -230,6 +230,7 @@ export class Craft implements Actor {
   flight: Flight | null = null;
   hidden = false;
   declare gl: WebGL2RenderingContext;
+  declare scene: BeamScene;
   declare paint: Program;
   declare shade: Program;
   declare quad: WebGLVertexArrayObject;
@@ -240,8 +241,7 @@ export class Craft implements Actor {
   parts: { name: string; pivot: number[]; vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] }[] = [];
   constructor(scene: BeamScene) {
     const gl = (this.gl = scene.gl);
-    this.paint = scene.compile(craftVertex, craftFragment);
-    this.shade = scene.compile(shadeVertex, shadeFragment);
+    this.scene = scene;
     this.quad = gl.createVertexArray();
     this.corners = gl.createBuffer();
     gl.bindVertexArray(this.quad);
@@ -257,6 +257,8 @@ export class Craft implements Actor {
     if (!response.ok) throw new Error("This aircraft did not load. Try again, or pick another.");
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
+    this.paint ??= this.scene.compile(craftVertex, craftFragment);
+    this.shade ??= this.scene.compile(shadeVertex, shadeFragment);
     for (const { vao, buffers } of this.parts) {
       gl.deleteVertexArray(vao);
       for (const buffer of buffers) gl.deleteBuffer(buffer);

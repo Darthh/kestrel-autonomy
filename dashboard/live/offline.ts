@@ -105,7 +105,7 @@ sw.addEventListener("message", (e) => {
     ),
     ...(city
       ? [
-          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin",
+          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin", "whole.webp",
           ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
         ].map((x) => "assets/beam/" + city + "/" + x)
       : []),

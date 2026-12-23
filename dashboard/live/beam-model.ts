@@ -13,9 +13,9 @@ export type City = Record<Section, Uint16Array>;
 /** A wide city also says how large it is and into how many photo tiles a side it is cut. */
 export type CityMeta = SiteMeta & { counts: Record<Section, number>; size?: number; tiles?: number };
 
-export function unpack(data: ArrayBuffer, counts: CityMeta["counts"]): City {
+export function unpack(data: ArrayBuffer, counts: CityMeta["counts"], skip = 0): City {
   const city = {} as City;
-  let at = 0;
+  let at = skip / 2;
   for (const name of Object.keys(LAYOUT) as Section[]) {
     const words = counts[name] * LAYOUT[name];
     if ((at + words) * 2 > data.byteLength) throw new Error("Incomplete city data");
@@ -24,6 +24,28 @@ export function unpack(data: ArrayBuffer, counts: CityMeta["counts"]): City {
   }
   if (at * 2 !== data.byteLength) throw new Error("City data does not match its index");
   return city;
+}
+
+/** The low buildings, trees and cars on one photo tile of a wide city: a block-RC.bin (tools/split_beam_city.py), which starts
+ *  with the count of each section in 32 bits. */
+export function unpackBlock(data: ArrayBuffer): City {
+  const names = Object.keys(LAYOUT) as Section[],
+    counts = new Uint32Array(data, 0, names.length);
+  return unpack(data, Object.fromEntries(names.map((name, i) => [name, counts[i]])) as CityMeta["counts"], counts.byteLength);
+}
+
+/** A ball round a place in the city, metres. */
+export interface Ball {
+  x: number;
+  y: number;
+  z: number;
+  reach: number;
+}
+/** How soon a camera needs what is in a ball: the metres to it, which count half as much again to the side of the camera and
+ *  double behind it. So what one looks at or flies towards comes first, and what one leaves behind goes first. */
+export function apart({ eye, forward }: { eye: Vec3; forward: Vec3 }, { x, y, z, reach }: Ball) {
+  const off: Vec3 = [x - eye[0], y - eye[1], z - eye[2]];
+  return 1.5 * Math.hypot(...off) - 0.5 * dot(off, forward) - reach;
 }
 
 const metres = (q: number, size: number) => (q / 65535 - 0.5) * size;
@@ -88,7 +110,7 @@ export function footprints(city: City, size = SIZE): Footprint[] {
  *  A length of 0 marks a sloping face: the distance is then its pitch in hundredths of a radian. */
 export const STRIDE = 16;
 class Mesh {
-  bytes = new ArrayBuffer(1 << 20);
+  bytes = new ArrayBuffer(1 << 16);
   view = new DataView(this.bytes);
   count = 0;
   declare size: number;
@@ -102,12 +124,18 @@ class Mesh {
       this.bytes = grown;
       this.view = new DataView(grown);
     }
-    const o = STRIDE * this.count++;
-    [x, y].forEach((v, i) => this.view.setUint16(o + 2 * i, v, true));
-    [z, base, top].forEach((v, i) => this.view.setInt16(o + 4 + 2 * i, v, true));
-    [along, length].forEach((v, i) => this.view.setUint16(o + 10 + 2 * i, Math.min(65535, v), true));
-    this.view.setUint8(o + 14, facing);
-    this.view.setUint8(o + 15, seed);
+    // Written out one by one: this runs millions of times while the city is on screen.
+    const o = STRIDE * this.count++,
+      { view } = this;
+    view.setUint16(o, x, true);
+    view.setUint16(o + 2, y, true);
+    view.setInt16(o + 4, z, true);
+    view.setInt16(o + 6, base, true);
+    view.setInt16(o + 8, top, true);
+    view.setUint16(o + 10, Math.min(65535, along), true);
+    view.setUint16(o + 12, Math.min(65535, length), true);
+    view.setUint8(o + 14, facing);
+    view.setUint8(o + 15, seed);
   }
   /** Direction a wall from a to b faces, in 1/254 turns from east. */
   facing(a: number[], b: number[]) {

@@ -401,7 +401,7 @@ export class Plains implements Terrain {
     if (at !== city.length) throw Error("Incomplete city data.");
   }
   key = (col: number, row: number) => row * (WIDTH / BLOCK) + col;
-  /** A block by its column from the west and row from the north. Its solids are unpacked once. */
+  /** A block by its column from the west and row from the north. Its solids are kept until the renderer leaves it. */
   block(col: number, row: number): Block | undefined {
     if (col < 0 || row < 0 || col >= WIDTH / BLOCK || row >= WIDTH / BLOCK) return;
     const key = this.key(col, row);

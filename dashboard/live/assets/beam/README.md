@@ -17,10 +17,11 @@ Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 8
 | File | Holds | Source |
 | --- | --- | --- |
 | `photo-RC.webp` | 49 aerial photos, row R and column C from the north-west, 0.56 m per pixel. A wide square has 16 × 16 or 13 × 13 of them, numbered 0 to f. The page fetches the few around the view | [USGS NAIP Plus](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer) for `san-diego` and `mission-bay`, and the 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) for the others |
-| `far-RC.webp` | The same photos at half size. An 8 km square loads them all, a wide one those in sight | |
-| `whole.webp` | The whole of a wide square in one small photo | |
+| `far-RC.webp` | The same photos at half size. The page fetches those within 5 km, the nearest first | |
+| `whole.webp` | The whole square in one small photo, for what is further off or has not loaded yet | |
 | `height.i16` | Ground heights in decimetres, 10 m apart: 801 × 801 in an 8 km square | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
-| `city.bin` | Buildings, boats, bridge decks, trees, street lights and parked cars, packed in 16-bit words | Lidar, photos, Overture Maps and OpenStreetMap |
+| `city.bin` | Buildings, boats, bridge decks, trees, street lights and parked cars, packed in 16-bit words. In a wide square only what shows from far off: buildings over 14 m, the stand-ins for landmarks, bridge decks and street lights | Lidar, photos, Overture Maps and OpenStreetMap |
+| `block-RC.bin` | The low buildings, trees and parked cars on one photo tile of a wide square. It starts with nine 32-bit counts, one for each section of `city.bin`, and the sections follow. The page fetches those within 5 km, those ahead before those behind, and frees them when the view has moved on | Cut from the same data by [`split_beam_city.py`](../../../../tools/split_beam_city.py) |
 | `landmarks.bin` | Detailed models of the landmarks, compressed | [Modelled by hand](../../../../tools/beam_landmarks/) on the lidar, the photos and the mapped outlines |
 | `streets.bin` | 600 closed loops along real streets and footpaths, more in a wide square, with the speed at every point, for the cars and people that move | Overture Maps and OpenStreetMap |
 | `water.png` | The bay, the ocean and ponds | Overture Maps and OpenStreetMap |

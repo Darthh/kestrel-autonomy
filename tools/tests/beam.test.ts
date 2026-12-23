@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { Blocks, SIZE, STRIDE, bridges, cityMesh, dot, footprints, plots, starts, sunAt, sunMatrix, unpack } from "../../dashboard/live/beam-model.ts";
+import { Blocks, SIZE, STRIDE, apart, bridges, cityMesh, dot, footprints, plots, starts, sunAt, sunMatrix, unpack, unpackBlock } from "../../dashboard/live/beam-model.ts";
 import type { City, CityMeta, Vec3 } from "../../dashboard/live/beam-model.ts";
+import { BeamScene } from "../../dashboard/live/beam-scene.ts";
+import type { Piece } from "../../dashboard/live/beam-scene.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "../../dashboard/live/landmarks.ts";
 import { place, readStreets } from "../../dashboard/live/streets.ts";
@@ -14,12 +16,27 @@ const meta: CityMeta = JSON.parse(file(folder + "site.json").toString());
 const city = unpack(bytes(folder + "city.bin"), meta.counts);
 const site = new FieldSite(folder, meta, new Int16Array(bytes(folder + "height.i16")));
 
+/** The photo tiles as their files are called, row by row. */
+const tileNames = (tiles: number) => Array.from({ length: tiles * tiles }, (_, i) => Math.floor(i / tiles).toString(16) + (i % tiles).toString(16));
 /** Every area, the five of the station and the two wide ones that only KestrelBeam opens. */
 const AREAS = ["san-diego", "mission-bay", "la-jolla", "miramar", "oceanside", "san-diego-wide", "la-jolla-wide"];
 function area(name: string) {
   const at = `assets/beam/${name}/`,
-    meta: CityMeta = JSON.parse(file(at + "site.json").toString());
-  return { at, meta, size: meta.size ?? SIZE, tiles: meta.tiles ?? 7, words: unpack(bytes(at + "city.bin"), meta.counts), site: new FieldSite(at, meta, new Int16Array(bytes(at + "height.i16"))) };
+    meta: CityMeta = JSON.parse(file(at + "site.json").toString()),
+    { size = SIZE, tiles = 7 } = meta;
+  // What a wide area keeps in a file for each photo tile comes back together here.
+  const near = size > SIZE ? tileNames(tiles).map((tile) => unpackBlock(bytes(`${at}block-${tile}.bin`))) : [];
+  const parts = [unpack(bytes(at + "city.bin"), meta.counts), ...near];
+  const words = Object.fromEntries(
+    Object.keys(meta.counts).map((name) => {
+      const all = parts.map((part) => part[name as keyof City]),
+        joined = new Uint16Array(all.reduce((sum, words) => sum + words.length, 0));
+      let at = 0;
+      for (const words of all) (joined.set(words, at), (at += words.length));
+      return [name, joined];
+    })
+  ) as City;
+  return { at, meta, size, tiles, words, near, site: new FieldSite(at, meta, new Int16Array(bytes(at + "height.i16"))) };
 }
 
 /** Corners of a mesh in metres, with each vertex's facing and seed. */
@@ -212,12 +229,22 @@ test("no part of a building floats: each stands on the ground or on the part bel
 
 test("a wide area comes whole: every photo tile, and every building in just one of its blocks", () => {
   for (const [name, size] of [["san-diego-wide", 20000], ["la-jolla-wide", 16000]] as const) {
-    const { at, meta, tiles, words } = area(name);
+    const { at, meta, tiles, words, near } = area(name);
     assert.equal(meta.size, size);
-    for (let row = 0; row < tiles; row++)
-      for (let col = 0; col < tiles; col++)
-        for (const kind of ["photo", "far"]) assert.ok(existsSync(new URL(`../../dashboard/live/${at}${kind}-${row.toString(16)}${col.toString(16)}.webp`, import.meta.url)));
-    assert.ok(existsSync(new URL(`../../dashboard/live/${at}whole.webp`, import.meta.url)));
+    for (const tile of tileNames(tiles))
+      for (const kind of ["photo", "far"]) assert.ok(existsSync(new URL(`../../dashboard/live/${at}${kind}-${tile}.webp`, import.meta.url)));
+    // The page opens with the tall buildings. Each low one, tree and parked car waits in the file of its own tile.
+    assert.ok(meta.counts.prisms < 0.2 * (words.prisms.length / 4) && meta.counts.trees === 0 && meta.counts.cars === 0);
+    near.forEach(({ prisms, rings, points, trees, cars }, tile) => {
+      const home = (places: Uint16Array, i: number) => [1, 0].reduce((sum, k) => sum * tiles + Math.min(tiles - 1, Math.floor((places[i + k] * tiles) / 65535)), 0);
+      for (const records of [trees, cars]) for (let i = 0; i < records.length; i += 4) assert.equal(home(records, i), tile);
+      let ring = 0,
+        point = 0;
+      for (let i = 0; i < prisms.length; i += 4) {
+        assert.ok(((prisms[i + 3] << 16) >> 16) - ((prisms[i + 2] << 16) >> 16) <= 140 && home(points, 2 * point) === tile);
+        for (let n = prisms[i] & 0x7f; n--; ) point += rings[ring++];
+      }
+    });
     const found = plots(words, size, 1000),
       from = starts(words);
     const seen = found.flatMap((plot) => plot.prisms);
@@ -229,4 +256,33 @@ test("a wide area comes whole: every photo tile, and every building in just one 
     assert.ok(decks > 1000, `${name} has its bridges`);
     assert.equal(triangles + decks, cityMesh(words, () => 0, size).count);
   }
+});
+
+test("every area has a small picture of the whole square to show first", () => {
+  for (const name of AREAS) assert.ok(file(`assets/beam/${name}/whole.webp`).length < 5e6, name);
+});
+
+test("what lies ahead is built first, and what is left behind is freed", () => {
+  const north: Vec3 = [0, 1, 0],
+    ball = (y: number) => ({ x: 0, y, z: 0, reach: 0 });
+  assert.equal(apart({ eye: [0, 0, 0], forward: north }, ball(1000)), 1000);
+  assert.equal(apart({ eye: [0, 0, 0], forward: north }, ball(-1000)), 2000);
+
+  const built: string[] = [],
+    freed: string[] = [];
+  const piece = (name: string, y: number, limit = 5000): Piece => ({ ...ball(y), limit, seen: 0, build: () => (built.push(name), { vao: name, buffers: [], count: 3 }) });
+  const pieces = [piece("behind", -2000), piece("far ahead", 9000), piece("skyline", -9000, Infinity), piece("ahead", 3000), piece("too far behind", -3000)];
+  // The streaming needs only this much of a scene, and no graphics card.
+  const scene: BeamScene = Object.assign(Object.create(BeamScene.prototype), {
+    base: { pieces }, quarters: [], shaded: { x: 0, y: 0, half: 4000 }, fresh: false, cast: 0, shadowsStale: false,
+    gl: { deleteVertexArray: (name: string) => freed.push(name) },
+  });
+  while (scene.build({ eye: [0, 0, 0], forward: north }, 1000));
+  assert.deepEqual(built, ["ahead", "behind", "skyline"]);
+  assert.ok(scene.shadowsStale, "their shadows are drawn");
+  // Eight kilometres on, the first two have gone out of reach. They stay for a while in case the camera comes back.
+  while (scene.build({ eye: [0, 8000, 0], forward: north }, 2000));
+  assert.deepEqual([built.slice(3), freed], [["far ahead"], []]);
+  while (scene.build({ eye: [0, 8000, 0], forward: north }, 9000));
+  assert.deepEqual(freed.sort(), ["ahead", "behind"]);
 });
