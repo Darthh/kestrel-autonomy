@@ -1,6 +1,6 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
-import { CompanyLabels } from "./beam-companies.ts";
 import { Cockpit } from "./beam-cockpit.ts";
+import { Labels } from "./beam-labels.ts";
 import { BeamScene } from "./beam-scene.ts";
 import type { View } from "./beam-scene.ts";
 
@@ -97,7 +97,7 @@ const copy = (v: View): View => ({ ...v, target: [...v.target] });
 const goal = copy(Object.values(PLACES)[0]),
   view = copy(goal);
 let scene: BeamScene,
-  labels: CompanyLabels,
+  labels: Labels,
   cockpit: Cockpit,
   wire = 0,
   frame = 0,
@@ -145,7 +145,7 @@ function tick(now: number) {
   scene.draw(shot, wire);
   scene.stream(PATH, shot, redraw);
   if (known !== (known = scene.shares.length)) labels.measure();
-  if (!$("companies").hidden) labels.show(shot, canvas.clientWidth, canvas.clientHeight);
+  labels.show(shot, canvas.clientWidth, canvas.clientHeight);
   last = moving || traffic || flying ? now : 0;
   if (last) redraw();
 }
@@ -199,15 +199,14 @@ function visit(place: View) {
   redraw();
 }
 
-function companies() {
-  // The label points at the tallest part of the building at its address.
+function names() {
+  // The label points at the tallest part of the building there.
   const roof = (x: number, y: number) => {
     const near = [0, 20, -20, 40, -40].flatMap((dx) => [0, 20, -20, 40, -40].flatMap((dy) => scene.over(x + dx, y + dy).map(([, top]) => top)));
     return Math.max(scene.height(x, y), ...near);
   };
-  labels = new CompanyLabels($("companies"), spot, roof, ([x, y, z]) => visit({ target: [x, y, z - 25], yaw: goal.yaw, pitch: 0.32, distance: 520 }));
-  $("company").hidden = !labels.marks.length;
-  $("companies").hidden = !labels.marks.length;
+  labels = new Labels($("labels"), spot, roof, ([x, y, z], distance) => visit({ target: [x, y, z - 25], yaw: goal.yaw, pitch: 0.32, distance }));
+  $("company").hidden = !labels.marks.some(({ kind }) => kind === "company");
 }
 
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
@@ -219,6 +218,7 @@ function fleet() {
     const flying = !$("flight").hidden;
     $("controls").hidden = flying;
     document.body.classList.toggle("flying", flying);
+    document.body.classList.toggle("winged", !!flight && !flight.hovers);
     if (!flying && flight) {
       const [x, y, z] = flight.p;
       Object.assign(goal, { target: [x, y, z], yaw: flight.yaw, pitch: 0.35, distance: 500 });
@@ -265,8 +265,9 @@ function listen() {
     if (cockpit.chase) cockpit.chase.away = clamp(cockpit.chase.away * factor, 1.3, 14);
     else zoom(factor);
   }, { passive: false });
-  canvas.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || cockpit.flight) return;
+  addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || cockpit.flight || $<HTMLDialogElement>("hangar").open) return;
+    if ((e.target as HTMLElement).matches("input, select")) return; // these use the arrows and letters themselves
     const step = goal.distance * 0.07;
     const action = {
       arrowup: () => move(0, step), w: () => move(0, step),
@@ -301,17 +302,20 @@ function listen() {
     else if (here) visit({ target: [...here, scene.height(...here) + 15], yaw: 0.6, pitch: 0.36, distance: 1300 });
     town.selectedIndex = 0; // the same town can be picked again
   };
+  // On a small screen the instructions wait until they are asked for.
+  $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:701px) and (min-height:561px)").matches;
+  $("guide").hidden = false;
   $("where").textContent = `${name}, ${side} × ${side} km`;
   // Another city opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(CITIES)) $("city-name").append(new Option(name, key, false, key === CITY));
   $("city-name").onchange = () => location.replace("?city=" + $<HTMLSelectElement>("city-name").value);
   hour.addEventListener("input", setHour);
   if (still.matches) $("traffic").setAttribute("aria-pressed", "false");
-  for (const id of ["mesh", "traffic", "company"])
+  for (const id of ["mesh", "traffic", "landmark", "company"])
     $(id).onclick = () => {
       const on = $(id).getAttribute("aria-pressed") !== "true";
       $(id).setAttribute("aria-pressed", String(on));
-      if (id === "company") $("companies").hidden = !on;
+      for (const { label, kind } of labels.marks) if (kind === id) label.hidden = !on;
       redraw();
     };
   new ResizeObserver(resize).observe(canvas);
@@ -321,7 +325,7 @@ try {
   const loading = new BeamScene(canvas);
   await loading.load(FOLDER);
   scene = loading;
-  companies();
+  names();
   fleet();
   listen();
   setHour();

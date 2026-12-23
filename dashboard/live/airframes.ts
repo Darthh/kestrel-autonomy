@@ -184,6 +184,10 @@ export const origins: Record<string, string> = {
   fpv: "ru", vampire: "ua", orlan10: "ru", leleka: "ua", shark: "ua", tb2: "tr",
   mohajer6: "ir", ch95: "cn", wingloong2: "cn", hermes900: "il",
 };
+export function aircraftFlag(id: string) {
+  const country = countries[origins[id]];
+  return `<img class="aircraft-flag" src="assets/vendor/flag-${origins[id]}.svg" alt="${country}" title="${country}">`;
+}
 export const hangarSorts = {
   name: "Name",
   country: "Country",
