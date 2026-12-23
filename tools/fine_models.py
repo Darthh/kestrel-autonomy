@@ -13,7 +13,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import fine_kit as k
-from fine_kit import Hull, Pile, blade, fasteners, hatch, placed, plate, pylon, seams, stencil, turned, turret, wheel
+from fine_kit import Hull, Pile, blade, fasteners, hatch, placed, plate, pylon, seams, shut, stencil, turned, turret, wheel
 from fleet_geometry import lerp, sample, smooth_rows
 
 PALETTE = {
@@ -222,61 +222,66 @@ def reaper(g):
         g.side_text("KS 009", 0.095, (-0.742, c.y + face * 0.0042, -0.105), face, "ReaperDark")
 
     # Landing gear, down and locked, with its open bays, doors, links and lines.
-    level = -0.405
-    hub, r = Vector((0.505, 0, level + 0.052)), 0.052
-    wheel(g, hub, r, 0.040)
-    top = Vector((0.475, 0, -0.018))
-    knee = Vector((0.500, 0, level + 0.150))
-    g.tube("Nose leg", top, knee, 0.0150, "BatWhite", 0.0145, 20)
-    g.tube("Oleo", knee, knee + Vector((0.003, 0, -0.034)), 0.0100, "Alloy", n=20)
-    for q in (0.05, 0.45, 0.92):
-        c = top.lerp(knee, q)
-        g.torus("Leg collar", c, knee - top, 0.0158, 0.0026, "Steel", 22, 6)
-    fork = knee + Vector((0.003, 0, -0.034))
-    g.box("Fork crown", fork, (0.030, 0.060, 0.014), "BatWhite", 0.003)
+    with g.gear():
+        level = -0.405
+        hub, r = Vector((0.505, 0, level + 0.052)), 0.052
+        wheel(g, hub, r, 0.040)
+        top = Vector((0.475, 0, -0.018))
+        knee = Vector((0.500, 0, level + 0.150))
+        g.tube("Nose leg", top, knee, 0.0150, "BatWhite", 0.0145, 20)
+        g.tube("Oleo", knee, knee + Vector((0.003, 0, -0.034)), 0.0100, "Alloy", n=20)
+        for q in (0.05, 0.45, 0.92):
+            c = top.lerp(knee, q)
+            g.torus("Leg collar", c, knee - top, 0.0158, 0.0026, "Steel", 22, 6)
+        fork = knee + Vector((0.003, 0, -0.034))
+        g.box("Fork crown", fork, (0.030, 0.060, 0.014), "BatWhite", 0.003)
+        for d in (1, -1):
+            g.line("Fork", [fork + Vector((0, d * 0.025, 0)), hub + Vector((0.004, d * 0.027, 0.035)), hub + Vector((0, d * 0.027, 0))], 0.0058, "BatWhite", 12)
+            g.tube("Axle nut", hub + Vector((0, d * 0.026, 0)), hub + Vector((0, d * 0.034, 0)), 0.0085, "Bolt", n=6)
+            g.line("Drag brace", [(0.375, d * 0.016, -0.030), (0.440, d * 0.014, -0.110), top.lerp(knee, 0.62) + Vector((0, d * 0.012, 0))], 0.0052, "Alloy", 10)
+            g.line("Torque link", [knee + Vector((-0.012, d * 0.006, 0.010)), knee + Vector((-0.036, d * 0.005, -0.012)), fork + Vector((-0.010, d * 0.006, 0.002))], 0.0036, "Steel", 8)
+            with placed(g, Matrix.Translation((0.48, d * 0.028, hull.point(0.48, down - 0.26)[2] + 0.002)) @ Matrix.Rotation(-d * 0.10, 4, "X")):
+                g.box("Nose gear door", (0, 0, -0.027), (0.232, 0.0030, 0.054), skin, 0.0008)
+                g.box("Door stiffener", (0, -d * 0.0026, -0.027), (0.210, 0.0024, 0.006), "Bay")
+                for x in (-0.08, 0.0, 0.08):
+                    g.box("Door rib", (x, -d * 0.0026, -0.027), (0.006, 0.0024, 0.046), "Bay")
+                    g.tube("Door hinge", (x - 0.008, 0, 0.0), (x + 0.008, 0, 0.0), 0.0028, "Alloy", n=8)
+        g.line("Brake hose", [top + Vector((-0.014, 0.006, -0.02)), top.lerp(knee, 0.4) + Vector((-0.020, 0.007, 0)), top.lerp(knee, 0.8) + Vector((-0.017, 0.008, 0)), hub + Vector((-0.012, 0.022, 0.030))], 0.0021, "Hose", 8)
+        c = top.lerp(knee, 0.50)
+        g.tube("Taxi light", c + Vector((0.012, 0, 0)), c + Vector((0.034, 0, -0.002)), 0.0150, "Alloy", 0.0175, 24)
+        g.tube("Taxi light glass", c + Vector((0.033, 0, -0.002)), c + Vector((0.036, 0, -0.002)), 0.0155, "Frost", n=24)
+        for d in (1, -1):
+            hub = Vector((-0.170, d * 0.300, level + 0.060))
+            wheel(g, hub, 0.060, 0.050, d, 8)
+            for i, q in enumerate((0.030, 0.024)):  # brake stack
+                g.tube("Brake disc", hub + Vector((0, -d * (0.022 + 0.004 * i), 0)), hub + Vector((0, -d * (0.0245 + 0.004 * i), 0)), q, "Titanium" if i else "Steel", n=28)
+            g.box("Brake caliper", hub + Vector((0.020, -d * 0.026, 0.016)), (0.022, 0.012, 0.018), "Launcher", 0.002)
+            a, b = Vector((-0.105, d * 0.052, -0.040)), hub + Vector((0.004, -d * 0.040, 0.014))
+            way = (b - a).normalized()
+            across = way.cross(Vector((1, 0, 0))).normalized()
+            rings = []
+            for q in range(9):  # a flat spring leg, thick at the root
+                t = q / 8
+                c = a.lerp(b, t) + Vector((0, d * 0.012 * sin(pi * t), 0))
+                wide, deep = lerp(0.026, 0.0135, t), lerp(0.0105, 0.0062, t)
+                rings.append([c + Vector((1, 0, 0)) * wide * cos(i * tau / 20) + across * deep * sin(i * tau / 20) for i in range(20)])
+            g.loft("Main leg", rings, "BatWhite", True, d > 0)
+            g.tube("Axle", b, hub + Vector((0, d * 0.008, 0)), 0.0085, "Steel", n=16)
+            g.line("Retraction jack", [(-0.045, d * 0.050, -0.030), (-0.062, d * 0.085, -0.092), a.lerp(b, 0.42)], 0.0050, "Alloy", 10)
+            g.line("Side brace", [(-0.225, d * 0.050, -0.030), (-0.195, d * 0.096, -0.108), a.lerp(b, 0.45)], 0.0044, "Alloy", 10)
+            g.line("Brake line", [a + Vector((-0.020, 0, 0.004)), a.lerp(b, 0.3) + Vector((-0.024, d * 0.012, 0)), a.lerp(b, 0.7) + Vector((-0.017, d * 0.012, 0)), hub + Vector((-0.004, -d * 0.030, 0.022))], 0.0019, "Hose", 8)
+            for q in (0.3, 0.7):
+                g.torus("Line clamp", a.lerp(b, q) + Vector((-0.021 + 0.007 * (q > 0.5), d * 0.012, 0)), way, 0.0034, 0.0010, "Alloy", 10, 5)
+            with placed(g, Matrix.Translation((-0.138, d * 0.079, -0.034)) @ Matrix.Rotation(d * 0.72, 4, "X")):
+                g.box("Main gear door", (0, 0, -0.034), (0.208, 0.0032, 0.068), skin, 0.0008)
+                for x in (-0.07, 0, 0.07):
+                    g.box("Door rib", (x, -d * 0.0028, -0.034), (0.006, 0.0026, 0.058), "Bay")
+                g.box("Door stiffener", (0, -d * 0.0028, -0.034), (0.190, 0.0026, 0.006), "Bay")
+    for x0, x1, a0, a1, _, _ in (nose_bay, *main_bays):
+        middle = (a0 + a1) / 2
+        shut(g, body, [(x0, a0), (x1, a0), (x1, a1), (x0, a1)], skin, seam, [[(x0, middle), (x1, middle)]])
+    # What fills the wells: frames, a bottle and pipes.
     for d in (1, -1):
-        g.line("Fork", [fork + Vector((0, d * 0.025, 0)), hub + Vector((0.004, d * 0.027, 0.035)), hub + Vector((0, d * 0.027, 0))], 0.0058, "BatWhite", 12)
-        g.tube("Axle nut", hub + Vector((0, d * 0.026, 0)), hub + Vector((0, d * 0.034, 0)), 0.0085, "Bolt", n=6)
-        g.line("Drag brace", [(0.375, d * 0.016, -0.030), (0.440, d * 0.014, -0.110), top.lerp(knee, 0.62) + Vector((0, d * 0.012, 0))], 0.0052, "Alloy", 10)
-        g.line("Torque link", [knee + Vector((-0.012, d * 0.006, 0.010)), knee + Vector((-0.036, d * 0.005, -0.012)), fork + Vector((-0.010, d * 0.006, 0.002))], 0.0036, "Steel", 8)
-        with placed(g, Matrix.Translation((0.48, d * 0.028, hull.point(0.48, down - 0.26)[2] + 0.002)) @ Matrix.Rotation(-d * 0.10, 4, "X")):
-            g.box("Nose gear door", (0, 0, -0.027), (0.232, 0.0030, 0.054), skin, 0.0008)
-            g.box("Door stiffener", (0, -d * 0.0026, -0.027), (0.210, 0.0024, 0.006), "Bay")
-            for x in (-0.08, 0.0, 0.08):
-                g.box("Door rib", (x, -d * 0.0026, -0.027), (0.006, 0.0024, 0.046), "Bay")
-                g.tube("Door hinge", (x - 0.008, 0, 0.0), (x + 0.008, 0, 0.0), 0.0028, "Alloy", n=8)
-    g.line("Brake hose", [top + Vector((-0.014, 0.006, -0.02)), top.lerp(knee, 0.4) + Vector((-0.020, 0.007, 0)), top.lerp(knee, 0.8) + Vector((-0.017, 0.008, 0)), hub + Vector((-0.012, 0.022, 0.030))], 0.0021, "Hose", 8)
-    c = top.lerp(knee, 0.50)
-    g.tube("Taxi light", c + Vector((0.012, 0, 0)), c + Vector((0.034, 0, -0.002)), 0.0150, "Alloy", 0.0175, 24)
-    g.tube("Taxi light glass", c + Vector((0.033, 0, -0.002)), c + Vector((0.036, 0, -0.002)), 0.0155, "Frost", n=24)
-    for d in (1, -1):
-        hub = Vector((-0.170, d * 0.300, level + 0.060))
-        wheel(g, hub, 0.060, 0.050, d, 8)
-        for i, q in enumerate((0.030, 0.024)):  # brake stack
-            g.tube("Brake disc", hub + Vector((0, -d * (0.022 + 0.004 * i), 0)), hub + Vector((0, -d * (0.0245 + 0.004 * i), 0)), q, "Titanium" if i else "Steel", n=28)
-        g.box("Brake caliper", hub + Vector((0.020, -d * 0.026, 0.016)), (0.022, 0.012, 0.018), "Launcher", 0.002)
-        a, b = Vector((-0.105, d * 0.052, -0.040)), hub + Vector((0.004, -d * 0.040, 0.014))
-        way = (b - a).normalized()
-        across = way.cross(Vector((1, 0, 0))).normalized()
-        rings = []
-        for q in range(9):  # a flat spring leg, thick at the root
-            t = q / 8
-            c = a.lerp(b, t) + Vector((0, d * 0.012 * sin(pi * t), 0))
-            wide, deep = lerp(0.026, 0.0135, t), lerp(0.0105, 0.0062, t)
-            rings.append([c + Vector((1, 0, 0)) * wide * cos(i * tau / 20) + across * deep * sin(i * tau / 20) for i in range(20)])
-        g.loft("Main leg", rings, "BatWhite", True, d > 0)
-        g.tube("Axle", b, hub + Vector((0, d * 0.008, 0)), 0.0085, "Steel", n=16)
-        g.line("Retraction jack", [(-0.045, d * 0.050, -0.030), (-0.062, d * 0.085, -0.092), a.lerp(b, 0.42)], 0.0050, "Alloy", 10)
-        g.line("Side brace", [(-0.225, d * 0.050, -0.030), (-0.195, d * 0.096, -0.108), a.lerp(b, 0.45)], 0.0044, "Alloy", 10)
-        g.line("Brake line", [a + Vector((-0.020, 0, 0.004)), a.lerp(b, 0.3) + Vector((-0.024, d * 0.012, 0)), a.lerp(b, 0.7) + Vector((-0.017, d * 0.012, 0)), hub + Vector((-0.004, -d * 0.030, 0.022))], 0.0019, "Hose", 8)
-        for q in (0.3, 0.7):
-            g.torus("Line clamp", a.lerp(b, q) + Vector((-0.021 + 0.007 * (q > 0.5), d * 0.012, 0)), way, 0.0034, 0.0010, "Alloy", 10, 5)
-        with placed(g, Matrix.Translation((-0.138, d * 0.079, -0.034)) @ Matrix.Rotation(d * 0.72, 4, "X")):
-            g.box("Main gear door", (0, 0, -0.034), (0.208, 0.0032, 0.068), skin, 0.0008)
-            for x in (-0.07, 0, 0.07):
-                g.box("Door rib", (x, -d * 0.0028, -0.034), (0.006, 0.0026, 0.058), "Bay")
-            g.box("Door stiffener", (0, -d * 0.0028, -0.034), (0.190, 0.0026, 0.006), "Bay")
-        # What fills the wells: frames, a bottle and pipes.
         for x in (-0.205, -0.140, -0.075):
             g.box("Bay frame", (x, d * 0.052, -0.026), (0.0045, 0.052, 0.040), "BayRib")
         g.tube("Hydraulic bottle", (-0.215, d * 0.040, -0.014), (-0.165, d * 0.040, -0.014), 0.0085, "Training", n=16)

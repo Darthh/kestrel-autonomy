@@ -2,6 +2,8 @@
 
 from math import cos, pi, sin, tau
 
+from fleet_geometry import landing_gear
+
 
 def mast(g, x, base, top, paint, scale=1):
     g.tube("Mast", (x, 0, base), (x, 0, top), 0.019 * scale, "Bolt", n=24)
@@ -147,6 +149,7 @@ def bolt(g):
         g.box("Rear socket", (-0.447, 0.041 * d, 0.011), (0.005, 0.04, 0.022), "Sole")
 
 
+@landing_gear
 def wheels(g, front, back, track, level, s=1):
     """Three rounded wheels with inset rims and a forked front strut."""
     for x, y, k in [(front, 0, 0.76), (back, track, 1), (back, -track, 1)]:
@@ -280,46 +283,3 @@ def shadow(g):
     g.tube("Tail boss", (-0.516, 0, 0.014), (-0.397, 0, 0.014), 0.029, "Trim", 0.062, 28)
     g.globe(0.279, -0.178, 0.98, "Ice")
     wheels(g, 0.432, -0.216, 0.269, -0.378, 0.893)
-
-
-def skids(g, length, track, level, paint):
-    for d in (-1, 1):
-        y = d * track
-        g.line(
-            "Curved skid",
-            [
-                (-length, y, level + 0.01),
-                (-length + 0.039, y, level),
-                (length - 0.061, y, level),
-                (length - 0.012, y, level + 0.007),
-                (length + 0.04, y, level + 0.027),
-                (length + 0.072, y, level + 0.061),
-            ],
-            0.012,
-            paint,
-            16,
-        )
-        for x in (-length + 0.104, length * 0.085, length - 0.108):
-            g.tube(
-                "Wear strip", (x - 0.051, y, level - 0.006), (x + 0.056, y, level - 0.006), 0.009, "Trim", n=12
-            )
-        for j in (-1, 1):
-            x = (0.659 * j + 0.097) * length
-            g.line(
-                "Skid bow",
-                [
-                    (x, y * 0.43, -0.122),
-                    (x, y * 0.68, -0.167),
-                    (x - 0.011, y * 0.844, -0.208),
-                    (x - 0.023, y * 0.939, -0.278),
-                    (x - 0.041, y, level),
-                ],
-                0.014,
-                paint,
-                14,
-            )
-            g.tube("Cuff", (x - 0.073, y, level), (x - 0.012, y, level), 0.018, "Pewter", n=18)
-            g.tube("Skid fitting", (x - 0.038, y * 0.978, level + 0.029), (x - 0.041, y, level), 0.019, "Steel")
-        g.tube(
-            "Runner cap", (length + 0.068, y, level + 0.055), (length + 0.078, y, level + 0.067), 0.013, "Seal"
-        )

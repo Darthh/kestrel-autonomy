@@ -34,7 +34,7 @@ import {
   specs,
   studioAngles,
 } from "../../dashboard/live/airframes.ts";
-import type { AircraftPreset, HangarSort, Vec3 } from "../../dashboard/live/airframes.ts";
+import type { AircraftPreset, HangarSort, MeshPart, Vec3 } from "../../dashboard/live/airframes.ts";
 import type { FieldSite, Ground } from "../../dashboard/live/geography.ts";
 import type { Plan } from "../../dashboard/live/missions.ts";
 import type { CoverageStats, EngineEvent, FrameAgent, Layers, StateSample } from "../../dashboard/live/recorder.ts";
@@ -352,12 +352,23 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
     }
   }
 });
+const gearBays = ["mq9", "mq1b", "rq4b", "avenger", "x47b"];
+const landingGear = [...gearBays, "ghostx", "mq8b", "mq8c", "rq7b", "liutyi", "neuron", "akinci", "aksungur", "mq28", "tb2", "mohajer6", "ch95", "wingloong2", "hermes900"];
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
   for (const id of Object.keys(models)) {
     const bytes = readFileSync(new URL("dashboard/live/assets/aircraft/" + id + ".glb", base));
     const parts = decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    const gear = parts.find((b) => b.name === "Gear"),
+      stowed = parts.find((b) => b.name === "Stowed");
+    assert.equal(!!gear, landingGear.includes(id), id + " landing gear");
+    assert.equal(!!stowed, gearBays.includes(id), id + " gear bay doors");
+    if (gear) {
+      // Nothing else may reach as low as the wheels or skids, or part of a leg stayed in the airframe.
+      const lowest = (b: MeshPart) => b.vertices.reduce((low, v, i) => (i % 10 === 1 ? Math.min(low, v) : low), Infinity);
+      for (const part of parts) if (part !== gear && !part.name.startsWith("Rotor_")) assert.ok(lowest(part) > lowest(gear), id);
+    }
     assert.equal(
-      parts.length,
+      parts.filter((b) => b !== gear && b !== stowed).length,
       {
         vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3,
         lucas: 2, x47b: 1, neuron: 1, shahed238: 1, shahed136: 2, avenger: 1, akinci: 3, aksungur: 3,
@@ -383,7 +394,7 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
     for (const part of parts) {
       assert.ok(part.vertices.every(Number.isFinite));
       assert.ok(part.indices.every((x) => x < part.vertices.length / 10));
-      if (part.name !== "Body") assert.ok(Math.hypot(...part.pivot) > 0.1);
+      if (part.name.startsWith("Rotor_")) assert.ok(Math.hypot(...part.pivot) > 0.1);
     }
   }
   const forward = pose([1, 0, 0, 0], 1, 0, 0);

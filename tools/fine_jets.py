@@ -12,7 +12,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import fine_kit as k
-from fine_kit import DOWN, Hull, Pile, blade, blotch, bore, both_sides, door, drawn, fasteners, hatch, insignia, joints, k_ease, leg, on_wing, outward, panelled, plate, ring_of, round_seams, seams, stencil, tip_light, turned, turret, w_below, wicks, wing_text
+from fine_kit import DOWN, Hull, Pile, blade, blotch, bore, both_sides, door, drawn, fasteners, hatch, insignia, joints, k_ease, leg, on_wing, outward, panelled, plate, ring_of, round_seams, seams, shut, stencil, tip_light, turned, turret, w_below, wicks, wing_text
 from fleet_geometry import lerp, sample, smooth_rows
 
 PALETTE = {
@@ -198,6 +198,8 @@ def global_hawk(g):
             a = DOWN + e * 5.2 * tau / 48
             p0, p1 = Vector(gear.point(X(8.72), a)), Vector(gear.point(X(7.18), a))
             door(g, p0, p1, (0, e * 0.010, -0.036), skin, -e, 4, 0.0026)
+        a0, a1 = DOWN - 5 * tau / 48, DOWN + 5 * tau / 48
+        shut(g, gear.point, [(X(8.75), a0), (X(7.15), a0), (X(7.15), a1), (X(8.75), a1)], skin, seam, [[(X(8.75), DOWN), (X(7.15), DOWN)]])
         leg(g, P(7.55, f * 1.95, -0.22), P(7.95, f * 2.05, -1.53), 0.0385, 0.022, side=f, braces=((P(8.6, f * 1.95, -0.30), 0.7), (P(7.2, f * 1.88, -0.32), 0.45)), thick=0.92, spokes=8)
         for i in range(3):
             g.line("Bay pipe", [P(7.2, f * (1.80 + 0.12 * i), -0.27), P(8.0, f * (1.83 + 0.11 * i), -0.25), P(8.7, f * (1.80 + 0.12 * i), -0.27)], 0.0014, ("Alloy", "Wire", "Hose")[i], 6)
@@ -227,6 +229,7 @@ def global_hawk(g):
         a = DOWN + f * 4.1 * step
         door(g, body(X(4.52), a), body(X(3.08), a), (0, f * 0.006, -0.032), skin, -f, 4, 0.0026)
         g.line("Bay pipe", [P(3.1, f * 0.12, -0.60), P(3.8, f * 0.13, -0.58), P(4.5, f * 0.12, -0.60)], 0.0014, "Alloy" if f > 0 else "Wire", 6)
+    shut(g, body, [(bay[0], bay[2]), (bay[1], bay[2]), (bay[1], bay[3]), (bay[0], bay[3])], skin, seam, [[(bay[0], DOWN), (bay[1], DOWN)]])
     for d in (3.35, 3.95, 4.3):
         g.box("Bay frame", P(d, 0, -0.63), (0.004, 0.044, 0.016), "BayRib")
     k.quiet(g)
@@ -397,6 +400,7 @@ def avenger(g):
         cut = [(gx0, f * 1.18 * s), (gx1, f * 1.18 * s), (gx1, f * 1.78 * s), (gx0, f * 1.78 * s)]
         k.well(g, w.obj, cut, -0.35 * s, 0.02 * s)
         leg(g, P(6.35, f * 1.45, -0.02), P(6.62, f * 1.62, -1.62), 0.075, 0.050, side=f, braces=((P(7.25, f * 1.42, -0.05), 0.72), (P(6.05, f * 1.30, -0.05), 0.5), (P(6.35, f * 1.18, -0.10), 0.62)), thick=1.15, spokes=8)
+        shut(g, lambda x, y, gap, w=w: w.at(abs(y), (sample(w.rows, abs(y))[0] - x) / sample(w.rows, abs(y))[1], -1, gap), cut, under, dark, [[(gx0, f * 1.48 * s), (gx1, f * 1.48 * s)]])
         for y, out in ((1.20, -0.35), (1.76, 0.35)):
             z = low(X(6.7), y * s)
             door(g, (gx0 + 0.006, f * y * s, z), (gx1 - 0.006, f * y * s, z), (0, f * out * 0.045, -0.062), under, 1 if f * out > 0 else -1, 4, 0.0030)
@@ -422,6 +426,8 @@ def avenger(g):
         a = DOWN + f * 5.1 * step
         door(g, body(X(2.92), a), body(X(1.48), a), (0, f * 0.012, -0.056), under, -f, 4, 0.0030)
         g.line("Bay pipe", [P(1.5, f * 0.22, -0.36), P(2.2, f * 0.23, -0.34), P(2.9, f * 0.22, -0.36)], 0.0016, "Alloy" if f > 0 else "Wire", 6)
+    a0, a1 = DOWN - 5 * step, DOWN + 5 * step
+    shut(g, body, [(X(2.95), a0), (X(1.45), a0), (X(1.45), a1), (X(2.95), a1)], under, dark, [[(X(2.95), DOWN), (X(1.45), DOWN)]])
     for d in (1.55, 2.2, 2.6):
         g.box("Bay frame", P(d, 0, -0.40), (0.005, 0.090, 0.022), "BayRib")
     k.quiet(g)
@@ -614,8 +620,11 @@ def x47b(g):
     # Underneath: wells for the gear, the shut weapon bays, the hook, hatches and aerials.
     nose_bay = [(1.55, -0.35), (4.05, -0.35), (4.05, 0.35), (1.55, 0.35)]
     k.well(g, shell, [(x * s, y * s) for x, y in nose_bay], -2 * s, -0.02 * s)
+    shut(g, under, nose_bay, "UcasBelly", dark, [[(1.55, 0), (4.05, 0)]])
     for f in (1, -1):
-        k.well(g, shell, [(x * s, f * y * s) for x, y in ((-1.80, 1.86), (0.55, 1.86), (0.90, 2.15), (0.55, 2.60), (-1.80, 2.60))], -2 * s, -0.10 * s)
+        main_bay = [(x, f * y) for x, y in ((-1.80, 1.86), (0.55, 1.86), (0.90, 2.15), (0.55, 2.60), (-1.80, 2.60))]
+        k.well(g, shell, [(x * s, y * s) for x, y in main_bay], -2 * s, -0.10 * s)
+        shut(g, under, main_bay, "UcasBelly", dark, [[(-1.80, f * 2.15), (0.90, f * 2.15)]])
         for y0, y1 in ((0.64, 1.68),):
             tooth = lambda i: 0.13 if i % 2 else 0.0
             ends = [lerp(y0, y1, i / 8) for i in range(9)]
@@ -660,22 +669,26 @@ def x47b(g):
     top_n, hub_n = P(2.95, 0, -0.35), P(3.00, 0, -1.71)
     leg(g, top_n, hub_n, 0.0555, 0.036, twin=0.046, braces=((P(1.80, 0.16, -0.40), 0.72), (P(1.80, -0.16, -0.40), 0.72)), thick=1.45, lamp=True)
     for f in (1, -1):  # the launch bar's two arms and its head
-        g.line("Launch bar", [hub_n + Vector((0.010, f * 0.016, 0.050)), hub_n + Vector((0.062, f * 0.012, 0.012)), hub_n + Vector((0.088, 0, -0.004))], 0.0042, "BatWhite", 10)
+        with g.gear():
+            g.line("Launch bar", [hub_n + Vector((0.010, f * 0.016, 0.050)), hub_n + Vector((0.062, f * 0.012, 0.012)), hub_n + Vector((0.088, 0, -0.004))], 0.0042, "BatWhite", 10)
         door(g, under(1.60, f * 0.35), under(4.0, f * 0.35), (0, f * 0.030, -0.092), "UcasBelly", -f, 7, 0.0034)
         edge_rim = [Vector(under(x, f * 0.35)) + Vector((0, f * 0.030, -0.092)) for x in (1.60, 4.0)]
-        g.tube("Door edge", *edge_rim, 0.0036, "DoorEdge", n=8)
+        with g.gear():
+            g.tube("Door edge", *edge_rim, 0.0036, "DoorEdge", n=8)
         g.line("Bay pipe", [P(1.6, f * 0.26, -0.10), P(2.8, f * 0.28, -0.08), P(4.0, f * 0.26, -0.10)], 0.0022, "Alloy" if f > 0 else "Wire", 6)
-    g.box("Launch bar head", hub_n + Vector((0.092, 0, -0.005)), (0.016, 0.030, 0.012), "Steel", 0.003)
     for x in (1.9, 2.4, 3.5):
         g.box("Bay frame", P(x, 0, -0.12), (0.006, 0.140, 0.030), "BayRib")
-    for i, paint in enumerate(("Red", "Caution", "Jade")):  # lights that tell the deck crew the approach
-        g.tube("Approach light", hub_n + Vector((0.016, 0.022 - 0.0, 0.175 - 0.016 * i)), hub_n + Vector((0.024, 0.022, 0.175 - 0.016 * i)), 0.0062, paint, n=14)
+    with g.gear():
+        g.box("Launch bar head", hub_n + Vector((0.092, 0, -0.005)), (0.016, 0.030, 0.012), "Steel", 0.003)
+        for i, paint in enumerate(("Red", "Caution", "Jade")):  # lights that tell the deck crew the approach
+            g.tube("Approach light", hub_n + Vector((0.016, 0.022 - 0.0, 0.175 - 0.016 * i)), hub_n + Vector((0.024, 0.022, 0.175 - 0.016 * i)), 0.0062, paint, n=14)
     for f in (1, -1):
         leg(g, P(-0.85, f * 2.18, -0.28), P(-1.28, f * 2.62, -1.58), 0.082, 0.056, side=f, braces=((P(0.35, f * 2.10, -0.30), 0.74), (P(-1.65, f * 2.05, -0.30), 0.45), (P(-0.8, f * 1.90, -0.42), 0.62)), thick=1.7, spokes=8)
         door(g, under(-1.75, f * 1.86), under(0.50, f * 1.86), (0, -f * 0.045, -0.105), "UcasBelly", f, 6, 0.0034)
         door(g, under(-1.75, f * 2.60), under(0.50, f * 2.60), (0, f * 0.075, -0.075), "UcasBelly", -f, 6, 0.0034)
         for y, out in ((1.86, Vector((0, -f * 0.045, -0.105))), (2.60, Vector((0, f * 0.075, -0.075)))):
-            g.tube("Door edge", Vector(under(-1.75, f * y)) + out, Vector(under(0.50, f * y)) + out, 0.0036, "DoorEdge", n=8)
+            with g.gear():
+                g.tube("Door edge", Vector(under(-1.75, f * y)) + out, Vector(under(0.50, f * y)) + out, 0.0036, "DoorEdge", n=8)
         for x in (-1.4, -0.3, 0.3):
             g.box("Bay frame", P(x, f * 2.23, -0.18), (0.006, 0.150, 0.030), "BayRib")
         for i in range(3):

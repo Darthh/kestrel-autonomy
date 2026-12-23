@@ -6,6 +6,8 @@ materials and geometry so the thin WebGL viewer needs no textures or modifiers.
 
 import itertools
 import math
+from contextlib import contextmanager
+from functools import wraps
 from math import cos, pi, sin, tau
 
 import bmesh
@@ -167,9 +169,28 @@ class Wing:
             self.stripe(y - 0.002, y + 0.002, 0.10, at, edge, face)
 
 
+def landing_gear(build):
+    """Marks a helper whose parts are landing gear."""
+    @wraps(build)
+    def made(g, *args, **options):
+        with g.gear():
+            return build(g, *args, **options)
+    return made
+
+
 class Sculpt:
     def __init__(self, solid, materials, parts, spinners):
         self.mesh, self.materials, self.parts, self.spinners = solid, materials, parts, spinners
+
+
+    @contextmanager
+    def gear(self, up=False):
+        """Parts built inside belong to one of a model's two versions: gear down, or `up` with the bays shut."""
+        start = len(self.parts)
+        yield
+        for obj in self.parts[start:]:
+            if not obj.name.startswith("Gear_"):
+                obj.name = ("Stowed_" if up else "Gear_") + obj.name
 
     def body(self, rows, paint, name="Shell", steps=4, sides=48, y=0, exponent=1):
         return Section(self, name, rows, paint, steps, sides, y, exponent)

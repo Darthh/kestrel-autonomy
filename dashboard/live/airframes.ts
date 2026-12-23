@@ -32,7 +32,8 @@ export interface AircraftPreset {
 export type Vec3 = [number, number, number];
 /** Maps a model-space axis to view space. */
 export type Basis = (x: number, y: number, z: number) => Vec3;
-/** One draw batch of a decoded .glb: the static body, or one rotor about its pivot. */
+/** One draw batch of a decoded .glb: the static body, one rotor about its pivot, the landing gear, or the bay doors
+ *  that take its place once it is stowed. */
 export interface MeshPart {
   name: string;
   pivot: number[];
@@ -46,7 +47,7 @@ export interface PreviewFit {
   scale: number;
 }
 /** The agent fields the 3D drawing reads. */
-export type PosedAgent = Pick<AgentReport, "attitude" | "model" | "p" | "outcome" | "wing">;
+export type PosedAgent = Pick<AgentReport, "attitude" | "model" | "p" | "outcome">;
 
 // recorder.ts brings this module into the batch worker's build, which has no DOM types, so the
 // canvas surfaces drawn on here are described by what they need. Only the pages draw.
@@ -334,7 +335,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
   const groups = new Map<string, { name: string; pivot: number[]; vertices: number[]; indices: number[] }>();
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
-      name = rotor ? node.name : "Body";
+      name = rotor ? node.name : (/^(Gear|Stowed)_/.exec(node.name)?.[1] ?? "Body");
     if (node.rotation || node.scale || node.matrix || node.children || (!rotor && node.translation))
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
@@ -445,7 +446,7 @@ function renderer(canvas: SourceCanvas) {
     offset: number[],
     zoom: number,
     t: number,
-    wing: number | boolean,
+    airborne: boolean,
     w: number,
     h: number,
     perspective: boolean
@@ -466,6 +467,7 @@ function renderer(canvas: SourceCanvas) {
     gl.uniform1f(uniforms.perspective, perspective ? 1 : 0);
     gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
     for (const part of batches.get(name)!.meshes) {
+      if (part.name === (airborne ? "Gear" : "Stowed")) continue;
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vertex);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.index);
       attributes.forEach((loc, i) => {
@@ -473,7 +475,7 @@ function renderer(canvas: SourceCanvas) {
         gl.vertexAttribPointer(loc, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
       });
       const x = part.name.startsWith("Rotor_X");
-      const spin = part.name !== "Body";
+      const spin = part.name.startsWith("Rotor_");
       const a = spin ? t * 11.3 * (part.name.includes("CCW") ? -1 : 1) : 0;
       gl.uniform3fv(uniforms.pivot, part.pivot);
       gl.uniform3f(uniforms.spin, x ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
@@ -482,8 +484,8 @@ function renderer(canvas: SourceCanvas) {
     ctx.drawImage(canvas, 0, 0);
     return true;
   }
-  // An unloaded model has no rotors: undefined > 1 is false.
-  return { upload, draw, frame, hasRotors: (id: string) => batches.get(id)?.meshes.length! > 1 };
+  const hasRotors = (id: string) => !!batches.get(id)?.meshes.some((part) => part.name.startsWith("Rotor_"));
+  return { upload, draw, frame, hasRotors };
 }
 let gpu: ReturnType<typeof renderer> | null | undefined, previewCanvas: SourceCanvas | undefined;
 const requests = new Map<string, "loading" | "ready">();
@@ -530,7 +532,7 @@ export async function loadModels(onchange: (id: string) => void, ids = Object.ke
 export function previewPoints(parts: { name: string; pivot: number[]; vertices: ArrayLike<number> }[]) {
   const points: number[] = [];
   for (const { name, pivot, vertices } of parts) {
-    if (name === "Body") {
+    if (!name.startsWith("Rotor_")) {
       for (let i = 0; i < vertices.length; i += 10) points.push(vertices[i], vertices[i + 1], vertices[i + 2]);
       continue;
     }
@@ -619,7 +621,8 @@ export function flightModel(
   sn: number,
   cs: number,
   sp: number,
-  cp: number
+  cp: number,
+  airborne: boolean
 ) {
   const view = ([n, e, u]: number[]): Vec3 => {
     const forward = n * cs + e * sn;
@@ -633,7 +636,7 @@ export function flightModel(
     view(a.p.map((v, i) => v - eye[i])),
     1.28,
     a.outcome === "flying" ? t : 0,
-    a.wing,
+    airborne,
     ctx.canvas.width,
     ctx.canvas.height,
     true
@@ -648,7 +651,8 @@ export function mapModel(
   y: number,
   t: number,
   scene: { sb: number; cb: number; sp: number; cp: number },
-  selected: boolean
+  selected: boolean,
+  airborne: boolean
 ) {
   if (!gpu) return false;
   if (!symbol) symbol = document.createElement("canvas");
@@ -668,7 +672,7 @@ export function mapModel(
       [0, 0, 0],
       1.85 / spans[a.model],
       a.outcome === "flying" ? t : 0,
-      a.wing,
+      airborne,
       104,
       104,
       false

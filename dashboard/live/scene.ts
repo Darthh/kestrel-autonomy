@@ -634,7 +634,7 @@ function perspective(
     }
   }
   paint();
-  if (feed !== "cockpit" && !flightModel(c, a, t, [north, east, up], sn, cs, sp, cp)) {
+  if (feed !== "cockpit" && !flightModel(c, a, t, [north, east, up], sn, cs, sp, cp, map.airborne(a.p))) {
     const [q, r, s, f] = a.attitude;
     const body = (x: number, y: number, up: number) => {
       const z = -up;

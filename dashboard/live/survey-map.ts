@@ -585,6 +585,11 @@ export class SurveyMap {
         this.draw();
       });
   }
+  /** Whether an aircraft is more than 8 m above the ground, where its landing gear is stowed. */
+  airborne([n, e, alt]: number[]) {
+    const base = this.site.baseHeight;
+    return alt + base - (this.plan.grid ? (this.site.ground(n, e) ?? base) : base) > 8;
+  }
   position(n: number, e: number, altitude?: number): [number, number] {
     if (this.in3D) return this.scene.project(n, e, altitude ?? this.site.ground(n, e) ?? this.site.baseHeight);
     const p = this.map.latLngToContainerPoint(this.site.latLng(n, e));
@@ -858,7 +863,7 @@ export class SurveyMap {
         ctx.fill();
         ctx.stroke();
       }
-      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene, active)) {
+      if (!this.in3D || !mapModel(ctx, a, 0, 0, this.state.t, this.scene, active, this.airborne(a.p))) {
         ctx.rotate(Math.hypot(...a.v) > 0.45 ? Math.atan2(tx - x, y - ty) : 0);
         ctx.beginPath();
         ctx.moveTo(0, -10);
