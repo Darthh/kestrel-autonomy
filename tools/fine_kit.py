@@ -780,13 +780,19 @@ def sheet(origin, u, v):
     return lambda a, b, gap: origin + a * u + b * v + gap * n
 
 
-def prism(g, name, outline, x0, x1, paint, lean=(0.0, 0.0), r=0.004, n=3, trim=0.004):
-    """A (y, z) outline drawn along x, its corners rounded to `r` and its ends eased by `trim`. Each end leans by a share of its height."""
+def eased(outline, r, n=3):
+    """A closed outline with its corners rounded to `r`."""
     ring = []
     for a, p, b in zip(outline[-1:] + outline[:-1], outline, outline[1:] + outline[:1]):
         a, p, b = Vector(a), Vector(p), Vector(b)
         c, d = (p + (q - p).normalized() * min(r, (q - p).length * 0.45) for q in (a, b))
         ring += [(1 - t) ** 2 * c + 2 * t * (1 - t) * p + t * t * d for t in (i / n for i in range(n + 1))]
+    return ring
+
+
+def prism(g, name, outline, x0, x1, paint, lean=(0.0, 0.0), r=0.004, n=3, trim=0.004):
+    """A (y, z) outline drawn along x, its corners rounded to `r` and its ends eased by `trim`. Each end leans by a share of its height."""
+    ring = eased(outline, r, n)
     mid = sum(ring, Vector((0, 0))) / len(ring)
     size = max((p - mid).length for p in ring)
     way = 1 if x1 > x0 else -1
@@ -801,25 +807,34 @@ def stack(g, name, outline, levels, paint, degrees=12):
     return crisp(recalc(g.loft(name, [[(x * q, y * q, z) for x, y in outline] for z, q in levels], paint)), degrees)
 
 
-def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1, bolts=6, stations=15):
-    """A propeller with twisted blades, a clamped hub and its bolts. `pitch` is the advance per turn in radii, and `front` the side its bolts show on."""
-    start = len(g.parts)
-    for i in range(blades):
+def vanes(g, r, rows, count, sign, paint, offset, pitch, stations, finish):
+    """Propeller blades around z from the (radius, leading edge, chord, height, thickness) rows of one, twisted so that every
+    station advances alike. `finish` paints each blade before it is twisted."""
+    for i in range(count):
         first = len(g.parts)
-        rows = [(r * t, chord * a, chord * c, 0, chord * w) for t, a, c, w in ((0.05, 0.26, 0.52, 0.26), (0.13, 0.36, 0.68, 0.20), (0.28, 0.50, 1.00, 0.13), (0.50, 0.48, 0.96, 0.10), (0.72, 0.42, 0.78, 0.085), (0.88, 0.35, 0.56, 0.075), (0.96, 0.28, 0.40, 0.06), (1.0, 0.17, 0.17, 0.03))]
-        w = g.wing(rows, paint, 1, "Propeller blade", None, borders=[r * (0.2 + 0.75 * j / stations) for j in range(stations)])
-        for face in (1, -1):
-            w.stripe(0.45 * r, 0.97 * r, 0.0, 0.085, edge, face, 0.0006, "Leading edge guard")
-            w.stripe(0.90 * r, 0.95 * r, 0.09, 0.98, edge, face, 0.0006, "Tip band")
-        turn = Matrix.Rotation(offset + i * tau / blades, 4, "Z")
+        finish(g.wing(rows, paint, 1, "Propeller blade", None, borders=[r * (0.2 + 0.75 * j / stations) for j in range(stations)]))
+        turn = Matrix.Rotation(offset + i * tau / count, 4, "Z")
         for obj in g.parts[first:]:
-            for v in obj.data.vertices:  # twist, so that every station advances alike
+            for v in obj.data.vertices:
                 a = math.atan(pitch / tau / max(0.10, v.co.y / r))
                 x, z = v.co.x, v.co.z
                 v.co.x, v.co.z = x * cos(a) - z * sin(a), x * sin(a) + z * cos(a)
             obj.data.transform(turn if sign > 0 else turn @ Matrix.Diagonal((-1, 1, 1, 1)))
             if sign < 0:
                 obj.data.flip_normals()
+
+
+def propeller(g, centre, r, chord, blades, sign, paint="PropWood", edge="PropDark", axis="X", offset=0.4, pitch=0.9, hub="Alloy", front=-1, bolts=6, stations=15):
+    """A propeller with twisted blades, a clamped hub and its bolts. `pitch` is the advance per turn in radii, and `front` the side its bolts show on."""
+    start = len(g.parts)
+    rows = [(r * t, chord * a, chord * c, 0, chord * w) for t, a, c, w in ((0.05, 0.26, 0.52, 0.26), (0.13, 0.36, 0.68, 0.20), (0.28, 0.50, 1.00, 0.13), (0.50, 0.48, 0.96, 0.10), (0.72, 0.42, 0.78, 0.085), (0.88, 0.35, 0.56, 0.075), (0.96, 0.28, 0.40, 0.06), (1.0, 0.17, 0.17, 0.03))]
+
+    def finish(w):
+        for face in (1, -1):
+            w.stripe(0.45 * r, 0.97 * r, 0.0, 0.085, edge, face, 0.0006, "Leading edge guard")
+            w.stripe(0.90 * r, 0.95 * r, 0.09, 0.98, edge, face, 0.0006, "Tip band")
+
+    vanes(g, r, rows, blades, sign, paint, offset, pitch, stations, finish)
     q = max(0.075 * r, 0.42 * chord)
     for z0, z1, k, m in ((-0.42, 0.42, 0.98, paint), (0.42, 0.56, 0.94, hub), (-0.56, -0.42, 0.94, hub), (0.56 * front, 0.86 * front, 0.42, "Steel"), (0.86 * front, 1.04 * front, 0.24, "Bolt")):
         g.tube("Propeller hub", (0, 0, q * z0), (0, 0, q * z1), q * k, m, n=28)

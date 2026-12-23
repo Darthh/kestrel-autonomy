@@ -2,8 +2,6 @@
 
 from math import cos, sin, tau
 
-from fleet_geometry import landing_gear
-
 
 def mast(g, x, base, top, paint, scale=1):
     g.tube("Mast", (x, 0, base), (x, 0, top), 0.019 * scale, "Bolt", n=24)
@@ -147,37 +145,3 @@ def bolt(g):
     g.box("Rear guard", (-0.43, 0, 0.011), (0.032, 0.158, 0.08), "Charcoal", 0.009)
     for d in (-1, 1):
         g.box("Rear socket", (-0.447, 0.041 * d, 0.011), (0.005, 0.04, 0.022), "Sole")
-
-
-@landing_gear
-def wheels(g, front, back, track, level, s=1):
-    """Three rounded wheels with inset rims and a forked front strut."""
-    for x, y, k in [(front, 0, 0.76), (back, track, 1), (back, -track, 1)]:
-        r = 0.057 * k * s
-        z = level + r
-        g.torus("Tyre", (x, y, z), (0, 1, 0), r * 0.71, r * 0.29, "Rubber", 32, 12)
-        g.tube("Rim", (x, y - 0.016 * s, z), (x, y + 0.016 * s, z), r * 0.54, "Steel", n=24)
-        for d in (-1, 1):
-            yy = y + 0.016 * d * s
-            g.torus("Rim lip", (x, yy, z), (0, 1, 0), r * 0.426, 0.003 * s, "Ice", 24, 6)
-            g.tube("Boss", (x, yy, z), (x, yy + 0.004 * d * s, z), r * 0.238, "Trim", n=16)
-            if not y or y * d < 0:
-                g.line(
-                    "Axle fork",
-                    [(x, yy, z), (x + 0.024, yy, z + 0.041), (x + 0.029, y * 0.93, z + 0.088)],
-                    0.007 * s,
-                    "Bolt",
-                    10,
-                )
-        mid = (x + 0.029, y * 0.93, z + 0.088)
-        shoulder = (x - 0.012, y * 0.21, -0.034)
-        g.tube("Carriage", shoulder, mid, 0.014 * s, "Steel", 0.01 * s, n=18)
-        g.tube(
-            "Strut sleeve",
-            shoulder,
-            tuple((a + b) * 0.5 for a, b in zip(shoulder, mid)),
-            0.018 * s,
-            "Ice",
-            0.014 * s,
-        )
-        g.tube("Brace", (x - 0.072, y * 0.21, -0.047), (x + 0.014, y * 0.77, z + 0.12), 0.005 * s, "Trim", n=10)

@@ -6,9 +6,8 @@ fairings or camera windows only; nothing inside the skin is modelled.
 
 from math import asin, copysign, cos, pi, radians, sin
 
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
-from exhibit_cameras import lens
 from fleet_geometry import lerp, sample
 
 PALETTE = {
@@ -33,10 +32,30 @@ PALETTE = {
     "Loiter flag navy": "263b6a",
     "Loiter flag gold": "f0c43a",
     "Loiter flag black": "1a1c1f",
+    "Eclipse": "21242b",
+    "Polar": "475b77",
+    "Jade glass": "1d645f",
+    "Iris": "162036",
+    "Lens blue": "336b93",
 }
 WHITE, RED, BLUE, NAVY, GOLD, BLACK = (
     "Loiter flag " + c for c in ("white", "red", "blue", "navy", "gold", "black")
 )
+
+
+def lens(g, center, radius, trim, glass, axis=(1, 0, 0)):
+    """Paint a small optical highlight with concentric layers of colored glass."""
+    o, n = Vector(center), Vector(axis).normalized()
+
+    def at(depth):
+        return o + n * (radius * depth)
+
+    for i, (w, ink) in enumerate(
+        [(1, trim), (0.871, "Sole"), (0.676, "Eclipse"), (0.538, glass), (0.362, "Iris")]
+    ):
+        g.tube("Bezel" if i < 2 else "Lens", at(i * 0.04 - 0.02), at(i * 0.04 + 0.025), radius * w, ink, n=28)
+    g.torus("Specular rim", at(0.128), n, radius * 0.539, radius * 0.023, "Polar", 28, 6)
+    g.ball("Catchlight", at(0.18) + Vector((0, 0.13, 0.22)) * radius, (radius * 0.076,) * 3, "Frost", 10, 6)
 
 
 def roll(g, angle, build):
