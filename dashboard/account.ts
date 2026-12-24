@@ -1,14 +1,17 @@
 // The sign-in form, shared by sign-in.html and the prompt of gate.ts. worker/accounts.ts answers it.
 import { PASSWORD_MAX, passwordStrength } from "./password-rules.ts";
+import { USERNAME_MAX, usernameError } from "./username-rules.ts";
 
 export interface Accounts {
   /** Who is signed in. */
   email: string | null;
+  /** Null for someone signed in who has still to choose one. */
+  username: string | null;
   /** Whether Google sign-in and emailed codes are set up. */
   google: boolean;
   codes: boolean;
 }
-type Mode = "sign-in" | "sign-up" | "reset" | "verify";
+type Mode = "sign-in" | "sign-up" | "reset" | "verify" | "username";
 
 const channel = () => new BroadcastChannel("kestrel-account");
 
@@ -24,7 +27,7 @@ export async function accounts(): Promise<Accounts | null> {
 
 async function send(path: string, body: object) {
   const reply = await fetch("/api/auth/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  const answer = (await reply?.json().catch(() => null)) as { error?: string; challenge?: string; email?: string } | null;
+  const answer = (await reply?.json().catch(() => null)) as { error?: string; challenge?: string; email?: string; username?: string | null } | null;
   if (!reply?.ok) throw new Error(answer?.error ?? "Could not reach the server. Check your connection and try again.");
   return answer ?? {};
 }
@@ -39,6 +42,7 @@ const words: Record<Mode, { title: string; about: string; submit: string; ask: s
   "sign-in": { title: "Sign in", about: "Welcome back.", submit: "Sign in", ask: "New to Kestrel?", other: "Create an account", to: "sign-up" },
   "sign-up": { title: "Create your account", about: "It’s free. We’ll email you a code to confirm your address.", submit: "Create account", ask: "Already have an account?", other: "Sign in", to: "sign-in" },
   reset: { title: "Set a new password", about: "We’ll email you a code to confirm it’s you.", submit: "Send code", ask: "Remembered it?", other: "Sign in", to: "sign-in" },
+  username: { title: "Choose a username", about: "Other people see it over your drone in KestrelBeam. Your email stays private.", submit: "Save username", ask: "", other: "", to: "username" },
   verify: { title: "Check your email", about: "", submit: "Verify email", ask: "No code? Check your spam folder.", other: "Start over", to: "sign-up" },
 };
 
@@ -71,7 +75,10 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
     </button>
     <p class="account-or">or</p>
     <form>
-      <label class="account-details">Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label class="account-name">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="${USERNAME_MAX}" required aria-describedby="account-name-help">
+        <small id="account-name-help">3 to ${USERNAME_MAX} letters, numbers or underscores. Other people can see it.</small>
+      </label>
+      <label class="account-details"><span></span><input name="email" autocapitalize="none" spellcheck="false" maxlength="254" required></label>
       <label class="account-details">Password<input name="password" type="password" maxlength="${PASSWORD_MAX}" required></label>
       <div class="account-strength">
         <div class="account-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -88,7 +95,7 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
     <p class="account-switch"><span></span> <button type="button"></button></p>`;
   const $ = <E extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<E>(selector)!;
   const form = $<HTMLFormElement>("form"),
-    [email, password, code] = ["email", "password", "code"].map((name) => form.elements.namedItem(name) as HTMLInputElement),
+    [username, email, password, code] = ["username", "email", "password", "code"].map((name) => form.elements.namedItem(name) as HTMLInputElement),
     submit = $<HTMLButtonElement>(".account-submit"),
     meter = $(".account-strength"),
     say = (text: string) => ($(".account-error").textContent = text);
@@ -99,22 +106,29 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
     mode = to;
     const w = words[mode],
       choosing = mode === "sign-up" || mode === "reset",
-      verifying = mode === "verify";
+      verifying = mode === "verify",
+      naming = mode === "username";
     $("#account-title").textContent = w.title;
-    $(".account-about").textContent = verifying ? `Enter the code we sent to ${email.value}.` : (about ?? (mode === "sign-up" && !ways.codes ? "It’s free." : w.about));
+    $(".account-about").textContent = verifying ? `Enter the code we sent to ${email.value}.` : ((!naming && about) || (mode === "sign-up" && !ways.codes ? "It’s free." : w.about));
     submit.textContent = w.submit;
     $(".account-switch span").textContent = w.ask;
     $(".account-switch button").textContent = w.other;
     const only = (hidden: boolean, ...elements: Iterable<HTMLElement>[]) => {
       for (const group of elements) for (const e of group) e.hidden = hidden;
     };
-    only(verifying || !ways.google, [$(".account-google"), $(".account-or")]);
-    only(verifying, root.querySelectorAll<HTMLElement>(".account-details"));
+    only(verifying || naming || !ways.google, [$(".account-google"), $(".account-or")]);
+    only(verifying || naming, root.querySelectorAll<HTMLElement>(".account-details"));
     only(!verifying, [$(".account-code")]);
     only(!choosing, [meter]);
+    only(mode !== "sign-up" && !naming, [$(".account-name")]);
+    only(naming, [$(".account-switch")]);
     only(mode !== "sign-in" || !ways.codes, [$(".account-forgot")]);
     // A hidden field must not hold up the form.
-    email.disabled = password.disabled = verifying;
+    email.disabled = password.disabled = verifying || naming;
+    username.disabled = mode !== "sign-up" && !naming;
+    $(".account-details span").textContent = mode === "sign-in" ? "Username or email" : "Email";
+    email.type = mode === "sign-in" ? "text" : "email";
+    email.autocomplete = mode === "sign-in" ? "username" : "email";
     code.disabled = !verifying;
     password.autocomplete = choosing ? "new-password" : "current-password";
     if (choosing) password.setAttribute("aria-describedby", "account-rules");
@@ -122,6 +136,7 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
     code.value = "";
     say(message);
     if (verifying) code.focus();
+    if (naming) username.focus();
   }
 
   function measure() {
@@ -156,19 +171,32 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
       password.focus();
       return;
     }
+    const wrong = username.disabled ? null : usernameError(username.value);
+    if (wrong) {
+      say(wrong);
+      username.focus();
+      return;
+    }
     say("");
     submit.disabled = true;
     submit.textContent = "Please wait…";
     try {
       const answer = await (mode === "verify"
         ? send("verify", { challenge, code: code.value })
-        : send(mode === "sign-in" ? "sign-in" : "register", { email: email.value, password: password.value }));
+        : mode === "username"
+          ? send("username", { username: username.value })
+          : send(mode === "sign-in" ? "sign-in" : "register", {
+              email: email.value,
+              password: password.value,
+              ...(mode === "sign-up" && { username: username.value }),
+            }));
       if (answer.challenge) {
         challenge = answer.challenge;
         email.value = answer.email!;
         show("verify");
         return;
       }
+      if (!answer.username) return show("username");
       channel().postMessage("signed-in");
       done();
     } catch (problem) {
@@ -178,6 +206,12 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
       submit.textContent = words[mode].submit;
     }
   });
+  // Google's window, or another tab.
+  onSignedIn(async () => {
+    const state = await accounts();
+    if (state?.email && !state.username) show("username");
+    else if (state?.email) done();
+  });
   measure();
-  show("sign-in", error);
+  show(ways.email ? "username" : "sign-in", error);
 }

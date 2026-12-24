@@ -11,7 +11,7 @@ try {
 } catch {} // not an address
 
 const state = await accounts();
-if (state && !state.email) {
+if (state && !state.username) {
   accountForm(root, state, {
     heading: "h1",
     error: query.get("error") ? "Google sign-in did not finish. Please try again." : "",
@@ -21,7 +21,7 @@ if (state && !state.email) {
 } else {
   root.innerHTML = `<p class="account-label">[ Account ]</p><h1></h1><p class="account-about sign-in-as"></p><div class="account-row"><a class="account-submit">Continue to Kestrel</a></div>`;
   root.querySelector("h1")!.textContent = state ? "You’re signed in" : "Sign-in is unavailable";
-  root.querySelector(".sign-in-as")!.textContent = state?.email ?? "You can use Kestrel without an account for now.";
+  root.querySelector(".sign-in-as")!.textContent = state ? `${state.username} · ${state.email}` : "You can use Kestrel without an account for now.";
   root.querySelector<HTMLAnchorElement>(".account-submit")!.href = next;
   if (state) {
     const out = document.createElement("button");

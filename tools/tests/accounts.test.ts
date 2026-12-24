@@ -6,6 +6,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createHash } from "node:crypto";
 import worker, { googleEmail, ownPage, visitor, type Env } from "../../worker/accounts.ts";
 import { passwordError, passwordStrength } from "../../dashboard/password-rules.ts";
+import { usernameError } from "../../dashboard/username-rules.ts";
 
 const SITE = "https://kestrel-autonomy.com",
   PASSWORD = "falcon-dive-9",
@@ -54,8 +55,9 @@ function site(extra: Partial<Env> = {}) {
       }
     },
     who: async () => (await s.ask("/api/auth/session")).body.email,
-    async join(email = "ada@example.com", password = PASSWORD) {
-      const { challenge } = (await s.ask("/api/auth/register", { email, password })).body;
+    name: async () => (await s.ask("/api/auth/session")).body.username,
+    async join(email = "ada@example.com", password = PASSWORD, username?: string) {
+      const { challenge } = (await s.ask("/api/auth/register", { email, username, password })).body;
       return s.ask("/api/auth/verify", { challenge, code: mail.at(-1)!.code });
     },
   };
@@ -143,8 +145,8 @@ test("bad details, other sites, floods and a mail failure are refused", async ()
 
 test("until codes can be emailed, a new address gets its account at once, and a taken one cannot be taken over", async () => {
   const s = site({ RESEND_API_KEY: undefined });
-  assert.deepEqual((await s.ask("/api/auth/session")).body, { email: null, google: false, codes: false });
-  assert.deepEqual((await s.ask("/api/auth/register", { email: "ada@example.com", password: PASSWORD })).body, { email: "ada@example.com" });
+  assert.deepEqual((await s.ask("/api/auth/session")).body, { email: null, username: null, google: false, codes: false });
+  assert.deepEqual((await s.ask("/api/auth/register", { email: "ada@example.com", username: "Ada_L", password: PASSWORD })).body, { email: "ada@example.com", username: "Ada_L" });
   assert.equal(await s.who(), "ada@example.com");
   const stranger = site();
   stranger.env = s.env;
@@ -186,6 +188,50 @@ test("a visitor over the limit cannot use up someone else's codes", async () => 
   for (let i = 0; i < 25; i++) await ask("ada@example.com", "198.51.100.9");
   assert.equal(s.mail.length, 5);
   assert.equal((await ask("ada@example.com", "192.0.2.1")).status, 200);
+});
+
+test("a username is unique whatever its case, signs in like the email, and is kept through a new password", async () => {
+  for (const good of ["Ada", "ada_lovelace_1815", "x_1", "pilotka"]) assert.equal(usernameError(good), null, good);
+  for (const bad of ["ab", "a".repeat(21), "Ada L", "ada@x", "Adä", "guest", "Guest_4821", "Admin", "KestrelTeam", "Pilot4821", "pilot_1", "", null, 123, undefined]) assert.ok(usernameError(bad), String(bad));
+  const s = site(), other = site();
+  other.env = s.env;
+  assert.equal((await s.ask("/api/auth/register", { email: "ada@example.com", username: "no spaces", password: PASSWORD })).status, 400);
+  await s.join("ada@example.com", PASSWORD, "Ada_L");
+  assert.equal(await s.name(), "Ada_L");
+  assert.equal((await other.ask("/api/auth/register", { email: "bob@example.com", username: "ADA_l", password: PASSWORD })).status, 409);
+  await s.ask("/api/auth/sign-out", {});
+  assert.equal((await s.ask("/api/auth/sign-in", { email: " ada_l ", password: "falcon-dive-8" })).status, 401);
+  assert.equal((await s.ask("/api/auth/sign-in", { email: "nobody", password: PASSWORD })).status, 401);
+  assert.deepEqual((await s.ask("/api/auth/sign-in", { email: " ada_l ", password: PASSWORD })).body, { email: "ada@example.com", username: "Ada_L" });
+  // A forgotten password, and someone signing up again with another name.
+  for (const username of [undefined, "Somebody"]) {
+    s.now += 2 * MINUTE;
+    await s.join("ada@example.com", "new-wings-22", username);
+    assert.equal(await s.name(), "Ada_L");
+  }
+});
+
+test("someone without a username chooses one, once", async () => {
+  const s = site(), other = site();
+  other.env = s.env;
+  assert.equal((await s.ask("/api/auth/username", { username: "Ada_L" })).status, 401);
+  await s.join();
+  assert.equal(await s.name(), null);
+  assert.equal((await s.ask("/api/auth/username", { username: "guest1" })).status, 400);
+  assert.equal((await s.ask("/api/auth/username", {})).status, 400);
+  assert.equal((await s.ask("/api/auth/username", { username: "Ada_L" }, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await s.ask("/api/auth/username", { username: "Ada_L" })).body.username, "Ada_L");
+  assert.equal((await s.ask("/api/auth/username", { username: "Changed" })).body.username, "Ada_L");
+  await other.join("bob@example.com");
+  assert.equal((await other.ask("/api/auth/username", { username: "ada_L" })).status, 409);
+  assert.equal(await other.name(), null);
+  // The name goes while the code is on its way: the account opens without one.
+  const late = site();
+  late.env = s.env;
+  const { challenge } = (await late.ask("/api/auth/register", { email: "eve@example.com", username: "Same", password: PASSWORD })).body;
+  assert.equal((await other.ask("/api/auth/username", { username: "same" })).status, 200);
+  const opened = await late.ask("/api/auth/verify", { challenge, code: late.mail.at(-1)!.code });
+  assert.deepEqual([opened.status, opened.body.username], [200, null]);
 });
 
 test("nothing that opens an account is stored in the clear", async () => {

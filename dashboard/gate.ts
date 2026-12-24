@@ -1,7 +1,8 @@
 // On every page but the landing page: ten minutes without an account, then a sign-in prompt over the
-// page, which stays as it was. And twenty minutes without any input lead back to the landing page.
+// page, which stays as it was. Someone signed in without a username is asked for one at once. And
+// twenty minutes without any input lead back to the landing page.
 // The time is kept in the browser, so this asks people to sign in; it does not protect the files.
-import { accountForm, accounts, onSignedIn, type Accounts } from "./account.ts";
+import { accountForm, accounts, type Accounts } from "./account.ts";
 
 const MINUTE = 60_000,
   TRIAL = 10 * MINUTE,
@@ -68,12 +69,14 @@ async function watch() {
       (prompt ?? document.body).append(notice);
     } else notice.remove();
     if (prompt) raise(prompt);
-    if (!state || state.email || prompt) return;
+    if (!state || prompt || state.username) return;
+    const settled = () => ((state!.email = state!.username = "signed in"), (prompt = null));
+    if (state.email) return void (prompt = ask(state, settled));
     used = Math.max(used, read()) + passed;
     try {
       localStorage.setItem(USED, String(used));
     } catch {} // private browsing: this page counts on its own
-    if (used >= TRIAL) prompt = ask(state, () => ((state!.email = "signed in"), (prompt = null)));
+    if (used >= TRIAL) prompt = ask(state, settled);
   }, 1000);
 
   state = await accounts();
@@ -113,7 +116,6 @@ function ask(state: Accounts, signedIn: () => void) {
     next: location.pathname + location.search + location.hash,
     done: finish,
   });
-  onSignedIn(finish);
   // The page behind listens for keys to fly with.
   for (const kind of ["keydown", "keyup", "keypress"]) dialog.addEventListener(kind, (e) => e.stopPropagation());
   dialog.addEventListener("cancel", (e) => e.preventDefault());

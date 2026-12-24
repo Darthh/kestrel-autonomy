@@ -1,8 +1,9 @@
-// Accounts for kestrel-autonomy.com: email and password with an emailed six-digit code, or Google.
+// Accounts for kestrel-autonomy.com: a username, email and password with an emailed six-digit code, or Google.
 // The Worker behind /api/; every other address is a static file and never gets here (wrangler.jsonc).
 // Setting it up: docs/ACCOUNTS.md.
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { passwordError } from "../dashboard/password-rules.ts";
+import { usernameError } from "../dashboard/username-rules.ts";
 
 interface Statement {
   bind(...values: unknown[]): Statement;
@@ -83,6 +84,7 @@ const cookie = (request: Request, name: string) =>
 const setCookie = (name: string, value: string, seconds: number, sameSite = "Lax") =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=${sameSite}`;
 
+const WRONG = "Incorrect username, email or password.";
 /** Someone who came in with a password gives its hash too: if it was replaced since it was checked, by a
  *  code or by Google proving the address, they get no session. */
 async function startSession(db: Env["DB"], userId: unknown, now: number, passwordHash?: unknown) {
@@ -92,7 +94,7 @@ async function startSession(db: Env["DB"], userId: unknown, now: number, passwor
     .prepare("INSERT INTO Session (id, userId, expiresAt) SELECT ?1, id, ?2 FROM User WHERE id = ?3 AND (?4 IS NULL OR passwordHash = ?4) RETURNING id")
     .bind(sha256(id), now + SESSION_DAYS * DAY, userId, passwordHash ?? null)
     .first();
-  if (!begun) throw new Refusal("Incorrect email or password.", 401);
+  if (!begun) throw new Refusal(WRONG, 401);
   return setCookie(SESSION, id, (SESSION_DAYS * DAY) / 1000);
 }
 
@@ -110,16 +112,27 @@ function address(value: unknown) {
   return email;
 }
 
+const TAKEN = "That username is taken. Pick another.";
+/** The username asked for, if it is free. Null where none was sent: a new password for an old account. */
+async function freeName(db: Env["DB"], username: unknown) {
+  if (username === undefined) return null;
+  const wrong = usernameError(username);
+  if (wrong) throw new Refusal(wrong);
+  if (await db.prepare("SELECT 1 AS yes FROM User WHERE username = ?").bind(username).first()) throw new Refusal(TAKEN, 409);
+  return username as string;
+}
+
 /** With no way to send a code yet, a new address gets its account at once. One that has an account is
  *  refused: without the code, anyone could set its password. */
-async function openUnverified(env: Env, request: Request, email: string, password: string, now: number) {
+async function openUnverified(env: Env, request: Request, email: string, username: string | null, password: string, now: number) {
   await limit(env.DB, now, `new:${visitor(request)}`, 10, DAY, "Too many accounts were made from here today. Try again tomorrow.");
   const hash = await hashPassword(password);
-  const user = await env.DB.prepare("INSERT INTO User (id, email, passwordHash, createdAt) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id")
-    .bind(crypto.randomUUID(), email, hash, now)
+  const user = await env.DB.prepare("INSERT INTO User (id, email, username, passwordHash, createdAt) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id")
+    .bind(crypto.randomUUID(), email, username, hash, now)
     .first();
+  if (!user && !(await env.DB.prepare("SELECT 1 AS yes FROM User WHERE email = ?").bind(email).first())) throw new Refusal(TAKEN, 409);
   if (!user) throw new Refusal(`This address already has an account. Sign in${env.GOOGLE_CLIENT_ID ? ", or continue with Google" : ""}.`, 409);
-  return json({ email }, 200, [await startSession(env.DB, user.id, now, hash)]);
+  return json({ email, username }, 200, [await startSession(env.DB, user.id, now, hash)]);
 }
 
 /** Emails a code. Nothing is created or changed until it comes back. An address that has an account
@@ -129,7 +142,8 @@ async function register(env: Env, request: Request, body: Record<string, unknown
   const email = address(body.email),
     wrong = passwordError(body.password);
   if (wrong) throw new Refusal(wrong);
-  if (!env.RESEND_API_KEY) return openUnverified(env, request, email, body.password as string, now);
+  const username = await freeName(env.DB, body.username);
+  if (!env.RESEND_API_KEY) return openUnverified(env, request, email, username, body.password as string, now);
   const daily = "Too many codes were requested today. Try again tomorrow.";
   // By visitor first, so that one who is over the limit cannot use up someone else's codes.
   await limit(env.DB, now, `code:ip:${visitor(request)}`, 10, DAY, daily);
@@ -143,8 +157,8 @@ async function register(env: Env, request: Request, body: Record<string, unknown
   await env.DB.batch([
     env.DB.prepare("DELETE FROM Pending WHERE expiresAt <= ?").bind(now),
     env.DB
-      .prepare("INSERT INTO Pending (id, email, passwordHash, codeHash, expiresAt) VALUES (?, ?, ?, ?, ?)")
-      .bind(sha256(challenge), email, await hashPassword(body.password as string), sha256(`${challenge}:${code}`), now + CODE_MINUTES * MINUTE),
+      .prepare("INSERT INTO Pending (id, email, username, passwordHash, codeHash, expiresAt) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(sha256(challenge), email, username, await hashPassword(body.password as string), sha256(`${challenge}:${code}`), now + CODE_MINUTES * MINUTE),
   ]);
   const why = known
     ? "Someone asked to set a new password for your Kestrel Autonomy account. If it was not you, ignore this email and do not share the code: your password stays as it is."
@@ -177,35 +191,39 @@ async function verify(env: Env, body: Record<string, unknown>, now: number) {
   if (typeof challenge !== "string" || typeof code !== "string" || !/^\d{6}$/.test(code)) throw new Refusal("Enter the six-digit code from your email.");
   // Every try counts, the right one too, so a code never gets more than five, even all at once.
   const row = await env.DB.prepare(
-    "UPDATE Pending SET attempts = attempts + 1 WHERE id = ? AND attempts < ? AND expiresAt > ? RETURNING email, passwordHash, codeHash",
+    "UPDATE Pending SET attempts = attempts + 1 WHERE id = ? AND attempts < ? AND expiresAt > ? RETURNING email, username, passwordHash, codeHash",
   )
     .bind(sha256(challenge), CODE_TRIES, now)
     .first();
   if (!row || !same(String(row.codeHash), sha256(`${challenge}:${code}`))) throw new Refusal("That code is wrong, used or expired. Check your email or start over.", 401);
+  // An account keeps the username it has. One that somebody took meanwhile is left out, and asked for again.
   const user = await env.DB.prepare(
-    "INSERT INTO User (id, email, passwordHash, verified, createdAt) VALUES (?1, ?2, ?3, 1, ?4) ON CONFLICT(email) DO UPDATE SET passwordHash = ?3, verified = 1 RETURNING id",
+    `INSERT INTO User (id, email, username, passwordHash, verified, createdAt)
+       VALUES (?1, ?2, (SELECT ?5 WHERE NOT EXISTS (SELECT 1 FROM User WHERE username = ?5)), ?3, 1, ?4)
+     ON CONFLICT(email) DO UPDATE SET passwordHash = ?3, verified = 1, username = COALESCE(username, excluded.username) RETURNING id, username`,
   )
-    .bind(crypto.randomUUID(), row.email, row.passwordHash, now)
+    .bind(crypto.randomUUID(), row.email, row.passwordHash, now, row.username)
     .first();
   // A new password ends every session the old one started.
   await env.DB.batch([
     env.DB.prepare("DELETE FROM Pending WHERE email = ?").bind(row.email),
     env.DB.prepare("DELETE FROM Session WHERE userId = ?").bind(user!.id),
   ]);
-  return json({ email: row.email }, 200, [await startSession(env.DB, user!.id, now)]);
+  return json({ email: row.email, username: user!.username }, 200, [await startSession(env.DB, user!.id, now)]);
 }
 
 async function signIn(env: Env, request: Request, body: Record<string, unknown>, now: number) {
-  const email = address(body.email),
+  const login = String(body.email ?? "").trim().toLowerCase().slice(0, 254), // or the username, which has no @
     password = String(body.password ?? "").slice(0, 1000),
     ip = visitor(request),
     slow = "Too many tries. Wait a while, or set a new password.";
   await limit(env.DB, now, `in:ip:${ip}`, 20, 15 * MINUTE, slow);
-  await limit(env.DB, now, `in:${email}:${ip}`, 10, HOUR, slow);
-  await limit(env.DB, now, `in:${email}`, 100, HOUR, slow); // loose, so a stranger cannot easily lock someone out
-  const user = await env.DB.prepare("SELECT id, passwordHash FROM User WHERE email = ?").bind(email).first();
-  if (!(await passwordMatches(password, user?.passwordHash)) || !user) throw new Refusal("Incorrect email or password.", 401);
-  return json({ email }, 200, [await startSession(env.DB, user.id, now, user.passwordHash)]);
+  const user = await env.DB.prepare(`SELECT id, email, username, passwordHash FROM User WHERE ${login.includes("@") ? "email" : "username"} = ?`).bind(login).first();
+  const who = user?.email ?? login; // one count for both ways in
+  await limit(env.DB, now, `in:${who}:${ip}`, 10, HOUR, slow);
+  await limit(env.DB, now, `in:${who}`, 100, HOUR, slow); // loose, so a stranger cannot easily lock someone out
+  if (!(await passwordMatches(password, user?.passwordHash)) || !user) throw new Refusal(WRONG, 401);
+  return json({ email: user.email, username: user.username }, 200, [await startSession(env.DB, user.id, now, user.passwordHash)]);
 }
 
 // --- Google, by OpenID Connect's implicit flow: Google posts a signed token straight back, so there
@@ -307,17 +325,36 @@ async function fromGoogle(env: Env, request: Request, url: URL, now: number) {
 
 // --- the Worker
 
+export interface Person {
+  id: string;
+  email: string;
+  username: string | null;
+}
+export async function signedIn(request: Request, env: Pick<Env, "DB">, now: number) {
+  const id = cookie(request, SESSION);
+  if (!id) return null;
+  return (await env.DB.prepare("SELECT User.id, User.email, User.username FROM Session JOIN User ON User.id = Session.userId WHERE Session.id = ? AND Session.expiresAt > ?")
+    .bind(sha256(id), now)
+    .first()) as Person | null;
+}
+
+/** For an account that has no username yet. It is chosen once. */
+async function chooseName(env: Env, request: Request, body: Record<string, unknown>, now: number) {
+  const user = await signedIn(request, env, now);
+  if (!user) throw new Refusal("Sign in first.", 401);
+  if (user.username) return json({ email: user.email, username: user.username });
+  const username = await freeName(env.DB, body.username ?? "");
+  const named = await env.DB.prepare("UPDATE OR IGNORE User SET username = ? WHERE id = ? AND username IS NULL RETURNING username").bind(username, user.id).first();
+  if (!named) throw new Refusal(TAKEN, 409);
+  return json({ email: user.email, username });
+}
+
 async function handle(request: Request, env: Env, now: number): Promise<Response> {
   const url = new URL(request.url),
     route = `${request.method} ${url.pathname}`;
   if (route === "GET /api/auth/session") {
-    const id = cookie(request, SESSION);
-    const user = id
-      ? await env.DB.prepare("SELECT User.email FROM Session JOIN User ON User.id = Session.userId WHERE Session.id = ? AND Session.expiresAt > ?")
-          .bind(sha256(id), now)
-          .first()
-      : null;
-    return json({ email: user?.email ?? null, google: Boolean(env.GOOGLE_CLIENT_ID), codes: Boolean(env.RESEND_API_KEY) });
+    const user = await signedIn(request, env, now);
+    return json({ email: user?.email ?? null, username: user?.username ?? null, google: Boolean(env.GOOGLE_CLIENT_ID), codes: Boolean(env.RESEND_API_KEY) });
   }
   if (route === "GET /api/auth/google") return toGoogle(env, url);
   if (route === "POST /api/auth/google/callback") return fromGoogle(env, request, url, now);
@@ -335,6 +372,7 @@ async function handle(request: Request, env: Env, now: number): Promise<Response
     if (route === "POST /api/auth/register") return await register(env, request, body, now);
     if (route === "POST /api/auth/verify") return await verify(env, body, now);
     if (route === "POST /api/auth/sign-in") return await signIn(env, request, body, now);
+    if (route === "POST /api/auth/username") return await chooseName(env, request, body, now);
   }
   return url.pathname.startsWith("/api/") ? json({ error: "Not found" }, 404) : new Response("Not found", { status: 404 });
 }
