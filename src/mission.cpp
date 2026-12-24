@@ -883,6 +883,7 @@ void Mission::chooseLanding() {
     const std::size_t logged = events_.size();
     const bool way = planRoute(spot_, false);
     std::vector<Vec3> legs;
+    legs.reserve(route_.size() + 1);
     for (const Vec3& p : route_) legs.push_back(inNed(p));
     legs.push_back(inNed(route_end_));
     const LandingFlight flight = landingFlight(from, legs, *ground_, limits);
