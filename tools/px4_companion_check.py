@@ -27,6 +27,7 @@ cruise_speed = 6
 fence_radius = 300
 no_fly_zones = 65 0 8
 """
+HOLD = 4 << 16 | 3 << 24  # PX4's custom_mode
 PILOT = os.path.join(os.path.dirname(os.path.abspath(SIM)), "kestrel_pilot")
 
 
@@ -68,7 +69,8 @@ def main():
                 break
         assert p.armed, "PX4 refused to arm"
         px4("commander", "takeoff")
-        assert p.pump(120, until=lambda: p.z < -18.5), "no climb"
+        # The take-off must be over: PX4 goes to Hold when it ends, even if Offboard was selected that instant.
+        assert p.pump(120, until=lambda: p.z < -15 and p.mode == HOLD), "no climb"
         assert not heard("Kestrel has control"), "it took control before the pilot gave it"
         px4("commander", "mode", "offboard")
         assert p.pump(40, until=lambda: heard("Kestrel has control.")), "PX4 did not enter Offboard"

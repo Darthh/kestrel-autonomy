@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "kestrel/live.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/simulation.hpp"
 #include "kestrel/trajectory.hpp"
@@ -184,4 +185,38 @@ TEST(FlyThrough, FliesPlainLegsOnceAZoneAppearsAndIsRefusedWhereItIsNotSupported
     c.set(refused);
     EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error) << refused;
   }
+}
+
+TEST(FlyThrough, APlanReplacedInTheAirStartsWhereTheDroneIs) {
+  Scenario s = legs(60.0, {90, 0, 0});
+  MissionInputs in;
+  Mission mission = underway(s, in);
+  in.nav.p = s.waypoints[0] + Vec3(0.0, 30.0, 0.0);  // half way along the second leg
+  mission.setWaypoints({s.waypoints[1], s.waypoints[2]}, {1, 1});
+  in.t = 0.2;
+  mission.tick(in);  // the plan above was set before this position was known
+  const Vec3 next(200.0, 30.0, -s.altitude);
+  mission.setWaypoints({next, s.waypoints[2]}, {1, 1});  // somewhere else: from here
+  in.t = 0.3;
+  mission.tick(in);
+  EXPECT_LT((mission.guidance().origin - in.nav.p).norm(), 1e-9);
+  const Vec3 start = mission.guidance().origin;
+  in.nav.p.x() += 20.0;
+  in.t = 0.4;
+  mission.tick(in);
+  mission.setWaypoints({next, s.waypoints[1], s.waypoints[2]}, {1, 1, 1});  // more after the same target: the same leg
+  in.t = 0.5;
+  mission.tick(in);
+  EXPECT_EQ(mission.guidance().origin, start);
+}
+
+// The live station auctions even a single drone its lanes, and replaces the plan as each one is won.
+TEST(FlyThrough, LosesNoTimeOnASurveyThatIsAuctionedLaneByLane) {
+  const auto seconds = [](const std::string& trajectory) {
+    LiveSession live("name = auctioned\ntrajectory = " + trajectory + "\n", 1);
+    while (live.world().result().lanes_done < 6 && !live.finished()) live.advance(0.5);
+    return live.time();
+  };
+  const double through = seconds("flythrough"), stops = seconds("waypoints");
+  EXPECT_LT(through, 1.02 * stops) << stops;
 }

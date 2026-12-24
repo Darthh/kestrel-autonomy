@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from . import runner
-from .rules import Check
+from .runner import Check
 
 SAMPLE = runner.SCENARIO_DIR / "traffic" / "mission_bay_adsb.csv"
 ORIGIN = (32.7767, -117.2283)  # the scenarios' default utm_origin

@@ -1,13 +1,14 @@
-"""Run the kestrel_sim binary and load what it writes."""
+"""Run the simulator and load what it writes: telemetry, and each flight's metrics and checks (src/scoring.cpp)."""
 
 from __future__ import annotations
 
 import csv
 import json
+import math
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -22,21 +23,24 @@ TEXT_COLUMNS = {"mode", "behavior"}
 # What the programs are started with. Left to inherit, they would read this process's own environment while other
 # threads run, and one that changes it then (pytest does, at each test) fails the start with "Errno 14, Bad address".
 ENVIRONMENT = dict(os.environ)
+CHECK_FAILED = 3  # the exit status of --check when the flight is fine but an expect_ line is not met
 
 
 class InvalidScenario(RuntimeError):
     """The simulator rejected the scenario before starting a run."""
 
 
-def _execute(cmd: list[str], scenario: str, seed, timeout: float = 180) -> None:
+def _execute(cmd: list[str], scenario: str, seed, timeout: float = 180, text: str | None = None,
+             fine: tuple[int, ...] = (0, CHECK_FAILED)) -> str:
     label = f"{Path(cmd[0]).stem} failed for {scenario} seed {seed}"
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout, env=ENVIRONMENT)
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", check=False, timeout=timeout, env=ENVIRONMENT, input=text)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{label}: timed out after {exc.timeout} s") from exc
-    if proc.returncode:
+    if proc.returncode not in fine:
         error = InvalidScenario if proc.returncode == 2 else RuntimeError
         raise error(f"{label} (exit {proc.returncode}): {proc.stderr.strip()}")
+    return proc.stdout
 
 
 def find_sim(binary: str = "kestrel_sim") -> Path:
@@ -105,6 +109,28 @@ def windows(config: dict[str, str], key: str) -> list[tuple[float, float]]:
 
 
 @dataclass
+class Check:
+    """One `expect_<rule> = <limit>` line of a scenario, passed or failed."""
+
+    rule: str
+    label: str
+    passed: bool
+    actual: object
+    limit: str
+    margin: float = 0.0  # how far inside the limit, relative to it: negative means failed
+
+    def __str__(self) -> str:
+        actual = f"{self.actual:.2f}" if isinstance(self.actual, float) else str(self.actual)
+        return f"{'PASS' if self.passed else 'FAIL'}  {self.label}: {actual} (limit {self.limit})"
+
+
+def _checks(score: dict, config: dict[str, str]) -> list[Check]:
+    """A score's checks, in the order of the scenario file."""
+    order = {key: i for i, key in enumerate(config)}
+    return sorted((Check(**c) for c in score["checks"]), key=lambda c: order["expect_" + c.rule])
+
+
+@dataclass
 class Run:
     scenario: str
     seed: int
@@ -112,6 +138,9 @@ class Run:
     telemetry: dict[str, np.ndarray]
     events: list[dict]
     config: dict[str, str]
+    metrics: dict = field(default_factory=dict)  # both empty when the scenario has no expect_ lines
+    checks: list[Check] = field(default_factory=list)
+    ensemble: dict | None = None  # of run_many: the NEES of all its seeds together, and the checks on it
 
     def col(self, name: str) -> np.ndarray:
         return self.telemetry[name]
@@ -127,16 +156,31 @@ def load_run(directory: Path, scenario: str, overrides: tuple[str, ...] = ()) ->
     }
     with open(directory / "events.csv", newline="", encoding="utf-8") as f:
         events = [{"t": float(r["t"]), "kind": r["kind"], "detail": r["detail"]} for r in csv.DictReader(f)]
-    return Run(scenario, int(summary["seed"]), summary, telemetry, events, scenario_config(scenario, overrides))
+    config = scenario_config(scenario, overrides)
+    score = _score(directory / "score.json")
+    return Run(scenario, int(summary["seed"]), summary, telemetry, events, config, score["metrics"], _checks(score, config))
+
+
+def _score(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"metrics": {}, "checks": []}
+
+
+def _scored(scenario: str, overrides: tuple[str, ...]) -> list[str]:
+    """--check, unless the scenario has nothing to check."""
+    return ["--check"] if any(k.startswith("expect_") for k in scenario_config(scenario, overrides)) else []
+
+
+def _decode_photo(scenario: str, overrides: tuple[str, ...] = ()) -> None:
+    source = scenario_config(scenario, overrides).get("map_source", "")
+    if source.startswith("atlas:"):
+        atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
 
 
 def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...]) -> list[str]:
-    cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out)]
-    source = scenario_config(scenario, overrides).get("map_source", "")
+    cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out), *_scored(scenario, overrides)]
     for override in overrides:
         cmd += ["--set", override]
-    if source.startswith("atlas:"):
-        atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
+    _decode_photo(scenario, overrides)
     return cmd
 
 
@@ -148,15 +192,63 @@ def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = (
 
 
 def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> dict:
-    """Runs kestrel_swarm; returns swarm.json plus the scenario's config and seed."""
+    """Runs kestrel_swarm; returns swarm.json plus the scenario's config, the seed, the metrics and the checks."""
     out = Path(out_root) / scenario_path(scenario).stem / str(seed)
-    cmd = [str(find_sim("kestrel_swarm")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out)]
+    cmd = [str(find_sim("kestrel_swarm")), str(scenario_path(scenario)), "--seed", str(seed), "--out", str(out), *_scored(scenario, overrides)]
     for override in overrides:
         cmd += ["--set", override]
     _execute(cmd, scenario, seed)
     data = json.loads((out / "swarm.json").read_text(encoding="utf-8"))
-    data.update(config=scenario_config(scenario, overrides), seed=seed)
+    config, score = scenario_config(scenario, overrides), _score(out / "score.json")
+    data.update(config=config, seed=seed, metrics=score["metrics"], checks=_checks(score, config))
     return data
+
+
+@dataclass
+class Flight:
+    """One of `fly`'s flights: scored, with no telemetry."""
+
+    overrides: tuple[str, ...] = ()
+    refused: bool = False  # the simulator did not accept the scenario
+    error: str = ""        # why it was refused, or how the simulator failed
+    metrics: dict = field(default_factory=dict)
+    checks: list[Check] = field(default_factory=list)
+    events: list[dict] = field(default_factory=list)
+
+    @property
+    def robustness(self) -> float:
+        """The smallest margin of its checks: below zero, at least one failed."""
+        if self.error:
+            return math.inf if self.refused else -math.inf
+        return min((c.margin for c in self.checks), default=math.inf)
+
+    @property
+    def failed(self) -> list[str]:
+        return [self.error] if self.error else [str(c) for c in self.checks if not c.passed]
+
+
+def fly(jobs: list[tuple], workers: int | None = None) -> list[Flight]:
+    """Many flights in one `kestrel_study` process, scored and in order, with no files written.
+
+    A job is (scenario, seed) or (scenario, seed, templates, point): key=template overrides, and the
+    numbers in [0, 1] that fill their {lo:hi} placeholders."""
+    if not jobs:
+        return []
+    lines = []
+    for scenario, seed, *rest in jobs:
+        templates, point = rest if rest else ((), ())
+        _decode_photo(scenario)
+        lines.append("\t".join([str(scenario_path(scenario)), str(seed), " ".join(repr(float(u)) for u in point), *templates]))
+    threads = workers or os.cpu_count() or 1
+    try:
+        out = _execute([str(find_sim("kestrel_study")), "fly", "--threads", str(threads)], str(jobs[0][0]), jobs[0][1],
+                       timeout=180 * (1 + len(jobs) / threads), text="\n".join(lines) + "\n")
+    except InvalidScenario:
+        raise
+    except RuntimeError as e:  # one flight took the whole process down: find out which
+        return [Flight(error=f"simulator crashed or timed out: {e}")] if len(jobs) == 1 else [fly([job], workers)[0] for job in jobs]
+    return [Flight(tuple(f["overrides"]), f["refused"], f["error"], f["score"]["metrics"], [Check(**c) for c in f["score"]["checks"]], f["events"])
+            for f in json.loads(out)]
 
 
 def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None,
@@ -173,7 +265,13 @@ def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = 
         out = Path(out_root) / scenario_path(name).stem
         cmd = _sim_cmd(name, out, overrides) + ["--seeds", ",".join(map(str, seeds)), "--threads", str(threads)]
         _execute(cmd, name, f"{seeds[0]}..{seeds[-1]}", timeout=180 * len(seeds) / threads + 60)
-        return [load_run(out / str(seed), name, overrides) for seed in seeds]
+        runs = [load_run(out / str(seed), name, overrides) for seed in seeds]
+        if (out / "ensemble.json").is_file():
+            together = json.loads((out / "ensemble.json").read_text(encoding="utf-8"))
+            together["checks"] = [Check(**c) for c in together["checks"]]
+            for run in runs:
+                run.ensemble = together
+        return runs
 
     with ThreadPoolExecutor(max_workers=max(1, cpus // threads)) as pool:
         return [r for runs in pool.map(batch, scenarios) for r in runs]

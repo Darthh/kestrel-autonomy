@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from kestrel_tools import rules, runner
+from kestrel_tools import runner
 
 SEEDS = range(1, int(os.environ.get("KESTREL_SEEDS", "5")) + 1)
 SCENARIOS = runner.scenario_names()
@@ -24,7 +24,7 @@ def suite(runs_dir):
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_run_meets_its_expectations(scenario, seed, suite):
-    checks = rules.evaluate(suite[(scenario, seed)])
+    checks = suite[(scenario, seed)].checks
     assert checks, f"{scenario}.cfg has no per-run expect_ lines"
     failed = [str(c) for c in checks if not c.passed]
     assert not failed, "\n".join(failed)
@@ -32,7 +32,7 @@ def test_run_meets_its_expectations(scenario, seed, suite):
 
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_filter_is_consistent_across_seeds(scenario, suite):
-    checks = rules.evaluate_ensemble([suite[(scenario, s)] for s in SEEDS])
+    checks = suite[(scenario, SEEDS[0])].ensemble["checks"]
     if not checks:
         pytest.skip(f"{scenario}.cfg declares no consistency expectation (the filter is fed lies on purpose)")
     failed = [str(c) for c in checks if not c.passed]
@@ -48,6 +48,6 @@ def test_simulator_rejects_unknown_scenario_keys(runs_dir):
 def test_airborne_timeout_has_no_landing_score(scenario, tmp_path):
     run = runner.run(scenario, 1, tmp_path, ("duration=10", "expect_landing_within_3sigma=true"))
     assert run.summary["outcome"] == "timeout" and run.col("pz")[-1] < -20
-    checks = [c for c in rules.evaluate(run) if c.rule.startswith("landing_")]
+    checks = [c for c in run.checks if c.rule.startswith("landing_")]
     assert len(checks) == 2
     assert all(c.actual is None and not c.passed and c.margin < 0 for c in checks)
