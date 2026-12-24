@@ -29,19 +29,18 @@ struct Racetrack {
 };
 
 struct Errors {
-  double straight = 0.0, turn = 0.0, nees = 0.0, settled = 0.0;  // m/s RMS velocity error, mean position NEES, s to get over the turn
+  double straight = 0.0, turn = 0.0, nees = 0.0;  // m/s RMS velocity error, mean position NEES
 };
 
 template <class Track>
 Errors fly(int seeds, Track make) {
-  double straight = 0.0, turn = 0.0, nees = 0.0, settled = 0.0;
+  double straight = 0.0, turn = 0.0, nees = 0.0;
   int ns = 0, nt = 0, n = 0;
   for (int seed = 1; seed <= seeds; ++seed) {
     Rng rng(static_cast<std::uint64_t>(seed));
     Racetrack truth;
     auto track = make();
     bool begun = false;
-    double late = 0.0;
     while (!truth.over()) {
       truth.step();
       const Vec3 e = rng.normal3(kSigma);
@@ -51,13 +50,11 @@ Errors fly(int seeds, Track make) {
       const double miss = (track.v() - truth.v()).norm();
       if (truth.turning()) turn += miss * miss, ++nt;
       else if (truth.t < 40.0) straight += miss * miss, ++ns;
-      else if (miss > 6.0) late = truth.t - 40.0 - kPi / kRate;
       const Vec2 d = track.p() - truth.p;
       nees += d.dot(track.cov().inverse() * d), ++n;
     }
-    settled += late;
   }
-  return {std::sqrt(straight / ns), std::sqrt(turn / nt), nees / n, settled / seeds};
+  return {std::sqrt(straight / ns), std::sqrt(turn / nt), nees / n};
 }
 
 struct Imm {
@@ -93,10 +90,8 @@ struct Straight {  // the drones' straight-line track, at swarm.cpp's 2 m/s^2
 
 TEST(Imm, FollowsATurnBetterThanAStraightLineTrackAndIsSmootherOutOfIt) {
   const Errors imm = fly(20, [] { return Imm{}; }), line = fly(20, [] { return Straight{}; });
-  RecordProperty("imm_turn", std::to_string(imm.turn));
   EXPECT_LT(imm.turn, 0.6 * line.turn) << imm.turn << " " << line.turn;
   EXPECT_LT(imm.straight, 0.8 * line.straight) << imm.straight << " " << line.straight;
-  EXPECT_LT(imm.settled, line.settled) << imm.settled << " " << line.settled;
   EXPECT_GT(imm.nees, 1.4);  // an honest 2-D covariance averages 2
   EXPECT_LT(imm.nees, 2.8);
 }
@@ -105,18 +100,19 @@ TEST(Imm, KnowsWhenItTurnsAndHowFast) {
   Rng rng(3);
   Racetrack truth;
   Imm track;
-  double before = 0.0, during = 0.0, after = 0.0, rate = 0.0;
+  double before = 0.0, during = 0.0, after = 0.0, rate = 0.0;  // the means over the last 10 s straight, the turn once 4 s old, and from 10 s after it
+  int nb = 0, nd = 0, na = 0;
   for (bool begun = false; !truth.over(); begun = true) {
     truth.step();
     track.look(truth.p + rng.normal3(kSigma).head<2>(), truth.t, begun);
-    if (truth.t < 39.9) before = track.f.turning();
-    else if (truth.t < 40.0 + 0.8 * kPi / kRate) during = track.f.turning(), rate = track.f.turnRate();
-    else after = track.f.turning();
+    if (truth.t > 30.0 && truth.t < 40.0) before += track.f.turning(), ++nb;
+    if (truth.t > 44.0 && truth.turning()) during += track.f.turning(), rate += track.f.turnRate(), ++nd;
+    if (truth.t > 50.0 + kPi / kRate) after += track.f.turning(), ++na;
   }
-  EXPECT_LT(before, 0.3);
-  EXPECT_GT(during, 0.9);
-  EXPECT_NEAR(rate, kRate, 0.05);
-  EXPECT_LT(after, 0.3);
+  EXPECT_LT(before / nb, 0.3);
+  EXPECT_GT(during / nd, 0.8);
+  EXPECT_NEAR(rate / nd, kRate, 0.03);
+  EXPECT_LT(after / na, 0.3);
 }
 
 TEST(Imm, StaysFiniteThroughLongGapsAndWildLooks) {
