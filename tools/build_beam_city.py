@@ -1227,8 +1227,8 @@ def build(area, cache, pictures=True):
             a, b, c, _, _ = np.asarray(hull.exterior.coords)
             along = max(a - b, b - c, key=lambda side: np.hypot(*side))
             long = np.hypot(*along)
-            if hull.area < long * long / 4.6:  # a dock
-                city.append((hull, base + 0.3, base + 0.3 + tall, True, 0))
+            if hull.area < long * long / 4.6:  # a floating dock
+                city.append((hull, base + 0.1, base + 0.7, True, 0))
                 continue
             hulls.append((hull.centroid.x, hull.centroid.y, base, math.atan2(-along[1], along[0]), long))
             blocks.append((hull, base + 0.3, base + 0.3 + tall))
@@ -1243,6 +1243,8 @@ def build(area, cache, pictures=True):
     print(f"{len(woods)} trees", flush=True)
     kinds = write(dest, city, decks, lights, woods, cars, blocks, loops, models)
     changed = washed(raster("photo"), models)
+    if not pictures:  # a new landmark asks for a sharp photo of its tile
+        changed |= {place for place in np.ndindex(ROWS, COLS) if kinds[place] == 2 and not (dest / f"photo-{place[0]:02}{place[1]:02}.avif").exists()}
     save_photos(dest, kinds, None if pictures else changed)
 
 

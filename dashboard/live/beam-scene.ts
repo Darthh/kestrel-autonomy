@@ -939,7 +939,9 @@ export class BeamScene {
     const gl = this.gl;
     for (const model of models) {
       const [x, y, z] = model.entry.middle;
-      this.marks.push({ x, y, z, reach: 500, limit: SKYLINE, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
+      // What only shows its detail from close by is too small to see from afar.
+      const limit = (model.entry.near > 1800 ? SKYLINE : 8000) * (this.small ? 0.6 : 1);
+      this.marks.push({ x, y, z, reach: 500, limit, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
     }
     const table = landmarkMesh({ materials, models: [] }).materials;
     gl.activeTexture(gl.TEXTURE0 + 10);

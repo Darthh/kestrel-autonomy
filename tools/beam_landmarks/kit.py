@@ -347,8 +347,8 @@ def pack(models):
             corners.append(quads - middle)
             along.append(start)
         words = np.rint(np.concatenate(corners) * STEP)
-        if np.abs(words).max() > 32767:
-            raise ValueError("a model may reach 327 m from its middle; split it")
+        if max(np.abs(words).max(), np.abs(words - words[:, :1]).max()) > 32767:
+            raise ValueError("a model may reach 327 m from its middle, and a face from corner to corner; split it")
         words = words.astype(np.int16)
         columns.append(words[:, 0].T)  # the first corner, and the others as steps from it, which compress well
         columns.append((words[:, 1:] - words[:, :1]).reshape(len(words), 9).T)

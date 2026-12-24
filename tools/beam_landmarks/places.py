@@ -1,11 +1,10 @@
-"""Balboa Park's exposition buildings, Coronado's Hotel del Coronado and Shores towers, and the airport."""
+"""Balboa Park's exposition buildings, and Coronado's Hotel del Coronado and Shores towers."""
 import math
 
 import numpy as np
 
-from .aircraft import body, fin, gear, pair
 from .civic import cornice, flag, parapet, rect
-from .kit import Model, area, ccw, circle, shrink
+from .kit import Model, circle, shrink
 from .skyline import balconies, edges, plant
 
 
@@ -29,7 +28,7 @@ def arcade(m, a, b, z, high, wide=4.0, span=3.4, material="cream"):
         for p, q in (((0, -wide / 2), (length, -wide / 2)), ((length, wide / 2), (0, wide / 2))):
             m.wall(p, q, 0, high, material, arches, pane=None, deep=0.5)
         m.flat(rect(0, length, -wide / 2, wide / 2), high, "sand", down=True)
-        m.gable(0, length, -wide / 2, wide / 2, high, 1.1, "tile", material, 0.5)
+        m.gable(0, length, -wide / 2, wide / 2, high, 1.1, "clay", material, 0.5)
         m.solid(rect(0, length, -wide / 2, wide / 2), high - 0.8, high + 1.1)
 
 
@@ -128,7 +127,7 @@ def prado(city):
             for a, b, ahead, out, length in edges(ring, 14):  # a strip of tile roof inside every long wall
                 p, q = a + ahead * 1.5 - out * 0.5, b - ahead * 1.5 - out * 0.5
                 r, s = q - out * 3.4, p - out * 3.4
-                m.faces([[(*p, g + high + 0.6), (*q, g + high + 0.6), (*r, g + high + 2.6), (*s, g + high + 2.6)], [(*r, g + high), (*s, g + high), (*s, g + high + 2.6), (*r, g + high + 2.6)]], "tile")
+                m.faces([[(*p, g + high + 0.6), (*q, g + high + 0.6), (*r, g + high + 2.6), (*s, g + high + 2.6)], [(*r, g + high), (*s, g + high), (*s, g + high + 2.6), (*r, g + high + 2.6)]], "clay")
         if corners:  # a small belvedere where the walks meet
             c = ring.mean(0)
             spot = min(ring, key=lambda p: np.hypot(*(p - (1090, 2500))))
@@ -138,7 +137,7 @@ def prado(city):
                 for a, b in zip(box, np.roll(box, -1, 0)):
                     m.wall(a, b, 0, 6.4, "cream", [(0.7, 3.0, 1.4, 5.4, True), (3.8, 6.1, 1.4, 5.4, True)], None, 0.5)
                 cornice(m, box, 6.1, 0.6, 0.6)
-                m.hip(-3.4, 3.4, -3.4, 3.4, 6.7, 2.4, "tile", 0.8)
+                m.hip(-3.4, 3.4, -3.4, 3.4, 6.7, 2.4, "clay", 0.8)
                 m.solid(box, 0, 8.5)
     for a, b in (((942, 2514.6), (1046, 2514.6)), ((930, 2484.6), (1011, 2484.6)), ((1121, 2517), (1183, 2517)), ((1121, 2488.2), (1185, 2488.2)), ((1048, 2436.4), (1066, 2436.4)), ((1100, 2436.4), (1120, 2436.4))):
         arcade(m, a, b, city.ground((a[0] + b[0]) / 2, a[1]) - 0.2, 5.2)
@@ -262,7 +261,7 @@ def globe(city):
     m = Model("Fleet Science Center roofs", near=1800)
     for x, y, r in ((1364.5, 2447, 14), (1400.5, 2408, 8.5)):
         z = max(city.top(x, y, 3) or 0, city.ground(x, y) + 7) - 3.5
-        m.lathe([(r, z - 1.5), (r + 0.8, z), (r * 0.42, z + r * 0.36), (r * 0.42, z + r * 0.36 + 1.4), (0.1, z + r * 0.62)], "tile", 8, x, y, 22.5, 382.5, smooth=False)
+        m.lathe([(r, z - 1.5), (r + 0.8, z), (r * 0.42, z + r * 0.36), (r * 0.42, z + r * 0.36 + 1.4), (0.1, z + r * 0.62)], "clay", 8, x, y, 22.5, 382.5, smooth=False)
     return m
 
 
@@ -273,7 +272,7 @@ def wing(m, a, b, wide, z, eave, rise, floors=4, dormers=True):
     with m.at(*a, z, math.degrees(math.atan2(*(b - a)[::-1]))):
         ring = rect(0, length, -wide / 2, wide / 2)
         m.prism(ring, -1, eave, "delwall", foot=0)
-        m.gable(0, length, -wide / 2, wide / 2, eave, rise, "delroof", "white", 0.8)
+        m.gable(0, length, -wide / 2, wide / 2, eave, rise, "brickred", "white", 0.8)
         cornice(m, ring, eave - 0.5, 0.5, 0.5, "white")
         with m.detail(1):
             for y in (-wide / 2 - 1.6, wide / 2 + 1.6):  # galleries along both sides
@@ -290,7 +289,7 @@ def wing(m, a, b, wide, z, eave, rise, floors=4, dormers=True):
                         with m.at(k, y, h, 90 * f):
                             m.box(-2.2, 2.4, -1.2, 1.2, -1.4, 1.5, "white")
                             m.box(2.4, 2.46, -0.8, 0.8, -0.4, 1.1, "pane")
-                            m.gable(-2.8, 2.5, -1.2, 1.2, 1.5, 1.2, "delroof", "white", 0.3)
+                            m.gable(-2.8, 2.5, -1.2, 1.2, 1.5, 1.2, "brickred", "white", 0.3)
         m.solid(ring, -1, eave + rise * 0.5)
         m.solid(rect(0, length, -wide / 5, wide / 5), eave + rise * 0.5, eave + rise)
 
@@ -313,12 +312,12 @@ def delcoronado(city):
     m.prism(low, g - 1, g + 9, "delwall", "gravel", foot=g)
     # The great tower at the sea end.
     m.lathe([(23, g - 1), (23, g + 8.4)], "delwall", 40, x, y, foot=g)
-    m.lathe([(26.2, g + 7.4), (22.6, g + 9.6)], "delroof", 40, x, y)
+    m.lathe([(26.2, g + 7.4), (22.6, g + 9.6)], "brickred", 40, x, y)
     m.lathe([(21.5, g + 8), (21.5, g + 15.2)], "delwall", 40, x, y, foot=g)
-    m.lathe([(23, g + 14.8), (18, g + 18.6), (11.8, g + 25), (5.6, g + 32.2)], "delroof", 40, x, y)
+    m.lathe([(23, g + 14.8), (18, g + 18.6), (11.8, g + 25), (5.6, g + 32.2)], "brickred", 40, x, y)
     m.lathe([(5.6, g + 32), (6.4, g + 32.3), (6.4, g + 32.6)], "white", 24, x, y)
     m.lathe([(4.4, g + 32.6), (4.4, g + 36.2)], "clearglass", 16, x, y)
-    m.lathe([(5.4, g + 36), (3.0, g + 38.4), (0.3, g + 42)], "delroof", 24, x, y)
+    m.lathe([(5.4, g + 36), (3.0, g + 38.4), (0.3, g + 42)], "brickred", 24, x, y)
     m.tube([(x, y, g + 41.5), (x, y, g + 50)], [0.13, 0.06], "white", 6)
     flag(m, x, y, g + 49.8, 2.8)
     with m.detail(1):
@@ -331,7 +330,7 @@ def delcoronado(city):
                 with m.at(x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)), g + z, a, scale=s):
                     m.box(-2.6, 1.6, -1.2, 1.2, -1.6, 1.4, "white")
                     m.box(1.6, 1.66, -0.8, 0.8, -0.6, 1.0, "pane")
-                    m.gable(-3.2, 1.7, -1.2, 1.2, 1.4, 1.3, "delroof", "white", 0.3)
+                    m.gable(-3.2, 1.7, -1.2, 1.2, 1.4, 1.3, "brickred", "white", 0.3)
         m.rail([(x + 6.3 * math.cos(a), y + 6.3 * math.sin(a), g + 32.6) for a in np.linspace(0, 2 * math.pi, 17)], 1.0, "white", 2, 2)
     m.solid(circle(24, 16, x, y), g - 1, g + 17)
     m.solid(circle(14, 12, x, y), g + 17, g + 26)
@@ -339,23 +338,23 @@ def delcoronado(city):
     # Turrets on the corners, each with a candle-snuffer roof.
     for tx, ty, r, h in ((-1606, -3099, 5.2, 21), (-1561, -3042, 4.6, 20), (-1463, -3101, 9.6, 13), (-1479, -3062, 4.6, 17), (-1494, -3142, 4.2, 22), (-1546, -3146, 4.0, 21), (-1504, -3104, 4.8, 25)):
         m.lathe([(r, g - 1), (r, g + h)], "delwall", 20, tx, ty, foot=g)
-        m.lathe([(r + 1.0, g + h - 0.4), (r * 0.55, g + h + r * 0.75), (0.15, g + h + r * 1.9)], "delroof", 20, tx, ty)
+        m.lathe([(r + 1.0, g + h - 0.4), (r * 0.55, g + h + r * 0.75), (0.15, g + h + r * 1.9)], "brickred", 20, tx, ty)
         m.tube([(tx, ty, g + h + r * 1.8), (tx, ty, g + h + r * 1.8 + 3.5)], 0.06, "white", 5)
         m.solid(circle(r, 10, tx, ty), g - 1, g + h + r)
     # The round Crown Room's neighbour, the ballroom.
     bx, by = -1497, -3035.5
     m.lathe([(21.5, g - 1), (21.5, g + 8.2)], "delwall", 12, bx, by, foot=g, smooth=False)
-    m.lathe([(23.6, g + 7.8), (11, g + 16.4)], "delroof", 12, bx, by, smooth=False)
+    m.lathe([(23.6, g + 7.8), (11, g + 16.4)], "brickred", 12, bx, by, smooth=False)
     m.lathe([(9.6, g + 15.6), (9.6, g + 20.4)], "delwall", 12, bx, by, foot=g + 16.4, smooth=False)
-    m.lathe([(11.2, g + 20.0), (4.6, g + 25.0)], "delroof", 12, bx, by, smooth=False)
+    m.lathe([(11.2, g + 20.0), (4.6, g + 25.0)], "brickred", 12, bx, by, smooth=False)
     m.lathe([(4.2, g + 24.6), (4.2, g + 27.4)], "white", 12, bx, by, smooth=False)
-    m.lathe([(5.0, g + 27.2), (0.2, g + 32)], "delroof", 12, bx, by, smooth=False)
+    m.lathe([(5.0, g + 27.2), (0.2, g + 32)], "brickred", 12, bx, by, smooth=False)
     m.tube([(bx, by, g + 31.6), (bx, by, g + 36)], 0.08, "white", 5)
     m.solid(circle(22, 12, bx, by), g - 1, g + 12)
     m.solid(circle(10, 10, bx, by), g + 12, g + 30)
     # The porch over the front door.
     wing(m, (-1490, -3136), (-1465, -3155), 9, g, 4.6, 2.6, dormers=False)
-    m.box(-1541.5, -1537, -3197, -3191, g - 1, g + 4, "white", "delroof")
+    m.box(-1541.5, -1537, -3197, -3191, g - 1, g + 4, "white", "brickred")
     return m
 
 
@@ -382,44 +381,6 @@ def shores(city):
     return m
 
 
-def airliner(s, tail="blue", paint="white", belly="white"):
-    """A Boeing 737 or Airbus A320 at its gate: 38 m long, 35 m across, nose to +x."""
-    body(s, [(-19, 0.12, 0.2, 5.2), (-15.5, 0.85, 0.95, 4.75), (-11, 1.7, 1.75, 4.05), (-7, 1.95, 2.0, 3.8), (11.5, 1.95, 2.0, 3.8), (15, 1.75, 1.8, 3.65), (17.4, 1.1, 1.15, 3.35), (18.9, 0.12, 0.14, 3.1)], paint, 16)
-    pair(s, [(-4.6, 1.6, 2.7), (3.4, 1.6, 2.7), (-1.6, 9.0, 3.1), (-3.6, 16.6, 3.8), (-5.3, 16.6, 3.8), (-4.4, 8.6, 3.1)], 0.4, "silver")
-    pair(s, [(-5.3, 16.6, 3.85), (-3.7, 16.6, 3.85), (-4.8, 17.2, 6.0), (-5.7, 17.2, 6.0)], 0.12, tail)
-    pair(s, [(-18.2, 0.5, 5.1), (-14.6, 0.5, 5.0), (-17.2, 6.6, 5.6), (-18.7, 6.6, 5.6)], 0.22, "silver")
-    fin(s, [(-18.4, 0, 5.4), (-12.6, 0, 5.4), (-17.3, 0, 11.8), (-19.4, 0, 11.8)], 0.3, tail)
-    for y in (-5.6, 5.6):
-        with s.at(1.7, y, 1.9, 0, 0):
-            body(s, [(-2.4, 0.55, 0.55, 0.0), (-1.2, 0.95, 0.95, 0.0), (1.4, 1.08, 1.05, 0.0), (2.2, 0.95, 0.95, 0.0)], tail, 14)
-            s.poly([(2.21, 0.8 * math.cos(a), 0.8 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)], "black")
-        fin(s, [(-1.5, y, 2.7), (2.4, y, 2.6), (1.0, y, 3.2), (-2.6, y, 3.1)], 0.3, "silver")
-    with s.detail(1):
-        for y in (-1.97, 1.97):
-            for k in np.arange(-11, 13.6, 0.72):
-                s.box(k, k + 0.3, min(y, y * 0.985), max(y, y * 0.985), 4.05, 4.5, "pane")
-        s.poly([(16.75, -0.95, 4.35), (17.1, 0, 4.28), (16.75, 0.95, 4.35), (16.0, 0.98, 4.95), (16.2, 0, 5.05), (16.0, -0.98, 4.95)], "canopy")
-    gear(s, 13.2, -1.8, 2.8, 2.2)
-
-
-def airport(city):
-    """San Diego International: the airliners at its stands, where the photo shows them."""
-    m = Model("San Diego International", near=2600)
-    for name, tail in (("southwest", "southwest"), ("alaska", "navyblue"), ("delta", "red"), ("united", "blue")):
-        m.part(name, lambda s, tail=tail: airliner(s, tail, "southwest" if tail == "southwest" else "white"))
-    for name, x, y, turn in (("united", -3910.5, 2863, -97), ("alaska", -3950.2, 2867, -88), ("delta", -3871.7, 2807, 192), ("united", -3869.8, 2623, 233), ("southwest", -3812.6, 2725, 105),
-                             ("delta", -3742.5, 2714, 5), ("united", -3717.5, 2665, -4), ("alaska", -3607.7, 2725, 185), ("alaska", -3597.5, 2779, 184), ("alaska", -3580.0, 2813, 206),
-                             ("united", -3626.2, 2621, 206), ("southwest", -3261, 2686, -45), ("southwest", -3156, 2688, 227), ("southwest", -3283, 2645, -47)):
-        g = city.ground(x, y)
-        m.place(name, x, y, g, turn)
-        a = math.radians(turn)
-        u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
-        m.clear.append(circle(24, 12, x, y))  # the photo's blue tails pass for trees
-        m.solid([(x, y) + u * p + v * q for p, q in ((-19, -2), (19, -2), (19, 2), (-19, 2))], g, g + 6)
-        m.solid([(x, y) + u * p + v * q for p, q in ((-5, -17), (2, -17), (2, 17), (-5, 17))], g + 1, g + 4)
-    return m
-
-
 def everything(city):
-    for build in (california, prado, botanical, organ, globe, delcoronado, shores, airport):
+    for build in (california, prado, botanical, organ, globe, delcoronado, shores):
         yield build(city)

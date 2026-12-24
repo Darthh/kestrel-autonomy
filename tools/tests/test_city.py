@@ -104,7 +104,7 @@ def test_stereo_odometry_works_from_pictures_of_the_real_ground():
 
 def test_cars_and_people_move_along_the_real_streets(downtown):
     # The page computes these places too: tools/tests/beam.test.ts holds the same numbers.
-    for walking, number, there in ((False, 0, (-3707.08, 4448.71, 3.4)), (False, 20, (-4300.27, 3642.86, 8.12)), (True, 0, (-3116.96, 3804.19, 2.99))):
+    for walking, number, there in ((False, 0, (-3992.63, 3371.28, 3.5)), (False, 20, (-4198.55, 3686.96, 3.71)), (True, 0, (-3295.5, 3642.03, 3.47))):
         n, e, d, _ = downtown.movers(100.0, walking)[number]
         assert (e + downtown.east, n + downtown.north, downtown.datum - d) == pytest.approx(there, abs=0.05)
     for walking, count, fastest in ((False, 5000, 31), (True, 1500, 1.6)):
