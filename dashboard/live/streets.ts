@@ -1,12 +1,13 @@
 // Cars and people that move through a KestrelBeam city, on closed loops along its real streets and
 // paths. Where each one is follows from the time alone, so the map, every drone's camera, a replay and
 // the Python camera (city.py) all show the same street at the same moment.
-import { SIZE } from "./beam-model.ts";
 
 export interface Loop {
   /** People, or else cars. */
   walking: boolean;
   movers: number;
+  /** The number of its first mover, by which it keeps its looks. */
+  first: number;
   /** 0 to 1: where the first mover starts. */
   phase: number;
   /** East, north and height in metres, in turn. */
@@ -18,9 +19,10 @@ export interface Loop {
   middle: [x: number, y: number, reach: number];
 }
 
-/** Reads streets.bin (tools/build_beam_city.py). */
-export function readStreets(data: ArrayBuffer, size = SIZE): Loop[] {
-  const words = new Uint16Array(data);
+const signed = (word: number) => (word << 16) >> 16;
+
+/** Reads the loops of the tile round (x, y) from its file (tools/build_beam_city.py). `first` numbers its movers. */
+export function readStreets(words: Uint16Array, east: number, north: number, first: number): Loop[] {
   const count = words[0];
   const loops: Loop[] = [];
   let at = 1 + 4 * count;
@@ -31,7 +33,7 @@ export function readStreets(data: ArrayBuffer, size = SIZE): Loop[] {
       times = new Float32Array(n);
     for (let k = 0; k < n; k++) {
       const [x, y, z] = words.subarray(at + 4 * k, at + 4 * k + 3);
-      points.set([(x / 65535 - 0.5) * size, (0.5 - y / 65535) * size, ((z << 16) >> 16) / 10], 3 * k);
+      points.set([east + signed(x) / 4, north - signed(y) / 4, signed(z) / 10], 3 * k);
     }
     let total = 0;
     for (let k = 0; k < n; k++) {
@@ -43,7 +45,8 @@ export function readStreets(data: ArrayBuffer, size = SIZE): Loop[] {
     let [x, y, reach] = [0, 0, 0];
     for (let k = 0; k < n; k++) [x, y] = [x + points[3 * k] / n, y + points[3 * k + 1] / n];
     for (let k = 0; k < n; k++) reach = Math.max(reach, Math.hypot(points[3 * k] - x, points[3 * k + 1] - y));
-    loops.push({ walking: kind === 1, movers, phase: phase / 65536, points, times, round: total, middle: [x, y, reach] });
+    loops.push({ walking: kind === 1, movers, first, phase: phase / 65536, points, times, round: total, middle: [x, y, reach] });
+    first += movers;
     at += 4 * n;
   }
   if (at !== words.length) throw new Error("Street data does not match its index");
@@ -53,11 +56,9 @@ export function readStreets(data: ArrayBuffer, size = SIZE): Loop[] {
 /** Writes [east, north, height, heading from east, number] of each mover of one kind within `reach`
  *  metres of a point at time `t` into `out`, and returns how many there are. A mover keeps its number. */
 export function place(loops: Loop[], walking: boolean, t: number, [cx, cy]: readonly number[], reach: number, out: Float32Array) {
-  let count = 0,
-    number = 0;
+  let count = 0;
   for (const loop of loops) {
     if (loop.walking !== walking) continue;
-    number += loop.movers;
     if (Math.hypot(loop.middle[0] - cx, loop.middle[1] - cy) > loop.middle[2] + reach) continue;
     const { points, times, round } = loop,
       n = times.length;
@@ -82,7 +83,7 @@ export function place(loops: Loop[], walking: boolean, t: number, [cx, cy]: read
       out[at + 1] = y;
       out[at + 2] = points[3 * lo + 2] + (points[3 * next + 2] - points[3 * lo + 2]) * share;
       out[at + 3] = Math.atan2(dy, dx);
-      out[at + 4] = number - loop.movers + m;
+      out[at + 4] = loop.first + m;
     }
   }
   return count;

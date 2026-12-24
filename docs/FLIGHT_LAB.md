@@ -41,7 +41,7 @@ The built-in yard places physical materials and roof ribs on `scene_boxes` above
 
 ### Pictures of the real city
 
-`kestrel_tools.city` photographs the surveyed cities (`san-diego`, `mission-bay`, `la-jolla`, `miramar` and `oceanside`) from any pose. Each picture has color, depth, a class (ground, water, building, boat, bridge, tree, car, person or drone) and an object number for every pixel. It is drawn by a C++ software renderer in `kestrel_py`, so it needs no graphics card or browser and gives the same pictures for the same seed.
+`kestrel_tools.city` photographs 8 × 8 km of the surveyed county round a launch point (`san-diego`, `mission-bay`, `la-jolla`, `miramar` or `oceanside`) from any pose. Each picture has color, depth, a class (ground, water, building, boat, bridge, tree, car, person or drone) and an object number for every pixel. It is drawn by a C++ software renderer in `kestrel_py`, so it needs no graphics card or browser and gives the same pictures for the same seed.
 
 ```sh
 python -m kestrel_tools.city san-diego --count 200 --out runs/city              # random views, with people and cars
@@ -59,7 +59,7 @@ config = city.scenario((100, -300, 700, 300))   # the same ground and buildings 
 config += city.vehicles((-900, -900, 900, 900), 3)   # and three cars on real streets, for a track mission
 ```
 
-About 6,000 cars and 2,000 people move along each city's real streets and footpaths. They keep to the right, obey one-way streets and speed limits, and slow for corners. `city.movers(t, walking=False)` gives everyone's position and heading at a time, always in the same order, and each keeps its object number from picture to picture. KestrelBeam, the station's 3D map and the drones' cameras show the same traffic at the same second.
+Thousands of cars and people, some 8,500 and 2,700 round downtown San Diego, move along each city's real streets and footpaths. They keep to the right, obey one-way streets and speed limits, and slow for corners. `city.movers(t, walking=False)` gives everyone's position and heading at a time, always in the same order, and each keeps its object number from picture to picture. KestrelBeam, the station's 3D map and the drones' cameras show the same traffic at the same second.
 
 A dataset folder holds `rgb/`, `label/` and 16-bit `depth/` PNGs (centimetres, 0 for sky), `object/` arrays, `poses.csv`, and `annotations.json` with boxes and masks in COCO's format. `poses.csv` gives the camera's right, down and forward axes in north, east, down.
 

@@ -17,7 +17,7 @@
         role="img"
         aria-label="3D map of the city. Arrow keys move, Q and E turn, R and F tilt, plus and minus zoom."
       ></canvas>
-      <div id="labels" role="group" aria-label="Landmarks and companies"></div>
+      <div id="labels" role="group" aria-label="Towns, landmarks and companies"></div>
       <header>
         <h1>KestrelBeam</h1>
         <p id="where"></p>
@@ -66,13 +66,12 @@
         </section>
       </details>
       <form id="controls" aria-label="Map controls" hidden>
-        <label class="city">Area <select id="city-name"></select></label>
-        <label class="city">Go to <select id="town"><option value="">Town or landmark</option></select></label>
+        <label class="city">Area <select id="area"></select></label>
         <div id="places" role="group" aria-label="Views"></div>
         <label class="time">Time <input id="hour" type="range" min="5" max="22" step="0.1" value="16" /><output id="clock" for="hour"></output></label>
         <button type="button" id="mesh" aria-pressed="false" title="Show the triangles the city is built from">Mesh</button>
         <button type="button" id="traffic" aria-pressed="true" title="Let the cars and people move">Traffic</button>
-        <button type="button" id="landmark" aria-pressed="true" title="Show the names of landmarks">Landmarks</button>
+        <button type="button" id="landmark" aria-pressed="true" title="Show the names of towns and landmarks">Landmarks</button>
         <button type="button" id="company" aria-pressed="true" title="Show companies with their headquarters here">Companies</button>
         <button type="button" id="fly" class="go">Fly a drone</button>
       </form>
@@ -92,6 +91,7 @@
           <button type="button" id="eye" title="C">First person</button>
           <button type="button" id="again" title="R">Restart</button>
           <button type="button" id="swap" title="H">Change aircraft</button>
+          <button type="button" id="sound" aria-pressed="true">Sound</button>
           <button type="button" id="leave" title="Esc">Leave</button>
         </div>
       </section>

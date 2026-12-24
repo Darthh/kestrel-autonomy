@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "pillow>=10", "pymavlink>=2.4"]
+dependencies = ["numpy>=1.24", "pillow>=11.3", "pymavlink>=2.4"]
 keywords = ["drone", "uav", "simulator", "autonomy", "mavlink", "px4", "gps-denied"]
 classifiers = ["Programming Language :: C++", "Programming Language :: Python :: 3", "Topic :: Scientific/Engineering"]
 

@@ -1,53 +1,53 @@
 # KestrelBeam city data
 
-The flight simulator and the station's 3D map use the five squares of 8 × 8 km. KestrelBeam shows the same ones, but opens the two wide squares for San Diego and La Jolla.
+Two areas of 56 km east to west and 43 km north to south, one above the other. KestrelBeam opens either. The simulator, the station's 3D map and the Python camera use the squares of 8 × 8 km round their launch points.
 
-| Folder | Centre | Holds |
-| --- | --- | --- |
-| `san-diego` | 32.7089° N, 117.1620° W | Downtown, the bay and the whole Coronado Bridge, from the airport and Balboa Park in the north to Hotel del Coronado in the south |
-| `mission-bay` | 32.7760° N, 117.2182° W | The bay and Fiesta Island, SeaWorld, Mission Beach, Pacific Beach, Ocean Beach Pier and Old Town |
-| `la-jolla` | 32.8610° N, 117.2470° W | La Jolla, Mount Soledad, La Jolla Shores, UC San Diego, the Salk Institute and University City |
-| `san-diego-wide` | 32.7089° N, 117.1620° W | 20 × 20 km: also Mission Bay, Mission Valley, Point Loma, North Park, Encanto, National City, Naval Base San Diego and the Chula Vista bayfront |
-| `la-jolla-wide` | 32.8610° N, 117.2470° W | 16 × 16 km: also UTC, Sorrento Valley, Sorrento Mesa, Torrey Pines State Reserve, Clairemont and Pacific Beach |
-| `miramar` | 32.8800° N, 117.1430° W | The air station, Miramar Road and the south of Mira Mesa |
-| `oceanside` | 33.2050° N, 117.3600° W | The pier, the harbor and downtown, inland to the airport and Mission San Luis Rey |
+| Folder | Holds |
+| --- | --- |
+| `north-county` | San Onofre and Camp Pendleton, Oceanside, Vista, Carlsbad, San Marcos, Escondido, Valley Center, Encinitas, Rancho Santa Fe, Solana Beach and Rancho Bernardo |
+| `san-diego` | Del Mar, Torrey Pines, La Jolla, Mira Mesa, Miramar, Poway, Santee, Mission Bay, downtown and the bay, Coronado, La Mesa, National City, Chula Vista and Otay Ranch |
+| `around` | The land 20 km round both, in one coarse photo without buildings |
 
-Distances are metres on the WGS 84 ellipsoid and heights are metres above NAVD 88.
+Both lie on one plane of true metres, a transverse Mercator map with its middle at 32.9903° N, 117.2615° W, where the two areas meet. A position is metres east and north of the middle of its area. Heights are metres above NAVD 88.
+
+An area is cut into 56 × 43 tiles of 1 km. RRCC in a file's name is the tile's row and column, from the north-west.
 
 | File | Holds | Source |
 | --- | --- | --- |
-| `photo-RC.webp` | 49 aerial photos, row R and column C from the north-west, 0.56 m per pixel. A wide square has 16 × 16 or 13 × 13 of them, numbered 0 to f. The page fetches the few around the view | [USGS NAIP Plus](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer) for `san-diego` and `mission-bay`, and the 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) for the others |
-| `far-RC.webp` | The same photos at half size. The page fetches those within 5 km, the nearest first | |
-| `whole.webp` | The whole square in one small photo, for what is further off or has not loaded yet. `whole-small.webp`, 1,024 pixels each way, shows until it arrives | |
-| `height.i16` | Ground heights in decimetres, 10 m apart: 801 × 801 in an 8 km square | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
-| `city.bin` | Buildings, boats, bridge decks, trees, street lights and parked cars, packed in 16-bit words. In a wide square only what shows from far off: buildings over 14 m, the stand-ins for landmarks, bridge decks and street lights | Lidar, photos, Overture Maps and OpenStreetMap |
-| `block-RC.bin` | The low buildings, trees and parked cars on one photo tile of a wide square. It starts with nine 32-bit counts, one for each section of `city.bin`, and the sections follow. The page fetches those within 5 km, those ahead before those behind, and frees them when the view has moved on | Cut from the same data by [`split_beam_city.py`](../../../../tools/split_beam_city.py) |
-| `landmarks.bin` | Detailed models of the landmarks, compressed | [Modelled by hand](../../../../tools/beam_landmarks/) on the lidar, the photos and the mapped outlines |
-| `streets.bin` | 600 closed loops along real streets and footpaths, more in a wide square, with the speed at every point, for the cars and people that move | Overture Maps and OpenStreetMap |
-| `water.png` | The bay, the ocean and ponds | Overture Maps and OpenStreetMap |
-| `site.json` | Bounds in EPSG:3857 and the number of records in `city.bin` | |
+| `photo-RRCC.avif` | The aerial photo of a tile, 0.6 m per pixel. Tiles with fewer than 100 buildings, no shore and no landmark have none, to keep the site under the 1 GB that GitHub Pages takes | The 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) |
+| `far-RRCC.avif` | The same photo at half size, for every tile but the open sea. The page fetches those within 5 km, the nearest first | |
+| `mid-RRCC.avif` | 4 × 4 tiles at 3.9 m per pixel, for what is up to 15 km off. Rows and columns count in fours | |
+| `whole.webp` | The whole area at 14 m per pixel, for what is further off or has not loaded yet. `whole-small.webp` shows until it arrives | |
+| `height.i16` | Ground heights in decimetres, 50 m apart: 1,121 × 861, row by row from the north-west corner | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
+| `city.bin` | What shows from far off, in squares of 2 km: buildings over 14 m, the stand-ins for landmarks, bridge decks and street lights | Lidar, photos, Overture Maps and OpenStreetMap |
+| `block-RRCC.bin` | A tile's low buildings, boats, trees and parked cars, the loops along real streets and footpaths that moving cars and people follow, its ground 10 m apart, and its shore 2.5 m apart. The page fetches those within 5 km, those ahead before those behind, and frees them when the view has moved on | The same |
+| `landmarks.bin` | Detailed models of the landmarks | [Modelled by hand](../../../../tools/beam_landmarks/) on the lidar, the photos and the mapped outlines |
+| `water.png` | The sea, the bays and the lakes, 20 m per pixel | Overture Maps and OpenStreetMap |
+| `site.json` | The latitude and longitude of the middle, the size, and a digit for each tile: 0 open sea, 1 without a sharp photo, 2 with one | |
+
+The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them, and [`beam-area.ts`](../../beam-area.ts) and [`city.py`](../../../../tools/kestrel_tools/city.py) read them.
 
 ## How the city is made
 
-- **Buildings.** Footprints come from [Overture Maps](https://docs.overturemaps.org/guides/buildings/), release 2026-12-16. Heights come from the 2014 USGS lidar survey `CA_SanDiegoQL2_2014`, read from the [public point cloud](https://registry.opendata.aws/usgs-lidar/). Where the lidar shows a tower on a podium or plant rooms on a roof, the footprint is split into both.
+- **Buildings.** Footprints come from [Overture Maps](https://docs.overturemaps.org/guides/buildings/), release 2026-12-16. Heights come from the USGS lidar surveys `CA_SanDiegoQL2_2014` and `CA_SanDiego_2015_C17_1`, read from the [public point cloud](https://registry.opendata.aws/usgs-lidar/), and on the coast of Camp Pendleton from the 2016 [West Coast El Niño survey](https://planetarycomputer.microsoft.com/dataset/3dep-lidar-dsm). Where the lidar shows a tower on a podium or plant rooms on a roof, the footprint is split into both.
 - **Pitched roofs.** Where the lidar returns over a small house rise to a ridge, it gets a hipped roof of that height over its bounding rectangle.
-- **Landmarks.** Buildings, bridges, piers and ships have models of their own, among them USS Midway and its aircraft, the Coronado Bridge, downtown's towers, Balboa Park, the Giant Dipper, Geisel Library, Snapdragon Stadium, the towers of UTC and Mission San Luis Rey. The Navy's ships lie where the 2024 photo shows them, as types and not as named ships: their hull numbers are examples. Each takes the place of what the survey made of it, and of the ship or bridge that the photo shows on the water. Positions, outlines and heights are measured where there is lidar. Where there is none, as at Hotel del Coronado, heights come from published figures or are estimates. Windows, ornament and colors are drawn from what the buildings look like and are not surveyed. The two coasters' tracks are OpenStreetMap's, at the heights the lidar measured.
-- **Towers without a name.** In the wide squares, every tower over 34 m (28 m in La Jolla) gets facades, balconies and a roof in the style of its height and shape. Its outline and height are surveyed, the rest is made up.
-- **Boats and docks.** Pale, compact shapes that the photo shows on the bay are raised out of the water. Boats packed side by side stay flat.
+- **Landmarks.** Buildings, bridges, piers and ships have models of their own, among them USS Midway and its aircraft, the Coronado Bridge, downtown's towers, Balboa Park, the Giant Dipper, Geisel Library, Snapdragon Stadium, the towers of UTC, Mission San Luis Rey and the domes of San Onofre. The Navy's ships lie where the 2024 photo shows them, as types and not as named ships: their hull numbers are examples. Each takes the place of what the survey made of it, and of the ship or bridge that the photo shows on the water. Positions, outlines and heights are measured where there is lidar. Where there is none, as at Hotel del Coronado, heights come from published figures or are estimates. Windows, ornament and colors are drawn from what the buildings look like and are not surveyed. The two coasters' tracks are OpenStreetMap's, at the heights the lidar measured.
+- **Towers without a name.** Every other tower over 30 m gets facades, balconies and a roof in the style of its height and shape. Its outline and height are surveyed, the rest is made up.
+- **Boats and docks.** Pale, compact shapes that the photo shows on the water near land are raised out of it. Boats packed side by side stay flat.
 - **Bridges.** Road and rail lines marked as bridges take their deck height from the lidar. Their asphalt, lane markings and piers are drawn and are not surveyed.
 - **Trees.** Each tree is a peak in the lidar canopy that is still green in the near-infrared photo. Where there is no lidar, trees are placed on rough green spots in the photo and their heights are guesses.
 - **Street lights and parked cars.** They follow the mapped roads. Their positions are illustrative.
 - **Traffic and people.** Each loop leaves a junction at random and comes back the quickest way, by the map's connections, one-way streets and speed limits. Cars use the roads, and people the footpaths and the sides of quiet streets. Who is where is made up.
-- **Land outside the square.** This is the [survey field map](../atlas/README.md) round it, at about 10 m per pixel, without buildings.
+- **Land outside the areas.** NAIP again, at 30 m per pixel. South of the border and out at sea, where NAIP stops, it is a 2024 [Sentinel-2](https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a) picture in matching colors.
 
 ## Limits
 
-- The public lidar leaves out whole tiles. In San Diego they are on the waterfront and around the naval bases, about 36% of the land. At Miramar they cover the air station, and at Oceanside the Marine base. There, and for buildings newer than 2014, heights come from the map data, or default to 6 m where the map has none.
+- The public lidar leaves out Miramar, the Navy's bases round the bay and the west of Camp Pendleton away from the coast. There, and for buildings newer than 2015, heights come from the map data, or default to 6 m where the map has none.
 - The photos have 0.6 m of real detail. Closer in, windows, doors, wall colours, roof courses and the grain of the ground are generated. Tall towers lean in the photos, so their roofs are plain.
 - In the simulator every building is a block with a flat roof at its highest point, and a landmark is a few such blocks in its shape. They are in `city.bin`, marked so that the page does not draw them. Trees, street lights and cars are drawn but not solid, and courtyards are filled in.
 
 ## Licences
 
-USGS photos, terrain and lidar are in the public domain. `city.bin`, `streets.bin` and `water.png` contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
+USGS photos, terrain and lidar are in the public domain. The buildings, streets and water contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `around` contains modified Copernicus Sentinel data 2024.
 
-[Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER mission-bay` rebuilds one city, and `--keep-pictures` rebuilds it without its photos, which is enough after a change to a landmark.
+[Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER san-diego` rebuilds one area, and `--keep-pictures` rebuilds it without its photos, which is enough after a change to a landmark.

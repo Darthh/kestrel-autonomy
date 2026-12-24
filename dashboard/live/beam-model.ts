@@ -1,37 +1,26 @@
-// KestrelBeam's city data and geometry. x is east, y north and z up, in metres from the middle of
-// the square. tools/build_beam_city.py writes the packed file this reads.
-import type { SiteMeta } from "./geography.ts";
+// KestrelBeam's buildings, bridges and trees and their geometry. x is east, y north and z up, in metres from the middle of the
+// square of the map that a part of the data covers. tools/build_beam_city.py writes the packed files.
 
-/** Metres on each side of a square, unless its site.json gives another size. */
+/** Metres across which a part spreads its positions, unless it says otherwise. The Drone Simulator's blocks use this. */
 export const SIZE = 8000;
 export type Vec3 = [number, number, number];
 
-/** The sections of city.bin in file order, with the 16-bit words each record takes. */
+/** The sections of a part in file order, with the 16-bit words each record takes. */
 const LAYOUT = { prisms: 4, rings: 1, points: 2, triangles: 3, trees: 4, lights: 3, cars: 4, decks: 2, deckPoints: 3 };
 type Section = keyof typeof LAYOUT;
+export const SECTIONS = Object.keys(LAYOUT) as Section[];
 export type City = Record<Section, Uint16Array>;
-/** A wide city also says how large it is and into how many photo tiles a side it is cut. */
-export type CityMeta = SiteMeta & { counts: Record<Section, number>; size?: number; tiles?: number };
 
-export function unpack(data: ArrayBuffer, counts: CityMeta["counts"], skip = 0): City {
+/** Reads a part that starts at a byte of a file, given the number of records in each section, and where it ends. */
+export function unpack(data: ArrayBuffer, counts: ArrayLike<number>, at = 0): { city: City; end: number } {
   const city = {} as City;
-  let at = skip / 2;
-  for (const name of Object.keys(LAYOUT) as Section[]) {
-    const words = counts[name] * LAYOUT[name];
-    if ((at + words) * 2 > data.byteLength) throw new Error("Incomplete city data");
-    city[name] = new Uint16Array(data, at * 2, words);
-    at += words;
-  }
-  if (at * 2 !== data.byteLength) throw new Error("City data does not match its index");
-  return city;
-}
-
-/** The low buildings, trees and cars on one photo tile of a wide city: a block-RC.bin (tools/split_beam_city.py), which starts
- *  with the count of each section in 32 bits. */
-export function unpackBlock(data: ArrayBuffer): City {
-  const names = Object.keys(LAYOUT) as Section[],
-    counts = new Uint32Array(data, 0, names.length);
-  return unpack(data, Object.fromEntries(names.map((name, i) => [name, counts[i]])) as CityMeta["counts"], counts.byteLength);
+  SECTIONS.forEach((name, i) => {
+    const words = counts[i] * LAYOUT[name];
+    if (at + 2 * words > data.byteLength) throw new Error("Incomplete city data");
+    city[name] = new Uint16Array(data, at, words);
+    at += 2 * words;
+  });
+  return { city, end: at };
 }
 
 /** A ball round a place in the city, metres. */
@@ -377,15 +366,15 @@ export const cross = (a: Vec3, b: Vec3): Vec3 => [
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Column-major matrix that maps a square of ground, as the sun sees it, onto a shadow map. The
- *  depth always spans the whole city, so buildings outside the square still cast into it. */
-export function sunMatrix(sun: Vec3, minZ: number, maxZ: number, middle = [0, 0], half = SIZE / 2, size = SIZE) {
+ *  depth spans `deep` metres each way, so that buildings outside the square still cast into it. */
+export function sunMatrix(sun: Vec3, minZ: number, maxZ: number, middle = [0, 0], half = SIZE / 2, deep = half) {
   const flat = Math.hypot(sun[0], sun[1]) || 1;
   const right: Vec3 = [-sun[1] / flat, sun[0] / flat, 0];
   const axes = [right, cross(sun, right), sun.map((v) => -v) as Vec3];
   const box = ([cx, cy]: number[], h: number) =>
     [cx - h, cx + h].flatMap((x) => [cy - h, cy + h].flatMap((y) => [minZ, maxZ].map((z): Vec3 => [x, y, z])));
   const near = box(middle, half),
-    all = box([0, 0], size / 2);
+    all = box(middle, deep);
   const m = new Float32Array(16);
   axes.forEach((axis, row) => {
     const reach = (row === 2 ? all : near).map((c) => dot(axis, c));

@@ -1,4 +1,4 @@
-// The names over a KestrelBeam city: its landmarks, and the companies of feargreedflow.com/company-world-map that have their
+// The names over a KestrelBeam area: its towns and landmarks, and the companies of feargreedflow.com/company-world-map that have their
 // headquarters there.
 import type { Vec3 } from "./beam-model.ts";
 import type { Shot } from "./beam-scene.ts";
@@ -16,6 +16,37 @@ export interface Company extends Landmark {
   /** Its logo in assets/companies. */
   logo: string;
 }
+/** Cities, whose names show from far off, and then the neighborhoods and smaller towns. */
+export const CITIES: Landmark[] = [
+  { name: "Downtown San Diego", at: [32.7157, -117.161] }, { name: "La Jolla", at: [32.8402, -117.2741] }, { name: "Chula Vista", at: [32.6401, -117.0842] },
+  { name: "Coronado", at: [32.6915, -117.1767] }, { name: "National City", at: [32.6781, -117.0992] }, { name: "La Mesa", at: [32.7678, -117.0231] },
+  { name: "Santee", at: [32.8384, -116.9739] }, { name: "Poway", at: [32.9628, -117.0359] }, { name: "Del Mar", at: [32.9595, -117.2653] },
+  { name: "Mira Mesa", at: [32.9156, -117.1439] }, { name: "Otay Ranch", at: [32.6214, -116.9709] }, { name: "Oceanside", at: [33.1959, -117.3795] },
+  { name: "Carlsbad", at: [33.1605, -117.3480] }, { name: "Encinitas", at: [33.0432, -117.285] }, { name: "Vista", at: [33.2021, -117.2425] },
+  { name: "San Marcos", at: [33.1353, -117.1743] }, { name: "Escondido", at: [33.1217, -117.0815] }, { name: "Solana Beach", at: [32.9919, -117.2678] },
+  { name: "Rancho Bernardo", at: [33.0228, -117.0744] }, { name: "Valley Center", at: [33.2184, -117.0342] },
+];
+export const TOWNS: Landmark[] = [
+  { name: "Pacific Beach", at: [32.7978, -117.2403] }, { name: "Mission Beach", at: [32.771, -117.252] }, { name: "Ocean Beach", at: [32.748, -117.248] },
+  { name: "Point Loma", at: [32.7265, -117.2445] }, { name: "Mission Hills", at: [32.753, -117.1835] }, { name: "Hillcrest", at: [32.7483, -117.161] },
+  { name: "North Park", at: [32.7484, -117.1302] }, { name: "University Heights", at: [32.76, -117.145] }, { name: "Normal Heights", at: [32.7633, -117.1184] },
+  { name: "Kensington", at: [32.764, -117.106] }, { name: "City Heights", at: [32.7497, -117.101] }, { name: "College Area", at: [32.77, -117.075] },
+  { name: "South Park", at: [32.724, -117.1295] }, { name: "Golden Hill", at: [32.7162, -117.1361] }, { name: "East Village", at: [32.712, -117.151] },
+  { name: "Barrio Logan", at: [32.6939, -117.138] }, { name: "Logan Heights", at: [32.7012, -117.1296] }, { name: "Encanto", at: [32.7113, -117.0581] },
+  { name: "Mission Valley", at: [32.7705, -117.1523] }, { name: "Linda Vista", at: [32.7898, -117.1676] }, { name: "Clairemont", at: [32.8195, -117.1823] },
+  { name: "Kearny Mesa", at: [32.8289, -117.1424] }, { name: "Serra Mesa", at: [32.8029, -117.1388] }, { name: "Tierrasanta", at: [32.8292, -117.1036] },
+  { name: "Bird Rock", at: [32.815, -117.27] }, { name: "La Jolla Shores", at: [32.858, -117.255] }, { name: "University City", at: [32.8672, -117.2136] },
+  { name: "Sorrento Valley", at: [32.8942, -117.216] }, { name: "Sorrento Mesa", at: [32.9001, -117.1895] }, { name: "Carmel Valley", at: [32.9434, -117.214] },
+  { name: "Rancho Peñasquitos", at: [32.9577, -117.1285] }, { name: "Scripps Ranch", at: [32.915, -117.1025] }, { name: "Carmel Mountain Ranch", at: [32.9804, -117.0784] },
+  { name: "San Carlos", at: [32.8043, -117.0375] }, { name: "Allied Gardens", at: [32.7927, -117.0804] }, { name: "Lemon Grove", at: [32.7426, -117.0314] },
+  { name: "Spring Valley", at: [32.7308, -116.9714] }, { name: "Bonita", at: [32.6578, -117.03] }, { name: "Eastlake", at: [32.651, -116.9662] },
+  { name: "Paradise Hills", at: [32.6784, -117.057] }, { name: "Silver Strand", at: [32.642, -117.147] }, { name: "Coronado Cays", at: [32.6252, -117.1372] },
+  { name: "Rancho Santa Fe", at: [33.0203, -117.2028] }, { name: "Cardiff-by-the-Sea", at: [33.0225, -117.28] }, { name: "Leucadia", at: [33.069, -117.3036] },
+  { name: "La Costa", at: [33.0818, -117.2369] }, { name: "Olivenhain", at: [33.0461, -117.2345] }, { name: "San Elijo Hills", at: [33.0984, -117.2] },
+  { name: "Lake San Marcos", at: [33.1236, -117.2072] }, { name: "4S Ranch", at: [33.0199, -117.1103] }, { name: "Harmony Grove", at: [33.0991, -117.1351] },
+  { name: "Hidden Meadows", at: [33.2253, -117.1125] }, { name: "Bonsall", at: [33.2887, -117.2259] }, { name: "Pala", at: [33.3653, -117.0767] },
+  { name: "Pauma Valley", at: [33.3034, -116.9814] }, { name: "San Pasqual Valley", at: [33.091, -116.999] },
+];
 /** The best known first: where two labels would overlap, the first one stays. */
 export const LANDMARKS: Landmark[] = [
   { name: "USS Midway", at: [32.71374, -117.17521] },
@@ -67,6 +98,47 @@ export const LANDMARKS: Landmark[] = [
   { name: "Oceanside Harbor", at: [33.2078, -117.395], away: 1200 },
   { name: "Mission San Luis Rey", at: [33.23229, -117.31962], away: 260 },
   { name: "Top Gun House", at: [33.1944, -117.3832], away: 200 },
+  { name: "UC San Diego", at: [32.8794, -117.2359], away: 1300 },
+  { name: "Aventine", at: [32.87105, -117.2267], away: 420 },
+  { name: "Westfield UTC", at: [32.87105, -117.21134], away: 700 },
+  { name: "Fiesta Island", at: [32.7765, -117.2145], away: 1700 },
+  { name: "Sail Bay", at: [32.7853, -117.2459], away: 1300 },
+  { name: "Garnet Avenue", at: [32.7979, -117.2508], away: 620 },
+  { name: "Kate Sessions Park", at: [32.81111, -117.23726], away: 900 },
+  { name: "Fashion Valley", at: [32.76817, -117.16703], away: 800 },
+  { name: "Torrey Pines Gliderport", at: [32.88988, -117.25115], away: 600 },
+  { name: "Lake Miramar", at: [32.9138, -117.099], away: 1700 },
+  { name: "Montgomery-Gibbs Airport", at: [32.8157, -117.1396], away: 1500 },
+  { name: "Mission Trails", at: [32.8221, -117.0627], away: 2400 },
+  { name: "Cowles Mountain", at: [32.8128, -117.0319], away: 1800 },
+  { name: "Lake Murray", at: [32.7862, -117.0415], away: 1700 },
+  { name: "Santee Lakes", at: [32.8475, -117.0045], away: 1500 },
+  { name: "Mount Helix", at: [32.767, -116.9832], away: 700 },
+  { name: "Sweetwater Reservoir", at: [32.6969, -116.987], away: 2400 },
+  { name: "Living Coast Discovery Center", at: [32.64007, -117.11041], away: 600 },
+  { name: "Chula Vista Marina", at: [32.62606, -117.10217], away: 900 },
+  { name: "Otay Ranch Town Center", at: [32.6243, -116.9673], away: 800 },
+  { name: "Old Poway Park", at: [32.96971, -117.03635], away: 500 },
+  { name: "Lake Poway", at: [33.0045, -117.0085], away: 1500 },
+  { name: "San Onofre Nuclear Generating Station", at: [33.36891, -117.55487], away: 700 },
+  { name: "San Onofre State Beach", at: [33.3476, -117.5208], away: 1400 },
+  { name: "Legoland California", at: [33.12618, -117.31105], away: 900 },
+  { name: "Carlsbad Flower Fields", at: [33.1236, -117.3178], away: 900 },
+  { name: "McClellan–Palomar Airport", at: [33.1279, -117.2792], away: 1700 },
+  { name: "Batiquitos Lagoon", at: [33.0897, -117.2881], away: 2000 },
+  { name: "Moonlight Beach", at: [33.0475, -117.2977], away: 700 },
+  { name: "Self-Realization Fellowship", at: [33.0347, -117.2937], away: 500 },
+  { name: "San Elijo Lagoon", at: [33.0097, -117.2622], away: 2000 },
+  { name: "Del Mar Fairgrounds", at: [32.9742, -117.2628], away: 1100 },
+  { name: "San Diego Zoo Safari Park", at: [33.0973, -116.997], away: 1500 },
+  { name: "Lake Hodges", at: [33.0634, -117.1127], away: 2400 },
+  { name: "Cal State San Marcos", at: [33.1287, -117.1597], away: 900 },
+  { name: "California Center for the Arts", at: [33.1222, -117.0848], away: 500 },
+  { name: "Palomar Medical Center", at: [33.12199, -117.12158], away: 600 },
+  { name: "Westfield North County", at: [33.0707, -117.0654], away: 800 },
+  { name: "Dixon Lake", at: [33.1602, -117.0434], away: 1500 },
+  { name: "Lake Calavera", at: [33.1697, -117.2862], away: 1300 },
+  { name: "Oceanside Airport", at: [33.2179, -117.3515], away: 1300 },
 ];
 /** The largest first. Places are the map's own, moved onto the right roof. */
 export const COMPANIES: Company[] = [
@@ -85,32 +157,36 @@ export function project({ eye, right, up, forward, lens }: Pick<Shot, "eye" | "r
   return { u: 0.5 + (0.5 * x * lens[0]) / z, v: 0.5 - (0.5 * y * lens[1]) / z, z };
 }
 
+type Kind = "town" | "landmark" | "company";
 export class Labels {
-  declare marks: { place: Vec3; label: HTMLButtonElement; kind: "landmark" | "company" }[];
+  /** `reach` is how far off a name still shows, in metres. */
+  declare marks: { place: Vec3; label: HTMLButtonElement; kind: Kind; reach: number }[];
   declare roof: (x: number, y: number) => number;
-  /** `spot` turns a latitude and longitude into metres in the city, or null outside it, and `roof` gives the height there. */
+  /** `spot` turns a latitude and longitude into metres in the area, or null outside it, and `roof` gives the height there. */
   constructor(layer: HTMLElement, spot: (lat: number, lon: number) => [number, number] | null, roof: (x: number, y: number) => number, visit: (place: Vec3, away: number) => void) {
     this.roof = roof;
-    this.marks = [...LANDMARKS, ...COMPANIES].flatMap((sight) => {
-      const here = spot(...sight.at);
-      if (!here) return [];
-      const place: Vec3 = [...here, roof(...here)];
-      const label = document.createElement("button");
-      label.type = "button";
-      label.append(sight.name);
-      const company = "logo" in sight;
-      if (company) {
-        const { name, symbol, logo } = sight as Company;
-        label.title = symbol ? `${name} (${symbol})` : `${name}, private company`;
-        const image = new Image(24, 24);
-        image.src = `assets/companies/${logo}.png`;
-        image.alt = "";
-        label.prepend(image);
-      }
-      label.onclick = () => visit(place, sight.away ?? 520);
-      layer.append(label);
-      return [{ place, label, kind: company ? "company" : "landmark" }];
-    });
+    const add = (sights: Landmark[], kind: Kind, reach: number, usual: number) =>
+      sights.flatMap((sight) => {
+        const here = spot(...sight.at);
+        if (!here) return [];
+        const place: Vec3 = [...here, roof(...here)];
+        const label = document.createElement("button");
+        label.type = "button";
+        label.className = kind;
+        label.append(sight.name);
+        if (kind === "company") {
+          const { name, symbol, logo } = sight as Company;
+          label.title = symbol ? `${name} (${symbol})` : `${name}, private company`;
+          const image = new Image(24, 24);
+          image.src = `assets/companies/${logo}.png`;
+          image.alt = "";
+          label.prepend(image);
+        }
+        label.onclick = () => visit(place, sight.away ?? usual);
+        layer.append(label);
+        return [{ place, label, kind, reach }];
+      });
+    this.marks = [...add(CITIES, "town", 90000, 2300), ...add(LANDMARKS, "landmark", 14000, 520), ...add(COMPANIES, "company", 14000, 520), ...add(TOWNS, "town", 14000, 1700)];
   }
 
   /** Lift the labels onto roofs that have loaded since. */
@@ -121,17 +197,21 @@ export class Labels {
   /** Move every label to its place in this shot, and hide what is behind the camera, far off or under another label. */
   show(shot: Shot, width: number, height: number) {
     const taken: number[][] = [];
-    for (const { place, label } of this.marks) {
+    for (const { place, label, reach } of this.marks) {
       if (label.hidden) continue;
       const { u, v, z } = project(shot, place);
-      const [x, y] = [u * width, v * height],
-        w = label.offsetWidth || 150,
-        box = [x - w / 2, y - 80, x + w / 2, y - 44];
-      const hidden = z < 5 || z > 14000 || box[2] < 0 || box[0] > width || y < 0 || box[1] > height || taken.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]);
+      const [x, y] = [u * width, v * height];
+      let hidden = z < 5 || z > reach || x < -200 || x > width + 200 || y < 0 || y > height + 80;
+      if (!hidden) {
+        const w = label.offsetWidth || 150,
+          box = [x - w / 2, y - 80, x + w / 2, y - 44];
+        hidden = box[2] < 0 || box[0] > width || box[1] > height || taken.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]);
+        if (!hidden) {
+          taken.push(box);
+          label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-80px)`;
+        }
+      }
       label.style.visibility = hidden ? "hidden" : "visible";
-      if (hidden) continue;
-      taken.push(box);
-      label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-80px)`;
     }
   }
 }
