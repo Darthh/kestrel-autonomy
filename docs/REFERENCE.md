@@ -107,7 +107,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults; optionally with the rotor, turbulence and aerodynamic models above. |
 | Reproducibility | Portable seeded RNG: the same scenario and seed replay bit for bit, and a unit test checks it. |
-| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). `--check` scores each run in memory against the `expect_*` lines in its scenario file, prints every check and exits with 3 when one fails; Python runs every scenario through the same batches and makes the same checks. `kestrel_tools.sensitivity` ranks which uncertain inputs drive a result (Sobol indices) and estimates rare failure probabilities by importance sampling. `kestrel_tools.experiment` runs full-factorial designs over scenario keys and tabulates measures with bootstrap intervals. |
+| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). `--check` scores each run in memory against the `expect_*` lines in its scenario file, prints every check and exits with 3 when one fails; Python runs every scenario through the same batches and makes the same checks. `kestrel_study` flies whole studies in one process: a search for failures, which uncertain inputs drive a result (Sobol indices), rare failure probabilities by importance sampling, and full-factorial designs over scenario keys with bootstrap intervals. |
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU logs of EuRoC `V1_02_medium` and `V1_01_easy` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
@@ -781,19 +781,19 @@ Three tries failed first. Counting a relay holding exactly 0.8 × range from its
 
 ## Finding failures
 
-Twenty seeds per scenario show that a flight works on average. They do not show where it breaks. `kestrel_tools.falsify` searches a scenario's operating envelope for the flights that break its own `expect_*` lines.
+Twenty seeds per scenario show that a flight works on average. They do not show where it breaks. `kestrel_study falsify` searches a scenario's operating envelope for the flights that break its own `expect_*` lines.
 
 - **The envelope.** You state the keys that may vary, as templates whose `{lo:hi}` placeholders are sampled. `{+lo:hi}` adds to the previous placeholder, so windows stay ordered.
 - **The search.** Each flight is scored by its smallest margin on any check, as a share of the limit (negative is a failure). The cross-entropy method steers the samples toward the least robust flights.
 - **The output.** Each failure found is written out as a scenario file that reproduces it, ready to become a regression test. The exit status is 1 when a failure was found.
 
 ```bash
-PYTHONPATH=tools python -m kestrel_tools.falsify gps_denied_survey \
+./build/kestrel_study falsify gps_denied_survey \
     --vary "wind_speed={0:12}" --vary "wind_from={0:360}" --vary "wind_gust={0:2}" \
-    --vary "vo_bias_sigma={0.05:0.3}" --vary "vo_scale_sigma={0:0.05}" --seeds 1 2
+    --vary "vo_bias_sigma={0.05:0.3}" --vary "vo_scale_sigma={0:0.05}" --seeds 1,2
 ```
 
-What the first searches found (96 flights each, about a minute):
+Every flight runs in the same process and is scored in memory, so nothing is written per flight. The scenario is a name in `scenarios/` (or in the folder `--scenarios` gives) or a `.cfg` path; `--set key=value` changes it for the whole study. What the first searches found (96 flights each):
 
 | Scenario | Envelope searched | Least robust flight |
 | --- | --- | --- |
@@ -850,18 +850,18 @@ A cause here is a condition of the scenario, not a line of code. It says what to
 
 ## Sensitivity and failure probability
 
-The failure search finds *where* a scenario breaks. `kestrel_tools.sensitivity` answers two other questions about the same envelope, given in the same `--vary` templates (each `{lo:hi}` placeholder is one input, uniform over its range):
+The failure search finds *where* a scenario breaks. `kestrel_study sobol` and `kestrel_study failure` answer two other questions about the same envelope, given in the same `--vary` templates (each `{lo:hi}` placeholder is one input, uniform over its range):
 
 - **Which inputs drive a result** (`sobol`). Saltelli sampling, `n × (inputs + 2)` runs, gives Sobol first-order indices S1 (the share of a metric's variance an input causes alone; Saltelli et al. 2010) and total indices ST (its share including every interaction; Jansen 1999), with bootstrap 95 % intervals. The run's random seed is one more input, so the table also says how much of the spread is just the noise of one flight.
 - **How likely a rare failure is** (`failure`). The probability that a flight breaks one of the scenario's `expect_*` limits (robustness below zero, as in the failure search), by the multilevel cross-entropy method with a Gaussian proposal in standard-normal space and one final importance-sampling stage with exact likelihood-ratio weights. It reports a 95 % interval, the runs it cost and the plain Monte Carlo runs the same standard error would need; `--mc-runs` also runs plain Monte Carlo (Wilson interval) beside it. The seed is not importance-sampled: it is drawn from its own distribution on every run.
 
-Both estimators are plain numpy and are checked on functions with known answers (the Ishigami function's indices, a 10⁻⁴ corner probability).
+Both estimators take any function of the unit cube, and are checked on ones with known answers (the Ishigami function's indices, a 10⁻⁴ corner probability). The figures below came from their first version, in Python: the method is the same, the random draws are not, so a rerun lands inside the intervals but not on the same digits.
 
 ```bash
-PYTHONPATH=tools python -m kestrel_tools.sensitivity sobol gps_denied_survey -n 256 \
+./build/kestrel_study sobol gps_denied_survey -n 256 \
     --vary "wind_speed={0:12}" --vary "accel_noise={0.02:0.3}" --vary "gyro_noise={0.0005:0.01}" \
     --vary "vo_delay={0:0.3}" --metric landing_error --metric max_err_denied
-PYTHONPATH=tools python -m kestrel_tools.sensitivity failure gps_denied_survey --runs 200 --levels 15 \
+./build/kestrel_study failure gps_denied_survey --runs 200 --levels 15 \
     --mc-runs 1400 --vary "vo_sigma={0.05:0.3}" --vary "vo_bias_sigma={0.05:0.4}" \
     --vary "vo_scale_sigma={0:0.06}" --vary "wind_speed={0:12}"
 ```
@@ -896,7 +896,7 @@ The bias accounts for about two-thirds of the variance; the scale error, which t
 
 ## Designed experiments
 
-AFSIM is mostly used for studies: the same mission flown many times while a few things change, with the answer as a table. `kestrel_tools.experiment` does that over any scenario. An experiment file names the scenario, the seeds, each factor (a scenario key and its levels, separated by `|`, so a level can be a whole `platforms` line) and the measures to tabulate (names from `metrics.swarm_metrics` or `metrics.compute`):
+AFSIM is mostly used for studies: the same mission flown many times while a few things change, with the answer as a table. `kestrel_study experiment` does that over any scenario. An experiment file names the scenario, the seeds, each factor (a scenario key and its levels, separated by `|`, so a level can be a whole `platforms` line) and the measures to tabulate (any metric of the run, such as those in `score.json` from `--check`):
 
 ```
 scenario = armor_column
@@ -907,10 +907,10 @@ measures = custody, shot_down, track_error_mean, min_separation
 ```
 
 ```bash
-PYTHONPATH=tools python -m kestrel_tools.experiment experiments/armor_column_radio.exp --out results/radio
+./build/kestrel_study experiment experiments/armor_column_radio.exp --out results/radio
 ```
 
-Every design point of the full factorial runs on every seed, in parallel, through `kestrel_swarm` or `kestrel_sim` as the scenario needs. It writes `experiment.csv` (one row per point and seed, with whether the seed passed every `expect_` check) and `experiment.md`, where each cell is the mean over seeds with a bootstrap 95 % interval (percentile method, fixed resampling seed). A seed that crashes counts as failed and has no measures; a cell with fewer samples than seeds says how many it has. A design the simulator refuses stops the run with exit status 2. That file, run on seeds 1 to 10:
+Every design point of the full factorial runs on every seed, in parallel, one drone or a swarm. It writes `experiment.csv` (one row per point and seed, with whether the seed passed every `expect_` check) and `experiment.md`, where each cell is the mean over seeds with a bootstrap 95 % interval (percentile method, fixed resampling seed). A seed whose flight stops with an error counts as failed and has no measures; a cell with fewer samples than seeds says how many it has. A design the simulator refuses stops the run with exit status 2. That file, run on seeds 1 to 10:
 
 | comm_drop | agents | passed | custody | shot_down | track_error_mean | min_separation |
 |---|---|---|---|---|---|---|
@@ -1296,6 +1296,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | Fault combinations (pytest) | The simulator accepts every fault in the catalogue at both ends of its range; faults that do not fit are skipped; a right return home or landing in place survives; an interaction is told from a fault that fails alone; results repeat and a written scenario reproduces its failure. | [`tools/tests/test_combos.py`](../tools/tests/test_combos.py) |
 | Failure investigator (pytest) | It finds one planted cause among harmless conditions, tells two outages that are both needed from two that are each enough, blames nothing when a check only expects a reaction, does not call a condition that tipped one seed a cause, and writes a smallest scenario that fails alone. | [`tools/tests/test_investigate.py`](../tools/tests/test_investigate.py) |
 | Air traffic and UTM (GoogleTest, pytest) | Geodetic round trip; BlueSky-style conflict times for head-on, crossing (closest point of approach), height-separated, time-separated and climbing legs, and the timing buffer; first-come-first-served deconfliction keeps the first filer, re-altitudes or delays the rest, and refuses past the maximum delay; OpenSky-style CSV parsing (empty fields, bad files); ADS-B In drop rate, 25 ft altitude steps and expiry; Remote ID field encoding and accuracy categories. Every UTM scenario meets its expectations; the committed traffic sample is the generated one; without deconfliction flights and traffic come close; ADS-B drops about its share and a drone avoids the traffic it hears; Remote ID is 1 Hz per drone and its declared accuracy holds 95 % of the time. | [`tests/test_utm.cpp`](../tests/test_utm.cpp), [`tools/tests/test_utm.py`](../tools/tests/test_utm.py) |
+| Studies (GoogleTest) | Sobol indices match the Ishigami function's analytic values and an additive model's; rows with a missing metric are dropped; over 40 random seeds, importance sampling averages to a known 10⁻⁴ failure probability and its 95 % intervals cover it; the Wilson interval stays sane with no failures; the failure search finds one, and the scenario it writes reproduces it; experiment files, tables and bootstrap intervals; one thread or four give the same search. | [`tests/test_study.cpp`](../tests/test_study.cpp) |
 | Sensitivity and failure probability (pytest) | Sobol indices match the Ishigami function's analytic values and an additive model's; rows with a missing metric are dropped; cross-entropy importance sampling brackets a known 10⁻⁴ failure probability for under a twentieth of plain Monte Carlo's runs; the Wilson interval stays sane with no failures; the simulator model returns metrics and robustness. | [`tools/tests/test_sensitivity.py`](../tools/tests/test_sensitivity.py) |
 | Metric logic (GoogleTest) | NEES, glitch and outage windows, vehicle custody, early alarms, fences and expiring zones, reassigned lanes, margins, unknown and unreadable rules, ensemble NEES bounds, and that scoring leaves a flight unchanged. | [`tests/test_scoring.cpp`](../tests/test_scoring.cpp) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, vehicle custody matched without identities, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](../tools/tests/test_metrics.py) |
@@ -1340,6 +1341,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 .
 ├── apps/kestrel_sim.cpp        # CLI: run one scenario, write telemetry/events/summary
 ├── apps/kestrel_swarm.cpp      # CLI: multi-drone search, write swarm.json
+├── apps/kestrel_study.cpp      # CLI: failure search, sensitivity, failure probability, experiments
 ├── apps/kestrel_utm.cpp        # CLI: operators' flights, deconfliction, ADS-B, Remote ID -> utm.json
 ├── apps/kestrel_replay.cpp     # CLI: run the filter on a real EuRoC IMU log
 ├── apps/kestrel_bench.cpp      # Filter timings; fails if the hot loop allocates

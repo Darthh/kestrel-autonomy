@@ -1,5 +1,5 @@
 # How do radio loss and fleet size change custody of the escorted column, and what do they cost?
-# Run with: PYTHONPATH=tools python -m kestrel_tools.experiment experiments/armor_column_radio.exp --out results/radio
+# Run with: ./build/kestrel_study experiment experiments/armor_column_radio.exp --out results/radio
 scenario = armor_column
 seeds = 1-10
 factor comm_drop = 0 | 0.5

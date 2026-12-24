@@ -1,6 +1,5 @@
 #pragma once
 
-#include <charconv>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -8,17 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "kestrel/batch.hpp"
 #include "kestrel/config.hpp"
 
 namespace kestrel {
-
-inline std::uint64_t parseSeed(const std::string& text) {
-  std::uint64_t seed = 0;
-  const auto end = text.data() + text.size();
-  const auto result = std::from_chars(text.data(), end, seed);
-  if (result.ec != std::errc{} || result.ptr != end) throw std::runtime_error("invalid seed '" + text + "'");
-  return seed;
-}
 
 struct ScenarioArgs {
   std::string path;

@@ -2,13 +2,47 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <mutex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace kestrel {
+
+inline std::uint64_t parseSeed(const std::string& text) {
+  std::uint64_t seed = 0;
+  const auto end = text.data() + text.size();
+  const auto result = std::from_chars(text.data(), end, seed);
+  if (result.ec != std::errc{} || result.ptr != end) throw std::runtime_error("invalid seed '" + text + "'");
+  return seed;
+}
+
+// "1-20" or "1,4,9" (or a mix) -> the seeds in order.
+inline std::vector<std::uint64_t> parseSeeds(const std::string& spec) {
+  std::vector<std::uint64_t> seeds;
+  std::unordered_set<std::uint64_t> seen;
+  if (spec.empty() || spec.back() == ',') throw std::runtime_error("seeds need a nonempty list, such as 1-20 or 1,4,9");
+  std::istringstream in(spec);
+  for (std::string item; std::getline(in, item, ',');) {
+    const auto dash = item.find('-');
+    const std::uint64_t a = parseSeed(item.substr(0, dash));
+    const std::uint64_t b = dash == std::string::npos ? a : parseSeed(item.substr(dash + 1));
+    if (b < a || b - a > 1000000) throw std::runtime_error("bad seed range '" + item + "'");
+    for (std::uint64_t k = a;; ++k) {
+      if (!seen.insert(k).second) throw std::runtime_error("duplicate seed " + std::to_string(k));
+      seeds.push_back(k);
+      if (k == b) break;  // stop before incrementing UINT64_MAX
+    }
+  }
+  return seeds;
+}
 
 // Calls fn(i) once for every i in [0, n) on up to `threads` std::threads (the caller's
 // included), handing out indices in order as threads free up. Each call must touch only its

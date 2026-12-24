@@ -74,6 +74,7 @@ add_library(kestrel
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp
+  src/study.cpp
   src/swarm.cpp
   src/telemetry_log.cpp
   src/trajectory.cpp
@@ -99,7 +100,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_pilot kestrel_dis)
+foreach(app kestrel_sim kestrel_swarm kestrel_study kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_pilot kestrel_dis)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -107,11 +108,12 @@ foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench k
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}
     RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
 endforeach()
-find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread pool
+find_package(Threads REQUIRED)  # kestrel_sim --seeds and kestrel_study fly on a thread pool
 # The software city camera, for Python and the tests; the simulator itself does not need it.
 add_library(kestrel_render STATIC src/render.cpp)
 target_link_libraries(kestrel_render PUBLIC kestrel Threads::Threads)
 target_link_libraries(kestrel_sim PRIVATE Threads::Threads ${CMAKE_DL_LIBS})  # --plugin
+target_link_libraries(kestrel_study PRIVATE Threads::Threads)
 if(WIN32)
   target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
   target_link_libraries(kestrel_dis PRIVATE ws2_32)
@@ -167,6 +169,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_simulation.cpp
     tests/test_skills.cpp
     tests/test_link_budget.cpp
+    tests/test_study.cpp
     tests/test_swarm.cpp
     tests/test_telemetry_log.cpp
     tests/test_terrain.cpp
@@ -209,7 +212,7 @@ endif()
 
 # pip install: the module, the programs and the scenarios inside the Python package.
 if(SKBUILD)
-  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_pilot kestrel_dis kestrel_logdiff kestrel_replay)
+  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_study kestrel_utm kestrel_mavlink kestrel_pilot kestrel_dis kestrel_logdiff kestrel_replay)
   add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS})
   install(TARGETS kestrel_py LIBRARY DESTINATION .)
   install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)

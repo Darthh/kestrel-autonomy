@@ -25,6 +25,7 @@ def check(folder):
     kestrel("sim", "nominal", "--seed", "3", "--out", "run")
     assert "completed" in Path("run/summary.json").read_text()
     kestrel("swarm", "swarm_search", "--seed", "1", "--out", "swarm")
+    assert "plain Monte Carlo" in kestrel("study", "failure", "nominal", "--runs", "4", "--levels", "1", "--vary", "wind_speed={0:5}")
     flight = kestrel_py().Flight(runner.scenario_path("nominal").read_text(), 1)
     flight.advance(5.0)
     assert flight.time() >= 5.0

@@ -232,7 +232,7 @@ option; an `opendis`-based federate in CI.
 
 **Design.**
 - ~~**Experiment runner**~~ (done, SW-23, `experiments/armor_column_radio.exp`): an experiment file names a base scenario, factors
-  (scenario keys) with levels, and seeds; `python -m kestrel_tools.experiment` runs every
+  (scenario keys) with levels, and seeds; `kestrel_study experiment` runs every
   combination on the existing tooling and writes a table of measures per design point (mean and a
   bootstrap 95 % interval over seeds), as CSV and Markdown.
 - Later: Latin hypercube designs, a dashboard page comparing design points, and the existing Sobol

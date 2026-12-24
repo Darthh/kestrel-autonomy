@@ -3,6 +3,7 @@
     kestrel list                              the scenarios that come with it
     kestrel sim gps_denied_survey --seed 3    fly one (or your own .cfg file)
     kestrel swarm swarm_search                several drones
+    kestrel study falsify nominal --vary "wind_speed={0:15}"    fly it many times: failure search, sensitivity, experiments
     kestrel mavlink --autopilot               a simulated drone for QGroundControl, MAVSDK or kestrel_tools.drone
     kestrel city san-diego --count 20 --out pictures
     kestrel fit my_flight.ulg --output my_drone.cfg     match the simulated aircraft to yours
@@ -17,7 +18,7 @@ import sys
 
 from . import runner
 
-PROGRAMS = {name: f"kestrel_{name}" for name in ("sim", "swarm", "utm", "mavlink", "pilot", "dis", "logdiff", "replay")}
+PROGRAMS = {name: f"kestrel_{name}" for name in ("sim", "swarm", "study", "utm", "mavlink", "pilot", "dis", "logdiff", "replay")}
 MODULES = {"city": "city", "fit": "fitlog", "learn": "mass_flight", "sensitivity": "sensitivity", "experiment": "experiment"}
 TAKES_SCENARIO = ("sim", "swarm", "utm", "dis")
 
@@ -36,6 +37,8 @@ def main(argv=None):
     if what in PROGRAMS:
         if what in TAKES_SCENARIO and rest and not rest[0].startswith("-"):
             rest[0] = str(runner.scenario_path(rest[0]))
+        if what == "study":
+            rest += ["--scenarios", str(runner.SCENARIO_DIR)]
         return subprocess.call([str(runner.find_sim(PROGRAMS[what])), *rest])
     if what in MODULES:
         sys.argv = [f"kestrel {what}", *rest]
