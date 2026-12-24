@@ -89,6 +89,16 @@ The buttons under **Area** go to a few of its best known places, and the names o
 
 This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one, has no battery and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
+### See who else is flying
+
+On [kestrel-autonomy.com](https://kestrel-autonomy.com/live/#kestrelbeam), up to ten people share one server of each area, and everyone sees the others' aircraft with the pilot's name over it. You get the first free place. When every server is full, a new one opens for you, and the next people to come join you there. The list at the top right shows your server and who is on it. Select a name, there or on the map, to go along with that aircraft, and move the map to let go.
+
+Signed in, you fly under your username. Without an account you are Guest and four digits. Other people's aircraft are not solid, so you cannot crash into them.
+
+Two AI pilots are always in the air, each named Pilot and four digits: an X-BAT that tours the coast in wide banked turns, and a Ghost-X that circles downtown's sights and stops to look at them. Their tours are worked out from the date and the clock, so everyone sees them in the same place, and they are new every day. They take no place on the server, and rest while **Traffic** is off.
+
+The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.ts`](../worker/beam.ts)). A page reports its place ten times a second and shows the others about a fifth of a second late, so that they move smoothly. Nothing is stored. The GitHub Pages mirror and a local copy have the AI pilots only.
+
 ## Fly over the real city
 
 Missions based at **Mission Bay**, **Downtown San Diego**, **Pacific Beach**, **La Jolla**, **Miramar** and **Oceanside** fly in the same world that KestrelBeam shows. Downtown flights start from Tuna Harbor Park beside the USS Midway, Pacific Beach's from the sand beside Crystal Pier, La Jolla's from Kellogg Park, Miramar's from a business park on Miramar Road and Oceanside's from the beach by the pier.

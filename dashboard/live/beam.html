@@ -19,11 +19,17 @@
         aria-label="3D map of the city. Arrow keys move, Q and E turn, R and F tilt, plus and minus zoom."
       ></canvas>
       <div id="labels" role="group" aria-label="Towns, landmarks and companies"></div>
+      <div id="pilots" role="group" aria-label="Pilots in the air"></div>
       <header>
         <h1>KestrelBeam</h1>
         <p id="where"></p>
       </header>
       <p id="status" role="status">Loading the city</p>
+      <details id="people" hidden>
+        <summary id="server">Pilots</summary>
+        <ul id="roster"></ul>
+        <p id="join" hidden><a id="sign-in">Sign in</a> to fly under your own name.</p>
+      </details>
       <details id="guide" hidden>
         <summary>How to get around</summary>
         <section class="on-map">
@@ -42,6 +48,8 @@
           <p>Select a name to go there.</p>
           <h2>Fly a drone</h2>
           <p>Press <strong>Fly a drone</strong> below, pick an aircraft, then <strong>Fly it</strong>. Its controls show up here.</p>
+          <h2>Other pilots</h2>
+          <p>Up to ten people share this map. Select a name, on the map or in the list, to follow that aircraft.</p>
         </section>
         <section class="in-flight">
           <h2>Fly the aircraft</h2>

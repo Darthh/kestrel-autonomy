@@ -1,9 +1,10 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
 import { Cockpit } from "./beam-cockpit.ts";
 import { BeamCamera } from "./beam-effects.ts";
-import { Labels } from "./beam-labels.ts";
+import { LANDMARKS, Labels } from "./beam-labels.ts";
+import { People } from "./beam-people.ts";
 import { BeamScene } from "./beam-scene.ts";
-import type { View } from "./beam-scene.ts";
+import type { Shot, View } from "./beam-scene.ts";
 
 /** The two areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
@@ -52,6 +53,10 @@ let scene: BeamScene,
   camera: BeamCamera | undefined,
   labels: Labels,
   cockpit: Cockpit,
+  people: People,
+  /** Where the one that the camera goes with was a frame ago. */
+  leader: View["target"] | null = null,
+  shown: Shot | undefined,
   wire = 0,
   frame = 0,
   last = 0,
@@ -81,6 +86,16 @@ function tick(now: number) {
     if (next !== to) moving++;
     return next;
   };
+  const flying = !!cockpit.flight;
+  const busy = $("traffic").getAttribute("aria-pressed") === "true";
+  people.move(now, dt, busy);
+  const led = flying ? undefined : people.followed?.flight?.p;
+  if (led) {
+    const from = leader ?? led;
+    view.target = view.target.map((v, i) => v + led[i] - from[i]) as View["target"];
+    goal.target = [...led];
+  }
+  leader = led ? [...led] : null;
   view.target = view.target.map((v, i) => ease(v, goal.target[i], view.distance)) as View["target"];
   view.yaw = ease(view.yaw, goal.yaw, 1);
   view.pitch = ease(view.pitch, goal.pitch, 1);
@@ -89,14 +104,15 @@ function tick(now: number) {
   // Never let the eye sink into a hill.
   const eye = scene.camera(view).eye;
   const floor = scene.height(eye[0], eye[1]) + 4;
-  const flying = !!cockpit.flight;
   const shot = flying
     ? cockpit.frame(dt, canvas.width / canvas.height)
     : scene.shot(eye[2] < floor ? { ...view, target: [view.target[0], view.target[1], view.target[2] + floor - eye[2]] } : view);
   // From higher up nothing on the streets can be made out.
-  const traffic = $("traffic").getAttribute("aria-pressed") === "true" && shot.eye[2] < 2600;
+  const traffic = busy && shot.eye[2] < 2600;
   if (traffic && last) scene.clock! += dt;
   if (!still.matches && (traffic || flying)) scene.waveTime += dt;
+  shown = shot;
+  const near = people.show(shot, canvas.clientWidth, canvas.clientHeight);
   if (camera) {
     try {
       camera.draw(shot, wire, flying && !still.matches ? dt : 0);
@@ -110,8 +126,15 @@ function tick(now: number) {
   scene.stream(shot, redraw);
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight);
-  last = moving || traffic || flying ? now : 0;
+  people.report(cockpit.flight, now);
+  last = moving || traffic || flying || near || led ? now : 0;
   if (last) redraw();
+}
+/** Names go on moving over a view that is not drawn again, as far off or from high up. */
+function idle() {
+  if (frame || !shown || document.hidden) return;
+  people.move(performance.now(), 0.1, $("traffic").getAttribute("aria-pressed") === "true");
+  if (people.show(shown, canvas.clientWidth, canvas.clientHeight)) redraw();
 }
 
 function resize() {
@@ -131,6 +154,7 @@ function turn(dx: number, dy: number) {
 /** Metres from the middle of the area to its east and north edges. */
 const half = () => scene.area.meta.size.map((v) => v / 2) as [number, number];
 function move(right: number, ahead: number) {
+  people.followed = null;
   const [s, c] = [Math.sin(goal.yaw), Math.cos(goal.yaw)];
   const [east, north] = half();
   goal.target[0] = clamp(goal.target[0] + c * right + s * ahead, -east, east);
@@ -159,6 +183,7 @@ function spot(lat: number, lon: number): [number, number] | null {
 }
 function visit(place: View) {
   if (cockpit.flight) return;
+  people.followed = null;
   Object.assign(goal, copy(place));
   // Turn the short way round.
   goal.yaw += Math.round((view.yaw - goal.yaw) / (2 * Math.PI)) * 2 * Math.PI;
@@ -194,6 +219,13 @@ function fleet() {
     redraw();
   });
   $("fly").onclick = () => cockpit.choose();
+  const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
+  people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
+  const signIn = $<HTMLAnchorElement>("sign-in"),
+    inside = window !== top;
+  signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? "live/#kestrelbeam" : "live/beam.html" + location.search);
+  if (inside) signIn.target = "_top";
+  setInterval(idle, 100);
 }
 
 function listen() {
@@ -226,7 +258,7 @@ function listen() {
   for (const type of ["pointerup", "pointercancel"] as const) canvas.addEventListener(type, (e) => held.delete(e.pointerId));
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // The names lie over the map, and scrolling on one zooms too.
-  for (const layer of [canvas, $("labels")])
+  for (const layer of [canvas, $("labels"), $("pilots")])
     layer.addEventListener("wheel", (e) => {
       e.preventDefault();
       const factor = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0012);
@@ -260,6 +292,7 @@ function listen() {
   }
   // On a small screen the instructions wait until they are asked for.
   $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:701px) and (min-height:561px)").matches;
+  $<HTMLDetailsElement>("people").open = $<HTMLDetailsElement>("guide").open;
   $("guide").hidden = false;
   $("where").textContent = `${AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.
