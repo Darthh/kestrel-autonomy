@@ -209,6 +209,7 @@ class Mission {
   std::vector<Vec3> waypoints_;
   std::vector<char> transit_;
   std::size_t next_wp_ = 0;
+  Vec3 plan_start_ = Vec3::Zero();  // where the leg to the first waypoint starts
   // The tree's callbacks capture `this`, so a copy keeps only the original's progress until
   // root() builds its own tree and restores it.
   struct Tree {
