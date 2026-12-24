@@ -331,6 +331,7 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
     limitHorizontal(v_des, distance * std::abs(v_des.z() / climb));
   }
   v_des.head<2>() += guidance_.velocity.head<2>();
+  if (s_.onboard_map) limitHorizontal(v_des, sightSpeed());
   if (steered_ && guidance_.mode == GuidanceMode::Goto) v_des.z() += guidance_.velocity.z();
   if (guidance_.mode == GuidanceMode::Land && ship_) {
     // Descend relative to the heaving deck, so touchdown speed does not depend on the waves.

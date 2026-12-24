@@ -97,6 +97,17 @@ TEST(ObstacleMap, TheSafetyMonitorStopsAtWhatWasFoundEvenAfterAScenarioChange) {
   EXPECT_NE(sim.outcome(), "crashed");
 }
 
+TEST(ObstacleMap, ACommandedVelocityOnTopOfAPositionStaysWithinWhatTheLidarAllows) {
+  AgentSim sim(Scenario::fromConfig(Config::parse("wind_speed = 0\nwind_gust = 0\nlidar_range = 40\nonboard_map = 1")), 1);
+  double fastest = 0.0;
+  for (long k = 1; k < 8000 && sim.step(); ++k) {  // 40 s
+    if (sim.mission().steerable()) sim.mission().steer({true, Vec3(400.0, 0.0, -30.0), Vec3(10.0, 0.0, 0.0), true});
+    fastest = std::max(fastest, sim.truth().v.head<2>().norm());
+  }
+  EXPECT_TRUE(sim.mission().steered());
+  EXPECT_LT(fastest, 11.0);  // 10 m/s to the target and 10 more on top would be 20
+}
+
 TEST(ObstacleMap, AnEstimateThatHasRunAwayMapsNothing) {
   ObstacleMap map(Vec2(50000.0, 0.0));
   const auto seen = [&](double north) {
