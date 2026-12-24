@@ -1,4 +1,11 @@
-export {}; // an ES module: index.html loads it with type="module"
+import { accounts } from "./account.ts";
+
+// Shown only where people can sign in: not on a mirror or a local copy.
+void accounts().then((state) => {
+  const link = document.getElementById("account")!;
+  link.hidden = !state;
+  if (state?.email) link.textContent = "Account";
+});
 
 const header = document.getElementById("header")!;
 const menu = document.getElementById("menu")!;

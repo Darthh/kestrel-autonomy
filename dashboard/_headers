@@ -1,3 +1,6 @@
+# No other site may put the sign-in page in a frame.
+/sign-in*
+  X-Frame-Options: DENY
 # Cloudflare compresses by content type and skips binary ones. As text these load in about half the bytes;
 # the pages read them with arrayBuffer(), which ignores the type.
 /*.glb

@@ -1,8 +1,18 @@
-// Cloudflare Workers static assets: serves the site CI builds into site/ at kestrel-autonomy.com.
+// Cloudflare Workers: serves the site CI builds into site/ at kestrel-autonomy.com, and the accounts
+// behind /api/ (worker/accounts.ts; setting them up: docs/ACCOUNTS.md).
 {
   "name": "kestrel-autonomy",
+  "main": "worker/accounts.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "site" },
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "site", "run_worker_first": ["/api/*"] },
+  "vars": {
+    "EMAIL_FROM": "Kestrel Autonomy <noreply@kestrel-autonomy.com>",
+    // The public ID of the Google sign-in client. Empty: no Google button.
+    "GOOGLE_CLIENT_ID": ""
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "kestrel-accounts", "database_id": "9742ac56-f1f1-4cb4-b7c5-c0f29e5226e5" }],
+  "observability": { "enabled": true },
   "routes": [
     { "pattern": "kestrel-autonomy.com", "custom_domain": true },
     { "pattern": "www.kestrel-autonomy.com", "custom_domain": true }

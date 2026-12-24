@@ -15,3 +15,5 @@ dashboard/live/assets/atlas/*/*.gray
 node_modules/
 # Local cache of wrangler dev and deploy
 .wrangler/
+# Local secrets of wrangler dev
+.dev.vars
