@@ -609,7 +609,7 @@ struct SwarmWorld::Impl {
     std::vector<char> on_air(un, 0);
     for (std::size_t j = 0; j < un; ++j) {
       const bool due = s.comm_bandwidth <= 0.0 || t >= beacon_due[j];
-      on_air[j] = airborne(j) && due && spend(j, 1.0);
+      on_air[j] = s.collision_avoidance && airborne(j) && due && spend(j, 1.0);  // alerts alone send nothing
       if (on_air[j]) beacon_due[j] = t + kBudgetBeaconPeriod - 1e-9;
     }
     const double expiry = kBeaconExpiry + (1.0 + kLatencyJitter) * s.comm_latency;

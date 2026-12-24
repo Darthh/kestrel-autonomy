@@ -273,6 +273,20 @@ TEST(Daa, AlertsAreLoggedAndScoredWithoutChangingTheFlight) {
   }
 }
 
+TEST(Daa, AlertsAloneSendNoBeacons) {
+  // With avoidance off no drone sends beacons. Alerts must not start them: on a radio this slow
+  // they would take turns from the lane claims, and other lanes would be flown.
+  const std::string cfg = "agents = 3\nduration = 120\ncollision_avoidance = 0\ncomm_drop = 0.3\ncomm_latency = 0.3\n"
+                          "comm_bandwidth = 4\ncomm_relay = 1\nintruder = 1500 30 40 -30 0 10\n";
+  SwarmWorld plain(Scenario::fromConfig(Config::parse(cfg)), 1), alerted(Scenario::fromConfig(Config::parse(cfg + "daa_alerts = do365\n")), 1);
+  while (plain.step()) {
+  }
+  while (alerted.step()) {
+  }
+  EXPECT_GT(alerted.result().alert_time[kWarning - 1], 0.0);
+  for (int i = 0; i < 3; ++i) EXPECT_EQ(plain.agent(i).truth().p, alerted.agent(i).truth().p);
+}
+
 TEST(Daa, AlertKeysAreValidated) {
   const std::string intruder = "agents = 3\nintruder = 0 0 40 30 0 0\n";
   const auto parse = [&](const std::string& alerts) { return Scenario::fromConfig(Config::parse(intruder + "daa_alerts = " + alerts + "\n")); };
