@@ -3,7 +3,6 @@ import { bearingTo, drawGrid, drawRings, drawTracks } from "./tactical.ts";
 import { TerrainView } from "./terrain.ts";
 import { CityView, cityWorld } from "./city-view.ts";
 import { mapModel } from "./airframes.ts";
-import { SIZE } from "./beam-model.ts";
 import { drawExercise, drawUncertainty, drawRect } from "./scene.ts";
 import { drawRescue } from "./rescue-view.ts";
 import type { RescueHit } from "./rescue-view.ts";
@@ -413,16 +412,12 @@ export class SurveyMap {
       for (const photo of this.photos.values()) photo.remove();
       return;
     }
-    const view = this.map.getBounds().pad(0.2),
-      side = SIZE / 7;
-    for (let i = 0; i < 49; i++) {
-      const name = `${Math.floor(i / 7)}${i % 7}`;
-      const north = SIZE / 2 - Math.floor(i / 7) * side - city.north,
-        west = (i % 7) * side - SIZE / 2 - city.east;
-      const bounds = L.latLngBounds(this.site.latLng(north - side, west), this.site.latLng(north, west + side));
+    const view = this.map.getBounds().pad(0.2);
+    for (const { url, box: [south, west, north, east] } of city.photos()) {
+      const bounds = L.latLngBounds(this.site.latLng(south, west), this.site.latLng(north, east));
       if (!view.intersects(bounds)) continue;
-      if (!this.photos.has(name)) this.photos.set(name, L.imageOverlay(`assets/beam/${city.key}/far-${name}.webp`, bounds, { interactive: false }));
-      const photo = this.photos.get(name)!;
+      if (!this.photos.has(url)) this.photos.set(url, L.imageOverlay(url, bounds, { interactive: false }));
+      const photo = this.photos.get(url)!;
       if (!this.map.hasLayer(photo)) photo.addTo(this.map);
     }
   }

@@ -28,9 +28,6 @@ TILES = 4        # fetched as TILES x TILES exports
 SAMPLES = 1025   # elevation samples per side (about 31 m apart)
 SITES = {
     "mission-bay": ((32.7760, -117.2182), (32.7733, -117.2177), ("06073",)),
-    # The land round KestrelBeam's two wide squares.
-    "san-diego-wide": ((32.7089, -117.1620), (32.7126, -117.1745), ("06073",), 2024),
-    "la-jolla-wide": ((32.8610, -117.2470), (32.8579, -117.2575), ("06073",), 2024),
     "torrey-pines": ((32.9194, -117.2530), (32.9168, -117.2572), ("06073",)),
     "san-elijo": ((33.0115, -117.2744), (33.0084, -117.2741), ("06073",)),
     "hodges": ((33.0711, -117.0864), (33.05935, -117.0910), ("06073",)),

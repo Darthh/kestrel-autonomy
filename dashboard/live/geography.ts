@@ -1,5 +1,5 @@
+import { transverse } from "./beam-area.ts";
 import { City, cities } from "./city.ts";
-import type { CityMeta } from "./beam-model.ts";
 
 // The simulator reports local north/east metres and height above the launch datum.
 // Images are north-up EPSG:3857. USGS DEM samples lie at pixel centres.
@@ -48,7 +48,7 @@ const shared: Record<string, { from: string; base: [number, number] }> = {
   // Kellogg Park, on La Jolla Shores beach.
   "la-jolla": { from: "torrey-pines", base: [32.8579, -117.2575] },
 };
-/** The atlas folder with the imagery and terrain round a site or a KestrelBeam city. */
+/** The atlas folder with the imagery and terrain round a site. */
 export const atlasOf = (key: string) => shared[key]?.from ?? key;
 
 export class FieldSite {
@@ -67,14 +67,12 @@ export class FieldSite {
     const site = await FieldSite.read(`assets/atlas/${atlasOf(key)}/`, shared[key]?.base);
     site.key = key;
     if (Object.hasOwn(cities, key)) {
-      const path = `assets/beam/${cities[key]}/`;
-      const [grid, words] = await Promise.all([FieldSite.read(path), read(path + "city.bin", "arrayBuffer")]);
-      site.city = new City(cities[key], grid.meta as CityMeta, words, grid, site.meta.base);
+      site.city = await City.load(cities[key], site.meta.base);
       site.baseHeight = site.ground(0, 0)!;
     }
     return site;
   }
-  /** One folder of terrain: an atlas site, or a KestrelBeam city's own. */
+  /** One folder of terrain. */
   static async read(path: string, base?: [number, number]) {
     const [meta, data] = await Promise.all([
       read(path + "site.json", "json") as Promise<SiteMeta>,
@@ -146,43 +144,11 @@ export const clock = (t: number) =>
 export const distance = (m: number) => (m >= 1000 ? (m / 1000).toFixed(2) + " km" : Math.round(m) + " m");
 export const colors = ["#ffbb69", "#7ddfe7", "#d1abff", "#a3dc87", "#ff9eac", "#94baff"];
 
-// WGS84 latitude/longitude to UTM (Snyder's series; better than a millimetre inside a zone) and
-// to MGRS, the grid reference military and SAR operators read off the map.
-const K0 = 0.9996,
-  F = 1 / 298.257223563,
-  ES = F * (2 - F),
-  EP = ES / (1 - ES);
+// WGS84 latitude/longitude to UTM and to MGRS, the grid reference military and SAR operators read off the map.
 export function utm(lat: number, lon: number) {
   const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
-  const phi = lat * DEG,
-    lam = (lon - ((zone - 1) * 6 - 180 + 3)) * DEG;
-  const s = Math.sin(phi),
-    c = Math.cos(phi),
-    t = Math.tan(phi);
-  const n = R / Math.sqrt(1 - ES * s * s),
-    T = t * t,
-    C = EP * c * c,
-    A = c * lam;
-  const e4 = ES * ES,
-    e6 = e4 * ES;
-  const m =
-    R *
-    ((1 - ES / 4 - (3 * e4) / 64 - (5 * e6) / 256) * phi -
-      ((3 * ES) / 8 + (3 * e4) / 32 + (45 * e6) / 1024) * Math.sin(2 * phi) +
-      ((15 * e4) / 256 + (45 * e6) / 1024) * Math.sin(4 * phi) -
-      ((35 * e6) / 3072) * Math.sin(6 * phi));
-  const x =
-    K0 * n * (A + ((1 - T + C) * A ** 3) / 6 + ((5 - 18 * T + T * T + 72 * C - 58 * EP) * A ** 5) / 120) + 500000;
-  let y =
-    K0 *
-    (m +
-      n *
-        t *
-        ((A * A) / 2 +
-          ((5 - T + 9 * C + 4 * C * C) * A ** 4) / 24 +
-          ((61 - 58 * T + T * T + 600 * C - 330 * EP) * A ** 6) / 720));
-  if (lat < 0) y += 10000000;
-  return { zone, band: "CDEFGHJKLMNPQRSTUVWXX"[Math.floor((lat + 80) / 8)], x, y };
+  const [x, y] = transverse(lat, lon, (zone - 1) * 6 - 180 + 3);
+  return { zone, band: "CDEFGHJKLMNPQRSTUVWXX"[Math.floor((lat + 80) / 8)], x: 0.9996 * x + 500000, y: 0.9996 * y + (lat < 0 ? 10000000 : 0) };
 }
 // "11S MS 81234 70456": zone and band, 100 km square, then easting and northing in metres
 // (digits per axis: 5 = 1 m, 4 = 10 m).

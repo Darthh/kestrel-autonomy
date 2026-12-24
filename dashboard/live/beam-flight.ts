@@ -2,7 +2,7 @@
 // The Drone Simulator flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
 import { decode, proxy, specs } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
-import { craftFragment, craftVertex, shadeFragment, shadeVertex } from "./beam-shaders.ts";
+import { craftFragment, craftVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
 
 /** What the sticks ask for, each from -1 to 1. */
@@ -14,8 +14,8 @@ export interface Input {
 }
 /** What there is to fly round and into. */
 export interface World {
-  /** Metres from the middle to the edge. */
-  half: number;
+  /** Metres from the middle to the east and the north edge. */
+  half: [number, number];
   ground(x: number, y: number): number;
   /** Base and top of every building part over a point. */
   parts(x: number, y: number): [base: number, top: number][];
@@ -64,8 +64,7 @@ export class Flight {
     this.top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
     this.slow = this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
-    const room = world.half - 300;
-    [x, y] = [clamp(x, -room, room), clamp(y, -room, room)];
+    [x, y] = [x, y].map((v, i) => clamp(v, 300 - world.half[i], world.half[i] - 300));
     let above = this.surface(x, y);
     // A wing needs a clear run ahead.
     for (let d = 0; d < (this.hovers ? 60 : 900); d += 15) above = Math.max(above, this.surface(x + d * Math.sin(yaw), y + d * Math.cos(yaw)));
@@ -95,7 +94,7 @@ export class Flight {
     // Near the edge of the detailed city the aircraft comes round by itself, a fast one sooner.
     const [x, y] = this.p,
       { half } = this.world;
-    if (Math.max(Math.abs(x), Math.abs(y)) > half - 100 - 3 * this.speed) {
+    if (Math.max(Math.abs(x) - half[0], Math.abs(y) - half[1]) > -100 - 3 * this.speed) {
       const off = Math.atan2(-x, -y) - this.yaw,
         round = Math.atan2(Math.sin(off), Math.cos(off));
       if (Math.abs(round) > 0.7) turn = Math.sign(round);
@@ -197,7 +196,7 @@ export class Chase {
     const { p, size, world } = flight;
     const agl = p[2] - world.ground(p[0], p[1]);
     // Photos and shadows follow by how much of the city one sees, not by how far off the camera is.
-    const rest = { focus: p.map((v, i) => v + flight.v[i] * 0.6) as Vec3, distance: clamp(agl * 1.4 + 90, 120, 3200) };
+    const rest = { aircraft: p, focus: p.map((v, i) => v + flight.v[i] * 0.6) as Vec3, distance: clamp(agl * 1.4 + 90, 120, 3200) };
     if (this.first) {
       // A quadcopter's camera hangs level. The others show the horizon tilt.
       const axes = flight.axes(flight.hovers && flight.id !== "fpv" ? 0.3 : 1);
@@ -232,23 +231,13 @@ export class Craft implements Actor {
   declare gl: WebGL2RenderingContext;
   declare scene: BeamScene;
   declare paint: Program;
-  declare shade: Program;
-  declare quad: WebGLVertexArrayObject;
-  declare corners: WebGLBuffer;
   /** How large the model is in its own units, and how far its right wing reaches. */
   span = 3;
   tip = 1.5;
   parts: { name: string; pivot: number[]; vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] }[] = [];
   constructor(scene: BeamScene) {
-    const gl = (this.gl = scene.gl);
+    this.gl = scene.gl;
     this.scene = scene;
-    this.quad = gl.createVertexArray();
-    this.corners = gl.createBuffer();
-    gl.bindVertexArray(this.quad);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.corners);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
     scene.actors.push(this);
   }
   /** Fetch an aircraft and put it in place of the last one. */
@@ -258,7 +247,6 @@ export class Craft implements Actor {
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
     this.paint ??= this.scene.compile(craftVertex, craftFragment);
-    this.shade ??= this.scene.compile(shadeVertex, shadeFragment);
     for (const { vao, buffers } of this.parts) {
       gl.deleteVertexArray(vao);
       for (const buffer of buffers) gl.deleteBuffer(buffer);
@@ -290,42 +278,24 @@ export class Craft implements Actor {
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
     this.tip = reach[3];
   }
-  draw(_: BeamScene, use: (p: Program) => void) {
+  draw(_: BeamScene, use: (p: Program) => void, casting = false) {
     const { flight, gl } = this;
-    if (!flight || !this.parts.length) return;
+    if (!flight || !this.parts.length || (this.hidden && !casting)) return;
     const { p, size, spin } = flight;
-    if (!this.hidden) {
-      const { forward, right, up } = flight.axes(),
-        k = size / this.span,
-        at = this.paint.at;
-      use(this.paint);
-      gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
-      gl.uniform3fv(at("place"), p);
-      gl.uniform1f(at("tip"), this.tip);
-      for (const part of this.parts) {
-        const turns = part.name.startsWith("Rotor_"),
-          a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : 0;
-        gl.uniform3fv(at("pivot"), part.pivot);
-        gl.uniform3f(at("spin"), part.name.startsWith("Rotor_X") ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
-      }
+    const { forward, right, up } = flight.axes(),
+      k = size / this.span,
+      at = this.paint.at;
+    use(this.paint);
+    gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
+    gl.uniform3fv(at("place"), p);
+    gl.uniform1f(at("tip"), this.tip);
+    for (const part of this.parts) {
+      const turns = part.name.startsWith("Rotor_"),
+        a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : 0;
+      gl.uniform3fv(at("pivot"), part.pivot);
+      gl.uniform3f(at("spin"), part.name.startsWith("Rotor_X") ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
+      gl.bindVertexArray(part.vao);
+      gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
-    // A soft shadow straight below, which shows how high it flies.
-    const wide = size * 0.75 + (p[2] - flight.surface(p[0], p[1], p[2])) * 0.03;
-    const fade = 1 - (p[2] - flight.surface(p[0], p[1], p[2])) / 260;
-    if (fade <= 0) return;
-    const spots = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [p[0] + a * wide, p[1] + b * wide]);
-    use(this.shade);
-    gl.uniform4f(this.shade.at("spot"), p[0], p[1], wide, 0.5 * fade);
-    gl.bindVertexArray(this.quad);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.corners);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(spots.flatMap(([x, y]) => [x, y, flight.surface(x, y, p[2]) + 0.25])), gl.DYNAMIC_DRAW);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
   }
 }

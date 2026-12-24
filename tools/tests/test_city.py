@@ -38,10 +38,10 @@ def test_the_cameras_see_the_landmark_models_as_what_they_are(downtown):
     def look(east, north, height, yaw, pitch):
         n, e = north - downtown.north, east - downtown.east
         return downtown.shot((n, e, -(height - downtown.datum)), yaw=yaw, pitch=pitch, size=(320, 200), fov=60, shadows=False)
-    ship = look(-1239, 536 - 260, 60, 0, -8)
+    ship = look(-910, 337 - 260, 60, 0, -8)
     middle = ship.object[90:125, 130:190]
-    assert (ship.label[90:125, 130:190] == cities.BOAT).mean() > 0.8 and len(np.unique(middle)) <= 3
-    assert (look(900, -2050, 30, 350, 8).label == cities.BRIDGE).mean() > 0.3
+    assert (ship.label[90:125, 130:190] == cities.BOAT).mean() > 0.8 and (middle == np.bincount(middle.ravel()).argmax()).mean() > 0.75
+    assert (look(1228, -2249, 30, 350, 8).label == cities.BRIDGE).mean() > 0.3
 
 
 def test_a_person_in_the_open_gets_a_box_and_a_mask_of_the_right_size(downtown):
@@ -84,6 +84,17 @@ def test_a_dataset_is_complete_and_the_same_for_the_same_seed(tmp_path, downtown
     assert len((a / "poses.csv").read_text().splitlines()) == 3
 
 
+def test_each_city_is_its_own_square_of_the_map():
+    """The ground, the shore and the launch point agree with the world, and neighbouring tiles join."""
+    for name, (lat, lon), high in (("la-jolla", (32.83981, -117.24468), 245), ("oceanside", (33.23229, -117.31962), 25)):
+        city = cities.City(name, sharp=False)
+        n, e = city.local(lat, lon)
+        assert max(abs(n), abs(e)) < cities.SIZE / 2 and abs(city.scene.ground(e, n) - high) < 12, name
+        assert abs(city.datum) < 20 and not city.is_water(city.east, city.north) and city.is_water(-3900, 0 if name == "oceanside" else 3000)
+        steps = np.abs(np.diff(city.heights, axis=0))
+        assert steps[99::100].mean() < 1.5 * steps.mean() and city.heights.shape == (801, 801)
+
+
 def test_stereo_odometry_works_from_pictures_of_the_real_ground():
     pytest.importorskip("cv2")
     flown = cities.fly(cities.City("mission-bay"), "nominal", 12.0)
@@ -93,7 +104,7 @@ def test_stereo_odometry_works_from_pictures_of_the_real_ground():
 
 def test_cars_and_people_move_along_the_real_streets(downtown):
     # The page computes these places too: tools/tests/beam.test.ts holds the same numbers.
-    for walking, number, there in ((False, 0, (1030.43, -1270.02, 2.96)), (False, 5000, (146.59, -66.35, 3.57)), (True, 900, (742.79, 516.9, 20.39))):
+    for walking, number, there in ((False, 0, (-3707.08, 4448.71, 3.4)), (False, 20, (-4300.27, 3642.86, 8.12)), (True, 0, (-3116.96, 3804.19, 2.99))):
         n, e, d, _ = downtown.movers(100.0, walking)[number]
         assert (e + downtown.east, n + downtown.north, downtown.datum - d) == pytest.approx(there, abs=0.05)
     for walking, count, fastest in ((False, 5000, 31), (True, 1500, 1.6)):
