@@ -56,6 +56,9 @@ constexpr double kIntruderRange = 1000.0;    // m
 constexpr double kIntruderSigma = 3.0;       // m per axis, relative position
 constexpr double kIntruderAccel = 2.0;       // m/s^2, manoeuvre noise of the intruder track
 
+constexpr double kAlertHold = 4.0;           // s an alert outlasts its cause, unless a higher one replaces it: DO-365's minimum (NASA/TM-2016-219366)
+constexpr double kAlertSpeedSigma = 10.0;    // m/s: a track whose velocity is less certain raises no alert
+
 RadarSpec daaRadar(const Scenario& s) {
   RadarSpec r;
   r.half_azimuth = s.daa_fov[0] * kPi / 180.0;
@@ -301,6 +304,8 @@ struct SwarmWorld::Impl {
     relay_ended.assign(un * un, -1.0);
     intruder_tracks.assign(un, std::vector<IntruderTrack>(aircraftCount()));
     out_of_well_clear.assign(un, 0);
+    alert_level.assign(un, kNoAlert);
+    encounters.assign(un, std::vector<Encounter>(aircraftCount()));
     last_ended.assign(un, -1);
     recalled.assign(un, 0);
     fail_at.assign(un, std::numeric_limits<double>::infinity());
@@ -648,6 +653,7 @@ struct SwarmWorld::Impl {
       for (std::size_t a = 0; a < aircraftCount(); ++a) {
         if (seeIntruder(i, a)) known.push_back(intruderNeighbour(i, a));
       }
+      if (!s.daa_alerts.empty()) alert(i);
       agents[i]->setNeighbours(std::move(known));
     }
   }
@@ -663,6 +669,9 @@ struct SwarmWorld::Impl {
   std::size_t aircraftCount() const { return 1 + aircraft.size(); }
   bool aircraftFlying(std::size_t a) const { return a > 0 || intruderFlying(); }
   Vec3 aircraftTruth(std::size_t a) const { return a == 0 ? intruderTruth() : platforms[aircraft[a - 1]].p; }
+  std::string aircraftName(std::size_t a) const {  // numbered as kestrel_dis marks it
+    return a == 0 ? "intruder" : platforms[aircraft[a - 1]].kind + std::to_string(aircraft[a - 1] + 1);
+  }
   Vec3 aircraftVelocity(std::size_t a) const { return a == 0 ? intruderVelocity() : platforms[aircraft[a - 1]].v; }
 
   // Drone i's sensor measures aircraft a's position relative to itself; placed through its own
@@ -696,10 +705,7 @@ struct SwarmWorld::Impl {
         it.z = z.z();
         it.z_var = z_var;
         std::string detail = "non-cooperative aircraft " + std::to_string(std::lround(rel.norm())) + " m away";
-        if (a > 0) {
-          const std::size_t q = aircraft[a - 1];
-          detail += " (" + platforms[q].kind + std::to_string(q + 1) + ")";  // numbered as kestrel_dis marks it
-        }
+        if (a > 0) detail += " (" + aircraftName(a) + ")";
         events.push_back({t, static_cast<int>(i), "intruder_tracked", detail});
       } else {
         it.track.predictTo(t, kIntruderAccel);
@@ -730,6 +736,102 @@ struct SwarmWorld::Impl {
       nb.lookahead = wc.lookahead;
     }
     return nb;
+  }
+
+  // Drone i's alert level against each aircraft it tracks, from its own estimate and track; an
+  // event when the highest of them changes.
+  void alert(std::size_t i) {
+    const Vec3 p = agents[i]->navigation().state().p, v = agents[i]->navigation().state().v;
+    std::vector<Traffic> seen;
+    int top = kNoAlert;
+    std::string about;
+    for (std::size_t a = 0; a < aircraftCount(); ++a) {
+      Encounter& e = encounters[i][a];
+      int level = kNoAlert;
+      double lost_in = std::numeric_limits<double>::infinity();
+      const IntruderTrack& it = intruder_tracks[i][a];
+      const bool sure = std::sqrt(0.5 * it.track.P.bottomRightCorner<2, 2>().trace()) < kAlertSpeedSigma;
+      if (airborne(i) && t - it.seen <= kBeaconExpiry && sure) {
+        const Neighbour nb = intruderNeighbour(i, a);
+        seen.push_back({nb.p - p, nb.v});
+        level = alertLevel(nb.p - p, nb.v - v, s.daa_alerts);
+        if (level > kNoAlert) {
+          const WellClear& wc = s.daa_alerts[static_cast<std::size_t>(level - 1)];
+          lost_in = std::max(0.0, timesInside(nb.p - p, nb.v - v, wc.horizontal, wc.vertical, wc.tau).first);
+        }
+      }
+      if (level >= e.level || t - e.called >= kAlertHold) e.called = t;
+      else level = e.level;
+      for (int l = 0; l < level; ++l) {
+        if (e.raised[static_cast<std::size_t>(l)] < 0.0) e.raised[static_cast<std::size_t>(l)] = t;
+      }
+      e.level = level;
+      if (level <= top) continue;
+      top = level;
+      about = aircraftName(a) + (std::isfinite(lost_in) ? ": well clear lost in " + std::to_string(std::lround(lost_in)) + " s" : "");
+    }
+    if (top == alert_level[i]) return;
+    alert_level[i] = top;
+    constexpr std::array<const char*, 4> kKinds{"alert_clear", "alert_preventive", "alert_corrective", "alert_warning"};
+    events.push_back({t, static_cast<int>(i), kKinds[static_cast<std::size_t>(top)], top > kNoAlert ? about + guidance(i, p, v, seen) : ""});
+  }
+
+  // The guidance bands in words: what drone i may fly to keep well clear, or to regain it.
+  std::string guidance(std::size_t i, const Vec3& p, const Vec3& v, const std::vector<Traffic>& seen) const {
+    Vec3 moving = v;
+    if (v.head<2>().norm() < 1.0) {  // hovering: where it could set off to
+      const double yaw = yawOf(agents[i]->navigation().state().q.toRotationMatrix());
+      moving.head<2>() = speed[i] * Vec2(std::cos(yaw), std::sin(yaw));
+    }
+    const AvoidParams limits;
+    const double sink = std::min(limits.max_climb, std::max(0.0, -p.z()) / s.daa_alerts[kCorrective - 1].lookahead);  // not into the ground meanwhile
+    std::string keep, regain;
+    const auto say = [&](const char* name, const char* unit, Control control, double lo, double hi, double scale, int digits) {
+      std::vector<Band> fly;  // a value that only raises a preventive alert keeps well clear too
+      for (const Band& b : guidanceBands(control, lo, hi, control == Control::Climb ? v : moving, seen, s.daa_alerts)) {
+        if (b.level >= kCorrective) continue;
+        if (!fly.empty() && fly.back().hi == b.lo) fly.back().hi = b.hi;
+        else fly.push_back(b);
+      }
+      std::ostringstream out;
+      for (const Band& b : fly) {
+        out << (&b == &fly.front() ? name : " or ") << std::fixed << std::setprecision(digits) << b.lo * scale << " to " << b.hi * scale;
+      }
+      if (!fly.empty()) (fly.front().level == kRecovery ? regain : keep) += out.str() + unit;
+    };
+    say("; heading ", " deg", Control::Heading, 0.0, 2.0 * kPi, 180.0 / kPi, 0);
+    if (!agents[i]->mission().wingMode()) say("; speed ", " m/s", Control::Speed, 0.0, std::max(limits.max_speed, 1.2 * speed[i]), 1.0, 1);
+    say("; climb ", " m/s", Control::Climb, -sink, limits.max_climb, 1.0, 1);
+    return !keep.empty() ? ". To keep well clear" + keep : !regain.empty() ? ". To regain it" + regain : "";
+  }
+
+  // How the encounter between drone i and aircraft a truly went, for the scores.
+  void follow(std::size_t i, std::size_t a) {
+    Encounter& e = encounters[i][a];
+    const Vec3 d = aircraftTruth(a) - agents[i]->truth().p, w = aircraftVelocity(a) - agents[i]->truth().v;
+    bool lost = false;
+    for (std::size_t l = 0; l < e.lost.size(); ++l) {
+      const bool now = losesWellClear(d, w, s.daa_alerts[l]);
+      e.lost[l] |= now;
+      lost |= now;
+    }
+    if (d.norm() < e.range) {
+      e.range = d.norm();
+      e.t = t;
+      for (std::size_t l = 0; l < e.lead.size(); ++l) e.lead[l] = e.raised[l] < 0.0 ? 0.0 : t - e.raised[l];
+    } else if (e.level == kNoAlert && !lost && d.dot(w) > 0.0) {  // over once they draw apart, well clear and with no alert left
+      if (e.scored()) met.push_back(score(i, a));
+      e = Encounter{};
+    }
+  }
+
+  SwarmResult::Encounter score(std::size_t i, std::size_t a) const {
+    const Encounter& e = encounters[i][a];
+    SwarmResult::Encounter out{static_cast<int>(i), aircraftName(a), e.t, e.range, {}};
+    for (std::size_t l = 0; l < e.lead.size(); ++l) {
+      if (e.lead[l] > 0.0 || e.lost[l]) out.lead[l] = e.lead[l];
+    }
+    return out;
   }
 
   // Radio: a message waiting to arrive, the vehicles' send budgets, and claim relaying.
@@ -1084,7 +1186,9 @@ struct SwarmWorld::Impl {
         intruder_miss = std::min(intruder_miss, (agents[i]->truth().p - aircraftTruth(a)).norm());
         lost = lost || (!s.well_clear.empty() &&
                         losesWellClear(aircraftTruth(a) - agents[i]->truth().p, aircraftVelocity(a) - agents[i]->truth().v, wellClear(s)));
+        if (!s.daa_alerts.empty()) follow(i, a);
       }
+      if (alert_level[i] > kNoAlert) alert_time[static_cast<std::size_t>(alert_level[i] - 1)] += dt;
       if (!s.well_clear.empty()) {
         if (lost) well_clear_lost += dt;
         if (lost != (out_of_well_clear[i] != 0)) events.push_back({t, static_cast<int>(i), lost ? "well_clear_lost" : "well_clear_regained", ""});
@@ -1118,7 +1222,7 @@ struct SwarmWorld::Impl {
                              Mission::horizontalSigma(f.cov().block<3, 3>(0, 0))});
       }
     }
-    if (s.collision_avoidance && t >= next_beacon) {
+    if ((s.collision_avoidance || !s.daa_alerts.empty()) && t >= next_beacon) {  // alerts need the tracks even if nothing is avoided
       next_beacon += kBeaconPeriod;
       beacons();
     }
@@ -1225,6 +1329,20 @@ struct SwarmWorld::Impl {
   double intruder_miss = std::numeric_limits<double>::infinity();  // m, closest any aircraft came to a drone
   double well_clear_lost = 0.0;          // s, summed over drones, inside any aircraft's well-clear volume (truth)
   std::vector<char> out_of_well_clear;   // per drone, right now
+  // One drone and one aircraft under daa_alerts, until they draw apart.
+  struct Encounter {
+    int level = kNoAlert;
+    double called = -1e9;                          // s, when the drone's track last called for that level or a higher one
+    std::array<double, 3> raised{-1.0, -1.0, -1.0};  // s, when each level or a higher one was first raised; -1: not yet
+    std::array<char, 3> lost{};                    // truly entered that level's volume
+    double range = std::numeric_limits<double>::infinity(), t = 0.0;  // closest approach so far (truth)
+    std::array<double, 3> lead{};                  // s from `raised` to it
+    bool scored() const { return lead[0] > 0.0 || lost[0]; }
+  };
+  std::vector<std::vector<Encounter>> encounters;  // [drone][aircraft]
+  std::vector<int> alert_level;                    // per drone: the highest over all aircraft
+  std::array<double, 3> alert_time{};              // s at each level, summed over drones
+  std::vector<SwarmResult::Encounter> met;         // encounters that are over
   long link_tries = 0, link_heard = 0;  // swarm messages tried and delivered under link_budget
   std::vector<Packet> in_flight;
   std::vector<double> tokens, beacon_due;
@@ -1349,6 +1467,13 @@ SwarmResult SwarmWorld::result() const {
     result.intruder_miss = im_->intruder_miss;
     if (!im_->s.well_clear.empty()) result.well_clear_lost = im_->well_clear_lost;
   }
+  result.alert_time = im_->alert_time;
+  result.encounters = im_->met;
+  for (std::size_t i = 0; i < im_->un; ++i) {
+    for (std::size_t a = 0; a < im_->aircraftCount(); ++a) {
+      if (im_->encounters[i][a].scored()) result.encounters.push_back(im_->score(i, a));
+    }
+  }
   result.link_delivery = im_->link_tries > 0 ? static_cast<double>(im_->link_heard) / static_cast<double>(im_->link_tries) : 0.0;
   return result;
 }
@@ -1368,6 +1493,21 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     o << ",\n  \"well_clear_lost\": ";
     if (r0.well_clear_lost) o << *r0.well_clear_lost;
     else o << "null";
+  }
+  if (!w.s.daa_alerts.empty()) {
+    o << ",\n  \"alert_time\": [" << r0.alert_time[0] << ", " << r0.alert_time[1] << ", " << r0.alert_time[2] << "],\n  \"encounters\": [";
+    for (std::size_t q = 0; q < r0.encounters.size(); ++q) {
+      const SwarmResult::Encounter& e = r0.encounters[q];
+      o << (q ? ",\n    " : "\n    ") << "{\"agent\": " << e.agent << ", \"aircraft\": " << jsonString(e.aircraft) << ", \"t\": " << e.t
+        << ", \"range\": " << e.range << ", \"lead\": [";
+      for (const std::optional<double>& lead : e.lead) {
+        o << (&lead == &e.lead.front() ? "" : ", ");
+        if (lead) o << *lead;
+        else o << "null";
+      }
+      o << "]}";
+    }
+    o << "]";
   }
   if (w.s.link_budget) o << ",\n  \"comm_range\": " << w.s.comm_range << ",\n  \"link_delivery\": " << r0.link_delivery;
   o << ",\n  \"lanes\": [";

@@ -15,9 +15,9 @@ constexpr double kDescendPenalty = 2.0;  // m/s-equivalent: rather climb than de
 constexpr double kSenseTie = 2.0;     // m: closer in altitude than this, neither knows which one is higher
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-// When the relative path d + w t is inside the protected cylinder (horizontal radius r, half
-// height h): (enter, exit), empty (enter > exit) if never.
-std::pair<double, double> inside(const Vec3& d, const Vec3& w, double r, double h) {
+}  // namespace
+
+std::pair<double, double> timesInside(const Vec3& d, const Vec3& w, double r, double h, double tau) {
   // Horizontal: |d + w t| = r  ->  (w.w) t^2 + 2 (d.w) t + (d.d - r^2) = 0
   const Vec2 dh = d.head<2>(), wh = w.head<2>();
   const double a = wh.squaredNorm(), b = 2.0 * dh.dot(wh), c = dh.squaredNorm() - r * r;
@@ -27,7 +27,9 @@ std::pair<double, double> inside(const Vec3& d, const Vec3& w, double r, double 
   } else {
     const double disc = b * b - 4.0 * a * c;
     if (disc < 0.0) return {kInf, -kInf};
-    h0 = (-b - std::sqrt(disc)) / (2.0 * a);
+    // Modified tau (r^2 - |d|^2) / (d.w) falls to tau before the cylinder's edge, at the first root of
+    // (w.w) t^2 + (2 d.w + tau w.w) t + (d.d + tau d.w - r^2) = 0; with no tau that is the edge.
+    h0 = (-b - tau * a - std::sqrt(disc + sq(tau * a))) / (2.0 * a);
     h1 = (-b + std::sqrt(disc)) / (2.0 * a);
   }
   // Vertical: |d_z + w_z t| = h
@@ -41,10 +43,12 @@ std::pair<double, double> inside(const Vec3& d, const Vec3& w, double r, double 
   return {std::max(h0, z0), std::min(h1, z1)};
 }
 
+namespace {
+
 // Seconds until the relative path first enters the cylinder, or +inf if it does not within the
 // horizon. Already inside: 0.
 double timeToConflict(const Vec3& d, const Vec3& w, double r, double h, double horizon) {
-  const auto [enter, exit] = inside(d, w, r, h);
+  const auto [enter, exit] = timesInside(d, w, r, h);
   if (enter > exit || exit < 0.0 || enter > horizon) return kInf;
   return std::max(enter, 0.0);
 }

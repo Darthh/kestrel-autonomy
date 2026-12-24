@@ -195,6 +195,9 @@ with one that does not.
   traffic; each drone keeps a detect-and-avoid track per aircraft and avoids them all, and
   `intruder_miss` and `well_clear_lost` cover every aircraft. The `intruder` key stays a single
   aircraft and replays bit for bit.
+- ~~**Graded alerts and guidance bands**~~ (done, SWM-11, `swarm_daa_alerts`): `daa_alerts` grades each
+  aircraft preventive, corrective or warning, as in DO-365 and DAIDALUS, and says which headings,
+  speeds and climb rates keep well clear. It assumes straight-line flight, like the tracks below.
 - Next: **tracking manoeuvring aircraft.** The drones' detect-and-avoid tracks predict straight
   lines, so a helicopter coming out of a turn onto a drone from behind is seen too late (2 to 4 m
   passes when `swarm_helo_patrol`'s racetrack is lined up along a lane). An opt-in turn-aware track

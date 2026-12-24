@@ -278,6 +278,10 @@ export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSam
       "Team lost contact with " + (name ? callsign(+name[1]) : "a peer"),
       "No broadcast for 10 s. Unfinished lanes return to the auction.",
     ],
+    alert_preventive: ["Advisory", "Traffic near", "An aircraft will pass close above or below. Hold this height. " + detail],
+    alert_corrective: ["Warning", "Traffic: avoid", "On these courses an aircraft comes too close. " + detail],
+    alert_warning: ["Critical", "Traffic: maneuver now", "An aircraft is about to come too close. " + detail],
+    alert_clear: ["Resolved", "Traffic clear", "No tracked aircraft raises an alert any more."],
     handoff: ["Advisory", "Lane reassigned", detail],
     lane_done: [
       "Info",

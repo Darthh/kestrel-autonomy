@@ -240,7 +240,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -616,7 +616,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   const bool aircraft = std::any_of(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.spec().air; });
   s.daa_sensor = c.text("daa_sensor", s.daa_sensor);
   require(s.daa_sensor == "ideal" || s.daa_sensor == "radar", "daa_sensor must be ideal or radar");
-  require(!(c.has("daa_sensor") || c.has("well_clear")) || !s.intruder.empty() || aircraft, "daa_sensor and well_clear need an intruder");
+  require(!(c.has("daa_sensor") || c.has("well_clear") || c.has("daa_alerts")) || !s.intruder.empty() || aircraft,
+          "daa_sensor, well_clear and daa_alerts need an intruder");
   require(!(c.has("daa_fov") || c.has("daa_range")) || s.daa_sensor == "radar", "daa_fov and daa_range need daa_sensor = radar");
   if (c.has("daa_fov")) {
     const auto v = c.numbers("daa_fov");
@@ -631,6 +632,22 @@ Scenario Scenario::fromConfig(const Config& c) {
     require((s.well_clear.size() == 2 || s.well_clear.size() == 3) && s.well_clear[0] > 0.0 && s.well_clear[1] > 0.0 &&
                 (s.well_clear.size() == 2 || s.well_clear[2] >= 0.0),
             "well_clear needs horizontal and vertical distances above 0 m, and optionally a tau from 0 s");
+  }
+  if (const std::string alerts = c.text("daa_alerts", ""); alerts == "do365") {
+    s.daa_alerts = do365Alerter();
+  } else if (!alerts.empty()) {
+    std::istringstream levels(alerts);
+    for (std::string item; std::getline(levels, item, ',');) {
+      std::istringstream in(item);
+      WellClear wc;
+      in >> wc.horizontal >> wc.vertical >> wc.tau >> wc.lookahead;
+      const WellClear& before = s.daa_alerts.empty() ? wc : s.daa_alerts.back();
+      require(!in.fail() && (in >> std::ws).eof() && wc.horizontal > 0.0 && wc.vertical > 0.0 && wc.tau >= 0.0 && wc.lookahead > 0.0 &&
+                  wc.horizontal <= before.horizontal && wc.vertical <= before.vertical && wc.tau <= before.tau && wc.lookahead <= before.lookahead,
+              "daa_alerts levels are 'horizontal vertical tau alert-time' in m and s, none larger than the level before: '" + item + "'");
+      s.daa_alerts.push_back(wc);
+    }
+    require(s.daa_alerts.size() == 3, "daa_alerts needs do365, or preventive, corrective and warning levels");
   }
   {
     std::istringstream flights(c.text("utm_flights", ""));

@@ -87,12 +87,17 @@ def swarm_metrics(data: dict) -> dict:
                 used_v.add(j)
                 errors.append(d[i, j])
     track_err = np.array(errors)
+    alerts = {}  # daa_alerts: s at each level, and the shortest warning of any encounter that raised or needed it
+    for k, level in enumerate(("preventive", "corrective", "warning")):
+        leads = [e["lead"][k] for e in data.get("encounters", []) if e["lead"][k] is not None]
+        alerts |= {f"{level}_time": data["alert_time"][k] if "alert_time" in data else None, f"{level}_lead": min(leads, default=None)}
     return {
         "track_error_mean": float(track_err.mean()) if track_err.size else None,
         "custody": float(np.mean(track_err < 20.0)) if track_err.size else None,
         "min_separation": data.get("min_separation"),
         "intruder_miss": data.get("intruder_miss"),
         "well_clear_lost": data.get("well_clear_lost"),
+        **alerts,
         "link_delivery": data.get("link_delivery"),
         "max_nav_error": max((a.get("max_error", 0.0) for a in runs), default=0.0),
         "agents_completed": sum(a["outcome"] == "completed" for a in runs) / len(runs),

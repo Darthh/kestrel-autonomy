@@ -83,7 +83,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Cooperative localization | A drone without GPS fuses ranges to GPS-aided neighbours, with the neighbour's uncertainty folded into the range noise; GPS-only anchors keep information from looping back. The filter accounts for shared error across repeated ranges to the same anchor. |
 | Air traffic and UTM | `kestrel_utm` flies several operators' drones with replayed ADS-B traffic: strategic 4-D deconfliction before take-off (first come, first served, delay or re-altitude, BlueSky-style conflict detection), ADS-B In with noise and dropouts feeding avoidance, and ASTM F3411 Remote ID from every drone. |
 | Collision avoidance | Reciprocal velocity obstacles in 3-D on position beacons, with each drone's 3-sigma added to the separation and a pass-on-the-right tie-break; a non-cooperative intruder, seen only through a sensor track, is avoided by turning or climbing. |
-| Detect and avoid | Opt-in forward-looking DAA radar (sector, range-dependent error, Swerling 1 detection chance) and a DAIDALUS-style well-clear volume (ASTM F3442 small-UAS values by default) kept by turning or climbing, with time out of well clear scored. |
+| Detect and avoid | Opt-in forward-looking DAA radar (sector, range-dependent error, Swerling 1 detection chance) and a DAIDALUS-style well-clear volume (ASTM F3442 small-UAS values by default) kept by turning or climbing, with time out of well clear scored. Opt-in DO-365-style alert levels (preventive, corrective, warning) and guidance bands for heading, speed and climb, with the warning time before closest approach scored. |
 | Electronic warfare | GPS jammers, GPS spoofers and radio jammers as circles on the map, switched on and off in time. Transit legs route around known jammers when the detour is worth it. With `link_budget`, links hold by signal-to-noise ratio: log-distance path loss, knife-edge diffraction over hills, per-packet fading, jammers that raise the noise (so strong links burn through) and a video downlink that drops before command. |
 | Air defense | `air_defenses` circles. A drone that flies inside one draws a missile and is shot down 6 s later. In the station, **Instructor - Add to map → Air defense** draws one mid-flight and raises a red **Missile inbound** alert. |
 | Moving-vehicle tracking | Drones keep ground vehicles in custody from rough cues: detections carry no identity and are associated by global nearest neighbour or (opt-in) joint probabilistic data association, tolerant of hard turns; an opt-in road grid with road-constrained prediction; a Kalman filter per vehicle, and sensor tasking by expected information gain weighted by the chance of finding the vehicle. |
@@ -117,7 +117,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.3 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser, the device's serial input and the MAVLink parser. |
-| Requirements traceability | 69 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Requirements traceability | 124 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
 | Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
@@ -349,6 +349,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `swarm_intruder` | A non-cooperative aircraft flies head-on at a survey drone, seen only through a sensor track | Passes at least 17.3 m away on all 20 seeds (within 1.2 m with avoidance off) |
 | `swarm_daa_radar` | The same aircraft from 5 km out, seen by each drone's forward-looking DAA radar; the drones keep the F3442 well clear (610 m or 76 m) | Never out of well clear on 20 seeds, closest pass 112 m (16 to 27 m with the radar but no well clear) |
 | `swarm_daa_blind` | It overtakes a drone from behind, outside the radar's sector | Never seen: passes 0.05 to 1.4 m away on 20 seeds (38 m at worst with an all-round sensor) |
+| `swarm_daa_alerts` | Aircraft meet two drones head-on, overtake them and pass 100 m overhead, under graded alerts | On 20 seeds corrective comes at least 66 s and warning at least 38 s before closest approach; the aircraft overhead never raises more than preventive |
 | `track_vehicles` | 2 drones keep 3 moving vehicles in custody | Detections carry no identity; a track within 20 m of a vehicle 65 % of the time, against 58 % for `track_vehicles_nearest` |
 | `track_vehicles_jpda` | The same with JPDA association | Custody 64 % (mean of 20 seeds) against GNN's 66 %, median track error 65 m against 73 m |
 | `track_vehicles_roads` | Vehicles on a 150 m road grid; JPDA and road-constrained prediction | Custody 54 %; the worst seed keeps 21 %, where predicting off the roads, one seed lost every vehicle |
@@ -427,6 +428,32 @@ An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. 
 
 `well_clear = 609.6 76.2` keeps the small-UAS well clear of ASTM F3442/F3442M-20 (2000 ft horizontally, 250 ft vertically, no time term) from the intruder, in place of the 12 m cylinder, looking 60 s ahead. A third number adds DO-365's modified tau. Time out of well clear is scored against the truth with DAIDALUS's definition (DO-365 Appendix C): horizontal distance within DMOD, or modified tau within TAUMOD, with the miss distance at closest approach within DMOD; and height within ZTHR. Against such a volume a drone never descends: 76 m is more than it flies above the ground. In `swarm_daa_radar` the radar first sees the aircraft 2.2 to 3 km out and the drones climb over it, never out of well clear on 20 seeds. With the ideal sensor's 1 km the same volume is lost for up to 16 s. In `swarm_daa_blind` it comes from behind: the radar never sees it and it passes within 1.4 m, where the all-round sensor turns the drone 38 m away.
 
+**Graded alerts and guidance bands.** `daa_alerts` grades each tracked aircraft every 0.2 s, as RTCA DO-365 and NASA's DAIDALUS do. Three volumes, each no larger and looking no further ahead than the one before, give three levels, and the level is the highest whose volume the aircraft is in or will enter in time if both keep their velocities. `daa_alerts = do365` takes the published values:
+
+| Level | Meaning | Horizontal | Vertical | Modified tau | Alerts this long before well clear is lost |
+| --- | --- | --- | --- | --- | --- |
+| Preventive | Watch it, and keep your height | 4000 ft | 700 ft | 35 s | 55 s |
+| Corrective | Manoeuvre soon | 4000 ft | 450 ft | 35 s | 55 s |
+| Warning | Manoeuvre now | 4000 ft | 450 ft | 35 s | 25 s |
+
+DO-365 itself is sold, so these come from public reports that quote it: the volume from Narkawicz, Muñoz and Dutle, [Sensor Uncertainty Mitigation and Dynamic Well Clear Volumes in DAIDALUS](https://ntrs.nasa.gov/citations/20190033163) (DASC 2018), the times and the preventive band from [DOT/FAA/AM-21/17](https://rosap.ntl.bts.gov/view/dot/57235) (Table 1), and the windows an alert must fall in from [NASA/TM-2016-219366](https://ntrs.nasa.gov/citations/20170000678): corrective 20 to 75 s before the loss, warning 15 to 55 s. The code is written from those definitions; DAIDALUS itself is not used. ASTM F3442 publishes no alert times, so for a small drone give its volume with DO-365's times, as `swarm_daa_alerts` does.
+
+Each change of a drone's highest level is an event (`alert_preventive`, `alert_corrective`, `alert_warning`, `alert_clear`). A level that falls is held for 4 s, so noise does not make it flicker, and a track whose velocity is still less certain than 10 m/s raises none. The event carries the **bands**: which headings, speeds and climb rates keep well clear, the drone's other two held. When every value of one leads to a corrective alert or worse, it gives those that regain well clear soonest, of those that stay out of a near mid-air collision (500 ft and 100 ft), or that pass furthest off if none does. The bands take each value as flown at once, as DAIDALUS's instantaneous bands do.
+
+`swarm.json` gains `alert_time`, the seconds the drones spent at each level (a drone counts at its highest), and `encounters`: per drone and aircraft, the time and range of closest approach and how long before it each level first came, from the truth. A level never raised is `null`, or 0 if the aircraft was inside its volume all the same. `expect_preventive_lead_min`, `expect_corrective_lead_min` and `expect_warning_lead_min` check the shortest.
+
+**The bands advise; they do not fly the drone.** Steering by them was tried against the avoidance above, which searches turns and climbs together, on 10 seeds of five encounters that keep the F3442 well clear. Mean seconds out of well clear:
+
+| Encounter | Avoidance | Bands, to the nearest clear value | Bands, 40 % inside the clear band |
+| --- | --- | --- | --- |
+| Head-on, forward radar | 0.0 | 13.2 | 18.3 |
+| Head-on, all-round 1 km sensor | 9.8 | 35.8 | 33.6 |
+| Overtaken from 390 m behind, all-round 1 km sensor | 113.8 | 110.6 | 100.0 |
+| Crossing, forward radar | 8.1 | 56.6 | 46.4 |
+| Overtaken from far behind, all-round radar | 0.0 | 25.2 | 26.5 |
+
+The one gain, overtaken from close behind, came with a closest pass of 17 m against 45 m, and in the first and last encounters the bands left lanes unflown on up to 5 of 10 seeds. The avoidance searches turns and climbs together, where a band holds two controls and moves the third. So the avoidance is unchanged and there is no key to steer by bands.
+
 **Predicting the turn, and the lag.** In `track_vehicles` two seeds of 40 came within 5–6 m. One drone's goal moved as its vehicle's track did, it turned onto the other's path under 3 s from the closest approach, and both drones, judging every candidate velocity as if it could be flown at once, braked straight at each other: stopping looked as safe as swerving. With `avoid_predict`, a candidate is judged from where the drone will be once its 1 s steering lag has settled on it, so braking toward a neighbour no longer looks free, and each beacon gives the sender's velocity turned toward its guidance target, so a turn is seen before it is flown. Over 40 seeds the closest approach rose from 5.1 to 16.2 m in `track_vehicles`, from 10.8 to 18.8 m in `swarm_mixed` (whose worst seed lies beyond the first 20) and from 14.1 to 17.5 m in `swarm_dense`; `swarm_intruder` was unchanged (18.1 against 18.4 m), and custody and coverage times barely moved. The lag alone gave most of it (13.9, 15.2 and 15.8 m). It is on in `track_vehicles`, `track_vehicles_nearest` and `swarm_mixed`.
 
 **Mixed fleets.** `airframes = tailsitter multirotor multirotor` gives each pad its own type. Each drone bids at the speed it flies lanes: wing speed for a VTOL or tail-sitter, cruise speed for a multirotor. A lane then goes to whoever finishes it sooner. When every drone bid at the multirotor's 10 m/s, the tail-sitter in `swarm_mixed` took 3 of 11 lanes and coverage took 293 s on all 20 seeds. Bidding at its 18 m/s, it takes 5 or 6 lanes and coverage takes 219–220 s (11 seeds) or 281–282 s (9 seeds). Every simulated wing in a fleet gets a separate survey height, including when all aircraft are the same type. A wing on the first pad adds 20 m to the planned altitude, one on the second adds 40 m, and so on. Multirotors and solo flights use the planned altitude.
@@ -440,6 +467,7 @@ An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. 
 | `swarm_intruder` | `swarm_search` without the failure, plus an aircraft at 30 m/s flying head-on up the lane a drone flies down, at its height | Closest pass 17.3 m, median 21 m; with avoidance off, under 1.2 m on every seed. Coverage takes no longer |
 | `swarm_daa_radar` | The same aircraft from 5 km south, seen only by each drone's forward-looking radar; the drones keep the F3442 well clear | Never out of well clear on 20 seeds; closest pass 112 m, as the drones climb over it. Coverage 466 to 524 s against about 445 s |
 | `swarm_daa_blind` | It appears 390 m behind a drone and overtakes it down its lane | The radar never sees it: 0.05 to 1.4 m on 20 seeds. An all-round sensor turns the drone away (38 m at worst) |
+| `swarm_daa_alerts` | Two drones on 2.4 km lanes, an all-round 4 km radar, F3442 alert volumes at DO-365's times; three aircraft at 30 m/s | Head-on: corrective 67 to 72 s and warning 38 to 41 s before closest approach (70 and 40 by hand). Overtaking: 80 to 92 s and 52 to 56 s (85 and 55 by hand). 100 m overhead: preventive only, 44 to 55 s. With a forward-only radar the overtaking aircraft raises its first alert 0 to 2 s before it passes |
 
 ### Large fleets
 
@@ -1367,7 +1395,7 @@ The Python runners score the effective scenario after applying `--set` overrides
 
 `landing_error` is `null` until the mission finishes with confirmed ground or deck contact. Both landing distance and 3σ checks fail without a landing. For rotor and ground-effect simulations, the controller reduces thrust during the final settling interval on land to prevent hovering just above the pad.
 
-If no drone is airborne while the intruder is present, the configured `intruder_miss` and `well_clear_lost` measurements are `null` and fail their checks. A measured zero remains valid. Only approved air traffic plans with an actual change of altitude or departure time count toward `expect_utm_changed_min`.
+If no drone is airborne while the intruder is present, the configured `intruder_miss` and `well_clear_lost` measurements are `null` and fail their checks. An alert level that no aircraft raised has no lead time, so its `expect_*_lead_min` fails too. A measured zero remains valid. Only approved air traffic plans with an actual change of altitude or departure time count toward `expect_utm_changed_min`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -1417,6 +1445,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `platforms` | none | Battlefield platforms, comma separated: `kind side speed north east ...` (`north east altitude ...` for `jet` and `helo`), ending in `loop` to go round; kinds `tank`, `apc`, `sam`, `jet`, `helo`; sides `blue`, `red`, `neutral`. See [Battlefield platforms](#battlefield-platforms) |
 | `daa_sensor`, `daa_fov`, `daa_range` | `ideal`, 110 15°, 2000 m | Sensor that tracks the intruder: `ideal` (all-round, 1 km, 3 m noise) or `radar` (forward sector of these half-angles, range-dependent error, one-look detection chance 0.5 at `daa_range`) |
 | `well_clear` | none | Well-clear volume kept from the intruder and scored: horizontal and vertical m, optional modified tau s (`609.6 76.2` is ASTM F3442) |
+| `daa_alerts` | none | Graded alerts for each aircraft: `do365`, or three comma-separated levels (preventive, corrective, warning) of horizontal m, vertical m, modified tau s and alert time s, each no larger than the one before. Logged and scored; changes nothing that flies |
 | `avoid_predict` | 0 | Avoidance allows for the drone's own 1 s steering lag, and beacons carry each drone's heading to its target |
 | `radio_terrain` | 0 | Hills and buildings block the C2 link and the swarm radio (line of sight with Fresnel clearance) |
 | `fence_areas` | none | Areas to stay inside or out of at every height, comma-separated: `in` or `out` and the corners' `north east ...` (3 to 128), or `in_circle` or `out_circle` and `north east radius`. Routed around and guarded like `no_fly_zones` |
