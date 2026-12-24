@@ -61,7 +61,7 @@ bool Companion::take(const mav::Frame& frame, double now) {
     system_ = frame.sysid, component_ = frame.compid, kind_ = beat->autopilot;
     askForTelemetry();
   }
-  if (frame.sysid != *system_) return false;
+  if (system_ != frame.sysid) return false;
   if (const auto d = mav::decode<mav::DistanceSensor>(frame)) {  // may be a sensor of its own on the link
     if (d->orientation == kFacingDown && d->current_distance > d->min_distance && d->current_distance < d->max_distance) range_ = {d->current_distance / 100.0, now};
     return frame.compid == component_;
@@ -203,7 +203,7 @@ bool Companion::step(double now) {
     say_(std::string("Landed and disarmed: ") + (surveyed_ ? "the plan is complete." : "the plan was not finished."));
     return false;
   }
-  if (landing_) return true;  // the autopilot's own landing, already ordered
+  if (landing_ || !good || !charge) return true;  // the autopilot's own landing, already ordered
   if (!inControl()) {
     if (flying_) say_("The pilot has control. Select Offboard or Guided to carry on.");
     flying_ = false;
