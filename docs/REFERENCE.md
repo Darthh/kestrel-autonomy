@@ -749,6 +749,8 @@ Means over seeds 1 to 20, from the true position; the constants were chosen on s
 
 `minsnap_survey` takes 354.6 s with 0.33 m RMS and 0.92 m at worst, so it still has the smallest worst case. Peak acceleration is the same for the default and `flythrough`, at the 4 m/s² limit.
 
+The live station hands a single drone its lanes by auction and ignores the `waypoints` key, so only the survey can be flown there. It takes 273.4 s with `flythrough` and 273.6 s without (seeds 1 to 20).
+
 Where it is worse: routes with sharp corners take 0.3 to 0.5 % longer, 1.7 % over steep ground, and use about 0.1 % more of the battery (0.5 % over steep ground). Round a tight curve of short legs it swings up to 1.1 m wide of the line. It does not save time at sharp corners: with 4 m/s² to brake, turn and speed up again, the default is already close to the fastest that stays near the corner.
 
 **A predictive controller was tried and not adopted.** A linear model-predictive controller (a point mass with the 0.29 s lag, a 2.5 s horizon that sees past the corner, speed and acceleration limits, 40 fixed iterations of its own solver) flew the same routes. Set to a similar path error (0.32 to 0.34 m) it was 0.4 % faster than `flythrough` on the surveys, 1.8 % on the short legs and 2.5 % in the corridor. Set to cut corners more it was 1.0 %, 4.8 % and 3.6 % faster, with a path error of 0.34 to 0.40 m. Nearly all of the gain over the default came from following the line and from the corner speeds, which `flythrough` has without a solver. The rest did not justify about 200 more lines and some 33 µs more per control step.

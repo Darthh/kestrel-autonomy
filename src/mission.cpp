@@ -581,7 +581,7 @@ bool Mission::fliesThrough() const {
   return s_.trajectory == "flythrough" && zones_.empty() && s_.gps_jammers.empty() && !map_;
 }
 
-Vec3 Mission::legStart(std::size_t i) const { return i > 0 ? waypoints_[i - 1] : Vec3(home_.x(), home_.y(), -s_.altitude); }
+Vec3 Mission::legStart(std::size_t i) const { return i > 0 ? waypoints_[i - 1] : plan_start_; }
 
 double Mission::passSpeed(std::size_t i) const {
   // From the last corner in sight back to this one: each slow enough to turn at, and to brake for the next.
@@ -642,6 +642,9 @@ bt::Status Mission::followTrajectory(bool entering) {
 }
 
 void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transit) {
+  // Replaced in the air, the plan starts here, or on the leg being flown if that one stays.
+  const bool same = next_wp_ < waypoints_.size() && !waypoints.empty() && waypoints.front() == waypoints_[next_wp_];
+  plan_start_ = !airborne_ ? Vec3(home_.x(), home_.y(), -s_.altitude) : same ? legStart(next_wp_) : in_.nav.p;
   waypoints_ = std::move(waypoints);
   if (transit.size() != waypoints_.size()) {
     transit.assign(waypoints_.size(), 0);
