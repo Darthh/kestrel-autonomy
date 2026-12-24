@@ -9,27 +9,28 @@ test("each build compares the previous build's unchanged plan for every seed", (
   const saved: Experiment[] = [];
   Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => JSON.stringify(saved) } });
   globalThis.window = {} as Window & typeof globalThis;
-  // A stand-in worker that answers each request at once, with the build names as its trials.
+  // A stand-in worker that answers each request at once, with the build names as its trials. Several share the seeds.
   globalThis.Worker = class {
     declare onmessage: (e: { data: { series: string[][] } }) => void;
-    postMessage({ n, previous }: { n: number; previous?: string[] }) {
-      const series = Array.from({ length: n }, (_, i) => [
-        previous ? previous[i] : "A" + i,
-        window.KESTREL_BUILD + (previous ? "" : "-variant") + i,
-      ]);
+    postMessage({ n, previous, first, stride }: { n: number; previous?: string[]; first: number; stride: number }) {
+      const series: string[][] = [];
+      for (let i = first; i < n; i += stride)
+        series.push([previous ? previous[i] : "A" + i, window.KESTREL_BUILD + (previous ? "" : "-variant") + i]);
       this.onmessage({ data: { series } });
     }
     terminate() {}
   } as unknown as typeof Worker;
   for (const build of ["A", "B", "C"]) {
     window.KESTREL_BUILD = build;
-    experiment(plan, 2, build === "A" ? "load" : "build", () => "", () => {}, (error, result) => {
+    experiment(plan, 20, build === "A" ? "load" : "build", () => "", () => {}, (error, result) => {
       assert.ifError(error);
       saved.unshift(result!);
     });
   }
-  assert.deepEqual(saved[1].series, [["A0", "B0"], ["A1", "B1"]]);
-  assert.deepEqual(saved[0].series, [["B0", "C0"], ["B1", "C1"]]);
+  const pairs = (a: string, b: string) => Array.from({ length: 20 }, (_, i) => [a + i, b + i]);
+  assert.equal(saved.length, 3);
+  assert.deepEqual(saved[1].series, pairs("A", "B"));
+  assert.deepEqual(saved[0].series, pairs("B", "C"));
   assert.match(saved[0].title, /B vs C/);
 });
 
