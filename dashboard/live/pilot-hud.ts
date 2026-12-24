@@ -1,6 +1,8 @@
 import {
   WIDTH,
   HALF,
+  TILE,
+  TILES,
   DEG,
   clamp,
   pad,
@@ -9,6 +11,7 @@ import {
   guidance,
   places,
   mgrs,
+  tilesAt,
 } from "./pilot-model.ts";
 import type { Flight, Place, PlaceKind, Plains, Site, Sticks, HudView, MapView, MapLabel } from "./pilot-model.ts";
 import { GroundPainter } from "./pilot-ground.ts";
@@ -754,18 +757,18 @@ export function drawMap(
   c.fillRect(0, 0, w, h);
   c.save();
   c.filter = "brightness(1.3) saturate(.85)";
-  const res = photo.width / WIDTH;
-  c.drawImage(
-    photo,
-    (-x(-HALF) / scale) * res,
-    (-y(HALF) / scale) * res,
-    size * res,
-    (h / scale) * res,
-    0,
-    0,
-    w,
-    h
-  );
+  // Lay a photo of a square under the map, from its north-west corner.
+  const lay = (photo: HTMLImageElement, west: number, north: number, across: number) => {
+    const res = photo.width / across;
+    c.drawImage(photo, (-x(west) / scale) * res, (-y(north) / scale) * res, size * res, (h / scale) * res, 0, 0, w, h);
+  };
+  lay(photo, -HALF, HALF, WIDTH);
+  // Zoomed in, the small photo is too coarse.
+  if (scale > photo.width / WIDTH)
+    for (const tile of tilesAt(east, north, Math.max(size, h / scale) / 2)) {
+      const sharp = f.terrain.sharp(tile);
+      if (sharp) lay(sharp, (tile % TILES) * TILE - HALF, HALF - Math.floor(tile / TILES) * TILE, TILE);
+    }
   streets ??= new GroundPainter(f.terrain, 1536, [700, 2800, 7000], "#26444c");
   // A square is painted again only when the map's middle has moved by a seventh of it.
   const level = streets.windows.findIndex((across) => across * 0.72 >= Math.max(size, h / scale));
