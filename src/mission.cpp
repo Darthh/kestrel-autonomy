@@ -17,6 +17,11 @@ constexpr double kMaxAccelH = 4.0;      // m/s^2
 constexpr double kMaxAccelV = 3.0;      // m/s^2
 constexpr double kFollowSlope = 0.6;    // the steepest ground followed, 31 degrees
 constexpr double kAcceptRadius = 4.0;   // m, waypoint reached
+// trajectory = flythrough
+constexpr double kCornerCut = 0.3;      // m a corner's speed lets the turn pass inside it, were it perfectly timed
+constexpr double kTurnAhead = 1.0;      // s of travel before a corner that the turn starts
+constexpr double kLineLead = 0.3;       // s, about the lag of the motors and the attitude
+constexpr double kLineGain = 1.2;       // 1/s, distance off the line -> speed back onto it
 constexpr double kFenceBuffer = 15.0;   // m, kept clear of the fence on top of 3-sigma and braking
 constexpr double kRouteAccept = 6.0;    // m, detour point passed
 constexpr double kCityAccept = 4.0;     // m, the same among buildings, where a cut corner may be a real one
@@ -185,6 +190,10 @@ void Mission::buildTree() {
         } else if (route_.empty() && next_wp_ + 1 < waypoints_.size() && !transit_[next_wp_ + 1]) {
           guidance_.origin = 2.0 * waypoints_[next_wp_] - waypoints_[next_wp_ + 1];
         }
+        if (fliesThrough()) {
+          guidance_.origin = legStart(next_wp_);
+          guidance_.pass = passSpeed(next_wp_);
+        }
         break;
       }
       ++next_wp_;
@@ -324,7 +333,21 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
   Vec3 v_des = kPosGain * (target - nav.p);
   // Leave 20% of the horizontal acceleration budget for tracking errors while braking.
   const double distance = (target - nav.p).head<2>().norm();
-  limitHorizontal(v_des, std::min(sightSpeed(), std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
+  Vec3 brake = Vec3::Zero();
+  Vec2 line = Vec2::Zero();  // the direction of the leg flown along
+  if (const Vec2 leg = (target - guidance_.origin).head<2>(); guidance_.pass >= 0.0 && leg.norm() > 1.0) {
+    // Along the line, as fast as the corner at its end allows, and back onto it.
+    const Vec2 u = line = leg.normalized(), to = target.head<2>() - nav.p.head<2>() - kLineLead * nav.v.head<2>();
+    const double left = to.dot(u);
+    double speed = std::sqrt(sq(guidance_.pass) + 1.6 * kMaxAccelH * std::max(0.0, left));
+    const bool stops = guidance_.pass == 0.0 || left <= 0.0;
+    if (stops) speed = std::min(speed, kPosGain * left);  // settles on the point, or goes back to it
+    else if (speed < s_.cruise_speed) brake.head<2>() = -0.8 * kMaxAccelH * u;
+    v_des.head<2>() = std::min(speed, s_.cruise_speed) * u + kLineGain * (to - left * u);
+    limitHorizontal(v_des, sightSpeed());
+  } else {
+    limitHorizontal(v_des, std::min(sightSpeed(), std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
+  }
   if (const double speed = v_des.head<2>().norm(); follow_ && speed > 0.1) {
     // Slow enough for the slope here, and braking gently for a steeper one ahead.
     const Vec2 along = v_des.head<2>() / speed;
@@ -349,10 +372,18 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
     v_des.z() = in_.height_agl > kLandFastAbove ? kLandFast : kLandSlow;  // NED: +z is down
   }
   v_des.z() = std::clamp(v_des.z(), -kClimbRate, ship_ ? kDeckFast + 1.0 : (map_ || divert_ != Divert::No) && guidance_.mode == GuidanceMode::Goto ? kClimbRate : kLandFast);
-  Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel;
+  Vec3 a = kVelGain * (v_des - nav.v) + guidance_.accel + brake;
   // Unload the rotors while settling on the pad so ground effect cannot hold the aircraft just above it.
   if (guidance_.mode == GuidanceMode::Land && !ship_ && still_since_ >= 0.0 && (s_.rotor_model || s_.ground_effect))
     a.z() = kMaxAccelV;
+  if (line != Vec2::Zero()) {
+    // Getting onto the line comes before gaining speed along it, or a turn swings wide.
+    const double along = a.head<2>().dot(line);
+    Vec2 across = a.head<2>() - along * line;
+    if (const double n = across.norm(); n > kMaxAccelH) across *= kMaxAccelH / n;
+    const double left = std::sqrt(std::max(0.0, sq(kMaxAccelH) - across.squaredNorm()));
+    a.head<2>() = across + std::clamp(along, -left, left) * line;
+  }
   limitHorizontal(a, kMaxAccelH);
   a.z() = std::clamp(a.z(), -kMaxAccelV, kMaxAccelV);
   return a;
@@ -486,7 +517,10 @@ double Mission::returnCost() const {
 
 double Mission::wingAccept() const {
   // In wing flight, half a second of travel: a jet coming out of a 3 km turn cannot thread a 35 m gate.
-  return wing_ ? std::max(kWingAccept, 0.5 * in_.nav.v.head<2>().norm()) : kAcceptRadius;
+  if (wing_) return std::max(kWingAccept, 0.5 * in_.nav.v.head<2>().norm());
+  if (!fliesThrough() || next_wp_ >= waypoints_.size()) return kAcceptRadius;
+  const double leg = (waypoints_[next_wp_] - legStart(next_wp_)).head<2>().norm();
+  return std::max(kAcceptRadius, std::min(kTurnAhead * passSpeed(next_wp_), 0.5 * leg));
 }
 
 bool Mission::reached(const Vec3& target, double tolerance) const {
@@ -541,6 +575,34 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
 
 bool Mission::usesTrajectory() const {
   return s_.trajectory == "minsnap" && !vtol_ && !s_.onboard_map && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+}
+
+bool Mission::fliesThrough() const {
+  return s_.trajectory == "flythrough" && zones_.empty() && s_.gps_jammers.empty() && !map_;
+}
+
+Vec3 Mission::legStart(std::size_t i) const { return i > 0 ? waypoints_[i - 1] : Vec3(home_.x(), home_.y(), -s_.altitude); }
+
+double Mission::passSpeed(std::size_t i) const {
+  // From the last corner in sight back to this one: each slow enough to turn at, and to brake for the next.
+  double speed = 0.0;
+  for (std::size_t k = std::min(i + 8, waypoints_.size()); k-- > i;) {
+    const bool last = k + 1 == waypoints_.size();
+    if (last && (s_.mission_end != "rtl" || ship_)) continue;  // stops there
+    const Vec3 climb = waypoints_[k] - legStart(k);
+    const Vec2 in = climb.head<2>(), out = ((last ? home_ : waypoints_[k + 1]) - waypoints_[k]).head<2>();
+    const double shorter = std::min(in.norm(), out.norm());
+    if (shorter < 1.0 || std::abs(climb.z()) > 2.0) {  // straight up, or not sure to be at its height by then
+      speed = 0.0;
+      continue;
+    }
+    // A turn at acceleration a that changes the velocity by dv passes dv^2 / 8a inside the corner, and
+    // takes dv / a, which has to fit the shorter leg.
+    const double dv = std::max(1e-3, static_cast<double>((out.normalized() - in.normalized()).norm()));  // per m/s of speed
+    const double corner = std::min(std::sqrt(8.0 * kMaxAccelH * kCornerCut) / dv, std::sqrt(kMaxAccelH * shorter / dv));
+    speed = std::min({s_.cruise_speed, corner, std::sqrt(sq(speed) + 1.6 * kMaxAccelH * out.norm())});
+  }
+  return speed;
 }
 
 bt::Status Mission::followTrajectory(bool entering) {

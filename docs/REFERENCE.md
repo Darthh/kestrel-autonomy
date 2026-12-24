@@ -26,6 +26,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Plug-in skills](#plug-in-skills)
 - [Mapping what the survey lacks](#mapping-what-the-survey-lacks)
 - [Following the ground](#following-the-ground)
+- [Corners at speed](#corners-at-speed)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
 - [Sensitivity and failure probability](#sensitivity-and-failure-probability)
@@ -101,6 +102,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Ground effect and rotor wakes | Opt-in: rotor thrust rises near the surface (Cheeseman–Bennett), and in a fleet each rotorcraft's wake (momentum theory, spreading with distance) pushes down on any vehicle below it. |
 | Aerodynamic wing flight | Opt-in `wing_aero`: in wing flight lift and drag come from coefficients on the air-relative velocity (CL up to a stall limit, induced drag, a thrust limit); below the lift the wing can make, the rotors hold up the rest at hover power. Guidance flies ground speed, so wind now costs energy: seed 1 of `vtol_aero_wind` lands with 33 % against 46 % in the kinematic model. |
 | Minimum-snap trajectories | Opt-in `trajectory = minsnap` for a multirotor survey: one minimum-snap polynomial trajectory (Mellinger and Kumar) through the lanes, a single linear solve, at rest at corners sharper than 45° and continuous through gentler ones, tracked with velocity and acceleration feed-forward. |
+| Fly-through legs | Opt-in `trajectory = flythrough` for a single multirotor survey: it follows the line of each leg instead of flying at the next waypoint, and passes each corner at the speed it can be turned at, braking in time for the corners after it. See [Corners at speed](#corners-at-speed). |
 | Battery and thermal model | Discharge from power draw (hover, rotor-borne cruise, wing), cell voltage that sags under load through a resistance that grows in the cold, and a pack temperature heated by I²R and cooled by the air. Cold or hot cells, and charge below where the hover-load voltage would hit the cut-off, are locked away; the contingencies see only the usable rest. |
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults; optionally with the rotor, turbulence and aerodynamic models above. |
@@ -373,6 +375,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `dryden_wind` | 8 m/s wind at 6 m with Dryden turbulence and shear, rotor model, ground effect | `completed` | Wind estimated to 0.75–2.0 m/s RMS (20 seeds) against a mismatched filter model; NEES 96 % inside its bounds |
 | `vtol_aero_wind` | `vtol_survey` in 10 m/s wind with aerodynamic wing flight | `completed` | Stall assist and drag cost 13 % more battery on seed 1 than the kinematic wing says |
 | `minsnap_survey` | Nominal survey as a minimum-snap trajectory | `completed` | Lanes held to 0.84 m (straight legs 1.18 m), lane-end overshoot 0.6 m (1.2 m), but 355 s against 250 s (10 seeds) |
+| `corridor_survey` | A corridor of 45 m legs with bends of 10 to 30°, in a work window that ends at 90 s | `completed` | Finished in time on all 20 seeds, 67 s for the corridor; with `trajectory = waypoints` it takes 84 s and all 20 are sent home part way (`rth:time_budget`) |
 | `airspeed_survey` | `vtol_survey` with a pitot, a wind shift in wing flight and 60 s of pitot icing | `completed` | Icing isolated and re-admitted on every seed; wing-flight wind error 0.9–1.3 m/s RMS after the shift, against 8.5–9.7 m/s without the pitot (5 seeds) |
 | `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst 5.0 m at altitude (`gps_vo_loss`: 56 m, and it gives up); lands within 9.7 m |
 | `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst 7.4 m at altitude |
@@ -726,6 +729,29 @@ In `terrain_follow`, a survey at 40 m over hills up to about 45 m tall, the dron
 - Slowing down takes longer. The return reserve counts that; the station's time estimate does not. A minimum-snap trajectory (`trajectory = minsnap`) does not slow down and is refused.
 - The ground comes from the map, not from the laser altimeter, which only guards the minimum height. In the simulation the map is exact.
 - The search camera now places people on the mapped ground, with or without following.
+
+## Corners at speed
+
+By default a multirotor flies at the next waypoint and slows to about 2 m/s before each one, however gentle the bend. It turns 4 m early and then flies straight at the next waypoint, so it starts every leg off its line. `trajectory = flythrough` changes both. It steers onto the line of the leg, and it passes the corner at the speed the turn allows within 4 m/s², which is the cruise speed when the route goes straight on.
+
+Means over seeds 1 to 20, from the true position; the constants were chosen on seeds 101 to 108. "Path error" is the distance to the nearest planned leg.
+
+| Route | Time, default | Time, `flythrough` | Path error RMS, default | RMS, `flythrough` | Worst, default | Worst, `flythrough` | Battery, default | Battery, `flythrough` |
+|---|---|---|---|---|---|---|---|---|
+| `nominal` | 248.6 s | 249.6 s | 0.44 m | 0.31 m | 1.62 m | 1.25 m | 35.6 % | 35.7 % |
+| `high_wind` | 248.6 s | 249.6 s | 0.44 m | 0.31 m | 1.64 m | 1.26 m | 35.6 % | 35.7 % |
+| `dryden_wind` | 249.7 s | 250.4 s | 0.56 m | 0.31 m | 1.57 m | 1.22 m | 35.7 % | 35.8 % |
+| `nominal` with `rotor_model` | 249.6 s | 250.6 s | 0.55 m | 0.30 m | 1.61 m | 1.21 m | 35.7 % | 35.8 % |
+| Short legs, corners of 45 to 135° | 98.8 s | 99.3 s | 0.61 m | 0.32 m | 1.51 m | 1.12 m | 11.9 % | 12.0 % |
+| `corridor_survey`, bends of 10 to 30° | 83.9 s | 67.3 s | 0.37 m | 0.34 m | 1.12 m | 1.11 m | 11.0 % | 9.7 % |
+| Legs of 8 m round two bends | 72.4 s | 32.4 s | 0.45 m | 0.55 m | 1.08 m | 1.13 m | 7.8 % | 4.5 % |
+| `terrain_follow` | 341.0 s | 346.7 s | 0.75 m | 0.35 m | 1.92 m | 1.47 m | 43.2 % | 43.7 % |
+
+`minsnap_survey` takes 354.6 s with 0.33 m RMS and 0.92 m at worst, so it still has the smallest worst case. Peak acceleration is the same for the default and `flythrough`, at the 4 m/s² limit.
+
+Where it is worse: routes with sharp corners take 0.3 to 0.5 % longer, 1.7 % over steep ground, and use about 0.1 % more of the battery (0.5 % over steep ground). Round a tight curve of short legs it swings up to 1.1 m wide of the line. It does not save time at sharp corners: with 4 m/s² to brake, turn and speed up again, the default is already close to the fastest that stays near the corner.
+
+**A predictive controller was tried and not adopted.** A linear model-predictive controller (a point mass with the 0.29 s lag, a 2.5 s horizon that sees past the corner, speed and acceleration limits, 40 fixed iterations of its own solver) flew the same routes. Set to a similar path error (0.32 to 0.34 m) it was 0.4 % faster than `flythrough` on the surveys, 1.8 % on the short legs and 2.5 % in the corridor. Set to cut corners more it was 1.0 %, 4.8 % and 3.6 % faster, with a path error of 0.34 to 0.40 m. Nearly all of the gain over the default came from following the line and from the corner speeds, which `flythrough` has without a solver. The rest did not justify about 200 more lines and some 33 µs more per control step.
 
 ## Patchy radio
 
@@ -1572,7 +1598,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `ground_effect`, `rotor_wakes` | 0, 0 | Extra thrust near the ground; downwash from rotorcraft above (swarms) |
 | `wing_aero` | 0 | Aerodynamic wing flight with stall and rotor lift assist (vtol or tailsitter) |
 | `waypoints`, `mission_end` | none, `rtl` | A flight plan `north east height, ...` (height above the pad) flown instead of the survey; after the last point `rtl` flies home and lands, `land` lands there, `hold` hovers until a command or a contingency (single vehicle from a pad) |
-| `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; not with no-fly zones or GPS jammers, where it falls back to legs) |
+| `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; not with no-fly zones or GPS jammers, where it falls back to legs). `flythrough`: follow the line of each leg and keep the speed its corner can be turned at (a single multirotor; falls back to legs with no-fly zones, GPS jammers or buildings) |
 | `airspeed`, `airspeed_sigma`, `airspeed_faults`, `airspeed_fault_scale` | 0, 0.5 m/s, none, 0.3 | Pitot airspeed, fused in wing flight; in the fault windows it ices and reads that share of the truth |
 | `optical_flow`, `flow_sigma`, `flow_min_range`, `flow_max_range` | 0, 0.03 rad/s, 0.5 m, 30 m | Downward optical flow and its rangefinder (noise `range_sigma`); no flow outside the range window |
 | `scene_boxes` | none | Obstacles the drone is not told about, up to 512: least north, east and down, then greatest north, east and down of each |
@@ -1605,6 +1631,7 @@ See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profil
 - **VTOL models are kinematic in hover and transition.** The quad-plane and tail-sitter follow commanded attitudes with rate limits. `wing_aero` gives wing flight lift, drag and stall from coefficients for one illustrative small quad-plane (wing loading 106 N/m², aspect ratio 8), as a point mass: no pitching moment, control surfaces or sideslip, and a tail-sitter's propeller is assumed to make up lift exactly as the quad-plane's rotors do. The transition itself stays kinematic (wing flight begins once the vehicle reaches 85 % of the switch speed in hover flight), and that is where real tail-sitters are hardest to fly. In wing flight the safety monitor's backup is a level loiter circle at the bank limit with a fixed 0.3 s roll lag; it ignores wind drift during the circle and assumes the zone geometry holds still for the whole turn.
 - **Perception** uses synthetic detections. The WebGL camera and thermal-style views illustrate the scenario. The detector draws misses, noise and false alarms from the simulation geometry.
 - **Wind and wakes are textbook models.** Dryden turbulence uses the MIL-F-8785C low-altitude formulas with its intensity tied to the 6 m wind (light turbulence) and frozen-turbulence advection; below 3 m the 3 m values hold, and the profile assumes open ground everywhere, hills included. Vertical air (gusts, wakes) acts on a rotorcraft only through a fixed 0.5 /s axial term, and the rotor wake is a momentum-theory jet with an assumed 6° spread, not CFD. In `swarm_dense` the drones never fly over one another, so the wakes change nothing there; they are checked only in unit tests.
+- **Fly-through is for one multirotor on a route without obstacles.** `trajectory = flythrough` flies plain legs when there are no-fly zones, GPS jammers or buildings, stops at a waypoint that is at another height, and is refused for swarms and VTOLs. The flight home still uses plain legs.
 - **Minimum-snap is slower on a lawnmower.** It stops at each 90° corner and ramps smoothly at up to 3.3 m/s², where straight legs cut the corner at up to 4 m/s², so the survey takes about 40 % longer. It is planned once for the whole survey from where the vehicle is; it is not re-planned around no-fly zones or GPS jammers (those scenarios fall back to straight legs), not used by swarms or VTOLs, and the vehicle is not guaranteed to stay within a corridor between waypoints.
 - **Swarm radio** uses probabilistic drop, range, optional latency and a message budget.
 - **The link budget is one number per link.** Antennas are omnidirectional with one gain, ground reflections are folded into one path-loss exponent, interference from teammates (one channel, no collisions) is ignored, and a jammer is a circle turned into a power. Cooperative ranging still uses `coop_range` and the jammers' circles. The C2 link is judged on its mean SNR, without fading, and a drone that loses it turns home even inside a swarm. Data rates beyond the video threshold do not change how many messages a drone may send (`comm_bandwidth`).

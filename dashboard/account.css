@@ -1,0 +1,95 @@
+/* The sign-in form (account.ts): on its own page, and in the prompt over the station and KestrelBeam.
+   It brings its own colors, since the pages behind have day themes. */
+.account,.account-gate{
+  --signal:#ff6343;--line:#ffffff38;--soft:#a5a5a5;
+  --technical:Teka,"IBM Plex Mono",Consolas,monospace;
+  color:#eaeaea;color-scheme:dark;font:400 16px/1.4 Kern,Inter,Barlow,"Segoe UI",sans-serif;text-align:left
+}
+.account{width:min(400px,100%)}
+.account *{box-sizing:border-box}
+.account [hidden]{display:none!important}
+.account :is(h1,h2,p){margin:0}
+.account :is(h1,h2){font-weight:400;font-size:clamp(36px,4vw,46px);line-height:1;letter-spacing:-.04em;text-wrap:balance;color:#fff}
+.account :is(.account-label,label,.account-submit,.account-or){font:400 12px/1.2 var(--technical);letter-spacing:.07em;text-transform:uppercase}
+.account .account-label{color:var(--soft);margin-bottom:18px}
+.account .account-about{margin:14px 0 26px;color:var(--soft);line-height:1.35}
+.account button{font:inherit;color:inherit;background:none;border:0;border-radius:0;padding:0;margin:0;cursor:pointer}
+.account :is(button,input):focus-visible,.account-leave:focus-visible{outline:2px solid var(--signal);outline-offset:3px}
+
+.account .account-google{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:50px;border:1px solid var(--line);transition:border-color .2s,background .2s}
+.account .account-google:hover{border-color:#fff;background:#ffffff0f}
+.account .account-or{display:flex;align-items:center;gap:14px;margin:20px 0;color:var(--soft)}
+.account-or::before,.account-or::after{content:"";flex:1;height:1px;background:#ffffff26}
+
+.account form{display:grid;gap:16px}
+.account label{display:grid;gap:8px;color:var(--soft)}
+.account input{
+  width:100%;height:50px;padding:0 14px;border:1px solid var(--line);border-radius:0;background:#050506;color:#fff;
+  font:400 17px/1 Inter,Barlow,"Segoe UI",sans-serif;letter-spacing:0;transition:border-color .2s
+}
+.account input:hover{border-color:#ffffff70}
+.account input:focus{border-color:var(--signal);outline:0}
+.account input:-webkit-autofill{-webkit-text-fill-color:#fff;box-shadow:0 0 0 50px #050506 inset}
+.account small{font:400 14px/1.3 Kern,Inter,Barlow,"Segoe UI",sans-serif;letter-spacing:0;text-transform:none}
+.account .account-code input{height:68px;padding:0;text-align:center;text-indent:.42em;font:400 32px/1 var(--technical);letter-spacing:.42em}
+.account .account-code input::placeholder{color:#ffffff2b}
+
+/* One bar for each rule met, like FearGreedFlow's (password-rules.ts). */
+.account-strength{display:grid;gap:9px;margin-top:-4px;font-size:14px;line-height:1.3;color:var(--soft)}
+.account-bars{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.account-bars i{height:4px;background:#ffffff24;transition:background .18s}
+.account-strength[data-score="1"] i:nth-child(-n+1),
+.account-strength[data-score="2"] i:nth-child(-n+2),
+.account-strength[data-score="3"] i:nth-child(-n+3){background:#ffb020}
+.account-strength[data-ok=true] i:nth-child(-n+3),
+.account-strength[data-ok=true][data-score="4"] i{background:#7ee0b0}
+.account-strength p{display:flex;justify-content:space-between;gap:12px}
+.account-strength b{font-weight:500;white-space:nowrap;color:#ffb020}
+.account-strength[data-ok=true] b{color:#7ee0b0}
+
+.account .account-forgot{justify-self:start;margin-top:-6px;font-size:14px;color:var(--soft)}
+.account .account-error{color:#ff8a70;font-size:15px;line-height:1.35}
+.account .account-error:empty{display:none}
+.account .account-submit{position:relative;height:50px;margin-top:4px;background:rgb(254 99 66 / .15);color:#fff;transition:background .3s,color .3s}
+.account .account-submit::before{
+  content:"";position:absolute;inset:-2px;color:var(--signal);pointer-events:none;background-repeat:no-repeat;transition:inset .3s;
+  background-image:linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),
+    linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0);
+  background-position:left top,left top,right top,right top,left bottom,left bottom,right bottom,right bottom;
+  background-size:6px 1px,1px 6px,6px 1px,1px 6px,6px 1px,1px 6px,6px 1px,1px 6px
+}
+.account .account-submit:hover:enabled{background:var(--signal);color:#000}
+.account .account-submit:hover:enabled::before{inset:-5px}
+.account .account-submit:disabled{opacity:.6;cursor:default}
+.account .account-switch{margin-top:24px;font-size:15px;color:var(--soft)}
+.account .account-switch button{color:#fff}
+.account :is(.account-switch button,.account-forgot),.account-leave{text-decoration:underline;text-decoration-color:#ffffff50;text-underline-offset:.22em}
+.account :is(.account-switch button,.account-forgot):hover,.account-leave:hover{color:var(--signal);text-decoration-color:currentColor}
+
+/* The prompt */
+.account-gate{
+  box-sizing:border-box;width:min(480px,100vw - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:clamp(24px,6vw,40px);
+  overflow:auto;background:#0b0b0c;border:1px solid var(--line);border-radius:0
+}
+.account-gate::backdrop{background:#0008;backdrop-filter:blur(9px)}
+.account-leave{display:inline-block;margin-top:14px;font-size:15px;color:var(--soft)}
+
+/* The page */
+.sign-in{min-height:100svh;display:grid;grid-template-columns:1.1fr 1fr;background:#000}
+.sign-in-view{position:relative;isolation:isolate;overflow:hidden;background:#040607}
+.sign-in-view img{position:absolute;inset:0;z-index:-1;width:100%;height:100%;object-fit:cover;object-position:46% 50%}
+.sign-in-view::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#000b,transparent 30%,transparent 60%,#000c),linear-gradient(90deg,transparent 70%,#000)}
+.sign-in .brand{position:absolute;top:42px;left:var(--gutter);z-index:1}
+.sign-in main{display:grid;align-content:center;justify-items:center;padding:110px var(--gutter) 40px}
+.sign-in footer{display:flex;flex-wrap:wrap;gap:8px 24px;width:min(400px,100%);margin-top:44px;font-size:14px;color:#999}
+.sign-in footer a:hover{color:var(--signal)}
+.sign-in-as{overflow-wrap:anywhere}
+.account .account-row{display:grid;gap:16px}
+.account a.account-submit{display:grid;place-items:center;text-decoration:none}
+@media(max-width:850px){
+  .sign-in{grid-template-columns:1fr;grid-template-rows:200px 1fr}
+  .sign-in-view::after{background:linear-gradient(#000a,transparent 45%,#000)}
+  .sign-in .brand{top:24px}
+  .sign-in main{align-content:start;padding-top:28px}
+}
+@media(prefers-reduced-motion:reduce){.account *,.account *::before{transition:none!important}}
