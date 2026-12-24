@@ -27,6 +27,7 @@ constexpr double kCityBrake = 2.0;      // m/s^2, planned braking there: half of
 constexpr double kSteerTimeout = 1.0;   // s without a repeat before live control is lost
 constexpr double kSteerLeash = 3.0;     // m a velocity's reference may run ahead
 constexpr double kHeld = 2.0;           // s of safety overrides among buildings before planning again
+constexpr double kRecheck = 1.0;        // s at least between plans for obstacles that turn up on the map
 constexpr double kMarginGrowth = 3.0;   // m: a route planned with this much less margin than is now needed is stale
 constexpr double kZoneMargin = 10.0;    // m kept from no-fly zones, on top of 3-sigma
 constexpr double kSafetyBlockedLimit = 15.0;  // s of safety overrides before giving up and going home
@@ -244,6 +245,19 @@ void Mission::followTerrain(const Terrain& ground) {
   if (map_) map_ = follow_->flattened(map_->buildings());
 }
 
+void Mission::setMap(std::shared_ptr<const Terrain> map) {
+  map_changed_ = map_ != nullptr;  // the first one is what every route is planned on
+  map_ = follow_ ? follow_->flattened(map->buildings()) : std::move(map);
+}
+
+double Mission::sightSpeed() const {
+  if (!s_.onboard_map) return s_.cruise_speed;
+  // Stopping takes v^2 / 2a, after a second and a half to see an obstacle twice and act on it.
+  constexpr double kReact = 1.5;  // s
+  const double room = std::max(0.0, s_.sensors.lidar_range - mapMargin()), lag = kReact * kMaxAccelH;
+  return std::clamp(std::sqrt(lag * lag + 2.0 * kMaxAccelH * room) - lag, 1.0, s_.cruise_speed);
+}
+
 double Mission::slopeSpeed(const Vec2& p, const Vec2& along) const {
   const double grade = std::abs(follow_->slope(p).dot(along));
   return std::min(s_.cruise_speed, 0.75 * kClimbRate / std::max(grade, 1e-6));
@@ -301,7 +315,7 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
   Vec3 v_des = kPosGain * (target - nav.p);
   // Leave 20% of the horizontal acceleration budget for tracking errors while braking.
   const double distance = (target - nav.p).head<2>().norm();
-  limitHorizontal(v_des, std::min(s_.cruise_speed, std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
+  limitHorizontal(v_des, std::min(sightSpeed(), std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
   if (const double speed = v_des.head<2>().norm(); follow_ && speed > 0.1) {
     // Slow enough for the slope here, and braking gently for a steeper one ahead.
     const Vec2 along = v_des.head<2>() / speed;
@@ -317,6 +331,7 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
     limitHorizontal(v_des, distance * std::abs(v_des.z() / climb));
   }
   v_des.head<2>() += guidance_.velocity.head<2>();
+  if (s_.onboard_map) limitHorizontal(v_des, sightSpeed());
   if (steered_ && guidance_.mode == GuidanceMode::Goto) v_des.z() += guidance_.velocity.z();
   if (guidance_.mode == GuidanceMode::Land && ship_) {
     // Descend relative to the heaving deck, so touchdown speed does not depend on the waves.
@@ -413,8 +428,8 @@ double Mission::legCost(double length) const {
   if (vtol_ && s_.battery_drain_wing >= 0.0) {
     return length / s_.wing_speed * s_.battery_drain_wing + (hover_height_ / 1.0 + 15.0) * s_.battery_drain_hover;
   }
-  const double seconds = length / s_.cruise_speed + hover_height_ / 1.0 + 15.0;
-  return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(s_.cruise_speed));
+  const double seconds = length / sightSpeed() + hover_height_ / 1.0 + 15.0;
+  return seconds * (s_.battery_drain_hover + s_.battery_drain_speed2 * sq(sightSpeed()));
 }
 
 void Mission::updateFeatures() {
@@ -497,7 +512,15 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
   const bool tighter = map_ && mapMargin() > route_margin_ + kMarginGrowth;  // the position has become less certain
   // Held by the safety monitor on the way: plan again from here rather than push on.
   const bool held = map_ && in_.safety_blocked > kHeld && in_.t - route_t_ > kHeld;
-  if (entering || new_goal || more_or_fewer || zones_moved_ || tighter || held) {
+  // Something new on the map stands in the way. Looked at once a second: a drone that starts out too
+  // close to a wall is blocked by it until it has left.
+  bool blocked = false;
+  if (map_changed_ && in_.t - route_t_ > kRecheck) {
+    map_changed_ = false;
+    blocked = routeBlocked();
+  }
+  if (entering || new_goal || more_or_fewer || zones_moved_ || tighter || held || blocked) {
+    if (!new_goal && !entering && blocked) log("replan", "an obstacle the survey lacks is in the way");
     if (!new_goal && !entering && more_or_fewer) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
     planRoute(target, transit);
   }
@@ -508,7 +531,7 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
 }
 
 bool Mission::usesTrajectory() const {
-  return s_.trajectory == "minsnap" && !vtol_ && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+  return s_.trajectory == "minsnap" && !vtol_ && !s_.onboard_map && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
 }
 
 bt::Status Mission::followTrajectory(bool entering) {
@@ -598,6 +621,21 @@ double Mission::mapMargin() const {
   // A wing also needs room to swing wide of a corner before it is on the next leg.
   const double swing = vtol_ ? 0.5 * sq(std::min(s_.wing_speed, 40.0)) / s_.wingLateral() : 0.0;
   return s_.building_clearance + 3.0 * horizontalSigma(in_.pos_cov) + swing;
+}
+
+bool Mission::routeBlocked() const {
+  if (!map_ || !map_->buildings()) return false;
+  const double keep = route_margin_ - 1.0;  // the planner measures every 2 m, to 0.1 m
+  Vec3 from = in_.nav.p;
+  for (std::size_t i = 0; i <= route_.size(); ++i) {
+    const Vec3& to = i < route_.size() ? route_[i] : route_end_;
+    const int n = std::max(1, static_cast<int>(std::ceil((to - from).norm() / 2.0)));
+    for (int k = 0; k <= n; ++k) {
+      if (map_->buildings()->clearance(from + (to - from) * (static_cast<double>(k) / n), keep) < keep) return true;
+    }
+    from = to;
+  }
+  return false;
 }
 
 void Mission::planRoute(const Vec3& goal, bool transit) {
@@ -772,7 +810,7 @@ bt::Status Mission::land(const Vec3& target, bool entering, bool precise) {
 void Mission::steer(const Steer& s) {
   steer_ = s;
   steer_.position = fromNed(s.position);
-  limitHorizontal(steer_.velocity, s_.cruise_speed);
+  limitHorizontal(steer_.velocity, sightSpeed());
   steer_.velocity.z() = std::clamp<double>(steer_.velocity.z(), -kClimbRate, kLandFast);
   if (!steered_) {
     steered_ = true;

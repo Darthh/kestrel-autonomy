@@ -120,6 +120,9 @@ struct Scenario {
   bool optical_flow = false;              // downward optical flow + rangefinder, fused as velocity over ground
   bool lidar = false;                     // swept fan of lidar beams: terrain-nav heights and look-ahead ground clearance
   int lidar_beams = 8;
+  // A lidar that spins about the vertical and maps what the survey lacks, for routes and the safety
+  // monitor to keep clear of (obstacle_map.hpp). It reaches lidar_range.
+  bool onboard_map = false;
   // Precision landing: "irlock" (a beacon's bearing) or "apriltag" (a tag's bearing and distance)
   // seen by a downward camera on the landing spot, a pad or the deck. Empty: off.
   std::string landing_target;

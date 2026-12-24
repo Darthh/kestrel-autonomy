@@ -1,6 +1,7 @@
 """Real autopilot logs: the two decoders offline, and Kestrel against PX4's and ArduPilot's EKFs on
 public sample logs, fetched at test time (skipped offline)."""
 
+import io
 import struct
 
 import numpy as np
@@ -51,6 +52,41 @@ def test_local_frame_is_north_east_down_about_the_origin():
     origin = (47.0, 8.0, 400.0)
     ned = flightlog._ned(np.array([47.001]), np.array([8.001]), np.array([410.0]), origin)[0]
     assert ned[0] == pytest.approx(111.3, abs=0.2) and ned[1] == pytest.approx(75.9, abs=0.2) and ned[2] == -10.0
+
+
+def _dataflash(**messages) -> bytes:
+    """A log with these messages: name=(format, columns, rows)."""
+    out = b""
+    for kind, (name, (layout, columns, rows)) in enumerate(messages.items(), start=1):
+        size = 3 + struct.calcsize("<" + layout)
+        out += b"\xa3\x95\x80" + struct.pack("<BB4s16s64s", kind, size, name.encode(), layout.encode(), columns.encode())
+        out += b"".join(b"\xa3\x95" + bytes([kind]) + struct.pack("<" + layout, *row) for row in rows)
+    return out
+
+
+def test_the_sample_is_the_newest_autotest_log_that_can_be_replayed(tmp_path, monkeypatch):
+    gps = ("QB", "TimeUS,Status", [(t * 1_000_000, 3) for t in range(0, 120, 10)])
+    ekf_input = {"RFRH": ("Q", "TimeUS", [(0,)]), "RISI": ("f", "DVX", [(0.0,)])}
+    server = {
+        "ArduCopter-Replay-00000001.BIN": (6e6, _dataflash(GPS=gps, **ekf_input)),
+        "ArduCopter-Replay-00000002.BIN": (6e6, _dataflash(GPS=gps)),  # another test's flight: no full-rate IMU
+        "ArduCopter-Replay-00000003.BIN": (6e6, _dataflash(GPS=(*gps[:2], gps[2][:3]), **ekf_input)),  # 20 s of GPS
+        "ArduCopter-Replay-00000004.BIN": (1e5, b""),  # a stub
+    }
+
+    def urlopen(request, timeout):
+        name = getattr(request, "full_url", request).rsplit("/", 1)[-1]
+        size, body = server.get(name, (0, "".join(f'<a href="{n}">' for n in server).encode()))
+        reply = io.BytesIO(body)
+        reply.headers = {"Content-Length": str(int(size))}
+        return reply
+
+    monkeypatch.setattr(flightlog.urllib.request, "urlopen", urlopen)
+    assert flightlog.fetch_sample("ardupilot", tmp_path).name == "ArduCopter-Replay-00000001.BIN"
+    assert len(list(tmp_path.iterdir())) == 1  # the ones it turned down are not left for next time
+    del server["ArduCopter-Replay-00000001.BIN"]
+    with pytest.raises(OSError, match="no ArduCopter replay flight"):
+        flightlog.fetch_sample("ardupilot", tmp_path / "none")
 
 
 def _replay(kind, tmp_path, scales):

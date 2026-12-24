@@ -23,6 +23,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Map-matching navigation](#map-matching-navigation)
 - [Ship launch and recovery](#ship-launch-and-recovery)
 - [Plug-in skills](#plug-in-skills)
+- [Mapping what the survey lacks](#mapping-what-the-survey-lacks)
 - [Following the ground](#following-the-ground)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
@@ -319,6 +320,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 15.4 m inside the fence; the safety monitor never had to act |
 | `no_fly_zone` | Two no-fly zones inside the survey | `completed` | Every leg routed around them; true path never closer than 9.3 m to a zone edge |
 | `no_fly_popup` | A zone appears across the path at t = 120 s | `completed` | Re-planned on the spot; closest approach 10.5 m |
+| `unmapped_buildings` | Three buildings in the survey area that the map lacks | `completed` | [Mapped by lidar in flight](#mapping-what-the-survey-lacks) and flown round or over; never closer than 6.5 m. Without the map every flight crashes |
 | `nfz_unplanned` | Planner off, mission flies at a zone | `rth:safety_blocked` | Safety monitor brakes and holds it out (closest 5.1 m), then the tree gives up and goes home |
 | `nfz_unplanned_wing` | The same with a VTOL in wing flight | `completed` | Safety monitor turns it away at the bank limit each time (closest 5.9 m); the survey goes on |
 | `vtol_survey` | VTOL surveys 1.2 × 1.0 km | `completed` | Transitions, wing survey and hover landing; lands with at least 46 % battery |
@@ -584,9 +586,32 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 
 - **Flight.** Flying into a wall or roof ends the flight as a crash. Routes are planned in 3-D among them (below), and the safety monitor brakes or turns away before half of `building_clearance` plus 3σ from one.
 - **Routes.** Each leg is searched with A* on a grid of 4 m cells and 5 m heights over the surveyed ground and roofs, where a metre of climb costs as much as two of level flight. So a quad goes round a tower, down a street, or over a long low block, whichever is shorter. The result is cut to straight legs, and each is measured against the real walls. The margin is `building_clearance` (8 m) plus 3σ of position uncertainty. When GPS is lost and that grows, the route is planned again, wider or higher. A survey point inside a building is flown above its roof. Wings hold their height, with room for their turns, and skip a lane end they cannot reach.
-- **Limits of the routes.** The map is the simulated world itself, with no survey error or new obstacles. A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
+- **Limits of the routes.** The surveyed buildings are the simulated world's own, with no survey error. What is missing from the survey has to be [found in flight](#mapping-what-the-survey-lacks). A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
 - **Sensors.** The laser altimeter and the lidar fan see roofs and walls. The search camera does not see a person behind a building, and no one is placed inside one.
 - **Radio.** With `radio_terrain`, a building between two antennas counts as ground. An `antennas` entry on a roof sees over it.
+
+## Mapping what the survey lacks
+
+A survey is out of date the day a crane goes up. `scene_boxes` puts obstacles into the world that nothing on board has been told about, and without help the drone flies into the first one. `onboard_map = 1` gives it a spinning lidar and a map of its own.
+
+- **The lidar** turns five times a second, with 60 columns of 13 beams from 30° below the level to 30° above, out to `lidar_range`. Each turn starts at a different angle, so the gaps fill in.
+- **The map** is an occupancy grid of 2 m cells, kept where the drone believes itself to be. Two turns with an echo fill a cell, and beams that pass through it later empty it again, so something that has gone, or was mapped before the position drifted, is forgotten. The ground and the surveyed buildings are left out.
+- **What it is for.** The occupied cells become blocks beside the surveyed buildings, for the same route planner and the same safety monitor. When a new block comes too close to the route, the route is planned again from where the drone is. A space nobody has looked into counts as free, so the drone flies on and finds the far side of a building when it gets there.
+- **Speed.** It flies no faster than it can stop within what the lidar sees: 10 m/s is fine with 40 m, but with 20 m it slows to about 5.
+
+| `unmapped_buildings`, flown with | Flights | Outcome | Closest to a building |
+| --- | --- | --- | --- |
+| No onboard map | 6 | Every one crashes | |
+| As it is: 10 m/s, 40 m lidar | 20 | All complete | 6.5 m |
+| GPS jammed from 60 to 280 s | 10 | All complete | 10.7 m |
+| Cruise speed set to 15 m/s | 10 | All complete | 6.3 m |
+| 20 m lidar | 6 | All complete | 8.5 m |
+| 9 m/s wind | 10 | All complete | 6.5 m |
+| [Realistic IMU](#realistic-imu-errors), noise scale 16, GPS jammed | 10 | All complete | 11.4 m |
+
+It also surveys a town of 30 buildings, 20 to 60 m tall on a 65 m grid, of which it knows none: 12 of 12 flights complete, half of them with GPS jammed, and none comes closer than 8.1 m.
+
+**Limits.** Multirotors only: a wing cannot stop for what it has just seen, and turning away in time failed in 2 of 6 trials. Obstacles stand still, and there is no rain or dust to give false echoes. The planner flies over a mapped overhang and not under it. The lidar is not used to correct the position, so with GPS gone the map drifts with the estimate. A flight takes about five times as long to simulate.
 
 ## Following the ground
 
@@ -1149,7 +1174,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 
 ## Requirements and traceability
 
-[`docs/REQUIREMENTS.md`](REQUIREMENTS.md) lists 69 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+[`docs/REQUIREMENTS.md`](REQUIREMENTS.md) lists the requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
 
 | ID | Requirement | Verified by |
 | --- | --- | --- |
@@ -1425,6 +1450,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; not with no-fly zones or GPS jammers, where it falls back to legs) |
 | `airspeed`, `airspeed_sigma`, `airspeed_faults`, `airspeed_fault_scale` | 0, 0.5 m/s, none, 0.3 | Pitot airspeed, fused in wing flight; in the fault windows it ices and reads that share of the truth |
 | `optical_flow`, `flow_sigma`, `flow_min_range`, `flow_max_range` | 0, 0.03 rad/s, 0.5 m, 30 m | Downward optical flow and its rangefinder (noise `range_sigma`); no flow outside the range window |
+| `scene_boxes` | none | Obstacles the drone is not told about, up to 512: least north, east and down, then greatest north, east and down of each |
+| `onboard_map` | 0 | 1 maps what the survey lacks with a spinning lidar, out to `lidar_range`, and plans round it ([Mapping what the survey lacks](#mapping-what-the-survey-lacks)); multirotors only, not with `ship` |
 | `lidar`, `lidar_beams`, `lidar_range`, `lidar_sigma` | 0, 8, 120 m, 0.1 m | Lidar fan from straight down to 15° below the nose, one beam every 25 ms; not with `ship` |
 | `landing_target`, `target_fov`, `target_range`, `target_noise`, `target_detect`, `target_rate`, `target_latency` | off, 60°, 30 m, 0.3°, 0.9, 20 Hz, 0.05 s | Precision landing: `irlock` (bearing, scaled by the altimeter) or `apriltag` (bearing and distance) on the pad or deck, seen by a downward camera in that cone and range; guidance steers onto it while tracked |
 
