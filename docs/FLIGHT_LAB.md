@@ -243,7 +243,7 @@ An installed copy runs it as `kestrel pilot`. `--connect` takes a serial port (`
 The plan is a scenario file with a survey or waypoints, height, speed, fence and no-fly zones. For a flight among buildings, add the lines from `City.scenario()`. The plan's origin is the launch point, below where you hand over control.
 
 1. Arm, take off and hover over the launch point yourself.
-2. Select Offboard (PX4) or Guided (ArduCopter). The mission starts.
+2. Select Offboard (PX4) or Guided (ArduCopter). The mission starts. After PX4's own take-off, wait until PX4 is in Hold: it goes there when the take-off ends, even if you selected Offboard at that instant.
 3. Select any other mode to take over. Kestrel stops at once and does not switch back. Select Offboard or Guided again to carry on.
 4. At the end, or on a low battery or another return, it flies back over the launch point and orders the autopilot to land.
 
