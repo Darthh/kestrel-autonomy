@@ -37,6 +37,7 @@ class Px4:
         self.t = 0.0  # s, PX4 time
         self.z = None
         self.armed = False
+        self.mode = 0  # PX4's custom_mode
         self.track = []  # (t, z) while armed
 
     def pump(self, sim_seconds, until=lambda: False, wall_limit=600):
@@ -56,6 +57,7 @@ class Px4:
                     self.track.append((self.t, m.z))
             elif kind == "HEARTBEAT" and m.autopilot == mavutil.mavlink.MAV_AUTOPILOT_PX4:
                 self.armed = bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                self.mode = m.custom_mode
             elif kind == "STATUSTEXT":
                 print(f"[PX4 t={self.t:.1f}] {m.text}", flush=True)
         return True
