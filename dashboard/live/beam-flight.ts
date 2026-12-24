@@ -224,13 +224,16 @@ export class Chase {
   }
 }
 
-/** The aircraft in the scene, and its shadow on what lies below. */
+/** One program draws all aircraft of a scene. */
+const paints = new WeakMap<BeamScene, Program>();
+/** An aircraft in the scene, and its shadow on what lies below. */
 export class Craft implements Actor {
   flight: Flight | null = null;
   hidden = false;
+  /** The aircraft asked for last. */
+  id = "";
   declare gl: WebGL2RenderingContext;
   declare scene: BeamScene;
-  declare paint: Program;
   /** How large the model is in its own units, and how far its right wing reaches. */
   span = 3;
   tip = 1.5;
@@ -242,15 +245,14 @@ export class Craft implements Actor {
   }
   /** Fetch an aircraft and put it in place of the last one. */
   async load(id: string) {
+    this.id = id;
     const response = await fetch(`assets/aircraft/${id}.glb`);
     if (!response.ok) throw new Error("This aircraft did not load. Try again, or pick another.");
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
-    this.paint ??= this.scene.compile(craftVertex, craftFragment);
-    for (const { vao, buffers } of this.parts) {
-      gl.deleteVertexArray(vao);
-      for (const buffer of buffers) gl.deleteBuffer(buffer);
-    }
+    if (this.id !== id) return; // another was asked for meanwhile, or it has left
+    if (!paints.has(this.scene)) paints.set(this.scene, this.scene.compile(craftVertex, craftFragment));
+    this.clear();
     const reach = [Infinity, -Infinity, Infinity, -Infinity];
     this.parts = parts
       .filter(({ name }) => name !== "Gear") // flown with its wheels up
@@ -278,14 +280,28 @@ export class Craft implements Actor {
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
     this.tip = reach[3];
   }
+  clear() {
+    for (const { vao, buffers } of this.parts) {
+      this.gl.deleteVertexArray(vao);
+      for (const buffer of buffers) this.gl.deleteBuffer(buffer);
+    }
+    this.parts = [];
+  }
+  /** Take it out of the scene for good. */
+  drop() {
+    this.id = "";
+    this.clear();
+    this.scene.actors.splice(this.scene.actors.indexOf(this), 1);
+  }
   draw(_: BeamScene, use: (p: Program) => void, casting = false) {
     const { flight, gl } = this;
     if (!flight || !this.parts.length || (this.hidden && !casting)) return;
     const { p, size, spin } = flight;
     const { forward, right, up } = flight.axes(),
       k = size / this.span,
-      at = this.paint.at;
-    use(this.paint);
+      paint = paints.get(this.scene)!,
+      at = paint.at;
+    use(paint);
     gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
     gl.uniform3fv(at("place"), p);
     gl.uniform1f(at("tip"), this.tip);

@@ -184,7 +184,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 ├── scenarios/          # Scenario files, each with its own expectations
 ├── tools/kestrel_tools/ # Runner, metrics, rules, dashboard, failure search, real-data replay, traceability
 ├── dashboard/live/     # Kestrel Command, the browser ground station
-├── worker/             # Accounts of the live site: sign-up, email codes, Google (docs/ACCOUNTS.md)
+├── worker/             # Accounts of the live site (docs/ACCOUNTS.md), and the servers people share in KestrelBeam
 ├── ros2/kestrel_ros/   # ROS 2 nodes, PX4 bridge, launch test
 ├── firmware/           # Embedded serial protocol and device loop
 ├── fuzz/               # libFuzzer targets
