@@ -150,6 +150,7 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | --- | --- | --- |
 | `nominal` | Full survey, all sensors healthy | 0.43 m horizontal RMSE with GPS; lands within 0.73 m of home |
 | `gps_denied_survey` | GPS jammed for 240 s mid-survey | **6.5 m** worst drift over about 2.2 km without GPS |
+| `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 11.2 m worst drift; the filter stays honest (NEES 3.2) once its noise is inflated |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home about 64 s after losing VO; lands inside the filter's 3σ |
 | `imu_fault_redundant` | Yaw gyro freezes mid-survey, three navigation channels | Changes to a spare in 0.5 s and **finishes the survey** |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | Terrain matching lets it **finish the survey** |

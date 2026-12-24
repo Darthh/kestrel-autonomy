@@ -61,6 +61,7 @@ struct Scenario {
   SensorSpec sensors;                     // every field overridable by name
   WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust, wind_model (gm | dryden)
   std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
+  double imu_noise_scale = 1.0;           // the filters' four IMU noise terms, times this (kestrel_replay --imu-noise-scale)
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
   bool mag_nav = false;
