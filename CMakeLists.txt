@@ -36,6 +36,7 @@ endif()
 
 add_library(kestrel
   src/bt.cpp
+  src/companion.cpp
   src/config.cpp
   src/daa.cpp
   src/dis.cpp
@@ -51,6 +52,7 @@ add_library(kestrel
   src/nav_filter.cpp
   src/yaw_estimator.cpp
   src/perception.cpp
+  src/pilot.cpp
   src/aero.cpp
   src/trainer.cpp
   src/avoidance.cpp
@@ -95,7 +97,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_dis)
+foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_pilot kestrel_dis)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -111,6 +113,7 @@ target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
 if(WIN32)
   target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
   target_link_libraries(kestrel_dis PRIVATE ws2_32)
+  target_link_libraries(kestrel_pilot PRIVATE ws2_32)
 endif()
 set_target_properties(kestrel_firmware_host PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
@@ -134,6 +137,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_route3d.cpp
     tests/test_obstacle_map.cpp
     tests/test_render.cpp
+    tests/test_companion.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_dis.cpp
@@ -182,7 +186,7 @@ if(KESTREL_PYTHON)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
   set_target_properties(kestrel kestrel_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp bindings/pilot.cpp)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp)
   target_link_libraries(kestrel_py PRIVATE kestrel kestrel_render)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
@@ -190,7 +194,7 @@ endif()
 
 # pip install: the module, the programs and the scenarios inside the Python package.
 if(SKBUILD)
-  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_dis kestrel_logdiff kestrel_replay)
+  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_pilot kestrel_dis kestrel_logdiff kestrel_replay)
   add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS})
   install(TARGETS kestrel_py LIBRARY DESTINATION .)
   install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)

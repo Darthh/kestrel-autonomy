@@ -228,14 +228,17 @@ For example, a seed 3 run of the first command gave these results. Startup timin
 
 ## Flying a real autopilot
 
-`kestrel_tools.companion` puts Kestrel's mission logic, 3-D routes and safety monitor in charge of an aircraft that PX4 or ArduCopter flies. It runs on a computer aboard, reads the autopilot's position over MAVLink, and sends velocities back.
+`kestrel_pilot` puts Kestrel's mission logic, 3-D routes and safety monitor in charge of an aircraft that PX4 or ArduCopter flies. It runs on a computer aboard, reads the autopilot's position over MAVLink, and sends velocities back.
 
-**It has flown simulated aircraft only.** CI flies it on PX4 v1.15.4 over Kestrel's physics. ArduCopter has not been tried. No real aircraft has flown it.
+**It has flown simulated aircraft only.** It is one C++ program with nothing else to install. CI flies it on PX4 v1.15.4 over Kestrel's physics. ArduCopter has not been tried. No real aircraft has flown it.
 
 ```sh
-python -m kestrel_tools.companion --connect /dev/ttyUSB0 --plan survey.cfg --check   # checks and plan, nothing else
-python -m kestrel_tools.companion --connect /dev/ttyUSB0 --plan survey.cfg
+./build/kestrel_pilot --connect /dev/ttyUSB0 --plan survey.cfg --check   # checks and plan, nothing else
+./build/kestrel_pilot --connect /dev/ttyUSB0 --plan survey.cfg
+./build/kestrel_pilot --connect udpin:127.0.0.1:14540 --plan survey.cfg --simulator --takeoff   # PX4 SITL, flown from the ground
 ```
+
+An installed copy runs it as `kestrel pilot`. `--connect` takes a serial port (`--baud`, 921600 by default), `udpin:`, `udpout:` or `tcp:` with a host and port. The link must speak MAVLink 2.
 
 The plan is a scenario file with a survey or waypoints, height, speed, fence and no-fly zones. For a flight among buildings, add the lines from `City.scenario()`. The plan's origin is the launch point, below where you hand over control.
 

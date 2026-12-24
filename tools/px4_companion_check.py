@@ -1,11 +1,12 @@
 """Kestrel's mission logic flying PX4 through its offboard interface, on Kestrel's physics.
 
-    PYTHONPATH=tools:build python3 tools/px4_companion_check.py <PX4-Autopilot folder> <kestrel_mavlink binary>
+    python3 tools/px4_companion_check.py <PX4-Autopilot folder> <kestrel_mavlink binary>
 
 The aircraft is PX4 SITL as in px4_mavlink_check.py. This script plays the person with the transmitter: it
-arms, takes off and selects Offboard with PX4's own commander. kestrel_tools.companion then flies a survey
-round a closed area. Half-way the "pilot" takes over for a while and hands back. Passes if the survey is
-flown, the closed area kept clear in Kestrel's truth log, and PX4 touches down by the launch point and disarms.
+arms, takes off and selects Offboard with PX4's own commander, and watches PX4 on its ground station link.
+kestrel_pilot, from the folder of kestrel_mavlink, then flies a survey round a closed area. Half-way the
+"pilot" takes over for a while and hands back. Passes if the survey is flown, the closed area kept clear in
+Kestrel's truth log, and PX4 touches down by the launch point and disarms.
 """
 
 import csv
@@ -13,11 +14,10 @@ import math
 import os
 import subprocess
 import sys
+import threading
 import time
 
-from px4_mavlink_check import BUILD, LOGS, SIM, px4
-
-from kestrel_tools.companion import Companion
+from px4_mavlink_check import BUILD, LOGS, SIM, Px4, px4
 from pymavlink import mavutil
 
 PLAN = """survey = 25 -25 105 25
@@ -27,75 +27,62 @@ cruise_speed = 6
 fence_radius = 300
 no_fly_zones = 65 0 8
 """
+PILOT = os.path.join(os.path.dirname(os.path.abspath(SIM)), "kestrel_pilot")
 
 
 def main():
     os.makedirs(LOGS, exist_ok=True)
-    truth_csv = f"{LOGS}/companion_truth.csv"
+    truth_csv, plan = f"{LOGS}/companion_truth.csv", f"{LOGS}/companion_plan.cfg"
+    with open(plan, "w") as f:
+        f.write(PLAN)
     logs = [open(f"{LOGS}/companion_{n}.log", "w") for n in ("sim", "px4")]
     sim = subprocess.Popen([SIM, "--speed", "2", "--log", truth_csv], stdout=logs[0], stderr=subprocess.STDOUT)
     env = dict(os.environ, PX4_SYS_AUTOSTART="10016", HEADLESS="1")
     autopilot = subprocess.Popen([f"{BUILD}/bin/px4", "-d", f"{BUILD}/etc"], cwd=f"{BUILD}/rootfs", env=env, stdout=logs[1], stderr=subprocess.STDOUT)
-    said, now = [], [0.0]
+    pilot = [PILOT, "--connect", "udpin:127.0.0.1:14540", "--plan", plan]
+    running, said = [autopilot, sim], []
+    heard = lambda words: sum(words in line for line in said)  # noqa: E731
 
-    def say(line):
-        said.append(line)
-        print(f"[{now[0]:6.1f}] {line}", flush=True)
-
-    class Link:
-        """PX4's onboard link, which also keeps PX4's clock: the flight runs on simulated time."""
-        def __init__(self):
-            self.inner = mavutil.mavlink_connection("udpin:0.0.0.0:14540", source_system=1, source_component=191)
-            self.mav, self.messages = self.inner.mav, self.inner.messages
-
-        def recv_match(self, blocking=False):
-            m = self.inner.recv_match(blocking=blocking)
-            if m is not None and m.get_srcSystem() == 1 and hasattr(m, "time_boot_ms"):
-                now[0] = max(now[0], m.time_boot_ms / 1e3)
-            return m
-
-    craft = Companion(Link(), PLAN, say=say, clock=lambda: now[0])
-
-    def until(done, wall, what):
-        end = time.time() + wall
-        while not done():
-            assert time.time() < end, what
-            craft.step()
-            time.sleep(0.01)
+    def watch(out, p):
+        for line in out:
+            said.append(line.rstrip())
+            print(f"[{p.t:6.1f}] {said[-1]}", flush=True)
 
     try:
-        until(lambda: None not in (craft.position, craft.mode, craft.sigma, craft.battery), 180, "PX4 never reported everything the companion needs")
+        end = time.time() + 180
+        while (ready := subprocess.run([*pilot, "--check"], capture_output=True, text=True, timeout=60)).returncode != 0:
+            assert time.time() < end, f"not ready: {ready.stdout}{ready.stderr}"
+            time.sleep(1)
+        print(ready.stdout, flush=True)
+        p = Px4(14550)
+        assert p.pump(60, until=lambda: p.z is not None, wall_limit=60), "PX4 says nothing on its ground station link"
+        p.link.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
         for name, value in [("COM_RC_IN_MODE", "4"), ("NAV_RCL_ACT", "0"), ("NAV_DLL_ACT", "0"), ("COM_DISARM_PRFLT", "-1"), ("MIS_TAKEOFF_ALT", "20")]:
             px4("param", "set", name, value)
-        until(lambda: craft.gps >= 3 and not craft.checks(), 60, f"not ready: {craft.checks()}")
-        print(craft.summary(), flush=True)
+        flight = subprocess.Popen([*pilot, "--simulator"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        running.insert(0, flight)
+        threading.Thread(target=watch, args=(flight.stdout, p), daemon=True).start()
         for _ in range(20):
             px4("commander", "arm", check=False)
-            t = time.time()
-            while time.time() - t < 3 and not craft.armed:
-                craft.step()
-                time.sleep(0.01)
-            if craft.armed:
+            if p.pump(6, until=lambda: p.armed):
                 break
-        assert craft.armed, "PX4 refused to arm"
+        assert p.armed, "PX4 refused to arm"
         px4("commander", "takeoff")
-        until(lambda: craft.position[2] < -18.5, 60, "no climb")
-        assert not craft.had_control, "it took control before the pilot gave it"
+        assert p.pump(120, until=lambda: p.z < -18.5), "no climb"
+        assert not heard("Kestrel has control"), "it took control before the pilot gave it"
         px4("commander", "mode", "offboard")
-        until(lambda: craft.flying, 20, "PX4 did not enter Offboard")
-        until(lambda: sum("waypoint" in s for s in said) >= 2, 120, "the survey did not get going")
+        assert p.pump(40, until=lambda: heard("Kestrel has control.")), "PX4 did not enter Offboard"
+        assert p.pump(240, until=lambda: heard("waypoint") >= 2), "the survey did not get going"
         px4("commander", "mode", "auto:loiter")  # the pilot takes over
-        until(lambda: not craft.flying, 10, "it did not notice the pilot")
-        held = now[0]
-        until(lambda: now[0] > held + 8, 60, "the clock stopped")
-        assert not craft.flying and not craft.in_control(), "it took control back"
+        assert p.pump(20, until=lambda: heard("The pilot has control")), "it did not notice the pilot"
+        p.pump(8)
+        assert not heard("control again"), "it took control back"
         px4("commander", "mode", "offboard")
-        until(lambda: craft.done, 300, "the flight did not finish")
-        assert craft.surveyed, "the survey was not finished"
-        landed = now[0]
-        until(lambda: now[0] > landed + 1, 60, "the clock stopped")  # the truth log, at 10 Hz, sees the disarm too
+        assert p.pump(600, until=lambda: flight.poll() is not None), "the flight did not finish"
+        assert flight.returncode == 0 and heard("the plan is complete"), "the survey was not finished"
+        p.pump(1)  # the truth log, at 10 Hz, sees the disarm too
     finally:
-        for proc in (autopilot, sim):
+        for proc in running:
             proc.terminate()
             try:
                 proc.wait(timeout=20)

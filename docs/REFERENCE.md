@@ -1304,6 +1304,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 ├── apps/kestrel_bench.cpp      # Filter timings; fails if the hot loop allocates
 ├── apps/kestrel_hil_feed.cpp   # Scripted flight -> sensor frames + reference estimates
 ├── apps/kestrel_mavlink.cpp    # PX4 simulator endpoint (MAVLink HIL in lockstep); --autopilot: missions and commands from a GCS
+├── apps/kestrel_pilot.cpp      # Kestrel flying another autopilot (PX4, ArduCopter) over MAVLink
 ├── apps/kestrel_dis.cpp        # a swarm on a DIS network: Entity State PDUs out, federates' entities in
 ├── apps/kestrel_live_wasm.cpp  # C interface to LiveSession, compiled to WebAssembly
 ├── apps/kestrel_py.cpp         # pybind11 module: one flight, stepped from Python
@@ -1432,6 +1433,7 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ./build/kestrel_mavlink --gcs 127.0.0.1:14550                  # then start PX4 SITL: PX4_SYS_AUTOSTART=10016 build/px4_sitl_default/bin/px4
 ./build/kestrel_mavlink --autopilot                             # then open QGroundControl: plan, arm, start the mission
 ./build/kestrel_mavlink --autopilot --signing-key gcs.key       # the same, MAVLink 2 signed: gcs.key holds 64 hex digits, the same key as the GCS's
+./build/kestrel_pilot --connect udpin:127.0.0.1:14540 --plan survey.cfg --check   # fly PX4 or ArduCopter: docs/FLIGHT_LAB.md
 ./build/kestrel_dis scenarios/track_vehicles.cfg               # DIS Entity State on UDP 3000: point VBS4 or VR-Forces at it
 ./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
 PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability

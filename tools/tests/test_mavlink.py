@@ -12,7 +12,7 @@ import pytest
 
 os.environ["MAVLINK20"] = "1"  # before pymavlink is imported
 mavutil = pytest.importorskip("pymavlink.mavutil")
-from pymavlink.dialects.v20 import common as mavlink  # noqa: E402
+from pymavlink.dialects.v20 import ardupilotmega, common as mavlink  # noqa: E402
 
 from kestrel_tools.drone import Refused, simulate  # noqa: E402
 from kestrel_tools.runner import find_sim  # noqa: E402
@@ -63,6 +63,10 @@ def test_frames_match_pymavlink_byte_for_byte():
         "GPS_RAW_INT": mav.gps_raw_int_encode(200000, 3, 473977420, 85455940, 488000, 65535, 65535, 65535, 65535, 10),
         "HOME_POSITION": mav.home_position_encode(473977420, 85455940, 488000, 1.0, 2.0, 0, [1, 0, 0, 0], 0, 0, 0),
         "EXTENDED_SYS_STATE": mav.extended_sys_state_encode(0, 2),
+        "ESTIMATOR_STATUS": mav.estimator_status_encode(200000, 831, 0.25, 0, 0, 0.5, 0, 0, 1.5, 2.25),
+        "EKF_STATUS_REPORT": ardupilotmega.MAVLink_ekf_status_report_message(831, 0.125, 0.0625, 0, 0.25, 0),
+        "DISTANCE_SENSOR": mav.distance_sensor_encode(4000, 20, 4000, 1234, 0, 1, 25, 0),
+        "STATUSTEXT": mav.statustext_encode(6, b"Ready"),
         "AUTOPILOT_VERSION": mav.autopilot_version_encode(156044, 1 << 24, 0, 0, 0, [0] * 8, [0] * 8, [0] * 8, 0, 0, 0),
     }
     assert set(ours) == set(expected)
