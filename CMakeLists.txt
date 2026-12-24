@@ -63,6 +63,7 @@ add_library(kestrel
   src/route3d.cpp
   src/obstacle_map.cpp
   src/scene.cpp
+  src/scoring.cpp
   src/landing_spot.cpp
   src/landing_target.cpp
   src/sensor_models.cpp
@@ -153,6 +154,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_safety.cpp
     tests/test_landing_spot.cpp
     tests/test_landing_target.cpp
+    tests/test_scoring.cpp
     tests/test_sensor_models.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp

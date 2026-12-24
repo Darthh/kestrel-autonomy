@@ -115,6 +115,25 @@ struct SwarmResult {
   };
   std::vector<Encounter> encounters;
   double link_delivery = 0.0;   // share of swarm messages delivered under link_budget; 0 without it
+  // What the run is scored from (scoring.hpp).
+  std::vector<int> lane_done_by;     // -1: unfinished
+  std::vector<double> lane_done_at;  // s, < 0: unfinished
+  struct AgentRun {
+    std::string outcome;  // the vehicle's own, or shot_down, or failed
+    std::optional<double> failed_at;  // s
+    double max_error = 0.0;  // m, worst horizontal navigation error
+    int range_fusions = 0;
+  };
+  std::vector<AgentRun> agents;
+  struct Assignment {
+    double t = 0.0;
+    int agent = 0;
+    std::vector<int> lanes;
+  };
+  std::vector<Assignment> assignments;  // every change of a vehicle's plan, in time order
+  // Per tracked ground vehicle, once a second: t, true north and east, estimated north and east, sigma.
+  std::vector<std::vector<std::array<double, 6>>> target_log;
+  double tracking_until = 0.0;  // s, when the first tracker headed home, or the end
 };
 
 struct SwarmEvent {

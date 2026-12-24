@@ -418,6 +418,7 @@ struct AgentSim::State : NavChannel {
   std::ostream* csv;
   std::ostream* environment = nullptr;
   std::ostream* klog = nullptr;  // binary telemetry log
+  std::vector<FlightSample>* samples = nullptr;
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
 
   void logRecord(double t) {
@@ -912,6 +913,12 @@ bool AgentSim::State::step() {
       }
       if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
       if (klog != nullptr) logRecord(t);
+      if (samples != nullptr) {
+        const TruthState& x = vehicle.truth();
+        const NavState& e = nav->state();
+        samples->push_back({t, x.p, e.p, nav->cov().block<3, 3>(0, 0), yawOf(x.q.toRotationMatrix()), yawOf(e.q.toRotationMatrix()),
+                            x.wind.head<2>(), e.wind, row.battery, row.gps});
+      }
       if (environment != nullptr) {
         const auto air = vehicle.air();
         const auto& x = vehicle.truth();
@@ -1422,6 +1429,7 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
   st_->vehicle.rebind(st_->rng, st_->ship.get());
   st_->csv = nullptr;
   st_->klog = nullptr;
+  st_->samples = nullptr;
   st_->environment = nullptr;
 }
 
@@ -1433,6 +1441,8 @@ void AgentSim::setEnvironmentLog(std::ostream* output) {
     *output << "t,density_kg_m3,pressure_pa,airspeed_mps,dynamic_pressure_pa,required_lift_mps2,"
                "rotor_assist_mps2,charge_pct,texture_quality,texture_rejected\n";
 }
+
+void AgentSim::recordSamples(std::vector<FlightSample>* samples) { st_->samples = samples; }
 
 void AgentSim::setCamera(Camera camera) {
   st_->camera_model = std::move(camera);
@@ -1569,9 +1579,11 @@ RunResult AgentSim::result() const {
   return result;
 }
 
-RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log, std::ostream* environment) {
+RunResult runScenario(const Scenario& s, std::uint64_t seed, std::ostream* csv, std::ostream* log, std::ostream* environment,
+                      std::vector<FlightSample>* samples) {
   AgentSim agent(s, seed, csv, log);
   agent.setEnvironmentLog(environment);
+  agent.recordSamples(samples);
   while (agent.step()) {
   }
   return agent.result();

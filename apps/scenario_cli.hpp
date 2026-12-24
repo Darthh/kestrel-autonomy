@@ -25,9 +25,11 @@ struct ScenarioArgs {
   std::filesystem::path out_dir = ".";
   std::uint64_t seed = 1;
   Config config;
+  bool check = false;
 };
 
-inline ScenarioArgs scenarioArgs(int argc, char** argv) {
+// can_check: whether the program takes --check.
+inline ScenarioArgs scenarioArgs(int argc, char** argv, bool can_check = false) {
   ScenarioArgs args;
   std::vector<std::string> overrides;
   bool seed_given = false;
@@ -41,10 +43,12 @@ inline ScenarioArgs scenarioArgs(int argc, char** argv) {
       args.out_dir = argv[++i];
     } else if (arg == "--set" && has_value) {
       overrides.emplace_back(argv[++i]);
+    } else if (arg == "--check" && can_check) {
+      args.check = true;
     } else if (!arg.empty() && arg[0] != '-' && args.path.empty()) {
       args.path = arg;
     } else {
-      throw std::runtime_error(std::string("usage: ") + argv[0] + " <scenario.cfg> [--seed N] [--out DIR] [--set key=value]...");
+      throw std::runtime_error(std::string("usage: ") + argv[0] + " <scenario.cfg> [--seed N] [--out DIR]" + (can_check ? " [--check]" : "") + " [--set key=value]...");
     }
   }
   if (args.path.empty()) throw std::runtime_error("missing scenario file");
