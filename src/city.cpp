@@ -148,7 +148,8 @@ Vector2d CityPart::place(Section s, std::size_t record) const {
 
 void CityPart::addPrisms(std::vector<Footprint>& out) const {
   for (const Prism& p : prisms_) {
-    Footprint f{{}, {}, p.base, p.top + p.rise, p.rise};
+    // The ridge in whole decimetres, so that parts of one height sort as equals.
+    Footprint f{{}, {}, p.base, std::round(10 * (p.top + p.rise)) / 10, p.rise};
     std::size_t at = p.point;
     for (std::size_t r = 0; r < p.loops; ++r) {
       std::vector<Vector2d>& ring = r == 0 ? f.ring : f.holes.emplace_back();
@@ -438,6 +439,7 @@ void CityMap::addDecks(RenderMesh& mesh) const {
       const double width = part.word(CityPart::Decks, i, 1);
       if (n < 2) continue;
       std::vector<Vector2d> line, left, right;
+      for (auto* edge : {&line, &left, &right}) edge->reserve(n);
       for (std::size_t k = 0; k < n; ++k) line.push_back(part.place(CityPart::DeckPoints, at + k));
       for (std::size_t k = 0; k < n; ++k) {
         Vector2d step = line[std::min(n - 1, k + 1)] - line[k == 0 ? 0 : k - 1];

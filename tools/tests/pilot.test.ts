@@ -25,15 +25,17 @@ import {
   tilesAt,
 } from "../../dashboard/live/pilot-model.ts";
 import type { Drone, Flight } from "../../dashboard/live/pilot-model.ts";
+import { engine, needsEngine } from "./engine.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name: string) => readFileSync(new URL(name, live));
 const read = (name: string) => gunzipSync(file("assets/plains/" + name + ".bin"));
 const words = (name: string) => new Uint16Array(new Uint8Array(read(name)).buffer);
 const map = new Plains(new Int16Array(words("surface").buffer), read("cover"), words("ground"));
+map.engine = engine;
 const tiles = Array.from({ length: TILES ** 2 }, (_, tile) => tile);
 for (const tile of tiles) map.settle(tile, words("city-" + tileName(tile)));
-const all = Array.from({ length: (WIDTH / BLOCK) ** 2 }, (_, i) => map.block(i % (WIDTH / BLOCK), Math.floor(i / (WIDTH / BLOCK)))!);
+const all = !engine ? [] : Array.from({ length: (WIDTH / BLOCK) ** 2 }, (_, i) => map.block(i % (WIDTH / BLOCK), Math.floor(i / (WIDTH / BLOCK)))!);
 
 test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
   const profiles = Object.values(drones);
@@ -78,7 +80,7 @@ test("The camera pans about the vertical in every mode, and grid references matc
   assert.equal(mgrs(HALF, -HALF), "37U DP 05920 89400");
 });
 
-test("Mission guidance follows the short turn and scores only a safe touchdown in the circle", () => {
+test("Mission guidance follows the short turn and scores only a safe touchdown in the circle", needsEngine, () => {
   const launch = guidance({ ...starts[0], yaw: (starts[0].yaw * Math.PI) / 180 });
   assert.ok(Math.abs(launch.range - 2050.56) < 0.1 && Math.abs(launch.turn) < 0.001);
   for (const sign of [1, -1]) {
@@ -110,7 +112,7 @@ test("Every labelled place has one selectable start close to its label", () => {
   }
 });
 
-test("Every town and district start stands on a flat roof with a clear approach and solid walls", () => {
+test("Every town and district start stands on a flat roof with a clear approach and solid walls", needsEngine, () => {
   assert.equal(towns.length, 24);
   for (const { x, y, name } of towns) {
     const z = map.roof(x, y)!;
@@ -120,7 +122,7 @@ test("Every town and district start stands on a flat roof with a clear approach 
   }
 });
 
-test("The city holds the real buildings, and none stands inside the practice pad or in the air", () => {
+test("The city holds the real buildings, and none stands inside the practice pad or in the air", needsEngine, () => {
   const solids = all.flatMap((block) => block.solids);
   const houses = solids.filter((s) => !s.fence);
   assert.ok(houses.length > 70000 && solids.length - houses.length > 40000);
@@ -132,7 +134,7 @@ test("The city holds the real buildings, and none stands inside the practice pad
   }
 });
 
-test("A hipped roof is solid up to its slope, and a fence only up to its top", () => {
+test("A hipped roof is solid up to its slope, and a fence only up to its top", needsEngine, () => {
   const solids = all[210].solids;
   const house = solids.find((s) => s.rise > 1.5 && s.ring.length === 4 && !s.fence)!;
   const middle = [0, 1].map((i) => house.ring.reduce((sum, p) => sum + p[i], 0) / 4);
@@ -148,7 +150,7 @@ test("A hipped roof is solid up to its slope, and a fence only up to its top", (
   assert.equal(map.collision(fx, fy, fence.top - 0.5), "Fence contact");
 });
 
-test("One can fly down into a courtyard, and the river is water from bank to bank", () => {
+test("One can fly down into a courtyard, and the river is water from bank to bank", needsEngine, () => {
   const [x, y] = [2201, 1423];
   assert.equal(map.roof(x, y), null);
   assert.equal(map.collision(x, y, map.ground(x, y) + 8), "");
@@ -167,13 +169,14 @@ test("Truncated map files are refused", () => {
   assert.throws(() => new Plains(map.z.subarray(1), map.cover), /Incomplete map/);
 });
 
-test("Buildings come tile by tile, and nothing is taken for empty ground before its tile is here", async () => {
+test("Buildings come tile by tile, and nothing is taken for empty ground before its tile is here", needsEngine, async () => {
   // Four tiles meet in the middle of the map.
   assert.deepEqual(tilesAt(10, 10, 20), [44, 45, 54, 55]);
   assert.deepEqual([[-HALF, HALF], [HALF, HALF], [-HALF, -HALF], [HALF, -HALF]].map(([x, y]) => tilesAt(x, y, 0)), [[0], [9], [90], [99]]);
   const { x, y } = towns[0],
     tile = tilesAt(x, y, 0)[0];
   const part = new Plains(map.z, map.cover);
+  part.engine = engine;
   const [col, row] = [Math.floor((x + HALF) / BLOCK), Math.floor((HALF - y) / BLOCK)];
   assert.equal(part.block(col, row), undefined);
   // Files are asked for once, and again after one has failed and a pause.
@@ -220,7 +223,7 @@ test("A tilted FPV mount turns with a banked quad", () => {
   assert.ok(Math.abs(banked.yaw - tilt) < 1e-10 && Math.abs(banked.pitch) < 1e-10);
 });
 
-test("The map covers a 20 km square, including the four edge vertices", () => {
+test("The map covers a 20 km square, including the four edge vertices", needsEngine, () => {
   assert.equal(WIDTH, 20000);
   assert.equal(CELLS * STEP, WIDTH);
   assert.equal(map.z.length, (CELLS + 1) ** 2);

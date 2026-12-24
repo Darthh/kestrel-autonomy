@@ -562,7 +562,7 @@ function setDraft(plan: Plan, fit = true, redraw = true) {
   $("preview").innerHTML = preview(plan, model(plan), siteReady ? map.site : undefined);
   if (!siteReady) {
     const token = ++siteToken;
-    FieldSite.load(plan.site)
+    FieldSite.load(plan.site, engine.module)
       .then((site) => {
         if (token !== siteToken || draft?.site !== plan.site) return;
         map.setSite(site);
@@ -719,7 +719,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
   const token = ++generation;
   busy = true;
   try {
-    const site = await FieldSite.load(plan.site);
+    const site = await FieldSite.load(plan.site, engine.module);
     if (token !== generation) return;
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);

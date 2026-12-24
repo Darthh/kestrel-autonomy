@@ -9,6 +9,7 @@ import { BeamScene } from "../../dashboard/live/beam-scene.ts";
 import type { Piece } from "../../dashboard/live/beam-scene.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "../../dashboard/live/landmarks.ts";
 import { place } from "../../dashboard/live/streets.ts";
+import { engine, needsEngine } from "./engine.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name: string) => readFileSync(new URL(name, live));
@@ -126,7 +127,10 @@ test("the packed city matches its index and stands on San Diego", async () => {
     await assert.rejects(readDistricts(packed.slice(0, 5000), area.meta.size));
     await assert.rejects(readBlock(bytes(area.path + "landmarks.bin"), 0, 0, 0));
   }
-  const parts = south.skyline.flatMap(({ x, y, span, city }) => footprints(city, span).map((p) => ({ ...p, ring: p.ring.map(([u, v]) => [u + x, v + y]) })));
+});
+
+test("the simulators meet San Diego's towers and its bridge where they stand", needsEngine, () => {
+  const parts = south.skyline.flatMap(({ x, y, span, city }) => footprints(engine, city, span, x, y));
   // One America Plaza is 152 m tall and is the tallest building in San Diego.
   const [cx, cy] = south.area.place(32.7156, -117.161);
   const highest = Math.max(...parts.filter(({ ring: [[x, y]] }) => Math.hypot(x - cx, y - cy) < 2000).map((p) => p.top));
@@ -134,6 +138,8 @@ test("the packed city matches its index and stands on San Diego", async () => {
   // The Coronado Bridge carries its deck about 61 m over the ship channel.
   const deck = parts.filter((p) => p.base > 45 && p.top < 75 && p.ring.every(([x, y]) => x > 9700 && x < 11100 && y < -10600 && south.area.height(x, y) < 2));
   assert.ok(deck.length > 3 && deck.some((p) => p.top > 58), "the bridge deck is missing");
+  const { city } = south.skyline.find((part) => part.city.rings.length > 9)!;
+  assert.throws(() => footprints(engine, { ...city, rings: city.rings.subarray(1) }), /does not match its index/);
 });
 
 test("the ground of each tile joins its neighbours' and the coarse ground", () => {

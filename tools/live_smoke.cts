@@ -110,6 +110,7 @@ KestrelLive().then(async (M) => {
     return new Type(bytes.buffer, bytes.byteOffset, bytes.length / Type.BYTES_PER_ELEMENT);
   };
   const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array));
+  plains.engine = M;
   for (let tile = 0; tile < TILES ** 2; tile++) plains.settle(tile, read("city-" + tileName(tile), Uint16Array));
   const practice = new Flight(M, plains);
   const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
