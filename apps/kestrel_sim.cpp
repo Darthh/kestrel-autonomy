@@ -24,7 +24,6 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <unordered_set>
 #include <vector>
 
 #include "kestrel/batch.hpp"
@@ -185,26 +184,6 @@ Flown fly(const Scenario& scenario, const Config& config, std::uint64_t seed, co
   }
   flown.text = out.str();
   return flown;
-}
-
-// "1-20" or "1,4,9" (or a mix) -> the seeds in order.
-std::vector<std::uint64_t> parseSeeds(const std::string& spec) {
-  std::vector<std::uint64_t> seeds;
-  std::unordered_set<std::uint64_t> seen;
-  if (spec.empty() || spec.back() == ',') throw std::runtime_error("--seeds needs a nonempty list");
-  std::istringstream in(spec);
-  for (std::string item; std::getline(in, item, ',');) {
-    const auto dash = item.find('-');
-    const std::uint64_t a = parseSeed(item.substr(0, dash));
-    const std::uint64_t b = dash == std::string::npos ? a : parseSeed(item.substr(dash + 1));
-    if (b < a || b - a > 1000000) throw std::runtime_error("bad seed range '" + item + "'");
-    for (std::uint64_t k = a;; ++k) {
-      if (!seen.insert(k).second) throw std::runtime_error("duplicate seed " + std::to_string(k));
-      seeds.push_back(k);
-      if (k == b) break;  // stop before incrementing UINT64_MAX
-    }
-  }
-  return seeds;
 }
 
 }  // namespace
