@@ -1,6 +1,6 @@
 // Lighting, sky and haze are shared by every KestrelBeam pass, like the Drone Simulator's shaders.
-/** For a square of `size` metres whose photo comes in `tiles` x `tiles` pieces. */
-export const common = (size: number, tiles: number) => `#version 300 es
+/** For an area of so many metres east to west and north to south, whose photo comes in tiles of 1 km. */
+export const common = ([width, height]: readonly [number, number]) => `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -15,13 +15,18 @@ uniform mat4 sunMoving;
 uniform bool dynamicShadows;
 uniform int casting;            // 0 on screen, or which of those shadow maps is being drawn
 uniform vec4 mesh;       // wireframe strength, its centre and its radius
-uniform vec4 around;     // where the square lies in the wider map: u, v and the size of a metre
-uniform isampler2D slots; // per photo tile: its layer in the half-size set and in the sharp set, or -1
-uniform sampler2DArray photo, sharp;
+uniform vec4 around;     // where the middle of the area lies on the land around: u, v and the size of a metre
+uniform vec3 pool;       // the square with painted lamp light: its middle and half its side
+uniform isampler2D slots; // per tile: its layer in the half-size photos, the sharp ones, its own ground and shore, and the 4 km photos, or -1
+uniform sampler2DArray photo, sharp, mid, shore, relief;
 uniform sampler2D wide, wideWater, water, glow, heights, whole;
 uniform sampler2DShadow shadow, shadowClose, shadowMoving;
-const float HALF = ${(size / 2).toFixed(1)};
-const int TILES = ${tiles};
+const vec2 HALF = vec2(${(width / 2).toFixed(1)},${(height / 2).toFixed(1)});
+const float TILE = 1000.;
+
+// Tiles east and south of the north-west corner.
+vec2 tiled(vec2 p) { return (HALF+p*vec2(1.,-1.))/TILE; }
+float beyond(vec2 p) { vec2 d = abs(p)-HALF; return max(d.x,d.y); }
 
 vec4 project(vec3 p) {
   if (casting==1) return sunView*vec4(p,1.);
@@ -58,9 +63,9 @@ vec3 haze(vec3 d) {
 vec3 air(vec3 rgb,vec3 p) {
   vec3 ray = p-eye;
   float d = length(ray);
-  // Marine haze thins with height, and hides the far edge of the wider map.
+  // Marine haze thins with height, and hides the far edge of the land around.
   float f = 1.-exp(-d*.00006*exp(-max(0.,.5*(eye.z+p.z)-100.)/1500.));
-  f = max(f,smoothstep(${size > 8000 ? "12500.,15800." : "9000.,15500."},length(p.xy)));
+  f = max(f,smoothstep(9000.,18500.,beyond(p.xy)));
   return mix(rgb,haze(ray/d),f);
 }
 `;
@@ -102,16 +107,16 @@ vec3 neutral(vec3 rgb) {
   return mix(vec3(grey),rgb,smoothstep(.16,.38,grey));
 }
 vec3 photoAt(vec2 p) {
-  vec2 q = clamp(.5+p*vec2(1.,-1.)/(2.*HALF),.00001,.99999)*float(TILES);
-  ivec2 t = ivec2(q);
-  ivec2 slot = texelFetch(slots,t,0).rg;
-  vec2 far = around.xy+p*around.zw;
+  vec2 q = clamp(tiled(p),vec2(.0001),2.*HALF/TILE-.0001);
+  ivec4 slot = texelFetch(slots,ivec2(q),0);
+  vec2 far = around.xy+p*around.zw, share = q*TILE/(2.*HALF);
   vec2 dx = dFdx(q), dy = dFdy(q);
   vec3 rough = texture(wide,far).rgb;
-  if (max(abs(p.x),abs(p.y))>HALF) return neutral(rough);
+  if (beyond(p)>0.) return neutral(rough);
   if (slot.y>=0) return neutral(textureGrad(sharp,vec3(fract(q),slot.y),dx,dy).rgb);
   if (slot.x>=0) return neutral(textureGrad(photo,vec3(fract(q),slot.x),dx,dy).rgb);
-  return neutral(textureGrad(whole,q/float(TILES),dx/float(TILES),dy/float(TILES)).rgb);
+  if (slot.w>=0) return neutral(textureGrad(mid,vec3(fract(q*.25),slot.w),dx*.25,dy*.25).rgb);
+  return neutral(textureGrad(whole,share,dx*TILE/(2.*HALF),dy*TILE/(2.*HALF)).rgb);
 }
 float cityLight(vec3 p,vec3 n) {
   // Land outside the square can lie past the far end of the maps. Not every graphics chip clamps that depth to 1 itself.
@@ -207,18 +212,31 @@ void main() {
   color = vec4(sky,1.);
 }`;
 
-// One indexed grid with a skirt, used for blocks of the city (its own heights) and for the land around it.
+// One indexed grid with a skirt, used for tiles with ground of their own, blocks of the coarse ground and the land around.
 export const landVertex = `
-uniform int cells, limit;
+uniform int cells, plot; // cells a side, and the layer with the tile's own ground or -1
 uniform ivec3 block;   // the first cell east and south, and how many cells each step takes
 uniform vec4 frame;    // west, north and the two cell sizes
+uniform sampler2D ground;  // the area's coarse ground
+uniform bool outside;
 out vec3 world, normal;
 out vec2 cell;
-float z(ivec2 i) { return texelFetch(heights,clamp(i,ivec2(0),ivec2(limit)),0).r; }
+float z(ivec2 i) {
+  if (plot>=0) return texelFetch(relief,ivec3(i+1,plot),0).r; // it starts one point outside the tile
+  return texelFetch(heights,clamp(i,ivec2(0),textureSize(heights,0)-1),0).r;
+}
 void main() {
   ivec2 raw = ivec2(gl_VertexID%(cells+3),gl_VertexID/(cells+3))-1;
   ivec2 near = clamp(raw,ivec2(0),ivec2(cells)), i = near*block.z+block.xy;
   world = vec3(frame.xy+vec2(i)*frame.zw, z(i)-(raw==near ? 0. : 60.));
+  if (outside && beyond(world.xy)<1500.) {
+    // The land around bends down to the edge of the area, a little below its ground, so that no sky shows between the two.
+    vec2 size = vec2(textureSize(ground,0)-1), q = clamp((HALF+world.xy*vec2(1.,-1.))/(2.*HALF)*size,vec2(0.),size-.001), f = fract(q);
+    ivec2 c = ivec2(q);
+    float edge = mix(mix(texelFetch(ground,c,0).r,texelFetch(ground,c+ivec2(1,0),0).r,f.x),
+                     mix(texelFetch(ground,c+ivec2(0,1),0).r,texelFetch(ground,c+1,0).r,f.x),f.y);
+    world.z = mix(edge-15.*smoothstep(1.,30.,edge),world.z,smoothstep(0.,1500.,beyond(world.xy)));
+  }
   normal = normalize(vec3((z(i-ivec2(1,0))-z(i+ivec2(1,0)))/(2.*frame.z),
                           (z(i-ivec2(0,1))-z(i+ivec2(0,1)))/(2.*frame.w),1.));
   cell = vec2(i);
@@ -233,9 +251,11 @@ out vec4 color;
 void main() {
   if (casting!=0) return;
   vec2 p = world.xy;
-  if (outside && max(abs(p.x),abs(p.y))<HALF) discard;
-  vec2 far = around.xy+p*around.zw, near = .5+p*vec2(1.,-1.)/(2.*HALF);
-  float sea = outside ? smoothstep(.1,.22,texture(wideWater,far).a) : smoothstep(.35,.65,texture(water,near).r);
+  if (outside && beyond(p)<-.002*distance(world,eye)) discard; // a pixel or two under the edge, against cracks
+  vec2 far = around.xy+p*around.zw, q = clamp(tiled(p),vec2(.0001),2.*HALF/TILE-.0001);
+  int own = outside ? -1 : texelFetch(slots,ivec2(q),0).z;
+  float wet = outside ? texture(wideWater,far).r : own>=0 ? textureLod(shore,vec3(fract(q),own),0.).r : texture(water,q*TILE/(2.*HALF)).r;
+  float sea = smoothstep(.35,.65,wet);
   vec3 image = photoAt(p);
   // The mapped bay runs under piers and boats, which are pale in the photo.
   if (!outside) sea *= 1.-smoothstep(.36,.52,dot(image,vec3(.4,.4,.2)));
@@ -250,8 +270,9 @@ void main() {
   float grass = smoothstep(.005,.064,image.g-max(image.r,image.b));
   float sand = smoothstep(.03,.15,image.r-image.b)*smoothstep(.23,.52,image.r)*(1.-grass);
   vec3 rgb = groundLight(image*1.12,world,n,grass,sand);
-  float pool = outside ? 0. : texture(glow,near).r;
-  rgb += dark()*pool*(image*.8+.08)*vec3(1.25,.74,.34);
+  vec2 spot = (p-pool.xy)/max(pool.z,1.);
+  float glare = pool.z==0. ? 0. : texture(glow,.5+.5*spot).r*(1.-smoothstep(.9,1.,max(abs(spot.x),abs(spot.y))));
+  rgb += dark()*glare*(image*.8+.08)*vec3(1.25,.74,.34);
   if (outside) {
     // Street light over the wider map, where only the photo says what is built.
     float town = smoothstep(.36,.62,dot(image,vec3(.33)))*(1.-sea);
@@ -273,7 +294,7 @@ void main() {
     vec3 sky = mix(haze(r),mix(vec3(.01,.014,.03),vec3(.2,.4,.68),day()),1.-exp(-4.2*r.z));
     if (hdr) sky = environment(r,.15);
     vec3 bay = mix(deep,sky,min(.9,fresnel*(hdr ? 1.2 : 1.)))
-             + sunlight()*pow(max(0.,dot(r,sun)),260.)*1.4+dark()*pool*vec3(.5,.3,.14);
+             + sunlight()*pow(max(0.,dot(r,sun)),260.)*1.4+dark()*glare*vec3(.5,.3,.14);
     if (dynamicShadows) bay *= .68+.32*lit(world,n);
     rgb = mix(rgb,bay,sea);
   }
@@ -288,11 +309,12 @@ layout(location=0) in vec2 place;
 layout(location=1) in vec3 level;    // z, base and top in decimetres
 layout(location=2) in vec2 run;      // distance along the wall and its length in decimetres
 layout(location=3) in vec2 look;     // direction and seed
+uniform vec3 part;                   // the middle of the part of the map it stands on, and half its span
 out vec3 world, bary;
 out vec3 wall;                       // metres along, metres up, metres long
 flat out vec3 normal, kind;          // kind: seed, height, roof
 void main() {
-  world = vec3((place/65535.-.5)*vec2(2.,-2.)*HALF,level.x*.1);
+  world = vec3(part.xy+(place/65535.-.5)*vec2(2.,-2.)*part.z,level.x*.1);
   bool sloped = run.y==0. && look.x<254.5, roof = sloped || look.x>254.5;
   float a = look.x/254.*6.2831853, pitch = sloped ? run.x*.01 : roof ? 0. : 1.5707963;
   normal = vec3(vec2(cos(a),sin(a))*sin(pitch),cos(pitch));
@@ -488,16 +510,12 @@ export const treeVertex = `
 layout(location=0) in vec2 place;
 layout(location=1) in vec2 size;     // height and radius in decimetres
 layout(location=2) in vec3 shape;    // unit crown (z from 0 to 1), or the trunk (z below 0)
-uniform sampler2D surface;
+layout(location=3) in float z;        // the ground there
+uniform vec3 part;
 uniform bool palm;
 out vec3 world, bary, normal, leaf;
 void main() {
-  vec2 p = (place/65535.-.5)*vec2(2.,-2.)*HALF;
-  vec2 q = (.5+p*vec2(1.,-1.)/(2.*HALF))*float(textureSize(surface,0).x-1);
-  ivec2 i = ivec2(q);
-  vec2 f = fract(q);
-  float z = mix(mix(texelFetch(surface,i,0).r,texelFetch(surface,i+ivec2(1,0),0).r,f.x),
-                mix(texelFetch(surface,i+ivec2(0,1),0).r,texelFetch(surface,i+1,0).r,f.x),f.y);
+  vec2 p = part.xy+(place/65535.-.5)*vec2(2.,-2.)*part.z;
   float tall = size.x*.1, r = size.y*.1, spin = hash(vec3(place,1.))*6.28;
   float foot = palm ? tall-1.6 : tall*.22;
   bool trunk = shape.z<0.;
@@ -535,11 +553,12 @@ layout(location=0) in vec4 spot;     // x, y, height in decimetres and heading (
 layout(location=1) in vec4 shape;    // metres forward, left and up, and the part
 layout(location=2) in vec3 face;
 layout(location=3) in float number;
+uniform vec3 part;
 uniform float moving;                // the spot is in metres and radians, and the number sets the looks
 out vec3 world, normal;
 flat out vec2 look;                  // part and a random number
 void main() {
-  vec2 p = moving>.5 ? spot.xy : (spot.xy/65535.-.5)*vec2(2.,-2.)*HALF;
+  vec2 p = moving>.5 ? spot.xy : part.xy+(spot.xy/65535.-.5)*vec2(2.,-2.)*part.z;
   vec2 who = moving>.5 ? vec2(number,7.) : spot.xy;
   float a = moving>.5 ? spot.w : spot.w/65536.*6.2831853, pick = hash(vec3(who,3.));
   // A quarter of the traffic is vans and pickups.
@@ -578,9 +597,8 @@ layout(location=0) in vec3 lamp;
 uniform float pixels;
 out vec3 tint;
 void main() {
-  vec3 p = vec3((lamp.xy/65535.-.5)*vec2(2.,-2.)*HALF,(lamp.z>32767. ? lamp.z-65536. : lamp.z)*.1);
-  gl_Position = project(p);
-  float d = distance(p,eye);
+  gl_Position = project(lamp);
+  float d = distance(lamp,eye);
   gl_PointSize = clamp(pixels*4.5/d,2.6,30.);
   tint = mix(vec3(1.,.66,.3),vec3(1.,.9,.75),step(.7,hash(lamp)))*dark()*clamp(4200./d,.45,1.);
 }`;
@@ -591,6 +609,21 @@ out vec4 color;
 void main() {
   float r = length(gl_PointCoord-.5)*2.;
   color = vec4(tint*(pow(max(0.,1.-r),2.)*.9+smoothstep(.4,.1,r)*.6),1.);
+}`;
+
+/** The pools of light under the lamps, painted from above. */
+export const poolVertex = `
+layout(location=0) in vec3 lamp;
+uniform float pixels;
+void main() {
+  gl_Position = vec4((lamp.xy-pool.xy)/pool.z,0.,1.);
+  gl_PointSize = pixels;
+}`;
+export const poolFragment = `
+out vec4 color;
+void main() {
+  float r = 2.*length(gl_PointCoord-.5);
+  color = vec4(r<.4 ? mix(.8,.33,r/.4) : max(0.,mix(.33,0.,(r-.4)/.6)));
 }`;
 
 /** An aircraft one flies: its model stands nose to x, up y and right wing to z, and its rotors turn about their pivots. */

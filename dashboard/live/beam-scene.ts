@@ -1,27 +1,40 @@
 // KestrelBeam's WebGL 2 renderer: aerial photos on USGS terrain, lidar-height buildings, bridges,
-// trees and street lights, with the wider field map around the square.
-import { FieldSite, atlasOf } from "./geography.ts";
-import { Blocks, SIZE, STRIDE, apart, bridges, cityMesh, cross, plots, starts, sunAt, sunMatrix, unpack, unpackBlock } from "./beam-model.ts";
-import type { Ball, City, CityMeta, Vec3 } from "./beam-model.ts";
+// trees and street lights, with the land around the area. All but the skyline comes and goes in tiles as the camera moves.
+import { Area, TILE } from "./beam-area.ts";
+import type { Part } from "./beam-area.ts";
+import { Blocks, SIZE, STRIDE, apart, bridges, cityMesh, cross, plots, starts, sunAt, sunMatrix } from "./beam-model.ts";
+import type { Ball, City, Vec3 } from "./beam-model.ts";
 import * as shader from "./beam-shaders.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
 import type { Landmark, LandmarkMesh } from "./landmarks.ts";
 import { photoLayers, putPhoto, slanted } from "./photo-layers.ts";
-import { place, readStreets } from "./streets.ts";
+import { place } from "./streets.ts";
 import type { Loop } from "./streets.ts";
 
-const WIDE_CELLS = 256;
-/** Terrain, in blocks of this many samples a side. */
-const BLOCK = 100;
+/** Metres between the points of the coarse ground, of a tile's own and of the land around, and of a tile's points a side. */
+const STEP = 50,
+  OWN = 100,
+  WIDE_STEP = 300;
+/** The coarse ground is drawn in blocks of 2 km, the land around in blocks of this many of its cells. */
+const WIDE_BLOCK = 20;
 /** Low buildings, trees and sharper photos are loaded out to this many metres ahead of the camera, by apart(). A phone gets
- *  less. Tall buildings and landmarks have no limit: they make the skyline. */
+ *  less. */
 const NEAR = 5000;
+/** Tall buildings, bridges and landmarks make the skyline out to here. */
+const SKYLINE = 25000;
 /** What no camera has been near for this many milliseconds is freed. Several cameras may take turns. */
 const LINGER = 3000;
 /** Milliseconds in each picture for sending the city to the graphics card. */
 const BUDGET = 5;
-/** The first shadow map covers this many metres each way: a square of 8 km, or that much round the view in a wider one. */
+/** The first shadow map covers this many metres each way round the view. */
 const SHADED = SIZE / 2;
+/** What casts a shadow stands within this many metres, each way. */
+const DEEP = 10000;
+/** Tiles that can have ground and a shore of their own at a time, and the points of the shore a side. */
+const PLOTS = 200,
+  SHORE = 400;
+/** The most cars and the most people on the move in one picture. */
+const CROWD = [5000, 2500];
 
 export interface View {
   /** The point the camera circles, in metres. */
@@ -56,10 +69,8 @@ async function get(url: string) {
   return response;
 }
 const picture = async (url: string, size?: number) =>
-  createImageBitmap(await (await get(url)).blob(), size ? { resizeWidth: size, resizeHeight: size, resizeQuality: "high" } : {});
+  createImageBitmap(await (await get(url)).blob(), size ? { resizeWidth: size, resizeQuality: "high" } : {});
 
-/** How many photo tiles the half-size set holds. */
-const POOL = 49;
 /** Whether a ball at a place may be in the picture. */
 type Seen = (x: number, y: number, z: number, reach: number) => boolean;
 
@@ -157,9 +168,23 @@ interface Wood {
   buffer: WebGLBuffer;
   groves: Grove[];
 }
-/** A layer of a set of photos: which tile it holds, and when a camera last wanted it. */
-interface Tile {
-  tile: number;
+/** Photos of one size, in layers on the graphics card. */
+interface Photos {
+  file: "photo" | "far" | "mid";
+  /** Texture unit, and which number of a slot holds the layer. */
+  unit: number;
+  slot: number;
+  /** Pixels a side, and tiles a side that one photo covers. */
+  px: number;
+  side: number;
+  /** Wanted within this many metres, and how many metres later than the tiles' files. */
+  limit: number;
+  wait: number;
+  layers: (Layer | null)[];
+}
+/** What a layer holds, and when a camera last wanted it. */
+interface Layer {
+  key: number;
   loaded: boolean;
   seen: number;
 }
@@ -179,21 +204,30 @@ interface Shape {
   /** For a landmark, its levels of detail. */
   mark?: Landmark;
 }
-/** What one file of the city holds. */
+/** What stands on one part of the map. */
 interface Share extends Ball {
-  city: City;
+  part: Part;
   solid: Blocks;
   pieces: Piece[];
   /** Broad crowns, then palms. */
   woods: Wood[];
   parked: Wood;
+  loops: Loop[];
 }
-/** A photo tile of the square, and in a wide city what stands on it while a camera is near. */
+/** Bytes of a tree or a car: four words, and the height of the ground there. */
+const GROVE = 12;
+/** A tile, and what stands on it while a camera is near. */
 interface Quarter extends Ball {
+  tile: number;
+  kind: number;
   seen: number;
   loading: boolean;
+  /** Its layer of ground and shore, or -1. */
+  plot: number;
   share?: Share;
 }
+/** Three numbers of a part for the shaders: its middle, and half of its span. */
+const frame = ({ x, y, span }: Part) => [x, y, span / 2];
 /** Something else to draw in the city, such as the drone one flies. */
 export interface Actor {
   draw(scene: BeamScene, use: (p: Program) => void, casting?: boolean): void;
@@ -205,46 +239,51 @@ export class BeamScene {
   declare small: boolean;
   /** NEAR, or less there. */
   declare near: number;
-  declare site: FieldSite;
+  declare area: Area;
+  /** Where the middle of the area lies on the photo of the land around, and the size of a metre there. */
   declare around: number[];
+  /** Points of the land around, east to west and north to south. */
+  declare wide: [cols: number, rows: number];
   /** The city, a sharper square around the view, and a small moving map during flight. */
   declare shadows: { frame: WebGLFramebuffer; unit: number; size: number }[];
-  /** Metres and photo tiles on each side of the square. */
-  size = SIZE;
-  tiles = 7;
-  /** Index grids by how many cells they have a side, and the two grounds they are laid over. */
+  /** Index grids by how many cells they have a side. */
   declare patches: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
-  declare grounds: { frame: number[]; cells: number; unit: number }[];
-  /** The ground's blocks of BLOCK samples: first column and row, middle, and half the height they span. */
+  /** The coarse ground's blocks of 2 km and those of the land around: first point, middle, and half the height they span. */
   declare blocks: { col: number; row: number; middle: Vec3; reach: number }[];
-  /** What is always there: all of an 8 km square, or the tall buildings, bridges and lights of a wide one. */
-  declare base: Share;
-  /** The photo tiles, row by row from the north-west. */
+  declare outer: { col: number; row: number; middle: Vec3; reach: number }[];
+  /** The skyline, which is always there, and with it the tiles that are loaded. */
+  skyline: Share[] = [];
+  shares: Share[] = [];
+  /** The landmarks. */
+  marks: Piece[] = [];
+  /** The tiles, row by row from the north-west. */
   quarters: Quarter[] = [];
   actors: Actor[] = [];
-  declare vao: Record<"decks" | "cars" | "lamps", WebGLVertexArrayObject>;
-  declare count: Record<"decks" | "carCorners" | "lamps", number>;
+  declare vao: Record<"cars" | "lamps", WebGLVertexArrayObject>;
+  declare count: Record<"carCorners" | "lamps", number>;
   /** For broad crowns and for palms: shapes for close by, further off and the distance, with their corner counts. */
   declare crowns: { vao: WebGLVertexArrayObject; corners: number }[][];
   loops: Loop[] = [];
   movers: Movers[] = [];
-  waterMask?: ImageData;
+  /** How much of each spot of 20 m is water, 0 to 255, for the sound of the surf. */
+  waterMask?: { width: number; height: number; data: Uint8Array };
   lens = new Float32Array(4);
   hdr = false;
   detail = false;
   /** Seconds, which alone set where the traffic and the people are; null keeps the streets empty. */
   clock: number | null = 0;
   waveTime = 0;
-  declare programs: Record<"sky" | "land" | "city" | "marks" | "trees" | "cars" | "lamps", Program>;
+  declare programs: Record<"sky" | "land" | "city" | "marks" | "trees" | "cars" | "lamps" | "pools", Program>;
   declare sunView: Float32Array;
   declare sunClose: Float32Array;
   /** Where and how wide the two shadow maps were last drawn. */
   shaded = { x: 0, y: 0, half: 0 };
   closeUp = { x: 0, y: 0, half: 0 };
-  /** Per photo tile: its layer in the half-size set and in the sharp set, or -1. */
+  /** Per tile: its layers in the half-size and the sharp photos, of its own ground, and in the photos of 4 km, or -1. */
   slots = new Int16Array(0);
-  rough: (Tile | null)[] = [];
-  sharp: (Tile | null)[] = [];
+  photos: Photos[] = [];
+  /** Layers of ground and shore that no tile uses. */
+  spare: number[] = [];
   fetching = 0;
   /** No file is asked for before this time, after one did not load. */
   quiet = 0;
@@ -255,8 +294,9 @@ export class BeamScene {
   /** Something that casts a shadow has arrived since the shadow maps were drawn, at this time. */
   fresh = false;
   cast = 0;
-  /** Whether the pools of light under the street lamps have been painted. */
-  glowing = false;
+  /** Where the pools of light under the street lamps were last painted, and how far they reach. */
+  lit = { x: 0, y: 0, half: 0 };
+  declare glow: WebGLFramebuffer;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance" });
@@ -267,27 +307,22 @@ export class BeamScene {
   }
 
   /** Load what the first picture needs. stream() then brings in what is round the camera, and fill() the rest. */
-  async load(city: string, flyable = false) {
+  async load(name: string, flyable = false) {
     const gl = this.gl,
-      path = `assets/beam/${city}/`,
-      region = `assets/atlas/${atlasOf(city)}/`; // the land round the city
-    const [site, wide, words, water, wideWater] = await Promise.all([
-      FieldSite.read(path),
-      FieldSite.read(region),
-      get(path + "city.bin").then((r) => r.arrayBuffer()),
-      picture(path + "water.png", this.small ? 4096 : undefined),
-      picture(region + "water.png", 2048),
+      around = "assets/beam/around/"; // the land round both areas
+    const [area, water, outer, heights, wideWater] = await Promise.all([
+      Area.read(name),
+      picture(`assets/beam/${name}/water.png`),
+      get(around + "site.json").then((r) => r.json()) as Promise<{ size: [number, number] }>,
+      get(around + "height.i16").then((r) => r.arrayBuffer()),
+      picture(around + "water.png"),
     ]);
-    this.site = site;
-    const meta = site.meta as CityMeta;
-    this.size = meta.size ?? SIZE;
-    this.tiles = meta.tiles ?? 7;
-    const { size, tiles } = this;
-    // The wider map is positioned by the corners of the square, so the two photos meet at its edge.
-    const [w, s, e, n] = site.meta.bounds3857,
-      [W, S, E, N] = wide.meta.bounds3857;
-    const [du, dv] = [(e - w) / (E - W), -(n - s) / (N - S)];
-    this.around = [((e + w) / 2 - W) / (E - W), (N - (n + s) / 2) / (N - S), du / this.size, dv / this.size];
+    this.area = area;
+    const skyline = area.districts();
+    skyline.catch(() => {}); // it is waited for below
+    const [width, height] = area.meta.size,
+      [W, H] = outer.size;
+    this.around = [0.5, 0.5 - area.meta.up / H, 1 / W, -1 / H];
 
     this.programs = await this.ready({
       sky: this.link(shader.skyVertex, shader.skyFragment),
@@ -297,6 +332,7 @@ export class BeamScene {
       trees: this.link(shader.treeVertex, shader.treeFragment),
       cars: this.link(shader.carVertex, shader.carFragment),
       lamps: this.link(shader.lampVertex, shader.lampFragment),
+      pools: this.link(shader.poolVertex, shader.poolFragment),
     });
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -309,46 +345,62 @@ export class BeamScene {
       c.fillRect(0, 0, 1, 1);
       this.image(unit, canvas);
     }
-    this.image(2, wideWater);
+    this.image(2, wideWater, true);
     if (flyable) {
-      // A small copy of the same coastline for the surf sound, before image() releases it.
       const map = document.createElement("canvas");
-      map.width = map.height = 1024;
+      [map.width, map.height] = [water.width, water.height];
       const context = map.getContext("2d")!;
-      context.drawImage(water, 0, 0, map.width, map.height);
-      this.waterMask = context.getImageData(0, 0, map.width, map.height);
+      context.drawImage(water, 0, 0);
+      const { data } = context.getImageData(0, 0, map.width, map.height);
+      this.waterMask = { width: map.width, height: map.height, data: Uint8Array.from({ length: map.width * map.height }, (_, i) => data[4 * i]) };
     }
     this.image(3, water, true);
-    this.rough = Array.from({ length: POOL }, () => null);
-    photoLayers(gl, 0, this.small ? 512 : 1024, POOL);
-    this.sharp = Array.from({ length: this.small ? 4 : 9 }, () => null);
-    photoLayers(gl, 8, this.small ? 1024 : 2048, this.sharp.length);
-    this.slots = new Int16Array(tiles ** 2 * 2).fill(-1);
+    const { small, near } = this,
+      half = small ? 0.5 : 1;
+    // A screen pixel is coarser than the sharp photos beyond their limit, and then than the half-size ones.
+    this.photos = ([["far", 0, 0, 832, 1, near, 0, small ? 49 : 80], ["photo", 8, 1, 1664, 1, 1300, 600, small ? 4 : 12], ["mid", 21, 3, 1024, 4, 3 * near, 300, small ? 20 : 36]] as const).map(
+      ([file, unit, slot, px, side, limit, wait, count]) => {
+        photoLayers(gl, unit, px * half, count);
+        return { file, unit, slot, px: px * half, side, limit, wait, layers: Array.from({ length: count }, () => null) };
+      }
+    );
+    const { cols, rows } = area;
+    this.slots = new Int16Array(4 * cols * rows).fill(-1);
     gl.activeTexture(gl.TEXTURE0 + 11);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
     this.place();
-    const cells = site.meta.samples - 1;
-    this.surface(5, cells, (i, j) => site.heightAtUV(i / cells, j / cells));
-    const [reachX, reachY] = [1 / this.around[2], -1 / this.around[3]];
-    this.surface(6, WIDE_CELLS, (i, j) => wide.heightAtUV(i / WIDE_CELLS, j / WIDE_CELLS));
-    this.patches = new Map([BLOCK, BLOCK / 2, BLOCK / 4, WIDE_CELLS].map((n) => [n, this.patch(n)]));
-    this.grounds = [
-      { frame: [-size / 2, size / 2, size / cells, -size / cells], cells, unit: 5 },
-      {
-        frame: [-this.around[0] * reachX, this.around[1] * reachY, reachX / WIDE_CELLS, -reachY / WIDE_CELLS],
-        cells: WIDE_CELLS,
-        unit: 6,
-      },
-    ];
-    this.blocks = [];
-    for (let row = 0; row < cells; row += BLOCK)
-      for (let col = 0; col < cells; col += BLOCK) {
-        const [x, y] = [((col + BLOCK / 2) / cells - 0.5) * size, (0.5 - (row + BLOCK / 2) / cells) * size];
-        const z = Array.from({ length: 121 }, (_, k) => site.heightAtUV((col + (k % 11) * (BLOCK / 10)) / cells, (row + Math.floor(k / 11) * (BLOCK / 10)) / cells));
-        const [low, high] = [Math.min(...z), Math.max(...z)];
-        this.blocks.push({ col, row, middle: [x, y, (low + high) / 2], reach: Math.hypot((0.75 * BLOCK * size) / cells, high - low + 60) });
-      }
+    // Room for the tiles' own ground and shores.
+    this.spare = Array.from({ length: PLOTS }, (_, i) => PLOTS - 1 - i);
+    for (const [unit, format, size, filter] of [[19, gl.R32F, OWN + 3, gl.NEAREST], [20, gl.R8, SHORE, gl.LINEAR]] as const) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, format, size, size, PLOTS);
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, filter);
+      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, gl.CLAMP_TO_EDGE);
+    }
+    const land = new Int16Array(heights);
+    this.wide = [W / WIDE_STEP + 1, H / WIDE_STEP + 1];
+    this.surface(5, width / STEP + 1, area.coarse);
+    this.surface(6, this.wide[0], land);
+    this.patches = new Map([OWN, OWN / 2, OWN / 4, 40, 20, 10].map((n) => [n, this.patch(n)]));
+    /** Blocks of `cells` cells of a grid whose first point lies at (west, north). */
+    const split = (z: Int16Array, across: number, step: number, cells: number, west: number, north: number) => {
+      const found = [];
+      for (let row = 0; row < z.length / across - 1; row += cells)
+        for (let col = 0; col < across - 1; col += cells) {
+          let [low, high] = [Infinity, -Infinity];
+          for (let j = row; j <= Math.min(row + cells, z.length / across - 1); j += 2)
+            for (let i = col; i <= Math.min(col + cells, across - 1); i += 2) [low, high] = [Math.min(low, z[j * across + i] / 10), Math.max(high, z[j * across + i] / 10)];
+          const middle: Vec3 = [west + (col + cells / 2) * step, north - (row + cells / 2) * step, (low + high) / 2];
+          found.push({ col, row, middle, reach: Math.hypot(0.75 * cells * step, high - low + 60) });
+        }
+      return found;
+    };
+    this.blocks = split(area.coarse, width / STEP + 1, STEP, 40, -width / 2, height / 2);
+    this.outer = split(land, this.wide[0], WIDE_STEP, WIDE_BLOCK, -W / 2, H / 2 - area.meta.up).filter(
+      ({ middle, reach }) => Math.abs(middle[0]) + reach > width / 2 || Math.abs(middle[1]) + reach > height / 2
+    );
 
     this.shadows = (flyable ? [7, 9, 15] : [7, 9]).map((unit) => {
       const size = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), (this.small ? 2048 : 4096) / (unit === 15 ? 2 : 1));
@@ -366,33 +418,31 @@ export class BeamScene {
       return { frame, unit, size };
     });
 
-    this.base = this.share(unpack(words, meta.counts), { x: 0, y: 0, z: 0, reach: size });
-    this.buffers(this.base.city);
-    this.quarters = Array.from({ length: tiles ** 2 }, (_, i) => {
-      const [x, y] = [(((i % tiles) + 0.5) / tiles - 0.5) * size, (0.5 - (Math.floor(i / tiles) + 0.5) / tiles) * size];
-      return { x, y, z: this.height(x, y), reach: (0.6 * size) / tiles, seen: 0, loading: false };
+    this.quarters = Array.from({ length: cols * rows }, (_, tile) => {
+      const [x, y] = area.middle(tile);
+      return { x, y, z: area.height(x, y), reach: 0.6 * TILE, tile, kind: area.kind(tile), seen: 0, loading: false, plot: -1 };
     });
+    const parts = await skyline;
+    this.skyline = parts.map((part) => this.share(part, SKYLINE, part.span / 4));
+    this.recount();
+    this.buffers(parts);
+    this.traffic();
     gl.depthFunc(gl.LEQUAL);
   }
 
-  /** Bring in what the first picture did without: blurred photos of the square and the land outside it, then a sharper one
-   *  of the square and the landmarks, and then the land outside and the traffic. */
-  async fill(city: string, arrived: () => void) {
-    const path = `assets/beam/${city}/`,
-      region = `assets/atlas/${atlasOf(city)}/`;
+  /** Bring in what the first picture did without: blurred photos of the area and the land around, then a sharper one of the
+   *  area and the landmarks, and then the land around. */
+  async fill(arrived: () => void) {
+    const { path } = this.area,
+      around = "assets/beam/around/";
     const photo = (unit: number, url: string, size?: number) => picture(url, size).then((image) => this.image(unit, image));
     const bring = (...jobs: Promise<void>[]) => Promise.allSettled(jobs.map((job) => job.then(arrived)));
-    await bring(photo(12, path + "whole-small.webp"), photo(1, region + "aerial-small.webp"));
+    await bring(photo(12, path + "whole-small.webp"), photo(1, around + "photo-small.webp"));
     const results = await bring(
-      photo(12, path + "whole.webp", this.small ? 2048 : undefined),
+      photo(12, path + "whole.webp", this.small ? 2016 : undefined),
       get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks).then((models) => this.landmarks(models))
     );
-    results.push(
-      ...(await bring(
-        photo(1, region + "aerial.webp", 3072),
-        get(path + "streets.bin").then((r) => r.arrayBuffer()).then((data) => this.traffic(readStreets(data, this.size)))
-      ))
-    );
+    results.push(...(await bring(photo(1, around + "photo.webp", this.small ? 1600 : undefined))));
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
   }
@@ -435,39 +485,56 @@ export class BeamScene {
     await Promise.all([sky(), ground()]);
   }
 
-  /** Tell the shaders which photos have arrived. */
+  /** Tell the shaders which photos and tiles have arrived. */
   place() {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + 11);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16I, this.tiles, this.tiles, 0, gl.RG_INTEGER, gl.SHORT, this.slots);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16I, this.area.cols, this.area.rows, 0, gl.RGBA_INTEGER, gl.SHORT, this.slots);
   }
-
-  /** A tile's row and column, as its files are called. */
-  named = (tile: number) => Math.floor(tile / this.tiles).toString(16) + (tile % this.tiles).toString(16);
+  /** Set one of the four numbers of every tile that a photo of `side` tiles a side covers. */
+  mark(key: number, side: number, slot: number, layer: number) {
+    const { cols, rows } = this.area,
+      across = Math.ceil(cols / side),
+      [col, row] = [(key % across) * side, Math.floor(key / across) * side];
+    for (let j = row; j < Math.min(rows, row + side); j++) for (let i = col; i < Math.min(cols, col + side); i++) this.slots[4 * (j * cols + i) + slot] = layer;
+    this.place();
+  }
 
   /** Bring in what a camera needs next and free what it has left behind: files a few at a time, and buildings for a few
    *  milliseconds in each picture. The nearest comes first, and what lies ahead before what lies behind. */
-  stream(path: string, shot: Shot, arrived: () => void) {
+  stream(shot: Shot, arrived: () => void) {
     const now = performance.now(),
-      { near } = this;
+      { near, area } = this;
     const files: { away: number; fetch: () => Promise<void> | undefined }[] = [];
-    const tiles = this.quarters.map((quarter, tile) => ({ tile, quarter, away: apart(shot, quarter) })).sort((a, b) => a.away - b.away);
-    if (this.size > SIZE)
-      for (const { tile, quarter, away } of tiles) {
-        if (away < 1.25 * near) quarter.seen = now;
-        if (quarter.share && now - quarter.seen > LINGER) this.leave(quarter);
-        if (!quarter.share && !quarter.loading && away < near) files.push({ away, fetch: () => this.settle(path, quarter, tile) });
+    const tiles: { quarter: Quarter; away: number }[] = [];
+    const reach = Math.max(...this.photos.map(({ limit }) => limit));
+    for (const quarter of this.quarters) {
+      if (!quarter.kind) continue;
+      const away = apart(shot, quarter);
+      if (away < 1.25 * near) quarter.seen = now;
+      if (quarter.share && now - quarter.seen > LINGER) this.leave(quarter);
+      if (away < reach) tiles.push({ quarter, away });
+      if (!quarter.share && !quarter.loading && away < near && this.spare.length) files.push({ away, fetch: () => this.settle(quarter) });
+    }
+    tiles.sort((a, b) => a.away - b.away);
+    for (const set of this.photos) {
+      const { side, limit, layers, file } = set,
+        across = Math.ceil(area.cols / side),
+        wanted = new Map<number, number>();
+      for (const { quarter, away } of tiles) {
+        if (away > limit || wanted.size === layers.length) break;
+        const key = Math.floor(Math.floor(quarter.tile / area.cols) / side) * across + Math.floor((quarter.tile % area.cols) / side);
+        if ((file !== "photo" || quarter.kind === 2) && !wanted.has(key)) wanted.set(key, away);
       }
-    // Further out, a screen pixel is coarser than the full-size photos, and then than the half-size ones.
-    for (const [set, name, unit, limit, wait] of [[this.rough, "far", 0, near, 0], [this.sharp, "photo", 8, 1300, 600]] as const)
-      for (const { tile, away } of tiles.filter(({ away }) => away < limit).slice(0, set.length)) {
-        const held = set.find((layer) => layer?.tile === tile);
+      for (const [key, away] of wanted) {
+        const held = layers.find((layer) => layer?.key === key);
         if (held) held.seen = now;
-        else files.push({ away: away + wait, fetch: () => this.photo(`${path}${name}-${this.named(tile)}.webp`, set, unit, tile, arrived) });
+        else files.push({ away: away + set.wait, fetch: () => this.photo(area.file(file, key % across, Math.floor(key / across)), set, key, arrived) });
       }
+    }
     files.sort((a, b) => a.away - b.away);
     for (const { fetch } of files) {
-      if (this.fetching >= 6 || now < this.quiet) break;
+      if (this.fetching >= 8 || now < this.quiet) break;
       const job = fetch();
       if (!job) continue;
       this.fetching++;
@@ -481,42 +548,49 @@ export class BeamScene {
   }
 
   /** Put a photo into the layer that has gone unwanted for longest, or undefined if all are in use. */
-  photo(url: string, set: (Tile | null)[], unit: number, tile: number, arrived: () => void) {
+  photo(url: string, { layers, unit, slot, side, px }: Photos, key: number, arrived: () => void) {
     const now = performance.now(),
-      idle = (layer: Tile | null) => (!layer ? Infinity : layer.loaded ? now - layer.seen : 0);
-    const free = set.reduce((best, layer, i) => (idle(layer) > idle(set[best]) ? i : best), 0);
-    if (idle(set[free]) < 500) {
+      idle = (layer: Layer | null) => (!layer ? Infinity : layer.loaded ? now - layer.seen : 0);
+    const free = layers.reduce((best, layer, i) => (idle(layer) > idle(layers[best]) ? i : best), 0);
+    if (idle(layers[free]) < 500) {
       this.again ||= window.setTimeout(() => ((this.again = 0), arrived()), 500);
       return undefined;
     }
-    const kind = unit ? 1 : 0,
-      old = set[free];
-    if (old) {
-      this.slots[2 * old.tile + kind] = -1;
-      this.place();
-    }
-    const next: Tile = (set[free] = { tile, loaded: false, seen: now });
+    const old = layers[free];
+    if (old) this.mark(old.key, side, slot, -1);
+    const next: Layer = (layers[free] = { key, loaded: false, seen: now });
     const load = async () => {
       try {
-        const px = (unit ? 2048 : 1024) / (this.small ? 2 : 1);
         putPhoto(this.gl, unit, free, await picture(url, px));
       } catch (error) {
-        set[free] = null;
+        layers[free] = null;
         throw error;
       }
-      this.slots[2 * tile + kind] = free;
-      this.place();
+      this.mark(key, side, slot, free);
       next.loaded = true;
     };
     return load();
   }
 
-  /** Fetch what stands on one tile of a wide city. */
-  async settle(path: string, quarter: Quarter, tile: number) {
+  /** Fetch what stands on a tile, with its own ground and shore. */
+  async settle(quarter: Quarter) {
+    const { gl } = this,
+      { tile } = quarter;
     quarter.loading = true;
     try {
-      const data = await (await get(`${path}block-${this.named(tile)}.bin`)).arrayBuffer();
-      quarter.share = this.share(unpackBlock(data), quarter);
+      const { part, loops, heights, shore } = await this.area.block(tile);
+      if (!this.spare.length) {
+        this.area.fine.delete(tile);
+        return;
+      }
+      quarter.plot = this.spare.pop()!;
+      gl.activeTexture(gl.TEXTURE0 + 19);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, quarter.plot, OWN + 3, OWN + 3, 1, gl.RED, gl.FLOAT, Float32Array.from(heights, (z) => z / 10));
+      gl.activeTexture(gl.TEXTURE0 + 20);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, quarter.plot, SHORE, SHORE, 1, gl.RED, gl.UNSIGNED_BYTE, shore);
+      this.mark(tile, 1, 2, quarter.plot);
+      quarter.share = { ...this.share(part, this.near, TILE / 2), loops };
+      this.recount();
       this.fresh ||= this.shades(quarter);
     } finally {
       quarter.loading = false;
@@ -527,7 +601,11 @@ export class BeamScene {
     const { pieces, woods, parked } = quarter.share!;
     for (const piece of pieces) this.free(piece);
     for (const { buffer } of [...woods, parked]) this.gl.deleteBuffer(buffer);
+    this.area.fine.delete(quarter.tile);
+    this.spare.push(quarter.plot);
+    this.mark(quarter.tile, 1, 2, (quarter.plot = -1));
     quarter.share = undefined;
+    this.recount();
   }
   free(piece: Piece) {
     if (!piece.shape) return;
@@ -535,16 +613,17 @@ export class BeamScene {
     for (const buffer of piece.shape.buffers) this.gl.deleteBuffer(buffer);
     piece.shape = undefined;
   }
-  /** Every share of the city that is loaded. */
-  get shares() {
-    return [this.base, ...this.quarters.flatMap(({ share }) => share ?? [])];
+  /** Take stock of what is loaded after a tile has come or gone. */
+  recount() {
+    this.shares = [...this.skyline, ...this.quarters.flatMap(({ share }) => share ?? [])];
+    this.loops = this.shares.flatMap(({ loops }) => loops);
   }
 
   /** Send the pieces nearest a camera to the graphics card for a few milliseconds, and free those it has left. True while
    *  some are missing. */
   build(shot: Pick<Shot, "eye" | "forward">, now: number) {
     const missing: { away: number; piece: Piece }[] = [];
-    for (const { pieces } of this.shares)
+    for (const pieces of [this.marks, ...this.shares.map((share) => share.pieces)])
       for (const piece of pieces) {
         const away = apart(shot, piece);
         if (away < 1.25 * piece.limit) piece.seen = now;
@@ -576,7 +655,7 @@ export class BeamScene {
 
   /** Base and top of what stands over a point, in metres, where the city is loaded. */
   over(x: number, y: number) {
-    return this.shares.flatMap((share) => (Math.max(Math.abs(x - share.x), Math.abs(y - share.y)) < share.reach + 200 ? share.solid.parts(x, y) : []));
+    return this.shares.flatMap((share) => (Math.max(Math.abs(x - share.x), Math.abs(y - share.y)) < share.reach + 200 ? share.solid.parts(x - share.x, y - share.y) : []));
   }
 
   /** Start on a program. The graphics driver may work on several at once, until one is asked about. */
@@ -585,7 +664,7 @@ export class BeamScene {
       program = gl.createProgram();
     for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, shader.surface + fragment]] as const) {
       const stage = gl.createShader(type)!;
-      gl.shaderSource(stage, shader.common(this.size, this.tiles) + text);
+      gl.shaderSource(stage, shader.common(this.area.meta.size) + text);
       gl.compileShader(stage);
       gl.attachShader(program, stage);
       gl.deleteShader(stage);
@@ -612,8 +691,8 @@ export class BeamScene {
       if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name));
       return cache.get(name)!;
     };
-    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose", "", "slots", "whole", "skyMap", "groundMap", "shadowMoving"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
-    gl.uniform1i(at("surface"), 5);
+    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose", "", "slots", "whole", "skyMap", "groundMap", "shadowMoving", "", "", "", "relief", "shore", "mid"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
+    gl.uniform1i(at("ground"), 5);
     return { program, at };
   }
 
@@ -631,35 +710,51 @@ export class BeamScene {
     if (source instanceof ImageBitmap) source.close();
   }
 
-  /** The pool of light under each street lamp, painted once from above. */
-  pools(city: City) {
-    const canvas = document.createElement("canvas");
-    const size = this.small ? 2048 : 4096;
-    canvas.width = canvas.height = size;
-    const c = canvas.getContext("2d")!;
-    c.fillRect(0, 0, size, size);
-    const stamp = document.createElement("canvas"),
-      r = Math.max(4, Math.round((23.4 * size) / this.size)); // light reaches 23 m
-    stamp.width = stamp.height = 2 * r;
-    const s = stamp.getContext("2d")!;
-    const fade = s.createRadialGradient(r, r, 0, r, r, r);
-    fade.addColorStop(0, "#fffc");
-    fade.addColorStop(0.4, "#fff5");
-    fade.addColorStop(1, "#fff0");
-    s.fillStyle = fade;
-    s.fillRect(0, 0, 2 * r, 2 * r);
-    c.globalCompositeOperation = "lighter";
-    for (let i = 0; i < city.lights.length; i += 3) c.drawImage(stamp, (city.lights[i] * size) / 65536 - r, (city.lights[i + 1] * size) / 65536 - r);
-    return canvas;
+  /** Paint the pool of light under each street lamp round a point, as seen from above. */
+  pools(x: number, y: number, half: number) {
+    const gl = this.gl,
+      size = this.small ? 2048 : 4096,
+      { program, at } = this.programs.pools;
+    gl.activeTexture(gl.TEXTURE0 + 4);
+    if (!this.lit.half) {
+      gl.deleteTexture(gl.getParameter(gl.TEXTURE_BINDING_2D));
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 6, gl.R8, size, size);
+      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      this.glow = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.glow);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    }
+    this.lit = { x, y, half };
+    const texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.bindTexture(gl.TEXTURE_2D, null); // it cannot be read while it is painted
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.glow);
+    gl.viewport(0, 0, size, size);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(program);
+    gl.uniform3f(at("pool"), x, y, half);
+    gl.uniform1f(at("pixels"), Math.max(4, (23.4 * size) / half)); // light reaches 23 m
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.bindVertexArray(this.vao.lamps);
+    gl.drawArrays(gl.POINTS, 0, this.count.lamps);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
   }
 
-  surface(unit: number, cells: number, height: (i: number, j: number) => number) {
-    const gl = this.gl,
-      n = cells + 1;
+  /** A grid of heights, given in decimetres. */
+  surface(unit: number, across: number, heights: Int16Array) {
+    const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    const z = Float32Array.from({ length: n * n }, (_, k) => height(k % n, Math.floor(k / n)));
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, n, n, 0, gl.RED, gl.FLOAT, z);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, across, heights.length / across, 0, gl.RED, gl.FLOAT, Float32Array.from(heights, (z) => z / 10));
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
   }
 
@@ -684,9 +779,9 @@ export class BeamScene {
   }
 
   /** Send some of the city's buildings, or its decks, to the graphics card. */
-  mesh(city: City, some?: number[], from?: ReturnType<typeof starts>): Shape {
+  mesh({ x: east, y: north, span }: Part, city: City, some?: number[], from?: ReturnType<typeof starts>): Shape {
     const gl = this.gl;
-    const { data, count } = cityMesh(city, (x, y) => this.height(x, y), this.size, some, from);
+    const { data, count } = cityMesh(city, (x, y) => this.height(x + east, y + north), span, some, from);
     const vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -700,31 +795,29 @@ export class BeamScene {
     return { vao, buffers: [buffer], count };
   }
 
-  /** Sort what a file holds into pieces. They reach the graphics card one by one, through build(). */
-  share(city: City, { x, y, z, reach }: Ball): Share {
-    const from = starts(city),
+  /** Sort what stands on a part of the map into pieces of `cell` metres, wanted within `limit` metres. They reach the graphics
+   *  card one by one, through build(). */
+  share(part: Part, limit: number, cell: number): Share {
+    const { x, y, span, city } = part,
+      z = this.height(x, y),
+      from = starts(city),
       every = (words: Uint16Array) => Array.from({ length: words.length / 4 }, (_, k) => 4 * k);
     // Tall, narrow crowns are palms.
     const palm = (i: number) => city.trees[i + 2] > 80 && city.trees[i + 3] < 26;
-    const pieces = plots(city, this.size, this.cell).flatMap(({ prisms, tall, ...plot }) =>
-      [prisms.slice(0, tall), prisms.slice(tall)].flatMap((some, low): Piece[] =>
-        some.length ? [{ ...plot, z: this.height(plot.x, plot.y), limit: low ? this.near : Infinity, seen: 0, build: () => this.mesh(city, some, from) }] : []
-      )
-    );
+    const pieces = plots(city, span, cell).map(({ x: east, y: north, reach, prisms }): Piece => ({
+      x: x + east, y: y + north, z: this.height(x + east, y + north), reach, limit, seen: 0, build: () => this.mesh(part, city, prisms, from),
+    }));
+    if (city.decks.length) pieces.push({ x, y, z, reach: 0.6 * span, limit, seen: 0, build: () => this.mesh(part, bridges(city)) });
     const trees = every(city.trees);
     return {
-      x, y, z, reach, city, pieces,
-      solid: new Blocks(city, this.size, from),
-      woods: [trees.filter((i) => !palm(i)), trees.filter(palm)].map((some) => this.groves(city.trees, some)),
-      parked: this.groves(city.cars, every(city.cars)),
+      x, y, z, reach: span / 2, part, pieces, loops: [],
+      solid: new Blocks(city, span, from),
+      woods: [trees.filter((i) => !palm(i)), trees.filter(palm)].map((some) => this.groves(part, city.trees, some)),
+      parked: this.groves(part, city.cars, every(city.cars)),
     };
   }
-  /** Buildings, trees and cars are loaded, drawn and skipped in square cells of this many metres, four to a photo tile. */
-  get cell() {
-    return this.size / this.tiles / 2;
-  }
 
-  buffers(city: City) {
+  buffers(parts: Part[]) {
     const gl = this.gl;
     const start = (data: ArrayBufferView) => {
       const vao = gl.createVertexArray();
@@ -738,7 +831,6 @@ export class BeamScene {
       gl.vertexAttribPointer(slot, size, type, false, stride, offset);
       gl.vertexAttribDivisor(slot, each);
     };
-    const decks = this.mesh(bridges(city));
     this.crowns = [
       [
         treeShape([[0, 0.04], [0.72, 0.1], [1, 0.38], [0.93, 0.64], [0.55, 0.9], [0, 1]], 8),
@@ -751,7 +843,7 @@ export class BeamScene {
         const vao = start(shape);
         field(2, 3, gl.FLOAT, 12, 0);
         // Their places come from the wood that is drawn.
-        for (const slot of [0, 1]) {
+        for (const slot of [0, 1, 3]) {
           gl.enableVertexAttribArray(slot);
           gl.vertexAttribDivisor(slot, 1);
         }
@@ -764,19 +856,21 @@ export class BeamScene {
     field(2, 3, gl.FLOAT, 28, 16);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribDivisor(0, 1);
-    const lamps = start(city.lights);
-    field(0, 3, gl.UNSIGNED_SHORT, 6, 0);
+    const lights = parts.flatMap(({ x, y, span, city: { lights } }) =>
+      Array.from({ length: lights.length / 3 }, (_, i) => [x + (lights[3 * i] / 65535 - 0.5) * span, y - (lights[3 * i + 1] / 65535 - 0.5) * span, ((lights[3 * i + 2] << 16) >> 16) / 10])
+    );
+    const lamps = start(new Float32Array(lights.flat()));
+    field(0, 3, gl.FLOAT, 12, 0);
     gl.bindVertexArray(null);
-    this.vao = { decks: decks.vao, cars, lamps };
-    this.count = { decks: decks.count, carCorners: car.length / 7, lamps: city.lights.length / 3 };
+    this.vao = { cars, lamps };
+    this.count = { carCorners: car.length / 7, lamps: lights.length };
   }
 
   /** Let cars and people out onto the streets. */
-  traffic(loops: Loop[]) {
+  traffic() {
     const { gl } = this;
-    this.loops = loops;
     this.movers = [false, true].map((walking) => {
-      const places = new Float32Array(5 * loops.reduce((sum, l) => sum + (l.walking === walking ? l.movers : 0), 0)),
+      const places = new Float32Array(5 * CROWD[Number(walking)]),
         body = walking ? personShape() : carShape();
       const vao = gl.createVertexArray(),
         [buffer, shape] = [places, body].map((data) => {
@@ -802,7 +896,7 @@ export class BeamScene {
     const gl = this.gl;
     for (const model of models) {
       const [x, y, z] = model.entry.middle;
-      this.base.pieces.push({ x, y, z, reach: 500, limit: Infinity, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
+      this.marks.push({ x, y, z, reach: 500, limit: SKYLINE, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
     }
     const table = landmarkMesh({ materials, models: [] }).materials;
     gl.activeTexture(gl.TEXTURE0 + 10);
@@ -832,7 +926,7 @@ export class BeamScene {
     const gl = this.gl;
     use(this.programs.marks);
     gl.uniform1i(this.programs.marks.at("materials"), 10);
-    for (const { shape } of this.base.pieces) {
+    for (const { shape } of this.marks) {
       if (!shape?.mark) continue;
       const { middle, radius, near, levels } = shape.mark;
       if (!seen(...middle, radius)) continue;
@@ -843,24 +937,30 @@ export class BeamScene {
     }
   }
 
-  /** Records of four words that start with a place, sorted into groves on the graphics card. */
-  groves(records: Uint16Array, picks: number[]): Wood {
-    const { size, cell, gl } = this,
-      across = Math.ceil(size / cell);
-    const at = (q: number) => Math.min(across - 1, Math.floor(((q / 65535) * size) / cell));
+  /** Records of four words that start with a place, sorted into groves of 500 m on the graphics card, each with its ground. */
+  groves({ x: east, y: north, span }: Part, records: Uint16Array, picks: number[]): Wood {
+    const { gl } = this,
+      cell = TILE / 2,
+      across = Math.ceil(span / cell);
+    const at = (q: number) => Math.min(across - 1, Math.floor(((q / 65535) * span) / cell));
     const sorted: number[][] = [];
     for (const i of picks) (sorted[at(records[i + 1]) * across + at(records[i])] ??= []).push(i);
-    const words = new Uint16Array(4 * picks.length),
+    const data = new ArrayBuffer(GROVE * picks.length),
+      words = new Uint16Array(data),
+      ground = new Float32Array(data),
       groves: Grove[] = [];
     let first = 0;
     sorted.forEach((some, g) => {
-      const [x, y] = [((g % across) + 0.5) * cell - size / 2, size / 2 - (Math.floor(g / across) + 0.5) * cell];
+      const [x, y] = [east + ((g % across) + 0.5) * cell - span / 2, north + span / 2 - (Math.floor(g / across) + 0.5) * cell];
       groves.push({ x, y, z: this.height(x, y), reach: cell, first, count: some.length });
-      for (const i of some) words.set(records.subarray(i, i + 4), 4 * first++);
+      for (const i of some) {
+        words.set(records.subarray(i, i + 4), (GROVE / 2) * first);
+        ground[(GROVE / 4) * first++ + 2] = this.height(east + (records[i] / 65535 - 0.5) * span, north - (records[i + 1] / 65535 - 0.5) * span);
+      }
     });
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, words, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     return { buffer, groves };
   }
 
@@ -870,8 +970,9 @@ export class BeamScene {
     use(this.programs.trees);
     this.crowns.forEach((crowns, kind) => {
       gl.uniform1i(this.programs.trees.at("palm"), kind);
-      for (const { woods } of this.shares) {
+      for (const { woods, part } of this.shares) {
         const { buffer, groves } = woods[kind];
+        if (groves.length) gl.uniform3fv(this.programs.trees.at("part"), frame(part));
         for (const grove of groves) {
           const { x, y, z, reach, first, count } = grove;
           if ((!casting && apart(shot, grove) > this.near) || !seen(x, y, z, reach)) continue;
@@ -879,8 +980,9 @@ export class BeamScene {
           const { vao, corners } = crowns[casting === 1 || away >= 1400 ? 2 : away < 650 ? 0 : 1];
           gl.bindVertexArray(vao);
           gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-          gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, 8, 8 * first);
-          gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, false, 8, 8 * first + 4);
+          gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, GROVE, GROVE * first);
+          gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, false, GROVE, GROVE * first + 4);
+          gl.vertexAttribPointer(3, 1, gl.FLOAT, false, GROVE, GROVE * first + 8);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, count);
         }
       }
@@ -890,15 +992,11 @@ export class BeamScene {
   setHour(hour: number) {
     this.sun = sunAt(hour);
     this.shadowsStale = true;
-    if (this.sun[2] >= 0.08 || this.glowing) return;
-    this.glowing = true;
-    this.image(4, this.pools(this.base.city), true);
   }
 
-  /** Ground height in metres, held at its edge value outside the square. */
+  /** Ground height in metres, held at its edge value outside the area. */
   height(x: number, y: number) {
-    const inside = (v: number) => Math.min(1, Math.max(0, v));
-    return this.site.heightAtUV(inside(0.5 + x / this.size), inside(0.5 - y / this.size));
+    return this.area.height(x, y);
   }
 
   /** Camera position and basis for a view. */
@@ -914,48 +1012,67 @@ export class BeamScene {
       { eye } = shot,
       at = this.programs.land.at;
     use(this.programs.land);
-    for (const land of casting ? this.grounds.slice(0, 1) : this.grounds) {
-      gl.uniform1i(at("outside"), Number(land.unit === 6));
-      gl.uniform1i(at("heights"), land.unit);
-      gl.uniform1i(at("limit"), land.cells);
-      gl.uniform4fv(at("frame"), land.frame);
-      const lay = (cells: number, col: number, row: number, step: number) => {
-        const { vao, count } = this.patches.get(cells)!;
-        gl.uniform1i(at("cells"), cells);
-        gl.uniform3i(at("block"), col, row, step);
-        gl.bindVertexArray(vao);
-        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
-      };
-      if (land.unit === 6) lay(WIDE_CELLS, 0, 0, 1);
-      else
-        for (const { col, row, middle, reach } of this.blocks) {
-          if (!seen(...middle, reach)) continue;
-          const away = Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - reach;
-          const step = casting === 1 || away > 5000 ? 4 : away > 2200 ? 2 : 1;
-          lay(BLOCK / step, col, row, step);
-        }
+    /** Lay a square of `cells` cells over some ground: the land around (6), the coarse ground (5) or a tile's own (layer `plot`). */
+    const lay = (cells: number, unit: number, plot: number, [col, row, step]: number[], corner: number[]) => {
+      const { vao, count } = this.patches.get(cells)!;
+      gl.uniform1i(at("outside"), Number(unit === 6));
+      gl.uniform1i(at("heights"), unit);
+      gl.uniform1i(at("plot"), plot);
+      gl.uniform1i(at("cells"), cells);
+      gl.uniform3i(at("block"), col, row, step);
+      gl.uniform4fv(at("frame"), corner);
+      gl.bindVertexArray(vao);
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+    };
+    const { cols, rows, meta } = this.area,
+      [width, height] = meta.size;
+    const coarse = [-width / 2, height / 2, STEP, -STEP];
+    for (const { col, row, middle, reach } of this.blocks) {
+      if (!seen(...middle, reach)) continue;
+      const away = Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - reach;
+      // Two tiles a side. Where one has ground of its own, each is drawn by itself.
+      const [c, r] = [(col * STEP) / TILE, (row * STEP) / TILE];
+      const own = [0, 1, 2, 3].map((k) => (c + (k & 1) < cols && r + (k >> 1) < rows ? this.quarters[(r + (k >> 1)) * cols + c + (k & 1)] : undefined));
+      if (own.every((quarter) => quarter && quarter.plot < 0)) {
+        const step = casting || away < 6000 ? 1 : away < 12000 ? 2 : 4; // a coarser shape would throw shadows of its own
+        lay(40 / step, 5, -1, [col, row, step], coarse);
+        continue;
+      }
+      own.forEach((quarter, k) => {
+        if (!quarter) return;
+        if (quarter.plot < 0) return lay(20, 5, -1, [col + 20 * (k & 1), row + 20 * (k >> 1), 1], coarse);
+        const step = casting === 1 || away > 5000 ? 4 : away > 2200 ? 2 : 1;
+        lay(OWN / step, 5, quarter.plot, [0, 0, step], [quarter.x - TILE / 2, quarter.y + TILE / 2, TILE / OWN, -TILE / OWN]);
+      });
+    }
+    if (!casting) {
+      const [W, H] = this.wide.map((n) => (n - 1) * WIDE_STEP),
+        corner = [-W / 2, H / 2 - meta.up, WIDE_STEP, -WIDE_STEP];
+      for (const { col, row, middle, reach } of this.outer) if (seen(...middle, reach)) lay(WIDE_BLOCK, 6, -1, [col, row, 1], corner);
     }
     use(this.programs.city);
-    gl.bindVertexArray(this.vao.decks);
-    gl.drawArrays(gl.TRIANGLES, 0, this.count.decks);
-    for (const { pieces } of this.shares)
+    for (const { pieces, part } of this.shares) {
+      gl.uniform3fv(this.programs.city.at("part"), frame(part));
       for (const { x, y, z, reach, shape } of pieces) {
-        if (!shape || shape.mark || !seen(x, y, z, reach)) continue;
+        if (!shape || !seen(x, y, z, reach)) continue;
         gl.bindVertexArray(shape.vao);
         gl.drawArrays(gl.TRIANGLES, 0, shape.count);
       }
+    }
     this.drawMarks(casting, use, shot, seen);
     this.drawTrees(casting, use, shot, seen);
     if (casting === 1 || eye[2] > 2600) return;
     use(this.programs.cars);
     gl.uniform1f(this.programs.cars.at("moving"), 0);
     gl.bindVertexArray(this.vao.cars);
-    for (const { parked } of this.shares) {
+    for (const { parked, part } of this.shares) {
+      if (!parked.groves.length) continue;
+      gl.uniform3fv(this.programs.cars.at("part"), frame(part));
       gl.bindBuffer(gl.ARRAY_BUFFER, parked.buffer);
       for (const { x, y, z, reach, first, count } of parked.groves) {
         const away = Math.hypot(x - eye[0], y - eye[1]) - reach;
         if (away > 2600 || !seen(x, y, z, reach)) continue;
-        gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, false, 8, 8 * first);
+        gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, false, GROVE, GROVE * first);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, away > 700 ? FEW : this.count.carCorners, count);
       }
     }
@@ -999,11 +1116,11 @@ export class BeamScene {
   draw(shot: Shot, wire = 0, width = this.gl.canvas.width, height = this.gl.canvas.height, follow = true, target: WebGLFramebuffer | null = null) {
     const gl = this.gl,
       { eye, forward, right, up, lens, focus, distance, near = Math.max(0.6, distance * 0.02) } = shot;
-    const far = 40000;
+    const far = 130000; // the whole area from above
     this.lens.set([lens[0], lens[1], (far + near) / (far - near), (-2 * far * near) / (far - near)]);
     const craft = shot.aircraft;
     const moving = craft && this.shadows[2] && this.sun[2] > 0.03
-      ? sunMatrix(this.sun, craft[2] - 65, craft[2] + 65, craft, 65, this.size)
+      ? sunMatrix(this.sun, craft[2] - 65, craft[2] + 65, craft, 65, DEEP)
       : null;
     const use = (casting: number) => (p: Program) => {
       gl.useProgram(p.program);
@@ -1021,12 +1138,13 @@ export class BeamScene {
       gl.uniform1i(p.at("casting"), casting);
       gl.uniform4f(p.at("mesh"), wire, focus[0], focus[1], Math.min(2600, 250 + distance * 0.9));
       gl.uniform4fv(p.at("around"), this.around);
+      gl.uniform3f(p.at("pool"), this.lit.x, this.lit.y, this.lit.half);
     };
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     // After sunset nothing is lit by the sun, so any map from above will do.
     const sun: Vec3 = this.sun[2] > 0.03 ? this.sun : [0.6, 0, 0.8];
-    const { minM, maxM } = this.site.meta;
+    const { minM, maxM, size } = this.area.meta;
     const cast = (index: number, { x, y, half }: { x: number; y: number; half: number }) => {
       const { frame, unit, size } = this.shadows[index];
       // The map cannot be read while it is being drawn.
@@ -1048,21 +1166,25 @@ export class BeamScene {
     const half = Math.min(1500, 160 + distance * 0.55),
       last = this.closeUp;
     const moved = !last.half || (follow && (Math.hypot(focus[0] - last.x, focus[1] - last.y) > 0.2 * last.half || Math.abs(half / last.half - 1) > 0.25));
-    // In a wide city the other map follows too, in longer steps.
-    const room = this.size / 2 - SHADED,
-      [x, y] = [0, 1].map((k) => Math.max(-room, Math.min(room, focus[k])));
+    // The other map follows too, in longer steps.
+    const [x, y] = [0, 1].map((k) => Math.max(SHADED - size[k] / 2, Math.min(size[k] / 2 - SHADED, focus[k])));
     const gone = !this.shaded.half || (follow && Math.hypot(x - this.shaded.x, y - this.shaded.y) > 0.25 * SHADED);
     if (this.shadowsStale || gone) {
       this.shaded = { x, y, half: SHADED };
-      this.sunView = sunMatrix(sun, minM - 65, maxM + 160, [x, y], SHADED, this.size);
+      this.sunView = sunMatrix(sun, minM - 65, maxM + 160, [x, y], SHADED, DEEP);
     }
     if (this.shadowsStale || moved) {
       this.closeUp = { x: focus[0], y: focus[1], half };
-      this.sunClose = sunMatrix(sun, minM - 65, maxM + 160, [focus[0], focus[1]], half, this.size);
+      this.sunClose = sunMatrix(sun, minM - 65, maxM + 160, [focus[0], focus[1]], half, DEEP);
     }
     if (this.shadowsStale || gone) cast(0, this.shaded);
     if (this.shadowsStale || moved) cast(1, this.closeUp);
     this.shadowsStale = false;
+    if (this.sun[2] < 0.08) {
+      const reach = Math.max(4500, Math.min(14000, distance)),
+        { lit } = this;
+      if (!lit.half || (follow && (Math.hypot(focus[0] - lit.x, focus[1] - lit.y) > 0.3 * lit.half || Math.abs(reach / lit.half - 1) > 0.3))) this.pools(focus[0], focus[1], reach);
+    }
     this.placeMovers(eye);
     if (moving) cast(2, this.closeUp);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);

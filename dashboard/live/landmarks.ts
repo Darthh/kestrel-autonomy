@@ -41,7 +41,7 @@ export interface LandmarkMesh {
 export const MARK_STRIDE = 24;
 export const LEVELS = 3;
 
-async function inflate(data: ArrayBuffer) {
+export async function inflate(data: ArrayBuffer) {
   return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer();
 }
 

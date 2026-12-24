@@ -14,8 +14,8 @@ export interface Input {
 }
 /** What there is to fly round and into. */
 export interface World {
-  /** Metres from the middle to the edge. */
-  half: number;
+  /** Metres from the middle to the east and the north edge. */
+  half: [number, number];
   ground(x: number, y: number): number;
   /** Base and top of every building part over a point. */
   parts(x: number, y: number): [base: number, top: number][];
@@ -64,8 +64,7 @@ export class Flight {
     this.top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
     this.slow = this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
-    const room = world.half - 300;
-    [x, y] = [clamp(x, -room, room), clamp(y, -room, room)];
+    [x, y] = [x, y].map((v, i) => clamp(v, 300 - world.half[i], world.half[i] - 300));
     let above = this.surface(x, y);
     // A wing needs a clear run ahead.
     for (let d = 0; d < (this.hovers ? 60 : 900); d += 15) above = Math.max(above, this.surface(x + d * Math.sin(yaw), y + d * Math.cos(yaw)));
@@ -95,7 +94,7 @@ export class Flight {
     // Near the edge of the detailed city the aircraft comes round by itself, a fast one sooner.
     const [x, y] = this.p,
       { half } = this.world;
-    if (Math.max(Math.abs(x), Math.abs(y)) > half - 100 - 3 * this.speed) {
+    if (Math.max(Math.abs(x) - half[0], Math.abs(y) - half[1]) > -100 - 3 * this.speed) {
       const off = Math.atan2(-x, -y) - this.yaw,
         round = Math.atan2(Math.sin(off), Math.cos(off));
       if (Math.abs(round) > 0.7) turn = Math.sign(round);

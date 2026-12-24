@@ -1,4 +1,4 @@
-"""Cameras in the real San Diego and Mission Bay: color, depth, a class and an object for every pixel.
+"""Cameras in the real San Diego and Oceanside: color, depth, a class and an object for every pixel.
 
     from kestrel_tools.city import City
     city = City("san-diego")
@@ -39,15 +39,19 @@ ASSETS = Path(__file__).resolve().parents[2] / "dashboard" / "live" / "assets" /
 # since the city goes on changing, or of a version not released yet, from the main branch.
 SOURCE = "https://raw.githubusercontent.com/Darthh/kestrel-autonomy/{}/dashboard/live/assets/beam/"
 CACHE = Path(os.environ.get("KESTREL_CACHE") or Path.home() / ".cache" / "kestrel") / "beam"
+# A city is a square of 8 x 8 tiles of 1 km round its launch point, out of one of KestrelBeam's two areas.
 SIZE = 8000.0
-TILES = 7
+TILES = 8
+TILE = 1000.0
 LABELS = ("sky", "ground", "water", "building", "boat", "bridge", "tree", "car", "person", "drone")
 SKY, GROUND, WATER, BUILDING, BOAT, BRIDGE, TREE, CAR, PERSON, DRONE = range(len(LABELS))
 PLAIN, PHOTO, FACADE, LEAVES = range(4)
-# The launch points of the ground station's two city bases (geography.ts).
+# The launch points of the ground station's bases (geography.ts), and the area, first column and first row of each square (city.ts).
 LAUNCH = {"san-diego": (32.7126, -117.1745), "mission-bay": (32.7733, -117.2177), "la-jolla": (32.8579, -117.2575),
           "miramar": (32.8939, -117.1414), "oceanside": (33.1946, -117.3850)}
-# Sections of city.bin in order, and the 16-bit words of a record (beam-model.ts).
+WINDOWS = {"san-diego": ("san-diego", 33, 27), "mission-bay": ("san-diego", 28, 20), "la-jolla": ("san-diego", 25, 10),
+           "miramar": ("san-diego", 35, 8), "oceanside": ("north-county", 15, 15)}
+# Sections of a part in order, and the 16-bit words of a record (beam-model.ts).
 LAYOUT = {"prisms": 4, "rings": 1, "points": 2, "triangles": 3, "trees": 4, "lights": 3, "cars": 4, "decks": 2, "deckPoints": 3}
 
 
@@ -159,32 +163,84 @@ class Mesh:
         return kestrel_py().RenderMesh(*(np.concatenate(c) for c in zip(*self.parts)))
 
 
+def transverse(lat, lon, meridian):
+    """Metres east of a meridian and north of the equator on a transverse Mercator map (as in beam-area.ts)."""
+    radius, f = 6378137.0, 1 / 298.257223563
+    es = f * (2 - f)
+    ep, phi = es / (1 - es), math.radians(lat)
+    n, t = radius / math.sqrt(1 - es * math.sin(phi) ** 2), math.tan(phi) ** 2
+    c, a = ep * math.cos(phi) ** 2, math.cos(phi) * math.radians(lon - meridian)
+    m = radius * ((1 - es / 4 - 3 * es ** 2 / 64 - 5 * es ** 3 / 256) * phi - (3 * es / 8 + 3 * es ** 2 / 32 + 45 * es ** 3 / 1024) * math.sin(2 * phi)
+                  + (15 * es ** 2 / 256 + 45 * es ** 3 / 1024) * math.sin(4 * phi) - 35 * es ** 3 / 3072 * math.sin(6 * phi))
+    x = n * (a + (1 - t + c) * a ** 3 / 6 + (5 - 18 * t + t * t + 72 * c - 58 * ep) * a ** 5 / 120)
+    y = m + n * math.tan(phi) * (a * a / 2 + (5 - t + 9 * c + 4 * c * c) * a ** 4 / 24 + (61 - 58 * t + t * t + 600 * c - 330 * ep) * a ** 6 / 720)
+    return x, y
+
+
 class City:
     def __init__(self, name="san-diego", launch=None, assets=None, sharp=True, seed=0):
         from .contingency import kestrel_py as module
         kestrel_py = module()
         self.name, self.sharp = name, sharp
-        self.file = lambda what: data(f"{name}/{what}", assets)
-        if name not in LAUNCH and not assets:
-            raise ValueError(f"no city called {name}: there are {' and '.join(sorted(LAUNCH))}")
+        if name not in WINDOWS:
+            raise ValueError(f"no city called {name}: there are {' and '.join(sorted(WINDOWS))}")
+        area, self.col, self.row = WINDOWS[name]
+        self.file = lambda what: data(f"{area}/{what}", assets)
         self.meta = json.loads(self.file("site.json").read_text())
-        n = self.meta["samples"]
-        self.heights = np.fromfile(self.file("height.i16"), dtype="<i2").reshape(n, n).astype(np.float32) / 10
-        water = np.asarray(Image.open(self.file("water.png")).convert("L"))
-        self.scene = kestrel_py.RenderScene(SIZE, self.heights, water)
-        self.water = water
-        self.north, self.east = self.local(*(launch or LAUNCH.get(name) or self.meta["base"]))
+        # The middle of the square, east and north of the middle of the area.
+        self.middle = np.array([(self.col + TILES / 2) * TILE - self.meta["size"][0] / 2, self.meta["size"][1] / 2 - (self.row + TILES / 2) * TILE])
+        parts = self.tiles()
+        self.scene = kestrel_py.RenderScene(SIZE, self.heights, self.water)
+        self.north, self.east = self.local(*(launch or LAUNCH[name]))
         self.datum = self.scene.ground(self.east, self.north)
         self.photos = OrderedDict()
-        self.load(np.random.default_rng(seed))
-        self.loops = streets(np.fromfile(self.file("streets.bin"), dtype="<u2"))
+        self.load(parts, np.random.default_rng(seed))
 
     def local(self, lat, lon):
         """Metres north and east of the middle of the city."""
-        west, south, east, north = self.meta["bounds3857"]
-        x = math.radians(lon) * 6378137.0
-        y = math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)) * 6378137.0
-        return ((y - south) / (north - south) - 0.5) * SIZE, ((x - west) / (east - west) - 0.5) * SIZE
+        base = self.meta["base"]
+        (x, y), (x0, y0) = transverse(lat, lon, base[1]), transverse(*base, base[1])
+        return y - y0 - self.middle[1], x - x0 - self.middle[0]
+
+    def kind(self, row, col):
+        """0 for a tile of open sea, 1 without the sharpest photo and 2 with it."""
+        return int(self.meta["kinds"][self.row + row][self.col + col])
+
+    def tiles(self):
+        """Put the ground, the water and the streets of the square together, and return its parts: words, middle and span."""
+        n = self.meta["size"][0] // 50 + 1
+        coarse = np.fromfile(self.file("height.i16"), dtype="<i2").reshape(-1, n).astype(np.float32) / 10
+        at = np.arange(TILES * 100 + 1) / 5
+        row, col = np.clip(self.row * 20 + at, 0, len(coarse) - 1.001), np.clip(self.col * 20 + at, 0, n - 1.001)
+        r, c = row.astype(int), col.astype(int)
+        v, u = (row - r)[:, None], (col - c)[None]
+        self.heights = ((1 - v) * ((1 - u) * coarse[np.ix_(r, c)] + u * coarse[np.ix_(r, c + 1)])
+                        + v * ((1 - u) * coarse[np.ix_(r + 1, c)] + u * coarse[np.ix_(r + 1, c + 1)])).astype(np.float32)
+        self.water, self.loops, parts = np.full((TILES * 400,) * 2, 255, np.uint8), [], []
+        raw = zlib.decompress(self.file("city.bin").read_bytes())
+        count, wide = int.from_bytes(raw[:4], "little"), 2 + len(LAYOUT)
+        start = 4 + 4 * count * wide
+        for head in np.frombuffer(raw, "<u4", count * wide, 4).reshape(-1, wide).astype(int):
+            part, start = sections(raw, head[2:], start)
+            middle = np.array([(head[0] + 0.5) * 2 * TILE - self.meta["size"][0] / 2, self.meta["size"][1] / 2 - (head[1] + 0.5) * 2 * TILE]) - self.middle
+            if np.abs(middle).max() < SIZE / 2 + 2 * TILE:
+                parts.append((part, middle, 4 * TILE))
+        for row, col in np.ndindex(TILES, TILES):
+            if not self.kind(row, col):
+                continue
+            raw = zlib.decompress(self.file(f"block-{self.row + row:02}{self.col + col:02}.bin").read_bytes())
+            head = np.frombuffer(raw, "<u4", len(LAYOUT) + 3).astype(int)
+            part, start = sections(raw, head, head.size * 4)
+            middle = np.array([(col + 0.5) * TILE - SIZE / 2, SIZE / 2 - (row + 0.5) * TILE])
+            parts.append((part, middle, 2 * TILE))
+            moving, side, shore = head[len(LAYOUT):]
+            self.loops += streets(np.frombuffer(raw, "<u2", moving, start), middle)
+            steps = np.frombuffer(raw, "<i2", side * side, start + 2 * moving).reshape(side, side).astype(int)
+            first = np.cumsum(steps[:, 0])
+            fine = np.cumsum(np.column_stack([first, steps[:, 1:]]), axis=1)
+            self.heights[row * 100:row * 100 + 101, col * 100:col * 100 + 101] = fine[1:-1, 1:-1] / 10
+            self.water[row * 400:(row + 1) * 400, col * 400:(col + 1) * 400] = np.frombuffer(raw, np.uint8, shore * shore, start + 2 * (moving + side * side)).reshape(shore, shore)
+        return parts
 
     def world(self, position):
         """North, east, down from the launch point to the scene's east, north, up."""
@@ -197,24 +253,19 @@ class City:
         row = np.clip(((0.5 - np.asarray(y) / SIZE) * n).astype(int), 0, n - 1)
         return self.water[row, col] > 127
 
-    def load(self, rng):
-        words = np.fromfile(self.file("city.bin"), dtype="<u2")
-        part, at = {}, 0
-        for key, width in LAYOUT.items():
-            count = self.meta["counts"][key] * width
-            part[key] = words[at:at + count].reshape(-1, width)
-            at += count
-        if at != len(words):
-            raise ValueError("city data does not match its index")
-        metres = lambda q: (q.astype(float) / 65535 - 0.5) * SIZE
-        signed = lambda q: q.view("<i2").astype(float) / 10
-        flat = lambda q: np.column_stack([metres(q[:, 0]), -metres(q[:, 1])])
+    def load(self, parts, rng):
+        signed = lambda q: q.astype("<u2").view("<i2").astype(float) / 10
+        # The parts as one, with positions in metres from the middle of the square.
+        flat = {key: np.concatenate([np.column_stack([(p[key][:, 0] / 65535 - 0.5) * span + middle[0], (0.5 - p[key][:, 1] / 65535) * span + middle[1]])
+                                     for p, middle, span in parts]) for key in ("points", "trees", "cars", "deckPoints")}
+        part = {key: np.concatenate([p[key] for p, _, _ in parts]) for key in LAYOUT}
         mesh = Mesh()
-        number = self.buildings(mesh, part, flat(part["points"]), signed, rng)
-        self.solid += self.decks(mesh, part, flat(part["deckPoints"]), signed)
+        number = self.buildings(mesh, part, flat["points"], signed, rng)
+        self.solid += self.decks(mesh, part, flat["deckPoints"], signed)
+        self.solid = [solid for solid in self.solid if (np.abs(solid[0]) < SIZE / 2).all(axis=1).any()]
         number = self.landmarks(mesh, number)
-        number = self.trees(mesh, flat(part["trees"]), part["trees"][:, 2:].astype(float) / 10, number, rng)
-        spots, z = flat(part["cars"]), signed(part["cars"][:, 2].copy())
+        number = self.trees(mesh, flat["trees"], part["trees"][:, 2:].astype(float) / 10, number, rng)
+        spots, z = flat["cars"], signed(part["cars"][:, 2].copy())
         paint = rng.choice(np.array([[235, 235, 235], [40, 42, 46], [150, 153, 158], [96, 100, 106], [122, 28, 30], [34, 58, 104]], np.uint8), len(spots))
         cars(mesh, spots, z, part["cars"][:, 3] / 65536 * 2 * np.pi, paint, np.arange(len(spots)) + number)
         self.objects = number + len(spots)
@@ -272,15 +323,14 @@ class City:
         return len(prisms) + 1
 
     def landmarks(self, mesh, number):
-        """The detailed models (tools/beam_landmarks), where the city has them. Each is one object."""
-        try:
-            packed = self.file("landmarks.bin").read_bytes()
-        except FileNotFoundError:
-            return number
+        """The detailed models (tools/beam_landmarks). Each is one object."""
+        packed, shift = self.file("landmarks.bin").read_bytes(), np.append(self.middle, 0)
         label = {"building": BUILDING, "boat": BOAT, "bridge": BRIDGE}
         for entry, table, quads, about, _ in unpack_landmarks(packed):
+            if np.abs(entry["middle"][:2] - self.middle).max() > SIZE / 2 + 500:
+                continue
             table = np.array([(row + [0] * 4)[:8] for row in table], float)
-            corners = quads[:, :, [0, 1, 2]]
+            corners = quads[:, :, [0, 1, 2]] - shift
             keep = ~np.all(corners[:, 3] == corners[:, 2], 1)
             kind = table[about[:, 0].astype(int)]
             # Curtain walls (2) and windows (3) have their own bays and floors; 5 shows the aerial photo, as roofs do.
@@ -352,12 +402,20 @@ class City:
         for tile in sorted(self.tiles_for(x, y, reach) | near):
             kind = "photo" if tile in near else "far"
             if self.photos.get(tile) not in (kind, "photo"):
-                picture = Image.open(self.file(f"{kind}-{tile[0]}{tile[1]}.webp")).convert("RGB")
-                self.scene.set_photo(TILES, *tile, np.asarray(picture))
+                self.scene.set_photo(TILES, *tile, self.photo(kind, *tile))
                 self.photos[tile] = kind
             self.photos.move_to_end(tile)
         while len(self.photos) > keep:
             self.scene.drop_photo(*self.photos.popitem(last=False)[0])
+
+    def photo(self, kind, row, col):
+        """A tile's aerial photo. The open sea has none of its own, only its place in the coarse one of the whole area."""
+        if self.kind(row, col):
+            name = f"{'far' if self.kind(row, col) < 2 else kind}-{self.row + row:02}{self.col + col:02}.avif"
+            return np.asarray(Image.open(self.file(name)).convert("RGB"))
+        with Image.open(self.file("whole.webp")) as whole:
+            px, at = whole.width * TILE / self.meta["size"][0], (self.col + col, self.row + row)
+            return np.asarray(whole.convert("RGB").resize((256, 256), Image.Resampling.BICUBIC, box=(at[0] * px, at[1] * px, (at[0] + 1) * px, (at[1] + 1) * px)))
 
     def shot(self, position, yaw=0.0, pitch=0.0, roll=0.0, rotation=None, size=(640, 480), fov=70.0, hour=15.0,
              haze=12000.0, shadows=True, smooth=False, things=(), lens=None, threads=0):
@@ -482,14 +540,24 @@ def unpack_landmarks(data):
         raise ValueError("landmark data does not match its index")
 
 
-def streets(words):
-    """The loops that cars and people follow (streets.ts reads the same file the same way)."""
+def sections(raw, counts, at):
+    """A part's records by section, from a byte of a file, and where they end."""
+    part = {}
+    for count, (key, width) in zip(counts, LAYOUT.items()):
+        part[key] = np.frombuffer(raw, "<u2", count * width, at).reshape(-1, width)
+        at += 2 * count * width
+    return part, at
+
+
+def streets(words, middle):
+    """The loops that cars and people follow on the tile round a point (streets.ts reads the same words the same way)."""
     count = int(words[0])
     heads, at, loops = words[1:1 + 4 * count].reshape(-1, 4).astype(int), 1 + 4 * count, []
     for kind, n, movers, phase in heads:
         rows = words[at:at + 4 * n].reshape(-1, 4)
         at += 4 * n
-        points = np.column_stack([(rows[:, 0] / 65535 - 0.5) * SIZE, (0.5 - rows[:, 1] / 65535) * SIZE, rows[:, 2].copy().view("<i2") / 10])
+        x, y, z = rows[:, :3].T.copy().view("<i2") * [[0.25], [-0.25], [0.1]]
+        points = np.column_stack([x + middle[0], y + middle[1], z])
         speed = rows[:, 3] / 10
         step = np.hypot(*(np.roll(points[:, :2], -1, axis=0) - points[:, :2]).T) / np.maximum(0.5, (speed + np.roll(speed, -1)) / 2)
         loops.append((kind == 1, movers, phase / 65536, points, np.concatenate([[0.0], np.cumsum(step)])))

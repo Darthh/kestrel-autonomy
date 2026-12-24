@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { models, specs } from "../../dashboard/live/airframes.ts";
-import { COMPANIES, LANDMARKS, project } from "../../dashboard/live/beam-labels.ts";
+import { Area } from "../../dashboard/live/beam-area.ts";
+import { CITIES, COMPANIES, LANDMARKS, TOWNS, project } from "../../dashboard/live/beam-labels.ts";
 import { engine, power, surf, trafficSound } from "../../dashboard/live/beam-audio.ts";
 import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
@@ -11,7 +12,7 @@ import { cross, dot } from "../../dashboard/live/beam-model.ts";
 const still: Input = { forward: 0, right: 0, turn: 0, lift: 0 };
 /** Flat ground at 10 m with one tower, 40 m square and 100 m tall, 300 m north of the middle. */
 const world: World = {
-  half: 4000,
+  half: [4000, 4000],
   ground: () => 10,
   parts: (x, y) => (Math.abs(x) < 20 && Math.abs(y - 300) < 20 ? [[8, 110]] : []),
 };
@@ -32,7 +33,7 @@ test("every aircraft in the hangar flies, keeps to its top speed and stays insid
       fly(flight, { forward: 1 }, 1);
       furthest = Math.max(furthest, Math.abs(flight.p[0]), Math.abs(flight.p[1]));
     }
-    assert.ok(!flight.crashed && furthest < world.half + 400, `${id} went ${furthest} m out`);
+    assert.ok(!flight.crashed && furthest < world.half[0] + 400, `${id} went ${furthest} m out`);
   }
 });
 
@@ -87,24 +88,23 @@ test("both cameras look at what they should, level or banked", () => {
   }
 });
 
-test("every company has a logo and a building in one of the two wide areas", () => {
+const areas = ["san-diego", "north-county"].map(
+  (name) => new Area(name, JSON.parse(readFileSync(new URL(`../../dashboard/live/assets/beam/${name}/site.json`, import.meta.url), "utf8")), new Int16Array(1121 * 861))
+);
+const inside = (at: readonly [number, number]) => areas.filter((area) => area.has(...area.place(...at))).length;
+
+test("every company has a logo and a building in one of the two areas", () => {
   assert.ok(COMPANIES.length >= 4 && new Set(COMPANIES.map((c) => c.name)).size === COMPANIES.length);
   for (const { name, logo, at } of COMPANIES) {
     assert.ok(existsSync(new URL(`../../dashboard/live/assets/companies/${logo}.png`, import.meta.url)), name);
-    const inside = [[32.7089, -117.162, 10000], [32.861, -117.247, 8000]].some(([lat, lon, half]) => Math.abs(at[0] - lat) * 110900 < half && Math.abs(at[1] - lon) * 93600 < half);
-    assert.ok(inside, name);
+    assert.equal(inside(at), 1, name);
   }
 });
 
-test("every landmark has a name of its own and lies in one of the areas", () => {
-  const areas: number[][] = ["san-diego-wide", "la-jolla-wide", "mission-bay", "miramar", "oceanside"].map(
-    (name) => JSON.parse(readFileSync(new URL(`../../dashboard/live/assets/beam/${name}/site.json`, import.meta.url), "utf8")).bounds3857
-  );
-  assert.equal(new Set(LANDMARKS.map((l) => l.name)).size, LANDMARKS.length);
-  for (const { name, at: [lat, lon] } of LANDMARKS) {
-    const [x, y] = [(6378137 * lon * Math.PI) / 180, 6378137 * Math.asinh(Math.tan((lat * Math.PI) / 180))];
-    assert.ok(areas.some(([w, s, e, n]) => x > w && x < e && y > s && y < n), name);
-  }
+test("every town and landmark has a name of its own and lies in one of the two areas", () => {
+  const all = [...CITIES, ...TOWNS, ...LANDMARKS];
+  assert.equal(new Set(all.map((l) => l.name)).size, all.length);
+  for (const { name, at } of all) assert.equal(inside(at), 1, name);
 });
 
 test("flight sound follows the engine type and power demand", () => {
@@ -123,9 +123,9 @@ test("flight sound follows the engine type and power demand", () => {
 });
 
 test("surf follows the water mask and clearance, including a high reservoir", () => {
-  const data = new Uint8ClampedArray(21 * 21 * 4);
-  data[4 * (10 * 21 + 10)] = 255;
-  const scene = { size: 210, waterMask: { width: 21, height: 21, data } as ImageData, height: () => 140 };
+  const data = new Uint8Array(21 * 21);
+  data[10 * 21 + 10] = 255;
+  const scene = { area: { meta: { size: [210, 210] as [number, number] } }, waterMask: { width: 21, height: 21, data }, height: () => 140 };
   assert.equal(surf([0, 0, 140], scene), 1);
   assert.equal(surf([33, 0, 184], scene), 0.5);
   assert.equal(surf([0, 0, 255], scene), 0);

@@ -1,0 +1,186 @@
+// One of KestrelBeam's two areas: its places, its ground, and the files of its 1 km tiles. x is east, y north and z up, in true
+// metres from the middle of the area. tools/build_beam_city.py writes the files.
+import { inflate } from "./landmarks.ts";
+import { SECTIONS, unpack } from "./beam-model.ts";
+import type { City } from "./beam-model.ts";
+import { readStreets } from "./streets.ts";
+import type { Loop } from "./streets.ts";
+
+/** Metres on each side of a tile. */
+export const TILE = 1000;
+/** Metres between the points of the coarse ground, which is always there, and of a tile's own. */
+const COARSE = 50,
+  FINE = 10;
+
+/** An area's site.json. */
+export interface AreaMeta {
+  /** Latitude and longitude of its middle. */
+  base: [number, number];
+  /** Metres east to west and north to south. */
+  size: [number, number];
+  /** How far north of the middle of the whole map its middle lies, metres. */
+  up: number;
+  minM: number;
+  maxM: number;
+  /** A digit for each tile, row by row from the north-west: 0 open sea, 1 without the sharpest photo, 2 with it. */
+  kinds: string[];
+}
+/** Buildings and what stands among them, on one square of the map. */
+export interface Part {
+  /** Its middle. */
+  x: number;
+  y: number;
+  /** Metres across which it spreads its positions. */
+  span: number;
+  city: City;
+}
+/** What one tile's file holds. */
+export interface Block {
+  part: Part;
+  loops: Loop[];
+  /** Heights in decimetres, FINE metres apart, from one step outside the tile's north-west corner. */
+  heights: Int16Array;
+  /** How much of each spot is water, 0 to 255, row by row. */
+  shore: Uint8Array;
+}
+
+/** Metres east and north of a meridian and the equator on a transverse Mercator map of true scale along it (Snyder's series;
+ *  better than a millimetre within 3 degrees). */
+export function transverse(lat: number, lon: number, meridian: number): [x: number, y: number] {
+  const R = 6378137,
+    F = 1 / 298.257223563,
+    ES = F * (2 - F),
+    EP = ES / (1 - ES),
+    DEG = Math.PI / 180;
+  const phi = lat * DEG,
+    s = Math.sin(phi),
+    c = Math.cos(phi),
+    t = Math.tan(phi);
+  const n = R / Math.sqrt(1 - ES * s * s),
+    T = t * t,
+    C = EP * c * c,
+    A = c * (lon - meridian) * DEG;
+  const e4 = ES * ES,
+    e6 = e4 * ES;
+  const m =
+    R *
+    ((1 - ES / 4 - (3 * e4) / 64 - (5 * e6) / 256) * phi -
+      ((3 * ES) / 8 + (3 * e4) / 32 + (45 * e6) / 1024) * Math.sin(2 * phi) +
+      ((15 * e4) / 256 + (45 * e6) / 1024) * Math.sin(4 * phi) -
+      ((35 * e6) / 3072) * Math.sin(6 * phi));
+  return [
+    n * (A + ((1 - T + C) * A ** 3) / 6 + ((5 - 18 * T + T * T + 72 * C - 58 * EP) * A ** 5) / 120),
+    m + n * t * ((A * A) / 2 + ((5 - T + 9 * C + 4 * C * C) * A ** 4) / 24 + ((61 - 58 * T + T * T + 600 * C - 330 * EP) * A ** 6) / 720),
+  ];
+}
+
+async function get(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not load ${url.split("/").pop()} (${response.status})`);
+  return response;
+}
+
+/** city.bin: what shows from far off, in squares of 2 km: tall buildings, the blocks that stand in for landmarks, bridge decks and
+ *  street lights. */
+export async function readDistricts(packed: ArrayBuffer, [east, north]: [number, number]): Promise<Part[]> {
+  const raw = await inflate(packed),
+    count = new Uint32Array(raw, 0, 1)[0],
+    wide = 2 + SECTIONS.length,
+    heads = new Uint32Array(raw, 4, count * wide),
+    side = 2 * TILE;
+  let at = 4 + heads.byteLength;
+  const parts = Array.from({ length: count }, (_, i) => {
+    const [col, row, ...counts] = heads.subarray(i * wide, (i + 1) * wide);
+    const { city, end } = unpack(raw, counts, at);
+    at = end;
+    return { x: (col + 0.5) * side - east / 2, y: north / 2 - (row + 0.5) * side, span: 2 * side, city };
+  });
+  if (at !== raw.byteLength) throw new Error("City data does not match its index");
+  return parts;
+}
+
+/** block-RRCC.bin: the low buildings, trees, parked cars, traffic, ground and shore of a tile. */
+export async function readBlock(packed: ArrayBuffer, x: number, y: number, tile: number): Promise<Block> {
+  const raw = await inflate(packed),
+    head = new Uint32Array(raw, 0, SECTIONS.length + 3),
+    [moving, side, wet] = head.subarray(SECTIONS.length);
+  const { city, end } = unpack(raw, head, head.byteLength);
+  const loops = readStreets(new Uint16Array(raw, end, moving), x, y, tile * 1000);
+  const heights = new Int16Array(raw.slice(end + 2 * moving, end + 2 * (moving + side * side)));
+  if (heights.length !== side * side || end + 2 * (moving + side * side) + wet * wet !== raw.byteLength) throw new Error("Incomplete tile");
+  // Each height is kept as the step from the one before it.
+  for (let k = 0; k < heights.length; k++) if (k) heights[k] += heights[k % side ? k - 1 : k - side];
+  return { part: { x, y, span: 2 * TILE, city }, loops, heights, shore: new Uint8Array(raw, end + 2 * (moving + side * side)) };
+}
+
+export class Area {
+  declare name: string;
+  declare path: string;
+  declare meta: AreaMeta;
+  declare coarse: Int16Array;
+  /** Tiles east to west and north to south. */
+  declare cols: number;
+  declare rows: number;
+  /** The tiles' own ground, for those that are loaded. */
+  fine = new Map<number, Int16Array>();
+  private corner: [number, number];
+
+  static async read(name: string) {
+    const path = `assets/beam/${name}/`;
+    const [meta, data] = await Promise.all([get(path + "site.json").then((r) => r.json()), get(path + "height.i16").then((r) => r.arrayBuffer())]);
+    return new Area(name, meta, new Int16Array(data));
+  }
+  constructor(name: string, meta: AreaMeta, coarse: Int16Array) {
+    Object.assign(this, { name, path: `assets/beam/${name}/`, meta, coarse });
+    [this.cols, this.rows] = meta.size.map((v) => v / TILE);
+    if (coarse.length !== (meta.size[0] / COARSE + 1) * (meta.size[1] / COARSE + 1)) throw new Error("Incomplete terrain data");
+    this.corner = transverse(...meta.base, meta.base[1]);
+  }
+
+  /** Metres east and north of the middle for a latitude and longitude, inside the area or not. */
+  place(lat: number, lon: number): [x: number, y: number] {
+    const [x, y] = transverse(lat, lon, this.meta.base[1]);
+    return [x - this.corner[0], y - this.corner[1]];
+  }
+  has(x: number, y: number) {
+    return Math.abs(x) < this.meta.size[0] / 2 && Math.abs(y) < this.meta.size[1] / 2;
+  }
+  /** The number of the tile at a column and row. */
+  tile = (col: number, row: number) => row * this.cols + col;
+  middle(tile: number): [x: number, y: number] {
+    return [((tile % this.cols) + 0.5) * TILE - this.meta.size[0] / 2, this.meta.size[1] / 2 - (Math.floor(tile / this.cols) + 0.5) * TILE];
+  }
+  kind = (tile: number) => Number(this.meta.kinds[Math.floor(tile / this.cols)][tile % this.cols]);
+  /** The address of a tile's file. */
+  file(kind: "photo" | "far" | "block" | "mid", col: number, row: number) {
+    return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(2, "0")).join("")}.${kind === "block" ? "bin" : "avif"}`;
+  }
+  async block(tile: number) {
+    const data = await (await get(this.file("block", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
+    const block = await readBlock(data, ...this.middle(tile), tile);
+    this.fine.set(tile, block.heights);
+    return block;
+  }
+  async districts() {
+    return readDistricts(await (await get(this.path + "city.bin")).arrayBuffer(), this.meta.size);
+  }
+
+  /** Ground height in metres above NAVD 88, held at its edge value outside the area. */
+  height(x: number, y: number) {
+    const [width, height] = this.meta.size;
+    const u = Math.max(0, Math.min(width, x + width / 2)),
+      v = Math.max(0, Math.min(height, height / 2 - y));
+    const col = Math.min(this.cols - 1, Math.floor(u / TILE)),
+      row = Math.min(this.rows - 1, Math.floor(v / TILE)),
+      own = this.fine.get(this.tile(col, row));
+    return own ? between(own, TILE / FINE + 3, (u - col * TILE) / FINE + 1, (v - row * TILE) / FINE + 1) : between(this.coarse, width / COARSE + 1, u / COARSE, v / COARSE);
+  }
+}
+
+/** Metres between four of a grid's points, which are in decimetres. */
+function between(z: Int16Array, side: number, x: number, y: number) {
+  const col = Math.min(side - 2, Math.floor(x)),
+    row = Math.min(z.length / side - 2, Math.floor(y)),
+    [dx, dy, i] = [x - col, y - row, row * side + col];
+  return ((z[i] * (1 - dx) + z[i + 1] * dx) * (1 - dy) + (z[i + side] * (1 - dx) + z[i + side + 1] * dx) * dy) / 10;
+}

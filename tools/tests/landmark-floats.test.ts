@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FieldSite } from "../../dashboard/live/geography.ts";
+import { Area } from "../../dashboard/live/beam-area.ts";
 import { readLandmarks } from "../../dashboard/live/landmarks.ts";
 
+const live = new URL("../../dashboard/live/", import.meta.url);
+globalThis.fetch = (async (path: string) => new Response(readFileSync(new URL(path, live)))) as typeof fetch;
 const bytes = (name: string) => new Uint8Array(readFileSync(new URL("../../dashboard/live/assets/beam/" + name, import.meta.url))).buffer;
 const NEAR = 0.5; // metres between two pieces that still count as touching
 /** Low and high corner of a box. */
@@ -13,7 +15,7 @@ const grow = (box: Box, p: number[]) => p.forEach((v, i) => ((box[i] = Math.min(
 
 /** The pieces over 2 m of an area's buildings that no chain of touching pieces connects to the ground, judged by their boxes. */
 async function floating(area: string) {
-  const site = new FieldSite(area, JSON.parse(Buffer.from(bytes(area + "/site.json")).toString()), new Int16Array(bytes(area + "/height.i16")));
+  const ground = await Area.read(area);
   const { models } = await readLandmarks(bytes(area + "/landmarks.bin"));
   const found: string[] = [];
   let pieces = 0;
@@ -46,8 +48,11 @@ async function floating(area: string) {
       boxes.push(box);
     }
     const [east, north, up] = entry.middle;
+    // Its own tiles' ground, which is finer than the area's.
+    const [col, row] = [Math.floor((east + 28000) / 1000), Math.floor((21500 - north) / 1000)];
+    for (const tile of [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ground.tile(Math.min(55, Math.max(0, col + dx)), Math.min(42, Math.max(0, row + dy)))))) if (ground.kind(tile) && !ground.fine.has(tile)) await ground.block(tile);
     const held = boxes.map((b) => {
-      const spots = [0.05, 0.5, 0.95].flatMap((u) => [0.05, 0.5, 0.95].map((v) => site.ground(north + b[1] + (b[4] - b[1]) * v, east + b[0] + (b[3] - b[0]) * u) ?? -99));
+      const spots = [0.05, 0.5, 0.95].flatMap((u) => [0.05, 0.5, 0.95].map((v) => ground.height(east + b[0] + (b[3] - b[0]) * u, north + b[1] + (b[4] - b[1]) * v)));
       return up + b[2] < Math.max(...spots) + 2;
     });
     if (entry.name === "Fleet Science Center roofs") continue; // they stand on the surveyed building
@@ -67,6 +72,5 @@ async function floating(area: string) {
   return found;
 }
 
-// The station's 8 km copy of La Jolla is left out: its Mount Soledad walls predate this check. KestrelBeam opens the wide one.
-for (const area of ["san-diego", "mission-bay", "miramar", "oceanside", "san-diego-wide", "la-jolla-wide"])
+for (const area of ["san-diego", "north-county"])
   test(`no piece of a landmark floats in ${area}`, async () => assert.deepEqual(await floating(area), []));

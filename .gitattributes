@@ -1,1 +1,3 @@
 dashboard/live/assets/flight/*.bin binary
+dashboard/live/assets/beam/**/*.bin binary
+dashboard/live/assets/beam/**/*.i16 binary

@@ -18,16 +18,16 @@ export function power(f: Flight) {
 }
 
 /** Measure to the nearest wet cell, including height above that patch of water. */
-export function surf([x, y, z]: Vec3, scene: Pick<BeamScene, "waterMask" | "size" | "height">) {
+export function surf([x, y, z]: Vec3, scene: Pick<BeamScene, "waterMask" | "height"> & { area: { meta: { size: [number, number] } } }) {
   const mask = scene.waterMask;
   if (!mask) return 0;
-  const step = scene.size / mask.width, r = 110 / step;
-  const col = (x / scene.size + 0.5) * mask.width - 0.5, row = (0.5 - y / scene.size) * mask.height - 0.5;
+  const [width, tall] = scene.area.meta.size, step = width / mask.width, r = 110 / step;
+  const col = (x + width / 2) / step - 0.5, row = (tall / 2 - y) / step - 0.5;
   let nearest = r * r, height = 0;
   for (let j = Math.max(0, Math.ceil(row - r)); j <= Math.min(mask.height - 1, row + r); j++)
     for (let i = Math.max(0, Math.ceil(col - r)); i <= Math.min(mask.width - 1, col + r); i++) {
       const d = (i - col) ** 2 + (j - row) ** 2;
-      if (d >= nearest || mask.data[4 * (j * mask.width + i)] < 128) continue;
+      if (d >= nearest || mask.data[j * mask.width + i] < 128) continue;
       nearest = d;
       height = scene.height(x + (i - col) * step, y - (j - row) * step);
     }

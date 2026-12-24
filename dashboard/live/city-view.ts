@@ -33,12 +33,11 @@ export class CityWorld {
     });
   }
   async load() {
-    const { key } = this.site.city!;
-    await this.beam.load(key);
+    await this.beam.load(this.site.city!.window.area);
     this.light(15, 0);
     this.ready = true;
     this.wake();
-    await this.beam.fill(key, this.wake).catch(() => {}); // what is coarser fills in
+    await this.beam.fill(this.wake).catch(() => {}); // what is coarser fills in
   }
   /** The time of day, and the seconds into the flight that place the traffic and the people. */
   light(hour: number, t: number) {
@@ -47,7 +46,7 @@ export class CityWorld {
     this.hour = hour;
     this.beam.setHour(hour);
   }
-  /** Launch-point metres north and east, and height above NAVD 88, in the city's own frame. */
+  /** Launch-point metres north and east, and height above NAVD 88, in the area's own frame. */
   place(n: number, e: number, z: number): Vec3 {
     return [e + this.site.city!.east, n + this.site.city!.north, z];
   }
@@ -64,7 +63,7 @@ export class CityWorld {
       canvas.width = Math.max(canvas.width, w);
       canvas.height = Math.max(canvas.height, h);
     }
-    this.beam.stream(`assets/beam/${this.site.city!.key}/`, shot, this.wake);
+    this.beam.stream(shot, this.wake);
     this.beam.draw(shot, 0, w, h, follow);
     target.drawImage(canvas as HTMLCanvasElement, 0, 0, w, h, 0, 0, w, h);
   }
@@ -76,7 +75,7 @@ let world: CityWorld | undefined;
 export function cityWorld(site: FieldSite, wake: () => void) {
   if (!site.city) return undefined;
   if (world?.site.city !== site.city) {
-    if (world?.site.city?.key === site.city.key) world.site = site;
+    if (world?.site.city?.window.area === site.city.window.area) world.site = site;
     else {
       world?.beam.gl.getExtension("WEBGL_lose_context")?.loseContext();
       try {
