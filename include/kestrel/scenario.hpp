@@ -8,6 +8,7 @@
 
 #include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
+#include "kestrel/daa.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
@@ -270,6 +271,10 @@ struct Scenario {
   std::array<double, 2> daa_fov{110.0, 15.0};
   double daa_range = 2000.0;
   std::vector<double> well_clear;
+  // Graded alerts against every aircraft a drone tracks (opt-in, daa.hpp): do365, or a preventive,
+  // a corrective and a warning volume, comma separated, each "horizontal vertical tau alert-time"
+  // (m, m, s, s before losing it). They are logged and scored; what is flown stays as it was.
+  Alerter daa_alerts;
   // Air traffic and UTM (kestrel_utm): several operators' single-drone flights, each
   // "home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff_s", strategically
   // deconflicted before take-off against each other and against replayed ADS-B traffic, which
