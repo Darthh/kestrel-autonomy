@@ -46,8 +46,9 @@ VALUES = {
     "comm_bandwidth": "0", "payload_fraction": "0", "rain_mm_h": "0", "ridge_lift": "0", "gnss_multipath": "0",
     "false_alarm_rate": "0", "wind_zone": None, "intruder": None, "map_change": None, "detect_prob": None,
     "light": None, "visibility": None, "imu_profile": None, "accel_noise": None, "gyro_noise": None,
-    "accel_scale": None, "gyro_scale": None, "imu_misalign": None, "accel_temp": None, "gyro_temp": None,
-    "imu_warmup": None, "vib_accel": None, "vib_gyro": None, "vib_freq": None, "accel_range": None,
+    # Zero, not taken out: that would bring back the ones of imu_profile = mems.
+    "accel_scale": "0", "gyro_scale": "0", "imu_misalign": "0", "accel_temp": "0", "gyro_temp": "0",
+    "imu_warmup": "0", "vib_accel": "0", "vib_gyro": "0", "accel_range": "0",
     "accel_bias0": None, "gyro_bias0": None, "accel_bias_rw": None, "gyro_bias_rw": None, "gps_sigma_h": None,
     "gps_sigma_v": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
     "vo_bias_sigma": None, "vo_bias_tau": None, "vo_scale_sigma": None, "vo_delay": None, "drag_sigma": None,
