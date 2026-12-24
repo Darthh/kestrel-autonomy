@@ -43,6 +43,7 @@ add_library(kestrel
   src/fdi.cpp
   src/link_budget.cpp
   src/gnss.cpp
+  src/imm.cpp
   src/integrity.cpp
   src/live.cpp
   src/mapnav.cpp
@@ -142,6 +143,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_daa.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
+    tests/test_imm.cpp
     tests/test_integrity.cpp
     tests/test_gnss.cpp
     tests/test_live.cpp
