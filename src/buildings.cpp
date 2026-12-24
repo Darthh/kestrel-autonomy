@@ -126,6 +126,12 @@ double Buildings::clearance(const Vec3& p, double radius) const {
   return best;
 }
 
+double Buildings::room(const Vec2& p, double radius) const {
+  double best = radius;
+  eachWithin(p, radius, [&](const Building& b) { best = std::min(best, footprintDistance(b, p)); });
+  return best;
+}
+
 double Buildings::raycast(const Vec3& origin, const Vec3& dir, double max_range) const {
   double best = kInf;
   if (list_.empty()) return std::numeric_limits<double>::quiet_NaN();

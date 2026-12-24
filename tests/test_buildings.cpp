@@ -123,5 +123,5 @@ TEST(Buildings, MalformedBuildingsAreRefused) {
                           "buildings = 0 10 3 0 0 1 0 1e9 1", "buildings = 0 10 3.5 0 0 1 0 1 1", "antennas = 0 0"})
     EXPECT_THROW(Scenario::fromConfig(Config::parse(bad)), std::runtime_error) << bad;
   // One wider than 2 km would fill the index.
-  EXPECT_THROW(Scenario::fromConfig(Config::parse("buildings = 0 10 3 0 0 3000 0 0 3000")), std::invalid_argument);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("buildings = 0 10 3 0 0 3000 0 0 3000")), std::runtime_error);
 }

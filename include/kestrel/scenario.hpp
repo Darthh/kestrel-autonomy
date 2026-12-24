@@ -9,6 +9,7 @@
 #include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/daa.hpp"
+#include "kestrel/landing_spot.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
@@ -89,6 +90,10 @@ struct Scenario {
   // them, lasers range to their roofs, and routes go between, round or over them.
   std::shared_ptr<const Buildings> buildings;
   double building_clearance = 8.0;  // m kept from walls, roofs and the ground, on top of 3-sigma
+  // In an emergency, fly to the best ground that the failure leaves time to reach and land there,
+  // instead of straight down. The drone carries the height map, the buildings and ground_cover.
+  bool safe_landing = false;
+  std::vector<CoverBox> ground_cover;  // "water|road|people north0 east0 north1 east1, ..."
   // The ground station's antennas; the link uses whichever hears best. Empty: one 2 m above home.
   std::vector<Vec3> antennas;
   bool scene_vision = false;

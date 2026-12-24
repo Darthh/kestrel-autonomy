@@ -125,6 +125,12 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   summary << "],\n  \"landing_error\": ";
   if (result.landing_error) summary << *result.landing_error;
   else summary << "null";
+  if (result.came_down) {
+    summary << ",\n  \"came_down\": {\"on\": " << jsonString(result.came_down->on) << ", \"room\": ";
+    if (result.came_down->room) summary << *result.came_down->room;
+    else summary << "null";
+    summary << ", \"slope_deg\": " << result.came_down->slope_deg << "}";
+  }
   if (result.ship) {
     const Touchdown& td = result.touchdown;
     summary << ",\n  \"ship\": {\"touched_down\": " << (td.t >= 0.0 ? "true" : "false") << ", \"on_deck\": "

@@ -74,6 +74,34 @@ std::vector<Zone> parseAreas(const std::string& spec) {
   return areas;
 }
 
+// "water 0 0 50 200, road -10 0 0 200": what covers the ground, by two opposite corners (north east).
+std::vector<CoverBox> parseCover(const std::string& spec) {
+  std::vector<CoverBox> cover;
+  std::istringstream items(spec);
+  std::string item;
+  while (std::getline(items, item, ',')) {
+    std::istringstream words(item);
+    std::string kind, rest;
+    words >> kind;
+    std::getline(words, rest);
+    Config parts;
+    parts.set("v=" + rest);
+    const auto v = parts.numbers("v");
+    CoverBox box;
+    for (const Cover known : {Cover::Road, Cover::People, Cover::Water}) {
+      if (kind == toString(known)) box.kind = known;
+    }
+    if (box.kind == Cover::Open || v.size() != 4 || v[0] == v[2] || v[1] == v[3] || cover.size() >= 20000 ||
+        std::any_of(v.begin(), v.end(), [](double x) { return std::abs(x) > kMaxDistance; })) {
+      throw std::runtime_error("config key 'ground_cover': expected up to 20000 of 'water|road|people north0 east0 north1 east1', got '" + item + "'");
+    }
+    box.low = Vec2(std::min(v[0], v[2]), std::min(v[1], v[3]));
+    box.high = Vec2(std::max(v[0], v[2]), std::max(v[1], v[3]));
+    cover.push_back(box);
+  }
+  return cover;
+}
+
 // "250 0 70, 300 100 40@150, 0 0 50@20-80" -> circles; the second appears at t = 150 s, the
 // third exists from 20 s to 80 s.
 std::vector<Zone> parseZones(const Config& config, const std::string& key) {
@@ -245,7 +273,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
-      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "antennas",
+      "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
       "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
@@ -819,8 +847,14 @@ Scenario Scenario::fromConfig(const Config& c) {
       require(list.size() <= 10000, "at most 10000 buildings");
     }
     require(!s.ship, "buildings do not go with a ship");
-    s.buildings = std::make_shared<const Buildings>(std::move(list));
+    try {
+      s.buildings = std::make_shared<const Buildings>(std::move(list));
+    } catch (const std::invalid_argument& e) {
+      require(false, e.what());
+    }
   }
+  s.safe_landing = integer(c, "safe_landing", 0, 0, 1) != 0;
+  s.ground_cover = parseCover(c.text("ground_cover", ""));
   s.scene_vision = integer(c, "scene_vision", 0, 0, 1) != 0;
   s.light = bounded("light", 1.0, 0.0, 1.0);
 
@@ -868,6 +902,9 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(agent < s.agents && at >= 0.0, "agent_failures entries need an existing agent and t >= 0");
   }
   require(s.fence_radius > 0.0, "fence_radius must be positive");
+  require(!s.safe_landing || (!s.ship && std::all_of(s.airframes.begin(), s.airframes.end(), [](const std::string& a) { return a == "multirotor"; }) &&
+                              (s.airframe == "multirotor" || !s.airframes.empty())),
+          "safe_landing is for multirotors over land");
   require(s.battery_start > 0.0 && s.battery_start <= 100.0, "battery_start must be in (0, 100]");
   require(s.battery_critical < s.battery_reserve, "battery_critical must be below battery_reserve");
   require(s.link_timeout > 0.0, "link_timeout must be positive");
