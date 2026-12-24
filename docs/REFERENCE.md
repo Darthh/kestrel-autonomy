@@ -1260,7 +1260,8 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, vehicle custody matched without identities, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](../tools/tests/test_metrics.py) |
 | Real data, learning, HIL, export, traceability (pytest) | EuRoC replay accuracy and consistency, with synthetic and real stereo VO (skipped until the data is fetched), and the streaming ZIP reader; the Gymnasium environment passes Gymnasium's checks, its rewards add up to the episode score, and the shielded policy never comes down away from home; device estimates equal the desktop filter's, corrupted frames are dropped; MCAP topics, counts and NED-to-ENU; the requirements table resolves. | [`tools/tests/`](../tools/tests) |
 | CI | Build with warnings on, run both suites and the allocation gate, fly 440 Monte Carlo runs plus the studies, deploy the dashboard. | [`ci.yml`](../.github/workflows/ci.yml) |
-| Quality CI | GCC, Clang, AppleClang and MSVC builds; ASan + UBSan over the C++ tests; clang-tidy (warnings are errors); coverage (91.6 % of lines, 95.7 % of functions in `src`, `include`, `apps` and `firmware`); 60 s of libFuzzer per target; Cortex-M7 cross-compile. | [`quality.yml`](../.github/workflows/quality.yml) |
+| Quality CI | GCC, Clang and AppleClang builds; clang-tidy (warnings are errors); 60 s of libFuzzer per target; Cortex-M7 cross-compile. | [`quality.yml`](../.github/workflows/quality.yml) |
+| After-merge CI | The slowest checks, on `main` only: MSVC build; ASan + UBSan over the C++ tests; coverage (91.6 % of lines, 95.7 % of functions in `src`, `include`, `apps` and `firmware`). | [`after-merge.yml`](../.github/workflows/after-merge.yml) |
 | ROS 2 CI | Build in `ros:jazzy`, fly the survey over ROS topics with `launch_testing`, build the PX4 bridge against `px4_msgs`. | [`ros2.yml`](../.github/workflows/ros2.yml) |
 | PX4 SITL CI | Build PX4 v1.15.4, exporting the barometer and SIH's ground truth over DDS, and the XRCE-DDS agent; have PX4's SIH simulator take off on GPS, fly a lawnmower with GPS denied on Kestrel's estimate and land; score Kestrel and EKF2 against SIH's truth. | [`px4.yml`](../.github/workflows/px4.yml) |
 | Live ground station CI | Build the WebAssembly module with `emcmake` and smoke-test a session (commands, behavior tree, export, rewind) in Node. | [`ci.yml`](../.github/workflows/ci.yml) |
@@ -1363,7 +1364,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 ├── docs/REQUIREMENTS.md        # Requirements, each traced to what verifies it
 ├── docs/results/               # Real-data and learned-pilot results shown here and on the dashboard
 ├── docs/foxglove/              # Foxglove Studio layout
-└── .github/workflows/          # ci.yml (tests, WebAssembly, dashboard), quality.yml, ros2.yml, px4.yml
+└── .github/workflows/          # ci.yml (tests, WebAssembly, dashboard), quality.yml, after-merge.yml, ros2.yml, px4.yml
 ```
 
 ## Getting started

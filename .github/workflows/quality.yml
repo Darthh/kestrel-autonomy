@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: quality-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}  # a merge must not stop the check of the one before
 
 jobs:
   matrix:
@@ -23,7 +23,6 @@ jobs:
           - { name: Linux GCC, os: ubuntu-latest, cc: gcc, cxx: g++ }
           - { name: Linux Clang, os: ubuntu-latest, cc: clang, cxx: clang++ }
           - { name: macOS Clang, os: macos-latest, cc: clang, cxx: clang++ }
-          - { name: Windows MSVC, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -34,7 +33,7 @@ jobs:
       - name: Configure
         shell: bash
         run: |
-          if [ -n "${{ matrix.cxx }}" ]; then export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}; fi
+          export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --config Release --parallel 4
@@ -49,23 +48,6 @@ jobs:
         run: |
           pip install -r requirements.txt
           python -m pytest -q
-
-  sanitizers:
-    name: AddressSanitizer + UBSan
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build with sanitizers
-        env: { CC: clang, CXX: clang++ }
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKESTREL_SANITIZE="address;undefined"
-          cmake --build build --parallel 4
-      - name: Tests under sanitizers
-        env:
-          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
-          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: ctest --test-dir build --output-on-failure
 
   clang-tidy:
     name: clang-tidy
@@ -100,40 +82,6 @@ jobs:
           cmake --build build --target kestrel_py --parallel 4
       - name: Render, track and navigate
         run: python -m pytest -q tools/tests/test_render.py tools/tests/test_vio.py
-
-  coverage:
-    name: Coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Build with coverage
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DKESTREL_COVERAGE=ON
-          cmake --build build --parallel 4
-      - name: Run C++ and Python tests
-        env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1", KESTREL_SIM: "${{ github.workspace }}/build/debug/kestrel_sim" }
-        run: |
-          ctest --test-dir build --output-on-failure
-          pip install -r requirements.txt gcovr
-          python -m pytest -q
-      - name: Report
-        run: |
-          # Seeds run in parallel (kestrel_sim --threads) race on gcov's plain counters, which can leave a
-          # negative count on a line; it was still run. (Atomic counters made the threaded tests 20x slower.)
-          # The filter's inner loops really do run billions of times, past the 2^32 gcovr calls suspicious.
-          gcovr --root . --filter src/ --filter include/ --filter apps/ --filter firmware/ --exclude-throw-branches \
-                --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
-                --gcov-suspicious-hits-threshold=1000000000000 \
-                --txt coverage.txt --html-details coverage.html --print-summary | tee summary.txt
-          { echo '### Line coverage'; echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report
-          path: coverage*.html
 
   fuzz:
     name: Fuzz (libFuzzer)
