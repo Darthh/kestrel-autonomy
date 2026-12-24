@@ -182,7 +182,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 ├── src/                # Implementations of the above
 ├── tests/              # GoogleTest unit and closed-loop tests
 ├── scenarios/          # Scenario files, each with its own expectations
-├── tools/kestrel_tools/ # Runner, metrics, rules, dashboard, failure search, real-data replay, traceability
+├── tools/kestrel_tools/ # Runner, dashboard, fault combinations, investigator, real-data replay, traceability
 ├── dashboard/live/     # Kestrel Command, the browser ground station
 ├── ros2/kestrel_ros/   # ROS 2 nodes, PX4 bridge, launch test
 ├── firmware/           # Embedded serial protocol and device loop
