@@ -44,6 +44,8 @@ export interface Shot {
   distance: number;
   /** Nothing nearer than this is drawn, metres. */
   near?: number;
+  /** Centre of the shadow map that follows the aircraft. */
+  aircraft?: Vec3;
 }
 
 export type Program = { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null };
@@ -140,6 +142,7 @@ interface Movers {
   /** How far from the camera they are drawn, metres. */
   reach: number;
   places: Float32Array;
+  count: number;
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
   corners: number;
@@ -193,7 +196,7 @@ interface Quarter extends Ball {
 }
 /** Something else to draw in the city, such as the drone one flies. */
 export interface Actor {
-  draw(scene: BeamScene, use: (p: Program) => void): void;
+  draw(scene: BeamScene, use: (p: Program) => void, casting?: boolean): void;
 }
 
 export class BeamScene {
@@ -204,7 +207,7 @@ export class BeamScene {
   declare near: number;
   declare site: FieldSite;
   declare around: number[];
-  /** The whole city, then a sharper square around the view. */
+  /** The city, a sharper square around the view, and a small moving map during flight. */
   declare shadows: { frame: WebGLFramebuffer; unit: number; size: number }[];
   /** Metres and photo tiles on each side of the square. */
   size = SIZE;
@@ -225,8 +228,13 @@ export class BeamScene {
   declare crowns: { vao: WebGLVertexArrayObject; corners: number }[][];
   loops: Loop[] = [];
   movers: Movers[] = [];
+  waterMask?: ImageData;
+  lens = new Float32Array(4);
+  hdr = false;
+  detail = false;
   /** Seconds, which alone set where the traffic and the people are; null keeps the streets empty. */
   clock: number | null = 0;
+  waveTime = 0;
   declare programs: Record<"sky" | "land" | "city" | "marks" | "trees" | "cars" | "lamps", Program>;
   declare sunView: Float32Array;
   declare sunClose: Float32Array;
@@ -259,7 +267,7 @@ export class BeamScene {
   }
 
   /** Load what the first picture needs. stream() then brings in what is round the camera, and fill() the rest. */
-  async load(city: string) {
+  async load(city: string, flyable = false) {
     const gl = this.gl,
       path = `assets/beam/${city}/`,
       region = `assets/atlas/${atlasOf(city)}/`; // the land round the city
@@ -302,6 +310,14 @@ export class BeamScene {
       this.image(unit, canvas);
     }
     this.image(2, wideWater);
+    if (flyable) {
+      // A small copy of the same coastline for the surf sound, before image() releases it.
+      const map = document.createElement("canvas");
+      map.width = map.height = 1024;
+      const context = map.getContext("2d")!;
+      context.drawImage(water, 0, 0, map.width, map.height);
+      this.waterMask = context.getImageData(0, 0, map.width, map.height);
+    }
     this.image(3, water, true);
     this.rough = Array.from({ length: POOL }, () => null);
     photoLayers(gl, 0, this.small ? 512 : 1024, POOL);
@@ -334,8 +350,8 @@ export class BeamScene {
         this.blocks.push({ col, row, middle: [x, y, (low + high) / 2], reach: Math.hypot((0.75 * BLOCK * size) / cells, high - low + 60) });
       }
 
-    this.shadows = [7, 9].map((unit) => {
-      const size = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), this.small ? 2048 : 4096);
+    this.shadows = (flyable ? [7, 9, 15] : [7, 9]).map((unit) => {
+      const size = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), (this.small ? 2048 : 4096) / (unit === 15 ? 2 : 1));
       gl.activeTexture(gl.TEXTURE0 + unit);
       const depth = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, depth);
@@ -379,6 +395,44 @@ export class BeamScene {
     );
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
+  }
+
+  /** Flight materials stream separately so the map can open even on a slow connection. */
+  async lighting(arrived: () => void) {
+    const { gl } = this;
+    const read = async (name: string, bytes: number) => {
+      const data = await (await get("assets/flight/" + name + ".bin")).arrayBuffer();
+      if (data.byteLength !== bytes) throw new Error("Incomplete " + name + " texture");
+      return data;
+    };
+    const sky = async () => {
+      const pixels = new Uint32Array(await read("sky", 5592320));
+      gl.activeTexture(gl.TEXTURE0 + 13);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texStorage2D(gl.TEXTURE_2D, 8, gl.RGB9_E5, 2048, 512);
+      let offset = 0;
+      for (let level = 0; level < 8; level++) {
+        const w = 2048 >> level, h = 512 >> level;
+        gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, w, h, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, pixels, offset);
+        offset += w * h;
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      this.hdr = true;
+      arrived();
+    };
+    const ground = async () => {
+      const pixels = new Uint8Array(await read("ground", 3 * 512 * 512 * 4));
+      gl.activeTexture(gl.TEXTURE0 + 14);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 512, 512, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      slanted(gl, gl.TEXTURE_2D_ARRAY);
+      this.detail = true;
+      arrived();
+    };
+    await Promise.all([sky(), ground()]);
   }
 
   /** Tell the shaders which photos have arrived. */
@@ -558,7 +612,7 @@ export class BeamScene {
       if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name));
       return cache.get(name)!;
     };
-    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose", "", "slots", "whole"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
+    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose", "", "slots", "whole", "skyMap", "groundMap", "shadowMoving"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
     gl.uniform1i(at("surface"), 5);
     return { program, at };
   }
@@ -739,7 +793,7 @@ export class BeamScene {
         gl.vertexAttribDivisor(slot, Number(from === buffer));
       }
       gl.bindVertexArray(null);
-      return { walking, reach: walking ? 700 : 2600, places, vao, buffer, corners: body.length / 7 };
+      return { walking, count: 0, reach: walking ? 700 : 2600, places, vao, buffer, corners: body.length / 7 };
     });
   }
 
@@ -905,17 +959,30 @@ export class BeamScene {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, away > 700 ? FEW : this.count.carCorners, count);
       }
     }
-    // shortcut: what moves casts no shadow, since the shadow maps are only drawn again when the view moves.
-    if (casting || this.clock === null) return;
-    gl.uniform1f(this.programs.cars.at("moving"), 1);
-    for (const { walking, reach, places, vao, buffer, corners } of this.movers) {
-      const count = place(this.loops, walking, this.clock, eye, reach, places);
-      if (!count) continue;
+  }
+
+  /** Upload positions once for both the moving shadow map and the camera. */
+  placeMovers(eye: Vec3) {
+    const { gl, clock } = this;
+    for (const mover of this.movers) {
+      const { walking, reach, places, buffer } = mover;
+      mover.count = clock === null || eye[2] > 2600 ? 0 : place(this.loops, walking, clock, eye, reach, places);
+      if (!mover.count) continue;
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, places, 0, 5 * count);
-      gl.bindVertexArray(vao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, !walking && eye[2] > 900 ? FEW : corners, count);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, places, 0, 5 * mover.count);
     }
+  }
+
+  drawMovers(use: (p: Program) => void, height: number, casting = false) {
+    const gl = this.gl;
+    use(this.programs.cars);
+    gl.uniform1f(this.programs.cars.at("moving"), 1);
+    for (const { walking, count, vao, corners } of this.movers) {
+      if (!count) continue;
+      gl.bindVertexArray(vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, !walking && (casting || height > 900) ? FEW : corners, count);
+    }
+    for (const actor of this.actors) actor.draw(this, use, casting);
   }
 
   /** The camera for a view that fills the canvas. */
@@ -929,18 +996,28 @@ export class BeamScene {
 
   /** Draw a shot into the top left of the canvas, the whole of it by default. `follow` lets the
    *  close shadows move to it; a second camera in the same frame should leave them be. */
-  draw(shot: Shot, wire = 0, width = this.gl.canvas.width, height = this.gl.canvas.height, follow = true) {
+  draw(shot: Shot, wire = 0, width = this.gl.canvas.width, height = this.gl.canvas.height, follow = true, target: WebGLFramebuffer | null = null) {
     const gl = this.gl,
       { eye, forward, right, up, lens, focus, distance, near = Math.max(0.6, distance * 0.02) } = shot;
     const far = 40000;
+    this.lens.set([lens[0], lens[1], (far + near) / (far - near), (-2 * far * near) / (far - near)]);
+    const craft = shot.aircraft;
+    const moving = craft && this.shadows[2] && this.sun[2] > 0.03
+      ? sunMatrix(this.sun, craft[2] - 65, craft[2] + 65, craft, 65, this.size)
+      : null;
     const use = (casting: number) => (p: Program) => {
       gl.useProgram(p.program);
       gl.uniform3fv(p.at("eye"), eye);
+      gl.uniform1i(p.at("hdr"), Number(this.hdr));
+      gl.uniform1i(p.at("detail"), Number(this.detail));
+      gl.uniform1f(p.at("seconds"), this.waveTime);
       gl.uniform3fv(p.at("sun"), this.sun);
       gl.uniformMatrix3fv(p.at("axes"), false, [...right, ...up, ...forward]);
-      gl.uniform4f(p.at("lens"), lens[0], lens[1], (far + near) / (far - near), (-2 * far * near) / (far - near));
+      gl.uniform4fv(p.at("lens"), this.lens);
       gl.uniformMatrix4fv(p.at("sunView"), false, this.sunView);
       gl.uniformMatrix4fv(p.at("sunClose"), false, this.sunClose);
+      gl.uniform1i(p.at("dynamicShadows"), Number(!!moving));
+      if (moving) gl.uniformMatrix4fv(p.at("sunMoving"), false, moving);
       gl.uniform1i(p.at("casting"), casting);
       gl.uniform4f(p.at("mesh"), wire, focus[0], focus[1], Math.min(2600, 250 + distance * 0.9));
       gl.uniform4fv(p.at("around"), this.around);
@@ -961,7 +1038,8 @@ export class BeamScene {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.5, 3);
-      this.solids(index + 1, use(index + 1), shot, (a, b, _, reach) => Math.max(Math.abs(a - x), Math.abs(b - y)) < half + reach + 200);
+      if (index === 2) this.drawMovers(use(3), eye[2], true);
+      else this.solids(index + 1, use(index + 1), shot, (a, b, _, reach) => Math.max(Math.abs(a - x), Math.abs(b - y)) < half + reach + 200);
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, depth);
@@ -985,6 +1063,9 @@ export class BeamScene {
     if (this.shadowsStale || gone) cast(0, this.shaded);
     if (this.shadowsStale || moved) cast(1, this.closeUp);
     this.shadowsStale = false;
+    this.placeMovers(eye);
+    if (moving) cast(2, this.closeUp);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
     gl.viewport(0, gl.canvas.height - height, width, height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const edge = lens.map((l) => Math.hypot(1, l));
@@ -993,7 +1074,7 @@ export class BeamScene {
       const [across, high, deep] = [right, up, forward].map((axis) => off[0] * axis[0] + off[1] * axis[1] + off[2] * axis[2]);
       return deep > -reach && Math.abs(across) * lens[0] - deep < reach * edge[0] && Math.abs(high) * lens[1] - deep < reach * edge[1];
     });
-    for (const actor of this.actors) actor.draw(this, use(0));
+    this.drawMovers(use(0), eye[2]);
     // The sky fills what is left, at the far plane.
     use(0)(this.programs.sky);
     gl.bindVertexArray(null);

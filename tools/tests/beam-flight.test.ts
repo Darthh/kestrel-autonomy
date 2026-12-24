@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { models, specs } from "../../dashboard/live/airframes.ts";
 import { COMPANIES, LANDMARKS, project } from "../../dashboard/live/beam-labels.ts";
+import { engine, power, surf, trafficSound } from "../../dashboard/live/beam-audio.ts";
 import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
 import { cross, dot } from "../../dashboard/live/beam-model.ts";
@@ -104,4 +105,41 @@ test("every landmark has a name of its own and lies in one of the areas", () => 
     const [x, y] = [(6378137 * lon * Math.PI) / 180, 6378137 * Math.asinh(Math.tan((lat * Math.PI) / 180))];
     assert.ok(areas.some(([w, s, e, n]) => x > w && x < e && y > s && y < n), name);
   }
+});
+
+test("flight sound follows the engine type and power demand", () => {
+  for (const [id, expected] of [["mavic3", "rotor"], ["mq8c", "heli"], ["tb2", "prop"], ["x47b", "jet"]]) {
+    const flight = new Flight(id, world, [0, -1000], 0);
+    assert.equal(engine(flight), expected);
+    const initial = power(flight);
+    fly(flight, { lift: 1, forward: 1 }, 1);
+    assert.ok(power(flight) > initial && power(flight) <= 1);
+    flight.crashed = true;
+    assert.equal(power(flight), 0);
+  }
+  for (const name of ["rotor", "heli", "prop", "jet", "surf", "car", "air"]) {
+    assert.ok(readFileSync(new URL(`../../dashboard/live/assets/flight/${name}.mp3`, import.meta.url)).length > 10000);
+  }
+});
+
+test("surf follows the water mask and clearance, including a high reservoir", () => {
+  const data = new Uint8ClampedArray(21 * 21 * 4);
+  data[4 * (10 * 21 + 10)] = 255;
+  const scene = { size: 210, waterMask: { width: 21, height: 21, data } as ImageData, height: () => 140 };
+  assert.equal(surf([0, 0, 140], scene), 1);
+  assert.equal(surf([33, 0, 184], scene), 0.5);
+  assert.equal(surf([0, 0, 255], scene), 0);
+  assert.equal(surf([90, 90, 140], scene), 0);
+  data.fill(0);
+  assert.equal(surf([0, 0, 140], scene), 0);
+});
+
+test("only nearby moving cars in this frame are audible and pan with the camera", () => {
+  const cars = { count: 2, places: new Float32Array([-15, 0, 0, 0, 3, 10, 0, 0, 0, 4, 0, 0, 0, 0, 5]) };
+  const near = trafficSound([0, 0, 1], [1, 0, 0], cars);
+  assert.ok(near.id === 4 && near.pan > 0 && near.gain > 0);
+  assert.ok(trafficSound([0, 0, 1], [-1, 0, 0], cars).pan < 0);
+  assert.ok(trafficSound([0, 0, 20], [1, 0, 0], cars).gain < near.gain);
+  assert.equal(trafficSound([0, 0, 70], [1, 0, 0], cars).gain, 0);
+  assert.equal(trafficSound([0, 0, 1], [1, 0, 0]).gain, 0);
 });

@@ -1,5 +1,6 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, and the instruments.
 import { aircraftFlag, countries, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
+import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
@@ -19,6 +20,7 @@ export class Cockpit {
   pick = "mavic3";
   declare begin: () => { place: [number, number]; yaw: number };
   declare changed: () => void;
+  sound = new FlightSound();
   keys = new Set<string>();
   sticks: Input = { forward: 0, right: 0, turn: 0, lift: 0 };
 
@@ -32,29 +34,41 @@ export class Cockpit {
     $("eye").onclick = () => this.look();
     $("again").onclick = () => this.restart();
     $("swap").onclick = () => this.choose();
+    $("sound").onclick = () => {
+      this.sound.enabled = !this.sound.enabled;
+      $("sound").setAttribute("aria-pressed", String(this.sound.enabled));
+      this.sound.sync();
+    };
+    document.addEventListener("visibilitychange", () => this.sound.sync());
+    new IntersectionObserver(([entry]) => {
+      this.sound.visible = entry.isIntersecting;
+      this.sound.sync();
+    }).observe($("city"));
     $("leave").onclick = () => this.leave();
     this.stick($("stick-left"), "turn", "lift");
     this.stick($("stick-right"), "right", "forward");
   }
 
   hangar() {
-    const list = $("aircraft");
+    const list = $("aircraft"), dialog = $<HTMLDialogElement>("hangar");
     for (const { id } of hangarOrder(Object.keys(models).map((id) => ({ id })))) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.id = id;
       button.innerHTML = aircraftFlag(id) + models[id];
       button.onclick = () => this.show(id);
-      button.ondblclick = () => void this.fly();
+      button.ondblclick = () => {
+        dialog.close();
+        void this.fly();
+      };
       list.append(button);
     }
-    $("hangar").addEventListener("close", () => {
-      if ($<HTMLDialogElement>("hangar").returnValue === "fly") void this.fly();
+    dialog.addEventListener("submit", (e) => {
+      if (e.submitter?.getAttribute("value") === "fly") void this.fly();
     });
   }
   choose() {
     this.keys.clear();
-    $<HTMLDialogElement>("hangar").returnValue = "";
     $<HTMLDialogElement>("hangar").showModal();
     this.show(this.flight?.id ?? this.pick);
   }
@@ -81,13 +95,17 @@ export class Cockpit {
 
   async fly() {
     const id = this.pick;
+    this.sound.start();
     this.say("Preparing " + models[id]);
     $("flight").hidden = false;
     try {
       await this.craft.load(id);
     } catch (error) {
       this.say((error as Error).message);
-      if (!this.flight) $("flight").hidden = true;
+      if (!this.flight) {
+        this.sound.stop();
+        $("flight").hidden = true;
+      }
       return;
     }
     if (!this.flight) this.start = this.begin();
@@ -112,6 +130,7 @@ export class Cockpit {
     $("sight").hidden = !this.chase.first;
   }
   leave() {
+    this.sound.stop();
     $("flight").hidden = true;
     this.changed();
     this.flight = this.chase = this.craft.flight = null;

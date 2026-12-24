@@ -11,33 +11,31 @@ header{position:absolute;top:0;left:0;padding:clamp(16px,2.2vw,34px);pointer-eve
 h1{font:600 clamp(26px,2.6vw,42px)/1.05 var(--sans);letter-spacing:-.03em}
 header p{font:500 12px var(--mono);letter-spacing:.06em;margin-top:8px}
 #status{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:min(90vw,460px);padding:12px 18px;background:#050506e0;border:1px solid var(--edge-hi);font:500 13px var(--mono);text-align:center}
-#controls{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;gap:1px;max-width:calc(100% - 24px);background:var(--edge-hi);border:1px solid var(--edge-hi)}
-#places{display:flex;gap:1px}
+#controls{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;gap:1px;flex-wrap:wrap;width:max-content;max-width:min(1200px,calc(100% - 24px));background:var(--edge-hi);border:1px solid var(--edge-hi)}
+#places{display:flex;gap:1px;order:1;flex:1 0 100%;min-width:0;flex-wrap:wrap}
+#places button{flex:1}
 button,.time,.city{min-height:42px;padding:0 15px;border:0;border-radius:0;background:#0b0b0cf2;color:#fff;font:500 12px var(--mono);letter-spacing:.04em;white-space:nowrap}
 button{cursor:pointer}
 button:hover{color:var(--accent)}
 button[aria-pressed=true]{background:var(--accent);color:#110d0a}
 .time,.city{display:flex;align-items:center;gap:12px}
 .city select{font:inherit;color:inherit;background:#141416;border:1px solid var(--edge-hi);border-radius:0;padding:6px 8px;cursor:pointer}
-.time input{width:clamp(110px,14vw,220px);accent-color:var(--accent);cursor:pointer}
-.time output{min-width:5ch;font-variant-numeric:tabular-nums}
+.time input{flex:1;min-width:0;width:clamp(110px,14vw,220px);accent-color:var(--accent);cursor:pointer}
+.time output{min-width:8ch;font-variant-numeric:tabular-nums}
 footer{position:absolute;inset:auto 0 0;display:flex;justify-content:space-between;gap:8px 24px;padding:9px 14px;font:400 11px/1.4 var(--mono);color:#e6e6e6;background:#050506b8}
 footer a{color:inherit}
-@media(max-width:1900px){
-  #controls{flex-wrap:wrap;width:max-content}
-  #places{order:1;flex:1 0 100%;flex-wrap:wrap}
-  #places button{flex:1}
-  .time{flex:1}
-  .time input{flex:1;width:110px;min-width:0}
-}
+.time{flex:1;min-width:190px}
 @media(max-width:1400px){#controls>:is(button,label){padding:0 10px;gap:8px}}
 @media(max-width:1180px){
   #controls{width:calc(100% - 24px);bottom:62px}
   #places button{padding:0 6px}
 }
-@media(max-width:700px){.city{flex:1 0 100%}}
+@media(max-width:700px){.city{flex:1 0 100%}.city select{flex:1}#controls>button{flex-grow:1}}
 #status.corner{inset:clamp(16px,2.2vw,34px) clamp(16px,2.2vw,34px) auto auto;transform:none;padding:8px 12px}
-@media(max-width:480px){#places{display:grid;grid-template-columns:1fr 1fr}#controls{bottom:58px}}
+@media(max-width:700px),(max-height:500px){
+  #places{flex-wrap:nowrap;overflow-x:auto}
+  #controls{bottom:58px}
+}
 .go{flex:1 0 auto;background:var(--accent);color:#110d0a;font-weight:600}
 .picked .go{flex:none}
 .go:hover{color:#110d0a;background:#ff9974}
@@ -90,11 +88,20 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
 @media not all and (pointer:coarse){#guide .touch{display:none}}
 @media(pointer:coarse){#guide .keys{display:none}}
 @media(max-width:700px){
+  #guide{max-height:max(42px,calc(100% - 396px))}
   #hangar form{grid-template-columns:1fr;grid-template-rows:auto minmax(120px,1fr) auto;padding:16px}
   #preview{height:170px;flex:none}
   #flight dl{flex-wrap:wrap;width:calc(100% - 24px);bottom:auto;top:146px}
   #flight dl div{flex:1;min-width:30%}
   #advice{top:267px;width:max-content}
-  #flight .deck{width:calc(100% - 24px)}
-  #flight .deck button{flex:1;padding:0 4px;white-space:normal}
+  #flight .deck{width:calc(100% - 24px);bottom:58px}
+  #flight .deck button{flex:1;padding:0 3px;white-space:normal;min-width:0;overflow-wrap:anywhere;letter-spacing:0}
+}
+@media(max-height:500px) and (min-width:701px){
+  #controls{bottom:38px}
+  #guide{top:12px;left:auto;right:12px;max-height:calc(100% - 180px)}
+}
+@media(max-width:380px){
+  #controls,#flight .deck{bottom:70px}
+  #flight .deck button{font-size:11px}
 }

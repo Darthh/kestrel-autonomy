@@ -67,7 +67,6 @@
       </details>
       <form id="controls" aria-label="Map controls" hidden>
         <label class="city">Area <select id="city-name"></select></label>
-        <label class="city">Go to <select id="town"><option value="">Town or landmark</option></select></label>
         <div id="places" role="group" aria-label="Views"></div>
         <label class="time">Time <input id="hour" type="range" min="5" max="22" step="0.1" value="16" /><output id="clock" for="hour"></output></label>
         <button type="button" id="mesh" aria-pressed="false" title="Show the triangles the city is built from">Mesh</button>
@@ -92,6 +91,7 @@
           <button type="button" id="eye" title="C">First person</button>
           <button type="button" id="again" title="R">Restart</button>
           <button type="button" id="swap" title="H">Change aircraft</button>
+          <button type="button" id="sound" aria-pressed="true">Sound</button>
           <button type="button" id="leave" title="Esc">Leave</button>
         </div>
       </section>

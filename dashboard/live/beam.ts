@@ -1,26 +1,13 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
 import { Cockpit } from "./beam-cockpit.ts";
+import { BeamCamera } from "./beam-effects.ts";
 import { Labels } from "./beam-labels.ts";
 import { BeamScene } from "./beam-scene.ts";
 import type { View } from "./beam-scene.ts";
 
-/** Each area's name and views, the city it lies in if that has another name, and its towns and neighborhoods by latitude and
- *  longitude, with a few more views among them. The first view opens. */
-const CITIES: Record<string, { name: string; folder?: string; views: Record<string, View>; towns?: Record<string, [number, number] | View> }> = {
-  "san-diego": { name: "San Diego", folder: "san-diego-wide", towns: {
-    "Little Italy": [32.7230, -117.1680], "Gaslamp Quarter": [32.7115, -117.1600], "East Village": [32.7120, -117.1510], "Barrio Logan": [32.6985, -117.1430],
-    "Logan Heights": [32.7010, -117.1290], "Golden Hill": [32.7185, -117.1340], "South Park": [32.7240, -117.1295], Hillcrest: [32.7480, -117.1610],
-    "Mission Hills": [32.7510, -117.1760], "Old Town": [32.7540, -117.1970], "Liberty Station": [32.7340, -117.2140], "Point Loma": [32.7230, -117.2330],
-    "Cabrillo National Monument": [32.6735, -117.2400], "Ocean Beach": [32.7480, -117.2480], "Mission Beach": [32.7710, -117.2520], "Mission Bay": [32.7800, -117.2300],
-    "Linda Vista": [32.7830, -117.1700], "Mission Valley": [32.7680, -117.1560], "University Heights": [32.7600, -117.1450], "North Park": [32.7480, -117.1300],
-    "Normal Heights": [32.7633, -117.1210], Kensington: [32.7640, -117.1060], "City Heights": [32.7490, -117.1010], "College Area": [32.7700, -117.0750],
-    Encanto: [32.7110, -117.0640], "National City": [32.6780, -117.0990], "Chula Vista Bayfront": [32.6310, -117.1070], "Coronado Village": [32.6900, -117.1790], "Silver Strand": [32.6420, -117.1470],
-    "Naval Base": { target: [3350, -3500, 15], yaw: 0.75, pitch: 0.3, distance: 1500 },
-    "North Island carrier": { target: [-2420, -300, 25], yaw: 2.7, pitch: 0.26, distance: 620 },
-    "Snapdragon Stadium": { target: [3713, 8348, 35], yaw: 0.7, pitch: 0.42, distance: 560 },
-    SeaWorld: { target: [-5985, 6330, 25], yaw: 0.5, pitch: 0.3, distance: 760 },
-    "Point Loma lighthouses": { target: [-7406, -4098, 130], yaw: 0.2, pitch: 0.24, distance: 260 },
-  }, views: {
+/** Each area's city folder and camera views. The first view opens. */
+const CITIES: Record<string, { name: string; folder?: string; views: Record<string, View> }> = {
+  "san-diego": { name: "San Diego", folder: "san-diego-wide", views: {
     Downtown: { target: [-250, 640, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
     "USS Midway": { target: [-1239, 536, 24], yaw: 0.75, pitch: 0.32, distance: 440 },
     Waterfront: { target: [-1000, 1050, 15], yaw: 1.35, pitch: 0.2, distance: 900 },
@@ -47,12 +34,7 @@ const CITIES: Record<string, { name: string; folder?: string; views: Record<stri
     "Sail Bay": { target: [-2600, 1250, 5], yaw: 0.2, pitch: 0.28, distance: 1300 },
     "Kate Sessions Park": { target: [-1750, 3550, 90], yaw: 3.4, pitch: 0.3, distance: 1100 },
   } },
-  "la-jolla": { name: "La Jolla and UTC", folder: "la-jolla-wide", towns: {
-    "La Jolla Village": [32.8450, -117.2740], "La Jolla Shores": [32.8580, -117.2550], "Bird Rock": [32.8150, -117.2700], "Pacific Beach": [32.7990, -117.2450],
-    "UTC": [32.8720, -117.2110], "University City South": [32.8510, -117.2080], "Torrey Pines Golf Course": [32.9010, -117.2470], "Torrey Pines State Reserve": [32.9200, -117.2540],
-    "Black's Beach": [32.8890, -117.2530], "Sorrento Valley": [32.9010, -117.2260], "Sorrento Mesa": [32.8970, -117.1960], "Mira Mesa": [32.9120, -117.1720],
-    Clairemont: [32.8180, -117.2000], "Kearny Mesa": [32.8280, -117.1680], "Los Peñasquitos Lagoon": [32.9290, -117.2540],
-  }, views: {
+  "la-jolla": { name: "La Jolla and UTC", folder: "la-jolla-wide", views: {
     "La Jolla": { target: [-1700, -700, 40], yaw: 0.75, pitch: 0.34, distance: 2700 },
     "La Jolla Cove": { target: [-2380, -1300, 15], yaw: 2.6, pitch: 0.32, distance: 800 },
     "Children's Pool": { target: [-2950, -1500, 5], yaw: 2.4, pitch: 0.4, distance: 260 },
@@ -97,6 +79,7 @@ const copy = (v: View): View => ({ ...v, target: [...v.target] });
 const goal = copy(Object.values(PLACES)[0]),
   view = copy(goal);
 let scene: BeamScene,
+  camera: BeamCamera | undefined,
   labels: Labels,
   cockpit: Cockpit,
   wire = 0,
@@ -106,6 +89,7 @@ let scene: BeamScene,
   known = 0;
 
 function fail(error: unknown) {
+  cockpit?.sound.stop();
   cancelAnimationFrame(frame);
   frame = -1;
   status.setAttribute("role", "alert");
@@ -142,7 +126,17 @@ function tick(now: number) {
   // From higher up nothing on the streets can be made out.
   const traffic = $("traffic").getAttribute("aria-pressed") === "true" && shot.eye[2] < 2600;
   if (traffic && last) scene.clock! += dt;
-  scene.draw(shot, wire);
+  if (!still.matches && (traffic || flying)) scene.waveTime += dt;
+  if (camera) {
+    try {
+      camera.draw(shot, wire, flying && !still.matches ? dt : 0);
+    } catch (error) {
+      console.warn("Drawing without camera effects", error);
+      camera = undefined;
+    }
+  }
+  if (!camera) scene.draw(shot, wire);
+  if (cockpit.flight) cockpit.sound.update(cockpit.flight, scene, shot.right, traffic);
   scene.stream(PATH, shot, redraw);
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight);
@@ -178,7 +172,10 @@ function zoom(factor: number) {
 }
 function setHour() {
   const minutes = Math.round(Number(hour.value) * 60);
-  $("clock").textContent = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const h = Math.floor(minutes / 60);
+  const time = `${h % 12 || 12}:${String(minutes % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  $("clock").textContent = time;
+  hour.setAttribute("aria-valuetext", time);
   scene.setHour(Number(hour.value));
   redraw();
 }
@@ -290,18 +287,7 @@ function listen() {
     button.onclick = () => visit(place);
     $("places").append(button);
   }
-  const { name, towns = {} } = CITIES[CITY],
-    side = scene.size / 1000,
-    town = $<HTMLSelectElement>("town");
-  town.parentElement!.hidden = !Object.keys(towns).length;
-  for (const key of Object.keys(towns).sort()) town.append(new Option(key));
-  town.onchange = () => {
-    const place = towns[town.value],
-      here = Array.isArray(place) && spot(...place);
-    if (!Array.isArray(place)) visit(place);
-    else if (here) visit({ target: [...here, scene.height(...here) + 15], yaw: 0.6, pitch: 0.36, distance: 1300 });
-    town.selectedIndex = 0; // the same town can be picked again
-  };
+  const { name } = CITIES[CITY], side = scene.size / 1000;
   // On a small screen the instructions wait until they are asked for.
   $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:701px) and (min-height:561px)").matches;
   $("guide").hidden = false;
@@ -323,8 +309,14 @@ function listen() {
 
 try {
   const loading = new BeamScene(canvas);
-  await loading.load(FOLDER);
+  await loading.load(FOLDER, true);
   scene = loading;
+  try {
+    camera = new BeamCamera(scene);
+  } catch (error) {
+    console.warn("Drawing without camera effects", error);
+  }
+  scene.lighting(redraw).catch((error) => console.warn("Using basic lighting or terrain", error));
   names();
   fleet();
   listen();
