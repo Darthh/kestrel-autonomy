@@ -444,7 +444,7 @@ TEST(Simulation, ThreadedSeedsMatchOneThreadExactly) {
 // map camera, search camera and tracker).
 TEST(Simulation, ACopiedRunFliesOnExactlyAsTheOriginal) {
   const char* names[] = {"link_loss", "ship_recovery", "skill_orbit", "terrain_nav", "gps_spoof", "map_nav", "sar_search", "vtol_survey",
-                         "gyro_drift_redundant"};
+                         "gyro_drift_redundant", "unmapped_buildings"};
   parallelFor(std::size(names), 8, [&](std::size_t k) {
     const char* name = names[k];
     AgentSim original(load(name), 3);

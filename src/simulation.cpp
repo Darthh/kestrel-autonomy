@@ -19,8 +19,10 @@
 #include "kestrel/link_budget.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
+#include "kestrel/obstacle_map.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
+#include "kestrel/scene.hpp"
 #include "kestrel/sensor_models.hpp"
 #include "kestrel/telemetry_log.hpp"
 #include "kestrel/gnss.hpp"
@@ -32,6 +34,7 @@ namespace {
 
 constexpr double kControlRate = 50.0;      // Hz
 constexpr double kTickRate = 10.0;         // Hz, behavior tree and telemetry
+constexpr double kSweepRate = 5.0;         // Hz, turns of the mapping lidar
 constexpr double kTerrainHeightRate = 5.0;  // Hz, laser heights fused directly once the terrain lock is held
 // Past this horizontal 1-sigma the local terrain plane says too little about where the vehicle
 // is (it may sit on the wrong hill): fall back to the particle filter to find it again.
@@ -267,8 +270,10 @@ struct AgentSim::State : NavChannel {
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
-    if (s.buildings) mission.setMap(terrain_owner);
+    if (s.buildings || s.onboard_map) mission.setMap(terrain_owner);
     if (s.terrain_follow) mission.followTerrain(terrain);
+    if (s.onboard_map) obstacles.emplace(Vec2(s.home[0], s.home[1]));
+    map_lidar_rng = Rng(seed + 83);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
@@ -337,6 +342,7 @@ struct AgentSim::State : NavChannel {
     airspeed_every = every(spec.imu_rate, spec.airspeed_rate);
     flow_every = every(spec.imu_rate, spec.flow_rate);
     lidar_every = every(spec.imu_rate, spec.lidar_rate);
+    sweep_every = every(spec.imu_rate, kSweepRate);
     target_every = every(spec.imu_rate, spec.target_rate);
     if (s.lidar) lidar_ranges.assign(static_cast<std::size_t>(s.lidar_beams), std::numeric_limits<double>::quiet_NaN());
     map_every = every(spec.imu_rate, kMapFixRate);
@@ -438,6 +444,16 @@ struct AgentSim::State : NavChannel {
   Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
   long airspeed_every = 1, flow_every = 1, lidar_every = 1;
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
+  std::optional<ObstacleMap> obstacles;       // onboard_map: what its lidar has added to the survey
+  std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
+  Rng map_lidar_rng{0};
+  long sweep_every = 1, sweeps = 0;
+  void mapObstacles(double t);
+  void applyLimits() {
+    SafetyLimits limits = safetyLimits(s);
+    if (believed) limits.buildings = believed;
+    safety.setLimits(limits);
+  }
   Rng target_rng{0};  // the precision-landing camera's own stream
   long target_every = 1;
   TargetEstimator target_est;
@@ -692,6 +708,45 @@ struct AgentSim::State : NavChannel {
     std::swap(static_cast<NavChannel&>(*this), *best);
   }
 };
+
+// One turn of the mapping lidar: 60 columns of 13 beams, from 30 degrees below the level to 30 above,
+// set off a little further each time so that the gaps fill in.
+void AgentSim::State::mapObstacles(double t) {
+  constexpr int kTurn = 60, kRows = 13;
+  constexpr double kStep = 5.0 * kPi / 180.0, kGround = 3.0;  // m: lower than this over the ground is the ground
+  const TruthState& truth = vehicle.truth();
+  const NavState& x = nav->state();
+  const Mat3 R = truth.q.toRotationMatrix(), Rn = x.q.toRotationMatrix();
+  const double slack = 3.0 * Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)) + ObstacleMap::kCell;
+  const double offset = std::fmod(0.618034 * static_cast<double>(sweeps++), 1.0);
+  std::vector<ObstacleMap::Beam> sweep;
+  sweep.reserve(kTurn * kRows);
+  for (int i = 0; i < kTurn; ++i) {
+    const double az = 2.0 * kPi * (i + offset) / kTurn;
+    for (int j = 0; j < kRows; ++j) {
+      const double el = (j - kRows / 2) * kStep;
+      const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
+      const Hit hit = traceScene(terrain, s.boxes, truth.p, R * dir, spec.lidar_range);
+      const bool echo = hit.object >= 0;
+      const Vec3 end = x.p + (echo ? hit.distance + map_lidar_rng.normal(spec.lidar_sigma) : spec.lidar_range) * (Rn * dir);
+      // The ground and the surveyed buildings are on the map already.
+      const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
+                                  (s.buildings && s.buildings->touches(end, slack)));
+      sweep.push_back({end, echo && !known});
+    }
+  }
+  obstacles->add(x.p, sweep);
+  if (!obstacles->changed()) return;
+  if (!believed) events.push_back({t, "obstacle_mapped", "the lidar sees something the survey lacks"});
+  std::vector<Building> all = s.buildings ? s.buildings->list() : std::vector<Building>{};
+  const std::vector<Building> found = obstacles->blocks();
+  all.insert(all.end(), found.begin(), found.end());
+  believed = std::make_shared<const Buildings>(std::move(all));
+  Terrain map = terrain;
+  map.setBuildings(believed);
+  mission.setMap(std::make_shared<const Terrain>(std::move(map)));
+  applyLimits();
+}
 
 bool AgentSim::State::step() {
   if (over) return false;
@@ -1217,6 +1272,7 @@ bool AgentSim::State::step() {
         });
       }
     }
+    if (obstacles && n % sweep_every == 0) mapObstacles(tn);
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
       const auto& truth = vehicle.truth();
@@ -1314,7 +1370,7 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   next.home = st_->s.home;
   st_->mission.updateScenario(next);  // first: it may refuse, and then nothing has changed
   st_->s = std::move(next);
-  st_->safety.setLimits(safetyLimits(st_->s));
+  st_->applyLimits();
 }
 
 bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {

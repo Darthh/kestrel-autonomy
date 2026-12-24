@@ -246,7 +246,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "landing_target"};
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -317,6 +317,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.optical_flow = c.number("optical_flow", 0.0) != 0.0;
   s.lidar = c.number("lidar", 0.0) != 0.0;
   s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
+  s.onboard_map = integer(c, "onboard_map", 0, 0, 1) != 0;
   s.landing_target = c.text("landing_target", "");
   // The site name becomes a folder name: letters, digits and hyphens only.
   require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
@@ -857,7 +858,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.flow_max_range > s.sensors.flow_min_range && s.sensors.lidar_range > 0.0,
           "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
   // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
-  require(!s.ship || (!s.optical_flow && !s.lidar), "optical_flow and lidar see terrain, not a ship's deck or the sea");
+  require(!s.ship || (!s.optical_flow && !s.lidar && !s.onboard_map), "optical_flow, lidar and onboard_map see terrain, not a ship's deck or the sea");
+  require(!s.onboard_map || s.airframe == "multirotor", "onboard_map needs a multirotor: a wing cannot stop for what it has just seen");
   require(s.landing_target.empty() || s.landing_target == "irlock" || s.landing_target == "apriltag",
           "landing_target must be irlock or apriltag");
   require(s.sensors.target_rate > 0.0 && s.sensors.target_rate <= 100.0, "target_rate must be in (0, 100] Hz");
