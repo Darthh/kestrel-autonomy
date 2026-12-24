@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS User (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   passwordHash TEXT, -- NULL: signs in with Google only
+  verified INTEGER NOT NULL DEFAULT 0, -- whether a code or Google has proved the address
   createdAt INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS Session (

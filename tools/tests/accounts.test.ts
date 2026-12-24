@@ -40,7 +40,7 @@ function site(extra: Partial<Env> = {}) {
       try {
         const headers = new Headers({ cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "), "cf-connecting-ip": ip });
         if (body !== undefined) headers.set("origin", origin);
-        const r = await worker.fetch(new Request(SITE + path, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) }), env, undefined, s.now);
+        const r = await worker.fetch(new Request(SITE + path, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) }), s.env, undefined, s.now);
         for (const c of r.headers.getSetCookie()) {
           assert.match(c, /; HttpOnly; Secure; SameSite=(Lax|None)$/);
           const [, name, value] = c.match(/^([^=]+)=([^;]*)/)!;
@@ -110,6 +110,7 @@ test("signing up again with the same address sets a new password and ends the ol
   await s.join();
   other.env = s.env;
   other.jar.set("__Host-kestrel-session", s.jar.get("__Host-kestrel-session")!);
+  assert.equal(await other.who(), "ada@example.com");
   s.now += 2 * MINUTE;
   const again = await s.ask("/api/auth/register", { email: "ada@example.com", password: "new-wings-22" });
   assert.deepEqual(Object.keys(again.body), ["challenge", "email"]); // the same answer as for a new address
@@ -137,10 +138,23 @@ test("bad details, other sites, floods and a mail failure are refused", async ()
   const down = site();
   down.delivers = false;
   assert.equal((await down.ask("/api/auth/register", { email: "a@b.co", password: PASSWORD })).status, 502);
-  const off = site({ RESEND_API_KEY: undefined });
-  assert.equal((await off.ask("/api/auth/register", { email: "a@b.co", password: PASSWORD })).status, 503);
-  assert.deepEqual((await off.ask("/api/auth/session")).body, { email: null, google: false, password: false });
   assert.equal((await s.ask("/api/nothing")).status, 404);
+});
+
+test("until codes can be emailed, a new address gets its account at once, and a taken one cannot be taken over", async () => {
+  const s = site({ RESEND_API_KEY: undefined });
+  assert.deepEqual((await s.ask("/api/auth/session")).body, { email: null, google: false, codes: false });
+  assert.deepEqual((await s.ask("/api/auth/register", { email: "ada@example.com", password: PASSWORD })).body, { email: "ada@example.com" });
+  assert.equal(await s.who(), "ada@example.com");
+  const stranger = site();
+  stranger.env = s.env;
+  assert.equal((await stranger.ask("/api/auth/register", { email: "ada@example.com", password: "stolen-wings-1" })).status, 409);
+  assert.equal(await stranger.who(), null);
+  assert.equal((await stranger.ask("/api/auth/sign-in", { email: "ada@example.com", password: "stolen-wings-1" })).status, 401);
+  // Once there are codes, one proves the address and sets the password.
+  s.env.RESEND_API_KEY = "test";
+  await s.join("ada@example.com", "new-wings-22");
+  assert.equal((await s.env.DB.prepare("SELECT verified FROM User").first())!.verified, 1);
 });
 
 test("nothing that opens an account is stored in the clear", async () => {
@@ -205,6 +219,16 @@ test("Google's token counts only if Google signed it, for this site, this browse
   assert.equal(await s.who(), "ada@example.com");
   assert.equal((await s.env.DB.prepare("SELECT count(*) AS n FROM User").first())!.n, 1);
   assert.match(await (await comeBack("?popup=1")).text(), /BroadcastChannel/);
+  assert.equal((await s.ask("/api/auth/sign-in", { email: "ada@example.com", password: PASSWORD })).status, 200); // a proven password stays
+
+  // Someone else opened an account with this address before it could be proved: Google's answer ends their hold on it.
+  await s.env.DB.prepare("UPDATE User SET verified = 0").run();
+  const squatter = s.jar.get("__Host-kestrel-session")!;
+  assert.equal((await comeBack("?next=/")).status, 303);
+  s.jar.set("__Host-kestrel-session", squatter);
+  assert.equal(await s.who(), null);
+  assert.equal((await s.ask("/api/auth/sign-in", { email: "ada@example.com", password: PASSWORD })).status, 401);
+
   // Without the cookie of the browser that asked, a good token is worth nothing.
   const stolen = await worker.fetch(new Request(SITE + "/api/auth/google/callback", { method: "POST", body: new URLSearchParams({ id_token: await sign(good) }) }), s.env, undefined, now);
   assert.equal(stolen.headers.get("location"), "/sign-in.html?error=google");

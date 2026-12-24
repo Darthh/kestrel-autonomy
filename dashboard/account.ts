@@ -4,19 +4,19 @@ import { PASSWORD_MAX, passwordStrength } from "./password-rules.ts";
 export interface Accounts {
   /** Who is signed in. */
   email: string | null;
-  /** The ways to sign in that are set up. */
+  /** Whether Google sign-in and emailed codes are set up. */
   google: boolean;
-  password: boolean;
+  codes: boolean;
 }
 type Mode = "sign-in" | "sign-up" | "reset" | "verify";
 
 const channel = () => new BroadcastChannel("kestrel-account");
 
-/** Null where nobody can sign in: a mirror, a local copy, offline, or before it is set up. */
+/** Null where there are no accounts: a mirror, a local copy, or offline. */
 export async function accounts(): Promise<Accounts | null> {
   try {
     const found = (await (await fetch("/api/auth/session")).json()) as Accounts;
-    return found.email || found.google === true || found.password === true ? found : null;
+    return typeof found.google === "boolean" ? found : null;
   } catch {
     return null;
   }
@@ -101,20 +101,18 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
       choosing = mode === "sign-up" || mode === "reset",
       verifying = mode === "verify";
     $("#account-title").textContent = w.title;
-    $(".account-about").textContent = verifying ? `Enter the code we sent to ${email.value}.` : (about ?? w.about);
+    $(".account-about").textContent = verifying ? `Enter the code we sent to ${email.value}.` : (about ?? (mode === "sign-up" && !ways.codes ? "It’s free." : w.about));
     submit.textContent = w.submit;
     $(".account-switch span").textContent = w.ask;
     $(".account-switch button").textContent = w.other;
     const only = (hidden: boolean, ...elements: Iterable<HTMLElement>[]) => {
       for (const group of elements) for (const e of group) e.hidden = hidden;
     };
-    only(verifying || !ways.google, [$(".account-google")]);
-    only(verifying || !ways.google || !ways.password, [$(".account-or")]);
-    only(!ways.password, [form, $(".account-switch")]);
+    only(verifying || !ways.google, [$(".account-google"), $(".account-or")]);
     only(verifying, root.querySelectorAll<HTMLElement>(".account-details"));
     only(!verifying, [$(".account-code")]);
     only(!choosing, [meter]);
-    only(mode !== "sign-in", [$(".account-forgot")]);
+    only(mode !== "sign-in" || !ways.codes, [$(".account-forgot")]);
     // A hidden field must not hold up the form.
     email.disabled = password.disabled = verifying;
     code.disabled = !verifying;
@@ -162,16 +160,17 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
     submit.disabled = true;
     submit.textContent = "Please wait…";
     try {
-      if (mode === "sign-in" || mode === "verify") {
-        await (mode === "verify" ? send("verify", { challenge, code: code.value }) : send("sign-in", { email: email.value, password: password.value }));
-        channel().postMessage("signed-in");
-        done();
+      const answer = await (mode === "verify"
+        ? send("verify", { challenge, code: code.value })
+        : send(mode === "sign-in" ? "sign-in" : "register", { email: email.value, password: password.value }));
+      if (answer.challenge) {
+        challenge = answer.challenge;
+        email.value = answer.email!;
+        show("verify");
         return;
       }
-      const asked = await send("register", { email: email.value, password: password.value });
-      challenge = asked.challenge!;
-      email.value = asked.email!;
-      show("verify");
+      channel().postMessage("signed-in");
+      done();
     } catch (problem) {
       show(mode, (problem as Error).message);
     } finally {

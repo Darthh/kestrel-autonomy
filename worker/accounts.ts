@@ -14,7 +14,7 @@ export interface Env {
   EMAIL_FROM: string;
   /** Public. Empty until there is one: the Google button is then hidden. */
   GOOGLE_CLIENT_ID?: string;
-  /** A secret. Without it nobody can sign up or reset a password by email. */
+  /** A secret. Without it no code is sent: an account opens at once, unverified, and a forgotten password cannot be replaced. */
   RESEND_API_KEY?: string;
 }
 
@@ -107,6 +107,17 @@ function address(value: unknown) {
   return email;
 }
 
+/** With no way to send a code yet, a new address gets its account at once. One that has an account is
+ *  refused: without the code, anyone could set its password. */
+async function openUnverified(env: Env, request: Request, email: string, password: string, now: number) {
+  await limit(env.DB, now, `new:${visitor(request)}`, 10, DAY, "Too many accounts were made from here today. Try again tomorrow.");
+  const user = await env.DB.prepare("INSERT INTO User (id, email, passwordHash, createdAt) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id")
+    .bind(crypto.randomUUID(), email, await hashPassword(password), now)
+    .first();
+  if (!user) throw new Refusal(`This address already has an account. Sign in${env.GOOGLE_CLIENT_ID ? ", or continue with Google" : ""}.`, 409);
+  return json({ email }, 200, [await startSession(env.DB, user.id, now)]);
+}
+
 /** Emails a code. Nothing is created or changed until it comes back. An address that has an account
  *  gets a code too, and gives it a new password: that is also how a forgotten one is replaced, and
  *  the answer never tells who has an account. */
@@ -114,7 +125,7 @@ async function register(env: Env, request: Request, body: Record<string, unknown
   const email = address(body.email),
     wrong = passwordError(body.password);
   if (wrong) throw new Refusal(wrong);
-  if (!env.RESEND_API_KEY) throw new Refusal("Email sign-up is unavailable right now.", 503);
+  if (!env.RESEND_API_KEY) return openUnverified(env, request, email, body.password as string, now);
   const daily = "Too many codes were requested today. Try again tomorrow.";
   await limit(env.DB, now, `code:${email}`, 1, MINUTE, "A code was sent less than a minute ago. Check your inbox, or try again in a minute.");
   await limit(env.DB, now, `code:day:${email}`, 5, DAY, daily);
@@ -166,7 +177,7 @@ async function verify(env: Env, body: Record<string, unknown>, now: number) {
     .first();
   if (!row || !same(String(row.codeHash), sha256(`${challenge}:${code}`))) throw new Refusal("That code is wrong, used or expired. Check your email or start over.", 401);
   const user = await env.DB.prepare(
-    "INSERT INTO User (id, email, passwordHash, createdAt) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET passwordHash = ?3 RETURNING id",
+    "INSERT INTO User (id, email, passwordHash, verified, createdAt) VALUES (?1, ?2, ?3, 1, ?4) ON CONFLICT(email) DO UPDATE SET passwordHash = ?3, verified = 1 RETURNING id",
   )
     .bind(crypto.randomUUID(), row.email, row.passwordHash, now)
     .first();
@@ -266,8 +277,13 @@ async function fromGoogle(env: Env, request: Request, url: URL, now: number) {
   const { keys } = await fetch("https://www.googleapis.com/oauth2/v3/certs").then((r) => r.json() as Promise<{ keys: JsonWebKey[] }>);
   const email = await googleEmail(answer, env.GOOGLE_CLIENT_ID, sha256(String(nonce)), keys, now);
   if (!email) return goTo(FAILED, headers);
-  // Both ways in prove the address, so they lead to the same account.
-  const user = await env.DB.prepare("INSERT INTO User (id, email, createdAt) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET email = email RETURNING id")
+  // A code and Google both prove the address, so they lead to the same account. Someone else may have
+  // opened an unverified one with this address: its password and sessions end here.
+  await env.DB.prepare("DELETE FROM Session WHERE userId IN (SELECT id FROM User WHERE email = ? AND verified = 0)").bind(email).run();
+  const user = await env.DB.prepare(
+    `INSERT INTO User (id, email, verified, createdAt) VALUES (?, ?, 1, ?)
+     ON CONFLICT(email) DO UPDATE SET passwordHash = CASE WHEN verified THEN passwordHash END, verified = 1 RETURNING id`,
+  )
     .bind(crypto.randomUUID(), email, now)
     .first();
   headers.append("set-cookie", await startSession(env.DB, user!.id, now));
@@ -292,7 +308,7 @@ async function handle(request: Request, env: Env, now: number): Promise<Response
           .bind(sha256(id), now)
           .first()
       : null;
-    return json({ email: user?.email ?? null, google: Boolean(env.GOOGLE_CLIENT_ID), password: Boolean(env.RESEND_API_KEY) });
+    return json({ email: user?.email ?? null, google: Boolean(env.GOOGLE_CLIENT_ID), codes: Boolean(env.RESEND_API_KEY) });
   }
   if (route === "GET /api/auth/google") return toGoogle(env, url);
   if (route === "POST /api/auth/google/callback") return fromGoogle(env, request, url, now);

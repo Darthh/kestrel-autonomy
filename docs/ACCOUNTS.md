@@ -26,7 +26,7 @@ Passwords are kept as scrypt hashes, and session tokens and codes as SHA-256 has
 
 ## Setting it up
 
-Until one of these is done the site stays open: no timer, no sign-in link.
+Email and password work without any setup, but without Resend no code is sent: a new address gets its account at once and unverified, an address that has one is refused, and there is no way to replace a forgotten password. Codes start by themselves once the key is there. If Google or a code later proves an unverified address, whoever opened the account before loses it.
 
 ### Email codes, through Resend
 
@@ -41,6 +41,8 @@ npx wrangler@4.177.0 secret put RESEND_API_KEY --name kestrel-autonomy
 At most 90 codes go out a day, which stays inside Resend's free plan of 100.
 
 ### Google
+
+Done on 2026-12-24, in the Google Cloud project `kestrel-autonomy`. For a new one:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create a client of type *Web application*. The first time, it asks for the app's name and contact first; choose *External* and publish it.
 2. Add these redirect addresses:
