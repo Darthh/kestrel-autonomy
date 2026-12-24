@@ -12,6 +12,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [What the project implements](#what-the-project-implements)
 - [Architecture](#architecture)
 - [Navigation filter](#navigation-filter)
+- [Redundant navigation channels](#redundant-navigation-channels)
 - [Mission behavior tree](#mission-behavior-tree)
 - [Scenarios and results](#scenarios-and-results)
 - [Live ground station](#live-ground-station)
@@ -64,7 +65,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | State estimation | 21-state error-state Kalman filter (position, velocity, attitude, IMU biases, VO bias and scale, wind), Eigen. Iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Visual-odometry velocity with estimated bias and scale factor; rotor-drag aiding, which makes air-relative velocity and wind observable from the accelerometer. |
 | Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
-| Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU and stuck-barometer detectors; slow-spoofing CUSUM test against a GPS-free reference filter. |
+| Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU and stuck-barometer detectors; slow-spoofing CUSUM test against a GPS-free reference filter. Opt-in [redundant channels](#redundant-navigation-channels) (`nav_channels`): up to three sets of IMU, barometer and magnetometer, each with its own filter, and a change to a spare when one fails. |
 | GNSS and RAIM | Optional pseudorange-level GNSS (`gnss_pseudorange = 1`): the receiver solves position and clock by least squares from 8 satellites and fuses the fix with its geometry covariance. RAIM tests the residuals (chi-square, 1 false alarm in 10⁵ epochs), excludes a faulty satellite and keeps it out until it agrees with the others for 10 s, and reports a horizontal protection level. Opt-in tightly coupled mode (`gnss_tight = 1`): the filter fuses each pseudorange and pseudorange rate itself, with receiver clock bias and drift states, and RAIM tests the innovations, so three satellites are enough; satellites can move along circular orbits and ranges can carry elevation-dependent, time-correlated multipath. |
 | Terrain-aided navigation | When GPS is unavailable, a particle filter matches laser-altimeter terrain heights against a map to find the vehicle; once it has, each laser height is fused straight into the navigation filter against the terrain plane under the estimate (tightly coupled, so no information is counted twice). |
 | Optional sensors | Opt-in, each from its own random stream so other runs replay unchanged: a pitot (true airspeed along the nose) fused in wing flight, which makes wind observable where rotor drag is off, with icing caught by the gates and sensor isolation; downward optical flow with its rangefinder (PX4's GPS-denied pair), de-rotated by the gyro and fused as velocity over the ground; a swept lidar fan raycast against the terrain, whose beams are extra terrain heights for terrain navigation and show the safety monitor rising ground ahead. |
@@ -188,6 +189,22 @@ The filter follows Solà, *Quaternion kinematics for the error-state Kalman filt
 
 **Consistency.** Kestrel averages NEES across all seeds at each timestep and checks it against the two-sided 95 % chi-square bounds for 3N degrees of freedom. Across the 13 scenarios where the filter is told the truth, the average NEES is about **3.0** (3.00 is ideal). The two spoofing scenarios are excluded on purpose, because the filter is being fed lies.
 
+## Redundant navigation channels
+
+One IMU is a single point of failure: when its gyro freezes, all the drone can do is land where it is. `nav_channels = 2` or `3` gives it that many sets of IMU, barometer and magnetometer. Each set feeds a navigation filter of its own (with its own GPS-free twin), and all of them run side by side. PX4 calls these EKF instances and ArduPilot EKF lanes. GPS, cameras, lidar and radios are shared.
+
+- **Changing over.** The drone flies on one channel. It changes to the best spare when the active IMU is found stuck, or when the active filter has refused at least 6 more of its last 20 readings per sensor than the spare has. That is half of what isolates a sensor, so a bad IMU is dropped before it costs a good compass. After a change the new channel would have to fall as far behind again, so the drone does not flit between them. It logs `nav_channel_switch` with the reason.
+- **Shared trouble moves nothing.** A GPS glitch, a spoofer or a steel structure near the compass makes every channel refuse alike. Over 4 seeds of every single-vehicle scenario flown with three channels, the only changes besides the two scenarios with a faulty IMU or barometer came in the two that feed the filter a false GPS on purpose with its monitor off.
+- **Two channels are enough** to pick the good one, because the vote is held against GPS, compass and barometer, not between the IMUs.
+- **What it costs.** A flight with three channels takes 2.6 times as long to simulate. Without the key nothing changes: the spares draw from random streams of their own, so the channel flown on sees the same flight either way.
+
+`gyro_stuck`, `gyro_offsets`, `baro_frozen` and `baro_biases` hit the first set, or the first `faulty_channels` sets. If every IMU fails, the drone lands in place as before.
+
+| Fault, 20 seeds | One channel | Three channels |
+| --- | --- | --- |
+| Yaw gyro freezes (`imu_fault_redundant`) | Lands in place on every seed | Changes over in 0.5 s and **finishes the survey** on every seed; worst error 2.8 m |
+| Yaw gyro reads 3°/s high (`gyro_drift_redundant`) | **Flies away** on every seed, up to 10 km. The reading is live, so the stuck detector never trips, and the filter turns down the GPS and compass that contradict it | Changes over within 2.9 s and finishes on every seed; worst heading error 7.0° |
+
 ## Mission behavior tree
 
 ```text
@@ -207,7 +224,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. |
 | Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
-| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is. |
+| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is, unless it has [a spare channel](#redundant-navigation-channels) to change to. |
 | Latching | The first return-home reason is latched and logged. Later conditions don't change the decision. |
 
 ## Scenarios and results
@@ -233,6 +250,8 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `gnss_loose_canyon` | The same canyon, loosely coupled | `rth:nav_degraded` | Three satellites give no fix: every seed turns home, worst error up to 121 m |
 | `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 18 m, ensemble NEES inside its bounds 30 % of the time |
 | `imu_fault` | Yaw gyro freezes mid-survey | `emergency_land` | Detected in 0.5 s; lands in place with the filter still consistent |
+| `imu_fault_redundant` | The same with three navigation channels | `completed` | Changes over in 0.5 s and **finishes the survey**; worst error 2.8 m over 20 seeds |
+| `gyro_drift_redundant` | Yaw gyro reads 3°/s high, never stuck, three channels | `completed` | The bad channel is dropped within 2.9 s; with one channel every seed flies away |
 | `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 1.4 m |
 | `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
 | `high_wind` | 10 m/s wind with 1.5 m/s gusts | `completed` | Wind estimated to 0.2 m/s RMS from rotor drag |
@@ -617,8 +636,8 @@ What the first searches found (`nominal`, `gps_denied_survey` and `motor_fdi_dry
 | --- | --- | --- |
 | `frozen_baro`, alone on some seeds and with `vo_loss`, `part_charged_battery` or `strong_wind` | The frozen reading passed its gate while it dragged the height along, so the vehicle sank believing it was level; the spoofing test then threw out a healthy GPS, and it flew up to 9 km away | Fixed: a barometer that repeats itself for 10 readings (0.4 s) is set aside. On 12 seeds of `nominal` with a 115 s freeze the worst height error went from 40–3000 m to 0.7–1.6 m |
 | `slow_spoof` + `vo_loss` | Without the camera the GPS-free reference is too uncertain to expose the spoof, so the vehicle lands up to 190 m from home, sure of its position to 1.3 m | Open, see [Spoofing](#limitations-and-next-steps) |
-| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn rate of the vehicle's reaction, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Open |
-| `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | Nothing honest is left to measure heading, and the emergency landing flies off the same way | Open |
+| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn rate of the vehicle's reaction, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Survives with [three channels](#redundant-navigation-channels), as does every pair with `stuck_gyro` in it; open with one |
+| `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | Nothing honest is left to measure heading, and the emergency landing flies off the same way | Survives with three channels; open with one |
 
 ### Finding the cause
 
@@ -1308,7 +1327,9 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `gnss_multipath`, `gnss_multipath_tau` | 0 m, 30 s | Multipath on each range: first-order Gauss-Markov, 1σ at zenith growing as 1/sin(elevation) |
 | `gnss_canyons`, `gnss_canyon_keep` | none, 3 | Windows when only the `gnss_canyon_keep` highest satellites are in view |
 | `sat_fault_prn`, `sat_faults`, `sat_fault_bias`, `sat_fault_rate` | 0 (none), none, 0 m, 0 m/s | A satellite whose range is wrong in the given windows: a step plus a ramp |
+| `nav_channels`, `faulty_channels` | 1, 1 | Sets of IMU, barometer and magnetometer (1 to 3), each with a filter of its own, and how many of them the gyro and barometer faults hit ([Redundant navigation channels](#redundant-navigation-channels)) |
 | `gyro_stuck`, `gyro_stuck_axis` | none, 2 | A gyro axis freezes at its last reading |
+| `gyro_offsets`, `gyro_offset` | none, 0.05 rad/s | Windows in which that axis reads that much too high, still live |
 | `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
 | `wind_speed`, `wind_from`, `wind_gust` | 4 m/s, 270°, 0.8 m/s | Mean wind and Gauss-Markov gusts |

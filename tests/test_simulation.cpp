@@ -443,7 +443,8 @@ TEST(Simulation, ThreadedSeedsMatchOneThreadExactly) {
 // (behavior tree mid-sequence, plug-in skill, ship, terrain navigator, spoofing reference filter,
 // map camera, search camera and tracker).
 TEST(Simulation, ACopiedRunFliesOnExactlyAsTheOriginal) {
-  const char* names[] = {"link_loss", "ship_recovery", "skill_orbit", "terrain_nav", "gps_spoof", "map_nav", "sar_search", "vtol_survey"};
+  const char* names[] = {"link_loss", "ship_recovery", "skill_orbit", "terrain_nav", "gps_spoof", "map_nav", "sar_search", "vtol_survey",
+                         "gyro_drift_redundant"};
   parallelFor(std::size(names), 8, [&](std::size_t k) {
     const char* name = names[k];
     AgentSim original(load(name), 3);
@@ -529,4 +530,33 @@ TEST(Simulation, WaypointKeysAreCheckedLikeAnyOther) {
   c.set("waypoints=60 0 25");
   c.set("agents=2");
   EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+}
+
+TEST(NavChannels, WithEveryImuFrozenTheDroneStillLandsInPlace) {
+  Scenario s = load("imu_fault_redundant");
+  s.faulty_channels = 3;
+  const RunResult r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "emergency_land");
+  EXPECT_EQ(findEvent(r, "nav_channel_switch"), nullptr);
+}
+
+TEST(NavChannels, AFaultTheChannelsShareMovesNothing) {
+  for (const char* name : {"gps_glitch", "gps_spoof", "mag_disturbance"}) {
+    Scenario s = load(name);
+    s.nav_channels = 3;
+    const RunResult r = runScenario(s, 1);
+    EXPECT_EQ(r.outcome, "completed") << name;
+    EXPECT_EQ(findEvent(r, "nav_channel_switch"), nullptr) << name;
+  }
+}
+
+TEST(NavChannels, SparesLeaveAHealthyFlightUnchanged) {
+  // Their sensors draw from streams of their own, so the channel flown on sees the same flight.
+  Scenario s = load("nominal");
+  AgentSim one(s, 1);
+  s.nav_channels = 3;
+  AgentSim three(s, 1);
+  while (one.step()) ASSERT_TRUE(three.step());
+  EXPECT_EQ(one.truth().p, three.truth().p);
+  EXPECT_EQ(one.navigation().cov(), three.navigation().cov());
 }

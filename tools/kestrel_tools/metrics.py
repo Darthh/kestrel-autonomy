@@ -199,6 +199,7 @@ def compute(run: Run) -> dict:
     motor_failed = first_event(run, "motor_failure")
     motor_detected = first_event(run, "motor_failure_detected")
     gyro_windows = windows(run.config, "gyro_stuck")
+    imu_windows = gyro_windows + windows(run.config, "gyro_offsets")
 
     # Closest the true path came to the edge of any no-fly zone active at that moment (negative = inside).
     clearance = []
@@ -239,6 +240,7 @@ def compute(run: Run) -> dict:
         "wind_rmse": _rms(wind_err[-600:]),  # last 60 s airborne, after the estimate has settled
         "spoof_detect_delay": _delay(spoof_detected, spoof_windows[0][0] if spoof_windows else None),
         "imu_fault_delay": _delay(imu_fault, gyro_windows[0][0] if gyro_windows else None),
+        "nav_switch_delay": _delay(first_event(run, "nav_channel_switch"), min(w[0] for w in imu_windows) if imu_windows else None),
         "motor_fdi_delay": _delay(motor_detected, motor_failed["t"] if motor_failed else None),
         # Details start "rotor <i> ...".
         "motor_isolated_right": bool(motor_failed and motor_detected and motor_failed["detail"].split()[1] == motor_detected["detail"].split()[1]),
