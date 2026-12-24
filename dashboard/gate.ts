@@ -1,0 +1,127 @@
+// On every page but the landing page: ten minutes without an account, then a sign-in prompt over the
+// page, which stays as it was. And twenty minutes without any input lead back to the landing page.
+// The time is kept in the browser, so this asks people to sign in; it does not protect the files.
+import { accountForm, accounts, onSignedIn, type Accounts } from "./account.ts";
+
+const MINUTE = 60_000,
+  TRIAL = 10 * MINUTE,
+  IDLE = 20 * MINUTE,
+  WARNING = MINUTE;
+const USED = "kestrel.trial-used"; // ms, in all tabs and visits together
+const here = (file: string) => new URL(file, import.meta.url).href; // this script lies in the site's root
+
+let stirred = Date.now();
+// A page inside the station (KestrelBeam, the Drone Simulator, Monte Carlo) only passes its input on.
+let inside = false;
+try {
+  inside = window !== top && top!.origin === origin;
+} catch {} // inside another site's page: on its own
+if (!inside) void watch();
+listen(inside ? () => top!.dispatchEvent(new Event("kestrel-input")) : () => (stirred = Date.now()));
+
+function listen(stir: () => void) {
+  for (const kind of ["pointerdown", "keydown", "wheel", "touchmove", "kestrel-input"]) addEventListener(kind, stir, { capture: true, passive: true });
+  // Browsers also send moves when the page moves under a mouse that lies still.
+  let at = "";
+  addEventListener(
+    "pointermove",
+    ({ screenX, screenY }) => {
+      const now = `${screenX} ${screenY}`;
+      if (at && at !== now) stir();
+      at = now;
+    },
+    { capture: true, passive: true },
+  );
+  // A gamepad sends no events.
+  setInterval(() => {
+    for (const pad of navigator.getGamepads?.() ?? []) if (pad?.buttons.some((b) => b.pressed) || pad?.axes.some((a) => Math.abs(a) > 0.25 && Math.abs(a) <= 1)) stir();
+  }, 1000);
+}
+
+async function watch() {
+  let state: Accounts | null = null,
+    prompt: HTMLDialogElement | null = null,
+    last = Date.now();
+  const read = () => {
+    try {
+      return Number(localStorage.getItem(USED)) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  let used = read();
+  const notice = document.createElement("p");
+  notice.setAttribute("role", "status");
+  notice.style.cssText =
+    "position:fixed;left:50%;bottom:28px;translate:-50%;z-index:9999;margin:0;padding:14px 20px;background:#0b0b0c;color:#eaeaea;border:1px solid #ff6343;font:15px/1.4 Barlow,'Segoe UI',sans-serif";
+
+  document.addEventListener("visibilitychange", () => (stirred = last = Date.now())); // coming back is a sign of life
+  setInterval(() => {
+    const now = Date.now(),
+      passed = Math.min(now - last, 2000); // not the hours a laptop slept
+    last = now;
+    if (document.hidden) return;
+    const idle = now - stirred;
+    if (idle >= IDLE) return location.assign(here("./"));
+    if (idle >= IDLE - WARNING) {
+      notice.textContent = `Still there? Going back to the home page in ${Math.ceil((IDLE - idle) / 1000)} s.`;
+      (prompt ?? document.body).append(notice);
+    } else notice.remove();
+    if (prompt) raise(prompt);
+    if (!state || state.email || prompt) return;
+    used = Math.max(used, read()) + passed;
+    try {
+      localStorage.setItem(USED, String(used));
+    } catch {} // private browsing: this page counts on its own
+    if (used >= TRIAL) prompt = ask(state, () => ((state!.email = "signed in"), (prompt = null)));
+  }, 1000);
+
+  state = await accounts();
+}
+
+/** A dialog of the page that opened later, as the hangar may while the page loads, lies over the prompt. */
+const under = new WeakSet<Element>();
+function raise(prompt: HTMLDialogElement) {
+  const over = [...document.querySelectorAll("dialog:modal")].filter((d) => d !== prompt && !under.has(d));
+  if (!over.length || !prompt.open) return;
+  for (const d of over) under.add(d);
+  prompt.close();
+  prompt.showModal();
+}
+
+function ask(state: Accounts, signedIn: () => void) {
+  const dialog = document.createElement("dialog"),
+    style = document.createElement("link");
+  let open = true;
+  function finish() {
+    if (!open) return;
+    open = false;
+    dialog.remove();
+    signedIn();
+  }
+  dialog.className = "account-gate";
+  dialog.setAttribute("aria-labelledby", "account-title");
+  const form = document.createElement("div"),
+    leave = document.createElement("a");
+  leave.href = here("./");
+  leave.textContent = "Back to the home page";
+  leave.className = "account-leave";
+  dialog.append(form, leave);
+  accountForm(form, state, {
+    about: "Your 10 minutes are up. Sign in or create a free account to keep going. This page stays as you left it.",
+    popup: true,
+    next: location.pathname + location.search + location.hash,
+    done: finish,
+  });
+  onSignedIn(finish);
+  // The page behind listens for keys to fly with.
+  for (const kind of ["keydown", "keyup", "keypress"]) dialog.addEventListener(kind, (e) => e.stopPropagation());
+  dialog.addEventListener("cancel", (e) => e.preventDefault());
+  dialog.addEventListener("close", () => open && !dialog.open && dialog.showModal()); // a second Escape closes it all the same
+  style.rel = "stylesheet";
+  style.href = here("account.css");
+  style.onload = style.onerror = () => open && dialog.showModal();
+  document.head.append(style);
+  document.body.append(dialog);
+  return dialog;
+}

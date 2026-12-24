@@ -1,4 +1,11 @@
-export {}; // an ES module: index.html loads it with type="module"
+import { accounts } from "./account.ts";
+
+// Shown only where people can sign in: not on a mirror or a local copy.
+void accounts().then((state) => {
+  const link = document.getElementById("account")!;
+  link.hidden = !state;
+  if (state?.email) link.textContent = "Account";
+});
 
 const header = document.getElementById("header")!;
 const menu = document.getElementById("menu")!;
@@ -31,7 +38,7 @@ document.addEventListener("keydown", (event) => {
 header.addEventListener("focusout", (event) => {
   if (event.relatedTarget && !header.contains(event.relatedTarget as Node)) setMenu(false);
 });
-matchMedia("(max-width: 960px)").addEventListener("change", () => setMenu(false));
+matchMedia("(max-width: 1060px)").addEventListener("change", () => setMenu(false));
 
 // The links remain visible without JavaScript. Only narrow layouts need disclosure buttons.
 const compactFooter = matchMedia("(max-width: 850px)");
