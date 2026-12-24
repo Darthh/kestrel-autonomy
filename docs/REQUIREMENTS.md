@@ -154,7 +154,7 @@ Reference forms:
 | SW-1 | A run is deterministic: the same seed reproduces it bit for bit, also when seeds run side by side on a thread pool. | `cpp:Simulation.SameSeedReplaysBitForBit`, `cpp:Simulation.ThreadedSeedsMatchOneThreadExactly` |
 | SW-2 | Malformed configuration is rejected with an error, never undefined behavior. | `cpp:Config.*`, `cpp:Scenario.*`, `py:test_scenarios.py::test_simulator_rejects_unknown_scenario_keys`, `ci:fuzz` |
 | SW-3 | The filter's per-sample loop makes no heap allocation. | `ci:simulate` |
-| SW-4 | The code is free of memory errors and undefined behavior under test, and builds on Linux, macOS and Windows. | `ci:sanitizers`, `ci:matrix`, `ci:windows`, `ci:clang-tidy` |
+| SW-4 | The code is free of memory errors and undefined behavior under test, and builds on Linux, macOS and Windows. | `ci:sanitizers`, `ci:matrix`, `ci:platforms`, `ci:clang-tidy` |
 | SW-5 | The firmware build matches the desktop filter exactly and survives corrupted serial frames. | `py:test_hil.py::test_device_matches_the_desktop_filter`, `cpp:Simulation.StartsFromTheSharedDefaultCovariance`, `py:test_hil.py::test_device_survives_corrupted_frames`, `py:test_hil.py::test_device_ignores_frames_with_insane_values`, `py:test_hil.py::test_cobs_round_trip`, `ci:embedded` |
 | SW-6 | Runs export to MCAP for Foxglove with every telemetry column, and to a versioned binary log whose diff reports the first record and field where two runs part. | `py:test_mcap.py::test_export_has_every_topic_with_the_right_counts`, `py:test_mcap.py::test_unknown_numeric_columns_flow_through`, `cpp:TelemetryLog.*` |
 | SW-7 | The stack closes the loop over ROS 2 topics, and the PX4 bridge builds against px4_msgs. | `ci:sil`, `ci:px4-bridge` |
