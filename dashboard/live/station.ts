@@ -1059,7 +1059,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     $("orderForm").onsubmit = (e) => {
       e.preventDefault();
       const read = readOrder($<HTMLInputElement>("order").value, draft!.area);
-      order = read;
+      order = { ...order, ...read }; // a second order keeps what the first one set
       $("orderReading").innerHTML = orderReading(read);
       const fields = { purpose: read.goal, windowMinutes: read.minutes, minCoverage: read.coverage, minReserve: read.reserve };
       for (const [id, value] of Object.entries(fields))
