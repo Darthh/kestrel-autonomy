@@ -302,7 +302,7 @@ int fly(const Args& a) {
     for (std::string field; std::getline(in, field, '\t');) fields.push_back(field);
     if (fields.size() < 2) throw std::runtime_error("fly: expected scenario, seed, point and overrides between tabs, got '" + line + "'");
     Job job;
-    job.scenario = fields[0];
+    job.scenario = fs::u8path(fields[0]).string();  // standard input is UTF-8, Windows file names are not
     job.seed = parseSeed(fields[1]);
     std::istringstream numbers(fields.size() > 2 ? fields[2] : "");
     for (std::size_t i = 3; i < fields.size(); ++i) {

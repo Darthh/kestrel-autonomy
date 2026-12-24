@@ -101,12 +101,15 @@ def test_dashboard_parts_join_into_the_same_report(tmp_path, monkeypatch):
     assert [s["name"] for s in read(tmp_path / "joined")["scenarios"]] == list("abcde")
 
 
-def test_flights_come_back_scored_and_in_order():
+def test_flights_come_back_scored_and_in_order(tmp_path):
     calm, refused, late = runner.fly([("nominal", 1), ("nominal", 2, ["wind_speed=fast"], ()), ("nominal", 1, ["duration=20", "wind_speed={0:10}"], [0.5])])
     assert calm.robustness > 0 and calm.failed == [] and calm.metrics["outcome"] == "completed" and calm.events[0]["kind"]
     assert refused.refused and refused.robustness == math.inf and "wind_speed" in refused.failed[0], "not a failure of the autonomy"
     assert late.overrides == ("duration=20", "wind_speed=5") and late.robustness < 0 and "FAIL" in late.failed[0]
     assert runner.fly([]) == []
+    accented = tmp_path / "été.cfg"
+    accented.write_text("duration = 5\nexpect_outcome = timeout\n", encoding="utf-8")
+    assert runner.fly([(str(accented), 1)])[0].robustness == 1.0
 
 
 @pytest.mark.parametrize("code", [-11, 1, 134, 3221225477, None])
