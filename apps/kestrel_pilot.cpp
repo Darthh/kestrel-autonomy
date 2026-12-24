@@ -279,9 +279,15 @@ int run(const Options& o) {
     say("Take off, hover over the launch point and select Offboard (PX4) or Guided (ArduCopter).");
   }
   const double turn = o.simulator ? 0.01 : 0.05;  // s: 20 setpoints a second, more when time may run fast
-  while (!stopped && craft.step(now())) pump(turn);
-  if (stopped) say("Stopped: the autopilot's failsafe takes over.");
-  return stopped ? 1 : 0;
+  std::string why;
+  try {
+    while (!stopped && craft.step(now())) pump(turn);
+  } catch (const std::exception& e) {  // the link closed, say
+    why = std::string(": ") + e.what();
+  }
+  if (craft.done()) return 0;
+  say("Stopped" + why + ". The autopilot's failsafe takes over.");
+  return 1;
 }
 
 }  // namespace
