@@ -102,10 +102,12 @@ vec3 ambient(vec3 n) {
   vec3 bounce = vec3(.12,.095,.075)*(.5-.5*n.z);
   return mix(skylight(),.76*sqrt(light)*(.9+.1*n.z)+bounce,smoothstep(.0,.28,sun.z));
 }
-// Shadows in the survey photos have a teal cast. Fade it out of the darkest ground.
+// Shadows in the survey photos have a teal cast: fade it out of the darkest ground. And pale ground is lit twice, by the sun of
+// the photo and by the page's: take some of the first out.
 vec3 neutral(vec3 rgb) {
   float grey = dot(rgb,vec3(.33,.45,.22));
-  return mix(vec3(grey),rgb,smoothstep(.16,.38,grey));
+  rgb = mix(vec3(grey),rgb,smoothstep(.16,.38,grey));
+  return rgb*(1.-.5*max(grey-.52,0.)/max(grey,.01));
 }
 vec3 photoAt(vec2 p) {
   vec2 q = clamp(tiled(p),vec2(.0001),2.*HALF/TILE-.0001);
@@ -137,7 +139,7 @@ vec2 reachOf(int code) {
   if (kind==RAILS) return vec2(1.9);
   if (kind==CROSSING) return vec2(2.4);
   if (kind==ARROW) return vec2(1.5);
-  if (kind==BAR) return vec2(ahead==1 ? 1.2 : ahead==4 ? 4.2 : 1.9);
+  if (kind==BAR) return vec2(1.2);
   return vec2(.5*float(ahead+8*back));
 }
 /** How much of a pixel of width soft falls on a line of width w round x = 0. */
@@ -147,8 +149,8 @@ float line(float x,float w,float soft) {
 }
 /** Lines of 10 feet every 40, or their average where they are too far to tell apart. */
 float dashes(float t,float soft) { return mix(line(mod(t,12.192)-6.096,3.048,soft),.25,smoothstep(5.,12.,soft)); }
-/** The surface of the road at p as its colour and how much of the photo it covers. dx and dy: how p changes from pixel to pixel. */
-vec4 roadAt(vec2 p,vec2 dx,vec2 dy,int layer,float far) {
+/** The surface of the road at p as its colour and how much of the photo, image, it covers. dx and dy: how p changes from pixel to pixel. */
+vec4 roadAt(vec2 p,vec2 dx,vec2 dy,int layer,float far,vec3 image) {
   vec2 q = fract(tiled(p)), size = vec2(textureSize(lanes,0).xy), at = q*size-.5;
   ivec2 c = ivec2(floor(at));
   int code = 0;
@@ -224,8 +226,7 @@ vec4 roadAt(vec2 p,vec2 dx,vec2 dy,int layer,float far) {
     tar = mix(tar,vec3(.17),crack*.6);
     cover = kind==JUNCTION ? smoothstep(0.,.4,edge) : 1.;
     if (kind==CROSSING) paint = ahead==1 ? line(s,3.,sx)*mix(line(mod(t,1.2192)-.6096,.6,st),.5,smoothstep(.5,1.2,st)) : line(abs(s)-1.5,.3,sx);
-    else if (kind==BAR && ahead==1) paint = line(s,.45,sx);
-    else if (kind==BAR) { paint = line(s,ahead==4 ? 8. : 1.8,sx); cover = paint; } // on a runway
+    else if (kind==BAR) paint = line(s,.45,sx);
     else if (kind==ARROW) {
       float soft = max(sx,st);
       bool through = ahead==2 || ahead>3;
@@ -258,11 +259,13 @@ vec4 roadAt(vec2 p,vec2 dx,vec2 dy,int layer,float far) {
     tar = mix(tar,vec3(.6,.58,.56),line(abs(s)-.7175,.075,sx));
     cover = .9*smoothstep(0.,.6,edge);
   } else {
-    // The survey shows runways and taxiways well: they only get crisp paint.
-    float half_ = reach.x-2.;
-    if (kind==RUNWAY) paint = max(line(s,.9,sx)*step(mod(t,48.768),30.),line(abs(s)-half_+1.,.9,sx));
+    // The photo shows a runway's own markings: what is paler than the concrete round it is paint. A taxiway's yellow lines are
+    // too thin for it.
+    vec3 round = slot.x>=0 ? neutral(textureLod(photo,vec3(q,slot.x),3.4).rgb) : image;
+    if (kind==RUNWAY) paint = .9*smoothstep(.03,.075,dot(image-round,vec3(.33,.45,.22)));
     else gold = max(line(s,.3,sx),line(abs(abs(s)-reach.x+.6)-.2,.15,sx)*step(8.,reach.x));
-    cover = max(paint,gold);
+    tar = mix(image,round,.4)*.95;
+    cover = smoothstep(0.,2.,edge);
   }
   vec3 rgb = mix(mix(tar,white,paint),yellow,gold);
   return vec4(rgb,cover*(1.-smoothstep(.75*ROAD_FAR,ROAD_FAR,far)));
@@ -318,7 +321,8 @@ vec3 groundLight(vec3 base,vec3 p,vec3 n,float grass,float sand) {
   // Two turns of the same scan, by patches, so that its cracks do not line up from copy to copy.
   vec4 hard = mix(texture(groundMap,vec3(uv,0.)),texture(groundMap,vec3(mat2(.6,.8,-.8,.6)*uv*.87+.31,0.)),smoothstep(.42,.58,noise(p.xy*.11)));
   vec4 mat = mix(hard,texture(groundMap,vec3(uv*.79,1.)),grass);
-  mat = mix(mat,texture(groundMap,vec3(uv*1.18,2.)),sand);
+  float other = smoothstep(.4,.6,noise(p.xy*.17+9.));
+  mat = mix(mat,mix(texture(groundMap,vec3(uv*1.18,2.)),texture(groundMap,vec3(mat2(.6,.8,-.8,.6)*uv*.71+.57,2.)),other),sand);
   n = normalize(n+vec3((mat.xy-.5)*vec2(2.,-2.)*amount,0.));
   base *= 1.+amount*(mat.z*2.-1.);
   vec3 view = normalize(eye-p);
@@ -424,7 +428,7 @@ void main() {
   if (!outside && reach<ROAD_FAR) {
     int roads = roadLayer(p,false);
     if (roads>=0) {
-      vec4 road = roadAt(p,dx,dy,roads,reach);
+      vec4 road = roadAt(p,dx,dy,roads,reach,image);
       image = mix(image,road.rgb/1.12,road.a);
       sea *= 1.-road.a;
       paved = road.a;
@@ -537,7 +541,7 @@ void main() {
       }
       int roads = far<ROAD_FAR ? roadLayer(world.xy,true) : -1;
       if (roads>=0) {
-        vec4 road = roadAt(world.xy,dx,dy,roads,far);
+        vec4 road = roadAt(world.xy,dx,dy,roads,far,image);
         rgb = mix(rgb,road.rgb,road.a);
       }
     } else if (kind.z>1.5) {
@@ -679,7 +683,7 @@ void main() {
     rgb *= mix(1.,round*course,close)*(.86+.28*hash(vec3(floor(g),4.))*close+.14*(1.-close))*(.92+.16*grime);
   } else if (kind==10) {
     int roads = far<ROAD_FAR ? roadLayer(world.xy,true) : -1;
-    vec4 road = roads>=0 ? roadAt(world.xy,dx,dy,roads,far) : vec4(0);
+    vec4 road = roads>=0 ? roadAt(world.xy,dx,dy,roads,far,rgb) : vec4(0);
     rgb = mix(rgb*(.93+.13*grime),road.rgb,road.a);
   } else if (kind==5) rgb = photoAt(world.xy)*1.12;
   else if (kind==6) emit = dark()*paint.rgb*1.7;

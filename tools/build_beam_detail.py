@@ -294,7 +294,7 @@ def crossroads(strips, arms, things):
 
 
 def airfields(strips, things):
-    """Runways and taxiways with their markings."""
+    """Runways and taxiways. The photo shows their markings, and the page sharpens them."""
     for row in overture("infrastructure"):
         if row["class"] not in ("runway", "taxiway", "taxilane") or row["shape"].geom_type != "LineString":
             continue
@@ -303,18 +303,6 @@ def airfields(strips, things):
         if row["class"] == "runway":
             half = min(32, max(9, float(br.number(tags.get("width"), 30)))) / 2
             strips.wide(smooth(line, 60), br.RUNWAY, half + 2)
-            for a, b in ((line[0], line[-1]), (line[-1], line[0])):
-                along = (b - a) / np.hypot(*(b - a))
-                side = right_of(along[None])[0]
-                count = 3 if half < 14 else 4 if half < 20 else 6
-                for k in range(count):  # the threshold's bars, and the two blocks to aim at
-                    for f in (-1, 1):
-                        off = f * (1.7 + k * (half - 2.5) / count)
-                        strips.add([a + along * 6 + side * off, a + along * (45 if half > 14 else 24) + side * off], br.BAR, 2 if half < 20 else 3, left=1.9, right=1.9)
-                if half >= 14:
-                    for f in (-1, 1):
-                        off = f * half * 0.42
-                        strips.add([a + along * 310 + side * off, a + along * 355 + side * off], br.BAR, 4, left=4.2, right=4.2)
         else:
             strips.wide(smooth(line), br.TAXIWAY, 9 if row["class"] == "taxiway" else 6)
 
