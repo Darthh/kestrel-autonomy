@@ -1,5 +1,5 @@
-# The three slowest checks, each about 20 minutes or more. They run once a change is on main, so a pull request
-# does not wait for them. To run them on a branch first: gh workflow run after-merge.yml --ref BRANCH
+# The slowest checks, and the macOS build, which can wait an hour for a free machine. They run once a change is on
+# main, so a pull request does not wait for them. To run them on a branch first: gh workflow run after-merge.yml --ref BRANCH
 name: After merge
 
 on:
@@ -15,9 +15,15 @@ concurrency:
   group: after-merge-${{ github.ref }}
 
 jobs:
-  windows:
-    name: Build and test (Windows MSVC)
-    runs-on: windows-latest
+  platforms:
+    name: Build and test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows MSVC, os: windows-latest }
+          - { name: macOS Clang, os: macos-latest }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7

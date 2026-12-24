@@ -264,8 +264,8 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | C++ unit tests | Every filter's gating, delayed fusion and covariance; Jacobians against finite differences; behavior-tree preemption; planner, safety monitor, swarm, perception; bit-for-bit replay and rewind. |
 | Scenario regression | Every scenario × seed meets its `expect_*` lines and keeps ensemble NEES in bounds, for every filter variant. |
 | CI | Builds, both test suites, the allocation gate, the Monte Carlo suite, the WebAssembly smoke test and the dashboard deploy. |
-| Quality CI | GCC, Clang and AppleClang; clang-tidy as errors; libFuzzer; Cortex-M7 cross-compile. |
-| After-merge CI | MSVC, ASan + UBSan and coverage, on `main` only because they are the slowest. |
+| Quality CI | GCC and Clang; clang-tidy as errors; libFuzzer; Cortex-M7 cross-compile. |
+| After-merge CI | MSVC, AppleClang, ASan + UBSan and coverage, on `main` only because they are the slowest. |
 | ROS 2 and PX4 CI | Flies the survey over ROS 2 topics, and flies PX4 SITL against Kestrel's bridge and its MAVLink HIL endpoint. |
 | Pull requests | Flies every scenario on the base branch and the PR with the same seeds and reports which passing seeds and headline metrics moved. |
 
