@@ -8,18 +8,18 @@ import { CLEARANCE, config, template, validate } from "../../dashboard/live/miss
 import { checklist } from "../../dashboard/live/views.ts";
 import { Engine, Recorder, summary } from "../../dashboard/live/recorder.ts";
 import type { Vec3 } from "../../dashboard/live/beam-model.ts";
+import { engine as reader, needsEngine } from "./engine.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 globalThis.fetch = (async (path: string) => new Response(readFileSync(new URL(path, live)))) as typeof fetch;
 const presets = {
   sandbox: { title: "sandbox", text: "agents=3\nsurvey=100 -300 600 300\ncomm_drop=0.2\ncomm_range=1500\nfence_radius=1200\nduration=900\n" },
 };
-const bay = await FieldSite.load("mission-bay"),
-  downtown = await FieldSite.load("san-diego");
-const sites = [bay, downtown, ...(await Promise.all(["pacific-beach", "la-jolla", "miramar", "oceanside"].map((key) => FieldSite.load(key))))];
+const sites = !reader ? [] : await Promise.all(["mission-bay", "san-diego", "pacific-beach", "la-jolla", "miramar", "oceanside"].map((key) => FieldSite.load(key, reader)));
+const [bay, downtown] = sites;
 const [bayPlan, downtownPlan] = ["mission-bay", "san-diego"].map((site) => template("sandbox", presets, null, site));
 
-test("each city puts its landmarks at their real distance from the launch point", () => {
+test("each city puts its landmarks at their real distance from the launch point", needsEngine, () => {
   // One America Plaza, the city's tallest building, is 152 m and stands 32.7156 N, 117.1690 W.
   const [n, e] = downtown.local(32.7156, -117.169);
   const tallest = downtown.city!.near([n, e, n, e], 120)[0];
@@ -42,7 +42,7 @@ test("each city puts its landmarks at their real distance from the launch point"
   }
 });
 
-test("the landmark models stand where they do in the world, as high as they are", () => {
+test("the landmark models stand where they do in the world, as high as they are", needsEngine, () => {
   // Published heights and positions, not the models' own: name, latitude, longitude, height above the ground there.
   const known: [string, number, number, number][] = [
     ["la-jolla", 32.8664, -117.2284, 58], // the San Diego California Temple's spires
@@ -61,7 +61,7 @@ test("the landmark models stand where they do in the world, as high as they are"
   }
 });
 
-test("the simulator gets the buildings round the plan, from the launch point's ground", () => {
+test("the simulator gets the buildings round the plan, from the launch point's ground", needsEngine, () => {
   const text = config(downtownPlan, presets, [], downtown);
   const key = (name: string) => text.match(new RegExp(`^${name} = (.*)$`, "m"))![1];
   const numbers = key("buildings").split(" ").map(Number);
@@ -85,7 +85,7 @@ test("the simulator gets the buildings round the plan, from the launch point's g
   assert.ok(!flat.includes("buildings") && !flat.includes("antennas"));
 });
 
-test("city sites plan over the real world by default and other sites do not", () => {
+test("city sites plan over the real world by default and other sites do not", needsEngine, () => {
   assert.ok(bayPlan.grid && downtownPlan.grid);
   assert.ok(downtownPlan.alt > bayPlan.alt);
   assert.equal(template("sandbox", presets, null, "hodges").grid, false);
@@ -94,7 +94,7 @@ test("city sites plan over the real world by default and other sites do not", ()
   assert.doesNotMatch(checklist(bayPlan, null, bay), /building part/);
 });
 
-test("the 3D map's camera and its labels agree", () => {
+test("the 3D map's camera and its labels agree", needsEngine, () => {
   const world = Object.assign(Object.create(CityWorld.prototype), { site: downtown }) as CityWorld;
   const view = new CityView(world);
   view.camera(300, 200, 0.5, 1000, 600);
@@ -156,7 +156,7 @@ test("the shoreline survey finishes from every launch point in the cities", { sk
 
 test("a survey that follows the ground keeps its height over real hills", { skip: !existsSync(wasm) }, async () => {
   const engine = new Engine(await createRequire(import.meta.url)("../../build-wasm/kestrel_live.js")());
-  const site = await FieldSite.load("hodges");
+  const site = await FieldSite.load("hodges", reader);
   const plan = { ...template("sandbox", presets, null, "hodges"), grid: true, follow: true, alt: 60, profile: "ghostx" };
   const rec = new Recorder(plan, engine.start(config(plan, presets, [], site), plan.seed), site);
   rec.push(engine.state());

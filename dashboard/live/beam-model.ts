@@ -42,7 +42,6 @@ const signed = (q: number) => (q << 16) >> 16; // decimetres are stored as signe
 
 /** The outline and height of one building part, boat or stretch of bridge deck. */
 export interface Footprint {
-  /** Corners as [x, y] metres from the middle of the square. */
   ring: [x: number, y: number][];
   /** The outlines of its courtyards. */
   holes?: [x: number, y: number][][];
@@ -52,46 +51,21 @@ export interface Footprint {
   /** How far a hipped roof climbs from the walls to the ridge, which is at top. 0 is a flat roof. */
   rise: number;
 }
-/** Everything solid in the city, for the simulators. KestrelBeam's treats a courtyard as solid. */
-export function footprints(city: City, size = SIZE): Footprint[] {
-  const out: Footprint[] = [];
-  const xy = (words: Uint16Array, i: number): [number, number] => [metres(words[i], size), -metres(words[i + 1], size)];
-  for (let i = 0, ring = 0, point = 0; i < city.prisms.length; i += 4) {
-    const loops = city.prisms[i] & 0x7f,
-      rise = (city.prisms[i] >> 8) & 0x7f;
-    const [outline, ...holes] = Array.from({ length: loops }, () => {
-      const start = point;
-      point += city.rings[ring];
-      return Array.from({ length: city.rings[ring++] }, (_, k) => xy(city.points, 2 * (start + k)));
-    });
-    out.push({
-      ring: outline,
-      ...(holes.length && { holes }),
-      base: signed(city.prisms[i + 2]) / 10,
-      top: (signed(city.prisms[i + 3]) + rise) / 10,
-      rise: rise / 10,
-    });
-  }
-  // Decks in stretches of up to 24 m, 1.6 m thick with 0.9 m parapets.
-  for (let i = 0, at = 0; i < city.decks.length; i += 2) {
-    const [n, width] = city.decks.subarray(i, i + 2);
-    for (let k = 0; k + 1 < n; k += 3) {
-      const end = Math.min(n - 1, k + 3);
-      const [[ax, ay], [bx, by]] = [k, end].map((j) => xy(city.deckPoints, 3 * (at + j)));
-      const heights = Array.from({ length: end - k + 1 }, (_, j) => signed(city.deckPoints[3 * (at + k + j) + 2]) / 10);
-      const length = Math.hypot(bx - ax, by - ay);
-      if (length < 1) continue;
-      const [sx, sy] = [(-(by - ay) / length) * (width / 2), ((bx - ax) / length) * (width / 2)];
-      out.push({
-        ring: [[ax + sx, ay + sy], [bx + sx, by + sy], [bx - sx, by - sy], [ax - sx, ay - sy]],
-        base: Math.min(...heights) - 1.6,
-        top: Math.max(...heights) + 0.9,
-        rise: 0,
-      });
-    }
-    at += n;
-  }
-  return out.filter((p) => p.top - p.base > 0.2); // the simulator refuses a part with no height
+/** Everything solid in a part of the city round (x, y), for the simulators. The flight engine reads it (src/city.cpp), so
+ *  only the pages that load that can ask. */
+export function footprints(engine: KestrelModule, city: City, size = SIZE, x = 0, y = 0): Footprint[] {
+  const { buffer, byteOffset } = city.prisms,
+    end = city.deckPoints.byteOffset + city.deckPoints.byteLength;
+  const words = new Uint8Array(buffer, byteOffset, end - byteOffset),
+    counts = new Uint8Array(Uint32Array.from(SECTIONS, (name) => city[name].length / LAYOUT[name]).buffer);
+  let at = engine.ccall("kl_footprints", "number", ["array", "number", "array", "number", "number", "number"], [words, words.length, counts, size, x, y]) / 8;
+  if (!at) throw new Error(engine.ccall("kl_error", "string", [], []));
+  const next = () => engine.HEAPF64[at++];
+  return Array.from({ length: next() }, () => {
+    const [base, top, rise, rings] = [next(), next(), next(), next()];
+    const [ring, ...holes] = Array.from({ length: rings }, () => Array.from({ length: next() }, (): [number, number] => [next(), next()]));
+    return { ring, ...(holes.length && { holes }), base, top, rise };
+  });
 }
 
 /** Bytes per vertex: x, y (1/65535 of the square), z, wall base and top (dm), distance along the

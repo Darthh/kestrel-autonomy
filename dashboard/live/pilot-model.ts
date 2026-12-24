@@ -1,6 +1,6 @@
 // Local east / north / up metres. Land cover cells are 10 m wide.
 // The surface is a vertex grid. Contacts must interpolate the triangles actually drawn.
-import { SECTIONS, cityMesh, footprints, unpack } from "./beam-model.ts";
+import { SECTIONS, SIZE, cityMesh, footprints, unpack } from "./beam-model.ts";
 import type { City, Footprint } from "./beam-model.ts";
 
 export const WIDTH = 20000,
@@ -397,6 +397,8 @@ export class Plains implements Terrain {
   declare flat: Uint16Array;
   /** The whole map, 10 m to a pixel. The sharp photos come in tiles. */
   declare photo: HTMLImageElement;
+  /** Reads the buildings' outlines. Whoever makes this sets it before the first block is asked for. */
+  declare engine: KestrelModule;
   /** Each block's words, and how many each section has. */
   index = new Map<number, { words: Uint16Array; counts: Record<keyof City, number> }>();
   blocks = new Map<number, Block>();
@@ -484,14 +486,13 @@ export class Plains implements Terrain {
     block = { x, y, city: null, solids: [] };
     if (entry) {
       block.city = unpack(entry.words.slice().buffer, SECTIONS.map((name) => entry.counts[name])).city;
-      block.solids = footprints(block.city).map((part) => {
-        const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
-        const ring = part.ring.map(place);
+      block.solids = footprints(this.engine, block.city, SIZE, x, y).map((part) => {
+        const { ring } = part;
         const xs = ring.map((p) => p[0]),
           ys = ring.map((p) => p[1]);
         const side = (i: number) => Math.hypot(ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]);
         const across = Math.min(side(0), side(1));
-        return { ...part, ring, holes: part.holes?.map((hole) => hole.map(place)), across, fence: ring.length === 4 && across < 0.6, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+        return { ...part, across, fence: ring.length === 4 && across < 0.6, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
       });
     }
     this.blocks.set(key, block);
