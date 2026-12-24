@@ -25,6 +25,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       (void)decode<SetPositionTargetLocalNed>(*f);
       (void)decode<SetPositionTargetGlobalInt>(*f);
       (void)decode<ParamSet>(*f);
+      (void)decode<EstimatorStatus>(*f);
+      (void)decode<DistanceSensor>(*f);
+      (void)decode<StatusText>(*f);
       (void)server.handle(*f, seq);
       (void)encode(*f);
       (void)signing.check(*f);
