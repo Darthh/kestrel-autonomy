@@ -33,9 +33,10 @@ def test_taking_conditions_away_leaves_the_rest_as_it_was():
 
 
 def test_taking_an_imu_error_away_does_not_bring_back_the_one_of_its_profile():
-    config = {"imu_profile": "mems", "vib_accel": "60", "accel_scale": "0"}
+    calm = {"wind_speed": "0", "wind_gust": "0", "imu_profile": "mems", "accel_scale": "0"}
+    config = calm | {"vib_accel": "60"}
     assert set(investigate.conditions(config)) == {("imu_profile", 0), ("vib_accel", 0)}
-    assert investigate.without(config, {("vib_accel", 0)}) == {"imu_profile": "mems", "vib_accel": "0", "accel_scale": "0"}
+    assert investigate.without(config, {("vib_accel", 0)}) == calm | {"vib_accel": "0"}
 
 
 def test_the_simulator_knows_every_condition_and_accepts_its_harmless_value(tmp_path):
