@@ -35,6 +35,7 @@ struct Guidance {
   // Start of a survey lane ending at target, which a wing follows as a line. NaN: fly at target.
   Vec3 origin = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
   Vec3 accel = Vec3::Zero();  // a trajectory's acceleration, fed forward
+  double pass = -1.0;         // m/s to pass the target at, on the line from origin; below 0: fly at the target and stop
 };
 
 // What the autonomy can see on a tick. It never sees the truth.
@@ -193,6 +194,10 @@ class Mission {
   // tracked with feed-forward, when there are no zones or jammers to route around.
   bool usesTrajectory() const;
   bt::Status followTrajectory(bool entering);
+  // trajectory = flythrough: along the line of each leg, at the speed its corner can be turned at.
+  bool fliesThrough() const;
+  Vec3 legStart(std::size_t i) const;       // of the leg that ends at waypoint i
+  double passSpeed(std::size_t i) const;  // m/s
   DeckState deckNow() const;          // the last broadcast, dead-reckoned to now
   Vec3 homeNow() const;               // the pad, or the deck's landing spot
   void log(std::string kind, std::string detail = "");
