@@ -3,5 +3,8 @@
   "name": "kestrel-autonomy",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "site" },
-  "routes": [{ "pattern": "kestrel-autonomy.com", "custom_domain": true }]
+  "routes": [
+    { "pattern": "kestrel-autonomy.com", "custom_domain": true },
+    { "pattern": "www.kestrel-autonomy.com", "custom_domain": true }
+  ]
 }
