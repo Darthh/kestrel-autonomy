@@ -80,7 +80,7 @@ void ImmTrack::predictTo(double now) {
   }
   mu_ = next;
   for (std::size_t j = 0; j < 2; ++j) {
-    Model& m = mixed[j];
+    Model& m = models_[j] = mixed[j];
     if (j == kStraight) {  // no turn, and nothing known of the next one
       m.x(4) = 0.0;
       m.P.row(4).setZero();
@@ -97,7 +97,6 @@ void ImmTrack::predictTo(double now) {
       m.P(4, 4) += sq(kTurnJerk) * dt;
     }
   }
-  models_ = mixed;
 }
 
 void ImmTrack::update(const Vec2& z, const Mat2& R) {
