@@ -6,7 +6,10 @@ uniform vec3 eye;
 uniform mat3 axes;
 uniform vec2 lens;
 uniform float seconds, nearest;
-uniform sampler2D photo, grain, cover, planNear, planFar;
+uniform sampler2D whole, grain, cover, planNear, planFar;
+uniform highp sampler2DArray photo;  // sharp photos of the tiles round the camera
+uniform highp isampler2D slots;      // which layer of them each tile has, or -1
+const float TILES = 10.;
 uniform vec3 windows[2];  // the squares pilot-ground.ts has painted: middle and width
 uniform vec3 pad;         // the landing pad: middle and radius
 uniform highp isampler2D grid;
@@ -121,6 +124,13 @@ in vec3 world;
 in float shade;
 uniform sampler2D detail, turf;
 out vec4 color;
+// The sharp photo where it has arrived, and the small one of the whole map elsewhere.
+vec3 photoAt(vec2 coord) {
+  vec2 q = clamp(coord,.00001,.99999)*TILES, dx = dFdx(q), dy = dFdy(q);
+  int layer = texelFetch(slots,ivec2(q),0).r;
+  if (layer<0) return textureGrad(whole,q/TILES,dx/TILES,dy/TILES).rgb;
+  return textureGrad(photo,vec3(fract(q),layer),dx,dy).rgb;
+}
 void main() {
   vec2 p = world.xy;
   float d = distance(world,eye);
@@ -133,7 +143,7 @@ void main() {
   float drawn = max(in0,in1);
   // The photo mixes roofs, trees and yards into its pixels. In town, take the colour of the area instead.
   float town = smoothstep(.2,.8,surface.a)*drawn;
-  vec3 col = soil(mix(texture(photo,coord).rgb,textureLod(photo,coord,3.6).rgb,town*.85));
+  vec3 col = soil(mix(photoAt(coord),textureLod(whole,coord,1.6).rgb,town*.85));
   float near = 1.-smoothstep(130.,930.,d);
   float clump = noise(p*.091)*.5+noise(p*.39)*.3+noise(p*1.9)*.2;
   float small = noise(p*5.1)*.55+noise(p*17.)*.45;
@@ -288,7 +298,9 @@ void main() {
   if (textureLod(planNear,q0,1.).a>.3 && planEdge(q0)>.5) return;
   vec4 land = textureLod(cover,uv(pos),0.);
   if (land.b>.4) return;
-  vec3 photoed = textureLod(photo,uv(pos),land.a>.5 ? 3.6 : 1.).rgb;
+  vec2 at = uv(pos)*TILES;
+  int layer = texelFetch(slots,ivec2(at),0).r;
+  vec3 photoed = land.a>.5 || layer<0 ? textureLod(whole,uv(pos),land.a>.5 ? 1.6 : 0.).rgb : textureLod(photo,vec3(fract(at),layer),1.).rgb;
   vec3 base = soil(photoed);
   float green = smoothstep(-.02,.08,base.g-max(base.r,base.b)), bright = dot(base,vec3(.3,.6,.1));
   float patchy = noise(pos*.13)*.6+noise(pos*.6)*.4;

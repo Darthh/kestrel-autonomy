@@ -15,7 +15,7 @@ import {
   pad,
 } from "./pilot-model.ts";
 import type { DroneName, FlightMode, MapLabel, MapView, PilotWasm, Site, Sticks } from "./pilot-model.ts";
-import { FlightScene } from "./pilot-scene.ts";
+import { FlightScene, prepare } from "./pilot-scene.ts";
 import { drawHud, drawMap } from "./pilot-hud.ts";
 import { distance, clock } from "./geography.ts";
 
@@ -43,6 +43,8 @@ const movement = [
 let f: Flight<Plains>,
   scene: FlightScene | undefined,
   running = false,
+  /** In flight, held back until the buildings below arrive. */
+  held = false,
   last: number,
   accumulator = 0,
   frame: number,
@@ -97,11 +99,20 @@ function draw(force = false, input = sticks) {
   const projection = scene.draw(f, camera);
   const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
   // A paused view still fills in the towns and streets that are being built.
-  if ((scene.pending || late) && !running)
-    filling ||= requestAnimationFrame(() => {
-      filling = 0;
-      if (!running) draw(true);
-    });
+  if ((scene.pending || late) && !running) refill();
+}
+function refill() {
+  filling ||= requestAnimationFrame(() => {
+    filling = 0;
+    if (!running) draw(true);
+  });
+}
+/** Show what has just been loaded. In flight the next picture does. */
+function arrived() {
+  if (running || !scene) return;
+  if ($<HTMLDialogElement>("mapPanel").open) preview();
+  if ($<HTMLDialogElement>("brief").open) drawMap($<HTMLCanvasElement>("route"), f, null, true);
+  refill();
 }
 function resize() {
   if (!scene || !view.clientWidth || !view.clientHeight) return;
@@ -192,6 +203,13 @@ function tick(now: number) {
   accumulator += elapsed;
   const input = sample();
   const grounded = f.grounded;
+  // Hover rather than fly through buildings that are still on their way.
+  const wait = !f.terrain.built(f.x, f.y, 400);
+  if (wait) accumulator = 0;
+  if (wait !== held) {
+    held = wait;
+    status();
+  }
   while (accumulator >= DT && !f.outcome) {
     f.step(input);
     accumulator -= DT;
@@ -239,9 +257,11 @@ function status() {
   $("status").textContent = f.outcome
     ? "Stopped"
     : running
-      ? f.grounded
-        ? "Ground"
-        : "Flying"
+      ? held
+        ? "Loading"
+        : f.grounded
+          ? "Ground"
+          : "Flying"
       : f.time
         ? "Paused"
         : "Ready";
@@ -401,16 +421,19 @@ function preview() {
   const height = +$<HTMLSelectElement>("height").value,
     roof = f.terrain.roof(pin.x, pin.y),
     z = roof ?? f.terrain.ground(pin.x, pin.y);
+  const here = f.terrain.built(pin.x, pin.y);
   const obstacle = f.terrain.collision(pin.x, pin.y, z + height + 0.2);
   const invalid = obstacle || (roof == null && !height && f.terrain.land(pin.x, pin.y) === 80);
   $<HTMLSelectElement>("height").options[0].textContent = roof == null ? "On the ground" : "On the roof";
-  $<HTMLButtonElement>("relocate").disabled = !!invalid;
-  $("detail").textContent = invalid
-    ? "Choose a clear spot or start higher."
-    : (pin.uk ? pin.uk + " · " : "") +
-      (roof != null
-        ? "Flat roof · " + Math.round(z - f.terrain.ground(pin.x, pin.y)) + " m above ground"
-        : "Surface elevation " + Math.round(z) + " m");
+  $<HTMLButtonElement>("relocate").disabled = !here || !!invalid;
+  $("detail").textContent = !here
+    ? "Loading the buildings here…"
+    : invalid
+      ? "Choose a clear spot or start higher."
+      : (pin.uk ? pin.uk + " · " : "") +
+        (roof != null
+          ? "Flat roof · " + Math.round(z - f.terrain.ground(pin.x, pin.y)) + " m above ground"
+          : "Surface elevation " + Math.round(z) + " m");
   mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
 }
 function openMap() {
@@ -639,6 +662,7 @@ view.addEventListener("webglcontextlost", (e) => {
 });
 $("retry").onclick = () => location.reload();
 try {
+  const graphics = prepare(view);
   const [terrain, wasm] = await Promise.all([Plains.load(), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
   if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
   f = new Flight(wasm, terrain);
@@ -648,7 +672,8 @@ try {
   selectDrone();
   f.reset();
   $("again").textContent = "Restart mission";
-  scene = new FlightScene(view, terrain);
+  scene = new FlightScene(graphics, terrain);
+  terrain.arrived = arrived;
   $("display").hidden = false;
   for (const id of ["reset", "run", "mapButton", "drone", "mission"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
   $("load").hidden = true;
