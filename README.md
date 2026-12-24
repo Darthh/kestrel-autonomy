@@ -153,6 +153,7 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 11.2 m worst drift; the filter stays honest (NEES 3.2) once its noise is inflated |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home about 64 s after losing VO; lands inside the filter's 3σ |
 | `imu_fault_redundant` | Yaw gyro freezes mid-survey, three navigation channels | Changes to a spare in 0.5 s and **finishes the survey** |
+| `no_compass` | No compass from take-off | Finds its heading from GPS velocity within 15 s and finishes; worst error 3.5 m, against 855 m |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | Terrain matching lets it **finish the survey** |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 28 s |
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |

@@ -35,7 +35,7 @@ LISTS = {
     "gps_jammers": "GPS jammer", "gps_spoofers": "GPS spoofer", "gnss_canyons": "GNSS canyon",
     "sat_faults": "satellite fault", "vo_outages": "visual odometry outage", "link_losses": "link loss",
     "comm_jammers": "radio jammer", "gyro_stuck": "stuck gyro", "gyro_offsets": "drifting gyro", "baro_frozen": "frozen barometer",
-    "baro_biases": "barometer bias", "mag_disturbances": "magnetometer disturbance",
+    "baro_biases": "barometer bias", "mag_disturbances": "magnetometer disturbance", "mag_outages": "magnetometer outage",
     "airspeed_faults": "iced pitot", "motor_failures": "motor failure", "wind_changes": "wind change",
     "no_fly_zones": "no-fly zone", "air_defenses": "air defense", "map_featureless": "featureless ground",
     "platforms": "platform", "agent_failures": "drone failure", "agent_returns": "drone recall",
@@ -50,7 +50,7 @@ VALUES = {
     "accel_scale": "0", "gyro_scale": "0", "imu_misalign": "0", "accel_temp": "0", "gyro_temp": "0",
     "imu_warmup": "0", "vib_accel": "0", "vib_gyro": "0", "accel_range": "0",
     "accel_bias0": None, "gyro_bias0": None, "accel_bias_rw": None, "gyro_bias_rw": None, "gps_sigma_h": None,
-    "gps_sigma_v": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
+    "gps_sigma_v": None, "gps_vel_sigma": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
     "vo_bias_sigma": None, "vo_bias_tau": None, "vo_scale_sigma": None, "vo_delay": None, "drag_sigma": None,
     "airspeed_sigma": None, "flow_sigma": None, "lidar_sigma": None, "coop_sigma": None,
 }

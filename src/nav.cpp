@@ -22,6 +22,7 @@ const char* toString(Sensor sensor) {
     case Sensor::Flow: return "flow";
     case Sensor::Lidar: return "lidar";
     case Sensor::Anomaly: return "anomaly";
+    case Sensor::GpsVelocity: return "gps_velocity";
   }
   return "unknown";
 }
@@ -46,6 +47,14 @@ Measurement gpsMeasurement(const Vec3& position, const Mat3& cov) {
   m.sensor = Sensor::Gps;
   m.z = position;
   m.R = cov;
+  return m;
+}
+
+Measurement gpsVelocityMeasurement(const Vec3& velocity, Scalar sigma) {
+  Measurement m;
+  m.sensor = Sensor::GpsVelocity;
+  m.z = velocity;
+  m.R = MeasMat::Identity(3, 3) * sq(sigma);
   return m;
 }
 
@@ -205,6 +214,7 @@ Vec3 airVelocityBody(const NavState& x) {
 MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor, const Vec3& axis) {
   switch (sensor) {
     case Sensor::Gps: return x.p;
+    case Sensor::GpsVelocity: return x.v;
     case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
     case Sensor::Mag: return MeasVec::Constant(1, yawOf(x.q.toRotationMatrix()));
     case Sensor::Vo: return x.scale * (x.q.toRotationMatrix().transpose() * x.v) + x.bvo;
@@ -236,6 +246,10 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
     case Sensor::Gps:
       H = MeasJac::Zero(3, kNavDim);
       H.block(0, P, 3, 3).setIdentity();
+      break;
+    case Sensor::GpsVelocity:
+      H = MeasJac::Zero(3, kNavDim);
+      H.block(0, V, 3, 3).setIdentity();
       break;
     case Sensor::Baro:
       H = MeasJac::Zero(1, kNavDim);

@@ -49,6 +49,7 @@ add_library(kestrel
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
+  src/yaw_estimator.cpp
   src/perception.cpp
   src/aero.cpp
   src/trainer.cpp
@@ -162,7 +163,8 @@ if(KESTREL_BUILD_TESTS)
     tests/test_trajectory.cpp
     tests/test_utm.cpp
     tests/test_trainer.cpp
-    tests/test_vehicle.cpp)
+    tests/test_vehicle.cpp
+    tests/test_yaw_estimator.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel kestrel_render GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)

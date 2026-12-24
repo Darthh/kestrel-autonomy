@@ -28,6 +28,7 @@
 #include "kestrel/gnss.hpp"
 #include "kestrel/terrain.hpp"
 #include "kestrel/vehicle.hpp"
+#include "kestrel/yaw_estimator.hpp"
 
 namespace kestrel {
 namespace {
@@ -67,6 +68,10 @@ constexpr double kShipNavSigma = 0.3;       // m per axis, the ship's own broadc
 // A spare navigation channel takes over once the active one has refused this many more of its
 // recent measurements: half of what isolates a sensor, so before a bad IMU costs a good compass.
 constexpr int kChannelMargin = 6;
+// The backup heading (yaw_estimator.hpp) overrules the compass once GPS velocity favours it over the
+// main filter by this log-likelihood ratio. With a good compass it stayed under 9 in every scenario
+// but the ones that spoof GPS or the gyro; a compass 3 degrees off passes 30.
+constexpr double kBackupEvidence = 15.0;
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
 
@@ -112,7 +117,14 @@ struct NavChannel {
   ImuSample imu{Vec3::Zero(), Vec3::Zero()};         // the latest sample, as the filter got it
   DeepPtr<NavFilter> nav;
   DeepPtr<NavFilter> reference;  // GPS-free: the yardstick the spoofing monitor compares GPS against
-  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health;
+  std::optional<YawEstimator> backup;  // backup_yaw: the heading without the compass
+  double evidence = 0.0;               // CUSUM of how much better it explains GPS velocity than `nav` does
+  double compass_off = 0.0;            // rad, the compass against `nav`, smoothed over 1 s
+  bool compass_trusted = true;         // false for good once the backup has shown the compass wrong
+  bool heading_known = true;           // false after a take-off without a compass, until the backup finds it
+  bool heading_doubted = false;        // the backup contradicts the compass, or the heading held without one
+  bool on_backup = false;
+  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health;
   StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
   bool imu_ok = true;
   int failed_gyro_axis = -1;
@@ -126,7 +138,7 @@ struct NavChannel {
   bool usable() const { return imu_ok && nav->state().p.allFinite(); }
   int rejects() const {
     return gps_health.rejects() + baro_health.rejects() + mag_health.rejects() + map_health.rejects() + anomaly_health.rejects() +
-           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects();
+           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects();
   }
 };
 
@@ -278,6 +290,7 @@ struct AgentSim::State : NavChannel {
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
+    gps_vel_rng = Rng(seed + 89);
     target_rng = Rng(seed + 71);
     if (s.mag_nav) anomaly_rng.emplace(seed + 79);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
@@ -316,6 +329,12 @@ struct AgentSim::State : NavChannel {
     x0.q = vehicle.truth().q * expQuat(Vec3(rng.normal(sd(6)), rng.normal(sd(7)), rng.normal(sd(8))));
     MatN P0 = MatN::Zero();
     P0.diagonal() = sd.cwiseAbs2();
+    if (s.backup_yaw) backup.emplace(params, x0, P0);
+    if (blind_start) {  // nothing on the pad tells the heading
+      x0.q = expQuat(Vec3(0.0, 0.0, 2.0 * kPi * gps_vel_rng.uniform())) * x0.q;
+      nav::widenHeading(x0, P0, sq(kPi) / 3.0);
+      heading_known = !backup;
+    }
     nav = makeFilter(s.filter, params, x0, P0);
     if (s.spoof_monitor) reference = makeFilter("eskf", params, x0, P0);
     if (s.gnss_tight) nav->enableClock(300.0, 2.0, kClockBiasRw, kClockDriftRw);  // learnt from the first epochs
@@ -329,6 +348,8 @@ struct AgentSim::State : NavChannel {
       c.bg = c.turn_on.gyro;
       c.nav = nav->clone();
       if (reference) c.reference = reference->clone();
+      c.backup = backup;
+      c.heading_known = heading_known;
     }
 
     dt = 1.0 / spec.imu_rate;
@@ -441,6 +462,8 @@ struct AgentSim::State : NavChannel {
   Vec2 rx_clock{40.0, 0.3};       // tight GNSS's receiver clock: bias m, drift m/s
   double last_gnss_t = -1.0;      // the previous receiver epoch
   double last_touchdown = -1.0;
+  Rng gps_vel_rng{0};  // GPS velocity, and the heading a start without a compass guesses: their own stream
+  bool blind_start = inAny(s.mag_outages, 0.0);
   Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
   long airspeed_every = 1, flow_every = 1, lidar_every = 1;
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
@@ -687,10 +710,65 @@ struct AgentSim::State : NavChannel {
         if (c.reference) c.reference->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
       }
       c.gps_health.clear();
+      c.gps_vel_health.clear();
       c.baro_health.clear();
       c.mag_health.clear();
     }
     if (c.failed_gyro_axis >= 0) c.imu.gyro(c.failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
+  }
+
+  bool compassUsed(const NavChannel& c, double t) const {
+    return c.compass_trusted && c.mag_health.healthy() && !inAny(s.mag_outages, t);
+  }
+
+  // The backup heading at work, after each GPS velocity. `fix` is the position that came with it.
+  void useBackupYaw(NavChannel& c, const Measurement& fix, double t, std::vector<Event>* log) {
+    if (!c.backup) return;
+    const YawEstimator::Solution b = c.backup->solution();
+    // A broken IMU misleads the backup as well.
+    const bool converged = c.imu_ok && b.sigma < YawEstimator::kFound, compass = compassUsed(c, t);
+    // A heading that differs from the backup's does not say which of the two is wrong: a drifting gyro
+    // misleads the backup too. How well each explains the GPS velocity does. A false GPS upsets the
+    // filter but not the compass, so it is the compass that has to disagree, as long as there is one.
+    const double off = nav::headingBetween(c.nav->state().q, b.x.q) + (compass ? c.compass_off : 0.0);
+    const double sigma = compass ? 0.5 * spec.mag_sigma : nav::headingSigma(c.nav->state(), c.nav->cov());
+    c.heading_doubted = c.compass_trusted && converged && std::abs(off) > 3.0 * std::hypot(b.sigma, sigma);
+    const bool wrong = c.heading_doubted && c.evidence > kBackupEvidence;
+    if (wrong || (!c.heading_known && c.imu_ok)) {
+      // The whole solution, not just its heading: the wrong one has bent the velocity, position and
+      // biases as well. The GPS-free twin starts again with it, or its drift would be blamed on GPS.
+      c.nav->reset(b.x, b.P);
+      c.nav->update(fix);  // the backup never sees a position: after a GPS outage its own is far off
+      if (c.reference) c.reference->reset(c.nav->state(), c.nav->cov());
+      if (log != nullptr) spoof = SpoofMonitor();
+      c.gps_health.clear();
+      c.gps_vel_health.clear();
+      c.baro_health.clear();
+      if (!wrong) c.mag_health.clear();  // a late compass was refused for contradicting a guess
+      c.evidence = 0.0;
+      // One handover a flight: under a false GPS more of them would keep restarting the twin that finds it out.
+      c.heading_known = c.heading_known || converged;
+      c.compass_trusted = !wrong && (compass || !c.heading_known);
+    } else if (converged && !compass) {
+      // Both come from the same IMU and GPS, so the backup's heading replaces a worse one and never
+      // adds to it: noise that brings the filter's variance down to the backup's, not below.
+      const auto aid = [&](NavFilter& f) {
+        const double own = sq(nav::headingSigma(f.state(), f.cov())), theirs = sq(b.sigma);
+        if (own <= theirs) return;
+        const double noise = std::sqrt(own * theirs / (own - theirs));
+        const Mat3 R = b.x.q.toRotationMatrix();
+        f.update(vehicle.tailsitter() ? mag3Measurement(R.transpose() * magneticFieldNed(), noise * magneticFieldNed().x())
+                                      : magMeasurement(yawOf(R), noise));
+      };
+      aid(*c.nav);
+      if (c.reference) aid(*c.reference);
+    }
+    const bool on = (c.on_backup || converged) && !compassUsed(c, t);
+    if (log != nullptr && (wrong || (on && !c.on_backup))) {
+      log->push_back({t, "yaw_backup", (!wrong ? "no usable compass" : (compass ? "compass" : "heading") + (" off by " + fmt(off * 180.0 / kPi)) + " deg") +
+                                           "; heading from GPS velocity, 1-sigma " + fmt(b.sigma * 180.0 / kPi) + " deg"});
+    }
+    c.on_backup = on;
   }
 
   // Changes over to the best spare when the channel flown on has lost its IMU, or keeps refusing
@@ -794,7 +872,7 @@ bool AgentSim::State::step() {
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
       row.baro_ok = baro_health.healthy();
-      row.mag_ok = mag_health.healthy();
+      row.mag_ok = compassUsed(*this, t);
       row.imu_ok = imu_ok;
       row.safety = safety.overriding();
       row.wing = mission.wingMode();
@@ -898,7 +976,11 @@ bool AgentSim::State::step() {
 
     const Quat q_before = vehicle.truth().q;
     const Vec3 last_position = vehicle.truth().p;
-    const ImuSample own_imu = vehicle.step(accel_cmd, dt);
+    // A drone tilts by its own idea of north, so a heading error turns its thrust as well.
+    // shortcut: only after a start without a compass, elsewhere the few degrees are left out; needed
+    // everywhere to study control with a large heading error.
+    const Vec3 thrust = blind_start ? Vec3(expRot(Vec3(0.0, 0.0, nav::headingBetween(vehicle.truth().q, nav->state().q))) * accel_cmd) : accel_cmd;
+    const ImuSample own_imu = vehicle.step(thrust, dt);
     if (!s.boxes.empty()) {
       const Vec3 delta = vehicle.truth().p - last_position;
       const auto hit = traceBoxes(s.boxes, last_position, delta.normalized(), delta.norm(), s.rotor_spec.arm);
@@ -957,6 +1039,7 @@ bool AgentSim::State::step() {
     eachChannel([&](NavChannel& c, std::vector<Event>*) {
       c.nav->predict(c.imu.accel, c.imu.gyro, dt);
       if (c.reference) c.reference->predict(c.imu.accel, c.imu.gyro, dt);
+      if (c.backup) c.backup->predict(c.imu.accel, c.imu.gyro, dt);
       c.accel_sum += c.imu.accel;
       ++c.accel_count;
     });
@@ -999,12 +1082,23 @@ bool AgentSim::State::step() {
           gps_accepting = passed;
         }
         // The gate already stops jumps; the spoofing test judges the fixes the gate let through.
-        if (passed && gps_health.healthy() && reference &&
+        if (passed && gps_health.healthy() && reference && heading_known && !heading_doubted &&
             spoof.update(z.head<2>(), spec.gps_sigma_h, reference->state().p.head<2>(), reference->cov().topLeftCorner<2, 2>())) {
           gps_trusted = false;
           events.push_back({tn, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
           eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });
         }
+      }
+      if (s.gps_velocity && gps_trusted && have_fix) {
+        Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(spec.gps_vel_sigma);
+        // A false position that walks east reports that speed as well, once for each spoofer that walks it.
+        v.y() += s.gps_spoof_rate * ((spoof_start >= 0.0) + (spoof_entry >= 0.0));
+        const Measurement m = gpsVelocityMeasurement(v, spec.gps_vel_sigma);
+        eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+          if (c.backup) c.evidence = std::max(0.0, c.evidence - nav::logLikelihood(*c.nav, m) + c.backup->update(m));
+          fuse(*c.nav, m, c.gps_vel_health, "gps_velocity", tn, log);
+          useBackupYaw(c, gps, tn, log);
+        });
       }
     }
     if (n % baro_every == 0) {
@@ -1029,7 +1123,7 @@ bool AgentSim::State::step() {
         }
       });
     }
-    if (n % mag_every == 0) {
+    if (n % mag_every == 0 && !inAny(s.mag_outages, tn)) {
       const double disturbance = inAny(s.mag_disturbances, tn) ? s.mag_disturbance : 0.0;
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
         Rng* noise = c.unit == 0 ? nullptr : &c.noise;
@@ -1040,6 +1134,16 @@ bool AgentSim::State::step() {
         } else {
           m = magMeasurement(wrapPi(vehicle.magYaw(noise) + disturbance), spec.mag_sigma);
         }
+        if (!c.compass_trusted) return;
+        if (c.backup) {
+          const Mat3 R = c.nav->state().q.toRotationMatrix();
+          const auto offset = [&] {  // the compass's heading against the filter's
+            if (!vehicle.tailsitter()) return wrapPi(m.z(0) - yawOf(R));
+            const Vec3 field = R * Vec3(m.z);
+            return -std::atan2(field.y(), field.x());
+          };
+          c.compass_off += (offset() - c.compass_off) / spec.mag_rate;
+        }
         fuse(*c.nav, m, c.mag_health, "mag", tn, log);
         if (c.reference && c.mag_health.healthy()) c.reference->update(m);
       });
@@ -1048,7 +1152,7 @@ bool AgentSim::State::step() {
       const auto& field = s.mag_truth_grid.empty() ? s.mag_grid : s.mag_truth_grid;
       const auto sample = anomalyAt(field, s.mag_step, vehicle.truth().p.head<2>());
       bool used = false;
-      if (sample && !inAny(s.mag_disturbances, tn) && mag_health.healthy()) {
+      if (sample && !inAny(s.mag_disturbances, tn) && compassUsed(*this, tn)) {
         const double reading = sample->x() + s.mag_bias_nt + anomaly_rng->normal(s.mag_noise_nt);
         // Each filter linearizes at its own position. Only the scalar reading comes from truth.
         const auto measure = [&](const NavFilter& filter) -> std::optional<Measurement> {
