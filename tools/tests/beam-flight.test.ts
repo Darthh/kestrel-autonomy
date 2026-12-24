@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { models, specs } from "../../dashboard/live/airframes.ts";
-import { COMPANIES, project } from "../../dashboard/live/beam-companies.ts";
+import { COMPANIES, LANDMARKS, project } from "../../dashboard/live/beam-labels.ts";
 import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
 import { cross, dot } from "../../dashboard/live/beam-model.ts";
@@ -92,5 +92,16 @@ test("every company has a logo and a building in one of the two wide areas", () 
     assert.ok(existsSync(new URL(`../../dashboard/live/assets/companies/${logo}.png`, import.meta.url)), name);
     const inside = [[32.7089, -117.162, 10000], [32.861, -117.247, 8000]].some(([lat, lon, half]) => Math.abs(at[0] - lat) * 110900 < half && Math.abs(at[1] - lon) * 93600 < half);
     assert.ok(inside, name);
+  }
+});
+
+test("every landmark has a name of its own and lies in one of the areas", () => {
+  const areas: number[][] = ["san-diego-wide", "la-jolla-wide", "mission-bay", "miramar", "oceanside"].map(
+    (name) => JSON.parse(readFileSync(new URL(`../../dashboard/live/assets/beam/${name}/site.json`, import.meta.url), "utf8")).bounds3857
+  );
+  assert.equal(new Set(LANDMARKS.map((l) => l.name)).size, LANDMARKS.length);
+  for (const { name, at: [lat, lon] } of LANDMARKS) {
+    const [x, y] = [(6378137 * lon * Math.PI) / 180, 6378137 * Math.asinh(Math.tan((lat * Math.PI) / 180))];
+    assert.ok(areas.some(([w, s, e, n]) => x > w && x < e && y > s && y < n), name);
   }
 });

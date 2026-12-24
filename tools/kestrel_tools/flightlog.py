@@ -251,6 +251,15 @@ def convert(path: Path, out: Path) -> Path:
     return convert_ulog(path, out) if Path(path).suffix.lower() == ".ulg" else convert_dataflash(path, out)
 
 
+def _replayable(path: Path) -> bool:
+    """Whether a DataFlash log has the EKF's own full-rate IMU input (LOG_REPLAY=1) and enough GPS."""
+    log = read_dataflash(path)
+    if not {"RISI", "RFRH", "GPS"} <= log.keys():
+        return False
+    fixed = log["GPS"]["TimeUS"][log["GPS"]["Status"] >= 3]
+    return len(fixed) > 1 and fixed[-1] - fixed[0] > 90e6
+
+
 def fetch_sample(kind: str, folder: Path = runner.ROOT / "data" / "flightlogs") -> Path:
     """Download one public sample log (once). Raises OSError when offline."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -261,14 +270,19 @@ def fetch_sample(kind: str, folder: Path = runner.ROOT / "data" / "flightlogs") 
             return cached[-1]
         with urllib.request.urlopen(url, timeout=30) as r:
             index = r.read().decode("utf-8", "replace")
-        # The newest replay-test flight (LOG_REPLAY=1: full-rate IMU); short stubs are other tests.
+        # The newest replay-test flight. Its number changes with every autotest run, and most logs
+        # under this name are stubs or flights without the IMU data, so look inside.
         for name in sorted(set(re.findall(r'href="(ArduCopter-Replay-\d+\.BIN)"', index)), reverse=True):
             with urllib.request.urlopen(urllib.request.Request(url + name, method="HEAD"), timeout=30) as r:
-                if 5e6 <= int(r.headers.get("Content-Length", 0)) <= 4e7:
-                    url += name
-                    break
-        else:
-            raise OSError("no ArduCopter replay flight in the autotest index")
+                if not 5e6 <= int(r.headers.get("Content-Length", 0)) <= 4e7:
+                    continue
+            target = folder / name
+            with urllib.request.urlopen(url + name, timeout=120) as r:
+                target.write_bytes(r.read())
+            if _replayable(target):
+                return target
+            target.unlink()
+        raise OSError("no ArduCopter replay flight in the autotest index")
     target = folder / url.rsplit("/", 1)[-1]
     if not target.exists():
         with urllib.request.urlopen(url, timeout=120) as r:

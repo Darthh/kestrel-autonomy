@@ -259,7 +259,10 @@ test("a wide area comes whole: every photo tile, and every building in just one 
 });
 
 test("every area has a small picture of the whole square to show first", () => {
-  for (const name of AREAS) assert.ok(file(`assets/beam/${name}/whole.webp`).length < 5e6, name);
+  for (const name of AREAS) {
+    assert.ok(file(`assets/beam/${name}/whole.webp`).length < 5e6, name);
+    assert.ok(file(`assets/beam/${name}/whole-small.webp`).length < 5e5, name);
+  }
 });
 
 test("what lies ahead is built first, and what is left behind is freed", () => {

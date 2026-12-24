@@ -134,6 +134,18 @@ TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
   EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
 }
 
+TEST(Simulation, AFrozenBarometerIsSetAsideBeforeItDragsTheHeightAway) {
+  // Believed, it sinks the vehicle toward the ground and turns the spoofing test against a healthy GPS.
+  Scenario s = load("nominal");
+  s.baro_frozen = {{135.0, 250.0}};
+  AgentSim a(s, 1);
+  double worst = 0.0;
+  while (a.step()) worst = std::max(worst, std::abs(a.truth().p.z() - a.navigation().state().p.z()));
+  EXPECT_LT(worst, 3.0);
+  EXPECT_EQ(a.outcome(), "completed");
+  EXPECT_EQ(findEvent(a.result(), "gps_spoof_detected"), nullptr);
+}
+
 TEST(Simulation, AbortedTakeoffLandsDirectlyOnThePad) {
   Scenario s = load("nominal");
   s.altitude = 6000.0;
@@ -431,7 +443,8 @@ TEST(Simulation, ThreadedSeedsMatchOneThreadExactly) {
 // (behavior tree mid-sequence, plug-in skill, ship, terrain navigator, spoofing reference filter,
 // map camera, search camera and tracker).
 TEST(Simulation, ACopiedRunFliesOnExactlyAsTheOriginal) {
-  const char* names[] = {"link_loss", "ship_recovery", "skill_orbit", "terrain_nav", "gps_spoof", "map_nav", "sar_search", "vtol_survey"};
+  const char* names[] = {"link_loss", "ship_recovery", "skill_orbit", "terrain_nav", "gps_spoof", "map_nav", "sar_search", "vtol_survey",
+                         "gyro_drift_redundant", "unmapped_buildings"};
   parallelFor(std::size(names), 8, [&](std::size_t k) {
     const char* name = names[k];
     AgentSim original(load(name), 3);
@@ -516,5 +529,149 @@ TEST(Simulation, WaypointKeysAreCheckedLikeAnyOther) {
   Config c;
   c.set("waypoints=60 0 25");
   c.set("agents=2");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+}
+
+TEST(NavChannels, WithEveryImuFrozenTheDroneStillLandsInPlace) {
+  Scenario s = load("imu_fault_redundant");
+  s.faulty_channels = 3;
+  const RunResult r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "emergency_land");
+  EXPECT_EQ(findEvent(r, "nav_channel_switch"), nullptr);
+}
+
+TEST(NavChannels, AFaultTheChannelsShareMovesNothing) {
+  for (const char* name : {"gps_glitch", "gps_spoof", "mag_disturbance"}) {
+    Scenario s = load(name);
+    s.nav_channels = 3;
+    const RunResult r = runScenario(s, 1);
+    EXPECT_EQ(r.outcome, "completed") << name;
+    EXPECT_EQ(findEvent(r, "nav_channel_switch"), nullptr) << name;
+  }
+}
+
+TEST(NavChannels, SparesLeaveAHealthyFlightUnchanged) {
+  // Their sensors draw from streams of their own, so the channel flown on sees the same flight.
+  Scenario s = load("nominal");
+  AgentSim one(s, 1);
+  s.nav_channels = 3;
+  AgentSim three(s, 1);
+  while (one.step()) ASSERT_TRUE(three.step());
+  EXPECT_EQ(one.truth().p, three.truth().p);
+  EXPECT_EQ(one.navigation().cov(), three.navigation().cov());
+}
+
+TEST(ImuErrors, MakeTheFilterOverconfidentUntilItsNoiseIsInflated) {
+  // The mean NEES of the position over a few flights: 3 is honest, and real logs give 5 and up at
+  // the datasheet's noise (docs/REFERENCE.md, Real flight data).
+  Scenario s = load("imu_realistic");
+  const auto nees = [&s] {
+    double sum = 0.0;
+    long n = 0;
+    for (int seed = 1; seed <= 4; ++seed) {
+      AgentSim sim(s, seed);
+      while (sim.step()) {
+        const Vec3 e = sim.truth().p - sim.navigation().state().p;
+        sum += e.dot(sim.navigation().cov().topLeftCorner<3, 3>().inverse() * e);
+        ++n;
+      }
+    }
+    return sum / static_cast<double>(n);
+  };
+  EXPECT_LT(nees(), 6.0);
+  s.imu_noise_scale = 1.0;
+  EXPECT_GT(nees(), 12.0);
+}
+
+TEST(ImuErrors, EveryChannelsImuHasItsOwn) {
+  Scenario s = load("imu_fault_redundant");
+  useMems(s.sensors);
+  s.imu_noise_scale = 16.0;
+  const RunResult r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "completed");
+  EXPECT_NE(findEvent(r, "nav_channel_switch"), nullptr);
+}
+
+namespace {
+double worstNavError(Scenario s, int seed) {
+  AgentSim sim(std::move(s), seed);
+  double worst = 0.0;
+  while (sim.step()) worst = std::max(worst, (sim.truth().p - sim.navigation().state().p).norm());
+  return worst;
+}
+}  // namespace
+
+TEST(BackupYaw, KeepsTheRouteWithABadCompassOrNone) {
+  for (const char* name : {"compass_offset", "no_compass"}) {
+    Scenario s = load(name);
+    EXPECT_LT(worstNavError(s, 1), 5.0) << name;
+    s.nav_channels = 3;
+    EXPECT_LT(worstNavError(s, 1), 5.0) << name << " with spares";
+    s.nav_channels = 1;
+    s.backup_yaw = false;
+    EXPECT_GT(worstNavError(s, 1), 50.0) << name;
+  }
+}
+
+TEST(BackupYaw, LeavesAGoodCompassAlone) {
+  Scenario s = load("nominal");
+  s.gps_velocity = true;
+  AgentSim without(s, 1);
+  s.backup_yaw = true;
+  AgentSim with(s, 1);
+  while (without.step()) ASSERT_TRUE(with.step());
+  EXPECT_EQ(without.truth().p, with.truth().p);
+  EXPECT_EQ(without.navigation().cov(), with.navigation().cov());
+}
+
+TEST(BackupYaw, SpoofedGpsIsStillFoundOut) {
+  // Handing over again and again would keep restarting the GPS-free solution that the test needs.
+  for (const char* compass : {"good", "off", "dead"}) {
+    Scenario s = load("gps_spoof");
+    s.gps_velocity = s.backup_yaw = true;
+    if (compass == std::string("off")) s.mag_disturbances = {{0.0, 1200.0}};
+    if (compass == std::string("dead")) s.mag_outages = {{0.0, 1200.0}};
+    s.mag_disturbance = 0.1;
+    for (int seed = 1; seed <= 4; ++seed) {
+      const RunResult r = runScenario(s, seed);
+      const Event* found = findEvent(r, "gps_spoof_detected");
+      ASSERT_NE(found, nullptr) << compass << " compass, seed " << seed;
+      EXPECT_GT(found->t, 120.0) << compass << " compass, seed " << seed;
+      EXPECT_LT(found->t, 165.0) << compass << " compass, seed " << seed;
+    }
+  }
+}
+
+TEST(BackupYaw, AHandoverRightAfterAGpsOutageDoesNotSendTheDroneHome) {
+  Scenario s = load("compass_offset");
+  s.mag_disturbance = 0.1;
+  s.mag_disturbances = {{195.0, 1200.0}};
+  s.gps_outages = {{60.0, 200.0}};
+  for (int seed = 1; seed <= 4; ++seed) {
+    const RunResult r = runScenario(s, seed);
+    EXPECT_EQ(r.outcome, "completed") << seed;
+    EXPECT_NE(findEvent(r, "yaw_backup"), nullptr) << seed;
+  }
+}
+
+TEST(BackupYaw, ACompassThatComesBackIsUsed) {
+  Scenario s = load("no_compass");
+  s.mag_outages = {{0.0, 4.0}};  // back while the drone still flies on a guess, which it contradicts
+  for (int seed = 1; seed <= 20; ++seed) {
+    EXPECT_LT(worstNavError(s, seed), 5.0) << seed;
+    const RunResult r = runScenario(s, seed);
+    const Event* backup = findEvent(r, "yaw_backup");  // only a heading found before the compass came back
+    EXPECT_TRUE(backup == nullptr || backup->t < 4.0) << seed;
+  }
+}
+
+TEST(BackupYaw, NeedsGpsVelocity) {
+  Config c;
+  c.set("backup_yaw=1");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+  c.set("gps_velocity=1");
+  EXPECT_TRUE(Scenario::fromConfig(c).backup_yaw);
+  c.set("gnss_pseudorange=1");
+  c.set("gnss_tight=1");
   EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
 }

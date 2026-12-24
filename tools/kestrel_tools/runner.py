@@ -19,6 +19,9 @@ INSTALLED = (PACKAGE / "bin").is_dir()  # from a wheel, with the programs and sc
 ROOT = Path.cwd() if INSTALLED else PACKAGE.parents[1]  # installed: for results and data only, never for code
 SCENARIO_DIR = (PACKAGE if INSTALLED else ROOT) / "scenarios"
 TEXT_COLUMNS = {"mode", "behavior"}
+# What the programs are started with. Left to inherit, they would read this process's own environment while other
+# threads run, and one that changes it then (pytest does, at each test) fails the start with "Errno 14, Bad address".
+ENVIRONMENT = dict(os.environ)
 
 
 class InvalidScenario(RuntimeError):
@@ -28,7 +31,7 @@ class InvalidScenario(RuntimeError):
 def _execute(cmd: list[str], scenario: str, seed, timeout: float = 180) -> None:
     label = f"{Path(cmd[0]).stem} failed for {scenario} seed {seed}"
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout, env=ENVIRONMENT)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{label}: timed out after {exc.timeout} s") from exc
     if proc.returncode:

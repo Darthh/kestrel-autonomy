@@ -85,7 +85,7 @@ If NIS exceeds the 99.9 % chi-square quantile for the measurement dimension (10.
 
 $$K = P H^\top S^{-1}, \qquad \delta x = K r, \qquad P \leftarrow (I - KH) P (I - KH)^\top + K R_m K^\top$$
 
-The Joseph form is evaluated expanded, $P - K(PH^\top)^\top - (PH^\top)K^\top + KSK^\top$, so every product is $21 \times m$ instead of $21 \times 21$. The iterated variant re-linearises $h$ at each new estimate (Gauss-Newton): $\delta x_{i+1} = K_i\,[\,r(z, h(x_i)) + H_i (x_i \boxminus \hat x)\,]$.
+The Joseph form is evaluated expanded, $P - K(PH^\top)^\top - (PH^\top)K^\top + KSK^\top$. With $A = PH^\top - \tfrac12 KS$ that is $P - (KA^\top + AK^\top)$: one product of $21 \times m$ by $m \times 21$, whose result is exactly symmetric. The iterated variant re-linearises $h$ at each new estimate (Gauss-Newton): $\delta x_{i+1} = K_i\,[\,r(z, h(x_i)) + H_i (x_i \boxminus \hat x)\,]$.
 
 The UKF draws $2n$ sigma points $\hat x \boxplus \pm\sqrt{n}\,L_i$ (with $\lambda = 0$ every weight is $1/2n$), propagates them through the same strapdown model, and recovers the mean and covariance in the error space relative to the propagated centre point.
 

@@ -23,12 +23,16 @@ bool SensorHealth::record(bool passed_gate) {
   window_[next_] = !passed_gate;
   next_ = (next_ + 1) % kWindow;
   count_ = std::min(count_ + 1, kWindow);
-  const int rejects = static_cast<int>(std::count(window_.begin(), window_.begin() + static_cast<long>(count_), true));
+  const int rejected = rejects();
   const bool was = healthy_;
-  if (healthy_ && rejects >= max_rejects_) healthy_ = false;
+  if (healthy_ && rejected >= max_rejects_) healthy_ = false;
   // Re-admit only after a full window of passing innovations.
-  if (!healthy_ && count_ == kWindow && rejects == 0) healthy_ = true;
+  if (!healthy_ && count_ == kWindow && rejected == 0) healthy_ = true;
   return healthy_ != was;
+}
+
+int SensorHealth::rejects() const {
+  return static_cast<int>(std::count(window_.begin(), window_.begin() + static_cast<long>(count_), true));
 }
 
 bool StuckDetector::update(const Vec3& reading) {

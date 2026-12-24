@@ -9,6 +9,7 @@ import {
   WIDTH,
   BLOCK,
   COVER,
+  TILES,
   Plains,
   starts,
   cameraPose,
@@ -19,6 +20,9 @@ import {
   places,
   sites,
   mgrs,
+  photoFile,
+  tileName,
+  tilesAt,
 } from "../../dashboard/live/pilot-model.ts";
 import type { Drone, Flight } from "../../dashboard/live/pilot-model.ts";
 
@@ -26,7 +30,9 @@ const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name: string) => readFileSync(new URL(name, live));
 const read = (name: string) => gunzipSync(file("assets/plains/" + name + ".bin"));
 const words = (name: string) => new Uint16Array(new Uint8Array(read(name)).buffer);
-const map = new Plains(new Int16Array(words("surface").buffer), read("cover"), words("city"), words("ground"));
+const map = new Plains(new Int16Array(words("surface").buffer), read("cover"), words("ground"));
+const tiles = Array.from({ length: TILES ** 2 }, (_, tile) => tile);
+for (const tile of tiles) map.settle(tile, words("city-" + tileName(tile)));
 const all = Array.from({ length: (WIDTH / BLOCK) ** 2 }, (_, i) => map.block(i % (WIDTH / BLOCK), Math.floor(i / (WIDTH / BLOCK)))!);
 
 test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
@@ -154,9 +160,55 @@ test("One can fly down into a courtyard, and the river is water from bank to ban
 });
 
 test("Truncated map files are refused", () => {
-  const city = words("city");
-  assert.throws(() => new Plains(map.z, map.cover, city.subarray(0, city.length - 1)), /Incomplete city/);
+  const city = words("city-54");
+  const part = new Plains(map.z, map.cover);
+  assert.throws(() => part.settle(54, city.subarray(0, city.length - 1)), /Incomplete city/);
+  assert.equal(part.settled.size, 0);
   assert.throws(() => new Plains(map.z.subarray(1), map.cover), /Incomplete map/);
+});
+
+test("Buildings come tile by tile, and nothing is taken for empty ground before its tile is here", async () => {
+  // Four tiles meet in the middle of the map.
+  assert.deepEqual(tilesAt(10, 10, 20), [44, 45, 54, 55]);
+  assert.deepEqual([[-HALF, HALF], [HALF, HALF], [-HALF, -HALF], [HALF, -HALF]].map(([x, y]) => tilesAt(x, y, 0)), [[0], [9], [90], [99]]);
+  const { x, y } = towns[0],
+    tile = tilesAt(x, y, 0)[0];
+  const part = new Plains(map.z, map.cover);
+  const [col, row] = [Math.floor((x + HALF) / BLOCK), Math.floor((HALF - y) / BLOCK)];
+  assert.equal(part.block(col, row), undefined);
+  // Files are asked for once, and again after one has failed and a pause.
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  let broken = true,
+    news = 0;
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    return broken ? new Response(null, { status: 503 }) : new Response(file(url));
+  }) as typeof fetch;
+  const warn = console.warn;
+  console.warn = () => {};
+  part.arrived = () => news++;
+  const settle = async () => {
+    while (part.fetching.size) await new Promise((wake) => setTimeout(wake, 5));
+  };
+  try {
+    assert.ok(!part.built(x, y, 0) && !part.built(x, y, 0));
+    await settle();
+    assert.deepEqual(asked, [`assets/plains/city-${tileName(tile)}.bin`]);
+    assert.ok(!part.built(x, y, 0));
+    assert.deepEqual([news, asked.length], [1, 1], "it waits after a failure");
+    broken = false;
+    part.quiet = 0;
+    assert.ok(!part.built(x, y, 0));
+    await settle();
+    assert.ok(part.built(x, y, 0));
+    assert.deepEqual([news, asked.length], [2, 2]);
+  } finally {
+    globalThis.fetch = real;
+    console.warn = warn;
+  }
+  assert.equal(part.roof(x, y), map.roof(x, y));
+  assert.ok(!part.built(x, y, 5000), "the neighbours are still missing");
 });
 
 test("A tilted FPV mount turns with a banked quad", () => {
@@ -173,7 +225,7 @@ test("The map covers a 20 km square, including the four edge vertices", () => {
   assert.equal(CELLS * STEP, WIDTH);
   assert.equal(map.z.length, (CELLS + 1) ** 2);
   assert.equal(map.cover.length, COVER ** 2);
-  assert.equal(file("assets/plains/fields.webp").toString("ascii", 8, 12), "WEBP");
+  for (const name of ["assets/plains/fields-preview.webp", ...tiles.map(photoFile)]) assert.equal(file(name).toString("ascii", 8, 12), "WEBP");
   for (const [x, y, i] of [
     [-HALF, HALF, 0],
     [HALF, HALF, CELLS],
@@ -226,16 +278,17 @@ test("Drone Simulator sits after Monte Carlo and all flight assets are available
     "pilot.css",
     "pilot.js",
     "pilot-ground.js",
+    "photo-layers.js",
     "pilot-hud.js",
     "pilot-model.js",
     "pilot-scene.js",
     "pilot-shaders.js",
-    "assets/plains/fields.webp",
-    "assets/plains/fields-small.webp",
+    "assets/plains/fields-preview.webp",
     "assets/plains/cover.bin",
     "assets/plains/surface.bin",
-    "assets/plains/city.bin",
     "assets/plains/ground.bin",
+    "assets/plains/city-",
+    "assets/plains/photo-",
   ]) {
     assert.ok(manifest.includes(JSON.stringify(name)), name);
   }

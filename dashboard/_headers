@@ -1,0 +1,8 @@
+# Cloudflare compresses by content type and skips binary ones. As text these load in about half the bytes;
+# the pages read them with arrayBuffer(), which ignores the type.
+/*.glb
+  Content-Type: text/plain
+/*.bin
+  Content-Type: text/plain
+/*.i16
+  Content-Type: text/plain

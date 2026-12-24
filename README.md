@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://darthh.github.io/kestrel-autonomy/live/">
+  <a href="https://kestrel-autonomy.com/live/">
     <img src="docs/assets/kestrel-banner.jpg" width="100%" alt="Kestrel Autonomy logo over the Operate 2D ground station: three V-BATs surveying Mission Bay, California">
   </a>
 </p>
@@ -19,11 +19,11 @@
 </p>
 
 <p align="center">
-  <a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Launch the simulator</strong></a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo results</a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/validation.html">Real-world validation</a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/#drone-simulator">Drone Simulator</a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam">KestrelBeam</a> ·
+  <a href="https://kestrel-autonomy.com/live/"><strong>Launch the simulator</strong></a> ·
+  <a href="https://kestrel-autonomy.com/live/#monte-carlo">Monte Carlo results</a> ·
+  <a href="https://kestrel-autonomy.com/live/validation.html">Real-world validation</a> ·
+  <a href="https://kestrel-autonomy.com/live/#drone-simulator">Drone Simulator</a> ·
+  <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
   <a href="#getting-started">Run locally</a> ·
   <a href="docs/REFERENCE.md">Technical reference</a>
 </p>
@@ -63,16 +63,16 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser altimeter, optical flow, lidar, and camera-to-orthophoto map matching. |
-| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
+| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes or drifts, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Median touchdown error on a pitching deck drops from 0.23 m to 0.006 m; with GPS jammed it drops from 3.3 m to 0.012 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
-| Planning and assurance | A* around no-fly zones with a 3σ margin, re-planning mid-flight, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
+| Planning and assurance | A* around no-fly zones and buildings with a 3σ margin, re-planning mid-flight, an onboard lidar map of obstacles the survey lacks, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
 | Airframes | Multirotor, quad-plane and tail-sitter (V-BAT style) models; opt-in 6-DOF rotors, motor failures, cable-slung payload delivery, Dryden turbulence, wing aerodynamics and a battery thermal model. |
 | Multi-drone search | CBBA auctions over a lossy radio that hills can block, re-auction on failure, radio relays, cooperative localization, 3-D collision avoidance, radar detect-and-avoid keeping an ASTM F3442 well clear from non-cooperative aircraft, and moving-vehicle tracking with GNN or JPDA association on an optional road grid. |
 | Air traffic and UTM | Strategic 4-D deconfliction of several operators' flights before take-off (delay or re-altitude), replayed ADS-B traffic heard through ADS-B In, and ASTM F3411 Remote ID from every drone. |
 | Electronic warfare | GPS jammers, spoofers, radio jammers and air defenses on the map, switched in time; transit legs route around known jammers. An opt-in radio link budget (path loss, diffraction over hills, fading, jammer burn-through, video downlink) replaces the fixed radio range. On the MAVLink command link, scripted command injection, replay and ground-station hijack attacks, each obeyed without signing and refused with MAVLink 2 signing. |
 | Live ground station | The core in WebAssembly: operator actions recorded as scenario items, sessions exported and replayed bit for bit, rewind and branch from checkpoints. |
-| Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, Sobol sensitivity indices and importance-sampled failure probabilities. |
+| Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, an investigator that finds which condition caused a failure, Sobol sensitivity indices and importance-sampled failure probabilities. |
 | Recorded data | [Five-second IMU drift](docs/RECORDINGS.md) on NTNU and ETH flights, a CTU recording with incompatible timestamps, and separate PX4 ULog / ArduPilot DataFlash comparisons against each autopilot's EKF. |
 | Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red and neutral sides, on routes over the terrain: drones track a red armoured column while its SAM escort fires on them with a kill probability, masked by hills. Told where the SAM is, they keep out of its reach as a moving no-fly zone and watch the column through gimballed cameras from outside it: no drone lost, against 1.2 of 3 knowing nothing. Performance figures are notional. See the [military simulation roadmap](docs/MILITARY_ROADMAP.md). |
@@ -91,7 +91,7 @@ The [technical reference](docs/REFERENCE.md#what-the-project-implements) has the
 
 ![The same flight in 3D with orange, blue and purple tracks over the Mission Bay shoreline](docs/assets/live-ground-station-3d.png)
 
-**[Aircraft hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat)** &nbsp; Rotate the V-BAT from the survey or choose another aircraft to fly.
+**[Aircraft hangar](https://kestrel-autonomy.com/live/?hangar=vbat)** &nbsp; Rotate the V-BAT from the survey or choose another aircraft to fly.
 
 ![The Hangar showing a 3D view of the V-BAT beside the aircraft gallery](docs/assets/hangar-vbat.png)
 
@@ -121,7 +121,7 @@ flowchart LR
     Scenario --> BT
     Filter --> Logs["telemetry · events · summary"]
     Logs --> Harness["Python harness<br/>metrics · rules · pytest"]
-    Harness --> Dashboard["Dashboard and ground station<br/>GitHub Pages"]
+    Harness --> Dashboard["Dashboard and ground station<br/>Cloudflare Workers"]
 ```
 
 | Component | Responsibility | Rate |
@@ -150,9 +150,13 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | --- | --- | --- |
 | `nominal` | Full survey, all sensors healthy | 0.43 m horizontal RMSE with GPS; lands within 0.73 m of home |
 | `gps_denied_survey` | GPS jammed for 240 s mid-survey | **6.5 m** worst drift over about 2.2 km without GPS |
+| `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 11.2 m worst drift; the filter stays honest (NEES 3.2) once its noise is inflated |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home about 64 s after losing VO; lands inside the filter's 3σ |
+| `imu_fault_redundant` | Yaw gyro freezes mid-survey, three navigation channels | Changes to a spare in 0.5 s and **finishes the survey** |
+| `no_compass` | No compass from take-off | Finds its heading from GPS velocity within 15 s and finishes; worst error 3.5 m, against 855 m |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | Terrain matching lets it **finish the survey** |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 28 s |
+| `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
 | `ew_transit` | Known GPS jammer between home and the survey | Transit routes around it: **0 s** without GPS |
 | `map_nav_mission_bay` | VTOL over Mission Bay without GPS or VO | Camera matched to the real aerial photo; lands within 10.5 m |
 
@@ -169,7 +173,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 | Robotics | ROS 2 Jazzy, px4_msgs, MAVLink v2, Foxglove (MCAP) |
 | Embedded | arm-none-eabi-g++ (Cortex-M7), COBS + CRC-16 framing |
 | Quality | AddressSanitizer, UBSan, clang-tidy, gcovr, libFuzzer |
-| CI/CD | GitHub Actions, GitHub Pages |
+| CI/CD | GitHub Actions, Cloudflare Workers, GitHub Pages (mirror) |
 
 ```text
 .
@@ -191,7 +195,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ### Install
 
-Nothing to install for the [ground station](https://darthh.github.io/kestrel-autonomy/live/): it runs in the browser. For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
+Nothing to install for the [ground station](https://kestrel-autonomy.com/live/): it runs in the browser. For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
 
 ```sh
 pip install "kestrel-autonomy @ git+https://github.com/Darthh/kestrel-autonomy"
@@ -231,7 +235,7 @@ For the optional C++ and Python experiments, see the [flight lab](docs/FLIGHT_LA
 ./build/kestrel_sim scenarios/gps_denied_survey.cfg --seed 1 --out runs/demo
 ```
 
-GPS drops out for four minutes in [this survey](scenarios/gps_denied_survey.cfg). Each run writes `telemetry.csv`, `events.csv` and `summary.json`; check the events or [replay the flight](https://darthh.github.io/kestrel-autonomy/live/#monte-carlo/gps_denied_survey/1).
+GPS drops out for four minutes in [this survey](scenarios/gps_denied_survey.cfg). Each run writes `telemetry.csv`, `events.csv` and `summary.json`; check the events or [replay the flight](https://kestrel-autonomy.com/live/#monte-carlo/gps_denied_survey/1).
 
 For a Monte Carlo batch, `--seeds` takes a range and `--threads` the pool size; every seed is bit for bit the same at any thread count:
 

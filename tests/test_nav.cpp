@@ -218,13 +218,33 @@ TEST(NavModel, SparseCovariancePropagationMatchesDense) {
   EXPECT_LT((sparse - dense).cwiseAbs().maxCoeff(), 1e-9);
 }
 
+TEST(NavModel, MeasurementUpdateMatchesTheDenseJosephForm) {
+  Rng rng(3);
+  MatN A;
+  for (int r = 0; r < kNavDim; ++r)
+    for (int c = 0; c < kNavDim; ++c) A(r, c) = rng.normal();
+  const MatN P = 0.1 * A * A.transpose() + MatN::Identity();
+  const FilterParams params;
+  const NavState x = movingState();
+  const Measurement m = gpsMeasurement(x.p, 1.5, 3.0);  // no residual, so the IEKF stays where it is too
+  const MeasJac H = nav::jacobian(m.sensor, x, params, m.anchor, m.axis);
+  const GainMat K = P * H.transpose() * MeasMat(H * P * H.transpose() + m.R).inverse();
+  const MatN I_KH = MatN::Identity() - K * H;
+  const MatN dense = I_KH * P * I_KH.transpose() + K * m.R * K.transpose();
+  for (const char* kind : {"eskf", "iekf"}) {
+    auto f = makeFilter(kind, params, x, P);
+    ASSERT_TRUE(f->update(m)) << kind;
+    EXPECT_LT((f->cov() - dense).cwiseAbs().maxCoeff(), 1e-9) << kind;
+  }
+}
+
 TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const NavState x = movingState();
   const FilterParams params;
   const Vec3 anchor(30.0, -12.0, -25.0);
   for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
                               Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight, Sensor::Airspeed, Sensor::Flow,
-                              Sensor::Lidar, Sensor::Anomaly}) {
+                              Sensor::Lidar, Sensor::Anomaly, Sensor::GpsVelocity}) {
     const Vec3 axis = Vec3(0.6, 0.0, 0.8);  // a lidar beam ahead and down
     const MeasJac H = nav::jacobian(sensor, x, params, anchor, axis);
     constexpr double h = 1e-6;
