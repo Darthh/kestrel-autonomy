@@ -4,7 +4,7 @@ import { cities } from "./city.ts";
 import { objectives } from "./commander.ts";
 import { activity, summary } from "./recorder.ts";
 import { electric, models as names, proxy, specs } from "./airframes.ts";
-import type { Goal, Request } from "./commander.ts";
+import type { Goal, Order, Request } from "./commander.ts";
 import type { Ground } from "./geography.ts";
 import type { Plan, Skill } from "./missions.ts";
 import type { AircraftPreset } from "./airframes.ts";
@@ -72,15 +72,28 @@ const chip = (name: string, val: string) => '<div class="spread"><span>' + name 
 
 export function commanderForm(p: Plan) {
   const v: Request = p.intent || { goal: "search", minutes: 12, reserve: 20, coverage: 90 };
-  return '<form class="stack" id="objectives">' +
-    '<h2>Give the fleet an objective</h2><p>Use the drawn area and selected aircraft. Each proposal replaces the exercise pattern and uses generic flight physics.</p>' +
+  return '<div class="stack"><h2>Give the fleet an objective</h2><p>Use the drawn area and selected aircraft. Each proposal replaces the exercise pattern and uses generic flight physics.</p>' +
+    '<form class="stack" id="orderForm"><label class="field">Type an order<input id="order" required maxlength="300" autocomplete="off" aria-describedby="orderHint"></label>' +
+    '<p class="muted" id="orderHint">Example: survey the north half with 4 aircraft, be back with 30% battery within 20 minutes. It fills in the form below from a fixed list of phrases.</p>' +
+    '<div class="row"><button class="button">Read order</button></div></form>' +
+    '<div id="orderReading" class="stack" role="status"></div>' +
+    '<form class="stack" id="objectives">' +
     choose("purpose", "Objective", objectives, v.goal) +
     '<div class="triple">' +
     numeric("windowMinutes", "Work limit · min", v.minutes, 2, 90) +
     numeric("minCoverage", "Coverage goal · %", v.coverage, 50, 100) +
     numeric("minReserve", "Reserve · %", v.reserve, 12, 60) + '</div>' +
     '<div id="proposal" class="stack" aria-live="polite"></div>' +
-    '<div class="row">' + btn("applyObjective", "Use proposal", true) + btn("edit", "Cancel") + '</div></form>';
+    '<div class="row">' + btn("applyObjective", "Use proposal", true) + btn("edit", "Cancel") + '</div></form></div>';
+}
+
+/** What a typed order set, what it left alone and which words were not used. */
+export function orderReading(o: Order) {
+  return (o.read.length ? "<h3>Read from your order</h3>" + stats(o.read) : "<p>No setting was read from this order.</p>") +
+    (o.unread.length ? '<p class="amber">Not understood and not used: ' + o.unread.map((w) => "“" + esc(w) + "”").join(", ") + ".</p>" : "") +
+    (/\bavoid/i.test(o.unread.join()) ? "<p>A plan cannot hold places to avoid. Draw the survey area clear of them.</p>" : "") +
+    o.clashes.map((c) => '<p class="amber">Two different values, so neither was used. ' + esc(c) + ".</p>").join("") +
+    (o.kept.length ? '<p class="muted">Left as they were: ' + o.kept.join(", ") + ".</p>" : "");
 }
 
 export function objectiveSummary(p: Plan) {
