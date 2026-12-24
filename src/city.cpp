@@ -305,6 +305,7 @@ void CityMap::readLandmarks(std::string_view file, double step, const std::vecto
     };
     const std::size_t own = claim(model.runs);
     std::vector<std::size_t> starts;
+    starts.reserve(model.parts.size());
     for (const auto& runs : model.parts) starts.push_back(claim(runs));
     if (!here) continue;
     add(model.runs, own, 0.0, 1.0, Vector3d::Zero());
@@ -439,7 +440,6 @@ void CityMap::addDecks(RenderMesh& mesh) const {
       const double width = part.word(CityPart::Decks, i, 1);
       if (n < 2) continue;
       std::vector<Vector2d> line, left, right;
-      for (auto* edge : {&line, &left, &right}) edge->reserve(n);
       for (std::size_t k = 0; k < n; ++k) line.push_back(part.place(CityPart::DeckPoints, at + k));
       for (std::size_t k = 0; k < n; ++k) {
         Vector2d step = line[std::min(n - 1, k + 1)] - line[k == 0 ? 0 : k - 1];
