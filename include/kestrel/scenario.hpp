@@ -114,7 +114,7 @@ struct Scenario {
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
   // Trajectory for the survey: straight legs between waypoints, or one minimum-snap
   // polynomial through them that the controller tracks with feed-forward.
-  std::string trajectory = "waypoints";  // waypoints | minsnap
+  std::string trajectory = "waypoints";  // waypoints | minsnap | flythrough
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
@@ -276,6 +276,9 @@ struct Scenario {
   std::array<double, 2> daa_fov{110.0, 15.0};
   double daa_range = 2000.0;
   std::vector<double> well_clear;
+  // How each drone tracks aircraft: "line", one straight-line filter, or "imm", which follows turns
+  // too (imm.hpp) and has avoidance keep clear of the arc as well as the line (opt-in).
+  std::string air_tracker = "line";
   // Graded alerts against every aircraft a drone tracks (opt-in, daa.hpp): do365, or a preventive,
   // a corrective and a warning volume, comma separated, each "horizontal vertical tau alert-time"
   // (m, m, s, s before losing it). They are logged and scored; what is flown stays as it was.
@@ -326,7 +329,7 @@ struct Scenario {
   std::vector<double> contingency_weights;
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
-  // `expect_` are test expectations for the Python harness and are ignored here.
+  // `expect_` are test expectations (scoring.hpp) and are ignored here.
   static Scenario fromConfig(const Config& config);
 };
 

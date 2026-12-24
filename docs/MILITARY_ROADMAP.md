@@ -74,7 +74,7 @@ track and stay safe in a crowded, contested battlespace.
 | 4 Live station | 1 | M | |
 | 5 Red sensors, emission control | 1, 3 | L | |
 | 6 Red behaviour | 1, 5 | M | |
-| 7 Air domain | 1 | L | Partly done: turn-limited aircraft and patrol orbits (SW-20), many aircraft in the air picture (SW-22) |
+| 7 Air domain | 1 | L | Partly done: turn-limited aircraft and patrol orbits (SW-20), many aircraft in the air picture (SW-22), tracking through turns (SWM-12) |
 | 8 Ground mobility, units | 1 | L | Partly done: units in formation (SW-21) |
 | 9 Interop depth | 5, 7 | M | |
 | 10 Analysis | 2 | M | Partly done: experiment runner (SW-23) |
@@ -198,10 +198,10 @@ with one that does not.
 - ~~**Graded alerts and guidance bands**~~ (done, SWM-11, `swarm_daa_alerts`): `daa_alerts` grades each
   aircraft preventive, corrective or warning, as in DO-365 and DAIDALUS, and says which headings,
   speeds and climb rates keep well clear. It assumes straight-line flight, like the tracks below.
-- Next: **tracking manoeuvring aircraft.** The drones' detect-and-avoid tracks predict straight
-  lines, so a helicopter coming out of a turn onto a drone from behind is seen too late (2 to 4 m
-  passes when `swarm_helo_patrol`'s racetrack is lined up along a lane). An opt-in turn-aware track
-  (a coordinated-turn model or interacting multiple models) and a scenario that shows the gain.
+- ~~**Tracking manoeuvring aircraft**~~ (done, SWM-12, `swarm_helo_overtakes`): with `air_tracker = imm`
+  each drone's track follows turns (interacting multiple models) and avoidance keeps clear of every way
+  the aircraft could leave its turn. Over 320 patrols, passes under 5 m fell from 58 to 5. A turn begun
+  within about 60 m is still a surprise, and the graded alerts still assume straight flight.
 - Later: acceleration limits, helicopters that follow the terrain, and every federate aircraft over
   DIS, not only the nearest.
 
@@ -232,7 +232,7 @@ option; an `opendis`-based federate in CI.
 
 **Design.**
 - ~~**Experiment runner**~~ (done, SW-23, `experiments/armor_column_radio.exp`): an experiment file names a base scenario, factors
-  (scenario keys) with levels, and seeds; `python -m kestrel_tools.experiment` runs every
+  (scenario keys) with levels, and seeds; `kestrel_study experiment` runs every
   combination on the existing tooling and writes a table of measures per design point (mean and a
   bootstrap 95 % interval over seeds), as CSV and Markdown.
 - Later: Latin hypercube designs, a dashboard page comparing design points, and the existing Sobol

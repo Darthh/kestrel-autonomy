@@ -47,6 +47,17 @@ struct RunResult {
   double release_swing = -1.0; // rad, at the release; < 0: never released
 };
 
+// One 10 Hz sample of a flight, truth beside estimate: what a run is scored from (scoring.hpp).
+struct FlightSample {
+  double t = 0.0;
+  Vec3 p = Vec3::Zero(), est_p = Vec3::Zero();
+  Mat3 cov = Mat3::Identity();  // of est_p
+  double yaw = 0.0, est_yaw = 0.0;
+  Vec2 wind = Vec2::Zero(), est_wind = Vec2::Zero();
+  double battery = 100.0;
+  bool gps = true;
+};
+
 // What a ground station shows for one vehicle, besides its state.
 struct AgentStatus {
   bool gps = true, vo = true, link = true, gps_used = true, safety = false, avoiding = false, wing = false;
@@ -81,6 +92,7 @@ class AgentSim {
   const NavFilter* vio() const;
   int vioUpdates() const;
   void setEnvironmentLog(std::ostream* output);
+  void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time
   double time() const;
   bool done() const;
@@ -119,6 +131,7 @@ class AgentSim {
 // `telemetry` is not null, and a binary log (telemetry_log.hpp) when `log` is not null. Same
 // scenario and seed, same run.
 RunResult runScenario(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry = nullptr,
-                      std::ostream* log = nullptr, std::ostream* environment = nullptr);
+                      std::ostream* log = nullptr, std::ostream* environment = nullptr,
+                      std::vector<FlightSample>* samples = nullptr);
 
 }  // namespace kestrel

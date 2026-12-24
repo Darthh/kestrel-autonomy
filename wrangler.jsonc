@@ -1,8 +1,20 @@
-// Cloudflare Workers static assets: serves the site CI builds into site/ at kestrel-autonomy.com.
+// Cloudflare Workers: serves the site CI builds into site/ at kestrel-autonomy.com, and behind /api/ the accounts
+// (worker/accounts.ts; setting them up: docs/ACCOUNTS.md) and the servers of KestrelBeam (worker/beam.ts).
 {
   "name": "kestrel-autonomy",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "site" },
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "site", "run_worker_first": ["/api/*"] },
+  "vars": {
+    "EMAIL_FROM": "Kestrel Autonomy <noreply@kestrel-autonomy.com>",
+    // The public ID of the Google sign-in client. Empty: no Google button.
+    "GOOGLE_CLIENT_ID": "849425019232-lqqjimn86lk0j3s1ht2o8r3m7kc8lrai.apps.googleusercontent.com"
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "kestrel-accounts", "database_id": "9742ac56-f1f1-4cb4-b7c5-c0f29e5226e5" }],
+  "durable_objects": { "bindings": [{ "name": "BEAM", "class_name": "BeamServers" }] },
+  "migrations": [{ "tag": "beam-servers", "new_sqlite_classes": ["BeamServers"] }],
+  "observability": { "enabled": true },
   "routes": [
     { "pattern": "kestrel-autonomy.com", "custom_domain": true },
     { "pattern": "www.kestrel-autonomy.com", "custom_domain": true }

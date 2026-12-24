@@ -177,13 +177,14 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ```text
 .
-├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_replay, kestrel_mavlink, kestrel_dis, WebAssembly and Python bindings
+├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_study, kestrel_replay, kestrel_mavlink, kestrel_pilot, kestrel_dis, WebAssembly and Python bindings
 ├── include/kestrel/    # Filter, integrity, mission tree, planner, safety monitor, swarm, perception, live session
 ├── src/                # Implementations of the above
 ├── tests/              # GoogleTest unit and closed-loop tests
 ├── scenarios/          # Scenario files, each with its own expectations
 ├── tools/kestrel_tools/ # Runner, metrics, rules, dashboard, failure search, real-data replay, traceability
 ├── dashboard/live/     # Kestrel Command, the browser ground station
+├── worker/             # Accounts of the live site (docs/ACCOUNTS.md), and the servers people share in KestrelBeam
 ├── ros2/kestrel_ros/   # ROS 2 nodes, PX4 bridge, launch test
 ├── firmware/           # Embedded serial protocol and device loop
 ├── fuzz/               # libFuzzer targets
@@ -240,7 +241,7 @@ GPS drops out for four minutes in [this survey](scenarios/gps_denied_survey.cfg)
 For a Monte Carlo batch, `--seeds` takes a range and `--threads` the pool size; every seed is bit for bit the same at any thread count:
 
 ```sh
-./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 8 --out runs/sweep
+./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 8 --out runs/sweep --check
 ```
 
 ### Run the ground station locally

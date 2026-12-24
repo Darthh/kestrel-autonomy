@@ -26,6 +26,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Plug-in skills](#plug-in-skills)
 - [Mapping what the survey lacks](#mapping-what-the-survey-lacks)
 - [Following the ground](#following-the-ground)
+- [Corners at speed](#corners-at-speed)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
 - [Sensitivity and failure probability](#sensitivity-and-failure-probability)
@@ -101,11 +102,12 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Ground effect and rotor wakes | Opt-in: rotor thrust rises near the surface (Cheeseman–Bennett), and in a fleet each rotorcraft's wake (momentum theory, spreading with distance) pushes down on any vehicle below it. |
 | Aerodynamic wing flight | Opt-in `wing_aero`: in wing flight lift and drag come from coefficients on the air-relative velocity (CL up to a stall limit, induced drag, a thrust limit); below the lift the wing can make, the rotors hold up the rest at hover power. Guidance flies ground speed, so wind now costs energy: seed 1 of `vtol_aero_wind` lands with 33 % against 46 % in the kinematic model. |
 | Minimum-snap trajectories | Opt-in `trajectory = minsnap` for a multirotor survey: one minimum-snap polynomial trajectory (Mellinger and Kumar) through the lanes, a single linear solve, at rest at corners sharper than 45° and continuous through gentler ones, tracked with velocity and acceleration feed-forward. |
+| Fly-through legs | Opt-in `trajectory = flythrough` for a single multirotor survey: it follows the line of each leg instead of flying at the next waypoint, and passes each corner at the speed it can be turned at, braking in time for the corners after it. See [Corners at speed](#corners-at-speed). |
 | Battery and thermal model | Discharge from power draw (hover, rotor-borne cruise, wing), cell voltage that sags under load through a resistance that grows in the cold, and a pack temperature heated by I²R and cooled by the air. Cold or hot cells, and charge below where the hover-load voltage would hit the cut-off, are locked away; the contingencies see only the usable rest. |
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz with rotor drag, gusty wind, terrain, sensor errors, scheduled outages, glitches, spoofing and sensor faults; optionally with the rotor, turbulence and aerodynamic models above. |
 | Reproducibility | Portable seeded RNG: the same scenario and seed replay bit for bit, and a unit test checks it. |
-| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). Python runs every scenario through it and checks each run against the `expect_*` lines in its scenario file. `kestrel_tools.sensitivity` ranks which uncertain inputs drive a result (Sobol indices) and estimates rare failure probabilities by importance sampling. `kestrel_tools.experiment` runs full-factorial designs over scenario keys and tabulates measures with bootstrap intervals. |
+| Monte Carlo testing | `kestrel_sim --seeds 1-20 --threads K` runs a scenario's seeds on a native thread pool, each bit for bit identical to its single-seed run (24 seeds of `gps_denied_survey`: 10.3 s on 1 thread, 1.4 s on 24, 7.5×). `--check` scores each run in memory against the `expect_*` lines in its scenario file, prints every check and exits with 3 when one fails; Python runs every scenario through the same batches and makes the same checks. `kestrel_study` flies whole studies in one process: a search for failures, which uncertain inputs drive a result (Sobol indices), rare failure probabilities by importance sampling, and full-factorial designs over scenario keys with bootstrap intervals. |
 | Failure search | The cross-entropy method steers scenario parameters inside a stated envelope toward the least robust flights (smallest margin on any `expect_*` check) and writes each failure out as a scenario file that reproduces it. |
 | Filter consistency | Ensemble-averaged NEES compared with chi-square bounds (Bar-Shalom's test), per scenario. |
 | Real-data validation | The filter replays the real ADIS16448 IMU logs of EuRoC `V1_02_medium` and `V1_01_easy` and is scored against motion-capture truth, with velocity aiding either synthesised or measured by a stereo visual-odometry front end on the sequence's own cameras. Streamed from the 6 GB archive with HTTP range requests; never committed. |
@@ -373,6 +375,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `dryden_wind` | 8 m/s wind at 6 m with Dryden turbulence and shear, rotor model, ground effect | `completed` | Wind estimated to 0.75–2.0 m/s RMS (20 seeds) against a mismatched filter model; NEES 96 % inside its bounds |
 | `vtol_aero_wind` | `vtol_survey` in 10 m/s wind with aerodynamic wing flight | `completed` | Stall assist and drag cost 13 % more battery on seed 1 than the kinematic wing says |
 | `minsnap_survey` | Nominal survey as a minimum-snap trajectory | `completed` | Lanes held to 0.84 m (straight legs 1.18 m), lane-end overshoot 0.6 m (1.2 m), but 355 s against 250 s (10 seeds) |
+| `corridor_survey` | A corridor of 45 m legs with bends of 10 to 30°, in a work window that ends at 90 s | `completed` | Finished in time on all 20 seeds, 67 s for the corridor; with `trajectory = waypoints` it takes 84 s and all 20 are sent home part way (`rth:time_budget`) |
 | `airspeed_survey` | `vtol_survey` with a pitot, a wind shift in wing flight and 60 s of pitot icing | `completed` | Icing isolated and re-admitted on every seed; wing-flight wind error 0.9–1.3 m/s RMS after the shift, against 8.5–9.7 m/s without the pitot (5 seeds) |
 | `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst 5.0 m at altitude (`gps_vo_loss`: 56 m, and it gives up); lands within 9.7 m |
 | `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst 7.4 m at altitude |
@@ -422,6 +425,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `track_vehicles_jpda` | The same with JPDA association | Custody 64 % (mean of 20 seeds) against GNN's 66 %, median track error 65 m against 73 m |
 | `track_vehicles_roads` | Vehicles on a 150 m road grid; JPDA and road-constrained prediction | Custody 54 %; the worst seed keeps 21 %, where predicting off the roads, one seed lost every vehicle |
 | `swarm_helo_patrol` | A helicopter flies a racetrack patrol across the survey at the drones' height | Closest pass 11.4 to 15.2 m on seeds 1 to 10; every lane flown |
+| `swarm_helo_overtakes` | That patrol lined up along a lane: the helicopter turns onto the drones from behind, tracked with `air_tracker = imm` | Closest pass 16.8 to 34.1 m on 20 seeds, against 0.3 to 6.3 m with the straight-line track |
 | `swarm_air_picture` | A helicopter patrol, a crossing helicopter and a jet overhead share a survey's sky | Every drone tracks all three; closest pass 10.9 to 16.9 m on seeds 1 to 10; every lane flown |
 | `armor_column_aware` | Drones told where the SAM is watch its column from outside its reach through gimballed cameras | No drone lost on seeds 1 to 10; custody 44 to 78 % (64 % and 1.2 lost knowing nothing) |
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
@@ -674,6 +678,8 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 | `deliver` | Flies a slung load to a point, holds it there until it hangs still and drops it (`north east hover_height`); a skill asks for the drop with `Request::release` and sees the load's offset from the cable-angle sensor |
 | `rogue` | Deliberately bad: flies straight at a point and refuses the planner's routing |
 
+A skill can also be a shared library, loaded with `kestrel_sim --plugin FILE` without rebuilding Kestrel: see [`examples/figure_eight.cpp`](../examples/figure_eight.cpp) and [how to write one](COMMAND.md#extend-the-simulator).
+
 `skill_rogue` aims the bad skill through a no-fly zone. The safety monitor, which knows nothing about skills, holds the vehicle at the edge. After 15 s the tree takes the mission away and flies home around the zone. `skill_rogue_fence` aims it past the fence, and the tree's geofence rule turns it home first. `sea_search` uses `expanding_square` from a ship to find six people drifting at 0.4 m/s in sea clutter. The tracker carries its tracks along with the current.
 
 ## Buildings
@@ -724,6 +730,29 @@ In `terrain_follow`, a survey at 40 m over hills up to about 45 m tall, the dron
 - The ground comes from the map, not from the laser altimeter, which only guards the minimum height. In the simulation the map is exact.
 - The search camera now places people on the mapped ground, with or without following.
 
+## Corners at speed
+
+By default a multirotor flies at the next waypoint and slows to about 2 m/s before each one, however gentle the bend. It turns 4 m early and then flies straight at the next waypoint, so it starts every leg off its line. `trajectory = flythrough` changes both. It steers onto the line of the leg, and it passes the corner at the speed the turn allows within 4 m/s², which is the cruise speed when the route goes straight on.
+
+Means over seeds 1 to 20, from the true position; the constants were chosen on seeds 101 to 108. "Path error" is the distance to the nearest planned leg.
+
+| Route | Time, default | Time, `flythrough` | Path error RMS, default | RMS, `flythrough` | Worst, default | Worst, `flythrough` | Battery, default | Battery, `flythrough` |
+|---|---|---|---|---|---|---|---|---|
+| `nominal` | 248.6 s | 249.6 s | 0.44 m | 0.31 m | 1.62 m | 1.25 m | 35.6 % | 35.7 % |
+| `high_wind` | 248.6 s | 249.6 s | 0.44 m | 0.31 m | 1.64 m | 1.26 m | 35.6 % | 35.7 % |
+| `dryden_wind` | 249.7 s | 250.4 s | 0.56 m | 0.31 m | 1.57 m | 1.22 m | 35.7 % | 35.8 % |
+| `nominal` with `rotor_model` | 249.6 s | 250.6 s | 0.55 m | 0.30 m | 1.61 m | 1.21 m | 35.7 % | 35.8 % |
+| Short legs, corners of 45 to 135° | 98.8 s | 99.3 s | 0.61 m | 0.32 m | 1.51 m | 1.12 m | 11.9 % | 12.0 % |
+| `corridor_survey`, bends of 10 to 30° | 83.9 s | 67.3 s | 0.37 m | 0.34 m | 1.12 m | 1.11 m | 11.0 % | 9.7 % |
+| Legs of 8 m round two bends | 72.4 s | 32.4 s | 0.45 m | 0.55 m | 1.08 m | 1.13 m | 7.8 % | 4.5 % |
+| `terrain_follow` | 341.0 s | 346.7 s | 0.75 m | 0.35 m | 1.92 m | 1.47 m | 43.2 % | 43.7 % |
+
+`minsnap_survey` takes 354.6 s with 0.33 m RMS and 0.92 m at worst, so it still has the smallest worst case. Peak acceleration is the same for the default and `flythrough`, at the 4 m/s² limit.
+
+Where it is worse: routes with sharp corners take 0.3 to 0.5 % longer, 1.7 % over steep ground, and use about 0.1 % more of the battery (0.5 % over steep ground). Round a tight curve of short legs it swings up to 1.1 m wide of the line. It does not save time at sharp corners: with 4 m/s² to brake, turn and speed up again, the default is already close to the fastest that stays near the corner.
+
+**A predictive controller was tried and not adopted.** A linear model-predictive controller (a point mass with the 0.29 s lag, a 2.5 s horizon that sees past the corner, speed and acceleration limits, 40 fixed iterations of its own solver) flew the same routes. Set to a similar path error (0.32 to 0.34 m) it was 0.4 % faster than `flythrough` on the surveys, 1.8 % on the short legs and 2.5 % in the corridor. Set to cut corners more it was 1.0 %, 4.8 % and 3.6 % faster, with a path error of 0.34 to 0.40 m. Nearly all of the gain over the default came from following the line and from the corner speeds, which `flythrough` has without a solver. The rest did not justify about 200 more lines and some 33 µs more per control step.
+
 ## Patchy radio
 
 Real links are late, lossy, rate-limited and short-ranged. `comm_latency` delays every message by its value ±25 % (so messages arrive out of order). `comm_bandwidth` caps each drone at that many messages a second, spent on its own lane claims first, then position beacons (slowed to 2 Hz), then relays. `comm_relay` makes each drone pass on the newest claims it has heard from each teammate, once.
@@ -752,19 +781,19 @@ Three tries failed first. Counting a relay holding exactly 0.8 × range from its
 
 ## Finding failures
 
-Twenty seeds per scenario show that a flight works on average. They do not show where it breaks. `kestrel_tools.falsify` searches a scenario's operating envelope for the flights that break its own `expect_*` lines.
+Twenty seeds per scenario show that a flight works on average. They do not show where it breaks. `kestrel_study falsify` searches a scenario's operating envelope for the flights that break its own `expect_*` lines.
 
 - **The envelope.** You state the keys that may vary, as templates whose `{lo:hi}` placeholders are sampled. `{+lo:hi}` adds to the previous placeholder, so windows stay ordered.
 - **The search.** Each flight is scored by its smallest margin on any check, as a share of the limit (negative is a failure). The cross-entropy method steers the samples toward the least robust flights.
 - **The output.** Each failure found is written out as a scenario file that reproduces it, ready to become a regression test. The exit status is 1 when a failure was found.
 
 ```bash
-PYTHONPATH=tools python -m kestrel_tools.falsify gps_denied_survey \
+./build/kestrel_study falsify gps_denied_survey \
     --vary "wind_speed={0:12}" --vary "wind_from={0:360}" --vary "wind_gust={0:2}" \
-    --vary "vo_bias_sigma={0.05:0.3}" --vary "vo_scale_sigma={0:0.05}" --seeds 1 2
+    --vary "vo_bias_sigma={0.05:0.3}" --vary "vo_scale_sigma={0:0.05}" --seeds 1,2
 ```
 
-What the first searches found (96 flights each, about a minute):
+Every flight runs in the same process and is scored in memory, so nothing is written per flight. The scenario is a name in `scenarios/` (or in the folder `--scenarios` gives) or a `.cfg` path; `--set key=value` changes it for the whole study. What the first searches found (96 flights each):
 
 | Scenario | Envelope searched | Least robust flight |
 | --- | --- | --- |
@@ -821,18 +850,18 @@ A cause here is a condition of the scenario, not a line of code. It says what to
 
 ## Sensitivity and failure probability
 
-The failure search finds *where* a scenario breaks. `kestrel_tools.sensitivity` answers two other questions about the same envelope, given in the same `--vary` templates (each `{lo:hi}` placeholder is one input, uniform over its range):
+The failure search finds *where* a scenario breaks. `kestrel_study sobol` and `kestrel_study failure` answer two other questions about the same envelope, given in the same `--vary` templates (each `{lo:hi}` placeholder is one input, uniform over its range):
 
 - **Which inputs drive a result** (`sobol`). Saltelli sampling, `n × (inputs + 2)` runs, gives Sobol first-order indices S1 (the share of a metric's variance an input causes alone; Saltelli et al. 2010) and total indices ST (its share including every interaction; Jansen 1999), with bootstrap 95 % intervals. The run's random seed is one more input, so the table also says how much of the spread is just the noise of one flight.
 - **How likely a rare failure is** (`failure`). The probability that a flight breaks one of the scenario's `expect_*` limits (robustness below zero, as in the failure search), by the multilevel cross-entropy method with a Gaussian proposal in standard-normal space and one final importance-sampling stage with exact likelihood-ratio weights. It reports a 95 % interval, the runs it cost and the plain Monte Carlo runs the same standard error would need; `--mc-runs` also runs plain Monte Carlo (Wilson interval) beside it. The seed is not importance-sampled: it is drawn from its own distribution on every run.
 
-Both estimators are plain numpy and are checked on functions with known answers (the Ishigami function's indices, a 10⁻⁴ corner probability).
+Both estimators take any function of the unit cube, and are checked on ones with known answers (the Ishigami function's indices, a 10⁻⁴ corner probability). The figures below came from their first version, in Python: the method is the same, the random draws are not, so a rerun lands inside the intervals but not on the same digits.
 
 ```bash
-PYTHONPATH=tools python -m kestrel_tools.sensitivity sobol gps_denied_survey -n 256 \
+./build/kestrel_study sobol gps_denied_survey -n 256 \
     --vary "wind_speed={0:12}" --vary "accel_noise={0.02:0.3}" --vary "gyro_noise={0.0005:0.01}" \
     --vary "vo_delay={0:0.3}" --metric landing_error --metric max_err_denied
-PYTHONPATH=tools python -m kestrel_tools.sensitivity failure gps_denied_survey --runs 200 --levels 15 \
+./build/kestrel_study failure gps_denied_survey --runs 200 --levels 15 \
     --mc-runs 1400 --vary "vo_sigma={0.05:0.3}" --vary "vo_bias_sigma={0.05:0.4}" \
     --vary "vo_scale_sigma={0:0.06}" --vary "wind_speed={0:12}"
 ```
@@ -867,7 +896,7 @@ The bias accounts for about two-thirds of the variance; the scale error, which t
 
 ## Designed experiments
 
-AFSIM is mostly used for studies: the same mission flown many times while a few things change, with the answer as a table. `kestrel_tools.experiment` does that over any scenario. An experiment file names the scenario, the seeds, each factor (a scenario key and its levels, separated by `|`, so a level can be a whole `platforms` line) and the measures to tabulate (names from `metrics.swarm_metrics` or `metrics.compute`):
+AFSIM is mostly used for studies: the same mission flown many times while a few things change, with the answer as a table. `kestrel_study experiment` does that over any scenario. An experiment file names the scenario, the seeds, each factor (a scenario key and its levels, separated by `|`, so a level can be a whole `platforms` line) and the measures to tabulate (any metric of the run, such as those in `score.json` from `--check`):
 
 ```
 scenario = armor_column
@@ -878,10 +907,10 @@ measures = custody, shot_down, track_error_mean, min_separation
 ```
 
 ```bash
-PYTHONPATH=tools python -m kestrel_tools.experiment experiments/armor_column_radio.exp --out results/radio
+./build/kestrel_study experiment experiments/armor_column_radio.exp --out results/radio
 ```
 
-Every design point of the full factorial runs on every seed, in parallel, through `kestrel_swarm` or `kestrel_sim` as the scenario needs. It writes `experiment.csv` (one row per point and seed, with whether the seed passed every `expect_` check) and `experiment.md`, where each cell is the mean over seeds with a bootstrap 95 % interval (percentile method, fixed resampling seed). A seed that crashes counts as failed and has no measures; a cell with fewer samples than seeds says how many it has. A design the simulator refuses stops the run with exit status 2. That file, run on seeds 1 to 10:
+Every design point of the full factorial runs on every seed, in parallel, one drone or a swarm. It writes `experiment.csv` (one row per point and seed, with whether the seed passed every `expect_` check) and `experiment.md`, where each cell is the mean over seeds with a bootstrap 95 % interval (percentile method, fixed resampling seed). A seed whose flight stops with an error counts as failed and has no measures; a cell with fewer samples than seeds says how many it has. A design the simulator refuses stops the run with exit status 2. That file, run on seeds 1 to 10:
 
 | comm_drop | agents | passed | custody | shot_down | track_error_mean | min_separation |
 |---|---|---|---|---|---|---|
@@ -1143,7 +1172,18 @@ The figures are notional, chosen for a swarm's few-kilometre world; none is a re
 
 **Units.** As VBS groups do, `units` fields a formation: `formation count spacing` and then a platforms entry, for example `wedge 4 40 tank red 4 600 -200 250 -200 ... loop`. The first vehicle leads along the route. The others, 2 to 12 in all, hold places in a `column` (one behind another), `line` (abreast, alternating right and left) or `wedge` (behind and to alternate sides), `spacing` metres apart, fixed to the leader's heading. Each drives toward its place at up to its kind's top speed, so the unit swings round at corners and closes up when the leader halts, then faces the leader's way. Members are ordinary platforms: tracked, sent over DIS and logged. A column holds rigid places too, so it cuts corners rather than following the leader's track. In `armor_platoon` three drones keep custody of a four-tank wedge patrolling a square over open ground: 77 to 86 % (mean 82 %) with JPDA over seeds 1 to 10, 80 to 88 % (84 %) with GNN.
 
-The drones' detect-and-avoid track of the intruder predicts straight lines. In `swarm_helo_patrol` a helicopter's racetrack crosses the survey lanes and every drone keeps clear (11.4 to 15.2 m at closest over seeds 1 to 10). Lined up along a lane instead, the helicopter comes out of its turn onto a drone flying home from behind, at 20 m/s closing speed. The track lags the turn, the conflict is seen only 52 m out, and it passes within 2 to 4 m on seeds 1 to 10 (1 to 6 m with avoidance off). Tracking manoeuvring aircraft is on the [roadmap](MILITARY_ROADMAP.md) (phase 7).
+By default the drones' detect-and-avoid track of an aircraft predicts a straight line. In `swarm_helo_patrol` a helicopter's racetrack crosses the survey lanes and every drone keeps clear (11.4 to 15.2 m at closest over seeds 1 to 10). Lined up along a lane instead, the helicopter comes out of its turn onto a drone from behind, at 20 m/s closing speed. The track lags the turn, the conflict is seen late, and it passes within a few metres.
+
+**Following a turn** (`air_tracker = imm`). Each drone then tracks an aircraft with an interacting multiple model filter: one model flies straight, one turns at a rate it estimates, and each look says which fits. In simulation it halves the velocity error in a helicopter's turn (5.6 to 2.8 m/s) and on the straight (1.8 to 0.8 m/s). While the aircraft is more likely turning than not, avoidance keeps clear of its arc and of every line it could straighten out onto. Checking only the full turn and the straight line is not enough: the helicopter does something in between, and an escape from both can lead straight into it.
+
+`swarm_helo_patrol` with the racetrack moved north in 50 m steps from 50 to 800 m, 20 seeds each, 320 flights:
+
+| `air_tracker` | Passes under 5 m | Under 8 m | Median closest pass |
+| --- | --- | --- | --- |
+| `line` | 58 | 63 | 18.3 m |
+| `imm` | 5 | 8 | 21.6 m |
+
+Six of the remaining eight are one place, where the helicopter flies straight and begins its turn about 60 m from a drone. No track of the past shows that; only a larger `avoid_radius` or `well_clear` leaves room for it. The graded alerts of `daa_alerts` still assume straight flight.
 
 What the swarm does with them (the drones fly for blue):
 
@@ -1256,7 +1296,9 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | Fault combinations (pytest) | The simulator accepts every fault in the catalogue at both ends of its range; faults that do not fit are skipped; a right return home or landing in place survives; an interaction is told from a fault that fails alone; results repeat and a written scenario reproduces its failure. | [`tools/tests/test_combos.py`](../tools/tests/test_combos.py) |
 | Failure investigator (pytest) | It finds one planted cause among harmless conditions, tells two outages that are both needed from two that are each enough, blames nothing when a check only expects a reaction, does not call a condition that tipped one seed a cause, and writes a smallest scenario that fails alone. | [`tools/tests/test_investigate.py`](../tools/tests/test_investigate.py) |
 | Air traffic and UTM (GoogleTest, pytest) | Geodetic round trip; BlueSky-style conflict times for head-on, crossing (closest point of approach), height-separated, time-separated and climbing legs, and the timing buffer; first-come-first-served deconfliction keeps the first filer, re-altitudes or delays the rest, and refuses past the maximum delay; OpenSky-style CSV parsing (empty fields, bad files); ADS-B In drop rate, 25 ft altitude steps and expiry; Remote ID field encoding and accuracy categories. Every UTM scenario meets its expectations; the committed traffic sample is the generated one; without deconfliction flights and traffic come close; ADS-B drops about its share and a drone avoids the traffic it hears; Remote ID is 1 Hz per drone and its declared accuracy holds 95 % of the time. | [`tests/test_utm.cpp`](../tests/test_utm.cpp), [`tools/tests/test_utm.py`](../tools/tests/test_utm.py) |
+| Studies (GoogleTest) | Sobol indices match the Ishigami function's analytic values and an additive model's; rows with a missing metric are dropped; over 40 random seeds, importance sampling averages to a known 10⁻⁴ failure probability and its 95 % intervals cover it; the Wilson interval stays sane with no failures; the failure search finds one, and the scenario it writes reproduces it; experiment files, tables and bootstrap intervals; one thread or four give the same search. | [`tests/test_study.cpp`](../tests/test_study.cpp) |
 | Sensitivity and failure probability (pytest) | Sobol indices match the Ishigami function's analytic values and an additive model's; rows with a missing metric are dropped; cross-entropy importance sampling brackets a known 10⁻⁴ failure probability for under a twentieth of plain Monte Carlo's runs; the Wilson interval stays sane with no failures; the simulator model returns metrics and robustness. | [`tools/tests/test_sensitivity.py`](../tools/tests/test_sensitivity.py) |
+| Metric logic (GoogleTest) | NEES, glitch and outage windows, vehicle custody, early alarms, fences and expiring zones, reassigned lanes, margins, unknown and unreadable rules, ensemble NEES bounds, and that scoring leaves a flight unchanged. | [`tests/test_scoring.cpp`](../tests/test_scoring.cpp) |
 | Metric logic (pytest) | NEES with cross-covariance, glitch-window metrics, vehicle custody matched without identities, window parsing, rule pass/fail and unknown-rule errors on synthetic data. | [`tools/tests/test_metrics.py`](../tools/tests/test_metrics.py) |
 | Real data, learning, HIL, export, traceability (pytest) | EuRoC replay accuracy and consistency, with synthetic and real stereo VO (skipped until the data is fetched), and the streaming ZIP reader; the Gymnasium environment passes Gymnasium's checks, its rewards add up to the episode score, and the shielded policy never comes down away from home; device estimates equal the desktop filter's, corrupted frames are dropped; MCAP topics, counts and NED-to-ENU; the requirements table resolves. | [`tools/tests/`](../tools/tests) |
 | CI | Build with warnings on, run both suites and the allocation gate, fly 440 Monte Carlo runs plus the studies, deploy the dashboard. | [`ci.yml`](../.github/workflows/ci.yml) |
@@ -1299,11 +1341,13 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 .
 ├── apps/kestrel_sim.cpp        # CLI: run one scenario, write telemetry/events/summary
 ├── apps/kestrel_swarm.cpp      # CLI: multi-drone search, write swarm.json
+├── apps/kestrel_study.cpp      # CLI: failure search, sensitivity, failure probability, experiments
 ├── apps/kestrel_utm.cpp        # CLI: operators' flights, deconfliction, ADS-B, Remote ID -> utm.json
 ├── apps/kestrel_replay.cpp     # CLI: run the filter on a real EuRoC IMU log
 ├── apps/kestrel_bench.cpp      # Filter timings; fails if the hot loop allocates
 ├── apps/kestrel_hil_feed.cpp   # Scripted flight -> sensor frames + reference estimates
 ├── apps/kestrel_mavlink.cpp    # PX4 simulator endpoint (MAVLink HIL in lockstep); --autopilot: missions and commands from a GCS
+├── apps/kestrel_pilot.cpp      # Kestrel flying another autopilot (PX4, ArduCopter) over MAVLink
 ├── apps/kestrel_dis.cpp        # a swarm on a DIS network: Entity State PDUs out, federates' entities in
 ├── apps/kestrel_live_wasm.cpp  # C interface to LiveSession, compiled to WebAssembly
 ├── apps/kestrel_py.cpp         # pybind11 module: one flight, stepped from Python
@@ -1401,6 +1445,7 @@ For a Monte Carlo batch, `--seeds` takes a comma-separated list of unsigned inte
 
 ```bash
 ./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 8 --out runs/sweep
+./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --out runs/sweep --check   # and score them against its expect_ lines
 ```
 
 Runs share no mutable state (each has its own seeded RNGs, filters and map), so the batch is bit for bit the same at any thread count.
@@ -1432,6 +1477,7 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ./build/kestrel_mavlink --gcs 127.0.0.1:14550                  # then start PX4 SITL: PX4_SYS_AUTOSTART=10016 build/px4_sitl_default/bin/px4
 ./build/kestrel_mavlink --autopilot                             # then open QGroundControl: plan, arm, start the mission
 ./build/kestrel_mavlink --autopilot --signing-key gcs.key       # the same, MAVLink 2 signed: gcs.key holds 64 hex digits, the same key as the GCS's
+./build/kestrel_pilot --connect udpin:127.0.0.1:14540 --plan survey.cfg --check   # fly PX4 or ArduCopter: docs/FLIGHT_LAB.md
 ./build/kestrel_dis scenarios/track_vehicles.cfg               # DIS Entity State on UDP 3000: point VBS4 or VR-Forces at it
 ./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
 PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability
@@ -1517,6 +1563,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `units` | none | Formations, comma separated: `column`, `line` or `wedge`, vehicle count (2 to 12), spacing (5 to 500 m), then a ground `platforms` entry for the leader |
 | `platforms` | none | Battlefield platforms, comma separated: `kind side speed north east ...` (`north east altitude ...` for `jet` and `helo`), ending in `loop` to go round; kinds `tank`, `apc`, `sam`, `jet`, `helo`; sides `blue`, `red`, `neutral`. See [Battlefield platforms](#battlefield-platforms) |
 | `daa_sensor`, `daa_fov`, `daa_range` | `ideal`, 110 15°, 2000 m | Sensor that tracks the intruder: `ideal` (all-round, 1 km, 3 m noise) or `radar` (forward sector of these half-angles, range-dependent error, one-look detection chance 0.5 at `daa_range`) |
+| `air_tracker` | `line` | How drones track aircraft: `line`, a straight-line filter, or `imm`, which follows turns and has avoidance keep clear of every way out of one |
 | `well_clear` | none | Well-clear volume kept from the intruder and scored: horizontal and vertical m, optional modified tau s (`609.6 76.2` is ASTM F3442) |
 | `daa_alerts` | none | Graded alerts for each aircraft: `do365`, or three comma-separated levels (preventive, corrective, warning) of horizontal m, vertical m, modified tau s and alert time s, each no larger than the one before. Logged and scored; changes nothing that flies |
 | `avoid_predict` | 0 | Avoidance allows for the drone's own 1 s steering lag, and beacons carry each drone's heading to its target |
@@ -1551,7 +1598,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `ground_effect`, `rotor_wakes` | 0, 0 | Extra thrust near the ground; downwash from rotorcraft above (swarms) |
 | `wing_aero` | 0 | Aerodynamic wing flight with stall and rotor lift assist (vtol or tailsitter) |
 | `waypoints`, `mission_end` | none, `rtl` | A flight plan `north east height, ...` (height above the pad) flown instead of the survey; after the last point `rtl` flies home and lands, `land` lands there, `hold` hovers until a command or a contingency (single vehicle from a pad) |
-| `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; not with no-fly zones or GPS jammers, where it falls back to legs) |
+| `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; not with no-fly zones or GPS jammers, where it falls back to legs). `flythrough`: follow the line of each leg and keep the speed its corner can be turned at (a single multirotor; falls back to legs with no-fly zones, GPS jammers or buildings) |
 | `airspeed`, `airspeed_sigma`, `airspeed_faults`, `airspeed_fault_scale` | 0, 0.5 m/s, none, 0.3 | Pitot airspeed, fused in wing flight; in the fault windows it ices and reads that share of the truth |
 | `optical_flow`, `flow_sigma`, `flow_min_range`, `flow_max_range` | 0, 0.03 rad/s, 0.5 m, 30 m | Downward optical flow and its rangefinder (noise `range_sigma`); no flow outside the range window |
 | `scene_boxes` | none | Obstacles the drone is not told about, up to 512: least north, east and down, then greatest north, east and down of each |
@@ -1559,7 +1606,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `lidar`, `lidar_beams`, `lidar_range`, `lidar_sigma` | 0, 8, 120 m, 0.1 m | Lidar fan from straight down to 15° below the nose, one beam every 25 ms; not with `ship` |
 | `landing_target`, `target_fov`, `target_range`, `target_noise`, `target_detect`, `target_rate`, `target_latency` | off, 60°, 30 m, 0.3°, 0.9, 20 Hz, 0.05 s | Precision landing: `irlock` (bearing, scaled by the altimeter) or `apriltag` (bearing and distance) on the pad or deck, seen by a downward camera in that cone and range; guidance steers onto it while tracked |
 
-Expectations (`expect_*`) are read only by the Python harness. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), ship recovery (`landed_on_deck`, `touchdown_speed_max`, `touchdown_tilt_max_deg`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`tools/kestrel_tools/rules.py`](../tools/kestrel_tools/rules.py). An unknown `expect_` key fails the test rather than being skipped.
+Expectations (`expect_*`) do not change a flight. `kestrel_sim --check` and `kestrel_swarm --check` print each one as passed or failed and write the metrics to `score.json`; the exit status is 3 when a check fails. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), ship recovery (`landed_on_deck`, `touchdown_speed_max`, `touchdown_tilt_max_deg`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`src/scoring.cpp`](../src/scoring.cpp). An unknown `expect_` key is refused before the flight. `anees_in_bounds_min` needs several seeds, so it is only checked with `--seeds`.
 
 See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profiles and atmosphere. The limitations below describe the original modes.
 
@@ -1584,6 +1631,7 @@ See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profil
 - **VTOL models are kinematic in hover and transition.** The quad-plane and tail-sitter follow commanded attitudes with rate limits. `wing_aero` gives wing flight lift, drag and stall from coefficients for one illustrative small quad-plane (wing loading 106 N/m², aspect ratio 8), as a point mass: no pitching moment, control surfaces or sideslip, and a tail-sitter's propeller is assumed to make up lift exactly as the quad-plane's rotors do. The transition itself stays kinematic (wing flight begins once the vehicle reaches 85 % of the switch speed in hover flight), and that is where real tail-sitters are hardest to fly. In wing flight the safety monitor's backup is a level loiter circle at the bank limit with a fixed 0.3 s roll lag; it ignores wind drift during the circle and assumes the zone geometry holds still for the whole turn.
 - **Perception** uses synthetic detections. The WebGL camera and thermal-style views illustrate the scenario. The detector draws misses, noise and false alarms from the simulation geometry.
 - **Wind and wakes are textbook models.** Dryden turbulence uses the MIL-F-8785C low-altitude formulas with its intensity tied to the 6 m wind (light turbulence) and frozen-turbulence advection; below 3 m the 3 m values hold, and the profile assumes open ground everywhere, hills included. Vertical air (gusts, wakes) acts on a rotorcraft only through a fixed 0.5 /s axial term, and the rotor wake is a momentum-theory jet with an assumed 6° spread, not CFD. In `swarm_dense` the drones never fly over one another, so the wakes change nothing there; they are checked only in unit tests.
+- **Fly-through is for one multirotor on a route without obstacles.** `trajectory = flythrough` flies plain legs when there are no-fly zones, GPS jammers or buildings, stops at a waypoint that is at another height, and is refused for swarms and VTOLs. The flight home still uses plain legs.
 - **Minimum-snap is slower on a lawnmower.** It stops at each 90° corner and ramps smoothly at up to 3.3 m/s², where straight legs cut the corner at up to 4 m/s², so the survey takes about 40 % longer. It is planned once for the whole survey from where the vehicle is; it is not re-planned around no-fly zones or GPS jammers (those scenarios fall back to straight legs), not used by swarms or VTOLs, and the vehicle is not guaranteed to stay within a corridor between waypoints.
 - **Swarm radio** uses probabilistic drop, range, optional latency and a message budget.
 - **The link budget is one number per link.** Antennas are omnidirectional with one gain, ground reflections are folded into one path-loss exponent, interference from teammates (one channel, no collisions) is ignored, and a jammer is a circle turned into a power. Cooperative ranging still uses `coop_range` and the jammers' circles. The C2 link is judged on its mean SNR, without fading, and a drone that loses it turns home even inside a swarm. Data rates beyond the video threshold do not change how many messages a drone may send (`comm_bandwidth`).

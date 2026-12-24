@@ -31,8 +31,9 @@ footer a{color:inherit}
   #places button{padding:0 6px}
 }
 @media(max-width:700px){.city{flex:1 0 100%}.city select{flex:1}#controls>button{flex-grow:1}}
-#status.corner{inset:clamp(16px,2.2vw,34px) clamp(16px,2.2vw,34px) auto auto;transform:none;padding:8px 12px}
+#status.corner{inset:clamp(16px,2.2vw,34px) auto auto 50%;transform:translateX(-50%);width:max-content;padding:8px 12px}
 @media(max-width:700px),(max-height:500px){
+  #status.corner{top:150px}
   #places{flex-wrap:nowrap;overflow-x:auto}
   #controls{bottom:58px}
 }
@@ -46,6 +47,22 @@ footer a{color:inherit}
 #labels .town:hover{color:#b23a12}
 #labels img{width:24px;height:24px;margin-left:-7px;display:block}
 .flying header p{display:none}
+#pilots{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#pilots button{position:absolute;top:0;left:0;display:flex;align-items:baseline;gap:7px;min-height:0;padding:3px 8px;background:#0b0b0cd9;border-bottom:2px solid var(--accent);font:600 12.5px/1.3 var(--sans);letter-spacing:0;pointer-events:auto;will-change:transform}
+#pilots small{font:500 10.5px var(--mono);color:#c9c9cd}
+#pilots small:empty{display:none}
+.flying #pilots button{pointer-events:none}
+#people{position:absolute;z-index:1;top:clamp(16px,2.2vw,34px);right:clamp(12px,2.2vw,34px);width:max-content;max-width:min(300px,calc(100% - 24px));max-height:calc(100% - 330px);overflow:auto;background:#0b0b0c;border:1px solid var(--edge-hi);font:400 13px/1.4 var(--sans)}
+#people summary{padding:11px 14px;font:500 12px var(--mono);letter-spacing:.04em;cursor:pointer}
+#people summary:hover{color:var(--accent)}
+#people summary:focus-visible{outline:2px solid #ff9974;outline-offset:-3px}
+#roster{display:grid;gap:2px;margin:0;padding:0 14px 12px;list-style:none}
+#roster li{display:flex;justify-content:space-between;align-items:baseline;gap:20px}
+#roster :is(button,span){min-height:0;padding:3px 0;background:none;font:600 13px/1.4 var(--sans);letter-spacing:0;text-align:left}
+#roster button{text-decoration:underline;text-decoration-color:#ffffff60;text-underline-offset:.2em}
+#roster small{font:400 11.5px var(--mono);color:#c9c9cd;text-align:right}
+#join{padding:0 14px 13px;max-width:270px}
+#join a{color:#ff9974}
 #flight{position:absolute;inset:0;pointer-events:none}
 #flight dl{position:absolute;left:50%;bottom:112px;transform:translateX(-50%);display:flex;gap:1px;background:var(--edge-hi);border:1px solid var(--edge-hi)}
 #flight dl div{min-width:104px;padding:8px 14px;background:#0b0b0ce0}
@@ -102,6 +119,7 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
 @media(max-height:500px) and (min-width:701px){
   #controls{bottom:38px}
   #guide{top:12px;left:auto;right:12px;max-height:calc(100% - 180px)}
+  #people{top:12px;right:320px;max-height:calc(100% - 180px)}
 }
 @media(max-width:380px){
   #controls,#flight .deck{bottom:70px}

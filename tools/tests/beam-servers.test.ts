@@ -1,0 +1,138 @@
+// The servers of KestrelBeam, with Cloudflare's sockets played by the test.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { AREAS, BeamServers, enterBeam, PLACES, type Env, type Socket } from "../../worker/beam.ts";
+
+Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
+
+class Fake implements Socket {
+  readyState = 1;
+  got: any[] = [];
+  seat: unknown = null;
+  pinged: Date | null = null;
+  send(message: string) {
+    if (this.readyState > 1) throw new Error("closed");
+    this.got.push(JSON.parse(message));
+  }
+  close() {
+    this.readyState = 3;
+  }
+  serializeAttachment(value: unknown) {
+    this.seat = structuredClone(value);
+  }
+  deserializeAttachment() {
+    return structuredClone(this.seat);
+  }
+}
+function area() {
+  const sockets: Fake[] = [];
+  const context = {
+    acceptWebSocket: (s: Socket) => void sockets.push(s as Fake),
+    getWebSockets: () => sockets.filter((s) => s.readyState === 1),
+    setWebSocketAutoResponse() {},
+    getWebSocketAutoResponseTimestamp: (s: Socket) => (s as Fake).pinged,
+  };
+  const a = {
+    now: 1e12,
+    servers: new BeamServers(context),
+    /** The object is dropped from memory and built again, as after a sleep. */
+    sleep: () => (a.servers = new BeamServers(context)),
+    come(name = "", from = String(Math.random())) {
+      const socket = new Fake();
+      return a.servers.join(socket, name, from, a.now) ? socket : null;
+    },
+    crowd: (count: number) => Array.from({ length: count }, () => a.come()!),
+  };
+  return a;
+}
+const HERE = ["mavic3", 1000, 1, 2, 30, 0.5, 0, 0];
+
+test("ten to a server, the next one opens a new one, and a place that comes free is filled first", () => {
+  const a = area(),
+    people = a.crowd(25);
+  assert.deepEqual(people.map((p) => p.got[0].server), [...Array(10).fill(1), ...Array(10).fill(2), ...Array(5).fill(3)]);
+  assert.equal(people[9].got[0].people.length, PLACES - 1);
+  assert.equal(people[10].got[0].people.length, 0); // alone until others come
+  assert.equal(people[10].got.filter((m) => m.join).length, 9);
+  a.servers.webSocketClose(people[3]);
+  assert.equal(people[0].got.at(-1).leave, people[3].got[0].you);
+  assert.equal(people[12].got.filter((m) => m.leave).length, 0); // another server does not hear of it
+  assert.equal(a.come()!.got[0].server, 1);
+  assert.equal(a.come()!.got[0].server, 3);
+});
+
+test("without an account one is Guest and four digits, each another, and with one the username", () => {
+  const a = area(),
+    names = a.crowd(60).map((p) => p.got[0].name);
+  for (const name of names) assert.match(name, /^Guest [1-9]\d{3}$/);
+  assert.equal(new Set(names).size, 60);
+  const ada = a.come("Ada_L")!,
+    next = a.come()!;
+  assert.equal(ada.got[0].name, "Ada_L");
+  assert.ok(next.got[0].people.some((p: { name: string }) => p.name === "Ada_L"));
+});
+
+test("where one flies reaches the same server only, and what makes no sense reaches nobody", () => {
+  const a = area(),
+    [me, friend, ...rest] = a.crowd(11);
+  const say = (message: unknown) => a.servers.webSocketMessage(me, typeof message === "string" ? message : JSON.stringify(message), (a.now += 1000));
+  say(HERE);
+  assert.deepEqual(friend.got.at(-1), [me.got[0].you, ...HERE]);
+  assert.ok(!rest.at(-1)!.got.some(Array.isArray) && !me.got.some(Array.isArray));
+  say([]);
+  assert.deepEqual(friend.got.at(-1), [me.got[0].you]);
+  const heard = friend.got.length;
+  for (const bad of ["{", "null", "5", { join: 1 }, ["mavic3"], ["<b>", ...HERE.slice(1)], [...HERE, 1], ["mavic3", 1, "2", 3, 4, 5, 6, 7], ["mavic3", 1, 1e300, 3, 4, 5, 6, 7], "[" + " ".repeat(400) + "]"]) say(bad);
+  a.servers.webSocketMessage(me, new ArrayBuffer(8), (a.now += 1000));
+  assert.equal(friend.got.length, heard);
+  for (let i = 0; i < 100; i++) a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now + 1000);
+  assert.equal(friend.got.length, heard + 30); // a flood is cut off
+});
+
+test("nobody fills the servers alone, and whoever has gone silent loses the place", () => {
+  const a = area();
+  for (let i = 0; i < 10; i++) assert.ok(a.come("", "192.0.2.1"));
+  assert.equal(a.come("", "192.0.2.1"), null);
+  assert.equal(a.come("", "192.0.2.2")!.got[0].server, 2);
+  a.now += 60_000;
+  const [first] = a.servers.seats.keys();
+  (first as Fake).pinged = new Date(a.now);
+  a.now += 60_000;
+  assert.equal(a.come("", "192.0.2.1")!.got[0].people.length, 1); // only the one that still pings
+  assert.equal(a.servers.seats.size, 2);
+});
+
+test("everyone keeps the place through a sleep of the object", () => {
+  const a = area(),
+    [me, friend] = a.crowd(2);
+  a.sleep();
+  a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now);
+  assert.equal(friend.got.at(-1)[0], me.got[0].you);
+  assert.equal(a.come()!.got[0].people.length, 2);
+});
+
+test("there are servers for the areas the page offers, and no others", () => {
+  const page = readFileSync(new URL("../../dashboard/live/beam.ts", import.meta.url), "utf8").match(/^const AREAS[^]*?^};/m)![0];
+  assert.deepEqual([...page.matchAll(/^  "?([a-z-]+)"?: \{ name:/gm)].map((m) => m[1]).sort(), [...AREAS].sort());
+});
+
+test("only this site's pages get in, and nobody names himself", async () => {
+  const asked: { area: unknown; headers: Record<string, string> }[] = [];
+  const env = {
+    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "1", email: "ada@example.com", username: "Ada_L" }) }) }) },
+    BEAM: { idFromName: (name: string) => name, get: (area: unknown) => ({ fetch: async (_: string, { headers }: RequestInit) => (asked.push({ area, headers: headers as Record<string, string> }), new Response("in")) }) },
+  } as unknown as Env;
+  const SITE = "https://kestrel-autonomy.com";
+  const enter = async (query: string, headers: Record<string, string>) => (await enterBeam(new Request(SITE + "/api/beam" + query, { headers }), env)).status;
+  const good = { upgrade: "websocket", origin: SITE };
+  assert.equal(await enter("?area=san-diego", { origin: SITE }), 426);
+  assert.equal(await enter("?area=san-diego", { upgrade: "websocket", origin: "https://evil.example" }), 403);
+  assert.equal(await enter("?area=san-diego", { upgrade: "websocket" }), 403);
+  for (const bad of ["", "?area=", "?area=../x", "?area=another", "?area=San-Diego"]) assert.equal(await enter(bad, good), 404);
+  assert.equal(asked.length, 0);
+  assert.equal(await enter("?area=san-diego", { ...good, "x-kestrel-name": "Boss", "cf-connecting-ip": "192.0.2.1" }), 200);
+  assert.equal(await enter("?area=san-diego", { ...good, cookie: "__Host-kestrel-session=x" }), 200);
+  assert.deepEqual(asked.map((a) => [a.area, a.headers["x-kestrel-name"]]), [["san-diego", ""], ["san-diego", "Ada_L"]]); // never the email
+  assert.ok(!JSON.stringify(asked).includes("@"));
+});

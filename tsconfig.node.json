@@ -1,10 +1,10 @@
 {
-  // Node runs the tests and the smoke test straight from the .ts sources; this only type-checks them.
+  // Node runs the tests and the smoke test straight from the .ts sources, and wrangler bundles worker/; this only type-checks them.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["esnext", "dom", "dom.iterable"],
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["dashboard/globals.d.ts", "tools/**/*.ts", "tools/**/*.cts"]
+  "include": ["dashboard/globals.d.ts", "tools/**/*.ts", "tools/**/*.cts", "worker/**/*.ts"]
 }

@@ -269,7 +269,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
@@ -651,8 +651,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   const bool aircraft = std::any_of(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.spec().air; });
   s.daa_sensor = c.text("daa_sensor", s.daa_sensor);
   require(s.daa_sensor == "ideal" || s.daa_sensor == "radar", "daa_sensor must be ideal or radar");
-  require(!(c.has("daa_sensor") || c.has("well_clear") || c.has("daa_alerts")) || !s.intruder.empty() || aircraft,
-          "daa_sensor, well_clear and daa_alerts need an intruder");
+  s.air_tracker = c.text("air_tracker", s.air_tracker);
+  require(s.air_tracker == "line" || s.air_tracker == "imm", "air_tracker must be line or imm");
+  require(!(c.has("daa_sensor") || c.has("well_clear") || c.has("daa_alerts") || c.has("air_tracker")) || !s.intruder.empty() || aircraft,
+          "daa_sensor, air_tracker, well_clear and daa_alerts need an intruder");
   require(!(c.has("daa_fov") || c.has("daa_range")) || s.daa_sensor == "radar", "daa_fov and daa_range need daa_sensor = radar");
   if (c.has("daa_fov")) {
     const auto v = c.numbers("daa_fov");
@@ -888,12 +890,13 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.slung_mass == 0.0 || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1 && !s.ship),
           "slung_mass needs rotor_model on a single multirotor flying from a pad");
   require(!s.motor_fdi || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1), "motor_fdi needs rotor_model on a single multirotor");
-  require(s.trajectory == "waypoints" || s.trajectory == "minsnap", "trajectory must be waypoints or minsnap");
+  require(s.trajectory == "waypoints" || s.trajectory == "minsnap" || s.trajectory == "flythrough", "trajectory must be waypoints, minsnap or flythrough");
+  require(s.trajectory != "flythrough" || (s.airframe == "multirotor" && s.agents == 1 && s.mission_type == "survey"), "trajectory = flythrough is for a single multirotor flying a survey");
   require(s.mission_end == "rtl" || s.mission_end == "land" || s.mission_end == "hold", "mission_end must be rtl, land or hold");
   require((s.waypoints.empty() && s.mission_end == "rtl") ||
-              (s.agents == 1 && s.mission_type == "survey" && s.skill.empty() && s.trajectory == "waypoints" && !s.ship),
+              (s.agents == 1 && s.mission_type == "survey" && s.skill.empty() && s.trajectory != "minsnap" && !s.ship),
           "waypoints and mission_end are for a single vehicle flying legs from a pad: no swarm, track mission, skill, minsnap or ship");
-  require(s.trajectory == "waypoints" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
+  require(s.trajectory != "minsnap" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
   require(!s.wing_aero || s.airframe != "multirotor", "wing_aero needs a vtol or tailsitter airframe");
   for (const auto& [agent, at] : s.agent_returns) {
     require(agent < s.agents && at >= 0.0, "agent_returns entries need an existing agent and t >= 0");
