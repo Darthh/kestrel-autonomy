@@ -784,6 +784,52 @@ def boats(square):
     return out
 
 
+def berths():
+    """Footprints of the boats packed side by side along the mapped docks of the marinas, where boats() sees one pale mass."""
+    picture, water, k, found = raster("photo"), raster("water"), PX / TILE, []
+    for row in overture("infrastructure"):
+        if row["class"] != "pier" or row["shape"].geom_type != "LineString":
+            continue
+        line = np.asarray(row["shape"].coords)
+        for a, b in zip(line, line[1:]):
+            long = np.hypot(*(b - a))
+            if long < 8 or not (np.minimum(a, b) > 40).all() or not (np.maximum(a, b) < (WIDTH - 40, HEIGHT - 40)).all():
+                continue
+            along = (b - a) / long
+            for side in (np.array([-along[1], along[0]]), np.array([along[1], -along[0]])):
+                # Rows along the dock and columns away from it, 0.3 m apart. Hulls are pale, and water and docks are not.
+                t, o = np.arange(0, long, 0.3), np.arange(1.5, 27, 0.3)
+                spots = a + t[:, None, None] * along + o[None, :, None] * side
+                low = np.floor(spots.min((0, 1)) * k).astype(int) - 2
+                high = np.ceil(spots.max((0, 1)) * k).astype(int) + 3
+                window = np.array(picture[low[1]:high[1], low[0]:high[0]]).max(axis=2)
+                at = (spots * k - low - 0.5).astype(np.float32)
+                pale = cv2.remap(window, at[..., 0], at[..., 1], cv2.INTER_LINEAR) > 158
+                x, y = np.moveaxis(spots.astype(int), 2, 0)
+                pale &= water[y, x] > 0
+                moored = np.pad(pale[:, 6:20].mean(axis=1) > 0.45, 1).astype(int)
+                for start, end in zip(np.flatnonzero(np.diff(moored) > 0), np.flatnonzero(np.diff(moored) < 0)):
+                    parts = max(1, round((end - start) * 0.3 / 4.4))
+                    for from_, to in zip(*(np.linspace(start, end, parts + 1)[j:j + parts].astype(int) for j in (0, 1))):
+                        beam = (to - from_) * 0.3
+                        inner = pale[from_ + (to - from_) // 4:max(to - (to - from_) // 4, from_ + 1)].mean(axis=0) > 0.3
+                        inner = ndimage.binary_closing(np.pad(inner, 6), np.ones(6))[6:-6]  # across windows and cockpits
+                        gap = np.flatnonzero(~inner[6:])
+                        reach = 1.5 + 0.3 * (6 + (gap[0] if len(gap) else len(inner) - 6)) - 0.6
+                        if beam < 1.5 or not 5 < reach < 26 or reach < 1.7 * beam:
+                            continue
+                        half, middle = min(beam, reach / 2.4) / 2, a + along * (from_ + to) * 0.15
+                        ring = [middle + along * u + side * v for u, v in ((-half, 0.6), (half, 0.6), (half, 0.6 + reach), (-half, 0.6 + reach))]
+                        found.append((shapely.Polygon(ring), min(9.0, 0.8 + 0.13 * reach)))
+    # Where docks meet, two of them may claim the same hull: the longer one is right.
+    found.sort(key=lambda berth: -berth[0].area)
+    tree, gone = shapely.STRtree([hull for hull, _ in found]), set()
+    for k, (hull, _) in enumerate(found):
+        if k not in gone:
+            gone |= {j for j in tree.query(hull, predicate="intersects") if j > k and found[j][0].intersection(hull).area > 0.25 * found[j][0].area}
+    return [berth for k, berth in enumerate(found) if k not in gone]
+
+
 def trees(square):
     """x, y, height and crown radius of every canopy peak in a block over ground that is still green."""
     top, ground, built, water, infrared = (np.array(raster(name)[square]) for name in ("top", "ground", "built", "water", "infrared"))
@@ -1175,7 +1221,10 @@ def build(area, cache, pictures=True):
         for a, b in zip(line, line[1:]):
             draw(deck, np.array([a[:2], b[:2]]), lambda window, at, z=float(a[2] + b[2]) / 2, width=width: cv2.line(window, at[0].tolist(), at[1].tolist(), z, max(1, int(width) - 2)))
     surf = breakers()  # it is as pale as a boat
-    afloat = [(hull, tall) for some in everywhere(boats) for hull, tall in some if not taken(hull) and not surf[int(hull.centroid.y) // 20, int(hull.centroid.x) // 20]]
+    afloat = [(hull, tall) for hull, tall in berths() if not taken(hull)]
+    docked = shapely.STRtree([hull for hull, _ in afloat])
+    afloat += [(hull, tall) for some in everywhere(boats) for hull, tall in some if not taken(hull) and not surf[int(hull.centroid.y) // 20, int(hull.centroid.x) // 20]
+               and not len(docked.query(hull, predicate="intersects"))]
     hulls = []  # x, y, waterline, heading and length for build_beam_detail.py, whose boats take the place of plain blocks
     for hull, tall in afloat:
         if shapely.box(0, 0, WIDTH, HEIGHT).contains(hull):
