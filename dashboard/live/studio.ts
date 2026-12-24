@@ -137,29 +137,39 @@ export function experiment(
   const candidate = { ...plan, ...changes[diff] };
   const configs = [makeConfig(plan), makeConfig(candidate)];
   const label = base ? base.build + " vs " + window.KESTREL_BUILD : alternatives(plan)[diff];
-  const worker = new Worker("./worker.js");
+  // One worker per core, less one for the page. Each holds an engine of its own, so eight at most.
+  const stride = Math.min(n, 8, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+  const workers = Array.from({ length: stride }, () => new Worker("./worker.js"));
+  const series: Pair[] = [];
+  let flown = 0,
+    working = stride;
   function stop(err: Error | null, data?: Experiment | null) {
-    worker.terminate();
+    if (!workers.length) return; // another worker has ended it already
+    for (const worker of workers.splice(0)) worker.terminate();
     finish(err, data);
   }
-  worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
-    if (data.error) stop(Error(data.error));
-    else if (data.series)
-      stop(null, {
-        key,
-        plan,
-        candidate,
-        build: window.KESTREL_BUILD,
-        title: missions[plan.id].title + " · " + label,
-        series: data.series,
-      });
-    else progress("Completed " + data.progress + " / " + n + " pairs");
-  };
-  worker.onerror = (e) => stop(Error(e.message || "The experiment worker could not start."));
   // A saved build comparison holds that build's unchanged plan on the right.
   const side = JSON.stringify(base?.candidate) === key ? 1 : 0;
   const previous = base?.series.slice(0, n).map((pair) => pair[side]);
-  worker.postMessage({ configs, seed: plan.seed, n, previous });
+  for (const [first, worker] of [...workers].entries()) {
+    worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      if (data.error) stop(Error(data.error));
+      else if (data.series) {
+        data.series.forEach((pair, i) => (series[first + i * stride] = pair));
+        if (--working) return;
+        stop(null, {
+          key,
+          plan,
+          candidate,
+          build: window.KESTREL_BUILD,
+          title: missions[plan.id].title + " · " + label,
+          series,
+        });
+      } else progress("Completed " + ++flown + " / " + n + " pairs");
+    };
+    worker.onerror = (e) => stop(Error(e.message || "The experiment worker could not start."));
+    worker.postMessage({ configs, seed: plan.seed, n, previous, first, stride });
+  }
   return { active: true, cancel: () => stop(null, null) };
 }
 const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;

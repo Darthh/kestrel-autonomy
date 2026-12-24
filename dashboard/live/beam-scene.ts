@@ -359,18 +359,21 @@ export class BeamScene {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  /** Bring in what the first picture did without: a small photo of the whole square and the landmarks, and then the land
-   *  outside the square and the traffic. */
+  /** Bring in what the first picture did without: blurred photos of the square and the land outside it, then a sharper one
+   *  of the square and the landmarks, and then the land outside and the traffic. */
   async fill(city: string, arrived: () => void) {
-    const path = `assets/beam/${city}/`;
+    const path = `assets/beam/${city}/`,
+      region = `assets/atlas/${atlasOf(city)}/`;
+    const photo = (unit: number, url: string, size?: number) => picture(url, size).then((image) => this.image(unit, image));
     const bring = (...jobs: Promise<void>[]) => Promise.allSettled(jobs.map((job) => job.then(arrived)));
+    await bring(photo(12, path + "whole-small.webp"), photo(1, region + "aerial-small.webp"));
     const results = await bring(
-      picture(path + "whole.webp", this.small ? 2048 : undefined).then((photo) => this.image(12, photo)),
+      photo(12, path + "whole.webp", this.small ? 2048 : undefined),
       get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks).then((models) => this.landmarks(models))
     );
     results.push(
       ...(await bring(
-        picture(`assets/atlas/${atlasOf(city)}/aerial.webp`, 3072).then((photo) => this.image(1, photo)),
+        photo(1, region + "aerial.webp", 3072),
         get(path + "streets.bin").then((r) => r.arrayBuffer()).then((data) => this.traffic(readStreets(data, this.size)))
       ))
     );
@@ -564,6 +567,7 @@ export class BeamScene {
   image(unit: number, source: ImageBitmap | HTMLCanvasElement, grey = false) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.deleteTexture(gl.getParameter(gl.TEXTURE_BINDING_2D)); // the one it replaces, if any
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, grey ? gl.R8 : gl.RGBA, grey ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.generateMipmap(gl.TEXTURE_2D);

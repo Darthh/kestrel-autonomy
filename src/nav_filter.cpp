@@ -287,6 +287,15 @@ Scalar linearNis(const Measurement& m, const NavState& x, const MatN& P, const F
   return r.dot(S.inverse() * r);
 }
 
+// Joseph form, expanded: (I-KH)P(I-KH)' + KRK' = P - K PHt' - PHt K' + K S K'. With A = PHt - K S / 2
+// that is P - (K A' + A K'): one product of 21 x m by m x 21, and an exactly symmetric result.
+void josephUpdate(MatN& P, const GainMat& K, const GainMat& PHt, const MeasMat& S) {
+  // Lazy products: these are too small for Eigen's blocked product to pay.
+  const GainMat A = PHt - 0.5 * K.lazyProduct(S);
+  const MatN KA = K.lazyProduct(A.transpose());
+  P = (0.5 * (P + P.transpose()) - (KA + KA.transpose())).eval();
+}
+
 }  // namespace
 
 Scalar Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
@@ -313,10 +322,7 @@ bool Eskf::correct(const Measurement& m) {
     dx = K * r;
   }
   x_ = nav::boxPlus(x_, dx);
-  // Joseph form, expanded: (I-KH)P(I-KH)' + KRK' = P - K PHt' - PHt K' + K S K'.
-  // Same result, but every product is 21 x m instead of 21 x 21.
-  P_ += K * S * K.transpose() - K * PHt.transpose() - PHt * K.transpose();
-  P_ = 0.5 * (P_ + P_.transpose());
+  josephUpdate(P_, K, PHt, S);
   return true;
 }
 
@@ -508,7 +514,7 @@ bool Iekf::correct(const Measurement& m) {
   const MeasMat S_inv = S.inverse();
   if (!accept(r.dot(S_inv * r), static_cast<int>(m.z.size()))) return false;
   const GainMat K = PHt * S_inv;
-  P_ += K * S * K.transpose() - K * PHt.transpose() - PHt * K.transpose();
+  josephUpdate(P_, K, PHt, S);
   const Rows9 to_inv = nav::toInvariant(x_).topRows<9>();
   VecN xi = K * r;
   xi.head<9>() = to_inv * xi;

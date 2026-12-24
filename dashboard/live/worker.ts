@@ -2,11 +2,12 @@
 importScripts("./kestrel_live.js");
 // What studio.ts experiment() posts: the scenario configs of both sides, the first seed, the number
 // of seeds, and side A's earlier trials when comparing against a saved build (sent back unchanged).
-async function run({ configs, seed, n, previous }: { configs: string[]; seed: number; n: number; previous?: unknown[] }) {
+// Workers that share the seeds each fly every stride-th one, from their own first.
+async function run({ configs, seed, n, previous, first = 0, stride = 1 }: { configs: string[]; seed: number; n: number; previous?: unknown[]; first?: number; stride?: number }) {
   const { Engine } = await import("./recorder.ts");
   const engine = new Engine(await self.KestrelLive());
   const series = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = first; i < n; i += stride) {
     const pair = [];
     for (const [side, cfg] of configs.entries()) {
       if (side === 0 && previous) {
@@ -52,7 +53,7 @@ async function run({ configs, seed, n, previous }: { configs: string[]; seed: nu
       });
     }
     series.push(pair);
-    postMessage({ progress: i + 1 });
+    postMessage({ progress: series.length });
   }
   postMessage({ series });
 }

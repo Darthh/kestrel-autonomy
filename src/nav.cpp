@@ -147,19 +147,25 @@ Transition transition(const NavState& x, const Vec3& accel, const Vec3& gyro, Sc
 }
 
 void applyTransitionRows(const Transition& t, MatN& M) {
-  // Every row block reads the original rows it depends on, so copy the ones that change first.
-  const Eigen::Matrix<Scalar, 3, kNavDim> v_rows = M.middleRows<3>(V);
-  const Eigen::Matrix<Scalar, 3, kNavDim> th_rows = M.middleRows<3>(TH);
-  M.middleRows<3>(P) += t.dt * v_rows;
-  M.middleRows<3>(V) += t.Fvth * th_rows + t.Fvba * M.middleRows<3>(BA);
-  M.middleRows<3>(TH) = t.Fthth * th_rows - t.dt * M.middleRows<3>(BG);
-  M.middleRows<3>(BVO) *= t.phi;
+  // One column at a time, as the matrix is stored: this is the hottest loop in the simulator.
+  for (int j = 0; j < kNavDim; ++j) {
+    auto c = M.col(j);
+    const Vec3 v = c.segment<3>(V), th = c.segment<3>(TH);  // the rows that change but are still needed
+    c.segment<3>(P) += t.dt * v;
+    c.segment<3>(V) += t.Fvth * th + t.Fvba * c.segment<3>(BA);
+    c.segment<3>(TH) = t.Fthth * th - t.dt * c.segment<3>(BG);
+    c.segment<3>(BVO) *= t.phi;
+  }
 }
 
 void propagateCovariance(const Transition& t, MatN& cov, const VecN& q) {
   applyTransitionRows(t, cov);  // F P
-  cov.transposeInPlace();       // (F P)' = P F'
-  applyTransitionRows(t, cov);  // F P F'
+  // (F P) F': the same steps on whole columns, which saves transposing twice over.
+  const Eigen::Matrix<Scalar, kNavDim, 3> v = cov.middleCols<3>(V), th = cov.middleCols<3>(TH);
+  cov.middleCols<3>(P) += t.dt * v;
+  cov.middleCols<3>(V) += th * t.Fvth.transpose() + cov.middleCols<3>(BA) * t.Fvba.transpose();
+  cov.middleCols<3>(TH) = th * t.Fthth.transpose() - t.dt * cov.middleCols<3>(BG);
+  cov.middleCols<3>(BVO) *= t.phi;
   cov.diagonal() += q;
 }
 

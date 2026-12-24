@@ -258,7 +258,7 @@ The 3D view combines mapped terrain with illustrative objects, effects and model
 
 ## Compare two runs
 
-**Studio** starts fresh runs of the active plan in a background worker. Choose one difference, keep **1 pair** for a quick check, then run the comparison. The baseline and variant use matching seeds. Studio excludes instructor actions from the interactive session.
+**Studio** starts fresh runs of the active plan in the background, on up to eight processor cores at once. Choose one difference, keep **1 pair** for a quick check, then run the comparison. The baseline and variant use matching seeds. Studio excludes instructor actions from the interactive session.
 
 - Compare completion, recovery, duration, horizontal error, energy and outcomes by seed. For a maritime exercise, inspect the on-deck recovery count.
 - Scrub the first pair's synchronized traces. The first reported difference is a sampled change in activity or availability, or more than one metre of horizontal separation between estimates. Its timestamp depends on the sampling interval.

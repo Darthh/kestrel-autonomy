@@ -100,12 +100,12 @@ sw.addEventListener("message", (e) => {
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),
-    ...["site.json", "aerial.webp", "height.i16", "relief.webp", "water.png"].map(
+    ...["site.json", "aerial.webp", "aerial-small.webp", "height.i16", "relief.webp", "water.png"].map(
       (x) => "assets/atlas/" + atlas + "/" + x
     ),
     ...(city
       ? [
-          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin", "whole.webp",
+          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin", "whole.webp", "whole-small.webp",
           ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
         ].map((x) => "assets/beam/" + city + "/" + x)
       : []),

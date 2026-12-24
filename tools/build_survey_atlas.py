@@ -222,6 +222,7 @@ def build(name, site, cache):
     dest = DEST / name
     dest.mkdir(parents=True, exist_ok=True)
     photo.resize((6144, 6144), Image.Resampling.LANCZOS).save(dest / "aerial.webp", quality=78, method=6)
+    photo.resize((1536, 1536), Image.Resampling.LANCZOS).save(dest / "aerial-small.webp", quality=78, method=6)  # shows first
     error, dem, valid = lerc.decode(heights.read_bytes())
     if error or (valid is not None and not valid.all()):
         raise ValueError("DEM does not cover the site")

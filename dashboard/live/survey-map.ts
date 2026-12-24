@@ -213,11 +213,19 @@ export class SurveyMap {
     for (const layer of Object.values(this.images || {})) layer.remove();
     this.site = site;
     this.hits = [];
-    this.cameraTexture = new Image();
-    this.cameraTexture.src = site.path + "aerial.webp";
+    // A small photo shows at once and the full one takes its place. A restart at the same site keeps the full one.
+    const full = new URL(site.path + "aerial.webp", location.href).href,
+      loaded = this.cameraTexture?.src === full;
+    if (!loaded) {
+      this.cameraTexture = new Image();
+      this.photograph(site, "aerial-small.webp")
+        .catch(() => {})
+        .then(() => this.photograph(site, "aerial.webp"))
+        .catch(() => this.notice("Could not load the full aerial photo. Reload to retry."));
+    }
     const opts = { interactive: false };
     this.images = {
-      aerial: L.imageOverlay(site.path + "aerial.webp", site.bounds, opts),
+      aerial: L.imageOverlay(loaded ? full : site.path + "aerial-small.webp", site.bounds, opts),
       topo: L.imageOverlay(site.path + "relief.webp", site.bounds, opts),
       water: L.imageOverlay(site.path + "water.png", site.bounds, { ...opts, zIndex: 2 }),
     };
@@ -231,6 +239,16 @@ export class SurveyMap {
     if (this.in3D) this.terrain!.setSite(site);
     this.setMode(this.mode);
     this.fit();
+  }
+  /** Show one of the site's aerial photos on the map and in the cameras, once it is ready to draw. */
+  async photograph(site: FieldSite, name: string) {
+    const photo = new Image();
+    photo.src = site.path + name;
+    await photo.decode();
+    if (this.site !== site) return;
+    this.cameraTexture = photo;
+    this.images.aerial.setUrl(photo.src);
+    this.invalidate();
   }
   setMission(layers: Layers) {
     this.layers = layers;
