@@ -1,5 +1,5 @@
-# The three slowest checks, each about 20 minutes or more. They run once a change is on main, so a pull request
-# does not wait for them. To run them on a branch first: gh workflow run after-merge.yml --ref BRANCH
+# The slowest checks, and the macOS build, which can wait an hour for a free machine. They run once a change is on
+# main, so a pull request does not wait for them. To run them on a branch first: gh workflow run after-merge.yml --ref BRANCH
 name: After merge
 
 on:
@@ -15,9 +15,15 @@ concurrency:
   group: after-merge-${{ github.ref }}
 
 jobs:
-  windows:
-    name: Build and test (Windows MSVC)
-    runs-on: windows-latest
+  platforms:
+    name: Build and test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows MSVC, os: windows-latest }
+          - { name: macOS Clang, os: macos-latest }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -30,7 +36,7 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --parallel 4
       - name: C++ tests
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
       - name: Python tests (2 seeds)
         shell: bash
         env:
@@ -56,12 +62,12 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --parallel 4
 
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -74,7 +80,7 @@ jobs:
       - name: Run C++ and Python tests
         env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1", KESTREL_SIM: "${{ github.workspace }}/build/debug/kestrel_sim" }
         run: |
-          ctest --test-dir build --output-on-failure
+          ctest --test-dir build --output-on-failure --parallel 4
           pip install -r requirements.txt gcovr
           python -m pytest -q
       - name: Report
