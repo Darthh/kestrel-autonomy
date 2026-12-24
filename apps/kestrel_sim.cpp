@@ -11,6 +11,10 @@
 // with `skill`. It runs as part of this program, so load only code you trust.
 //
 // --log also writes telemetry.klog, a binary log of the run that kestrel_logdiff compares.
+//
+// --check scores each run against the scenario's expect_ lines, prints every check and writes
+// score.json beside the telemetry (with --seeds, also <out>/ensemble.json for the checks on all
+// seeds together). Exit status: 0 every check passed, 1 a run failed, 2 bad input, 3 a check failed.
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +34,7 @@
 #include "kestrel/config.hpp"
 #include "kestrel/json.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/scoring.hpp"
 #include "kestrel/simulation.hpp"
 #include "plugin.hpp"
 #include "scenario_cli.hpp"
@@ -40,7 +45,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--check] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -76,7 +81,7 @@ struct Inputs {
 
 // One run, written to out_dir as telemetry.csv, events.csv and summary.json (and telemetry.klog).
 RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir, bool write_log,
-                   const Inputs& inputs) {
+                   const Inputs& inputs, std::vector<FlightSample>* samples) {
   fs::create_directories(out_dir);
   std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
   std::ofstream klog;
@@ -88,7 +93,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   if (scenario.scene_vision || scenario.wind.weather.enabled)
     environment = openOut(out_dir / "environment.csv");
   const RunResult result = runScenario(scenario, seed, &telemetry, write_log ? &klog : nullptr,
-                                       environment.is_open() ? &environment : nullptr);
+                                       environment.is_open() ? &environment : nullptr, samples);
 
   closeOutput(telemetry, out_dir / "telemetry.csv");
   if (write_log) closeOutput(klog, out_dir / "telemetry.klog");
@@ -158,11 +163,32 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   return result;
 }
 
-std::string line(const Scenario& scenario, std::uint64_t seed, const RunResult& result) {
+struct Flown {
+  std::string text;  // what to print about it
+  std::vector<double> nees;
+  bool passed = true;
+};
+
+Flown fly(const Scenario& scenario, const Config& config, std::uint64_t seed, const fs::path& out_dir, bool write_log,
+          bool check, const Inputs& inputs) {
+  std::vector<FlightSample> samples;
+  const RunResult result = writeRun(scenario, seed, out_dir, write_log, inputs, check ? &samples : nullptr);
+  Flown flown;
   std::ostringstream out;
   out << scenario.name << " seed=" << seed << " filter=" << result.filter << " outcome=" << result.outcome << " t=" << result.end_time
       << "s\n";
-  return out.str();
+  if (check) {
+    const Metrics metrics = runMetrics(scenario, result, samples);
+    const std::vector<Check> checks = checkFlight(config, metrics, false);
+    std::ofstream score = openOut(out_dir / "score.json");
+    writeScore(score, metrics, checks);
+    closeOutput(score, out_dir / "score.json");
+    for (const Check& c : checks) out << "  " << toString(c) << "\n";
+    flown.nees = positionNees(samples);
+    flown.passed = robustness(checks) >= 0.0;
+  }
+  flown.text = out.str();
+  return flown;
 }
 
 // "1-20" or "1,4,9" (or a mix) -> the seeds in order.
@@ -196,7 +222,7 @@ int main(int argc, char** argv) {
     bool seed_given = false;
     std::vector<std::string> overrides;
     std::vector<std::uint64_t> seeds;
-    bool write_log = false;
+    bool write_log = false, check = false;
     unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
@@ -219,6 +245,8 @@ int main(int argc, char** argv) {
           throw std::runtime_error("--threads needs a positive integer");
       } else if (arg == "--log") {
         write_log = true;
+      } else if (arg == "--check") {
+        check = true;
       } else if (arg == "--out" && has_value) {
         out_dir = argv[++i];
       } else if (arg == "--profile" && has_value) {
@@ -252,19 +280,37 @@ int main(int argc, char** argv) {
     const Scenario scenario = Scenario::fromConfig(config);
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 
+    const std::vector<Check> on_all_seeds = checkEnsemble(config, {});
+    if (check && checkFlight(config, {}, false).empty() && on_all_seeds.empty())
+      throw std::runtime_error("--check: " + scenario_path + " has no expect_ lines");
+
     validating = false;
     if (seeds.empty()) {
-      const RunResult result = writeRun(scenario, seed, out_dir, write_log, inputs);
-      std::cout << line(scenario, seed, result);
+      const Flown flown = fly(scenario, config, seed, out_dir, write_log, check, inputs);
+      std::cout << flown.text;
+      if (check && !on_all_seeds.empty()) std::cout << "  not checked: " << on_all_seeds.front().label << " (needs --seeds)\n";
+      return flown.passed ? 0 : 3;
     } else {
-      std::vector<std::string> lines(seeds.size());
+      std::vector<Flown> flown(seeds.size());
       fs::create_directories(out_dir);  // once, so the threads only create their own folders
       parallelFor(seeds.size(), threads, [&](std::size_t i) {
-        lines[i] = line(scenario, seeds[i], writeRun(scenario, seeds[i], out_dir / std::to_string(seeds[i]), write_log, inputs));
+        flown[i] = fly(scenario, config, seeds[i], out_dir / std::to_string(seeds[i]), write_log, check, inputs);
       });
-      for (const auto& l : lines) std::cout << l;
+      for (const Flown& f : flown) std::cout << f.text;
+      if (!check) return 0;
+      const auto passed = static_cast<std::size_t>(std::count_if(flown.begin(), flown.end(), [](const Flown& f) { return f.passed; }));
+      std::vector<std::vector<double>> nees;
+      nees.reserve(flown.size());
+      for (Flown& f : flown) nees.push_back(std::move(f.nees));
+      const EnsembleNees ensemble = ensembleNees(nees);
+      const std::vector<Check> checks = checkEnsemble(config, ensemble);
+      std::ofstream out = openOut(out_dir / "ensemble.json");
+      writeEnsemble(out, ensemble, checks);
+      closeOutput(out, out_dir / "ensemble.json");
+      std::cout << passed << " of " << seeds.size() << " seeds passed every check\n";
+      for (const Check& c : checks) std::cout << "  " << toString(c) << "\n";
+      return passed == seeds.size() && robustness(checks) >= 0.0 ? 0 : 3;
     }
-    return 0;
   } catch (const std::exception& e) {
     std::cerr << "kestrel_sim: " << e.what() << "\n";
     return validating ? 2 : 1;  // distinguish bad input from a simulator failure

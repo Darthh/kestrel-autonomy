@@ -114,7 +114,7 @@ struct Scenario {
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
   // Trajectory for the survey: straight legs between waypoints, or one minimum-snap
   // polynomial through them that the controller tracks with feed-forward.
-  std::string trajectory = "waypoints";  // waypoints | minsnap
+  std::string trajectory = "waypoints";  // waypoints | minsnap | flythrough
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
@@ -329,7 +329,7 @@ struct Scenario {
   std::vector<double> contingency_weights;
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
-  // `expect_` are test expectations for the Python harness and are ignored here.
+  // `expect_` are test expectations (scoring.hpp) and are ignored here.
   static Scenario fromConfig(const Config& config);
 };
 

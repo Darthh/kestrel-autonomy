@@ -241,7 +241,7 @@ GPS drops out for four minutes in [this survey](scenarios/gps_denied_survey.cfg)
 For a Monte Carlo batch, `--seeds` takes a range and `--threads` the pool size; every seed is bit for bit the same at any thread count:
 
 ```sh
-./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 8 --out runs/sweep
+./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 8 --out runs/sweep --check
 ```
 
 ### Run the ground station locally
