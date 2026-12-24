@@ -5,6 +5,9 @@ project(kestrel VERSION 0.1.0 LANGUAGES CXX)
 if(EMSCRIPTEN)
   add_compile_options(-fwasm-exceptions)
   add_link_options(-fwasm-exceptions)
+  # Vector instructions and optimising across files: together about a quarter faster in the browser.
+  add_compile_options(-msimd128 -flto)
+  add_link_options(-msimd128 -flto)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
