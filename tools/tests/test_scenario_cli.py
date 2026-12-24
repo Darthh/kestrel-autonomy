@@ -102,7 +102,7 @@ def test_studies_run_from_the_command_line(tmp_path):
     sobol = study("sobol", "nominal", "--vary", "wind_speed={0:9}", "--metric", "max_err", "--metric", "robustness", "-n", 3, "--set", "duration=20")
     assert sobol.returncode == 0 and "12 runs" in sobol.stdout and "seed (noise)" in sobol.stdout, sobol.stderr
     odds = study("failure", "nominal", "--vary", "wind_speed={0:9}", "--runs", 4, "--levels", 1, "--mc-runs", 4, "--set", "duration=20")
-    assert odds.returncode == 0 and "P(an expect_* limit breaks) = 1," in odds.stdout, "cut short, every flight fails"
+    assert odds.returncode == 0 and "plain Monte Carlo, 4 runs: 1," in odds.stdout, "cut short, every flight fails"
     plan = tmp_path / "radio.exp"
     plan.write_text("scenario = swarm_search\nseeds = 1-2\nfactor comm_drop = 0 | 0.5\nmeasures = lanes_completed, shot_down\n", encoding="utf-8")
     table = study("experiment", plan, "--out", tmp_path / "radio")
