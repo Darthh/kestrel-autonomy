@@ -51,7 +51,7 @@ KestrelLive().then(async (M) => {
   state = JSON.parse(text("kl_state"));
   assert.ok(Math.abs(state.t - 30) < 0.01 && state.agents[0].alive === 1, "rewound before the failure");
   // Drive the actual browser controller against the compiled quad, with a flat test field.
-  const { Flight, DT, HALF, drones, Plains, towns, guidance } = await import("../dashboard/live/pilot-model.ts");
+  const { Flight, DT, HALF, drones, Plains, TILES, tileName, towns, guidance } = await import("../dashboard/live/pilot-model.ts");
   const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
   // A Site without a name: the flight reads only its position and heading.
   const startPoint = { x: 0, y: 0, yaw: 0 } as Site;
@@ -109,7 +109,8 @@ KestrelLive().then(async (M) => {
     const bytes = (require("zlib") as typeof import("zlib")).gunzipSync(fs.readFileSync(file));
     return new Type(bytes.buffer, bytes.byteOffset, bytes.length / Type.BYTES_PER_ELEMENT);
   };
-  const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array), read("city", Uint16Array));
+  const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array));
+  for (let tile = 0; tile < TILES ** 2; tile++) plains.settle(tile, read("city-" + tileName(tile), Uint16Array));
   const practice = new Flight(M, plains);
   const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
   const remaining: number[] = [];

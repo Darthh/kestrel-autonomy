@@ -52,7 +52,7 @@ for (const { name } of sites) {
     assert.ok(lat > meta.base[0] && lon > meta.base[1]);
     const [n, e] = site.local(lat, lon);
     assert.ok(Math.abs(n - 1000) < 1e-6 && Math.abs(e - 500) < 1e-6);
-    for (const image of ["aerial.webp", "relief.webp"])
+    for (const image of ["aerial.webp", "aerial-small.webp", "relief.webp"])
       assert.equal(file(image).toString("ascii", 8, 12), "WEBP");
     assert.equal(file("water.png").toString("ascii", 1, 4), "PNG");
   });

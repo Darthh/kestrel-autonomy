@@ -43,7 +43,7 @@ struct FilterParams {
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
 };
 
-enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly };
+enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly, GpsVelocity };
 const char* toString(Sensor sensor);
 
 // Measurement vectors are at most 3-D. Fixed maximum sizes keep them off the heap.
@@ -75,6 +75,8 @@ MatN defaultStartCov();
 Measurement gpsMeasurement(const Vec3& position, Scalar sigma_h, Scalar sigma_v);
 // A receiver solution with its full covariance (from the satellite geometry).
 Measurement gpsMeasurement(const Vec3& position, const Mat3& cov);
+// The receiver's velocity over the ground, from the satellites' Doppler shift.
+Measurement gpsVelocityMeasurement(const Vec3& velocity, Scalar sigma);
 Measurement baroMeasurement(Scalar altitude, Scalar sigma);
 Measurement magMeasurement(Scalar yaw, Scalar sigma);
 Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps);

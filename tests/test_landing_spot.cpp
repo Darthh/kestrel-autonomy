@@ -107,7 +107,7 @@ TEST(LandingSpot, AvoidsWaterRoadsAndPeople) {
 TEST(LandingSpot, ReachIsBoundByTimeBatteryWindAndHeight) {
   const Terrain flat;
   LandingLimits limits = battery();
-  const auto to = [&](const Vec3& from) { return landingFlight(from, Vec2(100, 0), 100.0, flat, limits); };
+  const auto to = [&](const Vec3& from) { return landingFlight(from, {overSpot(from, Vec2(100, 0), flat, limits)}, flat, limits); };
   const LandingFlight calm = to(kOver);
   EXPECT_NEAR(calm.seconds, 15.0, 1e-9);
   EXPECT_NEAR(calm.height, 15.0, 1e-9);  // 25 m lower on the way
@@ -126,6 +126,35 @@ TEST(LandingSpot, ReachIsBoundByTimeBatteryWindAndHeight) {
   EXPECT_TRUE(landingSpots(flat, {}, kOver, limits, kAnywhere).empty());
   limits.time = 30.0;
   EXPECT_TRUE(landingSpots(flat, {}, kOver, limits, [](const Vec2&) { return false; }).empty());  // outside the fence
+}
+
+TEST(LandingSpot, ReachCountsTheClimb) {
+  const Terrain hill = hillside(1.2);
+  LandingLimits limits = battery();
+  limits.time = 10.0;
+  const Vec3 low(0, 0, -12);  // 50 m away the ground is 60 m higher
+  const LandingFlight up = landingFlight(low, {overSpot(low, Vec2(50, 0), hill, limits)}, hill, limits);
+  EXPECT_NEAR(up.seconds, 2.0 + 60.0 / kClimbRate, 1e-6);
+  EXPECT_NEAR(up.height, limits.approach, 1e-6);
+  EXPECT_FALSE(inReach(up, limits));
+  const auto spots = landingSpots(hill, {}, low, limits, kAnywhere);
+  ASSERT_FALSE(spots.empty());
+  for (const LandingSpot& s : spots) EXPECT_LE(hill.height(s.p.x(), s.p.y()), 8.0 * kClimbRate + 1e-6);
+  // Over a block on the way to level ground, up and down again.
+  const Terrain flat;
+  const Vec3 there = overSpot(low, Vec2(50, 0), flat, limits);
+  EXPECT_NEAR(landingFlight(low, {there}, flat, limits).seconds, 10.0, 1e-9);
+  EXPECT_NEAR(landingFlight(low, {Vec3(20, 0, -60), Vec3(30, 0, -60), there}, flat, limits).seconds, 2.0 + 2.0 * 48.0 / kClimbRate + 1.0, 1e-9);
+}
+
+TEST(LandingSpot, FollowingTheTerrainIsSlowOnASteepSlope) {
+  const Terrain hill = hillside(0.6);
+  LandingLimits limits = battery();
+  const Vec3 up(100, 0, -100);
+  const std::vector<Vec3> down{Vec3(0, 0, -40)};
+  EXPECT_NEAR(landingFlight(up, down, hill, limits).seconds, 2.0 + 60.0 / kClimbRate, 1e-6);
+  limits.follow = true;
+  EXPECT_NEAR(landingFlight(up, down, hill, limits).seconds, 2.0 + 60.0 / kFollowRate, 0.5);
 }
 
 TEST(SafeLanding, LeavesTheRoofOnlyWithTheKeyOn) {
@@ -172,6 +201,16 @@ TEST(SafeLanding, LandsOnAPadBetweenBuildings) {
   ASSERT_TRUE(r.came_down);
   EXPECT_EQ(r.came_down->on, "open");
   EXPECT_LT(r.final_position.head<2>().norm(), 5.0);
+}
+
+TEST(SafeLanding, LeavesABuildingThatOnlyItsLidarFound) {
+  // The gyro sticks 14 m over a block that the survey lacks, 330 to 370 m north.
+  const RunResult r = fly("unmapped_buildings", "safe_landing = 1\naltitude = 50\ngyro_stuck_axis = 2\ngyro_stuck = 82-600");
+  ASSERT_NE(find(r, "divert"), nullptr);
+  ASSERT_NE(find(r, "divert_arrived"), nullptr);
+  EXPECT_LE(find(r, "divert_arrived")->t - find(r, "divert")->t, 10.2);
+  EXPECT_EQ(r.outcome, "emergency_land");
+  EXPECT_LT(r.final_position.x(), 330.0 - 8.0);
 }
 
 TEST(SafeLanding, StaysOutOfNoFlyZones) {

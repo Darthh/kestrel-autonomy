@@ -35,12 +35,12 @@ sw.addEventListener("message", (e) => {
     "pilot-shaders.js",
     "pilot-hud.js",
     "pilot-ground.js",
-    "assets/plains/fields.webp",
-    "assets/plains/fields-small.webp",
+    "photo-layers.js",
+    "assets/plains/fields-preview.webp",
     "assets/plains/surface.bin",
     "assets/plains/cover.bin",
-    "assets/plains/city.bin",
     "assets/plains/ground.bin",
+    ...Array.from({ length: 100 }, (_, i) => String(i).padStart(2, "0")).flatMap((tile) => ["assets/plains/city-" + tile + ".bin", "assets/plains/photo-" + tile + ".webp"]),
     "terrain.js",
     "city.js",
     "city-view.js",
@@ -100,12 +100,12 @@ sw.addEventListener("message", (e) => {
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),
-    ...["site.json", "aerial.webp", "height.i16", "relief.webp", "water.png"].map(
+    ...["site.json", "aerial.webp", "aerial-small.webp", "height.i16", "relief.webp", "water.png"].map(
       (x) => "assets/atlas/" + atlas + "/" + x
     ),
     ...(city
       ? [
-          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin", "whole.webp",
+          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin", "whole.webp", "whole-small.webp",
           ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
         ].map((x) => "assets/beam/" + city + "/" + x)
       : []),
@@ -125,9 +125,13 @@ sw.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(e.request).catch(async () => {
       const cache = await caches.open(cacheName);
-      return (
-        (await cache.match(e.request, { ignoreSearch: e.request.mode === "navigate" })) || Response.error()
-      );
+      const page = e.request.mode === "navigate";
+      // Cloudflare redirects pilot.html to pilot: a reload asks for pilot, which is saved as pilot.html,
+      // and a browser won't open a page from a redirected response.
+      const hit =
+        (await cache.match(e.request, { ignoreSearch: page })) ||
+        (page ? await cache.match(new URL(e.request.url).pathname + ".html") : undefined);
+      return hit?.redirected ? new Response(hit.body, hit) : hit || Response.error();
     })
   );
 });

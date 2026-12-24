@@ -91,13 +91,14 @@ class Mission {
   Mission& operator=(const Mission&) = delete;
 
   void tick(const MissionInputs& in);  // 10 Hz
-  // The surveyed ground and buildings, for routes in 3-D.
-  void setMap(std::shared_ptr<const Terrain> map) { map_ = std::move(map); }
-  // safe_landing: the surveyed ground and buildings to choose an emergency landing spot on.
+  // The ground and buildings the drone knows of, for routes in 3-D. In flight, a route that the new
+  // map blocks is planned again.
+  void setMap(std::shared_ptr<const Terrain> map);
+  // safe_landing: the ground and buildings to choose an emergency landing spot on. setMap brings what is found later.
   void setLandingMap(std::shared_ptr<const Terrain> ground) { ground_ = std::move(ground); }
   // Terrain following. From here on every height the mission flies, plans and compares is above
   // FollowSurface instead of the launch datum: inside, that surface is the ground, and flat. Heights
-  // that go in and out (estimate, steering, route) are converted at the edge. Call after setMap.
+  // that go in and out (estimate, steering, route) are converted at the edge.
   void followTerrain(const Terrain& ground);
   Vec3 inNed(const Vec3& p) const { return follow_ ? Vec3(p.x(), p.y(), p.z() - follow_->height(p.head<2>())) : p; }
   // Uses the latest height above ground for landing. t (now) carries a landing target the
@@ -173,6 +174,8 @@ class Mission {
   int activeZones() const;
   double zoneMargin() const;
   double mapMargin() const;  // m kept from the ground and buildings
+  double sightSpeed() const;  // m/s from which it can stop within what the mapping lidar sees
+  bool routeBlocked() const;  // by a building the map did not have when the route was planned
   void updateFlightMode();
   Vec3 wingCommand(const NavState& nav) const;
   bool landedFor(double seconds);
@@ -223,6 +226,7 @@ class Mission {
   Vec3 route_end_ = Vec3::Zero();  // where it is flown to: the goal, or above what stands there
   double route_margin_ = 0.0;      // mapMargin() when the route was planned
   double route_t_ = 0.0;           // and the time
+  bool map_changed_ = false;       // since the route was last checked against it
   bool routing_to_deck_ = false;
   int zones_planned_ = -1;  // active zones when the route was planned
   bool zones_moved_ = false;  // a zone changed since (updateScenario): replan quietly

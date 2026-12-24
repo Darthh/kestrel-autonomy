@@ -97,11 +97,6 @@ struct SlungLoad {
   double swing(const Vec3& hook) const;
 };
 
-struct ImuSample {
-  Vec3 accel;  // specific force, body frame
-  Vec3 gyro;   // angular rate, body frame
-};
-
 // Multirotor truth model. Acceleration follows the command, saturated at the rotors' thrust
 // limit, through the motors' spin-up lag and then the attitude's first-order lag; the
 // body tilts so that thrust plus linear rotor drag produce it; yaw turns toward the direction
@@ -116,11 +111,13 @@ class Vehicle {
 
   Vec3 gpsPosition();
   double baroAltitude();
-  double magYaw();
+  double magYaw(Rng* noise = nullptr);  // from `noise`, for a second magnetometer, instead of the vehicle's stream
   Vec3 voVelocity();
   double laserRange();  // vertical distance to the terrain
 
   const TruthState& truth() const { return x_; }
+  const ImuSample& idealImu() const { return ideal_imu_; }  // the last step's, before any sensor error
+  double rotorThrust() const;  // over the weight, for the vibration it makes
   bool onGround() const { return on_ground_; }
   // VTOL wing flight: coordinated turns (bank-limited), no hover, nose along the velocity.
   void setWingMode(bool wing) { wing_ = wing; }
@@ -132,7 +129,7 @@ class Vehicle {
   bool tailsitter() const { return tailsitter_; }
   // Unit magnetic field in the body frame, plus noise (3-axis magnetometer). `disturbance`
   // rotates the field about the vertical, as a nearby magnetic source would.
-  Vec3 magField(double disturbance = 0.0);
+  Vec3 magField(double disturbance = 0.0, Rng* noise = nullptr);
   bool wingMode() const { return wing_; }
   void setMaxSpeed(double speed) { max_speed_ = speed; }  // m/s, horizontal
   // Wing flight limits: the turn at the steepest bank and the fastest speed change, in m/s^2.
@@ -205,6 +202,8 @@ class Vehicle {
   Rng* rng_;  // a pointer, so a copied vehicle (a sim checkpoint) can draw from its own copy
   TruthState x_;
   ImuOffset turn_on_;
+  ImuSample ideal_imu_{Vec3::Zero(), Vec3::Zero()};
+  std::optional<ImuErrors> imu_errors_;
   Vec3 mean_wind_ = Vec3::Zero();
   Vec2 gust_ = Vec2::Zero();
   double yaw_ = 0.0;

@@ -19,19 +19,23 @@
 #include "kestrel/link_budget.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
+#include "kestrel/obstacle_map.hpp"
 #include "kestrel/perception.hpp"
 #include "kestrel/safety.hpp"
+#include "kestrel/scene.hpp"
 #include "kestrel/sensor_models.hpp"
 #include "kestrel/telemetry_log.hpp"
 #include "kestrel/gnss.hpp"
 #include "kestrel/terrain.hpp"
 #include "kestrel/vehicle.hpp"
+#include "kestrel/yaw_estimator.hpp"
 
 namespace kestrel {
 namespace {
 
 constexpr double kControlRate = 50.0;      // Hz
 constexpr double kTickRate = 10.0;         // Hz, behavior tree and telemetry
+constexpr double kSweepRate = 5.0;         // Hz, turns of the mapping lidar
 constexpr double kTerrainHeightRate = 5.0;  // Hz, laser heights fused directly once the terrain lock is held
 // Past this horizontal 1-sigma the local terrain plane says too little about where the vehicle
 // is (it may sit on the wrong hill): fall back to the particle filter to find it again.
@@ -61,6 +65,13 @@ constexpr std::uint64_t kGnssOrbitSeed = 6;  // gnss_orbits: the same orbits in 
 constexpr double kClockBiasRw = 0.1;
 constexpr double kClockDriftRw = 0.01;
 constexpr double kShipNavSigma = 0.3;       // m per axis, the ship's own broadcast position
+// A spare navigation channel takes over once the active one has refused this many more of its
+// recent measurements: half of what isolates a sensor, so before a bad IMU costs a good compass.
+constexpr int kChannelMargin = 6;
+// The backup heading (yaw_estimator.hpp) overrules the compass once GPS velocity favours it over the
+// main filter by this log-likelihood ratio. With a good compass it stayed under 9 in every scenario
+// but the ones that spoof GPS or the gyro; a compass 3 degrees off passes 30.
+constexpr double kBackupEvidence = 15.0;
 
 long every(double imu_rate, double rate) { return std::max(1L, std::lround(imu_rate / rate)); }
 
@@ -80,19 +91,56 @@ struct Edge {
 };
 
 // Applies a measurement if the sensor is healthy; otherwise only tests it. Logs isolation
-// and re-admission. Returns whether the innovation passed its gate.
+// and re-admission, if there is a log. Returns whether the innovation passed its gate.
 bool fuse(NavFilter& filter, const Measurement& m, SensorHealth& health, const char* name, double t,
-          std::vector<Event>& events) {
+          std::vector<Event>* log) {
   // An isolated sensor is only tested, which leaves lastNis() at some other sensor's value.
   const bool healthy = health.healthy();
   const bool applied = healthy && filter.update(m);
   const double nis = healthy ? filter.lastNis() : filter.testNis(m);
   const bool passed = healthy ? applied : nis <= nav::gate(static_cast<int>(m.z.size()));
-  if (health.record(passed)) {
-    events.push_back({t, std::string(name) + (health.healthy() ? "_readmitted" : "_isolated"), "NIS " + fmt(nis)});
+  if (health.record(passed) && log != nullptr) {
+    log->push_back({t, std::string(name) + (health.healthy() ? "_readmitted" : "_isolated"), "NIS " + fmt(nis)});
   }
   return passed;
 }
+
+// One channel of redundant navigation: its own IMU, barometer and magnetometer, the filter they
+// feed (with its GPS-free twin), and how that filter gets on with every sensor. PX4 calls these
+// EKF instances and ArduPilot EKF lanes. A scenario without nav_channels has just the one.
+struct NavChannel {
+  int unit = 0;  // which set of sensors: 0 is the vehicle's own, the others draw from `noise`
+  Rng noise{0};
+  ImuOffset turn_on;
+  Vec3 ba = Vec3::Zero(), bg = Vec3::Zero();         // true biases of units above 0
+  std::optional<ImuErrors> imu_errors;               // theirs too: the vehicle keeps its own IMU's
+  ImuSample imu{Vec3::Zero(), Vec3::Zero()};         // the latest sample, as the filter got it
+  DeepPtr<NavFilter> nav;
+  DeepPtr<NavFilter> reference;  // GPS-free: the yardstick the spoofing monitor compares GPS against
+  std::optional<YawEstimator> backup;  // backup_yaw: the heading without the compass
+  double evidence = 0.0;               // CUSUM of how much better it explains GPS velocity than `nav` does
+  double compass_off = 0.0;            // rad, the compass against `nav`, smoothed over 1 s
+  bool compass_trusted = true;         // false for good once the backup has shown the compass wrong
+  bool heading_known = true;           // false after a take-off without a compass, until the backup finds it
+  bool heading_doubted = false;        // the backup contradicts the compass, or the heading held without one
+  bool on_backup = false;
+  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health;
+  StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
+  bool imu_ok = true;
+  int failed_gyro_axis = -1;
+  Vec3 gyro_hold = Vec3::Zero();
+  bool gyro_holding = false;
+  double baro_hold = 0.0;
+  bool baro_holding = false;
+  Vec3 accel_sum = Vec3::Zero();
+  int accel_count = 0;
+
+  bool usable() const { return imu_ok && nav->state().p.allFinite(); }
+  int rejects() const {
+    return gps_health.rejects() + baro_health.rejects() + mag_health.rejects() + map_health.rejects() + anomaly_health.rejects() +
+           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects();
+  }
+};
 
 constexpr double kHardLanding = 3.0;  // m/s down onto the surface: the airframe breaks
 
@@ -107,14 +155,14 @@ WindSpec filterWind(const Scenario& s) {
   return w;
 }
 
-FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind) {
+FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu_noise_scale) {
   FilterParams p;
   // Short-term rate of change of a Gauss-Markov gust: sqrt(2 sigma^2 / tau), plus a small floor.
   p.wind_rw = std::max(0.02, wind.gust * std::sqrt(2.0 / wind.gust_tau));
-  p.accel_noise = spec.accel_noise;
-  p.gyro_noise = spec.gyro_noise;
-  p.accel_bias_rw = spec.accel_bias_rw;
-  p.gyro_bias_rw = spec.gyro_bias_rw;
+  p.accel_noise = spec.accel_noise * imu_noise_scale;
+  p.gyro_noise = spec.gyro_noise * imu_noise_scale;
+  p.accel_bias_rw = spec.accel_bias_rw * imu_noise_scale;
+  p.gyro_bias_rw = spec.gyro_bias_rw * imu_noise_scale;
   p.vo_bias_sigma = spec.vo_bias_sigma;
   p.vo_bias_tau = spec.vo_bias_tau;
   p.drag_k = spec.drag_k;
@@ -225,21 +273,25 @@ SafetyLimits safetyLimits(const Scenario& s) {
   return limits;
 }
 
-// Everything one simulated vehicle needs; declaration order is construction order.
-struct AgentSim::State {
+// Everything one simulated vehicle needs; declaration order is construction order. The channel it
+// inherits is the one it flies on; changing over swaps it with a spare.
+struct AgentSim::State : NavChannel {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
-    if (s.buildings) mission.setMap(terrain_owner);
+    if (s.buildings || s.onboard_map) mission.setMap(terrain_owner);
     if (s.terrain_follow) mission.followTerrain(terrain);
     if (s.safe_landing) mission.setLandingMap(terrain_owner);
+    if (s.onboard_map) obstacles.emplace(Vec2(s.home[0], s.home[1]));
+    map_lidar_rng = Rng(seed + 83);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
+    gps_vel_rng = Rng(seed + 89);
     target_rng = Rng(seed + 71);
     if (s.mag_nav) anomaly_rng.emplace(seed + 79);
     if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
@@ -278,10 +330,28 @@ struct AgentSim::State {
     x0.q = vehicle.truth().q * expQuat(Vec3(rng.normal(sd(6)), rng.normal(sd(7)), rng.normal(sd(8))));
     MatN P0 = MatN::Zero();
     P0.diagonal() = sd.cwiseAbs2();
+    if (s.backup_yaw) backup.emplace(params, x0, P0);
+    if (blind_start) {  // nothing on the pad tells the heading
+      x0.q = expQuat(Vec3(0.0, 0.0, 2.0 * kPi * gps_vel_rng.uniform())) * x0.q;
+      nav::widenHeading(x0, P0, sq(kPi) / 3.0);
+      heading_known = !backup;
+    }
     nav = makeFilter(s.filter, params, x0, P0);
-    // Independent GPS-free solution: the yardstick the spoofing monitor compares GPS against.
     if (s.spoof_monitor) reference = makeFilter("eskf", params, x0, P0);
     if (s.gnss_tight) nav->enableClock(300.0, 2.0, kClockBiasRw, kClockDriftRw);  // learnt from the first epochs
+    for (int unit = 1; unit < s.nav_channels; ++unit) {
+      NavChannel& c = spares.emplace_back();
+      c.unit = unit;
+      c.noise = Rng(seed + 1000000 * static_cast<std::uint64_t>(unit));  // clear of the neighbouring drones' streams
+      if (spec.imuErrors()) c.imu_errors.emplace(spec, c.noise);
+      c.turn_on = turnOn(spec, c.noise);
+      c.ba = c.turn_on.accel;
+      c.bg = c.turn_on.gyro;
+      c.nav = nav->clone();
+      if (reference) c.reference = reference->clone();
+      c.backup = backup;
+      c.heading_known = heading_known;
+    }
 
     dt = 1.0 / spec.imu_rate;
     gps_every = every(spec.imu_rate, spec.gps_rate);
@@ -294,6 +364,7 @@ struct AgentSim::State {
     airspeed_every = every(spec.imu_rate, spec.airspeed_rate);
     flow_every = every(spec.imu_rate, spec.flow_rate);
     lidar_every = every(spec.imu_rate, spec.lidar_rate);
+    sweep_every = every(spec.imu_rate, kSweepRate);
     target_every = every(spec.imu_rate, spec.target_rate);
     if (s.lidar) lidar_ranges.assign(static_cast<std::size_t>(s.lidar_beams), std::numeric_limits<double>::quiet_NaN());
     map_every = every(spec.imu_rate, kMapFixRate);
@@ -339,11 +410,8 @@ struct AgentSim::State {
   const Terrain& terrain;
   Vehicle vehicle;
   FilterParams params;
-  DeepPtr<NavFilter> nav;
-  DeepPtr<NavFilter> reference;
+  std::vector<NavChannel> spares;  // channels not flown on, kept up to date
   SpoofMonitor spoof;
-  SensorHealth gps_health, baro_health, mag_health;
-  StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
   TerrainNav tan;
   Mission mission;
   SafetyMonitor safety;
@@ -375,7 +443,6 @@ struct AgentSim::State {
   GroundTexture ground;
   Rng map_rng;  // its own stream, so switching map navigation on leaves the rest of the run alike
   MapCameraSpec map_cam;
-  SensorHealth map_health, anomaly_health;
   std::optional<Rng> anomaly_rng;
   Edge anomaly_tracking{false};
   long map_every = 1;
@@ -385,7 +452,6 @@ struct AgentSim::State {
   bool map_matching = true;  // the last match was accepted
   DeepPtr<Ship> ship;
   Rng ship_rng{0};
-  SensorHealth beacon_health;
   bool beacon_in_range = false;
   std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
@@ -397,10 +463,21 @@ struct AgentSim::State {
   Vec2 rx_clock{40.0, 0.3};       // tight GNSS's receiver clock: bias m, drift m/s
   double last_gnss_t = -1.0;      // the previous receiver epoch
   double last_touchdown = -1.0;
+  Rng gps_vel_rng{0};  // GPS velocity, and the heading a start without a compass guesses: their own stream
+  bool blind_start = inAny(s.mag_outages, 0.0);
   Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
-  SensorHealth airspeed_health, flow_health;
   long airspeed_every = 1, flow_every = 1, lidar_every = 1;
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
+  std::optional<ObstacleMap> obstacles;       // onboard_map: what its lidar has added to the survey
+  std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
+  Rng map_lidar_rng{0};
+  long sweep_every = 1, sweeps = 0;
+  void mapObstacles(ObstacleMap& found, double t);
+  void applyLimits() {
+    SafetyLimits limits = safetyLimits(s);
+    if (believed) limits.buildings = believed;
+    safety.setLimits(limits);
+  }
   Rng target_rng{0};  // the precision-landing camera's own stream
   long target_every = 1;
   TargetEstimator target_est;
@@ -451,17 +528,10 @@ struct AgentSim::State {
     const double sd = std::sqrt(std::max(0.0, square / 49 - sq(mean / 49)));
     return std::min(1.0, sd / 0.06) * s.light * transmission(s.wind.weather, h);
   }
-  bool gps_trusted = true, gps_accepting = true, imu_ok = true, safety_was_active = false;
+  bool gps_trusted = true, gps_accepting = true, safety_was_active = false;
   Vec3 last_accel = Vec3::Zero(), last_gyro = Vec3::Zero();
-  int failed_gyro_axis = -1;
   double height_agl = 0.0;  // smoothed laser altimeter
   std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
-  Vec3 accel_sum = Vec3::Zero();
-  int accel_count = 0;
-  Vec3 gyro_hold = Vec3::Zero();
-  bool gyro_holding = false;
-  double baro_hold = 0.0;
-  bool baro_holding = false;
   RowExtras row;
   std::vector<Neighbour> neighbours;
   bool avoiding = false;
@@ -560,6 +630,7 @@ struct AgentSim::State {
       e.rate[i] = -sat.los.dot(v) + rx_clock.y() + gnss_rng.normal(s.gnss_rate_sigma);
       e.rate_sigma[i] = s.gnss_rate_sigma;
     }
+    for (NavChannel& spare : spares) spare.nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
     const GnssCheck c = nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
     raimEvents(c.ok, c.excluded_prn, c.held_out_nis, t, "fault not attributable; GNSS not used");
   }
@@ -604,7 +675,157 @@ struct AgentSim::State {
   bool gpsJammed(double t) const {
     return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
   }
+
+  // Calls f(channel, its event log) for the channel flown on, then for each spare, which has no log.
+  template <class F>
+  void eachChannel(F f) {
+    f(static_cast<NavChannel&>(*this), &events);
+    for (NavChannel& c : spares) f(c, static_cast<std::vector<Event>*>(nullptr));
+  }
+
+  // A channel's IMU sample for this step, with the scenario's faults; `own` is the vehicle's own IMU's.
+  void senseImu(NavChannel& c, const ImuSample& own, double t) {
+    c.imu = c.unit == 0 ? own : measureImu(spec, c.turn_on, vehicle.idealImu(), c.ba, c.bg, dt, c.noise);
+    if (c.imu_errors) c.imu = c.imu_errors->apply(c.imu, vehicle.rotorThrust(), dt);
+    if (c.unit < s.faulty_channels && inAny(s.gyro_offsets, t)) c.imu.gyro(s.gyro_stuck_axis) += s.gyro_offset;
+    if (c.unit < s.faulty_channels && inAny(s.gyro_stuck, t)) {
+      if (!c.gyro_holding) c.gyro_hold = c.imu.gyro;
+      c.gyro_holding = true;
+      c.imu.gyro(s.gyro_stuck_axis) = c.gyro_hold(s.gyro_stuck_axis);
+    } else {
+      c.gyro_holding = false;
+    }
+  }
+
+  void checkImu(NavChannel& c, double t) {
+    if (c.imu_ok && (c.gyro_stuck.update(c.imu.gyro) || c.accel_stuck.update(c.imu.accel))) {
+      c.imu_ok = false;
+      c.failed_gyro_axis = c.gyro_stuck.stuckAxis();
+      events.push_back({t, "imu_fault", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + " ") +
+                                            (c.failed_gyro_axis >= 0 ? "gyro axis " + std::to_string(c.failed_gyro_axis) + " stuck for 0.5 s"
+                                                                     : std::string("accelerometer axis stuck for 0.5 s"))});
+      // Stop believing the failed axis, widen attitude uncertainty, and give every aiding
+      // sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
+      if (c.failed_gyro_axis >= 0) {
+        c.nav->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
+        if (c.reference) c.reference->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
+      }
+      c.gps_health.clear();
+      c.gps_vel_health.clear();
+      c.baro_health.clear();
+      c.mag_health.clear();
+    }
+    if (c.failed_gyro_axis >= 0) c.imu.gyro(c.failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
+  }
+
+  bool compassUsed(const NavChannel& c, double t) const {
+    return c.compass_trusted && c.mag_health.healthy() && !inAny(s.mag_outages, t);
+  }
+
+  // The backup heading at work, after each GPS velocity. `fix` is the position that came with it.
+  void useBackupYaw(NavChannel& c, const Measurement& fix, double t, std::vector<Event>* log) {
+    if (!c.backup) return;
+    const YawEstimator::Solution b = c.backup->solution();
+    // A broken IMU misleads the backup as well.
+    const bool converged = c.imu_ok && b.sigma < YawEstimator::kFound, compass = compassUsed(c, t);
+    // A heading that differs from the backup's does not say which of the two is wrong: a drifting gyro
+    // misleads the backup too. How well each explains the GPS velocity does. A false GPS upsets the
+    // filter but not the compass, so it is the compass that has to disagree, as long as there is one.
+    const double off = nav::headingBetween(c.nav->state().q, b.x.q) + (compass ? c.compass_off : 0.0);
+    const double sigma = compass ? 0.5 * spec.mag_sigma : nav::headingSigma(c.nav->state(), c.nav->cov());
+    c.heading_doubted = c.compass_trusted && converged && std::abs(off) > 3.0 * std::hypot(b.sigma, sigma);
+    const bool wrong = c.heading_doubted && c.evidence > kBackupEvidence;
+    if (wrong || (!c.heading_known && c.imu_ok)) {
+      // The whole solution, not just its heading: the wrong one has bent the velocity, position and
+      // biases as well. The GPS-free twin starts again with it, or its drift would be blamed on GPS.
+      c.nav->reset(b.x, b.P);
+      c.nav->update(fix);  // the backup never sees a position: after a GPS outage its own is far off
+      if (c.reference) c.reference->reset(c.nav->state(), c.nav->cov());
+      if (log != nullptr) spoof = SpoofMonitor();
+      c.gps_health.clear();
+      c.gps_vel_health.clear();
+      c.baro_health.clear();
+      if (!wrong) c.mag_health.clear();  // a late compass was refused for contradicting a guess
+      c.evidence = 0.0;
+      // One handover a flight: under a false GPS more of them would keep restarting the twin that finds it out.
+      c.heading_known = c.heading_known || converged;
+      c.compass_trusted = !wrong && (compass || !c.heading_known);
+    } else if (converged && !compass) {
+      // Both come from the same IMU and GPS, so the backup's heading replaces a worse one and never
+      // adds to it: noise that brings the filter's variance down to the backup's, not below.
+      const auto aid = [&](NavFilter& f) {
+        const double own = sq(nav::headingSigma(f.state(), f.cov())), theirs = sq(b.sigma);
+        if (own <= theirs) return;
+        const double noise = std::sqrt(own * theirs / (own - theirs));
+        const Mat3 R = b.x.q.toRotationMatrix();
+        f.update(vehicle.tailsitter() ? mag3Measurement(R.transpose() * magneticFieldNed(), noise * magneticFieldNed().x())
+                                      : magMeasurement(yawOf(R), noise));
+      };
+      aid(*c.nav);
+      if (c.reference) aid(*c.reference);
+    }
+    const bool on = (c.on_backup || converged) && !compassUsed(c, t);
+    if (log != nullptr && (wrong || (on && !c.on_backup))) {
+      log->push_back({t, "yaw_backup", (!wrong ? "no usable compass" : (compass ? "compass" : "heading") + (" off by " + fmt(off * 180.0 / kPi)) + " deg") +
+                                           "; heading from GPS velocity, 1-sigma " + fmt(b.sigma * 180.0 / kPi) + " deg"});
+    }
+    c.on_backup = on;
+  }
+
+  // Changes over to the best spare when the channel flown on has lost its IMU, or keeps refusing
+  // measurements the spare accepts. A fault in what they share (GPS spoofing, a magnetic field)
+  // makes them all refuse alike, and changes nothing.
+  void chooseChannel(double t) {
+    const auto rank = [](const NavChannel& c) { return std::make_pair(!c.usable(), c.rejects()); };
+    const auto best = std::min_element(spares.begin(), spares.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
+    if (best == spares.end() || !best->usable()) return;
+    if (usable() && rejects() - best->rejects() < kChannelMargin) return;
+    events.push_back({t, "nav_channel_switch", std::to_string(unit + 1) + " to " + std::to_string(best->unit + 1) +
+                                                   (usable() ? ": it refused " + std::to_string(rejects()) + " recent measurements against " +
+                                                                   std::to_string(best->rejects())
+                                                             : ": its IMU failed")});
+    std::swap(static_cast<NavChannel&>(*this), *best);
+  }
 };
+
+// One turn of the mapping lidar: 60 columns of 13 beams, from 30 degrees below the level to 30 above,
+// set off a little further each time so that the gaps fill in.
+void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
+  constexpr int kTurn = 60, kRowsUp = 6;
+  constexpr double kStep = 5.0 * kPi / 180.0, kGround = 3.0;  // m: lower than this over the ground is the ground
+  const TruthState& truth = vehicle.truth();
+  const NavState& x = nav->state();
+  const Mat3 R = truth.q.toRotationMatrix(), Rn = x.q.toRotationMatrix();
+  const double slack = 3.0 * Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)) + ObstacleMap::kCell;
+  const double offset = std::fmod(0.618034 * static_cast<double>(sweeps++), 1.0);
+  std::vector<ObstacleMap::Beam> sweep;
+  sweep.reserve(kTurn * (2 * kRowsUp + 1));
+  for (int i = 0; i < kTurn; ++i) {
+    const double az = 2.0 * kPi * (i + offset) / kTurn;
+    for (int j = -kRowsUp; j <= kRowsUp; ++j) {
+      const double el = j * kStep;
+      const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
+      const Hit hit = traceScene(terrain, s.boxes, truth.p, R * dir, spec.lidar_range);
+      const bool echo = hit.object >= 0;
+      const Vec3 end = x.p + (echo ? hit.distance + map_lidar_rng.normal(spec.lidar_sigma) : spec.lidar_range) * (Rn * dir);
+      // The ground and the surveyed buildings are on the map already.
+      const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
+                                  (s.buildings && s.buildings->touches(end, slack)));
+      sweep.push_back({end, echo && !known});
+    }
+  }
+  found.add(x.p, sweep);
+  if (!found.changed()) return;
+  if (!believed) events.push_back({t, "obstacle_mapped", "the lidar sees something the survey lacks"});
+  std::vector<Building> all = s.buildings ? s.buildings->list() : std::vector<Building>{};
+  const std::vector<Building> blocks = found.blocks();
+  all.insert(all.end(), blocks.begin(), blocks.end());
+  believed = std::make_shared<const Buildings>(std::move(all));
+  Terrain map = terrain;
+  map.setBuildings(believed);
+  mission.setMap(std::make_shared<const Terrain>(std::move(map)));
+  applyLimits();
+}
 
 bool AgentSim::State::step() {
   if (over) return false;
@@ -652,7 +873,7 @@ bool AgentSim::State::step() {
       row.battery = battery;
       row.gps_used = row.gps && gps_trusted && gps_health.healthy();
       row.baro_ok = baro_health.healthy();
-      row.mag_ok = mag_health.healthy();
+      row.mag_ok = compassUsed(*this, t);
       row.imu_ok = imu_ok;
       row.safety = safety.overriding();
       row.wing = mission.wingMode();
@@ -756,7 +977,11 @@ bool AgentSim::State::step() {
 
     const Quat q_before = vehicle.truth().q;
     const Vec3 last_position = vehicle.truth().p;
-    ImuSample imu = vehicle.step(accel_cmd, dt);
+    // A drone tilts by its own idea of north, so a heading error turns its thrust as well.
+    // shortcut: only after a start without a compass, elsewhere the few degrees are left out; needed
+    // everywhere to study control with a large heading error.
+    const Vec3 thrust = blind_start ? Vec3(expRot(Vec3(0.0, 0.0, nav::headingBetween(vehicle.truth().q, nav->state().q))) * accel_cmd) : accel_cmd;
+    const ImuSample own_imu = vehicle.step(thrust, dt);
     if (!s.boxes.empty()) {
       const Vec3 delta = vehicle.truth().p - last_position;
       const auto hit = traceBoxes(s.boxes, last_position, delta.normalized(), delta.norm(), s.rotor_spec.arm);
@@ -795,13 +1020,7 @@ bool AgentSim::State::step() {
                               " m/s, deck tilt " + fmt(td.tilt * 180.0 / kPi) + " deg"});
       }
     }
-    if (inAny(s.gyro_stuck, t)) {
-      if (!gyro_holding) gyro_hold = imu.gyro;
-      gyro_holding = true;
-      imu.gyro(s.gyro_stuck_axis) = gyro_hold(s.gyro_stuck_axis);
-    } else {
-      gyro_holding = false;
-    }
+    senseImu(*this, own_imu, t);
     last_accel = imu.accel;
     last_gyro = imu.gyro;
     // Armed only in flight clear of the ground, where contact and ground effect break the model.
@@ -811,28 +1030,20 @@ bool AgentSim::State::step() {
       events.push_back({t, "motor_failure_detected", "rotor " + std::to_string(fdi->isolated()) + " isolated from the IMU, treated as dead" +
                                                          (vehicle.rotorcraft()->yawLost() ? "; heading given up" : "")});
     }
-    if (imu_ok && (gyro_stuck.update(imu.gyro) || accel_stuck.update(imu.accel))) {
-      imu_ok = false;
-      failed_gyro_axis = gyro_stuck.stuckAxis();
-      events.push_back({t, "imu_fault", failed_gyro_axis >= 0 ? "gyro axis " + std::to_string(failed_gyro_axis) + " stuck for 0.5 s"
-                                                               : std::string("accelerometer axis stuck for 0.5 s")});
-      // Stop believing the failed axis, widen attitude uncertainty, and give every aiding
-      // sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
-      if (failed_gyro_axis >= 0) {
-        nav->degradeGyroAxis(failed_gyro_axis, kFailedGyroSigma);
-        if (reference) reference->degradeGyroAxis(failed_gyro_axis, kFailedGyroSigma);
-      }
-      gps_health.clear();
-      baro_health.clear();
-      mag_health.clear();
+    checkImu(*this, t);
+    for (NavChannel& c : spares) {
+      senseImu(c, own_imu, t);
+      checkImu(c, t);
     }
-    if (failed_gyro_axis >= 0) imu.gyro(failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
     battery = vehicle.battery().usable();
-    nav->predict(imu.accel, imu.gyro, dt);
     if (vio) vio->predict(imu.accel, imu.gyro, dt);
-    if (reference) reference->predict(imu.accel, imu.gyro, dt);
-    accel_sum += imu.accel;
-    ++accel_count;
+    eachChannel([&](NavChannel& c, std::vector<Event>*) {
+      c.nav->predict(c.imu.accel, c.imu.gyro, dt);
+      if (c.reference) c.reference->predict(c.imu.accel, c.imu.gyro, dt);
+      if (c.backup) c.backup->predict(c.imu.accel, c.imu.gyro, dt);
+      c.accel_sum += c.imu.accel;
+      ++c.accel_count;
+    });
 
     // Aiding measurements are taken at the end of this IMU interval.
     const long n = k + 1;
@@ -865,56 +1076,84 @@ bool AgentSim::State::step() {
         gps = gpsMeasurement(z, sol.cov);
       }
       if (gps_trusted && have_fix) {
-        const bool passed = fuse(*nav, gps, gps_health, "gps", tn, events);
+        const bool passed = fuse(*nav, gps, gps_health, "gps", tn, &events);
+        for (NavChannel& c : spares) fuse(*c.nav, gps, c.gps_health, "gps", tn, nullptr);
         if (passed != gps_accepting) {
           events.push_back({tn, passed ? "gps_accepted" : "gps_rejected", "NIS " + fmt(nav->lastNis())});
           gps_accepting = passed;
         }
         // The gate already stops jumps; the spoofing test judges the fixes the gate let through.
-        if (passed && gps_health.healthy() && reference &&
+        if (passed && gps_health.healthy() && reference && heading_known && !heading_doubted &&
             spoof.update(z.head<2>(), spec.gps_sigma_h, reference->state().p.head<2>(), reference->cov().topLeftCorner<2, 2>())) {
           gps_trusted = false;
           events.push_back({tn, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
-          nav->reset(reference->state(), reference->cov());
+          eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });
         }
+      }
+      if (s.gps_velocity && gps_trusted && have_fix) {
+        Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(spec.gps_vel_sigma);
+        // A false position that walks east reports that speed as well, once for each spoofer that walks it.
+        v.y() += s.gps_spoof_rate * ((spoof_start >= 0.0) + (spoof_entry >= 0.0));
+        const Measurement m = gpsVelocityMeasurement(v, spec.gps_vel_sigma);
+        eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+          if (c.backup) c.evidence = std::max(0.0, c.evidence - nav::logLikelihood(*c.nav, m) + c.backup->update(m));
+          fuse(*c.nav, m, c.gps_vel_health, "gps_velocity", tn, log);
+          useBackupYaw(c, gps, tn, log);
+        });
       }
     }
     if (n % baro_every == 0) {
-      double altitude = vehicle.baroAltitude();
-      if (inAny(s.baro_frozen, tn)) {
-        if (!baro_holding) baro_hold = altitude;
-        baro_holding = true;
-        altitude = baro_hold;
-      } else {
-        baro_holding = false;
-      }
-      if (inAny(s.baro_biases, tn)) altitude += s.baro_bias;
-      const Measurement m = baroMeasurement(altitude, spec.baro_sigma);
-      if (baro_stuck.update(Vec3::Constant(altitude))) {
-        // A frozen reading passes the gate while it drags the height along with it, so it is not even tested.
-        if (baro_health.record(false)) events.push_back({tn, "baro_isolated", "the same reading over and over"});
-      } else {
-        fuse(*nav, m, baro_health, "baro", tn, events);
-        if (reference && baro_health.healthy()) reference->update(m);
-      }
+      eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+        double altitude = c.unit == 0 ? vehicle.baroAltitude() : -vehicle.truth().p.z() + c.noise.normal(spec.baro_sigma);
+        const bool faulty = c.unit < s.faulty_channels;
+        if (faulty && inAny(s.baro_frozen, tn)) {
+          if (!c.baro_holding) c.baro_hold = altitude;
+          c.baro_holding = true;
+          altitude = c.baro_hold;
+        } else {
+          c.baro_holding = false;
+        }
+        if (faulty && inAny(s.baro_biases, tn)) altitude += s.baro_bias;
+        const Measurement m = baroMeasurement(altitude, spec.baro_sigma);
+        if (c.baro_stuck.update(Vec3::Constant(altitude))) {
+          // A frozen reading passes the gate while it drags the height along with it, so it is not even tested.
+          if (c.baro_health.record(false) && log != nullptr) log->push_back({tn, "baro_isolated", "the same reading over and over"});
+        } else {
+          fuse(*c.nav, m, c.baro_health, "baro", tn, log);
+          if (c.reference && c.baro_health.healthy()) c.reference->update(m);
+        }
+      });
     }
-    if (n % mag_every == 0) {
+    if (n % mag_every == 0 && !inAny(s.mag_outages, tn)) {
       const double disturbance = inAny(s.mag_disturbances, tn) ? s.mag_disturbance : 0.0;
-      Measurement m;
-      if (vehicle.tailsitter()) {
-        // A yaw angle is undefined nose-up; the field vector is not.
-        m = mag3Measurement(vehicle.magField(disturbance), spec.mag_sigma);
-      } else {
-        m = magMeasurement(wrapPi(vehicle.magYaw() + disturbance), spec.mag_sigma);
-      }
-      fuse(*nav, m, mag_health, "mag", tn, events);
-      if (reference && mag_health.healthy()) reference->update(m);
+      eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+        Rng* noise = c.unit == 0 ? nullptr : &c.noise;
+        Measurement m;
+        if (vehicle.tailsitter()) {
+          // A yaw angle is undefined nose-up; the field vector is not.
+          m = mag3Measurement(vehicle.magField(disturbance, noise), spec.mag_sigma);
+        } else {
+          m = magMeasurement(wrapPi(vehicle.magYaw(noise) + disturbance), spec.mag_sigma);
+        }
+        if (!c.compass_trusted) return;
+        if (c.backup) {
+          const Mat3 R = c.nav->state().q.toRotationMatrix();
+          const auto offset = [&] {  // the compass's heading against the filter's
+            if (!vehicle.tailsitter()) return wrapPi(m.z(0) - yawOf(R));
+            const Vec3 field = R * Vec3(m.z);
+            return -std::atan2(field.y(), field.x());
+          };
+          c.compass_off += (offset() - c.compass_off) / spec.mag_rate;
+        }
+        fuse(*c.nav, m, c.mag_health, "mag", tn, log);
+        if (c.reference && c.mag_health.healthy()) c.reference->update(m);
+      });
     }
     if (anomaly_rng && n % every(spec.imu_rate, 2.0) == 0) {
       const auto& field = s.mag_truth_grid.empty() ? s.mag_grid : s.mag_truth_grid;
       const auto sample = anomalyAt(field, s.mag_step, vehicle.truth().p.head<2>());
       bool used = false;
-      if (sample && !inAny(s.mag_disturbances, tn) && mag_health.healthy()) {
+      if (sample && !inAny(s.mag_disturbances, tn) && compassUsed(*this, tn)) {
         const double reading = sample->x() + s.mag_bias_nt + anomaly_rng->normal(s.mag_noise_nt);
         // Each filter linearizes at its own position. Only the scalar reading comes from truth.
         const auto measure = [&](const NavFilter& filter) -> std::optional<Measurement> {
@@ -923,13 +1162,16 @@ bool AgentSim::State::step() {
               filter.cov().topLeftCorner<2, 2>().trace() > sq(0.5 * s.mag_step)) return std::nullopt;
           return anomalyMeasurement(reading, s.mag_noise_nt, s.mag_grid, s.mag_step, p.head<2>());
         };
-        if (const auto m = measure(*nav)) {
-          const bool healthy = anomaly_health.healthy();
-          used = fuse(*nav, *m, anomaly_health, "mag_nav", tn, events) && healthy;
-        }
-        if (reference && anomaly_health.healthy()) {
-          if (const auto m = measure(*reference)) reference->update(*m);
-        }
+        eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+          if (const auto m = measure(*c.nav)) {
+            const bool healthy = c.anomaly_health.healthy();
+            const bool passed = fuse(*c.nav, *m, c.anomaly_health, "mag_nav", tn, log);
+            if (log != nullptr) used = passed && healthy;
+          }
+          if (c.reference && c.anomaly_health.healthy()) {
+            if (const auto m = measure(*c.reference)) c.reference->update(*m);
+          }
+        });
       }
       anomaly_tracking.update(used, tn, "mag_nav_lost", "mag_nav_tracking", events);
     }
@@ -946,8 +1188,10 @@ bool AgentSim::State::step() {
     }
     while (!vo_queue.empty() && vo_queue.front().first <= n) {
       const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
-      nav->update(m);
-      if (reference) reference->update(m);
+      eachChannel([&](NavChannel& c, std::vector<Event>*) {
+        c.nav->update(m);
+        if (c.reference) c.reference->update(m);
+      });
       // The image displacement spans two exposures. Fuse at its midpoint.
       if (vio) {
         const int lag = vo_delay_steps + static_cast<int>(vo_every / 2);
@@ -956,17 +1200,19 @@ bool AgentSim::State::step() {
       vo_queue.pop_front();
     }
     if (n % drag_every == 0) {
-      const Vec3 mean_accel = accel_sum / static_cast<double>(std::max(1, accel_count));
-      accel_sum.setZero();
-      accel_count = 0;
       // The drag model is a multirotor's (rotor disc normal to body z); a tail-sitter's is not.
       // A slung load's cable pulls sideways too, which the rotor-drag model would read as wind.
-      if (s.drag_aiding && !vehicle.tailsitter() && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0 &&
-          !vehicle.slungLoad().attached) {
+      const bool fits = s.drag_aiding && !vehicle.tailsitter() && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0 &&
+                        !vehicle.slungLoad().attached;
+      eachChannel([&](NavChannel& c, std::vector<Event>*) {
+        const Vec3 mean_accel = c.accel_sum / static_cast<double>(std::max(1, c.accel_count));
+        c.accel_sum.setZero();
+        c.accel_count = 0;
+        if (!fits) return;
         const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma);
-        nav->update(m);
-        if (reference) reference->update(m);
-      }
+        c.nav->update(m);
+        if (c.reference) c.reference->update(m);
+      });
     }
     if (n % range_every == 0) height_agl += 0.3 * (vehicle.laserRange() - height_agl);
     if (camera && n % camera_every == 0 && height_agl > 10.0) {
@@ -1014,7 +1260,8 @@ bool AgentSim::State::step() {
           if (tan.converged()) {
             // Hand over with one fix. The particles moved with the filter's velocity, so it is not
             // independent of the filter: inflate it. From here on the laser feeds the filter directly.
-            nav->update(positionFixMeasurement(tan.mean(), 3.0 * tan.covariance() + Mat2::Identity() * 4.0));
+            const Measurement m = positionFixMeasurement(tan.mean(), 3.0 * tan.covariance() + Mat2::Identity() * 4.0);
+            eachChannel([&](NavChannel& c, std::vector<Event>*) { c.nav->update(m); });
             tan.stop();
             terrain_tracking = true;
             terrain_rejects = 0;
@@ -1032,6 +1279,7 @@ bool AgentSim::State::step() {
           const TerrainPlane plane = terrain.planeAt(p.x(), p.y(), std::max(2.0, sigma_h));
           const Measurement m = terrainHeightMeasurement(vehicle.laserRange(), std::hypot(spec.range_sigma, plane.misfit),
                                                          plane.c, plane.dn, plane.de);
+          for (NavChannel& c : spares) c.nav->update(m);
           if (nav->update(m)) {
             terrain_rejects = 0;
           } else if (++terrain_rejects >= kTerrainTrackMaxRejects) {
@@ -1056,7 +1304,8 @@ bool AgentSim::State::step() {
         // badly wrong. Each fix may shrink the uncertainty at most fourfold; a few fixes converge.
         const double prior_var = 0.5 * nav->cov().topLeftCorner<2, 2>().trace();
         const Mat2 R = Mat2::Identity() * (sq(kShipNavSigma) + sq(kBeaconSigma) + prior_var / 16.0);
-        fuse(*nav, positionFixMeasurement(z, R), beacon_health, "deck_beacon", tn, events);
+        const Measurement m = positionFixMeasurement(z, R);
+        eachChannel([&](NavChannel& c, std::vector<Event>* log) { fuse(*c.nav, m, c.beacon_health, "deck_beacon", tn, log); });
       }
     }
     if (!s.landing_target.empty()) {
@@ -1100,7 +1349,10 @@ bool AgentSim::State::step() {
           events.push_back({tn, fix.ok ? "map_match_regained" : "map_match_lost", fix.ok ? "" : fix.reason});
           map_matching = fix.ok;
         }
-        if (fix.ok) fuse(*nav, positionFixMeasurement(fix.position, kMapFixInflation * fix.cov), map_health, "map", tn, events);
+        if (fix.ok) {
+          const Measurement m = positionFixMeasurement(fix.position, kMapFixInflation * fix.cov);
+          eachChannel([&](NavChannel& c, std::vector<Event>* log) { fuse(*c.nav, m, c.map_health, "map", tn, log); });
+        }
       }
     }
     if (s.airspeed && n % airspeed_every == 0 && vehicle.wingMode()) {
@@ -1108,19 +1360,24 @@ bool AgentSim::State::step() {
       double tas = pitotAirspeed(vehicle.truth(), spec.airspeed_sigma, sensor_rng);
       if (inAny(s.airspeed_faults, tn)) tas *= s.airspeed_fault_scale;
       const Measurement m = airspeedMeasurement(tas, spec.airspeed_sigma);
-      fuse(*nav, m, airspeed_health, "airspeed", tn, events);
-      if (reference && airspeed_health.healthy()) reference->update(m);
+      eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+        fuse(*c.nav, m, c.airspeed_health, "airspeed", tn, log);
+        if (c.reference && c.airspeed_health.healthy()) c.reference->update(m);
+      });
     }
     if (s.optical_flow && n % flow_every == 0) {
       const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
       const FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, spec, sensor_rng);
       if (f.valid && contrast >= 0.35) {
         // De-rotated with the gyro, as PX4 does; the filter's gyro bias is part of the model.
-        const Measurement m = flowMeasurement(f, imu.gyro, spec);
-        fuse(*nav, m, flow_health, "flow", tn, events);
-        if (reference && flow_health.healthy()) reference->update(m);
+        eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+          const Measurement m = flowMeasurement(f, c.imu.gyro, spec);
+          fuse(*c.nav, m, c.flow_health, "flow", tn, log);
+          if (c.reference && c.flow_health.healthy()) c.reference->update(m);
+        });
       }
     }
+    if (obstacles && n % sweep_every == 0) mapObstacles(*obstacles, tn);
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
       const auto& truth = vehicle.truth();
@@ -1131,14 +1388,17 @@ bool AgentSim::State::step() {
       lidar_ranges[static_cast<std::size_t>(beam)] = range;
       // While tracking terrain, each beam is one more terrain height, at the point it hit.
       if (!obstacle && terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
-        const NavState& x = nav->state();
-        const Vec3 d = range * (x.q.toRotationMatrix() * lidarBeam(beam, s.lidar_beams));
-        const double sigma_h = std::sqrt(0.5 * nav->cov().topLeftCorner<2, 2>().trace());
-        const TerrainPlane plane = terrain.planeAt(x.p.x() + d.x(), x.p.y() + d.y(), std::max(2.0, sigma_h));
-        if (const auto m = lidarMeasurement(range, lidarBeam(beam, s.lidar_beams), plane, spec.lidar_sigma, x)) nav->update(*m);
+        eachChannel([&](NavChannel& c, std::vector<Event>*) {
+          const NavState& x = c.nav->state();
+          const Vec3 d = range * (x.q.toRotationMatrix() * lidarBeam(beam, s.lidar_beams));
+          const double sigma_h = std::sqrt(0.5 * c.nav->cov().topLeftCorner<2, 2>().trace());
+          const TerrainPlane plane = terrain.planeAt(x.p.x() + d.x(), x.p.y() + d.y(), std::max(2.0, sigma_h));
+          if (const auto m = lidarMeasurement(range, lidarBeam(beam, s.lidar_beams), plane, spec.lidar_sigma, x)) c.nav->update(*m);
+        });
       }
     }
 
+    chooseChannel(tn);
     if (!nav->state().p.allFinite() || !nav->cov().allFinite()) {
       outcome = "diverged";
       over = true;
@@ -1182,6 +1442,7 @@ void AgentSim::setCamera(Camera camera) {
 
 void AgentSim::enableVio() {
   if (!st_->camera_model || time() != 0.0) throw std::logic_error("VIO needs a camera at launch");
+  if (!st_->spares.empty()) throw std::logic_error("VIO follows one IMU: nav_channels must be 1");
   auto params = st_->params;
   params.history += static_cast<int>(st_->vo_every);
   // Calibrated metric stereo. Synthetic velocity bias and scale walks do not apply.
@@ -1214,19 +1475,26 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   next.home = st_->s.home;
   st_->mission.updateScenario(next);  // first: it may refuse, and then nothing has changed
   st_->s = std::move(next);
-  st_->safety.setLimits(safetyLimits(st_->s));
+  st_->applyLimits();
 }
 
 bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {
   if (!position.allFinite() || !(sigma >= 0.1 && sigma <= 1000.0))
     throw std::invalid_argument("invalid visual fix or uncertainty");
   const auto fix = positionFixMeasurement(position, Mat2::Identity() * (sigma * sigma));
-  if (st_->reference) st_->reference->update(fix);
-  return st_->nav->update(fix);
+  bool passed = false;
+  st_->eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+    if (c.reference) c.reference->update(fix);
+    const bool ok = c.nav->update(fix);
+    if (log != nullptr) passed = ok;
+  });
+  return passed;
 }
 
 bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma) {
-  return st_->nav->update(rangeMeasurement(anchor, anchor_cov, range, sigma, st_->nav->state().p));
+  const auto fuseInto = [&](NavFilter& nav) { return nav.update(rangeMeasurement(anchor, anchor_cov, range, sigma, nav.state().p)); };
+  for (NavChannel& c : st_->spares) fuseInto(*c.nav);
+  return fuseInto(*st_->nav);
 }
 
 void AgentSim::setNeighbours(std::vector<Neighbour> neighbours) { st_->neighbours = std::move(neighbours); }

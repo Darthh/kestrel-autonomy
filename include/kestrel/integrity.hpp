@@ -38,6 +38,7 @@ class SensorHealth {
   // Record one update attempt. Returns true when the healthy/isolated state changed.
   bool record(bool passed_gate);
   bool healthy() const { return healthy_; }
+  int rejects() const;  // among the last kWindow attempts
   void clear() { *this = SensorHealth(max_rejects_); }
 
  private:

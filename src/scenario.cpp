@@ -178,6 +178,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"accel_bias0", &SensorSpec::accel_bias0},     {"gyro_bias0", &SensorSpec::gyro_bias0},
     {"accel_bias_rw", &SensorSpec::accel_bias_rw}, {"gyro_bias_rw", &SensorSpec::gyro_bias_rw},
     {"gps_sigma_h", &SensorSpec::gps_sigma_h},     {"gps_sigma_v", &SensorSpec::gps_sigma_v},
+    {"gps_vel_sigma", &SensorSpec::gps_vel_sigma},
     {"baro_sigma", &SensorSpec::baro_sigma},       {"mag_sigma", &SensorSpec::mag_sigma},
     {"vo_sigma", &SensorSpec::vo_sigma},           {"vo_bias_sigma", &SensorSpec::vo_bias_sigma},
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
@@ -189,6 +190,11 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"target_rate", &SensorSpec::target_rate},     {"target_latency", &SensorSpec::target_latency},
     {"target_fov", &SensorSpec::target_fov},       {"target_range", &SensorSpec::target_range},
     {"target_noise", &SensorSpec::target_noise},   {"target_detect", &SensorSpec::target_detect},
+    {"accel_scale", &SensorSpec::accel_scale},     {"gyro_scale", &SensorSpec::gyro_scale},
+    {"imu_misalign", &SensorSpec::imu_misalign},   {"imu_warmup", &SensorSpec::imu_warmup},
+    {"accel_temp", &SensorSpec::accel_temp},       {"gyro_temp", &SensorSpec::gyro_temp},
+    {"vib_accel", &SensorSpec::vib_accel},         {"vib_gyro", &SensorSpec::vib_gyro},
+    {"vib_freq", &SensorSpec::vib_freq},           {"accel_range", &SensorSpec::accel_range},
 };
 
 }  // namespace
@@ -250,26 +256,26 @@ Scenario Scenario::fromConfig(const Config& c) {
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "survey_priority", "survey_passes", "survey_until",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing", "lane_length",
-      "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
+      "imu_profile", "imu_noise_scale", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep",
-      "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
+      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "landing_target"};
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -313,9 +319,12 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
 
   const auto imu_profile = c.text("imu_profile", "default");
-  require(imu_profile == "default" || imu_profile == "rotors", "imu_profile must be default or rotors");
+  require(imu_profile == "default" || imu_profile == "rotors" || imu_profile == "mems", "imu_profile must be default, rotors or mems");
   if (imu_profile == "rotors") useRotorS(s.sensors);
+  if (imu_profile == "mems") useMems(s.sensors);
   for (const auto& [key, field] : kSensorKeys) s.sensors.*field = c.number(key, s.sensors.*field);
+  s.imu_noise_scale = c.number("imu_noise_scale", s.imu_noise_scale);
+  require(s.imu_noise_scale >= 1.0 && s.imu_noise_scale <= 1000.0, "imu_noise_scale must be in [1, 1000]");
   s.wind.speed = c.number("wind_speed", s.wind.speed);
   s.wind.from_deg = c.number("wind_from", s.wind.from_deg);
   s.wind.gust = c.number("wind_gust", s.wind.gust);
@@ -337,6 +346,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.optical_flow = c.number("optical_flow", 0.0) != 0.0;
   s.lidar = c.number("lidar", 0.0) != 0.0;
   s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
+  s.onboard_map = integer(c, "onboard_map", 0, 0, 1) != 0;
   s.landing_target = c.text("landing_target", "");
   // The site name becomes a folder name: letters, digits and hyphens only.
   require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
@@ -371,13 +381,24 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.gnss_rate_sigma > 0.0 && s.gnss_rate_sigma <= 5.0, "gnss_rate_sigma must be in (0, 5] m/s");
   require(s.gnss_multipath >= 0.0 && s.gnss_multipath <= 10.0, "gnss_multipath must be in [0, 10] m");
   require(s.gnss_multipath_tau > 0.0 && s.gnss_multipath_tau <= 3600.0, "gnss_multipath_tau must be in (0, 3600] s");
+  s.gps_velocity = integer(c, "gps_velocity", 0, 0, 1) != 0;
+  require(!s.gps_velocity || !s.gnss_tight, "gnss_tight fuses range rates already: leave gps_velocity out");
+  require(s.sensors.gps_vel_sigma > 0.0, "gps_vel_sigma must be positive");
+  s.backup_yaw = integer(c, "backup_yaw", 0, 0, 1) != 0;
+  require(!s.backup_yaw || s.gps_velocity, "backup_yaw needs gps_velocity = 1");
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
   s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
+  s.gyro_offsets = parseWindows(c, "gyro_offsets");
+  s.gyro_offset = c.number("gyro_offset", s.gyro_offset);
+  require(std::abs(s.gyro_offset) <= 10.0, "gyro_offset must be within 10 rad/s");
+  s.nav_channels = integer(c, "nav_channels", s.nav_channels, 1, 3);
+  s.faulty_channels = integer(c, "faulty_channels", s.faulty_channels, 1, s.nav_channels);
   s.baro_frozen = parseWindows(c, "baro_frozen");
   s.baro_biases = parseWindows(c, "baro_biases");
   s.baro_bias = c.number("baro_bias", s.baro_bias);
   s.mag_disturbances = parseWindows(c, "mag_disturbances");
   s.mag_disturbance = c.number("mag_disturbance", s.mag_disturbance);
+  s.mag_outages = parseWindows(c, "mag_outages");
   s.no_fly_zones = parseZones(c, "no_fly_zones");
   for (Zone& z : parseAreas(c.text("fence_areas", ""))) s.no_fly_zones.push_back(std::move(z));
   s.path_planning = c.number("path_planning", 1.0) != 0.0;
@@ -630,7 +651,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   const bool aircraft = std::any_of(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.spec().air; });
   s.daa_sensor = c.text("daa_sensor", s.daa_sensor);
   require(s.daa_sensor == "ideal" || s.daa_sensor == "radar", "daa_sensor must be ideal or radar");
-  require(!(c.has("daa_sensor") || c.has("well_clear")) || !s.intruder.empty() || aircraft, "daa_sensor and well_clear need an intruder");
+  require(!(c.has("daa_sensor") || c.has("well_clear") || c.has("daa_alerts")) || !s.intruder.empty() || aircraft,
+          "daa_sensor, well_clear and daa_alerts need an intruder");
   require(!(c.has("daa_fov") || c.has("daa_range")) || s.daa_sensor == "radar", "daa_fov and daa_range need daa_sensor = radar");
   if (c.has("daa_fov")) {
     const auto v = c.numbers("daa_fov");
@@ -645,6 +667,22 @@ Scenario Scenario::fromConfig(const Config& c) {
     require((s.well_clear.size() == 2 || s.well_clear.size() == 3) && s.well_clear[0] > 0.0 && s.well_clear[1] > 0.0 &&
                 (s.well_clear.size() == 2 || s.well_clear[2] >= 0.0),
             "well_clear needs horizontal and vertical distances above 0 m, and optionally a tau from 0 s");
+  }
+  if (const std::string alerts = c.text("daa_alerts", ""); alerts == "do365") {
+    s.daa_alerts = do365Alerter();
+  } else if (!alerts.empty()) {
+    std::istringstream levels(alerts);
+    for (std::string item; std::getline(levels, item, ',');) {
+      std::istringstream in(item);
+      WellClear wc;
+      in >> wc.horizontal >> wc.vertical >> wc.tau >> wc.lookahead;
+      const WellClear& before = s.daa_alerts.empty() ? wc : s.daa_alerts.back();
+      require(!in.fail() && (in >> std::ws).eof() && wc.horizontal > 0.0 && wc.vertical > 0.0 && wc.tau >= 0.0 && wc.lookahead > 0.0 &&
+                  wc.horizontal <= before.horizontal && wc.vertical <= before.vertical && wc.tau <= before.tau && wc.lookahead <= before.lookahead,
+              "daa_alerts levels are 'horizontal vertical tau alert-time' in m and s, none larger than the level before: '" + item + "'");
+      s.daa_alerts.push_back(wc);
+    }
+    require(s.daa_alerts.size() == 3, "daa_alerts needs do365, or preventive, corrective and warning levels");
   }
   {
     std::istringstream flights(c.text("utm_flights", ""));
@@ -881,7 +919,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.sensors.flow_max_range > s.sensors.flow_min_range && s.sensors.lidar_range > 0.0,
           "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
   // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
-  require(!s.ship || (!s.optical_flow && !s.lidar), "optical_flow and lidar see terrain, not a ship's deck or the sea");
+  require(!s.ship || (!s.optical_flow && !s.lidar && !s.onboard_map), "optical_flow, lidar and onboard_map see terrain, not a ship's deck or the sea");
+  require(!s.onboard_map || s.airframe == "multirotor", "onboard_map needs a multirotor: a wing cannot stop for what it has just seen");
   require(s.landing_target.empty() || s.landing_target == "irlock" || s.landing_target == "apriltag",
           "landing_target must be irlock or apriltag");
   require(s.sensors.target_rate > 0.0 && s.sensors.target_rate <= 100.0, "target_rate must be in (0, 100] Hz");

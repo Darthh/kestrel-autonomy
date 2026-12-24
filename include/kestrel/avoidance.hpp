@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -32,6 +33,11 @@ struct AvoidParams {
   // so braking hard toward a neighbour no longer looks as safe as swerving.
   double lag = 0.0;
 };
+
+// When the relative path d + w t is inside a cylinder of horizontal radius r and half height h:
+// (enter, exit) in seconds from now, enter > exit if never. With a `tau` the way in is earlier,
+// where the modified tau of DO-365's well clear (daa.hpp) first falls to it.
+std::pair<double, double> timesInside(const Vec3& d, const Vec3& w, double r, double h, double tau = 0.0);
 
 // Reciprocal velocity obstacles (van den Berg et al., 2008) in 3-D, solved by sampling. Each
 // vehicle keeps outside a cylinder around every neighbour (radius + 3 sigma (own) + 3 sigma

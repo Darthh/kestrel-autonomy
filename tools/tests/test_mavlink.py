@@ -183,6 +183,32 @@ def test_fake_autopilot_flies_kestrel_in_lockstep(tmp_path):
     assert rows[0].startswith("t,north,east,down") and len(rows) > 100
 
 
+def test_a_hard_landing_fits_px4s_imu_and_a_stopped_simulator_keeps_its_log(tmp_path):
+    port, log = free_port(), tmp_path / "truth.csv"
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--port", str(port), "--speed", "0", "--log", str(log)], stdout=subprocess.DEVNULL)
+    try:
+        ap = FakeAutopilot(port)
+        # Rest, climb, tip to the right, then fall and hit the ground leaning.
+        for motors in [[0.0] * 4] * 250 + [[0.6] * 4] * 250 + [[0.55, 0.65, 0.65, 0.55]] * 5 + [[0.0] * 4] * 750:
+            ap.step(motors)
+    finally:
+        sim.terminate()  # while it waits for the next answer, as the PX4 checks stop it
+        sim.wait(timeout=10)
+    # PX4 holds these in 16 bits, so past 16 g or 2000 deg/s they would turn into a push or a turn the other way.
+    assert max(abs(a) for s in ap.sensors for a in (s.xacc, s.yacc, s.zacc)) < 16 * 9.80665
+    assert max(abs(w) for s in ap.sensors for w in (s.xgyro, s.ygyro, s.zgyro)) < math.radians(2000)
+    # Level and at rest before and after, so what the IMU felt adds up to no turn and no change of speed.
+    def total(name):
+        rest = sum(getattr(s, name) for s in ap.sensors[:250]) / 250
+        return sum(getattr(s, name) - rest for s in ap.sensors) * 0.004
+    assert min(s.zacc for s in ap.sensors) < -100 and min(s.xgyro for s in ap.sensors) < -20  # it was a hard one
+    assert abs(total("zacc")) < 0.5 and abs(total("xgyro")) < math.radians(1)
+    text = log.read_text()
+    last = text.splitlines()[-1].split(",")
+    assert text.endswith("\n") and len(last) == 15
+    assert float(last[0]) > ap.sensors[-1].time_usec / 1e6 - 0.11
+
+
 def test_ground_station_uploads_a_mission_and_kestrel_flies_it():
     """Plays QGroundControl against --autopilot: upload a plan, arm, start it, watch it flown."""
     gcs_port = free_port(socket.SOCK_DGRAM)

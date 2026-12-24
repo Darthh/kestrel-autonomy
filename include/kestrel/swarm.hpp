@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -102,6 +103,17 @@ struct SwarmResult {
   // No measurement unless an airborne vehicle and the intruder overlapped in time.
   std::optional<double> intruder_miss;    // m, closest approach (truth)
   std::optional<double> well_clear_lost;  // s inside the configured well-clear volume, summed over vehicles
+  // daa_alerts: s at each alert level, summed over vehicles, and how each encounter was alerted.
+  std::array<double, 3> alert_time{};
+  struct Encounter {
+    int agent = 0;
+    std::string aircraft;
+    double t = 0.0, range = 0.0;  // s and m, closest approach (truth)
+    // s before it that each level, or a higher one, was raised. 0: not in time, though the
+    // aircraft truly entered that level's volume. Nothing: neither raised nor needed.
+    std::array<std::optional<double>, 3> lead;
+  };
+  std::vector<Encounter> encounters;
   double link_delivery = 0.0;   // share of swarm messages delivered under link_budget; 0 without it
 };
 

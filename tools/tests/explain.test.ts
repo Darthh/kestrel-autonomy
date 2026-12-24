@@ -26,6 +26,13 @@ test("a return home is explained against the scenario's own limits", () => {
   assert.equal(explain([5, 2, "gps_spoof_detected", "cusum 12.0"], state).level, "Critical");
 });
 
+test("each traffic alert level has its own label and passes on the guidance", () => {
+  const detail = "intruder: well clear lost in 55 s. To keep well clear; heading 14 to 145";
+  const seen = ["preventive", "corrective", "warning", "clear"].map((k) => explain([60, 0, "alert_" + k, detail], { lanes: [], layers: {} as Layers }));
+  assert.deepEqual(seen.map((e) => e.level), ["Advisory", "Warning", "Critical", "Resolved"]);
+  assert.match(seen[2].why, /heading 14 to 145/);
+});
+
 test(
   "the recorder keeps the engine's behavior tree whenever the active path changes",
   { skip: !existsSync(wasm) },

@@ -5,6 +5,9 @@ project(kestrel VERSION 0.1.0 LANGUAGES CXX)
 if(EMSCRIPTEN)
   add_compile_options(-fwasm-exceptions)
   add_link_options(-fwasm-exceptions)
+  # Vector instructions and optimising across files: together about a quarter faster in the browser.
+  add_compile_options(-msimd128 -flto)
+  add_link_options(-msimd128 -flto)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -46,6 +49,7 @@ add_library(kestrel
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
+  src/yaw_estimator.cpp
   src/perception.cpp
   src/aero.cpp
   src/trainer.cpp
@@ -57,6 +61,7 @@ add_library(kestrel
   src/scenario.cpp
   src/buildings.cpp
   src/route3d.cpp
+  src/obstacle_map.cpp
   src/scene.cpp
   src/landing_spot.cpp
   src/landing_target.cpp
@@ -127,6 +132,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_buildings.cpp
     tests/test_follow.cpp
     tests/test_route3d.cpp
+    tests/test_obstacle_map.cpp
     tests/test_render.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
@@ -159,7 +165,8 @@ if(KESTREL_BUILD_TESTS)
     tests/test_trajectory.cpp
     tests/test_utm.cpp
     tests/test_trainer.cpp
-    tests/test_vehicle.cpp)
+    tests/test_vehicle.cpp
+    tests/test_yaw_estimator.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel kestrel_render GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
   include(GoogleTest)

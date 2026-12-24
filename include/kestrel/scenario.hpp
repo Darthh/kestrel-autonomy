@@ -8,6 +8,7 @@
 
 #include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
+#include "kestrel/daa.hpp"
 #include "kestrel/landing_spot.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
@@ -62,6 +63,7 @@ struct Scenario {
   SensorSpec sensors;                     // every field overridable by name
   WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust, wind_model (gm | dryden)
   std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
+  double imu_noise_scale = 1.0;           // the filters' four IMU noise terms, times this (kestrel_replay --imu-noise-scale)
   bool drag_aiding = true;                // fuse rotor-drag specific force (wind + velocity)
   bool spoof_monitor = true;              // run the GPS-free reference filter and CUSUM test
   bool mag_nav = false;
@@ -124,6 +126,9 @@ struct Scenario {
   bool optical_flow = false;              // downward optical flow + rangefinder, fused as velocity over ground
   bool lidar = false;                     // swept fan of lidar beams: terrain-nav heights and look-ahead ground clearance
   int lidar_beams = 8;
+  // A lidar that spins about the vertical and maps what the survey lacks, for routes and the safety
+  // monitor to keep clear of (obstacle_map.hpp). It reaches lidar_range.
+  bool onboard_map = false;
   // Precision landing: "irlock" (a beacon's bearing) or "apriltag" (a tag's bearing and distance)
   // seen by a downward camera on the landing spot, a pad or the deck. Empty: off.
   std::string landing_target;
@@ -162,14 +167,25 @@ struct Scenario {
   std::vector<Window> gnss_canyons;  // windows when only the gnss_canyon_keep highest satellites are in view
   int gnss_canyon_keep = 3;
 
+  bool gps_velocity = false;  // the receiver also gives its velocity (gps_vel_sigma), and the filters fuse it
+  bool backup_yaw = false;    // a second heading from the IMU and GPS velocity alone (yaw_estimator.hpp), for when the compass fails
+
+  // Redundant navigation: that many sets of IMU, barometer and magnetometer, each feeding a filter
+  // of its own. The drone flies on one and changes over when it fails. GPS, cameras and radio are shared.
+  int nav_channels = 1;     // 1 to 3
+  int faulty_channels = 1;  // how many of the sets the gyro and barometer faults below hit
+
   // Sensor faults
   std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading
-  int gyro_stuck_axis = 2;
+  int gyro_stuck_axis = 2;         // the axis of either gyro fault
+  std::vector<Window> gyro_offsets;  // that axis reads gyro_offset too high: live, so never "stuck"
+  double gyro_offset = 0.05;       // rad/s
   std::vector<Window> baro_frozen;  // barometer repeats its last reading
   std::vector<Window> baro_biases;  // barometer reads baro_bias too high
   double baro_bias = 15.0;
   std::vector<Window> mag_disturbances;  // magnetometer yaw offset by mag_disturbance
   double mag_disturbance = 0.35;
+  std::vector<Window> mag_outages;  // no magnetometer; from take-off, the drone does not know its heading
 
   // Autonomy
   std::vector<Zone> no_fly_zones;  // "north east radius[@t], ..."; @t = appears at t seconds
@@ -260,6 +276,10 @@ struct Scenario {
   std::array<double, 2> daa_fov{110.0, 15.0};
   double daa_range = 2000.0;
   std::vector<double> well_clear;
+  // Graded alerts against every aircraft a drone tracks (opt-in, daa.hpp): do365, or a preventive,
+  // a corrective and a warning volume, comma separated, each "horizontal vertical tau alert-time"
+  // (m, m, s, s before losing it). They are logged and scored; what is flown stays as it was.
+  Alerter daa_alerts;
   // Air traffic and UTM (kestrel_utm): several operators' single-drone flights, each
   // "home_n home_e survey_n0 survey_e0 survey_n1 survey_e1 altitude takeoff_s", strategically
   // deconflicted before take-off against each other and against replayed ADS-B traffic, which

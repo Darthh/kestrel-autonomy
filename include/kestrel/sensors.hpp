@@ -16,6 +16,7 @@ struct SensorSpec {
   double gps_rate = 5.0;         // Hz
   double gps_sigma_h = 1.5;      // m
   double gps_sigma_v = 3.0;      // m
+  double gps_vel_sigma = 0.1;    // m/s per axis (scenario key gps_velocity)
   double baro_rate = 25.0;       // Hz
   double baro_sigma = 0.4;       // m
   double mag_rate = 10.0;        // Hz
@@ -49,6 +50,22 @@ struct SensorSpec {
   double target_noise = 0.3;     // degrees per axis, bearing noise
   double target_detect = 0.9;    // share of frames the marker is found in
   bool rotors_imu = false;       // imu_profile = rotors, see imu_model.hpp
+  // What a datasheet's noise figures leave out and the filters are not told (ImuErrors in
+  // imu_model.hpp). All zero: none of it. imu_profile = mems sets typical figures.
+  double accel_scale = 0.0;      // 1-sigma scale error per axis, as a fraction
+  double gyro_scale = 0.0;
+  double imu_misalign = 0.0;     // degrees, 1-sigma tilt of each sensing axis
+  double accel_temp = 0.0;       // m/s^2 per deg C, 1-sigma bias drift with temperature
+  double gyro_temp = 0.0;        // rad/s per deg C
+  double imu_warmup = 0.0;       // deg C the board warms by after power-up
+  double vib_accel = 0.0;        // m/s^2 RMS per axis at hover thrust, from the rotors
+  double vib_gyro = 0.0;         // rad/s RMS per axis at hover thrust
+  double vib_freq = 90.0;        // Hz, rotor speed at hover
+  double accel_range = 0.0;      // m/s^2 the accelerometer saturates at; 0: never
+  bool imuErrors() const {
+    return accel_scale > 0.0 || gyro_scale > 0.0 || imu_misalign > 0.0 || accel_temp > 0.0 || gyro_temp > 0.0 ||
+           vib_accel > 0.0 || vib_gyro > 0.0 || accel_range > 0.0;
+  }
 };
 
 }  // namespace kestrel

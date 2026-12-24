@@ -6,7 +6,7 @@ The Drone Simulator flies over a 20,000 m square of Donetsk Oblast, Ukraine: the
 
 ## Sources
 
-- **Buildings, streets, paths, railways, water, land use, fences and names**: [Overture Maps](https://docs.overturemaps.org/attribution/), release 2026-12-16.0. © OpenStreetMap contributors and Microsoft, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). `city.bin`, `ground.bin` and the place names in `pilot-model.ts` are derived from this database and available under the same licence.
+- **Buildings, streets, paths, railways, water, land use, fences and names**: [Overture Maps](https://docs.overturemaps.org/attribution/), release 2026-12-16.0. © OpenStreetMap contributors and Microsoft, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The `city-RC.bin` files, `ground.bin` and the place names in `pilot-model.ts` are derived from this database and available under the same licence.
 - **Ground photo**: [Sentinel-2 Level-2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) true colour from 27 July 2021, tiles 37U CP, CQ, DP and DQ. 10 m pixels, sharpened to 2.5 m along their edges. Contains modified Copernicus Sentinel data (2021).
 - **Terrain**: [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/), resampled to 641 × 641 vertices, 31.25 m apart. The builder takes out the bumps that buildings and woods leave in it.
 - **Land cover**: [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221), Zanaga et al., 2022, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Reprojected onto a 10 m grid. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
@@ -26,11 +26,14 @@ The map is a historical approximation for flight practice, from before the full-
 
 The `.bin` files are gzip-compressed and little-endian. Rows run from north to south.
 
-- `fields.webp`: 8,000 × 8,000 pixels, and `fields-small.webp` with half as many each way for phones.
+- `fields-preview.webp`: the whole map, 2,000 × 2,000 pixels. It shows until the sharp photos arrive, and beyond them.
+- `photo-RC.webp`: the sharp photo of one 2 km tile, 800 × 800 pixels. R is the tile's row from the north and C its column from the west, 0 to 9.
 - `surface.bin`: signed 16-bit decimetres.
 - `cover.bin`: one byte per 10 m cell. WorldCover classes, plus 11 (a tree would stand in a street or house) and 12 (a garden tree).
-- `city.bin`: 16-bit words. An index of 1 km blocks, then the sections of `beam-model.ts` for each.
+- `city-RC.bin`: the buildings, fences and bridges of the same tiles, in 16-bit words. An index of 1 km blocks, then the sections of `beam-model.ts` for each.
 - `ground.bin`: 16-bit words. An index of the same blocks, then the shapes that `pilot-ground.ts` paints.
+
+The simulator starts with the buildings round the first start and the small photo. It then loads the tiles round the camera, the nearest first and those ahead before those behind.
 
 To rebuild, install the packages named at the top of `tools/build_flight_map.py` and run `python tools/build_flight_map.py CACHE_DIRECTORY`. It downloads about 1.3 GB.
 

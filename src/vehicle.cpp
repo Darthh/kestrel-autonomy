@@ -97,14 +97,15 @@ void Vehicle::setTailsitter(bool tailsitter) {
   if (tailsitter_ && on_ground_) x_.q = Quat(tailsitterHover(-gravityNed(), yaw_));  // standing on its tail
 }
 
-Vec3 Vehicle::magField(double disturbance) {
+Vec3 Vehicle::magField(double disturbance, Rng* noise) {
   const Mat3 Rz = expRot(Vec3(0.0, 0.0, disturbance));
-  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + rng_->normal3(spec_.mag_sigma);
+  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + (noise ? noise : rng_)->normal3(spec_.mag_sigma);
 }
 
 Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
     : spec_(spec), wind_(wind), terrain_(terrain), rng_(&rng) {
   x_.p = Vec3(start.x(), start.y(), -terrain_.height(start.x(), start.y()));
+  if (spec_.imuErrors()) imu_errors_.emplace(spec_, *rng_);
   turn_on_ = turnOn(spec_, *rng_);
   x_.ba = turn_on_.accel;
   x_.bg = turn_on_.gyro;
@@ -132,6 +133,11 @@ double Vehicle::groundZ(const Vec2& ne) const {
 void Vehicle::setMeanWind(double speed, double from_deg) {
   const double toward = (from_deg + 180.0) * kPi / 180.0;
   mean_wind_ = Vec3(speed * std::cos(toward), speed * std::sin(toward), 0.0);
+}
+
+double Vehicle::rotorThrust() const {
+  if (on_ground_) return 0.0;
+  return wing_ ? 0.3 : (x_.a - gravityNed() - drag_).norm() / kGravity;  // on the wing, thrust only beats the drag
 }
 
 Vec3 Vehicle::saturate(const Vec3& accel) const {
@@ -330,19 +336,10 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
 
   // Measure the acceleration that actually happened, so touchdown shows up as a shock.
   const Vec3 a_eff = (x_.v - v0) / dt;
-  ImuSample imu;
-  imu.accel = R0.transpose() * (a_eff - gravityNed());
-  imu.gyro = logRot(R0.transpose() * R1) / dt;
-  if (spec_.rotors_imu) {
-    const auto error = sampleRotorS(spec_, turn_on_, x_.ba, x_.bg, dt, *rng_);
-    imu.accel += error.accel;
-    imu.gyro += error.gyro;
-  } else {
-    imu.accel = imu.accel + x_.ba + rng_->normal3(spec_.accel_noise);
-    imu.gyro = imu.gyro + x_.bg + rng_->normal3(spec_.gyro_noise);
-    x_.ba += rng_->normal3(spec_.accel_bias_rw * std::sqrt(dt));
-    x_.bg += rng_->normal3(spec_.gyro_bias_rw * std::sqrt(dt));
-  }
+  ideal_imu_.accel = R0.transpose() * (a_eff - gravityNed());
+  ideal_imu_.gyro = logRot(R0.transpose() * R1) / dt;
+  ImuSample imu = measureImu(spec_, turn_on_, ideal_imu_, x_.ba, x_.bg, dt, *rng_);
+  if (imu_errors_) imu = imu_errors_->apply(imu, rotorThrust(), dt);
   const double phi = std::exp(-dt / spec_.vo_bias_tau);
   x_.bvo = phi * x_.bvo + rng_->normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
 
@@ -425,7 +422,7 @@ Vec3 Vehicle::gpsPosition() {
 
 double Vehicle::baroAltitude() { return -x_.p.z() + rng_->normal(spec_.baro_sigma); }
 
-double Vehicle::magYaw() { return wrapPi(yawOf(x_.q.toRotationMatrix()) + rng_->normal(spec_.mag_sigma)); }
+double Vehicle::magYaw(Rng* noise) { return wrapPi(yawOf(x_.q.toRotationMatrix()) + (noise ? noise : rng_)->normal(spec_.mag_sigma)); }
 
 Vec3 Vehicle::voVelocity() {
   return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_->normal3(spec_.vo_sigma);

@@ -6,6 +6,7 @@ import type { Ball, City, CityMeta, Vec3 } from "./beam-model.ts";
 import * as shader from "./beam-shaders.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
 import type { Landmark, LandmarkMesh } from "./landmarks.ts";
+import { photoLayers, putPhoto, slanted } from "./photo-layers.ts";
 import { place, readStreets } from "./streets.ts";
 import type { Loop } from "./streets.ts";
 
@@ -55,9 +56,8 @@ async function get(url: string) {
 const picture = async (url: string, size?: number) =>
   createImageBitmap(await (await get(url)).blob(), size ? { resizeWidth: size, resizeHeight: size, resizeQuality: "high" } : {});
 
-/** How many photo tiles the half-size set holds, and the sizes each is kept in. */
-const POOL = 49,
-  MIPS = 8;
+/** How many photo tiles the half-size set holds. */
+const POOL = 49;
 /** Whether a ball at a place may be in the picture. */
 type Seen = (x: number, y: number, z: number, reach: number) => boolean;
 
@@ -304,9 +304,9 @@ export class BeamScene {
     this.image(2, wideWater);
     this.image(3, water, true);
     this.rough = Array.from({ length: POOL }, () => null);
-    this.layers(0, this.small ? 512 : 1024, POOL);
+    photoLayers(gl, 0, this.small ? 512 : 1024, POOL);
     this.sharp = Array.from({ length: this.small ? 4 : 9 }, () => null);
-    this.layers(8, this.small ? 1024 : 2048, this.sharp.length);
+    photoLayers(gl, 8, this.small ? 1024 : 2048, this.sharp.length);
     this.slots = new Int16Array(tiles ** 2 * 2).fill(-1);
     gl.activeTexture(gl.TEXTURE0 + 11);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -359,18 +359,21 @@ export class BeamScene {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  /** Bring in what the first picture did without: a small photo of the whole square and the landmarks, and then the land
-   *  outside the square and the traffic. */
+  /** Bring in what the first picture did without: blurred photos of the square and the land outside it, then a sharper one
+   *  of the square and the landmarks, and then the land outside and the traffic. */
   async fill(city: string, arrived: () => void) {
-    const path = `assets/beam/${city}/`;
+    const path = `assets/beam/${city}/`,
+      region = `assets/atlas/${atlasOf(city)}/`;
+    const photo = (unit: number, url: string, size?: number) => picture(url, size).then((image) => this.image(unit, image));
     const bring = (...jobs: Promise<void>[]) => Promise.allSettled(jobs.map((job) => job.then(arrived)));
+    await bring(photo(12, path + "whole-small.webp"), photo(1, region + "aerial-small.webp"));
     const results = await bring(
-      picture(path + "whole.webp", this.small ? 2048 : undefined).then((photo) => this.image(12, photo)),
+      photo(12, path + "whole.webp", this.small ? 2048 : undefined),
       get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks).then((models) => this.landmarks(models))
     );
     results.push(
       ...(await bring(
-        picture(`assets/atlas/${atlasOf(city)}/aerial.webp`, 3072).then((photo) => this.image(1, photo)),
+        photo(1, region + "aerial.webp", 3072),
         get(path + "streets.bin").then((r) => r.arrayBuffer()).then((data) => this.traffic(readStreets(data, this.size)))
       ))
     );
@@ -378,38 +381,6 @@ export class BeamScene {
     if (failed) throw failed.reason;
   }
 
-  layers(unit: number, size: number, count: number) {
-    const gl = this.gl;
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, MIPS, gl.RGBA8, size, size, count);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, gl.CLAMP_TO_EDGE);
-    this.slanted(gl.TEXTURE_2D_ARRAY);
-  }
-  /** Keep the bound photo sharp where it is seen at a low angle, as the ground far off is. */
-  slanted(target: GLenum) {
-    const aniso = this.gl.getExtension("EXT_texture_filter_anisotropic");
-    if (aniso) this.gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-  }
-  /** Put a photo into one layer. The graphics card works out its smaller sizes, each from the one before. */
-  layer(unit: number, index: number, photo: ImageBitmap) {
-    const gl = this.gl;
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    const texture = gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index, photo.width, photo.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, photo);
-    this.halves ??= [gl.createFramebuffer(), gl.createFramebuffer()];
-    const ends = [gl.READ_FRAMEBUFFER, gl.DRAW_FRAMEBUFFER];
-    ends.forEach((end, i) => gl.bindFramebuffer(end, this.halves![i]));
-    for (let level = 1; level < MIPS; level++) {
-      ends.forEach((end, i) => gl.framebufferTextureLayer(end, gl.COLOR_ATTACHMENT0, texture, level - 1 + i, index));
-      const [from, to] = [photo.width >> (level - 1), photo.width >> level];
-      gl.blitFramebuffer(0, 0, from, from, 0, 0, to, to, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-    }
-    ends.forEach((end) => gl.bindFramebuffer(end, null));
-    photo.close();
-  }
-  halves?: WebGLFramebuffer[];
   /** Tell the shaders which photos have arrived. */
   place() {
     const gl = this.gl;
@@ -474,7 +445,7 @@ export class BeamScene {
     const load = async () => {
       try {
         const px = (unit ? 2048 : 1024) / (this.small ? 2 : 1);
-        this.layer(unit, free, await picture(url, px));
+        putPhoto(this.gl, unit, free, await picture(url, px));
       } catch (error) {
         set[free] = null;
         throw error;
@@ -596,12 +567,13 @@ export class BeamScene {
   image(unit: number, source: ImageBitmap | HTMLCanvasElement, grey = false) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.deleteTexture(gl.getParameter(gl.TEXTURE_BINDING_2D)); // the one it replaces, if any
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, grey ? gl.R8 : gl.RGBA, grey ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.generateMipmap(gl.TEXTURE_2D);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    this.slanted(gl.TEXTURE_2D);
+    slanted(gl, gl.TEXTURE_2D);
     if (source instanceof ImageBitmap) source.close();
   }
 

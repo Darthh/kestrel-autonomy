@@ -12,6 +12,9 @@ The flight results below come from simulation unless a section identifies a [rec
 - [What the project implements](#what-the-project-implements)
 - [Architecture](#architecture)
 - [Navigation filter](#navigation-filter)
+- [Redundant navigation channels](#redundant-navigation-channels)
+- [Heading without a compass](#heading-without-a-compass)
+- [Realistic IMU errors](#realistic-imu-errors)
 - [Mission behavior tree](#mission-behavior-tree)
 - [Scenarios and results](#scenarios-and-results)
 - [Live ground station](#live-ground-station)
@@ -21,6 +24,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Map-matching navigation](#map-matching-navigation)
 - [Ship launch and recovery](#ship-launch-and-recovery)
 - [Plug-in skills](#plug-in-skills)
+- [Mapping what the survey lacks](#mapping-what-the-survey-lacks)
 - [Following the ground](#following-the-ground)
 - [Patchy radio](#patchy-radio)
 - [Finding failures](#finding-failures)
@@ -64,7 +68,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | State estimation | 21-state error-state Kalman filter (position, velocity, attitude, IMU biases, VO bias and scale, wind), Eigen. Iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Visual-odometry velocity with estimated bias and scale factor; rotor-drag aiding, which makes air-relative velocity and wind observable from the accelerometer. |
 | Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
-| Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU and stuck-barometer detectors; slow-spoofing CUSUM test against a GPS-free reference filter. |
+| Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU and stuck-barometer detectors; slow-spoofing CUSUM test against a GPS-free reference filter. Opt-in [redundant channels](#redundant-navigation-channels) (`nav_channels`): up to three sets of IMU, barometer and magnetometer, each with its own filter, and a change to a spare when one fails. Opt-in [backup heading](#heading-without-a-compass) (`backup_yaw`) from GPS velocity when the compass is wrong or missing. |
 | GNSS and RAIM | Optional pseudorange-level GNSS (`gnss_pseudorange = 1`): the receiver solves position and clock by least squares from 8 satellites and fuses the fix with its geometry covariance. RAIM tests the residuals (chi-square, 1 false alarm in 10⁵ epochs), excludes a faulty satellite and keeps it out until it agrees with the others for 10 s, and reports a horizontal protection level. Opt-in tightly coupled mode (`gnss_tight = 1`): the filter fuses each pseudorange and pseudorange rate itself, with receiver clock bias and drift states, and RAIM tests the innovations, so three satellites are enough; satellites can move along circular orbits and ranges can carry elevation-dependent, time-correlated multipath. |
 | Terrain-aided navigation | When GPS is unavailable, a particle filter matches laser-altimeter terrain heights against a map to find the vehicle; once it has, each laser height is fused straight into the navigation filter against the terrain plane under the estimate (tightly coupled, so no information is counted twice). |
 | Optional sensors | Opt-in, each from its own random stream so other runs replay unchanged: a pitot (true airspeed along the nose) fused in wing flight, which makes wind observable where rotor drag is off, with icing caught by the gates and sensor isolation; downward optical flow with its rangefinder (PX4's GPS-denied pair), de-rotated by the gyro and fused as velocity over the ground; a swept lidar fan raycast against the terrain, whose beams are extra terrain heights for terrain navigation and show the safety monitor rising ground ahead. |
@@ -80,7 +84,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Cooperative localization | A drone without GPS fuses ranges to GPS-aided neighbours, with the neighbour's uncertainty folded into the range noise; GPS-only anchors keep information from looping back. The filter accounts for shared error across repeated ranges to the same anchor. |
 | Air traffic and UTM | `kestrel_utm` flies several operators' drones with replayed ADS-B traffic: strategic 4-D deconfliction before take-off (first come, first served, delay or re-altitude, BlueSky-style conflict detection), ADS-B In with noise and dropouts feeding avoidance, and ASTM F3411 Remote ID from every drone. |
 | Collision avoidance | Reciprocal velocity obstacles in 3-D on position beacons, with each drone's 3-sigma added to the separation and a pass-on-the-right tie-break; a non-cooperative intruder, seen only through a sensor track, is avoided by turning or climbing. |
-| Detect and avoid | Opt-in forward-looking DAA radar (sector, range-dependent error, Swerling 1 detection chance) and a DAIDALUS-style well-clear volume (ASTM F3442 small-UAS values by default) kept by turning or climbing, with time out of well clear scored. |
+| Detect and avoid | Opt-in forward-looking DAA radar (sector, range-dependent error, Swerling 1 detection chance) and a DAIDALUS-style well-clear volume (ASTM F3442 small-UAS values by default) kept by turning or climbing, with time out of well clear scored. Opt-in DO-365-style alert levels (preventive, corrective, warning) and guidance bands for heading, speed and climb, with the warning time before closest approach scored. |
 | Electronic warfare | GPS jammers, GPS spoofers and radio jammers as circles on the map, switched on and off in time. Transit legs route around known jammers when the detour is worth it. With `link_budget`, links hold by signal-to-noise ratio: log-distance path loss, knife-edge diffraction over hills, per-packet fading, jammers that raise the noise (so strong links burn through) and a video downlink that drops before command. |
 | Air defense | `air_defenses` circles. A drone that flies inside one draws a missile and is shot down 6 s later. In the station, **Instructor - Add to map → Air defense** draws one mid-flight and raises a red **Missile inbound** alert. |
 | Moving-vehicle tracking | Drones keep ground vehicles in custody from rough cues: detections carry no identity and are associated by global nearest neighbour or (opt-in) joint probabilistic data association, tolerant of hard turns; an opt-in road grid with road-constrained prediction; a Kalman filter per vehicle, and sensor tasking by expected information gain weighted by the chance of finding the vehicle. |
@@ -111,11 +115,11 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red or neutral sides, driving or flying routes; red ground forces are the tracked vehicles, aircraft the intruder, and SAMs fire on drones in range and line of sight with a kill probability. |
 | DIS (military simulations) | `kestrel_dis`: IEEE 1278.1 version 7 Entity State PDUs for every drone and platform (WGS-84 ECEF, Euler angles from the ECEF frame, FVW dead reckoning, SISO-REF-010 types and forces), and entities from VBS4, VR-Forces or AFSIM fed back in as the swarm's intruder and tracked ground vehicles. Byte-checked against a hand-worked PDU; positions checked over loopback UDP to 3 cm. |
 | Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
-| Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
+| Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.3 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser, the device's serial input and the MAVLink parser. |
-| Requirements traceability | 69 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
-| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
+| Requirements traceability | 127 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
+| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to Cloudflare Workers by CI, with a mirror on GitHub Pages: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
 
@@ -141,7 +145,7 @@ flowchart LR
     Scenario --> BT
     ESKF --> Logs["telemetry.csv · events.csv · summary.json"]
     Logs --> Harness["Python harness<br/>metrics · rules · pytest"]
-    Harness --> Dashboard["Static dashboard<br/>GitHub Pages"]
+    Harness --> Dashboard["Static dashboard<br/>Cloudflare Workers"]
 ```
 
 | Component | Responsibility | Rate |
@@ -188,6 +192,84 @@ The filter follows Solà, *Quaternion kinematics for the error-state Kalman filt
 
 **Consistency.** Kestrel averages NEES across all seeds at each timestep and checks it against the two-sided 95 % chi-square bounds for 3N degrees of freedom. Across the 13 scenarios where the filter is told the truth, the average NEES is about **3.0** (3.00 is ideal). The two spoofing scenarios are excluded on purpose, because the filter is being fed lies.
 
+## Redundant navigation channels
+
+One IMU is a single point of failure: when its gyro freezes, all the drone can do is land where it is. `nav_channels = 2` or `3` gives it that many sets of IMU, barometer and magnetometer. Each set feeds a navigation filter of its own (with its own GPS-free twin), and all of them run side by side. PX4 calls these EKF instances and ArduPilot EKF lanes. GPS, cameras, lidar and radios are shared.
+
+- **Changing over.** The drone flies on one channel. It changes to the best spare when the active IMU is found stuck, or when the active filter has refused at least 6 more of its last 20 readings per sensor than the spare has. That is half of what isolates a sensor, so a bad IMU is dropped before it costs a good compass. After a change the new channel would have to fall as far behind again, so the drone does not flit between them. It logs `nav_channel_switch` with the reason.
+- **Shared trouble moves nothing.** A GPS glitch, a spoofer or a steel structure near the compass makes every channel refuse alike. Over 4 seeds of every single-vehicle scenario flown with three channels, the only changes besides the two scenarios with a faulty IMU or barometer came in the two that feed the filter a false GPS on purpose with its monitor off.
+- **Two channels are enough** to pick the good one, because the vote is held against GPS, compass and barometer, not between the IMUs.
+- **What it costs.** A flight with three channels takes 2.6 times as long to simulate. Without the key nothing changes: the spares draw from random streams of their own, so the channel flown on sees the same flight either way.
+
+`gyro_stuck`, `gyro_offsets`, `baro_frozen` and `baro_biases` hit the first set, or the first `faulty_channels` sets. If every IMU fails, the drone lands in place as before.
+
+| Fault, 20 seeds | One channel | Three channels |
+| --- | --- | --- |
+| Yaw gyro freezes (`imu_fault_redundant`) | Lands in place on every seed | Changes over in 0.5 s and **finishes the survey** on every seed; worst error 2.8 m |
+| Yaw gyro reads 3°/s high (`gyro_drift_redundant`) | **Flies away** on every seed, up to 10 km. The reading is live, so the stuck detector never trips, and the filter turns down the GPS and compass that contradict it | Changes over within 2.9 s and finishes on every seed; worst heading error 7.0° |
+
+## Heading without a compass
+
+A dead or bent compass should not end a flight. With `gps_velocity = 1` the receiver also reports its velocity (0.1 m/s 1σ per axis, an assumed figure), and with `backup_yaw = 1` a second estimator finds the heading from that and the IMU alone. The IMU feels an acceleration along the drone's own axes and GPS sees the same acceleration in north and east, so the angle between the two is the heading.
+
+The estimator is a Gaussian-sum filter ([Alspach and Sorenson 1972](https://doi.org/10.1109/TAC.1972.1100034)), the idea behind PX4's EKF-GSF, written here from scratch. Five of Kestrel's own ESKFs start at headings 72° apart. Each is weighted by how well it explains the GPS velocity, and the wrong ones lose as soon as the drone accelerates.
+
+- **It knows when it does not know.** Its variance covers how far the five still disagree. Over 200 flights from random headings, a 4 s departure at 2 m/s² and a turn left it 1.0° (1σ), and the mean squared error was 0.94 times its variance (1 is honest). In a hover it claims nothing: noise matches some heading by chance and would talk it into 12° after 10 minutes, so while the heading is not found (5° 1σ) it starts over every 10 s.
+- **Who is wrong.** A heading that differs from the compass does not say which of the two is off, and a drifting gyro misleads the backup too. The compass is dropped only once the GPS velocity has been much better explained by the backup than by the main filter (a log-likelihood ratio of 15) and the compass itself is more than 3σ from the backup. The main filter and its GPS-free twin then start again from the backup's whole solution, because a wrong heading bends the velocity and the biases as well. It logs `yaw_backup`. This happens at most once a flight, and the compass stays off afterwards. While a converged backup contradicts the compass, the spoofing monitor waits: until that is settled, a wrong heading looks like a false GPS.
+- **Compass isolated or silent.** The backup's heading is fused in its place, never with less variance than the backup itself has: both live off the same IMU and GPS.
+- **No compass from take-off** (`mag_outages` from 0 s). The drone does not know which way it points and a hover will not tell it. It takes off on the backup's best guess, which turns its thrust by the same error as on a real drone, and that motion gives the heading away: found 2 to 15 s after take-off. The spoofing monitor waits until then. A compass that comes back before the heading is found is kept; one that comes back later stays off.
+
+The gates already handled a compass that is far off. The dangerous one is a little off: it passes the gate, and the filter turns GPS down instead and reports a completed mission.
+
+| Compass, 40 seeds, worst position error | Neither key | `gps_velocity` | Both |
+| --- | --- | --- | --- |
+| 3° off all flight | 28 m, and an honest GPS accused of spoofing on every flight | 28 m | **3.5 m** |
+| 6° off all flight | 49 m, the same | 49 m | **3.5 m** |
+| 11° off all flight (`compass_offset`) | 91 m | 91 m | **3.5 m** |
+| 20° off all flight | 146 m; the median is 1.6 m, because the gate isolates it on 39 flights | not flown | **3.5 m** |
+| 6° off from 90 to 200 s | 35 m | not flown | **3.5 m** |
+| None from take-off (`no_compass`) | 855 m | 859 m | **3.5 m** |
+
+- **False alarms.** With both keys on, 65 of the other single-vehicle scenarios, 3 seeds each, never dropped a good compass. Spoofed GPS is found as before, also with the compass off or dead.
+- **What it does not fix.** A yaw gyro that reads 3°/s high still flies away on all 20 seeds, and so does one at 0.6°/s: the backup uses the same gyro. That takes [a spare channel](#redundant-navigation-channels). At 0.4°/s the flight was fine either way, but the 2 false spoofing alarms in 16 flights went away.
+- **Rough IMUs.** With `mems` at a noise scale of 16, a compass 3° off is lost in the noise and 7 of 10 flights still accuse GPS (worst 24 m). At 6° all 10 were fine. Without a compass, 1 of 16 flights accused GPS late and was up to 58 m off.
+- **A spoofer pulls harder.** GPS velocity makes the filter believe GPS more. With the monitor off (`gps_spoof_unmonitored`) the spoofer drags the drone 98 m instead of 63 m.
+- **What the simulator leaves out.** Except after a take-off without a compass, a heading error does not turn the drone's thrust. The false velocity of a spoofer is its walking speed, with no attempt to match the drone's accelerations.
+
+A flight with both keys takes 1.5 times as long to simulate. Without them nothing changes.
+
+## Realistic IMU errors
+
+A datasheet's noise figure is not all that is wrong with an IMU. On [real logs](#real-flight-data) Kestrel's filters are overconfident until their IMU noise is inflated 4 to 64 times. `imu_profile = mems` puts the missing errors into the simulated IMU, so the same thing happens in simulation, where the truth is known. The filters are not told about any of it:
+
+| Error | `mems` | From |
+| --- | --- | --- |
+| Scale, each axis (1σ) | 1 % | TDK's sensitivity error for the ICM-20602 |
+| Tilt of each sensing axis (1σ) | 0.5° | Assumed |
+| Bias drift with temperature (1σ) | 0.2 mg and 0.015°/s per °C, over a 20 °C warm-up with a 5 minute time constant | [Bosch BMI088](https://www.bosch-sensortec.com/products/motion-sensors/imus/bmi088/); the warm-up is assumed |
+| Vibration, each axis (RMS, at hover thrust) | 10 m/s² and 1 rad/s | The accelerometer's is inside what [ArduPilot](https://ardupilot.org/copter/docs/common-measuring-vibration.html) calls acceptable; the gyro's is what the S500 log below shows |
+| Accelerometer saturation | 24 g | Bosch BMI088 |
+
+The vibration comes from four slightly different rotors, at their speed (90 Hz at hover, following the thrust) and at twice it. The IMU samples it at 1,600 Hz and averages down to 200 Hz.
+
+| 20 seeds each | Average NEES, GPS throughout (ideal 3) | Time in 95 % band | Average NEES, GPS out for 240 s | Time in 95 % band |
+| --- | --- | --- | --- | --- |
+| Default IMU | 2.90 | 98 % | 3.01 | 99 % |
+| `mems`, only the scale errors | 16.0 | 13 % | 25.5 | 8 % |
+| `mems`, only the tilted axes | 32.8 | 6 % | 46.4 | 6 % |
+| `mems`, only the temperature drift | 3.75 | 71 % | 4.14 | 61 % |
+| `mems`, only the vibration | 2.94 | 98 % | 3.02 | 99 % |
+| `mems` | 122; one flight turned home and one flew away | 5 % | 99.5; one flight turned home | 7 % |
+| `mems`, `imu_noise_scale = 4` | 5.36 | 29 % | 8.18 | 15 % |
+| `mems`, `imu_noise_scale = 8` | 3.41 | 79 % | 4.19 | 45 % |
+| `mems`, `imu_noise_scale = 16` (`imu_realistic`) | **2.95** | 94 % | **3.24** | 98 % |
+
+- **Scale and alignment do the damage.** Every turn leaves an attitude error the filter does not expect, so it trusts its prediction and turns GPS down. The spoofing monitor then accuses an honest GPS on 17 of the 20 flights. `imu_noise_scale` inflates the filters' four IMU noise terms, as `kestrel_replay --imu-noise-scale` does, and at 16 every flight completes.
+- **Vibration matters once it clips.** With a 16 g accelerometer and no other error, 30 m/s² RMS changes little (NEES 3.2), while at 60 m/s² half of the flights are lost. ArduPilot's rule of thumb, which was not used to tune this, is that 30 is generally fine and above 60 nearly always gives trouble. Its figure is measured in the autopilot after filtering, so the two agree only roughly.
+- **What still breaks.** Every scenario was flown with `mems` at a noise scale of 16, 3 seeds each: 34 of 219 runs miss an expectation. A quadrotor that has lost a rotor spins at about 20 rad/s, where a 1 % scale error is a large rate error, and never gets down. The motor-failure detector takes 0.6 s instead of 0.1 s to name the rotor. Optical flow, map matching, terrain matching and the wing-borne flights drift further than they are allowed to. These are open.
+
+The gyro never saturates, because the simple vehicle turns within one tick when it changes to wing flight. The airframe itself does not shake, so there is no coning error.
+
 ## Mission behavior tree
 
 ```text
@@ -207,7 +289,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. With `safe_landing`, land on better ground nearby (below). |
 | Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
-| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is. |
+| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is, unless it has [a spare channel](#redundant-navigation-channels) to change to. |
 | Latching | The first return-home reason is latched and logged. Later conditions don't change the decision. |
 
 ### Choosing where to come down
@@ -216,7 +298,7 @@ By default an emergency lands the drone straight down. Over a building that neve
 
 - **Score.** Every spot on a 5 m grid costs seconds: 1 for each degree of slope and 10 more for each degree past 10°, up to 6 for a building close by, 20 for a road, 30 where people walk, 60 for water, and the flight there. Straight down is scored the same way and wins ties. The launch pad costs only the flight.
 - **Uncertainty.** A spot must be `building_clearance` plus 3σ from every building, inside the fence and outside no-fly zones with the usual margins. Slope and cover are the worst within 3σ.
-- **Reach.** The flight has to fit the time that the failure leaves and at most 250 m, against the estimated wind, and the battery must cover it and the landing with 1 % to spare. The way there is a real route round buildings and zones, and the drone comes down on the way.
+- **Reach.** The flight has to fit the time that the failure leaves and at most 250 m, against the estimated wind, and the battery must cover it and the landing with 1 % to spare. The way there is a real route round and over buildings and zones, timed leg by leg: climbs at 3 m/s, slower where it follows steep ground, and no faster than an `onboard_map` lets it fly. The drone comes down on the way. Buildings that its lidar has found count like surveyed ones.
 - **Safety.** The fence, the no-fly zones and the safety monitor stay in force. When the time is up it lands where it is.
 
 | Failure | Time to divert | Comes straight down when |
@@ -232,14 +314,14 @@ It also comes straight down on the launch pad and below 5 m. The log says what i
 | Bad landings, straight down → `safe_landing` | Downtown San Diego | La Jolla | Open hills |
 | --- | --- | --- | --- |
 | Critical battery | 20 → 0 | 16 → 0 | 32 → 0 |
-| Critical battery, no GPS | 35 → 18 | 30 → 19 | 31 → 4 |
+| Critical battery, no GPS | 35 → 15 | 30 → 17 | 31 → 2 |
 | Critical battery, 12 m/s wind | 19 → 0 | 16 → 0 | 32 → 0 |
 | IMU fault | 16 → 6 | 20 → 0 | 32 → 0 |
 | Failed rotor | 16 → 0 | 18 → 1 | 30 → 0 |
 
-All together, 363 of 600 became 48. It diverted 430 times, moved at most 135 m and never ran out of time. The median flight reached the ground sooner than straight down (37 to 41 s against 48 s in the cities), because it comes down faster on the way. Touchdown was as close to its estimate as before: 0.2 to 0.4 m in the median, and about 4 m without GPS. One flight did worse, over the hills without GPS: it left ground that was flat by the truth and landed on a 15° slope, 9 m from where it thought it was.
+All together, 363 of 600 became 41. It diverted 438 times, moved at most 143 m and never ran out of time or battery (the least left was 0.7 %). The median flight reached the ground sooner than straight down (37 to 41 s against 48 s in the cities), because it comes down faster on the way. Touchdown was as close to its estimate as before: 0.2 to 0.4 m in the median, and about 4 m without GPS. One flight did worse, over the hills without GPS: it left ground that was flat by the truth and landed on a 15° slope, 9 m from where it thought it was.
 
-- **Without GPS in a city it often finds nothing.** 3σ grows to 20 m or more and no spot is that far from a building, so it comes straight down, and the safety monitor then holds it in the air near the buildings, as without the key. That is 37 of the 48.
+- **Without GPS in a city it often finds nothing.** 3σ grows to 20 m or more and no spot is that far from a building, so it comes straight down, and the safety monitor then holds it in the air near the buildings, as without the key. That is 30 of the 41.
 - **What it cannot see.** The map has no trees, wires, parked cars or moving people, and the simulator's map is exact, which a real one is not. A height grid has no detail finer than its cells (10 to 40 m here). `ground_cover` is only as good as its source: in the study it is the city's water mask and the 600 streets and footpaths that its traffic uses, not every road.
 - **What the simulator leaves out.** A drone with a stuck gyro keeps its attitude here, so the gain after an IMU fault is an upper bound. An empty battery does not make it fall, so the study counts one as a bad landing.
 
@@ -254,6 +336,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `nominal` | Full survey, all sensors healthy | `completed` | 0.43 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 0.73 m of home |
 | `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **6.5 m** worst drift over about 2.2 km flown without GPS (0.3 %) |
 | `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.6 m worst drift: delayed fusion costs almost nothing |
+| `imu_realistic` | The same outage on an IMU with [realistic errors](#realistic-imu-errors) | `completed` | 11.2 m worst drift; ensemble NEES 3.2 with the filters' IMU noise inflated 16 times, 99 and one flight turned home without |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 85 m off, inside the filter's 3σ |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 43 m over 20 seeds, RMSE 3.9 m |
 | `terrain_follow` | Survey 40 m above hills up to about 45 m tall | `completed` | 38 to 52 m above the ground, no safety interventions |
@@ -266,8 +349,12 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `gnss_loose_canyon` | The same canyon, loosely coupled | `rth:nav_degraded` | Three satellites give no fix: every seed turns home, worst error up to 121 m |
 | `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 18 m, ensemble NEES inside its bounds 30 % of the time |
 | `imu_fault` | Yaw gyro freezes mid-survey | `emergency_land` | Detected in 0.5 s; lands in place with the filter still consistent |
+| `imu_fault_redundant` | The same with three navigation channels | `completed` | Changes over in 0.5 s and **finishes the survey**; worst error 2.8 m over 20 seeds |
+| `gyro_drift_redundant` | Yaw gyro reads 3°/s high, never stuck, three channels | `completed` | The bad channel is dropped within 2.9 s; with one channel every seed flies away |
 | `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 1.4 m |
 | `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
+| `compass_offset` | Compass 11° off all flight, with the [backup heading](#heading-without-a-compass) | `completed` | Compass dropped within 15 s; worst error 3.5 m over 40 seeds, against 91 m without the backup |
+| `no_compass` | No compass from take-off, with the backup heading | `completed` | Heading found 2 to 15 s after take-off; worst error 3.5 m over 40 seeds, against 855 m |
 | `high_wind` | 10 m/s wind with 1.5 m/s gusts | `completed` | Wind estimated to 0.2 m/s RMS from rotor drag |
 | `ew_transit` | Known GPS jammer between home and the survey | `completed` | Transit legs route around it: **0 s** without GPS on every seed |
 | `ew_transit_unrouted` | Same jammer, routing off | `completed` | Straight through it both ways: at least 36.7 s without GPS |
@@ -301,6 +388,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 15.4 m inside the fence; the safety monitor never had to act |
 | `no_fly_zone` | Two no-fly zones inside the survey | `completed` | Every leg routed around them; true path never closer than 9.3 m to a zone edge |
 | `no_fly_popup` | A zone appears across the path at t = 120 s | `completed` | Re-planned on the spot; closest approach 10.5 m |
+| `unmapped_buildings` | Three buildings in the survey area that the map lacks | `completed` | [Mapped by lidar in flight](#mapping-what-the-survey-lacks) and flown round or over; never closer than 6.5 m. Without the map every flight crashes |
 | `nfz_unplanned` | Planner off, mission flies at a zone | `rth:safety_blocked` | Safety monitor brakes and holds it out (closest 5.1 m), then the tree gives up and goes home |
 | `nfz_unplanned_wing` | The same with a VTOL in wing flight | `completed` | Safety monitor turns it away at the bank limit each time (closest 5.9 m); the survey goes on |
 | `vtol_survey` | VTOL surveys 1.2 × 1.0 km | `completed` | Transitions, wing survey and hover landing; lands with at least 46 % battery |
@@ -329,6 +417,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `swarm_intruder` | A non-cooperative aircraft flies head-on at a survey drone, seen only through a sensor track | Passes at least 17.3 m away on all 20 seeds (within 1.2 m with avoidance off) |
 | `swarm_daa_radar` | The same aircraft from 5 km out, seen by each drone's forward-looking DAA radar; the drones keep the F3442 well clear (610 m or 76 m) | Never out of well clear on 20 seeds, closest pass 112 m (16 to 27 m with the radar but no well clear) |
 | `swarm_daa_blind` | It overtakes a drone from behind, outside the radar's sector | Never seen: passes 0.05 to 1.4 m away on 20 seeds (38 m at worst with an all-round sensor) |
+| `swarm_daa_alerts` | Aircraft meet two drones head-on, overtake them and pass 100 m overhead, under graded alerts | On 20 seeds corrective comes at least 66 s and warning at least 38 s before closest approach; the aircraft overhead never raises more than preventive |
 | `track_vehicles` | 2 drones keep 3 moving vehicles in custody | Detections carry no identity; a track within 20 m of a vehicle 65 % of the time, against 58 % for `track_vehicles_nearest` |
 | `track_vehicles_jpda` | The same with JPDA association | Custody 64 % (mean of 20 seeds) against GNN's 66 %, median track error 65 m against 73 m |
 | `track_vehicles_roads` | Vehicles on a 150 m road grid; JPDA and road-constrained prediction | Custody 54 %; the worst seed keeps 21 %, where predicting off the roads, one seed lost every vehicle |
@@ -350,21 +439,21 @@ Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The hi
 
 ## Live ground station
 
-[Kestrel Command](https://darthh.github.io/kestrel-autonomy/live/) opens **Shoreline survey** at Mission Bay. Three simulated Shield AI V-BATs share seven 750 m survey legs spaced 150 m apart. Open **Plan → Review preflight** to check the route or **View → Flight review** to follow an aircraft in 3D.
+[Kestrel Command](https://kestrel-autonomy.com/live/) opens **Shoreline survey** at Mission Bay. Three simulated Shield AI V-BATs share seven 750 m survey legs spaced 150 m apart. Open **Plan → Review preflight** to check the route or **View → Flight review** to follow an aircraft in 3D.
 
 For a guided handoff, choose **Menu → Guided demo**. In **Wildfire Watch**, KST-02 stops reporting at 55 seconds. Inspect its last valid report and watch the other aircraft reclaim the two unfinished lanes in **Fleet**. Run to the end, then compare lane completion with observed area in **Debrief**.
 
 ![Kestrel Command showing the aircraft list, survey map and selected aircraft](assets/live-ground-station.png)
 
 - **Plan** offers 13 exercises across seven [survey landscapes](../dashboard/live/assets/atlas/README.md). Draw the survey and priority boxes, choose a fleet, review expected coverage, and launch a seeded simulation. The optional elevation grid feeds sampled terrain into the simulator.
-- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens 42 unarmed [Blender models](COMMAND.md#edit-the-models-in-blender) with orbit controls, each with its reported cost, speed, ceiling and range, sorted into single-use and reusable drones. Every one flies in a plan at its own cruise over a [survey sized to it](COMMAND.md#each-aircraft-flies-its-own-survey), from a Mavic 3 over a few fields to an X-47B across the 32 km field map, including [Shield AI V-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat) and [X-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat).
+- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens 42 unarmed [Blender models](COMMAND.md#edit-the-models-in-blender) with orbit controls, each with its reported cost, speed, ceiling and range, sorted into single-use and reusable drones. Every one flies in a plan at its own cruise over a [survey sized to it](COMMAND.md#each-aircraft-flies-its-own-survey), from a Mavic 3 over a few fields to an X-47B across the 32 km field map, including [Shield AI V-BAT](https://kestrel-autonomy.com/live/?hangar=vbat) and [X-BAT](https://kestrel-autonomy.com/live/?hangar=xbat).
 - **Replay** synchronizes reports, camera views, bookmarks and events. Save a simulation link or download the run, telemetry and scenario. **Debrief** includes an instructor summary and printable PDF report.
 - The **Command** view reads like operator C2 software. Aircraft are MIL-STD-2525-style friendly air tracks with 30 s speed leaders and data blocks (altitude, ground speed, heading, 2σ, MGRS). Range rings and a compass rose surround HOME, and a range-and-bearing line runs to the selected aircraft. The map also shows the camera footprint on the ground, the leg each aircraft is flying, numbered lanes, hatched no-fly zones, an MGRS grid and a cursor readout. A status strip carries mode, navigation source, link, fuel or battery with minutes left, wind and mission time. **Master warning** and **master caution** lights flash until acknowledged (red warning, amber caution, cyan advisory). The detail panel adds a primary flight display, and the camera adds a full-motion-video overlay with sensor and frame-centre coordinates. **Layers → Dark streets** gives the dark basemap of C2 displays.
-- **Studio** runs paired experiments in a separate WebAssembly worker. Compare changes across matching seeds, review event timing, and inspect [recorded-data results](results/validation.json) from two EuRoC rooms.
+- **Studio** runs paired experiments in the background, sharing the seeds among up to eight WebAssembly workers. Compare changes across matching seeds, review event timing, and inspect [recorded-data results](results/validation.json) from two EuRoC rooms.
 
 See the [station walkthrough, model limitations and plug-in SDK](COMMAND.md).
 
-The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) runs the same WebAssembly core on the original engineering map.
+The [simulation lab](https://kestrel-autonomy.com/live/lab.html) runs the same WebAssembly core on the original engineering map.
 
 | In the simulation lab | What the stack does |
 | --- | --- |
@@ -407,6 +496,32 @@ An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. 
 
 `well_clear = 609.6 76.2` keeps the small-UAS well clear of ASTM F3442/F3442M-20 (2000 ft horizontally, 250 ft vertically, no time term) from the intruder, in place of the 12 m cylinder, looking 60 s ahead. A third number adds DO-365's modified tau. Time out of well clear is scored against the truth with DAIDALUS's definition (DO-365 Appendix C): horizontal distance within DMOD, or modified tau within TAUMOD, with the miss distance at closest approach within DMOD; and height within ZTHR. Against such a volume a drone never descends: 76 m is more than it flies above the ground. In `swarm_daa_radar` the radar first sees the aircraft 2.2 to 3 km out and the drones climb over it, never out of well clear on 20 seeds. With the ideal sensor's 1 km the same volume is lost for up to 16 s. In `swarm_daa_blind` it comes from behind: the radar never sees it and it passes within 1.4 m, where the all-round sensor turns the drone 38 m away.
 
+**Graded alerts and guidance bands.** `daa_alerts` grades each tracked aircraft every 0.2 s, as RTCA DO-365 and NASA's DAIDALUS do. Three volumes, each no larger and looking no further ahead than the one before, give three levels, and the level is the highest whose volume the aircraft is in or will enter in time if both keep their velocities. `daa_alerts = do365` takes the published values:
+
+| Level | Meaning | Horizontal | Vertical | Modified tau | Alerts this long before well clear is lost |
+| --- | --- | --- | --- | --- | --- |
+| Preventive | Watch it, and keep your height | 4000 ft | 700 ft | 35 s | 55 s |
+| Corrective | Manoeuvre soon | 4000 ft | 450 ft | 35 s | 55 s |
+| Warning | Manoeuvre now | 4000 ft | 450 ft | 35 s | 25 s |
+
+DO-365 itself is sold, so these come from public reports that quote it: the volume from Narkawicz, Muñoz and Dutle, [Sensor Uncertainty Mitigation and Dynamic Well Clear Volumes in DAIDALUS](https://ntrs.nasa.gov/citations/20190033163) (DASC 2018), the times and the preventive band from [DOT/FAA/AM-21/17](https://rosap.ntl.bts.gov/view/dot/57235) (Table 1), and the windows an alert must fall in from [NASA/TM-2016-219366](https://ntrs.nasa.gov/citations/20170000678): corrective 20 to 75 s before the loss, warning 15 to 55 s. The code is written from those definitions; DAIDALUS itself is not used. ASTM F3442 publishes no alert times, so for a small drone give its volume with DO-365's times, as `swarm_daa_alerts` does.
+
+Each change of a drone's highest level is an event (`alert_preventive`, `alert_corrective`, `alert_warning`, `alert_clear`). A level that falls is held for 4 s, so noise does not make it flicker, and a track whose velocity is still less certain than 10 m/s raises none. The event carries the **bands**: which headings, speeds and climb rates keep well clear, the drone's other two held. When every value of one leads to a corrective alert or worse, it gives those that regain well clear soonest, of those that stay out of a near mid-air collision (500 ft and 100 ft), or that pass furthest off if none does. The bands take each value as flown at once, as DAIDALUS's instantaneous bands do.
+
+`swarm.json` gains `alert_time`, the seconds the drones spent at each level (a drone counts at its highest), and `encounters`: per drone and aircraft, the time and range of closest approach and how long before it each level first came, from the truth. A level never raised is `null`, or 0 if the aircraft was inside its volume all the same. `expect_preventive_lead_min`, `expect_corrective_lead_min` and `expect_warning_lead_min` check the shortest.
+
+**The bands advise; they do not fly the drone.** Steering by them was tried against the avoidance above, which searches turns and climbs together, on 10 seeds of five encounters that keep the F3442 well clear. Mean seconds out of well clear:
+
+| Encounter | Avoidance | Bands, to the nearest clear value | Bands, 40 % inside the clear band |
+| --- | --- | --- | --- |
+| Head-on, forward radar | 0.0 | 13.2 | 18.3 |
+| Head-on, all-round 1 km sensor | 9.8 | 35.8 | 33.6 |
+| Overtaken from 390 m behind, all-round 1 km sensor | 113.8 | 110.6 | 100.0 |
+| Crossing, forward radar | 8.1 | 56.6 | 46.4 |
+| Overtaken from far behind, all-round radar | 0.0 | 25.2 | 26.5 |
+
+The one gain, overtaken from close behind, came with a closest pass of 17 m against 45 m, and in the first and last encounters the bands left lanes unflown on up to 5 of 10 seeds. The avoidance searches turns and climbs together, where a band holds two controls and moves the third. So the avoidance is unchanged and there is no key to steer by bands.
+
 **Predicting the turn, and the lag.** In `track_vehicles` two seeds of 40 came within 5–6 m. One drone's goal moved as its vehicle's track did, it turned onto the other's path under 3 s from the closest approach, and both drones, judging every candidate velocity as if it could be flown at once, braked straight at each other: stopping looked as safe as swerving. With `avoid_predict`, a candidate is judged from where the drone will be once its 1 s steering lag has settled on it, so braking toward a neighbour no longer looks free, and each beacon gives the sender's velocity turned toward its guidance target, so a turn is seen before it is flown. Over 40 seeds the closest approach rose from 5.1 to 16.2 m in `track_vehicles`, from 10.8 to 18.8 m in `swarm_mixed` (whose worst seed lies beyond the first 20) and from 14.1 to 17.5 m in `swarm_dense`; `swarm_intruder` was unchanged (18.1 against 18.4 m), and custody and coverage times barely moved. The lag alone gave most of it (13.9, 15.2 and 15.8 m). It is on in `track_vehicles`, `track_vehicles_nearest` and `swarm_mixed`.
 
 **Mixed fleets.** `airframes = tailsitter multirotor multirotor` gives each pad its own type. Each drone bids at the speed it flies lanes: wing speed for a VTOL or tail-sitter, cruise speed for a multirotor. A lane then goes to whoever finishes it sooner. When every drone bid at the multirotor's 10 m/s, the tail-sitter in `swarm_mixed` took 3 of 11 lanes and coverage took 293 s on all 20 seeds. Bidding at its 18 m/s, it takes 5 or 6 lanes and coverage takes 219–220 s (11 seeds) or 281–282 s (9 seeds). Every simulated wing in a fleet gets a separate survey height, including when all aircraft are the same type. A wing on the first pad adds 20 m to the planned altitude, one on the second adds 40 m, and so on. Multirotors and solo flights use the planned altitude.
@@ -420,6 +535,7 @@ An `intruder` is a non-cooperative aircraft: no beacon, and it does not swerve. 
 | `swarm_intruder` | `swarm_search` without the failure, plus an aircraft at 30 m/s flying head-on up the lane a drone flies down, at its height | Closest pass 17.3 m, median 21 m; with avoidance off, under 1.2 m on every seed. Coverage takes no longer |
 | `swarm_daa_radar` | The same aircraft from 5 km south, seen only by each drone's forward-looking radar; the drones keep the F3442 well clear | Never out of well clear on 20 seeds; closest pass 112 m, as the drones climb over it. Coverage 466 to 524 s against about 445 s |
 | `swarm_daa_blind` | It appears 390 m behind a drone and overtakes it down its lane | The radar never sees it: 0.05 to 1.4 m on 20 seeds. An all-round sensor turns the drone away (38 m at worst) |
+| `swarm_daa_alerts` | Two drones on 2.4 km lanes, an all-round 4 km radar, F3442 alert volumes at DO-365's times; three aircraft at 30 m/s | Head-on: corrective 67 to 72 s and warning 38 to 41 s before closest approach (70 and 40 by hand). Overtaking: 80 to 92 s and 52 to 56 s (85 and 55 by hand). 100 m overhead: preventive only, 44 to 55 s. With a forward-only radar the overtaking aircraft raises its first alert 0 to 2 s before it passes |
 
 ### Large fleets
 
@@ -566,9 +682,32 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 
 - **Flight.** Flying into a wall or roof ends the flight as a crash. Routes are planned in 3-D among them (below), and the safety monitor brakes or turns away before half of `building_clearance` plus 3σ from one.
 - **Routes.** Each leg is searched with A* on a grid of 4 m cells and 5 m heights over the surveyed ground and roofs, where a metre of climb costs as much as two of level flight. So a quad goes round a tower, down a street, or over a long low block, whichever is shorter. The result is cut to straight legs, and each is measured against the real walls. The margin is `building_clearance` (8 m) plus 3σ of position uncertainty. When GPS is lost and that grows, the route is planned again, wider or higher. A survey point inside a building is flown above its roof. Wings hold their height, with room for their turns, and skip a lane end they cannot reach.
-- **Limits of the routes.** The map is the simulated world itself, with no survey error or new obstacles. A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
+- **Limits of the routes.** The surveyed buildings are the simulated world's own, with no survey error. What is missing from the survey has to be [found in flight](#mapping-what-the-survey-lacks). A route passes over a bridge and not under it. Teammates and other aircraft are avoided separately, on the level.
 - **Sensors.** The laser altimeter and the lidar fan see roofs and walls. The search camera does not see a person behind a building, and no one is placed inside one.
 - **Radio.** With `radio_terrain`, a building between two antennas counts as ground. An `antennas` entry on a roof sees over it.
+
+## Mapping what the survey lacks
+
+A survey is out of date the day a crane goes up. `scene_boxes` puts obstacles into the world that nothing on board has been told about, and without help the drone flies into the first one. `onboard_map = 1` gives it a spinning lidar and a map of its own.
+
+- **The lidar** turns five times a second, with 60 columns of 13 beams from 30° below the level to 30° above, out to `lidar_range`. Each turn starts at a different angle, so the gaps fill in.
+- **The map** is an occupancy grid of 2 m cells, kept where the drone believes itself to be. Two turns with an echo fill a cell, and beams that pass through it later empty it again, so something that has gone, or was mapped before the position drifted, is forgotten. The ground and the surveyed buildings are left out.
+- **What it is for.** The occupied cells become blocks beside the surveyed buildings, for the same route planner and the same safety monitor. When a new block comes too close to the route, the route is planned again from where the drone is. A space nobody has looked into counts as free, so the drone flies on and finds the far side of a building when it gets there.
+- **Speed.** It flies no faster than it can stop within what the lidar sees: 10 m/s is fine with 40 m, but with 20 m it slows to about 5.
+
+| `unmapped_buildings`, flown with | Flights | Outcome | Closest to a building |
+| --- | --- | --- | --- |
+| No onboard map | 6 | Every one crashes | |
+| As it is: 10 m/s, 40 m lidar | 20 | All complete | 6.5 m |
+| GPS jammed from 60 to 280 s | 10 | All complete | 10.7 m |
+| Cruise speed set to 15 m/s | 10 | All complete | 6.3 m |
+| 20 m lidar | 6 | All complete | 8.5 m |
+| 9 m/s wind | 10 | All complete | 6.5 m |
+| [Realistic IMU](#realistic-imu-errors), noise scale 16, GPS jammed | 10 | All complete | 11.4 m |
+
+It also surveys a town of 30 buildings, 20 to 60 m tall on a 65 m grid, of which it knows none: 12 of 12 flights complete, half of them with GPS jammed, and none comes closer than 8.1 m.
+
+**Limits.** Multirotors only: a wing cannot stop for what it has just seen, and turning away in time failed in 2 of 6 trials. Obstacles stand still, and there is no rain or dust to give false echoes. The planner flies over a mapped overhang and not under it. The lidar is not used to correct the position, so with GPS gone the map drifts with the estimate. A flight takes about five times as long to simulate.
 
 ## Following the ground
 
@@ -652,8 +791,8 @@ What the first searches found (`nominal`, `gps_denied_survey` and `motor_fdi_dry
 | --- | --- | --- |
 | `frozen_baro`, alone on some seeds and with `vo_loss`, `part_charged_battery` or `strong_wind` | The frozen reading passed its gate while it dragged the height along, so the vehicle sank believing it was level; the spoofing test then threw out a healthy GPS, and it flew up to 9 km away | Fixed: a barometer that repeats itself for 10 readings (0.4 s) is set aside. On 12 seeds of `nominal` with a 115 s freeze the worst height error went from 40–3000 m to 0.7–1.6 m |
 | `slow_spoof` + `vo_loss` | Without the camera the GPS-free reference is too uncertain to expose the spoof, so the vehicle lands up to 190 m from home, sure of its position to 1.3 m | Open, see [Spoofing](#limitations-and-next-steps) |
-| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn rate of the vehicle's reaction, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Open |
-| `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | Nothing honest is left to measure heading, and the emergency landing flies off the same way | Open |
+| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn rate of the vehicle's reaction, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Survives with [three channels](#redundant-navigation-channels), as does every pair with `stuck_gyro` in it; open with one |
+| `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | Nothing honest is left to measure heading, and the emergency landing flies off the same way | Survives with three channels; open with one |
 
 ### Finding the cause
 
@@ -828,7 +967,7 @@ PYTHONPATH=tools python -m kestrel_tools.contingency bench   # single vs batched
 
 ## Real flight data
 
-The [recorded flight dashboard](https://darthh.github.io/kestrel-autonomy/live/validation.html) compares five-second IMU-only predictions with a synthetic IMU and a constant-velocity baseline. Its [protocol](RECORDINGS.md) uses a separate `--mode coast` path. The reference initializes each window and supplies the scoring trajectory. The estimator receives no further aiding. The earlier tests below have a different initialization and aiding policy.
+The [recorded flight dashboard](https://kestrel-autonomy.com/live/validation.html) compares five-second IMU-only predictions with a synthetic IMU and a constant-velocity baseline. Its [protocol](RECORDINGS.md) uses a separate `--mode coast` path. The reference initializes each window and supplies the scoring trajectory. The estimator receives no further aiding. The earlier tests below have a different initialization and aiding policy.
 
 ### EuRoC with synthetic aiding and optional stereo
 
@@ -845,7 +984,7 @@ EuRoC has no GPS, barometer or magnetometer, so position fixes, height and headi
 | Datasheet × 8 | Position fixes stop at 15 s | 0.124 m | 0.30 m | 3.47 | 88 % |
 | Datasheet × 8 | Free-inertial after 15 s | 27.7 m | 84.9 m | 2.67 | 83 % |
 
-With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out. Inflating all four IMU noise terms by 8× makes the filter consistent in every mode, and also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor.
+With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out ([simulated here](#realistic-imu-errors)). Inflating all four IMU noise terms by 8× makes the filter consistent in every mode, and also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor.
 
 The factor was chosen on `V1_02_medium` and does not carry over. On `V1_01_easy` (145 s, same IMU and room, gentler flight), 10 seeds:
 
@@ -948,7 +1087,7 @@ Without GPS the horizontal error grows with distance flown, as dead reckoning on
 
 CI also builds the package in a `ros:jazzy` container and runs a `launch_testing` test that flies the nominal survey over ROS topics and expects `completed`, and builds the PX4 bridge against `px4_msgs` (release 1.15) in a second job.
 
-**MAVLink HIL: PX4 flying Kestrel's physics.** The bridge above runs Kestrel's estimator next to PX4's own simulator. `kestrel_mavlink` turns that around: Kestrel is the simulator and PX4 the autopilot, over the MAVLink HIL protocol PX4's `simulator_mavlink` module speaks to Gazebo Classic and jMAVSim. It listens on TCP 4560, on loopback unless `--listen` names another address (the link has no authentication). When PX4 SITL connects, it steps in lockstep at 250 Hz. Each step it sends HIL_SENSOR, then waits for HIL_ACTUATOR_CONTROLS and puts the four motor outputs straight onto the rotor model (`Rotorcraft::stepRotors`, which bypasses Kestrel's own attitude loops and mixer). HIL_SENSOR carries the IMU as body FRD specific force and rate with Kestrel's noise and biases, the magnetometer in gauss, and the barometer in hPa from the ISA. HIL_GPS goes out at the scenario's GPS rate and HIL_STATE_QUATERNION (ground truth) at 25 Hz.
+**MAVLink HIL: PX4 flying Kestrel's physics.** The bridge above runs Kestrel's estimator next to PX4's own simulator. `kestrel_mavlink` turns that around: Kestrel is the simulator and PX4 the autopilot, over the MAVLink HIL protocol PX4's `simulator_mavlink` module speaks to Gazebo Classic and jMAVSim. It listens on TCP 4560, on loopback unless `--listen` names another address (the link has no authentication). When PX4 SITL connects, it steps in lockstep at 250 Hz. Each step it sends HIL_SENSOR, then waits for HIL_ACTUATOR_CONTROLS and puts the four motor outputs straight onto the rotor model (`Rotorcraft::stepRotors`, which bypasses Kestrel's own attitude loops and mixer). HIL_SENSOR carries the IMU as body FRD specific force and rate with Kestrel's noise and biases, the magnetometer in gauss, and the barometer in hPa from the ISA. PX4 keeps that IMU in 16 bits, which wrap to the other sign past 16 g and 2000°/s, and Kestrel's ground stops and levels the aircraft within one 4 ms step, which can be more. What does not fit goes into the next samples, so PX4 sees the whole change of speed and attitude. HIL_GPS goes out at the scenario's GPS rate and HIL_STATE_QUATERNION (ground truth) at 25 Hz.
 
 - **Speed.** Real time while PX4 boots, then `--speed` (0 means as fast as PX4 answers).
 - **Scenario.** `--scenario` brings terrain, wind (Dryden included), ground effect and payload.
@@ -1059,10 +1198,10 @@ The filter was written for embedded use from the start: fixed-size Eigen matrice
 
   | Filter | Predict (200 Hz) | GPS update | VO update | VO update, 80 ms late |
   | --- | --- | --- | --- | --- |
-  | ESKF | 0.46 µs | 0.46 µs | 0.54 µs | 9.4 µs |
-  | Iterated ESKF | 0.51 µs | 0.65 µs | 0.57 µs | 9.9 µs |
-  | UKF | 11.9 µs | 10.7 µs | 5.7 µs | 164 µs |
-  | Invariant EKF | 2.1 µs | 0.47 µs | 0.54 µs | 34 µs |
+  | ESKF | 0.31 µs | 0.45 µs | 0.48 µs | 5.4 µs |
+  | Iterated ESKF | 0.31 µs | 0.45 µs | 0.49 µs | 5.4 µs |
+  | UKF | 7.7 µs | 4.4 µs | 4.8 µs | 129 µs |
+  | Invariant EKF | 2.0 µs | 0.46 µs | 0.50 µs | 32 µs |
 
 - **Cross-compile.** CI builds the device firmware with `arm-none-eabi-g++` for a Cortex-M7 (`-mcpu=cortex-m7 -mfpu=fpv5-d16`), with `EIGEN_NO_MALLOC` so any hidden heap use fails at run time, and reports its size. It builds it a second time in single precision (`-DKESTREL_SCALAR=float`, `-mfpu=fpv5-sp-d16`) for parts whose FPU has no double precision.
 - **Single precision.** The navigation code's number type is `kestrel::Scalar`, double unless `KESTREL_SCALAR=float`. `kestrel_tests_f32` builds the filters and the device firmware in float and runs the same Monte Carlo consistency test as the double build: 20 runs of a 90 s banked, climbing circle with a 30 s GPS outage, truth simulated in double. Every filter's mean NEES over position, velocity and attitude matches double to within 0.05 (ESKF 8.01, iterated ESKF 8.02, UKF 7.92, IEKF 8.40, ideal 9), and the covariance stays symmetric and positive definite. The Joseph-form update was enough; no square-root or UD factorisation was needed.
@@ -1072,7 +1211,7 @@ Board integrations supply UART functions through the hardware abstraction layer.
 
 ## Dashboard
 
-The [Monte Carlo tab](https://darthh.github.io/kestrel-autonomy/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
+The [Monte Carlo tab](https://kestrel-autonomy.com/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
 
 <p align="center">
   <img src="assets/dashboard-overview.png" alt="Dashboard overview: 500 of 500 runs passing across 25 scenarios and 20 seeds, average NEES 3.01, worst drift without GPS 6.5 m, lost-link decision 3.0 s, geofence margin 15.4 m, a link to the live ground station, and the scenario table" width="900">
@@ -1111,7 +1250,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 
 | Layer | What it checks | Where |
 | --- | --- | --- |
-| C++ unit tests (GoogleTest) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image; samples an atlas photo where the ground station draws it; on the Mission Bay photo refuses water and uniform ground, with no false fix), deck-motion prediction (predicted quiet spells are really quiet), the precision-landing camera (its cone, range and detection rate, beacon and tag fixes, a tag's error growing with distance) and its target filter learning a moving deck's velocity, plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, restoring the nearest checkpoint equals a replay from the start (also after branching from it), a refused action changes nothing. A run copied mid-flight (behavior tree mid-sequence, plug-in skill, ship, terrain navigator, spoofing reference filter, cameras) flies on bit for bit. Reciprocal avoidance (head-on pair, six-way swap, a vehicle at another altitude left alone, an intruder known only from a track cleared head-on), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter, identity-free association through a crossing and a turn, a second track on one vehicle released, and tasking, the battery's sag, self-heating and the charge a cold pack locks away, the battery's sag, self-heating and the charge a cold pack locks away, a thrust limit that gives up sideways acceleration before height and the motor lag, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone and a wing that turns away from the fence, toward the side that stays clear longer; CBBA convergence, outbidding, re-auction; repeated ranges to one anchor that no longer collapse the covariance; a relay that announces itself so no second drone flies out, and one sent out before a predicted split so nobody is presumed lost; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF, UKF and IEKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, the invariant EKF's transition against finite differences and its yaw staying unobservable on GPS alone, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, terrain particle filter convergence, the terrain plane fit and a laser height pulling the estimate uphill, closed-loop runs, and bit-for-bit replay, also with seeds run side by side on a thread pool. The binary telemetry log round-trips and matches the CSV, and its diff finds a planted divergence at the right step and field. | [`tests/`](../tests) |
+| C++ unit tests (GoogleTest) | Map matching (finds the truth from a wrong prior with honest uncertainty; refuses water and a badly turned image; samples an atlas photo where the ground station draws it; on the Mission Bay photo refuses water and uniform ground, with no false fix), deck-motion prediction (predicted quiet spells are really quiet), the precision-landing camera (its cone, range and detection rate, beacon and tag fixes, a tag's error growing with distance) and its target filter learning a moving deck's velocity, plug-in skills (registry checks, pattern geometry, a bad request refused in a closed-loop run), stale lane claims ignored, drifting search targets. Behavior-tree semantics and preemption. Live sessions: an exported session replays bit for bit, rewind replays the earlier actions, restoring the nearest checkpoint equals a replay from the start (also after branching from it), a refused action changes nothing. A run copied mid-flight (behavior tree mid-sequence, plug-in skill, ship, terrain navigator, spoofing reference filter, cameras) flies on bit for bit. Reciprocal avoidance (head-on pair, six-way swap, a vehicle at another altitude left alone, an intruder known only from a track cleared head-on), jam-aware routing, an in-progress lane kept against an idle bidder, the moving-vehicle Kalman filter, identity-free association through a crossing and a turn, a second track on one vehicle released, and tasking, the battery's sag, self-heating and the charge a cold pack locks away, the battery's sag, self-heating and the charge a cold pack locks away, a thrust limit that gives up sideways acceleration before height and the motor lag, the tail-sitter's attitude on the pad and on the wing and a gyro that accounts for every turn through repeated transitions, and learned or outside contingency decisions. A* routes (including goals just outside a zone's margin) and safety-monitor interventions, including a vehicle that starts inside a zone and a wing that turns away from the fence, toward the side that stays clear longer; CBBA convergence, outbidding, re-auction; repeated ranges to one anchor that no longer collapse the covariance; a relay that announces itself so no second drone flies out, and one sent out before a predicted split so nobody is presumed lost; camera footprint, geolocation error propagation, track confirmation, merging and separation. For ESKF, IESKF, UKF and IEKF: gating, delayed-equals-on-time fusion (also with two different delays), covariance symmetric and positive definite after mixed updates. Plus Kalman gain by hand, UKF = KF on a linear measurement, every Jacobian against finite differences, the invariant EKF's transition against finite differences and its yaw staying unobservable on GPS alone, sparse = dense covariance propagation, spoof CUSUM (quiet on honest data, catches a slow walk), sensor isolation and re-admission, stuck-sensor detection, the backup heading (found from any start with honest uncertainty, never claimed in a hover), terrain particle filter convergence, the terrain plane fit and a laser height pulling the estimate uphill, closed-loop runs, and bit-for-bit replay, also with seeds run side by side on a thread pool. The binary telemetry log round-trips and matches the CSV, and its diff finds a planted divergence at the right step and field. | [`tests/`](../tests) |
 | Scenario regression (pytest) | Every scenario × seed meets its `expect_*` lines; every scenario's ensemble NEES stays in bounds; the iterated ESKF, UKF and invariant EKF meet the same expectations; the simulator rejects unknown scenario keys. | [`tools/tests/`](../tools/tests) |
 | Failure search (pytest) | Check margins agree with pass and fail; envelope templates; a search finds a planted failure and the scenario file it writes reproduces it. | [`tools/tests/test_falsify.py`](../tools/tests/test_falsify.py) |
 | Fault combinations (pytest) | The simulator accepts every fault in the catalogue at both ends of its range; faults that do not fit are skipped; a right return home or landing in place survives; an interaction is told from a fault that fails alone; results repeat and a written scenario reproduces its failure. | [`tools/tests/test_combos.py`](../tools/tests/test_combos.py) |
@@ -1131,7 +1270,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 
 ## Requirements and traceability
 
-[`docs/REQUIREMENTS.md`](REQUIREMENTS.md) lists 69 requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
+[`docs/REQUIREMENTS.md`](REQUIREMENTS.md) lists the requirements across navigation, integrity, mission, planning and assurance, electronic warfare, swarm, perception, verification and software. Each one names what verifies it: GoogleTest cases, pytest tests, scenarios (whose `expect_*` rules run on every seed) or CI jobs. For example:
 
 | ID | Requirement | Verified by |
 | --- | --- | --- |
@@ -1153,7 +1292,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 | Embedded | arm-none-eabi-g++ (Cortex-M7), COBS + CRC-16 framing |
 | Quality | AddressSanitizer, UBSan, clang-tidy, gcovr, libFuzzer |
 | Dashboard | Vanilla JavaScript, inline SVG and canvas, no build step |
-| CI/CD | GitHub Actions, GitHub Pages |
+| CI/CD | GitHub Actions, Cloudflare Workers, GitHub Pages (mirror) |
 
 ```text
 .
@@ -1183,6 +1322,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── mission.hpp             # Mission tree, contingency rules (or a learned policy), controller
 │   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
 │   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf, Iekf
+│   ├── yaw_estimator.hpp       # Heading from the IMU and GPS velocity, without a compass
 │   ├── perception.hpp          # SAR camera, geolocation, multi-target tracker
 │   ├── planner.hpp             # No-fly zones, jammer cost layer, A* with shortcutting
 │   ├── safety.hpp              # Runtime safety monitor (simplex)
@@ -1324,12 +1464,17 @@ The Python runners score the effective scenario after applying `--set` overrides
 
 `landing_error` is `null` until the mission finishes with confirmed ground or deck contact. Both landing distance and 3σ checks fail without a landing. For rotor and ground-effect simulations, the controller reduces thrust during the final settling interval on land to prevent hovering just above the pad.
 
-If no drone is airborne while the intruder is present, the configured `intruder_miss` and `well_clear_lost` measurements are `null` and fail their checks. A measured zero remains valid. Only approved air traffic plans with an actual change of altitude or departure time count toward `expect_utm_changed_min`.
+If no drone is airborne while the intruder is present, the configured `intruder_miss` and `well_clear_lost` measurements are `null` and fail their checks. An alert level that no aircraft raised has no lead time, so its `expect_*_lead_min` fails too. A measured zero remains valid. Only approved air traffic plans with an actual change of altitude or departure time count toward `expect_utm_changed_min`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `duration`, `altitude`, `cruise_speed` | 600 s, 40 m, 10 m/s | Run length and flight profile |
-| `imu_profile` | `default` | `rotors` selects the [RotorS ADIS16448 sensor model](RECORDINGS.md#simulating-imu-drift). Explicit IMU noise and bias settings override the profile. |
+| `imu_profile` | `default` | `rotors` selects the [RotorS ADIS16448 sensor model](RECORDINGS.md#simulating-imu-drift), `mems` the [errors a datasheet's noise leaves out](#realistic-imu-errors). Explicit IMU settings override the profile. |
+| `imu_noise_scale` | 1 | The filters' IMU noise is this many times the simulated IMU's (1 to 1000) |
+| `accel_scale`, `gyro_scale`, `imu_misalign` | 0, 0, 0° | 1σ scale error of each axis (a fraction) and tilt of each sensing axis |
+| `accel_temp`, `gyro_temp`, `imu_warmup` | 0 m/s², 0 rad/s, 0 °C | 1σ bias drift per °C, and how far the board warms up |
+| `vib_accel`, `vib_gyro`, `vib_freq` | 0 m/s², 0 rad/s, 90 Hz | Rotor vibration, RMS on each axis at hover thrust, and the rotors' speed there |
+| `accel_range` | 0 (never) | m/s² at which the accelerometer saturates |
 | `survey`, `survey_spacing` | `100 -150 400 150`, 60 m | Survey rectangle (north0 east0 north1 east1) and row spacing |
 | `fence_radius` | 800 m | Circular geofence around home |
 | `battery_start`, `battery_reserve`, `battery_critical` | 100, 12, 6 % | Battery model and thresholds |
@@ -1343,9 +1488,14 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `gnss_multipath`, `gnss_multipath_tau` | 0 m, 30 s | Multipath on each range: first-order Gauss-Markov, 1σ at zenith growing as 1/sin(elevation) |
 | `gnss_canyons`, `gnss_canyon_keep` | none, 3 | Windows when only the `gnss_canyon_keep` highest satellites are in view |
 | `sat_fault_prn`, `sat_faults`, `sat_fault_bias`, `sat_fault_rate` | 0 (none), none, 0 m, 0 m/s | A satellite whose range is wrong in the given windows: a step plus a ramp |
+| `nav_channels`, `faulty_channels` | 1, 1 | Sets of IMU, barometer and magnetometer (1 to 3), each with a filter of its own, and how many of them the gyro and barometer faults hit ([Redundant navigation channels](#redundant-navigation-channels)) |
 | `gyro_stuck`, `gyro_stuck_axis` | none, 2 | A gyro axis freezes at its last reading |
+| `gyro_offsets`, `gyro_offset` | none, 0.05 rad/s | Windows in which that axis reads that much too high, still live |
 | `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
+| `mag_outages` | none | Windows without a magnetometer. One that covers 0 s starts the drone at an unknown heading |
+| `gps_velocity`, `gps_vel_sigma` | 0, 0.1 m/s | The receiver also gives its velocity, with that noise per axis (not with `gnss_tight`, which fuses range rates already) |
+| `backup_yaw` | 0 | A second heading from the IMU and GPS velocity, used when the compass is wrong or missing (needs `gps_velocity`; [Heading without a compass](#heading-without-a-compass)) |
 | `wind_speed`, `wind_from`, `wind_gust` | 4 m/s, 270°, 0.8 m/s | Mean wind and Gauss-Markov gusts |
 | `filter` | `eskf` | `eskf`, `ieskf`, `ukf` or `iekf` |
 | `terrain_follow` | 0 | 1 holds `altitude` and waypoint heights above the ground below ([Following the ground](#following-the-ground)) |
@@ -1367,6 +1517,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `platforms` | none | Battlefield platforms, comma separated: `kind side speed north east ...` (`north east altitude ...` for `jet` and `helo`), ending in `loop` to go round; kinds `tank`, `apc`, `sam`, `jet`, `helo`; sides `blue`, `red`, `neutral`. See [Battlefield platforms](#battlefield-platforms) |
 | `daa_sensor`, `daa_fov`, `daa_range` | `ideal`, 110 15°, 2000 m | Sensor that tracks the intruder: `ideal` (all-round, 1 km, 3 m noise) or `radar` (forward sector of these half-angles, range-dependent error, one-look detection chance 0.5 at `daa_range`) |
 | `well_clear` | none | Well-clear volume kept from the intruder and scored: horizontal and vertical m, optional modified tau s (`609.6 76.2` is ASTM F3442) |
+| `daa_alerts` | none | Graded alerts for each aircraft: `do365`, or three comma-separated levels (preventive, corrective, warning) of horizontal m, vertical m, modified tau s and alert time s, each no larger than the one before. Logged and scored; changes nothing that flies |
 | `avoid_predict` | 0 | Avoidance allows for the drone's own 1 s steering lag, and beacons carry each drone's heading to its target |
 | `radio_terrain` | 0 | Hills and buildings block the C2 link and the swarm radio (line of sight with Fresnel clearance) |
 | `fence_areas` | none | Areas to stay inside or out of at every height, comma-separated: `in` or `out` and the corners' `north east ...` (3 to 128), or `in_circle` or `out_circle` and `north east radius`. Routed around and guarded like `no_fly_zones` |
@@ -1402,6 +1553,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; not with no-fly zones or GPS jammers, where it falls back to legs) |
 | `airspeed`, `airspeed_sigma`, `airspeed_faults`, `airspeed_fault_scale` | 0, 0.5 m/s, none, 0.3 | Pitot airspeed, fused in wing flight; in the fault windows it ices and reads that share of the truth |
 | `optical_flow`, `flow_sigma`, `flow_min_range`, `flow_max_range` | 0, 0.03 rad/s, 0.5 m, 30 m | Downward optical flow and its rangefinder (noise `range_sigma`); no flow outside the range window |
+| `scene_boxes` | none | Obstacles the drone is not told about, up to 512: least north, east and down, then greatest north, east and down of each |
+| `onboard_map` | 0 | 1 maps what the survey lacks with a spinning lidar, out to `lidar_range`, and plans round it ([Mapping what the survey lacks](#mapping-what-the-survey-lacks)); multirotors only, not with `ship` |
 | `lidar`, `lidar_beams`, `lidar_range`, `lidar_sigma` | 0, 8, 120 m, 0.1 m | Lidar fan from straight down to 15° below the nose, one beam every 25 ms; not with `ship` |
 | `landing_target`, `target_fov`, `target_range`, `target_noise`, `target_detect`, `target_rate`, `target_latency` | off, 60°, 30 m, 0.3°, 0.9, 20 Hz, 0.05 s | Precision landing: `irlock` (bearing, scaled by the altimeter) or `apriltag` (bearing and distance) on the pad or deck, seen by a downward camera in that cone and range; guidance steers onto it while tracked |
 

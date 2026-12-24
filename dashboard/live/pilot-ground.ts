@@ -148,6 +148,8 @@ export class GroundPainter {
     const size = this.windows[level],
       [oldX, oldY] = this.middles[level];
     if (Math.max(Math.abs(x - oldX), Math.abs(y - oldY)) < SLACK * size) return false;
+    // The buildings' shadows and yards belong to the picture. It is painted once they are here.
+    if (!this.terrain.built(x, y, size / 2 + 60)) return false;
     const canvas = this.canvases[level],
       c = canvas.getContext("2d")!;
     const west = x + HALF - size / 2,

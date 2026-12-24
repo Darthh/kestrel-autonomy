@@ -34,8 +34,8 @@ LISTS = {
     "gps_outages": "GPS outage", "gps_glitches": "GPS glitch", "gps_spoofs": "GPS spoofing",
     "gps_jammers": "GPS jammer", "gps_spoofers": "GPS spoofer", "gnss_canyons": "GNSS canyon",
     "sat_faults": "satellite fault", "vo_outages": "visual odometry outage", "link_losses": "link loss",
-    "comm_jammers": "radio jammer", "gyro_stuck": "stuck gyro", "baro_frozen": "frozen barometer",
-    "baro_biases": "barometer bias", "mag_disturbances": "magnetometer disturbance",
+    "comm_jammers": "radio jammer", "gyro_stuck": "stuck gyro", "gyro_offsets": "drifting gyro", "baro_frozen": "frozen barometer",
+    "baro_biases": "barometer bias", "mag_disturbances": "magnetometer disturbance", "mag_outages": "magnetometer outage",
     "airspeed_faults": "iced pitot", "motor_failures": "motor failure", "wind_changes": "wind change",
     "no_fly_zones": "no-fly zone", "air_defenses": "air defense", "map_featureless": "featureless ground",
     "platforms": "platform", "agent_failures": "drone failure", "agent_returns": "drone recall",
@@ -46,8 +46,11 @@ VALUES = {
     "comm_bandwidth": "0", "payload_fraction": "0", "rain_mm_h": "0", "ridge_lift": "0", "gnss_multipath": "0",
     "false_alarm_rate": "0", "wind_zone": None, "intruder": None, "map_change": None, "detect_prob": None,
     "light": None, "visibility": None, "imu_profile": None, "accel_noise": None, "gyro_noise": None,
+    # Zero, not taken out: that would bring back the ones of imu_profile = mems.
+    "accel_scale": "0", "gyro_scale": "0", "imu_misalign": "0", "accel_temp": "0", "gyro_temp": "0",
+    "imu_warmup": "0", "vib_accel": "0", "vib_gyro": "0", "accel_range": "0",
     "accel_bias0": None, "gyro_bias0": None, "accel_bias_rw": None, "gyro_bias_rw": None, "gps_sigma_h": None,
-    "gps_sigma_v": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
+    "gps_sigma_v": None, "gps_vel_sigma": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
     "vo_bias_sigma": None, "vo_bias_tau": None, "vo_scale_sigma": None, "vo_delay": None, "drag_sigma": None,
     "airspeed_sigma": None, "flow_sigma": None, "lidar_sigma": None, "coop_sigma": None,
 }
@@ -58,10 +61,12 @@ PROTECTIONS = ("spoof_monitor", "safety_monitor", "path_planning", "raim", "drag
 DETAILS = {
     "gps_glitch_offset": ("gps_glitches",), "gps_spoof_rate": ("gps_spoofs", "gps_spoofers"),
     "gnss_canyon_keep": ("gnss_canyons",), "sat_fault_prn": ("sat_faults",), "sat_fault_bias": ("sat_faults",),
-    "sat_fault_rate": ("sat_faults",), "gyro_stuck_axis": ("gyro_stuck",), "baro_bias": ("baro_biases",),
+    "sat_fault_rate": ("sat_faults",), "gyro_stuck_axis": ("gyro_stuck", "gyro_offsets"),
+    "gyro_offset": ("gyro_offsets",), "baro_bias": ("baro_biases",),
+    "faulty_channels": ("gyro_stuck", "gyro_offsets", "baro_frozen", "baro_biases"),
     "mag_disturbance": ("mag_disturbances",), "airspeed_fault_scale": ("airspeed_faults",),
     "motor_fail_efficiency": ("motor_failures",),
-    **dict.fromkeys(("daa_sensor", "daa_fov", "daa_range", "well_clear"), ("intruder", "platforms")),
+    **dict.fromkeys(("daa_sensor", "daa_fov", "daa_range", "well_clear", "daa_alerts"), ("intruder", "platforms")),
 }
 WIND = {"wind_speed": "4", "wind_gust": "0.8"}  # the simulator's defaults: it blows unless told not to
 

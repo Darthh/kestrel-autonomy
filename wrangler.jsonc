@@ -1,0 +1,7 @@
+// Cloudflare Workers static assets: serves the site CI builds into site/ at kestrel-autonomy.com.
+{
+  "name": "kestrel-autonomy",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "site" },
+  "routes": [{ "pattern": "kestrel-autonomy.com", "custom_domain": true }]
+}

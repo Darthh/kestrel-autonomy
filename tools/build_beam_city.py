@@ -896,6 +896,7 @@ def build(city_name, cache, pictures=True):
         tile = picture[row * px:(row + 1) * px, col * px:(col + 1) * px]
         whole[row * small:(row + 1) * small, col * small:(col + 1) * small] = cv2.resize(tile, (small, small), interpolation=cv2.INTER_AREA)
     Image.fromarray(whole).save(dest / "whole.webp", quality=82, method=6)
+    Image.fromarray(whole).resize((1024, 1024), Image.Resampling.LANCZOS).save(dest / "whole-small.webp", quality=78, method=6)  # shows first
     with ThreadPoolExecutor() as pool:
         list(pool.map(lambda place: save_photo(dest, picture, place), np.ndindex(TILES, TILES)))
 
