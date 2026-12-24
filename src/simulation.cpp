@@ -1091,8 +1091,8 @@ bool AgentSim::State::step() {
       }
       if (s.gps_velocity && gps_trusted && have_fix) {
         Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(spec.gps_vel_sigma);
-        // A false position that walks east reports that speed as well.
-        if (spoof_start >= 0.0 || spoof_entry >= 0.0) v.y() += s.gps_spoof_rate;
+        // A false position that walks east reports that speed as well, once for each spoofer that walks it.
+        v.y() += s.gps_spoof_rate * ((spoof_start >= 0.0) + (spoof_entry >= 0.0));
         const Measurement m = gpsVelocityMeasurement(v, spec.gps_vel_sigma);
         eachChannel([&](NavChannel& c, std::vector<Event>* log) {
           if (c.backup) c.evidence = std::max(0.0, c.evidence - nav::logLikelihood(*c.nav, m) + c.backup->update(m));
