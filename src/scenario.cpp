@@ -161,6 +161,11 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"target_rate", &SensorSpec::target_rate},     {"target_latency", &SensorSpec::target_latency},
     {"target_fov", &SensorSpec::target_fov},       {"target_range", &SensorSpec::target_range},
     {"target_noise", &SensorSpec::target_noise},   {"target_detect", &SensorSpec::target_detect},
+    {"accel_scale", &SensorSpec::accel_scale},     {"gyro_scale", &SensorSpec::gyro_scale},
+    {"imu_misalign", &SensorSpec::imu_misalign},   {"imu_warmup", &SensorSpec::imu_warmup},
+    {"accel_temp", &SensorSpec::accel_temp},       {"gyro_temp", &SensorSpec::gyro_temp},
+    {"vib_accel", &SensorSpec::vib_accel},         {"vib_gyro", &SensorSpec::vib_gyro},
+    {"vib_freq", &SensorSpec::vib_freq},           {"accel_range", &SensorSpec::accel_range},
 };
 
 }  // namespace
@@ -222,7 +227,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
       "survey_priority", "survey_passes", "survey_until",
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing", "lane_length",
-      "imu_profile", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
+      "imu_profile", "imu_noise_scale", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
       "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
@@ -285,9 +290,12 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
 
   const auto imu_profile = c.text("imu_profile", "default");
-  require(imu_profile == "default" || imu_profile == "rotors", "imu_profile must be default or rotors");
+  require(imu_profile == "default" || imu_profile == "rotors" || imu_profile == "mems", "imu_profile must be default, rotors or mems");
   if (imu_profile == "rotors") useRotorS(s.sensors);
+  if (imu_profile == "mems") useMems(s.sensors);
   for (const auto& [key, field] : kSensorKeys) s.sensors.*field = c.number(key, s.sensors.*field);
+  s.imu_noise_scale = c.number("imu_noise_scale", s.imu_noise_scale);
+  require(s.imu_noise_scale >= 1.0 && s.imu_noise_scale <= 1000.0, "imu_noise_scale must be in [1, 1000]");
   s.wind.speed = c.number("wind_speed", s.wind.speed);
   s.wind.from_deg = c.number("wind_from", s.wind.from_deg);
   s.wind.gust = c.number("wind_gust", s.wind.gust);

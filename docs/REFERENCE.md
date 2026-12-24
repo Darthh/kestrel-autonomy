@@ -13,6 +13,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Architecture](#architecture)
 - [Navigation filter](#navigation-filter)
 - [Redundant navigation channels](#redundant-navigation-channels)
+- [Realistic IMU errors](#realistic-imu-errors)
 - [Mission behavior tree](#mission-behavior-tree)
 - [Scenarios and results](#scenarios-and-results)
 - [Live ground station](#live-ground-station)
@@ -205,6 +206,38 @@ One IMU is a single point of failure: when its gyro freezes, all the drone can d
 | Yaw gyro freezes (`imu_fault_redundant`) | Lands in place on every seed | Changes over in 0.5 s and **finishes the survey** on every seed; worst error 2.8 m |
 | Yaw gyro reads 3°/s high (`gyro_drift_redundant`) | **Flies away** on every seed, up to 10 km. The reading is live, so the stuck detector never trips, and the filter turns down the GPS and compass that contradict it | Changes over within 2.9 s and finishes on every seed; worst heading error 7.0° |
 
+## Realistic IMU errors
+
+A datasheet's noise figure is not all that is wrong with an IMU. On [real logs](#real-flight-data) Kestrel's filters are overconfident until their IMU noise is inflated 4 to 64 times. `imu_profile = mems` puts the missing errors into the simulated IMU, so the same thing happens in simulation, where the truth is known. The filters are not told about any of it:
+
+| Error | `mems` | From |
+| --- | --- | --- |
+| Scale, each axis (1σ) | 1 % | TDK's sensitivity error for the ICM-20602 |
+| Tilt of each sensing axis (1σ) | 0.5° | Assumed |
+| Bias drift with temperature (1σ) | 0.2 mg and 0.015°/s per °C, over a 20 °C warm-up with a 5 minute time constant | [Bosch BMI088](https://www.bosch-sensortec.com/products/motion-sensors/imus/bmi088/); the warm-up is assumed |
+| Vibration, each axis (RMS, at hover thrust) | 10 m/s² and 1 rad/s | The accelerometer's is inside what [ArduPilot](https://ardupilot.org/copter/docs/common-measuring-vibration.html) calls acceptable; the gyro's is what the S500 log below shows |
+| Accelerometer saturation | 24 g | Bosch BMI088 |
+
+The vibration comes from four slightly different rotors, at their speed (90 Hz at hover, following the thrust) and at twice it. The IMU samples it at 1,600 Hz and averages down to 200 Hz.
+
+| 20 seeds each | Average NEES, GPS throughout (ideal 3) | Time in 95 % band | Average NEES, GPS out for 240 s | Time in 95 % band |
+| --- | --- | --- | --- | --- |
+| Default IMU | 2.90 | 98 % | 3.01 | 99 % |
+| `mems`, only the scale errors | 16.0 | 13 % | 25.5 | 8 % |
+| `mems`, only the tilted axes | 32.8 | 6 % | 46.4 | 6 % |
+| `mems`, only the temperature drift | 3.75 | 71 % | 4.14 | 61 % |
+| `mems`, only the vibration | 2.94 | 98 % | 3.02 | 99 % |
+| `mems` | 122; one flight turned home and one flew away | 5 % | 99.5; one flight turned home | 7 % |
+| `mems`, `imu_noise_scale = 4` | 5.36 | 29 % | 8.18 | 15 % |
+| `mems`, `imu_noise_scale = 8` | 3.41 | 79 % | 4.19 | 45 % |
+| `mems`, `imu_noise_scale = 16` (`imu_realistic`) | **2.95** | 94 % | **3.24** | 98 % |
+
+- **Scale and alignment do the damage.** Every turn leaves an attitude error the filter does not expect, so it trusts its prediction and turns GPS down. The spoofing monitor then accuses an honest GPS on 17 of the 20 flights. `imu_noise_scale` inflates the filters' four IMU noise terms, as `kestrel_replay --imu-noise-scale` does, and at 16 every flight completes.
+- **Vibration matters once it clips.** With a 16 g accelerometer and no other error, 30 m/s² RMS changes little (NEES 3.2), while at 60 m/s² half of the flights are lost. ArduPilot's rule of thumb, which was not used to tune this, is that 30 is generally fine and above 60 nearly always gives trouble. Its figure is measured in the autopilot after filtering, so the two agree only roughly.
+- **What still breaks.** Every scenario was flown with `mems` at a noise scale of 16, 3 seeds each: 34 of 219 runs miss an expectation. A quadrotor that has lost a rotor spins at about 20 rad/s, where a 1 % scale error is a large rate error, and never gets down. The motor-failure detector takes 0.6 s instead of 0.1 s to name the rotor. Optical flow, map matching, terrain matching and the wing-borne flights drift further than they are allowed to. These are open.
+
+The gyro never saturates, because the simple vehicle turns within one tick when it changes to wing flight. The airframe itself does not shake, so there is no coning error.
+
 ## Mission behavior tree
 
 ```text
@@ -238,6 +271,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `nominal` | Full survey, all sensors healthy | `completed` | 0.43 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 0.73 m of home |
 | `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **6.5 m** worst drift over about 2.2 km flown without GPS (0.3 %) |
 | `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.6 m worst drift: delayed fusion costs almost nothing |
+| `imu_realistic` | The same outage on an IMU with [realistic errors](#realistic-imu-errors) | `completed` | 11.2 m worst drift; ensemble NEES 3.2 with the filters' IMU noise inflated 16 times, 99 and one flight turned home without |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 85 m off, inside the filter's 3σ |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 43 m over 20 seeds, RMSE 3.9 m |
 | `terrain_follow` | Survey 40 m above hills up to about 45 m tall | `completed` | 38 to 52 m above the ground, no safety interventions |
@@ -829,7 +863,7 @@ EuRoC has no GPS, barometer or magnetometer, so position fixes, height and headi
 | Datasheet × 8 | Position fixes stop at 15 s | 0.124 m | 0.30 m | 3.47 | 88 % |
 | Datasheet × 8 | Free-inertial after 15 s | 27.7 m | 84.9 m | 2.67 | 83 % |
 
-With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out. Inflating all four IMU noise terms by 8× makes the filter consistent in every mode, and also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor.
+With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out ([simulated here](#realistic-imu-errors)). Inflating all four IMU noise terms by 8× makes the filter consistent in every mode, and also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor.
 
 The factor was chosen on `V1_02_medium` and does not carry over. On `V1_01_easy` (145 s, same IMU and room, gentler flight), 10 seeds:
 
@@ -1313,7 +1347,12 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `duration`, `altitude`, `cruise_speed` | 600 s, 40 m, 10 m/s | Run length and flight profile |
-| `imu_profile` | `default` | `rotors` selects the [RotorS ADIS16448 sensor model](RECORDINGS.md#simulating-imu-drift). Explicit IMU noise and bias settings override the profile. |
+| `imu_profile` | `default` | `rotors` selects the [RotorS ADIS16448 sensor model](RECORDINGS.md#simulating-imu-drift), `mems` the [errors a datasheet's noise leaves out](#realistic-imu-errors). Explicit IMU settings override the profile. |
+| `imu_noise_scale` | 1 | The filters' IMU noise is this many times the simulated IMU's (1 to 1000) |
+| `accel_scale`, `gyro_scale`, `imu_misalign` | 0, 0, 0° | 1σ scale error of each axis (a fraction) and tilt of each sensing axis |
+| `accel_temp`, `gyro_temp`, `imu_warmup` | 0 m/s², 0 rad/s, 0 °C | 1σ bias drift per °C, and how far the board warms up |
+| `vib_accel`, `vib_gyro`, `vib_freq` | 0 m/s², 0 rad/s, 90 Hz | Rotor vibration, RMS on each axis at hover thrust, and the rotors' speed there |
+| `accel_range` | 0 (never) | m/s² at which the accelerometer saturates |
 | `survey`, `survey_spacing` | `100 -150 400 150`, 60 m | Survey rectangle (north0 east0 north1 east1) and row spacing |
 | `fence_radius` | 800 m | Circular geofence around home |
 | `battery_start`, `battery_reserve`, `battery_critical` | 100, 12, 6 % | Battery model and thresholds |

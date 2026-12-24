@@ -105,6 +105,7 @@ struct NavChannel {
   Rng noise{0};
   ImuOffset turn_on;
   Vec3 ba = Vec3::Zero(), bg = Vec3::Zero();         // true biases of units above 0
+  std::optional<ImuErrors> imu_errors;               // theirs too: the vehicle keeps its own IMU's
   ImuSample imu{Vec3::Zero(), Vec3::Zero()};         // the latest sample, as the filter got it
   DeepPtr<NavFilter> nav;
   DeepPtr<NavFilter> reference;  // GPS-free: the yardstick the spoofing monitor compares GPS against
@@ -139,14 +140,14 @@ WindSpec filterWind(const Scenario& s) {
   return w;
 }
 
-FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind) {
+FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu_noise_scale) {
   FilterParams p;
   // Short-term rate of change of a Gauss-Markov gust: sqrt(2 sigma^2 / tau), plus a small floor.
   p.wind_rw = std::max(0.02, wind.gust * std::sqrt(2.0 / wind.gust_tau));
-  p.accel_noise = spec.accel_noise;
-  p.gyro_noise = spec.gyro_noise;
-  p.accel_bias_rw = spec.accel_bias_rw;
-  p.gyro_bias_rw = spec.gyro_bias_rw;
+  p.accel_noise = spec.accel_noise * imu_noise_scale;
+  p.gyro_noise = spec.gyro_noise * imu_noise_scale;
+  p.accel_bias_rw = spec.accel_bias_rw * imu_noise_scale;
+  p.gyro_bias_rw = spec.gyro_bias_rw * imu_noise_scale;
   p.vo_bias_sigma = spec.vo_bias_sigma;
   p.vo_bias_tau = spec.vo_bias_tau;
   p.drag_k = spec.drag_k;
@@ -264,7 +265,7 @@ struct AgentSim::State : NavChannel {
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings) mission.setMap(terrain_owner);
     if (s.terrain_follow) mission.followTerrain(terrain);
@@ -317,6 +318,7 @@ struct AgentSim::State : NavChannel {
       NavChannel& c = spares.emplace_back();
       c.unit = unit;
       c.noise = Rng(seed + 1000000 * static_cast<std::uint64_t>(unit));  // clear of the neighbouring drones' streams
+      if (spec.imuErrors()) c.imu_errors.emplace(spec, c.noise);
       c.turn_on = turnOn(spec, c.noise);
       c.ba = c.turn_on.accel;
       c.bg = c.turn_on.gyro;
@@ -644,6 +646,7 @@ struct AgentSim::State : NavChannel {
   // A channel's IMU sample for this step, with the scenario's faults; `own` is the vehicle's own IMU's.
   void senseImu(NavChannel& c, const ImuSample& own, double t) {
     c.imu = c.unit == 0 ? own : measureImu(spec, c.turn_on, vehicle.idealImu(), c.ba, c.bg, dt, c.noise);
+    if (c.imu_errors) c.imu = c.imu_errors->apply(c.imu, vehicle.rotorThrust(), dt);
     if (c.unit < s.faulty_channels && inAny(s.gyro_offsets, t)) c.imu.gyro(s.gyro_stuck_axis) += s.gyro_offset;
     if (c.unit < s.faulty_channels && inAny(s.gyro_stuck, t)) {
       if (!c.gyro_holding) c.gyro_hold = c.imu.gyro;

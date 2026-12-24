@@ -117,6 +117,7 @@ class Vehicle {
 
   const TruthState& truth() const { return x_; }
   const ImuSample& idealImu() const { return ideal_imu_; }  // the last step's, before any sensor error
+  double rotorThrust() const;  // over the weight, for the vibration it makes
   bool onGround() const { return on_ground_; }
   // VTOL wing flight: coordinated turns (bank-limited), no hover, nose along the velocity.
   void setWingMode(bool wing) { wing_ = wing; }
@@ -202,6 +203,7 @@ class Vehicle {
   TruthState x_;
   ImuOffset turn_on_;
   ImuSample ideal_imu_{Vec3::Zero(), Vec3::Zero()};
+  std::optional<ImuErrors> imu_errors_;
   Vec3 mean_wind_ = Vec3::Zero();
   Vec2 gust_ = Vec2::Zero();
   double yaw_ = 0.0;

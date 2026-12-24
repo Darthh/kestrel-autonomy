@@ -107,6 +107,64 @@ TEST(RotorS, ScenarioOptInAppliesDefaultsBeforeExplicitOverrides) {
   EXPECT_THROW(Scenario::fromConfig(Config::parse("imu_profile = unknown")), std::runtime_error);
 }
 
+TEST(ImuErrors, AreOffByDefaultAndTheProfileYieldsToExplicitKeys) {
+  EXPECT_FALSE(Scenario::fromConfig(Config::parse("")).sensors.imuErrors());
+  const Scenario s = Scenario::fromConfig(Config::parse("imu_profile = mems\nvib_accel = 3\nimu_noise_scale = 8"));
+  EXPECT_TRUE(s.sensors.imuErrors());
+  EXPECT_DOUBLE_EQ(s.sensors.vib_accel, 3.0);
+  EXPECT_DOUBLE_EQ(s.sensors.gyro_scale, 0.01);
+  EXPECT_DOUBLE_EQ(s.imu_noise_scale, 8.0);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("imu_noise_scale = 0.5")), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(Config::parse("accel_scale = -0.01")), std::runtime_error);
+}
+
+TEST(ImuErrors, ScaleAndAlignmentAreFixedAndTheBiasSettlesAsTheBoardWarms) {
+  SensorSpec spec;
+  spec.gyro_scale = 0.01;
+  spec.imu_misalign = 0.5;
+  const ImuSample turning{Vec3(0.0, 0.0, -kGravity), Vec3(0.0, 0.0, 1.0)};
+  ImuErrors fixed(spec, Rng(3)), same(spec, Rng(3)), other(spec, Rng(4));
+  const Vec3 first = fixed.apply(turning, 1.0, 0.005).gyro;
+  EXPECT_EQ(first, same.apply(turning, 1.0, 0.005).gyro);
+  EXPECT_NE(first, other.apply(turning, 1.0, 0.005).gyro);
+  EXPECT_NE(first.x(), 0.0);  // a turn about z leaks into x
+  EXPECT_LT((first - turning.gyro).norm(), 0.05);
+  EXPECT_EQ(first, fixed.apply(turning, 1.0, 0.005).gyro);
+
+  spec = {};
+  spec.gyro_temp = 0.001;
+  spec.imu_warmup = 20.0;
+  ImuErrors warming(spec, Rng(3));
+  const ImuSample still{Vec3::Zero(), Vec3::Zero()};
+  const double cold = warming.apply(still, 0.0, 0.005).gyro.norm();
+  const double warm = warming.apply(still, 0.0, 1500.0).gyro.norm();
+  EXPECT_LT(cold, 0.001 * warm);
+  EXPECT_NEAR(warming.apply(still, 0.0, 1500.0).gyro.norm(), warm, 0.01 * warm);
+}
+
+TEST(ImuErrors, VibrationComesFromTheRotorsAndClippingShiftsItsAverage) {
+  SensorSpec spec;
+  spec.vib_accel = 60.0;
+  const ImuSample hover{Vec3(0.0, 0.0, -kGravity), Vec3::Zero()};
+  const auto fly = [&](double thrust) {  // mean and RMS of the error on z over 60 s
+    ImuErrors imu(spec, Rng(5));
+    double sum = 0.0, squares = 0.0;
+    constexpr int kSamples = 12000;
+    for (int i = 0; i < kSamples; ++i) {
+      const double e = imu.apply(hover, thrust, 0.005).accel.z() + kGravity;
+      sum += e;
+      squares += e * e;
+    }
+    return std::pair(sum / kSamples, std::sqrt(squares / kSamples));
+  };
+  EXPECT_EQ(fly(0.0).second, 0.0);  // rotors stopped
+  const auto [mean, rms] = fly(1.0);
+  EXPECT_GT(rms, 5.0);
+  EXPECT_NEAR(mean, 0.0, 0.05);
+  spec.accel_range = 50.0;  // the gravity side clips first, so the average reads short of it
+  EXPECT_GT(fly(1.0).first, 0.5);
+}
+
 TEST(RotorS, WhiteNoiseScalesWithTheActualInterval) {
   SensorSpec spec;
   useRotorS(spec);

@@ -37,6 +37,7 @@ Reference forms:
 | NAV-18 | With `mag_nav`, a scalar magnetic anomaly reading matched against a local grid carries the survey through a simultaneous GPS and camera outage that otherwise sends the vehicle home. A reading constrains only the direction the field changes in, and flat fields, malformed maps and magnetic disturbances give no update. | `cpp:MagneticNavigation.*` |
 | NAV-19 | A stereo keyframe map closes loops and relocalizes on a map saved by an earlier flight with a different exposure and focal length, and only fixes from a verified place reach the filter. | `py:test_slam.py::test_loop_corrects_drift_without_velocity_jump`, `py:test_slam.py::test_recovery_needs_a_verified_place`, `py:test_slam.py::test_relocalize_with_changed_gain_and_focal_length`, `py:test_slam.py::test_filter_gate_and_camera_flight` |
 | NAV-20 | A separate visual-inertial filter carries its estimate on the IMU alone when the images hold no features, and takes stereo motion once they do. | `py:test_vio.py::test_prediction_is_in_previous_to_current_camera_coordinates`, `py:test_vio.py::test_vio_propagates_on_imu_alone_then_accepts_stereo` |
+| NAV-21 | The simulated IMU can carry the errors its noise figures leave out (scale, alignment, temperature drift, rotor vibration, saturation), off by default. They make the filters overconfident, as real logs do, and inflating the filters' IMU noise makes them consistent again. | `cpp:ImuErrors.*`, `scenario:imu_realistic` |
 
 ## Integrity and fault handling
 

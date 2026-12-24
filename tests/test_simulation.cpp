@@ -560,3 +560,34 @@ TEST(NavChannels, SparesLeaveAHealthyFlightUnchanged) {
   EXPECT_EQ(one.truth().p, three.truth().p);
   EXPECT_EQ(one.navigation().cov(), three.navigation().cov());
 }
+
+TEST(ImuErrors, MakeTheFilterOverconfidentUntilItsNoiseIsInflated) {
+  // The mean NEES of the position over a few flights: 3 is honest, and real logs give 5 and up at
+  // the datasheet's noise (docs/REFERENCE.md, Real flight data).
+  Scenario s = load("imu_realistic");
+  const auto nees = [&s] {
+    double sum = 0.0;
+    long n = 0;
+    for (int seed = 1; seed <= 4; ++seed) {
+      AgentSim sim(s, seed);
+      while (sim.step()) {
+        const Vec3 e = sim.truth().p - sim.navigation().state().p;
+        sum += e.dot(sim.navigation().cov().topLeftCorner<3, 3>().inverse() * e);
+        ++n;
+      }
+    }
+    return sum / static_cast<double>(n);
+  };
+  EXPECT_LT(nees(), 6.0);
+  s.imu_noise_scale = 1.0;
+  EXPECT_GT(nees(), 12.0);
+}
+
+TEST(ImuErrors, EveryChannelsImuHasItsOwn) {
+  Scenario s = load("imu_fault_redundant");
+  useMems(s.sensors);
+  s.imu_noise_scale = 16.0;
+  const RunResult r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "completed");
+  EXPECT_NE(findEvent(r, "nav_channel_switch"), nullptr);
+}
