@@ -1,0 +1,93 @@
+# The three slowest checks, each about 20 minutes or more. They run once a change is on main, so a pull request
+# does not wait for them. To run them on a branch first: gh workflow run after-merge.yml --ref BRANCH
+name: After merge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A run finishes even when another merge follows.
+concurrency:
+  group: after-merge-${{ github.ref }}
+
+jobs:
+  windows:
+    name: Build and test (Windows MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build
+        shell: bash
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 4
+      - name: C++ tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Python tests (2 seeds)
+        shell: bash
+        env:
+          KESTREL_SEEDS: "2"
+          KESTREL_SWARM_SEEDS: "1"
+          KESTREL_FILTER_SEEDS: "1"
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q
+
+  sanitizers:
+    name: AddressSanitizer + UBSan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with sanitizers
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKESTREL_SANITIZE="address;undefined"
+          cmake --build build --parallel 4
+      - name: Tests under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build --output-on-failure
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build with coverage
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DKESTREL_COVERAGE=ON
+          cmake --build build --parallel 4
+      - name: Run C++ and Python tests
+        env: { KESTREL_SEEDS: "1", KESTREL_SWARM_SEEDS: "1", KESTREL_FILTER_SEEDS: "1", KESTREL_SIM: "${{ github.workspace }}/build/debug/kestrel_sim" }
+        run: |
+          ctest --test-dir build --output-on-failure
+          pip install -r requirements.txt gcovr
+          python -m pytest -q
+      - name: Report
+        run: |
+          # Seeds run in parallel (kestrel_sim --threads) race on gcov's plain counters, which can leave a
+          # negative count on a line; it was still run. (Atomic counters made the threaded tests 20x slower.)
+          # The filter's inner loops really do run billions of times, past the 2^32 gcovr calls suspicious.
+          gcovr --root . --filter src/ --filter include/ --filter apps/ --filter firmware/ --exclude-throw-branches \
+                --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+                --gcov-suspicious-hits-threshold=1000000000000 \
+                --txt coverage.txt --html-details coverage.html --print-summary | tee summary.txt
+          { echo '### Line coverage'; echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage*.html
