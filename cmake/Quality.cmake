@@ -8,7 +8,7 @@ option(KESTREL_COVERAGE "Build with coverage instrumentation" OFF)
 option(KESTREL_FUZZ "Build the libFuzzer targets" OFF)
 
 # kestrel_bench is left out: it replaces operator new to count allocations.
-set(KESTREL_QUALITY_TARGETS kestrel kestrel_device kestrel_sim kestrel_swarm kestrel_study kestrel_utm kestrel_replay kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_dis
+set(KESTREL_QUALITY_TARGETS kestrel kestrel_device kestrel_sim kestrel_swarm kestrel_study kestrel_utm kestrel_replay kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_pilot kestrel_dis
     kestrel_firmware_host kestrel_tests kestrel_nav_f32 kestrel_tests_f32)
 
 # Instrumented builds skip kestrel_bench: it would link the instrumented library without the

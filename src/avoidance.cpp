@@ -53,6 +53,27 @@ double timeToConflict(const Vec3& d, const Vec3& w, double r, double h, double h
   return std::max(enter, 0.0);
 }
 
+// The same against a neighbour at velocity `v` that turns at `turn` rad/s and may straighten out at any
+// moment, after half a turn at the latest: d is our position relative to it, u our velocity. The arc is
+// taken as chords, and from the start of each the straight line on from there is tried too: often enough
+// that those lines, `horizon` seconds out, leave no gap between them wider than the volume.
+double timeToTurning(Vec3 d, const Vec3& u, Vec3 v, double turn, double r, double h, double horizon) {
+  const double until = std::min(horizon, kPi / std::abs(turn));
+  double first = kInf, t = 0.0;
+  while (t < std::min(until, first)) {
+    first = std::min(first, t + timeToConflict(d, u - v, r, h, horizon - t));
+    const double dt = std::min(until - t, std::clamp(2.0 * r / (std::abs(turn) * std::max(v.norm(), 1.0) * (horizon - t)), 0.1, 1.0));
+    const double a = turn * dt, s = std::sin(a), c = std::cos(a);
+    Vec3 mean = v;  // over the chord
+    mean.head<2>() = Vec2(s * v.x() - (1.0 - c) * v.y(), (1.0 - c) * v.x() + s * v.y()) / a;
+    first = std::min(first, t + timeToConflict(d, u - mean, r, h, dt));
+    d += (u - mean) * dt;
+    v.head<2>() = Vec2(c * v.x() - s * v.y(), s * v.x() + c * v.y());
+    t += dt;
+  }
+  return first;
+}
+
 }  // namespace
 
 Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double sigma,
@@ -97,6 +118,7 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
       if (!std::isfinite(t) && moving < horizon) {
         t = moving + timeToConflict(d + w * moving, own, r, h, horizon - moving);
       }
+      if (n.turn != 0.0 && t > 0.0) t = std::min(t, timeToTurning(d, own, n.v, n.turn, r, h, moving));
       // Already too close: only velocities that open the gap briskly, across or up and down, count as conflict-free.
       if (t == 0.0) {
         const double across = d0.head<2>().norm() > 1e-6 ? d0.head<2>().normalized().dot(w.head<2>()) : 0.0;

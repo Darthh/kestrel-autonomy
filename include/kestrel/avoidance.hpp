@@ -17,6 +17,9 @@ struct Neighbour {
   bool gives_way = true;  // false while it lands, flies on the wing, or never cooperates: it will not swerve
   // s until it reaches the end of its leg and holds there (a hover leg ends in a stop)
   double stops_in = std::numeric_limits<double>::infinity();
+  // rad/s, clockwise from above: it is turning, for up to half a turn, and may straighten out at any
+  // moment, so every such path is kept clear of. 0 = straight.
+  double turn = 0.0;
   // A volume of its own to keep out of, instead of AvoidParams' radius and height (a DAA
   // well-clear volume, say), and how far ahead to look for it, s; 0 = AvoidParams'.
   double radius = 0.0, height = 0.0, lookahead = 0.0;
@@ -47,7 +50,7 @@ std::pair<double, double> timesInside(const Vec3& d, const Vec3& w, double r, do
 // shared the same way only in the sense both agree on, the higher one going up. From a
 // neighbour that does not give way (one landing, or an intruder that does not cooperate) it
 // takes all of it, climbing (or, at a cost, descending) as well as turning. A neighbour keeps its velocity
-// until `stops_in`, then holds. Returns the sampled velocity closest to `preferred` that is
+// until `stops_in`, then holds; one with a `turn` may also curve. Returns the sampled velocity closest to `preferred` that is
 // clear of every neighbour for `horizon` seconds; if none is, the one whose first conflict is
 // furthest away. Straying from `held` (the velocity it chose last time while avoiding, else the
 // current one) costs too, so an escape once begun is kept. Deterministic.
