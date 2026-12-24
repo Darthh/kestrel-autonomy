@@ -21,7 +21,8 @@ export const CELL = 250;
 const RIBBON = 5,
   POINT = 2,
   THING = 6,
-  RAIL = 3;
+  RAIL = 3,
+  WIRE = 7;
 
 /** A green sign over a freeway. */
 export interface Board {
@@ -57,22 +58,24 @@ export interface Detail {
   stands: Stand[];
   /** Barriers as points of east, north and height. */
   walls: Float32Array[];
+  /** Seven numbers for each span of wire: east, north and ground height of its two ends, and 1 between pylons. */
+  wires: Float32Array;
   boards: Board[];
 }
 
 /** detail-RRCC.bin of the tile round (x, y). */
 export async function readDetail(packed: ArrayBuffer, x: number, y: number): Promise<Detail> {
   const raw = await inflate(packed),
-    counts = new Uint32Array(raw, 0, 8);
+    counts = new Uint32Array(raw, 0, 9);
   let at = counts.byteLength;
   const words = (n: number) => {
     if (at + 2 * n > raw.byteLength) throw new Error("Incomplete detail");
     at += 2 * n;
     return new Uint16Array(raw, at - 2 * n, n);
   };
-  const [areas, ribbons, points, levels, placed, lengths, rail] = [POINT, RIBBON, POINT, 1, THING, 1, RAIL].map((width, i) => words(counts[i] * width));
+  const [areas, ribbons, points, levels, placed, lengths, rail, hung] = [POINT, RIBBON, POINT, 1, THING, 1, RAIL, WIRE].map((width, i) => words(counts[i] * width));
   const boards = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, at))) as Board[];
-  if (at + counts[7] !== raw.byteLength) throw new Error("Detail does not match its index");
+  if (at + counts[8] !== raw.byteLength) throw new Error("Detail does not match its index");
   const east = (q: number) => x + (q / 65535 - 0.5) * SPAN,
     north = (q: number) => y - (q / 65535 - 0.5) * SPAN,
     height = (q: number) => ((q << 16) >> 16) / 10;
@@ -94,7 +97,8 @@ export async function readDetail(packed: ArrayBuffer, x: number, y: number): Pro
     for (let k = 0; k < n; k++, first++) line.set([east(rail[RAIL * first]), north(rail[RAIL * first + 1]), height(rail[RAIL * first + 2])], 3 * k);
     return line;
   });
-  return { areas, ribbons, points, levels, things, stands, walls, boards };
+  const wires = Float32Array.from(hung, (q, i) => [east, north, height, east, north, height, Number][i % WIRE](q));
+  return { areas, ribbons, points, levels, things, stands, walls, wires, boards };
 }
 
 /** Numbers of a ribbon's vertex: east and north of the tile's middle in metres, metres to the right of its line and along it, its
@@ -265,6 +269,27 @@ export function drive({ points, along, start, lanes }: Stream, seconds: number, 
 
 /** The size of a freeway sign in metres, and how high its lower edge hangs over the road. */
 export const boardSize = ({ text }: Board) => ({ wide: Math.min(8.4, 1.6 + 0.36 * Math.max(...text.map((line) => line.length))), high: 0.9 + 0.75 * text.length, over: 5.6 });
+
+/** Where wires hang on a pole and on a pylon (tools/beam_landmarks/props.py): metres to the side and up. */
+const HOOKS = [
+  [[-1.15, 11.75], [-0.46, 11.75], [0.46, 11.75], [1.15, 11.75], [-0.9, 10.55], [0.9, 10.55]],
+  [[-6, 20.4], [6, 20.4], [-7.2, 24.4], [7.2, 24.4], [-5.4, 28.4], [5.4, 28.4], [0, 34]],
+];
+/** The wires as pairs of points for lines, each hanging in eight straight pieces. */
+export function hang(wires: Float32Array) {
+  const out: number[] = [];
+  for (let i = 0; i < wires.length; i += WIRE) {
+    const [ax, ay, az, bx, by, bz, tall] = wires.subarray(i, i + WIRE),
+      long = Math.hypot(bx - ax, by - ay),
+      [sx, sy] = [(by - ay) / long, (ax - bx) / long],
+      sag = 0.25 + long * long * 6e-5;
+    for (const [side, up] of HOOKS[tall]) {
+      const at = (s: number) => [ax + (bx - ax) * s + sx * side, ay + (by - ay) * s + sy * side, az + (bz - az) * s + up - 4 * sag * s * (1 - s)];
+      for (let k = 0; k < 8; k++) out.push(...at(k / 8), ...at((k + 1) / 8));
+    }
+  }
+  return new Float32Array(out);
+}
 
 /** Quads as landmarks have them (landmarks.ts): four corners each, with a material. */
 export class Solid {

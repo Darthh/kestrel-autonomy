@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Area } from "../../dashboard/live/beam-area.ts";
-import { CELL, Solid, TRACE, boardSize, drive, lots, ribbonMesh, solids, streams } from "../../dashboard/live/beam-detail.ts";
+import { CELL, Solid, TRACE, boardSize, drive, hang, lots, ribbonMesh, solids, streams } from "../../dashboard/live/beam-detail.ts";
 import type { Detail } from "../../dashboard/live/beam-detail.ts";
 import { CONCRETE, STEEL } from "../../dashboard/live/beam-near.ts";
 import { MARK_STRIDE, readLandmarks } from "../../dashboard/live/landmarks.ts";
@@ -108,6 +108,13 @@ test("cars stand in the marked places, across the row", () => {
     assert.ok(places[i + 4] < 0, "its lights are off");
   }
   for (const { x, y, first, count } of stands) for (let i = first; i < first + count; i++) assert.ok(Math.abs(places[5 * i] - x) <= CELL / 2 && Math.abs(places[5 * i + 1] - y) <= CELL / 2);
+});
+
+test("wires hang between their poles", () => {
+  const lines = hang(Float32Array.of(0, 0, 5, 300, 0, 25, 1));
+  assert.equal(lines.length, 7 * 8 * 2 * 3);
+  assert.ok(Math.abs(lines[2] - 25.4) < 1e-3 && Math.abs(lines[8 * 6 - 1] - 45.4) < 1e-3); // the hooks of the two pylons
+  assert.ok(lines[4 * 6 - 1] < 35.4 - 4, "the middle sags");
 });
 
 test("barriers and signs become closed solids of the right size", () => {

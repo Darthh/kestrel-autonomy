@@ -265,7 +265,7 @@ vec4 roadAt(vec2 p,vec2 dx,vec2 dy,int layer,float far,vec3 image) {
     if (kind==RUNWAY) paint = .9*smoothstep(.03,.075,dot(image-round,vec3(.33,.45,.22)));
     else gold = max(line(s,.3,sx),line(abs(abs(s)-reach.x+.6)-.2,.15,sx)*step(8.,reach.x));
     tar = mix(image,round,.4)*.95;
-    cover = smoothstep(0.,2.,edge);
+    cover = kind==RUNWAY ? smoothstep(0.,2.,edge) : gold;
   }
   vec3 rgb = mix(mix(tar,white,paint),yellow,gold);
   return vec4(rgb,cover*(1.-smoothstep(.75*ROAD_FAR,ROAD_FAR,far)));
@@ -874,6 +874,22 @@ void main() {
   if (dot(n,eye-world)<0.) n = -n;
   vec3 rgb = uv.x<0. ? vec3(.5,.52,.53) : texture(words,uv).rgb; // its back is bare metal
   color = vec4(air(shine(rgb,world,n)+dark()*rgb*.5,world),1.);
+}`;
+
+/** Power lines. A line on the screen is a pixel wide at any distance, so it fades to what a wire of 3 cm would cover. */
+export const wireVertex = `
+layout(location=0) in vec3 place;
+out vec3 world;
+void main() {
+  world = place;
+  gl_Position = project(place);
+}`;
+export const wireFragment = `
+in vec3 world;
+out vec4 color;
+void main() {
+  float far = distance(world,eye);
+  color = vec4(air(vec3(.1)+.12*skylight(),world),min(.7,17./far)*(1.-smoothstep(700.,1300.,far)));
 }`;
 
 /** An aircraft one flies: its model stands nose to x, up y and right wing to z, and its rotors turn about their pivots. */

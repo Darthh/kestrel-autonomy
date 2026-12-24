@@ -784,6 +784,17 @@ def boats(square):
     return out
 
 
+def wired(woods):
+    """Which trees are really the wires of a power line, which look like tall, thin crowns to the lidar."""
+    thin = np.flatnonzero((woods[:, 2] > 8) & (woods[:, 3] < 2.6))
+    lines = [(row["shape"], 22 if row["class"] == "power_line" else 5) for row in overture("infrastructure") if row["class"] in ("power_line", "minor_line")]
+    found = np.zeros(len(woods), bool)
+    if lines and len(thin):
+        near = shapely.STRtree(shapely.points(woods[thin, :2])).query([line for line, _ in lines], predicate="dwithin", distance=[reach for _, reach in lines])[1]
+        found[thin[near]] = True
+    return found
+
+
 def berths():
     """Footprints of the boats packed side by side along the mapped docks of the marinas, where boats() sees one pale mass."""
     picture, water, k, found = raster("photo"), raster("water"), PX / TILE, []
@@ -1228,6 +1239,7 @@ def build(area, cache, pictures=True):
     print(f"{sum(1 for c in city if c[4])} pitched roofs, {len(afloat)} boats and docks, {len(cars)} cars", flush=True)
     built.flush()
     woods = np.concatenate(everywhere(trees, workers=6))
+    woods = woods[~wired(woods)]
     print(f"{len(woods)} trees", flush=True)
     kinds = write(dest, city, decks, lights, woods, cars, blocks, loops, models)
     changed = washed(raster("photo"), models)

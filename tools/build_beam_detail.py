@@ -316,27 +316,26 @@ class Things:
         self.found.append((name, float(at[0]), float(at[1]), z, heading, scale))
 
 
-def furniture(things, folder):
-    """Poles and towers of the power lines, freeway lamps, street lamps, hydrants and bus stops."""
+def furniture(things):
+    """Poles and towers of the power lines, hydrants and bus stops. Returns the wires: (from, to, whether pylons carry them)."""
     rows = {}
     for row in overture("infrastructure"):
         rows.setdefault(row["class"], []).append(row)
-    lines = [np.asarray(part.coords) for kind in ("power_line", "minor_line") for row in rows.get(kind, []) for part in shapely.get_parts(row["shape"]) if part.geom_type == "LineString"]
-    segments = [shapely.LineString(line[i:i + 2]) for line in lines for i in range(len(line) - 1)]
-    tree = shapely.STRtree(segments)
+    spans = [shapely.LineString(line[k:k + 2]) for kind in ("power_line", "minor_line") for row in rows.get(kind, []) for part in shapely.get_parts(row["shape"])
+             if part.geom_type == "LineString" for line in [np.asarray(part.coords)] for k in range(len(line) - 1)]
+    tree, held = shapely.STRtree(spans), {}
     for kind, name in (("power_tower", "pylon"), ("power_pole", "pole")):
         for row in rows.get(kind, []):
-            p = row["shape"].centroid
-            heading = 0.0
-            near = tree.query(p, predicate="dwithin", distance=3)
-            if len(near):
-                a, b = np.asarray(segments[near[0]].coords)
+            p, heading = row["shape"].centroid, 0.0
+            for k in tree.query(p, predicate="dwithin", distance=3):
+                a, b = np.asarray(spans[k].coords)
                 heading = math.atan2(-(b - a)[1], (b - a)[0])
+                held.setdefault(k, {})[int(np.hypot(*(b - (p.x, p.y))) < np.hypot(*(a - (p.x, p.y))))] = name
             things.add(name, (p.x, p.y), heading)
-    for x, y, _ in features("bus_stop"):
-        things.add("busstop", (x, y))
-    for x, y, _ in features("fire_hydrant"):
-        things.add("hydrant", (x, y))
+    for kind, name in (("bus_stop", "busstop"), ("fire_hydrant", "hydrant")):
+        for x, y, _ in features(kind):
+            things.add(name, (x, y))
+    return [(*np.asarray(spans[k].coords), "pylon" in ends.values()) for k, ends in held.items() if len(ends) == 2 and 5 < spans[k].length < 900]
 
 
 def lamps(things, lights):
@@ -493,18 +492,21 @@ def write(area, folder):
     crossroads(strips, arms, things)
     print(f"{stalls(strips)} places to park", flush=True)
     airfields(strips, things)
-    furniture(things, folder)
+    wires = furniture(things)
     lamps(things, np.load(city.CACHE / "lamps.npy"))
     names = list(props.PROPS)
     moored(things)
     walls, boards = barriers(folder), signs(folder)
     tiles, areas = cut(strips), paved(strips)
     kinds = [[int(v) for v in row] for row in json.loads((dest / "site.json").read_text())["kinds"]]
-    stands, runs, texts = {}, {}, {}
+    stands, runs, texts, hung = {}, {}, {}, {}
     home = lambda x, y: (int(y // TILE), int(x // TILE))
     for name, x, y, z, turn, scale in things.found:
         if 0 <= x < WIDTH and 0 <= y < HEIGHT:
             stands.setdefault(home(x, y), []).append((names.index(name), x, y, height(x, y) if z is None else z, turn, scale))
+    for a, b, tall in wires:
+        if 0 <= a[0] < WIDTH and 0 <= a[1] < HEIGHT:
+            hung.setdefault(home(*a), []).append((a, b, tall))
     for line, raised_ in walls:
         for part in (line[k:k + 21] for k in range(0, len(line) - 1, 20)):  # each begins where the last ends
             x, y = part[0]
@@ -533,15 +535,16 @@ def write(area, folder):
         fences = runs.get(place, [])
         lengths = np.array([len(line) for line in fences])
         rail = np.concatenate([np.column_stack([spot(line[:, :2]), line[:, 2]]) for line in fences] or [np.zeros((0, 3))])
+        line = np.array([[*spot(a), round(height(*a) * 10) % 65536, *spot(b), round(height(*b) * 10) % 65536, tall] for a, b, tall in hung.get(place, [])]).reshape(-1, 7)
         words = json.dumps(texts.get(place, []), separators=(",", ":"), ensure_ascii=False).encode()
-        head = np.array([len(park), len(heads), len(points), len(levels), len(props), len(lengths), len(rail), len(words)], "<u4")
-        data = squeeze(head, *(v.astype(np.int64).astype("<u2") for v in (park, heads, points, levels, props, lengths, rail)), np.frombuffer(words, np.uint8))
+        head = np.array([len(park), len(heads), len(points), len(levels), len(props), len(lengths), len(rail), len(line), len(words)], "<u4")
+        data = squeeze(head, *(v.astype(np.int64).astype("<u2") for v in (park, heads, points, levels, props, lengths, rail, line)), np.frombuffer(words, np.uint8))
         (dest / f"detail-{row:02}{col:02}.bin").write_bytes(data)
         return len(data)
 
     with ThreadPoolExecutor(12) as pool:
         size = sum(pool.map(tile, list(np.ndindex(ROWS, COLS))))
-    print(f"{area}: {len(strips.found)} ribbons, {len(things.found)} things, {len(walls)} barriers, {len(boards)} signs, {size / 1e6:.1f} MB", flush=True)
+    print(f"{area}: {len(strips.found)} ribbons, {len(things.found)} things, {len(walls)} barriers, {len(boards)} signs, {len(wires)} spans of wire, {size / 1e6:.1f} MB", flush=True)
 
 
 def models():

@@ -1,7 +1,7 @@
 // What KestrelBeam draws within a kilometre or so of the camera: roads with their lanes, painted from above into a texture that the
 // ground and the bridges look up, lamps, signals, signs, boats and parked cars, and the traffic on the freeways.
 import { TILE } from "./beam-area.ts";
-import { CELL, TRACE, boardSize, drive, lots, ribbonMesh, solids, streams } from "./beam-detail.ts";
+import { CELL, TRACE, boardSize, drive, hang, lots, ribbonMesh, solids, streams } from "./beam-detail.ts";
 import type { Board, Detail, Stand, Stream } from "./beam-detail.ts";
 import { apart } from "./beam-model.ts";
 import type { BeamScene, Program, Shot } from "./beam-scene.ts";
@@ -47,6 +47,7 @@ interface Close {
   /** Barriers and the frames of signs, and the signs. */
   solid?: { vao: WebGLVertexArrayObject; count: number };
   boards?: { vao: WebGLVertexArrayObject; count: number; words: WebGLTexture };
+  wires?: { vao: WebGLVertexArrayObject; count: number };
 }
 
 export class Near {
@@ -64,6 +65,7 @@ export class Near {
   lorry = -1;
   declare trace: Program;
   declare board: Program;
+  declare wire: Program;
   declare frame: WebGLFramebuffer;
   /** The freeways' cars, then their lorries. */
   readonly flow = { cars: new Float32Array(5 * STREAM), lorries: new Float32Array(5 * STREAM), counts: [0, 0] };
@@ -94,9 +96,10 @@ export class Near {
       return { vao: this.mesh(vertices, indices).vao, levels: marks[0].levels, reach: REACH[model.entry.name] ?? this.limit };
     });
     this.lorry = models.findIndex(({ entry }) => entry.name === "semi");
-    ({ trace: this.trace, board: this.board } = await scene.ready({
+    ({ trace: this.trace, board: this.board, wire: this.wire } = await scene.ready({
       trace: scene.link(shader.traceVertex, shader.traceFragment),
       board: scene.link(shader.boardVertex, shader.boardFragment),
+      wire: scene.link(shader.wireVertex, shader.wireFragment),
     }));
     this.buffers = [gl.createBuffer(), gl.createBuffer()];
     for (const buffer of this.buffers) {
@@ -199,6 +202,16 @@ export class Near {
       const { vao, buffers } = this.mesh(solid.bytes.slice(0, 4 * solid.count * MARK_STRIDE), solid.indices());
       close.solid = { vao, count: 6 * solid.count };
       close.buffers.push(...buffers);
+    }
+    if (detail.wires.length) {
+      const lines = hang(detail.wires),
+        vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      buffer(lines);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+      close.wires = { vao, count: lines.length / 3 };
     }
     if (detail.boards.length) this.write(close, detail.boards);
     scene.fresh ||= scene.shades({ x, y, z: close.z, reach: TILE / 2 });
@@ -311,7 +324,7 @@ export class Near {
       scene.mark(close.tile, 1, 4 + level, -1);
     });
     for (const buffer of close.buffers) gl.deleteBuffer(buffer);
-    for (const shape of [close.solid, close.boards]) if (shape) gl.deleteVertexArray(shape.vao);
+    for (const shape of [close.solid, close.boards, close.wires]) if (shape) gl.deleteVertexArray(shape.vao);
     if (close.boards) gl.deleteTexture(close.boards.words);
     this.tiles.delete(close.tile);
   }
@@ -373,6 +386,15 @@ export class Near {
       gl.bindVertexArray(boards.vao);
       gl.drawArrays(gl.TRIANGLES, 0, boards.count);
     }
+    use(this.wire);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    for (const { wires } of shown) {
+      if (!wires) continue;
+      gl.bindVertexArray(wires.vao);
+      gl.drawArrays(gl.LINES, 0, wires.count);
+    }
+    gl.disable(gl.BLEND);
   }
   /** Let the cars' shape, which is bound, take its places from a buffer. */
   park(places: WebGLBuffer, first: number) {
