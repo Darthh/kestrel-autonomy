@@ -157,6 +157,29 @@ test("until codes can be emailed, a new address gets its account at once, and a 
   assert.equal((await s.env.DB.prepare("SELECT verified FROM User").first())!.verified, 1);
 });
 
+test("a password replaced while it is being checked opens no session", async () => {
+  // Just before the session is written, a code or Google proves the address and the password goes.
+  const overtake = (s: ReturnType<typeof site>) => {
+    const { prepare } = s.env.DB;
+    s.env.DB.prepare = (sql) => {
+      const statement = prepare(sql);
+      if (!sql.startsWith("INSERT INTO Session")) return statement;
+      return { ...statement, bind: (...v) => ({ ...statement.bind(...v), first: async () => (await prepare("UPDATE User SET passwordHash = NULL, verified = 1").run(), statement.bind(...v).first()) }) };
+    };
+  };
+  const signingIn = site({ RESEND_API_KEY: undefined }), signingUp = site({ RESEND_API_KEY: undefined });
+  await signingIn.ask("/api/auth/register", { email: "ada@example.com", password: PASSWORD });
+  await signingIn.ask("/api/auth/sign-out", {});
+  overtake(signingIn);
+  assert.equal((await signingIn.ask("/api/auth/sign-in", { email: "ada@example.com", password: PASSWORD })).status, 401);
+  overtake(signingUp);
+  assert.equal((await signingUp.ask("/api/auth/register", { email: "ada@example.com", password: PASSWORD })).status, 401);
+  for (const s of [signingIn, signingUp]) {
+    assert.equal(await s.who(), null);
+    assert.equal((await s.env.DB.prepare("SELECT count(*) AS n FROM Session").first())!.n, 0);
+  }
+});
+
 test("nothing that opens an account is stored in the clear", async () => {
   const s = site();
   const { challenge } = (await s.ask("/api/auth/register", { email: "ada@example.com", password: PASSWORD })).body;

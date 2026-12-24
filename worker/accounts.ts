@@ -83,13 +83,16 @@ const cookie = (request: Request, name: string) =>
 const setCookie = (name: string, value: string, seconds: number, sameSite = "Lax") =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=${sameSite}`;
 
-async function startSession(db: Env["DB"], userId: unknown, now: number) {
+/** Someone who came in with a password gives its hash too: if it was replaced since it was checked, by a
+ *  code or by Google proving the address, they get no session. */
+async function startSession(db: Env["DB"], userId: unknown, now: number, passwordHash?: unknown) {
   const id = token();
-  await db.batch([
-    db.prepare("DELETE FROM Session WHERE expiresAt <= ?").bind(now),
-    db.prepare("DELETE FROM RateLimit WHERE resetAt <= ?").bind(now),
-    db.prepare("INSERT INTO Session (id, userId, expiresAt) VALUES (?, ?, ?)").bind(sha256(id), userId, now + SESSION_DAYS * DAY),
-  ]);
+  await db.batch([db.prepare("DELETE FROM Session WHERE expiresAt <= ?").bind(now), db.prepare("DELETE FROM RateLimit WHERE resetAt <= ?").bind(now)]);
+  const begun = await db
+    .prepare("INSERT INTO Session (id, userId, expiresAt) SELECT ?1, id, ?2 FROM User WHERE id = ?3 AND (?4 IS NULL OR passwordHash = ?4) RETURNING id")
+    .bind(sha256(id), now + SESSION_DAYS * DAY, userId, passwordHash ?? null)
+    .first();
+  if (!begun) throw new Refusal("Incorrect email or password.", 401);
   return setCookie(SESSION, id, (SESSION_DAYS * DAY) / 1000);
 }
 
@@ -111,11 +114,12 @@ function address(value: unknown) {
  *  refused: without the code, anyone could set its password. */
 async function openUnverified(env: Env, request: Request, email: string, password: string, now: number) {
   await limit(env.DB, now, `new:${visitor(request)}`, 10, DAY, "Too many accounts were made from here today. Try again tomorrow.");
+  const hash = await hashPassword(password);
   const user = await env.DB.prepare("INSERT INTO User (id, email, passwordHash, createdAt) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id")
-    .bind(crypto.randomUUID(), email, await hashPassword(password), now)
+    .bind(crypto.randomUUID(), email, hash, now)
     .first();
   if (!user) throw new Refusal(`This address already has an account. Sign in${env.GOOGLE_CLIENT_ID ? ", or continue with Google" : ""}.`, 409);
-  return json({ email }, 200, [await startSession(env.DB, user.id, now)]);
+  return json({ email }, 200, [await startSession(env.DB, user.id, now, hash)]);
 }
 
 /** Emails a code. Nothing is created or changed until it comes back. An address that has an account
@@ -199,7 +203,7 @@ async function signIn(env: Env, request: Request, body: Record<string, unknown>,
   await limit(env.DB, now, `in:${email}`, 100, HOUR, slow); // loose, so a stranger cannot easily lock someone out
   const user = await env.DB.prepare("SELECT id, passwordHash FROM User WHERE email = ?").bind(email).first();
   if (!(await passwordMatches(password, user?.passwordHash)) || !user) throw new Refusal("Incorrect email or password.", 401);
-  return json({ email }, 200, [await startSession(env.DB, user.id, now)]);
+  return json({ email }, 200, [await startSession(env.DB, user.id, now, user.passwordHash)]);
 }
 
 // --- Google, by OpenID Connect's implicit flow: Google posts a signed token straight back, so there
@@ -278,14 +282,17 @@ async function fromGoogle(env: Env, request: Request, url: URL, now: number) {
   const email = await googleEmail(answer, env.GOOGLE_CLIENT_ID, sha256(String(nonce)), keys, now);
   if (!email) return goTo(FAILED, headers);
   // A code and Google both prove the address, so they lead to the same account. Someone else may have
-  // opened an unverified one with this address: its password and sessions end here.
-  await env.DB.prepare("DELETE FROM Session WHERE userId IN (SELECT id FROM User WHERE email = ? AND verified = 0)").bind(email).run();
-  const user = await env.DB.prepare(
-    `INSERT INTO User (id, email, verified, createdAt) VALUES (?, ?, 1, ?)
-     ON CONFLICT(email) DO UPDATE SET passwordHash = CASE WHEN verified THEN passwordHash END, verified = 1 RETURNING id`,
-  )
-    .bind(crypto.randomUUID(), email, now)
-    .first();
+  // opened an unverified one with this address: its password and sessions end here, in one transaction.
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM Session WHERE userId IN (SELECT id FROM User WHERE email = ? AND verified = 0)").bind(email),
+    env.DB
+      .prepare(
+        `INSERT INTO User (id, email, verified, createdAt) VALUES (?, ?, 1, ?)
+         ON CONFLICT(email) DO UPDATE SET passwordHash = CASE WHEN verified THEN passwordHash END, verified = 1`,
+      )
+      .bind(crypto.randomUUID(), email, now),
+  ]);
+  const user = await env.DB.prepare("SELECT id FROM User WHERE email = ?").bind(email).first();
   headers.append("set-cookie", await startSession(env.DB, user!.id, now));
   if (next !== "") return goTo(safePath(next, url.origin), headers);
   // The small window the 10-minute prompt opened: tell the page behind it, and close.
