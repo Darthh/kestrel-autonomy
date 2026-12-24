@@ -151,6 +151,7 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true  # Include the public .well-known discovery files.
 
   regression:
     name: Regression report against the base branch

@@ -340,9 +340,9 @@ test("signing in leads only to a page of this site, and an IPv6 subscriber is on
   assert.notEqual(from("2001:db8:0:1::1"), from("2001:db8:0:2::1"));
 });
 
-test("every page but the landing page, the policies and the sign-in page has the timers", () => {
+test("the simulator has timers while the landing page, guide, policies and sign-in stay public", () => {
   const root = new URL("../../dashboard/", import.meta.url);
   const pages = ["", "live/"].flatMap((folder) => readdirSync(new URL(folder, root)).filter((f) => f.endsWith(".html")).map((f) => folder + f));
   const without = pages.filter((page) => !/<script type="module" src="(\.\.\/)?gate\.js"><\/script>/.test(readFileSync(new URL(page, root), "utf8")));
-  assert.deepEqual(without.sort(), ["index.html", "privacy-policy.html", "sign-in.html", "terms-of-use.html"]);
+  assert.deepEqual(without.sort(), ["guide.html", "index.html", "privacy-policy.html", "sign-in.html", "terms-of-use.html"]);
 });

@@ -1,5 +1,5 @@
 // Accounts for kestrel-autonomy.com: a username, email and password with an emailed six-digit code, or Google.
-// The Worker behind /api/; every other address is a static file and never gets here (wrangler.jsonc).
+// Public simulator pages and their text versions are handled separately in index.ts.
 // Setting it up: docs/ACCOUNTS.md.
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { passwordError } from "../dashboard/password-rules.ts";

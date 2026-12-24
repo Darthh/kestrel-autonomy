@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import metrics, runner
+from . import discovery, metrics, runner
 
 WEB_DIR = runner.ROOT / "dashboard"
 WINDOW_KEYS = {"gps": "gps_outages", "vo": "vo_outages", "link": "link_losses", "glitch": "gps_glitches"}
@@ -325,6 +325,7 @@ def write_live(out: Path) -> bool:
     (live / "presets.js").write_text(revision + "window.KESTREL_PRESETS = " + json.dumps(presets) + ";\n", encoding="utf-8")
     for report in ("validation.json", "recordings.json"):
         shutil.copy(runner.ROOT / "docs" / "results" / report, live / report)
+    discovery.write_discovery(out)
     wasm_dir = Path(os.environ.get("KESTREL_WASM_DIR", runner.ROOT / "build-wasm"))
     found = (wasm_dir / "kestrel_live.wasm").exists()
     if found:
