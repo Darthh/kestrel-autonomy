@@ -18,7 +18,7 @@ Reference forms:
 | ID | Requirement | Verified by |
 |---|---|---|
 | NAV-1 | Measurement updates use the correct Kalman gain and Jacobians for every sensor model. | `cpp:Eskf.GpsUpdateMatchesTheScalarKalmanGain`, `cpp:Ukf.MatchesTheKalmanFilterOnALinearMeasurement`, `cpp:NavModel.JacobiansMatchFiniteDifferences`, `cpp:NavModel.BoxMinusInvertsBoxPlus` |
-| NAV-2 | The sparse covariance propagation equals the dense reference, and the covariance stays symmetric positive definite. | `cpp:NavModel.SparseCovariancePropagationMatchesDense`, `cpp:AllFilters.CovarianceStaysSymmetricPositiveDefinite`, `cpp:AllFilters.NoiseFreeImuAtRestKeepsTheStateFixed` |
+| NAV-2 | The sparse covariance propagation and the measurement update equal their dense references, and the covariance stays symmetric positive definite. | `cpp:NavModel.SparseCovariancePropagationMatchesDense`, `cpp:NavModel.MeasurementUpdateMatchesTheDenseJosephForm`, `cpp:AllFilters.CovarianceStaysSymmetricPositiveDefinite`, `cpp:AllFilters.NoiseFreeImuAtRestKeepsTheStateFixed` |
 | NAV-3 | With GPS jammed for four minutes, drift stays inside the scenario limit and the filter's covariance stays consistent with its error. | `scenario:gps_denied_survey`, `py:test_scenarios.py::test_filter_is_consistent_across_seeds` |
 | NAV-4 | When GPS and visual odometry are both lost, the covariance grows honestly and the vehicle goes home. | `scenario:gps_vo_loss` |
 | NAV-5 | A late measurement is fused at the time it was taken; one older than the history is refused. | `cpp:AllFilters.DelayedUpdateEqualsFusingItOnTime`, `cpp:AllFilters.AnOlderDelayedUpdateKeepsANewerOne`, `cpp:NavFilter.RejectsMeasurementsOlderThanItsHistory`, `scenario:vo_latency` |
