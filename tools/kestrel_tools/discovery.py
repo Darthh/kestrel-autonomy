@@ -130,7 +130,8 @@ def write_catalog(out: Path, texts: list[str]) -> None:
     api = SITE + "/openapi.json"
     docs = SITE + "/guide#agents"
     contact = {"name": "Kestrel Autonomy", "email": "patrick@feargreedflow.com", "url": SITE + "/"}
-    pricing = {"model": "free", "currency": "USD", "price": 0, "unit": "request",
+    pricing = {"model": "free", "currency": "USD", "price": 0, "unit": "request", "payableByAgent": False,
+               "products": [{"id": name, "price": 0, "unit": "request"} for name in ("public-data", "mcp", "a2a")],
                "description": "No charge or API key for public data, MCP tools or A2A skills."}
 
     def save(file: Path, value: dict) -> None:
@@ -159,7 +160,7 @@ def write_catalog(out: Path, texts: list[str]) -> None:
         response = {"description": label, "content": {media: {"schema": output}}}
         params = [{"name": key, "in": "query", "required": True, "schema": value} for key, value in inputs.items()]
         paths[path] = {"get": {"summary": label, "operationId": name, "parameters": params, "responses": {"200": response}}}
-        capabilities.append({"name": name, "description": label, "method": "GET", "endpoint": SITE + path,
+        capabilities.append({"id": name, "name": name, "description": label, "method": "GET", "url": SITE + path,
                              "inputSchema": dict(fields(**inputs), additionalProperties=False), "outputSchema": output})
 
     for path, label in DATA.items():
@@ -178,15 +179,14 @@ def write_catalog(out: Path, texts: list[str]) -> None:
          "identifier": "kestrel-autonomy.com", "documentationUrl": docs},
          "entries": [{"identifier": "urn:air:kestrel-autonomy.com:openapi", "displayName": "Kestrel public flight data",
                       "type": "application/vnd.oai.openapi+json", "url": api}]})
-    save(public / "ai-agent.json", {"name": "Kestrel Autonomy", "url": SITE + "/", "documentation": docs,
+    save(public / "ai-agent.json", {"name": "Kestrel Autonomy", "version": info["version"], "url": SITE + "/", "documentation": docs,
          "description": "Search the public drone simulator guide and read aircraft, GPS outage and IMU drift data.",
          "capabilities": capabilities, "contact": contact, "auth": {"type": "none", "required": False},
          "pricing": pricing, "pricingUrl": SITE + "/pricing.json",
-         "rateLimits": {"requestsPerMinute": None, "maxRpcBodyBytes": 16384,
-                        "policy": "No fixed application quota. Hosting limits apply. Back off on HTTP 429."},
-         "mcp": {"endpoint": SITE + "/mcp", "transport": "streamable-http", "discovery": SITE + "/.well-known/mcp.json"},
+         "rateLimit": {"maxRpcBodyBytes": 16384, "policy": "No fixed application quota. Hosting limits apply. Back off on HTTP 429."},
+         "mcp": {"url": SITE + "/mcp", "transport": "streamable-http", "discovery": SITE + "/.well-known/mcp.json"},
          "a2a": {"endpoint": SITE + "/a2a", "protocolVersion": "1.0", "agentCard": SITE + "/.well-known/agent-card.json"},
          "llmsTxt": SITE + "/llms.txt", "llmsFullTxt": SITE + "/llms-full.txt", "sitemap": SITE + "/sitemap.xml",
-         "aiCatalog": SITE + "/.well-known/ai-catalog.json", "api": {"openapi": api, "catalog": SITE + "/.well-known/api-catalog"},
+         "openapi": api, "aiCatalog": SITE + "/.well-known/ai-catalog.json", "api": {"openapi": api, "catalog": SITE + "/.well-known/api-catalog"},
          "search": {"endpoint": SITE + "/.well-known/search?q={query}", "method": "GET", "contentType": "text/markdown"},
          "markdown": texts})

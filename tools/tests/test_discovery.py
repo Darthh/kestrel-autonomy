@@ -42,14 +42,17 @@ def test_public_pages(tmp_path):
     assert catalog["contact"]["email"] in (tmp_path / "index.html").read_text(encoding="utf8")
     assert catalog["pricing"] == json.loads((tmp_path / "pricing.json").read_text(encoding="utf8"))
     assert catalog["pricing"]["price"] == 0
+    assert all(item["price"] == 0 for item in catalog["pricing"]["products"])
+    assert catalog["rateLimit"]["maxRpcBodyBytes"] == 16 * 1024
+    assert catalog["mcp"]["url"] == discovery.SITE + "/mcp"
     assert catalog["mcp"]["discovery"] == discovery.SITE + "/.well-known/mcp.json"
     assert catalog["a2a"]["agentCard"] == discovery.SITE + "/.well-known/agent-card.json"
     spec = json.loads((tmp_path / "openapi.json").read_text(encoding="utf8"))
     assert set(spec["paths"]) == set(discovery.DATA) | {"/guide.md", "/.well-known/search"}
     for capability in catalog["capabilities"]:
-        path = capability["endpoint"].removeprefix(discovery.SITE)
+        path = capability["url"].removeprefix(discovery.SITE)
         op = spec["paths"][path]["get"]
-        assert op["operationId"] == capability["name"]
+        assert op["operationId"] == capability["id"] == capability["name"]
         assert capability["inputSchema"]["required"] == [p["name"] for p in op["parameters"]]
         assert capability["outputSchema"] == next(iter(op["responses"]["200"]["content"].values()))["schema"]
         if path in discovery.DATA:
