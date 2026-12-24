@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import metrics, rules, runner, utm
+from . import runner, utm
 
 # Headline numbers per scenario kind: (key, label, lower is better).
 SINGLE = [("rmse_h", "RMS error (m)", True), ("max_err", "max error (m)", True), ("nees_in_bounds", "NEES in bounds", False),
@@ -42,21 +42,26 @@ def _median(values) -> float | None:
 
 def summarize(seeds: int, workers: int | None = None) -> dict:
     """Every scenario with the build KESTREL_SIM points at."""
-    jobs = [(n, "single", runner.run, metrics.compute, rules.evaluate) for n in runner.scenario_names()]
-    jobs += [(n, "swarm", runner.run_swarm, metrics.swarm_metrics, rules.evaluate_swarm) for n in runner.swarm_names()]
-    jobs += [(n, "utm", utm.run, utm.metrics, utm.evaluate) for n in utm.utm_names()]
+    jobs = [(n, "single") for n in runner.scenario_names()] + [(n, "swarm") for n in runner.swarm_names()] + [(n, "utm") for n in utm.utm_names()]
 
     def one(job):
-        name, kind, fly, compute, evaluate = job
+        name, kind = job
         try:
-            runs = [fly(name, seed, Path(tmp)) for seed in range(1, seeds + 1)]
-            computed = [compute(r) for r in runs]
-            passed = sum(all(c.passed for c in evaluate(r, m)) for r, m in zip(runs, computed))
-            if kind == "single" and not all(c.passed for c in rules.evaluate_ensemble(runs)):
+            if kind == "single":
+                runs = runner.run_many([name], range(1, seeds + 1), Path(tmp), workers=1)
+                scored = [(r.metrics, r.checks) for r in runs]
+            elif kind == "swarm":
+                runs = [runner.run_swarm(name, seed, Path(tmp)) for seed in range(1, seeds + 1)]
+                scored = [(r["metrics"], r["checks"]) for r in runs]
+            else:
+                runs = [utm.run(name, seed, Path(tmp)) for seed in range(1, seeds + 1)]
+                scored = [(m, utm.evaluate(r, m)) for r in runs for m in [utm.metrics(r)]]
+            passed = sum(all(c.passed for c in checks) for _, checks in scored)
+            if kind == "single" and not all(c.passed for c in runs[0].ensemble["checks"]):
                 passed = 0
             return name, {
                 "kind": kind, "seeds": seeds, "passed": passed,
-                "metrics": {key: _median(m[key] for m in computed) for key, _, _ in HEADLINES[kind]},
+                "metrics": {key: _median(m[key] for m, _ in scored) for key, _, _ in HEADLINES[kind]},
             }
         except Exception as err:  # a build that cannot fly a scenario (e.g. a key it does not know) is reported, not fatal
             return name, {"error": str(err).splitlines()[0][:200], "seeds": seeds}

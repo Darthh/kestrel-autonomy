@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from kestrel_tools import combos, falsify, rules, runner
+from kestrel_tools import combos, runner
 
 BY_NAME = {f.name: f for f in combos.CATALOGUE}
 
@@ -21,7 +21,7 @@ def test_every_fault_is_accepted_at_both_ends_of_its_range_and_changes_the_fligh
     def end(job):
         name, unit = job
         f = BY_NAME[name]
-        extra = falsify.overrides(f.knobs, np.full(combos.dims(f), unit))
+        extra = runner.fly([("nominal", 1, ["duration=1", *f.vary], np.full(combos.dims(f), unit))])[0].overrides[1:]  # filled in
         return runner.run("nominal", 1, tmp_path / f"{name}_{unit}", ("rotor_model=1", *extra)).telemetry
 
     plain = runner.run("nominal", 1, tmp_path, ("rotor_model=1",)).telemetry
@@ -43,7 +43,7 @@ def test_faults_that_do_not_fit_are_skipped_with_a_reason():
 
 def test_coming_home_or_landing_in_place_for_a_fault_survives(tmp_path):
     # Each breaks the scenario's own expect_outcome = completed, and is the right thing to do.
-    assert not rules.evaluate(runner.run("nominal", 1, tmp_path, ("link_losses=140-245",)))[0].passed
+    assert not runner.fly([("nominal", 1, ["link_losses=140-245"], ())])[0].checks[0].passed
     for name in ("link_loss", "stuck_gyro"):
         assert fly("nominal", tmp_path, name).robustness > 0
     # An unmonitored spoof lands far outside its own 3-sigma, and a quad without thrust to spare crashes.
@@ -52,12 +52,12 @@ def test_coming_home_or_landing_in_place_for_a_fault_survives(tmp_path):
 
 
 def test_an_interaction_is_told_from_a_fault_that_fails_alone(monkeypatch, tmp_path):
-    def evaluate(scenario, overrides, seeds, root):
-        keys = {o.split("=")[0] for o in overrides}
-        bad = "vo_outages" in keys or {"link_losses", "ambient_temp"} <= keys
-        return (-1.0 if bad else 1.0), seeds[0], ["broken"] if bad else []
+    def fly(jobs, workers=None):
+        keys = [{v.split("=")[0] for v in vary} for _, _, vary, _ in jobs]
+        bad = ["vo_outages" in k or {"link_losses", "ambient_temp"} <= k for k in keys]
+        return [runner.Flight(checks=[runner.Check("", "", not b, None, "", -1.0 if b else 1.0)]) for b in bad]
 
-    monkeypatch.setattr(falsify, "evaluate", evaluate)
+    monkeypatch.setattr(runner, "fly", fly)
     faults = [BY_NAME[n] for n in ("vo_loss", "link_loss", "cold_battery", "strong_wind")]
     results = combos.screen(combos.Bench("nominal", tmp_path, 100), combos.combos_of(faults, 3), [1])
     verdict = {r.name: r.verdict for r in results}
@@ -82,8 +82,8 @@ def test_the_search_finds_an_interaction_repeats_and_writes_a_scenario_that_repr
     found = min((r for r in rows if r["verdict"] == "interaction"), key=lambda r: float(r["robustness"]))
     assert found["faults"] == "slow_spoof + vo_loss"
     assert all(r["verdict"] == "survives" for r in rows[:4]), "no fault, then each alone"
-    replay = rules.evaluate(runner.run(str(tmp_path / "a" / "nominal_slow_spoof-vo_loss_1.cfg"), 1, tmp_path))
-    assert rules.robustness(replay) == pytest.approx(float(found["robustness"]), abs=1e-4)
+    replay = runner.fly([(str(tmp_path / "a" / "nominal_slow_spoof-vo_loss_1.cfg"), 1)])[0]
+    assert replay.robustness == pytest.approx(float(found["robustness"]), abs=1e-4)
 
     combos.main(["nominal", "--seeds", "1", "--max-flights", "4", "--out", str(tmp_path / "c")])
     assert "Cut short by --max-flights 4: did not fly 3 of 6 screening flights" in capsys.readouterr().out

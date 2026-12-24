@@ -5,6 +5,9 @@
 //   sobol       which uncertain input drives a metric? Sobol indices with 95 % intervals
 //   failure     how likely is a broken expect_ line? Importance sampling, for rare ones
 //   experiment  every combination of factor levels on several seeds, as a table (study.hpp)
+//   fly         a list of flights from standard input, for programs that choose their own: one a
+//               line, tab-separated: scenario, seed, a point of the unit cube (numbers, or nothing),
+//               then key=template overrides, whose placeholders that point fills. Prints a JSON array
 //
 //   kestrel_study falsify gps_denied_survey --vary "wind_speed={0:10}" --vary "gps_outages={20:120}-{+120:300}"
 //   kestrel_study sobol gps_denied_survey -n 64 --vary "wind_speed={0:12}" --metric landing_error
@@ -30,6 +33,7 @@
 #include <vector>
 
 #include "kestrel/batch.hpp"
+#include "kestrel/json.hpp"
 #include "kestrel/study.hpp"
 #include "scenario_cli.hpp"
 
@@ -39,10 +43,11 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_study falsify <scenario> --vary KEY=TEMPLATE... [--seeds 1-3] [--iterations 6] [--population 16] [--keep 3] [--out DIR]\n"
+    "usage: kestrel_study falsify <scenario> --vary KEY=TEMPLATE... [--seeds 1-3] [--iterations 6] [--population 16] [--keep 3] [--out DIR] [--log FILE]\n"
     "       kestrel_study sobol <scenario> --vary KEY=TEMPLATE... [--metric NAME]... [-n 64]\n"
     "       kestrel_study failure <scenario> --vary KEY=TEMPLATE... [--runs 100] [--levels 8] [--mc-runs N]\n"
     "       kestrel_study experiment <file.exp> [--out DIR]\n"
+    "       kestrel_study fly < flights\n"
     "all take [--threads K] [--scenarios DIR]; all but experiment take [--rng-seed N] [--set key=value]...\n"
     "<scenario> is a .cfg file, or a name in the scenarios folder\n";
 
@@ -54,7 +59,7 @@ struct Args {
   int iterations = 6, population = 16, keep = 3, n = 64, runs = 100, levels = 8, mc_runs = 0;
   std::uint64_t rng_seed = 0;
   unsigned threads = std::max(1u, std::thread::hardware_concurrency());
-  fs::path out, scenarios = "scenarios";
+  fs::path out, log, scenarios = "scenarios";
 };
 
 int positive(const std::string& option, const std::string& text) {
@@ -90,10 +95,11 @@ Args parse(int argc, char** argv) {
     else if (arg == "--threads") a.threads = static_cast<unsigned>(positive(arg, value));
     else if (arg == "--rng-seed") a.rng_seed = parseSeed(value);
     else if (arg == "--out") a.out = value;
+    else if (arg == "--log") a.log = value;
     else if (arg == "--scenarios") a.scenarios = value;
     else throw std::runtime_error("unexpected argument '" + arg + "'\n" + kUsage);
   }
-  if (a.subject.empty()) throw std::runtime_error(kUsage);
+  if (a.subject.empty() != (a.study == "fly")) throw std::runtime_error(kUsage);
   return a;
 }
 
@@ -127,10 +133,35 @@ void needChecks(const Args& a, const Config& config) {
   if (checkFlight(config, {}, scenario.agents > 1).empty()) throw std::runtime_error(a.subject + " has no expect_ lines to break");
 }
 
+std::string jsonList(const std::vector<std::string>& items) {
+  std::string out;
+  for (const std::string& s : items) out += (out.empty() ? "" : ", ") + jsonString(s);
+  return "[" + out + "]";
+}
+
+std::string jsonNumber(double x) {
+  char buffer[32];
+  std::snprintf(buffer, sizeof buffer, "%.17g", x);
+  return std::isfinite(x) ? buffer : "null";
+}
+
+// Every flight of a search, worst first, as a JSON array. A null robustness: refused, or the simulator failed.
+std::string searchLog(const std::vector<Candidate>& tried) {
+  std::string out;
+  for (const Candidate& c : tried) {
+    std::string unit;
+    for (const double u : c.unit) unit += (unit.empty() ? "" : ", ") + jsonNumber(u);
+    out += (out.empty() ? "[" : ",\n ") + std::string("{\"unit\": [") + unit + "], \"overrides\": " + jsonList(c.overrides) + ", \"robustness\": " + jsonNumber(c.robustness) +
+           ", \"refused\": " + (std::isinf(c.robustness) && c.robustness > 0.0 ? "true" : "false") + ", \"seed\": " + std::to_string(c.seed) + ", \"failed\": " + jsonList(c.failed) + "}";
+  }
+  return out + "]\n";
+}
+
 int falsify(const Args& a) {
   const Config config = scenarioConfig(a);
   needChecks(a, config);
   const std::vector<Candidate> tried = searchFailures(config, a.knobs, a.seeds, a.iterations, a.population, a.rng_seed, a.threads);
+  if (!a.log.empty()) writeText(a.log, searchLog(tried));
   std::printf("%zu flights; least robust first:\n", tried.size() * a.seeds.size());
   for (std::size_t i = 0; i < std::min<std::size_t>(5, tried.size()); ++i) {
     std::printf("  %+.3f seed %s ", tried[i].robustness, std::to_string(tried[i].seed).c_str());
@@ -256,6 +287,57 @@ int experiment(const Args& a) {
   return 0;
 }
 
+int fly(const Args& a) {
+  struct Job {
+    std::string scenario;
+    std::uint64_t seed = 0;
+    std::vector<std::string> overrides;
+    Flight flight;
+  };
+  std::vector<Job> jobs;
+  for (std::string line; std::getline(std::cin, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::vector<std::string> fields;
+    std::istringstream in(line);
+    for (std::string field; std::getline(in, field, '\t');) fields.push_back(field);
+    if (fields.size() < 2) throw std::runtime_error("fly: expected scenario, seed, point and overrides between tabs, got '" + line + "'");
+    Job job;
+    job.scenario = fs::u8path(fields[0]).string();  // standard input is UTF-8, Windows file names are not
+    job.seed = parseSeed(fields[1]);
+    std::istringstream numbers(fields.size() > 2 ? fields[2] : "");
+    for (std::size_t i = 3; i < fields.size(); ++i) {
+      if (fields[i].find('{') == std::string::npos) {
+        job.overrides.push_back(fields[i]);
+        continue;
+      }
+      const Knob knob = Knob::parse(fields[i]);
+      Point unit(knob.ranges.size());
+      for (double& u : unit) {
+        if (!(numbers >> u)) throw std::runtime_error("fly: the point has fewer numbers than the templates have placeholders");
+      }
+      job.overrides.push_back(overridesAt({knob}, unit).front());
+    }
+    jobs.push_back(std::move(job));
+  }
+  parallelFor(jobs.size(), a.threads, [&](std::size_t i) {
+    jobs[i].flight = flyAndScore(Config::load(scenarioPath(a, jobs[i].scenario).string()), jobs[i].overrides, jobs[i].seed);
+  });
+  std::cout << "[";
+  for (const Job& job : jobs) {
+    const Flight& f = job.flight;
+    std::cout << (&job == &jobs.front() ? "" : ",\n") << "{\"overrides\": " << jsonList(job.overrides) << ", \"refused\": " << (f.refused ? "true" : "false")
+              << ", \"error\": " << jsonString(f.error) << ", \"events\": [";
+    for (const Event& e : f.events) {
+      std::cout << (&e == &f.events.front() ? "" : ", ") << "{\"t\": " << jsonNumber(e.t) << ", \"kind\": " << jsonString(e.kind) << ", \"detail\": " << jsonString(e.detail) << "}";
+    }
+    std::cout << "], \"score\": ";
+    writeScore(std::cout, f.metrics, f.checks);
+    std::cout << "}";
+  }
+  std::cout << "]\n";
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -266,6 +348,7 @@ int main(int argc, char** argv) {
     }
     const Args a = parse(argc, argv);
     if (a.study == "experiment") return experiment(a);
+    if (a.study == "fly") return fly(a);
     if (a.study != "falsify" && a.study != "sobol" && a.study != "failure") throw std::runtime_error("no study '" + a.study + "'\n" + kUsage);
     if (a.knobs.empty()) throw std::runtime_error("say what may vary: --vary \"wind_speed={0:10}\"");
     return a.study == "falsify" ? falsify(a) : a.study == "sobol" ? sobol(a) : failure(a);

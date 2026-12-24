@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import metrics, rules, runner
+from . import metrics, runner
 
 WEB_DIR = runner.ROOT / "dashboard"
 WINDOW_KEYS = {"gps": "gps_outages", "vo": "vo_outages", "link": "link_losses", "glitch": "gps_glitches"}
@@ -78,8 +78,7 @@ def _trace(run: runner.Run, step: int = 5) -> dict:
 def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
     per_seed, check_rows = [], {}
     for run in runs:
-        m = metrics.compute(run)
-        checks = rules.evaluate(run, m)
+        m, checks = run.metrics, run.checks
         per_seed.append({
             "seed": run.seed, "passed": all(c.passed for c in checks), "outcome": m["outcome"],
             "rmse_h": m["rmse_h"], "max_err": m["max_err"], "landing_error": m["landing_error"],
@@ -91,8 +90,8 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
         for c in checks:
             check_rows.setdefault(c.rule, []).append(c)
 
-    ensemble = metrics.ensemble_nees(runs)
-    ensemble_checks = rules.evaluate_ensemble(runs, ensemble)
+    ensemble = runs[0].ensemble
+    ensemble_checks = ensemble["checks"]
     checks = []
     for results in check_rows.values():
         # The least margin can belong to a missing value or a failed text check.
@@ -173,8 +172,7 @@ def _filter_comparison(out_root: Path, seeds: int, share: slice) -> dict:
     for scenario, kind in list(product(("gps_denied_survey", "gps_vo_loss"), ("eskf", "ieskf", "ukf", "iekf")))[share]:
         runs = runner.run_many([scenario], range(1, seeds + 1), out_root / "filters" / kind,
                                overrides=(f"filter={kind}",))
-        ms = [metrics.compute(r) for r in runs]
-        ens = metrics.ensemble_nees(runs)
+        ms, ens = [r.metrics for r in runs], runs[0].ensemble
         rows.append({"scenario": scenario, "filter": kind, "inside": ens["inside"], "anees": ens["mean"],
                      "rmse": float(np.mean([m["rmse_h"] for m in ms])), "worst": float(max(m["max_err"] for m in ms))})
     bench = []
@@ -186,23 +184,16 @@ def _filter_comparison(out_root: Path, seeds: int, share: slice) -> dict:
     return {"seeds": seeds, "rows": rows, "bench": bench}
 
 
-def _sweep(out_root: Path, seeds: int) -> dict:
+def _sweep(seeds: int) -> dict:
     """Worst drift without GPS against outage length and visual-odometry bias."""
     lengths = [60, 120, 180, 240]
     biases = [0.05, 0.10, 0.15, 0.25, 0.35]
-    jobs = [(length, bias, seed) for length in lengths for bias in biases for seed in range(1, seeds + 1)]
-
-    def one(job):
-        length, bias, seed = job
-        r = runner.run("gps_denied_survey", seed, out_root / "sweep" / f"{length}_{bias}",
-                       overrides=(f"gps_outages=40-{40 + length}", f"vo_bias_sigma={bias}"))
-        return job, metrics.compute(r)["max_err_denied"]
-
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-        results = list(pool.map(one, jobs))
+    points = [(length, bias) for length in lengths for bias in biases for _ in range(seeds)]
+    flights = runner.fly([("gps_denied_survey", 1 + i % seeds, (f"gps_outages=40-{40 + length}", f"vo_bias_sigma={bias}"), ())
+                          for i, (length, bias) in enumerate(points)])
     cells = {}
-    for (length, bias, _), value in results:
-        cells.setdefault((length, bias), []).append(value)
+    for point, flight in zip(points, flights):
+        cells.setdefault(point, []).append(flight.metrics["max_err_denied"])
     return {"seeds": seeds, "lengths": lengths, "biases": biases,
             "worst": [[round(max(cells[(length, bias)]), 2) for bias in biases] for length in lengths]}
 
@@ -212,9 +203,8 @@ def _swarm(out_root: Path, seeds: int, share: slice) -> list[dict]:
     for name in runner.swarm_names()[share]:
         with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
             runs = list(pool.map(lambda seed: runner.run_swarm(name, seed, out_root / "swarm"), range(1, seeds + 1)))
-        ms = [metrics.swarm_metrics(r) for r in runs]
-        failures = [f"seed {r['seed']}: {check}" for r, m in zip(runs, ms)
-                    for check in rules.evaluate_swarm(r, m) if not check.passed]
+        ms = [r["metrics"] for r in runs]
+        failures = [f"seed {r['seed']}: {check}" for r in runs for check in r["checks"] if not check.passed]
         first = runs[0]
         out.append({
             "failures": failures,
@@ -269,7 +259,7 @@ def extras(out_root: Path, seeds: int, share: slice = slice(None)) -> dict:
     return {
         "contingency": json.loads(learned.read_text(encoding="utf-8")) if learned.exists() else None,
         "filters": _filter_comparison(out_root, max(3, seeds // 2), share),
-        "sweep": None if share.start else _sweep(out_root, 3),  # short: the first part flies all of it
+        "sweep": None if share.start else _sweep(3),  # short: the first part flies all of it
         "swarm": _swarm(out_root, max(3, seeds // 4), share),
         "real_data": json.loads(real.read_text(encoding="utf-8")) if real.exists() else None,
     }

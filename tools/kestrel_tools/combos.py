@@ -1,10 +1,10 @@
 """Combine faults and find the combinations that break the autonomy.
 
-falsify.py searches the ranges you name; this picks the faults itself, from the catalogue below.
+`kestrel_study falsify` searches the ranges you name; this picks the faults itself, from the catalogue below.
 Every fault is flown alone, then every pair (and with --order 3 every triple), at the same
 strength and on the same seeds, so a combination can be compared with its own parts. What it
 looks for is an interaction: a combination that fails although every smaller one inside it
-passes. falsify.search then looks for the most damaging version of the worst few, and each
+passes. The failure search then looks for the most damaging version of the worst few, and each
 distinct failure is written out as a scenario file that reproduces it.
 
     python -m kestrel_tools.combos gps_denied_survey --seeds 1 2 3 --max-flights 600
@@ -19,30 +19,74 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import math
-import shutil
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import combinations
 from pathlib import Path
 
 import numpy as np
 
-from . import falsify, runner
+from . import runner
 
 
 @dataclass(frozen=True)
 class Fault:
     name: str
-    vary: tuple[str, ...]  # falsify.py templates; the middle of every range must still be a fault
+    vary: tuple[str, ...]  # key=template, as kestrel_study takes them; the middle of every range must still be a fault
     needs: tuple[tuple[str, str], ...] = ()  # options the scenario must already have
     part: str = ""  # two faults of the same part contradict each other
 
     @property
-    def knobs(self) -> list[falsify.Knob]:
-        return [falsify.Knob.parse(v) for v in self.vary]
+    def settings(self) -> dict[str, str]:
+        return dict(v.split("=", 1) for v in self.vary)
+
+
+@dataclass
+class Candidate:
+    unit: np.ndarray  # where in [0, 1]^dims, all the templates' placeholders in order
+    overrides: tuple[str, ...]
+    robustness: float  # the smallest margin of its checks: below zero, at least one failed
+    seed: int
+    failed: list[str]
+
+
+def search(scenario: str, vary: list[str], seed: int, iterations: int, population: int, rng_seed: int = 0,
+           workers: int | None = None) -> list[Candidate]:
+    """Cross-entropy search for the least robust flights (kestrel_study falsify). Every candidate, worst first."""
+    with tempfile.TemporaryDirectory(prefix="kestrel_search_") as tmp:
+        log = Path(tmp) / "log.json"
+        cmd = [str(runner.find_sim("kestrel_study")), "falsify", scenario, "--seeds", str(seed), "--iterations", str(iterations),
+               "--population", str(population), "--rng-seed", str(rng_seed), "--out", tmp, "--log", str(log)]
+        cmd += [a for v in vary for a in ("--vary", v)] + (["--threads", str(workers)] if workers else [])
+        runner._execute(cmd, scenario, seed, timeout=60 * (3 + iterations * population), fine=(0, 1))  # 1: it found a failure
+        flights = json.loads(log.read_text(encoding="utf-8"))
+    broken = {True: math.inf, False: -math.inf}  # refused by the simulator, or the simulator failed
+    return [Candidate(np.array(f["unit"]), tuple(f["overrides"]), broken[f["refused"]] if f["robustness"] is None else f["robustness"],
+                      f["seed"], f["failed"]) for f in flights]
+
+
+def distinct_failures(candidates: list[Candidate], keep: int, spacing: float = 0.1) -> list[Candidate]:
+    """The worst failures, skipping any within `spacing` (in unit space) of one already kept."""
+    out: list[Candidate] = []
+    for c in candidates:
+        if c.robustness >= 0.0 or len(out) >= keep:
+            break
+        if all(np.max(np.abs(c.unit - o.unit)) > spacing for o in out):
+            out.append(c)
+    return out
+
+
+def write_scenario(base: str, c: Candidate, path: Path) -> Path:
+    """The base scenario with the failing values appended (later assignments win)."""
+    lines = [runner.scenario_path(base).read_text(encoding="utf-8").rstrip(), "",
+             f"# Found by kestrel_tools.combos: robustness {c.robustness:.3f} on seed {c.seed}.",
+             *(f"#   {line}" for f in c.failed for line in f.splitlines()), f"name = {path.stem}", f"seed = {c.seed}",
+             *(o.replace("=", " = ", 1) for o in c.overrides)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
 
 
 # shortcut: times suit the usual five-minute survey; scale them by the flight's length if long missions matter.
@@ -73,7 +117,7 @@ def applicable(scenario: str) -> tuple[list[Fault], list[str]]:
     kept, skipped = [], []
     for f in CATALOGUE:
         missing = [f"{k} = {v}" for k, v in f.needs if config.get(k) != v]
-        own = [k.key for k in f.knobs if k.key in config]
+        own = [key for key in f.settings if key in config]
         if missing:
             skipped.append(f"{f.name}: needs {' and '.join(missing)}")
         elif own:
@@ -89,7 +133,7 @@ def contradictory(combo: tuple[Fault, ...]) -> bool:
 
 
 def survival(config: dict[str, str]) -> dict[str, str]:
-    """What any flight must manage whatever has failed, as expect_* lines (rules.py).
+    """What any flight must manage whatever has failed, as expect_* lines (src/scoring.cpp).
 
     It lands (no crash, timeout or diverged filter), stays inside the fence and out of no-fly
     zones, and keeps charge in the pack. Unless a fault calls for landing at once, or the plan ends
@@ -107,7 +151,7 @@ def survival(config: dict[str, str]) -> dict[str, str]:
 
 def survival_scenario(scenario: str, combo: tuple[Fault, ...], folder: Path) -> str:
     """The scenario with the survival standard in place of its own expectations."""
-    config = runner.scenario_config(scenario) | {k.key: k.template for f in combo for k in f.knobs}
+    config = runner.scenario_config(scenario) | {k: v for f in combo for k, v in f.settings.items()}
     expect = survival(config)
     source = runner.scenario_path(scenario)
     path = folder / ("home" if "expect_landing_within_3sigma" in expect else "in_place") / source.name
@@ -122,7 +166,7 @@ def survival_scenario(scenario: str, combo: tuple[Fault, ...], folder: Path) -> 
 @dataclass
 class Result:
     combo: tuple[Fault, ...]
-    flight: falsify.Candidate
+    flight: Candidate
     verdict: str = ""  # "fails alone", "interaction" or "contains <smaller combination that fails>", once judged
 
     def __post_init__(self) -> None:
@@ -151,18 +195,9 @@ class Bench:
     def fly(self, jobs: list[tuple[tuple[Fault, ...], np.ndarray, int]]) -> list[Result]:
         """One flight per (combination, point of its knobs' unit cube, seed), in order."""
         jobs = jobs[: max(0, self.max_flights - self.flown)]
-        bases = [survival_scenario(self.scenario, combo, self.folder) for combo, _, _ in jobs]
-
-        def one(i: int) -> Result:
-            combo, unit, seed = jobs[i]
-            c = falsify.Candidate(unit, falsify.overrides([k for f in combo for k in f.knobs], unit))
-            root = self.folder / f"flight_{self.flown + i}"
-            c.robustness, c.seed, c.failed = falsify.evaluate(bases[i], c.overrides, [seed], root)
-            shutil.rmtree(root, ignore_errors=True)
-            return Result(combo, c)
-
-        with ThreadPoolExecutor(self.workers) as pool:
-            results = list(pool.map(one, range(len(jobs))))
+        flights = runner.fly([(survival_scenario(self.scenario, combo, self.folder), seed, templates(combo), unit) for combo, unit, seed in jobs],
+                             self.workers)
+        results = [Result(combo, Candidate(unit, f.overrides, f.robustness, seed, f.failed)) for (combo, unit, seed), f in zip(jobs, flights)]
         self.log += results
         return results
 
@@ -176,7 +211,11 @@ def combos_of(faults: list[Fault], order: int) -> list[tuple[Fault, ...]]:
 
 
 def dims(f: Fault) -> int:
-    return sum(len(k.ranges) for k in f.knobs)
+    return sum(v.count("{") for v in f.vary)
+
+
+def templates(combo: tuple[Fault, ...]) -> list[str]:
+    return [v for f in combo for v in f.vary]
 
 
 def screen(bench: Bench, combos: list[tuple[Fault, ...]], seeds: list[int], rng_seed: int = 0) -> list[Result]:
@@ -208,13 +247,12 @@ def worsen(bench: Bench, found: Result, iterations: int, population: int, keep: 
     tried = [found]
     if iterations:
         base = survival_scenario(bench.scenario, found.combo, bench.folder)
-        searched = falsify.search(base, [k for f in found.combo for k in f.knobs], [found.flight.seed], iterations, population,
-                                  rng_seed=rng_seed, workers=bench.workers)
+        searched = search(base, templates(found.combo), found.flight.seed, iterations, population, rng_seed, bench.workers)
         tried += [Result(found.combo, c) for c in searched]
         bench.log += tried[1:]
     tried.sort(key=lambda r: r.flight.robustness)
     out: list[Result] = []
-    for c in falsify.distinct_failures([r.flight for r in tried], 2 * keep):
+    for c in distinct_failures([r.flight for r in tried], 2 * keep):
         if len(out) == keep:
             break
         strength = dict(zip(found.combo, np.split(c.unit, np.cumsum([dims(f) for f in found.combo])[:-1])))
@@ -277,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
             for i, v in enumerate(worsen(bench, r, args.iterations, args.population, args.keep, args.rng_seed), 1):
                 base = survival_scenario(args.scenario, v.combo, bench.folder)
                 path = args.out / f"{stem}_{'-'.join(f.name for f in v.combo)}_{i}.cfg"
-                written.append((falsify.write_scenario(base, v.flight, path), v))
+                written.append((write_scenario(base, v.flight, path), v))
 
     table = args.out / f"{stem}.csv"
     with open(table, "w", newline="", encoding="utf-8") as f:

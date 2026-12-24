@@ -1,10 +1,8 @@
 """The failure investigator: it blames what is to blame, and only that."""
 
-from concurrent.futures import ThreadPoolExecutor
-
 import pytest
 
-from kestrel_tools import investigate, rules, runner
+from kestrel_tools import investigate, runner
 
 OUTAGES = {"gps_outages": "60-90, 150-180"}  # 30 s each, so a limit on time without GPS needs one or both
 
@@ -12,13 +10,12 @@ OUTAGES = {"gps_outages": "60-90, 150-180"}  # 30 s each, so a limit on time wit
 @pytest.fixture
 def investigation(tmp_path):
     """An investigation of a scenario given as its settings, and the first check it fails."""
-    with ThreadPoolExecutor() as pool:
-        def start(**config):
-            path = investigate.write({"wind_speed": "6", **config}, tmp_path / "case.cfg")
-            inv = investigate.Investigation(str(path), 1, tmp_path / "flights", pool)
-            failed = [c for c in inv.fly(frozenset(inv.names)).checks.values() if not c.passed]
-            return inv, failed[0]
-        yield start
+    def start(**config):
+        path = investigate.write({"wind_speed": "6", **config}, tmp_path / "case.cfg")
+        inv = investigate.Investigation(str(path), 1, tmp_path / "flights")
+        failed = [c for c in inv.fly(frozenset(inv.names)).checks.values() if not c.passed]
+        return inv, failed[0]
+    return start
 
 
 def test_taking_conditions_away_leaves_the_rest_as_it_was():
@@ -93,10 +90,10 @@ def test_failure_rates_differ_by_more_than_luck():
 
 def test_only_the_same_failure_counts():
     def flight(rule, actual, passed=False):
-        return investigate.Flight({rule: rules.Check(rule, "", passed, actual, "")})
+        return investigate.Flight({rule: runner.Check(rule, "", passed, actual, "")})
 
     def check(rule, actual):
-        return rules.Check(rule, "", False, actual, "")
+        return runner.Check(rule, "", False, actual, "")
 
     same = investigate.same_failure
     assert same(check("landing_error_max", 9.0), flight("landing_error_max", 4.0))
@@ -115,7 +112,7 @@ def test_writes_the_smallest_scenario_and_it_fails_alone(tmp_path, capsys):
     config = runner.scenario_config(str(small))
     assert config["gps_outages"] == "200-500" and config["battery_start"] == "100" and config["wind_speed"] == "0"
     assert "description" not in config and "expect_outcome" not in config
-    replay = rules.evaluate(runner.run(str(small), 1, tmp_path))
+    replay = runner.fly([(str(small), 1)])[0].checks
     assert [c.rule for c in replay if not c.passed] == ["landing_error_max"]
     assert str(replay[0]) in small.read_text(encoding="utf-8")
     assert "Caused by: GPS outage 200-500" in capsys.readouterr().out

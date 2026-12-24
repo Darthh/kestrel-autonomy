@@ -3,7 +3,7 @@
     kestrel list                              the scenarios that come with it
     kestrel sim gps_denied_survey --seed 3    fly one (or your own .cfg file)
     kestrel swarm swarm_search                several drones
-    kestrel study falsify nominal --vary "wind_speed={0:15}"    fly it many times: failure search, sensitivity, experiments
+    kestrel study falsify nominal --vary "wind_speed={0:15}"    fly it many times: failure search, sobol, failure, experiment
     kestrel mavlink --autopilot               a simulated drone for QGroundControl, MAVSDK or kestrel_tools.drone
     kestrel city san-diego --count 20 --out pictures
     kestrel fit my_flight.ulg --output my_drone.cfg     match the simulated aircraft to yours
@@ -19,7 +19,7 @@ import sys
 from . import runner
 
 PROGRAMS = {name: f"kestrel_{name}" for name in ("sim", "swarm", "study", "utm", "mavlink", "pilot", "dis", "logdiff", "replay")}
-MODULES = {"city": "city", "fit": "fitlog", "learn": "mass_flight", "sensitivity": "sensitivity", "experiment": "experiment"}
+MODULES = {"city": "city", "fit": "fitlog", "learn": "mass_flight"}
 TAKES_SCENARIO = ("sim", "swarm", "utm", "dis")
 
 
@@ -34,6 +34,8 @@ def main(argv=None):
             about = runner.scenario_config(path.stem).get("description", "")
             print(f"{path.stem:26} {about[:120]}")
         return 0
+    if what in ("sensitivity", "experiment"):  # their names before they moved into kestrel_study
+        what, rest = "study", (["experiment"] if what == "experiment" else []) + rest
     if what in PROGRAMS:
         if what in TAKES_SCENARIO and rest and not rest[0].startswith("-"):
             rest[0] = str(runner.scenario_path(rest[0]))
