@@ -157,6 +157,22 @@ test("until codes can be emailed, a new address gets its account at once, and a 
   s.env.RESEND_API_KEY = "test";
   await s.join("ada@example.com", "new-wings-22");
   assert.equal((await s.env.DB.prepare("SELECT verified FROM User").first())!.verified, 1);
+  assert.equal(await s.name(), null); // whoever opened it unproved could have chosen the name too
+});
+
+test("the limits on signing in never tell which email goes with a username", async () => {
+  const s = site();
+  await s.join("ada@example.com", PASSWORD, "Ada_L");
+  const guess = async (email: string, ip: string) => (await s.ask("/api/auth/sign-in", { email, password: "guess" }, { ip })).status;
+  for (let i = 0; i < 10; i++) assert.equal(await guess("ada@example.com", "198.51.100.1"), 401);
+  assert.equal(await guess("ada@example.com", "198.51.100.1"), 429);
+  assert.equal(await guess("ada_l", "198.51.100.1"), 401); // as for any other name
+  // The count for the whole account is reached from many addresses, and looks like a wrong password.
+  for (let i = 0; i < 90; i++) assert.equal(await guess("ada@example.com", "203.0.113." + i), 401);
+  for (const name of ["ada_l", "nobody"]) assert.equal(await guess(name, "192.0.2.9"), 401);
+  assert.equal((await s.ask("/api/auth/sign-in", { email: "ada_l", password: PASSWORD }, { ip: "192.0.2.9" })).status, 401);
+  s.now += 61 * MINUTE;
+  assert.equal((await s.ask("/api/auth/sign-in", { email: "ada_l", password: PASSWORD }, { ip: "192.0.2.9" })).status, 200);
 });
 
 test("a password replaced while it is being checked opens no session", async () => {
@@ -299,11 +315,12 @@ test("Google's token counts only if Google signed it, for this site, this browse
   assert.equal((await s.ask("/api/auth/sign-in", { email: "ada@example.com", password: PASSWORD })).status, 200); // a proven password stays
 
   // Someone else opened an account with this address before it could be proved: Google's answer ends their hold on it.
-  await s.env.DB.prepare("UPDATE User SET verified = 0").run();
+  await s.env.DB.prepare("UPDATE User SET verified = 0, username = 'Squatter'").run();
   const squatter = s.jar.get("__Host-kestrel-session")!;
   assert.equal((await comeBack("?next=/")).status, 303);
   s.jar.set("__Host-kestrel-session", squatter);
   assert.equal(await s.who(), null);
+  assert.equal((await s.env.DB.prepare("SELECT username FROM User").first())!.username, null);
   assert.equal((await s.ask("/api/auth/sign-in", { email: "ada@example.com", password: PASSWORD })).status, 401);
 
   // Without the cookie of the browser that asked, a good token is worth nothing.

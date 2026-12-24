@@ -56,7 +56,7 @@ async function passwordMatches(password: string, stored: unknown) {
 }
 
 /** Counts this request against `key`, in one statement so that requests at once cannot share a count. */
-async function limit(db: Env["DB"], now: number, key: string, most: number, window: number, message: string) {
+async function limit(db: Env["DB"], now: number, key: string, most: number, window: number, message: string, status = 429) {
   const row = await db
     .prepare(
       `INSERT INTO RateLimit (key, count, resetAt) VALUES (?1, 1, ?2) ON CONFLICT(key) DO UPDATE SET
@@ -66,7 +66,7 @@ async function limit(db: Env["DB"], now: number, key: string, most: number, wind
     )
     .bind(key, now + window, now)
     .first();
-  if (Number(row?.count) > most) throw new Refusal(message, 429);
+  if (Number(row?.count) > most) throw new Refusal(message, status);
 }
 /** The visitor's address as Cloudflare saw it; IPv6 by its /64, all of which one subscriber holds. */
 export function visitor(request: Request) {
@@ -196,11 +196,13 @@ async function verify(env: Env, body: Record<string, unknown>, now: number) {
     .bind(sha256(challenge), CODE_TRIES, now)
     .first();
   if (!row || !same(String(row.codeHash), sha256(`${challenge}:${code}`))) throw new Refusal("That code is wrong, used or expired. Check your email or start over.", 401);
-  // An account keeps the username it has. One that somebody took meanwhile is left out, and asked for again.
+  // A proven account keeps the username it has. One that somebody opened with this address before it was
+  // proved loses theirs, like the password. A name taken meanwhile is left out, and asked for again.
   const user = await env.DB.prepare(
     `INSERT INTO User (id, email, username, passwordHash, verified, createdAt)
        VALUES (?1, ?2, (SELECT ?5 WHERE NOT EXISTS (SELECT 1 FROM User WHERE username = ?5)), ?3, 1, ?4)
-     ON CONFLICT(email) DO UPDATE SET passwordHash = ?3, verified = 1, username = COALESCE(username, excluded.username) RETURNING id, username`,
+     ON CONFLICT(email) DO UPDATE SET passwordHash = ?3, verified = 1,
+       username = CASE WHEN verified THEN COALESCE(username, excluded.username) ELSE excluded.username END RETURNING id, username`,
   )
     .bind(crypto.randomUUID(), row.email, row.passwordHash, now, row.username)
     .first();
@@ -218,11 +220,13 @@ async function signIn(env: Env, request: Request, body: Record<string, unknown>,
     ip = visitor(request),
     slow = "Too many tries. Wait a while, or set a new password.";
   await limit(env.DB, now, `in:ip:${ip}`, 20, 15 * MINUTE, slow);
-  const user = await env.DB.prepare(`SELECT id, email, username, passwordHash FROM User WHERE ${login.includes("@") ? "email" : "username"} = ?`).bind(login).first();
-  const who = user?.email ?? login; // one count for both ways in
-  await limit(env.DB, now, `in:${who}:${ip}`, 10, HOUR, slow);
-  await limit(env.DB, now, `in:${who}`, 100, HOUR, slow); // loose, so a stranger cannot easily lock someone out
-  if (!(await passwordMatches(password, user?.passwordHash)) || !user) throw new Refusal(WRONG, 401);
+  await limit(env.DB, now, `in:${login}:${ip}`, 10, HOUR, slow);
+  const user = await env.DB.prepare(`SELECT id, email, username, passwordHash FROM User WHERE ${login.includes("@") ? "email" : "username"} = ?`).bind(login).first(),
+    matches = await passwordMatches(password, user?.passwordHash);
+  // One count for both ways in, and loose, so a stranger cannot easily lock someone out. Reaching it looks
+  // like a wrong password: anything else would tell whose email goes with a public username.
+  await limit(env.DB, now, `in:${user?.email ?? login}`, 100, HOUR, WRONG, 401);
+  if (!matches || !user) throw new Refusal(WRONG, 401);
   return json({ email: user.email, username: user.username }, 200, [await startSession(env.DB, user.id, now, user.passwordHash)]);
 }
 
@@ -302,13 +306,13 @@ async function fromGoogle(env: Env, request: Request, url: URL, now: number) {
   const email = await googleEmail(answer, env.GOOGLE_CLIENT_ID, sha256(String(nonce)), keys, now);
   if (!email) return goTo(FAILED, headers);
   // A code and Google both prove the address, so they lead to the same account. Someone else may have
-  // opened an unverified one with this address: its password and sessions end here, in one transaction.
+  // opened an unverified one with this address: its password, username and sessions end here, in one transaction.
   await env.DB.batch([
     env.DB.prepare("DELETE FROM Session WHERE userId IN (SELECT id FROM User WHERE email = ? AND verified = 0)").bind(email),
     env.DB
       .prepare(
         `INSERT INTO User (id, email, verified, createdAt) VALUES (?, ?, 1, ?)
-         ON CONFLICT(email) DO UPDATE SET passwordHash = CASE WHEN verified THEN passwordHash END, verified = 1`,
+         ON CONFLICT(email) DO UPDATE SET passwordHash = CASE WHEN verified THEN passwordHash END, username = CASE WHEN verified THEN username END, verified = 1`,
       )
       .bind(crypto.randomUUID(), email, now),
   ]);

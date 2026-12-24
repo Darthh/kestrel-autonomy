@@ -1,7 +1,8 @@
 // The servers of KestrelBeam, with Cloudflare's sockets played by the test.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BeamServers, enterBeam, PLACES, type Env, type Socket } from "../../worker/beam.ts";
+import { readFileSync } from "node:fs";
+import { AREAS, BeamServers, enterBeam, PLACES, type Env, type Socket } from "../../worker/beam.ts";
 
 Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
 
@@ -111,6 +112,11 @@ test("everyone keeps the place through a sleep of the object", () => {
   assert.equal(a.come()!.got[0].people.length, 2);
 });
 
+test("there are servers for the areas the page offers, and no others", () => {
+  const page = readFileSync(new URL("../../dashboard/live/beam.ts", import.meta.url), "utf8").match(/^const AREAS[^]*?^};/m)![0];
+  assert.deepEqual([...page.matchAll(/^  "?([a-z-]+)"?: \{ name:/gm)].map((m) => m[1]).sort(), [...AREAS].sort());
+});
+
 test("only this site's pages get in, and nobody names himself", async () => {
   const asked: { area: unknown; headers: Record<string, string> }[] = [];
   const env = {
@@ -123,7 +129,7 @@ test("only this site's pages get in, and nobody names himself", async () => {
   assert.equal(await enter("?area=san-diego", { origin: SITE }), 426);
   assert.equal(await enter("?area=san-diego", { upgrade: "websocket", origin: "https://evil.example" }), 403);
   assert.equal(await enter("?area=san-diego", { upgrade: "websocket" }), 403);
-  for (const bad of ["", "?area=", "?area=../x", "?area=" + "a".repeat(31)]) assert.equal(await enter(bad, good), 404);
+  for (const bad of ["", "?area=", "?area=../x", "?area=another", "?area=San-Diego"]) assert.equal(await enter(bad, good), 404);
   assert.equal(asked.length, 0);
   assert.equal(await enter("?area=san-diego", { ...good, "x-kestrel-name": "Boss", "cf-connecting-ip": "192.0.2.1" }), 200);
   assert.equal(await enter("?area=san-diego", { ...good, cookie: "__Host-kestrel-session=x" }), 200);

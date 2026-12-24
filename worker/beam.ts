@@ -3,6 +3,8 @@
 // and where each one flies, and keeps nothing: dashboard/live/beam-people.ts is the other end.
 import { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
 
+/** The areas of dashboard/live/beam.ts; a test compares them. Any other name would open servers of its own. */
+export const AREAS = ["san-diego", "north-county"];
 /** People on one server. */
 export const PLACES = 10;
 /** Connections from one address, so that nobody fills the servers alone. */
@@ -46,7 +48,7 @@ export async function enterBeam(request: Request, env: Env, now = Date.now()) {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("This address takes WebSockets.", { status: 426 });
   // Another site's page would come with its visitor's cookie.
   if (request.headers.get("origin") !== url.origin) return new Response("Open this from the Kestrel site.", { status: 403 });
-  if (!/^[a-z-]{1,30}$/.test(area)) return new Response("No such area.", { status: 404 });
+  if (!AREAS.includes(area)) return new Response("No such area.", { status: 404 });
   const person = await signedIn(request, env, now);
   // Fresh headers: the object believes these.
   const headers = { upgrade: "websocket", "x-kestrel-name": person?.username ?? "", "x-kestrel-visitor": visitor(request) };
