@@ -186,8 +186,8 @@ int sobol(const Args& a) {
   const std::vector<Flight> flights = flyPoints(a, config, saltelliPoints(names.size(), static_cast<std::size_t>(a.n), rng));
   std::printf("%s: %zu runs, n = %d\n", a.subject.c_str(), flights.size(), a.n);
   for (const std::string& name : outputs) {
-    std::vector<double> y;
-    for (const Flight& f : flights) y.push_back(output(f, name));
+    std::vector<double> y(flights.size());
+    std::transform(flights.begin(), flights.end(), y.begin(), [&](const Flight& f) { return output(f, name); });
     const Sobol s = sobolIndices(y, names.size(), 500, rng);
     double sum = 0.0, squares = 0.0, count = 0.0;
     for (const double v : y) {

@@ -182,8 +182,8 @@ std::vector<Candidate> searchFailures(const Config& scenario, const std::vector<
     const std::size_t best = std::min(valid, std::max<std::size_t>(2, static_cast<std::size_t>(kElite * population)));
     if (best >= 2) {
       for (std::size_t d = 0; d < dims; ++d) {
-        std::vector<double> x;
-        for (std::size_t i = 0; i < best; ++i) x.push_back(batch[i].unit[d]);
+        std::vector<double> x(best);
+        for (std::size_t i = 0; i < best; ++i) x[i] = batch[i].unit[d];
         centre[d] = mean(x);
         spread[d] = std::max(std::sqrt(variance(x)), kLeastSpread);
       }
@@ -444,8 +444,8 @@ std::vector<ExperimentRow> runExperiment(const Experiment& e, const Config& scen
   }
   parallelFor(rows.size(), threads, [&](std::size_t i) {
     ExperimentRow& row = rows[i];
-    std::vector<std::string> overrides;
-    for (std::size_t k = 0; k < e.factors.size(); ++k) overrides.push_back(e.factors[k].first + "=" + row.levels[k]);
+    std::vector<std::string> overrides(e.factors.size());
+    for (std::size_t k = 0; k < overrides.size(); ++k) overrides[k] = e.factors[k].first + "=" + row.levels[k];
     const Flight f = flyAndScore(scenario, overrides, row.seed);
     if (f.refused) throw std::runtime_error(joined(overrides, ", ") + ": " + f.error);
     row.passed = f.passed();
@@ -464,7 +464,7 @@ std::string experimentCsv(const Experiment& e, const std::vector<ExperimentRow>&
     for (const std::string& level : r.levels) out += quoted(level) + ",";
     out += std::to_string(r.seed) + (r.passed ? ",1" : ",0");
     for (const double x : r.measures) out += "," + (std::isfinite(x) ? print("%.17g", x) : std::string());
-    out += "\n";
+    out += '\n';
   }
   return out;
 }
@@ -472,6 +472,7 @@ std::string experimentCsv(const Experiment& e, const std::vector<ExperimentRow>&
 std::string experimentTable(const Experiment& e, const std::string& name, const std::vector<ExperimentRow>& rows) {
   const std::size_t seeds = e.seeds.size(), points = rows.size() / seeds;
   std::vector<std::string> head;
+  head.reserve(e.factors.size() + 1 + e.measures.size());
   for (const auto& [key, levels] : e.factors) head.push_back(key);
   head.emplace_back("passed");
   head.insert(head.end(), e.measures.begin(), e.measures.end());

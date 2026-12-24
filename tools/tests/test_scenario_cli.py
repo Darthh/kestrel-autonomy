@@ -85,3 +85,36 @@ def test_check_scores_a_batch_and_all_its_seeds_together(tmp_path):
     together = json.loads((tmp_path / "a" / "ensemble.json").read_text(encoding="utf-8"))
     assert len(together["anees"]) == 51 and together["checks"][0]["passed"]
     assert all((tmp_path / "a" / str(s) / "score.json").is_file() for s in (1, 2, 3))
+
+
+def study(*args):
+    return subprocess.run([runner.find_sim("kestrel_study"), *map(str, args), "--scenarios", runner.SCENARIO_DIR], text=True, capture_output=True, timeout=60)
+
+
+def test_studies_run_from_the_command_line(tmp_path):
+    late = "gps_outages={200:260}-{+200:300}"  # no GPS for the landing
+    found = study("falsify", "nominal", "--vary", late, "--iterations", 1, "--population", 4, "--keep", 1, "--out", tmp_path)
+    assert found.returncode == 1 and "4 flights" in found.stdout, found.stderr
+    replay = run("kestrel_sim", str(tmp_path / "nominal_falsified_1.cfg"), tmp_path / "replay", "--check", "--set", "duration=600")
+    assert replay.returncode == 3 and "FAIL" in replay.stdout
+    fine = study("falsify", "nominal", "--vary", "wind_speed={0:1}", "--iterations", 1, "--population", 2, "--out", tmp_path / "none")
+    assert fine.returncode == 0 and "no failure found" in fine.stdout and not (tmp_path / "none").exists()
+    sobol = study("sobol", "nominal", "--vary", "wind_speed={0:9}", "--metric", "max_err", "--metric", "robustness", "-n", 3, "--set", "duration=20")
+    assert sobol.returncode == 0 and "12 runs" in sobol.stdout and "seed (noise)" in sobol.stdout, sobol.stderr
+    odds = study("failure", "nominal", "--vary", "wind_speed={0:9}", "--runs", 4, "--levels", 1, "--mc-runs", 4, "--set", "duration=20")
+    assert odds.returncode == 0 and "P(an expect_* limit breaks) = 1," in odds.stdout, "cut short, every flight fails"
+    plan = tmp_path / "radio.exp"
+    plan.write_text("scenario = swarm_search\nseeds = 1-2\nfactor comm_drop = 0 | 0.5\nmeasures = lanes_completed, shot_down\n", encoding="utf-8")
+    table = study("experiment", plan, "--out", tmp_path / "radio")
+    assert table.returncode == 0 and table.stdout == (tmp_path / "radio" / "experiment.md").read_text(encoding="utf-8")
+    assert len((tmp_path / "radio" / "experiment.csv").read_text(encoding="utf-8").splitlines()) == 5
+
+
+@pytest.mark.parametrize("args", [
+    ["falsify", "nominal"], ["falsify", "nominal", "--vary", "wind_speed=3"], ["falsify", "no_such", "--vary", "wind_speed={0:1}"],
+    ["sobol", "nominal", "--vary", "wind_speed={0:1}", "-n", "0"], ["guess", "nominal", "--vary", "wind_speed={0:1}"], ["falsify"],
+    ["failure", "nominal", "--vary", "wind_sped={0:1}", "--runs", "2"], ["experiment", "no_such.exp"],
+])
+def test_a_bad_study_is_an_input_error(args):
+    result = study(*args)
+    assert result.returncode == 2 and result.stderr.startswith("kestrel_study: ") and not result.stdout

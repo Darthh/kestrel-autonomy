@@ -177,7 +177,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ```text
 .
-├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_replay, kestrel_mavlink, kestrel_dis, WebAssembly and Python bindings
+├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_study, kestrel_replay, kestrel_mavlink, kestrel_dis, WebAssembly and Python bindings
 ├── include/kestrel/    # Filter, integrity, mission tree, planner, safety monitor, swarm, perception, live session
 ├── src/                # Implementations of the above
 ├── tests/              # GoogleTest unit and closed-loop tests
