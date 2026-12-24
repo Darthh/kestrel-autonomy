@@ -3,9 +3,12 @@ import { accountForm, accounts, signOut } from "./account.ts";
 
 const root = document.getElementById("account")!,
   query = new URLSearchParams(location.search);
-// Where to go afterwards: only ever a page of this site.
-const wanted = new URL(query.get("next") ?? "live/", location.href),
-  next = wanted.origin === location.origin ? wanted.href.slice(location.origin.length) : "live/";
+// Where to go afterwards: only ever a page of this site, as a whole address (ownPage in worker/accounts.ts says why).
+let next = new URL("live/", location.href).href;
+try {
+  const wanted = new URL(query.get("next") ?? next, location.href);
+  if (wanted.origin === location.origin) next = wanted.href;
+} catch {} // not an address
 
 const state = await accounts();
 if (state && !state.email) {

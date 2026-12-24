@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createHash } from "node:crypto";
-import worker, { googleEmail, safePath, visitor, type Env } from "../../worker/accounts.ts";
+import worker, { googleEmail, ownPage, visitor, type Env } from "../../worker/accounts.ts";
 import { passwordError, passwordStrength } from "../../dashboard/password-rules.ts";
 
 const SITE = "https://kestrel-autonomy.com",
@@ -132,7 +132,7 @@ test("bad details, other sites, floods and a mail failure are refused", async ()
   await s.ask("/api/auth/register", { email: "a@b.co", password: PASSWORD });
   assert.equal((await s.ask("/api/auth/register", { email: "a@b.co", password: PASSWORD })).status, 429); // twice in a minute
   for (let i = 0; i < 12; i++) await s.ask("/api/auth/register", { email: `a${i}@b.co`, password: PASSWORD });
-  assert.equal(s.mail.length, 10); // a day, from one address
+  assert.equal(s.mail.length, 9); // ten requests a day from one visitor, and the refused one counts
   for (let i = 0; i < 10; i++) assert.equal((await s.ask("/api/auth/sign-in", { email: "a@b.co", password: "guess" })).status, 401);
   assert.equal((await s.ask("/api/auth/sign-in", { email: "a@b.co", password: "guess" })).status, 429);
   const down = site();
@@ -178,6 +178,14 @@ test("a password replaced while it is being checked opens no session", async () 
     assert.equal(await s.who(), null);
     assert.equal((await s.env.DB.prepare("SELECT count(*) AS n FROM Session").first())!.n, 0);
   }
+});
+
+test("a visitor over the limit cannot use up someone else's codes", async () => {
+  const s = site();
+  const ask = (email: string, ip: string) => (s.now += 2 * MINUTE, s.ask("/api/auth/register", { email, password: PASSWORD }, { ip }));
+  for (let i = 0; i < 25; i++) await ask("ada@example.com", "198.51.100.9");
+  assert.equal(s.mail.length, 5);
+  assert.equal((await ask("ada@example.com", "192.0.2.1")).status, 200);
 });
 
 test("nothing that opens an account is stored in the clear", async () => {
@@ -237,7 +245,7 @@ test("Google's token counts only if Google signed it, for this site, this browse
     }
   };
   const back = await comeBack("?next=" + encodeURIComponent("/live/?hangar=vbat#fleet"));
-  assert.equal(back.headers.get("location"), "/live/?hangar=vbat#fleet");
+  assert.equal(back.headers.get("location"), SITE + "/live/?hangar=vbat#fleet");
   s.jar.set("__Host-kestrel-session", back.headers.getSetCookie().at(-1)!.match(/=([^;]+)/)![1]);
   assert.equal(await s.who(), "ada@example.com");
   assert.equal((await s.env.DB.prepare("SELECT count(*) AS n FROM User").first())!.n, 1);
@@ -258,8 +266,11 @@ test("Google's token counts only if Google signed it, for this site, this browse
 });
 
 test("signing in leads only to a page of this site, and an IPv6 subscriber is one visitor", () => {
-  assert.equal(safePath("/live/beam.html#x", SITE), "/live/beam.html#x");
-  for (const bad of ["https://evil.example/", "//evil.example", "/\\evil.example", "javascript:alert(1)", null]) assert.equal(safePath(bad, SITE), "/", String(bad));
+  assert.equal(ownPage("/live/beam.html#x", SITE), SITE + "/live/beam.html#x");
+  for (const bad of ["https://evil.example/", "//evil.example", "/\\evil.example", "javascript:alert(1)", null]) assert.equal(ownPage(bad, SITE), SITE + "/", String(bad));
+  // These are pages of this site whose path starts with two slashes. Read again, as a browser reads a redirect, they must still be.
+  for (const sly of ["/.//evil.example", SITE + "//evil.example", "/.//kestrel-autonomy.com//evil.example", "/live/..//evil.example"])
+    for (let next = sly, i = 0; i < 3; i++) assert.equal(new URL((next = ownPage(next, SITE)), SITE + "/api/auth/google/callback").origin, SITE, sly);
   const from = (ip: string) => visitor(new Request(SITE, { headers: { "cf-connecting-ip": ip } }));
   assert.equal(from("192.0.2.7"), "192.0.2.7");
   assert.equal(from("2001:db8:0:1:aaaa::1"), from("2001:0db8::1:bbbb:0:0:2"));

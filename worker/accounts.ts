@@ -131,9 +131,11 @@ async function register(env: Env, request: Request, body: Record<string, unknown
   if (wrong) throw new Refusal(wrong);
   if (!env.RESEND_API_KEY) return openUnverified(env, request, email, body.password as string, now);
   const daily = "Too many codes were requested today. Try again tomorrow.";
-  await limit(env.DB, now, `code:${email}`, 1, MINUTE, "A code was sent less than a minute ago. Check your inbox, or try again in a minute.");
-  await limit(env.DB, now, `code:day:${email}`, 5, DAY, daily);
+  // By visitor first, so that one who is over the limit cannot use up someone else's codes.
   await limit(env.DB, now, `code:ip:${visitor(request)}`, 10, DAY, daily);
+  await limit(env.DB, now, `code:${email}:${visitor(request)}`, 5, DAY, daily);
+  await limit(env.DB, now, `code:${email}`, 1, MINUTE, "A code was sent less than a minute ago. Check your inbox, or try again in a minute.");
+  await limit(env.DB, now, `code:day:${email}`, 20, DAY, daily);
   await limit(env.DB, now, "code:all", 90, DAY, daily); // Resend's free plan sends 100 a day
   const known = await env.DB.prepare("SELECT 1 AS yes FROM User WHERE email = ?").bind(email).first();
   const challenge = token(),
@@ -209,14 +211,14 @@ async function signIn(env: Env, request: Request, body: Record<string, unknown>,
 // --- Google, by OpenID Connect's implicit flow: Google posts a signed token straight back, so there
 // is no client secret to keep. The nonce ties the token to the browser that asked for it.
 
-/** Only a path on this site. */
-export function safePath(next: unknown, origin: string) {
+/** Only a page of this site, as a whole address: the path alone may start with two slashes, which a browser
+ *  reads as another site ("/.//evil.example"). */
+export function ownPage(next: unknown, origin: string) {
   try {
     const url = new URL(String(next ?? "/"), origin);
-    return url.origin === origin ? url.pathname + url.search + url.hash : "/";
-  } catch {
-    return "/";
-  }
+    if (url.origin === origin) return url.href;
+  } catch {} // not an address
+  return origin + "/";
 }
 
 const goTo = (location: string, headers = new Headers()) => {
@@ -229,7 +231,7 @@ const FAILED = "/sign-in.html?error=google";
 function toGoogle(env: Env, url: URL) {
   if (!env.GOOGLE_CLIENT_ID) return goTo(FAILED);
   const nonce = token(),
-    next = url.searchParams.has("popup") ? "" : safePath(url.searchParams.get("next"), url.origin),
+    next = url.searchParams.has("popup") ? "" : ownPage(url.searchParams.get("next"), url.origin),
     to = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   to.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
@@ -294,7 +296,7 @@ async function fromGoogle(env: Env, request: Request, url: URL, now: number) {
   ]);
   const user = await env.DB.prepare("SELECT id FROM User WHERE email = ?").bind(email).first();
   headers.append("set-cookie", await startSession(env.DB, user!.id, now));
-  if (next !== "") return goTo(safePath(next, url.origin), headers);
+  if (next !== "") return goTo(ownPage(next, url.origin), headers);
   // The small window the 10-minute prompt opened: tell the page behind it, and close.
   headers.set("content-type", "text/html; charset=utf-8");
   headers.set("cache-control", "no-store");
