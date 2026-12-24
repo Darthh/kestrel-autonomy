@@ -52,7 +52,8 @@ void ObstacleMap::add(const Vec3& origin, const std::vector<Beam>& sweep) {
     if (std::binary_search(echoes.begin(), echoes.end(), key)) continue;
     const auto cell = score_.find(key);
     changed_ = changed_ || cell->second == kOccupied;
-    if ((cell->second -= kPassed) <= 0) score_.erase(cell);
+    cell->second -= kPassed;
+    if (cell->second <= 0) score_.erase(cell);
   }
 }
 

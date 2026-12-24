@@ -448,7 +448,7 @@ struct AgentSim::State : NavChannel {
   std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
   Rng map_lidar_rng{0};
   long sweep_every = 1, sweeps = 0;
-  void mapObstacles(double t);
+  void mapObstacles(ObstacleMap& found, double t);
   void applyLimits() {
     SafetyLimits limits = safetyLimits(s);
     if (believed) limits.buildings = believed;
@@ -711,8 +711,8 @@ struct AgentSim::State : NavChannel {
 
 // One turn of the mapping lidar: 60 columns of 13 beams, from 30 degrees below the level to 30 above,
 // set off a little further each time so that the gaps fill in.
-void AgentSim::State::mapObstacles(double t) {
-  constexpr int kTurn = 60, kRows = 13;
+void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
+  constexpr int kTurn = 60, kRowsUp = 6;
   constexpr double kStep = 5.0 * kPi / 180.0, kGround = 3.0;  // m: lower than this over the ground is the ground
   const TruthState& truth = vehicle.truth();
   const NavState& x = nav->state();
@@ -720,11 +720,11 @@ void AgentSim::State::mapObstacles(double t) {
   const double slack = 3.0 * Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)) + ObstacleMap::kCell;
   const double offset = std::fmod(0.618034 * static_cast<double>(sweeps++), 1.0);
   std::vector<ObstacleMap::Beam> sweep;
-  sweep.reserve(kTurn * kRows);
+  sweep.reserve(kTurn * (2 * kRowsUp + 1));
   for (int i = 0; i < kTurn; ++i) {
     const double az = 2.0 * kPi * (i + offset) / kTurn;
-    for (int j = 0; j < kRows; ++j) {
-      const double el = (j - kRows / 2) * kStep;
+    for (int j = -kRowsUp; j <= kRowsUp; ++j) {
+      const double el = j * kStep;
       const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
       const Hit hit = traceScene(terrain, s.boxes, truth.p, R * dir, spec.lidar_range);
       const bool echo = hit.object >= 0;
@@ -735,12 +735,12 @@ void AgentSim::State::mapObstacles(double t) {
       sweep.push_back({end, echo && !known});
     }
   }
-  obstacles->add(x.p, sweep);
-  if (!obstacles->changed()) return;
+  found.add(x.p, sweep);
+  if (!found.changed()) return;
   if (!believed) events.push_back({t, "obstacle_mapped", "the lidar sees something the survey lacks"});
   std::vector<Building> all = s.buildings ? s.buildings->list() : std::vector<Building>{};
-  const std::vector<Building> found = obstacles->blocks();
-  all.insert(all.end(), found.begin(), found.end());
+  const std::vector<Building> blocks = found.blocks();
+  all.insert(all.end(), blocks.begin(), blocks.end());
   believed = std::make_shared<const Buildings>(std::move(all));
   Terrain map = terrain;
   map.setBuildings(believed);
@@ -1272,7 +1272,7 @@ bool AgentSim::State::step() {
         });
       }
     }
-    if (obstacles && n % sweep_every == 0) mapObstacles(tn);
+    if (obstacles && n % sweep_every == 0) mapObstacles(*obstacles, tn);
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
       const auto& truth = vehicle.truth();
