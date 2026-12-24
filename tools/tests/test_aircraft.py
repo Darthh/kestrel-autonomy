@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from kestrel_tools import dashboard, metrics, runner
+from kestrel_tools import dashboard, runner
 
 MODELS = json.loads((runner.ROOT / "dashboard" / "live" / "aircraft.json").read_text(encoding="utf-8"))["models"]
 REAL = [m for m in MODELS if m["lines"]]
@@ -31,9 +31,9 @@ def flights(tmp_path_factory):
 def test_each_aircraft_flies_its_survey_at_its_cruise_speed(model, flights):
     data = flights[model["id"]].result()
     assert data["min_separation"] > 10, data["min_separation"]
-    m = metrics.swarm_metrics(data)
+    m = data["metrics"]
     assert all(0 < a["battery"] < 100 for a in data["agent_runs"])
-    assert m["lanes_completed"] == 1.0 and m["agents_completed"] == 1.0, m["outcomes"]
+    assert m["lanes_completed"] == 1.0 and m["agents_completed"] == 1.0, [a["outcome"] for a in data["agent_runs"]]
     track = np.array(data["agent_runs"][0]["track"])
     speed = np.hypot(np.diff(track[:, 1]), np.diff(track[:, 2])) / np.diff(track[:, 0])
     assert abs(np.percentile(speed, 90) - model["cruise_ms"]) < 0.2 * model["cruise_ms"]

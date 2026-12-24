@@ -19,15 +19,13 @@ from __future__ import annotations
 
 import argparse
 import itertools
-import shutil
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from math import comb
 from pathlib import Path
 
-from . import rules, runner
+from . import runner
 
 # Conditions listed one after another; each entry can be taken away on its own.
 LISTS = {
@@ -118,11 +116,11 @@ def write(config: dict[str, str], path: Path, notes: list[str] = ()) -> Path:
 
 @dataclass
 class Flight:
-    checks: dict[str, rules.Check]
+    checks: dict[str, runner.Check]
     events: list[dict] = field(default_factory=list)
 
 
-def same_failure(check: rules.Check, flight: Flight | None) -> bool:
+def same_failure(check: runner.Check, flight: Flight | None) -> bool:
     """Whether a flight fails this check in the way it failed at first. No landing at all is not the
     same failure as a wide one, nor is coming home for the battery the same as for the link."""
     now = flight.checks.get(check.rule) if flight else None
@@ -134,16 +132,16 @@ def same_failure(check: rules.Check, flight: Flight | None) -> bool:
 
 
 class Investigation:
-    def __init__(self, scenario: str, seed: int, root: Path, pool: ThreadPoolExecutor):
+    def __init__(self, scenario: str, seed: int, root: Path):
         self.config = runner.scenario_config(scenario)
         if "utm_flights" in self.config:
             raise ValueError("kestrel_utm scenarios are not supported")
         self.names = conditions(self.config)
-        self.seed, self.root, self.pool = seed, root, pool
+        self.seed, self.root = seed, root
         self.flown: dict[tuple[frozenset[Condition], int], Flight | None] = {}
-        self.count = itertools.count(1)
+        self.count = 0
         everything = frozenset(self.names)
-        self.fly(everything)  # raises if the simulator refuses the scenario itself
+        self.fly(everything)
         self.fly_all([everything - {c} for c in self.names])
         # What the mission cannot do without, such as the one vehicle it tracks, is not a condition to test.
         self.untested = [name for c, name in self.names.items() if self.fly(everything - {c}) is None]
@@ -154,33 +152,27 @@ class Investigation:
     def fly(self, kept: frozenset[Condition], seed: int | None = None) -> Flight | None:
         """The flight with only these conditions. None if the simulator refuses that scenario."""
         seed = self.seed if seed is None else seed
-        if (kept, seed) not in self.flown:
-            home = self.root / str(next(self.count))
-            path = str(write(without(self.config, self.names.keys() - kept), home / "scenario.cfg"))
-            try:
-                if int(float(self.config.get("agents", "1"))) > 1:
-                    checks, events = rules.evaluate_swarm(runner.run_swarm(path, seed, home)), []
-                else:
-                    run = runner.run(path, seed, home)
-                    checks, events = rules.evaluate(run), run.events
-                flight = Flight({c.rule: c for c in checks}, events)
-            except runner.InvalidScenario:
-                if kept == self.names.keys():
-                    raise
-                flight = None
-            except RuntimeError:
-                flight = Flight({"simulator": rules.Check("simulator", "Simulator", False, "crashed or timed out", "finishes")})
-            self.flown[kept, seed] = flight
-            shutil.rmtree(home, ignore_errors=True)  # telemetry adds up
+        self.fly_all([kept], [seed])
         return self.flown[kept, seed]
 
     def named(self, kept) -> list[str]:
         return [name for c, name in self.names.items() if c in kept]
 
     def fly_all(self, sets: list[frozenset[Condition]], seeds: list[int] | None = None) -> None:
-        list(self.pool.map(lambda job: self.fly(*job), itertools.product(sets, seeds or [self.seed])))
+        """Flies every set on every seed, side by side. Raises if the simulator refuses the scenario itself."""
+        new = [job for job in dict.fromkeys(itertools.product(sets, seeds or [self.seed])) if job not in self.flown]
+        paths = {}
+        for kept, _ in new:
+            if kept not in paths:
+                paths[kept] = str(write(without(self.config, self.names.keys() - kept), self.root / f"{self.count + len(paths)}.cfg"))
+        for (kept, seed), f in zip(new, runner.fly([(paths[kept], seed) for kept, seed in new])):
+            if f.refused and kept == self.names.keys():
+                raise runner.InvalidScenario(f.error)
+            crashed = runner.Check("simulator", "Simulator", False, "crashed or timed out", "finishes")
+            self.flown[kept, seed] = None if f.refused else Flight({c.rule: c for c in ([crashed] if f.error else f.checks)}, f.events)
+        self.count += len(new)
 
-    def smallest(self, check: rules.Check, kept: frozenset[Condition]) -> frozenset[Condition]:
+    def smallest(self, check: runner.Check, kept: frozenset[Condition]) -> frozenset[Condition]:
         """Take conditions away one at a time for as long as the failure stays."""
         if same_failure(check, self.fly(frozenset())):
             return frozenset()
@@ -192,7 +184,7 @@ class Investigation:
                     kept, shrinking = kept - {c}, True
         return kept
 
-    def causes(self, check: rules.Check, limit: int = 60) -> tuple[list[frozenset[Condition]], bool]:
+    def causes(self, check: runner.Check, limit: int = 60) -> tuple[list[frozenset[Condition]], bool]:
         """The smallest sets of conditions that each bring the failure on, and whether the search was
         complete. There are several when one trouble hides behind another: then no single condition
         can be blamed by taking it away alone."""
@@ -213,7 +205,7 @@ class Investigation:
             queue += [left - {c} for c in self.names if c in kept - needed]
         return found, not queue
 
-    def failures(self, check: rules.Check, kept: frozenset[Condition], seeds: list[int]) -> int:
+    def failures(self, check: runner.Check, kept: frozenset[Condition], seeds: list[int]) -> int:
         self.fly_all([kept], seeds)
         return sum(same_failure(check, self.fly(kept, s)) for s in seeds)
 
@@ -238,7 +230,7 @@ def describe(flight: Flight | None, rule: str) -> str:
     return str(now)
 
 
-def report(inv: Investigation, check: rules.Check, seeds: list[int]) -> tuple[list[str], list[frozenset[Condition]], bool]:
+def report(inv: Investigation, check: runner.Check, seeds: list[int]) -> tuple[list[str], list[frozenset[Condition]], bool]:
     """What the flights showed about one failed check: lines of text, the smallest sets that
     still fail, and whether it was traced to a cause."""
     n = len(seeds)
@@ -297,11 +289,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=runner.ROOT / "runs" / "investigated")
     args = ap.parse_args(argv)
 
-    with tempfile.TemporaryDirectory(prefix="kestrel_investigate_") as tmp, ThreadPoolExecutor() as pool:
+    with tempfile.TemporaryDirectory(prefix="kestrel_investigate_") as tmp:
         try:
             config = runner.scenario_config(args.scenario)
             seed = args.seed if args.seed is not None else int(float(config.get("seed", "1")))
-            inv = Investigation(args.scenario, seed, Path(tmp), pool)
+            inv = Investigation(args.scenario, seed, Path(tmp))
             flight = inv.fly(frozenset(inv.names))
         except (OSError, ValueError, KeyError, runner.InvalidScenario) as e:
             print(f"cannot investigate {args.scenario}: {e}", file=sys.stderr)
@@ -334,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         rest = [k for k in config if not k.startswith("expect_") and k not in {"name", "description", "seed", *LISTS, *VALUES, *PROTECTIONS, *DETAILS, *WIND, "wind_from"}]
         if inv.untested:
             print(f"Not tested, as the simulator refuses the scenario without it: {'; '.join(inv.untested)}")
-        print(f"{next(inv.count) - 1} flights." + (f" Left as they were, as part of the mission or aircraft: {', '.join(rest)}." if rest else ""))
+        print(f"{inv.count} flights." + (f" Left as they were, as part of the mission or aircraft: {', '.join(rest)}." if rest else ""))
     return 0 if all_traced else 1
 
 
