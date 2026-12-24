@@ -11,6 +11,21 @@ export const WIDTH = 20000,
   COVER = WIDTH / 10;
 /** Buildings, streets and trees come in blocks of this many metres. */
 export const BLOCK = 1000;
+/** The photo and the buildings come in this many files along each side, numbered row by row from the north-west. */
+export const TILES = 10;
+export const TILE = WIDTH / TILES;
+/** Metres round the start whose buildings the first picture waits for. The others follow as the camera needs them. */
+const FIRST = 1500;
+/** A tile's row and column, as its files are called. */
+export const tileName = (tile: number) => String(tile).padStart(2, "0");
+/** The tiles that reach within `reach` metres of a point, east and north. */
+export function tilesAt(x: number, y: number, reach: number) {
+  const cells = (v: number) => [v - reach, v + reach].map((edge) => clamp(Math.floor((edge + HALF) / TILE), 0, TILES - 1));
+  const [[west, east], [north, south]] = [cells(x), cells(-y)];
+  const tiles: number[] = [];
+  for (let row = north; row <= south; row++) for (let col = west; col <= east; col++) tiles.push(row * TILES + col);
+  return tiles;
+}
 export const DT = 1 / 120,
   DEG = Math.PI / 180;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -309,6 +324,8 @@ async function data(name: string) {
   return new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+/** The sharp photo of one tile. */
+export const photoFile = (tile: number) => `assets/plains/photo-${tileName(tile)}.webp`;
 async function picture(url: string) {
   const image = new Image();
   image.src = url;
@@ -370,60 +387,92 @@ function inset(ring: Footprint["ring"], x: number, y: number) {
   return inside ? near : -1;
 }
 
-// city.bin opens with an index: how many blocks, then the column, row and section counts of each.
+// A city file opens with an index: how many blocks, then the column, row and section counts of each.
 const SECTIONS = ["prisms", "rings", "points", "triangles", "trees", "lights", "cars", "decks", "deckPoints"] as const;
 const WORDS = [4, 1, 2, 3, 4, 3, 4, 2, 3];
 
 export class Plains implements Terrain {
   declare z: Int16Array;
   declare cover: Uint8Array;
-  declare city: Uint16Array;
   /** The flat shapes of ground.bin, which only the page paints (pilot-ground.ts). */
   declare flat: Uint16Array;
+  /** The whole map, 10 m to a pixel. The sharp photos come in tiles. */
   declare photo: HTMLImageElement;
-  /** Where each block's words start in the city file, and how many each section has. */
-  index = new Map<number, { at: number; counts: CityMeta["counts"] }>();
+  /** Each block's words, and how many each section has. */
+  index = new Map<number, { words: Uint16Array; counts: CityMeta["counts"] }>();
   blocks = new Map<number, Block>();
+  /** Tiles whose buildings are here. shortcut: kept once loaded, as all of them take 4 MB. */
+  settled = new Set<number>();
+  /** Sharp photos for the maps. The browser unpacks and drops their pixels as it sees fit. */
+  photos = new Map<number, HTMLImageElement>();
+  /** Files on their way. */
+  fetching = new Set<string>();
+  /** No file is asked for before this time, after one did not load. */
+  quiet = 0;
+  /** Called when a file has arrived, so that a still picture can be drawn again. */
+  arrived = () => {};
   static async load() {
-    const [z, cover, city, flat, photo] = await Promise.all([
-      data("surface"), data("cover"), data("city"), data("ground"), picture("assets/plains/fields-preview.webp"),
+    const first = tilesAt(starts[0].x, starts[0].y, FIRST);
+    const [z, cover, flat, photo, cities] = await Promise.all([
+      data("surface"), data("cover"), data("ground"), picture("assets/plains/fields-preview.webp"), Promise.all(first.map((tile) => data("city-" + tileName(tile)))),
     ]);
-    return new Plains(new Int16Array(z), new Uint8Array(cover), new Uint16Array(city), new Uint16Array(flat), photo);
-  }
-  /** The full photo, still packed: load() brings only a small one. */
-  static async full() {
-    const response = await fetch("assets/plains/fields" + (touch() ? "-small" : "") + ".webp");
-    if (!response.ok) throw Error("Could not load the full photo.");
-    return response.blob();
-  }
-  /** The full photo for the graphics card and for the maps, both decoded off the page's thread. */
-  static async unpack(file: Blob): Promise<[ImageBitmap, HTMLImageElement]> {
-    const url = URL.createObjectURL(file);
-    try {
-      return await Promise.all([createImageBitmap(file), picture(url)]);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    const plains = new Plains(new Int16Array(z), new Uint8Array(cover), new Uint16Array(flat), photo);
+    first.forEach((tile, i) => plains.settle(tile, new Uint16Array(cities[i])));
+    return plains;
   }
   // The Node tests build terrain without the photo; only the renderer and maps read it.
-  constructor(z: Int16Array, cover: Uint8Array, city = new Uint16Array(1), flat = new Uint16Array(1), photo?: HTMLImageElement) {
+  constructor(z: Int16Array, cover: Uint8Array, flat = new Uint16Array(1), photo?: HTMLImageElement) {
     if (z.length !== (CELLS + 1) ** 2 || cover.length !== COVER * COVER) throw Error("Incomplete map data.");
     this.z = z;
     this.cover = cover;
-    this.city = city;
     this.flat = flat;
     this.photo = photo!;
+  }
+  /** Take in the buildings of one tile. */
+  settle(tile: number, city: Uint16Array) {
     const head = 2 + SECTIONS.length;
     let at = 1 + head * city[0];
     for (let i = 0; i < city[0]; i++) {
       const [col, row, ...counts] = city.subarray(1 + head * i, 1 + head * (i + 1));
-      this.index.set(this.key(col, row), { at, counts: Object.fromEntries(SECTIONS.map((name, k) => [name, counts[k]])) as CityMeta["counts"] });
-      at += counts.reduce((sum, count, k) => sum + count * WORDS[k], 0);
+      const words = city.subarray(at, (at += counts.reduce((sum, count, k) => sum + count * WORDS[k], 0)));
+      this.index.set(this.key(col, row), { words, counts: Object.fromEntries(SECTIONS.map((name, k) => [name, counts[k]])) as CityMeta["counts"] });
     }
     if (at !== city.length) throw Error("Incomplete city data.");
+    this.settled.add(tile);
+  }
+  /** Start on a file, unless it is on its way, six others are, or one has just failed. A later picture asks again. */
+  bring(name: string, load: () => Promise<unknown>) {
+    if (this.fetching.has(name) || this.fetching.size >= 6 || performance.now() < this.quiet) return;
+    this.fetching.add(name);
+    load()
+      .catch((e) => {
+        console.warn(e.message);
+        this.quiet = performance.now() + 4000;
+        setTimeout(() => this.arrived(), 4100);
+      })
+      .finally(() => {
+        this.fetching.delete(name);
+        this.arrived();
+      });
+  }
+  /** Whether the buildings within `reach` metres of a point are here. Asks for those that are not. One stands up to 250 m
+   *  outside the block that holds it. */
+  built(x: number, y: number, reach = 250) {
+    const missing = tilesAt(x, y, reach).filter((tile) => !this.settled.has(tile));
+    for (const tile of missing) this.bring("city-" + tileName(tile), async () => this.settle(tile, new Uint16Array(await data("city-" + tileName(tile)))));
+    return !missing.length;
+  }
+  /** One tile's sharp photo for the maps, or nothing yet. */
+  sharp(tile: number) {
+    const url = photoFile(tile);
+    if (!this.photos.has(tile)) this.bring("map " + url, async () => this.photos.set(tile, await picture(url)));
+    return this.photos.get(tile);
   }
   key = (col: number, row: number) => row * (WIDTH / BLOCK) + col;
-  /** A block by its column from the west and row from the north. Its solids are kept until the renderer leaves it. */
+  /** Whether a block's tile is here. */
+  here = (col: number, row: number) => this.settled.has(Math.floor((row * BLOCK) / TILE) * TILES + Math.floor((col * BLOCK) / TILE));
+  /** A block by its column from the west and row from the north, or nothing before its tile is here. Its solids are kept
+   *  until the renderer leaves it. */
   block(col: number, row: number): Block | undefined {
     if (col < 0 || row < 0 || col >= WIDTH / BLOCK || row >= WIDTH / BLOCK) return;
     const key = this.key(col, row);
@@ -431,11 +480,11 @@ export class Plains implements Terrain {
     if (block) return block;
     const x = (col + 0.5) * BLOCK - HALF,
       y = HALF - (row + 0.5) * BLOCK;
+    if (!this.here(col, row)) return;
     const entry = this.index.get(key);
     block = { x, y, city: null, solids: [] };
     if (entry) {
-      const words = SECTIONS.reduce((sum, name, k) => sum + entry.counts[name] * WORDS[k], 0);
-      block.city = unpack(this.city.slice(entry.at, entry.at + words).buffer, entry.counts);
+      block.city = unpack(entry.words.slice().buffer, entry.counts);
       block.solids = footprints(block.city).map((part) => {
         const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
         const ring = part.ring.map(place);

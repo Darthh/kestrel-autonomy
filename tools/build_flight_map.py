@@ -29,6 +29,7 @@ from scipy import ndimage
 
 OUT = Path(__file__).resolve().parents[1] / "dashboard/live/assets/plains"
 WIDTH, CHUNK, CELL = 20000, 1000, 10  # m: the square, one block of buildings and streets, one cell of land cover
+TILES = 10  # the photo and the buildings are cut into this many files a side, which the page loads round the camera
 WEST, NORTH = 395920 - WIDTH // 2, 5399400 + WIDTH // 2  # UTM 37N
 CELLS = 640  # terrain cells per side, 31.25 m each
 CITY = 8000  # city.bin holds positions in 1/65535 of this many metres (beam-model.ts)
@@ -327,7 +328,7 @@ def plant(cover, green, flat, decks, city):
 
 
 def pack(city, decks, z):
-    """city.bin's sections (beam-model.ts), one after another for each block of the map, after an index of the blocks."""
+    """Every tile's file by its name: an index of its blocks, then the sections of each (beam-model.ts) one after another."""
     blocks = {}
     for part in city:
         x, y = shapely.get_coordinates(shapely.centroid(part[0]))[0] // CHUNK
@@ -335,7 +336,7 @@ def pack(city, decks, z):
     for width, line in decks:
         x, y = shapely.get_coordinates(line.interpolate(0.5, normalized=True))[0] // CHUNK
         blocks.setdefault((int(y), int(x)), ([], []))[1].append((width, line))
-    index, data = [], []
+    files = {f"{row}{col}": ([], []) for row in range(TILES) for col in range(TILES)}
     deci = lambda v: np.rint(np.asarray(v) * 10).astype(np.int16).view(np.uint16)
     for (row, col), (solids, bridges) in sorted(blocks.items()):
         spot = lambda xy: np.rint((np.asarray(xy) - (np.array([col, row]) + 0.5) * CHUNK + CITY / 2) / CITY * 65535).astype(np.uint16)
@@ -363,9 +364,10 @@ def pack(city, decks, z):
                 else np.asarray(part, np.uint16).ravel() for k, part in enumerate(sections)]
         counts = [len(s) // words for s, words in zip(flat, (4, 1, 2, 3, 4, 3, 4, 2, 3))]
         assert max(counts) < 65536
+        index, data = files[f"{row * TILES * CHUNK // WIDTH}{col * TILES * CHUNK // WIDTH}"]
         index.append([col, row, *counts])
         data.extend(flat)
-    return np.concatenate([[len(index)], np.ravel(index), *data]).astype("<u2")
+    return {name: np.concatenate([[len(index)], np.ravel(index), *data]).astype("<u2") for name, (index, data) in files.items()}
 
 
 def pack_ground(flat):
@@ -408,8 +410,10 @@ def build(cache):
     OUT.mkdir(parents=True, exist_ok=True)
     rgb, green = imagery(cache)
     photo = Image.fromarray(sharpen(rgb))
-    photo.save(OUT / "fields.webp", quality=82, method=6)
-    photo.reduce(2).save(OUT / "fields-small.webp", quality=82, method=6)  # for phones
+    across = photo.width // TILES
+    for row in range(TILES):
+        for col in range(TILES):
+            photo.crop((col * across, row * across, (col + 1) * across, (row + 1) * across)).save(OUT / f"photo-{row}{col}.webp", quality=82, method=6)
     photo.reduce(4).save(OUT / "fields-preview.webp", quality=78, method=6)  # shows first
     surface = grid(cache, f"https://copernicus-dem-30m.s3.amazonaws.com/{DEM}/{DEM}.tif", CELLS + 1, True)
     cover = grid(cache, COVER, WIDTH // CELL, False)
@@ -424,11 +428,12 @@ def build(cache):
     rooftops(cache, city)
     cover = plant(cover, green, flat, decks, city)
     everything = city + fences(cache, flat, city, z)
-    for name, values in [("surface", np.rint(z * 10).astype("<i2")), ("cover", cover), ("city", pack(everything, decks, z)), ("ground", pack_ground(flat))]:
+    for name, values in [("surface", np.rint(z * 10).astype("<i2")), ("cover", cover), ("ground", pack_ground(flat)),
+                         *((f"city-{tile}", words) for tile, words in pack(everything, decks, z).items())]:
         path = OUT / (name + ".bin")
         path.write_bytes(gzip.compress(values.tobytes(), compresslevel=9, mtime=0))
         print(f"{name}: {path.stat().st_size // 1024} KB")
-    print(f"{WIDTH / 1000:g} km square, elevation {z.min():.1f} to {z.max():.1f} m, photo {(OUT / 'fields.webp').stat().st_size // 1024} KB")
+    print(f"{WIDTH / 1000:g} km square, elevation {z.min():.1f} to {z.max():.1f} m, photos {sum(p.stat().st_size for p in OUT.glob('photo-*.webp')) // 1024} KB")
 
 
 if __name__ == "__main__":

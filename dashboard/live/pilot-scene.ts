@@ -1,17 +1,20 @@
 import { STRIDE, apart } from "./beam-model.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { GroundPainter, WINDOWS } from "./pilot-ground.ts";
-import { BLOCK, CELLS, COVER, HALF, STEP, WIDTH, clamp, pad, seed, touch } from "./pilot-model.ts";
+import { photoLayers, putPhoto } from "./photo-layers.ts";
+import { BLOCK, CELLS, COVER, HALF, STEP, TILE, TILES, WIDTH, clamp, pad, photoFile, seed, touch } from "./pilot-model.ts";
 import type { Block, CameraPose, Flight, Plains } from "./pilot-model.ts";
 import * as shader from "./pilot-shaders.ts";
 
 // The texture unit of each sampler.
-const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "detail", "turf", "sprigs"];
+const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "detail", "turf", "sprigs", "whole", "slots"];
 /** Metres within which buildings and trees are drawn. The haze has taken what is further away. */
 const CITY = 7500,
   /** Blocks this far away are freed again. The gap keeps those at the edge from coming and going. */
   GONE = 9000,
   WOODS = 2450;
+/** How many sharp photos the graphics card holds. They reach about as far as the haze lets one see. */
+const POOL = 49;
 /** Blocks this near are built before the next frame is shown. The others follow a few milliseconds at a time. */
 const AT_ONCE = 1100;
 // Grass grows in three squares round the camera: metres per tuft, tufts per side, and a tuft's width and height.
@@ -21,7 +24,7 @@ const RINGS = [
   [1.1, 254, 2, 0.52],
 ];
 
-function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
+function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
   const program = gl.createProgram();
   for (const [type, text] of [
     [gl.VERTEX_SHADER, vertex],
@@ -30,12 +33,32 @@ function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
     const stage = gl.createShader(type)!;
     gl.shaderSource(stage, shader.common + text);
     gl.compileShader(stage);
-    if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(stage)!);
     gl.attachShader(program, stage);
     gl.deleteShader(stage);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program)!);
+  return program;
+}
+/** Start on the shaders. The graphics driver works on them side by side while the map is still loading. */
+export function prepare(canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: true,
+    powerPreference: "high-performance",
+  });
+  if (!gl) throw Error("WebGL 2 is unavailable. Enable graphics acceleration in Chrome and reload.");
+  return {
+    gl,
+    sky: link(gl, shader.skyVertex, shader.skyFragment),
+    land: link(gl, shader.landVertex, shader.landFragment),
+    city: link(gl, shader.cityVertex, shader.cityFragment),
+    plants: link(gl, shader.plantVertex, shader.plantFragment),
+    grass: link(gl, shader.grassVertex, shader.grassFragment),
+  };
+}
+function finish(gl: WebGL2RenderingContext, program: WebGLProgram) {
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw Error(gl.getAttachedShaders(program)?.map((stage) => gl.getShaderInfoLog(stage)).find(Boolean) || gl.getProgramInfoLog(program)!);
   gl.useProgram(program);
   const loc = (name: string) => gl.getUniformLocation(program, name);
   for (const [index, name] of UNITS.entries()) gl.uniform1i(loc(name), index);
@@ -54,13 +77,17 @@ function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
     wind: loc("wind"),
   };
 }
-type Program = ReturnType<typeof compile>;
+type Program = ReturnType<typeof finish>;
 
 /** Something to draw: attributes, and how many vertices or instances they hold. */
 interface Batch {
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
   count: number;
+}
+interface Layer {
+  tile: number;
+  loaded: boolean;
 }
 interface Built {
   block: Block;
@@ -275,30 +302,28 @@ export class FlightScene {
   declare city: Program;
   declare tiles: Batch;
   declare bare: WebGLVertexArrayObject;
-  /** Put a satellite photo on the ground, in place of the one before. */
-  declare photograph: (photo: HTMLImageElement | ImageBitmap) => void;
+  /** The tile whose sharp photo each layer holds or waits for. */
+  photos: (Layer | null)[] = Array.from({ length: POOL }, () => null);
+  /** The layer of each tile's sharp photo, or -1. */
+  slots = new Int16Array(TILES * TILES).fill(-1);
   /** What is on the graphics card, by block. */
   built = new Map<number, Built>();
   /** Blocks in sight are still to be built, so the next frame will show more. */
   pending = false;
   /** The first picture waits for its streets. After that they are prepared a few milliseconds at a time. */
   shown = false;
+  /** Pixels along each side of a sharp photo. */
+  pixels = touch() ? 400 : 800;
   /** The share of the tufts along each side of the grass squares. */
   lush = touch() ? 0.7 : 1;
-  constructor(canvas: HTMLCanvasElement, terrain: Plains) {
-    const gl = canvas.getContext("webgl2", {
-      alpha: false,
-      antialias: true,
-      powerPreference: "high-performance",
-    });
-    if (!gl) throw Error("WebGL 2 is unavailable. Enable graphics acceleration in Chrome and reload.");
+  constructor({ gl, ...programs }: ReturnType<typeof prepare>, terrain: Plains) {
     this.gl = gl;
     this.terrain = terrain;
-    this.sky = compile(gl, shader.skyVertex, shader.skyFragment);
-    this.land = compile(gl, shader.landVertex, shader.landFragment);
-    this.city = compile(gl, shader.cityVertex, shader.cityFragment);
-    this.plants = compile(gl, shader.plantVertex, shader.plantFragment);
-    this.grass = compile(gl, shader.grassVertex, shader.grassFragment);
+    this.sky = finish(gl, programs.sky);
+    this.land = finish(gl, programs.land);
+    this.city = finish(gl, programs.city);
+    this.plants = finish(gl, programs.plants);
+    this.grass = finish(gl, programs.grass);
     const texture = (
       name: string,
       format: GLenum,
@@ -309,7 +334,6 @@ export class FlightScene {
       repeat = false
     ) => {
       gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf(name));
-      gl.deleteTexture(gl.getParameter(gl.TEXTURE_BINDING_2D)); // the one it replaces, if any
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       const dem = type === gl.SHORT;
       for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -324,19 +348,14 @@ export class FlightScene {
     const sharp = (level: number) => {
       if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, level);
     };
-    const limit: number = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.photograph = (photo) => {
-      let source: TexImageSource = photo;
-      if (photo.width > limit) {
-        source = document.createElement("canvas");
-        source.width = source.height = limit;
-        source.getContext("2d")!.drawImage(photo, 0, 0, limit, limit);
-      }
-      texture("photo", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, source);
-      sharp(4);
-    };
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    this.photograph(terrain.photo);
+    texture("whole", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, terrain.photo);
+    sharp(4);
+    photoLayers(gl, UNITS.indexOf("photo"), this.pixels, POOL);
+    gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf("slots"));
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+    this.place();
     const noise = Uint8Array.from({ length: 256 * 256 }, (_, i) => seed(i, 12) & 255);
     texture("grain", gl.RED, gl.UNSIGNED_BYTE, gl.R8, 256, noise, true);
     texture("grid", gl.RED_INTEGER, gl.SHORT, gl.R16I, CELLS + 1, terrain.z);
@@ -421,6 +440,52 @@ export class FlightScene {
       }
     return { block, city, trees: this.instances(5, trees) };
   }
+  /** Tell the shaders which sharp photos have arrived. */
+  place() {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf("slots"));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16I, TILES, TILES, 0, gl.RED_INTEGER, gl.SHORT, this.slots);
+  }
+  /** Ask for the buildings and sharp photos round the camera, the nearest first and what lies ahead before what lies
+   *  behind. A photo takes the place of one the camera has left. */
+  bring(f: Flight, forward: Vec3) {
+    const { terrain, photos } = this,
+      eye: Vec3 = [f.x, f.y, f.z];
+    const near: { tile: number; turn: number; x: number; y: number }[] = [];
+    for (let tile = 0; tile < TILES * TILES; tile++) {
+      const [x, y] = [((tile % TILES) + 0.5) * TILE - HALF, HALF - (Math.floor(tile / TILES) + 0.5) * TILE];
+      const [dx, dy] = [x - f.x, y - f.y].map((v) => Math.max(0, Math.abs(v) - TILE / 2));
+      if (Math.hypot(dx, dy) < CITY) near.push({ tile, turn: apart({ eye, forward }, { x, y, z: f.z, reach: 0.7 * TILE }), x, y });
+    }
+    near.sort((a, b) => a.turn - b.turn);
+    const wanted = new Set(near.slice(0, POOL).map(({ tile }) => tile));
+    for (const { tile, x, y } of near) {
+      terrain.built(x, y, 0);
+      if (!wanted.has(tile) || photos.some((layer) => layer?.tile === tile)) continue;
+      const free = photos.findIndex((layer) => !layer || (layer.loaded && !wanted.has(layer.tile)));
+      if (free >= 0) terrain.bring("photo " + tile, () => this.photo(tile, free));
+    }
+  }
+  async photo(tile: number, layer: number) {
+    const old = this.photos[layer];
+    if (old) {
+      this.slots[old.tile] = -1;
+      this.place();
+    }
+    const next: Layer = (this.photos[layer] = { tile, loaded: false });
+    try {
+      const response = await fetch(photoFile(tile));
+      if (!response.ok) throw Error("Could not load a ground photo.");
+      const size = this.pixels;
+      putPhoto(this.gl, UNITS.indexOf("photo"), layer, await createImageBitmap(await response.blob(), { resizeWidth: size, resizeHeight: size, resizeQuality: "high" }));
+    } catch (error) {
+      this.photos[layer] = null; // the photo of the whole map stays in its place
+      throw error;
+    }
+    this.slots[tile] = layer;
+    this.place();
+    next.loaded = true;
+  }
   /** Build what is missing round the camera, the nearest first and what lies ahead before what lies behind, and free what
    *  it has left. Returns the blocks in reach, the nearest first. */
   stream(f: Flight, forward: Vec3) {
@@ -441,6 +506,7 @@ export class FlightScene {
     for (const { away, col, row } of near) {
       const key = this.terrain.key(col, row);
       let built = this.built.get(key);
+      if (!built && !this.terrain.here(col, row)) continue; // still on its way
       if (!built && (away < AT_ONCE || performance.now() - begun < 5)) this.built.set(key, (built = this.build(col, row)));
       if (built) ready.push([away, built]);
       else this.pending = true;
@@ -514,7 +580,9 @@ export class FlightScene {
       return d > -radius && Math.abs(x * axes[0] + y * axes[1] + z * axes[2]) < d / lens + 1.55 * radius;
     };
     // Blocks reach a little over their own edges.
-    const blocks = this.stream(f, [axes[6], axes[7], axes[8]]).filter(([, { block }]) => seen(block.x, block.y, 100, 760));
+    const forward: Vec3 = [axes[6], axes[7], axes[8]];
+    this.bring(f, forward);
+    const blocks = this.stream(f, forward).filter(([, { block }]) => seen(block.x, block.y, 100, 760));
     this.pending ||= late;
     const woods = blocks.filter(([away]) => away < WOODS + 760);
     gl.viewport(0, 0, w, h);
