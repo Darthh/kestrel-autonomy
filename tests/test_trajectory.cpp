@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include "kestrel/rng.hpp"
+#include "kestrel/simulation.hpp"
 #include "kestrel/trajectory.hpp"
 
 using namespace kestrel;
@@ -50,4 +52,136 @@ TEST(MinSnap, FliesThroughGentleCornersWithoutKinks) {
 TEST(MinSnap, RejectsDegenerateInput) {
   EXPECT_THROW(MinSnapTrajectory({Vec3::Zero()}, Vec3::Zero(), 10.0, 2.0), std::invalid_argument);
   EXPECT_THROW(MinSnapTrajectory({Vec3::Zero(), Vec3(0.1, 0, 0)}, Vec3::Zero(), 10.0, 2.0), std::invalid_argument);
+}
+
+namespace {
+
+// Legs of `length` m from the pad, turning by `turns` degrees between them, at 40 m.
+Scenario legs(double length, const std::vector<double>& turns) {
+  Scenario s = Scenario::fromConfig(Config::load(std::string(KESTREL_SCENARIO_DIR) + "/corridor_survey.cfg"));
+  s.survey_until = 0.0;
+  s.waypoints.clear();
+  Vec3 at(0.0, 0.0, -s.altitude);
+  double heading = 0.0;
+  for (const double turn : turns) {
+    at += length * Vec3(std::cos(heading), std::sin(heading), 0.0);
+    s.waypoints.push_back(at);
+    heading += turn * kPi / 180.0;
+  }
+  return s;
+}
+
+struct Flown {
+  double seconds = 0.0;  // from the first waypoint to the last
+  double rms = 0.0, worst = 0.0;  // m between the true position and the nearest leg on the way
+};
+
+Flown fly(const Scenario& s, std::uint64_t seed) {
+  AgentSim sim(s, seed);
+  Flown out;
+  double from = -1.0, sum = 0.0;
+  int n = 0;
+  while (sim.step() && sim.mission().nextWaypoint() < s.waypoints.size()) {
+    if (sim.mission().nextWaypoint() == 0) continue;
+    if (from < 0.0) from = sim.time();
+    double off = 1e9;
+    for (std::size_t i = 0; i < s.waypoints.size(); ++i) {
+      const Vec2 a = i > 0 ? Vec2(s.waypoints[i - 1].head<2>()) : Vec2(Vec2::Zero()), leg = s.waypoints[i].head<2>() - a, p = sim.truth().p.head<2>() - a;
+      off = std::min(off, static_cast<double>((p - std::clamp(p.dot(leg) / leg.squaredNorm(), 0.0, 1.0) * leg).norm()));
+    }
+    sum += off * off;
+    out.worst = std::max(out.worst, off);
+    ++n;
+  }
+  EXPECT_EQ(sim.mission().nextWaypoint(), s.waypoints.size());
+  out.seconds = sim.time() - from;
+  out.rms = std::sqrt(sum / std::max(n, 1));
+  return out;
+}
+
+// A mission in the air on its first leg.
+Mission underway(const Scenario& s, MissionInputs& in) {
+  Mission mission(s);
+  in.nav.p = Vec3(0.0, 0.0, -s.altitude);
+  in.height_agl = s.altitude;
+  in.pos_cov = Mat3::Identity() * 0.1;
+  mission.tick(in);
+  in.t = 0.1;
+  mission.tick(in);
+  return mission;
+}
+
+}  // namespace
+
+TEST(FlyThrough, KeepsItsSpeedThroughGentleBends) {
+  Scenario s = legs(45.0, {20, 25, -30, -20, 30, 0});
+  const Flown through = fly(s, 3);
+  s.trajectory = "waypoints";
+  const Flown stops = fly(s, 3);
+  EXPECT_LT(through.seconds, 0.85 * stops.seconds);
+  EXPECT_LT(through.worst, 2.0);
+}
+
+TEST(FlyThrough, HoldsTheLineOfLegsBetweenSharpCornersInTheSameTime) {
+  Scenario s = legs(60.0, {90, 90, -90, -90, 135, 0});
+  const Flown line = fly(s, 3);
+  s.trajectory = "waypoints";
+  const Flown pursuit = fly(s, 3);
+  EXPECT_LT(line.rms, 0.7 * pursuit.rms);
+  EXPECT_LT(line.seconds, 1.03 * pursuit.seconds);
+}
+
+TEST(FlyThrough, SlowsToWhatTheCornersAheadAllow) {
+  MissionInputs in;
+  const auto pass = [&](const Scenario& s) { return underway(s, in = {}).guidance().pass; };
+  EXPECT_DOUBLE_EQ(pass(legs(60.0, {0, 0, 0, 0})), 10.0);  // straight on: at cruise
+  const double gentle = pass(legs(60.0, {30, 0, 0, 0})), sharp = pass(legs(60.0, {90, 0, 0, 0}));
+  EXPECT_GT(gentle, 5.0);
+  EXPECT_LT(sharp, 2.5);
+  EXPECT_LT(pass(legs(3.0, {0, 30, 0, 0, 0})), 0.9 * gentle);  // the turn has to fit the leg (the first point is too near to fly to)
+  EXPECT_LT(pass(legs(5.0, {0, 180, 0, 0})), 7.0);          // in time to brake for the corner after it
+  Scenario last = legs(60.0, {0});
+  last.mission_end = "hold";
+  EXPECT_DOUBLE_EQ(pass(last), 0.0);
+  Scenario climb = legs(60.0, {0, 0, 0});
+  climb.waypoints[0].z() -= 10.0;
+  EXPECT_DOUBLE_EQ(pass(climb), 0.0);  // there may be height left to gain at the point
+}
+
+TEST(FlyThrough, CommandsStayWithinTheLimitsFromAnyState) {
+  MissionInputs in;
+  const Mission mission = underway(legs(20.0, {90, -135, 30, 0}), in);
+  ASSERT_GE(mission.guidance().pass, 0.0);
+  Rng rng(5);
+  for (int i = 0; i < 2000; ++i) {
+    NavState nav;
+    nav.p = Vec3(rng.normal(60.0), rng.normal(60.0), -40.0 + rng.normal(20.0));
+    nav.v = Vec3(rng.normal(12.0), rng.normal(12.0), rng.normal(4.0));
+    const Vec3 a = mission.accelCommand(nav, 0.1);
+    ASSERT_TRUE(a.allFinite());
+    ASSERT_LE(a.head<2>().norm(), 4.0 + 1e-9);
+    ASSERT_LE(std::abs(a.z()), 3.0 + 1e-9);
+  }
+}
+
+TEST(FlyThrough, FliesPlainLegsOnceAZoneAppearsAndIsRefusedWhereItIsNotSupported) {
+  Scenario s = legs(60.0, {20, 20, 0});
+  MissionInputs in;
+  Mission mission = underway(s, in);
+  ASSERT_GE(mission.guidance().pass, 0.0);
+  Zone zone;
+  zone.center = Vec2(500.0, 0.0);
+  zone.radius = 20.0;
+  s.no_fly_zones.push_back(zone);
+  mission.updateScenario(s);
+  in.t = 0.2;
+  mission.tick(in);
+  EXPECT_LT(mission.guidance().pass, 0.0);  // legs are routed around zones
+
+  for (const char* refused : {"airframe=vtol", "agents=3"}) {
+    Config c = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/nominal.cfg");
+    c.set("trajectory=flythrough");
+    c.set(refused);
+    EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error) << refused;
+  }
 }
