@@ -16,6 +16,7 @@ struct SensorSpec {
   double gps_rate = 5.0;         // Hz
   double gps_sigma_h = 1.5;      // m
   double gps_sigma_v = 3.0;      // m
+  double gps_vel_sigma = 0.1;    // m/s per axis (scenario key gps_velocity)
   double baro_rate = 25.0;       // Hz
   double baro_sigma = 0.4;       // m
   double mag_rate = 10.0;        // Hz

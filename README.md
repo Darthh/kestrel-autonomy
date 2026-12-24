@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://darthh.github.io/kestrel-autonomy/live/">
+  <a href="https://kestrel-autonomy.com/live/">
     <img src="docs/assets/kestrel-banner.jpg" width="100%" alt="Kestrel Autonomy logo over the Operate 2D ground station: three V-BATs surveying Mission Bay, California">
   </a>
 </p>
@@ -19,11 +19,11 @@
 </p>
 
 <p align="center">
-  <a href="https://darthh.github.io/kestrel-autonomy/live/"><strong>Launch the simulator</strong></a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/#monte-carlo">Monte Carlo results</a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/validation.html">Real-world validation</a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/#drone-simulator">Drone Simulator</a> ·
-  <a href="https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam">KestrelBeam</a> ·
+  <a href="https://kestrel-autonomy.com/live/"><strong>Launch the simulator</strong></a> ·
+  <a href="https://kestrel-autonomy.com/live/#monte-carlo">Monte Carlo results</a> ·
+  <a href="https://kestrel-autonomy.com/live/validation.html">Real-world validation</a> ·
+  <a href="https://kestrel-autonomy.com/live/#drone-simulator">Drone Simulator</a> ·
+  <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
   <a href="#getting-started">Run locally</a> ·
   <a href="docs/REFERENCE.md">Technical reference</a>
 </p>
@@ -91,7 +91,7 @@ The [technical reference](docs/REFERENCE.md#what-the-project-implements) has the
 
 ![The same flight in 3D with orange, blue and purple tracks over the Mission Bay shoreline](docs/assets/live-ground-station-3d.png)
 
-**[Aircraft hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat)** &nbsp; Rotate the V-BAT from the survey or choose another aircraft to fly.
+**[Aircraft hangar](https://kestrel-autonomy.com/live/?hangar=vbat)** &nbsp; Rotate the V-BAT from the survey or choose another aircraft to fly.
 
 ![The Hangar showing a 3D view of the V-BAT beside the aircraft gallery](docs/assets/hangar-vbat.png)
 
@@ -121,7 +121,7 @@ flowchart LR
     Scenario --> BT
     Filter --> Logs["telemetry · events · summary"]
     Logs --> Harness["Python harness<br/>metrics · rules · pytest"]
-    Harness --> Dashboard["Dashboard and ground station<br/>GitHub Pages"]
+    Harness --> Dashboard["Dashboard and ground station<br/>Cloudflare Workers"]
 ```
 
 | Component | Responsibility | Rate |
@@ -153,6 +153,7 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 11.2 m worst drift; the filter stays honest (NEES 3.2) once its noise is inflated |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home about 64 s after losing VO; lands inside the filter's 3σ |
 | `imu_fault_redundant` | Yaw gyro freezes mid-survey, three navigation channels | Changes to a spare in 0.5 s and **finishes the survey** |
+| `no_compass` | No compass from take-off | Finds its heading from GPS velocity within 15 s and finishes; worst error 3.5 m, against 855 m |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | Terrain matching lets it **finish the survey** |
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 28 s |
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
@@ -172,7 +173,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 | Robotics | ROS 2 Jazzy, px4_msgs, MAVLink v2, Foxglove (MCAP) |
 | Embedded | arm-none-eabi-g++ (Cortex-M7), COBS + CRC-16 framing |
 | Quality | AddressSanitizer, UBSan, clang-tidy, gcovr, libFuzzer |
-| CI/CD | GitHub Actions, GitHub Pages |
+| CI/CD | GitHub Actions, Cloudflare Workers, GitHub Pages (mirror) |
 
 ```text
 .
@@ -194,7 +195,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ### Install
 
-Nothing to install for the [ground station](https://darthh.github.io/kestrel-autonomy/live/): it runs in the browser. For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
+Nothing to install for the [ground station](https://kestrel-autonomy.com/live/): it runs in the browser. For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
 
 ```sh
 pip install "kestrel-autonomy @ git+https://github.com/Darthh/kestrel-autonomy"
@@ -234,7 +235,7 @@ For the optional C++ and Python experiments, see the [flight lab](docs/FLIGHT_LA
 ./build/kestrel_sim scenarios/gps_denied_survey.cfg --seed 1 --out runs/demo
 ```
 
-GPS drops out for four minutes in [this survey](scenarios/gps_denied_survey.cfg). Each run writes `telemetry.csv`, `events.csv` and `summary.json`; check the events or [replay the flight](https://darthh.github.io/kestrel-autonomy/live/#monte-carlo/gps_denied_survey/1).
+GPS drops out for four minutes in [this survey](scenarios/gps_denied_survey.cfg). Each run writes `telemetry.csv`, `events.csv` and `summary.json`; check the events or [replay the flight](https://kestrel-autonomy.com/live/#monte-carlo/gps_denied_survey/1).
 
 For a Monte Carlo batch, `--seeds` takes a range and `--threads` the pool size; every seed is bit for bit the same at any thread count:
 

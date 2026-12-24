@@ -162,6 +162,9 @@ struct Scenario {
   std::vector<Window> gnss_canyons;  // windows when only the gnss_canyon_keep highest satellites are in view
   int gnss_canyon_keep = 3;
 
+  bool gps_velocity = false;  // the receiver also gives its velocity (gps_vel_sigma), and the filters fuse it
+  bool backup_yaw = false;    // a second heading from the IMU and GPS velocity alone (yaw_estimator.hpp), for when the compass fails
+
   // Redundant navigation: that many sets of IMU, barometer and magnetometer, each feeding a filter
   // of its own. The drone flies on one and changes over when it fails. GPS, cameras and radio are shared.
   int nav_channels = 1;     // 1 to 3
@@ -177,6 +180,7 @@ struct Scenario {
   double baro_bias = 15.0;
   std::vector<Window> mag_disturbances;  // magnetometer yaw offset by mag_disturbance
   double mag_disturbance = 0.35;
+  std::vector<Window> mag_outages;  // no magnetometer; from take-off, the drone does not know its heading
 
   // Autonomy
   std::vector<Zone> no_fly_zones;  // "north east radius[@t], ..."; @t = appears at t seconds

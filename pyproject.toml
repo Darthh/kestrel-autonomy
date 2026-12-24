@@ -23,7 +23,7 @@ vision = ["opencv-python-headless>=4.10,<5.0"]
 kestrel = "kestrel_tools.cli:main"
 
 [project.urls]
-Homepage = "https://darthh.github.io/kestrel-autonomy/live/"
+Homepage = "https://kestrel-autonomy.com/live/"
 Source = "https://github.com/Darthh/kestrel-autonomy"
 
 [tool.scikit-build]

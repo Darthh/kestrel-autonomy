@@ -591,3 +591,87 @@ TEST(ImuErrors, EveryChannelsImuHasItsOwn) {
   EXPECT_EQ(r.outcome, "completed");
   EXPECT_NE(findEvent(r, "nav_channel_switch"), nullptr);
 }
+
+namespace {
+double worstNavError(Scenario s, int seed) {
+  AgentSim sim(std::move(s), seed);
+  double worst = 0.0;
+  while (sim.step()) worst = std::max(worst, (sim.truth().p - sim.navigation().state().p).norm());
+  return worst;
+}
+}  // namespace
+
+TEST(BackupYaw, KeepsTheRouteWithABadCompassOrNone) {
+  for (const char* name : {"compass_offset", "no_compass"}) {
+    Scenario s = load(name);
+    EXPECT_LT(worstNavError(s, 1), 5.0) << name;
+    s.nav_channels = 3;
+    EXPECT_LT(worstNavError(s, 1), 5.0) << name << " with spares";
+    s.nav_channels = 1;
+    s.backup_yaw = false;
+    EXPECT_GT(worstNavError(s, 1), 50.0) << name;
+  }
+}
+
+TEST(BackupYaw, LeavesAGoodCompassAlone) {
+  Scenario s = load("nominal");
+  s.gps_velocity = true;
+  AgentSim without(s, 1);
+  s.backup_yaw = true;
+  AgentSim with(s, 1);
+  while (without.step()) ASSERT_TRUE(with.step());
+  EXPECT_EQ(without.truth().p, with.truth().p);
+  EXPECT_EQ(without.navigation().cov(), with.navigation().cov());
+}
+
+TEST(BackupYaw, SpoofedGpsIsStillFoundOut) {
+  // Handing over again and again would keep restarting the GPS-free solution that the test needs.
+  for (const char* compass : {"good", "off", "dead"}) {
+    Scenario s = load("gps_spoof");
+    s.gps_velocity = s.backup_yaw = true;
+    if (compass == std::string("off")) s.mag_disturbances = {{0.0, 1200.0}};
+    if (compass == std::string("dead")) s.mag_outages = {{0.0, 1200.0}};
+    s.mag_disturbance = 0.1;
+    for (int seed = 1; seed <= 4; ++seed) {
+      const RunResult r = runScenario(s, seed);
+      const Event* found = findEvent(r, "gps_spoof_detected");
+      ASSERT_NE(found, nullptr) << compass << " compass, seed " << seed;
+      EXPECT_GT(found->t, 120.0) << compass << " compass, seed " << seed;
+      EXPECT_LT(found->t, 165.0) << compass << " compass, seed " << seed;
+    }
+  }
+}
+
+TEST(BackupYaw, AHandoverRightAfterAGpsOutageDoesNotSendTheDroneHome) {
+  Scenario s = load("compass_offset");
+  s.mag_disturbance = 0.1;
+  s.mag_disturbances = {{195.0, 1200.0}};
+  s.gps_outages = {{60.0, 200.0}};
+  for (int seed = 1; seed <= 4; ++seed) {
+    const RunResult r = runScenario(s, seed);
+    EXPECT_EQ(r.outcome, "completed") << seed;
+    EXPECT_NE(findEvent(r, "yaw_backup"), nullptr) << seed;
+  }
+}
+
+TEST(BackupYaw, ACompassThatComesBackIsUsed) {
+  Scenario s = load("no_compass");
+  s.mag_outages = {{0.0, 4.0}};  // back while the drone still flies on a guess, which it contradicts
+  for (int seed = 1; seed <= 20; ++seed) {
+    EXPECT_LT(worstNavError(s, seed), 5.0) << seed;
+    const RunResult r = runScenario(s, seed);
+    const Event* backup = findEvent(r, "yaw_backup");  // only a heading found before the compass came back
+    EXPECT_TRUE(backup == nullptr || backup->t < 4.0) << seed;
+  }
+}
+
+TEST(BackupYaw, NeedsGpsVelocity) {
+  Config c;
+  c.set("backup_yaw=1");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+  c.set("gps_velocity=1");
+  EXPECT_TRUE(Scenario::fromConfig(c).backup_yaw);
+  c.set("gnss_pseudorange=1");
+  c.set("gnss_tight=1");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+}
