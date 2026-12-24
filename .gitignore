@@ -13,3 +13,5 @@ data/
 # Raw grey levels decoded from the atlas photos (python -m kestrel_tools.atlas)
 dashboard/live/assets/atlas/*/*.gray
 node_modules/
+# Local cache of wrangler dev and deploy
+.wrangler/

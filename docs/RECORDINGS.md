@@ -1,6 +1,6 @@
 # Recorded flight benchmarks
 
-[Open the interactive report](https://darthh.github.io/kestrel-autonomy/live/validation.html) · [Download the scores](results/recordings.json) · [Earlier aided EuRoC comparisons](COMMAND.md#earlier-euroc-tests-with-aiding)
+[Open the interactive report](https://kestrel-autonomy.com/live/validation.html) · [Download the scores](results/recordings.json) · [Earlier aided EuRoC comparisons](COMMAND.md#earlier-euroc-tests-with-aiding)
 
 Kestrel replays measurements from aircraft flown by other teams. The test measures horizontal drift over five seconds with a known starting state, zero initial sensor biases and **no further corrections**. It does not verify takeoff, closed-loop flight, mission completion, obstacle avoidance or airworthiness.
 
