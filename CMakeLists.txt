@@ -110,7 +110,7 @@ find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread poo
 # The software city camera, for Python and the tests; the simulator itself does not need it.
 add_library(kestrel_render STATIC src/render.cpp)
 target_link_libraries(kestrel_render PUBLIC kestrel Threads::Threads)
-target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
+target_link_libraries(kestrel_sim PRIVATE Threads::Threads ${CMAKE_DL_LIBS})  # --plugin
 if(WIN32)
   target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
   target_link_libraries(kestrel_dis PRIVATE ws2_32)
@@ -154,6 +154,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_perception.cpp
     tests/test_planner.cpp
     tests/test_platform.cpp
+    tests/test_plugin.cpp
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
@@ -175,6 +176,16 @@ if(KESTREL_BUILD_TESTS)
     tests/test_yaw_estimator.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel kestrel_render GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
+  # The example skill plug-in, and the same claiming to come from another compiler.
+  foreach(plugin figure_eight figure_eight_other)
+    add_library(${plugin} MODULE examples/figure_eight.cpp)
+    target_include_directories(${plugin} PRIVATE include)
+    target_link_libraries(${plugin} PRIVATE Eigen3::Eigen)
+    add_dependencies(kestrel_tests ${plugin})
+  endforeach()
+  target_compile_definitions(figure_eight_other PRIVATE "KESTREL_CXX_LIBRARY=\"another library\"")
+  target_link_libraries(kestrel_tests PRIVATE ${CMAKE_DL_LIBS})
+  target_compile_definitions(kestrel_tests PRIVATE KESTREL_EXAMPLE_PLUGIN="$<TARGET_FILE:figure_eight>" KESTREL_OTHER_PLUGIN="$<TARGET_FILE:figure_eight_other>")
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
 endif()

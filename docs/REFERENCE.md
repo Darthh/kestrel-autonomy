@@ -675,6 +675,8 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 | `deliver` | Flies a slung load to a point, holds it there until it hangs still and drops it (`north east hover_height`); a skill asks for the drop with `Request::release` and sees the load's offset from the cable-angle sensor |
 | `rogue` | Deliberately bad: flies straight at a point and refuses the planner's routing |
 
+A skill can also be a shared library, loaded with `kestrel_sim --plugin FILE` without rebuilding Kestrel: see [`examples/figure_eight.cpp`](../examples/figure_eight.cpp) and [how to write one](COMMAND.md#extend-the-simulator).
+
 `skill_rogue` aims the bad skill through a no-fly zone. The safety monitor, which knows nothing about skills, holds the vehicle at the edge. After 15 s the tree takes the mission away and flies home around the zone. `skill_rogue_fence` aims it past the fence, and the tree's geofence rule turns it home first. `sea_search` uses `expanding_square` from a ship to find six people drifting at 0.4 m/s in sea clutter. The tracker carries its tracks along with the current.
 
 ## Buildings

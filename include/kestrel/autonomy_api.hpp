@@ -64,4 +64,45 @@ bool registerSkill(const std::string& name, Factory factory, int api_version = k
 std::unique_ptr<Skill> makeSkill(const std::string& name, const std::vector<double>& args);
 std::vector<std::string> skillNames();
 
+// A plug-in as a shared library, loaded with `kestrel_sim --plugin FILE`. It includes this header,
+// links nothing of Kestrel's, and has in one of its files (examples/figure_eight.cpp):
+//
+//   KESTREL_PLUGIN(add) {
+//     add("my_skill", [](const std::vector<double>& args) { return std::make_unique<MySkill>(args); });
+//   }
+//
+// It runs with all the rights of the program that loads it, so load only code you trust. No scenario
+// file can load one.
+using AddSkill = std::function<void(const std::string& name, Factory factory)>;
+
+// What the two sides must agree on before a C++ object may cross from one to the other.
+struct PluginBuild {
+  int version;                   // kVersion
+  unsigned view_size, request_size;
+  const char* library;           // the C++ standard library, and its debug mode
+};
+#ifndef KESTREL_CXX_LIBRARY  // a test builds a plug-in that says something else
+#if defined(_MSC_VER)
+#define KESTREL_CXX_TEXT_(x) #x
+#define KESTREL_CXX_TEXT(x) KESTREL_CXX_TEXT_(x)
+#define KESTREL_CXX_LIBRARY "Visual C++, iterator debug level " KESTREL_CXX_TEXT(_ITERATOR_DEBUG_LEVEL)
+#elif defined(_LIBCPP_VERSION)
+#define KESTREL_CXX_LIBRARY "libc++"
+#else
+#define KESTREL_CXX_LIBRARY "libstdc++"
+#endif
+#endif
+constexpr PluginBuild kPluginBuild{kVersion, sizeof(VehicleView), sizeof(Request), KESTREL_CXX_LIBRARY};
+
+#ifdef _WIN32
+#define KESTREL_PLUGIN_EXPORT extern "C" __declspec(dllexport)
+#else
+#define KESTREL_PLUGIN_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+#define KESTREL_PLUGIN(add)                                                                                           \
+  static void kestrelPluginSkills(const kestrel::api::AddSkill& add);                                                 \
+  KESTREL_PLUGIN_EXPORT const kestrel::api::PluginBuild* kestrel_plugin_build() { return &kestrel::api::kPluginBuild; } \
+  KESTREL_PLUGIN_EXPORT void kestrel_plugin_add(const kestrel::api::AddSkill* add) { kestrelPluginSkills(*add); }      \
+  static void kestrelPluginSkills(const kestrel::api::AddSkill& add)
+
 }  // namespace kestrel::api
