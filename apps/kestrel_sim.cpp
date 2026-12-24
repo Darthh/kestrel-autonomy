@@ -7,6 +7,9 @@
 //
 //   kestrel_sim scenarios/link_loss.cfg --seeds 1-20 --threads 8 --out runs/link_loss
 //
+// --plugin loads a skill from a shared library first (kestrel/autonomy_api.hpp); the scenario then names it
+// with `skill`. It runs as part of this program, so load only code you trust.
+//
 // --log also writes telemetry.klog, a binary log of the run that kestrel_logdiff compares.
 //
 // --check scores each run against the scenario's expect_ lines, prints every check and writes
@@ -33,6 +36,7 @@
 #include "kestrel/scenario.hpp"
 #include "kestrel/scoring.hpp"
 #include "kestrel/simulation.hpp"
+#include "plugin.hpp"
 #include "scenario_cli.hpp"
 
 namespace fs = std::filesystem;
@@ -41,7 +45,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--check] [--profile FILE] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--check] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -247,6 +251,8 @@ int main(int argc, char** argv) {
         out_dir = argv[++i];
       } else if (arg == "--profile" && has_value) {
         profile = argv[++i];
+      } else if (arg == "--plugin" && has_value) {
+        loadPlugin(argv[++i]);
       } else if (arg == "--set" && has_value) {
         overrides.emplace_back(argv[++i]);
       } else if (!arg.empty() && arg[0] != '-' && scenario_path.empty()) {

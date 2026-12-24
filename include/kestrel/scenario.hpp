@@ -276,6 +276,9 @@ struct Scenario {
   std::array<double, 2> daa_fov{110.0, 15.0};
   double daa_range = 2000.0;
   std::vector<double> well_clear;
+  // How each drone tracks aircraft: "line", one straight-line filter, or "imm", which follows turns
+  // too (imm.hpp) and has avoidance keep clear of the arc as well as the line (opt-in).
+  std::string air_tracker = "line";
   // Graded alerts against every aircraft a drone tracks (opt-in, daa.hpp): do365, or a preventive,
   // a corrective and a warning volume, comma separated, each "horizontal vertical tau alert-time"
   // (m, m, s, s before losing it). They are logged and scored; what is flown stays as it was.
