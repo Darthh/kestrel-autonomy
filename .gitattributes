@@ -6,3 +6,6 @@ tools/aircraft_*.py -linguist-detectable
 tools/build_*.py -linguist-detectable
 tools/split_beam_city.py -linguist-detectable
 tools/beam_landmarks/** -linguist-detectable
+dashboard/live/assets/flight/*.bin binary
+dashboard/live/assets/beam/**/*.bin binary
+dashboard/live/assets/beam/**/*.i16 binary

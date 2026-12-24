@@ -1,7 +1,7 @@
 // Local east / north / up metres. Land cover cells are 10 m wide.
 // The surface is a vertex grid. Contacts must interpolate the triangles actually drawn.
-import { cityMesh, footprints, unpack } from "./beam-model.ts";
-import type { City, CityMeta, Footprint } from "./beam-model.ts";
+import { SECTIONS, cityMesh, footprints, unpack } from "./beam-model.ts";
+import type { City, Footprint } from "./beam-model.ts";
 
 export const WIDTH = 20000,
   HALF = WIDTH / 2,
@@ -388,7 +388,6 @@ function inset(ring: Footprint["ring"], x: number, y: number) {
 }
 
 // A city file opens with an index: how many blocks, then the column, row and section counts of each.
-const SECTIONS = ["prisms", "rings", "points", "triangles", "trees", "lights", "cars", "decks", "deckPoints"] as const;
 const WORDS = [4, 1, 2, 3, 4, 3, 4, 2, 3];
 
 export class Plains implements Terrain {
@@ -399,7 +398,7 @@ export class Plains implements Terrain {
   /** The whole map, 10 m to a pixel. The sharp photos come in tiles. */
   declare photo: HTMLImageElement;
   /** Each block's words, and how many each section has. */
-  index = new Map<number, { words: Uint16Array; counts: CityMeta["counts"] }>();
+  index = new Map<number, { words: Uint16Array; counts: Record<keyof City, number> }>();
   blocks = new Map<number, Block>();
   /** Tiles whose buildings are here. shortcut: kept once loaded, as all of them take 4 MB. */
   settled = new Set<number>();
@@ -435,7 +434,7 @@ export class Plains implements Terrain {
     for (let i = 0; i < city[0]; i++) {
       const [col, row, ...counts] = city.subarray(1 + head * i, 1 + head * (i + 1));
       const words = city.subarray(at, (at += counts.reduce((sum, count, k) => sum + count * WORDS[k], 0)));
-      this.index.set(this.key(col, row), { words, counts: Object.fromEntries(SECTIONS.map((name, k) => [name, counts[k]])) as CityMeta["counts"] });
+      this.index.set(this.key(col, row), { words, counts: Object.fromEntries(SECTIONS.map((name, k) => [name, counts[k]])) as Record<keyof City, number> });
     }
     if (at !== city.length) throw Error("Incomplete city data.");
     this.settled.add(tile);
@@ -484,7 +483,7 @@ export class Plains implements Terrain {
     const entry = this.index.get(key);
     block = { x, y, city: null, solids: [] };
     if (entry) {
-      block.city = unpack(entry.words.slice().buffer, entry.counts);
+      block.city = unpack(entry.words.slice().buffer, SECTIONS.map((name) => entry.counts[name])).city;
       block.solids = footprints(block.city).map((part) => {
         const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
         const ring = part.ring.map(place);

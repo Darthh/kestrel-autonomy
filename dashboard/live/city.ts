@@ -1,45 +1,92 @@
-// A KestrelBeam city as the station and the simulator use it: the ground, and every building,
-// boat and bridge deck, in metres north and east of a field site's launch point.
-import { SIZE, footprints, unpack } from "./beam-model.ts";
-import type { City as Words, CityMeta, Footprint } from "./beam-model.ts";
+// The buildings of KestrelBeam round a field site, as the station and the simulator use them: the ground, and every building,
+// boat and bridge deck, in metres north and east of the site's launch point.
+import { Area, TILE } from "./beam-area.ts";
+import type { Part } from "./beam-area.ts";
+import { footprints } from "./beam-model.ts";
+import type { Footprint } from "./beam-model.ts";
 
-/** Field sites that lie inside a KestrelBeam city, with the city's folder. */
-export const cities: Record<string, string> = {
-  "mission-bay": "mission-bay",
-  "san-diego": "san-diego",
-  "pacific-beach": "mission-bay",
-  "la-jolla": "la-jolla",
-  miramar: "miramar",
-  oceanside: "oceanside",
+/** A square of tiles of one KestrelBeam area: its first column and row, from the north-west. */
+export interface Window {
+  area: string;
+  at: [col: number, row: number];
+}
+/** Tiles on each side of a window. */
+const SIDE = 8;
+/** Field sites with buildings, and the window round each. */
+export const cities: Record<string, Window> = {
+  "mission-bay": { area: "san-diego", at: [28, 20] },
+  "san-diego": { area: "san-diego", at: [33, 27] },
+  "pacific-beach": { area: "san-diego", at: [28, 20] },
+  "la-jolla": { area: "san-diego", at: [25, 10] },
+  miramar: { area: "san-diego", at: [35, 8] },
+  oceanside: { area: "north-county", at: [15, 15] },
 };
 
 /** The most buildings the simulator takes (scenario.cpp). */
 const MOST = 10000;
 
-/** Reads heights on the city's own grid; geography.ts's FieldSite does. */
-interface Grid {
-  heightAtUV(u: number, v: number): number;
-  local(lat: number, lng: number): [n: number, e: number];
-}
-
 export class City {
-  declare key: string;
-  declare grid: Grid;
+  declare window: Window;
+  declare area: Area;
   declare parts: Footprint[];
-  /** Where the launch point lies in the city's frame, north and east of its middle. */
+  /** Where the launch point lies in the area's frame, north and east of its middle. */
   declare north: number;
   declare east: number;
-  constructor(key: string, meta: CityMeta, words: ArrayBuffer, grid: Grid, launch: [lat: number, lng: number]) {
-    this.key = key;
-    this.grid = grid;
-    [this.north, this.east] = grid.local(...launch);
-    this.parts = footprints(unpack(words, meta.counts) as Words);
+  static async load(window: Window, launch: [lat: number, lng: number]) {
+    const area = await Area.read(window.area);
+    const tiles = windowTiles(area, window);
+    const [skyline, ...blocks] = await Promise.all([area.districts(), ...tiles.map((tile) => area.block(tile).then(({ part }) => [part]))]);
+    return new City(window, area, [...skyline, ...blocks.flat()], launch);
   }
-  /** Ground height above NAVD 88 at metres from the launch point, or null outside the city. */
+  constructor(window: Window, area: Area, parts: Part[], launch: [lat: number, lng: number]) {
+    Object.assign(this, { window, area });
+    [this.east, this.north] = area.place(...launch);
+    const [west, south, east, north] = this.box();
+    const inside = ([x, y]: [number, number]) => x > west && x < east && y > south && y < north;
+    this.parts = parts.flatMap(({ x, y, span, city }) =>
+      Math.abs(x - (west + east) / 2) > (SIDE * TILE + span) / 2 || Math.abs(y - (south + north) / 2) > (SIDE * TILE + span) / 2
+        ? []
+        : footprints(city, span)
+            .map((part) => {
+              const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
+              return { ...part, ring: part.ring.map(place), ...(part.holes && { holes: part.holes.map((hole) => hole.map(place)) }) };
+            })
+            .filter(({ ring }) => ring.some(inside))
+    );
+  }
+  /** The window's west, south, east and north in the area's frame. */
+  box() {
+    const [width, height] = this.area.meta.size,
+      [col, row] = this.window.at;
+    const [west, north] = [col * TILE - width / 2, height / 2 - row * TILE];
+    return [west, north - SIDE * TILE, west + SIDE * TILE, north];
+  }
+  /** Ground height above NAVD 88 at metres from the launch point, or null outside the window. */
   ground(n: number, e: number) {
-    const u = 0.5 + (e + this.east) / SIZE,
-      v = 0.5 - (n + this.north) / SIZE;
-    return u < 0 || v < 0 || u > 1 || v > 1 ? null : this.grid.heightAtUV(u, v);
+    const [x, y] = [e + this.east, n + this.north],
+      [west, south, east, north] = this.box();
+    return x < west || x > east || y < south || y > north ? null : this.area.height(x, y);
+  }
+  /** The photo of each tile and the ground it covers in metres from the launch point: south, west, north and east. */
+  photos() {
+    const { cols } = this.area;
+    return windowTiles(this.area, this.window).map((tile) => {
+      const [x, y] = this.area.middle(tile),
+        [n, e] = [y - this.north, x - this.east];
+      return { url: this.area.file("far", tile % cols, Math.floor(tile / cols)), box: [n - TILE / 2, e - TILE / 2, n + TILE / 2, e + TILE / 2] };
+    });
+  }
+  /** The files that the window's part of the area needs without a connection. */
+  files() {
+    const { area } = this,
+      { cols, path } = area;
+    const tiles = windowTiles(area, this.window).map((tile) => [tile % cols, Math.floor(tile / cols)]);
+    return [
+      ...["site.json", "height.i16", "city.bin", "water.png", "landmarks.bin", "whole.webp", "whole-small.webp"].map((name) => path + name),
+      ...["site.json", "height.i16", "water.png", "photo.webp", "photo-small.webp"].map((name) => "assets/beam/around/" + name),
+      ...tiles.flatMap(([col, row]) => [area.file("block", col, row), area.file("far", col, row)]),
+      ...new Set(tiles.map(([col, row]) => area.file("mid", col >> 2, row >> 2))),
+    ];
   }
   /** The parts within `margin` of a box of ground [south, west, north, east], tallest first. */
   near([s, w, n, e]: number[], margin: number) {
@@ -71,4 +118,9 @@ export class City {
     }
     return out.join(" ");
   }
+}
+
+/** The window's tiles that are not open sea. */
+function windowTiles(area: Area, { at: [col, row] }: Window) {
+  return Array.from({ length: SIDE * SIDE }, (_, i) => area.tile(col + (i % SIDE), row + Math.floor(i / SIDE))).filter(area.kind);
 }

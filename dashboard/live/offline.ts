@@ -4,11 +4,12 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 const cacheName = "kestrel-command-1-" + sw.registration.scope;
 sw.addEventListener("activate", (e) => e.waitUntil(sw.clients.claim()));
 sw.addEventListener("message", (e) => {
-  // The folders of the site's wider map and, where it has one, its KestrelBeam city.
+  // The folder of the site's wider map and, where it has one, the files of its part of KestrelBeam.
   const { atlas, city } = (e.data ?? {}) as { atlas?: unknown; city?: unknown },
     port = e.ports[0],
     folder = (v: unknown): v is string => typeof v === "string" && /^[a-z-]+$/.test(v);
-  if (!port || !folder(atlas) || (city !== undefined && !folder(city))) return;
+  if (!port || !folder(atlas)) return;
+  if (city !== undefined && !(Array.isArray(city) && city.every((v) => typeof v === "string" && /^assets\/beam\/[a-z-]+\/[a-z0-9-]+\.[a-z0-9]+$/.test(v)))) return;
   const files = [
     "./",
     "index.html",
@@ -44,6 +45,7 @@ sw.addEventListener("message", (e) => {
     "terrain.js",
     "city.js",
     "city-view.js",
+    "beam-area.js",
     "beam-model.js",
     "beam-scene.js",
     "beam-shaders.js",
@@ -103,12 +105,7 @@ sw.addEventListener("message", (e) => {
     ...["site.json", "aerial.webp", "aerial-small.webp", "height.i16", "relief.webp", "water.png"].map(
       (x) => "assets/atlas/" + atlas + "/" + x
     ),
-    ...(city
-      ? [
-          "site.json", "height.i16", "city.bin", "streets.bin", "water.png", "landmarks.bin", "whole.webp", "whole-small.webp",
-          ...Array.from({ length: 49 }, (_, i) => "far-" + Math.floor(i / 7) + (i % 7) + ".webp"),
-        ].map((x) => "assets/beam/" + city + "/" + x)
-      : []),
+    ...((city as string[] | undefined) ?? []),
   ];
   e.waitUntil(
     caches

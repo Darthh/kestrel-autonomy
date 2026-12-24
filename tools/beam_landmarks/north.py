@@ -1,5 +1,5 @@
 """La Jolla, Miramar and Oceanside: Scripps Pier, Geisel Library, the Salk Institute, Mount Soledad, the San Diego Temple
-and La Valencia; the flight line at Miramar; Oceanside Pier, Mission San Luis Rey and the Top Gun House."""
+and La Valencia; the flight line at Miramar; Oceanside Pier, Mission San Luis Rey and the Top Gun House; San Onofre's domes."""
 import math
 
 import numpy as np
@@ -149,7 +149,8 @@ def soledad(city):
             low = min(city.ground(*p) for p in ring)  # the walls step down with the hill
             m.prism(ring, low - 0.5, low + 1.7, "black", "stone")
     fx, fy = x + 14, y + 3
-    m.tube([(fx, fy, g), (fx, fy, g + 21)], [0.2, 0.1], "white", 8)
+    foot = city.ground(fx, fy) - 0.3  # the hill falls away beside the cross
+    m.tube([(fx, fy, foot), (fx, fy, g + 21)], [0.2, 0.1], "white", 8)
     flag(m, fx, fy, g + 20.6, 4.4)
     yield m
     mx, my = -268, -2432
@@ -482,6 +483,30 @@ def topgun(city):
             m.box(0.6, 1.5, -4.28, -4.2, 0.7, 2.9, "white")
             m.box(3.2, 4.6, 0.6, 1.4, 5.5, 9.4, "brick")
         m.solid(rect(-5.6, 5.6, -4.2, 4.2), -0.5, 7)
+    return m
+
+
+def onofre(city):
+    """San Onofre Nuclear Generating Station (1983, shut since 2013): the two containment domes. Their places and heights are the
+    2016 coastal lidar's; the halls between them are the survey's own."""
+    spots = [city.spot(33.369231, -117.555475), city.spot(33.368594, -117.55427)]
+    m = Model("San Onofre Nuclear Generating Station", clear=[circle(26, 24, *spot) for spot in spots], near=4000)
+    for spot in spots:
+        g = city.ground(*spot)
+        with m.at(*spot, 0, 45):
+            m.lathe([(24, g - 1), (24, 35.8)], "concrete", 48)
+            m.lathe([(24.6, 33.6), (24.6, 35.4), (24, 35.8)], "pale", 48)
+            m.dome(24, 24, 35.8, "pale", 48, steps=10)
+            arch = [(24.3 * math.cos(t), 0, 35.8 + 24.3 * math.sin(t)) for t in np.linspace(0, math.pi, 25)]
+            m.tube(arch, 0.5, "concrete", 4)  # the walkway over the top
+            with m.detail(1):
+                m.lathe([(2.2, 59.6), (2.2, 60.6), (0.1, 60.8)], "steel", 12)
+                for k in range(8):
+                    a = math.radians(45 * k + 22.5)
+                    m.beam((24.4 * math.cos(a), 24.4 * math.sin(a), g), (24.4 * math.cos(a), 24.4 * math.sin(a), 35.8), 1.6, 1.0, "pale")
+            m.solid(circle(24, 20), g - 1, 36)
+            m.solid(circle(19, 20), 36, 52)
+            m.solid(circle(10, 16), 52, 60)
     return m
 
 

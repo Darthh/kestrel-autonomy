@@ -53,20 +53,16 @@ The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAss
 
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in squares, and **Area** switches between them. San Diego covers 20 × 20 km, La Jolla and UTC 16 × 16 km, and the others 8 × 8 km. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
+Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
 
 | Area | Holds |
 | --- | --- |
-| San Diego | Downtown, the bay and the Coronado Bridge, from Mission Bay and Mission Valley to National City and the Chula Vista bayfront, and from Point Loma to Encanto |
-| Mission Bay | The bay and its islands, SeaWorld, Mission Beach, Ocean Beach Pier and Old Town |
-| Pacific Beach | The north-west of the Mission Bay square, with Crystal Pier |
-| La Jolla and UTC | The cove, Scripps Pier, Mount Soledad, UC San Diego, the towers of UTC, Sorrento Valley and Sorrento Mesa, from Pacific Beach to Torrey Pines State Reserve |
-| Miramar | The air station, Miramar Road and the south of Mira Mesa |
-| Oceanside | The pier, the harbor and downtown, inland to Mission San Luis Rey |
+| San Diego | From Del Mar and Poway to Coronado, Chula Vista and Otay Ranch: La Jolla, Miramar, Mission Bay, downtown and the bay |
+| North County | From San Onofre and Oceanside to Solana Beach and Rancho Bernardo: Camp Pendleton, Carlsbad, Vista, San Marcos, Escondido and Encinitas |
 
-The buttons under **Area** go to its landmarks, and **Go to** lists its towns, neighborhoods and a few more landmarks. Hundreds of buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, Snapdragon Stadium, the ships at Naval Base San Diego, the Giant Dipper and Geisel Library.
+The buttons under **Area** go to a few of its best known places, and the names on the map lead to all the others. Zoom out for the names of the cities, and select one to go there. Hundreds of buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, Snapdragon Stadium, the ships at Naval Base San Diego, Scripps Pier, Geisel Library, Oceanside Pier and the domes of San Onofre.
 
-**Landmarks** shows or hides the names of well-known places, such as USS Midway, Petco Park, the San Diego Zoo, Naval Base San Diego and Liberty Station. **Companies** does the same for the logo and name of companies with their headquarters there, such as Sempra and Shield AI downtown, and Qualcomm and LPL Financial near UTC. Select a name to go there. Where two would overlap, the better known one shows until you come closer.
+**Landmarks** shows or hides the names of towns, neighborhoods and well-known places, such as La Jolla Cove, Petco Park, the San Diego Zoo and Legoland. **Companies** does the same for the logo and name of companies with their headquarters there, such as Sempra and Shield AI downtown, and Qualcomm and LPL Financial near UTC. Where two would overlap, the better known one shows until you come closer.
 
 **How to get around**, on the left, lists the controls below, and those of your aircraft while you fly. Select its title to fold it away.
 

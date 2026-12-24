@@ -301,13 +301,16 @@ class Model(Shape):
         points = np.concatenate([r[4].reshape(-1, 3)[:, :2] for r in self.runs] or [np.array([p[1:3] for p in self.placed])])
         return (points.min(0) + points.max(0)) / 2
 
-    def moved(self, east, north):
-        """The whole model, finished, somewhere else."""
-        by = np.array([east, north, 0.0])
-        self.runs = [(material, level, foot, smooth, quads + by, along) for material, level, foot, smooth, quads, along in self.runs]
-        self.placed = [(name, x + east, y + north, z, turn, scale) for name, x, y, z, turn, scale in self.placed]
-        self.solids = [(ring + by[:2], z0, z1) for ring, z0, z1 in self.solids]
-        self.clear, self.wash = ([ring[:, :2] + by[:2] for ring in rings] for rings in (self.clear, self.wash))
+    def moved(self, east, north, turn=0.0):
+        """The whole model, finished, somewhere else, and turned about its middle by some degrees."""
+        middle = np.array([*self.middle(), 0.0])
+        spin, to = turned(turn), middle + [east, north, 0.0]
+        go = lambda points: (points - middle) @ spin.T + to
+        flat = lambda ring: go(np.column_stack([ring[:, :2], np.zeros(len(ring))]))[:, :2]
+        self.runs = [(material, level, foot, smooth, go(quads), along) for material, level, foot, smooth, quads, along in self.runs]
+        self.placed = [(name, *go(np.array([x, y, z], float)), around + turn, scale) for name, x, y, z, around, scale in self.placed]
+        self.solids = [(flat(ring), z0, z1) for ring, z0, z1 in self.solids]
+        self.clear, self.wash = ([flat(ring) for ring in rings] for rings in (self.clear, self.wash))
         return self
 
     def part(self, name, build):
