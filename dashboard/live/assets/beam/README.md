@@ -25,7 +25,7 @@ An area is cut into 56 × 43 tiles of 1 km. RRCC in a file's name is the tile's 
 | `water.png` | The sea, the bays and the lakes, 20 m per pixel | Overture Maps and OpenStreetMap |
 | `site.json` | The latitude and longitude of the middle, the size, and a digit for each tile: 0 open sea, 1 without a sharp photo, 2 with one | |
 
-The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them, and [`beam-area.ts`](../../beam-area.ts) and [`city.py`](../../../../tools/kestrel_tools/city.py) read them.
+The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them. [`beam-area.ts`](../../beam-area.ts) reads them for the KestrelBeam page, which does not load the flight engine, and [`city.cpp`](../../../../src/city.cpp) for the Python camera ([`city.py`](../../../../tools/kestrel_tools/city.py)). `city.cpp` also gives the ground station and the Drone Simulator the outlines that their flights can hit.
 
 ## How the city is made
 

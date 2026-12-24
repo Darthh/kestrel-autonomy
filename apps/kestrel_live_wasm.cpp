@@ -3,17 +3,22 @@
 // Commands return 0 on success, or 1 with the reason in kl_error().
 #include <emscripten/emscripten.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "kestrel/city.hpp"
 #include "kestrel/live.hpp"
 #include "kestrel/vehicle.hpp"
 
 namespace {
 std::unique_ptr<kestrel::LiveSession> session;
 std::string out, error;
+std::vector<double> solids;
 
 // The pilot's quad is independent of the station's mission, recorder and time scale.
 std::unique_ptr<kestrel::Rotorcraft> quad;
@@ -79,6 +84,35 @@ EMSCRIPTEN_KEEPALIVE int kl_fail(int agent) { return guarded([&] { session->fail
 EMSCRIPTEN_KEEPALIVE int kl_outage(const char* key, double seconds) { return guarded([&] { session->outage(key, seconds); }); }
 EMSCRIPTEN_KEEPALIVE int kl_wind(double speed, double from_deg) { return guarded([&] { session->setWind(speed, from_deg); }); }
 EMSCRIPTEN_KEEPALIVE int kl_rewind(double target) { return guarded([&] { session->rewind(target); }); }
+
+// Everything solid in a part of a city (city.hpp), from the words of its sections and how many records each has. The
+// part spreads over `span` metres round (x, y). Returns how many there are, then for each its base, top, rise and
+// number of rings, and for each ring its number of corners and their places. Null for a part that is damaged.
+EMSCRIPTEN_KEEPALIVE const double* kl_footprints(const char* words, int bytes, const std::uint32_t* counts, double span, double x, double y) {
+  try {
+    kestrel::CityPart::Counts sizes{};
+    std::copy_n(counts, sizes.size(), sizes.begin());
+    std::size_t end = 0;
+    const kestrel::CityPart part({words, static_cast<std::size_t>(bytes)}, end, sizes, {x, y}, span);
+    std::vector<kestrel::Footprint> found;
+    part.addPrisms(found);
+    part.addDecks(found);
+    solids = {static_cast<double>(found.size())};
+    const auto add = [](const std::vector<Eigen::Vector2d>& ring) {
+      solids.push_back(static_cast<double>(ring.size()));
+      for (const auto& p : ring) solids.insert(solids.end(), {p.x(), p.y()});
+    };
+    for (const kestrel::Footprint& f : found) {
+      solids.insert(solids.end(), {f.base, f.top, f.rise, static_cast<double>(1 + f.holes.size())});
+      add(f.ring);
+      for (const auto& hole : f.holes) add(hole);
+    }
+    return solids.data();
+  } catch (const std::exception& e) {
+    error = e.what();
+    return nullptr;
+  }
+}
 
 EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw, int profile) {
   kestrel::RotorSpec spec;
