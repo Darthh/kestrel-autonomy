@@ -890,12 +890,13 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.slung_mass == 0.0 || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1 && !s.ship),
           "slung_mass needs rotor_model on a single multirotor flying from a pad");
   require(!s.motor_fdi || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1), "motor_fdi needs rotor_model on a single multirotor");
-  require(s.trajectory == "waypoints" || s.trajectory == "minsnap", "trajectory must be waypoints or minsnap");
+  require(s.trajectory == "waypoints" || s.trajectory == "minsnap" || s.trajectory == "flythrough", "trajectory must be waypoints, minsnap or flythrough");
+  require(s.trajectory != "flythrough" || (s.airframe == "multirotor" && s.agents == 1 && s.mission_type == "survey"), "trajectory = flythrough is for a single multirotor flying a survey");
   require(s.mission_end == "rtl" || s.mission_end == "land" || s.mission_end == "hold", "mission_end must be rtl, land or hold");
   require((s.waypoints.empty() && s.mission_end == "rtl") ||
-              (s.agents == 1 && s.mission_type == "survey" && s.skill.empty() && s.trajectory == "waypoints" && !s.ship),
+              (s.agents == 1 && s.mission_type == "survey" && s.skill.empty() && s.trajectory != "minsnap" && !s.ship),
           "waypoints and mission_end are for a single vehicle flying legs from a pad: no swarm, track mission, skill, minsnap or ship");
-  require(s.trajectory == "waypoints" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
+  require(s.trajectory != "minsnap" || s.airframe == "multirotor", "a minsnap trajectory is for a multirotor");
   require(!s.wing_aero || s.airframe != "multirotor", "wing_aero needs a vtol or tailsitter airframe");
   for (const auto& [agent, at] : s.agent_returns) {
     require(agent < s.agents && at >= 0.0, "agent_returns entries need an existing agent and t >= 0");
