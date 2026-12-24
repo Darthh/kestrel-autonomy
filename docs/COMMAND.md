@@ -265,6 +265,15 @@ The 3D view combines mapped terrain with illustrative objects, effects and model
 
 The [C++ skill interface](../include/kestrel/autonomy_api.hpp) exposes `kestrel::api::registerSkill` and `kVersion`. See [built-in examples](../src/skills.cpp). A factory creates a new skill for each instance. While active, the simulator calls it at 10 Hz with time, position and velocity estimates in local north/east/down coordinates, horizontal uncertainty, energy percentage and mission altitude.
 
+A C++ skill can also be a shared library, so Kestrel itself is not rebuilt. [`examples/figure_eight.cpp`](../examples/figure_eight.cpp) is a complete one in 70 lines: include the header, write the skill, and list it with `KESTREL_PLUGIN`.
+
+```sh
+c++ -std=c++17 -O2 -shared -fPIC -I include -I /usr/include/eigen3 examples/figure_eight.cpp -o figure_eight.so
+./build/kestrel_sim scenarios/nominal.cfg --plugin ./figure_eight.so --set skill=figure_eight --set "skill_args=250 0 60 1"
+```
+
+Use the compiler and settings Kestrel was built with. A plug-in for another interface version or C++ library is refused with the reason. Only the command line can load one: a scenario file never does.
+
 Build with `-DKESTREL_PYTHON=ON` and the Python dependencies in [requirements.txt](../requirements.txt). Run from the repository root with `PYTHONPATH=tools`. This Python example holds for three simulation seconds, then finishes.
 
 ```python

@@ -36,12 +36,14 @@ endif()
 
 add_library(kestrel
   src/bt.cpp
+  src/companion.cpp
   src/config.cpp
   src/daa.cpp
   src/dis.cpp
   src/fdi.cpp
   src/link_budget.cpp
   src/gnss.cpp
+  src/imm.cpp
   src/integrity.cpp
   src/live.cpp
   src/mapnav.cpp
@@ -51,6 +53,7 @@ add_library(kestrel
   src/nav_filter.cpp
   src/yaw_estimator.cpp
   src/perception.cpp
+  src/pilot.cpp
   src/aero.cpp
   src/trainer.cpp
   src/avoidance.cpp
@@ -95,7 +98,7 @@ target_include_directories(kestrel_device PUBLIC firmware)
 add_executable(kestrel_firmware_host firmware/main_host.cpp)
 target_link_libraries(kestrel_firmware_host PRIVATE kestrel_device)
 
-foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_dis)
+foreach(app kestrel_sim kestrel_swarm kestrel_utm kestrel_replay kestrel_bench kestrel_hil_feed kestrel_logdiff kestrel_mavlink kestrel_pilot kestrel_dis)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} PRIVATE kestrel kestrel_device)
   set_target_properties(${app} PROPERTIES
@@ -107,10 +110,11 @@ find_package(Threads REQUIRED)  # kestrel_sim --seeds runs seeds on a thread poo
 # The software city camera, for Python and the tests; the simulator itself does not need it.
 add_library(kestrel_render STATIC src/render.cpp)
 target_link_libraries(kestrel_render PUBLIC kestrel Threads::Threads)
-target_link_libraries(kestrel_sim PRIVATE Threads::Threads)
+target_link_libraries(kestrel_sim PRIVATE Threads::Threads ${CMAKE_DL_LIBS})  # --plugin
 if(WIN32)
   target_link_libraries(kestrel_mavlink PRIVATE ws2_32)
   target_link_libraries(kestrel_dis PRIVATE ws2_32)
+  target_link_libraries(kestrel_pilot PRIVATE ws2_32)
 endif()
 set_target_properties(kestrel_firmware_host PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
@@ -134,10 +138,12 @@ if(KESTREL_BUILD_TESTS)
     tests/test_route3d.cpp
     tests/test_obstacle_map.cpp
     tests/test_render.cpp
+    tests/test_companion.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
+    tests/test_imm.cpp
     tests/test_integrity.cpp
     tests/test_gnss.cpp
     tests/test_live.cpp
@@ -148,6 +154,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_perception.cpp
     tests/test_planner.cpp
     tests/test_platform.cpp
+    tests/test_plugin.cpp
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
@@ -169,6 +176,16 @@ if(KESTREL_BUILD_TESTS)
     tests/test_yaw_estimator.cpp)
   target_link_libraries(kestrel_tests PRIVATE kestrel kestrel_render GTest::gtest_main Threads::Threads)
   target_compile_definitions(kestrel_tests PRIVATE KESTREL_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scenarios")
+  # The example skill plug-in, and the same claiming to come from another compiler.
+  foreach(plugin figure_eight figure_eight_other)
+    add_library(${plugin} MODULE examples/figure_eight.cpp)
+    target_include_directories(${plugin} PRIVATE include)
+    target_link_libraries(${plugin} PRIVATE Eigen3::Eigen)
+    add_dependencies(kestrel_tests ${plugin})
+  endforeach()
+  target_compile_definitions(figure_eight_other PRIVATE "KESTREL_CXX_LIBRARY=\"another library\"")
+  target_link_libraries(kestrel_tests PRIVATE ${CMAKE_DL_LIBS})
+  target_compile_definitions(kestrel_tests PRIVATE KESTREL_EXAMPLE_PLUGIN="$<TARGET_FILE:figure_eight>" KESTREL_OTHER_PLUGIN="$<TARGET_FILE:figure_eight_other>")
   include(GoogleTest)
   gtest_discover_tests(kestrel_tests DISCOVERY_TIMEOUT 60)
 endif()
@@ -182,7 +199,7 @@ if(KESTREL_PYTHON)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
   set_target_properties(kestrel kestrel_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp bindings/pilot.cpp)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp)
   target_link_libraries(kestrel_py PRIVATE kestrel kestrel_render)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)
@@ -190,7 +207,7 @@ endif()
 
 # pip install: the module, the programs and the scenarios inside the Python package.
 if(SKBUILD)
-  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_dis kestrel_logdiff kestrel_replay)
+  set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_utm kestrel_mavlink kestrel_pilot kestrel_dis kestrel_logdiff kestrel_replay)
   add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS})
   install(TARGETS kestrel_py LIBRARY DESTINATION .)
   install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)

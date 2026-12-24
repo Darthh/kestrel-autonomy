@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <stdexcept>
 #include <utility>
 
 #include "kestrel/sha256.hpp"
@@ -46,6 +48,10 @@ int crcExtra(std::uint32_t msgid) {
     case HomePosition::kId: return 104;
     case ExtendedSysState::kId: return 130;
     case AutopilotVersion::kId: return 178;
+    case EstimatorStatus::kId: return 163;
+    case EkfStatusReport::kId: return 71;
+    case DistanceSensor::kId: return 85;
+    case StatusText::kId: return 83;
     case HilActuatorControls::kId: return 47;
     case HilSensor::kId: return 108;
     case HilGps::kId: return 124;
@@ -72,6 +78,19 @@ std::uint64_t signingTime() {
   constexpr std::int64_t kEpoch2015 = 1420070400;  // 2015-01-01 00:00 UTC in Unix seconds
   const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
   return static_cast<std::uint64_t>(std::max<std::int64_t>(0, us / 10 - kEpoch2015 * 100000));
+}
+
+std::array<std::uint8_t, 32> readSigningKey(const std::string& path) {
+  std::ifstream in(path);
+  std::string hex;
+  in >> hex;
+  if (hex.rfind("\xEF\xBB\xBF", 0) == 0) hex.erase(0, 3);  // a UTF-8 byte-order mark, as Windows PowerShell 5 writes
+  if (hex.size() != 64 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+    throw std::invalid_argument("--signing-key wants a file holding the 32-byte key as 64 hex digits: " + path);
+  }
+  std::array<std::uint8_t, 32> key{};
+  for (std::size_t i = 0; i < key.size(); ++i) key[i] = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+  return key;
 }
 
 std::vector<std::uint8_t> encode(const Frame& frame, Signing* signing) {
