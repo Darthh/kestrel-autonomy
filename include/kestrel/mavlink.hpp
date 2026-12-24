@@ -53,6 +53,7 @@ struct Signing {
   const char* check(const Frame& frame);
 };
 std::uint64_t signingTime();  // now, in signing timestamp units, from the system clock
+std::array<std::uint8_t, 32> readSigningKey(const std::string& path);  // a file with the key as 64 hex digits
 
 // One v2 frame; trailing zero bytes of the payload are cut, as the spec asks. Signed when
 // `signing` is given, with its timestamp advanced by one.
@@ -385,6 +386,48 @@ struct AutopilotVersion {
   template <class F> void fields(F& f) {
     f(capabilities, uid, flight_sw_version, middleware_sw_version, os_sw_version, board_version, vendor_id, product_id);
   }
+};
+
+// What a companion computer reads from PX4 and ArduPilot (companion.hpp).
+struct EstimatorStatus {
+  static constexpr std::uint32_t kId = 230;
+  std::uint64_t time_usec = 0;
+  float vel_ratio = 0, pos_horiz_ratio = 0, pos_vert_ratio = 0, mag_ratio = 0, hagl_ratio = 0, tas_ratio = 0;
+  float pos_horiz_accuracy = 0, pos_vert_accuracy = 0;  // m
+  std::uint16_t flags = 0;
+  template <class F> void fields(F& f) {
+    f(time_usec, vel_ratio, pos_horiz_ratio, pos_vert_ratio, mag_ratio, hagl_ratio, tas_ratio, pos_horiz_accuracy, pos_vert_accuracy, flags);
+  }
+};
+struct EkfStatusReport {  // ArduPilot's own: each a ratio to its limit
+  static constexpr std::uint32_t kId = 193;
+  float velocity_variance = 0, pos_horiz_variance = 0, pos_vert_variance = 0, compass_variance = 0, terrain_alt_variance = 0;
+  std::uint16_t flags = 0;
+  float airspeed_variance = 0;  // extension
+  template <class F> void fields(F& f) {
+    f(velocity_variance, pos_horiz_variance, pos_vert_variance, compass_variance, terrain_alt_variance, flags, airspeed_variance);
+  }
+};
+struct DistanceSensor {
+  static constexpr std::uint32_t kId = 132;
+  std::uint32_t time_boot_ms = 0;
+  std::uint16_t min_distance = 0, max_distance = 0, current_distance = 0;  // cm
+  std::uint8_t type = 0, id = 0, orientation = 0, covariance = 0;          // orientation 25: down
+  float horizontal_fov = 0, vertical_fov = 0;                               // extensions
+  std::array<float, 4> quaternion{};
+  std::uint8_t signal_quality = 0;
+  template <class F> void fields(F& f) {
+    f(time_boot_ms, min_distance, max_distance, current_distance, type, id, orientation, covariance, horizontal_fov, vertical_fov,
+      quaternion, signal_quality);
+  }
+};
+struct StatusText {
+  static constexpr std::uint32_t kId = 253;
+  std::uint8_t severity = 0;
+  std::array<char, 50> text{};
+  std::uint16_t id = 0;  // extension
+  std::uint8_t chunk_seq = 0;
+  template <class F> void fields(F& f) { f(severity, text, id, chunk_seq); }
 };
 
 // MAV_CMD values Kestrel's own autopilot understands, in a mission or fence or as a command.
