@@ -291,6 +291,7 @@ export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSam
     imu_fault: ["Critical", "IMU fault", "An accelerometer or gyro axis is stuck, so that IMU can no longer be trusted. " + detail],
     obstacle_mapped: ["Info", "Obstacle found", "The lidar sees something the map lacks. The route goes round it."],
     nav_channel_switch: ["Warning", "Navigation changed over", "The aircraft now flies on a spare set of sensors and its own filter. Channel " + detail],
+    yaw_backup: ["Warning", "Heading from GPS velocity", "The compass is out of use: the aircraft now finds its heading from GPS velocity. " + detail],
     gps_lost: ["Warning", "GPS lost", "Navigation continues on visual odometry and inertial sensors. Expect uncertainty to grow."],
     vo_lost: ["Warning", "Visual odometry lost", "Without GPS as well, the estimate drifts on inertial sensors alone."],
     link_lost: ["Warning", "Command link lost", "No heartbeat from the ground. After " + fixed(limits.link_timeout) + " s the aircraft returns home."],

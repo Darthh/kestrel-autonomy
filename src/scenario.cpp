@@ -150,6 +150,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"accel_bias0", &SensorSpec::accel_bias0},     {"gyro_bias0", &SensorSpec::gyro_bias0},
     {"accel_bias_rw", &SensorSpec::accel_bias_rw}, {"gyro_bias_rw", &SensorSpec::gyro_bias_rw},
     {"gps_sigma_h", &SensorSpec::gps_sigma_h},     {"gps_sigma_v", &SensorSpec::gps_sigma_v},
+    {"gps_vel_sigma", &SensorSpec::gps_vel_sigma},
     {"baro_sigma", &SensorSpec::baro_sigma},       {"mag_sigma", &SensorSpec::mag_sigma},
     {"vo_sigma", &SensorSpec::vo_sigma},           {"vo_bias_sigma", &SensorSpec::vo_bias_sigma},
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
@@ -234,7 +235,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep",
-      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
+      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
@@ -352,6 +353,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.gnss_rate_sigma > 0.0 && s.gnss_rate_sigma <= 5.0, "gnss_rate_sigma must be in (0, 5] m/s");
   require(s.gnss_multipath >= 0.0 && s.gnss_multipath <= 10.0, "gnss_multipath must be in [0, 10] m");
   require(s.gnss_multipath_tau > 0.0 && s.gnss_multipath_tau <= 3600.0, "gnss_multipath_tau must be in (0, 3600] s");
+  s.gps_velocity = integer(c, "gps_velocity", 0, 0, 1) != 0;
+  require(!s.gps_velocity || !s.gnss_tight, "gnss_tight fuses range rates already: leave gps_velocity out");
+  require(s.sensors.gps_vel_sigma > 0.0, "gps_vel_sigma must be positive");
+  s.backup_yaw = integer(c, "backup_yaw", 0, 0, 1) != 0;
+  require(!s.backup_yaw || s.gps_velocity, "backup_yaw needs gps_velocity = 1");
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
   s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
   s.gyro_offsets = parseWindows(c, "gyro_offsets");
@@ -364,6 +370,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.baro_bias = c.number("baro_bias", s.baro_bias);
   s.mag_disturbances = parseWindows(c, "mag_disturbances");
   s.mag_disturbance = c.number("mag_disturbance", s.mag_disturbance);
+  s.mag_outages = parseWindows(c, "mag_outages");
   s.no_fly_zones = parseZones(c, "no_fly_zones");
   for (Zone& z : parseAreas(c.text("fence_areas", ""))) s.no_fly_zones.push_back(std::move(z));
   s.path_planning = c.number("path_planning", 1.0) != 0.0;
