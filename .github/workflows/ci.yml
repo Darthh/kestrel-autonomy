@@ -216,6 +216,11 @@ jobs:
         with:
           name: github-pages
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm ci --omit=dev --ignore-scripts
+
       - name: Deploy the site (wrangler.jsonc)
         run: |
           mkdir site && tar -xf artifact.tar -C site

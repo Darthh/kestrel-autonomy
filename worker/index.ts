@@ -3,7 +3,7 @@ import accounts, { type Env as AccountsEnv } from "./accounts.ts";
 import { enterBeam, type Env as BeamEnv } from "./beam.ts";
 export { BeamServers } from "./beam.ts";
 
-type Assets = { fetch(request: Request): Promise<Response> };
+export type Assets = { fetch(request: Request): Promise<Response> };
 
 function prefersMarkdown(accept: string) {
   let html = -1, markdown = -1;
@@ -16,14 +16,18 @@ function prefersMarkdown(accept: string) {
   return markdown > 0 && markdown <= 1 && markdown > html;
 }
 
-async function search(url: URL, assets: Assets, head: boolean) {
-  const terms = url.searchParams.get("q")?.slice(0, 200).toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  const index = await assets.fetch(new Request(new URL("/llms.txt", url)));
-  if (!index.ok) return new Response(null, { status: 503 });
-  const results = (await index.text()).split("\n").filter((line) =>
+export function searchIndex(index: string, query: string) {
+  const terms = query.slice(0, 200).toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const results = index.split("\n").filter((line) =>
     line.startsWith("- [") && terms.every((term) => line.toLowerCase().includes(term)),
   );
-  const body = results.join("\n") || "No matching public pages. Try a shorter query.";
+  return results.join("\n") || "No matching public pages. Try a shorter query.";
+}
+
+async function search(url: URL, assets: Assets, head: boolean) {
+  const index = await assets.fetch(new Request(new URL("/llms.txt", url)));
+  if (!index.ok) return new Response(null, { status: 503 });
+  const body = searchIndex(await index.text(), url.searchParams.get("q") ?? "");
   return new Response(head ? null : "# Kestrel Autonomy\n\n" + body + "\n", {
     headers: { "Content-Type": "text/markdown; charset=utf-8", "Access-Control-Allow-Origin": "*", "X-Robots-Tag": "noindex, follow" },
   });
@@ -34,6 +38,10 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/api/beam") return enterBeam(request, env);
     if (url.pathname.startsWith("/api/")) return accounts.fetch(request, env);
+    if (url.pathname === "/mcp" || url.pathname === "/a2a") {
+      const { agentRequest } = await import("./agents.ts");
+      return agentRequest(request, env.ASSETS);
+    }
     if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 
     // Only the public page routes in wrangler.jsonc reach this code before static assets.
@@ -43,6 +51,10 @@ export default {
       return Response.redirect(url, 308);
     }
     if (url.pathname === "/.well-known/search") return search(url, env.ASSETS, request.method === "HEAD");
+    if (url.pathname === "/.well-known/mcp.json" || url.pathname === "/.well-known/agent-card.json") {
+      const { agentCard } = await import("./agents.ts");
+      return agentCard(url.pathname, request.method === "HEAD");
+    }
 
     const markdown = prefersMarkdown(request.headers.get("Accept") ?? "");
     if (markdown) url.pathname += url.pathname.endsWith("/") ? "index.md" : ".md";

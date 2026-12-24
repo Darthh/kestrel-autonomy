@@ -14,5 +14,9 @@
   },
   "engines": {
     "node": ">=22.18"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
   }
 }

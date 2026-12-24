@@ -105,12 +105,18 @@ def write_discovery(out: Path) -> None:
         page.write_text(html.replace("</head>", tags + "</head>", 1), encoding="utf8")
 
     headers.append('/\n  Link: </.well-known/api-catalog>; rel="api-catalog", </openapi.json>; rel="service-desc", '
+                   '</.well-known/ai-agent.json>; rel="describedby"; type="application/json", '
                    '</llms.txt>; rel="describedby", </index.md>; rel="alternate"; type="text/markdown"')
     with (out / "_headers").open("a", encoding="utf8") as f:
         f.write("\n" + "\n".join(headers) + "\n")
     index.extend(["\n## Public data", *(f"- [{label}]({SITE}{path})" for path, label in DATA.items()),
                   f"- [Search the site]({SITE}/.well-known/search?q=GPS)", f"- [Source and documentation]({REPO})",
                   f"- [Sitemap]({SITE}/sitemap.xml)", f"- [Full text guide]({SITE}/llms-full.txt)",
+                  "\n## Free read-only tools",
+                  f"- [Agent manifest]({SITE}/.well-known/ai-agent.json) and [pricing]({SITE}/pricing.json)",
+                  f"- [MCP tools and schemas]({SITE}/.well-known/mcp.json) — Streamable HTTP at {SITE}/mcp",
+                  f"- [A2A agent card]({SITE}/.well-known/agent-card.json) — JSON-RPC at {SITE}/a2a",
+                  f"- [OpenAPI]({SITE}/openapi.json) — public data and page search",
                   "\n## Content use", "Public pages are open to search, AI answers and training. Third-party materials retain their own licenses."])
     summary = "\n".join(index) + "\n"
     (out / "llms.txt").write_text(summary, encoding="utf8")
@@ -122,16 +128,49 @@ def write_catalog(out: Path, texts: list[str]) -> None:
     public = out / ".well-known"
     public.mkdir(exist_ok=True)
     api = SITE + "/openapi.json"
-    docs = SITE + "/guide"
+    docs = SITE + "/guide#agents"
+    contact = {"name": "Kestrel Autonomy", "email": "patrick@feargreedflow.com", "url": SITE + "/"}
+    pricing = {"model": "free", "currency": "USD", "price": 0, "unit": "request",
+               "description": "No charge or API key for public data, MCP tools or A2A skills."}
 
     def save(file: Path, value: dict) -> None:
         file.write_text(json.dumps(value, indent=2) + "\n", encoding="utf8")
 
-    paths = {}
+    def fields(**properties):
+        return {"type": "object", "properties": properties, "required": list(properties)}
+
+    def array(items):
+        return {"type": "array", "items": items}
+
+    text, number, integer = ({"type": kind} for kind in ("string", "number", "integer"))
+    recording = fields(id=text, title=text, windows=integer, status=text, dataset=text)
+    # A recording without eligible windows does not have an endpoint error.
+    recording["properties"]["endpoint_rms"] = dict(array(number), description="Metres, in series order")
+    outputs = {
+        "/live/recordings.json": fields(protocol=text, seconds=number, series=array(text), rows=array(recording)),
+        "/live/validation.json": fields(source=text, reference=text, seeds=integer, rows=array(
+            fields(sequence=text, mode=text, filter=text, duration=number, rmse_h=number, max_h=number))),
+        "/live/aircraft.json": fields(note=text, models=array(
+            fields(id=text, name=text, summary=text, cruise_ms=number, lines=array(text)))),
+    }
+    paths, capabilities = {}, []
+
+    def operation(path, name, label, output, media="application/json", **inputs):
+        response = {"description": label, "content": {media: {"schema": output}}}
+        params = [{"name": key, "in": "query", "required": True, "schema": value} for key, value in inputs.items()]
+        paths[path] = {"get": {"summary": label, "operationId": name, "parameters": params, "responses": {"200": response}}}
+        capabilities.append({"name": name, "description": label, "method": "GET", "endpoint": SITE + path,
+                             "inputSchema": dict(fields(**inputs), additionalProperties=False), "outputSchema": output})
+
     for path, label in DATA.items():
-        response = {"description": label, "content": {"application/json": {"schema": {"type": "object"}}}}
-        paths[path] = {"get": {"summary": label, "responses": {"200": response}}}
-    save(out / "openapi.json", {"openapi": "3.1.0", "info": {"title": "Kestrel public flight data", "version": "1.0.0"},
+        operation(path, "get_" + Path(path).stem, label, outputs[path])
+    operation("/guide.md", "get_simulator_guide", "Read the simulator guide", text, "text/markdown")
+    operation("/.well-known/search", "search_pages", "Find public pages by keyword", text, "text/markdown",
+              q={"type": "string", "minLength": 1, "maxLength": 200, "examples": ["GPS"]})
+    info = {"title": "Kestrel public flight data", "version": "1.1.0", "contact": contact,
+            "description": pricing["description"], "termsOfService": SITE + "/terms-of-use"}
+    save(out / "pricing.json", pricing)
+    save(out / "openapi.json", {"openapi": "3.1.0", "info": info, "security": [],
                                "servers": [{"url": SITE}], "paths": paths})
     save(public / "api-catalog", {"linkset": [{"anchor": SITE + "/live/", "service-desc": [{"href": api, "type": "application/vnd.oai.openapi+json"}],
                                              "service-doc": [{"href": docs, "type": "text/html"}]}]})
@@ -140,6 +179,13 @@ def write_catalog(out: Path, texts: list[str]) -> None:
          "entries": [{"identifier": "urn:air:kestrel-autonomy.com:openapi", "displayName": "Kestrel public flight data",
                       "type": "application/vnd.oai.openapi+json", "url": api}]})
     save(public / "ai-agent.json", {"name": "Kestrel Autonomy", "url": SITE + "/", "documentation": docs,
+         "description": "Search the public drone simulator guide and read aircraft, GPS outage and IMU drift data.",
+         "capabilities": capabilities, "contact": contact, "auth": {"type": "none", "required": False},
+         "pricing": pricing, "pricingUrl": SITE + "/pricing.json",
+         "rateLimits": {"requestsPerMinute": None, "maxRpcBodyBytes": 16384,
+                        "policy": "No fixed application quota. Hosting limits apply. Back off on HTTP 429."},
+         "mcp": {"endpoint": SITE + "/mcp", "transport": "streamable-http", "discovery": SITE + "/.well-known/mcp.json"},
+         "a2a": {"endpoint": SITE + "/a2a", "protocolVersion": "1.0", "agentCard": SITE + "/.well-known/agent-card.json"},
          "llmsTxt": SITE + "/llms.txt", "llmsFullTxt": SITE + "/llms-full.txt", "sitemap": SITE + "/sitemap.xml",
          "aiCatalog": SITE + "/.well-known/ai-catalog.json", "api": {"openapi": api, "catalog": SITE + "/.well-known/api-catalog"},
          "search": {"endpoint": SITE + "/.well-known/search?q={query}", "method": "GET", "contentType": "text/markdown"},

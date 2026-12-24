@@ -38,3 +38,19 @@ def test_public_pages(tmp_path):
     catalog = json.loads((tmp_path / ".well-known/ai-agent.json").read_text(encoding="utf8"))
     assert len(catalog["markdown"]) == len(urls)
     assert "Runehamar" in (tmp_path / "llms-full.txt").read_text(encoding="utf8")
+    assert catalog["auth"]["required"] is False
+    assert catalog["contact"]["email"] in (tmp_path / "index.html").read_text(encoding="utf8")
+    assert catalog["pricing"] == json.loads((tmp_path / "pricing.json").read_text(encoding="utf8"))
+    assert catalog["pricing"]["price"] == 0
+    assert catalog["mcp"]["discovery"] == discovery.SITE + "/.well-known/mcp.json"
+    assert catalog["a2a"]["agentCard"] == discovery.SITE + "/.well-known/agent-card.json"
+    spec = json.loads((tmp_path / "openapi.json").read_text(encoding="utf8"))
+    assert set(spec["paths"]) == set(discovery.DATA) | {"/guide.md", "/.well-known/search"}
+    for capability in catalog["capabilities"]:
+        path = capability["endpoint"].removeprefix(discovery.SITE)
+        op = spec["paths"][path]["get"]
+        assert op["operationId"] == capability["name"]
+        assert capability["inputSchema"]["required"] == [p["name"] for p in op["parameters"]]
+        assert capability["outputSchema"] == next(iter(op["responses"]["200"]["content"].values()))["schema"]
+        if path in discovery.DATA:
+            assert capability["outputSchema"]["required"]
