@@ -85,6 +85,8 @@ constexpr double kStep = 0.004;  // s: 250 Hz, PX4's IMU_INTEG_RATE for simulato
 constexpr int kPx4Output[4] = {0, 3, 1, 2};
 constexpr std::uint8_t kSysId = 42, kCompId = 1;  // not PX4's 1, so a ground station sees two systems
 constexpr double kEarthRadius = 6378137.0;
+// m/s^2 and rad/s: PX4 keeps HIL_SENSOR's in 16 bits, which wrap to the other sign at 16 g and 2000 deg/s.
+constexpr double kAccelRange = 15.0 * kGravity, kGyroRange = 30.0;
 constexpr double kGpsSigmaH = 0.3, kGpsSigmaV = 0.5, kGpsVelSigma = 0.05;  // m, m/s
 
 struct Options {
@@ -808,6 +810,15 @@ int main(int argc, char** argv) {
     bool flying = false, armed = false;  // flying: PX4 has sent motor outputs, so lockstep is on
     std::uint8_t seq = 0, gcs_seq = 0;
     long timeouts = 0;
+    // The ground stops and levels the vehicle within one step, which can be more than the IMU's range. Landing
+    // gear would take several, so the rest goes into the next samples: PX4 then sees the whole change.
+    Vec3 accel_rest = Vec3::Zero(), gyro_rest = Vec3::Zero();
+    auto inRange = [](const Vec3& value, double range, Vec3& rest) {
+      const Vec3 due = value + rest;
+      const Vec3 now = due.cwiseMax(-range).cwiseMin(range);
+      rest = due - now;
+      return now;
+    };
     const int gps_every = std::max(1, static_cast<int>(std::lround(1.0 / (s.sensors.gps_rate * kStep))));
     const auto wall0 = std::chrono::steady_clock::now();
     double paced_from = 0.0;  // sim time when pacing switched to --speed
@@ -827,8 +838,9 @@ int main(int argc, char** argv) {
 
       mav::HilSensor hs;
       hs.time_usec = usec;
-      hs.xacc = static_cast<float>(imu.accel.x()), hs.yacc = static_cast<float>(imu.accel.y()), hs.zacc = static_cast<float>(imu.accel.z());
-      hs.xgyro = static_cast<float>(imu.gyro.x()), hs.ygyro = static_cast<float>(imu.gyro.y()), hs.zgyro = static_cast<float>(imu.gyro.z());
+      const Vec3 accel = inRange(imu.accel, kAccelRange, accel_rest), gyro = inRange(imu.gyro, kGyroRange, gyro_rest);
+      hs.xacc = static_cast<float>(accel.x()), hs.yacc = static_cast<float>(accel.y()), hs.zacc = static_cast<float>(accel.z());
+      hs.xgyro = static_cast<float>(gyro.x()), hs.ygyro = static_cast<float>(gyro.y()), hs.zgyro = static_cast<float>(gyro.z());
       const Vec3 mag = R.transpose() * o.mag + noise.normal3(o.mag.norm() * s.sensors.mag_sigma);
       hs.xmag = static_cast<float>(mag.x()), hs.ymag = static_cast<float>(mag.y()), hs.zmag = static_cast<float>(mag.z());
       const double baro_alt = o.alt0 + vehicle.baroAltitude();
@@ -902,7 +914,7 @@ int main(int argc, char** argv) {
         log << t << ',' << x.p.x() << ',' << x.p.y() << ',' << x.p.z() << ',' << x.v.x() << ',' << x.v.y() << ',' << x.v.z() << ','
             << roll << ',' << pitch << ',' << yaw;
         for (double m : throttle) log << ',' << m;
-        log << ',' << (armed ? 1 : 0) << '\n';
+        log << ',' << (armed ? 1 : 0) << std::endl;  // whole lines, even if the program is stopped
       }
 
       // Lockstep: once PX4 flies, each sensor message is answered by one HIL_ACTUATOR_CONTROLS.

@@ -104,8 +104,7 @@ def main():
         px4_log.close()
         print(open(f"{LOGS}/kestrel_mavlink.log").read())
 
-    # Stopping the simulator can cut its last line short.
-    rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(truth_csv)) if all(r.values())]
+    rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(truth_csv))]
     ground = rows[0]["down"]
     height = lambda r: ground - r["down"]  # noqa: E731
     hover = [height(r) for r in rows if hover_from <= r["t"] <= hover_to]
