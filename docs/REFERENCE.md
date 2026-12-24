@@ -111,7 +111,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red or neutral sides, driving or flying routes; red ground forces are the tracked vehicles, aircraft the intruder, and SAMs fire on drones in range and line of sight with a kill probability. |
 | DIS (military simulations) | `kestrel_dis`: IEEE 1278.1 version 7 Entity State PDUs for every drone and platform (WGS-84 ECEF, Euler angles from the ECEF frame, FVW dead reckoning, SISO-REF-010 types and forces), and entities from VBS4, VR-Forces or AFSIM fed back in as the swarm's intruder and tracked ground vehicles. Byte-checked against a hand-worked PDU; positions checked over loopback UDP to 3 cm. |
 | Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
-| Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.5 µs. |
+| Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.3 µs. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser, the device's serial input and the MAVLink parser. |
 | Requirements traceability | 69 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
@@ -1024,10 +1024,10 @@ The filter was written for embedded use from the start: fixed-size Eigen matrice
 
   | Filter | Predict (200 Hz) | GPS update | VO update | VO update, 80 ms late |
   | --- | --- | --- | --- | --- |
-  | ESKF | 0.46 µs | 0.46 µs | 0.54 µs | 9.4 µs |
-  | Iterated ESKF | 0.51 µs | 0.65 µs | 0.57 µs | 9.9 µs |
-  | UKF | 11.9 µs | 10.7 µs | 5.7 µs | 164 µs |
-  | Invariant EKF | 2.1 µs | 0.47 µs | 0.54 µs | 34 µs |
+  | ESKF | 0.31 µs | 0.45 µs | 0.48 µs | 5.4 µs |
+  | Iterated ESKF | 0.31 µs | 0.45 µs | 0.49 µs | 5.4 µs |
+  | UKF | 7.7 µs | 4.4 µs | 4.8 µs | 129 µs |
+  | Invariant EKF | 2.0 µs | 0.46 µs | 0.50 µs | 32 µs |
 
 - **Cross-compile.** CI builds the device firmware with `arm-none-eabi-g++` for a Cortex-M7 (`-mcpu=cortex-m7 -mfpu=fpv5-d16`), with `EIGEN_NO_MALLOC` so any hidden heap use fails at run time, and reports its size. It builds it a second time in single precision (`-DKESTREL_SCALAR=float`, `-mfpu=fpv5-sp-d16`) for parts whose FPU has no double precision.
 - **Single precision.** The navigation code's number type is `kestrel::Scalar`, double unless `KESTREL_SCALAR=float`. `kestrel_tests_f32` builds the filters and the device firmware in float and runs the same Monte Carlo consistency test as the double build: 20 runs of a 90 s banked, climbing circle with a 30 s GPS outage, truth simulated in double. Every filter's mean NEES over position, velocity and attitude matches double to within 0.05 (ESKF 8.01, iterated ESKF 8.02, UKF 7.92, IEKF 8.40, ideal 9), and the covariance stays symmetric and positive definite. The Joseph-form update was enough; no square-root or UD factorisation was needed.
