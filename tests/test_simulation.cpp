@@ -642,6 +642,29 @@ TEST(BackupYaw, SpoofedGpsIsStillFoundOut) {
   }
 }
 
+TEST(BackupYaw, AHandoverRightAfterAGpsOutageDoesNotSendTheDroneHome) {
+  Scenario s = load("compass_offset");
+  s.mag_disturbance = 0.1;
+  s.mag_disturbances = {{195.0, 1200.0}};
+  s.gps_outages = {{60.0, 200.0}};
+  for (int seed = 1; seed <= 4; ++seed) {
+    const RunResult r = runScenario(s, seed);
+    EXPECT_EQ(r.outcome, "completed") << seed;
+    EXPECT_NE(findEvent(r, "yaw_backup"), nullptr) << seed;
+  }
+}
+
+TEST(BackupYaw, ACompassThatComesBackIsUsed) {
+  Scenario s = load("no_compass");
+  s.mag_outages = {{0.0, 4.0}};  // back while the drone still flies on a guess, which it contradicts
+  for (int seed = 1; seed <= 20; ++seed) {
+    EXPECT_LT(worstNavError(s, seed), 5.0) << seed;
+    const RunResult r = runScenario(s, seed);
+    const Event* backup = findEvent(r, "yaw_backup");  // only a heading found before the compass came back
+    EXPECT_TRUE(backup == nullptr || backup->t < 4.0) << seed;
+  }
+}
+
 TEST(BackupYaw, NeedsGpsVelocity) {
   Config c;
   c.set("backup_yaw=1");

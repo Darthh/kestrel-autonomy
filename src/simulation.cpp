@@ -710,6 +710,7 @@ struct AgentSim::State : NavChannel {
         if (c.reference) c.reference->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
       }
       c.gps_health.clear();
+      c.gps_vel_health.clear();
       c.baro_health.clear();
       c.mag_health.clear();
     }
@@ -720,8 +721,8 @@ struct AgentSim::State : NavChannel {
     return c.compass_trusted && c.mag_health.healthy() && !inAny(s.mag_outages, t);
   }
 
-  // The backup heading at work, after each GPS velocity.
-  void useBackupYaw(NavChannel& c, double t, std::vector<Event>* log) {
+  // The backup heading at work, after each GPS velocity. `fix` is the position that came with it.
+  void useBackupYaw(NavChannel& c, const Measurement& fix, double t, std::vector<Event>* log) {
     if (!c.backup) return;
     const YawEstimator::Solution b = c.backup->solution();
     // A broken IMU misleads the backup as well.
@@ -733,19 +734,21 @@ struct AgentSim::State : NavChannel {
     const double sigma = compass ? 0.5 * spec.mag_sigma : nav::headingSigma(c.nav->state(), c.nav->cov());
     c.heading_doubted = c.compass_trusted && converged && std::abs(off) > 3.0 * std::hypot(b.sigma, sigma);
     const bool wrong = c.heading_doubted && c.evidence > kBackupEvidence;
-    if (wrong || !c.heading_known) {
+    if (wrong || (!c.heading_known && c.imu_ok)) {
       // The whole solution, not just its heading: the wrong one has bent the velocity, position and
       // biases as well. The GPS-free twin starts again with it, or its drift would be blamed on GPS.
       c.nav->reset(b.x, b.P);
-      if (c.reference) c.reference->reset(b.x, b.P);
+      c.nav->update(fix);  // the backup never sees a position: after a GPS outage its own is far off
+      if (c.reference) c.reference->reset(c.nav->state(), c.nav->cov());
       if (log != nullptr) spoof = SpoofMonitor();
       c.gps_health.clear();
       c.gps_vel_health.clear();
       c.baro_health.clear();
+      if (!wrong) c.mag_health.clear();  // a late compass was refused for contradicting a guess
       c.evidence = 0.0;
       // One handover a flight: under a false GPS more of them would keep restarting the twin that finds it out.
       c.heading_known = c.heading_known || converged;
-      c.compass_trusted = !c.heading_known;
+      c.compass_trusted = !wrong && (compass || !c.heading_known);
     } else if (converged && !compass) {
       // Both come from the same IMU and GPS, so the backup's heading replaces a worse one and never
       // adds to it: noise that brings the filter's variance down to the backup's, not below.
@@ -1094,7 +1097,7 @@ bool AgentSim::State::step() {
         eachChannel([&](NavChannel& c, std::vector<Event>* log) {
           if (c.backup) c.evidence = std::max(0.0, c.evidence - nav::logLikelihood(*c.nav, m) + c.backup->update(m));
           fuse(*c.nav, m, c.gps_vel_health, "gps_velocity", tn, log);
-          useBackupYaw(c, tn, log);
+          useBackupYaw(c, gps, tn, log);
         });
       }
     }

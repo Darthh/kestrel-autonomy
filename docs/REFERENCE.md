@@ -215,24 +215,24 @@ A dead or bent compass should not end a flight. With `gps_velocity = 1` the rece
 The estimator is a Gaussian-sum filter ([Alspach and Sorenson 1972](https://doi.org/10.1109/TAC.1972.1100034)), the idea behind PX4's EKF-GSF, written here from scratch. Five of Kestrel's own ESKFs start at headings 72° apart. Each is weighted by how well it explains the GPS velocity, and the wrong ones lose as soon as the drone accelerates.
 
 - **It knows when it does not know.** Its variance covers how far the five still disagree. Over 200 flights from random headings, a 4 s departure at 2 m/s² and a turn left it 1.0° (1σ), and the mean squared error was 0.94 times its variance (1 is honest). In a hover it claims nothing: noise matches some heading by chance and would talk it into 12° after 10 minutes, so while the heading is not found (5° 1σ) it starts over every 10 s.
-- **Who is wrong.** A heading that differs from the compass does not say which of the two is off, and a drifting gyro misleads the backup too. The compass is dropped only once the GPS velocity has been much better explained by the backup than by the main filter (a log-likelihood ratio of 15) and the compass itself is more than 3σ from the backup. The main filter and its GPS-free twin then start again from the backup's whole solution, because a wrong heading bends the velocity and the biases as well. It logs `yaw_backup`. This happens at most once a flight, and the compass stays off afterwards.
+- **Who is wrong.** A heading that differs from the compass does not say which of the two is off, and a drifting gyro misleads the backup too. The compass is dropped only once the GPS velocity has been much better explained by the backup than by the main filter (a log-likelihood ratio of 15) and the compass itself is more than 3σ from the backup. The main filter and its GPS-free twin then start again from the backup's whole solution, because a wrong heading bends the velocity and the biases as well. It logs `yaw_backup`. This happens at most once a flight, and the compass stays off afterwards. While a converged backup contradicts the compass, the spoofing monitor waits: until that is settled, a wrong heading looks like a false GPS.
 - **Compass isolated or silent.** The backup's heading is fused in its place, never with less variance than the backup itself has: both live off the same IMU and GPS.
-- **No compass from take-off** (`mag_outages` from 0 s). The drone does not know which way it points and a hover will not tell it. It takes off on the backup's best guess, which turns its thrust by the same error as on a real drone, and that motion gives the heading away: found 2 to 15 s after take-off. The spoofing monitor waits until then.
+- **No compass from take-off** (`mag_outages` from 0 s). The drone does not know which way it points and a hover will not tell it. It takes off on the backup's best guess, which turns its thrust by the same error as on a real drone, and that motion gives the heading away: found 2 to 15 s after take-off. The spoofing monitor waits until then. A compass that comes back before the heading is found is kept; one that comes back later stays off.
 
 The gates already handled a compass that is far off. The dangerous one is a little off: it passes the gate, and the filter turns GPS down instead and reports a completed mission.
 
 | Compass, 40 seeds, worst position error | Neither key | `gps_velocity` | Both |
 | --- | --- | --- | --- |
-| 3° off all flight | 28 m, and an honest GPS accused of spoofing on every flight | 28 m | **3.7 m** |
-| 6° off all flight | 49 m, the same | 49 m | **3.7 m** |
-| 11° off all flight (`compass_offset`) | 91 m | 91 m | **3.7 m** |
+| 3° off all flight | 28 m, and an honest GPS accused of spoofing on every flight | 28 m | **3.5 m** |
+| 6° off all flight | 49 m, the same | 49 m | **3.5 m** |
+| 11° off all flight (`compass_offset`) | 91 m | 91 m | **3.5 m** |
 | 20° off all flight | 146 m; the median is 1.6 m, because the gate isolates it on 39 flights | not flown | **3.5 m** |
 | 6° off from 90 to 200 s | 35 m | not flown | **3.5 m** |
-| None from take-off (`no_compass`) | 855 m | 859 m | **3.6 m** |
+| None from take-off (`no_compass`) | 855 m | 859 m | **3.5 m** |
 
 - **False alarms.** With both keys on, 65 of the other single-vehicle scenarios, 3 seeds each, never dropped a good compass. Spoofed GPS is found as before, also with the compass off or dead.
 - **What it does not fix.** A yaw gyro that reads 3°/s high still flies away on all 20 seeds, and so does one at 0.6°/s: the backup uses the same gyro. That takes [a spare channel](#redundant-navigation-channels). At 0.4°/s the flight was fine either way, but the 2 false spoofing alarms in 16 flights went away.
-- **Rough IMUs.** With `mems` at a noise scale of 16, a compass 3° off is lost in the noise and 7 of 10 flights still accuse GPS (worst 24 m). At 6° all 10 were fine. Without a compass, 1 of 16 flights accused GPS late and ended 90 m off.
+- **Rough IMUs.** With `mems` at a noise scale of 16, a compass 3° off is lost in the noise and 7 of 10 flights still accuse GPS (worst 24 m). At 6° all 10 were fine. Without a compass, 1 of 16 flights accused GPS late and was up to 58 m off.
 - **A spoofer pulls harder.** GPS velocity makes the filter believe GPS more. With the monitor off (`gps_spoof_unmonitored`) the spoofer drags the drone 98 m instead of 63 m.
 - **What the simulator leaves out.** Except after a take-off without a compass, a heading error does not turn the drone's thrust. The false velocity of a spoofer is its walking speed, with no attempt to match the drone's accelerations.
 
@@ -320,8 +320,8 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `gyro_drift_redundant` | Yaw gyro reads 3°/s high, never stuck, three channels | `completed` | The bad channel is dropped within 2.9 s; with one channel every seed flies away |
 | `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 1.4 m |
 | `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
-| `compass_offset` | Compass 11° off all flight, with the [backup heading](#heading-without-a-compass) | `completed` | Compass dropped within 15 s; worst error 3.7 m over 40 seeds, against 91 m without the backup |
-| `no_compass` | No compass from take-off, with the backup heading | `completed` | Heading found 2 to 15 s after take-off; worst error 3.6 m over 40 seeds, against 855 m |
+| `compass_offset` | Compass 11° off all flight, with the [backup heading](#heading-without-a-compass) | `completed` | Compass dropped within 15 s; worst error 3.5 m over 40 seeds, against 91 m without the backup |
+| `no_compass` | No compass from take-off, with the backup heading | `completed` | Heading found 2 to 15 s after take-off; worst error 3.5 m over 40 seeds, against 855 m |
 | `high_wind` | 10 m/s wind with 1.5 m/s gusts | `completed` | Wind estimated to 0.2 m/s RMS from rotor drag |
 | `ew_transit` | Known GPS jammer between home and the survey | `completed` | Transit legs route around it: **0 s** without GPS on every seed |
 | `ew_transit_unrouted` | Same jammer, routing off | `completed` | Straight through it both ways: at least 36.7 s without GPS |
