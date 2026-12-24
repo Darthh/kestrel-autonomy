@@ -18,7 +18,8 @@ constexpr double kMaxAccelV = 3.0;      // m/s^2
 constexpr double kFollowSlope = 0.6;    // the steepest ground followed, 31 degrees
 constexpr double kAcceptRadius = 4.0;   // m, waypoint reached
 // trajectory = flythrough
-constexpr double kCornerCut = 0.25;     // m a corner's speed lets the turn pass inside it, were it perfectly timed
+constexpr double kCornerCut = 0.3;      // m a corner's speed lets the turn pass inside it, were it perfectly timed
+constexpr double kTurnAhead = 1.0;      // s of travel before a corner that the turn starts
 constexpr double kLineLead = 0.3;       // s, about the lag of the motors and the attitude
 constexpr double kLineGain = 1.2;       // 1/s, distance off the line -> speed back onto it
 constexpr double kFenceBuffer = 15.0;   // m, kept clear of the fence on top of 3-sigma and braking
@@ -337,10 +338,13 @@ Vec3 Mission::accelCommand(const NavState& estimate, double t) const {
   if (const Vec2 leg = (target - guidance_.origin).head<2>(); guidance_.pass >= 0.0 && leg.norm() > 1.0) {
     // Along the line, as fast as the corner at its end allows, and back onto it.
     const Vec2 u = line = leg.normalized(), to = target.head<2>() - nav.p.head<2>() - kLineLead * nav.v.head<2>();
-    const double left = to.dot(u), limit = std::sqrt(sq(guidance_.pass) + 1.6 * kMaxAccelH * std::max(0.0, left));
-    v_des.head<2>() = (left > 0.0 ? std::min(limit, s_.cruise_speed) : kPosGain * left) * u + kLineGain * (to - left * u);
+    const double left = to.dot(u);
+    double speed = std::sqrt(sq(guidance_.pass) + 1.6 * kMaxAccelH * std::max(0.0, left));
+    const bool stops = guidance_.pass == 0.0 || left <= 0.0;
+    if (stops) speed = std::min(speed, kPosGain * left);  // settles on the point, or goes back to it
+    else if (speed < s_.cruise_speed) brake.head<2>() = -0.8 * kMaxAccelH * u;
+    v_des.head<2>() = std::min(speed, s_.cruise_speed) * u + kLineGain * (to - left * u);
     limitHorizontal(v_des, sightSpeed());
-    if (left > 0.0 && limit < s_.cruise_speed) brake.head<2>() = -0.8 * kMaxAccelH * u;
   } else {
     limitHorizontal(v_des, std::min(sightSpeed(), std::sqrt((map_ ? 2.0 * kCityBrake : 1.6 * kMaxAccelH) * distance)));
   }
@@ -513,7 +517,10 @@ double Mission::returnCost() const {
 
 double Mission::wingAccept() const {
   // In wing flight, half a second of travel: a jet coming out of a 3 km turn cannot thread a 35 m gate.
-  return wing_ ? std::max(kWingAccept, 0.5 * in_.nav.v.head<2>().norm()) : kAcceptRadius;
+  if (wing_) return std::max(kWingAccept, 0.5 * in_.nav.v.head<2>().norm());
+  if (!fliesThrough() || next_wp_ >= waypoints_.size()) return kAcceptRadius;
+  const double leg = (waypoints_[next_wp_] - legStart(next_wp_)).head<2>().norm();
+  return std::max(kAcceptRadius, std::min(kTurnAhead * passSpeed(next_wp_), 0.5 * leg));
 }
 
 bool Mission::reached(const Vec3& target, double tolerance) const {
@@ -582,14 +589,17 @@ double Mission::passSpeed(std::size_t i) const {
   for (std::size_t k = std::min(i + 8, waypoints_.size()); k-- > i;) {
     const bool last = k + 1 == waypoints_.size();
     if (last && (s_.mission_end != "rtl" || ship_)) continue;  // stops there
-    const Vec2 in = (waypoints_[k] - legStart(k)).head<2>(), out = ((last ? home_ : waypoints_[k + 1]) - waypoints_[k]).head<2>();
-    if (in.norm() < 1.0 || out.norm() < 1.0) {
+    const Vec3 climb = waypoints_[k] - legStart(k);
+    const Vec2 in = climb.head<2>(), out = ((last ? home_ : waypoints_[k + 1]) - waypoints_[k]).head<2>();
+    const double shorter = std::min(in.norm(), out.norm());
+    if (shorter < 1.0 || std::abs(climb.z()) > 2.0) {  // straight up, or not sure to be at its height by then
       speed = 0.0;
       continue;
     }
-    // A turn at acceleration a that changes the velocity by dv passes dv^2 / 8a inside the corner.
-    const double dv = (out.normalized() - in.normalized()).norm();  // per m/s of speed
-    const double corner = std::sqrt(8.0 * kMaxAccelH * kCornerCut) / std::max(dv, 1e-3);
+    // A turn at acceleration a that changes the velocity by dv passes dv^2 / 8a inside the corner, and
+    // takes dv / a, which has to fit the shorter leg.
+    const double dv = std::max(1e-3, static_cast<double>((out.normalized() - in.normalized()).norm()));  // per m/s of speed
+    const double corner = std::min(std::sqrt(8.0 * kMaxAccelH * kCornerCut) / dv, std::sqrt(kMaxAccelH * shorter / dv));
     speed = std::min({s_.cruise_speed, corner, std::sqrt(sq(speed) + 1.6 * kMaxAccelH * out.norm())});
   }
   return speed;

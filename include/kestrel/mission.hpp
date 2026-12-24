@@ -169,7 +169,7 @@ class Mission {
   void updateFeatures();
   bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
-  double wingAccept() const;  // m: waypoint reached, hovering or on the wing
+  double wingAccept() const;  // m: waypoint reached, hovering, turning onto the next leg or on the wing
   bool planRoute(const Vec3& goal, bool transit);  // false: no way there
   std::vector<Zone> knownJammers(bool transit) const;
   int activeZones() const;
