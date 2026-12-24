@@ -157,9 +157,16 @@ struct Scenario {
   std::vector<Window> gnss_canyons;  // windows when only the gnss_canyon_keep highest satellites are in view
   int gnss_canyon_keep = 3;
 
+  // Redundant navigation: that many sets of IMU, barometer and magnetometer, each feeding a filter
+  // of its own. The drone flies on one and changes over when it fails. GPS, cameras and radio are shared.
+  int nav_channels = 1;     // 1 to 3
+  int faulty_channels = 1;  // how many of the sets the gyro and barometer faults below hit
+
   // Sensor faults
   std::vector<Window> gyro_stuck;  // one gyro axis freezes at its last reading
-  int gyro_stuck_axis = 2;
+  int gyro_stuck_axis = 2;         // the axis of either gyro fault
+  std::vector<Window> gyro_offsets;  // that axis reads gyro_offset too high: live, so never "stuck"
+  double gyro_offset = 0.05;       // rad/s
   std::vector<Window> baro_frozen;  // barometer repeats its last reading
   std::vector<Window> baro_biases;  // barometer reads baro_bias too high
   double baro_bias = 15.0;

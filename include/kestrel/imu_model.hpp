@@ -46,4 +46,24 @@ inline ImuOffset sampleRotorS(const SensorSpec& spec, const ImuOffset& offset, V
   return {ba + rng.normal3(spec.accel_noise * scale), bg + rng.normal3(spec.gyro_noise * scale)};
 }
 
+struct ImuSample {
+  Vec3 accel;  // specific force, body frame
+  Vec3 gyro;   // angular rate, body frame
+};
+
+// What one IMU reads of the true specific force and rate; its bias then walks on. The draw order
+// is part of every replay.
+inline ImuSample measureImu(const SensorSpec& spec, const ImuOffset& turn_on, const ImuSample& ideal, Vec3& ba, Vec3& bg,
+                            double dt, Rng& rng) {
+  if (spec.rotors_imu) {
+    const auto error = sampleRotorS(spec, turn_on, ba, bg, dt, rng);
+    return {ideal.accel + error.accel, ideal.gyro + error.gyro};
+  }
+  const Vec3 accel = ideal.accel + ba + rng.normal3(spec.accel_noise);
+  const Vec3 gyro = ideal.gyro + bg + rng.normal3(spec.gyro_noise);
+  ba += rng.normal3(spec.accel_bias_rw * std::sqrt(dt));
+  bg += rng.normal3(spec.gyro_bias_rw * std::sqrt(dt));
+  return {accel, gyro};
+}
+
 }  // namespace kestrel

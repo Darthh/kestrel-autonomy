@@ -229,7 +229,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep",
-      "gyro_stuck_axis", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
+      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
@@ -345,6 +345,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.gnss_multipath_tau > 0.0 && s.gnss_multipath_tau <= 3600.0, "gnss_multipath_tau must be in (0, 3600] s");
   s.gyro_stuck = parseWindows(c, "gyro_stuck");
   s.gyro_stuck_axis = integer(c, "gyro_stuck_axis", s.gyro_stuck_axis, 0, 2);
+  s.gyro_offsets = parseWindows(c, "gyro_offsets");
+  s.gyro_offset = c.number("gyro_offset", s.gyro_offset);
+  require(std::abs(s.gyro_offset) <= 10.0, "gyro_offset must be within 10 rad/s");
+  s.nav_channels = integer(c, "nav_channels", s.nav_channels, 1, 3);
+  s.faulty_channels = integer(c, "faulty_channels", s.faulty_channels, 1, s.nav_channels);
   s.baro_frozen = parseWindows(c, "baro_frozen");
   s.baro_biases = parseWindows(c, "baro_biases");
   s.baro_bias = c.number("baro_bias", s.baro_bias);

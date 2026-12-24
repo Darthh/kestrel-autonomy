@@ -28,6 +28,7 @@ RULES = {
     "wind_error_max": ("Wind estimate RMS error (m/s)", "wind_rmse", "max"),
     "spoof_detected_within": ("Spoofing detected after it started (s)", "spoof_detect_delay", "max"),
     "imu_fault_within": ("IMU fault detected after it started (s)", "imu_fault_delay", "max"),
+    "nav_switch_within": ("Changed over to a spare navigation channel after the IMU fault (s)", "nav_switch_delay", "max"),
     "motor_fdi_within": ("Failed rotor isolated from the IMU after it failed (s)", "motor_fdi_delay", "max"),
     "motor_isolated": ("The rotor isolated is the one that failed", "motor_isolated_right", "true"),
     "payload_delivered": ("Slung load released and on the ground", "payload_delivered", "true"),

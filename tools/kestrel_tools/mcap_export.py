@@ -28,7 +28,7 @@ from mcap.writer import Writer
 
 from . import metrics, runner
 
-WARNING_KINDS = {"rth", "emergency", "gps_rejected", "gps_spoof_detected", "imu_fault", "safety_override"}
+WARNING_KINDS = {"rth", "emergency", "gps_rejected", "gps_spoof_detected", "imu_fault", "nav_channel_switch", "safety_override"}
 PATH_PERIOD = 10.0      # s between cumulative path updates (each carries the whole path so far)
 ELLIPSE_PERIOD = 0.5    # s between 3-sigma ellipse updates
 

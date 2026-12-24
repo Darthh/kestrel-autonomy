@@ -92,6 +92,7 @@ def test_vehicle_custody_matches_tracks_to_vehicles_without_identity():
 
 @pytest.mark.parametrize("rule,trigger,alarm", [
     ("imu_fault_within", "gyro_stuck", "imu_fault"),
+    ("nav_switch_within", "gyro_offsets", "nav_channel_switch"),
     ("spoof_detected_within", "gps_spoofs", "gps_spoof_detected"),
     ("rth_after_link_loss_max", "link_lost", "rth"),
     ("rth_after_vo_loss_max", "vo_lost", "rth"),

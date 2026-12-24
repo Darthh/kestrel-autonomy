@@ -288,7 +288,8 @@ export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSam
       ? ["Warning", reason[0], reason[1](limits) + " Engine: " + detail.split(": ").slice(1).join(": ") + ". " + impact]
       : ["Warning", "Returning to base", detail.replaceAll("_", " ") + ". " + impact],
     gps_spoof_detected: ["Critical", "GPS spoofing detected", "GPS drifted away from the independent GPS-free reference solution (CUSUM test), so GPS is isolated. " + detail],
-    imu_fault: ["Critical", "IMU fault", "An accelerometer or gyro axis is stuck; inertial navigation can no longer be trusted. " + detail],
+    imu_fault: ["Critical", "IMU fault", "An accelerometer or gyro axis is stuck, so that IMU can no longer be trusted. " + detail],
+    nav_channel_switch: ["Warning", "Navigation changed over", "The aircraft now flies on a spare set of sensors and its own filter. Channel " + detail],
     gps_lost: ["Warning", "GPS lost", "Navigation continues on visual odometry and inertial sensors. Expect uncertainty to grow."],
     vo_lost: ["Warning", "Visual odometry lost", "Without GPS as well, the estimate drifts on inertial sensors alone."],
     link_lost: ["Warning", "Command link lost", "No heartbeat from the ground. After " + fixed(limits.link_timeout) + " s the aircraft returns home."],
