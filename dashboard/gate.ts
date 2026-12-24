@@ -68,7 +68,6 @@ async function watch() {
       notice.textContent = `Still there? Going back to the home page in ${Math.ceil((IDLE - idle) / 1000)} s.`;
       (prompt ?? document.body).append(notice);
     } else notice.remove();
-    if (prompt) raise(prompt);
     if (!state || prompt || state.username) return;
     const settled = () => ((state!.email = state!.username = "signed in"), (prompt = null));
     if (state.email) return void (prompt = ask(state, settled));
@@ -82,16 +81,6 @@ async function watch() {
   state = await accounts();
 }
 
-/** A dialog of the page that opened later, as the hangar may while the page loads, lies over the prompt. */
-const under = new WeakSet<Element>();
-function raise(prompt: HTMLDialogElement) {
-  const over = [...document.querySelectorAll("dialog:modal")].filter((d) => d !== prompt && !under.has(d));
-  if (!over.length || !prompt.open) return;
-  for (const d of over) under.add(d);
-  prompt.close();
-  prompt.showModal();
-}
-
 function ask(state: Accounts, signedIn: () => void) {
   const dialog = document.createElement("dialog"),
     style = document.createElement("link");
@@ -99,9 +88,22 @@ function ask(state: Accounts, signedIn: () => void) {
   function finish() {
     if (!open) return;
     open = false;
+    above.disconnect();
     dialog.remove();
     signedIn();
   }
+  // A dialog of the page that opens later, as the hangar may while the page loads, would lie over the prompt
+  // and take the cursor.
+  let typing: HTMLElement | null = null;
+  dialog.addEventListener("focusin", (e) => (typing = e.target as HTMLElement));
+  const above = new MutationObserver((changes) => {
+    if (!dialog.open || !changes.some(({ target }) => target !== dialog && (target as Element).matches("dialog:modal"))) return;
+    const at = typing;
+    dialog.close();
+    dialog.showModal();
+    at?.focus();
+  });
+  above.observe(document.body, { subtree: true, attributeFilter: ["open"] });
   dialog.className = "account-gate";
   dialog.setAttribute("aria-labelledby", "account-title");
   const form = document.createElement("div"),
