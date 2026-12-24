@@ -1494,6 +1494,17 @@ SwarmResult SwarmWorld::result() const {
     }
   }
   result.link_delivery = im_->link_tries > 0 ? static_cast<double>(im_->link_heard) / static_cast<double>(im_->link_tries) : 0.0;
+  result.lane_done_by = im_->done_by;
+  result.lane_done_at = im_->done_at;
+  for (std::size_t i = 0; i < im_->un; ++i) {
+    const RunResult r = im_->agents[i]->result();
+    SwarmResult::AgentRun run{im_->alive[i] ? r.outcome : im_->shot_down[i] ? "shot_down" : "failed", std::nullopt, im_->max_error[i], im_->fusions[i]};
+    if (!im_->alive[i] || r.outcome == "crashed") run.failed_at = r.end_time;
+    result.agents.push_back(std::move(run));
+  }
+  for (const auto& [t, plan] : im_->assignments) result.assignments.push_back({t, plan.first, plan.second});
+  result.target_log = im_->target_log;
+  result.tracking_until = std::isfinite(im_->tracking_until) ? im_->tracking_until : im_->t;
   return result;
 }
 

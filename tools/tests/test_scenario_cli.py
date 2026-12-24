@@ -54,3 +54,34 @@ def test_late_write_failure_is_a_runtime_error(binary, scenario, filename, tmp_p
     result = run(binary, scenario, tmp_path)
     assert result.returncode == 1 and filename in result.stderr
     assert not result.stdout
+
+
+@pytest.mark.parametrize("binary,scenario,passes,fails", [
+    ("kestrel_sim", "nominal", "expect_max_error_max=50", "expect_max_error_max=0"),
+    ("kestrel_swarm", "swarm_search", "expect_max_nav_error_max=50", "expect_max_nav_error_max=0"),
+])
+def test_check_scores_the_run_and_exits_by_the_verdict(binary, scenario, passes, fails, tmp_path):
+    plan = tmp_path / "plan.cfg"
+    lines = runner.scenario_path(scenario).read_text(encoding="utf-8").splitlines()
+    plan.write_text("\n".join(line for line in lines if not line.startswith("expect_")), encoding="utf-8")
+    refused = run(binary, str(plan), tmp_path / "none", "--check")
+    assert refused.returncode == 2 and "no expect_ lines" in refused.stderr
+    typo = run(binary, str(plan), tmp_path / "none", "--check", "--set", "expect_typo=1")
+    assert typo.returncode == 2 and "expect_typo" in typo.stderr
+    assert not (tmp_path / "none").exists()
+    assert run(binary, str(plan), tmp_path / "off", "--set", fails).returncode == 0, "expectations count only with --check"
+    for limit, code, word in ((passes, 0, "PASS"), (fails, 3, "FAIL")):
+        result = run(binary, str(plan), tmp_path / word, "--check", "--set", limit)
+        assert result.returncode == code and f"  {word}  Worst" in result.stdout, result.stderr
+        score = json.loads((tmp_path / word / "score.json").read_text(encoding="utf-8"))
+        assert [c["passed"] for c in score["checks"]] == [code == 0] and len(score["metrics"]) > 15
+
+
+def test_check_scores_a_batch_and_all_its_seeds_together(tmp_path):
+    ok = run("kestrel_sim", "nominal", tmp_path / "a", "--seeds", "1-3", "--check", "--set", "expect_outcome=timeout",
+             "--set", "expect_landing_error_max=1", "--set", "expect_anees_in_bounds_min=0", "--set", "expect_events=")
+    assert ok.returncode == 3 and "0 of 3 seeds passed every check" in ok.stdout, "a flight cut at 5 s has not landed"
+    assert "PASS  Share of time ensemble NEES" in ok.stdout.splitlines()[-1]
+    together = json.loads((tmp_path / "a" / "ensemble.json").read_text(encoding="utf-8"))
+    assert len(together["anees"]) == 51 and together["checks"][0]["passed"]
+    assert all((tmp_path / "a" / str(s) / "score.json").is_file() for s in (1, 2, 3))

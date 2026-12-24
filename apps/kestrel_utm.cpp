@@ -101,7 +101,8 @@ bool airborne(const Flight& f) {
 int main(int argc, char** argv) {
   bool validating = true;
   try {
-    const auto [scenario_path, out_dir, seed, config] = scenarioArgs(argc, argv);
+    const auto [scenario_path, out_dir, seed, config, no_check] = scenarioArgs(argc, argv);
+    static_cast<void>(no_check);  // its expect_ lines are checked by kestrel_tools.utm
     const Scenario base = Scenario::fromConfig(config);
     if (base.utm_flights.empty()) throw std::runtime_error("kestrel_utm needs utm_flights");
     if (base.agents != 1) throw std::runtime_error("kestrel_utm flies single-drone operations: leave agents at 1");
