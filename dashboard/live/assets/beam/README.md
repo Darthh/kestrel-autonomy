@@ -28,7 +28,7 @@ An area is cut into 56 × 43 tiles of 1 km. RRCC in a file's name is the tile's 
 
 `props.bin`, beside the folders, holds the lamps, signals, signs, poles, boats and lorry that stand in many places, in the format of `landmarks.bin`.
 
-The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them, and [`beam-area.ts`](../../beam-area.ts) and [`city.py`](../../../../tools/kestrel_tools/city.py) read them. [`build_beam_detail.py`](../../../../tools/build_beam_detail.py) writes the detail, and [`beam-detail.ts`](../../beam-detail.ts) reads it.
+The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them. [`beam-area.ts`](../../beam-area.ts) reads them for the KestrelBeam page, which does not load the flight engine, and [`city.cpp`](../../../../src/city.cpp) for the Python camera ([`city.py`](../../../../tools/kestrel_tools/city.py)). `city.cpp` also gives the ground station and the Drone Simulator the outlines that their flights can hit. [`build_beam_detail.py`](../../../../tools/build_beam_detail.py) writes the detail, and [`beam-detail.ts`](../../beam-detail.ts) reads it.
 
 ## How the city is made
 

@@ -665,6 +665,7 @@ try {
   const graphics = prepare(view);
   const [terrain, wasm] = await Promise.all([Plains.load(), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
   if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
+  terrain.engine = wasm;
   f = new Flight(wasm, terrain);
   f.mode = $<HTMLSelectElement>("mode").value as FlightMode;
   f.wind = Number($<HTMLSelectElement>("weather").value);

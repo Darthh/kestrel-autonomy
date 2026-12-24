@@ -697,7 +697,7 @@ def way_back(ways, start, goal, used, most):
 def streets(ground, deck, built):
     """Closed loops along the real streets and paths, for cars and people that move: (kind, movers, phase, points) with x, y, z
     and m/s at each point. A mover's place at any time follows from these alone, so every view and the simulator agree
-    (streets.ts, city.py)."""
+    (streets.ts, city.cpp)."""
     rng, loops = np.random.default_rng(11), []
     for kind, most, seconds in ((0, 14, (150, 420)), (1, 10, (200, 700))):
         ways = network(walking=kind == 1)
@@ -855,24 +855,7 @@ def trees(square):
     return found[own(square, found[:, 1], found[:, 0])]
 
 
-class Ground:
-    """The survey's ground, for what only needs that: metres east and north of the middle of the area."""
-    def __init__(self, terrain):
-        self.terrain = terrain
-
-    def ground(self, x, y):
-        return float(self.terrain[int(np.clip(HEIGHT / 2 - y, 0, HEIGHT - 1)), int(np.clip(x + WIDTH / 2, 0, WIDTH - 1))])
-
-    def spot(self, lat, lon):
-        """Metres east and north of the middle for a place on the map."""
-        x, y = pixels(np.array([[lon, lat]]))[0]
-        return float(x - WIDTH / 2), float(HEIGHT / 2 - y)
-
-    def has(self, x, y):
-        return abs(x) < WIDTH / 2 and abs(y) < HEIGHT / 2
-
-
-# The sections of a part of the city, in file order (beam-model.ts).
+# The sections of a part of the city, in file order (beam-model.ts, city.cpp).
 SECTIONS = ("prisms", "rings", "points", "triangles", "trees", "lights", "cars", "decks", "deckPoints")
 TALL = 14  # m: buildings over this show from far off
 TOWN = 100  # low buildings on a tile that make it worth a sharp photo; the site may not grow past 1 GB

@@ -7,7 +7,7 @@ self.onmessage = async ({ data }) => {
     const { FieldSite } = await import("./geography.ts");
     const { forecast } = await import("./decision-forecast.ts");
     const engine = new Engine(await self.KestrelLive());
-    const site = await FieldSite.load(data.plan.site);
+    const site = await FieldSite.load(data.plan.site, engine.module);
     self.postMessage({ result: forecast(engine, site, data) });
   } catch (err) {
     self.postMessage({ error: err instanceof Error ? err.message : String(err) });
