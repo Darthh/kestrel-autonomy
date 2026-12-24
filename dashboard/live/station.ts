@@ -44,6 +44,7 @@ import {
   aircraftReference,
   form,
   commanderForm,
+  orderReading,
   objectiveSummary,
   preview,
   checklist,
@@ -59,12 +60,12 @@ import { rescueTracks } from "./rescue-world.ts";
 import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
 import { hoverMenu, slidingUnderline, springPicker } from "./motion.ts";
-import { objectivePlan, objectives } from "./commander.ts";
+import { departures, objectivePlan, objectives, orderedDraft, readOrder } from "./commander.ts";
 import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
 import type { Plan, ReplayCommand, Bookmark, ReplayData, Replay, Skill } from "./missions.ts";
 import type { AircraftPreset, AircraftDebut, HangarSort } from "./airframes.ts";
-import type { Goal } from "./commander.ts";
+import type { Goal, Order } from "./commander.ts";
 import type { Experiment, Pair } from "./studio.ts";
 import type { CoverageStats, CommandKind, RecordedEvent, Baseline, ZoneKey } from "./recorder.ts";
 
@@ -594,6 +595,8 @@ function ownSurvey(plan: Plan): Plan {
   if (!base.preset || plan.fleet.length || plan.skill !== "survey") return { ...plan, preset: false };
   return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority, grid: base.grid };
 }
+/** The order last read in Mission Commander, or empty. */
+let order: Partial<Order> = {};
 function proposedPlan() {
   const number = (id: string) => Number($<HTMLInputElement>(id).value);
   const request = {
@@ -602,8 +605,12 @@ function proposedPlan() {
     minutes: number("windowMinutes"),
     reserve: number("minReserve"),
   };
-  const relief = (request.goal === "terrain" || draft!.grid) && !draft!.follow ? Math.max(0, ...elevations(draft!, map.site).grid) : 0;
-  const proposal = objectivePlan(draft!, request, weather[draft!.weather][1], relief);
+  // An objective can fly fewer aircraft or lower than ordered, so check the order's own numbers first.
+  const { count = 1, alt = 40 } = order;
+  validate({ ...template("sandbox", presets), profile: "bolt", count, alt });
+  const base = orderedDraft(draft!, order, request.goal);
+  const relief = (request.goal === "terrain" || base.grid) && !base.follow ? Math.max(0, ...elevations(base, map.site).grid) : 0;
+  const proposal = objectivePlan(base, request, weather[base.weather][1], relief);
   config(proposal, presets, models, map.site);
   return proposal;
 }
@@ -1035,18 +1042,30 @@ const actions: Record<string, (initial?: string) => unknown> = {
   },
   commander: () => {
     if (map.site.key !== draft!.site) throw Error("Wait for the field map to load.");
+    order = {};
     show("Mission Commander", commanderForm(draft!));
     const update = () => {
       $<HTMLInputElement>("minCoverage").disabled = $<HTMLSelectElement>("purpose").value === "inspect";
       try {
         const p = proposedPlan();
-        $("proposal").innerHTML = objectiveSummary(p) + preview(p, model(p), map.site);
+        $("proposal").innerHTML = departures(draft!, order, p).map((t) => '<p class="amber">' + t + "</p>").join("") +
+          objectiveSummary(p) + preview(p, model(p), map.site);
       } catch (err) {
         $("proposal").textContent = (err as Error).message;
       }
     };
     $("objectives").oninput = update;
     $("objectives").onsubmit = (e) => e.preventDefault();
+    $("orderForm").onsubmit = (e) => {
+      e.preventDefault();
+      const read = readOrder($<HTMLInputElement>("order").value, draft!.area);
+      order = { ...order, ...read }; // a second order keeps what the first one set
+      $("orderReading").innerHTML = orderReading(read);
+      const fields = { purpose: read.goal, windowMinutes: read.minutes, minCoverage: read.coverage, minReserve: read.reserve };
+      for (const [id, value] of Object.entries(fields))
+        if (value !== undefined) $<HTMLInputElement>(id).value = String(value);
+      update();
+    };
     update();
   },
   applyObjective: () => {
