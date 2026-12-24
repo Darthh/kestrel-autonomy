@@ -99,10 +99,12 @@ constexpr PluginBuild kPluginBuild{kVersion, sizeof(VehicleView), sizeof(Request
 #else
 #define KESTREL_PLUGIN_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
+// NOLINTBEGIN(bugprone-macro-parentheses): the argument names a parameter
 #define KESTREL_PLUGIN(add)                                                                                           \
-  static void kestrelPluginSkills(const kestrel::api::AddSkill& add);                                                 \
+  static void kestrelPluginSkills(const kestrel::api::AddSkill&);                                                     \
   KESTREL_PLUGIN_EXPORT const kestrel::api::PluginBuild* kestrel_plugin_build() { return &kestrel::api::kPluginBuild; } \
-  KESTREL_PLUGIN_EXPORT void kestrel_plugin_add(const kestrel::api::AddSkill* add) { kestrelPluginSkills(*add); }      \
+  KESTREL_PLUGIN_EXPORT void kestrel_plugin_add(const kestrel::api::AddSkill* skills) { kestrelPluginSkills(*skills); } \
   static void kestrelPluginSkills(const kestrel::api::AddSkill& add)
+// NOLINTEND(bugprone-macro-parentheses)
 
 }  // namespace kestrel::api
