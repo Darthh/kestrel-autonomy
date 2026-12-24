@@ -51,24 +51,7 @@
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-#define NOMINMAX
-#include <winsock2.h>
-#include <ws2tcpip.h>
-using Socket = SOCKET;
-static void closeSocket(Socket s) { closesocket(s); }
-constexpr int MSG_NOSIGNAL = 0;
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
-using Socket = int;
-constexpr Socket INVALID_SOCKET = -1;
-static void closeSocket(Socket s) { close(s); }
-#endif
+#include "sockets.hpp"
 
 #include "kestrel/config.hpp"
 #include "kestrel/mavlink.hpp"
@@ -250,6 +233,18 @@ void printExamples() {
   mav::AutopilotVersion av;
   av.capabilities = 156044, av.flight_sw_version = 1u << 24;
   hex("AUTOPILOT_VERSION", mav::encode(av, 7, kSysId, kCompId));
+  mav::EstimatorStatus est;
+  est.time_usec = 200000, est.vel_ratio = 0.25f, est.mag_ratio = 0.5f, est.pos_horiz_accuracy = 1.5f, est.pos_vert_accuracy = 2.25f, est.flags = 831;
+  hex("ESTIMATOR_STATUS", mav::encode(est, 7, kSysId, kCompId));
+  mav::EkfStatusReport ekf;
+  ekf.velocity_variance = 0.125f, ekf.pos_horiz_variance = 0.0625f, ekf.compass_variance = 0.25f, ekf.flags = 831;
+  hex("EKF_STATUS_REPORT", mav::encode(ekf, 7, kSysId, kCompId));
+  mav::DistanceSensor ds;
+  ds.time_boot_ms = 4000, ds.min_distance = 20, ds.max_distance = 4000, ds.current_distance = 1234, ds.id = 1, ds.orientation = 25;
+  hex("DISTANCE_SENSOR", mav::encode(ds, 7, kSysId, kCompId));
+  mav::StatusText st;
+  st.severity = 6, st.text = {'R', 'e', 'a', 'd', 'y'};
+  hex("STATUSTEXT", mav::encode(st, 7, kSysId, kCompId));
   mav::MissionRequestList rl;
   rl.target_system = 255, rl.target_component = 190, rl.mission_type = 1;
   hex("MISSION_REQUEST_LIST", mav::encode(rl, 7, kSysId, kCompId));
@@ -307,27 +302,6 @@ bool receive(Socket s, mav::Parser& parser, double timeout) {
 
 double pressureHpa(double alt_msl) { return 1013.25 * std::pow(1.0 - 2.25577e-5 * alt_msl, 5.25588); }  // ISA
 
-sockaddr_in ipv4(const std::string& host, int port, const char* what) {
-  sockaddr_in a{};
-  a.sin_family = AF_INET;
-  a.sin_port = htons(static_cast<std::uint16_t>(port));
-  if (inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) throw std::invalid_argument(std::string(what) + " wants an IPv4 address");
-  return a;
-}
-
-std::array<std::uint8_t, 32> readKey(const std::string& path) {
-  std::ifstream in(path);
-  std::string hex;
-  in >> hex;
-  if (hex.rfind("\xEF\xBB\xBF", 0) == 0) hex.erase(0, 3);  // a UTF-8 byte-order mark, as Windows PowerShell 5 writes
-  if (hex.size() != 64 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
-    throw std::invalid_argument("--signing-key wants a file holding the 32-byte key as 64 hex digits: " + path);
-  }
-  std::array<std::uint8_t, 32> key{};
-  for (std::size_t i = 0; i < key.size(); ++i) key[i] = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
-  return key;
-}
-
 std::string fmt(double v) {
   std::ostringstream out;
   out.precision(10);
@@ -365,7 +339,7 @@ void runAutopilot(const Options& o) {
   mav::Signing signing;
   mav::Signing* const sign = o.signing_key.empty() ? nullptr : &signing;
   if (sign) {
-    signing.key = readKey(o.signing_key);
+    signing.key = mav::readSigningKey(o.signing_key);
     std::cout << "kestrel_mavlink: MAVLink 2 signing required" << std::endl;
   }
   std::map<std::string, long> rejected;  // by reason
@@ -747,10 +721,7 @@ int main(int argc, char** argv) {
       printExamples();
       return 0;
     }
-#ifdef _WIN32
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
-#endif
+    startSockets();
     if (o.autopilot) {
       runAutopilot(o);
       return 0;

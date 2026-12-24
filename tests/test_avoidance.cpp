@@ -208,3 +208,31 @@ TEST(Avoidance, DronesFarAwayChangeNothing) {
     EXPECT_EQ(avoidVelocity(Vec3::Zero(), Vec3(5, 0, 0), Vec3(6, 1, 0), 0.5, crowd, params), alone) << k;
   }
 }
+
+// A helicopter in a turn may straighten out at any moment. Whatever moment it picks, the chosen velocity keeps clear.
+TEST(Avoidance, KeepsClearOfEveryWayOutOfATurn) {
+  AvoidParams params;
+  const Vec3 v(-10.0, 0.0, 0.0);
+  Neighbour helo;
+  helo.p = Vec3(38.0, 222.0, 0.0), helo.v = Vec3(5.0, -29.5, 0.0), helo.gives_way = false;  // passes well behind if it flies straight on
+  EXPECT_EQ(avoidVelocity(Vec3::Zero(), v, v, 0.0, {helo}, params), v);
+  helo.turn = -0.19;  // anticlockwise from above: round onto our heading, from behind
+  const Vec3 u = avoidVelocity(Vec3::Zero(), v, v, 0.0, {helo}, params);
+  EXPECT_NE(u, v);
+  const auto closest = [&](const Vec3& ours, double straightens) {
+    Vec3 d = helo.p;
+    double heading = std::atan2(helo.v.y(), helo.v.x()), least = 1e9;
+    for (double t = 0.0; t < 12.0; t += 0.01) {
+      if (t < straightens) heading += helo.turn * 0.01;
+      d += (helo.v.norm() * Vec3(std::cos(heading), std::sin(heading), 0.0) - ours) * 0.01;
+      if (std::abs(d.z()) < params.height) least = std::min(least, d.head<2>().norm());
+    }
+    return least;
+  };
+  double kept = 1e9, before = 1e9;
+  for (double straightens = 0.0; straightens <= 12.0; straightens += 0.5) {
+    kept = std::min(kept, closest(u, straightens)), before = std::min(before, closest(v, straightens));
+  }
+  EXPECT_LT(before, 5.0);
+  EXPECT_GT(kept, params.radius - 1.0);  // the arc is taken as one-second chords
+}

@@ -30,10 +30,10 @@ def px4(*args, check=True):
 
 
 class Px4:
-    """PX4's state as its onboard MAVLink link reports it, on PX4's (simulated) clock."""
+    """PX4's state as one of its MAVLink links reports it, on PX4's (simulated) clock: the onboard link unless told otherwise."""
 
-    def __init__(self):
-        self.link = mavutil.mavlink_connection("udpin:0.0.0.0:14540")
+    def __init__(self, port=14540):
+        self.link = mavutil.mavlink_connection(f"udpin:0.0.0.0:{port}")
         self.t = 0.0  # s, PX4 time
         self.z = None
         self.armed = False

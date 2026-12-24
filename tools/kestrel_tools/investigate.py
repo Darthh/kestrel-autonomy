@@ -66,7 +66,7 @@ DETAILS = {
     "faulty_channels": ("gyro_stuck", "gyro_offsets", "baro_frozen", "baro_biases"),
     "mag_disturbance": ("mag_disturbances",), "airspeed_fault_scale": ("airspeed_faults",),
     "motor_fail_efficiency": ("motor_failures",),
-    **dict.fromkeys(("daa_sensor", "daa_fov", "daa_range", "well_clear", "daa_alerts"), ("intruder", "platforms")),
+    **dict.fromkeys(("daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts"), ("intruder", "platforms")),
 }
 WIND = {"wind_speed": "4", "wind_gust": "0.8"}  # the simulator's defaults: it blows unless told not to
 
