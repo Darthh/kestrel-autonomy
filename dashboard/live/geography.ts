@@ -63,11 +63,12 @@ export class FieldSite {
   declare bounds: [LatLng, LatLng];
   declare gridReach: number;
   declare baseHeight: number;
-  static async load(key: string) {
+  /** The flight engine reads the buildings of a site in a city. */
+  static async load(key: string, engine: KestrelModule) {
     const site = await FieldSite.read(`assets/atlas/${atlasOf(key)}/`, shared[key]?.base);
     site.key = key;
     if (Object.hasOwn(cities, key)) {
-      site.city = await City.load(cities[key], site.meta.base);
+      site.city = await City.load(cities[key], site.meta.base, engine);
       site.baseHeight = site.ground(0, 0)!;
     }
     return site;

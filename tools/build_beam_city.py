@@ -677,7 +677,7 @@ def way_back(ways, start, goal, used, most):
 def streets(ground, deck, built):
     """Closed loops along the real streets and paths, for cars and people that move: (kind, movers, phase, points) with x, y, z
     and m/s at each point. A mover's place at any time follows from these alone, so every view and the simulator agree
-    (streets.ts, city.py)."""
+    (streets.ts, city.cpp)."""
     rng, loops = np.random.default_rng(11), []
     for kind, most, seconds in ((0, 14, (150, 420)), (1, 10, (200, 700))):
         ways = network(walking=kind == 1)
@@ -789,7 +789,7 @@ def trees(square):
     return found[own(square, found[:, 1], found[:, 0])]
 
 
-# The sections of a part of the city, in file order (beam-model.ts).
+# The sections of a part of the city, in file order (beam-model.ts, city.cpp).
 SECTIONS = ("prisms", "rings", "points", "triangles", "trees", "lights", "cars", "decks", "deckPoints")
 TALL = 14  # m: buildings over this show from far off
 TOWN = 100  # low buildings on a tile that make it worth a sharp photo; the site may not grow past 1 GB

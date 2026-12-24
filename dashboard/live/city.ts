@@ -32,13 +32,13 @@ export class City {
   /** Where the launch point lies in the area's frame, north and east of its middle. */
   declare north: number;
   declare east: number;
-  static async load(window: Window, launch: [lat: number, lng: number]) {
+  static async load(window: Window, launch: [lat: number, lng: number], engine: KestrelModule) {
     const area = await Area.read(window.area);
     const tiles = windowTiles(area, window);
     const [skyline, ...blocks] = await Promise.all([area.districts(), ...tiles.map((tile) => area.block(tile).then(({ part }) => [part]))]);
-    return new City(window, area, [...skyline, ...blocks.flat()], launch);
+    return new City(window, area, [...skyline, ...blocks.flat()], launch, engine);
   }
-  constructor(window: Window, area: Area, parts: Part[], launch: [lat: number, lng: number]) {
+  constructor(window: Window, area: Area, parts: Part[], launch: [lat: number, lng: number], engine: KestrelModule) {
     Object.assign(this, { window, area });
     [this.east, this.north] = area.place(...launch);
     const [west, south, east, north] = this.box();
@@ -46,12 +46,7 @@ export class City {
     this.parts = parts.flatMap(({ x, y, span, city }) =>
       Math.abs(x - (west + east) / 2) > (SIDE * TILE + span) / 2 || Math.abs(y - (south + north) / 2) > (SIDE * TILE + span) / 2
         ? []
-        : footprints(city, span)
-            .map((part) => {
-              const place = ([u, v]: [number, number]): [number, number] => [u + x, v + y];
-              return { ...part, ring: part.ring.map(place), ...(part.holes && { holes: part.holes.map((hole) => hole.map(place)) }) };
-            })
-            .filter(({ ring }) => ring.some(inside))
+        : footprints(engine, city, span, x, y).filter(({ ring }) => ring.some(inside))
     );
   }
   /** The window's west, south, east and north in the area's frame. */
