@@ -132,6 +132,7 @@ export function accountForm(root: HTMLElement, ways: Accounts, { heading = "h2",
     meter.dataset.ok = String(ok);
     $(".account-strength b").textContent = label;
   }
+  form.addEventListener("input", () => say("")); // the last answer was about something else
   password.addEventListener("input", measure);
   code.addEventListener("input", () => {
     code.value = code.value.replace(/\D/g, "");

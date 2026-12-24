@@ -1,7 +1,7 @@
 // The accounts Worker on a real SQLite database (D1 is SQLite), with Resend and Google played by the test.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createHash } from "node:crypto";
 import worker, { googleEmail, safePath, visitor, type Env } from "../../worker/accounts.ts";
@@ -217,4 +217,11 @@ test("signing in leads only to a page of this site, and an IPv6 subscriber is on
   assert.equal(from("192.0.2.7"), "192.0.2.7");
   assert.equal(from("2001:db8:0:1:aaaa::1"), from("2001:0db8::1:bbbb:0:0:2"));
   assert.notEqual(from("2001:db8:0:1::1"), from("2001:db8:0:2::1"));
+});
+
+test("every page but the landing page, the policies and the sign-in page has the timers", () => {
+  const root = new URL("../../dashboard/", import.meta.url);
+  const pages = ["", "live/"].flatMap((folder) => readdirSync(new URL(folder, root)).filter((f) => f.endsWith(".html")).map((f) => folder + f));
+  const without = pages.filter((page) => !/<script type="module" src="(\.\.\/)?gate\.js"><\/script>/.test(readFileSync(new URL(page, root), "utf8")));
+  assert.deepEqual(without.sort(), ["index.html", "privacy-policy.html", "sign-in.html", "terms-of-use.html"]);
 });

@@ -42,8 +42,8 @@ a:hover .arrow{transform:translate(2px,-2px)}
 .brand{display:block;width:clamp(158px,14vw,194px);flex:none}
 .brand svg,.brand img{width:100%;height:auto}
 .brand img{filter:brightness(0) invert(1)}
-#navigation{display:flex;gap:clamp(4px,1.4vw,20px)}
-#navigation a{padding:20px 13.6px;font-size:12px;letter-spacing:.11em;line-height:1.2}
+#navigation{display:flex;gap:4px}
+#navigation a{padding:20px 10px;font-size:12px;letter-spacing:.11em;line-height:1.2}
 #navigation .arrow{margin-left:4px}
 .launch{display:grid;place-items:center;padding-inline:24px;height:48px;background:rgb(254 99 66 / .15);color:#eaeaea;position:relative;white-space:nowrap;transition:background .3s,color .3s}
 .launch::before,#overview p::before{content:"";position:absolute;inset:-2px;color:var(--signal);background:var(--corners);background-repeat:no-repeat;pointer-events:none;transition:inset .3s}
@@ -168,8 +168,8 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   .footer-legal p{margin-bottom:5px}
 }
 @media(max-width:1270px){
-  #navigation{gap:2px}
-  #navigation a{padding-inline:10px;font-size:11px}
+  #navigation{gap:0}
+  #navigation a{padding-inline:7px;font-size:11px;letter-spacing:.07em}
 }
 @media(max-width:1150px){
   .story{grid-column:8/-1}
@@ -177,7 +177,7 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   .tools p{font-size:15px}
   .story p:nth-child(2),.feature p:not(.label){font-size:20px}
 }
-@media(max-width:960px){
+@media(max-width:1060px){
   .head-inner,#header.solid .head-inner,#header::before{height:88px}
   #navigation{display:none;position:absolute;inset:86px 0 auto;background:#000;border-bottom:1px solid #ffffff3d;padding:14px var(--gutter) 30px}
   #header.open #navigation{display:grid;max-height:calc(100svh - 88px);overflow:auto}

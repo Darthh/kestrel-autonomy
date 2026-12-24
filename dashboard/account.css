@@ -71,7 +71,7 @@
   box-sizing:border-box;width:min(480px,100vw - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:clamp(24px,6vw,40px);
   overflow:auto;background:#0b0b0c;border:1px solid var(--line);border-radius:0
 }
-.account-gate::backdrop{background:#000a;backdrop-filter:blur(9px)}
+.account-gate::backdrop{background:#0008;backdrop-filter:blur(9px)}
 .account-leave{display:inline-block;margin-top:14px;font-size:15px;color:var(--soft)}
 
 /* The page */

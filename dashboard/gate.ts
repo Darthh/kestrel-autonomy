@@ -67,6 +67,7 @@ async function watch() {
       notice.textContent = `Still there? Going back to the home page in ${Math.ceil((IDLE - idle) / 1000)} s.`;
       (prompt ?? document.body).append(notice);
     } else notice.remove();
+    if (prompt) raise(prompt);
     if (!state || state.email || prompt) return;
     used = Math.max(used, read()) + passed;
     try {
@@ -76,6 +77,16 @@ async function watch() {
   }, 1000);
 
   state = await accounts();
+}
+
+/** A dialog of the page that opened later, as the hangar may while the page loads, lies over the prompt. */
+const under = new WeakSet<Element>();
+function raise(prompt: HTMLDialogElement) {
+  const over = [...document.querySelectorAll("dialog:modal")].filter((d) => d !== prompt && !under.has(d));
+  if (!over.length || !prompt.open) return;
+  for (const d of over) under.add(d);
+  prompt.close();
+  prompt.showModal();
 }
 
 function ask(state: Accounts, signedIn: () => void) {
@@ -106,7 +117,7 @@ function ask(state: Accounts, signedIn: () => void) {
   // The page behind listens for keys to fly with.
   for (const kind of ["keydown", "keyup", "keypress"]) dialog.addEventListener(kind, (e) => e.stopPropagation());
   dialog.addEventListener("cancel", (e) => e.preventDefault());
-  dialog.addEventListener("close", () => open && dialog.showModal()); // a second Escape closes it all the same
+  dialog.addEventListener("close", () => open && !dialog.open && dialog.showModal()); // a second Escape closes it all the same
   style.rel = "stylesheet";
   style.href = here("account.css");
   style.onload = style.onerror = () => open && dialog.showModal();
