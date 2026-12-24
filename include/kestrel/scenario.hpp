@@ -326,7 +326,7 @@ struct Scenario {
   std::vector<double> contingency_weights;
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
-  // `expect_` are test expectations for the Python harness and are ignored here.
+  // `expect_` are test expectations (scoring.hpp) and are ignored here.
   static Scenario fromConfig(const Config& config);
 };
 

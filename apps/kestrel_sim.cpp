@@ -294,6 +294,7 @@ int main(int argc, char** argv) {
       if (!check) return 0;
       const auto passed = static_cast<std::size_t>(std::count_if(flown.begin(), flown.end(), [](const Flown& f) { return f.passed; }));
       std::vector<std::vector<double>> nees;
+      nees.reserve(flown.size());
       for (Flown& f : flown) nees.push_back(std::move(f.nees));
       const EnsembleNees ensemble = ensembleNees(nees);
       const std::vector<Check> checks = checkEnsemble(config, ensemble);

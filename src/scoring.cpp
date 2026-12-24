@@ -212,7 +212,7 @@ constexpr Rule kSwarmRules[] = {
     {"track_error_mean_max", "Mean track error (m)", "track_error_mean", Kind::Max},
 };
 
-const std::string kPrefix = "expect_";
+constexpr const char* kPrefix = "expect_";
 constexpr const char* kAneesRule = "anees_in_bounds_min";  // checked on all seeds of a scenario together
 constexpr const char* kAneesLabel = "Share of time ensemble NEES is inside its 95 % bounds";
 
@@ -254,7 +254,7 @@ Metric find(const Metrics& m, const char* name) {
 }
 
 Check judge(const Rule& rule, const Config& config, const Metrics& m) {
-  const std::string key = kPrefix + rule.name, raw = config.text(key, "");
+  const std::string key = std::string(kPrefix) + rule.name, raw = config.text(key, "");
   Check c{rule.name, rule.label, false, find(m, rule.metric), raw, 0.0};
   const Maybe x = number(c.actual);
   Maybe margin;  // pass/fail checks have none and get +1 or -1 below
@@ -445,11 +445,12 @@ Metrics swarmMetrics(const Scenario& s, const SwarmResult& r) {
   // Lanes a failed agent still held when it went silent, later finished by someone else.
   std::set<int> reassigned;
   for (std::size_t i = 0; i < r.agents.size(); ++i) {
-    if (!r.agents[i].failed_at) continue;
+    const Maybe& failed_at = r.agents[i].failed_at;
+    if (!failed_at) continue;
     const int id = static_cast<int>(i);
     const std::vector<int>* held = nullptr;
     for (const auto& a : r.assignments) {
-      if (a.agent == id && a.t <= *r.agents[i].failed_at) held = &a.lanes;
+      if (a.agent == id && a.t <= *failed_at) held = &a.lanes;
     }
     if (held == nullptr) continue;
     for (const int lane : *held) {
@@ -503,7 +504,8 @@ Metrics swarmMetrics(const Scenario& s, const SwarmResult& r) {
   for (std::size_t k = 0; k < 3; ++k) {
     Maybe lead;
     for (const auto& e : r.encounters) {
-      if (e.lead[k]) lead = std::min(lead.value_or(*e.lead[k]), *e.lead[k]);
+      const Maybe& warning = e.lead[k];
+      if (warning) lead = std::min(lead.value_or(*warning), *warning);
     }
     const bool alerting = !s.daa_alerts.empty();
     m[std::string(levels[k]) + "_time"] = alerting ? Metric(r.alert_time[k]) : Metric();
@@ -528,7 +530,7 @@ std::vector<Check> checkFlight(const Config& config, const Metrics& metrics, boo
   const Rule* const end = swarm ? std::end(kSwarmRules) : std::end(kRunRules);
   for (const auto& [key, value] : config.entries()) {
     if (key.rfind(kPrefix, 0) != 0) continue;
-    const std::string name = key.substr(kPrefix.size());
+    const std::string name = key.substr(std::string(kPrefix).size());
     if (!swarm && name == kAneesRule) continue;
     if (std::none_of(begin, end, [&](const Rule& rule) { return name == rule.name; })) {
       throw std::runtime_error(std::string("unknown ") + (swarm ? "swarm " : "") + "expectation '" + key + "'");
@@ -536,7 +538,7 @@ std::vector<Check> checkFlight(const Config& config, const Metrics& metrics, boo
   }
   std::vector<Check> checks;
   for (const Rule* rule = begin; rule != end; ++rule) {
-    if (config.has(kPrefix + rule->name)) checks.push_back(judge(*rule, config, metrics));
+    if (config.has(std::string(kPrefix) + rule->name)) checks.push_back(judge(*rule, config, metrics));
   }
   return checks;
 }
@@ -564,7 +566,7 @@ EnsembleNees ensembleNees(const std::vector<std::vector<double>>& nees) {
 }
 
 std::vector<Check> checkEnsemble(const Config& config, const EnsembleNees& ensemble) {
-  const std::string key = kPrefix + kAneesRule;
+  const std::string key = std::string(kPrefix) + kAneesRule;
   if (!config.has(key)) return {};
   const double limit = config.number(key, 0.0);
   return {{kAneesRule, kAneesLabel, ensemble.inside >= limit, ensemble.inside, ">= " + config.text(key, ""), relative(ensemble.inside - limit, limit)}};
