@@ -43,6 +43,8 @@ const movement = [
 let f: Flight<Plains>,
   scene: FlightScene | undefined,
   running = false,
+  /** The full satellite photo, packed, until it takes the small one's place. */
+  packed: Blob | null = null,
   last: number,
   accumulator = 0,
   frame: number,
@@ -265,6 +267,19 @@ function pause() {
   status();
   motor();
   draw(true);
+  sharpen();
+}
+/** Put the full satellite photo in the small one's place. That stops the picture for a moment, so never in flight. */
+async function sharpen() {
+  if (!packed || running) return;
+  const [ground, map] = await Plains.unpack(packed);
+  if (packed && !running) {
+    packed = null;
+    scene!.photograph(ground);
+    f.terrain.photo = map;
+    draw(true);
+  }
+  ground.close();
 }
 function reset(start?: Site, height?: number) {
   pause();
@@ -655,6 +670,13 @@ try {
   updatePad();
   resize();
   if (visible() && !modal()) screen.focus({ preventScroll: true });
+  // Flying starts on the small photo, and goes on with it if the full one fails.
+  Plains.full()
+    .then((file) => {
+      packed = file;
+      return sharpen();
+    })
+    .catch((e) => console.warn(e.message));
 } catch (e) {
   console.error(e);
   failed("Unable to start flight. " + (e as Error).message);

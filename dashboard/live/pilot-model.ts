@@ -309,6 +309,13 @@ async function data(name: string) {
   return new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+async function picture(url: string) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return image;
+}
+
 export function seed(i: number, j: number) {
   let a = Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801);
   a = Math.imul(a ^ (a >>> 16), 0x7feb352d);
@@ -378,10 +385,25 @@ export class Plains implements Terrain {
   index = new Map<number, { at: number; counts: CityMeta["counts"] }>();
   blocks = new Map<number, Block>();
   static async load() {
-    const photo = new Image();
-    photo.src = "assets/plains/fields" + (touch() ? "-small" : "") + ".webp";
-    const [z, cover, city, flat] = await Promise.all([data("surface"), data("cover"), data("city"), data("ground"), photo.decode()]);
+    const [z, cover, city, flat, photo] = await Promise.all([
+      data("surface"), data("cover"), data("city"), data("ground"), picture("assets/plains/fields-preview.webp"),
+    ]);
     return new Plains(new Int16Array(z), new Uint8Array(cover), new Uint16Array(city), new Uint16Array(flat), photo);
+  }
+  /** The full photo, still packed: load() brings only a small one. */
+  static async full() {
+    const response = await fetch("assets/plains/fields" + (touch() ? "-small" : "") + ".webp");
+    if (!response.ok) throw Error("Could not load the full photo.");
+    return response.blob();
+  }
+  /** The full photo for the graphics card and for the maps, both decoded off the page's thread. */
+  static async unpack(file: Blob): Promise<[ImageBitmap, HTMLImageElement]> {
+    const url = URL.createObjectURL(file);
+    try {
+      return await Promise.all([createImageBitmap(file), picture(url)]);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
   // The Node tests build terrain without the photo; only the renderer and maps read it.
   constructor(z: Int16Array, cover: Uint8Array, city = new Uint16Array(1), flat = new Uint16Array(1), photo?: HTMLImageElement) {

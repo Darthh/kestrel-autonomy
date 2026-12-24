@@ -26,7 +26,7 @@ The map is a historical approximation for flight practice, from before the full-
 
 The `.bin` files are gzip-compressed and little-endian. Rows run from north to south.
 
-- `fields.webp`: 8,000 × 8,000 pixels, and `fields-small.webp` with half as many each way for phones.
+- `fields.webp`: 8,000 × 8,000 pixels, and `fields-small.webp` with half as many each way for phones. `fields-preview.webp`, 2,000 pixels each way, shows until they arrive.
 - `surface.bin`: signed 16-bit decimetres.
 - `cover.bin`: one byte per 10 m cell. WorldCover classes, plus 11 (a tree would stand in a street or house) and 12 (a garden tree).
 - `city.bin`: 16-bit words. An index of 1 km blocks, then the sections of `beam-model.ts` for each.

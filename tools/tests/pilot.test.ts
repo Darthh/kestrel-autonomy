@@ -232,6 +232,7 @@ test("Drone Simulator sits after Monte Carlo and all flight assets are available
     "pilot-shaders.js",
     "assets/plains/fields.webp",
     "assets/plains/fields-small.webp",
+    "assets/plains/fields-preview.webp",
     "assets/plains/cover.bin",
     "assets/plains/surface.bin",
     "assets/plains/city.bin",

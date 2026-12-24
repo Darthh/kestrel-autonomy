@@ -410,6 +410,7 @@ def build(cache):
     photo = Image.fromarray(sharpen(rgb))
     photo.save(OUT / "fields.webp", quality=82, method=6)
     photo.reduce(2).save(OUT / "fields-small.webp", quality=82, method=6)  # for phones
+    photo.reduce(4).save(OUT / "fields-preview.webp", quality=78, method=6)  # shows first
     surface = grid(cache, f"https://copernicus-dem-30m.s3.amazonaws.com/{DEM}/{DEM}.tif", CELLS + 1, True)
     cover = grid(cache, COVER, WIDTH // CELL, False)
     # The elevation model rides over roofs and tree crowns. Under those, take the ground around them.

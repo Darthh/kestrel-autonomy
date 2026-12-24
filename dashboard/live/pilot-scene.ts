@@ -275,6 +275,8 @@ export class FlightScene {
   declare city: Program;
   declare tiles: Batch;
   declare bare: WebGLVertexArrayObject;
+  /** Put a satellite photo on the ground, in place of the one before. */
+  declare photograph: (photo: HTMLImageElement | ImageBitmap) => void;
   /** What is on the graphics card, by block. */
   built = new Map<number, Built>();
   /** Blocks in sight are still to be built, so the next frame will show more. */
@@ -307,6 +309,7 @@ export class FlightScene {
       repeat = false
     ) => {
       gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf(name));
+      gl.deleteTexture(gl.getParameter(gl.TEXTURE_BINDING_2D)); // the one it replaces, if any
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       const dem = type === gl.SHORT;
       for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -322,16 +325,18 @@ export class FlightScene {
       if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, level);
     };
     const limit: number = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    let photo: HTMLImageElement | HTMLCanvasElement = terrain.photo;
-    if (photo.width > limit) {
-      const reduced = document.createElement("canvas");
-      reduced.width = reduced.height = limit;
-      reduced.getContext("2d")!.drawImage(photo, 0, 0, limit, limit);
-      photo = reduced;
-    }
+    this.photograph = (photo) => {
+      let source: TexImageSource = photo;
+      if (photo.width > limit) {
+        source = document.createElement("canvas");
+        source.width = source.height = limit;
+        source.getContext("2d")!.drawImage(photo, 0, 0, limit, limit);
+      }
+      texture("photo", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, source);
+      sharp(4);
+    };
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    texture("photo", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, photo);
-    sharp(4);
+    this.photograph(terrain.photo);
     const noise = Uint8Array.from({ length: 256 * 256 }, (_, i) => seed(i, 12) & 255);
     texture("grain", gl.RED, gl.UNSIGNED_BYTE, gl.R8, 256, noise, true);
     texture("grid", gl.RED_INTEGER, gl.SHORT, gl.R16I, CELLS + 1, terrain.z);
