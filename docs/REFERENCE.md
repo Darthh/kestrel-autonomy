@@ -422,6 +422,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `track_vehicles_jpda` | The same with JPDA association | Custody 64 % (mean of 20 seeds) against GNN's 66 %, median track error 65 m against 73 m |
 | `track_vehicles_roads` | Vehicles on a 150 m road grid; JPDA and road-constrained prediction | Custody 54 %; the worst seed keeps 21 %, where predicting off the roads, one seed lost every vehicle |
 | `swarm_helo_patrol` | A helicopter flies a racetrack patrol across the survey at the drones' height | Closest pass 11.4 to 15.2 m on seeds 1 to 10; every lane flown |
+| `swarm_helo_overtakes` | That patrol lined up along a lane: the helicopter turns onto the drones from behind, tracked with `air_tracker = imm` | Closest pass 16.8 to 34.1 m on 20 seeds, against 0.3 to 6.3 m with the straight-line track |
 | `swarm_air_picture` | A helicopter patrol, a crossing helicopter and a jet overhead share a survey's sky | Every drone tracks all three; closest pass 10.9 to 16.9 m on seeds 1 to 10; every lane flown |
 | `armor_column_aware` | Drones told where the SAM is watch its column from outside its reach through gimballed cameras | No drone lost on seeds 1 to 10; custody 44 to 78 % (64 % and 1.2 lost knowing nothing) |
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
@@ -673,6 +674,8 @@ In sea state 5 the quiet-deck window cuts the deck tilt at touchdown from 8.4° 
 | `expanding_square` | The IAMSAR expanding-square search around a datum that drifts with the surface current |
 | `deliver` | Flies a slung load to a point, holds it there until it hangs still and drops it (`north east hover_height`); a skill asks for the drop with `Request::release` and sees the load's offset from the cable-angle sensor |
 | `rogue` | Deliberately bad: flies straight at a point and refuses the planner's routing |
+
+A skill can also be a shared library, loaded with `kestrel_sim --plugin FILE` without rebuilding Kestrel: see [`examples/figure_eight.cpp`](../examples/figure_eight.cpp) and [how to write one](COMMAND.md#extend-the-simulator).
 
 `skill_rogue` aims the bad skill through a no-fly zone. The safety monitor, which knows nothing about skills, holds the vehicle at the edge. After 15 s the tree takes the mission away and flies home around the zone. `skill_rogue_fence` aims it past the fence, and the tree's geofence rule turns it home first. `sea_search` uses `expanding_square` from a ship to find six people drifting at 0.4 m/s in sea clutter. The tracker carries its tracks along with the current.
 
@@ -1143,7 +1146,18 @@ The figures are notional, chosen for a swarm's few-kilometre world; none is a re
 
 **Units.** As VBS groups do, `units` fields a formation: `formation count spacing` and then a platforms entry, for example `wedge 4 40 tank red 4 600 -200 250 -200 ... loop`. The first vehicle leads along the route. The others, 2 to 12 in all, hold places in a `column` (one behind another), `line` (abreast, alternating right and left) or `wedge` (behind and to alternate sides), `spacing` metres apart, fixed to the leader's heading. Each drives toward its place at up to its kind's top speed, so the unit swings round at corners and closes up when the leader halts, then faces the leader's way. Members are ordinary platforms: tracked, sent over DIS and logged. A column holds rigid places too, so it cuts corners rather than following the leader's track. In `armor_platoon` three drones keep custody of a four-tank wedge patrolling a square over open ground: 77 to 86 % (mean 82 %) with JPDA over seeds 1 to 10, 80 to 88 % (84 %) with GNN.
 
-The drones' detect-and-avoid track of the intruder predicts straight lines. In `swarm_helo_patrol` a helicopter's racetrack crosses the survey lanes and every drone keeps clear (11.4 to 15.2 m at closest over seeds 1 to 10). Lined up along a lane instead, the helicopter comes out of its turn onto a drone flying home from behind, at 20 m/s closing speed. The track lags the turn, the conflict is seen only 52 m out, and it passes within 2 to 4 m on seeds 1 to 10 (1 to 6 m with avoidance off). Tracking manoeuvring aircraft is on the [roadmap](MILITARY_ROADMAP.md) (phase 7).
+By default the drones' detect-and-avoid track of an aircraft predicts a straight line. In `swarm_helo_patrol` a helicopter's racetrack crosses the survey lanes and every drone keeps clear (11.4 to 15.2 m at closest over seeds 1 to 10). Lined up along a lane instead, the helicopter comes out of its turn onto a drone from behind, at 20 m/s closing speed. The track lags the turn, the conflict is seen late, and it passes within a few metres.
+
+**Following a turn** (`air_tracker = imm`). Each drone then tracks an aircraft with an interacting multiple model filter: one model flies straight, one turns at a rate it estimates, and each look says which fits. In simulation it halves the velocity error in a helicopter's turn (5.6 to 2.8 m/s) and on the straight (1.8 to 0.8 m/s). While the aircraft is more likely turning than not, avoidance keeps clear of its arc and of every line it could straighten out onto. Checking only the full turn and the straight line is not enough: the helicopter does something in between, and an escape from both can lead straight into it.
+
+`swarm_helo_patrol` with the racetrack moved north in 50 m steps from 50 to 800 m, 20 seeds each, 320 flights:
+
+| `air_tracker` | Passes under 5 m | Under 8 m | Median closest pass |
+| --- | --- | --- | --- |
+| `line` | 58 | 63 | 18.3 m |
+| `imm` | 5 | 8 | 21.6 m |
+
+Six of the remaining eight are one place, where the helicopter flies straight and begins its turn about 60 m from a drone. No track of the past shows that; only a larger `avoid_radius` or `well_clear` leaves room for it. The graded alerts of `daa_alerts` still assume straight flight.
 
 What the swarm does with them (the drones fly for blue):
 
@@ -1304,6 +1318,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 ├── apps/kestrel_bench.cpp      # Filter timings; fails if the hot loop allocates
 ├── apps/kestrel_hil_feed.cpp   # Scripted flight -> sensor frames + reference estimates
 ├── apps/kestrel_mavlink.cpp    # PX4 simulator endpoint (MAVLink HIL in lockstep); --autopilot: missions and commands from a GCS
+├── apps/kestrel_pilot.cpp      # Kestrel flying another autopilot (PX4, ArduCopter) over MAVLink
 ├── apps/kestrel_dis.cpp        # a swarm on a DIS network: Entity State PDUs out, federates' entities in
 ├── apps/kestrel_live_wasm.cpp  # C interface to LiveSession, compiled to WebAssembly
 ├── apps/kestrel_py.cpp         # pybind11 module: one flight, stepped from Python
@@ -1432,6 +1447,7 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ./build/kestrel_mavlink --gcs 127.0.0.1:14550                  # then start PX4 SITL: PX4_SYS_AUTOSTART=10016 build/px4_sitl_default/bin/px4
 ./build/kestrel_mavlink --autopilot                             # then open QGroundControl: plan, arm, start the mission
 ./build/kestrel_mavlink --autopilot --signing-key gcs.key       # the same, MAVLink 2 signed: gcs.key holds 64 hex digits, the same key as the GCS's
+./build/kestrel_pilot --connect udpin:127.0.0.1:14540 --plan survey.cfg --check   # fly PX4 or ArduCopter: docs/FLIGHT_LAB.md
 ./build/kestrel_dis scenarios/track_vehicles.cfg               # DIS Entity State on UDP 3000: point VBS4 or VR-Forces at it
 ./build/kestrel_hil_feed --out runs/hil && PYTHONPATH=tools python -m kestrel_tools.hil --feed runs/hil
 PYTHONPATH=tools python -m kestrel_tools.trace                 # requirements traceability
@@ -1517,6 +1533,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `units` | none | Formations, comma separated: `column`, `line` or `wedge`, vehicle count (2 to 12), spacing (5 to 500 m), then a ground `platforms` entry for the leader |
 | `platforms` | none | Battlefield platforms, comma separated: `kind side speed north east ...` (`north east altitude ...` for `jet` and `helo`), ending in `loop` to go round; kinds `tank`, `apc`, `sam`, `jet`, `helo`; sides `blue`, `red`, `neutral`. See [Battlefield platforms](#battlefield-platforms) |
 | `daa_sensor`, `daa_fov`, `daa_range` | `ideal`, 110 15°, 2000 m | Sensor that tracks the intruder: `ideal` (all-round, 1 km, 3 m noise) or `radar` (forward sector of these half-angles, range-dependent error, one-look detection chance 0.5 at `daa_range`) |
+| `air_tracker` | `line` | How drones track aircraft: `line`, a straight-line filter, or `imm`, which follows turns and has avoidance keep clear of every way out of one |
 | `well_clear` | none | Well-clear volume kept from the intruder and scored: horizontal and vertical m, optional modified tau s (`609.6 76.2` is ASTM F3442) |
 | `daa_alerts` | none | Graded alerts for each aircraft: `do365`, or three comma-separated levels (preventive, corrective, warning) of horizontal m, vertical m, modified tau s and alert time s, each no larger than the one before. Logged and scored; changes nothing that flies |
 | `avoid_predict` | 0 | Avoidance allows for the drone's own 1 s steering lag, and beacons carry each drone's heading to its target |

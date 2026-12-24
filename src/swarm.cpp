@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "kestrel/daa.hpp"
+#include "kestrel/imm.hpp"
 #include "kestrel/json.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/perception.hpp"
@@ -54,6 +55,7 @@ constexpr double kSplitShare = 0.9;          // a split is predicted beyond this
 // default an ideal one, all-round with constant noise; daa_sensor = radar swaps in daa.hpp's radar.
 constexpr double kIntruderRange = 1000.0;    // m
 constexpr double kIntruderSigma = 3.0;       // m per axis, relative position
+constexpr double kTurning = 0.5;             // probability above which an aircraft is taken to be turning
 constexpr double kIntruderAccel = 2.0;       // m/s^2, manoeuvre noise of the intruder track
 
 constexpr double kAlertHold = 4.0;           // s an alert outlasts its cause, unless a higher one replaces it: DO-365's minimum (NASA/TM-2016-219366)
@@ -702,14 +704,21 @@ struct SwarmWorld::Impl {
         it.track.P.diagonal() << 0.0, 0.0, sq(50.0), sq(50.0);
         it.track.P.topLeftCorner<2, 2>() = R;
         it.track.t = t;
+        it.imm.start(z.head<2>(), R, t);
         it.z = z.z();
         it.z_var = z_var;
         std::string detail = "non-cooperative aircraft " + std::to_string(std::lround(rel.norm())) + " m away";
         if (a > 0) detail += " (" + aircraftName(a) + ")";
         events.push_back({t, static_cast<int>(i), "intruder_tracked", detail});
       } else {
-        it.track.predictTo(t, kIntruderAccel);
-        it.track.update(z.head<2>(), R);
+        if (s.air_tracker == "imm") {
+          it.imm.predictTo(t);
+          it.imm.update(z.head<2>(), R);
+          it.track.x = it.imm.state().head<4>(), it.track.P = it.imm.covariance().topLeftCorner<4, 4>(), it.track.t = t;
+        } else {
+          it.track.predictTo(t, kIntruderAccel);
+          it.track.update(z.head<2>(), R);
+        }
         if (s.daa_sensor == "radar") {  // weigh each look by its own altitude error, which grows with range
           it.z_var += t - it.seen;      // 1 m^2/s: it may drift in altitude
           const double gain = it.z_var / (it.z_var + z_var);
@@ -726,9 +735,18 @@ struct SwarmWorld::Impl {
 
   Neighbour intruderNeighbour(std::size_t i, std::size_t a) {
     TargetTrack tr = intruder_tracks[i][a].track;
-    tr.predictTo(t, kIntruderAccel);
+    double turn = 0.0;
+    if (s.air_tracker == "imm") {
+      ImmTrack imm = intruder_tracks[i][a].imm;
+      imm.predictTo(t);
+      tr.x = imm.state().head<4>(), tr.P = imm.covariance().topLeftCorner<4, 4>();
+      if (imm.turning() > kTurning) turn = imm.turnRate();
+    } else {
+      tr.predictTo(t, kIntruderAccel);
+    }
     // It never gives way: the drone takes all of the avoiding, keeping well clear if asked to.
     Neighbour nb{Vec3(tr.x(0), tr.x(1), intruder_tracks[i][a].z), Vec3(tr.x(2), tr.x(3), 0.0), std::sqrt(0.5 * tr.positionCov().trace()), false};
+    nb.turn = turn;
     if (!s.well_clear.empty()) {
       const WellClear wc = wellClear(s);
       nb.radius = wc.horizontal;
@@ -1321,6 +1339,7 @@ struct SwarmWorld::Impl {
   std::vector<std::vector<std::array<double, 4>>> platform_log;  // t, north, east, altitude
   struct IntruderTrack {
     TargetTrack track;  // horizontal
+    ImmTrack imm;       // the same with air_tracker = imm, which `track` then copies
     double z = 0.0;     // altitude (NED), smoothed
     double z_var = 0.0;  // its variance, m^2 (radar only)
     double seen = -1e9;
