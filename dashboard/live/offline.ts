@@ -125,9 +125,13 @@ sw.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(e.request).catch(async () => {
       const cache = await caches.open(cacheName);
-      return (
-        (await cache.match(e.request, { ignoreSearch: e.request.mode === "navigate" })) || Response.error()
-      );
+      const page = e.request.mode === "navigate";
+      // Cloudflare redirects pilot.html to pilot: a reload asks for pilot, which is saved as pilot.html,
+      // and a browser won't open a page from a redirected response.
+      const hit =
+        (await cache.match(e.request, { ignoreSearch: page })) ||
+        (page ? await cache.match(new URL(e.request.url).pathname + ".html") : undefined);
+      return hit?.redirected ? new Response(hit.body, hit) : hit || Response.error();
     })
   );
 });

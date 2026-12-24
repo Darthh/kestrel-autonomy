@@ -119,7 +119,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser, the device's serial input and the MAVLink parser. |
 | Requirements traceability | 69 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
-| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to GitHub Pages by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
+| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to Cloudflare Workers by CI, with a mirror on GitHub Pages: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
 
@@ -145,7 +145,7 @@ flowchart LR
     Scenario --> BT
     ESKF --> Logs["telemetry.csv · events.csv · summary.json"]
     Logs --> Harness["Python harness<br/>metrics · rules · pytest"]
-    Harness --> Dashboard["Static dashboard<br/>GitHub Pages"]
+    Harness --> Dashboard["Static dashboard<br/>Cloudflare Workers"]
 ```
 
 | Component | Responsibility | Rate |
@@ -403,21 +403,21 @@ Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The hi
 
 ## Live ground station
 
-[Kestrel Command](https://darthh.github.io/kestrel-autonomy/live/) opens **Shoreline survey** at Mission Bay. Three simulated Shield AI V-BATs share seven 750 m survey legs spaced 150 m apart. Open **Plan → Review preflight** to check the route or **View → Flight review** to follow an aircraft in 3D.
+[Kestrel Command](https://kestrel-autonomy.com/live/) opens **Shoreline survey** at Mission Bay. Three simulated Shield AI V-BATs share seven 750 m survey legs spaced 150 m apart. Open **Plan → Review preflight** to check the route or **View → Flight review** to follow an aircraft in 3D.
 
 For a guided handoff, choose **Menu → Guided demo**. In **Wildfire Watch**, KST-02 stops reporting at 55 seconds. Inspect its last valid report and watch the other aircraft reclaim the two unfinished lanes in **Fleet**. Run to the end, then compare lane completion with observed area in **Debrief**.
 
 ![Kestrel Command showing the aircraft list, survey map and selected aircraft](assets/live-ground-station.png)
 
 - **Plan** offers 13 exercises across seven [survey landscapes](../dashboard/live/assets/atlas/README.md). Draw the survey and priority boxes, choose a fleet, review expected coverage, and launch a seeded simulation. The optional elevation grid feeds sampled terrain into the simulator.
-- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens 42 unarmed [Blender models](COMMAND.md#edit-the-models-in-blender) with orbit controls, each with its reported cost, speed, ceiling and range, sorted into single-use and reusable drones. Every one flies in a plan at its own cruise over a [survey sized to it](COMMAND.md#each-aircraft-flies-its-own-survey), from a Mavic 3 over a few fields to an X-47B across the 32 km field map, including [Shield AI V-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat) and [X-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat).
+- **View** switches among Command, Survey, Flight review, Cockpit and Split cameras. **Menu → Aircraft hangar** opens 42 unarmed [Blender models](COMMAND.md#edit-the-models-in-blender) with orbit controls, each with its reported cost, speed, ceiling and range, sorted into single-use and reusable drones. Every one flies in a plan at its own cruise over a [survey sized to it](COMMAND.md#each-aircraft-flies-its-own-survey), from a Mavic 3 over a few fields to an X-47B across the 32 km field map, including [Shield AI V-BAT](https://kestrel-autonomy.com/live/?hangar=vbat) and [X-BAT](https://kestrel-autonomy.com/live/?hangar=xbat).
 - **Replay** synchronizes reports, camera views, bookmarks and events. Save a simulation link or download the run, telemetry and scenario. **Debrief** includes an instructor summary and printable PDF report.
 - The **Command** view reads like operator C2 software. Aircraft are MIL-STD-2525-style friendly air tracks with 30 s speed leaders and data blocks (altitude, ground speed, heading, 2σ, MGRS). Range rings and a compass rose surround HOME, and a range-and-bearing line runs to the selected aircraft. The map also shows the camera footprint on the ground, the leg each aircraft is flying, numbered lanes, hatched no-fly zones, an MGRS grid and a cursor readout. A status strip carries mode, navigation source, link, fuel or battery with minutes left, wind and mission time. **Master warning** and **master caution** lights flash until acknowledged (red warning, amber caution, cyan advisory). The detail panel adds a primary flight display, and the camera adds a full-motion-video overlay with sensor and frame-centre coordinates. **Layers → Dark streets** gives the dark basemap of C2 displays.
 - **Studio** runs paired experiments in the background, sharing the seeds among up to eight WebAssembly workers. Compare changes across matching seeds, review event timing, and inspect [recorded-data results](results/validation.json) from two EuRoC rooms.
 
 See the [station walkthrough, model limitations and plug-in SDK](COMMAND.md).
 
-The [simulation lab](https://darthh.github.io/kestrel-autonomy/live/lab.html) runs the same WebAssembly core on the original engineering map.
+The [simulation lab](https://kestrel-autonomy.com/live/lab.html) runs the same WebAssembly core on the original engineering map.
 
 | In the simulation lab | What the stack does |
 | --- | --- |
@@ -904,7 +904,7 @@ PYTHONPATH=tools python -m kestrel_tools.contingency bench   # single vs batched
 
 ## Real flight data
 
-The [recorded flight dashboard](https://darthh.github.io/kestrel-autonomy/live/validation.html) compares five-second IMU-only predictions with a synthetic IMU and a constant-velocity baseline. Its [protocol](RECORDINGS.md) uses a separate `--mode coast` path. The reference initializes each window and supplies the scoring trajectory. The estimator receives no further aiding. The earlier tests below have a different initialization and aiding policy.
+The [recorded flight dashboard](https://kestrel-autonomy.com/live/validation.html) compares five-second IMU-only predictions with a synthetic IMU and a constant-velocity baseline. Its [protocol](RECORDINGS.md) uses a separate `--mode coast` path. The reference initializes each window and supplies the scoring trajectory. The estimator receives no further aiding. The earlier tests below have a different initialization and aiding policy.
 
 ### EuRoC with synthetic aiding and optional stereo
 
@@ -1148,7 +1148,7 @@ Board integrations supply UART functions through the hardware abstraction layer.
 
 ## Dashboard
 
-The [Monte Carlo tab](https://darthh.github.io/kestrel-autonomy/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
+The [Monte Carlo tab](https://kestrel-autonomy.com/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
 
 <p align="center">
   <img src="assets/dashboard-overview.png" alt="Dashboard overview: 500 of 500 runs passing across 25 scenarios and 20 seeds, average NEES 3.01, worst drift without GPS 6.5 m, lost-link decision 3.0 s, geofence margin 15.4 m, a link to the live ground station, and the scenario table" width="900">
@@ -1229,7 +1229,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 | Embedded | arm-none-eabi-g++ (Cortex-M7), COBS + CRC-16 framing |
 | Quality | AddressSanitizer, UBSan, clang-tidy, gcovr, libFuzzer |
 | Dashboard | Vanilla JavaScript, inline SVG and canvas, no build step |
-| CI/CD | GitHub Actions, GitHub Pages |
+| CI/CD | GitHub Actions, Cloudflare Workers, GitHub Pages (mirror) |
 
 ```text
 .

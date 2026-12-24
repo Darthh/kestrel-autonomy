@@ -1,12 +1,12 @@
 # Kestrel Command
 
-[Open the station](https://darthh.github.io/kestrel-autonomy/live/) · [Source](../dashboard/live/) · [Map attribution](../dashboard/live/assets/atlas/README.md)
+[Open the station](https://kestrel-autonomy.com/live/) · [Source](../dashboard/live/) · [Map attribution](../dashboard/live/assets/atlas/README.md)
 
 Kestrel runs a seeded civilian research simulation in your browser. The aircraft, telemetry, weather and incidents are simulated. The local survey maps use aerial imagery and elevation data.
 
 ## Fly a quadcopter
 
-Open [Drone Simulator](https://darthh.github.io/kestrel-autonomy/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over the streets of Kramatorsk. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+Open [Drone Simulator](https://kestrel-autonomy.com/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over the streets of Kramatorsk. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
 
 Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
 
@@ -53,7 +53,7 @@ The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAss
 
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://darthh.github.io/kestrel-autonomy/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in squares, and **Area** switches between them. San Diego covers 20 × 20 km, La Jolla and UTC 16 × 16 km, and the others 8 × 8 km. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
+Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in squares, and **Area** switches between them. San Diego covers 20 × 20 km, La Jolla and UTC 16 × 16 km, and the others 8 × 8 km. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
 
 | Area | Holds |
 | --- | --- |
@@ -158,7 +158,7 @@ The debut year refers to a first flight, public unveiling or release. When an ex
 
 ![Aircraft hangar sorted by debut year with the DJI Mavic 3 selected](assets/aircraft-hangar.png)
 
-[Open X-BAT in the hangar](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) to inspect the model in its gray digital camouflage, measured from photographs of the first full-size prototype, its bay doors shut. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference, and its plan flies the tail-sitter model at 250 m/s. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
+[Open X-BAT in the hangar](https://kestrel-autonomy.com/live/?hangar=xbat) to inspect the model in its gray digital camouflage, measured from photographs of the first full-size prototype, its bay doors shut. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference, and its plan flies the tail-sitter model at 250 m/s. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
 
 All 42 models are unarmed visual approximations in normalized display units. V-BAT and X-BAT use the tail-sitter simulation. Ghost-X, Bolt, both Fire Scout variants, the DJI Mavic 3, Autel EVO Max, Vampire and the FPV quadcopter use generic rotor dynamics. The other fixed-wing aircraft, from the MQ-9 Reaper to the Shahed-136, use a generic VTOL wing approximation.
 
@@ -176,16 +176,16 @@ Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 42 models. 
 
 | Hangar preview | Editable scene | Web model |
 | --- | --- | --- |
-| [Shield AI V-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=vbat) | [V-BAT.blend](../design/V-BAT.blend) | [vbat.glb](../dashboard/live/assets/aircraft/vbat.glb) |
-| [Shield AI X-BAT](https://darthh.github.io/kestrel-autonomy/live/?hangar=xbat) | [X-BAT.blend](../design/X-BAT.blend) | [xbat.glb](../dashboard/live/assets/aircraft/xbat.glb) |
-| [Ghost-X](https://darthh.github.io/kestrel-autonomy/live/?hangar=ghostx) | [Ghost-X.blend](../design/Ghost-X.blend) | [ghostx.glb](../dashboard/live/assets/aircraft/ghostx.glb) |
-| [Bolt](https://darthh.github.io/kestrel-autonomy/live/?hangar=bolt) | [Bolt.blend](../design/Bolt.blend) | [bolt.glb](../dashboard/live/assets/aircraft/bolt.glb) |
-| [MQ-8B Fire Scout](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq8b) | [MQ-8B.blend](../design/MQ-8B.blend) | [mq8b.glb](../dashboard/live/assets/aircraft/mq8b.glb) |
-| [MQ-8C Fire Scout](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq8c) | [MQ-8C.blend](../design/MQ-8C.blend) | [mq8c.glb](../dashboard/live/assets/aircraft/mq8c.glb) |
-| [MQ-9 Reaper](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq9) | [MQ-9.blend](../design/MQ-9.blend) | [mq9.glb](../dashboard/live/assets/aircraft/mq9.glb) |
-| [MQ-1B Predator](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq1b) | [MQ-1B.blend](../design/MQ-1B.blend) | [mq1b.glb](../dashboard/live/assets/aircraft/mq1b.glb) |
-| [RQ-4B Global Hawk](https://darthh.github.io/kestrel-autonomy/live/?hangar=rq4b) | [RQ-4B.blend](../design/RQ-4B.blend) | [rq4b.glb](../dashboard/live/assets/aircraft/rq4b.glb) |
-| [RQ-7B Shadow](https://darthh.github.io/kestrel-autonomy/live/?hangar=rq7b) | [RQ-7B.blend](../design/RQ-7B.blend) | [rq7b.glb](../dashboard/live/assets/aircraft/rq7b.glb) |
+| [Shield AI V-BAT](https://kestrel-autonomy.com/live/?hangar=vbat) | [V-BAT.blend](../design/V-BAT.blend) | [vbat.glb](../dashboard/live/assets/aircraft/vbat.glb) |
+| [Shield AI X-BAT](https://kestrel-autonomy.com/live/?hangar=xbat) | [X-BAT.blend](../design/X-BAT.blend) | [xbat.glb](../dashboard/live/assets/aircraft/xbat.glb) |
+| [Ghost-X](https://kestrel-autonomy.com/live/?hangar=ghostx) | [Ghost-X.blend](../design/Ghost-X.blend) | [ghostx.glb](../dashboard/live/assets/aircraft/ghostx.glb) |
+| [Bolt](https://kestrel-autonomy.com/live/?hangar=bolt) | [Bolt.blend](../design/Bolt.blend) | [bolt.glb](../dashboard/live/assets/aircraft/bolt.glb) |
+| [MQ-8B Fire Scout](https://kestrel-autonomy.com/live/?hangar=mq8b) | [MQ-8B.blend](../design/MQ-8B.blend) | [mq8b.glb](../dashboard/live/assets/aircraft/mq8b.glb) |
+| [MQ-8C Fire Scout](https://kestrel-autonomy.com/live/?hangar=mq8c) | [MQ-8C.blend](../design/MQ-8C.blend) | [mq8c.glb](../dashboard/live/assets/aircraft/mq8c.glb) |
+| [MQ-9 Reaper](https://kestrel-autonomy.com/live/?hangar=mq9) | [MQ-9.blend](../design/MQ-9.blend) | [mq9.glb](../dashboard/live/assets/aircraft/mq9.glb) |
+| [MQ-1B Predator](https://kestrel-autonomy.com/live/?hangar=mq1b) | [MQ-1B.blend](../design/MQ-1B.blend) | [mq1b.glb](../dashboard/live/assets/aircraft/mq1b.glb) |
+| [RQ-4B Global Hawk](https://kestrel-autonomy.com/live/?hangar=rq4b) | [RQ-4B.blend](../design/RQ-4B.blend) | [rq4b.glb](../dashboard/live/assets/aircraft/rq4b.glb) |
+| [RQ-7B Shadow](https://kestrel-autonomy.com/live/?hangar=rq7b) | [RQ-7B.blend](../design/RQ-7B.blend) | [rq7b.glb](../dashboard/live/assets/aircraft/rq7b.glb) |
 
 #### Gallery models
 
@@ -193,38 +193,38 @@ Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 42 models. 
 
 | Hangar preview | Editable scene | Web model |
 | --- | --- | --- |
-| [Northrop Grumman X-47B](https://darthh.github.io/kestrel-autonomy/live/?hangar=x47b) | [X-47B.blend](../design/X-47B.blend) | [x47b.glb](../dashboard/live/assets/aircraft/x47b.glb) |
-| [Dassault nEUROn](https://darthh.github.io/kestrel-autonomy/live/?hangar=neuron) | [nEUROn.blend](../design/nEUROn.blend) | [neuron.glb](../dashboard/live/assets/aircraft/neuron.glb) |
-| [General Atomics Avenger](https://darthh.github.io/kestrel-autonomy/live/?hangar=avenger) | [Avenger.blend](../design/Avenger.blend) | [avenger.glb](../dashboard/live/assets/aircraft/avenger.glb) |
-| [LUCAS](https://darthh.github.io/kestrel-autonomy/live/?hangar=lucas) | [LUCAS.blend](../design/LUCAS.blend) | [lucas.glb](../dashboard/live/assets/aircraft/lucas.glb) |
-| [Shahed-238](https://darthh.github.io/kestrel-autonomy/live/?hangar=shahed238) | [Shahed-238.blend](../design/Shahed-238.blend) | [shahed238.glb](../dashboard/live/assets/aircraft/shahed238.glb) |
-| [Shahed-136](https://darthh.github.io/kestrel-autonomy/live/?hangar=shahed136) | [Shahed-136.blend](../design/Shahed-136.blend) | [shahed136.glb](../dashboard/live/assets/aircraft/shahed136.glb) |
-| [Bayraktar AKINCI](https://darthh.github.io/kestrel-autonomy/live/?hangar=akinci) | [Bayraktar-Akinci.blend](../design/Bayraktar-Akinci.blend) | [akinci.glb](../dashboard/live/assets/aircraft/akinci.glb) |
-| [TAI Aksungur](https://darthh.github.io/kestrel-autonomy/live/?hangar=aksungur) | [TAI-Aksungur.blend](../design/TAI-Aksungur.blend) | [aksungur.glb](../dashboard/live/assets/aircraft/aksungur.glb) |
-| [DJI Mavic 3](https://darthh.github.io/kestrel-autonomy/live/?hangar=mavic3) | [DJI-Mavic-3.blend](../design/DJI-Mavic-3.blend) | [mavic3.glb](../dashboard/live/assets/aircraft/mavic3.glb) |
-| [Autel EVO Max](https://darthh.github.io/kestrel-autonomy/live/?hangar=evomax) | [Autel-EVO-Max.blend](../design/Autel-EVO-Max.blend) | [evomax.glb](../dashboard/live/assets/aircraft/evomax.glb) |
-| [ZALA Lancet](https://darthh.github.io/kestrel-autonomy/live/?hangar=lancet) | [ZALA-Lancet.blend](../design/ZALA-Lancet.blend) | [lancet.glb](../dashboard/live/assets/aircraft/lancet.glb) |
-| [AeroVironment Switchblade 600](https://darthh.github.io/kestrel-autonomy/live/?hangar=switchblade600) | [Switchblade-600.blend](../design/Switchblade-600.blend) | [switchblade600.glb](../dashboard/live/assets/aircraft/switchblade600.glb) |
-| [Helsing HX-2](https://darthh.github.io/kestrel-autonomy/live/?hangar=hx2) | [Helsing-HX-2.blend](../design/Helsing-HX-2.blend) | [hx2.glb](../dashboard/live/assets/aircraft/hx2.glb) |
-| [WB Electronics Warmate](https://darthh.github.io/kestrel-autonomy/live/?hangar=warmate) | [Warmate.blend](../design/Warmate.blend) | [warmate.glb](../dashboard/live/assets/aircraft/warmate.glb) |
-| [Hornet](https://darthh.github.io/kestrel-autonomy/live/?hangar=hornet) | [Hornet.blend](../design/Hornet.blend) | [hornet.glb](../dashboard/live/assets/aircraft/hornet.glb) |
-| [IAI Harop](https://darthh.github.io/kestrel-autonomy/live/?hangar=harop) | [IAI-Harop.blend](../design/IAI-Harop.blend) | [harop.glb](../dashboard/live/assets/aircraft/harop.glb) |
-| [Fire Point FP-1](https://darthh.github.io/kestrel-autonomy/live/?hangar=fp1) | [FP-1.blend](../design/FP-1.blend) | [fp1.glb](../dashboard/live/assets/aircraft/fp1.glb) |
-| [Antonov AN-196 Liutyi](https://darthh.github.io/kestrel-autonomy/live/?hangar=liutyi) | [Liutyi.blend](../design/Liutyi.blend) | [liutyi.glb](../dashboard/live/assets/aircraft/liutyi.glb) |
-| [Gerbera](https://darthh.github.io/kestrel-autonomy/live/?hangar=gerbera) | [Gerbera.blend](../design/Gerbera.blend) | [gerbera.glb](../dashboard/live/assets/aircraft/gerbera.glb) |
-| [Molniya](https://darthh.github.io/kestrel-autonomy/live/?hangar=molniya) | [Molniya.blend](../design/Molniya.blend) | [molniya.glb](../dashboard/live/assets/aircraft/molniya.glb) |
-| [RAM II](https://darthh.github.io/kestrel-autonomy/live/?hangar=ram2x) | [RAM-2X.blend](../design/RAM-2X.blend) | [ram2x.glb](../dashboard/live/assets/aircraft/ram2x.glb) |
-| [FPV quadcopter](https://darthh.github.io/kestrel-autonomy/live/?hangar=fpv) | [FPV-Quad.blend](../design/FPV-Quad.blend) | [fpv.glb](../dashboard/live/assets/aircraft/fpv.glb) |
-| [Boeing MQ-28 Ghost Bat](https://darthh.github.io/kestrel-autonomy/live/?hangar=mq28) | [MQ-28-Ghost-Bat.blend](../design/MQ-28-Ghost-Bat.blend) | [mq28.glb](../dashboard/live/assets/aircraft/mq28.glb) |
-| [SkyFall Vampire](https://darthh.github.io/kestrel-autonomy/live/?hangar=vampire) | [Vampire.blend](../design/Vampire.blend) | [vampire.glb](../dashboard/live/assets/aircraft/vampire.glb) |
-| [STC Orlan-10](https://darthh.github.io/kestrel-autonomy/live/?hangar=orlan10) | [Orlan-10.blend](../design/Orlan-10.blend) | [orlan10.glb](../dashboard/live/assets/aircraft/orlan10.glb) |
-| [DeViRo Leleka-100](https://darthh.github.io/kestrel-autonomy/live/?hangar=leleka) | [Leleka-100.blend](../design/Leleka-100.blend) | [leleka.glb](../dashboard/live/assets/aircraft/leleka.glb) |
-| [Ukrspecsystems Shark](https://darthh.github.io/kestrel-autonomy/live/?hangar=shark) | [Shark.blend](../design/Shark.blend) | [shark.glb](../dashboard/live/assets/aircraft/shark.glb) |
-| [Bayraktar TB2](https://darthh.github.io/kestrel-autonomy/live/?hangar=tb2) | [Bayraktar-TB2.blend](../design/Bayraktar-TB2.blend) | [tb2.glb](../dashboard/live/assets/aircraft/tb2.glb) |
-| [Qods Mohajer-6](https://darthh.github.io/kestrel-autonomy/live/?hangar=mohajer6) | [Mohajer-6.blend](../design/Mohajer-6.blend) | [mohajer6.glb](../dashboard/live/assets/aircraft/mohajer6.glb) |
-| [CH-95](https://darthh.github.io/kestrel-autonomy/live/?hangar=ch95) | [CH-95.blend](../design/CH-95.blend) | [ch95.glb](../dashboard/live/assets/aircraft/ch95.glb) |
-| [AVIC Wing Loong II](https://darthh.github.io/kestrel-autonomy/live/?hangar=wingloong2) | [Wing-Loong-II.blend](../design/Wing-Loong-II.blend) | [wingloong2.glb](../dashboard/live/assets/aircraft/wingloong2.glb) |
-| [Elbit Hermes 900](https://darthh.github.io/kestrel-autonomy/live/?hangar=hermes900) | [Hermes-900.blend](../design/Hermes-900.blend) | [hermes900.glb](../dashboard/live/assets/aircraft/hermes900.glb) |
+| [Northrop Grumman X-47B](https://kestrel-autonomy.com/live/?hangar=x47b) | [X-47B.blend](../design/X-47B.blend) | [x47b.glb](../dashboard/live/assets/aircraft/x47b.glb) |
+| [Dassault nEUROn](https://kestrel-autonomy.com/live/?hangar=neuron) | [nEUROn.blend](../design/nEUROn.blend) | [neuron.glb](../dashboard/live/assets/aircraft/neuron.glb) |
+| [General Atomics Avenger](https://kestrel-autonomy.com/live/?hangar=avenger) | [Avenger.blend](../design/Avenger.blend) | [avenger.glb](../dashboard/live/assets/aircraft/avenger.glb) |
+| [LUCAS](https://kestrel-autonomy.com/live/?hangar=lucas) | [LUCAS.blend](../design/LUCAS.blend) | [lucas.glb](../dashboard/live/assets/aircraft/lucas.glb) |
+| [Shahed-238](https://kestrel-autonomy.com/live/?hangar=shahed238) | [Shahed-238.blend](../design/Shahed-238.blend) | [shahed238.glb](../dashboard/live/assets/aircraft/shahed238.glb) |
+| [Shahed-136](https://kestrel-autonomy.com/live/?hangar=shahed136) | [Shahed-136.blend](../design/Shahed-136.blend) | [shahed136.glb](../dashboard/live/assets/aircraft/shahed136.glb) |
+| [Bayraktar AKINCI](https://kestrel-autonomy.com/live/?hangar=akinci) | [Bayraktar-Akinci.blend](../design/Bayraktar-Akinci.blend) | [akinci.glb](../dashboard/live/assets/aircraft/akinci.glb) |
+| [TAI Aksungur](https://kestrel-autonomy.com/live/?hangar=aksungur) | [TAI-Aksungur.blend](../design/TAI-Aksungur.blend) | [aksungur.glb](../dashboard/live/assets/aircraft/aksungur.glb) |
+| [DJI Mavic 3](https://kestrel-autonomy.com/live/?hangar=mavic3) | [DJI-Mavic-3.blend](../design/DJI-Mavic-3.blend) | [mavic3.glb](../dashboard/live/assets/aircraft/mavic3.glb) |
+| [Autel EVO Max](https://kestrel-autonomy.com/live/?hangar=evomax) | [Autel-EVO-Max.blend](../design/Autel-EVO-Max.blend) | [evomax.glb](../dashboard/live/assets/aircraft/evomax.glb) |
+| [ZALA Lancet](https://kestrel-autonomy.com/live/?hangar=lancet) | [ZALA-Lancet.blend](../design/ZALA-Lancet.blend) | [lancet.glb](../dashboard/live/assets/aircraft/lancet.glb) |
+| [AeroVironment Switchblade 600](https://kestrel-autonomy.com/live/?hangar=switchblade600) | [Switchblade-600.blend](../design/Switchblade-600.blend) | [switchblade600.glb](../dashboard/live/assets/aircraft/switchblade600.glb) |
+| [Helsing HX-2](https://kestrel-autonomy.com/live/?hangar=hx2) | [Helsing-HX-2.blend](../design/Helsing-HX-2.blend) | [hx2.glb](../dashboard/live/assets/aircraft/hx2.glb) |
+| [WB Electronics Warmate](https://kestrel-autonomy.com/live/?hangar=warmate) | [Warmate.blend](../design/Warmate.blend) | [warmate.glb](../dashboard/live/assets/aircraft/warmate.glb) |
+| [Hornet](https://kestrel-autonomy.com/live/?hangar=hornet) | [Hornet.blend](../design/Hornet.blend) | [hornet.glb](../dashboard/live/assets/aircraft/hornet.glb) |
+| [IAI Harop](https://kestrel-autonomy.com/live/?hangar=harop) | [IAI-Harop.blend](../design/IAI-Harop.blend) | [harop.glb](../dashboard/live/assets/aircraft/harop.glb) |
+| [Fire Point FP-1](https://kestrel-autonomy.com/live/?hangar=fp1) | [FP-1.blend](../design/FP-1.blend) | [fp1.glb](../dashboard/live/assets/aircraft/fp1.glb) |
+| [Antonov AN-196 Liutyi](https://kestrel-autonomy.com/live/?hangar=liutyi) | [Liutyi.blend](../design/Liutyi.blend) | [liutyi.glb](../dashboard/live/assets/aircraft/liutyi.glb) |
+| [Gerbera](https://kestrel-autonomy.com/live/?hangar=gerbera) | [Gerbera.blend](../design/Gerbera.blend) | [gerbera.glb](../dashboard/live/assets/aircraft/gerbera.glb) |
+| [Molniya](https://kestrel-autonomy.com/live/?hangar=molniya) | [Molniya.blend](../design/Molniya.blend) | [molniya.glb](../dashboard/live/assets/aircraft/molniya.glb) |
+| [RAM II](https://kestrel-autonomy.com/live/?hangar=ram2x) | [RAM-2X.blend](../design/RAM-2X.blend) | [ram2x.glb](../dashboard/live/assets/aircraft/ram2x.glb) |
+| [FPV quadcopter](https://kestrel-autonomy.com/live/?hangar=fpv) | [FPV-Quad.blend](../design/FPV-Quad.blend) | [fpv.glb](../dashboard/live/assets/aircraft/fpv.glb) |
+| [Boeing MQ-28 Ghost Bat](https://kestrel-autonomy.com/live/?hangar=mq28) | [MQ-28-Ghost-Bat.blend](../design/MQ-28-Ghost-Bat.blend) | [mq28.glb](../dashboard/live/assets/aircraft/mq28.glb) |
+| [SkyFall Vampire](https://kestrel-autonomy.com/live/?hangar=vampire) | [Vampire.blend](../design/Vampire.blend) | [vampire.glb](../dashboard/live/assets/aircraft/vampire.glb) |
+| [STC Orlan-10](https://kestrel-autonomy.com/live/?hangar=orlan10) | [Orlan-10.blend](../design/Orlan-10.blend) | [orlan10.glb](../dashboard/live/assets/aircraft/orlan10.glb) |
+| [DeViRo Leleka-100](https://kestrel-autonomy.com/live/?hangar=leleka) | [Leleka-100.blend](../design/Leleka-100.blend) | [leleka.glb](../dashboard/live/assets/aircraft/leleka.glb) |
+| [Ukrspecsystems Shark](https://kestrel-autonomy.com/live/?hangar=shark) | [Shark.blend](../design/Shark.blend) | [shark.glb](../dashboard/live/assets/aircraft/shark.glb) |
+| [Bayraktar TB2](https://kestrel-autonomy.com/live/?hangar=tb2) | [Bayraktar-TB2.blend](../design/Bayraktar-TB2.blend) | [tb2.glb](../dashboard/live/assets/aircraft/tb2.glb) |
+| [Qods Mohajer-6](https://kestrel-autonomy.com/live/?hangar=mohajer6) | [Mohajer-6.blend](../design/Mohajer-6.blend) | [mohajer6.glb](../dashboard/live/assets/aircraft/mohajer6.glb) |
+| [CH-95](https://kestrel-autonomy.com/live/?hangar=ch95) | [CH-95.blend](../design/CH-95.blend) | [ch95.glb](../dashboard/live/assets/aircraft/ch95.glb) |
+| [AVIC Wing Loong II](https://kestrel-autonomy.com/live/?hangar=wingloong2) | [Wing-Loong-II.blend](../design/Wing-Loong-II.blend) | [wingloong2.glb](../dashboard/live/assets/aircraft/wingloong2.glb) |
+| [Elbit Hermes 900](https://kestrel-autonomy.com/live/?hangar=hermes900) | [Hermes-900.blend](../design/Hermes-900.blend) | [hermes900.glb](../dashboard/live/assets/aircraft/hermes900.glb) |
 
 For more on the civilian camera drones, see [DJI’s Mavic 3 introduction](https://www.dji.com/newsroom/news/dji-mavic-3-release) and [Autel Robotics’ EVO Max 4T overview](https://www.autelrobotics.com/productdetail/evo-max-4t/). The gallery also draws on [Dassault’s flight history](https://www.dassault-aviation.com/en/group/news/ten-years-of-neuron-flights/), [Baykar’s account of earthquake relief](https://www.baykartech.com/en/press/bayraktar-uavs-provide-uninterrupted-support-for-earthquake-relief-in-turkiye/) and [Anadolu’s account of wildfire monitoring in Türkiye](https://www.aa.com.tr/en/turkiye/turkiyes-unmanned-aerial-vehicles-active-in-dousing-over-2-000-wildfires-in-2023/3248417).
 
