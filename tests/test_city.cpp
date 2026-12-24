@@ -87,6 +87,10 @@ TEST(City, ATilesOwnGroundAndShoreReplaceTheCoarseOnes) {
   EXPECT_TRUE(city.isWater(-500, -500));  // open sea until a tile says otherwise
   EXPECT_TRUE(city.isWater(99, -500));
   EXPECT_FALSE(city.isWater(101, -500));
+  // Beyond the square its edge goes on, and no place at all is no crash.
+  EXPECT_NEAR(city.ground(1e9, -1e9), 12.0, 1e-5);
+  EXPECT_NEAR(city.ground(NAN, NAN), 12.0, 1e-5);
+  EXPECT_TRUE(city.isWater(NAN, INFINITY));
 }
 
 TEST(City, TheCameraDrawsEveryKindOfThingAsItsOwnObject) {

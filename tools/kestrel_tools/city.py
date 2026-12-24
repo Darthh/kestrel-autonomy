@@ -192,6 +192,11 @@ class City:
         """The loops that cars and people follow: on foot or not, movers, phase, points east, north and up, and the seconds to each and once round."""
         return self.map.loops()
 
+    @cached_property
+    def solid(self):
+        """What the simulators meet: the corners of each part, east and north, its base and its top."""
+        return self.map.footprints()
+
     def world(self, position):
         """North, east, down from the launch point to the scene's east, north, up."""
         n, e, d = position
@@ -288,7 +293,7 @@ class City:
         ground = self.map.ground(x, y) - self.datum
         s, w, north, east = min(area[0], 0) - 300, min(area[1], 0) - 300, max(area[2], 0) + 300, max(area[3], 0) + 300
         words = []
-        for ring, base, top in self.map.footprints():
+        for ring, base, top in self.solid:
             p = ring[:, ::-1] - (self.north, self.east)
             if ((p > (s, w)) & (p < (north, east))).all(axis=1).any():
                 words.append(f"{base - self.datum:.1f} {top - self.datum:.1f} {len(p)} " + " ".join(f"{v:.1f}" for v in p.ravel()))

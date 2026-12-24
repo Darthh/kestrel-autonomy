@@ -39,7 +39,10 @@ std::size_t whole(double v, std::size_t limit) {
   return static_cast<std::size_t>(v);
 }
 
-std::uint8_t channel(double v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0, 255.0)); }
+// Between 0 and a limit, and 0 for NaN, so that it is safe to index with.
+double within(double v, double high) { return std::max(0.0, std::min(v, high)); }
+
+std::uint8_t channel(double v) { return static_cast<std::uint8_t>(within(v, 255.0)); }
 
 Color pick(const std::vector<std::uint8_t>& colors, std::size_t i) { return {colors[3 * i], colors[3 * i + 1], colors[3 * i + 2]}; }
 
@@ -320,7 +323,7 @@ void CityMap::readLandmarks(std::string_view file, double step, const std::vecto
 
 double CityMap::ground(double x, double y) const {
   constexpr double n = kSamples - 1;
-  const double c = std::clamp((x / kSide + 0.5) * n, 0.0, n - 1e-6), r = std::clamp((0.5 - y / kSide) * n, 0.0, n - 1e-6);
+  const double c = within((x / kSide + 0.5) * n, n - 1e-6), r = within((0.5 - y / kSide) * n, n - 1e-6);
   const auto c0 = static_cast<std::size_t>(c), r0 = static_cast<std::size_t>(r);
   const double u = c - static_cast<double>(c0), v = r - static_cast<double>(r0);
   const float* z = &heights_[r0 * kSamples + c0];
@@ -329,7 +332,7 @@ double CityMap::ground(double x, double y) const {
 
 bool CityMap::isWater(double x, double y) const {
   constexpr double n = kTiles * kShore;
-  const auto c = static_cast<std::size_t>(std::clamp((x / kSide + 0.5) * n, 0.0, n - 1)), r = static_cast<std::size_t>(std::clamp((0.5 - y / kSide) * n, 0.0, n - 1));
+  const auto c = static_cast<std::size_t>(within((x / kSide + 0.5) * n, n - 1)), r = static_cast<std::size_t>(within((0.5 - y / kSide) * n, n - 1));
   return water_[r * kTiles * kShore + c] > 127;
 }
 
