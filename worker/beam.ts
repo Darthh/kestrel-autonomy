@@ -1,0 +1,149 @@
+// People over KestrelBeam together. One Durable Object for each area holds its servers of ten: whoever
+// comes takes the first free place, and a new server opens when all are full. It passes on who is there
+// and where each one flies, and keeps nothing: dashboard/live/beam-people.ts is the other end.
+import { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
+
+/** People on one server. */
+export const PLACES = 10;
+/** Connections from one address, so that nobody fills the servers alone. */
+const PER_VISITOR = 10;
+/** Messages a second from one person. The page sends ten. */
+const FASTEST = 30;
+/** ms without a word, after which a place is given away. The page sends a ping every 30 s. */
+const SILENT = 90_000;
+
+// What is used of Cloudflare's WebSockets and Durable Objects.
+export interface Socket {
+  readonly readyState: number;
+  send(message: string): void;
+  close(code?: number, reason?: string): void;
+  serializeAttachment(value: unknown): void;
+  deserializeAttachment(): unknown;
+}
+export interface Context {
+  acceptWebSocket(socket: Socket): void;
+  getWebSockets(): Socket[];
+  setWebSocketAutoResponse(pair: unknown): void;
+  getWebSocketAutoResponseTimestamp(socket: Socket): Date | null;
+}
+export interface Env extends Pick<AccountsEnv, "DB"> {
+  BEAM: { idFromName(name: string): unknown; get(id: unknown): { fetch(url: string, init: RequestInit): Promise<Response> } };
+}
+declare const WebSocketPair: new () => [Socket, Socket];
+declare const WebSocketRequestResponsePair: new (request: string, response: string) => unknown;
+
+interface Seat {
+  id: number;
+  name: string;
+  server: number;
+  visitor: string;
+  since: number;
+}
+
+export async function enterBeam(request: Request, env: Env, now = Date.now()) {
+  const url = new URL(request.url),
+    area = url.searchParams.get("area") ?? "";
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("This address takes WebSockets.", { status: 426 });
+  // Another site's page would come with its visitor's cookie.
+  if (request.headers.get("origin") !== url.origin) return new Response("Open this from the Kestrel site.", { status: 403 });
+  if (!/^[a-z-]{1,30}$/.test(area)) return new Response("No such area.", { status: 404 });
+  const person = await signedIn(request, env, now);
+  // Fresh headers: the object believes these.
+  const headers = { upgrade: "websocket", "x-kestrel-name": person?.username ?? "", "x-kestrel-visitor": visitor(request) };
+  return env.BEAM.get(env.BEAM.idFromName(area)).fetch("https://beam/", { headers });
+}
+
+/** shortcut: one object passes on about 1,000 messages a second, some ten full servers in the air; give each server its own object beyond that. */
+export class BeamServers {
+  declare context: Context;
+  seats = new Map<Socket, Seat>();
+  /** Messages in the second that began at the first number. */
+  pace = new Map<Socket, [since: number, count: number]>();
+
+  constructor(context: Context) {
+    this.context = context;
+    // Pings are answered without waking the object, which sleeps while nobody flies and wakes up here.
+    context.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    for (const socket of context.getWebSockets()) {
+      const seat = socket.deserializeAttachment() as Seat | null;
+      if (seat) this.seats.set(socket, seat);
+    }
+  }
+
+  fetch(request: Request) {
+    const from = request.headers.get("x-kestrel-visitor") ?? "",
+      [client, server] = new WebSocketPair();
+    if (!this.join(server, request.headers.get("x-kestrel-name") ?? "", from)) return new Response("Too many connections from here.", { status: 429 });
+    return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+  }
+
+  join(socket: Socket, username: string, from: string, now = Date.now()) {
+    for (const [other, seat] of this.seats)
+      if (other.readyState > 1 || now - Math.max(seat.since, this.context.getWebSocketAutoResponseTimestamp(other)?.getTime() ?? 0) > SILENT) this.leave(other);
+    const all = [...this.seats.values()];
+    if (all.filter((s) => s.visitor === from).length >= PER_VISITOR) return false;
+    let server = 1;
+    while (all.filter((s) => s.server === server).length >= PLACES) server++;
+    const any = (from: number, count: number) => from + (crypto.getRandomValues(new Uint32Array(1))[0] % count);
+    let name = username;
+    while (!name || (!username && all.some((s) => s.name === name))) name = `Guest ${any(1000, 9000)}`;
+    let id = 0;
+    while (!id || all.some((s) => s.id === id)) id = any(1, 1e9);
+    const seat: Seat = { id, name, server, visitor: from, since: now };
+    this.context.acceptWebSocket(socket);
+    socket.serializeAttachment(seat);
+    const people = all.filter((s) => s.server === server).map((s) => ({ id: s.id, name: s.name }));
+    this.seats.set(socket, seat);
+    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people }));
+    this.tell(socket, JSON.stringify({ join: id, name }));
+    return true;
+  }
+
+  /** `[]` from someone who is only looking, and `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies. */
+  webSocketMessage(socket: Socket, message: unknown, now = Date.now()) {
+    const seat = this.seats.get(socket);
+    if (!seat) return;
+    const pace = this.pace.get(socket);
+    if (!pace || now - pace[0] >= 1000) this.pace.set(socket, [now, 1]);
+    else if (++pace[1] > FASTEST) return;
+    if (typeof message !== "string" || message.length > 300) return;
+    let place: unknown;
+    try {
+      place = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(place)) return;
+    const [aircraft, ...numbers] = place as unknown[];
+    const flies = typeof aircraft === "string" && /^[a-z0-9]{2,20}$/.test(aircraft) && numbers.length === 7 && numbers.every((n) => typeof n === "number" && Math.abs(n) < 1e11);
+    if (place.length && !flies) return;
+    this.tell(socket, JSON.stringify([seat.id, ...place]));
+  }
+  webSocketClose(socket: Socket) {
+    this.leave(socket);
+  }
+  webSocketError(socket: Socket) {
+    this.leave(socket);
+  }
+
+  leave(socket: Socket) {
+    const seat = this.seats.get(socket);
+    if (!seat) return;
+    this.tell(socket, JSON.stringify({ leave: seat.id }));
+    this.seats.delete(socket);
+    this.pace.delete(socket);
+    try {
+      socket.close(1000);
+    } catch {} // closed already
+  }
+  /** Everyone else on the same server. */
+  tell(from: Socket, message: string) {
+    const server = this.seats.get(from)!.server;
+    for (const [socket, seat] of this.seats) if (socket !== from && seat.server === server) this.send(socket, message);
+  }
+  send(socket: Socket, message: string) {
+    try {
+      socket.send(message);
+    } catch {} // it is closing; webSocketClose follows
+  }
+}
