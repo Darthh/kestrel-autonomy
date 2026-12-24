@@ -21,11 +21,14 @@ An area is cut into 56 × 43 tiles of 1 km. RRCC in a file's name is the tile's 
 | `height.i16` | Ground heights in decimetres, 50 m apart: 1,121 × 861, row by row from the north-west corner | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) |
 | `city.bin` | What shows from far off, in squares of 2 km: buildings over 14 m, the stand-ins for landmarks, bridge decks and street lights | Lidar, photos, Overture Maps and OpenStreetMap |
 | `block-RRCC.bin` | A tile's low buildings, boats, trees and parked cars, the loops along real streets and footpaths that moving cars and people follow, its ground 10 m apart, and its shore 2.5 m apart. The page fetches those within 5 km, those ahead before those behind, and frees them when the view has moved on | The same |
+| `detail-RRCC.bin` | A tile's roads as ribbons with their lanes, car parks, what stands along them, barriers, and the text of freeway signs. The page fetches the 12 nearest within 1.5 km | OpenStreetMap, Overture Maps and the lidar |
 | `landmarks.bin` | Detailed models of the landmarks | [Modelled by hand](../../../../tools/beam_landmarks/) on the lidar, the photos and the mapped outlines |
 | `water.png` | The sea, the bays and the lakes, 20 m per pixel | Overture Maps and OpenStreetMap |
 | `site.json` | The latitude and longitude of the middle, the size, and a digit for each tile: 0 open sea, 1 without a sharp photo, 2 with one | |
 
-The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them, and [`beam-area.ts`](../../beam-area.ts) and [`city.py`](../../../../tools/kestrel_tools/city.py) read them.
+`props.bin`, beside the folders, holds the lamps, signals, signs, poles, boats and lorry that stand in many places, in the format of `landmarks.bin`.
+
+The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them, and [`beam-area.ts`](../../beam-area.ts) and [`city.py`](../../../../tools/kestrel_tools/city.py) read them. [`build_beam_detail.py`](../../../../tools/build_beam_detail.py) writes the detail, and [`beam-detail.ts`](../../beam-detail.ts) reads it.
 
 ## How the city is made
 
@@ -33,8 +36,12 @@ The `.bin` files are deflated and hold 16-bit words after a head of 32-bit count
 - **Pitched roofs.** Where the lidar returns over a small house rise to a ridge, it gets a hipped roof of that height over its bounding rectangle.
 - **Landmarks.** Buildings, bridges, piers and ships have models of their own, among them USS Midway and its aircraft, the Coronado Bridge, downtown's towers, Balboa Park, the Giant Dipper, Geisel Library, Snapdragon Stadium, the towers of UTC, Mission San Luis Rey and the domes of San Onofre. The Navy's ships lie where the 2024 photo shows them, as types and not as named ships: their hull numbers are examples. Each takes the place of what the survey made of it, and of the ship or bridge that the photo shows on the water. Positions, outlines and heights are measured where there is lidar. Where there is none, as at Hotel del Coronado, heights come from published figures or are estimates. Windows, ornament and colors are drawn from what the buildings look like and are not surveyed. The two coasters' tracks are OpenStreetMap's, at the heights the lidar measured.
 - **Towers without a name.** Every other tower over 30 m gets facades, balconies and a roof in the style of its height and shape. Its outline and height are surveyed, the rest is made up.
-- **Boats and docks.** Pale, compact shapes that the photo shows on the water near land are raised out of it. Boats packed side by side stay flat.
-- **Bridges.** Road and rail lines marked as bridges take their deck height from the lidar. Their asphalt, lane markings and piers are drawn and are not surveyed.
+- **Boats and docks.** Pale, compact shapes that the photo shows on the water near land are raised out of it. Boats packed side by side stay flat. From close by each is one of four models, scaled to the length in the photo.
+- **Roads.** Each road is drawn over the photo out to about a kilometre, along its line in [OpenStreetMap](https://www.openstreetmap.org/), with the lanes, turn arrows, one-way directions and bridges mapped there. Where the map gives no number of lanes, it is the usual one for that class of road. Lane widths, shoulders, kerbs, stop lines, worn tracks and cracks follow common practice and are not surveyed. How light the asphalt or concrete is comes from the photo. The page paints a tile's roads from above into a texture that holds, for each spot, its distance across and along the road, and the ground's shader draws the lines from that, so they stay sharp up close.
+- **Signs, signals and poles.** Traffic signals, power poles, pylons, hydrants and bus stops stand where the map has them. The masts of signals, stop signs, lamps and the concrete between a freeway's two halves are placed by rule along the mapped roads. The green signs show the map's destinations and exit numbers.
+- **Car parks.** Marked places run along the mapped aisles. Which are taken is made up.
+- **Freeway traffic.** Its spacing and speed are made up. It is only drawn: the simulator's cameras do not see it.
+- **Bridges.** Road and rail lines marked as bridges take their deck height from the lidar. Their piers are drawn and are not surveyed.
 - **Trees.** Each tree is a peak in the lidar canopy that is still green in the near-infrared photo. Where there is no lidar, trees are placed on rough green spots in the photo and their heights are guesses.
 - **Street lights and parked cars.** They follow the mapped roads. Their positions are illustrative.
 - **Traffic and people.** Each loop leaves a junction at random and comes back the quickest way, by the map's connections, one-way streets and speed limits. Cars use the roads, and people the footpaths and the sides of quiet streets. Who is where is made up.
@@ -50,4 +57,4 @@ The `.bin` files are deflated and hold 16-bit words after a head of 32-bit count
 
 USGS photos, terrain and lidar are in the public domain. The buildings, streets and water contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `around` contains modified Copernicus Sentinel data 2024.
 
-[Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER san-diego` rebuilds one area, and `--keep-pictures` rebuilds it without its photos, which is enough after a change to a landmark.
+[Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER san-diego` rebuilds one area, and `--keep-pictures` rebuilds it without its photos, which is enough after a change to a landmark. `python tools/build_beam_detail.py CACHE_FOLDER san-diego` then draws its roads.

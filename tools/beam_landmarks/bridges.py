@@ -69,7 +69,7 @@ def coronado(city):
             reach = 26 + 1.45 * wet[:, 2:]  # out to its shadow
             wash = [np.concatenate([(wet + wide * reach)[:, :2], (wet - wide * 46)[::-1, :2]])]
         m = Model(f"San Diego-Coronado Bridge {k + 1}", "bridge", [band(16, 16)], near=3500, wash=wash)
-        sweep(m, part, off, [(half, 0), (-half, 0)], "deckway")
+        sweep(m, part, off, [(half, 0), (-half, 0)], "roadway")
         # The outer face of the deck, with its low barriers, and the shade under it.
         for flip in (1, -1):
             edge = [(half * flip, 0.0), (half * flip, 0.95), ((half + 0.35) * flip, 0.95), ((half + 0.35) * flip, -1.0), ((half - 1.0) * flip, -1.3)]
@@ -211,11 +211,9 @@ def cabrillo(city):
     # The road, pavements, parapets and lamps.
     xs = np.linspace(x0, x1, 30)
     strip = lambda a, b, up, mat: m.faces([[(p, a, deck(p) + up), (q, a, deck(q) + up), (q, b, deck(q) + up), (p, b, deck(p) + up)] for p, q in zip(xs, xs[1:])], mat)
-    strip(y0, y1, 0.02, "asphalt")
+    strip(y0, y1, 0.02, "roadway")
     strip(y0 + 0.4, y0 + 2.4, 0.18, "pale")
     strip(y1 - 2.4, y1 - 0.4, 0.18, "pale")
-    with m.detail(1):
-        strip((y0 + y1) / 2 - 0.08, (y0 + y1) / 2 + 0.08, 0.05, "yellow")
     for y, way in ((y0, 1), (y1 - 0.4, 1)):
         for p, q in zip(xs, xs[1:]):
             m.beam((p, y + 0.2, deck(p) + 0.55), (q, y + 0.2, deck(q) + 0.55), 0.4, 1.15, "stone")

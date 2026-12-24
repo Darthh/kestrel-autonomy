@@ -15,11 +15,11 @@ import mapbox_earcut
 import numpy as np
 
 STEP = 100  # stored positions are centimetres from the model's own middle, so a model spans up to 650 m
-PAINT, GLOSS, GLASS, WINDOWS, TILES, PHOTO, LAMP, FABRIC, PLANKS, LATTICE = range(10)
+PAINT, GLOSS, GLASS, WINDOWS, TILES, PHOTO, LAMP, FABRIC, PLANKS, LATTICE, ROADWAY = range(11)
 
 # name: (red, green, blue, kind, a, b, c, d). For GLASS and WINDOWS: metres between bays, metres between
 # floors, and the share of each that is window. LAMP shines at night. LATTICE is a grid seen through: the size
-# of its cells in metres and the share that is solid.
+# of its cells in metres and the share that is solid. ROADWAY is a bridge's deck, with the lanes of the road that runs over it.
 MATERIALS = {
     "white": (232, 232, 228, PAINT), "cream": (222, 208, 180, PAINT), "stone": (196, 186, 168, PAINT), "sand": (206, 188, 156, PAINT),
     "concrete": (176, 174, 168, PAINT), "pale": (208, 206, 200, PAINT), "dark": (58, 60, 64, PAINT), "black": (28, 29, 31, PAINT),
@@ -54,6 +54,8 @@ MATERIALS = {
     "mast": (176, 138, 92, PAINT), "ochre": (206, 166, 76, PAINT), "navyblue": (32, 48, 82, GLOSS), "court": (150, 62, 48, PAINT), "pool": (70, 168, 196, GLOSS),
     "ferry": (236, 234, 226, WINDOWS, 1.9, 3.8, 0.55, 0.42), "cabins": (238, 238, 234, WINDOWS, 3.2, 2.9, 0.8, 0.74), "railglass": (136, 168, 182, GLASS, 1.6, 1.1, 0.94, 0.9),
     "solar": (38, 46, 70, GLASS, 2.0, 1.4, 0.92, 0.9), "bridgeblue": (98, 134, 164, PAINT), "deckway": (152, 150, 144, PAINT), "bulbs": (246, 244, 236, LAMP), "gull": (204, 206, 204, PAINT), "ghost": (156, 164, 172, PAINT), "canopy": (40, 52, 62, GLOSS), "hull": (128, 136, 142, PAINT),
+    "signalcase": (52, 50, 40, PAINT), "redlight": (236, 46, 34, LAMP), "amberlight": (96, 66, 20, PAINT), "greenlight": (24, 74, 58, PAINT),
+    "signgreen": (22, 104, 68, PAINT), "stopred": (176, 30, 34, PAINT), "glassgreen": (96, 128, 118, GLOSS), "roadway": (112, 112, 110, ROADWAY),
 }
 
 

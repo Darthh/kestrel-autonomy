@@ -17,8 +17,9 @@ uniform int casting;            // 0 on screen, or which of those shadow maps is
 uniform vec4 mesh;       // wireframe strength, its centre and its radius
 uniform vec4 around;     // where the middle of the area lies on the land around: u, v and the size of a metre
 uniform vec3 pool;       // the square with painted lamp light: its middle and half its side
-uniform isampler2D slots; // per tile: its layer in the half-size photos, the sharp ones, its own ground and shore, and the 4 km photos, or -1
-uniform sampler2DArray photo, sharp, mid, shore, relief;
+uniform isampler2D slots; // per tile: its layer in the half-size photos, the sharp ones, its own ground and shore, and the 4 km photos, or -1.
+                          // In a second half to the right of these, its layers in lanes: the roads on the ground, and those on bridges
+uniform sampler2DArray photo, sharp, mid, shore, relief, lanes;
 uniform sampler2D wide, wideWater, water, glow, heights, whole;
 uniform sampler2DShadow shadow, shadowClose, shadowMoving;
 const vec2 HALF = vec2(${(width / 2).toFixed(1)},${(height / 2).toFixed(1)});
@@ -118,6 +119,162 @@ vec3 photoAt(vec2 p) {
   if (slot.w>=0) return neutral(textureGrad(mid,vec3(fract(q*.25),slot.w),dx*.25,dy*.25).rgb);
   return neutral(textureGrad(whole,share,dx*TILE/(2.*HALF),dy*TILE/(2.*HALF)).rgb);
 }
+// The roads of beam_roads.py. A texel of lanes holds the ribbon that lies on top there: metres to the right of its line, metres
+// along it, its direction, and a code of its kind, lanes ahead, lanes back and whether it is on a bridge.
+const int PATH = 1, STALLS = 2, SERVICE = 3, RAILS = 4, LOCAL = 5, STREET = 6, AVENUE = 7, RAMP = 8, FREEWAY = 9, TAXIWAY = 10,
+          RUNWAY = 11, JUNCTION = 12, CROSSING = 13, BAR = 14, ARROW = 15;
+const float ROAD_FAR = 1150.; // m from the camera to where the photo takes over
+float laneOf(int kind) { return kind==FREEWAY ? 3.66 : kind==RAMP ? 3.8 : kind==LOCAL ? 3.2 : 3.4; }
+/** How far a ribbon reaches to the left and the right of its line, as Road has it in beam_roads.py. */
+vec2 reachOf(int code) {
+  int kind = code&15, ahead = code>>4&7, back = code>>7&7;
+  if (kind==LOCAL) return vec2(5.2);
+  if (kind>=STREET && kind<=FREEWAY) {
+    vec2 beside = kind==FREEWAY ? vec2(2.4,3.) : kind==RAMP ? vec2(1.2,2.2) : kind==AVENUE ? vec2(.6,1.8) : vec2(2.2);
+    return .5*float(ahead+back)*laneOf(kind)+(back>0 ? beside.yy : beside);
+  }
+  if (kind==STALLS) return vec2(0.,5.5);
+  if (kind==RAILS) return vec2(1.9);
+  if (kind==CROSSING) return vec2(2.4);
+  if (kind==ARROW) return vec2(1.5);
+  if (kind==BAR) return vec2(ahead==1 ? 1.2 : ahead==4 ? 4.2 : 1.9);
+  return vec2(.5*float(ahead+8*back));
+}
+/** How much of a pixel of width soft falls on a line of width w round x = 0. */
+float line(float x,float w,float soft) {
+  soft = max(soft,.012);
+  return clamp(min(x+.5*soft,.5*w)-max(x-.5*soft,-.5*w),0.,soft)/soft;
+}
+/** Lines of 10 feet every 40, or their average where they are too far to tell apart. */
+float dashes(float t,float soft) { return mix(line(mod(t,12.192)-6.096,3.048,soft),.25,smoothstep(5.,12.,soft)); }
+/** The surface of the road at p as its colour and how much of the photo it covers. dx and dy: how p changes from pixel to pixel. */
+vec4 roadAt(vec2 p,vec2 dx,vec2 dy,int layer,float far) {
+  vec2 q = fract(tiled(p)), size = vec2(textureSize(lanes,0).xy), at = q*size-.5;
+  ivec2 c = ivec2(floor(at));
+  int code = 0;
+  float best = -99., s, t, a;
+  // Of the four texels round p, the one with the ribbon that p lies on, or lies nearest to.
+  for (int k=0;k<4;k++) {
+    ivec2 i = clamp(c+ivec2(k&1,k>>1),ivec2(0),ivec2(size)-1);
+    vec4 found = texelFetch(lanes,ivec3(i,layer),0);
+    int its = int(found.a+.5);
+    if (its==0) continue;
+    vec2 off = (at-vec2(i))*TILE/size*vec2(1.,-1.), ahead = vec2(cos(found.b),sin(found.b)), reach = reachOf(its);
+    float own = found.r+dot(off,vec2(ahead.y,-ahead.x)), inside = min(own+reach.x,reach.y-own);
+    float worth = inside>=0. ? float(its&15) : inside-1.;
+    if (worth>best) { best = worth; code = its; s = own; t = found.g+dot(off,ahead); a = found.b; }
+  }
+  if (code==0) return vec4(0);
+  int kind = code&15, ahead = code>>4&7, back = code>>7&7;
+  vec2 way = vec2(cos(a),sin(a)), side = vec2(way.y,-way.x), reach = reachOf(code);
+  float sx = abs(dot(dx,side))+abs(dot(dy,side)), st = abs(dot(dx,way))+abs(dot(dy,way)); // metres a pixel, across and along
+  float left = s+reach.x, right = reach.y-s, edge = min(left,right), close = 1.-smoothstep(40.,260.,far);
+  float grain = noise(p*.13)*.5+noise(p*.9)*.3+noise(p*6.)*.2;
+  // How light the road is in the photo, blurred past the cars on it, tells old concrete from new asphalt.
+  ivec4 slot = texelFetch(slots,ivec2(tiled(p)),0);
+  float seen = slot.x>=0 ? dot(neutral(textureLod(photo,vec3(q,slot.x),3.2).rgb),vec3(.33,.45,.22)) : .45;
+  vec3 tar = vec3(1.,.985,.96)*mix(.37,.5,smoothstep(.3,.62,seen))*(.87+.26*grain), pale = vec3(.62,.605,.57)*(.88+.24*grain);
+  vec3 white = vec3(.84,.84,.82), yellow = vec3(.82,.60,.13);
+  float paint = 0., gold = 0., cover = smoothstep(-.25,.25,edge);
+  // Sealed cracks: some across the road, and in places one that wanders along it.
+  float cell = floor(t/6.967), wander = t-(cell+.2+.6*hash(vec3(cell,a,1.)))*6.967-.5*noise(vec2(s*.7,cell))-.12*noise(vec2(s*5.,cell));
+  float crack = line(wander,.05,st)*step(.6,hash(vec3(cell,floor(s/3.5),2.)));
+  crack = max(crack,line(s-1.4*noise(vec2(t*.16,7.))-.15*noise(vec2(t*2.1,3.))+.8,.045,sx)*step(.56,noise(vec2(t*.04,a))));
+  crack *= close;
+  if (kind==FREEWAY || kind==RAMP || kind==AVENUE || kind==STREET || kind==LOCAL) {
+    float wide = laneOf(kind), all = float(ahead+back), from = -.5*all*wide; // the lanes begin here
+    float u = (s-from)/wide, lane = clamp(floor(u),0.,all-1.), in_lane = (u-lane-.5)*wide, on = step(0.,u)*step(u,all);
+    bool concrete = kind==FREEWAY && seen>.47;
+    vec3 ground = tar;
+    if (concrete) {
+      ground = pale*(.93+.12*hash(vec3(lane,floor(t/4.4335),2.)));
+      ground *= 1.-.3*close*max(line(mod(t,4.4335)-2.2,.03,st),line(abs(in_lane)-.5*wide,.03,sx));
+      ground = mix(mix(tar,pale,.18),ground,smoothstep(-.12,.12,min(s-from+.25,.5*all*wide+.25-s)));
+    } else ground *= .95+.1*hash(vec3(lane,floor(t/61.),floor(a*4.)));
+    // Tyres polish two tracks, and oil drips between them.
+    ground *= 1.+on*(.05*line(abs(in_lane)-.85,.5,sx+.35)-.13*line(in_lane,.55,sx+.5)*(.6+.8*noise(vec2(t*.05,lane))));
+    if (!concrete) ground = mix(ground,vec3(.17),crack*.75);
+    if (kind!=LOCAL) {
+      float inner = min(abs(in_lane-.5*wide),abs(in_lane+.5*wide)), rim = min(u,all-u)*wide; // to the nearest line between lanes, and to the outer ones
+      float between = line(inner,.12,sx)*step(.6,rim)*dashes(t,st), split = from+float(back)*wide;
+      if (back>0) {
+        // Two yellow lines where the directions meet.
+        gold = line(abs(s-split)-.15,.11,sx);
+        if (abs(s-split)<.8) between = 0.;
+        paint = between;
+        if (kind==AVENUE) paint = max(paint,line(abs(s)-.5*all*wide,.15,sx)*.9);
+      } else {
+        paint = max(between,line(s+from,.15,sx));
+        gold = line(s-from,.15,sx);
+      }
+      paint *= .8+.2*smoothstep(.3,.6,noise(p*2.3));
+    }
+    if (kind>=RAMP) {
+      // Rumble strips, and dust where the shoulder ends.
+      if (kind==FREEWAY) ground *= 1.-.25*close*line(edge-1.5,.4,sx)*step(.5,fract(t/.3))*(1.-smoothstep(.1,.3,st));
+      ground = mix(vec3(.47,.42,.35),ground,smoothstep(.0,.7,edge));
+    } else {
+      // The gutter and the kerb.
+      ground = mix(pale*.93,ground,smoothstep(-.5*sx,.5*sx,edge-.45));
+      ground *= 1.-.35*close*line(edge-.03,.07,sx);
+      ground = mix(ground,pale*1.12,smoothstep(.5*sx,-.5*sx,edge)*close);
+    }
+    tar = ground;
+  } else if (kind==JUNCTION || kind>=CROSSING) {
+    tar = mix(tar,vec3(.17),crack*.6);
+    cover = kind==JUNCTION ? smoothstep(0.,.4,edge) : 1.;
+    if (kind==CROSSING) paint = ahead==1 ? line(s,3.,sx)*mix(line(mod(t,1.2192)-.6096,.6,st),.5,smoothstep(.5,1.2,st)) : line(abs(s)-1.5,.3,sx);
+    else if (kind==BAR && ahead==1) paint = line(s,.45,sx);
+    else if (kind==BAR) { paint = line(s,ahead==4 ? 8. : 1.8,sx); cover = paint; } // on a runway
+    else if (kind==ARROW) {
+      float soft = max(sx,st);
+      bool through = ahead==2 || ahead>3;
+      float turn = ahead==1 || ahead==4 ? -1. : ahead==3 || ahead==5 ? 1. : 0., x = s*turn;
+      paint = line(s,.13,sx)*step(.0,t)*step(t,through ? 2.9 : 2.1);
+      if (through) paint = max(paint,step(2.6,t)*line(s,2.*max(0.,.42*(3.8-t)/1.2),sx));
+      if (turn!=0.) paint = max(paint,max(line(t-2.05,.2,st)*step(0.,x)*step(x,.55),step(.5,x)*line(t-2.05,2.*max(0.,.5*(1.15-x)/.65),st)));
+      paint *= 1.-smoothstep(.4,1.2,soft);
+    }
+    paint *= .78+.22*smoothstep(.3,.6,noise(p*2.3));
+  } else if (kind==STALLS) {
+    tar = mix(tar*1.06,vec3(.17),crack*.6);
+    tar *= 1.-.1*smoothstep(.5,.75,noise(p*.8)); // oil
+    paint = line(mod(t+1.3547,2.7093)-1.3547,.1,st)*step(s,5.2)*.85;
+    cover = smoothstep(0.,.3,edge);
+  } else if (kind==SERVICE) {
+    tar = mix(tar,vec3(.17),crack);
+    cover = .9*smoothstep(-.2,.7,edge);
+    if (reach.x>30.) {
+      // A whole car park: its beds stay as the photo has them.
+      vec3 bed = slot.x>=0 ? textureLod(photo,vec3(q,slot.x),1.).rgb : vec3(.4);
+      cover = .92*(1.-smoothstep(.0,.035,bed.g-max(bed.r,bed.b)));
+    }
+  } else if (kind==PATH) {
+    tar = pale*1.03*(1.-.22*close*line(mod(t,1.524)-.762,.03,st));
+    cover = .85*smoothstep(-.1,.15,edge);
+  } else if (kind==RAILS) {
+    tar = vec3(.45,.41,.37)*(.7+.6*mix(.5,noise(p*9.),close));
+    tar = mix(tar,vec3(.52,.5,.47),line(s,2.6,sx)*mix(line(mod(t,.6096)-.3048,.25,st),.41,smoothstep(.3,.6,st)));
+    tar = mix(tar,vec3(.6,.58,.56),line(abs(s)-.7175,.075,sx));
+    cover = .9*smoothstep(0.,.6,edge);
+  } else {
+    // The survey shows runways and taxiways well: they only get crisp paint.
+    float half_ = reach.x-2.;
+    if (kind==RUNWAY) paint = max(line(s,.9,sx)*step(mod(t,48.768),30.),line(abs(s)-half_+1.,.9,sx));
+    else gold = max(line(s,.3,sx),line(abs(abs(s)-reach.x+.6)-.2,.15,sx)*step(8.,reach.x));
+    cover = max(paint,gold);
+  }
+  vec3 rgb = mix(mix(tar,white,paint),yellow,gold);
+  return vec4(rgb,cover*(1.-smoothstep(.75*ROAD_FAR,ROAD_FAR,far)));
+}
+/** The layer with the roads over p, on the ground or on bridges, or -1. */
+int roadLayer(vec2 p,bool raised) {
+  if (beyond(p)>-.1) return -1;
+  ivec2 at = ivec2(tiled(p));
+  at.x += textureSize(slots,0).x/2;
+  ivec4 slot = texelFetch(slots,at,0);
+  return raised ? slot.y : slot.x;
+}
 float cityLight(vec3 p,vec3 n) {
   // Land outside the square can lie past the far end of the maps. Not every graphics chip clamps that depth to 1 itself.
   vec3 c = min((sunClose*vec4(p+n*.35,1.)).xyz*.5+.5,1.);
@@ -148,14 +305,19 @@ float lit(vec3 p,vec3 n) {
 }
 vec3 shine(vec3 base,vec3 p,vec3 n) {
   // The square root keeps low sun on flat ground as bright as a camera would.
-  return base*(ambient(n)+.92*sunlight()*sqrt(max(0.,dot(n,sun)))*lit(p,n));
+  vec3 seen = base*(ambient(n)+.92*sunlight()*sqrt(max(0.,dot(n,sun)))*lit(p,n));
+  // Bright roofs and concrete keep their detail: what a screen cannot show is eased towards white, as on film.
+  vec3 over = max(seen-.55,0.);
+  return seen-over+.45*(1.-exp(-over/.45));
 }
 // Scans carry tangent normals, relative albedo and roughness. Preserve the survey colours and markings.
 vec3 groundLight(vec3 base,vec3 p,vec3 n,float grass,float sand) {
   float amount = 1.-smoothstep(95.,380.,distance(p,eye));
   if (!detail || amount<=0.) return shine(base,p,n);
   vec2 uv = p.xy/4.5;
-  vec4 mat = mix(texture(groundMap,vec3(uv,0.)),texture(groundMap,vec3(uv*.79,1.)),grass);
+  // Two turns of the same scan, by patches, so that its cracks do not line up from copy to copy.
+  vec4 hard = mix(texture(groundMap,vec3(uv,0.)),texture(groundMap,vec3(mat2(.6,.8,-.8,.6)*uv*.87+.31,0.)),smoothstep(.42,.58,noise(p.xy*.11)));
+  vec4 mat = mix(hard,texture(groundMap,vec3(uv*.79,1.)),grass);
   mat = mix(mat,texture(groundMap,vec3(uv*1.18,2.)),sand);
   n = normalize(n+vec3((mat.xy-.5)*vec2(2.,-2.)*amount,0.));
   base *= 1.+amount*(mat.z*2.-1.);
@@ -257,6 +419,17 @@ void main() {
   float wet = outside ? texture(wideWater,far).r : own>=0 ? textureLod(shore,vec3(fract(q),own),0.).r : texture(water,q*TILE/(2.*HALF)).r;
   float sea = smoothstep(.35,.65,wet);
   vec3 image = photoAt(p);
+  vec2 dx = dFdx(p), dy = dFdy(p);
+  float reach = distance(world,eye), paved = 0.;
+  if (!outside && reach<ROAD_FAR) {
+    int roads = roadLayer(p,false);
+    if (roads>=0) {
+      vec4 road = roadAt(p,dx,dy,roads,reach);
+      image = mix(image,road.rgb/1.12,road.a);
+      sea *= 1.-road.a;
+      paved = road.a;
+    }
+  }
   // The mapped bay runs under piers and boats, which are pale in the photo.
   if (!outside) sea *= 1.-smoothstep(.36,.52,dot(image,vec3(.4,.4,.2)));
   vec3 n = normalize(normal);
@@ -269,6 +442,11 @@ void main() {
   }
   float grass = smoothstep(.005,.064,image.g-max(image.r,image.b));
   float sand = smoothstep(.03,.15,image.r-image.b)*smoothstep(.23,.52,image.r)*(1.-grass);
+  // Only level, grey ground is paved. The rest is soil.
+  float dull = max(image.r,max(image.g,image.b))-min(image.r,min(image.g,image.b));
+  paved = max(paved,smoothstep(.09,.05,dull)*smoothstep(.985,.996,n.z));
+  grass *= 1.-paved;
+  sand = max(sand,(1.-grass)*(1.-paved));
   vec3 rgb = groundLight(image*1.12,world,n,grass,sand);
   vec2 spot = (p-pool.xy)/max(pool.z,1.);
   float glare = pool.z==0. ? 0. : texture(glow,.5+.5*spot).r*(1.-smoothstep(.9,1.,max(abs(spot.x),abs(spot.y))));
@@ -338,6 +516,7 @@ float bars(float x,float w) {
 void main() {
   if (casting!=0) return;
   float seed = kind.x, tall = kind.y, far = distance(world,eye);
+  vec2 dx = dFdx(world.xy), dy = dFdy(world.xy);
   float close = 1.-smoothstep(90.,420.,far);
   vec3 rgb, emit = vec3(0), n = normal;
   vec3 image = photoAt(world.xy);
@@ -355,6 +534,11 @@ void main() {
         float paint = 1.-smoothstep(.08,.08+soft,abs(shoulder));
         paint = max(paint,step(1.6,shoulder)*step(fract(wall.x/12.),.3)*(1.-smoothstep(.08,.08+soft,lane)));
         rgb = mix(rgb,vec3(.85),paint*(1.-smoothstep(.3,1.6,soft)));
+      }
+      int roads = far<ROAD_FAR ? roadLayer(world.xy,true) : -1;
+      if (roads>=0) {
+        vec4 road = roadAt(world.xy,dx,dy,roads,far);
+        rgb = mix(rgb,road.rgb,road.a);
       }
     } else if (kind.z>1.5) {
       // Courses of tile or shingle run level across the slope.
@@ -417,6 +601,8 @@ void main() {
 
 // Landmarks: models of their own, with a table of materials (tools/beam_landmarks/kit.py).
 export const markVertex = `
+layout(location=4) in vec4 stand;    // for what comes many times: where it stands and its heading
+layout(location=5) in float size;
 layout(location=0) in vec3 place;
 layout(location=1) in vec3 facing;
 layout(location=2) in vec2 spot;     // along and up the wall, in 1/20 m
@@ -425,8 +611,9 @@ out vec3 world, normal;
 out vec2 wall, quad;
 flat out int look;
 void main() {
-  world = place;
-  normal = facing;
+  mat2 turn = mat2(cos(stand.w),sin(stand.w),-sin(stand.w),cos(stand.w));
+  world = vec3(turn*place.xy,place.z)*size+stand.xyz;
+  normal = vec3(turn*facing.xy,facing.z);
   wall = spot*.05;
   look = int(material+.5);
   int k = gl_VertexID%4;
@@ -457,6 +644,7 @@ void main() {
   }
   if (casting!=0) return;
   float far = distance(world,eye), close = 1.-smoothstep(90.,420.,far);
+  vec2 dx = dFdx(world.xy), dy = dFdy(world.xy);
   vec3 d = (world-eye)/far, n = normalize(normal);
   if (dot(n,d)>0.) n = -n;
   vec3 r = reflect(d,n), rgb = paint.rgb, emit = vec3(0);
@@ -489,6 +677,10 @@ void main() {
     float round = 1.-.34*pow(abs(fract(g.x)-.5)*2.,2.)*(1.-smoothstep(.3,.8,fwidth(g.x)));
     float course = 1.-.2*smoothstep(.75,.98,fract(g.y))*(1.-smoothstep(.2,.7,fwidth(g.y)));
     rgb *= mix(1.,round*course,close)*(.86+.28*hash(vec3(floor(g),4.))*close+.14*(1.-close))*(.92+.16*grime);
+  } else if (kind==10) {
+    int roads = far<ROAD_FAR ? roadLayer(world.xy,true) : -1;
+    vec4 road = roads>=0 ? roadAt(world.xy,dx,dy,roads,far) : vec4(0);
+    rgb = mix(rgb*(.93+.13*grime),road.rgb,road.a);
   } else if (kind==5) rgb = photoAt(world.xy)*1.12;
   else if (kind==6) emit = dark()*paint.rgb*1.7;
   else if (kind==7) {
@@ -514,6 +706,7 @@ layout(location=3) in float z;        // the ground there
 uniform vec3 part;
 uniform bool palm;
 out vec3 world, bary, normal, leaf;
+out float bushy;                      // 1 on a broad crown
 void main() {
   vec2 p = part.xy+(place/65535.-.5)*vec2(2.,-2.)*part.z;
   float tall = size.x*.1, r = size.y*.1, spin = hash(vec3(place,1.))*6.28;
@@ -525,6 +718,7 @@ void main() {
   world = vec3(p+xy*(trunk ? (palm ? .2 : .28) : palm ? max(r,1.9)*1.25 : r),
                trunk ? z+(shape.z>-.75 ? foot+.4 : -.5) : z+mix(foot,tall,shape.z));
   normal = normalize(palm && !trunk ? vec3(xy*.5,1.) : vec3(xy,(shape.z-.35)*1.3));
+  bushy = float(!trunk && !palm);
   leaf = trunk ? vec3(.33,.28,.21) : palm ? mix(vec3(.22,.28,.12),vec3(.33,.36,.17),hash(vec3(place,2.)))
        : mix(vec3(.17,.23,.11),vec3(.30,.33,.18),hash(vec3(place,2.)));
   int k = gl_VertexID%3;
@@ -534,15 +728,17 @@ void main() {
 
 export const treeFragment = `
 in vec3 world, bary, normal, leaf;
+in float bushy;
 out vec4 color;
 void main() {
   if (casting!=0) return;
   float close = 1.-smoothstep(60.,380.,distance(world,eye));
   vec3 rgb = mix(leaf,photoAt(world.xy)*.8,.35)*(.8+.4*noise(world.xy*1.7+world.z));
-  // Clumps of leaves and the gaps between them.
-  vec3 w = mat3(.8,-.5,-.3,.5,.86,-.2,.33,.1,.93)*world*2.6;  // turned, so no axis shows
-  float clump = (noise(w.xy)+noise(w.yz+7.)+noise(w.zx+13.))*.2+(noise(w.xy*2.9)+noise(w.yz*2.9)+noise(w.zx*2.9))*.1333;
-  rgb *= 1.+close*2.4*(clump-.5);
+  // Clumps of leaves and the gaps between them, through which the sky shows at the rim.
+  vec3 w = mat3(.8,-.5,-.3,.5,.86,-.2,.33,.1,.93)*world*2.2;  // turned, so no axis shows
+  float clump = (noise(w.xy)+noise(w.yz+7.)+noise(w.zx+13.))*.333, leaves = (noise(w.xy*4.7)+noise(w.yz*4.7+3.)+noise(w.zx*4.7+5.))*.333;
+  if (bushy>.5 && abs(dot(normalize(normal),normalize(eye-world)))<close*(1.5*leaves+.9*clump-.78)) discard;
+  rgb *= 1.+close*(1.5*(clump-.5)+1.9*(leaves-.5));
   vec3 n = normalize(normal+close*.5*(vec3(noise(world.yz*4.),noise(world.xz*4.+9.),noise(world.xy*4.+5.))-.5));
   rgb = shine(rgb,world,n)*1.1;
   color = vec4(air(wireframe(rgb,world,wires(bary)*.6),world),1.);
@@ -562,11 +758,12 @@ void main() {
   vec2 who = moving>.5 ? vec2(number,7.) : spot.xy;
   float a = moving>.5 ? spot.w : spot.w/65536.*6.2831853, pick = hash(vec3(who,3.));
   // A quarter of the traffic is vans and pickups.
-  vec3 s = shape.xyz*(shape.w<3.5 && pick>.76 ? vec3(1.15,1.05,1.3) : vec3(1.));
+  vec3 s = shape.xyz*((shape.w<3.5 || shape.w>6.5) && pick>.76 ? vec3(1.15,1.05,1.3) : vec3(1.));
   mat2 turn = mat2(cos(a),sin(a),-sin(a),cos(a));
   world = vec3(p+turn*s.xy,(moving>.5 ? spot.z : (spot.z>32767. ? spot.z-65536. : spot.z)*.1)+s.z);
   normal = vec3(turn*face.xy,face.z);
-  look = vec2(shape.w,hash(vec3(who,4.)));
+  bool parked = moving<.5 || number<0.;  // its lights are off
+  look = vec2(parked && shape.w>1.5 && shape.w<3.5 ? 7. : shape.w,hash(vec3(who,4.)));
   gl_Position = distance(vec3(p,world.z),eye)>2600. ? vec4(2.,2.,2.,1.) : project(world);
 }`;
 
@@ -579,6 +776,10 @@ void main() {
   float c = look.y;
   vec3 paint = c<.3 ? vec3(.86) : c<.5 ? vec3(.12,.12,.13) : c<.7 ? vec3(.5,.52,.54) : c<.8 ? vec3(.5,.08,.07)
              : c<.9 ? vec3(.1,.2,.42) : vec3(.33,.32,.28);
+  if (look.x>6.5) {                    // tyres and trim
+    color = vec4(air(wireframe(shine(vec3(.075),world,normalize(normal)),world,0.),world),1.);
+    return;
+  }
   if (look.x>3.5) {                    // people: legs, shirt, head
     vec3 cloth = look.x<4.5 ? vec3(.1,.11,.16) : look.x>5.5 ? mix(vec3(.24,.13,.08),vec3(.68,.46,.36),fract(c*7.))
                : .12+.7*vec3(hash(vec3(c,1.,1.)),hash(vec3(c,2.,1.)),hash(vec3(c,3.,1.)));
@@ -624,6 +825,51 @@ out vec4 color;
 void main() {
   float r = 2.*length(gl_PointCoord-.5);
   color = vec4(r<.4 ? mix(.8,.33,r/.4) : max(0.,mix(.33,0.,(r-.4)/.6)));
+}`;
+
+/** A tile's roads seen from above, for lanes: beam-detail.ts makes the ribbons. The first pass leaves a margin beyond their edges,
+ *  and the second fills in all that lies within them. */
+export const traceVertex = `
+layout(location=0) in vec2 spot;     // metres east and north of the middle of the tile
+layout(location=1) in vec4 ribbon;   // metres to the right of the line and along it, its direction, its code
+out vec4 found;
+void main() {
+  found = ribbon;
+  gl_Position = vec4(spot.x/500.,-spot.y/500.,0.,1.); // the first row lies in the north
+}`;
+export const traceFragment = `
+in vec4 found;
+uniform bool margin;
+out vec4 color;
+void main() {
+  int code = int(found.a+.5);
+  vec2 reach = reachOf(code);
+  if (margin==(min(found.r+reach.x,reach.y-found.r)>=0.)) discard;
+  color = vec4(found.r,mod(found.g,48.768),found.b,code);
+}`;
+
+/** The green signs over freeways: panels with a picture of their text. */
+export const boardVertex = `
+layout(location=0) in vec3 place;
+layout(location=1) in vec2 spot;
+out vec3 world;
+out vec2 uv;
+void main() {
+  world = place;
+  uv = spot;
+  gl_Position = project(place);
+}`;
+export const boardFragment = `
+uniform sampler2D words;
+in vec3 world;
+in vec2 uv;
+out vec4 color;
+void main() {
+  if (casting!=0) return;
+  vec3 n = normalize(cross(dFdx(world),dFdy(world)));
+  if (dot(n,eye-world)<0.) n = -n;
+  vec3 rgb = uv.x<0. ? vec3(.5,.52,.53) : texture(words,uv).rgb; // its back is bare metal
+  color = vec4(air(shine(rgb,world,n)+dark()*rgb*.5,world),1.);
 }`;
 
 /** An aircraft one flies: its model stands nose to x, up y and right wing to z, and its rotors turn about their pivots. */
