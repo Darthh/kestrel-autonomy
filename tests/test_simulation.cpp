@@ -196,6 +196,22 @@ TEST(Simulation, AGpsThatTheSpoofingTestCannotJudgeIsReportedBeforeItLeadsFarOff
   EXPECT_GE(misled, 2);
 }
 
+TEST(Simulation, AGpsIsUncheckedWhereTheSpoofingTestCannotRun) {
+  const auto checkedAt = [](const char* extra, double t) {
+    AgentSim a(Scenario::fromConfig(Config::parse(extra)), 1);
+    while (a.step() && a.time() < t) {
+    }
+    return a.status().gps_checked;
+  };
+  EXPECT_TRUE(checkedAt("", 30.0));
+  EXPECT_FALSE(checkedAt("spoof_monitor = 0\n", 30.0));
+  EXPECT_FALSE(checkedAt("gnss_pseudorange = 1\ngnss_tight = 1\n", 30.0));  // no position fix to compare
+  // Without a compass the reference does not know its heading until the vehicle has moved.
+  const char* no_compass = "mag_outages = 0-1200\ngps_velocity = 1\nbackup_yaw = 1\n";
+  EXPECT_FALSE(checkedAt(no_compass, 1.0));
+  EXPECT_TRUE(checkedAt(no_compass, 60.0));
+}
+
 TEST(Simulation, AbortedTakeoffLandsDirectlyOnThePad) {
   Scenario s = load("nominal");
   s.altitude = 6000.0;

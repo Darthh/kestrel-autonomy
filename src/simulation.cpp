@@ -420,7 +420,7 @@ struct AgentSim::State : NavChannel {
   FilterParams params;
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
   SpoofMonitor spoof;
-  bool gps_checked = true;  // the spoofing test could see a false GPS before it leads the vehicle far off (checkGps)
+  bool gps_checked = true;  // the spoofing test runs, and could see a false GPS before it leads the vehicle far off (checkGps)
   TerrainNav tan;
   Mission mission;
   SafetyMonitor safety;
@@ -761,14 +761,19 @@ struct AgentSim::State : NavChannel {
 
   // With GPS the filter is sure of itself, whoever sends the signal. Says so when the spoofing test could not see a
   // false GPS before that is further off than the navigation error that sends the vehicle home (3 sigma of
-  // nav_sigma_max), as after a while without the camera. Only reported: an honest GPS is still the best there is.
+  // nav_sigma_max), as after a while without the camera, or when there is no test at all. Only reported: an honest
+  // GPS is still the best there is.
   void checkGps(double t) {
-    const double unseen = spoof.blindSpot(spec.gps_sigma_h, reference->cov().topLeftCorner<2, 2>());
+    const double unseen = spoofTestRuns() ? spoof.blindSpot(spec.gps_sigma_h, reference->cov().topLeftCorner<2, 2>())
+                                          : std::numeric_limits<double>::infinity();
     const double limit = 3.0 * s.nav_sigma_max;
     if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit) return;
     gps_checked = !gps_checked;
-    events.push_back({t, gps_checked ? "gps_checked" : "gps_unchecked", "spoofing could move the position " + fmt(unseen) + " m unnoticed"});
+    events.push_back({t, gps_checked ? "gps_checked" : "gps_unchecked",
+                      std::isfinite(unseen) ? "spoofing could move the position " + fmt(unseen) + " m unnoticed" : "the spoofing test is not running"});
   }
+  // It needs position fixes, which tightly coupled GNSS does not make, and a reference that knows its heading.
+  bool spoofTestRuns() const { return reference && !s.gnss_tight && heading_known && !heading_doubted; }
 
   // The backup heading at work, after each GPS velocity. `fix` is the position that came with it.
   void useBackupYaw(NavChannel& c, const Measurement& fix, double t, std::vector<Event>* log) {
@@ -1137,14 +1142,14 @@ bool AgentSim::State::step() {
           gps_accepting = passed;
         }
         // The gate already stops jumps; the spoofing test judges the fixes the gate let through.
-        if (passed && gps_health.healthy() && reference && heading_known && !heading_doubted &&
+        if (passed && gps_health.healthy() && spoofTestRuns() &&
             spoof.update(z.head<2>(), spec.gps_sigma_h, reference->state().p.head<2>(), reference->cov().topLeftCorner<2, 2>())) {
           gps_trusted = false;
           events.push_back({tn, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
           eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });
         }
-        if (gps_trusted && reference) checkGps(tn);
       }
+      if (gps_trusted) checkGps(tn);
       if (s.gps_velocity && gps_trusted && have_fix) {
         Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(spec.gps_vel_sigma);
         // A false position that walks east reports that speed as well, once for each spoofer that walks it.

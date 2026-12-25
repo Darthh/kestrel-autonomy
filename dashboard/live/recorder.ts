@@ -294,7 +294,7 @@ export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSam
       ? ["Warning", reason[0], reason[1](limits) + " Engine: " + detail.split(": ").slice(1).join(": ") + ". " + impact]
       : ["Warning", "Returning to base", detail.replaceAll("_", " ") + ". " + impact],
     gps_spoof_detected: ["Critical", "GPS spoofing detected", "GPS drifted away from the independent GPS-free reference solution (CUSUM test), so GPS is isolated. " + detail],
-    gps_unchecked: ["Advisory", "GPS unchecked", "The GPS-free reference has become too uncertain to expose a spoofed GPS: " + detail + ". The aircraft still flies on GPS."],
+    gps_unchecked: ["Advisory", "GPS unchecked", "Nothing aboard would expose a spoofed GPS in time: " + detail + ". The aircraft still flies on GPS."],
     gps_checked: ["Resolved", "GPS checked again", "The GPS-free reference is accurate enough to expose a spoofed GPS."],
     imu_fault: ["Critical", "IMU fault", "An accelerometer or gyro axis is stuck, so that IMU can no longer be trusted. " + detail],
     obstacle_mapped: ["Info", "Obstacle found", "The lidar sees something the map lacks. The route goes round it."],
