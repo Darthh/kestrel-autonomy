@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <Eigen/Eigenvalues>
+
 #include "kestrel/integrity.hpp"
 #include "kestrel/rng.hpp"
 
@@ -29,6 +31,21 @@ TEST(SpoofMonitor, CatchesASlowWalkTheGateWouldAccept) {
   }
   EXPECT_TRUE(monitor.alarmed());
   EXPECT_LT(samples / 5.0, 40.0) << "seconds to detect";
+}
+
+TEST(SpoofMonitor, TheBlindSpotIsHowFarASpoofCanGoUnseen) {
+  Mat2 ref_cov;
+  ref_cov << 300.0, 120.0, 120.0, 100.0;  // m^2: far less sure along one direction than along the other
+  const Eigen::SelfAdjointEigenSolver<Mat2> axes(ref_cov);
+  const double unseen = SpoofMonitor().blindSpot(1.5, ref_cov);
+  const auto alarms = [&](const Vec2& offset) {
+    SpoofMonitor monitor;
+    for (int i = 0; i < 9000; ++i) monitor.update(offset, 1.5, Vec2::Zero(), ref_cov);  // half an hour
+    return monitor.alarmed();
+  };
+  EXPECT_FALSE(alarms(0.99 * unseen * axes.eigenvectors().col(1)));
+  EXPECT_TRUE(alarms(1.01 * unseen * axes.eigenvectors().col(1)));
+  EXPECT_TRUE(alarms(0.99 * unseen * axes.eigenvectors().col(0)));  // seen sooner in every other direction
 }
 
 TEST(SensorHealth, IsolatesAfterRepeatedRejectionsAndReadmitsWhenClean) {

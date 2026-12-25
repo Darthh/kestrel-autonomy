@@ -252,6 +252,7 @@ std::string LiveSession::state() const {
       << ",\"behavior\":" << jsonString(m.activePath()) << ",\"wing\":" << (st.wing ? 1 : 0) << ",\"gps\":" << (st.gps ? 1 : 0)
       << ",\"gps_used\":" << (st.gps_used ? 1 : 0) << ",\"vo\":" << (st.vo ? 1 : 0) << ",\"link\":" << (st.link ? 1 : 0)
       << ",\"safety\":" << (st.safety ? 1 : 0) << ",\"avoiding\":" << (st.avoiding ? 1 : 0) << ",\"spoof\":" << num(st.spoof, 1)
+      << ",\"gps_checked\":" << (st.gps_checked ? 1 : 0)
       << ",\"fusions\":" << w.rangeFusions(i) << ",\"task\":" << w.task(i)
       << ",\"surveyAlt\":" << num(a.scenario().altitude, 1) << ",\"airframe\":" << jsonString(a.scenario().airframe) << ",\"alt\":" << num(-e.p.z(), 2)
       << ",\"velocity\":[" << num(e.v.x()) << "," << num(e.v.y()) << "," << num(-e.v.z()) << "]"

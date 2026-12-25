@@ -62,6 +62,7 @@ struct FlightSample {
 struct AgentStatus {
   bool gps = true, vo = true, link = true, gps_used = true, safety = false, avoiding = false, wing = false;
   double spoof = 0.0;  // spoofing CUSUM statistic
+  bool gps_checked = true;  // false while a spoofed GPS could lead the vehicle far off unnoticed
   Vec3 accel = Vec3::Zero(), gyro = Vec3::Zero();  // most recent simulated IMU sample
   bool imu_ok = true, mag_ok = true, baro_ok = true;
   TargetSighting target;  // the precision-landing camera's latest sighting
