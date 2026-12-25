@@ -265,7 +265,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_canyons", "gnss_canyon_keep",
       "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
-      "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin",
+      "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
@@ -425,6 +425,11 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.camera_range = c.number("camera_range", s.camera_range);
   s.threats = c.text("threats", s.threats);
   s.threat_margin = c.number("threat_margin", s.threat_margin);
+  s.esm_sigma = c.number("esm_sigma", s.esm_sigma);
+  s.esm_range = c.number("esm_range", s.esm_range);
+  if (c.has("sam_radar")) s.sam_radar = c.numbers("sam_radar");
+  if (c.has("sam_blink")) s.sam_blink = c.numbers("sam_blink");
+  s.sam_cue = c.number("sam_cue", s.sam_cue);
   s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
   s.lane_length = c.number("lane_length", s.lane_length);
   s.agents = integer(c, "agents", s.agents, 1, Scenario::kMaxAgents);
@@ -976,8 +981,19 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.camera == "nadir" || s.camera == "gimbal", "camera must be nadir or gimbal");
   require(s.camera == "nadir" || (s.mission_type == "track" && s.agents >= 2), "camera = gimbal points at tracks: a swarm track mission");
   require(s.camera_range > 0.0 && s.camera_range <= 20000.0, "camera_range must be in (0, 20000] m");
-  require(s.threats == "none" || s.threats == "known", "threats must be none or known");
-  require(s.threats == "none" || s.agents >= 2, "threats = known is for a swarm (agents >= 2)");
+  require(s.threats == "none" || s.threats == "known" || s.threats == "emitters", "threats must be none, known or emitters");
+  require(s.threats == "none" || s.agents >= 2, "threats = known or emitters is for a swarm (agents >= 2)");
+  require(s.threats != "emitters" || !s.sam_radar.empty(), "threats = emitters needs radars to hear: set sam_radar");
+  require(s.esm_sigma > 0.0 && s.esm_sigma <= 45.0 && s.esm_range > 0.0 && s.esm_range <= 100000.0,
+          "esm_sigma must be in (0, 45] degrees and esm_range in (0, 100000] m");
+  require(s.sam_radar.empty() || (s.sam_radar.size() == 2 && s.sam_radar[0] > 0.0 && s.sam_radar[0] <= 100000.0 && s.sam_radar[1] >= 0.5 && s.sam_radar[1] <= 60.0),
+          "sam_radar is 'range scan': a range in (0, 100000] m and a turn of 0.5 to 60 s");
+  require(s.sam_radar.empty() || std::any_of(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.side == "red" && p.spec().radar_range > 0.0; }),
+          "sam_radar needs a red air defence among the platforms");
+  require(s.sam_blink.empty() || (s.sam_blink.size() == 2 && s.sam_blink[0] > 0.0 && s.sam_blink[1] > 0.0), "sam_blink is 'on off', both in seconds");
+  require(s.sam_cue >= 0.0 && s.sam_cue <= 100000.0, "sam_cue must be in [0, 100000] m");
+  require(s.sam_radar.empty() ? s.sam_blink.empty() && s.sam_cue == 0.0 : s.sam_blink.empty() || s.sam_cue == 0.0,
+          "sam_blink or sam_cue, not both, switches the radars of sam_radar");
   require(s.threat_margin >= 0.0 && s.threat_margin <= 5000.0, "threat_margin must be in [0, 5000] m");
   require(s.detect_prob > 0.0 && s.detect_prob <= 1.0, "detect_prob must be in (0, 1]");
   require(s.comm_drop >= 0.0 && s.comm_drop < 1.0, "comm_drop must be in [0, 1)");

@@ -232,8 +232,12 @@ struct Scenario {
   double camera_range = 1000.0;   // m
   // Threat awareness (swarm): "known" gives every drone the position and reach of each red air
   // defence (an intelligence feed); it keeps out of each by threat_margin, as moving no-fly zones,
-  // and a track mission looks from outside them. "none": the drones know nothing of them.
+  // and a track mission looks from outside them. "emitters": they start knowing nothing, hear the
+  // radars of sam_radar out to esm_range, and share bearings good to esm_sigma by radio; each keeps
+  // out of where it has worked out they are. "none": the drones know nothing of them.
   std::string threats = "none";
+  double esm_sigma = 3.0;     // deg, 1-sigma of a bearing
+  double esm_range = 3000.0;  // m
   double threat_margin = 100.0;   // m beyond an air defence's reach
   double false_alarm_rate = 0.05; // false detections per frame
 
@@ -267,6 +271,11 @@ struct Scenario {
   // of ground_targets; every aircraft is non-cooperative traffic each drone tracks and avoids,
   // besides the intruder below; red sam platforms fire on drones in range and line of sight.
   std::vector<Platform> platforms;
+  // Red air defences see through a search radar (emitters.hpp) instead of perfectly: the range at
+  // which one look sees a drone half the time, m, and s per turn. Empty: perfectly.
+  std::vector<double> sam_radar;
+  std::vector<double> sam_blink;  // s on the air, then s off it, over and over; empty: always on
+  double sam_cue = 0.0;           // m: silent until a red ground platform sees a drone this close; 0: always on
   // Detect and avoid against the intruder (opt-in). daa_sensor "ideal": all-round, 1 km, 3 m noise;
   // "radar": a forward sector (daa_fov half-angles, deg), range-dependent error, and one-look
   // detection chance 0.5 at daa_range. well_clear: horizontal and vertical well-clear
