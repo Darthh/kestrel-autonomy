@@ -117,6 +117,19 @@ TEST(Route3d, LeavesATightSpotAndNeverPassesThroughAWall) {
   for (const Vec3& p : planRoute3d(Vec3(-30, 60, -20), Vec3(130, 60, -20), deck, kLimits, beside)) EXPECT_FALSE(insideAnyZone(p.head<2>(), beside, 9.9, 0.0));
 }
 
+TEST(Route3d, LeavesAClosedAreaStraightOutUnlessABuildingStandsThere) {
+  // 5 m from the edge of the closed area, within its margin of 10 m, and bound for the far side.
+  const std::vector<Zone> closed{Zone{Vec2(0, 0), 20.0}};
+  const Vec3 a(-25, 0, -30), b(100, 10, -30);
+  const auto out = planRoute3d(a, b, city({block(300, 300, 320, 320, 0, 20)}), kLimits, closed);
+  ASSERT_GE(out.size(), 2u);
+  EXPECT_LT((out.front() - Vec3(-36, 0, -30)).norm(), 0.1);
+  const Terrain wall = city({block(-45, -30, -35, 30, 0, 60)});
+  const auto along = planRoute3d(a, b, wall, kLimits, closed);
+  ASSERT_GE(along.size(), 2u);
+  EXPECT_GT(closest(wall, a, along), 4.0);
+}
+
 TEST(Route3d, ClimbsOverHillsToo) {
   std::vector<double> grid(65 * 65);
   for (int i = 0; i < 65; ++i)

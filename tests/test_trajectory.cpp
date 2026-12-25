@@ -1,11 +1,31 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
+
 #include "kestrel/live.hpp"
 #include "kestrel/rng.hpp"
 #include "kestrel/simulation.hpp"
 #include "kestrel/trajectory.hpp"
 
 using namespace kestrel;
+
+TEST(MinSnap, ALongSurveyTakesTimeInProportion) {
+  // It is computed in the control loop. Solved in one piece, four times the lanes took some sixty times as long.
+  const auto seconds = [](int lanes) {
+    std::vector<Vec3> pts;
+    for (int i = 0; i < lanes; ++i) {
+      pts.emplace_back(i % 2 ? 600 : 0, 60 * i, -40);
+      pts.emplace_back(i % 2 ? 0 : 600, 60 * i, -40);
+    }
+    const auto began = std::chrono::steady_clock::now();
+    const MinSnapTrajectory traj(pts, Vec3::Zero(), 10.0, 2.0);
+    EXPECT_LT((traj.at(traj.timeAt(pts.size() - 1)).p - pts.back()).norm(), 1e-6);
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+  };
+  const double few = std::min({seconds(8), seconds(8), seconds(8)});
+  EXPECT_LT(seconds(32), 16.0 * few);
+}
 
 TEST(MinSnap, PassesEveryWaypointAndStopsAtSharpCornersAndTheEnd) {
   // A lawnmower: two long lanes and a short crossover, starting already moving.

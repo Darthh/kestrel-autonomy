@@ -12,6 +12,7 @@ Pilot::Pilot(const std::string& plan)
       map_(std::make_shared<Terrain>(s_.terrain_amplitude, 7, s_.elevation_grid, s_.elevation_step)), mission_(s_), safety_(safetyLimits(s_)) {
   if (s_.airframe != "multirotor" || s_.agents != 1 || s_.ship || s_.mission_type != "survey")
     throw std::invalid_argument("a pilot flies one rotorcraft from a pad");
+  if (s_.home[0] != 0.0 || s_.home[1] != 0.0) throw std::invalid_argument("the plan starts and ends at 0 0, where control is handed over: leave out home");
   if (!s_.safety_monitor) throw std::invalid_argument("a real flight keeps the safety monitor on");
   map_->setBuildings(s_.buildings);
   if (s_.buildings) mission_.setMap(map_);

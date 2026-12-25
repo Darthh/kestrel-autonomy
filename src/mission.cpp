@@ -179,7 +179,7 @@ void Mission::buildTree() {
       const bool in_zone = insideAnyZone(next.head<2>(), zones_, zoneMargin(), in_.t);
       // A wing holds its height, so it cannot pass over what stands at the end of a lane.
       if (in_zone || (map_ && vtol_ && -next.z() < clearHeight(*map_, next.head<2>(), mapMargin()))) {
-        ++next_wp_;
+        skipped_[next_wp_++] = 1;
         log("waypoint_skipped", std::to_string(next_wp_) + (in_zone ? " is inside a no-fly zone" : " is too close to a building or the ground"));
         continue;
       }
@@ -652,6 +652,7 @@ void Mission::setWaypoints(std::vector<Vec3> waypoints, std::vector<char> transi
     for (std::size_t i = 0; i < transit.size(); i += 2) transit[i] = 1;
   }
   transit_ = std::move(transit);
+  skipped_.assign(waypoints_.size(), 0);
   next_wp_ = 0;
   holding_ = false;
 }
@@ -1023,7 +1024,7 @@ void Mission::resume() {
   if (finished_) return;
   if (next_wp_ > 0 && next_wp_ == waypoints_.size() && s_.mission_end != "rtl" && !emergency_) {
     --next_wp_;  // the plan ends at the last waypoint, not where the aircraft was left
-    land_requested_ = false;
+    land_requested_ = survey_done_ = false;  // and until then a low battery still brings it home
   }
   route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
   root().reset();

@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -16,6 +17,7 @@ namespace mav = mavlink;
 constexpr std::uint8_t kPx4 = 12, kArduPilot = 3, kGeneric = 0, kNoAutopilot = 8;  // MAV_AUTOPILOT
 constexpr std::uint8_t kGroundStation = 6, kOnboardController = 18;                // MAV_TYPE
 constexpr std::uint8_t kOnboardComputer = 191;                                     // MAV_COMP_ID
+constexpr std::uint8_t kRotorcraft[] = {2, 3, 4, 13, 14, 15, 29, 35, 43};            // MAV_TYPE: 3 to 12 rotors, helicopters, any multirotor
 constexpr std::uint8_t kArmedFlag = 128, kActive = 4, kFacingDown = 25;
 constexpr std::uint16_t kSetMessageInterval = 511;
 constexpr std::uint16_t kVelocityOnly = 0b0000110111000111;  // ignore position, acceleration, yaw and yaw rate
@@ -59,7 +61,7 @@ bool Companion::take(const mav::Frame& frame, double now) {
   if (beat && (beat->autopilot == kNoAutopilot || beat->type == kGroundStation)) return false;  // a ground station or a gimbal on the same link
   if (!system_) {
     if (!beat) return false;
-    system_ = frame.sysid, component_ = frame.compid, kind_ = beat->autopilot;
+    system_ = frame.sysid, component_ = frame.compid, kind_ = beat->autopilot, type_ = beat->type;
     askForTelemetry();
   }
   if (system_ != frame.sysid) return false;
@@ -73,7 +75,10 @@ bool Companion::take(const mav::Frame& frame, double now) {
     armed_ = (beat->base_mode & kArmedFlag) != 0;
   } else if (const auto m = mav::decode<mav::LocalPositionNed>(frame)) {
     const Vec3 p(m->x, m->y, m->z), v(m->vx, m->vy, m->vz);
-    if (p.allFinite() && v.allFinite()) position_ = p, velocity_ = v, position_t_ = now;
+    if (p.allFinite() && v.allFinite()) {
+      if (position_t_ != kNever && now - position_t_ > kStale) askForTelemetry();  // too slow to fly on: the request may have been lost
+      position_ = p, velocity_ = v, position_t_ = now;
+    }
   } else if (const auto s = mav::decode<mav::SysStatus>(frame)) {
     if (s->battery_remaining >= 0) battery_ = {std::min(100.0, static_cast<double>(s->battery_remaining)), now};
   } else if (const auto g = mav::decode<mav::GpsRawInt>(frame)) {
@@ -150,6 +155,8 @@ std::string Companion::missing(double now) const {
 std::vector<std::string> Companion::checks(double now) const {
   std::vector<std::string> wrong;
   if (kind_ != kPx4 && kind_ != kArduPilot && kind_ != kGeneric) wrong.push_back(text("Autopilot type %d is not PX4 or ArduPilot.", kind_));
+  if (std::find(std::begin(kRotorcraft), std::end(kRotorcraft), type_) == std::end(kRotorcraft))
+    wrong.push_back(text("The aircraft says it is of type %d, not a rotorcraft.", type_));
   if (gps_.value_or(0) < 3) wrong.emplace_back("There is no 3D GPS fix.");
   if (const auto s = sigma(now); !s) wrong.emplace_back("The aircraft does not say how good its position is.");
   else if (*s > kWorstSigma) wrong.push_back(text("The position is only good to %.1f m.", *s));
