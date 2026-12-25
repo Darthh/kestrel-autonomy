@@ -257,12 +257,16 @@ Sobol sobolIndices(const std::vector<double>& y, std::size_t dims, int resamples
   const auto estimate = [&](const std::vector<std::size_t>& index) {
     std::vector<double> both, s1(dims, 0.0), st(dims, 0.0);
     both.reserve(2 * index.size());
+    double mean = 0.0;
     for (const std::size_t i : index) {
       both.push_back(y[i]);
       both.push_back(y[n + i]);
+      mean += (y[i] + y[n + i]) / (2.0 * static_cast<double>(index.size()));
+    }
+    for (const std::size_t i : index) {
       for (std::size_t d = 0; d < dims; ++d) {
         const double ab = y[(d + 2) * n + i];
-        s1[d] += y[n + i] * (ab - y[i]);
+        s1[d] += (y[n + i] - mean) * (ab - y[i]);  // centred, or the error grows with the mean
         st[d] += 0.5 * sq(y[i] - ab);
       }
     }

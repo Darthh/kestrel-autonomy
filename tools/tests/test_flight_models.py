@@ -7,11 +7,12 @@ from kestrel_tools import profiles, runner
 
 def test_first_order_identification_on_separate_recordings(tmp_path):
     for i in (1, 2):
-        t = np.arange(100) * .01
+        dt = np.where(np.arange(100) % 3, .01, .02)  # a log is rarely sampled evenly
+        t = np.cumsum(dt) - dt[0]
         cmd = 4 + np.sin(i * t * 6)
         force = [4.]
-        for x in cmd[:-1]:
-            force.append(force[-1] + .01 * (x - force[-1]) / .06)
+        for x, held in zip(cmd, dt[1:]):
+            force.append(x + (force[-1] - x) * np.exp(-held / .06))
         np.savetxt(tmp_path / str(i), np.column_stack([t, cmd, force, t, -.27*t]), delimiter=",",
                    header="t_s,command_n,thrust_n,speed_mps,drag_mps2", comments="")
     result = profiles.calibrate(tmp_path / "1", tmp_path / "2")
