@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "kestrel/daa.hpp"
+#include "kestrel/emitters.hpp"
 #include "kestrel/imm.hpp"
 #include "kestrel/json.hpp"
 #include "kestrel/link_budget.hpp"
@@ -45,6 +46,9 @@ constexpr double kRadarMast = 4.0;           // m above the ground of an air-def
 constexpr double kRadarWavelength = 0.03;    // m (X band): its line of sight clears the terrain by 60 % of this Fresnel zone
 constexpr double kLookoutPad = 50.0;         // m a lookout keeps outside a known envelope, past the planner's own margin
 constexpr double kThreatLead = 30.0;         // s of a moving air defence's travel added to its envelope
+constexpr double kCueHold = 30.0;            // s a cued radar stays on after a drone was last seen
+constexpr double kThreatSigmas = 1.5;        // how many sigma of doubt about a radar's place are added to its envelope
+constexpr double kEmitterForget = 120.0;     // s of silence after which a radar once heard is no longer kept clear of
 constexpr double kRelayRelease = 0.8;        // a relay stands down once the two ends are this share of comm_range apart
 constexpr double kRelayArrive = 50.0;        // m from its hold point at which a relay counts as in place
 constexpr double kPlanAhead = 60.0;          // s of teammates' routes a relay looks ahead for a radio split
@@ -286,7 +290,7 @@ struct SwarmWorld::Impl {
       : s(scenario), seed(seed_), lanes(surveyLanes(scenario)), n(scenario.agents), un(static_cast<std::size_t>(n)),
         radio(seed_ * 7919 + 1), beacon_rng(seed_ * 104729 + 3), coop_rng(seed_ * 15485863 + 5),
         lag_rng(seed_ * 32452843 + 7), intruder_rng(seed_ * 49979687 + 9), pk_rng(seed_ * 86028121 + 11),
-        platforms(scenario.platforms) {
+        radar_rng(seed_ * 122949823 + 13), platforms(scenario.platforms) {
     for (std::size_t q = 0; q < platforms.size(); ++q) {
       if (platforms[q].tracked()) tracked.push_back(q);
       if (platforms[q].spec().air) aircraft.push_back(q);
@@ -315,6 +319,13 @@ struct SwarmWorld::Impl {
     impact_pk.assign(un, 1.0);
     shot_down.assign(un, 0);
     platform_log.resize(platforms.size());
+    radars.resize(platforms.size());
+    for (Radar& r : radars) {
+      r.drones.resize(un);
+      r.power = radar_rng.normal(kPowerSigma);
+    }
+    emitters.assign(un, std::vector<EmitterTrack>(platforms.size()));
+    emitter_log.assign(un, std::vector<std::vector<std::array<double, 4>>>(platforms.size()));
     setFailures();
     alive.assign(un, 1);
     heard.assign(un * un, 0.0);
@@ -373,8 +384,63 @@ struct SwarmWorld::Impl {
     return out;
   }
 
+  // The search radar of each red air defence (sam_radar), once a turn: it looks for every airborne
+  // drone, and every drone in range of its beam hears it.
+  void sweepRadars() {
+    for (std::size_t q = 0; q < platforms.size(); ++q) {
+      const Platform& sam = platforms[q];
+      Radar& r = radars[q];
+      if (sam.side != "red" || sam.spec().radar_range <= 0.0 || t < r.next) continue;
+      r.next += s.sam_radar[1];
+      if (s.sam_cue > 0.0 && droneSeenFromTheGround()) r.cued_until = t + kCueHold;
+      const bool on = s.sam_cue > 0.0 ? t < r.cued_until
+                                      : s.sam_blink.empty() || std::fmod(t, s.sam_blink[0] + s.sam_blink[1]) < s.sam_blink[0];
+      const Vec3 mast = sam.p - Vec3(0.0, 0.0, kRadarMast);
+      for (std::size_t i = 0; i < un; ++i) {
+        LookTrack& look = r.drones[i];
+        if (!on || !airborne(i)) {
+          look = {};
+          continue;
+        }
+        const Vec3 drone = agents[i]->truth().p;
+        const bool clear = radioClear(agents[i]->terrain(), mast, drone, kRadarWavelength);
+        const bool before = look.held;
+        look.look(radar_rng.uniform() < (clear ? searchLookProb(s.sam_radar[0], mast, drone) : 0.0));
+        if (look.held && !before) events.push_back({t, static_cast<int>(i), "radar_track", sam.kind + std::to_string(q + 1) + " has a track"});
+        if (clear && s.threats == "emitters" && (drone - mast).norm() <= s.esm_range) hearRadar(i, q, mast - drone);
+      }
+    }
+  }
+
+  bool droneSeenFromTheGround() const {
+    for (const Platform& p : platforms) {
+      if (p.side != "red" || p.spec().air) continue;
+      const Vec3 eye = p.p - Vec3(0.0, 0.0, kRadarMast);
+      for (std::size_t i = 0; i < un; ++i) {
+        if (airborne(i) && (agents[i]->truth().p - eye).norm() <= s.sam_cue && radioClear(agents[i]->terrain(), eye, agents[i]->truth().p, 0.0)) return true;
+      }
+    }
+    return false;
+  }
+
+  // Drone i hears the radar of platform q, truly at `rel` from it, and tells whoever its radio reaches.
+  // shortcut: each radar is known by its signal, and a bearing arrives at once whatever comm_latency; add association and queueing if radars must be told apart or bearings age on the way.
+  void hearRadar(std::size_t i, std::size_t q, const Vec3& rel) {
+    const NavFilter& f = agents[i]->navigation();
+    const double range = rel.norm() * std::exp(radars[q].power + radar_rng.normal(kSweepSigma)), noise = s.esm_sigma * kPi / 180.0;
+    const Bearing b{position(i), std::atan2(rel.y(), rel.x()) + radar_rng.normal(noise),
+                    std::hypot(noise, Mission::horizontalSigma(f.cov().block<3, 3>(0, 0)) / range), range};
+    if (!emitters[i][q].heard()) events.push_back({t, static_cast<int>(i), "radar_heard", platforms[q].kind + std::to_string(q + 1)});
+    emitters[i][q].hear(b, t);
+    if (!spend(i, 0.0)) return;
+    for (std::size_t j = 0; j < un; ++j) {
+      if (j != i && running(j) && hears(j, i, radar_rng)) emitters[j][q].hear(b, t);
+    }
+  }
+
   // Red air-defence platforms: each fires at the nearest airborne drone within radar range and in
-  // line of sight that has no missile on its way, at most one launch per reload.
+  // line of sight that has no missile on its way, at most one launch per reload. With sam_radar it
+  // also needs its radar's track of the drone.
   // shortcut: the missile's flight time is set at launch from the range then; add fly-out kinematics if drones are to outrun missiles.
   void engage() {
     for (std::size_t q = 0; q < platforms.size(); ++q) {
@@ -385,7 +451,7 @@ struct SwarmWorld::Impl {
       int pick = -1;
       double range = kind.radar_range;
       for (std::size_t i = 0; i < un; ++i) {
-        if (!airborne(i) || std::isfinite(impact_at[i])) continue;
+        if (!airborne(i) || std::isfinite(impact_at[i]) || (!s.sam_radar.empty() && !radars[q].drones[i].held)) continue;
         const double d = (agents[i]->truth().p - radar).norm();
         if (d <= range && radioClear(agents[i]->terrain(), radar, agents[i]->truth().p, kRadarWavelength)) {
           range = d;
@@ -424,35 +490,46 @@ struct SwarmWorld::Impl {
     }
   }
 
-  // The red air defences the drones know of (threats = known), as no-fly zones: reach plus
-  // threat_margin around each, where it is now, plus as far as it drives in kThreatLead, so a
-  // moving envelope does not sweep over a drone waiting at its edge.
-  std::vector<Zone> threatZones() const {
+  // The red air defences drone i knows of, as no-fly zones: reach plus threat_margin around each,
+  // where it is now, plus as far as it drives in kThreatLead, so a moving envelope does not sweep
+  // over a drone waiting at its edge. With threats = emitters, those it has heard, around where it
+  // thinks they are, plus how unsure it is. The signal gives the kind away, and so the reach.
+  std::vector<Zone> threatZones(std::size_t i) const {
     std::vector<Zone> out;
-    for (const Platform& p : platforms) {
+    for (std::size_t q = 0; q < platforms.size(); ++q) {
+      const Platform& p = platforms[q];
       if (p.side != "red" || p.spec().radar_range <= 0.0) continue;
-      out.push_back({p.p.head<2>(), p.spec().radar_range + s.threat_margin + kThreatLead * p.v.head<2>().norm()});
+      Vec2 at = p.p.head<2>(), v = p.v.head<2>();
+      double unsure = 0.0;
+      if (s.threats == "emitters") {
+        EmitterTrack e = emitters[i][q];
+        if (!e.heard() || t - e.lastHeard() > kEmitterForget) continue;
+        e.predictTo(t);
+        at = e.position(), v = e.velocity(), unsure = kThreatSigmas * e.sigma();
+      }
+      out.push_back({at, p.spec().radar_range + s.threat_margin + unsure + kThreatLead * v.norm()});
     }
     return out;
   }
 
   // Each drone's planner and safety monitor keep out of the known envelopes as they move.
   void briefThreats() {
-    const std::vector<Zone> threats = threatZones();
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
+      const std::vector<Zone> threats = threatZones(i);
       Scenario si = agentScenario(s, static_cast<int>(i));
       si.no_fly_zones.insert(si.no_fly_zones.end(), threats.begin(), threats.end());
       agents[i]->updateScenario(si);
     }
   }
 
-  // Where to watch `target` from without entering a known envelope. A drone inside one, or at its
+  // Where drone i can watch `target` from without entering an envelope it knows of. A drone inside one, or at its
   // edge, first flies straight out; otherwise the target itself when it is clear of them all, else
   // the nearest point outside the envelope holding it, on the target's side.
   // shortcut: one envelope at a time; a lookout inside a second, overlapping envelope is left to the planner and safety monitor.
-  Vec2 lookout(const Vec2& target, const Vec2& from) const {
-    const std::vector<Zone> zones = threatZones();
+  Vec2 lookout(std::size_t i, const Vec2& target) const {
+    const Vec2 from = position(i);
+    const std::vector<Zone> zones = threatZones(i);
     for (const Zone& z : zones) {
       const Vec2 out = from - z.center;
       const double clear = z.radius + kLookoutPad;
@@ -505,7 +582,7 @@ struct SwarmWorld::Impl {
         const double angle = s.cruise_speed * (since - kStaleAfter) / std::max(r, footprint);
         goal += r * Vec2(std::cos(angle), std::sin(angle));
       }
-      if (s.threats == "known") goal = lookout(goal, position(i));
+      if (s.threats != "none") goal = lookout(i, goal);
       agents[i]->mission().setWaypoints({Vec3(goal.x(), goal.y(), -agents[i]->scenario().altitude)}, {1});
     }
   }
@@ -1139,6 +1216,7 @@ struct SwarmWorld::Impl {
       if (p.leader < 0) p.step(dt, agents[0]->terrain());
       else p.follow(platforms[static_cast<std::size_t>(p.leader)], dt, agents[0]->terrain());  // its leader came earlier
     }
+    if (!s.sam_radar.empty()) sweepRadars();
     engage();
     // A recall is a flight command, not a failure. Continue flying, reporting
     // and broadcasting released claims so peers can take the unfinished work.
@@ -1232,6 +1310,12 @@ struct SwarmWorld::Impl {
       }
       for (std::size_t q = 0; q < platforms.size(); ++q) {
         platform_log[q].push_back({t, platforms[q].p.x(), platforms[q].p.y(), -platforms[q].p.z()});
+        for (std::size_t i = 0; i < un; ++i) {
+          EmitterTrack e = emitters[i][q];
+          if (!e.heard() || !running(i)) continue;
+          e.predictTo(t);
+          emitter_log[i][q].push_back({t, e.position().x(), e.position().y(), e.sigma()});
+        }
       }
       for (std::size_t i = 0; i < un; ++i) {
         if (!running(i)) continue;
@@ -1246,7 +1330,7 @@ struct SwarmWorld::Impl {
     }
     if (t < next_coordination) return true;
     next_coordination += kCoordinationPeriod;
-    if (s.threats == "known") briefThreats();
+    if (s.threats != "none") briefThreats();
     if (tracking()) {
       if (s.coop_localization) cooperate();
       taskTrackers();
@@ -1333,10 +1417,18 @@ struct SwarmWorld::Impl {
   std::vector<Lane> lanes;
   int n;
   std::size_t un;
-  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng, pk_rng;
+  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng, pk_rng, radar_rng;
   std::vector<Platform> platforms;  // the scenario's, moving
   std::vector<std::size_t> tracked, aircraft;  // indices into platforms: a track mission's vehicles, and the aircraft
   std::vector<std::vector<std::array<double, 4>>> platform_log;  // t, north, east, altitude
+  struct Radar {
+    double next = 0.0, cued_until = 0.0;  // s
+    double power = 0.0;                   // log of how much further off its strength makes it seem
+    std::vector<LookTrack> drones;
+  };
+  std::vector<Radar> radars;                         // [platform], used by red air defences under sam_radar
+  std::vector<std::vector<EmitterTrack>> emitters;  // [drone][platform]: each drone's own picture (threats = emitters)
+  std::vector<std::vector<std::vector<std::array<double, 4>>>> emitter_log;  // [drone][platform]: t, north, east, sigma
   struct IntruderTrack {
     TargetTrack track;  // horizontal
     ImmTrack imm;       // the same with air_tracker = imm, which `track` then copies
@@ -1598,6 +1690,23 @@ void SwarmWorld::writeJson(std::ostream& o) const {
         o << (k ? ", " : "") << "[" << x[0] << ", " << x[1] << ", " << x[2] << ", " << x[3] << "]";
       }
       o << "]}";
+    }
+    o << "\n  ]";
+  }
+  if (w.s.threats == "emitters") {
+    o << ",\n  \"threat_picture\": [";
+    const char* gap = "\n    ";
+    for (std::size_t i = 0; i < w.un; ++i) {
+      for (std::size_t q = 0; q < w.platforms.size(); ++q) {
+        if (w.emitter_log[i][q].empty()) continue;
+        o << gap << "{\"agent\": " << i << ", \"platform\": " << q << ", \"track\": [";
+        gap = ",\n    ";
+        for (std::size_t k = 0; k < w.emitter_log[i][q].size(); ++k) {
+          const auto& x = w.emitter_log[i][q][k];
+          o << (k ? ", " : "") << "[" << x[0] << ", " << x[1] << ", " << x[2] << ", " << x[3] << "]";
+        }
+        o << "]}";
+      }
     }
     o << "\n  ]";
   }
