@@ -269,6 +269,20 @@ def build(name):
     scene["About"] = f"Kestrel {label}. Illustrative, unarmed exterior. +X forward, +Z up."
     viewport((0, 0, 0), 3.7)
     save_studio(scene, SOURCE / (label + ".blend"), label, parts)
+    thumbnail(name)
+
+
+def thumbnail(name):
+    """A small picture of the saved scene for the hangar's gallery, which would otherwise have to load every model."""
+    bpy.ops.wm.open_mainfile(filepath=str(SOURCE / (catalogue[name][0] + ".blend")))
+    render = bpy.context.scene.render
+    bpy.data.objects["Studio floor"].hide_render = True
+    render.film_transparent = True
+    bpy.context.scene.view_settings.exposure = 0.7  # the cards are small and dark
+    render.resolution_x, render.resolution_y = 384, 240
+    render.image_settings.file_format, render.image_settings.color_mode, render.image_settings.quality = "WEBP", "RGBA", 88
+    render.filepath = str(OUT / "thumb" / f"{name}.webp")
+    bpy.ops.render.render(write_still=True)
 
 
 def assemble():
@@ -297,9 +311,13 @@ if __name__ == "__main__":
     mode.add_argument("--xbat-only", dest="only", action="store_const", const="xbat", help=argparse.SUPPRESS)
     mode.add_argument("--assemble", action="store_true", help="Combine the existing standalone scenes.")
     mode.add_argument("--exhibits", action="store_true", help="Only rebuild the display models and their GLBs.")
+    mode.add_argument("--thumbs", action="store_true", help="Only redraw the hangar gallery's pictures.")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
     if options.only:
         build(options.only)
+    elif options.thumbs:
+        for model_id in catalogue:
+            thumbnail(model_id)
     elif options.exhibits:
         for model_id in exhibits:
             build(model_id)
