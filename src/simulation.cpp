@@ -134,6 +134,14 @@ struct NavChannel {
   bool baro_holding = false;
   Vec3 accel_sum = Vec3::Zero();
   int accel_count = 0;
+  // Where the channel stood when a gyro reading first repeated, and the IMU samples since. If the axis turns
+  // out to be stuck, that stretch is flown again without it.
+  struct Past {
+    DeepPtr<NavFilter> nav, reference;
+    SensorHealth gps_health, gps_vel_health, baro_health, mag_health;
+    std::vector<ImuSample> imu;
+  };
+  std::optional<Past> past;
 
   bool usable() const { return imu_ok && nav->state().p.allFinite(); }
   int rejects() const {
@@ -698,23 +706,50 @@ struct AgentSim::State : NavChannel {
     }
   }
 
+  // A frozen rate turns the attitude, and with it bends every velocity, tilt and position found through that
+  // attitude. So go back to before it froze, stop believing the axis, and take the same IMU samples again.
+  void flyAgainWithout(int axis, NavChannel& c, NavChannel::Past past) {
+    c.nav = std::move(past.nav);
+    c.reference = std::move(past.reference);
+    // The sensors are judged as they were then too: what was refused since was the gyro's fault.
+    c.gps_health = past.gps_health;
+    c.gps_vel_health = past.gps_vel_health;
+    c.baro_health = past.baro_health;
+    c.mag_health = past.mag_health;
+    for (NavFilter* filter : {c.nav.get(), c.reference.get()}) {
+      if (!filter) continue;
+      filter->degradeGyroAxis(axis, kFailedGyroSigma);
+      for (ImuSample sample : past.imu) {
+        sample.gyro(axis) = 0.0;
+        filter->predict(sample.accel, sample.gyro, dt);
+      }
+    }
+  }
+
   void checkImu(NavChannel& c, double t) {
-    if (c.imu_ok && (c.gyro_stuck.update(c.imu.gyro) || c.accel_stuck.update(c.imu.accel))) {
+    const bool stuck = c.imu_ok && (c.gyro_stuck.update(c.imu.gyro) || c.accel_stuck.update(c.imu.accel));
+    if (!c.imu_ok || !c.gyro_stuck.repeating()) {
+      c.past.reset();
+    } else if (!stuck) {
+      if (!c.past) c.past = NavChannel::Past{c.nav, c.reference, c.gps_health, c.gps_vel_health, c.baro_health, c.mag_health, {}};
+      c.past->imu.push_back(c.imu);
+    }
+    if (stuck) {
       c.imu_ok = false;
       c.failed_gyro_axis = c.gyro_stuck.stuckAxis();
       events.push_back({t, "imu_fault", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + " ") +
                                             (c.failed_gyro_axis >= 0 ? "gyro axis " + std::to_string(c.failed_gyro_axis) + " stuck for 0.5 s"
                                                                      : std::string("accelerometer axis stuck for 0.5 s"))});
-      // Stop believing the failed axis, widen attitude uncertainty, and give every aiding
-      // sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
-      if (c.failed_gyro_axis >= 0) {
-        c.nav->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
-        if (c.reference) c.reference->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
+      if (c.failed_gyro_axis >= 0 && c.past) {  // it repeated for 0.5 s, so there is a past
+        flyAgainWithout(c.failed_gyro_axis, c, std::move(*c.past));
+        c.past.reset();
+      } else {
+        // Give every aiding sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
+        c.gps_health.clear();
+        c.gps_vel_health.clear();
+        c.baro_health.clear();
+        c.mag_health.clear();
       }
-      c.gps_health.clear();
-      c.gps_vel_health.clear();
-      c.baro_health.clear();
-      c.mag_health.clear();
     }
     if (c.failed_gyro_axis >= 0) c.imu.gyro(c.failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
   }

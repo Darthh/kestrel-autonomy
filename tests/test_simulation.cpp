@@ -134,6 +134,31 @@ TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
   EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
 }
 
+TEST(Simulation, AGyroThatFreezesInAGustDoesNotSendTheVehicleAway) {
+  // The wind steps as a yaw or roll gyro sticks, so it sticks at the spike of the vehicle's reaction.
+  for (const int axis : {0, 2})
+    for (const int at : {76, 140}) {
+      const std::string t = std::to_string(at);
+      const Scenario s = Scenario::fromConfig(Config::parse("wind_changes = 7.5 180@" + t + "\ngyro_stuck = " + t + "-600\ngyro_stuck_axis = " + std::to_string(axis)));
+      AgentSim a(s, 1);
+      double worst = 0.0;
+      while (a.step())
+        if (a.time() > at + 0.6) worst = std::max(worst, (a.truth().p - a.navigation().state().p).norm());
+      EXPECT_EQ(a.outcome(), "emergency_land") << "axis " << axis << " at " << t;
+      EXPECT_LT(worst, 5.0) << "axis " << axis << " at " << t;
+    }
+}
+
+TEST(Simulation, ACompassRuledOutBeforeAGyroFreezesStaysOut) {
+  const Scenario s = Scenario::fromConfig(Config::parse("vo_outages = 110-290\nmag_disturbances = 135-250\nmag_disturbance = 0.45\ngyro_stuck = 140-340\n"));
+  for (const std::uint64_t seed : {1u, 2u, 3u, 4u}) {
+    const RunResult r = runScenario(s, seed);
+    EXPECT_EQ(r.outcome, "emergency_land") << seed;
+    ASSERT_NE(findEvent(r, "mag_isolated"), nullptr) << seed;
+    EXPECT_LT(r.final_position.head<2>().norm(), 800.0) << seed;
+  }
+}
+
 TEST(Simulation, AFrozenBarometerIsSetAsideBeforeItDragsTheHeightAway) {
   // Believed, it sinks the vehicle toward the ground and turns the spoofing test against a healthy GPS.
   Scenario s = load("nominal");

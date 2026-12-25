@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <limits>
@@ -56,6 +57,7 @@ class StuckDetector {
   explicit StuckDetector(int samples = 100) : samples_(samples) {}
   bool update(const Vec3& reading);  // returns true while some axis is stuck
   int stuckAxis() const { return axis_; }  // -1 if none
+  bool repeating() const { return std::any_of(repeats_.begin(), repeats_.end(), [](int n) { return n > 0; }); }
 
  private:
   int samples_;
