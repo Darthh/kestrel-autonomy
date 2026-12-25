@@ -14,7 +14,7 @@ measures something.
 - [Phase 2: platform types in the scenario](#phase-2-platform-types-in-the-scenario)
 - [Phase 3: threat-aware drones and stand-off sensing](#phase-3-threat-aware-drones-and-stand-off-sensing)
 - [Phase 4: platforms in the live ground station](#phase-4-platforms-in-the-live-ground-station)
-- [Phase 5: red sensors and emission control](#phase-5-red-sensors-and-emission-control)
+- [Phase 5: red sensors and emission control (done)](#phase-5-red-sensors-and-emission-control-done)
 - [Phase 6: red behaviour](#phase-6-red-behaviour)
 - [Phase 7: the air domain](#phase-7-the-air-domain)
 - [Phase 8: ground mobility, units and formations](#phase-8-ground-mobility-units-and-formations)
@@ -70,9 +70,9 @@ track and stay safe in a crowded, contested battlespace.
 |---|---|---|---|
 | 1 Platforms | none | done | Sides, movers, air-defence engagements on drones, DIS types |
 | 2 Platform types | 1 | S | Done (SW-19) |
-| 3 Threat-aware drones | 1 | L | Partly done: known threats, moving keep-out, lookouts, gimballed camera (SW-24); revealed threats next |
+| 3 Threat-aware drones | 1 | L | Partly done: known threats, moving keep-out, lookouts, gimballed camera (SW-24), threats heard on the air (SW-27) |
 | 4 Live station | 1 | M | |
-| 5 Red sensors, emission control | 1, 3 | L | |
+| 5 Red sensors, emission control | 1, 3 | L | Done (SW-27) |
 | 6 Red behaviour | 1, 5 | M | |
 | 7 Air domain | 1 | L | Partly done: turn-limited aircraft and patrol orbits (SW-20), many aircraft in the air picture (SW-22), tracking through turns (SWM-12) |
 | 8 Ground mobility, units | 1 | L | Partly done: units in formation (SW-21) |
@@ -161,7 +161,13 @@ banner uses each engagement's own flight time; instructor tools place platforms 
 `armor_column` joins the live presets. Tested with the existing `.test.ts` suite and a headless
 screenshot.
 
-## Phase 5: red sensors and emission control
+## Phase 5: red sensors and emission control (done)
+
+Done (SW-27, `armor_column_emitters`): `sam_radar`, `sam_blink`, `sam_cue` and `threats = emitters`. Drones that
+only listen lose none, as when told where the SAM is, and keep 43 % custody against 49 %. A radar that
+stays silent most of the time is placed three times worse and costs a drone in one flight of ten.
+Left out: a radar cross-section key (scale `sam_radar`'s range by its fourth root) and scheduled windows
+other than a repeating one.
 
 **Goal.** Red air defences see drones through a radar that can miss them and can stay silent, and
 drones that sense radar emissions learn where the threats are and stay clear.
