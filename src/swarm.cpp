@@ -1361,11 +1361,9 @@ struct SwarmWorld::Impl {
           const auto lane = static_cast<std::size_t>(item.lane);
           const bool missed = blocked(i, item);
           cbba[i].markDone(item.lane);  // a blocked one too: nobody could fly it
-          if (missed) {
-            // stays unfinished in the result
-          } else if (done_by[lane] >= 0) {
+          if (!missed && done_by[lane] >= 0) {
             ++duplicates;
-          } else {
+          } else if (!missed) {
             done_by[lane] = static_cast<int>(i);
             done_at[lane] = t;
           }
