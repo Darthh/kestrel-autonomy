@@ -14,7 +14,7 @@ An area is cut into 56 × 43 tiles of 1 km. RRCC in a file's name is the tile's 
 
 | File | Holds | Source |
 | --- | --- | --- |
-| `photo-RRCC.avif` | The aerial photo of a tile, 0.6 m per pixel. Tiles with fewer than 100 buildings, no shore and no landmark have none, to keep the site under the 1 GB that GitHub Pages takes | The 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) |
+| `photo-RRCC.avif` | The aerial photo of a tile, 0.6 m per pixel. Tiles with fewer than 100 buildings, no shore and no landmark have none, to keep the site small | The 2024 [NAIP files](https://planetarycomputer.microsoft.com/dataset/naip) |
 | `far-RRCC.avif` | The same photo at half size, for every tile but the open sea. The page fetches those within 5 km, the nearest first | |
 | `mid-RRCC.avif` | 4 × 4 tiles at 3.9 m per pixel, for what is up to 15 km off. Rows and columns count in fours | |
 | `whole.webp` | The whole area at 14 m per pixel, for what is further off or has not loaded yet. `whole-small.webp` shows until it arrives | |

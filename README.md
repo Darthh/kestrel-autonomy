@@ -173,7 +173,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 | Robotics | ROS 2 Jazzy, px4_msgs, MAVLink v2, Foxglove (MCAP) |
 | Embedded | arm-none-eabi-g++ (Cortex-M7), COBS + CRC-16 framing |
 | Quality | AddressSanitizer, UBSan, clang-tidy, gcovr, libFuzzer |
-| CI/CD | GitHub Actions, Cloudflare Workers, GitHub Pages (mirror) |
+| CI/CD | GitHub Actions, Cloudflare Workers |
 
 ```text
 .

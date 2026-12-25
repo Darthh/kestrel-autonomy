@@ -99,7 +99,7 @@ Signed in, you fly under your username. Without an account you are Guest and fou
 
 Two AI pilots are always in the air, each named Pilot and four digits: an X-BAT that tours the coast in wide banked turns, and a Ghost-X that circles downtown's sights and stops to look at them. Their tours are worked out from the date and the clock, so everyone sees them in the same place, and they are new every day. They take no place on the server, and rest while **Traffic** is off.
 
-The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.ts`](../worker/beam.ts)). A page reports its place ten times a second and shows the others about a fifth of a second late, so that they move smoothly. Nothing is stored. The GitHub Pages mirror and a local copy have the AI pilots only.
+The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.ts`](../worker/beam.ts)). A page reports its place ten times a second and shows the others about a fifth of a second late, so that they move smoothly. Nothing is stored. A local copy has the AI pilots only.
 
 ## Fly over the real city
 
