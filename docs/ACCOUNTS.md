@@ -71,6 +71,24 @@ npx wrangler@4.177.0 d1 execute kestrel-accounts --remote --command "ALTER TABLE
 npx wrangler@4.177.0 d1 execute kestrel-accounts --remote --command "UPDATE User SET username = NULL WHERE username = 'the_name'"
 ```
 
+## Limits on requests
+
+Cloudflare charges for each request that reaches the Worker: the pages, `/api/`, `/mcp` and `/a2a`. Other files are free. There are two limits.
+
+**At Cloudflare's edge, before the Worker.** Only this one keeps the bill down, since a request refused by the Worker has been charged already. It is a rate limiting rule of the domain, which `wrangler deploy` does not set. In the dashboard: *kestrel-autonomy.com → Security → Security rules → Create rule → Rate limiting rules*. The free plan has one rule, by address, over 10 seconds:
+
+- Expression: `(http.request.uri.path in {"/" "/guide" "/privacy-policy" "/terms-of-use" "/sign-in" "/monte-carlo" "/live/" "/live/lab" "/live/pilot" "/live/beam" "/live/validation" "/mcp" "/a2a"}) or (starts_with(http.request.uri.path, "/api/"))`. Keep it like `run_worker_first` in `wrangler.jsonc`. A rule for every path would stop the station, which loads hundreds of files.
+- More than 50 requests in 10 seconds from one address: block for 10 seconds.
+
+**In the Worker** (`worker/index.ts`), sparing the database, the email and the servers of KestrelBeam. Over the limit the answer is 429.
+
+| Who | Requests a minute |
+| --- | --- |
+| A guest, by address (IPv6 by its /64) | 100 |
+| A free account | 300 |
+
+The numbers are in `wrangler.jsonc`. Cloudflare counts in each of its locations separately and not exactly. Signing in, codes and new accounts have stricter limits of their own (`worker/accounts.ts`). In KestrelBeam an address gets ten connections, and one that sends over 100 messages in a second is closed.
+
 ## Testing
 
 `node --test tools/tests/accounts.test.ts` runs the Worker on SQLite with Resend and Google played by the test. To try it in Cloudflare's own runtime, put a `RESEND_API_KEY` line in `.dev.vars` (never committed), run the command above with `--local` in place of `--remote`, then `npx wrangler@4.177.0 dev`.

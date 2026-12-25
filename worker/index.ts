@@ -1,9 +1,25 @@
 // The public pages support Markdown. Accounts and shared flights have separate API handlers.
-import accounts, { type Env as AccountsEnv } from "./accounts.ts";
+import accounts, { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
 import { enterBeam, type Env as BeamEnv } from "./beam.ts";
 export { BeamServers } from "./beam.ts";
 
 export type Assets = { fetch(request: Request): Promise<Response> };
+type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+export interface Limits {
+  GUESTS: Limiter;
+  MEMBERS: Limiter;
+}
+
+/** Whether this request is over the limits in wrangler.jsonc. Only an address that is over a guest's is looked up as an account. */
+async function tooMany(request: Request, env: Limits & Pick<AccountsEnv, "DB">) {
+  const from = visitor(request),
+    under = async (limiter: Limiter, key: string) => (await limiter.limit({ key })).success;
+  if (await under(env.GUESTS, from)) return false;
+  if (!request.headers.has("cookie")) return true; // and uses up nothing of an account's at the same address
+  if (!(await under(env.MEMBERS, from))) return true; // so that made-up cookies cannot flood the database
+  const person = await signedIn(request, env, Date.now());
+  return !person || !(await under(env.MEMBERS, person.id));
+}
 
 function prefersMarkdown(accept: string) {
   let html = -1, markdown = -1;
@@ -34,7 +50,7 @@ async function search(url: URL, assets: Assets, head: boolean) {
 }
 
 export default {
-  async fetch(request: Request, env: AccountsEnv & BeamEnv & { ASSETS: Assets }) {
+  async fetch(request: Request, env: AccountsEnv & BeamEnv & Limits & { ASSETS: Assets }) {
     const url = new URL(request.url);
     // First of all, so that no password is answered over plain HTTP. Only the routes in wrangler.jsonc come here before the files.
     if (url.hostname === "www.kestrel-autonomy.com" || (url.hostname === "kestrel-autonomy.com" && url.protocol === "http:")) {
@@ -42,6 +58,7 @@ export default {
       url.host = "kestrel-autonomy.com";
       return Response.redirect(url, 308);
     }
+    if (await tooMany(request, env)) return Response.json({ error: "Too many requests. Try again in a minute." }, { status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
     if (url.pathname === "/api/beam") return enterBeam(request, env);
     if (url.pathname.startsWith("/api/")) return accounts.fetch(request, env);
     if (url.pathname === "/mcp" || url.pathname === "/a2a") {

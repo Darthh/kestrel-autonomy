@@ -11,6 +11,7 @@ const assets = new Map([
   ["/live/recordings.json", readFileSync("docs/results/recordings.json", "utf8")],
 ]);
 const env = {
+  GUESTS: { limit: async () => ({ success: true }) },
   ASSETS: {
     async fetch(request: Request) {
       assert.equal(request.method, "GET");
@@ -20,7 +21,7 @@ const env = {
       return new Response(text);
     },
   },
-} as Parameters<typeof worker.fetch>[1];
+} as unknown as Parameters<typeof worker.fetch>[1];
 
 const headers = { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "A2A-Version": "1.0" };
 const send = (path: string, init?: RequestInit) => worker.fetch(new Request(site + path, init), env);
