@@ -53,20 +53,6 @@ def star(s, x, y, z, r=0.55):
         s.flat(np.column_stack([x + r * 0.95 * np.where(np.arange(10) % 2, 0.4, 1) * np.cos(a), y + r * 0.95 * np.where(np.arange(10) % 2, 0.4, 1) * np.sin(a)]), z + 0.02, "white")
 
 
-def hornet(s, paint="ghost"):
-    body(s, [(-8.2, 0.9, 0.5, 2.0), (-6.5, 1.15, 0.62, 2.0), (-1.0, 1.25, 0.8, 2.0), (2.5, 0.8, 0.8, 2.1), (5.2, 0.55, 0.62, 2.1), (8.4, 0.06, 0.06, 1.9)], paint)
-    pair(s, [(-3.2, 1.0, 2.15), (0.7, 1.0, 2.15), (-1.0, 4.2, 2.1), (-3.0, 4.2, 2.1)], 0.14, paint)
-    pair(s, [(-3.0, 4.2, 2.1), (-1.0, 4.2, 2.1), (-1.5, 4.25, 4.0), (-3.0, 4.25, 4.0)], 0.1, paint)  # folded tips
-    pair(s, [(0.7, 0.9, 2.2), (5.0, 0.45, 2.3), (1.6, 1.4, 2.2)], 0.08, paint)
-    pair(s, [(-8.8, 1.0, 1.9), (-6.6, 1.0, 1.9), (-8.0, 3.2, 1.8), (-9.0, 3.2, 1.8)], 0.1, paint)
-    pair(s, [(-6.6, 0.9, 2.5), (-3.9, 0.9, 2.5), (-6.0, 1.75, 5.0), (-7.4, 1.75, 5.0)], 0.1, paint)
-    canopy(s, 2.4, 6.2, 0.45, 2.7, 0.55)
-    for y in (-0.5, 0.5):
-        s.tube([(-8.7, y, 2.0), (-8.0, y, 2.0)], [0.36, 0.48], "dark", 10)
-    star(s, -1.6, 2.9, 2.24)
-    gear(s, 5.0, -1.6, 1.4, 1.7)
-
-
 def tomcat(s, paint="gull"):
     body(s, [(1.0, 0.7, 0.8, 2.5), (4.5, 0.62, 0.8, 2.4), (7.0, 0.45, 0.5, 2.3), (9.5, 0.05, 0.05, 2.1)], paint)
     for y in (-1.45, 1.45):
@@ -125,25 +111,6 @@ def skyhawk(s, paint="white"):
     gear(s, 3.0, -0.6, 1.2, 1.5)
 
 
-def hawkeye(s, paint="gull"):
-    body(s, [(-8.4, 0.3, 0.3, 2.6), (-3.0, 0.9, 1.0, 2.2), (4.0, 1.05, 1.15, 2.2), (6.8, 0.8, 0.85, 1.9), (8.4, 0.2, 0.2, 1.6)], paint)
-    pair(s, [(-0.8, 0.8, 3.2), (2.4, 0.8, 3.2), (2.2, 3.4, 3.2), (-0.6, 3.4, 3.2)], 0.3, paint)
-    for y in (-3.4, 3.4):
-        s.tube([(-1.6, y, 2.6), (0.5, y, 2.6), (3.6, y, 2.6), (4.4, y, 2.6)], [0.25, 0.55, 0.55, 0.15], paint, 10, True)
-        for k in range(4):
-            a = math.radians(45 + 90 * k)
-            s.beam((4.3, y, 2.6), (4.3, y + 1.8 * math.cos(a), 2.6 + 1.8 * math.sin(a)), 0.08, 0.28, "black")
-    pair(s, [(-7.6, 3.6, 1.8), (-0.2, 3.7, 2.4), (-0.4, 3.75, 4.2), (-7.4, 3.7, 3.6)], 0.16, paint)  # wings turned back
-    s.lathe([(0.1, 4.25), (3.2, 4.35), (3.66, 4.6), (3.2, 4.85), (0.1, 5.0)], "silver", 24, -0.6)
-    for x, y in ((-1.4, 0.5), (-1.4, -0.5), (0.4, 0.5), (0.4, -0.5)):
-        s.beam((x, y, 3.2), (-0.6, 0, 4.4), 0.12, 0.12, paint)
-    pair(s, [(-8.6, 0.1, 3.2), (-7.0, 0.1, 3.2), (-7.0, 3.6, 3.7), (-8.4, 3.6, 3.7)], 0.12, paint)
-    for y in (-3.6, -1.2, 1.2, 3.6):
-        fin(s, [(-8.8, y, 2.6), (-7.0, y, 2.6), (-7.4, y, 4.8), (-8.8, y, 4.8)], 0.1, paint)
-    canopy(s, 5.2, 7.4, 0.75, 2.5, 0.55)
-    gear(s, 6.2, -0.4, 3.0, 1.9)
-
-
 def viking(s, paint="gull"):
     body(s, [(-7.6, 0.25, 0.3, 2.8), (-3.0, 1.0, 1.0, 2.2), (4.0, 1.1, 1.15, 2.1), (6.6, 0.75, 0.75, 1.9), (7.8, 0.1, 0.1, 1.7)], paint)
     pair(s, [(-1.4, 0.8, 3.2), (2.2, 0.8, 3.2), (1.0, 4.4, 3.1), (-1.0, 4.4, 3.1)], 0.24, paint)
@@ -173,5 +140,13 @@ def helicopter(s, paint="white", length=16.0, blades=5, reach=8.2, tail=True, tu
     gear(s, 3.4 * k, -1.2 * k, 1.3, 1.0)
 
 
-KINDS = {"hornet": hornet, "tomcat": tomcat, "phantom": phantom, "intruder": intruder, "corsair": corsair, "skyhawk": skyhawk,
-         "hawkeye": hawkeye, "viking": viking, "seaking": helicopter, "huey": lambda s: helicopter(s, "navy", 13.0, 2, 7.2, turnover=20)}
+def newer(name, *how):
+    """A type that squadrons.py models in more detail."""
+    def build(s):
+        from . import squadrons
+        getattr(squadrons, name)(s, *how)
+    return build
+
+
+KINDS = {"hornet": newer("hornet", True), "tomcat": tomcat, "phantom": phantom, "intruder": intruder, "corsair": corsair, "skyhawk": skyhawk,
+         "hawkeye": newer("hawkeye", True), "viking": viking, "seaking": helicopter, "huey": lambda s: helicopter(s, "navy", 13.0, 2, 7.2, turnover=20)}

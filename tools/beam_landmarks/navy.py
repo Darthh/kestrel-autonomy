@@ -1,337 +1,625 @@
-"""The Navy's ships as they lie in the 2024 aerial photo: Naval Base San Diego, North Island and Point Loma. Each is built round
-the middle of its waterline, bow to +x, from its class's published sizes."""
+"""The Navy's ships by class: warships and submarines. Each is built round the middle of its waterline, bow to +x and port to +y, from
+the class's published sizes and the plan the 2024 aerial photo shows. harbor.py lays them at their berths."""
 import math
 
 import numpy as np
 
-from .aircraft import KINDS, helicopter, hornet
-from .kit import Model, circle
-from .ships import dish, stripe, write
+from . import kit
+from .civic import flag
+from .kit import circle
+from .ships import DIGITS, dish, stripe  # noqa: F401  wide.py takes stripe from here
+
+kit.MATERIALS.update({
+    "haze": (164, 172, 176, kit.PAINT), "hazedark": (118, 126, 131, kit.PAINT), "deckgrey": (92, 98, 101, kit.PAINT), "landing": (74, 79, 83, kit.PAINT), "wornlane": (84, 87, 88, kit.PAINT),
+    "aluminium": (172, 176, 176, kit.PAINT), "pontoon": (128, 134, 136, kit.PAINT), "vlsgrid": (166, 170, 168, kit.PAINT), "deckwhite": (198, 200, 198, kit.PAINT), "deckyellow": (196, 156, 40, kit.PAINT),
+    "domewhite": (186, 190, 190, kit.PAINT), "rustdeck": (132, 92, 50, kit.PAINT), "lifeboat": (206, 96, 34, kit.PAINT), "aegis": (124, 132, 136, kit.PAINT), "stackblack": (34, 35, 37, kit.PAINT),
+})
 
 
-def plan(aft, fore, half, nose, stern=0.9, z=0.0, tip=0.25):
-    """A ship's outline at one height, counter-clockwise from the port quarter's far side: `nose` metres of it narrow to the bow."""
-    t = np.linspace(0, 1, 9)
-    line = [(aft, half * stern), (aft + (fore - aft) * 0.18, half), *[(fore - nose * (1 - s), max(tip, half * (1 - s ** 1.8))) for s in t]]
-    return np.array([(x, -y, z) for x, y in line] + [(x, y, z) for x, y in line[::-1]])
+def hullform(m, line, paint="haze", deck="deckgrey", flare=1.5, boot=1.0, transom=True):
+    """A ship's hull from stations, stern to bow: (x, half width and height at the deck's edge, then x and half width at the water).
+    Gives back the deck's height at any x, and the half width of the side at any x and height."""
+    s = np.array(line, float)
+
+    def ring(z):
+        t = np.clip(z / s[:, 2], 0, 1)
+        x, h = s[:, 3] + (s[:, 0] - s[:, 3]) * t, s[:, 4] + (s[:, 1] - s[:, 4]) * t ** flare
+        up = np.minimum(z, s[:, 2])
+        return np.concatenate([np.column_stack([x, -h, up]), np.column_stack([x, h, up])[::-1]])
+    top = float(s[:, 2].max())
+    low = ring(0.0) - [0, 0, 1.2]
+    m.loft([low, ring(boot)], "black", smooth=True, closed=False)
+    m.loft([ring(boot), ring(top * 0.4), ring(top * 0.72), ring(top)], paint, smooth=True, closed=False)
+    n = len(s)
+    edge = ring(top)
+    m.faces([[edge[k], edge[k + 1], edge[2 * n - 2 - k], edge[2 * n - 1 - k]] for k in range(n - 1)], deck)
+    if transom:
+        a, b, c, d = low[0], low[-1], edge[-1], edge[0]
+        m.faces([[b, a, d, c]], paint)
+    m.solid(np.array([(p[0], p[1]) for p in edge]), -1, float(np.median(s[:, 2])))
+    deckz = lambda x: float(np.interp(x, s[:, 0], s[:, 2]))
+
+    def side(x, z):
+        r = ring(z)[:n]
+        return float(np.interp(x, r[:, 0], -r[:, 1]))
+    return deckz, side
 
 
-def sides(m, rows, deck, high, material="hull"):
-    """The hull from its outlines, with a boot stripe, and a deck on top."""
-    m.loft(rows, material, smooth=True)
-    m.poly(rows[-1], deck)
-    low, up = rows[0], rows[1]
-    with m.detail(1):
-        grow = np.sign(low[:, 1:2]) * [[0, 0.12, 0]]
-        m.loft([low * [1, 1, 0] + grow + [0, 0, -0.9], low * [1, 1, 0] + (up - low) * [1, 1, 0] * 0.25 + grow + [0, 0, 0.8]], "black")
-    m.solid(rows[-1][:, :2], -1, high)
+def outline(line, z):
+    """A house's corners from (x, half width) pairs, aft to fore."""
+    return np.array([(x, -h, z) for x, h in line] + [(x, h, z) for x, h in line[::-1]], float)
 
 
-def block(m, x0, x1, half, z0, z1, lean=0.12, material="hull", top="flightdeck", nose=0.0):
+def house(m, low, high, z0, z1, paint="haze", top="deckgrey", solid=True):
     """A deckhouse whose sides lean in, as on every ship built since the 1980s."""
+    a, b = outline(low, z0), outline(high, z1)
+    m.loft([a, b], paint)
+    m.poly(b, top)
+    if solid:
+        m.solid(a[:, :2], z0, z1)
+
+
+def box(m, x0, x1, half, z0, z1, lean=0.1, paint="haze", top="deckgrey", y=0.0):
     d = (z1 - z0) * lean
-    ring = lambda a, b, h, z: np.array([(a, -h, z), (b, -h, z), (b + nose, -h * 0.45, z), (b + nose, h * 0.45, z), (b, h, z), (a, h, z)])
-    rows = [ring(x0, x1, half, z0), ring(x0 + d, x1 - d, half - d, z1)]
-    m.loft(rows, material)
-    m.poly(rows[1], top)
-    m.solid(rows[0][:, :2], z0, z1)
+    with m.at(0, y, 0):
+        house(m, [(x0, half), (x1, half)], [(x0 + d, half - d), (x1 - d, half - d)], z0, z1, paint, top, half > 1.5)
 
 
-def windows(m, x, half, z, high=1.1):
+def panes(m, line, z0, z1, material="cockpit", out=0.08):
+    """A band of windows right round a wheelhouse."""
     with m.detail(1):
-        m.box(x - 0.1, x + 0.12, -half, half, z, z + high, "canopy")
+        grow = [(x + (out if k == len(line) - 1 else -out if k == 0 else 0), h + out) for k, (x, h) in enumerate(line)]
+        m.loft([outline(grow, z0), outline(grow, z1)], material)
+        with m.detail(2):
+            ring = outline(grow, z0)
+            for a, b in zip(ring, np.roll(ring, -1, 0)):
+                n = int(np.linalg.norm(b - a) / 1.3)
+                for k in range(1, n):
+                    p = a + (b - a) * k / n
+                    m.beam(p, p + (0, 0, z1 - z0), 0.14, 0.14, "haze")
 
 
-def number(m, text, x, half, z, high=3.2):
-    """The hull number on both bows."""
+def mark(m, a, b, wide, deckz, colour="deckwhite", dash=0.0, gap=0.0):
+    """A painted line on a deck that may rise towards the bow."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    long = np.linalg.norm(b - a)
+    ahead = (b - a) / long
+    side = np.array([-ahead[1], ahead[0]]) * wide / 2
+    step = dash + gap if dash else 12.0
+    quads = []
+    for u in np.arange(0, long - 1e-6, step):
+        p, q = a + ahead * u, a + ahead * min(long, u + (dash or step))
+        quads.append([(*r, deckz(r[0]) + 0.06) for r in (p - side, q - side, q + side, p + side)])
+    m.faces(quads, colour)
+
+
+def ringmark(m, x, y, r, deckz, wide=0.35, colour="deckwhite", n=20):
+    a = circle(r - wide / 2, n, x, y)
+    b = circle(r + wide / 2, n, x, y)
+    m.faces([[(*a[k], deckz(a[k][0]) + 0.06), (*b[k], deckz(b[k][0]) + 0.06), (*b[(k + 1) % n], deckz(b[(k + 1) % n][0]) + 0.06), (*a[(k + 1) % n], deckz(a[(k + 1) % n][0]) + 0.06)] for k in range(n)], colour)
+
+
+def frame(m, x0, x1, half, deckz, wide=0.4, colour="deckwhite"):
+    for a, b in (((x0, -half), (x1, -half)), ((x1, -half), (x1, half)), ((x1, half), (x0, half)), ((x0, half), (x0, -half))):
+        mark(m, a, b, wide, deckz, colour)
+
+
+def numeral(m, text, x, z, high, side, colour="deckwhite"):
+    """The hull number on both bows, lying on the flare."""
+    k = high / 5
     with m.detail(1):
-        write(m, text, (x - 1.4 * len(text), -half, z), (1, 0, 0), (0, 0, 1), high, "white", 0.15)
-        write(m, text, (x + 1.4 * len(text), half, z), (-1, 0, 0), (0, 0, 1), high, "white", 0.15)
-
-
-def pad(m, x0, x1, half, z):
-    """A helicopter's landing spot."""
-    with m.detail(1):
-        for a, b in (((x0, -half), (x1, -half)), ((x1, -half), (x1, half)), ((x1, half), (x0, half)), ((x0, half), (x0, -half)), ((x0, 0), (x1, 0))):
-            stripe(m, a, b, 0.25, z + 0.04, "white")
-        c = np.linspace(0, 2 * math.pi, 25)
-        r = min(half, (x1 - x0) / 2) * 0.62
-        for a, b in zip(c, c[1:]):
-            mid = (x0 + x1) / 2
-            stripe(m, (mid + r * math.cos(a), r * math.sin(a)), (mid + r * math.cos(b), r * math.sin(b)), 0.25, z + 0.04, "white")
-
-
-def destroyer(m, text="59"):
-    """Arleigh Burke class: 155 m by 20 m."""
-    sides(m, [plan(-73, 70, 8.6, 58, z=-1), plan(-74, 73, 9.4, 56, z=3), plan(-75.5, 76, 10, 50, z=6.0), plan(-75.5, 77.5, 10, 46, z=8.6)], "flightdeck", 8.6)
-    z = 8.6
-    block(m, -46, 36, 9.0, z, z + 5.4, nose=4)
-    block(m, 8, 33, 8.2, z + 5.4, z + 12.5, nose=5)
-    windows(m, 36.6, 5.4, z + 9.8)
-    for f in (-1, 1):  # the four flat radars
-        for x, turn in ((30, 45), (11, 135)):
-            with m.at(x, f * 7.2, z + 8.8, f * turn), m.detail(1):
-                m.poly([(0.9, *p) for p in circle(1.9, 8, start=22.5, end=382.5)], "pale")
-    for x in (2, -24):
-        block(m, x - 5, x + 5, 3.4, z + 5.4, z + 13.0)
-        with m.detail(1):
-            for y in (-1.2, 1.2):
-                m.tube([(x, y, z + 12.8), (x - 0.4, y, z + 14.4)], 0.7, "black", 8)
-    with m.at(17, 0, z + 12.5):  # the raked mast
-        for y in (-2.2, 2.2):
-            m.beam((3, y, 0), (-5.5, 0, 17), 0.45, 0.45, "hull")
-        m.beam((-6, 0, 0), (-5.5, 0, 21), 0.5, 0.5, "hull")
-        for h, wide in ((6, 7), (10, 9), (14, 5)):
-            m.beam((-2.5 - h * 0.2, -wide / 2, h), (-2.5 - h * 0.2, wide / 2, h), 0.3, 0.3, "hull")
-        m.lathe([(0.9, 17), (0.9, 18.6), (0.1, 19.4)], "pale", 10, -5.5, 0)
-    m.box(-45.5, -33, -8.4, 8.4, z + 5.4, z + 6.0, "hull", "flightdeck")
-    with m.detail(1):
-        m.box(-46.4, -45.9, -7.4, -1, z + 0.2, z + 4.8, "steel")
-        m.box(-46.4, -45.9, 1, 7.4, z + 0.2, z + 4.8, "steel")
-        m.box(41, 48, -3.4, 3.4, z, z + 0.6, "steel")
-        for x in np.arange(41.5, 48, 1.3):
-            stripe(m, (x, -3.2), (x, 3.2), 0.08, z + 0.63, "black")
-        for x, y in ((-30, 0), (38, 0)):  # the close-in gun
-            m.box(x - 1, x + 1, y - 1, y + 1, z + 5.4, z + 6.8, "hull")
-            m.lathe([(0.8, z + 6.8), (0.8, z + 8.4), (0.1, z + 9.2)], "white", 10, x, y)
         for f in (-1, 1):
-            m.rail([(-75, f * 9, z), (-48, f * 9.6, z)], 1.1, "steel", 2.4, 3)
-    m.lathe([(2.4, z), (2.2, z + 2.6), (0.6, z + 3.4)], "hull", 10, 54, 0)
-    m.tube([(55, 0, z + 2), (62, 0, z + 2.7)], 0.14, "steel", 6)
-    pad(m, -73, -49, 7.6, z)
-    number(m, text, 56, 6.6, 4.2)
-    m.solid([(10, -3), (20, -3), (20, 3), (10, 3)], z + 12, z + 28)
+            quads = []
+            for i, c in enumerate(text):
+                for x0, y0, x1, y1 in DIGITS[c]:
+                    at = [(x - f * (u + 4 * i - 2 * len(text)) * k, z + v * k) for u, v in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+                    quads.append([(p, f * (side(p, q) + 0.07), q) for p, q in at])
+            m.faces(quads, colour)
 
 
-def littoral(m, text="28"):
-    """Independence class: a trimaran, 128 m by 31.6 m."""
-    centre = [plan(-62, 56, 4.2, 58, z=-1), plan(-62, 60, 5.4, 58, z=3), plan(-62, 64, 8, 58, z=7.4)]
-    sides(m, centre, "hull", 7.4)
+def lines(m, points, high=1.1, every=4.0):
+    """Lifelines along a deck's edge: flat strips, for there are kilometres of them."""
+    points = np.asarray(points, float)
+    quads = []
+    for a, b in zip(points, points[1:]):
+        long = np.linalg.norm(b - a)
+        ahead = (b - a) / max(long, 1e-6) * 0.06
+        for k in (1, 2, 3):
+            z = np.array([0, 0, high * k / 3])
+            quads.append([a + z - (0, 0, 0.03), b + z - (0, 0, 0.03), b + z + (0, 0, 0.03), a + z + (0, 0, 0.03)])
+        for k in range(max(1, round(long / every))):
+            p = a + (b - a) * k / max(1, round(long / every))
+            quads.append([p, p + ahead, p + ahead + (0, 0, high), p + (0, 0, high)])
+    with m.detail(2):
+        m.faces(quads, "haze")
+
+
+def dome(m, x, y, z, r, foot=0.8, material="domewhite"):
+    """A radome on its pedestal."""
+    m.lathe([(r * 0.45, z), (r * 0.45, z + foot), (r * 0.86, z + foot + r * 0.5), (r, z + foot + r), (r * 0.8, z + foot + r * 1.6), (r * 0.36, z + foot + r * 1.94), (0.02, z + foot + r * 2)], material, 10, x, y)
+
+
+def phalanx(m, x, y, z):
+    """The close-in gun under its white dome."""
+    with m.detail(1):
+        m.box(x - 0.9, x + 0.9, y - 0.9, y + 0.9, z, z + 1.3, "haze")
+        m.lathe([(0.62, z + 1.3), (0.62, z + 2.9), (0.4, z + 3.4), (0.02, z + 3.6)], "domewhite", 8, x, y)
+        m.tube([(x + 0.5, y, z + 1.5), (x + 2.1, y, z + 1.6)], 0.12, "dark", 5)
+
+
+def gun(m, x, z, turn=0.0):
+    """The five-inch gun."""
+    with m.at(x, 0, z, turn):
+        house(m, [(-2.6, 1.7), (1.0, 1.9), (2.5, 0.9)], [(-2.0, 1.1), (0.6, 1.2), (1.5, 0.6)], 0.2, 2.7, "haze", "haze", False)
+        m.lathe([(2.4, 0), (2.4, 0.25)], "haze", 12)
+        m.tube([(1.6, 0, 1.5), (3.2, 0, 1.65), (8.6, 0, 2.1)], [0.32, 0.2, 0.12], "haze", 6)
+
+
+def cells(m, x0, x1, half, z, rows=4):
+    """Hatches of vertical launchers, flush with the deck."""
+    m.box(x0, x1, -half, half, z - 0.3, z + 0.35, "vlsgrid")
+    with m.detail(1):
+        for x in np.linspace(x0, x1, rows + 1):
+            m.beam((x, -half, z + 0.37), (x, half, z + 0.37), 0.16, 0.05, "deckgrey")
+        for y in np.linspace(-half, half, 5):
+            m.beam((x0, y, z + 0.37), (x1, y, z + 0.37), 0.16, 0.05, "deckgrey")
+
+
+def rafts(m, x0, x1, y, z, every=1.7):
+    """White life-raft canisters in their racks."""
+    with m.detail(1):
+        for x in np.arange(x0, x1, every):
+            m.tube([(x, y, z + 0.6), (x + 1.35, y, z + 0.6)], 0.36, "domewhite", 6, True)
+
+
+def ribboat(m, x, y, z, turn=0.0, colour="hazedark"):
+    """A rigid inflatable in its cradle."""
+    with m.at(x, y, z, turn), m.detail(1):
+        rows = [np.array([(-3.4, -h, q), (1.8, -h, q), (3.4, -0.3, q + 0.3), (3.4, 0.3, q + 0.3), (1.8, h, q), (-3.4, h, q)]) for h, q in ((0.7, 0.5), (1.25, 1.2))]
+        m.loft(rows, colour)
+        m.poly(rows[1], "deckgrey")
+        m.box(-1.0, 0.3, -0.5, 0.5, 1.2, 2.1, "haze")
+
+
+def stacks(m, spots, z, r=0.85, high=1.5):
+    """Black mouths of the gas turbines' exhausts."""
+    for x, y in spots:
+        m.lathe([(r, z - 0.2), (r * 0.94, z + high)], "stackblack", 8, x, y)
+        m.poly([(x + r * 0.9 * math.cos(t), y + r * 0.9 * math.sin(t), z + high - 0.15) for t in np.linspace(0, 2 * math.pi, 8, endpoint=False)], "black")
+
+
+def mast(m, x, z, high, rake, yards, legs=2.2, thick=0.42):
+    """A raked tripod with yards, radars and aerials."""
+    top = np.array([x - rake, 0, z + high])
+    m.beam((x, 0, z), top, thick * 1.5, thick * 1.5, "haze")
     for f in (-1, 1):
-        with m.at(-34, f * 12.6):
-            m.loft([plan(-28, 28, 1.3, 26, z=-1), plan(-28, 28, 2.4, 26, z=5)], "hull")
-    deck = plan(-63, 40, 15.4, 62, 0.98, 7.4)
-    top = deck + [0, 0, 4.0]
-    m.loft([plan(-62, 32, 14.4, 60, 0.98, 4.6), deck, top], "hull")
-    m.poly(plan(-62, 32, 14.4, 60, 0.98, 4.6)[::-1], "dark")
-    m.poly(top, "flightdeck")
-    m.solid(deck[:, :2], 4.6, 11.4)
-    z = 11.4
-    block(m, -26, 26, 11.4, z, z + 6.4, 0.3, nose=9)
-    block(m, -2, 22, 7.4, z + 6.4, z + 10.4, 0.3, nose=4)
-    windows(m, 25.2, 3.2, z + 7.4)
-    m.beam((4, 0, z + 10), (0, 0, z + 23), 1.0, 1.0, "hull")
-    for h, wide in ((15, 6), (18.5, 4)):
-        m.beam((2, -wide / 2, z + h), (2, wide / 2, z + h), 0.3, 0.3, "hull")
-    m.lathe([(0.2, z + 6.4), (1.7, z + 7.4), (1.7, z + 9), (0.1, z + 10.4)], "pale", 12, -14, 0)
-    pad(m, -60, -30, 12, z)
-    m.lathe([(1.4, 7.4), (1.2, 9.4), (0.3, 10)], "hull", 10, 50, 0)
-    number(m, text, 34, 13.2, 7.2, 3.0)
-
-
-def dock(m, text="25"):
-    """San Antonio class: a dock landing ship, 208 m by 32 m, with two enclosed masts."""
-    sides(m, [plan(-98, 90, 14, 52, 0.98, -1), plan(-101, 96, 15.4, 52, 0.98, 6), plan(-104, 104, 15.9, 44, 0.98, 13)], "flightdeck", 13)
-    z = 13.0
-    block(m, -46, 48, 15.4, z, z + 9.5, 0.16, nose=7)
-    block(m, 6, 44, 13.4, z + 9.5, z + 16.5, 0.16, nose=5)
-    windows(m, 48.0, 5.4, z + 12.8, 1.4)
-    for x, foot in ((22, z + 16.5), (-26, z + 9.5)):
-        m.lathe([(4.4, foot), (4.9, foot + 7), (2.4, foot + 19)], "hull", 8, x, 0, smooth=False)
-        m.flat(circle(2.4, 8, x, 0), foot + 19, "flightdeck")
-        m.solid(circle(4.4, 8, x, 0), foot, foot + 17)
-    for x, y in ((-10, 6), (-40, -6)):
-        block(m, x - 5, x + 5, 3, z + 9.5, z + 16)
+        m.beam((x + legs * 1.8, f * legs, z), (x - rake * 0.62, 0, z + high * 0.62), thick, thick, "haze")
+    for share, wide in yards:
+        c = np.array([x - rake * share, 0, z + high * share])
+        m.beam(c - (0, wide / 2, 0), c + (0, wide / 2, 0), 0.32, 0.32, "haze")
         with m.detail(1):
-            m.tube([(x, 0, z + 15.8), (x - 0.6, 0, z + 18)], 1.1, "black", 8)
+            for v in (-0.5, -0.28, 0.28, 0.5):
+                m.beam(c + (0, wide * v, 0), c + (0, wide * v, 1.6), 0.12, 0.12, "haze")
+            m.box(c[0] - 1.0, c[0] + 1.0, -1.1, 1.1, c[2] - 0.2, c[2], "hazedark")
     with m.detail(1):
-        m.box(-104.3, -103.8, -11, 11, 1.2, 11.5, "steel")  # the stern gate
+        m.lathe([(0.7, top[2]), (0.7, top[2] + 1.3), (0.1, top[2] + 1.8)], "domewhite", 8, top[0], 0)
+        m.beam((top[0], 0, top[2] + 1.6), (top[0], 0, top[2] + 4.5), 0.08, 0.08, "haze")
+
+
+def panel(m, x, y, z, turn, r=1.95, lean=14.0):
+    """One flat face of the Aegis radar: an octagon that looks out and a little up."""
+    with m.at(x, y, z, turn, lean), m.detail(1):
+        m.poly([(0.12, *p) for p in circle(r, 8, start=22.5, end=382.5)], "aegis")
+        m.poly([(0.08, *p) for p in circle(r * 1.12, 8, start=22.5, end=382.5)], "deckwhite")
+
+
+def fittings(m, spots, deckz):
+    """Hatches, bitts and vents that keep a deck from looking bare."""
+    with m.detail(2):
+        for k, (x, y) in enumerate(spots):
+            z = deckz(x)
+            if k % 3 == 0:
+                m.box(x - 0.6, x + 0.6, y - 0.5, y + 0.5, z, z + 0.5, "haze")
+            elif k % 3 == 1:
+                for f in (-0.5, 0.5):
+                    m.lathe([(0.2, z), (0.2, z + 0.6)], "hazedark", 6, x + f, y)
+            else:
+                m.lathe([(0.25, z), (0.25, z + 0.9), (0.45, z + 1.0), (0.02, z + 1.2)], "haze", 6, x, y)
+
+
+def anchors(m, x, z, side):
+    with m.detail(1):
         for f in (-1, 1):
-            for x in np.arange(-40, 40, 8):
-                m.box(x, x + 2.2, min(f * 15.2, f * 15.5), max(f * 15.2, f * 15.5), z + 1.2, z + 3.4, "dark")
-        for x in (-8, 4):
-            m.tube([(x - 4, 14.4, z + 5.6), (x + 4, 14.4, z + 5.6)], [0.5, 1.2], "orange", 8)
-    pad(m, -100, -76, 11, z)
-    pad(m, -73, -50, 11, z)
-    number(m, text, 76, 12.6, 6.2, 4.2)
+            y = f * (side(x, z) + 0.25)
+            m.beam((x, y, z + 0.9), (x - 0.3, y, z - 0.8), 0.3, 0.35, "dark")
+            m.beam((x - 1.0, y, z - 0.7), (x + 0.6, y, z - 0.9), 0.35, 0.5, "dark")
 
 
-def assault(m, text="6"):
-    """America and Wasp class: a flat deck of 257 m by 32 m, the island on the starboard side."""
-    sides(m, [plan(-121, 112, 14.5, 62, 0.97, -1), plan(-124, 118, 15.8, 58, 0.97, 7), plan(-126, 124, 16.2, 44, 0.98, 15), plan(-128, 126, 16.4, 20, 0.98, 19.4, 9)], "flightdeck", 19.4)
-    z = 19.4
-    deck = [(-128.5, -17.5), (110, -17.5), (127, -11), (128.5, 0), (127, 11), (118, 17.5), (-128.5, 17.5)]
-    m.prism(deck, z - 0.7, z + 0.3, "hull", "flightdeck", "dark")
-    m.solid(deck, 10, z + 0.3)
-    z += 0.3
-    with m.at(8, -12.2, z):
-        block(m, -34, 30, 4.6, 0, 8.0, 0.04, nose=2)
-        block(m, -4, 28, 4.2, 8.0, 14.6, 0.04, nose=2)
-        block(m, -30, -14, 3.8, 8.0, 15.0, 0.08)
-        windows(m, 30.6, 2.6, 10.8, 1.2)
-        with m.detail(1):
-            for y in (-4.15, 4.15):
-                m.box(4, 27, y - 0.08, y + 0.08, 11, 12.2, "canopy")
-            for x in (-26, -19):
-                m.tube([(x, 0, 14.8), (x - 0.8, 0, 17)], 1.0, "black", 8)
-        for x, high in ((12, 16), (-9, 14)):
-            for y in (-1.8, 1.8):
-                m.beam((x + 1.8, y, 8), (x, 0, 14.6 + high), 0.4, 0.4, "hull")
-            m.beam((x - 2.4, 0, 8), (x, 0, 14.6 + high), 0.4, 0.4, "hull")
-            for h, wide in ((8, 8), (12, 5)):
-                m.beam((x, -wide / 2, 14.6 + h), (x, wide / 2, 14.6 + h), 0.3, 0.3, "hull")
-        dish(m, 20, 0, 14.6, 5, 2.4, "steel", 20, 40)
-        with m.detail(1):
-            write(m, text, (18, 4.7, 3.0), (-1, 0, 0), (0, 0, 1), 4.0, "white", 0.1)
-            write(m, text, (14, -4.7, 3.0), (1, 0, 0), (0, 0, 1), 4.0, "white", 0.1)
+def colours(m, stern, bow, z0, z1):
+    """The ensign at the stern and the jack at the bow, which ships fly in port."""
     with m.detail(1):
-        stripe(m, (-126, 5.5), (124, 5.5), 0.5, z + 0.04, "yellow", 9, 4)
-        stripe(m, (-126, -6.6), (112, -6.6), 0.3, z + 0.04, "white")
-        for x in range(-108, 110, 27):
-            c = np.linspace(0, 2 * math.pi, 17)
-            for a, b in zip(c, c[1:]):
-                stripe(m, (x + 6 * math.cos(a), 5.5 + 6 * math.sin(a)), (x + 6 * math.cos(b), 5.5 + 6 * math.sin(b)), 0.25, z + 0.05, "white")
-        for x0, y0, y1 in ((-124, -17.5, -30), (18, 17.5, 30)):  # the lifts, at the deck
-            m.box(x0, x0 + 14, min(y0, y1), max(y0, y1), z - 1.2, z - 0.05, "hull", "flightdeck", "dark")
-    m.part("helicopter", lambda s: helicopter(s, "gull", 17, 4, 7.6))
-    m.part("jet", lambda s: hornet(s, "ghost"))
-    for k, (kind, x, y, turn) in enumerate((("helicopter", -100, 10, 172), ("helicopter", -76, 10, 172), ("helicopter", -50, 10, 172), ("jet", 52, 11, 205), ("jet", 64, 11, 205), ("jet", 76, 11, 205), ("helicopter", 100, -8, 15))):
-        m.place(kind, x, y, z + 0.05, turn)
+        m.beam((stern, 0, z0), (stern - 0.8, 0, z0 + 5.5), 0.1, 0.1, "haze")
+        flag(m, stern - 0.8, 0, z0 + 5.4, 1.5)
+        m.beam((bow, 0, z1), (bow + 0.4, 0, z1 + 4), 0.1, 0.1, "haze")
 
 
-def carrier(m, text="70"):
-    """Nimitz class: 333 m, the deck 77 m wide with its landing strip 9 degrees off the bow."""
-    sides(m, [plan(-152, 146, 17.5, 82, 0.9, -1), plan(-156, 154, 19.6, 76, 0.92, 8), plan(-160, 160, 20.4, 66, 0.95, 15), plan(-162, 163, 21, 40, 0.98, 18.4, 8)], "dark", 18.4)
-    z = 19.8
-    deck = np.array([(-166, -20), (-150, -29), (-128, -36), (-20, -37), (26, -36), (44, -30), (58, -30), (72, -23), (166, -14.5), (166.5, 10), (92, 21), (76, 32), (52, 38), (-108, 38), (-134, 31), (-166, 21)], float)
-    m.prism(deck, z - 1.4, z, "hull", "flightdeck", "dark")
-    m.solid(deck, 11, z)
-    for x0, x1, y0, y1 in ((-140, -112, 20, 29), (-60, 40, 20, 33), (50, 80, 19, 28), (-120, -60, -30, -20), (0, 40, -31, -20)):
-        m.box(x0, x1, y0, y1, 11.5, z - 1.4, "hull", bottom="dark")
+BURKE = [(-77.5, 7.2, 6.2, -74, 6.2), (-60, 8.6, 6.2, -58, 7.6), (-53, 9.2, 6.3, -50, 8.2), (-44, 9.7, 7.2, -42, 8.6), (-10, 10.1, 7.5, -10, 9.2), (22, 10.1, 8.2, 18, 9.0), (40, 9.3, 9.2, 35, 7.3), (54, 7.4, 10.1, 47, 5.2), (66, 4.4, 10.9, 57.5, 2.8),
+         (73, 2.1, 11.4, 64, 1.2), (77.7, 0.25, 11.8, 69, 0.15)]
+
+
+def destroyer(m, text="59", tent=False):
+    """Arleigh Burke class, 155 m by 20 m: the flight deck and hangars aft, two pairs of funnels, and the eight-sided bridge with its flat radars."""
+    deckz, side = hullform(m, BURKE)
+    house(m, [(-53, 9.2), (-30, 9.8)], [(-52.4, 8.5), (-30, 8.9)], 6.2, 12.4)
+    m.box(-46, -35.5, -4.2, 4.2, 12.4, 12.9, "haze", "deckgrey")
+    cells(m, -45, -36.5, 3.7, 13.0, 8)
+    house(m, [(-30, 8.0), (12, 8.0)], [(-30, 7.4), (12, 7.4)], 7.2, 10.4)
+    box(m, -29, -4.5, 4.3, 10.4, 17.4, 0.13)
+    box(m, 1.5, 13.5, 4.2, 10.4, 18.4, 0.11)
+    stacks(m, [(-8.2, -1.35), (-8.2, 1.35), (-12.4, -1.35), (-12.4, 1.35)], 17.4)
+    stacks(m, [(4.6, -1.35), (4.6, 1.35), (8.6, -1.35), (8.6, 1.35)], 18.4)
+    house(m, [(11.5, 6.0), (16, 9.8), (29, 9.8), (35.5, 4.4)], [(13.4, 5.0), (17.2, 8.0), (27.8, 8.0), (33.2, 3.6)], 8.0, 17.8)
+    low, high = [(18.5, 6.4), (28.2, 6.4), (32.2, 3.4)], [(18.9, 6.0), (27.9, 6.0), (31.7, 3.2)]
+    house(m, low, high, 17.8, 20.8)
+    panes(m, [(18.6, 6.3), (28.1, 6.3), (32.05, 3.35)], 19.0, 20.1)
+    for f in (-1, 1):
+        panel(m, 31.7, f * 6.6, 13.4, f * 40)
+        panel(m, 13.9, f * 7.0, 13.4, f * 131)
+    mast(m, 21, 20.8, 21, 6.0, ((0.42, 9), (0.62, 12), (0.82, 6)))
+    for x, y, z, r in ((23.5, -7.0, 17.8, 1.2), (23.5, 7.0, 17.8, 1.2), (-27, 5.6, 10.4, 1.2), (-27, -5.6, 10.4, 1.0)):
+        dome(m, x, y, z, r)
     with m.detail(1):
-        for x0, y0, y1 in ((-116, -36, -20.4), (-6, -36.5, -20.6), (36, -36, -20.8), (-128, 20.4, 34)):  # the lifts, and the hangar's doors
-            y = -20.9 if y0 < 0 else 20.9
-            m.faces([[(x0, y, 8.6), (x0 + 22, y, 8.6), (x0 + 22, y, 16.6), (x0, y, 16.6)][::1 if y < 0 else -1]], "black")
-            stripe(m, (x0, y0 if y0 < 0 else y1), (x0, y1 if y0 < 0 else y0), 0.3, z + 0.04, "yellow", 1.5, 1)
-            stripe(m, (x0 + 22, y0 if y0 < 0 else y1), (x0 + 22, y1 if y0 < 0 else y0), 0.3, z + 0.04, "yellow", 1.5, 1)
-        a, b = np.array([-164.0, 0.0]), np.array([64.0, 34.0])
-        ahead = (b - a) / np.linalg.norm(b - a)
-        side = np.array([-ahead[1], ahead[0]])
-        for off in (-12.5, 12.5):
-            stripe(m, a + side * off, b + side * min(off, 1), 0.8, z + 0.04, "white")
-        stripe(m, a, b, 0.9, z + 0.04, "yellow", 10, 8)
-        for u in (52, 64, 76, 88):
-            p = a + ahead * u
-            m.tube([(*(p - side * 15), z + 0.1), (*(p + side * 15), z + 0.1)], 0.06, "black", 4)
-        for p, q in (((62, -8), (164, -7)), ((62, 9), (164, 4)), ((-20, 21), (66, 33)), ((-20, 27), (56, 36.5))):  # four catapults
-            stripe(m, p, q, 1.2, z + 0.04, "dark")
-            stripe(m, p, q, 0.2, z + 0.06, "black")
-        write(m, text, (150, 9, z + 0.05), (0, -1, 0), (1, 0, 0), 11, "white", 0.02)
-    with m.at(-38, -29.5, z):  # the island, set well aft
-        block(m, -15, 15, 4.6, 0, 9, 0.02)
-        block(m, -13, 15, 5.4, 9, 12.4, 0)
-        block(m, -11, 14, 5.0, 12.4, 16, 0)
-        block(m, -8, 12, 4.4, 16, 20, 0.04)
-        with m.detail(1):
-            for z0, x0, x1, half in ((10.4, -13, 15, 5.4), (13.6, -11, 14, 5.0), (17.4, -8, 12, 4.3)):
-                m.box(x0 - 0.05, x1 + 0.05, -half - 0.05, half + 0.05, z0, z0 + 1.2, "canopy")
-            write(m, text, (-2, -4.75, 2.2), (1, 0, 0), (0, 0, 1), 5.4, "white", 0.1)
-            write(m, text, (6, 4.75, 2.2), (-1, 0, 0), (0, 0, 1), 5.4, "white", 0.1)
-        for y in (-1.6, 1.6):
-            m.beam((3, y, 20), (0.5, 0, 38), 0.5, 0.5, "hull")
-        m.beam((-3.5, 0, 20), (0.5, 0, 42), 0.6, 0.6, "hull")
-        for h, wide in ((26, 10), (31, 8), (36, 5)):
-            m.beam((0, -wide / 2, h), (0, wide / 2, h), 0.35, 0.35, "hull")
-        dish(m, 7, 0, 20, 7, 3, "steel", 20, 30)
-        dish(m, -6, 0, 20, 5, 4, "steel", 10, 200)
-        m.solid([(-3, -2), (4, -2), (4, 2), (-3, 2)], 20, 40)
-    m.part("jet", lambda s: hornet(s, "ghost"))
-    m.part("hawkeye", lambda s: KINDS["hawkeye"](s) if "hawkeye" in KINDS else hornet(s))
-    m.part("helicopter", lambda s: helicopter(s, "gull", 17, 4, 7.6))
-    for k in range(7):
-        m.place("jet", -112 + 11.5 * k + (40 if k > 3 else 0), -29 if k < 4 else -30, z + 0.05, 60)
-    for k in range(6):
-        m.place("jet", 82 + 12.5 * k, -13 + 0.6 * k, z + 0.05, 62)
-    for k in range(5):
-        m.place("jet", 84 + 12.5 * k, 13.5 - 1.5 * k, z + 0.05, -70)
-    m.place("hawkeye", -148, 14, z + 0.05, -30)
-    m.place("helicopter", -140, -19, z + 0.05, 30)
-    m.place("helicopter", -66, 30, z + 0.05, 190)
+        for x, z in ((27.5, 20.8), (-2.2, 14.0), (-31.5, 13.4)):  # the illuminators that guide its missiles
+            m.box(x - 0.6, x + 0.6, -0.6, 0.6, z - 1, z + 1.2, "haze")
+            m.lathe([(0.1, z + 1.1), (1.05, z + 1.6), (1.1, z + 1.8)], "domewhite", 10, x, 0)
+        for f in (-1, 1):  # the hangars' doors, and the row of vents on the funnels
+            m.box(-53.2, -52.7, min(f * 1.4, f * 6.8), max(f * 1.4, f * 6.8), 6.4, 11.4, "vlsgrid")
+            for x in (-27, -23, -19, 3.2):
+                m.box(x, x + 2.6, min(f * 3.0, f * 4.05), max(f * 3.0, f * 4.05), 12.0, 14.6, "hazedark")
+            for x in np.arange(-24, 10, 6.5):
+                m.box(x, x + 0.9, min(f * 7.5, f * 7.98), max(f * 7.5, f * 7.98), 7.6, 9.6, "hazedark")
+            m.box(-24, 8, min(f * 7.9, f * 9.7), max(f * 7.9, f * 9.7), 7.4, 7.5, "deckgrey")
+        for x in (-42, -26, -14, 4):
+            for f in (-1, 1):
+                m.box(x, x + 1.0, f * 0.8 - 0.4, f * 0.8 + 0.4, 12.4 if x < -30 else 10.4, 13.3 if x < -30 else 11.4, "hazedark")
+        m.beam((-1.5, -5, 10.4), (-1.5, -9.6, 14), 0.4, 0.4, "haze")
+    phalanx(m, -49.5, 0, 12.4)
+    rafts(m, -28, -10, -8.9, 7.4)
+    rafts(m, 2, 9, 8.9, 7.5)
+    ribboat(m, -1.5, -7.0, 10.4, 180)
+    ribboat(m, -1.5, -4.2, 10.4, 180)
+    cells(m, 38.4, 44, 3.6, 9.45, 4)
+    gun(m, 49, 9.8)
+    with m.detail(1):
+        frame(m, 52.5, 62, 5.0, deckz)
+        mark(m, (57.2, -6.4), (57.2, 6.4), 0.4, deckz)
+        frame(m, -75.4, -58.5, 6.3, deckz)
+        mark(m, (-76.5, 0), (-53.5, 0), 0.4, deckz)
+        mark(m, (-71, -6.3), (-71, 6.3), 0.4, deckz)
+        ringmark(m, -67, 0, 3.4, deckz, 0.45)
+        mark(m, (64, -0.8), (74, -0.3), 0.3, deckz, "dark")
+        mark(m, (64, 0.8), (74, 0.3), 0.3, deckz, "dark")
+        for f in (-1, 1):  # nets folded round the flight deck
+            m.beam((-76.5, f * 7.5, 6.1), (-54, f * 9.3, 6.2), 0.7, 0.14, "vlsgrid")
+    anchors(m, 63, 7.8, side)
+    numeral(m, text, 57, 5.6, 3.0, side)
+    fittings(m, [(66, 1.6), (67, -1.6), (70, 0), (48, 6.5), (44, -7), (37, 7.5), (-56, 5), (-56, -6), (-34, 6), (-40, -6.4)], deckz)
+    for f in (-1, 1):
+        lines(m, [(x, f * h * 0.97, z) for x, h, z, *_ in BURKE[4:]])
+    colours(m, -77, 77, 6.2, 11.8)
+    if tent:  # white plastic round a job of work
+        m.box(-34, -26, -6.5, 6.5, 12.4, 17, "sail")
 
 
-def tanker(m, text="205"):
-    """John Lewis class, built at NASSCO: a replenishment oiler, 227 m by 32 m."""
-    sides(m, [plan(-108, 98, 14.6, 52, 0.8, -1), plan(-111, 104, 15.8, 50, 0.9, 6), plan(-113.5, 113, 16.1, 44, 0.95, 13.4)], "rust", 13.4)
-    z = 13.4
-    block(m, -96, -62, 15, z, z + 15, 0.02, "gull", "flightdeck")
-    block(m, -88, -66, 9, z + 15, z + 21, 0.05, "gull")
-    block(m, 66, 80, 14, z, z + 13, 0.02, "gull", "flightdeck")
-    windows(m, 80.1, 11, z + 9.8, 1.4)
-    m.loft([np.column_stack([circle(1, 14) * [5 - h, 3.4 - 0.4 * h] + [-76 - h, 0], np.full(14, z + 21 + 8 * h)]) for h in (0, 1)], "gull", smooth=True)
-    for x in (-42, -18, 8, 34):  # the masts the hoses hang from
+TICO = [(-86, 7.0, 7.2, -83, 6.0), (-70, 7.9, 7.2, -67, 6.8), (-50, 8.4, 7.4, -48, 7.8), (-10, 8.5, 7.8, -8, 8.2), (30, 8.4, 8.2, 24, 7.4), (45, 7.8, 9.0, 38, 6.0), (60, 6.2, 9.8, 50, 3.6), (66, 5.4, 10.2, 56, 2.5), (74, 3.6, 11.4, 63, 1.4), (82, 1.5, 12.2, 70, 0.6), (86.5, 0.3, 12.6, 75, 0.15)]
+
+
+def cruiser(m, text="54"):
+    """Ticonderoga class, 173 m by 17 m: two tall slab-sided deckhouses, each with its funnels and mast, and a gun at either end."""
+    deckz, side = hullform(m, TICO)
+    box(m, -53, 38, 8.2, 7.6, 10.2, 0.02)
+    cells(m, -66, -57.4, 3.7, 7.6, 8)
+    house(m, [(-29, 8.1), (0, 8.1)], [(-28, 7.5), (-1, 7.5)], 10.2, 16.0)
+    house(m, [(-27, 6.4), (-3, 6.4)], [(-26, 5.8), (-4, 5.8)], 16.0, 19.6)
+    house(m, [(8, 8.1), (37.5, 8.1)], [(9, 7.6), (36.6, 7.6)], 10.2, 19.4)
+    house(m, [(20, 6.9), (36.4, 6.9)], [(20.6, 6.5), (35.8, 6.5)], 19.4, 23.0)
+    panes(m, [(24, 6.85), (36.3, 6.85)], 20.9, 22.1)
+    for x0, x1, z in ((-21, -9, 19.6), (10, 19, 19.4)):
+        for y in (-3.0, 3.0):
+            with m.at(0, y, 0):
+                box(m, x0, x1, 2.3, z, z + 5.0, 0.08, "haze")
+        stacks(m, [(x, y) for x in (x0 + 3.5, x1 - 3.0) for y in (-3.0, 3.0)], z + 5.0, 1.0, 1.3)
+    panel(m, 37.2, 0, 15.2, 0, 2.0, 4)
+    panel(m, 28, -7.95, 15.2, -90, 2.0, 4)
+    panel(m, -28.6, 0, 14.6, 180, 1.9, 4)
+    panel(m, -14, 7.9, 13.4, 90, 2.0, 4)
+    mast(m, 5, 16.0, 26, 1.2, ((0.45, 8), (0.65, 11), (0.85, 5)), 2.4)
+    mast(m, 24, 23.0, 21, 1.0, ((0.4, 7), (0.65, 10), (0.85, 5)), 2.2)
+    dish(m, 4.2, 0, 33.5, 7.2, 3.6, "haze", 20, 60)
+    for x, y, z, r in ((-25, 5.0, 19.6, 1.5), (-25, -5.0, 19.6, 1.3), (32, 5.2, 23.0, 1.1), (32, -5.2, 23, 1.1), (-2.5, 4.4, 19.6, 1.0)):
+        dome(m, x, y, z, r)
+    with m.detail(1):
+        for x, z in ((29, 23.0), (22, 23.0), (-24, 19.6), (-6, 19.6)):
+            m.box(x - 0.6, x + 0.6, -0.6, 0.6, z, z + 1.2, "haze")
+            m.lathe([(0.1, z + 1.1), (1.05, z + 1.6), (1.1, z + 1.8)], "domewhite", 10, x, 0)
+        m.box(-29.3, -28.7, -5.6, 5.6, 10.4, 15.2, "vlsgrid")
         for f in (-1, 1):
-            m.beam((x, f * 9, z), (x, f * 9, z + 17), 1.0, 1.0, "gull")
-            m.beam((x, f * 9, z + 16), (x, f * 15.4, z + 13), 0.6, 0.6, "gull")
-        m.beam((x, -9, z + 17), (x, 9, z + 17), 0.9, 1.2, "gull")
-        m.solid([(x - 1, -10), (x + 1, -10), (x + 1, 10), (x - 1, 10)], z, z + 17)
-    m.box(-56, 60, -6, 6, z, z + 2.8, "gull", "steel")
+            for x in np.arange(-26, 36, 5.2):
+                if not 0 < x < 8:
+                    m.box(x, x + 1.4, min(f * 7.9, f * 8.12), max(f * 7.9, f * 8.12), 11.2, 13.0, "hazedark")
+            m.box(66, 86, min(f * 0.3, f * 0.5), max(f * 0.3, f * 0.5), 12, 12.1, "haze")
+            for a, b in zip(TICO[7:], TICO[8:]):  # the bulwark that keeps spray off the bow
+                m.faces([[(a[0], f * a[1], a[2]), (b[0], f * b[1], b[2]), (b[0], f * b[1] * 1.04, b[2] + 1.1), (a[0], f * a[1] * 1.04, a[2] + 1.1)]], "haze")
+    phalanx(m, -4.5, -7.0, 16)
+    phalanx(m, -4.5, 7.0, 16)
+    rafts(m, 9, 20, -8.4, 10.2)
+    rafts(m, -22, -10, 8.4, 10.2)
+    ribboat(m, 3.8, -6.0, 10.2)
+    ribboat(m, 3.8, 6.0, 10.2)
+    cells(m, 38.8, 47.2, 3.7, 9.0, 8)
+    gun(m, 54, 9.6)
+    gun(m, -73, 7.4, 180)
+    raised = lambda x: 10.2 if -53 < x < 38 else deckz(x)
     with m.detail(1):
-        for y in (-3.6, -1.2, 1.2, 3.6):
-            m.tube([(-56, y, z + 3.2), (60, y, z + 3.2)], 0.3, "steel", 6)
-    pad(m, -112, -97.5, 11, z)
+        frame(m, -51.4, -34.4, 6.6, raised)
+        mark(m, (-52.4, 0), (-29.6, 0), 0.4, raised)
+        mark(m, (-47, -6.6), (-47, 6.6), 0.35, raised)
+        ringmark(m, -42, 0, 3.2, raised, 0.45)
+        frame(m, 59.4, 65.4, 3.0, deckz)
+        frame(m, -82, -76.5, 3.0, deckz)
+        for f in (-1, 1):
+            m.box(-85, -81, min(f * 4.2, f * 6.2), max(f * 4.2, f * 6.2), 7.2, 9.0, "haze")
+    anchors(m, 72, 8.8, side)
+    numeral(m, text, 63, 6.0, 3.0, side)
+    fittings(m, [(68, 1.6), (69, -2), (74, 0), (50, 5), (57, -5), (-54, 6.6), (-69, -5.4), (-79, 5), (-84, -2)], deckz)
+    for f in (-1, 1):
+        lines(m, [(x, f * h * 0.97, z) for x, h, z, *_ in TICO[:3]])
+        lines(m, [(x, f * h * 0.97, z) for x, h, z, *_ in TICO[4:8]])
+    colours(m, -86, 86, 7.2, 12.6)
+
+
+ZUM = [(-91, 9.4, 8.6, -91, 11.2), (-60, 9.6, 8.6, -60, 12.2), (-10, 9.6, 8.6, -10, 12.3), (25, 8.4, 8.6, 25, 11.0), (45, 6.2, 8.6, 48, 8.2), (60, 4.2, 8.6, 66, 5.0), (72, 2.3, 8.4, 80, 2.4), (81, 0.5, 8.0, 91.5, 0.25)]
+
+
+def stealth(m, text="1002"):
+    """Zumwalt class, 186 m by 25 m: sides that lean inwards from the water, a bow that leans back, and one smooth deckhouse."""
+    deckz, side = hullform(m, ZUM, "haze", "hazedark", 1.0, 0.8)
+    low = [(-47, 9.0), (8, 9.2), (18, 3.0)]
+    mid = [(-46, 7.6), (6.4, 7.7), (14.5, 2.4)]
+    high = [(-28, 5.0), (0.5, 5.0), (5.5, 1.6)]
+    house(m, low, mid, 8.6, 15.4, "haze", "hazedark")
+    house(m, [(-30, 7.55), (6.2, 7.6), (14.0, 2.3)], high, 15.4, 27.2, "aluminium", "domewhite")
+    with m.detail(1):
+        m.box(-47.4, -46.5, -6.4, 6.4, 8.8, 14.4, "vlsgrid")
+        panes(m, [(-10, 6.95), (4.9, 7.0), (11.6, 2.1)], 17.6, 18.6)
+        m.lathe([(2.2, 27.2), (2.2, 27.8), (0.1, 28.8)], "domewhite", 12, -12, 0)
+        for x in (-22, -3):
+            m.box(x - 2.2, x + 2.2, -3, 3, 27.2, 27.7, "stackblack")
+        for f in (-1, 1):
+            panel(m, 9.4, f * 4.6, 21.5, f * 52, 1.8, 24)
+            for x in (-34, -41):
+                m.box(x, x + 4.5, min(f * 1.6, f * 5.6), max(f * 1.6, f * 5.6), 15.4, 15.8, "vlsgrid")
+        for x in (21, 46):  # the two guns under their folded shields
+            house(m, [(x, 2.3), (x + 9, 2.6), (x + 14, 0.7)], [(x + 1.4, 1.2), (x + 8, 1.4), (x + 12, 0.3)], 8.6, 11.6, "domewhite", "domewhite", False)
+        frame(m, -87, -52, 7.8, deckz)
+        mark(m, (-88, 0), (-48, 0), 0.4, deckz)
+        mark(m, (-80, -7.8), (-80, 7.8), 0.4, deckz)
+        ringmark(m, -61, 0, 3.6, deckz, 0.45)
+        for f in (-1, 1):
+            for x in np.arange(-42, 14, 8):
+                m.box(x, x + 2.4, min(f * 9.35, f * 9.62), max(f * 9.35, f * 9.62), 8.7, 8.95, "vlsgrid")
+    numeral(m, text, 52, 3.4, 2.6, side)
+    colours(m, -91, 78, 8.6, 8.6)
+
+
+def littoral(m, text="28", covered=False):
+    """Independence class, 128 m by 31.6 m: a slender middle hull with an outrigger each side, all under one wide deck."""
+    centre = [(-60, 4.6, 6.0, -60, 3.8), (-20, 6.0, 6.0, -20, 4.8), (18, 5.6, 8.4, 16, 4.0), (35, 3.6, 8.7, 32, 2.6), (50, 1.9, 9.0, 45, 1.4), (66, 0.5, 9.4, 56, 0.2)]
+    deckz, side = hullform(m, centre, "aluminium", "deckgrey", 1.2, 0.6)
+    for f in (-1, 1):
+        with m.at(-34, f * 12.8):
+            hullform(m, [(-28, 1.9, 5.4, -28, 1.2), (6, 2.0, 5.4, 6, 1.3), (22, 1.2, 5.4, 20, 0.6), (32, 0.3, 5.4, 28, 0.1)], "aluminium", "deckgrey", 1.0, 0.6)
+    wide = [(-63, 13.4), (-61.5, 14.8), (2.5, 15.3), (17.5, 5.7)]
+    low = [(-61, 12.6), (-60, 13.8), (1, 14.0), (15, 5.0)]
+    m.loft([outline(low, 4.4), outline(wide, 7.6), outline(wide, 10.2)], "aluminium")
+    m.poly(outline(low, 4.4)[::-1], "dark")
+    m.poly(outline(wide, 10.2), "deckgrey")
+    m.solid(outline(wide, 0)[:, :2], 4.4, 10.2)
+    house(m, [(-18, 14.0), (1.5, 14.6), (16.5, 5.2)], [(-17.4, 9.8), (-0.5, 10.4), (11.5, 4.0)], 10.2, 15.0, "aluminium")
+    house(m, [(-9, 7.6), (3, 8.0), (11, 3.6)], [(-7.6, 5.4), (2, 5.8), (8.6, 2.8)], 15.0, 19.4, "aluminium", "vlsgrid")
+    panes(m, [(-2, 6.95), (2.6, 7.25), (10.2, 3.4)], 16.5, 17.7)
+    m.lathe([(4.6, 15.02), (4.6, 15.1)], "landing", 16, -12.6, 0)
+    phalanx(m, -13, 0, 15.0)
+    house(m, [(0.5, 2.0), (5.5, 1.6)], [(2.6, 0.5), (3.8, 0.4)], 19.4, 33.0, "aluminium", "deckgrey")
+    for z, w in ((25.5, 6.5), (29.5, 4.5)):
+        m.beam((3, -w / 2, z), (3, w / 2, z), 0.3, 0.3, "aluminium")
+    with m.detail(1):
+        for x in (-5.4, -3.6):
+            for y in (-1.2, 1.2):
+                m.lathe([(0.62, 19.3), (0.62, 20.0)], "stackblack", 8, x, y)
+        for f in (-1, 1):
+            dome(m, 6.0, f * 5.0, 15.0, 0.95)
+            m.box(-18.3, -17.8, min(f * 0.8, f * 7.0), max(f * 0.8, f * 7.0), 10.4, 14.4, "vlsgrid")
+            ribs = np.linspace(-56, -4, 9)
+            for x in ribs:
+                m.box(x, x + 1.8, min(f * 14.7, f * 15.05), max(f * 14.7, f * 15.05), 8.0, 9.4, "hazedark")
+        if covered:
+            m.box(-62, -20, -14, 14, 10.2, 11.6, "sail")
+        else:
+            m.faces([[(-62.4, -13.4, 10.24), (-18.4, -13.8, 10.24), (-18.4, 13.8, 10.24), (-62.4, 13.4, 10.24)]], "landing")
+            up = lambda x: 10.25
+            frame(m, -60.4, -25.4, 9.8, up)
+            mark(m, (-61.5, 0), (-18.5, 0), 0.45, up)
+            mark(m, (-48, -11.5), (-48, 11.5), 0.45, up)
+            ringmark(m, -38.6, 0, 3.6, up, 0.5)
+            for a, b in (((-31.5, -12), (-31.5, -2)), ((-31.5, -7), (-26, -3)), ((-46, 12), (-41, 6))):
+                mark(m, a, b, 0.45, up)
+        m.box(24, 31, -1.6, 1.6, 8.5, 9.6, "vlsgrid")
+        m.lathe([(1.4, 8.7), (1.3, 10.3), (0.5, 11.1), (0.05, 11.2)], "aluminium", 10, 41, 0)
+        m.tube([(41.6, 0, 10.3), (45, 0, 10.7)], 0.1, "dark", 5)
+        m.box(19, 22, -2.4, 2.4, 8.4, 10.0, "aluminium")
+    numeral(m, text, 30, 4.4, 2.6, side)
+    lines(m, [(20, 5.0, 8.4), (35, 3.4, 8.7), (50, 1.8, 9.0)])
+    lines(m, [(20, -5.0, 8.4), (35, -3.4, 8.7), (50, -1.8, 9.0)])
+    colours(m, -62.5, 65, 10.2, 9.4)
+
+
+def transport(m, text="25", work=False):
+    """San Antonio class, 208 m by 32 m: a flight deck for two Ospreys, a slab-sided house, and two enclosed eight-sided masts."""
+    line = [(-104, 15.6, 13.6, -101, 14.2), (-60, 15.9, 13.6, -58, 15.2), (10, 15.9, 13.8, 8, 15.4), (50, 15.6, 14.2, 44, 13.4), (68, 14.0, 14.6, 60, 9.6), (84, 9.6, 15.2, 74, 5.0), (96, 5.0, 15.8, 84, 2.0), (106.5, 0.6, 16.4, 94, 0.3)]
+    deckz, side = hullform(m, line, flare=1.7)
+    house(m, [(-38, 15.5), (3, 15.5)], [(-37.4, 14.4), (2.4, 14.4)], 13.6, 22.6)
+    house(m, [(3, 15.3), (20, 15.3)], [(3, 14.6), (20, 14.6)], 13.6, 17.4)
+    house(m, [(20, 15.5), (58, 15.5), (66, 12.0)], [(20.8, 14.2), (57, 14.2), (63.6, 10.8)], 13.8, 24.6)
+    house(m, [(46, 14.6), (56.6, 14.6), (63.2, 10.6)], [(46.8, 13.8), (56, 13.8), (61.8, 10.0)], 24.6, 28.2)
+    panes(m, [(47, 14.35), (56.6, 14.35), (62.8, 10.45)], 26.0, 27.3)
+    for x, z, y in ((-8, 22.6, 0), (50, 28.2, 0)):
+        rings = [np.array([(x + r * math.cos(t) * 1.15, y + r * math.sin(t), q) for t in np.linspace(math.pi / 8, 2 * math.pi + math.pi / 8, 8, endpoint=False)]) for r, q in ((5.0, z), (5.3, z + 7), (3.4, z + 14.5), (1.5, z + 17))]
+        m.loft(rings, "haze")
+        m.poly(rings[-1], "deckgrey")
+        m.solid(circle(4.6, 8, x, y), z, z + 15)
+        with m.detail(1):
+            m.beam((x, 0, z + 17), (x, 0, z + 21), 0.18, 0.18, "haze")
+            m.loft([rings[1] * [1, 1, 1] + [0, 0, 0.4], rings[1] + [0, 0, 1.0]], "hazedark")
+    for x, y, high in ((-24, 9.5, 27.4), (12.5, -9.5, 27.4)):  # the funnels, one to port aft and one to starboard forward
+        with m.at(0, y, 0):
+            box(m, x - 5, x + 5, 3.2, 22.6 if x < 0 else 17.4, high, 0.07)
+        stacks(m, [(x + d, y) for d in (-2.4, 0, 2.4)], high, 0.75, 1.4)
+    for x, y, z, r in ((33, 0, 24.6, 2.0), (42, -8.6, 24.6, 1.5), (30, 9, 24.6, 1.2), (-31, -9, 22.6, 1.3), (57, 8.0, 28.2, 1.0)):
+        dome(m, x, y, z, r)
+    with m.detail(1):
+        m.box(36, 45, -2.2, 2.2, 24.6, 26.6, "haze")
+        m.box(-38.3, -37.6, -11, 11, 13.8, 21.2, "vlsgrid")  # the hangar's doors
+        for y in (-7.4, -3.7, 0, 3.7, 7.4):
+            m.beam((-38.35, y, 13.8), (-38.35, y, 21.2), 0.15, 0.15, "hazedark")
+        m.box(-104.4, -103.8, -10.5, 10.5, 1.0, 12.4, "hazedark")  # the stern gate
+        m.box(-108.5, -104, -11.5, 11.5, 2.0, 3.0, "haze", "deckgrey")
+        for f in (-1, 1):
+            for x in np.arange(-33, 58, 7.6):
+                m.box(x, x + 1.5, min(f * 15.0, f * 15.55), max(f * 15.0, f * 15.55), 15.4, 17.2, "hazedark")
+            m.beam((-101.5, f * 16.1, 13.5), (-39, f * 16.3, 13.5), 1.1, 0.16, "vlsgrid")
+        for x, y, t in ((8, -4, 0), (8, 1, 0), (15, 5, 0)):
+            ribboat(m, x, y, 17.4, t)
+        m.beam((14, 10, 17.4), (14, 10, 23), 1.1, 1.1, "haze")  # the boat crane
+        m.beam((14, 10, 22.6), (5.5, -6, 24.4), 0.8, 1.0, "haze")
+        frame(m, -101, -40, 13.4, deckz)
+        for x0, x1 in ((-101, -72), (-66, -40)):
+            mark(m, (x0, -13.4), (x1, 13.4), 0.45, deckz)
+            mark(m, (x0, 13.4), (x1, -13.4), 0.45, deckz)
+        for x in (-86.5, -52.5):
+            ringmark(m, x, 0, 3.6, deckz, 0.5)
+        for x in (-92, -83, -61, -51):
+            mark(m, (x, -13.4), (x, 13.4), 0.4, deckz)
+        m.box(90, 92, -3, 3, 15.4, 16.4, "haze")
+        for f in (-1, 1):
+            m.lathe([(0.9, 15.3), (0.9, 16.6)], "hazedark", 8, 86, f * 3)
+    anchors(m, 90, 11.4, side)
+    numeral(m, text, 78, 6.6, 4.6, side)
+    fittings(m, [(72, 6), (75, -7), (80, 5), (84, -3), (94, 2), (98, -1), (-30, 11), (-20, -11), (-12, 11), (26, -12), (36, 11), (44, 12)], lambda x: 22.6 if x < 3 else 24.6 if x < 60 else deckz(x))
+    for f in (-1, 1):
+        lines(m, [(x, f * h * 0.97, z) for x, h, z, *_ in line[4:]])
+    colours(m, -103, 105, 13.6, 16.4)
+    if work:  # scaffolding under white plastic round the after mast
+        m.lathe([(8.5, 22.6), (8.5, 34), (6.0, 41)], "sail", 8, -4, 1, smooth=False)
+        m.box(8, 28, -15.5, 15, 24.4, 27.5, "sail")
+
+
+def landing(m, text="45", deck="deckgrey", work=False):
+    """Whidbey Island and Harpers Ferry class, 186 m by 26 m: a flight deck over the open dock, two big cranes and a tall bridge forward."""
+    line = [(-93, 12.4, 12.6, -90, 11.2), (-60, 12.8, 12.6, -58, 12.2), (0, 12.8, 12.6, 0, 12.4), (40, 12.8, 12.8, 34, 11.2), (62, 11.4, 13.4, 52, 7.4), (76, 7.4, 14.2, 64, 3.6), (86, 3.8, 15.0, 72, 1.5), (93, 0.5, 15.6, 80, 0.25)]
+    deckz, side = hullform(m, line, deck="deckgrey", flare=1.6)
+    m.faces([[(-92, -12, 12.68), (-33, -12.3, 12.68), (-33, 12.3, 12.68), (-92, 12, 12.68)]], deck)
+    house(m, [(8, 12.6), (61, 12.6)], [(8.6, 12.0), (60, 12.0)], 12.6, 19.0)
+    house(m, [(22, 12.2), (60.4, 12.2)], [(23, 11.4), (59, 11.4)], 19.0, 25.0)
+    house(m, [(46, 11.0), (59, 11.0)], [(46.8, 10.4), (58, 10.4)], 25.0, 28.4)
+    panes(m, [(47, 10.9), (58.9, 10.9)], 26.3, 27.5)
+    for x, y in ((14, 8.2), (27, -8.2)):
+        z = 19.0 if x < 20 else 25.0
+        with m.at(0, y, 0):
+            box(m, x - 5.5, x + 5.5, 2.8, z, 29.5, 0.05)
+        stacks(m, [(x + d, y) for d in (-2.6, 0, 2.6)], 29.5, 0.8, 1.5)
+    mast(m, 38, 25.0, 22, 0.8, ((0.4, 9), (0.65, 12), (0.85, 6)), 2.4)
+    dish(m, 37.4, 0, 39.6, 6.4, 3.0, "haze", 20, 30)
+    for x, y, z, r in ((33.5, 1.5, 25.0, 1.9), (51, -7, 28.4, 1.1), (51, 7, 28.4, 1.1), (24.5, 7, 25, 1.2)):
+        dome(m, x, y, z, r)
+    # The dock's open top between the flight deck and the house, with its boats and cranes.
+    m.faces([[(-19, -7.4, 12.72), (2, -7.4, 12.72), (2, 7.4, 12.72), (-19, 7.4, 12.72)]], "black")
+    for y, x0, tip in ((-9.6, -22, (-6, 5.5)), (9.2, 4, (-17, 7.5))):
+        m.lathe([(1.7, 12.6), (1.5, 18.6)], "haze", 8, x0, y)
+        m.box(x0 - 2.4, x0 + 2.4, y - 2, y + 2, 18.6, 21.4, "haze")
+        for f in (-0.9, 0.9):
+            m.beam((x0, y + f, 20), (*tip, 22.5), 0.45, 0.8, "haze")
+        with m.detail(1):
+            for t in np.linspace(0.12, 0.9, 7):
+                p = np.array([x0, y, 20.0]) + (np.array([*tip, 22.5]) - [x0, y, 20.0]) * t
+                m.beam(p - (0, 0.9 * (1 - t), 0), p + (0.8, 0.9 * (1 - t), 0), 0.15, 0.15, "haze")
+    with m.detail(1):
+        m.box(-93.4, -92.9, -7.8, 7.8, 0.6, 9.6, "hazedark")
+        for f in (-1, 1):
+            for x in np.arange(-84, 58, 9.0):
+                m.box(x, x + 1.4, min(f * 12.4, f * 12.86), max(f * 12.4, f * 12.86), 9.2, 11.0, "hazedark")
+            for x in np.arange(12, 58, 6.4):
+                m.box(x, x + 1.1, min(f * 12.0, f * 12.6), max(f * 12.0, f * 12.6), 14, 16, "hazedark")
+        for x, y in ((-28, 8.6), (-28, -8.6), (4.5, -9.4)):
+            ribboat(m, x, y, 12.7, 0)
+        rafts(m, 10, 20, 12.2, 19.0)
+        rafts(m, 10, 20, -12.2, 19.0)
+        up = lambda x: 12.7
+        if deck == "deckgrey":
+            frame(m, -90.5, -35, 11.2, up)
+            for x0, x1 in ((-90.5, -59.5), (-54, -30)):
+                mark(m, (x0, -11.2), (x1, 11.2), 0.45, up)
+                mark(m, (x0, 11.2), (x1, -11.2), 0.45, up)
+            for x in (-75.5, -42):
+                ringmark(m, x, 0, 3.4, up, 0.5)
+            for x in (-81, -47.5):
+                mark(m, (x, -11.2), (x, 11.2), 0.4, up)
+        m.box(-31, -29, -10, 10, 12.7, 14.2, "haze")
+    phalanx(m, 57.5, 0, 28.4)
+    phalanx(m, 10, 0, 19.0)
+    anchors(m, 78, 10.6, side)
+    numeral(m, text, 68, 6.6, 4.2, side)
+    fittings(m, [(66, 6), (68, -6), (74, 3), (80, -2), (84, 0), (30, 9), (42, -9), (44, 9), (-4, 10), (-10, -10)], lambda x: deckz(x) if x > 60 or x < 8 else 25.0)
+    for f in (-1, 1):
+        lines(m, [(x, f * h * 0.97, z) for x, h, z, *_ in line[4:]])
+        lines(m, [(-90, f * 12.4, 12.6), (-33, f * 12.6, 12.6)])
+    colours(m, -92, 92, 12.6, 15.6)
+    if work:
+        m.box(-91.5, -81, -4, 6, 12.7, 16, "sail")
+        m.loft([[(-19, 5, 12.7), (1, 0, 12.7), (4, 6, 12.7), (-16, 12, 12.7)], [(-17, 6, 19), (0, 2, 16), (2, 5, 16), (-15, 10, 19)]], "sail")
 
 
 def submarine(m, text="768"):
-    """Los Angeles class: 110 m by 10 m, most of it under the water."""
-    x = np.array([-50, -36, -16, 14, 40, 50, 54.5])
-    r = np.array([0.4, 3.0, 4.9, 5.0, 4.7, 3.0, 0.2])
-    a = np.linspace(-0.15, math.pi + 0.15, 13)
-    rows = [np.column_stack([np.full(13, x0), -r0 * np.cos(a), -2.6 + r0 * np.sin(a)]) for x0, r0 in zip(x, r)]
-    m.faces(np.concatenate([np.stack([p[:-1], q[:-1], q[1:], p[1:]], 1)[:, ::-1] for p, q in zip(rows, rows[1:])]), "black", smooth=True)
-    sail = lambda h, s: np.array([(12 + 4.6 * s * math.cos(t), 1.3 * s * math.sin(t), h) for t in np.linspace(0, 2 * math.pi, 14, endpoint=False)])
-    m.loft([sail(1.6, 1), sail(7.4, 0.95)], "black", smooth=True)
-    m.poly(sail(7.4, 0.95), "black")
-    for x0, high in ((13, 10.5), (11.4, 12), (10.2, 9.6)):
+    """Los Angeles class, 110 m by 10 m, most of it under the water."""
+    x = np.array([-52, -44, -34, -16, 14, 38, 48, 53, 55.2])
+    r = np.array([0.6, 2.4, 3.8, 4.95, 5.0, 4.9, 4.0, 2.4, 0.2])
+    a = np.linspace(0.02, math.pi - 0.02, 13)
+    rows = [np.column_stack([np.full(13, x0), -r0 * np.cos(a), -2.4 + r0 * np.sin(a)]) for x0, r0 in zip(x, r)]
+    m.faces(np.concatenate([np.stack([p[:-1], q[:-1], q[1:], p[1:]], 1)[:, ::-1] for p, q in zip(rows, rows[1:])]), "subblack", smooth=True)
+    sail = lambda h, k: np.array([(20 + (4.4 if math.cos(t) > 0 else 5.2) * k * math.cos(t), 1.35 * k * math.sin(t), h) for t in np.linspace(0, 2 * math.pi, 16, endpoint=False)])
+    m.loft([sail(1.8, 1), sail(6.6, 0.97), sail(7.5, 0.86)], "subblack", smooth=True)
+    m.poly(sail(7.5, 0.86), "subblack")
+    for x0, high in ((21, 10.6), (19.4, 12.2), (18, 9.8)):
         m.tube([(x0, 0, 7), (x0, 0, high)], 0.16, "steel", 6)
-    m.beam((12, -4.6, 5.2), (12, 4.6, 5.2), 2.0, 0.3, "black")
-    m.faces([[(-52, 0.2, -1), (-46, 0.2, -1), (-47, 0.2, 3.2), (-51, 0.2, 3.2)], [(-46, -0.2, -1), (-52, -0.2, -1), (-51, -0.2, 3.2), (-47, -0.2, 3.2)]], "black")
+    m.beam((20.6, -4.6, 5.0), (20.6, 4.6, 5.0), 2.0, 0.28, "subblack")
+    m.loft([[(-54.5, -0.15, -1), (-47.5, -0.25, -1), (-47.5, 0.25, -1), (-54.5, 0.15, -1)], [(-54, -0.1, 3.4), (-50.4, -0.15, 3.4), (-50.4, 0.15, 3.4), (-54, 0.1, 3.4)]], "subblack")
     with m.detail(1):
-        m.box(24, 40, -0.8, 0.8, 2.36, 2.5, "dark")
-        m.beam((-10, 2.0, 2.2), (-13, 9, 2.2), 1.2, 0.2, "steel")
-    m.solid([(-50, -3), (54, -3), (54, 3), (-50, 3)], -1, 2.3)
-    m.solid([(7.5, -1.3), (16.6, -1.3), (16.6, 1.3), (7.5, 1.3)], 2, 8)
+        m.poly(sail(7.4, 0.5) + (1.6, 0, 0.15), "dark")
+        for x0 in (-38, -22, 8, 34):  # hatches, and the safety line's posts along the walkway
+            m.lathe([(0.5, 2.4 if x0 > -30 else 1.6), (0.5, 2.8 if x0 > -30 else 2.0), (0.05, 2.85 if x0 > -30 else 2.05)], "dark", 8, x0, 0)
+        for x0 in np.arange(-30, 46, 6):
+            if not 14 < x0 < 26:
+                for f in (-1, 1):
+                    m.beam((x0, f * 1.5, 2.1), (x0, f * 1.5, 3.3), 0.06, 0.06, "steel")
+        flag(m, 15.2, 0, 10.6, 1.1)
+        m.beam((15.2, 0, 7), (15.2, 0, 10.8), 0.08, 0.08, "steel")
+    m.solid([(-50, -3), (54, -3), (54, 3), (-50, 3)], -1, 2.4)
+    m.solid([(15, -1.3), (24.4, -1.3), (24.4, 1.3), (15, 1.3)], 2, 7.5)
 
 
-KIND = {  # what builds it, its length and its beam at the water
-    "destroyer": (destroyer, 155, 20), "littoral": (littoral, 128, 31), "dock": (dock, 208, 32), "assault": (assault, 257, 35),
-    "carrier": (carrier, 333, 74), "tanker": (tanker, 227, 32), "submarine": (submarine, 110, 10),
-}
-
-# Kind, the ship's middle, the way her bow points in degrees from east, and her number. Measured on the photo.
-BERTHS = [
-    ("carrier", -2438, -295, -23, "70"), ("dock", -2162, -432, -21.5, "22"),
-    ("assault", 2810, -2856, 214, "8"), ("dock", 2868, -2914, 214, "18"),
-    ("destroyer", 3108, -2936, 214, "73"), ("destroyer", 3152, -2970, 214, "101"), ("littoral", 2944, -3034, 214, "10"), ("destroyer", 2968, -3088, 214, "104"),
-    ("dock", 3084, -3224, 212, "23"), ("littoral", 3108, -3284, 212, "12"),
-    ("littoral", 3394, -3292, 213, "14"), ("littoral", 3412, -3350, 213, "16"), ("littoral", 3246, -3398, 213, "18"), ("littoral", 3256, -3458, 213, "20"),
-    ("dock", 3504, -3488, 214, "20"), ("destroyer", 3566, -3540, 214, "111"), ("dock", 3316, -3640, 214, "27"), ("destroyer", 3358, -3690, 214, "113"),
-    ("destroyer", 3686, -3720, 214, "102"), ("destroyer", 3464, -3812, 214, "106"), ("assault", 3514, -3858, 34, "7"),
-    ("assault", 3588, -3986, 34, "4"), ("destroyer", 3570, -4094, 214, "108"), ("dock", 3777, -3863, 214, "26"), ("dock", 3816, -3927, 214, "25"),
-    ("destroyer", 3664, -4672, 186, "83"), ("destroyer", 3885, -4718, 186, "91"), ("destroyer", 3880, -4650, 186, "100"),
-    ("destroyer", 3692, -4915, 184, "88"), ("destroyer", 3692, -4984, 184, "76"), ("destroyer", 3932, -4954, 4, "110"),
-    ("destroyer", 3719, -5154, 184, "114"), ("destroyer", 3966, -5122, 184, "115"), ("destroyer", 3968, -5190, 184, "118"), ("assault", 3745, -5226, 184, "2"),
-    ("tanker", 2450, -2474, 234, "206"), ("tanker", 2504, -2512, 234, "207"),
-    ("submarine", -7130, -2112, 25, "770"), ("submarine", -7084, -2210, 25, "769"),
-]
+kit.MATERIALS.update({"subblack": (44, 46, 49, kit.PAINT)})
 
 
 def fleet():
-    names = {"carrier": "aircraft carrier", "littoral": "littoral combat ship", "assault": "amphibious assault ship", "dock": "amphibious transport dock", "tanker": "oiler"}
-    for kind, x, y, turn, text in BERTHS:
-        build, length, beam = KIND[kind]
-        a = math.radians(turn)
-        ring = np.array([(length / 2, beam / 2), (-length / 2, beam / 2), (-length / 2, -beam / 2), (length / 2, -beam / 2)]) @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]]) + (x, y)
-        m = Model(f"Navy {names.get(kind, kind)} {text}", "boat", [ring], near=3000)
-        with m.at(x, y, 0, turn):
-            build(m, text)
-        yield m
+    """The ships lie at their berths in harbor.py now, in the San Diego area's own metres."""
+    return ()

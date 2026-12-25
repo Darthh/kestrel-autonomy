@@ -60,7 +60,9 @@ Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right 
 | San Diego | From Del Mar and Poway to Coronado, Chula Vista and Otay Ranch: La Jolla, Miramar, Mission Bay, downtown and the bay |
 | North County | From San Onofre and Oceanside to Solana Beach and Rancho Bernardo: Camp Pendleton, Carlsbad, Vista, San Marcos, Escondido and Encinitas |
 
-The buttons under **Area** go to a few of its best known places, and the names on the map lead to all the others. Zoom out for the names of the cities, and select one to go there. Hundreds of buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, Snapdragon Stadium, the ships at Naval Base San Diego, Scripps Pier, Geisel Library, Oceanside Pier and the domes of San Onofre.
+The buttons under **Area** go to a few of its best known places, and the names on the map lead to all the others. Zoom out for the names of the cities, and select one to go there. Hundreds of buildings, bridges, piers and ships have detailed models, such as USS Midway with its aircraft, downtown's towers, Snapdragon Stadium, the fleet at Naval Base San Diego, the flight lines at Miramar and Camp Pendleton, San Diego Airport, Legoland, Scripps Pier, Geisel Library, Oceanside Pier and the domes of San Onofre.
+
+Within about a kilometer of you, roads show their real lanes, turn arrows, crosswalks and stop lines, with traffic signals, street lamps, barriers and the green signs over the freeways. Traffic runs on the freeways, and cars stand in the car parks.
 
 **Landmarks** shows or hides the names of towns, neighborhoods and well-known places, such as La Jolla Cove, Petco Park, the San Diego Zoo and Legoland. **Companies** does the same for the logo and name of companies with their headquarters there, such as Sempra and Shield AI downtown, and Qualcomm and LPL Financial near UTC. Where two would overlap, the better known one shows until you come closer.
 

@@ -3,6 +3,7 @@
 import { inflate } from "./landmarks.ts";
 import { SECTIONS, unpack } from "./beam-model.ts";
 import type { City } from "./beam-model.ts";
+import { readDetail } from "./beam-detail.ts";
 import { readStreets } from "./streets.ts";
 import type { Loop } from "./streets.ts";
 
@@ -152,14 +153,19 @@ export class Area {
   }
   kind = (tile: number) => Number(this.meta.kinds[Math.floor(tile / this.cols)][tile % this.cols]);
   /** The address of a tile's file. */
-  file(kind: "photo" | "far" | "block" | "mid", col: number, row: number) {
-    return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(2, "0")).join("")}.${kind === "block" ? "bin" : "avif"}`;
+  file(kind: "photo" | "far" | "block" | "detail" | "mid", col: number, row: number) {
+    return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(2, "0")).join("")}.${kind === "block" || kind === "detail" ? "bin" : "avif"}`;
   }
   async block(tile: number) {
     const data = await (await get(this.file("block", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
     const block = await readBlock(data, ...this.middle(tile), tile);
     this.fine.set(tile, block.heights);
     return block;
+  }
+  /** A tile's roads and what stands about on it. */
+  async detail(tile: number) {
+    const data = await (await get(this.file("detail", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
+    return readDetail(data, ...this.middle(tile));
   }
   async districts() {
     return readDistricts(await (await get(this.path + "city.bin")).arrayBuffer(), this.meta.size);

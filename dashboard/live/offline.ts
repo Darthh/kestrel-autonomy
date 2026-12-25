@@ -46,6 +46,8 @@ sw.addEventListener("message", (e) => {
     "city.js",
     "city-view.js",
     "beam-area.js",
+    "beam-detail.js",
+    "beam-near.js",
     "beam-model.js",
     "beam-scene.js",
     "beam-shaders.js",

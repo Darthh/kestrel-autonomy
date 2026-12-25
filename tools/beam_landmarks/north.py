@@ -1,11 +1,10 @@
-"""La Jolla, Miramar and Oceanside: Scripps Pier, Geisel Library, the Salk Institute, Mount Soledad, the San Diego Temple
-and La Valencia; the flight line at Miramar; Oceanside Pier, Mission San Luis Rey and the Top Gun House; San Onofre's domes."""
+"""La Jolla and Oceanside: Scripps Pier, Geisel Library, the Salk Institute, Mount Soledad, the San Diego Temple
+and La Valencia; Oceanside Pier, Mission San Luis Rey and the Top Gun House; San Onofre's domes."""
 import math
 
 import numpy as np
 
 from . import skyline
-from .aircraft import body, fin, helicopter, pair
 from .bay import pier
 from .civic import cornice, flag, parapet, rect
 from .kit import Model, ccw, circle, shrink
@@ -91,6 +90,8 @@ def salk(city):
     g = city.ground(80, 2894)
     m = Model("Salk Institute", clear=[rect(20, 138, 2838, 2950)], near=3000)
     m.flat(rect(22, 134, 2869, 2919), g + 0.35, "stone")
+    m.box(21.6, 22.4, 2869, 2919, min(city.ground(20, y) for y in range(2869, 2920, 5)) - 1, g + 1.2, "concrete")  # where the court ends over the canyon
+    m.flat(rect(34, 40, 2884, 2904), g + 0.42, "pool")  # the water falls to a lower basin
     m.flat(rect(44, 122, 2893.6, 2894.2), g + 0.42, "pool")
     m.box(42, 45, 2890, 2898, g, g + 0.8, "stone", "pool")
     for f, base in ((1, 2920.0), (-1, 2867.0)):
@@ -99,13 +100,25 @@ def salk(city):
             z = g + 5.4 * k
             m.prism(lab, z, z + 3.1, "clearglass", foot=z)
             m.prism(shrink(lab, -1.2), z + 3.1, z + 5.4, "concrete", "concrete", "concrete")
-        m.flat(shrink(lab, 1), g + 16.25, "solar")
+        m.flat(shrink(lab, -1), g + 16.22, "pale")
+        for k in range(9):  # solar panels in rows
+            y = min(base, base + 23 * f) + 1.6 + 2.35 * k
+            for x0, x1 in ((42, 87), (88.5, 120)):
+                m.faces([[(x0, y, g + 16.7), (x1, y, g + 16.7), (x1, y + 1.8, g + 17.05), (x0, y + 1.8, g + 17.05)]], "solar")
         parapet(m, shrink(lab, -1.2), g + 16.2, 1.0, "concrete", 0.4)
         m.solid(lab, g - 1, g + 17)
         for x0, x1 in ((24, 40), (122, 134)):  # offices to the west, plant to the east
             end = rect(x0, x1, min(base, base + 24 * f), max(base, base + 24 * f))
-            m.prism(end, g - 1, g + 16.6, "concrete" if x0 > 100 else "sandwall", "gravel", foot=g)
+            m.prism(end, g - 1, g + 16.6, "concrete", "pale", foot=g)
             m.solid(end, g - 1, g + 16.6)
+            if x0 < 100:  # offices behind panels of teak and glass, looking out to sea
+                y0, y1 = end[:, 1].min(), end[:, 1].max()
+                for lv in range(4):
+                    for j in range(4):
+                        y = y0 + 1.2 + (y1 - y0 - 1.0) * j / 4
+                        z = g + 0.8 + 4.0 * lv
+                        m.faces([[(x0 - 0.05, y + 4.4, z), (x0 - 0.05, y, z), (x0 - 0.05, y, z + 2.9), (x0 - 0.05, y + 4.4, z + 2.9)]], "teak")
+                        m.faces([[(x0 - 0.1, y + 3.0, z + 0.8), (x0 - 0.1, y + 0.4, z + 0.8), (x0 - 0.1, y + 0.4, z + 2.6), (x0 - 0.1, y + 3.0, z + 2.6)]], "pane")
         for k in range(5):
             x = 42 + 18.2 * k
             # The study towers: teak screens between fins of concrete, turned to the ocean.
@@ -235,7 +248,7 @@ def valencia(city):
         for a, b, ahead, out, length in skyline.edges(ring, 9):  # eaves of tile along the walls
             p, q = a + out * 0.8, b + out * 0.8
             r, s = b - out * 3, a - out * 3
-            m.faces([[(*p, g + 20.6), (*q, g + 20.6), (*r, g + 23), (*s, g + 23)], [(*r, g + 21), (*s, g + 21), (*s, g + 23), (*r, g + 23)]], "tile")
+            m.faces([[(*p, g + 20.6), (*q, g + 20.6), (*r, g + 23), (*s, g + 23)], [(*r, g + 21), (*s, g + 21), (*s, g + 23), (*r, g + 23)]], "clay")
     with m.at(-2488.5, -1359, g, -32):
         box = rect(-3.4, 3.4, -3.4, 3.4)
         m.prism(box, 20, 25, "pinkwall", foot=20)
@@ -313,50 +326,6 @@ def palisade(city):
     return m
 
 
-def osprey(s, paint="gull"):
-    """An MV-22 with its rotors up, nose to +x."""
-    body(s, [(-8.4, 0.3, 0.3, 2.9), (-5.5, 0.95, 0.9, 2.3), (-3, 1.25, 1.25, 1.9), (4.8, 1.25, 1.25, 1.9), (7.0, 0.95, 0.95, 1.7), (8.6, 0.15, 0.15, 1.5)], paint, 12)
-    pair(s, [(-1.6, 1.0, 3.3), (0.9, 1.0, 3.3), (0.6, 7.0, 3.6), (-1.6, 7.0, 3.6)], 0.4, paint)
-    pair(s, [(-9.0, 0.2, 3.3), (-7.2, 0.2, 3.3), (-7.4, 2.8, 3.4), (-8.9, 2.8, 3.4)], 0.2, paint)
-    pair(s, [(-9.1, 2.8, 2.6), (-7.4, 2.8, 2.6), (-8.0, 2.8, 5.4), (-9.3, 2.8, 5.4)], 0.14, paint)
-    for f in (-1, 1):
-        y = 7.4 * f
-        s.lathe([(0.35, 1.7), (0.75, 2.4), (0.8, 4.2), (0.55, 5.6), (0.2, 6.1)], paint, 10, -0.4, y)
-        for k in range(3):
-            a = math.radians(120 * k + 20 * f)
-            u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
-            c = np.array([-0.4, y])
-            fin(s, [(*(c + u * 0.3 - v * 0.35), 5.95), (*(c + u * 5.7 - v * 0.22), 5.85), (*(c + u * 5.7 + v * 0.22), 5.95), (*(c + u * 0.3 + v * 0.35), 6.1)], 0.08, "dark")
-    with s.detail(1):
-        s.poly([(7.1, -0.85, 2.1), (7.9, 0, 1.95), (7.1, 0.85, 2.1), (6.2, 0.9, 2.75), (6.2, -0.9, 2.75)], "canopy")
-        for x, y in ((5.4, 0), (-0.6, 1.5), (-0.6, -1.5)):
-            s.tube([(x, y - 0.15, 0.4), (x, y + 0.15, 0.4)], 0.4, "black", 8, True)
-            s.beam((x, y, 0.4), (x, y * 0.7, 1.4), 0.16, 0.16, "steel")
-
-
-def miramar(city):
-    """The flight line at Marine Corps Air Station Miramar, with its helicopters and tiltrotors where the photo shows them."""
-    m = Model("Miramar flight line", near=2400)
-    m.part("stallion", lambda s: helicopter(s, "gull", 21.0, 7, 11.5))
-    m.part("osprey", osprey)
-    spot = lambda px, py: (-600 + px * 0.857, -332 - py * 0.857)
-    heavy = ((830, 242), (845, 288), (855, 332), (868, 375), (880, 418), (892, 462), (740, 268), (752, 313), (764, 356), (776, 400), (789, 444), (800, 487), (811, 530),
-             (660, 337), (672, 382), (685, 425), (697, 469), (582, 407), (603, 494), (615, 537), (627, 581), (505, 475), (513, 520), (525, 563), (537, 606), (430, 425),
-             (413, 466), (381, 553), (367, 595), (947, 241), (937, 205))
-    tilt = ((95, 230), (78, 271), (62, 315), (47, 357), (20, 154), (200, 220), (185, 262), (168, 305), (152, 349), (136, 391), (120, 434), (289, 254), (273, 297), (258, 340),
-            (242, 382), (226, 424), (210, 466), (180, 551), (163, 593), (380, 288), (333, 369), (110, 188))
-    for name, places, turn, long, wide in (("stallion", heavy, 199, 10, 2.5), ("osprey", tilt, 160.5, 8.5, 8)):
-        a = math.radians(turn)
-        u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
-        for p in places:
-            x, y = spot(*p)
-            g = city.ground(x, y)
-            m.place(name, x, y, g, turn)
-            m.clear.append(circle(11, 8, x, y))
-            m.solid([(x, y) + u * i + v * j for i, j in ((-long, -wide), (long, -wide), (long, wide), (-long, wide))], g, g + 5.5)
-    return m
-
-
 def oceanside(city):
     """Oceanside Pier (1987): 590 m of timber, the longest wooden pier on the west coast. Its restaurant burned in 2024."""
     m = Model("Oceanside Pier", near=4500)
@@ -396,12 +365,12 @@ def sanluisrey(city):
     with m.at(*a, g, turn):
         long, half = 52.5, 6.6
         m.prism(rect(0, long - 1, -half, half), -1, 9.2, "white")
-        m.gable(0, long - 1, -half, half, 9.2, 3.6, "tile", "white", 0.5)
+        m.gable(0, long - 1, -half, half, 9.2, 3.6, "clay", "white", 0.5)
         m.solid(rect(0, long, -half, half), -1, 12)
         cross = rect(8, 20, -11, 11)
         m.prism(cross, -1, 8.6, "white")
         with m.at(14, 0, 0, 90):
-            m.gable(-11, 11, -6, 6, 8.6, 3.2, "tile", "white", 0.5)
+            m.gable(-11, 11, -6, 6, 8.6, 3.2, "clay", "white", 0.5)
         m.solid(cross, -1, 11)
         m.lathe([(3.6, 9.6), (3.6, 13)], "white", 8, 14, 0, smooth=False)
         m.dome(3.6, 2.4, 13, "white", 16, 14, 0)
@@ -514,10 +483,6 @@ def la_jolla(city):
     for build in (scripps, geisel, salk, temple, valencia, childrens, hospital, palisade):
         yield build(city)
     yield from soledad(city)
-
-
-def miramar_(city):
-    yield miramar(city)
 
 
 def oceanside_(city):
