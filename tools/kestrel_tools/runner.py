@@ -127,7 +127,7 @@ class Check:
 def _checks(score: dict, config: dict[str, str]) -> list[Check]:
     """A score's checks, in the order of the scenario file."""
     order = {key: i for i, key in enumerate(config)}
-    return sorted((Check(**c) for c in score["checks"]), key=lambda c: order["expect_" + c.rule])
+    return sorted((Check(**c) for c in score["checks"]), key=lambda c: order.get("expect_" + c.rule, 0))
 
 
 @dataclass
@@ -146,7 +146,8 @@ class Run:
         return self.telemetry[name]
 
 
-def load_run(directory: Path, scenario: str, overrides: tuple[str, ...] = ()) -> Run:
+def load_run(directory: Path, scenario: str | None = None, overrides: tuple[str, ...] = ()) -> Run:
+    """What a run wrote. With no scenario, a run of any file: it has the name in its summary, and no config."""
     summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     with open(directory / "telemetry.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -156,9 +157,9 @@ def load_run(directory: Path, scenario: str, overrides: tuple[str, ...] = ()) ->
     }
     with open(directory / "events.csv", newline="", encoding="utf-8") as f:
         events = [{"t": float(r["t"]), "kind": r["kind"], "detail": r["detail"]} for r in csv.DictReader(f)]
-    config = scenario_config(scenario, overrides)
+    config = scenario_config(scenario, overrides) if scenario else {}
     score = _score(directory / "score.json")
-    return Run(scenario, int(summary["seed"]), summary, telemetry, events, config, score["metrics"], _checks(score, config))
+    return Run(scenario or summary["scenario"], int(summary["seed"]), summary, telemetry, events, config, score["metrics"], _checks(score, config))
 
 
 def _score(path: Path) -> dict:

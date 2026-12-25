@@ -97,7 +97,7 @@ def export(run: runner.Run, out: Path) -> Path:
         route = [_enu(0, 0, -alt)] + [_enu(n, e, -alt) for n, e in run.summary.get("waypoints", [])] + [_enu(0, 0, -alt)]
         static = [_line("route", t[0], route, (0.6, 0.6, 0.6, 1.0), thickness=1.0),
                   _line("fence", t[0], _circle(0, 0, run.summary.get("fence_radius", 800.0), 0.0), (0.9, 0.3, 0.3, 1.0), loop=True)]
-        for i, (n, e, r, _) in enumerate(run.summary.get("no_fly_zones", [])):
+        for i, (n, e, r, *_) in enumerate(run.summary.get("no_fly_zones", [])):
             static.append(_line(f"no_fly_{i}", t[0], _circle(n, e, r, alt), (0.95, 0.45, 0.2, 1.0), loop=True))
         put("/scene", t[0], {"deletions": [], "entities": static})
 
@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="kestrel-mcap-") as tmp:
             run = runner.run(args.scenario, args.seed, Path(tmp))
     elif args.run_dir:
-        run = runner.load_run(args.run_dir, json.loads((args.run_dir / "summary.json").read_text())["scenario"])
+        run = runner.load_run(args.run_dir)
     else:
         parser.error("give a run folder or --scenario")
     out = export(run, args.out or Path(f"{run.scenario}_{run.seed}.mcap"))
