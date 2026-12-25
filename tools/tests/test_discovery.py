@@ -35,6 +35,9 @@ def test_public_pages(tmp_path):
         assert url in html.with_suffix(".md").read_text(encoding="utf8")
         assert f"]({url})" in (tmp_path / "llms.txt").read_text(encoding="utf8")
     assert sorted(public) == sorted(urls)
+    for name, section in discovery.TOOLS.items():
+        page = (tmp_path / f"{name}.html").read_text(encoding="utf8")
+        assert re.search(rf'<body[^>]*>\s*<noscript>.*href="\.\./guide\.html#{section}"', page), f"{name} says nothing without JavaScript"
     catalog = json.loads((tmp_path / ".well-known/ai-agent.json").read_text(encoding="utf8"))
     assert len(catalog["markdown"]) == len(urls)
     assert "Runehamar" in (tmp_path / "llms-full.txt").read_text(encoding="utf8")

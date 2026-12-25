@@ -62,7 +62,7 @@ def write_discovery(out: Path) -> None:
                         f'padding:2rem;font:18px/1.5 sans-serif;overflow:auto">{desc} The interactive simulator needs JavaScript. '
                         f'<a style="color:#1244ad;text-decoration:underline" href="../guide.html#{TOOLS[name]}">'
                         'Read the simulator guide</a></p></noscript>')
-            html = html.replace("<body>", "<body>\n    " + fallback, 1)
+            html = re.sub("<body[^>]*>", lambda body: body[0] + "\n    " + fallback, html, count=1)
         elif name == "index":
             content = "\n\n".join(guide[key] for key in ("simulator", "station", "lab"))
             content += f"\n\n[Complete simulator guide]({SITE}/guide)"
