@@ -21,6 +21,9 @@ class SpoofMonitor {
   SpoofMonitor(double allowance = 10.0, double threshold = 40.0) : k_(allowance), h_(threshold) {}
   // Returns true once the alarm has been raised (it latches).
   bool update(const Vec2& gps_ne, double gps_sigma, const Vec2& reference_ne, const Mat2& reference_cov);
+  // m: how far off a false GPS position can be without ever raising the alarm, along the direction the
+  // reference knows least. It grows with the reference's own uncertainty, as when the camera is out.
+  double blindSpot(double gps_sigma, const Mat2& reference_cov) const;
   double statistic() const { return s_; }
   bool alarmed() const { return alarmed_; }
 
