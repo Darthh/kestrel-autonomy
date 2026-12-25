@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <memory>
 #include <set>
 
 #include "kestrel/config.hpp"
@@ -236,6 +237,53 @@ TEST(SwarmWorld, ARelayAnnouncesItselfSoNoSecondDroneFliesOutForTheSameTeammate)
   }
   ASSERT_EQ(relays.size(), 1u);
   EXPECT_NE(relays[0].detail.find("agent 2"), std::string::npos);
+}
+
+TEST(SwarmWorld, ALaneThatStartsInAClosedAreaIsNotSearched) {
+  // Its end inside the closed area is skipped, and the drone flies to the other one from wherever it is.
+  Config c;
+  for (const char* kv : {"agents=2", "duration=300", "survey=100 -100 400 100", "survey_spacing=100", "no_fly_zones=100 0 30"}) c.set(kv);
+  SwarmWorld world(Scenario::fromConfig(c), 1);
+  while (world.step()) {
+  }
+  ASSERT_EQ(world.lanes().size(), 3u);
+  for (int lane = 0; lane < 3; ++lane) {
+    const bool closed = world.lanes()[static_cast<std::size_t>(lane)].a.y() == 0.0;
+    EXPECT_EQ(world.laneDoneBy(lane) < 0, closed) << lane;
+  }
+  EXPECT_EQ(std::count_if(world.events().begin(), world.events().end(), [](const SwarmEvent& e) { return e.kind == "lane_blocked"; }), 1);
+  for (int i = 0; i < 2; ++i) EXPECT_EQ(world.agent(i).outcome(), "completed");  // nobody waits for it
+}
+
+TEST(SwarmWorld, ADroneOnItsWayHomeTakesNoMoreWork) {
+  const auto run = [](const char* scenario, std::initializer_list<const char*> changes, int seed) {
+    Config c = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/" + scenario);
+    for (const char* kv : changes) c.set(kv);
+    auto world = std::make_unique<SwarmWorld>(Scenario::fromConfig(c), seed);
+    while (world->step()) {
+    }
+    return world;
+  };
+  // Lanes: a jammer sends drones home for their navigation.
+  const auto search = run("swarm_contested_solo.cfg", {}, 5);
+  int returned = 0;
+  for (int i = 0; i < search->agents(); ++i) {
+    const std::vector<Event> events = search->agent(i).result().events;
+    const auto home = std::find_if(events.begin(), events.end(), [](const Event& e) { return e.kind == "rth"; });
+    if (home == events.end()) continue;
+    ++returned;
+    for (const auto& a : search->result().assignments) EXPECT_FALSE(a.agent == i && a.t > home->t && !a.lanes.empty()) << i << " at " << a.t;
+  }
+  EXPECT_GT(returned, 0);
+  // Vehicles to follow, and holding as a relay: recalled by the operator.
+  const auto track = run("track_vehicles.cfg", {"agents=3", "ground_targets=2", "agent_returns=0@60", "duration=200"}, 2);
+  for (const SwarmEvent& e : track->events()) EXPECT_FALSE(e.kind == "tasked" && e.agent == 0 && e.t > 61.0) << e.t;
+  const auto relay = run("swarm_ddil_relay.cfg", {"agent_returns=0@75", "duration=250"}, 1);
+  std::set<int> relays;
+  for (const SwarmEvent& e : relay->events()) {
+    if (e.kind == "relay") relays.insert(e.agent);
+  }
+  EXPECT_EQ(relays, std::set<int>{1});  // the other one goes
 }
 
 TEST(CooperativeLocalization, RepeatedRangesToOneAnchorDoNotCollapseTheCovariance) {

@@ -284,6 +284,7 @@ struct SwarmWorld::Impl {
     int lane;
     std::size_t exit_index;  // index of the lane's exit in the agent's waypoint list
     bool started = false;    // kept from the last plan: its entry is already behind the vehicle
+    bool blocked = false;    // and was skipped
   };
 
   Impl(const Scenario& scenario, std::uint64_t seed_)
@@ -553,12 +554,16 @@ struct SwarmWorld::Impl {
     }
     std::vector<Vec2> where(un, Vec2::Constant(1e9));  // far away: not assignable
     for (std::size_t i = 0; i < un; ++i) {
-      if (running(i)) where[i] = position(i);
+      if (running(i) && !agents[i]->mission().returning()) where[i] = position(i);
     }
     const double footprint = s.altitude * std::tan(0.5 * s.camera_fov * kPi / 180.0);
     std::vector<int> next = assignTracks(where, target_tracks, s.cruise_speed, footprint, s.tasking, task);
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
+      if (agents[i]->mission().returning()) {
+        task[i] = -1;
+        continue;
+      }
       // Head home in time to land before the end: cruise back, then descend at about 1 m/s.
       const double home_dist = (position(i) - Vec2(homes[i][0], homes[i][1])).norm();
       if (t >= s.duration - (home_dist / s.cruise_speed + s.altitude / 1.0 + kHomeMargin)) {
@@ -630,6 +635,12 @@ struct SwarmWorld::Impl {
     return -1;
   }
 
+  // Whether an end of the lane was skipped (a closed area, a building): it was flown past, not along.
+  bool blocked(std::size_t i, const PlanItem& item) const {
+    const Mission& m = agents[i]->mission();
+    return item.blocked || m.skipped(item.exit_index) || (!item.started && m.skipped(item.exit_index - 1));
+  }
+
   // The order agent i should fly its lanes in: the auction's path, with a lane already in
   // progress first (turning around mid-lane would waste it).
   std::vector<int> desiredOrder(std::size_t i) const {
@@ -652,7 +663,8 @@ struct SwarmWorld::Impl {
     if (kept >= 0) {
       wps.push_back(m.waypoints()[next]);
       transit.push_back(0);
-      items.push_back({kept, 0, true});
+      const bool skipped = std::any_of(plan[i].begin(), plan[i].end(), [&](const PlanItem& item) { return item.lane == kept && blocked(i, item); });
+      items.push_back({kept, 0, true, skipped});
       at = wps.back().head<2>();
     }
     const double z = -agents[i]->scenario().altitude;  // its own survey band
@@ -1166,7 +1178,7 @@ struct SwarmWorld::Impl {
       bool nearest = true;
       for (std::size_t j = 0; j < un && nearest; ++j) {
         const auto& [at, nb] = last_beacon[r * un + j];
-        if (j == r || j == i || !multirotor[j] || at < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
+        if (j == r || j == i || !multirotor[j] || relay_store[r][j].returning || at < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
         nearest = mine < std::make_pair((nb.p.head<2>() - hold).norm(), j);
       }
       if (nearest) return static_cast<int>(i);
@@ -1179,9 +1191,10 @@ struct SwarmWorld::Impl {
     for (std::size_t r = 0; r < un; ++r) {
       if (!airborne(r)) continue;
       const int was = relay_for[r];
-      int target = was;
+      const bool returning = agents[r]->mission().returning();
+      int target = returning ? -1 : was;
       Vec2 hold;
-      if (target < 0 || !relayPoint(r, static_cast<std::size_t>(target), hold)) {
+      if (!returning && (target < 0 || !relayPoint(r, static_cast<std::size_t>(target), hold))) {
         target = relayTarget(r);
         if (target >= 0) relayPoint(r, static_cast<std::size_t>(target), hold);
       }
@@ -1345,15 +1358,18 @@ struct SwarmWorld::Impl {
       if (!running(i)) continue;
       for (const PlanItem& item : plan[i]) {
         if (agents[i]->mission().nextWaypoint() > item.exit_index && !cbba[i].done(item.lane)) {
-          cbba[i].markDone(item.lane);
           const auto lane = static_cast<std::size_t>(item.lane);
-          if (done_by[lane] >= 0) {
+          const bool missed = blocked(i, item);
+          cbba[i].markDone(item.lane);  // a blocked one too: nobody could fly it
+          if (missed) {
+            // stays unfinished in the result
+          } else if (done_by[lane] >= 0) {
             ++duplicates;
           } else {
             done_by[lane] = static_cast<int>(i);
             done_at[lane] = t;
           }
-          events.push_back({t, static_cast<int>(i), "lane_done", "lane " + std::to_string(item.lane)});
+          events.push_back({t, static_cast<int>(i), missed ? "lane_blocked" : "lane_done", "lane " + std::to_string(item.lane)});
         }
       }
     }
@@ -1364,6 +1380,7 @@ struct SwarmWorld::Impl {
       CbbaAgent::Message msg = cbba[i].message();
       msg.stamp = t;
       msg.relaying = relay_for[i];
+      msg.returning = agents[i]->mission().returning();
       if (s.relay_hold) msg.route = route(i);
       msg.relay_ended = last_ended[i];
       if (last_ended[i] >= 0) msg.ended_seen = relay_ended[i * un + static_cast<std::size_t>(last_ended[i])];
@@ -1398,7 +1415,12 @@ struct SwarmWorld::Impl {
       const Mission& m = agents[i]->mission();
       cbba[i].setInProgress(current, current >= 0 ? Vec2(m.waypoints()[m.nextWaypoint()].head<2>()) : Vec2::Zero());
       // A relay gives its lanes up while it holds (released when it set out) and bids again once it stands down.
-      if (recalled[i]) continue;
+      // One on its way home takes no more work, and what it has left goes back to auction.
+      if (m.returning()) {
+        cbba[i].releaseAll();
+        plan[i].clear();
+        continue;
+      }
       if (relay_for[i] < 0) cbba[i].buildBundle(position(i), t);
       if (relay_for[i] < 0 && planLanes(i) != desiredOrder(i)) replan(i);
       // Hovering where its last lane ended, an idle drone would block the others' lanes and way home.
