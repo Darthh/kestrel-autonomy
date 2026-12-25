@@ -116,13 +116,35 @@ TEST_P(AllFilters, AGyroFaultWideningSurvivesADelayedReplay) {
   Rng rng(7);
   for (int i = 0; i < 40; ++i) f->predict(Vec3(0.3, -0.2, -9.8) + rng.normal3(0.05), rng.normal3(0.02), 0.005);
   const double before = f->cov()(idx::TH + 2, idx::TH + 2);
-  f->degradeGyroAxis(2, 0.3);
+  f->degradeGyroAxis(2, 0.3, 0.0, 0.5);
   f->predict(Vec3(0.3, -0.2, -9.8), Vec3::Zero(), 0.005);
   // A barometer reading taken before the fault: the rewind starts from history older than the bump.
   Measurement baro = baroMeasurement(nav::predict(Sensor::Baro, f->state(), f->params())(0), 0.4);
   baro.delay_steps = 16;
   ASSERT_TRUE(f->update(baro));
   EXPECT_GT(f->cov()(idx::TH + 2, idx::TH + 2), before + 0.5 * 0.3 * 0.3);
+}
+
+TEST_P(AllFilters, AFrozenGyrosTurnIsTakenBackAndTheCompassIsBelieved) {
+  // The yaw gyro sticks at a spike of -4.8 rad/s for 0.5 s. The vehicle flies straight on, or really turns at 1.5 rad/s.
+  for (const double turning : {0.0, 1.5}) {
+    const double held = turning > 0.0 ? turning : -4.8;
+    NavState start = movingState();
+    start.bg.setZero();
+    auto f = makeFilter(GetParam(), FilterParams{}, start, isotropic(0.05));
+    const double yaw = yawOf(start.q.toRotationMatrix());
+    for (int i = 0; i < 98; ++i) f->predict(Vec3(0, 0, -9.80665), Vec3(0, 0, held), 0.005);
+    f->degradeGyroAxis(2, 0.3, held, 98 * 0.005);
+    EXPECT_NEAR(wrapPi(yawOf(f->state().q.toRotationMatrix()) - yaw), 0.0, 0.05);
+    // A delayed update rewinds into the freeze and must not turn it again.
+    Measurement baro = baroMeasurement(nav::predict(Sensor::Baro, f->state(), f->params())(0), 0.4);
+    baro.delay_steps = 16;
+    ASSERT_TRUE(f->update(baro));
+    EXPECT_NEAR(wrapPi(yawOf(f->state().q.toRotationMatrix()) - yaw), 0.0, 0.05);
+    const double truth = yaw + (turning > 0.0 ? turning * 98 * 0.005 : 0.0);
+    EXPECT_TRUE(f->update(magMeasurement(wrapPi(truth), 0.03)));
+    EXPECT_NEAR(wrapPi(yawOf(f->state().q.toRotationMatrix()) - truth), 0.0, 0.05) << turning;
+  }
 }
 
 TEST_P(AllFilters, CovarianceStaysSymmetricPositiveDefinite) {

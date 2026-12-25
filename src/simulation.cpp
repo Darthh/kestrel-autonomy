@@ -705,11 +705,13 @@ struct AgentSim::State : NavChannel {
       events.push_back({t, "imu_fault", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + " ") +
                                             (c.failed_gyro_axis >= 0 ? "gyro axis " + std::to_string(c.failed_gyro_axis) + " stuck for 0.5 s"
                                                                      : std::string("accelerometer axis stuck for 0.5 s"))});
-      // Stop believing the failed axis, widen attitude uncertainty, and give every aiding
-      // sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
+      // Stop believing the failed axis, undo the turn it made up, widen attitude uncertainty, and give every
+      // aiding sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
       if (c.failed_gyro_axis >= 0) {
-        c.nav->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
-        if (c.reference) c.reference->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma);
+        // Of the repeats, the first was a true reading and the last is not in the filter yet.
+        const double held = c.imu.gyro(c.failed_gyro_axis), seconds = (c.gyro_stuck.samples() - 2) * dt;
+        c.nav->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma, held, seconds);
+        if (c.reference) c.reference->degradeGyroAxis(c.failed_gyro_axis, kFailedGyroSigma, held, seconds);
       }
       c.gps_health.clear();
       c.gps_vel_health.clear();

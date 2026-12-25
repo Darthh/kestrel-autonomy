@@ -134,6 +134,19 @@ TEST(Simulation, AnImuFaultDuringTheClimbStillLandsInPlace) {
   EXPECT_EQ(findEvent(r, "takeoff_complete"), nullptr);  // it never carried on to the survey
 }
 
+TEST(Simulation, AGyroThatFreezesInAGustDoesNotSendTheVehicleAway) {
+  // The wind steps as the yaw gyro sticks, so it sticks at the spike of the vehicle's reaction.
+  Scenario s = load("nominal");
+  s.gyro_stuck = {{140.0, 340.0}};
+  s.wind_changes = Scenario::fromConfig(Config::parse("wind_changes = 7.5 180@140")).wind_changes;
+  for (const std::uint64_t seed : {1u, 2u, 3u}) {
+    const RunResult r = runScenario(s, seed);
+    EXPECT_EQ(r.outcome, "emergency_land") << seed;
+    EXPECT_NE(findEvent(r, "landed"), nullptr) << seed;
+    EXPECT_LT(r.end_time, 200.0) << seed;
+  }
+}
+
 TEST(Simulation, AFrozenBarometerIsSetAsideBeforeItDragsTheHeightAway) {
   // Believed, it sinks the vehicle toward the ground and turns the spoofing test against a healthy GPS.
   Scenario s = load("nominal");

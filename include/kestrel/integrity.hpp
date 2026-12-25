@@ -56,6 +56,7 @@ class StuckDetector {
   explicit StuckDetector(int samples = 100) : samples_(samples) {}
   bool update(const Vec3& reading);  // returns true while some axis is stuck
   int stuckAxis() const { return axis_; }  // -1 if none
+  int samples() const { return samples_; }  // repeats it takes to tell
 
  private:
   int samples_;
