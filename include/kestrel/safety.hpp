@@ -43,6 +43,9 @@ class SafetyMonitor {
 
   Vec3 filter(const Vec3& accel_cmd, const NavState& nav, double sigma_h, double height_agl, bool near_ground, double t);
 
+  // Someone else has flown in between: what it held back before then no longer counts.
+  void resume() { overriding_ = false, reason_.clear(); }
+
   bool overriding() const { return overriding_; }
   const std::string& reason() const { return reason_; }
   int overrides() const { return overrides_; }      // number of separate interventions

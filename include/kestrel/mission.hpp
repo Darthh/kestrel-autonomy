@@ -126,6 +126,10 @@ class Mission {
   // std::invalid_argument, and changes nothing, for what cannot change in the air.
   void updateScenario(const Scenario& scenario);
   void closeSurvey() { survey_closed_ = true; }
+  // Someone else has flown the aircraft: carry on from wherever it is now, on new routes, back to the pad or the
+  // last waypoint if it was already landing there. Waypoints done, a return and an emergency stand, and so does
+  // the clock, which the times of zones and jammers go by.
+  void resume();
 
   // Live control in place of the mission leg, for rotorcraft in the air. The battery, link, fence
   // and fault rules, the planner and the safety monitor stay in force.

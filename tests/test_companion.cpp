@@ -27,6 +27,7 @@ struct FakePx4 {
   Vec3 p{0.0, 0.0, -20.0}, v = Vec3::Zero();
   std::uint32_t mode = kPosctl;
   bool armed = true;
+  int deaf = 0;  // landing orders that get lost on the way
   float sigma = 0.4f;
   std::int8_t battery = 90;
   std::set<std::uint32_t> silent;
@@ -48,7 +49,7 @@ struct FakePx4 {
         if (mode == kOffboard) v = wanted;
       } else if (const auto c = mav::decode<mav::CommandLong>(*f)) {
         commands.insert(c->command);
-        if (c->command == mav::kNavLand) mode = kAutoLand, v = Vec3(0.0, 0.0, 1.5);
+        if (c->command == mav::kNavLand && deaf-- <= 0) mode = kAutoLand, v = Vec3(0.0, 0.0, 1.5);
       }
     }
   }
@@ -88,6 +89,13 @@ struct FakePx4 {
       if (!craft.step(t)) return false;
     }
     return true;
+  }
+  // A person takes over, flies at `velocity` for a while, stops and hands back.
+  void personFlies(const Vec3& velocity, double seconds) {
+    mode = kPosctl, v = velocity;
+    fly(seconds);
+    v = Vec3::Zero();
+    mode = kOffboard;
   }
   bool heard(const std::string& words) const {
     return std::any_of(said.begin(), said.end(), [&](const std::string& s) { return s.find(words) != std::string::npos; });
@@ -152,6 +160,109 @@ TEST(Companion, ThePilotTakesOverAtAnyTime) {
   px4.mode = kOffboard;
   EXPECT_FALSE(px4.fly(240.0));  // and carries on when handed back
   EXPECT_NE(px4.said.back().find("complete"), std::string::npos);
+}
+
+TEST(Companion, OrdersTheLandingAgainWhenTheOrderIsLost) {
+  FakePx4 px4;
+  px4.deaf = 2;
+  px4.mode = kOffboard;
+  EXPECT_FALSE(px4.fly(240.0));
+  EXPECT_TRUE(px4.heard("ordering it again"));
+  EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
+  EXPECT_LT(px4.p.head<2>().norm(), 1.5);
+}
+
+TEST(Companion, DoesNotOrderALandingAPersonHasInterrupted) {
+  FakePx4 px4;
+  px4.mode = kOffboard;
+  while (px4.mode != kAutoLand) ASSERT_TRUE(px4.fly(0.05) && px4.t < 240.0);
+  px4.commands.clear();
+  px4.mode = kPosctl, px4.v = Vec3::Zero();
+  px4.fly(20.0);
+  EXPECT_TRUE(px4.commands.empty());
+  EXPECT_LT(px4.p.z(), -5.0);
+}
+
+TEST(Companion, LandsOnThePadHoweverFarItWasMovedDuringTheLanding) {
+  // Taken over while it settles over the pad, and once the autopilot is already landing; near, and past what it can
+  // cover while it settles, with a closed area in between.
+  for (const bool ordered : {false, true}) {
+    for (const double away : {70.0, 200.0}) {
+      FakePx4 px4(kPlan + "no_fly_zones = 0 -45 10\n");
+      px4.mode = kOffboard;
+      while (ordered ? px4.mode != kAutoLand : !px4.heard("survey_complete") || px4.p.head<2>().norm() > 3.0) ASSERT_TRUE(px4.fly(0.05) && px4.t < 240.0);
+      px4.personFlies(Vec3(0.0, -10.0, 0.0), away / 10.0);
+      ASSERT_LT(px4.p.y(), 10.0 - away);
+      px4.track.clear();
+      EXPECT_FALSE(px4.fly(240.0));
+      EXPECT_LT(px4.p.head<2>().norm(), 1.5) << ordered << ' ' << away;
+      EXPECT_GT(px4.closest(0.0, -45.0), 10.0);
+      EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
+    }
+  }
+}
+
+TEST(Companion, GoesBackToTheLastWaypointToLandThere) {
+  FakePx4 px4("waypoints = 60 0 25, 60 40 25\nmission_end = land\naltitude = 25\nfence_radius = 400\n");
+  px4.mode = kOffboard;
+  while (px4.mode != kAutoLand) ASSERT_TRUE(px4.fly(0.05) && px4.t < 240.0);
+  px4.personFlies(Vec3(-10.0, 0.0, 0.0), 5.0);
+  EXPECT_FALSE(px4.fly(120.0));
+  EXPECT_LT((px4.p.head<2>() - Vec2(60.0, 40.0)).norm(), 6.0);
+}
+
+TEST(Companion, HandedBackItFliesEveryWaypointThatIsLeft) {
+  // A minimum-snap trajectory runs on a clock, which must not run on in a person's hands.
+  for (const char* trajectory : {"waypoints", "minsnap", "flythrough"}) {
+    FakePx4 px4(kPlan + "trajectory = " + trajectory + '\n');
+    px4.mode = kOffboard;
+    px4.fly(14.0);
+    px4.personFlies(Vec3::Zero(), 60.0);
+    px4.track.clear();
+    EXPECT_FALSE(px4.fly(300.0));
+    EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
+    for (const Vec2& w : {Vec2(130, -30), Vec2(130, 0), Vec2(30, 0), Vec2(30, 30), Vec2(130, 30)}) EXPECT_LT(px4.closest(w.x(), w.y()), 4.5) << trajectory << ' ' << w.transpose();
+  }
+}
+
+TEST(Companion, HandedBackBehindAClosedAreaItFindsANewWayRound) {
+  FakePx4 px4("waypoints = 100 0 25, 140 0 25\naltitude = 25\ncruise_speed = 8\nfence_radius = 400\nno_fly_zones = 50 0 15\n");
+  px4.mode = kOffboard;
+  while (px4.p.x() < 85.0) ASSERT_TRUE(px4.fly(0.05) && px4.t < 60.0);
+  px4.mode = kPosctl;
+  px4.p = Vec3(20.0, 0.0, -25.0);
+  px4.personFlies(Vec3::Zero(), 5.0);
+  px4.track.clear();
+  EXPECT_FALSE(px4.fly(240.0));
+  EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
+  EXPECT_GT(px4.closest(50.0, 0.0), 15.0);
+}
+
+TEST(Companion, APersonsTimeIsNotTheSafetyMonitorsTime) {
+  FakePx4 px4(kPlan + "no_fly_zones = 80 0 12\n");
+  px4.mode = kOffboard;
+  px4.fly(4.0);
+  px4.mode = kPosctl;
+  px4.fly(1.0);
+  // Handed over heading straight at the closed area, and taken back while the monitor brakes.
+  px4.p = Vec3(58.0, 0.0, -25.0), px4.v = Vec3(7.0, 0.0, 0.0);
+  px4.mode = kOffboard;
+  while (px4.v.x() > 6.0) ASSERT_TRUE(px4.fly(0.05) && px4.t < 30.0);
+  px4.personFlies(Vec3(-2.0, 0.0, 0.0), 20.0);
+  EXPECT_FALSE(px4.fly(240.0));
+  EXPECT_FALSE(px4.heard("safety_blocked"));
+  EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
+}
+
+TEST(Companion, AClosedAreaOpensAndClosesOnTimeWhileAPersonFlies) {
+  // Closed from 40 s after the start. The person holds it until 50 s.
+  FakePx4 px4("waypoints = 100 0 25\naltitude = 25\ncruise_speed = 8\nfence_radius = 400\nno_fly_zones = 50 0 15 @40\n");
+  px4.mode = kOffboard;
+  px4.fly(5.0);
+  px4.personFlies(Vec3::Zero(), 45.0);
+  px4.track.clear();
+  EXPECT_FALSE(px4.fly(240.0));
+  EXPECT_GT(px4.closest(50.0, 0.0), 15.0);
 }
 
 TEST(Companion, GoesQuietWhenTheAircraftStopsReporting) {

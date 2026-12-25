@@ -33,6 +33,7 @@ class Pilot {
   // `plan` is a scenario's text. Throws std::invalid_argument for one a real aircraft should not fly.
   explicit Pilot(const std::string& plan);
   Order tick(double t, const Estimate& e);  // throws if the estimate is not finite or time goes back
+  void resume() { safety_.resume(), mission_.resume(); }  // before the next tick, if someone else has flown since the last
 
   const std::vector<Vec3>& waypoints() const { return mission_.waypoints(); }
   double altitude() const { return s_.altitude; }
