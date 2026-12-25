@@ -77,7 +77,7 @@ def county(city):
         cornice(m, ring, g + 16.8, 0.6, 0.8)
         with m.at(-946, (y0 + y1) / 2, 0, 90):
             half = (y1 - y0) / 2
-            m.gable(-half, half, -11, 11, g + 17.6, 4.6, "tile", "cream", 0.9)
+            m.gable(-half, half, -11, 11, g + 17.6, 4.6, "clay", "cream", 0.9)
         with m.detail(1):
             for y in np.arange(y0 + 2, y1 - 1, 4.1):
                 for x, f in ((-957, -1), (-935, 1)):
@@ -105,7 +105,7 @@ def county(city):
                 m.tube([(x, y, g + 34.2), (x, y, g + 39.8)], 0.32, "cream", 8)
     x0, y0 = shrink(base, 7.0).min(0)
     x1, y1 = shrink(base, 7.0).max(0)
-    m.hip(x0, x1, y0, y1, g + 44.6, 2.6, "tile")
+    m.hip(x0, x1, y0, y1, g + 44.6, 2.6, "clay")
     m.tube([(-946.7, 1446.2, g + 46.5), (-946.7, 1446.2, g + 55)], 0.09, "white", 6)
     m.solid(base, g - 1, g + 22)
     # The west door: steps and three tall bays; and the fountain on the walk to the bay.
@@ -132,7 +132,7 @@ def depot(city):
     m.wall((-699, 905), (-722.5, 905), g, g + 11.5, "stucco", side(0, 23.5, 3, 3.4, 4.5, 9.6), deep=0.5)
     m.wall((-722.5, 832), (-699, 832), g, g + 11.5, "stucco")
     with m.at(-710.75, 868.5, 0, 90):
-        m.gable(-36.5, 36.5, -11.75, 11.75, g + 11.5, 5.4, "tile", "stucco", 1.0)
+        m.gable(-36.5, 36.5, -11.75, 11.75, g + 11.5, 5.4, "clay", "stucco", 1.0)
     # The south front: one great arch between the towers.
     m.wall((-720.5, 827.5), (-701, 827.5), g, g + 14.2, "stucco", [(4.6, 14.9, 0, 11.2, True), (1.0, 3.2, 0, 4.4, True), (16.3, 18.5, 0, 4.4, True)], deep=1.2)
     m.wall((-701, 832), (-701, 827.5), g, g + 14.2, "stucco")
@@ -176,7 +176,7 @@ def depot(city):
         m.wall(p, q, g, g + 5.2, "stucco", side(0, 69, 14, 3.5, 0, 4.1), pane=None, deep=0.6)
         inner = x1 if way < 0 else x0
         slope = [(outer + 0.7 * way, 836, g + 5.0), (outer + 0.7 * way, 905, g + 5.0), (inner, 905, g + 7.6), (inner, 836, g + 7.6)]
-        m.faces([slope[::1 if way > 0 else -1]], "tile")
+        m.faces([slope[::1 if way > 0 else -1]], "clay")
         m.faces([slope[::-1 if way > 0 else 1]], "wood")
     # The baggage building to the north, now the Museum of Contemporary Art.
     ring = rect(-728, -691.5, 906, 956)
@@ -185,7 +185,7 @@ def depot(city):
     m.wall((-728, 906), (-691.5, 906), g, g + 9.4, "stucco")
     m.wall((-691.5, 956), (-728, 956), g, g + 9.4, "stucco")
     with m.at(-709.75, 931, 0, 90):
-        m.gable(-25, 25, -18.25, 18.25, g + 9.4, 6.4, "tile", "stucco", 0.8)
+        m.gable(-25, 25, -18.25, 18.25, g + 9.4, 6.4, "clay", "stucco", 0.8)
     m.prism(rect(-717, -690.5, 956, 976), g, g + 12.5, "metalwall", "gravel", foot=g)
     m.solid(hall, g, g + 15)
     m.solid(ring, g, g + 14)
@@ -553,7 +553,7 @@ def seaport(city):
         high = 4.2 if k % 3 else 6.8
         m.clear.append(ring)
         m.prism(ring, g - 0.5, g + high, "shopwall", foot=g)
-        roof = "tile" if k % 3 != 1 else "shingle"
+        roof = "clay" if k % 3 != 1 else "shingle"
         # A roof that rises from the eaves to a ridge a fixed way in.
         eave, ridge = shrink(ring, -0.9), shrink(ring, 2.6)
         m.loft([np.column_stack([eave, np.full(len(eave), g + high - 0.1)]), np.column_stack([ridge, np.full(len(ridge), g + high + 2.6)])], roof)
@@ -576,15 +576,15 @@ def seaport(city):
     m.clear.append(ring)
     for a, b in zip(ring, np.roll(ring, -1, 0)):
         m.wall(a, b, g, g + 5.4, "white", [(1.0, 8.4, 0.5, 4.6, False)], deep=0.3)
-    m.loft([np.column_stack([ring + (ring - (-881, 66)) * 0.08, np.full(8, g + 5.3)]), np.column_stack([(ring - (-881, 66)) * 0.22 + (-881, 66), np.full(8, g + 9.6)])], "tile")
+    m.loft([np.column_stack([ring + (ring - (-881, 66)) * 0.08, np.full(8, g + 5.3)]), np.column_stack([(ring - (-881, 66)) * 0.22 + (-881, 66), np.full(8, g + 9.6)])], "clay")
     lantern = (ring - (-881, 66)) * 0.22 + (-881, 66)
     m.prism(lantern, g + 9.6, g + 11.4, "clearglass", foot=g)
-    m.loft([np.column_stack([lantern + (lantern - (-881, 66)) * 0.3, np.full(8, g + 11.4)]), np.column_stack([(lantern - (-881, 66)) * 0.02 + (-881, 66), np.full(8, g + 13.8)])], "tile")
+    m.loft([np.column_stack([lantern + (lantern - (-881, 66)) * 0.3, np.full(8, g + 11.4)]), np.column_stack([(lantern - (-881, 66)) * 0.02 + (-881, 66), np.full(8, g + 13.8)])], "clay")
     m.solid(ring, g, g + 10)
     # The lighthouse by the water.
     x, y = -911, 24
     g = city.ground(x, y)
-    m.prism(circle(3.2, 8, x, y, 22.5, 382.5), g, g + 3.4, "white", "tile")
+    m.prism(circle(3.2, 8, x, y, 22.5, 382.5), g, g + 3.4, "white", "clay")
     m.loft([np.column_stack([circle(r, 8, x, y, 22.5, 382.5), np.full(8, g + z)]) for r, z in ((2.4, 3.4), (1.6, 12.6))], "white")
     m.prism(circle(2.4, 8, x, y, 22.5, 382.5), g + 12.6, g + 12.9, "red", "red", "red")
     m.rail([(*p, g + 12.9) for p in np.vstack([circle(2.3, 8, x, y, 22.5, 382.5), circle(2.3, 8, x, y, 22.5, 382.5)[:1]])], 0.9, "red", 1.2, 2)

@@ -3,9 +3,18 @@
 {
   "name": "kestrel-autonomy",
   "main": "worker/index.ts",
+  "dev": { "host": "localhost" }, // Keep local HTTP requests out of the production HTTPS redirect.
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "site", "run_worker_first": ["/api/*"] },
+  "assets": {
+    "directory": "site",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*", "/mcp", "/a2a", "/.well-known/mcp.json", "/.well-known/agent-card.json",
+      "/", "/guide", "/privacy-policy", "/terms-of-use",
+      "/live/", "/live/lab", "/live/pilot", "/live/beam", "/live/validation"
+    ]
+  },
   "vars": {
     "EMAIL_FROM": "Kestrel Autonomy <noreply@kestrel-autonomy.com>",
     // The public ID of the Google sign-in client. Empty: no Google button.

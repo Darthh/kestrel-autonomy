@@ -4,6 +4,7 @@ import { Area, TILE } from "./beam-area.ts";
 import type { Part } from "./beam-area.ts";
 import { Blocks, SIZE, STRIDE, apart, bridges, cityMesh, cross, plots, starts, sunAt, sunMatrix } from "./beam-model.ts";
 import type { Ball, City, Vec3 } from "./beam-model.ts";
+import { Near } from "./beam-near.ts";
 import * as shader from "./beam-shaders.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
 import type { Landmark, LandmarkMesh } from "./landmarks.ts";
@@ -113,6 +114,27 @@ function palmShape(fronds: number) {
   }
   return trunk(points);
 }
+/** The same from close by: each frond bends over in four pieces, and old ones hang down along the trunk. */
+function finePalm(fronds: number) {
+  const points: number[] = [];
+  const curve = [[0, 0.5, 0.03], [0.3, 0.86, 0.1], [0.62, 0.84, 0.12], [0.88, 0.48, 0.08], [1, 0.12, 0]];
+  for (let k = 0; k < fronds; k++) {
+    const a = (k * 2.4) % (2 * Math.PI), // no two in line
+      young = k / fronds,
+      at = ([r, z, wide]: number[], side: number) => {
+        const out = r * (0.72 + 0.28 * young),
+          up = k % 5 ? z * (0.55 + 0.6 * young) : 0.45 - 0.9 * r;
+        // The leaflets hang from the middle rib.
+        return [out * Math.cos(a) - side * wide * Math.sin(a), out * Math.sin(a) + side * wide * Math.cos(a), Math.max(0, up - Math.abs(side) * 0.1)];
+      };
+    for (let i = 0; i + 1 < curve.length; i++)
+      for (const side of [-1, 1]) {
+        const [p, q, u, v] = [at(curve[i], 0), at(curve[i + 1], 0), at(curve[i + 1], side), at(curve[i], side)];
+        points.push(...p, ...q, ...u, ...p, ...u, ...v);
+      }
+  }
+  return trunk(points);
+}
 /** Boxes of five faces: metres forward, left and up, the part, and the way each faces. */
 function blocks(build: (box: (x: number[], y: number[], z: number[], part: number, taper?: number) => void) => void) {
   const points: number[] = [];
@@ -131,15 +153,29 @@ function blocks(build: (box: (x: number[], y: number[], z: number[], part: numbe
 }
 /** The corners of a car's body and cabin, which are all that shows from further off. */
 const FEW = 60;
-/** Body, cabin, headlights and tail lights. */
-const carShape = () => blocks((box) => {
-  box([-2.2, 2.2], [-0.9, 0.9], [0.25, 0.95], 0);
-  box([-1.5, 0.95], [-0.78, 0.78], [0.95, 1.5], 1, 0.4);
-  for (const y of [-0.75, 0.45]) {
-    box([2.2, 2.24], [y, y + 0.3], [0.55, 0.75], 2);
-    box([-2.24, -2.2], [y, y + 0.3], [0.6, 0.78], 3);
-  }
-});
+/** Body, cabin, headlights and tail lights, trim and tyres. */
+function carShape() {
+  const boxes = blocks((box) => {
+    box([-2.2, 2.2], [-0.9, 0.9], [0.3, 0.92], 0, 0.1);
+    box([-1.55, 1.0], [-0.8, 0.8], [0.92, 1.46], 1, 0.75);
+    box([-2.23, 2.23], [-0.91, 0.91], [0.2, 0.42], 7);
+    for (const y of [-0.8, 0.45]) {
+      box([2.12, 2.21], [y, y + 0.35], [0.6, 0.75], 2);
+      box([-2.21, -2.12], [y, y + 0.35], [0.66, 0.82], 3);
+    }
+  });
+  const tyres: number[] = [];
+  for (const x of [-1.38, 1.36])
+    for (const side of [-1, 1])
+      for (let k = 0; k < 8; k++) {
+        const [a, b] = [k, k + 1].map((i) => (i * Math.PI) / 4),
+          at = (t: number, y: number) => [x + 0.33 * Math.cos(t), side * y, 0.33 + 0.33 * Math.sin(t)],
+          out = [Math.cos((a + b) / 2), 0, Math.sin((a + b) / 2)];
+        for (const p of [at(a, 0.7), at(b, 0.7), at(b, 0.93), at(a, 0.7), at(b, 0.93), at(a, 0.93)]) tyres.push(...p, 7, ...out);
+        for (const p of [[x, side * 0.93, 0.33], at(a, 0.93), at(b, 0.93)]) tyres.push(...p, 7, 0, side, 0);
+      }
+  return new Float32Array([...boxes, ...tyres]);
+}
 /** Legs, shirt and head. */
 const personShape = () => blocks((box) => {
   box([-0.14, 0.14], [-0.18, 0.18], [0, 0.85], 4);
@@ -256,12 +292,14 @@ export class BeamScene {
   shares: Share[] = [];
   /** The landmarks. */
   marks: Piece[] = [];
+  /** Roads with their lanes, and what stands along them. */
+  declare nearby: Near;
   /** The tiles, row by row from the north-west. */
   quarters: Quarter[] = [];
   actors: Actor[] = [];
   declare vao: Record<"cars" | "lamps", WebGLVertexArrayObject>;
   declare count: Record<"carCorners" | "lamps", number>;
-  /** For broad crowns and for palms: shapes for close by, further off and the distance, with their corner counts. */
+  /** For broad crowns and for palms: shapes from close by to the distance, with their corner counts. */
   declare crowns: { vao: WebGLVertexArrayObject; corners: number }[][];
   loops: Loop[] = [];
   movers: Movers[] = [];
@@ -279,7 +317,8 @@ export class BeamScene {
   /** Where and how wide the two shadow maps were last drawn. */
   shaded = { x: 0, y: 0, half: 0 };
   closeUp = { x: 0, y: 0, half: 0 };
-  /** Per tile: its layers in the half-size and the sharp photos, of its own ground, and in the photos of 4 km, or -1. */
+  /** Per tile: its layers in the half-size and the sharp photos, of its own ground, and in the photos of 4 km, or -1. To the right
+   *  of a row of these, the same tiles' layers of roads on the ground and on bridges. */
   slots = new Int16Array(0);
   photos: Photos[] = [];
   /** Layers of ground and shore that no tile uses. */
@@ -365,11 +404,12 @@ export class BeamScene {
       }
     );
     const { cols, rows } = area;
-    this.slots = new Int16Array(4 * cols * rows).fill(-1);
+    this.slots = new Int16Array(8 * cols * rows).fill(-1);
     gl.activeTexture(gl.TEXTURE0 + 11);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
     this.place();
+    this.nearby = new Near(this);
     // Room for the tiles' own ground and shores.
     this.spare = Array.from({ length: PLOTS }, (_, i) => PLOTS - 1 - i);
     for (const [unit, format, size, filter] of [[19, gl.R32F, OWN + 3, gl.NEAREST], [20, gl.R8, SHORE, gl.LINEAR]] as const) {
@@ -440,7 +480,8 @@ export class BeamScene {
     await bring(photo(12, path + "whole-small.webp"), photo(1, around + "photo-small.webp"));
     const results = await bring(
       photo(12, path + "whole.webp", this.small ? 2016 : undefined),
-      get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks).then((models) => this.landmarks(models))
+      get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks).then((models) => this.landmarks(models)),
+      get("assets/beam/props.bin").then((r) => r.arrayBuffer()).then((props) => this.nearby.load(props))
     );
     results.push(...(await bring(photo(1, around + "photo.webp", this.small ? 1600 : undefined))));
     const failed = results.find((result) => result.status === "rejected");
@@ -489,14 +530,14 @@ export class BeamScene {
   place() {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + 11);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16I, this.area.cols, this.area.rows, 0, gl.RGBA_INTEGER, gl.SHORT, this.slots);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16I, 2 * this.area.cols, this.area.rows, 0, gl.RGBA_INTEGER, gl.SHORT, this.slots);
   }
-  /** Set one of the four numbers of every tile that a photo of `side` tiles a side covers. */
+  /** Set one of the numbers of every tile that a photo of `side` tiles a side covers. */
   mark(key: number, side: number, slot: number, layer: number) {
     const { cols, rows } = this.area,
       across = Math.ceil(cols / side),
       [col, row] = [(key % across) * side, Math.floor(key / across) * side];
-    for (let j = row; j < Math.min(rows, row + side); j++) for (let i = col; i < Math.min(cols, col + side); i++) this.slots[4 * (j * cols + i) + slot] = layer;
+    for (let j = row; j < Math.min(rows, row + side); j++) for (let i = col; i < Math.min(cols, col + side); i++) this.slots[4 * ((2 * j + (slot >> 2)) * cols + i) + (slot & 3)] = layer;
     this.place();
   }
 
@@ -532,6 +573,7 @@ export class BeamScene {
         else files.push({ away: away + set.wait, fetch: () => this.photo(area.file(file, key % across, Math.floor(key / across)), set, key, arrived) });
       }
     }
+    this.nearby.stream(shot, now, files);
     files.sort((a, b) => a.away - b.away);
     for (const { fetch } of files) {
       if (this.fetching >= 8 || now < this.quiet) break;
@@ -691,7 +733,7 @@ export class BeamScene {
       if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name));
       return cache.get(name)!;
     };
-    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose", "", "slots", "whole", "skyMap", "groundMap", "shadowMoving", "", "", "", "relief", "shore", "mid"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
+    ["photo", "wide", "wideWater", "water", "glow", "heights", "", "shadow", "sharp", "shadowClose", "", "slots", "whole", "skyMap", "groundMap", "shadowMoving", "", "", "", "relief", "shore", "mid", "lanes"].forEach((name, unit) => name && gl.uniform1i(at(name), unit));
     gl.uniform1i(at("ground"), 5);
     return { program, at };
   }
@@ -833,11 +875,12 @@ export class BeamScene {
     };
     this.crowns = [
       [
+        treeShape([[0, 0], [0.6, 0.03], [0.9, 0.17], [1, 0.36], [0.98, 0.54], [0.84, 0.73], [0.55, 0.9], [0, 1]], 13),
         treeShape([[0, 0.04], [0.72, 0.1], [1, 0.38], [0.93, 0.64], [0.55, 0.9], [0, 1]], 8),
         treeShape([[0, 0.12], [0.86, 0.02], [1, 0.42], [0.55, 0.86], [0, 1]], 5),
         treeShape([[0, 0], [1, 0.4], [0, 1]], 4).subarray(0, 72),
       ],
-      [palmShape(13), palmShape(6), palmShape(6)],
+      [finePalm(22), palmShape(13), palmShape(6), palmShape(6)],
     ].map((shapes) =>
       shapes.map((shape) => {
         const vao = start(shape);
@@ -896,7 +939,9 @@ export class BeamScene {
     const gl = this.gl;
     for (const model of models) {
       const [x, y, z] = model.entry.middle;
-      this.marks.push({ x, y, z, reach: 500, limit: SKYLINE, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
+      // What only shows its detail from close by is too small to see from afar.
+      const limit = (model.entry.near > 1800 ? SKYLINE : 8000) * (this.small ? 0.6 : 1);
+      this.marks.push({ x, y, z, reach: 500, limit, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
     }
     const table = landmarkMesh({ materials, models: [] }).materials;
     gl.activeTexture(gl.TEXTURE0 + 10);
@@ -926,6 +971,8 @@ export class BeamScene {
     const gl = this.gl;
     use(this.programs.marks);
     gl.uniform1i(this.programs.marks.at("materials"), 10);
+    gl.vertexAttrib4f(4, 0, 0, 0, 0); // each stands once, in its own place
+    gl.vertexAttrib1f(5, 1);
     for (const { shape } of this.marks) {
       if (!shape?.mark) continue;
       const { middle, radius, near, levels } = shape.mark;
@@ -977,7 +1024,7 @@ export class BeamScene {
           const { x, y, z, reach, first, count } = grove;
           if ((!casting && apart(shot, grove) > this.near) || !seen(x, y, z, reach)) continue;
           const away = Math.hypot(x - eye[0], y - eye[1]);
-          const { vao, corners } = crowns[casting === 1 || away >= 1400 ? 2 : away < 650 ? 0 : 1];
+          const { vao, corners } = crowns[casting === 1 || away >= 1400 ? 3 : away >= 650 ? 2 : away >= 420 ? 1 : 0];
           gl.bindVertexArray(vao);
           gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
           gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, GROVE, GROVE * first);
@@ -1061,6 +1108,7 @@ export class BeamScene {
     }
     this.drawMarks(casting, use, shot, seen);
     this.drawTrees(casting, use, shot, seen);
+    this.nearby.draw(casting, use, shot, seen);
     if (casting === 1 || eye[2] > 2600) return;
     use(this.programs.cars);
     gl.uniform1f(this.programs.cars.at("moving"), 0);
@@ -1073,9 +1121,13 @@ export class BeamScene {
         const away = Math.hypot(x - eye[0], y - eye[1]) - reach;
         if (away > 2600 || !seen(x, y, z, reach)) continue;
         gl.vertexAttribPointer(0, 4, gl.UNSIGNED_SHORT, false, GROVE, GROVE * first);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, away > 700 ? FEW : this.count.carCorners, count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, this.corners(away), count);
       }
     }
+  }
+  /** How much of a car's shape to draw at a distance. */
+  corners(away: number) {
+    return away > 300 ? FEW : this.count.carCorners;
   }
 
   /** Upload positions once for both the moving shadow map and the camera. */
@@ -1088,6 +1140,7 @@ export class BeamScene {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, places, 0, 5 * mover.count);
     }
+    this.nearby.flows(eye[2] > 2600 ? null : clock);
   }
 
   drawMovers(use: (p: Program) => void, height: number, casting = false) {
@@ -1099,6 +1152,7 @@ export class BeamScene {
       gl.bindVertexArray(vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, !walking && (casting || height > 900) ? FEW : corners, count);
     }
+    this.nearby.drawFlows(use, casting ? 900 : height);
     for (const actor of this.actors) actor.draw(this, use, casting);
   }
 

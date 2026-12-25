@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://kestrel-autonomy.com/</loc>
+    <image:image><image:loc>https://kestrel-autonomy.com/live/assets/home/station.webp</image:loc></image:image>
+    <image:image><image:loc>https://kestrel-autonomy.com/live/assets/home/survey.webp</image:loc></image:image>
+    <image:image><image:loc>https://kestrel-autonomy.com/live/assets/home/lab.webp</image:loc></image:image>
+    <image:image><image:loc>https://kestrel-autonomy.com/live/assets/home/hangar.webp</image:loc></image:image>
+  </url>
+  <url><loc>https://kestrel-autonomy.com/guide</loc></url>
+  <url><loc>https://kestrel-autonomy.com/live/</loc></url>
+  <url><loc>https://kestrel-autonomy.com/live/lab</loc></url>
+  <url><loc>https://kestrel-autonomy.com/live/validation</loc></url>
+  <url><loc>https://kestrel-autonomy.com/live/pilot</loc></url>
+  <url><loc>https://kestrel-autonomy.com/live/beam</loc></url>
+  <url><loc>https://kestrel-autonomy.com/privacy-policy</loc></url>
+  <url><loc>https://kestrel-autonomy.com/terms-of-use</loc></url>
+</urlset>

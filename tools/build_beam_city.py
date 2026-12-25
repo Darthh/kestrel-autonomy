@@ -36,6 +36,7 @@ from PIL import Image
 from scipy import ndimage
 
 import beam_landmarks
+import beam_roads
 from build_survey_atlas import ELEVATION, NAIP_FILES, R, SOFTER, cached, mercator, naip_files
 
 DEST = Path(__file__).resolve().parents[1] / "dashboard/live/assets/beam"
@@ -55,7 +56,7 @@ AROUND = (96000, 126000)              # m east and north of the land round both 
 LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/"
 SURVEYS = ("CA_SanDiegoQL2_2014", "CA_SanDiego_2015_C17_1")
 OVERTURE = "overturemaps-us-west-2/release/2026-12-16.0/"
-THEMES = {"building": "buildings", "building_part": "buildings", "water": "base", "segment": "transportation"}
+THEMES = {"building": "buildings", "building_part": "buildings", "water": "base", "infrastructure": "base", "segment": "transportation"}
 PLANETARY = "https://planetarycomputer.microsoft.com/api/"
 # The squares of 8, 16 and 20 km that the landmarks were measured in: their middle and metres on each side.
 FRAMES = {"san-diego": (32.7089, -117.1620, 8000), "mission-bay": (32.7760, -117.2182, 8000), "la-jolla": (32.8610, -117.2470, 8000),
@@ -337,10 +338,11 @@ def surface_block(job):
 
 NEEDS = {"building": ("id", "subtype", "class", "is_underground", "height", "num_floors", "names"),
          "building_part": ("building_id", "min_height", "height", "num_floors"), "water": ("subtype",),
-         "segment": ("subtype", "class", "road_flags", "rail_flags", "connectors", "speed_limits", "access_restrictions")}
+         "infrastructure": ("class", "source_tags"),
+         "segment": ("subtype", "class", "subclass", "sources", "road_flags", "rail_flags", "connectors", "speed_limits", "access_restrictions")}
 
 
-@functools.lru_cache(maxsize=4)
+@functools.lru_cache(maxsize=8)
 def overture(kind):
     """Overture's features of one kind in the area, with their shapes in metres from its north-west corner."""
     saved = CACHE.parent / f"beam-{kind}.parquet"  # both areas'
@@ -549,12 +551,23 @@ ROADS = {"motorway": 13, "trunk": 13, "primary": 13, "secondary": 11, "tertiary"
 
 
 def roads(surface, ground):
-    """Raised decks as (width, x/y/z rows) and street-light positions as x/y/z rows."""
-    decks, lights = [], []
+    """Raised decks as (width, x/y/z rows) and street-light positions as x/y/z rows. Leaves lamps.npy for build_beam_detail.py:
+    where the pole of each stands, the way its arm points, and whether it is a freeway's."""
+    decks, lamps = [], []
+
+    def lamp(p, ahead, off, z, freeway):
+        """A pole `off` metres to the right of a point, or to the left if negative, with its arm over the road."""
+        side = np.array([-ahead[1], ahead[0]]) * np.sign(off)  # rows run south, so right of (x, y) is (-y, x)
+        x, y = p + side * abs(off)
+        if 0 <= x < WIDTH and 0 <= y < HEIGHT:
+            lamps.append((x, y, ground[int(y), int(x)] if z is None else z, math.atan2(side[1], -side[0]), freeway))
+
     for row in overture("segment"):
         width = ROADS.get(row["class"]) if row["subtype"] == "road" else 6 if row["subtype"] == "rail" else None
         if not width or row["shape"].length < 1:
             continue
+        road = beam_roads.of_segment(row, CACHE.parent) if row["subtype"] == "road" else None
+        width, freeway = round(road.width) if road else width, bool(road and road.kind == beam_roads.FREEWAY)
         raised = [flag["between"] or [0, 1] for flag in (row["road_flags"] or []) + (row["rail_flags"] or [])
                   if "is_bridge" in flag["values"]]
         tunnel = any("is_tunnel" in flag["values"] for flag in (row["road_flags"] or []) + (row["rail_flags"] or []))
@@ -574,40 +587,44 @@ def roads(surface, ground):
                     continue
                 # Carry the deck across lidar gaps, then drop passing trucks.
                 z = np.interp(run, run[known], z[known])
-                decks.append((width, np.column_stack([xy[run], ndimage.median_filter(z, 5, mode="nearest")])))
-        if width >= 8 and not raised:
-            count = int(row["shape"].length // 34)
-            for k in range(count):
-                x, y = row["shape"].interpolate(17 + 34 * k).coords[0]
-                if 0 <= x < WIDTH and 0 <= y < HEIGHT:
-                    lights.append((x, y, ground[int(y), int(x)] + 8))
-    for width, line in decks:
-        if width >= 8:
-            lights.extend(line[2::4] + (0, 0, 7))
-    return decks, np.array(lights)
+                line = np.column_stack([xy[run], ndimage.median_filter(z, 5, mode="nearest")])
+                decks.append((width, line))
+                if road:
+                    for p, q in zip(line[2:-1:5], line[3::5]):
+                        lamp(p[:2], (q - p)[:2] / max(1e-6, np.hypot(*(q - p)[:2])), width / 2 - 0.4, p[2], freeway)
+        if road and not raised:
+            apart = 50 if freeway else 34
+            for k in range(int(row["shape"].length // apart)):
+                p, q = shapely.get_coordinates([row["shape"].interpolate(apart * (k + 0.5) + step) for step in (0, 1)])
+                left = k % 2 and road.back  # by turns on a road with two directions
+                lamp(p, (q - p) / max(1e-6, np.hypot(*(q - p))), -road.left - 0.8 if left else road.right + (1.6 if freeway else 0.8), None, freeway)
+    lamps = np.array(lamps)
+    np.save(CACHE / "lamps.npy", lamps)
+    reach, high = np.where(lamps[:, 4:] > 0, (4.6, 12.0), (2.4, 8.9)).T  # as beam_landmarks/props.py builds them
+    return decks, np.column_stack([lamps[:, 0] + reach * np.cos(lamps[:, 3]), lamps[:, 1] - reach * np.sin(lamps[:, 3]), lamps[:, 2] + high])
 
 
 def parked_cars(surface, ground, deck):
     """x, y, height and heading of cars at the kerb of quiet streets. Their places are made up."""
     rng, cars = np.random.default_rng(8), []
     for row in overture("segment"):
-        width = ROADS.get(row["class"], 0) if row["subtype"] == "road" else 0
+        road = beam_roads.of_segment(row, CACHE.parent) if row["subtype"] == "road" else None
         flags = {value for flag in row["road_flags"] or [] for value in flag["values"]}
-        if row["class"] not in ("residential", "unclassified", "living_street") or "is_tunnel" in flags:
+        if not road or road.kind != beam_roads.LOCAL or "is_tunnel" in flags:
             continue
         line, at = row["shape"], rng.uniform(0, 30)
         while at < line.length - 3:
             a, b = shapely.get_coordinates([line.interpolate(at), line.interpolate(at + 2)])
             along = (b - a) / max(1e-6, np.hypot(*(b - a)))
-            side = rng.choice([-1, 1]) * (width / 2 - 1)
+            side = rng.choice([-1, 1])
             # Traffic keeps to the right. Rows run south, so right of (x, y) is (-y, x).
-            x, y = a + np.array([-along[1], along[0]]) * side
+            x, y = a + np.array([-along[1], along[0]]) * side * (road.right - 1.5)
             if 3 <= x < WIDTH - 3 and 3 <= y < HEIGHT - 3:
                 on = int(y), int(x)
                 z = ground[on]
                 if "is_bridge" in flags and not abs(surface[on] - z) < 1.5:
                     z = deck[on]  # NaN beside the deck, which leaves the car out
-                heading = math.atan2(along[0] * np.sign(side), -along[1] * np.sign(side))
+                heading = math.atan2(along[0] * side, -along[1] * side)
                 if np.isfinite(z):
                     cars.append((x, y, z, heading))
             at += rng.uniform(9, 45)
@@ -620,7 +637,8 @@ WALK = {"footway", "pedestrian", "path", "living_street", "residential", "unclas
 
 
 def network(walking):
-    """Directed stretches of road between junctions: {from: [(to, seconds, points, m/s, raised, half width)]}."""
+    """Directed stretches of road between junctions: {from: [(to, seconds, points, m/s, raised, lanes)]}, the lanes as metres to
+    the right of the points."""
     ways = {}
     for row in overture("segment"):
         kind = row["class"]
@@ -633,7 +651,9 @@ def network(walking):
                   and rule["when"] and rule["when"]["heading"] and not rule["when"]["mode"] and not rule["when"]["using"]}
         raised = [flag["between"] or [0, 1] for flag in row["road_flags"] or [] if "is_bridge" in flag["values"]]
         stops = sorted((c["at"], c["connector_id"]) for c in row["connectors"] or [])
-        half = 0 if walking and kind in ("footway", "path", "pedestrian") else ROADS.get(kind, 4) / 2 + 1.2 if walking else 1.8 if "backward" not in closed else 0
+        road = beam_roads.of_segment(row, CACHE.parent)
+        kerb = [0 if kind in ("footway", "path", "pedestrian") or not road else road.right + 1.2]
+        ahead, back = (kerb, kerb) if walking or not road else (road.lanes(), road.lanes(True) or road.lanes())
         for (a, start), (b, end) in zip(stops, stops[1:]):
             line = shapely.ops.substring(row["shape"], a, b, normalized=True)
             if line.length < 0.5:
@@ -644,9 +664,9 @@ def network(walking):
             up = np.array([any(lo <= a + (b - a) * s <= hi for lo, hi in raised) for s in share])
             seconds = line.length / speed
             if walking or "forward" not in closed:
-                ways.setdefault(start, []).append((end, seconds, xy, speed, up, half))
+                ways.setdefault(start, []).append((end, seconds, xy, speed, up, ahead))
             if walking or "backward" not in closed:
-                ways.setdefault(end, []).append((start, seconds, xy[::-1], speed, up[::-1], half))
+                ways.setdefault(end, []).append((start, seconds, xy[::-1], speed, up[::-1], back))
     return ways
 
 
@@ -705,12 +725,12 @@ def streets(ground, deck, built):
                 back = way_back(ways, at, start, used, 3 * seconds[1]) if spent >= aim and at != start else None
                 if not back or not seconds[0] < spent + sum(w[1] for w in back) < 3 * seconds[1]:
                     continue
-                points = []
-                for _, _, xy, speed, up, half in trip + back:
+                points, lane = [], rng.random()  # each loop keeps to the inner or the outer lanes
+                for _, _, xy, speed, up, lanes in trip + back:
                     step = np.gradient(xy, axis=0)
                     step /= np.maximum(np.hypot(*step.T), 1e-6)[:, None]
                     # Keep right: rows run south, so right of (x, y) is (-y, x).
-                    points += [(*p, speed, u) for p, u in zip(xy + np.column_stack([-step[:, 1], step[:, 0]]) * half, up)]
+                    points += [(*p, speed, u) for p, u in zip(xy + np.column_stack([-step[:, 1], step[:, 0]]) * lanes[int(lane * len(lanes))], up)]
                 points = np.array(points)
                 points = points[np.concatenate([[True], np.hypot(*np.diff(points[:, :2], axis=0).T) > 1.5])]
                 if len(points) < 6 or np.abs(points[:, :2] - points[:, :2].mean(0)).max() > 7000:
@@ -762,6 +782,63 @@ def boats(square):
                 if own(square, *ring.mean(0)[::-1]):
                     out.append((shapely.Polygon(ring), min(9.0, 0.8 + 0.13 * long)))
     return out
+
+
+def wired(woods):
+    """Which trees are really the wires of a power line, which look like tall, thin crowns to the lidar."""
+    thin = np.flatnonzero((woods[:, 2] > 8) & (woods[:, 3] < 2.6))
+    lines = [(row["shape"], 22 if row["class"] == "power_line" else 5) for row in overture("infrastructure") if row["class"] in ("power_line", "minor_line")]
+    found = np.zeros(len(woods), bool)
+    if lines and len(thin):
+        near = shapely.STRtree(shapely.points(woods[thin, :2])).query([line for line, _ in lines], predicate="dwithin", distance=[reach for _, reach in lines])[1]
+        found[thin[near]] = True
+    return found
+
+
+def berths():
+    """Footprints of the boats packed side by side along the mapped docks of the marinas, where boats() sees one pale mass."""
+    picture, water, k, found = raster("photo"), raster("water"), PX / TILE, []
+    for row in overture("infrastructure"):
+        if row["class"] != "pier" or row["shape"].geom_type != "LineString":
+            continue
+        line = np.asarray(row["shape"].coords)
+        for a, b in zip(line, line[1:]):
+            long = np.hypot(*(b - a))
+            if long < 8 or not (np.minimum(a, b) > 40).all() or not (np.maximum(a, b) < (WIDTH - 40, HEIGHT - 40)).all():
+                continue
+            along = (b - a) / long
+            for side in (np.array([-along[1], along[0]]), np.array([along[1], -along[0]])):
+                # Rows along the dock and columns away from it, 0.3 m apart. Hulls are pale, and water and docks are not.
+                t, o = np.arange(0, long, 0.3), np.arange(1.5, 27, 0.3)
+                spots = a + t[:, None, None] * along + o[None, :, None] * side
+                low = np.floor(spots.min((0, 1)) * k).astype(int) - 2
+                high = np.ceil(spots.max((0, 1)) * k).astype(int) + 3
+                window = np.array(picture[low[1]:high[1], low[0]:high[0]]).max(axis=2)
+                at = (spots * k - low - 0.5).astype(np.float32)
+                pale = cv2.remap(window, at[..., 0], at[..., 1], cv2.INTER_LINEAR) > 158
+                x, y = np.moveaxis(spots.astype(int), 2, 0)
+                pale &= water[y, x] > 0
+                moored = np.pad(pale[:, 6:20].mean(axis=1) > 0.45, 1).astype(int)
+                for start, end in zip(np.flatnonzero(np.diff(moored) > 0), np.flatnonzero(np.diff(moored) < 0)):
+                    parts = max(1, round((end - start) * 0.3 / 4.4))
+                    for from_, to in zip(*(np.linspace(start, end, parts + 1)[j:j + parts].astype(int) for j in (0, 1))):
+                        beam = (to - from_) * 0.3
+                        inner = pale[from_ + (to - from_) // 4:max(to - (to - from_) // 4, from_ + 1)].mean(axis=0) > 0.3
+                        inner = ndimage.binary_closing(np.pad(inner, 6), np.ones(6))[6:-6]  # across windows and cockpits
+                        gap = np.flatnonzero(~inner[6:])
+                        reach = 1.5 + 0.3 * (6 + (gap[0] if len(gap) else len(inner) - 6)) - 0.6
+                        if beam < 1.5 or not 5 < reach < 26 or reach < 1.7 * beam:
+                            continue
+                        half, middle = min(beam, reach / 2.4) / 2, a + along * (from_ + to) * 0.15
+                        ring = [middle + along * u + side * v for u, v in ((-half, 0.6), (half, 0.6), (half, 0.6 + reach), (-half, 0.6 + reach))]
+                        found.append((shapely.Polygon(ring), min(9.0, 0.8 + 0.13 * reach)))
+    # Where docks meet, two of them may claim the same hull: the longer one is right.
+    found.sort(key=lambda berth: -berth[0].area)
+    tree, gone = shapely.STRtree([hull for hull, _ in found]), set()
+    for k, (hull, _) in enumerate(found):
+        if k not in gone:
+            gone |= {j for j in tree.query(hull, predicate="intersects") if j > k and found[j][0].intersection(hull).area > 0.25 * found[j][0].area}
+    return [berth for k, berth in enumerate(found) if k not in gone]
 
 
 def trees(square):
@@ -1138,20 +1215,36 @@ def build(area, cache, pictures=True):
         for a, b in zip(line, line[1:]):
             draw(deck, np.array([a[:2], b[:2]]), lambda window, at, z=float(a[2] + b[2]) / 2, width=width: cv2.line(window, at[0].tolist(), at[1].tolist(), z, max(1, int(width) - 2)))
     surf = breakers()  # it is as pale as a boat
-    afloat = [(hull, tall) for some in everywhere(boats) for hull, tall in some if not taken(hull) and not surf[int(hull.centroid.y) // 20, int(hull.centroid.x) // 20]]
+    afloat = [(hull, tall) for hull, tall in berths() if not taken(hull)]
+    docked = shapely.STRtree([hull for hull, _ in afloat])
+    afloat += [(hull, tall) for some in everywhere(boats) for hull, tall in some if not taken(hull) and not surf[int(hull.centroid.y) // 20, int(hull.centroid.x) // 20]
+               and not len(docked.query(hull, predicate="intersects"))]
+    hulls = []  # x, y, waterline, heading and length for build_beam_detail.py, whose boats take the place of plain blocks
     for hull, tall in afloat:
         if shapely.box(0, 0, WIDTH, HEIGHT).contains(hull):
             level = float(ground[int(hull.centroid.y), int(hull.centroid.x)])
-            base = 0.3 if level < 1.5 else level + 0.3  # at sea, or on a reservoir
-            city.append((hull, base, base + tall, True, 0))
+            base = 0.0 if level < 1.5 else level  # at sea, or on a reservoir
+            a, b, c, _, _ = np.asarray(hull.exterior.coords)
+            along = max(a - b, b - c, key=lambda side: np.hypot(*side))
+            long = np.hypot(*along)
+            if hull.area < long * long / 4.6:  # a floating dock
+                city.append((hull, base + 0.1, base + 0.7, True, 0))
+                continue
+            hulls.append((hull.centroid.x, hull.centroid.y, base, math.atan2(-along[1], along[0]), long))
+            blocks.append((hull, base + 0.3, base + 0.3 + tall))
+    np.save(CACHE / "afloat.npy", np.array(hulls))
+    deck.flush()
     loops = streets(ground, deck, built)
     cars = parked_cars(top, ground, deck)
     print(f"{sum(1 for c in city if c[4])} pitched roofs, {len(afloat)} boats and docks, {len(cars)} cars", flush=True)
     built.flush()
     woods = np.concatenate(everywhere(trees, workers=6))
+    woods = woods[~wired(woods)]
     print(f"{len(woods)} trees", flush=True)
     kinds = write(dest, city, decks, lights, woods, cars, blocks, loops, models)
     changed = washed(raster("photo"), models)
+    if not pictures:  # a new landmark asks for a sharp photo of its tile
+        changed |= {place for place in np.ndindex(ROWS, COLS) if kinds[place] == 2 and not (dest / f"photo-{place[0]:02}{place[1]:02}.avif").exists()}
     save_photos(dest, kinds, None if pictures else changed)
 
 

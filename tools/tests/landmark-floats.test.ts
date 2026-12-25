@@ -56,6 +56,7 @@ async function floating(area: string) {
       return up + b[2] < Math.max(...spots) + 2;
     });
     if (entry.name === "Fleet Science Center roofs") continue; // they stand on the surveyed building
+    if (entry.name === "Torrey Pines Gliderport") continue; // its paragliders fly
     const queue = boxes.filter((_, i) => held[i]);
     for (let a = queue.pop(); a; a = queue.pop())
       boxes.forEach((b, i) => {

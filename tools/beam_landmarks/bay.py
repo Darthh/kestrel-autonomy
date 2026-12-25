@@ -263,11 +263,11 @@ def immaculata(city):
             nave = rect(6, long, y0, y1)
             m.prism(nave, -1, z, "oldcream" if z < 10 else "cream", foot=0)
             m.solid(nave, -1, z + 2)
-        m.gable(6, long, -7.5, 7.5, 14.5, 3.2, "tile", "cream", 0.5)
+        m.gable(6, long, -7.5, 7.5, 14.5, 3.2, "clay", "cream", 0.5)
         for f in (-1, 1):
             p, q = (6, 13.4 * f, 6.6), (long, 13.4 * f, 6.6)
             r, s = (long, 7.5 * f, 9.6), (6, 7.5 * f, 9.6)
-            m.faces([[p, q, r, s][::f * -1]], "tile")
+            m.faces([[p, q, r, s][::f * -1]], "clay")
         for ring_ in (rect(-9, 9, -17, 17), rect(-17, 9, -8, 8)):  # transepts and apse
             m.prism(ring_, -1, 14.5, "cream", "gravel")
             cornice(m, ring_, 13.9, 0.4, 0.7)

@@ -1,3 +1,21 @@
+/*
+  Content-Usage: search=y, ai-use=y, train-ai=y
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+/llms*.txt
+  Access-Control-Allow-Origin: *
+/live/*.json
+  Access-Control-Allow-Origin: *
+/.well-known/*
+  Access-Control-Allow-Origin: *
+/.well-known/api-catalog
+  Content-Type: application/linkset+json
+/openapi.json
+  Content-Type: application/vnd.oai.openapi+json
+  Access-Control-Allow-Origin: *
+/pricing.json
+  Access-Control-Allow-Origin: *
 # No other site may put the sign-in page in a frame.
 /sign-in*
   X-Frame-Options: DENY

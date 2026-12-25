@@ -30,7 +30,7 @@ const signed = (word: number) => (word << 16) >> 16;
 /** Where the Python camera has three of the movers on one tile, 100 s in: metres from the middle of its square. */
 const PYTHON: { tile: number; middle: [number, number]; movers: [walking: boolean, number: number, there: Vec3][] } = {
   tile: 1545, middle: [9000, -9500],
-  movers: [[false, 0, [-3707.08, 4448.71, 3.4]], [false, 20, [-4300.27, 3642.86, 8.12]], [true, 158, [-3116.96, 3804.19, 2.99]]],
+  movers: [[false, 0, [-3992.63, 3371.28, 3.5]], [false, 20, [-4198.55, 3686.96, 3.71]], [true, 264, [-3295.5, 3642.03, 3.47]]],
 };
 
 /** Corners of a mesh in metres, with each vertex's facing and seed. */

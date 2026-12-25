@@ -151,6 +151,7 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          include-hidden-files: true  # Include the public .well-known discovery files.
 
   regression:
     name: Regression report against the base branch
@@ -214,6 +215,11 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: github-pages
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm ci --omit=dev --ignore-scripts
 
       - name: Deploy the site (wrangler.jsonc)
         run: |
