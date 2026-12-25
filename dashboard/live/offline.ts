@@ -63,7 +63,7 @@ sw.addEventListener("message", (e) => {
       "fp1", "liutyi", "gerbera", "molniya", "ram2x", "mq28",
       "fpv", "vampire", "orlan10", "leleka", "shark",
       "tb2", "mohajer6", "ch95", "wingloong2", "hermes900",
-    ].map((x) => "assets/aircraft/" + x + ".glb"),
+    ].flatMap((x) => ["assets/aircraft/" + x + ".glb", "assets/aircraft/thumb/" + x + ".webp"]),
     "scene.js",
     "survey-map.js",
     "tactical.js",

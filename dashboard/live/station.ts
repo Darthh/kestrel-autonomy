@@ -783,11 +783,9 @@ const planModels = (p: Plan) => [p.profile, ...p.fleet];
 function modelReady(id: string) {
   if (rec && planModels(rec.plan).includes(id)) render();
   if ($("plannedModel") && draft?.profile === id) previewModel($<HTMLCanvasElement>("plannedModel"), id);
-  const thumbnail = document.querySelector<HTMLCanvasElement>('#modelShelf [data-model="' + id + '"] canvas');
-  if (thumbnail) previewModel(thumbnail, id);
   if ($<HTMLButtonElement | null>("plane")?.value === id) ($<HTMLButtonElement>("plane").onchange as () => void)();
 }
-// Fetch only the models a plan flies; the hangar fetches the rest when it opens.
+// Fetch only the models a plan flies; the hangar fetches each of the others when it is chosen.
 const loadPlanModels = (p: Plan) => loadModels(modelReady, planModels(p)).catch((e: Error) => console.warn(e.message));
 function hangarPicker(id: string, label: string, items: Record<string, string>, selected: string) {
   const rows = Object.entries(items).map(([value, text]) =>
@@ -918,7 +916,9 @@ const actions: Record<string, (initial?: string) => unknown> = {
             ([id, name]) =>
               '<button data-model="' +
               id +
-              '"><canvas width="384" height="240"></canvas><b>' +
+              '"><img src="assets/aircraft/thumb/' +
+              id +
+              '.webp" width="384" height="240" loading="lazy" alt=""><b>' +
               aircraftFlag(id) +
               name +
               "</b><small></small></button>"
@@ -931,7 +931,8 @@ const actions: Record<string, (initial?: string) => unknown> = {
       plane = $<HTMLButtonElement>("plane"),
       spin = $<HTMLInputElement>("spinRotor");
     each("#modelShelf button", (b) => {
-      previewModel(b.querySelector("canvas")!, b.dataset.model!);
+      const picture = b.querySelector("img")!;
+      picture.onerror = () => (picture.style.visibility = "hidden");
       b.onclick = () => {
         plane.value = b.dataset.model!;
         (plane.onchange as () => void)();
@@ -1011,9 +1012,10 @@ const actions: Record<string, (initial?: string) => unknown> = {
         aircraftReference(entry);
       $("modelActions").innerHTML = btn("choosePlane", "Use in plan", true) +
         "<small>Simulation preset · Visual model</small>" + debutNote(entry.debut);
+      // Drawn now if it is loaded, and by modelReady when it arrives.
+      loadModels(modelReady, [id]).catch((e: Error) => console.warn(e.message));
       setAngle("studio");
     };
-    loadModels(modelReady).catch((e: Error) => console.warn(e.message));
     catalog.apply("all");
   },
   choosePlane: () => {
