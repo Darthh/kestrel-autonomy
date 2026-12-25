@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -28,6 +29,13 @@ Zone areaZone(std::vector<Vec2> ring, bool keep_in);
 
 // True if `p` is inside any of the zones at time t (no margin).
 bool coveredByAny(const Vec2& p, const std::vector<Zone>& zones, double t);
+
+// How far `p` is inside the deepest zone active at time t, widened by `margin`; <= 0 outside them all.
+double zoneDepth(const Vec2& p, const std::vector<Zone>& zones, double margin, double t);
+// From within the margin of a zone, the point straight out of it to go to first: a slanting way out comes nearer to
+// the zone before it leaves, and the safety monitor stops the vehicle there for good. Nothing from a clear start, or
+// where zones overlap and that point is in another's margin.
+std::optional<Vec2> straightOut(const Vec2& start, const std::vector<Zone>& zones, double margin, double t);
 
 // True if `p` is within `margin` of a zone active at time t.
 bool insideAnyZone(const Vec2& p, const std::vector<Zone>& zones, double margin, double t);

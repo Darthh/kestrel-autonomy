@@ -16,7 +16,7 @@ import {
 import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.ts";
 import { clock } from "../../dashboard/live/geography.ts";
 import { guidePosition } from "../../dashboard/live/tutorial.ts";
-import { pickerWindow } from "../../dashboard/live/motion.ts";
+import { pickerWindow, pressWatch } from "../../dashboard/live/motion.ts";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.ts";
 import {
   countries,
@@ -567,4 +567,28 @@ test("Tutorial text leaves the aircraft selector and its arrow clear on phones",
     assert.ok(pos.x >= target.left && pos.x <= target.left + target.width);
     assert.ok(pos.top >= pos.y + 88 || pos.left > pos.x + 24);
   }
+});
+
+test("a list is not redrawn while one of its buttons is held down", () => {
+  const page = new EventTarget();
+  let now = 0;
+  const pressed = pressWatch(page, () => now);
+  const send = (type: string, on = "button") =>
+    page.dispatchEvent(Object.defineProperty(new Event(type), "target", { value: { closest: (names: string) => names.split(",").includes(on) || null } }));
+  assert.equal(pressed(), false);
+  send("pointerdown");
+  assert.equal(pressed(), true);
+  send("pointerup");
+  assert.equal(pressed(), false);
+  send("pointerdown", "canvas"); // the map may be dragged while it plays
+  assert.equal(pressed(), false);
+  send("pointerdown");
+  now = 1500; // let go outside the window, say
+  assert.equal(pressed(), false);
+});
+
+test("a finger can draw on the station's map", () => {
+  // Leaflet lets it scroll the page as soon as dragging the map is off, and the browser then cancels the drawing.
+  const css = readFileSync(new URL("../../dashboard/live/station.css", import.meta.url), "utf8");
+  assert.match(css, /#geo-map\.drawing \{[^}]*touch-action:none/);
 });

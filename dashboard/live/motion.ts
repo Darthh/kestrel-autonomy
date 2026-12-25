@@ -5,6 +5,17 @@
 // One bar under the current tab, on the bottom edge of `header`, moved with transform and width
 // so a quick run of picks reverses smoothly. The first placement jumps there, so the page does not
 // open with a slide from the left.
+/** Watches for a button or a row of a list being held down, and says whether one is. Redrawing a list replaces what
+ *  is held, and the browser then reports no click. Forgets a press after a second, as its release may never come. */
+export function pressWatch(page: EventTarget = window, now = () => performance.now()): () => boolean {
+  let since = -Infinity;
+  page.addEventListener("pointerdown", (e) => {
+    if ((e.target as Element).closest("button,summary,li,a")) since = now();
+  }, true);
+  for (const end of ["pointerup", "pointercancel"]) page.addEventListener(end, () => (since = -Infinity), true);
+  return () => now() - since < 1000;
+}
+
 export function slidingUnderline(nav: HTMLElement, header: HTMLElement): () => void {
   const pill = document.createElement("span");
   pill.className = "nav-pill";

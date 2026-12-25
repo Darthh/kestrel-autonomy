@@ -145,6 +145,9 @@ class Mission {
   bool allows(const Vec3& position) const;  // inside the fence and clear of the no-fly zones
   bool steered() const { return steered_ && steerable(); }
   std::size_t nextWaypoint() const { return next_wp_; }
+  bool skipped(std::size_t waypoint) const { return skipped_[waypoint] != 0; }  // passed over: in a closed area, or by a building
+  // On its way home or down, for whatever reason but a finished survey.
+  bool returning() const { return !rth_reason_.empty() || commanded_return_ || land_requested_ || emergency_; }
   bool wingMode() const { return wing_; }
   int waveOffs() const { return wave_offs_; }
   bool releaseRequested() const { return release_; }  // a skill asked to drop the slung load
@@ -211,6 +214,7 @@ class Mission {
   Scenario s_;
   Vec3 home_ = Vec3::Zero();
   std::vector<Vec3> waypoints_;
+  std::vector<char> skipped_;  // for each waypoint
   std::vector<char> transit_;
   std::size_t next_wp_ = 0;
   Vec3 plan_start_ = Vec3::Zero();  // where the leg to the first waypoint starts

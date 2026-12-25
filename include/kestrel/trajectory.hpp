@@ -45,6 +45,7 @@ class MinSnapTrajectory {
   double scale_ = 1.0;         // time stretch applied after the solve
   Sample raw(double t) const;  // unscaled
   void solve(const std::vector<Vec3>& points, const Vec3& start_velocity, const std::vector<char>& stop);
+  void solve(const std::vector<Vec3>& points, const Vec3& start_velocity, int from, int to);  // between two stops
 };
 
 }  // namespace kestrel

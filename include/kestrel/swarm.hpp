@@ -36,6 +36,7 @@ class CbbaAgent {
     int relaying = -1;
     int relay_ended = -1;
     double ended_seen = -1.0;
+    bool returning = false;   // on its way home: it does not go out as a relay either
     std::vector<Vec2> route;  // the waypoints the sender has left to fly, so others can predict where it will be
   };
 

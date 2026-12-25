@@ -248,7 +248,8 @@ int run(const Options& o) {
       const std::size_t n = link.read(in, sizeof(in), end - wallTime());
       if (link.datagrams() && n > 0) parser.clear();  // whole frames per datagram: none pieced together from two senders
       parser.feed(in, n);
-      bool ours = !craft.known();
+      if (n > 0 && !craft.known()) link.answer();  // before take(), which asks a new aircraft for its telemetry
+      bool ours = false;
       while (const auto f = parser.next()) {
         if (!craft.take(*f, now())) continue;
         ours = true;
@@ -258,7 +259,7 @@ int run(const Options& o) {
           sim_time = std::max(sim_time, boot_ms / 1e3);
         }
       }
-      if (n > 0 && ours) link.answer();
+      if (ours) link.answer();
     } while (!stopped && wallTime() < end);
   };
 

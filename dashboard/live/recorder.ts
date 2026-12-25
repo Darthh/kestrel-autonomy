@@ -285,6 +285,11 @@ export function explain([t, id, kind, detail]: EngineEvent, state: Pick<StateSam
     alert_warning: ["Critical", "Traffic: maneuver now", "An aircraft is about to come too close. " + detail],
     alert_clear: ["Resolved", "Traffic clear", "No tracked aircraft raises an alert any more."],
     handoff: ["Advisory", "Lane reassigned", detail],
+    lane_blocked: [
+      "Warning",
+      lane ? "Lane " + (+lane[1] + 1) + " not searched" : "Lane not searched",
+      "An end of it is in a no-fly zone or too close to a building, so it could not be flown.",
+    ],
     lane_done: [
       "Info",
       lane ? "Lane " + (+lane[1] + 1) + " completed" : "Lane completed",

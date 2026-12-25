@@ -104,11 +104,13 @@ def data(path, assets=None):
             try:
                 with urllib.request.urlopen(SOURCE.format(place) + path, timeout=60) as reply:
                     content = reply.read(1 << 26)
-                break
             except urllib.error.HTTPError as error:
                 if error.code != 404 or place == "main":
                     raise
-        if not right(content):
+                continue
+            if right(content):  # a copy installed from main still has the last release's number
+                break
+        else:
             raise ValueError(f"{path} does not match this version of Kestrel: update the package")
         kept.parent.mkdir(parents=True, exist_ok=True)
         part = kept.with_name(f"{kept.name}.{os.getpid()}.part")

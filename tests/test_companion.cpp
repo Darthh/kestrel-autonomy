@@ -28,9 +28,13 @@ struct FakePx4 {
   std::uint32_t mode = kPosctl;
   bool armed = true;
   int deaf = 0;  // landing orders that get lost on the way
+  double every = 0.0;  // s between positions, until a request for more arrives
+  int unheard = 0;     // requests for more positions that get lost on the way
+  std::uint8_t type = 2;  // MAV_TYPE
   float sigma = 0.4f;
   std::int8_t battery = 90;
   std::set<std::uint32_t> silent;
+  double next_position = 0.0;
   std::vector<Vec3> sent, track;
   std::set<std::uint16_t> commands;
   std::vector<std::string> said;
@@ -50,6 +54,7 @@ struct FakePx4 {
       } else if (const auto c = mav::decode<mav::CommandLong>(*f)) {
         commands.insert(c->command);
         if (c->command == mav::kNavLand && deaf-- <= 0) mode = kAutoLand, v = Vec3(0.0, 0.0, 1.5);
+        if (c->command == kAskForMessage && c->param1 == float(mav::LocalPositionNed::kId) && unheard-- <= 0) every = 0.0;
       }
     }
   }
@@ -66,12 +71,12 @@ struct FakePx4 {
     if (p.z() >= 0.0 && mode == kAutoLand) armed = false;
     track.push_back(p);
     mav::Heartbeat h;
-    h.custom_mode = mode, h.type = 2, h.autopilot = 12, h.base_mode = armed ? 128 : 0;
+    h.custom_mode = mode, h.type = type, h.autopilot = 12, h.base_mode = armed ? 128 : 0;
     tell(h);
     mav::LocalPositionNed l;
     l.x = static_cast<float>(p.x()), l.y = static_cast<float>(p.y()), l.z = static_cast<float>(p.z());
     l.vx = static_cast<float>(v.x()), l.vy = static_cast<float>(v.y()), l.vz = static_cast<float>(v.z());
-    tell(l);
+    if (t >= next_position) tell(l), next_position = t + every;
     mav::SysStatus s;
     s.battery_remaining = battery;
     tell(s);
@@ -211,6 +216,20 @@ TEST(Companion, GoesBackToTheLastWaypointToLandThere) {
   EXPECT_LT((px4.p.head<2>() - Vec2(60.0, 40.0)).norm(), 6.0);
 }
 
+TEST(Companion, HandedBackDuringTheLastLandingItStillComesHomeOnALowBattery) {
+  // The plan ends 600 m out. A person brings the aircraft nearly home, with too little left to fly out again.
+  FakePx4 px4("waypoints = 600 0 25\nmission_end = land\naltitude = 25\nfence_radius = 800\n");
+  px4.mode = kOffboard;
+  while (px4.mode != kAutoLand) ASSERT_TRUE(px4.fly(0.05) && px4.t < 240.0);
+  px4.personFlies(Vec3(-10.0, 0.0, 0.0), 58.0);
+  ASSERT_LT(px4.p.head<2>().norm(), 30.0);
+  px4.battery = 14;
+  px4.track.clear();
+  EXPECT_FALSE(px4.fly(240.0));
+  EXPECT_LT(px4.p.head<2>().norm(), 5.0);
+  EXPECT_LT(std::max_element(px4.track.begin(), px4.track.end(), [](const Vec3& a, const Vec3& b) { return a.x() < b.x(); })->x(), 100.0);
+}
+
 TEST(Companion, HandedBackItFliesEveryWaypointThatIsLeft) {
   // A minimum-snap trajectory runs on a clock, which must not run on in a person's hands.
   for (const char* trajectory : {"waypoints", "minsnap", "flythrough"}) {
@@ -239,10 +258,11 @@ TEST(Companion, HandedBackBehindAClosedAreaItFindsANewWayRound) {
 }
 
 TEST(Companion, HandedBackCloseToAClosedAreaItLeavesAndCarriesOn) {
-  // 1 to 13 m from the edge, on every side.
-  for (const double out : {11.0, 14.0, 17.0, 20.0, 23.0}) {
+  // 1 to 13 m from the edge, on every side. With a building on the map, however far away, routes are planned in 3-D.
+  for (const double out : {11.0, 14.0, 17.0, 20.0, 23.0, -11.0, -17.0, -23.0}) {
+    const std::string map = out < 0.0 ? "buildings = 0 20 4  300 300  320 300  320 320  300 320\n" : "";
     for (double around = 0.0; around < 2.0 * kPi; around += 0.5) {
-      FakePx4 px4(kPlan + "no_fly_zones = 0 -45 10\n");
+      FakePx4 px4(kPlan + "no_fly_zones = 0 -45 10\n" + map);
       px4.mode = kOffboard;
       px4.fly(20.0);
       px4.mode = kPosctl;
@@ -309,6 +329,26 @@ TEST(Companion, AsksAgainForTelemetryThatDoesNotCome) {
   px4.fly(6.0);
   px4.craft.heartbeat(px4.t);
   EXPECT_EQ(px4.commands, std::set<std::uint16_t>{kAskForMessage});
+}
+
+TEST(Companion, AsksAgainForPositionsThatComeTooSlowly) {
+  // Once a second is no use for flying, and says that the request for 30 was lost.
+  FakePx4 px4;
+  px4.every = 1.0, px4.unheard = 2;
+  px4.mode = kOffboard;
+  EXPECT_FALSE(px4.fly(240.0));
+  EXPECT_LE(std::count_if(px4.said.begin(), px4.said.end(), [](const std::string& s) { return s.find("going quiet") != std::string::npos; }), 2);
+  EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
+}
+
+TEST(Companion, FliesOnlyRotorcraft) {
+  for (const auto& [type, flies] : {std::pair{1, false}, {2, true}, {10, false}, {13, true}, {14, true}, {22, false}}) {
+    FakePx4 px4;
+    px4.type = static_cast<std::uint8_t>(type);
+    px4.fly(0.5);
+    EXPECT_EQ(px4.craft.checks(px4.t).empty(), flies) << type;
+    EXPECT_EQ(px4.complains("not a rotorcraft"), !flies) << type;
+  }
 }
 
 TEST(Companion, DoesNotTrustAnUnknownAccuracyOrAnotherComputerAboard) {
@@ -391,7 +431,7 @@ TEST(Companion, APlanThatEndsInALandingLandsThere) {
 }
 
 TEST(Companion, RefusesPlansARealAircraftShouldNotFly) {
-  for (const char* bad : {"safety_monitor = 0\n", "airframe = vtol\n", "agents = 3\n"}) EXPECT_THROW(FakePx4{kPlan + bad}, std::invalid_argument) << bad;
+  for (const char* bad : {"safety_monitor = 0\n", "airframe = vtol\n", "agents = 3\n", "home = 0 200\n"}) EXPECT_THROW(FakePx4{kPlan + bad}, std::invalid_argument) << bad;
   FakePx4 far("survey = 30 -30 130 30\nsurvey_spacing = 30\naltitude = 25\nfence_radius = 100\n");
   far.tick();
   EXPECT_TRUE(far.complains("past the 100 m fence"));

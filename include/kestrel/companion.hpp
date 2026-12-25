@@ -77,7 +77,7 @@ class Companion {
   std::uint8_t sysid_, seq_ = 0;
 
   std::optional<std::uint8_t> system_;
-  std::uint8_t component_ = 0, kind_ = 0;  // MAV_AUTOPILOT
+  std::uint8_t component_ = 0, kind_ = 0, type_ = 0;  // MAV_AUTOPILOT, MAV_TYPE
   std::uint32_t mode_ = 0;
   bool armed_ = false;
   std::optional<int> gps_;  // GPS_FIX_TYPE

@@ -19,15 +19,6 @@ constexpr double kCell = 4.0;        // m, on routes up to about a kilometre
 constexpr double kMaxCells = 65536;  // wider areas use wider cells
 constexpr int kMaxLevels = 64;
 
-// How far p is inside the deepest active zone; <= 0 outside them all.
-double zoneDepth(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
-  double deepest = -kInf;
-  for (const Zone& z : zones) {
-    if (z.activeAt(t)) deepest = std::max(deepest, z.depth(p, margin));
-  }
-  return deepest;
-}
-
 // The city as the planner sees it: two floors for each cell, one that keeps the margin and one that
 // only just misses.
 class Floors {
@@ -132,8 +123,8 @@ std::vector<Vec3> planRoute3d(const Vec3& start, const Vec3& goal, const Terrain
   const bool weigh = costly_weight > 0.0 && costlyLength(from, to, costly, t) > 0.0;
   // A level route is judged at the height of its lower end: until it has climbed, it clears only that.
   const double low = -std::max(start.z(), goal.z()), top = limits.level ? low : kInf;
-  const auto clear = [&](const Vec3& a, const Vec3& b) {
-    if (!segmentClear(a.head<2>(), b.head<2>(), zones, limits.zone_margin, t) || !city.sees(a, b, top)) return false;
+  const auto clearOfCity = [&](const Vec3& a, const Vec3& b) {
+    if (!city.sees(a, b, top)) return false;
     if (!map.buildings()) return true;
     // The cells are rounded, so measure what they pass: every 2 m, to the walls themselves.
     const int n = std::max(1, static_cast<int>(std::ceil((b - a).norm() / 2.0)));
@@ -144,7 +135,19 @@ std::vector<Vec3> planRoute3d(const Vec3& start, const Vec3& goal, const Terrain
     }
     return true;
   };
+  const auto clear = [&](const Vec3& a, const Vec3& b) {
+    return segmentClear(a.head<2>(), b.head<2>(), zones, limits.zone_margin, t) && clearOfCity(a, b);
+  };
   if (!weigh && clear(start, goal)) return {goal};
+  // Where zones overlap or a building stands in the way, the grid below finds the way out instead.
+  if (const auto out = straightOut(from, zones, limits.zone_margin, t)) {
+    const Vec3 first(out->x(), out->y(), limits.level ? goal.z() : start.z());
+    if (clearOfCity(start, first)) {
+      std::vector<Vec3> route = planRoute3d(first, goal, map, limits, zones, t, costly, costly_weight);
+      if (!route.empty()) route.insert(route.begin(), first);
+      return route;
+    }
+  }
 
   // Height levels from the lower end up to above everything in reach.
   const double high = std::max({city.highest(), -start.z(), -goal.z()});

@@ -58,7 +58,7 @@ import { reportView, workload, replayView, briefDebrief } from "./reports.ts";
 import { rescueTracks } from "./rescue-world.ts";
 import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
-import { hoverMenu, slidingUnderline, springPicker } from "./motion.ts";
+import { hoverMenu, pressWatch, slidingUnderline, springPicker } from "./motion.ts";
 import { departures, objectivePlan, objectives, orderedDraft, readOrder } from "./commander.ts";
 import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
@@ -144,6 +144,8 @@ let models: AircraftPreset[],
   selected = 0,
   tab = "operate",
   draft: Plan | null,
+  /** The draft while another workspace is open. */
+  kept: Plan | null = null,
   undo: Plan[] = [],
   redo: Plan[] = [];
 let running = false,
@@ -455,6 +457,7 @@ function changeTab(id: string) {
     map.plan = rec.plan;
     map.setSite(rec.site);
     map.setMission(rec.layers);
+    kept = draft;
     draft = null;
     tool();
   }
@@ -474,10 +477,12 @@ function changeTab(id: string) {
     setCamera(false);
     instructor(false);
     map.planning = true;
-    undo = [];
-    redo = [];
+    if (!kept) {
+      undo = [];
+      redo = [];
+    }
     document.querySelector<HTMLElement>(".profile-panel")!.hidden = true;
-    setDraft(structuredClone(rec.plan));
+    setDraft(kept ?? structuredClone(rec.plan));
   } else if (id === "studio") $("workspace").innerHTML = studio(rec.plan, job?.active, load("experiments"));
   if (id !== "plan") render();
 }
@@ -725,6 +730,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
       layers = engine.start(cfg, plan.seed);
     const record = new Recorder(plan, layers, site, estimate(plan, model(plan)).seconds);
     record.push({ ...engine.state(), nextTime: engine.time(), layers }, (i) => engine.tree(i));
+    if (rec?.plan !== plan) kept = null; // a draft of another exercise; a restart keeps it
     rec = record;
     coverage = map.coverage = new Coverage(rec);
     selected = 0;
@@ -1111,7 +1117,10 @@ const actions: Record<string, (initial?: string) => unknown> = {
     await start(draft!, 0, true);
     if (guided) $("mission").scrollIntoView({ block: "nearest" });
   },
-  cancelPlan: () => changeTab("operate"),
+  cancelPlan: () => {
+    changeTab("operate");
+    kept = null;
+  },
   save: () => {
     const item = planFile(draft!);
     save("plans", [item, ...load("plans")].slice(0, 30));
@@ -1854,6 +1863,7 @@ document.addEventListener("keydown", (e) => {
 let last = performance.now(),
   sampleTime = last,
   frameCount = 0;
+const pressed = pressWatch();
 function tick(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
@@ -1873,7 +1883,7 @@ function tick(now: number) {
     sampleTime = now;
     frameCount = 0;
   }
-  if (!busy && running && !document.hidden) {
+  if (!busy && running && !document.hidden && !pressed()) {
     credit += dt * Number($<HTMLSelectElement>("speed").value);
     if (credit >= 0.5) {
       try {

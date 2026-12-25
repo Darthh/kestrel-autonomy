@@ -1,4 +1,4 @@
-export {}; // an ES module: lab.html loads it with type="module"
+import { pressWatch } from "./motion.ts";
 // Kestrel live ground station: drives the WebAssembly LiveSession (apps/kestrel_live_wasm.cpp)
 // and draws it on a canvas. North is up, east is right.
 
@@ -218,6 +218,7 @@ interface Sample {
   }
 
   // ---------- view ----------
+  const pressed = pressWatch();
   const map = $<HTMLCanvasElement>("#map"), ctx = map.getContext("2d")!;
   let view = { cx: 0, cy: 0, k: 1, W: 0, H: 0 };
   let colors: Record<string, string> = {};
@@ -525,7 +526,7 @@ interface Sample {
       if (state.finished) setPlaying(false);
     }
     draw();
-    if (now - lastPanel > 200) {
+    if (now - lastPanel > 200 && !pressed()) {
       lastPanel = now;
       if (state) renderPanel();
     }
@@ -574,6 +575,7 @@ interface Sample {
 
   document.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => {
     tool = b.dataset.tool as Tool;
+    map.style.touchAction = tool === "select" || tool === "kill" ? "" : "none"; // or a finger scrolls the page instead
     document.querySelectorAll("[data-tool]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
     $("#hint").textContent = HINTS[tool] || "Drag on the map to place a " + ZONE[tool as ZoneKind].label.toLowerCase() + ".";
   }));

@@ -420,6 +420,7 @@ struct AgentSim::State : NavChannel {
   FilterParams params;
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
   SpoofMonitor spoof;
+  double fix_sigma = spec.gps_sigma_h;  // m, of the last GPS fix, per axis
   bool gps_checked = true;  // the spoofing test runs, and could see a false GPS before it leads the vehicle far off (checkGps)
   TerrainNav tan;
   Mission mission;
@@ -764,7 +765,7 @@ struct AgentSim::State : NavChannel {
   // nav_sigma_max), as after a while without the camera, or when there is no test at all. Only reported: an honest
   // GPS is still the best there is.
   void checkGps(double t) {
-    const double unseen = spoofTestRuns() ? spoof.blindSpot(spec.gps_sigma_h, reference->cov().topLeftCorner<2, 2>())
+    const double unseen = spoofTestRuns() ? spoof.blindSpot(fix_sigma, reference->cov().topLeftCorner<2, 2>())
                                           : std::numeric_limits<double>::infinity();
     const double limit = 3.0 * s.nav_sigma_max;
     if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit) return;
@@ -1133,6 +1134,7 @@ bool AgentSim::State::step() {
         have_fix = sol.ok;
         z = sol.position;
         gps = gpsMeasurement(z, sol.cov);
+        if (have_fix) fix_sigma = std::sqrt(0.5 * sol.cov.topLeftCorner<2, 2>().trace());
       }
       if (gps_trusted && have_fix) {
         const bool passed = fuse(*nav, gps, gps_health, "gps", tn, &events);
@@ -1143,7 +1145,7 @@ bool AgentSim::State::step() {
         }
         // The gate already stops jumps; the spoofing test judges the fixes the gate let through.
         if (passed && gps_health.healthy() && spoofTestRuns() &&
-            spoof.update(z.head<2>(), spec.gps_sigma_h, reference->state().p.head<2>(), reference->cov().topLeftCorner<2, 2>())) {
+            spoof.update(z.head<2>(), fix_sigma, reference->state().p.head<2>(), reference->cov().topLeftCorner<2, 2>())) {
           gps_trusted = false;
           events.push_back({tn, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
           eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });

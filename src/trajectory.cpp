@@ -81,35 +81,38 @@ MinSnapTrajectory::MinSnapTrajectory(const std::vector<Vec3>& given, const Vec3&
 }
 
 void MinSnapTrajectory::solve(const std::vector<Vec3>& points, const Vec3& start_velocity, const std::vector<char>& stop) {
-  const int n = static_cast<int>(T_.size());
-  for (int i = 0; i < n; ++i) start_[i + 1] = start_[i] + T_[i];
-  const int N = 8 * n;
+  const int pieces = static_cast<int>(T_.size());
+  for (int i = 0; i < pieces; ++i) start_[i + 1] = start_[i] + T_[i];
+  legs_.clear();
+  // At rest at every stop, it can be solved from one to the next: the time a solve takes grows with its cube.
+  for (int from = 0; from < pieces;) {
+    int to = from + 1;
+    while (to < pieces && !stop[to]) ++to;
+    solve(points, from == 0 ? start_velocity : Vec3::Zero(), from, to);
+    from = to;
+  }
+}
+
+void MinSnapTrajectory::solve(const std::vector<Vec3>& points, const Vec3& start_velocity, int from, int to) {
+  const int n = to - from, N = 8 * n;
   Eigen::MatrixXd A = Eigen::MatrixXd::Zero(N, N);
   Eigen::MatrixXd b = Eigen::MatrixXd::Zero(N, 3);
   int r = 0;
   for (int i = 0; i < n; ++i) {  // each leg starts and ends at its waypoints
     A(r, 8 * i) = 1.0;
-    b.row(r++) = points[i].cast<double>().transpose();
+    b.row(r++) = points[from + i].cast<double>().transpose();
     A.block(r, 8 * i, 1, 8).setOnes();
-    b.row(r++) = points[i + 1].cast<double>().transpose();
+    b.row(r++) = points[from + i + 1].cast<double>().transpose();
   }
   for (int m = 1; m <= 3; ++m) {  // velocity given at the start, then still; at rest at the end
     A(r, m) = falling(m, m);
-    if (m == 1) b.row(r) = start_velocity.cast<double>().transpose() * T_[0];
+    if (m == 1) b.row(r) = start_velocity.cast<double>().transpose() * T_[from];
     ++r;
     for (int k = m; k < 8; ++k) A(r, 8 * (n - 1) + k) = falling(k, m);
     ++r;
   }
   for (int j = 1; j < n; ++j) {  // derivatives 1 to 6 continuous through each waypoint
-    const double Ta = T_[j - 1], Tb = T_[j], Tm = std::min(Ta, Tb);  // rows scaled by Tm^m to stay well conditioned
-    if (stop[j]) {  // or at rest there: velocity, acceleration and jerk zero on both sides
-      for (int m = 1; m <= 3; ++m) {
-        for (int k = m; k < 8; ++k) A(r, 8 * (j - 1) + k) = falling(k, m);
-        ++r;
-        A(r++, 8 * j + m) = falling(m, m);
-      }
-      continue;
-    }
+    const double Ta = T_[from + j - 1], Tb = T_[from + j], Tm = std::min(Ta, Tb);  // rows scaled by Tm^m to stay well conditioned
     for (int m = 1; m <= 6; ++m) {
       for (int k = m; k < 8; ++k) A(r, 8 * (j - 1) + k) = falling(k, m) * std::pow(Tm / Ta, m);
       A(r, 8 * j + m) = -falling(m, m) * std::pow(Tm / Tb, m);
@@ -117,7 +120,6 @@ void MinSnapTrajectory::solve(const std::vector<Vec3>& points, const Vec3& start
     }
   }
   const Eigen::MatrixXd x = A.partialPivLu().solve(b);
-  legs_.clear();
   for (int i = 0; i < n; ++i) legs_.push_back(x.block(8 * i, 0, 8, 3));
 }
 

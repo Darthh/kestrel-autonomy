@@ -98,9 +98,12 @@ export class Cockpit {
     this.sound.start();
     this.say("Preparing " + models[id]);
     $("flight").hidden = false;
+    // Not once another was picked meanwhile, or Leave was pressed.
+    const wanted = () => this.craft.id === id && !$("flight").hidden;
     try {
       await this.craft.load(id);
     } catch (error) {
+      if (!wanted()) return;
       this.say((error as Error).message);
       if (!this.flight) {
         this.sound.stop();
@@ -108,6 +111,7 @@ export class Cockpit {
       }
       return;
     }
+    if (!wanted()) return;
     if (!this.flight) this.start = this.begin();
     else this.start = { place: [this.flight.p[0], this.flight.p[1]], yaw: this.flight.yaw };
     this.restart(id);

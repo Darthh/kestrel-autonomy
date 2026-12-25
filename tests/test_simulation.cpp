@@ -679,6 +679,16 @@ TEST(BackupYaw, KeepsTheRouteWithABadCompassOrNone) {
   }
 }
 
+TEST(Simulation, CoarseRangesAreNotTakenForASpoofer) {
+  // The spoofing test has to know how good each fix is: with 5 m ranges it is far worse than spec.gps_sigma_h.
+  for (const std::uint64_t seed : {1u, 2u, 3u}) {
+    const std::string coarse = "gnss_pseudorange = 1\ngnss_range_sigma = 5\nduration = 60\n";
+    EXPECT_EQ(findEvent(runScenario(Scenario::fromConfig(Config::parse(coarse)), seed), "gps_spoof_detected"), nullptr) << seed;
+    const RunResult spoofed = runScenario(Scenario::fromConfig(Config::parse(coarse + "gps_spoofs = 20-60\ngps_spoof_rate = 2\n")), seed);
+    EXPECT_TRUE(findEvent(spoofed, "gps_spoof_detected") || findEvent(spoofed, "gps_rejected")) << seed;
+  }
+}
+
 TEST(BackupYaw, LeavesAGoodCompassAlone) {
   Scenario s = load("nominal");
   s.gps_velocity = true;

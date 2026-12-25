@@ -10,10 +10,7 @@
 
 namespace kestrel {
 
-namespace {
-
-// How far p is inside the deepest active zone (inflated by margin); <= 0 means outside all.
-double penetration(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
+double zoneDepth(const Vec2& p, const std::vector<Zone>& zones, double margin, double t) {
   double deepest = -std::numeric_limits<double>::infinity();
   for (const auto& z : zones) {
     if (z.activeAt(t)) deepest = std::max(deepest, z.depth(p, margin));
@@ -21,7 +18,15 @@ double penetration(const Vec2& p, const std::vector<Zone>& zones, double margin,
   return deepest;
 }
 
-}  // namespace
+std::optional<Vec2> straightOut(const Vec2& start, const std::vector<Zone>& zones, double margin, double t) {
+  const double depth = zoneDepth(start, zones, margin, t);
+  if (!(depth > 0.0)) return std::nullopt;
+  constexpr double kStep = 1e-3;  // m
+  constexpr double kClear = 6.0;  // m past the margin: the vehicle turns for the next point that much early
+  const auto slope = [&](const Vec2& d) { return (zoneDepth(start + d, zones, margin, t) - zoneDepth(start - d, zones, margin, t)) / (2.0 * kStep); };
+  const Vec2 out = start - (depth + kClear) * Vec2(slope({kStep, 0.0}), slope({0.0, kStep}));
+  return insideAnyZone(out, zones, margin, t) ? std::nullopt : std::optional(out);
+}
 
 double Zone::depth(const Vec2& p, double margin) const {
   if (ring.empty() && !keep_in) return radius + margin - (p - center).norm();
@@ -106,18 +111,11 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   const auto [gi, gj] = cellOf(goal);
   if (si == gi && sj == gj) return {goal};  // same cell: the goal is free, so fly straight there
 
-  // Straight out of a margin first: a slanting way out comes nearer to the zone before it leaves, and the safety
-  // monitor stops the vehicle there for good. Where zones overlap, the grid below finds the way out instead.
-  if (const double depth = penetration(start, zones, margin, t); depth > 0.0) {
-    constexpr double kStep = 1e-3;  // m
-    constexpr double kClear = 6.0;  // m past the margin: the vehicle turns for the next point that much early
-    const auto slope = [&](const Vec2& d) { return (penetration(start + d, zones, margin, t) - penetration(start - d, zones, margin, t)) / (2.0 * kStep); };
-    const Vec2 out = start - (depth + kClear) * Vec2(slope({kStep, 0.0}), slope({0.0, kStep}));
-    if (!insideAnyZone(out, zones, margin, t)) {
-      std::vector<Vec2> path = planPath(out, goal, zones, margin, t, cell, costly, costly_weight);
-      if (!path.empty()) path.insert(path.begin(), out);
-      return path;
-    }
+  // Where zones overlap, the grid below finds the way out instead.
+  if (const auto out = straightOut(start, zones, margin, t)) {
+    std::vector<Vec2> path = planPath(*out, goal, zones, margin, t, cell, costly, costly_weight);
+    if (!path.empty()) path.insert(path.begin(), *out);
+    return path;
   }
 
   std::vector<double> cost(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny), std::numeric_limits<double>::infinity());
@@ -146,11 +144,11 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
         // Zone cells are blocked. The one exception is escaping a start inside a zone: a move
         // may enter a zone cell only if it is strictly shallower than the current cell, so an
         // escape always heads outward and a path that has left a zone cannot re-enter it.
-        const double depth_next = penetration(at(ni, nj), zones, cell_margin, t);
+        const double depth_next = zoneDepth(at(ni, nj), zones, cell_margin, t);
         // The goal cell is always enterable: the goal itself was checked against `margin` above,
         // and the cell's centre may still fall inside the wider grid margin.
         const bool goal_cell = ni == gi && nj == gj;
-        if (!goal_cell && depth_next > 0.0 && depth_next >= penetration(at(ci, cj), zones, cell_margin, t)) continue;
+        if (!goal_cell && depth_next > 0.0 && depth_next >= zoneDepth(at(ci, cj), zones, cell_margin, t)) continue;
         double step = cell * std::hypot(di, dj);
         if (weigh && coveredByAny(0.5 * (at(ci, cj) + at(ni, nj)), costly, t)) step *= 1.0 + costly_weight;
         const std::size_t next = index(ni, nj);
