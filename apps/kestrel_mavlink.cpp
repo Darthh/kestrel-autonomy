@@ -20,7 +20,7 @@
 // navigation estimate, not the truth) at 10 Hz, and LANDING_TARGET with the precision-landing
 // camera's latest sighting when the scenario has one (landing_target). It accepts the mission
 // protocol (upload, download, clear) with NAV_TAKEOFF, NAV_WAYPOINT, NAV_LAND and NAV_RETURN_TO_LAUNCH items, and
-// COMMAND_LONG arm/disarm, NAV_TAKEOFF (param7: altitude above mean sea level), MISSION_START,
+// COMMAND_LONG arm/disarm, NAV_TAKEOFF (param7: altitude above mean sea level, or in the frame of a COMMAND_INT), MISSION_START,
 // NAV_RETURN_TO_LAUNCH and NAV_LAND. A flight plan becomes the scenario keys waypoints and
 // mission_end, printed at launch so kestrel_sim can replay the flight. The vehicle waits on its
 // pad, its simulation not yet started, until it is armed and told to take off or start the
@@ -45,6 +45,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -449,6 +450,12 @@ void runAutopilot(const Options& o) {
     sim->mission().steer({true, at, Vec3::Zero(), true});
     return mav::kAccepted;
   };
+  // What to take off a height in this frame to get one above home. Nothing for a frame that is not supported.
+  auto homeIn = [&](std::uint8_t frame) -> std::optional<double> {
+    if (frame == 0 || frame == 5) return o.alt0;  // above sea level
+    if (frame == 3 || frame == 6) return 0.0;
+    return std::nullopt;
+  };
   auto act = [&](auto& self, const mav::CommandLong& c, std::uint8_t frame, const std::array<double, 3>& place) -> std::uint8_t {
     const bool flying = sim && !over;
     const bool steerable = flying && sim->mission().steerable();
@@ -473,13 +480,15 @@ void runAutopilot(const Options& o) {
         if (c.command == mav::kMissionStart) {
           if (server.mission().empty()) return mav::kDenied;
           plan = mav::toFlightPlan(server.mission(), o.lat0, o.lon0);
-        } else if (std::isfinite(c.param7) && c.param7 > o.alt0) {
-          plan.takeoff = c.param7 - o.alt0;
+        } else if (std::isfinite(c.param7) && c.param7 != 0.0f) {  // none given: the scenario's height
+          const auto below = homeIn(frame == 255 ? 0 : frame);     // a COMMAND_LONG is above sea level
+          if (!below) return mav::kUnsupported;
+          plan.takeoff = c.param7 - *below;
+          if (!(plan.takeoff > 0.0)) return mav::kDenied;
         }
         if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : s0.altitude));
         Config cfg = base;
         const auto lines = scenarioLines(plan, c.command == mav::kMissionStart);
-        auto_mode = c.command == mav::kMissionStart ? mav::kAutoMission : mav::kAutoTakeoff;
         for (const auto& line : lines) cfg.set(line);
         try {  // the simulator refuses some plans too, once it has the ground
           const Scenario s = Scenario::fromConfig(cfg);
@@ -488,10 +497,12 @@ void runAutopilot(const Options& o) {
             sim->mission().release();
             sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
             flown = lines;
+            auto_mode = mav::kAutoMission;
             return mav::kAccepted;
           }
           sim = std::make_unique<AgentSim>(s, o.seed);
           flown = lines;
+          auto_mode = c.command == mav::kMissionStart ? mav::kAutoMission : mav::kAutoTakeoff;
         } catch (const std::exception& e) {
           std::cout << "kestrel_mavlink: cannot fly that plan: " << e.what() << std::endl;
           return mav::kFailed;
@@ -529,10 +540,10 @@ void runAutopilot(const Options& o) {
         return self(self, as, 0, {});
       }
       case mav::kDoReposition: {
-        const bool sea = frame == 0 || frame == 5;  // the height is above sea level, not above home
-        if (!sea && frame != 3 && frame != 6) return mav::kUnsupported;
+        const auto below = homeIn(frame);
+        if (!below) return mav::kUnsupported;
         if (c.param1 > 0.0f && !apply("cruise_speed = " + fmt(c.param1))) return mav::kFailed;
-        const Vec3 to = toLocal(place[0], place[1], place[2] - (sea ? o.alt0 : 0.0));
+        const Vec3 to = toLocal(place[0], place[1], place[2] - *below);
         return to.allFinite() && to.norm() < 1e5 && to.z() < 0.0 && sim && sim->mission().allows(to) ? hold(steerable, to) : mav::kDenied;
       }
       case mav::kDoChangeSpeed:

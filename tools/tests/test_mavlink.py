@@ -381,6 +381,54 @@ def test_live_control_settings_and_fence_through_the_python_client():
         assert math.dist(drone.position, (0, 0, 0)) < 3
 
 
+@pytest.mark.parametrize("frame, height, climbs_to", [
+    (None, 518.0, 30), (None, 0.0, 40),  # a COMMAND_LONG is above sea level; without a height, the scenario's own
+    (mavlink.MAV_FRAME_GLOBAL_INT, 518.0, 30), (mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, 30.0, 30),
+])
+def test_takeoff_climbs_to_the_height_asked_for_or_refuses(frame, height, climbs_to):
+    """The default --origin is 488 m above sea level."""
+    with simulate(speed=8) as drone:
+        def takeoff(frame, height):
+            drone.poll()
+            to = drone.system, drone.component
+            if frame is None:
+                drone.link.mav.command_long_send(*to, mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 0, height)
+            else:
+                drone.link.mav.command_int_send(*to, frame, mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 0, 0, height)
+            return drone.wait("COMMAND_ACK", lambda m: m.command == mavlink.MAV_CMD_NAV_TAKEOFF).result
+
+        drone.arm()
+        assert takeoff(None, 30.0) == mavlink.MAV_RESULT_DENIED  # far below the ground here
+        assert takeoff(mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, -5.0) == mavlink.MAV_RESULT_DENIED
+        assert takeoff(mavlink.MAV_FRAME_LOCAL_NED, 30.0) == mavlink.MAV_RESULT_UNSUPPORTED
+        assert takeoff(frame, height) == mavlink.MAV_RESULT_ACCEPTED
+        drone.until(lambda: drone.landed_state == 2, 120)
+        time.sleep(0.5)  # 4 s of flight
+        assert abs(drone.position[2] - climbs_to) < 1.5
+
+
+def test_a_refused_mission_leaves_live_control_alone():
+    with simulate(speed=4) as drone:
+        drone.takeoff(20)
+        kind = mavlink.MAV_MISSION_TYPE_MISSION
+        drone.link.mav.mission_count_send(drone.system, drone.component, 1, kind)
+        drone.wait("MISSION_REQUEST_INT")
+        drone.link.mav.mission_item_int_send(drone.system, drone.component, 0, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mavlink.MAV_CMD_NAV_WAYPOINT,
+                                             0, 1, 0, 0, 0, 0, round(drone.base[0] * 1e7), round(drone.base[1] * 1e7), 1200, kind)
+        assert drone.wait("MISSION_ACK").type == mavlink.MAV_MISSION_ACCEPTED
+
+        def east():
+            drone.send(velocity=(0, 3, 0))
+        drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 6, 0, first=east)
+        with pytest.raises(Refused, match="FAILED"):  # no scenario flies that high
+            drone.command(mavlink.MAV_CMD_MISSION_START, first=east)
+        start = drone.position[1]
+        for _ in range(30):  # 6 s of flight
+            east()
+            time.sleep(0.05)
+        assert drone.mode == "offboard" and drone.position[1] - start > 8
+
+
 KEY = hashlib.sha256(b"kestrel test key, not a real one").digest()
 WRONG_KEY = hashlib.sha256(b"an attacker's guess").digest()
 
