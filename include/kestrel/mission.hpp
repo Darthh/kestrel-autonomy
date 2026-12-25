@@ -195,7 +195,7 @@ class Mission {
   bt::Status runSkill();              // hand the mission leg to a plug-in skill
   bt::Status flySteered();
   // trajectory = minsnap: one minimum-snap trajectory through the rest of the survey,
-  // tracked with feed-forward, when there are no zones or jammers to route around.
+  // tracked with feed-forward, when there are no zones, jammers or buildings to route around.
   bool usesTrajectory() const;
   bt::Status followTrajectory(bool entering);
   // trajectory = flythrough: along the line of each leg, at the speed its corner can be turned at.

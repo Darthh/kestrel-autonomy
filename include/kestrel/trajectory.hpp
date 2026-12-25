@@ -25,7 +25,9 @@ class MinSnapTrajectory {
   };
 
   MinSnapTrajectory() = default;
-  // `points[0]` is the start. Needs at least two points, each leg at least 0.5 m long.
+  static constexpr double kShortestLeg = 0.5;  // m
+  // `points[0]` is the start. A point nearer than kShortestLeg to the one before is passed with that one, and
+  // two at least must be left.
   MinSnapTrajectory(const std::vector<Vec3>& points, const Vec3& start_velocity, double speed, double accel);
 
   bool empty() const { return legs_.empty(); }

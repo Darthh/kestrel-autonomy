@@ -575,7 +575,7 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
 }
 
 bool Mission::usesTrajectory() const {
-  return s_.trajectory == "minsnap" && !vtol_ && !s_.onboard_map && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+  return s_.trajectory == "minsnap" && !vtol_ && !map_ && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
 }
 
 bool Mission::fliesThrough() const {

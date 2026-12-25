@@ -50,6 +50,15 @@ TEST(MinSnap, FliesThroughGentleCornersWithoutKinks) {
   EXPECT_LE(a_max, 2.2 * 1.01);
 }
 
+TEST(MinSnap, PassesRepeatedPointsTogether) {
+  // Rows with no length: both ends of each are the same point, or nearly.
+  const std::vector<Vec3> pts{Vec3(0, 0, -40), Vec3(100, 0, -40), Vec3(100, 0, -40), Vec3(100, 30, -40), Vec3(100.2, 30, -40), Vec3(0, 30, -40)};
+  const MinSnapTrajectory traj(pts, Vec3::Zero(), 10.0, 2.0);
+  for (std::size_t i = 0; i < pts.size(); ++i) EXPECT_LT((traj.at(traj.timeAt(i)).p - pts[i]).norm(), 0.21) << i;
+  EXPECT_EQ(traj.timeAt(1), traj.timeAt(2));
+  EXPECT_LT(traj.at(traj.timeAt(2)).v.norm(), 1e-6);  // still a sharp corner, taken from rest
+}
+
 TEST(MinSnap, RejectsDegenerateInput) {
   EXPECT_THROW(MinSnapTrajectory({Vec3::Zero()}, Vec3::Zero(), 10.0, 2.0), std::invalid_argument);
   EXPECT_THROW(MinSnapTrajectory({Vec3::Zero(), Vec3(0.1, 0, 0)}, Vec3::Zero(), 10.0, 2.0), std::invalid_argument);
@@ -113,6 +122,25 @@ Mission underway(const Scenario& s, MissionInputs& in) {
 }
 
 }  // namespace
+
+TEST(MinSnap, FliesASurveyWhoseRowsHaveNoLength) {
+  Config config = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/nominal.cfg");
+  for (const char* line : {"trajectory = minsnap", "survey = 60 0 60 80", "survey_spacing = 40"}) config.set(line);
+  AgentSim sim(Scenario::fromConfig(config), 1);
+  while (sim.step()) {}
+  EXPECT_EQ(sim.outcome(), "completed");
+  EXPECT_EQ(sim.mission().nextWaypoint(), 6u);
+}
+
+TEST(MinSnap, FliesLegsRoundABuildingInstead) {
+  Config config = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/nominal.cfg");
+  for (const char* line : {"trajectory = minsnap", "survey = 100 -60 240 60", "survey_spacing = 120", "altitude = 30",
+                           "buildings = 0 60 4 150 -80 170 -80 170 -45 150 -45"})
+    config.set(line);
+  AgentSim sim(Scenario::fromConfig(config), 1);
+  while (sim.step()) {}
+  EXPECT_EQ(sim.outcome(), "completed");
+}
 
 TEST(FlyThrough, KeepsItsSpeedThroughGentleBends) {
   Scenario s = legs(45.0, {20, 25, -30, -20, 30, 0});
