@@ -708,9 +708,7 @@ struct AgentSim::State : NavChannel {
 
   // A frozen rate turns the attitude, and with it bends every velocity, tilt and position found through that
   // attitude. So go back to before it froze, stop believing the axis, and take the same IMU samples again.
-  void flyAgainWithout(NavChannel& c, int axis) {
-    NavChannel::Past past = std::move(*c.past);
-    c.past.reset();
+  void flyAgainWithout(int axis, NavChannel& c, NavChannel::Past past) {
     c.nav = std::move(past.nav);
     c.reference = std::move(past.reference);
     // The sensors are judged as they were then too: what was refused since was the gyro's fault.
@@ -742,8 +740,9 @@ struct AgentSim::State : NavChannel {
       events.push_back({t, "imu_fault", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + " ") +
                                             (c.failed_gyro_axis >= 0 ? "gyro axis " + std::to_string(c.failed_gyro_axis) + " stuck for 0.5 s"
                                                                      : std::string("accelerometer axis stuck for 0.5 s"))});
-      if (c.failed_gyro_axis >= 0 && c.past) {
-        flyAgainWithout(c, c.failed_gyro_axis);
+      if (c.failed_gyro_axis >= 0 && c.past) {  // it repeated for 0.5 s, so there is a past
+        flyAgainWithout(c.failed_gyro_axis, c, std::move(*c.past));
+        c.past.reset();
       } else {
         // Give every aiding sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
         c.gps_health.clear();
