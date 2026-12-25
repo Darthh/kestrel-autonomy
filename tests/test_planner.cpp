@@ -69,6 +69,20 @@ TEST(Planner, EscapesAZoneOutwardAndNeverCutsThroughIt) {
   }
 }
 
+TEST(Planner, LeavesAMarginWithoutComingNearerToTheZone) {
+  // The safety monitor lets a vehicle that is too close move only away. A circle, and an area with corners.
+  for (const Zone& zone : {Zone{Vec2(0, 0), 10.0, 0.0}, areaZone({Vec2(-10, -10), Vec2(10, -10), Vec2(10, 10), Vec2(-10, 10)}, false)}) {
+    for (double around = 0.0; around < 2.0 * kPi; around += 0.3) {
+      const Vec2 start = 15.0 * Vec2(std::cos(around), std::sin(around));
+      const auto path = planPath(start, Vec2(100, 40), {zone}, 10.0, 0.0);
+      ASSERT_GT(path.size(), 1u);
+      for (double f = 0.0; f < 0.99; f += 0.1) EXPECT_LT(zone.depth(start + (f + 0.1) * (path[0] - start), 0.0), zone.depth(start + f * (path[0] - start), 0.0));
+      EXPECT_FALSE(insideAnyZone(path[0], {zone}, 10.0, 0.0));
+      for (std::size_t i = 1; i < path.size(); ++i) EXPECT_TRUE(segmentClear(path[i - 1], path[i], {zone}, 9.9, 0.0));
+    }
+  }
+}
+
 TEST(Planner, ReportsAnUnreachableGoal) {
   EXPECT_TRUE(planPath(Vec2(0, 0), Vec2(300, 0), {{Vec2(300, 0), 50.0, 0.0}}, 10.0, 0.0).empty());
 }

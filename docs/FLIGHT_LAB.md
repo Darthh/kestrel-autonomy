@@ -244,7 +244,7 @@ The plan is a scenario file with a survey or waypoints, height, speed, fence and
 
 1. Arm, take off and hover over the launch point yourself.
 2. Select Offboard (PX4) or Guided (ArduCopter). The mission starts. After PX4's own take-off, wait until PX4 is in Hold: it goes there when the take-off ends, even if you selected Offboard at that instant.
-3. Select any other mode to take over. Kestrel stops at once and does not switch back. Select Offboard or Guided again to carry on: it flies on to the next waypoint from wherever you left the aircraft, or back to the landing point if it was already landing. Hand back at least 15 m clear of a no-fly zone, or it may only hover there.
+3. Select any other mode to take over. Kestrel stops at once and does not switch back. Select Offboard or Guided again to carry on: it flies on to the next waypoint from wherever you left the aircraft, or back to the landing point if it was already landing.
 4. At the end, or on a low battery or another return, it flies back over the launch point and orders the autopilot to land, again every 2 seconds until the autopilot does.
 
 It never arms the aircraft or changes its mode. It goes quiet when the position is half a second old, or when the heartbeat, battery level or position accuracy is missing. The autopilot's own failsafe for lost offboard control then takes over, so set and test that first. It refuses to start without a 3D fix, 5 m accuracy, half a battery and a plan inside the fence.

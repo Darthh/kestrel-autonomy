@@ -187,7 +187,7 @@ TEST(Companion, LandsOnThePadHoweverFarItWasMovedDuringTheLanding) {
   // Taken over while it settles over the pad, and once the autopilot is already landing; near, and past what it can
   // cover while it settles, with a closed area in between.
   for (const bool ordered : {false, true}) {
-    for (const double away : {70.0, 200.0}) {
+    for (const double away : {60.0, 200.0}) {
       FakePx4 px4(kPlan + "no_fly_zones = 0 -45 10\n");
       px4.mode = kOffboard;
       while (ordered ? px4.mode != kAutoLand : !px4.heard("survey_complete") || px4.p.head<2>().norm() > 3.0) ASSERT_TRUE(px4.fly(0.05) && px4.t < 240.0);
@@ -236,6 +236,24 @@ TEST(Companion, HandedBackBehindAClosedAreaItFindsANewWayRound) {
   EXPECT_FALSE(px4.fly(240.0));
   EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos);
   EXPECT_GT(px4.closest(50.0, 0.0), 15.0);
+}
+
+TEST(Companion, HandedBackCloseToAClosedAreaItLeavesAndCarriesOn) {
+  // 1 to 13 m from the edge, on every side.
+  for (const double out : {11.0, 14.0, 17.0, 20.0, 23.0}) {
+    for (double around = 0.0; around < 2.0 * kPi; around += 0.5) {
+      FakePx4 px4(kPlan + "no_fly_zones = 0 -45 10\n");
+      px4.mode = kOffboard;
+      px4.fly(20.0);
+      px4.mode = kPosctl;
+      px4.p = Vec3(out * std::cos(around), -45.0 + out * std::sin(around), -25.0);
+      px4.personFlies(Vec3::Zero(), 3.0);
+      px4.track.clear();
+      EXPECT_FALSE(px4.fly(240.0)) << out << ' ' << around;
+      EXPECT_NE(px4.said.back().find("the plan is complete"), std::string::npos) << out << ' ' << around;
+      EXPECT_GT(px4.closest(0.0, -45.0), 10.0) << out << ' ' << around;
+    }
+  }
 }
 
 TEST(Companion, APersonsTimeIsNotTheSafetyMonitorsTime) {
