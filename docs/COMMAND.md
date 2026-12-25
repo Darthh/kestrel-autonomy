@@ -244,7 +244,7 @@ The [detailed MQ-9 Reaper](../tools/fine_reaper.py), [detailed X-BAT and V-BAT](
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py
 ```
 
-Append `-- --only vbat` to regenerate just the V-BAT scene and its GLB. Substitute any model ID from the GLB filenames above. The original `-- --xbat-only` option still works. Append `-- --exhibits` to regenerate the 32 gallery scenes and their GLBs. Append `-- --assemble` to rebuild the combined fleet from existing Blender scenes, including edits to each aircraft collection.
+Append `-- --only vbat` to regenerate just the V-BAT scene and its GLB. Substitute any model ID from the GLB filenames above. The original `-- --xbat-only` option still works. Append `-- --exhibits` to regenerate the 32 gallery scenes and their GLBs. Each rebuild also redraws that aircraft's small picture for the hangar's gallery; append `-- --thumbs` to redraw all 42 from the existing scenes, for example after a hand edit. Append `-- --assemble` to rebuild the combined fleet from existing Blender scenes, including edits to each aircraft collection.
 
 The offline hangar includes the [flag-icons](https://github.com/lipis/flag-icons) SVGs for the United States, France, Iran, Türkiye and China under their [MIT license](../dashboard/live/assets/vendor/flag-icons-LICENSE.txt). The flags of Russia, Ukraine, Germany, Poland, Israel and Australia are simplified drawings made for Kestrel.
 
