@@ -1226,17 +1226,17 @@ With `sam_radar = 900 4` a red air defence no longer sees every drone in its rea
 - **Silence.** `sam_blink = 8 52` is on the air 8 s and off it 52 s, over and over. `sam_cue = 800` keeps the radar silent until a red ground platform sees a drone within 800 m, and for 30 s after the last sighting. A silent radar holds no tracks.
 - **Hearing it.** A radar's own signal reaches a receiver far stronger than its echo reaches the radar, so drones hear it out to `esm_range`, 3 km. Each turn a drone in the clear gets a bearing (3° 1σ) and a signal strength, and sends both over the swarm radio, with its losses and range. Each drone keeps its own picture from what it heard and was told.
 - **Placing it.** The radar's power is not known, so one strength gives the range only to about 30 %. Flying straight at a radar, the bearing says nothing about range either, but how fast the strength grows does. Seven Kalman filters start at ranges from 0.55 to 1.8 times the first guess. Each tracks position, velocity and power together, and what is heard next decides between them. Over 400 simulated approaches a single drone flying straight in cuts the error from 524 m to 167 m in 100 s, and two drones 200 m apart, crossing, to 76 m. The error agrees with the covariance claimed each time.
-- **Keeping out.** The no-fly zone is the one of `threats = known`, around the estimate, with 1.5σ of its doubt added. It is dropped after two minutes of silence. The signal is taken to give the kind of air defence away, and so its reach.
+- **Keeping out.** The no-fly zone is the one of `threats = known`, around the estimate, with 1.5σ of its doubt added. It is dropped after two minutes of silence. A track that no guess can square with what is heard starts again from there. The signal is taken to give the kind of air defence away, and so its reach.
 
-`armor_column_emitters` is `armor_column_aware` with nobody told anything. Seeds 1 to 10, the first two rows without listening:
+`armor_column_emitters` is `armor_column_aware` with nobody told anything. Seeds 1 to 10, the first two rows without listening. "Placed to" is the mean error of the drones' estimates from a minute after each first heard the radar:
 
-| Drones | Radar | Placed to (mean) | Custody | Drones lost |
+| Drones | Radar | Placed to | Custody | Drones lost |
 |---|---|---|---|---|
 | know nothing | always on | | 64 % (32 to 85 %) | 1.2 |
 | told | always on | | 49 % (44 to 78 %) | 0 |
-| listen | always on | 42 m | 43 % (33 to 67 %) | 0 |
-| listen | 20 s on, 40 s off | 91 m | 33 % (16 to 69 %) | 0.1 |
-| listen | 8 s on, 52 s off | 149 m | 19 % (0 to 44 %) | 0.1 |
+| listen | always on | 47 m | 43 % (33 to 67 %) | 0 |
+| listen | 20 s on, 40 s off | 98 m | 33 % (16 to 69 %) | 0.1 |
+| listen | 8 s on, 52 s off | 158 m | 19 % (0 to 44 %) | 0.1 |
 | listen | on when a drone is seen within 800 m | 145 m | 32 % (17 to 44 %) | 0.1 |
 
 Listening does nearly as well as being told. Silence works for the red side: the drones hold further off for want of a good fix, and now and then one flies into reach.
