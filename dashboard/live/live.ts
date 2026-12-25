@@ -218,6 +218,7 @@ interface Sample {
   }
 
   // ---------- view ----------
+  const pressed = pressWatch();
   const map = $<HTMLCanvasElement>("#map"), ctx = map.getContext("2d")!;
   let view = { cx: 0, cy: 0, k: 1, W: 0, H: 0 };
   let colors: Record<string, string> = {};
