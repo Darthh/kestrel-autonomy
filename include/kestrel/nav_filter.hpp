@@ -52,11 +52,9 @@ class NavFilter {
   virtual Scalar testNis(const Measurement& m) const = 0;
   // Replaces state and covariance (for example with an independent solution) and clears history.
   void reset(const NavState& x, const MatN& P);
-  // After a gyro axis fails: model its rate as unknown (extra process noise), take back the turn that the
-  // rate it `held` put in over the last `seconds`, before anyone noticed, and widen the attitude uncertainty
-  // so the aiding sensors can pull attitude back. The vehicle may really have turned: a compass is believed
-  // from as far off as that turn.
-  void degradeGyroAxis(int axis, Scalar rate_sigma, Scalar held, Scalar seconds);
+  // After a gyro axis fails: model its rate as unknown (extra process noise) and widen the
+  // attitude uncertainty so the aiding sensors can pull attitude back.
+  void degradeGyroAxis(int axis, Scalar rate_sigma);
 
   // Tightly coupled GNSS. enableClock() adds receiver clock bias (m) and drift (m/s) states and
   // their cross-covariance with the 21 navigation errors, kept here so every filter variant

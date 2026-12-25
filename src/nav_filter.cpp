@@ -250,25 +250,15 @@ bool NavFilter::update(const Measurement& m) {
   return ok;
 }
 
-void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma, Scalar held, Scalar seconds) {
+void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma) {
   params_.gyro_extra_noise(axis) = rate_sigma;
-  const Scalar rate = held - x_.bg(axis);
-  // 1 rad lets a compass in from any side; the filters' small-angle errors mean little beyond it.
-  const Scalar turned = std::min(std::abs(rate * seconds), Scalar(1));
-  const auto mend = [&](NavState& x, MatN& P, Scalar since) {
-    x.q = (x.q * expQuat(Vec3::Unit(axis) * (-rate * since))).normalized();
-    P(idx::TH + axis, idx::TH + axis) += sq(rate_sigma) + sq(turned);
+  // Widen the history too, or the next delayed update rewinds to the narrower covariance.
+  const auto widen = [&](MatN& P) {
+    P(idx::TH + axis, idx::TH + axis) += sq(rate_sigma);
     P(idx::BG + axis, idx::BG + axis) += sq(0.01);
   };
-  mend(x_, P_, seconds);
-  // The history too, or the next delayed update rewinds to the narrower covariance and turns again.
-  Scalar since = seconds;
-  for (std::size_t j = 1; j <= size_; ++j) {
-    Step& step = ring_[(next_ + ring_.size() - j) % ring_.size()];
-    if (since > 0) step.gyro(axis) = x_.bg(axis);
-    since = std::max(since - step.dt, Scalar(0));
-    mend(step.x, step.P, since);
-  }
+  widen(P_);
+  for (Step& step : ring_) widen(step.P);
 }
 
 void NavFilter::reset(const NavState& x, const MatN& P) {
