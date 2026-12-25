@@ -21,7 +21,7 @@ def test_public_pages(tmp_path):
     urls = [e.text for e in ET.parse(tmp_path / "sitemap.xml").iterfind("{*}url/{*}loc")]
     public = set()
     for html in tmp_path.rglob("*.html"):
-        if html.name in ("sign-in.html", "monte-carlo.html"):
+        if html.name in ("404.html", "sign-in.html", "monte-carlo.html"):
             assert not html.with_suffix(".md").exists()
             continue
         path = html.relative_to(tmp_path).as_posix().removesuffix("index.html").removesuffix(".html")

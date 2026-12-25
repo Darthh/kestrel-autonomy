@@ -104,7 +104,7 @@ sw.addEventListener("message", (e) => {
       ...[400, 500, 600, 700].map((x) => "barlow-latin-" + x + "-normal.woff2"),
       ...[400, 500].map((x) => "ibm-plex-mono-latin-" + x + "-normal.woff2"),
     ].map((x) => "assets/vendor/" + x),
-    ...["site.json", "aerial.webp", "aerial-small.webp", "height.i16", "relief.webp", "water.png"].map(
+    ...["site.json", "aerial.avif", "aerial-small.webp", "height.i16", "relief.webp", "water.png"].map(
       (x) => "assets/atlas/" + atlas + "/" + x
     ),
     ...((city as string[] | undefined) ?? []),

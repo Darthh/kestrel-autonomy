@@ -213,13 +213,13 @@ export class SurveyMap {
     this.site = site;
     this.hits = [];
     // A small photo shows at once and the full one takes its place. A restart at the same site keeps the full one.
-    const full = new URL(site.path + "aerial.webp", location.href).href,
+    const full = new URL(site.path + "aerial.avif", location.href).href,
       loaded = this.cameraTexture?.src === full;
     if (!loaded) {
       this.cameraTexture = new Image();
       this.photograph(site, "aerial-small.webp")
         .catch(() => {})
-        .then(() => this.photograph(site, "aerial.webp"))
+        .then(() => this.photograph(site, "aerial.avif"))
         .catch(() => this.notice("Could not load the full aerial photo. Reload to retry."));
     }
     const opts = { interactive: false };

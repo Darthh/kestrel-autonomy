@@ -206,9 +206,10 @@ export class Labels {
     for (const { place } of this.marks) place[2] = Math.max(place[2], this.roof(place[0], place[1]));
   }
 
-  /** Move every label to its place in this shot, and hide what is behind the camera, far off or under another label. */
-  show(shot: Shot, width: number, height: number) {
-    const taken: number[][] = [];
+  /** Move every label to its place in this shot, and hide what is behind the camera, far off, under another label or
+   *  under one of `over`, the page's own boxes on the map: [left, top, right, bottom]. */
+  show(shot: Shot, width: number, height: number, over: number[][] = []) {
+    const taken = [...over];
     for (const { place, label, reach } of this.marks) {
       if (label.hidden) continue;
       const { u, v, z } = project(shot, place);
