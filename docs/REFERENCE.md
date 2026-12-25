@@ -291,7 +291,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 | Low battery | Return home when battery is below `reserve + cost of getting home from here`, so the threshold moves with distance. |
 | Critical battery | Land where the vehicle is, preempting everything else. With `safe_landing`, land on better ground nearby (below). |
 | Safety monitor holding | If the runtime safety monitor has overridden the tree for 15 s, the tree gives up the leg and goes home. |
-| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. The filter stops believing that axis and widens attitude uncertainty, and the vehicle lands where it is, unless it has [a spare channel](#redundant-navigation-channels) to change to. |
+| IMU failure | A gyro or accelerometer axis that repeats the same reading for 0.5 s trips the stuck-sensor detector. For a gyro the filter goes back to where it stood when the reading first repeated and takes the same half second again without that axis, because the frozen rate has bent its heading, tilt and velocity. It stops believing the axis and widens attitude uncertainty, and the vehicle lands where it is, unless it has [a spare channel](#redundant-navigation-channels) to change to. |
 | Latching | The first return-home reason is latched and logged. Later conditions don't change the decision. |
 
 ### Choosing where to come down
@@ -822,8 +822,8 @@ What the first searches found (`nominal`, `gps_denied_survey` and `motor_fdi_dry
 | --- | --- | --- |
 | `frozen_baro`, alone on some seeds and with `vo_loss`, `part_charged_battery` or `strong_wind` | The frozen reading passed its gate while it dragged the height along, so the vehicle sank believing it was level; the spoofing test then threw out a healthy GPS, and it flew up to 9 km away | Fixed: a barometer that repeats itself for 10 readings (0.4 s) is set aside. On 12 seeds of `nominal` with a 115 s freeze the worst height error went from 40–3000 m to 0.7–1.6 m |
 | `slow_spoof` + `vo_loss` | Without the camera the GPS-free reference is too uncertain to expose the spoof, so the vehicle lands up to 190 m from home, sure of its position to 1.3 m | Open, see [Spoofing](#limitations-and-next-steps) |
-| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro sticks at the fast turn rate of the vehicle's reaction, the heading goes 137° wrong in the 0.5 s before detection, the magnetometer that disagrees is isolated, and the emergency landing steers away and climbs | Survives with [three channels](#redundant-navigation-channels), as does every pair with `stuck_gyro` in it; open with one |
-| `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | Nothing honest is left to measure heading, and the emergency landing flies off the same way | Survives with three channels; open with one |
+| `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro stuck at the fast turn rate of the vehicle's reaction, and the filter turned with it for the 0.5 s before detection. Its heading, tilt and velocity were then wrong, it isolated the magnetometer that disagreed, and the vehicle flew up to 14 km away | Fixed: the filter takes that half second again without the gyro. In 750 flights with a 7.5 m/s wind step at 30 moments, on every filter and for a yaw or a roll gyro, 601 never landed before and all land in place now |
+| `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | The filter gave the magnetometer it had already isolated a fresh hearing when the gyro failed, and believed it | Fixed: a sensor isolated before the freeze stays isolated (13 of 20 flights failed, now none). Open with one [navigation channel](#redundant-navigation-channels) when camera, gyro and magnetometer all fail in the same instant: nothing honest is left to measure heading, and 55 of 150 flights failed before and after |
 
 ### Finding the cause
 
