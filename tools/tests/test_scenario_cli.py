@@ -88,7 +88,7 @@ def test_check_scores_a_batch_and_all_its_seeds_together(tmp_path):
 
 
 def study(*args):
-    return subprocess.run([runner.find_sim("kestrel_study"), *map(str, args), "--scenarios", runner.SCENARIO_DIR], text=True, capture_output=True, timeout=60)
+    return subprocess.run([runner.find_sim("kestrel_study"), *map(str, args), "--scenarios", runner.SCENARIO_DIR], text=True, capture_output=True, timeout=180)
 
 
 def test_studies_run_from_the_command_line(tmp_path):
@@ -104,7 +104,9 @@ def test_studies_run_from_the_command_line(tmp_path):
     odds = study("failure", "nominal", "--vary", "wind_speed={0:9}", "--runs", 4, "--levels", 1, "--mc-runs", 4, "--set", "duration=20")
     assert odds.returncode == 0 and "plain Monte Carlo, 4 runs: 1," in odds.stdout, "cut short, every flight fails"
     plan = tmp_path / "radio.exp"
-    plan.write_text("scenario = swarm_search\nseeds = 1-2\nfactor comm_drop = 0 | 0.5\nmeasures = lanes_completed, shot_down\n", encoding="utf-8")
+    swarm = runner.scenario_path("swarm_search").read_text(encoding="utf-8")
+    (tmp_path / "short.cfg").write_text(swarm + "\nduration = 20\n", encoding="utf-8")  # whole flights take minutes in the coverage build
+    plan.write_text("scenario = short.cfg\nseeds = 1-2\nfactor comm_drop = 0 | 0.5\nmeasures = lanes_completed, shot_down\n", encoding="utf-8")
     table = study("experiment", plan, "--out", tmp_path / "radio")
     assert table.returncode == 0 and table.stdout == (tmp_path / "radio" / "experiment.md").read_text(encoding="utf-8")
     assert len((tmp_path / "radio" / "experiment.csv").read_text(encoding="utf-8").splitlines()) == 5
