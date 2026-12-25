@@ -39,6 +39,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [ROS 2, PX4 and Foxglove](#ros-2-px4-and-foxglove)
 - [Battlefield platforms](#battlefield-platforms)
 - [Threat-aware drones](#threat-aware-drones)
+- [Radars and listening for them](#radars-and-listening-for-them)
 - [Military simulations over DIS](#military-simulations-over-dis)
 - [Embedded build and hardware-in-the-loop](#embedded-build-and-hardware-in-the-loop)
 - [Dashboard](#dashboard)
@@ -428,6 +429,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `swarm_helo_overtakes` | That patrol lined up along a lane: the helicopter turns onto the drones from behind, tracked with `air_tracker = imm` | Closest pass 16.8 to 34.1 m on 20 seeds, against 0.3 to 6.3 m with the straight-line track |
 | `swarm_air_picture` | A helicopter patrol, a crossing helicopter and a jet overhead share a survey's sky | Every drone tracks all three; closest pass 10.9 to 16.9 m on seeds 1 to 10; every lane flown |
 | `armor_column_aware` | Drones told where the SAM is watch its column from outside its reach through gimballed cameras | No drone lost on seeds 1 to 10; custody 44 to 78 % (64 % and 1.2 lost knowing nothing) |
+| `armor_column_emitters` | Drones told nothing hear the SAM's radar, work out where it is and watch its column from outside its reach | No missile fired on seeds 1 to 10, never closer than 664 m; custody 33 to 67 % |
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 77 to 86 % on seeds 1 to 10 (80 to 88 % with GNN) |
 | `armor_column` | 3 drones track a red column (tank, 2 APCs, SAM) on the roads while the SAM fires on them | Custody 78 to 86 % on seeds 1 to 10 (84 % without the SAM); 1.2 drones lost on average, never more than 2 |
 | `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.3 m |
@@ -1214,7 +1216,32 @@ In `armor_column` the drones know nothing of the SAM and lose 1.2 of 3 on averag
 | known | gimbal, 20°, 1 km | 49 % (44 to 78 %) | 0 |
 | none | gimbal, 20°, 1 km | 60 % (32 to 85 %) | 1.2 (0 to 2) |
 
-Knowing the threat alone saves every drone and loses the column; the gimbal keeps most of the custody from outside the SAM's reach. Losses with no threat knowledge are the same 1.2 with either camera because each missile's outcome comes from the SAM's own stream: the drones fly in either way. The threat picture is perfect and shared: no drone has to find the SAM first (phase 5 of the [roadmap](MILITARY_ROADMAP.md) has red radars give themselves away), and overlapping envelopes are handled one at a time by the lookout and left to the planner beyond that.
+Knowing the threat alone saves every drone and loses the column; the gimbal keeps most of the custody from outside the SAM's reach. Losses with no threat knowledge are the same 1.2 with either camera because each missile's outcome comes from the SAM's own stream: the drones fly in either way. The threat picture is perfect and shared: no drone has to find the SAM first (the next section drops that). Overlapping envelopes are handled one at a time by the lookout and left to the planner beyond that.
+
+## Radars and listening for them
+
+With `sam_radar = 900 4` a red air defence no longer sees every drone in its reach. It has a search radar (`include/kestrel/emitters.hpp`), and with `threats = emitters` that radar gives it away. All figures are notional.
+
+- **The radar** turns once every 4 s. One look sees a drone at 900 m half the time, on the same Swerling 1 curve as the drones' own radar (96 % at half that range, 0.2 % at twice it). Hills and buildings hide a drone, and so does ground clutter under 3° above the horizon. Two hits in three looks start a track, three misses end it, and only a tracked drone is fired on. For a drone with another radar cross-section, the range goes with its fourth root.
+- **Silence.** `sam_blink = 8 52` is on the air 8 s and off it 52 s, over and over. `sam_cue = 800` keeps the radar silent until a red ground platform sees a drone within 800 m, and for 30 s after the last sighting. A silent radar holds no tracks.
+- **Hearing it.** A radar's own signal reaches a receiver far stronger than its echo reaches the radar, so drones hear it out to `esm_range`, 3 km. Each turn a drone in the clear gets a bearing (3° 1σ) and a signal strength, and sends both over the swarm radio, with its losses and range. Each drone keeps its own picture from what it heard and was told.
+- **Placing it.** The radar's power is not known, so one strength gives the range only to about 30 %. Flying straight at a radar, the bearing says nothing about range either, but how fast the strength grows does. Seven Kalman filters start at ranges from 0.55 to 1.8 times the first guess. Each tracks position, velocity and power together, and what is heard next decides between them. Over 400 simulated approaches a single drone flying straight in cuts the error from 524 m to 167 m in 100 s, and two drones 200 m apart, crossing, to 76 m. The error agrees with the covariance claimed each time.
+- **Keeping out.** The no-fly zone is the one of `threats = known`, around the estimate, with 1.5σ of its doubt added. It is dropped after two minutes of silence. The signal is taken to give the kind of air defence away, and so its reach.
+
+`armor_column_emitters` is `armor_column_aware` with nobody told anything. Seeds 1 to 10, the first two rows without listening:
+
+| Drones | Radar | Placed to (mean) | Custody | Drones lost |
+|---|---|---|---|---|
+| know nothing | always on | | 64 % (32 to 85 %) | 1.2 |
+| told | always on | | 49 % (44 to 78 %) | 0 |
+| listen | always on | 42 m | 43 % (33 to 67 %) | 0 |
+| listen | 20 s on, 40 s off | 91 m | 33 % (16 to 69 %) | 0.1 |
+| listen | 8 s on, 52 s off | 149 m | 19 % (0 to 44 %) | 0.1 |
+| listen | on when a drone is seen within 800 m | 145 m | 32 % (17 to 44 %) | 0.1 |
+
+Listening does nearly as well as being told. Silence works for the red side: the drones hold further off for want of a good fix, and now and then one flies into reach.
+
+`swarm.json` gains a `threat_picture` list, one entry for each drone and radar it knows of, with a 1 Hz track (t, north, east, 1σ in metres). The events `radar_heard` and `radar_track` mark a drone finding a radar and a radar finding a drone. Left out: telling two radars apart by their signals (each is known by its own), bearings that arrive late under `comm_latency`, false tracks, and jamming.
 
 ## Military simulations over DIS
 
@@ -1551,7 +1578,10 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `airframe`, `wing_speed` | `multirotor`, 18 m/s | `vtol` for the quad-plane |
 | `airframes` | none | One per swarm drone, e.g. `tailsitter multirotor multirotor`. Each wing adds 20 m per pad position, counting from one. |
 | `camera`, `camera_range` | `nadir`, 1000 m | Track missions: `gimbal` points the camera at the tasked track, detection fading from half `camera_range` to nothing at it (see [Threat-aware drones](#threat-aware-drones)) |
-| `threats`, `threat_margin` | `none`, 100 m | `known`: the drones keep out of every red air defence's reach plus this margin, as moving no-fly zones |
+| `threats`, `threat_margin` | `none`, 100 m | `known`: the drones keep out of every red air defence's reach plus this margin, as moving no-fly zones. `emitters`: only of those whose radar they have heard, around where they think it is |
+| `sam_radar` | none | `range scan`: red air defences see drones through a search radar that detects one at this range (m) half the time and turns once in this many seconds (see [Radars and listening for them](#radars-and-listening-for-them)); without it they see perfectly |
+| `sam_blink`, `sam_cue` | none, 0 | Radar silence: seconds on the air, then off it; or silent until a red ground platform sees a drone within this many metres |
+| `esm_sigma`, `esm_range` | 3°, 3000 m | How well a drone's receiver measures a radar's bearing, and how far off it hears one |
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`), up to 100 multirotors or 8 with wings; failures look like `1@150` |
 | `lane_length` | 0 | Longest piece of a survey row one drone takes, m (at least 30; 0 = whole rows). A team with more drones than rows needs it |
