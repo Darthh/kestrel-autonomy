@@ -23,7 +23,7 @@
 
 Passwords are kept as scrypt hashes, and session tokens and codes as SHA-256 hashes. The session cookie cannot be read by scripts and lasts 30 days.
 
-**The timer asks; it does not guard.** The site's files are public and so is this repository, and the time used is kept in the visitor's browser. Someone who clears it gets ten more minutes. The GitHub Pages mirror, a local copy and the saved offline station have no accounts and no ten-minute limit.
+**The timer asks; it does not guard.** The site's files are public and so is this repository, and the time used is kept in the visitor's browser. Someone who clears it gets ten more minutes. A local copy and the saved offline station have no accounts and no ten-minute limit.
 
 ## Setting it up
 

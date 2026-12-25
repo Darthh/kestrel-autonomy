@@ -218,7 +218,9 @@ def build(name, site, cache):
              for county in counties]
     dest = DEST / name
     dest.mkdir(parents=True, exist_ok=True)
-    photo.resize((6144, 6144), Image.Resampling.LANCZOS).save(dest / "aerial.webp", quality=78, method=6)
+    full = photo.resize((6144, 6144), Image.Resampling.LANCZOS)
+    full.save(dest / "aerial.webp", quality=78, method=6)  # what the simulator's map matching reads
+    full.save(dest / "aerial.avif", quality=42, speed=4)  # what the station shows: a third of the size
     photo.resize((1536, 1536), Image.Resampling.LANCZOS).save(dest / "aerial-small.webp", quality=78, method=6)  # shows first
     error, dem, valid = lerc.decode(heights.read_bytes())
     if error or (valid is not None and not valid.all()):

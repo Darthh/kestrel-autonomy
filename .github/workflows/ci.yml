@@ -16,6 +16,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Nine jobs and the regression report build the same C++: ccache gives them what main has compiled before.
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 300M
+
 jobs:
   # The slow work, one machine each, so a deploy waits for the longest row and not for the sum.
   # To speed it up again, add a row: another share for the dashboard (change every K/N), or a test file
@@ -65,10 +71,26 @@ jobs:
       - name: Decode the Mission Bay aerial photo (read by a C++ test; the scenario runner decodes on demand)
         run: PYTHONPATH=tools python -m kestrel_tools.atlas mission-bay
 
+      - name: Compiler cache (filled by main's unit test job)
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=${{ matrix.unit-tests || 'OFF' }} -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
+          sudo apt-get install -y ccache > /dev/null
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DKESTREL_BUILD_TESTS=${{ matrix.unit-tests || 'OFF' }} -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
           cmake --build build --parallel 4
+          ccache --show-stats
+
+      # This job builds everything the others do. Saved before the tests run, so a failure keeps it too.
+      - uses: actions/cache/save@v6
+        if: matrix.unit-tests && github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
 
       - name: Run
         env:
@@ -148,8 +170,9 @@ jobs:
 
       - name: Upload dashboard
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@v5  # one tar, which is far quicker than 12,000 files
         with:
+          name: site
           path: site
           include-hidden-files: true  # Include the public .well-known discovery files.
 
@@ -173,34 +196,28 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt -c .github/site-constraints.txt
 
+      - name: Compiler cache (filled by main's unit test job)
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+
+      # Position-independent code as in the jobs above, whose objects these share.
       - name: Build this branch and the base branch
         run: |
+          sudo apt-get install -y ccache > /dev/null
           for dir in . base; do
-            cmake -S $dir -B $dir/build-regression -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF
+            cmake -S $dir -B $dir/build-regression -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DKESTREL_BUILD_TESTS=OFF
             cmake --build $dir/build-regression --target kestrel_sim kestrel_swarm kestrel_utm --parallel 4
           done
+          ccache --show-stats
 
       - name: Fly every scenario with both builds (5 seeds) and compare
         run: |
           PYTHONPATH=tools python -m kestrel_tools.compare run --sim base/build-regression/kestrel_sim --seeds 5 --out base.json
           PYTHONPATH=tools python -m kestrel_tools.compare run --sim build-regression/kestrel_sim --seeds 5 --out head.json
           PYTHONPATH=tools python -m kestrel_tools.compare diff base.json head.json | tee -a "$GITHUB_STEP_SUMMARY"
-
-  deploy:
-    name: Deploy dashboard
-    needs: site
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5
 
   # Skipped until the repository has the CLOUDFLARE_ACCOUNT_ID variable and the CLOUDFLARE_API_TOKEN secret.
   cloudflare:
@@ -214,7 +231,7 @@ jobs:
 
       - uses: actions/download-artifact@v7
         with:
-          name: github-pages
+          name: site
 
       - uses: actions/setup-node@v6
         with:

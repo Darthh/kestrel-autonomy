@@ -85,8 +85,10 @@ add_library(kestrel
   src/tracking.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
-# Where map_source = atlas:<site> finds the ground station's field maps.
-target_compile_definitions(kestrel PRIVATE KESTREL_ATLAS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas")
+# Where map_source = atlas:<site> finds the ground station's field maps. For this file only: a path in every
+# command would keep ccache from sharing objects between two checkouts, as CI's regression report has.
+set_source_files_properties(src/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS
+  "KESTREL_ATLAS_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas\"")
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
 if(MSVC)
   target_compile_options(kestrel PRIVATE /W4 /permissive- /utf-8)

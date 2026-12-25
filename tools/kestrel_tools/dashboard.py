@@ -308,7 +308,7 @@ def write_live(out: Path) -> bool:
     for asset in WEB_DIR.iterdir():
         if asset.is_file() and asset.suffix != ".ts":
             shutil.copy(asset, out / asset.name)
-    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.gray", "*.ts"))
+    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.gray", "*.ts", "aerial.webp"))  # aerial.webp: for map matching; the pages show aerial.avif
     # The pages' scripts are TypeScript, compiled by `npm run build` into build-web/.
     web_build = Path(os.environ.get("KESTREL_WEB_BUILD", runner.ROOT / "build-web"))
     if (web_build / "app.js").exists():

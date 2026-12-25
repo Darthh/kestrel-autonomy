@@ -9,9 +9,10 @@
   "assets": {
     "directory": "site",
     "binding": "ASSETS",
+    "not_found_handling": "404-page", // dashboard/404.html
     "run_worker_first": [
       "/api/*", "/mcp", "/a2a", "/.well-known/mcp.json", "/.well-known/agent-card.json",
-      "/", "/guide", "/privacy-policy", "/terms-of-use",
+      "/", "/guide", "/privacy-policy", "/terms-of-use", "/sign-in", "/monte-carlo",
       "/live/", "/live/lab", "/live/pilot", "/live/beam", "/live/validation"
     ]
   },

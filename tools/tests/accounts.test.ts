@@ -344,5 +344,9 @@ test("the simulator has timers while the landing page, guide, policies and sign-
   const root = new URL("../../dashboard/", import.meta.url);
   const pages = ["", "live/"].flatMap((folder) => readdirSync(new URL(folder, root)).filter((f) => f.endsWith(".html")).map((f) => folder + f));
   const without = pages.filter((page) => !/<script type="module" src="(\.\.\/)?gate\.js"><\/script>/.test(readFileSync(new URL(page, root), "utf8")));
-  assert.deepEqual(without.sort(), ["guide.html", "index.html", "privacy-policy.html", "sign-in.html", "terms-of-use.html"]);
+  assert.deepEqual(without.sort(), ["404.html", "guide.html", "index.html", "privacy-policy.html", "sign-in.html", "terms-of-use.html"]);
+  // The Worker sends plain HTTP on to HTTPS, but only where wrangler.jsonc lets it answer before the files.
+  const config = readFileSync(new URL("../wrangler.jsonc", root), "utf8");
+  for (const page of [...pages.filter((p) => !without.includes(p)), "sign-in.html"])
+    assert.ok(config.includes(`"/${page.replace(/(index)?\.html$/, "")}"`), page + " can be typed into over plain HTTP");
 });

@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="en">
+<!-- The defaults of station.ts, so that the page does not change its layout when the script starts. -->
+<html lang="en" data-theme="night" data-density="compact">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -13,7 +14,7 @@
     <link rel="stylesheet" href="station.css" />
     <script type="module" src="../gate.js"></script>
   </head>
-  <body>
+  <body data-layout="normal" data-view-mode="command">
     <a class="skip" href="#mission">Skip to mission map</a>
     <header class="masthead">
       <a class="wordmark" href="../" aria-label="Kestrel Autonomy home"

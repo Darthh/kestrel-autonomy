@@ -36,6 +36,12 @@ async function search(url: URL, assets: Assets, head: boolean) {
 export default {
   async fetch(request: Request, env: AccountsEnv & BeamEnv & { ASSETS: Assets }) {
     const url = new URL(request.url);
+    // First of all, so that no password is answered over plain HTTP. Only the routes in wrangler.jsonc come here before the files.
+    if (url.hostname === "www.kestrel-autonomy.com" || (url.hostname === "kestrel-autonomy.com" && url.protocol === "http:")) {
+      url.protocol = "https:";
+      url.host = "kestrel-autonomy.com";
+      return Response.redirect(url, 308);
+    }
     if (url.pathname === "/api/beam") return enterBeam(request, env);
     if (url.pathname.startsWith("/api/")) return accounts.fetch(request, env);
     if (url.pathname === "/mcp" || url.pathname === "/a2a") {
@@ -44,21 +50,19 @@ export default {
     }
     if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 
-    // Only the public page routes in wrangler.jsonc reach this code before static assets.
-    if (url.hostname === "www.kestrel-autonomy.com" || (url.hostname === "kestrel-autonomy.com" && url.protocol === "http:")) {
-      url.protocol = "https:";
-      url.host = "kestrel-autonomy.com";
-      return Response.redirect(url, 308);
-    }
     if (url.pathname === "/.well-known/search") return search(url, env.ASSETS, request.method === "HEAD");
     if (url.pathname === "/.well-known/mcp.json" || url.pathname === "/.well-known/agent-card.json") {
       const { agentCard } = await import("./agents.ts");
       return agentCard(url.pathname, request.method === "HEAD");
     }
 
-    const markdown = prefersMarkdown(request.headers.get("Accept") ?? "");
+    let markdown = prefersMarkdown(request.headers.get("Accept") ?? "");
     if (markdown) url.pathname += url.pathname.endsWith("/") ? "index.md" : ".md";
-    const asset = await env.ASSETS.fetch(markdown ? new Request(url, request) : request);
+    let asset = await env.ASSETS.fetch(markdown ? new Request(url, request) : request);
+    if (markdown && asset.status === 404) {
+      markdown = false; // the sign-in page, say, has no text version
+      asset = await env.ASSETS.fetch(request);
+    }
     const response = new Response(asset.body, asset);
     response.headers.append("Vary", "Accept");
     if (markdown && asset.ok) response.headers.set("Content-Location", url.pathname);

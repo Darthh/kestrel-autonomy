@@ -21,7 +21,7 @@ def test_public_pages(tmp_path):
     urls = [e.text for e in ET.parse(tmp_path / "sitemap.xml").iterfind("{*}url/{*}loc")]
     public = set()
     for html in tmp_path.rglob("*.html"):
-        if html.name in ("sign-in.html", "monte-carlo.html"):
+        if html.name in ("404.html", "sign-in.html", "monte-carlo.html"):
             assert not html.with_suffix(".md").exists()
             continue
         path = html.relative_to(tmp_path).as_posix().removesuffix("index.html").removesuffix(".html")
@@ -35,6 +35,9 @@ def test_public_pages(tmp_path):
         assert url in html.with_suffix(".md").read_text(encoding="utf8")
         assert f"]({url})" in (tmp_path / "llms.txt").read_text(encoding="utf8")
     assert sorted(public) == sorted(urls)
+    for name, section in discovery.TOOLS.items():
+        page = (tmp_path / f"{name}.html").read_text(encoding="utf8")
+        assert re.search(rf'<body[^>]*>\s*<noscript>.*href="\.\./guide\.html#{section}"', page), f"{name} says nothing without JavaScript"
     catalog = json.loads((tmp_path / ".well-known/ai-agent.json").read_text(encoding="utf8"))
     assert len(catalog["markdown"]) == len(urls)
     assert "Runehamar" in (tmp_path / "llms-full.txt").read_text(encoding="utf8")

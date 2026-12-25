@@ -1,6 +1,6 @@
 "use strict";
 // Kestrel dashboard: renders window.KESTREL (written by tools/kestrel_tools/dashboard.py)
-// as plain SVG. No dependencies, so it works from file:// and on GitHub Pages.
+// as plain SVG. No dependencies, so it works from file:// too.
 (function () {
   // The shape of window.KESTREL, from build() and extras() in tools/kestrel_tools/dashboard.py.
   // Declared in here: this classic script shares the global scope with the other pages' scripts.

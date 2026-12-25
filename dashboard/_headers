@@ -1,5 +1,10 @@
 /*
   Content-Usage: search=y, ai-use=y, train-ai=y
+  Strict-Transport-Security: max-age=31536000
+# One page asks for the same icons some thirty times. No longer than a minute: the files keep their names when
+# they change, and just after a deploy a new one can be a 404, which is kept as long.
+/live/assets/*
+  Cache-Control: public, max-age=60
 /*.md
   Content-Type: text/markdown; charset=utf-8
   Access-Control-Allow-Origin: *

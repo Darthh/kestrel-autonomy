@@ -77,6 +77,8 @@ function fail(error: unknown) {
   status.hidden = false;
 }
 
+/** What lies on the map, where no label goes. */
+const over = [$("where").parentElement!, $("people"), $("guide")];
 // Draw only while something changes, so a still view costs nothing.
 function redraw() {
   if (!frame && scene) frame = requestAnimationFrame(tick);
@@ -130,7 +132,7 @@ function tick(now: number) {
   if (cockpit.flight) cockpit.sound.update(cockpit.flight, scene, shot.right, traffic);
   scene.stream(shot, redraw);
   if (known !== (known = scene.shares.length)) labels.measure();
-  labels.show(shot, canvas.clientWidth, canvas.clientHeight);
+  labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
   people.report(cockpit.flight, now);
   last = moving || traffic || flying || near || led ? now : 0;
   if (last) redraw();

@@ -539,6 +539,10 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 :root[data-theme=night] .kpis small::before{content:"["}
 :root[data-theme=night] .kpis small::after{content:"]"}
 :root[data-theme=night] .kpis strong{font:400 22px var(--mono);color:#fff;letter-spacing:-.02em}
+@media(max-width:610px){
+  :root[data-theme=night] .kpis strong{font-size:14px;white-space:nowrap}
+  :root[data-theme=night] .location{display:block}
+}
 :root[data-theme=night] :is(.panel,dialog,#aircraftBar,#detailPanel,.layer-menu,select,input:not([type=checkbox],[type=radio],[type=range])){border-radius:0}
 :root[data-theme=night] .panel,:root[data-theme=night] dialog{border-color:var(--edge);background:var(--panel)}
 :root[data-theme=night] .panel-head h2,:root[data-theme=night] #aircraftBar h2{font:var(--label);letter-spacing:.13em;text-transform:uppercase;color:#cfcfcf}
@@ -599,7 +603,9 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 
 /* Vehicle status strip over the map */
 .vehicle-bar{display:flex;align-items:stretch;gap:0;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--edge);background:#050506}
-.vehicle-bar:empty{display:none}
+/* What fills in once the first flight is ready keeps its place until then, so that nothing jumps. */
+.vehicle-bar{flex:none;min-height:41px}
+#operate:has(#instruments:empty){visibility:hidden}
 .vehicle-bar .cell{display:grid;gap:2px;padding:6px 12px;border-right:1px solid var(--edge);white-space:nowrap}
 .vehicle-bar small{font:500 9px var(--mono);letter-spacing:.12em;color:var(--muted)}
 .vehicle-bar b{font:500 12px var(--mono);letter-spacing:.04em;color:var(--ink)}
