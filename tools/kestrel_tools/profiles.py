@@ -22,7 +22,26 @@ def response(path):
     t, cmd, thrust, speed, drag = read(path, ["t_s", "command_n", "thrust_n", "speed_mps", "drag_mps2"])
     if len(t) < 10:
         raise ValueError("too few samples")
-    return np.diff(thrust) / np.diff(t), cmd[:-1] - thrust[:-1], speed, drag
+    return np.diff(t), np.diff(thrust), cmd[:-1] - thrust[:-1], speed, drag
+
+
+def _step(dt, delta, lag):
+    """How far the motor comes in dt towards a command held for it, delta away."""
+    return delta * -np.expm1(-dt / lag)
+
+
+def _lag(dt, step, delta):
+    """The lag, up to 1 s, whose steps match. A longer one steps less, so bisect."""
+    low, high = 1e-4, 1.0
+    if not delta @ _step(dt, delta, high) <= delta @ step < delta @ _step(dt, delta, low):
+        raise ValueError("nonphysical fit")
+    for _ in range(60):
+        middle = (low + high) / 2
+        if delta @ _step(dt, delta, middle) > delta @ step:
+            low = middle
+        else:
+            high = middle
+    return high
 
 
 def calibrate(train, holdout):
@@ -30,17 +49,17 @@ def calibrate(train, holdout):
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
     if digest(train) == digest(holdout):
         raise ValueError("provide an independent holdout recording")
-    rate, delta, speed, drag = response(train)
-    if delta @ delta < 1e-8 or speed @ speed < 1e-8 or delta @ rate <= 0:
+    dt, step, delta, speed, drag = response(train)
+    if delta @ delta < 1e-8 or speed @ speed < 1e-8 or delta @ step <= 0:
         raise ValueError("insufficient motor or drag excitation")
-    tau, k = (delta @ delta) / (delta @ rate), -(speed @ drag) / (speed @ speed)
-    if not (0 < tau <= 1 and 0 < k <= 5):
+    tau, k = _lag(dt, step, delta), -(speed @ drag) / (speed @ speed)
+    if not 0 < k <= 5:
         raise ValueError("nonphysical fit")
-    r, d, v, a = response(holdout)
+    dt, r, d, v, a = response(holdout)
     if d @ d < 1e-8 or v @ v < 1e-8:
         raise ValueError("insufficient holdout excitation")
     def score(lag, coefficient):
-        return dict(motor_rate_rmse_n_s=float(np.sqrt(np.mean((r - d / lag)**2))),
+        return dict(motor_rate_rmse_n_s=float(np.sqrt(np.mean(((r - _step(dt, d, lag)) / dt)**2))),
                     drag_rmse_mps2=float(np.sqrt(np.mean((a + coefficient * v)**2))))
     return dict(motor_tau=float(tau), drag_k=float(k), held_out=score(tau, k), generic=score(.04, .35),
                 train_sha256=digest(train), holdout_sha256=digest(holdout))

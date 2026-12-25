@@ -116,7 +116,7 @@ python -m kestrel_tools.profiles training.csv --holdout evaluation.csv --output 
 
 A profile overlays the scenario and explicit `--set` assignments take precedence. The example quad and hex are illustrative. The gear geometry uses metres, principal inertia uses kg m², and the loaded horizontal centre of gravity is relative to the hub. Hover power is mechanical watts. Pack watt-hours and conversion efficiency set the percentage drain at hover. Wing profiles accept `wing_area_per_mass`, `wing_cd0` and `wing_cl_max`. The run summary records the profile ID, declared status, source and schema. Profiles use `profile_schema = 1` by default. The FNV-1a fingerprint covers the parsed profile assignments, sorted by key with comments removed. A separate fingerprint covers the resulting scenario assignments including overrides. Record the seed and simulator revision too.
 
-Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit uses each time interval to estimate motor lag and drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
+Supply aligned, independently recorded SI measurements with columns `t_s,command_n,thrust_n,speed_mps,drag_mps2`. Use signed in-plane airspeed and the corresponding isolated drag acceleration. The first-order fit steps the motor exactly over each time interval, with the command held, to estimate its lag, and fits the drag. The companion metrics file compares both coefficients against the generic profile on the second recording and records both SHA-256 digests. Two different files are necessary but cannot establish independence. A calibrated profile is a fit. Reserve `independently_validated` for external evidence after separate review. No supplied aircraft has that designation.
 
 ### Measured aircraft, and your own
 
@@ -244,8 +244,8 @@ The plan is a scenario file with a survey or waypoints, height, speed, fence and
 
 1. Arm, take off and hover over the launch point yourself.
 2. Select Offboard (PX4) or Guided (ArduCopter). The mission starts. After PX4's own take-off, wait until PX4 is in Hold: it goes there when the take-off ends, even if you selected Offboard at that instant.
-3. Select any other mode to take over. Kestrel stops at once and does not switch back. Select Offboard or Guided again to carry on.
-4. At the end, or on a low battery or another return, it flies back over the launch point and orders the autopilot to land.
+3. Select any other mode to take over. Kestrel stops at once and does not switch back. Select Offboard or Guided again to carry on: it flies on to the next waypoint from wherever you left the aircraft, or back to the landing point if it was already landing.
+4. At the end, or on a low battery or another return, it flies back over the launch point and orders the autopilot to land, again every 2 seconds until the autopilot does.
 
 It never arms the aircraft or changes its mode. It goes quiet when the position is half a second old, or when the heartbeat, battery level or position accuracy is missing. The autopilot's own failsafe for lost offboard control then takes over, so set and test that first. It refuses to start without a 3D fix, 5 m accuracy, half a battery and a plan inside the fence.
 

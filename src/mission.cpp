@@ -161,6 +161,7 @@ void Mission::buildTree() {
     return emergency_ || (flying_ && land_requested_);
   });
   auto takeoff = std::make_unique<Action>("Takeoff", [this, above_home](bool entering) {
+    if (airborne_) return Status::Success;  // after resume()
     flying_ = true;  // from the first tick of the climb, faults and contingencies count
     const Status s = flyTo(above_home, 2.0, entering);
     if (s == Status::Success) {
@@ -574,7 +575,7 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
 }
 
 bool Mission::usesTrajectory() const {
-  return s_.trajectory == "minsnap" && !vtol_ && !s_.onboard_map && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+  return s_.trajectory == "minsnap" && !vtol_ && !map_ && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
 }
 
 bool Mission::fliesThrough() const {
@@ -1016,6 +1017,16 @@ bool Mission::steerable() const {
 bool Mission::allows(const Vec3& position) const {
   return !insideAnyZone(position.head<2>(), zones_, zoneMargin(), in_.t) &&
          (position - home_).head<2>().norm() + 3.0 * horizontalSigma(in_.pos_cov) + kFenceBuffer < s_.fence_radius;
+}
+
+void Mission::resume() {
+  if (finished_) return;
+  if (next_wp_ > 0 && next_wp_ == waypoints_.size() && s_.mission_end != "rtl" && !emergency_) {
+    --next_wp_;  // the plan ends at the last waypoint, not where the aircraft was left
+    land_requested_ = false;
+  }
+  route_goal_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+  root().reset();
 }
 
 void Mission::release() {

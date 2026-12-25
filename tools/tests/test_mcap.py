@@ -29,6 +29,16 @@ def test_export_has_every_topic_with_the_right_counts(tmp_path):
     assert "horizontal_error" in msgs["/telemetry"][0] and msgs["/telemetry"][0]["behavior"]
 
 
+def test_a_saved_run_of_any_scenario_file_exports_with_its_no_fly_zones(tmp_path, monkeypatch):
+    mine = tmp_path / "mine.cfg"
+    mine.write_text("name = my own flight\nsurvey = 60 0 100 30\nno_fly_zones = 40 60 12, 40 -60 10@30\n")
+    runner.run(str(mine), 1, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert mcap_export.main([str(tmp_path / "mine" / "1")]) == 0
+    scene = read(tmp_path / "my own flight_1.mcap")["/scene"][0]["entities"]
+    assert [e["id"] for e in scene] == ["route", "fence", "no_fly_0", "no_fly_1"]
+
+
 def test_unknown_numeric_columns_flow_through(tmp_path):
     run = runner.run("nominal", 1, tmp_path)
     run.telemetry["future_column"] = run.col("t") * 2.0

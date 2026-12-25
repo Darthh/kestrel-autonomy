@@ -23,6 +23,7 @@ constexpr std::uint32_t kGuided = 4;                         // ArduCopter's mod
 
 constexpr double kStale = 0.5;       // s without a position before going quiet
 constexpr double kSlow = 5.0;        // s the once-a-second readings (accuracy, battery) stay good
+constexpr double kOrderAgain = 2.0;  // s for the autopilot to take the landing order: its heartbeat comes once a second
 constexpr double kSettle = 12.0;     // s at most to come to a stop over the landing point before landing
 constexpr double kWorstSigma = 5.0;  // m of position error at which a mission is not started
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -189,6 +190,11 @@ bool Companion::takeoff(double wall, double height) {
 
 // --- in flight
 
+void Companion::orderLanding(double now) {
+  command(mav::kNavLand, 0, 0, 0, kNaN, kNaN, kNaN, 0);
+  ordered_t_ = now;
+}
+
 bool Companion::step(double now) {
   if (done_) return false;
   const auto good = sigma(now), charge = battery(now), above = range(now);
@@ -203,7 +209,21 @@ bool Companion::step(double now) {
     say_(std::string("Landed and disarmed: ") + (surveyed_ ? "the plan is complete." : "the plan was not finished."));
     return false;
   }
-  if (landing_ || !good || !charge) return true;  // the autopilot's own landing, already ordered
+  if (landing_) {
+    if (!inControl()) obeyed_ = true;                 // the autopilot is landing, or a person has taken over
+    else if (obeyed_) landing_ = obeyed_ = false;  // handed back in the air: finish from here
+  }
+  if (lost || !good || !charge) return true;  // the last two are in `lost`, which clang-tidy cannot see
+  if (landing_) {
+    // Until the autopilot takes the order, stand still in the mode that listens and order it again. After that these
+    // are only what PX4 wants to see before a person can hand back.
+    if (!obeyed_ || kind_ != kArduPilot) fly(Vec3::Zero());
+    if (!obeyed_ && now - ordered_t_ >= kOrderAgain) {
+      say_("The autopilot has not started to land: ordering it again.");
+      orderLanding(now);
+    }
+    return true;
+  }
   if (!inControl()) {
     if (flying_) say_("The pilot has control. Select Offboard or Guided to carry on.");
     flying_ = false;
@@ -221,6 +241,7 @@ bool Companion::step(double now) {
     started_ = now;
   }
   if (!flying_) {
+    if (had_control_) pilot_.resume(), landing_t_.reset();  // a person or a failsafe has flown it since
     say_(had_control_ ? "Kestrel has control again." : "Kestrel has control.");
     flying_ = had_control_ = true;
   }
@@ -243,7 +264,7 @@ bool Companion::step(double now) {
     return true;
   }
   say_("Over the landing point: the autopilot lands from here.");
-  command(mav::kNavLand, 0, 0, 0, kNaN, kNaN, kNaN, 0);
+  orderLanding(now);
   landing_ = true, flying_ = false;
   return true;
 }

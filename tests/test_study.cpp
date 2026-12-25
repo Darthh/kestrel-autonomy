@@ -58,6 +58,9 @@ TEST(Study, AnAdditiveModelHasEqualFirstOrderAndTotalIndicesAndMissingRowsAreDro
     EXPECT_NEAR(s.st[i], s.s1[i], 0.03);
   }
   EXPECT_THROW(sobolIndices(std::vector<double>(12, std::nan("")), 4, 50, rng), std::runtime_error);
+  for (double& v : y) v += 1000.0;  // a constant changes nothing, however large beside the spread
+  const Sobol far = sobolIndices(y, 4, 50, rng);
+  for (std::size_t i = 0; i < 4; ++i) EXPECT_NEAR(far.s1[i], s.s1[i], 1e-6);
 }
 
 // It fails when every input is in the top 4.64 % of its range: P = 0.0464^3 = 1e-4 exactly.

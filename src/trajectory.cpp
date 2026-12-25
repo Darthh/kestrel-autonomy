@@ -32,8 +32,14 @@ double trapezoidTime(double s, double d, double speed, double accel, bool ramp_i
 
 }  // namespace
 
-MinSnapTrajectory::MinSnapTrajectory(const std::vector<Vec3>& points, const Vec3& start_velocity, double speed, double accel) {
-  if (points.size() < 2 || speed <= 0.0 || accel <= 0.0) throw std::invalid_argument("a trajectory needs two points and positive limits");
+MinSnapTrajectory::MinSnapTrajectory(const std::vector<Vec3>& given, const Vec3& start_velocity, double speed, double accel) {
+  std::vector<Vec3> points;
+  std::vector<std::size_t> as;  // which of `points` each given one is passed with
+  for (const Vec3& p : given) {
+    if (points.empty() || !((p - points.back()).norm() < kShortestLeg)) points.push_back(p);
+    as.push_back(points.size() - 1);
+  }
+  if (points.size() < 2 || speed <= 0.0 || accel <= 0.0) throw std::invalid_argument("a trajectory needs two points 0.5 m apart and positive limits");
   const int n = static_cast<int>(points.size()) - 1;
   // A corner sharper than kStopAngle is taken from rest: a pass-through polynomial would
   // swing wide of it at speed, as wide as the turn radius v^2/a. Gentler ones are flown through.
@@ -47,11 +53,10 @@ MinSnapTrajectory::MinSnapTrajectory(const std::vector<Vec3>& points, const Vec3
   // trajectory hold its cruise between the ends.
   std::vector<Vec3> knots{points[0]};
   std::vector<char> stop{0};
-  index_.push_back(0);
+  std::vector<std::size_t> passed{0};  // the piece boundary each of `points` is
   for (int i = 0; i < n; ++i) {
     const Vec3 leg = points[i + 1] - points[i];
     const double d = leg.norm();
-    if (d < 0.5) throw std::invalid_argument("trajectory legs must be at least 0.5 m long");
     const int pieces = std::max(1, static_cast<int>(std::ceil(d / kPiece)));
     double before = 0.0;
     for (int k = 1; k <= pieces; ++k) {
@@ -61,8 +66,9 @@ MinSnapTrajectory::MinSnapTrajectory(const std::vector<Vec3>& points, const Vec3
       T_.push_back(along - before);
       before = along;
     }
-    index_.push_back(knots.size() - 1);
+    passed.push_back(knots.size() - 1);
   }
+  for (const std::size_t k : as) index_.push_back(passed[k]);
   start_.assign(T_.size() + 1, 0.0);
   solve(knots, start_velocity, stop);
   double v_max = 0.0, a_max = 0.0;

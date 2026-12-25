@@ -106,6 +106,20 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   const auto [gi, gj] = cellOf(goal);
   if (si == gi && sj == gj) return {goal};  // same cell: the goal is free, so fly straight there
 
+  // Straight out of a margin first: a slanting way out comes nearer to the zone before it leaves, and the safety
+  // monitor stops the vehicle there for good. Where zones overlap, the grid below finds the way out instead.
+  if (const double depth = penetration(start, zones, margin, t); depth > 0.0) {
+    constexpr double kStep = 1e-3;  // m
+    constexpr double kClear = 6.0;  // m past the margin: the vehicle turns for the next point that much early
+    const auto slope = [&](const Vec2& d) { return (penetration(start + d, zones, margin, t) - penetration(start - d, zones, margin, t)) / (2.0 * kStep); };
+    const Vec2 out = start - (depth + kClear) * Vec2(slope({kStep, 0.0}), slope({0.0, kStep}));
+    if (!insideAnyZone(out, zones, margin, t)) {
+      std::vector<Vec2> path = planPath(out, goal, zones, margin, t, cell, costly, costly_weight);
+      if (!path.empty()) path.insert(path.begin(), out);
+      return path;
+    }
+  }
+
   std::vector<double> cost(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny), std::numeric_limits<double>::infinity());
   std::vector<std::size_t> parent(cost.size(), std::numeric_limits<std::size_t>::max());
   // (f, h, cell): a total order, so ties break the same way with every standard library.

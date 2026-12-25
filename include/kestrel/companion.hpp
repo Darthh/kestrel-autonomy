@@ -62,6 +62,7 @@ class Companion {
   void post(const M& m);
   void command(std::uint16_t number, float p1 = 0, float p2 = 0, float p3 = 0, float p4 = 0, float p5 = 0, float p6 = 0, float p7 = 0);
   void fly(const Vec3& velocity);
+  void orderLanding(double now);
   void askForTelemetry();
   void noteSigma(double value, double least, double now);
   bool inControl() const;  // the person has the aircraft in the mode that listens to us
@@ -88,7 +89,9 @@ class Companion {
   std::optional<Vec3> pad_;  // where the plan's origin is in the autopilot's frame
   double started_ = 0.0, asked_ = kNever;
   std::optional<double> landing_t_;  // when the mission chose to land
+  double ordered_t_ = kNever;        // when the autopilot was last told to
   bool flying_ = false, had_control_ = false, landing_ = false, surveyed_ = false, done_ = false;
+  bool obeyed_ = false;  // since the landing order, the aircraft has left the mode that listens to us
 };
 
 // Where kestrel_pilot connects: udpin:HOST:PORT (listens; also udp:), udpout:HOST:PORT,
