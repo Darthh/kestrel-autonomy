@@ -350,7 +350,7 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `gnss_tight_raim` | The same drift, tightly coupled | `completed` | RAIM on the filter's innovations excludes it; worst error 2.4 m, RMSE at most 0.43 m over 20 seeds |
 | `gnss_tight_canyon` | Three satellites in view and VO out for 180 s, moving sky, multipath | `completed` | Tightly coupled: **finishes the survey**; worst error 3.7 m, RMSE 0.9 m median and 2.0 m at most over 20 seeds |
 | `gnss_loose_canyon` | The same canyon, loosely coupled | `rth:nav_degraded` | Three satellites give no fix: every seed turns home, worst error up to 121 m |
-| `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 18 m, ensemble NEES inside its bounds 30 % of the time |
+| `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 17 m, ensemble NEES inside its bounds 30 % of the time |
 | `imu_fault` | Yaw gyro freezes mid-survey | `emergency_land` | Detected in 0.5 s; lands in place with the filter still consistent |
 | `imu_fault_redundant` | The same with three navigation channels | `completed` | Changes over in 0.5 s and **finishes the survey**; worst error 2.8 m over 20 seeds |
 | `gyro_drift_redundant` | Yaw gyro reads 3°/s high, never stuck, three channels | `completed` | The bad channel is dropped within 2.9 s; with one channel every seed flies away |
