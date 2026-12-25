@@ -213,7 +213,7 @@ bool Companion::step(double now) {
     if (!inControl()) obeyed_ = true;                 // the autopilot is landing, or a person has taken over
     else if (obeyed_) landing_ = obeyed_ = false;  // handed back in the air: finish from here
   }
-  if (lost) return true;
+  if (lost || !good || !charge) return true;  // the last two are in `lost`, which clang-tidy cannot see
   if (landing_) {
     // Until the autopilot takes the order, stand still in the mode that listens and order it again. After that these
     // are only what PX4 wants to see before a person can hand back.
