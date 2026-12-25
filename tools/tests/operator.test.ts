@@ -39,5 +39,7 @@ test("the status strip and the master lights", () => {
   const html = statusBar(rec, 0, 0);
   for (const s of ["MISSION", "GPS · 2σ 1.0 M", "0.50 KM", "80%", "1 LANE · WP 300 M", "T+01:15", "090° / 4.0"])
     assert.ok(html.includes(s), s + " in " + html);
+  const unchecked = { ...rec, frames: [{ ...frame, reports: [report({ gps_checked: 0 })] } as Frame] };
+  assert.ok(statusBar(unchecked, 0, 0).includes("GPS UNCHECKED · 2σ 1.0 M"));
   assert.deepEqual(annunciation(rec, 0, new Set(["b"])), { warning: 1, caution: 1, advisory: 0 });
 });

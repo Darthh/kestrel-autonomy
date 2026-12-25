@@ -24,6 +24,7 @@ test("a return home is explained against the scenario's own limits", () => {
   // An unknown reason still reads as a return, with the engine's words.
   assert.match(explain([95, 1, "rth", "something_new: detail"], state).why, /something new/);
   assert.equal(explain([5, 2, "gps_spoof_detected", "cusum 12.0"], state).level, "Critical");
+  assert.match(explain([5, 2, "gps_unchecked", "spoofing could move the position 75.1 m unnoticed"], state).why, /75\.1 m unnoticed/);
 });
 
 test("each traffic alert level has its own label and passes on the guidance", () => {

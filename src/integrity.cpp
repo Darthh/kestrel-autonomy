@@ -1,6 +1,7 @@
 #include "kestrel/integrity.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace kestrel {
 

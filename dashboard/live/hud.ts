@@ -57,7 +57,7 @@ export function statusBar(rec: Pick<Recorder, "frames" | "layers" | "history">, 
     cell("MODE", mode, a.lost ? "bad" : mode === "RTL" || mode.startsWith("LAND · ") ? "caution" : "") +
     cell(
       "NAV",
-      a.lost ? "—" : (a.gps_used ? "GPS" : a.vo ? "VO" : "INS") + " · 2σ " + (2 * a.sigma).toFixed(1) + " M",
+      a.lost ? "—" : (a.gps_used ? (a.gps_checked === 0 ? "GPS UNCHECKED" : "GPS") : a.vo ? "VO" : "INS") + " · 2σ " + (2 * a.sigma).toFixed(1) + " M",
       !a.lost && !a.gps_used ? "caution" : ""
     ) +
     '<span class="cell' +

@@ -420,6 +420,7 @@ struct AgentSim::State : NavChannel {
   FilterParams params;
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
   SpoofMonitor spoof;
+  bool gps_checked = true;  // the spoofing test could see a false GPS before it leads the vehicle far off (checkGps)
   TerrainNav tan;
   Mission mission;
   SafetyMonitor safety;
@@ -756,6 +757,17 @@ struct AgentSim::State : NavChannel {
 
   bool compassUsed(const NavChannel& c, double t) const {
     return c.compass_trusted && c.mag_health.healthy() && !inAny(s.mag_outages, t);
+  }
+
+  // With GPS the filter is sure of itself, whoever sends the signal. Says so when the spoofing test could not see a
+  // false GPS before that is further off than the navigation error that sends the vehicle home (3 sigma of
+  // nav_sigma_max), as after a while without the camera. Only reported: an honest GPS is still the best there is.
+  void checkGps(double t) {
+    const double unseen = spoof.blindSpot(spec.gps_sigma_h, reference->cov().topLeftCorner<2, 2>());
+    const double limit = 3.0 * s.nav_sigma_max;
+    if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit) return;
+    gps_checked = !gps_checked;
+    events.push_back({t, gps_checked ? "gps_checked" : "gps_unchecked", "spoofing could move the position " + fmt(unseen) + " m unnoticed"});
   }
 
   // The backup heading at work, after each GPS velocity. `fix` is the position that came with it.
@@ -1131,6 +1143,7 @@ bool AgentSim::State::step() {
           events.push_back({tn, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
           eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });
         }
+        if (gps_trusted && reference) checkGps(tn);
       }
       if (s.gps_velocity && gps_trusted && have_fix) {
         Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(spec.gps_vel_sigma);
@@ -1556,6 +1569,7 @@ AgentStatus AgentSim::status() const {
   a.avoiding = st_->avoiding;
   a.wing = st_->mission.wingMode();
   a.spoof = r.spoof;
+  a.gps_checked = st_->gps_checked;
   a.accel = st_->last_accel;
   a.gyro = st_->last_gyro;
   a.imu_ok = st_->imu_ok;

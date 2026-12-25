@@ -171,6 +171,31 @@ TEST(Simulation, AFrozenBarometerIsSetAsideBeforeItDragsTheHeightAway) {
   EXPECT_EQ(findEvent(a.result(), "gps_spoof_detected"), nullptr);
 }
 
+TEST(Simulation, AGpsThatTheSpoofingTestCannotJudgeIsReportedBeforeItLeadsFarOff) {
+  // Without the camera the GPS-free reference drifts too much to expose the spoof, and the filter believes the GPS.
+  Scenario s = load("nominal");
+  for (const std::uint64_t seed : {1u, 2u, 3u, 4u}) EXPECT_EQ(findEvent(runScenario(s, seed), "gps_unchecked"), nullptr) << seed;
+  s.gps_spoofs = {{110.0, 360.0}};
+  s.gps_spoof_rate = 0.6;
+  s.vo_outages = {{110.0, 290.0}};
+  int misled = 0;  // flights that were far off and sure of themselves; on a lucky seed the spoof is found
+  for (const std::uint64_t seed : {1u, 2u, 3u, 4u}) {
+    AgentSim a(s, seed);
+    bool far = false, silent = false;
+    while (a.step()) {
+      const NavFilter& nav = a.navigation();
+      const double off = (a.truth().p - nav.state().p).head<2>().norm();
+      if (off < 3.0 * s.nav_sigma_max || off < 3.0 * Mission::horizontalSigma(nav.cov().block<3, 3>(0, 0))) continue;
+      far = true;
+      silent = silent || a.status().gps_checked;
+    }
+    if (far) ++misled;
+    EXPECT_FALSE(silent) << seed;
+    EXPECT_EQ(far, findEvent(a.result(), "gps_unchecked") != nullptr) << seed;
+  }
+  EXPECT_GE(misled, 2);
+}
+
 TEST(Simulation, AbortedTakeoffLandsDirectlyOnThePad) {
   Scenario s = load("nominal");
   s.altitude = 6000.0;
