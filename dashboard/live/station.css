@@ -133,7 +133,7 @@ body:has(.expanded) { overflow:hidden }
 .tool-row button[aria-pressed="true"] { border-color:var(--ink); background:#2b3538 }
 .tool-row .swatch { width:9px; height:9px; border-radius:50%; background:var(--c) }
 .tool-hint { margin-left:auto; color:var(--muted); font-size:12px }
-#geo-map.drawing { cursor:crosshair }
+#geo-map.drawing { cursor:crosshair; touch-action:none } /* Leaflet lets a finger scroll the page once dragging is off */
 
 /* Command workspaces share the field map and retain one simulation clock. */
 :root { --g:14px; --rail:clamp(310px,25vw,398px); --bad:#ff9686; --stage:calc(100dvh - 200px) }

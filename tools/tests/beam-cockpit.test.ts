@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+// The page, as far as starting a flight needs it.
+const elements = new Map<string, { hidden: boolean; textContent: string }>();
+const element = (id: string) => elements.get(id) ?? (elements.set(id, { hidden: true, textContent: "" }), elements.get(id)!);
+Object.assign(globalThis, { document: { getElementById: element }, window: globalThis, matchMedia: () => ({ matches: false }) });
+const { Cockpit } = await import("../../dashboard/live/beam-cockpit.ts");
+
+/** A cockpit whose aircraft arrive after so many ms, or fail to (negative). */
+function cockpit(ms: Record<string, number>) {
+  element("flight").hidden = true;
+  const craft = {
+    id: "",
+    async load(id: string) {
+      this.id = id; // as Craft.load does, which lets an earlier one go without an error
+      await new Promise((done) => setTimeout(done, Math.abs(ms[id])));
+      if (ms[id] < 0) throw Error("This aircraft did not load.");
+    },
+  };
+  const c = Object.create(Cockpit.prototype) as InstanceType<typeof Cockpit>;
+  Object.assign(c, {
+    craft, flight: null, chase: null, keys: new Set(), said: 0, changed() {}, sound: { start() {}, stop() {} },
+    begin: () => ({ place: [0, 0], yaw: 0 }), world: { half: [20000, 20000], ground: () => 0, parts: () => [] },
+  });
+  return c;
+}
+const pick = (c: ReturnType<typeof cockpit>, id: string) => ((c.pick = id), c.fly());
+
+test("a flight that was left while the aircraft loaded does not start", async () => {
+  const c = cockpit({ mavic3: 5 });
+  const flying = pick(c, "mavic3");
+  c.leave();
+  await flying;
+  assert.equal(c.flight, null);
+  await pick(c, "mavic3");
+  assert.equal(c.flight!.id, "mavic3");
+  assert.equal(element("flight").hidden, false);
+  clearTimeout(c.said);
+});
+
+test("the aircraft picked last is the one that flies, whichever arrives first or not at all", async () => {
+  for (const slow of [20, -20, -2]) {
+    const c = cockpit({ mq9: slow, mavic3: 10 });
+    await Promise.all([pick(c, "mq9"), pick(c, "mavic3")]);
+    assert.equal(c.flight?.id, "mavic3", String(slow));
+    assert.equal(element("flight").hidden, false);
+    clearTimeout(c.said);
+  }
+});
