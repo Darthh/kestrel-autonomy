@@ -11,6 +11,8 @@ export const PLACES = 10;
 const PER_VISITOR = 10;
 /** Messages a second from one person. The page sends ten. */
 const FASTEST = 30;
+/** Messages a second that end the connection: Cloudflare charges for those that are passed over too. */
+const FLOOD = 100;
 /** ms without a word, after which a place is given away. The page sends a ping every 30 s. */
 const SILENT = 90_000;
 
@@ -107,7 +109,8 @@ export class BeamServers {
     if (!seat) return;
     const pace = this.pace.get(socket);
     if (!pace || now - pace[0] >= 1000) this.pace.set(socket, [now, 1]);
-    else if (++pace[1] > FASTEST) return;
+    else if (++pace[1] > FLOOD) return this.leave(socket);
+    else if (pace[1] > FASTEST) return;
     if (typeof message !== "string" || message.length > 300) return;
     let place: unknown;
     try {

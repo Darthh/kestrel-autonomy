@@ -77,7 +77,10 @@
 /* The page */
 .sign-in{min-height:100svh;display:grid;grid-template-columns:1.1fr 1fr;background:#000}
 .sign-in-view{position:relative;isolation:isolate;overflow:hidden;background:#040607}
-.sign-in-view img{position:absolute;inset:0;z-index:-1;width:100%;height:100%;object-fit:cover;object-position:46% 50%}
+/* The landing page's film (home.css), over the whole view and under this page's own shade. */
+.sign-in-view .film{top:0;height:100%}
+.sign-in-view .film::after{content:none}
+.sign-in-view .film video{object-position:46% 50%}
 .sign-in-view::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#000b,transparent 30%,transparent 60%,#000c),linear-gradient(90deg,transparent 70%,#000)}
 .sign-in .brand{position:absolute;top:42px;left:var(--gutter);z-index:1}
 .sign-in main{display:grid;align-content:center;justify-items:center;padding:110px var(--gutter) 40px}

@@ -24,6 +24,13 @@
   "d1_databases": [{ "binding": "DB", "database_name": "kestrel-accounts", "database_id": "9742ac56-f1f1-4cb4-b7c5-c0f29e5226e5" }],
   "durable_objects": { "bindings": [{ "name": "BEAM", "class_name": "BeamServers" }] },
   "migrations": [{ "tag": "beam-servers", "new_sqlite_classes": ["BeamServers"] }],
+  // Requests a minute that reach the Worker: a guest's 100, by address, and 200 more for an account (worker/index.ts).
+  // They spare the database and the email. The bill is kept down by the rule in docs/ACCOUNTS.md, before the Worker.
+  // An ID may be used once in the whole Cloudflare account.
+  "ratelimits": [
+    { "name": "GUESTS", "namespace_id": "2026122501", "simple": { "limit": 100, "period": 60 } },
+    { "name": "MEMBERS", "namespace_id": "2026122502", "simple": { "limit": 200, "period": 60 } }
+  ],
   "observability": { "enabled": true },
   "routes": [
     { "pattern": "kestrel-autonomy.com", "custom_domain": true },

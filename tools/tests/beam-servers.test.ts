@@ -88,6 +88,10 @@ test("where one flies reaches the same server only, and what makes no sense reac
   assert.equal(friend.got.length, heard);
   for (let i = 0; i < 100; i++) a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now + 1000);
   assert.equal(friend.got.length, heard + 30); // a flood is cut off
+  assert.equal(me.readyState, 1);
+  a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now + 1000);
+  assert.equal(me.readyState, 3); // and a greater one ends the connection
+  assert.deepEqual(friend.got.at(-1), { leave: me.got[0].you });
 });
 
 test("nobody fills the servers alone, and whoever has gone silent loses the place", () => {

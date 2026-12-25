@@ -4,6 +4,7 @@ import worker from "../../worker/index.ts";
 
 const site = "https://kestrel-autonomy.com";
 const env = {
+  GUESTS: { limit: async () => ({ success: true }) },
   ASSETS: {
     async fetch(request: Request) {
       const path = new URL(request.url).pathname;
@@ -12,7 +13,7 @@ const env = {
       return new Response(request.method === "HEAD" ? null : text);
     },
   },
-} as Parameters<typeof worker.fetch>[1];
+} as unknown as Parameters<typeof worker.fetch>[1];
 
 test("public URLs prefer HTTPS, preserve query strings and negotiate Markdown", async () => {
   const redirect = await worker.fetch(new Request("http://www.kestrel-autonomy.com/live/?hangar=vbat"), env);

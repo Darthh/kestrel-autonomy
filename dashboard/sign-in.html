@@ -16,7 +16,17 @@
   <a class="brand" aria-label="Kestrel Autonomy home" href="./">
     <svg viewBox="0 0 287 58" aria-hidden="true"><use href="live/assets/kestrel-autonomy.svg?v=wing-k#lockup"/></svg>
   </a>
-  <div class="sign-in-view"><img src="live/assets/home/reaper.webp" alt=""></div>
+  <div class="sign-in-view">
+    <div class="film">
+      <video class="showing" autoplay muted playsinline preload="auto" poster="live/assets/home/reaper.webp" src="live/assets/home/reaper.mp4" aria-hidden="true"></video>
+      <video muted playsinline preload="auto" aria-hidden="true"></video>
+    </div>
+    <button type="button" id="motion" aria-label="Play background video" hidden>
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+        <path class="play" d="M4 2v12l10-6z"/><path class="pause" d="M4 2h2.5v12H4zm5.5 0H12v12H9.5z"/>
+      </svg>
+    </button>
+  </div>
   <main>
     <div id="account" class="account" aria-live="polite"></div>
     <footer>
