@@ -14,6 +14,8 @@
 /openapi.json
   Content-Type: application/vnd.oai.openapi+json
   Access-Control-Allow-Origin: *
+/pricing.json
+  Access-Control-Allow-Origin: *
 # No other site may put the sign-in page in a frame.
 /sign-in*
   X-Frame-Options: DENY
