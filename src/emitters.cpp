@@ -15,6 +15,7 @@ constexpr double kNearest = 10.0;                        // m, a bearing from cl
 constexpr int kEachSide = 3;                             // guesses nearer, and further, than the strength suggests
 constexpr double kStep = 0.2;                            // between their logs: together they reach two sigma
 constexpr double kHopeless = 1e-6;                       // a guess less likely than this is given up
+constexpr double kRefuted = 30.0;                        // squared sigmas off, for both readings together: chance has it once in 3 million
 
 }  // namespace
 
@@ -34,7 +35,7 @@ void LookTrack::look(bool hit) {
   held = hits >= 2 || (held && hits > 0);
 }
 
-void EmitterTrack::Guess::correct(const Vec5& h, double residual, double var) {
+double EmitterTrack::Guess::correct(const Vec5& h, double residual, double var) {
   const Vec5 Ph = P * h;
   const double s = h.dot(Ph) + var;
   const Vec5 gain = Ph / s;
@@ -42,6 +43,7 @@ void EmitterTrack::Guess::correct(const Vec5& h, double residual, double var) {
   const Mat5 keep = Mat5::Identity() - gain * h.transpose();
   P = keep * P * keep.transpose() + var * gain * gain.transpose();
   weight *= std::exp(-0.5 * sq(residual) / s) / std::sqrt(s);
+  return sq(residual) / s;
 }
 
 void EmitterTrack::hear(const Bearing& b, double now) {
@@ -65,21 +67,30 @@ void EmitterTrack::hear(const Bearing& b, double now) {
   }
   predictTo(now);
   last_heard_ = now;
-  double most = 0.0;
+  double most = 0.0, off = first ? 0.0 : 1e9;  // of the guess that fits best
   for (Guess& g : guesses_) {
+    double by = 0.0;
     if (!first) {
       Vec2 d = g.x.head<2>() - b.from;
       if (d.norm() > kNearest) {
         Vec5 h = Vec5::Zero();
         h.head<2>() = Vec2(-d.y(), d.x()) / d.squaredNorm();  // how the bearing changes with the state
-        g.correct(h, std::remainder(b.angle - std::atan2(d.y(), d.x()), 2.0 * kPi), sq(b.sigma));
+        by += g.correct(h, std::remainder(b.angle - std::atan2(d.y(), d.x()), 2.0 * kPi), sq(b.sigma));
         d = g.x.head<2>() - b.from;
+      }
+      if (d.norm() > kNearest) {
+        Vec5 h = Vec5::Zero();
         h.head<2>() = d / d.squaredNorm();  // and the log of the strength's range
         h(4) = 1.0;
-        g.correct(h, std::log(b.range) - std::log(d.norm()) - g.x(4), sq(kSweepSigma));
+        by += g.correct(h, std::log(b.range) - std::log(d.norm()) - g.x(4), sq(kSweepSigma));
       }
     }
     most = std::max(most, g.weight);
+    off = std::min(off, by);
+  }
+  if (off > kRefuted) {  // it is nowhere near any of them: start again from here
+    guesses_.clear();
+    return hear(b, now);
   }
   guesses_.erase(std::remove_if(guesses_.begin(), guesses_.end(), [&](const Guess& g) { return !(g.weight > kHopeless * most); }), guesses_.end());
   double sum = 0.0;

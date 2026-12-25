@@ -57,7 +57,7 @@ class EmitterTrack {
     Vec5 x;  // north, east, their rates, log of the strength's constant factor
     Mat5 P;
     double weight;
-    void correct(const Vec5& h, double residual, double var);  // and weighs the guess by how well it fits
+    double correct(const Vec5& h, double residual, double var);  // and weighs the guess by how well it fits; squared sigmas off
   };
   Vec5 mean() const;
   std::vector<Guess> guesses_;

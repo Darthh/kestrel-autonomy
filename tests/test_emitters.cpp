@@ -94,6 +94,21 @@ TEST(Emitters, BearingsLocateARadarAndSayHowWell) {
   }
 }
 
+TEST(Emitters, ATrackProvedWrongStartsAgainInsteadOfForgetting) {
+  EmitterTrack e;
+  const double noise = 1.0 * kPi / 180.0;
+  for (int k = 0; k <= 50; ++k) {
+    const Vec2 from(0.0, 10.0 * k), d = Vec2(500.0, 250.0) - from;
+    e.hear({from, std::atan2(d.y(), d.x()), noise, d.norm()}, 1.0 * k);
+  }
+  EXPECT_LT((e.position() - Vec2(500.0, 250.0)).norm(), 100.0);
+  e.hear({Vec2::Zero(), -0.75 * kPi, noise, 400.0}, 51.0);  // it is behind instead
+  ASSERT_TRUE(e.heard());
+  EXPECT_LT(e.position().x(), -100.0);
+  EXPECT_LT(e.position().y(), -100.0);
+  EXPECT_TRUE(std::isfinite(e.sigma()));
+}
+
 TEST(Emitters, DronesHearARadarBeforeItSeesThemAndKeepOut) {
   const Scenario s = parse({});
   SwarmWorld w(s, 3);
