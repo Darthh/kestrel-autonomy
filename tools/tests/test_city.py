@@ -186,3 +186,7 @@ def test_an_installed_copy_gets_the_files_of_its_own_release(tmp_path, monkeypat
         cities.data("san-diego/x.bin")
     served["main"] = new
     assert cities.data("san-diego/x.bin").read_bytes() == new
+    # Installed from the main branch, which has the number of a release whose files are older.
+    (tmp_path / "cache" / "san-diego" / "x.bin").unlink()
+    served["v9.8.7"] = b"the city as it was released"
+    assert cities.data("san-diego/x.bin").read_bytes() == new
