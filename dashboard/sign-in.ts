@@ -1,5 +1,6 @@
 // sign-in.html: the form, or for someone signed in, their account.
 import { accountForm, accounts, signOut } from "./account.ts";
+import "./film.ts";
 
 const root = document.getElementById("account")!,
   query = new URLSearchParams(location.search);
