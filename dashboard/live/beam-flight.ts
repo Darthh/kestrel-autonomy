@@ -386,7 +386,7 @@ export class Craft implements Actor {
       burn = burning(flight),
       [high, wide] = jet.slice(2).map((v) => v * k * (1 + opening(flight))),
       size = 2 * Math.sqrt(high * wide),
-      long = size * (2 + 6 * power + 5 * burn),
+      long = size * (4 + 11 * power),
       place = flight.p.map((v, i) => v + (forward[i] * jet[0] + up[i] * jet[1]) * k) as Vec3,
       { plume } = paints.get(this.scene)!,
       { at } = plume;
@@ -419,7 +419,7 @@ export class Craft implements Actor {
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.DEPTH_TEST);
-    const to = place.map((v, i) => v + (up[i] * steer[0] + right[i] * steer[1] - forward[i]) * long * 2) as Vec3;
+    const to = place.map((v, i) => v + (up[i] * steer[0] + right[i] * steer[1] - forward[i]) * long * 1.4) as Vec3;
     scene.heat.push({ from: place, to, wide: Math.max(high, wide), power: 0.3 + 0.7 * power });
   }
 }

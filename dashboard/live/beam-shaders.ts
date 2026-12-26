@@ -989,9 +989,9 @@ void main() {
       if (open) light += step(r,.96)*pace/size*mix(vec3(.5,.13,.03)*(.25+power),vec3(2.4,1.25,.5),burn);
       continue;
     }
-    // Without the afterburner: a short, clear blue jet round a warm core, over which the eye sees mostly shimmer.
-    float dry = (1.-smoothstep(.25,1.,r))*exp(-aft/(.8+2.6*power))*(.12+.88*power)*(1.-burn);
-    light += pace/size*dry*mix(vec3(.30,.42,.75),vec3(1.05,.62,.34),exp(-aft*.9)*(1.-r*.6))*1.25;
+    // Without the afterburner: a clear blue jet round a warm core, over which the eye sees mostly shimmer.
+    float dry = (1.-smoothstep(.25,1.,r))*exp(-aft/(1.4+4.2*power))*(.12+.88*sqrt(power))*(1.-burn);
+    light += pace/size*dry*mix(vec3(.34,.47,.80),vec3(1.05,.62,.34),exp(-aft*.7)*(1.-r*.6))*1.5;
     veil += pace/size*dry*.1;
     if (burn<=0.) continue;
     // With it: a violet sheath that turns orange as it cools, and standing shocks where the jet squeezes itself.
