@@ -61,6 +61,28 @@ test("every patrol can be won with the tools on the screen: search, lock, identi
   }
 });
 
+test("a suspect reported while both boats are on wrong trips gets the first one that is free", () => {
+  const p = airborne(5);
+  p.camera.infrared = true;
+  const [liner, panga, skiff] = ["longliner", "panga", "skiff"].map((kind) => {
+    const v = p.vessels.find((own) => own.kind === kind)!;
+    Object.assign(p.drone, { x: v.x + 1500, y: v.y, z: 900, wantZ: 900 });
+    run(p, 60, () => !!p.trackOf(v));
+    p.alert("suspect", p.trackOf(v)!);
+    return p.trackOf(v)!;
+  });
+  p.alert("helicopter", liner);
+  assert.ok(!p.units.some((u) => u.goal === skiff));
+  p.lock(skiff);
+  p.steer("orbit");
+  run(p, 5400, () => p.units.some((u) => u.goal === skiff));
+  assert.ok(p.units.some((u) => u.id !== "helo" && u.goal === skiff));
+  run(p, 5400, () => p.tally.innocent === 2);
+  run(p, 600);
+  assert.equal(p.tally.innocent, 2, "each innocent boat counts once, though the helicopter and a boat went to one of them");
+  assert.deepEqual([liner.status, panga.status], ["cleared", "cleared"]);
+});
+
 test("a wrong alert costs a trip, and a boat without a fresh position asks for a ping", () => {
   const p = airborne(2);
   const fisher = p.vessels.find((v) => v.kind === "longliner")!;

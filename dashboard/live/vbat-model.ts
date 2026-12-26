@@ -249,6 +249,7 @@ export class Patrol {
     this.fly(dt, hands);
     this.board();
     for (const unit of this.units) if (unit.state !== "aboard") this.send(unit, dt);
+    this.relieve();
     if (this.phase === "flying") {
       this.sense();
       this.film(dt);
@@ -541,6 +542,16 @@ export class Patrol {
     }
   }
 
+  /** Suspects that were reported while both boats were out get the first one that is free. */
+  private relieve() {
+    const waiting = this.tracks.find((k) => k.status === "suspect" && !k.vessel.escaped && !this.units.some((u) => u.id !== "helo" && u.goal === k)),
+      boat = waiting && this.units.find((u) => u.id !== "helo" && (u.state === "aboard" || u.state === "returning"));
+    if (!boat) return;
+    if (boat.state === "aboard") boat.wait = 20;
+    Object.assign(boat, { state: "going", goal: waiting, asked: false });
+    this.say("Stone", `The ${boat.name} is free. Sending it to ${waiting.id}.`, "good");
+  }
+
   private send(u: Unit, dt: number) {
     if (u.wait > 0) {
       if ((u.wait -= dt) <= 0) this.say(u.id === "helo" ? "Helicopter" : "Boat", `Away from the ship${u.goal ? `, heading for ${u.goal.id}` : ""}.`);
@@ -599,7 +610,7 @@ export class Patrol {
       track.status = "cleared";
       track.known = 1;
       this.say(who, `${track.id} is ${v.kind === "cargo" ? "a cargo ship on its route" : "only fishing"}. Wasted trip. Heading back.`, "bad");
-      Object.assign(u, { state: "returning", goal: undefined });
+      for (const o of this.units) if (o.goal === track) Object.assign(o, { state: "returning", goal: undefined, wait: 0 });
       return;
     }
     if (helo) {
