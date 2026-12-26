@@ -250,7 +250,7 @@ static std::vector<std::pair<int, double>> indexedTimes(const Config& c, const s
   return out;
 }
 
-Scenario Scenario::fromConfig(const Config& c) {
+Scenario Scenario::fromConfig(const Config& c, double imu_rate) {
   std::set<std::string> known = {
       "mag_nav", "mag_grid", "mag_truth_grid", "mag_step", "mag_height", "mag_noise_nt", "mag_bias_nt",
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
@@ -318,6 +318,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.link_timeout = c.number("link_timeout", s.link_timeout);
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
 
+  require(std::isfinite(imu_rate) && imu_rate > 0.0, "IMU rate must be finite and positive");
+  s.sensors.imu_rate = imu_rate;
   const auto imu_profile = c.text("imu_profile", "default");
   require(imu_profile == "default" || imu_profile == "rotors" || imu_profile == "mems", "imu_profile must be default, rotors or mems");
   if (imu_profile == "rotors") useRotorS(s.sensors);

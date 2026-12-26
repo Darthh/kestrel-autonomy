@@ -42,6 +42,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -55,6 +56,7 @@
 #include "sockets.hpp"
 
 #include "kestrel/config.hpp"
+#include "kestrel/flight_faults.hpp"
 #include "kestrel/mavlink.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/simulation.hpp"
@@ -737,10 +739,10 @@ int main(int argc, char** argv) {
       runAutopilot(o);
       return 0;
     }
-    const Scenario s = o.scenario.empty() ? Scenario{} : Scenario::fromConfig(Config::load(o.scenario));
+    const Scenario s = flightScenario(o.scenario.empty() ? Config{} : Config::load(o.scenario), 1.0 / kStep, "HIL");
     if (s.airframe != "multirotor" || s.rotors != 4) throw std::invalid_argument("PX4's simulator protocol is flown with a quad X here: airframe = multirotor, rotors = 4");
     const Terrain terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step);  // 7: simulation.cpp's terrain seed
-    Rng rng(o.seed), noise(o.seed + 101);
+    Rng rng(o.seed), noise = rng.stream(2), mag_noise = rng.stream(4);
     Vehicle vehicle(s.sensors, s.wind, terrain, rng, Vec2(s.home[0], s.home[1]));
     vehicle.setMotors(s.thrust_to_weight, s.motor_tau);
     vehicle.setPayloadFraction(s.payload_fraction);
@@ -802,14 +804,27 @@ int main(int argc, char** argv) {
       return now;
     };
     const int gps_every = std::max(1, static_cast<int>(std::lround(1.0 / (s.sensors.gps_rate * kStep))));
+    FlightFaults faults;
+    double gyro_hold = 0.0, baro_hold = 0.0;
     const auto wall0 = std::chrono::steady_clock::now();
     double paced_from = 0.0;  // sim time when pacing switched to --speed
     auto wall_from = wall0;
 
     for (long k = 1;; ++k) {
-      const double t = k * kStep;
+      const double t = k / s.sensors.imu_rate;
       if (o.seconds > 0.0 && t > o.seconds) break;
-      const ImuSample imu = vehicle.stepRotors(throttle, kStep);
+      faults.begin(s, (k - 1) / s.sensors.imu_rate, [&](auto apply) { apply(vehicle); });
+      ImuSample imu = vehicle.stepRotors(throttle, kStep);
+      faults.applyGyro(s, imu.gyro, gyro_hold);
+      const bool gps_due = k % gps_every == 0;
+      faults.sample(s, t, {gps_due, true, true, false});
+      for (const auto& e : faults.events) {
+        std::cout << std::setprecision(12) << "fault key=" << e.key << " requested_s=" << e.requested_s
+                  << " applied_s=" << e.applied_s << " active=" << e.active;
+        if (e.rotor >= 0) std::cout << " rotor=" << e.rotor;
+        std::cout << std::endl;
+      }
+      faults.events.clear();
       const TruthState& x = vehicle.truth();
       const Mat3 R = x.q.toRotationMatrix();
       const auto usec = static_cast<std::uint64_t>(std::llround(t * 1e6));
@@ -823,19 +838,25 @@ int main(int argc, char** argv) {
       const Vec3 accel = inRange(imu.accel, kAccelRange, accel_rest), gyro = inRange(imu.gyro, kGyroRange, gyro_rest);
       hs.xacc = static_cast<float>(accel.x()), hs.yacc = static_cast<float>(accel.y()), hs.zacc = static_cast<float>(accel.z());
       hs.xgyro = static_cast<float>(gyro.x()), hs.ygyro = static_cast<float>(gyro.y()), hs.zgyro = static_cast<float>(gyro.z());
-      const Vec3 mag = R.transpose() * o.mag + noise.normal3(o.mag.norm() * s.sensors.mag_sigma);
-      hs.xmag = static_cast<float>(mag.x()), hs.ymag = static_cast<float>(mag.y()), hs.zmag = static_cast<float>(mag.z());
-      const double baro_alt = o.alt0 + vehicle.baroAltitude();
+      if (faults.magValid()) {
+        // A positive heading error rotates the measured north vector the other way.
+        const Vec3 field = expRot(Vec3(0.0, 0.0, -faults.mag_offset)) * o.mag;
+        const Vec3 mag = R.transpose() * field + mag_noise.normal3(o.mag.norm() * s.sensors.mag_sigma);
+        hs.xmag = static_cast<float>(mag.x()), hs.ymag = static_cast<float>(mag.y()), hs.zmag = static_cast<float>(mag.z());
+      }
+      const double baro_alt = o.alt0 + faults.barometer(s, vehicle.baroAltitude(), baro_hold);
       hs.abs_pressure = static_cast<float>(pressureHpa(baro_alt));
       hs.pressure_alt = static_cast<float>(baro_alt);
       hs.temperature = static_cast<float>(15.0 - 0.0065 * baro_alt);
-      hs.fields_updated = 0x1BFF;  // accel, gyro, mag, baro (PX4's SensorSource bits); no airspeed
+      hs.fields_updated = 0x1A3F | (faults.magValid() ? 0x1C0 : 0);  // accel, gyro, baro and, when available, all three mag axes
       bool ok = sendAll(px4, mav::encode(hs, seq++, kSysId, kCompId));
-      if (k % gps_every == 0) {
+      if (gps_due && faults.gpsValid()) {
         mav::HilGps g;
         g.time_usec = usec;
-        g.lat = static_cast<std::int32_t>(std::lround((lat + noise.normal(kGpsSigmaH) / kEarthRadius * 180.0 / kPi) * 1e7));
-        g.lon = static_cast<std::int32_t>(std::lround((lon + noise.normal(kGpsSigmaH) / (kEarthRadius * std::cos(o.lat0 * kPi / 180.0)) * 180.0 / kPi) * 1e7));
+        const double north = noise.normal(kGpsSigmaH) + faults.gps_offset.x();
+        const double east = noise.normal(kGpsSigmaH) + faults.gps_offset.y();
+        g.lat = static_cast<std::int32_t>(std::lround((lat + north / kEarthRadius * 180.0 / kPi) * 1e7));
+        g.lon = static_cast<std::int32_t>(std::lround((lon + east / (kEarthRadius * std::cos(o.lat0 * kPi / 180.0)) * 180.0 / kPi) * 1e7));
         g.alt = static_cast<std::int32_t>(std::lround((alt_msl + noise.normal(kGpsSigmaV)) * 1e3));
         g.eph = static_cast<std::uint16_t>(kGpsSigmaH * 100), g.epv = static_cast<std::uint16_t>(kGpsSigmaV * 100);
         const Vec3 v = x.v + noise.normal3(kGpsVelSigma);

@@ -1123,7 +1123,7 @@ CI also builds the package in a `ros:jazzy` container and runs a `launch_testing
 **MAVLink HIL: PX4 flying Kestrel's physics.** The bridge above runs Kestrel's estimator next to PX4's own simulator. `kestrel_mavlink` turns that around: Kestrel is the simulator and PX4 the autopilot, over the MAVLink HIL protocol PX4's `simulator_mavlink` module speaks to Gazebo Classic and jMAVSim. It listens on TCP 4560, on loopback unless `--listen` names another address (the link has no authentication). When PX4 SITL connects, it steps in lockstep at 250 Hz. Each step it sends HIL_SENSOR, then waits for HIL_ACTUATOR_CONTROLS and puts the four motor outputs straight onto the rotor model (`Rotorcraft::stepRotors`, which bypasses Kestrel's own attitude loops and mixer). HIL_SENSOR carries the IMU as body FRD specific force and rate with Kestrel's noise and biases, the magnetometer in gauss, and the barometer in hPa from the ISA. PX4 keeps that IMU in 16 bits, which wrap to the other sign past 16 g and 2000°/s, and Kestrel's ground stops and levels the aircraft within one 4 ms step, which can be more. What does not fit goes into the next samples, so PX4 sees the whole change of speed and attitude. HIL_GPS goes out at the scenario's GPS rate and HIL_STATE_QUATERNION (ground truth) at 25 Hz.
 
 - **Speed.** Real time while PX4 boots, then `--speed` (0 means as fast as PX4 answers).
-- **Scenario.** `--scenario` brings terrain, wind (Dryden included), ground effect and payload.
+- **Scenario.** `--scenario` brings terrain, wind (Dryden included), ground effect, payload and [scheduled faults](#faults-by-simulation-mode).
 - **Ground station.** `--gcs 127.0.0.1:14550` streams HEARTBEAT, ATTITUDE and GLOBAL_POSITION_INT, so QGroundControl or MAVProxy shows Kestrel's truth as a second vehicle (system 42) next to PX4's estimate.
 - **Origin.** `--origin lat,lon,alt` places the NED origin; the default is PX4's SITL home. `--mag` sets the Earth field there.
 
@@ -1536,6 +1536,29 @@ The Python runners score the effective scenario after applying `--set` overrides
 `landing_error` is `null` until the mission finishes with confirmed ground or deck contact. Both landing distance and 3σ checks fail without a landing. For rotor and ground-effect simulations, the controller reduces thrust during the final settling interval on land to prevent hovering just above the pad.
 
 If no drone is airborne while the intruder is present, the configured `intruder_miss` and `well_clear_lost` measurements are `null` and fail their checks. An alert level that no aircraft raised has no lead time, so its `expect_*_lead_min` fails too. A measured zero remains valid. Only approved air traffic plans with an actual change of altitude or departure time count toward `expect_utm_changed_min`.
+
+### Faults by simulation mode
+
+The HIL column covers `kestrel_mavlink --scenario` with PX4 controlling the simulated quad. The `--autopilot` option runs Kestrel's mission stack instead. World and HIL reject unsupported active faults at startup. Scheduled faults inject measurements or change the aircraft. Detection and recovery depend on the controller.
+
+| Scenario keys | Native missions | Python `World` | MAVLink HIL |
+| --- | --- | --- | --- |
+| `wind_changes`, `motor_failures`, `motor_fail_efficiency` | Motor faults require one multirotor with `rotor_model=1` | Same, one quad for motor faults | Same, one quad |
+| `gyro_stuck`, `gyro_offsets`, `gyro_stuck_axis`, `gyro_offset` | Selected navigation channels | Each vehicle's IMU | HIL_SENSOR rates |
+| `baro_frozen`, `baro_biases`, `baro_bias` | Selected navigation channels | Barometer at 25 Hz | Pressure and pressure altitude at 250 Hz |
+| `mag_outages`, `mag_disturbances`, `mag_disturbance` | Compass and startup heading | Compass at 10 Hz, known pad heading | Magnetic field at 250 Hz, update bits cleared on loss |
+| `gps_outages`, `gps_glitches`, `gps_glitch_offset`, `gps_spoofs`, `gps_spoof_rate` | Receiver fix or pseudoranges | GPS position at 5 Hz | HIL_GPS position at 5 Hz, packet withheld on loss |
+| `vo_outages` | Camera measurements | Requires `visual_odometry=True` | Rejected |
+| `motor_fdi`, multiple `nav_channels`, `airspeed_faults`, `gnss_pseudorange`, `gnss_canyons`, `sat_faults` | With corresponding model enabled | Rejected | Rejected |
+| `link_losses`, `gps_jammers`, `gps_spoofers`, `comm_jammers`, `comm_drop`, `adsb_drop`, `agent_failures`, `agent_returns` | Mission or swarm as applicable | Rejected | Rejected |
+
+Windows include the start and exclude the end. Motor, wind and gyro changes use the start of each physics interval. Other sensors use the timestamp at the end of their sampling interval. For example, `gps_outages=0.4-1` suppresses fixes at 0.4, 0.6 and 0.8 s. The next fix arrives at 1 s. Ground truth continues throughout.
+
+`world.events` and HIL standard output give the scenario `key`, requested time `requested_s`, first affected or recovered sample time `applied_s`, `active` flag and rotor index when applicable. A window entirely between readings leaves no sensor event. `world.sample()` includes the latest `baro` in metres above the local origin and `mag_yaw` in radians. `gps_valid` and `mag_valid` describe current availability. A cached reading can predate the current tick.
+
+The RotorS IMU profile converts noise density at the selected rate before applying explicit per-sample overrides. `imu_noise_scale` changes the native and World filters' tuning. PX4 owns its estimator in HIL.
+
+### Scenario keys
 
 | Key | Default | Meaning |
 | --- | --- | --- |

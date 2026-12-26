@@ -270,6 +270,10 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
 
 }  // namespace
 
+FilterParams simulationFilterParams(const Scenario& s) {
+  return paramsFrom(s.sensors, filterWind(s), s.imu_noise_scale);
+}
+
 SafetyLimits safetyLimits(const Scenario& s) {
   SafetyLimits limits;
   limits.fence_radius = s.fence_radius;
@@ -288,7 +292,7 @@ struct AgentSim::State : NavChannel {
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(simulationFilterParams(scenario)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings || s.onboard_map) mission.setMap(terrain_owner);
     if (s.terrain_follow) mission.followTerrain(terrain);

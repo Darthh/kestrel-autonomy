@@ -57,6 +57,95 @@ def test_direct_and_batched_trajectory_agree(native):
             assert first[key] == one[key]
 
 
+def test_world_motor_failure_clock(native):
+    commands = [[.62]*4]
+    healthy, failed = [native.World(CALM + "rotor_model=1\n" + extra, 42, [(0, 0)])
+                       for extra in ("", "motor_failures=1@.501")]
+    # The actuator change is applied at the first step starting at or after .501 s.
+    assert failed.step(commands, 101, True) == healthy.step(commands, 101, True)
+    assert failed.events == []
+    assert failed.step(commands, 40, True)[0]["truth"] != healthy.step(commands, 40, True)[0]["truth"]
+    assert failed.events == [dict(key="motor_failures", requested_s=.501, applied_s=.505,
+                                  active=True, rotor=1)]
+
+
+def test_world_sensor_fault_windows(native):
+    config = ("gyro_stuck=.4-.8\ngyro_stuck_axis=1\nbaro_frozen=.4-.8\nmag_outages=.4-.8\n"
+              "gps_outages=.4-.8\n")
+    world = native.World(CALM + config, 42, [(0, 0)])
+    samples = [world.step([[.58]*4], motors=True)[0] for _ in range(161)]
+    # Aids use sample times [.4,.8). Gyro samples describe intervals starting in [.4,.8).
+    for key in ("gps_valid", "mag_valid"):
+        assert samples[78][key] and samples[159][key]
+        assert not any(s[key] for s in samples[79:159])
+    assert samples[78]["gps"] == samples[158]["gps"] != samples[159]["gps"]
+    assert len({s["baro"] for s in samples[79:159]}) == 1
+    assert samples[158]["baro"] != samples[159]["baro"]
+    assert len({s["gyro"][1] for s in samples[80:160]}) == 1
+    assert samples[79]["gyro"][1] != samples[80]["gyro"][1] != samples[160]["gyro"][1]
+    assert samples[80]["gyro"][0] != samples[81]["gyro"][0]
+    for key in ("gyro_stuck", "baro_frozen", "mag_outages", "gps_outages"):
+        assert [(e["requested_s"], e["applied_s"], e["active"]) for e in world.events if e["key"] == key] == [
+            (.4, .4, True), (.8, .8, False)]
+
+
+def test_world_sensor_offsets_and_isolation(native):
+    config = ("gyro_offsets=.1-.6\ngyro_offset=.2\nbaro_biases=.1-.6\nbaro_bias=2\n"
+              "mag_disturbances=.1-.6\nmag_disturbance=.15\ngps_glitches=.1-.6\ngps_glitch_offset=8\n"
+              "gps_spoofs=.1-.6\ngps_spoof_rate=2\n")
+    world, nominal = [native.World(CALM + extra, 42, [(0, 0)]) for extra in (config, "")]
+    a, b = [w.step([[.58]*4], 80, True)[0] for w in (world, nominal)]
+    assert a["truth"] == b["truth"]
+    assert a["gyro"][2] - b["gyro"][2] == pytest.approx(.2)
+    assert a["baro"] - b["baro"] == pytest.approx(2)
+    assert a["mag_yaw"] - b["mag_yaw"] == pytest.approx(.15)
+    np.testing.assert_allclose(np.subtract(a["gps"], b["gps"]), [8, .6, 0])
+
+
+@pytest.mark.parametrize("setting", [
+    "link_losses=1-2", "vo_outages=1-2", "agent_failures=0@1", "sat_faults=1-2",
+    "airspeed_faults=1-2", "gps_jammers=0 0 5", "comm_drop=.2", "nav_channels=2",
+    "adsb_drop=.2", "sat_fault_rate=1", "airspeed_fault_scale=.3",
+])
+def test_world_rejects_unsupported_faults(native, setting):
+    key = setting.split("=")[0]
+    with pytest.raises(ValueError, match=f"World.*{key}"):
+        native.World(CALM + setting, 1, [(0, 0)])
+
+
+def test_world_sampling_clock_and_independent_noise(native):
+    # Neither enabling delayed VO nor dropping a GPS fix should change the
+    # forcing on an open-loop vehicle, even with gusts and a non-default clock.
+    world = native.World("gps_outages=.15-.25\nvo_outages=.11-.16", 42, [(0, 0)], 250, True)
+    reference = native.World("link_losses=none", 42, [(0, 0)], 250)
+    for _ in range(10):
+        state, baseline = [w.step([[.63]*4], 25, True)[0] for w in (world, reference)]
+        for key in ("wind", "truth", "velocity", "gyro", "accel", "baro", "mag_yaw"):
+            assert state[key] == baseline[key]
+    assert [(e["key"], e["applied_s"], e["active"]) for e in world.events] == [
+        ("vo_outages", .152, True), ("gps_outages", .2, True),
+        ("vo_outages", .2, False), ("gps_outages", .4, False)]
+
+
+@pytest.mark.parametrize("hz,override", [(200, None), (250, None), (1000, None), (1000, .08)])
+def test_world_rotors_noise_density(native, hz, override):
+    config = CALM + "imu_profile=rotors\n" + (f"accel_noise={override}" if override else "")
+    world = native.World(config, 42, [(0, 0)], hz)
+    samples = [world.step([[0.]*4], motors=True)[0] for _ in range(2000)]
+    # Differencing removes the turn-on bias while preserving independent white noise.
+    for key, scale in (("accel", override or .004*np.sqrt(hz)), ("gyro", np.deg2rad(70/3600)*np.sqrt(hz))):
+        sigma = np.diff([s[key] for s in samples], axis=0).std()/np.sqrt(2)
+        assert sigma == pytest.approx(scale, rel=.06)
+
+
+def test_world_imu_noise_scale_is_filter_only(native):
+    worlds = [native.World(CALM + f"imu_profile=mems\nimu_noise_scale={scale}", 42, [(0, 0)]) for scale in (1, 16)]
+    a, b = [w.step([[.58]*4], 200, True)[0] for w in worlds]
+    for key in ("truth", "accel", "gyro", "velocity"):
+        assert a[key] == b[key]
+    assert a["p"] != b["p"]
+
+
 def test_atomic_actions_and_pair_collision(native):
     w = native.World(CALM + "gps_outages=0.1-0.5\n", 5, [(-2, 0), (2, 0)])
     for commands in ([[1, 1, 0]], [[0]*3, [0, np.nan, 0]], [[0]*3, [0, 0, 21]]):

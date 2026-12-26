@@ -90,6 +90,7 @@ class FakeAutopilot:
         self.link.write(bytes([0xFD, 0x00, 0x13, 0x37]) + bytes(range(40)))
         self.link.mav.heartbeat_send(2, 12, 0, 0, 3)
         self.sensors, self.truth, self.gps = [], None, 0
+        self.fixes = []
 
     def step(self, motors):
         """Waits for the next HIL_SENSOR and answers it; returns it."""
@@ -101,6 +102,7 @@ class FakeAutopilot:
                 self.truth = m
             elif kind == "HIL_GPS":
                 self.gps += 1
+                self.fixes.append((m.time_usec, m.fix_type))
             elif kind == "HIL_SENSOR":
                 self.sensors.append(m)
                 self.link.mav.hil_actuator_controls_send(m.time_usec, list(motors) + [0.0] * 12, 128 | 1, 1)
@@ -108,6 +110,45 @@ class FakeAutopilot:
 
     def height(self, ground):
         return (self.truth.alt - ground) / 1e3, -self.truth.vz / 100.0
+
+
+def test_hil_fault_windows_and_recovery(tmp_path):
+    scenario = tmp_path / "outages.cfg"
+    scenario.write_text("gps_outages=.4-1\nbaro_frozen=.4-1\nmag_outages=.4-1\ngyro_stuck=.4-1\n"
+                        "rotor_model=1\nmotor_failures=1@1.1\nwind_speed=0\nwind_gust=0\n")
+    port = free_port()
+    sim = subprocess.Popen([str(find_sim("kestrel_mavlink")), "--port", str(port), "--speed", "0",
+                            "--scenario", str(scenario)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        ap = FakeAutopilot(port)
+        try:
+            frames = [ap.step([.6]*4) for _ in range(330)]
+        finally:
+            ap.link.close()
+        output = sim.communicate(timeout=10)[0]
+    finally:
+        if sim.poll() is None:
+            sim.kill()
+            sim.wait(timeout=10)
+    assert sim.returncode == 0, output
+    assert ap.fixes == [(200000, 3), (1000000, 3), (1200000, 3)]
+    assert [s.fields_updated for s in frames] == [0x1BFF]*99 + [0x1A3F]*150 + [0x1BFF]*81
+    assert len({s.pressure_alt for s in frames[99:249]}) == 1
+    assert frames[248].pressure_alt != frames[249].pressure_alt
+    assert len({s.zgyro for s in frames[100:250]}) == 1
+    assert frames[249].zgyro != frames[250].zgyro
+    assert abs(ap.truth.rollspeed) > .1
+    assert "key=gps_outages requested_s=0.4 applied_s=0.4 active=1" in output
+    assert "key=motor_failures requested_s=1.1 applied_s=1.1 active=1 rotor=1" in output
+
+
+def test_hil_rejects_unsupported_fault_before_listen(tmp_path):
+    scenario = tmp_path / "unsupported.cfg"
+    scenario.write_text("link_losses=1-2\n")
+    result = subprocess.run([str(find_sim("kestrel_mavlink")), "--port", str(free_port()), "--scenario", str(scenario)],
+                            capture_output=True, text=True, timeout=5)
+    assert result.returncode == 2
+    assert "HIL" in result.stderr and "link_losses" in result.stderr
 
 
 def test_fake_autopilot_flies_kestrel_in_lockstep(tmp_path):

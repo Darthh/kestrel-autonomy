@@ -11,8 +11,10 @@
 #include <vector>
 
 #include "kestrel/config.hpp"
+#include "kestrel/flight_faults.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/scenario.hpp"
+#include "kestrel/simulation.hpp"
 
 namespace py = pybind11;
 using namespace kestrel;
@@ -28,6 +30,7 @@ struct Body {
   std::unique_ptr<NavFilter> nav;
   ImuSample imu{-gravityNed(), Vec3::Zero()};
   Vec3 gps;
+  double gyro_hold = 0.0, baro_hold = 0.0, baro = 0.0, mag_yaw = 0.0;
   bool saturated = false;
   int delay = -1;
   std::deque<std::pair<long long, Vec3>> pending;
@@ -42,23 +45,17 @@ struct Body {
                         s.battery_drain_wing, s.ambient_temp});
     NavState initial;
     initial.p = gps;  // known starting pad
-    FilterParams params;
+    baro = -gps.z();
     delay = vo_delay;
-    if (delay >= 0) params.history = delay + 8;
-    params.accel_noise = s.sensors.accel_noise;
-    params.gyro_noise = s.sensors.gyro_noise;
-    params.accel_bias_rw = s.sensors.accel_bias_rw;
-    params.gyro_bias_rw = s.sensors.gyro_bias_rw;
-    params.drag_k = s.sensors.drag_k;
     MatN covariance = MatN::Identity() * 1e-4;
     covariance.block<3, 3>(9, 9) *= 25;
-    nav = makeFilter(s.filter, params, initial, covariance);
+    nav = makeFilter(s.filter, simulationFilterParams(s), initial, covariance);
   }
 
-  void advance(const Scenario& s, const std::vector<double>& u, bool motors, int hz, long long tick) {
-    const double dt = 1.0 / hz;
-    const double t = tick * dt;
+  void advance(const Scenario& s, const std::vector<double>& u, bool motors, long long tick,
+               FlightSamples due, const FlightFaults& faults) {
     const auto& spec = s.sensors;
+    const double dt = 1.0 / spec.imu_rate;
     if (motors) {
       saturated |= std::any_of(u.begin(), u.end(), [](double value) { return value == 0 || value == 1; });
       imu = vehicle.stepRotors(u, dt);
@@ -70,22 +67,26 @@ struct Body {
       }
       imu = vehicle.step(cmd, dt);
     }
+    faults.applyGyro(s, imu.gyro, gyro_hold);
     nav->predict(imu.accel, imu.gyro, dt);
-    const auto due = [tick, hz](double rate) {
-      return std::floor(tick * rate / hz) > std::floor((tick - 1) * rate / hz);
-    };
-    if (due(spec.gps_rate) && !inAny(s.gps_outages, t)) {
-      gps = vehicle.gpsPosition();
+    if (due.gps && faults.gpsValid()) {
+      gps = vehicle.gpsPosition() + faults.gps_offset;
       nav->update(gpsMeasurement(gps, spec.gps_sigma_h, spec.gps_sigma_v));
     }
-    if (delay >= 0 && due(spec.vo_rate) && !inAny(s.vo_outages, t))
+    if (due.vo && faults.voValid())
       pending.emplace_back(tick + delay, vehicle.voVelocity());
     if (!pending.empty() && pending.front().first <= tick) {
       nav->update(voMeasurement(pending.front().second, spec.vo_sigma, delay));
       pending.pop_front();
     }
-    if (due(spec.baro_rate)) nav->update(baroMeasurement(vehicle.baroAltitude(), spec.baro_sigma));
-    if (due(spec.mag_rate)) nav->update(magMeasurement(vehicle.magYaw(), spec.mag_sigma));
+    if (due.baro) {
+      baro = faults.barometer(s, vehicle.baroAltitude(), baro_hold);
+      nav->update(baroMeasurement(baro, spec.baro_sigma));
+    }
+    if (due.mag && faults.magValid()) {
+      mag_yaw = wrapPi(vehicle.magYaw() + faults.mag_offset);
+      nav->update(magMeasurement(mag_yaw, spec.mag_sigma));
+    }
   }
 
   py::dict sample() const {
@@ -95,6 +96,7 @@ struct Body {
     return py::dict("p"_a=xyz(est.p), "v"_a=xyz(est.v), "attitude"_a=wxyz(est.q),
                     "truth"_a=xyz(x.p), "velocity"_a=xyz(x.v), "quaternion"_a=wxyz(x.q),
                     "gyro"_a=xyz(imu.gyro), "accel"_a=xyz(imu.accel), "gps"_a=xyz(gps),
+                    "baro"_a=baro, "mag_yaw"_a=mag_yaw,
                     "saturated"_a=saturated, "charge"_a=vehicle.battery().charge(), "ground"_a=vehicle.onGround(),
                     "wind"_a=xyz(x.wind), "touchdown"_a=vehicle.touchdown().rel_speed);
   }
@@ -106,24 +108,30 @@ class World {
   int hz;
   long long ticks = 0;
   std::vector<std::unique_ptr<Body>> bodies;
-  std::size_t next_wind = 0;
+  FlightFaults faults;
   std::string contact;
 
   void advance(const std::vector<std::vector<double>>& commands, bool motors) {
     std::vector<Vec3> before;
     for (const auto& b : bodies) before.push_back(b->vehicle.truth().p);
-    while (next_wind < s.wind_changes.size() && s.wind_changes[next_wind].t <= time()) {
-      const auto& w = s.wind_changes[next_wind++];
-      for (auto& b : bodies) b->vehicle.setMeanWind(w.speed, w.from_deg);
-    }
+    faults.begin(s, time(), [&](auto apply) {
+      for (auto& b : bodies) apply(b->vehicle);
+    });
     ++ticks;
+    const auto due = [this](double rate) {
+      return std::floor(ticks * rate / hz) > std::floor((ticks - 1) * rate / hz);
+    };
+    const auto& spec = s.sensors;
+    const FlightSamples samples{due(spec.gps_rate), due(spec.baro_rate), due(spec.mag_rate),
+                                bodies.front()->delay >= 0 && due(spec.vo_rate)};
+    faults.sample(s, time(), samples);
     for (std::size_t i = 0; i < bodies.size(); ++i) {
       if (s.rotor_wakes) {
         auto others = before;
         others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
         bodies[i]->vehicle.setWakes(std::move(others));
       }
-      bodies[i]->advance(s, commands[i], motors, hz, ticks);
+      bodies[i]->advance(s, commands[i], motors, ticks, samples, faults);
     }
     // Use relative motion through the entire step, including both endpoints.
     for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -143,13 +151,13 @@ class World {
 
  public:
   World(const std::string& config, std::uint64_t seed, const std::vector<std::array<double, 2>>& pads, int rate, bool visual_odometry)
-      : s(Scenario::fromConfig(Config::parse(config, "world"))),
+      : s(flightScenario(Config::parse(config, "world"), rate, "World", visual_odometry)),
         terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step), hz(rate) {
-    if (pads.empty() || pads.size() > 32 || hz < 100 || hz > 1000 || s.airframe != "multirotor" || s.rotors != 4)
-      throw std::invalid_argument("expected 1..32 quadrotors and 100..1000 Hz");
+    if (pads.empty() || pads.size() > 32 || s.airframe != "multirotor" || s.rotors != 4)
+      throw std::invalid_argument("expected 1..32 quadrotors");
     terrain.setBuildings(s.buildings);
-    s.sensors.imu_rate = hz;
-    std::stable_sort(s.wind_changes.begin(), s.wind_changes.end(), [](auto a, auto b) { return a.t < b.t; });
+    if (pads.size() > 1 && !s.motor_failures.empty())
+      throw std::invalid_argument("World motor_failures require one quadrotor");
     for (const auto& pad : pads) {
       const Vec2 start(pad[0], pad[1]);
       if (!start.allFinite() || start.norm() > 100000) throw std::invalid_argument("invalid pad");
@@ -166,12 +174,26 @@ class World {
   }
   double time() const { return static_cast<double>(ticks) / hz; }
   const std::string& collision() const { return contact; }
+  py::list events() const {
+    using namespace pybind11::literals;
+    py::list result;
+    for (const auto& e : faults.events) {
+      auto row = py::dict("key"_a=e.key, "requested_s"_a=e.requested_s, "applied_s"_a=e.applied_s, "active"_a=e.active);
+      if (e.rotor >= 0) row["rotor"] = e.rotor;
+      result.append(row);
+    }
+    return result;
+  }
   py::list sample() const {
     py::list result;
     for (const auto& b : bodies) {
       auto row = b->sample();
       row["time_s"] = time();
       row["gps_valid"] = !inAny(s.gps_outages, time());
+      row["mag_valid"] = !inAny(s.mag_outages, time());
+      row["mag_disturbance"] = inAny(s.mag_disturbances, time()) ? s.mag_disturbance : 0.0;
+      row["baro_frozen"] = faults.baroFrozen();
+      row["baro_bias"] = faults.baroBias(s);
       result.append(row);
     }
     return result;
@@ -215,5 +237,6 @@ void bindFlightWorld(py::module_& m) {
       .def("scan", &World::scan, py::arg("index"), py::arg("directions"), py::arg("max_range") = 120.0,
            py::arg("offset") = Triple{0, 0, 0})
       .def_property_readonly("time", &World::time)
+      .def_property_readonly("events", &World::events)
       .def_property_readonly("collision", &World::collision);
 }

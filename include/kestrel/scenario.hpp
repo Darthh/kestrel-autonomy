@@ -339,7 +339,8 @@ struct Scenario {
 
   // Throws std::runtime_error on unknown keys or invalid values. Keys starting with
   // `expect_` are test expectations (scoring.hpp) and are ignored here.
-  static Scenario fromConfig(const Config& config);
+  // The simulator chooses its clock before any density-based IMU profile is sampled.
+  static Scenario fromConfig(const Config& config, double imu_rate = SensorSpec{}.imu_rate);
 };
 
 

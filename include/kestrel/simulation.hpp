@@ -69,6 +69,9 @@ struct AgentStatus {
   double target_t = -1.0;  // s, when it was taken (< 0: none yet)
 };
 
+// Filter tuning shared by the full mission and the externally stepped World.
+FilterParams simulationFilterParams(const Scenario& s);
+
 // The limits a scenario sets for the safety monitor.
 SafetyLimits safetyLimits(const Scenario& s);
 
