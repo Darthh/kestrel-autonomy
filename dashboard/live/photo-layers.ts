@@ -1,4 +1,4 @@
-// Ground photos in square tiles that come and go as a camera moves. KestrelBeam and the Drone Simulator both draw from these.
+// Ground photos in square tiles that come and go as a camera moves. KestrelBeam and Ukraine Sim both draw from these.
 
 /** The sizes each photo is kept in, each half the one before. */
 const MIPS = 8;

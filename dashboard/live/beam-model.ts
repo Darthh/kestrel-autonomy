@@ -1,7 +1,7 @@
 // KestrelBeam's buildings, bridges and trees and their geometry. x is east, y north and z up, in metres from the middle of the
 // square of the map that a part of the data covers. tools/build_beam_city.py writes the packed files.
 
-/** Metres across which a part spreads its positions, unless it says otherwise. The Drone Simulator's blocks use this. */
+/** Metres across which a part spreads its positions, unless it says otherwise. Ukraine Sim's blocks use this. */
 export const SIZE = 8000;
 export type Vec3 = [number, number, number];
 

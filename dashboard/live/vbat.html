@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <title>V-BAT Sim: night drug patrol from a Coast Guard cutter | Kestrel Autonomy</title>
+    <meta name="description" content="Launch a simulated V-BAT from a Coast Guard cutter at night, search the sea, find two smuggling boats in infrared and guide the boats that stop them." />
+    <link rel="canonical" href="https://kestrel-autonomy.com/live/vbat" />
+    <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
+    <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="vbat.css" />
+    <script type="module" src="../gate.js"></script>
+  </head>
+  <body>
+    <main>
+      <canvas id="scene" aria-hidden="true"></canvas>
+      <canvas id="overlay" tabindex="0" role="application" aria-label="View from the drone. Drag to look around, scroll to zoom."></canvas>
+      <header>
+        <h1>V-BAT Sim</h1>
+        <p id="where">USCGC Stone, eastern Pacific</p>
+        <ul id="tasks"></ul>
+        <details id="guide">
+          <summary>Controls</summary>
+          <dl>
+            <div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Turn the drone</dd></div>
+            <div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>Faster, slower</dd></div>
+            <div><dt><kbd>Q</kbd><kbd>E</kbd></dt><dd>Climb, descend</dd></div>
+            <div><dt>Drag, arrows</dt><dd>Look around</dd></div>
+            <div><dt>Scroll, <kbd>+</kbd><kbd>−</kbd></dt><dd>Zoom</dd></div>
+            <div><dt><kbd>N</kbd></dt><dd>Next contact</dd></div>
+            <div><dt><kbd>B</kbd></dt><dd>Heat in white or black</dd></div>
+            <div><dt><kbd>Space</kbd></dt><dd>Pause</dd></div>
+          </dl>
+          <p>Select a contact on the radar to pick it. Select open water there to fly to it.</p>
+        </details>
+      </header>
+      <p id="advice" role="status" hidden></p>
+      <section id="side" hidden>
+        <h2>Contacts</h2>
+        <p id="none">Nothing yet. Start the sea search.</p>
+        <div id="contacts" role="group" aria-label="Contacts"></div>
+        <div id="contact" hidden>
+          <p id="facts"></p>
+          <p id="look"></p>
+          <div id="alerts" role="group" aria-label="Alert the cutter about this contact"></div>
+        </div>
+        <h2>Radio</h2>
+        <ol id="radio" role="log"></ol>
+      </section>
+      <section id="scope" aria-label="Radar" hidden>
+        <canvas id="radar" role="img" aria-label="Radar, north up, with the drone in the middle"></canvas>
+        <div class="deck" id="ranges" role="group" aria-label="Radar range"></div>
+      </section>
+      <section id="controls" hidden>
+        <dl>
+          <div><dt>Speed</dt><dd id="speed"></dd></div>
+          <div><dt>Altitude</dt><dd id="altitude"></dd></div>
+          <div><dt>Heading</dt><dd id="heading"></dd></div>
+          <div><dt>Autopilot</dt><dd id="auto"></dd></div>
+          <div><dt>Sea searched</dt><dd id="searched"></dd></div>
+          <div><dt>Fuel left</dt><dd id="fuel"></dd></div>
+          <div><dt>Local time</dt><dd id="clock"></dd></div>
+        </dl>
+        <div class="deck" id="tools">
+          <button type="button" id="search" aria-pressed="false">Sea search <kbd>V</kbd></button>
+          <button type="button" id="camera" aria-pressed="false">Camera <kbd>C</kbd></button>
+          <button type="button" id="infrared" aria-pressed="false">Infrared <kbd>I</kbd></button>
+          <button type="button" id="closer" aria-label="Zoom in">+</button>
+          <button type="button" id="wider" aria-label="Zoom out">−</button>
+          <button type="button" id="track" aria-pressed="false">Track <kbd>T</kbd></button>
+          <button type="button" id="orbit" aria-pressed="false">Orbit <kbd>O</kbd></button>
+          <button type="button" id="ping" class="go">Ping <kbd>P</kbd></button>
+        </div>
+        <div class="deck" id="rates" role="group" aria-label="Speed of time">
+          <button type="button" id="pause" aria-pressed="false">Pause</button>
+          <button type="button" id="sound" aria-pressed="true">Sound</button>
+        </div>
+      </section>
+      <section id="brief" aria-labelledby="brief-title" hidden>
+        <h2 id="brief-title">Night patrol north of the Galápagos</h2>
+        <p>You fly the V-BAT of the cutter Stone. Somewhere out there two boats are running cocaine without lights. Find them, tell the ship, and keep them in view until the boarding teams have them.</p>
+        <p>Fishermen work here too, so look before you alert.</p>
+        <button type="button" id="launch" class="go">Launch the V-BAT</button>
+      </section>
+      <p id="status" role="status">Loading the flight deck</p>
+      <dialog id="debrief" aria-labelledby="verdict">
+        <h2 id="verdict"></h2>
+        <table><tbody id="points"></tbody></table>
+        <div class="deck">
+          <button type="button" id="again" class="go">New patrol</button>
+          <button type="button" id="close">Look around</button>
+        </div>
+      </dialog>
+    </main>
+    <script type="module" src="vbat.js"></script>
+  </body>
+</html>

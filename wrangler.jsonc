@@ -13,7 +13,7 @@
     "run_worker_first": [
       "/api/*", "/mcp", "/a2a", "/.well-known/mcp.json", "/.well-known/agent-card.json",
       "/", "/guide", "/privacy-policy", "/terms-of-use", "/sign-in", "/monte-carlo",
-      "/live/", "/live/lab", "/live/pilot", "/live/beam", "/live/validation"
+      "/live/", "/live/lab", "/live/pilot", "/live/vbat", "/live/beam", "/live/validation"
     ]
   },
   "vars": {

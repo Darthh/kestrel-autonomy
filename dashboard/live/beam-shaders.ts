@@ -1,4 +1,4 @@
-// Lighting, sky and haze are shared by every KestrelBeam pass, like the Drone Simulator's shaders.
+// Lighting, sky and haze are shared by every KestrelBeam pass, like Ukraine Sim's shaders.
 import { WEAR } from "./airframes.ts";
 
 /** For an area of so many metres east to west and north to south, whose photo comes in tiles of 1 km. */
