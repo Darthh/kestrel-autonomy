@@ -3,6 +3,7 @@
 import { SECTIONS, SIZE, cityMesh, footprints, unpack } from "./beam-model.ts";
 import type { City, Footprint } from "./beam-model.ts";
 import type { Strike } from "./pilot-strike.ts";
+import { BUMP, flare, touchdown } from "./touchdown.ts";
 
 export const WIDTH = 40000,
   HALF = WIDTH / 2,
@@ -193,6 +194,8 @@ export interface Drone {
   thermal?: boolean;
   turbine?: boolean;
   altitude?: number;
+  /** Metres from wingtip to wingtip, of those that land on wheels or a belly and not straight down. */
+  span?: number;
   drag?: number;
   /** Forward and back move a throttle that stays where it is put, so a long flight needs no held key. */
   throttle?: boolean;
@@ -293,6 +296,7 @@ export const drones = {
     // A fixed-wing loiter at a safe height. The quad model stands in for the airframe,
     // with far less drag. shortcut: it can still hover; add a stall speed if that matters.
     altitude: 1500,
+    span: 20,
     drag: 0.05,
     normal: { speed: 51, climb: 15, descent: 10, tilt: 30, yaw: 6 },
     sport: { speed: 87, climb: 20, descent: 15, tilt: 30, yaw: 8 },
@@ -309,6 +313,7 @@ export const drones = {
     tone: 148,
     zoom: 30,
     altitude: 400,
+    span: 3.4,
     drag: 0.3,
     normal: { speed: 21, climb: 5, descent: 4, tilt: 30, yaw: 14 },
     sport: { speed: 36, climb: 7, descent: 6, tilt: 35, yaw: 18 },
@@ -342,6 +347,7 @@ export const drones = {
     zoom: 60,
     thermal: true,
     altitude: 900,
+    span: 3,
     drag: 0.12,
     throttle: true,
     normal: { speed: 28, climb: 5, descent: 5, tilt: 30, yaw: 12 },
@@ -380,7 +386,7 @@ export interface GuidanceInput {
   y: number;
   yaw: number;
   aboveRoof?: boolean;
-  outcome?: string;
+  grounded?: boolean;
 }
 export function guidance(f: GuidanceInput) {
   const dx = pad.x - f.x,
@@ -391,7 +397,7 @@ export function guidance(f: GuidanceInput) {
     range,
     turn: Math.atan2(Math.sin(angle), Math.cos(angle)),
     over: range <= pad.radius,
-    complete: range <= pad.radius && !f.aboveRoof && f.outcome === "Landed",
+    complete: range <= pad.radius && !f.aboveRoof && !!f.grounded,
   };
 }
 
@@ -667,7 +673,7 @@ export class Plains implements Terrain {
     if (z - this.ground(x, y) > 120) return "";
     for (const [solid, d] of this.under(x, y)) {
       const top = solid.top - solid.rise * (1 - Math.min(1, d / (solid.across / 2)));
-      if (z < top + 0.1 && z > solid.base) return solid.fence ? "Fence contact" : "Building contact";
+      if (z < top + 0.1 && z > solid.base) return solid.fence ? "Hit a fence" : "Hit a building";
     }
     const col = Math.floor((x + HALF) / 10),
       row = Math.floor((HALF - y) / 10);
@@ -678,7 +684,7 @@ export class Plains implements Terrain {
         const h = (z - tree.z - 0.15) / tree.height;
         if (h > 1) continue;
         const crown = Math.sqrt(Math.max(0, 1 - ((h - 0.64) / 0.36) ** 2));
-        if (Math.hypot(x - tree.x, y - tree.y) < 0.34 + tree.height * 0.29 * crown) return "Tree contact";
+        if (Math.hypot(x - tree.x, y - tree.y) < 0.34 + tree.height * 0.29 * crown) return "Hit a tree";
       }
     }
     return "";
@@ -806,8 +812,16 @@ export class Flight<T extends Terrain = Terrain> {
   declare windX: number;
   declare windY: number;
   declare power: number;
+  /** Why the flight is over, or "" while it lasts. */
   declare outcome: string;
+  /** What is left after a crash: where, for how many seconds, and whether it burns. Time goes on. */
+  wreck?: { at: number[]; since: number; burns: boolean };
+  /** It stands on the ground with its engine at rest. */
   declare grounded: boolean;
+  /** It has touched down and slides or rolls to a stop. */
+  declare rolling: boolean;
+  /** m/s at which it last touched down. */
+  declare touch: number;
   declare path: [number, number][];
   constructor(wasm: PilotWasm, terrain: T, start = starts[0], height = 38) {
     this.wasm = wasm;
@@ -833,7 +847,10 @@ export class Flight<T extends Terrain = Terrain> {
     this.pitch = this.roll = this.vx = this.vy = this.vz = this.v = 0;
     this.trip = this.time = this.windX = this.windY = this.power = 0;
     this.outcome = "";
+    this.wreck = undefined;
     this.grounded = this.agl === 0;
+    this.rolling = false;
+    this.touch = 0;
     this.path = [[this.x, this.y]];
     this.wasm._kl_pilot_reset(this.yaw, this.drone.id);
   }
@@ -844,16 +861,31 @@ export class Flight<T extends Terrain = Terrain> {
     return HALF - Math.max(Math.abs(this.x), Math.abs(this.y));
   }
 
+  /** The flight is over, and what is left of it lies here. */
+  private lose(reason: string, burns: boolean) {
+    this.outcome = reason;
+    this.wreck = { at: [this.x, this.y, this.z], since: 0, burns };
+  }
+
   // Fixed simulation ticks. Normal/Sport command ground velocity, FPV commands tilt and
   // collective around hover. All use the same actual rotor lag, attitude, drag and contact.
   step({ forward, right, lift, turn }: Sticks) {
+    if (this.wreck) {
+      this.wreck.since += DT;
+      this.time += DT;
+    }
     if (this.outcome) return;
     if (this.grounded) {
       if (lift <= 0.05) return;
       this.grounded = false;
     }
+    if (lift > 0.05) this.rolling = false;
+    // With nothing left to run on, it comes down where it is.
+    const empty = this.battery <= 0,
+      mode = empty ? "normal" : this.mode;
+    if (empty) [forward, right, turn, lift] = [0, 0, 0, -1];
     // FPV reads only tilt and yaw.
-    const m = this.drone[this.mode] as ModeLimits,
+    const m = this.drone[mode] as ModeLimits,
       c = Math.cos(this.yaw),
       s = Math.sin(this.yaw);
     const input = Math.max(1, Math.hypot(forward, right));
@@ -870,7 +902,12 @@ export class Flight<T extends Terrain = Terrain> {
     const drag = (0.088 + 0.0074 * air) * (this.drone.drag ?? 1);
     const dragZ = this.vz * (0.18 + 0.034 * Math.abs(this.vz));
     let tx: number, ty: number, up: number;
-    if (this.mode === "fpv") {
+    if (this.rolling) {
+      const brake = Math.min(1, (this.drone.span ? 4 : 7) / Math.max(this.v, 0.1));
+      [tx, ty, up] = [0, 0, g];
+      this.vx -= this.vx * brake * DT;
+      this.vy -= this.vy * brake * DT;
+    } else if (mode === "fpv") {
       const angle = Math.hypot(east, north) * m.tilt * DEG;
       const collective = g * (1 + lift * (lift > 0 ? 1.6 : 0.92));
       const k = (collective * Math.sin(angle)) / Math.max(1e-6, Math.hypot(east, north));
@@ -878,9 +915,8 @@ export class Flight<T extends Terrain = Terrain> {
       ty = north * k;
       up = collective * Math.cos(angle);
     } else {
-      // Normal mode flares over the last few metres on a vertical approach.
-      const flare = this.mode === "normal" && this.v < 2 && this.agl < 3.8;
-      const target = lift * (lift > 0 ? m.climb : flare ? 0.88 : m.descent);
+      // The landing help slows the descent over the last metres. FPV has none.
+      const target = lift * (lift > 0 ? m.climb : Math.min(m.descent, flare(this.agl)));
       up = g + clamp((target - this.vz) * 3.1 + dragZ, -6, 10);
       tx = (m.speed * east - this.vx) * 1.65 + drag * ax;
       ty = (m.speed * north - this.vy) * 1.65 + drag * ay;
@@ -898,44 +934,64 @@ export class Flight<T extends Terrain = Terrain> {
     this.battery = a[ptr + 6];
     this.voltage = a[ptr + 7];
     this.power = Math.hypot(a[ptr], a[ptr + 1], a[ptr + 2] + g) / g;
-    this.vx += (a[ptr] - drag * ax) * DT;
-    this.vy += (a[ptr + 1] - drag * ay) * DT;
-    this.vz += (a[ptr + 2] - dragZ) * DT;
+    if (!this.rolling) {
+      this.vx += (a[ptr] - drag * ax) * DT;
+      this.vy += (a[ptr + 1] - drag * ay) * DT;
+      this.vz += (a[ptr + 2] - dragZ) * DT;
+    }
     this.v = Math.hypot(this.vx, this.vy);
     const oldX = this.x,
       oldY = this.y,
-      oldZ = this.z;
+      oldZ = this.z,
+      overRoof = this.aboveRoof;
+    // At the edge of the map it can go no further.
     this.x = clamp(this.x + this.vx * DT, -HALF, HALF);
     this.y = clamp(this.y + this.vy * DT, -HALF, HALF);
+    if (Math.abs(this.x) === HALF) this.vx = 0;
+    if (Math.abs(this.y) === HALF) this.vy = 0;
     this.z += this.vz * DT;
     // Approaching a roof from the side below its eaves is an impact, never
     // a snap upwards through the building. Use the roof for landing flare too.
     const roof = this.terrain.roof?.(this.x, this.y);
     this.aboveRoof = roof != null && oldZ >= roof + skid - 1e-5;
     const floor = (this.aboveRoof ? roof! : this.terrain.ground(this.x, this.y)) + skid;
-    this.z = Math.max(floor, this.z);
+    // On its wheels it follows the ground, unless that drops away as at the edge of a roof.
+    this.z = this.rolling && this.z - floor < 0.3 ? floor : Math.max(floor, this.z);
     this.agl = this.z - floor;
+    if (this.agl > 0) this.rolling = false;
     this.trip += Math.hypot(this.x - oldX, this.y - oldY, this.z - oldZ);
     this.time += DT;
     const last = this.path.at(-1)!;
     if (Math.hypot(this.x - last[0], this.y - last[1]) > 12) this.path.push([this.x, this.y]);
-    this.outcome = this.terrain.collision(this.x, this.y, this.z);
-    if (this.margin <= 0) this.outcome = "Map boundary";
-    if (this.battery <= 0) this.outcome = "Battery depleted";
-    if (this.agl <= 0 && !this.outcome) {
-      const gentle = Math.abs(this.vz) <= 1.6 && this.v < 2.5 && Math.hypot(this.pitch, this.roll) < 0.28;
-      this.outcome =
-        !this.aboveRoof && this.terrain.land(this.x, this.y) === 80
-          ? "Water contact"
-          : gentle
-            ? "Landed"
-            : "Hard landing";
+    const hit = this.terrain.collision(this.x, this.y, this.z);
+    if (hit) {
+      if (Math.hypot(this.v, this.vz) >= BUMP) return this.lose(hit, true);
+      // A slow aircraft is pushed back, unless it began inside.
+      if (this.terrain.collision(oldX, oldY, oldZ)) return;
+      [this.x, this.y, this.z] = [oldX, oldY, oldZ];
+      [this.vx, this.vy, this.vz] = [this.vx * -0.4, this.vy * -0.4, this.vz * -0.4];
+      return;
     }
-  }
-  takeoff() {
-    if (this.outcome !== "Landed") return;
+    if (this.agl > 0) return;
+    if (!this.rolling) {
+      const { terrain, drone } = this,
+        rise = (x: number, y: number) => terrain.ground(this.x + x, this.y + y) - terrain.ground(this.x - x, this.y - y),
+        // Ground that comes up under it counts as well.
+        sink = -this.vz + (this.aboveRoof || overRoof ? 0 : Math.max(0, terrain.ground(this.x, this.y) - terrain.ground(oldX, oldY)) / DT),
+        water = !this.aboveRoof && terrain.land(this.x, this.y) === 80,
+        slope = drone.span && !this.aboveRoof ? Math.hypot(rise(4, 0), rise(0, 4)) / 8 : 0,
+        wrong = touchdown({ sink, speed: this.v, lean: Math.hypot(this.pitch, this.roll), slope }, drone.span ? 1.25 * drone.normal.speed : BUMP);
+      this.touch = sink;
+      if (wrong || water) return this.lose(water ? "Lost in the water" : wrong, !!wrong);
+      this.rolling = true;
+      this.vz = 0;
+    }
+    if (this.v > 0.4) return;
+    this.rolling = false;
     this.grounded = true;
     this.vx = this.vy = this.vz = this.v = 0;
-    this.outcome = "";
+    if (empty) return this.lose("Battery empty", false);
+    // The practice mission ends on the pad.
+    if (this.mission && !this.strike && guidance(this).complete) this.outcome = "Landed on the pad";
   }
 }

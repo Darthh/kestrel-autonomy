@@ -89,10 +89,10 @@ test("Mission guidance follows the short turn and scores only a safe touchdown i
     const angle = guidance({ x: pad.x - sign * 1, y: pad.y - 100, yaw: sign * (Math.PI * 2 - 0.01) }).turn;
     assert.ok(Math.sign(angle) === sign && Math.abs(angle) < 0.03);
   }
-  const atEdge = { x: pad.x + pad.radius, y: pad.y, yaw: 0, outcome: "Landed" };
+  const atEdge = { x: pad.x + pad.radius, y: pad.y, yaw: 0, grounded: true };
   assert.ok(guidance(atEdge).complete);
   assert.ok(!guidance({ ...atEdge, x: atEdge.x + 0.1 }).complete);
-  assert.ok(!guidance({ ...atEdge, outcome: "Hard landing" }).complete);
+  assert.ok(!guidance({ ...atEdge, grounded: false }).complete);
   assert.ok(!guidance({ ...atEdge, aboveRoof: true }).complete);
   for (let i = -12; i <= 12; i++)
     for (let j = -12; j <= 12; j++) {

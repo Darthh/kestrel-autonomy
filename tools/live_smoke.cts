@@ -51,7 +51,7 @@ KestrelLive().then(async (M) => {
   state = JSON.parse(text("kl_state"));
   assert.ok(Math.abs(state.t - 30) < 0.01 && state.agents[0].alive === 1, "rewound before the failure");
   // Drive the actual browser controller against the compiled quad, with a flat test field.
-  const { Flight, DT, HALF, drones, Plains, TILES, tileName, towns, guidance } = await import("../dashboard/live/pilot-model.ts");
+  const { Flight, DT, HALF, drones, Plains, TILES, tileName, towns, starts, guidance } = await import("../dashboard/live/pilot-model.ts");
   const terrain = { ground: () => 0, land: () => 40, collision: () => "" };
   // A Site without a name: the flight reads only its position and heading.
   const startPoint = { x: 0, y: 0, yaw: 0 } as Site;
@@ -78,10 +78,9 @@ KestrelLive().then(async (M) => {
   f.reset(startPoint, 10);
   f.mode = "normal";
   fly(10, { lift: -1 });
-  assert.strictEqual(f.outcome, "Landed");
-  f.takeoff();
+  assert.ok(f.grounded && !f.outcome && f.touch < 2, "a soft landing, and the flight goes on");
   fly(2, { lift: 1 });
-  assert.ok(f.agl > 6 && (f.outcome as string) === "", "take off again"); // strictEqual above narrowed it to "Landed"
+  assert.ok(f.agl > 6 && !f.grounded, "take off again");
   fly(1, { turn: 1 });
   assert.ok(f.yaw > .8 && f.yaw < 1.4, "turn clockwise");
   f.mode = "fpv";
@@ -89,12 +88,16 @@ KestrelLive().then(async (M) => {
   fly(2, { right: 1 });
   assert.ok(f.roll > .5 && f.x > 5 && f.agl < 36, "uncompensated tilt costs altitude");
   fly(8, { lift: -1 });
-  assert.strictEqual(f.outcome, "Hard landing");
+  assert.ok(f.outcome && f.wreck?.burns, "a fall wrecks it");
+  const { time } = f, { since } = f.wreck;
+  fly(1);
+  assert.ok(Math.abs(f.time - time - 1) < .01 && Math.abs(f.wreck.since - since - 1) < .01, "time goes on after a crash");
   f.reset({ ...startPoint, y: HALF-3 }, 30);
   f.mode = "normal";
   fly(3, { forward: 1 });
-  assert.strictEqual(f.outcome, "Map boundary");
-  assert.strictEqual(f.y, HALF);
+  assert.ok(f.y === HALF && !f.outcome && f.v < 1, "it goes no further than the map");
+  fly(3, { forward: -1 });
+  assert.ok(f.y < HALF - 10);
   for (const drone of [drones.shark, drones.hornet]) {
     f.drone = drone;
     f.mode = "sport";
@@ -152,15 +155,24 @@ KestrelLive().then(async (M) => {
   practice.drone = drones.scout;
   practice.reset(towns[0], 10);
   for (let i = 0; i < 12 / DT; i++) drive(0, -1);
-  assert.strictEqual(practice.outcome, "Landed");
+  assert.ok(practice.grounded && !practice.outcome);
   assert.ok(practice.aboveRoof && practice.agl === 0 && practice.z > plains.ground(practice.x, practice.y) + 5);
-  practice.takeoff();
   for (let i = 0; i < 2 / DT; i++) drive(0, 1);
   assert.ok(practice.agl > 6 && practice.aboveRoof && !practice.outcome);
   practice.reset(towns[0], 10);
   practice.mode = "sport";
-  for (let i = 0; i < 4 / DT; i++) drive(0, -1);
-  assert.strictEqual(practice.outcome, "Hard landing");
+  for (let i = 0; i < 12 / DT; i++) drive(0, -1);
+  assert.ok(practice.grounded && practice.aboveRoof && practice.touch < 2, "the landing help works in Sport too");
+  // The large ones touch down at flying speed and roll out. A battery that runs out brings any of them down.
+  for (const drone of [drones.reaper, drones.shark, drones.vbat]) {
+    practice.drone = drone;
+    practice.mode = "normal";
+    practice.reset(starts[1], 0);
+    practice.z -= practice.agl - 60;
+    practice.agl = 60;
+    for (let i = 0; i < 90 / DT && !practice.grounded && !practice.outcome; i++) drive(1, -1);
+    assert.ok(practice.grounded, `${drone.name} lands: ${practice.outcome} at ${practice.touch} m/s`);
+  }
   assert.strictEqual(JSON.parse(text("kl_state")).t, state.t, "practice leaves the mission clock alone");
   console.log(`live session smoke test passed (${speed.toFixed(0)}x real time)`);
 });
