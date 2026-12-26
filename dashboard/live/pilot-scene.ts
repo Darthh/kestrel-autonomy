@@ -5,6 +5,7 @@ import { photoLayers, putPhoto } from "./photo-layers.ts";
 import { BLOCK, CELLS, COVER, HALF, STEP, TILE, TILES, WIDTH, clamp, pad, photoFile, seed, touch } from "./pilot-model.ts";
 import type { Block, CameraPose, Flight, Plains } from "./pilot-model.ts";
 import * as shader from "./pilot-shaders.ts";
+import * as target from "./pilot-target.ts";
 
 // The texture unit of each sampler.
 const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "detail", "turf", "sprigs", "whole", "slots"];
@@ -54,6 +55,10 @@ export function prepare(canvas: HTMLCanvasElement) {
     city: link(gl, shader.cityVertex, shader.cityFragment),
     plants: link(gl, shader.plantVertex, shader.plantFragment),
     grass: link(gl, shader.grassVertex, shader.grassFragment),
+    thing: link(gl, target.thingVertex, target.thingFragment),
+    mark: link(gl, target.markVertex, target.markFragment),
+    puff: link(gl, target.puffVertex, target.puffFragment),
+    trail: link(gl, target.trailVertex, target.trailFragment),
   };
 }
 function finish(gl: WebGL2RenderingContext, program: WebGLProgram) {
@@ -75,6 +80,7 @@ function finish(gl: WebGL2RenderingContext, program: WebGLProgram) {
     block: loc("block"),
     ring: loc("ring"),
     wind: loc("wind"),
+    ir: loc("ir"),
   };
 }
 type Program = ReturnType<typeof finish>;
@@ -300,6 +306,9 @@ export class FlightScene {
   declare plants: Program;
   declare grass: Program;
   declare city: Program;
+  declare target: target.TargetScene;
+  /** The V-BAT's thermal picture. The other drones' is a filter over the page. */
+  infrared = false;
   declare tiles: Batch;
   declare bare: WebGLVertexArrayObject;
   /** The tile whose sharp photo each layer holds or waits for. */
@@ -324,6 +333,7 @@ export class FlightScene {
     this.city = finish(gl, programs.city);
     this.plants = finish(gl, programs.plants);
     this.grass = finish(gl, programs.grass);
+    this.target = new target.TargetScene(gl, { thing: finish(gl, programs.thing), mark: finish(gl, programs.mark), puff: finish(gl, programs.puff), trail: finish(gl, programs.trail) });
     const texture = (
       name: string,
       format: GLenum,
@@ -359,11 +369,13 @@ export class FlightScene {
     const noise = Uint8Array.from({ length: 256 * 256 }, (_, i) => seed(i, 12) & 255);
     texture("grain", gl.RED, gl.UNSIGNED_BYTE, gl.R8, 256, noise, true);
     texture("grid", gl.RED_INTEGER, gl.SHORT, gl.R16I, CELLS + 1, terrain.z);
-    // Woodland, crops, water and town, each in a channel of its own.
-    const channel: Record<number, number> = { 10: 0, 40: 1, 80: 2, 12: 3, 50: 3, 60: 3 };
-    const cover = new Uint8Array(COVER * COVER * 4);
-    terrain.cover.forEach((kind, i) => kind in channel && (cover[4 * i + channel[kind]] = 255));
-    texture("cover", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA8, COVER, cover);
+    // Woodland, crops, water and town, each in a channel of its own. Four bits are plenty. The tiles fill it in.
+    gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf("cover"));
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, Math.ceil(Math.log2(COVER)), gl.RGBA4, COVER, COVER);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    this.lay();
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     // Phones paint the streets with half as many pixels.
     this.painter = new GroundPainter(terrain, touch() ? 1024 : 2048);
@@ -439,6 +451,31 @@ export class FlightScene {
         if (tree) trees.push(tree.x, tree.y, tree.z, tree.height, tree.r);
       }
     return { block, city, trees: this.instances(5, trees) };
+  }
+  /** Put the heights and the land cover of the tiles that have arrived on the graphics card. */
+  lay() {
+    const { gl, terrain } = this,
+      tiles = terrain.fresh.splice(0);
+    if (!tiles.length) return;
+    const n = CELLS / TILES,
+      m = COVER / TILES,
+      channel: Record<number, number> = { 10: 0xf000, 40: 0x0f00, 80: 0x00f0, 12: 0x000f, 50: 0x000f, 60: 0x000f };
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    for (const tile of tiles) {
+      const [row, col] = [Math.floor(tile / TILES), tile % TILES];
+      const cut = <T extends Int16Array | Uint8Array>(from: T, side: number, x: number, y: number, size: number) => {
+        const rows = from.slice(0, size * size) as T;
+        for (let j = 0; j < size; j++) rows.set(from.subarray((y + j) * side + x, (y + j) * side + x + size), j * size);
+        return rows;
+      };
+      gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf("grid"));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, col * n, row * n, n + 1, n + 1, gl.RED_INTEGER, gl.SHORT, cut(terrain.z, CELLS + 1, col * n, row * n, n + 1));
+      const kinds = Uint16Array.from(cut(terrain.cover, COVER, col * m, row * m, m), (kind) => channel[kind] ?? 0);
+      gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf("cover"));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, col * m, row * m, m, m, gl.RGBA, gl.UNSIGNED_SHORT_4_4_4_4, kinds);
+    }
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   }
   /** Tell the shaders which sharp photos have arrived. */
   place() {
@@ -524,8 +561,9 @@ export class FlightScene {
     this.built.delete(key);
     this.terrain.blocks.delete(key);
   }
-  draw(f: Flight, { pitch, roll, yaw, zoom = 1 }: CameraPose) {
+  draw(f: Flight<Plains>, { pitch, roll, yaw, zoom = 1 }: CameraPose) {
     const { gl, painter } = this;
+    this.lay();
     const w = gl.canvas.width,
       h = gl.canvas.height;
     const aspect = w / h,
@@ -564,13 +602,15 @@ export class FlightScene {
     this.shown = true;
     // From high up nothing is close, so a far near plane keeps the depth of roofs and ground apart.
     const nearest = clamp(0.008 * above, 0.06, 15);
-    const use = (p: Program) => {
+    const use = (program: { program: WebGLProgram }) => {
+      const p = program as Program;
       gl.useProgram(p.program);
       gl.uniform3f(p.eye, f.x, f.y, f.z);
       gl.uniformMatrix3fv(p.axes, false, axes);
       gl.uniform2f(p.lens, lens, lens * aspect);
       gl.uniform1f(p.time, f.time);
       gl.uniform1f(p.nearest, nearest);
+      gl.uniform1f(p.ir, Number(this.infrared));
       gl.uniform3fv(p.windows, WINDOWS.flatMap((size, i) => [...painter.middles[i], size]));
     };
     /** Whether a square round a point, reaching `radius` metres, may be in the picture. */
@@ -596,6 +636,7 @@ export class FlightScene {
       gl.bindVertexArray(city.vao);
       gl.drawArrays(gl.TRIANGLES, 0, city.count);
     }
+    if (f.strike) this.target.solid(f, use);
     use(this.plants);
     gl.uniform1i(this.plants.pass, 1);
     for (const [away, { trees }] of woods) {
@@ -627,6 +668,7 @@ export class FlightScene {
       gl.bindVertexArray(trees.vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, trees.count);
     }
+    if (f.strike) this.target.sheer(f, use);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     use(this.grass);

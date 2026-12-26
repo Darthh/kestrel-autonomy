@@ -30,6 +30,12 @@ kbd{font:500 11px var(--mono);border:1px solid #ffffff66;min-width:21px;height:2
 #screen[data-ir=bht] #landscape{filter:grayscale(1) invert(1) contrast(1.45)}
 #screen[data-drone=reaper] #shade:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 2px,#ffffff08 2px 3px)}
 [data-drone=reaper] #cameraName{color:#7dff8a}
+#screen[data-drone=vbat][data-ir=wht] #landscape{filter:grayscale(1) contrast(1.15)}
+#screen[data-drone=vbat][data-ir=bht] #landscape{filter:grayscale(1) invert(1) contrast(1.05)}
+#screen[data-drone=vbat] #voltage{display:none}
+#screen[data-drone=vbat]:has(#mark:not([hidden])) #cue{display:none}
+#mark{position:absolute;bottom:calc(var(--pad) + 78px);left:50%;transform:translateX(-50%);pointer-events:auto;background:#2a0d0ae6;border-color:#ff7a5c;color:#ffd9cf}
+#mark:hover{background:#4a160f;color:#fff}
 [data-drone=kolibri] #cameraName{color:#fff;letter-spacing:.2em}
 /* These profiles draw the full operator display. */
 #screen:is([data-drone=reaper],[data-drone=mavic],[data-drone=kolibri],[data-drone=shark],[data-drone=hornet]) :is(.top,.gauges){display:none}
@@ -122,6 +128,8 @@ kbd{font:500 11px var(--mono);border:1px solid #ffffff66;min-width:21px;height:2
 .routeStats{justify-content:space-between;font:500 16px var(--mono);margin:16px 0}
 .routeStats small{display:block;font-size:11px;color:#b9babe;margin-bottom:4px;letter-spacing:.05em}
 .actions{margin-top:20px;flex-wrap:wrap}
+#brief ol{margin:14px 0 0;padding-left:22px;color:#cbccd0;font-size:15px}
+#brief li{margin-top:6px}
 .actions button{flex:1}
 #mission{color:#ffda88}
 #mission:hover{border-color:#ffda88}
@@ -131,7 +139,7 @@ kbd{font:500 11px var(--mono);border:1px solid #ffffff66;min-width:21px;height:2
 .toolbar label{margin-inline-start:18px;display:flex;flex-direction:column;align-items:stretch;gap:2px}
 .toolbar select{background:transparent;border:none;padding:0 10px 0 0;font:500 14px var(--mono);color:white}
 option{background:#17171a;color:white;font-size:14px}
-.toolbar small{font-size:10px;letter-spacing:.11em;color:#aeadb2}
+.toolbar small{font-size:10px;letter-spacing:.11em;color:#aeadb2;white-space:nowrap}
 .toolbar #angle{width:125px;gap:6px}
 #tilt{margin:0;width:100%;height:14px;accent-color:var(--accent)}
 #tiltValue{float:right;color:#fff}
@@ -206,7 +214,7 @@ a{color:var(--green)}
 }
 @media(max-width:700px){
   .toolbar{display:grid;grid-template-columns:auto auto 1fr auto auto auto auto;gap:8px 5px}
-  .settings{display:grid;grid-row:2;grid-column:1/-1;grid-template-columns:minmax(128px,1.65fr) minmax(64px,.9fr) 1fr .65fr;gap:6px}
+  .settings{display:grid;grid-row:2;grid-column:1/-1;grid-template-columns:minmax(104px,1.5fr) minmax(60px,.9fr) 1fr .5fr .6fr;gap:6px}
   #screen[data-drone=shark]{--chart:0%;--strip:82px}
   #screen[data-drone=shark] #mini{display:none}
   #screen[data-drone=shark] #sharkStrip{grid-template-columns:24% 1fr 24%;font-size:12px}

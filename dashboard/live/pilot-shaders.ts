@@ -1,3 +1,5 @@
+import { CELLS, HALF, TILES, WIDTH } from "./pilot-model.ts";
+
 // The east/north camera basis, lighting and atmosphere are shared across all passes.
 export const common = `#version 300 es
 precision highp float;
@@ -6,15 +8,16 @@ uniform vec3 eye;
 uniform mat3 axes;
 uniform vec2 lens;
 uniform float seconds, nearest;
+uniform float ir;         // 1 in the V-BAT's thermal picture, where the ground is cool and engines are not
 uniform sampler2D whole, grain, cover, planNear, planFar;
 uniform highp sampler2DArray photo;  // sharp photos of the tiles round the camera
 uniform highp isampler2D slots;      // which layer of them each tile has, or -1
-const float TILES = 10.;
+const float TILES = ${TILES}.;
 uniform vec3 windows[2];  // the squares pilot-ground.ts has painted: middle and width
 uniform vec3 pad;         // the landing pad: middle and radius
 uniform highp isampler2D grid;
 const vec3 sun = vec3(.831,-.323,.453);
-const vec2 span = vec2(20000., -20000.);
+const vec2 span = vec2(${WIDTH}., -${WIDTH}.);
 vec2 uv(vec2 p) { return .5 + p / span; }
 float noise(vec2 p) { return texture(grain,p/256.).r; }
 vec4 project(vec3 p) {
@@ -22,10 +25,10 @@ vec4 project(vec3 p) {
   return vec4(v.xy*lens, v.z*1.000009-2.*nearest, v.z);
 }
 float elevation(ivec2 ij) {
-  return float(texelFetch(grid,clamp(ij,ivec2(0),ivec2(640)),0).r)*.1;
+  return float(texelFetch(grid,clamp(ij,ivec2(0),ivec2(${CELLS})),0).r)*.1;
 }
 float ground(vec2 p) {
-  vec2 q = 640.*uv(p), f = fract(q);
+  vec2 q = ${CELLS}.*uv(p), f = fract(q);
   ivec2 i = ivec2(floor(q));
   float b = elevation(i+ivec2(1,0)), c = elevation(i+ivec2(0,1));
   if (f.x+f.y < 1.) {
@@ -40,12 +43,13 @@ vec3 haze(vec3 dir) {
   return mix(vec3(.79,.853,.902),vec3(1.,.936,.806),s*s*s);
 }
 vec3 air(vec3 rgb,vec3 p) {
+  if (ir>.5) return vec3(.1+.42*dot(rgb,vec3(.3,.5,.2)))*exp(-.00003*length(p-eye))+.02;
   vec3 ray = p-eye;
   // Haze thins with height (about a 1.6 km scale height), so high sightlines stay clear.
   float d = length(ray)*exp(-max(0.,.5*(eye.z+p.z)-150.)/1600.);
   float f = max(smoothstep(4500.,10500.,d),1.-exp(-.00013*d));
   float edge = max(abs(p.x),abs(p.y));
-  f = max(f,smoothstep(9300.,9999.,edge)*smoothstep(0.,150.,d));
+  f = max(f,smoothstep(${HALF - 700}.,${HALF - 1}.,edge)*smoothstep(0.,150.,d));
   return mix(rgb,haze(normalize(ray)),f);
 }
 float light(vec2 p) {
@@ -102,7 +106,7 @@ void main() {
                    clamp(.99-1.65*(mass-.45)+2.55*(mass-rim),0.,1.));
   sky = mix(sky,vapor,density*smoothstep(.018,.28,d.z)*.88);
   sky += vec3(1.,.93,.78)*(pow(c,135.)*.78+smoothstep(.99981,.99998,c))*(1.-.51*density);
-  color = vec4(sky,1.);
+  color = vec4(ir>.5 ? vec3(.12*dot(sky,vec3(.3,.5,.2))) : sky,1.);
 }`;
 
 export const landVertex = `
@@ -111,7 +115,7 @@ out vec3 world;
 out float shade;
 void main() {
   ivec2 ij = ivec2(tile) + ivec2(gl_VertexID%41,gl_VertexID/41);
-  vec2 p = (vec2(ij)/640.-.5)*span;
+  vec2 p = (vec2(ij)/${CELLS}.-.5)*span;
   world = vec3(p,elevation(ij));
   vec2 slope = vec2(elevation(ij-ivec2(1,0))-elevation(ij+ivec2(1,0)),
                     elevation(ij+ivec2(0,1))-elevation(ij-ivec2(0,1)));
@@ -291,7 +295,7 @@ void main() {
   float a = hash(key), b = hash(key+17.3), c = hash(key+41.9), e = hash(key+73.1);
   vec2 pos = (cell+vec2(a,b))*ring.x;
   float reach = ring.x*ring.y*.5, dist = distance(pos,eye.xy);
-  if (dist>reach || max(abs(pos.x),abs(pos.y))>9990. || distance(pos,pad.xy)<pad.z+1.6) return;
+  if (dist>reach || max(abs(pos.x),abs(pos.y))>${HALF - 10}. || distance(pos,pad.xy)<pad.z+1.6) return;
   vec3 ahead = vec3(pos-eye.xy,ground(pos)-eye.z);
   if (dot(ahead,vec3(axes[2]))<-1.5) return;
   vec2 q0 = planUv(pos,0);

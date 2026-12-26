@@ -15,6 +15,7 @@ import {
 } from "./pilot-model.ts";
 import type { Flight, Place, PlaceKind, Plains, Site, Sticks, HudView, MapView, MapLabel } from "./pilot-model.ts";
 import { GroundPainter } from "./pilot-ground.ts";
+import { DELAY, RADIUS, fronts, held, occupied } from "./pilot-strike.ts";
 import { distance, clock } from "./geography.ts";
 
 // pilot.html has every id looked up here.
@@ -53,7 +54,7 @@ export function target(f: Flight, axes: number[]) {
   return { x: f.x + axes[6] * t, y: f.y + axes[7] * t, z: f.z + up * t, range: t };
 }
 
-function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom = 1, pan = 0, yaw = f.yaw }: HudView) {
+function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom = 1, pan = 0, yaw = f.yaw, throttle = 0 }: HudView) {
   const canvas = $<HTMLCanvasElement>("osd"),
     ctx = canvas.getContext("2d")!;
   const w = canvas.clientWidth,
@@ -107,7 +108,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
   const climb = signed(Math.abs(f.vz) < 0.05 ? 0 : f.vz, 1) + " m/s";
   const left = small ? 48 : Math.max(86, w * 0.085);
   const hdg = String(Math.round(heading) % 360).padStart(3, "0") + "°";
-  if (f.mission && !f.outcome) {
+  if (f.mission && !f.outcome && (!f.strike || f.strike.phase === "home")) {
     const goal = guidance(f);
     if (!goal.over) {
       // Project the physical pad through the same camera basis as the terrain,
@@ -145,6 +146,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
   }
   const fov = (2 * Math.atan(w / 2 / focal)) / DEG;
   const ir = $("screen").dataset.ir;
+  if (f.drone === drones.vbat) return vbat();
   if (f.drone === drones.reaper) return reaper();
   if (f.drone === drones.mavic) return mavic();
   if (f.drone === drones.kolibri) return kolibri();
@@ -212,6 +214,77 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     }
     ctx.restore();
   }
+  // The V-BAT's camera picture: a cross, what it lies on, and the launcher once that is marked. An own design, not a copy.
+  function vbat() {
+    const { strike } = f,
+      ink = "#d9fff0",
+      point = target(f, axes),
+      size = clamp(w / 95, 11, 15),
+      gap = small ? 14 : 22,
+      arm = small ? 30 : 52;
+    for (const s of [-1, 1]) {
+      line(cx + s * gap, cy, cx + s * (gap + arm), cy, ink, 1.6);
+      line(cx, cy + s * gap, cx, cy + s * (gap + arm * 0.7), ink, 1.6);
+      for (const t of [-1, 1]) {
+        const [x, y] = [cx + s * arm * 2.1, cy + t * arm * 1.35];
+        line(x, y, x - s * 16, y, "#d9fff0a0", 1.6);
+        line(x, y, x, y - t * 16, "#d9fff0a0", 1.6);
+      }
+    }
+    ctx.fillStyle = ink;
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+    text(cx, top, hdg, 17 * scale, ink);
+    const row = 18 * scale;
+    // Flight on the left, camera on the right, and what the cross lies on below it.
+    const side = small ? 14 : w * 0.03;
+    ctx.textAlign = "left";
+    [Math.round(f.v * 1.944) + " kn", speed, "THR " + Math.round(throttle * 100) + "%"].forEach((t, i) => text(side, cy + (i - 1) * row, t, i ? size : size * 1.35, ink));
+    ctx.textAlign = "right";
+    [Math.round(f.agl) + " m", climb, (ir === "wht" ? "IR WHITE" : ir ? "IR BLACK" : "DAY") + "  " + zoom.toFixed(zoom < 10 ? 1 : 0) + "×"].forEach((t, i) => text(w - side, cy + (i - 1) * row, t, i ? size : size * 1.35, ink));
+    ctx.textAlign = "center";
+    if (point && Math.max(Math.abs(point.x), Math.abs(point.y)) < HALF && h > 330) {
+      const y = cy + arm * 1.35 + 22;
+      text(cx, y, mgrs(point.x, point.y), size, ink);
+      text(cx, y + row, distance(point.range) + (held(point.x, point.y) ? "  ·  Russian-held" : ""), size, ink);
+    }
+    if (!strike) return;
+    const spot = [strike.x, strike.y, f.terrain.ground(strike.x, strike.y) + 2],
+      left = strike.left(f);
+    if (strike.phase !== "search") {
+      const rel = [spot[0] - f.x, spot[1] - f.y, spot[2] - f.z],
+        dot = (i: number) => axes[i] * rel[0] + axes[i + 1] * rel[1] + axes[i + 2] * rel[2],
+        z = dot(6),
+        [x, y] = [cx + (focal * dot(0)) / z, cy - (focal * dot(3)) / z],
+        half = clamp((focal * 7) / z, 12, h * 0.3);
+      if (z > 0 && Math.abs(x - cx) < cx && Math.abs(y - cy) < cy && left > 0)
+        for (const s of [-1, 1])
+          for (const t of [-1, 1]) {
+            line(x + s * half, y + t * half, x + s * half * 0.6, y + t * half, "#ff6a4d", 2.4);
+            line(x + s * half, y + t * half, x + s * half, y + t * half * 0.6, "#ff6a4d", 2.4);
+          }
+    }
+    const high = h < 475 ? 92 : Math.max(150, h * 0.24);
+    if (left > 0 && left <= DELAY) {
+      text(cx, high, "IMPACT IN " + Math.ceil(left) + " S", 24 * scale, "#ffb39c");
+    }
+    if (f.time < strike.until) {
+      ctx.font = `600 ${small ? 13 : 17}px Barlow,"Segoe UI",sans-serif`;
+      const y = high + 34 * scale,
+        words = strike.note.split(" "),
+        rows = [""];
+      for (const word of words) {
+        if (ctx.measureText(rows.at(-1) + word).width > Math.min(560, w * 0.8)) rows.push("");
+        rows[rows.length - 1] += word + " ";
+      }
+      const wide = Math.max(...rows.map((r) => ctx.measureText(r).width)) + 26,
+        tall = 22 * rows.length + 12;
+      ctx.fillStyle = "#0a100ec8";
+      ctx.fillRect(cx - wide / 2, y - 17, wide, tall);
+      ctx.fillStyle = "#fff";
+      rows.forEach((r, i) => ctx.fillText(r.trim(), cx, y + i * 22));
+    }
+  }
+
   // SHARK ground station, based on the January 2023 recording linked in COMMAND.md.
   function shark() {
     const size = clamp(w / 70, 11, 19);
@@ -736,23 +809,34 @@ export function drawMap(
   const full = !!pin,
     origin = starts[0];
   const chart = !full && !brief && f.drone === drones.shark;
-  const goal = guidance(f);
+  const goal = guidance(f),
+    { strike } = f,
+    // The V-BAT covers kilometres, so its small map does too, until it searches.
+    broad = f.drone === drones.vbat;
+  /** What the briefing shows: the base, and where to go from there. */
+  const there = broad ? (strike?.area ?? { x: 10000, y: 3000 }) : origin;
   const size = full
     ? view.size
     : brief
-      ? 4000
+      ? broad
+        ? Math.max(Math.abs(there.x - pad.x) * 1.35, (Math.abs(there.y - pad.y) * 1.4 * w) / h)
+        : 4000
       : chart
         ? clamp(f.agl * 9, 480, 6500)
-        : f.mission
-          ? clamp(goal.range * 4, 105, 1600)
-          : 900;
+        : broad
+          ? strike?.phase === "search" && strike.arrived
+            ? 5000
+            : 16000
+          : f.mission
+            ? clamp(goal.range * 4, 105, 1600)
+            : 900;
   const scale = w / size,
     photo = f.terrain.photo;
-  const east = full ? view.x : brief ? (pad.x + origin.x) / 2 : f.x,
-    north = full ? view.y : brief ? (pad.y + origin.y) / 2 : f.y;
+  const east = full ? view.x : brief ? (pad.x + there.x) / 2 : f.x,
+    north = full ? view.y : brief ? (pad.y + there.y) / 2 : f.y;
   const x = (e: number) => w / 2 + (e - east) * scale;
   const y = (n: number) => h / 2 - (n - north) * scale;
-  const square = size > 9000 ? 2000 : 1000;
+  const square = size > 18000 ? 5000 : size > 9000 ? 2000 : 1000;
   c.fillStyle = "#151619";
   c.fillRect(0, 0, w, h);
   c.save();
@@ -781,6 +865,18 @@ export function drawMap(
     c.drawImage(streets.canvases[level], x(mx - across / 2), y(my + across / 2), across * scale, across * scale);
   }
   c.restore();
+  // The front line: ground held by Russian troops in red.
+  const trace = (points: [number, number][]) => points.forEach(([e, n], i) => c[i ? "lineTo" : "moveTo"](x(e), y(n)));
+  c.beginPath();
+  occupied.forEach(trace);
+  c.fillStyle = "#e0261f3d";
+  c.fill();
+  c.beginPath();
+  fronts.forEach(trace);
+  c.strokeStyle = "#ff3b30";
+  c.lineWidth = full || brief ? 4 : 5;
+  c.lineJoin = "round";
+  c.stroke();
   if (full) {
     c.strokeStyle = "#ffffff59";
     c.lineWidth = 1.5;
@@ -804,7 +900,7 @@ export function drawMap(
   c.strokeStyle = white;
   c.lineWidth = 4;
   c.beginPath();
-  const span = full ? square : brief ? 250 : size < 300 ? 20 : size < 900 ? 50 : 250;
+  const span = full ? square : size > 9000 ? 2000 : size > 4500 ? 1000 : brief ? 250 : size < 300 ? 20 : size < 900 ? 50 : 250;
   c.moveTo(19, h - 24);
   c.lineTo(19 + span * scale, h - 24);
   c.stroke();
@@ -840,7 +936,7 @@ export function drawMap(
         }
       if (!options.length) continue;
       const { l, b, sign, penalty } = options.sort((a, b) => a.penalty - b.penalty)[0];
-      if (rank > 2 && penalty >= 1000) continue; // no room until the map is zoomed in
+      if (rank > 1 && penalty >= 1000) continue; // no room until the map is zoomed in
       const ink = town.id === origin.id ? mint : rank < 3 ? gold : color;
       c.strokeStyle = ink;
       c.lineWidth = 2;
@@ -864,7 +960,58 @@ export function drawMap(
     c.textAlign = "center";
     c.font = mono(25);
   }
-  if (brief || (f.mission && !full)) {
+  if (strike || (brief && broad)) {
+    // The circle to search, marks that hit nothing, and the launcher once it is known.
+    const spot = strike?.area ?? there;
+    c.strokeStyle = gold;
+    c.fillStyle = "#ffd4622e";
+    c.beginPath();
+    c.arc(x(spot.x), y(spot.y), RADIUS * scale, 0, 2 * Math.PI);
+    if (strike) c.fill();
+    if (strike) c.stroke();
+    for (const [e, n] of strike?.misses ?? []) {
+      c.beginPath();
+      for (const s of [-1, 1]) {
+        c.moveTo(x(e) - 9, y(n) - 9 * s);
+        c.lineTo(x(e) + 9, y(n) + 9 * s);
+      }
+      c.stroke();
+    }
+    if (strike && strike.phase !== "search") {
+      const over = strike.phase === "home";
+      c.strokeStyle = c.fillStyle = over ? "#b8b8b8" : "#ff6a4d";
+      c.beginPath();
+      c.arc(x(strike.x), y(strike.y), 13, 0, 2 * Math.PI);
+      c.moveTo(x(strike.x) - 21, y(strike.y));
+      c.lineTo(x(strike.x) + 21, y(strike.y));
+      c.moveTo(x(strike.x), y(strike.y) - 21);
+      c.lineTo(x(strike.x), y(strike.y) + 21);
+      c.stroke();
+    }
+    c.fillStyle = white;
+    c.font = mono(full ? 21 : 27);
+    if (brief) {
+      c.fillText(strike ? "Search area: " + strike.area.name : "Search area: a new one each time", x(spot.x), y(spot.y) - RADIUS * scale - 24);
+      c.fillText("Base: " + pad.name, clamp(x(pad.x), 190, w - 190), y(pad.y) - 34);
+      c.save();
+      c.strokeStyle = gold;
+      c.setLineDash([12, 9]);
+      c.beginPath();
+      c.moveTo(x(pad.x), y(pad.y));
+      c.lineTo(x(spot.x), y(spot.y));
+      c.stroke();
+      c.restore();
+    }
+    // The base, when the small map does not show the pad itself.
+    c.fillStyle = mint;
+    c.beginPath();
+    c.arc(x(pad.x), y(pad.y), 9, 0, 2 * Math.PI);
+    c.fill();
+    if (brief) {
+      c.restore();
+      return;
+    }
+  } else if (brief || (f.mission && !full)) {
     if (!full) {
       c.save();
       c.strokeStyle = gold;
@@ -967,9 +1114,16 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
   previous = f.time;
   const near = (p: Place) => Math.hypot(p.x - f.x, p.y - f.y);
   const place = places.filter((p) => NAMES[p.kind][0] < 4 && near(p) < 1200).sort((a, b) => near(a) - near(b))[0];
-  label("locality", (place?.name ?? "Donetsk Oblast") + ", Ukraine");
+  label("locality", (place?.name ?? "Donetsk Oblast") + ", Ukraine" + (held(f.x, f.y) ? " · Russian-held" : ""));
   $("direction").hidden = !f.mission || !!f.outcome;
-  if (f.mission) {
+  $("mark").hidden = f.strike?.phase !== "search" || !f.strike.arrived || !!f.outcome;
+  if (f.strike) {
+    const task = f.strike.task(f);
+    $("direction").classList.toggle("ready", f.strike.phase === "home");
+    label("objective", task.text);
+    label("range", f.strike.phase === "inbound" ? Math.ceil(f.strike.left(f)) + " s" : distance(task.range));
+    $("toward").style.transform = "rotate(" + task.turn + "rad)";
+  } else if (f.mission) {
     const goal = guidance(f);
     const safe = goal.over && f.v < 2 && f.mode === "normal";
     $("direction").classList.toggle("ready", safe);
