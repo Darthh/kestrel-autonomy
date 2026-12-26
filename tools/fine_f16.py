@@ -11,8 +11,8 @@ from mathutils import Matrix, Vector
 
 import fighter_kit as f
 import fine_kit as k
-from fighter_kit import Cast, Foil, Frame, Skin, both, glass, step
-from fine_kit import fasteners, hatch, seams
+from fighter_kit import Cast, Foil, Frame, Skin, both, fasteners, glass, step
+from fine_kit import hatch, seams
 from fleet_geometry import lerp, sample
 
 PALETTE = {
@@ -91,9 +91,9 @@ def airframe(g, at):
     body = Skin(at, BODY, corners=(sill, 6))
     end = body.period
     front, rear = 2.57, 6.10
-    nose = body.shell(g, "Forward fuselage", skin, 0.0, front, every=0.085, ends=("front",))
-    middle = body.shell(g, "Cockpit fuselage", skin, front, rear, sill, end / 2, 0.085, True, extra=(2.6, 2.63, 2.7, 2.76))
-    aft = body.shell(g, "Aft fuselage", skin, rear, 13.92, every=0.095)
+    nose = body.shell(g, "Forward fuselage", skin, 0.0, front, every=0.075, ends=("front",))
+    middle = body.shell(g, "Cockpit fuselage", skin, front, rear, sill, end / 2, 0.075, True, extra=(2.6, 2.63, 2.7, 2.76))
+    aft = body.shell(g, "Aft fuselage", skin, rear, 13.92, every=0.082)
     intake = Skin(lambda d, y, z: at(raked(d, z), y, z), MOUTH, corners=(3,))
     lip = intake.shell(g, "Intake", skin, every=0.09)
     glass(body.shell(g, "Canopy", "ViperGlass", front, rear, -sill, sill, 0.075, crisp=0, extra=(2.6, 2.63, 2.7, 2.76)))
@@ -211,6 +211,22 @@ def lines(g, at, body, intake, base, wings, planes, fin, parts, root):
             for y in (1.95, 2.40, 2.85, 3.30, 3.75, 4.20):  # joints of the leading-edge strip
                 a = 7.02 + (y - 1.41) * 2.68 / 3.07
                 seams(g, skin, [[(a + 0.03, y), (lerp(7.66, 10.0, (y - 1.44) / 3.02), y)]], 0.0014, seam)
+        for face in (1, -1):
+            skin, up = wing.on(face), face > 0
+            lead = lambda y: 7.02 + (y - 1.41) * 2.68 / 3.07
+            for y in (2.12, 2.95, 3.75):  # rows of screws along the ribs
+                fasteners(g, skin, [(lerp(lerp(7.66, 10.0, (y - 1.44) / 3.02) + 0.08, lerp(10.02, 10.5, (y - 1.12) / 2.4) - 0.06, i / 22), y + q) for i in range(23) for q in (-0.03, 0.03)], 0.0011, line)
+            for t in (0.28, 0.55, 0.82):  # and along the spars
+                fasteners(g, skin, [(lerp(lerp(7.66, 10.0, (y - 1.44) / 3.02), lerp(10.02, 10.5, (y - 1.12) / 2.4), t) + q, y) for y in [1.55 + 0.085 * i for i in range(33)] for q in (-0.03, 0.03)], 0.0011, line)
+            seams(g, skin, [[(lerp(10.05, 10.48, (y - 1.15) / 2.35) + 0.03, y), (10.89, y)] for y in (1.75, 2.35, 2.95)], 0.0014, seam)
+            fasteners(g, skin, [(lerp(10.05, 10.48, (y - 1.15) / 2.35) + 0.05, y) for y in [1.22 + 0.075 * i for i in range(31)]] + [(10.87, y) for y in [1.22 + 0.15 * i for i in range(16)]], 0.0011, line)
+            fasteners(g, skin, [(lead(y) + 0.09, y) for y in [1.55 + 0.1 * i for i in range(29)]], 0.0010, line)
+            for i, (d, y, w, n) in enumerate(((8.6, 1.75, 0.10, 2), (9.25, 2.5, 0.08, 1), (9.7, 3.45, 0.07, 2), (10.6, 1.95, 0.06, 1), (10.3, 4.1, 0.05, 1), (8.75, 2.75, 0.06, 1))):
+                f.placard(g, wing.mark(d, y, face), w, n, dark if up else line, 0.0042, seed=i)
+            f.panel(g, skin, [(9.35, 2.25), (9.75, 2.25), (9.75, 2.62), (9.35, 2.62)], seam, line, pitch=0.06)
+            f.panel(g, skin, [(8.95, 1.55), (9.45, 1.55), (9.45, 1.95), (8.95, 1.95)], seam, line, pitch=0.06)
+        for y in (3.05, 4.25):  # bumps of the warning receiver and the lights on the leading edge
+            k.fairing(g, wing.at(y, 0.012, -1), 0.030, 0.0055, "ViperGrey", "Receiver")
         side = "ViperInk"
         if wing.sign > 0:
             k.insignia(g, wing.mark(9.75, 3.15, 1), 0.27 * at.s, side, "ViperMid", gap=0.0012)
@@ -220,12 +236,22 @@ def lines(g, at, body, intake, base, wings, planes, fin, parts, root):
         for y in (3.75, 4.05, 4.35):
             c = Vector(wing.at(y, 0.995))
             g.tube("Static wick", c, c - Vector((0.022, 0, 0)), 0.0009, dark, 0.0005, 5)
-        for y in (2.98, 1.82):  # bare pylons
-            f.pylon(g, at, wing, y, "ViperGrey", seam)
+        for y, front in ((2.98, 8.93), (1.82, 8.03)):  # bare pylons, clear of the leading-edge flap
+            pylon = f.pylon(g, at, wing, y, "ViperGrey", seam, 1.75, front=front)
+            for face in (1, -1):
+                side = pylon.on(face)
+                f.panel(g, side, [(front + 0.45, 0.13), (front + 0.95, 0.13), (front + 0.95, 0.25), (front + 0.45, 0.25)], seam, line, pitch=0.06)
+                f.placard(g, pylon.write(front + 1.25, 0.18, face), 0.05, 2, dark, 0.0035, seed=int(y * 10) + face)
+            for d in (front + 0.55, front + 1.15):  # sway braces and the hooks between them
+                for q in (1, -1):
+                    c = at(d, wing.sign * y + q * 0.075, 0.262 - 0.315)
+                    g.tube("Sway brace", at(d, wing.sign * y + q * 0.02, 0.262 - 0.29), c, 0.0032, "JetPetal", n=8)
+                    g.tube("Sway pad", c, c - Vector((0, 0, 0.0045)), 0.0060, "ViperFrame", n=10)
+                g.box("Store hook", at(d + 0.12, wing.sign * y, 0.262 - 0.312), (0.012, 0.004, 0.012), "JetPetal")
         for y in (1.85, 2.65, 3.30):  # flaperon hinges below
             u = 0.79
             d, chord = sample(wing.rows, y)[:2]
-            k.fairing(g, wing.at(y, u, -1), 0.055, 0.0065, "ViperGrey")
+            k.fairing(g, wing.at(y, u, -1, 0.0035), 0.055, 0.0060, "ViperGrey")
     for plane in planes:
         for face in (1, -1):
             skin = plane.on(face)
@@ -254,6 +280,7 @@ def lines(g, at, body, intake, base, wings, planes, fin, parts, root):
     for z, d in ((3.42, 15.02), (1.18, 14.15), (0.96, 14.15)):
         k.turned(g, "Warning receiver", [(-0.010, 0.001), (-0.006, 0.0105), (0.004, 0.0150), (0.016, 0.0155)], "ViperTip", 18, at(d, 0, z))
     f.lamp(g, at(14.12, 0, 1.36), 0.0075, "JetHud")
+    small(g, at, body, hull, whole, base, planes, fin)
     # Aerials, the probe on the nose and the gun.
     k.blade(g, *at(9.72, 0, 0.90), 0.072, 0.048, "ViperMid", 0.45)
     k.blade(g, *at(7.0, 0, -0.76), 0.050, 0.044, "ViperGrey", 0.45, False)
@@ -267,6 +294,97 @@ def lines(g, at, body, intake, base, wings, planes, fin, parts, root):
     seams(g, side, [[(4.62, 0.36), (5.1, 0.46), (5.75, 0.44), (5.85, 0.35), (5.6, 0.27), (5.0, 0.24), (4.62, 0.33)]], 0.0020, seam)
     for i in range(5):
         seams(g, side, [[(5.22 + 0.075 * i, 0.38), (5.26 + 0.075 * i, 0.31)]], 0.0055, "JetBlack", 0.0013)
+
+
+def small(g, at, body, hull, whole, base, planes, fin):
+    """What a walk round the aircraft shows: patches of screwed-down panels, vents, dispensers, drains, warnings and small print."""
+    seam, line, dark = "ViperSeam", "ViperLine", "ViperInk"
+    top, below = whole.top, hull.below
+    for s in (1, -1):
+        up = lambda d, y, gap=0, s=s: top(d, s * y, gap)
+        side, under = hull.side(s), lambda d, y, gap=0, s=s: below(d, s * y, gap)
+        f.grid(g, up, 7.92, 9.12, 0.65, 1.06, 2, 1, seam, line)
+        f.grid(g, up, 9.18, 10.00, 0.65, 1.06, 2, 1, seam, line)
+        f.grid(g, up, 10.90, 12.42, 0.52, 0.77, 3, 1, seam, line)
+        f.grid(g, up, 10.04, 10.86, 0.24, 0.76, 2, 2, seam, line)
+        f.panel(g, up, [(6.80, 0.56), (7.34, 0.60), (7.34, 1.02), (6.80, 0.96)], seam, line)
+        f.panel(g, up, [(6.05, 0.62), (6.60, 0.66), (6.60, 1.02), (6.05, 0.90)], seam, line)
+        f.panel(g, up, [(12.90, 0.38), (13.18, 0.38), (13.18, 0.60), (12.90, 0.60)], seam, line)
+        for d, z0, z1, n in ((4.45, 0.26, 0.52, 2), (5.35, 0.52, 0.80, 2), (9.5, 0.44, 0.60, 2), (12.55, -0.28, 0.02, 2)):
+            f.grid(g, side, d, d + 0.72, z0, z1, n, 1, seam, line, pitch=0.06)
+        f.grid(g, side, 5.42, 7.30, -0.62, -0.20, 3, 1, seam, line, skip=((2, 0),))
+        # Hinge covers and catches beside the engine doors, and slots that breathe for the bays behind them.
+        for d in (10.35, 10.95, 11.55, 12.15, 12.65):
+            k.fairing(g, side(d, -0.36 + 0.03 * (d - 10)), 0.020, 0.0040, "ViperGrey", "Door hinge")
+        for i in range(6):
+            seams(g, side, [[(9.52 + 0.045 * i, 0.68), (9.52 + 0.045 * i, 0.73)]], 0.0048, "JetBlack", 0.0012)
+        f.dispenser(g, side, 11.72, 12.10, -0.30, -0.14, 6, 3)
+        f.dispenser(g, under, 12.05, 12.45, 0.24, 0.44)
+        f.warning(g, hull.mark(5.02, -0.36, "side", s), 0.045)
+        f.warning(g, hull.mark(3.72, 0.60, "side", s), 0.026)
+        f.lettering(g, "INTAKE", hull.mark(5.02, -0.60, "side", s), 0.17 * at.s, "JetRed", 0.0016, 1)
+        # An arrow to the canopy's release, and the crew's names under its sill.
+        k.tile(g, "Rescue arrow", side, [(2.66, 0.23), (2.78, 0.27), (2.78, 0.24), (3.02, 0.24), (3.02, 0.22), (2.78, 0.22), (2.78, 0.19)], dark, 0.0013, (0, s, 0), 3)
+        f.placard(g, hull.mark(3.75, 0.655, "side", s), 0.10, 1, dark, 0.0060, seed=9)
+        prints = ((1.85, -0.06, 0.05, 1), (2.30, 0.24, 0.06, 2), (3.05, 0.10, 0.07, 2), (3.75, 0.20, 0.05, 1), (5.7, 0.30, 0.08, 2), (6.45, 0.60, 0.07, 1), (7.2, 0.52, 0.06, 2), (8.3, 0.52, 0.07, 1), (8.55, -0.30, 0.08, 2), (9.3, -0.12, 0.05, 1),
+                  (10.1, -0.44, 0.07, 2), (10.75, 0.52, 0.06, 1), (11.0, -0.20, 0.05, 2), (12.0, 0.46, 0.06, 1), (12.35, -0.12, 0.06, 2), (13.3, 0.35, 0.05, 1), (13.6, -0.05, 0.07, 1), (6.2, -0.42, 0.06, 2), (7.1, -0.30, 0.05, 1))
+        for i, (d, z, w, n) in enumerate(prints):
+            f.placard(g, hull.mark(d, z, "side", s), w, n, "JetRed" if i % 7 == 3 else dark, 0.0040, seed=i)
+        for i, (d, y, w) in enumerate(((7.05, 0.80, 0.06), (8.25, 0.85, 0.07), (11.7, 0.64, 0.05))):
+            f.placard(g, whole.mark(d, s * y, "top"), w, 1, line, 0.0042, seed=20 + i)
+        # Lines of the walkway, drains and the mast that vents the fuel.
+        seams(g, up, [[(6.70, 1.10), (7.6, 1.24), (10.0, 1.24)]], 0.0030, dark, 0.0013, 0.05, "Walkway")
+        for d, y in ((8.9, 0.36), (10.3, 0.30), (11.3, 0.26), (12.3, 0.22)):
+            c = Vector(under(d, y))
+            g.tube("Drain mast", c + Vector((0, 0, 0.002)), c + Vector((-0.007, 0, -0.012)), 0.0020, "JetPetal", 0.0014, 8)
+        for d in (13.30, 13.48, 13.66, 13.84):  # the bare plates ahead of the nozzle
+            fasteners(g, body.point, [(d, s * (0.8 + 0.42 * i)) for i in range(22)], 0.0012, line)
+        c = Vector(side(2.05, -0.02))  # angle-of-attack probe
+        g.tube("Probe disc", c, c + Vector((0, s * 0.0016, 0)), 0.0085, "JetPetal", n=18)
+        g.tube("Probe cone", c, c + Vector((0.004, s * 0.020, 0)), 0.0036, "ViperTip", 0.0016, 10)
+        for d, z in ((2.18, 0.05), (2.18, -0.05)):
+            c = Vector(side(d, z))
+            g.tube("Static port", c, c + Vector((0, s * 0.0012, 0)), 0.0052, "JetPetal", n=16)
+            g.tube("Static hole", c, c + Vector((0, s * 0.0014, 0)), 0.0016, "JetBlack", n=8)
+    # The hook under the tail and its shoe, the blade ahead of it, and the plate that splits the intake.
+    g.line("Arrester hook", k.curve([at(10.75, 0, -0.74), at(11.6, 0, -0.68), at(12.35, 0, -0.60), at(12.62, 0, -0.62)], 5), 0.0062, "JetPetal", 10)
+    g.box("Hook shoe", at(12.66, 0, -0.64), (0.030, 0.016, 0.012), "ViperFrame", 0.003)
+    g.box("Hook hinge", at(10.72, 0, -0.71), (0.050, 0.030, 0.022), "ViperFrame", 0.004)
+    k.plate(g, "Intake strut", [(at(5.05, 0, 0).x, at(0, 0, -0.27).z), (at(5.75, 0, 0).x, at(0, 0, -0.24).z), (at(5.85, 0, 0).x, at(0, 0, -0.70).z), (at(5.35, 0, 0).x, at(0, 0, -0.71).z)], 0.012, "JetDuct")
+    for i, (d, w) in enumerate(((5.7, 0.10), (6.3, 0.09), (8.4, 0.11), (9.1, 0.08), (10.2, 0.09), (11.4, 0.08))):
+        f.placard(g, hull.mark(d, -0.12 + 0.05 * (i % 3), "below"), w, 2, "JetRed" if i == 1 else dark, 0.0042, seed=40 + i)
+    for y in (-0.10, 0.10):  # the row of slots behind the refuelling door, and its lamps
+        f.lamp(g, top(8.24, y), 0.0042, "JetHud", 1.4)
+    for i in range(9):
+        seams(g, top, [[(9.20 + 0.035 * i, -0.08), (9.20 + 0.035 * i, 0.08)]], 0.0030, "JetBlack", 0.0012)
+    for face, s in ((1, -1), (-1, 1)):
+        skin = fin.on(face)
+        for z in (1.95, 2.50, 2.98):
+            a = 12.10 + (z - 1.42) * 1.95 / 1.92
+            fasteners(g, skin, [(lerp(a, rudder(z) - 0.05, i / 14), z + q) for i in range(15) for q in (-0.028, 0.028)], 0.0011, line)
+        fasteners(g, skin, [(rudder(lerp(1.5, 3.28, i / 22)) + 0.07, lerp(1.5, 3.28, i / 22)) for i in range(23)], 0.0011, line)
+        seams(g, skin, [[(rudder(z) + 0.03, z), (rudder(z) + 0.40, z)] for z in (2.05, 2.65)], 0.0014, seam)
+        f.panel(g, skin, [(12.35, 1.50), (12.85, 1.50), (12.85, 1.68), (12.35, 1.68)], seam, line, pitch=0.06)
+        for i, (d, z, w) in enumerate(((13.6, 1.60, 0.07), (13.9, 2.25, 0.05), (14.75, 3.42, 0.04), (13.2, 1.52, 0.06))):
+            f.placard(g, fin.write(d, z, face), w, 1 + i % 2, dark, 0.0040, seed=60 + i)
+        q = 1 if s > 0 else base.period - 1
+        f.panel(g, lambda d, v, gap=0, q=q, s=s: base.point(d, q + s * v, gap), [(12.55, 0.5), (13.05, 0.5), (13.05, 1.4), (12.55, 1.4)], seam, line)
+        for i in range(5):
+            seams(g, base.point, [[(13.45 + 0.05 * i, q + 0.5 * s), (13.45 + 0.05 * i, q + 1.1 * s)]], 0.0040, "JetBlack", 0.0012)
+    for z in (1.62, 1.95, 2.28, 2.62, 2.95, 3.25):
+        c = fin.at(z, 0.995)
+        g.tube("Static wick", c, c - Vector((0.022, 0, 0)), 0.0009, dark, 0.0005, 5)
+    for plane in planes:
+        for face in (1, -1):
+            skin = plane.on(face)
+            for y in (0.55, 1.08):
+                a = 12.10 + y * 0.9
+                fasteners(g, skin, [(lerp(a, 14.45, i / 18), y + q) for i in range(19) for q in (-0.028, 0.028)], 0.0011, line)
+            fasteners(g, skin, [(14.24, lerp(0.08, 1.58, i / 20)) for i in range(21)], 0.0011, line)
+            f.placard(g, plane.mark(13.5, 0.80, face), 0.07, 1, dark, 0.0042, seed=70 + face)
+        for y in (0.45, 0.85, 1.25, 1.55):
+            c = plane.at(y, 0.995)
+            g.tube("Static wick", c, c - Vector((0.022, 0, 0)), 0.0009, dark, 0.0005, 5)
 
 
 def f16(g):
