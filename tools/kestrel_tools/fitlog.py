@@ -1,13 +1,13 @@
 """Match the simulated aircraft to a real one from its own flight log.
 
-    python -m kestrel_tools.fitlog my_flight.ulg --output my_drone.cfg
+    python -m kestrel_tools.fitlog my_flight.ulg --output my_drone.cfg [--holdout second.ulg]
     kestrel_sim scenarios/nominal.cfg --profile my_drone.cfg
 
 It reads a PX4 log (.ulg) of an ordinary multirotor flight and fits what such a log can show: how much
 thrust full throttle gives over the weight, how fast the motors follow, how strongly the rotors drag
-sideways, and what hovering costs the battery. The first 60 % of the time in the air is fitted. The rest
-only scores the fit, against Kestrel's generic numbers. A value that does not predict the rest of the
-flight better than the generic one is left out, and so is one the flight did not exercise.
+sideways, and what hovering costs the battery. The first 60 % of the time in the air is fitted. The final
+40 % is validation data used to choose between fitted and generic lag and drag. Supply a separate
+recording with --holdout to evaluate the frozen profile without changing it.
 
 A log cannot show mass, inertia or arm length. Weigh and measure those, and pass --mass and --arm to use the
 full rotor model. Fly gently and in little wind: hover for a minute, then fly a few 30 m legs at different
@@ -56,26 +56,36 @@ def load(path):
     t = np.arange(start, end, 1 / RATE)
     if len(t) < 30 * RATE:
         raise ValueError("the log is shorter than 30 s")
-    on_clock = lambda stamps, values: np.column_stack([np.interp(t, seconds(stamps), v) for v in np.atleast_2d(np.asarray(values, float).T)])
-    # Average the accelerometer over each step: vibration is not thrust.
-    smooth = np.ones(max(1, round(len(imu) / (seconds(imu["timestamp"])[-1] - seconds(imu["timestamp"])[0]) / RATE)))
-    force = np.column_stack([np.convolve(a, smooth / len(smooth), "same") for a in np.asarray(imu["accelerometer_m_s2"], float).T])
-    force = on_clock(imu["timestamp"], force)
-    axes = body_axes(on_clock(att["timestamp"], att["q"]))
-    velocity = on_clock(pos["timestamp"], np.column_stack([pos[k] for k in ("vx", "vy", "vz")]))
-    held = np.clip(np.searchsorted(seconds(command_t), t, side="right") - 1, 0, None)  # a setpoint stands until the next
-    height = -on_clock(pos["timestamp"], pos["z"])[:, 0]
+    # Resample causally. Interpolating the last training row could use validation data.
+    def held(stamps):
+        return np.searchsorted(seconds(stamps), t, side="right") - 1
+
+    # Average the accelerometer samples since the previous tick. Hold the last if none arrived.
+    stop = held(imu["timestamp"]) + 1
+    begin = np.minimum(np.r_[stop[0] - 1, stop[:-1]], stop - 1)
+    total = np.vstack([np.zeros(3), np.cumsum(imu["accelerometer_m_s2"], axis=0, dtype=float)])
+    force = (total[stop] - total[begin]) / (stop - begin)[:, None]
+    axes = body_axes(np.asarray(att["q"], float)[held(att["timestamp"])])
+    sample = held(pos["timestamp"])
+    velocity = np.column_stack([pos[k] for k in ("vx", "vy", "vz")])[sample]
+    height = -np.asarray(pos["z"], float)[sample]
     land = topics.get("vehicle_land_detected")
-    landed = np.zeros(len(t), bool) if land is None else \
-        np.asarray(land["landed"])[np.clip(np.searchsorted(seconds(land["timestamp"]), t, side="right") - 1, 0, None)] > 0
-    flight = {"t": t, "command": command[held], "force": force, "velocity": velocity, "axes": axes, "air": ~landed & (height - np.min(height) > 1.5)}
+    air = height - np.minimum.accumulate(height) > 1.5
+    if land is not None and len(land["timestamp"]):
+        sample = held(land["timestamp"])
+        air &= (sample >= 0) & (np.asarray(land["landed"])[sample] == 0)
+    flight = {"t": t, "command": command[held(command_t)], "force": force, "velocity": velocity, "axes": axes, "air": air}
     battery = topics.get("battery_status")
-    if battery is not None and np.median(battery["current_a"]) > 0.05:
-        flight["power"] = on_clock(battery["timestamp"], battery["voltage_v"] * battery["current_a"])[:, 0]
-        flight["used_wh"] = np.interp(t, seconds(battery["timestamp"]), np.concatenate([[0.0], np.cumsum(
-            0.5 * np.diff(seconds(battery["timestamp"])) * (battery["voltage_v"] * battery["current_a"])[1:]
-            + 0.5 * np.diff(seconds(battery["timestamp"])) * (battery["voltage_v"] * battery["current_a"])[:-1]) / 3600]))
-        flight["left"] = np.interp(t, seconds(battery["timestamp"]), battery["remaining"].astype(float))
+    if battery is not None and len(battery["timestamp"]):
+        clock = seconds(battery["timestamp"])
+        sample = held(battery["timestamp"])
+        watts = battery["voltage_v"] * battery["current_a"]
+        used = np.r_[0., np.cumsum(np.diff(clock) * (watts[1:] + watts[:-1]) / 7200)]
+        covered = (sample >= 0) & (t <= clock[-1])
+        flight["power"] = np.where(covered, watts[sample], np.nan)
+        flight["used_wh"] = np.where(covered, used[sample], np.nan)
+        flight["left"] = np.where(covered, battery["remaining"][sample], np.nan)
+        flight["current"] = np.where(covered, battery["current_a"][sample], np.nan)
     return flight
 
 
@@ -94,42 +104,56 @@ def rms(x):
     return float(np.sqrt(np.mean(np.square(x))))
 
 
-def calm(x, seconds=0.2):
-    """Averaged over a moment. Done to a model and to what it is compared with, it takes out vibration only."""
-    n = max(1, round(seconds * RATE))
-    return np.apply_along_axis(lambda a: np.convolve(a, np.ones(n) / n, "same"), 0, x)
+def calm(x, seconds=0.2, rows=None):
+    """Smooth each contiguous selected interval separately, normalizing partial windows at its ends."""
+    if rows is not None:
+        edges = np.flatnonzero(np.diff(np.r_[False, rows, False]))
+        return np.concatenate([calm(x[i:j], seconds) for i, j in edges.reshape(-1, 2)])
+    window = np.ones(min(len(x), max(1, round(seconds * RATE))))
+    counts = np.convolve(np.ones(len(x)), window, "same")
+    return np.apply_along_axis(lambda a: np.convolve(a, window, "same") / counts, 0, x)
 
 
 def fit_lift(f, fit, score):
     """Lift is in proportion to the command, through a motor lag: the gain and the lag."""
-    up = calm(-f["force"][:, 2])
-    def one(tau, rows):
-        x = calm(lagged(f["command"], tau))
-        gain = float(x[rows] @ up[rows] / (x[rows] @ x[rows]))
-        return gain, x
     if np.std(f["command"][fit]) < 0.004:
         return None  # nothing but hover: the lag does not show
+    up = calm(-f["force"][:, 2], rows=fit)
+    observed = calm(-f["force"][:, 2], rows=score)
+
+    def one(tau):
+        # Motor state is causal and persists across the split. The averaging windows do not.
+        model = lagged(f["command"], tau)
+        x = calm(model, rows=fit)
+        gain = float(x @ up / (x @ x))
+        return gain, rms(up - gain * x), model
+
     taus = np.round(np.arange(0.0, 0.301, 0.01), 3)
-    errors = [rms(up[fit] - g * x[fit]) for g, x in (one(tau, fit) for tau in taus)]
+    errors = [one(tau)[1] for tau in taus]
     tau = float(taus[int(np.argmin(errors))])
-    gain, x = one(tau, fit)
-    plain_gain, plain = one(GENERIC["motor_tau"], fit)
-    return {"motor_tau": tau, "gain": gain, "thrust_to_weight": gain / GRAVITY, "error": rms(up[score] - gain * x[score]),
-            "generic_error": rms(up[score] - plain_gain * plain[score]), "at_edge": tau in (taus[0], taus[-1])}
+    gain, _, x = one(tau)
+    plain_gain, _, plain = one(GENERIC["motor_tau"])
+    return {"motor_tau": tau, "gain": gain, "thrust_to_weight": gain / GRAVITY,
+            "error": rms(observed - gain * calm(x, rows=score)),
+            "generic_error": rms(observed - plain_gain * calm(plain, rows=score)), "at_edge": tau in (taus[0], taus[-1])}
+
+
+def _lateral(f, mask):
+    speeds = np.einsum("nji,nj->ni", f["axes"], f["velocity"])[:, :2]
+    return calm(speeds, 0.5, mask), calm(f["force"][:, :2], 0.5, mask)
 
 
 def fit_drag(f, fit, score):
     """Sideways force against sideways airspeed, with a steady wind and an accelerometer offset beside it."""
-    speeds, forces = calm(np.einsum("nji,nj->ni", f["axes"], f["velocity"])[:, :2], 0.5), calm(f["force"][:, :2], 0.5)
     def rows(mask):
-        v = speeds[mask]
-        north, east = f["axes"][mask][:, 0, :2], f["axes"][mask][:, 1, :2]  # a NED wind seen in body x and y
+        v, forces = _lateral(f, mask)
+        north, east = calm(f["axes"][:, :2, :2], 0.5, mask).transpose(1, 0, 2)  # NED wind in body x and y
         n = len(v)
         x = np.zeros((2 * n, 5))
         x[:, 0] = -v.T.ravel()
         x[:, 1], x[:, 2] = north.T.ravel(), east.T.ravel()
         x[:n, 3], x[n:, 4] = 1, 1
-        return x, forces[mask].T.ravel(), v
+        return x, forces.T.ravel(), v
     x, y, v = rows(fit)
     if rms(np.hypot(*v.T) - np.mean(np.hypot(*v.T))) < 0.7:
         return None  # it hardly moved
@@ -143,32 +167,72 @@ def fit_drag(f, fit, score):
     return {"drag_k": float(p[0]), "wind_mps": float(np.hypot(p[1], p[2]) / p[0]), "error": with_drag(p[0]), "generic_error": with_drag(GENERIC["drag_k"])}
 
 
-def fit_power(f):
+def _power_rows(f, rows):
+    covered = rows & f["air"] & np.isfinite(f["power"]) & np.isfinite(f["used_wh"]) & np.isfinite(f["left"])
+    covered &= (f["power"] > 0) & (f["left"] >= 0) & (f["left"] <= 1)
+    if "current" in f:
+        covered &= f["current"] > 0.05
+    return np.flatnonzero(covered), covered & (np.linalg.norm(f["velocity"], axis=1) < 1.0)
+
+
+def fit_power(f, fit=None):
     """Electrical power in a hover, and the pack's energy from how the charge estimate fell."""
     if "power" not in f:
         return None
-    speed = np.linalg.norm(f["velocity"], axis=1)
-    hover = f["air"] & (speed < 1.0)
-    out = {}
-    if hover.sum() > 5 * RATE:
-        out["hover_w"] = float(np.median(f["power"][hover]))
-    air = np.flatnonzero(f["air"])
+    air, hover = _power_rows(f, f["air"] if fit is None else fit)
+    if hover.sum() < 5 * RATE:
+        return None
     fell = f["left"][air[0]] - f["left"][air[-1]]
-    if fell > 0.05:
-        out["battery_wh"] = float((f["used_wh"][air[-1]] - f["used_wh"][air[0]]) / fell)
-    return out if len(out) == 2 else None
+    used = f["used_wh"][air[-1]] - f["used_wh"][air[0]]
+    if fell <= 0.05 or used <= 0:
+        return None
+    return {"battery_wh": float(used / fell), "hover_w": float(np.median(f["power"][hover]))}
 
 
-def fit(path):
-    """What the log shows about the aircraft, with the error of each part on the last 40 % of the flight."""
+def _digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _evaluate(path, found):
+    """Score only exported parameters. Assume still air and never estimate offsets on the test flight."""
+    digest = _digest(path)
+    if digest == found["sha256"]:
+        raise ValueError("provide an independent holdout recording")
+    f = load(path)
+    air = f["air"]
+    if air.sum() < 30 * RATE:
+        raise ValueError("less than 30 s in the air in the holdout recording")
+    keys = found["keys"]
+    result = {"sha256": digest, "flight_s": float(air.sum() / RATE)}
+    if "thrust_to_weight" in keys:
+        cmd = lagged(f["command"], keys.get("motor_tau", GENERIC["motor_tau"]))
+        predicted = keys["thrust_to_weight"] * GRAVITY * calm(cmd, rows=air)
+        result["lift_rmse_mps2"] = rms(-calm(f["force"][:, 2], rows=air) - predicted)
+    if "drag_k" in keys:
+        v, forces = _lateral(f, air)
+        result["drag_still_air_rmse_mps2"] = rms(forces + keys["drag_k"] * v)
+    if "power" in f and "battery_wh" in keys:
+        covered, hover = _power_rows(f, air)
+        if hover.sum() >= 5 * RATE:
+            result["hover_rmse_w"] = rms(f["power"][hover] - keys["hover_w"])
+        if len(covered) > 1:
+            first, last = covered[0], covered[-1]
+            drop = (f["used_wh"][last] - f["used_wh"][first]) / keys["battery_wh"]
+            result["charge_drop_abs_error"] = float(abs(f["left"][first] - f["left"][last] - drop))
+    return result
+
+
+def fit(path, holdout=None):
+    """Fit on the first 60 % in the air, validate on the rest and optionally test on another log."""
     f = load(path)
     air = np.flatnonzero(f["air"])
     if len(air) < 30 * RATE:
         raise ValueError("less than 30 s in the air")
     cut = air[int(0.6 * len(air))]
     early, late = f["air"] & (np.arange(len(f["t"])) < cut), f["air"] & (np.arange(len(f["t"])) >= cut)
-    found = {"flight_s": len(air) / RATE, "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "keys": {}, "left_out": {}}
-    lift, drag, power = fit_lift(f, early, late), fit_drag(f, early, late), fit_power(f)
+    found = {"flight_s": len(air) / RATE, "fit_s": float(early.sum() / RATE), "validation_s": float(late.sum() / RATE),
+             "sha256": _digest(path), "keys": {}, "left_out": {}}
+    lift, drag, power = fit_lift(f, early, late), fit_drag(f, early, late), fit_power(f, early)
     if lift:
         found["lift"] = lift
         found["keys"]["thrust_to_weight"] = round(lift["thrust_to_weight"], 3)
@@ -184,17 +248,19 @@ def fit(path):
         found["left_out"]["drag_k"] = "it hardly moved" if drag is None else "did not predict the rest of the flight better than the generic drag"
     if drag:
         found["drag"] = drag
-    if power:
+    if power and round(power["battery_wh"], 1) > 0 and round(power["hover_w"], 1) > 0:
         found["keys"].update(battery_wh=round(power["battery_wh"], 1), hover_w=round(power["hover_w"], 1), efficiency=1)
     else:
-        found["left_out"]["battery"] = "no current sensor, no hover, or too little charge used"
+        found["left_out"]["battery"] = "training needs measured current, 5 s of hover and over 5% charge used"
     if not 1.06 < found["keys"].get("thrust_to_weight", 2) <= 10:
         found["left_out"]["thrust_to_weight"] = f"{found['keys'].pop('thrust_to_weight')} is not believable"
+    if holdout is not None:
+        found["holdout"] = _evaluate(holdout, found)
     return found
 
 
 def profile(found, name, mass=None, arm=None):
-    lines = [f"# Fitted by kestrel_tools.fitlog to {found['flight_s']:.0f} s of flight. The last 40 % only scored the fit.",
+    lines = [f"# kestrel_tools.fitlog used {found['flight_s']:.0f} s of flight. First 60% for fitting, final 40% for lag and drag validation.",
              "profile_schema = 1", f"profile_id = {name}", "profile_status = calibrated", f"profile_source = PX4 log sha256 {found['sha256']}"]
     lines += [f"{k} = {v}" for k, v in found["keys"].items()]
     if mass and arm:
@@ -208,6 +274,7 @@ def profile(found, name, mass=None, arm=None):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("log", type=Path)
+    p.add_argument("--holdout", type=Path, help="independent PX4 log for testing the frozen profile")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--name", help="profile_id; the log's name by default")
     p.add_argument("--mass", type=float, help="kg, ready to fly")
@@ -215,14 +282,19 @@ def main():
     a = p.parse_args()
     if (a.mass is None) != (a.arm is None):
         p.error("--mass and --arm go together")
-    found = fit(a.log)
+    try:
+        found = fit(a.log, holdout=a.holdout)
+    except ValueError as err:
+        p.error(str(err))
     a.output.parent.mkdir(parents=True, exist_ok=True)
     a.output.write_text(profile(found, a.name or a.log.stem, a.mass, a.arm), encoding="utf-8")
     a.output.with_suffix(".fit.json").write_text(json.dumps(found, indent=2), encoding="utf-8")
     print(a.output.read_text(encoding="utf-8"), end="")
     for part in ("lift", "drag"):
         if part in found:
-            print(f"{part}: off by {found[part]['error']:.3f} m/s^2 on the unseen part, {found[part]['generic_error']:.3f} with generic numbers")
+            print(f"{part} validation error {found[part]['error']:.3f} m/s^2, {found[part]['generic_error']:.3f} with generic numbers")
+    if "holdout" in found:
+        print("Independent recording", json.dumps(found["holdout"], indent=2))
 
 
 if __name__ == "__main__":

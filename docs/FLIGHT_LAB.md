@@ -135,9 +135,11 @@ python -m kestrel_tools.fitlog my_flight.ulg --output my_drone.cfg --mass 1.4 --
 ./build/kestrel_sim scenarios/nominal.cfg --profile my_drone.cfg
 ```
 
-It fits full thrust over weight, motor lag, sideways drag with the wind beside it, hover power and pack energy. The first 60% of the time in the air is fitted, and the rest scores the result against the generic numbers. A value that predicts no better than the generic one is left out, and the profile says why.
+The first 60% of airborne samples determine thrust relative to weight, motor lag, sideways drag, wind, hover power and pack energy. Hover power and pack energy require measured current, at least five seconds below 1 m/s and a charge drop over five percentage points in that first portion. The final 40% is validation data. It determines whether to keep the fitted lag and drag or use generic values. Smoothing stays inside each portion.
 
-On the public log's unseen part, the fitted drag of 0.162 /s predicts sideways force to 0.43 m/s², against 0.48 with the generic 0.35. That log records thrust commands 20 times a second, too seldom to show motor lag, so the lag was left out. Full thrust is estimated from the hover command as if thrust grew in proportion to it, which understates most propellers. Mass, inertia and arm length do not show in a log.
+On the public S500 log, the fitted drag of 0.1405/s gives a validation RMS error of 0.454 m/s² for lateral acceleration, compared with 0.486 m/s² for the generic 0.35/s. The fitted lag did not improve validation error. The training portion contains only 1.6 s of hover, so the example profile leaves battery parameters at their defaults. The thrust estimate assumes a linear response to command. Measure mass, inertia and arm length separately.
+
+To test the exported coefficients on a separate flight of the same aircraft, add `--holdout second_flight.ulg`. The tool rejects duplicates by SHA-256. It writes the recording hashes, validation errors and any available independent errors to `my_drone.fit.json`. The second log cannot change `my_drone.cfg`. Its lateral acceleration score assumes still air and includes any residual wind or sensor bias. The charge-drop error is an absolute fraction of pack capacity.
 
 ### A fit on two recorded flights
 
