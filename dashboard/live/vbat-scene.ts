@@ -1,6 +1,9 @@
 // What V-BAT Sim draws: a moonlit sea without edges, the vessels on it and the V-BAT, as the eye, a low-light camera or an infrared one sees them.
 // Everything is placed relative to the camera, so nothing shakes 40 km from where the patrol began.
 import { decode } from "./airframes.ts";
+import { Explosion, blastShaders } from "./explosion.ts";
+import type { Program } from "./beam-scene.ts";
+import type { Blast } from "./explosion.ts";
 import { Shape } from "./shapes.ts";
 import type { Paint } from "./shapes.ts";
 import type { Vec3 } from "./beam-model.ts";
@@ -39,6 +42,8 @@ export interface Lamp {
   color: Vec3;
   /** Metres at which it lights the sea and the decks well. 0 is a mark to be seen by. */
   reach: number;
+  /** It only lights what is round it: the fire that it comes from is drawn already. */
+  bare?: boolean;
 }
 export interface Wake {
   x: number;
@@ -58,6 +63,8 @@ export interface Shot {
   things: Thing[];
   lamps: Lamp[];
   wakes: Wake[];
+  /** A V-BAT that was just lost. */
+  blast?: Blast;
 }
 
 const WAVES = 18,
@@ -96,6 +103,17 @@ vec4 film(vec3 rgb, float heat) {
   if (mode==3) v = .94-v*.9;
   return vec4(vec3(v)*vec3(.97,1.,.98),1.);
 }`;
+
+// What the shared explosion needs to know of this scene, where the camera is the middle of the world and film() knows heat.
+const boom = blastShaders(`
+#define eye vec3(0.)
+#define sun moon
+#define ir float(mode>1)
+#define clouded(p) 1.
+#define shown(light,at) film(light,(light).r).rgb
+vec3 sunlight() { return vec3(.12,.125,.12); }
+vec3 skylight() { return vec3(.012,.016,.023); }
+`);
 
 const seaVertex = `
 out vec3 ray;
@@ -558,6 +576,7 @@ export class NightScene {
   private declare sea: ReturnType<NightScene["link"]>;
   private declare thing: ReturnType<NightScene["link"]>;
   private declare lamp: ReturnType<NightScene["link"]>;
+  private declare explosion: Explosion;
   private declare empty: WebGLVertexArrayObject;
   private declare lampArray: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer };
   /** Length, direction, steepness and speed of each wave: a long swell from the south-west under a light wind from the south-east. */
@@ -576,6 +595,7 @@ export class NightScene {
     this.sea = this.link(seaVertex, seaFragment);
     this.thing = this.link(thingVertex, thingFragment);
     this.lamp = this.link(lampVertex, lampFragment);
+    this.explosion = new Explosion(gl, { fire: this.link(...boom.fire), spark: this.link(...boom.spark) });
     this.empty = gl.createVertexArray();
     const vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
@@ -602,7 +622,7 @@ export class NightScene {
       parts: parts.map(({ name, vertices, indices, pivot, axis }) => ({ ...this.part(vertices, indices), pivot, axis, rotor: name.startsWith("Rotor_") ? (name.includes("CCW") ? -1 : 1) : 0 })),
     });
   }
-  private link(vertex: string, fragment: string) {
+  private link(vertex: string, fragment: string): Program {
     const { gl } = this,
       program = gl.createProgram();
     for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, film + fragment]] as const) {
@@ -642,7 +662,7 @@ export class NightScene {
     return { vao, count: indices ? indices.length : vertices.length / 10, type: !indices ? 0 : indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, rotor: 0, pivot: [0, 0, 0], axis: [0, 1, 0] };
   }
 
-  draw({ eye, axes: { forward, right, up }, lens, near, mode, t, things, lamps, wakes }: Shot) {
+  draw({ eye, axes: { forward, right, up }, lens, near, mode, t, things, lamps, wakes, blast }: Shot) {
     const { gl, canvas } = this,
       from = (p: Vec3) => p.map((v, i) => v - eye[i]) as Vec3;
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -695,16 +715,18 @@ export class NightScene {
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    if (!lamps.length || mode > 1) return;
+    if (blast) this.explosion.draw({ ...blast, at: from(blast.at as Vec3) }, use);
+    const marks = lamps.filter((l) => !l.bare);
+    if (!marks.length || mode > 1) return;
     at = use(this.lamp);
     gl.uniform1f(at("tall"), canvas.height / 2);
     gl.bindVertexArray(this.lampArray.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lampArray.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lamps.flatMap((l) => [...from(l.p), ...l.color, l.reach ? 0.5 : 0.18])), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(marks.flatMap((l) => [...from(l.p), ...l.color, l.reach ? 0.5 : 0.18])), gl.DYNAMIC_DRAW);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.depthMask(false);
-    gl.drawArrays(gl.POINTS, 0, lamps.length);
+    gl.drawArrays(gl.POINTS, 0, marks.length);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }

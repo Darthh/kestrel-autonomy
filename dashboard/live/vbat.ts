@@ -1,5 +1,7 @@
 // The page of V-BAT Sim: the pilot's hands, the pictures of the scene and the radar, the contacts and the radio. The patrol itself is vbat-model.ts.
 import type { Vec3 } from "./beam-model.ts";
+import { burst, shining } from "./explosion.ts";
+import { countdown } from "./touchdown.ts";
 import { ALERTS, BOX, CELL, DECK, DRONE, FOOT, KNOT, NM, Patrol, TYPES, apart, bearing, clamp, compass, position, wrap } from "./vbat-model.ts";
 import type { AlertKind, Auto, Hands, Status, Track } from "./vbat-model.ts";
 import { NightScene, axes } from "./vbat-scene.ts";
@@ -30,6 +32,9 @@ let axesNow: Axes = axes(0),
   lens: [number, number] = [1, 1],
   eye: Vec3 = [0, 0, 0];
 
+/** Before the first launch the orders fill the screen. */
+const briefed = () => $("brief").hidden;
+const aloft = () => ["launch", "flying", "landing"].includes(patrol.phase);
 // What there is to press.
 const press: Record<string, () => void> = {
   KeyV: () => patrol.search(),
@@ -52,7 +57,8 @@ const press: Record<string, () => void> = {
   },
   Equal: () => zoom(1 / 1.5),
   Minus: () => zoom(1.5),
-  Space: () => (patrol.phase === "deck" ? launch() : (paused = !paused)),
+  Space: () => (briefed() ? (paused = !paused) : launch()),
+  KeyL: () => (patrol.phase === "deck" ? launch() : patrol.land()),
   ...Object.fromEntries((Object.keys(ALERTS) as AlertKind[]).map((kind, i) => ["Digit" + (i + 1), () => (patrol.alert(kind), beep(880))])),
 };
 function select(next: Track) {
@@ -69,6 +75,7 @@ function zoom(by: number) {
   else chase.away = clamp(chase.away * by, 6, 60);
 }
 function launch() {
+  paused = false;
   $("brief").hidden = true;
   for (const id of ["side", "scope", "controls", "advice"]) $(id).hidden = false;
   document.body.classList.add("live");
@@ -139,7 +146,7 @@ function shot(): Shot {
     middle: Vec3 = [cutter.x, cutter.y, 0];
   things.push({ model: "cutter", p: middle, axes: ship, glow: 0.004 });
   wakes.push(cutter);
-  if (patrol.phase !== "flying" || drone.airborne < 90) {
+  if (patrol.phase !== "flying" || drone.airborne < 90 || drone.auto === "land") {
     mark(middle, ship, [-23.6, 13.6, 5], [0.62, 0.46, 0.28], 19);
     mark(middle, ship, [-23.6, 13.6, -5], [0.62, 0.46, 0.28], 19);
   }
@@ -186,14 +193,18 @@ function shot(): Shot {
     lens = [1 / Math.tan(camera.width / 2), aspect / Math.tan(camera.width / 2)];
     return { eye, axes: axesNow, lens, near: 40, mode: camera.infrared ? (black ? 3 : 2) : 1, t, things, lamps, wakes };
   }
-  things.push({ model: "vbat", p: [drone.x, drone.y, drone.z], axes: axes(drone.heading, drone.pitch, drone.bank), spin: patrol.phase === "deck" ? 0 : t * 60, glow: 0.035 });
-  axesNow = axes(drone.heading + chase.around, -chase.above);
+  const lost = patrol.phase === "crashed" ? t - patrol.wreck.since : -1,
+    blast = lost < 0 ? undefined : { at: [drone.x, drone.y, drone.z], size: burst(3), since: lost };
+  if (blast) lamps.push({ p: [drone.x, drone.y, drone.z + 7], color: [1, 0.5, 0.18].map((v) => v * Math.min(1, shining(lost) / 3)) as Vec3, reach: 55, bare: true });
+  else things.push({ model: "vbat", p: [drone.x, drone.y, drone.z], axes: axes(drone.heading, drone.pitch, drone.bank), spin: patrol.phase === "deck" ? 0 : t * 60, glow: 0.035 });
+  const away = blast ? Math.max(chase.away, 34) : chase.away;
+  axesNow = axes(drone.heading + chase.around, -(blast ? Math.max(chase.above, 0.12) : chase.above));
   const focal = aspect > 1 ? 1.5 : 1.9;
   lens = aspect > 1 ? [focal, focal * aspect] : [focal, focal * aspect];
-  eye = [drone.x, drone.y, drone.z].map((v, i) => v - axesNow.forward[i] * chase.away + axesNow.up[i] * chase.away * 0.1) as Vec3;
+  eye = [drone.x, drone.y, drone.z].map((v, i) => v - axesNow.forward[i] * away + axesNow.up[i] * away * 0.1) as Vec3;
   const deck = Math.hypot(eye[0] - cutter.x, eye[1] - cutter.y) < 66 ? DECK.high + 1.2 : 1.5;
   eye[2] = Math.max(eye[2], deck);
-  return { eye, axes: axesNow, lens, near: 0.4, mode: 0, t, things, lamps, wakes };
+  return { eye, axes: axesNow, lens, near: 0.4, mode: 0, t, things, lamps, wakes, blast };
 }
 
 /** Where a place in the world lies on the overlay, in CSS pixels, or null behind the camera. */
@@ -219,7 +230,7 @@ function drawOverlay() {
     { camera, drone, t } = patrol;
   ctx.setTransform(dense, 0, 0, dense, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  if (patrol.phase === "deck") return;
+  if (!briefed()) return;
   ctx.shadowColor = "#000";
   ctx.shadowBlur = 3;
   ctx.textBaseline = "middle";
@@ -280,7 +291,7 @@ function drawOverlay() {
     if (p) label(unit.id === "helo" ? "MH-65" : unit.id === "lri" ? "LRI-II" : "OTH-IV", p[0] - 18, p[1] - 16, FRIEND);
   }
   const home = project([patrol.cutter.x, patrol.cutter.y, 38]);
-  if (home && patrol.phase === "flying") label("Stone", home[0] - 16, home[1] - 12, FRIEND);
+  if (home && patrol.phase === "flying" && apart(drone, patrol.cutter) > 150) label("Stone", home[0] - 16, home[1] - 12, FRIEND);
   if (!camera.on) return;
 
   // The camera's own marks.
@@ -463,7 +474,11 @@ function advice() {
   const { phase, drone, tracks, camera, selected, units } = patrol;
   if (paused) return "Paused. Press Space to go on.";
   if (phase === "launch") return "It climbs on its tail, then tips over onto its wing.";
-  if (phase === "over") return "";
+  if (phase === "landing") return "It stands up on its tail and comes down on the flight deck.";
+  if (phase === "deck") return "On deck with a full tank. Launch again (L).";
+  if (phase === "over" || phase === "crashed") return "";
+  if (drone.wantZ < 15) return "You are flying into the sea. Climb (Q).";
+  if (drone.auto === "land") return "Flying home to the Stone by itself. Press L again to call it off.";
   const hunted = tracks.filter((k) => k.status === "suspect");
   const lost = units.find((u) => u.asked);
   if (lost) return `The ${lost.id === "helo" ? "helicopter" : "boat"} cannot find ${lost.goal!.id}. Track it (T), then ping it (P).`;
@@ -480,7 +495,7 @@ function advice() {
   if (next) return `${next.id} sends no AIS. Select it to take a look.`;
   if (hunted.length && patrol.t - hunted[0].seen > 20) return `Nobody sees ${hunted[0].id} now. Track it (T) so that the boat can find it.`;
   if (tracks.filter((k) => TYPES[k.vessel.kind].smuggler && k.status !== "unknown").length < 2) return patrol.searching ? (drone.auto === "search" ? "The sea search is running. Speed up time while it looks." : "Press Sea search (V) twice to go back to the pattern.") : "Start the sea search (V).";
-  return hunted.length ? `Keep ${hunted[0].id} in view until the boarding team has it.` : "";
+  return hunted.length ? `Keep ${hunted[0].id} in view until the boarding team has it.` : "Nothing left to do out here. Land on the Stone (L).";
 }
 
 const shown = { lines: 0, alongside: 0, alarmed: 0, over: false, at: 0 };
@@ -490,7 +505,7 @@ const write = (id: string, text: string) => {
   if (el.textContent !== text) el.textContent = text;
 };
 const time = (seconds: number) => [3600, 60, 1].map((unit) => String(Math.floor(seconds / unit) % (unit === 3600 ? 24 : 60)).padStart(2, "0")).join(":");
-const AUTO: Record<Auto, string> = { hand: "By hand", point: "To a point", orbit: "Orbit", search: "Search" };
+const AUTO: Record<Auto, string> = { hand: "By hand", point: "To a point", orbit: "Orbit", search: "Search", land: "Landing" };
 function drawText() {
   const { drone, camera, tracks, selected, radio, t } = patrol;
   for (; shown.lines < radio.length; shown.lines++) {
@@ -518,7 +533,11 @@ function drawText() {
   pressed("track", !!camera.lock);
   pressed("orbit", drone.auto === "orbit");
   pressed("pause", paused);
-  $<HTMLButtonElement>("track").disabled = $<HTMLButtonElement>("orbit").disabled = !selected;
+  pressed("land", drone.auto === "land" || patrol.phase === "landing");
+  write("landing", patrol.phase === "deck" ? "Launch" : "Land");
+  $<HTMLButtonElement>("land").disabled = ["launch", "crashed"].includes(patrol.phase);
+  for (const id of ["search", "camera", "infrared", "ping"]) $<HTMLButtonElement>(id).disabled = !aloft();
+  $<HTMLButtonElement>("track").disabled = $<HTMLButtonElement>("orbit").disabled = !selected || !aloft();
   for (const button of $("rates").querySelectorAll<HTMLElement>("[data-rate]")) button.setAttribute("aria-pressed", String(Number(button.dataset.rate) === rate));
   for (const button of $("ranges").children as HTMLCollectionOf<HTMLElement>) button.setAttribute("aria-pressed", String(Number(button.dataset.range) === range));
 
@@ -555,7 +574,7 @@ function drawText() {
     write("facts", `${compass(bearing(drone, patrol.reckon(selected)))}, ${(selected.speed / KNOT).toFixed(0)} kn on ${compass(selected.heading)}. ${age < 6 ? selected.source : `Last seen ${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago`}`);
     write("look", selected.known >= 1 ? TYPES[selected.vessel.kind].look + (selected.vessel.name ? ` AIS: ${selected.vessel.name}.` : "") : selected.vessel.name ? `AIS: ${selected.vessel.name}. Not seen by the camera yet.` : "");
   }
-  const hint = patrol.phase === "deck" ? "" : advice();
+  const hint = briefed() ? advice() : "";
   write("advice", hint);
   $("advice").hidden = !hint;
 }
@@ -578,7 +597,7 @@ function frame(now: number) {
   if ((window.frameElement as HTMLElement | null)?.hidden) return; // another tab of the station is open
   const asked = hands(dt);
   if (!paused) {
-    const span = dt * (patrol.phase === "launch" || patrol.phase === "deck" ? 1 : rate),
+    const span = dt * (["launch", "landing", "crashed"].includes(patrol.phase) || !briefed() ? 1 : rate),
       steps = Math.ceil(span / 0.1);
     for (let k = 0; k < steps; k++) patrol.step(span / steps, { ...asked, climb: asked.climb / rate, throttle: asked.throttle / rate });
   }
@@ -595,9 +614,11 @@ function frame(now: number) {
   if (now - shown.at > 120) {
     shown.at = now;
     drawText();
-    if (patrol.phase !== "deck" && loud && loops.prop.paused && !document.hidden) sound(true); // back from another tab
+    if (briefed() && loud && loops.prop.paused && !document.hidden) sound(true); // back from another tab
   }
-  const flying = patrol.phase !== "deck",
+  $("crash").hidden = patrol.phase !== "crashed";
+  if (patrol.phase === "crashed") write("why", patrol.wreck.why), write("countdown", countdown(patrol.t - patrol.wreck.since));
+  const flying = aloft(),
     low = clamp(1 - patrol.drone.z / 250, 0, 1);
   loops.prop.volume = flying && !paused ? (patrol.camera.on ? 0.1 : 0.24) : 0;
   loops.air.volume = flying && !paused ? 0.1 : 0;
@@ -626,7 +647,7 @@ async function start() {
     const own = patrol.tracks.find((k) => k.id === (e.target as HTMLElement).closest("button")?.dataset.id);
     if (own) select(own);
   });
-  for (const [id, code] of [["search", "KeyV"], ["camera", "KeyC"], ["infrared", "KeyI"], ["track", "KeyT"], ["orbit", "KeyO"], ["ping", "KeyP"], ["closer", "Equal"], ["wider", "Minus"], ["pause", "Space"]]) $(id).addEventListener("click", press[code]);
+  for (const [id, code] of [["search", "KeyV"], ["camera", "KeyC"], ["infrared", "KeyI"], ["track", "KeyT"], ["orbit", "KeyO"], ["ping", "KeyP"], ["land", "KeyL"], ["closer", "Equal"], ["wider", "Minus"], ["pause", "Space"]]) $(id).addEventListener("click", press[code]);
   $("launch").addEventListener("click", launch);
   $("sound").addEventListener("click", () => {
     loud = !loud;
@@ -638,6 +659,7 @@ async function start() {
     restart();
   });
   $("close").addEventListener("click", () => $<HTMLDialogElement>("debrief").close());
+  $("debrief").addEventListener("close", () => patrol.goOn());
 
   // After a click of the mouse the keys, Space above all, belong to the drone again.
   addEventListener("click", (e) => e.detail && (e.target as HTMLElement).closest("button") && overlay.focus());
@@ -647,7 +669,8 @@ async function start() {
     if (e.code === "Space" && (e.target as HTMLElement).closest("button,summary")) return;
     if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
     keys.add(e.code);
-    if (e.repeat || (patrol.phase === "deck" && e.code !== "Space")) return;
+    if (e.repeat || (!briefed() && e.code !== "Space")) return;
+    if (!aloft() && /^Key[VCIOP]$/.test(e.code)) return;
     press[e.code]?.();
   });
   addEventListener("keyup", (e) => keys.delete(e.code));

@@ -146,6 +146,58 @@ test("infrared finds a dark hull that the daylight camera misses, and flying too
   assert.ok(lpv.alarmed !== undefined && p.tally.heard === 1);
 });
 
+test("the V-BAT lands on the moving flight deck from anywhere, is refuelled and takes off again", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const p = airborne(seed);
+    // Some way off, to all sides, high and low, with the cutter on another course each time.
+    Object.assign(p.drone, { heading: seed, wantZ: [200, 600, 1500][seed % 3] });
+    p.cutter.heading = seed * 2;
+    run(p, 60 * seed);
+    p.land();
+    assert.equal(p.drone.auto, "land");
+    let hardest = 0,
+      before = p.drone.z;
+    run(p, 1500, () => {
+      if (p.phase === "landing") hardest = p.drone.z - p.deck.z < 0.5 ? (before - p.drone.z) / 0.1 : 0;
+      before = p.drone.z;
+      return p.phase === "deck" || p.phase === "crashed";
+    });
+    assert.equal(p.phase, "deck", `patrol ${seed}: ${p.wreck.why || p.phase}`);
+    assert.ok(hardest > 0 && hardest < 1.6, `patrol ${seed} came down at ${hardest.toFixed(1)} m/s`);
+    assert.ok(apart(p.drone, p.deck) < 0.01 && p.drone.pitch === Math.PI / 2 && p.drone.airborne === 0);
+    p.launch();
+    run(p, 40, () => p.phase === "flying");
+    assert.equal(p.phase, "flying");
+  }
+});
+
+test("a V-BAT in the sea is a crash, and the patrol goes on until the next one is up", () => {
+  const p = airborne(4);
+  const down = (seconds: number, until: () => boolean) => {
+    for (let k = 0; k < seconds * 10 && !until(); k++) p.step(0.1, { turn: 0, climb: -1, throttle: 0 });
+  };
+  p.drone.wantZ = p.drone.z = 400;
+  // The key alone stops at the floor for as long as the drone is above it.
+  down(20, () => false);
+  assert.ok(p.drone.wantZ === DRONE.floor && p.phase === "flying");
+  down(200, () => p.phase === "crashed");
+  assert.equal(p.wreck.why, "Lost in the water");
+  const at = p.t,
+    boats = p.vessels.map((v) => v.x);
+  run(p, 4.8);
+  assert.equal(p.phase, "crashed");
+  assert.ok(p.vessels.every((v, i) => v.x !== boats[i]), "the boats sail on");
+  run(p, 0.4);
+  assert.equal(p.phase, "launch");
+  assert.ok(p.t - at < 5.5 && apart(p.drone, p.deck) < 1);
+  run(p, 40);
+  assert.equal(p.phase, "flying");
+  // And a ship is no better.
+  Object.assign(p.drone, { x: p.cutter.x, y: p.cutter.y, z: 12, wantZ: 12 });
+  p.step(0.1);
+  assert.equal(p.wreck.why, "Hit the cutter");
+});
+
 test("boats steer ahead of what they chase, and positions read as degrees and minutes", () => {
   const to = { x: 0, y: 10000, heading: Math.PI / 2, speed: 10 },
     at = lead({ x: 0, y: 0 }, to, 20);
@@ -163,7 +215,7 @@ test("the page has every element its script asks for, and its files are saved fo
     script = readFileSync(new URL("vbat.ts", live), "utf8"),
     offline = readFileSync(new URL("offline.ts", live), "utf8");
   for (const [, id] of script.matchAll(/\$(?:<\w+>)?\("([\w-]+)"\)/g)) assert.ok(page.includes(`id="${id}"`), id);
-  for (const name of ["vbat.html", "vbat.css", "vbat.js", "vbat-model.js", "vbat-scene.js"]) {
+  for (const name of ["vbat.html", "vbat.css", "vbat.js", "vbat-model.js", "vbat-scene.js", "explosion.js", "touchdown.js"]) {
     assert.ok(offline.includes(JSON.stringify(name)), name);
     assert.ok(statSync(new URL(name.replace(".js", ".ts"), live)).size > 0);
   }

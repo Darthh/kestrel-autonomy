@@ -26,6 +26,7 @@
             <div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Turn the drone</dd></div>
             <div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>Faster, slower</dd></div>
             <div><dt><kbd>Q</kbd><kbd>E</kbd></dt><dd>Climb, descend</dd></div>
+            <div><dt><kbd>L</kbd></dt><dd>Land on the cutter, launch again</dd></div>
             <div><dt>Drag, arrows</dt><dd>Look around</dd></div>
             <div><dt>Scroll, <kbd>+</kbd><kbd>−</kbd></dt><dd>Zoom</dd></div>
             <div><dt><kbd>N</kbd></dt><dd>Next contact</dd></div>
@@ -36,6 +37,7 @@
         </details>
       </header>
       <p id="advice" role="status" hidden></p>
+      <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
       <section id="side" hidden>
         <h2>Contacts</h2>
         <p id="none">Nothing yet. Start the sea search.</p>
@@ -71,6 +73,7 @@
           <button type="button" id="track" aria-pressed="false">Track <kbd>T</kbd></button>
           <button type="button" id="orbit" aria-pressed="false">Orbit <kbd>O</kbd></button>
           <button type="button" id="ping" class="go">Ping <kbd>P</kbd></button>
+          <button type="button" id="land" aria-pressed="false"><span id="landing">Land</span> <kbd>L</kbd></button>
         </div>
         <div class="deck" id="rates" role="group" aria-label="Speed of time">
           <button type="button" id="pause" aria-pressed="false">Pause</button>
@@ -89,7 +92,7 @@
         <table><tbody id="points"></tbody></table>
         <div class="deck">
           <button type="button" id="again" class="go">New patrol</button>
-          <button type="button" id="close">Look around</button>
+          <button type="button" id="close">Keep flying</button>
         </div>
       </dialog>
     </main>
