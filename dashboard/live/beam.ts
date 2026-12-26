@@ -274,10 +274,11 @@ function fleet() {
   $("compete").onclick = () => cockpit.choose(true);
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
-  const signIn = $<HTMLAnchorElement>("sign-in"),
-    inside = window !== top;
-  signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? "live/#kestrelbeam" : "live/beam.html" + location.search);
-  if (inside) signIn.target = "_top";
+  const inside = window !== top;
+  for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
+    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? "live/#kestrelbeam" : "live/beam.html" + location.search);
+    if (inside) signIn.target = "_top";
+  }
   setInterval(idle, 100);
 }
 

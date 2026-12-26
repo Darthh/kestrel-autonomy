@@ -31,3 +31,13 @@ CREATE TABLE IF NOT EXISTS RateLimit (
   count INTEGER NOT NULL,
   resetAt INTEGER NOT NULL
 );
+-- The best time of each pilot on each course of KestrelBeam with each aircraft (worker/races.ts).
+CREATE TABLE IF NOT EXISTS Race (
+  course TEXT NOT NULL,
+  aircraft TEXT NOT NULL,
+  userId TEXT NOT NULL REFERENCES User(id) ON DELETE CASCADE,
+  time REAL NOT NULL, -- seconds
+  at INTEGER NOT NULL,
+  PRIMARY KEY (course, aircraft, userId)
+);
+CREATE INDEX IF NOT EXISTS Race_time ON Race (course, aircraft, time);
