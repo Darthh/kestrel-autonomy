@@ -108,6 +108,7 @@ export class Cockpit {
           took = document.createElement("small");
         took.textContent = clock(time);
         row.append(name, took);
+        row.dataset.place = String(i + 1);
         if (mine?.place === i + 1) row.setAttribute("aria-current", "true");
         return row;
       })
