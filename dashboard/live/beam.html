@@ -66,10 +66,12 @@
             <li class="keys wings"><b><kbd>W</kbd><kbd>S</kbd></b>Faster, slower</li>
             <li class="keys wings"><b><kbd>A</kbd><kbd>D</kbd></b>Bank left, right to turn</li>
             <li class="keys wings"><b><kbd>Q</kbd><kbd>E</kbd></b>Climb, dive</li>
+            <li class="keys wings"><b><kbd>S</kbd> then <kbd>E</kbd></b>Slow down and land on a runway or other flat ground</li>
             <li class="touch hovers"><b>Right stick</b>Fly in any direction</li>
             <li class="touch hovers"><b>Left stick</b>Climb, descend, turn</li>
             <li class="touch wings"><b>Right stick</b>Bank, faster, slower</li>
             <li class="touch wings"><b>Left stick</b>Climb, dive</li>
+            <li class="touch wings"><b>Both sticks down</b>Slow down and land on a runway or other flat ground</li>
             <li><b>Drag</b>Look around</li>
             <li class="keys"><b>Scroll</b>Camera closer, farther</li>
             <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
@@ -95,6 +97,7 @@
       <section id="flight" aria-label="Flight" hidden>
         <div id="sight" hidden><i></i></div>
         <p id="advice" role="status"></p>
+        <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
         <div id="next" hidden><i id="arrow">▲</i><span id="away"></span></div>
         <div id="ghost" hidden></div>
         <dl id="race" hidden>

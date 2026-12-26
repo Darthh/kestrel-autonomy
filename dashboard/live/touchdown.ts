@@ -6,7 +6,7 @@ export const countdown = (since: number) => `Restarting in ${Math.max(1, Math.ce
 /** Slower than this, m/s, what stands in the way is a bump and not a crash. */
 export const BUMP = 9;
 /** The landing help: the fastest that it lets an aircraft sink at a height above the ground, m/s. */
-export const flare = (height: number) => 1.1 + 0.4 * Math.max(0, height);
+export const flare = (height: number) => 1.1 + Math.max(0, height) * (0.4 + 0.01 * Math.max(0, height));
 
 export interface Touch {
   /** m/s down and along the ground. */

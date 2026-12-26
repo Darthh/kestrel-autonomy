@@ -11,6 +11,7 @@ import type { BeamScene, Shot } from "./beam-scene.ts";
 import { drawPFD } from "./hud.ts";
 import { check, deflection } from "./beam-surfaces.ts";
 import { jets, names, sound } from "./jets.ts";
+import { AGAIN, countdown } from "./touchdown.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -198,16 +199,21 @@ export class Cockpit {
   /** Begin again, in the aircraft that is flying and not one only looked at in the hangar. */
   restart(id = this.flight!.id) {
     this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
+    this.flight.legs = (this.craft.low * this.flight.size) / this.craft.span;
+    $("crash").hidden = true;
     this.race = this.rings.race = this.ghost.flight = null;
     if (this.course) this.line(this.course, this.flight);
     this.home = this.flight.p;
     const was = this.chase;
     this.chase = new Chase(this.flight);
     this.look(!!was?.first);
-    const touch = matchMedia("(pointer:coarse)").matches;
+    const { touch } = this;
     if (this.course) this.say("Fly through the orange ring to start the clock");
     else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · Q and E to climb and descend · ← → to turn");
     else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · Q and E climb and dive");
+  }
+  get touch() {
+    return matchMedia("(pointer:coarse)").matches;
   }
   /** Put the aircraft before the first ring, and its best run beside it. */
   line(course: Course, flight: Flight) {
@@ -239,6 +245,7 @@ export class Cockpit {
   }
   leave() {
     this.sound.stop();
+    $("crash").hidden = true;
     $("flight").hidden = true;
     this.changed();
     this.flight = this.chase = this.craft.flight = this.ghost.flight = this.course = this.race = this.rings.race = null;
@@ -303,7 +310,9 @@ export class Cockpit {
 
   /** Fly on by `dt` seconds and say how to film it. */
   frame(dt: number, aspect: number): Shot {
+    if (this.flight!.since >= AGAIN) this.restart();
     const flight = this.flight!,
+      { landed } = flight,
       input = $<HTMLDialogElement>("hangar").open ? { forward: 0, right: 0, turn: 0, lift: 0 } : this.sample(),
       steps = Math.max(1, Math.round(dt * 120));
     const flying = !flight.crashed,
@@ -312,8 +321,20 @@ export class Cockpit {
       flight.step(input, dt / steps);
       if (!flight.crashed && this.race?.step(flight, dt / steps) && this.race.done) this.finish(this.race, flight.id);
     }
-    if (flying && flight.crashed) this.say("Crashed. Press R or Restart to fly again.");
-    else if (powered && !flight.fuel) this.say(`${electric.has(flight.id) ? "Battery empty" : "Out of fuel"}: coming down. Press R or Restart to fly again.`, 20);
+    const empty = electric.has(flight.id) ? "Battery empty" : "Out of fuel";
+    if (flying && !flight.crashed && flight.landed && !flight.fuel && flight.speed < 0.5) flight.lose(empty, false);
+    if (flying && flight.crashed) {
+      $("crash").hidden = false;
+      $("advice").hidden = true;
+      $("why").textContent = flight.why;
+    } else if (powered && !flight.fuel) this.say(`${empty}: coming down. Press R or Restart to fly again.`, 20);
+    else if (!landed && flight.landed) this.say(this.touch ? "Landed. " + (flight.hovers ? "Left stick up to take off" : "Right stick up for power, then left stick up to take off") : flight.hovers ? "Landed. Q to take off" : "Landed. S to brake, A and D to steer. W for power, then Q to take off", 12);
+    else if (!flight.hovers && !flight.landed && flight.climb < -0.02 && flight.height < 150 && flight.speed > flight.fast && $("advice").hidden && !this.race)
+      this.say(`Too fast to land. ${this.touch ? "Right stick down" : "Hold S"} to slow below ${Math.floor(flight.fast * 3.6)} km/h`, 4);
+    if (flight.crashed) {
+      const text = countdown(flight.since);
+      if ($("countdown").textContent !== text) $("countdown").textContent = text;
+    }
     this.read(flight);
     const shot = this.chase!.shot(flight, aspect, dt);
     this.score(shot, dt);
@@ -328,7 +349,7 @@ export class Cockpit {
   read(flight: Flight) {
     const { p, v, yaw, pitch, roll, fuel } = flight,
       ground = this.world.ground(p[0], p[1]),
-      agl = Math.max(0, p[2] - ground),
+      agl = Math.max(0, p[2] - flight.legs - ground),
       heading = degrees(yaw),
       [east, north] = [this.home[0] - p[0], this.home[1] - p[1]],
       back = Math.hypot(east, north),
@@ -345,7 +366,7 @@ export class Cockpit {
       elevation: `${Math.round(ground)} m`,
       pitch: `${signed((pitch * 180) / Math.PI)}°`,
       roll: `${signed((roll * 180) / Math.PI)}°`,
-      above: `${Math.max(0, Math.round(p[2] - flight.surface(p[0], p[1], p[2])))} m`,
+      above: `${Math.max(0, Math.round(flight.height))} m`,
       home: back < 1000 ? `${Math.round(back)} m` : `${(back / 1000).toFixed(1)} km`,
       aloft: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
       throttle: `${Math.round(flight.throttle * 100)}%`,

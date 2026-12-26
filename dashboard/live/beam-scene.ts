@@ -672,6 +672,13 @@ export class BeamScene {
     return this.shares.flatMap((share) => (Math.max(Math.abs(x - share.x), Math.abs(y - share.y)) < share.reach + 200 ? share.solid.parts(x - share.x, y - share.y) : []));
   }
 
+  /** Whether there is water at a point, to 20 m. */
+  wet(x: number, y: number) {
+    const [width, height] = this.area.meta.size,
+      { waterMask: mask } = this;
+    if (!mask || !this.area.has(x, y)) return false;
+    return mask.data[Math.floor(((height / 2 - y) / height) * mask.height) * mask.width + Math.floor(((x + width / 2) / width) * mask.width)] > 127;
+  }
   /** Start on a program. The graphics driver may work on several at once, until one is asked about. */
   link(vertex: string, fragment: string) {
     const gl = this.gl,

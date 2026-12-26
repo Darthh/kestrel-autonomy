@@ -125,7 +125,7 @@ const sparkVertex = `
 uniform vec3 place;
 uniform float since, size;
 out vec2 at;
-out float glow;
+out float ember;
 const vec2 corners[6] = vec2[6](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,-1),vec2(1,1),vec2(-1,1));
 vec3 path(vec3 way,float t) { return way*(1.-exp(-t*.9))/.9-vec3(0.,0.,4.9)*t*t; }
 void main() {
@@ -137,7 +137,7 @@ void main() {
   vec3 p = place+vec3(0.,0.,2.*size)+path(way,age), tail = place+vec3(0.,0.,2.*size)+path(way,max(0.,age-.07));
   if (p.z<place.z) return;
   at = corners[gl_VertexID];
-  glow = (1.-age/life)*(.6+.7*b);
+  ember = (1.-age/life)*(.6+.7*b);
   // Never thinner than about a pixel.
   float thin = max((.07+.08*c)*size,distance(p,eye)/lens.x*.0011);
   vec3 side = normalize(cross(p-tail+vec3(.001),p-eye))*thin;
@@ -145,11 +145,11 @@ void main() {
 }`;
 const sparkFragment = `
 in vec2 at;
-in float glow;
+in float ember;
 out vec4 color;
 void main() {
   float a = (1.-at.y*at.y)*smoothstep(-1.,.4,at.x);
-  color = vec4(shown((ir>.5 ? vec3(1.) : mix(vec3(2.2,.55,.08),vec3(2.6,1.9,1.),glow*glow))*glow,eye),1.)*a;
+  color = vec4(shown((ir>.5 ? vec3(1.) : mix(vec3(2.2,.55,.08),vec3(2.6,1.9,1.),ember*ember))*ember,eye),1.)*a;
 }`;
 
 /** The shaders, vertex and fragment. They read eye, axes, sun, seconds, project(), hash(), sunlight(), skylight(), clouded(p), ir, how warm

@@ -134,7 +134,7 @@ function tick(now: number) {
   scene.stream(shot, redraw);
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
-  people.report(cockpit.flight, now);
+  people.report(cockpit.flight?.crashed ? null : cockpit.flight, now);
   if (!$("map").hidden) here();
   last = moving || traffic || flying || near || led ? now : 0;
   if (last) redraw();
@@ -253,7 +253,7 @@ function charted() {
 
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
 function fleet() {
-  const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y) };
+  const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y), water: (x: number, y: number) => scene.wet(x, y) };
   const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
   cockpit = new Cockpit(scene, world, COURSES[AREA], begin, () => {
     const { flight } = cockpit;
