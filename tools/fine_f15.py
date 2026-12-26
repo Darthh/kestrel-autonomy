@@ -348,7 +348,7 @@ def airframe(g, at, kind):
         wings.append(Foil(g, at, "Wing", WING, skin, sign=s, every=cell))
         planes.append(Foil(g, at, "Tailplane", PLANE, skin, (0, 0.215), math.radians(-1), s, cell))
         fins.append(Foil(g, at, "Fin", FIN, skin, (1.62, 0), pi / 2, s, 0.85 * cell))
-        wing, plane = wings[-1], planes[-1]
+        wing, plane, side = wings[-1], planes[-1], "L" if s > 0 else "R"
         parts += [wing.flap(g, "flap", 2.078, 3.998, 14.56, 14.56), wing.flap(g, "aileron", 4.005, 5.735, 14.57, 15.21)]
         rudders.append(fins[-1].flap(g, "rudder", 0.95, 2.25, 17.52, 17.86))
         ring = [*ROOT, (19.30, 1.40), (15.40, 1.40)]

@@ -945,9 +945,10 @@ vec3 fighter(vec3 base,float rough,vec3 n,vec3 toward,bool metal,bool coat) {
   vec3 back = reflect(-toward,n), seen = environment(back,rough)*mix(.45,1.,smoothstep(-.1-rough,.1+rough,back.z));
   float spark = min(3.,glint(nh,lh,rough)*(low+(1.-low)*pow(1.-lh,5.)))*nl*sunny;
   if (metal) return base*(seen*1.05+sunlight()*spark*.9)+seen*edge*.5*(1.-rough);
-  vec3 rgb = shine(base,world,n)+sunlight()*spark*2.1+seen*(low+(max(1.-rough,low)-low)*edge)*.9;
+  vec3 rgb = shine(base,world,n)+sunlight()*min(.17,spark)*2.1+seen*(low+(max(1.-rough,low)-low)*edge)*.9;
   if (coat) rgb += environment(back,.12)*(.03+.5*edge)+sunlight()*min(2.,glint(nh,lh,.16)*.04)*nl*sunny*3.;
-  return rgb;
+  vec3 over = max(rgb-.6,0.); // glare is eased towards white, as shine() does
+  return rgb-over+.36*(1.-exp(-over/.5));
 }
 void main() {
   if (casting!=0) return;
