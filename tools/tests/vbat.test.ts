@@ -83,6 +83,21 @@ test("a suspect reported while both boats are on wrong trips gets the first one 
   assert.deepEqual([liner.status, panga.status], ["cleared", "cleared"]);
 });
 
+test("a boarding ends when the helicopter stops a skiff the boat has been beside for half a minute", () => {
+  const p = airborne(3),
+    v = p.smugglers.find((s) => s.kind === "skiff")!;
+  p["fix"](v, "Test");
+  const track = p.tracks.find((t) => t.vessel === v)!,
+    boat = p.units.find((u) => u.id !== "helo")!;
+  Object.assign(track, { status: "suspect" });
+  Object.assign(boat, { x: v.x, y: v.y, state: "alongside", since: 0, goal: track });
+  run(p, 30);
+  assert.ok(v.speed > 8 && v.held === undefined, "it still runs");
+  v.disabled = true;
+  run(p, 60);
+  assert.ok(v.held !== undefined, "held");
+});
+
 test("a wrong alert costs a trip, and a boat without a fresh position asks for a ping", () => {
   const p = airborne(2);
   const fisher = p.vessels.find((v) => v.kind === "longliner")!;

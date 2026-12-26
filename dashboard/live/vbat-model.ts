@@ -623,8 +623,8 @@ export class Patrol {
       return;
     }
     if (passed(3)) this.say(who, `Alongside ${track.id}. Boarding team is going across.`);
-    // A crew that runs has to be shouldered to a stop first.
-    if (!passed(v.disabled || v.speed < 8 ? 20 : 50)) return;
+    // A crew that runs has to be shouldered to a stop first. The time needed drops when the helicopter stops it, so compare, do not wait for a crossing.
+    if (u.since < (v.disabled || v.speed < 8 ? 20 : 50)) return;
     v.held = this.t;
     track.status = "held";
     track.known = 1;
