@@ -174,7 +174,7 @@ function motor() {
   const d = f.drone,
     now = ctx.currentTime;
   const enabled = running && !f.grounded && $("sound").getAttribute("aria-pressed") === "true";
-  out.gain.setTargetAtTime(enabled ? 0.05 : 0, now, 0.08);
+  out.gain.setTargetAtTime(enabled ? 0.025 : 0, now, 0.08);
   const thrust = Math.max(0.12, f.power),
     lift = Math.sqrt(thrust);
   for (const [i, osc] of rotors.entries()) {
