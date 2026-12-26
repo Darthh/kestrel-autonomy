@@ -4,6 +4,8 @@ import { decode, proxy, specs, topSpeed } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import { craftFragment, craftVertex, plumeFragment, plumeVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
+import { fastest, jets } from "./jets.ts";
+import type { Jet } from "./jets.ts";
 
 /** What the sticks ask for, each from -1 to 1. */
 export interface Input {
@@ -39,14 +41,17 @@ const HANDLING: Record<string, [lean: number, rate: number]> = {
   lancet: [60, 120], switchblade600: [60, 120], hx2: [60, 120], warmate: [55, 100], hornet: [55, 90], harop: [60, 70], ram2x: [50, 80],
   mavic3: [35, 100], evomax: [35, 100], bolt: [40, 120], fpv: [50, 180], vampire: [25, 45], ghostx: [30, 70], mq8b: [25, 35], mq8c: [25, 35],
 };
-/** The jets: where the nozzle ends, ahead and up, and half its height and width there, in the models' own units. */
-export const JETS: Record<string, [ahead: number, up: number, high: number, wide: number]> = {
+/** The jets: where the nozzle ends, ahead and up, and half its height and width there, in the models' own units. Of two
+ *  engines, how far each lies from the middle. */
+export const JETS: Record<string, [ahead: number, up: number, high: number, wide: number, aside?: number]> = {
   xbat: [-1.227, 0, 0.113, 0.113], avenger: [-1.391, 0.022, 0.036, 0.12], rq4b: [-0.755, 0.087, 0.038, 0.038], x47b: [-0.922, 0.058, 0.026, 0.165],
   neuron: [-1.215, 0.046, 0.03, 0.15], mq28: [-1.493, 0.051, 0.085, 0.085], shahed238: [-1.507, 0.034, 0.06, 0.06],
+  f16: [-1.7, -0.02, 0.09, 0.09], f35: [-1.405, -0.014, 0.089, 0.089], fa18e: [-1.576, 0.012, 0.064, 0.064, 0.093], fa18c: [-1.631, -0.018, 0.061, 0.061, 0.094],
+  f15c: [-1.431, -0.054, 0.066, 0.066, 0.119], f15e: [-1.431, -0.054, 0.066, 0.066, 0.119], f15ex: [-1.444, -0.054, 0.075, 0.075, 0.119],
 };
-/** The X-BAT's F110 lights its afterburner above this throttle. The other jets have none. */
+/** The X-BAT's F110 and the fighters light their afterburners above this throttle. The other jets have none. */
 const DRY = 0.7;
-export const burning = ({ id, throttle }: Flight) => (id === "xbat" ? clamp((throttle - DRY) / (1 - DRY), 0, 1) : 0);
+export const burning = ({ id, jet, throttle }: Flight) => (jet || id === "xbat" ? clamp((throttle - DRY) / (1 - DRY), 0, 1) : 0);
 /** By what share the lip of the X-BAT's nozzle opens: half open at idle, drawn in at full dry power, wide open with the afterburner. */
 export const opening = ({ id, throttle }: Flight) => (id !== "xbat" ? 0 : throttle < DRY ? 0.1 - (0.34 * throttle) / DRY : -0.24 + (0.44 * (throttle - DRY)) / (1 - DRY));
 const G = 9.81,
@@ -59,6 +64,9 @@ export class Flight {
   declare world: World;
   /** Whether it can stand still in the air. The others must keep moving. */
   declare hovers: boolean;
+  /** A fighter jet flies by its real figures. */
+  declare jet: Jet | undefined;
+  declare ceiling: number;
   declare size: number;
   /** Its fastest and, for a wing, its slowest speed, m/s. */
   declare top: number;
@@ -90,18 +98,20 @@ export class Flight {
   constructor(id: string, world: World, [x, y]: readonly number[], yaw: number) {
     this.id = id;
     this.world = world;
+    const jet = (this.jet = Object.hasOwn(jets, id) ? jets[id] : undefined);
     this.hovers = proxy[id] === "multirotor";
-    this.size = SIZES[id];
-    [this.lean, this.rate] = HANDLING[id].map((v) => (v * Math.PI) / 180);
-    this.top = topSpeed(id);
-    this.lasts = (parseFloat(specs[id][3].replace(/[~,]/g, "")) * 1000) / this.top;
-    this.slow = this.hovers ? 0 : Math.max(12, this.top * 0.24);
+    this.size = jet?.size ?? SIZES[id];
+    this.ceiling = jet?.ceiling ?? CEILING;
+    [this.lean, this.rate] = jet ? [Math.acos(1 / jet.g), (jet.roll * Math.PI) / 180] : HANDLING[id].map((v) => (v * Math.PI) / 180);
+    this.top = jet ? fastest(jet, 0) : topSpeed(id);
+    this.lasts = ((jet?.range ?? parseFloat(specs[id][3].replace(/[~,]/g, ""))) * 1000) / this.top;
+    this.slow = jet ? jet.slow / 3.6 : this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
     [x, y] = [x, y].map((v, i) => clamp(v, 300 - world.half[i], world.half[i] - 300));
     let above = this.surface(x, y);
     // A wing needs a clear run ahead.
-    for (let d = 0; d < (this.hovers ? 60 : 900); d += 15) above = Math.max(above, this.surface(x + d * Math.sin(yaw), y + d * Math.cos(yaw)));
-    this.p = [x, y, above + (this.hovers ? 25 : 70)];
+    for (let d = 0; d < (jet ? 3000 : this.hovers ? 60 : 900); d += 15) above = Math.max(above, this.surface(x + d * Math.sin(yaw), y + d * Math.cos(yaw)));
+    this.p = [x, y, above + (jet ? 150 : this.hovers ? 25 : 70)];
     if (!this.hovers) this.v = this.ahead(this.speedAsked());
   }
 
@@ -130,29 +140,46 @@ export class Flight {
     if (!this.landed) this.aloft += dt;
     // Without power it comes down, a wing in a glide.
     if (!this.fuel) input = { ...input, forward: this.hovers ? input.forward : -1, lift: Math.min(input.lift, -0.4) };
-    let { turn } = input;
-    // Near the edge of the detailed city the aircraft comes round by itself, a fast one that heads for it sooner.
-    const [x, y] = this.p,
-      { half } = this.world,
-      { speed } = this,
-      radius = this.hovers ? 0 : speed ** 2 / (G * Math.tan(this.steepest()));
-    const room = (i: number) => {
-      const out = Math.max(0, this.v[i] * Math.sign(this.p[i]));
-      return 100 + out * (3 + this.lean / this.rate) + radius * (1 - Math.sqrt(1 - Math.min(1, out / speed || 0) ** 2));
-    };
-    if ([0, 1].some((i) => Math.abs(this.p[i]) + room(i) > half[i])) {
-      const off = Math.atan2(-x, -y) - this.yaw,
-        round = Math.atan2(Math.sin(off), Math.cos(off));
-      if (Math.abs(round) > 0.7) turn = Math.sign(round);
-    }
-    if (this.hovers) this.hover({ ...input, turn }, dt);
-    else this.wing({ ...input, turn }, dt);
-    if (this.p[2] > CEILING) {
-      this.p[2] = CEILING;
+    if (this.hovers) this.hover(this.homeward(input), dt);
+    else this.wing(this.inside(input), dt);
+    if (this.p[2] > this.ceiling) {
+      this.p[2] = this.ceiling;
       this.v[2] = Math.min(0, this.v[2]);
       this.climb = Math.min(0, this.climb);
     }
     this.move(dt);
+  }
+
+  /** Near the edge of the map what hovers comes round to its middle by itself. */
+  homeward(input: Input): Input {
+    const [x, y] = this.p,
+      { half } = this.world,
+      off = Math.atan2(-x, -y) - this.yaw,
+      round = Math.atan2(Math.sin(off), Math.cos(off));
+    if (Math.abs(round) < 0.7 || !half.some((far, i) => Math.abs(this.p[i]) + 100 + Math.max(0, this.v[i] * Math.sign(this.p[i])) * (3 + this.lean / this.rate) > far)) return input;
+    return { ...input, turn: Math.sign(round) };
+  }
+  /** The way a wing turns to stay on the map, or 0 while it goes where it likes. */
+  coming = 0;
+  /** Its circle can be kilometres wide, so it turns along the edge just when it must. */
+  inside(input: Input): Input {
+    const { speed, yaw } = this,
+      radius = speed ** 2 / (G * Math.tan(this.steepest())),
+      late = speed * (1 + this.lean / this.rate), // how far it goes before it is banked
+      [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const edges = [sin, cos].map((way, i) => {
+      const side = Math.sign(this.p[i]) || 1;
+      // How much of its speed leads off the map, which turn makes that less, and how far off the edge is.
+      return { out: side * way, away: Math.sign(side * (i ? sin : -cos)), room: this.world.half[i] - side * this.p[i] - 100 };
+    });
+    if (this.coming && !edges.some(({ out, room }) => room < 0.5 * radius && out > -0.1)) this.coming = 0;
+    if (!this.coming) {
+      // How far each turn would swing beyond an edge. In a corner the short way round can be the wide one.
+      const [left, right] = [-1, 1].map((turn) =>
+        Math.max(...edges.map(({ out, away, room }) => (out > 0 ? radius * (1 - turn * away * Math.sqrt(1 - out * out)) + late * out - room : -Infinity))));
+      if (Math.min(left, right) > 0) this.coming = right < left ? 1 : -1;
+    }
+    return this.coming ? { ...input, right: 0, turn: this.coming } : input;
   }
 
   hover({ forward, right, turn, lift }: Input, dt: number) {
@@ -183,6 +210,8 @@ export class Flight {
     return Math.min(this.lean, Math.acos(Math.min(0.99, (this.slow * 0.8) ** 2 / Math.max(this.speed, 1) ** 2)));
   }
   wing({ forward, right, turn, lift }: Input, dt: number) {
+    const { jet } = this;
+    if (jet) this.top = fastest(jet, this.p[2]);
     this.throttle = clamp(this.throttle + forward * 0.45 * dt, 0, 1);
     const wanted = clamp(right + turn, -1, 1) * this.steepest();
     this.roll += clamp((wanted - this.roll) * 3, -this.rate, this.rate) * dt;
@@ -192,7 +221,9 @@ export class Flight {
     // A level, coordinated turn: the bank and the speed alone say how tight it is. Pulling hard costs speed.
     const pull = Math.tan(this.roll);
     this.yaw += ((G * pull) / speed) * dt;
-    this.v = this.ahead(Math.max(this.slow * 0.8, ease(speed, this.speedAsked(), 0.6, dt) - G * (0.35 * Math.sin(this.climb) + 0.03 * pull ** 2) * dt));
+    let gain = ease(speed, this.speedAsked(), 0.6, dt) - speed;
+    if (jet) gain = clamp(gain, -0.8 * G * dt, G * dt); // about what its engines push and its brakes hold
+    this.v = this.ahead(Math.max(this.slow * 0.8, speed + gain - G * (0.35 * Math.sin(this.climb) + (jet ? 0.012 : 0.03) * pull ** 2) * dt));
     this.pitch = this.climb + 0.04 + 0.1 * Math.abs(this.roll) * (1 - this.throttle);
   }
 
@@ -336,7 +367,7 @@ export class Craft implements Actor {
         return { name, pivot, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
       });
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
-    this.tip = reach[3];
+    this.tip = Object.hasOwn(jets, id) ? 1e9 : reach[3]; // a jet has lamps of its own
   }
   clear() {
     for (const { vao, buffers } of this.parts) {
@@ -351,7 +382,18 @@ export class Craft implements Actor {
     this.clear();
     this.scene.actors.splice(this.scene.actors.indexOf(this), 1);
   }
-  draw(_: BeamScene, use: (p: Program) => void, casting = false) {
+  /** The canopy of a fighter, over the sky and the city behind it. */
+  canopy(scene: BeamScene, use: (p: Program) => void) {
+    const { gl } = this;
+    if (this.ghost || !this.parts.some((part) => part.name === "Glass")) return;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ZERO); // the alpha of an aircraft is 0
+    gl.depthMask(false);
+    this.draw(scene, use, false, true);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
+  draw(_: BeamScene, use: (p: Program) => void, casting = false, panes = false) {
     const { flight, gl } = this;
     if (!flight || !this.parts.length || (casting ? this.ghost : this.hidden)) return;
     const { p, size, spin } = flight;
@@ -366,7 +408,9 @@ export class Craft implements Actor {
     gl.uniform3fv(at("place"), p);
     gl.uniform1f(at("tip"), this.tip);
     gl.uniform1i(at("ghost"), Number(this.ghost));
+    gl.uniform1i(at("glass"), Number(panes));
     for (const part of this.parts) {
+      if ((part.name === "Glass") !== panes) continue;
       const turns = part.name.startsWith("Rotor_"),
         a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : 0;
       gl.uniform3fv(at("pivot"), part.pivot);
@@ -375,8 +419,14 @@ export class Craft implements Actor {
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
   }
-  /** The jet behind it. */
-  glow(scene: BeamScene, use: (p: Program) => void, { eye, near = 1 }: Shot) {
+  /** The canopy, and the jet or two behind it. */
+  glow(scene: BeamScene, use: (p: Program) => void, shot: Shot) {
+    this.canopy(scene, use);
+    const aside = JETS[this.flight?.id ?? ""]?.[4] ?? 0;
+    for (const side of aside ? [-aside, aside] : [0]) this.plume(scene, use, shot, side);
+  }
+  /** One jet, some way to the right of the middle. */
+  plume(scene: BeamScene, use: (p: Program) => void, { eye, near = 1 }: Shot, side: number) {
     const { flight, gl } = this,
       jet = flight && JETS[flight.id];
     if (!jet || !this.parts.length || this.hidden || this.ghost || flight.crashed || !flight.fuel) return;
@@ -384,10 +434,10 @@ export class Craft implements Actor {
       { throttle: power, steer } = flight,
       k = flight.size / this.span,
       burn = burning(flight),
-      [high, wide] = jet.slice(2).map((v) => v * k * (1 + opening(flight))),
+      [high, wide] = [jet[2], jet[3]].map((v) => v * k * (1 + opening(flight))),
       size = 2 * Math.sqrt(high * wide),
       long = size * (4 + 11 * power),
-      place = flight.p.map((v, i) => v + (forward[i] * jet[0] + up[i] * jet[1]) * k) as Vec3,
+      place = flight.p.map((v, i) => v + (forward[i] * jet[0] + up[i] * jet[1] + right[i] * side) * k) as Vec3,
       { plume } = paints.get(this.scene)!,
       { at } = plume;
     // Out to the sides as far as it widens and is pushed.

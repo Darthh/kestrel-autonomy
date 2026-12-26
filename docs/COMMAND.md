@@ -77,9 +77,9 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 **Time** moves the sun from 05:00 to 22:00 solar time. After sunset the windows and street lights come on. **Mesh** shows the triangles around the point you are looking at. [How the city is built, and its limits](../dashboard/live/assets/beam/README.md)
 
-### Fly a drone round the city
+### Fly a jet or a drone round the city
 
-**Fly a drone** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones** and **Single-use drones**. **Jets** is empty until some are added. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
+**Fly** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones**, **Single-use drones** and **Jets**. The jets fly only in KestrelBeam. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
 
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
@@ -103,11 +103,26 @@ The instruments show the horizon, speed, climb, heading, pitch, roll, throttle, 
 
 **Battery** or **Fuel** shows what is left and for how long. A full one lasts for the aircraft's published range at its top speed: 24 minutes for a Mavic 3, four hours for an MQ-9. Empty, a multirotor sinks to the ground and a fixed wing glides down. **Restart** fills it up. In a race it stays full.
 
-This is a light flight model for fun. Each aircraft has its real size and top speed and never stalls. A wing turns as its bank and speed allow: at 60% throttle, a quarter turn takes the X-BAT 7 seconds, an MQ-9 16 and an RQ-4B 40. How steeply and how quickly each one banks is an estimate by its kind, because the makers publish neither. The seven jets show their exhaust, stronger with more throttle. Above 70% the X-BAT lights its afterburner, and its nozzle draws in and opens as it does so. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
+#### Fighter jets
+
+| Jet | At sea level | From 11 km up | Load limit | Ceiling |
+| --- | --- | --- | --- | --- |
+| F-16C Fighting Falcon | 1,480 km/h | 2,178 km/h | 9 g | 15,240 m |
+| F-35A Lightning II | 1,300 km/h | 1,976 km/h | 9 g | 15,240 m |
+| F/A-18E Super Hornet | 1,310 km/h | 1,915 km/h | 7.5 g | 15,940 m |
+| F/A-18C Hornet | 1,345 km/h | 1,915 km/h | 7.5 g | 15,240 m |
+| F-15C Eagle | 1,480 km/h | 2,655 km/h | 9 g | 19,800 m |
+| F-15E Strike Eagle, F-15EX Eagle II | 1,480 km/h | 2,655 km/h | 9 g | 18,290 m |
+
+A fighter is fastest in thin air, so climb for its full speed. The figures are for a clean aircraft. Those high up are published; few sea-level speeds are, so these follow the airspeed limits quoted most. It gains at most 1 g along its path, about half a minute from cruising to top speed. It turns as tightly as its load limit allows and wider when it is slow, and the instruments show its Mach number. Above 70% throttle it lights its afterburners.
+
+#### How real it is
+
+This is a light flight model for fun. Each aircraft has its real size and top speed and never stalls. A wing turns as its bank and speed allow: at 60% throttle, a quarter turn takes the X-BAT 7 seconds, an MQ-9 16 and an RQ-4B 40. How steeply and how quickly each drone banks is an estimate by its kind, because the makers publish neither; the fighters bank to their published load limits. All jets show their exhaust, stronger with more throttle. Above 70% the X-BAT lights its afterburner too, and its nozzle draws in and opens as it does so. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
 ### Race against your best run, and everyone else's
 
-**Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly a drone**.
+**Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly**.
 
 | Area | Course | Length | Way |
 | --- | --- | --- | --- |
@@ -270,7 +285,7 @@ For more on the civilian camera drones, see [DJI’s Mavic 3 introduction](https
 
 #### Regenerate the artwork
 
-The [detailed MQ-9 Reaper](../tools/fine_reaper.py), [detailed X-BAT and V-BAT](../tools/fine_models.py), [detailed jets](../tools/fine_jets.py), [detailed Predator, Fire Scouts, Ghost-X and LUCAS](../tools/fine_us.py), [detailed Ukrainian drones](../tools/fine_ukraine.py), [detailed Russian drones](../tools/fine_russia.py), [detailed Turkish drones](../tools/fine_turkey.py), [detailed Iranian and Chinese drones](../tools/fine_asia.py), [detailed Hermes 900, Shadow and Ghost Bat](../tools/fine_allied.py), [detailed Mavic 3, EVO Max and Bolt](../tools/fine_cameras.py), [detailed Shahed drones and Gerbera](../tools/fine_deltas.py) and [detailed Switchblade 600, HX-2, Warmate, Hornet and Harop](../tools/fine_loiter.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 42 standalone scenes, the combined fleet and the web models. Aircraft with wheels, skids or detachable legs hold two versions in one file: parts named `Gear_` belong to the version on the ground, and parts named `Stowed_`, the shut bay doors, to the version in the air. The live 3D view shows the second above 8 m. In a Blender scene they are the "gear down" and "gear up" collections. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
+The [detailed MQ-9 Reaper](../tools/fine_reaper.py), [detailed X-BAT and V-BAT](../tools/fine_models.py), [detailed jets](../tools/fine_jets.py), [detailed Predator, Fire Scouts, Ghost-X and LUCAS](../tools/fine_us.py), [detailed Ukrainian drones](../tools/fine_ukraine.py), [detailed Russian drones](../tools/fine_russia.py), [detailed Turkish drones](../tools/fine_turkey.py), [detailed Iranian and Chinese drones](../tools/fine_asia.py), [detailed Hermes 900, Shadow and Ghost Bat](../tools/fine_allied.py), [detailed Mavic 3, EVO Max and Bolt](../tools/fine_cameras.py), [detailed Shahed drones and Gerbera](../tools/fine_deltas.py) and [detailed Switchblade 600, HX-2, Warmate, Hornet and Harop](../tools/fine_loiter.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 42 standalone scenes, the combined fleet and the web models. KestrelBeam's crewed jets, the [F-16C](../tools/fine_f16.py), [F-35A](../tools/fine_f35.py), [F-15C, E and EX](../tools/fine_f15.py) and [F/A-18C and E](../tools/fine_hornets.py), share a [fighter toolkit](../tools/fighter_kit.py). They are built only by name, with `-- --only f16`, `f35`, `f15c`, `f15e`, `f15ex`, `fa18c` or `fa18e`. Aircraft with wheels, skids or detachable legs hold two versions in one file: parts named `Gear_` belong to the version on the ground, and parts named `Stowed_`, the shut bay doors, to the version in the air. The live 3D view shows the second above 8 m. In a Blender scene they are the "gear down" and "gear up" collections. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py

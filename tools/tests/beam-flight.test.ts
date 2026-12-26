@@ -8,6 +8,7 @@ import { engine, power, surf, trafficSound } from "../../dashboard/live/beam-aud
 import { Chase, Flight, JETS, burning, opening } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
 import { cross, dot } from "../../dashboard/live/beam-model.ts";
+import { jets } from "../../dashboard/live/jets.ts";
 
 const still: Input = { forward: 0, right: 0, turn: 0, lift: 0 };
 /** Flat ground at 10 m with one tower, 40 m square and 100 m tall, 300 m north of the middle. */
@@ -162,7 +163,7 @@ test("flight sound follows the engine type and power demand", () => {
   }
 });
 
-test("the X-BAT's nozzle draws in as it speeds up and opens wide for the afterburner, which no other jet has", () => {
+test("the X-BAT's nozzle draws in as it speeds up and opens wide for the afterburner, which only the fighters have too", () => {
   const at = (id: string, throttle: number) => {
     const flight = new Flight(id, world, [0, -1000], 0);
     flight.throttle = throttle;
@@ -173,7 +174,7 @@ test("the X-BAT's nozzle draws in as it speeds up and opens wide for the afterbu
   assert.deepEqual([0, 0.7, 1].map((throttle) => burning(at("xbat", throttle))), [0, 0, 1]);
   for (const id of Object.keys(JETS)) {
     assert.equal(engine(at(id, 1)), "jet");
-    if (id !== "xbat") assert.ok(!burning(at(id, 1)) && !opening(at(id, 1)), id);
+    if (id !== "xbat") assert.ok(burning(at(id, 1)) === Number(Object.hasOwn(jets, id)) && !opening(at(id, 1)), id);
   }
 });
 

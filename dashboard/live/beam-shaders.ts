@@ -923,7 +923,7 @@ export const craftFragment = `
 centroid in vec3 world, facing;
 centroid in vec4 paint;
 in float side;
-uniform bool ghost;
+uniform bool ghost, glass;
 out vec4 color;
 void main() {
   if (casting!=0) return;
@@ -940,8 +940,15 @@ void main() {
   else if (paint.a>=1.) rgb += seen*.03;
   // At night a red light shines on the left wingtip and a green one on the right, and the rest shows faintly.
   rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
+  if (abs(paint.a-1.1)<.004) rgb += dark()*paint.rgb*3.; // lamps, screens and formation lights, known by their finish
   if (ghost) rgb = mix(rgb,vec3(.45,.85,1.),.7);
   color = vec4(air(rgb,world),0.);
+  if (glass) {
+    // A tinted pane: more of a mirror the flatter one looks along it.
+    float edge = pow(1.-clamp(dot(n,toward),0.,1.),3.), a = clamp(.30+.5*edge,0.,1.);
+    vec3 mirrored = environment(back,.05)*(.05+.45*edge)+sunlight()*pow(max(0.,dot(n,normalize(sun+toward))),260.)*lit(world,n);
+    color = vec4(air(shine(base,world,n)+mirrored/a,world)*a,a);
+  }
 }`;
 
 // The jet behind an engine: a box round it, made from vertex numbers alone, through which each pixel looks. All in metres from

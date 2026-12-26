@@ -1,8 +1,8 @@
 // The leaderboards of KestrelBeam's races: one for each course and aircraft, with the best time of everyone who is signed in.
 // dashboard/live/beam-race.ts is the other end.
-import { specs, topSpeed } from "../dashboard/live/airframes.ts";
 import { COURSES, quickest } from "../dashboard/live/beam-race.ts";
 import type { Board } from "../dashboard/live/beam-race.ts";
+import { limit, names } from "../dashboard/live/jets.ts";
 import { signedIn, type Env, type Person } from "./accounts.ts";
 
 /** Names on a board. */
@@ -33,11 +33,11 @@ export async function races(request: Request, env: Pick<Env, "DB">, now = Date.n
   const asked = (posted ? await request.json().catch(() => null) : Object.fromEntries(url.searchParams)) as Record<string, unknown> | null;
   const { course: id, aircraft, time } = asked ?? {},
     course = courses.find((c) => c.id === id);
-  if (!course || typeof aircraft !== "string" || !Object.hasOwn(specs, aircraft)) return answer({ error: "No such race." }, 404);
+  if (!course || typeof aircraft !== "string" || !Object.hasOwn(names, aircraft)) return answer({ error: "No such race." }, 404);
   const person = await signedIn(request, env, now);
   if (posted) {
     if (!person?.username) return answer({ error: "Sign in first." }, 401);
-    if (typeof time !== "number" || !(time >= quickest(course, topSpeed(aircraft)) && time < DAY)) return answer({ error: "Nobody flies that." }, 400);
+    if (typeof time !== "number" || !(time >= quickest(course, limit(aircraft)) && time < DAY)) return answer({ error: "Nobody flies that." }, 400);
     await env.DB.prepare(
       `INSERT INTO Race (course, aircraft, userId, time, at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT DO UPDATE SET time = excluded.time, at = excluded.at WHERE excluded.time < time`,

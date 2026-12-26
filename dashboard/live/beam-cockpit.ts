@@ -1,5 +1,5 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
-import { aircraftFlag, countries, electric, hangarGroup, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, specs } from "./airframes.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
@@ -9,6 +9,7 @@ import { Race, Rings, best, clock, haunt, keep, leaders, lineUp } from "./beam-r
 import type { Board, Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { drawPFD } from "./hud.ts";
+import { jets, names, sound } from "./jets.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -74,11 +75,11 @@ export class Cockpit {
 
   hangar() {
     const list = $("aircraft"), dialog = $<HTMLDialogElement>("hangar");
-    for (const { id } of hangarOrder(Object.keys(models).map((id) => ({ id })))) {
+    for (const id of Object.keys(names).sort((a, b) => names[a].localeCompare(names[b], "en", { numeric: true }))) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.id = id;
-      button.innerHTML = aircraftFlag(id) + models[id];
+      button.innerHTML = aircraftFlag(id, jets[id] && "us") + names[id];
       button.onclick = () => this.show(id);
       button.ondblclick = () => {
         dialog.close();
@@ -98,12 +99,9 @@ export class Cockpit {
   sort(kind: string) {
     for (const button of $("kinds").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
     const buttons = [...$("aircraft").querySelectorAll("button")];
-    for (const button of buttons) button.hidden = !!kind && hangarGroup(button.dataset.id!) !== kind;
+    for (const button of buttons) button.hidden = !!kind && (jets[button.dataset.id!] ? "jets" : hangarGroup(button.dataset.id!)) !== kind;
     const listed = buttons.filter((b) => !b.hidden).map((b) => b.dataset.id!);
-    $("no-aircraft").hidden = !!listed.length;
-    $("hangar").classList.toggle("empty", !listed.length);
-    $<HTMLButtonElement>("take-off").disabled = !listed.length;
-    if (listed.length) this.show(listed.includes(this.pick) ? this.pick : listed[0]);
+    this.show(listed.includes(this.pick) ? this.pick : listed[0]);
   }
   /** The course picked in the hangar. */
   picked() {
@@ -152,10 +150,12 @@ export class Cockpit {
       button.setAttribute("aria-pressed", String(button.dataset.id === id));
       if (button.dataset.id === id) button.scrollIntoView({ block: "center" });
     }
-    const [cost, speed, height, range] = specs[id];
-    $("picked").textContent = models[id];
+    const jet = jets[id],
+      n = (v: number) => v.toLocaleString("en-US");
+    const [cost, speed, height, range] = jet ? [jet.cost, `${n(jet.high)} km/h high up, ${n(jet.low)} at sea level`, `${n(jet.ceiling)} m`, `${n(jet.range)} km`] : specs[id];
+    $("picked").textContent = names[id];
     this.standing();
-    $("picked-facts").textContent = `${countries[origins[id]]} · up to ${speed} · ceiling ${height} · range ${range} · ${cost}`;
+    $("picked-facts").textContent = `${countries[jet ? "us" : origins[id]]} · up to ${speed} · ceiling ${height} · range ${range} · ${cost}`;
     const canvas = $<HTMLCanvasElement>("preview"),
       still = matchMedia("(prefers-reduced-motion:reduce)").matches;
     const turn = (now: number) => {
@@ -171,7 +171,7 @@ export class Cockpit {
     const id = this.pick,
       course = this.picked();
     this.sound.start();
-    this.say("Preparing " + models[id]);
+    this.say("Preparing " + names[id]);
     $("flight").hidden = false;
     // Not once another was picked meanwhile, or Leave was pressed.
     const wanted = () => this.craft.id === id && !$("flight").hidden;
@@ -351,6 +351,7 @@ export class Cockpit {
       coordinates: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
     };
     for (const id in values) $(id).textContent = values[id];
+    $("speed").previousElementSibling!.textContent = flight.jet ? `Mach ${(flight.speed / sound(p[2])).toFixed(2)}` : "Speed";
     $("fuel").previousElementSibling!.textContent = electric.has(flight.id) ? "Battery" : "Fuel";
     $("fuel").classList.toggle("low", fuel < 0.15);
     $("homeward").style.transform = `rotate(${(Math.atan2(east, north) - yaw).toFixed(3)}rad)`;
