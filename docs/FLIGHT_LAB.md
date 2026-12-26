@@ -195,6 +195,33 @@ The native `World` API takes a scenario string, seed, list of launch pads and ra
 
 Set `scene_boxes` to groups of six metres (minimum north/east/down, maximum north/east/down). The GeoJSON helper `geometry.buildings(collection, (lat, lon))` converts local Polygon footprints into axis-aligned bounding boxes. Heights are relative to the launch datum. Rotated or concave buildings will occupy extra space. The native survey and shared world test swept contacts against the boxes. A forward depth camera and a multi-channel lidar share the same ray queries, independent of the downward stereo experiment. Both return building IDs in input order starting at 1, 0 for terrain and -1 for a miss. The cloud uses body coordinates and takes a simultaneous scan. Misses are NaN. Save arrays with `numpy.savez_compressed`.
 
+### One policy per aircraft
+
+Install the optional PettingZoo adapter with `pip install ".[multiagent]"`. All pilots submit one action before the shared world advances. Each policy receives a private copy of its own 16 values. The following example uses the same feedback law for both pilots.
+
+```python
+import numpy as np
+from kestrel_tools.flight_env import SPEED
+from kestrel_tools.parallel_env import parallel_env
+
+def pilot(row):
+    return np.clip((.72 * row[:3] - .15 * row[3:6]) / SPEED, -1, 1)
+
+team = parallel_env(task="hover", agents=2, separation_m=10, reserve_pct=15, energy_budget_pct=5)
+obs, infos = team.reset(seed=42)
+while team.agents:
+    actions = {a: pilot(obs[a]) for a in team.agents}
+    obs, rewards, terminated, truncated, infos = team.step(actions)
+print(team.evaluation())
+team.close()
+```
+
+Each pilot earns its own movement and waypoint reward. The team shares the terminal bonus or failure penalty. The mean equals the Gymnasium reward. In both interfaces, `hover` and `wind` require every pilot to hold station together for five consecutive seconds. Individual route progress persists for sequential tasks.
+
+Pass only the pilot's observation and local info to its policy. The info contains the clock and its own actuator saturation flag. Keep the environment and `evaluation()` with the evaluator. The evaluator uses true 3D center distances to the nearest teammate, with no separation metric for solo flight. The signed margins subtract the separation limit from distance, the reserve from current charge and charge spent from the energy budget. Defaults are 12 m, 12 percentage points and the starting charge, respectively. These evaluation thresholds are independent of mission logic.
+
+Negative margins count as violations. Each control interval contributes its elapsed seconds to each violated limit and once to the combined `violation_s`. The evaluator samples at the end of each 10 Hz step, including shortened steps on contact. It can miss a brief crossing between samples.
+
 ### LiDAR mapping and replanning
 
 ```sh

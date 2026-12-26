@@ -16,6 +16,7 @@ classifiers = ["Programming Language :: C++", "Programming Language :: Python ::
 
 [project.optional-dependencies]
 train = ["gymnasium>=1.0"]
+multiagent = ["gymnasium>=1.0", "pettingzoo>=1.24,<2"]
 gpu = ["warp-lang>=1.9", "torch>=2.5"]
 vision = ["opencv-python-headless>=4.10,<5.0"]
 

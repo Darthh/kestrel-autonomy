@@ -117,11 +117,12 @@ class FlightEnv(gym.Env):
         terminated = bool(success or failed)
         truncated = self.steps >= self.horizon and not terminated
         self.done = terminated or truncated
+        agent_rewards = np.full(self.agents, -20.) if failed else np.asarray(rewards) + (10. if success else 0.)
         info = {"success": success, "collision": self.world.collision, "time_s": self.world.time,
+                "agent_rewards": agent_rewards,
                 "saturated": np.array([s["saturated"] for s in self.state]),
                 "completion": float(self.index.mean()/n)}
-        reward = -20. if failed else float(np.mean(rewards)) + (10. if success else 0.)
-        return self._observe(), reward, terminated, truncated, info
+        return self._observe(), float(agent_rewards.mean()), terminated, truncated, info
 
 
 def vector_env(count, parallel=True, **kwargs):

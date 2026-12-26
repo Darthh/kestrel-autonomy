@@ -5,5 +5,6 @@ mcap>=1.2
 pyyaml>=6
 pybind11>=2.12
 gymnasium>=1.0
+pettingzoo>=1.24,<2  # parallel policy tests
 pillow>=11.3
 pymavlink>=2.4  # MAVLink HIL tests
