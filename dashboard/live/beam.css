@@ -153,7 +153,8 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
 @media(pointer:coarse){#guide .keys{display:none}}
 @media(max-width:700px){
   #guide{max-height:max(42px,calc(100% - 396px))}
-  #hangar form{grid-template-columns:1fr;grid-template-rows:auto auto minmax(100px,1fr) auto;padding:16px}
+  #hangar form{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(100px,1fr) auto;height:min(720px,calc(100dvh - 26px));padding:16px}
+  #kinds{width:auto}
   #kinds button{flex:1 0 40%;padding:0 8px}
   #preview{height:170px;flex:none}
   #instruments{inset:146px auto auto 50%;width:calc(100% - 24px);transform:translateX(-50%)}

@@ -69,8 +69,8 @@
 
 /* The prompt: the sign-in page's form in a black box. */
 .account-gate{
-  box-sizing:border-box;width:min(520px,100vw - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:clamp(24px,6vw,60px);
-  overflow:auto;background:#000;border:1px solid var(--line);border-radius:0
+  box-sizing:border-box;width:min(520px,100vw - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:clamp(20px,5vh,56px) clamp(24px,6vw,60px);
+  overflow:auto;scrollbar-width:thin;background:#000;border:1px solid var(--line);border-radius:0
 }
 .account-gate::backdrop{background:#0008;backdrop-filter:blur(9px)}
 
@@ -84,10 +84,11 @@
 .sign-in-view::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(#000b,transparent 30%,transparent 60%,#000c),linear-gradient(90deg,transparent 70%,#000)}
 .sign-in .brand{position:absolute;top:42px;left:var(--gutter);z-index:1}
 .sign-in main{display:grid;align-content:center;justify-items:center;padding:110px var(--gutter) 40px}
-.account-gate footer{position:static;padding:0;background:none;font-family:inherit}
 .account-gate footer a{color:inherit;text-decoration:none}
 :is(.sign-in,.account-gate) footer{display:flex;flex-wrap:wrap;justify-content:start;gap:8px 24px;width:min(400px,100%);margin-top:44px;font-size:14px;color:#999}
 :is(.sign-in,.account-gate) footer a:hover{color:var(--signal)}
+/* The pages behind have footers of their own style. */
+.account-gate footer{position:static;margin-top:28px;padding:0;background:none;font-family:inherit}
 .sign-in-as{overflow-wrap:anywhere}
 .account .account-row{display:grid;gap:16px}
 .account a.account-submit{display:grid;place-items:center;text-decoration:none}
