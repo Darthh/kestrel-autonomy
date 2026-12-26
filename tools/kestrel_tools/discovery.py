@@ -86,6 +86,9 @@ def write_discovery(out: Path) -> None:
         if name == "live/validation":
             data["mainEntity"] = {"@type": "Dataset", "name": "Kestrel recorded IMU drift benchmarks",
                                   "description": unescape(desc), "url": url, "measurementTechnique": report["protocol"],
+                                  "creator": {"@type": "Organization", "name": "Kestrel Autonomy", "url": SITE + "/"},
+                                  # The scores are MIT; the tunnel traces come from NTNU recordings under BSD-3-Clause.
+                                  "license": [REPO + "/blob/main/LICENSE", SITE + "/live/ntnu-notice.txt"],
                                   "distribution": {"@type": "DataDownload", "encodingFormat": "application/json",
                                                    "contentUrl": SITE + "/live/recordings.json"}}
         graph = json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
