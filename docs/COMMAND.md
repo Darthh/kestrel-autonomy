@@ -6,7 +6,7 @@ Kestrel runs a seeded civilian research simulation in your browser. The aircraft
 
 ## Fly drones over the Donbas front
 
-Open [Ukraine Sim](https://kestrel-autonomy.com/live/#ukraine-sim) beside **Monte Carlo** in Chrome with graphics acceleration enabled. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the drone.
+Open [Ukraine Sim](https://kestrel-autonomy.com/live/#ukraine-sim) beside **Monte Carlo** in Chrome with graphics acceleration enabled. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the drone. A crash does not.
 
 You start in a **V-BAT** 900 m over Kramatorsk, with a mission: a Russian SA-11 Buk air defence launcher stands somewhere behind the front line.
 
@@ -19,6 +19,15 @@ You start in a **V-BAT** 900 m over Kramatorsk, with a mission: a Russian SA-11 
 The V-BAT holds its height and speed when you release the controls: **W** and **S** move a throttle that stays where you put it. It flies 28 m/s in Normal and 41.7 m/s in Sport. The launchers' places, the answer times and the hit are made up, and nothing shoots at you.
 
 Every other drone starts in a hover 38 m over the streets, with a landing to practise. Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
+
+### Land, and what happens in a crash
+
+Ukraine Sim and [KestrelBeam](#land-on-a-runway) share these rules, which are kinder than real landing gear. [V-BAT Sim](#fly-a-night-patrol-from-a-coast-guard-cutter) lands on its cutter and crashes the same way.
+
+- **Landing help.** Close to the ground the autopilot slows your descent by itself, so holding the descend control ends in a soft touchdown. **FPV** has no such help.
+- **A good landing** is on ground that rises less than 8 cm in a metre, roughly level, and not faster than the aircraft's wheels or skids bear. You can take off again.
+- **A bump.** Below 9 m/s a drone that touches a wall or a roof edge bounces off.
+- **A crash.** Faster than that, too steep, on a slope or in the water, the aircraft explodes. A message says why and counts down from five. Then you fly again, while everything round you goes on. **R** skips the wait in Ukraine Sim and KestrelBeam.
 
 | Action | Keys |
 | --- | --- |
@@ -74,6 +83,9 @@ Open [V-BAT Sim](https://kestrel-autonomy.com/live/#v-bat-sim) between **Ukraine
 3. Select a contact and press **Track** (**T**). The camera follows it. Boats without lights only show in **Infrared** (**I**). Get closer or zoom in until the name of its type appears. Within 1 km a smuggler hears the drone and runs, so **Orbit** (**O**) circles at 1.8 km.
 4. Send an alert, as many as you need: **1** suspect vessel, send a boat, **2** it is running, **3** packages overboard, **4** request the helicopter, **5** harmless, stand down. A wrong alert costs points, and the trip of a boat.
 5. **Ping** (**P**) marks the place in the reticle. Boats steer to the last position you saw. When they cannot find the target, they ask for a ping.
+6. **Land** (**L**) flies back to the Stone. The V-BAT stands up on its tail over the flight deck, sets down and is refuelled. **L** launches it again. After the debrief, **Keep flying** leaves you time to bring it home.
+
+The autopilot stops descending at 150 m. Hold **E** down there and you go on into the sea. A V-BAT that hits the water or a ship is lost, and five seconds later the next one launches. The boats, the smugglers and the clock do not wait.
 
 | Key | Action |
 |---|---|
@@ -85,6 +97,7 @@ Open [V-BAT Sim](https://kestrel-autonomy.com/live/#v-bat-sim) between **Ukraine
 | Drag or arrow keys | Look around, which lets go of a tracked contact |
 | Scroll, **+** / **−** | Zoom |
 | **N** | Next contact |
+| **L** | Land on the cutter, launch again |
 | **Space** | Launch, then pause |
 
 The radar has north up and the drone in the middle. Its antenna turns once in 2.5 seconds, and echoes fade until it comes round again. A line shows where a contact will be in three minutes. Water that the sea search has covered turns blue. Select open water to fly there.
@@ -100,7 +113,7 @@ These figures are published:
 | V-BAT aboard the Stone | Drug patrols in the eastern Pacific in 2025 | [Defense News](https://www.defensenews.com/unmanned/2025/11/21/this-drone-is-helping-the-coast-guard-track-down-drug-smugglers/) |
 | MH-65 helicopter | Hails, fires warning shots, then disables the engines | [HITRON](https://en.wikipedia.org/wiki/Helicopter_Interdiction_Tactical_Squadron) |
 
-These are estimates: the V-BAT's cruise of 54 kn and top speed of 81 kn, rounded from secondary sources, its climb and bank, the speeds of the smugglers (skiff 18 and 34 kn, low-profile vessel 10 and 13 kn), the helicopter's 140 kn, how far off each sensor picks up a vessel and how far off a drone is heard. The vessels are simplified models. The simulation leaves out weather, sea state limits and the landing back on the cutter.
+These are estimates: the V-BAT's cruise of 54 kn and top speed of 81 kn, rounded from secondary sources, its climb and bank, the speeds of the smugglers (skiff 18 and 34 kn, low-profile vessel 10 and 13 kn), the helicopter's 140 kn, how far off each sensor picks up a vessel and how far off a drone is heard. The vessels are simplified models. The simulation leaves out weather and sea state limits.
 
 ## Explore San Diego County in 3D
 
@@ -153,6 +166,17 @@ The instruments show the horizon, speed, climb, heading, pitch, roll, throttle, 
 | Clearance | Whatever is below you, such as a roof or a bridge |
 
 **Battery** or **Fuel** shows what is left and for how long. A full one lasts for the aircraft's published range at its top speed: 24 minutes for a Mavic 3, four hours for an MQ-9. Empty, a multirotor sinks to the ground and a fixed wing glides down. **Restart** fills it up. In a race it stays full.
+
+#### Land on a runway
+
+Fighters and fixed wings can land on every runway in the area, such as San Diego International, Miramar and North Island, and on any other ground that is flat, long and dry enough.
+
+1. Line up with the runway from 1 or 2 km out and hold **S** until the speed no longer drops.
+2. Hold **E**. The aircraft levels its wings, raises its nose and touches down softly. Wheels come out below 120 m.
+3. Keep **S** down to brake. **A** and **D** steer on the ground.
+4. To take off, hold **W**, then **Q** once you are fast enough.
+
+Too much speed at touchdown, a slope, a building or water ends in [a crash](#land-and-what-happens-in-a-crash). The fighters' wheels are simple models of the real ones.
 
 #### Fighter jets
 

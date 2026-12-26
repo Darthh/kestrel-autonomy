@@ -196,7 +196,9 @@ export class Flight {
   /** Turn its rotors and move its surfaces. Someone else's flight has no input. */
   live(dt: number, input?: Input) {
     this.spin += dt * (this.landed ? 14 : 38);
-    this.gear = !this.hovers && (this.landed || (this.speed < 1.2 * this.fast && this.height < 120));
+    // Of someone else only the throttle is known, which stands for how fast they go.
+    const speed = input ? this.speed : this.slow + this.throttle * (this.top - this.slow);
+    this.gear = !this.hovers && (this.landed || (speed < 1.2 * this.fast && this.height < 120));
     this.hands?.move(this, DRY, dt, input);
   }
   /** Near the edge of the map what hovers comes round to its middle by itself. */
