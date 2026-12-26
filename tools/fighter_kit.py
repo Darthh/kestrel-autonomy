@@ -242,7 +242,7 @@ class Foil:
         obj = k.crisp(k.recalc(g.loft(kind.capitalize(), piece, paint or self.obj.data.materials[0].name)), 50)
         a, b = axle(y0)[2], axle(y1)[2]
         turn = (b - a).normalized()
-        side = "C" if self.lean > 1.5 else "L" if self.sign > 0 else "R"
+        side = "C" if self.lean > 0.8 and not self.root[0] else "L" if self.sign > 0 else "R"  # a fin on the middle line has no twin
         if self.lean > 0.8:
             turn *= math.copysign(1, turn.z)  # a rudder's hinge points up: it turns its rear edge to starboard
         else:
