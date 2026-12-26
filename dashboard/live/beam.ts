@@ -1,7 +1,7 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
 import { Cockpit } from "./beam-cockpit.ts";
 import { BeamCamera } from "./beam-effects.ts";
-import { LANDMARKS, Labels } from "./beam-labels.ts";
+import { CITIES, LANDMARKS, Labels } from "./beam-labels.ts";
 import { People } from "./beam-people.ts";
 import { COURSES } from "./beam-race.ts";
 import { BeamScene } from "./beam-scene.ts";
@@ -79,7 +79,7 @@ function fail(error: unknown) {
 }
 
 /** What lies on the map, where no label goes. */
-const over = [$("where").parentElement!, $("people"), $("guide")];
+const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments")];
 // Draw only while something changes, so a still view costs nothing.
 function redraw() {
   if (!frame && scene) frame = requestAnimationFrame(tick);
@@ -135,6 +135,7 @@ function tick(now: number) {
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
   people.report(cockpit.flight, now);
+  if (!$("map").hidden) here();
   last = moving || traffic || flying || near || led ? now : 0;
   if (last) redraw();
 }
@@ -206,6 +207,48 @@ function names() {
   };
   labels = new Labels($("labels"), spot, roof, ([x, y, z], distance) => visit({ target: [x, y, z - 25], yaw: goal.yaw, pitch: 0.32, distance }));
   $("company").hidden = !labels.marks.some(({ kind }) => kind === "company");
+}
+
+/** Where a point lies on the flat map, for the style of what marks it. */
+function pin(mark: HTMLElement, x: number, y: number) {
+  const [east, north] = half();
+  Object.assign(mark.style, { left: `${(50 + (50 * x) / east).toFixed(2)}%`, top: `${(50 - (50 * y) / north).toFixed(2)}%` });
+}
+/** Show one's own place on the flat map: the aircraft, or else what the camera looks at. */
+function here() {
+  const { flight } = cockpit,
+    [x, y] = flight?.p ?? view.target;
+  pin($("me"), x, y);
+  $("me").querySelector("svg")!.style.transform = `rotate(${(flight ?? view).yaw.toFixed(3)}rad)`;
+}
+/** The flat map of the area, on M. A flight goes on below it. */
+function chart(open = $("map").hidden) {
+  $("map").hidden = !open;
+  for (const button of document.querySelectorAll("[data-map][aria-pressed]")) button.setAttribute("aria-pressed", String(open));
+  if (open) here();
+}
+function charted() {
+  $<HTMLImageElement>("map-photo").src = scene.area.path + "whole-small.webp";
+  for (const { name, at } of CITIES) {
+    const place = spot(...at);
+    if (!place) continue;
+    const town = document.createElement("span");
+    town.textContent = name;
+    pin(town, ...place);
+    town.style.transform = `translate(-${town.style.left},-${town.style.top})`; // near an edge the name lies inside it
+    $("map-towns").append(town);
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-map]")) button.onclick = () => chart();
+  // Before the cockpit hears it, where Escape leaves the flight.
+  addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase(),
+      open = !$("map").hidden;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $<HTMLDialogElement>("hangar").open || (e.target as HTMLElement).matches("input, select")) return;
+    if (key !== "m" && !(key === "escape" && open)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    chart(!open);
+  }, true);
 }
 
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
@@ -333,6 +376,7 @@ try {
   scene.lighting(redraw).catch((error) => console.warn("Using basic lighting or terrain", error));
   names();
   fleet();
+  charted();
   listen();
   setHour();
   $("controls").hidden = false;

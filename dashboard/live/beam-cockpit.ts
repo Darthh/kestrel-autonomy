@@ -1,5 +1,5 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
-import { aircraftFlag, countries, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, electric, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
@@ -8,10 +8,17 @@ import { project } from "./beam-labels.ts";
 import { Race, Rings, best, clock, haunt, keep, leaders, lineUp } from "./beam-race.ts";
 import type { Board, Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
+import { drawPFD } from "./hud.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"]);
+/** 7 as 007, in whole degrees from 0 to 359. */
+const degrees = (radians: number) => String(((Math.round((radians * 180) / Math.PI) % 360) + 360) % 360).padStart(3, "0");
+const signed = (v: number, digits = 0) => {
+  const size = Math.abs(v).toFixed(digits);
+  return (Number(size) ? (v < 0 ? "−" : "+") : "") + size;
+};
+const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"]);
 
 export class Cockpit {
   declare scene: BeamScene;
@@ -21,6 +28,8 @@ export class Cockpit {
   chase: Chase | null = null;
   /** Where the flight began, to go back there. */
   start: { place: [number, number]; yaw: number } = { place: [0, 0], yaw: 0 };
+  /** Where this flight began, for the way back. */
+  home: Vec3 = [0, 0, 0];
   pick = "mavic3";
   declare begin: () => { place: [number, number]; yaw: number };
   declare changed: () => void;
@@ -176,13 +185,14 @@ export class Cockpit {
     this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
     this.race = this.rings.race = this.ghost.flight = null;
     if (this.course) this.line(this.course, this.flight);
+    this.home = this.flight.p;
     const was = this.chase;
     this.chase = new Chase(this.flight);
     this.look(!!was?.first);
     const touch = matchMedia("(pointer:coarse)").matches;
     if (this.course) this.say("Fly through the orange ring to start the clock");
-    else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · arrows to climb and turn");
-    else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · up and down climb and dive");
+    else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · Q and E to climb and descend · ← → to turn");
+    else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · Q and E climb and dive");
   }
   /** Put the aircraft before the first ring, and its best run beside it. */
   line(course: Course, flight: Flight) {
@@ -271,8 +281,8 @@ export class Cockpit {
     return {
       forward: both("forward", held("KeyW") - held("KeyS"), -axis(3)),
       right: both("right", held("KeyD") - held("KeyA"), axis(2)),
-      turn: both("turn", held("ArrowRight", "KeyE") - held("ArrowLeft", "KeyQ"), axis(0)),
-      lift: both("lift", held("ArrowUp", "Space") - held("ArrowDown", "ShiftLeft", "ShiftRight"), -axis(1)),
+      turn: both("turn", held("ArrowRight") - held("ArrowLeft"), axis(0)),
+      lift: both("lift", held("KeyQ", "Space") - held("KeyE", "ShiftLeft", "ShiftRight"), -axis(1)),
     };
   }
 
@@ -281,20 +291,15 @@ export class Cockpit {
     const flight = this.flight!,
       input = $<HTMLDialogElement>("hangar").open ? { forward: 0, right: 0, turn: 0, lift: 0 } : this.sample(),
       steps = Math.max(1, Math.round(dt * 120));
-    const flying = !flight.crashed;
+    const flying = !flight.crashed,
+      powered = flight.fuel > 0;
     for (let k = 0; k < steps; k++) {
       flight.step(input, dt / steps);
       if (!flight.crashed && this.race?.step(flight, dt / steps) && this.race.done) this.finish(this.race, flight.id);
     }
     if (flying && flight.crashed) this.say("Crashed. Press R or Restart to fly again.");
-    const { p, yaw, speed } = flight;
-    const heading = Math.round((((yaw * 180) / Math.PI) % 360 + 360) % 360) % 360;
-    $("speed").textContent = String(Math.round(speed * 3.6));
-    $("height").textContent = String(Math.round(p[2]));
-    $("above").textContent = String(Math.max(0, Math.round(p[2] - flight.surface(p[0], p[1], p[2]))));
-    $("heading").textContent = `${String(heading).padStart(3, "0")}° ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(heading / 45) % 8]}`;
-    $("throttle").closest("div")!.hidden = flight.hovers;
-    $("throttle").textContent = `${Math.round(flight.throttle * 100)}`;
+    else if (powered && !flight.fuel) this.say(`${electric.has(flight.id) ? "Battery empty" : "Out of fuel"}: coming down. Press R or Restart to fly again.`, 20);
+    this.read(flight);
     const shot = this.chase!.shot(flight, aspect, dt);
     this.score(shot, dt);
     // The line lies on the horizon, wherever the nose points.
@@ -302,6 +307,41 @@ export class Cockpit {
     if (this.chase!.first)
       $("sight").style.transform = `translate(-50%,-50%) rotate(${-Math.atan2(-right[2], up[2])}rad) translateY(${((50 * lens[1] * forward[2]) / Math.hypot(up[2], right[2])).toFixed(2)}vh)`;
     return shot;
+  }
+
+  /** The instruments. */
+  read(flight: Flight) {
+    const { p, v, yaw, pitch, roll, fuel } = flight,
+      ground = this.world.ground(p[0], p[1]),
+      agl = Math.max(0, p[2] - ground),
+      heading = degrees(yaw),
+      [east, north] = [this.home[0] - p[0], this.home[1] - p[1]],
+      back = Math.hypot(east, north),
+      [lat, lon] = this.scene.area.where(p[0], p[1]),
+      left = (fuel * flight.lasts) / 60,
+      seconds = Math.floor(flight.aloft);
+    drawPFD($<HTMLCanvasElement>("pfd"), { lost: false, velocity: [v[1], v[0], v[2]] }, agl, { yaw, pitch, roll });
+    const values: Record<string, string> = {
+      speed: `${Math.round(flight.speed * 3.6)} km/h`,
+      climb: `${signed(v[2], 1)} m/s`,
+      heading: `${heading}° ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(Number(heading) / 45) % 8]}`,
+      agl: `${Math.round(agl)} m`,
+      altitude: `${Math.round(p[2])} m`,
+      elevation: `${Math.round(ground)} m`,
+      pitch: `${signed((pitch * 180) / Math.PI)}°`,
+      roll: `${signed((roll * 180) / Math.PI)}°`,
+      above: `${Math.max(0, Math.round(p[2] - flight.surface(p[0], p[1], p[2])))} m`,
+      home: back < 1000 ? `${Math.round(back)} m` : `${(back / 1000).toFixed(1)} km`,
+      aloft: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
+      throttle: `${Math.round(flight.throttle * 100)}%`,
+      fuel: `${Math.ceil(fuel * 100)}%${left < Infinity ? ` · ${left < 120 ? `${Math.round(left)} min` : `${Math.round(left / 60)} h`}` : ""}`,
+      coordinates: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+    };
+    for (const id in values) $(id).textContent = values[id];
+    $("fuel").previousElementSibling!.textContent = electric.has(flight.id) ? "Battery" : "Fuel";
+    $("fuel").classList.toggle("low", fuel < 0.15);
+    $("homeward").style.transform = `rotate(${(Math.atan2(east, north) - yaw).toFixed(3)}rad)`;
+    $("throttle").parentElement!.hidden = flight.hovers;
   }
 
   /** The race's clock, its ghost, and where the next ring is. */

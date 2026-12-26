@@ -13,8 +13,8 @@ Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. 
 | Action | Keys |
 | --- | --- |
 | Move forward or back, left or right | W / S, A / D |
-| Turn left or right | ← / → or Q / E |
-| Climb or descend | ↑ / ↓ or Space / Shift |
+| Turn left or right | ← / → |
+| Climb or descend | Q / E or Space / Shift |
 | Tilt the camera down or up | [ / ] |
 | Look around, zoom | Drag the view, scroll or + / − |
 | Recentre the camera, thermal (Mavic 3T, Reaper) | C or double-click, T |
@@ -73,6 +73,7 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 | Turn and tilt | Drag | Q / E, R / F |
 | Move | Right-drag, or Shift-drag, or two fingers | W A S D or arrows |
 | Zoom | Scroll or pinch | + / − |
+| Map of the area | **Map** | M |
 
 **Time** moves the sun from 05:00 to 22:00 solar time. After sunset the windows and street lights come on. **Mesh** shows the triangles around the point you are looking at. [How the city is built, and its limits](../dashboard/live/assets/beam/README.md)
 
@@ -83,13 +84,26 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
 | Multirotors and helicopters: fly ahead, back and sideways | W A S D | Right stick |
-| Multirotors and helicopters: climb and turn | Arrows, or Space, Shift, Q and E | Left stick |
+| Multirotors and helicopters: climb and descend, and turn | Q / E or Space / Shift, and ← / → | Left stick |
 | Fixed wings: set the speed, and bank | W / S, and A / D | Right stick |
-| Fixed wings: climb and dive | Up / Down | Left stick |
+| Fixed wings: climb and dive | Q / E or Space / Shift | Left stick |
 | Look round, move closer | | Drag, scroll |
-| Restart, change aircraft, leave | R, H, Esc | Buttons |
+| Map, restart, change aircraft, leave | M, R, H, Esc | Buttons |
 
-This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one, has no battery and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
+**M** opens a map of the area from above, with the cities' names. The arrow marked **You** is your aircraft and the way it points, or the place you are looking at when you are not flying. The flight goes on meanwhile. **M** or **Esc** closes the map.
+
+The instruments show the horizon, speed, climb, heading, pitch, roll, throttle, flight time, coordinates and the way back to where you started. Four figures tell how high you are:
+
+| Figure | Meters above |
+| --- | --- |
+| Height AGL | The ground below you |
+| Altitude | Sea level |
+| Elevation | Sea level, for the ground itself |
+| Clearance | Whatever is below you, such as a roof or a bridge |
+
+**Battery** or **Fuel** shows what is left and for how long. A full one lasts for the aircraft's published range at its top speed: 24 minutes for a Mavic 3, four hours for an MQ-9. Empty, a multirotor sinks to the ground and a fixed wing glides down. **Restart** fills it up. In a race it stays full.
+
+This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
 ### Race against your best run, and everyone else's
 
@@ -111,11 +125,11 @@ The hangar shows a **leaderboard** for the course and aircraft you picked: the t
 
 ### See who else is flying
 
-On [kestrel-autonomy.com](https://kestrel-autonomy.com/live/#kestrelbeam), up to ten people share one server of each area, and everyone sees the others' aircraft with the pilot's name over it. You get the first free place. When every server is full, a new one opens for you, and the next people to come join you there. The list at the top right shows your server and who is on it. Select a name, there or on the map, to go along with that aircraft, and move the map to let go.
+On [kestrel-autonomy.com](https://kestrel-autonomy.com/live/#kestrelbeam), up to ten pilots share one server of each area, two of them AI, and everyone sees the others' aircraft with the pilot's name over it. You get the first free place. When every server is full, a new one opens for you, and the next people to come join you there. The list at the top right shows your server's code, such as 5DF54H, how many of its ten places are taken, and who is on it. Select a name, there or on the map, to go along with that aircraft, and move the map to let go.
 
 Signed in, you fly under your username. Without an account you are Guest and four digits. Other people's aircraft are not solid, so you cannot crash into them.
 
-Two AI pilots are always in the air, each named Pilot and four digits: an X-BAT that tours the coast in wide banked turns, and a Ghost-X that circles downtown's sights and stops to look at them. Their tours are worked out from the date and the clock, so everyone sees them in the same place, and they are new every day. They take no place on the server, and rest while **Traffic** is off.
+Two AI pilots are always in the air, each named Pilot and four digits: an X-BAT that tours the coast in wide banked turns, and a Ghost-X that circles downtown's sights and stops to look at them. Their tours are worked out from the date and the clock, so everyone sees them in the same place, and they are new every day. They take two of the ten places on every server, and rest while **Traffic** is off.
 
 The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.ts`](../worker/beam.ts)). A page reports its place ten times a second and shows the others about a fifth of a second late, so that they move smoothly. Nothing is stored. A local copy has the AI pilots only.
 

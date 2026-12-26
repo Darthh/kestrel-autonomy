@@ -48,3 +48,12 @@ test("the aircraft picked last is the one that flies, whichever arrives first or
     clearTimeout(c.said);
   }
 });
+
+test("Q climbs and E descends, the side arrows turn, and the other two do nothing", () => {
+  const c = cockpit({});
+  c.sticks = { forward: 0, right: 0, turn: 0, lift: 0 };
+  const held = (code: string) => ((c.keys = new Set([code])), c.sample());
+  assert.deepEqual(["KeyQ", "KeyE", "Space", "ShiftLeft"].map((code) => held(code).lift), [1, -1, 1, -1]);
+  assert.deepEqual(["KeyQ", "KeyE", "ArrowLeft", "ArrowRight"].map((code) => held(code).turn), [0, 0, -1, 1]);
+  for (const code of ["ArrowUp", "ArrowDown"]) assert.deepEqual(held(code), c.sticks);
+});

@@ -123,8 +123,8 @@ export class FlightSound {
     for (const [name, loop] of this.loops)
       if (name !== motor && name !== "air" && name !== "surf" && name !== "car") loop.volume.gain.setTargetAtTime(0, this.last, 0.05);
     const scale = motor === "rotor" ? Math.min(1.3, (0.5 / f.size) ** 0.35) : motor === "heli" ? (f.id === "ghostx" ? 1.4 : 1) : 1;
-    this.play(motor, f.crashed ? 0 : f.landed ? 0.06 : 0.26 + 0.38 * load, scale * (f.landed ? 0.53 : 0.72 + 0.6 * load));
-    this.play("air", 0.4 * speed, 0.72 + 0.6 * speed);
+    this.play(motor, f.crashed ? 0 : f.landed ? 0.03 : 0.13 + 0.19 * load, scale * (f.landed ? 0.53 : 0.72 + 0.6 * load));
+    this.play("air", 0.2 * speed, 0.72 + 0.6 * speed);
     this.play("surf", 0.56 * surf(f.p, scene), 1);
     const car = trafficSound(f.p, right, traffic ? scene.movers[0] : undefined);
     const approach = car.id === this.car.id ? (this.car.distance - car.distance) / elapsed : 0;

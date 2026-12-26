@@ -132,6 +132,7 @@ for (const [name, courses] of Object.entries(COURSES))
           race.step(flight, 1 / 60);
         }
         assert.ok(!race.done || race.time > quickest(course, flight.top), "the leaderboard would refuse it");
+        assert.equal(flight.fuel, 1); // no race is lost to a small battery
         assert.ok(race.done, `${course.name}: the ${id} ${flight.crashed ? "crashed" : "got lost"} after ring ${race.passed} at ${flight.p.map(Math.round)}`);
       }
     }
