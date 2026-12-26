@@ -12,6 +12,8 @@ import type { Block, CameraPose, Flight, Plains } from "./pilot-model.ts";
 import { target as lookedAt } from "./pilot-hud.ts";
 import * as shader from "./pilot-shaders.ts";
 import * as target from "./pilot-target.ts";
+import { Explosion, blastShaders, burst, shining } from "./explosion.ts";
+import type { Blast } from "./explosion.ts";
 
 // The texture unit of each sampler. The camera takes the three after these.
 const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "litter", "turf", "sprigs", "whole", "slots", "shadow", "shadowClose", "skyMap", "groundMap"];
@@ -50,6 +52,15 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
   gl.linkProgram(program);
   return program;
 }
+const boom = blastShaders("vec3 shown(vec3 rgb,vec3 at) { return ir>.5 ? rgb : air(rgb,at); }\n");
+/** What burns, and since when: the launcher that was hit, and the drone that crashed. */
+function blasts(f: Flight<Plains>) {
+  const all: Blast[] = [],
+    { strike, wreck } = f;
+  if (strike && strike.left(f) <= 0) all.push({ at: [strike.x, strike.y, f.terrain.ground(strike.x, strike.y)], size: 1, since: -strike.left(f) });
+  if (wreck?.burns) all.push({ at: wreck.at, size: burst(f.drone.span ?? 0.5), since: wreck.since });
+  return all;
+}
 /** Start on the shaders. The graphics driver works on them side by side while the map is still loading. */
 export function prepare(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
@@ -67,8 +78,8 @@ export function prepare(canvas: HTMLCanvasElement) {
     grass: link(gl, shader.grassVertex, shader.grassFragment),
     thing: link(gl, target.thingVertex, target.thingFragment),
     mark: link(gl, target.markVertex, target.markFragment),
-    fire: link(gl, target.fireVertex, target.fireFragment),
-    spark: link(gl, target.sparkVertex, target.sparkFragment),
+    fire: link(gl, ...boom.fire),
+    spark: link(gl, ...boom.spark),
     trail: link(gl, target.trailVertex, target.trailFragment),
   };
 }
@@ -319,6 +330,7 @@ export class FlightScene implements Filmed {
   declare grass: Program;
   declare city: Program;
   declare target: target.TargetScene;
+  declare explosion: Explosion;
   /** What the camera does to the picture: glow, reflections in water, blur in motion. Without it one still gets the plain picture. */
   declare camera?: BeamCamera;
   declare shadows: ShadowMap[];
@@ -361,7 +373,8 @@ export class FlightScene implements Filmed {
     this.terrain = terrain;
     const [sky, land, city, plants, grass, thing, mark, fire, spark, trail] = (["sky", "land", "city", "plants", "grass", "thing", "mark", "fire", "spark", "trail"] as const).map((name) => finish(gl, programs[name]));
     Object.assign(this, { sky, land, city, plants, grass });
-    this.target = new target.TargetScene(gl, { thing, mark, fire, spark, trail });
+    this.target = new target.TargetScene(gl, { thing, mark, trail });
+    this.explosion = new Explosion(gl, { fire, spark });
     this.setHour(16);
     this.shadows = ["shadow", "shadowClose"].map((name) => shadowMap(gl, UNITS.indexOf(name), this.small ? 2048 : 4096));
     try {
@@ -655,9 +668,11 @@ export class FlightScene implements Filmed {
     // From high up nothing is close, so a far near plane keeps the depth of roofs and ground apart.
     this.lens.set([lens, lens * aspect, 1.000009, -2 * clamp(0.008 * above, 0.06, 15)]);
     this.waveTime = f.time;
-    const blast = target.TargetScene.blast(f),
-      [bx, by, bz] = blast;
-    this.heat = blast[3] ? [{ from: [bx, by, bz - 4], to: [bx + 4, by + 2, bz + 24], wide: 3, power: 0.3 }] : [];
+    // The last one lights what is round it.
+    const burning = blasts(f),
+      last = burning.at(-1),
+      blast = last ? [last.at[0], last.at[1], last.at[2] + 6 * last.size, shining(last.since) * last.size] : [0, 0, 0, 0];
+    this.heat = burning.map(({ at: [x, y, z], size }) => ({ from: [x, y, z + 2 * size], to: [x + 4 * size, y + 2 * size, z + 30 * size], wide: 3 * size, power: 0.3 }));
     // A long lens brings trees that are far away as near as those round the camera.
     const closer = Math.max(1, 0.72 * lens),
       woods = Math.min(WOODS * closer, CITY - 800);
@@ -774,15 +789,13 @@ export class FlightScene implements Filmed {
         put(this.sky);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
-      if (f.strike) {
-        gl.colorMask(true, true, true, false);
-        gl.enable(gl.BLEND);
-        gl.depthMask(false);
-        this.target.sheer(f, put);
-        gl.depthMask(true);
-        gl.disable(gl.BLEND);
-        gl.colorMask(true, true, true, true);
-      }
+      gl.enable(gl.BLEND);
+      gl.depthMask(false);
+      if (f.strike) this.target.sheer(f, put);
+      if (f.wreck?.burns && f.terrain.land(f.wreck.at[0], f.wreck.at[1]) !== 80) this.target.scorch(f.wreck.at, [19 * last!.size, 0, 0.92, 1], put);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      for (const one of burning) this.explosion.draw(one, put, [f.windX, f.windY]);
     };
     const now = performance.now(),
       dt = (now - this.drawn) / 1000;

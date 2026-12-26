@@ -82,18 +82,18 @@
             <span><kbd>Q</kbd><kbd>E</kbd> <span id="vertical">Climb / descend</span></span>
           </div>
           <span id="warning" role="status" hidden></span>
-          <span id="groundCue" hidden>Lift the left stick or press Q to take off</span>
+          <span id="groundCue" role="status" hidden>Press Q or lift the left stick to take off.</span>
           <div class="sr" id="readings"></div>
         </div>
         <div id="load" role="status">
           <span id="loadText">Loading Kramatorsk…</span><button id="retry" hidden>Reload</button>
         </div>
+        <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
         <div id="result" hidden>
           <p id="summary"></p>
-          <h2 id="title"></h2>
-          <p id="report" hidden></p>
+          <h2>Mission complete</h2>
+          <p id="report"></p>
           <button id="again" class="primary">Restart flight</button>
-          <button id="continue" hidden>Take off again</button>
         </div>
       </section>
       <div class="toolbar" role="group" aria-label="Flight controls">

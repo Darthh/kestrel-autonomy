@@ -14,11 +14,13 @@ import {
   courseLength,
   pad,
 } from "./pilot-model.ts";
-import type { DroneName, FlightMode, MapLabel, MapView, PilotWasm, Site, Sticks } from "./pilot-model.ts";
+import type { CameraPose, DroneName, FlightMode, MapLabel, MapView, PilotWasm, Site, Sticks } from "./pilot-model.ts";
 import { FlightScene, prepare } from "./pilot-scene.ts";
 import { drawHud, drawMap, target } from "./pilot-hud.ts";
 import { Strike } from "./pilot-strike.ts";
 import { distance, clock } from "./geography.ts";
+import { AGAIN, countdown } from "./touchdown.ts";
+import { burst } from "./explosion.ts";
 
 // pilot.html has every id looked up here.
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -97,6 +99,12 @@ function sample() {
 }
 function draw(force = false, input = sticks) {
   if (!scene || !visible() || !view.width) return;
+  if (f.wreck) {
+    scene.infrared = false;
+    onlooker ??= fromOutside(f.wreck);
+    scene.draw(...onlooker);
+    return;
+  }
   // A damped camera for the speed-controlled modes. In FPV, pitch and roll are body angles.
   const gust = running ? f.wind * 0.00037 : 0;
   if (f.strike?.tracking) follow();
@@ -109,6 +117,28 @@ function draw(force = false, input = sticks) {
   const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw, throttle }, input, force);
   // A paused view still fills in the towns and streets that are being built.
   if ((scene.pending || late) && !running) refill();
+}
+/** Where the last crash is seen from. */
+let onlooker: ReturnType<typeof fromOutside> | undefined;
+/** What an onlooker sees of the crash: from behind it if nothing stands in between there, or else from the next best side or height. */
+function fromOutside({ at: [x, y, z] }: NonNullable<typeof f.wreck>): [Flight<Plains>, CameraPose] {
+  const away = 14 + 95 * burst(f.drone.span ?? 0.5),
+    aim = z + 0.16 * away;
+  const places = [0.22, 0.6, 1.2, 2.5].flatMap((high) =>
+    [0.5, -0.5, 1.3, -1.3, 2.2, -2.2, Math.PI].map((turn) => {
+      const yaw = f.yaw + turn,
+        [east, north] = [x - away * Math.sin(yaw), y - away * Math.cos(yaw)];
+      return { yaw, x: east, y: north, z: Math.max(z + high * away, f.terrain.ground(east, north) + 4) };
+    })
+  );
+  const clear = (eye: (typeof places)[number]) =>
+    Array.from({ length: 20 }, (_, i) => i / 22).every((k) => {
+      const at = [eye.x + (x - eye.x) * k, eye.y + (y - eye.y) * k, eye.z + (aim - eye.z) * k] as const;
+      return !f.terrain.collision(...at) && at[2] > f.terrain.ground(at[0], at[1]) + 1;
+    });
+  const { yaw, ...eye } = places.find(clear) ?? places.at(-1)!;
+  // The flight as it would be there.
+  return [Object.assign(Object.create(f), eye), { yaw, roll: 0, pitch: Math.atan2(aim - eye.z, away), zoom: 1.3 / f.drone.lens }];
 }
 /** Turn the gimbal to the launcher. */
 function follow() {
@@ -208,7 +238,7 @@ function motor() {
   const { ctx, out, tone, band, hiss, whine, whineGain, rotors } = audio;
   const d = f.drone,
     now = ctx.currentTime;
-  const enabled = running && !f.grounded && $("sound").getAttribute("aria-pressed") === "true";
+  const enabled = running && !f.grounded && !f.wreck && $("sound").getAttribute("aria-pressed") === "true";
   out.gain.setTargetAtTime(enabled ? 0.025 : 0, now, 0.08);
   const thrust = Math.max(0.12, f.power),
     lift = Math.sqrt(thrust);
@@ -232,8 +262,8 @@ function tick(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000);
   last = now;
   // Do not fly through a long browser stall or a suspended tab.
-  if (elapsed > 1) return pause();
-  accumulator += elapsed * pace;
+  if (elapsed > 1 && !f.wreck) return pause();
+  accumulator += Math.min(elapsed, 1) * pace;
   // A graphics card that cannot keep up gets fewer pixels, until it can.
   late = Math.max(0, late + (elapsed > 0.028 ? 1 : -1));
   if (late > 45 && sharp > 0.5) {
@@ -253,7 +283,7 @@ function tick(now: number) {
   }
   const { strike } = f,
     before = strike && [strike.arrived, strike.phase].join();
-  while (accumulator >= DT && !f.outcome) {
+  while (accumulator >= DT && (!f.outcome || f.wreck)) {
     f.step(input);
     strike?.step(f);
     accumulator -= DT;
@@ -266,39 +296,32 @@ function tick(now: number) {
     look.zoom = 1;
     setTilt(f.drone.angle);
   }
-  if (grounded !== f.grounded) status();
-  if (f.outcome) {
+  if (grounded !== f.grounded) {
+    const range = guidance(f).range;
+    $("groundCue").textContent = `Landed${f.aboveRoof ? " on the roof" : ""}${f.mission && !strike && range > pad.radius ? `, ${distance(range)} from the pad` : ""}. Press Q or lift the left stick to take off.`;
+    status();
+  }
+  if (f.wreck) {
+    if (f.wreck.since >= AGAIN) return restart();
+    if ($("crash").hidden) {
+      $("crash").hidden = false;
+      $("why").textContent = f.outcome;
+      $("display").hidden = true;
+      screen.dataset.crashed = "";
+      setPace(1);
+      status();
+    }
+    const text = countdown(f.wreck.since);
+    if ($("countdown").textContent !== text) $("countdown").textContent = text;
+  } else if (f.outcome) {
     accumulator = 0;
     pause();
     $("display").hidden = false;
     $("result").hidden = false;
-    const goal = guidance(f);
-    const complete = f.mission && (strike ? f.outcome === "Back at base" : goal.complete);
-    $("title").textContent = complete
-      ? "Mission complete"
-      : f.outcome === "Landed" && f.aboveRoof
-        ? "Rooftop landing"
-        : f.outcome;
-    $("report").hidden = !f.mission;
     $("report").textContent = strike
-      ? complete
-        ? `Buk destroyed near ${strike.area.name}. It took ${clock(strike.marked)} to find and mark. The V-BAT lands itself at ${pad.name}.`
-        : strike.phase === "search"
-          ? "The Buk is still out there."
-          : "The Buk is marked, but the V-BAT did not come home."
-      : complete
-      ? pad.name +
-        " · " +
-        goal.range.toFixed(1) +
-        " m from centre · " +
-        Math.abs(f.vz).toFixed(1) +
-        " m/s descent"
-      : f.outcome === "Landed"
-        ? "Outside the pad. Take off again to finish the mission."
-        : distance(goal.range) + " from the pad. Try again in Normal for assisted braking.";
-    $("summary").textContent =
-      clock(f.time) + "  ·  " + distance(f.trip) + " flown  ·  " + f.v.toFixed(1) + " m/s";
-    $("continue").hidden = f.outcome !== "Landed" || complete;
+      ? `Buk destroyed near ${strike.area.name}. It took ${clock(strike.marked)} to find and mark. The V-BAT lands itself at ${pad.name}.`
+      : `${pad.name} · ${guidance(f).range.toFixed(1)} m from centre · ${f.touch.toFixed(1)} m/s descent`;
+    $("summary").textContent = clock(f.time) + "  ·  " + distance(f.trip) + " flown";
     $<HTMLButtonElement>("run").disabled = true;
     $("again").focus();
     draw(true);
@@ -313,7 +336,7 @@ function status() {
   $("groundCue").hidden = !f.grounded;
   $("cue").hidden = f.grounded || !!f.outcome;
   $("status").textContent = f.outcome
-    ? "Stopped"
+    ? f.wreck ? "Crashed" : "Mission complete"
     : running
       ? held
         ? "Loading"
@@ -323,11 +346,11 @@ function status() {
       : f.time
         ? "Paused"
         : "Ready";
-  $("runLabel").textContent = f.outcome ? "Ended" : running ? "Pause" : f.time ? "Resume" : "Fly";
+  $("runLabel").textContent = f.outcome && !f.wreck ? "Ended" : running ? "Pause" : f.time ? "Resume" : "Fly";
   $("runIcon").setAttribute("href", "assets/icons.svg#player-" + (running ? "pause" : "play"));
 }
 function fly() {
-  if (!f || running || f.outcome || !visible() || modal()) return;
+  if (!f || running || (f.outcome && !f.wreck) || !visible() || modal()) return;
   running = true;
   last = performance.now();
   screen.focus({ preventScroll: true });
@@ -348,8 +371,10 @@ function reset(start?: Site, height?: number) {
   pause();
   accumulator = 0;
   if (f.strike) {
-    // Another launcher, somewhere else, unless this one was only shown in the briefing.
-    if (f.time) f.strike = new Strike();
+    // Another launcher, somewhere else, unless this one was only shown in the briefing or the V-BAT was lost before it found it.
+    if (f.time && !(f.wreck && f.strike.phase === "search")) f.strike = new Strike();
+    f.strike.arrived = false;
+    f.strike.note = "";
     const { x, y } = f.strike.area;
     start = { ...pad, yaw: Math.atan2(x - pad.x, y - pad.y) / DEG };
     look.pan = 0;
@@ -360,12 +385,21 @@ function reset(start?: Site, height?: number) {
   setPace(1);
   f.reset(start, height);
   $<HTMLButtonElement>("run").disabled = false;
-  $("result").hidden = true;
+  $("result").hidden = $("crash").hidden = true;
+  onlooker = undefined;
+  delete screen.dataset.crashed;
+  $("groundCue").textContent = "Press Q or lift the left stick to take off.";
   $("again").textContent = f.mission ? "Restart mission" : "Restart flight";
   $("display").hidden = false;
   screen.focus({ preventScroll: true });
   status();
   draw(true);
+}
+/** Begin again. After a crash the flight goes on by itself. */
+function restart() {
+  const crashed = !!f.wreck;
+  reset();
+  if (crashed) fly();
 }
 /** Start the mission of the chosen drone: the V-BAT's strike, or the landing that the others practise. */
 function begin() {
@@ -396,15 +430,7 @@ document.addEventListener("fullscreenchange", () => {
   screen.focus({ preventScroll: true });
 });
 $<HTMLButtonElement>("run").onclick = () => (running ? pause() : fly());
-$("reset").onclick = $("again").onclick = () => reset();
-$("continue").onclick = () => {
-  f.takeoff();
-  $("result").hidden = true;
-  $<HTMLButtonElement>("run").disabled = false;
-  status();
-  draw(true);
-  screen.focus();
-};
+$("reset").onclick = $("again").onclick = restart;
 function selectDrone() {
   f.drone = drones[$<HTMLSelectElement>("drone").value as DroneName];
   screen.dataset.drone = $<HTMLSelectElement>("drone").value;
@@ -641,7 +667,11 @@ $("help").onclick = () => {
   $<HTMLDialogElement>("controls").showModal();
 };
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".close")) btn.onclick = () => btn.closest("dialog")!.close();
-for (const dialog of document.querySelectorAll("dialog")) dialog.onclose = () => screen.focus();
+for (const dialog of document.querySelectorAll("dialog"))
+  dialog.onclose = () => {
+    screen.focus();
+    if (f.wreck) fly();
+  };
 
 window.addEventListener("keydown", (e) => {
   if (!scene || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -665,7 +695,7 @@ window.addEventListener("keydown", (e) => {
       $<HTMLButtonElement>("run").click();
       break;
     case "KeyR":
-      reset();
+      restart();
       break;
     case "KeyF":
       full();
@@ -751,11 +781,12 @@ window.addEventListener("gamepaddisconnected", () => {
   pause();
   updatePad();
 });
-window.addEventListener("blur", pause);
+window.addEventListener("blur", () => f?.wreck || pause());
 window.addEventListener("pagehide", pause);
 window.frameElement?.addEventListener("pause-flight", pause);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
+  else if (f?.wreck) fly();
   else if (!running) draw(true); // a page opened in the background has not drawn anything yet
 });
 new ResizeObserver(resize).observe(view);

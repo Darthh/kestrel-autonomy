@@ -89,10 +89,10 @@ test("Mission guidance follows the short turn and scores only a safe touchdown i
     const angle = guidance({ x: pad.x - sign * 1, y: pad.y - 100, yaw: sign * (Math.PI * 2 - 0.01) }).turn;
     assert.ok(Math.sign(angle) === sign && Math.abs(angle) < 0.03);
   }
-  const atEdge = { x: pad.x + pad.radius, y: pad.y, yaw: 0, outcome: "Landed" };
+  const atEdge = { x: pad.x + pad.radius, y: pad.y, yaw: 0, grounded: true };
   assert.ok(guidance(atEdge).complete);
   assert.ok(!guidance({ ...atEdge, x: atEdge.x + 0.1 }).complete);
-  assert.ok(!guidance({ ...atEdge, outcome: "Hard landing" }).complete);
+  assert.ok(!guidance({ ...atEdge, grounded: false }).complete);
   assert.ok(!guidance({ ...atEdge, aboveRoof: true }).complete);
   for (let i = -12; i <= 12; i++)
     for (let j = -12; j <= 12; j++) {
@@ -121,7 +121,7 @@ test("Every town and district start stands on a flat roof with a clear approach 
     const z = map.roof(x, y)!;
     assert.ok(z > map.ground(x, y) + 2.3, name);
     for (const height of [0.2, 10, 38, 100]) assert.equal(map.collision(x, y, z + height), "", name);
-    assert.equal(map.collision(x, y, z - 0.2), "Building contact", name);
+    assert.equal(map.collision(x, y, z - 0.2), "Hit a building", name);
   }
 });
 
@@ -143,14 +143,14 @@ test("A hipped roof is solid up to its slope, and a fence only up to its top", n
   const middle = [0, 1].map((i) => house.ring.reduce((sum, p) => sum + p[i], 0) / 4);
   const [x, y] = middle;
   assert.equal(map.roof(x, y), null, "one cannot land on a pitched roof");
-  assert.equal(map.collision(x, y, house.top - 0.3), "Building contact");
+  assert.equal(map.collision(x, y, house.top - 0.3), "Hit a building");
   assert.equal(map.collision(x, y, house.top + 12), "");
   const [cx, cy] = house.ring[0].map((v, i) => v + (middle[i] - v) * 0.04);
-  assert.equal(map.collision(cx, cy, house.top - house.rise - 0.2), "Building contact");
-  assert.notEqual(map.collision(cx, cy, house.top - 0.2), "Building contact", "there is air over the eaves");
+  assert.equal(map.collision(cx, cy, house.top - house.rise - 0.2), "Hit a building");
+  assert.notEqual(map.collision(cx, cy, house.top - 0.2), "Hit a building", "there is air over the eaves");
   const fence = all.flatMap((block) => block.solids).find((s) => s.fence)!;
   const [fx, fy] = [0, 1].map((i) => fence.ring.reduce((sum, p) => sum + p[i], 0) / 4);
-  assert.equal(map.collision(fx, fy, fence.top - 0.5), "Fence contact");
+  assert.equal(map.collision(fx, fy, fence.top - 0.5), "Hit a fence");
 });
 
 test("One can fly down into a courtyard, and the river is water from bank to bank", needsEngine, () => {
@@ -269,7 +269,7 @@ test("The same stable trees drive rendering and collisions", () => {
     t.cover[COVER * i + i] = kind;
     const tree = t.object(i, i)!;
     assert.deepEqual(tree, t.object(i, i));
-    assert.equal(t.collision(tree.x, tree.y, tree.z + 2), "Tree contact");
+    assert.equal(t.collision(tree.x, tree.y, tree.z + 2), "Hit a tree");
     assert.equal(t.collision(tree.x, tree.y, tree.z + tree.height + 1), "");
     assert.equal(t.collision(tree.x + 8, tree.y, tree.z + 2), "");
   }

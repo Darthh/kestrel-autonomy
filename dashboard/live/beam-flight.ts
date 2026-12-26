@@ -6,8 +6,11 @@ import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import { craftFragment, craftVertex, plumeFragment, plumeVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { Hands, deflection, iris } from "./beam-surfaces.ts";
+import { Explosion, blastShaders, burst } from "./explosion.ts";
 import { fastest, jets } from "./jets.ts";
 import type { Jet } from "./jets.ts";
+import { Shape } from "./shapes.ts";
+import { BUMP, flare, touchdown } from "./touchdown.ts";
 
 /** What the sticks ask for, each from -1 to 1. */
 export interface Input {
@@ -23,6 +26,8 @@ export interface World {
   ground(x: number, y: number): number;
   /** Base and top of every building part over a point. */
   parts(x: number, y: number): [base: number, top: number][];
+  /** Whether a point lies on open water. */
+  water?(x: number, y: number): boolean;
 }
 
 /** The larger of each aircraft's wingspan and length in metres, or its width over the rotors. The models are drawn about 3 m wide. */
@@ -91,8 +96,17 @@ export class Flight {
   declare hands: Hands | null;
   /** How fast it turns on the spot, radians a second. */
   turning = 0;
+  /** On the ground: standing, or for a wing also rolling. */
   landed = false;
   crashed = false;
+  /** What went wrong, for how many seconds it lies there, and whether it burns. */
+  why = "";
+  since = 0;
+  burns = false;
+  /** Metres from its middle down to its wheels, or to its belly. */
+  legs = 0;
+  /** Its wheels are down. */
+  gear = false;
   /** Seconds in the air, and how many a full tank or battery gives.
    *  shortcut: its published range at top speed, burnt evenly; give each aircraft its endurance if hovering should cost more than cruising. */
   aloft = 0;
@@ -106,6 +120,7 @@ export class Flight {
     this.hands = jet ? new Hands() : null;
     this.hovers = proxy[id] === "multirotor";
     this.size = jet?.size ?? SIZES[id];
+    this.legs = this.belly;
     this.ceiling = jet?.ceiling ?? CEILING;
     [this.lean, this.rate] = jet ? [Math.acos(1 / jet.g), (jet.roll * Math.PI) / 180] : HANDLING[id].map((v) => (v * Math.PI) / 180);
     this.top = jet ? fastest(jet, 0) : topSpeed(id);
@@ -122,6 +137,25 @@ export class Flight {
 
   get speed() {
     return Math.hypot(...this.v);
+  }
+  /** Metres from its middle to where its body ends, below and above. */
+  get belly() {
+    return Math.min(1.5, this.size * 0.14);
+  }
+  /** The fastest that it may touch down, m/s. */
+  get fast() {
+    return this.hovers ? BUMP : 1.5 * this.slow + 5;
+  }
+  /** Metres from its wheels to what lies below. */
+  get height() {
+    const [x, y, z] = this.p;
+    return z - this.legs - this.surface(x, y, z);
+  }
+  lose(why: string, burns = true) {
+    this.crashed = true;
+    this.why = why;
+    this.burns = burns;
+    this.v = [0, 0, 0];
   }
   /** What is left in the tank or battery, 0 to 1. */
   get fuel() {
@@ -140,13 +174,16 @@ export class Flight {
   }
 
   step(input: Input, dt: number) {
-    if (this.crashed) return;
+    if (this.crashed) {
+      this.since += dt;
+      return;
+    }
     if (!this.landed) this.aloft += dt;
     // Without power it comes down, a wing in a glide.
     if (!this.fuel) input = { ...input, forward: this.hovers ? input.forward : -1, lift: Math.min(input.lift, -0.4) };
-    input = this.hovers ? this.homeward(input) : this.inside(input);
-    if (this.hovers) this.hover(input, dt);
-    else this.wing(input, dt);
+    if (this.hovers) this.hover((input = this.homeward(input)), dt);
+    else if (this.landed) this.taxi(input, dt);
+    else this.wing((input = this.inside(input)), dt);
     this.live(dt, input);
     if (this.p[2] > this.ceiling) {
       this.p[2] = this.ceiling;
@@ -159,6 +196,9 @@ export class Flight {
   /** Turn its rotors and move its surfaces. Someone else's flight has no input. */
   live(dt: number, input?: Input) {
     this.spin += dt * (this.landed ? 14 : 38);
+    // Of someone else only the throttle is known, which stands for how fast they go.
+    const speed = input ? this.speed : this.slow + this.throttle * (this.top - this.slow);
+    this.gear = !this.hovers && (this.landed || (speed < 1.2 * this.fast && this.height < 120));
     this.hands?.move(this, DRY, dt, input);
   }
   /** Near the edge of the map what hovers comes round to its middle by itself. */
@@ -209,7 +249,8 @@ export class Flight {
       change = [s * ahead + c * across, c * ahead - s * across].map((v, i) => (v - this.v[i]) * 0.9),
       held = Math.min(1, most / Math.hypot(...change, 1e-6));
     for (const i of [0, 1]) this.v[i] += change[i] * held * dt;
-    this.v[2] = ease(this.v[2], lift * Math.min(14, this.top * 0.45), 2.2, dt);
+    // The landing help slows it down over the last metres.
+    this.v[2] = ease(this.v[2], Math.max(lift * Math.min(14, this.top * 0.45), -flare(this.height)), 2.2, dt);
     // It leans into its acceleration, and into the wind of its own speed.
     const [ax, ay] = [0, 1].map((i) => change[i] * held + (0.65 * most * this.v[i]) / this.top);
     this.pitch = ease(this.pitch, -clamp(Math.atan((s * ax + c * ay) / G), -this.lean, this.lean), 7, dt);
@@ -221,13 +262,15 @@ export class Flight {
     return Math.min(this.lean, Math.acos(Math.min(0.99, (this.slow * 0.8) ** 2 / Math.max(this.speed, 1) ** 2)));
   }
   wing({ forward, right, turn, lift }: Input, dt: number) {
-    const { jet } = this;
+    const { jet, speed, height } = this,
+      // The landing help: slow and low it rounds out by itself and levels its wings, and on the way down it closes the throttle.
+      landing = speed < this.fast && lift <= 0;
     if (jet) this.top = fastest(jet, this.p[2]);
+    if (height < 100 && lift < -0.5 && forward <= 0) forward -= 0.45;
     this.throttle = clamp(this.throttle + forward * 0.45 * dt, 0, 1);
-    const wanted = clamp(right + turn, -1, 1) * this.steepest();
+    const wanted = clamp(right + turn, -1, 1) * Math.min(this.steepest(), landing ? 0.08 + 0.05 * Math.max(0, height) : Infinity);
     this.roll += clamp((wanted - this.roll) * 3, -this.rate, this.rate) * dt;
-    this.climb = ease(this.climb, lift * 0.55, 2.2, dt);
-    const speed = this.speed;
+    this.climb = ease(this.climb, Math.max(lift * 0.55, landing ? -Math.asin(Math.min(1, flare(height) / speed)) : -1), 2.2, dt);
     if (this.id === "xbat") this.steer = [lift + 0.6 * Math.abs(right + turn), right + turn].map((v, i) => ease(this.steer[i], clamp(v, -1, 1) * 0.2, 5, dt)) as [number, number];
     // A level, coordinated turn: the bank and the speed alone say how tight it is. Pulling hard costs speed.
     const pull = Math.tan(this.roll);
@@ -238,29 +281,77 @@ export class Flight {
     this.pitch = this.climb + 0.04 + 0.1 * Math.abs(this.roll) * (1 - this.throttle);
   }
 
+  /** A wing on its wheels rolls out, turns by its nose wheel, and flies again when it is fast enough. */
+  taxi({ forward, right, turn, lift }: Input, dt: number) {
+    this.throttle = clamp(this.throttle + forward * 0.45 * dt, 0, 1);
+    const { speed, slow } = this;
+    if (lift > 0.1 && speed > 0.9 * slow) {
+      this.landed = false;
+      this.climb = 0.08;
+      this.p[2] += 0.05;
+      this.v = this.ahead(speed);
+      return;
+    }
+    const gain = clamp((this.throttle * 1.6 * slow - speed) * 1.5, forward < 0 ? -10 : -5, this.jet ? 9 : 6);
+    this.yaw += clamp(right + turn, -1, 1) * Math.min(0.6, 4 / Math.max(speed, 1)) * Math.min(1, speed / 3) * dt;
+    this.climb = 0;
+    this.v = this.ahead(Math.max(0, speed + gain * dt));
+    this.pitch = ease(this.pitch, 0, 2, dt);
+    this.roll = ease(this.roll, 0, 5, dt);
+  }
+
   /** Go where the speed leads, unless something is in the way.
    *  shortcut: trees, traffic, wires and road bridges are not solid, add them to World.parts if flying low should matter. */
   move(dt: number) {
-    const steps = Math.max(1, Math.ceil((this.speed * dt) / 2)),
-      belly = Math.min(1.5, this.size * 0.14);
+    const { world, belly, legs, hovers } = this,
+      steps = Math.max(1, Math.ceil((this.speed * dt) / 2));
     for (let k = 0; k < steps; k++) {
-      const next = this.p.map((v, i) => v + (this.v[i] * dt) / steps) as Vec3;
-      const floor = this.surface(next[0], next[1], this.p[2] - belly + 0.6);
-      const wall = this.world.parts(next[0], next[1]).some(([base, top]) => next[2] + belly > base && next[2] - belly < top - 0.6);
-      if (!wall && next[2] - belly > floor) {
+      const { speed } = this,
+        next = this.p.map((v, i) => v + (this.v[i] * dt) / steps) as Vec3,
+        [x, y] = next;
+      const floor = this.surface(x, y, this.p[2] - legs + 0.6),
+        earth = world.ground(x, y),
+        // Ground that comes up under it.
+        rise = Math.max(0, earth - world.ground(this.p[0], this.p[1]));
+      const wall = world.parts(x, y).some(([base, top]) => next[2] + belly > base && next[2] - belly < top - 0.6);
+      if (wall) {
+        if (speed > BUMP || !(hovers || this.landed)) return this.lose("Hit a building");
+        this.v = [-0.4 * this.v[0], -0.4 * this.v[1], this.v[2] * 0.5]; // a bump
+        if (!hovers) this.v = [0, 0, (this.throttle = 0)];
+        return;
+      }
+      const wet = floor < earth + 0.5 && !!world.water?.(x, y);
+      if (this.landed && !hovers) {
+        // Its wheels follow the ground, up to where that ends or grows too steep.
+        const drop = this.p[2] - legs - floor;
+        if (drop > 0.6 && speed > 0.9 * this.slow) this.landed = false;
+        else if (drop > 0.6) return this.lose("Rolled over the edge");
+        else if (wet) return this.lose("Rolled into the water", speed > BUMP);
+        else if (rise > 0.25 * Math.hypot(x - this.p[0], y - this.p[1]) + 0.05 && speed > BUMP) return this.lose("Ground too uneven");
+        else next[2] = floor + legs;
         this.p = next;
         continue;
       }
-      if (!this.hovers || this.speed > 9) {
-        this.crashed = true;
-        this.v = [0, 0, 0];
-      } else if (wall) {
-        this.v = [-0.4 * this.v[0], -0.4 * this.v[1], this.v[2] * 0.5]; // a bump
-      } else {
-        this.p[2] = floor + belly;
+      if (next[2] - legs > floor) {
+        this.p = next;
+        continue;
+      }
+      const along = Math.hypot(this.v[0], this.v[1]),
+        reach = Math.max(4, this.size / 2),
+        tilt = [[reach, 0], [0, reach]].map(([a, b]) => world.ground(x + a, y + b) - world.ground(x - a, y - b)),
+        // A flat roof or deck is level, whatever lies below it.
+        slope = hovers || floor > earth + 0.5 ? 0 : Math.hypot(...tilt) / (2 * reach),
+        sink = -this.v[2] + (floor > earth + 0.5 ? 0 : (rise * steps) / dt);
+      const wrong = touchdown({ sink, speed: along, lean: hovers ? 0 : Math.abs(this.roll), slope }, this.fast);
+      if (wrong || wet) return this.lose(wet ? "Lost in the water" : wrong, !!wrong);
+      this.p[2] = floor + legs;
+      this.landed = true;
+      if (hovers) {
         this.v = [0, 0, 0];
         this.pitch = this.roll = 0;
-        this.landed = true;
+      } else {
+        this.climb = this.throttle = 0;
+        this.v = this.ahead(along);
       }
       return;
     }
@@ -295,7 +386,7 @@ export class Chase {
     const agl = p[2] - world.ground(p[0], p[1]);
     // Photos and shadows follow by how much of the city one sees, not by how far off the camera is.
     const rest = { aircraft: p, focus: p.map((v, i) => v + flight.v[i] * 0.6) as Vec3, distance: clamp(agl * 1.4 + 90, 120, 3200) };
-    if (this.first) {
+    if (this.first && !flight.crashed) {
       // A quadcopter's camera hangs level. The others show the horizon tilt.
       const axes = flight.axes(flight.hovers && flight.id !== "fpv" ? 0.3 : 1);
       const lens = aspect > 1 ? 1.05 : 1.4;
@@ -309,7 +400,9 @@ export class Chase {
       right: Vec3 = [Math.cos(yaw), -Math.sin(yaw), 0],
       up: Vec3 = [Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.sin(pitch), Math.cos(pitch)];
     const lens = aspect > 1 ? 1.35 : 1.7;
-    let reach = this.away * size + 1;
+    // It steps back from an explosion.
+    const back = flight.burns ? 1 - Math.exp(-2.5 * flight.since) : 0;
+    let reach = (this.away * size + 1) * (1 - back) + (14 + 95 * burst(size)) * back;
     const at = (d: number) => p.map((v, i) => v - forward[i] * d + up[i] * size * 0.28) as Vec3;
     // Come closer rather than look out from inside a building.
     for (let k = 0; k < 5; k++, reach *= 0.7) {
@@ -322,8 +415,27 @@ export class Chase {
   }
 }
 
+/** Wheels for a fighter, whose model has none: a nose leg and two main legs, from where its underside is there down to level ground. */
+function undercarriage(parts: MeshPart[], size: number): MeshPart {
+  const at = parts.filter(({ name }) => name === "Body").flatMap(({ vertices }) => Array.from({ length: vertices.length / 10 }, (_, i) => [vertices[10 * i], vertices[10 * i + 1], vertices[10 * i + 2]]));
+  const [front, rear, side] = [at.reduce((m, p) => Math.max(m, p[0]), -9), at.reduce((m, p) => Math.min(m, p[0]), 9), at.reduce((m, p) => Math.max(m, p[2]), 0)],
+    metre = Math.max(front - rear, 2 * side) / size,
+    ground = at.reduce((m, p) => Math.min(m, p[1]), 9) - 0.45 * metre,
+    shape = new Shape();
+  for (const [along, aside, wheel] of [[0.74, 0, 0.29], [0.36, -1.35, 0.4], [0.36, 1.35, 0.4]]) {
+    const [x, z, r] = [rear + along * (front - rear), aside * metre, wheel * metre],
+      near = at.filter((p) => Math.hypot(p[0] - x, p[2] - z) < 0.5 * metre).map((p) => p[1]),
+      top = near.length ? Math.min(...near) + 0.15 * metre : ground + 1.2 * metre;
+    shape.bar([x, ground + r, z], [x, top, z], 0.075 * metre, [0.72, 0.73, 0.72, 0.45], 0.1 * metre);
+    shape.bar([x, ground + r + 0.35 * metre, z], [x + 0.55 * metre, top, z], 0.04 * metre, [0.6, 0.61, 0.6, 0.45]);
+    shape.bar([x, ground + r, z - 0.13 * metre], [x, ground + r, z + 0.13 * metre], r, [0.022, 0.022, 0.024, 0.9], r, 18);
+    shape.bar([x, ground + r, z - 0.14 * metre], [x, ground + r, z + 0.14 * metre], 0.55 * r, [0.6, 0.6, 0.6, 0.4], 0.55 * r, 12);
+  }
+  return { name: "Gear", pivot: [0, 0, 0], axis: [0, 1, 0], reach: 0, vertices: new Float32Array(shape.data), indices: Uint32Array.from({ length: shape.data.length / 10 }, (_, i) => i) };
+}
 /** One program draws all aircraft of a scene, and another their jets. */
-const paints = new WeakMap<BeamScene, { craft: Program; plume: Program }>();
+const paints = new WeakMap<BeamScene, { craft: Program; plume: Program; explosion: Explosion }>();
+const boom = blastShaders("const float ir = 0.;\nfloat clouded(vec2 p) { return 1.; }\nvec3 shown(vec3 rgb,vec3 at) { return air(rgb,at); }\n");
 /** An aircraft in the scene, and its shadow on what lies below. */
 export class Craft implements Actor {
   flight: Flight | null = null;
@@ -337,6 +449,8 @@ export class Craft implements Actor {
   /** How large the model is in its own units, and how far its right wing reaches. */
   span = 3;
   tip = 1.5;
+  /** From its middle down to its wheels, or to its lowest point where it has none, in the model's own units. */
+  low = 0;
   parts: (Pick<MeshPart, "name" | "pivot" | "axis" | "reach"> & { vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] })[] = [];
   constructor(scene: BeamScene) {
     this.gl = scene.gl;
@@ -351,11 +465,18 @@ export class Craft implements Actor {
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
     if (this.id !== id) return; // another was asked for meanwhile, or it has left
-    if (!paints.has(this.scene)) paints.set(this.scene, { craft: this.scene.compile(craftVertex, craftFragment), plume: this.scene.compile(plumeVertex, plumeFragment) });
+    if (!paints.has(this.scene)) {
+      const { scene } = this,
+        // All are begun before the first is waited for, so the graphics driver works on them side by side.
+        [craft, plume, fire, spark] = ([[craftVertex, craftFragment], [plumeVertex, plumeFragment], boom.fire, boom.spark] as const).map(([v, f]) => scene.link(v, f)).map((p) => scene.finish(p));
+      paints.set(scene, { craft, plume, explosion: new Explosion(gl, { fire, spark }) });
+    }
     this.clear();
     const reach = [Infinity, -Infinity, Infinity, -Infinity];
+    if (Object.hasOwn(jets, id)) parts.push(undercarriage(parts, jets[id].size));
+    let low = 0;
+    for (const { name, pivot, vertices } of parts) if (!name.startsWith("Rotor_")) for (let i = 1; i < vertices.length; i += 10) low = Math.min(low, vertices[i] + pivot[1]);
     this.parts = parts
-      .filter(({ name }) => name !== "Gear") // flown with its wheels up
       .map(({ name, pivot, axis: about, reach: long, vertices, indices }) => {
         for (let i = 0; i < vertices.length; i += 10)
           for (const [k, axis] of [0, 2].entries()) {
@@ -378,6 +499,7 @@ export class Craft implements Actor {
         return { name, pivot, axis: about, reach: long, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
       });
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
+    this.low = -low;
     this.tip = Object.hasOwn(jets, id) ? 1e9 : reach[3]; // a jet has lamps of its own
   }
   clear() {
@@ -406,7 +528,7 @@ export class Craft implements Actor {
   }
   draw(_: BeamScene, use: (p: Program) => void, casting = false, panes = false) {
     const { flight, gl } = this;
-    if (!flight || !this.parts.length || (casting ? this.ghost : this.hidden)) return;
+    if (!flight || !this.parts.length || flight.burns || (casting ? this.ghost : this.hidden && !flight.crashed)) return;
     const { p, size, spin } = flight;
     const { forward, right, up } = flight.axes(),
       k = size / this.span,
@@ -423,7 +545,7 @@ export class Craft implements Actor {
     gl.uniform1i(at("ghost"), Number(this.ghost));
     gl.uniform1i(at("glass"), Number(panes));
     for (const part of this.parts) {
-      if ((part.name === "Glass") !== panes) continue;
+      if ((part.name === "Glass") !== panes || part.name === (flight.gear ? "Stowed" : "Gear")) continue;
       const turns = part.name.startsWith("Rotor_"),
         controls = flight.hands?.controls,
         a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : controls && part.name.startsWith("Hinge_") ? deflection(part.name, controls) : 0;
@@ -438,6 +560,14 @@ export class Craft implements Actor {
   }
   /** The canopy, and the jet or two behind it. */
   glow(scene: BeamScene, use: (p: Program) => void, shot: Shot) {
+    if (this.flight?.burns) {
+      const { p, legs, size, since } = this.flight,
+        [x, y, z] = [p[0], p[1], p[2] - legs],
+        big = burst(size);
+      paints.get(this.scene)?.explosion.draw({ at: [x, y, z], size: big, since }, use);
+      scene.heat.push({ from: [x, y, z + 2 * big], to: [x + 4 * big, y + 2 * big, z + 30 * big], wide: 3 * big, power: 0.3 });
+      return;
+    }
     this.canopy(scene, use);
     const aside = JETS[this.flight?.id ?? ""]?.[4] ?? 0;
     for (const side of aside ? [-aside, aside] : [0]) this.plume(scene, use, shot, side);

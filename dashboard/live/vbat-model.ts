@@ -1,5 +1,7 @@
 // V-BAT Sim: a night patrol in metres (x east, y north) and seconds. A cutter, its boats and helicopter, five kinds of vessels and a V-BAT
 // that searches for them. Nothing here draws or reads the page, so the tests play whole patrols. Sources of the figures: docs/COMMAND.md.
+import { AGAIN, flare } from "./touchdown.ts";
+
 export const KNOT = 1852 / 3600,
   NM = 1852,
   FOOT = 0.3048;
@@ -17,6 +19,8 @@ export type Kind = "skiff" | "lpv" | "panga" | "longliner" | "cargo";
 export interface Type {
   length: number;
   beam: number;
+  /** Metres above the sea that something can fly into it. */
+  high: number;
   /** Usual and top speed, m/s. */
   cruise: number;
   run: number;
@@ -31,23 +35,23 @@ export interface Type {
 }
 export const TYPES: Record<Kind, Type> = {
   skiff: {
-    length: 12, beam: 2.6, cruise: 18 * KNOT, run: 34 * KNOT, radar: 11000, search: 14000, infrared: 18000, lit: false, smuggler: true,
+    length: 12, beam: 2.6, high: 2, cruise: 18 * KNOT, run: 34 * KNOT, radar: 11000, search: 14000, infrared: 18000, lit: false, smuggler: true,
     look: "Open skiff, about 12 m. Three outboards, four people, fuel drums and wrapped bales. No lights, no AIS.",
   },
   lpv: {
-    length: 15, beam: 2.8, cruise: 10 * KNOT, run: 13 * KNOT, radar: 3500, search: 8000, infrared: 10000, lit: false, smuggler: true,
+    length: 15, beam: 2.8, high: 1.5, cruise: 10 * KNOT, run: 13 * KNOT, radar: 3500, search: 8000, infrared: 10000, lit: false, smuggler: true,
     look: "Low-profile vessel, about 15 m. Hull awash, small cabin, hot exhaust at the stern. No lights, no AIS.",
   },
   panga: {
-    length: 8, beam: 2, cruise: 3 * KNOT, run: 3 * KNOT, radar: 8000, search: 12000, infrared: 16000, lit: true,
+    length: 8, beam: 2, high: 2, cruise: 3 * KNOT, run: 3 * KNOT, radar: 8000, search: 12000, infrared: 16000, lit: true,
     look: "Open skiff, about 8 m. One outboard, two people hauling a net. One lamp, no AIS.",
   },
   longliner: {
-    length: 24, beam: 6.4, cruise: 6 * KNOT, run: 6 * KNOT, radar: 22000, search: 24000, infrared: 26000, lit: true,
+    length: 24, beam: 6.4, high: 9, cruise: 6 * KNOT, run: 6 * KNOT, radar: 22000, search: 24000, infrared: 26000, lit: true,
     look: "Longliner, about 24 m. Deck lights on, crew working the lines.",
   },
   cargo: {
-    length: 200, beam: 32, cruise: 16 * KNOT, run: 16 * KNOT, radar: 40000, search: 35000, infrared: 40000, lit: true,
+    length: 200, beam: 32, high: 26, cruise: 16 * KNOT, run: 16 * KNOT, radar: 40000, search: 35000, infrared: 40000, lit: true,
     look: "Container ship, about 200 m. Navigation lights on, steady course.",
   },
 };
@@ -117,7 +121,7 @@ export const ALERTS: Record<AlertKind, string> = {
   helicopter: "Request the helicopter",
   harmless: "Harmless, stand down",
 };
-export type Auto = "hand" | "point" | "orbit" | "search";
+export type Auto = "hand" | "point" | "orbit" | "search" | "land";
 /** What the pilot's hands ask for, each from -1 to 1. */
 export interface Hands {
   turn: number;
@@ -128,6 +132,8 @@ export interface Hands {
 export const DRONE = { slow: 45 * KNOT, cruise: 54 * KNOT, top: 81 * KNOT, floor: 150, ceiling: 3000, climb: 5, endurance: 12 * 3600, bank: 0.6 };
 /** Where the flight deck lies on the cutter: metres behind its middle and above the sea. */
 export const DECK = { aft: 40, high: 7.4 };
+/** The height above the sea at which it comes to the cutter to land, over the mast. */
+const OVERHEAD = DECK.high + 45;
 /** The side of the search box and of one of its cells, metres. */
 export const BOX = 40000,
   CELL = 1000;
@@ -171,8 +177,10 @@ function dice(seed: number) {
 
 export class Patrol {
   t = 0;
-  phase: "deck" | "launch" | "flying" | "over" = "deck";
-  cutter = { x: 0, y: 0, heading: Math.PI / 2, speed: 12 * KNOT, length: 127.4, beam: 16.5 };
+  phase: "deck" | "launch" | "flying" | "landing" | "crashed" | "over" = "deck";
+  /** The V-BAT that was lost last: when, why, and the ship it lies on. It lies where the drone is. */
+  wreck = { since: 0, why: "", on: null as { heading: number; speed: number } | null };
+  cutter = { x: 0, y: 0, heading: Math.PI / 2, speed: 12 * KNOT, length: 127.4, beam: 16.5, high: 18 };
   drone = { x: 0, y: 0, z: 0, heading: Math.PI / 2, pitch: Math.PI / 2, bank: 0, speed: 0, wantZ: 600, wantSpeed: DRONE.cruise as number, auto: "hand" as Auto, airborne: 0, went: 0 };
   /** The gimbal: compass direction and elevation of the view, its width in radians, and which picture it shows. */
   camera = { on: false, az: Math.PI / 2, el: -0.12, width: 0.7, infrared: false, lock: null as Track | null, lost: 0 };
@@ -192,6 +200,10 @@ export class Patrol {
   tally = { alerts: 0, wrong: 0, innocent: 0, heard: 0, reports: 0 };
   private random: () => number;
   private due = { radar: 0, search: 0, over: 0 };
+  /** When the first V-BAT took off, what went on before the debrief, and m/s east and north while it lands. */
+  private began: number | undefined;
+  private before = this.phase;
+  private drift: Point = { x: 0, y: 0 };
 
   constructor(seed = 1) {
     const random = (this.random = dice(seed));
@@ -232,7 +244,40 @@ export class Patrol {
     if (this.phase !== "deck") return;
     this.phase = "launch";
     this.drone.went = this.t;
+    this.began ??= this.t;
     this.say("Stone", "Green deck. V-BAT is cleared to launch.");
+  }
+  /** Back to the cutter, or, asked again, back to the pilot's hands. */
+  land() {
+    if (this.phase !== "flying") return;
+    if (this.drone.auto === "land") return this.steer("hand");
+    this.searching = false;
+    this.camera.on = false;
+    this.camera.lock = null;
+    this.steer("land");
+    this.say("Stone", "Flight deck is clear. Bring it home.");
+  }
+  /** A full tank, on its tail on the flight deck. */
+  private ready() {
+    this.phase = "deck";
+    Object.assign(this.drone, { pitch: Math.PI / 2, bank: 0, speed: 0, wantZ: 600, wantSpeed: DRONE.cruise, auto: "hand", airborne: 0 });
+    this.board();
+  }
+  private lose(why: string, on: { heading: number; speed: number } | null = null) {
+    this.phase = "crashed";
+    this.wreck = { since: this.t, why, on };
+    this.searching = false;
+    this.camera.on = false;
+    this.camera.lock = null;
+    this.drone.auto = "hand";
+    this.drone.speed = 0;
+    this.say("Stone", `${why}. We are getting another V-BAT on deck.`, "bad");
+  }
+  /** The night goes on after the debrief. */
+  goOn() {
+    if (this.phase !== "over") return;
+    this.phase = this.before;
+    this.due.over = Infinity;
   }
   get smugglers() {
     return this.vessels.filter((v) => TYPES[v.kind].smuggler);
@@ -250,13 +295,13 @@ export class Patrol {
     this.board();
     for (const unit of this.units) if (unit.state !== "aboard") this.send(unit, dt);
     this.relieve();
-    if (this.phase === "flying") {
+    if (this.phase === "flying" || this.phase === "landing") {
       this.sense();
       this.film(dt);
     }
     if (this.smugglers.every((v) => v.held !== undefined || v.escaped)) {
       this.due.over ||= this.t + 8;
-      if (this.t > this.due.over) this.phase = "over";
+      if (this.t > this.due.over && this.phase !== "crashed") (this.before = this.phase), (this.phase = "over");
     }
   }
 
@@ -297,8 +342,8 @@ export class Patrol {
       goal = this.tracks.filter((k) => k.status === "suspect").sort((a, b) => apart(a, c) - apart(b, c))[0];
     const near = goal && apart(goal, c) < 1500;
     const heading = goal ? bearing(c, goal) : Math.PI / 2;
-    // A drone on its way off the deck needs a steady ship.
-    const steady = this.phase !== "flying";
+    // A drone on its way off the deck or onto it needs a steady ship.
+    const steady = this.phase === "launch" || this.phase === "landing";
     c.heading = wrap(c.heading + clamp(wrap((steady ? c.heading : heading) - c.heading), -0.03 * dt, 0.03 * dt));
     c.speed += clamp((goal ? (near ? 5 : 28) : 12) * KNOT - c.speed, -0.15 * dt, 0.15 * dt);
     Object.assign(c, ahead(c, c.heading, c.speed * dt));
@@ -347,10 +392,20 @@ export class Patrol {
       d.airborne = off;
       return;
     }
+    if (this.phase === "crashed") {
+      const { since, on } = this.wreck;
+      if (on) Object.assign(d, ahead(d, on.heading, on.speed * dt));
+      if (this.t - since < AGAIN) return;
+      this.ready();
+      return this.launch();
+    }
+    if (this.phase === "landing") return this.settle(dt);
     if (this.phase !== "flying") return;
     d.airborne += dt;
     if (hands.turn) d.auto = "hand";
-    d.wantZ = clamp(d.wantZ + hands.climb * 60 * dt, DRONE.floor, DRONE.ceiling);
+    // The autopilot stops at its floor. Who still holds the key down there goes on, slowly, into the sea.
+    const low = d.z < DRONE.floor + 5;
+    d.wantZ = clamp(d.wantZ + hands.climb * (low ? 20 : 60) * dt, low ? -20 : DRONE.floor, DRONE.ceiling);
     d.wantSpeed = clamp(d.wantSpeed + hands.throttle * 6 * dt, DRONE.slow, DRONE.top);
     let bank = hands.turn * DRONE.bank;
     const circle = (centre: Point, radius: number) => {
@@ -365,16 +420,58 @@ export class Patrol {
     else if (d.auto === "orbit") {
       if (this.selected) heading = circle(this.reckon(this.selected), ORBIT);
       else d.auto = "hand";
+    } else if (d.auto === "land") {
+      const { deck } = this,
+        left = apart(d, deck),
+        high = d.z > OVERHEAD + 8;
+      d.wantZ = OVERHEAD;
+      d.wantSpeed = left < 1500 ? DRONE.slow : 70 * KNOT;
+      heading = high && left < 1500 ? circle(deck, 700) : bearing(d, deck);
+      if (left < 200 && !high) {
+        this.phase = "landing";
+        this.drift = ahead({ x: 0, y: 0 }, d.heading, d.speed);
+        return;
+      }
     }
     if (heading !== undefined) bank = clamp(wrap(heading - d.heading) * 1.4, -DRONE.bank, DRONE.bank);
     d.bank += clamp(bank - d.bank, -0.9 * dt, 0.9 * dt);
     d.speed += clamp(d.wantSpeed - d.speed, -1.2 * dt, 1.2 * dt);
     d.heading = wrap(d.heading + ((9.81 * Math.tan(d.bank)) / d.speed) * dt);
-    const climb = clamp((d.wantZ - d.z) * 0.25, -DRONE.climb, DRONE.climb);
+    const climb = clamp((d.wantZ - d.z) * 0.25, d.auto === "land" ? -8 : -DRONE.climb, DRONE.climb);
     d.pitch += clamp(0.04 + climb / d.speed - d.pitch, -0.3 * dt, 0.3 * dt);
     d.z += climb * dt;
     Object.assign(d, ahead(d, d.heading, d.speed * dt));
     for (const v of this.smugglers) if (Math.hypot(apart(v, d), d.z) < HEARD) this.alarm(v, d, true);
+    if (d.z > 30) return;
+    for (const ship of [this.cutter, ...this.vessels.map((v) => ({ ...v, ...TYPES[v.kind] }))]) {
+      const off = apart(ship, d),
+        angle = bearing(ship, d) - ship.heading;
+      if (d.z < ship.high && Math.abs(off * Math.cos(angle)) < ship.length / 2 && Math.abs(off * Math.sin(angle)) < ship.beam / 2) return this.lose(ship === this.cutter ? "Hit the cutter" : "Hit a ship", ship);
+    }
+    if (d.z > 0.5) return;
+    d.z = 0;
+    this.lose("Lost in the water");
+  }
+  /** Up on its tail, over the flight deck of the moving ship, and down onto it. */
+  private settle(dt: number) {
+    const { drone: d, drift, deck, cutter } = this,
+      left = apart(d, deck),
+      // It can always still stop at 2 m/s².
+      closing = ahead(ahead({ x: 0, y: 0 }, bearing(d, deck), Math.min(DRONE.slow, 2 * Math.sqrt(left), 0.8 * left)), cutter.heading, cutter.speed),
+      pull = Math.min(1, (4 * dt) / (apart(closing, drift) || 1));
+    drift.x += (closing.x - drift.x) * pull;
+    drift.y += (closing.y - drift.y) * pull;
+    d.x += drift.x * dt;
+    d.y += drift.y * dt;
+    d.speed = Math.hypot(drift.x, drift.y);
+    d.airborne += dt;
+    d.bank -= clamp(d.bank, -0.9 * dt, 0.9 * dt);
+    d.pitch = Math.min(Math.PI / 2, d.pitch + (Math.PI / 18) * dt);
+    if (d.pitch > 1.4) d.heading = wrap(d.heading + clamp(wrap(cutter.heading - d.heading), -0.5 * dt, 0.5 * dt));
+    d.z += left < 2 && d.pitch > 1.5 ? -Math.min(DRONE.climb, flare(d.z - deck.z)) * dt : clamp(OVERHEAD - d.z, -DRONE.climb * dt, DRONE.climb * dt);
+    if (d.z > deck.z) return;
+    this.ready();
+    this.say("Stone", "On deck. We are refuelling it, launch when you like.", "good");
   }
 
   trackOf(v: Vessel) {
@@ -424,6 +521,7 @@ export class Patrol {
   }
   lock(track: Track | null) {
     const { camera } = this;
+    if (this.phase === "deck" || this.phase === "crashed") return;
     camera.lock = track;
     camera.lost = 0;
     if (!track) return;
@@ -496,7 +594,7 @@ export class Patrol {
 
   /** Tell the cutter something about a contact. */
   alert(kind: AlertKind, track = this.selected) {
-    if (this.phase !== "flying") return;
+    if (this.began === undefined) return;
     if (!track) return this.say("V-BAT", "Select a contact first.");
     const { vessel } = track,
       smuggler = !!TYPES[vessel.kind].smuggler,
@@ -634,7 +732,7 @@ export class Patrol {
   /** The debrief: points, one row each. */
   score(): { label: string; points: number }[] {
     const held = this.smugglers.filter((v) => v.held !== undefined),
-      last = Math.max(0, ...held.map((v) => v.held! - this.drone.went)),
+      last = Math.max(0, ...held.map((v) => v.held! - (this.began ?? 0))),
       marked = this.bales.filter((b) => b.marked).length;
     return [
       { label: `Smuggling boats stopped: ${held.length} of ${this.smugglers.length}`, points: 300 * held.length },

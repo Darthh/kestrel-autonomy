@@ -43,6 +43,8 @@ sw.addEventListener("message", (e) => {
     "lighting.js",
     "beam-effects.js",
     "photo-layers.js",
+    "explosion.js",
+    "touchdown.js",
     "assets/flight/sky.bin",
     "assets/flight/ground.bin",
     "assets/plains/fields-preview.webp",
