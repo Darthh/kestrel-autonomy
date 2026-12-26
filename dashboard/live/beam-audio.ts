@@ -1,12 +1,12 @@
+import { JETS } from "./beam-flight.ts";
 import type { Flight } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
 import type { BeamScene } from "./beam-scene.ts";
 
-const jets = new Set(["xbat", "rq4b", "x47b", "neuron", "avenger", "mq28", "shahed238"]);
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 export function engine(f: Flight) {
-  if (jets.has(f.id)) return "jet";
+  if (JETS[f.id]) return "jet";
   if (f.id === "mq8b" || f.id === "mq8c" || f.id === "ghostx") return "heli";
   return f.hovers ? "rotor" : "prop";
 }

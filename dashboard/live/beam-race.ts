@@ -6,7 +6,7 @@ import type { Actor, BeamScene, Program } from "./beam-scene.ts";
 import { ringFragment, ringVertex } from "./beam-shaders.ts";
 
 export interface Course {
-  /** Best runs are kept under it, here and on the leaderboards: give a course another one when its rings move. */
+  /** Best runs are kept under it, here and on the leaderboards: give a course another one when its rings move, or when the aircraft fly differently. */
   id: string;
   name: string;
   /** Of the rings, metres. */
@@ -18,23 +18,23 @@ export const COURSES: Record<string, Course[]> = {
   "san-diego": [
     // Up Broadway between the towers, down into Petco Park, over the Convention Center and the Rady Shell, between the Grand Hyatt's
     // two towers and across the deck of USS Midway.
-    { id: "towers-1", name: "Downtown Towers", radius: 14, rings: [
+    { id: "towers-2", name: "Downtown Towers", radius: 14, rings: [
       [8380, -8955, 38], [8905, -8955, 38], [9385, -8955, 45], [9775, -9560, 78], [9795, -9850, 40], [9420, -10080, 75], [8990, -10150, 46], [8575, -9850, 50],
       [8742, -9580, 78], [8750, -9195, 62], [8090, -9168, 42],
     ] },
     // From the airport's end of the bay under the Coronado Bridge, along the fleet and back to the Hotel del Coronado.
-    { id: "bridge-1", name: "Coronado Bridge", radius: 26, rings: [
+    { id: "bridge-2", name: "Coronado Bridge", radius: 26, rings: [
       [6900, -8250, 45], [7750, -9500, 40], [8900, -10700, 40], [9900, -11350, 36], [10150, -11825, 31], [11500, -12750, 45], [10900, -13600, 60], [9100, -13500, 70], [7680, -12880, 65],
     ] },
-    { id: "la-jolla-1", name: "La Jolla Coast", radius: 26, rings: [
+    { id: "la-jolla-2", name: "La Jolla Coast", radius: 26, rings: [
       [130, -150, 42], [-1350, 1900, 40], [-2050, 3900, 45], [-1750, 5650, 40], [-1050, 6200, 45], [430, 7760, 42], [650, 10250, 125], [2238, 9395, 185],
     ] },
   ],
   "north-county": [
-    { id: "harbor-1", name: "Oceanside Harbor", radius: 16, rings: [
+    { id: "harbor-2", name: "Oceanside Harbor", radius: 16, rings: [
       [-11500, 300, 32], [-11760, 900, 32], [-12250, 2000, 32], [-12450, 2700, 35], [-12950, 3600, 35], [-12100, 3300, 40], [-11348, 1180, 48],
     ] },
-    { id: "coast-1", name: "Coast Run", radius: 28, rings: [
+    { id: "coast-2", name: "Coast Run", radius: 28, rings: [
       [-11800, 900, 45], [-10300, -900, 45], [-8500, -2900, 55], [-6500, -5600, 60], [-5254, -6715, 80], [-3700, -8900, 110], [-2650, -10350, 60], [-4700, -10750, 45], [-4240, -13000, 45], [-3480, -15156, 45],
     ] },
   ],

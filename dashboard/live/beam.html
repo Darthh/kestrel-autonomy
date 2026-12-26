@@ -144,8 +144,15 @@
       <dialog id="hangar" aria-labelledby="hangar-title">
         <form method="dialog">
           <h2 id="hangar-title">Pick an aircraft</h2>
+          <div id="kinds" role="group" aria-label="Kind of aircraft">
+            <button type="button" data-kind="" aria-pressed="true">All</button>
+            <button type="button" data-kind="reusable" aria-pressed="false">Reusable drones</button>
+            <button type="button" data-kind="single" aria-pressed="false">Single-use drones</button>
+            <button type="button" data-kind="jets" aria-pressed="false">Jets</button>
+          </div>
           <div id="aircraft" role="group" aria-label="Aircraft"></div>
           <div class="picked">
+            <p id="no-aircraft" role="status" hidden>Jets are coming later. Until then, pick a drone from the other groups.</p>
             <canvas id="preview" width="720" height="440" role="img" aria-label="The aircraft you picked"></canvas>
             <h3 id="picked"></h3>
             <p id="picked-facts"></p>
@@ -160,7 +167,7 @@
               <p id="enlist" hidden><a id="enlist-link">Sign in</a> to put your next time on it.</p>
             </section>
             <div class="deck">
-              <button value="fly" class="go">Fly it</button>
+              <button value="fly" id="take-off" class="go">Fly it</button>
               <button value="">Cancel</button>
             </div>
           </div>

@@ -79,7 +79,7 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 ### Fly a drone round the city
 
-**Fly a drone** opens the hangar, which shows each aircraft with the flag of its lead developer's country. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
+**Fly a drone** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones** and **Single-use drones**. **Jets** is empty until some are added. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
 
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ The instruments show the horizon, speed, climb, heading, pitch, roll, throttle, 
 
 **Battery** or **Fuel** shows what is left and for how long. A full one lasts for the aircraft's published range at its top speed: 24 minutes for a Mavic 3, four hours for an MQ-9. Empty, a multirotor sinks to the ground and a fixed wing glides down. **Restart** fills it up. In a race it stays full.
 
-This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
+This is a light flight model for fun. Each aircraft has its real size and top speed and never stalls. A wing turns as its bank and speed allow: at 60% throttle, a quarter turn takes the X-BAT 7 seconds, an MQ-9 16 and an RQ-4B 40. How steeply and how quickly each one banks is an estimate by its kind, because the makers publish neither. The seven jets show their exhaust, stronger with more throttle. Above 70% the X-BAT lights its afterburner, and its nozzle draws in and opens as it does so. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
 ### Race against your best run, and everyone else's
 
@@ -119,7 +119,7 @@ This is a light flight model for fun. Each aircraft has its real size and top sp
 
 You start in the air a few seconds before the first ring. Fly through the orange ring; the next one is white. A tag shows how far it is, and an arrow points the way when it is out of view. The clock starts at the first ring and stops at the last, and a missed ring has to be flown through before the next one counts. **R** starts again.
 
-Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Your runs are kept in your browser, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a jet.
+Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Your runs are kept in your browser, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a wing. Downtown Towers is too tight for a jet to stay on course.
 
 The hangar shows a **leaderboard** for the course and aircraft you picked: the ten best times, one for each pilot. Everyone can read it. A race you finish while signed in goes on it under your username if it is your best, and you are told your place. Times flown before you signed in stay on your device. The server ([`worker/races.ts`](../worker/races.ts)) takes the page's word for how long a race took and refuses only what the aircraft could not fly at its top speed, so someone who tampers with the page can put up a false time.
 

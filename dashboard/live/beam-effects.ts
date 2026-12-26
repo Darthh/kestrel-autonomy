@@ -1,4 +1,5 @@
 // The flight camera. The station's survey and replay cameras still draw directly into their canvas.
+import type { Vec3 } from "./beam-model.ts";
 import type { BeamScene, Program, Shot } from "./beam-scene.ts";
 
 const screen = `
@@ -29,6 +30,8 @@ uniform sampler2D picture, depth, bright;
 uniform mat3 previous;
 uniform vec3 travel;
 uniform float shutter;
+uniform vec3 hot, cool; // from the camera: right, up and ahead to a jet's nozzle, and to where its gas has cooled
+uniform vec2 heat;      // how thick it is, metres, and how hot
 out vec4 color;
 float metres(vec2 p) {
   return lens.w/(2.*texture(depth,p).r-1.-lens.z);
@@ -63,13 +66,27 @@ vec3 reflected(vec3 base,vec3 p) {
   }
   return base;
 }
+// Hot gas bends the light that comes through it: where to look instead, as an offset on the picture.
+vec2 shimmer() {
+  vec3 ray = normalize(vec3((uv*2.-1.)/lens.xy,1.)), way = cool-hot;
+  // The point of the jet's middle line that the ray comes nearest to.
+  float a = dot(way,way), b = dot(way,ray), t = clamp((dot(hot,ray)*b-dot(hot,way))/max(a-b*b,1.e-4),0.,1.);
+  vec3 p = hot+way*t;
+  float off = length(p-ray*dot(p,ray)), wide = heat.x*(1.+2.*t);
+  if (heat.y<=0. || p.z<.5 || off>2.*wide || metres(uv)<p.z-heat.x) return vec2(0.);
+  float along = t*sqrt(a)/heat.x;
+  vec2 cell = vec2(along*1.3-seconds*26.,dot(p-ray*dot(p,ray),vec3(1.))/heat.x*2.2);
+  vec2 bend = vec2(noise(cell),noise(cell+37.))-.5;
+  // The further behind the gas something lies, the more it wavers: the nozzle itself hardly does.
+  return bend*heat.y*heat.x*.22*exp(-off*off/(wide*wide))*(1.-t)*clamp((metres(uv)-p.z)/40.,0.,1.)*lens.xy/p.z;
+}
 vec3 halo(float level) {
   vec2 r = exp2(level)*.7/vec2(textureSize(bright,0));
   return .25*(textureLod(bright,uv+r,level).rgb+textureLod(bright,uv-r,level).rgb
             +textureLod(bright,uv+vec2(r.x,-r.y),level).rgb+textureLod(bright,uv+vec2(-r.x,r.y),level).rgb);
 }
 void main() {
-  vec4 pixel = texture(picture,uv);
+  vec4 pixel = texture(picture,uv+shimmer());
   vec3 p = vec3((uv*2.-1.)/lens.xy,1.)*metres(uv);
   // Alpha identifies the aircraft (0), water (.5), and all other surfaces (1).
   vec3 rgb = pixel.rgb;
@@ -207,6 +224,11 @@ export class BeamCamera {
     gl.uniform3fv(at("travel"), travel);
     gl.uniform4fv(at("lens"), this.scene.lens);
     gl.uniform1f(at("seconds"), this.scene.waveTime);
+    // shortcut: only the first jet shimmers, one's own; loop over them if formations should.
+    const [jet] = this.scene.heat,
+      seen = (p: Vec3) => [shot.right, shot.up, shot.forward].map((axis) => axis.reduce((sum, v, i) => sum + v * (p[i] - shot.eye[i]), 0));
+    gl.uniform2f(at("heat"), jet?.wide ?? 0, jet?.power ?? 0);
+    if (jet) for (const [name, p] of [["hot", jet.from], ["cool", jet.to]] as const) gl.uniform3fv(at(name), seen(p));
     gl.uniform1f(at("shutter"), continuous ? Math.min(.85, .013 / dt) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.last = shot;

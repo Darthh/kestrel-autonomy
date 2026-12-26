@@ -5,7 +5,7 @@ import { models, specs } from "../../dashboard/live/airframes.ts";
 import { Area } from "../../dashboard/live/beam-area.ts";
 import { CITIES, COMPANIES, LANDMARKS, TOWNS, project } from "../../dashboard/live/beam-labels.ts";
 import { engine, power, surf, trafficSound } from "../../dashboard/live/beam-audio.ts";
-import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
+import { Chase, Flight, JETS, burning, opening } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
 import { cross, dot } from "../../dashboard/live/beam-model.ts";
 
@@ -22,8 +22,9 @@ const fly = (flight: Flight, input: Partial<Input>, seconds: number) => {
 };
 
 test("every aircraft in the hangar flies, keeps to its top speed and stays inside the city", () => {
+  const county: World = { ...world, half: [21500, 28000] };
   for (const id of Object.keys(models)) {
-    const flight = new Flight(id, world, [500, 500], 1);
+    const flight = new Flight(id, county, [13000, 500], 1);
     const top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
     assert.ok(flight.size > 0.2 && flight.size < 45 && flight.top === top && flight.slow < top, id);
     fly(flight, { forward: 1 }, 25);
@@ -31,9 +32,9 @@ test("every aircraft in the hangar flies, keeps to its top speed and stays insid
     let furthest = 0;
     for (let k = 0; k < 90; k++) {
       fly(flight, { forward: 1 }, 1);
-      furthest = Math.max(furthest, Math.abs(flight.p[0]), Math.abs(flight.p[1]));
+      furthest = Math.max(furthest, Math.abs(flight.p[0]));
     }
-    assert.ok(!flight.crashed && furthest < world.half[0] + 400, `${id} went ${furthest} m out`);
+    assert.ok(!flight.crashed && furthest < county.half[0] + 100, `${id} went ${furthest} m out`);
   }
 });
 
@@ -55,7 +56,7 @@ test("a battery or tank lasts for its published range, and an empty one brings t
 test("sticks turn and climb the way they point", () => {
   for (const id of ["mavic3", "tb2"]) {
     const flight = new Flight(id, world, [0, -1000], 0);
-    fly(flight, { turn: 1 }, 1);
+    fly(flight, { turn: 1 }, 3);
     assert.ok(flight.yaw > 0.1, "right is clockwise");
     const before = flight.p[2];
     fly(flight, { lift: 1 }, 2);
@@ -65,6 +66,30 @@ test("sticks turn and climb the way they point", () => {
   }
   const drone = fly(new Flight("mavic3", world, [0, -1000], 0), { right: 1 }, 2);
   assert.ok(drone.p[0] > 5 && Math.abs(drone.p[1] + 1000) < 0.1 && drone.roll > 0);
+});
+
+test("each aircraft turns as its kind does: a wing by its bank and speed, a big one slowly", () => {
+  /** Radians a second once it is in the turn, and the steepest bank on the way there. */
+  const turn = (id: string, throttle: number) => {
+    const flight = new Flight(id, { ...world, half: [1e6, 1e6] }, [0, -1000], 0);
+    flight.throttle = throttle;
+    flight.v = flight.ahead(flight.speedAsked());
+    fly(flight, { right: 1 }, 20);
+    const { yaw, roll, speed } = flight;
+    fly(flight, { right: 1 }, 1);
+    return { rate: flight.yaw - yaw, roll, speed };
+  };
+  for (const id of Object.keys(models)) {
+    if (new Flight(id, world, [0, -1000], 0).hovers) continue;
+    const { rate, roll, speed } = turn(id, 0.5);
+    assert.ok(Math.abs(rate - (9.81 * Math.tan(roll)) / speed) < 0.02 * rate, `${id} turns at ${rate}`);
+    assert.ok(roll > 0.4 && roll < 1.4, `${id} banks ${roll}`);
+  }
+  assert.ok(turn("rq4b", 0.5).rate < 0.06 && turn("xbat", 0.5).rate > 4 * turn("rq4b", 0.5).rate, "a Global Hawk takes minutes for a circle, a jet fighter does not");
+  assert.ok(turn("mq9", 0).roll < turn("mq9", 0.5).roll + 1e-6 && turn("xbat", 0).roll < 0.95, "slow wings cannot carry a steep bank");
+  // On the spot, a helicopter comes round slower than a racing quadcopter.
+  const spun = (id: string) => fly(new Flight(id, world, [0, -1000], 0), { turn: 1 }, 1).yaw;
+  assert.ok(spun("mq8c") < 0.6 && spun("fpv") > 2);
 });
 
 test("towers stop an aircraft, and a slow drone can land and take off again", () => {
@@ -134,6 +159,21 @@ test("flight sound follows the engine type and power demand", () => {
   }
   for (const name of ["rotor", "heli", "prop", "jet", "surf", "car", "air"]) {
     assert.ok(readFileSync(new URL(`../../dashboard/live/assets/flight/${name}.mp3`, import.meta.url)).length > 10000);
+  }
+});
+
+test("the X-BAT's nozzle draws in as it speeds up and opens wide for the afterburner, which no other jet has", () => {
+  const at = (id: string, throttle: number) => {
+    const flight = new Flight(id, world, [0, -1000], 0);
+    flight.throttle = throttle;
+    return flight;
+  };
+  const [idle, half, dry, lit] = [0, 0.4, 0.7, 1].map((throttle) => opening(at("xbat", throttle)));
+  assert.ok(idle > half && half > dry && lit > idle, `${[idle, half, dry, lit]}`);
+  assert.deepEqual([0, 0.7, 1].map((throttle) => burning(at("xbat", throttle))), [0, 0, 1]);
+  for (const id of Object.keys(JETS)) {
+    assert.equal(engine(at(id, 1)), "jet");
+    if (id !== "xbat") assert.ok(!burning(at(id, 1)) && !opening(at(id, 1)), id);
   }
 });
 
