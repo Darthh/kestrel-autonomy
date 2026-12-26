@@ -74,8 +74,9 @@ dd{font:600 17px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:
 #flight #race{bottom:auto;top:clamp(16px,2.2vw,34px)}
 .racing #labels{display:none}
 #next,#ghost{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;padding:3px 7px;background:#0b0b0ce6;font:600 12px/1.3 var(--mono);white-space:nowrap}
-/* Over the guide and the list of pilots, which lie where an arrow may point. */
+/* Over the guide and the list of pilots, which lie where an arrow may point and a long message may reach. */
 #next{z-index:3}
+#advice{z-index:2}
 #ghost{z-index:2;transform:translate(-50%,-130%);border-bottom:2px solid #73d9ff}
 #arrow{font-style:normal;font-size:20px;line-height:1.1;color:var(--accent)}
 #sight{position:absolute;top:50%;left:50%;width:220px;height:1px;background:linear-gradient(90deg,#fff 38%,#0000 38% 62%,#fff 62%);filter:drop-shadow(0 0 2px #000);transform:translate(-50%,-50%)}
@@ -127,7 +128,8 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
 @media(pointer:coarse){#guide .keys{display:none}}
 @media(max-width:700px){
   #guide{max-height:max(42px,calc(100% - 396px))}
-  #hangar form{grid-template-columns:1fr;grid-template-rows:auto minmax(120px,1fr) auto;padding:16px}
+  #hangar form{grid-template-columns:1fr;grid-template-rows:auto minmax(120px,1fr) auto;padding:16px;height:min(730px,calc(100dvh - 26px))}
+  .picked .deck{position:sticky;bottom:0;background:#0b0b0c}
   #preview{height:170px;flex:none}
   #leaders{grid-template-rows:none;grid-auto-flow:row}
   #leaders li:nth-child(n+6){display:none}

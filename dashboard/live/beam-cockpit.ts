@@ -93,7 +93,7 @@ export class Cockpit {
     const course = this.picked(),
       id = this.pick,
       run = course && best(course, id);
-    $("standing").textContent = !course ? "" : run ? `Your best here: ${clock(run.time)}` : "No time yet with this aircraft";
+    $("standing").textContent = !course ? "" : run ? `Best on this device: ${clock(run.time)}` : "No time yet with this aircraft";
     if (!course) $("board").hidden = true;
     else void leaders(course, id).then((board) => course === this.picked() && id === this.pick && this.list(board === "guest" ? null : board));
   }
@@ -202,7 +202,7 @@ export class Cockpit {
       this.say(`Finished in ${clock(race.time)}. ${!record ? "Your first time here." : gap < 0 ? `New best, ${clock(-gap)} faster.` : `${clock(gap)} behind your best.`} ${place}${matchMedia("(pointer:coarse)").matches ? "" : "R or "}Restart to race again.`, 20);
     say("");
     void leaders(race.course, id, race.time).then((board) => {
-      if (board && this.race === race) say(board === "guest" ? "Sign in to put your times on the leaderboard. " : `You are number ${board.mine!.place} on the leaderboard. `);
+      if (board && this.race === race) say(board === "guest" ? "Sign in to put your next time on the leaderboard. " : `You are number ${board.mine!.place} on the leaderboard. `);
     });
   }
   look(first = !this.chase?.first) {

@@ -91,7 +91,7 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one, has no battery and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
-### Race against your best run
+### Race against your best run, and everyone else's
 
 **Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly a drone**.
 
@@ -105,7 +105,9 @@ This is a light flight model for fun. Each aircraft has its real size and top sp
 
 You start in the air a few seconds before the first ring. Fly through the orange ring; the next one is white. A tag shows how far it is, and an arrow points the way when it is out of view. The clock starts at the first ring and stops at the last, and a missed ring has to be flown through before the next one counts. **R** starts again.
 
-Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Times and ghosts are kept in your browser only: nobody else sees them, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a jet.
+Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Your runs are kept in your browser, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a jet.
+
+The hangar shows a **leaderboard** for the course and aircraft you picked: the ten best times, one for each pilot. Everyone can read it. A race you finish while signed in goes on it under your username if it is your best, and you are told your place. Times flown before you signed in stay on your device. The server ([`worker/races.ts`](../worker/races.ts)) takes the page's word for how long a race took and refuses only what the aircraft could not fly at its top speed, so someone who tampers with the page can put up a false time.
 
 ### See who else is flying
 
