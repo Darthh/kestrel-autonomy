@@ -678,13 +678,13 @@ nav.has-pill button[aria-current]::after{content:none}
   :root[data-theme] #stationTabs{grid-column:1/-1;grid-row:2;gap:0;justify-content:space-between}
   :root{--stage:calc(100dvh - 232px)}
 }
-@media(min-width:851px) and (max-width:1290px){
+@media(min-width:951px) and (max-width:1290px){
   body[data-results] .masthead:has(#stationTabs){display:flex;height:64px;padding-block:0;gap:18px}
 }
 @media(max-width:850px){
   :root{--stage:64dvh}
 }
-@media(max-width:730px){
+@media(max-width:800px){
   :root[data-theme] .masthead{grid-template-columns:1fr auto auto;gap:6px 10px;padding-inline:10px}
   :root[data-theme] #stationTabs :is(button,a){font-size:clamp(9px,2.55vw,12px);padding:13px clamp(2px,1vw,7px);letter-spacing:0}
   .nav-pill{padding-inline:3px}
@@ -696,7 +696,7 @@ nav.has-pill button[aria-current]::after{content:none}
 @media(max-width:355px){
   :root[data-theme] #stationTabs :is(button,a){padding-inline:1px}
 }
-@media(max-width:680px){
+@media(max-width:720px){
   :root[data-theme] #stationTabs:has([data-go]){display:grid;grid-template-columns:repeat(5,auto);height:auto}
   :root[data-theme] #stationTabs [data-go]{padding:9px 3px;font-size:clamp(10px,2.6vw,12px)}
   #stationTabs:has([data-go]) .nav-pill{display:none}
@@ -710,7 +710,7 @@ body[data-results] .masthead{flex:none}
 body[data-results] :is(.connection,#views,#commands,.skip){display:none}
 /* Leaflet needs the station's real dimensions when a shared run is the initial URL. */
 body[data-results] #station{position:fixed;inset:0 0 auto;visibility:hidden;pointer-events:none}
-#results,#pilot,#beam{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
+#results,#pilot,#vbat,#beam{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
 #missileAlert{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:6;min-width:240px;padding:10px 22px;text-align:center;color:#fff;background:#b3121bf2;border:2px solid #ff5a52;box-shadow:0 0 0 4px #ff3b3033,0 8px 24px #000a;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;pointer-events:none;animation:missile-pulse .9s steps(2) infinite}
 #missileAlert strong{display:block;font-size:19px;letter-spacing:.18em;margin-bottom:3px}
 @keyframes missile-pulse{50%{background:#5d0a0ef2}}

@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 SITE = "https://kestrel-autonomy.com"
 REPO = "https://github.com/Darthh/kestrel-autonomy"
-TOOLS = {"live/index": "station", "live/lab": "lab", "live/pilot": "pilot", "live/beam": "beam", "live/validation": "validation"}
+TOOLS = {"live/index": "station", "live/lab": "lab", "live/pilot": "pilot", "live/vbat": "vbat", "live/beam": "beam", "live/validation": "validation"}
 DATA = {
     "/live/recordings.json": "Recorded IMU drift by flight and five-second window",
     "/live/validation.json": "Earlier EuRoC replay experiments and reference measurements",

@@ -375,29 +375,34 @@ function highlightTab(id: string) {
   underline();
 }
 
-// Keep the station and its draft mounted behind the three lazy-loaded workspaces.
+// Keep the station and its draft mounted behind the four lazy-loaded workspaces.
 const batch = $<HTMLIFrameElement>("results");
 const pilot = $<HTMLIFrameElement>("pilot");
+const vbat = $<HTMLIFrameElement>("vbat");
 const beam = $<HTMLIFrameElement>("beam");
-const inStation = () => batch.hidden && pilot.hidden && beam.hidden;
+const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden;
 const stationTitle = document.title;
 const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
-const pilotRoute = /^#drone-simulator\/?$/;
+const pilotRoute = /^#(?:ukraine-sim|drone-simulator)\/?$/; // its name until December 2026, in links people have kept
+const vbatRoute = /^#v-bat-sim\/?$/;
 const beamRoute = /^#kestrelbeam\/?$/;
 let missionHash: string = history.state?.missionHash || "";
 function syncWorkspace() {
   const route = location.hash.match(batchRoute);
   const flying = pilotRoute.test(location.hash);
+  const searching = vbatRoute.test(location.hash);
   const mapping = beamRoute.test(location.hash);
-  if (!route && !flying && !mapping && inStation()) return;
+  if (!route && !flying && !searching && !mapping && inStation()) return;
   if (!batch.hidden && !route) batch.dispatchEvent(new Event("pause-review"));
   if (!pilot.hidden && !flying) pilot.dispatchEvent(new Event("pause-flight"));
+  if (!vbat.hidden && !searching) vbat.dispatchEvent(new Event("pause-flight"));
   batch.hidden = !route;
   pilot.hidden = !flying;
+  vbat.hidden = !searching;
   beam.hidden = !mapping;
   $("station").inert = !inStation();
   document.body.toggleAttribute("data-results", !inStation());
-  const name = flying ? "Drone Simulator" : mapping ? "KestrelBeam" : route ? "Monte Carlo" : "";
+  const name = flying ? "Ukraine Sim" : searching ? "V-BAT Sim" : mapping ? "KestrelBeam" : route ? "Monte Carlo" : "";
   document.title = name ? name + " · Kestrel Autonomy" : stationTitle;
   highlightTab(name.toLowerCase().replace(" ", "-") || tab);
   window.scrollTo(0, 0);
@@ -409,6 +414,11 @@ function syncWorkspace() {
   if (flying) {
     if (!pilot.hasAttribute("src")) pilot.src = "pilot.html";
     pilot.contentWindow!.focus();
+    return;
+  }
+  if (searching) {
+    if (!vbat.hasAttribute("src")) vbat.src = "vbat.html";
+    vbat.contentWindow!.focus();
     return;
   }
   if (mapping) {
@@ -433,7 +443,7 @@ window.addEventListener("hashchange", (e) => {
   syncWorkspace();
 });
 function switchWorkspace(id: string) {
-  const workspace = { "monte-carlo": batch, "drone-simulator": pilot, kestrelbeam: beam }[id];
+  const workspace = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam }[id];
   if (workspace) {
     if (workspace.hidden) location.hash = id;
     else if (workspace !== batch) workspace.contentWindow!.focus();
@@ -1929,7 +1939,7 @@ try {
   // Pasting a shared plan into this same tab can change only the URL fragment.
   window.addEventListener("hashchange", (event) => {
     const oldHash = new URL(event.oldURL).hash;
-    if ([batchRoute, pilotRoute, beamRoute].some((r) => r.test(oldHash)) && location.hash === missionHash) return;
+    if ([batchRoute, pilotRoute, vbatRoute, beamRoute].some((r) => r.test(oldHash)) && location.hash === missionHash) return;
     if (
       location.hash.startsWith("#plan=") ||
       (!location.hash && new URL(event.oldURL).hash.startsWith("#plan="))
