@@ -200,6 +200,7 @@ class Vehicle {
   WindSpec wind_;
   const Terrain& terrain_;
   Rng* rng_;  // a pointer, so a copied vehicle (a sim checkpoint) can draw from its own copy
+  Rng weather_, gps_, baro_, mag_, vo_, laser_, vo_bias_;
   TruthState x_;
   ImuOffset turn_on_;
   ImuSample ideal_imu_{Vec3::Zero(), Vec3::Zero()};

@@ -27,6 +27,12 @@ struct SensorSpec {
   double vo_bias_tau = 200.0;    // s
   double vo_scale_sigma = 0.02;  // 1-sigma scale-factor error, constant per run
   double vo_delay = 0.08;        // s, VO latency (frame capture to measurement)
+  double vo_clock_offset = 0.0, vo_clock_drift_ppm = 0.0;
+  double vo_timestamp_jitter = 0.0, vo_delivery_jitter = 0.0, vo_drop_probability = 0.0;
+  bool voTiming() const {
+    return vo_clock_offset != 0 || vo_clock_drift_ppm != 0 || vo_timestamp_jitter != 0 ||
+           vo_delivery_jitter != 0 || vo_drop_probability != 0;
+  }
   double drag_k = 0.35;          // 1/s, linear rotor-drag coefficient per unit mass
   double drag_rate = 20.0;       // Hz, drag-aided accelerometer updates
   double drag_sigma = 0.08;      // m/s^2, drag model error on the averaged specific force

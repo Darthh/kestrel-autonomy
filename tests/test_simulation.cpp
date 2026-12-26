@@ -741,6 +741,16 @@ TEST(BackupYaw, ACompassThatComesBackIsUsed) {
   }
 }
 
+TEST(Simulation, ATransientRangeOutlierDoesNotMaskTheDriftingSatellite) {
+  for (int seed : {3, 9}) {
+    const RunResult run = runScenario(load("gnss_raim"), seed);
+    const Event* excluded = findEvent(run, "raim_excluded");
+    ASSERT_NE(excluded, nullptr);
+    EXPECT_EQ(excluded->detail, "PRN 3");
+    EXPECT_EQ(findEvent(run, "gps_isolated"), nullptr);
+  }
+}
+
 TEST(BackupYaw, NeedsGpsVelocity) {
   Config c;
   c.set("backup_yaw=1");

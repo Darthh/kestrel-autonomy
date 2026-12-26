@@ -265,6 +265,7 @@ def evaluate(sequence_dir: Path, out_root: Path, seeds: int = 10, filter_kind: s
         rows.append({"sequence": sequence_dir.name, "mode": mode, "filter": filter_kind, "seeds": seeds,
                      "imu_noise_scale": scale, "velocity": "stereo VO" if vo else "synthetic",
                      "duration": float(runs[0].col("t")[-1]),
+                     "continuous": [{"seed": r.seed, **metrics.trajectory(r)} for r in runs],
                      "rmse_h": float(np.sqrt(np.mean(err ** 2))), "max_h": float(err.max()),
                      "nees_inside": ens["inside"], "anees": ens["mean"]})
     return rows

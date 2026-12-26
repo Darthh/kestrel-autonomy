@@ -52,7 +52,7 @@ def point_cloud(world, index=0, channels=16, columns=360, elevation=(-30., 10.),
             -90 <= elevation[0] <= elevation[1] <= 90 and 0 <= sigma < max_range):
         raise ValueError("invalid lidar parameters")
     rays = lidar_rays(channels, columns, elevation)
-    ranges, labels = world.scan(index, rays.reshape(-1, 3), max_range, offset)
+    ranges, labels = world.scan_array(index, rays.reshape(-1, 3), max_range, offset)
     ranges = np.asarray(ranges).reshape(channels, columns)
     if sigma:
         ranges = np.clip(ranges + np.random.default_rng(seed).normal(0, sigma, ranges.shape), 0., max_range)
@@ -65,6 +65,6 @@ def depth_camera(world, index=0, width=81, height=61, focal=60., max_range=120.,
         raise ValueError("invalid camera parameters")
     y, x = np.indices((height, width))
     rays = np.stack((np.full(x.shape, focal), x-(width-1)/2, y-(height-1)/2), axis=-1)
-    ranges, ids = world.scan(index, rays.reshape(-1, 3), max_range, offset)
+    ranges, ids = world.scan_array(index, rays.reshape(-1, 3), max_range, offset)
     depth = np.asarray(ranges).reshape(x.shape) * (focal / np.linalg.norm(rays, axis=-1))
     return depth, np.asarray(ids).reshape(x.shape)

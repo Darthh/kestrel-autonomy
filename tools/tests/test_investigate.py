@@ -10,9 +10,9 @@ OUTAGES = {"gps_outages": "60-90, 150-180"}  # 30 s each, so a limit on time wit
 @pytest.fixture
 def investigation(tmp_path):
     """An investigation of a scenario given as its settings, and the first check it fails."""
-    def start(**config):
+    def start(seed=1, **config):
         path = investigate.write({"wind_speed": "6", **config}, tmp_path / "case.cfg")
-        inv = investigate.Investigation(str(path), 1, tmp_path / "flights")
+        inv = investigate.Investigation(str(path), seed, tmp_path / "flights")
         failed = [c for c in inv.fly(frozenset(inv.names)).checks.values() if not c.passed]
         return inv, failed[0]
     return start
@@ -45,7 +45,7 @@ def test_the_simulator_knows_every_condition_and_accepts_its_harmless_value(tmp_
 
 
 def test_finds_the_one_cause_among_harmless_conditions(investigation):
-    inv, check = investigation(expect_landing_error_max="3", gps_outages="60-90, 200-500", baro_frozen="100-130", battery_start="92")
+    inv, check = investigation(seed=4, expect_landing_error_max="3", gps_outages="60-90, 200-500", baro_frozen="100-130", battery_start="92")
     assert inv.causes(check) == ([{("gps_outages", 1)}], True)
 
 
@@ -107,12 +107,12 @@ def test_only_the_same_failure_counts():
 def test_writes_the_smallest_scenario_and_it_fails_alone(tmp_path, capsys):
     path = investigate.write({"description": "all well", "expect_outcome": "completed", "expect_landing_error_max": "3",
                               "gps_outages": "200-500", "battery_start": "92"}, tmp_path / "case.cfg")
-    assert investigate.main([str(path), "--confirm", "0", "--out", str(tmp_path)]) == 0
+    assert investigate.main([str(path), "--seed", "4", "--confirm", "0", "--out", str(tmp_path)]) == 0
     small = tmp_path / "case_smallest_1.cfg"
     config = runner.scenario_config(str(small))
     assert config["gps_outages"] == "200-500" and config["battery_start"] == "100" and config["wind_speed"] == "0"
     assert "description" not in config and "expect_outcome" not in config
-    replay = runner.fly([(str(small), 1)])[0].checks
+    replay = runner.fly([(str(small), 4)])[0].checks
     assert [c.rule for c in replay if not c.passed] == ["landing_error_max"]
     assert str(replay[0]) in small.read_text(encoding="utf-8")
     assert "Caused by: GPS outage 200-500" in capsys.readouterr().out

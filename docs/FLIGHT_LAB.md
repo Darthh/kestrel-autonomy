@@ -2,6 +2,8 @@
 
 The new models are opt-in. Use the native simulator for matched seeds and the Python module for live camera experiments. Run from the repository root after building with `-DKESTREL_PYTHON=ON` and installing requirements. Set `PYTHONPATH=tools` (PowerShell uses `$env:PYTHONPATH='tools'`).
 
+See [paired flight experiments](FLIGHT_EXPERIMENTS.md) for the benchmark notebook, sensor timing, RPM fits, X8 trim, multi-agent evaluation and autopilot regression runs.
+
 ## Ground texture and stereo odometry
 
 ```sh
@@ -135,9 +137,11 @@ python -m kestrel_tools.fitlog my_flight.ulg --output my_drone.cfg --mass 1.4 --
 ./build/kestrel_sim scenarios/nominal.cfg --profile my_drone.cfg
 ```
 
-It fits full thrust over weight, motor lag, sideways drag with the wind beside it, hover power and pack energy. The first 60% of the time in the air is fitted, and the rest scores the result against the generic numbers. A value that predicts no better than the generic one is left out, and the profile says why.
+The first 60% of airborne samples determine thrust relative to weight, motor lag, sideways drag, wind, hover power and pack energy. Hover power and pack energy require measured current, at least five seconds below 1 m/s and a charge drop over five percentage points in that first portion. The final 40% is validation data. It determines whether to keep the fitted lag and drag or use generic values. Smoothing stays inside each portion.
 
-On the public log's unseen part, the fitted drag of 0.162 /s predicts sideways force to 0.43 m/s², against 0.48 with the generic 0.35. That log records thrust commands 20 times a second, too seldom to show motor lag, so the lag was left out. Full thrust is estimated from the hover command as if thrust grew in proportion to it, which understates most propellers. Mass, inertia and arm length do not show in a log.
+On the public S500 log, the fitted drag of 0.1405/s gives a validation RMS error of 0.454 m/s² for lateral acceleration, compared with 0.486 m/s² for the generic 0.35/s. The fitted lag did not improve validation error. The training portion contains only 1.6 s of hover, so the example profile leaves battery parameters at their defaults. The thrust estimate assumes a linear response to command. Measure mass, inertia and arm length separately.
+
+To test the exported coefficients on a separate flight of the same aircraft, add `--holdout second_flight.ulg`. The tool rejects duplicates by SHA-256. It writes the recording hashes, validation errors and any available independent errors to `my_drone.fit.json`. The second log cannot change `my_drone.cfg`. Its lateral acceleration score assumes still air and includes any residual wind or sensor bias. The charge-drop error is an absolute fraction of pack capacity.
 
 ### A fit on two recorded flights
 
@@ -192,6 +196,33 @@ The Gymnasium tasks are `hover`, `altitude`, `waypoint`, `landing`, `energy`, `w
 The native `World` API takes a scenario string, seed, list of launch pads and rate in Hz. It runs the multirotor physics and a separate GPS, barometer, compass and inertial filter per quad. It supports terrain, timed wind changes, rotor wakes, GPS outages and battery settings. It bypasses the mission executive. Supply all vehicles' actions together. The shared clock advances only after input validation. A collision stops the world. Call `sample()` to access truth for analysis. `time_s` is the world timestamp. `saturated` tracks the 5 m/s² velocity-loop limit or a direct rotor command reaching either endpoint during the most recent step.
 
 Set `scene_boxes` to groups of six metres (minimum north/east/down, maximum north/east/down). The GeoJSON helper `geometry.buildings(collection, (lat, lon))` converts local Polygon footprints into axis-aligned bounding boxes. Heights are relative to the launch datum. Rotated or concave buildings will occupy extra space. The native survey and shared world test swept contacts against the boxes. A forward depth camera and a multi-channel lidar share the same ray queries, independent of the downward stereo experiment. Both return building IDs in input order starting at 1, 0 for terrain and -1 for a miss. The cloud uses body coordinates and takes a simultaneous scan. Misses are NaN. Save arrays with `numpy.savez_compressed`.
+
+### One policy per aircraft
+
+Install the optional PettingZoo adapter with `pip install ".[multiagent]"`. All pilots submit one action before the shared world advances. Each policy receives a private copy of its own 16 values. The following example uses the same feedback law for both pilots.
+
+```python
+import numpy as np
+from kestrel_tools.flight_env import SPEED
+from kestrel_tools.parallel_env import parallel_env
+
+def pilot(row):
+    return np.clip((.72 * row[:3] - .15 * row[3:6]) / SPEED, -1, 1)
+
+team = parallel_env(task="hover", agents=2, separation_m=10, reserve_pct=15, energy_budget_pct=5)
+obs, infos = team.reset(seed=42)
+while team.agents:
+    actions = {a: pilot(obs[a]) for a in team.agents}
+    obs, rewards, terminated, truncated, infos = team.step(actions)
+print(team.evaluation())
+team.close()
+```
+
+Each pilot earns its own movement and waypoint reward. The team shares the terminal bonus or failure penalty. The mean equals the Gymnasium reward. In both interfaces, `hover` and `wind` require every pilot to hold station together for five consecutive seconds. Individual route progress persists for sequential tasks.
+
+Pass only the pilot's observation and local info to its policy. The info contains the clock and its own actuator saturation flag. Keep the environment and `evaluation()` with the evaluator. The evaluator uses true 3D center distances to the nearest teammate, with no separation metric for solo flight. The signed margins subtract the separation limit from distance, the reserve from current charge and charge spent from the energy budget. Defaults are 12 m, 12 percentage points and the starting charge, respectively. These evaluation thresholds are independent of mission logic.
+
+Negative margins count as violations. Each control interval contributes its elapsed seconds to each violated limit and once to the combined `violation_s`. The evaluator samples at the end of each 10 Hz step, including shortened steps on contact. It can miss a brief crossing between samples.
 
 ### LiDAR mapping and replanning
 

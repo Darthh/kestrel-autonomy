@@ -50,3 +50,43 @@ def test_envelope_and_runway(plane):
     assert dry["takeoff_m"] > 0 and wet["rollout_m"] > dry["rollout_m"] > 0
     assert envelope.performance(20, 100, 2)["endurance_min"] < envelope.performance(20, 100)["endurance_min"]
     assert envelope.performance(20, 100)["residual"] < 1e-6
+
+
+def test_x8_trim_and_power_off_glide(plane):
+    x8 = envelope.trainer(profile="skywalker_x8")
+    assert x8.mass_kg == 3.73
+    # Published clean trim and an independent power observation, Tables 13 and 14.
+    state, controls = envelope.trim(x8, 18., 100.)
+    loads = x8.loads(controls)
+    assert np.degrees(loads["alpha"]) == pytest.approx(1.26, abs=.05)
+    assert -15*controls[2] == pytest.approx(-.14, abs=.06)
+    assert loads["prop_rad_s"] == pytest.approx(508., abs=6.)
+    assert loads["thrust_n"] == pytest.approx(6.3, abs=.12)
+    assert 18*loads["drag_n"] == pytest.approx(113.9, rel=.03)
+    assert np.linalg.norm(x8.derivative(controls)[3:]) < 1e-6
+    _, B = envelope.linearize(x8, state, controls)
+    assert np.all(B[:, 3] == 0) and B[9, 1] > 0 and B[10, 2] > 0
+    x8.advance(controls, 1.)
+    np.testing.assert_allclose(x8.state()[1:], state[1:], atol=1e-5)
+
+    state, controls = envelope.glide_trim(x8, 18., 100.)
+    loads = x8.loads(controls)
+    assert controls[0] == loads["thrust_n"] == 0
+    assert 5 < state[3]/state[5] < 7
+    power_lost = x8.mass_kg * 9.80665 * state[5]
+    assert power_lost == pytest.approx(18 * loads["drag_n"], rel=.01)
+    assert np.linalg.norm(x8.derivative(controls)[3:]) < 1e-6
+    with pytest.raises(RuntimeError):
+        envelope.trim(x8, 5., 100.)
+
+
+def test_x8_profile_validation_and_transfer(plane):
+    with pytest.raises(ValueError, match="profile"):
+        envelope.trainer(profile="unknown")
+    with pytest.raises(ValueError, match="lift_slope"):
+        envelope.trainer(profile="skywalker_x8", lift_slope=6.)
+    rows = np.asarray(list(envelope.transition(profile="skywalker_x8")))
+    assert rows[0, -1] == pytest.approx(3.73*9.80665, rel=.01)
+    assert np.isfinite(rows).all() and rows[-1, -1] < 1.
+    assert 17.5 < rows[-1, 2] < 18.5 and np.max(np.abs(rows[:, 1] - 60)) < 1.
+    assert rows[-1, 3] == pytest.approx(3.73*9.80665, rel=.05)

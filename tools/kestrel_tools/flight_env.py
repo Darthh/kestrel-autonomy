@@ -88,6 +88,7 @@ class FlightEnv(gym.Env):
         rewards = []
         failed = bool(self.world.collision)
         n = self.routes.shape[1]
+        hover = self.task in ("hover", "wind")
         for j, (s, prev, route) in enumerate(zip(self.state, last, self.routes)):
             i = self.index[j]
             goal = route[min(i, n-1)]
@@ -103,21 +104,25 @@ class FlightEnv(gym.Env):
             if i < n:
                 settled = distance < 1.5 and velocity < 1 and (not landing or s["ground"])
                 self.dwell[j] = self.dwell[j] + 1 if settled else 0
-                hold = 50 if self.task in ("hover", "wind") else 5
-                if self.dwell[j] >= hold:
+                if not hover and self.dwell[j] >= 5:
                     self.index[j] += 1
                     self.dwell[j] = 0
                     reward += 5
             rewards.append(reward)
+        # All pilots must have held station for the same five seconds.
+        if hover and not failed and np.all(self.dwell >= 50):
+            self.index[:] = n
+            rewards = [r + 5 for r in rewards]
         success = bool(np.all(self.index == n) and not failed)
         terminated = bool(success or failed)
         truncated = self.steps >= self.horizon and not terminated
         self.done = terminated or truncated
+        agent_rewards = np.full(self.agents, -20.) if failed else np.asarray(rewards) + (10. if success else 0.)
         info = {"success": success, "collision": self.world.collision, "time_s": self.world.time,
+                "agent_rewards": agent_rewards,
                 "saturated": np.array([s["saturated"] for s in self.state]),
                 "completion": float(self.index.mean()/n)}
-        reward = -20. if failed else float(np.mean(rewards)) + (10. if success else 0.)
-        return self._observe(), reward, terminated, truncated, info
+        return self._observe(), float(agent_rewards.mean()), terminated, truncated, info
 
 
 def vector_env(count, parallel=True, **kwargs):

@@ -25,7 +25,14 @@ bool finiteArray(const T& values) {
 
 Trainer::Trainer(const TrainerSpec& spec) : spec_(spec), mass_(8.0 + spec.payload),
     inertia_(Vec3(1.1, 1.45, 2.1) * (mass_ / 8.0)) {
-  if (!(mass_ >= 8 && mass_ <= 16 && spec.friction > 0 && spec.friction <= 1.5 &&
+  if (!x8() && spec.profile != "trainer") throw std::invalid_argument("unknown trainer profile");
+  if (x8()) {
+    if (spec.lift_slope != 5.0 || spec.drag_zero != 0.035)
+      throw std::invalid_argument("X8 profile fixes lift_slope and drag_zero");
+    mass_ = 3.73 + spec.payload;
+    inertia_ = Vec3(.335, .140, .400);
+  }
+  if (!(spec.payload >= 0 && spec.payload <= 8 && spec.friction > 0 && spec.friction <= 1.5 &&
         std::abs(spec.grade) <= 0.2 && spec.roughness >= 0 && spec.roughness <= 0.04 &&
         spec.lift_slope >= 2 && spec.lift_slope <= 8 && spec.drag_zero > 0 && spec.drag_zero < 0.4 &&
         spec.hard_landing > 0 && spec.wind.allFinite())) throw std::invalid_argument("invalid trainer parameters");
@@ -60,24 +67,52 @@ PlaneLoads Trainer::loads(const PlaneInput& u) const {
   const double speed = air.norm(), denom = std::max(speed, 1.0);
   l.airspeed = speed;
   const double rho = atmosphere(spec_.weather, -pos_.z()).density;
-  const double qs = 0.5 * rho * speed * speed * kArea;
+  const double qs = 0.5 * rho * speed * speed * (x8() ? .75 : kArea);
   l.alpha = speed > 0.1 ? std::atan2(air.z(), air.x()) : 0.0;
   l.beta = speed > 0.1 ? std::asin(std::clamp(air.y() / speed, -1.0, 1.0)) : 0.0;
   const double a = l.alpha, b = l.beta;
-  const double p = rates_.x() * kSpan / (2 * denom), q = rates_.y() * kChord / (2 * denom);
-  const double r = rates_.z() * kSpan / (2 * denom);
-  const double sep = std::clamp((std::abs(a) - kStall) / 0.22, 0.0, 1.0);
-  l.stalled = std::abs(a) > kStall;
-  // Blend attached flow into a flat-plate approximation after separation.
-  const double cl = (1 - sep) * (0.28 + spec_.lift_slope * a + 0.42 * u[4] + 2.8 * q) + sep * std::sin(2 * a);
-  const double cd = spec_.drag_zero + 0.057 * cl * cl + 0.06 * u[4] + 1.45 * sep * std::sin(a) * std::sin(a);
-  l.lift = qs * cl;
+  Vec3 moment;
+  if (x8()) {
+    // Clean X8, doi:10.1017/aer.2026.10234, Tables 1, 3, 4, 11 and 12.
+    if (u[3] != 0 || u[4] != 0) throw std::invalid_argument("X8 has elevons only");
+    constexpr double span = 2.10, rad = kPi / 180., diameter = .3556;
+    const double alpha = std::clamp(a, -8 * rad, 12 * rad), beta = std::clamp(b, -10 * rad, 10 * rad);
+    l.table_limited = alpha != a || beta != b;
+    const double p = rates_.x() * span / (2 * denom), q = rates_.y() * kChord / (2 * denom);
+    const double r = rates_.z() * span / (2 * denom);
+    const double de = -15 * rad * u[2], da = 15 * rad * u[1];
+    const double cl = .1523 + 4.3993 * alpha + .4440 * q + .5011 * de;
+    const double w = 1 / (1 + std::exp((alpha + .02) * 2 * std::log(9.) / .0175));
+    const double cd = .0411 + (1 - w) * (1.4793*q - .0032*cl + .0373*cl*cl)
+                             + w * (.6191*q - .0760*cl + .1835*cl*cl);
+    l.lift = qs * cl;
+    l.drag = qs * std::max(0., cd);
+    l.side = qs * (-.0085 - .27*beta - .1920*p + .5389*r + .0832*da);
+    moment = qs * Vec3(span * (.0016 - .0644*beta - .2124*p + .1135*r + .0865*da),
+                       kChord * (.0067 - .3307*alpha - .8042*q - .2316*de),
+                       span * (.0007 + .0198*beta - .0204*p - .1069*r - .0043*da));
+    l.prop_rad_s = u[0] * 800;
+    const double nd = l.prop_rad_s * diameter / (2*kPi);
+    l.thrust = rho * diameter * diameter * std::max(0., .1537*nd*nd - .1059*nd*speed - .0967*speed*speed);
+  } else {
+    const double p = rates_.x() * kSpan / (2 * denom), q = rates_.y() * kChord / (2 * denom);
+    const double r = rates_.z() * kSpan / (2 * denom);
+    const double sep = std::clamp((std::abs(a) - kStall) / 0.22, 0.0, 1.0);
+    l.stalled = std::abs(a) > kStall;
+    // Blend attached flow into a flat-plate approximation after separation.
+    const double cl = (1 - sep) * (0.28 + spec_.lift_slope * a + 0.42 * u[4] + 2.8 * q) + sep * std::sin(2 * a);
+    const double cd = spec_.drag_zero + 0.057 * cl * cl + 0.06 * u[4] + 1.45 * sep * std::sin(a) * std::sin(a);
+    l.lift = qs * cl;
+    l.thrust = 48 * u[0] * rho / 1.225;
+    l.side = qs * (-0.7 * b - 0.18 * u[3]);
+    l.drag = qs * cd;
+    moment = qs * Vec3(kSpan * (-0.08 * b - 0.43 * p + 0.09 * r + 0.16 * u[1]),
+                            kChord * (0.035 - 1.1 * std::sin(a) - 9 * q + 0.83 * u[2] - 0.08 * u[4]),
+                            kSpan * (0.14 * b - 0.22 * r + 0.095 * u[3] + 0.012 * u[1]));
+  }
   l.assist = 125.0 * u[6] * rho / 1.225;
-  Vec3 force(48 * u[0] * rho / 1.225, qs * (-0.7 * b - 0.18 * u[3]), -l.assist);
-  force += l.lift * Vec3(std::sin(a), 0, -std::cos(a)) - qs * cd * air / denom;
-  Vec3 moment = qs * Vec3(kSpan * (-0.08 * b - 0.43 * p + 0.09 * r + 0.16 * u[1]),
-                          kChord * (0.035 - 1.1 * std::sin(a) - 9 * q + 0.83 * u[2] - 0.08 * u[4]),
-                          kSpan * (0.14 * b - 0.22 * r + 0.095 * u[3] + 0.012 * u[1]));
+  Vec3 force(l.thrust, l.side, -l.assist);
+  force += l.lift * Vec3(std::sin(a), 0, -std::cos(a)) - l.drag * air / denom;
   if (spec_.lift_rotors) {
     moment += u[6] * (Vec3(6 * u[1], 8 * u[2], 2 * u[3]) - 3 * rates_);
   }
@@ -104,7 +139,13 @@ PlaneLoads Trainer::loads(const PlaneInput& u) const {
     moment += arm.cross(contact);
   }
   l.acceleration = gravityNed() + rotation_ * force / mass_;
-  l.angular = (moment - rates_.cross(inertia_.cwiseProduct(rates_))).cwiseQuotient(inertia_);
+  if (x8()) {
+    Mat3 tensor = inertia_.asDiagonal();
+    tensor(0, 2) = tensor(2, 0) = .029;
+    l.angular = tensor.inverse() * (moment - rates_.cross(tensor * rates_));
+  } else {
+    l.angular = (moment - rates_.cross(inertia_.cwiseProduct(rates_))).cwiseQuotient(inertia_);
+  }
   return l;
 }
 

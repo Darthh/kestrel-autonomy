@@ -8,7 +8,6 @@ namespace kestrel {
 namespace {
 
 constexpr double kGate = 9.21;            // chi-square, 2 dof, 99 %
-constexpr int kConfirmHits = 3;
 constexpr double kTentativeTimeout = 3.0;  // s
 constexpr double kTrackDrift = 0.05;       // m^2/s: detections share navigation error, so never trust a track fully
 
@@ -200,7 +199,7 @@ void TargetTracker::update(const std::vector<Detection>& detections, double t) {
     tr.P = (Mat2::Identity() - K) * tr.P;
     if (tr.P.trace() < detections[d].common.trace()) tr.P = detections[d].common;  // shared error does not average out
     tr.last = t;
-    if (++tr.hits >= kConfirmHits && tr.confirmed_at < 0.0) tr.confirmed_at = t;
+    if (++tr.hits >= confirm_hits_ && tr.confirmed_at < 0.0) tr.confirmed_at = t;
   }
   for (std::size_t d = 0; d < detections.size(); ++d) {
     if (!det_used[d]) tracks_.push_back({next_id_++, detections[d].position, detections[d].cov, 1, t, -1.0});
@@ -239,7 +238,7 @@ void TargetTracker::update(const std::vector<Detection>& detections, double t) {
       a.hits += b.hits;
       a.last = std::max(a.last, b.last);
       if (b.confirmed_at >= 0.0 && (a.confirmed_at < 0.0 || b.confirmed_at < a.confirmed_at)) a.confirmed_at = b.confirmed_at;
-      if (a.confirmed_at < 0.0 && a.hits >= kConfirmHits) a.confirmed_at = t;
+      if (a.confirmed_at < 0.0 && a.hits >= confirm_hits_) a.confirmed_at = t;
       tracks_.erase(tracks_.begin() + static_cast<long>(j));
     }
   }

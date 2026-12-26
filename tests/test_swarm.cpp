@@ -264,8 +264,8 @@ TEST(SwarmWorld, ADroneOnItsWayHomeTakesNoMoreWork) {
     }
     return world;
   };
-  // Lanes: a jammer sends drones home for their navigation.
-  const auto search = run("swarm_contested_solo.cfg", {}, 5);
+  // Trigger a navigation return reliably, even when the drone clears the jammer below 25 m.
+  const auto search = run("swarm_contested_solo.cfg", {"nav_sigma_max=10"}, 5);
   int returned = 0;
   for (int i = 0; i < search->agents(); ++i) {
     const std::vector<Event> events = search->agent(i).result().events;

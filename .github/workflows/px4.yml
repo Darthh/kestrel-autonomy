@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      surveys_only:
+        type: boolean
+        default: false
+        description: Run the pair of local autopilot surveys only
+  schedule:
+    - cron: "23 7 * * 1"
 
 permissions:
   contents: read
@@ -18,6 +25,7 @@ env:
 
 jobs:
   sitl:
+    if: github.event_name != 'schedule' && !inputs.surveys_only
     name: PX4's SIH simulator flying GPS-denied on Kestrel's estimate
     runs-on: ubuntu-24.04
     container: ros:jazzy
@@ -85,6 +93,7 @@ jobs:
           bash ros2/kestrel_ros/test/px4_sitl.sh /px4 install
 
   mavlink-hil:
+    if: github.event_name != 'schedule' && !inputs.surveys_only
     name: PX4 SITL flying Kestrel's physics over MAVLink HIL
     runs-on: ubuntu-24.04
     container: ros:jazzy  # the PX4 build in the cache was made here
@@ -103,7 +112,7 @@ jobs:
         id: px4-cache
         with:
           path: /px4
-          key: px4-sitl-${{ env.PX4_TAG }}-v1
+          key: px4-sitl-${{ env.PX4_TAG }}-v3
 
       - name: Build PX4 SITL (only when the cache is cold; the sitl job saves it)
         if: steps.px4-cache.outputs.cache-hit != 'true'
@@ -123,3 +132,58 @@ jobs:
 
       - name: Fly a survey with Kestrel as PX4's pilot
         run: python3 tools/px4_companion_check.py /px4 build/kestrel_mavlink
+
+  surveys:
+    if: github.event_name != 'push'
+    name: ${{ matrix.stack }} nominal and GPS outage surveys
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [px4, ardupilot]
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install simulator build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq git python3-pip python3-dev ninja-build cmake g++ zip rsync astyle libxml2-utils pkg-config > /dev/null
+          pip3 install --break-system-packages --quiet empy==3.3.4 jinja2 pyyaml numpy kconfiglib jsonschema \
+            future pyros-genmsg packaging toml pyserial lxml pymavlink pybind11 pexpect dronecan intelhex setuptools gymnasium pillow
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build the Python World
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python3)
+          cmake --build build --target kestrel_py --parallel 4
+      - if: matrix.stack == 'px4'
+        uses: actions/cache/restore@v6
+        with:
+          path: /px4
+          key: px4-sitl-${{ env.PX4_TAG }}-v3
+      - name: Verify and run PX4
+        if: matrix.stack == 'px4'
+        run: |
+          if [ ! -x /px4/build/px4_sitl_default/bin/px4 ]; then
+            git clone --depth 1 --branch "$PX4_TAG" --recurse-submodules --shallow-submodules https://github.com/PX4/PX4-Autopilot.git /px4
+            git -C /px4/platforms/nuttx/NuttX/nuttx tag nuttx-0.0.0 || true
+            make -C /px4 px4_sitl_default
+          fi
+          test "$(git -C /px4 rev-parse HEAD)" = 99c40407ffd7ac184e2d7b4b293f36f10fe561ef
+          PYTHONPATH=build:tools python3 -m kestrel_tools.sitl --px4 /px4 --regression --output runs/sitl
+      - name: Build and run ArduCopter
+        if: matrix.stack == 'ardupilot'
+        run: |
+          git clone --depth 1 --branch Copter-4.7.3 https://github.com/ArduPilot/ardupilot.git /ap
+          test "$(git -C /ap rev-parse HEAD)" = d9c5097c3d8333435712ffed86bca8ce00c4bb46
+          (cd /ap && git submodule update --init --recursive --depth 1 && ./waf configure --board sitl && ./waf copter -j4)
+          PYTHONPATH=build:tools python3 -m kestrel_tools.sitl --ardupilot /ap/build/sitl/bin/arducopter --regression --output runs/sitl
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surveys-${{ matrix.stack }}
+          path: |
+            runs/sitl/*.json
+            runs/sitl/**/*.csv
+            runs/sitl/**/*.log
+          retention-days: 14

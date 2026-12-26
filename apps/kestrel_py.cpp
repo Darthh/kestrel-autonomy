@@ -250,8 +250,9 @@ PYBIND11_MODULE(kestrel_py, m) {
   m.doc() = "Kestrel's closed-loop flight simulation, one flight at a time";
   py::class_<Trainer>(m, "Trainer")
       .def(py::init([](double payload, bool hybrid, double friction, double grade, double roughness,
-                       double lift_slope, double drag_zero, const std::string& weather) {
+                       double lift_slope, double drag_zero, const std::string& weather, const std::string& profile) {
         TrainerSpec spec;
+        spec.profile = profile;
         spec.payload = payload;
         spec.lift_rotors = hybrid;
         spec.friction = friction;
@@ -268,7 +269,9 @@ PYBIND11_MODULE(kestrel_py, m) {
         return Trainer(spec);
       }), py::arg("payload") = 0., py::arg("hybrid") = false, py::arg("friction") = 0.65,
           py::arg("grade") = 0., py::arg("roughness") = 0., py::arg("lift_slope") = 5.,
-          py::arg("drag_zero") = 0.035, py::arg("weather") = "")
+          py::arg("drag_zero") = 0.035, py::arg("weather") = "", py::arg("profile") = "trainer")
+      .def_property_readonly("mass_kg", &Trainer::mass)
+      .def_property_readonly("elevons", &Trainer::x8)
       .def("state", &Trainer::state)
       .def("reset", &Trainer::reset)
       .def("derivative", &Trainer::derivative)
@@ -279,6 +282,11 @@ PYBIND11_MODULE(kestrel_py, m) {
         d["alpha"] = l.alpha;
         d["beta"] = l.beta;
         d["lift_n"] = l.lift;
+        d["drag_n"] = l.drag;
+        d["thrust_n"] = l.thrust;
+        d["prop_rad_s"] = l.prop_rad_s;
+        d["side_n"] = l.side;
+        d["table_limited"] = l.table_limited;
         d["rotor_n"] = l.assist;
         d["airspeed"] = l.airspeed;
         d["stalled"] = l.stalled;

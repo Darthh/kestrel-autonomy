@@ -4,13 +4,23 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
 
-#ifndef KESTREL_ATLAS_DIR  // set by CMake; a build without it runs from the source tree
+#if defined(KESTREL_WHEEL)
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+#elif !defined(KESTREL_ATLAS_DIR)  // set by CMake; a build without it runs from the source tree
 #define KESTREL_ATLAS_DIR "dashboard/live/assets/atlas"
 #endif
 
@@ -22,7 +32,7 @@ constexpr double kE2 = 6.6943799901413165e-3;
 constexpr double kDeg = kPi / 180.0;
 
 std::string readFile(const std::string& path) {
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
   if (!in) throw std::runtime_error("cannot read " + path);
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
@@ -186,7 +196,33 @@ AtlasSite loadAtlasSite(const std::string& folder, bool alternate) {
   return site;
 }
 
-std::string atlasFolder(const std::string& site) { return std::string(KESTREL_ATLAS_DIR) + "/" + site; }
+std::string atlasFolder(const std::string& site) {
+#ifdef KESTREL_WHEEL
+  // Locate the binary containing this translation unit. It can be either a
+  // program in kestrel_tools/bin or the extension next to kestrel_tools.
+#ifdef _WIN32
+  HMODULE module;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(&kEarthRadius), &module))
+    throw std::runtime_error("cannot locate Kestrel module");
+  std::wstring path(32768, L'\0');
+  const auto n = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+  if (!n || n >= path.size()) throw std::runtime_error("cannot locate Kestrel module path");
+  path.resize(n);
+#else
+  Dl_info info{};
+  if (!dladdr(&kEarthRadius, &info) || !info.dli_fname) throw std::runtime_error("cannot locate Kestrel module");
+  const auto path = info.dli_fname;
+#endif
+  const auto folder = std::filesystem::canonical(path).parent_path();
+  const auto package = folder.filename() == "bin" && folder.parent_path().filename() == "kestrel_tools"
+                           ? folder.parent_path()
+                           : folder / "kestrel_tools";
+  return (package / "atlas" / site).u8string();
+#else
+  return std::string(KESTREL_ATLAS_DIR) + "/" + site;
+#endif
+}
 
 GroundTexture::GroundTexture(std::uint64_t seed, std::vector<Zone> featureless, std::uint64_t map_seed,
                              std::shared_ptr<const AtlasSite> site)

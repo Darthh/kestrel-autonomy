@@ -39,7 +39,7 @@ struct AtlasSite {
 // Reads site.json and height.i16, plus aerial.gray and water.gray, the raw grey levels that
 // `python -m kestrel_tools.atlas <site>` decodes from the site's aerial.webp and water.png.
 AtlasSite loadAtlasSite(const std::string& folder, bool alternate = false);
-// The folder of a named site in the source tree's atlas.
+// The folder of a named site in the source tree or installed wheel.
 std::string atlasFolder(const std::string& site);
 
 // What the ground looks like from above: a grey level everywhere, the same in every run (like

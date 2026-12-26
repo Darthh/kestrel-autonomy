@@ -183,6 +183,9 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"vo_sigma", &SensorSpec::vo_sigma},           {"vo_bias_sigma", &SensorSpec::vo_bias_sigma},
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
     {"vo_delay", &SensorSpec::vo_delay},           {"drag_k", &SensorSpec::drag_k},
+    {"vo_clock_offset", &SensorSpec::vo_clock_offset}, {"vo_clock_drift_ppm", &SensorSpec::vo_clock_drift_ppm},
+    {"vo_timestamp_jitter", &SensorSpec::vo_timestamp_jitter}, {"vo_delivery_jitter", &SensorSpec::vo_delivery_jitter},
+    {"vo_drop_probability", &SensorSpec::vo_drop_probability},
     {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
     {"airspeed_sigma", &SensorSpec::airspeed_sigma}, {"flow_sigma", &SensorSpec::flow_sigma},
     {"flow_min_range", &SensorSpec::flow_min_range}, {"flow_max_range", &SensorSpec::flow_max_range},
@@ -250,7 +253,7 @@ static std::vector<std::pair<int, double>> indexedTimes(const Config& c, const s
   return out;
 }
 
-Scenario Scenario::fromConfig(const Config& c) {
+Scenario Scenario::fromConfig(const Config& c, double imu_rate) {
   std::set<std::string> known = {
       "mag_nav", "mag_grid", "mag_truth_grid", "mag_step", "mag_height", "mag_noise_nt", "mag_bias_nt",
       "airframes", "elevation_grid", "elevation_step", "payload_fraction",
@@ -272,6 +275,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
+      "motor_rpm_max", "motor_tau_up", "motor_tau_down", "thrust_per_rpm2", "torque_per_rpm2", "motor_voltage_v", "motor_rpm_limits",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
@@ -318,6 +322,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.link_timeout = c.number("link_timeout", s.link_timeout);
   s.nav_sigma_max = c.number("nav_sigma_max", s.nav_sigma_max);
 
+  require(std::isfinite(imu_rate) && imu_rate > 0.0, "IMU rate must be finite and positive");
+  s.sensors.imu_rate = imu_rate;
   const auto imu_profile = c.text("imu_profile", "default");
   require(imu_profile == "default" || imu_profile == "rotors" || imu_profile == "mems", "imu_profile must be default, rotors or mems");
   if (imu_profile == "rotors") useRotorS(s.sensors);
@@ -448,7 +454,6 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.thrust_to_weight <= 10.0, "thrust_to_weight must be at most 10");
   require(s.motor_tau >= 0.0 && s.motor_tau <= 1.0, "motor_tau must be in [0, 1] s");
   require(s.payload_fraction >= 0 && s.payload_fraction <= 0.5, "payload_fraction must be in [0, 0.5]");
-  require(s.thrust_to_weight > 1.05 * (1.0 + s.payload_fraction), "thrust_to_weight must lift the payload with 5 % to spare");
   s.mag_nav = c.number("mag_nav", 0.0) != 0.0;
   s.mag_step = c.number("mag_step", 0.0);
   s.mag_height = c.number("mag_height", s.altitude);
@@ -773,6 +778,33 @@ Scenario Scenario::fromConfig(const Config& c) {
   r.arm = bounded("arm_m", r.arm, 0.01, 5.0);
   r.rotor_radius = bounded("rotor_radius_m", r.rotor_radius, 0.005, 2.0);
   r.yaw_moment = bounded("yaw_moment", r.yaw_moment, 0.0001, 0.5);
+  if (c.has("motor_rpm_max") || c.has("motor_tau_up") || c.has("motor_tau_down") || c.has("thrust_per_rpm2") ||
+      c.has("torque_per_rpm2") || c.has("motor_voltage_v") || c.has("motor_rpm_limits")) {
+    require(s.rotor_model && s.airframe == "multirotor", "an RPM profile needs rotor_model=1 on a multirotor");
+    require(!c.has("motor_tau") && !c.has("thrust_to_weight") && !c.has("yaw_moment"),
+            "an RPM profile replaces motor_tau, thrust_to_weight and yaw_moment");
+    RpmModel rpm{c.number("motor_rpm_max", 0), c.number("motor_tau_up", 0), c.number("motor_tau_down", 0),
+                 c.number("thrust_per_rpm2", 0), c.number("torque_per_rpm2", 0)};
+    if (c.has("motor_voltage_v") || c.has("motor_rpm_limits")) {
+      // Fixed measured supply point. Do not derive an RPM ceiling from the generic battery model.
+      const double voltage = c.number("motor_voltage_v", 0);
+      const auto limits = c.numbers("motor_rpm_limits");
+      require(limits.size() >= 4 && limits.size() % 2 == 0 && voltage >= limits.front() && voltage <= limits[limits.size() - 2],
+              "motor_voltage_v needs a measured range of motor_rpm_limits voltage/RPM pairs");
+      for (std::size_t i = 0; i < limits.size(); i += 2) {
+        require(limits[i] > 0 && limits[i + 1] > 0 && (!i || (limits[i] > limits[i - 2] && limits[i + 1] >= limits[i - 1])),
+                "motor_rpm_limits needs positive, increasing voltages and nondecreasing RPM");
+        if (i && limits[i - 2] <= voltage && voltage <= limits[i]) {
+          const double fraction = (voltage - limits[i - 2]) / (limits[i] - limits[i - 2]);
+          rpm.max_rpm = std::min(rpm.max_rpm, limits[i - 1] + fraction * (limits[i + 1] - limits[i - 1]));
+        }
+      }
+    }
+    r.setRpm(rpm);
+    s.thrust_to_weight = r.thrust_to_weight;
+    s.motor_tau = r.motor_tau;
+  }
+  require(s.thrust_to_weight > 1.05 * (1.0 + s.payload_fraction), "thrust_to_weight must lift the payload with 5 % to spare");
   if (c.has("inertia")) {
     const auto values = c.numbers("inertia");
     require(values.size() == 3, "inertia needs three principal moments");
@@ -880,7 +912,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.battery_drain_hover >= 0.0 && s.battery_drain_speed2 >= 0.0, "battery drains must not be negative");
   require(s.battery_reserve >= 0.0 && s.battery_reserve <= 100.0 && s.battery_critical >= 0.0,
           "battery_reserve and battery_critical must be in [0, 100]");
-  for (const auto& [key, field] : kSensorKeys) require(s.sensors.*field >= 0.0, std::string(key) + " must not be negative");
+  for (const auto& [key, field] : kSensorKeys) {
+    if (field != &SensorSpec::vo_clock_offset && field != &SensorSpec::vo_clock_drift_ppm)
+      require(s.sensors.*field >= 0.0, std::string(key) + " must not be negative");
+  }
   require(s.sensors.vo_bias_tau > 0.0, "vo_bias_tau must be positive");
   require(s.rotors == 4 || s.rotors == 6, "rotors must be 4 or 6");
   require(s.motor_failures.empty() || (s.rotor_model && s.airframe == "multirotor" && s.agents == 1),
@@ -921,6 +956,11 @@ Scenario Scenario::fromConfig(const Config& c) {
           "filter must be eskf, ieskf, ukf or iekf");
   require(s.gyro_stuck_axis >= 0 && s.gyro_stuck_axis <= 2, "gyro_stuck_axis must be 0, 1 or 2");
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
+  require(std::abs(s.sensors.vo_clock_offset) <= .3, "vo_clock_offset must be within +/-0.3 s");
+  require(std::abs(s.sensors.vo_clock_drift_ppm) <= 1000, "vo_clock_drift_ppm must be within +/-1000");
+  require(s.sensors.vo_timestamp_jitter >= 0 && s.sensors.vo_timestamp_jitter <= .3, "vo_timestamp_jitter must be in [0, 0.3] s");
+  require(s.sensors.vo_delivery_jitter >= 0 && s.sensors.vo_delivery_jitter <= .3, "vo_delivery_jitter must be in [0, 0.3] s");
+  require(s.sensors.vo_drop_probability >= 0 && s.sensors.vo_drop_probability <= 1, "vo_drop_probability must be in [0, 1]");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
   require(s.airspeed_fault_scale >= 0.0 && s.airspeed_fault_scale <= 2.0, "airspeed_fault_scale must be in [0, 2]");

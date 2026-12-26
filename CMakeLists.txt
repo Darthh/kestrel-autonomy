@@ -85,10 +85,14 @@ add_library(kestrel
   src/tracking.cpp
   src/vehicle.cpp)
 target_include_directories(kestrel PUBLIC include)
-# Where map_source = atlas:<site> finds the ground station's field maps. For this file only: a path in every
-# command would keep ccache from sharing objects between two checkouts, as CI's regression report has.
-set_source_files_properties(src/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS
-  "KESTREL_ATLAS_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas\"")
+# Only source builds can refer to the checkout. Limit the path to one file for ccache.
+if(SKBUILD)
+  set_source_files_properties(src/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS KESTREL_WHEEL)
+  target_link_libraries(kestrel PRIVATE ${CMAKE_DL_LIBS})
+else()
+  set_source_files_properties(src/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS
+    "KESTREL_ATLAS_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas\"")
+endif()
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
 if(MSVC)
   target_compile_options(kestrel PRIVATE /W4 /permissive- /utf-8)
@@ -219,7 +223,17 @@ endif()
 # pip install: the module, the programs and the scenarios inside the Python package.
 if(SKBUILD)
   set(KESTREL_PROGRAMS kestrel_sim kestrel_swarm kestrel_study kestrel_utm kestrel_mavlink kestrel_pilot kestrel_dis kestrel_logdiff kestrel_replay)
-  add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS})
+  # Only Mission Bay is used by a bundled scenario. Decode once, so installed
+  # programs can run offline even if the package directory is read-only.
+  set(site ${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas/mission-bay)
+  set(decoded ${CMAKE_CURRENT_BINARY_DIR}/atlas/mission-bay)
+  set(decoder ${CMAKE_CURRENT_SOURCE_DIR}/tools/kestrel_tools/atlas.py)
+  add_custom_command(OUTPUT ${decoded}/aerial.gray ${decoded}/water.gray
+    COMMAND "${Python_EXECUTABLE}" "${decoder}" mission-bay --output "${CMAKE_CURRENT_BINARY_DIR}/atlas"
+    DEPENDS ${decoder} ${site}/aerial.webp ${site}/water.png VERBATIM)
+  add_custom_target(kestrel_wheel DEPENDS kestrel_py ${KESTREL_PROGRAMS} ${decoded}/aerial.gray ${decoded}/water.gray)
+  install(FILES ${site}/site.json ${site}/height.i16 ${decoded}/aerial.gray ${decoded}/water.gray
+          DESTINATION kestrel_tools/atlas/mission-bay)
   install(TARGETS kestrel_py LIBRARY DESTINATION .)
   install(TARGETS ${KESTREL_PROGRAMS} RUNTIME DESTINATION kestrel_tools/bin)
   install(DIRECTORY scenarios/ DESTINATION kestrel_tools/scenarios FILES_MATCHING PATTERN "*.cfg" PATTERN "*.csv")

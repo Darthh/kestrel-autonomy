@@ -112,6 +112,25 @@ def test_mixed_rate_barrier_and_timeout():
     assert len(steps) == 8
 
 
+def test_regression_needs_observed_outage_recovery_and_landing():
+    from kestrel_tools.sitl import check_survey
+    nominal = dict(landed=True, waypoints=5, landing_error_m=.4, gps_gap_s=None, recovery_s=None)
+    assert check_survey(nominal, False)
+    assert not check_survey(nominal, True)
+    recovered = dict(nominal, gps_gap_s=2., recovery_s=1.5)
+    assert check_survey(recovered, True)
+    for update in (dict(landed=False), dict(waypoints=4), dict(landing_error_m=5.),
+                   dict(gps_gap_s=.1), dict(recovery_s=11.)):
+        assert not check_survey(dict(recovered, **update), True)
+
+
+def test_hil_forwards_sensor_faults():
+    sample = dict(quaternion=[1., 0., 0., 0.], truth=[0., 0., -3.], accel=[0.]*3,
+                  velocity=[0.]*3, gyro=[0.]*3, mag_valid=False, baro_frozen=True, baro=8.)
+    frame = next(hil_frames(mav.MAVLink(None), 1, sample, random.Random(1)))
+    assert not frame.fields_updated & 0x1C0 and frame.pressure_alt == 496.
+
+
 def test_experiment_identity_and_route(tmp_path):
     binary = tmp_path / "arducopter"
     with pytest.raises(FileNotFoundError):

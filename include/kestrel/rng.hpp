@@ -11,7 +11,10 @@ namespace kestrel {
 // draws different numbers on MSVC and libstdc++; Box-Muller over mt19937_64 does not.
 class Rng {
  public:
-  explicit Rng(std::uint64_t seed) : gen_(seed) {}
+  explicit Rng(std::uint64_t seed) : seed_(seed), gen_(seed) {}
+
+  // Derivation never consumes a draw, so adding an instrument cannot perturb the others.
+  Rng stream(std::uint64_t channel) const { return Rng(seed_ ^ (0x9e3779b97f4a7c15ULL * channel)); }
 
   double uniform() { return static_cast<double>(gen_() >> 11) * 0x1.0p-53; }
 
@@ -37,6 +40,7 @@ class Rng {
   }
 
  private:
+  std::uint64_t seed_;
   std::mt19937_64 gen_;
   double spare_ = 0.0;
   bool has_spare_ = false;

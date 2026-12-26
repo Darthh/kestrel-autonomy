@@ -1,5 +1,5 @@
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12", "pillow>=11.3"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -16,6 +16,7 @@ classifiers = ["Programming Language :: C++", "Programming Language :: Python ::
 
 [project.optional-dependencies]
 train = ["gymnasium>=1.0"]
+multiagent = ["gymnasium>=1.0", "pettingzoo>=1.24,<2"]
 gpu = ["warp-lang>=1.9", "torch>=2.5"]
 vision = ["opencv-python-headless>=4.10,<5.0"]
 
@@ -29,7 +30,14 @@ Source = "https://github.com/Darthh/kestrel-autonomy"
 [tool.scikit-build]
 minimum-version = "0.10"
 wheel.packages = ["tools/kestrel_tools"]
-sdist.exclude = ["dashboard/live/assets", "design", "docs", "site", "node_modules", "runs", "data", "build*"]
+sdist.include = [
+  "dashboard/live/assets/beam/SHA256SUMS",
+  "dashboard/live/assets/atlas/mission-bay/aerial.webp",
+  "dashboard/live/assets/atlas/mission-bay/water.png",
+  "dashboard/live/assets/atlas/mission-bay/height.i16",
+  "dashboard/live/assets/atlas/mission-bay/site.json",
+]
+sdist.exclude = ["dashboard/live/assets", "design", "docs", "site", "node_modules", "runs", "data", "/build*"]
 cmake.build-type = "Release"
 build.targets = ["kestrel_wheel"]
 

@@ -45,7 +45,11 @@ def profile(name=None):
     """An aircraft's numbers: a name from models/, a profile file, the simulator's default quad, or such numbers, checked."""
     found = {"rotors": 4, "mass_kg": 1.5, "arm_m": 0.25, "inertia": [0.015, 0.015, 0.025], "yaw_moment": 0.016, "cg_m": [0.0, 0.0],
              "thrust_to_weight": 2.0, "motor_tau": 0.04, "drag_k": 0.35}
+    rpm = {"motor_rpm_max", "motor_tau_up", "motor_tau_down", "thrust_per_rpm2", "torque_per_rpm2",
+           "motor_voltage_v", "motor_rpm_limits"}
     if isinstance(name, dict):  # perhaps from someone else's file: only numbers get through
+        if rpm.intersection(name):
+            raise ValueError("Warp does not model RPM profiles")
         for key, usual in found.items():
             numbers = [float(v) for v in (name[key] if isinstance(usual, list) else [name[key]])]
             if len(numbers) != np.size(usual) or not np.isfinite(numbers).all():
@@ -57,6 +61,8 @@ def profile(name=None):
             raise FileNotFoundError(f"no aircraft profile {name}")
         for line in path.read_text(encoding="utf-8").splitlines():
             key, _, value = (part.strip() for part in line.split("#")[0].partition("="))
+            if key in rpm:
+                raise ValueError("Warp does not model RPM profiles")
             if key in found:
                 numbers = [float(v) for v in value.split()]
                 found[key] = numbers if isinstance(found[key], list) else type(found[key])(numbers[0])

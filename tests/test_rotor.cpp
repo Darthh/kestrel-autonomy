@@ -4,6 +4,7 @@
 
 #include "kestrel/aero.hpp"
 #include "kestrel/rotor.hpp"
+#include "kestrel/scenario.hpp"
 
 using namespace kestrel;
 
@@ -105,6 +106,71 @@ TEST(Rotor, DirectThrottlesHoverAndTorqueAsTheLayoutSays) {
   EXPECT_NEAR(other.rotorThrust()[0], other.maxRotorThrust(), 1e-3);
   EXPECT_NEAR(other.rotorThrust()[1], 0.0, 1e-12);
   EXPECT_NEAR(other.rotorThrust()[2], 0.0, 1e-12);
+}
+
+TEST(Rotor, ShortDirectCommandsZeroTheOmittedMotorsAfterUsingTheMixer) {
+  for (int n : {4, 6}) {
+    RotorSpec spec;
+    spec.rotors = n;
+    spec.motor_tau = 0.0;
+    Rotorcraft rc(spec);
+    rc.step(-gravityNed(), 0.0, 1.0, 1.0, 0.005);
+    rc.stepRotors({0.25}, 1.0, 1.0, 0.005);
+    EXPECT_DOUBLE_EQ(rc.rotorThrust().front(), rc.maxRotorThrust() / 4);
+    for (int i = 1; i < n; ++i) EXPECT_DOUBLE_EQ(rc.rotorThrust()[i], 0.0);
+  }
+}
+
+TEST(Rotor, RpmResponseHasIndependentRiseAndFallTimesAndQuadraticForces) {
+  RotorSpec spec;
+  spec.setRpm({6000.0, 0.05, 0.1, 2e-7, 4e-9});
+  Rotorcraft rc(spec);
+  EXPECT_NEAR(rc.maxRotorThrust(), 7.2, 1e-12);
+  rc.stepRpm({3000, 9000}, 1.0, 1.0, 0.05);
+  const double rpm = 3000.0 * (1.0 - std::exp(-1.0));
+  EXPECT_NEAR(rc.rotorRpm(0), rpm, 1e-10);
+  EXPECT_NEAR(rc.rotorRpm(1), 2 * rpm, 1e-10);
+  EXPECT_NEAR(rc.rotorThrust()[0], 2e-7 * rpm * rpm, 1e-12);
+  double total;
+  Vec3 torque;
+  rc.wrench(rc.rotorThrust(), total, torque);
+  EXPECT_NEAR(torque.z(), -3 * 4e-9 * rpm * rpm, 1e-12);
+  rc.stepRpm({}, 1.0, 1.0, 0.1);
+  EXPECT_NEAR(rc.rotorRpm(0), rpm * std::exp(-1.0), 1e-10);
+  Rotorcraft legacy;
+  EXPECT_THROW(legacy.stepRpm({}, 1, 1, 0.005), std::logic_error);
+}
+
+TEST(Rotor, RpmModelPreservesThrustCommandUnitsAndCanHover) {
+  RotorSpec spec;
+  spec.setRpm({6000.0, 0.04, 0.02, 2e-7, 4e-9});
+  Rotorcraft rc(spec);
+  rc.stepRotors({0.25, 0.25, 0.25, 0.25}, 1.0, 1.0, 0.04);
+  EXPECT_NEAR(rc.rotorRpm(0), 3000 * (1.0 - std::exp(-1.0)), 1e-10);
+  const auto [tilt, lift] = hover(rc, 5.0, 0.5);
+  EXPECT_LT(tilt, 0.01);
+  EXPECT_NEAR(lift, kGravity, 0.05);
+  EXPECT_NEAR(yawOf(rc.attitude()), 0.5, 0.02);
+  rc.failRotor(1, 0.0);
+  for (int i = 0; i < 100; ++i) rc.stepRotors({0.5, 0.5, 0.5, 0.5}, 1.0, 1.0, 0.005);
+  EXPECT_NEAR(rc.rotorThrust()[1], 0.0, 1e-8);
+  EXPECT_NEAR(rc.modelThrust()[1], rc.maxRotorThrust() / 2, 1e-4);
+}
+
+TEST(Rotor, RpmProfileRequiresCompleteParametersAndNeverExtrapolatesVoltage) {
+  const std::string profile = "rotor_model=1\nmotor_rpm_max=6000\nmotor_tau_up=0.04\nmotor_tau_down=0.02\n"
+                              "thrust_per_rpm2=2e-7\ntorque_per_rpm2=4e-9\n";
+  const auto from = [](const std::string& text) { return Scenario::fromConfig(Config::parse(text)); };
+  const auto s = from(profile);
+  EXPECT_NEAR(s.thrust_to_weight, 4 * 7.2 / (1.5 * kGravity), 1e-12);
+  EXPECT_NEAR(s.rotor_spec.yaw_moment, 0.02, 1e-12);
+  const auto capped = from(profile + "motor_voltage_v=15\nmotor_rpm_limits=14 5000 16 6000");
+  EXPECT_DOUBLE_EQ(capped.rotor_spec.rpm->max_rpm, 5500.0);
+  EXPECT_THROW(from("rotor_model=1\nmotor_rpm_max=5000"), std::runtime_error);
+  for (const auto* bad : {"rotor_model=0", "motor_tau=0.2", "motor_tau_up=0", "thrust_per_rpm2=-1", "yaw_moment=0.1",
+                          "motor_rpm_max=1000", "motor_voltage_v=14", "motor_voltage_v=13\nmotor_rpm_limits=14 5000 16 6000",
+                          "motor_voltage_v=15\nmotor_rpm_limits=14 6000 16 5000"})
+    EXPECT_THROW(from(profile + bad), std::runtime_error) << bad;
 }
 
 TEST(Rotor, GroundEffectAndWake) {

@@ -1,4 +1,5 @@
 #include "kestrel/simulation.hpp"
+#include "kestrel/vo_queue.hpp"
 
 #include <algorithm>
 #include <array>
@@ -110,7 +111,7 @@ bool fuse(NavFilter& filter, const Measurement& m, SensorHealth& health, const c
 // EKF instances and ArduPilot EKF lanes. A scenario without nav_channels has just the one.
 struct NavChannel {
   int unit = 0;  // which set of sensors: 0 is the vehicle's own, the others draw from `noise`
-  Rng noise{0};
+  Rng noise{0}, baro_noise{0}, mag_noise{0};
   ImuOffset turn_on;
   Vec3 ba = Vec3::Zero(), bg = Vec3::Zero();         // true biases of units above 0
   std::optional<ImuErrors> imu_errors;               // theirs too: the vehicle keeps its own IMU's
@@ -174,7 +175,7 @@ FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu
   p.vo_bias_sigma = spec.vo_bias_sigma;
   p.vo_bias_tau = spec.vo_bias_tau;
   p.drag_k = spec.drag_k;
-  p.history = std::max(8, static_cast<int>(std::lround(spec.vo_delay * spec.imu_rate)) + 8);
+  p.history = VoQueue::history(spec);
   return p;
 }
 
@@ -270,6 +271,10 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
 
 }  // namespace
 
+FilterParams simulationFilterParams(const Scenario& s) {
+  return paramsFrom(s.sensors, filterWind(s), s.imu_noise_scale);
+}
+
 SafetyLimits safetyLimits(const Scenario& s) {
   SafetyLimits limits;
   limits.fence_radius = s.fence_radius;
@@ -288,7 +293,7 @@ struct AgentSim::State : NavChannel {
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(simulationFilterParams(scenario)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings || s.onboard_map) mission.setMap(terrain_owner);
     if (s.terrain_follow) mission.followTerrain(terrain);
@@ -297,7 +302,9 @@ struct AgentSim::State : NavChannel {
     map_lidar_rng = Rng(seed + 83);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
-    sensor_rng = Rng(seed + 61);
+    airspeed_rng = rng.stream(7);
+    flow_rng = rng.stream(8);
+    lidar_rng = rng.stream(9);
     load_rng = Rng(seed + 67);
     gps_vel_rng = Rng(seed + 89);
     target_rng = Rng(seed + 71);
@@ -333,14 +340,15 @@ struct AgentSim::State : NavChannel {
     sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, Vec3::Constant(spec.accel_bias0),
         Vec3::Constant(spec.gyro_bias0), Vec3::Constant(spec.vo_bias_sigma), spec.vo_scale_sigma, 5.0, 5.0;
     NavState x0;
-    x0.p = vehicle.truth().p + Vec3(rng.normal(sd(0)), rng.normal(sd(1)), rng.normal(sd(2)));
-    x0.v = vehicle.truth().v + rng.normal3(sd(3));
-    x0.q = vehicle.truth().q * expQuat(Vec3(rng.normal(sd(6)), rng.normal(sd(7)), rng.normal(sd(8))));
+    auto initial = rng.stream(11);
+    x0.p = vehicle.truth().p + initial.normal3(1.0).cwiseProduct(sd.head<3>());
+    x0.v = vehicle.truth().v + initial.normal3(sd(3));
+    x0.q = vehicle.truth().q * expQuat(initial.normal3(1.0).cwiseProduct(sd.segment<3>(6)));
     MatN P0 = MatN::Zero();
     P0.diagonal() = sd.cwiseAbs2();
     if (s.backup_yaw) backup.emplace(params, x0, P0);
     if (blind_start) {  // nothing on the pad tells the heading
-      x0.q = expQuat(Vec3(0.0, 0.0, 2.0 * kPi * gps_vel_rng.uniform())) * x0.q;
+      x0.q = expQuat(Vec3(0.0, 0.0, 2.0 * kPi * initial.uniform())) * x0.q;
       nav::widenHeading(x0, P0, sq(kPi) / 3.0);
       heading_known = !backup;
     }
@@ -351,6 +359,8 @@ struct AgentSim::State : NavChannel {
       NavChannel& c = spares.emplace_back();
       c.unit = unit;
       c.noise = Rng(seed + 1000000 * static_cast<std::uint64_t>(unit));  // clear of the neighbouring drones' streams
+      c.baro_noise = c.noise.stream(3);
+      c.mag_noise = c.noise.stream(4);
       if (spec.imuErrors()) c.imu_errors.emplace(spec, c.noise);
       c.turn_on = turnOn(spec, c.noise);
       c.ba = c.turn_on.accel;
@@ -379,7 +389,6 @@ struct AgentSim::State : NavChannel {
     control_every = every(spec.imu_rate, kControlRate);
     tick_every = every(spec.imu_rate, kTickRate);
     steps = std::lround(s.duration / dt);
-    vo_delay_steps = static_cast<int>(std::lround(spec.vo_delay / dt));
     battery = vehicle.battery().usable();
     camera_every = every(spec.imu_rate, kCameraRate);
     if (s.sar_targets > 0) {
@@ -387,6 +396,7 @@ struct AgentSim::State : NavChannel {
       cam.half_angle = 0.5 * s.camera_fov * kPi / 180.0;
       cam.detect_prob = s.detect_prob;
       cam.false_alarms = s.false_alarm_rate;
+      tracker.setClutter(cam.false_alarms);
       cam.banks = s.airframe != "multirotor";
       sar_start = placeTargets(s.sar_targets, s.survey, scene_seed * 31 + 7, terrain.buildings());
       camera = std::make_unique<SarCamera>(cam, sar_start, seed + 99);
@@ -468,15 +478,16 @@ struct AgentSim::State : NavChannel {
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
   int raim_excluded = -1;       // the satellite RAIM is holding out
   int raim_clean = 0;           // epochs in a row that satellite has agreed with the others
+  std::deque<std::vector<double>> raim_ranges;
   bool raim_refusing = false;
   std::vector<Orbit> sat_orbits;  // gnss_orbits: where the sky moves
   std::array<double, 17> multipath{};  // per PRN, m (NaN until the satellite is first seen)
   Vec2 rx_clock{40.0, 0.3};       // tight GNSS's receiver clock: bias m, drift m/s
   double last_gnss_t = -1.0;      // the previous receiver epoch
   double last_touchdown = -1.0;
-  Rng gps_vel_rng{0};  // GPS velocity, and the heading a start without a compass guesses: their own stream
+  Rng gps_vel_rng{0};
   bool blind_start = inAny(s.mag_outages, 0.0);
-  Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
+  Rng airspeed_rng{0}, flow_rng{0}, lidar_rng{0};
   long airspeed_every = 1, flow_every = 1, lidar_every = 1;
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
   std::optional<ObstacleMap> obstacles;       // onboard_map: what its lidar has added to the survey
@@ -511,7 +522,6 @@ struct AgentSim::State : NavChannel {
   double dt = 0.005;
   long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, terrain_every = 1;
   long control_every = 1, tick_every = 1, steps = 0;
-  int vo_delay_steps = 0;
 
   long k = 0;
   bool over = false;
@@ -542,7 +552,7 @@ struct AgentSim::State : NavChannel {
   bool gps_trusted = true, gps_accepting = true, safety_was_active = false;
   Vec3 last_accel = Vec3::Zero(), last_gyro = Vec3::Zero();
   double height_agl = 0.0;  // smoothed laser altimeter
-  std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
+  VoQueue vo_queue{rng};
   RowExtras row;
   std::vector<Neighbour> neighbours;
   bool avoiding = false;
@@ -610,7 +620,23 @@ struct AgentSim::State : NavChannel {
       }
       rho.push_back(r);
     }
-    const GnssSolution sol = solveGnss(sky, rho, s.gnss_multipath > 0.0 ? std::sqrt(var) : s.gnss_range_sigma, s.raim, raim_excluded);
+    int held = raim_excluded;
+    // With fixed geometry the mean of ten epochs is another valid range solution.
+    // Use it to identify a slow ramp without smoothing the navigation fix itself.
+    if (s.raim && !s.gnss_orbits && s.gnss_canyons.empty() && s.gnss_multipath == 0.0 && sky.size() >= 6) {
+      constexpr std::size_t count = 10;
+      if (gap > 1.5 / spec.gps_rate) raim_ranges.clear();
+      raim_ranges.push_back(rho);
+      if (raim_ranges.size() > count) raim_ranges.pop_front();
+      if (raim_ranges.size() == count) {
+        std::vector<double> mean(sky.size());
+        for (const auto& epoch : raim_ranges)
+          for (std::size_t i = 0; i < mean.size(); ++i) mean[i] += epoch[i] / count;
+        const auto check = solveGnss(sky, mean, s.gnss_range_sigma / std::sqrt(double(count)), true, -1);
+        if (held < 0 && check.ok && check.excluded_prn >= 0) held = check.excluded_prn;
+      }
+    }
+    const GnssSolution sol = solveGnss(sky, rho, std::sqrt(var), s.raim, held);
     raimEvents(sol.ok, sol.excluded_prn, sol.held_out_nis, t,
                sol.used < 4 ? std::to_string(sol.used) + " satellites in view; GPS not used" : "fault not attributable; GPS not used");
     return sol;
@@ -787,7 +813,10 @@ struct AgentSim::State : NavChannel {
     // filter but not the compass, so it is the compass that has to disagree, as long as there is one.
     const double off = nav::headingBetween(c.nav->state().q, b.x.q) + (compass ? c.compass_off : 0.0);
     const double sigma = compass ? 0.5 * spec.mag_sigma : nav::headingSigma(c.nav->state(), c.nav->cov());
-    c.heading_doubted = c.compass_trusted && converged && std::abs(off) > 3.0 * std::hypot(b.sigma, sigma);
+    // Avoid toggling the spoof monitor when GPS returns and the headings only
+    // briefly agree at the 3-sigma threshold.
+    const double gate = c.heading_doubted ? 2.0 : 3.0;
+    c.heading_doubted = c.compass_trusted && converged && std::abs(off) > gate * std::hypot(b.sigma, sigma);
     const bool wrong = c.heading_doubted && c.evidence > kBackupEvidence;
     if (wrong || (!c.heading_known && c.imu_ok)) {
       // The whole solution, not just its heading: the wrong one has bent the velocity, position and
@@ -1166,7 +1195,7 @@ bool AgentSim::State::step() {
     }
     if (n % baro_every == 0) {
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
-        double altitude = c.unit == 0 ? vehicle.baroAltitude() : -vehicle.truth().p.z() + c.noise.normal(spec.baro_sigma);
+        double altitude = c.unit == 0 ? vehicle.baroAltitude() : -vehicle.truth().p.z() + c.baro_noise.normal(spec.baro_sigma);
         const bool faulty = c.unit < s.faulty_channels;
         if (faulty && inAny(s.baro_frozen, tn)) {
           if (!c.baro_holding) c.baro_hold = altitude;
@@ -1189,7 +1218,7 @@ bool AgentSim::State::step() {
     if (n % mag_every == 0 && !inAny(s.mag_outages, tn)) {
       const double disturbance = inAny(s.mag_disturbances, tn) ? s.mag_disturbance : 0.0;
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
-        Rng* noise = c.unit == 0 ? nullptr : &c.noise;
+        Rng* noise = c.unit == 0 ? nullptr : &c.mag_noise;
         Measurement m;
         if (vehicle.tailsitter()) {
           // A yaw angle is undefined nose-up; the field vector is not.
@@ -1207,7 +1236,10 @@ bool AgentSim::State::step() {
           };
           c.compass_off += (offset() - c.compass_off) / spec.mag_rate;
         }
-        fuse(*c.nav, m, c.mag_health, "mag", tn, log);
+        // A returning compass can establish heading before the GPS backup converges.
+        // Do not overwrite its accepted correction with another provisional solution.
+        const bool usable = c.mag_health.healthy();
+        if (fuse(*c.nav, m, c.mag_health, "mag", tn, log) && usable) c.heading_known = true;
         if (c.reference && c.mag_health.healthy()) c.reference->update(m);
       });
     }
@@ -1246,21 +1278,23 @@ bool AgentSim::State::step() {
       if (camera_model) z = camera_model(tn, vehicle.truth(), contrast);
       else z = vehicle.voVelocity();
       camera_valid = z && z->allFinite() && contrast >= 0.35;
-      if (camera_valid) vo_queue.emplace_back(n + vo_delay_steps, *z);
+      if (camera_valid) vo_queue.capture(spec, n, *z);
     }
-    while (!vo_queue.empty() && vo_queue.front().first <= n) {
-      const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
+    vo_queue.deliver(spec, n, [&](const VoFrame& frame) {
+      const Measurement m = voMeasurement(frame.velocity, spec.vo_sigma, frame.lag);
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
         c.nav->update(m);
         if (c.reference) c.reference->update(m);
       });
       // The image displacement spans two exposures. Fuse at its midpoint.
       if (vio) {
-        const int lag = vo_delay_steps + static_cast<int>(vo_every / 2);
-        if (vio->update(voMeasurement(vo_queue.front().second, spec.vo_sigma, lag))) ++vio_updates;
+        const int lag = frame.lag + static_cast<int>(vo_every / 2);
+        if (vio->update(voMeasurement(frame.velocity, spec.vo_sigma, lag))) ++vio_updates;
       }
-      vo_queue.pop_front();
-    }
+    }, [&](const VoFrame& frame) {
+      events.push_back({tn, "vo_" + std::string(frame.status),
+                        "capture=" + std::to_string(frame.capture * dt) + " reported=" + std::to_string(frame.reported)});
+    });
     if (n % drag_every == 0) {
       // The drag model is a multirotor's (rotor disc normal to body z); a tail-sitter's is not.
       // A slung load's cable pulls sideways too, which the rotor-drag model would read as wind.
@@ -1419,7 +1453,7 @@ bool AgentSim::State::step() {
     }
     if (s.airspeed && n % airspeed_every == 0 && vehicle.wingMode()) {
       // A pitot reads only in wing flight; in hover the speed is too low and the rotor wash swamps it.
-      double tas = pitotAirspeed(vehicle.truth(), spec.airspeed_sigma, sensor_rng);
+      double tas = pitotAirspeed(vehicle.truth(), spec.airspeed_sigma, airspeed_rng);
       if (inAny(s.airspeed_faults, tn)) tas *= s.airspeed_fault_scale;
       const Measurement m = airspeedMeasurement(tas, spec.airspeed_sigma);
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
@@ -1429,7 +1463,7 @@ bool AgentSim::State::step() {
     }
     if (s.optical_flow && n % flow_every == 0) {
       const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
-      const FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, spec, sensor_rng);
+      const FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, spec, flow_rng);
       if (f.valid && contrast >= 0.35) {
         // De-rotated with the gyro, as PX4 does; the filter's gyro bias is part of the model.
         eachChannel([&](NavChannel& c, std::vector<Event>* log) {
@@ -1444,9 +1478,9 @@ bool AgentSim::State::step() {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
       const auto& truth = vehicle.truth();
       const auto hit = traceBoxes(s.boxes, truth.p, truth.q * lidarBeam(beam, s.lidar_beams), spec.lidar_range);
-      const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, spec, sensor_rng);
+      const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, spec, lidar_rng);
       const bool obstacle = hit.object > 0 && (!std::isfinite(ground_range) || hit.distance < ground_range);
-      const double range = obstacle ? hit.distance + sensor_rng.normal(spec.lidar_sigma) : ground_range;
+      const double range = obstacle ? hit.distance + lidar_rng.normal(spec.lidar_sigma) : ground_range;
       lidar_ranges[static_cast<std::size_t>(beam)] = range;
       // While tracking terrain, each beam is one more terrain height, at the point it hit.
       if (!obstacle && terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
