@@ -65,7 +65,7 @@ export class Hands {
 const DEGREE = Math.PI / 180;
 /** How far a part turns about its hinge, in radians: rear edges go down, leading edges down, rudders to the right, brakes open. */
 export function deflection(name: string, { roll, pull, yaw, flaps, droop, brake, head }: Controls) {
-  const [, kind, side] = name.split("_"),
+  const [, kind = "", side] = name.split("_"),
     left = side?.[0] === "R" ? -1 : 1; // to roll right the left rear edge goes down
   if (kind.startsWith("slat")) return 25 * DEGREE * Math.max(droop, 0.8 * flaps);
   switch (kind) {

@@ -18,7 +18,7 @@ from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 import fine_kit as k
-from fine_kit import Pile, fasteners, placed, seams, turned
+from fine_kit import Pile, placed, seams, turned
 from fleet_geometry import lerp, sample, smooth_rows
 
 PALETTE = {
@@ -281,6 +281,11 @@ class Foil:
         return lambda a, b, gap: on(d + way * a / s, y + b / s, gap)
 
 
+def fasteners(g, surface, points, r=0.0012, paint="Bolt", lift=0.0014, name="Fasteners"):
+    """Screw heads. A fighter has thousands, so each makes do with five corners."""
+    return k.fasteners(g, surface, points, r, paint, lift, 5, name)
+
+
 def part_edges(obj):
     """Part a mesh along its sharp edges, so that the shadow inside a gap does not smear over the skin beside it."""
     bm = bmesh.new()
@@ -468,6 +473,10 @@ def duct(g, name, rings, paint="JetDuct", dark="JetBlack", fan=None):
     middle = [sum(ring, Vector()) / len(ring) for ring in rings]
     if sum(f.area * f.normal.dot(f.center - min(middle, key=lambda c: (c - f.center).length)) for f in tube.data.polygons) > 0:
         tube.data.flip_normals()  # bore() goes by the first face, which on a rounded lip looks out
+    depth = tube.data.attributes.new("Grime", "FLOAT", "POINT")  # less light the deeper one looks into it
+    front, long = max(p.x for p in rings[0]), max(p.x for p in rings[0]) - min(p.x for p in rings[-1])
+    for v in tube.data.vertices:
+        depth.data[v.index].value = lerp(1.0, 0.05, min(1, max(0, (front - v.co.x) / long * 1.5)) ** 0.7)
     end = rings[-1]
     k.outward(g.mesh(name + " end", end, [tuple(range(len(end)))], dark), Vector((1, 0, 0)))
     if fan:

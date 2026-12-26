@@ -301,7 +301,7 @@ void wear(vec3 m,float near,bool metal,inout vec3 base,inout float rough,inout v
   vec3 bend = vec3(noise(vec2(m.x*2.6,around*2.1)),noise(vec2(m.x*2.6+17.,around*2.1)),noise(vec2(m.x*2.6,around*2.1+31.)))-.5;
   if (metal) {
     float heat = noise(vec2(m.x*4.3,around*2.2));
-    base *= mix(vec3(1.08,.97,.80),vec3(.80,.91,1.12),smoothstep(.3,.7,heat))*(.86+.28*streak)*(1.+(grit-.5)*.16*near);
+    base *= mix(vec3(1.05,.98,.87),vec3(.86,.94,1.07),smoothstep(.25,.75,heat))*(.86+.28*streak)*(1.+(grit-.5)*.16*near);
     rough = clamp(rough+(cloud-.5)*.22+(grit-.5)*.12*near,.08,.95);
     n = normalize(n+bend*.05);
     return;
@@ -564,7 +564,7 @@ function renderer(canvas: SourceCanvas) {
       });
       const spin = part.name.startsWith("Rotor_");
       const nozzle = part.reach > 0;
-      const posed = pose?.(part.name) ?? 0;
+      const posed = (part.name.startsWith("Hinge_") && pose?.(part.name)) || 0;
       const a = spin ? t * 11.3 * (part.name.includes("CCW") ? -1 : 1) : nozzle ? 0 : posed;
       gl.uniform3fv(uniforms.pivot, part.pivot);
       gl.uniform3fv(uniforms.axis, part.axis);

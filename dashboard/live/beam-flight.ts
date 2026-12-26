@@ -431,7 +431,7 @@ export class Craft implements Actor {
       gl.uniform3fv(at("axis"), part.axis);
       gl.uniform2f(at("turn"), Math.cos(a), Math.sin(a));
       gl.uniform2f(at("iris"), part.reach, part.reach ? opening(flight) : 0);
-      gl.uniform1f(at("hot"), part.name.startsWith("Hinge_burner") && flight.fuel ? 0.12 + 0.2 * flight.throttle + 1.4 * burning(flight) : 0);
+      gl.uniform1f(at("hot"), part.name.startsWith("Hinge_burner") && flight.fuel ? 0.02 + 0.07 * flight.throttle + 1.4 * burning(flight) : 0);
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
