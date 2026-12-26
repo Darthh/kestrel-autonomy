@@ -267,6 +267,15 @@ const frame = ({ x, y, span }: Part) => [x, y, span / 2];
 /** Something else to draw in the city, such as the drone one flies. */
 export interface Actor {
   draw(scene: BeamScene, use: (p: Program) => void, casting?: boolean): void;
+  /** What shines or can be seen through, once everything solid and the sky are there. */
+  glow?(scene: BeamScene, use: (p: Program) => void, shot: Shot): void;
+}
+/** A jet's hot gas, for the camera to shimmer behind: from the nozzle to where it has cooled, how thick it is and how hot, 0 to 1. */
+export interface Heat {
+  from: Vec3;
+  to: Vec3;
+  wide: number;
+  power: number;
 }
 
 export class BeamScene {
@@ -297,6 +306,8 @@ export class BeamScene {
   /** The tiles, row by row from the north-west. */
   quarters: Quarter[] = [];
   actors: Actor[] = [];
+  /** Of the jets in the last picture. */
+  heat: Heat[] = [];
   declare vao: Record<"cars" | "lamps", WebGLVertexArrayObject>;
   declare count: Record<"carCorners" | "lamps", number>;
   /** For broad crowns and for palms: shapes from close by to the distance, with their corner counts. */
@@ -1266,5 +1277,7 @@ export class BeamScene {
       gl.depthMask(true);
     }
     gl.bindVertexArray(null);
+    this.heat = [];
+    for (const actor of this.actors) actor.glow?.(this, use(0), shot);
   }
 }

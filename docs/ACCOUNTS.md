@@ -1,6 +1,6 @@
 # Accounts
 
-[kestrel-autonomy.com](https://kestrel-autonomy.com) lets visitors use everything for ten minutes, then asks them to sign in. This page says how that works and how to set it up.
+[kestrel-autonomy.com](https://kestrel-autonomy.com) lets visitors use everything for twenty minutes, then asks them to sign in. This page says how that works and how to set it up.
 
 ## What visitors see
 
@@ -8,7 +8,7 @@
 - **Google.** One button. It leads to the same account as a password with the same address.
 - **Username.** 3 to 20 letters, numbers or underscores, each only once whatever its case. Other people see it over your drone in KestrelBeam. Signing in takes the username or the email. Google does not give one, so whoever comes with Google, or has an account from before there were usernames, is asked to choose one before going on. It is chosen once. Names that start with Guest, Admin, Moderator or Kestrel, or look like an AI pilot's, are refused.
 - **A forgotten password.** The same code sets a new one and signs out every other browser.
-- **Ten minutes.** The time counts on every page but the landing page, the policies and the sign-in page, while the page is on screen. Then the form comes up over the page, which stays as it was. The time is not given again on the next visit.
+- **Twenty minutes free.** The time counts on every page but the landing page, the policies and the sign-in page, while the page is on screen. Then the form comes up over the page, which stays as it was. The time is not given again on the next visit.
 - **Twenty minutes without input.** Anyone, signed in or not, goes back to the landing page. A notice counts down the last minute. Mouse, keys, touch and gamepad all count as input.
 
 ## What it is made of
@@ -23,7 +23,7 @@
 
 Passwords are kept as scrypt hashes, and session tokens and codes as SHA-256 hashes. The session cookie cannot be read by scripts and lasts 30 days.
 
-**The timer asks; it does not guard.** The site's files are public and so is this repository, and the time used is kept in the visitor's browser. Someone who clears it gets ten more minutes. A local copy and the saved offline station have no accounts and no ten-minute limit.
+**The timer asks; it does not guard.** The site's files are public and so is this repository, and the time used is kept in the visitor's browser. Someone who clears it gets twenty more minutes. A local copy and the saved offline station have no accounts and no time limit.
 
 ## Setting it up
 

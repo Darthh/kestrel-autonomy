@@ -1,5 +1,5 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
-import { aircraftFlag, countries, electric, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, electric, hangarGroup, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
@@ -86,12 +86,24 @@ export class Cockpit {
       };
       list.append(button);
     }
+    for (const button of $("kinds").querySelectorAll("button")) button.onclick = () => this.sort(button.dataset.kind!);
     dialog.addEventListener("submit", (e) => {
       if (e.submitter?.getAttribute("value") === "fly") void this.fly();
     });
     const pick = $<HTMLSelectElement>("course");
     this.courses.forEach(({ name, rings }, i) => pick.append(new Option(`${name}, ${rings.length} rings`, String(i))));
     pick.onchange = () => this.standing();
+  }
+  /** List one kind of aircraft, or all. The first of them is picked if the last pick is of another kind. */
+  sort(kind: string) {
+    for (const button of $("kinds").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
+    const buttons = [...$("aircraft").querySelectorAll("button")];
+    for (const button of buttons) button.hidden = !!kind && hangarGroup(button.dataset.id!) !== kind;
+    const listed = buttons.filter((b) => !b.hidden).map((b) => b.dataset.id!);
+    $("no-aircraft").hidden = !!listed.length;
+    $("hangar").classList.toggle("empty", !listed.length);
+    $<HTMLButtonElement>("take-off").disabled = !listed.length;
+    if (listed.length) this.show(listed.includes(this.pick) ? this.pick : listed[0]);
   }
   /** The course picked in the hangar. */
   picked() {
@@ -108,7 +120,8 @@ export class Cockpit {
     this.keys.clear();
     $<HTMLSelectElement>("course").value = race ? String(Math.max(0, this.courses.indexOf(this.course!))) : "";
     $<HTMLDialogElement>("hangar").showModal();
-    this.show(this.flight?.id ?? this.pick);
+    this.pick = this.flight?.id ?? this.pick;
+    this.sort("");
   }
   /** Show one aircraft of the hangar, turning slowly. */
   show(id: string) {

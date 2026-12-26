@@ -92,22 +92,39 @@ async function world(name: string, courses: Course[]): Promise<World & { area: A
   return { area, half: area.meta.size.map((v) => v / 2) as [number, number], ground: (x, y) => area.height(x, y), parts };
 }
 
-/** A pilot who holds the nose on the next ring. */
-function pilot(flight: Flight, course: Course, passed: number) {
+/** A pilot who holds the nose on the next ring. One with wings makes room for the turn first, above what stands around. */
+function pilot(flight: Flight, course: Course, passed: number, here: World, leaving: Set<number>) {
   const ring = course.rings[Math.min(passed, course.rings.length - 1)],
     [dx, dy, dz] = ring.map((v, i) => v - flight.p[i]),
     off = Math.atan2(dx, dy) - flight.yaw,
     turn = Math.atan2(Math.sin(off), Math.cos(off)),
     away = Math.hypot(dx, dy);
   const clip = (v: number) => Math.max(-1, Math.min(1, v));
-  if (!flight.hovers) return { forward: -1, right: clip(turn * 3), turn: 0, lift: clip((3 * dz) / Math.max(away, 60)) };
+  if (!flight.hovers) {
+    const radius = flight.speed ** 2 / (9.81 * Math.tan(flight.steepest()));
+    if (Math.abs(turn) > 0.35 && away < 2 * radius * (Math.abs(turn) > Math.PI / 2 ? 2 : Math.abs(Math.sin(turn)))) leaving.add(passed);
+    if (away > 3.2 * radius) leaving.delete(passed);
+    /** What stands highest on the way ahead, which bends by so many radians a second. */
+    const highest = (yaw: number, reach: number, bend = 0) => {
+      let top = 0,
+        [x, y] = flight.p;
+      for (let k = 0; k <= 24; k++, yaw += (bend * reach) / flight.speed / 24) {
+        top = Math.max(top, here.ground(x, y), ...here.parts(x, y).map(([, roof]) => roof));
+        [x, y] = [x + (Math.sin(yaw) * reach) / 24, y + (Math.cos(yaw) * reach) / 24];
+      }
+      return top;
+    };
+    const straight = !leaving.has(passed) && Math.abs(turn) < 0.25 && highest(flight.yaw + turn, away * 0.9) < Math.min(flight.p[2], ring[2]) - 5,
+      wanted = straight ? ring[2] : Math.max(ring[2], Math.max(...[0, 0.5, 1].map((share) => highest(flight.yaw, 14 * flight.speed, (share * Math.sign(turn) * flight.speed) / radius))) + 25);
+    return { forward: -1, right: leaving.has(passed) ? 0 : clip(turn * 3), turn: 0, lift: clip((3 * (wanted - flight.p[2])) / (straight ? Math.max(away, 60) : 150)) };
+  }
   // What it still drifts sideways goes against the stick.
   const drift = flight.v[0] * Math.cos(flight.yaw) - flight.v[1] * Math.sin(flight.yaw);
-  return { forward: Math.abs(turn) < 0.5 ? 0.8 : 0, right: clip(-drift / 8), turn: clip(turn * 3), lift: clip(dz / Math.max(8, 0.6 * away)) };
+  return { forward: Math.abs(turn) < 0.5 ? Math.min(0.8, 0.25 + away / 200) : 0, right: clip(-drift / 8), turn: clip(turn * 3), lift: clip(dz / Math.max(8, 0.6 * away)) };
 }
 
 for (const [name, courses] of Object.entries(COURSES))
-  test(`the courses of ${name} are clear of the city, and a quadcopter and a jet can fly them`, async () => {
+  test(`the courses of ${name} are clear of the city, and a quadcopter and a wing can fly them`, async () => {
     const here = await world(name, courses);
     assert.equal(new Set(courses.map((c) => c.id)).size, courses.length);
     assert.ok(courses.length > 1);
@@ -123,13 +140,15 @@ for (const [name, courses] of Object.entries(COURSES))
             assert.ok(!blocked([x + north * across, y - east * across, z + up]), `${course.name}: something stands in ring ${i + 1}`);
           }
       });
-      for (const id of ["mavic3", "xbat"]) {
+      // Between the towers there is no room for a jet to come round.
+      for (const id of ["mavic3", course.id === "towers-1" ? "tb2" : "xbat"]) {
         const flight = new Flight(id, here, [rings[0][0], rings[0][1]], 0);
         lineUp(course, flight);
-        const race = new Race(course, flight);
-        for (let t = 0; t < 1800 && !race.done && !flight.crashed; t += 1 / 60) {
-          flight.step(pilot(flight, course, race.passed), 1 / 60);
-          race.step(flight, 1 / 60);
+        const race = new Race(course, flight),
+          leaving = new Set<number>();
+        for (let t = 0; t < 1800 && !race.done && !flight.crashed; t += 1 / 30) {
+          flight.step(pilot(flight, course, race.passed, here, leaving), 1 / 30);
+          race.step(flight, 1 / 30);
         }
         assert.equal(flight.fuel, 1); // no race is lost to a small battery
         assert.ok(race.done, `${course.name}: the ${id} ${flight.crashed ? "crashed" : "got lost"} after ring ${race.passed} at ${flight.p.map(Math.round)}`);

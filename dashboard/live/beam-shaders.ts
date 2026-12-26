@@ -900,6 +900,8 @@ layout(location=2) in vec4 finish;
 uniform mat3 body;
 uniform vec3 place, pivot, spin;
 uniform float tip;
+uniform vec3 petals; // of a nozzle that moves: where they are hinged, how far behind that they end, and by what share they open there
+uniform vec2 steer;  // how far they push the jet up and to the right
 centroid out vec3 world, facing;
 centroid out vec4 paint;
 out float side;
@@ -909,6 +911,8 @@ vec3 rotate(vec3 p) {
 }
 void main() {
   vec3 own = rotate(position)+pivot;
+  float aft = petals.x-own.x;
+  if (aft>0. && length(own.yz)<.16) own.yz = own.yz*(1.+petals.z*aft/petals.y)+steer*aft;
   side = own.z/tip;
   world = place+body*own;
   facing = body*rotate(normal);
@@ -938,6 +942,70 @@ void main() {
   rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
   if (ghost) rgb = mix(rgb,vec3(.45,.85,1.),.7);
   color = vec4(air(rgb,world),0.);
+}`;
+
+// The jet behind an engine: a box round it, made from vertex numbers alone, through which each pixel looks. All in metres from
+// the middle of the nozzle's lip, along the aircraft's own forward, up and right.
+export const plumeVertex = `
+uniform mat3 body;
+uniform vec3 place, low, high; // the lip, and two corners of the box
+out vec3 at;
+void main() {
+  int face = gl_VertexID/6, k = gl_VertexID%6;
+  float way = face<3 ? 1. : -1.;
+  vec3 p = vec3(way,way*(k==1||k==2||k==4 ? 1. : -1.),k==2||k==4||k==5 ? 1. : -1.);
+  p = face%3==0 ? p : face%3==1 ? p.zxy : p.yzx;
+  at = mix(low,high,p*.5+.5);
+  gl_Position = project(place+body*at);
+}`;
+export const plumeFragment = `
+in vec3 at;
+uniform mat3 body;
+uniform vec3 place, low, high;
+uniform vec2 mouth, steer; // half the nozzle's height and width
+uniform bool flat_;        // a slot, not a circle
+uniform float power, burn; // of the engine, and of its afterburner
+out vec4 color;
+void main() {
+  vec3 from = (eye-place)*body, ray = normalize(at-from);
+  vec3 a = (low-from)/ray, b = (high-from)/ray, enter = min(a,b), leave = max(a,b);
+  float near = max(0.,max(enter.x,max(enter.y,enter.z))), deep = max(0.,min(leave.x,min(leave.y,leave.z))-near);
+  float size = 2.*sqrt(mouth.x*mouth.y), pace = deep/28.; // the nozzle's width, by which everything else is measured
+  vec3 light = vec3(0.);
+  float veil = 0.;
+  // The pipe's wall hides what is in it, unless one looks in through the mouth.
+  vec2 rim = (from.yz-ray.yz*from.x/ray.x)/mouth;
+  bool open = ray.x>0. && (flat_ ? length(rim*rim) : length(rim))<1.;
+  for (int i=0;i<28;i++) {
+    vec3 p = from+ray*(near+pace*(float(i)+hash(vec3(gl_FragCoord.xy,seconds*60.))));
+    float aft = -p.x/size;
+    p.yz += steer*min(p.x,0.);
+    // It widens as it goes, and its edge tears into eddies that run aft.
+    vec2 q = abs(p.yz)/(mouth+size*.045*max(aft,0.));
+    float r = flat_ ? sqrt(length(q*q)) : length(q);
+    r += .24*(noise(vec2(aft*1.2-seconds*30.+p.y/size,(p.z*2.+p.y*1.7)/size))-.5)*smoothstep(.3,4.,aft);
+    if (aft<0.) {
+      // Looking up the pipe: the hot turbine and the flame before it.
+      if (open) light += step(r,.96)*pace/size*mix(vec3(.5,.13,.03)*(.25+power),vec3(2.4,1.25,.5),burn);
+      continue;
+    }
+    // Without the afterburner: a short, clear blue jet round a warm core, over which the eye sees mostly shimmer.
+    float dry = (1.-smoothstep(.25,1.,r))*exp(-aft/(.8+2.6*power))*(.12+.88*power)*(1.-burn);
+    light += pace/size*dry*mix(vec3(.30,.42,.75),vec3(1.05,.62,.34),exp(-aft*.9)*(1.-r*.6))*1.25;
+    veil += pace/size*dry*.1;
+    if (burn<=0.) continue;
+    // With it: a violet sheath that turns orange as it cools, and standing shocks where the jet squeezes itself.
+    float reach = 3.5+4.5*burn, fade = exp(-aft*1.6/reach)*(1.-smoothstep(reach*.75,reach*1.25,aft));
+    float beat = .5+.5*cos(6.2832*(aft/1.18-.55)), tight = r/(.62+.30*(1.-beat));
+    float sheath = (1.-smoothstep(.55,1.05,r))*fade, core = (1.-smoothstep(.15,.9,tight))*fade;
+    float shock = pow(beat,7.)*(1.-smoothstep(.1,.62,r))*exp(-aft*.24);
+    light += pace/size*burn*(sheath*mix(vec3(.42,.36,1.25),vec3(1.15,.42,.16),smoothstep(.3,4.5,aft))*.55
+      +core*mix(vec3(1.2,.82,.62),vec3(1.3,.62,.22),smoothstep(.5,5.,aft))+shock*vec3(2.6,2.,1.5));
+    veil += pace/size*burn*(.1*sheath+.2*core);
+  }
+  // However deep one looks into it, the flame keeps its colour.
+  light *= 2.2/(2.2+max(light.r,max(light.g,light.b)));
+  color = vec4(light*(1.+.5*dark()),1.-exp(-veil));
 }`;
 
 // A ring of a race, made from vertex numbers alone: 64 x 8 cells of two triangles round its tube.
