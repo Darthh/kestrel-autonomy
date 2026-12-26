@@ -171,7 +171,8 @@ def _scored(scenario: str, overrides: tuple[str, ...]) -> list[str]:
     return ["--check"] if any(k.startswith("expect_") for k in scenario_config(scenario, overrides)) else []
 
 
-def _decode_photo(scenario: str, overrides: tuple[str, ...] = ()) -> None:
+def prepare_atlas(scenario: str, overrides: tuple[str, ...] = ()) -> None:
+    """Decode the selected atlas in a checkout or check its packaged copy."""
     source = scenario_config(scenario, overrides).get("map_source", "")
     if source.startswith("atlas:"):
         atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
@@ -181,7 +182,7 @@ def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...]) -> list[str]:
     cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out), *_scored(scenario, overrides)]
     for override in overrides:
         cmd += ["--set", override]
-    _decode_photo(scenario, overrides)
+    prepare_atlas(scenario, overrides)
     return cmd
 
 
@@ -238,7 +239,7 @@ def fly(jobs: list[tuple], workers: int | None = None) -> list[Flight]:
     lines = []
     for scenario, seed, *rest in jobs:
         templates, point = rest if rest else ((), ())
-        _decode_photo(scenario)
+        prepare_atlas(scenario)
         lines.append("\t".join([str(scenario_path(scenario)), str(seed), " ".join(repr(float(u)) for u in point), *templates]))
     threads = workers or os.cpu_count() or 1
     try:

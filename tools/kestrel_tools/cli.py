@@ -39,6 +39,13 @@ def main(argv=None):
     if what in PROGRAMS:
         if what in TAKES_SCENARIO and rest and not rest[0].startswith("-"):
             rest[0] = str(runner.scenario_path(rest[0]))
+            if what == "sim":
+                overrides = tuple(value for flag, value in zip(rest, rest[1:]) if flag == "--set")
+                try:
+                    runner.prepare_atlas(rest[0], overrides)
+                except (OSError, ValueError) as e:
+                    print(f"kestrel sim: {e}", file=sys.stderr)
+                    return 2
         if what == "study":
             rest += ["--scenarios", str(runner.SCENARIO_DIR)]
         return subprocess.call([str(runner.find_sim(PROGRAMS[what])), *rest])
