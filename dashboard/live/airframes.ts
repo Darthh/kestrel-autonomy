@@ -32,8 +32,8 @@ export interface AircraftPreset {
 export type Vec3 = [number, number, number];
 /** Maps a model-space axis to view space. */
 export type Basis = (x: number, y: number, z: number) => Vec3;
-/** One draw batch of a decoded .glb: the static body, one rotor about its pivot, the landing gear, or the bay doors
- *  that take its place once it is stowed. */
+/** One draw batch of a decoded .glb: the static body, one rotor about its pivot, the landing gear, the bay doors that
+ *  take its place once it is stowed, or the see-through canopy, which comes last. */
 export interface MeshPart {
   name: string;
   pivot: number[];
@@ -184,9 +184,9 @@ export const origins: Record<string, string> = {
   fpv: "ru", vampire: "ua", orlan10: "ru", leleka: "ua", shark: "ua", tb2: "tr",
   mohajer6: "ir", ch95: "cn", wingloong2: "cn", hermes900: "il",
 };
-export function aircraftFlag(id: string) {
-  const country = countries[origins[id]];
-  return `<img class="aircraft-flag" src="assets/vendor/flag-${origins[id]}.svg" alt="${country}" title="${country}">`;
+export function aircraftFlag(id: string, code = origins[id]) {
+  const country = countries[code];
+  return `<img class="aircraft-flag" src="assets/vendor/flag-${code}.svg" alt="${country}" title="${country}">`;
 }
 export const hangarSorts = {
   name: "Name",
@@ -288,6 +288,7 @@ const fragment = `
 precision highp float;
 varying vec3 N;
 varying vec4 paint;
+uniform float glass;
 const vec3 l=normalize(vec3(.55,.88,-.46));
 // What a shiny surface sees of the studio: a pale ceiling over a dark floor, the key light and a tall strip light.
 vec3 studio(vec3 r,float rough){
@@ -315,6 +316,13 @@ void main(){
     else c+=seen*(.075+.55*edge);
   }
   gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);
+  if(glass>0.){
+    // A tinted pane: more of a mirror the flatter one looks along it.
+    float edge=pow(1.-abs(n.z),3.);
+    vec3 seen=studio(reflect(vec3(0.,0.,1.),n),.05)*(.06+.5*edge)+vec3(.5*gloss);
+    float a=clamp(.30+.5*edge+.4*gloss,0.,1.);
+    gl_FragColor=vec4(pow(paint.rgb*light+seen/a,vec3(1./2.2))*a,a);
+  }
 }`;
 /** The parts of a glTF 2 document that decode() reads. */
 interface Gltf {
@@ -360,7 +368,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
   const groups = new Map<string, { name: string; pivot: number[]; vertices: number[]; indices: number[] }>();
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
-      name = rotor ? node.name : (/^(Gear|Stowed)_/.exec(node.name)?.[1] ?? "Body");
+      name = rotor ? node.name : (/^(Gear|Stowed|Glass)_/.exec(node.name)?.[1] ?? "Body");
     if (node.rotation || node.scale || node.matrix || node.children || (!rotor && node.translation))
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
@@ -394,7 +402,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
       for (const index of read(prim.indices)) batch.indices.push(index + offset);
     }
   }
-  return [...groups.values()].map((b) => {
+  return [...groups.values()].sort((a, b) => Number(a.name === "Glass") - Number(b.name === "Glass")).map((b) => {
     const Index = b.vertices.length / 10 > 65535 ? Uint32Array : Uint16Array;
     return { ...b, vertices: new Float32Array(b.vertices), indices: new Index(b.indices) };
   });
@@ -423,7 +431,7 @@ function renderer(canvas: SourceCanvas) {
   // Every browser with WebGL has had this since 2014.
   if (!gl.getExtension("OES_element_index_uint")) throw Error("Aircraft previews need 32-bit indices.");
   const uniforms = Object.fromEntries(
-    ["basis", "offset", "pivot", "spin", "scale", "perspective"].map((s) => [
+    ["basis", "offset", "pivot", "spin", "scale", "perspective", "glass"].map((s) => [
       s,
       gl.getUniformLocation(program, s),
     ])
@@ -494,6 +502,11 @@ function renderer(canvas: SourceCanvas) {
     gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
     for (const part of batches.get(name)!.meshes) {
       if (part.name === (airborne ? "Gear" : "Stowed")) continue;
+      const pane = part.name === "Glass";
+      gl.uniform1f(uniforms.glass, pane ? 1 : 0);
+      gl[pane ? "enable" : "disable"](gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(!pane);
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vertex);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.index);
       attributes.forEach((loc, i) => {
@@ -507,6 +520,7 @@ function renderer(canvas: SourceCanvas) {
       gl.uniform3f(uniforms.spin, x ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
+    gl.depthMask(true); // clearing the picture needs it
     ctx.drawImage(canvas, 0, 0);
     return true;
   }

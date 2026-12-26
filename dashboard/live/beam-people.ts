@@ -1,13 +1,13 @@
 // Everyone else over the city: the people on this server of KestrelBeam (worker/beam.ts passes on where
 // they fly) and the two AI pilots (beam-tours.ts). Draws their aircraft, their names and the list of them.
 import { accounts, onSignedIn } from "../account.ts";
-import { models } from "./airframes.ts";
 import { Craft, Flight } from "./beam-flight.ts";
 import type { World } from "./beam-flight.ts";
 import { project } from "./beam-labels.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { tours } from "./beam-tours.ts";
 import type { Tour } from "./beam-tours.ts";
+import { names } from "./jets.ts";
 
 /** x, y, z, yaw, pitch, roll */
 type Place = number[];
@@ -145,7 +145,7 @@ export class People {
       const [id, aircraft, t, ...place] = news as [number, string?, number?, ...number[]],
         pilot = this.pilots.get(id);
       if (!pilot) return;
-      if (!aircraft || !Object.hasOwn(models, aircraft)) {
+      if (!aircraft || !Object.hasOwn(names, aircraft)) {
         pilot.aircraft = "";
         pilot.track = null;
         return;
@@ -276,7 +276,7 @@ export class People {
       item.append(who, what);
       return item;
     };
-    const doing = (p: Pilot) => p.flight ? models[p.flight.id] : p.tour ? "resting" : "looking round";
+    const doing = (p: Pilot) => p.flight ? names[p.flight.id] : p.tour ? "resting" : "looking round";
     $("roster").replaceChildren(...(me ? [row(me.name, "you")] : []), ...[...others, ...all.filter((p) => p.tour)].map((p) => row(p.name, doing(p), p)));
     $("join").hidden = !me || this.account;
   }

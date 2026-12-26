@@ -6,7 +6,7 @@ const jets = new Set(["xbat", "rq4b", "x47b", "neuron", "avenger", "mq28", "shah
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 export function engine(f: Flight) {
-  if (jets.has(f.id)) return "jet";
+  if (f.jet || jets.has(f.id)) return "jet";
   if (f.id === "mq8b" || f.id === "mq8c" || f.id === "ghostx") return "heli";
   return f.hovers ? "rotor" : "prop";
 }

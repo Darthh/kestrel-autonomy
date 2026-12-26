@@ -4,6 +4,8 @@ import { decode, proxy, specs } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import { craftFragment, craftVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
+import { jets, topSpeed } from "./jets.ts";
+import type { Jet } from "./jets.ts";
 
 /** What the sticks ask for, each from -1 to 1. */
 export interface Input {
@@ -39,6 +41,9 @@ export class Flight {
   declare world: World;
   /** Whether it can stand still in the air. The others must keep moving. */
   declare hovers: boolean;
+  /** A fighter jet flies by its real figures. */
+  declare jet: Jet | undefined;
+  declare ceiling: number;
   declare size: number;
   /** Its fastest and, for a wing, its slowest speed, m/s. */
   declare top: number;
@@ -63,17 +68,19 @@ export class Flight {
   constructor(id: string, world: World, [x, y]: readonly number[], yaw: number) {
     this.id = id;
     this.world = world;
+    const jet = (this.jet = Object.hasOwn(jets, id) ? jets[id] : undefined);
     this.hovers = proxy[id] === "multirotor";
-    this.size = SIZES[id];
-    this.top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
-    this.lasts = (parseFloat(specs[id][3].replace(/[~,]/g, "")) * 1000) / this.top;
-    this.slow = this.hovers ? 0 : Math.max(12, this.top * 0.24);
+    this.size = jet?.size ?? SIZES[id];
+    this.ceiling = jet?.ceiling ?? CEILING;
+    this.top = jet ? topSpeed(jet, 0) : parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
+    this.lasts = ((jet?.range ?? parseFloat(specs[id][3].replace(/[~,]/g, ""))) * 1000) / this.top;
+    this.slow = jet ? jet.slow / 3.6 : this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
     [x, y] = [x, y].map((v, i) => clamp(v, 300 - world.half[i], world.half[i] - 300));
     let above = this.surface(x, y);
     // A wing needs a clear run ahead.
-    for (let d = 0; d < (this.hovers ? 60 : 900); d += 15) above = Math.max(above, this.surface(x + d * Math.sin(yaw), y + d * Math.cos(yaw)));
-    this.p = [x, y, above + (this.hovers ? 25 : 70)];
+    for (let d = 0; d < (jet ? 3000 : this.hovers ? 60 : 900); d += 15) above = Math.max(above, this.surface(x + d * Math.sin(yaw), y + d * Math.cos(yaw)));
+    this.p = [x, y, above + (jet ? 150 : this.hovers ? 25 : 70)];
     if (!this.hovers) this.v = this.ahead(this.speedAsked());
   }
 
@@ -102,23 +109,46 @@ export class Flight {
     if (!this.landed) this.aloft += dt;
     // Without power it comes down, a wing in a glide.
     if (!this.fuel) input = { ...input, forward: this.hovers ? input.forward : -1, lift: Math.min(input.lift, -0.4) };
+    if (this.jet) input = this.inside(input);
     let { turn } = input;
     // Near the edge of the detailed city the aircraft comes round by itself, a fast one sooner.
     const [x, y] = this.p,
       { half } = this.world;
-    if (Math.max(Math.abs(x) - half[0], Math.abs(y) - half[1]) > -100 - 3 * this.speed) {
+    if (!this.jet && Math.max(Math.abs(x) - half[0], Math.abs(y) - half[1]) > -100 - 3 * this.speed) {
       const off = Math.atan2(-x, -y) - this.yaw,
         round = Math.atan2(Math.sin(off), Math.cos(off));
       if (Math.abs(round) > 0.7) turn = Math.sign(round);
     }
     if (this.hovers) this.hover({ ...input, turn }, dt);
     else this.wing({ ...input, turn }, dt);
-    if (this.p[2] > CEILING) {
-      this.p[2] = CEILING;
+    if (this.p[2] > this.ceiling) {
+      this.p[2] = this.ceiling;
       this.v[2] = Math.min(0, this.v[2]);
       this.climb = Math.min(0, this.climb);
     }
     this.move(dt);
+  }
+
+  /** The way a jet turns to stay on the map, or 0 while it goes where it likes. */
+  coming = 0;
+  /** A jet's circle is kilometres wide, so it turns along the edge of the map just when it must. */
+  inside(input: Input): Input {
+    const { speed, yaw } = this,
+      radius = speed ** 2 / (G * Math.tan(this.bank));
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const edges = [sin, cos].map((way, i) => {
+      const side = Math.sign(this.p[i]) || 1;
+      // How much of its speed leads off the map, which turn makes that less, and how far off the edge is.
+      return { out: side * way, away: Math.sign(side * (i ? sin : -cos)), room: this.world.half[i] - side * this.p[i] - 100 };
+    });
+    if (this.coming && !edges.some(({ out, room }) => room < 0.5 * radius && out > -0.1)) this.coming = 0;
+    if (!this.coming) {
+      // How far each turn would swing beyond an edge. In a corner the short way round can be the wide one.
+      const [left, right] = [-1, 1].map((turn) =>
+        Math.max(...edges.map(({ out, away, room }) => (out > 0 ? radius * (1 - turn * away * Math.sqrt(1 - out * out)) + 2 * speed * out - room : -Infinity))));
+      if (Math.min(left, right) > 0) this.coming = right < left ? 1 : -1;
+    }
+    return this.coming ? { ...input, right: 0, turn: this.coming } : input;
   }
 
   hover({ forward, right, turn, lift }: Input, dt: number) {
@@ -141,14 +171,22 @@ export class Flight {
     this.roll = ease(this.roll, clamp((c * ax - s * ay) / G, -0.5, 0.5), 7, dt);
   }
 
+  /** How far it banks in its tightest level turn. A jet's wings carry no more than its limit, and less than that when it is slow. */
+  get bank() {
+    return this.jet ? Math.acos(1 / clamp((this.speed / (0.85 * this.slow)) ** 2, 1.05, this.jet.g)) : 1.15;
+  }
   wing({ forward, right, turn, lift }: Input, dt: number) {
+    const { jet } = this;
+    if (jet) this.top = topSpeed(jet, this.p[2]);
     this.throttle = clamp(this.throttle + forward * 0.45 * dt, 0, 1);
-    this.roll = ease(this.roll, clamp(right + turn, -1, 1) * 1.15, 3, dt);
+    this.roll = ease(this.roll, clamp(right + turn, -1, 1) * this.bank, 3, dt);
     this.climb = ease(this.climb, lift * 0.55, 2.2, dt);
     const speed = this.speed;
-    // It turns four times as tightly as a real one would, so that a jet can stay inside the city.
-    this.yaw += ((4 * G * Math.tan(this.roll)) / Math.max(speed, 20)) * dt;
-    this.v = this.ahead(Math.max(this.slow * 0.8, ease(speed, this.speedAsked(), 0.6, dt) - 0.35 * G * Math.sin(this.climb) * dt));
+    // A drone turns four times as tightly as a real one would, so that it can stay inside the city. A fighter needs no help.
+    this.yaw += (((jet ? 1 : 4) * G * Math.tan(this.roll)) / Math.max(speed, 20)) * dt;
+    let gain = ease(speed, this.speedAsked(), 0.6, dt) - speed;
+    if (jet) gain = clamp(gain, -0.8 * G * dt, G * dt); // about what its engines push and its brakes hold
+    this.v = this.ahead(Math.max(this.slow * 0.8, speed + gain - 0.35 * G * Math.sin(this.climb) * dt));
     this.pitch = this.climb + 0.04 + 0.1 * Math.abs(this.roll) * (1 - this.throttle);
   }
 
@@ -307,7 +345,18 @@ export class Craft implements Actor {
     this.clear();
     this.scene.actors.splice(this.scene.actors.indexOf(this), 1);
   }
-  draw(_: BeamScene, use: (p: Program) => void, casting = false) {
+  /** The canopy of a jet, over the sky and the city behind it. */
+  panes(scene: BeamScene, use: (p: Program) => void) {
+    const { gl } = this;
+    if (this.ghost || !this.parts.some((part) => part.name === "Glass")) return;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ZERO); // the alpha of an aircraft is 0
+    gl.depthMask(false);
+    this.draw(scene, use, false, true);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
+  draw(_: BeamScene, use: (p: Program) => void, casting = false, panes = false) {
     const { flight, gl } = this;
     if (!flight || !this.parts.length || (casting ? this.ghost : this.hidden)) return;
     const { p, size, spin } = flight;
@@ -320,7 +369,9 @@ export class Craft implements Actor {
     gl.uniform3fv(at("place"), p);
     gl.uniform1f(at("tip"), this.tip);
     gl.uniform1i(at("ghost"), Number(this.ghost));
+    gl.uniform1i(at("glass"), Number(panes));
     for (const part of this.parts) {
+      if ((part.name === "Glass") !== panes) continue;
       const turns = part.name.startsWith("Rotor_"),
         a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : 0;
       gl.uniform3fv(at("pivot"), part.pivot);

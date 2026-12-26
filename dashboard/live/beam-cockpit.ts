@@ -9,6 +9,7 @@ import { Race, Rings, best, clock, haunt, keep, lineUp } from "./beam-race.ts";
 import type { Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { drawPFD } from "./hud.ts";
+import { jets, names, sound } from "./jets.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -74,11 +75,19 @@ export class Cockpit {
 
   hangar() {
     const list = $("aircraft"), dialog = $<HTMLDialogElement>("hangar");
-    for (const { id } of hangarOrder(Object.keys(models).map((id) => ({ id })))) {
+    const heading = (text: string) => {
+      const title = document.createElement("h3");
+      title.textContent = text;
+      list.append(title);
+    };
+    const ids = [...Object.keys(jets), ...hangarOrder(Object.keys(models).map((id) => ({ id }))).map(({ id }) => id)];
+    for (const [i, id] of ids.entries()) {
+      if (!i) heading("Fighter jets");
+      if (i && jets[ids[i - 1]] && !jets[id]) heading("Drones");
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.id = id;
-      button.innerHTML = aircraftFlag(id) + models[id];
+      button.innerHTML = aircraftFlag(id, jets[id] && "us") + names[id];
       button.onclick = () => this.show(id);
       button.ondblclick = () => {
         dialog.close();
@@ -117,10 +126,12 @@ export class Cockpit {
       button.setAttribute("aria-pressed", String(button.dataset.id === id));
       if (button.dataset.id === id) button.scrollIntoView({ block: "center" });
     }
-    const [cost, speed, height, range] = specs[id];
-    $("picked").textContent = models[id];
+    const jet = jets[id],
+      n = (v: number) => v.toLocaleString("en-US");
+    const [cost, speed, height, range] = jet ? [jet.cost, `${n(jet.high)} km/h high up, ${n(jet.low)} at sea level`, `${n(jet.ceiling)} m`, `${n(jet.range)} km`] : specs[id];
+    $("picked").textContent = names[id];
     this.standing();
-    $("picked-facts").textContent = `${countries[origins[id]]} · up to ${speed} · ceiling ${height} · range ${range} · ${cost}`;
+    $("picked-facts").textContent = `${countries[jet ? "us" : origins[id]]} · up to ${speed} · ceiling ${height} · range ${range} · ${cost}`;
     const canvas = $<HTMLCanvasElement>("preview"),
       still = matchMedia("(prefers-reduced-motion:reduce)").matches;
     const turn = (now: number) => {
@@ -136,7 +147,7 @@ export class Cockpit {
     const id = this.pick,
       course = this.picked();
     this.sound.start();
-    this.say("Preparing " + models[id]);
+    this.say("Preparing " + names[id]);
     $("flight").hidden = false;
     // Not once another was picked meanwhile, or Leave was pressed.
     const wanted = () => this.craft.id === id && !$("flight").hidden;
@@ -311,6 +322,7 @@ export class Cockpit {
       coordinates: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
     };
     for (const id in values) $(id).textContent = values[id];
+    $("speed").previousElementSibling!.textContent = flight.jet ? `Mach ${(flight.speed / sound(p[2])).toFixed(2)}` : "Speed";
     $("fuel").previousElementSibling!.textContent = electric.has(flight.id) ? "Battery" : "Fuel";
     $("fuel").classList.toggle("low", fuel < 0.15);
     $("homeward").style.transform = `rotate(${(Math.atan2(east, north) - yaw).toFixed(3)}rad)`;

@@ -17,7 +17,7 @@ from fleet_geometry import lerp, sample
 
 PALETTE = {
     **f.PALETTE,
-    "ViperGrey": "aab0b3", "ViperDark": "4f555c", "ViperMid": "838a8e", "ViperSeam": "4a5055", "ViperLine": "787e82", "ViperInk": "3a3f44", "ViperGlass": "6b5a2c", "ViperFrame": "4e5357", "ViperTip": "3f4144",
+    "ViperGrey": "aab0b3", "ViperDark": "5a6168", "ViperMid": "838a8e", "ViperSeam": "4a5055", "ViperLine": "787e82", "ViperInk": "3a3f44", "ViperGlass": "6b5a2c", "ViperFrame": "4e5357", "ViperTip": "3f4144",
 }
 FINISH = {**f.FINISH, "ViperGrey": (0.05, 0.42, 0.30), "ViperGlass": (0, 0.04, 1.0)}
 CLEAR = {**f.CLEAR, "ViperGlass": 0.34}

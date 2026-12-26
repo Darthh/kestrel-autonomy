@@ -267,6 +267,8 @@ const frame = ({ x, y, span }: Part) => [x, y, span / 2];
 /** Something else to draw in the city, such as the drone one flies. */
 export interface Actor {
   draw(scene: BeamScene, use: (p: Program) => void, casting?: boolean): void;
+  /** What one can see through, drawn over everything else. */
+  panes?(scene: BeamScene, use: (p: Program) => void): void;
 }
 
 export class BeamScene {
@@ -1255,6 +1257,7 @@ export class BeamScene {
     use(0)(this.programs.sky);
     gl.bindVertexArray(null);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    for (const actor of this.actors) actor.panes?.(this, use(0));
     if (this.sun[2] < 0.08) {
       use(0)(this.programs.lamps);
       gl.uniform1f(this.programs.lamps.at("pixels"), width * lens[0] * 0.5);
