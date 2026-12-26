@@ -91,6 +91,22 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 This is a light flight model for fun. Each aircraft has its real size and top speed, but turns more tightly than a real one, has no battery and never stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
+### Race against your best run
+
+**Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly a drone**.
+
+| Area | Course | Length | Way |
+| --- | --- | --- | --- |
+| San Diego | Downtown Towers | 4.8 km | Up Broadway, into Petco Park, over the Convention Center, between the Grand Hyatt's towers and across USS Midway |
+| San Diego | Coronado Bridge | 10.9 km | Down the bay, under the bridge, along the fleet and to the Hotel del Coronado |
+| San Diego | La Jolla Coast | 13.8 km | From Crystal Pier past La Jolla Cove and Scripps Pier, up the cliffs and over Geisel Library |
+| North County | Oceanside Harbor | 6.8 km | From the pier through the harbor and back over the city |
+| North County | Coast Run | 21.2 km | From Oceanside Pier past the Flower Fields and Batiquitos Lagoon to Moonlight Beach |
+
+You start in the air a few seconds before the first ring. Fly through the orange ring; the next one is white. A tag shows how far it is, and an arrow points the way when it is out of view. The clock starts at the first ring and stops at the last, and a missed ring has to be flown through before the next one counts. **R** starts again.
+
+Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Times and ghosts are kept in your browser only: nobody else sees them, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a jet.
+
 ### See who else is flying
 
 On [kestrel-autonomy.com](https://kestrel-autonomy.com/live/#kestrelbeam), up to ten people share one server of each area, and everyone sees the others' aircraft with the pilot's name over it. You get the first free place. When every server is full, a new one opens for you, and the next people to come join you there. The list at the top right shows your server and who is on it. Select a name, there or on the map, to go along with that aircraft, and move the map to let go.

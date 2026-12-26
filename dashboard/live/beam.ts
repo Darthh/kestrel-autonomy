@@ -3,6 +3,7 @@ import { Cockpit } from "./beam-cockpit.ts";
 import { BeamCamera } from "./beam-effects.ts";
 import { LANDMARKS, Labels } from "./beam-labels.ts";
 import { People } from "./beam-people.ts";
+import { COURSES } from "./beam-race.ts";
 import { BeamScene } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
 
@@ -211,12 +212,13 @@ function names() {
 function fleet() {
   const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y) };
   const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
-  cockpit = new Cockpit(scene, world, begin, () => {
+  cockpit = new Cockpit(scene, world, COURSES[AREA], begin, () => {
     const { flight } = cockpit;
     const flying = !$("flight").hidden;
     $("controls").hidden = flying;
     document.body.classList.toggle("flying", flying);
     document.body.classList.toggle("winged", !!flight && !flight.hovers);
+    document.body.classList.toggle("racing", flying && !!cockpit.course); // names would hide the rings
     if (!flying && flight) {
       const [x, y, z] = flight.p;
       Object.assign(goal, { target: [x, y, z], yaw: flight.yaw, pitch: 0.35, distance: 500 });
@@ -225,7 +227,8 @@ function fleet() {
     canvas.focus();
     redraw();
   });
-  $("fly").onclick = () => cockpit.choose();
+  $("fly").onclick = () => cockpit.choose(false);
+  $("compete").onclick = () => cockpit.choose(true);
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
   const signIn = $<HTMLAnchorElement>("sign-in"),

@@ -71,6 +71,11 @@ dd{font:600 17px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:
 .deck{display:flex;gap:1px}
 #flight .deck{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);background:var(--edge-hi);border:1px solid var(--edge-hi);pointer-events:auto}
 #advice{position:absolute;top:18%;left:50%;transform:translateX(-50%);max-width:90vw;padding:10px 16px;background:#050506d0;border:1px solid var(--edge-hi);font:500 13px var(--mono);text-align:center}
+#flight #race{bottom:auto;top:clamp(16px,2.2vw,34px)}
+.racing #labels{display:none}
+#next,#ghost{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;padding:3px 7px;background:#0b0b0cb0;font:600 12px/1.3 var(--mono);white-space:nowrap}
+#ghost{transform:translate(-50%,-130%);border-bottom:2px solid #73d9ff}
+#arrow{font-style:normal;font-size:20px;line-height:1.1;color:var(--accent)}
 #sight{position:absolute;top:50%;left:50%;width:220px;height:1px;background:linear-gradient(90deg,#fff 38%,#0000 38% 62%,#fff 62%);filter:drop-shadow(0 0 2px #000);transform:translate(-50%,-50%)}
 #sight i{position:absolute;left:50%;top:-3px;width:7px;height:7px;margin-left:-3.5px;border:1px solid #fff;border-radius:50%}
 .stick{display:none;position:absolute;bottom:190px;width:120px;height:120px;border:1px solid #ffffff80;border-radius:50%;background:#0b0b0c60;pointer-events:auto;touch-action:none}
@@ -89,6 +94,9 @@ dialog::backdrop{background:#000a}
 #preview{flex:1;min-height:0;width:100%;object-fit:contain}
 #picked{font:600 22px/1.2 var(--sans);letter-spacing:-.02em}
 #picked-facts{margin:6px 0 16px;font:400 12.5px/1.5 var(--mono);color:#d5d5d8}
+.course{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:16px;font:500 12px var(--mono)}
+.course label{display:flex;align-items:center;gap:12px}
+.course select{font:inherit;color:inherit;background:#141416;border:1px solid var(--edge-hi);border-radius:0;padding:8px;cursor:pointer}
 .aircraft-flag{width:16px;height:12px;flex:none;border-radius:1px;outline:1px solid #ffffff1f}
 #guide{position:absolute;z-index:1;top:clamp(96px,10vw,128px);left:clamp(12px,2.2vw,34px);width:max-content;max-width:min(290px,calc(100% - 24px));max-height:calc(100% - 330px);overflow:auto;background:#0b0b0c;border:1px solid var(--edge-hi);font:400 13px/1.4 var(--sans)}
 #guide summary{padding:11px 14px;font:500 12px var(--mono);letter-spacing:.04em;cursor:pointer}
@@ -112,7 +120,11 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
   #preview{height:170px;flex:none}
   #flight dl{flex-wrap:wrap;width:calc(100% - 24px);bottom:auto;top:146px}
   #flight dl div{flex:1;min-width:30%}
+  /* The instruments would hide the rings. */
+  .racing #flight dl:not(#race){display:none}
+  #flight #race{top:146px}
   #advice{top:267px;width:max-content}
+  .racing #advice{top:206px}
   #flight .deck{width:calc(100% - 24px);bottom:58px}
   #flight .deck button{flex:1;padding:0 3px;white-space:normal;min-width:0;overflow-wrap:anywhere;letter-spacing:0}
 }

@@ -50,6 +50,8 @@
           <p>Select a name to go there.</p>
           <h2>Fly a drone</h2>
           <p>Press <strong>Fly a drone</strong> below, pick an aircraft, then <strong>Fly it</strong>. Its controls show up here.</p>
+          <h2>Race</h2>
+          <p>Press <strong>Race</strong> and pick a course and an aircraft. Fly through the orange rings in order. Your best run is kept on this device and flies along as a ghost.</p>
           <h2>Other pilots</h2>
           <p>Up to ten people share this map. Select a name, on the map or in the list, to follow that aircraft.</p>
         </section>
@@ -85,10 +87,18 @@
         <button type="button" id="landmark" aria-pressed="true" title="Show the names of towns and landmarks">Landmarks</button>
         <button type="button" id="company" aria-pressed="true" title="Show companies with their headquarters here">Companies</button>
         <button type="button" id="fly" class="go">Fly a drone</button>
+        <button type="button" id="compete">Race</button>
       </form>
       <section id="flight" aria-label="Flight" hidden>
         <div id="sight" hidden><i></i></div>
         <p id="advice" role="status"></p>
+        <div id="next" hidden><i id="arrow">▲</i><span id="away"></span></div>
+        <div id="ghost" hidden></div>
+        <dl id="race" hidden>
+          <div><dt>Rings</dt><dd id="ring"></dd></div>
+          <div><dt>Time</dt><dd id="time"></dd></div>
+          <div><dt>Best</dt><dd id="best"></dd></div>
+        </dl>
         <dl>
           <div><dt>Speed</dt><dd><span id="speed">0</span> km/h</dd></div>
           <div hidden><dt>Throttle</dt><dd><span id="throttle">0</span>%</dd></div>
@@ -114,6 +124,10 @@
             <canvas id="preview" width="720" height="440" role="img" aria-label="The aircraft you picked"></canvas>
             <h3 id="picked"></h3>
             <p id="picked-facts"></p>
+            <p class="course">
+              <label>Course <select id="course"><option value="">None, fly freely</option></select></label>
+              <span id="standing"></span>
+            </p>
             <div class="deck">
               <button value="fly" class="go">Fly it</button>
               <button value="">Cancel</button>

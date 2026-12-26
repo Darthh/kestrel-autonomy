@@ -230,6 +230,8 @@ const paints = new WeakMap<BeamScene, Program>();
 export class Craft implements Actor {
   flight: Flight | null = null;
   hidden = false;
+  /** Half see-through, and without a shadow. */
+  ghost = false;
   /** The aircraft asked for last. */
   id = "";
   declare gl: WebGL2RenderingContext;
@@ -295,7 +297,7 @@ export class Craft implements Actor {
   }
   draw(_: BeamScene, use: (p: Program) => void, casting = false) {
     const { flight, gl } = this;
-    if (!flight || !this.parts.length || (this.hidden && !casting)) return;
+    if (!flight || !this.parts.length || (casting ? this.ghost : this.hidden)) return;
     const { p, size, spin } = flight;
     const { forward, right, up } = flight.axes(),
       k = size / this.span,
@@ -305,6 +307,7 @@ export class Craft implements Actor {
     gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
     gl.uniform3fv(at("place"), p);
     gl.uniform1f(at("tip"), this.tip);
+    gl.uniform1i(at("ghost"), Number(this.ghost));
     for (const part of this.parts) {
       const turns = part.name.startsWith("Rotor_"),
         a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : 0;
