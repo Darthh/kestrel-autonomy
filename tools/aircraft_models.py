@@ -221,7 +221,7 @@ def build(name):
     # runtime only needs local translation for the propeller pivots.
     for obj in parts:
         matrix = obj.matrix_world.copy()
-        if obj.name in spinners:
+        if obj.name in spinners or obj.name.startswith("Hinge_"):
             matrix.translation = Vector((0, 0, 0))
         else:
             obj.location = (0, 0, 0)
@@ -264,6 +264,7 @@ def build(name):
         export_texcoords=False,
         export_normals=True,
         export_vertex_color="ACTIVE",
+        export_extras=name in jets,  # the hinges of what moves
     )
     if name in ("mq9", "vbat", "xbat"):
         fine_reaper.weather(materials, FINISH)

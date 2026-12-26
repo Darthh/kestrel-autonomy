@@ -1,4 +1,6 @@
 // Lighting, sky and haze are shared by every KestrelBeam pass, like the Drone Simulator's shaders.
+import { WEAR } from "./airframes.ts";
+
 /** For an area of so many metres east to west and north to south, whose photo comes in tiles of 1 km. */
 export const common = ([width, height]: readonly [number, number]) => `#version 300 es
 precision highp float;
@@ -898,19 +900,22 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec4 finish;
 uniform mat3 body;
-uniform vec3 place, pivot, spin;
-uniform float tip;
-uniform vec3 petals; // of a nozzle that moves: where they are hinged, how far behind that they end, and by what share they open there
+uniform vec3 place, pivot, axis;
+uniform vec2 turn;   // about the axis: cosine and sine
+uniform vec2 iris;   // of a fighter's nozzle: how far its petals reach behind the pivot, and by what share they open
+uniform float tip, metre; // the right wingtip, and how many metres a unit is
+uniform vec3 petals; // of the X-BAT's nozzle: where they are hinged, how far behind that they end, and by what share they open there
 uniform vec2 steer;  // how far they push the jet up and to the right
 centroid out vec3 world, facing;
 centroid out vec4 paint;
+centroid out vec3 skin; // where it lies on the aircraft, in metres
 out float side;
-vec3 rotate(vec3 p) {
-  vec3 axis = spin.x<-.5 ? vec3(0.,0.,-1.) : vec3(spin.x,1.-spin.x,0.);
-  return p*spin.y+cross(axis,p)*spin.z+axis*dot(axis,p)*(1.-spin.y);
-}
+vec3 rotate(vec3 p) { return p*turn.x+cross(axis,p)*turn.y+axis*dot(axis,p)*(1.-turn.x); }
 void main() {
-  vec3 own = rotate(position)+pivot;
+  vec3 own = position;
+  if (iris.y!=0. && own.x<0.) own.yz *= 1.-iris.y*own.x/iris.x;
+  own = rotate(own)+pivot;
+  skin = (position+pivot)*metre;
   float aft = petals.x-own.x;
   if (aft>0. && length(own.yz)<.16) own.yz = own.yz*(1.+petals.z*aft/petals.y)+steer*aft;
   side = own.z/tip;
@@ -920,11 +925,31 @@ void main() {
   gl_Position = project(world);
 }`;
 export const craftFragment = `
-centroid in vec3 world, facing;
+centroid in vec3 world, facing, skin;
 centroid in vec4 paint;
 in float side;
-uniform bool ghost, glass;
+uniform bool ghost, glass, worn; // a fighter, which shows its wear and shines as its paint and metal really do
+uniform float hot; // how much a burner glows
 out vec4 color;
+${WEAR}
+// Light off a rough surface (GGX): how much of it comes this way.
+float glint(float nh,float lh,float rough) {
+  float a = rough*rough, d = nh*nh*(a*a-1.)+1.;
+  return a*a/(d*d*max(.1,lh*lh)*(4.*rough+2.));
+}
+vec3 fighter(vec3 base,float rough,vec3 n,vec3 toward,bool metal,bool coat) {
+  wear(skin,1.-smoothstep(.003,.02,length(fwidth(skin))),metal,base,rough,n);
+  vec3 h = normalize(sun+toward);
+  float nv = clamp(dot(n,toward),0.,1.), nl = max(0.,dot(n,sun)), nh = max(0.,dot(n,h)), lh = max(0.,dot(sun,h));
+  float edge = pow(1.-nv,5.), low = metal ? 1. : .04, sunny = nl>0. ? lit(world,n) : 0.;
+  vec3 back = reflect(-toward,n), seen = environment(back,rough)*mix(.45,1.,smoothstep(-.1-rough,.1+rough,back.z));
+  float spark = min(3.,glint(nh,lh,rough)*(low+(1.-low)*pow(1.-lh,5.)))*nl*sunny;
+  if (metal) return base*(seen*1.05+sunlight()*spark*.9)+seen*edge*.5*(1.-rough);
+  vec3 rgb = shine(base,world,n)+sunlight()*min(.17,spark)*2.1+seen*(low+(max(1.-rough,low)-low)*edge)*.9;
+  if (coat) rgb += environment(back,.12)*(.03+.5*edge)+sunlight()*min(2.,glint(nh,lh,.16)*.04)*nl*sunny*3.;
+  vec3 over = max(rgb-.6,0.); // glare is eased towards white, as shine() does
+  return rgb-over+.36*(1.-exp(-over/.5));
+}
 void main() {
   if (casting!=0) return;
   if (ghost && ((int(gl_FragCoord.x)^int(gl_FragCoord.y))&1)==0) discard; // half of it shows what is behind
@@ -938,6 +963,8 @@ void main() {
   // Metal mirrors the sky above and the darker ground below in its own colour.
   if (paint.a>=2.) rgb = base*(seen*mix(.35,1.1,smoothstep(-.1-rough,.1+rough,back.z))+sunlight()*gloss*1.6*lit(world,n));
   else if (paint.a>=1.) rgb += seen*.03;
+  if (worn) rgb = fighter(base,rough,n,toward,paint.a>=2.,paint.a>=1.);
+  rgb += hot*mix(vec3(1.,.24,.04),vec3(1.15,.74,.36),clamp(hot*.7,0.,1.));
   // At night a red light shines on the left wingtip and a green one on the right, and the rest shows faintly.
   rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
   if (abs(paint.a-1.1)<.004) rgb += dark()*paint.rgb*3.; // lamps, screens and formation lights, known by their finish

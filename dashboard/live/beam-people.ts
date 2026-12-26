@@ -225,7 +225,7 @@ export class People {
         speed = Math.hypot(...place.p.map((v, i) => v - flight.p[i])) / Math.max(dt, 0.001);
       flight.throttle += (Math.max(0, Math.min(1, (speed - flight.slow) / (flight.top - flight.slow))) - flight.throttle) * Math.min(1, dt * 2);
       Object.assign(flight, place);
-      pilot.flight.spin += dt * 38;
+      pilot.flight.live(dt);
     }
     this.list();
   }

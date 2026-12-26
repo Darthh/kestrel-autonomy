@@ -32,11 +32,14 @@ export interface AircraftPreset {
 export type Vec3 = [number, number, number];
 /** Maps a model-space axis to view space. */
 export type Basis = (x: number, y: number, z: number) => Vec3;
-/** One draw batch of a decoded .glb: the static body, one rotor about its pivot, the landing gear, the bay doors that
- *  take its place once it is stowed, or the see-through canopy, which comes last. */
+/** One draw batch of a decoded .glb: the static body, one rotor about its pivot, a hinged part (beam-surfaces.ts), the landing
+ *  gear, the bay doors that take its place once it is stowed, or the see-through canopy, which comes last. */
 export interface MeshPart {
   name: string;
   pivot: number[];
+  /** What it turns about, and how far a nozzle's petals reach behind their hinge. */
+  axis: number[];
+  reach: number;
   /** Interleaved position, normal, colour and finish: 10 floats per vertex. The finish is the roughness, plus 1 on
    *  clear-coated paint or 2 on bare metal, which both reflect their surroundings. */
   vertices: Float32Array<ArrayBuffer>;
@@ -270,27 +273,57 @@ const vertex = `
 attribute vec3 position,normal;
 attribute vec4 finish;
 uniform mat3 basis;
-uniform vec3 offset,pivot,spin;
+uniform vec3 offset,pivot,axis;
+uniform vec2 turn,iris; // about the axis: cosine and sine; and of a nozzle: how far its petals reach, and by what share they open
 uniform vec2 scale;
 uniform float perspective;
 varying vec3 N;
 varying vec4 paint;
-vec3 rotate(vec3 p){
-  vec3 axis = spin.x < -.5 ? vec3(0.,0.,-1.) : vec3(spin.x,1.-spin.x,0.);
-  return p*spin.y + cross(axis,p)*spin.z + axis*dot(axis,p)*(1.-spin.y);
-}
+varying vec3 skin;
+vec3 rotate(vec3 p){ return p*turn.x + cross(axis,p)*turn.y + axis*dot(axis,p)*(1.-turn.x); }
 void main(){
-  vec3 p = basis*(rotate(position)+pivot) + offset;
+  vec3 own = position;
+  if(iris.y!=0. && own.x<0.) own.yz *= 1.-iris.y*own.x/iris.x;
+  skin = position+pivot;
+  vec3 p = basis*(rotate(own)+pivot) + offset;
   N=basis*rotate(normal);
   paint=finish;
   if(perspective>0.) gl_Position=vec4(p.xy*scale,p.z*1.0005-.08,p.z);
   else gl_Position=vec4(p.xy*scale,p.z*.08,1.);
 }`;
+/** Years of service on a fighter's skin, by where it lies on the aircraft in metres: streaks along the airflow, clouds of faded
+ *  paint, panels that were replaced, grit, and sheets that are not quite flat between their frames. Metal is stained by heat.
+ *  `near` is 0 where a pixel is too large for the finest of it. Needs hash(vec3) and noise(vec2). */
+export const WEAR = `
+void wear(vec3 m,float near,bool metal,inout vec3 base,inout float rough,inout vec3 n) {
+  float around = m.y*1.3+m.z;
+  float streak = noise(vec2(m.x*.8,around*13.)), cloud = noise(vec2(m.x*1.3+m.y,around*1.6)), grit = noise(vec2(m.x*70.,around*70.));
+  vec3 bend = vec3(noise(vec2(m.x*2.6,around*2.1)),noise(vec2(m.x*2.6+17.,around*2.1)),noise(vec2(m.x*2.6,around*2.1+31.)))-.5;
+  if (metal) {
+    float heat = noise(vec2(m.x*4.3,around*2.2));
+    base *= mix(vec3(1.05,.98,.87),vec3(.86,.94,1.07),smoothstep(.25,.75,heat))*(.86+.28*streak)*(1.+(grit-.5)*.16*near);
+    rough = clamp(rough+(cloud-.5)*.22+(grit-.5)*.12*near,.08,.95);
+    n = normalize(n+bend*.05);
+    return;
+  }
+  float patch_ = hash(vec3(floor(vec2(m.x/.66,around/.47)),4.));
+  base *= 1.+(streak-.5)*.075+(cloud-.5)*.08+(patch_-.5)*.045+(grit-.5)*.07*near;
+  rough = clamp(rough+(cloud-.5)*.18+(streak-.5)*.10+(patch_-.5)*.06,.12,.95);
+  n = normalize(n+bend*.022+(vec3(grit,streak,cloud)-.5)*.012*near);
+}`;
 const fragment = `
 precision highp float;
 varying vec3 N;
 varying vec4 paint;
-uniform float glass;
+varying vec3 skin;
+uniform float glass,worn;
+float hash(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f*=f*(3.-2.*f);
+  return mix(mix(hash(vec3(i,1.)),hash(vec3(i+vec2(1.,0.),1.)),f.x),mix(hash(vec3(i+vec2(0.,1.),1.)),hash(vec3(i+1.,1.)),f.x),f.y);
+}
+${WEAR}
 const vec3 l=normalize(vec3(.55,.88,-.46));
 // What a shiny surface sees of the studio: a pale ceiling over a dark floor, the key light and a tall strip light.
 vec3 studio(vec3 r,float rough){
@@ -303,18 +336,19 @@ vec3 studio(vec3 r,float rough){
   return c;
 }
 void main(){
-  vec3 n=normalize(N);
+  vec3 n=normalize(N),base=paint.rgb;
   float rough=fract(paint.a);
+  if(worn>0.) wear(skin*4.8,.6,paint.a>=2.,base,rough,n); // about the metres of every fighter
   float diffuse=max(0.,dot(n,l));
   float rim=pow(1.-abs(n.z),3.);
   float gloss=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,-1.)))),mix(64.,10.,rough));
   float fill=max(0.,dot(n,normalize(vec3(-.78,.42,-.24))));
   vec3 light=vec3(.28,.32,.38)+.26*fill+vec3(1.04,.95,.84)*diffuse;
-  vec3 c=paint.rgb*light+vec3(.23*gloss+.06*rim);
+  vec3 c=base*light+vec3(.23*gloss+.06*rim);
   if(paint.a>=1.){
     vec3 seen=studio(reflect(vec3(0.,0.,1.),n),rough);
     float edge=pow(1.-abs(n.z),5.);
-    if(paint.a>=2.) c=mix(paint.rgb,vec3(1.),edge*.6)*(seen*1.15+.12*light);
+    if(paint.a>=2.) c=mix(base,vec3(1.),edge*.6)*(seen*1.15+.12*light);
     else c+=seen*(.075+.55*edge);
   }
   gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);
@@ -338,6 +372,7 @@ interface Gltf {
     scale?: number[];
     matrix?: number[];
     children?: number[];
+    extras?: { axis?: number[]; reach?: number };
   }[];
   meshes: { primitives: { attributes: { POSITION: number; NORMAL: number; COLOR_0?: number }; indices: number; material: number }[] }[];
   materials: {
@@ -367,14 +402,24 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
       a.count * ({ SCALAR: 1, VEC4: 4 }[a.type] ?? 3)
     );
   }
-  const groups = new Map<string, { name: string; pivot: number[]; vertices: number[]; indices: number[] }>();
+  const groups = new Map<string, Omit<MeshPart, "vertices" | "indices"> & { vertices: number[]; indices: number[] }>();
+  /** Blender's axis of a rotor, in the axes of glTF. */
+  const shafts: Record<string, number[]> = { X: [1, 0, 0], Y: [0, 0, -1], Z: [0, 1, 0] };
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
-      name = rotor ? node.name : (/^(Gear|Stowed|Glass)_/.exec(node.name)?.[1] ?? "Body");
-    if (node.rotation || node.scale || node.matrix || node.children || (!rotor && node.translation))
+      hinge = /^Hinge_[a-z]+_[A-Z]+/.exec(node.name)?.[0],
+      name = rotor ? node.name : (hinge ?? /^(Gear|Stowed|Glass)_/.exec(node.name)?.[1] ?? "Body");
+    if (node.rotation || node.scale || node.matrix || node.children || (!rotor && !hinge && node.translation))
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
-      groups.set(name, { name, pivot: node.translation || [0, 0, 0], vertices: [], indices: [] });
+      groups.set(name, {
+        name,
+        pivot: node.translation || [0, 0, 0],
+        axis: (rotor ? shafts[node.name.split("_")[1]] : node.extras?.axis) ?? [0, 1, 0],
+        reach: node.extras?.reach ?? 0,
+        vertices: [],
+        indices: [],
+      });
     const batch = groups.get(name)!;
     for (const prim of data.meshes[node.mesh].primitives) {
       const pos = read(prim.attributes.POSITION),
@@ -433,7 +478,7 @@ function renderer(canvas: SourceCanvas) {
   // Every browser with WebGL has had this since 2014.
   if (!gl.getExtension("OES_element_index_uint")) throw Error("Aircraft previews need 32-bit indices.");
   const uniforms = Object.fromEntries(
-    ["basis", "offset", "pivot", "spin", "scale", "perspective", "glass"].map((s) => [
+    ["basis", "offset", "pivot", "axis", "turn", "iris", "scale", "perspective", "glass", "worn"].map((s) => [
       s,
       gl.getUniformLocation(program, s),
     ])
@@ -485,7 +530,8 @@ function renderer(canvas: SourceCanvas) {
     airborne: boolean,
     w: number,
     h: number,
-    perspective: boolean
+    perspective: boolean,
+    pose?: (part: string) => number
   ) {
     if (!batches.has(name) || gl.isContextLost()) return false;
     if (canvas.width !== w || canvas.height !== h) {
@@ -502,6 +548,7 @@ function renderer(canvas: SourceCanvas) {
     gl.uniform3fv(uniforms.offset, offset);
     gl.uniform1f(uniforms.perspective, perspective ? 1 : 0);
     gl.uniform2f(uniforms.scale, zoom, (zoom * w) / h);
+    gl.uniform1f(uniforms.worn, batches.get(name)!.meshes.some((part) => part.name.startsWith("Hinge_")) ? 1 : 0);
     for (const part of batches.get(name)!.meshes) {
       if (part.name === (airborne ? "Gear" : "Stowed")) continue;
       const pane = part.name === "Glass";
@@ -515,11 +562,14 @@ function renderer(canvas: SourceCanvas) {
         gl.enableVertexAttribArray(loc);
         gl.vertexAttribPointer(loc, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12);
       });
-      const x = part.name.startsWith("Rotor_X");
       const spin = part.name.startsWith("Rotor_");
-      const a = spin ? t * 11.3 * (part.name.includes("CCW") ? -1 : 1) : 0;
+      const nozzle = part.reach > 0;
+      const posed = (part.name.startsWith("Hinge_") && pose?.(part.name)) || 0;
+      const a = spin ? t * 11.3 * (part.name.includes("CCW") ? -1 : 1) : nozzle ? 0 : posed;
       gl.uniform3fv(uniforms.pivot, part.pivot);
-      gl.uniform3f(uniforms.spin, x ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
+      gl.uniform3fv(uniforms.axis, part.axis);
+      gl.uniform2f(uniforms.turn, Math.cos(a), Math.sin(a));
+      gl.uniform2f(uniforms.iris, part.reach, nozzle ? posed : 0);
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
     gl.depthMask(true); // clearing the picture needs it
@@ -575,7 +625,7 @@ export function previewPoints(parts: { name: string; pivot: number[]; vertices: 
   const points: number[] = [];
   for (const { name, pivot, vertices } of parts) {
     if (!name.startsWith("Rotor_")) {
-      for (let i = 0; i < vertices.length; i += 10) points.push(vertices[i], vertices[i + 1], vertices[i + 2]);
+      for (let i = 0; i < vertices.length; i += 10) points.push(vertices[i] + pivot[0], vertices[i + 1] + pivot[1], vertices[i + 2] + pivot[2]);
       continue;
     }
     const axis = ({ X: 0, Y: 2, Z: 1 } as Record<string, number>)[name.split("_")[1]]; // Blender Z-up to glTF Y-up
@@ -638,13 +688,14 @@ export function previewBasis(yaw: number, pitch: number): Basis {
     cp = Math.cos(pitch);
   return (x, y, z) => [cs * z - sn * x, (x * cs + z * sn) * sp + y * cp, (x * cs + z * sn) * cp - y * sp];
 }
-export function previewModel(canvas: Canvas, id: string, yaw = studioAngles[0], pitch = studioAngles[1], t = 0) {
+/** `pose` says how each hinged part stands (beam-surfaces.ts). */
+export function previewModel(canvas: Canvas, id: string, yaw = studioAngles[0], pitch = studioAngles[1], t = 0, pose?: (part: string) => number) {
   const basis = previewBasis(yaw, pitch);
   const ctx = canvas.getContext("2d")!,
     { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
   const fit = gpu?.frame(id, basis, yaw, pitch, w / h);
-  return !!fit && gpu!.draw(ctx, id, basis, fit.offset, fit.scale, t, false, w, h, false);
+  return !!fit && gpu!.draw(ctx, id, basis, fit.offset, fit.scale, t, false, w, h, false, pose);
 }
 /** Rotate body axes (forward, up, right) by the attitude quaternion [w, x, y, z] into north, east, down. */
 export function pose([q, r, s, f]: number[], x: number, up: number, y: number): Vec3 {
