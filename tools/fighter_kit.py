@@ -312,7 +312,10 @@ def glass(obj):
 
 def duct(g, name, rings, paint="JetDuct", dark="JetBlack", fan=None):
     """The inside of an intake through rings of points, from its lip back, ending in the engine's face."""
-    k.bore(g, name, rings, paint)
+    tube = k.bore(g, name, rings, paint)
+    middle = [sum(ring, Vector()) / len(ring) for ring in rings]
+    if sum(f.area * f.normal.dot(f.center - min(middle, key=lambda c: (c - f.center).length)) for f in tube.data.polygons) > 0:
+        tube.data.flip_normals()  # bore() goes by the first face, which on a rounded lip looks out
     end = rings[-1]
     k.outward(g.mesh(name + " end", end, [tuple(range(len(end)))], dark), Vector((1, 0, 0)))
     if fan:
@@ -416,7 +419,7 @@ def dash(g, at, d, z, wide, high, screens=3, hood=0.34, hud=True):
     """An instrument panel at d facing aft, `z` its top edge, under a hood, with the head-up display's glass on it."""
     with placed(g, at.local(d, 0, z)):
         g.box("Instrument panel", (0, 0, -high / 2), (0.05, wide, high), "JetPanel", 0.01)
-        g.loft("Panel hood", [[(x, wide * q * cos(i * pi / 16), h * sin(i * pi / 16) - 0.02) for i in range(17)] for x, q, h in ((-0.10, 0.54, 0.055), (hood * 0.5, 0.48, 0.05), (hood, 0.34, 0.01))], "JetPanel", True, True)
+        k.recalc(g.loft("Panel hood", [[(x, wide * q * cos(i * pi / 16), h * sin(i * pi / 16) - 0.02) for i in range(17)] for x, q, h in ((-0.10, 0.54, 0.055), (hood * 0.5, 0.48, 0.05), (hood, 0.34, 0.01))], "JetPanel"))
         for i in range(screens):
             y = (i - (screens - 1) / 2) * wide / screens
             q = wide / screens * 0.36

@@ -330,7 +330,7 @@ export class Craft implements Actor {
         return { name, pivot, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
       });
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
-    this.tip = Object.hasOwn(jets, id) ? Infinity : reach[3]; // a jet has lamps of its own
+    this.tip = Object.hasOwn(jets, id) ? 1e9 : reach[3]; // a jet has lamps of its own
   }
   clear() {
     for (const { vao, buffers } of this.parts) {
