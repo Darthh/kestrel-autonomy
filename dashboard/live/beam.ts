@@ -123,7 +123,7 @@ function tick(now: number) {
   const near = people.show(shot, canvas.clientWidth, canvas.clientHeight);
   if (camera) {
     try {
-      camera.draw(shot, wire, flying && !still.matches ? dt : 0);
+      camera.draw(shot, flying && !still.matches ? dt : 0, (frame) => scene!.draw(shot, wire, undefined, undefined, true, frame));
     } catch (error) {
       console.warn("Drawing without camera effects", error);
       camera = undefined;

@@ -320,10 +320,10 @@ export function cityMesh(city: City, ground: (x: number, y: number) => number, s
   return { data: new Uint8Array(mesh.bytes, 0, mesh.count * STRIDE), count: mesh.count };
 }
 
-/** Unit vector to the sun over San Diego at a local solar hour, for a day in mid April or late August. */
-export function sunAt(hour: number): Vec3 {
-  const lat = (32.7089 * Math.PI) / 180,
-    tilt = (10 * Math.PI) / 180,
+/** Unit vector to the sun at a local solar hour: over San Diego on a day in mid April or late August, or at another latitude and tilt. */
+export function sunAt(hour: number, latitude = 32.7089, season = 10): Vec3 {
+  const lat = (latitude * Math.PI) / 180,
+    tilt = (season * Math.PI) / 180,
     turn = ((hour - 12) * Math.PI) / 12;
   return [
     -Math.cos(tilt) * Math.sin(turn),

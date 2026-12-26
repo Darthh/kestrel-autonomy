@@ -57,6 +57,9 @@ const look = { pan: 0, zoom: 1 };
 /** Where a throttle that stays put stands, and how many times faster than real time the flight runs. */
 let throttle = 0,
   pace = 1;
+/** The share of the pixels along each side that is drawn, and how many more pictures came late than in time. */
+let sharp = 1,
+  late = 0;
 /** Pixels to a unit of slope in the last picture, and its axes: what the camera's cross lies on follows from them. */
 let shown = { focal: 1, axes: [0, 0, 0, 0, 0, 0, 0, 0, 0] };
 const modal = () =>
@@ -111,7 +114,8 @@ function draw(force = false, input = sticks) {
 function follow() {
   const { x, y } = f.strike!;
   look.pan = Math.atan2(x - f.x, y - f.y) - f.yaw;
-  setTilt(Math.atan2(f.terrain.ground(x, y) + 2 - f.z, Math.hypot(x - f.x, y - f.y)) / DEG);
+  // Leave room above it for the rocket, then for the smoke.
+  setTilt(Math.atan2(f.terrain.ground(x, y) + 14 - f.z, Math.hypot(x - f.x, y - f.y)) / DEG);
 }
 /** Mark what the camera's cross lies on for HIMARS. */
 function mark() {
@@ -120,8 +124,8 @@ function mark() {
   const point = target(f, shown.axes);
   strike.mark(f, point, point ? (9.3 * shown.focal) / point.range : 0);
   if (strike.tracking) {
-    // Show about 260 m of ground round the launcher, at the speed of life.
-    look.zoom = clamp((look.zoom * point!.range * view.clientWidth) / shown.focal / 260, 1, f.drone.zoom);
+    // Show about 190 m of ground round the launcher, at the speed of life.
+    look.zoom = clamp((look.zoom * point!.range * view.clientWidth) / shown.focal / 190, 1, f.drone.zoom);
     setPace(1);
   }
   draw(true);
@@ -154,7 +158,7 @@ function resize() {
   for (const canvas of [view, $<HTMLCanvasElement>("osd")]) {
     const scale =
       canvas === view
-        ? Math.min(devicePixelRatio, 1.5, Math.sqrt(2800000 / (w * h)))
+        ? Math.min(devicePixelRatio, 1.5, Math.sqrt(2600000 / (w * h))) * sharp
         : Math.min(devicePixelRatio, 2);
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
@@ -230,6 +234,13 @@ function tick(now: number) {
   // Do not fly through a long browser stall or a suspended tab.
   if (elapsed > 1) return pause();
   accumulator += elapsed * pace;
+  // A graphics card that cannot keep up gets fewer pixels, until it can.
+  late = Math.max(0, late + (elapsed > 0.028 ? 1 : -1));
+  if (late > 45 && sharp > 0.5) {
+    late = 0;
+    sharp *= 0.85;
+    resize();
+  }
   const input = sample();
   if (f.drone.throttle) input.forward = throttle = clamp(throttle + input.forward * elapsed, 0, 1);
   const grounded = f.grounded;
@@ -480,6 +491,11 @@ $<HTMLSelectElement>("weather").onchange = () => {
 };
 $<HTMLSelectElement>("pace").onchange = () => {
   pace = Number($<HTMLSelectElement>("pace").value);
+  screen.focus();
+};
+$<HTMLSelectElement>("hour").onchange = () => {
+  scene!.setHour(Number($<HTMLSelectElement>("hour").value));
+  draw(true);
   screen.focus();
 };
 $("mark").onclick = () => {
@@ -768,11 +784,13 @@ try {
   scene = new FlightScene(graphics, terrain);
   terrain.arrived = arrived;
   $("display").hidden = false;
-  for (const id of ["reset", "run", "mapButton", "drone", "mission", "pace"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
+  for (const id of ["reset", "run", "mapButton", "drone", "mission", "pace", "hour"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
   $("load").hidden = true;
   updatePad();
   resize();
   if (visible() && !modal()) screen.focus({ preventScroll: true });
+  // The photographed sky and ground follow once there is something to fly over. The flight does without them.
+  scene.dress(arrived).catch(console.warn);
   // The strike needs explaining. The landing that the other drones practise does not.
   if (f.strike) $("mission").click();
 } catch (e) {

@@ -6,6 +6,8 @@ import { Blocks, SIZE, STRIDE, apart, bridges, cityMesh, cross, plots, starts, s
 import type { Ball, City, Vec3 } from "./beam-model.ts";
 import { Near } from "./beam-near.ts";
 import * as shader from "./beam-shaders.ts";
+import { shadowMap, skyFragment, skyVertex, surfaces } from "./lighting.ts";
+import type { ShadowMap } from "./lighting.ts";
 import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
 import type { Landmark, LandmarkMesh } from "./landmarks.ts";
 import { photoLayers, putPhoto, slanted } from "./photo-layers.ts";
@@ -290,7 +292,7 @@ export class BeamScene {
   /** Points of the land around, east to west and north to south. */
   declare wide: [cols: number, rows: number];
   /** The city, a sharper square around the view, and a small moving map during flight. */
-  declare shadows: { frame: WebGLFramebuffer; unit: number; size: number }[];
+  declare shadows: ShadowMap[];
   /** Index grids by how many cells they have a side. */
   declare patches: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
   /** The coarse ground's blocks of 2 km and those of the land around: first point, middle, and half the height they span. */
@@ -375,7 +377,7 @@ export class BeamScene {
     this.around = [0.5, 0.5 - area.meta.up / H, 1 / W, -1 / H];
 
     this.programs = await this.ready({
-      sky: this.link(shader.skyVertex, shader.skyFragment),
+      sky: this.link(skyVertex, skyFragment),
       land: this.link(shader.landVertex, shader.landFragment),
       city: this.link(shader.cityVertex, shader.cityFragment),
       marks: this.link(shader.markVertex, shader.markFragment),
@@ -455,18 +457,7 @@ export class BeamScene {
 
     this.shadows = (flyable ? [7, 9, 15] : [7, 9]).map((unit) => {
       const size = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), (this.small ? 2048 : 4096) / (unit === 15 ? 2 : 1));
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      const depth = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, depth);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
-      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
-      const frame = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      return { frame, unit, size };
+      return shadowMap(gl, unit, size);
     });
 
     this.quarters = Array.from({ length: cols * rows }, (_, tile) => {
@@ -501,40 +492,10 @@ export class BeamScene {
 
   /** Flight materials stream separately so the map can open even on a slow connection. */
   async lighting(arrived: () => void) {
-    const { gl } = this;
-    const read = async (name: string, bytes: number) => {
-      const data = await (await get("assets/flight/" + name + ".bin")).arrayBuffer();
-      if (data.byteLength !== bytes) throw new Error("Incomplete " + name + " texture");
-      return data;
-    };
-    const sky = async () => {
-      const pixels = new Uint32Array(await read("sky", 5592320));
-      gl.activeTexture(gl.TEXTURE0 + 13);
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      gl.texStorage2D(gl.TEXTURE_2D, 8, gl.RGB9_E5, 2048, 512);
-      let offset = 0;
-      for (let level = 0; level < 8; level++) {
-        const w = 2048 >> level, h = 512 >> level;
-        gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, w, h, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV, pixels, offset);
-        offset += w * h;
-      }
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      this.hdr = true;
+    await surfaces(this.gl, { hdr: 13, detail: 14 }, (name) => {
+      this[name] = true;
       arrived();
-    };
-    const ground = async () => {
-      const pixels = new Uint8Array(await read("ground", 3 * 512 * 512 * 4));
-      gl.activeTexture(gl.TEXTURE0 + 14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 512, 512, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      slanted(gl, gl.TEXTURE_2D_ARRAY);
-      this.detail = true;
-      arrived();
-    };
-    await Promise.all([sky(), ground()]);
+    });
   }
 
   /** Tell the shaders which photos and tiles have arrived. */
@@ -1211,21 +1172,10 @@ export class BeamScene {
     const sun: Vec3 = this.sun[2] > 0.03 ? this.sun : [0.6, 0, 0.8];
     const { minM, maxM, size } = this.area.meta;
     const cast = (index: number, { x, y, half }: { x: number; y: number; half: number }) => {
-      const { frame, unit, size } = this.shadows[index];
-      // The map cannot be read while it is being drawn.
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      const depth = gl.getParameter(gl.TEXTURE_BINDING_2D);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-      gl.viewport(0, 0, size, size);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(1.5, 3);
-      if (index === 2) this.drawMovers(use(3), eye[2], true);
-      else this.solids(index + 1, use(index + 1), shot, (a, b, _, reach) => Math.max(Math.abs(a - x), Math.abs(b - y)) < half + reach + 200);
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.bindTexture(gl.TEXTURE_2D, depth);
+      this.shadows[index].cast(() => {
+        if (index === 2) this.drawMovers(use(3), eye[2], true);
+        else this.solids(index + 1, use(index + 1), shot, (a, b, _, reach) => Math.max(Math.abs(a - x), Math.abs(b - y)) < half + reach + 200);
+      });
     };
     // Follow the view with the sharp map, a step at a time.
     const half = Math.min(1500, 160 + distance * 0.55),

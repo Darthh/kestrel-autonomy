@@ -1,28 +1,38 @@
-import { STRIDE, apart } from "./beam-model.ts";
+import { BeamCamera } from "./beam-effects.ts";
+import type { Filmed } from "./beam-effects.ts";
+import { STRIDE, apart, sunAt, sunMatrix } from "./beam-model.ts";
 import type { Vec3 } from "./beam-model.ts";
+import type { Heat, Program } from "./beam-scene.ts";
+import { shadowMap, skyFragment, skyVertex, surfaces } from "./lighting.ts";
+import type { ShadowMap } from "./lighting.ts";
 import { GroundPainter, WINDOWS } from "./pilot-ground.ts";
 import { photoLayers, putPhoto } from "./photo-layers.ts";
-import { BLOCK, CELLS, COVER, HALF, STEP, TILE, TILES, WIDTH, clamp, pad, photoFile, seed, touch } from "./pilot-model.ts";
+import { BLOCK, CELLS, COVER, HALF, STEP, TILE, TILES, WIDTH, clamp, inView, pad, photoFile, seed, touch } from "./pilot-model.ts";
 import type { Block, CameraPose, Flight, Plains } from "./pilot-model.ts";
+import { target as lookedAt } from "./pilot-hud.ts";
 import * as shader from "./pilot-shaders.ts";
 import * as target from "./pilot-target.ts";
 
-// The texture unit of each sampler.
-const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "detail", "turf", "sprigs", "whole", "slots"];
+// The texture unit of each sampler. The camera takes the three after these.
+const UNITS = ["photo", "grain", "grid", "cover", "planNear", "planFar", "leaves", "litter", "turf", "sprigs", "whole", "slots", "shadow", "shadowClose", "skyMap", "groundMap"];
 /** Metres within which buildings and trees are drawn. The haze has taken what is further away. */
 const CITY = 7500,
   /** Blocks this far away are freed again. The gap keeps those at the edge from coming and going. */
   GONE = 9000,
   WOODS = 2450;
+/** The wide shadow map covers this many metres each way round what the camera looks at, and the sharp one at most so many. */
+const SHADED = 2400,
+  SHARP = 900;
 /** How many sharp photos the graphics card holds. They reach about as far as the haze lets one see. */
 const POOL = 49;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 /** Blocks this near are built before the next frame is shown. The others follow a few milliseconds at a time. */
 const AT_ONCE = 1100;
 // Grass grows in three squares round the camera: metres per tuft, tufts per side, and a tuft's width and height.
 const RINGS = [
-  [0.2, 130, 0.42, 0.34],
-  [0.42, 200, 0.75, 0.46],
-  [1.1, 254, 2, 0.52],
+  [0.15, 180, 0.36, 0.34],
+  [0.33, 270, 0.62, 0.46],
+  [0.86, 340, 1.5, 0.52],
 ];
 
 function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
@@ -32,7 +42,7 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
     [gl.FRAGMENT_SHADER, fragment],
   ] as const) {
     const stage = gl.createShader(type)!;
-    gl.shaderSource(stage, shader.common + text);
+    gl.shaderSource(stage, shader.common + (type === gl.FRAGMENT_SHADER ? (text.includes("//LEAFY") ? "#define LEAFY\n" : "") + shader.surface : "") + text);
     gl.compileShader(stage);
     gl.attachShader(program, stage);
     gl.deleteShader(stage);
@@ -44,46 +54,37 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
 export function prepare(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
     alpha: false,
-    antialias: true,
+    antialias: false, // the camera smooths its own picture
     powerPreference: "high-performance",
   });
   if (!gl) throw Error("WebGL 2 is unavailable. Enable graphics acceleration in Chrome and reload.");
   return {
     gl,
-    sky: link(gl, shader.skyVertex, shader.skyFragment),
+    sky: link(gl, skyVertex, skyFragment),
     land: link(gl, shader.landVertex, shader.landFragment),
     city: link(gl, shader.cityVertex, shader.cityFragment),
     plants: link(gl, shader.plantVertex, shader.plantFragment),
     grass: link(gl, shader.grassVertex, shader.grassFragment),
     thing: link(gl, target.thingVertex, target.thingFragment),
     mark: link(gl, target.markVertex, target.markFragment),
-    puff: link(gl, target.puffVertex, target.puffFragment),
+    fire: link(gl, target.fireVertex, target.fireFragment),
+    spark: link(gl, target.sparkVertex, target.sparkFragment),
     trail: link(gl, target.trailVertex, target.trailFragment),
   };
 }
-function finish(gl: WebGL2RenderingContext, program: WebGLProgram) {
+function finish(gl: WebGL2RenderingContext, program: WebGLProgram): Program {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS))
     throw Error(gl.getAttachedShaders(program)?.map((stage) => gl.getShaderInfoLog(stage)).find(Boolean) || gl.getProgramInfoLog(program)!);
   gl.useProgram(program);
-  const loc = (name: string) => gl.getUniformLocation(program, name);
-  for (const [index, name] of UNITS.entries()) gl.uniform1i(loc(name), index);
-  gl.uniform3f(loc("pad"), pad.x, pad.y, pad.radius);
-  return {
-    program,
-    eye: loc("eye"),
-    axes: loc("axes"),
-    lens: loc("lens"),
-    time: loc("seconds"),
-    nearest: loc("nearest"),
-    windows: loc("windows"),
-    pass: loc("pass"),
-    block: loc("block"),
-    ring: loc("ring"),
-    wind: loc("wind"),
-    ir: loc("ir"),
+  const cache = new Map<string, WebGLUniformLocation | null>();
+  const at = (name: string) => {
+    if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name));
+    return cache.get(name)!;
   };
+  for (const [index, name] of UNITS.entries()) gl.uniform1i(at(name), index);
+  gl.uniform3f(at("pad"), pad.x, pad.y, pad.radius);
+  return { program, at };
 }
-type Program = ReturnType<typeof finish>;
 
 /** Something to draw: attributes, and how many vertices or instances they hold. */
 interface Batch {
@@ -193,9 +194,11 @@ function foliage() {
 // cornflowers and stubble. The shader gives the blades the colour of the ground they stand on.
 function sprigs() {
   const canvas = document.createElement("canvas");
-  canvas.width = 2048;
-  canvas.height = 256;
+  const fine = touch() ? 1 : 2;
+  canvas.width = 2048 * fine;
+  canvas.height = 256 * fine;
   const c = canvas.getContext("2d")!;
+  c.scale(fine, fine);
   let i = 3;
   const random = () => seed(i++, 29) / 4294967296;
   /** One tapered blade from the ground. Returns where its tip is. */
@@ -204,12 +207,21 @@ function sprigs() {
       lean = (random() - 0.5) * spread + (x - 128) * 0.35;
     const [tx, ty] = [clamp(x + lean, 10, 246), 256 - tall],
       [mx, my] = [x + lean * 0.22, 256 - tall * 0.62];
-    c.fillStyle = color;
-    c.beginPath();
-    c.moveTo(x - width / 2, 257);
-    c.quadraticCurveTo(mx - width / 2, my, tx, ty);
-    c.quadraticCurveTo(mx + width / 2, my, x + width / 2, 257);
-    c.fill();
+    // Folded along its middle: one half catches the light and the other does not. The foot stands in the shade of the rest.
+    const shade = c.createLinearGradient(0, 256, 0, ty);
+    shade.addColorStop(0, "rgb(0 0 0 / .55)");
+    shade.addColorStop(0.55, "rgb(0 0 0 / .12)");
+    shade.addColorStop(1, "rgb(255 255 235 / .16)");
+    for (const [side, dim] of [[-1, 0], [1, 0.3]]) {
+      c.beginPath();
+      c.moveTo(x + (side * width) / 2, 257);
+      c.quadraticCurveTo(mx + (side * width) / 2, my, tx, ty);
+      c.quadraticCurveTo(mx, my, x, 257);
+      for (const fill of [color, shade, `rgb(0 0 0 / ${dim})`]) {
+        c.fillStyle = fill;
+        c.fill();
+      }
+    }
     return [tx, ty];
   };
   const green = () => `hsl(${68 + random() * 26} ${12 + random() * 12}% ${27 + random() * 34}%)`,
@@ -223,8 +235,8 @@ function sprigs() {
   for (let kind = 0; kind < 8; kind++) {
     if (kind < 7) {
       const low = kind === 0 ? 150 : kind === 1 ? 165 : 95;
-      for (let j = 0; j < [46, 38, 26, 22, 30, 28, 28][kind]; j++)
-        blade(low + random() * (kind < 2 ? 95 : 70), kind === 1 ? 7 : 8, 120, random() < 0.16 ? straw() : green());
+      for (let j = 0; j < [64, 54, 38, 32, 42, 40, 40][kind]; j++)
+        blade(low * (0.7 + 0.3 * random()) + random() * (kind < 2 ? 95 : 70), 4.5 + random() * 3, 120, random() < 0.16 ? straw() : green());
     } else for (let j = 0; j < 26; j++) blade(150 + random() * 60, 6.5, 26, straw());
     if (kind === 2)
       for (let j = 0; j < 11; j++) {
@@ -297,7 +309,7 @@ function turf() {
   return tile;
 }
 
-export class FlightScene {
+export class FlightScene implements Filmed {
   declare gl: WebGL2RenderingContext;
   declare terrain: Plains;
   declare painter: GroundPainter;
@@ -307,9 +319,28 @@ export class FlightScene {
   declare grass: Program;
   declare city: Program;
   declare target: target.TargetScene;
+  /** What the camera does to the picture: glow, reflections in water, blur in motion. Without it one still gets the plain picture. */
+  declare camera?: BeamCamera;
+  declare shadows: ShadowMap[];
+  /** The squares the two shadow maps show, and what stood there when they were drawn. */
+  shaded = [0, 1].map(() => ({ x: 0, y: 0, half: 0, at: 0, state: "", view: new Float32Array(16) }));
+  sun: Vec3 = [0, 0, 1];
+  small = touch();
+  lens = new Float32Array(4);
+  waveTime = 0;
+  heat: Heat[] = [];
+  /** The photographed sky and ground, once they are here. */
+  hdr = false;
+  detail = false;
+  /** Counts the blocks that have been built. */
+  changes = 0;
+  /** When the last picture was drawn. */
+  drawn = 0;
   /** The V-BAT's thermal picture. The other drones' is a filter over the page. */
   infrared = false;
   declare tiles: Batch;
+  /** Where the triangles of a patch of ground start in its index buffer, by how coarse they are, and how many corners they have. */
+  declare coarse: { first: number; count: number }[];
   declare bare: WebGLVertexArrayObject;
   /** The tile whose sharp photo each layer holds or waits for. */
   photos: (Layer | null)[] = Array.from({ length: POOL }, () => null);
@@ -328,12 +359,16 @@ export class FlightScene {
   constructor({ gl, ...programs }: ReturnType<typeof prepare>, terrain: Plains) {
     this.gl = gl;
     this.terrain = terrain;
-    this.sky = finish(gl, programs.sky);
-    this.land = finish(gl, programs.land);
-    this.city = finish(gl, programs.city);
-    this.plants = finish(gl, programs.plants);
-    this.grass = finish(gl, programs.grass);
-    this.target = new target.TargetScene(gl, { thing: finish(gl, programs.thing), mark: finish(gl, programs.mark), puff: finish(gl, programs.puff), trail: finish(gl, programs.trail) });
+    const [sky, land, city, plants, grass, thing, mark, fire, spark, trail] = (["sky", "land", "city", "plants", "grass", "thing", "mark", "fire", "spark", "trail"] as const).map((name) => finish(gl, programs[name]));
+    Object.assign(this, { sky, land, city, plants, grass });
+    this.target = new target.TargetScene(gl, { thing, mark, fire, spark, trail });
+    this.setHour(16);
+    this.shadows = ["shadow", "shadowClose"].map((name) => shadowMap(gl, UNITS.indexOf(name), this.small ? 2048 : 4096));
+    try {
+      this.camera = new BeamCamera(this);
+    } catch (error) {
+      console.warn("Drawing without camera effects", error);
+    }
     const texture = (
       name: string,
       format: GLenum,
@@ -384,26 +419,42 @@ export class FlightScene {
       sharp(8);
     }
     texture("leaves", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, foliage());
-    texture("detail", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, fieldDetail(), true);
+    texture("litter", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, fieldDetail(), true);
     sharp(4);
     texture("turf", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, turf(), true);
     sharp(4);
     texture("sprigs", gl.RGBA, gl.UNSIGNED_BYTE, gl.RGBA, 0, sprigs());
 
-    // Reuse one indexed 40x40 patch for every visible portion of the terrain.
+    // Reuse one indexed 40x40 patch for every visible portion of the terrain, and three coarser ones further away.
     this.tiles = this.instances(2, []);
     const indices: number[] = [];
-    for (let j = 0; j < 40; j++)
-      for (let i = 0; i < 40; i++) {
-        const a = 41 * j + i;
-        indices.push(a, a + 41, a + 1, a + 1, a + 41, a + 42);
-      }
+    this.coarse = [1, 2, 4, 8].map((step) => {
+      const first = indices.length,
+        down = 41 * step;
+      for (let j = 0; j < 40; j += step)
+        for (let i = 0; i < 40; i += step) {
+          const a = 41 * j + i;
+          indices.push(a, a + down, a + step, a + step, a + down, a + down + step);
+        }
+      return { first, count: indices.length - first };
+    });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
     // The sky and the grass have no attributes at all.
     this.bare = gl.createVertexArray();
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthFunc(gl.LEQUAL);
+  }
+  compile = (vertex: string, fragment: string) => finish(this.gl, link(this.gl, vertex, fragment));
+  /** Put the sun where it stands over Kramatorsk at an hour of a day in late May or July. */
+  setHour(hour: number) {
+    this.sun = sunAt(hour, 48.7, 20);
+  }
+  /** Fetch the photographed sky and ground. `arrived` is called as each can be seen. */
+  dress(arrived: () => void) {
+    return surfaces(this.gl, { hdr: UNITS.indexOf("skyMap"), detail: UNITS.indexOf("groundMap") }, (name) => {
+      this[name] = true;
+      arrived();
+    });
   }
   instances(stride: number, data: number[]): Batch {
     const gl = this.gl,
@@ -424,6 +475,7 @@ export class FlightScene {
     const { gl, terrain } = this,
       block = terrain.block(col, row)!;
     const mesh = terrain.mesh(block);
+    this.changes++;
     let city: Batch | null = null;
     if (mesh) {
       const vao = gl.createVertexArray(),
@@ -601,17 +653,30 @@ export class FlightScene {
     }
     this.shown = true;
     // From high up nothing is close, so a far near plane keeps the depth of roofs and ground apart.
-    const nearest = clamp(0.008 * above, 0.06, 15);
-    const use = (program: { program: WebGLProgram }) => {
-      const p = program as Program;
-      gl.useProgram(p.program);
-      gl.uniform3f(p.eye, f.x, f.y, f.z);
-      gl.uniformMatrix3fv(p.axes, false, axes);
-      gl.uniform2f(p.lens, lens, lens * aspect);
-      gl.uniform1f(p.time, f.time);
-      gl.uniform1f(p.nearest, nearest);
-      gl.uniform1f(p.ir, Number(this.infrared));
-      gl.uniform3fv(p.windows, WINDOWS.flatMap((size, i) => [...painter.middles[i], size]));
+    this.lens.set([lens, lens * aspect, 1.000009, -2 * clamp(0.008 * above, 0.06, 15)]);
+    this.waveTime = f.time;
+    const blast = target.TargetScene.blast(f),
+      [bx, by, bz] = blast;
+    this.heat = blast[3] ? [{ from: [bx, by, bz - 4], to: [bx + 4, by + 2, bz + 24], wide: 3, power: 0.3 }] : [];
+    // A long lens brings trees that are far away as near as those round the camera.
+    const closer = Math.max(1, 0.72 * lens),
+      woods = Math.min(WOODS * closer, CITY - 800);
+    const use = (casting: number) => ({ program, at }: Program) => {
+      gl.useProgram(program);
+      gl.uniform3f(at("eye"), f.x, f.y, f.z);
+      gl.uniformMatrix3fv(at("axes"), false, axes);
+      gl.uniform4fv(at("lens"), this.lens);
+      gl.uniform3fv(at("sun"), this.sun);
+      gl.uniformMatrix4fv(at("sunView"), false, this.shaded[0].view);
+      gl.uniformMatrix4fv(at("sunClose"), false, this.shaded[1].view);
+      gl.uniform1i(at("casting"), casting);
+      gl.uniform4fv(at("blast"), blast);
+      gl.uniform1i(at("hdr"), Number(this.hdr));
+      gl.uniform1i(at("detail"), Number(this.detail));
+      gl.uniform1f(at("seconds"), f.time);
+      gl.uniform1f(at("ir"), Number(this.infrared));
+      gl.uniform1f(at("woods"), woods);
+      gl.uniform3fv(at("windows"), WINDOWS.flatMap((size, i) => [...painter.middles[i], size]));
     };
     /** Whether a square round a point, reaching `radius` metres, may be in the picture. */
     const seen = (x: number, y: number, z: number, radius: number) => {
@@ -619,69 +684,139 @@ export class FlightScene {
       const d = x * axes[6] + y * axes[7] + z * axes[8];
       return d > -radius && Math.abs(x * axes[0] + y * axes[1] + z * axes[2]) < d / lens + 1.55 * radius;
     };
-    // Blocks reach a little over their own edges.
     const forward: Vec3 = [axes[6], axes[7], axes[8]];
     this.bring(f, forward);
-    const blocks = this.stream(f, forward).filter(([, { block }]) => seen(block.x, block.y, 100, 760));
+    const ready = this.stream(f, forward);
     this.pending ||= late;
-    const woods = blocks.filter(([away]) => away < WOODS + 760);
-    gl.viewport(0, 0, w, h);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    // What stands in front comes first, so that the costly ground is worked out only where it shows.
-    use(this.city);
-    for (const [, { block, city }] of blocks) {
-      if (!city) continue;
-      gl.uniform2f(this.city.block, block.x, block.y);
-      gl.bindVertexArray(city.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, city.count);
-    }
-    if (f.strike) this.target.solid(f, use);
-    use(this.plants);
-    gl.uniform1i(this.plants.pass, 1);
-    for (const [away, { trees }] of woods) {
-      gl.bindVertexArray(trees.vao);
-      // Far crowns have two layers of leaves instead of four.
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, away > 1500 ? 12 : 24, trees.count);
-    }
-    use(this.land);
-    const patches: number[] = [];
-    for (let j = 0; j < CELLS; j += 40)
-      for (let i = 0; i < CELLS; i += 40) {
-        const x = (i + 20) * STEP - HALF,
-          y = HALF - (j + 20) * STEP;
-        if (Math.hypot(x - f.x, y - f.y) < 12000 && seen(x, y, 125, 900)) patches.push(i, j);
+    /** What stands on the ground, in the picture or in a shadow map. */
+    const solids = (casting: number, blocks: typeof ready) => {
+      const { city, plants } = this,
+        put = use(casting);
+      put(city);
+      for (const [, { block, city: houses }] of blocks) {
+        if (!houses) continue;
+        gl.uniform2f(city.at("block"), block.x, block.y);
+        gl.bindVertexArray(houses.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, houses.count);
       }
-    gl.bindVertexArray(this.tiles.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.tiles.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(patches), gl.DYNAMIC_DRAW);
-    gl.drawElementsInstanced(gl.TRIANGLES, 40 * 40 * 6, gl.UNSIGNED_SHORT, 0, patches.length / 2);
-    use(this.sky);
-    gl.bindVertexArray(this.bare);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    use(this.plants);
-    gl.uniform1i(this.plants.pass, 0);
-    gl.enable(gl.BLEND);
-    gl.depthMask(false);
-    for (const [away, { trees }] of woods) {
-      if (away > 1500 + 760) break;
-      gl.bindVertexArray(trees.vao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, trees.count);
-    }
-    if (f.strike) this.target.sheer(f, use);
-    gl.depthMask(true);
+      if (f.strike) this.target.solid(f, put);
+      put(plants);
+      for (const [away, { trees }] of blocks) {
+        if (away > woods + 760) break;
+        gl.bindVertexArray(trees.vao);
+        // Far crowns have two layers of leaves instead of four, and one is enough to cast a shadow.
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, casting ? 6 : away > 1500 * closer ? 12 : 24, trees.count);
+      }
+    };
+    gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    use(this.grass);
-    gl.uniform1f(this.grass.wind, f.wind);
-    gl.bindVertexArray(this.bare);
-    gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    for (const [step, tufts, width, height] of RINGS) {
-      if (above > (step * tufts) / 2) continue;
-      const side = Math.round(tufts * this.lush);
-      gl.uniform4f(this.grass.ring, step / this.lush, side, width, height);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, side * side);
-    }
-    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    // The shadows are sharpest round what the camera looks at, or a little way ahead where it looks at the horizon.
+    const look = lookedAt(f, axes),
+      reach = Math.min(look?.range ?? Infinity, (150 + 6 * above) * closer),
+      ahead = lens > 3 ? 1 : 0.6,
+      middle = [f.x + axes[6] * reach * ahead, f.y + axes[7] * reach * ahead];
+    this.shade(f, middle, clamp(Math.max((1.3 * reach) / lens, lens > 3 ? 0 : 0.65 * reach), 70, SHARP), (casting, half) =>
+      solids(casting, ready.filter(([, { block }]) => Math.max(Math.abs(block.x - middle[0]), Math.abs(block.y - middle[1])) < half + BLOCK * 0.75))
+    );
+    const film = (frame: WebGLFramebuffer | null) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0.035, 0.035, 0.035, 1); // the sky is cold in the thermal picture
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      // What stands in front comes first, so that the costly ground is worked out only where it shows. Blocks reach a little over
+      // their own edges.
+      solids(0, ready.filter(([, { block }]) => seen(block.x, block.y, 100, 760)));
+      const put = use(0);
+      const { grass } = this;
+      put(grass);
+      gl.bindVertexArray(this.bare);
+      gl.uniform1f(grass.at("wind"), f.wind);
+      // The camera takes alpha for what a surface is made of, so what one sees through leaves it alone.
+      gl.colorMask(true, true, true, false);
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      for (const [spacing, tufts, width, height] of RINGS) {
+        // Under the camera, or from high up where a long lens looks.
+        const step = spacing / this.lush,
+          reach = (spacing * tufts) / 2,
+          far = above > reach;
+        if (far && (!look || lens < 6 || look.range / lens > 0.9 * reach)) continue;
+        const [x, y] = far ? [look!.x, look!.y] : [f.x, f.y],
+          [west, east, south, north] = far ? [-reach, reach, -reach, reach] : inView(axes, lens, lens * aspect).map((v) => v * reach),
+          [left, low] = [Math.floor((x + west) / step) - 1, Math.floor((y + south) / step) - 1],
+          across = Math.ceil((x + east) / step) + 1 - left;
+        gl.uniform2f(grass.at("centre"), x, y);
+        gl.uniform3i(grass.at("field"), left, low, across);
+        gl.uniform4f(grass.at("ring"), step, reach, width, height);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, across * (Math.ceil((y + north) / step) + 1 - low));
+      }
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      gl.colorMask(true, true, true, true);
+      put(this.land);
+      // Ground far away would otherwise be cut into triangles smaller than a pixel, and each of them costs as much as one.
+      const patches: number[][] = [[], [], [], []];
+      for (let j = 0; j < CELLS; j += 40)
+        for (let i = 0; i < CELLS; i += 40) {
+          const x = (i + 20) * STEP - HALF,
+            y = HALF - (j + 20) * STEP;
+          const away = Math.hypot(x - f.x, y - f.y);
+          if (away < 12000 && seen(x, y, 125, 900)) patches[clamp(Math.ceil(Math.log2(away / closer / 1800)), 0, 3)].push(i, j);
+        }
+      gl.bindVertexArray(this.tiles.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.tiles.buffer);
+      for (const [i, { first, count }] of this.coarse.entries()) {
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(patches[i]), gl.DYNAMIC_DRAW);
+        gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 2 * first, patches[i].length / 2);
+      }
+      gl.bindVertexArray(this.bare);
+      if (!this.infrared) {
+        put(this.sky);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      if (f.strike) {
+        gl.colorMask(true, true, true, false);
+        gl.enable(gl.BLEND);
+        gl.depthMask(false);
+        this.target.sheer(f, put);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.colorMask(true, true, true, true);
+      }
+    };
+    const now = performance.now(),
+      dt = (now - this.drawn) / 1000;
+    this.drawn = now;
+    if (this.camera)
+      try {
+        const [right, up] = [axes.slice(0, 3), axes.slice(3, 6)] as Vec3[],
+          eye: Vec3 = [f.x, f.y, f.z];
+        gl.bindVertexArray(this.bare);
+        this.camera.draw({ eye, right, up, forward, lens: [lens, lens * aspect], aircraft: eye }, dt < 0.2 && !still.matches ? dt : 0, film);
+      } catch (error) {
+        console.warn("Drawing without camera effects", error);
+        this.camera = undefined;
+      }
+    if (!this.camera) film(null);
     return { focal: (lens * (gl.canvas as HTMLCanvasElement).clientWidth) / 2, axes };
+  }
+  /** Draw the shadow maps again where the view has moved on, the sun has, or something new stands there. */
+  shade(f: Flight<Plains>, middle: number[], close: number, cast: (casting: number, half: number) => void) {
+    if (this.sun[2] < -0.03) return; // nothing is lit by the sun
+    const now = performance.now(),
+      z = f.terrain.ground(middle[0], middle[1]),
+      hit = f.strike && [f.strike.x, f.strike.left(f) <= 0].join();
+    this.shadows.forEach((map, i) => {
+      const old = this.shaded[i],
+        half = i ? close : SHADED,
+        state = [this.changes, this.sun, hit].join();
+      const moved = Math.hypot(middle[0] - old.x, middle[1] - old.y) > 0.22 * old.half || Math.abs(half / old.half - 1) > 0.25;
+      if (!moved && (state === old.state || now - old.at < 400)) {
+        this.pending ||= state !== old.state;
+        return;
+      }
+      Object.assign(old, { x: middle[0], y: middle[1], half, at: now, state, view: sunMatrix(this.sun, z - 90, z + 150, middle, half, half + 300) });
+      map.cast(() => cast(i + 1, half));
+    });
   }
 }

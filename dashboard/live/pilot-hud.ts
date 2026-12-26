@@ -218,7 +218,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
   function vbat() {
     const { strike } = f,
       ink = "#d9fff0",
-      point = target(f, axes),
+      point = strike?.tracking ? { x: strike.x, y: strike.y, range: Math.hypot(strike.x - f.x, strike.y - f.y, f.agl) } : target(f, axes),
       size = clamp(w / 95, 11, 15),
       gap = small ? 14 : 22,
       arm = small ? 30 : 52;
@@ -243,7 +243,8 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     [Math.round(f.agl) + " m", climb, (ir === "wht" ? "IR WHITE" : ir ? "IR BLACK" : "DAY") + "  " + zoom.toFixed(zoom < 10 ? 1 : 0) + "×"].forEach((t, i) => text(w - side, cy + (i - 1) * row, t, i ? size : size * 1.35, ink));
     ctx.textAlign = "center";
     if (point && Math.max(Math.abs(point.x), Math.abs(point.y)) < HALF && h > 330) {
-      const y = cy + arm * 1.35 + 22;
+      // Below the launcher and its frame while the camera follows it, which keeps them under the cross.
+      const y = cy + Math.max(arm * 1.35 + 22, strike?.tracking ? (focal * 20) / point.range + 18 : 0);
       text(cx, y, mgrs(point.x, point.y), size, ink);
       text(cx, y + row, distance(point.range) + (held(point.x, point.y) ? "  ·  Russian-held" : ""), size, ink);
     }
@@ -273,7 +274,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
         words = strike.note.split(" "),
         rows = [""];
       for (const word of words) {
-        if (ctx.measureText(rows.at(-1) + word).width > Math.min(560, w * 0.8)) rows.push("");
+        if (ctx.measureText(rows.at(-1) + word).width > Math.min(680, w * 0.8)) rows.push("");
         rows[rows.length - 1] += word + " ";
       }
       const wide = Math.max(...rows.map((r) => ctx.measureText(r).width)) + 26,
@@ -867,10 +868,15 @@ export function drawMap(
   c.restore();
   // The front line: ground held by Russian troops in red.
   const trace = (points: [number, number][]) => points.forEach(([e, n], i) => c[i ? "lineTo" : "moveTo"](x(e), y(n)));
+  c.save();
+  c.beginPath();
+  c.rect(x(-HALF), y(HALF), 2 * HALF * scale, 2 * HALF * scale);
+  c.clip();
   c.beginPath();
   occupied.forEach(trace);
   c.fillStyle = "#e0261f3d";
   c.fill();
+  c.restore();
   c.beginPath();
   fronts.forEach(trace);
   c.strokeStyle = "#ff3b30";

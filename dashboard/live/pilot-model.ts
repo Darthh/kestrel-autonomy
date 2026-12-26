@@ -720,6 +720,23 @@ export interface MapLabel {
   width: number;
   height: number;
 }
+
+/** The box round the camera, one metre each way at most, outside which no ground nearer than that is in the picture: west, east,
+ *  south and north. */
+export function inView(axes: number[], wide: number, tall: number) {
+  // The rays through the four corners of the picture, seen from above.
+  const rays = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [0, 1].map((i) => axes[6 + i] + (a * axes[i]) / wide + (b * axes[3 + i]) / tall)),
+    turns = rays.map(([x, y]) => Math.atan2(x, y)),
+    ahead = Math.atan2(axes[6], axes[7]),
+    off = turns.map((turn) => Math.abs(Math.atan2(Math.sin(turn - ahead), Math.cos(turn - ahead))));
+  const widest = Math.max(...off);
+  if (widest > 1.45) return [-1, 1, -1, 1]; // it looks down to what is under it
+  // Two to one side and two to the other, and the arc between them, which bulges out where it crosses an axis.
+  const edge = [0, ahead - widest, ahead + widest, ...[-2, -1, 0, 1, 2, 3, 4].map((k) => (k * Math.PI) / 2).filter((turn) => Math.abs(turn - ahead) < widest)],
+    [xs, ys] = [edge.map((turn, i) => (i ? Math.sin(turn) : 0)), edge.map((turn, i) => (i ? Math.cos(turn) : 0))];
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+}
+
 export function cameraPose(
   f: Pick<Flight, "drone" | "mode" | "roll" | "pitch" | "yaw">,
   tilt: number,

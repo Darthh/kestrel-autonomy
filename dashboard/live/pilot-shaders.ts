@@ -1,13 +1,21 @@
+import { daylight, materials, shadows, skylight } from "./lighting.ts";
 import { CELLS, HALF, TILES, WIDTH } from "./pilot-model.ts";
 
-// The east/north camera basis, lighting and atmosphere are shared across all passes.
+// The east/north camera basis, lighting and atmosphere are shared across all passes. The light is KestrelBeam's.
 export const common = `#version 300 es
 precision highp float;
 precision highp int;
-uniform vec3 eye;
+precision highp sampler2D;
+precision highp sampler2DArray;
+precision highp sampler2DShadow;
+uniform vec3 eye, sun;
 uniform mat3 axes;
-uniform vec2 lens;
-uniform float seconds, nearest;
+uniform vec4 lens;
+uniform mat4 sunView, sunClose;      // a wide shadow map and a sharper one, both round what the camera looks at
+uniform sampler2DShadow shadow, shadowClose;
+uniform int casting;                 // 0 on screen, or which of those maps is being drawn
+uniform vec4 blast;                  // where something explodes or burns, and how brightly it lights what is round it
+uniform float seconds;
 uniform float ir;         // 1 in the V-BAT's thermal picture, where the ground is cool and engines are not
 uniform sampler2D whole, grain, cover, planNear, planFar;
 uniform highp sampler2DArray photo;  // sharp photos of the tiles round the camera
@@ -16,19 +24,20 @@ const float TILES = ${TILES}.;
 uniform vec3 windows[2];  // the squares pilot-ground.ts has painted: middle and width
 uniform vec3 pad;         // the landing pad: middle and radius
 uniform highp isampler2D grid;
-const vec3 sun = vec3(.831,-.323,.453);
 const vec2 span = vec2(${WIDTH}., -${WIDTH}.);
-vec2 uv(vec2 p) { return .5 + p / span; }
+vec2 mapUv(vec2 p) { return .5 + p / span; }
 float noise(vec2 p) { return texture(grain,p/256.).r; }
 vec4 project(vec3 p) {
+  if (casting==1) return sunView*vec4(p,1.);
+  if (casting==2) return sunClose*vec4(p,1.);
   vec3 v = (p-eye)*axes;
-  return vec4(v.xy*lens, v.z*1.000009-2.*nearest, v.z);
+  return vec4(v.xy*lens.xy, v.z*lens.z+lens.w, v.z);
 }
 float elevation(ivec2 ij) {
   return float(texelFetch(grid,clamp(ij,ivec2(0),ivec2(${CELLS})),0).r)*.1;
 }
 float ground(vec2 p) {
-  vec2 q = ${CELLS}.*uv(p), f = fract(q);
+  vec2 q = ${CELLS}.*mapUv(p), f = fract(q);
   ivec2 i = ivec2(floor(q));
   float b = elevation(i+ivec2(1,0)), c = elevation(i+ivec2(0,1));
   if (f.x+f.y < 1.) {
@@ -38,23 +47,24 @@ float ground(vec2 p) {
   float d = elevation(i+1);
   return d + dot(vec2(c-d,b-d),1.-f);
 }
-vec3 haze(vec3 dir) {
-  float s = max(0.,dot(dir,sun));
-  return mix(vec3(.79,.853,.902),vec3(1.,.936,.806),s*s*s);
-}
-vec3 air(vec3 rgb,vec3 p) {
-  if (ir>.5) return vec3(.1+.42*dot(rgb,vec3(.3,.5,.2)))*exp(-.00003*length(p-eye))+.02;
+// How far off a thing looks: a long lens brings it, and with it the detail of its surface, nearer.
+float seen(vec3 p) { return distance(p,eye)/max(1.,.72*lens.x); }
+// No street lamps are lit behind a front, so the camera makes more of the moon.
+${daylight("vec3(.27,.31,.42)")}vec3 air(vec3 rgb,vec3 p) {
+  // By day the ground keeps some of the sun's warmth. By night it is even and cool.
+  if (ir>.5) return vec3(.1+.36*dot(rgb,vec3(.3,.5,.2)))*exp(-.00003*length(p-eye))+.02;
   vec3 ray = p-eye;
   // Haze thins with height (about a 1.6 km scale height), so high sightlines stay clear.
   float d = length(ray)*exp(-max(0.,.5*(eye.z+p.z)-150.)/1600.);
-  float f = max(smoothstep(4500.,10500.,d),1.-exp(-.00013*d));
+  float f = max(smoothstep(4500.,10500.,d),1.-exp(-.00008*d));
   float edge = max(abs(p.x),abs(p.y));
   f = max(f,smoothstep(${HALF - 700}.,${HALF - 1}.,edge)*smoothstep(0.,150.,d));
   return mix(rgb,haze(normalize(ray)),f);
 }
-float light(vec2 p) {
+// Shadows of clouds that drift over the land.
+float clouded(vec2 p) {
   vec2 w = (p + seconds*vec2(-5.,1.))*.00089;
-  return .72+.39*smoothstep(.25,.64,noise(w)+.31*noise(2.7*w)-.14);
+  return .5+.5*smoothstep(.25,.6,noise(w)+.31*noise(2.7*w)-.14);
 }
 float hash(vec3 p) {
   p = fract(p*vec3(.1031,.1030,.0973));
@@ -68,65 +78,50 @@ vec3 soil(vec3 base) {
   base = pow(max(base,vec3(.001)),vec3(.78))*vec3(1.24,1.38,1.25);
   // Chalk, sand and white roofs fill the photo's range. Bring them back to what the light leaves room for.
   base = min(base,vec3(.42))+max(base-.42,vec3(0.))*.38;
-  return mix(base,vec3(dot(base,vec3(.26,.64,.1))),.19);
+  return mix(base,vec3(dot(base,vec3(.26,.64,.1))),.1);
 }
 `;
 
-export const skyVertex = `
-out vec3 ray;
-void main() {
-  vec2 corner = vec2(gl_VertexID==1 ? 3. : -1., gl_VertexID==2 ? 3. : -1.);
-  gl_Position = vec4(corner,1.,1.);
-  ray = axes * vec3(corner/lens,1.);
-}`;
-
-export const skyFragment = `
-in vec3 ray;
-out vec4 color;
-float clouds(vec2 p) {
-  mat2 r = mat2(1.65,-1.24,1.24,1.65);
-  float a = .51*noise(p);
-  p = r*p+19.; a += .25*noise(p);
-  p = r*p; a += .125*noise(p);
-  p = r*p; a += .064*noise(p);
-  p = r*p; a += .032*noise(p);
-  return a;
+/** How the light falls, for fragment shaders only. */
+export const surface = `
+${skylight}
+${shadows(".0003", ".00035")}
+#ifdef LEAFY
+// Leaves and blades are drawn many times over, and are too fine to show a soft edge. One look at one map does.
+float lit(vec3 p,vec3 n) {
+  vec3 c = min((sunClose*vec4(p,1.)).xyz*.5+.5,1.);
+  if (max(abs(c.x-.5),abs(c.y-.5))<.48) return texture(shadowClose,vec3(c.xy,c.z-.0004))*clouded(p.xy);
+  c = min((sunView*vec4(p,1.)).xyz*.5+.5,1.);
+  return max(abs(c.x-.5),abs(c.y-.5))<.49 ? texture(shadow,vec3(c.xy,c.z-.0006))*clouded(p.xy) : clouded(p.xy);
 }
-void main() {
-  vec3 d = normalize(ray);
-  float c = max(dot(sun,d),0.);
-  vec3 sky = mix(haze(d),vec3(.18,.405,.715),1.-exp(-4.6*max(0.,d.z)));
-  sky += vec3(.35,.28,.19)*pow(c,12.);
-  vec2 q = (d.xy / max(d.z+.128,.05))*vec2(2.75,3.) - seconds*vec2(.009,.001);
-  q += .75*noise(q*.48);
-  float mass = clouds(q);
-  float rim = clouds(q+vec2(.115,-.05));
-  float density = smoothstep(.44,.645,mass);
-  vec3 vapor = mix(vec3(.60,.65,.72),vec3(1.12,1.09,1.02),
-                   clamp(.99-1.65*(mass-.45)+2.55*(mass-rim),0.,1.));
-  sky = mix(sky,vapor,density*smoothstep(.018,.28,d.z)*.88);
-  sky += vec3(1.,.93,.78)*(pow(c,135.)*.78+smoothstep(.99981,.99998,c))*(1.-.51*density);
-  color = vec4(ir>.5 ? vec3(.12*dot(sky,vec3(.3,.5,.2))) : sky,1.);
-}`;
+#else
+float lit(vec3 p,vec3 n) { return cityLight(p,n)*clouded(p.xy); }
+#endif
+// The light of an explosion on what is round it.
+vec3 flash(vec3 base,vec3 p,vec3 n) {
+  vec3 to = blast.xyz-p;
+  float far = length(to);
+  return base*vec3(1.,.52,.2)*blast.w*(.25+.75*max(0.,dot(n,to/far)))/(1.+far*far*.0045);
+}
+${materials}
+`;
 
 export const landVertex = `
 layout(location=0) in vec2 tile;
-out vec3 world;
-out float shade;
+out vec3 world, normal;
 void main() {
   ivec2 ij = ivec2(tile) + ivec2(gl_VertexID%41,gl_VertexID/41);
   vec2 p = (vec2(ij)/${CELLS}.-.5)*span;
   world = vec3(p,elevation(ij));
   vec2 slope = vec2(elevation(ij-ivec2(1,0))-elevation(ij+ivec2(1,0)),
                     elevation(ij+ivec2(0,1))-elevation(ij-ivec2(0,1)));
-  shade = .73 + .59*max(0.,dot(normalize(vec3(slope,62.5)),sun));
+  normal = normalize(vec3(slope,62.5));
   gl_Position = project(world);
 }`;
 
 export const landFragment = `
-in vec3 world;
-in float shade;
-uniform sampler2D detail, turf;
+in vec3 world, normal;
+uniform sampler2D litter, turf;
 out vec4 color;
 // The sharp photo where it has arrived, and the small one of the whole map elsewhere.
 vec3 photoAt(vec2 coord) {
@@ -137,8 +132,8 @@ vec3 photoAt(vec2 coord) {
 }
 void main() {
   vec2 p = world.xy;
-  float d = distance(world,eye);
-  vec2 coord = uv(p);
+  float d = seen(world);
+  vec2 coord = mapUv(p);
   vec4 surface = texture(cover,coord);   // woodland, crops, water, town
   // What the painter drew here: the sharp square round the camera, the wide one, or neither.
   vec2 q0 = planUv(p,0), q1 = planUv(p,1);
@@ -148,7 +143,7 @@ void main() {
   // The photo mixes roofs, trees and yards into its pixels. In town, take the colour of the area instead.
   float town = smoothstep(.2,.8,surface.a)*drawn;
   vec3 col = soil(mix(photoAt(coord),textureLod(whole,coord,1.6).rgb,town*.85));
-  float near = 1.-smoothstep(130.,930.,d);
+  float near = 1.-smoothstep(130.,930.,d), sown = 1.-smoothstep(1500.,5000.,d);
   float clump = noise(p*.091)*.5+noise(p*.39)*.3+noise(p*1.9)*.2;
   float small = noise(p*5.1)*.55+noise(p*17.)*.45;
   float fine = noise(p*62.)-.5;
@@ -159,16 +154,20 @@ void main() {
   const vec2 direction = vec2(.436,.9);
   float along = dot(p,direction), across = dot(p,vec2(direction.y,-direction.x));
   float furrow = across+.11*noise(p*.47)+.29*noise(p*.08);
-  float rows = sin(furrow*9.6) + .82*sin(furrow*2.17);
-  col *= 1.+crops*(.05*rows*(1.-smoothstep(40.,220.,d))+.042*sin(furrow*.73)*near);
+  // Each kind of furrow shows as long as a pixel is finer than it is.
+  float narrow = 1.-smoothstep(.1,.3,fwidth(furrow)), broad = 1.-smoothstep(.4,1.3,fwidth(furrow));
+  float rows = sin(furrow*9.6)*narrow + .82*sin(furrow*2.17)*broad;
+  col *= 1.+crops*(.05*rows+.042*sin(furrow*.73)*near);
   vec2 row = vec2(across,along);
   float stubble = noise(row*vec2(2.4,.24))-.5;
   float tyres = abs(abs(mod(across+.24*clump,26.)-13.)-1.15);
   float tramlines = (1.-smoothstep(.08,.43,tyres))*smoothstep(.15,.64,noise(row*.019))
                   * (1.-smoothstep(.18,.85,fwidth(across)));
-  col *= 1.+near*crops*(stubble*.32-.26*tramlines);
+  col *= 1.+crops*(near*stubble*.32-(.12*sown+.14*near)*tramlines);
   float cut = noise(row*vec2(1.23,.093));
-  col *= 1.+crops*near*((cut-.5)*.35-.09*smoothstep(.36,.49,abs(fract(across*.095)-.5)));
+  col *= 1.+crops*((cut-.5)*.35*near-.09*sown*smoothstep(.36,.49,abs(fract(across*.095)-.5))*(1.-smoothstep(.1,.4,fwidth(across*.095))));
+  // From high up a field shows how the machines went over it, and where the soil is damp.
+  col *= 1.+crops*sown*(1.-near)*.5*(noise(row*vec2(.11,.004))+.7*noise(row*vec2(.31,.007))+.5*noise(p*.006)-1.1);
   // The grass that grows here up close is greener than a satellite sees it from above.
   col *= mix(vec3(1.),vec3(.93,1.04,.7),(1.-crops)*(1.-town)*(1.-smoothstep(60.,700.,d))*(1.-smoothstep(.4,.55,col.g)));
   // Lawns, kitchen gardens and worn earth between the houses.
@@ -177,7 +176,7 @@ void main() {
   col = mix(col,lawn,town*.62);
   // Close by: blades of grass from above where it is green, and straw, clods and stones where it is not.
   float green = clamp(smoothstep(-.03,.07,col.g-max(col.r,col.b))+.35*town,0.,1.)*(1.-crops*.5);
-  vec3 flecks = texture(detail,p/5.2).rgb, straw = texture(detail,row*vec2(.072,.18)).rgb;
+  vec3 flecks = texture(litter,p/5.2).rgb, straw = texture(litter,row*vec2(.072,.18)).rgb;
   vec3 blades = texture(turf,p/2.6).rgb, sward = texture(turf,mat2(.8,.6,-.6,.8)*p/13.).rgb;
   float close = 1.-smoothstep(8.,74.,d), middle = 1.-smoothstep(50.,420.,d);
   col *= mix(1. + (flecks-vec3(.48,.47,.41))*close*1.25, vec3(1.)+(blades-.46)*close*1.7,green);
@@ -203,30 +202,45 @@ void main() {
   concrete = mix(concrete,vec3(.99,.986,.89),max(paint,dashed));
   col = mix(col,concrete,1.-smoothstep(pad.z+1.,pad.z+1.3,radius));
   col *= 1.+near*(fine*.3 + (noise(p*142.)-.5)*.24);
-  col *= light(p)*shade;
+  // Relief too fine for the height map: furrows, clods and tussocks catch the sun on one side.
+  vec3 n = normalize(normal);
+  float rough = 1.-plan.a, relief = rough*(1.-smoothstep(90.,900.,d));
+  n.xy += relief*(vec2(direction.y,-direction.x)*crops*(.34*cos(furrow*9.6)*narrow+.12*cos(furrow*2.17)*broad)
+        + (1.-.6*crops)*.5*vec2(noise(p*1.3)-noise(p*1.3+vec2(.6,0.)),noise(p*1.3)-noise(p*1.3+vec2(0.,.6)))
+        + .55*(1.-smoothstep(30.,260.,d))*vec2(noise(p*6.1)-noise(p*6.1+vec2(.6,0.)),noise(p*6.1)-noise(p*6.1+vec2(0.,.6))));
+  n = normalize(n);
+  float field = clamp(max(green,1.-crops),0.,1.)*rough;
+  vec3 rgb = groundLight(col*.94,world,n,field*green,rough*(1.-field*green))+flash(col,world,n);
   // A tight contact shadow gives a height cue on approach.
-  vec2 rel = p-eye.xy+sun.xy*(eye.z-world.z)/sun.z;
+  vec2 rel = p-eye.xy+sun.xy*(eye.z-world.z)/max(sun.z,.05);
   float blur = abs(eye.z-world.z)*.012;
-  col *= 1.-.61*(1.-smoothstep(.07,.19+blur,length(rel)))*(1.-smoothstep(.06,.28,blur));
+  rgb *= 1.-.61*(1.-smoothstep(.07,.19+blur,length(rel)))*(1.-smoothstep(.06,.28,blur))*smoothstep(.05,.15,sun.z);
   wet = max(wet,smoothstep(.35,.7,surface.b)*(1.-drawn));
+  // Ripples smaller than a pixel would sparkle at random.
+  float ripple = (1.-smoothstep(.06,.4,length(fwidth(p))))*(1.-ir);
   if (wet > .02) {
     vec2 w = p*vec2(.39,1.17)+seconds*vec2(.43,-.63);
-    float wave = noise(w)+.38*noise(w*2.65+seconds*.61)-.69;
     vec3 view = normalize(world-eye);
-    vec3 reflected = reflect(view,normalize(vec3(.16*wave,.22*(noise(w*.84)-.5),1.)));
-    vec3 lake = mix(vec3(.075,.205,.18),vec3(.49,.65,.76),pow(1.-abs(view.z),3.));
-    lake += wave*.075*exp(-d*.0012) + pow(max(0.,dot(reflected,sun)),130.)*vec3(1.4,1.2,.9);
-    col = mix(col,lake,wet);
+    vec2 slope = vec2(noise(w)-noise(w+7.),noise(w*.84+31.)-noise(w*.84+47.))+.5*vec2(noise(w*2.65)-noise(w*2.65+7.),noise(w*2.3+3.)-noise(w*2.3+17.));
+    vec3 up = normalize(vec3(slope*.06*ripple,1.)), r = reflect(view,up);
+    r.z = abs(r.z);
+    float fresnel = .03+.97*pow(1.-max(0.,dot(-view,up)),5.);
+    vec3 deep = mix(vec3(.055,.15,.135),col,.25)*(skylight()*1.2+.7*sunlight());
+    vec3 lake = mix(deep,hdr ? environment(r,.15) : haze(r),min(.9,fresnel*1.2))
+              + ripple*sunlight()*pow(max(0.,dot(r,sun)),260.)*1.4;
+    lake *= (.68+.32*lit(world,up))*(1.-.8*ir);
+    rgb = mix(rgb,lake,wet);
   }
-  color = vec4(air(col,world),1.);
+  // Half opaque means water to the camera pass, which mirrors in it what stands behind.
+  color = vec4(air(rgb,world),wet>.5 ? .5 : 1.);
 }`;
 
-// Instanced crossed tree crowns and their shadows. The atlas holds three different tree silhouettes.
+// Instanced crossed tree crowns. The atlas holds three different tree silhouettes. The sun sees the first card of each.
 export const plantVertex = `
 layout(location=0) in vec4 base;
 layout(location=1) in float variation;
-uniform int pass;
-out vec3 world;
+uniform float woods;   // metres within which trees stand
+out vec3 world, normal, outside; // the last: where the sunlight that reaches this leaf enters the crown
 out vec2 tex;
 out vec3 tint;
 const vec2 corners[6] = vec2[6](vec2(0,0),vec2(1,0),vec2(1,1),vec2(0,0),vec2(1,1),vec2(0,1));
@@ -236,75 +250,77 @@ void main() {
   float dist = distance(base.xyz,eye);
   float angle = variation*6.28 + float(side)*1.0472;
   vec2 right = vec2(cos(angle),sin(angle));
-  vec2 pos = base.xy;
   float kind = floor(variation*3.);
-  float size = (1.-smoothstep(1900.,2450.,dist))*base.w;
-  if (pass==0) {
-    pos += vec2(.36,.93)*(q.x-.5)*size*.79 - sun.xy*q.y*size*1.89;
-    world = vec3(pos,ground(pos)+.09);
+  float size = (1.-smoothstep(woods*.78,woods,dist))*base.w;
+  vec3 view = casting!=0 ? sun : normalize(eye - (base.xyz+vec3(0.,0.,size*.6)));
+  vec3 across = normalize(vec3(-view.y,view.x,.0001));
+  vec3 vertical = cross(view,across);
+  // An upright trunk and three layers of foliage at different depths.
+  vec3 center = base.xyz + vec3(0.,0.,size*.595);
+  float width = .61+.59*fract(variation*7.3);
+  if(side==0) {
+    world = center + size*((q.x-.5)*width*across + vec3(0.,0.,q.y-.595));
   } else {
-    vec3 view = normalize(eye - (base.xyz+vec3(0.,0.,size*.6)));
-    vec3 across = normalize(vec3(-view.y,view.x,.0001));
-    vec3 vertical = cross(view,across);
-    // An upright trunk and three layers of foliage at different depths.
-    vec3 center = base.xyz + vec3(0.,0.,size*.595);
-    float width = .61+.59*fract(variation*7.3);
-    if(side==0) {
-      world = center + size*((q.x-.5)*width*across + vec3(0.,0.,q.y-.595));
-    } else {
-      vec3 offset = vec3(right*.15*width,.11*sin(angle*2.45));
-      q.y = .3 + .7*q.y;
-      world = center + size*(offset + .57*width*(q.x-.5)*across + .74*(q.y-.56)*vertical);
-      kind = mod(kind+float(side),3.);
-    }
-    world.xy += vec2(.09,.035)*q.y*q.y*sin(base.x*.27+base.y*.13+seconds*1.6);
-    tint = mix(vec3(.64,.815,.73),vec3(1.08,.95,.72),fract(variation*8.34))*(.73+.27*variation+.32*q.y);
+    vec3 offset = vec3(right*.15*width,.11*sin(angle*2.45));
+    q.y = .3 + .7*q.y;
+    world = center + size*(offset + .57*width*(q.x-.5)*across + .74*(q.y-.56)*vertical);
+    kind = mod(kind+float(side),3.);
   }
+  world.xy += vec2(.09,.035)*q.y*q.y*sin(base.x*.27+base.y*.13+seconds*1.6);
+  // A crown is lit like a ball, not like the cards it is drawn on.
+  normal = normalize((world-center)/max(size,.01)*1.7+view*.45+vec3(0.,0.,.35));
+  outside = world+sun*(max(0.,dot(center-world,sun))+size*.12);
+  tint = mix(vec3(.64,.815,.73),vec3(1.08,.95,.72),fract(variation*8.34))*(.80+.27*variation+.2*q.y);
   tex = vec2((kind+q.x)/3.,1.-q.y);
   gl_Position = project(world);
 }`;
 
 export const plantFragment = `
-in vec3 world;
+//LEAFY
+in vec3 world, normal, outside;
 in vec2 tex;
 in vec3 tint;
 uniform sampler2D leaves;
-uniform int pass;
 out vec4 color;
 void main() {
   vec4 sprig = texture(leaves,tex);
   if (sprig.a < .34) discard;
-  if (pass==0) color = vec4(.05,.06,.08,.42*sprig.a*(1.-smoothstep(500.,1500.,distance(world,eye))));
-  else color = vec4(air(sprig.rgb/sprig.a*tint*light(world.xy),world),1.);
+  if (casting!=0) return;
+  vec3 leaf = sprig.rgb/sprig.a*tint, n = normalize(normal);
+  // Leaves let some of the sun through when it stands behind them.
+  float through = pow(max(0.,dot(normalize(world-eye),sun)),3.);
+  vec3 rgb = shine(leaf,outside,n)+leaf*vec3(.75,.9,.3)*sunlight()*through*.7*lit(outside,n)+flash(leaf,world,n);
+  color = vec4(air(rgb,world),1.);
 }`;
 
 // Grass without any vertex data. Each instance is one cell of a square that moves with the camera, and what
 // grows there follows from the cell, the land cover, the photo's colour and the painted streets.
 export const grassVertex = `
-uniform vec4 ring;    // cell size, cells per side, width and height of a tuft
+uniform vec4 ring;    // cell size, the ring's reach, width and height of a tuft
+uniform vec2 centre;  // of the ring: under the camera, or where a long lens looks
+uniform ivec3 field;  // the part of it that is in the picture: its first cell, and cells to a row
 uniform float wind;
-out vec3 world;
+out vec3 world, normal;
 out vec2 tex;
 out vec3 tint;
 const vec2 corners[6] = vec2[6](vec2(0,0),vec2(1,0),vec2(1,1),vec2(0,0),vec2(1,1),vec2(0,1));
 void main() {
   gl_Position = vec4(2.,2.,2.,1.);
-  int n = int(ring.y);
-  vec2 cell = floor(eye.xy/ring.x)+vec2(gl_InstanceID%n,gl_InstanceID/n)-floor(ring.y*.5);
+  vec2 cell = vec2(field.xy+ivec2(gl_InstanceID%field.z,gl_InstanceID/field.z));
   vec3 key = vec3(mod(cell,1021.),ring.x*7.);
   float a = hash(key), b = hash(key+17.3), c = hash(key+41.9), e = hash(key+73.1);
   vec2 pos = (cell+vec2(a,b))*ring.x;
-  float reach = ring.x*ring.y*.5, dist = distance(pos,eye.xy);
+  float reach = ring.y, dist = distance(pos,centre);
   if (dist>reach || max(abs(pos.x),abs(pos.y))>${HALF - 10}. || distance(pos,pad.xy)<pad.z+1.6) return;
   vec3 ahead = vec3(pos-eye.xy,ground(pos)-eye.z);
   if (dot(ahead,vec3(axes[2]))<-1.5) return;
   vec2 q0 = planUv(pos,0);
   if (textureLod(planNear,q0,1.).a>.3 && planEdge(q0)>.5) return;
-  vec4 land = textureLod(cover,uv(pos),0.);
+  vec4 land = textureLod(cover,mapUv(pos),0.);
   if (land.b>.4) return;
-  vec2 at = uv(pos)*TILES;
+  vec2 at = mapUv(pos)*TILES;
   int layer = texelFetch(slots,ivec2(at),0).r;
-  vec3 photoed = land.a>.5 || layer<0 ? textureLod(whole,uv(pos),land.a>.5 ? 1.6 : 0.).rgb : textureLod(photo,vec3(fract(at),layer),1.).rgb;
+  vec3 photoed = land.a>.5 || layer<0 ? textureLod(whole,mapUv(pos),land.a>.5 ? 1.6 : 0.).rgb : textureLod(photo,vec3(fract(at),layer),1.).rgb;
   vec3 base = soil(photoed);
   float green = smoothstep(-.02,.08,base.g-max(base.r,base.b)), bright = dot(base,vec3(.3,.6,.1));
   float patchy = noise(pos*.13)*.6+noise(pos*.6)*.4;
@@ -314,7 +330,13 @@ void main() {
     // Stubble after the harvest, or a crop still standing.
     bool cut = green<.4;
     kind = cut ? 7. : 1.;
-    height *= cut ? .42+.2*c : 1.35+.5*c;
+    height *= cut ? .5+.2*c : 1.35+.5*c;
+    if (cut) {
+      // What the harvester leaves stands in the rows it was sown in, on the ridges that landFragment draws.
+      const vec2 across = vec2(.9,-.436);
+      float furrow = 9.6*(dot(pos,across)+.11*noise(pos*.47)+.29*noise(pos*.08))-1.571;
+      pos -= across*.85*(furrow-6.2832*round(furrow/6.2832))/9.6;
+    }
   } else if (land.a>.5) {
     if (c>.35+.65*green) return;
     kind = floor(e*2.);
@@ -327,7 +349,7 @@ void main() {
     if (c<.05+.16*flowers) kind = 4.+floor(3.*fract(e*5.+noise(pos*.02)*4.));
     if (land.r>.5) { kind = floor(e*2.); height *= .7; }
   }
-  height *= 1.-smoothstep(reach*.7,reach,length(ahead));
+  height *= 1.-smoothstep(reach*.7,reach,dist);
   int side = gl_VertexID/6;
   vec2 q = corners[gl_VertexID%6];
   float angle = e*6.283+float(side)*1.571;
@@ -337,19 +359,24 @@ void main() {
   // Gusts roll over the meadow, and the rotors press the grass flat below the drone.
   float gust = noise(pos*.09-seconds*vec2(1.1,.25)*(1.+wind*.35))-.35;
   lean += vec2(.9,.22)*gust*(.22+.09*wind)+.05*sin(seconds*(3.+2.*b)+pos.x*1.7);
+  // From above one looks into a tuft: its blades fall open to both sides, and its foot is as light as the ground.
+  float over = max(0.,-normalize(ahead).z);
+  normal = normalize(vec3(lean*1.4+.5*vec2(-right.y,right.x)*(c-.5),1.));
+  lean += vec2(-right.y,right.x)*(side==0 ? 1. : -1.)*(kind>6.5 ? .15+.4*over : .25+.9*over);
   vec2 away = pos-eye.xy;
   float wash = exp(-dot(away,away)*.12)*smoothstep(9.,.8,eye.z-ground(pos));
   lean += normalize(away+.001)*wash*(1.1+.25*sin(seconds*31.+a*20.));
-  world = vec3(pos+right*(q.x-.5)*ring.z*(.75+.5*c)+lean*bend,ahead.z+eye.z-.03+q.y*height*(1.-.35*min(1.,dot(lean,lean))));
+  world = vec3(pos+right*(q.x-.5)*ring.z*(.75+.5*c)*(kind>6.5 ? .6 : 1.)+lean*bend,ahead.z+eye.z-.03+q.y*height*(1.-.35*min(1.,dot(lean,lean))));
   tint = mix(base,vec3(bright)*vec3(1.05,1.,.72),land.g>.5||kind>1.5&&kind<3.5 ? .4 : .12);
   if (land.a>.5) tint = mix(tint,vec3(.27,.35,.14),.5);
-  tint *= mix(vec3(.86,1.1,.72),vec3(1.22,1.1,.84),b)*(.42+.82*q.y);
+  tint *= mix(vec3(.86,1.1,.72),vec3(1.22,1.1,.84),b)*mix(.36+.86*q.y,1.28,.85*over);
   tex = vec2((kind+.03+.94*q.x)/8.,1.-q.y);
   gl_Position = project(world);
 }`;
 
 export const grassFragment = `
-in vec3 world;
+//LEAFY
+in vec3 world, normal;
 in vec2 tex;
 in vec3 tint;
 uniform sampler2D sprigs;
@@ -358,9 +385,14 @@ void main() {
   vec4 sprig = texture(sprigs,tex);
   if (sprig.a<.22) discard;
   vec3 leaf = sprig.rgb/sprig.a;
+  // Far off only the dark feet of the blades are dense enough to be left over. There a tuft has one tone, close to the ground's.
+  leaf = mix(leaf,vec3(.37),.88*smoothstep(10.,55.,seen(world)));
   // Blades take the colour of the ground. Petals are the only strong colours in the atlas.
   float petal = smoothstep(.28,.5,max(leaf.r,max(leaf.g,leaf.b))-min(leaf.r,min(leaf.g,leaf.b)))+smoothstep(.86,.93,min(leaf.r,min(leaf.g,leaf.b)));
-  vec3 rgb = mix(leaf*tint*2.15,leaf*.95,min(1.,petal))*light(world.xy);
+  vec3 blade = mix(leaf*tint*2.7,leaf*.9,min(1.,petal)), n = normalize(normal);
+  // Blades against the sun glow.
+  float through = pow(max(0.,dot(normalize(world-eye),sun)),4.);
+  vec3 rgb = shine(blade,world,n)+blade*vec3(.9,1.,.35)*sunlight()*through*.8*lit(world,n)+flash(blade,world,n);
   color = vec4(air(rgb,world),smoothstep(.18,.62,sprig.a));
 }`;
 
@@ -403,8 +435,9 @@ vec3 bricks(vec2 p,vec3 base) {
   return base*(.86+.28*hash(vec3(floor(p),3.))*(1.-smoothstep(.4,1.,s.y))+.14*smoothstep(.4,1.,s.y))*(1.-.24*joint);
 }
 void main() {
-  float seed = kind.x, tall = kind.y, far = distance(world,eye);
-  float close = 1.-smoothstep(50.,240.,far), touch = 1.-smoothstep(12.,60.,far);
+  if (casting!=0) return;
+  float seed = kind.x, tall = kind.y, far = distance(world,eye), apart = seen(world);
+  float close = 1.-smoothstep(50.,240.,apart), touch = 1.-smoothstep(12.,60.,apart);
   vec3 n = normal, d = (world-eye)/far, rgb, gleam = vec3(0);
   if (dot(n,d)>0.) n = -n;
   float a = hash(vec3(seed,1.,7.)), b = hash(vec3(seed,2.,7.)), c = hash(vec3(seed,3.,7.));
@@ -554,10 +587,12 @@ void main() {
     if (wall.y<.8) rgb = vec3(.4,.39,.37);
     rgb *= .8+.32*grime;
     rgb *= 1.-.14*close*smoothstep(.55,.8,noise(vec2(wall.x*2.7,wall.y*.12)+seed));
-    gleam = mix(haze(r),vec3(.3,.45,.66),clamp(r.z*2.,0.,.7))*fresnel*glass*.55;
+    gleam = (hdr ? environment(r,.22) : mix(haze(r),vec3(.3,.45,.66),clamp(r.z*2.,0.,.7)))*fresnel*glass*.6*(1.-dark());
+    // The towns behind a front are blacked out: few windows are lit at night, averaged once they are too small to tell apart.
+    float on = mix(step(.95,hash(vec3(room,seed))),.05,smoothstep(.4,1.1,max(fuzzy.x,fuzzy.y)));
+    gleam += dark()*glass*on*vec3(1.,.72,.38)*(1.-ir);
   }
-  float lit = max(0.,dot(n,sun));
-  rgb *= mix(vec3(.62,.66,.73),vec3(1.24,1.18,1.06),lit)*light(world.xy);
+  // Less sky reaches the foot of a wall.
   if (kind.z<.5) rgb *= .72+.28*smoothstep(-.2,2.6,wall.y);
-  color = vec4(air(rgb+gleam,world),1.);
+  color = vec4(air(shine(rgb,world,n)+flash(rgb,world,n)+gleam,world),1.);
 }`;

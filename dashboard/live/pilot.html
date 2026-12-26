@@ -136,7 +136,18 @@
             </select></label
           >
           <label
-            ><small>Time</small
+            ><small>Time of day</small
+            ><select id="hour" disabled>
+              <option value="5">Dawn</option>
+              <option value="8">Morning</option>
+              <option value="12">Noon</option>
+              <option value="16" selected>Afternoon</option>
+              <option value="19">Sunset</option>
+              <option value="22">Night</option>
+            </select></label
+          >
+          <label
+            ><small>Speed</small
             ><select id="pace" title="How fast the flight runs" disabled>
               <option value="1">1×</option>
               <option value="3">3×</option>
@@ -202,7 +213,7 @@
             You are over Lazurnyi Field in Kramatorsk with a V-BAT.
           </p>
           <ol>
-            <li>Fly over the front to the circle. Set <strong>Time</strong> to 3× or 10× for the long stretches.</li>
+            <li>Fly over the front to the circle. Set <strong>Speed</strong> to 3× or 10× for the long stretches.</li>
             <li>Search with the camera: drag to look, scroll to zoom, <kbd>T</kbd> for thermal. The Buk’s engine is hot.</li>
             <li>Put the cross on it, zoom in until you can tell what it is, and press <kbd>X</kbd> to mark it for HIMARS.</li>
             <li>The rocket hits 30 seconds later. Then fly home. The V-BAT lands itself.</li>

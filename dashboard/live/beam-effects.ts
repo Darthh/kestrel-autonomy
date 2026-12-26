@@ -1,6 +1,18 @@
-// The flight camera. The station's survey and replay cameras still draw directly into their canvas.
+// The flight camera of KestrelBeam and Ukraine Sim. The station's survey and replay cameras still draw directly into their canvas.
 import type { Vec3 } from "./beam-model.ts";
-import type { BeamScene, Program, Shot } from "./beam-scene.ts";
+import type { Heat, Program, Shot } from "./beam-scene.ts";
+
+/** What this camera films. */
+export interface Filmed {
+  gl: WebGL2RenderingContext;
+  /** A phone: no high dynamic range and no multisampling. */
+  small: boolean;
+  compile: (vertex: string, fragment: string) => Program;
+  /** Half-widths to clip space, across and up, then what turns depth into clip space. */
+  lens: Float32Array | number[];
+  waveTime: number;
+  heat: Heat[];
+}
 
 const screen = `
 out vec2 uv;
@@ -112,7 +124,7 @@ void main() {
 }`;
 
 export class BeamCamera {
-  declare scene: BeamScene;
+  declare scene: Filmed;
   declare extract: Program;
   declare finish: Program;
   declare frame: WebGLFramebuffer;
@@ -124,9 +136,9 @@ export class BeamCamera {
   private buffers: WebGLRenderbuffer[] = [];
   private width = 0;
   private height = 0;
-  private last?: Shot;
+  private last?: Parameters<BeamCamera["draw"]>[0];
 
-  constructor(scene: BeamScene) {
+  constructor(scene: Filmed) {
     this.scene = scene;
     const { gl } = scene;
     this.extract = scene.compile(screen, highlights);
@@ -196,11 +208,12 @@ export class BeamCamera {
     this.last = undefined;
   }
 
-  draw(shot: Shot, wire: number, dt: number) {
+  /** `film` draws the shot into a frame of the canvas's size. */
+  draw(shot: Pick<Shot, "eye" | "right" | "up" | "forward" | "lens" | "aircraft">, dt: number, film: (target: WebGLFramebuffer) => void) {
     const { gl } = this.scene;
     const { width, height } = gl.canvas;
     if (width !== this.width || height !== this.height) this.resize(width, height);
-    this.scene.draw(shot, wire, width, height, true, this.samples ?? this.frame);
+    film(this.samples ?? this.frame);
     if (this.samples) {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.frame);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
