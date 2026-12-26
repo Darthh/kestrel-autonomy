@@ -307,7 +307,7 @@ void wear(vec3 m,float near,bool metal,inout vec3 base,inout float rough,inout v
     return;
   }
   float patch_ = hash(vec3(floor(vec2(m.x/.66,around/.47)),4.));
-  base *= 1.+(streak-.5)*.11+(cloud-.5)*.09+(patch_-.5)*.045+(grit-.5)*.07*near;
+  base *= 1.+(streak-.5)*.075+(cloud-.5)*.08+(patch_-.5)*.045+(grit-.5)*.07*near;
   rough = clamp(rough+(cloud-.5)*.18+(streak-.5)*.10+(patch_-.5)*.06,.12,.95);
   n = normalize(n+bend*.022+(vec3(grit,streak,cloud)-.5)*.012*near);
 }`;
