@@ -32,8 +32,6 @@ const movement = [
   "KeyD",
   "KeyQ",
   "KeyE",
-  "ArrowUp",
-  "ArrowDown",
   "ArrowLeft",
   "ArrowRight",
   "Space",
@@ -80,10 +78,10 @@ function sample() {
   return {
     forward: stick("forward", pressed("KeyW") - pressed("KeyS"), -axis(3)),
     right: stick("right", pressed("KeyD") - pressed("KeyA"), axis(2)),
-    turn: stick("turn", pressed("ArrowRight", "KeyE") - pressed("ArrowLeft", "KeyQ"), axis(0)),
+    turn: stick("turn", pressed("ArrowRight") - pressed("ArrowLeft"), axis(0)),
     lift: stick(
       "lift",
-      pressed("ArrowUp", "Space") - pressed("ArrowDown", "ShiftLeft", "ShiftRight"),
+      pressed("KeyQ", "Space") - pressed("KeyE", "ShiftLeft", "ShiftRight"),
       -axis(1)
     ),
   };

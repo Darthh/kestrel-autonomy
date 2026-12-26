@@ -131,6 +131,7 @@ for (const [name, courses] of Object.entries(COURSES))
           flight.step(pilot(flight, course, race.passed), 1 / 60);
           race.step(flight, 1 / 60);
         }
+        assert.equal(flight.fuel, 1); // no race is lost to a small battery
         assert.ok(race.done, `${course.name}: the ${id} ${flight.crashed ? "crashed" : "got lost"} after ring ${race.passed} at ${flight.p.map(Math.round)}`);
       }
     }

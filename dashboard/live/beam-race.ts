@@ -64,6 +64,7 @@ export function lineUp(course: Course, flight: Flight) {
   flight.p = [x - east * before, y - north * before, z];
   flight.yaw = Math.atan2(east, north);
   if (!flight.hovers) flight.v = flight.ahead(flight.speedAsked());
+  flight.lasts = Infinity; // the longest course is further than the smallest drones get
 }
 
 /** Where a ghost was, every EVERY seconds from the first ring: x, y, z, yaw, pitch, roll. */

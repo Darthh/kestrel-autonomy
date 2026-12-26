@@ -44,6 +44,7 @@
             <li class="keys"><b><kbd>Q</kbd><kbd>E</kbd></b>Turn left, right</li>
             <li class="keys"><b><kbd>R</kbd><kbd>F</kbd></b>Tilt down, up</li>
             <li class="keys"><b><kbd>+</kbd><kbd>−</kbd></b>Zoom in, out</li>
+            <li class="keys"><b><kbd>M</kbd></b>Map of the area</li>
             <li class="touch"><b>One finger</b>Turn and tilt</li>
             <li class="touch"><b>Two fingers</b>Move, pinch to zoom</li>
           </ul>
@@ -53,7 +54,7 @@
           <h2>Race</h2>
           <p>Press <strong>Race</strong> and pick a course and an aircraft. Fly through the orange rings in order. Your best run is kept on this device and flies along as a ghost.</p>
           <h2>Other pilots</h2>
-          <p>Up to ten people share this map. Select a name, on the map or in the list, to follow that aircraft.</p>
+          <p>Up to ten pilots share a server. Select a name, on the map or in the list, to follow that aircraft.</p>
         </section>
         <section class="in-flight">
           <h2>Fly the aircraft</h2>
@@ -61,10 +62,10 @@
             <li class="keys hovers"><b><kbd>W</kbd><kbd>S</kbd></b>Forward, back</li>
             <li class="keys hovers"><b><kbd>A</kbd><kbd>D</kbd></b>Left, right</li>
             <li class="keys hovers"><b><kbd>←</kbd><kbd>→</kbd></b>Turn</li>
-            <li class="keys hovers"><b><kbd>↑</kbd><kbd>↓</kbd></b>Climb, descend</li>
+            <li class="keys hovers"><b><kbd>Q</kbd><kbd>E</kbd></b>Climb, descend</li>
             <li class="keys wings"><b><kbd>W</kbd><kbd>S</kbd></b>Faster, slower</li>
             <li class="keys wings"><b><kbd>A</kbd><kbd>D</kbd></b>Bank left, right to turn</li>
-            <li class="keys wings"><b><kbd>↑</kbd><kbd>↓</kbd></b>Climb, dive</li>
+            <li class="keys wings"><b><kbd>Q</kbd><kbd>E</kbd></b>Climb, dive</li>
             <li class="touch hovers"><b>Right stick</b>Fly in any direction</li>
             <li class="touch hovers"><b>Left stick</b>Climb, descend, turn</li>
             <li class="touch wings"><b>Right stick</b>Bank, faster, slower</li>
@@ -72,6 +73,7 @@
             <li><b>Drag</b>Look around</li>
             <li class="keys"><b>Scroll</b>Camera closer, farther</li>
             <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
+            <li class="keys"><b><kbd>M</kbd></b>Map of the area</li>
             <li class="keys"><b><kbd>R</kbd></b>Restart</li>
             <li class="keys"><b><kbd>H</kbd></b>Change aircraft</li>
             <li class="keys"><b><kbd>Esc</kbd></b>Leave</li>
@@ -86,6 +88,7 @@
         <button type="button" id="traffic" aria-pressed="true" title="Let the cars and people move">Traffic</button>
         <button type="button" id="landmark" aria-pressed="true" title="Show the names of towns and landmarks">Landmarks</button>
         <button type="button" id="company" aria-pressed="true" title="Show companies with their headquarters here">Companies</button>
+        <button type="button" data-map aria-pressed="false" title="M">Map</button>
         <button type="button" id="fly" class="go">Fly a drone</button>
         <button type="button" id="compete">Race</button>
       </form>
@@ -99,22 +102,44 @@
           <div><dt>Time</dt><dd id="time"></dd></div>
           <div><dt>Best</dt><dd id="best"></dd></div>
         </dl>
-        <dl>
-          <div><dt>Speed</dt><dd><span id="speed">0</span> km/h</dd></div>
-          <div hidden><dt>Throttle</dt><dd><span id="throttle">0</span>%</dd></div>
-          <div><dt>Altitude</dt><dd><span id="height">0</span> m</dd></div>
-          <div><dt>Clearance</dt><dd><span id="above">0</span> m</dd></div>
-          <div><dt>Heading</dt><dd id="heading">000° N</dd></div>
-        </dl>
+        <section id="instruments" aria-label="Instruments">
+          <canvas id="pfd" width="600" height="300" role="img" aria-label="Primary flight display: attitude, ground speed, height and heading"></canvas>
+          <dl>
+            <div><dt>Speed</dt><dd id="speed"></dd></div>
+            <div><dt>Climb</dt><dd id="climb"></dd></div>
+            <div><dt>Heading</dt><dd id="heading"></dd></div>
+            <div title="Above the ground"><dt>Height AGL</dt><dd id="agl"></dd></div>
+            <div title="Above sea level"><dt>Altitude</dt><dd id="altitude"></dd></div>
+            <div title="Of the ground below, above sea level"><dt>Elevation</dt><dd id="elevation"></dd></div>
+            <div><dt>Pitch</dt><dd id="pitch"></dd></div>
+            <div><dt>Roll</dt><dd id="roll"></dd></div>
+            <div title="Above the roof, bridge or ground below"><dt>Clearance</dt><dd id="above"></dd></div>
+            <div title="To where this flight began"><dt>Home <i id="homeward">↑</i></dt><dd id="home"></dd></div>
+            <div><dt>Flight time</dt><dd id="aloft"></dd></div>
+            <div hidden><dt>Throttle</dt><dd id="throttle"></dd></div>
+            <div><dt>Fuel</dt><dd id="fuel"></dd></div>
+            <div><dt>Coordinates</dt><dd id="coordinates"></dd></div>
+          </dl>
+        </section>
         <div class="stick" id="stick-left" aria-hidden="true"><i></i></div>
         <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
         <div class="deck">
           <button type="button" id="eye" title="C">First person</button>
+          <button type="button" data-map aria-pressed="false" title="M">Map</button>
           <button type="button" id="again" title="R">Restart</button>
           <button type="button" id="swap" title="H">Change aircraft</button>
           <button type="button" id="sound" aria-pressed="true">Sound</button>
           <button type="button" id="leave" title="Esc">Leave</button>
         </div>
+      </section>
+      <section id="map" aria-label="Map of the area" hidden>
+        <img id="map-photo" alt="" />
+        <div id="map-towns"></div>
+        <div id="me">
+          <svg viewBox="-13 -13 26 26" width="30" height="30" aria-hidden="true"><path d="M0-11 8 10 0 5.5-8 10Z" /></svg>
+          <span>You</span>
+        </div>
+        <button type="button" data-map>Close</button>
       </section>
       <dialog id="hangar" aria-labelledby="hangar-title">
         <form method="dialog">

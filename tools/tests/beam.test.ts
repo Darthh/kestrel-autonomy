@@ -106,6 +106,9 @@ test("the two areas are 43 x 56 km each, meet along one line and hold the places
     assert.ok(area.place(...area.meta.base).every((v) => Math.abs(v) < 0.02));
   }
   assert.equal(north.area.meta.up - south.area.meta.up, 43000);
+  for (const { area } of AREAS)
+    for (const [x, y] of [[0, 0], [28000, 21500], [-28000, -21500], [-9000, 20000]])
+      assert.ok(area.place(...area.where(x, y)).every((v, i) => Math.abs(v - [x, y][i]) < 0.01), `${x}, ${y} and back`);
   const [lat, lon] = [32.99, -117.1];
   const [a, b] = AREAS.map(({ area }) => area.place(lat, lon));
   assert.ok(Math.abs(a[0] - b[0]) < 0.02 && Math.abs(a[1] - b[1] - 43000) < 0.02, "the same place in both");

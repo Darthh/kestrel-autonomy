@@ -1,12 +1,15 @@
-// People over KestrelBeam together. One Durable Object for each area holds its servers of ten: whoever
+// People over KestrelBeam together. One Durable Object for each area holds its servers of ten pilots, two of them AI: whoever
 // comes takes the first free place, and a new server opens when all are full. It passes on who is there
 // and where each one flies, and keeps nothing: dashboard/live/beam-people.ts is the other end.
 import { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
 
 /** The areas of dashboard/live/beam.ts; a test compares them. Any other name would open servers of its own. */
 export const AREAS = ["san-diego", "north-county"];
-/** People on one server. */
-export const PLACES = 10;
+/** Pilots on one server, and how many of them are people. The others are the AI pilots of dashboard/live/beam-tours.ts; a test compares them. */
+export const PLACES = 10,
+  PEOPLE = 8;
+/** What a server's code is made of: no vowels, so that it spells no word, and nothing that looks like another. */
+const SIGNS = "23456789BCDFGHJKMNPQRSTVWXYZ";
 /** Connections from one address, so that nobody fills the servers alone. */
 const PER_VISITOR = 10;
 /** Messages a second from one person. The page sends ten. */
@@ -39,7 +42,8 @@ declare const WebSocketRequestResponsePair: new (request: string, response: stri
 interface Seat {
   id: number;
   name: string;
-  server: number;
+  /** The code of the server, six letters and digits. */
+  server: string;
   visitor: string;
   since: number;
 }
@@ -86,9 +90,12 @@ export class BeamServers {
       if (other.readyState > 1 || now - Math.max(seat.since, this.context.getWebSocketAutoResponseTimestamp(other)?.getTime() ?? 0) > SILENT) this.leave(other);
     const all = [...this.seats.values()];
     if (all.filter((s) => s.visitor === from).length >= PER_VISITOR) return false;
-    let server = 1;
-    while (all.filter((s) => s.server === server).length >= PLACES) server++;
     const any = (from: number, count: number) => from + (crypto.getRandomValues(new Uint32Array(1))[0] % count);
+    let server = all.map((s) => s.server).find((code) => all.filter((s) => s.server === code).length < PEOPLE);
+    while (!server) {
+      const code = Array.from({ length: 6 }, () => SIGNS[any(0, SIGNS.length)]).join("");
+      if (/\d/.test(code) && /[A-Z]/.test(code) && !all.some((s) => s.server === code)) server = code;
+    }
     let name = username;
     while (!name || (!username && all.some((s) => s.name === name))) name = `Guest ${any(1000, 9000)}`;
     let id = 0;
