@@ -56,14 +56,17 @@ def hil_frames(codec, tick, sample, noise):
     w, x, y, z = sample["quaternion"]
     # NED magnetic field near the simulated origin, rotated into body axes.
     a, b, c = .2135, .0123, .4308
+    angle = -sample.get("mag_disturbance", 0.)
+    a, b = a*math.cos(angle)-b*math.sin(angle), a*math.sin(angle)+b*math.cos(angle)
     mag = (a*(1-2*(y*y+z*z)) + 2*b*(x*y+w*z) + 2*c*(x*z-w*y),
            2*a*(x*y-w*z) + b*(1-2*(x*x+z*z)) + 2*c*(y*z+w*x),
            2*a*(x*z+w*y) + 2*b*(y*z-w*x) + c*(1-2*(x*x+y*y)))
     mag = [v+noise.gauss(0, .008) for v in mag]
     alt = ALT - sample["truth"][2] + noise.gauss(0, .35)
+    alt = ALT + sample["baro"] if sample.get("baro_frozen") else alt + sample.get("baro_bias", 0.)
     pressure = 1013.25*(1-2.25577e-5*alt)**5.25588
     yield codec.hil_sensor_encode(usec, *sample["accel"], *sample["gyro"], *mag, pressure,
-                                  0., alt, 15.-.0065*alt, 0x1BFF)
+                                  0., alt, 15.-.0065*alt, 0x1BFF if sample.get("mag_valid", True) else 0x1A3F)
     v = [round(100*u) for u in sample["velocity"]]
     if tick % 50 == 0 and sample["gps_valid"]:
         course = round(math.degrees(math.atan2(v[1], v[0])) * 100) % 36000
@@ -144,6 +147,7 @@ class ArduPilot:
 
 class PX4:
     def __init__(self, stack, root, folder, index, pad, port, seed):
+        self.gps_sent = []
         self.noise = random.Random(seed)
         build = Path(root).resolve() / "build/px4_sitl_default"
         server = bind(stack, 4560+index, socket.SOCK_STREAM)
@@ -189,6 +193,8 @@ class PX4:
         self.tick = tick
         data = bytearray()
         for message in hil_frames(self.codec, tick, sample, self.noise):
+            if message.get_type() == "HIL_GPS":
+                self.gps_sent.append(tick/250.)
             data.extend(message.pack(self.codec))
             self.codec.seq = (self.codec.seq+1) % 256
         self.link.sendall(data)
