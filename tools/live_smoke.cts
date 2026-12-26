@@ -109,9 +109,9 @@ KestrelLive().then(async (M) => {
     const bytes = (require("zlib") as typeof import("zlib")).gunzipSync(fs.readFileSync(file));
     return new Type(bytes.buffer, bytes.byteOffset, bytes.length / Type.BYTES_PER_ELEMENT);
   };
-  const plains = new Plains(read("surface", Int16Array), read("cover", Uint8Array));
+  const plains = new Plains(read("overview", Int16Array));
   plains.engine = M;
-  for (let tile = 0; tile < TILES ** 2; tile++) plains.settle(tile, read("city-" + tileName(tile), Uint16Array));
+  for (let tile = 0; tile < TILES ** 2; tile++) plains.settle(tile, read("tile-" + tileName(tile), Uint16Array));
   const practice = new Flight(M, plains);
   const drive = (forward = 0, lift = 0) => practice.step({ forward, lift, right: 0, turn: 0 });
   const remaining: number[] = [];
@@ -141,6 +141,13 @@ KestrelLive().then(async (M) => {
   assert.ok(Math.abs(practice.agl - 400) < .01 && !practice.grounded, "SHARK loiter height");
   for (let i = 0; i < 12 / DT; i++) drive(1);
   assert.ok(Math.abs(practice.v - 21) < .1 && !practice.outcome, "SHARK cruise");
+  // The V-BAT cruises at 28 m/s, 900 m up, and has the battery for a mission of an hour.
+  practice.drone = drones.vbat;
+  practice.mode = "normal";
+  practice.reset(practice.start, 0);
+  assert.ok(Math.abs(practice.agl - 900) < .01 && !practice.grounded, "V-BAT height");
+  for (let i = 0; i < 60 / DT; i++) drive(1);
+  assert.ok(Math.abs(practice.v - drones.vbat.normal.speed) < .5 && practice.battery > 97 && !practice.outcome, `V-BAT cruise ${practice.v} m/s, ${practice.battery} %`);
   practice.mission = false;
   practice.drone = drones.scout;
   practice.reset(towns[0], 10);

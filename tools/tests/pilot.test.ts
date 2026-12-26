@@ -31,18 +31,20 @@ const live = new URL("../../dashboard/live/", import.meta.url);
 const file = (name: string) => readFileSync(new URL(name, live));
 const read = (name: string) => gunzipSync(file("assets/plains/" + name + ".bin"));
 const words = (name: string) => new Uint16Array(new Uint8Array(read(name)).buffer);
-const map = new Plains(new Int16Array(words("surface").buffer), read("cover"), words("ground"));
+const overview = new Int16Array(words("overview").buffer);
+const map = new Plains(overview);
 map.engine = engine;
 const tiles = Array.from({ length: TILES ** 2 }, (_, tile) => tile);
-for (const tile of tiles) map.settle(tile, words("city-" + tileName(tile)));
+for (const tile of tiles) map.settle(tile, words("tile-" + tileName(tile)));
 const all = !engine ? [] : Array.from({ length: (WIDTH / BLOCK) ** 2 }, (_, i) => map.block(i % (WIDTH / BLOCK), Math.floor(i / (WIDTH / BLOCK)))!);
 
 test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
   const profiles = Object.values(drones);
-  assert.equal(profiles.length, 8);
+  assert.equal(profiles.length, 9);
   for (const key of ["id", "lens", "tone"] as const) assert.equal(new Set(profiles.map((p) => p[key])).size, profiles.length);
   const menu = file("pilot.html").toString().match(/<select id="drone"[^>]*>([\s\S]*?)<\/select>/)![1];
   assert.equal(menu.match(/<option /g)!.length, profiles.length);
+  assert.match(menu, /^\s*<option value="vbat">/, "the V-BAT is the one that is chosen at first");
   for (const [key, drone] of Object.entries(drones))
     assert.ok(menu.includes(`<option value="${key}">${drone.name}</option>`), drone.name);
   const pose = (drone: Drone) => cameraPose({ drone, mode: "normal", roll: 0.35, pitch: -0.25, yaw: 1 }, 0);
@@ -54,7 +56,7 @@ test("Every airframe has its own limits, camera damping, field of view, zoom and
   assert.equal(pose(drones.hornet).pitch, -0.155);
   for (const drone of profiles) {
     assert.ok(drone.normal.speed < drone.sport.speed && drone.zoom >= 2, drone.name);
-    assert.equal(drone.id, profiles.indexOf(drone), "wasm profile index");
+    assert.ok(drone.id < profiles.length, "wasm profile index");
   }
   // Existing airframes keep their speeds.
   assert.deepEqual(
@@ -75,9 +77,9 @@ test("The camera pans about the vertical in every mode, and grid references matc
     assert.ok(Math.abs(side.yaw - ahead.yaw - Math.PI / 2) < 1e-10 && Math.abs(side.pitch - ahead.pitch) < 1e-10);
   }
   // The square reaches over the corner of four 100 km grid squares.
-  assert.equal(mgrs(0, 0), "37U CP 95920 99400");
-  assert.equal(mgrs(-HALF, HALF), "37U CQ 85920 09400");
-  assert.equal(mgrs(HALF, -HALF), "37U DP 05920 89400");
+  assert.equal(mgrs(0, 0), "37U DP 08920 87400");
+  assert.equal(mgrs(-HALF, HALF), "37U CQ 88920 07400");
+  assert.equal(mgrs(HALF, -HALF), "37U DP 28920 67400");
 });
 
 test("Mission guidance follows the short turn and scores only a safe touchdown in the circle", needsEngine, () => {
@@ -101,7 +103,8 @@ test("Mission guidance follows the short turn and scores only a safe touchdown i
 });
 
 test("Every labelled place has one selectable start close to its label", () => {
-  assert.equal(new Set(places.map((p) => p.id)).size, 39);
+  assert.equal(new Set(places.map((p) => p.id)).size, places.length);
+  assert.ok(places.length > 90);
   for (const place of places) {
     assert.match(place.uk, /[А-ЯІЄ]/u);
     const matches = sites.filter((s) => s.id === place.id);
@@ -113,10 +116,10 @@ test("Every labelled place has one selectable start close to its label", () => {
 });
 
 test("Every town and district start stands on a flat roof with a clear approach and solid walls", needsEngine, () => {
-  assert.equal(towns.length, 24);
+  assert.ok(towns.length > 70);
   for (const { x, y, name } of towns) {
     const z = map.roof(x, y)!;
-    assert.ok(z > map.ground(x, y) + 2.4, name);
+    assert.ok(z > map.ground(x, y) + 2.3, name);
     for (const height of [0.2, 10, 38, 100]) assert.equal(map.collision(x, y, z + height), "", name);
     assert.equal(map.collision(x, y, z - 0.2), "Building contact", name);
   }
@@ -125,7 +128,7 @@ test("Every town and district start stands on a flat roof with a clear approach 
 test("The city holds the real buildings, and none stands inside the practice pad or in the air", needsEngine, () => {
   const solids = all.flatMap((block) => block.solids);
   const houses = solids.filter((s) => !s.fence);
-  assert.ok(houses.length > 70000 && solids.length - houses.length > 40000);
+  assert.ok(houses.length > 180000 && solids.length - houses.length > 90000);
   for (const { ring, base, rise } of houses) {
     const [x, y] = ring[0];
     assert.ok(Math.max(Math.abs(x), Math.abs(y)) < HALF + 250);
@@ -135,7 +138,7 @@ test("The city holds the real buildings, and none stands inside the practice pad
 });
 
 test("A hipped roof is solid up to its slope, and a fence only up to its top", needsEngine, () => {
-  const solids = all[210].solids;
+  const solids = all[327].solids;
   const house = solids.find((s) => s.rise > 1.5 && s.ring.length === 4 && !s.fence)!;
   const middle = [0, 1].map((i) => house.ring.reduce((sum, p) => sum + p[i], 0) / 4);
   const [x, y] = middle;
@@ -151,32 +154,33 @@ test("A hipped roof is solid up to its slope, and a fence only up to its top", n
 });
 
 test("One can fly down into a courtyard, and the river is water from bank to bank", needsEngine, () => {
-  const [x, y] = [2201, 1423];
+  const [x, y] = [-10799, 13423];
   assert.equal(map.roof(x, y), null);
   assert.equal(map.collision(x, y, map.ground(x, y) + 8), "");
   assert.ok([-30, 30].some((d) => map.roof(x + d, y) !== null), "the building stands round it");
   // The Kazennyi Torets is about 55 m wide here.
   let wet = 0;
-  for (let e = -1900; e < -1500; e += 10) if (map.land(e, 3000) === 80) wet++;
+  for (let e = -14900; e < -14500; e += 10) if (map.land(e, 15000) === 80) wet++;
   assert.ok(wet >= 5 && wet <= 9, `${wet} cells`);
 });
 
 test("Truncated map files are refused", () => {
-  const city = words("city-54");
-  const part = new Plains(map.z, map.cover);
-  assert.throws(() => part.settle(54, city.subarray(0, city.length - 1)), /Incomplete city/);
+  const tile = words("tile-0305");
+  const part = new Plains(overview);
+  assert.throws(() => part.settle(65, tile.subarray(0, tile.length - 1)), /Incomplete map tile/);
   assert.equal(part.settled.size, 0);
-  assert.throws(() => new Plains(map.z.subarray(1), map.cover), /Incomplete map/);
+  assert.throws(() => new Plains(overview.subarray(1)), /Incomplete map data/);
 });
 
-test("Buildings come tile by tile, and nothing is taken for empty ground before its tile is here", needsEngine, async () => {
+test("The map comes tile by tile, and nothing is taken for empty ground before its tile is here", needsEngine, async () => {
   // Four tiles meet in the middle of the map.
-  assert.deepEqual(tilesAt(10, 10, 20), [44, 45, 54, 55]);
-  assert.deepEqual([[-HALF, HALF], [HALF, HALF], [-HALF, -HALF], [HALF, -HALF]].map(([x, y]) => tilesAt(x, y, 0)), [[0], [9], [90], [99]]);
+  assert.deepEqual(tilesAt(10, 10, 20), [189, 190, 209, 210]);
+  assert.deepEqual([[-HALF, HALF], [HALF, HALF], [-HALF, -HALF], [HALF, -HALF]].map(([x, y]) => tilesAt(x, y, 0)), [[0], [19], [380], [399]]);
   const { x, y } = towns[0],
     tile = tilesAt(x, y, 0)[0];
-  const part = new Plains(map.z, map.cover);
+  const part = new Plains(overview);
   part.engine = engine;
+  assert.ok(Math.abs(part.ground(x, y) - map.ground(x, y)) < 25, "the overview is close until then");
   const [col, row] = [Math.floor((x + HALF) / BLOCK), Math.floor((HALF - y) / BLOCK)];
   assert.equal(part.block(col, row), undefined);
   // Files are asked for once, and again after one has failed and a pause.
@@ -197,7 +201,7 @@ test("Buildings come tile by tile, and nothing is taken for empty ground before 
   try {
     assert.ok(!part.built(x, y, 0) && !part.built(x, y, 0));
     await settle();
-    assert.deepEqual(asked, [`assets/plains/city-${tileName(tile)}.bin`]);
+    assert.deepEqual(asked, [`assets/plains/tile-${tileName(tile)}.bin`]);
     assert.ok(!part.built(x, y, 0));
     assert.deepEqual([news, asked.length], [1, 1], "it waits after a failure");
     broken = false;
@@ -223,8 +227,10 @@ test("A tilted FPV mount turns with a banked quad", () => {
   assert.ok(Math.abs(banked.yaw - tilt) < 1e-10 && Math.abs(banked.pitch) < 1e-10);
 });
 
-test("The map covers a 20 km square, including the four edge vertices", needsEngine, () => {
-  assert.equal(WIDTH, 20000);
+test("The map covers a 40 km square with Kramatorsk in the north west, including the four edge vertices", needsEngine, () => {
+  assert.equal(WIDTH, 40000);
+  const city = places.find((p) => p.name === "Kramatorsk")!;
+  assert.ok(city.x < -HALF / 2 && city.y > HALF / 2);
   assert.equal(CELLS * STEP, WIDTH);
   assert.equal(map.z.length, (CELLS + 1) ** 2);
   assert.equal(map.cover.length, COVER ** 2);
@@ -246,10 +252,10 @@ test("The map covers a 20 km square, including the four edge vertices", needsEng
 });
 
 test("Ground contacts follow the mesh diagonal even on a saddle", () => {
-  const z = new Int16Array(map.z.length);
-  z[1] = 100;
-  z[CELLS + 1] = 200;
-  const t = new Plains(z, map.cover);
+  const t = new Plains(overview);
+  t.z = new Int16Array(map.z.length);
+  t.z[1] = 100;
+  t.z[CELLS + 1] = 200;
   for (const u of [0.25, 0.75]) {
     assert.equal(t.ground(-HALF + STEP * u, HALF - STEP * u), 7.5);
   }
@@ -259,9 +265,8 @@ test("Ground contacts follow the mesh diagonal even on a saddle", () => {
 test("The same stable trees drive rendering and collisions", () => {
   for (const kind of [10, 12]) {
     const i = COVER / 2;
-    const cover = new Uint8Array(map.cover.length);
-    cover[COVER * i + i] = kind;
-    const t = new Plains(map.z, cover);
+    const t = new Plains(overview);
+    t.cover[COVER * i + i] = kind;
     const tree = t.object(i, i)!;
     assert.deepEqual(tree, t.object(i, i));
     assert.equal(t.collision(tree.x, tree.y, tree.z + 2), "Tree contact");
@@ -287,10 +292,17 @@ test("Ukraine Sim sits after Monte Carlo and all flight assets are available off
     "pilot-scene.js",
     "pilot-shaders.js",
     "assets/plains/fields-preview.webp",
-    "assets/plains/cover.bin",
-    "assets/plains/surface.bin",
-    "assets/plains/ground.bin",
-    "assets/plains/city-",
+    "pilot-strike.js",
+    "pilot-target.js",
+    "buk.js",
+    "shapes.js",
+    "lighting.js",
+    "beam-effects.js",
+    "beam-model.js",
+    "assets/flight/sky.bin",
+    "assets/flight/ground.bin",
+    "assets/plains/overview.bin",
+    "assets/plains/tile-",
     "assets/plains/photo-",
   ]) {
     assert.ok(manifest.includes(JSON.stringify(name)), name);

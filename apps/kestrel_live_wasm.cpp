@@ -189,6 +189,15 @@ EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw, int profile) {
     spec.thrust_to_weight = 4.0;
     battery.drain_hover = 0.16;
     battery.drain_speed2 = 0.00005;
+  } else if (profile == 8) {  // V-BAT, the same hover-capable proxy as the SHARK, fuel for about 12 h
+    spec.mass = 1.8;
+    spec.arm = 0.25;
+    spec.rotor_radius = 0.13;
+    spec.inertia = {0.024, 0.024, 0.041};
+    spec.motor_tau = 0.05;
+    spec.thrust_to_weight = 2.6;
+    battery.drain_hover = 0.0023;
+    battery.drain_speed2 = 0.0;
   }
   quad = std::make_unique<kestrel::Rotorcraft>(spec);
   quad->settle(yaw);

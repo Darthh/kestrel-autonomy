@@ -1,4 +1,4 @@
-// Paints the streets, paths, squares, water and shadows of ground.bin round the camera, for the ground
+// Paints the streets, paths, squares, water and shadows of the tiles round the camera, for the ground
 // shader and the maps. The satellite photo has 10 m pixels. This has 0.3 m close by and 1.4 m further out.
 import { BLOCK, HALF, WIDTH } from "./pilot-model.ts";
 import type { Plains, Solid } from "./pilot-model.ts";
@@ -51,8 +51,6 @@ export class GroundPainter {
   /** Shared by the painters of the flight view and the maps. There is one terrain per page. */
   static sheets = new Map<number, Sheet>();
   declare windows: number[];
-  /** Where each block's words start in ground.bin, and how many it has. */
-  index = new Map<number, [at: number, words: number]>();
   canvases: HTMLCanvasElement[] = [];
   /** The middle of each painted square, east and north. */
   declare middles: number[][];
@@ -66,14 +64,6 @@ export class GroundPainter {
     this.windows = windows;
     this.water = water;
     this.middles = windows.map(() => [1e6, 1e6]);
-    const { flat } = terrain;
-    let at = 1 + 3 * flat[0];
-    for (let i = 0; i < flat[0]; i++) {
-      const [col, row, words] = flat.subarray(1 + 3 * i, 4 + 3 * i);
-      this.index.set(terrain.key(col, row), [at, words]);
-      at += words;
-    }
-    if (at !== flat.length) throw Error("Incomplete street data.");
     const canvas = () => Object.assign(document.createElement("canvas"), { width: size, height: size });
     this.canvases = windows.map(canvas);
     this.scratch = canvas().getContext("2d")!;
@@ -93,13 +83,10 @@ export class GroundPainter {
   }
 
   streets(col: number, row: number): Sheet {
-    const { terrain } = this,
-      key = terrain.key(col, row);
+    const flat = this.terrain.streets.get(this.terrain.key(col, row)) ?? new Uint16Array();
     const sheet: Sheet = { kinds: new Map(), shadows: new Path2D(), roofs: new Path2D(), aprons: new Path2D(), yards: new Path2D(), done: 0 };
-    const [start, words] = this.index.get(key) ?? [0, 0];
-    const { flat } = terrain;
     const place = (q: number, cell: number) => (q / 65535 - 0.5) * 8000 + (cell + 0.5) * BLOCK;
-    for (let at = start; at < start + words; ) {
+    for (let at = 0; at < flat.length; ) {
       const kind = flat[at],
         rings = flat[at + 1];
       let point = at + 2 + rings;
@@ -148,7 +135,7 @@ export class GroundPainter {
     const size = this.windows[level],
       [oldX, oldY] = this.middles[level];
     if (Math.max(Math.abs(x - oldX), Math.abs(y - oldY)) < SLACK * size) return false;
-    // The buildings' shadows and yards belong to the picture. It is painted once they are here.
+    // The streets, and the buildings' shadows and yards, belong to the picture. It is painted once they are here.
     if (!this.terrain.built(x, y, size / 2 + 60)) return false;
     const canvas = this.canvases[level],
       c = canvas.getContext("2d")!;

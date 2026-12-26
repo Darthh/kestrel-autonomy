@@ -16,7 +16,8 @@ import {
 } from "./pilot-model.ts";
 import type { DroneName, FlightMode, MapLabel, MapView, PilotWasm, Site, Sticks } from "./pilot-model.ts";
 import { FlightScene, prepare } from "./pilot-scene.ts";
-import { drawHud, drawMap } from "./pilot-hud.ts";
+import { drawHud, drawMap, target } from "./pilot-hud.ts";
+import { Strike } from "./pilot-strike.ts";
 import { distance, clock } from "./geography.ts";
 
 // pilot.html has every id looked up here.
@@ -53,6 +54,14 @@ let f: Flight<Plains>,
   mapView: MapView;
 // Gimbal pan (radians, from the nose) and zoom, set with the mouse.
 const look = { pan: 0, zoom: 1 };
+/** Where a throttle that stays put stands, and how many times faster than real time the flight runs. */
+let throttle = 0,
+  pace = 1;
+/** The share of the pixels along each side that is drawn, and how many more pictures came late than in time. */
+let sharp = 1,
+  late = 0;
+/** Pixels to a unit of slope in the last picture, and its axes: what the camera's cross lies on follows from them. */
+let shown = { focal: 1, axes: [0, 0, 0, 0, 0, 0, 0, 0, 0] };
 const modal = () =>
   $<HTMLDialogElement>("controls").open || $<HTMLDialogElement>("mapPanel").open || $<HTMLDialogElement>("brief").open;
 const visible = () => !document.hidden && !(window.frameElement as HTMLElement | null)?.hidden;
@@ -90,14 +99,40 @@ function draw(force = false, input = sticks) {
   if (!scene || !visible() || !view.width) return;
   // A damped camera for the speed-controlled modes. In FPV, pitch and roll are body angles.
   const gust = running ? f.wind * 0.00037 : 0;
+  if (f.strike?.tracking) follow();
   const camera = cameraPose(f, Number($<HTMLInputElement>("tilt").value) * DEG, look.pan);
   camera.roll += gust * Math.sin(f.time * 7);
   camera.pitch += gust * Math.sin(f.time * 4.7);
   camera.zoom = look.zoom;
-  const projection = scene.draw(f, camera);
-  const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw }, input, force);
+  scene.infrared = f.drone === drones.vbat && !!screen.dataset.ir;
+  const projection = (shown = scene.draw(f, camera));
+  const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw, throttle }, input, force);
   // A paused view still fills in the towns and streets that are being built.
   if ((scene.pending || late) && !running) refill();
+}
+/** Turn the gimbal to the launcher. */
+function follow() {
+  const { x, y } = f.strike!;
+  look.pan = Math.atan2(x - f.x, y - f.y) - f.yaw;
+  // Leave room above it for the rocket, then for the smoke.
+  setTilt(Math.atan2(f.terrain.ground(x, y) + 14 - f.z, Math.hypot(x - f.x, y - f.y)) / DEG);
+}
+/** Mark what the camera's cross lies on for HIMARS. */
+function mark() {
+  const { strike } = f;
+  if (!strike || strike.phase !== "search" || f.outcome) return;
+  const point = target(f, shown.axes);
+  strike.mark(f, point, point ? (9.3 * shown.focal) / point.range : 0);
+  if (strike.tracking) {
+    // Show about 190 m of ground round the launcher, at the speed of life.
+    look.zoom = clamp((look.zoom * point!.range * view.clientWidth) / shown.focal / 190, 1, f.drone.zoom);
+    setPace(1);
+  }
+  draw(true);
+}
+function setPace(value: number) {
+  pace = value;
+  $<HTMLSelectElement>("pace").value = String(value);
 }
 function refill() {
   filling ||= requestAnimationFrame(() => {
@@ -123,7 +158,7 @@ function resize() {
   for (const canvas of [view, $<HTMLCanvasElement>("osd")]) {
     const scale =
       canvas === view
-        ? Math.min(devicePixelRatio, 1.5, Math.sqrt(2800000 / (w * h)))
+        ? Math.min(devicePixelRatio, 1.5, Math.sqrt(2600000 / (w * h))) * sharp
         : Math.min(devicePixelRatio, 2);
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
@@ -198,8 +233,16 @@ function tick(now: number) {
   last = now;
   // Do not fly through a long browser stall or a suspended tab.
   if (elapsed > 1) return pause();
-  accumulator += elapsed;
+  accumulator += elapsed * pace;
+  // A graphics card that cannot keep up gets fewer pixels, until it can.
+  late = Math.max(0, late + (elapsed > 0.028 ? 1 : -1));
+  if (late > 45 && sharp > 0.5) {
+    late = 0;
+    sharp *= 0.85;
+    resize();
+  }
   const input = sample();
+  if (f.drone.throttle) input.forward = throttle = clamp(throttle + input.forward * elapsed, 0, 1);
   const grounded = f.grounded;
   // Hover rather than fly through buildings that are still on their way.
   const wait = !f.terrain.built(f.x, f.y, 400);
@@ -208,9 +251,20 @@ function tick(now: number) {
     held = wait;
     status();
   }
+  const { strike } = f,
+    before = strike && [strike.arrived, strike.phase].join();
   while (accumulator >= DT && !f.outcome) {
     f.step(input);
+    strike?.step(f);
     accumulator -= DT;
+  }
+  // Back to the speed of life where there is something to do or to see.
+  if (strike && before !== [strike.arrived, strike.phase].join()) setPace(1);
+  if (strike?.tracking && strike.left(f) < -14) {
+    strike.tracking = false;
+    look.pan = 0;
+    look.zoom = 1;
+    setTilt(f.drone.angle);
   }
   if (grounded !== f.grounded) status();
   if (f.outcome) {
@@ -219,14 +273,20 @@ function tick(now: number) {
     $("display").hidden = false;
     $("result").hidden = false;
     const goal = guidance(f);
-    const complete = f.mission && goal.complete;
+    const complete = f.mission && (strike ? f.outcome === "Back at base" : goal.complete);
     $("title").textContent = complete
       ? "Mission complete"
       : f.outcome === "Landed" && f.aboveRoof
         ? "Rooftop landing"
         : f.outcome;
     $("report").hidden = !f.mission;
-    $("report").textContent = complete
+    $("report").textContent = strike
+      ? complete
+        ? `Buk destroyed near ${strike.area.name}. It took ${clock(strike.marked)} to find and mark. The V-BAT lands itself at ${pad.name}.`
+        : strike.phase === "search"
+          ? "The Buk is still out there."
+          : "The Buk is marked, but the V-BAT did not come home."
+      : complete
       ? pad.name +
         " · " +
         goal.range.toFixed(1) +
@@ -287,6 +347,17 @@ function pause() {
 function reset(start?: Site, height?: number) {
   pause();
   accumulator = 0;
+  if (f.strike) {
+    // Another launcher, somewhere else, unless this one was only shown in the briefing.
+    if (f.time) f.strike = new Strike();
+    const { x, y } = f.strike.area;
+    start = { ...pad, yaw: Math.atan2(x - pad.x, y - pad.y) / DEG };
+    look.pan = 0;
+    look.zoom = 1;
+    if (f.mode !== "fpv") setTilt(f.drone.angle);
+  }
+  throttle = f.drone.throttle ? 1 : 0;
+  setPace(1);
   f.reset(start, height);
   $<HTMLButtonElement>("run").disabled = false;
   $("result").hidden = true;
@@ -296,9 +367,19 @@ function reset(start?: Site, height?: number) {
   status();
   draw(true);
 }
-function changeTilt(value: number | string) {
+/** Start the mission of the chosen drone: the V-BAT's strike, or the landing that the others practise. */
+function begin() {
+  f.mission = true;
+  f.strike = f.drone === drones.vbat ? (f.strike ?? new Strike()) : undefined;
+  reset(starts[0], 38);
+}
+function setTilt(value: number | string) {
   $<HTMLInputElement>("tilt").value = String(value);
   $("tiltValue").textContent = Math.round(+$<HTMLInputElement>("tilt").value) + "°";
+}
+function changeTilt(value: number | string) {
+  if (f.strike) f.strike.tracking = false;
+  setTilt(value);
   draw(true);
 }
 function full() {
@@ -342,8 +423,8 @@ function selectDrone() {
   $("cameraName").textContent = d.name + "  /  " + d.camera;
   $("sharkHelp").hidden = d !== drones.shark;
   $("hornetHelp").hidden = d !== drones.hornet;
-  $<HTMLInputElement>("tilt").value = String(f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle);
-  $("tiltValue").textContent = Math.round(+$<HTMLInputElement>("tilt").value) + "°";
+  $("vbatHelp").hidden = d !== drones.vbat;
+  setTilt(f.mode === "fpv" ? 18 : f.start.rooftop ? -65 : d.angle);
   look.pan = 0;
   look.zoom = 1;
   if (d === drones.shark) updateStops();
@@ -355,6 +436,7 @@ function updateStops() {
 }
 // Drag the view to pan and tilt the camera, scroll to zoom, double-click to recentre.
 function lookAround(pan: number, zoom: number) {
+  if (f.strike && pan !== look.pan) f.strike.tracking = false;
   look.pan = Math.atan2(Math.sin(pan), Math.cos(pan));
   if (zoom !== look.zoom) {
     look.zoom = clamp(zoom, 1, f.drone.zoom);
@@ -370,12 +452,16 @@ view.onpointerdown = (e) => {
 };
 view.onpointermove = (e) => {
   if (!view.hasPointerCapture(e.pointerId)) return;
-  const k = 0.18 / Math.sqrt(look.zoom);
-  $<HTMLInputElement>("tilt").value = String(+$<HTMLInputElement>("tilt").value - e.movementY * k);
-  $("tiltValue").textContent = Math.round(+$<HTMLInputElement>("tilt").value) + "°";
+  const k = f.drone === drones.vbat ? 0.09 / look.zoom : 0.18 / Math.sqrt(look.zoom);
+  if (f.strike && e.movementY) f.strike.tracking = false;
+  setTilt(+$<HTMLInputElement>("tilt").value - e.movementY * k);
   lookAround(look.pan + e.movementX * k * DEG, look.zoom);
 };
-view.ondblclick = () => scene && lookAround(0, 1);
+const recentre = () => {
+  lookAround(0, 1);
+  if (f.drone === drones.vbat) changeTilt(f.drone.angle);
+};
+view.ondblclick = () => scene && recentre();
 view.addEventListener(
   "wheel",
   (e) => {
@@ -388,7 +474,8 @@ view.addEventListener(
 $<HTMLSelectElement>("drone").onchange = () => {
   pause();
   selectDrone();
-  reset();
+  if (f.mission) begin();
+  else reset();
 };
 $<HTMLSelectElement>("mode").onchange = () => {
   if (!f) return;
@@ -400,6 +487,19 @@ $<HTMLSelectElement>("mode").onchange = () => {
 $<HTMLSelectElement>("weather").onchange = () => {
   if (!f) return;
   f.wind = Number($<HTMLSelectElement>("weather").value);
+  screen.focus();
+};
+$<HTMLSelectElement>("pace").onchange = () => {
+  pace = Number($<HTMLSelectElement>("pace").value);
+  screen.focus();
+};
+$<HTMLSelectElement>("hour").onchange = () => {
+  scene!.setHour(Number($<HTMLSelectElement>("hour").value));
+  draw(true);
+  screen.focus();
+};
+$("mark").onclick = () => {
+  mark();
   screen.focus();
 };
 $<HTMLInputElement>("tilt").oninput = () => changeTilt($<HTMLInputElement>("tilt").value);
@@ -498,6 +598,7 @@ $<HTMLSelectElement>("height").onchange = preview;
 $<HTMLButtonElement>("relocate").onclick = () => {
   $<HTMLDialogElement>("mapPanel").close();
   f.mission = false;
+  f.strike = undefined;
   const wasRoof = f.start.rooftop;
   reset(pin, Number($<HTMLSelectElement>("height").value));
   if (pin.rooftop || wasRoof) changeTilt(pin.rooftop && f.height ? -65 : f.drone.angle);
@@ -505,21 +606,29 @@ $<HTMLButtonElement>("relocate").onclick = () => {
 $("mission").onclick = $("direction").onclick = () => {
   pause();
   $("startMission").textContent = f.mission && f.time ? "Restart mission" : "Start mission";
-  $("routeLength").textContent = distance(courseLength);
-  $("estimate").textContent = f.mode === "fpv" ? "Manual" : clock(courseLength / f.drone[f.mode].speed);
+  const strike = f.drone === drones.vbat;
+  $("landBrief").hidden = strike;
+  $("strikeBrief").hidden = !strike;
+  $("briefTitle").textContent = strike ? "Find the Buk" : "Land at " + pad.name;
+  const length = f.strike ? Math.hypot(f.strike.area.x - pad.x, f.strike.area.y - pad.y) : strike ? NaN : courseLength;
+  $("routeLength").textContent = length ? distance(length) + (strike ? " each way" : "") : "About 24 km each way";
+  $("estimate").textContent = f.mode === "fpv" ? "Manual" : clock((length || 24000) / f.drone[f.mode].speed);
+  $("extentName").textContent = strike ? "Search area" : "Pad diameter";
+  $("extent").textContent = strike ? "2.4 km across" : "24 m";
   $("free").hidden = !f.mission;
   $<HTMLDialogElement>("brief").showModal();
   drawMap($<HTMLCanvasElement>("route"), f, null, true);
 };
 $("startMission").onclick = () => {
   $<HTMLDialogElement>("brief").close();
-  f.mission = true;
   if (f.start.rooftop) changeTilt(f.mode === "fpv" ? 18 : f.drone.angle);
-  reset(starts[0], 38);
+  begin();
+  if (f.strike) fly();
 };
 $("free").onclick = () => {
   $<HTMLDialogElement>("brief").close();
   f.mission = false;
+  f.strike = undefined;
   if (f.outcome) reset();
   else {
     $("again").textContent = "Restart flight";
@@ -575,7 +684,10 @@ window.addEventListener("keydown", (e) => {
       }
       break;
     case "KeyC":
-      lookAround(0, 1);
+      recentre();
+      break;
+    case "KeyX":
+      mark();
       break;
     case "Equal":
     case "NumpadAdd":
@@ -661,24 +773,26 @@ view.addEventListener("webglcontextlost", (e) => {
 $("retry").onclick = () => location.reload();
 try {
   const graphics = prepare(view);
-  const [terrain, wasm] = await Promise.all([Plains.load(), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
+  const [terrain, wasm] = await Promise.all([Plains.load($<HTMLSelectElement>("drone").value === "vbat" ? pad : starts[0]), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
   if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
   terrain.engine = wasm;
   f = new Flight(wasm, terrain);
   f.mode = $<HTMLSelectElement>("mode").value as FlightMode;
   f.wind = Number($<HTMLSelectElement>("weather").value);
-  f.mission = true;
   selectDrone();
-  f.reset();
-  $("again").textContent = "Restart mission";
+  begin();
   scene = new FlightScene(graphics, terrain);
   terrain.arrived = arrived;
   $("display").hidden = false;
-  for (const id of ["reset", "run", "mapButton", "drone", "mission"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
+  for (const id of ["reset", "run", "mapButton", "drone", "mission", "pace", "hour"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
   $("load").hidden = true;
   updatePad();
   resize();
   if (visible() && !modal()) screen.focus({ preventScroll: true });
+  // The photographed sky and ground follow once there is something to fly over. The flight does without them.
+  scene.dress(arrived).catch(console.warn);
+  // The strike needs explaining. The landing that the other drones practise does not.
+  if (f.strike) $("mission").click();
 } catch (e) {
   console.error(e);
   failed("Unable to start flight. " + (e as Error).message);

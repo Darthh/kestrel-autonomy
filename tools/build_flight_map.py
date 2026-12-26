@@ -1,6 +1,6 @@
-"""Rebuild the Ukraine Sim map: 20 x 20 km of Kramatorsk, Ukraine and its villages, from public data.
+"""Rebuild the Ukraine Sim map: 40 x 40 km from Kramatorsk in the north-west to Bakhmut, Ukraine, from public data.
 
-Run python tools/build_flight_map.py DIRECTORY to cache the source data (about 1.3 GB) in DIRECTORY.
+Run python tools/build_flight_map.py DIRECTORY to cache the source data (about 1.4 GB) in DIRECTORY.
 Requires numpy, scipy, opencv-python-headless, Pillow, requests, rasterio, shapely, pyarrow and mapbox_earcut.
 The dashboard build uses the checked-in result. assets/plains/README.md says what is measured and what is made up.
 """
@@ -28,12 +28,13 @@ from rasterio.warp import Resampling, reproject, transform, transform_bounds
 from scipy import ndimage
 
 OUT = Path(__file__).resolve().parents[1] / "dashboard/live/assets/plains"
-WIDTH, CHUNK, CELL = 20000, 1000, 10  # m: the square, one block of buildings and streets, one cell of land cover
-TILES = 10  # the photo and the buildings are cut into this many files a side, which the page loads round the camera
-WEST, NORTH = 395920 - WIDTH // 2, 5399400 + WIDTH // 2  # UTM 37N
-CELLS = 640  # terrain cells per side, 31.25 m each
+WIDTH, CHUNK, CELL = 40000, 1000, 10  # m: the square, one block of buildings and streets, one cell of land cover
+TILES = 20  # the map is cut into this many files a side, which the page loads round the camera
+WEST, NORTH = 388920, 5407400  # UTM 37N. Myru Square in Kramatorsk is 7 km from the western edge and 8 km from the northern.
+CELLS = 1280  # terrain cells per side, 31.25 m each
+COARSE = 8  # the overview has the height of every eighth of them
 CITY = 8000  # city.bin holds positions in 1/65535 of this many metres (beam-model.ts)
-DEM = "Copernicus_DSM_COG_10_N48_00_E037_00_DEM"
+DEM = "Copernicus_DSM_COG_10_N48_00_E0{0}_00_DEM"
 # m: rivers and streams that are mapped as a line only. Where they are wider, the land cover shows it.
 WATERWAYS = {"river": 7, "canal": 6, "stream": 1.8, "drain": 1.5, "ditch": 1.5}
 SCENES = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/37/U/{0}/2021/7/S2B_37U{0}_20210727_0_L2A/{1}.tif"
@@ -56,7 +57,7 @@ def source(cache, url, name=None):
 
 def overture(cache, theme, kind):
     """Rows of one Overture layer, with shapes in metres east and south of the north-west corner."""
-    saved = cache / f"{kind}.parquet"
+    saved = cache / f"{kind}-{WEST}-{NORTH}-{WIDTH}.parquet"
     west, south, east, north = transform_bounds("EPSG:32637", "EPSG:4326", WEST, NORTH - WIDTH, WEST + WIDTH, NORTH)
     near = ((pc.field("bbox", "xmin") < east) & (pc.field("bbox", "xmax") > west)
             & (pc.field("bbox", "ymin") < north) & (pc.field("bbox", "ymax") > south))
@@ -103,16 +104,19 @@ def sharpen(rgb):
     return np.clip(big, 0, 255).astype(np.uint8)
 
 
-def grid(cache, url, count, vertices):
+def grid(cache, urls, count, vertices):
     """Height samples include both edges of the square. Land classes refer to the middles of their cells."""
     step = WIDTH / (count - int(vertices))
     pad = step / 2 if vertices else 0
     data = np.zeros((count, count), dtype=np.float32 if vertices else np.uint8)
-    with source(cache, url) as src:
-        reproject(rio.band(src, 1), data, dst_crs="EPSG:32637", dst_transform=from_origin(WEST - pad, NORTH + pad, step, step),
-                  resampling=Resampling.bilinear if vertices else Resampling.nearest)
+    sheets = [source(cache, url) for url in urls]
+    box = transform_bounds("EPSG:32637", sheets[0].crs, WEST - 200, NORTH - WIDTH - 200, WEST + WIDTH + 200, NORTH + 200)
+    values, place = merge(sheets, bounds=box)
+    reproject(values[0], data, src_crs=sheets[0].crs, src_transform=place, dst_crs="EPSG:32637",
+              dst_transform=from_origin(WEST - pad, NORTH + pad, step, step),
+              resampling=Resampling.bilinear if vertices else Resampling.nearest)
     if not np.all(data > 0):
-        raise ValueError(f"Incomplete coverage from {url}")
+        raise ValueError(f"Incomplete coverage from {urls}")
     return data
 
 
@@ -289,30 +293,34 @@ def scatter(i, j):
 def plant(cover, green, flat, decks, city):
     """The land cover with trees only where they can stand. Cells that had one in a street or a house become 11, and
     green cells between houses 12, a garden tree. 60 is bare ground, such as a paved yard."""
-    solid = np.zeros((WIDTH, WIDTH), np.uint8)  # 1 m cells
-    ring = lambda r: np.round(np.asarray(r.coords)).astype(np.int32)
-    for kind, shape in flat:
-        if kind in WIDE:
-            cv2.polylines(solid, [ring(shape)], False, 1, math.ceil(WIDE[kind] + 3))
-        elif kind != YARD:
-            cv2.fillPoly(solid, [ring(shape.exterior), *(ring(r) for r in shape.interiors)], 1)
-    for width, line in decks:
-        cv2.polylines(solid, [ring(line)], False, 1, width + 4)
-    for shape, *_ in city:
-        cv2.polylines(solid, [ring(shape.exterior)], True, 1, 4)
-        cv2.fillPoly(solid, [ring(shape.exterior)], 1)
     n = WIDTH // CELL
+    j, i = np.mgrid[0:n, 0:n]
+    bits = scatter(i, j)
+    x = (i * CELL + 2 + 6 * ((bits >> 8) & 255) / 255).astype(np.int32)
+    y = (j * CELL + 2 + 6 * ((bits >> 16) & 255) / 255).astype(np.int32)
+    clear, chance = np.zeros((n, n), bool), (bits & 255) / 256
+    half = WIDTH // 2
+    for top, left in ((0, 0), (0, half), (half, 0), (half, half)):  # a quarter at a time, which takes a quarter of the memory
+        solid = np.zeros((half, half), np.uint8)  # 1 m cells
+        ring = lambda r: np.round(np.asarray(r.coords)).astype(np.int32) - (left, top)
+        for kind, shape in flat:
+            if kind in WIDE:
+                cv2.polylines(solid, [ring(shape)], False, 1, math.ceil(WIDE[kind] + 3))
+            elif kind != YARD:
+                cv2.fillPoly(solid, [ring(shape.exterior), *(ring(r) for r in shape.interiors)], 1)
+        for width, line in decks:
+            cv2.polylines(solid, [ring(line)], False, 1, width + 4)
+        for shape, *_ in city:
+            cv2.polylines(solid, [ring(shape.exterior)], True, 1, 4)
+            cv2.fillPoly(solid, [ring(shape.exterior)], 1)
+        part = np.s_[top // CELL:(top + half) // CELL, left // CELL:(left + half) // CELL]
+        clear[part] = solid[y[part] - top, x[part] - left] == 0
     wet = np.zeros((WIDTH // 2, WIDTH // 2), np.uint8)
     for kind, shape in flat:
         if kind == WATER:
             cv2.fillPoly(wet, [np.round(np.asarray(r.coords) / 2).astype(np.int32) for r in (shape.exterior, *shape.interiors)], 1)
     out = np.where(cover == 80, 30, cover).astype(np.uint8)  # only what the page paints as water is water
     out[cv2.resize(wet.astype(np.float32), (n, n), interpolation=cv2.INTER_AREA) > 0.5] = 80
-    j, i = np.mgrid[0:n, 0:n]
-    bits = scatter(i, j)
-    x = (i * CELL + 2 + 6 * ((bits >> 8) & 255) / 255).astype(int)
-    y = (j * CELL + 2 + 6 * ((bits >> 16) & 255) / 255).astype(int)
-    clear, chance = solid[y, x] == 0, (bits & 255) / 256
     # Seen from space, the gardens round cottages pass for woodland. They have beds, lawns and fewer, smaller trees.
     gardens = np.zeros((n, n), np.uint8)
     for shape, _, _, _, rise in city:
@@ -328,7 +336,7 @@ def plant(cover, green, flat, decks, city):
 
 
 def pack(city, decks, z):
-    """Every tile's file by its name: an index of its blocks, then the sections of each (beam-model.ts) one after another."""
+    """The buildings of every tile: an index of its blocks, then the sections of each (beam-model.ts) one after another."""
     blocks = {}
     for part in city:
         x, y = shapely.get_coordinates(shapely.centroid(part[0]))[0] // CHUNK
@@ -336,7 +344,7 @@ def pack(city, decks, z):
     for width, line in decks:
         x, y = shapely.get_coordinates(line.interpolate(0.5, normalized=True))[0] // CHUNK
         blocks.setdefault((int(y), int(x)), ([], []))[1].append((width, line))
-    files = {f"{row}{col}": ([], []) for row in range(TILES) for col in range(TILES)}
+    files = {(row, col): ([], []) for row in range(TILES) for col in range(TILES)}
     deci = lambda v: np.rint(np.asarray(v) * 10).astype(np.int16).view(np.uint16)
     for (row, col), (solids, bridges) in sorted(blocks.items()):
         spot = lambda xy: np.rint((np.asarray(xy) - (np.array([col, row]) + 0.5) * CHUNK + CITY / 2) / CITY * 65535).astype(np.uint16)
@@ -364,14 +372,14 @@ def pack(city, decks, z):
                 else np.asarray(part, np.uint16).ravel() for k, part in enumerate(sections)]
         counts = [len(s) // words for s, words in zip(flat, (4, 1, 2, 3, 4, 3, 4, 2, 3))]
         assert max(counts) < 65536
-        index, data = files[f"{row * TILES * CHUNK // WIDTH}{col * TILES * CHUNK // WIDTH}"]
+        index, data = files[row * TILES * CHUNK // WIDTH, col * TILES * CHUNK // WIDTH]
         index.append([col, row, *counts])
         data.extend(flat)
-    return {name: np.concatenate([[len(index)], np.ravel(index), *data]).astype("<u2") for name, (index, data) in files.items()}
+    return {tile: np.concatenate([[len(index)], np.ravel(index), *data]).astype("<u2") for tile, (index, data) in files.items()}
 
 
 def pack_ground(flat):
-    """[blocks, then for each its column, row and words], then every block's shapes: kind, rings, points in each, x, y."""
+    """For every tile [blocks, then for each its column, row and words], then every block's shapes: kind, rings, points in each, x, y."""
     blocks = {}
     for kind, shape in flat:
         x0, y0, x1, y1 = (int(v // CHUNK) for v in shape.bounds)
@@ -384,9 +392,13 @@ def pack_ground(flat):
                     middle = (np.array([col, row]) + 0.5) * CHUNK
                     xy = np.rint((np.concatenate(loops) - middle + CITY / 2) / CITY * 65535)
                     blocks.setdefault((row, col), []).append(np.concatenate([[kind, len(loops)], [len(r) for r in loops], xy.ravel()]))
-    index = [[col, row, sum(len(s) for s in shapes)] for (row, col), shapes in sorted(blocks.items())]
-    assert max(words for *_, words in index) < 65536
-    return np.concatenate([[len(index)], np.ravel(index), *(s for _, shapes in sorted(blocks.items()) for s in shapes)]).astype("<u2")
+    files = {(row, col): ([], []) for row in range(TILES) for col in range(TILES)}
+    for (row, col), shapes in sorted(blocks.items()):
+        index, data = files[row * TILES * CHUNK // WIDTH, col * TILES * CHUNK // WIDTH]
+        index.append([col, row, sum(len(s) for s in shapes)])
+        assert index[-1][2] < 65536
+        data.extend(shapes)
+    return {tile: np.concatenate([[len(index)], np.ravel(index), *data]).astype("<u2") for tile, (index, data) in files.items()}
 
 
 def rooftops(cache, city):
@@ -409,14 +421,18 @@ def build(cache):
     cache.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     rgb, green = imagery(cache)
-    photo = Image.fromarray(sharpen(rgb))
-    across = photo.width // TILES
+    side, margin = len(rgb) // TILES, 40  # 10 m pixels. The filter in sharpen() reaches less than the margin.
+    wide, whole = np.pad(rgb, ((margin, margin), (margin, margin), (0, 0)), "edge"), Image.new("RGB", (100 * TILES, 100 * TILES))
     for row in range(TILES):
         for col in range(TILES):
-            photo.crop((col * across, row * across, (col + 1) * across, (row + 1) * across)).save(OUT / f"photo-{row}{col}.webp", quality=82, method=6)
-    photo.reduce(4).save(OUT / "fields-preview.webp", quality=78, method=6)  # shows first
-    surface = grid(cache, f"https://copernicus-dem-30m.s3.amazonaws.com/{DEM}/{DEM}.tif", CELLS + 1, True)
-    cover = grid(cache, COVER, WIDTH // CELL, False)
+            sharp = sharpen(wide[row * side:(row + 1) * side + 2 * margin, col * side:(col + 1) * side + 2 * margin])
+            photo = Image.fromarray(sharp[4 * margin:-4 * margin, 4 * margin:-4 * margin])
+            photo.save(OUT / f"photo-{row:02}{col:02}.webp", quality=82, method=6)
+            whole.paste(photo.reduce(8), (100 * col, 100 * row))
+    whole.save(OUT / "fields-preview.webp", quality=78, method=6)  # shows first
+    dems = [DEM.format(east) for east in (37, 38)]
+    surface = grid(cache, [f"https://copernicus-dem-30m.s3.amazonaws.com/{dem}/{dem}.tif" for dem in dems], CELLS + 1, True)
+    cover = grid(cache, [COVER], WIDTH // CELL, False)
     # The elevation model rides over roofs and tree crowns. Under those, take the ground around them.
     low = ndimage.gaussian_filter(ndimage.grey_opening(surface, size=(7, 7)), 1)
     raised = cv2.resize(np.isin(cover, (10, 50, 60)).astype(np.float32), (CELLS + 1, CELLS + 1), interpolation=cv2.INTER_AREA)
@@ -428,11 +444,16 @@ def build(cache):
     rooftops(cache, city)
     cover = plant(cover, green, flat, decks, city)
     everything = city + fences(cache, flat, city, z)
-    for name, values in [("surface", np.rint(z * 10).astype("<i2")), ("cover", cover), ("ground", pack_ground(flat)),
-                         *((f"city-{tile}", words) for tile, words in pack(everything, decks, z).items())]:
-        path = OUT / (name + ".bin")
-        path.write_bytes(gzip.compress(values.tobytes(), compresslevel=9, mtime=0))
-        print(f"{name}: {path.stat().st_size // 1024} KB")
+    deci, solids, streets = np.rint(z * 10).astype("<i2"), pack(everything, decks, z), pack_ground(flat)
+    save = lambda name, data: (OUT / (name + ".bin")).write_bytes(gzip.compress(data, compresslevel=9, mtime=0))
+    # The page starts with the overview. A tile then brings its own heights, with those of its edges, and land cover.
+    size = save("overview", deci[::COARSE, ::COARSE].tobytes())
+    step, cells = CELLS // TILES, WIDTH // CELL // TILES
+    for row, col in solids:
+        heights = deci[row * step:(row + 1) * step + 1, col * step:(col + 1) * step + 1]
+        land = cover[row * cells:(row + 1) * cells, col * cells:(col + 1) * cells]
+        size += save(f"tile-{row:02}{col:02}", heights.tobytes() + land.tobytes() + solids[row, col].tobytes() + streets[row, col].tobytes())
+    print(f"heights, land cover, buildings and streets: {size // 1024} KB")
     print(f"{WIDTH / 1000:g} km square, elevation {z.min():.1f} to {z.max():.1f} m, photos {sum(p.stat().st_size for p in OUT.glob('photo-*.webp')) // 1024} KB")
 
 

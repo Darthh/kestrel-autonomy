@@ -4,11 +4,21 @@
 
 Kestrel runs a seeded civilian research simulation in your browser. The aircraft, telemetry, weather and incidents are simulated. The local survey maps use aerial imagery and elevation data.
 
-## Fly a quadcopter
+## Fly drones over the Donbas front
 
-Open [Ukraine Sim](https://kestrel-autonomy.com/live/#ukraine-sim) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over the streets of Kramatorsk. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+Open [Ukraine Sim](https://kestrel-autonomy.com/live/#ukraine-sim) beside **Monte Carlo** in Chrome with graphics acceleration enabled. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the drone.
 
-Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
+You start in a **V-BAT** 900 m over Kramatorsk, with a mission: a Russian SA-11 Buk air defence launcher stands somewhere behind the front line.
+
+1. Follow the arrow over the front to the yellow circle on the map, 19 to 25 km away. Set **Speed** to 3× or 10× for the long stretches. It returns to 1× when there is something to see.
+2. Search the circle with the camera: drag to look, scroll to zoom, **T** for thermal. The launcher's engine is hot. It stands in one of 30 places, chosen at random.
+3. Put the cross on it, zoom in until you can tell what it is and press **X** to mark it for HIMARS. A mark with nothing under it only costs time.
+4. The camera follows the launcher. The rocket hits 30 seconds later. Drag to look elsewhere.
+5. Fly back to Lazurnyi Field. The V-BAT lands itself within 250 m of it.
+
+The V-BAT holds its height and speed when you release the controls: **W** and **S** move a throttle that stays where you put it. It flies 28 m/s in Normal and 41.7 m/s in Sport. The launchers' places, the answer times and the hit are made up, and nothing shoots at you.
+
+Every other drone starts in a hover 38 m over the streets, with a landing to practise. Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
 
 | Action | Keys |
 | --- | --- |
@@ -17,7 +27,8 @@ Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. 
 | Climb or descend | Q / E or Space / Shift |
 | Tilt the camera down or up | [ / ] |
 | Look around, zoom | Drag the view, scroll or + / − |
-| Recentre the camera, thermal (Mavic 3T, Reaper) | C or double-click, T |
+| Recentre the camera, thermal (V-BAT, Mavic 3T, Reaper) | C or double-click, T |
+| Mark a target for HIMARS (V-BAT) | X |
 | Fly or pause, restart | P, R |
 | Map, fullscreen, toggle the flight display | M, F, H |
 | Mission briefing or free flight | G |
@@ -28,6 +39,7 @@ Changing the **Drone** restarts the flight with a fresh pack. Each profile has i
 
 | Practice drone | Display | Normal | Sport |
 | --- | --- | --- | --- |
+| V-BAT | Gimbal view with grid references and slant range, thermal, to 60x | 28 m/s | 41.7 m/s |
 | Scout | Green horizon and moving scales | 15 m/s | 30 m/s |
 | Swift FPV | Wide view and white dotted horizon | 18 m/s | 34 m/s |
 | Atlas | Stabilised survey view and amber framing guides | 10 m/s | 20 m/s |
@@ -41,13 +53,15 @@ Changing the **Drone** restarts the flight with a fresh pack. Each profile has i
 
 **Wild Hornets FPV** takes its guides, speedometer and throttle display from [a flight test published by Kyiv Post](https://www.kyivpost.com/post/39057). The lower readouts follow [common Betaflight displays](https://oscarliang.com/betaflight-osd/). Practice speeds and power draw are illustrative. Both views use simulated telemetry and show mission guidance in the top bar.
 
-The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **20 × 20 km** map, scroll to zoom about the pointer.
+The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **40 × 40 km** map, scroll to zoom about the pointer.
 
 **Normal** and **Sport** command ground speed. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. **FPV** is a separate control mode available on every drone. It uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
 
 **ALT AGL** reports clearance over the terrain mesh. Over a flat building the display switches to **ROOF** and measures clearance above that surface. **Home** shows horizontal distance to launch and **Trip** integrates the three-dimensional path.
 
-The map holds 20 × 20 km of Kramatorsk, Ukraine, with its villages, fields, chalk hills and lakes. Buildings, streets, names and terrain are real. Names stand over the towns and landmarks as you fly. **M** opens the flight map with 2 km grid squares. Zoom in for streets, parks, lakes and hills. Select a name to see its Ukrainian spelling. Gold markers give most towns and districts a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Pitched roofs, walls, fences and trees are obstacles. A new start opens free flight with a fresh battery. The small quads cannot cross the whole map on one battery.
+The map holds 40 × 40 km of Donetsk Oblast, Ukraine, from Kramatorsk in the north west to Bakhmut in the east. Buildings, streets, names and terrain are real. A red area and line show the ground that Russian troops held in December 2026, traced from [liveuamap.com](https://liveuamap.com/). Towns look as they did before the full-scale invasion, also those that have been destroyed since. The page starts with the ground round you and loads the rest as you fly. Names stand over the towns and landmarks as you fly. **M** opens the flight map with 5 km grid squares. Zoom in for streets, parks, lakes and hills. Select a name to see its Ukrainian spelling. Gold markers give most towns and districts a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Pitched roofs, walls, fences and trees are obstacles. A new start opens free flight with a fresh battery. The small quads cannot cross the whole map on one battery.
+
+**Time of day** moves the sun from dawn to night. Light, sky, shadows, glow and reflections are those of [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam). Towns near the front are blacked out at night, so use thermal there. Where the graphics card cannot keep up, the picture gets coarser by itself.
 
 The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 

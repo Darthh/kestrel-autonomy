@@ -2,22 +2,25 @@
 // The surface is a vertex grid. Contacts must interpolate the triangles actually drawn.
 import { SECTIONS, SIZE, cityMesh, footprints, unpack } from "./beam-model.ts";
 import type { City, Footprint } from "./beam-model.ts";
+import type { Strike } from "./pilot-strike.ts";
 
-export const WIDTH = 20000,
+export const WIDTH = 40000,
   HALF = WIDTH / 2,
-  CELLS = 640,
+  CELLS = 1280,
   STEP = WIDTH / CELLS,
   /** Land cover cells per side. */
   COVER = WIDTH / 10;
 /** Buildings, streets and trees come in blocks of this many metres. */
 export const BLOCK = 1000;
-/** The photo and the buildings come in this many files along each side, numbered row by row from the north-west. */
-export const TILES = 10;
+/** The map comes in this many tiles along each side, numbered row by row from the north-west. Until a tile is here, the overview
+ *  stands in for it: the height of every eighth point and a small photo. KestrelBeam's cities load the same way. */
+export const TILES = 20;
 export const TILE = WIDTH / TILES;
-/** Metres round the start whose buildings the first picture waits for. The others follow as the camera needs them. */
-const FIRST = 1500;
+const COARSE = 8;
+/** Metres round the start whose tiles the first picture waits for. The others follow as the camera needs them. */
+const FIRST = 500;
 /** A tile's row and column, as its files are called. */
-export const tileName = (tile: number) => String(tile).padStart(2, "0");
+export const tileName = (tile: number) => [Math.floor(tile / TILES), tile % TILES].map((v) => String(v).padStart(2, "0")).join("");
 /** The tiles that reach within `reach` metres of a point, east and north. */
 export function tilesAt(x: number, y: number, reach: number) {
   const cells = (v: number) => [v - reach, v + reach].map((edge) => clamp(Math.floor((edge + HALF) / TILE), 0, TILES - 1));
@@ -56,57 +59,112 @@ export interface Site {
 export type Town = Place & { yaw: number; rooftop: boolean };
 type Row = [name: string, uk: string, kind: PlaceKind, x: number, y: number, roofX?: number, roofY?: number];
 const gazetteer: Row[] = [
-  ["Kramatorsk", "Краматорськ", "city", 0, 0, -63.9, -16.3],
-  ["Bilenke", "Біленьке", "town", 2495, 2210, 2518.1, 2073.5],
-  ["Krasnotorka", "Красноторка", "town", -4785, -6471, -4990, -6391.1],
-  ["Malotaranivka", "Малотаранівка", "town", -5367, -7833, -5182.6, -7986.4],
-  ["Oleksandrivka", "Олександрівка", "town", -7277, 720, -7205.7, 1001.9],
-  ["Shabelkivka", "Шабельківка", "town", -6856, 1435, -6866.8, 1275.2],
-  ["Sofiivka", "Софіївка", "town", -5203, 343, -5152.3, 443.4],
-  ["Yasna Poliana", "Ясна Поляна", "town", -4166, 636, -4356.1, 363.1],
-  ["Yasnohirka", "Ясногірка", "town", -2176, 4460, -2035.9, 4540.8],
-  ["Ashurkove", "Ашуркове", "village", 3554, -9132],
-  ["Bilokuzmynivka", "Білокузьминівка", "village", 6601, -9582, 6615.5, -9584.8],
-  ["Novoselivka", "Новоселівка", "village", -8551, 9249, -8490.7, 9259],
-  ["Pershomarivka", "Першомар’ївка", "village", 8598, -603],
-  ["Semenivka", "Семенівка", "village", 4612, -7975, 3982.4, -7940.3],
-  ["Sukhanivka", "Суханівка", "village", -2060, 8855, -1846.1, 9464.1],
-  ["Vasylivska Pustosh", "Василівська Пустош", "village", 8462, 2281, 8629.3, 2049.4],
-  ["Cherevkivka", "Черевківка", "district", 4258, 9455, 4289.4, 9518],
-  ["Damanskyi", "Даманський", "district", 1001, -1880, 1033.4, -1926.5],
-  ["Ivanivka", "Іванівка", "district", -4648, -3883, -4481, -3785.5],
-  ["Lazurnyi", "Лазурний", "district", 2285, 1093, 2286.7, 1043.5],
-  ["Novyi Svit", "Новий Світ", "district", -538, -2309, -349.5, -2384.4],
-  ["Old Town", "Старе місто", "district", -4140, -925, -4104.6, -868.2],
-  ["Partyzanskyi", "Партизанський", "district", -2530, -3048, -2518.2, -2860],
-  ["Sotsmistechko", "Соцмістечко", "district", 811, -299, 795.5, -258.5],
-  ["Stankobud", "Станкобуд", "district", 519, 2692, 520.7, 2719.9],
-  ["Stara Petrivka", "Стара Петрівка", "district", -1856, -1734, -1762.1, -1838.7],
-  ["Bernatskyi Garden", "Сад Бернацького", "park", -2458, -2305],
-  ["Family Park", "Парк культури і відпочинку", "park", 130, 1058],
-  ["Jubilee Park", "Ювілейний парк", "park", 13, -1201],
-  ["Myru Square", "Площа Миру", "park", 34, -15],
-  ["Abazivka Reservoir", "Абазівка", "water", 1553, -5810],
-  ["Kazennyi Torets", "Казенний Торець", "water", -2175, 575],
-  ["Pustosh Pond", "Ставок Пустош", "water", 8976, 3288],
-  ["Shvachky Reservoir", "Швачки", "water", 4488, 7598],
-  ["Trykutne Lake", "Трикутне озеро", "water", -3697, 5317],
-  ["Dragon’s Ridge", "Хребет дракона", "hill", 3706, 3670],
-  ["Karachun Hill", "Карачун", "hill", -2137, 8125],
-  ["Lypova Valley", "Липова балка", "hill", 5211, -2611],
-  ["Morozova Hill", "Морозова гора", "hill", 5316, 2519],
+  ["Kramatorsk", "Краматорськ", "city", -13000, 12000, -13063.9, 11983.7],
+  ["Bakhmut", "Бахмут", "town", 17493, -5105, 17579.5, -5055.9],
+  ["Bilenke", "Біленьке", "town", -10505, 14210, -10481.9, 14073.5],
+  ["Chasiv Yar", "Часів Яр", "town", 5340, -5158, 5473.2, -5069.4],
+  ["Druzhkivka", "Дружківка", "town", -17626, -1151, -17695.8, -1184.6],
+  ["Kostiantynivka", "Костянтинівка", "town", -5449, -10820, -5376.8, -10837.0],
+  ["Krasna Hora", "Красна Гора", "town", 18595, 3027, 18533.4, 2983.6],
+  ["Krasnotorka", "Красноторка", "town", -17785, 5529, -17990, 5608.9],
+  ["Kurdiumivka", "Курдюмівка", "town", 13975, -18523, 13941.4, -18567.9],
+  ["Malotaranivka", "Малотаранівка", "town", -18367, 4167, -18182.6, 4013.6],
+  ["Oleksiievo-Druzhkivka", "Олексієво-Дружківка", "town", -11850, -5850, -11640.2, -6115.0],
+  ["Sofiivka", "Софіївка", "town", -18203, 12343, -18152.3, 12443.4],
+  ["Yasna Poliana", "Ясна Поляна", "town", -17166, 12636, -17356.1, 12363.1],
+  ["Yasnohirka", "Ясногірка", "town", -15176, 16460, -15035.9, 16540.8],
+  ["Andriivka", "Андріївка", "village", 14769, -14856],
+  ["Ashurkove", "Ашуркове", "village", -9446, 2868],
+  ["Berestok", "Бересток", "village", -5381, -17104, -5363.4, -17181.1],
+  ["Berkhivka", "Берхівка", "village", 14609, 910],
+  ["Bila Hora", "Біла Гора", "village", 6526, -16382, 6575.2, -16341.9],
+  ["Bilokuzmynivka", "Білокузьминівка", "village", -6399, 2418, -6384.5, 2415.2],
+  ["Blahodatne", "Благодатне", "village", 18681, 6715, 18488.5, 6386.8],
+  ["Bohdanivka", "Богданівка", "village", 9704, -1989, 9287.5, -2471.6],
+  ["Chervone", "Червоне", "village", 1500, -7781, 1158.6, -7745.5],
+  ["Dovha Balka", "Довга Балка", "village", -11884, -15426, -11871.2, -15374.3],
+  ["Druzhkivske", "Дружківське", "village", -12891, -39, -12889.2, -169.8],
+  ["Dyliivka", "Диліївка", "village", 8493, -19014, 8440.7, -18974.7],
+  ["Fedorivka Druha", "Федорівка Друга", "village", 6945, 14055, 6747.5, 13756.1],
+  ["Hryhorivka", "Григорівка", "village", 6630, 566],
+  ["Illinivka", "Іллінівка", "village", -7435, -15305, -7402.3, -15325.9],
+  ["Ivanhrad", "Іванград", "village", 19232, -8467, 18823.6, -8726.4],
+  ["Ivanivske", "Іванівське", "village", 11756, -6637, 11835.2, -6698.1],
+  ["Ivanopillia", "Іванопілля", "village", -243, -17725, -261.9, -17754.2],
+  ["Izhevka", "Іжевка", "village", -6930, -5080],
+  ["Kalynivka", "Калинівка", "village", 6973, -2683, 7009.8, -2606.0],
+  ["Khromove", "Хромове", "village", 13321, -3977, 13549.4, -3941.5],
+  ["Kindrativka", "Кіндратівка", "village", -13962, -4469, -13965.4, -4519.3],
+  ["Klishchiivka", "Кліщіївка", "village", 14169, -11899, 14139.2, -11871.6],
+  ["Kurtivka", "Куртівка", "village", -10231, -2269, -10098.6, -2370.1],
+  ["Maiske", "Майське", "village", 936, -968, 1248.1, -1172.7],
+  ["Malynivka", "Малинівка", "village", 1246, 11548, 1126.8, 11557.1],
+  ["Markove", "Маркове", "village", 1744, 2330, 1649.4, 2238.1],
+  ["Minkivka", "Міньківка", "village", 6568, 7361, 6614.1, 7367.6],
+  ["Molocharka", "Молочарка", "village", -4030, -8112, -4086.0, -8095.4],
+  ["Mykolaipillia", "Миколайпілля", "village", -15426, -11543, -15429.9, -11573.1],
+  ["Mykolaivka", "Миколаївка", "village", 2252, -6196, 2003.5, -6216.0],
+  ["Novodmytrivka", "Новодмитрівка", "village", -2810, -9152, -2859.4, -9056.4],
+  ["Novomarkove", "Новомаркове", "village", 4642, 4117, 4253.5, 4203.9],
+  ["Nykonorivka", "Никонорівка", "village", -1213, 15166, -1202.9, 15285.5],
+  ["Nykyforivka", "Никифорівка", "village", 10060, 15231, 10074.0, 15225.5],
+  ["Odradivka", "Одрадівка", "village", 18799, -14867, 18652.1, -14423.0],
+  ["Oleksandro-Shultyne", "Олександро-Шультине", "village", 4410, -16301, 4449.8, -16288.2],
+  ["Opytne", "Опитне", "village", 18816, -9311, 18744.0, -9260.6],
+  ["Orikhovo-Vasylivka", "Оріхово-Василівка", "village", 9326, 4668, 9298.4, 4960.8],
+  ["Orikhuvatka", "Оріхуватка", "village", 1220, 19335],
+  ["Osykove", "Осикове", "village", -10587, -7321, -10462.2, -7524.4],
+  ["Paraskoviivka", "Парасковіївка", "village", 17359, 2828, 17334.6, 2728.1],
+  ["Pershomarivka", "Першомар’ївка", "village", -4402, 11397],
+  ["Podilske", "Подільське", "village", 265, -6679],
+  ["Predtechyne", "Предтечине", "village", 3756, -12235, 3738.1, -12172.1],
+  ["Pryvillia", "Привілля", "village", 7890, 10109, 7869.2, 9772.0],
+  ["Rozkishne", "Розкішне", "village", -12930, -14720, -12797.7, -14621.7],
+  ["Semenivka", "Семенівка", "village", -8388, 4025, -9017.6, 4059.7],
+  ["Stepanivka", "Степанівка", "village", -11275, -18223, -11350.4, -18216.8],
+  ["Stinky", "Стінки", "village", -1998, -5997, -1736.9, -6199.0],
+  ["Stupochky", "Ступочки", "village", 4487, -10788, 4811.6, -10794.4],
+  ["Tykhonivka", "Тихонівка", "village", 1648, 9422, 1594.8, 9480.7],
+  ["Vasiukivka", "Васюківка", "village", 17242, 11687, 16752.8, 11736.1],
+  ["Vasiutynske", "Васютинське", "village", -2255, 9047, -2362.2, 8916.3],
+  ["Vasylivska Pustosh", "Василівська Пустош", "village", -4538, 14281, -4370.7, 14049.4],
+  ["Viroliubivka", "Віролюбівка", "village", -3700, -2177, -3732.2, -2602.0],
+  ["Yahidne", "Ягідне", "village", 16108, -503, 16112.3, -532.2],
+  ["Zelenopillia", "Зеленопілля", "village", 14447, -18164, 14568.3, -18031.2],
+  ["Damanskyi", "Даманський", "district", -11999, 10120, -11966.6, 10073.5],
+  ["Ivanivka", "Іванівка", "district", -17648, 8117, -17481, 8214.5],
+  ["Lazurnyi", "Лазурний", "district", -10715, 13093, -10713.3, 13043.5],
+  ["Novyi Svit", "Новий Світ", "district", -13538, 9691, -13349.5, 9615.6],
+  ["Old Town", "Старе місто", "district", -17140, 11075, -17104.6, 11131.8],
+  ["Partyzanskyi", "Партизанський", "district", -15530, 8952, -15518.2, 9140],
+  ["Sotsmistechko", "Соцмістечко", "district", -12189, 11701, -12204.5, 11741.5],
+  ["Stankobud", "Станкобуд", "district", -12481, 14692, -12479.3, 14719.9],
+  ["Stara Petrivka", "Стара Петрівка", "district", -14856, 10266, -14762.1, 10161.3],
+  ["Bernatskyi Garden", "Сад Бернацького", "park", -15458, 9695],
+  ["Family Park", "Парк культури і відпочинку", "park", -12870, 13058],
+  ["Jubilee Park", "Ювілейний парк", "park", -12987, 10799],
+  ["Myru Square", "Площа Миру", "park", -12966, 11985],
+  ["Abazivka Reservoir", "Абазівка", "water", -11447, 6190],
+  ["Berkhivka Reservoir", "Берхівське водосховище", "water", 13596, 273],
+  ["Kazennyi Torets", "Казенний Торець", "water", -15175, 12575],
+  ["Pustosh Pond", "Ставок Пустош", "water", -4024, 15288],
+  ["Trykutne Lake", "Трикутне озеро", "water", -16697, 17317],
+  ["Dragon’s Ridge", "Хребет дракона", "hill", -9294, 15670],
+  ["Lypova Valley", "Липова балка", "hill", -7789, 9389],
+  ["Morozova Hill", "Морозова гора", "hill", -7684, 14519],
+  ["Zmiina Hill", "Зміїна гора", "hill", -4658, 12172],
 ];
 export const places: Place[] = gazetteer.map(([name, uk, kind, x, y], i) => ({ id: i + 1, name, uk, kind, x, y }));
 const origin = { ...places.find((p) => p.name === "Sotsmistechko")!, rooftop: false };
-export const pad = { name: "Lazurnyi Field", x: 2654, y: 600, radius: 12, yaw: 0 };
+export const pad = { name: "Lazurnyi Field", x: -10346, y: 12600, radius: 12, yaw: 0 };
 export const course = Math.atan2(pad.x - origin.x, pad.y - origin.y);
 export const courseLength = Math.hypot(pad.x - origin.x, pad.y - origin.y);
 export const starts: Site[] = [
   { name: origin.name + " streets", x: origin.x, y: origin.y, yaw: course / DEG },
-  { name: "Farm fields", x: -8000, y: -3000, yaw: 60 },
-  { name: "Chalk hills", x: 3000, y: 3300, yaw: 20 },
-  { name: "Reservoir shore", x: 2055, y: -5985, yaw: 289 },
-  { name: "Lake meadow", x: -3605, y: 5585, yaw: 199 },
+  { name: "Farm fields", x: -6000, y: 6500, yaw: 60 },
+  { name: "Chalk hills", x: -10000, y: 15300, yaw: 20 },
+  { name: "Reservoir shore", x: -10945, y: 6015, yaw: 289 },
+  { name: "Lake meadow", x: -16605, y: 17585, yaw: 199 },
   pad,
 ];
 export interface ModeLimits {
@@ -136,6 +194,8 @@ export interface Drone {
   turbine?: boolean;
   altitude?: number;
   drag?: number;
+  /** Forward and back move a throttle that stays where it is put, so a long flight needs no held key. */
+  throttle?: boolean;
   spool?: number;
   normal: ModeLimits;
   sport: ModeLimits;
@@ -268,13 +328,33 @@ export const drones = {
     sport: { speed: 33, climb: 11, descent: 7, tilt: 54, yaw: 145 },
     fpv: { tilt: 56, yaw: 155 },
   },
+  // Shield AI's figures and secondary sources: 54 kn cruise, 81 kn flat out, over 12 h of fuel. It does hover, on its tail.
+  // The gimbal's field of view, the climb rate and the turn rates are estimates.
+  vbat: {
+    id: 8,
+    name: "V-BAT",
+    camera: "EO/IR gimbal",
+    lens: 1.6,
+    angle: -22,
+    pitch: 0,
+    bank: 0,
+    tone: 172,
+    zoom: 60,
+    thermal: true,
+    altitude: 900,
+    drag: 0.12,
+    throttle: true,
+    normal: { speed: 28, climb: 5, descent: 5, tilt: 30, yaw: 12 },
+    sport: { speed: 41.7, climb: 7, descent: 7, tilt: 32, yaw: 12 },
+    fpv: { tilt: 30, yaw: 12 },
+  },
 } satisfies Record<string, Drone>;
 export type DroneName = keyof typeof drones;
 
-// Local metres to an MGRS reference. The map centre is UTM 37U 395920 E, 5399400 N.
+// Local metres to an MGRS reference. The map centre is UTM 37U 408920 E, 5387400 N.
 export function mgrs(x: number, y: number) {
-  const e = 395920 + x,
-    n = 5399400 + y;
+  const e = 408920 + x,
+    n = 5387400 + y;
   const digits = (v: number) => String(Math.floor(v % 100000)).padStart(5, "0");
   return (
     "37U " +
@@ -372,7 +452,7 @@ export interface Terrain {
 }
 
 /** How far a point inside a ring lies from its nearest side, or -1 outside. */
-function inset(ring: Footprint["ring"], x: number, y: number) {
+export function inset(ring: Footprint["ring"], x: number, y: number) {
   let inside = false,
     near = Infinity;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -392,18 +472,21 @@ const WORDS = [4, 1, 2, 3, 4, 3, 4, 2, 3];
 
 export class Plains implements Terrain {
   declare z: Int16Array;
+  /** What grows or stands in each 10 m cell, or 0 until its tile is here. */
   declare cover: Uint8Array;
-  /** The flat shapes of ground.bin, which only the page paints (pilot-ground.ts). */
-  declare flat: Uint16Array;
-  /** The whole map, 10 m to a pixel. The sharp photos come in tiles. */
+  /** The whole map, 20 m to a pixel. The sharp photos come in tiles. */
   declare photo: HTMLImageElement;
   /** Reads the buildings' outlines. Whoever makes this sets it before the first block is asked for. */
   declare engine: KestrelModule;
   /** Each block's words, and how many each section has. */
   index = new Map<number, { words: Uint16Array; counts: Record<keyof City, number> }>();
+  /** Each block's streets, paths, squares and water, which only the page paints (pilot-ground.ts). */
+  streets = new Map<number, Uint16Array>();
   blocks = new Map<number, Block>();
-  /** Tiles whose buildings are here. shortcut: kept once loaded, as all of them take 4 MB. */
+  /** Tiles that are here. shortcut: kept once loaded, as all of them take 35 MB. */
   settled = new Set<number>();
+  /** Those that the renderer has not taken over yet. */
+  fresh: number[] = [];
   /** Sharp photos for the maps. The browser unpacks and drops their pixels as it sees fit. */
   photos = new Map<number, HTMLImageElement>();
   /** Files on their way. */
@@ -412,25 +495,40 @@ export class Plains implements Terrain {
   quiet = 0;
   /** Called when a file has arrived, so that a still picture can be drawn again. */
   arrived = () => {};
-  static async load() {
-    const first = tilesAt(starts[0].x, starts[0].y, FIRST);
-    const [z, cover, flat, photo, cities] = await Promise.all([
-      data("surface"), data("cover"), data("ground"), picture("assets/plains/fields-preview.webp"), Promise.all(first.map((tile) => data("city-" + tileName(tile)))),
-    ]);
-    const plains = new Plains(new Int16Array(z), new Uint8Array(cover), new Uint16Array(flat), photo);
-    first.forEach((tile, i) => plains.settle(tile, new Uint16Array(cities[i])));
+  static async load({ x, y }: Site) {
+    const first = tilesAt(x, y, FIRST);
+    const [overview, photo, ...tiles] = await Promise.all([data("overview"), picture("assets/plains/fields-preview.webp"), ...first.map((tile) => data("tile-" + tileName(tile)))]);
+    const plains = new Plains(new Int16Array(overview), photo);
+    first.forEach((tile, i) => plains.settle(tile, new Uint16Array(tiles[i])));
     return plains;
   }
   // The Node tests build terrain without the photo; only the renderer and maps read it.
-  constructor(z: Int16Array, cover: Uint8Array, flat = new Uint16Array(1), photo?: HTMLImageElement) {
-    if (z.length !== (CELLS + 1) ** 2 || cover.length !== COVER * COVER) throw Error("Incomplete map data.");
-    this.z = z;
-    this.cover = cover;
-    this.flat = flat;
+  constructor(overview: Int16Array, photo?: HTMLImageElement) {
+    const side = CELLS / COARSE + 1;
+    if (overview.length !== side ** 2) throw Error("Incomplete map data.");
+    this.z = new Int16Array((CELLS + 1) ** 2);
+    this.cover = new Uint8Array(COVER * COVER);
     this.photo = photo!;
+    for (let j = 0, k = 0; j <= CELLS; j++) {
+      const row = Math.min(side - 2, Math.floor(j / COARSE)) * side,
+        v = j / COARSE - row / side;
+      for (let i = 0; i <= CELLS; i++, k++) {
+        const col = Math.min(side - 2, Math.floor(i / COARSE)),
+          u = i / COARSE - col,
+          at = row + col;
+        this.z[k] = Math.round((overview[at] * (1 - u) + overview[at + 1] * u) * (1 - v) + (overview[at + side] * (1 - u) + overview[at + side + 1] * u) * v);
+      }
+    }
   }
-  /** Take in the buildings of one tile. */
-  settle(tile: number, city: Uint16Array) {
+  /** Take in one tile: its heights with those of its edges, its land cover, its buildings and its streets. */
+  settle(tile: number, words: Uint16Array) {
+    const [row, col] = [Math.floor(tile / TILES), tile % TILES],
+      n = CELLS / TILES,
+      m = COVER / TILES,
+      ground = (n + 1) ** 2 + (m * m) / 2;
+    const heights = new Int16Array(words.buffer, words.byteOffset, (n + 1) ** 2),
+      land = new Uint8Array(words.buffer, words.byteOffset + heights.byteLength, m * m),
+      city = words.subarray(ground);
     const head = 2 + SECTIONS.length;
     let at = 1 + head * city[0];
     for (let i = 0; i < city[0]; i++) {
@@ -438,8 +536,17 @@ export class Plains implements Terrain {
       const words = city.subarray(at, (at += counts.reduce((sum, count, k) => sum + count * WORDS[k], 0)));
       this.index.set(this.key(col, row), { words, counts: Object.fromEntries(SECTIONS.map((name, k) => [name, counts[k]])) as Record<keyof City, number> });
     }
-    if (at !== city.length) throw Error("Incomplete city data.");
+    const flat = city.subarray(at);
+    at = 1 + 3 * flat[0];
+    for (let i = 0; i < flat[0]; i++) {
+      const [col, row, count] = flat.subarray(1 + 3 * i, 4 + 3 * i);
+      this.streets.set(this.key(col, row), flat.subarray(at, (at += count)));
+    }
+    if (at !== flat.length) throw Error("Incomplete map tile.");
+    for (let j = 0; j <= n; j++) this.z.set(heights.subarray(j * (n + 1), (j + 1) * (n + 1)), (row * n + j) * (CELLS + 1) + col * n);
+    for (let j = 0; j < m; j++) this.cover.set(land.subarray(j * m, (j + 1) * m), (row * m + j) * COVER + col * m);
     this.settled.add(tile);
+    this.fresh.push(tile);
   }
   /** Start on a file, unless it is on its way, six others are, or one has just failed. A later picture asks again. */
   bring(name: string, load: () => Promise<unknown>) {
@@ -456,11 +563,11 @@ export class Plains implements Terrain {
         this.arrived();
       });
   }
-  /** Whether the buildings within `reach` metres of a point are here. Asks for those that are not. One stands up to 250 m
+  /** Whether the tiles within `reach` metres of a point are here. Asks for those that are not. A building stands up to 250 m
    *  outside the block that holds it. */
   built(x: number, y: number, reach = 250) {
     const missing = tilesAt(x, y, reach).filter((tile) => !this.settled.has(tile));
-    for (const tile of missing) this.bring("city-" + tileName(tile), async () => this.settle(tile, new Uint16Array(await data("city-" + tileName(tile)))));
+    for (const tile of missing) this.bring("tile-" + tileName(tile), async () => this.settle(tile, new Uint16Array(await data("tile-" + tileName(tile)))));
     return !missing.length;
   }
   /** One tile's sharp photo for the maps, or nothing yet. */
@@ -597,6 +704,7 @@ export interface HudView {
   zoom?: number;
   pan?: number;
   yaw?: number;
+  throttle?: number;
 }
 /** The overview map's window: centre and width in metres. */
 export interface MapView {
@@ -612,6 +720,23 @@ export interface MapLabel {
   width: number;
   height: number;
 }
+
+/** The box round the camera, one metre each way at most, outside which no ground nearer than that is in the picture: west, east,
+ *  south and north. */
+export function inView(axes: number[], wide: number, tall: number) {
+  // The rays through the four corners of the picture, seen from above.
+  const rays = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [0, 1].map((i) => axes[6 + i] + (a * axes[i]) / wide + (b * axes[3 + i]) / tall)),
+    turns = rays.map(([x, y]) => Math.atan2(x, y)),
+    ahead = Math.atan2(axes[6], axes[7]),
+    off = turns.map((turn) => Math.abs(Math.atan2(Math.sin(turn - ahead), Math.cos(turn - ahead))));
+  const widest = Math.max(...off);
+  if (widest > 1.45) return [-1, 1, -1, 1]; // it looks down to what is under it
+  // Two to one side and two to the other, and the arc between them, which bulges out where it crosses an axis.
+  const edge = [0, ahead - widest, ahead + widest, ...[-2, -1, 0, 1, 2, 3, 4].map((k) => (k * Math.PI) / 2).filter((turn) => Math.abs(turn - ahead) < widest)],
+    [xs, ys] = [edge.map((turn, i) => (i ? Math.sin(turn) : 0)), edge.map((turn, i) => (i ? Math.cos(turn) : 0))];
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+}
+
 export function cameraPose(
   f: Pick<Flight, "drone" | "mode" | "roll" | "pitch" | "yaw">,
   tilt: number,
@@ -656,6 +781,8 @@ export class Flight<T extends Terrain = Terrain> {
   declare terrain: T;
   declare drone: Drone;
   declare mission: boolean;
+  /** The V-BAT's mission, while it flies one. */
+  strike?: Strike;
   declare mode: FlightMode;
   declare wind: number;
   declare start: Site;

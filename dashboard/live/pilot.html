@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#09090b" />
-    <title>Ukraine Sim: first-person drone flight simulator | Kestrel Autonomy</title>
-    <meta name="description" content="Fly a simulated quadcopter from the pilot’s camera, follow a landing route or explore in free flight with keyboard or gamepad controls." />
+    <title>Ukraine Sim: fly a V-BAT over the front line | Kestrel Autonomy</title>
+    <meta name="description" content="Fly a V-BAT from Kramatorsk over the front line, find a Buk launcher and mark it for HIMARS, or fly eight other drones over a real 40 km map of Donetsk Oblast." />
     <link rel="canonical" href="https://kestrel-autonomy.com/live/pilot" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
@@ -16,7 +16,7 @@
     <main aria-labelledby="simulatorTitle">
       <h1 class="sr" id="simulatorTitle">Ukraine Sim</h1>
       <section id="screen" tabindex="-1" aria-label="First-person drone camera">
-        <canvas id="landscape" aria-label="Simulated view over Kramatorsk, Ukraine"></canvas>
+        <canvas id="landscape" aria-label="Simulated view over Donetsk Oblast, Ukraine"></canvas>
         <div id="shade"></div>
         <div id="display" hidden>
           <canvas id="osd" aria-hidden="true"></canvas>
@@ -38,7 +38,8 @@
             </svg>
             <span id="objective"></span><strong id="range"></strong>
           </button>
-          <button id="mini" aria-label="Open the 20 by 20 kilometre flight map" title="Flight map (M)">
+          <button id="mark" title="Mark what the cross is on (X)" hidden>Mark for HIMARS <kbd>X</kbd></button>
+          <button id="mini" aria-label="Open the 40 by 40 kilometre flight map" title="Flight map (M)">
             <canvas id="inset" width="440" height="296"></canvas>
             <span
               ><svg><use href="assets/icons.svg#map-2" /></svg>Map <kbd>M</kbd></span
@@ -107,6 +108,7 @@
           <label id="droneLabel"
             ><small>Drone</small>
             <select id="drone" title="Changing drones restarts the flight" disabled>
+              <option value="vbat">V-BAT</option>
               <option value="scout">Scout</option>
               <option value="swift">Swift FPV</option>
               <option value="atlas">Atlas</option>
@@ -133,6 +135,25 @@
               <option value="7">Gusts · 7 m/s</option>
             </select></label
           >
+          <label
+            ><small>Time of day</small
+            ><select id="hour" disabled>
+              <option value="5">Dawn</option>
+              <option value="8">Morning</option>
+              <option value="12">Noon</option>
+              <option value="16" selected>Afternoon</option>
+              <option value="19">Sunset</option>
+              <option value="22">Night</option>
+            </select></label
+          >
+          <label
+            ><small>Speed</small
+            ><select id="pace" title="How fast the flight runs" disabled>
+              <option value="1">1×</option>
+              <option value="3">3×</option>
+              <option value="10">10×</option>
+            </select></label
+          >
           <label id="angle"
             ><small>Camera <output id="tiltValue" for="tilt">−9°</output></small>
             <input
@@ -151,8 +172,8 @@
           <svg viewBox="0 0 24 24"><path d="M5 22V4m0 0c5-5 10 4 15 0v10c-5 4-10-5-15 0" /></svg>
           <span>Mission</span>
         </button>
-        <button id="mapButton" title="Flight map (M)" aria-label="20 × 20 km flight map" disabled>
-          <svg><use href="assets/icons.svg#map-2" /></svg><span>20 × 20 km</span>
+        <button id="mapButton" title="Flight map (M)" aria-label="40 × 40 km flight map" disabled>
+          <svg><use href="assets/icons.svg#map-2" /></svg><span>40 × 40 km</span>
         </button>
         <button id="help" title="Controls (?)" aria-label="Controls">
           <svg viewBox="0 0 24 24">
@@ -172,20 +193,33 @@
       </div>
       <dialog id="brief" aria-labelledby="briefTitle">
         <header>
-          <h2 id="briefTitle">Land at Lazurnyi Field</h2>
+          <h2 id="briefTitle">Mission</h2>
           <button class="close" aria-label="Close mission">×</button>
         </header>
         <canvas
           id="route"
           width="940"
           height="412"
-          aria-label="Route from Sotsmistechko to the Lazurnyi Field practice pad"
+          aria-label="Map of the route"
         ></canvas>
         <div class="routeStats">
           <div><small>Route</small><span id="routeLength"></span></div>
           <div><small>Cruise time</small><span id="estimate"></span></div>
-          <div><small>Pad diameter</small>24 m</div>
+          <div><small id="extentName"></small><span id="extent"></span></div>
         </div>
+        <div id="strikeBrief">
+          <p>
+            A Russian <strong>SA-11 Buk</strong> air defence launcher is somewhere in the yellow circle, behind the front line.
+            You are over Lazurnyi Field in Kramatorsk with a V-BAT.
+          </p>
+          <ol>
+            <li>Fly over the front to the circle. Set <strong>Speed</strong> to 3× or 10× for the long stretches.</li>
+            <li>Search with the camera: drag to look, scroll to zoom, <kbd>T</kbd> for thermal. The Buk’s engine is hot.</li>
+            <li>Put the cross on it, zoom in until you can tell what it is, and press <kbd>X</kbd> to mark it for HIMARS.</li>
+            <li>The rocket hits 30 seconds later. Then fly home. The V-BAT lands itself.</li>
+          </ol>
+        </div>
+        <div id="landBrief" hidden>
         <p>
           Fly from <strong>Sotsmistechko</strong> in the city centre to <strong>Lazurnyi Field</strong> on its
           eastern edge. Follow the gold arrows to the simulated landing pad.
@@ -194,6 +228,7 @@
           Release movement controls to brake in Normal. Once the arrow turns green, descend gently to touch down
           inside the ring. A safe landing elsewhere lets you take off again.
         </p>
+        </div>
         <div class="actions">
           <button id="startMission" class="primary">Start mission</button>
           <button id="free">Free flight</button>
@@ -230,8 +265,12 @@
             <dd>Drag the view / scroll or + −</dd>
           </div>
           <div>
-            <dt>Recentre camera / thermal (Mavic 3T, Reaper)</dt>
+            <dt>Recentre camera / thermal (V-BAT, Mavic 3T, Reaper)</dt>
             <dd>C or double-click / T</dd>
+          </div>
+          <div>
+            <dt>Mark for HIMARS (V-BAT mission)</dt>
+            <dd>X</dd>
           </div>
           <div>
             <dt>Fly or pause / restart</dt>
@@ -243,6 +282,10 @@
           </div>
         </dl>
         <p><strong id="spec"></strong> Changing drones restarts from launch with a new battery.</p>
+        <p id="vbatHelp" hidden>
+          The V-BAT’s throttle stays where you leave it: hold <strong>W</strong> to speed up and <strong>S</strong> to slow down to a
+          hover, which a real one does standing on its tail. It starts 900 m up. Normal cruises at 54 knots, Sport reaches 81.
+        </p>
         <p id="sharkHelp" hidden>
           SHARK starts at 400 m. AS shows airspeed and GS shows ground speed. Slant range estimates the
           distance along the centre of the view to the terrain. Choose a zoom level below the feed.
@@ -272,7 +315,7 @@
       </dialog>
       <dialog id="mapPanel" aria-labelledby="mapTitle">
         <header>
-          <h2 id="mapTitle">Kramatorsk, Ukraine</h2>
+          <h2 id="mapTitle">Kramatorsk to Bakhmut, Ukraine</h2>
           <button class="close" aria-label="Close flight map">×</button>
         </header>
         <div class="plan">
@@ -280,13 +323,14 @@
             id="overview"
             width="960"
             height="960"
-            aria-label="20 km square flight map. Choose a new starting point or use the site list."
+            aria-label="40 km square flight map. Choose a new starting point or use the site list."
           ></canvas>
           <div>
-            <h3>20 × 20 km</h3>
+            <h3>40 × 40 km</h3>
             <p>
               Choose a point or a town. Gold markers are towns and districts. Scroll to zoom in on streets, parks, lakes
-              and hills. Squares are 2 km wide, 1 km when zoomed in.
+              and hills. Squares are 5 km wide, and smaller when zoomed in. Red is held by Russian troops: an approximate
+              front line from December 2026.
             </p>
             <label>Launch site<select id="site"></select></label>
             <label
@@ -307,6 +351,11 @@
         </div>
         <details>
           <summary>Map credits</summary>
+          <p>
+            Front line traced by hand from a picture of
+            <a href="https://liveuamap.com/" target="_blank" rel="noopener">liveuamap.com</a> in December 2026, to about 200 m. It
+            does not update. Where the Buk stands is made up.
+          </p>
           <p>
             Buildings, streets, water, land use and place names ©
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>
