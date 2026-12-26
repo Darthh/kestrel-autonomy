@@ -1,5 +1,6 @@
 // Python stepping API for independent policies and local software-in-the-loop processes.
 #include <pybind11/pybind11.h>
+#include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -21,6 +23,7 @@ using namespace kestrel;
 
 namespace {
 using Triple = std::array<double, 3>;
+using Matrix = py::array_t<double, py::array::c_style | py::array::forcecast>;
 Triple xyz(const Vec3& v) { return {v.x(), v.y(), v.z()}; }
 std::array<double, 4> wxyz(const Quat& q) { return {q.w(), q.x(), q.y(), q.z()}; }
 
@@ -110,9 +113,20 @@ class World {
   std::vector<std::unique_ptr<Body>> bodies;
   FlightFaults faults;
   std::string contact;
+  std::vector<Vec3> before;
+  mutable std::mutex mutex;
+
+  // Never wait with the GIL held for a step that must reacquire it.
+  auto access() const {
+    std::unique_lock lock(mutex, std::try_to_lock);
+    if (!lock) throw std::runtime_error("World already in use by another call");
+    return lock;
+  }
+
+  double time() const { return static_cast<double>(ticks) / hz; }
 
   void advance(const std::vector<std::vector<double>>& commands, bool motors) {
-    std::vector<Vec3> before;
+    before.clear();
     for (const auto& b : bodies) before.push_back(b->vehicle.truth().p);
     faults.begin(s, time(), [&](auto apply) {
       for (auto& b : bodies) apply(b->vehicle);
@@ -172,9 +186,16 @@ class World {
       bodies.push_back(std::move(b));
     }
   }
-  double time() const { return static_cast<double>(ticks) / hz; }
-  const std::string& collision() const { return contact; }
+  double elapsed() const {
+    const auto guard = access();
+    return time();
+  }
+  std::string collision() const {
+    const auto guard = access();
+    return contact;
+  }
   py::list events() const {
+    const auto guard = access();
     using namespace pybind11::literals;
     py::list result;
     for (const auto& e : faults.events) {
@@ -185,6 +206,10 @@ class World {
     return result;
   }
   py::list sample() const {
+    const auto guard = access();
+    return rows();
+  }
+  py::list rows() const {
     py::list result;
     for (const auto& b : bodies) {
       auto row = b->sample();
@@ -198,7 +223,7 @@ class World {
     }
     return result;
   }
-  py::list step(const std::vector<std::vector<double>>& actions, int count, bool motors) {
+  void run(const std::vector<std::vector<double>>& actions, int count, bool motors) {
     if (!contact.empty()) throw std::runtime_error("world stopped on contact");
     if (actions.size() != bodies.size() || count < 1 || count > hz)
       throw std::invalid_argument("one action per vehicle, 1 tick through 1 second per step");
@@ -208,22 +233,62 @@ class World {
         if (!std::isfinite(u) || (motors ? u < 0 || u > 1 : std::abs(u) > 20))
           throw std::invalid_argument("thrust outside [0,1] or velocity outside +/-20 m/s");
     }
+    py::gil_scoped_release release;
     for (auto& b : bodies) b->saturated = false;
     for (int i = 0; i < count && contact.empty(); ++i) advance(actions, motors);
-    return sample();
   }
-  std::pair<std::vector<double>, std::vector<int>> scan(std::size_t index, const std::vector<Triple>& beams,
-                                                        double range, const Triple& offset) const {
+  py::list step(const std::vector<std::vector<double>>& actions, int count, bool motors) {
+    const auto guard = access();
+    run(actions, count, motors);
+    return rows();
+  }
+  py::array_t<double> stepArray(const Matrix& actions, int count, bool motors) {
+    const auto guard = access();
+    const auto u = actions.unchecked<2>();
+    if (u.shape(0) != static_cast<py::ssize_t>(bodies.size()) || u.shape(1) != (motors ? 4 : 3))
+      throw std::invalid_argument("expected one row of 4 thrusts or 3 velocities per vehicle");
+    std::vector<std::vector<double>> commands(bodies.size());
+    for (py::ssize_t i = 0; i < u.shape(0); ++i) commands[i].assign(&u(i, 0), &u(i, 0) + u.shape(1));
+    py::array_t<double> state({static_cast<int>(bodies.size()), 19});
+    run(commands, count, motors);
+    double* out = state.mutable_data();
+    for (const auto& b : bodies) {
+      const auto& x = b->nav->state();
+      for (double v : {x.p.x(), x.p.y(), x.p.z(), x.v.x(), x.v.y(), x.v.z(), x.q.w(), x.q.x(), x.q.y(), x.q.z(),
+                       b->imu.gyro.x(), b->imu.gyro.y(), b->imu.gyro.z(), b->imu.accel.x(), b->imu.accel.y(),
+                       b->imu.accel.z(), b->vehicle.battery().charge(), double(b->vehicle.onGround()), double(b->saturated)})
+        *out++ = v;
+    }
+    return state;
+  }
+  void trace(std::size_t index, const std::vector<Triple>& beams, double range, const Triple& offset,
+             double* ranges, int* labels) const {
+    const auto guard = access();
+    py::gil_scoped_release release;
     const auto& x = bodies.at(index)->vehicle.truth();
     const Vec3 origin = x.p + x.q * Vec3(offset[0], offset[1], offset[2]);
-    std::vector<double> ranges;
-    std::vector<int> labels;
     for (const auto& d : beams) {
       const auto hit = traceScene(terrain, s.boxes, origin, x.q * Vec3(d[0], d[1], d[2]), range);
-      ranges.push_back(hit.distance);
-      labels.push_back(hit.object);
+      *ranges++ = hit.distance;
+      *labels++ = hit.object;
     }
-    return {ranges, labels};
+  }
+  auto scan(std::size_t index, const std::vector<Triple>& beams, double range, const Triple& offset) const {
+    std::vector<double> ranges(beams.size());
+    std::vector<int> labels(beams.size());
+    trace(index, beams, range, offset, ranges.data(), labels.data());
+    return std::make_pair(std::move(ranges), std::move(labels));
+  }
+  auto scanArray(std::size_t index, const Matrix& directions, double range, const Triple& offset) const {
+    const auto d = directions.unchecked<2>();
+    if (d.shape(1) != 3) throw std::invalid_argument("expected N x 3 directions");
+    // Own the inputs across the GIL release, even if a different thread resizes the source.
+    std::vector<Triple> beams(d.shape(0));
+    for (py::ssize_t i = 0; i < d.shape(0); ++i) beams[i] = {d(i, 0), d(i, 1), d(i, 2)};
+    py::array_t<double> ranges(d.shape(0));
+    py::array_t<int> labels(d.shape(0));
+    trace(index, beams, range, offset, ranges.mutable_data(), labels.mutable_data());
+    return std::make_pair(std::move(ranges), std::move(labels));
   }
 };
 }  // namespace
@@ -234,9 +299,13 @@ void bindFlightWorld(py::module_& m) {
            py::arg("config"), py::arg("seed"), py::arg("pads"), py::arg("hz") = 200, py::arg("visual_odometry") = false)
       .def("sample", &World::sample)
       .def("step", &World::step, py::arg("actions"), py::arg("ticks") = 1, py::arg("motors") = false)
+      .def("step_array", &World::stepArray, py::arg("actions"), py::arg("ticks") = 1, py::arg("motors") = false,
+           "Rows contain estimated p, v, attitude (wxyz), gyro, accel, charge, ground and saturated.")
+      .def("scan_array", &World::scanArray, py::arg("index"), py::arg("directions"), py::arg("max_range") = 120.0,
+           py::arg("offset") = Triple{0, 0, 0})
       .def("scan", &World::scan, py::arg("index"), py::arg("directions"), py::arg("max_range") = 120.0,
            py::arg("offset") = Triple{0, 0, 0})
-      .def_property_readonly("time", &World::time)
+      .def_property_readonly("time", &World::elapsed)
       .def_property_readonly("events", &World::events)
       .def_property_readonly("collision", &World::collision);
 }

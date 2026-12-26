@@ -301,7 +301,8 @@ int main(int argc, char** argv) {
 
     fs::create_directories(out_dir);
     std::ofstream out(out_dir / "telemetry.csv");
-    out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,pxx,pyy,pzz,pxy,pxz,pyz,syaw,aided\n" << std::fixed << std::setprecision(5);
+    out << "t,px,py,pz,vx,vy,vz,yaw,ex,ey,ez,evx,evy,evz,eyaw,pxx,pyy,pzz,pxy,pxz,pyz,syaw,aided,"
+           "qw,qx,qy,qz,eqw,eqx,eqy,eqz\n" << std::fixed << std::setprecision(5);
 
     std::optional<double> baro_offset, declination;
     int fused[3] = {0, 0, 0}, offered[3] = {0, 0, 0};  // a log's GPS, baro, mag: passed the gate / tried
@@ -375,7 +376,9 @@ int main(int argc, char** argv) {
         v3(x.p);
         v3(x.v);
         out << yawOf(x.q.toRotationMatrix()) << ',' << P(0, 0) << ',' << P(1, 1) << ',' << P(2, 2) << ',' << P(0, 1) << ','
-            << P(0, 2) << ',' << P(1, 2) << ',' << nav::yawSigma(x, P) << ',' << (position_aided ? 1 : 0) << '\n';
+            << P(0, 2) << ',' << P(1, 2) << ',' << nav::yawSigma(x, P) << ',' << (position_aided ? 1 : 0)
+            << std::setprecision(10) << ',' << truth.q.w() << ',' << truth.q.x() << ',' << truth.q.y() << ',' << truth.q.z()
+            << ',' << x.q.w() << ',' << x.q.x() << ',' << x.q.y() << ',' << x.q.z() << std::setprecision(5) << '\n';
       }
       if (!nav->state().p.allFinite()) throw std::runtime_error("filter diverged");
     }
