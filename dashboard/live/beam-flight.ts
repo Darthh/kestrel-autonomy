@@ -1,10 +1,10 @@
 // Flying an aircraft from the hangar round a KestrelBeam city, for fun: a light flight model, its two cameras and its picture.
 // The Drone Simulator flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
-import { decode, proxy, specs } from "./airframes.ts";
+import { decode, proxy, specs, topSpeed } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
-import { craftFragment, craftVertex } from "./beam-shaders.ts";
+import { craftFragment, craftVertex, plumeFragment, plumeVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
-import { jets, topSpeed } from "./jets.ts";
+import { fastest, jets } from "./jets.ts";
 import type { Jet } from "./jets.ts";
 
 /** What the sticks ask for, each from -1 to 1. */
@@ -31,6 +31,29 @@ const SIZES: Record<string, number> = {
   shahed238: 3.5, shahed136: 3.5, lancet: 1.65, switchblade600: 1.8, hx2: 1.2, warmate: 1.6, hornet: 2.2, harop: 3,
   fp1: 4, liutyi: 6.7, gerbera: 2.5, molniya: 1.5, ram2x: 2.3, fpv: 0.35,
 };
+/** How far it leans at most, in degrees, and how many degrees a second it rolls or, where it hovers, turns round.
+ *  Estimates: the makers publish neither. Fighter-like jets pull about 4 g, drones that stay up for a day bank gently. */
+const HANDLING: Record<string, [lean: number, rate: number]> = {
+  xbat: [78, 150], mq28: [76, 120], x47b: [65, 50], neuron: [65, 60], avenger: [55, 35], shahed238: [50, 60], rq4b: [25, 7],
+  mq9: [45, 20], mq1b: [40, 18], akinci: [40, 15], aksungur: [35, 14], tb2: [40, 25], mohajer6: [40, 25], ch95: [40, 22], wingloong2: [40, 18], hermes900: [35, 16],
+  vbat: [45, 60], rq7b: [45, 45], orlan10: [40, 45], leleka: [45, 60], shark: [45, 55],
+  lucas: [50, 60], shahed136: [45, 50], fp1: [40, 35], liutyi: [35, 30], gerbera: [45, 60], molniya: [45, 70],
+  lancet: [60, 120], switchblade600: [60, 120], hx2: [60, 120], warmate: [55, 100], hornet: [55, 90], harop: [60, 70], ram2x: [50, 80],
+  mavic3: [35, 100], evomax: [35, 100], bolt: [40, 120], fpv: [50, 180], vampire: [25, 45], ghostx: [30, 70], mq8b: [25, 35], mq8c: [25, 35],
+};
+/** The jets: where the nozzle ends, ahead and up, and half its height and width there, in the models' own units. Of two
+ *  engines, how far each lies from the middle. */
+export const JETS: Record<string, [ahead: number, up: number, high: number, wide: number, aside?: number]> = {
+  xbat: [-1.227, 0, 0.113, 0.113], avenger: [-1.391, 0.022, 0.036, 0.12], rq4b: [-0.755, 0.087, 0.038, 0.038], x47b: [-0.922, 0.058, 0.026, 0.165],
+  neuron: [-1.215, 0.046, 0.03, 0.15], mq28: [-1.493, 0.051, 0.085, 0.085], shahed238: [-1.507, 0.034, 0.06, 0.06],
+  f16: [-1.7, -0.02, 0.09, 0.09], f35: [-1.405, -0.014, 0.089, 0.089], fa18e: [-1.576, 0.012, 0.064, 0.064, 0.093], fa18c: [-1.631, -0.018, 0.061, 0.061, 0.094],
+  f15c: [-1.431, -0.054, 0.066, 0.066, 0.119], f15e: [-1.431, -0.054, 0.066, 0.066, 0.119], f15ex: [-1.444, -0.054, 0.075, 0.075, 0.119],
+};
+/** The X-BAT's F110 and the fighters light their afterburners above this throttle. The other jets have none. */
+const DRY = 0.7;
+export const burning = ({ id, jet, throttle }: Flight) => (jet || id === "xbat" ? clamp((throttle - DRY) / (1 - DRY), 0, 1) : 0);
+/** By what share the lip of the X-BAT's nozzle opens: half open at idle, drawn in at full dry power, wide open with the afterburner. */
+export const opening = ({ id, throttle }: Flight) => (id !== "xbat" ? 0 : throttle < DRY ? 0.1 - (0.34 * throttle) / DRY : -0.24 + (0.44 * (throttle - DRY)) / (1 - DRY));
 const G = 9.81,
   CEILING = 3000;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -48,6 +71,9 @@ export class Flight {
   /** Its fastest and, for a wing, its slowest speed, m/s. */
   declare top: number;
   declare slow: number;
+  /** HANDLING in radians. */
+  declare lean: number;
+  declare rate: number;
   declare p: Vec3;
   v: Vec3 = [0, 0, 0];
   /** Clockwise from north, nose up and right wing down, radians. */
@@ -57,6 +83,10 @@ export class Flight {
   throttle = 0.45;
   climb = 0;
   spin = 0;
+  /** Where the X-BAT's nozzle points its jet, up and to the right, as slopes. */
+  steer: [number, number] = [0, 0];
+  /** How fast it turns on the spot, radians a second. */
+  turning = 0;
   landed = false;
   crashed = false;
   /** Seconds in the air, and how many a full tank or battery gives.
@@ -72,7 +102,8 @@ export class Flight {
     this.hovers = proxy[id] === "multirotor";
     this.size = jet?.size ?? SIZES[id];
     this.ceiling = jet?.ceiling ?? CEILING;
-    this.top = jet ? topSpeed(jet, 0) : parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
+    [this.lean, this.rate] = jet ? [Math.acos(1 / jet.g), (jet.roll * Math.PI) / 180] : HANDLING[id].map((v) => (v * Math.PI) / 180);
+    this.top = jet ? fastest(jet, 0) : topSpeed(id);
     this.lasts = ((jet?.range ?? parseFloat(specs[id][3].replace(/[~,]/g, ""))) * 1000) / this.top;
     this.slow = jet ? jet.slow / 3.6 : this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
@@ -109,18 +140,8 @@ export class Flight {
     if (!this.landed) this.aloft += dt;
     // Without power it comes down, a wing in a glide.
     if (!this.fuel) input = { ...input, forward: this.hovers ? input.forward : -1, lift: Math.min(input.lift, -0.4) };
-    if (this.jet) input = this.inside(input);
-    let { turn } = input;
-    // Near the edge of the detailed city the aircraft comes round by itself, a fast one sooner.
-    const [x, y] = this.p,
-      { half } = this.world;
-    if (!this.jet && Math.max(Math.abs(x) - half[0], Math.abs(y) - half[1]) > -100 - 3 * this.speed) {
-      const off = Math.atan2(-x, -y) - this.yaw,
-        round = Math.atan2(Math.sin(off), Math.cos(off));
-      if (Math.abs(round) > 0.7) turn = Math.sign(round);
-    }
-    if (this.hovers) this.hover({ ...input, turn }, dt);
-    else this.wing({ ...input, turn }, dt);
+    if (this.hovers) this.hover(this.homeward(input), dt);
+    else this.wing(this.inside(input), dt);
     if (this.p[2] > this.ceiling) {
       this.p[2] = this.ceiling;
       this.v[2] = Math.min(0, this.v[2]);
@@ -129,13 +150,23 @@ export class Flight {
     this.move(dt);
   }
 
-  /** The way a jet turns to stay on the map, or 0 while it goes where it likes. */
+  /** Near the edge of the map what hovers comes round to its middle by itself. */
+  homeward(input: Input): Input {
+    const [x, y] = this.p,
+      { half } = this.world,
+      off = Math.atan2(-x, -y) - this.yaw,
+      round = Math.atan2(Math.sin(off), Math.cos(off));
+    if (Math.abs(round) < 0.7 || !half.some((far, i) => Math.abs(this.p[i]) + 100 + Math.max(0, this.v[i] * Math.sign(this.p[i])) * (3 + this.lean / this.rate) > far)) return input;
+    return { ...input, turn: Math.sign(round) };
+  }
+  /** The way a wing turns to stay on the map, or 0 while it goes where it likes. */
   coming = 0;
-  /** A jet's circle is kilometres wide, so it turns along the edge of the map just when it must. */
+  /** Its circle can be kilometres wide, so it turns along the edge just when it must. */
   inside(input: Input): Input {
     const { speed, yaw } = this,
-      radius = speed ** 2 / (G * Math.tan(this.bank));
-    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+      radius = speed ** 2 / (G * Math.tan(this.steepest())),
+      late = speed * (1 + this.lean / this.rate), // how far it goes before it is banked
+      [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
     const edges = [sin, cos].map((way, i) => {
       const side = Math.sign(this.p[i]) || 1;
       // How much of its speed leads off the map, which turn makes that less, and how far off the edge is.
@@ -145,7 +176,7 @@ export class Flight {
     if (!this.coming) {
       // How far each turn would swing beyond an edge. In a corner the short way round can be the wide one.
       const [left, right] = [-1, 1].map((turn) =>
-        Math.max(...edges.map(({ out, away, room }) => (out > 0 ? radius * (1 - turn * away * Math.sqrt(1 - out * out)) + 2 * speed * out - room : -Infinity))));
+        Math.max(...edges.map(({ out, away, room }) => (out > 0 ? radius * (1 - turn * away * Math.sqrt(1 - out * out)) + late * out - room : -Infinity))));
       if (Math.min(left, right) > 0) this.coming = right < left ? 1 : -1;
     }
     return this.coming ? { ...input, right: 0, turn: this.coming } : input;
@@ -157,36 +188,42 @@ export class Flight {
       return;
     }
     this.landed = false;
-    this.yaw += turn * 1.7 * dt;
+    this.turning = ease(this.turning, turn * this.rate, 5, dt);
+    this.yaw += this.turning * dt;
     const [s, c] = [Math.sin(this.yaw), Math.cos(this.yaw)],
       reach = Math.max(1, Math.hypot(forward, right));
     const [ahead, across] = [(forward / reach) * this.top, (right / reach) * this.top * 0.6];
-    const before = [...this.v];
-    this.v[0] = ease(this.v[0], s * ahead + c * across, 0.9, dt);
-    this.v[1] = ease(this.v[1], c * ahead - s * across, 0.9, dt);
+    // It speeds up, brakes and comes round only as hard as it can lean.
+    const most = G * Math.tan(this.lean),
+      change = [s * ahead + c * across, c * ahead - s * across].map((v, i) => (v - this.v[i]) * 0.9),
+      held = Math.min(1, most / Math.hypot(...change, 1e-6));
+    for (const i of [0, 1]) this.v[i] += change[i] * held * dt;
     this.v[2] = ease(this.v[2], lift * Math.min(14, this.top * 0.45), 2.2, dt);
     // It leans into its acceleration, and into the wind of its own speed.
-    const [ax, ay] = [0, 1].map((i) => (this.v[i] - before[i]) / dt + this.v[i] * 0.22);
-    this.pitch = ease(this.pitch, -clamp((s * ax + c * ay) / G, -0.6, 0.6), 7, dt);
-    this.roll = ease(this.roll, clamp((c * ax - s * ay) / G, -0.5, 0.5), 7, dt);
+    const [ax, ay] = [0, 1].map((i) => change[i] * held + (0.65 * most * this.v[i]) / this.top);
+    this.pitch = ease(this.pitch, -clamp(Math.atan((s * ax + c * ay) / G), -this.lean, this.lean), 7, dt);
+    this.roll = ease(this.roll, clamp(Math.atan((c * ax - s * ay) / G), -this.lean, this.lean), 7, dt);
   }
 
-  /** How far it banks in its tightest level turn. A jet's wings carry no more than its limit, and less than that when it is slow. */
-  get bank() {
-    return this.jet ? Math.acos(1 / clamp((this.speed / (0.85 * this.slow)) ** 2, 1.05, this.jet.g)) : 1.15;
+  /** The steepest bank that its wings still carry it in at this speed. */
+  steepest() {
+    return Math.min(this.lean, Math.acos(Math.min(0.99, (this.slow * 0.8) ** 2 / Math.max(this.speed, 1) ** 2)));
   }
   wing({ forward, right, turn, lift }: Input, dt: number) {
     const { jet } = this;
-    if (jet) this.top = topSpeed(jet, this.p[2]);
+    if (jet) this.top = fastest(jet, this.p[2]);
     this.throttle = clamp(this.throttle + forward * 0.45 * dt, 0, 1);
-    this.roll = ease(this.roll, clamp(right + turn, -1, 1) * this.bank, 3, dt);
+    const wanted = clamp(right + turn, -1, 1) * this.steepest();
+    this.roll += clamp((wanted - this.roll) * 3, -this.rate, this.rate) * dt;
     this.climb = ease(this.climb, lift * 0.55, 2.2, dt);
     const speed = this.speed;
-    // A drone turns four times as tightly as a real one would, so that it can stay inside the city. A fighter needs no help.
-    this.yaw += (((jet ? 1 : 4) * G * Math.tan(this.roll)) / Math.max(speed, 20)) * dt;
+    if (this.id === "xbat") this.steer = [lift + 0.6 * Math.abs(right + turn), right + turn].map((v, i) => ease(this.steer[i], clamp(v, -1, 1) * 0.2, 5, dt)) as [number, number];
+    // A level, coordinated turn: the bank and the speed alone say how tight it is. Pulling hard costs speed.
+    const pull = Math.tan(this.roll);
+    this.yaw += ((G * pull) / speed) * dt;
     let gain = ease(speed, this.speedAsked(), 0.6, dt) - speed;
     if (jet) gain = clamp(gain, -0.8 * G * dt, G * dt); // about what its engines push and its brakes hold
-    this.v = this.ahead(Math.max(this.slow * 0.8, speed + gain - 0.35 * G * Math.sin(this.climb) * dt));
+    this.v = this.ahead(Math.max(this.slow * 0.8, speed + gain - G * (0.35 * Math.sin(this.climb) + (jet ? 0.012 : 0.03) * pull ** 2) * dt));
     this.pitch = this.climb + 0.04 + 0.1 * Math.abs(this.roll) * (1 - this.throttle);
   }
 
@@ -274,8 +311,8 @@ export class Chase {
   }
 }
 
-/** One program draws all aircraft of a scene. */
-const paints = new WeakMap<BeamScene, Program>();
+/** One program draws all aircraft of a scene, and another their jets. */
+const paints = new WeakMap<BeamScene, { craft: Program; plume: Program }>();
 /** An aircraft in the scene, and its shadow on what lies below. */
 export class Craft implements Actor {
   flight: Flight | null = null;
@@ -303,7 +340,7 @@ export class Craft implements Actor {
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
     if (this.id !== id) return; // another was asked for meanwhile, or it has left
-    if (!paints.has(this.scene)) paints.set(this.scene, this.scene.compile(craftVertex, craftFragment));
+    if (!paints.has(this.scene)) paints.set(this.scene, { craft: this.scene.compile(craftVertex, craftFragment), plume: this.scene.compile(plumeVertex, plumeFragment) });
     this.clear();
     const reach = [Infinity, -Infinity, Infinity, -Infinity];
     this.parts = parts
@@ -345,8 +382,8 @@ export class Craft implements Actor {
     this.clear();
     this.scene.actors.splice(this.scene.actors.indexOf(this), 1);
   }
-  /** The canopy of a jet, over the sky and the city behind it. */
-  panes(scene: BeamScene, use: (p: Program) => void) {
+  /** The canopy of a fighter, over the sky and the city behind it. */
+  canopy(scene: BeamScene, use: (p: Program) => void) {
     const { gl } = this;
     if (this.ghost || !this.parts.some((part) => part.name === "Glass")) return;
     gl.enable(gl.BLEND);
@@ -362,9 +399,11 @@ export class Craft implements Actor {
     const { p, size, spin } = flight;
     const { forward, right, up } = flight.axes(),
       k = size / this.span,
-      paint = paints.get(this.scene)!,
+      paint = paints.get(this.scene)!.craft,
       at = paint.at;
     use(paint);
+    gl.uniform3f(at("petals"), -1.016, 0.213, opening(flight));
+    gl.uniform2fv(at("steer"), flight.steer);
     gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
     gl.uniform3fv(at("place"), p);
     gl.uniform1f(at("tip"), this.tip);
@@ -379,5 +418,58 @@ export class Craft implements Actor {
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
+  }
+  /** The canopy, and the jet or two behind it. */
+  glow(scene: BeamScene, use: (p: Program) => void, shot: Shot) {
+    this.canopy(scene, use);
+    const aside = JETS[this.flight?.id ?? ""]?.[4] ?? 0;
+    for (const side of aside ? [-aside, aside] : [0]) this.plume(scene, use, shot, side);
+  }
+  /** One jet, some way to the right of the middle. */
+  plume(scene: BeamScene, use: (p: Program) => void, { eye, near = 1 }: Shot, side: number) {
+    const { flight, gl } = this,
+      jet = flight && JETS[flight.id];
+    if (!jet || !this.parts.length || this.hidden || this.ghost || flight.crashed || !flight.fuel) return;
+    const { forward, right, up } = flight.axes(),
+      { throttle: power, steer } = flight,
+      k = flight.size / this.span,
+      burn = burning(flight),
+      [high, wide] = [jet[2], jet[3]].map((v) => v * k * (1 + opening(flight))),
+      size = 2 * Math.sqrt(high * wide),
+      long = size * (4 + 11 * power),
+      place = flight.p.map((v, i) => v + (forward[i] * jet[0] + up[i] * jet[1] + right[i] * side) * k) as Vec3,
+      { plume } = paints.get(this.scene)!,
+      { at } = plume;
+    // Out to the sides as far as it widens and is pushed.
+    const [y, z] = [high, wide].map((v, i) => 1.35 * (v + 0.045 * long) + Math.abs(steer[i]) * long);
+    use(plume);
+    gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right]);
+    gl.uniform3fv(at("place"), place);
+    gl.uniform3f(at("low"), -long, -y, -z);
+    gl.uniform3f(at("high"), 0.6 * size, y, z);
+    gl.uniform2f(at("mouth"), high, wide);
+    gl.uniform2fv(at("steer"), steer);
+    gl.uniform1i(at("flat_"), Number(high !== wide));
+    gl.uniform1f(at("power"), power);
+    gl.uniform1f(at("burn"), burn);
+    gl.bindVertexArray(null);
+    // From inside the box only its far sides show, and what lies before those does not hide it.
+    const off = eye.map((v, i) => v - place[i]),
+      [ahead, over, aside] = [forward, up, right].map((axis) => axis.reduce((sum, v, i) => sum + v * off[i], 0)),
+      within = ahead > -long - near && ahead < size + near && Math.abs(over) < y + near && Math.abs(aside) < z + near;
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(within ? gl.FRONT : gl.BACK);
+    if (within) gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    // The picture's alpha says what a pixel shows: leave it.
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.depthMask(false);
+    gl.drawArrays(gl.TRIANGLES, 0, 36);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.DEPTH_TEST);
+    const to = place.map((v, i) => v + (up[i] * steer[0] + right[i] * steer[1] - forward[i]) * long * 1.4) as Vec3;
+    scene.heat.push({ from: place, to, wide: Math.max(high, wide), power: 0.3 + 0.7 * power });
   }
 }

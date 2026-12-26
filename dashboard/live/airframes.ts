@@ -164,6 +164,8 @@ export const specs: Record<string, Specs> = {
   ram2x: ["~$15,000", "~150 km/h", "~1,500 m", "~30 km"],
   fpv: ["~$400", "~140 km/h", "~500 m", "~10 km"],
 };
+/** The fastest an aircraft flies, m/s. */
+export const topSpeed = (id: string) => parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
 // Battery-powered aircraft. The rest burn fuel, which the instruments label FUEL.
 export const electric = new Set([
   "ghostx", "bolt", "mavic3", "evomax", "vampire", "leleka", "shark",

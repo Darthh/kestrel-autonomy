@@ -20,6 +20,10 @@ import fine_allied
 import fine_asia
 import fine_cameras
 import fine_deltas
+import fine_f15
+import fine_f16
+import fine_f35
+import fine_hornets
 import fine_jets
 import fine_loiter
 import fine_models
@@ -55,7 +59,13 @@ palette = {
     **fine_loiter.PALETTE,
     **fine_reaper.PALETTE,
 }
+FIGHTERS = (fine_f16, fine_f35, fine_f15, fine_hornets)
 FINISH = {**fine_reaper.FINISH, **fine_models.FINISH}
+CLEAR = {}
+for _m in FIGHTERS:
+    palette |= _m.PALETTE
+    FINISH |= _m.FINISH
+    CLEAR |= _m.CLEAR
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire"}
 
@@ -74,13 +84,14 @@ def paint_library():
         shader.inputs["Base Color"].default_value = m.diffuse_color
         shader.inputs["Metallic"].default_value = m.metallic
         shader.inputs["Roughness"].default_value = m.roughness
+        shader.inputs["Alpha"].default_value = CLEAR.get(key, 1)
         materials[key] = m
     return materials
 
 
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
-           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, fine_reaper.PALETTE, TRIM]
+           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, fine_reaper.PALETTE, TRIM, *(m.PALETTE for m in FIGHTERS)]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -115,6 +126,8 @@ fleet = {
 }
 exhibits = {name: model for name, model in fine.items() if name not in fleet}
 catalogue = {**fleet, **exhibits}
+# The crewed jets, which only KestrelBeam flies: the hangar's gallery and the shared scene leave them out.
+jets = {name: model for m in FIGHTERS for name, model in m.EXHIBITS.items()}
 
 
 def viewport(center, distance):
@@ -183,7 +196,7 @@ def build(name):
     # Reset between models so Blender doesn't suffix shared part names. Standalone
     # files, including their lighting, must each have just one aircraft.
     scene = reset()
-    label, constructor = catalogue[name]
+    label, constructor = {**catalogue, **jets}[name]
     materials = paint_library()
     parts = []
     spinners = {}
@@ -234,7 +247,7 @@ def build(name):
     # Landing gear and shut bay doors take turns, so neither may leave its shadow on the airframe.
     gear, stowed = ([obj for obj in parts if obj.name.startswith(p)] for p in ("Gear_", "Stowed_"))
     airframe = [obj for obj in parts if obj not in gear and obj not in stowed]
-    if name in fine:
+    if name in fine or name in jets:
         contact_shadows(airframe, airframe)
         for own in filter(None, (gear, stowed)):
             contact_shadows(own, airframe + own)
@@ -269,7 +282,8 @@ def build(name):
     scene["About"] = f"Kestrel {label}. Illustrative, unarmed exterior. +X forward, +Z up."
     viewport((0, 0, 0), 3.7)
     save_studio(scene, SOURCE / (label + ".blend"), label, parts)
-    thumbnail(name)
+    if name in catalogue:
+        thumbnail(name)
 
 
 def thumbnail(name):
@@ -307,7 +321,7 @@ def assemble():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--only", choices=catalogue, help="Rebuild a standalone scene and GLB.")
+    mode.add_argument("--only", choices=[*catalogue, *jets], help="Rebuild a standalone scene and GLB.")
     mode.add_argument("--xbat-only", dest="only", action="store_const", const="xbat", help=argparse.SUPPRESS)
     mode.add_argument("--assemble", action="store_true", help="Combine the existing standalone scenes.")
     mode.add_argument("--exhibits", action="store_true", help="Only rebuild the display models and their GLBs.")

@@ -1,11 +1,11 @@
-// On every page but the landing page: ten minutes without an account, then a sign-in prompt over the
+// On every page but the landing page: twenty minutes without an account, then a sign-in prompt over the
 // page, which stays as it was. Someone signed in without a username is asked for one at once. And
 // twenty minutes without any input lead back to the landing page.
 // The time is kept in the browser, so this asks people to sign in; it does not protect the files.
 import { accountForm, accounts, type Accounts } from "./account.ts";
 
 const MINUTE = 60_000,
-  TRIAL = 10 * MINUTE,
+  TRIAL = 20 * MINUTE,
   IDLE = 20 * MINUTE,
   WARNING = MINUTE;
 const USED = "kestrel.trial-used"; // ms, in all tabs and visits together
@@ -107,13 +107,17 @@ function ask(state: Accounts, signedIn: () => void) {
   dialog.className = "account-gate";
   dialog.setAttribute("aria-labelledby", "account-title");
   const form = document.createElement("div"),
-    leave = document.createElement("a");
-  leave.href = here("./");
-  leave.textContent = "Back to the home page";
-  leave.className = "account-leave";
-  dialog.append(form, leave);
+    foot = document.createElement("footer");
+  for (const [page, text] of [["./", "Back to the home page"], ["privacy-policy.html", "Privacy Policy"], ["terms-of-use.html", "Terms of Use"]]) {
+    const link = document.createElement("a");
+    link.href = here(page);
+    link.textContent = text;
+    if (page !== "./") link.target = "_blank"; // the page behind keeps its flight
+    foot.append(link);
+  }
+  dialog.append(form, foot);
   accountForm(form, state, {
-    about: "Your 10 minutes are up. Sign in or create a free account to keep going. This page stays as you left it.",
+    about: "You’ve reached your free 20 minutes. Sign in or create a free account to keep going. This page stays as you left it.",
     popup: true,
     next: location.pathname + location.search + location.hash,
     done: finish,

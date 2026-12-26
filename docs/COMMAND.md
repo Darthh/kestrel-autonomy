@@ -79,7 +79,7 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 ### Fly a jet or a drone round the city
 
-**Fly** opens the hangar, which shows each aircraft with the flag of its lead developer's country. The fighter jets come first: they fly only in KestrelBeam. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
+**Fly** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones**, **Single-use drones** and **Jets**. The jets fly only in KestrelBeam. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
 
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
@@ -114,13 +114,13 @@ The instruments show the horizon, speed, climb, heading, pitch, roll, throttle, 
 | F-15C Eagle | 1,480 km/h | 2,655 km/h | 9 g | 19,800 m |
 | F-15E Strike Eagle, F-15EX Eagle II | 1,480 km/h | 2,655 km/h | 9 g | 18,290 m |
 
-A jet is fastest in thin air, so climb for its full speed. The figures are for a clean aircraft. Those high up are published; few sea-level speeds are, so these follow the airspeed limits quoted most. It gains at most 1 g along its path, about half a minute from cruising to top speed. It turns as tightly as its load limit allows and wider when it is slow, and the instruments show its Mach number. At the edge of the map it turns back by itself.
+A fighter is fastest in thin air, so climb for its full speed. The figures are for a clean aircraft. Those high up are published; few sea-level speeds are, so these follow the airspeed limits quoted most. It gains at most 1 g along its path, about half a minute from cruising to top speed. It turns as tightly as its load limit allows and wider when it is slow, and the instruments show its Mach number. Above 70% throttle it lights its afterburners.
 
 #### How real it is
 
-This is a light flight model for fun. Each aircraft has its real size and top speed. The drones turn more tightly than real ones, and nothing stalls. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
+This is a light flight model for fun. Each aircraft has its real size and top speed and never stalls. A wing turns as its bank and speed allow: at 60% throttle, a quarter turn takes the X-BAT 7 seconds, an MQ-9 16 and an RQ-4B 40. How steeply and how quickly each drone banks is an estimate by its kind, because the makers publish neither; the fighters bank to their published load limits. All jets show their exhaust, stronger with more throttle. Above 70% the X-BAT lights its afterburner too, and its nozzle draws in and opens as it does so. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
 
-### Race against your best run
+### Race against your best run, and everyone else's
 
 **Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly**.
 
@@ -134,7 +134,9 @@ This is a light flight model for fun. Each aircraft has its real size and top sp
 
 You start in the air a few seconds before the first ring. Fly through the orange ring; the next one is white. A tag shows how far it is, and an arrow points the way when it is out of view. The clock starts at the first ring and stops at the last, and a missed ring has to be flown through before the next one counts. **R** starts again.
 
-Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Times and ghosts are kept in your browser only: nobody else sees them, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a jet.
+Each aircraft has its own best time on each course, because a jet's says nothing about a quadcopter's. The best run flies along as a blue ghost, which is not solid. Your runs are kept in your browser, and clearing the site's data removes them. When they take up much room, the oldest ghosts go and their times stay. The courses are in [`beam-race.ts`](../dashboard/live/beam-race.ts), and a test flies each one with a quadcopter and a wing. Downtown Towers is too tight for a jet to stay on course.
+
+The hangar shows a **leaderboard** for the course and aircraft you picked: the ten best times, one for each pilot. Everyone can read it. A race you finish while signed in goes on it under your username if it is your best, and you are told your place. Times flown before you signed in stay on your device. The server ([`worker/races.ts`](../worker/races.ts)) takes the page's word for how long a race took and refuses only what the aircraft could not fly at its top speed, so someone who tampers with the page can put up a false time.
 
 ### See who else is flying
 

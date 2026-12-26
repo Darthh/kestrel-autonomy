@@ -1,12 +1,12 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
-import { aircraftFlag, countries, electric, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, specs } from "./airframes.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { project } from "./beam-labels.ts";
-import { Race, Rings, best, clock, haunt, keep, lineUp } from "./beam-race.ts";
-import type { Course, Run } from "./beam-race.ts";
+import { Race, Rings, best, clock, haunt, keep, leaders, lineUp } from "./beam-race.ts";
+import type { Board, Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { drawPFD } from "./hud.ts";
 import { jets, names, sound } from "./jets.ts";
@@ -75,15 +75,7 @@ export class Cockpit {
 
   hangar() {
     const list = $("aircraft"), dialog = $<HTMLDialogElement>("hangar");
-    const heading = (text: string) => {
-      const title = document.createElement("h3");
-      title.textContent = text;
-      list.append(title);
-    };
-    const ids = [...Object.keys(jets), ...hangarOrder(Object.keys(models).map((id) => ({ id }))).map(({ id }) => id)];
-    for (const [i, id] of ids.entries()) {
-      if (!i) heading("Fighter jets");
-      if (i && jets[ids[i - 1]] && !jets[id]) heading("Drones");
+    for (const id of Object.keys(names).sort((a, b) => names[a].localeCompare(names[b], "en", { numeric: true }))) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.id = id;
@@ -95,6 +87,7 @@ export class Cockpit {
       };
       list.append(button);
     }
+    for (const button of $("kinds").querySelectorAll("button")) button.onclick = () => this.sort(button.dataset.kind!);
     dialog.addEventListener("submit", (e) => {
       if (e.submitter?.getAttribute("value") === "fly") void this.fly();
     });
@@ -102,22 +95,53 @@ export class Cockpit {
     this.courses.forEach(({ name, rings }, i) => pick.append(new Option(`${name}, ${rings.length} rings`, String(i))));
     pick.onchange = () => this.standing();
   }
+  /** List one kind of aircraft, or all. The first of them is picked if the last pick is of another kind. */
+  sort(kind: string) {
+    for (const button of $("kinds").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
+    const buttons = [...$("aircraft").querySelectorAll("button")];
+    for (const button of buttons) button.hidden = !!kind && (jets[button.dataset.id!] ? "jets" : hangarGroup(button.dataset.id!)) !== kind;
+    const listed = buttons.filter((b) => !b.hidden).map((b) => b.dataset.id!);
+    this.show(listed.includes(this.pick) ? this.pick : listed[0]);
+  }
   /** The course picked in the hangar. */
   picked() {
     return this.courses[Number($<HTMLSelectElement>("course").value || -1)] ?? null;
   }
-  /** The best time of the aircraft in the hangar on the course picked there. */
+  /** The best time of the aircraft in the hangar on the course picked there, and everyone's. */
   standing() {
     const course = this.picked(),
-      run = course && best(course, this.pick);
-    $("standing").textContent = !course ? "" : run ? `Your best: ${clock(run.time)}` : "No time yet with this aircraft";
+      id = this.pick,
+      run = course && best(course, id);
+    $("standing").textContent = !course ? "" : run ? `Best on this device: ${clock(run.time)}` : "No time yet with this aircraft";
+    if (!course) $("board").hidden = true;
+    else void leaders(course, id).then((board) => course === this.picked() && id === this.pick && this.list(board === "guest" ? null : board));
+  }
+  /** Show a leaderboard in the hangar, or none where there is no server. */
+  list(board: Board | null) {
+    $("board").hidden = !board;
+    if (!board) return;
+    const { you, top, mine } = board;
+    $("leaders").replaceChildren(
+      ...top.map(({ name, time }, i) => {
+        const row = document.createElement("li"),
+          took = document.createElement("small");
+        took.textContent = clock(time);
+        row.append(name, took);
+        row.dataset.place = String(i + 1);
+        if (mine?.place === i + 1) row.setAttribute("aria-current", "true");
+        return row;
+      })
+    );
+    $("rank").textContent = !top.length ? "Nobody has a time with this aircraft yet." : mine && mine.place > top.length ? `You are number ${mine.place} with ${clock(mine.time)}.` : "";
+    $("enlist").hidden = !!you;
   }
   /** Open the hangar, on the first course for someone who wants to race. */
   choose(race = !!this.course) {
     this.keys.clear();
     $<HTMLSelectElement>("course").value = race ? String(Math.max(0, this.courses.indexOf(this.course!))) : "";
     $<HTMLDialogElement>("hangar").showModal();
-    this.show(this.flight?.id ?? this.pick);
+    this.pick = this.flight?.id ?? this.pick;
+    this.sort("");
   }
   /** Show one aircraft of the hangar, turning slowly. */
   show(id: string) {
@@ -198,7 +222,12 @@ export class Cockpit {
     const { record } = this,
       gap = record ? race.time - record.time : 0;
     keep(race.course, id, race);
-    this.say(`Finished in ${clock(race.time)}. ${!record ? "Your first time here." : gap < 0 ? `New best, ${clock(-gap)} faster.` : `${clock(gap)} behind your best.`} ${matchMedia("(pointer:coarse)").matches ? "" : "R or "}Restart to race again.`, 20);
+    const say = (place: string) =>
+      this.say(`Finished in ${clock(race.time)}. ${!record ? "Your first time here." : gap < 0 ? `New best, ${clock(-gap)} faster.` : `${clock(gap)} behind your best.`} ${place}${matchMedia("(pointer:coarse)").matches ? "" : "R or "}Restart to race again.`, 20);
+    say("");
+    void leaders(race.course, id, race.time).then((board) => {
+      if (board && this.race === race) say(board === "guest" ? "Sign in to put your next time on the leaderboard. " : `You are number ${board.mine!.place} on the leaderboard. `);
+    });
   }
   look(first = !this.chase?.first) {
     if (!this.chase) return;

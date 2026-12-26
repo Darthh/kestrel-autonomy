@@ -42,7 +42,7 @@ const words: Record<Mode, { title: string; about: string; submit: string; ask: s
   "sign-in": { title: "Sign in", about: "Welcome back.", submit: "Sign in", ask: "New to Kestrel?", other: "Create an account", to: "sign-up" },
   "sign-up": { title: "Create your account", about: "It’s free. We’ll email you a code to confirm your address.", submit: "Create account", ask: "Already have an account?", other: "Sign in", to: "sign-in" },
   reset: { title: "Set a new password", about: "We’ll email you a code to confirm it’s you.", submit: "Send code", ask: "Remembered it?", other: "Sign in", to: "sign-in" },
-  username: { title: "Choose a username", about: "Other people see it over your drone in KestrelBeam. Your email stays private.", submit: "Save username", ask: "", other: "", to: "username" },
+  username: { title: "Choose a username", about: "Other people see it over your drone and beside your race times in KestrelBeam. Your email stays private.", submit: "Save username", ask: "", other: "", to: "username" },
   verify: { title: "Check your email", about: "", submit: "Verify email", ask: "No code? Check your spam folder.", other: "Start over", to: "sign-up" },
 };
 

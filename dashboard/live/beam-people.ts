@@ -220,7 +220,11 @@ export class People {
         continue;
       }
       if (pilot.flight?.id !== aircraft) pilot.flight = new Flight(aircraft, this.world, [0, 0], 0);
-      Object.assign(pilot.flight, place);
+      // Nobody sends the throttle: how fast someone goes says enough for the jet behind.
+      const { flight } = pilot,
+        speed = Math.hypot(...place.p.map((v, i) => v - flight.p[i])) / Math.max(dt, 0.001);
+      flight.throttle += (Math.max(0, Math.min(1, (speed - flight.slow) / (flight.top - flight.slow))) - flight.throttle) * Math.min(1, dt * 2);
+      Object.assign(flight, place);
       pilot.flight.spin += dt * 38;
     }
     this.list();

@@ -5,7 +5,7 @@ import { decode, models, previewPoints } from "../../dashboard/live/airframes.ts
 import { engine } from "../../dashboard/live/beam-audio.ts";
 import { Flight } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
-import { jets, names, sound, topSpeed } from "../../dashboard/live/jets.ts";
+import { fastest, jets, limit, names, sound } from "../../dashboard/live/jets.ts";
 
 /** Flat ground as wide as an area of KestrelBeam. */
 const world: World = { half: [28000, 21500], ground: () => 10, parts: () => [] };
@@ -24,16 +24,17 @@ test("the fighter jets are KestrelBeam's alone", () => {
 
 test("a jet reaches its real top speeds, low down and high up, and takes its time", () => {
   for (const [id, jet] of Object.entries(jets)) {
-    const flight = new Flight(id, world, [0, -15000], 0);
+    const flight = new Flight(id, { ...world, half: [1e6, 1e6] }, [0, 0], 0); // no edge to turn at
     const before = flight.speed;
     fly(flight, { forward: 1 }, 5);
     assert.ok(flight.speed < before + 5.1 * 9.81, `${id} speeds up at 1 g at most`);
     fly(flight, { forward: 1 }, 40);
-    near(flight.speed * 3.6, topSpeed(jet, flight.p[2]) * 3.6, 0.01, id);
+    near(flight.speed * 3.6, fastest(jet, flight.p[2]) * 3.6, 0.01, id);
     near(flight.speed * 3.6, jet.low, 0.02, `${id} low down`);
     flight.p[2] = 11500;
     fly(flight, { forward: 1 }, 60);
     near(flight.speed * 3.6, jet.high, 0.01, `${id} high up`);
+    near(limit(id) * 3.6, jet.high, 1e-9, `${id} at most`);
     fly(flight, { lift: 1 }, 120);
     near(flight.p[2], jet.ceiling, 0.001, `${id} stops at its ceiling`);
   }
@@ -44,9 +45,9 @@ test("a jet reaches its real top speeds, low down and high up, and takes its tim
 test("a jet turns as tightly as its load limit allows, and wider when it is slow", () => {
   for (const [id, jet] of Object.entries(jets)) {
     const flight = fly(new Flight(id, world, [0, 0], 0), { forward: 1 }, 20);
-    fly(flight, { right: 1 }, 3);
+    fly(flight, { forward: 1, right: 1 }, 3);
     const yaw = flight.yaw, { speed } = flight;
-    fly(flight, { right: 1 }, 1);
+    fly(flight, { forward: 1, right: 1 }, 1);
     near(((flight.yaw - yaw) * speed) / 9.81, Math.sqrt(jet.g ** 2 - 1), 0.05, `${id} in g`);
     const slow = fly(new Flight(id, world, [0, 0], 0), { forward: -1 }, 40);
     fly(slow, { right: 1 }, 3);
@@ -54,10 +55,10 @@ test("a jet turns as tightly as its load limit allows, and wider when it is slow
   }
 });
 
-test("a jet at full speed comes round before it leaves the map, at any height", () => {
-  for (const id of Object.keys(jets))
+test("the fastest aircraft come round before they leave the map, at any height", () => {
+  for (const id of ["xbat", "rq4b", ...Object.keys(jets)])
     for (const height of [200, 12000])
-      for (const yaw of [0, 0.8, 2.6]) {
+      for (const yaw of [0, 0.8, 2.1, 2.6, 4.9]) {
         const flight = new Flight(id, world, [0, 0], yaw);
         flight.p[2] = height;
         let out = -Infinity;
@@ -65,8 +66,7 @@ test("a jet at full speed comes round before it leaves the map, at any height", 
           fly(flight, { forward: 1, right: k % 90 < 20 ? 0.3 : 0 }, 1);
           out = Math.max(out, Math.abs(flight.p[0]) - world.half[0], Math.abs(flight.p[1]) - world.half[1]);
         }
-        // At Mach 2.5 the circle is 12 km wide, and nothing up there shows where the map ends.
-        assert.ok(!flight.crashed && out < (height < 1000 ? 100 : 1500), `${id} at ${height} m went ${out} m beyond the edge`);
+        assert.ok(!flight.crashed && out < 100, `${id} at ${height} m went ${out} m beyond the edge`);
       }
 });
 
