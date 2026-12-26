@@ -179,9 +179,9 @@ test("the sun rises in the east, stands in the south at noon and fills the shado
   }
 });
 
-test("KestrelBeam sits after Drone Simulator, and the master lights sit left of the survey lanes", () => {
+test("KestrelBeam sits after the two sims, and the master lights sit left of the survey lanes", () => {
   const page = file("index.html").toString();
-  assert.match(page, /data-go="drone-simulator">Drone Simulator<\/button>\s*<button data-go="kestrelbeam">KestrelBeam</);
+  assert.match(page, /data-go="ukraine-sim">Ukraine Sim<\/button>\s*<button data-go="v-bat-sim">V-BAT Sim<\/button>\s*<button data-go="kestrelbeam">KestrelBeam</);
   const order = ['</header>', 'id="masterWarning"', 'id="masterCaution"', "Survey lanes</small>"].map((s) => page.indexOf(s));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });

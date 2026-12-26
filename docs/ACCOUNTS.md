@@ -84,7 +84,7 @@ Cloudflare charges for each request that reaches the Worker: the pages, `/api/`,
 
 **At Cloudflare's edge, before the Worker.** Only this one keeps the bill down, since a request refused by the Worker has been charged already. It is a rate limiting rule of the domain, which `wrangler deploy` does not set. In the dashboard: *kestrel-autonomy.com → Security → Security rules → Create rule → Rate limiting rules*. The free plan has one rule, by address, over 10 seconds:
 
-- Expression: `(http.request.uri.path in {"/" "/guide" "/privacy-policy" "/terms-of-use" "/sign-in" "/monte-carlo" "/live/" "/live/lab" "/live/pilot" "/live/beam" "/live/validation" "/mcp" "/a2a"}) or (starts_with(http.request.uri.path, "/api/"))`. Keep it like `run_worker_first` in `wrangler.jsonc`. A rule for every path would stop the station, which loads hundreds of files.
+- Expression: `(http.request.uri.path in {"/" "/guide" "/privacy-policy" "/terms-of-use" "/sign-in" "/monte-carlo" "/live/" "/live/lab" "/live/pilot" "/live/vbat" "/live/beam" "/live/validation" "/mcp" "/a2a"}) or (starts_with(http.request.uri.path, "/api/"))`. Keep it like `run_worker_first` in `wrangler.jsonc`. A rule for every path would stop the station, which loads hundreds of files.
 - More than 50 requests in 10 seconds from one address: block for 10 seconds.
 
 **In the Worker** (`worker/index.ts`), sparing the database, the email and the servers of KestrelBeam. Over the limit the answer is 429.

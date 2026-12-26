@@ -12,7 +12,7 @@ const USED = "kestrel.trial-used"; // ms, in all tabs and visits together
 const here = (file: string) => new URL(file, import.meta.url).href; // this script lies in the site's root
 
 let stirred = Date.now();
-// A page inside the station (KestrelBeam, the Drone Simulator, Monte Carlo) only passes its input on.
+// A page inside the station (KestrelBeam, Ukraine Sim, Monte Carlo) only passes its input on.
 let inside = false;
 try {
   inside = window !== top && top!.origin === origin;

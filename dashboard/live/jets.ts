@@ -1,4 +1,4 @@
-// The crewed fighter jets of KestrelBeam. They fly nowhere else, so the station and the Drone Simulator do not list them.
+// The crewed fighter jets of KestrelBeam. They fly nowhere else, so the station and Ukraine Sim do not list them.
 import { models, topSpeed } from "./airframes.ts";
 
 export interface Jet {

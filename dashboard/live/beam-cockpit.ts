@@ -284,7 +284,7 @@ export class Cockpit {
     pad.addEventListener("pointermove", (e) => pad.hasPointerCapture(e.pointerId) && point(e));
     for (const type of ["pointerup", "pointercancel"] as const) pad.addEventListener(type, () => set(0, 0));
   }
-  /** Keys, sticks and gamepad together, laid out as in the Drone Simulator. */
+  /** Keys, sticks and gamepad together, laid out as in Ukraine Sim. */
   sample(): Input {
     const pad = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.axes.length > 3);
     const axis = (i: number) => {

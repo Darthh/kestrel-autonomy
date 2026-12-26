@@ -1,4 +1,4 @@
-"""Rebuild the Drone Simulator map: 20 x 20 km of Kramatorsk, Ukraine and its villages, from public data.
+"""Rebuild the Ukraine Sim map: 20 x 20 km of Kramatorsk, Ukraine and its villages, from public data.
 
 Run python tools/build_flight_map.py DIRECTORY to cache the source data (about 1.3 GB) in DIRECTORY.
 Requires numpy, scipy, opencv-python-headless, Pillow, requests, rasterio, shapely, pyarrow and mapbox_earcut.

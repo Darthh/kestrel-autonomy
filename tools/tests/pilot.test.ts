@@ -270,10 +270,10 @@ test("The same stable trees drive rendering and collisions", () => {
   }
 });
 
-test("Drone Simulator sits after Monte Carlo and all flight assets are available offline", () => {
+test("Ukraine Sim sits after Monte Carlo and all flight assets are available offline", () => {
   assert.match(
     file("index.html").toString(),
-    /data-go="monte-carlo">Monte Carlo<\/button>\s*<button data-go="drone-simulator">Drone Simulator/
+    /data-go="monte-carlo">Monte Carlo<\/button>\s*<button data-go="ukraine-sim">Ukraine Sim/
   );
   const manifest = file("offline.ts").toString();
   for (const name of [

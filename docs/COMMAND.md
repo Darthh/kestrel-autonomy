@@ -6,7 +6,7 @@ Kestrel runs a seeded civilian research simulation in your browser. The aircraft
 
 ## Fly a quadcopter
 
-Open [Drone Simulator](https://kestrel-autonomy.com/live/#drone-simulator) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over the streets of Kramatorsk. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
+Open [Ukraine Sim](https://kestrel-autonomy.com/live/#ukraine-sim) beside **Monte Carlo** in Chrome with graphics acceleration enabled. You start in a hover 38 m over the streets of Kramatorsk. The station pauses your mission and keeps your draft. Leaving the flight view or switching browser tabs pauses the quad.
 
 Follow the gold arrows to Lazurnyi Field, 2.05 km away on the edge of the city. The mini-map zooms in as you approach. In Normal, release the sticks to slow down before the pad. When the guidance turns green, descend gently inside the 24 m circle. A soft landing elsewhere lets you take off again. Open **Mission** to restart the route or switch to free flight.
 
@@ -51,9 +51,46 @@ The map holds 20 × 20 km of Kramatorsk, Ukraine, with its villages, fields, cha
 
 The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 
+## Fly a night patrol from a Coast Guard cutter
+
+Open [V-BAT Sim](https://kestrel-autonomy.com/live/#v-bat-sim) between **Ukraine Sim** and **KestrelBeam**. You stand on the flight deck of the national security cutter Stone at two in the morning, north of the Galápagos. Two smuggling boats without lights cross a box of 40 × 40 km, a fast skiff and a low-profile vessel. Fishermen and a container ship are there too. The patrol is fictional and differs each time.
+
+1. **Launch the V-BAT.** It climbs on its tail and tips over onto its wing.
+2. **Sea search** (**V**) scans the half of the sea ahead and flies an expanding square. New contacts appear on the radar and in the list. **5×** and **20×** speed up time. It returns to 1× when a boat runs or a boarding team arrives.
+3. Select a contact and press **Track** (**T**). The camera follows it. Boats without lights only show in **Infrared** (**I**). Get closer or zoom in until the name of its type appears. Within 1 km a smuggler hears the drone and runs, so **Orbit** (**O**) circles at 1.8 km.
+4. Send an alert, as many as you need: **1** suspect vessel, send a boat, **2** it is running, **3** packages overboard, **4** request the helicopter, **5** harmless, stand down. A wrong alert costs points, and the trip of a boat.
+5. **Ping** (**P**) marks the place in the reticle. Boats steer to the last position you saw. When they cannot find the target, they ask for a ping.
+
+| Key | Action |
+|---|---|
+| **A** / **D** | Turn the drone |
+| **W** / **S** | Faster, slower |
+| **Q** / **E** | Climb, descend |
+| **C** | Camera or the view from behind the drone |
+| **B** | Heat in white or black |
+| Drag or arrow keys | Look around, which lets go of a tracked contact |
+| Scroll, **+** / **−** | Zoom |
+| **N** | Next contact |
+| **Space** | Launch, then pause |
+
+The radar has north up and the drone in the middle. Its antenna turns once in 2.5 seconds, and echoes fade until it comes round again. A line shows where a contact will be in three minutes. Water that the sea search has covered turns blue. Select open water to fly there.
+
+These figures are published:
+
+| What | Figure | Source |
+|---|---|---|
+| V-BAT | More than 12 hours, ducted fan, launch from a 15 × 15 ft deck, infrared camera | [Shield AI](https://shield.ai/v-bat/) |
+| Passive wide-area sea search | The idea of ViDAR, a camera that finds small dark vessels over a wide area | [Shield AI](https://shield.ai/vidar/) |
+| Legend-class cutter | 418 ft long, 54 ft wide, 28 kn | [Coast Guard](https://www.dcms.uscg.mil/Portals/10/CG-9/Acquisition%20PDFs/Factsheets/NSC_0625.pdf) |
+| Long Range Interceptor and Over the Horizon boat | 35 ft and 26 ft, both 40 kn | [Coast Guard](https://www.dcms.uscg.mil/Portals/10/CG-9/Acquisition%20PDFs/Factsheets/CutterBoats_0822.pdf) |
+| V-BAT aboard the Stone | Drug patrols in the eastern Pacific in 2025 | [Defense News](https://www.defensenews.com/unmanned/2025/11/21/this-drone-is-helping-the-coast-guard-track-down-drug-smugglers/) |
+| MH-65 helicopter | Hails, fires warning shots, then disables the engines | [HITRON](https://en.wikipedia.org/wiki/Helicopter_Interdiction_Tactical_Squadron) |
+
+These are estimates: the V-BAT's cruise of 54 kn and top speed of 81 kn, rounded from secondary sources, its climb and bank, the speeds of the smugglers (skiff 18 and 34 kn, low-profile vessel 10 and 13 kn), the helicopter's 140 kn, how far off each sensor picks up a vessel and how far off a drone is heard. The vessels are simplified models. The simulation leaves out weather, sea state limits and the landing back on the cutter.
+
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Drone Simulator**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
+Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **V-BAT Sim**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
 
 | Area | Holds |
 | --- | --- |
@@ -120,7 +157,7 @@ What moves on the real aircraft moves here too: ailerons, flaps or flaperons, le
 
 #### How real it is
 
-This is a light flight model for fun. Each aircraft has its real size and top speed and never stalls. A wing turns as its bank and speed allow: at 60% throttle, a quarter turn takes the X-BAT 7 seconds, an MQ-9 16 and an RQ-4B 40. How steeply and how quickly each drone banks is an estimate by its kind, because the makers publish neither; the fighters bank to their published load limits. All jets show their exhaust, stronger with more throttle. Above 70% the X-BAT lights its afterburner too, and its nozzle draws in and opens as it does so. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Drone Simulator** for real rotor dynamics.
+This is a light flight model for fun. Each aircraft has its real size and top speed and never stalls. A wing turns as its bank and speed allow: at 60% throttle, a quarter turn takes the X-BAT 7 seconds, an MQ-9 16 and an RQ-4B 40. How steeply and how quickly each drone banks is an estimate by its kind, because the makers publish neither; the fighters bank to their published load limits. All jets show their exhaust, stronger with more throttle. Above 70% the X-BAT lights its afterburner too, and its nozzle draws in and opens as it does so. The V-BAT and X-BAT fly as fixed wings. Buildings and bridges are solid. Trees and traffic are not. Use the **Ukraine Sim** for real rotor dynamics.
 
 ### Race against your best run, and everyone else's
 

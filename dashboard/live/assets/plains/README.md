@@ -1,6 +1,6 @@
 # Kramatorsk practice map
 
-The Drone Simulator flies over a 20,000 m square of Donetsk Oblast, Ukraine: the city of Kramatorsk with its villages, fields, chalk hills and lakes. Local east and north are relative to the centre, Myru Square (UTM zone 37N, 395920 E, 5399400 N). The edges are 10,000 m from the centre. The compass uses grid north and distances use projected metres.
+Ukraine Sim flies over a 20,000 m square of Donetsk Oblast, Ukraine: the city of Kramatorsk with its villages, fields, chalk hills and lakes. Local east and north are relative to the centre, Myru Square (UTM zone 37N, 395920 E, 5399400 N). The edges are 10,000 m from the centre. The compass uses grid north and distances use projected metres.
 
 `tools/build_flight_map.py` builds everything here, with the mechanics that KestrelBeam uses for San Diego: real building outlines, hipped roofs and bridges in the section format of `beam-model.ts`. San Diego also has open 0.3 m aerial photos and laser scans. Neither exists for Kramatorsk, so the ground and the heights come from other sources.
 

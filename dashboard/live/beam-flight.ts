@@ -1,5 +1,5 @@
 // Flying an aircraft from the hangar round a KestrelBeam city, for fun: a light flight model, its two cameras and its picture.
-// The Drone Simulator flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
+// Ukraine Sim flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
 import { decode, proxy, specs, topSpeed } from "./airframes.ts";
 import type { MeshPart } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
