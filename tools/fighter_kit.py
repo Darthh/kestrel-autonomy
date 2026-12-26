@@ -219,6 +219,7 @@ class Foil:
         def axle(y):
             front, chord = sample(self.rows, y)[:2]
             u = (hinge(y) - front) / chord
+            assert 0 < u < 1, f"The {kind}'s hinge leaves the wing at span {y}"
             top, low = self.at(y, u, 1), self.at(y, u, -1)
             return u, chord, (top + low) / 2, (top - low).normalized(), (top - low).length / 2
         arc = [pi / 2 - i * pi / 10 for i in range(11)]
