@@ -997,7 +997,9 @@ export function drawMap(
     c.fillStyle = white;
     c.font = mono(full ? 21 : 27);
     if (brief) {
-      c.fillText(strike ? "Search area: " + strike.area.name : "Search area: a new one each time", x(spot.x), y(spot.y) - RADIUS * scale - 24);
+      const label = strike ? "Search area: " + strike.area.name : "Search area: a new one each time",
+        half = c.measureText(label).width / 2 + 16;
+      c.fillText(label, clamp(x(spot.x), half, w - half), y(spot.y) - RADIUS * scale - 24);
       c.fillText("Base: " + pad.name, clamp(x(pad.x), 190, w - 190), y(pad.y) - 34);
       c.save();
       c.strokeStyle = gold;
