@@ -7,6 +7,29 @@
 
 using namespace kestrel;
 
+TEST(Vehicle, SamplingAnExtraSensorNeverChangesWindOrOtherSensors) {
+  const Terrain flat;
+  for (const bool dryden : {false, true}) {
+    WindSpec wind;
+    wind.dryden = dryden;
+    Rng one(42), two(42);
+    Vehicle a({}, wind, flat, one), b({}, wind, flat, two);
+    for (int i = 0; i < 400; ++i) {
+      if (i % 40 == 0) a.gpsPosition();
+      if (i % 10 == 0) b.voVelocity();
+      if (i % 8 == 0) b.laserRange();
+      const auto left = a.step(Vec3(0, 0, -1), 0.005);
+      const auto right = b.step(Vec3(0, 0, -1), 0.005);
+      ASSERT_EQ(a.truth().wind, b.truth().wind);
+      ASSERT_EQ(a.truth().p, b.truth().p);
+      ASSERT_EQ(left.accel, right.accel);
+      ASSERT_EQ(left.gyro, right.gyro);
+      ASSERT_EQ(a.baroAltitude(), b.baroAltitude());
+      ASSERT_EQ(a.magYaw(), b.magYaw());
+    }
+  }
+}
+
 TEST(Battery, AWarmPackGivesUpEveryPercentItIsCharged) {
   Battery b;
   for (int k = 0; k < 1000; ++k) b.step(0.10, 0.1);  // 100 s of hover

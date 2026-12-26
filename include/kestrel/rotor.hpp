@@ -1,10 +1,21 @@
 #pragma once
 
+#include <array>
+#include <optional>
 #include <vector>
 
 #include "kestrel/math.hpp"
 
 namespace kestrel {
+
+// Bench coefficients at the reference air density, per rotor. Both force and
+// reaction torque are proportional to the square of shaft speed in RPM.
+struct RpmModel {
+  double max_rpm;
+  double tau_up, tau_down;           // s
+  double thrust_per_rpm2;             // N / RPM^2
+  double torque_per_rpm2;             // N m / RPM^2, magnitude
+};
 
 // A multirotor airframe: n rotors evenly spaced on arms in an X layout, spinning in
 // alternate directions. Mass and inertia are for the empty airframe; a payload scales both.
@@ -18,6 +29,8 @@ struct RotorSpec {
   double thrust_to_weight = 2.0;  // all rotors at full thrust, over the empty weight
   Vec2 cg = Vec2::Zero();  // horizontal centre of mass relative to hub, m
   double motor_tau = 0.04;        // s, rotor thrust spin-up time constant
+  std::optional<RpmModel> rpm;
+  void setRpm(RpmModel model);  // derive the mixer and collective limits
 };
 
 // Six-degree-of-freedom rotorcraft: per-rotor thrust with a first-order motor lag, rigid-body
@@ -42,6 +55,9 @@ class Rotorcraft {
   // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
   // front right); even rotors spin counter-clockwise, odd ones clockwise.
   void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
+  // Absolute speed setpoints (RPM), available only for an RPM profile.
+  void stepRpm(const std::vector<double>& rpm, double mass_factor, double thrust_gain, double dt);
+  double rotorRpm(std::size_t rotor) const;
   // Standing on the ground: level at `yaw` and not rotating. The rotors keep spinning up.
   void settle(double yaw);
 
@@ -71,6 +87,8 @@ class Rotorcraft {
 
  private:
   void updateAllocation();
+  void allocateInto(double thrust, const Vec3& torque, std::vector<double>& out) const;
+  void direct(const std::vector<double>& input, bool rpm, double mass_factor, double thrust_gain, double dt);
   // One substep: the motors toward `cmd` (N per rotor), then the rigid body.
   void integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h);
 
@@ -83,6 +101,8 @@ class Rotorcraft {
   std::vector<double> thrust_;  // N, actual (after the motor lag and any failure)
   std::vector<double> model_;      // N, the commands through the nominal motor lag
   std::vector<double> model_avg_;  // N, model_ averaged over the last step
+  std::vector<double> command_, actual_;  // N, scratch space sized once at construction
+  std::array<double, 6> rpm_{}, model_rpm_{};
   Mat3 R_ = Mat3::Identity();
   Vec3 w_ = Vec3::Zero();
   Vec3 thrust_avg_ = Vec3::Zero();

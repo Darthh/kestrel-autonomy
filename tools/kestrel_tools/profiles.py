@@ -44,9 +44,51 @@ def _lag(dt, step, delta):
     return high
 
 
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fit_motor(train, holdout):
+    """Fit per-rotor speed response and static loads, then replay an independent command trace."""
+    if digest(train) == digest(holdout):
+        raise ValueError("provide an independent holdout recording")
+
+    def bench(path):
+        rows = read(path, ("t_s", "command_rpm", "rpm", "thrust_n", "torque_nm"))
+        if len(rows[0]) < 10 or np.any(rows[1:] < 0):
+            raise ValueError("need at least ten nonnegative RPM and load samples")
+        delta = rows[1, :-1] - rows[2, :-1]
+        if min(np.count_nonzero(delta > 0), np.count_nonzero(delta < 0)) < 3:
+            raise ValueError("each recording needs rising and falling RPM")
+        return rows, delta
+
+    (t, cmd, rpm, thrust, torque), delta = bench(train)
+    dt, step = np.diff(t), np.diff(rpm)
+    up, down = (_lag(dt[m], step[m], delta[m]) for m in (delta > 0, delta < 0))
+    squared = rpm**2
+    kt, kq = (float(squared @ load / (squared @ squared)) for load in (thrust, torque))
+    if not (kt > 0 and .0001 <= kq/kt <= .5):
+        raise ValueError("nonphysical thrust or torque fit")
+    params = dict(motor_rpm_max=float(cmd.max()), motor_tau_up=up, motor_tau_down=down,
+                  thrust_per_rpm2=kt, torque_per_rpm2=kq)
+    (t, cmd, rpm, thrust, torque), _ = bench(holdout)
+    if cmd.max() > params["motor_rpm_max"]:
+        raise ValueError("holdout exceeds fitted command range")
+    modeled = np.empty_like(rpm)
+    modeled[0] = rpm[0]
+    for i, h in enumerate(np.diff(t)):
+        d = cmd[i]-modeled[i]
+        modeled[i+1] = modeled[i] + _step(h, d, up if d > 0 else down)
+
+    def rms(x):
+        return float(np.sqrt(np.mean(x[1:]**2)))
+
+    return dict(parameters=params, train_sha256=digest(train), holdout_sha256=digest(holdout),
+                held_out=dict(rpm_rmse=rms(modeled-rpm), thrust_rmse_n=rms(kt*modeled**2-thrust),
+                              torque_rmse_nm=rms(kq*modeled**2-torque)))
+
+
 def calibrate(train, holdout):
-    def digest(path):
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
     if digest(train) == digest(holdout):
         raise ValueError("provide an independent holdout recording")
     dt, step, delta, speed, drag = response(train)
@@ -147,10 +189,20 @@ if __name__ == "__main__":
     parser.add_argument("log", type=Path)
     parser.add_argument("--holdout", type=Path, help="fit a profile instead of importing weather")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--euroc-drag", action="store_true", help="fit only drag using two EuRoC directories")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--euroc-drag", action="store_true", help="fit only drag using two EuRoC directories")
+    modes.add_argument("--motor", action="store_true", help="fit a rotor RPM profile with a second bench recording")
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    if args.euroc_drag:
+    if args.motor:
+        if not args.holdout:
+            parser.error("--motor requires --holdout")
+        result = fit_motor(args.log, args.holdout)
+        args.output.with_suffix(".metrics.json").write_text(json.dumps(result, indent=2, allow_nan=False))
+        args.output.write_text(f"profile_schema = 1\nprofile_id = rpm-{result['train_sha256'][:12]}\n"
+                               f"profile_status = calibrated\nprofile_source = {result['train_sha256']}\nrotor_model = 1\n"
+                               + "".join(f"{k} = {v}\n" for k, v in result["parameters"].items()))
+    elif args.euroc_drag:
         if not args.holdout:
             parser.error("--euroc-drag requires --holdout")
         result = euroc_drag(args.log, args.holdout)

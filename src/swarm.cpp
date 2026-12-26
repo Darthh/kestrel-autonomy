@@ -583,9 +583,17 @@ struct SwarmWorld::Impl {
       const double since = t - tr.last_seen;
       const double sigma = std::sqrt(tr.positionCov().trace());
       if (since > kStaleAfter && (goal - position(i)).norm() < 2.0 * footprint && 2.0 * sigma > footprint) {
-        const double r = std::min(2.0 * sigma, 0.5 * footprint + 3.0 * (since - kStaleAfter));
-        const double angle = s.cruise_speed * (since - kStaleAfter) / std::max(r, footprint);
+        const double elapsed = since - kStaleAfter;
+        const double r = std::min(2.0 * sigma, 0.5 * footprint + 3.0 * elapsed);
+        // Integrate angular speed. Dividing total elapsed time by a growing
+        // radius made the angle approach a constant instead of sweeping the area.
+        const double angle = traffic ? s.cruise_speed / 3.0 * std::log1p(6.0 * elapsed / footprint)
+                                     : s.cruise_speed * elapsed / std::max(r, footprint);
         goal += r * Vec2(std::cos(angle), std::sin(angle));
+      }
+      if (traffic) {
+        goal.x() = std::clamp(goal.x(), s.survey[0], s.survey[2]);
+        goal.y() = std::clamp(goal.y(), s.survey[1], s.survey[3]);
       }
       if (s.threats != "none") goal = lookout(i, goal);
       agents[i]->mission().setWaypoints({Vec3(goal.x(), goal.y(), -agents[i]->scenario().altitude)}, {1});
@@ -737,8 +745,10 @@ struct SwarmWorld::Impl {
         const double moved = std::min(t - heard_at, nb.stops_in);
         nb.p += nb.v * moved;
         nb.stops_in -= moved;
-        // An old beacon is an uncertain one: the neighbour may have turned since it was sent.
-        nb.sigma = std::hypot(nb.sigma, kDeadReckonGrowth * std::max(0.0, t - heard_at - kBeaconPeriod));
+        const double age = std::max(0.0, t - heard_at - kBeaconPeriod);
+        // A queued radio update also misses turns in transit. Cap the added speed error at 2 m/s.
+        const double turn_error = s.comm_latency > 0 ? std::min(age, 2.0) : 0.0;
+        nb.sigma = std::hypot(nb.sigma, (kDeadReckonGrowth + turn_error) * age);
         known.push_back(nb);
       }
       for (std::size_t a = 0; a < aircraftCount(); ++a) {
@@ -1624,7 +1634,8 @@ void SwarmWorld::writeJson(std::ostream& o) const {
   const Impl& w = *im_;
   const SwarmResult r0 = result();
   o << std::fixed << std::setprecision(2);
-  o << "{\n  \"scenario\": " << jsonString(w.s.name) << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
+  o << "{\n  \"scenario\": " << jsonString(w.s.name)
+    << ",\n  \"seed\": " << w.seed << ",\n  \"noise_model\": 2" << ",\n  \"agents\": " << w.n << ",\n  \"end_time\": " << w.t
     << ",\n  \"comm_drop\": " << w.s.comm_drop << ",\n  \"min_separation\": " << r0.min_separation;
   if (!w.s.intruder.empty() || !w.aircraft.empty()) {
     o << ",\n  \"intruder_miss\": ";

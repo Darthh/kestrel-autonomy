@@ -19,6 +19,7 @@ inline Scenario flightScenario(const Config& config, double hz, const std::strin
     if (enabled) throw std::invalid_argument(mode + " does not support " + key);
   };
   reject(!vo && !s.vo_outages.empty(), "vo_outages (requires World visual_odometry=True)");
+  reject(!vo && s.sensors.voTiming(), "vo timing settings (requires World visual_odometry=True)");
   reject(!s.link_losses.empty(), "link_losses");
   reject(!s.agent_failures.empty(), "agent_failures");
   reject(!s.agent_returns.empty(), "agent_returns");

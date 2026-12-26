@@ -104,7 +104,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   closeOutput(events, out_dir / "events.csv");
   std::ofstream summary = openOut(out_dir / "summary.json");
   summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
-          << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
+          << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed << ",\n  \"noise_model\": 2"
           << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
           << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
           << ",\n  \"airframe\": " << jsonString(scenario.airframe) << ",\n  \"safety_overrides\": " << result.safety_overrides

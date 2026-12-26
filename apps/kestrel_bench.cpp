@@ -1,4 +1,4 @@
-// kestrel_bench: cost of each filter operation and proof that the hot loop never allocates.
+// kestrel_bench: time and operator new calls in the filter and rotor hot loops.
 //
 //   kestrel_bench [--json]
 //
@@ -16,6 +16,7 @@
 
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/rng.hpp"
+#include "kestrel/rotor.hpp"
 
 namespace {
 std::atomic<long> g_allocations{0};
@@ -74,6 +75,15 @@ Result measure(const std::string& filter, const std::string& op, int reps, F&& b
 int main(int argc, char** argv) {
   const bool json = argc > 1 && std::strcmp(argv[1], "--json") == 0;
   std::vector<Result> results;
+  for (int count : {4, 6}) {
+    RotorSpec spec;
+    spec.rotors = count;
+    const char* kind = count == 4 ? "quad" : "hex";
+    Rotorcraft direct(spec), controlled(spec);
+    const std::vector<double> throttle(static_cast<std::size_t>(count), 0.5);
+    results.push_back(measure(kind, "direct motors (200 Hz)", 20000, [&] { direct.stepRotors(throttle, 1.0, 1.0, 0.005); }));
+    results.push_back(measure(kind, "controller (200 Hz)", 20000, [&] { controlled.step(-gravityNed(), 0.0, 1.0, 1.0, 0.005); }));
+  }
   for (const char* kind : {"eskf", "ieskf", "ukf", "iekf"}) {
     NavState x0;
     x0.p = Vec3(0, 0, -40);
@@ -103,7 +113,7 @@ int main(int argc, char** argv) {
     }
     std::printf("]\n");
   } else {
-    std::printf("%-6s %-24s %10s %12s\n", "filter", "operation", "us/call", "allocations");
+    std::printf("%-6s %-24s %10s %12s\n", "model", "operation", "us/call", "new calls");
     for (const auto& r : results) std::printf("%-6s %-24s %10.2f %12ld\n", r.filter.c_str(), r.op.c_str(), r.micros, r.allocations);
   }
   long total = 0;

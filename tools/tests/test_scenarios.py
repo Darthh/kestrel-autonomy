@@ -18,7 +18,12 @@ def runs_dir(tmp_path_factory):
 @pytest.fixture(scope="session")
 def suite(runs_dir):
     """Runs everything once, in parallel."""
-    return {(r.scenario, r.seed): r for r in runner.run_many(SCENARIOS, SEEDS, runs_dir)}
+    # The short uploaded plan has few independent fixes. Use its documented 20-flight
+    # ensemble even in quick CI so a pair of correlated final approaches cannot dominate.
+    regular = [s for s in SCENARIOS if s != "gcs_mission"]
+    runs = runner.run_many(regular, SEEDS, runs_dir)
+    runs.extend(runner.run_many(["gcs_mission"], range(1, max(20, len(SEEDS)) + 1), runs_dir))
+    return {(r.scenario, r.seed): r for r in runs}
 
 
 @pytest.mark.parametrize("seed", SEEDS)

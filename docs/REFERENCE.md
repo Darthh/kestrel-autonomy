@@ -929,7 +929,7 @@ Neither losing half the radio messages nor a fourth drone moves custody of this 
 
 A nadir camera (80° cone) sees people with 85 % probability per frame, plus occasional false alarms. Each detection is **geolocated with the navigation estimate**: the ray from the estimated camera pose is intersected with the ground. Its covariance combines position, altitude-along-the-ray and attitude error. Navigation error therefore becomes location error, and the tracker knows by how much.
 
-The tracker associates detections by global nearest neighbour inside a χ² gate and confirms a track after 3 hits. It never lets a track claim more certainty than the shared navigation error allows (detections made around the same time share it). It merges split tracks, but never two tracks that were ever detected in the same frame, because one person gives at most one detection per frame. Each of those rules came from a failure in the Monte Carlo runs.
+The tracker associates detections by global nearest neighbour inside a χ² gate and confirms a track after 3 hits. The visible-light search uses 4 hits when expected clutter exceeds 0.1 false detections per frame. It never lets a track claim more certainty than the shared navigation error allows (detections made around the same time share it). It merges split tracks, but never two tracks that were ever detected in the same frame, because one person gives at most one detection per frame. Each of those rules came from a failure in the Monte Carlo runs.
 
 ## Tracking moving vehicles
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace kestrel {
 namespace {
@@ -30,8 +31,22 @@ Mat3 attitudeFor(const Vec3& thrust, double yaw) {
 
 }  // namespace
 
+void RotorSpec::setRpm(RpmModel model) {
+  const double moment = model.torque_per_rpm2 / model.thrust_per_rpm2;
+  const double ratio = rotors * model.thrust_per_rpm2 * sq(model.max_rpm) / (mass * kGravity);
+  if (!(model.max_rpm > 0 && model.tau_up >= 1e-4 && model.tau_up <= 1 && model.tau_down >= 1e-4 && model.tau_down <= 1 &&
+        model.thrust_per_rpm2 > 0 && moment >= 0.0001 && moment <= 0.5 && ratio > 0 && ratio <= 10))
+    throw std::runtime_error("invalid RPM profile: check motor limits, rise/fall times and thrust/torque coefficients");
+  rpm = model;
+  thrust_to_weight = ratio;
+  yaw_moment = moment;
+  motor_tau = model.tau_up;  // controller's lead time if yaw is lost
+}
+
 Rotorcraft::Rotorcraft(const RotorSpec& spec) : spec_(spec) {
   const int n = spec_.rotors;
+  if (n != 4 && n != 6) throw std::invalid_argument("rotors must be 4 or 6");
+  if (spec_.rpm) spec_.setRpm(*spec_.rpm);
   t_max_ = spec_.thrust_to_weight * spec_.mass * kGravity / n;
   B_.resize(4, n);
   for (int i = 0; i < n; ++i) {
@@ -42,7 +57,7 @@ Rotorcraft::Rotorcraft(const RotorSpec& spec) : spec_(spec) {
   efficiency_.assign(static_cast<std::size_t>(n), 1.0);
   assumed_ = efficiency_;
   thrust_.assign(static_cast<std::size_t>(n), 0.0);
-  model_ = model_avg_ = thrust_;
+  command_ = actual_ = model_ = model_avg_ = thrust_;
   updateAllocation();
 }
 
@@ -75,10 +90,17 @@ void Rotorcraft::reportRotor(int i, double efficiency) {
 }
 
 std::vector<double> Rotorcraft::allocate(double thrust, const Vec3& torque) const {
+  std::vector<double> out(thrust_.size());
+  allocateInto(thrust, torque, out);
+  return out;
+}
+
+void Rotorcraft::allocateInto(double thrust, const Vec3& torque, std::vector<double>& out) const {
   const int n = spec_.rotors;
-  const Eigen::VectorXd base = alloc_ * Eigen::Vector4d(thrust, torque.x(), torque.y(), 0.0);
-  const Eigen::VectorXd yaw = alloc_ * Eigen::Vector4d(0.0, 0.0, 0.0, torque.z());
-  const Eigen::VectorXd coll = alloc_ * Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);
+  using MotorVector = Eigen::Matrix<double, Eigen::Dynamic, 1, 0, 6, 1>;
+  const MotorVector base = alloc_ * Eigen::Vector4d(thrust, torque.x(), torque.y(), 0.0);
+  const MotorVector yaw = alloc_ * Eigen::Vector4d(0.0, 0.0, 0.0, torque.z());
+  const MotorVector coll = alloc_ * Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);
   // Shift the collective to bring roll/pitch inside the limits, if any shift can.
   double lo = -std::numeric_limits<double>::infinity(), hi = std::numeric_limits<double>::infinity();
   for (int i = 0; i < n; ++i) {
@@ -87,7 +109,7 @@ std::vector<double> Rotorcraft::allocate(double thrust, const Vec3& torque) cons
     hi = std::min(hi, (t_max_ - base(i)) / coll(i));
   }
   const double shift = lo <= hi ? std::clamp(0.0, lo, hi) : 0.5 * (lo + hi);
-  Eigen::VectorXd u = base + shift * coll;
+  MotorVector u = base + shift * coll;
   // Then as much of the yaw torque as fits.
   double k = 1.0;
   for (int i = 0; i < n; ++i) {
@@ -95,9 +117,7 @@ std::vector<double> Rotorcraft::allocate(double thrust, const Vec3& torque) cons
     if (yaw(i) < -1e-12) k = std::min(k, std::max(0.0, u(i)) / -yaw(i));
   }
   u += std::max(0.0, k) * yaw;
-  std::vector<double> out(static_cast<std::size_t>(n));
   for (int i = 0; i < n; ++i) out[static_cast<std::size_t>(i)] = std::clamp(u(i), 0.0, t_max_);
-  return out;
 }
 
 void Rotorcraft::wrench(const std::vector<double>& thrust, double& total, Vec3& torque) const {
@@ -144,33 +164,65 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
       tau_cmd.head<2>() = Eigen::Vector2d(cl * tau_cmd.x() - sl * tau_cmd.y(), sl * tau_cmd.x() + cl * tau_cmd.y()).cast<Scalar>();
     }
     const double collective = mass * std::max(0.0, thrust_cmd.dot(-R_.col(2)));
-    integrate(allocate(collective, tau_cmd), mass, J, motor, thrust_gain, h);
+    allocateInto(collective, tau_cmd, command_);
+    integrate(command_, mass, J, motor, thrust_gain, h);
   }
 }
 
 void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt) {
+  direct(throttle, false, mass_factor, thrust_gain, dt);
+}
+
+void Rotorcraft::stepRpm(const std::vector<double>& rpm, double mass_factor, double thrust_gain, double dt) {
+  if (!spec_.rpm) throw std::logic_error("stepRpm requires an RPM profile");
+  direct(rpm, true, mass_factor, thrust_gain, dt);
+}
+
+double Rotorcraft::rotorRpm(std::size_t rotor) const {
+  if (!spec_.rpm) throw std::logic_error("rotorRpm requires an RPM profile");
+  if (rotor >= thrust_.size()) throw std::out_of_range("rotor index");
+  return rpm_[rotor];
+}
+
+void Rotorcraft::direct(const std::vector<double>& throttle, bool rpm, double mass_factor, double thrust_gain, double dt) {
   const double h = dt / kSubsteps;
   const double motor = spec_.motor_tau > 0.0 ? std::min(1.0, h / spec_.motor_tau) : 1.0;
-  std::vector<double> cmd(thrust_.size(), 0.0);
-  for (std::size_t i = 0; i < cmd.size() && i < throttle.size(); ++i) {
-    cmd[i] = t_max_ * (std::isfinite(throttle[i]) ? std::clamp(throttle[i], 0.0, 1.0) : 0.0);
+  for (std::size_t i = 0; i < command_.size(); ++i) {
+    const double input = i < throttle.size() && std::isfinite(throttle[i]) ? throttle[i] : 0.0;
+    command_[i] = rpm ? spec_.rpm->thrust_per_rpm2 * sq(std::clamp(input, 0.0, spec_.rpm->max_rpm))
+                      : t_max_ * std::clamp(input, 0.0, 1.0);
   }
   thrust_avg_.setZero();
   std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
-  for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
+  for (int s = 0; s < kSubsteps; ++s) integrate(command_, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
 }
 
 void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h) {
-  std::vector<double> actual(thrust_.size());
+  if (spec_.rpm) {
+    const auto& rpm = *spec_.rpm;
+    const double rise = -std::expm1(-h / rpm.tau_up), fall = -std::expm1(-h / rpm.tau_down);
+    const auto follow = [&](double& speed, double target) {
+      speed += (target - speed) * (target > speed ? rise : fall);
+      return rpm.thrust_per_rpm2 * sq(speed);
+    };
+    for (std::size_t i = 0; i < thrust_.size(); ++i) {
+      const double target = std::sqrt(cmd[i] / rpm.thrust_per_rpm2);
+      thrust_[i] = follow(rpm_[i], target * std::sqrt(efficiency_[i]));
+      model_[i] = follow(model_rpm_[i], target);
+    }
+  } else {
+    for (std::size_t i = 0; i < thrust_.size(); ++i) {
+      thrust_[i] += (efficiency_[i] * cmd[i] - thrust_[i]) * motor;
+      model_[i] += (cmd[i] - model_[i]) * motor;
+    }
+  }
   for (std::size_t i = 0; i < thrust_.size(); ++i) {
-    thrust_[i] += (efficiency_[i] * cmd[i] - thrust_[i]) * motor;
-    actual[i] = thrust_[i] * thrust_gain;
-    model_[i] += (cmd[i] - model_[i]) * motor;
+    actual_[i] = thrust_[i] * thrust_gain;
     model_avg_[i] += model_[i] / kSubsteps;
   }
   double total = 0.0;
   Vec3 tau;
-  wrench(actual, total, tau);
+  wrench(actual_, total, tau);
   tau.z() -= kYawDrag * w_.z() * std::abs(w_.z());
   w_ += (tau - w_.cross(J.cwiseProduct(w_))).cwiseQuotient(J) * h;
   R_ = Quat(R_ * expRot(w_ * h)).normalized().toRotationMatrix();

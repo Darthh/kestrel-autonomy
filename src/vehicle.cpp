@@ -99,18 +99,19 @@ void Vehicle::setTailsitter(bool tailsitter) {
 
 Vec3 Vehicle::magField(double disturbance, Rng* noise) {
   const Mat3 Rz = expRot(Vec3(0.0, 0.0, disturbance));
-  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + (noise ? noise : rng_)->normal3(spec_.mag_sigma);
+  return x_.q.toRotationMatrix().transpose() * (Rz * magneticFieldNed()) + (noise ? noise : &mag_)->normal3(spec_.mag_sigma);
 }
 
 Vehicle::Vehicle(const SensorSpec& spec, const WindSpec& wind, const Terrain& terrain, Rng& rng, const Vec2& start)
-    : spec_(spec), wind_(wind), terrain_(terrain), rng_(&rng) {
+    : spec_(spec), wind_(wind), terrain_(terrain), rng_(&rng), weather_(rng.stream(1)), gps_(rng.stream(2)),
+      baro_(rng.stream(3)), mag_(rng.stream(4)), vo_(rng.stream(5)), laser_(rng.stream(6)), vo_bias_(rng.stream(10)) {
   x_.p = Vec3(start.x(), start.y(), -terrain_.height(start.x(), start.y()));
   if (spec_.imuErrors()) imu_errors_.emplace(spec_, *rng_);
   turn_on_ = turnOn(spec_, *rng_);
   x_.ba = turn_on_.accel;
   x_.bg = turn_on_.gyro;
-  x_.bvo = rng_->normal3(spec_.vo_bias_sigma);
-  x_.vo_scale = 1.0 + rng_->normal(spec_.vo_scale_sigma);
+  x_.bvo = vo_bias_.normal3(spec_.vo_bias_sigma);
+  x_.vo_scale = 1.0 + vo_bias_.normal(spec_.vo_scale_sigma);
   setMeanWind(wind_.speed, wind_.from_deg);
   x_.wind = mean_wind_;
 }
@@ -199,11 +200,11 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   if (wind_.dryden) {
     const Vec3 mean = mean_wind_ * windShearFactor(height);
     const Vec3 past(mean.x() - x_.v.x(), mean.y() - x_.v.y(), 0.0);  // the air moving past the vehicle
-    x_.wind = mean + dryden_.step(mean_wind_.norm(), height, past.norm(), past, dt, *rng_);
+    x_.wind = mean + dryden_.step(mean_wind_.norm(), height, past.norm(), past, dt, weather_);
   } else {
     const double gust_phi = std::exp(-dt / wind_.gust_tau);
     const double gust_kick = wind_.gust * std::sqrt(1.0 - gust_phi * gust_phi);
-    gust_ = gust_phi * gust_ + Vec2(rng_->normal(gust_kick), rng_->normal(gust_kick));
+    gust_ = gust_phi * gust_ + Vec2{Scalar(weather_.normal(gust_kick)), Scalar(weather_.normal(gust_kick))};
     x_.wind = mean_wind_ + Vec3(gust_.x(), gust_.y(), 0.0);
   }
   const Weather& weather = wind_.weather;
@@ -341,7 +342,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   ImuSample imu = measureImu(spec_, turn_on_, ideal_imu_, x_.ba, x_.bg, dt, *rng_);
   if (imu_errors_) imu = imu_errors_->apply(imu, rotorThrust(), dt);
   const double phi = std::exp(-dt / spec_.vo_bias_tau);
-  x_.bvo = phi * x_.bvo + rng_->normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
+  x_.bvo = phi * x_.bvo + vo_bias_.normal3(spec_.vo_bias_sigma * std::sqrt(1.0 - phi * phi));
 
   // Power draw. Wing flight is far cheaper than hovering: lift comes from the wing, not the rotors.
   double load = 0.0;
@@ -417,21 +418,22 @@ void Vehicle::stepLoad(double dt, double density) {
 }
 
 Vec3 Vehicle::gpsPosition() {
-  return x_.p + Vec3(rng_->normal(spec_.gps_sigma_h), rng_->normal(spec_.gps_sigma_h), rng_->normal(spec_.gps_sigma_v));
+  return x_.p + Vec3{Scalar(gps_.normal(spec_.gps_sigma_h)), Scalar(gps_.normal(spec_.gps_sigma_h)),
+                     Scalar(gps_.normal(spec_.gps_sigma_v))};
 }
 
-double Vehicle::baroAltitude() { return -x_.p.z() + rng_->normal(spec_.baro_sigma); }
+double Vehicle::baroAltitude() { return -x_.p.z() + baro_.normal(spec_.baro_sigma); }
 
-double Vehicle::magYaw(Rng* noise) { return wrapPi(yawOf(x_.q.toRotationMatrix()) + (noise ? noise : rng_)->normal(spec_.mag_sigma)); }
+double Vehicle::magYaw(Rng* noise) { return wrapPi(yawOf(x_.q.toRotationMatrix()) + (noise ? noise : &mag_)->normal(spec_.mag_sigma)); }
 
 Vec3 Vehicle::voVelocity() {
-  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + rng_->normal3(spec_.vo_sigma);
+  return x_.vo_scale * (x_.q.toRotationMatrix().transpose() * x_.v) + x_.bvo + vo_.normal3(spec_.vo_sigma);
 }
 
 double Vehicle::laserRange() {
   double below = groundZ(x_.p.head<2>());
   if (terrain_.buildings()) below = std::min(below, -terrain_.buildings()->roof(x_.p.x(), x_.p.y()));
-  return below - x_.p.z() + rng_->normal(spec_.range_sigma);
+  return below - x_.p.z() + laser_.normal(spec_.range_sigma);
 }
 
 }  // namespace kestrel

@@ -71,9 +71,11 @@ def test_an_interaction_is_told_from_a_fault_that_fails_alone(monkeypatch, tmp_p
 def test_the_search_finds_an_interaction_repeats_and_writes_a_scenario_that_reproduces_it(monkeypatch, tmp_path, capsys):
     # GPS walked away while the camera is out: the spoof monitor has nothing left to compare it with.
     monkeypatch.setattr(combos, "CATALOGUE", tuple(BY_NAME[n] for n in ("slow_spoof", "vo_loss", "cold_battery")))
+    # In noise model 2 the first seed survives this pair. Seed 2 still exercises
+    # the entire failure-search and replay path.
     tables, said = [], []
     for out in (tmp_path / "a", tmp_path / "b"):
-        assert combos.main(["nominal", "--seeds", "1", "--iterations", "1", "--population", "4", "--keep", "1", "--out", str(out)]) == 1
+        assert combos.main(["nominal", "--seeds", "2", "--iterations", "1", "--population", "4", "--keep", "1", "--out", str(out)]) == 1
         tables.append((out / "nominal.csv").read_bytes())
         said.append(capsys.readouterr().out)
     assert tables[0] == tables[1]
@@ -82,7 +84,7 @@ def test_the_search_finds_an_interaction_repeats_and_writes_a_scenario_that_repr
     found = min((r for r in rows if r["verdict"] == "interaction"), key=lambda r: float(r["robustness"]))
     assert found["faults"] == "slow_spoof + vo_loss"
     assert all(r["verdict"] == "survives" for r in rows[:4]), "no fault, then each alone"
-    replay = runner.fly([(str(tmp_path / "a" / "nominal_slow_spoof-vo_loss_1.cfg"), 1)])[0]
+    replay = runner.fly([(str(tmp_path / "a" / "nominal_slow_spoof-vo_loss_1.cfg"), 2)])[0]
     assert replay.robustness == pytest.approx(float(found["robustness"]), abs=1e-4)
 
     combos.main(["nominal", "--seeds", "1", "--max-flights", "4", "--out", str(tmp_path / "c")])

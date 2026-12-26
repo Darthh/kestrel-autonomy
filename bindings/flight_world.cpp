@@ -17,6 +17,7 @@
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/simulation.hpp"
+#include "kestrel/vo_queue.hpp"
 
 namespace py = pybind11;
 using namespace kestrel;
@@ -35,10 +36,10 @@ struct Body {
   Vec3 gps;
   double gyro_hold = 0.0, baro_hold = 0.0, baro = 0.0, mag_yaw = 0.0;
   bool saturated = false;
-  int delay = -1;
-  std::deque<std::pair<long long, Vec3>> pending;
+  VoQueue vo{rng};
+  std::deque<VoFrame> frames;
 
-  Body(const Scenario& s, const Terrain& terrain, const Vec2& start, std::uint64_t seed, int vo_delay)
+  Body(const Scenario& s, const Terrain& terrain, const Vec2& start, std::uint64_t seed)
       : rng(seed), vehicle(s.sensors, s.wind, terrain, rng, start), gps(vehicle.truth().p) {
     vehicle.setPayloadFraction(s.payload_fraction);
     vehicle.setMotors(s.thrust_to_weight, s.motor_tau);
@@ -49,7 +50,6 @@ struct Body {
     NavState initial;
     initial.p = gps;  // known starting pad
     baro = -gps.z();
-    delay = vo_delay;
     MatN covariance = MatN::Identity() * 1e-4;
     covariance.block<3, 3>(9, 9) *= 25;
     nav = makeFilter(s.filter, simulationFilterParams(s), initial, covariance);
@@ -77,11 +77,13 @@ struct Body {
       nav->update(gpsMeasurement(gps, spec.gps_sigma_h, spec.gps_sigma_v));
     }
     if (due.vo && faults.voValid())
-      pending.emplace_back(tick + delay, vehicle.voVelocity());
-    if (!pending.empty() && pending.front().first <= tick) {
-      nav->update(voMeasurement(pending.front().second, spec.vo_sigma, delay));
-      pending.pop_front();
-    }
+      vo.capture(spec, tick, vehicle.voVelocity());
+    vo.deliver(spec, tick, [&](const VoFrame& f) {
+      nav->update(voMeasurement(f.velocity, spec.vo_sigma, f.lag));
+    }, [&](const VoFrame& f) {
+      frames.push_back(f);
+      if (frames.size() > 512) frames.pop_front();
+    });
     if (due.baro) {
       baro = faults.barometer(s, vehicle.baroAltitude(), baro_hold);
       nav->update(baroMeasurement(baro, spec.baro_sigma));
@@ -109,6 +111,7 @@ class World {
   Scenario s;
   Terrain terrain;
   int hz;
+  bool enable_vo;
   long long ticks = 0;
   std::vector<std::unique_ptr<Body>> bodies;
   FlightFaults faults;
@@ -137,7 +140,7 @@ class World {
     };
     const auto& spec = s.sensors;
     const FlightSamples samples{due(spec.gps_rate), due(spec.baro_rate), due(spec.mag_rate),
-                                bodies.front()->delay >= 0 && due(spec.vo_rate)};
+                                enable_vo && due(spec.vo_rate)};
     faults.sample(s, time(), samples);
     for (std::size_t i = 0; i < bodies.size(); ++i) {
       if (s.rotor_wakes) {
@@ -166,7 +169,7 @@ class World {
  public:
   World(const std::string& config, std::uint64_t seed, const std::vector<std::array<double, 2>>& pads, int rate, bool visual_odometry)
       : s(flightScenario(Config::parse(config, "world"), rate, "World", visual_odometry)),
-        terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step), hz(rate) {
+        terrain(s.terrain_amplitude, 7, s.elevation_grid, s.elevation_step), hz(rate), enable_vo(visual_odometry) {
     if (pads.empty() || pads.size() > 32 || s.airframe != "multirotor" || s.rotors != 4)
       throw std::invalid_argument("expected 1..32 quadrotors");
     terrain.setBuildings(s.buildings);
@@ -175,8 +178,7 @@ class World {
     for (const auto& pad : pads) {
       const Vec2 start(pad[0], pad[1]);
       if (!start.allFinite() || start.norm() > 100000) throw std::invalid_argument("invalid pad");
-      const int delay = visual_odometry ? static_cast<int>(std::lround(s.sensors.vo_delay * hz)) : -1;
-      auto b = std::make_unique<Body>(s, terrain, start, seed++, delay);
+      auto b = std::make_unique<Body>(s, terrain, start, seed++);
       const Vec3 p = b->vehicle.truth().p;
       if (traceBoxes(s.boxes, p, Vec3::Zero(), 0, s.rotor_spec.arm).object > 0 || (s.buildings && s.buildings->touches(p, s.rotor_spec.arm)))
         throw std::invalid_argument("pad inside obstacle");
@@ -193,6 +195,21 @@ class World {
   std::string collision() const {
     const auto guard = access();
     return contact;
+  }
+  py::list voFrames() const {
+    const auto guard = access();
+    using namespace pybind11::literals;
+    py::list result;
+    for (const auto& b : bodies) {
+      py::list frames;
+      for (const auto& f : b->frames) {
+        frames.append(py::dict("capture_s"_a=double(f.capture)/hz, "reported_s"_a=f.reported,
+                               "delivery_s"_a=f.status == "dropped" ? py::none() : py::cast(double(f.delivery)/hz),
+                               "lag_ticks"_a=f.lag, "status"_a=f.status));
+      }
+      result.append(frames);
+    }
+    return result;
   }
   py::list events() const {
     const auto guard = access();
@@ -307,5 +324,6 @@ void bindFlightWorld(py::module_& m) {
            py::arg("offset") = Triple{0, 0, 0})
       .def_property_readonly("time", &World::elapsed)
       .def_property_readonly("events", &World::events)
+      .def_property_readonly("vo_frames", &World::voFrames)
       .def_property_readonly("collision", &World::collision);
 }

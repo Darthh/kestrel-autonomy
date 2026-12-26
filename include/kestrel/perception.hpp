@@ -69,6 +69,7 @@ class TargetTracker {
  public:
   void update(const std::vector<Detection>& detections, double t);
   const std::vector<Track>& tracks() const { return tracks_; }
+  void setClutter(double false_alarms) { confirm_hits_ = false_alarms > 0.1 ? 4 : 3; }
   void setDrift(const Vec2& velocity) { drift_ = velocity; }
   void setWalk(double speed) { walk_ = speed; }  // m/s: they wander, so a track unseen grows less certain
   std::vector<Track> tracksAt(double t) const;  // carried forward with the drift to time t
@@ -78,6 +79,7 @@ class TargetTracker {
   std::vector<Track> tracks_;
   Vec2 drift_ = Vec2::Zero();
   double walk_ = 0.0;
+  int confirm_hits_ = 3;
   int next_id_ = 1;
   double last_t_ = 0.0;
   std::set<std::pair<int, int>> distinct_;  // tracks seen in the same frame: two different targets
