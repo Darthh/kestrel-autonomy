@@ -32,6 +32,8 @@ def test_public_pages(tmp_path):
         page = html.read_text(encoding="utf8")
         schema = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page)[1])
         assert schema["url"] == url and schema["description"]
+        if path == "live/validation":
+            assert schema["mainEntity"]["creator"]["name"] and schema["mainEntity"]["license"]  # Search Console asks for both
         assert url in html.with_suffix(".md").read_text(encoding="utf8")
         assert f"]({url})" in (tmp_path / "llms.txt").read_text(encoding="utf8")
     assert sorted(public) == sorted(urls)
