@@ -103,7 +103,7 @@ jobs:
         id: px4-cache
         with:
           path: /px4
-          key: px4-sitl-${{ env.PX4_TAG }}-v1
+          key: px4-sitl-${{ env.PX4_TAG }}-v3
 
       - name: Build PX4 SITL (only when the cache is cold; the sitl job saves it)
         if: steps.px4-cache.outputs.cache-hit != 'true'
