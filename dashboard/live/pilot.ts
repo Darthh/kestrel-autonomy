@@ -32,8 +32,6 @@ const movement = [
   "KeyD",
   "KeyQ",
   "KeyE",
-  "ArrowUp",
-  "ArrowDown",
   "ArrowLeft",
   "ArrowRight",
   "Space",
@@ -80,10 +78,10 @@ function sample() {
   return {
     forward: stick("forward", pressed("KeyW") - pressed("KeyS"), -axis(3)),
     right: stick("right", pressed("KeyD") - pressed("KeyA"), axis(2)),
-    turn: stick("turn", pressed("ArrowRight", "KeyE") - pressed("ArrowLeft", "KeyQ"), axis(0)),
+    turn: stick("turn", pressed("ArrowRight") - pressed("ArrowLeft"), axis(0)),
     lift: stick(
       "lift",
-      pressed("ArrowUp", "Space") - pressed("ArrowDown", "ShiftLeft", "ShiftRight"),
+      pressed("KeyQ", "Space") - pressed("KeyE", "ShiftLeft", "ShiftRight"),
       -axis(1)
     ),
   };
@@ -176,7 +174,7 @@ function motor() {
   const d = f.drone,
     now = ctx.currentTime;
   const enabled = running && !f.grounded && $("sound").getAttribute("aria-pressed") === "true";
-  out.gain.setTargetAtTime(enabled ? 0.05 : 0, now, 0.08);
+  out.gain.setTargetAtTime(enabled ? 0.025 : 0, now, 0.08);
   const thrust = Math.max(0.12, f.power),
     lift = Math.sqrt(thrust);
   for (const [i, osc] of rotors.entries()) {

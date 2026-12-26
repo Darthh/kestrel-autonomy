@@ -37,6 +37,21 @@ test("every aircraft in the hangar flies, keeps to its top speed and stays insid
   }
 });
 
+test("a battery or tank lasts for its published range, and an empty one brings the aircraft down", () => {
+  const drone = fly(new Flight("mavic3", world, [0, -1000], 0), {}, 12 * 60);
+  assert.ok(Math.abs(drone.fuel - 0.5) < 0.01, `30 km at 75 km/h take 24 minutes, and ${drone.fuel} is left after 12`);
+  fly(drone, {}, 13 * 60);
+  assert.ok(drone.fuel === 0 && drone.landed && !drone.crashed);
+  const { aloft } = drone;
+  fly(drone, { lift: 1 }, 5);
+  assert.ok(drone.landed && drone.aloft === aloft, "it stays down");
+  const wing = new Flight("tb2", world, [0, -1000], 0);
+  wing.aloft = wing.lasts;
+  const [, , before] = wing.p;
+  fly(wing, { forward: 1, lift: 1 }, 5);
+  assert.ok(wing.p[2] < before - 5 && wing.throttle === 0, "a wing glides");
+});
+
 test("sticks turn and climb the way they point", () => {
   for (const id of ["mavic3", "tb2"]) {
     const flight = new Flight(id, world, [0, -1000], 0);

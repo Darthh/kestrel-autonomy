@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { AREAS, BeamServers, enterBeam, PLACES, type Env, type Socket } from "../../worker/beam.ts";
+import { STYLES } from "../../dashboard/live/beam-tours.ts";
+import { AREAS, BeamServers, enterBeam, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
 
 Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
 
@@ -48,18 +49,29 @@ function area() {
 }
 const HERE = ["mavic3", 1000, 1, 2, 30, 0.5, 0, 0];
 
-test("ten to a server, the next one opens a new one, and a place that comes free is filled first", () => {
+test("ten pilots to a server with the AI ones, the next one opens a new one, and a place that comes free is filled first", () => {
+  assert.equal(PEOPLE + STYLES.length, PLACES);
   const a = area(),
-    people = a.crowd(25);
-  assert.deepEqual(people.map((p) => p.got[0].server), [...Array(10).fill(1), ...Array(10).fill(2), ...Array(5).fill(3)]);
-  assert.equal(people[9].got[0].people.length, PLACES - 1);
-  assert.equal(people[10].got[0].people.length, 0); // alone until others come
-  assert.equal(people[10].got.filter((m) => m.join).length, 9);
+    people = a.crowd(20),
+    [one, two, three] = [0, 8, 16].map((k) => people[k].got[0].server);
+  assert.equal(new Set([one, two, three]).size, 3);
+  assert.deepEqual(people.map((p) => p.got[0].server), [...Array(8).fill(one), ...Array(8).fill(two), ...Array(4).fill(three)]);
+  assert.equal(people[0].got[0].places, PLACES);
+  assert.equal(people[7].got[0].people.length, PEOPLE - 1);
+  assert.equal(people[8].got[0].people.length, 0); // alone until others come
+  assert.equal(people[8].got.filter((m) => m.join).length, 7);
   a.servers.webSocketClose(people[3]);
   assert.equal(people[0].got.at(-1).leave, people[3].got[0].you);
-  assert.equal(people[12].got.filter((m) => m.leave).length, 0); // another server does not hear of it
-  assert.equal(a.come()!.got[0].server, 1);
-  assert.equal(a.come()!.got[0].server, 3);
+  assert.equal(people[10].got.filter((m) => m.leave).length, 0); // another server does not hear of it
+  assert.equal(a.come()!.got[0].server, one);
+  assert.equal(a.come()!.got[0].server, three);
+});
+
+test("each server has a code of its own, of six letters and digits", () => {
+  const a = area(),
+    codes = new Set(a.crowd(400).map((p) => p.got[0].server));
+  assert.equal(codes.size, 50);
+  for (const code of codes) assert.match(code, /^(?=.*\d)(?=.*[A-Z])[0-9A-Z]{6}$/);
 });
 
 test("without an account one is Guest and four digits, each another, and with one the username", () => {
@@ -75,7 +87,7 @@ test("without an account one is Guest and four digits, each another, and with on
 
 test("where one flies reaches the same server only, and what makes no sense reaches nobody", () => {
   const a = area(),
-    [me, friend, ...rest] = a.crowd(11);
+    [me, friend, ...rest] = a.crowd(PEOPLE + 1);
   const say = (message: unknown) => a.servers.webSocketMessage(me, typeof message === "string" ? message : JSON.stringify(message), (a.now += 1000));
   say(HERE);
   assert.deepEqual(friend.got.at(-1), [me.got[0].you, ...HERE]);
@@ -95,10 +107,10 @@ test("where one flies reaches the same server only, and what makes no sense reac
 });
 
 test("nobody fills the servers alone, and whoever has gone silent loses the place", () => {
-  const a = area();
-  for (let i = 0; i < 10; i++) assert.ok(a.come("", "192.0.2.1"));
+  const a = area(),
+    crowd = Array.from({ length: 10 }, () => a.come("", "192.0.2.1")!);
   assert.equal(a.come("", "192.0.2.1"), null);
-  assert.equal(a.come("", "192.0.2.2")!.got[0].server, 2);
+  assert.equal(a.come("", "192.0.2.2")!.got[0].server, crowd[9].got[0].server);
   a.now += 60_000;
   const [first] = a.servers.seats.keys();
   (first as Fake).pinged = new Date(a.now);
@@ -113,7 +125,9 @@ test("everyone keeps the place through a sleep of the object", () => {
   a.sleep();
   a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now);
   assert.equal(friend.got.at(-1)[0], me.got[0].you);
-  assert.equal(a.come()!.got[0].people.length, 2);
+  const next = a.come()!.got[0];
+  assert.equal(next.people.length, 2);
+  assert.equal(next.server, me.got[0].server);
 });
 
 test("there are servers for the areas the page offers, and no others", () => {

@@ -62,7 +62,7 @@ interface Pilot {
 interface News {
   you?: number;
   name?: string;
-  server?: number;
+  server?: string;
   places?: number;
   people?: { id: number; name: string }[];
   join?: number;
@@ -79,7 +79,7 @@ export class People {
   declare world: World;
   declare area: string;
   declare go: (place: Flight["p"], away: number) => void;
-  me: { name: string; server: number; places: number } | null = null;
+  me: { name: string; server: string; places: number } | null = null;
   account = false;
   socket: WebSocket | null = null;
   /** Whether the page is in sight, and with it the wish for a place. */
@@ -261,7 +261,7 @@ export class People {
     const now = JSON.stringify([me, this.account, all.map((p) => [p.id, p.name, p.flight?.id])]);
     if (now === this.listed) return;
     this.listed = now;
-    $("server").textContent = me ? `Server ${me.server} · ${others.length + 1} of ${me.places}` : "Pilots";
+    $("server").textContent = me ? `Server ${me.server} · ${all.length + 1}/${me.places}` : "Pilots";
     const row = (name: string, does: string, pilot?: Pilot) => {
       const item = document.createElement("li"),
         who = document.createElement(pilot?.flight ? "button" : "span"),
@@ -276,7 +276,7 @@ export class People {
       item.append(who, what);
       return item;
     };
-    const doing = (p: Pilot) => (p.tour ? "AI · " : "") + (p.flight ? models[p.flight.id] : p.tour ? "resting" : "looking round");
+    const doing = (p: Pilot) => p.flight ? models[p.flight.id] : p.tour ? "resting" : "looking round";
     $("roster").replaceChildren(...(me ? [row(me.name, "you")] : []), ...[...others, ...all.filter((p) => p.tour)].map((p) => row(p.name, doing(p), p)));
     $("join").hidden = !me || this.account;
   }

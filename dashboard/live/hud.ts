@@ -96,7 +96,13 @@ const euler = ([w, x, y, z]: number[]) => ({
 // A glass-cockpit PFD: horizon and pitch ladder, roll scale, speed and altitude tapes, heading tape.
 /** Sets the canvas font to IBM Plex Mono at a pixel size and weight. */
 type Mono = (size: number, weight?: number) => string;
-export function drawPFD(canvas: HTMLCanvasElement, a: Pick<AgentReport, "lost" | "seen" | "attitude" | "velocity">, agl: number) {
+/** `angles` are for a flight that has no attitude quaternion. */
+export function drawPFD(
+  canvas: HTMLCanvasElement,
+  a: Pick<AgentReport, "lost" | "velocity"> & Partial<Pick<AgentReport, "seen" | "attitude">>,
+  agl: number,
+  angles = a.attitude && euler(a.attitude)
+) {
   const c = canvas.getContext("2d")!,
     W = canvas.width,
     H = canvas.height;
@@ -105,7 +111,7 @@ export function drawPFD(canvas: HTMLCanvasElement, a: Pick<AgentReport, "lost" |
   c.fillStyle = "#050506";
   c.fillRect(0, 0, W, H);
   const mono: Mono = (size, weight = 500) => (c.font = `${weight} ${size}px "IBM Plex Mono", monospace`);
-  if (a.lost || !a.attitude) {
+  if (a.lost || !angles) {
     mono(15);
     c.fillStyle = "#ffb020";
     c.textAlign = "center";
@@ -113,7 +119,7 @@ export function drawPFD(canvas: HTMLCanvasElement, a: Pick<AgentReport, "lost" |
     c.restore();
     return;
   }
-  const { roll, pitch, yaw } = euler(a.attitude);
+  const { roll, pitch, yaw } = angles;
   const cx = W / 2,
     cy = H / 2 + 2,
     ppd = 5.2; // pixels per degree of pitch

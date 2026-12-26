@@ -143,6 +143,16 @@ export class Area {
     const [x, y] = transverse(lat, lon, this.meta.base[1]);
     return [x - this.corner[0], y - this.corner[1]];
   }
+  /** The latitude and longitude of a point, place() the other way round: each step leaves a hundredth of the error. */
+  where(x: number, y: number): [lat: number, lon: number] {
+    let [lat, lon] = this.meta.base;
+    for (let k = 0; k < 5; k++) {
+      const [east, north] = this.place(lat, lon);
+      lat += (y - north) / 110900;
+      lon += (x - east) / (111320 * Math.cos((lat * Math.PI) / 180));
+    }
+    return [lat, lon];
+  }
   has(x: number, y: number) {
     return Math.abs(x) < this.meta.size[0] / 2 && Math.abs(y) < this.meta.size[1] / 2;
   }

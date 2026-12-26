@@ -54,6 +54,10 @@ export class Flight {
   spin = 0;
   landed = false;
   crashed = false;
+  /** Seconds in the air, and how many a full tank or battery gives.
+   *  shortcut: its published range at top speed, burnt evenly; give each aircraft its endurance if hovering should cost more than cruising. */
+  aloft = 0;
+  declare lasts: number;
 
   /** In the air over a point, clear of whatever stands there. */
   constructor(id: string, world: World, [x, y]: readonly number[], yaw: number) {
@@ -62,6 +66,7 @@ export class Flight {
     this.hovers = proxy[id] === "multirotor";
     this.size = SIZES[id];
     this.top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
+    this.lasts = (parseFloat(specs[id][3].replace(/[~,]/g, "")) * 1000) / this.top;
     this.slow = this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
     [x, y] = [x, y].map((v, i) => clamp(v, 300 - world.half[i], world.half[i] - 300));
@@ -74,6 +79,10 @@ export class Flight {
 
   get speed() {
     return Math.hypot(...this.v);
+  }
+  /** What is left in the tank or battery, 0 to 1. */
+  get fuel() {
+    return Math.max(0, 1 - this.aloft / this.lasts);
   }
   speedAsked = () => this.slow + this.throttle * (this.top - this.slow);
   /** The highest thing at or below a height over a point. */
@@ -90,6 +99,9 @@ export class Flight {
   step(input: Input, dt: number) {
     if (this.crashed) return;
     this.spin += dt * (this.landed ? 14 : 38);
+    if (!this.landed) this.aloft += dt;
+    // Without power it comes down, a wing in a glide.
+    if (!this.fuel) input = { ...input, forward: this.hovers ? input.forward : -1, lift: Math.min(input.lift, -0.4) };
     let { turn } = input;
     // Near the edge of the detailed city the aircraft comes round by itself, a fast one sooner.
     const [x, y] = this.p,
