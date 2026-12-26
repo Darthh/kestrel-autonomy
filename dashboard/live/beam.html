@@ -52,7 +52,7 @@
           <h2>Fly a drone</h2>
           <p>Press <strong>Fly a drone</strong> below, pick an aircraft, then <strong>Fly it</strong>. Its controls show up here.</p>
           <h2>Race</h2>
-          <p>Press <strong>Race</strong> and pick a course and an aircraft. Fly through the orange rings in order. Your best run is kept on this device and flies along as a ghost.</p>
+          <p>Press <strong>Race</strong> and pick a course and an aircraft. Fly through the orange rings in order. Your best run is kept on this device and flies along as a ghost. Signed in, your times also go on the leaderboard.</p>
           <h2>Other pilots</h2>
           <p>Up to ten pilots share a server. Select a name, on the map or in the list, to follow that aircraft.</p>
         </section>
@@ -160,6 +160,12 @@
               <label>Course <select id="course"><option value="">None, fly freely</option></select></label>
               <span id="standing"></span>
             </p>
+            <section id="board" aria-label="Leaderboard" hidden>
+              <h4>Leaderboard</h4>
+              <ol id="leaders"></ol>
+              <p id="rank"></p>
+              <p id="enlist" hidden><a id="enlist-link">Sign in</a> to put your next time on it.</p>
+            </section>
             <div class="deck">
               <button value="fly" id="take-off" class="go">Fly it</button>
               <button value="">Cancel</button>

@@ -5,7 +5,7 @@ import { models, specs } from "../../dashboard/live/airframes.ts";
 import { Area } from "../../dashboard/live/beam-area.ts";
 import { CITIES, COMPANIES, LANDMARKS, TOWNS, project } from "../../dashboard/live/beam-labels.ts";
 import { engine, power, surf, trafficSound } from "../../dashboard/live/beam-audio.ts";
-import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
+import { Chase, Flight, JETS, burning, opening } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
 import { cross, dot } from "../../dashboard/live/beam-model.ts";
 
@@ -159,6 +159,21 @@ test("flight sound follows the engine type and power demand", () => {
   }
   for (const name of ["rotor", "heli", "prop", "jet", "surf", "car", "air"]) {
     assert.ok(readFileSync(new URL(`../../dashboard/live/assets/flight/${name}.mp3`, import.meta.url)).length > 10000);
+  }
+});
+
+test("the X-BAT's nozzle draws in as it speeds up and opens wide for the afterburner, which no other jet has", () => {
+  const at = (id: string, throttle: number) => {
+    const flight = new Flight(id, world, [0, -1000], 0);
+    flight.throttle = throttle;
+    return flight;
+  };
+  const [idle, half, dry, lit] = [0, 0.4, 0.7, 1].map((throttle) => opening(at("xbat", throttle)));
+  assert.ok(idle > half && half > dry && lit > idle, `${[idle, half, dry, lit]}`);
+  assert.deepEqual([0, 0.7, 1].map((throttle) => burning(at("xbat", throttle))), [0, 0, 1]);
+  for (const id of Object.keys(JETS)) {
+    assert.equal(engine(at(id, 1)), "jet");
+    if (id !== "xbat") assert.ok(!burning(at(id, 1)) && !opening(at(id, 1)), id);
   }
 });
 

@@ -6,7 +6,7 @@
 
 - **Sign-up.** A username, an email address and a password of 8 to 128 characters with a number and a symbol. A meter shows which rules are met. A six-digit code goes to the address, and the account exists only once it comes back. It lasts ten minutes and five tries.
 - **Google.** One button. It leads to the same account as a password with the same address.
-- **Username.** 3 to 20 letters, numbers or underscores, each only once whatever its case. Other people see it over your drone in KestrelBeam. Signing in takes the username or the email. Google does not give one, so whoever comes with Google, or has an account from before there were usernames, is asked to choose one before going on. It is chosen once. Names that start with Guest, Admin, Moderator or Kestrel, or look like an AI pilot's, are refused.
+- **Username.** 3 to 20 letters, numbers or underscores, each only once whatever its case. Other people see it over your drone and beside your race times in KestrelBeam. Signing in takes the username or the email. Google does not give one, so whoever comes with Google, or has an account from before there were usernames, is asked to choose one before going on. It is chosen once. Names that start with Guest, Admin, Moderator or Kestrel, or look like an AI pilot's, are refused.
 - **A forgotten password.** The same code sets a new one and signs out every other browser.
 - **Twenty minutes free.** The time counts on every page but the landing page, the policies and the sign-in page, while the page is on screen. Then the form comes up over the page, which stays as it was. The time is not given again on the next visit.
 - **Twenty minutes without input.** Anyone, signed in or not, goes back to the landing page. A notice counts down the last minute. Mouse, keys, touch and gamepad all count as input.
@@ -17,6 +17,7 @@
 | --- | --- |
 | The server: a Cloudflare Worker behind `/api/auth/` | `worker/accounts.ts` |
 | Its database: Cloudflare D1, `kestrel-accounts` | `worker/schema.sql` |
+| The leaderboards of the races, in the same database | `worker/races.ts` |
 | The form, the sign-in page | `dashboard/account.ts`, `dashboard/sign-in.html` |
 | The two timers | `dashboard/gate.ts` |
 | The password and username rules, for both sides | `dashboard/password-rules.ts`, `dashboard/username-rules.ts` |
@@ -71,6 +72,12 @@ npx wrangler@4.177.0 d1 execute kestrel-accounts --remote --command "ALTER TABLE
 npx wrangler@4.177.0 d1 execute kestrel-accounts --remote --command "UPDATE User SET username = NULL WHERE username = 'the_name'"
 ```
 
+**A false race time.** The times on the leaderboards come from the pages and are not checked against the flight. This removes one pilot's times on a course; leave out the course for all of them:
+
+```sh
+npx wrangler@4.177.0 d1 execute kestrel-accounts --remote --command "DELETE FROM Race WHERE course = 'towers-2' AND userId = (SELECT id FROM User WHERE username = 'the_name')"
+```
+
 ## Limits on requests
 
 Cloudflare charges for each request that reaches the Worker: the pages, `/api/`, `/mcp` and `/a2a`. Other files are free. There are two limits.
@@ -91,4 +98,4 @@ The numbers are in `wrangler.jsonc`. Cloudflare counts in each of its locations 
 
 ## Testing
 
-`node --test tools/tests/accounts.test.ts` runs the Worker on SQLite with Resend and Google played by the test. To try it in Cloudflare's own runtime, put a `RESEND_API_KEY` line in `.dev.vars` (never committed), run the command above with `--local` in place of `--remote`, then `npx wrangler@4.177.0 dev`.
+`node --test tools/tests/accounts.test.ts tools/tests/races.test.ts` runs the Worker on SQLite with Resend and Google played by the test. To try it in Cloudflare's own runtime, put a `RESEND_API_KEY` line in `.dev.vars` (never committed), run the command above with `--local` in place of `--remote`, then `npx wrangler@4.177.0 dev`.

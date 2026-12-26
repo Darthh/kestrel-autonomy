@@ -6,7 +6,7 @@ import { Flight } from "../../dashboard/live/beam-flight.ts";
 import type { World } from "../../dashboard/live/beam-flight.ts";
 import { Blocks } from "../../dashboard/live/beam-model.ts";
 import type { Vec3 } from "../../dashboard/live/beam-model.ts";
-import { COURSES, Race, best, clock, haunt, keep, lineUp, through } from "../../dashboard/live/beam-race.ts";
+import { COURSES, Race, best, clock, haunt, keep, lineUp, quickest, through } from "../../dashboard/live/beam-race.ts";
 import type { Course } from "../../dashboard/live/beam-race.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
@@ -141,7 +141,7 @@ for (const [name, courses] of Object.entries(COURSES))
           }
       });
       // Between the towers there is no room for a jet to come round.
-      for (const id of ["mavic3", course.id === "towers-1" ? "tb2" : "xbat"]) {
+      for (const id of ["mavic3", course.id === "towers-2" ? "tb2" : "xbat"]) {
         const flight = new Flight(id, here, [rings[0][0], rings[0][1]], 0);
         lineUp(course, flight);
         const race = new Race(course, flight),
@@ -150,6 +150,7 @@ for (const [name, courses] of Object.entries(COURSES))
           flight.step(pilot(flight, course, race.passed, here, leaving), 1 / 30);
           race.step(flight, 1 / 30);
         }
+        assert.ok(!race.done || race.time > quickest(course, flight.top), "the leaderboard would refuse it");
         assert.equal(flight.fuel, 1); // no race is lost to a small battery
         assert.ok(race.done, `${course.name}: the ${id} ${flight.crashed ? "crashed" : "got lost"} after ring ${race.passed} at ${flight.p.map(Math.round)}`);
       }
