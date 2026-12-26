@@ -1,9 +1,11 @@
 // Flying an aircraft from the hangar round a KestrelBeam city, for fun: a light flight model, its two cameras and its picture.
 // The Drone Simulator flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
 import { decode, proxy, specs, topSpeed } from "./airframes.ts";
+import type { MeshPart } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import { craftFragment, craftVertex, plumeFragment, plumeVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
+import { Hands, deflection, iris } from "./beam-surfaces.ts";
 import { fastest, jets } from "./jets.ts";
 import type { Jet } from "./jets.ts";
 
@@ -52,8 +54,8 @@ export const JETS: Record<string, [ahead: number, up: number, high: number, wide
 /** The X-BAT's F110 and the fighters light their afterburners above this throttle. The other jets have none. */
 const DRY = 0.7;
 export const burning = ({ id, jet, throttle }: Flight) => (jet || id === "xbat" ? clamp((throttle - DRY) / (1 - DRY), 0, 1) : 0);
-/** By what share the lip of the X-BAT's nozzle opens: half open at idle, drawn in at full dry power, wide open with the afterburner. */
-export const opening = ({ id, throttle }: Flight) => (id !== "xbat" ? 0 : throttle < DRY ? 0.1 - (0.34 * throttle) / DRY : -0.24 + (0.44 * (throttle - DRY)) / (1 - DRY));
+/** By what share the lip of the nozzle opens on the X-BAT and the fighters. */
+export const opening = ({ id, throttle, hands }: Flight) => (id === "xbat" ? iris(throttle, DRY) : (hands?.controls.nozzle ?? 0));
 const G = 9.81,
   CEILING = 3000;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -85,6 +87,8 @@ export class Flight {
   spin = 0;
   /** Where the X-BAT's nozzle points its jet, up and to the right, as slopes. */
   steer: [number, number] = [0, 0];
+  /** What moves a fighter's surfaces and nozzles. */
+  declare hands: Hands | null;
   /** How fast it turns on the spot, radians a second. */
   turning = 0;
   landed = false;
@@ -99,6 +103,7 @@ export class Flight {
     this.id = id;
     this.world = world;
     const jet = (this.jet = Object.hasOwn(jets, id) ? jets[id] : undefined);
+    this.hands = jet ? new Hands() : null;
     this.hovers = proxy[id] === "multirotor";
     this.size = jet?.size ?? SIZES[id];
     this.ceiling = jet?.ceiling ?? CEILING;
@@ -136,12 +141,13 @@ export class Flight {
 
   step(input: Input, dt: number) {
     if (this.crashed) return;
-    this.spin += dt * (this.landed ? 14 : 38);
     if (!this.landed) this.aloft += dt;
     // Without power it comes down, a wing in a glide.
     if (!this.fuel) input = { ...input, forward: this.hovers ? input.forward : -1, lift: Math.min(input.lift, -0.4) };
-    if (this.hovers) this.hover(this.homeward(input), dt);
-    else this.wing(this.inside(input), dt);
+    input = this.hovers ? this.homeward(input) : this.inside(input);
+    if (this.hovers) this.hover(input, dt);
+    else this.wing(input, dt);
+    this.live(dt, input);
     if (this.p[2] > this.ceiling) {
       this.p[2] = this.ceiling;
       this.v[2] = Math.min(0, this.v[2]);
@@ -150,6 +156,11 @@ export class Flight {
     this.move(dt);
   }
 
+  /** Turn its rotors and move its surfaces. Someone else's flight has no input. */
+  live(dt: number, input?: Input) {
+    this.spin += dt * (this.landed ? 14 : 38);
+    this.hands?.move(this, DRY, dt, input);
+  }
   /** Near the edge of the map what hovers comes round to its middle by itself. */
   homeward(input: Input): Input {
     const [x, y] = this.p,
@@ -326,7 +337,7 @@ export class Craft implements Actor {
   /** How large the model is in its own units, and how far its right wing reaches. */
   span = 3;
   tip = 1.5;
-  parts: { name: string; pivot: number[]; vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] }[] = [];
+  parts: (Pick<MeshPart, "name" | "pivot" | "axis" | "reach"> & { vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] })[] = [];
   constructor(scene: BeamScene) {
     this.gl = scene.gl;
     this.scene = scene;
@@ -345,7 +356,7 @@ export class Craft implements Actor {
     const reach = [Infinity, -Infinity, Infinity, -Infinity];
     this.parts = parts
       .filter(({ name }) => name !== "Gear") // flown with its wheels up
-      .map(({ name, pivot, vertices, indices }) => {
+      .map(({ name, pivot, axis: about, reach: long, vertices, indices }) => {
         for (let i = 0; i < vertices.length; i += 10)
           for (const [k, axis] of [0, 2].entries()) {
             const v = vertices[i + axis] + pivot[axis];
@@ -364,7 +375,7 @@ export class Craft implements Actor {
           gl.vertexAttribPointer(slot, numbers, gl.FLOAT, false, 40, offset);
         }
         gl.bindVertexArray(null);
-        return { name, pivot, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+        return { name, pivot, axis: about, reach: long, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
       });
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
     this.tip = Object.hasOwn(jets, id) ? 1e9 : reach[3]; // a jet has lamps of its own
@@ -402,7 +413,9 @@ export class Craft implements Actor {
       paint = paints.get(this.scene)!.craft,
       at = paint.at;
     use(paint);
-    gl.uniform3f(at("petals"), -1.016, 0.213, opening(flight));
+    gl.uniform3f(at("petals"), -1.016, 0.213, flight.id === "xbat" ? opening(flight) : 0);
+    gl.uniform1f(at("metre"), k);
+    gl.uniform1i(at("worn"), Number(!!flight.jet));
     gl.uniform2fv(at("steer"), flight.steer);
     gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
     gl.uniform3fv(at("place"), p);
@@ -412,9 +425,13 @@ export class Craft implements Actor {
     for (const part of this.parts) {
       if ((part.name === "Glass") !== panes) continue;
       const turns = part.name.startsWith("Rotor_"),
-        a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : 0;
+        controls = flight.hands?.controls,
+        a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : controls && part.name.startsWith("Hinge_") ? deflection(part.name, controls) : 0;
       gl.uniform3fv(at("pivot"), part.pivot);
-      gl.uniform3f(at("spin"), part.name.startsWith("Rotor_X") ? 1 : part.name.startsWith("Rotor_Y") ? -1 : 0, Math.cos(a), Math.sin(a));
+      gl.uniform3fv(at("axis"), part.axis);
+      gl.uniform2f(at("turn"), Math.cos(a), Math.sin(a));
+      gl.uniform2f(at("iris"), part.reach, part.reach ? opening(flight) : 0);
+      gl.uniform1f(at("hot"), part.name.startsWith("Hinge_burner") && flight.fuel ? 0.12 + 0.2 * flight.throttle + 1.4 * burning(flight) : 0);
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }

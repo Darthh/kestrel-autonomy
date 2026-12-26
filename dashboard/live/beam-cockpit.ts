@@ -9,6 +9,7 @@ import { Race, Rings, best, clock, haunt, keep, leaders, lineUp } from "./beam-r
 import type { Board, Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { drawPFD } from "./hud.ts";
+import { check, deflection } from "./beam-surfaces.ts";
 import { jets, names, sound } from "./jets.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -160,7 +161,8 @@ export class Cockpit {
       still = matchMedia("(prefers-reduced-motion:reduce)").matches;
     const turn = (now: number) => {
       if (this.pick !== id || !$<HTMLDialogElement>("hangar").open) return;
-      previewModel(canvas, id, 2.5 + (still ? 0 : now / 4000), 0.4, now / 1000);
+      const controls = check(now / 1000);
+      previewModel(canvas, id, 2.5 + (still ? 0 : now / 4000), 0.4, now / 1000, still ? undefined : (part) => (/_(nozzle|burner)_/.test(part) ? controls.nozzle : deflection(part, controls)));
       requestAnimationFrame(turn);
     };
     canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
@@ -377,7 +379,7 @@ export class Cockpit {
     $("best").textContent = top < Infinity ? clock(top) : "None yet";
     if (ghost.flight) {
       haunt(ghost.flight, record!.path, race.time);
-      ghost.flight.spin += dt * 38;
+      ghost.flight.live(dt);
       const { p, size } = ghost.flight;
       ghost.hidden = Math.hypot(...p.map((v, i) => v - flight!.p[i])) < 1.5 * size; // not in the way of the view
       const { u, v, z } = project(shot, [p[0], p[1], p[2] + 0.4 * size]);

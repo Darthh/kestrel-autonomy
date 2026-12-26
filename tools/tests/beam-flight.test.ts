@@ -174,7 +174,7 @@ test("the X-BAT's nozzle draws in as it speeds up and opens wide for the afterbu
   assert.deepEqual([0, 0.7, 1].map((throttle) => burning(at("xbat", throttle))), [0, 0, 1]);
   for (const id of Object.keys(JETS)) {
     assert.equal(engine(at(id, 1)), "jet");
-    if (id !== "xbat") assert.ok(burning(at(id, 1)) === Number(Object.hasOwn(jets, id)) && !opening(at(id, 1)), id);
+    if (id !== "xbat") assert.ok(burning(at(id, 1)) === Number(Object.hasOwn(jets, id)) && !opening(at(id, 1)), id); // a fighter's follows in time: beam-jets.test.ts
   }
 });
 
