@@ -962,5 +962,5 @@ uniform float later;
 out vec4 color;
 void main() {
   vec3 hue = mix(vec3(1.,.36,.12),vec3(.86,.9,.95),later);
-  color = vec4(air(hue*(.82+.3*max(0.,dot(normalize(facing),normalize(eye-world)))),world),1.);
+  color = vec4(air(hue*(1.+.8*dark())*(.82+.3*max(0.,dot(normalize(facing),normalize(eye-world)))),world),1.);
 }`;

@@ -218,6 +218,7 @@ function fleet() {
     $("controls").hidden = flying;
     document.body.classList.toggle("flying", flying);
     document.body.classList.toggle("winged", !!flight && !flight.hovers);
+    document.body.classList.toggle("racing", flying && !!cockpit.course); // names would hide the rings
     if (!flying && flight) {
       const [x, y, z] = flight.p;
       Object.assign(goal, { target: [x, y, z], yaw: flight.yaw, pitch: 0.35, distance: 500 });

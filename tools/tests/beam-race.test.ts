@@ -103,7 +103,7 @@ function pilot(flight: Flight, course: Course, passed: number) {
   if (!flight.hovers) return { forward: -1, right: clip(turn * 3), turn: 0, lift: clip((3 * dz) / Math.max(away, 60)) };
   // What it still drifts sideways goes against the stick.
   const drift = flight.v[0] * Math.cos(flight.yaw) - flight.v[1] * Math.sin(flight.yaw);
-  return { forward: Math.abs(turn) < 0.5 ? 0.8 : 0, right: clip(-drift / 8), turn: clip(turn * 3), lift: clip(dz / Math.max(8, away / 5)) };
+  return { forward: Math.abs(turn) < 0.5 ? 0.8 : 0, right: clip(-drift / 8), turn: clip(turn * 3), lift: clip(dz / Math.max(8, 0.6 * away)) };
 }
 
 for (const [name, courses] of Object.entries(COURSES))

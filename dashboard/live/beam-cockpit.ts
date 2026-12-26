@@ -3,6 +3,7 @@ import { aircraftFlag, countries, hangarOrder, loadModels, models, origins, prev
 import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
+import type { Vec3 } from "./beam-model.ts";
 import { project } from "./beam-labels.ts";
 import { Race, Rings, best, clock, haunt, keep, lineUp } from "./beam-race.ts";
 import type { Course, Run } from "./beam-race.ts";
@@ -156,10 +157,10 @@ export class Cockpit {
     const was = this.chase;
     this.chase = new Chase(this.flight);
     this.look(!!was?.first);
-    const touch = matchMedia("(pointer:coarse)").matches,
-      first = this.course ? "The clock starts at the orange ring. " : "";
-    if (this.flight.hovers) this.say(first + (touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · arrows to climb and turn"));
-    else this.say(first + (touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · up and down climb and dive"));
+    const touch = matchMedia("(pointer:coarse)").matches;
+    if (this.course) this.say("Fly through the orange ring to start the clock");
+    else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · arrows to climb and turn");
+    else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · up and down climb and dive");
   }
   /** Put the aircraft before the first ring, and its best run beside it. */
   line(course: Course, flight: Flight) {
@@ -171,9 +172,8 @@ export class Cockpit {
     this.ghost.flight = new Flight(flight.id, this.world, flight.p, flight.yaw);
     if (this.ghost.id !== flight.id) this.ghost.load(flight.id).catch((error) => ((this.ghost.id = ""), console.warn(error)));
   }
-  /** Through a ring. */
-  pass(race: Race, id: string) {
-    if (!race.done) return;
+  /** Through the last ring. */
+  finish(race: Race, id: string) {
     const { record } = this,
       gap = record ? race.time - record.time : 0;
     keep(race.course, id, race);
@@ -257,7 +257,7 @@ export class Cockpit {
     const flying = !flight.crashed;
     for (let k = 0; k < steps; k++) {
       flight.step(input, dt / steps);
-      if (!flight.crashed && this.race?.step(flight, dt / steps)) this.pass(this.race, flight.id);
+      if (!flight.crashed && this.race?.step(flight, dt / steps) && this.race.done) this.finish(this.race, flight.id);
     }
     if (flying && flight.crashed) this.say("Crashed. Press R or Restart to fly again.");
     const { p, yaw, speed } = flight;
@@ -282,15 +282,27 @@ export class Cockpit {
     const { race, record, ghost, flight } = this;
     $("race").hidden = !race;
     $("next").hidden = !race || race.done;
+    $("ghost").hidden = true;
     if (!race) return;
     const { rings } = race.course;
+    const pin = (tag: HTMLElement, x: number, y: number) => Object.assign(tag.style, { left: `${((x + 0.5) * 100).toFixed(2)}%`, top: `${((y + 0.5) * 100).toFixed(2)}%` });
+    const far = (p: Vec3) => {
+      const away = Math.hypot(...p.map((v, i) => v - flight!.p[i]));
+      return away < 1000 ? `${Math.round(away / 10) * 10} m` : `${(away / 1000).toFixed(1)} km`;
+    };
     $("ring").textContent = `${race.passed} of ${rings.length}`;
     $("time").textContent = clock(race.time);
-    $("best").textContent = record ? clock(record.time) : "None yet";
+    const top = Math.min(record?.time ?? Infinity, race.done ? race.time : Infinity);
+    $("best").textContent = top < Infinity ? clock(top) : "None yet";
     if (ghost.flight) {
       haunt(ghost.flight, record!.path, race.time);
       ghost.flight.spin += dt * 38;
-      ghost.hidden = Math.hypot(...ghost.flight.p.map((v, i) => v - flight!.p[i])) < 1.5 * flight!.size; // not in the way of the view
+      const { p, size } = ghost.flight;
+      ghost.hidden = Math.hypot(...p.map((v, i) => v - flight!.p[i])) < 1.5 * size; // not in the way of the view
+      const { u, v, z } = project(shot, [p[0], p[1], p[2] + 0.4 * size]);
+      $("ghost").hidden = ghost.hidden || z < 1 || Math.abs(u - 0.5) > 0.5 || Math.abs(v - 0.5) > 0.5;
+      $("ghost").textContent = `Your best ${far(p)}`;
+      pin($("ghost"), u - 0.5, v - 0.5);
     }
     if (race.done) return;
     const { u, v, z } = project(shot, rings[race.passed]);
@@ -298,12 +310,11 @@ export class Cockpit {
     let [x, y] = [u - 0.5, v - 0.5].map((off) => (z > 0 ? off : -off));
     const out = Math.max(Math.abs(x) / 0.4, Math.abs(y) / 0.24, 1e-6),
       seen = z > 0 && out < 1;
-    if (!seen) [x, y] = [x / out, y / out];
-    $("next").style.left = `${((x + 0.5) * 100).toFixed(2)}%`;
-    $("next").style.top = `${((y + 0.5) * 100).toFixed(2)}%`;
+    if (seen) y = Math.max(-0.24, y - (0.58 * shot.lens[1] * race.course.radius) / z); // over the ring, not in it
+    else [x, y] = [x / out, y / out];
+    pin($("next"), x, y);
     $("arrow").hidden = seen;
     $("arrow").style.transform = `rotate(${Math.atan2(x, -y).toFixed(3)}rad)`;
-    const away = Math.hypot(...rings[race.passed].map((v, i) => v - flight!.p[i]));
-    $("away").textContent = away < 1000 ? `${Math.round(away / 10) * 10} m` : `${(away / 1000).toFixed(1)} km`;
+    $("away").textContent = far(rings[race.passed]);
   }
 }
