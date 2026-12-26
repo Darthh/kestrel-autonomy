@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <string>
 #include "kestrel/aero.hpp"
 
 namespace kestrel {
@@ -21,12 +22,14 @@ struct TrainerSpec {
   double hard_landing = 2.5;   // m/s normal to runway
   Weather weather;
   Vec3 wind = Vec3::Zero();
+  std::string profile = "trainer";
 };
 
 struct PlaneLoads {
   Vec3 acceleration = Vec3::Zero(), angular = Vec3::Zero();
   double alpha = 0.0, beta = 0.0, lift = 0.0, normal = 0.0, airspeed = 0.0, assist = 0.0;
-  bool stalled = false;
+  double drag = 0.0, side = 0.0, thrust = 0.0, prop_rad_s = 0.0;
+  bool stalled = false, table_limited = false;
 };
 
 struct Landing {
@@ -44,6 +47,8 @@ class Trainer {
   PlaneLoads loads(const PlaneInput& input) const;
   PlaneState derivative(const PlaneInput& input) const;
   void advance(const PlaneInput& input, double seconds);
+  double mass() const { return mass_; }
+  bool x8() const { return spec_.profile == "skywalker_x8"; }
   const Landing& landing() const { return landing_; }
 
  private:

@@ -16,7 +16,12 @@ def trainer(altitude=100, temperature=15, payload=0., **options):
                                 **options)
 
 
-def trim(plane, speed, altitude):
+def glide_trim(plane, speed, altitude):
+    """Constant-speed power-off descent, with sink positive in NED."""
+    return trim(plane, speed, altitude, glide=True)
+
+
+def trim(plane, speed, altitude, *, glide=False):
     """Steady, straight, level flight. Reject separated flow and saturated controls."""
     if not np.isfinite([speed, altitude]).all() or speed <= 0 or altitude < 1:
         raise ValueError("invalid trim point")
@@ -25,18 +30,28 @@ def trim(plane, speed, altitude):
     u = np.zeros(7)
 
     def residual(z):
-        x[7], u[0], u[2] = z
+        x[7], power_or_slope, u[2] = z[:3]
+        if glide:
+            x[3], x[5] = speed*np.cos(power_or_slope), speed*np.sin(power_or_slope)
+        else:
+            u[0] = power_or_slope
+        if plane.elevons:
+            x[6], x[8], u[1] = z[3:]
         plane.reset(x)
-        return np.array(plane.derivative(u))[[3, 5, 10]]
+        return np.asarray(plane.derivative(u))[[3, 4, 5, 9, 10, 11] if plane.elevons else [3, 5, 10]]
 
-    z = np.array([.06, .25, .03])
+    z = np.array([.025, .63, .01, 0., 0., 0.] if plane.elevons else [.06, .25, .03])
+    if glide:
+        z[:2] = [-.1, .15]
+    lo = np.array([-.6 if glide else -.20, .00001, -.999, -.5, -.5, -.999])[:len(z)]
+    hi = np.array([.279, .99999, .999, .5, .5, .999])[:len(z)]
     for _ in range(15):
         y = residual(z)
-        if np.max(np.abs(y)) < 1e-7 and not plane.loads(u)["stalled"]:
+        if np.max(np.abs(y)) < 1e-7 and not plane.loads(u)["stalled"] and not plane.loads(u)["table_limited"]:
             return x, u
-        eps = np.eye(3) * 1e-6
+        eps = np.eye(len(z)) * 1e-6
         J = np.column_stack([(residual(z+h)-residual(z-h))/2e-6 for h in eps])
-        z = np.clip(z-np.linalg.lstsq(J, y, rcond=None)[0], [-.20, .00001, -.999], [.279, .99999, .999])
+        z = np.clip(z-np.linalg.lstsq(J, y, rcond=None)[0], lo, hi)
     raise RuntimeError(f"no attached trim found, residual {np.linalg.norm(residual(z)):.3g}")
 
 
@@ -47,7 +62,9 @@ def linearize(plane, x, u):
         return np.asarray(plane.derivative(controls))
     try:
         A = np.column_stack([(f(x+h, u) - f(x-h, u)) / 2e-6 for h in np.eye(12) * 1e-6])
-        B = np.column_stack([(f(x, u+h) - f(x, u-h)) / 2e-6 for h in np.eye(7)[:4] * 1e-6])
+        B = np.column_stack([(f(x, u+h) - f(x, u-h)) / 2e-6 for h in np.eye(7)[:3 if plane.elevons else 4] * 1e-6])
+        if plane.elevons:
+            B = np.column_stack((B, np.zeros(len(x))))
         return A, B
     finally:
         plane.reset(x)
@@ -63,24 +80,30 @@ def performance(speed, altitude, payload=0., temperature=15., battery_wh=200., e
     A, _ = linearize(plane, x, u)
     thrust_off = u.copy()
     thrust_off[0] = 0
-    force = -(8 + payload) * plane.derivative(thrust_off)[3] / np.cos(x[7])
+    force = -plane.mass_kg * plane.derivative(thrust_off)[3] / np.cos(x[7])
     power = force * speed / efficiency + 8  # illustrative motor efficiency and avionics watts
     return dict(row, pitch_deg=np.degrees(x[7]), throttle=u[0], elevator=u[2],
                 residual=np.linalg.norm(plane.derivative(u)[3:]), endurance_min=60 * battery_wh / power,
                 max_real_pole=float(np.max(np.linalg.eigvals(A[3:, 3:]).real)))
 
 
-def transition():
+def transition(profile="trainer"):
     """Illustrative quad-plane experiment with continuous lift transfer during acceleration."""
-    plane = trainer(hybrid=True)
+    plane = trainer(hybrid=True, profile=profile)
+    if plane.elevons:
+        target, controls = trim(plane, 18., 60.)
     plane.reset([0, 0, -60] + [0]*9)
-    for k in range(701):
+    for k in range(1501 if plane.elevons else 701):
         x = plane.state()
         pitch = np.clip(-.035/.83 - 1.7*x[7] - .35*x[10], -1., 1.)
         u = [.65, 0, pitch, 0, 0, 0, 0]
+        if plane.elevons:
+            u[0] = np.clip(controls[0] + .06*(18-x[3]), 0., 1.)
+            u[1] = np.clip(controls[1] + 2*(target[6]-x[6]) - .4*x[9], -1., 1.)
+            u[2] = np.clip(controls[2] + 5*(target[7]-x[7]) - .8*x[10], -1., 1.)
         # Feed forward the vertical load the wing alone cannot carry.
         down = plane.derivative(u)[5]
-        u[6] = np.clip((down + 1.6*x[5] + .7*(x[2]+60))*8/125, 0., 1.)
+        u[6] = np.clip((down + 1.6*x[5] + .7*(x[2]+60))*plane.mass_kg/125, 0., 1.)
         loads = plane.loads(u)
         yield k * .01, -x[2], x[3], loads["lift_n"], loads["rotor_n"]
         plane.advance(u, .01)
