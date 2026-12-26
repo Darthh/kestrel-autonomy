@@ -1336,7 +1336,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | Live ground station CI | Build the WebAssembly module with `emcmake` and smoke-test a session (commands, behavior tree, export, rewind) in Node. | [`ci.yml`](../.github/workflows/ci.yml) |
 | Regression report (pull requests) | Build the base branch and the pull request, fly every scenario with both on the same seeds, and post which scenarios gained or lost a passing seed and which headline metrics moved more than 10 % to the job summary. | [`compare.py`](../tools/kestrel_tools/compare.py), [`ci.yml`](../.github/workflows/ci.yml) |
 
-The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs 3 seeds (`KESTREL_SWARM_SEEDS`). Set `KESTREL_SEEDS=20` for a heavier run. At the defaults about 250 Python tests pass. The skipped ones are the consistency check on scenarios that declare none, and the real-data and learned-pilot tests until their data or module is built.
+The scenario suite uses 5 seeds by default. The shorter uploaded ground-station mission uses at least 20 for the ensemble consistency check. The swarm test runs 3 seeds (`KESTREL_SWARM_SEEDS`). Set `KESTREL_SEEDS=20` for a heavier run. The skipped ones are the consistency check on scenarios that declare none, and the real-data and learned-pilot tests until their data or module is built.
 
 ## Requirements and traceability
 
@@ -1548,7 +1548,7 @@ The HIL column covers `kestrel_mavlink --scenario` with PX4 controlling the simu
 | `baro_frozen`, `baro_biases`, `baro_bias` | Selected navigation channels | Barometer at 25 Hz | Pressure and pressure altitude at 250 Hz |
 | `mag_outages`, `mag_disturbances`, `mag_disturbance` | Compass and startup heading | Compass at 10 Hz, known pad heading | Magnetic field at 250 Hz, update bits cleared on loss |
 | `gps_outages`, `gps_glitches`, `gps_glitch_offset`, `gps_spoofs`, `gps_spoof_rate` | Receiver fix or pseudoranges | GPS position at 5 Hz | HIL_GPS position at 5 Hz, packet withheld on loss |
-| `vo_outages` | Camera measurements | Requires `visual_odometry=True` | Rejected |
+| `vo_outages`, [camera timing and drops](FLIGHT_EXPERIMENTS.md#camera-time) | Camera measurements | Requires `visual_odometry=True` | Rejected |
 | `motor_fdi`, multiple `nav_channels`, `airspeed_faults`, `gnss_pseudorange`, `gnss_canyons`, `sat_faults` | With corresponding model enabled | Rejected | Rejected |
 | `link_losses`, `gps_jammers`, `gps_spoofers`, `comm_jammers`, `comm_drop`, `adsb_drop`, `agent_failures`, `agent_returns` | Mission or swarm as applicable | Rejected | Rejected |
 

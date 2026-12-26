@@ -2,6 +2,8 @@
 
 The new models are opt-in. Use the native simulator for matched seeds and the Python module for live camera experiments. Run from the repository root after building with `-DKESTREL_PYTHON=ON` and installing requirements. Set `PYTHONPATH=tools` (PowerShell uses `$env:PYTHONPATH='tools'`).
 
+See [paired flight experiments](FLIGHT_EXPERIMENTS.md) for the benchmark notebook, sensor timing, RPM fits, X8 trim, multi-agent evaluation and autopilot regression runs.
+
 ## Ground texture and stereo odometry
 
 ```sh
