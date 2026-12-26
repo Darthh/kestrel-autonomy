@@ -1,8 +1,11 @@
-// The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, and the instruments.
+// The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
 import { aircraftFlag, countries, hangarOrder, loadModels, models, origins, previewModel, specs } from "./airframes.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
+import { project } from "./beam-labels.ts";
+import { Race, Rings, best, clock, haunt, keep, lineUp } from "./beam-race.ts";
+import type { Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -23,10 +26,20 @@ export class Cockpit {
   sound = new FlightSound();
   keys = new Set<string>();
   sticks: Input = { forward: 0, right: 0, turn: 0, lift: 0 };
+  declare courses: Course[];
+  /** What the flight races round, or null while it goes where it likes. */
+  course: Course | null = null;
+  race: Race | null = null;
+  /** The best run before this race, and what flies it again. */
+  record: Run | undefined;
+  declare ghost: Craft;
+  declare rings: Rings;
 
   /** `begin` says where a new flight starts, and `changed` runs when one starts or ends. */
-  constructor(scene: BeamScene, world: World, begin: Cockpit["begin"], changed: () => void) {
-    Object.assign(this, { scene, world, begin, changed, craft: new Craft(scene) });
+  constructor(scene: BeamScene, world: World, courses: Course[], begin: Cockpit["begin"], changed: () => void) {
+    Object.assign(this, { scene, world, courses, begin, changed, craft: new Craft(scene), ghost: new Craft(scene), rings: new Rings() });
+    this.ghost.ghost = true;
+    scene.actors.push(this.rings);
     this.hangar();
     addEventListener("keydown", (e) => this.key(e));
     addEventListener("keyup", (e) => this.keys.delete(e.code));
@@ -66,9 +79,24 @@ export class Cockpit {
     dialog.addEventListener("submit", (e) => {
       if (e.submitter?.getAttribute("value") === "fly") void this.fly();
     });
+    const pick = $<HTMLSelectElement>("course");
+    this.courses.forEach(({ name, rings }, i) => pick.append(new Option(`${name}, ${rings.length} rings`, String(i))));
+    pick.onchange = () => this.standing();
   }
-  choose() {
+  /** The course picked in the hangar. */
+  picked() {
+    return this.courses[Number($<HTMLSelectElement>("course").value || -1)] ?? null;
+  }
+  /** The best time of the aircraft in the hangar on the course picked there. */
+  standing() {
+    const course = this.picked(),
+      run = course && best(course, this.pick);
+    $("standing").textContent = !course ? "" : run ? `Your best: ${clock(run.time)}` : "No time yet with this aircraft";
+  }
+  /** Open the hangar, on the first course for someone who wants to race. */
+  choose(race = !!this.course) {
     this.keys.clear();
+    $<HTMLSelectElement>("course").value = race ? String(Math.max(0, this.courses.indexOf(this.course!))) : "";
     $<HTMLDialogElement>("hangar").showModal();
     this.show(this.flight?.id ?? this.pick);
   }
@@ -81,6 +109,7 @@ export class Cockpit {
     }
     const [cost, speed, height, range] = specs[id];
     $("picked").textContent = models[id];
+    this.standing();
     $("picked-facts").textContent = `${countries[origins[id]]} · up to ${speed} · ceiling ${height} · range ${range} · ${cost}`;
     const canvas = $<HTMLCanvasElement>("preview"),
       still = matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -94,7 +123,8 @@ export class Cockpit {
   }
 
   async fly() {
-    const id = this.pick;
+    const id = this.pick,
+      course = this.picked();
     this.sound.start();
     this.say("Preparing " + models[id]);
     $("flight").hidden = false;
@@ -112,6 +142,7 @@ export class Cockpit {
       return;
     }
     if (!wanted()) return;
+    this.course = course;
     if (!this.flight) this.start = this.begin();
     else this.start = { place: [this.flight.p[0], this.flight.p[1]], yaw: this.flight.yaw };
     this.restart(id);
@@ -120,12 +151,33 @@ export class Cockpit {
   /** Begin again, in the aircraft that is flying and not one only looked at in the hangar. */
   restart(id = this.flight!.id) {
     this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
+    this.race = this.rings.race = this.ghost.flight = null;
+    if (this.course) this.line(this.course, this.flight);
     const was = this.chase;
     this.chase = new Chase(this.flight);
     this.look(!!was?.first);
-    const touch = matchMedia("(pointer:coarse)").matches;
-    if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · arrows to climb and turn");
-    else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · up and down climb and dive");
+    const touch = matchMedia("(pointer:coarse)").matches,
+      first = this.course ? "The clock starts at the orange ring. " : "";
+    if (this.flight.hovers) this.say(first + (touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · arrows to climb and turn"));
+    else this.say(first + (touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · up and down climb and dive"));
+  }
+  /** Put the aircraft before the first ring, and its best run beside it. */
+  line(course: Course, flight: Flight) {
+    lineUp(course, flight);
+    this.race = this.rings.race = new Race(course, flight);
+    this.record = best(course, flight.id);
+    this.ghost.flight = null;
+    if (!this.record?.path.length) return;
+    this.ghost.flight = new Flight(flight.id, this.world, flight.p, flight.yaw);
+    if (this.ghost.id !== flight.id) this.ghost.load(flight.id).catch((error) => ((this.ghost.id = ""), console.warn(error)));
+  }
+  /** Through a ring. */
+  pass(race: Race, id: string) {
+    if (!race.done) return;
+    const { record } = this,
+      gap = record ? race.time - record.time : 0;
+    keep(race.course, id, race);
+    this.say(`Finished in ${clock(race.time)}. ${!record ? "Your first time here." : gap < 0 ? `New best, ${clock(-gap)} faster.` : `${clock(gap)} behind your best.`} ${matchMedia("(pointer:coarse)").matches ? "" : "R or "}Restart to race again.`, 20);
   }
   look(first = !this.chase?.first) {
     if (!this.chase) return;
@@ -137,15 +189,15 @@ export class Cockpit {
     this.sound.stop();
     $("flight").hidden = true;
     this.changed();
-    this.flight = this.chase = this.craft.flight = null;
+    this.flight = this.chase = this.craft.flight = this.ghost.flight = this.course = this.race = this.rings.race = null;
     this.keys.clear();
   }
   said = 0;
-  say(text: string) {
+  say(text: string, seconds = 7) {
     $("advice").textContent = text;
     $("advice").hidden = false;
     clearTimeout(this.said);
-    this.said = window.setTimeout(() => ($("advice").hidden = true), 7000);
+    this.said = window.setTimeout(() => ($("advice").hidden = true), seconds * 1000);
   }
 
   key(e: KeyboardEvent) {
@@ -203,7 +255,10 @@ export class Cockpit {
       input = $<HTMLDialogElement>("hangar").open ? { forward: 0, right: 0, turn: 0, lift: 0 } : this.sample(),
       steps = Math.max(1, Math.round(dt * 120));
     const flying = !flight.crashed;
-    for (let k = 0; k < steps; k++) flight.step(input, dt / steps);
+    for (let k = 0; k < steps; k++) {
+      flight.step(input, dt / steps);
+      if (!flight.crashed && this.race?.step(flight, dt / steps)) this.pass(this.race, flight.id);
+    }
     if (flying && flight.crashed) this.say("Crashed. Press R or Restart to fly again.");
     const { p, yaw, speed } = flight;
     const heading = Math.round((((yaw * 180) / Math.PI) % 360 + 360) % 360) % 360;
@@ -214,10 +269,41 @@ export class Cockpit {
     $("throttle").closest("div")!.hidden = flight.hovers;
     $("throttle").textContent = `${Math.round(flight.throttle * 100)}`;
     const shot = this.chase!.shot(flight, aspect, dt);
+    this.score(shot, dt);
     // The line lies on the horizon, wherever the nose points.
     const { forward, right, up, lens } = shot;
     if (this.chase!.first)
       $("sight").style.transform = `translate(-50%,-50%) rotate(${-Math.atan2(-right[2], up[2])}rad) translateY(${((50 * lens[1] * forward[2]) / Math.hypot(up[2], right[2])).toFixed(2)}vh)`;
     return shot;
+  }
+
+  /** The race's clock, its ghost, and where the next ring is. */
+  score(shot: Shot, dt: number) {
+    const { race, record, ghost, flight } = this;
+    $("race").hidden = !race;
+    $("next").hidden = !race || race.done;
+    if (!race) return;
+    const { rings } = race.course;
+    $("ring").textContent = `${race.passed} of ${rings.length}`;
+    $("time").textContent = clock(race.time);
+    $("best").textContent = record ? clock(record.time) : "None yet";
+    if (ghost.flight) {
+      haunt(ghost.flight, record!.path, race.time);
+      ghost.flight.spin += dt * 38;
+      ghost.hidden = Math.hypot(...ghost.flight.p.map((v, i) => v - flight!.p[i])) < 1.5 * flight!.size; // not in the way of the view
+    }
+    if (race.done) return;
+    const { u, v, z } = project(shot, rings[race.passed]);
+    // What is behind lands on the wrong side.
+    let [x, y] = [u - 0.5, v - 0.5].map((off) => (z > 0 ? off : -off));
+    const out = Math.max(Math.abs(x) / 0.4, Math.abs(y) / 0.24, 1e-6),
+      seen = z > 0 && out < 1;
+    if (!seen) [x, y] = [x / out, y / out];
+    $("next").style.left = `${((x + 0.5) * 100).toFixed(2)}%`;
+    $("next").style.top = `${((y + 0.5) * 100).toFixed(2)}%`;
+    $("arrow").hidden = seen;
+    $("arrow").style.transform = `rotate(${Math.atan2(x, -y).toFixed(3)}rad)`;
+    const away = Math.hypot(...rings[race.passed].map((v, i) => v - flight!.p[i]));
+    $("away").textContent = away < 1000 ? `${Math.round(away / 10) * 10} m` : `${(away / 1000).toFixed(1)} km`;
   }
 }

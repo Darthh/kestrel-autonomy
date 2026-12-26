@@ -20,7 +20,7 @@ function cockpit(ms: Record<string, number>) {
   };
   const c = Object.create(Cockpit.prototype) as InstanceType<typeof Cockpit>;
   Object.assign(c, {
-    craft, flight: null, chase: null, keys: new Set(), said: 0, changed() {}, sound: { start() {}, stop() {} },
+    craft, flight: null, chase: null, courses: [], course: null, race: null, ghost: { flight: null }, rings: { race: null }, keys: new Set(), said: 0, changed() {}, sound: { start() {}, stop() {} },
     begin: () => ({ place: [0, 0], yaw: 0 }), world: { half: [20000, 20000], ground: () => 0, parts: () => [] },
   });
   return c;

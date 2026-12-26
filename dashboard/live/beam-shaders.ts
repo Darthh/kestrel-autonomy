@@ -919,9 +919,11 @@ export const craftFragment = `
 centroid in vec3 world, facing;
 centroid in vec4 paint;
 in float side;
+uniform bool ghost;
 out vec4 color;
 void main() {
   if (casting!=0) return;
+  if (ghost && ((int(gl_FragCoord.x)^int(gl_FragCoord.y))&1)==0) discard; // half of it shows what is behind
   vec3 n = normalize(facing), toward = normalize(eye-world);
   if (dot(n,toward)<0.) n = -n;
   vec3 base = pow(max(paint.rgb,vec3(0.)),vec3(1./2.2));
@@ -934,5 +936,31 @@ void main() {
   else if (paint.a>=1.) rgb += seen*.03;
   // At night a red light shines on the left wingtip and a green one on the right, and the rest shows faintly.
   rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
+  if (ghost) rgb = mix(rgb,vec3(.45,.85,1.),.7);
   color = vec4(air(rgb,world),0.);
+}`;
+
+// A ring of a race, made from vertex numbers alone: 64 x 8 cells of two triangles round its tube.
+export const ringVertex = `
+uniform vec3 place;
+uniform vec2 ahead; // the way through it, level
+uniform float radius, later;
+out vec3 world, facing;
+void main() {
+  int cell = gl_VertexID/6, k = gl_VertexID%6;
+  float round = float(cell%64+(k==1||k==2||k==4 ? 1 : 0))*.09817477, about = float(cell/64+(k==2||k==4||k==5 ? 1 : 0))*.78539816;
+  vec3 out1 = cos(round)*vec3(ahead.y,-ahead.x,0.)+vec3(0.,0.,sin(round));
+  facing = cos(about)*out1+sin(about)*vec3(ahead,0.);
+  // Never thinner than a pixel or two, however far off.
+  float thick = max(.035*radius,length(place-eye)*.0011)*(1.-.45*later);
+  world = place+radius*out1+thick*(out1+facing);
+  gl_Position = project(world);
+}`;
+export const ringFragment = `
+in vec3 world, facing;
+uniform float later;
+out vec4 color;
+void main() {
+  vec3 hue = mix(vec3(1.,.36,.12),vec3(.86,.9,.95),later);
+  color = vec4(air(hue*(.82+.3*max(0.,dot(normalize(facing),normalize(eye-world)))),world),1.);
 }`;
