@@ -2,26 +2,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createHash } from "node:crypto";
 import worker, { googleEmail, ownPage, visitor, type Env } from "../../worker/accounts.ts";
 import { passwordError, passwordStrength } from "../../dashboard/password-rules.ts";
 import { usernameError } from "../../dashboard/username-rules.ts";
+import { d1 } from "./d1.ts";
 
 const SITE = "https://kestrel-autonomy.com",
   PASSWORD = "falcon-dive-9",
   MINUTE = 60_000;
-
-function d1(): Env["DB"] {
-  const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../../worker/schema.sql", import.meta.url), "utf8"));
-  const statement = (sql: string, values: SQLInputValue[] = []) => ({
-    bind: (...v: unknown[]) => statement(sql, v as SQLInputValue[]),
-    first: async () => (db.prepare(sql).get(...values) as Record<string, unknown> | undefined) ?? null,
-    run: async () => db.prepare(sql).run(...values),
-  });
-  return { prepare: (sql) => statement(sql), batch: async (all) => { for (const s of all) await s.run(); } };
-}
 
 /** A visitor with a cookie jar, a mailbox and a clock. */
 function site(extra: Partial<Env> = {}) {

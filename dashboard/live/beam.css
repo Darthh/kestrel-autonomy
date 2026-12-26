@@ -99,6 +99,15 @@ dialog::backdrop{background:#000a}
 .course{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:16px;font:500 12px var(--mono)}
 .course label{display:flex;align-items:center;gap:12px}
 .course select{font:inherit;color:inherit;background:#141416;border:1px solid var(--edge-hi);border-radius:0;padding:8px;cursor:pointer}
+#board{margin-bottom:16px;font:400 12.5px/1.4 var(--mono)}
+#board h4{margin:0 0 6px;font:600 14px/1.2 var(--sans)}
+#board p:empty{display:none}
+#board a{color:#ff9974}
+#leaders{display:grid;grid-template-rows:repeat(5,auto);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px 28px;margin:0;padding:0 0 4px;list-style:none;counter-reset:place}
+#leaders li{display:flex;gap:10px;counter-increment:place}
+#leaders li::before{content:counter(place);width:2ch;color:#b9b9bd;text-align:right}
+#leaders small{margin-left:auto;font:inherit;font-variant-numeric:tabular-nums}
+#leaders [aria-current]{color:#ff9974}
 .aircraft-flag{width:16px;height:12px;flex:none;border-radius:1px;outline:1px solid #ffffff1f}
 #guide{position:absolute;z-index:1;top:clamp(96px,10vw,128px);left:clamp(12px,2.2vw,34px);width:max-content;max-width:min(290px,calc(100% - 24px));max-height:calc(100% - 330px);overflow:auto;background:#0b0b0c;border:1px solid var(--edge-hi);font:400 13px/1.4 var(--sans)}
 #guide summary{padding:11px 14px;font:500 12px var(--mono);letter-spacing:.04em;cursor:pointer}
@@ -120,6 +129,8 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
   #guide{max-height:max(42px,calc(100% - 396px))}
   #hangar form{grid-template-columns:1fr;grid-template-rows:auto minmax(120px,1fr) auto;padding:16px}
   #preview{height:170px;flex:none}
+  #leaders{grid-template-rows:none;grid-auto-flow:row}
+  #leaders li:nth-child(n+6){display:none}
   #flight dl{flex-wrap:wrap;width:calc(100% - 24px);bottom:auto;top:146px}
   #flight dl div{flex:1;min-width:30%}
   /* The instruments would hide the rings. */

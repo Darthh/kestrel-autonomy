@@ -8,6 +8,7 @@ import { usernameError } from "../dashboard/username-rules.ts";
 interface Statement {
   bind(...values: unknown[]): Statement;
   first(): Promise<Record<string, unknown> | null>;
+  all(): Promise<{ results: Record<string, unknown>[] }>;
   run(): Promise<unknown>;
 }
 export interface Env {

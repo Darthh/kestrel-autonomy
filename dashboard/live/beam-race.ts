@@ -1,12 +1,12 @@
 // Races over KestrelBeam: rings to fly through in order, the clock, and the best run of each aircraft, which is kept on this
 // device and flies along as a ghost.
-import { Flight } from "./beam-flight.ts";
+import type { Flight } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
 import type { Actor, BeamScene, Program } from "./beam-scene.ts";
 import { ringFragment, ringVertex } from "./beam-shaders.ts";
 
 export interface Course {
-  /** Best runs are kept under it: give a course another one when its rings move. */
+  /** Best runs are kept under it, here and on the leaderboards: give a course another one when its rings move. */
   id: string;
   name: string;
   /** Of the rings, metres. */
@@ -55,6 +55,10 @@ export function through({ rings }: Course, i: number): [east: number, north: num
   const [x, y] = [a[0] + b[0], a[1] + b[1]];
   return [x / Math.hypot(x, y), y / Math.hypot(x, y)];
 }
+
+/** Seconds that a course takes at least, from ring to ring by the shortest way. A dive adds a little to the top speed. */
+export const quickest = ({ rings, radius }: Course, topSpeed: number) =>
+  rings.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - rings[i][0], y - rings[i][1]) - 2 * radius, 0) / (topSpeed + 5);
 
 /** Put a flight that has just begun on the line to the first ring, a few seconds before it. */
 export function lineUp(course: Course, flight: Flight) {
@@ -143,6 +147,27 @@ export function keep(course: Course, aircraft: string, { time, path }: Run) {
   try {
     localStorage.setItem(KEY, JSON.stringify(all));
   } catch {} // the race still counts for the pilot
+}
+
+/** The best times on a course with one aircraft, as worker/races.ts has them. */
+export interface Board {
+  /** One's username, if one is signed in. */
+  you: string | null;
+  top: { name: string; time: number }[];
+  mine: { place: number; time: number } | null;
+}
+/** Ask for a leaderboard, and first put a time on it. "guest" for a time without an account, and null where there is no server. */
+export async function leaders(course: Course, aircraft: string, time?: number): Promise<Board | "guest" | null> {
+  const race = { course: course.id, aircraft };
+  try {
+    const reply = await (time === undefined
+      ? fetch("/api/races?" + new URLSearchParams(race))
+      : fetch("/api/races", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...race, time }) }));
+    if (reply.status === 401) return "guest";
+    return reply.ok ? ((await reply.json()) as Board) : null;
+  } catch {
+    return null; // a mirror, a local copy, or offline
+  }
 }
 
 /** 1:04.27 */

@@ -1,6 +1,6 @@
 // Flying an aircraft from the hangar round a KestrelBeam city, for fun: a light flight model, its two cameras and its picture.
 // The Drone Simulator flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
-import { decode, proxy, specs } from "./airframes.ts";
+import { decode, proxy, topSpeed } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import { craftFragment, craftVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
@@ -61,7 +61,7 @@ export class Flight {
     this.world = world;
     this.hovers = proxy[id] === "multirotor";
     this.size = SIZES[id];
-    this.top = parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
+    this.top = topSpeed(id);
     this.slow = this.hovers ? 0 : Math.max(12, this.top * 0.24);
     this.yaw = yaw;
     [x, y] = [x, y].map((v, i) => clamp(v, 300 - world.half[i], world.half[i] - 300));

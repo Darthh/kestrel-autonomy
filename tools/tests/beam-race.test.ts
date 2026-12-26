@@ -6,7 +6,7 @@ import { Flight } from "../../dashboard/live/beam-flight.ts";
 import type { World } from "../../dashboard/live/beam-flight.ts";
 import { Blocks } from "../../dashboard/live/beam-model.ts";
 import type { Vec3 } from "../../dashboard/live/beam-model.ts";
-import { COURSES, Race, best, clock, haunt, keep, lineUp, through } from "../../dashboard/live/beam-race.ts";
+import { COURSES, Race, best, clock, haunt, keep, lineUp, quickest, through } from "../../dashboard/live/beam-race.ts";
 import type { Course } from "../../dashboard/live/beam-race.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
@@ -131,6 +131,7 @@ for (const [name, courses] of Object.entries(COURSES))
           flight.step(pilot(flight, course, race.passed), 1 / 60);
           race.step(flight, 1 / 60);
         }
+        assert.ok(!race.done || race.time > quickest(course, flight.top), "the leaderboard would refuse it");
         assert.ok(race.done, `${course.name}: the ${id} ${flight.crashed ? "crashed" : "got lost"} after ring ${race.passed} at ${flight.p.map(Math.round)}`);
       }
     }
