@@ -79,9 +79,10 @@ function launch() {
 function restart() {
   patrol = new Patrol(Math.floor(Math.random() * 1e9));
   Object.assign(chase, { around: 0.55, above: 0.1, away: 12 });
-  Object.assign(shown, { lines: 0, contacts: "", alongside: 0, alarmed: 0, over: false });
+  Object.assign(shown, { lines: 0, alongside: 0, alarmed: 0, over: false });
   [rate, paused] = [1, false];
   $("radio").replaceChildren();
+  $("contacts").replaceChildren();
   for (const id of ["side", "scope", "controls", "advice"]) $(id).hidden = true;
   $("brief").hidden = false;
   document.body.classList.remove("live");
@@ -482,7 +483,7 @@ function advice() {
   return hunted.length ? `Keep ${hunted[0].id} in view until the boarding team has it.` : "";
 }
 
-const shown = { lines: 0, contacts: "", alongside: 0, alarmed: 0, over: false, at: 0 };
+const shown = { lines: 0, alongside: 0, alarmed: 0, over: false, at: 0 };
 const pressed = (id: string, on: boolean) => $(id).setAttribute("aria-pressed", String(on));
 const write = (id: string, text: string) => {
   const el = $(id);
@@ -533,12 +534,21 @@ function drawText() {
 
   $("none").hidden = tracks.length > 0;
   const words: Record<Status, string> = { unknown: "Unknown", suspect: "Suspect", cleared: "Harmless", held: "Stopped" };
-  const rows = tracks.map((k) => `<button type="button" data-id="${k.id}" aria-pressed="${k === selected}" style="--tone:${TONES[k.status]}"><i></i><span>${k.id}</span><span>${k.vessel.name ? "AIS, " : ""}${words[k.status].toLowerCase()}</span><span>${nautical(apart(patrol.reckon(k), drone))}</span></button>`).join("");
-  if (rows !== shown.contacts) {
-    const focus = (document.activeElement as HTMLElement | null)?.dataset.id;
-    $("contacts").innerHTML = shown.contacts = rows;
-    if (focus) $("contacts").querySelector<HTMLElement>(`[data-id="${focus}"]`)?.focus();
-  }
+  // The rows stay and only their text changes, so that a click never lands on a button that is gone.
+  tracks.forEach((k, i) => {
+    let row = $("contacts").children[i] as HTMLButtonElement | undefined;
+    if (!row) {
+      row = Object.assign(document.createElement("button"), { type: "button", innerHTML: "<i></i><span></span><span></span><span></span>" });
+      row.dataset.id = k.id;
+      $("contacts").append(row);
+    }
+    row.setAttribute("aria-pressed", String(k === selected));
+    row.style.setProperty("--tone", TONES[k.status]);
+    [k.id, (k.vessel.name ? "AIS, " : "") + words[k.status].toLowerCase(), nautical(apart(patrol.reckon(k), drone))].forEach((text, n) => {
+      const cell = row.children[n + 1];
+      if (cell.textContent !== text) cell.textContent = text;
+    });
+  });
   $("contact").hidden = !selected;
   if (selected) {
     const age = Math.round(t - selected.seen);
@@ -629,6 +639,8 @@ async function start() {
   });
   $("close").addEventListener("click", () => $<HTMLDialogElement>("debrief").close());
 
+  // After a click of the mouse the keys, Space above all, belong to the drone again.
+  addEventListener("click", (e) => e.detail && (e.target as HTMLElement).closest("button") && overlay.focus());
   addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || $<HTMLDialogElement>("debrief").open) return;
     // A button in focus keeps Space to itself.
