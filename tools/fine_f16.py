@@ -83,6 +83,9 @@ def tone(d, y, z, n):
     return lerp(side, dark, back)
 
 
+rudder = lambda z: 14.57 - (3.34 - z) * 0.672  # its hinge
+
+
 def airframe(g, at):
     skin, sill = "ViperGrey", SILL
     body = Skin(at, BODY, corners=(sill, 6))
@@ -110,20 +113,23 @@ def airframe(g, at):
         wings.append(wing)
         plane = Foil(g, at, "Tailplane", [(0.0, 12.02, 2.54, 0, 0.050), (1.52, 13.385, 1.175, 0, 0.038), (1.62, 13.475, 1.08, 0, 0.036), (1.69, 13.54, 0.90, 0, 0.030), (1.715, 13.60, 0.72, 0, 0.018)], skin, (1.08, 0.225), math.radians(-10), s, 0.13)
         planes.append(plane)
-        parts += [wing.obj, plane.obj]
+        parts += [wing.flap(g, "flaperon", 1.15, 3.50, 10.026, 10.496), wing.flap(g, "slat", 1.47, 4.44, 7.683, 9.985, lead=True), wing.obj, plane.obj]
+        plane.turning(g, "tail", 13.05)
         fin = Foil(g, at, "Ventral fin", [(0.0, 10.48, 1.54, 0, 0.040), (0.62, 10.87, 1.16, 0, 0.030)], skin, (0.52, -0.50), math.radians(-75), s, 0.13)
         seams(g, fin.on(1), [[(10.80, 0.10), (12.0, 0.08)]], 0.0016, "ViperSeam")
         # The split speed brakes on the shelf beside the nozzle.
         for up in (1, -1):
             z = lambda t, up=up: 0.225 + up * lerp(0.135, 0.030, t)
             box = Skin(at, [(d, [(0.695, 0.225 + up * 0.004), (0.695, z(t)), (1.02, z(t) - up * 0.045), (1.068, 0.225 + up * 0.030), (1.068, 0.225 + up * 0.004)]) for d, t in ((13.20, 0), (13.8, 0.5), (14.36, 1))], corners=(0, 1, 2, 3, 4), closed=True, steps=2)
-            with k.placed(g, Matrix.Diagonal((1, s, 1, 1))):
+            leaf = f.hinged(g, f"brake_{'L' if s > 0 else 'R'}{'U' if up > 0 else 'D'}", at(13.22, s * 0.88, 0.225 + up * 0.10), (0, up, 0))
+            with f.moving(g, leaf), k.placed(g, Matrix.Diagonal((1, s, 1, 1))):
                 brake = box.shell(g, "Speed brake", skin, every=0.12, ends=("front", "back"))
                 k.recalc(brake)
                 for t in (0.12, 0.30, 0.48, 0.66, 0.84):  # the teeth where the halves meet
                     g.box("Brake hinge", at(13.26, lerp(0.70, 1.06, t), 0.225 + up * 0.10), (0.018, 0.012, 0.010), "ViperFrame")
         f.rail(g, at, 8.57, 11.18, 4.58, 0.275, 0.085, skin, s)
     fin = Foil(g, at, "Fin", [(1.20, 11.26, 2.70, 0, 0.055), (1.37, 11.45, 2.59, 0, 0.053), (3.36, 13.66, 1.28, 0, 0.034), (3.45, 13.76, 1.27, 0, 0.045), (3.53, 13.85, 1.15, 0, 0.040)], skin, lean=pi / 2, every=0.13)
+    parts.append(fin.flap(g, "rudder", 1.45, 3.31, rudder(1.45), rudder(3.31)))
     base = Skin(at, [(9.30, [(0, 0.885), (0.012, 0.880), (0.020, 0.860), (0.022, 0.80)]), (10.3, [(0, 1.135), (0.035, 1.12), (0.055, 1.02), (0.075, 0.80)]), (11.40, [(0, 1.415), (0.070, 1.395), (0.105, 1.20), (0.140, 0.76)]),
                      (12.4, [(0, 1.405), (0.105, 1.385), (0.145, 1.18), (0.170, 0.72)]), (13.6, [(0, 1.395), (0.110, 1.375), (0.150, 1.15), (0.165, 0.66)]), (14.02, [(0, 1.385), (0.095, 1.36), (0.120, 1.13), (0.120, 0.88)]), (14.15, [(0, 1.32), (0.060, 1.30), (0.075, 1.13), (0.060, 0.95)])], corners=(3,))
     root = base.shell(g, "Fin root", skin, every=0.10, ends=("back",))
@@ -135,6 +141,7 @@ def airframe(g, at):
 def cockpit(g, at, body):
     f.tub(g, body, SILL, 2.60, 6.08, [(2.60, 0.66), (3.05, 0.60), (3.30, 0.05), (4.75, 0.05), (4.95, 0.78), (6.08, 0.98)])
     f.dash(g, at, 3.36, 0.83, 0.62, 0.42, 2, 0.42)
+    f.consoles(g, at, 3.42, 4.72, 0.52, 0.24, 0.42, side_stick=True)
     f.seat(g, at, 4.18, 0.20, 0.50)
     g.box("Canopy sill", at(5.35, 0, 0.90), (0.9 * at.s, 0.34 * at.s, 0.10 * at.s), "JetPanel", 0.01)
     g.box("Avionics deck", at(5.15, 0, 0.98), (0.35 * at.s, 0.26 * at.s, 0.10 * at.s), "JetTub", 0.008)
@@ -198,8 +205,7 @@ def lines(g, at, body, intake, base, wings, planes, fin, parts, root):
     for wing in wings:
         for face in (1, -1):
             skin = wing.on(face)
-            seams(g, skin, [[(7.66, 1.44), (10.00, 4.46)]], 0.0036, dark)
-            seams(g, skin, [[(10.02, 1.12), (10.50, 3.52), (10.90, 3.52)], [(10.50, 3.52), (10.68, 4.46)]], 0.0040, dark)
+            seams(g, skin, [[(10.50, 3.53), (10.68, 4.46)]], 0.0040, dark)
             seams(g, skin, [[(8.45, 1.44), (10.30, 4.40)], [(9.25, 1.44), (10.38, 4.05)], [(8.32, 2.12), (10.18, 2.12)], [(9.02, 2.95), (10.36, 2.95)], [(9.62, 3.75), (10.52, 3.75)]], 0.0015, seam)
             fasteners(g, skin, [(lerp(7.76, 10.02, i / 30), lerp(1.46, 4.36, i / 30)) for i in range(31)] + [(lerp(9.95, 10.55, i / 30), lerp(1.46, 4.36, i / 30)) for i in range(31)], 0.0012, line)
             for y in (1.95, 2.40, 2.85, 3.30, 3.75, 4.20):  # joints of the leading-edge strip
@@ -230,8 +236,7 @@ def lines(g, at, body, intake, base, wings, planes, fin, parts, root):
     # Fin: the rudder, its hinges, the tip cap, and the warning receivers behind it.
     for face, s in ((1, -1), (-1, 1)):
         skin = fin.on(face)
-        rudder = lambda z: 14.57 - (3.34 - z) * 0.672
-        seams(g, skin, [[(rudder(3.34), 3.34), (rudder(1.42), 1.42), (14.03, 1.42)], [(13.70, 3.34), (14.90, 3.34)]], 0.0042, dark)
+        seams(g, skin, [[(13.70, 3.34), (14.90, 3.34)]], 0.0042, dark)
         seams(g, skin, [[(12.10, 1.42), (14.05, 3.34)], [(12.05, 1.95), (rudder(1.95), 1.95)], [(12.70, 2.50), (rudder(2.50), 2.50)], [(13.25, 2.98), (rudder(2.98), 2.98)]], 0.0016, seam)
         fasteners(g, skin, [(rudder(lerp(1.5, 3.28, i / 26)) - 0.07, lerp(1.5, 3.28, i / 26)) for i in range(27)] + [(lerp(12.2, 13.98, i / 24), lerp(1.45, 3.25, i / 24)) for i in range(25)], 0.0012, line)
         write = lambda d, z: fin.write(d, z, face)
@@ -271,6 +276,7 @@ def f16(g):
     lines(g, at, *made)
     f.paint_over(g, at, PALETTE["ViperGrey"], tone, {"ViperGrey"}, 0.15)
     k.quiet(g, 0.05)
+    f.release(g)
 
 
 EXHIBITS = {"f16": ("F-16C", f16)}
