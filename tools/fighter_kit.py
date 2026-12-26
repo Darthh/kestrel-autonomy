@@ -26,7 +26,7 @@ PALETTE = {
 }
 FINISH = {
     "JetVisor": (0, 0.06, 1.0), "JetHelmet": (0.05, 0.30, 0.6), "JetScreen": (0, 0.10, 1.0), "JetPetal": (1, 0.30, 0), "JetSeal": (1, 0.44, 0), "JetBurnt": (1, 0.40, 0),
-    "JetFan": (1, 0.34, 0), "JetRed": (0, 0.10, 1.0), "JetGreen": (0, 0.10, 1.0),
+    "JetFan": (1, 0.34, 0), "JetRed": (0, 0.10, 1.0), "JetGreen": (0, 0.10, 1.0), "JetFormation": (0, 0.10, 1.0),  # KestrelBeam lets this finish glow at night
 }
 # See-through paints and how much of what lies behind they hide.
 CLEAR = {"JetHud": 0.12}
