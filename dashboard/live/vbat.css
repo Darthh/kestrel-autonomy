@@ -34,7 +34,7 @@ button:disabled{color:#8b8b8b;cursor:default}
 .go:hover:not(:disabled){background:#ff9974;color:#110d0a}
 .deck{display:flex;gap:1px;background:var(--edge-hi);border:1px solid var(--edge-hi)}
 .deck button{flex:1 1 auto}
-#advice{position:absolute;top:var(--gap);left:50%;transform:translateX(-50%);max-width:min(460px,calc(100% - 640px));padding:9px 15px;background:#0b0b0cf0;border:1px solid var(--edge-hi);border-bottom:2px solid var(--accent);font:500 14px/1.35 var(--sans);text-align:center;text-wrap:balance}
+#advice{position:absolute;top:calc(var(--gap) + 60px);left:50%;transform:translateX(-50%);max-width:min(460px,calc(100% - 640px));padding:9px 15px;background:#0b0b0cf0;border:1px solid var(--edge-hi);border-bottom:2px solid var(--accent);font:500 14px/1.35 var(--sans);text-align:center;text-wrap:balance}
 #crash{position:absolute;top:14%;left:50%;transform:translateX(-50%);display:grid;gap:6px;width:max-content;max-width:90%;padding:12px 20px;text-align:center;background:#1a0d08d9;border-left:3px solid #ff7a45;color:#ffe3d3;pointer-events:none}
 #crash strong{font:500 20px/1.3 var(--sans)}
 #crash span{font:15px var(--mono)}
@@ -94,7 +94,7 @@ tr:last-child td{border:0;font-weight:600}
   #where,.live #guide,.live #tasks{display:none}
   .live :is(#scene,#overlay){height:calc(100% - var(--gap) - 428px)}
   #ranges button{padding:0;font-size:10.5px;letter-spacing:0}
-  #advice{top:52px;max-width:calc(100% - 20px);width:max-content;font-size:13px;padding:7px 11px}
+  #advice{top:70px;max-width:calc(100% - 20px);width:max-content;font-size:13px;padding:7px 11px}
   #scope{width:150px;bottom:calc(var(--gap) + 203px)}
   #side{top:auto;left:calc(var(--gap) + 158px);width:auto;height:225px;bottom:calc(var(--gap) + 203px);padding:8px 10px;overflow:auto;display:block}
   #contacts{max-height:none}

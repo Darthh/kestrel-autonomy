@@ -712,12 +712,6 @@ export interface HudView {
   yaw?: number;
   throttle?: number;
 }
-/** The overview map's window: centre and width in metres. */
-export interface MapView {
-  size: number;
-  x: number;
-  y: number;
-}
 /** A clickable town label or marker on the overview map, in canvas pixels. */
 export interface MapLabel {
   town: Place;
@@ -823,6 +817,8 @@ export class Flight<T extends Terrain = Terrain> {
   /** m/s at which it last touched down. */
   declare touch: number;
   declare path: [number, number][];
+  /** Places that the pilot marked, in metres. */
+  declare pings: { x: number; y: number; z: number }[];
   constructor(wasm: PilotWasm, terrain: T, start = starts[0], height = 38) {
     this.wasm = wasm;
     this.terrain = terrain;
@@ -852,6 +848,7 @@ export class Flight<T extends Terrain = Terrain> {
     this.rolling = false;
     this.touch = 0;
     this.path = [[this.x, this.y]];
+    this.pings = [];
     this.wasm._kl_pilot_reset(this.yaw, this.drone.id);
   }
   get home() {

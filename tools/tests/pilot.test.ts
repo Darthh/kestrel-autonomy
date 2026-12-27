@@ -288,6 +288,7 @@ test("Ukraine Sim sits after Monte Carlo and all flight assets are available off
     "pilot-ground.js",
     "photo-layers.js",
     "pilot-hud.js",
+    "compass.js",
     "pilot-model.js",
     "pilot-scene.js",
     "pilot-shaders.js",

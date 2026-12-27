@@ -215,7 +215,7 @@ test("the page has every element its script asks for, and its files are saved fo
     script = readFileSync(new URL("vbat.ts", live), "utf8"),
     offline = readFileSync(new URL("offline.ts", live), "utf8");
   for (const [, id] of script.matchAll(/\$(?:<\w+>)?\("([\w-]+)"\)/g)) assert.ok(page.includes(`id="${id}"`), id);
-  for (const name of ["vbat.html", "vbat.css", "vbat.js", "vbat-model.js", "vbat-scene.js", "explosion.js", "touchdown.js"]) {
+  for (const name of ["vbat.html", "vbat.css", "vbat.js", "vbat-model.js", "vbat-scene.js", "compass.js", "explosion.js", "touchdown.js"]) {
     assert.ok(offline.includes(JSON.stringify(name)), name);
     assert.ok(statSync(new URL(name.replace(".js", ".ts"), live)).size > 0);
   }

@@ -104,7 +104,7 @@ export class Strike {
   step(f: Flight) {
     if (this.phase === "search" && !this.arrived && Math.hypot(this.area.x - f.x, this.area.y - f.y) < RADIUS + 1800) {
       this.arrived = true;
-      this.say(f, `The launcher is within ${RADIUS / 1000} km of the middle of the circle. Zoom to about 4× in thermal and sweep the fields: its engine glows.`, 10);
+      this.say(f, `The launcher is within ${RADIUS / 1000} km of the middle of the circle. Zoom to about 4× in infrared (I) and sweep the fields: its engine glows.`, 10);
     }
     if (this.phase === "inbound" && this.left(f) <= 0) {
       this.phase = "home";

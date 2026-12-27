@@ -13,7 +13,9 @@ import {
   mgrs,
   tilesAt,
 } from "./pilot-model.ts";
-import type { Flight, Place, PlaceKind, Plains, Site, Sticks, HudView, MapView, MapLabel } from "./pilot-model.ts";
+import type { Flight, Place, PlaceKind, Plains, Site, Sticks, HudView, MapLabel } from "./pilot-model.ts";
+import { COMPASS, drawCompass, measure } from "./compass.ts";
+import type { MapView } from "./compass.ts";
 import { GroundPainter } from "./pilot-ground.ts";
 import { DELAY, RADIUS, fronts, held, occupied } from "./pilot-strike.ts";
 import { distance, clock } from "./geography.ts";
@@ -33,6 +35,7 @@ const NAMES: Record<PlaceKind, [rank: number, size: number, reach: number, color
 const mint = "#a4ffce";
 const white = "#fff";
 const gold = "#ffcd59";
+const PING = "#ff8a5c";
 const signed = (x: number, digits = 0) => {
   const value = Number(x.toFixed(digits));
   return (value > 0 ? "+" : "") + value.toFixed(digits);
@@ -44,14 +47,15 @@ const label = (id: string, value: string) => {
   if (el.textContent !== value) el.textContent = value;
 };
 
-// Where the optical axis meets the ground, refined over the terrain under the ray.
+// Where the optical axis meets the ground of the map, refined over the terrain under the ray.
 export function target(f: Flight, axes: number[]) {
   const up = axes[8];
   if (up > -0.01) return null;
   let t = (f.z - f.terrain.ground(f.x, f.y)) / -up;
   for (let i = 0; i < 6; i++) t = (f.z - f.terrain.ground(f.x + axes[6] * t, f.y + axes[7] * t)) / -up;
   if (!(t > 0 && t < 30000)) return null;
-  return { x: f.x + axes[6] * t, y: f.y + axes[7] * t, z: f.z + up * t, range: t };
+  const [x, y] = [f.x + axes[6] * t, f.y + axes[7] * t];
+  return Math.max(Math.abs(x), Math.abs(y)) < HALF ? { x, y, z: f.z + up * t, range: t } : null;
 }
 
 function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom = 1, pan = 0, yaw = f.yaw, throttle = 0 }: HudView) {
@@ -97,17 +101,26 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     ctx.fillText(str, x, y);
     ctx.letterSpacing = "0px";
   }
+  /** Pixels of a place in the picture, or null behind the camera. */
+  function project(x: number, y: number, z: number): [number, number] | null {
+    const rel = [x - f.x, y - f.y, z - f.z];
+    const dot = (i: number) => axes[i] * rel[0] + axes[i + 1] * rel[1] + axes[i + 2] * rel[2];
+    const away = dot(6);
+    return away > 1 ? [cx + (focal * dot(0)) / away, cy - (focal * dot(3)) / away] : null;
+  }
+  const high = h < 475 ? 4 : 10;
+  drawCompass(ctx, cx, high, Math.min(420, w * (tiny ? 0.36 : 0.42)), yaw, f.yaw);
+  /** Free of the compass above, and on a wide screen of the controls on the left. */
+  const under = high + COMPASS + 12,
+    edge = w > 1000 ? 320 : 0;
   names();
+  pings();
   // Keep guidance in the mission bar so the pad arrow can't cover the central readouts.
   if (f.drone === drones.shark) return shark();
   if (f.drone === drones.hornet) return hornet();
-  // Horizontal heading tape in grid degrees, wrapped continuously at north.
-  const heading = bearing(f.yaw);
-  const top = h < 475 ? 22 : 37 * scale;
   const speed = Math.round(f.v * 3.6) + " km/h";
   const climb = signed(Math.abs(f.vz) < 0.05 ? 0 : f.vz, 1) + " m/s";
-  const left = small ? 48 : Math.max(86, w * 0.085);
-  const hdg = String(Math.round(heading) % 360).padStart(3, "0") + "°";
+  const left = small ? 48 : Math.max(86, w * 0.085, edge + 50 * scale);
   if (f.mission && !f.outcome && (!f.strike || f.strike.phase === "home")) {
     const goal = guidance(f);
     if (!goal.over) {
@@ -159,9 +172,9 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     const side = Math.max(48, w * 0.086) + 62 * scale;
     // The status and battery, the heading, the speed and height tapes and the reticle stay clear.
     const taken: Box[] = [
-      [0, 0, 270, 104],
+      [0, 0, Math.max(270, edge), edge ? 480 : 104],
       [w - 160, 0, w, 86],
-      [cx - 250 * scale, 0, cx + 250 * scale, 68 * scale],
+      [cx - 210, 0, cx + 210, under],
       [0, cy - 150 * scale, side, cy + 75 * scale],
       [w - side, cy - 150 * scale, w, cy + 75 * scale],
       [cx - 90 * scale, cy - 16, cx + 90 * scale, cy + 16],
@@ -175,14 +188,8 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     for (const { place, away } of seen) {
       const [, size, reach, color] = NAMES[place.kind];
       const foot = f.terrain.ground(place.x, place.y);
-      const project = (up: number) => {
-        const rel = [place.x - f.x, place.y - f.y, foot + up - f.z];
-        const dot = (i: number) => axes[i] * rel[0] + axes[i + 1] * rel[1] + axes[i + 2] * rel[2];
-        const z = dot(6);
-        return z > 1 ? [cx + (focal * dot(0)) / z, cy - (focal * dot(3)) / z] : null;
-      };
-      const base = project(0),
-        peak = project(clamp(away * 0.05, 34, 220));
+      const base = project(place.x, place.y, foot),
+        peak = project(place.x, place.y, foot + clamp(away * 0.05, 34, 220));
       if (!base || !peak || peak[0] < 0 || peak[0] > w || base[1] < 0 || peak[1] > h) continue;
       const px = size * clamp(scale, 0.8, 1.15);
       const under = place.uk + " · " + distance(away);
@@ -214,6 +221,22 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     }
     ctx.restore();
   }
+  /** A flag on every place that was pinged, and the grid reference of the last one. */
+  function pings() {
+    for (const [i, { x, y, z }] of f.pings.entries()) {
+      const at = project(x, y, z);
+      if (!at || at[0] < 0 || at[0] > w || at[1] < 0 || at[1] > h) continue;
+      line(at[0], at[1], at[0], at[1] - 34, PING, 1.6);
+      ctx.fillStyle = PING;
+      ctx.beginPath();
+      ctx.arc(at[0], at[1] - 39, 5, 0, 7);
+      ctx.fill();
+      ctx.textAlign = "left";
+      text(at[0] + 11, at[1] - 40, `Ping ${i + 1}  ${distance(Math.hypot(x - f.x, y - f.y, z - f.z))}`, 13, "#ffc9b0");
+      if (i === f.pings.length - 1) text(at[0] + 11, at[1] - 24, mgrs(x, y), 12, "#ffc9b0");
+      ctx.textAlign = "center";
+    }
+  }
   // The V-BAT's camera picture: a cross, what it lies on, and the launcher once that is marked. An own design, not a copy.
   function vbat() {
     const { strike } = f,
@@ -233,31 +256,26 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     }
     ctx.fillStyle = ink;
     ctx.fillRect(cx - 1, cy - 1, 2, 2);
-    text(cx, top, hdg, 17 * scale, ink);
     const row = 18 * scale;
     // Flight on the left, camera on the right, and what the cross lies on below it.
-    const side = small ? 14 : w * 0.03;
+    const side = small ? 14 : Math.max(w * 0.03, edge);
     ctx.textAlign = "left";
     [Math.round(f.v * 1.944) + " kn", speed, "THR " + Math.round(throttle * 100) + "%"].forEach((t, i) => text(side, cy + (i - 1) * row, t, i ? size : size * 1.35, ink));
     ctx.textAlign = "right";
     [Math.round(f.agl) + " m", climb, (ir === "wht" ? "IR WHITE" : ir ? "IR BLACK" : "DAY") + "  " + zoom.toFixed(zoom < 10 ? 1 : 0) + "×"].forEach((t, i) => text(w - side, cy + (i - 1) * row, t, i ? size : size * 1.35, ink));
     ctx.textAlign = "center";
-    if (point && Math.max(Math.abs(point.x), Math.abs(point.y)) < HALF && h > 330) {
+    if (point && h > 330) {
       // Below the launcher and its frame while the camera follows it, which keeps them under the cross.
       const y = cy + Math.max(arm * 1.35 + 22, strike?.tracking ? (focal * 20) / point.range + 18 : 0);
       text(cx, y, mgrs(point.x, point.y), size, ink);
       text(cx, y + row, distance(point.range) + (held(point.x, point.y) ? "  ·  Russian-held" : ""), size, ink);
     }
     if (!strike) return;
-    const spot = [strike.x, strike.y, f.terrain.ground(strike.x, strike.y) + 2],
-      left = strike.left(f);
+    const left = strike.left(f);
     if (strike.phase !== "search") {
-      const rel = [spot[0] - f.x, spot[1] - f.y, spot[2] - f.z],
-        dot = (i: number) => axes[i] * rel[0] + axes[i + 1] * rel[1] + axes[i + 2] * rel[2],
-        z = dot(6),
-        [x, y] = [cx + (focal * dot(0)) / z, cy - (focal * dot(3)) / z],
-        half = clamp((focal * 7) / z, 12, h * 0.3);
-      if (z > 0 && Math.abs(x - cx) < cx && Math.abs(y - cy) < cy && left > 0)
+      const [x, y] = project(strike.x, strike.y, f.terrain.ground(strike.x, strike.y) + 2) ?? [-1, -1],
+        half = clamp((focal * 7) / Math.hypot(strike.x - f.x, strike.y - f.y, f.agl), 12, h * 0.3);
+      if (Math.abs(x - cx) < cx && Math.abs(y - cy) < cy && left > 0)
         for (const s of [-1, 1])
           for (const t of [-1, 1]) {
             line(x + s * half, y + t * half, x + s * half * 0.6, y + t * half, "#ff6a4d", 2.4);
@@ -291,8 +309,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     const size = clamp(w / 70, 11, 19);
     const air = Math.hypot(f.vx - f.windX, f.vy - f.windY);
     const point = target(f, axes);
-    const range = point && Math.max(Math.abs(point.x), Math.abs(point.y)) <= HALF
-      ? Math.round(point.range) + " m" : "—";
+    const range = point ? Math.round(point.range) + " m" : "—";
     const alt = Math.round(f.agl) + " m";
     const half = Math.min(size * 1.4, h * 0.086);
     for (const sx of [-1, 1]) {
@@ -431,7 +448,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     strip(L, -1, kt, 14, 1, 5, "KIAS");
     strip(R, 1, ft, 1400, 100, 500, "ALT MSL");
     // Sensor elevation scale, +60 to -120 degrees.
-    const ex = w * 0.1,
+    const ex = w > 1700 ? edge + 30 : w * 0.1,
       ey = (deg: number) => T + ((60 - deg) / 180) * (B - T) * 0.8;
     line(ex, ey(60), ex, ey(-120), white, 1.4);
     for (const d of [60, 0, -120]) {
@@ -445,17 +462,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     ctx.textAlign = "left";
     text(ex + 26, ey(el), signed(el), size, green);
     ctx.textAlign = "center";
-    // Camera heading tape along the top.
-    const hdg = bearing(yaw);
-    for (let d = Math.ceil(hdg - 30); d <= hdg + 30; d++) {
-      const x = cx + (d - hdg) * (w * 0.006);
-      if (d % 5 === 0) line(x, h * 0.025, x, h * 0.025 + (d % 10 ? 6 : 11), green, 1.4);
-      if (d % 30 === 0) {
-        const b = (d + 360) % 360;
-        text(x, h * 0.06, b % 90 ? String(b / 10).padStart(2, "0") : "NESW"[b / 90], size, green);
-      }
-    }
-    text(cx, h * 0.1, "LASER SAFE", size * 1.1, green);
+    text(cx, Math.max(h * 0.1, under), "LASER SAFE", size * 1.1, green);
     // Attitude line with rate circles, and an open crosshair.
     ctx.save();
     ctx.translate(cx, cy);
@@ -493,7 +500,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
       text(w * 0.88, h * 0.06 + size * 1.3, Math.round((f.z - tgt.z) * 3.281).toLocaleString() + " HAT", size, white);
       text(w * 0.88, h * 0.9, "TGT " + mgrs(tgt.x, tgt.y), size, white);
       text(w * 0.88, h * 0.9 + size * 1.3, "SLR " + Math.round(tgt.range * 3.281).toLocaleString() + " FT", size, white);
-      text(w * 0.88, h * 0.9 + size * 2.6, "BRG " + String(Math.round(hdg)).padStart(3, "0"), size, white);
+      text(w * 0.88, h * 0.9 + size * 2.6, "BRG " + String(Math.round(bearing(yaw)) % 360).padStart(3, "0"), size, white);
     }
     // Engine gauges: arc dials with green readout boxes.
     const gauges = [
@@ -546,14 +553,13 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     }
     text(
       cx,
-      top,
+      under,
       (ir ? "IR · " + (ir === "bht" ? "BLACK HOT" : "WHITE HOT") : zoom < 7 ? "WIDE" : "ZOOM") +
         "   " +
         zoom.toFixed(1) +
         "x",
       size * 1.1
     );
-    text(cx, top + size * 1.6, "N " + String(Math.round(bearing(yaw))).padStart(3, "0") + "°", size, "#ffffffc0");
     // Zoom presets, current level highlighted.
     const presets = [1, 2, 7, 14, 28, 56];
     const near = presets.reduce((a, b) => (Math.abs(Math.log(b / zoom)) < Math.abs(Math.log(a / zoom)) ? b : a));
@@ -569,7 +575,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
       text(x, y, p === 1 ? "W" : p + "x", size * 0.85, p === near ? "#111" : white);
     });
     // Gimbal pitch: 0 at top, -90 at bottom.
-    const gx = Math.max(40, w * 0.035),
+    const gx = Math.max(40, w * 0.035, edge),
       g0 = h * 0.33,
       g1 = h * 0.6;
     line(gx, g0, gx, g1, "#ffffff8c", 3);
@@ -627,11 +633,12 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     line(cx, cy + 5, cx - 5, cy, white, 2.5);
     osd(cx, h * 0.92, f.drone.callsign!, size * 1.15);
     const fiber = f.drone.spool! - f.home;
-    osd(cx, h * 0.08, "FBR " + (fiber / 1000).toFixed(1) + "KM", size, fiber < 2000 ? "#ffd24a" : white);
+    osd(cx, Math.max(h * 0.08, under + 6), "FBR " + (fiber / 1000).toFixed(1) + "KM", size, fiber < 2000 ? "#ffd24a" : white);
     ctx.textAlign = "left";
-    osd(w * 0.05, h * 0.08, (6 * f.voltage).toFixed(1) + "V", size);
-    osd(w * 0.05, h * 0.68, f.grounded ? "DISARM" : "ARM", size);
-    osd(w * 0.05, cy, Math.round(f.v * 3.6) + "KM/H", size);
+    const side = Math.max(w * 0.05, edge);
+    osd(side, h * 0.08, (6 * f.voltage).toFixed(1) + "V", size);
+    osd(side, h * 0.68, f.grounded ? "DISARM" : "ARM", size);
+    osd(side, cy, Math.round(f.v * 3.6) + "KM/H", size);
     ctx.textAlign = "right";
     osd(w * 0.95, h * 0.08, clock(f.time), size);
     osd(w * 0.95, cy, Math.round(f.agl) + "M", size);
@@ -659,7 +666,6 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
       line(cx + s * 8, cy, cx, cy - 8, white, 2);
       line(cx + s * 8, cy, cx, cy + 8, white, 2);
     }
-    text(cx, top, hdg, 18 * scale);
     text(left, cy, speed, 19 * scale);
     text(left, cy + 23, f.v.toFixed(1) + " m/s", 13 * scale);
     if (f.aboveRoof) text(w - left, cy - 23, "ROOF", 13 * scale);
@@ -690,14 +696,13 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     ctx.strokeStyle = amber;
     ctx.stroke();
     ctx.save();
-    ctx.translate(cx, top);
+    ctx.translate(cx, cy - Math.min(60, h * 0.12) - 34);
     ctx.rotate(roll);
     for (let j = -6; j <= 6; j++) {
       if (Math.abs(j) < 2 || tiny) continue;
       line(j * 14, -2, j * 14, j % 3 ? 4 : 9, amber);
     }
     ctx.restore();
-    text(cx, top, hdg, 17 * scale, amber);
     for (const s of [-1, 1]) {
       const x = s < 0 ? left : w - left;
       text(x, cy - 24, s < 0 ? "GROUND" : f.aboveRoof ? "ROOF" : "AGL", 12 * scale, amber);
@@ -707,35 +712,13 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
     if (!small) text(cx, cy + 81, "CAM " + signed(pitch / DEG) + "°", 12, amber);
     return;
   }
-  const range = tiny ? 0 : small ? 15 : 31;
-  const px = tiny ? 0 : Math.min(w * 0.006, 7.8) * scale;
-  ctx.save();
-  ctx.translate(cx, top);
-  ctx.scale(scale, scale);
-  for (let i = Math.ceil(heading - range); i <= Math.floor(heading + range); i++) {
-    const x = (i - heading) * px;
-    if (Math.abs(x) < 46) continue;
-    ctx.globalAlpha = clamp((range - Math.abs(i - heading)) / 5, 0, 1);
-    if (i % 2 === 0) line(x, 16, x, i % 10 ? 11 : 6);
-    if (i % 10 === 0) {
-      const b = (i + 360) % 360;
-      text(x, -6, b % 90 ? String(b).padStart(3, "0") : "NESW"[b / 90], 14);
-    }
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#09151599";
-  ctx.fillRect(-30, -14, 60, 28);
-  text(0, 0, hdg, 17);
-  line(-6, 18, 0, 23, mint, 2);
-  line(0, 23, 6, 18, mint, 2);
-  ctx.restore();
-
+  const rail = Math.max(48, w * 0.086, edge + 50 * scale);
   // Actual level line follows the optical axis, independent of gimbal angle.
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(-roll);
   const horizon = Math.tan(pitch) * focal;
-  const arm = Math.min(w * 0.214, h * 0.43);
+  const arm = Math.min(w * 0.214, h * 0.43, cx - rail - 72 * scale);
   for (const s of [-1, 1]) {
     if (Math.abs(horizon) < cy * 0.77) {
       line(s * arm * 0.36, horizon, s * arm, horizon, mint, 2);
@@ -766,7 +749,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
   function tape(side: number, value: number, step: number, name: string, unit: string, extra: string) {
     const left = side < 0;
     ctx.save();
-    ctx.translate(left ? Math.max(48, w * 0.086) : w - Math.max(48, w * 0.086), cy);
+    ctx.translate(left ? rail : w - rail, cy);
     ctx.scale(scale, scale);
     const radius = Math.min(138, (h * 0.203) / scale);
     if (!tiny && h > 350) {
@@ -797,6 +780,21 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
 // The maps' own squares of painted streets, for windows up to 5 km wide.
 let streets: GroundPainter | undefined;
 
+/** Metres that the small map shows across before anyone zooms it. */
+function around(f: Flight) {
+  if (f.drone === drones.shark) return clamp(f.agl * 9, 480, 6500);
+  // The V-BAT covers kilometres, so its map does too, until it searches.
+  if (f.drone === drones.vbat) return f.strike?.phase === "search" && f.strike.arrived ? 5000 : 16000;
+  return f.mission ? clamp(guidance(f).range * 4, 105, 1600) : 900;
+}
+/** How much more than that the small map shows, set by its wheel and buttons. */
+let wider = 1;
+const across = (f: Flight) => clamp(around(f) * wider, 100, WIDTH);
+export const zoomSmall = (f: Flight, by: number) => {
+  wider *= by;
+  wider = across(f) / around(f);
+};
+
 export function drawMap(
   canvas: HTMLCanvasElement,
   f: Flight<Plains>,
@@ -812,7 +810,6 @@ export function drawMap(
   const chart = !full && !brief && f.drone === drones.shark;
   const goal = guidance(f),
     { strike } = f,
-    // The V-BAT covers kilometres, so its small map does too, until it searches.
     broad = f.drone === drones.vbat;
   /** What the briefing shows: the base, and where to go from there. */
   const there = broad ? (strike?.area ?? { x: 10000, y: 3000 }) : origin;
@@ -822,15 +819,7 @@ export function drawMap(
       ? broad
         ? Math.max(Math.abs(there.x - pad.x) * 1.35, (Math.abs(there.y - pad.y) * 1.4 * w) / h)
         : 4000
-      : chart
-        ? clamp(f.agl * 9, 480, 6500)
-        : broad
-          ? strike?.phase === "search" && strike.arrived
-            ? 5000
-            : 16000
-          : f.mission
-            ? clamp(goal.range * 4, 105, 1600)
-            : 900;
+      : across(f);
   const scale = w / size,
     photo = f.terrain.photo;
   const east = full ? view.x : brief ? (pad.x + there.x) / 2 : f.x,
@@ -906,7 +895,7 @@ export function drawMap(
   c.strokeStyle = white;
   c.lineWidth = 4;
   c.beginPath();
-  const span = full ? square : size > 9000 ? 2000 : size > 4500 ? 1000 : brief ? 250 : size < 300 ? 20 : size < 900 ? 50 : 250;
+  const span = full ? square : measure(size);
   c.moveTo(19, h - 24);
   c.lineTo(19 + span * scale, h - 24);
   c.stroke();
@@ -1054,6 +1043,13 @@ export function drawMap(
   for (const [e, n] of f.path) c.lineTo(x(e), y(n));
   c.lineTo(x(f.x), y(f.y));
   c.stroke();
+  for (const [i, ping] of f.pings.entries()) {
+    c.strokeStyle = c.fillStyle = PING;
+    c.beginPath();
+    c.arc(x(ping.x), y(ping.y), 9, 0, 2 * Math.PI);
+    c.stroke();
+    c.fillText(String(i + 1), x(ping.x) + 23, y(ping.y) - 14);
+  }
   const mark = (point: { x: number; y: number }, col: string, value: string) => {
     c.fillStyle = col;
     c.beginPath();
@@ -1124,6 +1120,7 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
   const place = places.filter((p) => NAMES[p.kind][0] < 4 && near(p) < 1200).sort((a, b) => near(a) - near(b))[0];
   label("locality", (place?.name ?? "Donetsk Oblast") + ", Ukraine" + (held(f.x, f.y) ? " · Russian-held" : ""));
   $("direction").hidden = !f.mission || !!f.outcome;
+  $<HTMLButtonElement>("ping").disabled = !!f.outcome || !target(f, projection.axes);
   $("mark").hidden = f.strike?.phase !== "search" || !f.strike.arrived || !!f.outcome;
   if (f.strike) {
     const task = f.strike.task(f);

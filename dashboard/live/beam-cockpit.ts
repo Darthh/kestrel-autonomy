@@ -8,6 +8,7 @@ import { project } from "./beam-labels.ts";
 import { Race, Rings, best, clock, haunt, keep, leaders, lineUp } from "./beam-race.ts";
 import type { Board, Course, Run } from "./beam-race.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
+import { direction } from "./compass.ts";
 import { drawPFD } from "./hud.ts";
 import { check, deflection } from "./beam-surfaces.ts";
 import { jets, names, sound } from "./jets.ts";
@@ -15,8 +16,6 @@ import { AGAIN, countdown } from "./touchdown.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-/** 7 as 007, in whole degrees from 0 to 359. */
-const degrees = (radians: number) => String(((Math.round((radians * 180) / Math.PI) % 360) + 360) % 360).padStart(3, "0");
 const signed = (v: number, digits = 0) => {
   const size = Math.abs(v).toFixed(digits);
   return (Number(size) ? (v < 0 ? "−" : "+") : "") + size;
@@ -350,7 +349,6 @@ export class Cockpit {
     const { p, v, yaw, pitch, roll, fuel } = flight,
       ground = this.world.ground(p[0], p[1]),
       agl = Math.max(0, p[2] - flight.legs - ground),
-      heading = degrees(yaw),
       [east, north] = [this.home[0] - p[0], this.home[1] - p[1]],
       back = Math.hypot(east, north),
       [lat, lon] = this.scene.area.where(p[0], p[1]),
@@ -360,7 +358,7 @@ export class Cockpit {
     const values: Record<string, string> = {
       speed: `${Math.round(flight.speed * 3.6)} km/h`,
       climb: `${signed(v[2], 1)} m/s`,
-      heading: `${heading}° ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(Number(heading) / 45) % 8]}`,
+      heading: direction(yaw),
       agl: `${Math.round(agl)} m`,
       altitude: `${Math.round(p[2])} m`,
       elevation: `${Math.round(ground)} m`,
