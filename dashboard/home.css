@@ -67,9 +67,6 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
 .story p:nth-child(2),.feature p:not(.label){font-size:22px;line-height:1.25;letter-spacing:-.01em}
 .story p:nth-child(2){margin-top:24px;text-wrap:balance}
 .story .link,.feature .link{margin-top:20px}
-#motion{display:grid;place-items:center;width:40px;height:40px;position:absolute;right:clamp(16px,2vw,42px);bottom:28px;border:1px solid #ffffff54;border-radius:50%;background:#0004;transition:border .2s}
-#motion:is(:hover,:focus-visible){color:var(--signal);border-color:var(--signal)}
-#motion.playing .play,#motion:not(.playing) .pause{display:none}
 
 /* Overview, tools and featured scenario */
 #overview{min-height:clamp(400px,77svh,860px);display:grid;place-items:center;position:relative;isolation:isolate;margin-top:60px;background:#030405}
@@ -193,7 +190,6 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   .screen,.feature>div{grid-column:1/-1;padding-left:0}
   .feature{grid-template-columns:minmax(0,1fr);gap:42px}
   .feature p{max-width:60ch}
-  #motion{bottom:18px}
 }
 /* Keep both wingtips in the flyover frame on portrait screens. */
 @media(min-width:721px) and (max-aspect-ratio:7/6){
@@ -215,7 +211,6 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   h1{font-size:clamp(48px,12.3vw,64px)}
   .story{width:min(96%,460px)}
   .story p:nth-child(2){font-size:18px;margin-top:20px}
-  #motion{bottom:28px}
   #overview{min-height:62svh}
   #overview p{font-size:clamp(24px,5.5vw,35px);padding-block:36px}
   #tools-heading{font-size:44px}
@@ -231,14 +226,12 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
   .intro-inner{gap:20px;padding-bottom:30px}
   .story p:nth-child(2){font-size:16px;margin-top:14px}
   .label{font-size:12px}
-  #motion{bottom:17px}
 }
 @media(max-height:560px) and (orientation:landscape){
   #intro{min-height:490px}
   .intro-inner{padding-block:220px 48px;flex-direction:row;align-items:end;justify-content:space-between}
   .story{width:100%;max-width:340px}
   .film{height:100%;top:0}
-  #motion{bottom:12px}
 }
 @media(prefers-reduced-motion:no-preference){
   :root{scroll-behavior:smooth}
