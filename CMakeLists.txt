@@ -37,6 +37,7 @@ endif()
 add_library(kestrel
   src/bt.cpp
   src/commander.cpp
+  src/camera_flight.cpp
   src/companion.cpp
   src/config.cpp
   src/daa.cpp
@@ -91,7 +92,8 @@ add_library(kestrel
   src/utm.cpp
   src/terrain.cpp
   src/tracking.cpp
-  src/vehicle.cpp)
+  src/vehicle.cpp
+  src/visual_odometry.cpp)
 target_include_directories(kestrel PUBLIC include)
 # Where map_source = atlas:<site> finds the ground station's field maps. For this file only: a path in every
 # command would keep ccache from sharing objects between two checkouts, as CI's regression report has.
@@ -224,7 +226,7 @@ if(KESTREL_PYTHON)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
   set_target_properties(kestrel kestrel_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp bindings/camera.cpp)
   target_link_libraries(kestrel_py PRIVATE kestrel kestrel_render)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)

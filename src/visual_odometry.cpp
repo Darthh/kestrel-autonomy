@@ -1,13 +1,17 @@
 #include "kestrel/visual_odometry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 #include "kestrel/rng.hpp"
 
 namespace kestrel {
 namespace {
+
+using Mat2 = Eigen::Matrix<Scalar, 2, 2>;
 
 constexpr int kHalfWindow = 7;          // pixels either side of a corner that are tracked with it
 constexpr int kTrackSteps = 12;         // Lucas-Kanade iterations per level

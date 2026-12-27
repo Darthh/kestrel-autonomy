@@ -45,6 +45,8 @@ struct RunResult {
   SlungLoad load;              // a slung load's final state (mass 0: none)
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
+  // camera_flight: frames taken in the air, how many gave a velocity, and the tries to find one on the map.
+  int camera_frames = 0, camera_velocities = 0, map_tries = 0, map_matches = 0;
 };
 
 // One 10 Hz sample of a flight, truth beside estimate: what a run is scored from (scoring.hpp).
@@ -78,6 +80,7 @@ struct AgentStatus {
 };
 
 class RadarAltimeter;
+class CameraNav;
 
 // The limits a scenario sets for the safety monitor.
 SafetyLimits safetyLimits(const Scenario& s);
@@ -130,6 +133,7 @@ class AgentSim {
   // Where the other rotor-borne vehicles are (truth), for their downwash on this one.
   void setRotorWakes(std::vector<Vec3> others);
   AgentStatus status() const;
+  const CameraNav* cameraNav() const;  // none without camera_flight
   const RadarAltimeter* radar() const;  // none without radar_altimeter
   const Buildings* mapped() const;      // onboard_map: the buildings it flies by, or none until its lidar has found something
 

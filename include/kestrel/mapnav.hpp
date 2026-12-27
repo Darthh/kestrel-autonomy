@@ -43,6 +43,20 @@ AtlasSite loadAtlasSite(const std::string& folder, bool alternate = false);
 // The folder of a named site in the source tree's atlas.
 std::string atlasFolder(const std::string& site);
 
+// The photo the camera looks at: camera.gray and camera.json beside an atlas site's map, which
+// `python -m kestrel_tools.atlas <site>` cuts out of KestrelBeam's 2024 photos.
+struct PhotoGround {
+  struct Level {
+    int size = 0;
+    std::vector<std::uint8_t> grey;
+  };
+  std::vector<Level> levels;               // full size, then halved
+  std::array<double, 6> column{}, row{};   // a local point's pixel: weights of 1, n, e, n e, n n, e e
+  double cell = 0.6;                       // m per pixel at full size
+  float at(double north, double east, int level) const;  // 0 to 255; below 0 outside the photo
+};
+PhotoGround loadPhotoGround(const std::string& folder);
+
 // What the ground looks like from above: a grey level everywhere, the same in every run (like
 // the terrain map). Value noise at 6, 15 and 40 m gives detail at several scales, unless an
 // atlas site is given: then it is the site's real aerial photo. Inside a featureless zone
@@ -75,7 +89,7 @@ class GroundTexture {
 struct MapImage {
   int pixels = 24;              // square image
   double gsd = 2.0;             // m per pixel on the ground
-  std::vector<double> values;   // row-major, row = north, column = east
+  std::vector<double> values;   // row-major, row = north, column = east; not a number where nothing was seen
 };
 
 struct MapCameraSpec {
@@ -104,6 +118,14 @@ struct MapFix {
 // the best cell). A match is refused when the image has no texture, the peak is weak, or
 // another place fits almost as well (repeated or featureless ground). The match does not use
 // the prior except to bound the search, so an accepted fix is independent of the filter.
-MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& prior, const Mat2& prior_cov);
+// What counts as a match, and how good it is. The defaults suit an image from the map's own photo.
+struct MapMatchSpec {
+  double min_peak = 0.6;   // weakest correlation accepted
+  double min_lead = 0.12;  // the match must beat any other place by this much
+  double lobe = 8.0;       // m: correlations closer than this belong to the peak
+  double sigma = 1.4;      // m, 1-sigma of an accepted fix (measured in MapNav tests)
+};
+MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& prior, const Mat2& prior_cov,
+                const MapMatchSpec& spec = {});
 
 }  // namespace kestrel
