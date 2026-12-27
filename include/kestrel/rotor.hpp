@@ -53,9 +53,10 @@ class Rotorcraft {
   // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
   // front right); even rotors spin counter-clockwise, odd ones clockwise.
   void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
-  // The rotors turn at measured speeds (rad/s) for dt: no commands, and no motor lag to follow. For flying the
-  // model over a recording (rollout.hpp). `rotor_ct` and `rotor_radius_m` turn a speed into a thrust.
-  void stepMeasured(const std::vector<double>& speeds, double dt);
+  // The rotors go steadily from one set of measured speeds (rad/s) to the next over dt: no commands, and no motor
+  // lag to follow. For flying the model over a recording (rollout.hpp). `rotor_ct` and `rotor_radius_m` turn a
+  // speed into a thrust.
+  void stepMeasured(const std::vector<double>& from, const std::vector<double>& to, double dt);
   // Takes up a recorded attitude and body rates, with the rotors settled at `rotors`: speeds (rad/s) if
   // `measured`, else throttles.
   void start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured);

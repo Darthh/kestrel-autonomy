@@ -179,6 +179,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_plugin.cpp
     tests/test_rescue_picture.cpp
     tests/test_rotor.cpp
+    tests/test_rollout.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
     tests/test_landing_spot.cpp

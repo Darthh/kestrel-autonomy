@@ -170,12 +170,15 @@ void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_fac
   for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
 }
 
-void Rotorcraft::stepMeasured(const std::vector<double>& speeds, double dt) {
+void Rotorcraft::stepMeasured(const std::vector<double>& from, const std::vector<double>& to, double dt) {
   std::vector<double> cmd(thrust_.size(), 0.0);
-  for (std::size_t i = 0; i < cmd.size() && i < speeds.size(); ++i) cmd[i] = stillThrust(speeds[i]);
   thrust_avg_.setZero();
   std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
-  for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass, spec_.inertia, 1.0, 1.0, dt / kSubsteps);
+  for (int s = 1; s <= kSubsteps; ++s) {  // ending on `to`, so that the yaw kick of the whole change is felt
+    for (std::size_t i = 0; i < cmd.size() && i < from.size() && i < to.size(); ++i)
+      cmd[i] = stillThrust(from[i] + (to[i] - from[i]) * s / kSubsteps);
+    integrate(cmd, spec_.mass, spec_.inertia, 1.0, 1.0, dt / kSubsteps);
+  }
 }
 
 void Rotorcraft::start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured) {
