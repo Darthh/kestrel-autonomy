@@ -170,6 +170,12 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 The same drone on the same flights, scored by the same program. [Where Kestrel loses, what each one models, and how to run it](docs/BENCHMARKS.md).
 
 <!-- benchmark:readme -->
+|  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kestrel | 0.663 | 12.3 % | 0.66 | 1.43 | 994 |
+| PX4 with Gazebo | 0.004 | 0.0 % | 0.31 | 6.79 | 40.7 |
+| RotorPy | 0.000 | 0.0 % | 0.43 | – | 5.8 |
+| Project AirSim | 0.391 | 0.2 % | 0.79 | – | 739 |
 <!-- /benchmark:readme -->
 
 ## Technology and repository map

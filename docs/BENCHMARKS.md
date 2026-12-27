@@ -1,11 +1,22 @@
 # Kestrel against other simulators
 
-The same drone, the same flights and the same scorer in four open source simulators: Kestrel, [PX4](https://github.com/PX4/PX4-Autopilot) with [Gazebo](https://gazebosim.org), [RotorPy](https://github.com/spencerfolk/rotorpy) and [Project AirSim](https://github.com/iamaisim/ProjectAirSim). A [workflow](../.github/workflows/benchmarks.yml) flies them every Monday and on demand. The tables here are from one run, all on one machine except the flights that lose GPS:
+The same drone, the same flights and the same scorer in four open source simulators: Kestrel, [PX4](https://github.com/PX4/PX4-Autopilot) with [Gazebo](https://gazebosim.org), [RotorPy](https://github.com/spencerfolk/rotorpy) and [Project AirSim](https://github.com/iamaisim/ProjectAirSim). A [workflow](../.github/workflows/benchmarks.yml) flies them every Monday and on demand. The tables here are from one run, all on one machine except PX4's flights that lose GPS:
 
 <!-- benchmark:machine -->
+GitHub's ubuntu-24.04 runner, AMD EPYC 9V74 80-Core Processor, 4 threads, 2026-12-27, [run 52136048306](https://github.com/Darthh/kestrel-autonomy/actions/runs/52136048306).
 <!-- /benchmark:machine -->
 
-@@FINDINGS@@
+**Where Kestrel loses**
+
+- **Following a line.** PX4 flies the survey 0.31 m RMS off its lines and RotorPy 0.43 m. Kestrel is 0.66 m off.
+- **Matching the textbook.** RotorPy and Gazebo stay within 4 mm of the textbook equations on every flight here. Kestrel does not solve those equations: its rotors feel the air they fly through.
+- **Track record.** PX4 flies real drones. Kestrel has flown only simulated ones, and no table here shows that difference.
+
+**Where Kestrel wins**
+
+- **Flying on without GPS.** Ten flights end 1.4 m from the last corner (median), against 6.8 m for PX4. Read [the caveat](#losing-gps-part-way): the camera's errors are the kind Kestrel's filter expects.
+- **Climbing like a real propeller.** Within 1.4 points of the wind tunnel at every speed. The others need next to no extra rotor speed, unless RotorPy is lent another drone's figure.
+- **Speed.** 994 times real time, ahead of Project AirSim (739), Gazebo (41) and RotorPy (6).
 
 ## The drone and the flights
 
@@ -35,25 +46,52 @@ They do not all model the same things, and no setting makes them:
 No simulator's autopilot flies here. The hover and the climb and descent get fixed motor commands. In the others one small [controller](../benchmarks/flights.py), the same code everywhere, reads the true state 250 times a second and sets the four motor speeds. The yardstick is the textbook: a rigid body, thrust with the square of rotor speed, a first-order motor and drag at each rotor, integrated finely.
 
 <!-- benchmark:physics -->
+| RMS distance from the textbook flight (m) | Kestrel | Kestrel, simple rotors | RotorPy | RotorPy, with inflow | Gazebo | Project AirSim |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hover, 10 s | 0.006 | 0.000 | 0.000 | 0.002 | 0.000 | 0.136 |
+| Climb and descent, 10 s | 8.732 | 0.002 | 0.000 | 6.126 | 0.000 | 0.244 |
+| Step to 5 m/s, 12 s | 0.663 | 0.400 | 0.000 | 0.087 | 0.004 | 0.391 |
+| Figure eight, 60 s | 0.561 | 0.326 | 0.000 | 0.078 | 0.004 | 0.350 |
+| Holding still as a 5 m/s wind starts, 15 s | 0.693 | 0.407 | 0.000 | 0.065 | 0.001 | 0.415 |
 <!-- /benchmark:physics -->
 
-@@PHYSICS@@
+Three things explain nearly all of it:
+
+- **Air through the rotors** is the whole of Kestrel's 8.7 m in the climb. The motors are told to give 10 % more thrust than the weight. In the textbook the drone speeds up for as long as that lasts. In Kestrel, and in RotorPy with inflow, the rotors lose thrust as it rises and the climb levels off. At 5 m/s forward, Kestrel also needs 4 % less rotor speed than in a hover. Nothing here checks that figure against a measurement.
+- **Where drag acts** is the 0.4 m that Kestrel's simple rotors and Project AirSim share in the last three flights. Both put drag at the centre of mass, so it does not tip the drone. Moving the textbook's drag there gives the same 0.4 m.
+- **Gravity** is Project AirSim's drift in the hover: it uses 9.80665 m/s², the mission 9.81.
+
+"Kestrel, simple rotors" is the setting `rotor_aero = 0`. "RotorPy, with inflow" borrows the missing figure from the Hummingbird that comes with RotorPy, in proportion to its rotor drag.
 
 **The textbook is not a real propeller.** A rotor that climbs meets air coming down through it and loses thrust, so it has to turn faster. The [UIUC wind tunnel](https://m-selig.ae.illinois.edu/props/volume-1/propDB-volume-1.html) measured by how much for an APC Slow Flyer 11x4.7, a propeller of this size:
 
 <!-- benchmark:climb -->
+| Extra rotor speed to climb at | Wind tunnel | Kestrel | Kestrel, simple rotors | RotorPy | RotorPy, with inflow | Gazebo | Project AirSim |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 m/s | 5.3 % | 5.6 % | 0.0 % | 0.0 % | 2.4 % | 0.0 % | 0.1 % |
+| 4 m/s | 11.8 % | 12.3 % | 0.0 % | 0.0 % | 4.9 % | 0.0 % | 0.2 % |
+| 6 m/s | 18.7 % | 20.1 % | 0.0 % | 0.0 % | 7.4 % | 0.0 % | 0.3 % |
 <!-- /benchmark:climb -->
 
-@@CLIMB@@
+Kestrel's propeller has the textbook figures it always has; nothing was fitted to this tunnel. But blade-element theory is made for this case, and the x500's own propeller has not been measured, so read the tunnel as typical of the size and not as the truth about this drone.
 
 ## A survey with each simulator's own autopilot
 
 Four lanes of 120 m, 30 m apart, at 20 m height and 5 m/s, in a steady 3 m/s wind from the west. Each simulator flies it as it comes, with the cruise speed set. Scoring runs from the first corner to the last, on the true position. A corner counts as reached within 4 m, which is Kestrel's own setting; PX4 is told the same.
 
 <!-- benchmark:survey -->
+| Survey of 570 m at 5 m/s | Off the path, RMS (m) | Off the path, worst (m) | Time (s) | Top speed (m/s) | Energy (Wh) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kestrel | 0.66 | 3.48 | 117 | 5.0 | 9.4 |
+| RotorPy | 0.43 | 3.11 | 114 | 6.1 | 8.0 |
+| PX4 with Gazebo | 0.31 | 3.10 | 123 | 5.1 | 8.6 |
+| Project AirSim | 0.79 | 3.53 | 129 | 5.0 | – |
 <!-- /benchmark:survey -->
 
-@@SURVEY@@
+- **Kestrel** flies about 0.6 m beside its lines because it aims at the next corner from wherever it finished the last turn. PX4 steers back onto the line. Kestrel's `trajectory = flythrough` follows the line too, but it is not the default and was not flown here.
+- **RotorPy** has no missions. It flies a minimum-snap trajectory through the corners, starts at height and at speed, and overshoots the speed limit by a fifth in the turns. Its planner needs a point every 10 m: over 120 m legs it loses precision and the plan is useless.
+- **Project AirSim** flies its `move_on_path_async` with its default look-ahead and gains.
+- **Energy** is what the rotors put into the air, from rotor speed, for PX4 and RotorPy. Kestrel has a battery model instead, set to the same power in a hover, that adds to it with speed. PX4's simulated battery is a timer. Project AirSim has battery models, which were not set up here.
 
 ## Losing GPS part way
 
@@ -62,31 +100,55 @@ The same survey, ten flights each. At the end of the first lane the GPS receiver
 Both drones carry a camera that measures velocity over the ground 20 times a second, 80 ms late, with 0.1 m/s of noise, a slowly wandering error of about 0.15 m/s and a 2 % scale error. Kestrel simulates one. PX4 gets the same through its external vision interface, made from Gazebo's true velocity with the same errors. Kestrel is given the noise of PX4's simulated IMU, barometer and GPS.
 
 <!-- benchmark:gps_loss -->
+| GPS lost after the first lane | Finished | Off the path, RMS (m) | Off the path, worst (m) | Off the last corner (m) |
+| --- | ---: | ---: | ---: | ---: |
+| Kestrel | 10 of 10 | 0.89 (worst flight 1.03) | 2.07 (worst flight 2.82) | 1.43 (worst flight 2.46) |
+| PX4 with Gazebo | 10 of 10 | 4.11 (worst flight 6.08) | 9.16 (worst flight 12.16) | 6.79 (worst flight 11.22) |
 <!-- /benchmark:gps_loss -->
 
-@@GPS@@
+**Why PX4 drifts more.** Its EKF2 takes the camera's velocity as it comes. Kestrel's filter also estimates the camera's own steady error, learns it while GPS still works, and takes it off afterwards.
+
+**What to hold against this result.** The sizes of the camera's errors are Kestrel's own defaults, and its filter is told them. A camera that fails in other ways would close the gap. PX4 has its default tuning, with the camera switched on and its delay and noise set. Someone who tuned it for this camera could do better.
+
+The rest is close but not identical. Kestrel's GPS gives 5 positions a second and PX4's 30, and their compasses differ. Kestrel's flights repeat exactly from their seeds. PX4's do not, because it starts Gazebo without a fixed seed.
 
 ## Speed
 
 One drone on one machine, one simulator at a time, each in 4 ms steps. "Physics alone" is the simulator stepping itself near a hover. The second column is the survey from take-off, flat out.
 
 <!-- benchmark:speed -->
+| Times real time | Physics alone | A whole survey with its autopilot |
+| --- | ---: | ---: |
+| Kestrel | 994 | 483 |
+| Kestrel, simple rotors | 1,962 | – |
+| RotorPy | 5.8 | 2.4 |
+| Gazebo | 40.7 | – |
+| PX4 with Gazebo | – | 10.9 |
+| Project AirSim | 739 | 259 |
 <!-- /benchmark:speed -->
 
-@@SPEED@@
+They do not do the same work. Gazebo solves five jointed bodies with a general physics engine that can also handle contact, and PX4 runs its whole flight software beside it. Kestrel moves one rigid body, though its figure includes a navigation filter. RotorPy is Python around an adaptive integrator; for many drones at once it has a batched mode, which this does not measure. PX4 and Project AirSim fly their scored surveys at real time, and a second one for this table.
 
 ## Installing
 
 The shortest way found on Ubuntu 24.04 with no screen, graphics card or account, as [`benchmarks/install.sh`](../benchmarks/install.sh) does it.
 
 <!-- benchmark:install -->
+| Installing on Ubuntu 24.04 | Version | Minutes | On disk (MB) |
+| --- | ---: | ---: | ---: |
+| Kestrel | bee0d89f76ac | 1.8 | 202 |
+| RotorPy | 3.0.0 | 0.2 | 460 |
+| PX4 with Gazebo | PX4 v1.18.0, Gazebo 8.15.0 | 0.5 | 2,156 |
+| Project AirSim | main at c229568e71 | 10.4 | 4,070 |
 <!-- /benchmark:install -->
 
-@@INSTALL@@
+- **Kestrel** and **Project AirSim** are compiled from source. Kestrel's [releases](https://github.com/Darthh/kestrel-autonomy/releases) also have ready-made packages for Python, 4 to 8 MB. Project AirSim has downloads too, but with the Unreal Engine and of 0.8 GB or more; its small runtime has to be compiled, and most of the 4 GB is the build folder.
+- **PX4 with Gazebo** is one Docker image, made by the PX4 project.
+- **Pictures.** Without Unreal, Project AirSim has no cameras. Its camera and lidar simulation is a large part of what it is for, and this comparison leaves it out.
 
 ## Run it yourself
 
-On GitHub, start **Simulator benchmarks** from the Actions tab. It takes about @@MINUTES@@ minutes, prints these tables in its summary, and keeps every trajectory and PX4 log as artifacts. To publish a run:
+On GitHub, start **Simulator benchmarks** from the Actions tab. It takes about 15 minutes, 25 if Project AirSim has to be compiled again, prints these tables in its summary, and keeps every trajectory and PX4 log as artifacts. To publish a run:
 
 ```sh
 gh run download RUN -n simulator-results -D docs/results

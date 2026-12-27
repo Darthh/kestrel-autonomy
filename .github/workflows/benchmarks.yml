@@ -2,8 +2,6 @@
 name: Simulator benchmarks
 
 on:
-  push:
-    branches: [claude/simulator-benchmarks]
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1"  # Mondays
@@ -19,7 +17,6 @@ env:
 
 jobs:
   compare:
-    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, 'every flight') }}
     name: Physics, surveys and speed, all on one machine
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -107,7 +104,6 @@ jobs:
           path: runs
 
   gps-loss:
-    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, 'every flight') }}
     name: PX4 loses GPS, seeds ${{ matrix.seeds }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -130,7 +126,7 @@ jobs:
   report:
     name: Score every flight
     needs: [compare, gps-loss]
-    if: ${{ !cancelled() && needs.compare.result != 'skipped' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
