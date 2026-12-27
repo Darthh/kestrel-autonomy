@@ -8,14 +8,17 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "kestrel/city.hpp"
+#include "kestrel/commander.hpp"
 #include "kestrel/live.hpp"
 #include "kestrel/patrol.hpp"
+#include "kestrel/rescue_picture.hpp"
 #include "kestrel/sortie.hpp"
 
 namespace {
@@ -46,6 +49,9 @@ class PageFlight : public kestrel::sortie::Ground {
   }
   kestrel::sortie::Flight flight{*this};
 };
+
+// The rescue tracks of the station (-1) and of each aircraft.
+std::map<int, kestrel::RescuePicture> pictures;
 
 // V-BAT Sim's night patrol, once kl_patrol_new has made one.
 std::unique_ptr<kestrel::patrol::Patrol> patrol;
@@ -140,6 +146,44 @@ EMSCRIPTEN_KEEPALIVE const double* kl_footprints(const char* words, int bytes, c
     error = e.what();
     return nullptr;
   }
+}
+
+// Mission Commander (commander.hpp): a typed order as JSON, and how many aircraft fly a survey, how high, how far apart and how often.
+EMSCRIPTEN_KEEPALIVE const char* kl_order(const char* text, double south, double west, double north, double east) {
+  out = kestrel::commander::readOrder(text, {south, west, north, east}).json();
+  return out.c_str();
+}
+EMSCRIPTEN_KEEPALIVE const double* kl_sweep(const char* goal, double minutes, double coverage, double south, double west, double north, double east,
+                                           double count, double alt, double visibility, double relief) {
+  static kestrel::commander::Sweep sweep;
+  sweep = kestrel::commander::sweepFor({goal, minutes, coverage}, {south, west, north, east}, count, alt, visibility, relief);
+  return &sweep.count;
+}
+
+// Rescue tracks (rescue_picture.hpp) of the station, -1, or of an aircraft: a new picture, the reports of one moment and its end, and
+// the tracks at a time.
+EMSCRIPTEN_KEEPALIVE void kl_rescue_new(int local, double drift_n, double drift_e, double spread) {
+  pictures.insert_or_assign(local, kestrel::RescuePicture({drift_n, drift_e}, spread));
+}
+EMSCRIPTEN_KEEPALIVE void kl_rescue_add(int local, int agent, int thermal, int id, double n, double e, double nn, double ne, double ee, int hits,
+                                       double time, double last, double at, double received) {
+  kestrel::RescuePicture::Report r;
+  r.agent = agent;
+  r.sensor = thermal ? kestrel::RescuePicture::Sensor::Thermal : kestrel::RescuePicture::Sensor::Optical;
+  r.id = id;
+  r.p = {n, e};
+  r.cov << nn, ne, ne, ee;
+  r.hits = hits;
+  r.time = time;
+  r.last = last;
+  r.at = at;
+  r.received = received;
+  pictures.at(local).add(r);
+}
+EMSCRIPTEN_KEEPALIVE void kl_rescue_settle(int local, double t) { pictures.at(local).settle(t); }
+EMSCRIPTEN_KEEPALIVE const char* kl_rescue_tracks(int local, double t) {
+  out = pictures.at(local).json(t);
+  return out.c_str();
 }
 
 // Ukraine Sim (sortie.hpp). A flight goes by its address. The page finds the fields of its state there by their place in

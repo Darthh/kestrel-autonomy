@@ -36,6 +36,7 @@ endif()
 
 add_library(kestrel
   src/bt.cpp
+  src/commander.cpp
   src/companion.cpp
   src/config.cpp
   src/daa.cpp
@@ -61,6 +62,7 @@ add_library(kestrel
   src/avoidance.cpp
   src/planner.cpp
   src/platform.cpp
+  src/rescue_picture.cpp
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
@@ -148,6 +150,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_route3d.cpp
     tests/test_obstacle_map.cpp
     tests/test_render.cpp
+    tests/test_commander.cpp
     tests/test_companion.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
@@ -167,6 +170,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_planner.cpp
     tests/test_platform.cpp
     tests/test_plugin.cpp
+    tests/test_rescue_picture.cpp
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
