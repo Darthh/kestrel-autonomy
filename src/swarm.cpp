@@ -1782,7 +1782,9 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     }
     o << "]";
   }
-  if (r0.formation_rms) o << ",\n  \"formation_rms\": " << *r0.formation_rms << ",\n  \"formation_worst\": " << *r0.formation_worst;
+  if (r0.formation_rms && r0.formation_worst) {
+    o << ",\n  \"formation_rms\": " << *r0.formation_rms << ",\n  \"formation_worst\": " << *r0.formation_worst;
+  }
   if (w.s.link_budget) o << ",\n  \"comm_range\": " << w.s.comm_range << ",\n  \"link_delivery\": " << r0.link_delivery;
   o << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {

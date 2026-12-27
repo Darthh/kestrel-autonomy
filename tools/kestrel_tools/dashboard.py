@@ -210,7 +210,7 @@ def _swarm(out_root: Path, seeds: int, share: slice) -> list[dict]:
         out.append({
             "failures": failures,
             "name": name, "description": first["config"].get("description", ""), "seeds": seeds,
-            "lanes_completed_min": min(m["lanes_completed"] for m in ms),
+            "lanes_completed_min": min((m["lanes_completed"] for m in ms if m["lanes_completed"] is not None), default=None),  # a formation has no lanes
             "duplicates_max": max(m["duplicate_lanes"] for m in ms),
             "reassigned": [m["reassigned"] for m in ms],
             "coverage_time": [m["coverage_time"] for m in ms],
