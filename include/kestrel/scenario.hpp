@@ -143,6 +143,7 @@ struct Scenario {
   // The camera's velocities and its matches with the map come from frames made of a sharper aerial photo of the
   // same place from another capture (camera_flight.hpp), and no longer from the models of either. Needs map_source.
   bool camera_flight = false;
+  double camera_mount_error = 0.1;  // degrees, 1-sigma per axis: how well the camera's direction in the airframe is calibrated
   std::shared_ptr<const AtlasSite> site;  // or one that is already in memory; no key sets it
   // The altimeter is an FMCW radar (fmcw.hpp) instead of a laser. While a repeater is at work its false
   // echo moves away from the ground's at altimeter_spoof_rate. altimeter_check leaves out echoes that

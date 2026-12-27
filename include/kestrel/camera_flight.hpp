@@ -29,12 +29,13 @@ struct FrameSpec {
   double read_noise = 8.0;       // electrons
   double vignette = 0.3;         // darker in the corners by this share
   double focal_error = 0.003;    // 1-sigma, calibration, as a share
-  double mount_error = 0.0035;   // rad (0.2 degrees), 1-sigma per axis, how the camera sits in the airframe
+  double mount_error = 0.1 * kPi / 180.0;  // rad, 1-sigma per axis, of the camera's calibrated direction in the airframe
 };
 
 class PhotoCamera {
  public:
-  PhotoCamera(std::shared_ptr<const PhotoGround> photo, std::shared_ptr<const AtlasSite> site, double light, std::uint64_t seed);
+  PhotoCamera(const FrameSpec& spec, std::shared_ptr<const PhotoGround> photo, std::shared_ptr<const AtlasSite> site, double light,
+              std::uint64_t seed);
   // The picture whose middle row is exposed at `t`. `rate` is the true body rate, rad/s.
   GreyImage shoot(double t, const TruthState& truth, const Vec3& rate, const Terrain& terrain);
   const FrameSpec& spec() const { return spec_; }

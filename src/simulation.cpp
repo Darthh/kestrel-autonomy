@@ -55,7 +55,8 @@ constexpr double kMapFixRate = 0.5;         // Hz, camera-to-map matches while G
 constexpr double kOverheadCell = 4.0;       // m per pixel of a camera frame laid out for the map, whose own are 4.4 m
 constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image covers too little ground
 // A camera frame against a map from another capture (camera_flight): peaks are lower and wider.
-constexpr MapMatchSpec kOtherCapture{0.5, 0.1, 15.0, 3.0};
+constexpr MapMatchSpec kOtherCapture{0.6, 0.1, 15.0, 3.0};
+constexpr double kFrameMinHeight = 40.0;    // m above ground; lower, a frame covers too few of the map's pixels
 // Fixes a few seconds apart share the map's registration error (it varies over hundreds of
 // metres), so each is weighted as if it carried more noise than one alone does.
 constexpr double kMapFixInflation = 2.2;
@@ -334,8 +335,10 @@ struct AgentSim::State : NavChannel {
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
     map_cam.change = scenario.map_change;
     if (s.camera_flight) {
-      shutter.emplace(std::make_shared<const PhotoGround>(loadPhotoGround(atlasFolder(s.map_source.substr(6)))), site, s.light, seed + 107);
-      camera_nav.emplace(shutter->spec(), site, params.gyro_noise);
+      FrameSpec frames;
+      frames.mount_error = s.camera_mount_error * kPi / 180.0;
+      shutter.emplace(frames, std::make_shared<const PhotoGround>(loadPhotoGround(atlasFolder(s.map_source.substr(6)))), site, s.light, seed + 107);
+      camera_nav.emplace(frames, site, params.gyro_noise);
       params.history += static_cast<int>(0.5 * spec.imu_rate / spec.vo_rate);  // a velocity is that of the time between two frames
     }
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
@@ -1468,7 +1471,7 @@ bool AgentSim::State::step() {
         target_queue.pop_front();
       }
     }
-    if (s.map_nav && n % map_every == 0 && height_agl > kMapMinHeight && !(camera_nav && inAny(s.vo_outages, tn))) {
+    if (s.map_nav && n % map_every == 0 && height_agl > (camera_nav ? kFrameMinHeight : kMapMinHeight) && !(camera_nav && inAny(s.vo_outages, tn))) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
       if (gps_usable == map_active) {
         map_active = !gps_usable;

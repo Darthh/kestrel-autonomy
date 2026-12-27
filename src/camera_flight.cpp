@@ -58,8 +58,9 @@ float PhotoGround::at(double north, double east, int level) const {
          fy * ((1 - fx) * static_cast<float>(p[im.size]) + fx * static_cast<float>(p[im.size + 1]));
 }
 
-PhotoCamera::PhotoCamera(std::shared_ptr<const PhotoGround> photo, std::shared_ptr<const AtlasSite> site, double light, std::uint64_t seed)
-    : photo_(std::move(photo)), site_(std::move(site)), light_(std::max(light, 1e-3)), lens_(spec_.lens), rng_(seed) {
+PhotoCamera::PhotoCamera(const FrameSpec& spec, std::shared_ptr<const PhotoGround> photo, std::shared_ptr<const AtlasSite> site,
+                         double light, std::uint64_t seed)
+    : spec_(spec), photo_(std::move(photo)), site_(std::move(site)), light_(std::max(light, 1e-3)), lens_(spec_.lens), rng_(seed) {
   lens_.focal *= 1.0 + rng_.normal(spec_.focal_error);
   mount_ = designedMount() * expRot(rng_.normal3(spec_.mount_error));
   for (int r = 0; r <= lens_.height; r += kNode) {
@@ -229,7 +230,11 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
       reason_ = solved.reason;
       if (solved.ok) {
         const Mat3 half = mount * expRot(0.5 * logRot(turn)).transpose();  // first camera to the body half way
-        velocity_ = Velocity{half * solved.v, half * solved.cov * half.transpose()};
+        // The camera is mounted a little off from where it is taken to be: what it sees is turned by that much, and of the
+        // airframe's own turning that much is left over.
+        const double height = estimate.p.z() + terrain.height(estimate.p.x(), estimate.p.y());
+        const double crooked = sq(spec_.mount_error) * (solved.v.squaredNorm() + sq(height) * std::max(rate_.squaredNorm(), rate_before.squaredNorm()));
+        velocity_ = Velocity{half * solved.v, half * solved.cov * half.transpose() + crooked * Mat3::Identity()};
         ++stats_.velocities;
       }
     }

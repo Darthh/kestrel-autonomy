@@ -15,7 +15,7 @@ using Mat2 = Eigen::Matrix<Scalar, 2, 2>;
 
 constexpr int kHalfWindow = 7;          // pixels either side of a corner that are tracked with it
 constexpr int kTrackSteps = 12;         // Lucas-Kanade iterations per level
-constexpr double kMinCorner = 6.0;      // grey levels per pixel: gradient in the weaker direction, rms over the window
+constexpr double kMinCorner = 1.5;      // grey levels per pixel: gradient in the weaker direction, rms over the window
 constexpr double kReturnError = 0.5;    // pixels a track may miss its start by when followed back
 constexpr int kMinTracks = 20;
 constexpr double kMinAgreement = 0.5;   // share of the tracks that must fit one motion
@@ -23,8 +23,8 @@ constexpr double kOutlier = 1.0;        // pixels
 constexpr double kTrackFloor = 0.05;    // pixels: no track is trusted to better than this
 constexpr int kTrials = 60;
 // Tracks in one frame err together (blur, a lens a little off), so there is less in them than their number says.
-// Measured on flights over real photographs: with 2 the velocity's NEES is 3 (docs/SLAM.md).
-constexpr double kCorrelated = 2.0;
+// Measured on flights over real photographs: with 2.5 the velocity's NEES is 3 (docs/SLAM.md).
+constexpr double kCorrelated = 2.5;
 
 struct Window {
   std::array<float, static_cast<std::size_t>((2 * kHalfWindow + 1) * (2 * kHalfWindow + 1))> v{}, gx{}, gy{};
@@ -96,6 +96,24 @@ bool follow(const Pyramid& a, const Pyramid& b, const Vec2& from, Vec2& to) {
   return inside(b.levels[0], to.x(), to.y(), kHalfWindow);
 }
 
+// A 1-2-1 blur across and down. Between pixels a sharp image is guessed wrong, always the same way for the same
+// fraction of a pixel, and a steady flight would drift by it.
+void smoothen(Pyramid::Level& im) {
+  const auto w = static_cast<std::size_t>(im.width);
+  const auto along = [&](std::size_t start, std::size_t step, int count) {
+    float last = im.v[start];
+    for (int i = 0; i < count; ++i) {
+      float& here = im.v[start + static_cast<std::size_t>(i) * step];
+      const float next = i + 1 < count ? im.v[start + static_cast<std::size_t>(i + 1) * step] : here;
+      const float blurred = 0.25F * (last + 2.0F * here + next);
+      last = here;
+      here = blurred;
+    }
+  };
+  for (int r = 0; r < im.height; ++r) along(static_cast<std::size_t>(r) * w, 1, im.width);
+  for (int c = 0; c < im.width; ++c) along(static_cast<std::size_t>(c), w, im.height);
+}
+
 }  // namespace
 
 Vec2 Lens::project(const Vec3& point) const {
@@ -119,6 +137,7 @@ float Pyramid::Level::at(float x, float y) const {
 
 Pyramid::Pyramid(const GreyImage& image, int count) {
   Level level{image.width, image.height, {image.pixels.begin(), image.pixels.end()}};
+  smoothen(level);
   levels.push_back(std::move(level));
   while (static_cast<int>(levels.size()) < count) {
     const Level& big = levels.back();
