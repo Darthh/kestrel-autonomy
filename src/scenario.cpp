@@ -756,7 +756,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.ground_effect = c.number("ground_effect", rotors_fly) != 0.0;
   s.rotor_wakes = c.number("rotor_wakes", rotors_fly) != 0.0;
   s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
-  s.trajectory = c.text("trajectory", s.trajectory);
+  // One multirotor on a survey follows its lines. What cannot do that yet flies at one waypoint after another.
+  const bool holds_lines = s.airframe == "multirotor" && s.agents == 1 && s.mission_type == "survey";
+  s.trajectory = c.text("trajectory", holds_lines ? "flythrough" : "waypoints");
   {  // "north east height, ..."
     std::istringstream items(c.text("waypoints", ""));
     std::string item;

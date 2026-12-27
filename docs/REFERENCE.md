@@ -106,7 +106,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Ground effect and rotor wakes | On with the rotors: rotor thrust rises near the surface (Cheeseman–Bennett), and in a fleet each rotorcraft's wake (momentum theory, spreading with distance) pushes down on any vehicle below it. |
 | Aerodynamic wing flight | Opt-in `wing_aero`: in wing flight lift and drag come from coefficients on the air-relative velocity (CL up to a stall limit, induced drag, a thrust limit); below the lift the wing can make, the rotors hold up the rest at hover power. Guidance flies ground speed, so wind now costs energy: seed 1 of `vtol_aero_wind` lands with 33 % against 46 % in the kinematic model. |
 | Minimum-snap trajectories | Opt-in `trajectory = minsnap` for a multirotor survey: one minimum-snap polynomial trajectory (Mellinger and Kumar) through the lanes, a single linear solve, at rest at corners sharper than 45° and continuous through gentler ones, tracked with velocity and acceleration feed-forward. |
-| Fly-through legs | Opt-in `trajectory = flythrough` for a single multirotor survey: it follows the line of each leg instead of flying at the next waypoint, and passes each corner at the speed it can be turned at, braking in time for the corners after it. See [Corners at speed](#corners-at-speed). |
+| Fly-through legs | A single multirotor on a survey (`trajectory = flythrough`, its default) follows the line of each leg instead of flying at the next waypoint, and passes each corner at the speed it can be turned at, braking in time for the corners after it. See [Corners at speed](#corners-at-speed). |
 | Battery and thermal model | Discharge from power draw (hover, rotor-borne cruise, wing), cell voltage that sags under load through a resistance that grows in the cold, and a pack temperature heated by I²R and cooled by the air. Cold or hot cells, and charge below where the hover-load voltage would hit the cut-off, are locked away; the contingencies see only the usable rest. |
 | Guidance and control | Cascaded position-to-velocity-to-acceleration controller; landing uses the laser altimeter, so it works over hills. |
 | Closed-loop simulation | Multirotor truth model at 200 Hz flying the rotors, aerodynamics and battery above through gusty wind and over terrain, with sensor errors, scheduled outages, glitches, spoofing and sensor faults; optionally with Dryden turbulence. |
@@ -341,57 +341,57 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 
 | Scenario | What happens | Outcome (20/20) | Worst case over 20 seeds |
 | --- | --- | --- | --- |
-| `nominal` | Full survey, all sensors healthy | `completed` | 0.45 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 0.80 m of home |
-| `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **6.3 m** worst drift over about 2.2 km flown without GPS (0.3 %) |
-| `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.5 m worst drift: delayed fusion costs almost nothing |
-| `imu_realistic` | The same outage on an IMU with [realistic errors](#realistic-imu-errors) | `completed` | 12.6 m worst drift; median NEES 2.6 with the filters' IMU noise inflated 16 times. Without that it is 72, and one of the 20 flights flew away |
-| `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home about 64 s after losing VO; lands up to 94 m off, inside the filter's 3σ |
-| `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 48 m over 20 seeds, RMSE 3.3 m in the median flight |
+| `nominal` | Full survey, all sensors healthy | `completed` | 0.45 m horizontal RMSE with GPS (GPS σ is 1.5 m); lands within 0.83 m of home |
+| `gps_denied_survey` | GPS jammed for 240 s mid-survey | `completed` | **6.2 m** worst drift over about 2.2 km flown without GPS (0.3 %) |
+| `vo_latency` | Same outage, VO 250 ms late | `completed` | 6.2 m worst drift: delayed fusion costs almost nothing |
+| `imu_realistic` | The same outage on an IMU with [realistic errors](#realistic-imu-errors) | `completed` | 11.7 m worst drift; median NEES 2.7 with the filters' IMU noise inflated 16 times. Without that it is 72, and one of the 20 flights flew away |
+| `gps_vo_loss` | GPS jammed, then visual odometry lost | `rth:nav_degraded` | Turns home 60 to 65 s after losing VO; lands up to 97 m off, inside the filter's 3σ |
+| `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 31 m over 20 seeds, RMSE 2.9 m in the median flight |
 | `terrain_follow` | Survey 40 m above hills up to about 45 m tall | `completed` | 38 to 52 m above the ground, no safety interventions |
 | `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.2 m |
-| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 35 s; worst error 14 m |
-| `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 9.9 m and up to 44 m: the attack is real |
-| `camera_fault` | Visual odometry reads 50 % too fast, GPS working | `completed` | GPS and the IMU outvote the camera; worst error 2.4 m over 40 seeds (175 m, and the GPS thrown out, before) |
+| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 36 s; worst error 14 m |
+| `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 10.5 m and up to 45 m: the attack is real |
+| `camera_fault` | Visual odometry reads 50 % too fast, GPS working | `completed` | GPS and the IMU outvote the camera; worst error 4.2 m over 60 seeds, 1.9 m in the median flight (175 m, and the GPS thrown out, before) |
 | `camera_fault_gps_denied` | GPS jammed, and the camera's velocity falls to a third | `rth:nav_degraded` | The camera is found out by its jump, and the drone goes home on its IMU: 70 m off on average and always within its own 3σ (it flew into the ground before) |
-| `accel_fault` | One accelerometer axis reads 1 m/s² too high | `emergency_land` | Camera and GPS outvote the IMU; it lands in place, worst error 7.3 m |
-| `gnss_raim` | One satellite's range drifts at 0.5 m/s for 300 s | `completed` | RAIM excludes it about 15 s in; worst error 4.7 m, RMSE 0.7 m over 20 seeds |
+| `accel_fault` | One accelerometer axis reads 1 m/s² too high | `emergency_land` | Camera and GPS outvote the IMU; it lands in place, worst error 7.4 m |
+| `gnss_raim` | One satellite's range drifts at 0.5 m/s for 300 s | `completed` | RAIM excludes it about 15 s in; worst error 4.6 m, RMSE 0.7 m over 20 seeds |
 | `gnss_tight_raim` | The same drift, tightly coupled | `completed` | RAIM on the filter's innovations excludes it; worst error 2.4 m, RMSE at most 0.43 m over 20 seeds |
 | `gnss_tight_canyon` | Three satellites in view and VO out for 180 s, moving sky, multipath | `completed` | Tightly coupled: **finishes the survey**; worst error 3.7 m, RMSE 0.9 m median and 2.0 m at most over 20 seeds |
 | `gnss_loose_canyon` | The same canyon, loosely coupled | `rth:nav_degraded` | Three satellites give no fix: every seed turns home, worst error up to 114 m |
-| `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 17 m, ensemble NEES inside its bounds 30 % of the time |
+| `gnss_raim_off` | Same drifting satellite, RAIM off | `completed` | The fix follows the satellite until the gate and the spoofing monitor react: worst error 16 m, ensemble NEES inside its bounds 30 % of the time |
 | `imu_fault` | Yaw gyro freezes mid-survey | `emergency_land` | Detected in 0.5 s; lands in place with the filter still consistent |
 | `imu_fault_redundant` | The same with three navigation channels | `completed` | Changes over in 0.5 s and **finishes the survey**; worst error 2.4 m over 20 seeds |
-| `gyro_drift_redundant` | Yaw gyro reads 3°/s high, never stuck, three channels | `completed` | The bad channel is dropped within 2.9 s; with one channel every seed flies away |
-| `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 1.4 m |
+| `gyro_drift_redundant` | Yaw gyro reads 3°/s high, never stuck, three channels | `completed` | The bad channel is dropped within 2.0 s; with one channel every seed flies away |
+| `baro_fault` | Barometer jumps 15 m, later freezes | `completed` | Isolated and re-admitted; worst vertical error 1.5 m |
 | `mag_disturbance` | Magnetometer off by 20° for 110 s | `completed` | Isolated; worst yaw error 7.6° |
 | `compass_offset` | Compass 11° off all flight, with the [backup heading](#heading-without-a-compass) | `completed` | Compass dropped within 15 s; worst error 2.4 m over 20 seeds, against 90 m without the backup |
 | `no_compass` | No compass from take-off, with the backup heading | `completed` | Heading found 2 to 15 s after take-off; worst error 2.7 m over 20 seeds |
 | `high_wind` | 10 m/s wind with 1.5 m/s gusts | `completed` | Wind estimated to 0.2 m/s RMS from the drag on rotors and airframe |
 | `ew_transit` | Known GPS jammer between home and the survey | `completed` | Transit legs route around it: **0 s** without GPS on every seed |
 | `ew_transit_unrouted` | Same jammer, routing off | `completed` | Straight through it both ways: at least 36.7 s without GPS |
-| `flow_survey` | The `gps_vo_loss` losses at 25 m and 7 m/s, with optical flow and its rangefinder | `completed` | Finishes the survey without GPS or VO: worst 9.8 m, lands within 8.3 m (`gps_vo_loss` gives up) |
-| `altimeter_spoof` | `terrain_nav` at 50 m with a radar altimeter that a repeater lies to | `completed` | The false echo is found within three seconds and left out: median worst error 22 m over 20 seeds, 21 m without the repeater |
-| `altimeter_spoof_unchecked` | Same attack, no check of the echoes | any | 341 m off in the median flight and up to 583 m (3 of 20 get away with less than 100 m): the attack is real |
-| `lidar_terrain_nav` | `terrain_nav` with an 8-beam lidar fan | `completed` | Each beam is a terrain height where it hit: worst 24 m and median 11 m, against `terrain_nav`'s 48 m and 19 m |
+| `flow_survey` | The `gps_vo_loss` losses at 25 m and 7 m/s, with optical flow and its rangefinder | `completed` | Finishes the survey without GPS or VO: worst 9.7 m, lands within 8.2 m (`gps_vo_loss` gives up) |
+| `altimeter_spoof` | `terrain_nav` at 50 m with a radar altimeter that a repeater lies to | `completed` | The false echo is found within three seconds and left out: median worst error 26 m over 20 seeds, 22 m without the repeater |
+| `altimeter_spoof_unchecked` | Same attack, no check of the echoes | any | 428 m off in the median flight and up to 676 m (2 of 20 get away with less than 100 m): the attack is real |
+| `lidar_terrain_nav` | `terrain_nav` with an 8-beam lidar fan | `completed` | Each beam is a terrain height where it hit: worst 25 m and median 13 m, against `terrain_nav`'s 31 m and 17 m |
 | `motor_failure_hex` | Hexacopter loses a rotor mid-survey | `emergency_land` | Holds attitude and heading on five rotors and lands where it is, on all 20 seeds |
 | `motor_failure_quad` | Quad with 3:1 thrust loses a rotor | `emergency_land` | Spins at about 12 rad/s with its thrust held up and lands, on all 20 seeds |
 | `motor_failure_hex_fdi` | `motor_failure_hex` with no ESC report (`motor_fdi`) | `emergency_land` | The IMU detector isolates rotor 0 within 0.11 s and the hex lands, on all 20 seeds |
 | `motor_failure_quad_fdi` | `motor_failure_quad` with no ESC report | `emergency_land` | Rotor 1 isolated within 0.1 s; the quad gives up its heading and lands, on all 20 seeds |
 | `safe_landing_city` | Critical battery over a roof between city blocks, with `safe_landing` | `emergency_land` | Lands in the one open block, at least 22.4 m from a building and with 2.5 % left; without the key it hangs over the roof until the battery is empty |
-| `safe_landing_hills` | Hexacopter loses a rotor over a 35° hillside, with `safe_landing` | `emergency_land` | Lands on ground no steeper than 2.7°, on all 20 seeds |
+| `safe_landing_hills` | Hexacopter loses a rotor over a 35° hillside, with `safe_landing` | `emergency_land` | Lands on ground no steeper than 2.6°, on all 20 seeds |
 | `delivery` | Quad delivers a 0.5 kg parcel on a 3 m cable to a drop point and comes home | `completed` | Parcel within 2 m of the point, swing under 35 degrees in flight and 8 at the release, on all 20 seeds |
 | `delivery_dryden` | The same in 8 m/s wind with Dryden turbulence | `completed` | Parcel within 4 m of the point, swing under 55 degrees in flight and 25 at the release, on all 20 seeds |
 | `motor_fdi_dryden`, `motor_fdi_dryden_hex` | Healthy quad and hex in Dryden turbulence, detector on | `completed` | No false alarm on any of 20 seeds |
 | `motor_failure_quad_weak` | The same on a quad with 1.6:1 thrust | `crashed` | Two rotors cannot carry it: it hits faster than 3 m/s on every seed |
-| `dryden_wind` | 8 m/s wind at 6 m with Dryden turbulence and shear | `completed` | Wind estimated to 0.35–0.44 m/s RMS (20 seeds) against a mismatched filter model; NEES 96 % inside its bounds |
+| `dryden_wind` | 8 m/s wind at 6 m with Dryden turbulence and shear | `completed` | Wind estimated to 0.34–0.44 m/s RMS (20 seeds) against a mismatched filter model; NEES 96 % inside its bounds |
 | `vtol_aero_wind` | `vtol_survey` in 10 m/s wind with aerodynamic wing flight | `completed` | Stall assist and drag cost 13 % more battery on seed 1 than the kinematic wing says |
 | `minsnap_survey` | Nominal survey as a minimum-snap trajectory | `completed` | Lanes held to 0.84 m (straight legs 1.18 m), lane-end overshoot 0.6 m (1.2 m), but 355 s against 250 s (10 seeds, simple vehicle) |
 | `corridor_survey` | A corridor of 45 m legs with bends of 10 to 30°, in a work window that ends at 90 s | `completed` | Finished in time on all 20 seeds; with `trajectory = waypoints` it takes 84 s and all 20 are sent home part way (`rth:time_budget`) |
 | `airspeed_survey` | `vtol_survey` with a pitot, a wind shift in wing flight and 60 s of pitot icing | `completed` | Icing isolated and re-admitted on every seed; wing-flight wind error 0.9–1.3 m/s RMS after the shift, against 8.5–9.7 m/s without the pitot (5 seeds) |
-| `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst error 12 m, 4.4 m in the median flight (`gps_vo_loss`: 63 m, and it gives up); lands within 11 m |
-| `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst error 9.7 m, 4.8 m in the median flight |
+| `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst error 11 m, 4.6 m in the median flight (`gps_vo_loss`: 97 m, and it gives up); lands within 11 m |
+| `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst error 10 m, 5.0 m in the median flight |
 | `map_nav_mission_bay` | VTOL at 120 m over Mission Bay without GPS or VO, camera matched to the real aerial photo | `completed` | Matches refused 17–22 % of the time (water, bare fields, the freeway); worst 60 m crossing the bay, metres again on the far shore; lands within 10.5 m |
-| `camera_flight` | A survey beside Mission Bay without GPS from take-off to landing, on frames made from a real aerial photo ([how](SLAM.md#flying-on-camera-frames)) | `completed` | Never more than 12 m off, 8.8 m in the median flight; lands within 5.9 m. No velocity over the bay and below about 10 m |
+| `camera_flight` | A survey beside Mission Bay without GPS from take-off to landing, on frames made from a real aerial photo ([how](SLAM.md#flying-on-camera-frames)) | `completed` | Never more than 16 m off (20 m over 60 seeds), 8.4 m in the median flight; lands within 6.5 m. No velocity over the bay and below about 10 m |
 
 **Mission autonomy**
 
@@ -399,8 +399,8 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | --- | --- | --- | --- |
 | `link_loss` | C2 link drops and stays down | `rth:link_lost` | Decision 3.0 s after loss (timeout 3 s, 10 Hz loop) |
 | `low_battery` | Starts at 40 % charge | `rth:battery_low` | Turns back early, lands with at least 16.2 % (reserve 12 %) |
-| `cold_battery` | Two-thirds charge at −15 °C (completes when warm) | `rth:battery_low` | About 40 % of the charge locked away at take-off, some given back as the pack warms; turns home a minute early and lands with at least 18.0 % usable |
-| `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 15.8 m inside the fence; the safety monitor never had to act |
+| `cold_battery` | Two-thirds charge at −15 °C (completes when warm) | `rth:battery_low` | About 40 % of the charge locked away at take-off, some given back as the pack warms; turns home a minute early and lands with at least 17.9 % usable |
+| `geofence` | Survey plan crosses a 330 m fence | `rth:geofence` | Furthest true point 15.7 m inside the fence; the safety monitor never had to act |
 | `no_fly_zone` | Two no-fly zones inside the survey | `completed` | Every leg routed around them; true path never closer than 9.1 m to a zone edge |
 | `no_fly_popup` | A zone appears across the path at t = 120 s | `completed` | Re-planned on the spot; closest approach 10.2 m |
 | `unmapped_buildings` | Three buildings in the survey area that the map lacks | `completed` | [Mapped by lidar in flight](#mapping-what-the-survey-lacks) and flown round or over; never closer than 6.5 m. Without the map every flight crashes |
@@ -412,11 +412,11 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | `ship_recovery` | Tail-sitter from a ship at 5 m/s, sea state 3 | `completed` | On the deck every time, within 0.52 m of the spot; deck tilt at touchdown at most 3.5° |
 | `ship_recovery_rough` | The same in sea state 5 | `completed` | Waits for a predicted quiet spell: tilt 2.2° median, 4.4° at the 90th percentile, 5.6° worst |
 | `ship_recovery_no_window` | Sea state 5, descends at once | `completed` | Baseline: tilt 3.5° median, 8.4° at the 90th percentile, 12.2° worst |
-| `ship_recovery_gps_denied` | GPS and VO lost at sea (multirotor) | `rth:nav_degraded` | Turns back, finds the deck by its beacons, lands within 0.64 m of the spot every time |
+| `ship_recovery_gps_denied` | GPS and VO lost at sea (multirotor) | `rth:nav_degraded` | Turns back, finds the deck by its beacons, lands within 0.68 m of the spot every time |
 | `ship_precision` | Sea state 5, 8 m/s gusty wind, IR-LOCK beacon on the spot | `completed` | Touchdown 0.006 m from the spot median, 0.016 m worst |
 | `ship_precision_off` | The same, deck broadcast and GPS only | `completed` | Baseline: 0.23 m median, 0.68 m worst |
-| `pad_precision_gps_denied` | GPS jammed from 40 s to the end, AprilTag on the pad | `completed` | 0.015 m from the pad on average, 0.03 m worst |
-| `pad_gps_denied_off` | The same jamming, no tag | `completed` | Baseline: 4.3 m on average, 7.5 m worst |
+| `pad_precision_gps_denied` | GPS jammed from 40 s to the end, AprilTag on the pad | `completed` | 0.013 m from the pad on average, 0.023 m worst |
+| `pad_gps_denied_off` | The same jamming, no tag | `completed` | Baseline: 4.3 m on average, 8.3 m worst |
 | `skill_orbit` | A plug-in skill flies a 2-minute orbit | `completed` | Hands back and lands within 0.9 m |
 | `skill_rogue` | A bad plug-in flies at a no-fly zone | `rth:safety_blocked` | Held out by the safety monitor (closest 5.4 m from the edge), then sent home |
 | `skill_rogue_fence` | A bad plug-in heads past a 500 m fence | `rth:geofence` | Turned home by the tree; furthest true point 487 m |
@@ -443,9 +443,9 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | `armor_column_emitters` | Drones told nothing hear the SAM's radar, work out where it is and watch its column from outside its reach | No drone lost on 20 seeds; custody 33 to 51 % |
 | `armor_platoon` | 3 drones keep custody of a red tank platoon in a wedge, patrolling a square | Custody 70 to 89 % on 20 seeds |
 | `armor_column` | 3 drones track a red column (tank, 2 APCs, SAM) on the roads while the SAM fires on them | Custody 62 to 90 % on 20 seeds; 1.2 drones lost on average, never more than 2 |
-| `sar_search` | Find 10 people with a downward camera | 20/20 find everyone, no false tracks; worst location error 1.2 m |
-| `sar_walking` | The same people, walking about at 0.5 m/s | 200/200 find at least 9 of 10 (99 % on average). Someone is counted twice in 40 % of runs, at most three people in one run; every final position inside the tracker's own 3σ, which reaches tens of metres for someone last seen minutes ago |
-| `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 9.5 m, 3.2 m on average; a false track on some runs |
+| `sar_search` | Find 10 people with a downward camera | 200/200 find everyone, 4 of them with one false track; worst location error 1.2 m over 20 seeds |
+| `sar_walking` | The same people, walking about at 0.5 m/s | 200/200 find at least 9 of 10 (98 % on average). Someone is counted twice in 32 % of runs, at most two people in one run; every final position inside the tracker's own 3σ, which reaches tens of metres for someone last seen minutes ago |
+| `sar_gps_denied` | Same search, GPS jammed for 240 s | 20/20 find everyone; worst location error 10.3 m, 3.2 m on average; a false track on 3 of 100 runs |
 | `sea_search` | 6 people adrift at 0.4 m/s, sea clutter; drifting expanding square from a ship | 20/20 find everyone, inside the tracker's 3σ, and land back on the deck; one false track on 3 of 20 runs |
 | `swarm_ddil` | 3 drones; radio 1.5 s late, 30 % loss, 5 messages/s, range shorter than the area | 20/20 cover every lane with none flown twice; closest approach 12.5 m (28 m typical) |
 | `swarm_ddil_relay_off` | `swarm_ddil`, but the drone alone in the east fails at 250 s, out of range | 20/20 cover every lane, but 2 lanes are flown twice on every seed: the ones it finished unheard. Coverage 397 s |
@@ -787,11 +787,11 @@ In `terrain_follow`, a survey at 40 m over hills up to about 45 m tall, the dron
 
 ## Corners at speed
 
-By default a multirotor flies at the next waypoint and slows to about 2 m/s before each one, however gentle the bend. It turns 4 m early and then flies straight at the next waypoint, so it starts every leg off its line. `trajectory = flythrough` changes both. It steers onto the line of the leg, and it passes the corner at the speed the turn allows within 4 m/s², which is the cruise speed when the route goes straight on.
+With `trajectory = waypoints` a multirotor flies at the next waypoint and slows to about 2 m/s before each one, however gentle the bend. It turns 4 m early and then flies straight at the next waypoint, so it starts every leg off its line. That is how fleets, VTOLs and the other kinds of mission fly. One multirotor on a survey does better since December 2026, with `trajectory = flythrough` as its default. It steers onto the line of the leg, and it passes the corner at the speed the turn allows within 4 m/s², which is the cruise speed when the route goes straight on.
 
-Means over seeds 1 to 20, from the true position; the constants were chosen on seeds 101 to 108. "Path error" is the distance to the nearest planned leg.
+Means over seeds 1 to 20, from the true position; the constants were chosen on seeds 101 to 108. "Path error" is the distance to the nearest planned leg. On today's rotor model, `nominal` flies its lanes 0.28 m RMS off instead of 0.59 m, and `dryden_wind` 0.43 m instead of 2.64 m (worst 2.1 m instead of 24 m).
 
-| Route | Time, default | Time, `flythrough` | Path error RMS, default | RMS, `flythrough` | Worst, default | Worst, `flythrough` | Battery, default | Battery, `flythrough` |
+| Route | Time, `waypoints` | Time, `flythrough` | Path error RMS, `waypoints` | RMS, `flythrough` | Worst, `waypoints` | Worst, `flythrough` | Battery, `waypoints` | Battery, `flythrough` |
 |---|---|---|---|---|---|---|---|---|
 | `nominal` | 248.6 s | 249.6 s | 0.44 m | 0.31 m | 1.62 m | 1.25 m | 35.6 % | 35.7 % |
 | `high_wind` | 248.6 s | 249.6 s | 0.44 m | 0.31 m | 1.64 m | 1.26 m | 35.6 % | 35.7 % |
@@ -802,13 +802,13 @@ Means over seeds 1 to 20, from the true position; the constants were chosen on s
 | Legs of 8 m round two bends | 72.4 s | 32.4 s | 0.45 m | 0.55 m | 1.08 m | 1.13 m | 7.8 % | 4.5 % |
 | `terrain_follow` | 341.0 s | 346.7 s | 0.75 m | 0.35 m | 1.92 m | 1.47 m | 43.2 % | 43.7 % |
 
-`minsnap_survey` takes 354.6 s with 0.33 m RMS and 0.92 m at worst, so it still has the smallest worst case. Peak acceleration is the same for the default and `flythrough`, at the 4 m/s² limit.
+`minsnap_survey` takes 354.6 s with 0.33 m RMS and 0.92 m at worst, so it still has the smallest worst case. Peak acceleration is the same for `waypoints` and `flythrough`, at the 4 m/s² limit.
 
 The live station hands a single drone its lanes by auction and ignores the `waypoints` key, so only the survey can be flown there. It takes 273.4 s with `flythrough` and 273.6 s without (seeds 1 to 20).
 
-Where it is worse: routes with sharp corners take 0.3 to 0.5 % longer, 1.7 % over steep ground, and use about 0.1 % more of the battery (0.5 % over steep ground). Round a tight curve of short legs it swings up to 1.1 m wide of the line. It does not save time at sharp corners: with 4 m/s² to brake, turn and speed up again, the default is already close to the fastest that stays near the corner.
+Where it is worse: routes with sharp corners take 0.3 to 0.5 % longer, 1.7 % over steep ground, and use about 0.1 % more of the battery (0.5 % over steep ground). Round a tight curve of short legs it swings up to 1.1 m wide of the line. It does not save time at sharp corners: with 4 m/s² to brake, turn and speed up again, `waypoints` is already close to the fastest that stays near the corner.
 
-**A predictive controller was tried and not adopted.** A linear model-predictive controller (a point mass with the 0.29 s lag, a 2.5 s horizon that sees past the corner, speed and acceleration limits, 40 fixed iterations of its own solver) flew the same routes. Set to a similar path error (0.32 to 0.34 m) it was 0.4 % faster than `flythrough` on the surveys, 1.8 % on the short legs and 2.5 % in the corridor. Set to cut corners more it was 1.0 %, 4.8 % and 3.6 % faster, with a path error of 0.34 to 0.40 m. Nearly all of the gain over the default came from following the line and from the corner speeds, which `flythrough` has without a solver. The rest did not justify about 200 more lines and some 33 µs more per control step.
+**A predictive controller was tried and not adopted.** A linear model-predictive controller (a point mass with the 0.29 s lag, a 2.5 s horizon that sees past the corner, speed and acceleration limits, 40 fixed iterations of its own solver) flew the same routes. Set to a similar path error (0.32 to 0.34 m) it was 0.4 % faster than `flythrough` on the surveys, 1.8 % on the short legs and 2.5 % in the corridor. Set to cut corners more it was 1.0 %, 4.8 % and 3.6 % faster, with a path error of 0.34 to 0.40 m. Nearly all of the gain over `waypoints` came from following the line and from the corner speeds, which `flythrough` has without a solver. The rest did not justify about 200 more lines and some 33 µs more per control step.
 
 ## Patchy radio
 
@@ -895,20 +895,22 @@ A flight survives by the rules of [`combos`](#combinations-of-faults). Each faul
 
 | Sensor | Survived, one set | Survived, three sets | Faults that still lose a flight (how many of 10) |
 | --- | ---: | ---: | --- |
-| Accelerometer, one axis (m/s²) | 157 of 160 | 160 of 160 | noise 3 (2), spikes 10 (1) |
-| Gyro, one axis (rad/s) | 156 of 160 | 160 of 160 | noise 0.2 (1), spikes 1 (3) |
+| Accelerometer, one axis (m/s²) | 152 of 160 | 159 of 160 | noise 3 (5; 1 with three sets), spikes 10 (3) |
+| Gyro, one axis (rad/s) | 156 of 160 | 160 of 160 | drift 0.0001 (1), noise 0.2 (2), spikes 1 (1) |
 | GPS (m) | 140 of 140 | 140 of 140 | — |
 | Barometer (m) | 170 of 170 | 170 of 170 | — |
-| Compass (rad) | 131 of 140 | 140 of 140 | bias 0.1 (3), drift 0.002 (3), drift 0.01 (3) |
+| Compass (rad) | 133 of 140 | 140 of 140 | stuck (1), bias 0.1 (3), drift 0.002 (2), drift 0.01 (1) |
 | Camera velocity (m/s) | 170 of 170 | 170 of 170 | — |
-| **All** | **924 of 940** | **940 of 940** | |
+| **All** | **921 of 940** | **939 of 940** | |
+
+Ten seeds are few for the worst rows. Over 200, noise of 3 m/s² on one accelerometer axis loses about half of the flights on one set of sensors, and spikes of 10 m/s² about 30 %. The solution without GPS then wanders off on the bad readings, and a healthy GPS is taken for a spoofed one. With three sets it is 2 flights in 600.
 
 The full tables, with how soon each fault is noticed, are in [`faults.json`](results/faults.json) (one set of IMU, barometer and compass) and [`faults_redundant.json`](results/faults_redundant.json) (three, of which one fails).
 
 The first time this was flown, 97 of 282 flights were lost. Nearly all had one cause. The test for spoofing compares GPS with a solution that never uses GPS. When the camera, the IMU or the compass was the broken one, that solution went wrong, and the drone threw out a healthy GPS for the rest of the flight. Now the sensors judge each other:
 
 - **Camera against IMU.** Every camera velocity is held against what the IMU says. Their mismatch, smoothed over 2 s, stays below 4.5 in healthy flights and passes 8 when either is broken (`camera_doubted`). The camera is then left out for up to 8 s. If GPS fits the IMU without it, the camera was wrong (`vo_isolated`). If GPS or the compass contradicts the IMU too, the IMU was (`imu_fault`): the filter leans on the other sensors and the vehicle lands. GPS and the compass alone do not convict it, because they can fail together, each for its own reason: the camera must have stopped fitting it as well. With spare IMUs, the odd one out is found without GPS.
-- **Without GPS** there is nobody to ask, but a camera can give itself away. Its velocity jumps between two frames as no vehicle's can, or repeats itself to the last digit, and then it is left out for good. If the two simply agree again after a few seconds, as when a crooked camera brakes hard, nothing happens. Otherwise the IMU is taken to be wrong and the vehicle lands. With GPS jammed for the whole of every fault (`gps_denied_survey`), 894 of 940 flights survive on one set of sensors. What is lost there is mostly the heading: a compass or gyro that drifts slowly, which only GPS would show.
+- **Without GPS** there is nobody to ask, but a camera can give itself away. Its velocity jumps between two frames as no vehicle's can, or repeats itself to the last digit, and then it is left out for good. If the two simply agree again after a few seconds, as when a crooked camera brakes hard, nothing happens. Otherwise the IMU is taken to be wrong and the vehicle lands. With GPS jammed for the whole of every fault (`gps_denied_survey`), 889 of 940 flights survive on one set of sensors. What is lost there is mostly the heading: a compass or gyro that drifts slowly, which only GPS would show.
 - **A broken witness.** If GPS was dropped because it parted from a camera that later turns out to be broken, GPS is trusted again (`gps_trusted_again`), and stays marked as unchecked.
 - **GPS against the GPS-free solution.** The way they part gives the cause away. A spoofer walks the fix steadily over the ground whatever the vehicle does. A camera or heading that is off moves the solution with the vehicle, so its error turns when the vehicle turns. Each cause is weighed by its Bayesian evidence over the last minute, allowing for the small errors every healthy camera has. On one straight leg the two can look alike, so it may wait up to 30 s for a turn, with `gps_unchecked` in the log.
 
@@ -1745,7 +1747,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `ground_effect`, `rotor_wakes` | with the rotor model | Extra thrust near the ground; downwash from rotorcraft above (swarms) |
 | `wing_aero` | 0 | Aerodynamic wing flight with stall and rotor lift assist (vtol or tailsitter) |
 | `waypoints`, `mission_end` | none, `rtl` | A flight plan `north east height, ...` (height above the pad) flown instead of the survey; after the last point `rtl` flies home and lands, `land` lands there, `hold` hovers until a command or a contingency (single vehicle from a pad) |
-| `trajectory` | `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; falls back to legs with no-fly zones, GPS jammers or buildings). `flythrough`: follow the line of each leg and keep the speed its corner can be turned at (a single multirotor; falls back to legs with no-fly zones, GPS jammers or buildings) |
+| `trajectory` | `flythrough` for a single multirotor's survey, else `waypoints` | `minsnap`: fly the survey as one minimum-snap trajectory (multirotor; falls back to legs with no-fly zones, GPS jammers or buildings). `flythrough`: follow the line of each leg and keep the speed its corner can be turned at (a single multirotor; falls back to legs with no-fly zones, GPS jammers or buildings) |
 | `airspeed`, `airspeed_sigma`, `airspeed_faults`, `airspeed_fault_scale` | 0, 0.5 m/s, none, 0.3 | Pitot airspeed, fused in wing flight; in the fault windows it ices and reads that share of the truth |
 | `optical_flow`, `flow_sigma`, `flow_min_range`, `flow_max_range` | 0, 0.03 rad/s, 0.5 m, 30 m | Downward optical flow and its rangefinder (noise `range_sigma`); no flow outside the range window |
 | `scene_boxes` | none | Obstacles the drone is not told about, up to 512: least north, east and down, then greatest north, east and down of each |
