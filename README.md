@@ -170,6 +170,19 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 *Four moments of `camera_flight`: what the camera saw and tracked, and below it the drone's map, a coarser photo of another capture. The same tracking code measures a real drone's velocity to [0.05 m/s from its own frames](docs/SLAM.md#on-a-real-drones-frames).*
 
+### Against other simulators
+
+The same drone on the same flights, scored by the same program. [Where Kestrel loses, what each one models, and how to run it](docs/BENCHMARKS.md).
+
+<!-- benchmark:readme -->
+|  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kestrel | 0.663 | 12.3 % | 0.66 | 1.43 | 994 |
+| PX4 with Gazebo | 0.004 | 0.0 % | 0.31 | 6.79 | 40.7 |
+| RotorPy | 0.000 | 0.0 % | 0.43 | – | 5.8 |
+| Project AirSim | 0.391 | 0.2 % | 0.79 | – | 739 |
+<!-- /benchmark:readme -->
+
 ## Technology and repository map
 
 | Layer | Stack |
@@ -286,6 +299,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | --- | --- |
 | [Windows app](docs/APP.md) | Installing it, how fast it is, how it works and how to build it |
 | [Station guide](docs/COMMAND.md) | Using Kestrel Command: the operator display, handoffs, building an exercise, the aircraft, recordings and run comparison. |
+| [Against other simulators](docs/BENCHMARKS.md) | The same flights in PX4 with Gazebo, RotorPy and Project AirSim: physics, surveys, losing GPS, speed and installing. |
 | [Recorded flight benchmarks](docs/RECORDINGS.md) | Compare real and simulated IMU drift, inspect holdouts and reproduce each score. |
 | [Technical reference](docs/REFERENCE.md) | Every capability, scenario table, integration and tool, in depth. |
 | [Design notes](docs/DESIGN.md) | Filter equations, Jacobians and design decisions. |
