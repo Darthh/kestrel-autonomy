@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <set>
 #include <stdexcept>
+#include <string>
 
 #include "kestrel/integrity.hpp"
 #include "kestrel/rng.hpp"
@@ -53,6 +55,26 @@ TEST(SensorFaults, TheGeneralFormFliesLikeTheSpecialOne) {
 }
 
 // Two minutes of a survey flown up and down, and a GPS-free reference that goes wrong in one way from 60 s on.
+// Half of these flights were lost: the filter stayed sure of the noisy IMU, and the healthy GPS looked spoofed.
+TEST(SensorFaults, ANoisyImuIsMeasuredAndFlownOnWith) {
+  const auto kinds = [](const char* fault, const char* channels, std::uint64_t seed) {
+    Config c = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/nominal.cfg");
+    c.set(std::string("sensor_faults=") + fault);
+    c.set(std::string("nav_channels=") + channels);
+    const RunResult r = runScenario(Scenario::fromConfig(c), seed);
+    EXPECT_EQ(r.outcome, "completed") << fault << ", seed " << seed;
+    std::set<std::string> out;
+    for (const Event& e : r.events) out.insert(e.kind);
+    return out;
+  };
+  for (const char* fault : {"accel.x noise 100-220 3", "accel.x spikes 100-220 10", "gyro.z noise 100-220 0.2"}) {
+    const auto seen = kinds(fault, "1", 2);
+    EXPECT_TRUE(seen.count("imu_noisy") && seen.count("imu_quiet")) << fault;
+    EXPECT_FALSE(seen.count("gps_spoof_detected") || seen.count("imu_fault")) << fault;
+  }
+  EXPECT_TRUE(kinds("accel.x noise 100-220 3", "3", 6).count("nav_channel_switch"));  // to a spare that is quiet
+}
+
 TEST(GpsArbiter, TellsASpoofedGpsFromACameraOrAHeadingThatIsOff) {
   using Cause = GpsArbiter::Cause;
   const auto judge = [](Cause truth, double legs) {
