@@ -41,15 +41,15 @@ class Recording:
     rotors: np.ndarray  # N x 4, front right first, then clockwise from above: rad/s, or a share of full thrust
     measured: bool      # rotor speeds, not commands
     force: np.ndarray | None = None  # N x 3, m/s^2: what an accelerometer felt, body axes
-    air: np.ndarray | None = None    # N, whether it was flying; None: all the time
+    usable: np.ndarray | None = None  # N: flying, and one `dt` after the row before; None: all of them
 
     def starts(self, steps):
-        """Every row with `steps` rows of flight after it."""
+        """Every row with `steps` rows of flight after it, none of them after a hole in the recording."""
         rows = np.arange(len(self.states) - steps)
-        if self.air is None:
+        if self.usable is None:
             return rows
-        ground = np.r_[0, np.cumsum(~self.air)]
-        return rows[ground[rows + steps + 1] == ground[rows]]
+        lost = np.r_[0, np.cumsum(~self.usable)]
+        return rows[lost[rows + steps + 1] == lost[rows]]
 
 
 def load(path):
@@ -58,7 +58,7 @@ def load(path):
         names = [n.strip().lstrip("#").strip() for n in f.readline().split(",")]
     data = np.genfromtxt(path, delimiter=",", skip_header=1, ndmin=2)
     column = {n: data[:, i] for i, n in enumerate(names)}
-    air = None
+    usable = np.ones(len(data), bool)
     take = lambda *keys: np.column_stack([column[k] for k in keys])
     if "m1_rads" in column:
         p, v, w = take("x", "y", "z"), take("vx", "vy", "vz"), take("wx", "wy", "wz")
@@ -68,15 +68,16 @@ def load(path):
         volts = np.convolve(np.pad(column["pwr_pm_vbat"], 10, "edge"), np.ones(21) / 21, "valid")
         rotors, measured = (take(*(f"motor_motor_m{i}" for i in (1, 2, 3, 4))) / 65535 * volts[:, None] / 4.2) ** 2, False
         force = 9.81 * take("imu_acc_x", "imu_acc_y", "imu_acc_z")
-        air = (column["pz"] > 0.3) & (np.linalg.norm(force, axis=1) < 30)  # off the pad, and not hitting anything
+        usable = (column["pz"] > 0.3) & (np.linalg.norm(force, axis=1) < 30)  # off the pad, and not hitting anything
     else:
         raise ValueError(f"{path.name} is none of the known formats")
     q = take("qw", "qx", "qy", "qz") * np.r_[1.0, FLIP]
     states = np.column_stack([p * FLIP, v * FLIP, q, w * FLIP])
     dt = float(np.median(np.diff(column["t"])))
+    usable[1:] &= np.abs(np.diff(column["t"]) / dt - 1) < 0.1  # a sample was lost before this row
     if len(states) < 100 or not all(np.isfinite(x).all() for x in (states, rotors, *([] if force is None else [force]))) or not 0 < dt <= 0.1:
-        raise ValueError(f"{path.name} has gaps, or is too short")
-    return Recording(path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), round(dt, 6), states, rotors, measured, None if force is None else force * FLIP, air)
+        raise ValueError(f"{path.name} has missing values, or is too short")
+    return Recording(path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), round(dt, 6), states, rotors, measured, None if force is None else force * FLIP, usable)
 
 
 def matrices(q):

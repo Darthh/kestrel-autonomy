@@ -189,11 +189,11 @@ The second aircraft is the Crazyflie 2.1 of [NanoBench](https://github.com/syedi
 
 | Model | Position, m | Velocity, m/s | Attitude, rad | Body rates, rad/s |
 | --- | ---: | ---: | ---: | ---: |
-| Nothing changes | 0.310 | 0.367 | **0.076** | **0.394** |
-| **Kestrel, fitted** | **0.076** | **0.346** | 0.126 | 0.504 |
-| Kestrel, as it flies in the simulator | 0.454 | 2.328 | 0.629 | 10.289 |
+| Nothing changes | 0.309 | 0.366 | **0.075** | **0.392** |
+| **Kestrel, fitted** | **0.075** | **0.344** | 0.125 | 0.486 |
+| Kestrel, as it flies in the simulator | 0.436 | 2.242 | 0.620 | 9.654 |
 
-From commands Kestrel knows where the drone is going, and not how it turns. Fitted only on the two excitation flights, as the paper splits them, it does worse than "nothing changes" on velocity, attitude and rates (0.255 m, 1.54 m/s, 0.61 rad, 2.13 rad/s): how far to believe the moments depends on how the aircraft is flown. The published table cannot be compared, because the repository holds 107 of the 172 flights it was made from, 20 of them copies. Two things did carry over. Thrust falls with the square of battery voltage, as Kestrel has it (a median miss of 0.11 m/s² over 36 flights, 0.32 without the voltage), and the motors lag by 0.09 s.
+From commands Kestrel knows where the drone is going, and not how it turns. Fitted only on the two excitation flights, as the paper splits them, it does worse than "nothing changes" on velocity, attitude and rates (0.255 m, 1.54 m/s, 0.61 rad, 2.12 rad/s): how far to believe the moments depends on how the aircraft is flown. The published table cannot be compared, because the repository holds 107 of the 172 flights it was made from, 20 of them copies. In 42 files a few samples were lost, and no prediction here runs across such a hole. Two things did carry over. Thrust falls with the square of battery voltage, as Kestrel has it (a median miss of 0.11 m/s² over 36 flights, 0.32 without the voltage), and the motors lag by 0.09 s.
 
 All scores are in [prediction.json](results/prediction.json). The recordings are not part of Kestrel: the first set states no licence. With its CSV files in `data/nanodrone`:
 

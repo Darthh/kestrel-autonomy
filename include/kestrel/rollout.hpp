@@ -27,8 +27,8 @@ struct Reading {
 
 // Flies the rotor model open loop from one recorded moment, in still sea-level air, on what a recording says the
 // rotors did. `inputs` holds `steps` rows, `dt` apart, of one value per rotor in Rotorcraft::stepRotors' order. No
-// row outside `inputs` is looked at: for up to one row more at either end they go on as they were changing, then
-// hold. Writes the motion after each row to `out`.
+// row outside `inputs` is looked at: after the last one the rotors go on as they were changing. Writes the motion
+// after each row to `out`.
 void rollout(const RotorSpec& spec, const Motion& start, const double* inputs, int steps, double dt, const Reading& reading, Motion* out);
 
 }  // namespace kestrel

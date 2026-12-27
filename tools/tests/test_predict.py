@@ -107,6 +107,18 @@ def test_commands_show_thrust_and_motor_lag_whatever_the_battery(tmp_path, capsy
     assert result["kestrel"]["position_m"]["sum"] < 0.05 * result["naive"]["position_m"]["sum"]
 
 
+def test_no_window_crosses_a_hole_in_the_recording(tmp_path):
+    """At 1 m/s, a window across 50 lost samples would be a metre off after half a second, not half a metre."""
+    n, zero = 400, np.zeros(400)
+    t = np.arange(n) * 0.01
+    rows = np.column_stack([t, t, zero, zero + 1, zero + 1, *np.zeros((5, n)), zero + 1, *np.zeros((3, n)), *np.full((4, n), 1500.0)])
+    np.savetxt(tmp_path / "a.csv", np.delete(rows, np.s_[150:200], 0), delimiter=",", comments="", header=HEADER)
+    r = predict.load(tmp_path / "a.csv")
+    result = predict.evaluate(predict.write(AIRCRAFT), [r])
+    assert result["windows"] == (150 - 50) + (200 - 50) - 1  # the row after the hole does not start one either
+    assert result["naive"]["position_m"]["end"] == pytest.approx(0.5)
+
+
 def test_joined_scores_run_on_into_the_next_recording(tmp_path):
     """As the benchmark's script does: two flights 5 m apart, each standing still, are only told apart when joined."""
     for name, x in (("a", 0.0), ("b", 5.0)):
@@ -126,5 +138,5 @@ def test_unusable_recordings_are_refused(tmp_path):
     path = fly(tmp_path / "gap.csv", 3, seconds=2)
     lines = path.read_text().splitlines()
     path.write_text("\n".join([*lines[:50], lines[50].replace(lines[50].split(",")[3], "nan"), *lines[51:]]))
-    with pytest.raises(ValueError, match="gaps"):
+    with pytest.raises(ValueError, match="missing values"):
         predict.load(path)

@@ -371,7 +371,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     if (wing_) load += b.drain_hover * wing_assist_ / kGravity;  // rotors holding up what the wing cannot
     if (!wing_ && weather.enabled) load /= std::sqrt(density_ratio);
     load *= std::pow((1.0 + payload_) * loadFactor(), wing_ ? 1.0 : 1.5);
-    if (rotor_air && rs.merit > 0.0) load = b.drain_hover * rotor_->power();  // which knows the load, the air and the speed
+    if (rotor_ && rotor_air && rs.merit > 0.0) load = b.drain_hover * rotor_->power();  // which knows the load, the air and the speed
   }
   load_power_ = load;
   battery_.step(load, dt);
