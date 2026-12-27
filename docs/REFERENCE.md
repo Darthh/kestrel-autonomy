@@ -390,6 +390,7 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | `map_nav` | The `gps_vo_loss` losses, camera matched to a map | `completed` | Finishes the survey: worst error 12 m, 4.4 m in the median flight (`gps_vo_loss`: 63 m, and it gives up); lands within 11 m |
 | `map_nav_featureless` | The same, with a lake in the survey | `completed` | Matches refused over water 2 to 5 times a run, never a false fix; worst error 9.7 m, 4.8 m in the median flight |
 | `map_nav_mission_bay` | VTOL at 120 m over Mission Bay without GPS or VO, camera matched to the real aerial photo | `completed` | Matches refused 17–22 % of the time (water, bare fields, the freeway); worst 60 m crossing the bay, metres again on the far shore; lands within 10.5 m |
+| `camera_flight` | A survey beside Mission Bay without GPS from take-off to landing, on frames made from a real aerial photo ([how](SLAM.md#flying-on-camera-frames)) | `completed` | Never more than 12 m off, 8.8 m in the median flight; lands within 5.9 m. No velocity over the bay and below about 10 m |
 
 **Mission autonomy**
 
@@ -1460,6 +1461,8 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── integrity.hpp           # Sensor health, stuck detector, spoofing CUSUM
 │   ├── live.hpp                # LiveSession: a run an operator can change, export and rewind
 │   ├── mapnav.hpp              # Ground texture or atlas photo, camera image, map matching
+│   ├── visual_odometry.hpp     # Corners, tracks and the camera's velocity from two pictures
+│   ├── camera_flight.hpp       # Frames made from a real aerial photo, and flying on them
 │   ├── mission.hpp             # Mission tree, contingency rules (or a learned policy), controller
 │   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
 │   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf, Iekf
@@ -1684,6 +1687,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `radar_altimeter`, `altimeter_check` | 0, 1 | An FMCW radar in place of the laser altimeter ([Radar altimeter and false echoes](#radar-altimeter-and-false-echoes)); leave out echoes that are not the ground's |
 | `altimeter_spoofs`, `altimeter_spoof_rate` | none, 3 m/s | When a repeater lies to it, and how fast the false echo moves away |
 | `buildings_surveyed` | 1 | 0: the drone's map lacks the `buildings`, and its lidar has to find them (needs `onboard_map`) |
+| `camera_flight`, `camera_mount_error`, `vo_rate` | 0, 0.1°, 20 Hz | Velocities and map matches from frames made of a real aerial photo ([Flying on camera frames](SLAM.md#flying-on-camera-frames)); how well the camera's direction in the airframe is known; frames, or velocities of the model, a second |
 | `map_source` | procedural | `atlas:<site>`: match against that atlas site's real aerial photo and fly over its elevation grid |
 | `ship`, `ship_speed`, `ship_heading`, `sea_state`, `deck_window`, `deck_beacon` | 0, 5 m/s, 90°, 3, 1, 1 | Launch from and recover to a moving ship; wait for a predicted quiet deck; ship-relative beacons near the deck |
 | `association` | gnn | How vehicle tracks take detections: `gnn` (global nearest neighbour) or `jpda` (joint probabilistic data association) |
