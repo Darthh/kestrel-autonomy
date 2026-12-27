@@ -7,6 +7,8 @@
     kestrel mavlink --autopilot               a simulated drone for QGroundControl, MAVSDK or kestrel_tools.drone
     kestrel city san-diego --count 20 --out pictures
     kestrel fit my_flight.ulg --output my_drone.cfg     match the simulated aircraft to yours
+    kestrel predict score flight.csv --profile my_drone.cfg    how far the simulated aircraft strays from a recorded flight
+    kestrel datasheet                         simulated drones against their makers' published numbers
     kestrel learn train --out pilot.pt        teach many simulated drones at once, on the graphics card
     kestrel pilot --connect ... --plan ...    fly PX4 or ArduPilot (apps/kestrel_pilot.cpp)
 """
@@ -19,7 +21,7 @@ import sys
 from . import runner
 
 PROGRAMS = {name: f"kestrel_{name}" for name in ("sim", "swarm", "study", "utm", "mavlink", "pilot", "dis", "logdiff", "replay")}
-MODULES = {"city": "city", "fit": "fitlog", "learn": "mass_flight"}
+MODULES = {"city": "city", "datasheet": "datasheet", "fit": "fitlog", "predict": "predict", "learn": "mass_flight"}
 TAKES_SCENARIO = ("sim", "swarm", "utm", "dis")
 
 

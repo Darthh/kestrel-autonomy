@@ -68,6 +68,7 @@ add_library(kestrel
   src/platform.cpp
   src/rescue_picture.cpp
   src/propeller.cpp
+  src/rollout.cpp
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
@@ -189,6 +190,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_plugin.cpp
     tests/test_rescue_picture.cpp
     tests/test_rotor.cpp
+    tests/test_rollout.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
     tests/test_landing_spot.cpp
@@ -236,7 +238,7 @@ if(KESTREL_PYTHON)
   endif()
   find_package(pybind11 CONFIG REQUIRED)
   set_target_properties(kestrel kestrel_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp bindings/camera.cpp)
+  pybind11_add_module(kestrel_py apps/kestrel_py.cpp bindings/flight_world.cpp bindings/render.cpp bindings/camera.cpp bindings/rollout.cpp)
   target_link_libraries(kestrel_py PRIVATE kestrel kestrel_render)
   set_target_properties(kestrel_py PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
                         LIBRARY_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR} LIBRARY_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/debug)

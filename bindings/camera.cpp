@@ -5,6 +5,9 @@
 #include <pybind11/stl.h>
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 
 #include "kestrel/camera_flight.hpp"
@@ -28,6 +31,64 @@ std::vector<Vec2> list(const Table<2>& points) {
   for (Eigen::Index i = 0; i < points.rows(); ++i) out.emplace_back(points.row(i));
   return out;
 }
+
+// What a flight on camera frames runs (CameraNav and matchMap), on frames, a map and an elevation map from anywhere.
+class FrameReplay {
+ public:
+  FrameReplay(double focal, const Vec2& centre, int width, int height, const Grey& map, const Grey& water, double span,
+              const std::vector<double>& heights, double step, double vignette, double mount_error, double gyro_sigma)
+      : terrain_(0.0, 0, heights, step) {
+    if (map.ndim() != 2 || map.shape(0) != map.shape(1) || map.shape(0) < 2) throw std::invalid_argument("the map must be square, north up");
+    if (water.ndim() != 2 || water.shape(0) != water.shape(1) || water.shape(0) < 2) throw std::invalid_argument("the water mask must be square");
+    if (!(focal > 0.0) || !(span > 0.0)) throw std::invalid_argument("focal and span must be positive");
+    auto site = std::make_shared<AtlasSite>();
+    site->size = static_cast<int>(map.shape(0));
+    site->grey.assign(map.data(), map.data() + map.size());
+    site->water.assign(water.data(), water.data() + water.size());
+    site->span = span;
+    ground_.emplace(0, std::vector<Zone>{}, 0, site, 0.0);
+    spec_.lens = Lens{width, height, focal, centre.x(), centre.y(), 0.0};
+    spec_.readout = 0.0;
+    spec_.vignette = vignette;
+    spec_.mount_error = mount_error;
+    nav_.emplace(spec_, site, gyro_sigma);
+  }
+
+  py::object look(double t, const Grey& frame, const Vec3& p, const Mat3& attitude, const Vec3& v, double position_sigma, const Vec3& turned, double dt) {
+    GreyImage picture = image(frame);
+    if (picture.width != spec_.lens.width || picture.height != spec_.lens.height) throw std::invalid_argument("the frame does not have the lens's size");
+    if (dt > 0.0) nav_->turn(turned / dt, dt);
+    const auto& found = nav_->look(t, picture, state(p, attitude, v), position_sigma, terrain_);
+    return found ? py::object(py::make_tuple(found->v, found->cov, nav_->tracks().size())) : py::none();
+  }
+
+  py::dict match(const Vec3& p, const Mat3& attitude, const Mat2& cov) const {
+    const MapFix fix = matchMap(*ground_, nav_->overhead(state(p, attitude, Vec3::Zero()), terrain_, kOverheadCell), p.head<2>(), cov, kOtherCapture);
+    py::dict d;
+    d["ok"] = fix.ok;
+    d["position"] = fix.position;
+    d["cov"] = fix.cov;
+    d["peak"] = fix.peak;
+    d["runner_up"] = fix.runner_up;
+    d["reason"] = fix.reason;
+    return d;
+  }
+
+  std::string reason() const { return nav_->reason(); }
+
+ private:
+  static NavState state(const Vec3& p, const Mat3& attitude, const Vec3& v) {
+    NavState x;
+    x.p = p;
+    x.v = v;
+    x.q = Quat(attitude);
+    return x;
+  }
+  Terrain terrain_;
+  FrameSpec spec_;
+  std::optional<GroundTexture> ground_;
+  std::optional<CameraNav> nav_;
+};
 
 }  // namespace
 
@@ -77,4 +138,13 @@ void bindCamera(py::module_& m) {
     return v.ok ? py::object(py::make_tuple(v.v, v.cov, v.inliers)) : py::none();
   }, py::arg("points"), py::arg("seen"), py::arg("dt"), py::arg("turn"), py::arg("turn_sigma"), py::arg("focal"),
      "The camera's velocity from tracked corners: (v, covariance, inliers), or None.");
+  py::class_<FrameReplay>(m, "FrameReplay", "The navigation of a flight on camera frames, on frames and a map from anywhere. The camera looks "
+                                            "straight down with the image's top forward; positions are north, east, down.")
+      .def(py::init<double, const Vec2&, int, int, const Grey&, const Grey&, double, const std::vector<double>&, double, double, double, double>(),
+           py::arg("focal"), py::arg("centre"), py::arg("width"), py::arg("height"), py::arg("map"), py::arg("water"), py::arg("span"),
+           py::arg("heights"), py::arg("step"), py::arg("vignette") = 0.0, py::arg("mount_error") = 0.0, py::arg("gyro_sigma") = 1e-4)
+      .def("look", &FrameReplay::look, py::arg("t"), py::arg("frame"), py::arg("p"), py::arg("attitude"), py::arg("v"), py::arg("position_sigma"),
+           py::arg("turned"), py::arg("dt"), "The next frame and the turn since the last one (rotation vector, body): (body velocity, covariance, tracks), or None.")
+      .def("match", &FrameReplay::match, py::arg("p"), py::arg("attitude"), py::arg("cov"), "The latest frame against the map, around p.")
+      .def_property_readonly("reason", &FrameReplay::reason);
 }

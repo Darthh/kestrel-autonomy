@@ -1,0 +1,49 @@
+{
+  "note": "Makers' published numbers, read from their own pages on 2026-12-27, for python -m kestrel_tools.datasheet. `use` lists what sets the simulated aircraft; every other number only checks it.",
+  "drones": [
+    {
+      "id": "dji_mavic_3_classic",
+      "name": "DJI Mavic 3 Classic",
+      "sources": ["https://www.dji.com/mavic-3-classic/specs", "https://enterprise.dji.com/mavic-3-enterprise/specs"],
+      "arm_m": 0.19,
+      "arm_from": "half the 380.1 mm diagonal the maker gives for the Mavic 3 Enterprise, the same frame",
+      "propeller_in": 9.4,
+      "propeller_from": "the model number of its propellers, 9453F",
+      "top_speed_mps": 21,
+      "max_tilt_deg": 35,
+      "use": ["hover", "range"],
+      "builds": [
+        {"name": "Mavic 3 Classic", "mass_kg": 0.895, "battery_wh": 77, "hover_min": 40, "flight": [46, 32.4], "range": [30, 50.4]},
+        {"name": "Mavic 3 Enterprise", "mass_kg": 0.915, "battery_wh": 77, "hover_min": 38, "flight": [45, 32.4]},
+        {"name": "Mavic 3 Enterprise, EU battery and quiet propellers", "mass_kg": 0.899, "battery_wh": 65.15, "hover_min": 30, "flight": [36, 32.4]}
+      ]
+    },
+    {
+      "id": "dji_mini_4_pro",
+      "name": "DJI Mini 4 Pro",
+      "sources": ["https://www.dji.com/mini-4-pro/specs"],
+      "arm_m": 0.12,
+      "arm_from": "estimated from the unfolded size, 298 x 373 mm with propellers",
+      "top_speed_mps": 16,
+      "max_tilt_deg": 35,
+      "use": ["hover", "range"],
+      "builds": [
+        {"name": "Mini 4 Pro", "mass_kg": 0.249, "battery_wh": 18.96, "hover_min": 30, "flight": [34, 21.6], "range": [18, 40.7]},
+        {"name": "Mini 4 Pro, Plus battery", "mass_kg": 0.292, "battery_wh": 28.4, "hover_min": 39, "flight": [45, 21.6], "range": [25, 44.3]}
+      ]
+    },
+    {
+      "id": "dji_air_3",
+      "name": "DJI Air 3",
+      "sources": ["https://www.dji.com/air-3/specs"],
+      "arm_m": 0.17,
+      "arm_from": "estimated from the unfolded size, 258.8 x 326 mm",
+      "top_speed_mps": 21,
+      "max_tilt_deg": 35,
+      "use": ["hover"],
+      "builds": [
+        {"name": "Air 3", "mass_kg": 0.72, "battery_wh": 62.6, "hover_min": 42, "flight": [46, 28.8]}
+      ]
+    }
+  ]
+}

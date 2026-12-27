@@ -66,7 +66,7 @@ def test_the_profile_flies_in_the_simulator(tmp_path):
     assert summary["outcome"] == "completed" and "calibrated" in json.dumps(summary)
 
 
-@pytest.mark.parametrize("name", ["crazyflie_2x", "crazyflie_21_brushless"])
+@pytest.mark.parametrize("name", ["crazyflie_2x", "crazyflie_21_brushless", "crazyflie_21_benchmark", "crazyflie_21_nanobench"])
 def test_the_measured_profiles_fly(name, tmp_path):
     out = tmp_path / "run"
     plan = ["survey = 5 -5 25 5", "survey_spacing = 5", "altitude = 12", "cruise_speed = 2", "wind_speed = 0.5", "wind_gust = 0.1", "fence_radius = 100"]
