@@ -75,12 +75,13 @@ bool FaultySensors::apply(const std::vector<SensorFault>& faults, Sensor sensor,
       stuck = true;
       if (!held) held = reading;
     }
+    const Vec3 frozen = held.value_or(reading);
     const int first = f.axis < 0 ? 0 : f.axis, last = f.axis < 0 ? n - 1 : f.axis;
     for (int i = first; i <= last; ++i) {
       Scalar& x = reading(i);
       switch (f.kind) {
         case Kind::Out: break;
-        case Kind::Stuck: x = (*held)(i); break;
+        case Kind::Stuck: x = frozen(i); break;
         case Kind::Bias: x += f.amount; break;
         case Kind::Drift: x += f.amount * (t - f.start); break;
         case Kind::Noise: x += rng_.normal(f.amount); break;

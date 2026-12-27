@@ -674,8 +674,10 @@ TEST(BackupYaw, KeepsTheRouteWithABadCompassOrNone) {
     s.nav_channels = 3;
     EXPECT_LT(worstNavError(s, 1), 5.0) << name << " with spares";
     s.nav_channels = 1;
-    s.backup_yaw = false;  // on some seeds the turns after take-off find the heading anyway
-    EXPECT_GT(worstNavError(s, 2), 50.0) << name;
+    s.backup_yaw = false;
+    double worst = 0.0;  // on some seeds the turns after take-off find the heading anyway
+    for (int seed = 1; seed <= 6; ++seed) worst = std::max(worst, worstNavError(s, seed));
+    EXPECT_GT(worst, 50.0) << name;
   }
 }
 
