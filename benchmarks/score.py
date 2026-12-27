@@ -166,7 +166,7 @@ def tables(results):
                            [[LABEL[s], f"{get('gps_loss', s, 'finished')} of {get('gps_loss', s, 'flights')}",
                              *(f"{number(get('gps_loss', s, k))} (worst flight {number(get('gps_loss', s, 'worst_' + k))})" for k in ("rms_m", "max_m", "final_m"))]
                             for s in flown("gps_loss")])
-    full = {s: get("survey_fast" if s == "PX4-Gazebo" else "survey", s, "times_real_time") for s in ORDER}
+    full = {s: get("survey_fast", s, "times_real_time") or get("survey", s, "times_real_time") for s in ORDER}
     out["speed"] = grid(["Times real time", "Physics alone", "A whole survey with its autopilot"],
                         [[LABEL[s], number(get("speed", s, "times_real_time"), 1), number(full[s], 1)] for s in ORDER if get("speed", s, "times_real_time") or full[s]])
     out["install"] = grid(["Installing on Ubuntu 24.04", "Version", "Minutes", "On disk (MB)"],

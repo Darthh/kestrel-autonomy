@@ -70,14 +70,20 @@ jobs:
 
       - name: Fly Project AirSim
         if: ${{ !cancelled() }}
-        run: python3 benchmarks/airsim_plant.py runs || { tail -n 30 /tmp/airsim-*.log; exit 1; }
+        timeout-minutes: 12
+        run: |
+          python3 benchmarks/airsim_plant.py runs physics || { tail -n 30 /tmp/airsim-*.log; failed=1; }
+          python3 benchmarks/airsim_plant.py runs survey || { tail -n 30 /tmp/airsim-*.log; failed=1; }
+          exit ${failed:-0}
 
       - name: Measure speed, one simulator at a time
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: |
           failed=0
           for plant in kestrel kestrel_simple rotorpy airsim; do python3 benchmarks/speed.py runs $plant || failed=1; done
           docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks:build/for-gazebo --entrypoint python3 "$PX4_IMAGE" benchmarks/speed.py runs gazebo || failed=1
+          python3 benchmarks/airsim_plant.py runs survey_fast || failed=1
           python3 benchmarks/px4_gazebo.py runs survey_fast || failed=1
           exit $failed
 
@@ -99,6 +105,7 @@ jobs:
           path: runs
 
   gps-loss:
+    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, 'every flight') }}
     name: PX4 loses GPS, seeds ${{ matrix.seeds }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

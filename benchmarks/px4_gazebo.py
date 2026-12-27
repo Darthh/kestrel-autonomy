@@ -194,6 +194,7 @@ def main():
             last = pilot.upload(origin)
             pilot.command(mav.MAV_CMD_DO_SET_MODE, 1, 4, 4)  # custom mode: auto, mission
             pilot.command(mav.MAV_CMD_COMPONENT_ARM_DISARM, 1)
+            assert pilot.pump(10, lambda: pilot.armed), "PX4 did not arm"
             began, wall = pilot.t, time.monotonic()
             if args.case == "gps_loss":
                 assert pilot.pump(120, lambda: pilot.reached >= LOSS["after_waypoint"]), "never reached the corner where GPS goes"

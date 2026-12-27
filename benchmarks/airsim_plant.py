@@ -1,6 +1,6 @@
 """Project AirSim's Fast Physics as a benchmark plant, and its Simple Flight controller on the survey.
 
-    AIRSIM_RUNTIME=.../projectairsim-runtime python benchmarks/airsim_plant.py OUT
+    AIRSIM_RUNTIME=.../projectairsim-runtime python benchmarks/airsim_plant.py OUT physics|survey|survey_fast
 
 Runs the Unreal-free `projectairsim-runtime`. Fast Physics has no rotor drag that grows with speed, only drag on the body's
 sides with the square of it, so the sides are sized to give the airframe's drag at the mission's 5 m/s.
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from flights import AIR, DT, HOVER, INERTIA, KD, KM, KT, MASS, MISSION, ROTORS, SPIN, TAU, State, cases, fly, save, PHYSICS_COLUMNS
+from flights import AIR, DT, HOVER, INERTIA, KD, KM, KT, MASS, MISSION, ROTORS, SPIN, TAU, State, fly_all, save
 
 RHO, D = 1.225, AIR["rotor_diameter_m"]
 SPEED = MISSION["physics"]["speed_step"]["speed"]
@@ -27,7 +27,7 @@ NAMES = ["Prop_FR", "Prop_RR", "Prop_RL", "Prop_FL"]
 S = MISSION["survey"]
 
 
-def configs(folder, controller, wind=(0.0, 0.0), start_height=0.0):
+def configs(folder, controller, wind=(0.0, 0.0), step_ns=1000):
     links = [{"name": "Frame", "inertial": {"mass": MASS, "inertia": dict(zip(("type", "ixx", "iyy", "izz"), ("matrix", *INERTIA))),
               "aerodynamics": {"drag-coefficient": 1.0, "type": "cross-section-areas-xyz", "cross-section-areas-xyz": f"{AREA} {AREA} 0"}},
               "collision": {"restitution": 0.1, "friction": 0.5}}]
@@ -46,8 +46,8 @@ def configs(folder, controller, wind=(0.0, 0.0), start_height=0.0):
             "simple": {"id": "Simple_Flight_Controller", "airframe-setup": "quadrotor-x", "type": "simple-flight-api", "simple-flight-api-settings": {"actuator-order": order}}}
     robot = {"physics-type": "fast-physics", "links": links, "joints": joints, "controller": kind[controller], "actuators": rotors, "sensors": []}
     scene = {"id": "SceneBenchmark", "scene-type": "UnrealNative",
-             "actors": [{"type": "robot", "name": "Drone1", "origin": {"xyz": f"0 0 {-start_height}", "rpy-deg": "0 0 0"}, "robot-config": "robot.jsonc"}],
-             "clock": {"type": "steppable", "step-ns": round(DT * 1e9), "real-time-update-rate": 1000, "pause-on-start": True},
+             "actors": [{"type": "robot", "name": "Drone1", "origin": {"xyz": "0 0 0", "rpy-deg": "0 0 0"}, "robot-config": "robot.jsonc"}],
+             "clock": {"type": "steppable", "step-ns": round(DT * 1e9), "real-time-update-rate": step_ns, "pause-on-start": True},
              "home-geo-point": {"latitude": 47.4, "longitude": 8.5, "altitude": 0.0}, "wind": {"velocity": f"{wind[0]} {wind[1]} 0.0"}}
     (Path(folder) / "robot.jsonc").write_text(json.dumps(robot, indent=1))
     (Path(folder) / "scene.jsonc").write_text(json.dumps(scene, indent=1))
@@ -90,8 +90,6 @@ class AirSim:
 
     def __init__(self, wind=None, port=None):
         self.sim, self.wind, self.k = Runtime("manual", port or 20000 + 2 * (os.getpid() % 5000)), wind, 0
-        self.sim.drone.enable_api_control()
-        self.sim.drone.arm()
 
     def signal(self, speeds):
         self.sim.drone.set_control_signals({f"{n}_actuator": float((s / AIR["max_rotor_rad_s"])**2) for n, s in zip(NAMES, speeds)})
@@ -111,8 +109,10 @@ class AirSim:
         self.sim.close()
 
 
-async def survey(out):
-    sim = Runtime("simple", wind=(0.0, S["wind_toward_east_m_s"]))
+async def survey(out, case, step_ns):
+    """`step_ns`: wall time of a 4 ms step. Path following runs in a thread that falls behind a simulation stepped flat out, so
+    the flight that is scored runs at real time and another one shows the speed."""
+    sim = Runtime("simple", wind=(0.0, S["wind_toward_east_m_s"]), step_ns=step_ns)
     began, rows = time.perf_counter(), []
 
     async def until(task, seconds):
@@ -121,24 +121,27 @@ async def survey(out):
             rows.append([round(float(x), 3) for x in (len(rows) * 0.2, *state.p)])
             await asyncio.sleep(0)
             if task.done():
-                return
+                return task.result()
+        raise TimeoutError("Project AirSim did not finish a command")
     try:
         sim.drone.enable_api_control()
         sim.drone.arm()
-        await until(await sim.drone.takeoff_async(), 20)
-        await until(await sim.drone.move_to_position_async(0.0, 0.0, -S["height_m"], S["speed_m_s"]), 40)
-        path = [[n, e, -S["height_m"]] for n, e in S["waypoints"]]
-        await until(await sim.drone.move_on_path_async(path, S["speed_m_s"]), 240)
-        wall = time.perf_counter() - began
+        await until(await sim.drone.takeoff_async(), 30)
+        await until(await sim.drone.move_to_position_async(0.0, 0.0, -S["height_m"], S["speed_m_s"]), 60)
+        await until(await sim.drone.move_on_path_async([[n, e, -S["height_m"]] for n, e in S["waypoints"]], S["speed_m_s"]), 240)
+        outcome = "path flown"
+    except TimeoutError as error:
+        outcome = str(error)
     finally:
+        wall = time.perf_counter() - began
         sim.close()
-    save(out, "ProjectAirSim", "survey", ["t", "n", "e", "d"], rows, wall_s=wall, outcome="path flown")
-    print(f"{rows[-1][0]:.0f} s of flight in {wall:.0f} s, ending at {rows[-1][1:]}")
+    save(out, "ProjectAirSim", case, ["t", "n", "e", "d"], rows, wall_s=wall, outcome=outcome)
+    print(f"{case}: {outcome}, {rows[-1][0]:.0f} s of flight in {wall:.0f} s, ending at {rows[-1][1:]}", flush=True)
 
 
 if __name__ == "__main__":
-    for name in cases():
-        start = time.perf_counter()
-        save(sys.argv[1], AirSim.name, name, PHYSICS_COLUMNS, fly(AirSim, name))
-        print(f"{name}: {time.perf_counter() - start:.0f} s", flush=True)
-    asyncio.run(survey(sys.argv[1]))
+    out, what = sys.argv[1:]
+    if what == "physics":
+        fly_all(AirSim, out, workers=2)
+    else:
+        asyncio.run(survey(out, what, {"survey": round(DT * 1e9), "survey_fast": 1000}[what]))
