@@ -51,6 +51,33 @@ def test_a_flight_along_the_path_is_scored_by_hand():
     assert got["energy_wh"] == pytest.approx(2.0)
 
 
+def test_the_path_starts_at_the_first_corner_and_not_on_the_way_to_it():
+    mission = json.loads(json.dumps(flights.MISSION))
+    mission["survey"].update(waypoints=[[0, 0], [100, 0]], height_m=20.0)
+    joining = [[t / 10, 0.0, 6.0 - t / 2, -20.0] for t in range(12)]  # from the side: within 4 m long before it is on the path
+    along = [[1.2 + t / 5, float(t), 0.0, -20.0] for t in range(101)]
+    got = score.score([{"simulator": "x", "case": "survey", "columns": ["t", "n", "e", "d"], "rows": joining + along}], mission)["survey"]["x"]
+    assert got["rms_m"] == got["max_m"] == 0.0
+
+
+@pytest.mark.skipif(PUBLISHED is None, reason="nothing published")
+def test_rotorpys_equations_give_rotorpys_answers():
+    """Kestrel with RotorPy's rotors, flown here, against what RotorPy and the textbook gave: solver against solver."""
+    pytest.importorskip("kestrel_py")
+    import kestrel_plant
+
+    class Inflow(kestrel_plant.KestrelRotorPy):
+        extra = f"rotor_aero = 2\nrotor_climb_k = {4 * flights.KD * flights.HOVER / flights.MASS * 2.32 / 1.19}\n"  # as rotorpy_plant.RotorPyInflow
+
+    def flown(plant, case):
+        run = {"columns": flights.PHYSICS_COLUMNS, "rows": flights.fly(plant, case)}
+        return score.physics(run, next(r for r in PUBLISHED["runs"] if (r["simulator"], r["case"]) == ("Textbook", case)), flights.MISSION)
+
+    assert flown(kestrel_plant.KestrelRotorPy, "speed_step")["rms_m"] < 0.01
+    theirs = PUBLISHED["scores"]["climb_4"]["RotorPy-inflow"]["rotor_share"]
+    assert flown(Inflow, "climb_4")["rotor_share"] == pytest.approx(theirs, abs=0.001) and theirs > 1.04
+
+
 @pytest.mark.skipif(PUBLISHED is None, reason="nothing published")
 def test_published_scores_are_what_the_scorer_gives():
     assert PUBLISHED["mission"] == flights.MISSION
