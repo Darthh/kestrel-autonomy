@@ -838,8 +838,8 @@ struct AgentSim::State : NavChannel {
   // The filters trust the IMU as far as its data sheet goes. If they are not told that it has become far noisier, they
   // stay sure of a solution that wanders, and take a healthy GPS for a spoofed one.
   void checkScatter(NavChannel& c, double t) {
-    // Touching the ground is no noise, and the simple model of a VTOL jerks in every transition as no real one does.
-    if (s.airframe != "multirotor" || !mission.airborne() || height_agl < 2.0 || vehicle.onGround()) return;
+    // Touching the ground is no noise. The simple vehicle models jerk as no real vehicle does.
+    if (vehicle.rotorcraft() == nullptr || !mission.airborne() || height_agl < 2.0 || vehicle.onGround()) return;
     const FilterParams least;  // a scenario may have an IMU without noise, and vibration is not news
     c.accel_scatter.update(c.imu.accel, kNoisyImu * std::max({params.accel_noise, least.accel_noise, spec.vib_accel}));
     c.gyro_scatter.update(c.imu.gyro, kNoisyImu * std::max({params.gyro_noise, least.gyro_noise, spec.vib_gyro}));
