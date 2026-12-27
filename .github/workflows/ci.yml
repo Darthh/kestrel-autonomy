@@ -106,7 +106,7 @@ jobs:
   pages:
     name: Pages and WebAssembly
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15  # it takes 4
     steps:
       - uses: actions/checkout@v7
 
