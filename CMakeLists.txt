@@ -43,6 +43,7 @@ add_library(kestrel
   src/emitters.cpp
   src/dis.cpp
   src/fdi.cpp
+  src/fmcw.cpp
   src/link_budget.cpp
   src/gnss.cpp
   src/imm.cpp
@@ -155,6 +156,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_emitters.cpp
+    tests/test_fmcw.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
     tests/test_imm.cpp
