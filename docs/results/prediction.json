@@ -1,0 +1,450 @@
+{
+  "protocol": "From every moment, 0.5 s open loop at 100 Hz on the recorded rotor inputs. h1, h10 and end: mean error after 1, 10 and 50 steps. sum: the total over all 50.",
+  "command": "python -m kestrel_tools.predict",
+  "crazyflie_21_brushless": {
+    "source": "Busetto et al., Nonlinear system identification for a nano-drone benchmark, arXiv 2512.14450, github.com/idsia-robotics/nanodrone-sysid-benchmark. No licence stated, so the recordings are not redistributed.",
+    "profile": "models/crazyflie_21_benchmark.cfg",
+    "fitted_to": "Square, Random and Chirp, 4 flights each",
+    "scored_on": "Melon, 3 flights",
+    "windows": 19347,
+    "joined": {
+      "note": "added up as the benchmark's own script does, to compare with its published table",
+      "published": {
+        "naive": {
+          "position_m": {
+            "h1": 0.0143,
+            "h10": 0.143,
+            "end": 0.6797,
+            "sum": 17.7878
+          },
+          "velocity_mps": {
+            "h1": 0.0329,
+            "h10": 0.3182,
+            "end": 1.4749,
+            "sum": 38.9241
+          },
+          "attitude_rad": {
+            "h1": 0.0071,
+            "h10": 0.0692,
+            "end": 0.3041,
+            "sum": 8.2138
+          },
+          "rates_radps": {
+            "h1": 0.0796,
+            "h10": 0.3596,
+            "end": 0.8837,
+            "sum": 29.0866
+          }
+        },
+        "physics": {
+          "position_m": {
+            "h1": 0.0013,
+            "h10": 0.0126,
+            "end": 0.1269,
+            "sum": 2.3223
+          },
+          "velocity_mps": {
+            "h1": 0.008,
+            "h10": 0.057,
+            "end": 0.5781,
+            "sum": 10.6232
+          },
+          "attitude_rad": {
+            "h1": 0.0011,
+            "h10": 0.0205,
+            "end": 0.2544,
+            "sum": 5.1013
+          },
+          "rates_radps": {
+            "h1": 0.0796,
+            "h10": 0.3596,
+            "end": 0.8837,
+            "sum": 29.0866
+          }
+        },
+        "residual": {
+          "position_m": {
+            "h1": 0.0032,
+            "h10": 0.0305,
+            "end": 0.1712,
+            "sum": 4.0519
+          },
+          "velocity_mps": {
+            "h1": 0.0116,
+            "h10": 0.089,
+            "end": 0.572,
+            "sum": 12.5809
+          },
+          "attitude_rad": {
+            "h1": 0.0022,
+            "h10": 0.0331,
+            "end": 0.2268,
+            "sum": 6.0591
+          },
+          "rates_radps": {
+            "h1": 0.1138,
+            "h10": 0.5949,
+            "end": 0.9005,
+            "sum": 35.5735
+          }
+        },
+        "physics+residual": {
+          "position_m": {
+            "h1": 0.0016,
+            "h10": 0.0166,
+            "end": 0.1119,
+            "sum": 2.3625
+          },
+          "velocity_mps": {
+            "h1": 0.0092,
+            "h10": 0.0613,
+            "end": 0.5556,
+            "sum": 10.4033
+          },
+          "attitude_rad": {
+            "h1": 0.0027,
+            "h10": 0.0376,
+            "end": 0.2306,
+            "sum": 6.1534
+          },
+          "rates_radps": {
+            "h1": 0.0912,
+            "h10": 0.488,
+            "end": 0.5979,
+            "sum": 28.9873
+          }
+        },
+        "lstm": {
+          "position_m": {
+            "h1": 0.0079,
+            "h10": 0.039,
+            "end": 0.2572,
+            "sum": 5.9711
+          },
+          "velocity_mps": {
+            "h1": 0.0247,
+            "h10": 0.1175,
+            "end": 0.7407,
+            "sum": 16.7207
+          },
+          "attitude_rad": {
+            "h1": 0.0066,
+            "h10": 0.0372,
+            "end": 0.2325,
+            "sum": 5.6525
+          },
+          "rates_radps": {
+            "h1": 0.1021,
+            "h10": 0.4292,
+            "end": 1.2407,
+            "sum": 35.8353
+          }
+        }
+      },
+      "kestrel": {
+        "position_m": {
+          "h1": 0.0013,
+          "h10": 0.0118,
+          "end": 0.114,
+          "sum": 2.0996
+        },
+        "velocity_mps": {
+          "h1": 0.0082,
+          "h10": 0.0569,
+          "end": 0.519,
+          "sum": 9.9284
+        },
+        "attitude_rad": {
+          "h1": 0.0011,
+          "h10": 0.0199,
+          "end": 0.2403,
+          "sum": 5.0555
+        },
+        "rates_radps": {
+          "h1": 0.0734,
+          "h10": 0.3538,
+          "end": 0.777,
+          "sum": 28.0394
+        }
+      },
+      "naive_here": {
+        "position_m": {
+          "h1": 0.0143,
+          "h10": 0.143,
+          "end": 0.6797,
+          "sum": 17.7878
+        },
+        "velocity_mps": {
+          "h1": 0.0329,
+          "h10": 0.3182,
+          "end": 1.4749,
+          "sum": 38.9241
+        },
+        "attitude_rad": {
+          "h1": 0.0071,
+          "h10": 0.0692,
+          "end": 0.3041,
+          "sum": 8.2138
+        },
+        "rates_radps": {
+          "h1": 0.0796,
+          "h10": 0.3596,
+          "end": 0.8837,
+          "sum": 29.0866
+        }
+      },
+      "kestrel_as_simulated": {
+        "position_m": {
+          "h1": 0.0013,
+          "h10": 0.0119,
+          "end": 0.2562,
+          "sum": 3.7465
+        },
+        "velocity_mps": {
+          "h1": 0.0082,
+          "h10": 0.0693,
+          "end": 1.4138,
+          "sum": 26.4502
+        },
+        "attitude_rad": {
+          "h1": 0.0016,
+          "h10": 0.0778,
+          "end": 0.5811,
+          "sum": 16.4042
+        },
+        "rates_radps": {
+          "h1": 0.1813,
+          "h10": 1.4126,
+          "end": 3.7937,
+          "sum": 96.8163
+        }
+      },
+      "kestrel_before_the_fit": {
+        "position_m": {
+          "h1": 0.0013,
+          "h10": 0.0169,
+          "end": 0.559,
+          "sum": 7.7931
+        },
+        "velocity_mps": {
+          "h1": 0.0245,
+          "h10": 0.229,
+          "end": 3.2974,
+          "sum": 57.6317
+        },
+        "attitude_rad": {
+          "h1": 0.0021,
+          "h10": 0.1339,
+          "end": 2.1541,
+          "sum": 45.2643
+        },
+        "rates_radps": {
+          "h1": 0.2745,
+          "h10": 2.5339,
+          "end": 8.4353,
+          "sum": 253.0689
+        }
+      }
+    },
+    "within_flights": {
+      "kestrel": {
+        "position_m": {
+          "h1": 0.0013,
+          "h10": 0.0112,
+          "end": 0.1114,
+          "sum": 2.0189
+        },
+        "velocity_mps": {
+          "h1": 0.0082,
+          "h10": 0.0567,
+          "end": 0.5107,
+          "sum": 9.7872
+        },
+        "attitude_rad": {
+          "h1": 0.0011,
+          "h10": 0.0198,
+          "end": 0.2401,
+          "sum": 5.0488
+        },
+        "rates_radps": {
+          "h1": 0.0734,
+          "h10": 0.353,
+          "end": 0.7745,
+          "sum": 27.9945
+        }
+      },
+      "naive": {
+        "position_m": {
+          "h1": 0.0143,
+          "h10": 0.1422,
+          "end": 0.6756,
+          "sum": 17.6819
+        },
+        "velocity_mps": {
+          "h1": 0.0329,
+          "h10": 0.3179,
+          "end": 1.4631,
+          "sum": 38.7252
+        },
+        "attitude_rad": {
+          "h1": 0.0071,
+          "h10": 0.0691,
+          "end": 0.3031,
+          "sum": 8.1943
+        },
+        "rates_radps": {
+          "h1": 0.0796,
+          "h10": 0.3587,
+          "end": 0.8777,
+          "sum": 28.985
+        }
+      }
+    }
+  },
+  "crazyflie_21": {
+    "source": "NanoBench, Ullah and Baca, arXiv 2603.09908, github.com/syediu/nanobench, BSD-3-Clause. 107 files, of which 20 are copies and one never flies.",
+    "profile": "models/crazyflie_21_nanobench.cfg",
+    "inputs": "motor commands and battery voltage",
+    "unseen_trajectory_types": {
+      "fitted_to": "multi-sine, circle, figure eight, oval, star: 36 flights",
+      "scored_on": "helix, ramp, trefoil, lissajous, random waypoints, staircase",
+      "windows": 138194,
+      "naive": {
+        "position_m": {
+          "h1": 0.0063,
+          "h10": 0.063,
+          "end": 0.3101,
+          "sum": 7.9735
+        },
+        "velocity_mps": {
+          "h1": 0.0087,
+          "h10": 0.0789,
+          "end": 0.3669,
+          "sum": 9.6568
+        },
+        "attitude_rad": {
+          "h1": 0.0043,
+          "h10": 0.0255,
+          "end": 0.0755,
+          "sum": 2.332
+        },
+        "rates_radps": {
+          "h1": 0.04,
+          "h10": 0.237,
+          "end": 0.394,
+          "sum": 14.8527
+        }
+      },
+      "kestrel": {
+        "position_m": {
+          "h1": 0.0001,
+          "h10": 0.0026,
+          "end": 0.0757,
+          "sum": 1.2328
+        },
+        "velocity_mps": {
+          "h1": 0.0059,
+          "h10": 0.0518,
+          "end": 0.3456,
+          "sum": 7.9823
+        },
+        "attitude_rad": {
+          "h1": 0.0044,
+          "h10": 0.0284,
+          "end": 0.1264,
+          "sum": 3.3559
+        },
+        "rates_radps": {
+          "h1": 0.0405,
+          "h10": 0.2345,
+          "end": 0.5039,
+          "sum": 15.6177
+        }
+      },
+      "kestrel_as_simulated": {
+        "position_m": {
+          "h1": 0.0001,
+          "h10": 0.0035,
+          "end": 0.4535,
+          "sum": 6.0642
+        },
+        "velocity_mps": {
+          "h1": 0.0059,
+          "h10": 0.0945,
+          "end": 2.3277,
+          "sum": 47.1286
+        },
+        "attitude_rad": {
+          "h1": 0.0051,
+          "h10": 0.1937,
+          "end": 0.6289,
+          "sum": 29.6423
+        },
+        "rates_radps": {
+          "h1": 0.4634,
+          "h10": 3.4553,
+          "end": 10.2887,
+          "sum": 209.9397
+        }
+      }
+    },
+    "papers_split": {
+      "fitted_to": "multi-sine only: 2 flights",
+      "scored_on": "every tracking flight",
+      "windows": 243226,
+      "note": "the published table used 172 flights of which the repository holds 107, so it is not comparable",
+      "naive": {
+        "position_m": {
+          "h1": 0.0066,
+          "h10": 0.0662,
+          "end": 0.3251,
+          "sum": 8.3624
+        },
+        "velocity_mps": {
+          "h1": 0.0089,
+          "h10": 0.0817,
+          "end": 0.3808,
+          "sum": 10.0164
+        },
+        "attitude_rad": {
+          "h1": 0.0044,
+          "h10": 0.0276,
+          "end": 0.0834,
+          "sum": 2.5656
+        },
+        "rates_radps": {
+          "h1": 0.0418,
+          "h10": 0.2592,
+          "end": 0.4352,
+          "sum": 16.4179
+        }
+      },
+      "kestrel": {
+        "position_m": {
+          "h1": 0.0001,
+          "h10": 0.0027,
+          "end": 0.255,
+          "sum": 3.2429
+        },
+        "velocity_mps": {
+          "h1": 0.0056,
+          "h10": 0.0603,
+          "end": 1.5408,
+          "sum": 26.6333
+        },
+        "attitude_rad": {
+          "h1": 0.0041,
+          "h10": 0.0786,
+          "end": 0.6084,
+          "sum": 17.4155
+        },
+        "rates_radps": {
+          "h1": 0.1695,
+          "h10": 1.4145,
+          "end": 2.1338,
+          "sum": 83.8899
+        }
+      }
+    }
+  }
+}

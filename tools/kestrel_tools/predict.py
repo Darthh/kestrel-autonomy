@@ -10,8 +10,8 @@ al., arXiv 2512.14450). `naive` beside it says nothing changes at all.
 
 `fit` changes only what a recording can show. Score the result on flights that were not in the fit.
 
-It reads the CSV files of the nano-drone benchmark (motion capture and measured rotor speeds, 100 Hz), NanoBench
-(motion capture and motor commands, 100 Hz) and NeuroBEM (motion capture and measured rotor speeds, 400 Hz).
+It reads the CSV files of the nano-drone benchmark (measured rotor speeds) and of NanoBench (motor commands and
+battery voltage). Neither comes with Kestrel: docs/FLIGHT_LAB.md says where they are and what came out.
 """
 from __future__ import annotations
 
@@ -63,10 +63,6 @@ def load(path):
     if "m1_rads" in column:
         p, v, w = take("x", "y", "z"), take("vx", "vy", "vz"), take("wx", "wy", "wz")
         rotors, measured, force = take("m1_rads", "m2_rads", "m3_rads", "m4_rads"), True, take("ax_body", "ay_body", "az_body") if "ax_body" in column else None
-    elif "mot 1" in column:  # velocity in body axes; motors back right, front right, back left, front left
-        p, w = take("pos x", "pos y", "pos z"), take("ang vel x", "ang vel y", "ang vel z")
-        v = np.einsum("nij,nj->ni", matrices(take("qw", "qx", "qy", "qz")), take("vel x", "vel y", "vel z"))
-        rotors, measured, force = take("mot 2", "mot 1", "mot 3", "mot 4"), True, None
     elif "motor_motor_m1" in column:  # duty of brushed motors: the voltage it leaves them sets their speed, and thrust goes with its square
         p, v, w = take("px", "py", "pz"), take("vx", "vy", "vz"), take("imu_gyro_x", "imu_gyro_y", "imu_gyro_z")
         volts = np.convolve(np.pad(column["pwr_pm_vbat"], 10, "edge"), np.ones(21) / 21, "valid")

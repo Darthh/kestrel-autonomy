@@ -71,3 +71,33 @@ TEST(Rollout, CommandsWaitForTheMotorsAndMeasuredSpeedsDoNot) {
   EXPECT_LT(slow.back().v.z(), -0.2);
   EXPECT_THROW(rollout(RotorSpec{}, Motion{}, speeds.data(), 20, 0.01, Reading{}, fast.data()), std::invalid_argument);
 }
+
+TEST(Rollout, DistrustAndBalanceTakeOutMomentsThatAreNotThere) {
+  // The recorded aircraft hovered with even rotors; the model has its battery 5 mm forward, and would tip over.
+  RotorSpec spec = airframe();
+  const double hover = speedFor(spec, spec.mass * kGravity / spec.rotors);
+  spec.cg = Vec2(0.005, 0.0);
+  const std::vector<double> speeds(120, hover);
+  std::vector<Motion> out(30);
+  const auto pitchRate = [&](const Reading& reading) {
+    rollout(spec, Motion{}, speeds.data(), 30, 0.01, reading, out.data());
+    return out[9].w.y();
+  };
+  const double full = pitchRate(Reading{});
+  EXPECT_LT(full, -0.3);  // nose down
+  EXPECT_NEAR(pitchRate(Reading{true, nullptr, Vec2(0.25, 1.0)}), 0.25 * full, 0.02 * std::abs(full));
+  EXPECT_NEAR(pitchRate(Reading{true, nullptr, Vec2::Ones(), Vec2(0.5, 0.0)}), 0.5 * full, 0.03 * std::abs(full));
+  EXPECT_NEAR(pitchRate(Reading{true, nullptr, Vec2::Ones(), Vec2(1.0, 0.0)}), 0.0, 1e-3);
+  EXPECT_THROW(pitchRate(Reading{true, nullptr, Vec2::Zero()}), std::invalid_argument);
+}
+
+TEST(Rollout, RotorsStartFromWhatEarlierCommandsLeftThem) {
+  RotorSpec spec = airframe();
+  spec.motor_tau = 0.2;
+  const std::vector<double> throttle(40, 0.5), idle(4, 0.2);
+  std::vector<Motion> settled(10), spinning_up(10);
+  rollout(spec, Motion{}, throttle.data(), 10, 0.01, Reading{false}, settled.data());
+  rollout(spec, Motion{}, throttle.data(), 10, 0.01, Reading{false, idle.data()}, spinning_up.data());
+  EXPECT_NEAR(settled.back().v.z(), 0.0, 1e-6);
+  EXPECT_GT(spinning_up.back().v.z(), 0.3);  // still short of a hover: sinking
+}
