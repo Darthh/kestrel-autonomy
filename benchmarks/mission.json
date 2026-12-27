@@ -5,10 +5,10 @@
   "airframe": {
     "source": "PX4's x500 as its Gazebo model describes it, base and four rotor links together, with one motor time constant for speeding up and slowing down (the model has 0.0125 and 0.025 s)",
     "mass_kg": 2.064307692,
-    "inertia": [0.02384, 0.02384, 0.0439],
+    "inertia": [0.02389, 0.02389, 0.04389],
     "arm_xy_m": 0.174,
     "rotor_height_m": 0.0581,
-    "rotor_diameter_m": 0.254,
+    "rotor_diameter_m": 0.2792,
     "thrust_n_per_rad2": 8.54858e-06,
     "torque_m": 0.016,
     "max_rotor_rad_s": 1000.0,
@@ -27,8 +27,8 @@
     "climb": {"seconds": 12.0, "speeds": [2.0, 4.0, 6.0]}
   },
   "propeller_wind_tunnel": {
-    "source": "J.B. Brandt, R.W. Deters, G.K. Ananda, O.D. Dantsker and M.S. Selig, UIUC Propeller Database, volume 1: APC Slow Flyer 10x4.7, https://m-selig.ae.illinois.edu/props/volume-1/propDB-volume-1.html, files apcsf_10x4.7_static_kt0835.txt and apcsf_10x4.7_kt0837_5018.txt",
-    "advance_ratio": [0.0, 0.115, 0.143, 0.172, 0.199, 0.231, 0.262, 0.289, 0.318, 0.349, 0.376],
-    "thrust_coefficient": [0.1230, 0.1077, 0.1038, 0.0993, 0.0953, 0.0908, 0.0856, 0.0811, 0.0766, 0.0709, 0.0660]
+    "source": "J.B. Brandt, R.W. Deters, G.K. Ananda, O.D. Dantsker and M.S. Selig, UIUC Propeller Database, volume 1: APC Slow Flyer 11x4.7 at 5003 rpm, https://m-selig.ae.illinois.edu/props/volume-1/propDB-volume-1.html, files apcsf_11x4.7_pg0530_5003.txt and, for standing still, apcsf_11x4.7_static_pg0526.txt",
+    "advance_ratio": [0.0, 0.103, 0.132, 0.156, 0.183, 0.211, 0.237, 0.264, 0.291, 0.319, 0.344, 0.369],
+    "thrust_coefficient": [0.1199, 0.1064, 0.1016, 0.0982, 0.0939, 0.0897, 0.0857, 0.0810, 0.0765, 0.0715, 0.0665, 0.0616]
   }
 }
