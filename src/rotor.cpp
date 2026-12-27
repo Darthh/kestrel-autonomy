@@ -170,6 +170,29 @@ void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_fac
   for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
 }
 
+void Rotorcraft::stepMeasured(const std::vector<double>& from, const std::vector<double>& to, double dt) {
+  std::vector<double> cmd(thrust_.size(), 0.0);
+  thrust_avg_.setZero();
+  std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
+  for (int s = 1; s <= kSubsteps; ++s) {  // ending on `to`, so that the yaw kick of the whole change is felt
+    for (std::size_t i = 0; i < cmd.size() && i < from.size() && i < to.size(); ++i)
+      cmd[i] = stillThrust(from[i] + (to[i] - from[i]) * s / kSubsteps);
+    integrate(cmd, spec_.mass, spec_.inertia, 1.0, 1.0, dt / kSubsteps);
+  }
+}
+
+void Rotorcraft::start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured) {
+  R_ = attitude;
+  w_ = rates;
+  trim_.setZero();
+  spin_ = 0.0;
+  for (std::size_t i = 0; i < thrust_.size() && i < rotors.size(); ++i) {
+    thrust_[i] = measured ? stillThrust(rotors[i]) : t_max_ * std::clamp(rotors[i], 0.0, 1.0);
+    spin_ -= (i % 2 == 0 ? 1.0 : -1.0) * momentumPerRootNewton() * std::sqrt(thrust_[i]);
+  }
+  model_ = thrust_;
+}
+
 void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h) {
   std::vector<double> actual(thrust_.size());
   for (std::size_t i = 0; i < thrust_.size(); ++i) {
@@ -187,6 +210,7 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
     force.z() = -total;
   }
   tau.z() -= kYawDrag * w_.z() * std::abs(w_.z());
+  tau += moment_;
   w_ += (tau - w_.cross(J.cwiseProduct(w_))).cwiseQuotient(J) * h;
   R_ = Quat(R_ * expRot(w_ * h)).normalized().toRotationMatrix();
   if (spec_.aero) {
@@ -210,14 +234,17 @@ void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& t
   const double rotor_drag = spec_.drag_k * spec_.mass / n * density_ratio_;  // N per m/s, one rotor at hover speed
   force = -0.5 * kSeaLevelDensity * density_ratio_ * u.norm() * spec_.body_cda.cwiseProduct(u);
   torque.setZero();
-  double spin = 0.0;
+  double spin = 0.0, power = 0.0;
   for (int i = 0; i < n; ++i) {
     const double still = thrust_[static_cast<std::size_t>(i)];  // N in still air: the square of rotor speed
     const double side = i % 2 == 0 ? 1.0 : -1.0, angle = kPi / n + 2.0 * kPi * i / n;
     const Vec3 arm(spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.arm * std::sin(angle) - spec_.cg.y(), -spec_.rotor_height);
     const Vec3 v = u + w_.cross(arm);
     const double tip = tip_per_root_newton_ * std::sqrt(still);
-    const double ratio = still > 0.02 * hover ? spec_.propeller.thrustRatio(-v.z() / tip, v.head<2>().norm() / tip) : 1.0;
+    const bool turning = still > 0.02 * hover;
+    const double ratio = turning ? spec_.propeller.thrustRatio(-v.z() / tip, v.head<2>().norm() / tip) : 1.0;
+    if (turning && spec_.merit > 0.0)
+      power += std::pow(still / hover, 1.5) * density_ratio_ / n * spec_.propeller.powerRatio(-v.z() / tip, v.head<2>().norm() / tip, spec_.merit);
     const double slide = rotor_drag * std::sqrt(still / hover);
     const Vec3 f(-slide * v.x(), -slide * v.y(), -still * thrust_gain * ratio);
     force += f;
@@ -228,6 +255,26 @@ void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& t
   // The rotors' own angular momentum: precession when the airframe turns, and a yaw kick as they speed up.
   torque -= w_.cross(Vec3(0.0, 0.0, spin)) + Vec3(0.0, 0.0, (spin - spin_) / h);
   spin_ = spin;
+  power_ = power;
+}
+
+LevelFlight levelFlight(const RotorSpec& spec, double speed) {
+  const double r = spec.rotor_radius, weight = spec.mass * kGravity;
+  const double press = 0.5 * Rotorcraft::kSeaLevelDensity * speed * speed;  // Pa
+  const double hover = weight / spec.rotors;                                 // N per rotor
+  const double tip_hover = std::sqrt(hover / (spec.propeller.ct * Rotorcraft::kSeaLevelDensity * kPi * r * r));
+  LevelFlight out;
+  double turn = 1.0;  // rotor speed over a hover's
+  for (int i = 0; i < 50; ++i) {
+    // Along the leaning airframe: gravity against the rotors' and the airframe's drag. Across it: thrust.
+    out.tilt = std::atan((spec.drag_k * turn * speed + press * spec.body_cda.x() / spec.mass) / kGravity);
+    const double tip = tip_hover * turn, axial = speed * std::sin(out.tilt) / tip, edgewise = speed * std::cos(out.tilt) / tip;
+    const double needed = std::cos(out.tilt) + press * spec.body_cda.z() * std::sin(out.tilt) / weight;
+    const double ratio = std::max(0.05, spec.propeller.thrustRatio(axial, edgewise));
+    if (spec.merit > 0.0) out.power = turn * turn * turn * spec.propeller.powerRatio(axial, edgewise, spec.merit);
+    turn += 0.5 * (std::sqrt(needed / ratio) - turn);
+  }
+  return out;
 }
 
 double groundEffectGain(double height, double rotor_radius) {
