@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -34,9 +35,10 @@ RotorSpec airframe(const std::string& profile) {
 
 // One prediction of `horizon` steps from each listed row of a recording: an array starts x horizon x 13.
 py::array_t<double> predict(const std::string& profile, const Table& states, const Table& rotors, const std::vector<int>& starts,
-                            int horizon, double dt, bool measured, double lead) {
+                            int horizon, double dt, bool measured,
+                            const std::array<double, 2>& trust, const std::array<double, 2>& balance) {
   const RotorSpec spec = airframe(profile);
-  if (!(dt > 0.0 && dt <= 0.1) || horizon < 1 || !std::isfinite(lead)) throw std::invalid_argument("dt must be in (0, 0.1] s and the horizon at least 1");
+  if (!(dt > 0.0 && dt <= 0.1) || horizon < 1) throw std::invalid_argument("dt must be in (0, 0.1] s and the horizon at least 1");
   if (states.ndim() != 2 || states.shape(1) != kState || rotors.ndim() != 2 || rotors.shape(1) != spec.rotors ||
       rotors.shape(0) != states.shape(0))
     throw std::invalid_argument("expected N x 13 states and N x rotors inputs");
@@ -55,7 +57,8 @@ py::array_t<double> predict(const std::string& profile, const Table& states, con
       start.q = Quat(r[6], r[7], r[8], r[9]).normalized();
       start.w = Vec3(r[10], r[11], r[12]);
       std::vector<Motion> out(static_cast<std::size_t>(horizon));
-      rollout(spec, start, u + static_cast<std::ptrdiff_t>(starts[n]) * spec.rotors, horizon, dt, measured, lead, out.data());
+      rollout(spec, start, u + static_cast<std::ptrdiff_t>(starts[n]) * spec.rotors, horizon, dt,
+              Reading{measured, Vec2(trust[0], trust[1]), Vec2(balance[0], balance[1])}, out.data());
       double* w = to + static_cast<std::ptrdiff_t>(n) * horizon * kState;
       for (const Motion& m : out) {
         for (const double value : {m.p.x(), m.p.y(), m.p.z(), m.v.x(), m.v.y(), m.v.z(), m.q.w(), m.q.x(), m.q.y(), m.q.z(),
@@ -75,5 +78,6 @@ void bindRollout(py::module_& m) {
     return py::make_tuple(f.tilt, f.power);
   }, py::arg("profile"), py::arg("speed"));
   m.def("predict", &predict, py::arg("profile"), py::arg("states"), py::arg("rotors"), py::arg("starts"), py::arg("horizon"),
-        py::arg("dt"), py::arg("measured") = true, py::arg("lead") = 0.0);
+        py::arg("dt"), py::arg("measured") = true, py::arg("trust") = std::array<double, 2>{1.0, 1.0},
+        py::arg("balance") = std::array<double, 2>{0.0, 0.0});
 }

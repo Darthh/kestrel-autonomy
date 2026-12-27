@@ -210,6 +210,7 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
     force.z() = -total;
   }
   tau.z() -= kYawDrag * w_.z() * std::abs(w_.z());
+  tau += moment_;
   w_ += (tau - w_.cross(J.cwiseProduct(w_))).cwiseQuotient(J) * h;
   R_ = Quat(R_ * expRot(w_ * h)).normalized().toRotationMatrix();
   if (spec_.aero) {

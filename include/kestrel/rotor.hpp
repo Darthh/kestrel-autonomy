@@ -61,6 +61,8 @@ class Rotorcraft {
   // Takes up a recorded attitude and body rates, with the rotors settled at `rotors`: speeds (rad/s) if
   // `measured`, else throttles.
   void start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured);
+  // A steady moment on the airframe that nothing here explains (N m, body axes).
+  void setMoment(const Vec3& moment) { moment_ = moment; }
   // The air for the next step, with spec().aero: velocity through it (world frame, m/s), its density
   // (kg/m^3), and the share of full thrust the battery's voltage leaves.
   void setAir(const Vec3& velocity, double density, double supply) {
@@ -127,6 +129,7 @@ class Rotorcraft {
   Vec3 trim_ = Vec3::Zero();  // N m, the rate loop's integral
   Vec3 thrust_avg_ = Vec3::Zero();
   Vec3 air_ = Vec3::Zero();
+  Vec3 moment_ = Vec3::Zero();
   double density_ratio_ = 1.0, supply_ = 1.0;
   double tip_per_root_newton_ = 0.0;  // m/s of blade tip speed per square root of static thrust
   double rotor_inertia_ = 0.0;        // kg m^2, propeller and motor bell

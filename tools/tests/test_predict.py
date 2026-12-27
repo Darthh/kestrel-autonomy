@@ -60,7 +60,6 @@ def test_a_fit_finds_the_aircraft_and_predicts_a_flight_it_has_not_seen(tmp_path
     for key, tolerance in {"rotor_ct": 0.001, "drag_k": 0.01, "inertia": 0.01, "cg_m": 0.01}.items():
         true = np.array(AIRCRAFT[key].split(), float)
         assert np.array(fitted[key].split(), float) == pytest.approx(true, rel=tolerance), key
-    assert abs(json.loads((tmp_path / "fitted.fit.json").read_text())["lead_s"]) < 1e-4
     scores = {}
     for name in ("guess", "fitted"):
         predict.main(["score", str(held_out), "--profile", str(tmp_path / f"{name}.cfg"), "--output", str(tmp_path / f"{name}.json")])

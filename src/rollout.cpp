@@ -7,8 +7,7 @@
 
 namespace kestrel {
 
-void rollout(const RotorSpec& spec, const Motion& start, const double* inputs, int steps, double dt, bool measured, double lead,
-             Motion* out) {
+void rollout(const RotorSpec& spec, const Motion& start, const double* inputs, int steps, double dt, const Reading& reading, Motion* out) {
   if (!spec.aero) throw std::invalid_argument("a rollout needs the rotor aerodynamics");
   const int parts = std::max(1, static_cast<int>(std::ceil(dt / 0.005 - 1e-9)));  // the simulator's own step, or finer
   const double h = dt / parts;
@@ -21,19 +20,33 @@ void rollout(const RotorSpec& spec, const Motion& start, const double* inputs, i
       rotor[static_cast<std::size_t>(i)] = std::max(0.0, from + (row - a) * (to - from));
     }
   };
-  Rotorcraft craft(spec);
-  at(lead);
-  craft.start(start.q.toRotationMatrix(), start.w, rotor, measured);
+  if (!(reading.trust.minCoeff() > 0.0)) throw std::invalid_argument("trust must be above 0");
+  RotorSpec believed = spec;  // a moment believed by half turns the airframe as if it were twice as hard to turn
+  believed.inertia = spec.inertia.cwiseQuotient(Vec3(reading.trust.x(), reading.trust.x(), reading.trust.y()));
+  Rotorcraft craft(believed);
+  at(0.0);
+  craft.start(start.q.toRotationMatrix(), start.w, rotor, reading.measured);
+  if (!reading.balance.isZero()) {
+    Rotorcraft still = craft;
+    still.setAir(start.v, Rotorcraft::kSeaLevelDensity, 1.0);
+    if (reading.measured) {
+      still.stepMeasured(rotor, rotor, 1e-5);
+    } else {
+      still.stepRotors(rotor, 1.0, 1.0, 1e-5);
+    }
+    const Vec3 moment = (still.rates() - start.w).cwiseProduct(believed.inertia) / 1e-5;
+    craft.setMoment(-moment.cwiseProduct(Vec3(reading.balance.x(), reading.balance.x(), reading.balance.y())));
+  }
   Motion x = start;
   for (int k = 0; k < steps; ++k) {
     for (int part = 0; part < parts; ++part) {
       craft.setAir(x.v, Rotorcraft::kSeaLevelDensity, 1.0);
-      if (measured) {
+      if (reading.measured) {
         before = rotor;
-        at(k * dt + (part + 1) * h + lead);
+        at(k * dt + (part + 1) * h);
         craft.stepMeasured(before, rotor, h);
       } else {
-        at(k * dt + (part + 0.5) * h + lead);
+        at(k * dt + (part + 0.5) * h);
         craft.stepRotors(rotor, 1.0, 1.0, h);
       }
       const Vec3 a = craft.thrust() + gravityNed();
