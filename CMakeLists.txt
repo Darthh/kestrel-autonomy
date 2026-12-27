@@ -101,6 +101,11 @@ target_include_directories(kestrel PUBLIC include)
 # command would keep ccache from sharing objects between two checkouts, as CI's regression report has.
 set_source_files_properties(src/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS
   "KESTREL_ATLAS_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas\"")
+# These go through every pixel of every frame. Without optimization a flight on camera frames takes ten minutes, and
+# the coverage job gives it four.
+if(NOT MSVC)
+  set_source_files_properties(src/camera_flight.cpp src/visual_odometry.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+endif()
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
 if(MSVC)
   target_compile_options(kestrel PRIVATE /W4 /permissive- /utf-8)
