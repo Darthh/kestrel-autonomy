@@ -9,7 +9,7 @@ namespace kestrel {
 namespace {
 constexpr double kReferenceMargin = 2.0;
 constexpr double kArbiterWindow = 60.0;  // s
-constexpr double kArbiterMargin = 10.0;  // of the information criterion: very strong evidence
+constexpr double kArbiterMargin = 10.0;  // of twice the log-likelihood: very strong evidence
 
 // Integrity margin: the reference's stated covariance is doubled, because a GPS-free
 // solution is occasionally overconfident in the tail and a false alarm costs GPS for the rest of the flight.
@@ -33,48 +33,61 @@ double SpoofMonitor::blindSpot(double gps_sigma, const Mat2& reference_cov) cons
 }
 
 void GpsArbiter::add(double t, const Vec2& gps_ne, const Vec2& reference_ne, double heading) {
-  Vec2 nose = Vec2::Zero();
-  if (!samples_.empty()) nose = samples_.back().nose + (t - samples_.back().t) * Vec2(std::cos(heading), std::sin(heading));
-  samples_.push_back({t, gps_ne - reference_ne, reference_ne, nose});
+  Sample s{t, gps_ne - reference_ne, reference_ne, Vec2::Zero(), Vec2::Zero(), Vec2::Zero()};
+  if (!samples_.empty()) {
+    const Sample& last = samples_.back();
+    const Vec2 turned = (t - last.t) * Vec2(std::cos(heading), std::sin(heading));
+    s.nose = last.nose + turned;
+    s.nose_t = last.nose_t + t * turned;
+    s.at_t = last.at_t + t * (reference_ne - last.at);
+  }
+  samples_.push_back(s);
   while (samples_.back().t - samples_.front().t > kArbiterWindow) samples_.pop_front();
 }
 
 GpsArbiter::Cause GpsArbiter::judge() const {
   if (samples_.size() < 50) return Cause::Unclear;
-  const auto turned = [](const Vec2& v) { return Vec2(-v.y(), v.x()); };
-  // Misfit of one cause: an offset (2 numbers) that is steady until `onset`, then grows along the cause's own columns.
-  const auto misfit = [&](Cause cause, int columns, std::size_t onset) {
-    Eigen::Matrix4d A = Eigen::Matrix4d::Zero();
-    Eigen::Vector4d b = Eigen::Vector4d::Zero();
-    double sum = 0.0;
-    const Sample& s0 = samples_[onset];
-    for (std::size_t i = 0; i < samples_.size(); ++i) {
-      const Sample& s = samples_[i];
-      Eigen::Matrix<double, 2, 4> X = Eigen::Matrix<double, 2, 4>::Zero();
-      X.leftCols<2>().setIdentity();
-      if (i > onset) {
-        const Vec2 moved = s.at - s0.at, along = s.nose - s0.nose;
-        if (cause == Cause::Gps) X.rightCols<2>() = (s.t - s0.t) * Eigen::Matrix2d::Identity();
-        if (cause == Cause::Heading) X.col(2) = turned(moved).cast<double>();
-        if (cause == Cause::Camera && columns == 1) X.col(2) = moved.cast<double>();
-        if (cause == Cause::Camera && columns == 2) X.col(2) = along.cast<double>(), X.col(3) = turned(along).cast<double>();
+  using Columns = Eigen::Matrix2d;
+  const auto across = [](const Vec2& v) { return Eigen::Vector2d(-v.y(), v.x()); };
+  // How each cause has moved GPS minus reference between two samples: one or two columns, their sizes unknown.
+  const auto walk = [](const Sample& s, const Sample& s0) { return Columns((s.t - s0.t) * Columns::Identity()); };
+  const auto grown = [](const Vec2& sum_t, const Vec2& sum, double t0) { return Vec2(sum_t - t0 * sum); };
+  const auto turned = [&](const Sample& s, const Sample& s0) {
+    return (Columns() << across(s.at - s0.at), across(grown(s.at_t - s0.at_t, s.at - s0.at, s0.t))).finished();
+  };
+  const auto scaled = [](const Sample& s, const Sample& s0) {
+    return (Columns() << Vec2(s.at - s0.at).cast<double>(), Eigen::Vector2d::Zero()).finished();
+  };
+  const auto biased = [&](const Sample& s, const Sample& s0) {
+    const Vec2 along = s.nose - s0.nose;
+    return (Columns() << along.cast<double>(), across(along)).finished();
+  };
+  const auto drifting = [&](const Sample& s, const Sample& s0) {
+    const Vec2 along = grown(s.nose_t - s0.nose_t, s.nose - s0.nose, s0.t);
+    return (Columns() << along.cast<double>(), across(along)).finished();
+  };
+  // Bayesian information criterion of a cause at the onset that suits it best: an offset, steady until then.
+  const auto cost = [&](const auto& cause) {
+    double least = std::numeric_limits<double>::infinity();
+    for (std::size_t onset = 0; onset + 25 < samples_.size(); onset += 10) {
+      Eigen::Matrix4d A = Eigen::Matrix4d::Identity() * 1e-9;  // for a column a cause does not use
+      Eigen::Vector4d b = Eigen::Vector4d::Zero();
+      double sum = 0.0;
+      for (std::size_t i = 0; i < samples_.size(); ++i) {
+        Eigen::Matrix<double, 2, 4> X = Eigen::Matrix<double, 2, 4>::Zero();
+        X.leftCols<2>().setIdentity();
+        if (i > onset) X.rightCols<2>() = cause(samples_[i], samples_[onset]);
+        const Eigen::Vector2d y = samples_[i].off.cast<double>();
+        A += X.transpose() * X;
+        b += X.transpose() * y;
+        sum += y.squaredNorm();
       }
-      const Eigen::Vector2d y = s.off.cast<double>();
-      A += X.transpose() * X;
-      b += X.transpose() * y;
-      sum += y.squaredNorm();
+      least = std::min(least, sum - b.dot(A.ldlt().solve(b)));
     }
-    A.diagonal().array() += 1e-6;  // unused columns
-    return sum - b.dot(A.ldlt().solve(b));
+    const double n = 2.0 * static_cast<double>(samples_.size());
+    return n * std::log(std::max(least, 1e-3) / n);
   };
-  const double n = 2.0 * static_cast<double>(samples_.size());
-  const auto cost = [&](Cause cause, int columns) {  // Bayesian information criterion, at its best onset
-    double best = std::numeric_limits<double>::infinity();
-    for (std::size_t onset = 0; onset + 25 < samples_.size(); onset += 10) best = std::min(best, misfit(cause, columns, onset));
-    return n * std::log(std::max(best, 1e-3) / n) + columns * std::log(n);
-  };
-  const double gps = cost(Cause::Gps, 2), heading = cost(Cause::Heading, 1);
-  const double camera = std::min(cost(Cause::Camera, 1), cost(Cause::Camera, 2));
+  const double gps = cost(walk), heading = cost(turned), camera = std::min({cost(scaled), cost(biased), cost(drifting)});
   if (gps + kArbiterMargin < std::min(heading, camera)) return Cause::Gps;
   if (std::min(heading, camera) + kArbiterMargin < gps) return heading < camera ? Cause::Heading : Cause::Camera;
   return Cause::Unclear;

@@ -37,7 +37,7 @@ class SpoofMonitor {
 // When GPS and the GPS-free reference drift apart, says which of them went wrong, from how they part. A spoofer
 // walks the fix steadily across the ground, whatever the vehicle does. A camera that is biased or off in scale, or a
 // wrong heading, moves the reference with the vehicle: the error turns when it turns and stops when it stops. Each
-// cause is fitted to the last minute of GPS minus reference, from whatever moment suits it best.
+// cause, steady or growing, is fitted to the last minute of GPS minus reference, from whatever moment suits it best.
 class GpsArbiter {
  public:
   enum class Cause { Unclear, Gps, Camera, Heading };
@@ -48,8 +48,9 @@ class GpsArbiter {
  private:
   struct Sample {
     double t;
-    Vec2 off, at;  // GPS minus reference, and the reference itself
-    Vec2 nose;     // the nose's direction added up over time: how far a unit bias along it has carried
+    Vec2 off, at;    // GPS minus reference, and the reference itself
+    Vec2 nose;       // the nose's direction added up over time: how far a unit bias along it has carried
+    Vec2 at_t, nose_t;  // the same two added up with time as a weight, for errors that grow
   };
   std::deque<Sample> samples_;
 };
