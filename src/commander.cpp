@@ -58,9 +58,8 @@ double valueOf(const string& words) {
   for (std::size_t from = 0; from < s.size();) {
     const std::size_t to = std::min(s.find_first_of(" -", from), s.size());
     const string word = s.substr(from, to - from);
-    const auto ten = std::find(kTens.begin(), kTens.end(), word), unit = std::find(kUnits.begin(), kUnits.end(), word);
-    if (ten != kTens.end()) sum += 20 + 10 * static_cast<double>(ten - kTens.begin());
-    else if (unit != kUnits.end()) sum += 1 + static_cast<double>(unit - kUnits.begin());
+    for (std::size_t i = 0; i < kTens.size(); ++i) sum += word == kTens[i] ? 20 + 10 * static_cast<double>(i) : 0;
+    for (std::size_t i = 0; i < kUnits.size(); ++i) sum += word == kUnits[i] ? 1 + static_cast<double>(i) : 0;
     from = to + 1;
   }
   return sum;

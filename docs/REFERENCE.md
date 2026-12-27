@@ -1386,6 +1386,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── autonomy_api.hpp        # Plug-in skill interface (versioned) and registry
 │   ├── avoidance.hpp           # Reciprocal velocity obstacles
 │   ├── bt.hpp                  # Behavior-tree engine
+│   ├── commander.hpp           # Mission Commander: typed orders and the survey that meets an objective
 │   ├── config.hpp              # key = value scenario parser
 │   ├── gnss.hpp                # Pseudorange GNSS: satellites and orbits, least squares, RAIM
 │   ├── integrity.hpp           # Sensor health, stuck detector, spoofing CUSUM
@@ -1395,14 +1396,17 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── nav.hpp                 # State layout, propagation, measurement models, Jacobians
 │   ├── nav_filter.hpp          # NavFilter base (gating, delay replay), Eskf, Ukf, Iekf
 │   ├── yaw_estimator.hpp       # Heading from the IMU and GPS velocity, without a compass
+│   ├── patrol.hpp              # V-BAT Sim: the night patrol
 │   ├── perception.hpp          # SAR camera, geolocation, multi-target tracker
 │   ├── planner.hpp             # No-fly zones, jammer cost layer, A* with shortcutting
+│   ├── rescue_picture.hpp      # The people a rescue has found, from several aircraft and sensors
 │   ├── safety.hpp              # Runtime safety monitor (simplex)
 │   ├── ship.hpp                # Ship and deck motion, autoregressive deck-motion predictor
 │   ├── landing_target.hpp      # Precision-landing camera (IR-LOCK, AprilTag), relative target filter
 │   ├── scenario.hpp            # Typed, validated scenario
 │   ├── sensors.hpp             # Sensor error model (overridable per scenario)
 │   ├── simulation.hpp          # AgentSim: closed loop truth -> sensors -> filter -> autonomy
+│   ├── sortie.hpp              # Ukraine Sim: an aircraft flown by hand, and the V-BAT's strike
 │   ├── swarm.hpp               # CBBA, SwarmWorld: cooperative localization, beacons, tracking
 │   ├── terrain.hpp             # Procedural terrain, local terrain planes and the terrain-matching particle filter
 │   ├── tracking.hpp            # Ground traffic, vehicle Kalman filter, information-gain tasking
