@@ -59,11 +59,9 @@ jobs:
           ls wheels/*manylinux* wheels/*win_amd64* "docs/releases/${GITHUB_REF_NAME#v}.md"
       - name: Add the Windows app that CI built from this commit
         run: |
-          for _ in $(seq 60); do  # an hour; after that the newest one there is
-            gh release view app --json body --jq .body | grep -q "$GITHUB_SHA" && break
-            sleep 60
-          done
-          gh release view app --json body --jq .body
+          ours() { gh release view app --json body --jq .body | grep -qF "built from $GITHUB_SHA."; }
+          for _ in $(seq 60); do ours && break; sleep 60; done
+          ours || { echo "::error::the app release is not built from $GITHUB_SHA"; exit 1; }  # no other build under this version's name
           gh release download app --pattern Kestrel-Setup.exe --dir wheels
         env:
           GH_TOKEN: ${{ github.token }}
