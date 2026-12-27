@@ -20,6 +20,7 @@
 
 <p align="center">
   <a href="https://kestrel-autonomy.com/live/"><strong>Launch the simulator</strong></a> ·
+  <a href="https://github.com/Darthh/kestrel-autonomy/releases/download/app/Kestrel-Setup.exe"><strong>Download for Windows</strong></a> ·
   <a href="https://kestrel-autonomy.com/live/#monte-carlo">Monte Carlo results</a> ·
   <a href="https://kestrel-autonomy.com/live/validation.html">Real-world validation</a> ·
   <a href="https://kestrel-autonomy.com/live/#ukraine-sim">Ukraine Sim</a> ·
@@ -179,7 +180,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ```text
 .
-├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_study, kestrel_replay, kestrel_mavlink, kestrel_pilot, kestrel_dis, WebAssembly and Python bindings
+├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_study, kestrel_replay, kestrel_mavlink, kestrel_pilot, kestrel_dis, the Windows app, WebAssembly and Python bindings
 ├── include/kestrel/    # Filter, integrity, mission tree, planner, safety monitor, swarm, perception, live session
 ├── src/                # Implementations of the above
 ├── tests/              # GoogleTest unit and closed-loop tests
@@ -198,7 +199,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ### Install
 
-Nothing to install for the [ground station](https://kestrel-autonomy.com/live/): it runs in the browser. For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
+Nothing to install for the [ground station](https://kestrel-autonomy.com/live/): it runs in the browser. On Windows the [app](docs/APP.md) opens the same pages two to four times faster and without a connection: [Kestrel-Setup.exe](https://github.com/Darthh/kestrel-autonomy/releases/download/app/Kestrel-Setup.exe). For the simulator and the Python tools, use Python 3.10 or later. Take the wheel for your system from the [latest release](https://github.com/Darthh/kestrel-autonomy/releases/latest) and run `pip install` on it, or build from source, which needs a C++17 compiler:
 
 ```sh
 pip install "kestrel-autonomy @ git+https://github.com/Darthh/kestrel-autonomy"
@@ -278,6 +279,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 
 | Document | What it covers |
 | --- | --- |
+| [Windows app](docs/APP.md) | Installing it, how fast it is, how it works and how to build it |
 | [Station guide](docs/COMMAND.md) | Using Kestrel Command: the operator display, handoffs, building an exercise, the aircraft, recordings and run comparison. |
 | [Recorded flight benchmarks](docs/RECORDINGS.md) | Compare real and simulated IMU drift, inspect holdouts and reproduce each score. |
 | [Technical reference](docs/REFERENCE.md) | Every capability, scenario table, integration and tool, in depth. |

@@ -76,6 +76,7 @@ sw.addEventListener("message", (e) => {
     "beam-shaders.js",
     "streets.js",
     "landmarks.js",
+    "landmark-worker.js",
     "profile.js",
     "airframes.js",
     ...[

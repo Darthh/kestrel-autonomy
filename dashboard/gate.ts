@@ -1,6 +1,6 @@
 // On every page but the landing page: twenty minutes without an account, then a sign-in prompt over the
 // page, which stays as it was. Someone signed in without a username is asked for one at once. And
-// twenty minutes without any input lead back to the landing page.
+// twenty minutes without any input lead back to the landing page, but not in the Windows app.
 // The time is kept in the browser, so this asks people to sign in; it does not protect the files.
 import { accountForm, accounts, type Accounts } from "./account.ts";
 
@@ -62,7 +62,7 @@ async function watch() {
       passed = Math.min(now - last, 2000); // not the hours a laptop slept
     last = now;
     if (document.hidden) return;
-    const idle = now - stirred;
+    const idle = window.chrome?.webview ? 0 : now - stirred;
     if (idle >= IDLE) return location.assign(here("./"));
     if (idle >= IDLE - WARNING) {
       notice.textContent = `Still there? Going back to the home page in ${Math.ceil((IDLE - idle) / 1000)} s.`;

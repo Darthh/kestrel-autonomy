@@ -429,7 +429,7 @@ The offline hangar includes the [flag-icons](https://github.com/lipis/flag-icons
 
 The 3D view combines mapped terrain with illustrative objects, effects and models. The thermal-style view is a visual filter. These images cannot validate a real camera, detector, fire model or weather forecast.
 
-**Menu** or **Ctrl+K** opens the command palette. **Save site offline** caches the selected site's map, models and simulator on HTTPS or localhost. Keep the shared link to reopen the same plan offline. Online street tiles and external links still need a connection. Browser storage limits and clearing site data affect saved plans, results and offline files.
+**Menu** or **Ctrl+K** opens the command palette. **Save site offline** caches the selected site's map, models and simulator on HTTPS or localhost; the [Windows app](APP.md) has all of them already. Keep the shared link to reopen the same plan offline. Online street tiles and external links still need a connection. Browser storage limits and clearing site data affect saved plans, results and offline files.
 
 ## Compare two runs
 

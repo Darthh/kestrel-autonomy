@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -300,6 +301,23 @@ duration = 900
 """
 
 
+def _announce_modules(page: Path) -> None:
+    """Name every module that a page's scripts import in its head. The browser then fetches them together, and not one
+    after the other as it reads who imports whom."""
+    html = page.read_text(encoding="utf-8")
+    found: dict[str, None] = {}
+    waiting = [(page.parent / src).resolve() for src in re.findall(r'<script type="module" src="([^"]+)"', html)]
+    while waiting:
+        script = waiting.pop(0)
+        name = os.path.relpath(script, page.parent.resolve()).replace(os.sep, "/")
+        if name in found or not script.exists():
+            continue
+        found[name] = None
+        waiting += [(script.parent / name).resolve() for name in re.findall(r'^(?:import|export)\b[^;"]*"(\.[^"]+)"', script.read_text(encoding="utf-8"), re.M)]
+    links = "".join(f'    <link rel="modulepreload" href="{name}" />\n' for name in found)
+    page.write_text(re.sub(r" *</head>", lambda end: links + end[0], html, count=1), encoding="utf-8", newline="\n")
+
+
 def write_live(out: Path) -> bool:
     """The live ground station: page, presets and (if built) the WebAssembly module.
     Returns whether the module was found."""
@@ -315,6 +333,8 @@ def write_live(out: Path) -> bool:
         shutil.copytree(web_build, out, dirs_exist_ok=True)
     else:
         print(f"warning: no compiled scripts in {web_build}; run `npm ci && npm run build` first", file=sys.stderr)
+    for page in live.glob("*.html"):
+        _announce_modules(page)
     presets = {}
     for name in LIVE_PRESETS:
         text = SANDBOX if name == "sandbox" else (runner.SCENARIO_DIR / f"{name}.cfg").read_text(encoding="utf-8")
