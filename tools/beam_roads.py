@@ -13,7 +13,7 @@ import requests
 EXTRACT = "https://download.geofabrik.de/north-america/us/california/socal-latest.osm.pbf"
 BOX = (-117.59, 32.58, -116.93, 33.40)  # west, south, east and north of both areas
 
-# The kinds of surface, by the numbers the shader knows them (beam-shaders.ts). Where two meet, the higher lies on top.
+# The kinds of surface, by the numbers the shader knows them (shaders/beam.glsl). Where two meet, the higher lies on top.
 PATH, STALLS, SERVICE, RAILS, LOCAL, STREET, AVENUE, RAMP, FREEWAY, TAXIWAY, RUNWAY, JUNCTION, CROSSING, BAR, ARROW = range(1, 16)
 KINDS = {"motorway": FREEWAY, "motorway_link": RAMP, "trunk": AVENUE, "trunk_link": RAMP, "primary": AVENUE, "primary_link": RAMP, "secondary": AVENUE,
          "secondary_link": RAMP, "tertiary": STREET, "tertiary_link": RAMP, "residential": LOCAL, "unclassified": LOCAL, "living_street": LOCAL}

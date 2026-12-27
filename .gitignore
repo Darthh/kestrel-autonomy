@@ -13,6 +13,8 @@ data/
 # Raw grey levels decoded from the atlas photos (python -m kestrel_tools.atlas)
 dashboard/live/assets/atlas/*/*.gray
 node_modules/
+# Made from the .glsl files beside them (npm run shaders)
+dashboard/live/shaders/*.ts
 # Local cache of wrangler dev and deploy
 .wrangler/
 # Local secrets of wrangler dev

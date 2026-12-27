@@ -1427,6 +1427,7 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 ├── tools/tests/                # pytest suites
 ├── dashboard/                  # Home page and Monte Carlo results (copied into site/)
 ├── dashboard/live/             # The live ground station page (site/live/)
+├── dashboard/live/shaders/     # Every shader, in GLSL; tools/shaders.ts makes the modules that the pages import
 ├── models/                     # Trained contingency policies
 ├── docs/DESIGN.md              # Filter equations, Jacobians, design decisions
 ├── docs/REQUIREMENTS.md        # Requirements, each traced to what verifies it
@@ -1486,7 +1487,7 @@ Runs share no mutable state (each has its own seeded RNGs, filters and map), so 
 ### Build the dashboard
 
 ```bash
-npm ci && npm run build     # the pages' TypeScript, compiled into build-web/
+npm ci && npm run build     # the pages' TypeScript and shaders, compiled into build-web/
 PYTHONPATH=tools python -m kestrel_tools.dashboard --seeds 20
 ```
 
