@@ -74,7 +74,7 @@ def load(path):
     q = take("qw", "qx", "qy", "qz") * np.r_[1.0, FLIP]
     states = np.column_stack([p * FLIP, v * FLIP, q, w * FLIP])
     dt = float(np.median(np.diff(column["t"])))
-    if len(states) < 100 or not np.isfinite(states).all() or not np.isfinite(rotors).all() or not 0 < dt <= 0.1:
+    if len(states) < 100 or not all(np.isfinite(x).all() for x in (states, rotors, *([] if force is None else [force]))) or not 0 < dt <= 0.1:
         raise ValueError(f"{path.name} has gaps, or is too short")
     return Recording(path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), round(dt, 6), states, rotors, measured, None if force is None else force * FLIP, air)
 
@@ -171,10 +171,12 @@ def spread(recordings, steps, windows):
     return [rows[np.unique(np.linspace(0, len(rows) - 1, max(2, round(share * len(rows)))).astype(int))] for rows in every]
 
 
-def fit_forces(profile, recordings, rows=8000):
+def fit_forces(profile, recordings, hold=(), rows=8000):
     """Thrust, its loss to inflow and the rotors' drag, as the accelerometer felt them: sharper than the motion they
     led to, and free of anything the moments do."""
-    names = ("rotor_ct", "rotor_lift", "drag_k") if recordings[0].measured else ("thrust_to_weight", "motor_tau", "rotor_lift", "drag_k")
+    names = [k for k in (("rotor_ct",) if recordings[0].measured else ("thrust_to_weight", "motor_tau")) + ("rotor_lift", "drag_k") if k not in hold]
+    if not names:
+        return profile
     picks = spread(recordings, 1, rows)
 
     def centred(f):
@@ -195,8 +197,7 @@ def fit_forces(profile, recordings, rows=8000):
         keys, now = model(x)
         slopes = np.stack([(model(x + step)[1] - now).ravel() / 1e-3 for step in 1e-3 * np.eye(len(x))], -1)
         x = x + np.clip(np.linalg.lstsq(slopes, (felt - now).ravel(), rcond=None)[0], -0.5, 0.5)
-    keys, now = model(x)
-    return keys, float(np.sqrt(np.mean((felt - now)[:, 2] ** 2)))
+    return model(x)[0]
 
 
 def fit(profile, recordings, seconds=0.5, shares=False, hold=(), windows=1500, rounds=30):
@@ -209,10 +210,10 @@ def fit(profile, recordings, seconds=0.5, shares=False, hold=(), windows=1500, r
     """
     start = {"rotor_ct": "0.0125", "rotor_lift": "0.53", "drag_k": "0.16", "cg_m": "0 0", "thrust_to_weight": "2", "motor_tau": "0.04", **profile}
     start.setdefault("rotor_height_m", f"{0.12 * float(start['arm_m']):.6g}")
-    if len({r.measured for r in recordings}) > 1:
-        raise ValueError("fit measured rotor speeds and motor commands apart")
+    if len({(r.measured, round(r.dt, 4)) for r in recordings}) > 1:
+        raise ValueError("fit recordings of one kind at a time: rotor speeds or commands, at one rate")
     if all(r.force is not None for r in recordings):
-        start, _ = fit_forces(start, recordings)
+        start = fit_forces(start, recordings, hold)
         hold = (*hold, "rotor_ct", "rotor_lift", "drag_k")
     jobs = []
     steps = round(seconds / recordings[0].dt)

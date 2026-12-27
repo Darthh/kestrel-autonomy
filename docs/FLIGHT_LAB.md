@@ -202,7 +202,7 @@ python -m kestrel_tools.predict fit data/nanodrone/{square,random,chirp}*.csv --
 python -m kestrel_tools.predict score data/nanodrone/melon*.csv --profile runs/mine.cfg --joined
 ```
 
-`--plain` scores the aircraft as the simulator flies it, and without `--joined` each flight is scored on its own.
+This gives the scores above to within half a percent; the profile that was scored is [`crazyflie_21_benchmark.cfg`](../models/crazyflie_21_benchmark.cfg). `--plain` scores the aircraft as the simulator flies it, and without `--joined` each flight is scored on its own.
 
 ### Aircraft from a data sheet
 
