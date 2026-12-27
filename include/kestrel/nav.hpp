@@ -63,7 +63,7 @@ struct Measurement {
                                // TerrainHeight, Lidar: the local terrain plane (c, dh/dn, dh/de);
                                // Anomaly: local field (intercept, nT/m north, nT/m east)
                                // Flow: (range, 0, 0)
-                               // Drag: (rotor speed over its speed in a hover, 0, 0)
+                               // Drag: (rotor speed above that of a hover, as a share of it, 0, 0)
   Vec3 axis = Vec3::Zero();    // Lidar: the beam's direction in the body frame
 };
 

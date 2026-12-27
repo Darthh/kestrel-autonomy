@@ -107,6 +107,50 @@ TEST(Rotor, DirectThrottlesHoverAndTorqueAsTheLayoutSays) {
   EXPECT_NEAR(other.rotorThrust()[2], 0.0, 1e-12);
 }
 
+TEST(Propeller, ClimbTakesThrustAwayAndForwardFlightGivesSome) {
+  const Propeller p;
+  EXPECT_NEAR(p.thrustRatio(0.0, 0.0), 1.0, 1e-9);
+  // The momentum balance holds wherever it stops: inflow = axial + ct / (2 sqrt(mu^2 + inflow^2)).
+  const double hover = std::sqrt(0.5 * p.ct), pitch = 2.0 * p.ct / p.lift + 0.5 * hover;
+  double before = 2.0;
+  for (double axial = -0.08; axial <= 0.121; axial += 0.02) {
+    const double ratio = p.thrustRatio(axial, 0.0);
+    EXPECT_LT(ratio, before) << "faster climb, less thrust: " << axial;
+    before = ratio;
+    const double inflow = 2.0 * (pitch - 2.0 * ratio * p.ct / p.lift);
+    EXPECT_NEAR(inflow, axial + ratio * p.ct / (2.0 * inflow), 1e-6) << axial;
+  }
+  EXPECT_NEAR(p.thrustRatio(0.04, 0.0), 0.83, 0.02);  // 3 m/s up with 73 m/s tips
+  EXPECT_GT(p.thrustRatio(0.0, 0.14), 1.2);           // 10 m/s across
+  EXPECT_GE(p.thrustRatio(1.0, 0.0), 0.0);            // blown through far faster than its pitch
+  EXPECT_TRUE(std::isfinite(p.thrustRatio(-1.0, 2.0)));
+}
+
+TEST(RotorAero, StillAirGivesTheSameHoverAndWindPushesTheAirframe) {
+  RotorSpec spec;
+  spec.aero = true;
+  Rotorcraft rc(spec);
+  rc.settle(0.0);
+  EXPECT_NEAR(hover(rc, 4.0).second, kGravity, 0.05);
+  // 10 m/s of air from the nose: rotor drag plus the airframe's own, backwards, and the attitude held against its moment.
+  rc.setAir(Vec3(10.0, 0.0, 0.0), Rotorcraft::kSeaLevelDensity, 1.0);
+  const double tilt = hover(rc, 6.0).first;
+  const double airframe = 0.5 * 1.225 * spec.body_cda.x() * 100.0 / spec.mass;
+  EXPECT_NEAR(rc.thrust().x(), -(spec.drag_k * 10.0 + airframe), 0.2);
+  EXPECT_LT(tilt, 0.005);
+  EXPECT_GT(-rc.thrust().z(), 1.15 * kGravity);  // translational lift, which the caller has to allow for
+}
+
+TEST(RotorAero, ALowBatteryCapsTheThrust) {
+  RotorSpec spec;
+  spec.aero = true;
+  Rotorcraft rc(spec);
+  rc.settle(0.0);
+  rc.setAir(Vec3::Zero(), Rotorcraft::kSeaLevelDensity, 0.75);
+  for (int k = 0; k < 200; ++k) rc.stepRotors({1.0, 1.0, 1.0, 1.0}, 1.0, 1.0, 0.005);
+  EXPECT_NEAR(-rc.thrust().z(), 0.75 * spec.thrust_to_weight * kGravity, 0.02);
+}
+
 TEST(Rotor, GroundEffectAndWake) {
   EXPECT_NEAR(groundEffectGain(10.0, 0.12), 1.0, 1e-3);
   EXPECT_GT(groundEffectGain(0.06, 0.12), 1.3);

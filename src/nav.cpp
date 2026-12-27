@@ -88,7 +88,7 @@ Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma, Scalar rotor_spe
   m.sensor = Sensor::Drag;
   m.z = accel_xy;
   m.R = MeasMat::Identity(2, 2) * sq(sigma);
-  m.anchor.x() = rotor_speed;
+  m.anchor.x() = rotor_speed - 1.0;
   return m;
 }
 
@@ -211,7 +211,7 @@ Vec3 airVelocityBody(const NavState& x) {
 }
 
 // Drag per unit airspeed: the rotors' part, and the airframe's, which grows with speed (as in PX4's drag fusion).
-Scalar dragGain(const FilterParams& params, const Vec3& anchor, const Vec3& air) { return params.drag_k * anchor.x() + params.drag_k2 * air.norm(); }
+Scalar dragGain(const FilterParams& params, const Vec3& anchor, const Vec3& air) { return params.drag_k * (1.0 + anchor.x()) + params.drag_k2 * air.norm(); }
 
 }  // namespace
 

@@ -69,7 +69,7 @@ The yaw Jacobian is numerical on purpose. The analytic ZYX form is easy to get w
 
 ## Rotor drag and wind
 
-A multirotor's rotors produce a drag force roughly proportional to the air-relative velocity in the rotor plane, $D = -k\,R\,E\,R^\top (v - w)$ with $E = \mathrm{diag}(1, 1, 0)$. Thrust acts along body $-z$, so the accelerometer's horizontal components measure exactly that drag: $f_{xy} = -k\,(R^\top(v - w))_{xy} + b_{a,xy}$. Averaged over 50 ms, this makes air-relative velocity, and with any velocity source the wind, observable. With GPS and VO both gone it slows drift, and it is what turned the v1 inertial-only overconfidence into a consistent filter.
+A multirotor's rotors produce a drag force roughly proportional to the air-relative velocity in the rotor plane, $D = -k\,R\,E\,R^\top (v - w)$ with $E = \mathrm{diag}(1, 1, 0)$. Thrust acts along body $-z$, so the accelerometer's horizontal components measure exactly that drag: $f_{xy} = -k\,(R^\top(v - w))_{xy} + b_{a,xy}$. Averaged over 50 ms, this makes air-relative velocity, and with any velocity source the wind, observable. The rotor model adds two refinements the filter shares: $k$ scales with rotor speed over its hover value (known from the commands), and the airframe adds $k_2\,\|v - w\|$ to it. With GPS and VO both gone it slows drift, and it is what turned the v1 inertial-only overconfidence into a consistent filter.
 
 ## Delayed measurements
 
