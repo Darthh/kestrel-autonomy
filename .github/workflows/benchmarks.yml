@@ -19,6 +19,7 @@ env:
 
 jobs:
   compare:
+    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, 'every flight') }}
     name: Physics, surveys and speed, all on one machine
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -129,7 +130,7 @@ jobs:
   report:
     name: Score every flight
     needs: [compare, gps-loss]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.compare.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
