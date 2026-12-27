@@ -287,7 +287,7 @@ def merge(folder: Path) -> dict:
 
 # Scenarios offered in the live ground station, first one loaded by default. "sandbox" is an
 # open three-drone search with nothing scripted, for drawing threats on.
-LIVE_PRESETS = ["sandbox", "swarm_search", "swarm_contested", "swarm_dense", "track_vehicles", "ew_transit",
+LIVE_PRESETS = ["sandbox", "swarm_search", "swarm_contested", "swarm_dense", "swarm_formation", "swarm_relief", "track_vehicles", "ew_transit",
                 "gps_spoof", "no_fly_popup", "tailsitter_survey", "sea_search", "ship_recovery"]
 SANDBOX = """name = sandbox
 description = Three drones survey an open area. Nothing is scripted: draw the threats yourself.
