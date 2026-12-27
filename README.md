@@ -177,10 +177,11 @@ The same drone on the same flights, scored by the same program. RotorPy and Gaze
 <!-- benchmark:readme -->
 |  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kestrel | 0.663 | 12.3 % | 0.22 | 2.21 | 994 |
-| PX4 with Gazebo | 0.004 | 0.0 % | 0.31 | 6.79 | 40.7 |
-| RotorPy | 0.000 | 0.0 % | 0.43 | – | 5.8 |
-| Project AirSim | 0.391 | 0.2 % | 0.79 | – | 739 |
+| Kestrel | 0.663 | 12.3 % | 0.06 | 2.21 | 801 |
+| Kestrel, RotorPy's rotors | 0.002 | 0.0 % | 0.06 | 1.92 | 1,183 |
+| PX4 with Gazebo | 0.004 | 0.0 % | 0.27 | 6.31 | 28.0 |
+| RotorPy | 0.000 | 0.0 % | 0.40 | – | 3.3 |
+| Project AirSim | 0.390 | 0.2 % | 0.77 | – | 578 |
 <!-- /benchmark:readme -->
 
 ## Technology and repository map
