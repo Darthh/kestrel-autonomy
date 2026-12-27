@@ -151,8 +151,8 @@ def fly(plant_class, name):
         home, rows = state.p.copy(), []
         for k in range(round(seconds / DT) + 1):
             speeds = command(k * DT, state, home)
-            if k % 25 == 0:  # ten rows a second
-                rows.append([round(float(x), 6) for x in (k * DT, *(state.p - home), *state.v, *state.q, *speeds)])
+            if k % 50 == 0:  # five rows a second
+                rows.append([round(float(x), d) for x, d in zip((k * DT, *(state.p - home), *state.v, *state.q, *speeds), DIGITS)])
             state = plant.step(speeds)
         return rows
     finally:
@@ -166,6 +166,7 @@ def save(folder, simulator, case, columns, rows, **facts):
         json.dumps({"simulator": simulator, "case": case, "columns": columns, **facts, "rows": rows}, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
+DIGITS = [3] + [6] * 3 + [4] * 3 + [6] * 4 + [2] * 4
 PHYSICS_COLUMNS = ["t", "n", "e", "d", "vn", "ve", "vd", "qw", "qx", "qy", "qz", "r1", "r2", "r3", "r4"]
 
 

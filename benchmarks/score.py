@@ -108,13 +108,22 @@ def score(runs, mission):
             if case == "speed":
                 sim_s, wall_s = np.sum([f["rows"][0] for f in flights], axis=0)
                 numbers = {"times_real_time": float(sim_s / wall_s)}
+            elif case == "install":
+                numbers = {"version": flights[0]["version"], **dict(zip(flights[0]["columns"], flights[0]["rows"][0]))}
             elif case.startswith("survey") or case == "gps_loss":
                 each = [survey(f, mission) for f in flights]
                 done = [e for e in each if e["finished"]]
                 numbers = {"flights": len(each), "finished": len(done)}
                 for key in (done[0] if done else {}):
                     if key != "finished":
-                        numbers[key], numbers["worst_" + key] = float(np.median([e[key] for e in done])), float(max(e[key] for e in done))
+                        numbers[key] = float(np.median([e[key] for e in done]))
+                        if len(each) > 1:
+                            numbers["worst_" + key] = float(max(e[key] for e in done))
+                first = flights[0]
+                if "wall_s" in first:
+                    numbers["times_real_time"] = (first["rows"][-1][0] - first["rows"][0][0]) / first["wall_s"]
+                elif "times_real_time" in first:
+                    numbers["times_real_time"] = first["times_real_time"]
             else:
                 numbers = physics(flights[0], sims_reference(by, case), mission)
             out[case][sim] = {k: round(v, 5) if isinstance(v, float) else v for k, v in numbers.items()}
@@ -127,15 +136,84 @@ def sims_reference(by, case):
     return by[case][REFERENCE][0]
 
 
+def number(x, digits=2):
+    if x is None:
+        return "–"
+    return f"{x:,.0f}" if abs(x) >= 100 else f"{x:.{digits}f}"
+
+
+def grid(head, rows):
+    return "\n".join(["| " + " | ".join(r) + " |" for r in (head, ["---"] + ["---:"] * (len(head) - 1), *rows)])
+
+
+def tables(results):
+    """Every table of the page, from the scores alone."""
+    scores = results["scores"]
+    flown = lambda case: [s for s in ORDER if s in scores.get(case, {}) and s != REFERENCE]  # noqa: E731
+    get = lambda case, sim, key: scores.get(case, {}).get(sim, {}).get(key)  # noqa: E731
+    out, plants = {}, flown("hover")
+    names = {"hover": "Hover, 10 s", "climb_descent": "Climb and descent, 10 s", "speed_step": "Step to 5 m/s, 12 s", "figure_eight": "Figure eight, 60 s",
+             "wind": "Holding still as a 5 m/s wind starts, 15 s"}
+    out["physics"] = grid(["RMS distance from the textbook flight (m)", *(LABEL[s] for s in plants)],
+                          [[label, *(number(get(case, s, "rms_m"), 3) for s in plants)] for case, label in names.items()])
+    speeds = results["mission"]["physics"]["climb"]["speeds"]
+    out["climb"] = grid(["Extra rotor speed to climb at", "Wind tunnel", *(LABEL[s] for s in plants)],
+                        [[f"{v:g} m/s", *(f"{100 * (get(f'climb_{v:g}', s, 'rotor_share') - 1):.1f} %".replace("-0.0", "0.0") for s in ("wind_tunnel", *plants))] for v in speeds])
+    out["survey"] = grid(["Survey of 570 m at 5 m/s", "Off the path, RMS (m)", "Off the path, worst (m)", "Time (s)", "Top speed (m/s)", "Energy (Wh)"],
+                         [[LABEL[s], *(number(get("survey", s, k), d) for k, d in (("rms_m", 2), ("max_m", 2), ("seconds", 1), ("top_m_s", 1), ("energy_wh", 1)))]
+                          for s in flown("survey")])
+    out["gps_loss"] = grid(["GPS lost after the first lane", "Finished", "Off the path, RMS (m)", "Off the path, worst (m)", "Off the last corner (m)"],
+                           [[LABEL[s], f"{get('gps_loss', s, 'finished')} of {get('gps_loss', s, 'flights')}",
+                             *(f"{number(get('gps_loss', s, k))} (worst flight {number(get('gps_loss', s, 'worst_' + k))})" for k in ("rms_m", "max_m", "final_m"))]
+                            for s in flown("gps_loss")])
+    full = {s: get("survey_fast" if s == "PX4-Gazebo" else "survey", s, "times_real_time") for s in ORDER}
+    out["speed"] = grid(["Times real time", "Physics alone", "A whole survey with its autopilot"],
+                        [[LABEL[s], number(get("speed", s, "times_real_time"), 1), number(full[s], 1)] for s in ORDER if get("speed", s, "times_real_time") or full[s]])
+    out["install"] = grid(["Installing on Ubuntu 24.04", "Version", "Minutes", "On disk (MB)"],
+                          [[LABEL[s], str(get("install", s, "version")), number(get("install", s, "seconds") / 60, 1), number(get("install", s, "disk_mb"), 0)] for s in flown("install")])
+    out["machine"] = f"{results['machine']}, {results['date']}, [run {results['run']}]({results['run_url']})."
+    return out
+
+
+def pages(results):
+    """The pages that show the tables, as they should read: each table stands between its own pair of markers."""
+    made, out = tables(results), {}
+    for page in (PAGE, HERE.parent / "README.md"):
+        text = page.read_text(encoding="utf-8")
+        for name, content in made.items():
+            begin, end = f"<!-- benchmark:{name} -->", f"<!-- /benchmark:{name} -->"
+            if begin in text:
+                before, rest = text.split(begin)
+                text = before + begin + "\n" + content + "\n" + end + rest.split(end)[1]
+        out[page] = text
+    return out
+
+
 def load(folder):
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(folder).glob("*.json"))]
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(folder).rglob("*.json"))]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("runs", type=Path, nargs="?", help="folder of trajectories; without it, the published ones are scored again and the pages rewritten")
+    parser.add_argument("--out", type=Path, help="where to write the results file")
+    args = parser.parse_args()
+    if args.runs:
+        mission = json.loads((HERE / "mission.json").read_text(encoding="utf-8"))
+        files = load(args.runs)
+        results = {"mission": mission, **next((f["about"] for f in files if "about" in f), {}), "runs": [f for f in files if "about" not in f]}
+    else:
+        results = json.loads(RESULTS.read_text(encoding="utf-8"))
+    results["scores"] = score(results["runs"], results["mission"])
+    for case, sims in results["scores"].items():
+        for sim in sorted(sims, key=lambda s: ORDER.index(s) if s in ORDER else -1):
+            print(f"{case:14} {sim:16}", sims[sim])
+    if args.out:
+        args.out.write_text(json.dumps(results, separators=(",", ":")).replace('{"simulator"', '\n{"simulator"') + "\n", encoding="utf-8", newline="\n")
+    elif not args.runs:
+        for page, text in pages(results).items():
+            page.write_text(text, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runs", type=Path)
-    args = parser.parse_args()
-    scores = score(load(args.runs), json.loads((HERE / "mission.json").read_text(encoding="utf-8")))
-    for case, sims in scores.items():
-        for sim in sorted(sims, key=lambda s: ORDER.index(s) if s in ORDER else -1):
-            print(f"{case:14} {sim:16}", sims[sim])
+    main()
