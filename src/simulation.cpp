@@ -1304,7 +1304,8 @@ bool AgentSim::State::step() {
     if (n % vo_every == 0 && !inAny(s.vo_outages, tn)) {
       if (camera_nav) {
         const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
-        if (const auto seen = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), terrain)) {
+        if (const auto seen = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(),
+                                                std::sqrt(nav->cov().topLeftCorner<2, 2>().trace() / 2), terrain)) {
           Measurement m = voMeasurement(seen->v, 1.0, vo_delay_steps + static_cast<int>(vo_every / 2));
           m.R = seen->cov;
           vo_queue.emplace_back(n + vo_delay_steps, m);

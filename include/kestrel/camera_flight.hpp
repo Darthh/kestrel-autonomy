@@ -64,10 +64,12 @@ class CameraNav {
   };
   // Each IMU sample, less the estimated bias.
   void turn(const Vec3& gyro, double dt);
-  // The next frame, with the estimate and the elevation map to tell how far off the ground is.
-  const std::optional<Velocity>& look(double t, const GreyImage& frame, const NavState& estimate, const Terrain& terrain);
+  // The next frame, with the estimate, how sure it is of its position (m, 1-sigma) and the elevation map, which
+  // together tell how far off the ground is.
+  const std::optional<Velocity>& look(double t, const GreyImage& frame, const NavState& estimate, double position_sigma,
+                                      const Terrain& terrain);
   // The latest frame laid out north-up on the ground for matchMap, `cell` m a pixel. Not a number where it did
-  // not look, or where the map has water.
+  // not look.
   MapImage overhead(const NavState& estimate, const Terrain& terrain, double cell) const;
 
   struct Track {
@@ -89,7 +91,7 @@ class CameraNav {
     Vec2 pixel;
     Vec3 point;  // in the camera's frame
   };
-  std::vector<Corner> corners(const Pyramid& image, const NavState& estimate, const Terrain& terrain) const;
+  std::vector<Corner> corners(const Pyramid& image, const NavState& estimate, double position_sigma, const Terrain& terrain) const;
 
   FrameSpec spec_;
   std::shared_ptr<const AtlasSite> site_;

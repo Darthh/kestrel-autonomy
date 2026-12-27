@@ -19,6 +19,9 @@ constexpr double kLowest = 2.0;      // m above the ground, below which the came
 constexpr double kNearestFrame = 0.02, kFurthestFrame = 0.5;  // s between two pictures that can be compared
 constexpr double kShore = 0.05;      // share of water at a corner above which the map says it may move
 
+// Here, and one step north, south, east and west.
+const std::array<Vec2, 5> kAround{Vec2(0, 0), Vec2(1, 0), Vec2(-1, 0), Vec2(0, 1), Vec2(0, -1)};
+
 // Camera axes in the airframe, as designed: x to the right wing, y aft, z down.
 Mat3 designedMount() {
   Mat3 R;
@@ -171,7 +174,8 @@ void CameraNav::turn(const Vec3& gyro, double dt) {
   ++samples_;
 }
 
-std::vector<CameraNav::Corner> CameraNav::corners(const Pyramid& image, const NavState& estimate, const Terrain& terrain) const {
+std::vector<CameraNav::Corner> CameraNav::corners(const Pyramid& image, const NavState& estimate, double position_sigma,
+                                                  const Terrain& terrain) const {
   std::vector<Corner> out;
   const Mat3 R = estimate.q.toRotationMatrix() * designedMount();
   for (const Vec2& pixel : findCorners(image)) {
@@ -180,13 +184,18 @@ std::vector<CameraNav::Corner> CameraNav::corners(const Pyramid& image, const Na
     const auto s = groundAlong(terrain, estimate.p, world);
     if (!s) continue;
     const Vec3 ground = estimate.p + *s * world;
-    if (site_->wetAt(ground.x(), ground.y()) > kShore) continue;  // waves move: the map says where they are
+    // Waves move. The map says where they are, as far as the drone knows where it is itself.
+    if (std::any_of(kAround.begin(), kAround.end(), [&](const Vec2& d) {
+          const Vec2 p = ground.head<2>() + position_sigma * d;
+          return site_->wetAt(p.x(), p.y()) > kShore;
+        })) continue;
     out.push_back({pixel, *s * ray});
   }
   return out;
 }
 
-const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyImage& frame, const NavState& estimate, const Terrain& terrain) {
+const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyImage& frame, const NavState& estimate, double position_sigma,
+                                                                const Terrain& terrain) {
   const auto started = std::chrono::steady_clock::now();
   const double dt = t - last_t_;
   const Mat3 turned = std::exchange(turned_, Quat::Identity()).toRotationMatrix();
@@ -197,7 +206,8 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
   tracks_.clear();
   velocity_.reset();
   Pyramid now(frame);
-  if (-estimate.p.z() - terrain.height(estimate.p.x(), estimate.p.y()) < kLowest) {
+  const double ground = terrain.height(estimate.p.x(), estimate.p.y()), height = -estimate.p.z() - ground;
+  if (height < kLowest) {
     reason_ = "too low";
     before_.reset();
     corners_.clear();
@@ -232,13 +242,16 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
         const Mat3 half = mount * expRot(0.5 * logRot(turn)).transpose();  // first camera to the body half way
         // The camera is mounted a little off from where it is taken to be: what it sees is turned by that much, and of the
         // airframe's own turning that much is left over.
-        const double height = estimate.p.z() + terrain.height(estimate.p.x(), estimate.p.y());
         const double crooked = sq(spec_.mount_error) * (solved.v.squaredNorm() + sq(height) * std::max(rate_.squaredNorm(), rate_before.squaredNorm()));
-        velocity_ = Velocity{half * solved.v, half * solved.cov * half.transpose() + crooked * Mat3::Identity()};
+        // The height of the ground gives the speed its scale, and is only as sure as the place it is looked up at.
+        double uneven = 0.0;
+        for (const Vec2& d : kAround) uneven = std::max(uneven, std::abs(terrain.height(estimate.p.x() + position_sigma * d.x(), estimate.p.y() + position_sigma * d.y()) - ground));
+        const double common = crooked + sq(uneven / height) * solved.v.squaredNorm();
+        velocity_ = Velocity{half * solved.v, half * solved.cov * half.transpose() + common * Mat3::Identity()};
         ++stats_.velocities;
       }
     }
-    corners_ = corners(now, estimate, terrain);
+    corners_ = corners(now, estimate, position_sigma, terrain);
     before_ = std::move(now);
   }
   last_t_ = t;
@@ -265,7 +278,7 @@ MapImage CameraNav::overhead(const NavState& estimate, const Terrain& terrain, d
         const Vec3 point = to_camera * (Vec3(north, east, -terrain.height(north, east)) - estimate.p);
         const Vec2 pixel = point.z() > 0.1 ? lens.project(point) : Vec2(-1.0, -1.0);
         const bool seen = pixel.x() >= 0.0 && pixel.y() >= 0.0 && pixel.x() < lens.width - 1 && pixel.y() < lens.height - 1;
-        if (!seen || site_->wetAt(north, east) > kShore) {
+        if (!seen) {
           sum = std::numeric_limits<double>::quiet_NaN();
           break;
         }
