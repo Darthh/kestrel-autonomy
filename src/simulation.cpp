@@ -470,6 +470,7 @@ struct AgentSim::State : NavChannel {
   bool camera_for_good = false;         // isolated by the arbiter: it fits the IMU, so nothing would show it is right again
   int gps_heard = 0;                    // and their number
   GpsArbiter arbiter;
+  bool gps_vouched = true;              // false once the reference has had to start again from a GPS nobody could check
   double restart_reference = -1.0;      // s, when the reference starts again from the solution GPS has set right
   double spoof_suspected = -1.0;        // s, when GPS and the reference first parted, until it is clear why
   bool gps_checked = true;  // the spoofing test runs, and could see a false GPS before it leads the vehicle far off (checkGps)
@@ -908,7 +909,7 @@ struct AgentSim::State : NavChannel {
       return;
     }
     const bool waited = t - spoof_suspected > kArbiterPatience;
-    const GpsArbiter::Cause cause = arbiter.judge(fix_sigma, waited);
+    const GpsArbiter::Cause cause = t - aids.vo > 1.0 ? GpsArbiter::Cause::Gps : arbiter.judge(fix_sigma, waited);
     if (cause == GpsArbiter::Cause::Unclear && !waited) return;
     spoof_suspected = -1.0;
     if (cause == GpsArbiter::Cause::Camera || cause == GpsArbiter::Cause::Heading) {
@@ -949,7 +950,12 @@ struct AgentSim::State : NavChannel {
     const double unseen = spoofTestRuns() ? spoof.blindSpot(fix_sigma, reference->cov().topLeftCorner<2, 2>())
                                           : std::numeric_limits<double>::infinity();
     const double limit = 3.0 * s.nav_sigma_max;
-    if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit) return;
+    if (spoof_suspected >= 0.0) {
+      if (gps_checked) events.push_back({t, "gps_unchecked", "GPS and the GPS-free solution have parted, and it is not clear yet which is wrong"});
+      gps_checked = false;
+      return;
+    }
+    if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit || !gps_vouched) return;
     gps_checked = !gps_checked;
     events.push_back({t, gps_checked ? "gps_checked" : "gps_unchecked",
                       std::isfinite(unseen) ? "spoofing could move the position " + fmt(unseen) + " m unnoticed" : "the spoofing test is not running"});
@@ -1327,7 +1333,9 @@ bool AgentSim::State::step() {
           gps_accepting = passed;
         }
         // The gate already stops jumps; the spoofing test judges the fixes the gate let through.
-        if (reference) arbiter.add(tn, z.head<2>(), reference->state().p.head<2>(), yawOf(reference->state().q.toRotationMatrix()));
+        // Without the camera the reference drifts in its own way, and the arbiter would take that for a fault.
+        if (tn - aids.vo > 1.0) arbiter.clear();
+        else if (reference) arbiter.add(tn, z.head<2>(), reference->state().p.head<2>(), yawOf(reference->state().q.toRotationMatrix()));
         if (camera_state != CameraState::Trusted) {
           gps_heard = std::min(gps_heard + 1, kCameraFixes);
           gps_misfit += (std::min(50.0, static_cast<double>(nav->lastNis())) - gps_misfit) / gps_heard;
@@ -1339,6 +1347,7 @@ bool AgentSim::State::step() {
         }
         if (restart_reference >= 0.0 && tn >= restart_reference) {
           restart_reference = -1.0;
+          gps_vouched = gps_vouched && gps_checked;  // it starts from what GPS said, so it cannot clear that GPS later
           eachChannel([](NavChannel& c, std::vector<Event>*) { if (c.reference) c.reference->reset(c.nav->state(), c.nav->cov()); });
           spoof = SpoofMonitor();
           arbiter.clear();
