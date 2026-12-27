@@ -63,6 +63,7 @@ struct Measurement {
                                // TerrainHeight, Lidar: the local terrain plane (c, dh/dn, dh/de);
                                // Anomaly: local field (intercept, nT/m north, nT/m east)
                                // Flow: (range, 0, 0)
+                               // Drag: (rotor speed over its speed in a hover, 0, 0)
   Vec3 axis = Vec3::Zero();    // Lidar: the beam's direction in the body frame
 };
 
@@ -82,7 +83,8 @@ Measurement baroMeasurement(Scalar altitude, Scalar sigma);
 Measurement magMeasurement(Scalar yaw, Scalar sigma);
 Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps);
 // Horizontal body-frame specific force averaged over the update interval.
-Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma);
+// `rotor_speed` is a share of the speed in a hover: rotor drag grows with it.
+Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma, Scalar rotor_speed = 1.0);
 Measurement positionFixMeasurement(const Vec2& north_east, const Mat2& cov);
 // Distance to `anchor`, whose own position uncertainty `anchor_cov` is folded into the noise.
 Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, Scalar range, Scalar sigma,

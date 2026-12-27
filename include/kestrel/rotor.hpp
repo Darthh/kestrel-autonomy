@@ -34,6 +34,7 @@ struct RotorSpec {
 // rotation (J dw/dt = tau - w x J w), and the flight controller's inner loops, which turn a
 // wanted thrust vector and heading into rotor commands:
 //   attitude (SO(3) error, log map) -> body-rate setpoint -> rate loop -> torque -> mixer.
+// With aerodynamics on, the rate loop also builds up the torque that steady wind asks for.
 // The mixer keeps thrust and roll/pitch first and gives up yaw when the rotors saturate, so
 // yaw authority is limited the way it is on a real multirotor. A rotor can fail (a share of
 // its thrust lost); the controller is told, as ESC telemetry would tell it, and re-allocates
@@ -67,10 +68,15 @@ class Rotorcraft {
   const Mat3& attitude() const { return R_; }
   const Vec3& rates() const { return w_; }  // body frame, rad/s
   const std::vector<double>& rotorThrust() const { return thrust_; }  // N
+  // A rotor's angular momentum (N m s) per square root of its thrust in still air (N); 0 without aerodynamics.
+  double momentumPerRootNewton() const { return spec_.aero ? rotor_inertia_ * tip_per_root_newton_ / spec_.rotor_radius : 0.0; }
   double maxRotorThrust() const { return t_max_; }  // N per rotor
   // Per-rotor thrust (N) the last step's commands give through the nominal motor lag, as if
   // every motor were healthy, averaged over the step: the controller's own motor model.
   const std::vector<double>& modelThrust() const { return model_avg_; }
+
+  // Mean speed of the rotors by that model, over their speed in a hover. 1 without aerodynamics.
+  double rotorSpeed() const;
 
   // Rotor i keeps `efficiency` (0 = dead, 1 = healthy) of its thrust from now on. Unless
   // `reported`, the controller keeps allocating as if it were healthy until reportRotor.
@@ -105,6 +111,7 @@ class Rotorcraft {
   std::vector<double> model_avg_;  // N, model_ averaged over the last step
   Mat3 R_ = Mat3::Identity();
   Vec3 w_ = Vec3::Zero();
+  Vec3 trim_ = Vec3::Zero();  // N m, the rate loop's integral
   Vec3 thrust_avg_ = Vec3::Zero();
   Vec3 air_ = Vec3::Zero();
   double density_ratio_ = 1.0, supply_ = 1.0;

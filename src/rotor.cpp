@@ -11,6 +11,7 @@ constexpr int kSubsteps = 4;
 // Inner-loop gains: attitude error to rate setpoint (1/s), rate error to angular acceleration (1/s).
 constexpr double kAttGain = 6.0, kAttGainYaw = 2.5;
 constexpr double kRateGain = 18.0, kRateGainYaw = 8.0;
+constexpr double kTrimGain = 24.0;  // rate error to torque that builds up (1/s^2), against the air's steady moments
 constexpr double kMaxRate = 3.5, kMaxYawRate = 1.5;  // rad/s setpoint limits
 constexpr double kYawDrag = 6e-4;  // N m s^2: aerodynamic drag on a spinning airframe
 
@@ -113,6 +114,7 @@ void Rotorcraft::wrench(const std::vector<double>& thrust, double& total, Vec3& 
 void Rotorcraft::settle(double yaw) {
   R_ = attitudeFor(Vec3(0.0, 0.0, -1.0), yaw);
   w_.setZero();
+  trim_.setZero();
 }
 
 void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, double thrust_gain, double dt) {
@@ -139,6 +141,11 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
     const Vec3 Jw = J.cwiseProduct(w_);
     const Vec3 rate_err = w_des - w_;
     Vec3 tau_cmd = J.cwiseProduct(Vec3(kRateGain * rate_err.x(), kRateGain * rate_err.y(), kRateGainYaw * rate_err.z())) + w_.cross(Jw);
+    if (spec_.aero && !yaw_lost_) {  // spinning, a steady moment is not steady in the body frame
+      const Vec3 most = Vec3(spec_.arm, spec_.arm, spec_.yaw_moment) * (0.25 * t_max_);
+      trim_ = (trim_ + J.cwiseProduct(rate_err) * (kTrimGain * h)).cwiseMax(-most).cwiseMin(most);
+      tau_cmd += trim_;
+    }
     if (yaw_lost_) {
       // Spinning: the torque arrives a motor lag late, when the body has turned on by w_z tau.
       // Point it where the body will be, or roll and pitch couple into each other.
@@ -189,6 +196,13 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
   }
 }
 
+double Rotorcraft::rotorSpeed() const {
+  if (!spec_.aero) return 1.0;
+  double sum = 0.0;
+  for (const double t : model_avg_) sum += std::sqrt(t / (spec_.mass * kGravity / spec_.rotors));
+  return sum / spec_.rotors;
+}
+
 void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& torque) {
   const int n = spec_.rotors;
   const Vec3 u = R_.transpose() * air_;
@@ -209,7 +223,7 @@ void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& t
     force += f;
     torque += arm.cross(f);
     torque.z() += side * spec_.yaw_moment * still * density_ratio_;
-    spin -= side * rotor_inertia_ * tip / spec_.rotor_radius;
+    spin -= side * momentumPerRootNewton() * std::sqrt(still);
   }
   // The rotors' own angular momentum: precession when the airframe turns, and a yaw kick as they speed up.
   torque -= w_.cross(Vec3(0.0, 0.0, spin)) + Vec3(0.0, 0.0, (spin - spin_) / h);
