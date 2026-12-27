@@ -65,6 +65,32 @@ TEST(SensorHealth, ToleratesOccasionalRejections) {
   EXPECT_TRUE(health.healthy());
 }
 
+TEST(ScatterMeter, MeasuresNoiseAndSpikesButNotMotionOrOneJolt) {
+  constexpr double kLimit = 0.5;  // m/s^2, ten times the noise
+  const auto fly = [&](double sigma, double spikes, int jolt_at) {
+    Rng rng(5);
+    ScatterMeter meter;
+    bool noisy = false;
+    for (int i = 0; i < 2000; ++i) {
+      const double t = i * 0.005;
+      Vec3 reading = Vec3(4.0 * std::sin(6.0 * t), 0.0, -9.8) + rng.normal3(0.05);  // manoeuvring hard
+      reading.y() += rng.normal(sigma) + (rng.uniform() < 0.05 ? spikes : 0.0) + (i >= jolt_at ? 30.0 : 0.0);
+      meter.update(reading, kLimit);
+      noisy = noisy || meter.noisy();
+    }
+    return std::make_pair(noisy, meter.sigma());
+  };
+  const auto healthy = fly(0.0, 0.0, 10000);
+  EXPECT_FALSE(healthy.first);
+  EXPECT_NEAR(healthy.second.x(), 0.05, 0.02);
+  EXPECT_FALSE(fly(0.0, 0.0, 1000).first);  // a step, as when something hits the vehicle
+  const auto noise = fly(3.0, 0.0, 10000);
+  EXPECT_TRUE(noise.first);
+  EXPECT_NEAR(noise.second.y(), 3.0, 0.8);
+  EXPECT_LT(noise.second.x(), 0.1);
+  EXPECT_TRUE(fly(0.0, 10.0, 10000).first);
+}
+
 TEST(StuckDetector, IgnoresNoiseAndCatchesAFrozenAxis) {
   Rng rng(3);
   StuckDetector detector;

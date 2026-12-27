@@ -91,20 +91,20 @@ class StuckDetector {
   int axis_ = -1;
 };
 
-// How far a sensor's readings scatter, per axis (1 sigma). It looks at what a reading does not share with a straight
-// line through the two before it: a vehicle moves too smoothly to show there. Only scatter that lasts counts, the least
-// of three half seconds (at 200 Hz) in a row: a single jolt falls into two of them at most.
+// How far a sensor's readings scatter, per axis (1 sigma, over the last half second at 200 Hz). It looks at what a
+// reading does not share with a straight line through the two before it: a vehicle moves too smoothly to show there.
 class ScatterMeter {
  public:
-  void update(const Vec3& reading);
-  Vec3 sigma() const { return blocks_[0].cwiseMin(blocks_[1]).cwiseMin(blocks_[2]).cwiseSqrt(); }
+  void update(const Vec3& reading, double limit);  // limit: 1 sigma that is too much
+  Vec3 sigma() const { return variance_.cwiseSqrt(); }
+  // Whether too many readings are too far off, not just the few that one jolt throws: 3 to 6 of 100.
+  bool noisy() const { return noisy_; }
 
  private:
-  static constexpr int kBlock = 100;  // readings
-  Vec3 last_ = Vec3::Zero(), before_ = Vec3::Zero(), sum_ = Vec3::Zero();
-  std::array<Vec3, 3> blocks_{Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};  // variances
-  int seen_ = 0, filled_ = 0;
-  std::size_t next_ = 0;
+  Vec3 last_ = Vec3::Zero(), before_ = Vec3::Zero(), variance_ = Vec3::Zero();
+  double share_ = 0.0;  // of the readings that were beyond the limit
+  int seen_ = 0;
+  bool noisy_ = false;
 };
 
 }  // namespace kestrel

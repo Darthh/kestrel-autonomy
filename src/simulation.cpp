@@ -838,20 +838,19 @@ struct AgentSim::State : NavChannel {
   // The filters trust the IMU as far as its data sheet goes. If they are not told that it has become far noisier, they
   // stay sure of a solution that wanders, and take a healthy GPS for a spoofed one.
   void checkScatter(NavChannel& c, double t) {
-    if (!mission.airborne() || height_agl < 2.0 || vehicle.onGround()) return;  // touching the ground is no noise
-    c.accel_scatter.update(c.imu.accel);
-    c.gyro_scatter.update(c.imu.gyro);
-    const double accel = c.accel_scatter.sigma().maxCoeff();
-    const Vec3 gyro = c.gyro_scatter.sigma();
-    const FilterParams least;  // a scenario may have an IMU without noise
-    const double times = std::max(accel / std::max(params.accel_noise, least.accel_noise), gyro.maxCoeff() / std::max(params.gyro_noise, least.gyro_noise));
-    const bool noisy = times > (c.imu_noisy ? 0.3 : 1.0) * kNoisyImu;
+    // Touching the ground is no noise, and the simple model of a VTOL jerks in every transition as no real one does.
+    if (s.airframe != "multirotor" || !mission.airborne() || height_agl < 2.0 || vehicle.onGround()) return;
+    const FilterParams least;  // a scenario may have an IMU without noise, and vibration is not news
+    c.accel_scatter.update(c.imu.accel, kNoisyImu * std::max({params.accel_noise, least.accel_noise, spec.vib_accel}));
+    c.gyro_scatter.update(c.imu.gyro, kNoisyImu * std::max({params.gyro_noise, least.gyro_noise, spec.vib_gyro}));
+    const bool noisy = c.accel_scatter.noisy() || c.gyro_scatter.noisy();
     if (noisy != c.imu_noisy) {
-      events.push_back({t, noisy ? "imu_noisy" : "imu_quiet", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + ": ") + fmt(times) + " times the noise it should have"});
+      events.push_back({t, noisy ? "imu_noisy" : "imu_quiet", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + ": ") +
+                                                                  (c.gyro_scatter.noisy() ? "gyro" : noisy ? "accelerometer" : "back to the noise it should have")});
     }
     if (noisy || c.imu_noisy) {
       for (NavFilter* filter : {c.nav.get(), c.reference.get()}) {
-        if (filter != nullptr) filter->setImuScatter(noisy ? accel : 0.0, noisy ? gyro : Vec3::Zero());
+        if (filter != nullptr) filter->setImuScatter(noisy ? c.accel_scatter.sigma().maxCoeff() : 0.0, noisy ? c.gyro_scatter.sigma() : Vec3::Zero());
       }
     }
     c.imu_noisy = noisy;
