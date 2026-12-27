@@ -669,7 +669,9 @@ export class BeamScene {
 
   /** Base and top of what stands over a point, in metres, where the city is loaded. */
   over(x: number, y: number) {
-    return this.shares.flatMap((share) => (Math.max(Math.abs(x - share.x), Math.abs(y - share.y)) < share.reach + 200 ? share.solid.parts(x - share.x, y - share.y) : []));
+    const found: ReturnType<Blocks["parts"]> = [];
+    for (const { x: east, y: north, reach, solid } of this.shares) if (Math.max(Math.abs(x - east), Math.abs(y - north)) < reach + 200) found.push(...solid.parts(x - east, y - north));
+    return found;
   }
 
   /** Whether there is water at a point, to 20 m. */

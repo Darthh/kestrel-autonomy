@@ -2,9 +2,7 @@
 // The built site is a zip on the end of the program's own file (python -m kestrel_tools.app puts it there), mapped into
 // memory. Requests to kestrel-autonomy.com are answered out of it, so the pages open without a network. What is not in
 // there goes to the real site, above all /api/: the pages have that site's own address, so accounts, races and shared
-// flights work as they do in a browser.
-//
-//   Kestrel.exe [a zip to use instead]
+// flights work as they do in a browser. For the same reason it takes no other files than its own.
 #include <windows.h>
 // Needs windows.h first.
 #include <dwmapi.h>
@@ -296,7 +294,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
   try {
     std::array<wchar_t, 32768> self{};
     GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size()));
-    App app(__argc > 1 ? std::filesystem::path(__wargv[1]) : std::filesystem::path(self.data()));
+    App app(self.data());
     app.open(instance);
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
