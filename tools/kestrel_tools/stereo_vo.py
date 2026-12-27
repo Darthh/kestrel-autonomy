@@ -128,6 +128,7 @@ class StereoOdometry:
                 left_img, right_img = self.rectify(path, 0), self.rectify(right[t_ns], 1)
                 if prev is not None:
                     t_prev, prev_img, pts, xyz = prev
+                    self.interval = t_prev, t_ns
                     T_rect, inliers = self.motion(prev_img, left_img, pts, xyz)
                     dt = (t_ns - t_prev) * 1e-9
                     if T_rect is not None and 0.0 < dt < 0.2:

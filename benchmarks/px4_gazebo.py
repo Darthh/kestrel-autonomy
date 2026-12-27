@@ -9,7 +9,6 @@ tells PX4's own log.
 import argparse
 import math
 import os
-import random
 import subprocess
 import tempfile
 import time
@@ -177,7 +176,6 @@ def main():
     parser.add_argument("case", choices=("survey", "gps_loss", "survey_fast"))
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
-    random.seed(args.seed)
     speed = 100 if args.case == "survey_fast" else 1
     lost = done = None
     with tempfile.TemporaryDirectory() as folder:

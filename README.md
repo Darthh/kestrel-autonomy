@@ -65,7 +65,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Capability | Implementation |
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
-| GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser or a [radar altimeter that sees through false echoes](docs/REFERENCE.md#radar-altimeter-and-false-echoes), optical flow, lidar, and camera-to-orthophoto map matching. |
+| GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser or a [radar altimeter that sees through false echoes](docs/REFERENCE.md#radar-altimeter-and-false-echoes), optical flow, lidar, camera-to-orthophoto map matching, and whole flights on [camera frames made from real aerial photos](docs/SLAM.md#flying-on-camera-frames). |
 | Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes or drifts, motor-failure isolation from IMU residuals, a camera and an IMU that are held against each other and settled by GPS, slow-spoof CUSUM that tells a spoofer from a bad camera or compass, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Average touchdown error on a pitching deck drops from 0.27 m to 0.007 m; with GPS jammed it drops from 4.3 m to 0.015 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
@@ -162,8 +162,13 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
 | `ew_transit` | Known GPS jammer between home and the survey | Transit routes around it: **0 s** without GPS |
 | `map_nav_mission_bay` | VTOL over Mission Bay without GPS or VO | Camera matched to the real aerial photo; lands within 10.5 m |
+| `camera_flight` | No GPS from take-off to landing, on frames made from a real aerial photo and matched with a map of another capture | Finishes, never more than 12 m off; lands within 5.9 m. Over 24 longer flights in different wind and light the error is **2.0 m** RMS |
 
 Across the scenarios where the filter is told the truth, ensemble NEES averages about **3.0** against an ideal of 3.00. The full tables are in [Scenarios and results](docs/REFERENCE.md#scenarios-and-results).
+
+![What the camera of a flight without GPS saw, with the corners it tracked, over the same ground on the drone's older map](docs/assets/camera-flight.jpg)
+
+*Four moments of `camera_flight`: what the camera saw and tracked, and below it the drone's map, a coarser photo of another capture. The same tracking code measures a real drone's velocity to [0.05 m/s from its own frames](docs/SLAM.md#on-a-real-drones-frames).*
 
 ### Against other simulators
 
@@ -308,7 +313,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 - **Automated test scope.** CI runs the embedded build on the host. PX4 software-in-the-loop tests cover a two-minute GPS-denied survey on Kestrel's estimate and a separate takeoff, hover and landing using the MAVLink HIL protocol.
 - **Ground-station link tested by script.** The MAVLink mission and command endpoint is flown by a pymavlink ground station in tests; QGroundControl itself has not been connected.
 - **DIS is Entity State only.** No Fire, Detonation or other PDUs (the drones are unarmed), no HLA RTI, and only one federate aircraft at a time becomes the swarm's intruder. Checked against its own decoder, an independent Python one and `opendis`, not yet against VBS4 or VR-Forces.
-- **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry; atlas matching defaults to one photo. A [separate camera raster and reusable SLAM maps](docs/SLAM.md) are optional.
+- **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry, and by default so are the camera's velocities. [`camera_flight`](docs/SLAM.md#flying-on-camera-frames) navigates on real pixels instead, but its frames are made from an aerial photo, and its map matching has not been tried on frames that a drone took outdoors.
 
 The [full list](docs/REFERENCE.md#limitations-and-next-steps) covers each model's assumptions.
 

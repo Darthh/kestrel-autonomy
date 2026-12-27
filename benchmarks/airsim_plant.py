@@ -85,19 +85,21 @@ class Runtime:
         self.folder.cleanup()
 
 
+def signals(speeds):
+    """Rotor speeds as its actuators take them: shares of full thrust."""
+    return {f"{n}_actuator": float((s / AIR["max_rotor_rad_s"])**2) for n, s in zip(NAMES, speeds)}
+
+
 class AirSim:
     name = "ProjectAirSim"
 
-    def __init__(self, wind=None, port=None):
-        self.sim, self.wind, self.k = Runtime("manual", port or 20000 + 2 * (os.getpid() % 5000)), wind, 0
-
-    def signal(self, speeds):
-        self.sim.drone.set_control_signals({f"{n}_actuator": float((s / AIR["max_rotor_rad_s"])**2) for n, s in zip(NAMES, speeds)})
+    def __init__(self, wind=None):
+        self.sim, self.wind, self.k = Runtime("manual", 20000 + 2 * (os.getpid() % 5000)), wind, 0
 
     def step(self, speeds):
         if self.wind and self.k == round(self.wind[0] / DT):
             self.sim.world.set_wind_velocity(self.wind[1], 0.0, 0.0)
-        self.signal(speeds)
+        self.sim.drone.set_control_signals(signals(speeds))
         self.k += 1
         return self.sim.step()
 
@@ -109,7 +111,7 @@ def free_run(speeds, seconds):
     """(Simulated, wall) seconds with the clock that its documentation says runs as fast as the processor allows."""
     sim = Runtime("manual", clock="engine-driven")
     try:
-        sim.drone.set_control_signals({f"{n}_actuator": float((s / AIR["max_rotor_rad_s"])**2) for n, s in zip(NAMES, speeds)})
+        sim.drone.set_control_signals(signals(speeds))
         first, start = sim.world.get_sim_time(), time.perf_counter()
         time.sleep(seconds)
         return (sim.world.get_sim_time() - first) / 1e9, time.perf_counter() - start

@@ -125,15 +125,11 @@ def score(runs, mission):
                 elif "times_real_time" in first:
                     numbers["times_real_time"] = first["times_real_time"]
             else:
-                numbers = physics(flights[0], sims_reference(by, case), mission)
+                numbers = physics(flights[0], by[case][REFERENCE][0], mission)
             out[case][sim] = {k: round(v, 5) if isinstance(v, float) else v for k, v in numbers.items()}
     for v in mission["physics"]["climb"]["speeds"]:
         out.setdefault(f"climb_{v:g}", {})["wind_tunnel"] = {"rotor_share": round(climb_reference(mission, v), 5)}
     return out
-
-
-def sims_reference(by, case):
-    return by[case][REFERENCE][0]
 
 
 def number(x, digits=2):

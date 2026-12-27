@@ -181,6 +181,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"gps_vel_sigma", &SensorSpec::gps_vel_sigma},
     {"baro_sigma", &SensorSpec::baro_sigma},       {"mag_sigma", &SensorSpec::mag_sigma},
     {"vo_sigma", &SensorSpec::vo_sigma},           {"vo_bias_sigma", &SensorSpec::vo_bias_sigma},
+    {"vo_rate", &SensorSpec::vo_rate},
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
     {"vo_delay", &SensorSpec::vo_delay},           {"drag_k", &SensorSpec::drag_k},
     {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
@@ -269,7 +270,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "agent_returns", "agent_failures", "battery_swap", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "formation", "formation_spacing", "formation_speed", "formation_route", "ground_targets",
-      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
+      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "camera_flight", "camera_mount_error", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_ct", "rotor_lift", "rotor_height_m", "body_cda",
@@ -342,6 +343,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.map_source = c.text("map_source", "");
   s.map_camera_alt = integer(c, "map_camera_alt", 0, 0, 1) != 0;
   require(!s.map_camera_alt || !s.map_source.empty(), "map_camera_alt needs an atlas map_source");
+  s.camera_flight = integer(c, "camera_flight", 0, 0, 1) != 0;
+  require(!s.camera_flight || !s.map_source.empty(), "camera_flight needs an atlas map_source");
+  s.camera_mount_error = c.number("camera_mount_error", s.camera_mount_error);
+  require(s.camera_mount_error >= 0.0 && s.camera_mount_error <= 5.0, "camera_mount_error must be in [0, 5] degrees");
   s.airspeed = c.number("airspeed", 0.0) != 0.0;
   s.airspeed_faults = parseWindows(c, "airspeed_faults");
   s.airspeed_fault_scale = c.number("airspeed_fault_scale", s.airspeed_fault_scale);
@@ -949,6 +954,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.filter == "eskf" || s.filter == "ieskf" || s.filter == "ukf" || s.filter == "iekf",
           "filter must be eskf, ieskf, ukf or iekf");
   require(s.gyro_stuck_axis >= 0 && s.gyro_stuck_axis <= 2, "gyro_stuck_axis must be 0, 1 or 2");
+  require(s.sensors.vo_rate >= 2.0 && s.sensors.vo_rate <= s.sensors.imu_rate, "vo_rate must be from 2 Hz to imu_rate");
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");

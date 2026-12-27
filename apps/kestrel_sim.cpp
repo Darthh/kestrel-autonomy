@@ -23,6 +23,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -102,6 +103,19 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
 
   closeOutput(events, out_dir / "events.csv");
+  if (!result.camera.empty()) {
+    std::ofstream camera = openOut(out_dir / "camera.csv");
+    camera << "t,tracks,used,vx,vy,vz,sx,sy,sz,tvx,tvy,tvz,water,turn,map_tried,map_en,map_ee\n";
+    for (const CameraLook& look : result.camera) {
+      const Vec3 none = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
+      const Vec3 v = look.v.value_or(none), sigma = look.v ? look.sigma : none;
+      const Vec2 map = look.map_error.value_or(none.head<2>());
+      camera << look.t << ',' << look.tracks << ',' << look.used;
+      for (const Vec3& row : {v, sigma, look.true_v}) camera << ',' << row.x() << ',' << row.y() << ',' << row.z();
+      camera << ',' << look.water << ',' << look.turn << ',' << look.map_tried << ',' << map.x() << ',' << map.y() << '\n';
+    }
+    closeOutput(camera, out_dir / "camera.csv");
+  }
   std::ofstream summary = openOut(out_dir / "summary.json");
   summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
           << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed

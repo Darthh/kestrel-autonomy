@@ -23,6 +23,8 @@
 namespace py = pybind11;
 void bindFlightWorld(py::module_& m);
 void bindRender(py::module_& m);
+void bindCamera(py::module_& m);
+py::dict cameraView(const kestrel::CameraNav& nav);
 using namespace kestrel;
 
 namespace {
@@ -154,6 +156,19 @@ class Flight {
     return d;
   }
 
+  // Where the drone really is: position, attitude (w, x, y, z) and velocity.
+  py::tuple truth() const {
+    const TruthState& x = agent_.truth();
+    return py::make_tuple(py::make_tuple(x.p.x(), x.p.y(), x.p.z()), py::make_tuple(x.q.w(), x.q.x(), x.q.y(), x.q.z()),
+                          py::make_tuple(x.v.x(), x.v.y(), x.v.z()));
+  }
+
+  // camera_flight: the latest frame and what came of it.
+  py::object camera() const {
+    if (agent_.cameraNav() == nullptr) return py::none();
+    return cameraView(*agent_.cameraNav());
+  }
+
   double time() const { return agent_.time(); }
   bool done() const { return agent_.done(); }
 
@@ -237,6 +252,7 @@ class Batch {
 PYBIND11_MODULE(kestrel_py, m) {
   bindFlightWorld(m);
   bindRender(m);
+  bindCamera(m);
   m.attr("API_VERSION") = api::kVersion;
   m.attr("_factories") = py::dict();
   m.def("skill_names", &api::skillNames);
@@ -309,6 +325,8 @@ PYBIND11_MODULE(kestrel_py, m) {
       .def("features", &Flight::features)
       .def("request_return", &Flight::requestReturn, py::arg("why") = "requested")
       .def("result", &Flight::result)
+      .def("truth", &Flight::truth)
+      .def("camera", &Flight::camera)
       .def("time", &Flight::time)
       .def("set_vio", &Flight::setVio)
       .def("vio_state", &Flight::vioState)

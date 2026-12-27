@@ -12,6 +12,7 @@ __pycache__/
 data/
 # Raw grey levels decoded from the atlas photos (python -m kestrel_tools.atlas)
 dashboard/live/assets/atlas/*/*.gray
+dashboard/live/assets/atlas/*/camera.json
 node_modules/
 # Made from the .glsl files beside them (npm run shaders)
 dashboard/live/shaders/*.ts
