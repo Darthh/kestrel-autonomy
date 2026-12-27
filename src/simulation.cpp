@@ -162,6 +162,7 @@ struct NavChannel {
 // Telling a bad camera from a bad IMU (judgeCamera). In healthy flights the smoothed NIS stays under 4.5.
 constexpr double kCameraSmoothing = 2.0;    // s
 constexpr double kCameraMisfit = 8.0;       // smoothed NIS of its velocity (3 when all is well)
+constexpr double kCameraUneasy = 5.0;       // smoothed NIS that no healthy camera and IMU reach
 constexpr double kGpsMisfit = 6.0;          // mean NIS of the fixes (3 when all is well)
 constexpr int kCameraFixes = 40;            // fixes heard before GPS has its say
 constexpr double kCameraPenalty = 20.0;     // s a camera found wrong stays out at least
@@ -881,6 +882,9 @@ struct AgentSim::State : NavChannel {
     gps_heard = 0;
     eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->doubtMotion(3.0, 1.0); });
   }
+  // GPS and the compass can both be wrong at once, each for a reason of its own. The camera then still fits the
+  // IMU; with a gyro that drifts it does not.
+  bool imuWithoutBacking() const { return imu_ok && vo_misfit > kCameraUneasy; }
   void blameImu(double t) {
     camera_state = CameraState::Trusted;
     camera_for_good = false;
@@ -905,7 +909,7 @@ struct AgentSim::State : NavChannel {
       } else if (imu_ok && vo_misfit > kCameraMisfit) {
         to(CameraState::Doubted, "camera_doubted", "it disagrees with the IMU, NIS " + fmt(vo_misfit));
         hearGpsAlone();
-      } else if (imu_ok && !gps_health.healthy() && !mag_health.healthy()) {
+      } else if (imuWithoutBacking() && !gps_health.healthy() && !mag_health.healthy()) {
         distrustImu(*this, t, "it disagrees with GPS and with the compass");
       } else if (!imu_ok && !gps_health.healthy()) {
         // A drifting camera got the IMU blamed, and now takes the solution away from GPS.
@@ -934,7 +938,7 @@ struct AgentSim::State : NavChannel {
   // GPS and the GPS-free reference have parted. A spoofed GPS is dropped; a reference led astray by the camera or
   // the compass is set right by GPS instead.
   void judgeGps(double t) {
-    if (!mag_health.healthy()) {  // the compass contradicts the gyro that the reference turns by
+    if (imuWithoutBacking() && !mag_health.healthy()) {  // the compass contradicts the gyro that the reference turns by
       spoof_suspected = -1.0;
       distrustImu(*this, t, "it disagrees with the compass and with GPS");
       restart_reference = t + kArbiterSettle;
