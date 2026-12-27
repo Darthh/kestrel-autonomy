@@ -19,6 +19,10 @@
 // another capture and an elevation map, and never the true pose or velocity.
 namespace kestrel {
 
+inline constexpr double kOverheadCell = 4.0;  // m per pixel of a camera frame laid out for the map, whose own are 4.4 m
+// A camera frame against a map from another capture: peaks are lower and wider.
+inline constexpr MapMatchSpec kOtherCapture{0.6, 0.1, 15.0, 3.0};
+
 // A strapped-down camera that looks straight down through the airframe, image top forward.
 struct FrameSpec {
   Lens lens{320, 240, 160.0, 159.5, 119.5, -0.08};  // 90 x 74 degrees, barrel distortion of 8 % at 45 degrees

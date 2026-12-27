@@ -52,10 +52,7 @@ constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty o
 constexpr double kAvoidTau = 1.0;           // s, time constant for steering onto the avoidance velocity
 constexpr double kAvoidAccel = 5.0;         // m/s^2, most acceleration avoidance may command, across and up or down
 constexpr double kMapFixRate = 0.5;         // Hz, camera-to-map matches while GPS is out
-constexpr double kOverheadCell = 4.0;       // m per pixel of a camera frame laid out for the map, whose own are 4.4 m
 constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image covers too little ground
-// A camera frame against a map from another capture (camera_flight): peaks are lower and wider.
-constexpr MapMatchSpec kOtherCapture{0.6, 0.1, 15.0, 3.0};
 constexpr double kFrameMinHeight = 40.0;    // m above ground; lower, a frame covers too few of the map's pixels
 // Fixes a few seconds apart share the map's registration error (it varies over hundreds of
 // metres), so each is weighted as if it carried more noise than one alone does.
