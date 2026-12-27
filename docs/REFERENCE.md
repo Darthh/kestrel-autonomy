@@ -349,8 +349,10 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | `terrain_nav` | Same losses, over hills with a laser altimeter | `completed` | Terrain matching lets it **finish the survey**; worst error 48 m over 20 seeds, RMSE 3.3 m in the median flight |
 | `terrain_follow` | Survey 40 m above hills up to about 45 m tall | `completed` | 38 to 52 m above the ground, no safety interventions |
 | `gps_glitch` | GPS jumps 80 m for 30 s | `completed` | Gate rejects the glitch; worst error 2.2 m |
-| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 30 s; RMSE at most 4.2 m, worst 13 m |
+| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 35 s; worst error 14 m |
 | `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 9.9 m and up to 44 m: the attack is real |
+| `camera_fault` | Visual odometry reads 50 % too fast, GPS working | `completed` | GPS and the IMU outvote the camera; worst error 2.4 m over 40 seeds (175 m, and the GPS thrown out, before) |
+| `accel_fault` | One accelerometer axis reads 1 m/s² too high | `emergency_land` | Camera and GPS outvote the IMU; it lands in place, worst error 7.3 m |
 | `gnss_raim` | One satellite's range drifts at 0.5 m/s for 300 s | `completed` | RAIM excludes it about 15 s in; worst error 4.7 m, RMSE 0.7 m over 20 seeds |
 | `gnss_tight_raim` | The same drift, tightly coupled | `completed` | RAIM on the filter's innovations excludes it; worst error 2.4 m, RMSE at most 0.43 m over 20 seeds |
 | `gnss_tight_canyon` | Three satellites in view and VO out for 180 s, moving sky, multipath | `completed` | Tightly coupled: **finishes the survey**; worst error 3.7 m, RMSE 0.9 m median and 2.0 m at most over 20 seeds |
@@ -849,6 +851,35 @@ What the first searches found (`nominal`, `gps_denied_survey` and `motor_fdi_dry
 | `slow_spoof` + `vo_loss` | Without the camera the GPS-free reference is too uncertain to expose the spoof, so the vehicle lands up to 190 m from home, sure of its position to 1.3 m | Cannot be detected, so it is reported: `gps_unchecked`, see [Spoofing](#limitations-and-next-steps) |
 | `stuck_gyro` + `changing_wind` | Only when the wind steps as the gyro freezes: the gyro stuck at the fast turn rate of the vehicle's reaction, and the filter turned with it for the 0.5 s before detection. Its heading, tilt and velocity were then wrong, it isolated the magnetometer that disagreed, and the vehicle flew up to 14 km away | Fixed: the filter takes that half second again without the gyro. In 750 flights with a 7.5 m/s wind step at 30 moments, on every filter and for a yaw or a roll gyro, 601 never landed before and all land in place now |
 | `vo_loss` + `stuck_gyro` + `mag_disturbance` (triples) | The filter gave the magnetometer it had already isolated a fresh hearing when the gyro failed, and believed it | Fixed: a sensor isolated before the freeze stays isolated (13 of 20 flights failed, now none). Open with one [navigation channel](#redundant-navigation-channels) when camera, gyro and magnetometer all fail in the same instant: nothing honest is left to measure heading, and 55 of 150 flights failed before and after |
+
+### Every sensor, every way
+
+`sensor_faults` breaks any navigation sensor in any way: `sensor_faults = vo scale 100-300 1.5, gyro.z bias 60-200 0.05`. The sensors are `accel`, `gyro`, `gps`, `baro`, `mag`, `vo` (the camera's velocity) and `range` (the altimeter), with `.x`, `.y` or `.z` for one axis. The kinds are `out`, `stuck`, `bias`, `drift` (per second), `noise` (1 sigma), `scale` and `spikes` (one reading in twenty). `kestrel_tools.faults` flies all of them, each at three strengths:
+
+```bash
+PYTHONPATH=tools python -m kestrel_tools.faults nominal --seeds 1 2 3
+```
+
+A flight survives by the rules of [`combos`](#combinations-of-faults). Each fault lasts 120 s of `nominal`, with GPS, camera and compass otherwise well; 94 faults on 10 seeds:
+
+| Sensor | Survived, one set | Survived, three sets | Faults that still lose a flight (how many of 10) |
+| --- | ---: | ---: | --- |
+| Accelerometer, one axis (m/s²) | 157 of 160 | 160 of 160 | noise 3 (2), spikes 10 (1) |
+| Gyro, one axis (rad/s) | 156 of 160 | 160 of 160 | noise 0.2 (1), spikes 1 (3) |
+| GPS (m) | 140 of 140 | 140 of 140 | — |
+| Barometer (m) | 170 of 170 | 170 of 170 | — |
+| Compass (rad) | 134 of 140 | 140 of 140 | bias 0.1 (3), drift 0.002 (3) |
+| Camera velocity (m/s) | 165 of 170 | 169 of 170 | drift 0.02 (5) |
+| **All** | **922 of 940** | **939 of 940** | |
+
+The full tables, with how soon each fault is noticed, are in [`faults.json`](results/faults.json) (one set of IMU, barometer and compass) and [`faults_redundant.json`](results/faults_redundant.json) (three, of which one fails).
+
+The first time this was flown, 97 of 282 flights were lost. Nearly all had one cause. The test for spoofing compares GPS with a solution that never uses GPS. When the camera, the IMU or the compass was the broken one, that solution went wrong, and the drone threw out a healthy GPS for the rest of the flight. Now the sensors judge each other:
+
+- **Camera against IMU.** Every camera velocity is held against what the IMU says. Their mismatch, smoothed over 2 s, stays below 4.5 in healthy flights and passes 8 when either is broken (`camera_doubted`). The camera is then left out for up to 8 s. If GPS fits the IMU without it, the camera was wrong (`vo_isolated`). If GPS or the compass contradicts the IMU too, the IMU was (`imu_fault`): the filter leans on the other sensors and the vehicle lands. With spare IMUs, the odd one out is found without GPS.
+- **GPS against the GPS-free solution.** The way they part gives the cause away. A spoofer walks the fix steadily over the ground whatever the vehicle does. A camera or heading that is off moves the solution with the vehicle, so its error turns when the vehicle turns. Each cause is weighed by its Bayesian evidence over the last minute, allowing for the small errors every healthy camera has. On one straight leg the two can look alike, so it may wait up to 30 s for a turn, with `gps_unchecked` in the log.
+
+What this costs: a real spoofer is found about 7 s later on `gps_spoof` (31 s after it starts instead of 23, and worst error 14 m instead of 13), and of 240 flights with a spoofer walking at 0.2 to 2 m/s, 4 blamed the camera instead. What it cannot see: a heading or camera that drifts so slowly that it fits the IMU, until it has bent the route.
 
 ### Finding the cause
 
@@ -1605,6 +1636,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `gyro_stuck`, `gyro_stuck_axis` | none, 2 | A gyro axis freezes at its last reading |
 | `gyro_offsets`, `gyro_offset` | none, 0.05 rad/s | Windows in which that axis reads that much too high, still live |
 | `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
+| `sensor_faults` | none | [Any sensor failing in any way](#every-sensor-every-way): `sensor[.axis] kind start-end [amount]`, comma separated |
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
 | `mag_outages` | none | Windows without a magnetometer. One that covers 0 s starts the drone at an unknown heading |
 | `gps_velocity`, `gps_vel_sigma` | 0, 0.1 m/s | The receiver also gives its velocity, with that noise per axis (not with `gnss_tight`, which fuses range rates already) |
