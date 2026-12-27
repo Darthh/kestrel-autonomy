@@ -856,8 +856,16 @@ struct AgentSim::State : NavChannel {
   int refusing() const { return !gps_health.healthy() + !mag_health.healthy() + !baro_health.healthy(); }
   // The camera has contradicted the IMU, and now something else does too: two against one.
   bool imuAlone() const { return refusing() > refused_before || (gps_heard >= 15 && gps_misfit > kGpsMisfit); }
+  // From here on GPS is judged without the camera, which may have bent the motion estimate already.
+  void hearGpsAlone() {
+    refused_before = refusing();
+    gps_misfit = 0.0;
+    gps_heard = 0;
+    eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->doubtMotion(3.0, 1.0); });
+  }
   void blameImu(double t) {
     camera_state = CameraState::Trusted;
+    camera_for_good = false;
     camera_since = t;
     distrustImu(*this, t, "it disagrees with the camera and with another sensor");
   }
@@ -878,9 +886,15 @@ struct AgentSim::State : NavChannel {
         });
       } else if (imu_ok && vo_misfit > kCameraMisfit) {
         to(CameraState::Doubted, "camera_doubted", "it disagrees with the IMU, NIS " + fmt(vo_misfit));
-        refused_before = refusing();
-        gps_misfit = 0.0;
-        gps_heard = 0;
+        hearGpsAlone();
+      } else if (imu_ok && !gps_health.healthy() && !mag_health.healthy()) {
+        distrustImu(*this, t, "it disagrees with GPS and with the compass");
+      } else if (!imu_ok && !gps_health.healthy()) {
+        // A drifting camera got the IMU blamed, and now takes the solution away from GPS.
+        camera_for_good = true;
+        to(CameraState::Isolated, "vo_isolated", "GPS disagrees with it, and the IMU was not the only one at fault");
+        hearGpsAlone();
+        gps_health.clear();
       }
     } else if (camera_state == CameraState::Doubted) {
       if (imuAlone()) {
@@ -892,7 +906,7 @@ struct AgentSim::State : NavChannel {
         to(CameraState::Trusted, "camera_trusted", "there is no GPS to judge it by");
         distrustImu(*this, t, "it disagrees with the camera, and there is no GPS to say which is wrong");
       }
-    } else if (!camera_for_good && imu_ok && imuAlone()) {
+    } else if (imu_ok && imuAlone()) {
       blameImu(t);
     } else if (!camera_for_good && t - camera_since > kCameraPenalty && vo_misfit < 0.6 * kCameraMisfit) {
       to(CameraState::Trusted, "vo_readmitted", "NIS " + fmt(vo_misfit));
@@ -917,6 +931,7 @@ struct AgentSim::State : NavChannel {
       if (camera_wrong) {
         camera_state = CameraState::Isolated;
         camera_for_good = true;
+        hearGpsAlone();
         events.push_back({t, "vo_isolated", "its bias or scale explains how GPS and the camera part"});
       } else {
         events.push_back({t, "compass_isolated", "a wrong heading explains how GPS and the reference part"});
