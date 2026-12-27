@@ -35,8 +35,8 @@ def test_faults_that_do_not_fit_are_skipped_with_a_reason():
     kept, skipped = combos.applicable("gps_denied_survey")
     assert "gps_outage" not in [f.name for f in kept] and "slow_spoof" in [f.name for f in kept]
     assert any(s.startswith("gps_outage:") and "gps_outages" in s for s in skipped)
-    assert any(s.startswith("motor_failure:") and "rotor_model" in s for s in skipped)
-    assert "motor_failure" in [f.name for f in combos.applicable("motor_fdi_dryden_hex")[0]]
+    assert "motor_failure" in [f.name for f in kept]
+    assert any(s.startswith("motor_failure:") and "airframe" in s for s in combos.applicable("vtol_survey")[1])
     pairs = [c for c in combos.combos_of(kept, 2) if len(c) == 2]
     assert (BY_NAME["frozen_baro"], BY_NAME["biased_baro"]) not in pairs, "one barometer cannot have both"
 

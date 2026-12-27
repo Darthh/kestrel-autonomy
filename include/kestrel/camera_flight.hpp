@@ -38,13 +38,13 @@ class PhotoCamera {
               std::uint64_t seed);
   // The picture whose middle row is exposed at `t`. `rate` is the true body rate, rad/s.
   GreyImage shoot(double t, const TruthState& truth, const Vec3& rate, const Terrain& terrain);
-  const FrameSpec& spec() const { return spec_; }
+  double water() const { return water_; }  // share of the last picture that is water
 
  private:
   FrameSpec spec_;
   std::shared_ptr<const PhotoGround> photo_;
   std::shared_ptr<const AtlasSite> site_;
-  double light_, gain_ = 1.0;
+  double light_, gain_ = 1.0, water_ = 0.0;
   Lens lens_;    // the true one, not quite as calibrated
   Mat3 mount_;   // camera to body, likewise
   std::vector<Vec3> rays_;  // body frame, at the nodes of a coarse grid

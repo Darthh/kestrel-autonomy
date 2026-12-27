@@ -42,14 +42,15 @@ std::optional<double> groundAlong(const Terrain& terrain, const Vec3& from, cons
 
 }  // namespace
 
-float PhotoGround::at(double north, double east, int level) const {
-  const Level& im = levels[static_cast<std::size_t>(level)];
+Vec2 PhotoGround::pixel(double north, double east) const {
   const std::array<double, 6> terms{1.0, north, east, north * east, north * north, east * east};
-  double x = 0.0, y = 0.0;
-  for (std::size_t i = 0; i < terms.size(); ++i) {
-    x += column[i] * terms[i];
-    y += row[i] * terms[i];
-  }
+  Vec2 out = Vec2::Zero();
+  for (std::size_t i = 0; i < terms.size(); ++i) out += terms[i] * Vec2(column[i], row[i]);
+  return out;
+}
+
+float PhotoGround::at(double x, double y, int level) const {
+  const Level& im = levels[static_cast<std::size_t>(level)];
   const double scale = 1.0 / (1 << level);
   x = (x + 0.5) * scale - 0.5;
   y = (y + 0.5) * scale - 0.5;
@@ -79,14 +80,15 @@ PhotoCamera::PhotoCamera(const FrameSpec& spec, std::shared_ptr<const PhotoGroun
 GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate, const Terrain& terrain) {
   const int w = lens_.width, h = lens_.height, columns = w / kNode + 1, rows = h / kNode + 1;
   const double exposure = std::min(spec_.exposure / light_, spec_.longest);
-  // Where each node of the grid looks when its row starts and ends its exposure, north and east, and how wet it is there.
+  // The photo's pixel that each node of the grid looks at when its row starts and ends its exposure, and how wet it is there.
   struct Node {
-    Eigen::Array4f ground = Eigen::Array4f::Zero();
+    Eigen::Array4f look = Eigen::Array4f::Zero();
     float wet = 0.0F;
     bool ok = false;
   };
   std::vector<Node> nodes(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
   double smear = 0.0;
+  water_ = 0.0;
   const double height = std::max(0.3, -truth.p.z() - terrain.height(truth.p.x(), truth.p.y()));
   const double pixel = height / lens_.focal;  // m on the ground
   for (int r = 0; r < rows; ++r) {
@@ -111,9 +113,11 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
       }
       if (!ok) continue;
       node.ok = true;
-      node.ground = {static_cast<float>(hit[0].x()), static_cast<float>(hit[0].y()), static_cast<float>(hit[1].x()), static_cast<float>(hit[1].y())};
+      const Vec2 start = photo_->pixel(hit[0].x(), hit[0].y()), end = photo_->pixel(hit[1].x(), hit[1].y());
+      node.look = {static_cast<float>(start.x()), static_cast<float>(start.y()), static_cast<float>(end.x()), static_cast<float>(end.y())};
       const double wet = site_->wetAt(hit[0].x(), hit[0].y());
       node.wet = wet > 0.0 ? static_cast<float>(wet) : 0.0F;
+      water_ += node.wet / static_cast<float>(nodes.size());
       smear = std::max(smear, (hit[1] - hit[0]).head<2>().norm() / pixel);
     }
   }
@@ -125,7 +129,8 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
   const double age = t / kWaveLife - std::floor(t / kWaveLife);
   const double strength = 1.0 - std::abs(2.0 * age - 1.0);
   const Vec2 downwind = truth.wind.head<2>().norm() > 0.1 ? Vec2(truth.wind.head<2>().normalized()) : Vec2(1.0, 0.0);
-  const Vec2 drift = kWaveSpeed * kWaveLife * downwind;
+  const Vec2 far = truth.p.head<2>() + kWaveSpeed * kWaveLife * downwind;
+  const Vec2 drift = photo_->pixel(far.x(), far.y()) - photo_->pixel(truth.p.x(), truth.p.y());
   const Vec2 first = -(age - 0.5) * drift, second = -((age < 0.5 ? age + 0.5 : age - 0.5) - 0.5) * drift;
 
   const double collected = spec_.well * light_ * exposure / spec_.exposure;  // electrons in a white pixel
@@ -141,16 +146,16 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
       const Node &a = n[0], &b = n[1], &d = n[columns], &e = n[columns + 1];
       double grey = 200.0;  // haze at the horizon
       if (a.ok && b.ok && d.ok && e.ok) {
-        const Eigen::Array4f g = (1 - fr) * ((1 - fc) * a.ground + fc * b.ground) + fr * ((1 - fc) * d.ground + fc * e.ground);
+        const Eigen::Array4f g = (1 - fr) * ((1 - fc) * a.look + fc * b.look) + fr * ((1 - fc) * d.look + fc * e.look);
         const float wet = (1 - fr) * ((1 - fc) * a.wet + fc * b.wet) + fr * ((1 - fc) * d.wet + fc * e.wet);
         double total = 0.0;
         for (int k = 0; k < looks; ++k) {
           const float share = (static_cast<float>(k) + 0.5F) / static_cast<float>(looks);
-          const double north = g[0] + share * (g[2] - g[0]), east = g[1] + share * (g[3] - g[1]);
-          double value = photo_->at(north, east, level);
+          const double px = g[0] + share * (g[2] - g[0]), py = g[1] + share * (g[3] - g[1]);
+          double value = photo_->at(px, py, level);
           if (wet > 0.0F && value >= 0.0) {
-            const double x = photo_->at(north + first.x(), east + first.y(), level), y = photo_->at(north + second.x(), east + second.y(), level);
-            if (x >= 0.0 && y >= 0.0) value += wet * (strength * x + (1.0 - strength) * y - value);
+            const double old = photo_->at(px + first.x(), py + first.y(), level), fresh = photo_->at(px + second.x(), py + second.y(), level);
+            if (old >= 0.0 && fresh >= 0.0) value += wet * (strength * old + (1.0 - strength) * fresh - value);
           }
           total += value >= 0.0 ? value : kMiddleGrey;
         }

@@ -107,7 +107,7 @@ CATALOGUE = (
     Fault("strong_wind", ("wind_speed={6:12}", "wind_from={0:360}", "wind_gust={0.5:2}")),
     Fault("changing_wind", ("wind_changes={3:12} {0:360}@{30:250}",)),
 )
-DEFAULTS = {"airframe": "multirotor", "rotor_model": "0"}
+DEFAULTS = {"airframe": "multirotor", "rotor_model": "1"}
 LANDS_IN_PLACE = ("gyro_stuck", "motor_failures")  # with these the right answer is to land at once, not to go home
 
 

@@ -264,7 +264,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep",
-      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "gps_velocity", "backup_yaw",
+      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "sensor_faults", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
@@ -406,6 +406,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.gyro_offset = c.number("gyro_offset", s.gyro_offset);
   require(std::abs(s.gyro_offset) <= 10.0, "gyro_offset must be within 10 rad/s");
   s.nav_channels = integer(c, "nav_channels", s.nav_channels, 1, 3);
+  s.sensor_faults = parseSensorFaults(c.text("sensor_faults", "none"));
   s.faulty_channels = integer(c, "faulty_channels", s.faulty_channels, 1, s.nav_channels);
   s.baro_frozen = parseWindows(c, "baro_frozen");
   s.baro_biases = parseWindows(c, "baro_biases");

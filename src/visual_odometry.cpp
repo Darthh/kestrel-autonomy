@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <tuple>
 #include <utility>
 
 #include "kestrel/rng.hpp"
@@ -26,9 +25,22 @@ constexpr int kTrials = 60;
 // Measured on flights over real photographs: with 2.5 the velocity's NEES is 3 (docs/SLAM.md).
 constexpr double kCorrelated = 2.5;
 
-struct Window {
-  std::array<float, static_cast<std::size_t>((2 * kHalfWindow + 1) * (2 * kHalfWindow + 1))> v{}, gx{}, gy{};
-};
+// A square of the image round (x, y), between pixels: the weights are the same for all of it.
+template <int Half>
+using Patch = std::array<float, static_cast<std::size_t>((2 * Half + 1) * (2 * Half + 1))>;
+template <int Half>
+void sample(const Pyramid::Level& im, const Vec2& at, Patch<Half>& out) {
+  constexpr int kSide = 2 * Half + 1;
+  const int c = static_cast<int>(at.x()) - Half, r = static_cast<int>(at.y()) - Half;
+  const auto fx = static_cast<float>(at.x() - Half - c), fy = static_cast<float>(at.y() - Half - r);
+  const float a = (1 - fy) * (1 - fx), b = (1 - fy) * fx, d = fy * (1 - fx), e = fy * fx;
+  for (int i = 0; i < kSide; ++i) {
+    const float* p = &im.v[static_cast<std::size_t>(r + i) * static_cast<std::size_t>(im.width) + static_cast<std::size_t>(c)];
+    const float* q = p + im.width;
+    float* row = &out[static_cast<std::size_t>(i * kSide)];
+    for (int k = 0; k < kSide; ++k) row[k] = a * p[k] + b * p[k + 1] + d * q[k] + e * q[k + 1];
+  }
+}
 
 bool inside(const Pyramid::Level& im, double x, double y, double margin) {
   return x >= margin && y >= margin && x < im.width - 1 - margin && y < im.height - 1 - margin;  // also false for NaN
@@ -48,21 +60,24 @@ bool follow(const Pyramid& a, const Pyramid& b, const Vec2& from, Vec2& to) {
       if (level == 0) return false;
       continue;  // too near the edge at this size: start from the guess at the next
     }
-    Window w;
-    Mat2 H = Mat2::Zero();
-    std::size_t k = 0;
-    for (int dy = -kHalfWindow; dy <= kHalfWindow; ++dy) {
-      for (int dx = -kHalfWindow; dx <= kHalfWindow; ++dx, ++k) {
-        const auto x = static_cast<float>(p.x() + dx), y = static_cast<float>(p.y() + dy);
-        w.v[k] = A.at(x, y);
-        w.gx[k] = 0.5F * (A.at(x + 1, y) - A.at(x - 1, y));
-        w.gy[k] = 0.5F * (A.at(x, y + 1) - A.at(x, y - 1));
-        H(0, 0) += w.gx[k] * w.gx[k];
-        H(0, 1) += w.gx[k] * w.gy[k];
-        H(1, 1) += w.gy[k] * w.gy[k];
+    Patch<kHalfWindow + 1> wide;
+    sample<kHalfWindow + 1>(A, p, wide);
+    Patch<kHalfWindow> v, gx, gy, now;
+    constexpr std::size_t kSide = 2 * kHalfWindow + 1, kWide = kSide + 2;
+    float xx = 0.0F, xy = 0.0F, yy = 0.0F;
+    for (std::size_t r = 0; r < kSide; ++r) {
+      for (std::size_t c = 0; c < kSide; ++c) {
+        const std::size_t k = r * kSide + c, j = (r + 1) * kWide + c + 1;
+        v[k] = wide[j];
+        gx[k] = 0.5F * (wide[j + 1] - wide[j - 1]);
+        gy[k] = 0.5F * (wide[j + kWide] - wide[j - kWide]);
+        xx += gx[k] * gx[k];
+        xy += gx[k] * gy[k];
+        yy += gy[k] * gy[k];
       }
     }
-    H(1, 0) = H(0, 1);
+    Mat2 H;
+    H << xx, xy, xy, yy;
     if (H.determinant() < 1e-3 * sq(H.trace())) {
       if (level == 0) return false;
       continue;
@@ -75,18 +90,16 @@ bool follow(const Pyramid& a, const Pyramid& b, const Vec2& from, Vec2& to) {
         break;
       }
       // The windows' mean difference is taken out: exposure changes between frames.
-      std::array<float, std::tuple_size_v<decltype(w.v)>> d{};
+      sample<kHalfWindow>(B, q, now);
       float mean = 0.0F;
-      k = 0;
-      for (int dy = -kHalfWindow; dy <= kHalfWindow; ++dy) {
-        for (int dx = -kHalfWindow; dx <= kHalfWindow; ++dx, ++k) {
-          d[k] = w.v[k] - B.at(static_cast<float>(q.x() + dx), static_cast<float>(q.y() + dy));
-          mean += d[k];
-        }
+      for (std::size_t k = 0; k < now.size(); ++k) mean += (now[k] = v[k] - now[k]);
+      mean /= static_cast<float>(now.size());
+      float x = 0.0F, y = 0.0F;
+      for (std::size_t k = 0; k < now.size(); ++k) {
+        x += gx[k] * (now[k] - mean);
+        y += gy[k] * (now[k] - mean);
       }
-      mean /= static_cast<float>(d.size());
-      Vec2 g = Vec2::Zero();
-      for (k = 0; k < d.size(); ++k) g += Vec2(w.gx[k], w.gy[k]) * (d[k] - mean);
+      const Vec2 g(x, y);
       const Vec2 step = inverse * g;
       q += step;
       if (step.squaredNorm() < 1e-4) break;
@@ -126,13 +139,6 @@ Vec2 Lens::direction(const Vec2& pixel) const {
   Vec2 d = bent;
   for (int i = 0; i < 8; ++i) d = bent / (1.0 + k1 * d.squaredNorm());
   return d;
-}
-
-float Pyramid::Level::at(float x, float y) const {
-  const int c = std::clamp(static_cast<int>(x), 0, width - 2), r = std::clamp(static_cast<int>(y), 0, height - 2);
-  const float fx = x - static_cast<float>(c), fy = y - static_cast<float>(r);
-  const float* p = &v[static_cast<std::size_t>(r) * static_cast<std::size_t>(width) + static_cast<std::size_t>(c)];
-  return (1 - fy) * ((1 - fx) * p[0] + fx * p[1]) + fy * ((1 - fx) * p[width] + fx * p[width + 1]);
 }
 
 Pyramid::Pyramid(const GreyImage& image, int count) {

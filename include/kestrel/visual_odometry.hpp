@@ -31,7 +31,6 @@ struct Pyramid {
   struct Level {
     int width = 0, height = 0;
     std::vector<float> v;
-    float at(float x, float y) const;  // bilinear; the caller keeps it inside
   };
   std::vector<Level> levels;
   explicit Pyramid(const GreyImage& image, int count = 4);

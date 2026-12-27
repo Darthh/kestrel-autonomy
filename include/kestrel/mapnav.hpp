@@ -53,7 +53,8 @@ struct PhotoGround {
   std::vector<Level> levels;               // full size, then halved
   std::array<double, 6> column{}, row{};   // a local point's pixel: weights of 1, n, e, n e, n n, e e
   double cell = 0.6;                       // m per pixel at full size
-  float at(double north, double east, int level) const;  // 0 to 255; below 0 outside the photo
+  Vec2 pixel(double north, double east) const;     // at full size
+  float at(double x, double y, int level) const;  // the grey level at such a pixel, 0 to 255; below 0 outside the photo
 };
 PhotoGround loadPhotoGround(const std::string& folder);
 

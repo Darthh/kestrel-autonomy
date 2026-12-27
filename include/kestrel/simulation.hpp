@@ -26,6 +26,18 @@ struct CameDown {
   double slope_deg = 0.0;
 };
 
+// One camera frame of camera_flight, and what came of it, beside the truth.
+struct CameraLook {
+  double t = 0.0;
+  int tracks = 0, used = 0;                 // corners followed from the frame before, and those that fit one motion
+  std::optional<Vec3> v;                    // m/s, body frame, the velocity they gave
+  Vec3 sigma = Vec3::Zero(), true_v = Vec3::Zero();
+  double water = 0.0;                       // share of the picture
+  double turn = 0.0;                        // rad/s, the airframe's
+  bool map_tried = false;
+  std::optional<Vec2> map_error;            // m, north and east, when the map gave a fix
+};
+
 struct RunResult {
   std::string outcome;  // completed | rth:<reason> | emergency_land | timeout | diverged
   std::string filter;
@@ -45,8 +57,7 @@ struct RunResult {
   SlungLoad load;              // a slung load's final state (mass 0: none)
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
-  // camera_flight: frames taken in the air, how many gave a velocity, and the tries to find one on the map.
-  int camera_frames = 0, camera_velocities = 0, map_tries = 0, map_matches = 0;
+  std::vector<CameraLook> camera;  // camera_flight: every frame
 };
 
 // One 10 Hz sample of a flight, truth beside estimate: what a run is scored from (scoring.hpp).
