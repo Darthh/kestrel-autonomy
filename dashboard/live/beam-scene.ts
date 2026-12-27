@@ -8,8 +8,8 @@ import { Near } from "./beam-near.ts";
 import * as shader from "./beam-shaders.ts";
 import { shadowMap, skyFragment, skyVertex, surfaces } from "./lighting.ts";
 import type { ShadowMap } from "./lighting.ts";
-import { LEVELS, MARK_STRIDE, landmarkMesh, readLandmarks } from "./landmarks.ts";
-import type { Landmark, LandmarkMesh } from "./landmarks.ts";
+import { LEVELS, MARK_STRIDE, landmarkMesh } from "./landmarks.ts";
+import type { Landmark, LandmarkMesh, LandmarkNews } from "./landmarks.ts";
 import { photoLayers, putPhoto, slanted } from "./photo-layers.ts";
 import { place } from "./streets.ts";
 import type { Loop } from "./streets.ts";
@@ -232,7 +232,8 @@ export interface Piece extends Ball {
   limit: number;
   /** When a camera was last near it. */
   seen: number;
-  build(): Shape;
+  /** Nothing if it is still being made. */
+  build(): Shape | undefined;
   shape?: Shape;
 }
 interface Shape {
@@ -482,7 +483,7 @@ export class BeamScene {
     await bring(photo(12, path + "whole-small.webp"), photo(1, around + "photo-small.webp"));
     const results = await bring(
       photo(12, path + "whole.webp", this.small ? 2016 : undefined),
-      get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then(readLandmarks).then((models) => this.landmarks(models)),
+      get(path + "landmarks.bin").then((r) => r.arrayBuffer()).then((packed) => this.landmarks(packed, arrived)),
       get("assets/beam/props.bin").then((r) => r.arrayBuffer()).then((props) => this.nearby.load(props))
     );
     results.push(...(await bring(photo(1, around + "photo.webp", this.small ? 1600 : undefined))));
@@ -649,7 +650,7 @@ export class BeamScene {
     while (missing.length) {
       const { piece } = missing.pop()!;
       piece.shape = piece.build();
-      this.fresh ||= this.shades(piece);
+      if (piece.shape) this.fresh ||= this.shades(piece);
       if (performance.now() > until) break;
     }
     // Drawing the shadow maps again for every new piece would take longer than the pieces do.
@@ -669,7 +670,9 @@ export class BeamScene {
 
   /** Base and top of what stands over a point, in metres, where the city is loaded. */
   over(x: number, y: number) {
-    return this.shares.flatMap((share) => (Math.max(Math.abs(x - share.x), Math.abs(y - share.y)) < share.reach + 200 ? share.solid.parts(x - share.x, y - share.y) : []));
+    const found: ReturnType<Blocks["parts"]> = [];
+    for (const { x: east, y: north, reach, solid } of this.shares) if (Math.max(Math.abs(x - east), Math.abs(y - north)) < reach + 200) found.push(...solid.parts(x - east, y - north));
+    return found;
   }
 
   /** Whether there is water at a point, to 20 m. */
@@ -913,16 +916,44 @@ export class BeamScene {
     });
   }
 
-  /** Set up the table of what the landmarks are made of, and one piece for each. */
-  landmarks({ materials, models }: Awaited<ReturnType<typeof readLandmarks>>) {
-    const gl = this.gl;
-    for (const model of models) {
-      const [x, y, z] = model.entry.middle;
-      // What only shows its detail from close by is too small to see from afar.
-      const limit = (model.entry.near > 1800 ? SKYLINE : 8000) * (this.small ? 0.6 : 1);
-      this.marks.push({ x, y, z, reach: 500, limit, seen: 0, build: () => this.landmark(landmarkMesh({ materials, models: [model] })) });
-    }
-    const table = landmarkMesh({ materials, models: [] }).materials;
+  /** Have a worker read the landmarks, set up the table of what they are made of, and one piece for each. The worker spreads a
+   *  landmark out when a camera comes near: a ship takes longer than a picture may. */
+  landmarks(packed: ArrayBuffer, arrived: () => void) {
+    const worker = new Worker("./landmark-worker.js"),
+      asked = new Set<number>(),
+      made = new Map<number, LandmarkMesh>();
+    return new Promise<void>((ready, fail) => {
+      worker.onerror = () => fail(new Error("The landmarks did not load"));
+      worker.onmessage = ({ data }: MessageEvent<LandmarkNews>) => {
+        if ("error" in data) return fail(new Error(data.error));
+        if ("mesh" in data) {
+          made.set(data.which, data.mesh); // for build(), which keeps to its time
+          return arrived();
+        }
+        this.materials(data.materials);
+        this.marks = data.places.map(({ middle: [x, y, z], near }, which): Piece => ({
+          // What only shows its detail from close by is too small to see from afar.
+          x, y, z, reach: 500, limit: (near > 1800 ? SKYLINE : 8000) * (this.small ? 0.6 : 1), seen: 0,
+          build: () => {
+            const mesh = made.get(which);
+            if (mesh) {
+              made.delete(which);
+              asked.delete(which);
+              return this.landmark(mesh);
+            }
+            if (!asked.has(which)) worker.postMessage(which);
+            asked.add(which);
+            return undefined;
+          },
+        }));
+        ready();
+      };
+      worker.postMessage(packed, [packed]);
+    });
+  }
+  materials(rows: number[][]) {
+    const gl = this.gl,
+      table = landmarkMesh({ materials: rows, models: [] }).materials;
     gl.activeTexture(gl.TEXTURE0 + 10);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, table.length / 8, 0, gl.RGBA, gl.FLOAT, table);

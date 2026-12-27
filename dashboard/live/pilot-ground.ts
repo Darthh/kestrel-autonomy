@@ -105,7 +105,8 @@ export class GroundPainter {
   cast(sheet: Sheet, { ring, holes, top, rise, fence, across }: Solid) {
     const add = (path: Path2D, points: number[][]) => {
       points.forEach(([x, y], i) => path[i ? "lineTo" : "moveTo"](x, y));
-      path.closePath();
+      // Not closePath(), which takes longer the more is in the path: seconds for a town. Round caps and joins look the same.
+      path.lineTo(points[0][0], points[0][1]);
     };
     // Everything turns the same way, so that overlaps never cancel out. Courtyards turn the other way.
     const turned = (points: number[][], way: number) => {

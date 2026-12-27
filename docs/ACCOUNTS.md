@@ -9,7 +9,7 @@
 - **Username.** 3 to 20 letters, numbers or underscores, each only once whatever its case. Other people see it over your drone and beside your race times in KestrelBeam. Signing in takes the username or the email. Google does not give one, so whoever comes with Google, or has an account from before there were usernames, is asked to choose one before going on. It is chosen once. Names that start with Guest, Admin, Moderator or Kestrel, or look like an AI pilot's, are refused.
 - **A forgotten password.** The same code sets a new one and signs out every other browser.
 - **Twenty minutes free.** The time counts on every page but the landing page, the policies and the sign-in page, while the page is on screen. Then the form comes up over the page, which stays as it was. The time is not given again on the next visit.
-- **Twenty minutes without input.** Anyone, signed in or not, goes back to the landing page. A notice counts down the last minute. Mouse, keys, touch and gamepad all count as input.
+- **Twenty minutes without input.** Anyone, signed in or not, goes back to the landing page. A notice counts down the last minute. Mouse, keys, touch and gamepad all count as input. The [Windows app](APP.md) stays where it is.
 
 ## What it is made of
 

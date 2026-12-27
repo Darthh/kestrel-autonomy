@@ -255,6 +255,23 @@ if(EMSCRIPTEN)
                       -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,HEAPF64)
 endif()
 
+# Kestrel as a Windows program (docs/APP.md). It needs the site too: python -m kestrel_tools.app.
+option(KESTREL_APP "Build the Windows app" OFF)
+if(KESTREL_APP)
+  FetchContent_Declare(webview2
+    URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg
+    URL_HASH SHA256=a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b
+    DOWNLOAD_NAME webview2.zip
+    SOURCE_SUBDIR headers-only)
+  FetchContent_MakeAvailable(webview2)
+  add_executable(kestrel_app WIN32 apps/kestrel_app.cpp apps/kestrel_app.rc)
+  target_include_directories(kestrel_app PRIVATE ${webview2_SOURCE_DIR}/build/native/include)
+  target_compile_definitions(kestrel_app PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(kestrel_app PRIVATE ${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib dwmapi shell32 shlwapi ole32 version)
+  # One file that runs on a PC without Visual C++'s libraries.
+  set_target_properties(kestrel_app PROPERTIES OUTPUT_NAME Kestrel MSVC_RUNTIME_LIBRARY MultiThreaded)
+endif()
+
 # Single precision: the navigation filter compiled with float, for parts without a
 # double-precision FPU, and checked for consistency by the same Monte Carlo test as double.
 if(KESTREL_BUILD_TESTS)
