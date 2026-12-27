@@ -25,6 +25,7 @@ void bindFlightWorld(py::module_& m);
 void bindRender(py::module_& m);
 void bindCamera(py::module_& m);
 py::dict cameraView(const kestrel::CameraNav& nav);
+void bindRollout(py::module_& m);
 using namespace kestrel;
 
 namespace {
@@ -253,6 +254,7 @@ PYBIND11_MODULE(kestrel_py, m) {
   bindFlightWorld(m);
   bindRender(m);
   bindCamera(m);
+  bindRollout(m);
   m.attr("API_VERSION") = api::kVersion;
   m.attr("_factories") = py::dict();
   m.def("skill_names", &api::skillNames);

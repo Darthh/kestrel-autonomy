@@ -141,6 +141,41 @@ TEST(RotorAero, StillAirGivesTheSameHoverAndWindPushesTheAirframe) {
   EXPECT_GT(-rc.thrust().z(), 1.15 * kGravity);  // translational lift, which the caller has to allow for
 }
 
+TEST(Propeller, PowerGoesIntoTheAirAndTheBlades) {
+  const Propeller p;
+  EXPECT_NEAR(p.powerRatio(0.0, 0.0, 0.65), 1.0, 1e-6);
+  EXPECT_LT(p.powerRatio(0.0, 0.1, 0.65) / p.thrustRatio(0.0, 0.1), 0.85);  // moving, the same thrust costs less
+  EXPECT_GT(p.powerRatio(0.04, 0.0, 0.65) / p.thrustRatio(0.04, 0.0), 1.2);  // climbing, more
+  EXPECT_GE(p.powerRatio(-1.0, 0.0, 0.65), 0.0);
+}
+
+TEST(RotorAero, SteadyFlightLeansAndDrawsWhatLevelFlightSays) {
+  RotorSpec spec;
+  spec.aero = true;
+  spec.merit = 0.65;
+  spec.thrust_to_weight = 3.0;
+  EXPECT_NEAR(levelFlight(spec, 0.0).tilt, 0.0, 1e-9);
+  EXPECT_NEAR(levelFlight(spec, 0.0).power, 1.0, 1e-6);
+  EXPECT_LT(levelFlight(spec, 6.0).power, 0.97);  // the airspeed's help with the lift, before drag takes over
+  EXPECT_GT(levelFlight(spec, 18.0).power, 1.3);
+  for (const double speed : {6.0, 12.0}) {
+    Rotorcraft rc(spec);
+    rc.settle(0.0);
+    Vec3 v(speed, 0.0, 0.0), ask(0.0, 0.0, -kGravity);
+    for (int k = 0; k < 4000; ++k) {  // hold the speed and the height
+      rc.setAir(v, Rotorcraft::kSeaLevelDensity, 1.0);
+      rc.step(ask, 0.0, 1.0, 1.0, 0.005);
+      const Vec3 a = rc.thrust() + gravityNed();
+      v += a * 0.005;
+      ask -= 0.02 * (a + 2.0 * (v - Vec3(speed, 0.0, 0.0)));
+    }
+    const LevelFlight steady = levelFlight(spec, speed);
+    EXPECT_NEAR(v.x(), speed, 0.05);
+    EXPECT_NEAR(std::acos(rc.attitude().col(2).z()), steady.tilt, 0.01) << speed;
+    EXPECT_NEAR(rc.power(), steady.power, 0.01 * steady.power) << speed;
+  }
+}
+
 TEST(RotorAero, ALowBatteryCapsTheThrust) {
   RotorSpec spec;
   spec.aero = true;

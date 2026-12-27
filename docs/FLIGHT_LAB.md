@@ -123,6 +123,8 @@ Supply aligned, independently recorded SI measurements with columns `t_s,command
 | Profile | Where the numbers come from |
 | --- | --- |
 | `models/crazyflie_2x.cfg`, `models/crazyflie_21_brushless.cfg` | [Crazyflow](https://github.com/learnsyslab/crazyflow)'s parameters identified from the real aircraft: mass, thrust, motor response, drag and torque. Its Crazyflie 2.x inertia is provisional. Hover power is from the maker's flight times of 7 and 10 minutes |
+| `models/crazyflie_21_benchmark.cfg`, `models/crazyflie_21_nanobench.cfg` | Fitted here to recorded flights and [scored on others](#how-well-it-predicts-real-flights) |
+| `models/dji_mavic_3_classic.cfg`, `models/dji_mini_4_pro.cfg`, `models/dji_air_3.cfg` | Hover power and drag from [the maker's data sheet](#aircraft-from-a-data-sheet) |
 | `models/px4_log_quad.cfg` | Fitted here to a quadcopter's public PX4 flight log |
 | `models/euroc_drag.cfg` | Drag only, fitted to recorded flights (below) |
 
@@ -153,6 +155,75 @@ python -m kestrel_tools.profiles data/euroc/V1_01_easy --euroc-drag --holdout da
 The estimator aligns each reference sample to the nearest IMU timestamp within 2.5 ms, removes the recorded accelerometer bias, rotates reference velocity into the IMU frame and averages over 100 ms. It estimates a fixed thrust axis from the training recording and fits lateral specific force against lateral velocity in the perpendicular plane. The assumptions are still indoor air and roughly level flight on average. Both sequences were inspected during development. Only V1_01_easy sets the coefficient and axis.
 
 The example uses 1,435 training windows and 835 evaluation windows. The fitted coefficient is 0.159/s. On V1_02_medium the RMS magnitude of the horizontal acceleration residual was 0.477 m/s², compared with 0.485 m/s² for the generic 0.35/s coefficient. The small improvement is specific to these recordings. Tilt, motion of the sensor relative to the hub, timing and bias errors can affect this comparison. Motor lag, inertia, mass and energy parameters remain generic. The local metrics file includes SHA-256 hashes of all four inputs.
+
+### How well it predicts real flights
+
+`kestrel_tools.predict` starts Kestrel's rotor model at every moment of a recorded flight and lets it fly half a second on the rotor speeds the aircraft recorded, never corrected. The score is how far it ends up from the recorded motion. Aircraft numbers are fitted on some flights and scored on others.
+
+The first test is the [nano-drone benchmark](https://github.com/idsia-robotics/nanodrone-sysid-benchmark) of Busetto et al. ([paper](https://arxiv.org/abs/2512.14450)): a 45 g Crazyflie 2.1 Brushless in motion capture, with its rotor speeds measured. As its protocol says, the fit used the Square, Random and Chirp flights and the score comes from the three Melon flights. The model was committed before it was scored on them. Mean errors after half a second, and added up over its 50 steps:
+
+| Model | Position, m | Velocity, m/s | Attitude, rad | Body rates, rad/s |
+| --- | ---: | ---: | ---: | ---: |
+| Nothing changes | 0.680 / 17.8 | 1.475 / 38.9 | 0.304 / 8.21 | 0.884 / 29.1 |
+| Physics (published) | 0.127 / 2.32 | 0.578 / 10.6 | 0.254 / 5.10 | 0.884 / 29.1 |
+| Neural residual (published) | 0.171 / 4.05 | 0.572 / 12.6 | **0.227** / 6.06 | 0.901 / 35.6 |
+| Physics and neural residual (published) | **0.112** / 2.36 | 0.556 / 10.4 | 0.231 / 6.15 | **0.598** / 29.0 |
+| LSTM (published) | 0.257 / 5.97 | 0.741 / 16.7 | 0.233 / 5.65 | 1.241 / 35.8 |
+| **Kestrel, fitted** | 0.114 / **2.10** | **0.519** / **9.93** | 0.240 / **5.06** | 0.777 / **28.0** |
+| Kestrel, as it flies in the simulator | 0.256 / 3.75 | 1.414 / 26.5 | 0.581 / 16.4 | 3.794 / 96.8 |
+
+Over the whole half second Kestrel has the lowest total error in all four. At its end the hybrid model is better on position and much better on body rates, and all three learned models are better on attitude. After a single step the published physics model is slightly better on velocity (0.0080 against 0.0082). Kestrel's rows are added up the way the benchmark's own script does it, which reproduces the published "nothing changes" row to every digit.
+
+**The last two rows are the same aircraft.** A flight controller keeps the real net moment on an airframe close to zero, so most of the net moment a model works out is the model's own error. The fitted row therefore believes only 16 % of it about the level axes and 25 % about the vertical one, and cancels part of what it sees at the start. Those four shares belong to reading a recording, not to the aircraft. The simulator does not use them. Without them the rotor speeds alone do not say how a small drone turns: attitude and rates come out worse than assuming that nothing changes.
+
+What the training flights showed:
+
+- **Thrust.** With one lift slope (0.30) the blade-element propeller misses the accelerometer by 0.21 m/s², against 0.31 for thrust that only follows rotor speed squared.
+- **Drag** grows in proportion to airspeed, 0.38 /s. A part with speed squared did not show below 3 m/s.
+- **A moment tips the airframe back as it flies**, far stronger than rotor drag at the rotors' real height gives. The fit puts them 61 mm above the centre of mass, more than the arms are long. That is an effective number. It fits the wake of a moving drone leaning back over its rear rotors, but a model of that wake predicted no better, so it was left out.
+- **The recordings have a floor.** Rotor speeds explain 92 to 98 % of what the accelerometer felt, but only 57 to 87 % of what the recorded velocity implies. No model can score below that noise.
+
+The generic airframe was left as it is. A 45 g drone says little about a 1.5 kg one.
+
+The second aircraft is the Crazyflie 2.1 of [NanoBench](https://github.com/syediu/nanobench) ([paper](https://arxiv.org/abs/2603.09908)), 41 g with brushed motors, which recorded motor commands and battery voltage instead of rotor speeds. Fitted on five kinds of trajectory (36 flights) and scored on six others, after half a second:
+
+| Model | Position, m | Velocity, m/s | Attitude, rad | Body rates, rad/s |
+| --- | ---: | ---: | ---: | ---: |
+| Nothing changes | 0.309 | 0.366 | **0.075** | **0.392** |
+| **Kestrel, fitted** | **0.075** | **0.344** | 0.125 | 0.486 |
+| Kestrel, as it flies in the simulator | 0.436 | 2.242 | 0.620 | 9.654 |
+
+From commands Kestrel knows where the drone is going, and not how it turns. Fitted only on the two excitation flights, as the paper splits them, it does worse than "nothing changes" on velocity, attitude and rates (0.255 m, 1.54 m/s, 0.61 rad, 2.12 rad/s): how far to believe the moments depends on how the aircraft is flown. The published table cannot be compared, because the repository holds 107 of the 172 flights it was made from, 20 of them copies. In 42 files a few samples were lost, and no prediction here runs across such a hole. Two things did carry over. Thrust falls with the square of battery voltage, as Kestrel has it (a median miss of 0.11 m/s² over 36 flights, 0.32 without the voltage), and the motors lag by 0.09 s.
+
+All scores are in [prediction.json](results/prediction.json). The recordings are not part of Kestrel: the first set states no licence. With its CSV files in `data/nanodrone`:
+
+```sh
+python -m kestrel_tools.predict fit data/nanodrone/{square,random,chirp}*.csv --profile models/crazyflie_21_brushless.cfg --set mass_kg=0.045 thrust_to_weight=1.813 --hold inertia yaw_moment --shares --output runs/mine.cfg
+python -m kestrel_tools.predict score data/nanodrone/melon*.csv --profile runs/mine.cfg --joined
+```
+
+This gives the scores above to within half a percent; the profile that was scored is [`crazyflie_21_benchmark.cfg`](../models/crazyflie_21_benchmark.cfg). `--plain` scores the aircraft as the simulator flies it, and without `--joined` each flight is scored on its own.
+
+### Aircraft from a data sheet
+
+`python -m kestrel_tools.datasheet` builds an aircraft from some of its maker's published numbers and flies it against the rest. Hover time and pack energy give the hover's power. The range at its stated speed gives the drag. Nothing else is fitted.
+
+| Published number | Maker | Kestrel | Off by |
+| --- | ---: | ---: | ---: |
+| Mavic 3 Classic, minutes at 32.4 km/h | 46 | 52.4 | +14 % |
+| Mavic 3 Enterprise, minutes hovering | 38 | 38.6 | +2 % |
+| Mavic 3 Enterprise, minutes at 32.4 km/h | 45 | 50.7 | +13 % |
+| The same with the EU battery and quiet propellers, minutes hovering | 30 | 33.6 | +12 % |
+| ... and at 32.4 km/h | 36 | 44.0 | +22 % |
+| Mini 4 Pro, minutes at 21.6 km/h | 34 | 34.5 | +1 % |
+| Mini 4 Pro with the Plus battery, minutes hovering | 39 | 35.3 | -9 % |
+| ... minutes at 21.6 km/h | 45 | 40.1 | -11 % |
+| ... km at 44.3 km/h | 25 | 22.3 | -11 % |
+| Air 3, minutes at 28.8 km/h | 46 | 53.4 | +16 % |
+
+These ten set nothing. The average miss is 11 %. The hover times, and the ranges of the Mavic 3 Classic (30 km) and Mini 4 Pro (18 km), were used, so that they come out right says nothing. The Air 3's page gives no speed for its range, so it flies on the generic drag, and that is too much: it would lean 40° at its top speed, past the maker's limit of 35°. The other two lean 32° and 30°. Kestrel leaves out what cameras and computers draw, which flatters the slow flights. Inertia, thrust to weight and the propellers' figure of merit are not published and stay assumed. The numbers and their sources are in [datasheets.json](../models/datasheets.json), the comparison in [datasheet.json](results/datasheet.json).
+
+Every one of these drones lasts longer flying slowly than hovering. Kestrel's battery could not do that, because its drain only grows with speed. `rotor_merit` works the drain out from the rotors instead (see [Rotor aerodynamics](REFERENCE.md#rotor-aerodynamics)).
 
 ## Trainer, runway and flight envelope
 

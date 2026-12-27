@@ -26,6 +26,7 @@ struct RotorSpec {
   double drag_k = 0.16;  // 1/s, rotor drag per unit mass at hover thrust; it grows with rotor speed
   Vec3 body_cda{0.012, 0.012, 0.04};  // m^2, drag coefficient times area of the airframe along each body axis
   double rotor_height = 0.03;         // m, rotor plane above the centre of mass
+  double merit = 0.0;  // the rotors' figure of merit in a hover; above 0, Rotorcraft::power is worked out
   // 1/m, the airframe's sideways drag per unit mass and squared airspeed, as a navigation filter models it.
   double bodyDrag() const { return aero ? 0.25 * 1.225 * (body_cda.x() + body_cda.y()) / mass : 0.0; }
 };
@@ -53,6 +54,15 @@ class Rotorcraft {
   // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
   // front right); even rotors spin counter-clockwise, odd ones clockwise.
   void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
+  // The rotors go steadily from one set of measured speeds (rad/s) to the next over dt: no commands, and no motor
+  // lag to follow. For flying the model over a recording (rollout.hpp). `rotor_ct` and `rotor_radius_m` turn a
+  // speed into a thrust.
+  void stepMeasured(const std::vector<double>& from, const std::vector<double>& to, double dt);
+  // Takes up a recorded attitude and body rates, with the rotors settled at `rotors`: speeds (rad/s) if
+  // `measured`, else throttles.
+  void start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured);
+  // A steady moment on the airframe that nothing here explains (N m, body axes).
+  void setMoment(const Vec3& moment) { moment_ = moment; }
   // The air for the next step, with spec().aero: velocity through it (world frame, m/s), its density
   // (kg/m^3), and the share of full thrust the battery's voltage leaves.
   void setAir(const Vec3& velocity, double density, double supply) {
@@ -75,6 +85,9 @@ class Rotorcraft {
   // every motor were healthy, averaged over the step: the controller's own motor model.
   const std::vector<double>& modelThrust() const { return model_avg_; }
 
+  // Shaft power of the last step over that of a hover at the empty weight in sea-level air. 0 without spec().merit.
+  double power() const { return power_; }
+
   // Mean speed of the rotors by that model, over their speed in a hover. 1 without aerodynamics.
   double rotorSpeed() const;
 
@@ -95,6 +108,8 @@ class Rotorcraft {
 
  private:
   void updateAllocation();
+  // N in still sea-level air at a shaft speed (rad/s).
+  double stillThrust(double speed) const { return sq(speed * spec_.rotor_radius / tip_per_root_newton_); }
   // One substep: the motors toward `cmd` (N per rotor), then the rigid body.
   void integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h);
   // Force (N) and torque (N m) of the air on the rotors and the airframe, body frame.
@@ -114,12 +129,22 @@ class Rotorcraft {
   Vec3 trim_ = Vec3::Zero();  // N m, the rate loop's integral
   Vec3 thrust_avg_ = Vec3::Zero();
   Vec3 air_ = Vec3::Zero();
+  Vec3 moment_ = Vec3::Zero();
   double density_ratio_ = 1.0, supply_ = 1.0;
   double tip_per_root_newton_ = 0.0;  // m/s of blade tip speed per square root of static thrust
   double rotor_inertia_ = 0.0;        // kg m^2, propeller and motor bell
   double spin_ = 0.0;                 // N m s, the rotors' angular momentum along body z
+  double power_ = 0.0;
   bool yaw_lost_ = false;
 };
+
+// Steady level flight at `speed` (m/s) in still sea-level air, with spec.aero: how far the airframe leans, and the
+// shaft power over a hover's (0 without spec.merit).
+struct LevelFlight {
+  double tilt = 0.0;  // rad
+  double power = 0.0;
+};
+LevelFlight levelFlight(const RotorSpec& spec, double speed);
 
 // Ground effect on a rotor (Cheeseman and Bennett): thrust at the same power rises as
 // 1 / (1 - (R / 4z)^2) at height z above the surface. Clamped near the ground.

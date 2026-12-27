@@ -1253,6 +1253,9 @@ A multirotor meets different air at each rotor, and the air changes what the rot
 - **Airframe drag** grows with the square of airspeed (`body_cda`).
 - **Moments** follow from where those forces act: rotors above the centre of mass pitch the nose up in a headwind, rotation is damped, and speeding a rotor up turns the airframe the other way.
 - **Battery voltage** caps the thrust: at 20 % charge the rotors give about three quarters of what a full pack does.
+- **Power**, if `rotor_merit` is set: the battery drains by what the rotors do, pushing air down, climbing, beating drag and turning their own blades. Slow flight then costs less than a hover, as [makers' data sheets](FLIGHT_LAB.md#aircraft-from-a-data-sheet) say it does. By default the drain is `battery_drain_hover` plus `battery_drain_speed2` times speed squared.
+
+[How well this model predicts recorded flights](FLIGHT_LAB.md#how-well-it-predicts-real-flights), including where others do better, is measured on two Crazyflies.
 
 The flight controller is not told any of this. Its rate loop has an integral term that finds steady moments, and it corrects its thrust from what the accelerometer feels, as real autopilots do. The navigation filter's drag model has the airframe's part and the commanded rotor speed, like PX4's. The motor-failure detector learns the steady loads of the air, allows for the rotors' momentum, and wants to see the yaw kick of a rotor that stops.
 
@@ -1739,6 +1742,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `rotor_aero` | 1 | [Rotor aerodynamics](#rotor-aerodynamics) with the rotor model. 0: each rotor gives the thrust it is told to, whatever the air does |
 | `rotor_ct`, `rotor_lift` | 0.0125, 0.53 | Static thrust coefficient of a rotor, and its blade solidity times lift slope |
 | `body_cda`, `rotor_height_m` | by arm length | The airframe's drag areas along the nose, sideways and down (m²; 0.012 0.012 0.04 at 0.25 m arms), and the rotors' height above the centre of mass (0.03 m there) |
+| `rotor_merit` | 0 | The propellers' figure of merit in a hover, 0.6 to 0.7 for small ones. Above 0, the rotors' power drains the battery in place of `battery_drain_speed2` |
 | `motor_failures`, `motor_fail_efficiency` | none, 0 | Rotor failures like `1@150` (single multirotor with `rotor_model`); the share of thrust a failed rotor keeps |
 | `slung_mass`, `cable_length`, `swing_damping` | 0, 3, 0.5 | A load of that many kg on that many metres of cable under a `rotor_model` multirotor, and the damping ratio the controller adds to its swing (0 = none) |
 | `motor_fdi` | 0 | No ESC telemetry: a failed rotor is unreported until the IMU-residual detector isolates it, then treated as dead (needs `rotor_model`) |

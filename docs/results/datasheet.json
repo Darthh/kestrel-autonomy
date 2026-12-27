@@ -1,0 +1,171 @@
+{
+  "assumed": {
+    "rotor_merit": 0.65,
+    "thrust_to_weight": 3
+  },
+  "drones": [
+    {
+      "id": "dji_mavic_3_classic",
+      "name": "DJI Mavic 3 Classic",
+      "sources": [
+        "https://www.dji.com/mavic-3-classic/specs",
+        "https://enterprise.dji.com/mavic-3-enterprise/specs"
+      ],
+      "hover_w": 115.5,
+      "rotor_radius_m": 0.1194,
+      "radius_from": "the model number of its propellers, 9453F",
+      "arm_from": "half the 380.1 mm diagonal the maker gives for the Mavic 3 Enterprise, the same frame",
+      "drag_over_generic": 0.828,
+      "rows": [
+        {
+          "build": "Mavic 3 Classic",
+          "what": "hover, min",
+          "published": 40,
+          "simulated": 40.0,
+          "used": true
+        },
+        {
+          "build": "Mavic 3 Classic",
+          "what": "flight at 32.4 km/h, min",
+          "published": 46,
+          "simulated": 52.4,
+          "used": false
+        },
+        {
+          "build": "Mavic 3 Classic",
+          "what": "range at 50.4 km/h, km",
+          "published": 30,
+          "simulated": 30.2,
+          "used": true
+        },
+        {
+          "build": "Mavic 3 Enterprise",
+          "what": "hover, min",
+          "published": 38,
+          "simulated": 38.6,
+          "used": false
+        },
+        {
+          "build": "Mavic 3 Enterprise",
+          "what": "flight at 32.4 km/h, min",
+          "published": 45,
+          "simulated": 50.7,
+          "used": false
+        },
+        {
+          "build": "Mavic 3 Enterprise, EU battery and quiet propellers",
+          "what": "hover, min",
+          "published": 30,
+          "simulated": 33.6,
+          "used": false
+        },
+        {
+          "build": "Mavic 3 Enterprise, EU battery and quiet propellers",
+          "what": "flight at 32.4 km/h, min",
+          "published": 36,
+          "simulated": 44.0,
+          "used": false
+        }
+      ],
+      "top_speed": {
+        "mps": 21,
+        "simulated_tilt_deg": 31.6,
+        "published_limit_deg": 35
+      }
+    },
+    {
+      "id": "dji_mini_4_pro",
+      "name": "DJI Mini 4 Pro",
+      "sources": [
+        "https://www.dji.com/mini-4-pro/specs"
+      ],
+      "hover_w": 37.9,
+      "rotor_radius_m": 0.0534,
+      "radius_from": "the Mavic 3 Classic's hover efficiency",
+      "arm_from": "estimated from the unfolded size, 298 x 373 mm with propellers",
+      "drag_over_generic": 1.127,
+      "rows": [
+        {
+          "build": "Mini 4 Pro",
+          "what": "hover, min",
+          "published": 30,
+          "simulated": 30.0,
+          "used": true
+        },
+        {
+          "build": "Mini 4 Pro",
+          "what": "flight at 21.6 km/h, min",
+          "published": 34,
+          "simulated": 34.5,
+          "used": false
+        },
+        {
+          "build": "Mini 4 Pro",
+          "what": "range at 40.7 km/h, km",
+          "published": 18,
+          "simulated": 18.0,
+          "used": true
+        },
+        {
+          "build": "Mini 4 Pro, Plus battery",
+          "what": "hover, min",
+          "published": 39,
+          "simulated": 35.3,
+          "used": false
+        },
+        {
+          "build": "Mini 4 Pro, Plus battery",
+          "what": "flight at 21.6 km/h, min",
+          "published": 45,
+          "simulated": 40.1,
+          "used": false
+        },
+        {
+          "build": "Mini 4 Pro, Plus battery",
+          "what": "range at 44.3 km/h, km",
+          "published": 25,
+          "simulated": 22.3,
+          "used": false
+        }
+      ],
+      "top_speed": {
+        "mps": 16,
+        "simulated_tilt_deg": 30.4,
+        "published_limit_deg": 35
+      }
+    },
+    {
+      "id": "dji_air_3",
+      "name": "DJI Air 3",
+      "sources": [
+        "https://www.dji.com/air-3/specs"
+      ],
+      "hover_w": 89.4,
+      "rotor_radius_m": 0.1113,
+      "radius_from": "the Mavic 3 Classic's hover efficiency",
+      "arm_from": "estimated from the unfolded size, 258.8 x 326 mm",
+      "drag_over_generic": 1.0,
+      "rows": [
+        {
+          "build": "Air 3",
+          "what": "hover, min",
+          "published": 42,
+          "simulated": 42.0,
+          "used": true
+        },
+        {
+          "build": "Air 3",
+          "what": "flight at 28.8 km/h, min",
+          "published": 46,
+          "simulated": 53.4,
+          "used": false
+        }
+      ],
+      "top_speed": {
+        "mps": 21,
+        "simulated_tilt_deg": 40.0,
+        "published_limit_deg": 35
+      }
+    }
+  ]
+}
