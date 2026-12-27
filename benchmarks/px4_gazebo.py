@@ -76,10 +76,12 @@ class Pilot:
             if m is None or m.get_srcSystem() != 1:
                 continue
             kind = m.get_type()
+            if hasattr(m, "time_boot_ms"):
+                self.t = max(self.t, m.time_boot_ms / 1e3)
             if kind == "HIL_STATE_QUATERNION":
                 self.see(m)
             elif kind == "LOCAL_POSITION_NED":
-                self.t, self.position = m.time_boot_ms / 1e3, (m.x, m.y, m.z)
+                self.position = m.x, m.y, m.z
             elif kind == "HEARTBEAT" and m.autopilot == mav.MAV_AUTOPILOT_PX4:
                 self.armed = bool(m.base_mode & mav.MAV_MODE_FLAG_SAFETY_ARMED)
             elif kind == "MISSION_ITEM_REACHED":
@@ -91,7 +93,7 @@ class Pilot:
 
     def see(self, m):
         """The camera: the true velocity in the body frame with Kestrel's error model, sent on after its delay."""
-        now = m.time_usec / 1e6
+        now = self.t  # the message's own time is always zero
         if self.camera and now - self.shot >= 1 / CAMERA["hz"] - 1e-3:
             step = min(now - self.shot, 1.0) if self.shot >= 0 else 0.0
             keep = math.exp(-step / CAMERA["bias_time_s"])
@@ -145,10 +147,12 @@ def set_integer(pilot, name, value):
     pilot.link.mav.param_set_send(1, 1, name.encode(), as_float, mav.MAV_PARAM_TYPE_INT32)
 
 
-def read_log(path, origin):
+def read_log(path, origin, camera):
     """Truth, estimate and rotor energy from PX4's log, in metres from the world's origin."""
     from pyulog import ULog
     log = {d.name: d.data for d in ULog(str(path)).data_list if d.multi_id == 0}
+    if camera:  # or the flight would say nothing about flying on it
+        assert log["estimator_status_flags"]["cs_ev_vel"].mean() > 0.5, "PX4 did not use the camera's velocity"
     truth, guess, motors = log["vehicle_local_position_groundtruth"], log["vehicle_local_position"], log["actuator_motors"]
     t = truth["timestamp"] / 1e6
     move = {"x": math.radians(1) * EARTH, "y": math.radians(1) * EARTH * math.cos(math.radians(origin[0]))}
@@ -181,7 +185,8 @@ def main():
         try:
             pilot = Pilot(args.seed, camera=args.case == "gps_loss")
             assert pilot.pump(120, lambda: pilot.position is not None), "no position from PX4"
-            pilot.command(mav.MAV_CMD_SET_MESSAGE_INTERVAL, mav.MAVLINK_MSG_ID_HIL_STATE_QUATERNION, 10000)
+            for message in (mav.MAVLINK_MSG_ID_HIL_STATE_QUATERNION, mav.MAVLINK_MSG_ID_ATTITUDE):
+                pilot.command(mav.MAV_CMD_SET_MESSAGE_INTERVAL, message, 10000)  # 100 a second
             state = pilot.wait("HIL_STATE_QUATERNION")
             origin = (47.397971057728974, 8.546163739800146)  # PX4's default world
             assert abs(state.lat / 1e7 - origin[0]) < 1e-3, f"the world's origin has moved: {state.lat / 1e7} {state.lon / 1e7}"
@@ -211,7 +216,7 @@ def main():
         args.out.mkdir(parents=True, exist_ok=True)
         case = args.case if args.case != "gps_loss" else f"gps_loss-seed{args.seed}"
         (args.out / f"PX4-Gazebo.{case}.ulg").write_bytes(log.read_bytes())
-        rows = read_log(log, origin)
+        rows = read_log(log, origin, args.case == "gps_loss")
     every = 0.5 if lost else 0.2
     keep = np.unique(np.searchsorted(rows[:, 0], np.arange(rows[0, 0], rows[-1, 0], every)))
     save(args.out, "PX4-Gazebo", case, ["t", "n", "e", "d", "en", "ee", "ed", "wh"], rows[keep].round(3).tolist(), gps_lost_s=lost, done_s=done,

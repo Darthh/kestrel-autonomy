@@ -28,6 +28,7 @@ jobs:
         run: |
           pip3 install --break-system-packages --quiet pyulog==1.2.0
           for name in kestrel rotorpy px4; do bash benchmarks/install.sh runs $name; done
+          pip3 install --quiet --target build/for-gazebo numpy  # the image's own Python has none
 
       - uses: actions/cache/restore@v6
         id: airsim
@@ -57,7 +58,7 @@ jobs:
           python3 benchmarks/flights.py runs
           python3 benchmarks/kestrel_plant.py runs
           python3 benchmarks/rotorpy_plant.py runs
-          docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks --entrypoint python3 "$PX4_IMAGE" benchmarks/gazebo_plant.py runs
+          docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks:build/for-gazebo --entrypoint python3 "$PX4_IMAGE" benchmarks/gazebo_plant.py runs
 
       - name: Fly the surveys
         run: |
@@ -68,7 +69,7 @@ jobs:
       - name: Measure speed, one simulator at a time
         run: |
           for plant in kestrel kestrel_simple rotorpy airsim; do python3 benchmarks/speed.py runs $plant; done
-          docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks --entrypoint python3 "$PX4_IMAGE" benchmarks/speed.py runs gazebo
+          docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks:build/for-gazebo --entrypoint python3 "$PX4_IMAGE" benchmarks/speed.py runs gazebo
           python3 benchmarks/px4_gazebo.py runs survey_fast
 
       - if: always()
