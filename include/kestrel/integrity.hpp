@@ -91,4 +91,20 @@ class StuckDetector {
   int axis_ = -1;
 };
 
+// How far a sensor's readings scatter, per axis (1 sigma). It looks at what a reading does not share with a straight
+// line through the two before it: a vehicle moves too smoothly to show there. Only scatter that lasts counts, the least
+// of three half seconds (at 200 Hz) in a row: a single jolt falls into two of them at most.
+class ScatterMeter {
+ public:
+  void update(const Vec3& reading);
+  Vec3 sigma() const { return blocks_[0].cwiseMin(blocks_[1]).cwiseMin(blocks_[2]).cwiseSqrt(); }
+
+ private:
+  static constexpr int kBlock = 100;  // readings
+  Vec3 last_ = Vec3::Zero(), before_ = Vec3::Zero(), sum_ = Vec3::Zero();
+  std::array<Vec3, 3> blocks_{Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};  // variances
+  int seen_ = 0, filled_ = 0;
+  std::size_t next_ = 0;
+};
+
 }  // namespace kestrel
