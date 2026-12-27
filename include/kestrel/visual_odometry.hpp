@@ -49,11 +49,13 @@ struct Tracked {
 std::vector<Tracked> trackPoints(const Pyramid& a, const Pyramid& b, const std::vector<Vec2>& points, const std::vector<Vec2>& guess);
 
 // One tracked corner: where it was as a point in the first camera's frame, where the second picture has
-// it (x / z, y / z), and the time between the two sightings, which a rolling shutter varies by row.
+// it (x / z, y / z), and the time and the camera's turn between the two sightings, by the gyro. With a
+// rolling shutter both depend on the rows.
 struct Sighting {
   Vec3 point = Vec3::Zero();
   Vec2 seen = Vec2::Zero();
   double dt = 0.0;
+  Mat3 turn = Mat3::Identity();  // second camera to first
 };
 
 struct VisualVelocity {
@@ -65,8 +67,8 @@ struct VisualVelocity {
   std::string reason;            // why there is no result
 };
 
-// The velocity that explains most sightings (RANSAC on pairs, then least squares), with the gyro's mean
-// rate over the interval, in the camera's frame. `focal` turns the angles back into pixels.
-VisualVelocity solveVelocity(const std::vector<Sighting>& sightings, const Vec3& rate, double rate_sigma, double focal);
+// The velocity that explains most sightings: RANSAC on pairs, then least squares. `turn_sigma` is the gyro's
+// error over the interval, rad per axis, and `focal` turns angles into pixels.
+VisualVelocity solveVelocity(const std::vector<Sighting>& sightings, double turn_sigma, double focal);
 
 }  // namespace kestrel

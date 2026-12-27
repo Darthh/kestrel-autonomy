@@ -193,7 +193,7 @@ std::vector<Tracked> trackPoints(const Pyramid& a, const Pyramid& b, const std::
   return out;
 }
 
-VisualVelocity solveVelocity(const std::vector<Sighting>& sightings, const Vec3& rate, double rate_sigma, double focal) {
+VisualVelocity solveVelocity(const std::vector<Sighting>& sightings, double turn_sigma, double focal) {
   VisualVelocity out;
   const std::size_t n = sightings.size();
   out.inlier.assign(n, 0);
@@ -208,7 +208,7 @@ VisualVelocity solveVelocity(const std::vector<Sighting>& sightings, const Vec3&
   std::vector<Vec2> b(n);
   for (std::size_t i = 0; i < n; ++i) {
     const Sighting& s = sightings[i];
-    const Mat3 back = expRot(rate * s.dt).transpose();
+    const Mat3 back = s.turn.transpose();
     const Vec3 still = back * s.point;
     const double pixels = focal / std::max(still.z(), 1e-3);
     for (int k = 0; k < 2; ++k) {
@@ -258,9 +258,9 @@ VisualVelocity solveVelocity(const std::vector<Sighting>& sightings, const Vec3&
   const double pixel = sq(kTrackFloor) + squares / (2.0 * out.inliers - 3.0);
   out.cov = sq(kCorrelated) * pixel * information.inverse();
   // An error of the gyro looks like sideways motion of ground that far away.
-  double depth = 0.0;
-  for (std::size_t i = 0; i < n; ++i) depth += out.inlier[i] != 0 ? sightings[i].point.z() / out.inliers : 0.0;
-  out.cov.topLeftCorner<2, 2>() += Mat2::Identity() * sq(depth * rate_sigma);
+  double speed = 0.0;
+  for (std::size_t i = 0; i < n; ++i) speed += out.inlier[i] != 0 ? sightings[i].point.z() / sightings[i].dt / out.inliers : 0.0;
+  out.cov.topLeftCorner<2, 2>() += Mat2::Identity() * sq(speed * turn_sigma);
   out.v = best;
   out.ok = out.cov.allFinite() && out.v.allFinite();
   if (!out.ok) out.reason = "no solution";

@@ -165,7 +165,8 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
 }
 
 void CameraNav::turn(const Vec3& gyro, double dt) {
-  turned_ += gyro * dt;
+  turned_ = (turned_ * expQuat(gyro * dt)).normalized();
+  rate_ = gyro;
   ++samples_;
 }
 
@@ -187,7 +188,8 @@ std::vector<CameraNav::Corner> CameraNav::corners(const Pyramid& image, const Na
 const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyImage& frame, const NavState& estimate, const Terrain& terrain) {
   const auto started = std::chrono::steady_clock::now();
   const double dt = t - last_t_;
-  const Vec3 turned = std::exchange(turned_, Vec3::Zero());
+  const Mat3 turned = std::exchange(turned_, Quat::Identity()).toRotationMatrix();
+  const Vec3 rate_before = std::exchange(last_rate_, rate_);
   const int samples = std::exchange(samples_, 0);
   ++stats_.frames;
   frame_ = frame;
@@ -203,29 +205,31 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
       reason_ = "first picture";
     } else {
       const Mat3 mount = designedMount();
-      const Vec3 rate = mount.transpose() * turned / dt;
-      const Mat3 back = expRot(rate * dt).transpose();
+      const Mat3 turn = mount.transpose() * turned * mount;
       // Look for each corner where the estimate expects it.
       const Vec3 expected = mount.transpose() * (estimate.q.toRotationMatrix().transpose() * estimate.v);
       std::vector<Vec2> from, guess;
       for (const Corner& c : corners_) {
         from.push_back(c.pixel);
-        guess.push_back(spec_.lens.project(back * c.point - expected * dt));
+        guess.push_back(spec_.lens.project(turn.transpose() * c.point - expected * dt));
       }
       const auto found = trackPoints(*before_, now, from, guess);
       std::vector<Sighting> sightings;
+      const auto after = [&](const Vec2& pixel) { return spec_.readout * (pixel.y() / (spec_.lens.height - 1) - 0.5); };  // s from the middle row
       for (std::size_t i = 0; i < found.size(); ++i) {
         if (!found[i].ok) continue;
-        const double row = spec_.readout * (found[i].to.y() - from[i].y()) / (spec_.lens.height - 1);
-        sightings.push_back({corners_[i].point, spec_.lens.direction(found[i].to), dt + row});
+        // Each row is exposed at its own time, while the camera turns at the rate it had in that frame.
+        const double before = after(from[i]), then = after(found[i].to);
+        const Mat3 rows = expRot(-before * (mount.transpose() * rate_before)) * turn * expRot(then * (mount.transpose() * rate_));
+        sightings.push_back({corners_[i].point, spec_.lens.direction(found[i].to), dt + then - before, rows});
         tracks_.push_back({from[i], found[i].to, false});
       }
-      const VisualVelocity solved = solveVelocity(sightings, rate, gyro_sigma_ / std::sqrt(static_cast<double>(samples)), spec_.lens.focal);
+      const VisualVelocity solved = solveVelocity(sightings, gyro_sigma_ * dt / std::sqrt(static_cast<double>(samples)), spec_.lens.focal);
       for (std::size_t i = 0; i < tracks_.size(); ++i) tracks_[i].used = solved.inlier[i] != 0;
       reason_ = solved.reason;
       if (solved.ok) {
-        const Mat3 turn = mount * expRot(0.5 * dt * rate).transpose();
-        velocity_ = Velocity{turn * solved.v, turn * solved.cov * turn.transpose()};
+        const Mat3 half = mount * expRot(0.5 * logRot(turn)).transpose();  // first camera to the body half way
+        velocity_ = Velocity{half * solved.v, half * solved.cov * half.transpose()};
         ++stats_.velocities;
       }
     }

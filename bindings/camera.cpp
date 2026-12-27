@@ -69,12 +69,12 @@ void bindCamera(py::module_& m) {
     }
     return out;
   }, py::arg("a"), py::arg("b"), py::arg("points"), py::arg("guess"), "Where points of image a are in image b: N x 3 (x, y, found).");
-  m.def("solve_velocity", [](const Table<3>& points, const Table<2>& seen, double dt, const Vec3& rate, double rate_sigma, double focal) -> py::object {
+  m.def("solve_velocity", [](const Table<3>& points, const Table<2>& seen, double dt, const Mat3& turn, double turn_sigma, double focal) -> py::object {
     if (points.rows() != seen.rows()) throw std::invalid_argument("one direction per point");
     std::vector<Sighting> sightings;
-    for (Eigen::Index i = 0; i < points.rows(); ++i) sightings.push_back({points.row(i), seen.row(i), dt});
-    const VisualVelocity v = solveVelocity(sightings, rate, rate_sigma, focal);
+    for (Eigen::Index i = 0; i < points.rows(); ++i) sightings.push_back({points.row(i), seen.row(i), dt, turn});
+    const VisualVelocity v = solveVelocity(sightings, turn_sigma, focal);
     return v.ok ? py::object(py::make_tuple(v.v, v.cov, v.inliers)) : py::none();
-  }, py::arg("points"), py::arg("seen"), py::arg("dt"), py::arg("rate"), py::arg("rate_sigma"), py::arg("focal"),
+  }, py::arg("points"), py::arg("seen"), py::arg("dt"), py::arg("turn"), py::arg("turn_sigma"), py::arg("focal"),
      "The camera's velocity from tracked corners: (v, covariance, inliers), or None.");
 }

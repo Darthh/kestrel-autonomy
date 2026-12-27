@@ -94,7 +94,8 @@ class CameraNav {
   std::shared_ptr<const AtlasSite> site_;
   double gyro_sigma_;
   double last_t_ = -1.0;
-  Vec3 turned_ = Vec3::Zero();  // the gyro's sum since the last frame, rad
+  Quat turned_ = Quat::Identity();  // body, since the last frame, by the gyro
+  Vec3 rate_ = Vec3::Zero(), last_rate_ = Vec3::Zero();  // the gyro now, and at the last frame
   int samples_ = 0;
   std::optional<Pyramid> before_;
   std::vector<Corner> corners_;
