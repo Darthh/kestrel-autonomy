@@ -20,7 +20,7 @@ constexpr double kNearestFrame = 0.02, kFurthestFrame = 0.5;  // s between two p
 constexpr double kShore = 0.05;      // share of water at a corner above which the map says it may move
 
 // Here, and one step north, south, east and west.
-const std::array<Vec2, 5> kAround{Vec2(0, 0), Vec2(1, 0), Vec2(-1, 0), Vec2(0, 1), Vec2(0, -1)};
+constexpr std::array<std::array<double, 2>, 5> kAround{{{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
 
 // Camera axes in the airframe, as designed: x to the right wing, y aft, z down.
 Mat3 designedMount() {
@@ -190,9 +190,8 @@ std::vector<CameraNav::Corner> CameraNav::corners(const Pyramid& image, const Na
     if (!s) continue;
     const Vec3 ground = estimate.p + *s * world;
     // Waves move. The map says where they are, as far as the drone knows where it is itself.
-    if (std::any_of(kAround.begin(), kAround.end(), [&](const Vec2& d) {
-          const Vec2 p = ground.head<2>() + position_sigma * d;
-          return site_->wetAt(p.x(), p.y()) > kShore;
+    if (std::any_of(kAround.begin(), kAround.end(), [&](const auto& d) {
+          return site_->wetAt(ground.x() + position_sigma * d[0], ground.y() + position_sigma * d[1]) > kShore;
         })) continue;
     out.push_back({pixel, *s * ray});
   }
@@ -250,7 +249,7 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
         const double crooked = sq(spec_.mount_error) * (solved.v.squaredNorm() + sq(height) * std::max(rate_.squaredNorm(), rate_before.squaredNorm()));
         // The height of the ground gives the speed its scale, and is only as sure as the place it is looked up at.
         double uneven = 0.0;
-        for (const Vec2& d : kAround) uneven = std::max(uneven, std::abs(terrain.height(estimate.p.x() + position_sigma * d.x(), estimate.p.y() + position_sigma * d.y()) - ground));
+        for (const auto& [north, east] : kAround) uneven = std::max(uneven, std::abs(terrain.height(estimate.p.x() + position_sigma * north, estimate.p.y() + position_sigma * east) - ground));
         const double common = crooked + sq(uneven / height) * solved.v.squaredNorm();
         velocity_ = Velocity{half * solved.v, half * solved.cov * half.transpose() + common * Mat3::Identity()};
         ++stats_.velocities;
@@ -278,8 +277,9 @@ MapImage CameraNav::overhead(const NavState& estimate, const Terrain& terrain, d
     for (int c = 0; c < out.pixels; ++c) {
       double sum = 0.0;
       for (int i = 0; i < kSub * kSub; ++i) {
-        const double north = estimate.p.x() + (r - half + (i / kSub + 0.5) / kSub - 0.5) * cell;
-        const double east = estimate.p.y() + (c - half + (i % kSub + 0.5) / kSub - 0.5) * cell;
+        const int down = i / kSub, across = i % kSub;
+        const double north = estimate.p.x() + (r - half + (down + 0.5) / kSub - 0.5) * cell;
+        const double east = estimate.p.y() + (c - half + (across + 0.5) / kSub - 0.5) * cell;
         const Vec3 point = to_camera * (Vec3(north, east, -terrain.height(north, east)) - estimate.p);
         const Vec2 pixel = point.z() > 0.1 ? lens.project(point) : Vec2(-1.0, -1.0);
         const bool seen = pixel.x() >= 0.0 && pixel.y() >= 0.0 && pixel.x() < lens.width - 1 && pixel.y() < lens.height - 1;
@@ -288,7 +288,7 @@ MapImage CameraNav::overhead(const NavState& estimate, const Terrain& terrain, d
           break;
         }
         const double off = (sq(pixel.x() - lens.cx) + sq(pixel.y() - lens.cy)) / (sq(lens.cx) + sq(lens.cy));
-        const auto x = static_cast<std::size_t>(pixel.x() + 0.5), y = static_cast<std::size_t>(pixel.y() + 0.5);
+        const auto x = static_cast<std::size_t>(std::lround(pixel.x())), y = static_cast<std::size_t>(std::lround(pixel.y()));
         sum += frame_.pixels[y * static_cast<std::size_t>(lens.width) + x] / (1.0 - spec_.vignette * off);
       }
       out.values.push_back(sum / (255.0 * kSub * kSub));

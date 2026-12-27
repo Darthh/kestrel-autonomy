@@ -57,6 +57,13 @@ def decode(site: str) -> Path:
     return folder
 
 
+def degrees(lat: float) -> tuple[float, float]:
+    """Metres in a degree north and a degree east on the ellipsoid, as AtlasSite::uv has them."""
+    e2 = 6.6943799901413165e-3
+    d = 1 - e2 * math.sin(math.radians(lat)) ** 2
+    return math.radians(6378137.0) * (1 - e2) / d ** 1.5, math.radians(6378137.0) * math.cos(math.radians(lat)) / math.sqrt(d)
+
+
 def decode_camera(site: str) -> Path | None:
     """Writes camera.gray and camera.json unless they are there. None where KestrelBeam has no photos."""
     import numpy as np
@@ -99,10 +106,7 @@ def decode_camera(site: str) -> Path | None:
             list(pool.map(fill, product(*reach)))
         # Local metres to degrees as AtlasSite::uv does, then to the photos' transverse Mercator pixels.
         spots = np.array([(n, e) for n in np.linspace(-CAMERA_REACH, CAMERA_REACH, 7) for e in np.linspace(-CAMERA_REACH, CAMERA_REACH, 7)])
-        e2, sine = 6.6943799901413165e-3, math.sin(math.radians(lat))
-        d = 1 - e2 * sine * sine
-        north_degree = math.radians(6378137.0) * (1 - e2) / d ** 1.5
-        east_degree = math.radians(6378137.0) * math.cos(math.radians(lat)) / math.sqrt(d)
+        north_degree, east_degree = degrees(lat)
         plane = np.array([transverse(lat + n / north_degree, lon + e / east_degree, meta["base"][1]) for n, e in spots])
         column = (plane[:, 0] - x0 + width / 2) / TILE * TILE_PIXELS - 0.5 - first[1]
         row = (height / 2 - (plane[:, 1] - y0)) / TILE * TILE_PIXELS - 0.5 - first[0]

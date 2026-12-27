@@ -22,7 +22,7 @@ constexpr double kOutlier = 1.0;        // pixels
 constexpr double kTrackFloor = 0.05;    // pixels: no track is trusted to better than this
 constexpr int kTrials = 60;
 // Tracks in one frame err together (blur, a lens a little off), so there is less in them than their number says.
-// Measured on flights over real photographs: with 2.5 the velocity's NEES is 3 (docs/SLAM.md).
+// Set on flights over real photographs, so that the velocity's error is what it is said to be or less (docs/SLAM.md).
 constexpr double kCorrelated = 2.5;
 
 // A square of the image round (x, y), between pixels: the weights are the same for all of it.
@@ -137,7 +137,7 @@ Vec2 Lens::project(const Vec3& point) const {
 Vec2 Lens::direction(const Vec2& pixel) const {
   const Vec2 bent = (pixel - Vec2(cx, cy)) / focal;
   Vec2 d = bent;
-  for (int i = 0; i < 8; ++i) d = bent / (1.0 + k1 * d.squaredNorm());
+  for (int i = 0; i < 20; ++i) d = bent / (1.0 + k1 * d.squaredNorm());
   return d;
 }
 
