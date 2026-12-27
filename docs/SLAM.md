@@ -96,7 +96,7 @@ The [VPAIR sample](https://zenodo.org/records/6473989) has 199 photos that a lig
 
 | | |
 | --- | --- |
-| Pairs of photos that gave a velocity | 194 of 198, 1.2 % off (rms per axis) |
+| Pairs of photos that gave a velocity | 193 of 197, 1.2 % off (rms per axis) |
 | Photos that gave a map fix, asked from 20 m off | 80 of 199, 3.2 m off in the median, never more than 15 m |
 | Fixes when asked kilometres away, where any fix is wrong | 0 of 199 |
 | The whole 9 km on the camera's velocity alone | ends 107 m off, 1.2 % of the way |
@@ -107,7 +107,7 @@ There is no fix for 2.9 km in the middle, over the river, bare fields and an ove
 What this does not show:
 
 - **It is a replay.** The aircraft flew where it flew, and Kestrel only worked out where that was. A small filter in the tool adds up the velocities and the fixes; without an IMU log, Kestrel's own cannot run.
-- **Height and attitude are the aircraft's own.** The sample has no IMU log and no times, so the turn between two photos and the height come from its GPS and inertial navigation. The position does not, apart from the start.
+- **Height and attitude are the aircraft's own.** The sample has no IMU log and no times, so the turn between two photos and the height come from its GPS and inertial navigation. The position does not, apart from the start, where the speed is given too (that first pair is not counted above).
 - **It is higher and faster than the flights here,** with 45 m between photos instead of 1 m, from a better camera.
 - **The map is a strip.** It is put together from views rendered along the same track, 340 m wide, so there is less around it to be mistaken for the right place.
 

@@ -3,8 +3,8 @@
  "track_m": 8980,
  "height_above_ground_m": 320,
  "velocity": {
-  "pairs": 198,
-  "solved": 194,
+  "pairs": 197,
+  "solved": 193,
   "tracks_median": 141.0,
   "error_rms_percent": [
    1.14,

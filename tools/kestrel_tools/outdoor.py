@@ -8,7 +8,7 @@ views rendered from an older orthophoto and an elevation model. The rendered vie
 the code that flies `camera_flight`: corners, tracks and a velocity from each pair, and a match with the map.
 
 The sample has no IMU log and no times. So the turn between two photos and the height come from the aircraft's own
-navigation, and a velocity is judged by the distance it gives between two photos.
+navigation, as does the speed at the start, and a velocity is judged by the distance it gives between two photos.
 """
 
 from __future__ import annotations
@@ -184,7 +184,8 @@ def replay(folder: Path, p: np.ndarray, R: np.ndarray, ground: dict, use_map: bo
                 track.move(body, cov, half)
                 v = half @ body
                 error = half.T @ (v * DT - step)
-                out["steps"].append([i, *error, math.sqrt(np.trace(cov[:2, :2]) / 2) * DT, float(np.linalg.norm(step)), tracks])
+                if i > 1:  # the first pair was looked for where its own true speed puts it
+                    out["steps"].append([i, *error, math.sqrt(np.trace(cov[:2, :2]) / 2) * DT, float(np.linalg.norm(step)), tracks])
             else:
                 track.x[:2] += (v * DT)[:2]  # nothing seen: as before, and less sure
                 track.P[:2, :2] += np.eye(2) * 5.0**2
@@ -223,7 +224,7 @@ def study(folder: Path) -> dict:
     ends = {name: np.linalg.norm(np.array(r["path"]), axis=1) for name, r in (("camera", camera), ("with_map", mapped))}
     return {
         "photos": len(p), "track_m": round(length), "height_above_ground_m": 320,
-        "velocity": {"pairs": len(p) - 1, "solved": len(s), "tracks_median": float(np.median(s[:, 6])),
+        "velocity": {"pairs": len(p) - 2, "solved": len(s), "tracks_median": float(np.median(s[:, 6])),
                      "error_rms_percent": [round(100 * float(x), 2) for x in np.sqrt((share**2).mean(axis=0))],
                      "error_mean_percent": [round(100 * float(x), 2) for x in share.mean(axis=0)]},
         "map": {"tries": len(mapped["looks"]), "asked_from_m": 20, "fixes": len(good), "error_median_m": round(float(np.median(off)), 1) if good else None,
