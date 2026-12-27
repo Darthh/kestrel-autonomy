@@ -171,6 +171,12 @@ def tables(results):
                         [[LABEL[s], number(get("speed", s, "times_real_time"), 1), number(full[s], 1)] for s in ORDER if get("speed", s, "times_real_time") or full[s]])
     out["install"] = grid(["Installing on Ubuntu 24.04", "Version", "Minutes", "On disk (MB)"],
                           [[LABEL[s], str(get("install", s, "version")), number(get("install", s, "seconds") / 60, 1), number(get("install", s, "disk_mb"), 0)] for s in flown("install")])
+    pairs = [("Kestrel", "Kestrel"), ("Gazebo", "PX4-Gazebo"), ("RotorPy", "RotorPy"), ("ProjectAirSim", "ProjectAirSim")]  # physics, autopilot
+    tunnel, percent = get("climb_4", "wind_tunnel", "rotor_share"), lambda x: "–" if x is None else f"{100 * (x - 1):.1f} %".replace("-0.0", "0.0")
+    out["readme"] = grid(["", "Speed step, off the textbook (m)", f"Extra rotor speed to climb at 4 m/s (wind tunnel: {percent(tunnel)})", "Survey, off the path (m)",
+                          "GPS lost, off the last corner (m)", "Physics, times real time"],
+                         [[LABEL[flyer], number(get("speed_step", plant, "rms_m"), 3), percent(get("climb_4", plant, "rotor_share")), number(get("survey", flyer, "rms_m")),
+                           number(get("gps_loss", flyer, "final_m")), number(get("speed", plant, "times_real_time"), 1)] for plant, flyer in pairs])
     out["machine"] = f"{results['machine']}, {results['date']}, [run {results['run']}]({results['run_url']})."
     return out
 

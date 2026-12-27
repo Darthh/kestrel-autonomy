@@ -165,6 +165,13 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 
 Across the scenarios where the filter is told the truth, ensemble NEES averages about **3.0** against an ideal of 3.00. The full tables are in [Scenarios and results](docs/REFERENCE.md#scenarios-and-results).
 
+### Against other simulators
+
+The same drone on the same flights, scored by the same program. [Where Kestrel loses, what each one models, and how to run it](docs/BENCHMARKS.md).
+
+<!-- benchmark:readme -->
+<!-- /benchmark:readme -->
+
 ## Technology and repository map
 
 | Layer | Stack |
@@ -281,6 +288,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | --- | --- |
 | [Windows app](docs/APP.md) | Installing it, how fast it is, how it works and how to build it |
 | [Station guide](docs/COMMAND.md) | Using Kestrel Command: the operator display, handoffs, building an exercise, the aircraft, recordings and run comparison. |
+| [Against other simulators](docs/BENCHMARKS.md) | The same flights in PX4 with Gazebo, RotorPy and Project AirSim: physics, surveys, losing GPS, speed and installing. |
 | [Recorded flight benchmarks](docs/RECORDINGS.md) | Compare real and simulated IMU drift, inspect holdouts and reproduce each score. |
 | [Technical reference](docs/REFERENCE.md) | Every capability, scenario table, integration and tool, in depth. |
 | [Design notes](docs/DESIGN.md) | Filter equations, Jacobians and design decisions. |
