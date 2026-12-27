@@ -273,7 +273,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "camera_flight", "camera_mount_error", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_ct", "rotor_lift", "rotor_merit", "rotor_height_m", "body_cda",
+      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_climb_k", "rotor_glide_k", "rotor_ct", "rotor_lift", "rotor_merit", "rotor_height_m", "body_cda",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
@@ -790,7 +790,13 @@ Scenario Scenario::fromConfig(const Config& c) {
           "measured profiles require a source");
   RotorSpec& r = s.rotor_spec;
   r.rotors = s.rotors;
-  r.aero = rotors_fly != 0.0 && c.number("rotor_aero", 1.0) != 0.0;
+  const double aero = c.number("rotor_aero", 1.0);
+  require(aero == 0.0 || aero == 1.0 || aero == 2.0, "rotor_aero must be 0 (none), 1 (blade elements) or 2 (RotorPy's rotors)");
+  r.aero = rotors_fly != 0.0 && aero != 0.0;
+  r.rotorpy = r.aero && aero == 2.0;
+  r.climb_k = bounded("rotor_climb_k", r.climb_k, 0.0, 10.0);
+  r.glide_k = bounded("rotor_glide_k", r.glide_k, 0.0, 1.0);
+  require(r.rotorpy || (r.climb_k == 0.0 && r.glide_k == 0.0), "rotor_climb_k and rotor_glide_k need rotor_aero = 2");
   // What two real multirotors of this size showed (models/euroc_drag.cfg 0.159, models/px4_log_quad.cfg 0.162),
   // beside the airframe's own drag in body_cda. The simple model's 0.35 stands for both.
   if (r.aero && !c.has("drag_k")) s.sensors.drag_k = 0.16;

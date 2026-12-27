@@ -45,7 +45,12 @@ class KestrelSimple(Kestrel):
     name, extra = "Kestrel-simple", "rotor_aero = 0\n"
 
 
+class KestrelRotorPy(Kestrel):
+    """With RotorPy's rotor equations, which are the textbook's: what is left is how well Kestrel solves them."""
+    name, extra = "Kestrel-RotorPy", "rotor_aero = 2\n"
+
+
 if __name__ == "__main__":
     import sys
-    for plant in (Kestrel, KestrelSimple):
+    for plant in (Kestrel, KestrelSimple, KestrelRotorPy):
         fly_all(plant, sys.argv[1])

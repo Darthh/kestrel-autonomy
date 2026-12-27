@@ -195,10 +195,17 @@ void Rotorcraft::start(const Mat3& attitude, const Vec3& rates, const std::vecto
 
 void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h) {
   std::vector<double> actual(thrust_.size());
+  const auto follow = [&](double& thrust, double wanted) {
+    if (spec_.rotorpy) {
+      thrust = sq(std::sqrt(thrust) + (std::sqrt(wanted) - std::sqrt(thrust)) * motor);  // rotor speed lags, not thrust
+    } else {
+      thrust += (wanted - thrust) * motor;
+    }
+  };
   for (std::size_t i = 0; i < thrust_.size(); ++i) {
-    thrust_[i] += (efficiency_[i] * cmd[i] - thrust_[i]) * motor;
+    follow(thrust_[i], efficiency_[i] * cmd[i]);
     actual[i] = thrust_[i] * thrust_gain;
-    model_[i] += (cmd[i] - model_[i]) * motor;
+    follow(model_[i], cmd[i]);
     model_avg_[i] += model_[i] / kSubsteps;
   }
   Vec3 force = Vec3::Zero(), tau;
@@ -241,12 +248,13 @@ void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& t
     const Vec3 arm(spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.arm * std::sin(angle) - spec_.cg.y(), -spec_.rotor_height);
     const Vec3 v = u + w_.cross(arm);
     const double tip = tip_per_root_newton_ * std::sqrt(still);
-    const bool turning = still > 0.02 * hover;
-    const double ratio = turning ? spec_.propeller.thrustRatio(-v.z() / tip, v.head<2>().norm() / tip) : 1.0;
-    if (turning && spec_.merit > 0.0)
-      power += std::pow(still / hover, 1.5) * density_ratio_ / n * spec_.propeller.powerRatio(-v.z() / tip, v.head<2>().norm() / tip, spec_.merit);
-    const double slide = rotor_drag * std::sqrt(still / hover);
-    const Vec3 f(-slide * v.x(), -slide * v.y(), -still * thrust_gain * ratio);
+    const bool blades = still > 0.02 * hover && !spec_.rotorpy;
+    const double ratio = blades ? spec_.propeller.thrustRatio(-v.z() / tip, v.head<2>().norm() / tip) : 1.0;
+    if (spec_.merit > 0.0)
+      power += std::pow(still / hover, 1.5) * density_ratio_ / n * (blades ? spec_.propeller.powerRatio(-v.z() / tip, v.head<2>().norm() / tip, spec_.merit) : 1.0);
+    const double turn = std::sqrt(still / hover), slide = rotor_drag * turn;
+    Vec3 f(-slide * v.x(), -slide * v.y(), -still * thrust_gain * ratio);
+    if (spec_.rotorpy) f.z() -= density_ratio_ * spec_.mass / n * (spec_.climb_k * turn * v.z() + spec_.glide_k * v.head<2>().squaredNorm());
     force += f;
     torque += arm.cross(f);
     torque.z() += side * spec_.yaw_moment * still * density_ratio_;
@@ -270,8 +278,8 @@ LevelFlight levelFlight(const RotorSpec& spec, double speed) {
     out.tilt = std::atan((spec.drag_k * turn * speed + press * spec.body_cda.x() / spec.mass) / kGravity);
     const double tip = tip_hover * turn, axial = speed * std::sin(out.tilt) / tip, edgewise = speed * std::cos(out.tilt) / tip;
     const double needed = std::cos(out.tilt) + press * spec.body_cda.z() * std::sin(out.tilt) / weight;
-    const double ratio = std::max(0.05, spec.propeller.thrustRatio(axial, edgewise));
-    if (spec.merit > 0.0) out.power = turn * turn * turn * spec.propeller.powerRatio(axial, edgewise, spec.merit);
+    const double ratio = spec.rotorpy ? 1.0 : std::max(0.05, spec.propeller.thrustRatio(axial, edgewise));
+    if (spec.merit > 0.0) out.power = turn * turn * turn * (spec.rotorpy ? 1.0 : spec.propeller.powerRatio(axial, edgewise, spec.merit));
     turn += 0.5 * (std::sqrt(needed / ratio) - turn);
   }
   return out;

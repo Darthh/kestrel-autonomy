@@ -1,6 +1,6 @@
 """Simulated seconds per wall second of one drone near a hover, each simulator stepping itself at the mission's 4 ms.
 
-    python benchmarks/speed.py OUT kestrel|kestrel_simple|rotorpy|gazebo|airsim
+    python benchmarks/speed.py OUT kestrel|kestrel_rotorpy|kestrel_simple|rotorpy|gazebo|airsim
 
 Run one at a time on a quiet machine. Loading is not counted.
 """
@@ -11,7 +11,8 @@ import numpy as np
 
 from flights import DT, HOVER, save
 
-PLANTS = {"kestrel": ("kestrel_plant", "Kestrel"), "kestrel_simple": ("kestrel_plant", "KestrelSimple"), "rotorpy": ("rotorpy_plant", "RotorPy"),
+PLANTS = {"kestrel": ("kestrel_plant", "Kestrel"), "kestrel_rotorpy": ("kestrel_plant", "KestrelRotorPy"),
+          "kestrel_simple": ("kestrel_plant", "KestrelSimple"), "rotorpy": ("rotorpy_plant", "RotorPy"),
           "gazebo": ("gazebo_plant", "Gazebo")}
 SECONDS = 10.0
 

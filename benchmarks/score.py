@@ -18,8 +18,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 RESULTS, PAGE = HERE.parent / "docs/results/simulators.json", HERE.parent / "docs/BENCHMARKS.md"
 REFERENCE = "Textbook"
-ORDER = ["Textbook", "Kestrel", "Kestrel-simple", "RotorPy", "RotorPy-inflow", "Gazebo", "PX4-Gazebo", "ProjectAirSim"]
-LABEL = {"Textbook": "Textbook equations", "Kestrel": "Kestrel", "Kestrel-simple": "Kestrel, simple rotors", "RotorPy": "RotorPy",
+ORDER = ["Textbook", "Kestrel", "Kestrel-RotorPy", "Kestrel-simple", "RotorPy", "RotorPy-inflow", "Gazebo", "PX4-Gazebo", "ProjectAirSim"]
+LABEL = {"Textbook": "Textbook equations", "Kestrel": "Kestrel", "Kestrel-RotorPy": "Kestrel, RotorPy's rotors", "Kestrel-simple": "Kestrel, simple rotors", "RotorPy": "RotorPy",
          "RotorPy-inflow": "RotorPy, with inflow", "Gazebo": "Gazebo", "PX4-Gazebo": "PX4 with Gazebo", "ProjectAirSim": "Project AirSim"}
 
 
@@ -70,7 +70,9 @@ def survey(run, mission):
     started = np.flatnonzero(near[:, 0] < s["reached_m"])
     if not len(started):
         return {"finished": False}
-    begin = started[0]
+    # The path starts where the drone passes the first corner, not when it first comes near it: until then it is only joining.
+    away = np.flatnonzero(near[started[0]:, 0] >= s["reached_m"])
+    begin = started[0] + int(near[started[0]:, 0][:away[0] if len(away) else None].argmin())
     lost_at = run.get("gps_lost_s")
     if lost_at is None:
         ends = np.flatnonzero(near[:, -1] < s["reached_m"])
@@ -167,7 +169,7 @@ def tables(results):
                         [[LABEL[s], number(get("speed", s, "times_real_time"), 1), number(full[s], 1)] for s in ORDER if get("speed", s, "times_real_time") or full[s]])
     out["install"] = grid(["Installing on Ubuntu 24.04", "Version", "Minutes", "On disk (MB)"],
                           [[LABEL[s], str(get("install", s, "version")), number(get("install", s, "seconds") / 60, 1), number(get("install", s, "disk_mb"), 0)] for s in flown("install")])
-    pairs = [("Kestrel", "Kestrel"), ("Gazebo", "PX4-Gazebo"), ("RotorPy", "RotorPy"), ("ProjectAirSim", "ProjectAirSim")]  # physics, autopilot
+    pairs = [("Kestrel", "Kestrel"), ("Kestrel-RotorPy", "Kestrel-RotorPy"), ("Gazebo", "PX4-Gazebo"), ("RotorPy", "RotorPy"), ("ProjectAirSim", "ProjectAirSim")]  # physics, autopilot
     tunnel, percent = get("climb_4", "wind_tunnel", "rotor_share"), lambda x: "–" if x is None else f"{100 * (x - 1):.1f} %".replace("-0.0", "0.0")
     out["readme"] = grid(["", "Speed step, off the textbook (m)", f"Extra rotor speed to climb at 4 m/s (wind tunnel: {percent(tunnel)})", "Survey, off the path (m)",
                           "GPS lost, off the last corner (m)", "Physics, times real time"],
