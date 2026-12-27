@@ -256,34 +256,33 @@
     "camera_mount_error=0.5"
    ],
    "flights": 12,
-   "completed": 11,
+   "completed": 12,
    "outcomes": [
-    "completed",
-    "emergency_land"
+    "completed"
    ],
    "camera_doubted": 1,
-   "position_rms_m": 6.11,
-   "worst_error_m": 198.3,
+   "position_rms_m": 2.48,
+   "worst_error_m": 17.2,
    "landing_error_m": {
-    "mean": 4.7,
-    "worst": 11.3
+    "mean": 5.0,
+    "worst": 14.5
    },
-   "nees_mean": 5.56,
-   "within_3_sigma": 0.974,
+   "nees_mean": 4.8,
+   "within_3_sigma": 0.983,
    "velocity": {
     "all": {
-     "frames": 54315,
+     "frames": 54292,
      "with_velocity": 0.967,
      "tracks": 152.0,
-     "error_rms_mps": 0.235,
-     "stated_sigma_mps": 0.274
+     "error_rms_mps": 0.203,
+     "stated_sigma_mps": 0.267
     },
     "land": {
-     "frames": 39360,
+     "frames": 39337,
      "with_velocity": 0.974,
      "tracks": 174.0,
-     "error_rms_mps": 0.241,
-     "stated_sigma_mps": 0.249
+     "error_rms_mps": 0.196,
+     "stated_sigma_mps": 0.238
     },
     "shore": {
      "frames": 14955,
@@ -300,14 +299,14 @@
      "stated_sigma_mps": null
     },
     "turning": {
-     "frames": 3176,
-     "with_velocity": 0.977,
-     "tracks": 151.0,
-     "error_rms_mps": 0.827,
-     "stated_sigma_mps": 0.849
+     "frames": 2721,
+     "with_velocity": 0.966,
+     "tracks": 150.0,
+     "error_rms_mps": 0.722,
+     "stated_sigma_mps": 0.881
     },
     "below_10_m": {
-     "frames": 1515,
+     "frames": 1504,
      "with_velocity": 0.0,
      "tracks": 0.0,
      "error_rms_mps": null,
@@ -315,10 +314,10 @@
     }
    },
    "map": {
-    "tries": 2528,
-    "fixes": 2251,
-    "false_fixes": 8,
-    "error_median_m": 2.33
+    "tries": 2527,
+    "fixes": 2250,
+    "false_fixes": 0,
+    "error_median_m": 2.31
    }
   },
   "open_sea": {
@@ -333,32 +332,31 @@
    "flights": 12,
    "completed": 0,
    "outcomes": [
-    "emergency_land",
     "rth:nav_degraded"
    ],
    "camera_doubted": 1,
-   "position_rms_m": 31.74,
+   "position_rms_m": 32.02,
    "worst_error_m": 188.0,
    "landing_error_m": {
-    "mean": 9.0,
-    "worst": 45.7
+    "mean": 11.0,
+    "worst": 46.1
    },
-   "nees_mean": 3.06,
+   "nees_mean": 3.08,
    "within_3_sigma": 1.0,
    "velocity": {
     "all": {
-     "frames": 32986,
+     "frames": 32979,
      "with_velocity": 0.59,
      "tracks": 96.0,
-     "error_rms_mps": 0.154,
-     "stated_sigma_mps": 0.289
+     "error_rms_mps": 0.158,
+     "stated_sigma_mps": 0.321
     },
     "land": {
-     "frames": 15492,
+     "frames": 15485,
      "with_velocity": 0.999,
      "tracks": 179.0,
-     "error_rms_mps": 0.139,
-     "stated_sigma_mps": 0.17
+     "error_rms_mps": 0.144,
+     "stated_sigma_mps": 0.231
     },
     "shore": {
      "frames": 5516,
@@ -375,18 +373,18 @@
      "stated_sigma_mps": null
     },
     "turning": {
-     "frames": 3908,
-     "with_velocity": 0.807,
+     "frames": 4102,
+     "with_velocity": 0.813,
      "tracks": 125.0,
-     "error_rms_mps": 0.327,
-     "stated_sigma_mps": 0.54
+     "error_rms_mps": 0.329,
+     "stated_sigma_mps": 0.624
     },
     "below_10_m": {
-     "frames": 1287,
-     "with_velocity": 0.225,
+     "frames": 1289,
+     "with_velocity": 0.23,
      "tracks": 10.0,
-     "error_rms_mps": 0.108,
-     "stated_sigma_mps": 0.218
+     "error_rms_mps": 0.11,
+     "stated_sigma_mps": 0.543
     }
    },
    "map": {
@@ -397,32 +395,5 @@
    }
   }
  },
- "onboard_ms_per_frame": 2.6,
- "real_frames": {
-  "sequence": "V1_02_medium",
-  "kestrel": {
-   "frames": 1710,
-   "velocities": 1709,
-   "skipped": 0,
-   "samples": 1670,
-   "rms_per_axis": [
-    0.026066927317807565,
-    0.03252717639032183,
-    0.027554278990535076
-   ],
-   "rms_norm": 0.049967391310806034
-  },
-  "opencv": {
-   "frames": 1710,
-   "velocities": 1682,
-   "skipped": 27,
-   "samples": 1655,
-   "rms_per_axis": [
-    0.05648555213418646,
-    0.10891635616350083,
-    0.04946252845720177
-   ],
-   "rms_norm": 0.13228730839055552
-  }
- }
+ "onboard_ms_per_frame": 1.3
 }

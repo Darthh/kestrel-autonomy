@@ -897,6 +897,21 @@ struct AgentSim::State : NavChannel {
     distrustImu(*this, t, "it disagrees with the camera and with another sensor");
   }
 
+  // The camera is broken, and the GPS-free reference has followed it. So the reference starts again, and if GPS was
+  // dropped because it parted from it, that was no reason. Nobody can check that GPS any more, and it says so.
+  void withoutCameraWitness(double t) {
+    restart_reference = t + kArbiterSettle;
+    if (gps_trusted) return;
+    gps_trusted = true;
+    gps_checked = gps_vouched = false;
+    events.push_back({t, "gps_trusted_again", "the camera that contradicted it is broken; nothing is left to check it by"});
+    eachChannel([](NavChannel& c, std::vector<Event>*) {
+      c.nav->doubtMotion(300.0, 5.0);
+      c.gps_health.clear();
+      c.gps_vel_health.clear();
+    });
+  }
+
   // After each camera velocity: whether it still fits the IMU, and if not, which of the two is wrong. The other
   // channels' IMUs settle it at once; with one IMU, how well GPS fits without the camera does.
   void judgeCamera(double t) {
@@ -910,6 +925,7 @@ struct AgentSim::State : NavChannel {
       camera_for_good = true;
       to(CameraState::Isolated, "vo_isolated", "the same velocity over and over");
       hearGpsAlone();
+      withoutCameraWitness(t);
       return;
     }
     const auto agrees = [](const NavChannel& c) { return c.usable() && c.vo_misfit < 0.6 * kCameraMisfit; };
@@ -941,6 +957,7 @@ struct AgentSim::State : NavChannel {
         // No GPS to ask. But an IMU that is wrong pulls away gradually, and no vehicle changes speed in one frame.
         camera_for_good = true;
         to(CameraState::Isolated, "vo_isolated", "its velocity jumped as no vehicle's can");
+        withoutCameraWitness(t);
       } else if (gps_heard == 0 && passing < 3 && t - camera_since > 2.0 * kCameraSmoothing && vo_misfit < 0.6 * kCameraMisfit) {
         ++passing;
         to(CameraState::Trusted, "camera_trusted", "it fits the IMU again");
