@@ -55,7 +55,7 @@ A drone that loses GPS doesn't stop knowing where it is all at once. Its positio
 So the autonomy has to know what it doesn't know. In Kestrel the filter's covariance is an input to decisions, not a debugging aid:
 
 1. The **navigation filter** fuses IMU, GPS, barometer, magnetometer, delayed visual odometry and rotor drag, and its covariance is checked for honesty (NEES) across Monte Carlo runs.
-2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, a stuck-IMU detector and a spoofing test against a GPS-free twin.
+2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, a stuck-IMU detector, a camera and an IMU held against each other, and a spoofing test against a GPS-free twin that can tell a spoofer from a broken camera.
 3. The **behavior tree** reads that covariance. It returns home when uncertainty grows past a limit, and its geofence check uses the estimate plus 3σ plus braking distance.
 4. The **simulator** keeps truth and estimate apart. The autonomy only sees the estimate, so navigation error becomes real path error.
 5. The **Python harness** turns "it seemed to work" into pass/fail checks over many seeds, and every scenario file states its own expectations.
