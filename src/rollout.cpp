@@ -25,6 +25,7 @@ void rollout(const RotorSpec& spec, const Motion& start, const double* inputs, i
   believed.inertia = spec.inertia.cwiseQuotient(Vec3(reading.trust.x(), reading.trust.x(), reading.trust.y()));
   Rotorcraft craft(believed);
   at(0.0);
+  if (reading.giving != nullptr) rotor.assign(reading.giving, reading.giving + spec.rotors);
   craft.start(start.q.toRotationMatrix(), start.w, rotor, reading.measured);
   if (!reading.balance.isZero()) {
     Rotorcraft still = craft;

@@ -15,6 +15,7 @@ struct Motion {
 // How to read a recording's rotors.
 struct Reading {
   bool measured = true;  // rotor speeds (rad/s); else throttles (0 to 1), which the motor lag still has to follow
+  const double* giving = nullptr;  // the throttle each rotor had come to at the start, where earlier commands tell; else the first row
   // A flight controller keeps the real net moment on the airframe close to zero, so a good part of the net moment
   // the model works out is the model's own error. How much of it to believe, about the level axes and about the
   // vertical one: 1 is the model as it is.

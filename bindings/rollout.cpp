@@ -46,6 +46,15 @@ py::array_t<double> predict(const std::string& profile, const Table& states, con
     if (i < 0 || i + horizon > states.shape(0)) throw std::out_of_range("a start leaves too few rows for the horizon");
   py::array_t<double> result({static_cast<py::ssize_t>(starts.size()), static_cast<py::ssize_t>(horizon), static_cast<py::ssize_t>(kState)});
   const double *x = states.data(), *u = rotors.data();
+  std::vector<double> giving;  // the commands of the whole recording through the motor lag
+  if (!measured) {
+    giving.assign(u, u + rotors.size());
+    const double follow = spec.motor_tau > 0.0 ? -std::expm1(-dt / spec.motor_tau) : 1.0;
+    for (std::size_t i = static_cast<std::size_t>(spec.rotors); i < giving.size(); ++i) {
+      const double before = giving[i - static_cast<std::size_t>(spec.rotors)];
+      giving[i] = before + (giving[i] - before) * follow;
+    }
+  }
   double* to = result.mutable_data();
   {
     py::gil_scoped_release release;
@@ -58,7 +67,7 @@ py::array_t<double> predict(const std::string& profile, const Table& states, con
       start.w = Vec3(r[10], r[11], r[12]);
       std::vector<Motion> out(static_cast<std::size_t>(horizon));
       rollout(spec, start, u + static_cast<std::ptrdiff_t>(starts[n]) * spec.rotors, horizon, dt,
-              Reading{measured, Vec2(trust[0], trust[1]), Vec2(balance[0], balance[1])}, out.data());
+              Reading{measured, measured ? nullptr : giving.data() + static_cast<std::ptrdiff_t>(starts[n]) * spec.rotors, Vec2(trust[0], trust[1]), Vec2(balance[0], balance[1])}, out.data());
       double* w = to + static_cast<std::ptrdiff_t>(n) * horizon * kState;
       for (const Motion& m : out) {
         for (const double value : {m.p.x(), m.p.y(), m.p.z(), m.v.x(), m.v.y(), m.v.z(), m.q.w(), m.q.x(), m.q.y(), m.q.z(),

@@ -41,6 +41,15 @@ class Recording:
     rotors: np.ndarray  # N x 4, front right first, then clockwise from above: rad/s, or a share of full thrust
     measured: bool      # rotor speeds, not commands
     force: np.ndarray | None = None  # N x 3, m/s^2: what an accelerometer felt, body axes
+    air: np.ndarray | None = None    # N, whether it was flying; None: all the time
+
+    def starts(self, steps):
+        """Every row with `steps` rows of flight after it."""
+        rows = np.arange(len(self.states) - steps)
+        if self.air is None:
+            return rows
+        ground = np.r_[0, np.cumsum(~self.air)]
+        return rows[ground[rows + steps + 1] == ground[rows]]
 
 
 def load(path):
@@ -49,6 +58,7 @@ def load(path):
         names = [n.strip().lstrip("#").strip() for n in f.readline().split(",")]
     data = np.genfromtxt(path, delimiter=",", skip_header=1, ndmin=2)
     column = {n: data[:, i] for i, n in enumerate(names)}
+    air = None
     take = lambda *keys: np.column_stack([column[k] for k in keys])
     if "m1_rads" in column:
         p, v, w = take("x", "y", "z"), take("vx", "vy", "vz"), take("wx", "wy", "wz")
@@ -57,10 +67,12 @@ def load(path):
         p, w = take("pos x", "pos y", "pos z"), take("ang vel x", "ang vel y", "ang vel z")
         v = np.einsum("nij,nj->ni", matrices(take("qw", "qx", "qy", "qz")), take("vel x", "vel y", "vel z"))
         rotors, measured, force = take("mot 2", "mot 1", "mot 3", "mot 4"), True, None
-    elif "motor_motor_m1" in column:
+    elif "motor_motor_m1" in column:  # duty of brushed motors: the voltage it leaves them sets their speed, and thrust goes with its square
         p, v, w = take("px", "py", "pz"), take("vx", "vy", "vz"), take("imu_gyro_x", "imu_gyro_y", "imu_gyro_z")
-        rotors, measured = take(*(f"motor_motor_m{i}" for i in (1, 2, 3, 4))) / 65535, False
+        volts = np.convolve(np.pad(column["pwr_pm_vbat"], 10, "edge"), np.ones(21) / 21, "valid")
+        rotors, measured = (take(*(f"motor_motor_m{i}" for i in (1, 2, 3, 4))) / 65535 * volts[:, None] / 4.2) ** 2, False
         force = 9.81 * take("imu_acc_x", "imu_acc_y", "imu_acc_z")
+        air = (column["pz"] > 0.3) & (np.linalg.norm(force, axis=1) < 30)  # off the pad, and not hitting anything
     else:
         raise ValueError(f"{path.name} is none of the known formats")
     q = take("qw", "qx", "qy", "qz") * np.r_[1.0, FLIP]
@@ -68,7 +80,7 @@ def load(path):
     dt = float(np.median(np.diff(column["t"])))
     if len(states) < 100 or not np.isfinite(states).all() or not np.isfinite(rotors).all() or not 0 < dt <= 0.1:
         raise ValueError(f"{path.name} has gaps, or is too short")
-    return Recording(path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), round(dt, 6), states, rotors, measured, None if force is None else force * FLIP)
+    return Recording(path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), round(dt, 6), states, rotors, measured, None if force is None else force * FLIP, air)
 
 
 def matrices(q):
@@ -105,36 +117,33 @@ def future(recording, starts, steps):
     return recording.states[np.asarray(starts)[:, None] + np.arange(1, steps + 1)]
 
 
-def scores(truth, guess, joined=False):
-    """The benchmark's table row from motions windows x steps x 13: the mean size of each error after 1, 10 and all
-    steps, and `sum`, its total over every step.
+def sizes(truth, guess):
+    """How far predicted motions are from the recorded ones: ... x 13 to ... x 4, one size for each of PARTS."""
+    errors = differences(truth, guess)
+    return np.stack([np.linalg.norm(errors[..., axes], axis=-1) for axes in PARTS.values()], -1)
+
+
+def evaluate(profile, recordings, seconds=0.5, reading=(), joined=False):
+    """Kestrel's and the naive model's rows of the benchmark's table: the mean size of each error after 1, 10 and all
+    steps, and `sum`, its total over every step. Every moment of every recording is a start, and all count alike.
 
     The benchmark's own script puts all recordings in one table and finds the truth for step h by moving it up h - 1
     rows, so the last windows of each recording meet the next one's first rows. `joined` does the same, to compare
     with its published numbers."""
-    steps = truth.shape[1]
-    if joined:
-        errors = [differences(truth[h:, 0], guess[:len(guess) - h, h]) for h in range(steps)]
-    else:
-        errors = [differences(truth[:, h], guess[:, h]) for h in range(steps)]
-    out = {}
-    for part, axes in PARTS.items():
-        mean = np.array([np.linalg.norm(e[:, axes], axis=-1).mean() for e in errors])
-        out[part] = {"h1": float(mean[0]), "h10": float(mean[min(9, len(mean) - 1)]), "end": float(mean[-1]), "sum": float(mean.sum())}
-    return out
-
-
-def evaluate(profile, recordings, seconds=0.5, reading=(), joined=False):
-    """Kestrel's and the naive model's scores, every moment of every recording a start, all counted alike."""
-    truth, model, naive = [], [], []
-    for r in recordings:
-        steps = round(seconds / r.dt)
-        starts = np.arange(len(r.states) - steps)
-        truth.append(future(r, starts, steps))
-        model.append(predictions(profile, r, starts, steps, reading))
-        naive.append(np.repeat(r.states[starts][:, None], steps, 1))
-    truth = np.concatenate(truth)
-    return {"windows": len(truth), "kestrel": scores(truth, np.concatenate(model), joined), "naive": scores(truth, np.concatenate(naive), joined)}
+    models = {"kestrel": lambda r, starts, steps: predictions(profile, r, starts, steps, reading),
+              "naive": lambda r, starts, steps: np.repeat(r.states[starts][:, None], steps, 1)}
+    result = {"windows": 0}
+    for name, model in models.items():
+        jobs = [(r, r.starts(steps), steps) for r in recordings for steps in [round(seconds / r.dt)]]
+        result["windows"] = sum(len(job[1]) for job in jobs)
+        if joined:
+            first, guess = np.concatenate([future(*job)[:, 0] for job in jobs]), np.concatenate([model(*job) for job in jobs])
+            mean = np.array([sizes(first[h:], guess[:len(guess) - h, h]).mean(0) for h in range(guess.shape[1])])
+        else:
+            mean = sum(sizes(future(*job), model(*job)).sum(0) for job in jobs) / result["windows"]
+        result[name] = {part: {"h1": float(m[0]), "h10": float(m[min(9, len(m) - 1)]), "end": float(m[-1]), "sum": float(m.sum())}
+                        for part, m in zip(PARTS, mean.T)}
+    return result
 
 
 def settings(text):
@@ -159,12 +168,18 @@ def write(keys):
     return "\n".join(f"{k} = {v}" for k, v in keys.items()) + "\n"
 
 
+def spread(recordings, steps, windows):
+    """About `windows` starts, evenly through all the recordings."""
+    every = [r.starts(steps) for r in recordings]
+    share = min(1.0, windows / sum(map(len, every)))
+    return [rows[np.unique(np.linspace(0, len(rows) - 1, max(2, round(share * len(rows)))).astype(int))] for rows in every]
+
+
 def fit_forces(profile, recordings, rows=8000):
     """Thrust, its loss to inflow and the rotors' drag, as the accelerometer felt them: sharper than the motion they
     led to, and free of anything the moments do."""
-    names = ("rotor_ct", "rotor_lift", "drag_k")
-    share = rows / sum(len(r.states) for r in recordings)
-    picks = [np.unique(np.linspace(0, len(r.states) - 2, max(2, round(share * len(r.states)))).astype(int)) for r in recordings]
+    names = ("rotor_ct", "rotor_lift", "drag_k") if recordings[0].measured else ("thrust_to_weight", "motor_tau", "rotor_lift", "drag_k")
+    picks = spread(recordings, 1, rows)
 
     def centred(f):
         return np.column_stack([f[:, :2] - f[:, :2].mean(0), f[:, 2:]])  # a level mounted off by a degree is not drag
@@ -196,21 +211,21 @@ def fit(profile, recordings, seconds=0.5, shares=False, hold=(), windows=1500, r
     on the benchmark's own score: the size of each kind of error over the naive model's, added up. A window's
     weight is one over its error's size, so a few wild moments do not decide the fit.
     """
-    start = {"rotor_ct": "0.0125", "rotor_lift": "0.53", "drag_k": "0.16", "cg_m": "0 0", **profile}
+    start = {"rotor_ct": "0.0125", "rotor_lift": "0.53", "drag_k": "0.16", "cg_m": "0 0", "thrust_to_weight": "2", "motor_tau": "0.04", **profile}
     start.setdefault("rotor_height_m", f"{0.12 * float(start['arm_m']):.6g}")
-    if all(r.measured and r.force is not None for r in recordings) and "rotor_ct" not in hold:
+    if len({r.measured for r in recordings}) > 1:
+        raise ValueError("fit measured rotor speeds and motor commands apart")
+    if all(r.force is not None for r in recordings):
         start, _ = fit_forces(start, recordings)
         hold = (*hold, "rotor_ct", "rotor_lift", "drag_k")
     jobs = []
-    total = sum(len(r.states) for r in recordings)
-    for r in recordings:
-        steps = round(seconds / r.dt)
-        starts = np.unique(np.linspace(0, len(r.states) - steps - 1, max(2, round(windows * len(r.states) / total))).astype(int))
+    steps = round(seconds / recordings[0].dt)
+    for r, starts in zip(recordings, spread(recordings, steps, windows)):
         looks = np.unique(np.round(np.array([0.1, 0.2, 0.4, 0.7, 1.0]) * steps).astype(int)) - 1
         truth = future(r, starts, steps)[:, looks]
-        jobs.append((r, starts, steps, looks, truth, differences(truth, np.repeat(r.states[starts][:, None], len(looks), 1))))
+        jobs.append((r, starts, steps, looks, truth, sizes(truth, np.repeat(r.states[starts][:, None], len(looks), 1))))
     size = lambda e: np.stack([np.linalg.norm(e[..., axes], axis=-1) for axes in PARTS.values()], -1)
-    scale = size(np.concatenate([job[-1] for job in jobs])).mean((0, 1))
+    scale = np.concatenate([job[-1] for job in jobs]).mean((0, 1))
 
     numbers = len(SCALED) + len(SHIFTED)
     offset = np.full(4 if shares else 0, 0.3)
@@ -274,9 +289,13 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.what == "fit" and not a.output:
         p.error("fit needs --output")
-    recordings = [load(path) for path in a.recordings]
-    if len({r.sha256 for r in recordings}) < len(recordings):
-        p.error("the same recording is given twice")
+    recordings = {}
+    for path in a.recordings:
+        r = load(path)
+        if r.sha256 in recordings:
+            print(f"left out: {r.name} is a copy of {recordings[r.sha256].name}")
+        recordings.setdefault(r.sha256, r)
+    recordings = list(recordings.values())
     text = write({**settings(a.profile.read_text(encoding="utf-8")), **settings("\n".join(a.set))})
     notes = a.profile.with_suffix(".fit.json")
     fitted = json.loads(notes.read_text(encoding="utf-8")) if notes.exists() else {}
