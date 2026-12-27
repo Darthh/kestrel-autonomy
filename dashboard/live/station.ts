@@ -303,7 +303,7 @@ function render() {
   const shown = f.reports.map((a, i) => (map.engineering && !a.lost ? f.agents[i] : a));
   map.setLayers(f.layers!);
   map.update(
-    { ...f, agents: shown, rescue: rescueTracks(rec, k) },
+    { ...f, agents: shown, rescue: rescueTracks(engine.module, rec, k) },
     rec.history.map((h) => h.slice(0, k + 1)),
     selected
   );
@@ -622,7 +622,7 @@ function proposedPlan() {
   validate({ ...template("sandbox", presets), profile: "bolt", count, alt });
   const base = orderedDraft(draft!, order, request.goal);
   const relief = (request.goal === "terrain" || base.grid) && !base.follow ? Math.max(0, ...elevations(base, map.site).grid) : 0;
-  const proposal = objectivePlan(base, request, weather[base.weather][1], relief);
+  const proposal = objectivePlan(engine.module, base, request, weather[base.weather][1], relief);
   config(proposal, presets, models, map.site);
   return proposal;
 }
@@ -1073,7 +1073,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     $("objectives").onsubmit = (e) => e.preventDefault();
     $("orderForm").onsubmit = (e) => {
       e.preventDefault();
-      const read = readOrder($<HTMLInputElement>("order").value, draft!.area);
+      const read = readOrder(engine.module, $<HTMLInputElement>("order").value, draft!.area);
       order = { ...order, ...read }; // a second order keeps what the first one set
       $("orderReading").innerHTML = orderReading(read);
       const fields = { purpose: read.goal, windowMinutes: read.minutes, minCoverage: read.coverage, minReserve: read.reserve };
@@ -1349,7 +1349,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
       site: rec.plan.site,
       t: current().t,
       view: local < 0 ? "shared" : callsign(local) + " onboard",
-      tracks: rescueTracks(rec, k, local),
+      tracks: rescueTracks(engine.module, rec, k, local),
     });
   },
   observations: () => {
@@ -1651,7 +1651,7 @@ function openWorld(local = -1, id = 1) {
       btn("rescuePlan", "Plan mountain rescue", true) + "</div>");
     return;
   }
-  show("Shared world model", worldPanel(current(), rescueTracks(rec, k, local), local, id));
+  show("Shared world model", worldPanel(current(), rescueTracks(engine.module, rec, k, local), local, id));
   $("rescueView").onchange = () => {
     openWorld(rescuePerspective());
     $("rescueView").focus();

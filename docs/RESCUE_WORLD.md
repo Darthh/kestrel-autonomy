@@ -24,4 +24,4 @@ The model assumes stationary people or a common surface current. A mistaken firs
 
 ## Checks
 
-Run `node --test tools/tests/rescue-world.test.ts` after building `kestrel_live` in `build-wasm`. The integration check skips without WebAssembly. The native test `LiveSession.RescueAircraftSeeOneSceneThroughSeparateDetectors` checks the shared scene and live report fields.
+Run `node --test tools/tests/rescue-world.test.ts` after building `kestrel_live` in `build-wasm`. It skips without WebAssembly. The tracks are kept by `src/rescue_picture.cpp`, which `tests/test_rescue_picture.cpp` checks. The native test `LiveSession.RescueAircraftSeeOneSceneThroughSeparateDetectors` checks the shared scene and live report fields.

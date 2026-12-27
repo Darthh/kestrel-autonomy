@@ -36,6 +36,7 @@ endif()
 
 add_library(kestrel
   src/bt.cpp
+  src/commander.cpp
   src/companion.cpp
   src/config.cpp
   src/daa.cpp
@@ -54,12 +55,14 @@ add_library(kestrel
   src/nav_filter.cpp
   src/yaw_estimator.cpp
   src/perception.cpp
+  src/patrol.cpp
   src/pilot.cpp
   src/aero.cpp
   src/trainer.cpp
   src/avoidance.cpp
   src/planner.cpp
   src/platform.cpp
+  src/rescue_picture.cpp
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
@@ -76,6 +79,7 @@ add_library(kestrel
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp
+  src/sortie.cpp
   src/study.cpp
   src/swarm.cpp
   src/telemetry_log.cpp
@@ -146,6 +150,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_route3d.cpp
     tests/test_obstacle_map.cpp
     tests/test_render.cpp
+    tests/test_commander.cpp
     tests/test_companion.cpp
     tests/test_config.cpp
     tests/test_daa.cpp
@@ -159,11 +164,13 @@ if(KESTREL_BUILD_TESTS)
     tests/test_mapnav.cpp
     tests/test_mavlink.cpp
     tests/test_nav.cpp
+    tests/test_patrol.cpp
     tests/test_payload.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp
     tests/test_platform.cpp
     tests/test_plugin.cpp
+    tests/test_rescue_picture.cpp
     tests/test_rotor.cpp
     tests/test_precision.cpp
     tests/test_safety.cpp
@@ -174,6 +181,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
+    tests/test_sortie.cpp
     tests/test_link_budget.cpp
     tests/test_study.cpp
     tests/test_swarm.cpp

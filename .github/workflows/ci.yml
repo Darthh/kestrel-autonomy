@@ -121,6 +121,13 @@ jobs:
           npm run build
           npm run typecheck
 
+      - name: Bundle the server as the deploy does (wrangler.jsonc)
+        run: |
+          git clean -fdxq dashboard  # without what the build above has made there
+          mkdir site
+          npx --yes wrangler@4.177.0 deploy --dry-run
+          rmdir site
+
       - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984  # v16; pinned: this job builds the published site
 
       - name: Live ground station (WebAssembly build and smoke test)

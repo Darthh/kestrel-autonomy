@@ -3,6 +3,7 @@
 {
   "name": "kestrel-autonomy",
   "main": "worker/index.ts",
+  "build": { "command": "node tools/shaders.ts" }, // the races share code with the pages, which import the shaders
   "dev": { "host": "localhost" }, // Keep local HTTP requests out of the production HTTPS redirect.
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],

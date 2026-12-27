@@ -68,7 +68,7 @@ export class TargetScene {
     const { gl, programs } = this,
       { thing } = programs,
       strike = f.strike!,
-      left = strike.left(f);
+      left = strike.left;
     use(thing);
     const put = (vao: WebGLVertexArrayObject, first: number, end: number, place: number[], ahead: number[]) => {
       // Model axes in the world: ahead, up and to the right.
@@ -116,7 +116,7 @@ export class TargetScene {
     const { gl, programs } = this,
       { trail } = programs,
       strike = f.strike!,
-      since = -strike.left(f),
+      since = -strike.left,
       hit = since >= 0,
       place = [strike.x, strike.y, f.terrain.ground(strike.x, strike.y)];
     this.scorch(place, hit ? [19, 0, 0.92, 1] : [5.8, 0, 0.6, 0.35], use);

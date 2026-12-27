@@ -19,7 +19,6 @@ import { FlightScene, prepare } from "./pilot-scene.ts";
 import { drawHud, drawMap, target, zoomSmall } from "./pilot-hud.ts";
 import { wheeled, zoomMap } from "./compass.ts";
 import type { MapView } from "./compass.ts";
-import { Strike } from "./pilot-strike.ts";
 import { distance, clock } from "./geography.ts";
 import { AGAIN, countdown } from "./touchdown.ts";
 import { burst } from "./explosion.ts";
@@ -142,7 +141,7 @@ function fromOutside({ at: [x, y, z] }: NonNullable<typeof f.wreck>): [Flight<Pl
     });
   const { yaw, ...eye } = places.find(clear) ?? places.at(-1)!;
   // The flight as it would be there.
-  return [Object.assign(Object.create(f), eye), { yaw, roll: 0, pitch: Math.atan2(aim - eye.z, away), zoom: 1.3 / f.drone.lens }];
+  return [Object.create(f, Object.getOwnPropertyDescriptors(eye)), { yaw, roll: 0, pitch: Math.atan2(aim - eye.z, away), zoom: 1.3 / f.drone.lens }];
 }
 /** Turn the gimbal to the launcher. */
 function follow() {
@@ -156,7 +155,7 @@ function mark() {
   const { strike } = f;
   if (!strike || strike.phase !== "search" || f.outcome) return;
   const point = target(f, shown.axes);
-  strike.mark(f, point, point ? (9.3 * shown.focal) / point.range : 0);
+  strike.mark(point, point ? (9.3 * shown.focal) / point.range : 0);
   if (strike.tracking) {
     // Show about 190 m of ground round the launcher, at the speed of life.
     look.zoom = clamp((look.zoom * point!.range * view.clientWidth) / shown.focal / 190, 1, f.drone.zoom);
@@ -303,12 +302,11 @@ function tick(now: number) {
     before = strike && [strike.arrived, strike.phase].join();
   while (accumulator >= DT && (!f.outcome || f.wreck)) {
     f.step(input);
-    strike?.step(f);
     accumulator -= DT;
   }
   // Back to the speed of life where there is something to do or to see.
   if (strike && before !== [strike.arrived, strike.phase].join()) setPace(1);
-  if (strike?.tracking && strike.left(f) < -14) {
+  if (strike?.tracking && strike.left < -14) {
     strike.tracking = false;
     look.pan = 0;
     look.zoom = 1;
@@ -389,9 +387,7 @@ function reset(start?: Site, height?: number) {
   accumulator = 0;
   if (f.strike) {
     // Another launcher, somewhere else, unless this one was only shown in the briefing or the V-BAT was lost before it found it.
-    if (f.time && !(f.wreck && f.strike.phase === "search")) f.strike = new Strike();
-    f.strike.arrived = false;
-    f.strike.note = "";
+    if (f.time && !(f.wreck && f.strike.phase === "search")) f.seek();
     const { x, y } = f.strike.area;
     start = { ...pad, yaw: Math.atan2(x - pad.x, y - pad.y) / DEG };
     look.pan = 0;
@@ -421,7 +417,8 @@ function restart() {
 /** Start the mission of the chosen drone: the V-BAT's strike, or the landing that the others practise. */
 function begin() {
   f.mission = true;
-  f.strike = f.drone === drones.vbat ? (f.strike ?? new Strike()) : undefined;
+  if (f.drone !== drones.vbat) f.seek(false);
+  else if (!f.strike) f.seek();
   reset(starts[0], 38);
 }
 function setTilt(value: number | string) {
@@ -669,7 +666,7 @@ $<HTMLSelectElement>("height").onchange = preview;
 $<HTMLButtonElement>("relocate").onclick = () => {
   $<HTMLDialogElement>("mapPanel").close();
   f.mission = false;
-  f.strike = undefined;
+  f.seek(false);
   const wasRoof = f.start.rooftop;
   reset(pin, Number($<HTMLSelectElement>("height").value));
   if (pin.rooftop || wasRoof) changeTilt(pin.rooftop && f.height ? -65 : f.drone.angle);
@@ -699,7 +696,7 @@ $("startMission").onclick = () => {
 $("free").onclick = () => {
   $<HTMLDialogElement>("brief").close();
   f.mission = false;
-  f.strike = undefined;
+  f.seek(false);
   if (f.outcome) reset();
   else {
     $("again").textContent = "Restart flight";
@@ -854,7 +851,7 @@ $("retry").onclick = () => location.reload();
 try {
   const graphics = prepare(view);
   const [terrain, wasm] = await Promise.all([Plains.load($<HTMLSelectElement>("drone").value === "vbat" ? pad : starts[0]), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
-  if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
+  if (!wasm._kl_flight_new) throw Error("Refresh the station to load the new flight engine.");
   terrain.engine = wasm;
   $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:1001px) and (min-height:761px)").matches;
   f = new Flight(wasm, terrain);

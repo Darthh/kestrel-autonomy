@@ -57,7 +57,7 @@ const boom = blastShaders("vec3 shown(vec3 rgb,vec3 at) { return ir>.5 ? rgb : a
 function blasts(f: Flight<Plains>) {
   const all: Blast[] = [],
     { strike, wreck } = f;
-  if (strike && strike.left(f) <= 0) all.push({ at: [strike.x, strike.y, f.terrain.ground(strike.x, strike.y)], size: 1, since: -strike.left(f) });
+  if (strike && strike.left <= 0) all.push({ at: [strike.x, strike.y, f.terrain.ground(strike.x, strike.y)], size: 1, since: -strike.left });
   if (wreck?.burns) all.push({ at: wreck.at, size: burst(f.drone.span ?? 0.5), since: wreck.since });
   return all;
 }
@@ -818,7 +818,7 @@ export class FlightScene implements Filmed {
     if (this.sun[2] < -0.03) return; // nothing is lit by the sun
     const now = performance.now(),
       z = f.terrain.ground(middle[0], middle[1]),
-      hit = f.strike && [f.strike.x, f.strike.left(f) <= 0].join();
+      hit = f.strike && [f.strike.x, f.strike.left <= 0].join();
     this.shadows.forEach((map, i) => {
       const old = this.shaded[i],
         half = i ? close : SHADED,
