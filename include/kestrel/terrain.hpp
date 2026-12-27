@@ -45,7 +45,8 @@ class Terrain {
   std::array<Wave, 8> waves_{};
   double amplitude_ = 0.0;
   double offset_ = 0.0;
-  std::vector<double> grid_;
+  std::vector<double> grid_;  // side_ x side_ round the origin
+  std::size_t side_ = 0;
   double step_ = 0.0;
   std::shared_ptr<const Buildings> buildings_;
 };

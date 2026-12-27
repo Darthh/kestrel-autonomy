@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <title>KestrelNav: fly San Diego without GPS | Kestrel Autonomy</title>
+    <meta name="description" content="Watch a simulated drone cross San Diego without GPS. It finds its way by camera, terrain and radar, maps the towers downtown with lidar and picks out parked aircraft." />
+    <link rel="canonical" href="https://kestrel-autonomy.com/live/nav" />
+    <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
+    <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="nav.css" />
+    <script type="module" src="../gate.js"></script>
+  </head>
+  <body>
+    <main>
+      <canvas id="scene" aria-hidden="true"></canvas>
+      <canvas id="overlay" tabindex="0" role="application" aria-label="Map round the drone. Drag to look around, scroll to zoom, select the ground to send the drone there."></canvas>
+      <header>
+        <h1>KestrelNav</h1>
+        <p id="where">San Diego Bay, without GPS</p>
+        <dl id="readout">
+          <div><dt>Drift north</dt><dd id="north">–</dd></div>
+          <div><dt>Drift east</dt><dd id="east">–</dd></div>
+          <div><dt>Drift up</dt><dd id="up">–</dd></div>
+          <div><dt>Absolute, 3D</dt><dd id="absolute">–</dd></div>
+          <div><dt>Height over ground</dt><dd id="height">–</dd></div>
+          <div><dt>Ground speed</dt><dd id="speed">–</dd></div>
+        </dl>
+        <div id="aids" role="group" aria-label="What the drone navigates by"></div>
+        <details id="guide">
+          <summary>Guide</summary>
+          <p><i class="estimate"></i>Where the drone thinks it is. <i class="truth"></i>Where it is.</p>
+          <dl>
+            <div><dt>Select ground</dt><dd>Send the drone there</dd></div>
+            <div><dt>Drag, arrows</dt><dd>Look around</dd></div>
+            <div><dt>Scroll, <kbd>+</kbd><kbd>−</kbd></dt><dd>Zoom</dd></div>
+            <div><dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>Switch an aid on or off</dd></div>
+            <div><dt><kbd>J</kbd></dt><dd>Jam the altimeter</dd></div>
+            <div><dt><kbd>K</kbd></dt><dd>Check its echoes</dd></div>
+            <div><dt><kbd>T</kbd></dt><dd>View from the top</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Back to the route</dd></div>
+            <div><dt><kbd>Space</kbd></dt><dd>Pause</dd></div>
+          </dl>
+          <p>Shaped by four projects of Ajinkya Patil: <a href="https://github.com/Ajinkya-001/LRLA" target="_blank" rel="noopener">flying without GNSS</a>, <a href="https://github.com/Ajinkya-001/Autonomous-UAV-Navigation-System" target="_blank" rel="noopener">mapping and A* planning</a>, <a href="https://github.com/Ajinkya-001/An-AI-Based-FMCW-Radar-Jammer-Detector" target="_blank" rel="noopener">telling false radar echoes</a> and <a href="https://github.com/Ajinkya-001/Identifying-Military-Assets-with-Satellite-Image-Analysis" target="_blank" rel="noopener">finding aircraft from above</a>. The code here is Kestrel's own.</p>
+        </details>
+      </header>
+      <p id="advice" role="status" hidden></p>
+      <aside>
+        <section id="eye" aria-labelledby="eye-title" hidden>
+          <h2 id="eye-title">Downward camera <span id="corners"></span><span id="hit"></span></h2>
+          <canvas id="picture" role="img" aria-label="The ground below the drone, north up, with the aircraft found in it"></canvas>
+          <p id="finds">No aircraft found yet.</p>
+        </section>
+        <section id="radar" aria-labelledby="radar-title" hidden>
+          <h2 id="radar-title">Radar altimeter <span id="range"></span></h2>
+          <canvas id="profile" role="img" aria-label="Echoes of the radar altimeter by range over the last half minute"></canvas>
+          <p id="verdict" role="status">One echo: the ground.</p>
+          <div class="deck">
+            <button type="button" id="spoof" aria-pressed="false">Jam it <kbd>J</kbd></button>
+            <button type="button" id="check" aria-pressed="true">Echo check <kbd>K</kbd></button>
+          </div>
+        </section>
+      </aside>
+      <section id="error" aria-labelledby="error-title" hidden>
+        <h2 id="error-title">Position error <button type="button" id="compare">Compare without each aid</button></h2>
+        <canvas id="chart" tabindex="0" role="img" aria-label="Metres between where the drone thinks it is and where it is, over the flight"></canvas>
+        <table id="runs" hidden><caption>Error over the ground in metres</caption><thead><tr><th scope="col">Flight</th><th scope="col">Median</th><th scope="col">Worst</th></tr></thead><tbody></tbody></table>
+      </section>
+      <div id="controls" hidden>
+        <div class="deck" id="rates" role="group" aria-label="Speed of time"><button type="button" id="pause" aria-pressed="false">Pause</button></div>
+        <div class="deck">
+          <button type="button" id="top" aria-pressed="false">Top view <kbd>T</kbd></button>
+          <button type="button" id="resume" disabled>Back to route <kbd>R</kbd></button>
+          <button type="button" id="again">New flight</button>
+        </div>
+      </div>
+      <section id="brief" aria-labelledby="brief-title" hidden>
+        <h2 id="brief-title">Thirteen kilometres without GPS</h2>
+        <p id="brief-text">GPS is jammed from takeoff. The drone crosses Point Loma, North Island and the bay by what its cameras and radar see, then finds a way between the towers downtown, which are not on its map.</p>
+        <p id="brief-more">Switch its aids off, jam its altimeter, or select the ground to send it somewhere else.</p>
+        <button type="button" id="launch" class="go">Start the flight</button>
+      </section>
+      <p id="status" role="status">Loading the map</p>
+    </main>
+    <script type="module" src="nav.js"></script>
+  </body>
+</html>

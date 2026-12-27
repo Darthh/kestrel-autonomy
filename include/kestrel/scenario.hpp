@@ -20,6 +20,8 @@
 
 namespace kestrel {
 
+struct AtlasSite;
+
 struct Window {
   double start = 0.0;
   double end = 0.0;
@@ -89,6 +91,7 @@ struct Scenario {
   // Real buildings round the flight. Drones crash into them, radio and cameras do not see through
   // them, lasers range to their roofs, and routes go between, round or over them.
   std::shared_ptr<const Buildings> buildings;
+  bool buildings_surveyed = true;   // whether the drone knows them; otherwise its lidar has to find them (onboard_map)
   double building_clearance = 8.0;  // m kept from walls, roofs and the ground, on top of 3-sigma
   // In an emergency, fly to the best ground that the failure leaves time to reach and land there,
   // instead of straight down. The drone carries the height map, the buildings and ground_cover.
@@ -136,6 +139,14 @@ struct Scenario {
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
   bool map_camera_alt = false;
   std::string map_source;
+  std::shared_ptr<const AtlasSite> site;  // or one that is already in memory; no key sets it
+  // The altimeter is an FMCW radar (fmcw.hpp) instead of a laser. While a repeater is at work its false
+  // echo moves away from the ground's at altimeter_spoof_rate. altimeter_check leaves out echoes that
+  // are not the ground's; without it the strongest one counts.
+  bool radar_altimeter = false;
+  std::vector<Window> altimeter_spoofs;
+  double altimeter_spoof_rate = 3.0;  // m/s
+  bool altimeter_check = true;
 
   // Sensor outages and attacks
   std::vector<Window> gps_outages;

@@ -16,7 +16,11 @@
 
 #include "kestrel/city.hpp"
 #include "kestrel/commander.hpp"
+#include "kestrel/fmcw.hpp"
 #include "kestrel/live.hpp"
+#include "kestrel/mapnav.hpp"
+#include "kestrel/nav_flight.hpp"
+#include "kestrel/overhead.hpp"
 #include "kestrel/patrol.hpp"
 #include "kestrel/rescue_picture.hpp"
 #include "kestrel/sortie.hpp"
@@ -58,6 +62,12 @@ std::unique_ptr<kestrel::patrol::Patrol> patrol;
 kestrel::patrol::Track* contact(int index) {
   return index >= 0 && static_cast<std::size_t>(index) < patrol->tracks.size() ? &patrol->tracks[static_cast<std::size_t>(index)] : nullptr;
 }
+
+// KestrelNav: what the page hands over in bytes, the map the drone carries, its flight, and what finds aircraft in its camera.
+std::vector<std::uint8_t> room;
+std::shared_ptr<const kestrel::AtlasSite> nav_site;
+std::unique_ptr<kestrel::NavFlight> nav;
+std::unique_ptr<kestrel::OverheadNet> overhead;
 
 template <typename F>
 int guarded(F&& f) {
@@ -235,4 +245,72 @@ EMSCRIPTEN_KEEPALIVE void kl_patrol_track() { patrol->follow(patrol->camera.lock
 EMSCRIPTEN_KEEPALIVE void kl_patrol_select(int index) { patrol->select(contact(index)); }
 EMSCRIPTEN_KEEPALIVE int kl_patrol_ping() { return patrol->ping() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE void kl_patrol_alert(int kind) { patrol->alert(static_cast<kestrel::patrol::Alert>(kind), patrol->selected); }
+
+// KestrelNav (nav_flight.hpp, overhead.hpp). The page writes large things into kl_room first.
+EMSCRIPTEN_KEEPALIVE std::uint8_t* kl_room(int bytes) {
+  room.assign(static_cast<std::size_t>(bytes), 0);
+  return room.data();
+}
+// The map: square grids round the launch point, `span` metres wide. First the photo's grey, then the water, then the heights in
+// decimetres (16 bits), with this many samples on a side.
+EMSCRIPTEN_KEEPALIVE int kl_nav_site(int photo, int water, int heights, double span) {
+  const auto square = [](int side) { return static_cast<std::size_t>(side) * static_cast<std::size_t>(side); };
+  if (photo < 2 || water < 2 || heights < 3 || heights % 2 == 0 || !(span > 0.0) || room.size() != square(photo) + square(water) + 2 * square(heights)) {
+    error = "the map does not have the size it says";
+    return 1;
+  }
+  auto site = std::make_shared<kestrel::AtlasSite>();
+  site->size = photo;
+  site->samples = heights;
+  site->span = span;
+  const std::uint8_t* at = room.data();
+  site->grey.assign(at, at + square(photo));
+  at += square(photo);
+  site->water.assign(at, at + square(water));
+  at += square(water);
+  site->heights.resize(square(heights));
+  std::copy_n(at, 2 * square(heights), reinterpret_cast<std::uint8_t*>(site->heights.data()));
+  nav_site = std::move(site);
+  return 0;
+}
+EMSCRIPTEN_KEEPALIVE int kl_nav_new(const char* config, int seed) {
+  try {
+    nav = std::make_unique<kestrel::NavFlight>(config, nav_site, static_cast<std::uint64_t>(seed));
+    return 0;
+  } catch (const std::exception& e) {
+    error = e.what();
+    return 1;
+  }
+}
+EMSCRIPTEN_KEEPALIVE int kl_nav_advance(double seconds) { return nav->advance(seconds) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE const char* kl_nav_state(int line) {
+  out = nav->state(static_cast<std::size_t>(line));
+  return out.c_str();
+}
+EMSCRIPTEN_KEEPALIVE int kl_nav_use(const char* name, int on) { return nav->use(name, on != 0) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int kl_nav_go(double north, double east, double height) { return nav->go({north, east}, height) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE void kl_nav_resume() { nav->resume(); }
+EMSCRIPTEN_KEEPALIVE const double* kl_nav_blocks() { return nav->blocks().data(); }
+// The radar altimeter's last profile: RadarAltimeter::kBins numbers of 32 bits, dB above the noise.
+EMSCRIPTEN_KEEPALIVE const float* kl_nav_profile() { return nav->sim().radar() ? nav->sim().radar()->last().profile.data() : nullptr; }
+EMSCRIPTEN_KEEPALIVE int kl_overhead_load() {
+  try {
+    overhead = std::make_unique<kestrel::OverheadNet>(std::string(room.begin(), room.end()));
+    return 0;
+  } catch (const std::exception& e) {
+    error = e.what();
+    return 1;
+  }
+}
+// Aircraft in the picture in kl_room: how many, then for each its class, score and place in pixels.
+EMSCRIPTEN_KEEPALIVE const double* kl_overhead_find(int width, int height, double sure) {
+  static std::vector<double> found;
+  found = {0.0};
+  if (!overhead || width < 8 || height < 8 || room.size() != 3 * static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return found.data();
+  for (const auto& f : overhead->find(room.data(), width, height, sure)) {
+    found.insert(found.end(), {static_cast<double>(f.kind), f.score, f.x, f.y});
+    found[0] += 1.0;
+  }
+  return found.data();
+}
 }

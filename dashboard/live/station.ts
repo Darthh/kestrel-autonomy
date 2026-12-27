@@ -373,34 +373,39 @@ function highlightTab(id: string) {
   underline();
 }
 
-// Keep the station and its draft mounted behind the four lazy-loaded workspaces.
+// Keep the station and its draft mounted behind the five lazy-loaded workspaces.
 const batch = $<HTMLIFrameElement>("results");
 const pilot = $<HTMLIFrameElement>("pilot");
 const vbat = $<HTMLIFrameElement>("vbat");
 const beam = $<HTMLIFrameElement>("beam");
-const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden;
+const nav = $<HTMLIFrameElement>("nav");
+const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden && nav.hidden;
 const stationTitle = document.title;
 const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
 const pilotRoute = /^#(?:ukraine-sim|drone-simulator)\/?$/; // its name until December 2026, in links people have kept
 const vbatRoute = /^#v-bat-sim\/?$/;
 const beamRoute = /^#kestrelbeam\/?$/;
+const navRoute = /^#kestrelnav\/?$/;
 let missionHash: string = history.state?.missionHash || "";
 function syncWorkspace() {
   const route = location.hash.match(batchRoute);
   const flying = pilotRoute.test(location.hash);
   const searching = vbatRoute.test(location.hash);
   const mapping = beamRoute.test(location.hash);
-  if (!route && !flying && !searching && !mapping && inStation()) return;
+  const finding = navRoute.test(location.hash);
+  if (!route && !flying && !searching && !mapping && !finding && inStation()) return;
   if (!batch.hidden && !route) batch.dispatchEvent(new Event("pause-review"));
   if (!pilot.hidden && !flying) pilot.dispatchEvent(new Event("pause-flight"));
   if (!vbat.hidden && !searching) vbat.dispatchEvent(new Event("pause-flight"));
+  if (!nav.hidden && !finding) nav.dispatchEvent(new Event("pause-flight"));
   batch.hidden = !route;
   pilot.hidden = !flying;
   vbat.hidden = !searching;
   beam.hidden = !mapping;
+  nav.hidden = !finding;
   $("station").inert = !inStation();
   document.body.toggleAttribute("data-results", !inStation());
-  const name = flying ? "Ukraine Sim" : searching ? "V-BAT Sim" : mapping ? "KestrelBeam" : route ? "Monte Carlo" : "";
+  const name = flying ? "Ukraine Sim" : searching ? "V-BAT Sim" : mapping ? "KestrelBeam" : finding ? "KestrelNav" : route ? "Monte Carlo" : "";
   document.title = name ? name + " · Kestrel Autonomy" : stationTitle;
   highlightTab(name.toLowerCase().replace(" ", "-") || tab);
   window.scrollTo(0, 0);
@@ -424,6 +429,11 @@ function syncWorkspace() {
     beam.contentWindow!.focus();
     return;
   }
+  if (finding) {
+    if (!nav.hasAttribute("src")) nav.src = "nav.html";
+    nav.contentWindow!.focus();
+    return;
+  }
   const run = route![1] || batch.dataset.run || "";
   if (!batch.hasAttribute("src")) {
     batch.src = "../monte-carlo.html#" + run;
@@ -441,7 +451,7 @@ window.addEventListener("hashchange", (e) => {
   syncWorkspace();
 });
 function switchWorkspace(id: string) {
-  const workspace = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam }[id];
+  const workspace = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam, kestrelnav: nav }[id];
   if (workspace) {
     if (workspace.hidden) location.hash = id;
     else if (workspace !== batch) workspace.contentWindow!.focus();

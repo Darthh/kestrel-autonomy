@@ -1,0 +1,18 @@
+{
+ "classes": [
+  "helicopter",
+  "tiltrotor",
+  "jet",
+  "propeller",
+  "airliner"
+ ],
+ "sure": 0.376,
+ "test": {
+  "place": "North Island",
+  "aircraft": 66,
+  "found": 38,
+  "right_class": 28,
+  "false": 20,
+  "square_km": 5.6
+ }
+}

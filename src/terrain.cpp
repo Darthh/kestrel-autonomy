@@ -9,7 +9,8 @@ namespace kestrel {
 Terrain::Terrain(double amplitude, std::uint64_t seed, const std::vector<double>& grid, double step)
     : amplitude_(amplitude), grid_(grid), step_(step) {
   if (!grid_.empty()) {
-    if (grid_.size() != 65 * 65 || !(step_ > 0.0)) throw std::invalid_argument("invalid terrain grid");
+    side_ = static_cast<std::size_t>(std::lround(std::sqrt(static_cast<double>(grid_.size()))));
+    if (grid_.size() != side_ * side_ || side_ % 2 == 0 || side_ < 3 || !(step_ > 0.0)) throw std::invalid_argument("invalid terrain grid");
     return;
   }
   Rng rng(seed);
@@ -36,14 +37,15 @@ double Terrain::surface(double north, double east) const {
 double Terrain::height(double north, double east) const {
   if (!grid_.empty()) {
     // Clamp off-map samples at the border. Never extrapolate a mountain slope.
-    const double x = std::clamp(32.0 + east / step_, 0.0, 64.0);
-    const double y = std::clamp(32.0 + north / step_, 0.0, 64.0);
+    const double last = static_cast<double>(side_ - 1);
+    const double x = std::clamp(0.5 * last + east / step_, 0.0, last);
+    const double y = std::clamp(0.5 * last + north / step_, 0.0, last);
     if (!std::isfinite(x + y)) return 0.0;
-    const auto i = static_cast<std::size_t>(std::min(63.0, x));
-    const auto j = static_cast<std::size_t>(std::min(63.0, y));
-    const auto k = j * 65 + i;
+    const auto i = static_cast<std::size_t>(std::min(last - 1.0, x));
+    const auto j = static_cast<std::size_t>(std::min(last - 1.0, y));
+    const auto k = j * side_ + i;
     const double u = x - static_cast<double>(i), v = y - static_cast<double>(j);
-    return (1 - v) * ((1 - u) * grid_[k] + u * grid_[k + 1]) + v * ((1 - u) * grid_[k + 65] + u * grid_[k + 66]);
+    return (1 - v) * ((1 - u) * grid_[k] + u * grid_[k + 1]) + v * ((1 - u) * grid_[k + side_] + u * grid_[k + side_ + 1]);
   }
   double h = -offset_;
   for (const auto& w : waves_) h += w.amp * std::sin(w.kn * north + w.ke * east + w.phase);

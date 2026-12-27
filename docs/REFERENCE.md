@@ -22,6 +22,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Air traffic and UTM](#air-traffic-and-utm)
 - [Electronic warfare](#electronic-warfare)
 - [Map-matching navigation](#map-matching-navigation)
+- [Radar altimeter and false echoes](#radar-altimeter-and-false-echoes)
 - [Ship launch and recovery](#ship-launch-and-recovery)
 - [Plug-in skills](#plug-in-skills)
 - [Mapping what the survey lacks](#mapping-what-the-survey-lacks)
@@ -362,6 +363,8 @@ Each scenario is a plain-text file in [`scenarios/`](../scenarios). The numbers 
 | `ew_transit` | Known GPS jammer between home and the survey | `completed` | Transit legs route around it: **0 s** without GPS on every seed |
 | `ew_transit_unrouted` | Same jammer, routing off | `completed` | Straight through it both ways: at least 36.7 s without GPS |
 | `flow_survey` | The `gps_vo_loss` losses at 25 m and 7 m/s, with optical flow and its rangefinder | `completed` | Finishes the survey without GPS or VO: worst 10.4 m, lands within 8.8 m (`gps_vo_loss` gives up) |
+| `altimeter_spoof` | `terrain_nav` at 50 m with a radar altimeter that a repeater lies to | `completed` | The false echo is found within three seconds and left out: median worst error 21 m over 20 seeds, 20 m without the repeater |
+| `altimeter_spoof_unchecked` | Same attack, no check of the echoes | any | At least 120 m off, 353 m in the median flight: the attack is real |
 | `lidar_terrain_nav` | `terrain_nav` with an 8-beam lidar fan | `completed` | Each beam is a terrain height where it hit: worst 26 m and median 12 m, against `terrain_nav`'s 43 m and 21 m |
 | `motor_failure_hex` | Hexacopter loses a rotor mid-survey | `emergency_land` | Holds attitude and heading on five rotors and lands where it is, on all 20 seeds |
 | `motor_failure_quad` | Quad with 3:1 thrust loses a rotor | `emergency_land` | Spins at about 20 rad/s with its thrust held up and lands, on all 20 seeds |
@@ -648,6 +651,20 @@ Real imagery is harder than the procedural texture. At 120 m (6 m ground pixels)
 
 The worst error comes on the way back. Crossing about 450 m of water in wing flight, the aircraft has only the IMU (the simulator has no airspeed sensor). The error grows to 60 m, the filter's uncertainty grows with it, and the first match on the island pulls the estimate back to a few metres. The pad is 200 m south-east of the atlas launch marker, because the marker's bare field is refused at every height. Landing on the marker, the last 90 s of the hover descent would be inertial and end 6–155 m off, though always inside the filter's 3σ.
 
+## Radar altimeter and false echoes
+
+`radar_altimeter = 1` replaces the laser altimeter with an FMCW radar ([`fmcw.hpp`](../include/kestrel/fmcw.hpp)). It sweeps 100 MHz at 4.3 GHz, as aircraft's altimeters do, so its profile has 256 bins of 1.5 m. Forty points of ground inside a beam of 70 degrees echo in each look of eight chirps. They add up differently from chirp to chirp as the drone moves, which makes the echo flicker, and those at the edge of the beam are further away, which gives it a tail. The height is the near edge of the echo: within 0.5 m on average, and at worst 5 m off at 120 m.
+
+`altimeter_spoofs` are the times when a repeater plays the chirps back late. The false echo moves away from the ground's at `altimeter_spoof_rate`, up to 80 m, and is about 7 dB stronger. `altimeter_check` weighs each echo's tail, flicker and strength with a logistic regression, and the altimeter takes the nearest echo that passes. On 3,000 simulated looks that the fit has not seen it is right 98 % of the time. It refuses 2 % of the ground's echoes and believes 1 % of false ones. A unit test fits it again and compares.
+
+| Flown on 20 seeds | Worst error, median flight |
+|---|---|
+| `altimeter_spoof` | 21 m |
+| The same without a repeater | 20 m |
+| `altimeter_spoof_unchecked`: the strongest echo counts | 353 m |
+
+The altimeter gives optical flow its scale and map matching the size of its picture, so a false height misleads those as well. While it believes no echo, the drone takes its height from the estimate and the map. The repeater is a model of the idea. It does not follow the drone, and a better one would imitate the tail and the flicker too.
+
 ## Ship launch and recovery
 
 With `ship = 1` the vehicle launches from a ship steaming at `ship_speed` and comes back to its deck. The deck heaves, rolls and pitches as a sum of 24 waves across a 6 to 14 s band, so quiet spells come and go irregularly. The ship broadcasts its deck state over the data link (dead-reckoned when the link is down), and "home" is the landing spot on the moving deck.
@@ -716,6 +733,8 @@ A survey is out of date the day a crane goes up. `scene_boxes` puts obstacles in
 It also surveys a town of 30 buildings, 20 to 60 m tall on a 65 m grid, of which it knows none: 12 of 12 flights complete, half of them with GPS jammed, and none comes closer than 8.1 m.
 
 **Limits.** Multirotors only: a wing cannot stop for what it has just seen, and turning away in time failed in 2 of 6 trials. Obstacles stand still, and there is no rain or dust to give false echoes. The planner flies over a mapped overhang and not under it. The lidar is not used to correct the position, so with GPS gone the map drifts with the estimate. A flight takes about five times as long to simulate.
+
+`buildings_surveyed = 0` takes the scenario's `buildings` off the drone's map, so that a whole district has to be found this way. [KestrelNav](COMMAND.md#fly-san-diego-without-gps) flies through downtown San Diego like that.
 
 ## Following the ground
 
@@ -1612,6 +1631,9 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `utm_deconflict`, `utm_time_buffer`, `utm_traffic_margin` | 1, 30 s, 300 45 m | Strategic deconfliction on or off; timing slack of a plan; horizontal and vertical margin around manned traffic |
 | `comm_latency`, `comm_bandwidth`, `comm_relay`, `relay_hold` | 0 s, 0 (unlimited), 0, 0 | Late (±25 % jitter), rate-limited (messages per second) and relayed swarm radio; a multirotor flies out to hold as a relay (needs `comm_relay` and `collision_avoidance`) |
 | `map_nav`, `map_featureless`, `map_change` | 0, none, 0.15 | Camera-to-map matching while GPS is out; circles of ground with no texture; scene change since the map was made |
+| `radar_altimeter`, `altimeter_check` | 0, 1 | An FMCW radar in place of the laser altimeter ([Radar altimeter and false echoes](#radar-altimeter-and-false-echoes)); leave out echoes that are not the ground's |
+| `altimeter_spoofs`, `altimeter_spoof_rate` | none, 3 m/s | When a repeater lies to it, and how fast the false echo moves away |
+| `buildings_surveyed` | 1 | 0: the drone's map lacks the `buildings`, and its lidar has to find them (needs `onboard_map`) |
 | `map_source` | procedural | `atlas:<site>`: match against that atlas site's real aerial photo and fly over its elevation grid |
 | `ship`, `ship_speed`, `ship_heading`, `sea_state`, `deck_window`, `deck_beacon` | 0, 5 m/s, 90°, 3, 1, 1 | Launch from and recover to a moving ship; wait for a predicted quiet deck; ship-relative beacons near the deck |
 | `association` | gnn | How vehicle tracks take detections: `gnn` (global nearest neighbour) or `jpda` (joint probabilistic data association) |

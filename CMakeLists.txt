@@ -43,6 +43,7 @@ add_library(kestrel
   src/emitters.cpp
   src/dis.cpp
   src/fdi.cpp
+  src/fmcw.cpp
   src/link_budget.cpp
   src/gnss.cpp
   src/imm.cpp
@@ -53,6 +54,7 @@ add_library(kestrel
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
+  src/nav_flight.cpp
   src/yaw_estimator.cpp
   src/perception.cpp
   src/patrol.cpp
@@ -70,6 +72,7 @@ add_library(kestrel
   src/city.cpp
   src/route3d.cpp
   src/obstacle_map.cpp
+  src/overhead.cpp
   src/scene.cpp
   src/scoring.cpp
   src/landing_spot.cpp
@@ -155,6 +158,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_config.cpp
     tests/test_daa.cpp
     tests/test_emitters.cpp
+    tests/test_fmcw.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
     tests/test_imm.cpp
@@ -162,6 +166,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_gnss.cpp
     tests/test_live.cpp
     tests/test_mapnav.cpp
+    tests/test_nav_flight.cpp
     tests/test_mavlink.cpp
     tests/test_nav.cpp
     tests/test_patrol.cpp

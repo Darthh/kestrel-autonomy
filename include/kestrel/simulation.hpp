@@ -58,6 +58,12 @@ struct FlightSample {
   bool gps = true;
 };
 
+// When each aid last corrected the estimate, s (< 0: never), and why the map camera's last picture did not.
+struct Aids {
+  double vo = -1.0, flow = -1.0, terrain = -1.0, terrain_tried = -1.0, map = -1.0;
+  std::string map_reason;
+};
+
 // What a ground station shows for one vehicle, besides its state.
 struct AgentStatus {
   bool gps = true, vo = true, link = true, gps_used = true, safety = false, avoiding = false, wing = false;
@@ -67,7 +73,11 @@ struct AgentStatus {
   bool imu_ok = true, mag_ok = true, baro_ok = true;
   TargetSighting target;  // the precision-landing camera's latest sighting
   double target_t = -1.0;  // s, when it was taken (< 0: none yet)
+  Aids aids;
+  double height = 0.0;  // m above the ground, by the altimeter
 };
+
+class RadarAltimeter;
 
 // The limits a scenario sets for the safety monitor.
 SafetyLimits safetyLimits(const Scenario& s);
@@ -120,6 +130,8 @@ class AgentSim {
   // Where the other rotor-borne vehicles are (truth), for their downwash on this one.
   void setRotorWakes(std::vector<Vec3> others);
   AgentStatus status() const;
+  const RadarAltimeter* radar() const;  // none without radar_altimeter
+  const Buildings* mapped() const;      // onboard_map: the buildings it flies by, or none until its lidar has found something
 
  private:
   struct State;

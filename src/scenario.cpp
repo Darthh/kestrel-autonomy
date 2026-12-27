@@ -275,7 +275,8 @@ Scenario Scenario::fromConfig(const Config& c) {
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target"};
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target",
+      "radar_altimeter", "altimeter_spoofs", "altimeter_spoof_rate", "altimeter_check", "buildings_surveyed"};
   for (const auto& [key, field] : kSensorKeys) known.insert(key);
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
@@ -348,6 +349,14 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
   s.onboard_map = integer(c, "onboard_map", 0, 0, 1) != 0;
   s.landing_target = c.text("landing_target", "");
+  s.radar_altimeter = integer(c, "radar_altimeter", 0, 0, 1) != 0;
+  s.altimeter_spoofs = parseWindows(c, "altimeter_spoofs");
+  s.altimeter_spoof_rate = c.number("altimeter_spoof_rate", s.altimeter_spoof_rate);
+  require(s.altimeter_spoof_rate > 0.0 && s.altimeter_spoof_rate <= 100.0, "altimeter_spoof_rate must be in (0, 100] m/s");
+  s.altimeter_check = integer(c, "altimeter_check", 1, 0, 1) != 0;
+  require(s.radar_altimeter || s.altimeter_spoofs.empty(), "altimeter_spoofs needs radar_altimeter = 1");
+  s.buildings_surveyed = integer(c, "buildings_surveyed", 1, 0, 1) != 0;
+  require(s.buildings_surveyed || s.onboard_map, "buildings_surveyed = 0 needs onboard_map = 1 to find them");
   // The site name becomes a folder name: letters, digits and hyphens only.
   require(s.map_source.empty() || (s.map_source.size() > 6 && s.map_source.rfind("atlas:", 0) == 0 &&
                                    s.map_source.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", 6) == std::string::npos),
