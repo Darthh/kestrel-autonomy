@@ -15,6 +15,7 @@ constexpr double kHeadingSpeed = 2.0;            // m/s before yaw follows the v
 constexpr double kWingStall = 12.0;              // m/s
 constexpr double kTailsitterRate = 120.0 * kPi / 180.0;  // rad/s, fastest attitude change (transitions)
 constexpr double kAxialDrag = 0.5;  // 1/s: vertical acceleration per m/s of vertical air through the rotors
+constexpr double kAirLag = 0.1;          // s, low-pass on the accelerometer that tells the controller what the air does
 constexpr double kTensionLag = 0.1;     // s, low-pass on the hook's load cell
 constexpr double kLoadDragArea = 0.02;  // m^2, drag coefficient times frontal area of the slung load (a small parcel)
 
@@ -140,10 +141,16 @@ double Vehicle::rotorThrust() const {
   return wing_ ? 0.3 : (x_.a - gravityNed() - drag_).norm() / kGravity;  // on the wing, thrust only beats the drag
 }
 
+double Vehicle::supply() const {
+  if (!rotor_ || !rotor_->spec().aero) return 1.0;
+  // A motor's top speed goes with the voltage, and thrust with its square. thrust_to_weight is a full, warm pack's.
+  return std::min(1.0, sq(battery_.voltage(load_power_) / (kCellFull - kHoverSag)));
+}
+
 Vec3 Vehicle::saturate(const Vec3& accel) const {
   // The rotors give at most thrust_to_weight g, and never pull down. Height comes first: the
   // horizontal part is cut back to what the thrust has left after the vertical part.
-  const double f_max = thrust_to_weight_ * kGravity / (1.0 + payload_) * (air().density / 1.225) / loadFactor();
+  const double f_max = supply() * thrust_to_weight_ * kGravity / (1.0 + payload_) * (air().density / 1.225) / loadFactor();
   Vec3 f = accel - gravityNed() - drag_;  // thrust per unit mass, which also has to beat rotor drag
   f.z() = std::clamp(f.z(), -f_max, 0.0);
   const double h = f.head<2>().norm(), h_max = std::sqrt(f_max * f_max - f.z() * f.z());
@@ -154,6 +161,7 @@ Vec3 Vehicle::saturate(const Vec3& accel) const {
 void Vehicle::setRotorModel(RotorSpec spec) {
   spec.thrust_to_weight = thrust_to_weight_;
   spec.motor_tau = motor_tau_;
+  spec.drag_k = spec_.drag_k;
   rotor_.emplace(spec);
   rotor_->settle(yaw_);
 }
@@ -168,6 +176,7 @@ ImuSample Vehicle::stepRotors(const std::vector<double>& throttle, double dt) {
 
 ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   const bool rotor_borne = rotor_ && !wing_ && !tailsitter_;
+  const bool rotor_air = rotor_borne && rotor_->spec().aero;
   Vec3 demand = accel_cmd;
   double lag = kAccelLag;
   if (payload_ > 0.0 && !rotor_borne) {
@@ -236,7 +245,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     const Vec3 in_plane = tailsitter_ ? Vec3(0.0, air_body.y(), air_body.z()) : Vec3(air_body.x(), air_body.y(), 0.0);
     drag = -spec_.drag_k * density_ratio * (R0 * in_plane);
   }
-  drag_ = drag;
+  if (!rotor_air) drag_ = drag;
   if (wing_) yaw_ = std::atan2(x_.v.y(), x_.v.x());
   Mat3 R1;
   if (wing_) {
@@ -253,6 +262,10 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
   Vec3 extra = Vec3::Zero();
   const double gain = (rotor_borne ? density_ratio : 1.0) * (ground_effect_ && !on_ground_ && !wing_ ? groundEffectGain(height, rs.rotor_radius) : 1.0);
   if (rotor_borne) {
+    if (rotor_air) {
+      drag.setZero();  // the rotor model has it
+      rotor_->setAir(x_.v - x_.wind, density, supply());
+    }
     if (payload_ > 0.0) {  // the external load's extra quadratic drag, as in the simple model
       const Vec3 air = x_.v - x_.wind;
       drag -= (0.002 * payload_ * air.norm()) * air / (1.0 + payload_);
@@ -264,6 +277,12 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
       rotor_->step(loadFactor() * (demand - gravityNed() - drag_) / density_ratio, yaw_, 1.0 + payload_, gain, dt);
     }
     x_.a = rotor_->thrust() + gravityNed() + drag;
+    if (rotor_air) {
+      double asked = 0.0;  // N
+      for (const double t : rotor_->modelThrust()) asked += t;
+      const Vec3 felt = rotor_->thrust() + drag + rotor_->attitude().col(2) * (asked * density_ratio / (rs.mass * (1.0 + payload_)));
+      drag_ += (on_ground_ ? Vec3(-drag_) : Vec3(felt - drag_)) * std::min(1.0, dt / kAirLag);
+    }
     if (on_ground_ && x_.a.z() >= 0.0) {  // not enough thrust yet to lift off
       x_.a.setZero();
       yaw_ = yawOf(rotor_->attitude());
@@ -286,7 +305,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     const Mat3 Rw = wingAttitude(air.norm() > 1.0 ? air : x_.v, x_.a - gravityNed(), yaw_);
     R1 = Rw * expRot(Vec3(0.0, std::clamp(wf.alpha, -0.3, 0.35), 0.0));  // nose up by the angle of attack
   }
-  if (!on_ground_ && !wing_) extra.z() += kAxialDrag * x_.wind.z();
+  if (!on_ground_ && !wing_ && !rotor_air) extra.z() += kAxialDrag * x_.wind.z();
   const Vec3 v0 = x_.v;
 
   const Vec3 a_total = x_.a + extra;
@@ -353,6 +372,7 @@ ImuSample Vehicle::step(const Vec3& accel_cmd, double dt) {
     if (!wing_ && weather.enabled) load /= std::sqrt(density_ratio);
     load *= std::pow((1.0 + payload_) * loadFactor(), wing_ ? 1.0 : 1.5);
   }
+  load_power_ = load;
   battery_.step(load, dt);
   return imu;
 }

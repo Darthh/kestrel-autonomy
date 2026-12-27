@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "kestrel/math.hpp"
+#include "kestrel/propeller.hpp"
 
 namespace kestrel {
 
@@ -18,6 +19,13 @@ struct RotorSpec {
   double thrust_to_weight = 2.0;  // all rotors at full thrust, over the empty weight
   Vec2 cg = Vec2::Zero();  // horizontal centre of mass relative to hub, m
   double motor_tau = 0.04;        // s, rotor thrust spin-up time constant
+  // Forces and torques of the air (Rotorcraft::setAir). Off, a rotor gives the thrust it is told to
+  // whatever air it flies through, and drag is left to the caller.
+  bool aero = false;
+  Propeller propeller;
+  double drag_k = 0.35;  // 1/s, rotor drag per unit mass at hover thrust; it grows with rotor speed
+  Vec3 body_cda{0.012, 0.012, 0.04};  // m^2, drag coefficient times area of the airframe along each body axis
+  double rotor_height = 0.03;         // m, rotor plane above the centre of mass
 };
 
 // Six-degree-of-freedom rotorcraft: per-rotor thrust with a first-order motor lag, rigid-body
@@ -42,10 +50,17 @@ class Rotorcraft {
   // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
   // front right); even rotors spin counter-clockwise, odd ones clockwise.
   void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
+  // The air for the next step, with spec().aero: velocity through it (world frame, m/s), its density
+  // (kg/m^3), and the share of full thrust the battery's voltage leaves.
+  void setAir(const Vec3& velocity, double density, double supply) {
+    air_ = velocity;
+    density_ratio_ = density / kSeaLevelDensity;
+    supply_ = supply;
+  }
   // Standing on the ground: level at `yaw` and not rotating. The rotors keep spinning up.
   void settle(double yaw);
 
-  // Thrust per unit mass, world frame, averaged over the last step.
+  // Thrust per unit mass, world frame, averaged over the last step; with spec().aero, every force of the air.
   const Vec3& thrust() const { return thrust_avg_; }
   const Mat3& attitude() const { return R_; }
   const Vec3& rates() const { return w_; }  // body frame, rad/s
@@ -60,6 +75,7 @@ class Rotorcraft {
   void failRotor(int i, double efficiency, bool reported = true);
   // The controller learns that rotor i keeps `efficiency` and re-allocates over the rest.
   void reportRotor(int i, double efficiency);
+  static constexpr double kSeaLevelDensity = 1.225;  // kg/m^3, at which thrust_to_weight holds
   bool yawLost() const { return yaw_lost_; }
   const RotorSpec& spec() const { return spec_; }
 
@@ -73,6 +89,8 @@ class Rotorcraft {
   void updateAllocation();
   // One substep: the motors toward `cmd` (N per rotor), then the rigid body.
   void integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h);
+  // Force (N) and torque (N m) of the air on the rotors and the airframe, body frame.
+  void aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& torque);
 
   RotorSpec spec_;
   double t_max_ = 0.0;
@@ -86,6 +104,11 @@ class Rotorcraft {
   Mat3 R_ = Mat3::Identity();
   Vec3 w_ = Vec3::Zero();
   Vec3 thrust_avg_ = Vec3::Zero();
+  Vec3 air_ = Vec3::Zero();
+  double density_ratio_ = 1.0, supply_ = 1.0;
+  double tip_per_root_newton_ = 0.0;  // m/s of blade tip speed per square root of static thrust
+  double rotor_inertia_ = 0.0;        // kg m^2, propeller and motor bell
+  double spin_ = 0.0;                 // N m s, the rotors' angular momentum along body z
   bool yaw_lost_ = false;
 };
 

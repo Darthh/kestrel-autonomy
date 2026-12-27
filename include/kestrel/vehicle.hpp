@@ -195,6 +195,7 @@ class Vehicle {
  private:
   double groundZ(const Vec2& north_east) const;  // NED z of the surface below
   Vec3 saturate(const Vec3& accel) const;        // the acceleration the rotors can give
+  double supply() const;                         // share of full thrust the battery's voltage leaves
   double loadFactor() const;                     // 1 + the load cell's tension over the airframe's weight
   void stepLoad(double dt, double density);      // the slung load and its cable
   SensorSpec spec_;
@@ -219,7 +220,9 @@ class Vehicle {
   double thrust_to_weight_ = 2.0;
   double motor_tau_ = 0.04;          // s
   Vec3 motor_ = Vec3::Zero();        // acceleration the motors give, before the attitude catches up
-  Vec3 drag_ = Vec3::Zero();         // last step's rotor drag, per unit mass
+  // Per unit mass, what the controller corrects for: last step's rotor drag, or with rotor aerodynamics
+  // everything the accelerometer feels beyond the thrust it asked for, smoothed.
+  Vec3 drag_ = Vec3::Zero();
   Battery battery_;
   std::optional<Rotorcraft> rotor_;
   const std::vector<double>* direct_ = nullptr;  // throttles, during stepRotors only
@@ -234,6 +237,7 @@ class Vehicle {
   Vec2 deck_offset_ = Vec2::Zero();  // where on the deck it stands, while it stands there
   Touchdown touchdown_;
   SlungLoad load_;
+  double load_power_ = 0.0;  // %/s, the last step's power draw
   double airframe_mass_ = 1.0;  // kg, the rotor model's, kept when a slung load is attached
   double tension_ff_ = 0.0;  // N, the hook's load cell, low-passed: the controller lifts this much more
 };

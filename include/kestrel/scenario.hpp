@@ -82,7 +82,7 @@ struct Scenario {
   double thrust_to_weight = 2.0;  // most rotor thrust, as a multiple of the unloaded weight
   double motor_tau = 0.04;        // s, motor spin-up time constant
   double payload_fraction = 0.0;  // fraction of empty mass, zero keeps the original model
-  // Vehicle physics (all off by default, which keeps the simple model and every replay)
+  // Vehicle physics. Multirotors fly the rotor model; rotor_model = 0 is the simple one: a point mass with two lags.
   RotorSpec rotor_spec;
   WingSpec wing_spec;
   std::string profile_id = "generic", profile_source = "illustrative";
@@ -101,7 +101,7 @@ struct Scenario {
   std::vector<Vec3> antennas;
   bool scene_vision = false;
   double light = 1.0;
-  bool rotor_model = false;       // six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
+  bool rotor_model = true;        // multirotors: six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
   int rotors = 4;                 // 4 (quad X) or 6 (hex X), with rotor_model
   std::vector<std::pair<int, double>> motor_failures;  // "rotor@t, ...": that rotor loses thrust at t
   double motor_fail_efficiency = 0.0;  // share of thrust a failed rotor keeps
@@ -112,6 +112,7 @@ struct Scenario {
   double slung_mass = 0.0;        // kg; 0 = none
   double cable_length = 3.0;      // m
   double swing_damping = 0.5;     // damping ratio the controller adds to the swing; 0 = off
+  // On with a multirotor's rotor_model, and off without it. rotor_spec.aero (rotor_aero) goes with them.
   bool ground_effect = false;     // extra rotor thrust near the surface
   bool rotor_wakes = false;       // in a fleet, rotor downwash pushes on vehicles below
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall

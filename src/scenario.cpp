@@ -271,7 +271,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m",
+      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_ct", "rotor_lift", "rotor_height_m", "body_cda",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
@@ -735,7 +735,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
   s.agent_returns = indexedTimes(c, "agent_returns", "agent", Scenario::kMaxAgents - 1);
   s.agent_failures = indexedTimes(c, "agent_failures", "agent", Scenario::kMaxAgents - 1);
-  s.rotor_model = c.number("rotor_model", 0.0) != 0.0;
+  s.rotor_model = c.number("rotor_model", 1.0) != 0.0;
+  const double rotors_fly = s.rotor_model && s.airframe == "multirotor" ? 1.0 : 0.0;
   s.rotors = integer(c, "rotors", s.rotors, 4, 6);
   s.motor_failures = indexedTimes(c, "motor_failures", "rotor", 5);
   s.motor_fail_efficiency = c.number("motor_fail_efficiency", s.motor_fail_efficiency);
@@ -743,8 +744,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.slung_mass = c.number("slung_mass", s.slung_mass);
   s.cable_length = c.number("cable_length", s.cable_length);
   s.swing_damping = c.number("swing_damping", s.swing_damping);
-  s.ground_effect = c.number("ground_effect", 0.0) != 0.0;
-  s.rotor_wakes = c.number("rotor_wakes", 0.0) != 0.0;
+  s.ground_effect = c.number("ground_effect", rotors_fly) != 0.0;
+  s.rotor_wakes = c.number("rotor_wakes", rotors_fly) != 0.0;
   s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
   s.trajectory = c.text("trajectory", s.trajectory);
   {  // "north east height, ..."
@@ -778,10 +779,21 @@ Scenario Scenario::fromConfig(const Config& c) {
           "measured profiles require a source");
   RotorSpec& r = s.rotor_spec;
   r.rotors = s.rotors;
+  r.aero = c.number("rotor_aero", 1.0) != 0.0;
   r.mass = bounded("mass_kg", r.mass, 0.01, 200.0);
   r.arm = bounded("arm_m", r.arm, 0.01, 5.0);
   r.rotor_radius = bounded("rotor_radius_m", r.rotor_radius, 0.005, 2.0);
   r.yaw_moment = bounded("yaw_moment", r.yaw_moment, 0.0001, 0.5);
+  r.propeller.ct = bounded("rotor_ct", r.propeller.ct, 0.001, 0.1);
+  r.propeller.lift = bounded("rotor_lift", r.propeller.lift, 0.05, 5.0);
+  r.rotor_height = bounded("rotor_height_m", r.rotor_height * r.arm / RotorSpec{}.arm, -1.0, 1.0);
+  r.body_cda *= sq(r.arm / RotorSpec{}.arm);  // the default airframe's, scaled to this one's size
+  if (c.has("body_cda")) {
+    const auto values = c.numbers("body_cda");
+    require(values.size() == 3 && *std::min_element(values.begin(), values.end()) >= 0.0 && *std::max_element(values.begin(), values.end()) <= 10.0,
+            "body_cda needs three drag areas in [0, 10] m^2: along the nose, sideways, down");
+    r.body_cda = Vec3(values[0], values[1], values[2]);
+  }
   if (c.has("inertia")) {
     const auto values = c.numbers("inertia");
     require(values.size() == 3, "inertia needs three principal moments");

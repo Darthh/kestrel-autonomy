@@ -65,6 +65,7 @@ add_library(kestrel
   src/planner.cpp
   src/platform.cpp
   src/rescue_picture.cpp
+  src/propeller.cpp
   src/rotor.cpp
   src/safety.cpp
   src/scenario.cpp
