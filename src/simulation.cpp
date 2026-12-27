@@ -565,10 +565,10 @@ struct AgentSim::State : NavChannel {
   Aids aids;
   // Metres to what is straight below by the altimeter. NaN when the radar believes none of its echoes.
   double groundRange() { return radar ? radar->last().height : vehicle.laserRange(); }
-  void lookDown(double t) {
+  void lookDown(RadarAltimeter& altimeter, double t) {
     const double start = windowStart(s.altimeter_spoofs, t);
     const auto late = start >= 0.0 ? std::optional(std::min(kPullOff, s.altimeter_spoof_rate * (t - start))) : std::nullopt;
-    const auto& look = radar->look(vehicle.rangeBelow(), vehicle.truth().v, late, s.altimeter_check);
+    const auto& look = altimeter.look(vehicle.rangeBelow(), vehicle.truth().v, late, s.altimeter_check);
     // Beside an echo that is the ground's. A single one that it doubts may be the ground's after all, seen from a hover.
     const auto believed_ones = std::count_if(look.echoes.begin(), look.echoes.end(), [](const auto& e) { return e.real >= 0.5; });
     const bool odd = s.altimeter_check && believed_ones > 0 && static_cast<std::size_t>(believed_ones) < look.echoes.size();
@@ -1314,7 +1314,7 @@ bool AgentSim::State::step() {
       });
     }
     if (n % range_every == 0) {
-      if (radar) lookDown(tn);
+      if (radar) lookDown(*radar, tn);
       if (const double range = groundRange(); std::isfinite(range)) height_agl += 0.3 * (range - height_agl);
       else height_agl = -nav->state().p.z() - terrain.height(nav->state().p.x(), nav->state().p.y());  // by the map, until it can see again
     }
