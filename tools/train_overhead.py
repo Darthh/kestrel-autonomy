@@ -1,6 +1,6 @@
 """Trains the small network that finds aircraft in KestrelNav's downward camera, and tests it on an airfield it has never seen.
 
-    python tools/train_overhead.py            needs torch, numpy and Pillow; about five minutes on a graphics card
+    python tools/train_overhead.py            needs torch, numpy and Pillow; about ten minutes on a graphics card
 
 It learns from Miramar, San Diego International, the larger aircraft of the county's civil airfields and the northern ramp of North Island, with streets, houses
 and hills to know what is not an aircraft, and is tested on the rest of North Island. Labels: overhead_labels.py. src/overhead.cpp runs the result, dashboard/live/assets/nav/overhead.bin:
@@ -191,7 +191,7 @@ def main():
     pictures, marks, known = patches(rng)
     print(f"{len(pictures)} pictures, {sum(any(k != LIGHT for k, _, _ in m) for m in marks)} with aircraft", flush=True)
     pictures, net = pictures.to(device), Net().to(device)
-    steps = 12000
+    steps = 20000
     optimizer = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-3)
     rate = torch.optim.lr_scheduler.OneCycleLR(optimizer, 4e-3, steps)
     empty = torch.tensor([all(kind == LIGHT for kind, _, _ in m) for m in marks], device=device)

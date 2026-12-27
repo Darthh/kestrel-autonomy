@@ -30,14 +30,14 @@ uniform vec4 box;  // west, south, and the metres to the east and the north edge
 uniform sampler2D photo, seen, water;
 out vec4 color;
 void main() {
-  vec2 uv = (at.xy-box.xy)/box.zw;
-  float wet = texture(water,uv).r, been = texture(seen,uv).r, far = length(at-eye);
+  vec2 uv = (at.xy-box.xy)/box.zw, down = vec2(uv.x,1.-uv.y);  // pictures begin in the north
+  float wet = texture(water,down).r, been = texture(seen,uv).r, far = length(at-eye);
   vec3 n = normalize(cross(dFdx(at),dFdy(at)));
   float light = .45+.55*max(0.,dot(n*sign(n.z),normalize(vec3(-.5,.6,.62))));
   vec3 tone = mix(height(at.z),vec3(.05,.20,.29),smoothstep(.35,.65,wet));
   float mesh = max(max(ruled(at.x,50.),ruled(at.y,50.)),.7*ruled(at.x-at.y,50.)), grid = max(ruled(at.x,500.),ruled(at.y,500.));
   vec3 map = tone*(.19*light+.55*mesh*light+.34*grid);
-  vec3 real = pow(texture(photo,uv).rgb,vec3(1.08))*1.04+tone*.10*mesh;
+  vec3 real = pow(texture(photo,down).rgb,vec3(1.08))*1.04+tone*.10*mesh;
   // A bright edge where the camera's strip ends.
   float edge = smoothstep(.12,.5,been)*(1.-smoothstep(.5,.88,been));
   vec3 c = mix(map,real,smoothstep(.4,.6,been))+vec3(1.,.42,.24)*.35*edge;

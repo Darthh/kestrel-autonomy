@@ -66,7 +66,7 @@ test("the engine flies the page's scenario over the real ground, and knows no bu
   const [x, y, z] = nav.place(now.truth);
   assert.ok(Math.hypot(x - ROUTE[0][0], y - ROUTE[0][1]) < 400 && z > 150 && missed(now) < 30);
   assert.ok(Math.abs(now.ground + nav.datum - area.height(x, y)) < 4, "the engine's ground is the page's");
-  assert.deepEqual(nav.blocks(), []);
+  assert.equal(nav.blocks().length, 0);
   const profile = nav.profile();
   assert.ok(profile.length === 256 && Math.abs(profile.indexOf(Math.max(...profile)) * 1.5 - now.height) < 0.3 * now.height);
   nav.use("vo", false);

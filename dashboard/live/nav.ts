@@ -145,7 +145,8 @@ function restart() {
   scene.forget();
   remember([]);
   runs.clear();
-  ask(eyes, { do: "drop" });
+  for (const helper of helpers) helper.terminate();
+  helpers.clear();
   $("runs").hidden = true;
   $<HTMLButtonElement>("compare").disabled = false;
   write("compare", "Compare without each aid");
@@ -176,10 +177,32 @@ function finish(end: Moment) {
   quiet = Infinity;
   $("again").classList.add("go");
 }
-function compare() {
+/** The workers that fly the comparisons. */
+const helpers = new Set<Worker>();
+/** Fly the same route with each thing switched off, as many at a time as the processor has room for. */
+async function compare() {
   $<HTMLButtonElement>("compare").disabled = true;
   write("compare", "Flying four more");
-  for (const { name, off } of RUNS.slice(1)) ask(eyes, { do: "compare", seed: seed - 1, name, off });
+  const waiting = RUNS.slice(1),
+    mine = seed;
+  const lane = async () => {
+    for (let run = waiting.shift(); run; run = waiting.shift()) {
+      const helper = await worker(false);
+      if (mine !== seed) return helper.terminate(); // a new flight has begun
+      helpers.add(helper);
+      const { name, off } = run;
+      await new Promise<void>((over) => {
+        helper.onmessage = (e: MessageEvent<Tell>) => {
+          hear(e);
+          if (e.data.tell === "error" || (e.data.tell === "run" && e.data.over)) over();
+        };
+        ask(helper, { do: "compare", seed: seed - 1, name, off });
+      });
+      helper.terminate();
+      helpers.delete(helper);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(waiting.length, navigator.hardwareConcurrency - 2)) }, lane)).catch((error: Error) => say(error.message));
 }
 function showRuns() {
   const over = [...runs.values()].filter((run) => run.over).length;
@@ -481,7 +504,8 @@ function drawOverlay(drone: Vec3, guess: Vec3) {
   const { c, w, h } = fit(overlay);
   if (!live()) return;
   const wide = clamp(w - 2 * 300, 200, 420);
-  drawCompass(c, w / 2, 10, w > 820 ? wide : 190, orbit.yaw, now?.yaw);
+  // A phone upright has the name of the page at the top.
+  drawCompass(c, w / 2, w < h && w <= 820 ? 62 : 10, wide, orbit.yaw, now?.yaw);
   c.textBaseline = "middle";
   c.lineJoin = "round";
   const label = (p: Vec3, text: string, color: string, lift = 0) => {
@@ -566,7 +590,7 @@ function listen() {
   for (const [id, code] of [["pause", "Space"], ["top", "KeyT"], ["spoof", "KeyJ"], ["check", "KeyK"], ["resume", "KeyR"]]) $(id).addEventListener("click", press[code]);
   $("launch").addEventListener("click", launch);
   $("again").addEventListener("click", restart);
-  $("compare").addEventListener("click", compare);
+  $("compare").addEventListener("click", () => void compare());
 
   addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;

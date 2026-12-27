@@ -71,12 +71,6 @@ export interface Moment extends Record<Aid, AidState> {
   goal: Place | null;
   events: [t: number, kind: string, detail: string][];
 }
-/** A block that the lidar has found. */
-export interface Block {
-  base: number;
-  top: number;
-  ring: [x: number, y: number][];
-}
 
 /** Metres between the estimate and the truth over the ground. */
 export const missed = ({ truth, estimate }: Pick<Moment, "truth" | "estimate">) => Math.hypot(truth[0] - estimate[0], truth[1] - estimate[1]);
@@ -181,16 +175,15 @@ export class NavEngine {
   profile() {
     return new Float32Array(this.engine.HEAPF64.buffer, this.call("nav_profile"), 256).slice();
   }
-  /** How many blocks the lidar has found. */
-  found = () => this.engine.HEAPF64[this.call("nav_blocks") / 8];
-  blocks(): Block[] {
-    let at = this.call("nav_blocks") / 8;
-    const heap = this.engine.HEAPF64;
-    return Array.from({ length: heap[at++] }, () => {
-      const [base, top, corners] = heap.subarray(at, (at += 3));
-      const ring = Array.from({ length: corners }, () => [heap[at + 1] + HOME.x, heap[at] + HOME.y, (at += 2)].slice(0, 2) as [number, number]);
-      return { base: base + this.datum, top: top + this.datum, ring };
-    });
+  /** The upright blocks that the lidar has found: west, south, east, north, foot and top of each. */
+  blocks() {
+    const at = this.call("nav_blocks") / 8,
+      heap = this.engine.HEAPF64,
+      out = new Float32Array(6 * heap[at]);
+    // Each is a base, a top, the number of its corners, which is four, and their north and east: the first is the south-west one
+    // and the third the one across from it.
+    for (let i = 0, k = at + 1; i < out.length; i += 6, k += 11) out.set([heap[k + 4] + HOME.x, heap[k + 3] + HOME.y, heap[k + 8] + HOME.x, heap[k + 7] + HOME.y, heap[k] + this.datum, heap[k + 1] + this.datum], i);
+    return out;
   }
   /** A place of the engine's in the page's metres. */
   place = ([north, east, up]: Place): Vec3 => [east + HOME.x, north + HOME.y, up + this.datum];
@@ -226,12 +219,11 @@ export type Ask =
   | { do: "go"; x: number; y: number; z: number }
   | { do: "resume" }
   | { do: "look"; x: number; y: number; wide: number }
-  | { do: "compare"; seed: number; name: string; off: Switch[] }
-  | { do: "drop" };
+  | { do: "compare"; seed: number; name: string; off: Switch[] };
 /** What comes back. */
 export type Tell =
   | { tell: "ready"; datum: number; classes: string[] }
-  | { tell: "moment"; moment: Moment; profile: Float32Array; blocks: Block[] | null }
+  | { tell: "moment"; moment: Moment; profile: Float32Array; blocks: Float32Array<ArrayBuffer> | null }
   | { tell: "refused" }
   | { tell: "picture"; image: ImageBitmap; x: number; y: number; wide: number; corners: number[]; found: Found[] }
   | { tell: "run"; name: string; missed: number[]; over: boolean }

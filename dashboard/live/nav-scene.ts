@@ -5,7 +5,6 @@ import type { Area } from "./beam-area.ts";
 import type { Vec3 } from "./beam-model.ts";
 import type { Program } from "./beam-scene.ts";
 import { GROUND } from "./nav-model.ts";
-import type { Block } from "./nav-model.ts";
 import * as glsl from "./shaders/nav.ts";
 import { axes } from "./vbat-scene.ts";
 import type { Axes } from "./vbat-scene.ts";
@@ -155,7 +154,7 @@ export class NavScene {
     gl.bindVertexArray(null);
     this.mesh = { vao, count: faces.length };
   }
-  /** The photos and the water of the ground, each with its west, north and width in metres. The first row of a picture is the north. */
+  /** The photos of the ground, each with its west, north and width in metres, and the water of all of it. */
   paint(tiles: { image: ImageBitmap; west: number; north: number; wide: number }[], water: ImageBitmap) {
     const { gl } = this,
       dense = tiles[0].image.width / tiles[0].wide,
@@ -163,13 +162,12 @@ export class NavScene {
     gl.deleteTexture(this.photo);
     gl.deleteTexture(this.water);
     this.photo = this.texture(gl.RGBA8, w, h, gl.RGBA, null);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); // v counts from the south
-    for (const { image, west, north, wide } of tiles) gl.texSubImage2D(gl.TEXTURE_2D, 0, (west - GROUND.west) * dense, (north - wide - GROUND.south) * dense, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    // Their first row is the north, and the shader reads them so: a browser does not turn an ImageBitmap over.
+    for (const { image, west, north } of tiles) gl.texSubImage2D(gl.TEXTURE_2D, 0, (west - GROUND.west) * dense, (GROUND.north - north) * dense, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     this.water = this.texture(gl.RGBA8, 1, 1, gl.RGBA, null);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, water);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   }
   /** The camera has seen a square `wide` metres across round a place. */
   see(x: number, y: number, wide: number) {
@@ -183,17 +181,12 @@ export class NavScene {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, cols, r1 - r0 + 1, gl.RED, gl.UNSIGNED_BYTE, this.been.subarray(r0 * cols, (r1 + 1) * cols));
   }
-  /** What the lidar has found, all of it again. */
-  build(found: Block[]) {
-    const { gl, blocks } = this,
-      data = new Float32Array(6 * found.length);
-    found.forEach(({ base, top, ring }, i) => {
-      const [xs, ys] = [ring.map(([x]) => x), ring.map(([, y]) => y)];
-      data.set([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), base, top], 6 * i);
-    });
+  /** What the lidar has found, all of it again: west, south, east, north, foot and top of each block. */
+  build(found: Float32Array<ArrayBuffer>) {
+    const { gl, blocks } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, blocks.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    blocks.count = found.length;
+    gl.bufferData(gl.ARRAY_BUFFER, found, gl.DYNAMIC_DRAW);
+    blocks.count = found.length / 6;
   }
   /** Before a new flight nothing has been seen. */
   forget() {

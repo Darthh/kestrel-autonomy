@@ -1,5 +1,5 @@
-// KestrelNav's engine, away from the page. The page starts two of these: one flies, the other looks at the camera's pictures and flies
-// the comparisons. Like the other workers it is a script and not a module, so what it shares with the page is imported as it runs.
+// KestrelNav's engine, away from the page. The page starts two of these: one flies, the other looks at the camera's pictures. Each flight
+// of a comparison gets one more. Like the other workers it is a script and not a module, so what it shares with the page is imported as it runs.
 importScripts("./kestrel_live.js");
 {
   type Model = typeof import("./nav-model.ts");
@@ -72,7 +72,7 @@ importScripts("./kestrel_live.js");
 
   let rate = 0,
     last = 0,
-    count = 0,
+    shown = 0, // when the lidar's blocks were last sent
     flying = false,
     timer: ReturnType<typeof setTimeout> | undefined;
   function fly() {
@@ -89,10 +89,11 @@ importScripts("./kestrel_live.js");
     if (flying && rate) timer = setTimeout(fly, 50);
   }
   function report() {
-    const found = nav.found(),
-      blocks = found === count ? null : nav.blocks();
-    count = found;
-    say({ tell: "moment", moment: nav.now(), profile: nav.profile(), blocks });
+    const now = performance.now(),
+      due = now - shown > 500 || !flying;
+    if (due) shown = now;
+    const blocks = due ? nav.blocks() : null;
+    say({ tell: "moment", moment: nav.now(), profile: nav.profile(), blocks }, blocks ? [blocks.buffer] : []);
   }
 
   const tiles = new Map<string, Promise<ImageBitmap | null>>();
@@ -123,14 +124,8 @@ importScripts("./kestrel_live.js");
     const image = canvas.transferToImageBitmap();
     say({ tell: "picture", image, x, y, wide, corners: model.corners(data, side), found }, [image]);
   }
-  /** The comparisons fly one after another, as there is one engine here. A new flight on the page drops those still to come. */
-  let line: Promise<unknown> = Promise.resolve(),
-    round = 0;
   /** Fly the whole route with something switched off, and say how far off the estimate was every five seconds. */
-  async function compare(seed: number, name: string, off: Switch[]) {
-    const mine = round;
-    await chart();
-    if (mine !== round) return;
+  function compare(seed: number, name: string, off: Switch[]) {
     nav.start(seed);
     for (const what of off) nav.use(what, what === "spoof");
     const missed: number[] = [];
@@ -141,8 +136,6 @@ importScripts("./kestrel_live.js");
         missed.push(model.missed(nav.now()));
       }
       say({ tell: "run", name, missed, over: !more });
-      await new Promise((next) => setTimeout(next)); // the camera comes first
-      if (mine !== round) return;
     }
   }
 
@@ -154,19 +147,17 @@ importScripts("./kestrel_live.js");
       else if (data.do === "look") await look(data.x, data.y, data.wide);
       else if (data.do === "start") {
         nav.start(data.seed);
-        [flying, count, last] = [true, 0, performance.now()];
+        [flying, shown, last] = [true, 0, performance.now()];
         fly();
       } else if (data.do === "rate") {
         [rate, last] = [data.rate, performance.now()];
         fly();
       } else if (data.do === "use") nav.use(data.name, data.on), report();
       else if (data.do === "resume") nav.resume();
-      else if (data.do === "drop") round++;
+      else if (data.do === "compare") compare(data.seed, data.name, data.off);
       else if (data.do === "go" && !nav.go(data.x, data.y, data.z)) say({ tell: "refused" });
     };
     const failed = (error: unknown) => say({ tell: "error", message: error instanceof Error ? error.message : String(error) });
-    // A comparison takes a while and gives way by itself.
-    if (data.do === "compare") line = line.then(() => compare(data.seed, data.name, data.off)).catch(failed);
-    else queue = queue.then(run).catch(failed);
+    queue = queue.then(run).catch(failed);
   };
 }
