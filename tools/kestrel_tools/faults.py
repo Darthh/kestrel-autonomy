@@ -34,9 +34,9 @@ AMOUNTS = {
 }
 AXIS = {"accel": ".x", "gyro": ".z"}  # an IMU loses one axis at a time
 # What the log says when the autonomy has seen through a sensor.
-NOTICED = {"accel": ("imu_fault", "nav_channel_switch"), "gyro": ("imu_fault", "nav_channel_switch"),
+NOTICED = {"accel": ("imu_fault", "nav_channel_switch", "camera_doubted"), "gyro": ("imu_fault", "nav_channel_switch", "camera_doubted"),
            "gps": ("gps_isolated", "gps_rejected", "gps_spoof_detected"), "baro": ("baro_isolated", "nav_channel_switch"),
-           "mag": ("mag_isolated", "nav_channel_switch"), "vo": ("vo_isolated",)}
+           "mag": ("mag_isolated", "compass_isolated", "nav_channel_switch"), "vo": ("vo_isolated", "camera_doubted")}
 
 
 @dataclass

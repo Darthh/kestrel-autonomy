@@ -193,7 +193,7 @@ MatN denseTransition(const Transition& t) {
 VecN processNoise(Scalar dt, const FilterParams& params) {
   const Scalar phi = std::exp(-dt / params.vo_bias_tau);
   VecN q = VecN::Zero();
-  q.segment<3>(V).setConstant(sq(params.accel_noise * dt));
+  q.segment<3>(V).setConstant(sq(params.accel_noise * dt) + sq(params.accel_extra_noise) * dt);
   q.segment<3>(TH) = (Vec3::Constant(sq(params.gyro_noise * dt)) + params.gyro_extra_noise.cwiseAbs2() * dt).eval();
   q.segment<3>(BA).setConstant(sq(params.accel_bias_rw) * dt);
   q.segment<3>(BG).setConstant(sq(params.gyro_bias_rw) * dt);
