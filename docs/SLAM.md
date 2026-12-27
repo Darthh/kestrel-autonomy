@@ -88,7 +88,30 @@ The same C++ code measures the velocity of the drone that recorded EuRoC's `V1_0
 | This front end, with the gyro | 1,709 of 1,709 | 0.050 m/s |
 | `kestrel_tools.stereo_vo` (OpenCV), pictures only | 1,682 of 1,709 | 0.132 m/s |
 
-`python -m kestrel_tools.camera_flight euroc data/euroc/V1_02_medium` repeats it once the frames are fetched (`python -m kestrel_tools.euroc V1_02_medium --cameras`, about 1 GB). It is a room and not a landscape: map matching has not been tried on frames that a real drone took outdoors.
+`python -m kestrel_tools.camera_flight euroc data/euroc/V1_02_medium` repeats it once the frames are fetched (`python -m kestrel_tools.euroc V1_02_medium --cameras`, about 1 GB). It is a room and not a landscape.
+
+### On photos taken outdoors
+
+The [VPAIR sample](https://zenodo.org/records/6473989) has 199 photos that a light aircraft took straight down over the Rhine valley, 320 m up and about 45 m apart, over 9 km. They were taken in autumn. The map they are matched with is an older orthophoto taken in summer, with green trees, other shadows and other ships on the river. `python -m kestrel_tools.outdoor` sends them through the same C++ code as `camera_flight`, with the same settings, and nothing was tuned on them:
+
+| | |
+| --- | --- |
+| Pairs of photos that gave a velocity | 194 of 198, 1.2 % off (rms per axis) |
+| Photos that gave a map fix, asked from 20 m off | 80 of 199, 3.2 m off in the median, never more than 15 m |
+| Fixes when asked kilometres away, where any fix is wrong | 0 of 199 |
+| The whole 9 km on the camera's velocity alone | ends 107 m off, 1.2 % of the way |
+| **The whole 9 km with the map** | **7.6 m** off (rms), 18 m at worst, 4 m at the end |
+
+There is no fix for 2.9 km in the middle, over the river, bare fields and an overexposed stretch of railway; the camera's velocity carries it across. All numbers are in [outdoor.json](results/outdoor.json).
+
+What this does not show:
+
+- **It is a replay.** The aircraft flew where it flew, and Kestrel only worked out where that was. A small filter in the tool adds up the velocities and the fixes; without an IMU log, Kestrel's own cannot run.
+- **Height and attitude are the aircraft's own.** The sample has no IMU log and no times, so the turn between two photos and the height come from its GPS and inertial navigation. The position does not, apart from the start.
+- **It is higher and faster than the flights here,** with 45 m between photos instead of 1 m, from a better camera.
+- **The map is a strip.** It is put together from views rendered along the same track, 340 m wide, so there is less around it to be mistaken for the right place.
+
+To repeat it, unpack the sample (861 MB) into `data/vpair` and run `python -m kestrel_tools.outdoor data/vpair/vpair_sample`. Zenodo lists it under CC BY 4.0, its authors' page for academic use only, so this repository holds only the scores.
 
 ### Where it fails
 

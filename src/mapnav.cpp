@@ -219,8 +219,8 @@ PhotoGround loadPhotoGround(const std::string& folder) {
 std::string atlasFolder(const std::string& site) { return std::string(KESTREL_ATLAS_DIR) + "/" + site; }
 
 GroundTexture::GroundTexture(std::uint64_t seed, std::vector<Zone> featureless, std::uint64_t map_seed,
-                             std::shared_ptr<const AtlasSite> site)
-    : seed_(seed), map_seed_(mix(map_seed)), featureless_(std::move(featureless)), site_(std::move(site)) {}
+                             std::shared_ptr<const AtlasSite> site, double registration)
+    : seed_(seed), map_seed_(mix(map_seed)), registration_(registration), featureless_(std::move(featureless)), site_(std::move(site)) {}
 
 double GroundTexture::noise(double north, double east, double scale, std::uint64_t salt) const {
   const double x = north / scale, y = east / scale;
@@ -260,7 +260,7 @@ double GroundTexture::ground(double north, double east, bool camera) const {
 Vec2 GroundTexture::registrationError(double north, double east) const {
   // Smooth over a few hundred metres, about 1 m (1-sigma) per axis: orthophotos are typically
   // registered to a metre or two, and the error moves slowly across the map.
-  return 5.0 * Vec2(noise(north, east, 250.0, map_seed_ + 5), noise(north, east, 250.0, map_seed_ + 6));
+  return registration_ * Vec2(noise(north, east, 250.0, map_seed_ + 5), noise(north, east, 250.0, map_seed_ + 6));
 }
 
 double GroundTexture::map(double north, double east) const {

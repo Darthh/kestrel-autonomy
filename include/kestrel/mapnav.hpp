@@ -65,8 +65,9 @@ PhotoGround loadPhotoGround(const std::string& folder);
 // is drawn per run (`map_seed`), so Monte Carlo runs sample it.
 class GroundTexture {
  public:
+  // `registration`: how far that error reaches, in units of about 0.2 m (1 sigma). 0 for a real map, which has its own.
   GroundTexture(std::uint64_t seed, std::vector<Zone> featureless = {}, std::uint64_t map_seed = 0,
-                std::shared_ptr<const AtlasSite> site = nullptr);
+                std::shared_ptr<const AtlasSite> site = nullptr, double registration = 5.0);
   // The reference map, as an orthophoto made before the flight would show it: the ground as it
   // was, placed with a slowly varying registration error.
   double map(double north, double east) const;
@@ -81,6 +82,7 @@ class GroundTexture {
   double ground(double north, double east, bool camera = false) const;  // the ground as it really is
   double flatness(double north, double east) const;
   std::uint64_t seed_, map_seed_;
+  double registration_;
   std::vector<Zone> featureless_;
   std::shared_ptr<const AtlasSite> site_;
 };

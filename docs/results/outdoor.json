@@ -1,0 +1,51 @@
+{
+ "photos": 199,
+ "track_m": 8980,
+ "height_above_ground_m": 320,
+ "velocity": {
+  "pairs": 198,
+  "solved": 194,
+  "tracks_median": 141.0,
+  "error_rms_percent": [
+   1.14,
+   1.19
+  ],
+  "error_mean_percent": [
+   -0.68,
+   -0.96
+  ]
+ },
+ "map": {
+  "tries": 199,
+  "asked_from_m": 20,
+  "fixes": 80,
+  "error_median_m": 3.2,
+  "error_mean_north_east_m": [
+   -2.9,
+   0.8
+  ],
+  "error_90_percent_m": 4.1,
+  "false_fixes_over_15_m": 0,
+  "fixes_when_asked_kilometres_away": 0,
+  "refused": {
+   "ambiguous": 2,
+   "weak match": 117
+  }
+ },
+ "whole_track": {
+  "camera": {
+   "error_rms_m": 64.1,
+   "worst_m": 106.9,
+   "end_m": 106.9,
+   "end_percent": 1.19
+  },
+  "with_map": {
+   "error_rms_m": 7.6,
+   "worst_m": 18.1,
+   "end_m": 3.9,
+   "end_percent": 0.04
+  },
+  "fixes_taken": 42,
+  "fixes_asked": 100
+ }
+}
