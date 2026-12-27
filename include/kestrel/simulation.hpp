@@ -26,6 +26,18 @@ struct CameDown {
   double slope_deg = 0.0;
 };
 
+// One camera frame of camera_flight, and what came of it, beside the truth.
+struct CameraLook {
+  double t = 0.0;
+  int tracks = 0, used = 0;                 // corners followed from the frame before, and those that fit one motion
+  std::optional<Vec3> v;                    // m/s, body frame, the velocity they gave
+  Vec3 sigma = Vec3::Zero(), true_v = Vec3::Zero();
+  double water = 0.0;                       // share of the picture
+  double turn = 0.0;                        // rad/s, the airframe's
+  bool map_tried = false;
+  std::optional<Vec2> map_error;            // m, north and east, when the map gave a fix
+};
+
 struct RunResult {
   std::string outcome;  // completed | rth:<reason> | emergency_land | timeout | diverged
   std::string filter;
@@ -45,6 +57,7 @@ struct RunResult {
   SlungLoad load;              // a slung load's final state (mass 0: none)
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
+  std::vector<CameraLook> camera;  // camera_flight: every frame
 };
 
 // One 10 Hz sample of a flight, truth beside estimate: what a run is scored from (scoring.hpp).
@@ -78,6 +91,7 @@ struct AgentStatus {
 };
 
 class RadarAltimeter;
+class CameraNav;
 
 // The limits a scenario sets for the safety monitor.
 SafetyLimits safetyLimits(const Scenario& s);
@@ -105,6 +119,7 @@ class AgentSim {
   void setEnvironmentLog(std::ostream* output);
   void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time
+  void launchAt(double t);  // before the first step: the scenario's clock already reads t
   double time() const;
   bool done() const;
   Mission& mission();
@@ -130,6 +145,7 @@ class AgentSim {
   // Where the other rotor-borne vehicles are (truth), for their downwash on this one.
   void setRotorWakes(std::vector<Vec3> others);
   AgentStatus status() const;
+  const CameraNav* cameraNav() const;  // none without camera_flight
   const RadarAltimeter* radar() const;  // none without radar_altimeter
   const Buildings* mapped() const;      // onboard_map: the buildings it flies by, or none until its lidar has found something
 

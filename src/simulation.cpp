@@ -17,6 +17,7 @@
 #include "kestrel/integrity.hpp"
 #include "kestrel/landing_target.hpp"
 #include "kestrel/link_budget.hpp"
+#include "kestrel/camera_flight.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/fmcw.hpp"
@@ -51,7 +52,11 @@ constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty o
 constexpr double kAvoidTau = 1.0;           // s, time constant for steering onto the avoidance velocity
 constexpr double kAvoidAccel = 5.0;         // m/s^2, most acceleration avoidance may command, across and up or down
 constexpr double kMapFixRate = 0.5;         // Hz, camera-to-map matches while GPS is out
+constexpr double kOverheadCell = 4.0;       // m per pixel of a camera frame laid out for the map, whose own are 4.4 m
 constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image covers too little ground
+// A camera frame against a map from another capture (camera_flight): peaks are lower and wider.
+constexpr MapMatchSpec kOtherCapture{0.6, 0.1, 15.0, 3.0};
+constexpr double kFrameMinHeight = 40.0;    // m above ground; lower, a frame covers too few of the map's pixels
 // Fixes a few seconds apart share the map's registration error (it varies over hundreds of
 // metres), so each is weighted as if it carried more noise than one alone does.
 constexpr double kMapFixInflation = 2.2;
@@ -128,10 +133,14 @@ struct NavChannel {
   bool on_backup = false;
   SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health;
   StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
+  ScatterMeter accel_scatter, gyro_scatter;
   bool imu_ok = true;
+  bool imu_noisy = false;  // it scatters far more than the filters were built for, and they have been told
+  double vo_misfit = 3.0;  // NIS of the camera's velocity, smoothed over 2 s: 3 when the camera and this IMU agree
   int failed_gyro_axis = -1;
   Vec3 gyro_hold = Vec3::Zero();
   bool gyro_holding = false;
+  FaultySensors faults{0};  // sensor_faults at work on this set
   double baro_hold = 0.0;
   bool baro_holding = false;
   Vec3 accel_sum = Vec3::Zero();
@@ -151,6 +160,20 @@ struct NavChannel {
            beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects();
   }
 };
+
+// Telling a bad camera from a bad IMU (judgeCamera). In healthy flights the smoothed NIS stays under 4.5.
+constexpr double kCameraSmoothing = 2.0;    // s
+constexpr double kCameraMisfit = 8.0;       // smoothed NIS of its velocity (3 when all is well)
+constexpr double kCameraUneasy = 5.0;       // smoothed NIS that no healthy camera and IMU reach
+constexpr double kGpsMisfit = 6.0;          // mean NIS of the fixes (3 when all is well)
+constexpr int kCameraFixes = 40;            // fixes heard before GPS has its say
+constexpr double kCameraJumpAgo = 5.0;      // s before the doubt that a jump of its velocity still explains it
+constexpr double kCameraPenalty = 20.0;     // s a camera found wrong stays out at least
+constexpr double kDoubtedAccelSigma = 1.0;  // m/s^2 / sqrt(Hz), of an IMU found wrong
+constexpr double kDoubtedGyroSigma = 0.1;   // rad/s / sqrt(Hz)
+constexpr double kNoisyImu = 10.0;          // times the noise the filters assume: gusts, a snatching cable and wing flight reach 8
+constexpr double kArbiterPatience = 30.0;   // s to wait for a turn that tells a spoofer from a bad reference
+constexpr double kArbiterSettle = 10.0;     // s for GPS to set the solution right again
 
 constexpr double kHardLanding = 3.0;  // m/s down onto the surface: the airframe breaks
 
@@ -322,6 +345,8 @@ struct AgentSim::State : NavChannel {
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
+    faults = FaultySensors(seed + 101);
+    shared_faults = FaultySensors(seed + 103);
     gps_vel_rng = Rng(seed + 89);
     target_rng = Rng(seed + 71);
     if (s.mag_nav) anomaly_rng.emplace(seed + 79);
@@ -329,6 +354,13 @@ struct AgentSim::State : NavChannel {
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
     map_cam.change = scenario.map_change;
+    if (s.camera_flight) {
+      FrameSpec frames;
+      frames.mount_error = s.camera_mount_error * kPi / 180.0;
+      shutter.emplace(frames, std::make_shared<const PhotoGround>(loadPhotoGround(atlasFolder(s.map_source.substr(6)))), site, s.light, seed + 107);
+      camera_nav.emplace(frames, site, params.gyro_noise);
+      params.history += static_cast<int>(0.5 * spec.imu_rate / spec.vo_rate);  // a velocity is that of the time between two frames
+    }
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
     vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
@@ -373,6 +405,7 @@ struct AgentSim::State : NavChannel {
     for (int unit = 1; unit < s.nav_channels; ++unit) {
       NavChannel& c = spares.emplace_back();
       c.unit = unit;
+      c.faults = FaultySensors(seed + 101 + 1000000 * static_cast<std::uint64_t>(unit));
       c.noise = Rng(seed + 1000000 * static_cast<std::uint64_t>(unit));  // clear of the neighbouring drones' streams
       if (spec.imuErrors()) c.imu_errors.emplace(spec, c.noise);
       c.turn_on = turnOn(spec, c.noise);
@@ -444,6 +477,23 @@ struct AgentSim::State : NavChannel {
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
   SpoofMonitor spoof;
   double fix_sigma = spec.gps_sigma_h;  // m, of the last GPS fix, per axis
+  FaultySensors shared_faults{0};  // sensor_faults on what the sets share: GPS, camera and altimeter
+  // The camera as far as the IMU and GPS bear it out. While they disagree it is left out, and GPS says which of the
+  // two is wrong.
+  enum class CameraState { Trusted, Doubted, Isolated } camera_state = CameraState::Trusted;
+  double camera_since = 0.0;            // s, when it got into that state
+  double gps_misfit = 0.0;              // mean NIS of the fixes since the camera is doubted, of the last 40 at most
+  int refused_before = 0;               // sensors that were isolated by then
+  int passing = 0;                      // times it was doubted without GPS and fitted again
+  double camera_jump = -1e9;            // s, when its velocity over the ground last changed faster than a vehicle can
+  StuckDetector camera_stuck{10};
+  std::optional<Vec3> camera_was;       // m/s, that velocity one frame before
+  bool camera_for_good = false;         // isolated by the arbiter: it fits the IMU, so nothing would show it is right again
+  int gps_heard = 0;                    // and their number
+  GpsArbiter arbiter;
+  bool gps_vouched = true;              // false once the reference has had to start again from a GPS nobody could check
+  double restart_reference = -1.0;      // s, when the reference starts again from the solution GPS has set right
+  double spoof_suspected = -1.0;        // s, when GPS and the reference first parted, until it is clear why
   bool gps_checked = true;  // the spoofing test runs, and could see a false GPS before it leads the vehicle far off (checkGps)
   TerrainNav tan;
   Mission mission;
@@ -547,6 +597,12 @@ struct AgentSim::State : NavChannel {
   DeepPtr<NavFilter> vio;
   int vio_updates = 0;
   bool camera_valid = true;
+  std::optional<PhotoCamera> shutter;  // camera_flight: takes the frames, at the true pose
+  std::optional<CameraNav> camera_nav; // and what the drone makes of them
+  double sight_t = -1.0;               // s, of the last velocity from them
+  std::vector<CameraLook> looks;
+  Vec3 look_p = Vec3::Zero();  // truth at the frame before, for the true mean velocity
+  Quat look_q = Quat::Identity();
   double contrast = 1.0;
   double quality() const {
     const auto& x = vehicle.truth();
@@ -570,7 +626,11 @@ struct AgentSim::State : NavChannel {
   bool radar_lied_to = false;
   Aids aids;
   // Metres to what is straight below by the altimeter. NaN when the radar believes none of its echoes.
-  double groundRange() { return radar ? radar->last().height : vehicle.laserRange(); }
+  double groundRange() {
+    Vec3 range(radar ? radar->last().height : vehicle.laserRange(), 0.0, 0.0);
+    const bool heard = shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Range, static_cast<double>(k + 1) * dt, range, 1);
+    return heard ? static_cast<double>(range.x()) : std::numeric_limits<double>::quiet_NaN();
+  }
   void lookDown(RadarAltimeter& altimeter, double t) {
     const double start = windowStart(s.altimeter_spoofs, t);
     const auto late = start >= 0.0 ? std::optional(std::min(kPullOff, s.altimeter_spoof_rate * (t - start))) : std::nullopt;
@@ -585,7 +645,7 @@ struct AgentSim::State : NavChannel {
     }
     radar_lied_to = lied_to;
   }
-  std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
+  std::deque<std::pair<long, Measurement>> vo_queue;  // (deliver at step, measurement)
   RowExtras row;
   std::vector<Neighbour> neighbours;
   bool avoiding = false;
@@ -741,6 +801,10 @@ struct AgentSim::State : NavChannel {
   void senseImu(NavChannel& c, const ImuSample& own, double t) {
     c.imu = c.unit == 0 ? own : measureImu(spec, c.turn_on, vehicle.idealImu(), c.ba, c.bg, dt, c.noise);
     if (c.imu_errors) c.imu = c.imu_errors->apply(c.imu, vehicle.rotorThrust(), dt);
+    if (c.unit < s.faulty_channels) {
+      c.faults.apply(s.sensor_faults, SensorFault::Sensor::Accel, t, c.imu.accel);
+      c.faults.apply(s.sensor_faults, SensorFault::Sensor::Gyro, t, c.imu.gyro);
+    }
     if (c.unit < s.faulty_channels && inAny(s.gyro_offsets, t)) c.imu.gyro(s.gyro_stuck_axis) += s.gyro_offset;
     if (c.unit < s.faulty_channels && inAny(s.gyro_stuck, t)) {
       if (!c.gyro_holding) c.gyro_hold = c.imu.gyro;
@@ -771,7 +835,29 @@ struct AgentSim::State : NavChannel {
     }
   }
 
+  // The filters trust the IMU as far as its data sheet goes. If they are not told that it has become far noisier, they
+  // stay sure of a solution that wanders, and take a healthy GPS for a spoofed one.
+  void checkScatter(NavChannel& c, double t) {
+    // Touching the ground is no noise. The simple vehicle models jerk as no real vehicle does.
+    if (vehicle.rotorcraft() == nullptr || !mission.airborne() || height_agl < 2.0 || vehicle.onGround()) return;
+    const FilterParams least;  // a scenario may have an IMU without noise, and vibration is not news
+    c.accel_scatter.update(c.imu.accel, kNoisyImu * std::max({params.accel_noise, least.accel_noise, spec.vib_accel}));
+    c.gyro_scatter.update(c.imu.gyro, kNoisyImu * std::max({params.gyro_noise, least.gyro_noise, spec.vib_gyro}));
+    const bool noisy = c.accel_scatter.noisy() || c.gyro_scatter.noisy();
+    if (noisy != c.imu_noisy) {
+      events.push_back({t, noisy ? "imu_noisy" : "imu_quiet", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + ": ") +
+                                                                  (c.gyro_scatter.noisy() ? "gyro" : noisy ? "accelerometer" : "back to the noise it should have")});
+    }
+    if (noisy || c.imu_noisy) {
+      for (NavFilter* filter : {c.nav.get(), c.reference.get()}) {
+        if (filter != nullptr) filter->setImuScatter(noisy ? c.accel_scatter.sigma().maxCoeff() : 0.0, noisy ? c.gyro_scatter.sigma() : Vec3::Zero());
+      }
+    }
+    c.imu_noisy = noisy;
+  }
+
   void checkImu(NavChannel& c, double t) {
+    checkScatter(c, t);
     const bool stuck = c.imu_ok && (c.gyro_stuck.update(c.imu.gyro) || c.accel_stuck.update(c.imu.accel));
     if (!c.imu_ok || !c.gyro_stuck.repeating()) {
       c.past.reset();
@@ -789,6 +875,9 @@ struct AgentSim::State : NavChannel {
         flyAgainWithout(c.failed_gyro_axis, c, std::move(*c.past));
         c.past.reset();
       } else {
+        for (NavFilter* filter : {c.nav.get(), c.reference.get()}) {
+          if (filter != nullptr) filter->degradeImu(kDoubtedAccelSigma, spec.gyro_noise);
+        }
         // Give every aiding sensor a fresh hearing: their recent rejections were the IMU's fault, not theirs.
         c.gps_health.clear();
         c.gps_vel_health.clear();
@@ -797,6 +886,155 @@ struct AgentSim::State : NavChannel {
       }
     }
     if (c.failed_gyro_axis >= 0) c.imu.gyro(c.failed_gyro_axis) = 0.0;  // unknown rate: assume none, noise covers it
+  }
+
+  // The IMU of the channel flown on is wrong in a way no single axis explains: lean on the other sensors and land.
+  void distrustImu(NavChannel& c, double t, const std::string& why) {
+    c.imu_ok = false;
+    c.vo_misfit = 3.0;
+    events.push_back({t, "imu_fault", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + ": ") + why});
+    for (NavFilter* filter : {c.nav.get(), c.reference.get()}) {
+      if (filter != nullptr) filter->degradeImu(kDoubtedAccelSigma, kDoubtedGyroSigma);
+    }
+    c.gps_health.clear();
+    c.gps_vel_health.clear();
+    c.baro_health.clear();
+    c.mag_health.clear();
+  }
+
+  int refusing() const { return !gps_health.healthy() + !mag_health.healthy() + !baro_health.healthy(); }
+  // The camera has contradicted the IMU, and now something else does too: two against one.
+  bool imuAlone() const { return refusing() > refused_before || (gps_heard >= 15 && gps_misfit > kGpsMisfit); }
+  // From here on GPS is judged without the camera, which may have bent the motion estimate already.
+  void hearGpsAlone() {
+    refused_before = refusing();
+    gps_misfit = 0.0;
+    gps_heard = 0;
+    eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->doubtMotion(3.0, 1.0); });
+  }
+  // GPS and the compass can both be wrong at once, each for a reason of its own. The camera then still fits the
+  // IMU; with a gyro that drifts it does not.
+  bool imuWithoutBacking() const { return imu_ok && vo_misfit > kCameraUneasy; }
+  void blameImu(double t) {
+    camera_state = CameraState::Trusted;
+    camera_for_good = false;
+    camera_since = t;
+    distrustImu(*this, t, "it disagrees with the camera and with another sensor");
+  }
+
+  // The camera is broken, and the GPS-free reference has followed it. So the reference starts again, and if GPS was
+  // dropped because it parted from it, that was no reason. Nobody can check that GPS any more, and it says so.
+  void withoutCameraWitness(double t) {
+    restart_reference = t + kArbiterSettle;
+    if (gps_trusted) return;
+    gps_trusted = true;
+    gps_checked = gps_vouched = false;
+    events.push_back({t, "gps_trusted_again", "the camera that contradicted it is broken; nothing is left to check it by"});
+    eachChannel([](NavChannel& c, std::vector<Event>*) {
+      c.nav->doubtMotion(300.0, 5.0);
+      c.gps_health.clear();
+      c.gps_vel_health.clear();
+    });
+  }
+
+  // After each camera velocity: whether it still fits the IMU, and if not, which of the two is wrong. The other
+  // channels' IMUs settle it at once; with one IMU, how well GPS fits without the camera does.
+  void judgeCamera(double t) {
+    const auto to = [&](CameraState state, const char* event, const std::string& detail) {
+      camera_state = state;
+      camera_since = t;
+      events.push_back({t, event, detail});
+    };
+    if (camera_stuck.repeating() && !camera_for_good) {
+      if (camera_stuck.stuckAxis() < 0) return;
+      camera_for_good = true;
+      to(CameraState::Isolated, "vo_isolated", "the same velocity over and over");
+      hearGpsAlone();
+      withoutCameraWitness(t);
+      return;
+    }
+    const auto agrees = [](const NavChannel& c) { return c.usable() && c.vo_misfit < 0.6 * kCameraMisfit; };
+    if (camera_state == CameraState::Trusted) {
+      if (std::any_of(spares.begin(), spares.end(), agrees) || (!spares.empty() && agrees(*this))) {
+        eachChannel([&](NavChannel& c, std::vector<Event>*) {
+          if (c.usable() && c.vo_misfit > kCameraMisfit) distrustImu(c, t, "it disagrees with the camera, and the other IMUs do not");
+        });
+      } else if (imu_ok && vo_misfit > kCameraMisfit) {
+        to(CameraState::Doubted, "camera_doubted", "it disagrees with the IMU, NIS " + fmt(vo_misfit));
+        hearGpsAlone();
+      } else if (imuWithoutBacking() && !gps_health.healthy() && !mag_health.healthy()) {
+        distrustImu(*this, t, "it disagrees with GPS and with the compass");
+      } else if (!imu_ok && (!gps_health.healthy() || !baro_health.healthy())) {
+        // A drifting camera got the IMU blamed, and now takes the solution away from GPS or the barometer.
+        camera_for_good = true;
+        to(CameraState::Isolated, "vo_isolated", std::string(gps_health.healthy() ? "the barometer" : "GPS") + " disagrees with it, and the IMU was not the only one at fault");
+        hearGpsAlone();
+        gps_health.clear();
+        baro_health.clear();
+      }
+    } else if (camera_state == CameraState::Doubted) {
+      if (imuAlone()) {
+        blameImu(t);
+      } else if (gps_heard >= kCameraFixes) {
+        to(CameraState::Isolated, "vo_isolated", "without it GPS fits the IMU");
+        restart_reference = t + kArbiterSettle;  // it has followed the camera until now
+      } else if (gps_heard == 0 && t - camera_jump < kCameraJumpAgo) {
+        // No GPS to ask. But an IMU that is wrong pulls away gradually, and no vehicle changes speed in one frame.
+        camera_for_good = true;
+        to(CameraState::Isolated, "vo_isolated", "its velocity jumped as no vehicle's can");
+        withoutCameraWitness(t);
+      } else if (gps_heard == 0 && passing < 3 && t - camera_since > 2.0 * kCameraSmoothing && vo_misfit < 0.6 * kCameraMisfit) {
+        ++passing;
+        to(CameraState::Trusted, "camera_trusted", "it fits the IMU again");
+      } else if (t - camera_since > 2.0 * kCameraFixes / spec.gps_rate) {
+        to(CameraState::Trusted, "camera_trusted", "there is no GPS to judge it by");
+        distrustImu(*this, t, "it disagrees with the camera, and there is no GPS to say which is wrong");
+      }
+    } else if (imu_ok && imuAlone()) {
+      blameImu(t);
+    } else if (!camera_for_good && t - camera_since > kCameraPenalty && vo_misfit < 0.6 * kCameraMisfit) {
+      to(CameraState::Trusted, "vo_readmitted", "NIS " + fmt(vo_misfit));
+    }
+  }
+
+  // GPS and the GPS-free reference have parted. A spoofed GPS is dropped; a reference led astray by the camera or
+  // the compass is set right by GPS instead.
+  void judgeGps(double t) {
+    if (imuWithoutBacking() && !mag_health.healthy()) {  // the compass contradicts the gyro that the reference turns by
+      spoof_suspected = -1.0;
+      distrustImu(*this, t, "it disagrees with the compass and with GPS");
+      restart_reference = t + kArbiterSettle;
+      return;
+    }
+    const bool waited = t - spoof_suspected > kArbiterPatience;
+    const GpsArbiter::Cause cause = t - aids.vo > 1.0 ? GpsArbiter::Cause::Gps : arbiter.judge(fix_sigma, waited);
+    if (cause == GpsArbiter::Cause::Unclear && !waited) return;
+    spoof_suspected = -1.0;
+    if (cause == GpsArbiter::Cause::Camera || cause == GpsArbiter::Cause::Heading) {
+      const bool camera_wrong = cause == GpsArbiter::Cause::Camera;
+      if (camera_wrong) {
+        camera_state = CameraState::Isolated;
+        camera_for_good = true;
+        hearGpsAlone();
+        events.push_back({t, "vo_isolated", "its bias or scale explains how GPS and the camera part"});
+      } else {
+        events.push_back({t, "compass_isolated", "a wrong heading explains how GPS and the reference part"});
+      }
+      eachChannel([&](NavChannel& c, std::vector<Event>*) {
+        if (!camera_wrong) {
+          c.compass_trusted = false;
+          c.nav->doubtHeading(0.5);
+        }
+        c.nav->doubtMotion(10.0, 2.0);
+        c.gps_health.clear();
+        c.gps_vel_health.clear();
+      });
+      restart_reference = t + kArbiterSettle;
+      return;
+    }
+    gps_trusted = false;
+    events.push_back({t, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
+    eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });
   }
 
   bool compassUsed(const NavChannel& c, double t) const {
@@ -811,7 +1049,12 @@ struct AgentSim::State : NavChannel {
     const double unseen = spoofTestRuns() ? spoof.blindSpot(fix_sigma, reference->cov().topLeftCorner<2, 2>())
                                           : std::numeric_limits<double>::infinity();
     const double limit = 3.0 * s.nav_sigma_max;
-    if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit) return;
+    if (spoof_suspected >= 0.0) {
+      if (gps_checked) events.push_back({t, "gps_unchecked", "GPS and the GPS-free solution have parted, and it is not clear yet which is wrong"});
+      gps_checked = false;
+      return;
+    }
+    if (gps_checked ? unseen <= limit : unseen >= 0.8 * limit || !gps_vouched) return;
     gps_checked = !gps_checked;
     events.push_back({t, gps_checked ? "gps_checked" : "gps_unchecked",
                       std::isfinite(unseen) ? "spoofing could move the position " + fmt(unseen) + " m unnoticed" : "the spoofing test is not running"});
@@ -873,12 +1116,13 @@ struct AgentSim::State : NavChannel {
   // measurements the spare accepts. A fault in what they share (GPS spoofing, a magnetic field)
   // makes them all refuse alike, and changes nothing.
   void chooseChannel(double t) {
-    const auto rank = [](const NavChannel& c) { return std::make_pair(!c.usable(), c.rejects()); };
+    const auto rank = [](const NavChannel& c) { return std::make_tuple(!c.usable(), c.imu_noisy, c.rejects()); };
     const auto best = std::min_element(spares.begin(), spares.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
     if (best == spares.end() || !best->usable()) return;
-    if (usable() && rejects() - best->rejects() < kChannelMargin) return;
+    const bool quieter = imu_noisy && !best->imu_noisy;
+    if (usable() && !quieter && rejects() - best->rejects() < kChannelMargin) return;
     events.push_back({t, "nav_channel_switch", std::to_string(unit + 1) + " to " + std::to_string(best->unit + 1) +
-                                                   (usable() ? ": it refused " + std::to_string(rejects()) + " recent measurements against " +
+                                                   (quieter && usable() ? ": its IMU is noisy" : usable() ? ": it refused " + std::to_string(rejects()) + " recent measurements against " +
                                                                    std::to_string(best->rejects())
                                                              : ": its IMU failed")});
     std::swap(static_cast<NavChannel&>(*this), *best);
@@ -1126,6 +1370,7 @@ bool AgentSim::State::step() {
     senseImu(*this, own_imu, t);
     last_accel = imu.accel;
     last_gyro = imu.gyro;
+    if (camera_nav) camera_nav->turn(imu.gyro - nav->state().bg, dt);
     // Armed only in flight clear of the ground, where contact and ground effect break the model.
     if (fdi && fdi->update(imu.gyro, imu.accel, vehicle.rotorcraft()->modelThrust(), mission.airborne() && height_agl > 2.0)) {
       vehicle.reportRotor(fdi->isolated(), 0.0);
@@ -1167,9 +1412,11 @@ bool AgentSim::State::step() {
       } else {
         spoof_entry = -1.0;
       }
+      bool have_fix = shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Gps, tn, z);
       Measurement gps = gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v);
-      bool have_fix = true;
-      if (s.gnss_tight) {
+      if (!have_fix) {
+        // the receiver says nothing
+      } else if (s.gnss_tight) {
         have_fix = false;  // no fix: the ranges go straight into the filter
         if (gps_trusted) tightEpoch(z, tn);
       } else if (s.gnss_pseudorange) {
@@ -1187,11 +1434,24 @@ bool AgentSim::State::step() {
           gps_accepting = passed;
         }
         // The gate already stops jumps; the spoofing test judges the fixes the gate let through.
-        if (passed && gps_health.healthy() && spoofTestRuns() &&
+        // Without the camera the reference drifts in its own way, and the arbiter would take that for a fault.
+        if (tn - aids.vo > 1.0) arbiter.clear();
+        else if (reference) arbiter.add(tn, z.head<2>(), reference->state().p.head<2>(), yawOf(reference->state().q.toRotationMatrix()));
+        if (camera_state != CameraState::Trusted) {
+          gps_heard = std::min(gps_heard + 1, kCameraFixes);
+          gps_misfit += (std::min(50.0, static_cast<double>(nav->lastNis())) - gps_misfit) / gps_heard;
+        }
+        if (camera_state != CameraState::Doubted && ((passed && gps_health.healthy()) || spoof_suspected >= 0.0) && imu_ok && spoofTestRuns() && restart_reference < 0.0 &&
             spoof.update(z.head<2>(), fix_sigma, reference->state().p.head<2>(), reference->cov().topLeftCorner<2, 2>())) {
-          gps_trusted = false;
-          events.push_back({tn, "gps_spoof_detected", "CUSUM " + fmt(spoof.statistic()) + "; switching to the GPS-free solution"});
-          eachChannel([](NavChannel& c, std::vector<Event>*) { c.nav->reset(c.reference->state(), c.reference->cov()); });
+          if (spoof_suspected < 0.0) spoof_suspected = tn;
+          judgeGps(tn);
+        }
+        if (restart_reference >= 0.0 && tn >= restart_reference) {
+          restart_reference = -1.0;
+          gps_vouched = gps_vouched && gps_checked;  // it starts from what GPS said, so it cannot clear that GPS later
+          eachChannel([](NavChannel& c, std::vector<Event>*) { if (c.reference) c.reference->reset(c.nav->state(), c.nav->cov()); });
+          spoof = SpoofMonitor();
+          arbiter.clear();
         }
       }
       if (gps_trusted) checkGps(tn);
@@ -1219,6 +1479,11 @@ bool AgentSim::State::step() {
           c.baro_holding = false;
         }
         if (faulty && inAny(s.baro_biases, tn)) altitude += s.baro_bias;
+        if (faulty) {
+          Vec3 reading(altitude, 0.0, 0.0);
+          if (!c.faults.apply(s.sensor_faults, SensorFault::Sensor::Baro, tn, reading, 1)) return;
+          altitude = reading.x();
+        }
         const Measurement m = baroMeasurement(altitude, spec.baro_sigma);
         if (c.baro_stuck.update(Vec3::Constant(altitude))) {
           // A frozen reading passes the gate while it drags the height along with it, so it is not even tested.
@@ -1234,11 +1499,14 @@ bool AgentSim::State::step() {
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
         Rng* noise = c.unit == 0 ? nullptr : &c.noise;
         Measurement m;
+        // A fault turns the heading the compass gives; a tail-sitter's field vector turns with it.
+        Vec3 heading(vehicle.tailsitter() ? 0.0 : vehicle.magYaw(noise) + disturbance, 0.0, 0.0);
+        if (c.unit < s.faulty_channels && !c.faults.apply(s.sensor_faults, SensorFault::Sensor::Mag, tn, heading, 1)) return;
         if (vehicle.tailsitter()) {
           // A yaw angle is undefined nose-up; the field vector is not.
-          m = mag3Measurement(vehicle.magField(disturbance, noise), spec.mag_sigma);
+          m = mag3Measurement(vehicle.magField(disturbance + heading.x(), noise), spec.mag_sigma);
         } else {
-          m = magMeasurement(wrapPi(vehicle.magYaw(noise) + disturbance), spec.mag_sigma);
+          m = magMeasurement(wrapPi(heading.x()), spec.mag_sigma);
         }
         if (!c.compass_trusted) return;
         if (c.backup) {
@@ -1285,22 +1553,66 @@ bool AgentSim::State::step() {
       texture_edge.update(contrast >= 0.35, tn, "texture_lost", "texture_restored", events);
     }
     if (n % vo_every == 0 && !inAny(s.vo_outages, tn)) {
-      std::optional<Vec3> z;
-      if (camera_model) z = camera_model(tn, vehicle.truth(), contrast);
-      else z = vehicle.voVelocity();
-      camera_valid = z && z->allFinite() && contrast >= 0.35;
-      if (camera_valid) vo_queue.emplace_back(n + vo_delay_steps, *z);
+      std::optional<Measurement> seen;
+      if (camera_nav) {
+        const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
+        const double position_sigma = std::sqrt(nav->cov().topLeftCorner<2, 2>().trace() / 2);
+        if (const auto& v = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), position_sigma, terrain)) {
+          seen = voMeasurement(v->v, 1.0, vo_delay_steps + static_cast<int>(vo_every / 2));
+          seen->R = v->cov;
+        }
+        const TruthState& x = vehicle.truth();
+        CameraLook& look = looks.emplace_back();
+        look.t = tn;
+        look.tracks = static_cast<int>(camera_nav->tracks().size());
+        for (const auto& track : camera_nav->tracks()) look.used += track.used;
+        if (looks.size() > 1) look.true_v = look_q.slerp(0.5, x.q).toRotationMatrix().transpose() * (x.p - look_p) / (static_cast<double>(vo_every) * dt);
+        if (seen) {
+          look.v = seen->z;
+          look.sigma = Mat3(seen->R).diagonal().cwiseSqrt();
+        }
+        look.water = shutter->water();
+        look.turn = rate.norm();
+        look_p = x.p;
+        look_q = x.q;
+      } else if (const auto z = camera_model ? camera_model(tn, vehicle.truth(), contrast) : vehicle.voVelocity()) {
+        seen = voMeasurement(*z, spec.vo_sigma, vo_delay_steps);
+      }
+      if (seen) {
+        Vec3 z = seen->z;
+        if (shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Vo, tn, z)) seen->z = z;
+        else seen.reset();
+      }
+      camera_valid = seen && seen->z.allFinite() && contrast >= 0.35;
+      if (camera_valid) {
+        vo_queue.emplace_back(n + vo_delay_steps, *seen);
+        sight_t = tn;
+      }
+      if (camera_nav) camera_valid = tn - sight_t < 0.5;  // a frame now and then gives nothing
     }
     while (!vo_queue.empty() && vo_queue.front().first <= n) {
-      const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
+      const Measurement m = vo_queue.front().second;
+      const Vec3 over_ground = nav->state().q.toRotationMatrix() * Vec3(m.z);
+      if (camera_was && (over_ground - *camera_was).norm() > 0.5 + 7.0 * spec.vo_sigma) camera_jump = tn;
+      camera_was = over_ground;
+      camera_stuck.update(Vec3(m.z));
+      const bool used = camera_state == CameraState::Trusted;
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
-        if (c.nav->update(m) && &c == this) aids.vo = tn;
-        if (c.reference) c.reference->update(m);
+        const bool passed = used && c.nav->update(m);
+        if (passed && &c == this) aids.vo = tn;
+        double nis = used ? c.nav->lastNis() : c.nav->testNis(m);
+        if (used && c.reference) {  // no GPS in it: a false GPS bends the other filter, and would put the blame on the camera
+          c.reference->update(m);
+          nis = c.reference->lastNis();
+        }
+        c.vo_misfit += (std::min(50.0, nis) - c.vo_misfit) / (kCameraSmoothing * spec.vo_rate);
       });
+      judgeCamera(tn);
       // The image displacement spans two exposures. Fuse at its midpoint.
       if (vio) {
-        const int lag = vo_delay_steps + static_cast<int>(vo_every / 2);
-        if (vio->update(voMeasurement(vo_queue.front().second, spec.vo_sigma, lag))) ++vio_updates;
+        Measurement late = m;
+        late.delay_steps += static_cast<int>(vo_every / 2);
+        if (vio->update(late)) ++vio_updates;
       }
       vo_queue.pop_front();
     }
@@ -1311,11 +1623,13 @@ bool AgentSim::State::step() {
                         !vehicle.slungLoad().attached;
       const double rotor_speed = vehicle.rotorcraft() != nullptr ? vehicle.rotorcraft()->rotorSpeed() : 1.0;
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
-        const Vec3 mean_accel = c.accel_sum / static_cast<double>(std::max(1, c.accel_count));
+        const int count = std::max(1, c.accel_count);
+        const Vec3 mean_accel = c.accel_sum / static_cast<double>(count);
         c.accel_sum.setZero();
         c.accel_count = 0;
         if (!fits) return;
-        const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma, rotor_speed);
+        const double scatter = c.imu_noisy ? c.accel_scatter.sigma().maxCoeff() / std::sqrt(count) : 0.0;
+        const Measurement m = dragMeasurement(mean_accel.head<2>(), std::hypot(spec.drag_sigma, scatter), rotor_speed);
         c.nav->update(m);
         if (c.reference) c.reference->update(m);
       });
@@ -1442,7 +1756,7 @@ bool AgentSim::State::step() {
         target_queue.pop_front();
       }
     }
-    if (s.map_nav && n % map_every == 0 && height_agl > kMapMinHeight) {
+    if (s.map_nav && n % map_every == 0 && height_agl > (camera_nav ? kFrameMinHeight : kMapMinHeight) && !(camera_nav && inAny(s.vo_outages, tn))) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
       if (gps_usable == map_active) {
         map_active = !gps_usable;
@@ -1454,9 +1768,18 @@ bool AgentSim::State::step() {
         const TruthState& x = vehicle.truth();
         const double heading_error = logRot(x.q.toRotationMatrix() * nav->state().q.toRotationMatrix().transpose()).z();
         const double true_height = -x.p.z() - terrain.height(x.p.x(), x.p.y());
-        MapImage img = renderMapImage(ground, map_cam, x.p.head<2>(), true_height, heading_error, map_rng);
-        img.gsd *= height_agl / true_height;  // the matcher scales the image by the measured height
-        const MapFix fix = matchMap(ground, img, nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>());
+        MapImage img;
+        if (camera_nav) {
+          img = camera_nav->overhead(nav->state(), terrain, kOverheadCell);
+        } else {
+          img = renderMapImage(ground, map_cam, x.p.head<2>(), true_height, heading_error, map_rng);
+          img.gsd *= height_agl / true_height;  // the matcher scales the image by the measured height
+        }
+        const MapFix fix = matchMap(ground, img, nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>(), camera_nav ? kOtherCapture : MapMatchSpec{});
+        if (camera_nav && !looks.empty()) {
+          looks.back().map_tried = true;
+          if (fix.ok) looks.back().map_error = fix.position - x.p.head<2>();
+        }
         if (fix.ok != map_matching) {
           events.push_back({tn, fix.ok ? "map_match_regained" : "map_match_lost", fix.ok ? "" : fix.reason});
           map_matching = fix.ok;
@@ -1578,10 +1901,12 @@ void AgentSim::enableVio() {
   st_->vio = makeFilter("eskf", params, NavState{}, cov);
 }
 
+const CameraNav* AgentSim::cameraNav() const { return st_->camera_nav ? &*st_->camera_nav : nullptr; }
 const NavFilter* AgentSim::vio() const { return st_->vio.get(); }
 int AgentSim::vioUpdates() const { return st_->vio_updates; }
 
 bool AgentSim::step() { return st_->step(); }
+void AgentSim::launchAt(double t) { st_->k = std::lround(t / st_->dt); }
 double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }
 bool AgentSim::done() const { return st_->over; }
 Mission& AgentSim::mission() { return st_->mission; }
@@ -1669,6 +1994,7 @@ RunResult AgentSim::result() const {
       if (tr.confirmed_at >= 0.0) result.sar_thermal_tracks.push_back(tr);
     }
   }
+  result.camera = st_->looks;
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
   // The mission may call it landed, and stop the rotors, a few centimetres up: a last hop in the ground effect.

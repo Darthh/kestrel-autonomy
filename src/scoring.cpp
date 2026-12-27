@@ -209,6 +209,8 @@ constexpr Rule kSwarmRules[] = {
     {"shot_down_max", "Drones shot down", "shot_down", Kind::Max},
     {"shot_down_min", "Drones shot down", "shot_down", Kind::Min},
     {"range_fusions_min", "Inter-drone ranges fused", "range_fusions", Kind::Min},
+    {"formation_rms_max", "How far drones were off their places in formation, RMS (m)", "formation_rms", Kind::Max},
+    {"formation_worst_max", "Furthest a drone was off its place in formation (m)", "formation_worst", Kind::Max},
     {"custody_min", "Share of time each vehicle's track is within 20 m", "custody", Kind::Min},
     {"track_error_mean_max", "Mean track error (m)", "track_error_mean", Kind::Max},
 };
@@ -512,6 +514,8 @@ Metrics swarmMetrics(const Scenario& s, const SwarmResult& r) {
     m[std::string(levels[k]) + "_time"] = alerting ? Metric(r.alert_time[k]) : Metric();
     m[std::string(levels[k]) + "_lead"] = alerting ? metric(lead) : Metric();
   }
+  m["formation_rms"] = metric(r.formation_rms);
+  m["formation_worst"] = metric(r.formation_worst);
   m["link_delivery"] = s.link_budget ? Metric(r.link_delivery) : Metric();
   m["max_nav_error"] = max_error;
   m["agents_completed"] = static_cast<double>(outcomes("completed")) / static_cast<double>(r.agents.size());

@@ -252,13 +252,41 @@ bool NavFilter::update(const Measurement& m) {
 
 void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma) {
   params_.gyro_extra_noise(axis) = rate_sigma;
-  // Widen the history too, or the next delayed update rewinds to the narrower covariance.
-  const auto widen = [&](MatN& P) {
-    P(idx::TH + axis, idx::TH + axis) += sq(rate_sigma);
-    P(idx::BG + axis, idx::BG + axis) += sq(0.01);
-  };
-  widen(P_);
-  for (Step& step : ring_) widen(step.P);
+  VecN sigma = VecN::Zero();
+  sigma(idx::TH + axis) = rate_sigma;
+  sigma(idx::BG + axis) = 0.01;
+  widen(sigma);
+}
+
+void NavFilter::degradeImu(Scalar accel_sigma, Scalar rate_sigma) {
+  params_.accel_extra_noise = accel_sigma;
+  params_.gyro_extra_noise.setConstant(rate_sigma);
+  VecN sigma = VecN::Zero();
+  sigma.segment<3>(idx::P).setConstant(5.0);
+  sigma.segment<3>(idx::V).setConstant(3.0);
+  sigma.segment<3>(idx::TH).setConstant(0.3);
+  sigma.segment<3>(idx::BA).setConstant(0.3);
+  sigma.segment<3>(idx::BG).setConstant(0.03);
+  widen(sigma);
+}
+
+void NavFilter::doubtMotion(Scalar position_sigma, Scalar velocity_sigma) {
+  VecN sigma = VecN::Zero();
+  sigma.segment<3>(idx::P).setConstant(position_sigma);
+  sigma.segment<3>(idx::V).setConstant(velocity_sigma);
+  widen(sigma);
+}
+
+void NavFilter::doubtHeading(Scalar sigma) {
+  const Vec3 up = x_.q.toRotationMatrix().transpose().col(2);  // the vertical, in the body frame the attitude error lives in
+  const Mat3 more = sq(sigma) * up * up.transpose();
+  P_.block<3, 3>(idx::TH, idx::TH) += more;
+  for (Step& step : ring_) step.P.block<3, 3>(idx::TH, idx::TH) += more;
+}
+
+void NavFilter::widen(const VecN& sigma) {
+  P_.diagonal() += sigma.cwiseAbs2();
+  for (Step& step : ring_) step.P.diagonal() += sigma.cwiseAbs2();
 }
 
 void NavFilter::reset(const NavState& x, const MatN& P) {

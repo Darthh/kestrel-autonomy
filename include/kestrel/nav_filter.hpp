@@ -55,6 +55,13 @@ class NavFilter {
   // After a gyro axis fails: model its rate as unknown (extra process noise) and widen the
   // attitude uncertainty so the aiding sensors can pull attitude back.
   void degradeGyroAxis(int axis, Scalar rate_sigma);
+  // The IMU as a whole reads wrong: lean on the aiding sensors, and forget how sure the state was.
+  void degradeImu(Scalar accel_sigma, Scalar rate_sigma);
+  // What the IMU's readings scatter by, as measured in flight; zero goes back to the noise it was built with.
+  void setImuScatter(Scalar accel, const Vec3& gyro) { params_.accel_scatter = accel, params_.gyro_scatter = gyro; }
+  // Adds variance to the position and velocity, here and in the history.
+  void doubtMotion(Scalar position_sigma, Scalar velocity_sigma);
+  void doubtHeading(Scalar sigma);
 
   // Tightly coupled GNSS. enableClock() adds receiver clock bias (m) and drift (m/s) states and
   // their cross-covariance with the 21 navigation errors, kept here so every filter variant
@@ -95,6 +102,7 @@ class NavFilter {
 
  private:
   static constexpr int kMeasPerStep = 6;
+  void widen(const VecN& sigma);  // the history too, or the next delayed update rewinds to the narrower covariance
   struct Step {
     NavState x;  // state before this IMU step
     MatN P;

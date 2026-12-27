@@ -35,8 +35,8 @@ def test_faults_that_do_not_fit_are_skipped_with_a_reason():
     kept, skipped = combos.applicable("gps_denied_survey")
     assert "gps_outage" not in [f.name for f in kept] and "slow_spoof" in [f.name for f in kept]
     assert any(s.startswith("gps_outage:") and "gps_outages" in s for s in skipped)
-    assert any(s.startswith("motor_failure:") and "rotor_model" in s for s in skipped)
-    assert "motor_failure" in [f.name for f in combos.applicable("motor_fdi_dryden_hex")[0]]
+    assert "motor_failure" in [f.name for f in kept]
+    assert any(s.startswith("motor_failure:") and "airframe" in s for s in combos.applicable("vtol_survey")[1])
     pairs = [c for c in combos.combos_of(kept, 2) if len(c) == 2]
     assert (BY_NAME["frozen_baro"], BY_NAME["biased_baro"]) not in pairs, "one barometer cannot have both"
 
@@ -73,7 +73,7 @@ def test_the_search_finds_an_interaction_repeats_and_writes_a_scenario_that_repr
     monkeypatch.setattr(combos, "CATALOGUE", tuple(BY_NAME[n] for n in ("slow_spoof", "vo_loss", "cold_battery")))
     tables, said = [], []
     for out in (tmp_path / "a", tmp_path / "b"):
-        assert combos.main(["nominal", "--seeds", "1", "--iterations", "1", "--population", "4", "--keep", "1", "--out", str(out)]) == 1
+        assert combos.main(["nominal", "--seeds", "1", "2", "--iterations", "1", "--population", "4", "--keep", "1", "--out", str(out)]) == 1
         tables.append((out / "nominal.csv").read_bytes())
         said.append(capsys.readouterr().out)
     assert tables[0] == tables[1]
@@ -81,9 +81,16 @@ def test_the_search_finds_an_interaction_repeats_and_writes_a_scenario_that_repr
     assert f"\n{len(rows)} flights\n" in said[0], "the table holds every flight, the search's too"
     found = min((r for r in rows if r["verdict"] == "interaction"), key=lambda r: float(r["robustness"]))
     assert found["faults"] == "slow_spoof + vo_loss"
-    assert all(r["verdict"] == "survives" for r in rows[:4]), "no fault, then each alone"
-    replay = runner.fly([(str(tmp_path / "a" / "nominal_slow_spoof-vo_loss_1.cfg"), 1)])[0]
+    assert all(r["verdict"] == "survives" for r in rows[:8]), "no fault, then each alone, on both seeds"
+    replay = runner.fly([(str(tmp_path / "a" / "nominal_slow_spoof-vo_loss_1.cfg"), int(found["seed"]))])[0]
     assert replay.robustness == pytest.approx(float(found["robustness"]), abs=1e-4)
 
     combos.main(["nominal", "--seeds", "1", "--max-flights", "4", "--out", str(tmp_path / "c")])
     assert "Cut short by --max-flights 4: did not fly 3 of 6 screening flights" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pair", [("slow_spoof", "mag_disturbance"), ("gps_glitch", "slow_spoof"), ("gps_glitch", "mag_disturbance")])
+def test_two_sensors_that_fail_at_once_do_not_get_a_healthy_imu_blamed(tmp_path, pair):
+    # GPS and the compass both contradict the IMU, each for its own reason. The camera still fits it.
+    for seed in (1, 2, 3):
+        assert fly("nominal", tmp_path, *pair, seed=seed).robustness > 0, f"{pair} on seed {seed}"

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <deque>
 #include <limits>
 
 #include "kestrel/nav.hpp"
@@ -31,6 +32,27 @@ class SpoofMonitor {
   double k_, h_;
   double s_ = 0.0;
   bool alarmed_ = false;
+};
+
+// When GPS and the GPS-free reference drift apart, says which of them went wrong, from how they part. A spoofer
+// walks the fix steadily across the ground, whatever the vehicle does. A camera that is biased or off in scale, or a
+// wrong heading, moves the reference with the vehicle: the error turns when it turns and stops when it stops. Each
+// cause, steady or growing, is fitted to the last minute of GPS minus reference, from whatever moment suits it best.
+class GpsArbiter {
+ public:
+  enum class Cause { Unclear, Gps, Camera, Heading };
+  void add(double t, const Vec2& gps_ne, const Vec2& reference_ne, double heading);  // at every fix
+  Cause judge(double gps_sigma, bool last_chance) const;  // with last_chance, less evidence clears GPS
+  void clear() { samples_.clear(); }
+
+ private:
+  struct Sample {
+    double t;
+    Vec2 off, at;    // GPS minus reference, and the reference itself
+    Vec2 nose;       // the nose's direction added up over time: how far a unit bias along it has carried
+    Vec2 at_t, nose_t;  // the same two added up with time as a weight, for errors that grow
+  };
+  std::deque<Sample> samples_;
 };
 
 // Isolates a sensor whose measurements keep failing their innovation gate, and re-admits it
@@ -67,6 +89,22 @@ class StuckDetector {
   Vec3 last_ = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
   std::array<int, 3> repeats_{};
   int axis_ = -1;
+};
+
+// How far a sensor's readings scatter, per axis (1 sigma, over the last half second at 200 Hz). It looks at what a
+// reading does not share with a straight line through the two before it: a vehicle moves too smoothly to show there.
+class ScatterMeter {
+ public:
+  void update(const Vec3& reading, double limit);  // limit: 1 sigma that is too much
+  Vec3 sigma() const { return variance_.cwiseSqrt(); }
+  // Whether too many readings are too far off, not just the few that one jolt throws: 3 to 6 of 100.
+  bool noisy() const { return noisy_; }
+
+ private:
+  Vec3 last_ = Vec3::Zero(), before_ = Vec3::Zero(), variance_ = Vec3::Zero();
+  double share_ = 0.0;  // of the readings that were beyond the limit
+  int seen_ = 0;
+  bool noisy_ = false;
 };
 
 }  // namespace kestrel

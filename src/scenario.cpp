@@ -181,6 +181,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"gps_vel_sigma", &SensorSpec::gps_vel_sigma},
     {"baro_sigma", &SensorSpec::baro_sigma},       {"mag_sigma", &SensorSpec::mag_sigma},
     {"vo_sigma", &SensorSpec::vo_sigma},           {"vo_bias_sigma", &SensorSpec::vo_bias_sigma},
+    {"vo_rate", &SensorSpec::vo_rate},
     {"vo_bias_tau", &SensorSpec::vo_bias_tau},     {"vo_scale_sigma", &SensorSpec::vo_scale_sigma},
     {"vo_delay", &SensorSpec::vo_delay},           {"drag_k", &SensorSpec::drag_k},
     {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
@@ -200,6 +201,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
 }  // namespace
 
 std::vector<Lane> surveyLanes(const Scenario& s) {
+  if (s.mission_type == "formation") return {};
   const auto [n0, e0, n1, e1] = s.survey;
   const int rows = static_cast<int>(std::floor(std::abs(e1 - e0) / s.survey_spacing + 1e-9)) + 1;
   const double step = e1 >= e0 ? s.survey_spacing : -s.survey_spacing;
@@ -263,12 +265,12 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep",
-      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "gps_velocity", "backup_yaw",
+      "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "sensor_faults", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
-      "agent_returns", "agent_failures", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
+      "agent_returns", "agent_failures", "battery_swap", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
       "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
-      "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "ground_targets",
-      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
+      "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "formation", "formation_spacing", "formation_speed", "formation_route", "ground_targets",
+      "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "camera_flight", "camera_mount_error", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_ct", "rotor_lift", "rotor_merit", "rotor_height_m", "body_cda",
@@ -341,6 +343,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.map_source = c.text("map_source", "");
   s.map_camera_alt = integer(c, "map_camera_alt", 0, 0, 1) != 0;
   require(!s.map_camera_alt || !s.map_source.empty(), "map_camera_alt needs an atlas map_source");
+  s.camera_flight = integer(c, "camera_flight", 0, 0, 1) != 0;
+  require(!s.camera_flight || !s.map_source.empty(), "camera_flight needs an atlas map_source");
+  s.camera_mount_error = c.number("camera_mount_error", s.camera_mount_error);
+  require(s.camera_mount_error >= 0.0 && s.camera_mount_error <= 5.0, "camera_mount_error must be in [0, 5] degrees");
   s.airspeed = c.number("airspeed", 0.0) != 0.0;
   s.airspeed_faults = parseWindows(c, "airspeed_faults");
   s.airspeed_fault_scale = c.number("airspeed_fault_scale", s.airspeed_fault_scale);
@@ -442,6 +448,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.false_alarm_rate = c.number("false_alarm_rate", s.false_alarm_rate);
   s.lane_length = c.number("lane_length", s.lane_length);
   s.agents = integer(c, "agents", s.agents, 1, Scenario::kMaxAgents);
+  s.sensor_faults = parseSensorFaults(c.text("sensor_faults", "none"), s.agents);
   if (c.has("airframes")) {
     std::istringstream frames(c.text("airframes", ""));
     std::string frame;
@@ -735,6 +742,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   if (c.has("contingency_weights")) s.contingency_weights = c.numbers("contingency_weights");
   s.agent_returns = indexedTimes(c, "agent_returns", "agent", Scenario::kMaxAgents - 1);
   s.agent_failures = indexedTimes(c, "agent_failures", "agent", Scenario::kMaxAgents - 1);
+  s.battery_swap = c.number("battery_swap", s.battery_swap);
+  require(s.battery_swap >= 0.0 && s.battery_swap <= 3600.0, "battery_swap must be in [0, 3600] s");
   s.rotor_model = c.number("rotor_model", 1.0) != 0.0;
   const double rotors_fly = s.rotor_model && s.airframe == "multirotor" ? 1.0 : 0.0;
   s.rotors = integer(c, "rotors", s.rotors, 4, 6);
@@ -747,7 +756,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.ground_effect = c.number("ground_effect", rotors_fly) != 0.0;
   s.rotor_wakes = c.number("rotor_wakes", rotors_fly) != 0.0;
   s.wing_aero = c.number("wing_aero", 0.0) != 0.0;
-  s.trajectory = c.text("trajectory", s.trajectory);
+  // One multirotor on a survey follows its lines. What cannot do that yet flies at one waypoint after another.
+  const bool holds_lines = s.airframe == "multirotor" && s.agents == 1 && s.mission_type == "survey";
+  s.trajectory = c.text("trajectory", holds_lines ? "flythrough" : "waypoints");
   {  // "north east height, ..."
     std::istringstream items(c.text("waypoints", ""));
     std::string item;
@@ -943,6 +954,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   for (const auto& [agent, at] : s.agent_failures) {
     require(agent < s.agents && at >= 0.0, "agent_failures entries need an existing agent and t >= 0");
   }
+  require(s.battery_swap == 0.0 || (s.agents > 1 && s.mission_type == "survey" && s.skill.empty() && !s.ship), "battery_swap is for a team flying survey lanes from pads");
   require(s.fence_radius > 0.0, "fence_radius must be positive");
   require(!s.safe_landing || (!s.ship && std::all_of(s.airframes.begin(), s.airframes.end(), [](const std::string& a) { return a == "multirotor"; }) &&
                               (s.airframe == "multirotor" || !s.airframes.empty())),
@@ -954,6 +966,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.filter == "eskf" || s.filter == "ieskf" || s.filter == "ukf" || s.filter == "iekf",
           "filter must be eskf, ieskf, ukf or iekf");
   require(s.gyro_stuck_axis >= 0 && s.gyro_stuck_axis <= 2, "gyro_stuck_axis must be 0, 1 or 2");
+  require(s.sensors.vo_rate >= 2.0 && s.sensors.vo_rate <= s.sensors.imu_rate, "vo_rate must be from 2 Hz to imu_rate");
   require(s.sensors.vo_delay >= 0.0 && s.sensors.vo_delay <= 0.3, "vo_delay must be in [0, 0.3] s");
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
@@ -991,12 +1004,36 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.jam_cost >= 0.0 && s.jam_cost <= 100.0, "jam_cost must be in [0, 100]");
   require(s.coop_range > 0.0 && s.coop_sigma > 0.0, "coop_range and coop_sigma must be positive");
   require(s.avoid_radius > 0.0 && s.avoid_radius <= 100.0, "avoid_radius must be in (0, 100] m");
-  require(s.mission_type == "survey" || s.mission_type == "track", "mission_type must be survey or track");
+  require(s.mission_type == "survey" || s.mission_type == "track" || s.mission_type == "formation", "mission_type must be survey, track or formation");
+  if (s.mission_type == "formation") {
+    FormationSpec& f = s.formation;
+    f.shape = c.text("formation", f.shape);
+    f.spacing = c.number("formation_spacing", f.spacing);
+    f.speed = c.number("formation_speed", 0.75 * s.cruise_speed);
+    require(f.shape == "wedge" || f.shape == "line" || f.shape == "column" || f.shape == "circle", "formation must be wedge, line, column or circle");
+    require(f.spacing >= 20.0 && f.spacing <= 500.0, "formation_spacing must be in [20, 500] m: closer, and collision avoidance pulls it apart");
+    require(f.speed > 0.0 && f.speed <= 0.9 * s.cruise_speed, "formation_speed must leave a tenth of cruise_speed to catch up with");
+    std::istringstream points(c.text("formation_route", ""));
+    for (std::string point; std::getline(points, point, ',');) {
+      Config one;
+      one.set("formation_route=" + point);
+      const auto v = one.numbers("formation_route");
+      require(v.size() == 2 && std::abs(v[0]) <= kMaxDistance && std::abs(v[1]) <= kMaxDistance, "formation_route points are 'north east', within 100 km");
+      f.route.emplace_back(v[0], v[1]);
+    }
+    require(f.route.size() >= 2, "formation_route needs two points or more, 'north east, north east, ...'");
+    for (std::size_t i = 1; i < f.route.size(); ++i) require((f.route[i] - f.route[i - 1]).norm() >= 50.0, "formation_route points must be 50 m apart or more");
+    require(s.agents > 1 && s.skill.empty() && !s.ship && s.no_fly_zones.empty() && !s.buildings && !s.onboard_map &&
+                std::all_of(s.airframes.begin(), s.airframes.end(), [](const std::string& a) { return a == "multirotor"; }) && (s.airframe == "multirotor" || !s.airframes.empty()),
+            "a formation is for a team of multirotors over open ground: no zones or buildings in its way");
+  } else {
+    for (const char* key : {"formation", "formation_spacing", "formation_speed", "formation_route"}) require(!c.has(key), std::string(key) + " needs mission_type = formation");
+  }
   const auto vehicles = std::count_if(s.platforms.begin(), s.platforms.end(), [](const Platform& p) { return p.tracked(); });
   require(s.platforms.empty() || s.agents >= 2, "platforms need a swarm (agents >= 2)");
   require(s.ground_targets == 0 || vehicles == 0, "use ground_targets or non-blue ground platforms, not both");
-  require(s.mission_type == "survey" || s.ground_targets > 0 || vehicles > 0, "a track mission needs ground_targets or non-blue ground platforms");
-  require(s.mission_type == "survey" || vehicles <= 6, "a track mission follows at most 6 ground vehicles");
+  require(s.mission_type != "track" || s.ground_targets > 0 || vehicles > 0, "a track mission needs ground_targets or non-blue ground platforms");
+  require(s.mission_type != "track" || vehicles <= 6, "a track mission follows at most 6 ground vehicles");
   require(s.target_speed >= 0.0 && s.target_speed <= 20.0, "target_speed must be in [0, 20] m/s");
   require(s.tasking == "eig" || s.tasking == "nearest", "tasking must be eig or nearest");
   require(s.association == "gnn" || s.association == "jpda", "association must be gnn or jpda");

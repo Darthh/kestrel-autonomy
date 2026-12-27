@@ -27,6 +27,8 @@ constexpr double kReward = 1000.0;
 constexpr double kDiscount = 0.995;          // per second of flight before the lane is finished
 constexpr double kCoordinationPeriod = 1.0;  // s between broadcasts
 constexpr double kLostAfter = 10.0;          // s of silence before an agent is presumed lost
+constexpr double kFormed = 5.0;              // m from its place that counts as in formation
+constexpr double kCloseUp = 20.0;            // s to close up after a drone joins or leaves, before the shape is measured
 constexpr double kPadSpacing = 30.0;         // m between launch pads
 constexpr double kOutbidMargin = 1.05;       // a bid must beat the holder's by 5 % to take a lane
 constexpr double kBeaconPeriod = 0.2;        // s between position beacons (collision avoidance)
@@ -93,6 +95,9 @@ Scenario agentScenario(const Scenario& s, int i) {
     si.wing_band = Scenario::kWingBand * (i + 1);
     si.altitude += si.wing_band;
   }
+  // Each drone has its own sensors, and only the faults that are its own.
+  si.sensor_faults.erase(std::remove_if(si.sensor_faults.begin(), si.sensor_faults.end(), [&](const SensorFault& f) { return f.agent >= 0 && f.agent != i; }),
+                         si.sensor_faults.end());
   // One line of launch pads, or for a larger team rows of ten, one behind another.
   constexpr int kRow = 10;
   if (s.agents <= Scenario::kMaxWings) si.home = {0.0, (i - 0.5 * (s.agents - 1)) * kPadSpacing};
@@ -306,7 +311,14 @@ struct SwarmWorld::Impl {
       speed.push_back(laneSpeed(si));
     }
     relay_for.assign(un, -1);
+    if (inFormation()) {
+      for (int i = 0; i < n; ++i) pilots.emplace_back(i, n, s.formation);
+      formation_count.assign(un, 0);
+      left_formation.assign(un, 0);
+    }
     waiting.assign(un, 0);
+    sorties.assign(un, 1);
+    swap_done.assign(un, std::numeric_limits<double>::infinity());
     relay_arrived.assign(un, -1.0);
     relay_ended.assign(un * un, -1.0);
     intruder_tracks.assign(un, std::vector<IntruderTrack>(aircraftCount()));
@@ -375,6 +387,67 @@ struct SwarmWorld::Impl {
   }
 
   bool tracking() const { return s.mission_type == "track"; }
+  bool inFormation() const { return s.mission_type == "formation"; }
+
+  // Five times a second: each drone says where it is in the formation, and flies on from what it has heard.
+  void holdFormation() {
+    for (std::size_t i = 0; i < un; ++i) {
+      if (!running(i)) continue;
+      Mission& m = agents[i]->mission();
+      FormationPilot& pilot = pilots[i];
+      const Vec2 v = pilot.fly(t, kBeaconPeriod, position(i), m.steerable());
+      if (!m.steerable()) {
+        if (pilot.progress() > 0.0 && m.returning() && left_formation[i] == 0) events.push_back({t, static_cast<int>(i), "formation_left", ""});
+        left_formation[i] = pilot.progress() > 0.0;
+      } else if (pilot.finished() && (pilot.place() - position(i)).norm() < kFormed) {
+        m.release();
+        m.closeSurvey();
+        events.push_back({t, static_cast<int>(i), "formation_complete", ""});
+      } else {
+        m.steer({false, Vec3::Zero(), Vec3(v.x(), v.y(), 0.0), false});
+        if (pilot.count() != formation_count[i]) events.push_back({t, static_cast<int>(i), "formation", "place " + std::to_string(pilot.slot() + 1) + " of " + std::to_string(pilot.count())});
+        formation_count[i] = pilot.count();
+      }
+      if (!spend(i, 0.0)) continue;
+      for (std::size_t j = 0; j < un; ++j) {
+        if (j != i && running(j) && hears(j, i, radio)) formation_mail.push_back({t + (s.comm_latency > 0.0 ? delay() : 0.0), j, pilot.message(t)});
+      }
+    }
+    for (std::size_t q = 0; q < formation_mail.size();) {
+      if (formation_mail[q].deliver_at > t) {
+        ++q;
+        continue;
+      }
+      pilots[formation_mail[q].to].hear(formation_mail[q].message);
+      formation_mail[q] = formation_mail.back();
+      formation_mail.pop_back();
+    }
+  }
+
+  // How far the shape is from what it should be, whatever way the whole of it is off: each drone's true place
+  // against the others', once the route has begun and nobody is still closing up after a loss.
+  void measureFormation() {
+    std::vector<std::size_t> in;
+    double s0 = 0.0;
+    for (std::size_t i = 0; i < un; ++i) {
+      if (running(i) && agents[i]->mission().steerable()) in.push_back(i), s0 += pilots[i].progress();
+    }
+    if (in.size() != formed) formed = in.size(), formed_at = t;
+    if (in.size() < 2 || t - formed_at < kCloseUp) return;
+    s0 /= static_cast<double>(in.size());
+    if (s0 <= 0.0 || pilots[in[0]].finished()) return;
+    const double h = pilots[in[0]].heading(s0);
+    Vec2 middle = Vec2::Zero();
+    for (std::size_t i : in) middle += agents[i]->truth().p.head<2>() / static_cast<double>(in.size());
+    for (std::size_t q = 0; q < in.size(); ++q) {
+      const Vec2 slot = formationSlot(s.formation, pilots[in[q]].slot(), static_cast<int>(in.size()));
+      const Vec2 want(std::cos(h) * slot.x() - std::sin(h) * slot.y(), std::sin(h) * slot.x() + std::cos(h) * slot.y());
+      const double off = (agents[in[q]]->truth().p.head<2>() - middle - want).norm();
+      formation_sum += off * off;
+      ++formation_samples;
+      formation_worst = std::max(formation_worst, off);
+    }
+  }
 
   // True positions of the ground vehicles a track mission follows.
   std::vector<Vec2> vehiclePositions() const {
@@ -715,7 +788,7 @@ struct SwarmWorld::Impl {
           const NavFilter& f = agents[j]->navigation();
           const Mission& m = agents[j]->mission();
           // A hover leg ends in a stop at its target (a pad, say); a wing leg turns onto the next.
-          const double stops_in = m.wingMode() ? std::numeric_limits<double>::infinity()
+          const double stops_in = m.wingMode() || inFormation() ? std::numeric_limits<double>::infinity()
                                                : (m.guidance().target.head<2>() - f.state().p.head<2>()).norm() /
                                                      std::max(f.state().v.head<2>().norm(), 0.5);
           Vec3 v = f.state().v;
@@ -1040,6 +1113,33 @@ struct SwarmWorld::Impl {
     }
   }
 
+  bool surveyDone() const { return std::all_of(done_by.begin(), done_by.end(), [](int by) { return by >= 0; }); }
+
+  // A drone that has come home for want of charge gets a fresh pack and flies on, as long as there are lanes left.
+  // It takes off as a new flight, with new sensor biases, from its own pad, and hears from the others what is left.
+  // True while it is at that.
+  // shortcut: whoever changes the pack knows whether the survey is done (it is told by the simulator, not by radio); send it over the link if ground crews get their own picture.
+  bool changePack(std::size_t i) {
+    if (!alive[i] || recalled[i] || !agents[i]->done() || surveyDone()) return false;
+    if (!std::isfinite(swap_done[i])) {
+      if (agents[i]->mission().outcome() != "rth:battery_low") return false;
+      swap_done[i] = t + s.battery_swap;
+      events.push_back({t, static_cast<int>(i), "battery_swap", "a fresh pack in " + std::to_string(std::lround(s.battery_swap)) + " s"});
+    }
+    if (t < swap_done[i]) return true;
+    swap_done[i] = std::numeric_limits<double>::infinity();
+    Scenario si = agentScenario(s, static_cast<int>(i));
+    si.battery_start = 100.0;
+    ++sorties[i];
+    agents[i] = std::make_unique<AgentSim>(si, seed * 1000 + i + 1000003ULL * static_cast<std::uint64_t>(sorties[i] - 1), nullptr, nullptr, seed * 1000);
+    agents[i]->launchAt(t);
+    cbba[i].releaseAll();
+    plan[i].clear();
+    waiting[i] = 0;
+    events.push_back({t, static_cast<int>(i), "relaunch", "sortie " + std::to_string(sorties[i])});
+    return true;
+  }
+
   // Landed after finishing: silent, but not lost.
   bool landedDone(std::size_t i) const { return agents[i]->done() && alive[i] && agents[i]->mission().outcome() == "completed"; }
 
@@ -1274,6 +1374,7 @@ struct SwarmWorld::Impl {
         agents[i]->setRotorWakes(std::move(others));
       }
       if (running(i)) any = agents[i]->step() || any;
+      if (s.battery_swap > 0.0) any = changePack(i) || any;
     }
     if (!any) {
       finished = true;
@@ -1341,8 +1442,17 @@ struct SwarmWorld::Impl {
       next_beacon += kBeaconPeriod;
       beacons();
     }
+    if (inFormation() && t >= next_formation) {
+      next_formation += kBeaconPeriod;
+      holdFormation();
+    }
     if (t < next_coordination) return true;
     next_coordination += kCoordinationPeriod;
+    if (inFormation()) {
+      measureFormation();
+      if (s.coop_localization) cooperate();
+      return true;
+    }
     if (s.threats != "none") briefThreats();
     if (tracking()) {
       if (s.coop_localization) cooperate();
@@ -1485,7 +1595,22 @@ struct SwarmWorld::Impl {
   std::vector<CbbaAgent> cbba;
   std::vector<char> multirotor;  // can hover in place, so can hold as a relay
   std::vector<double> speed;     // m/s each drone flies its lanes at
+  std::vector<FormationPilot> pilots;  // mission_type = formation
+  struct FormationMail {
+    double deliver_at;
+    std::size_t to;
+    FormationPilot::Message message;
+  };
+  std::vector<FormationMail> formation_mail;
+  std::vector<int> formation_count;    // drones in the shape, as each last said
+  std::vector<char> left_formation;
+  std::size_t formed = 0;              // drones truly in it, and since when
+  double formed_at = 0.0;
+  double formation_sum = 0.0, formation_worst = 0.0;  // m^2 and m off its place, over all drones and seconds
+  long formation_samples = 0;
   std::vector<char> waiting;     // sent to wait over its pad, with nothing to do
+  std::vector<int> sorties;      // take-offs so far
+  std::vector<double> swap_done;  // s, when the pack a drone came home for is changed; infinite: it is not at that
   std::vector<int> relay_for;    // the silent teammate each drone is holding as a relay for, or -1
   std::vector<double> relay_arrived;  // when that relay reached its hold point, or -1
   std::vector<double> relay_ended;    // [relay * n + silent]: newest beacon heard when it last stood down
@@ -1516,7 +1641,7 @@ struct SwarmWorld::Impl {
   std::vector<std::vector<std::array<double, 6>>> target_log;  // t, true n, e, estimated n, e, sigma
   std::vector<double> max_error;
   double min_separation = std::numeric_limits<double>::infinity();
-  double dt = 0.005, t = 0.0, next_coordination = 0.0, next_track = 0.0, next_beacon = 0.0, next_camera = 0.0;
+  double dt = 0.005, t = 0.0, next_coordination = 0.0, next_track = 0.0, next_beacon = 0.0, next_camera = 0.0, next_formation = 0.0;
   long k = 0, steps = 0;
   bool finished = false;
 };
@@ -1605,12 +1730,18 @@ SwarmResult SwarmWorld::result() const {
       if (im_->encounters[i][a].scored()) result.encounters.push_back(im_->score(i, a));
     }
   }
+  if (im_->formation_samples > 0) {
+    result.formation_rms = std::sqrt(im_->formation_sum / static_cast<double>(im_->formation_samples));
+    result.formation_worst = im_->formation_worst;
+  }
   result.link_delivery = im_->link_tries > 0 ? static_cast<double>(im_->link_heard) / static_cast<double>(im_->link_tries) : 0.0;
   result.lane_done_by = im_->done_by;
   result.lane_done_at = im_->done_at;
   for (std::size_t i = 0; i < im_->un; ++i) {
     const RunResult r = im_->agents[i]->result();
-    SwarmResult::AgentRun run{im_->alive[i] ? r.outcome : im_->shot_down[i] ? "shot_down" : "failed", std::nullopt, im_->max_error[i], im_->fusions[i]};
+    // Home for a pack, and by the time it was changed there was nothing left to fly.
+    const bool swapped_out = im_->s.battery_swap > 0.0 && r.outcome == "rth:battery_low" && im_->surveyDone();
+    SwarmResult::AgentRun run{!im_->alive[i] ? (im_->shot_down[i] ? "shot_down" : "failed") : swapped_out ? "completed" : r.outcome, std::nullopt, im_->max_error[i], im_->fusions[i]};
     if (!im_->alive[i] || r.outcome == "crashed") run.failed_at = r.end_time;
     result.agents.push_back(std::move(run));
   }
@@ -1651,6 +1782,9 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     }
     o << "]";
   }
+  if (r0.formation_rms && r0.formation_worst) {
+    o << ",\n  \"formation_rms\": " << *r0.formation_rms << ",\n  \"formation_worst\": " << *r0.formation_worst;
+  }
   if (w.s.link_budget) o << ",\n  \"comm_range\": " << w.s.comm_range << ",\n  \"link_delivery\": " << r0.link_delivery;
   o << ",\n  \"lanes\": [";
   for (std::size_t j = 0; j < w.lanes.size(); ++j) {
@@ -1666,10 +1800,12 @@ void SwarmWorld::writeJson(std::ostream& o) const {
     o << (i ? ",\n    " : "\n    ") << "{\"id\": " << i << ", \"failed_at\": ";
     if (!w.alive[i] || r.outcome == "crashed") o << r.end_time;
     else o << "null";
-    o << ", \"outcome\": " << jsonString(w.alive[i] ? r.outcome : w.shot_down[i] ? "shot_down" : "failed") << ", \"end_time\": " << r.end_time
+    o << ", \"outcome\": " << jsonString(r0.agents[i].outcome) << ", \"end_time\": " << r.end_time
       << ", \"battery\": " << w.agents[i]->battery() << ", \"range_fusions\": " << w.fusions[i]
       << ", \"max_error\": " << w.max_error[i] << ", \"messages_sent\": " << w.sent[i]
-      << ", \"messages_shed\": " << w.shed[i] << ", \"track\": [";
+      << ", \"messages_shed\": " << w.shed[i];
+    if (w.s.battery_swap > 0.0) o << ", \"sorties\": " << w.sorties[i];
+    o << ", \"track\": [";
     for (std::size_t q = 0; q < w.tracks[i].size(); ++q) {
       const auto& p = w.tracks[i][q];
       o << (q ? ", " : "") << "[" << p[0] << ", " << p[1] << ", " << p[2] << ", " << p[3] << ", " << p[4] << ", " << p[5] << "]";

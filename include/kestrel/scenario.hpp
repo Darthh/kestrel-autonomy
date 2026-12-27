@@ -9,11 +9,13 @@
 #include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/daa.hpp"
+#include "kestrel/formation.hpp"
 #include "kestrel/landing_spot.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/platform.hpp"
+#include "kestrel/sensor_faults.hpp"
 #include "kestrel/sensors.hpp"
 #include "kestrel/scene.hpp"
 #include "kestrel/vehicle.hpp"
@@ -118,7 +120,7 @@ struct Scenario {
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
   // Trajectory for the survey: straight legs between waypoints, or one minimum-snap
   // polynomial through them that the controller tracks with feed-forward.
-  std::string trajectory = "waypoints";  // waypoints | minsnap | flythrough
+  std::string trajectory = "waypoints";  // waypoints | minsnap | flythrough (the default of a file with one multirotor on a survey)
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
@@ -140,6 +142,10 @@ struct Scenario {
   // aerial photo, and the ground follows its elevation grid. Empty: the procedural texture.
   bool map_camera_alt = false;
   std::string map_source;
+  // The camera's velocities and its matches with the map come from frames made of a sharper aerial photo of the
+  // same place from another capture (camera_flight.hpp), and no longer from the models of either. Needs map_source.
+  bool camera_flight = false;
+  double camera_mount_error = 0.1;  // degrees, 1-sigma per axis: how well the camera's direction in the airframe is calibrated
   std::shared_ptr<const AtlasSite> site;  // or one that is already in memory; no key sets it
   // The altimeter is an FMCW radar (fmcw.hpp) instead of a laser. While a repeater is at work its false
   // echo moves away from the ground's at altimeter_spoof_rate. altimeter_check leaves out echoes that
@@ -198,6 +204,10 @@ struct Scenario {
   std::vector<Window> mag_disturbances;  // magnetometer yaw offset by mag_disturbance
   double mag_disturbance = 0.35;
   std::vector<Window> mag_outages;  // no magnetometer; from take-off, the drone does not know its heading
+
+  // Any sensor failing in any way, beside the special cases above: see sensor_faults.hpp. The IMU, barometer
+  // and compass faults hit the first `faulty_channels` sets.
+  std::vector<SensorFault> sensor_faults;
 
   // Autonomy
   std::vector<Zone> no_fly_zones;  // "north east radius[@t], ..."; @t = appears at t seconds
@@ -258,6 +268,7 @@ struct Scenario {
   std::vector<std::string> airframes;  // optional per-pad overrides in a simulated survey
   std::vector<std::pair<int, double>> agent_returns;  // agent@t requests a normal return through the mission tree
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
+  double battery_swap = 0.0;       // s on the pad to change the pack of a drone that came home for it, which then flies on; 0: it stays
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
   bool radio_terrain = false;      // hills block the C2 link (from an antenna 2 m over home) and the swarm radio
@@ -324,7 +335,9 @@ struct Scenario {
   std::array<double, 2> utm_traffic_margin{300.0, 45.0};  // m, horizontal and vertical, around manned traffic
   // Tracking moving ground vehicles (mission_type = track): each vehicle is cued with a
   // rough position; drones are tasked to keep every track fresh.
-  std::string mission_type = "survey";  // survey | track
+  // formation: the team flies `formation.route` in a shape (formation.hpp).
+  std::string mission_type = "survey";  // survey | track | formation
+  FormationSpec formation;         // keys formation, formation_spacing, formation_speed, formation_route
   int ground_targets = 0;
   double target_speed = 4.0;       // m/s
   std::string tasking = "eig";     // eig (expected information gain) | nearest
