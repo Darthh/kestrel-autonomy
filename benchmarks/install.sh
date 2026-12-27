@@ -4,7 +4,7 @@
 # These are the shortest ways found that need no screen, graphics card or account.
 set -euo pipefail
 out=$1 name=$2
-AIRSIM_COMMIT=c229568eb12e  # main on 2026-12-24: v1.1.0's runtime counts only the root link's mass
+AIRSIM_COMMIT=c229568e71535939e29313bfd5626e5bdd76e098  # main on 2026-12-24: v1.1.0's runtime counts only the root link's mass
 AIRSIM=${AIRSIM:-$HOME/airsim}  # sources and build, 2 GB; what flies is copied to $AIRSIM-runtime
 used() { sync; df --output=used -m / | tail -1; }
 mkdir -p "$out"
@@ -35,7 +35,7 @@ case $name in
     git -C "$AIRSIM" checkout -q "$AIRSIM_COMMIT"
     (cd "$AIRSIM" && ./build.sh simlibs_release > build.txt 2>&1) || { tail -50 "$AIRSIM/build.txt"; exit 1; }
     pip3 install --break-system-packages --quiet "$AIRSIM/client/python/projectairsim"
-    version="main at $AIRSIM_COMMIT" ;;
+    version="main at ${AIRSIM_COMMIT:0:10}" ;;
 esac
 seconds=$SECONDS
 disk=$(($(used) - before))
