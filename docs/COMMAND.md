@@ -390,7 +390,7 @@ The offline hangar includes the [flag-icons](https://github.com/lipis/flag-icons
 | Cockpit | Selected aircraft's synthetic feed and instruments |
 | Split cameras | Two perspectives at the same simulation time |
 
-**Replay** moves the instruments, map, alerts and cameras together. The recorder samples at half-second intervals. Historical frames keep their original reports. Return to the latest frame before making instructor changes. Export the recording as JSON for analysis, telemetry as CSV or the scenario as a configuration file. To reopen an exercise in the station, use its plan or shared link.
+**Debrief** holds the results and, below **View report**, the flight recorder. Its buttons and the timeline move the instruments, map, alerts and cameras together. The recorder samples at half-second intervals. Historical frames keep their original reports. Return to the latest frame before making instructor changes. Export the recording as JSON for analysis, telemetry as CSV or the scenario as a configuration file. To reopen an exercise in the station, use its plan or shared link.
 
 The 3D view combines mapped terrain with illustrative objects, effects and models. The thermal-style view is a visual filter. These images cannot validate a real camera, detector, fire model or weather forecast.
 

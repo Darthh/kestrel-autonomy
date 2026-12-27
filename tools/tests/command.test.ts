@@ -512,7 +512,12 @@ test("Lost aircraft transfers and the model schedule render in both reports", (t
       rec.push(f);
     }
     assert.equal(summary(rec).reassignments, 1);
-    const brief = briefDebrief(rec, 2, c);
+    const brief = briefDebrief(rec, 2, c, [{ t: 5, label: "Handoff", selected: 1 }], []);
+    // The flight recorder's buttons come below the debrief's own, each once.
+    const order = ["report", "first", "latest", "debug", "annotate", "observations", "export", "csv", "surface"].map((id) => brief.split(`data-act="${id}"`));
+    assert.ok(order.every((parts) => parts.length === 2), "each button once");
+    assert.ok(order.every(([before], i) => !i || before.length > order[i - 1][0].length), "in this order");
+    assert.match(brief, /data-time="5"[^]*Handoff/);
     const report = reportView(rec, 2, c, [], [], [], new Set());
     for (const view of [brief, report]) {
       assert.match(view, /reassigned 1 lane/);

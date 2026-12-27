@@ -74,56 +74,6 @@ export function workload(rec: Recorder, k: number, id: number, c: CoverageStats)
     "</div></section>"
   );
 }
-export function replayView(rec: Recorder, k: number, marks: Bookmark[], photos: unknown[]) {
-  const f = rec.frames[k];
-  return (
-    '<section><div class="spread"><h2>Flight recorder</h2><small>' +
-    clock(f.t) +
-    " / " +
-    clock(rec.frames.at(-1)!.t) +
-    "</small></div>" +
-    '<p class="muted">Scrub the map timeline to synchronize instruments, camera, alerts and coverage.</p>' +
-    '<div class="row">' +
-    btn("first", "Start") +
-    btn("back", "−0.5 s") +
-    btn("forward", "+0.5 s") +
-    btn("latest", "Latest") +
-    "</div>" +
-    '<div class="row">' +
-    btn("history", "Sensors") +
-    btn("debug", "Behavior") +
-    btn("log", "All events") +
-    "</div>" +
-    '<div class="spread"><h3>Bookmarks</h3>' +
-    btn("annotate", "Add") +
-    "</div>" +
-    marks
-      .map(
-        (m) =>
-          '<button class="event" data-time="' +
-          m.t +
-          '" data-agent="' +
-          m.selected +
-          '"><small>' +
-          clock(m.t) +
-          " · " +
-          callsign(m.selected) +
-          "</small><b>" +
-          esc(m.label) +
-          "</b></button>"
-      )
-      .join("") +
-    btn("observations", "Review imagery (" + photos.length + ") and tracks") +
-    '<div class="row">' +
-    btn("export", "Recording") +
-    btn("cfg", "Scenario") +
-    btn("csv", "CSV") +
-    "</div>" +
-    "<h3>Key events</h3><div>" +
-    eventList(rec, rec.frames.length - 1, (e) => e.level !== "Trace" && e.level !== "Info") +
-    "</div></section>"
-  );
-}
 function advice(s: Summary, c: CoverageStats, p: Plan) {
   const notes: string[] = [];
   if (!s.finished) notes.push("This is an interim report. Run to the end to score recovery.");
@@ -149,7 +99,7 @@ function advice(s: Summary, c: CoverageStats, p: Plan) {
     );
   if (c.stale > c.total * 0.5)
     notes.push(
-      "More than half the area was last observed over 90 seconds ago. Inspect the order of visits in replay."
+      "More than half the area was last observed over 90 seconds ago. Inspect the order of visits by stepping through the recording."
     );
   if (s.agents.some((a) => a.minHeight < 0) && !p.grid)
     notes.push("The flat simulation passed below the mapped terrain. Repeat with map elevations enabled.");
@@ -189,7 +139,8 @@ function instructorCost(rec: Recorder, s: Summary) {
           ]) + '<p class="muted">The no-change run is sampled every 2 s or more, so the cost is good to a couple of seconds.</p>';
   return "<h3>Cost of " + changes + " instructor change" + (changes > 1 ? "s" : "") + "</h3>" + line;
 }
-export function briefDebrief(rec: Recorder, k: number, c: CoverageStats) {
+/** The outcome so far, and the flight recorder that it is read from. */
+export function briefDebrief(rec: Recorder, k: number, c: CoverageStats, marks: Bookmark[], photos: unknown[]) {
   const s = summary(rec, k),
     a = s.agents[0];
   return (
@@ -199,6 +150,17 @@ export function briefDebrief(rec: Recorder, k: number, c: CoverageStats) {
     '<div class="row">' +
     btn("report", "View report", true) +
     (s.finished ? "" : btn("finish", "Run to end")) +
+    "</div>" +
+    '<div class="row">' +
+    btn("first", "Start") +
+    btn("back", "−0.5 s") +
+    btn("forward", "+0.5 s") +
+    btn("latest", "Latest") +
+    "</div>" +
+    '<div class="row">' +
+    btn("history", "Sensors") +
+    btn("debug", "Behavior") +
+    btn("log", "All events") +
     "</div>" +
     stats([
       ["Time", clock(s.time)],
@@ -214,10 +176,34 @@ export function briefDebrief(rec: Recorder, k: number, c: CoverageStats) {
     advice(s, c, rec.plan)
       .map((t) => "<p>" + t + "</p>")
       .join("") +
+    '<div class="spread"><h3>Bookmarks</h3>' +
+    btn("annotate", "Add") +
+    "</div>" +
+    marks
+      .map(
+        (m) =>
+          '<button class="event" data-time="' +
+          m.t +
+          '" data-agent="' +
+          m.selected +
+          '"><small>' +
+          clock(m.t) +
+          " · " +
+          callsign(m.selected) +
+          "</small><b>" +
+          esc(m.label) +
+          "</b></button>"
+      )
+      .join("") +
+    btn("observations", "Review imagery (" + photos.length + ") and tracks") +
     '<div class="row">' +
-    btn("observations", "Review imagery") +
+    btn("export", "Recording") +
+    btn("cfg", "Scenario") +
     btn("csv", "CSV") +
     btn("surface", "Terrain") +
+    "</div>" +
+    "<h3>Key events</h3><div>" +
+    eventList(rec, rec.frames.length - 1, (e) => e.level !== "Trace" && e.level !== "Info") +
     "</div></section>"
   );
 }
