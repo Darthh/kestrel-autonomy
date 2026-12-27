@@ -450,6 +450,9 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | `swarm_ddil_relay_off` | `swarm_ddil`, but the drone alone in the east fails at 250 s, out of range | 20/20 cover every lane, but 2 lanes are flown twice on every seed: the ones it finished unheard. Coverage 397 s |
 | `swarm_ddil_relay` | The same with `relay_hold`: a multirotor flies out before the split, predicted from the routes, and holds as a relay | 20/20 cover every lane with none flown twice; no drone presumed lost before the failure on 8 of 20 seeds (2 at most); coverage 369 s; closest approach 12.5 m |
 | `swarm_mixed` | A tail-sitter and 2 multirotors split 11 lanes; bids use each airframe's speed | 20/20 cover every lane, none flown twice. The tail-sitter flies 5 or 6 lanes and coverage takes 219–220 or 281–282 s (3 lanes and 293 s on every seed when all bid at one speed); closest approach 21.2 m |
+| `swarm_relief` | Three drones, 24 km of lanes, about 5 km to a battery, `battery_swap = 60` | Every lane flown once on all 10 seeds, in about 29 minutes and three sorties each; without the swaps 6 of 15 lanes |
+| `swarm_formation` | Five drones fly a 2.6 km route as a wedge, 25 m apart, losing 20 % of their messages; one drops out at 180 s | The other four close up and finish on all 12 seeds; 1.2 m RMS off their places, never closer than 17 m |
+| `swarm_sensor_fault` | One drone's accelerometer and another's camera go wrong in flight | The first lands where it is, the second leaves its camera out, and every lane is flown on 10 seeds; worst navigation error 7.5 m |
 
 Zero false spoofing alarms in 520 honest runs (40 seeds × 13 scenarios). The highest honest CUSUM reached 8.7 against an alarm threshold of 40.
 
@@ -552,6 +555,29 @@ The one gain, overtaken from close behind, came with a closest pass of 17 m agai
 | `swarm_daa_radar` | The same aircraft from 5 km south, seen only by each drone's forward-looking radar; the drones keep the F3442 well clear | Never out of well clear on 20 seeds; closest pass 112 m, as the drones climb over it. Coverage 466 to 524 s against about 445 s |
 | `swarm_daa_blind` | It appears 390 m behind a drone and overtakes it down its lane | The radar never sees it: 0.05 to 1.4 m on 20 seeds. An all-round sensor turns the drone away (38 m at worst) |
 | `swarm_daa_alerts` | Two drones on 2.4 km lanes, an all-round 4 km radar, F3442 alert volumes at DO-365's times; three aircraft at 30 m/s | Head-on: corrective 67 to 72 s and warning 38 to 41 s before closest approach (70 and 40 by hand). Overtaking: 80 to 92 s and 52 to 56 s (85 and 55 by hand). 100 m overhead: preventive only, 44 to 55 s. With a forward-only radar the overtaking aircraft raises its first alert 0 to 2 s before it passes |
+
+### Fresh packs
+
+With `battery_swap = 60` a drone that comes home because its battery is low is not done. Its pack is changed on the pad, which takes that many seconds, and it takes off again as long as there are lanes left. It gives its lanes back to the auction when it turns home, and bids for new ones once it is up and hears the others. Each sortie is a new flight, with a full pack and new sensor biases. A drone that comes home for any other reason stays down. `swarm.json` counts the `sorties` of each drone.
+
+### Formation flight
+
+`mission_type = formation` flies the team along `formation_route` in a shape: `wedge`, `line`, `column` or `circle`, with `formation_spacing` between neighbours.
+
+- **No leader.** Every drone carries the same reference point along the route and flies to its own place beside it. Five times a second it says how far its reference is and how far it is from its place. The drones pull their references together, and all of them slow down when somebody falls behind, so a slow drone is waited for, not left.
+- **Corners.** The shape swings round over a stretch of road about each corner, long enough for the drone on the outside.
+- **Losses.** A drone that is not heard for 3 s, or says it is leaving, is counted out. Everybody keeps the place of their number, and whoever's number is too high for the smaller team fills the gap. So one drone moves and the others stay where they are. A first version moved everyone up by one: two drones had to cross in front of the others, collision avoidance held them apart, and the team stood still for 40 s.
+
+| Shape, 12 seeds each | Off their places, RMS | Closest two drones |
+| --- | ---: | ---: |
+| `wedge` | 1.2 m | 17.1 m |
+| `line` | 1.6 m | 16.3 m |
+| `column` | 1.1 m | — |
+| `circle` | 4.5 m | 17.3 m |
+| `wedge`, half of all messages lost | 1.2 m | — |
+| `wedge`, 9 m/s wind | 1.2 m | — |
+
+The figures are the drones' true places against each other, leaving out the 20 s after a loss. A circle is worse because every place on it moves when the number changes. Formations are for multirotors over open ground: there is no route planning round zones or buildings, and no change of shape on the way.
 
 ### Large fleets
 
@@ -1639,7 +1665,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `gyro_stuck`, `gyro_stuck_axis` | none, 2 | A gyro axis freezes at its last reading |
 | `gyro_offsets`, `gyro_offset` | none, 0.05 rad/s | Windows in which that axis reads that much too high, still live |
 | `baro_frozen`, `baro_biases`, `baro_bias` | none, none, 15 m | Barometer freezes, or reads high |
-| `sensor_faults` | none | [Any sensor failing in any way](#every-sensor-every-way): `sensor[.axis] kind start-end [amount]`, comma separated |
+| `sensor_faults` | none | [Any sensor failing in any way](#every-sensor-every-way): `[drone:]sensor[.axis] kind start-end [amount]`, comma separated; `1:gps out 60-90` is drone 1's alone |
 | `mag_disturbances`, `mag_disturbance` | none, 0.35 rad | Magnetometer heading offset |
 | `mag_outages` | none | Windows without a magnetometer. One that covers 0 s starts the drone at an unknown heading |
 | `gps_velocity`, `gps_vel_sigma` | 0, 0.1 m/s | The receiver also gives its velocity, with that noise per axis (not with `gnss_tight`, which fuses range rates already) |
@@ -1661,6 +1687,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `esm_sigma`, `esm_range` | 3°, 3000 m | How well a drone's receiver measures a radar's bearing, and how far off it hears one |
 | `sar_targets`, `camera_fov`, `detect_prob`, `false_alarm_rate` | 0, 80°, 0.85, 0.05 | Search-and-rescue targets and camera |
 | `agents`, `agent_failures`, `comm_drop`, `comm_range` | 1, none, 0, 1000 m | Swarm scenarios (`kestrel_swarm`), up to 100 multirotors or 8 with wings; failures look like `1@150` |
+| `battery_swap` | 0 | Seconds on the pad to [change the pack](#fresh-packs) of a drone that came home for it, which then flies on; 0: it stays down |
+| `formation`, `formation_spacing`, `formation_speed`, `formation_route` | wedge, 25 m, 0.75 × cruise, none | [Formation flight](#formation-flight), with `mission_type = formation`: the shape, the distance between neighbours, the speed along the route and its points `north east, north east, ...` |
 | `lane_length` | 0 | Longest piece of a survey row one drone takes, m (at least 30; 0 = whole rows). A team with more drones than rows needs it |
 | `intruder` | none | A non-cooperative aircraft, straight and level: north east altitude v_north v_east start time |
 | `platform_types` | none | Scenario types from the built-in kinds: `name base speed m/s dis k.d.c.c.s.s.e`, comma separated |

@@ -22,11 +22,12 @@ struct SensorFault {
   Kind kind;
   double start, end;  // s
   double amount = 0.0;
+  int agent = -1;  // the one drone of a team that has it, -1: every drone
   bool active(double t) const { return t >= start && t < end; }
 };
 
-// "gyro.z bias 100-200 0.05, gps out 60-90, ...": sensor[.axis] kind start-end [amount]. Throws std::runtime_error.
-std::vector<SensorFault> parseSensorFaults(const std::string& text);
+// "gyro.z bias 100-200 0.05, 2:gps out 60-90, ...": [agent:]sensor[.axis] kind start-end [amount]. Throws std::runtime_error.
+std::vector<SensorFault> parseSensorFaults(const std::string& text, int agents = 1);
 
 // One set of sensors under the scenario's faults: what each reads while stuck, and its own random numbers,
 // which nothing draws from until a fault is at work.

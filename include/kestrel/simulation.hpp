@@ -119,6 +119,7 @@ class AgentSim {
   void setEnvironmentLog(std::ostream* output);
   void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time
+  void launchAt(double t);  // before the first step: the scenario's clock already reads t
   double time() const;
   bool done() const;
   Mission& mission();

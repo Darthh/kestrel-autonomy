@@ -9,6 +9,7 @@
 #include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/daa.hpp"
+#include "kestrel/formation.hpp"
 #include "kestrel/landing_spot.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/math.hpp"
@@ -267,6 +268,7 @@ struct Scenario {
   std::vector<std::string> airframes;  // optional per-pad overrides in a simulated survey
   std::vector<std::pair<int, double>> agent_returns;  // agent@t requests a normal return through the mission tree
   std::vector<std::pair<int, double>> agent_failures;  // "agent@t, ...": agent drops out at t
+  double battery_swap = 0.0;       // s on the pad to change the pack of a drone that came home for it, which then flies on; 0: it stays
   double comm_drop = 0.0;          // probability a broadcast is lost
   double comm_range = 1000.0;      // m
   bool radio_terrain = false;      // hills block the C2 link (from an antenna 2 m over home) and the swarm radio
@@ -333,7 +335,9 @@ struct Scenario {
   std::array<double, 2> utm_traffic_margin{300.0, 45.0};  // m, horizontal and vertical, around manned traffic
   // Tracking moving ground vehicles (mission_type = track): each vehicle is cued with a
   // rough position; drones are tasked to keep every track fresh.
-  std::string mission_type = "survey";  // survey | track
+  // formation: the team flies `formation.route` in a shape (formation.hpp).
+  std::string mission_type = "survey";  // survey | track | formation
+  FormationSpec formation;         // keys formation, formation_spacing, formation_speed, formation_route
   int ground_targets = 0;
   double target_speed = 4.0;       // m/s
   std::string tasking = "eig";     // eig (expected information gain) | nearest
