@@ -182,7 +182,7 @@
    "flights": 10,
    "noticed": 0,
    "median_delay_s": null,
-   "worst_error_m": 5.07
+   "worst_error_m": 6.29
   },
   {
    "fault": "gyro.z drift 100-220 0.0005",
@@ -190,7 +190,7 @@
    "flights": 10,
    "noticed": 10,
    "median_delay_s": 27.089999999999996,
-   "worst_error_m": 3.88
+   "worst_error_m": 6.55
   },
   {
    "fault": "gyro.z drift 100-220 0.002",
@@ -229,8 +229,8 @@
    "survived": 10,
    "flights": 10,
    "noticed": 10,
-   "median_delay_s": 17.190000000000005,
-   "worst_error_m": 4.88
+   "median_delay_s": 29.50500000000001,
+   "worst_error_m": 49.05
   },
   {
    "fault": "gyro.z scale 100-220 1.2",
@@ -534,7 +534,7 @@
    "flights": 10,
    "noticed": 10,
    "median_delay_s": 6.6000000000000085,
-   "worst_error_m": 2.03
+   "worst_error_m": 4.13
   },
   {
    "fault": "mag bias 100-220 0.1",
@@ -570,11 +570,11 @@
   },
   {
    "fault": "mag drift 100-220 0.01",
-   "survived": 10,
+   "survived": 7,
    "flights": 10,
    "noticed": 10,
    "median_delay_s": 14.549999999999997,
-   "worst_error_m": 4.4
+   "worst_error_m": 32.18
   },
   {
    "fault": "mag drift 100-220 0.05",

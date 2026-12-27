@@ -10,6 +10,7 @@ namespace kestrel {
 namespace {
 constexpr double kReferenceMargin = 2.0;
 constexpr double kArbiterWindow = 60.0;  // s
+constexpr double kArbiterJump = 12.0;    // m between two fixes, plus 2 m for each second between them
 // Of log evidence. On one straight leg a walking fix and a biased camera look alike, so it takes a turn to tell. To
 // go on trusting a spoofer is worse than to drop an honest GPS, so clearing GPS takes more.
 constexpr double kBlameGps = 8.0, kClearGps = 20.0, kClearGpsLate = 10.0;
@@ -36,6 +37,8 @@ double SpoofMonitor::blindSpot(double gps_sigma, const Mat2& reference_cov) cons
 }
 
 void GpsArbiter::add(double t, const Vec2& gps_ne, const Vec2& reference_ne, double heading) {
+  // A jump is a glitch, which the innovation gate deals with, and not a way of parting.
+  if (!samples_.empty() && (gps_ne - reference_ne - samples_.back().off).norm() > kArbiterJump + 2.0 * (t - samples_.back().t)) return;
   Sample s{t, gps_ne - reference_ne, reference_ne, Vec2::Zero(), Vec2::Zero(), Vec2::Zero()};
   if (!samples_.empty()) {
     const Sample& last = samples_.back();
