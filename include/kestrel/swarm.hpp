@@ -115,6 +115,7 @@ struct SwarmResult {
     std::array<std::optional<double>, 3> lead;
   };
   std::vector<Encounter> encounters;
+  std::optional<double> formation_rms, formation_worst;  // m the drones were off their places in the shape
   double link_delivery = 0.0;   // share of swarm messages delivered under link_budget; 0 without it
   // What the run is scored from (scoring.hpp).
   std::vector<int> lane_done_by;     // -1: unfinished

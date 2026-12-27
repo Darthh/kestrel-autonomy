@@ -95,7 +95,7 @@
     name: string;
     description: string;
     seeds: number;
-    lanes_completed_min: number;
+    lanes_completed_min: number | null;
     duplicates_max: number;
     reassigned: number[];
     coverage_time: (number | null)[];
@@ -898,7 +898,7 @@
     if (!sw) { card.hidden = true; return; }
     const ex = sw.example;
     $("#swarm-sub").textContent = sw.description + " Across " + sw.seeds + " seeds every lane was finished in " +
-      (sw.lanes_completed_min === 1 ? "every run" : pct(sw.lanes_completed_min) + " of the worst run") +
+      (sw.lanes_completed_min === 1 ? "every run" : pct(sw.lanes_completed_min ?? 0) + " of the worst run") +
       ", with " + (sw.duplicates_max ? "at most " + sw.duplicates_max : "no") + " lanes flown twice. Shown: seed 1.";
     const colors = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--ink-2)"];
     legend("swarm-legend", ex.agents.map((a, i) => ({
@@ -975,7 +975,7 @@
     $("#swarms-sub").textContent = "Each scenario flown on " + list[0].seeds + " seeds. Pairs such as swarm_contested and swarm_contested_solo differ in one switch (here cooperative localization), so the difference is that feature's effect.";
     const dash = "–";
     tableRows("#swarms-table", list.map((s) => [
-      s.name, s.custody == null ? pct(s.lanes_completed_min) : dash, pct(s.completed_min), fmt(s.min_separation, 1) + " m",
+      s.name, s.custody == null && s.lanes_completed_min != null ? pct(s.lanes_completed_min) : dash, pct(s.completed_min), fmt(s.min_separation, 1) + " m",
       fmt(s.max_nav_error, 1) + " m", s.range_fusions ? fmt(s.range_fusions, 0) : dash, s.custody == null ? dash : pct(s.custody),
     ]), 1);
   }

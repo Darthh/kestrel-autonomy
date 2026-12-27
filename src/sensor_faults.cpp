@@ -24,20 +24,26 @@ int indexOf(const char* const (&names)[N], const std::string& name) {
 
 }  // namespace
 
-std::vector<SensorFault> parseSensorFaults(const std::string& text) {
+std::vector<SensorFault> parseSensorFaults(const std::string& text, int agents) {
   std::vector<SensorFault> out;
   if (text == "none") return out;
   std::istringstream items(text);
   std::string item;
   while (std::getline(items, item, ',')) {
     const auto fail = [&](const std::string& why) {
-      throw std::runtime_error("sensor_faults: " + why + " in '" + item + "'; an entry is 'sensor[.axis] kind start-end [amount]'");
+      throw std::runtime_error("sensor_faults: " + why + " in '" + item + "'; an entry is '[agent:]sensor[.axis] kind start-end [amount]'");
     };
     std::istringstream in(item);
     std::string sensor, kind, rest;
     SensorFault f{};
     char dash = 0;
     if (!(in >> sensor >> kind >> f.start >> dash >> f.end) || dash != '-') fail("cannot read the sensor, kind and times");
+    if (const auto colon = sensor.find(':'); colon != std::string::npos) {
+      const std::string agent = sensor.substr(0, colon);
+      sensor.erase(0, colon + 1);
+      if (agent.empty() || agent.size() > 3 || agent.find_first_not_of("0123456789") != std::string::npos || std::stoi(agent) >= agents) fail("no such drone");
+      f.agent = std::stoi(agent);
+    }
     const auto dot = sensor.find('.');
     f.axis = -1;
     if (dot != std::string::npos) {
