@@ -1,0 +1,772 @@
+{
+ "scenario": "nominal",
+ "seeds": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
+ ],
+ "channels": 1,
+ "start_s": 100,
+ "end_s": 220,
+ "faults": [
+  {
+   "fault": "accel.x stuck 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.49500000000000455,
+   "worst_error_m": 2.26
+  },
+  {
+   "fault": "accel.x bias 100-220 0.3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 3.280000000000001,
+   "worst_error_m": 257.72
+  },
+  {
+   "fault": "accel.x bias 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.8799999999999955,
+   "worst_error_m": 7.51
+  },
+  {
+   "fault": "accel.x bias 100-220 3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.480000000000004,
+   "worst_error_m": 8.68
+  },
+  {
+   "fault": "accel.x drift 100-220 0.003",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 91.105,
+   "worst_error_m": 27.49
+  },
+  {
+   "fault": "accel.x drift 100-220 0.01",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 48.83000000000001,
+   "worst_error_m": 7.03
+  },
+  {
+   "fault": "accel.x drift 100-220 0.03",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 13.704999999999998,
+   "worst_error_m": 7.44
+  },
+  {
+   "fault": "accel.x noise 100-220 0.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "accel.x noise 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "accel.x noise 100-220 3",
+   "survived": 8,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 14.830000000000005,
+   "worst_error_m": 248.33
+  },
+  {
+   "fault": "accel.x scale 100-220 1.05",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 309.39
+  },
+  {
+   "fault": "accel.x scale 100-220 1.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.7800000000000011,
+   "worst_error_m": 13.36
+  },
+  {
+   "fault": "accel.x scale 100-220 0.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.8549999999999969,
+   "worst_error_m": 20.4
+  },
+  {
+   "fault": "accel.x spikes 100-220 2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "accel.x spikes 100-220 10",
+   "survived": 9,
+   "flights": 10,
+   "noticed": 8,
+   "median_delay_s": 35.254999999999995,
+   "worst_error_m": 305.94
+  },
+  {
+   "fault": "accel.x spikes 100-220 50",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.3049999999999997,
+   "worst_error_m": 48.0
+  },
+  {
+   "fault": "gyro.z stuck 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.49500000000000455,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "gyro.z bias 100-220 0.01",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 25.615000000000002,
+   "worst_error_m": 6.29
+  },
+  {
+   "fault": "gyro.z bias 100-220 0.05",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.4299999999999997,
+   "worst_error_m": 2.71
+  },
+  {
+   "fault": "gyro.z bias 100-220 0.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.5549999999999997,
+   "worst_error_m": 2.89
+  },
+  {
+   "fault": "gyro.z drift 100-220 0.0001",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 6.29
+  },
+  {
+   "fault": "gyro.z drift 100-220 0.0005",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 27.089999999999996,
+   "worst_error_m": 6.55
+  },
+  {
+   "fault": "gyro.z drift 100-220 0.002",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 10.480000000000004,
+   "worst_error_m": 6.09
+  },
+  {
+   "fault": "gyro.z noise 100-220 0.01",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "gyro.z noise 100-220 0.05",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "gyro.z noise 100-220 0.2",
+   "survived": 9,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 24.305,
+   "worst_error_m": 738.64
+  },
+  {
+   "fault": "gyro.z scale 100-220 1.05",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 29.50500000000001,
+   "worst_error_m": 49.05
+  },
+  {
+   "fault": "gyro.z scale 100-220 1.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 6.655000000000001,
+   "worst_error_m": 2.65
+  },
+  {
+   "fault": "gyro.z scale 100-220 0.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 6.079999999999998,
+   "worst_error_m": 2.86
+  },
+  {
+   "fault": "gyro.z spikes 100-220 0.1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "gyro.z spikes 100-220 1",
+   "survived": 7,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 18.555,
+   "worst_error_m": 1173.06
+  },
+  {
+   "fault": "gyro.z spikes 100-220 5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.3299999999999983,
+   "worst_error_m": 4.99
+  },
+  {
+   "fault": "gps out 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 1,
+   "median_delay_s": 124.6,
+   "worst_error_m": 3.93
+  },
+  {
+   "fault": "gps stuck 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.7999999999999972,
+   "worst_error_m": 4.42
+  },
+  {
+   "fault": "gps bias 100-220 5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.0,
+   "worst_error_m": 7.69
+  },
+  {
+   "fault": "gps bias 100-220 20",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.0,
+   "worst_error_m": 4.5
+  },
+  {
+   "fault": "gps bias 100-220 100",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.0,
+   "worst_error_m": 4.5
+  },
+  {
+   "fault": "gps drift 100-220 0.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 18.5,
+   "worst_error_m": 13.05
+  },
+  {
+   "fault": "gps drift 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 3.799999999999997,
+   "worst_error_m": 4.93
+  },
+  {
+   "fault": "gps drift 100-220 5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.0,
+   "worst_error_m": 4.43
+  },
+  {
+   "fault": "gps noise 100-220 3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.5000000000000071,
+   "worst_error_m": 2.22
+  },
+  {
+   "fault": "gps noise 100-220 10",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.0,
+   "worst_error_m": 4.52
+  },
+  {
+   "fault": "gps noise 100-220 40",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.0,
+   "worst_error_m": 4.5
+  },
+  {
+   "fault": "gps spikes 100-220 10",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.6000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "gps spikes 100-220 50",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.6000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "gps spikes 100-220 500",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.6000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro out 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro stuck 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.7999999999999972,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro bias 100-220 2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.46000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro bias 100-220 10",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4399999999999977,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro bias 100-220 40",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4399999999999977,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro drift 100-220 0.05",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 120.44,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro drift 100-220 0.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 120.44,
+   "worst_error_m": 4.89
+  },
+  {
+   "fault": "baro drift 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 2.200000000000003,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro noise 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 2,
+   "median_delay_s": 32.48,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro noise 100-220 4",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.5600000000000023,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro noise 100-220 15",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4399999999999977,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro scale 100-220 1.1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4399999999999977,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro scale 100-220 1.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4399999999999977,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro scale 100-220 0.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4399999999999977,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro spikes 100-220 3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro spikes 100-220 20",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "baro spikes 100-220 200",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag out 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag stuck 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 6.6000000000000085,
+   "worst_error_m": 4.13
+  },
+  {
+   "fault": "mag bias 100-220 0.1",
+   "survived": 7,
+   "flights": 10,
+   "noticed": 9,
+   "median_delay_s": 121.80000000000001,
+   "worst_error_m": 150.92
+  },
+  {
+   "fault": "mag bias 100-220 0.4",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.1000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag bias 100-220 1.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.1000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag drift 100-220 0.002",
+   "survived": 7,
+   "flights": 10,
+   "noticed": 9,
+   "median_delay_s": 121.1,
+   "worst_error_m": 150.16
+  },
+  {
+   "fault": "mag drift 100-220 0.01",
+   "survived": 7,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 14.549999999999997,
+   "worst_error_m": 32.18
+  },
+  {
+   "fault": "mag drift 100-220 0.05",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 3.5,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag noise 100-220 0.1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 32.800000000000004,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag noise 100-220 0.4",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.2999999999999972,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag noise 100-220 1.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 1.1000000000000085,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag spikes 100-220 0.2",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag spikes 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "mag spikes 100-220 3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "vo out 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 0,
+   "median_delay_s": null,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "vo stuck 100-220",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 3.180000000000007,
+   "worst_error_m": 3.53
+  },
+  {
+   "fault": "vo bias 100-220 0.3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.4300000000000068,
+   "worst_error_m": 4.2
+  },
+  {
+   "fault": "vo bias 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo bias 100-220 5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo drift 100-220 0.003",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 120.38,
+   "worst_error_m": 2.15
+  },
+  {
+   "fault": "vo drift 100-220 0.02",
+   "survived": 5,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 120.25500000000001,
+   "worst_error_m": 347.96
+  },
+  {
+   "fault": "vo drift 100-220 0.1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 6.329999999999998,
+   "worst_error_m": 2.72
+  },
+  {
+   "fault": "vo noise 100-220 0.3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.6049999999999969,
+   "worst_error_m": 2.03
+  },
+  {
+   "fault": "vo noise 100-220 1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo noise 100-220 5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo scale 100-220 1.1",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo scale 100-220 1.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo scale 100-220 0.3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 0.28000000000000114,
+   "worst_error_m": 4.21
+  },
+  {
+   "fault": "vo spikes 100-220 0.5",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 7.755000000000003,
+   "worst_error_m": 3.58
+  },
+  {
+   "fault": "vo spikes 100-220 3",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 2.4299999999999997,
+   "worst_error_m": 2.65
+  },
+  {
+   "fault": "vo spikes 100-220 20",
+   "survived": 10,
+   "flights": 10,
+   "noticed": 10,
+   "median_delay_s": 2.4299999999999997,
+   "worst_error_m": 2.65
+  }
+ ]
+}

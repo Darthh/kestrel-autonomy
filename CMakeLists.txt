@@ -44,6 +44,7 @@ add_library(kestrel
   src/dis.cpp
   src/fdi.cpp
   src/fmcw.cpp
+  src/formation.cpp
   src/link_budget.cpp
   src/gnss.cpp
   src/imm.cpp
@@ -78,6 +79,7 @@ add_library(kestrel
   src/scoring.cpp
   src/landing_spot.cpp
   src/landing_target.cpp
+  src/sensor_faults.cpp
   src/sensor_models.cpp
   src/sha256.cpp
   src/ship.cpp
@@ -160,6 +162,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_daa.cpp
     tests/test_emitters.cpp
     tests/test_fmcw.cpp
+    tests/test_formation.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
     tests/test_imm.cpp
@@ -183,6 +186,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_landing_spot.cpp
     tests/test_landing_target.cpp
     tests/test_scoring.cpp
+    tests/test_sensor_faults.cpp
     tests/test_sensor_models.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp

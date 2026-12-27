@@ -35,8 +35,8 @@ def test_faults_that_do_not_fit_are_skipped_with_a_reason():
     kept, skipped = combos.applicable("gps_denied_survey")
     assert "gps_outage" not in [f.name for f in kept] and "slow_spoof" in [f.name for f in kept]
     assert any(s.startswith("gps_outage:") and "gps_outages" in s for s in skipped)
-    assert any(s.startswith("motor_failure:") and "rotor_model" in s for s in skipped)
-    assert "motor_failure" in [f.name for f in combos.applicable("motor_fdi_dryden_hex")[0]]
+    assert "motor_failure" in [f.name for f in kept]
+    assert any(s.startswith("motor_failure:") and "airframe" in s for s in combos.applicable("vtol_survey")[1])
     pairs = [c for c in combos.combos_of(kept, 2) if len(c) == 2]
     assert (BY_NAME["frozen_baro"], BY_NAME["biased_baro"]) not in pairs, "one barometer cannot have both"
 
@@ -87,3 +87,10 @@ def test_the_search_finds_an_interaction_repeats_and_writes_a_scenario_that_repr
 
     combos.main(["nominal", "--seeds", "1", "--max-flights", "4", "--out", str(tmp_path / "c")])
     assert "Cut short by --max-flights 4: did not fly 3 of 6 screening flights" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pair", [("slow_spoof", "mag_disturbance"), ("gps_glitch", "slow_spoof"), ("gps_glitch", "mag_disturbance")])
+def test_two_sensors_that_fail_at_once_do_not_get_a_healthy_imu_blamed(tmp_path, pair):
+    # GPS and the compass both contradict the IMU, each for its own reason. The camera still fits it.
+    for seed in (1, 2, 3):
+        assert fly("nominal", tmp_path, *pair, seed=seed).robustness > 0, f"{pair} on seed {seed}"
