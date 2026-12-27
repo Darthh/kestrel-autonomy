@@ -37,6 +37,8 @@ export interface LandmarkMesh {
   vertices: ArrayBuffer;
   indices: Uint32Array;
 }
+/** What landmark-worker.ts tells the page: what there is, a landmark it asked for by its number, or what went wrong. */
+export type LandmarkNews = { materials: number[][]; places: Pick<Entry, "middle" | "near">[] } | { which: number; mesh: LandmarkMesh } | { error: string };
 /** Bytes a vertex: place (3 floats), normal (4 signed bytes), metres along and up the wall (2 shorts, 1/20 m), material. */
 export const MARK_STRIDE = 24;
 export const LEVELS = 3;
