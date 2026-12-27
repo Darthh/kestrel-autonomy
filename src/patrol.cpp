@@ -131,9 +131,9 @@ Patrol::Patrol(std::uint32_t seed) : seed_(seed) {
 // Mulberry32: every seed is another night.
 double Patrol::random() {
   seed_ += 0x6d2b79f5u;
-  std::uint32_t v = (seed_ ^ (seed_ >> 15)) * (1u | seed_);
-  v = (v + (v ^ (v >> 7)) * (61u | v)) ^ v;
-  return static_cast<double>(v ^ (v >> 14)) / 4294967296.0;
+  std::uint32_t v = (seed_ ^ (seed_ >> 15u)) * (1u | seed_);
+  v = (v + (v ^ (v >> 7u)) * (61u | v)) ^ v;
+  return static_cast<double>(v ^ (v >> 14u)) / 4294967296.0;
 }
 
 void Patrol::place(Kind kind, double near, double far, double course, const char* name) {
@@ -309,7 +309,8 @@ void Patrol::search(bool on) {
     // An expanding square round where the drone is, with legs 12 km apart.
     Point at{clampTo(drone.x, -6000, 6000), clampTo(drone.y, -6000, 6000)};
     for (int k = 0; k < 9; ++k) {
-      at = ahead(at, cutter.heading + k * kPi / 2, 12000.0 * (k / 2 + 1) * 0.75);
+      const int round = k / 2 + 1;
+      at = ahead(at, cutter.heading + k * kPi / 2, 9000.0 * round);
       legs_.push_back(at);
     }
   }
@@ -474,8 +475,8 @@ void Patrol::sense() {
     if (apart(v, d) < v.type().search && forward(v) && random() < 0.45) fix(v, "Sea search");
   const double reach = typeOf(Kind::Lpv).search;  // the box counts as searched where even the hardest target would show
   for (std::size_t k = 0; k < covered.size(); ++k) {
-    const auto row = static_cast<double>(k / kCells), column = static_cast<double>(k % kCells);
-    const Point cell{(column + 0.5) * kCell - kBox / 2, kBox / 2 - (row + 0.5) * kCell};
+    const std::size_t row = k / kCells, column = k % kCells;
+    const Point cell{(static_cast<double>(column) + 0.5) * kCell - kBox / 2, kBox / 2 - (static_cast<double>(row) + 0.5) * kCell};
     if (!covered[k] && apart(cell, d) < reach && forward(cell)) covered[k] = 1;
   }
 }
@@ -542,7 +543,8 @@ void Patrol::film(double dt) {
       return;
     }
     aim(reckon(*lock));
-    if ((camera.lost += dt) <= 6) return;
+    camera.lost += dt;
+    if (camera.lost <= 6) return;
     camera.lock = nullptr;
     say(kVbat, lock->id + ": the camera lost it. " + (camera.infrared ? "Fly closer." : "Try infrared."), Tone::Bad);
     return;
@@ -679,7 +681,8 @@ void Patrol::send(Unit& u, double dt) {
   const bool helo = u.helo();
   const char* who = nameOf(u);
   if (u.wait > 0) {
-    if ((u.wait -= dt) <= 0) say(who, "Away from the ship" + (u.goal ? ", heading for " + u.goal->id : std::string()) + ".");
+    u.wait -= dt;
+    if (u.wait <= 0) say(who, "Away from the ship" + (u.goal ? ", heading for " + u.goal->id : std::string()) + ".");
     return;
   }
   if (helo) u.z += clampTo((u.state == UnitState::Alongside ? 35 : 120) - u.z, -8 * dt, 6 * dt);
