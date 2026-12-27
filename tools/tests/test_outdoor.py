@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from kestrel_tools import outdoor, runner
-from kestrel_tools.camera_flight import kestrel_py
 
 SAMPLE = runner.ROOT / "data" / "vpair" / "vpair_sample"
 
@@ -25,7 +24,7 @@ def ground(size, cell, seed=3):
 
 
 def test_frames_from_anywhere_give_the_velocity_and_the_place():
-    kestrel = kestrel_py()
+    kestrel = pytest.importorskip("kestrel_py")
     size, cell, focal, height = 1500, 1.0, 300.0, 300.0
     land = ground(size, cell)
     span = size * cell
@@ -67,6 +66,7 @@ def test_the_published_scores_are_in_the_text():
 
 @pytest.mark.skipif(not SAMPLE.is_dir(), reason="fetch the VPAIR sample first (kestrel_tools.outdoor)")
 def test_real_photos_score_as_published():
+    pytest.importorskip("kestrel_py")
     published = json.loads((runner.ROOT / "docs" / "results" / "outdoor.json").read_text(encoding="utf-8"))
     again = outdoor.study(SAMPLE)
     assert again["whole_track"]["with_map"]["error_rms_m"] == pytest.approx(published["whole_track"]["with_map"]["error_rms_m"], abs=2.0)
