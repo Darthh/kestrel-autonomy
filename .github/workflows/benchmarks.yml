@@ -1,0 +1,43 @@
+name: Simulator benchmarks
+
+on:
+  push:
+    branches: [claude/simulator-benchmarks]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AIRSIM_COMMIT: c229568eb12e  # filled in below by the probe
+
+jobs:
+  probe-px4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          time docker pull -q px4io/px4-sitl-gazebo:v1.18.0
+          docker inspect px4io/px4-sitl-gazebo:v1.18.0 --format '{{json .RepoDigests}} {{.Size}} {{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.Env}} {{json .Config.ExposedPorts}}'
+          docker run --rm --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 -c 'cat /etc/os-release | head -3; id; which px4 gz python3; ls /opt/px4-gazebo /opt/px4-gazebo/* | head -80; dpkg -l | grep -E "gz-|python3-gz" | cut -c1-120; cat /etc/apt/sources.list.d/* | head -20; ls /opt/px4-gazebo/share/gz/models | head -80'
+          docker run --rm --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 -c 'cat $(readlink -f $(which px4-gazebo px4-entrypoint.sh entrypoint.sh 2>/dev/null | head -1)) | head -80; cat /opt/px4-gazebo/share/gz/server.config; cat /opt/px4-gazebo/share/gz/worlds/default.sdf | head -60; cat /opt/px4-gazebo/share/gz/models/x500/model.sdf | head -60; grep -n -A60 "<sensor" /opt/px4-gazebo/share/gz/models/x500_base/model.sdf | head -200'
+          docker run --rm --user root --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 -c '(time (apt-get update -qq; apt-get install -y -qq python3-gz-sim8 python3-gz-transport13 python3-gz-msgs10 python3-numpy)) 2>&1 | tail -8; python3 -c "import gz.sim8, gz.transport13, gz.msgs10.actuators_pb2; print(\"python bindings work\", [x for x in dir(gz.sim8)])"'
+  probe-airsim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential rsync clang-18 libc++-18-dev libc++abi-18-dev ninja-build libeigen3-dev libvulkan1 > /dev/null
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang-13; sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++-13
+          git clone -q --filter=blob:none https://github.com/iamaisim/ProjectAirSim.git /home/runner/airsim
+          cd /home/runner/airsim && git checkout -q c229568 && git log -1 --format='%H %cs %s'
+          (time ./build.sh simlibs_release) > build.txt 2>&1; tail -40 build.txt
+          find build -name projectairsim-runtime -type f | xargs ls -la; ldd $(find build -name projectairsim-runtime -type f) | grep -v "/lib/x86" ; du -sh build
+      - run: |
+          python3 -m venv /home/runner/venv && time /home/runner/venv/bin/pip install -q /home/runner/airsim/client/python/projectairsim 2>&1 | tail -5; du -sh /home/runner/venv; /home/runner/venv/bin/pip list
+          cd /home/runner/airsim && R=$(find build -name projectairsim-runtime -type f); timeout 60 $R > runtime.txt 2>&1 & sleep 8; tail -20 /home/runner/airsim/runtime.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: airsim-build-log
+          path: /home/runner/airsim/build.txt
