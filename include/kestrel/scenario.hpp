@@ -14,6 +14,7 @@
 #include "kestrel/math.hpp"
 #include "kestrel/planner.hpp"
 #include "kestrel/platform.hpp"
+#include "kestrel/sensor_faults.hpp"
 #include "kestrel/sensors.hpp"
 #include "kestrel/scene.hpp"
 #include "kestrel/vehicle.hpp"
@@ -198,6 +199,10 @@ struct Scenario {
   std::vector<Window> mag_disturbances;  // magnetometer yaw offset by mag_disturbance
   double mag_disturbance = 0.35;
   std::vector<Window> mag_outages;  // no magnetometer; from take-off, the drone does not know its heading
+
+  // Any sensor failing in any way, beside the special cases above: see sensor_faults.hpp. The IMU, barometer
+  // and compass faults hit the first `faulty_channels` sets.
+  std::vector<SensorFault> sensor_faults;
 
   // Autonomy
   std::vector<Zone> no_fly_zones;  // "north east radius[@t], ..."; @t = appears at t seconds

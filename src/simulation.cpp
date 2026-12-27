@@ -132,6 +132,7 @@ struct NavChannel {
   int failed_gyro_axis = -1;
   Vec3 gyro_hold = Vec3::Zero();
   bool gyro_holding = false;
+  FaultySensors faults{0};  // sensor_faults at work on this set
   double baro_hold = 0.0;
   bool baro_holding = false;
   Vec3 accel_sum = Vec3::Zero();
@@ -322,6 +323,8 @@ struct AgentSim::State : NavChannel {
     gnss_rng = Rng(seed + 47);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
+    faults = FaultySensors(seed + 101);
+    shared_faults = FaultySensors(seed + 103);
     gps_vel_rng = Rng(seed + 89);
     target_rng = Rng(seed + 71);
     if (s.mag_nav) anomaly_rng.emplace(seed + 79);
@@ -373,6 +376,7 @@ struct AgentSim::State : NavChannel {
     for (int unit = 1; unit < s.nav_channels; ++unit) {
       NavChannel& c = spares.emplace_back();
       c.unit = unit;
+      c.faults = FaultySensors(seed + 101 + 1000000 * static_cast<std::uint64_t>(unit));
       c.noise = Rng(seed + 1000000 * static_cast<std::uint64_t>(unit));  // clear of the neighbouring drones' streams
       if (spec.imuErrors()) c.imu_errors.emplace(spec, c.noise);
       c.turn_on = turnOn(spec, c.noise);
@@ -444,6 +448,7 @@ struct AgentSim::State : NavChannel {
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
   SpoofMonitor spoof;
   double fix_sigma = spec.gps_sigma_h;  // m, of the last GPS fix, per axis
+  FaultySensors shared_faults{0};  // sensor_faults on what the sets share: GPS, camera and altimeter
   bool gps_checked = true;  // the spoofing test runs, and could see a false GPS before it leads the vehicle far off (checkGps)
   TerrainNav tan;
   Mission mission;
@@ -570,7 +575,11 @@ struct AgentSim::State : NavChannel {
   bool radar_lied_to = false;
   Aids aids;
   // Metres to what is straight below by the altimeter. NaN when the radar believes none of its echoes.
-  double groundRange() { return radar ? radar->last().height : vehicle.laserRange(); }
+  double groundRange() {
+    Vec3 range(radar ? radar->last().height : vehicle.laserRange(), 0.0, 0.0);
+    const bool heard = shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Range, static_cast<double>(k + 1) * dt, range, 1);
+    return heard ? static_cast<double>(range.x()) : std::numeric_limits<double>::quiet_NaN();
+  }
   void lookDown(RadarAltimeter& altimeter, double t) {
     const double start = windowStart(s.altimeter_spoofs, t);
     const auto late = start >= 0.0 ? std::optional(std::min(kPullOff, s.altimeter_spoof_rate * (t - start))) : std::nullopt;
@@ -741,6 +750,10 @@ struct AgentSim::State : NavChannel {
   void senseImu(NavChannel& c, const ImuSample& own, double t) {
     c.imu = c.unit == 0 ? own : measureImu(spec, c.turn_on, vehicle.idealImu(), c.ba, c.bg, dt, c.noise);
     if (c.imu_errors) c.imu = c.imu_errors->apply(c.imu, vehicle.rotorThrust(), dt);
+    if (c.unit < s.faulty_channels) {
+      c.faults.apply(s.sensor_faults, SensorFault::Sensor::Accel, t, c.imu.accel);
+      c.faults.apply(s.sensor_faults, SensorFault::Sensor::Gyro, t, c.imu.gyro);
+    }
     if (c.unit < s.faulty_channels && inAny(s.gyro_offsets, t)) c.imu.gyro(s.gyro_stuck_axis) += s.gyro_offset;
     if (c.unit < s.faulty_channels && inAny(s.gyro_stuck, t)) {
       if (!c.gyro_holding) c.gyro_hold = c.imu.gyro;
@@ -1167,9 +1180,11 @@ bool AgentSim::State::step() {
       } else {
         spoof_entry = -1.0;
       }
+      bool have_fix = shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Gps, tn, z);
       Measurement gps = gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v);
-      bool have_fix = true;
-      if (s.gnss_tight) {
+      if (!have_fix) {
+        // the receiver says nothing
+      } else if (s.gnss_tight) {
         have_fix = false;  // no fix: the ranges go straight into the filter
         if (gps_trusted) tightEpoch(z, tn);
       } else if (s.gnss_pseudorange) {
@@ -1219,6 +1234,11 @@ bool AgentSim::State::step() {
           c.baro_holding = false;
         }
         if (faulty && inAny(s.baro_biases, tn)) altitude += s.baro_bias;
+        if (faulty) {
+          Vec3 reading(altitude, 0.0, 0.0);
+          if (!c.faults.apply(s.sensor_faults, SensorFault::Sensor::Baro, tn, reading, 1)) return;
+          altitude = reading.x();
+        }
         const Measurement m = baroMeasurement(altitude, spec.baro_sigma);
         if (c.baro_stuck.update(Vec3::Constant(altitude))) {
           // A frozen reading passes the gate while it drags the height along with it, so it is not even tested.
@@ -1234,11 +1254,14 @@ bool AgentSim::State::step() {
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
         Rng* noise = c.unit == 0 ? nullptr : &c.noise;
         Measurement m;
+        // A fault turns the heading the compass gives; a tail-sitter's field vector turns with it.
+        Vec3 heading(vehicle.tailsitter() ? 0.0 : vehicle.magYaw(noise) + disturbance, 0.0, 0.0);
+        if (c.unit < s.faulty_channels && !c.faults.apply(s.sensor_faults, SensorFault::Sensor::Mag, tn, heading, 1)) return;
         if (vehicle.tailsitter()) {
           // A yaw angle is undefined nose-up; the field vector is not.
-          m = mag3Measurement(vehicle.magField(disturbance, noise), spec.mag_sigma);
+          m = mag3Measurement(vehicle.magField(disturbance + heading.x(), noise), spec.mag_sigma);
         } else {
-          m = magMeasurement(wrapPi(vehicle.magYaw(noise) + disturbance), spec.mag_sigma);
+          m = magMeasurement(wrapPi(heading.x()), spec.mag_sigma);
         }
         if (!c.compass_trusted) return;
         if (c.backup) {
@@ -1288,6 +1311,7 @@ bool AgentSim::State::step() {
       std::optional<Vec3> z;
       if (camera_model) z = camera_model(tn, vehicle.truth(), contrast);
       else z = vehicle.voVelocity();
+      if (z && !shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Vo, tn, *z)) z.reset();
       camera_valid = z && z->allFinite() && contrast >= 0.35;
       if (camera_valid) vo_queue.emplace_back(n + vo_delay_steps, *z);
     }
