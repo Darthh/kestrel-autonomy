@@ -65,8 +65,8 @@ With `camera_flight = 1` a drone surveys the shore of Mission Bay from take-off 
 | The same flights on the velocity model | 24 of 24 | 2.4 m | 13.4 m | 1.8 m | 3.4 |
 | Torrey Pines, 130 m of relief | 12 of 12 | 4.1 m | 18.1 m | 2.5 m | 4.9 |
 | Light after sunset (0.3 % of daylight) | 12 of 12 | 2.3 m | 19.6 m | 7.8 m | 3.0 |
-| Camera mounted 0.5° off instead of 0.1° | 11 of 12 | 6.1 m | 198 m | 4.7 m | 5.6 |
-| Survey 700 to 1,500 m out at sea | 0 of 12 | 32 m | 188 m | 9.0 m | 3.1 |
+| Camera mounted 0.5° off instead of 0.1° | 12 of 12 | 2.5 m | 17.2 m | 5.0 m | 4.8 |
+| Survey 700 to 1,500 m out at sea | 0 of 12 | 32 m | 188 m | 11.0 m | 3.1 |
 
 The velocity model matches its map against the same photo, so it has the easier map. In the first row, 97 % of the frames above 10 m gave a velocity:
 
@@ -93,7 +93,7 @@ The same C++ code measures the velocity of the drone that recorded EuRoC's `V1_0
 ### Where it fails
 
 - **Below 10 to 15 m it is blind.** The photo has no detail finer than 0.6 m, so the last seconds before touchdown are flown on the IMU. That is why the landings are less exact than with the velocity model.
-- **Over open water it has nothing to go by.** The drone notices and turns back, always within the uncertainty it states. In 11 of 12 flights it finds its way home, in 9 of them to within about 6 m of the pad. The twelfth blamed its IMU, as below, and put down 22 m away.
-- **A camera that is mounted badly can get the IMU blamed.** Its velocity is wrong whenever the drone brakes hard. Without GPS nothing can say which of the two is at fault, and the drone lands on the spot.
+- **Over open water it has nothing to go by.** The drone notices and turns back, always within the uncertainty it states. All 12 flights come home, 11 m from the pad on average and 46 m at worst.
+- **A camera that is mounted badly contradicts the IMU** whenever the drone brakes hard. For those seconds it is left out (`camera_doubted`), and then used again. That happened in 1 of 12 flights with a mount 0.5° off.
 - **It is a little too sure of itself.** The shift between the two photos is a steady error, and the filter is not told about it.
 - **Houses and trees are flat.** They are in the photo but not in the elevation, so they give no parallax and hide nothing. The drone's elevation map is also the very surface that the frames are made from.

@@ -645,8 +645,8 @@
    "survived": 10,
    "flights": 10,
    "noticed": 10,
-   "median_delay_s": 3.180000000000007,
-   "worst_error_m": 3.53
+   "median_delay_s": 0.5300000000000011,
+   "worst_error_m": 2.03
   },
   {
    "fault": "vo bias 100-220 0.3",
@@ -682,11 +682,11 @@
   },
   {
    "fault": "vo drift 100-220 0.02",
-   "survived": 5,
+   "survived": 10,
    "flights": 10,
    "noticed": 10,
    "median_delay_s": 120.25500000000001,
-   "worst_error_m": 347.96
+   "worst_error_m": 104.74
   },
   {
    "fault": "vo drift 100-220 0.1",
