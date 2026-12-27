@@ -1,0 +1,428 @@
+{
+ "scenario": "camera_flight",
+ "camera": "320 x 240 pixels, 90 degrees across, 10 frames a second",
+ "conditions": {
+  "camera": {
+   "about": "Mission Bay, each flight in its own wind and light",
+   "settings": [
+    "survey=-300 900 300 1200",
+    "duration=900",
+    "fence_radius=1900"
+   ],
+   "flights": 24,
+   "completed": 24,
+   "outcomes": [
+    "completed"
+   ],
+   "camera_doubted": 0,
+   "position_rms_m": 2.0,
+   "worst_error_m": 6.4,
+   "landing_error_m": {
+    "mean": 3.3,
+    "worst": 5.8
+   },
+   "nees_mean": 3.82,
+   "within_3_sigma": 1.0,
+   "velocity": {
+    "all": {
+     "frames": 109253,
+     "with_velocity": 0.973,
+     "tracks": 154.0,
+     "error_rms_mps": 0.134,
+     "stated_sigma_mps": 0.231
+    },
+    "land": {
+     "frames": 77855,
+     "with_velocity": 0.981,
+     "tracks": 177.0,
+     "error_rms_mps": 0.101,
+     "stated_sigma_mps": 0.151
+    },
+    "shore": {
+     "frames": 31398,
+     "with_velocity": 0.953,
+     "tracks": 98.0,
+     "error_rms_mps": 0.195,
+     "stated_sigma_mps": 0.362
+    },
+    "open_water": {
+     "frames": 0,
+     "with_velocity": 0.0,
+     "tracks": null,
+     "error_rms_mps": null,
+     "stated_sigma_mps": null
+    },
+    "turning": {
+     "frames": 5541,
+     "with_velocity": 0.986,
+     "tracks": 154.0,
+     "error_rms_mps": 0.249,
+     "stated_sigma_mps": 0.361
+    },
+    "below_10_m": {
+     "frames": 3001,
+     "with_velocity": 0.001,
+     "tracks": 12.0,
+     "error_rms_mps": 0.663,
+     "stated_sigma_mps": 0.077
+    }
+   },
+   "map": {
+    "tries": 5085,
+    "fixes": 4592,
+    "false_fixes": 0,
+    "error_median_m": 1.97
+   }
+  },
+  "velocity_model": {
+   "about": "The same flights on the velocity model",
+   "settings": [
+    "survey=-300 900 300 1200",
+    "duration=900",
+    "fence_radius=1900",
+    "camera_flight=0",
+    "vo_rate=20",
+    "vo_bias_sigma=0.15",
+    "vo_scale_sigma=0.02"
+   ],
+   "flights": 24,
+   "completed": 24,
+   "outcomes": [
+    "completed"
+   ],
+   "camera_doubted": 0,
+   "position_rms_m": 2.39,
+   "worst_error_m": 13.4,
+   "landing_error_m": {
+    "mean": 1.8,
+    "worst": 3.3
+   },
+   "nees_mean": 3.37,
+   "within_3_sigma": 1.0
+  },
+  "hills": {
+   "about": "Torrey Pines: bluffs and canyons, 130 m of relief",
+   "settings": [
+    "map_source=atlas:torrey-pines",
+    "home=0 0",
+    "duration=900",
+    "fence_radius=1900",
+    "survey=300 200 900 900"
+   ],
+   "flights": 12,
+   "completed": 12,
+   "outcomes": [
+    "completed"
+   ],
+   "camera_doubted": 0,
+   "position_rms_m": 4.05,
+   "worst_error_m": 18.1,
+   "landing_error_m": {
+    "mean": 2.5,
+    "worst": 5.7
+   },
+   "nees_mean": 4.94,
+   "within_3_sigma": 0.957,
+   "velocity": {
+    "all": {
+     "frames": 62985,
+     "with_velocity": 1.0,
+     "tracks": 187.0,
+     "error_rms_mps": 0.092,
+     "stated_sigma_mps": 0.129
+    },
+    "land": {
+     "frames": 61333,
+     "with_velocity": 1.0,
+     "tracks": 188.0,
+     "error_rms_mps": 0.092,
+     "stated_sigma_mps": 0.128
+    },
+    "shore": {
+     "frames": 1652,
+     "with_velocity": 1.0,
+     "tracks": 162.0,
+     "error_rms_mps": 0.114,
+     "stated_sigma_mps": 0.166
+    },
+    "open_water": {
+     "frames": 0,
+     "with_velocity": 0.0,
+     "tracks": null,
+     "error_rms_mps": null,
+     "stated_sigma_mps": null
+    },
+    "turning": {
+     "frames": 3643,
+     "with_velocity": 1.0,
+     "tracks": 176.0,
+     "error_rms_mps": 0.228,
+     "stated_sigma_mps": 0.303
+    },
+    "below_10_m": {
+     "frames": 1398,
+     "with_velocity": 0.304,
+     "tracks": 27.0,
+     "error_rms_mps": 0.066,
+     "stated_sigma_mps": 0.102
+    }
+   },
+   "map": {
+    "tries": 2964,
+    "fixes": 617,
+    "false_fixes": 11,
+    "error_median_m": 1.91
+   }
+  },
+  "dark": {
+   "about": "Three thousandths of daylight, as after sunset",
+   "settings": [
+    "survey=-300 900 300 1200",
+    "duration=900",
+    "fence_radius=1900",
+    "light=0.003"
+   ],
+   "flights": 12,
+   "completed": 12,
+   "outcomes": [
+    "completed"
+   ],
+   "camera_doubted": 0,
+   "position_rms_m": 2.29,
+   "worst_error_m": 19.6,
+   "landing_error_m": {
+    "mean": 7.8,
+    "worst": 18.7
+   },
+   "nees_mean": 3.02,
+   "within_3_sigma": 1.0,
+   "velocity": {
+    "all": {
+     "frames": 54235,
+     "with_velocity": 0.922,
+     "tracks": 145.0,
+     "error_rms_mps": 0.422,
+     "stated_sigma_mps": 0.696
+    },
+    "land": {
+     "frames": 39380,
+     "with_velocity": 0.925,
+     "tracks": 167.0,
+     "error_rms_mps": 0.279,
+     "stated_sigma_mps": 0.452
+    },
+    "shore": {
+     "frames": 14855,
+     "with_velocity": 0.915,
+     "tracks": 89.0,
+     "error_rms_mps": 0.668,
+     "stated_sigma_mps": 1.11
+    },
+    "open_water": {
+     "frames": 0,
+     "with_velocity": 0.0,
+     "tracks": null,
+     "error_rms_mps": null,
+     "stated_sigma_mps": null
+    },
+    "turning": {
+     "frames": 3011,
+     "with_velocity": 0.876,
+     "tracks": 145.0,
+     "error_rms_mps": 0.428,
+     "stated_sigma_mps": 0.647
+    },
+    "below_10_m": {
+     "frames": 1499,
+     "with_velocity": 0.006,
+     "tracks": 43.0,
+     "error_rms_mps": 1.617,
+     "stated_sigma_mps": 0.038
+    }
+   },
+   "map": {
+    "tries": 2523,
+    "fixes": 2223,
+    "false_fixes": 0,
+    "error_median_m": 1.93
+   }
+  },
+  "crooked_camera": {
+   "about": "A camera mounted 0.5 degrees off per axis instead of 0.1",
+   "settings": [
+    "survey=-300 900 300 1200",
+    "duration=900",
+    "fence_radius=1900",
+    "camera_mount_error=0.5"
+   ],
+   "flights": 12,
+   "completed": 11,
+   "outcomes": [
+    "completed",
+    "emergency_land"
+   ],
+   "camera_doubted": 1,
+   "position_rms_m": 6.11,
+   "worst_error_m": 198.3,
+   "landing_error_m": {
+    "mean": 4.7,
+    "worst": 11.3
+   },
+   "nees_mean": 5.56,
+   "within_3_sigma": 0.974,
+   "velocity": {
+    "all": {
+     "frames": 54315,
+     "with_velocity": 0.967,
+     "tracks": 152.0,
+     "error_rms_mps": 0.235,
+     "stated_sigma_mps": 0.274
+    },
+    "land": {
+     "frames": 39360,
+     "with_velocity": 0.974,
+     "tracks": 174.0,
+     "error_rms_mps": 0.241,
+     "stated_sigma_mps": 0.249
+    },
+    "shore": {
+     "frames": 14955,
+     "with_velocity": 0.948,
+     "tracks": 95.0,
+     "error_rms_mps": 0.219,
+     "stated_sigma_mps": 0.332
+    },
+    "open_water": {
+     "frames": 0,
+     "with_velocity": 0.0,
+     "tracks": null,
+     "error_rms_mps": null,
+     "stated_sigma_mps": null
+    },
+    "turning": {
+     "frames": 3176,
+     "with_velocity": 0.977,
+     "tracks": 151.0,
+     "error_rms_mps": 0.827,
+     "stated_sigma_mps": 0.849
+    },
+    "below_10_m": {
+     "frames": 1515,
+     "with_velocity": 0.0,
+     "tracks": 0.0,
+     "error_rms_mps": null,
+     "stated_sigma_mps": null
+    }
+   },
+   "map": {
+    "tries": 2528,
+    "fixes": 2251,
+    "false_fixes": 8,
+    "error_median_m": 2.33
+   }
+  },
+  "open_sea": {
+   "about": "A survey 700 to 1,500 m out over the sea",
+   "settings": [
+    "map_source=atlas:torrey-pines",
+    "home=0 0",
+    "duration=900",
+    "fence_radius=1900",
+    "survey=-300 -1500 0 -700"
+   ],
+   "flights": 12,
+   "completed": 0,
+   "outcomes": [
+    "emergency_land",
+    "rth:nav_degraded"
+   ],
+   "camera_doubted": 1,
+   "position_rms_m": 31.74,
+   "worst_error_m": 188.0,
+   "landing_error_m": {
+    "mean": 9.0,
+    "worst": 45.7
+   },
+   "nees_mean": 3.06,
+   "within_3_sigma": 1.0,
+   "velocity": {
+    "all": {
+     "frames": 32986,
+     "with_velocity": 0.59,
+     "tracks": 96.0,
+     "error_rms_mps": 0.154,
+     "stated_sigma_mps": 0.289
+    },
+    "land": {
+     "frames": 15492,
+     "with_velocity": 0.999,
+     "tracks": 179.0,
+     "error_rms_mps": 0.139,
+     "stated_sigma_mps": 0.17
+    },
+    "shore": {
+     "frames": 5516,
+     "with_velocity": 0.725,
+     "tracks": 68.0,
+     "error_rms_mps": 0.204,
+     "stated_sigma_mps": 0.544
+    },
+    "open_water": {
+     "frames": 11978,
+     "with_velocity": 0.0,
+     "tracks": 0.0,
+     "error_rms_mps": null,
+     "stated_sigma_mps": null
+    },
+    "turning": {
+     "frames": 3908,
+     "with_velocity": 0.807,
+     "tracks": 125.0,
+     "error_rms_mps": 0.327,
+     "stated_sigma_mps": 0.54
+    },
+    "below_10_m": {
+     "frames": 1287,
+     "with_velocity": 0.225,
+     "tracks": 10.0,
+     "error_rms_mps": 0.108,
+     "stated_sigma_mps": 0.218
+    }
+   },
+   "map": {
+    "tries": 1468,
+    "fixes": 159,
+    "false_fixes": 0,
+    "error_median_m": 2.23
+   }
+  }
+ },
+ "onboard_ms_per_frame": 2.6,
+ "real_frames": {
+  "sequence": "V1_02_medium",
+  "kestrel": {
+   "frames": 1710,
+   "velocities": 1709,
+   "skipped": 0,
+   "samples": 1670,
+   "rms_per_axis": [
+    0.026066927317807565,
+    0.03252717639032183,
+    0.027554278990535076
+   ],
+   "rms_norm": 0.049967391310806034
+  },
+  "opencv": {
+   "frames": 1710,
+   "velocities": 1682,
+   "skipped": 27,
+   "samples": 1655,
+   "rms_per_axis": [
+    0.05648555213418646,
+    0.10891635616350083,
+    0.04946252845720177
+   ],
+   "rms_norm": 0.13228730839055552
+  }
+ }
+}

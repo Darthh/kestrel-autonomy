@@ -172,9 +172,12 @@ def _scored(scenario: str, overrides: tuple[str, ...]) -> list[str]:
 
 
 def _decode_photo(scenario: str, overrides: tuple[str, ...] = ()) -> None:
-    source = scenario_config(scenario, overrides).get("map_source", "")
+    config = scenario_config(scenario, overrides)
+    source = config.get("map_source", "")
     if source.startswith("atlas:"):
         atlas.decode(source[len("atlas:"):])  # the simulator reads the photo's grey levels
+        if config.get("camera_flight") == "1":
+            atlas.decode_camera(source[len("atlas:"):])
 
 
 def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...]) -> list[str]:

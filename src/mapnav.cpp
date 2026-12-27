@@ -56,15 +56,12 @@ double sampleGrid(const std::vector<T>& grid, int size, const Vec2& uv) {
 }
 
 constexpr double kMinContrast = 0.02;   // image grey-level std below this: nothing to match
-constexpr double kMinPeak = 0.6;        // weakest correlation accepted
-constexpr double kMinLead = 0.12;       // the match must beat any other place by this much
-constexpr double kLobe = 8.0;           // m: correlations closer than this belong to the peak
+constexpr double kMinSeen = 0.4;        // share of the image that must show something
 constexpr double kCoarseStep = 3.0;     // m
 constexpr double kFineStep = 0.5;       // m
 constexpr double kFineSpan = 3.0;       // m either side of the coarse peak
 constexpr double kRasterCell = 1.0;     // m, or a third of a ground pixel when pixels are larger
 constexpr double kMaxSearch = 150.0;    // m: a prior wider than this is not worth searching
-constexpr double kFixSigma = 1.4;       // m, 1-sigma of an accepted fix (measured in MapNav tests)
 constexpr double kFixPixels = 0.4;      // ... or this many ground pixels, when larger (measured on atlas photos)
 constexpr double kPointingSigma = 0.015;  // rad, camera pointing error per axis
 
@@ -187,6 +184,38 @@ AtlasSite loadAtlasSite(const std::string& folder, bool alternate) {
   return site;
 }
 
+PhotoGround loadPhotoGround(const std::string& folder) {
+  PhotoGround photo;
+  std::string meta, grey;
+  try {
+    meta = readFile(folder + "/camera.json");
+    grey = readFile(folder + "/camera.gray");
+  } catch (const std::runtime_error&) {
+    throw std::runtime_error(folder + " has no decoded camera photo: run `python -m kestrel_tools.atlas <site>` from tools/");
+  }
+  const auto column = jsonNumbers(meta, "column", 6), row = jsonNumbers(meta, "row", 6);
+  std::copy(column.begin(), column.end(), photo.column.begin());
+  std::copy(row.begin(), row.end(), photo.row.begin());
+  photo.cell = jsonNumbers(meta, "cell", 1)[0];
+  PhotoGround::Level level{static_cast<int>(std::lround(std::sqrt(static_cast<double>(grey.size())))), {grey.begin(), grey.end()}};
+  if (level.size < 64 || level.grey.size() != static_cast<std::size_t>(level.size) * static_cast<std::size_t>(level.size) || !(photo.cell > 0.0))
+    throw std::runtime_error(folder + ": inconsistent camera.json and camera.gray");
+  photo.levels.push_back(std::move(level));
+  while (photo.levels.size() < 4) {
+    const PhotoGround::Level& big = photo.levels.back();
+    PhotoGround::Level half{big.size / 2, {}};
+    half.grey.reserve(static_cast<std::size_t>(half.size) * static_cast<std::size_t>(half.size));
+    for (int r = 0; r < half.size; ++r) {
+      for (int c = 0; c < half.size; ++c) {
+        const std::uint8_t* p = &big.grey[static_cast<std::size_t>(2 * r) * static_cast<std::size_t>(big.size) + static_cast<std::size_t>(2 * c)];
+        half.grey.push_back(static_cast<std::uint8_t>((p[0] + p[1] + p[big.size] + p[big.size + 1] + 2) / 4));
+      }
+    }
+    photo.levels.push_back(std::move(half));
+  }
+  return photo;
+}
+
 std::string atlasFolder(const std::string& site) { return std::string(KESTREL_ATLAS_DIR) + "/" + site; }
 
 GroundTexture::GroundTexture(std::uint64_t seed, std::vector<Zone> featureless, std::uint64_t map_seed,
@@ -266,7 +295,8 @@ MapImage renderMapImage(const GroundTexture& ground, const MapCameraSpec& spec, 
   return img;
 }
 
-MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& prior, const Mat2& prior_cov) {
+MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& prior, const Mat2& prior_cov,
+                const MapMatchSpec& spec) {
   MapFix fix;
   const int n = image.pixels;
   const std::size_t count = image.values.size();
@@ -274,16 +304,24 @@ MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& 
     fix.reason = "bad image";
     return fix;
   }
+  // Every pixel that shows something, and every other one of those for the coarse search.
+  std::vector<int> sparse, all;
   double mean = 0.0;
-  for (const double v : image.values) mean += v;
-  mean /= static_cast<double>(count);
-  std::vector<double> centred(count);
-  double norm2 = 0.0;
-  for (std::size_t i = 0; i < count; ++i) {
-    centred[i] = image.values[i] - mean;
-    norm2 += centred[i] * centred[i];
+  for (int i = 0; i < n * n; ++i) {
+    const double v = image.values[static_cast<std::size_t>(i)];
+    if (!std::isfinite(v)) continue;
+    all.push_back(i);
+    if ((i / n + i % n) % 2 == 0) sparse.push_back(i);
+    mean += v;
   }
-  if (std::sqrt(norm2 / static_cast<double>(count)) < kMinContrast) {
+  if (static_cast<double>(all.size()) < kMinSeen * static_cast<double>(count)) {
+    fix.reason = "too little in view";
+    return fix;
+  }
+  mean /= static_cast<double>(all.size());
+  double norm2 = 0.0;
+  for (const int i : all) norm2 += sq(image.values[static_cast<std::size_t>(i)] - mean);
+  if (std::sqrt(norm2 / static_cast<double>(all.size())) < kMinContrast) {
     fix.reason = "no texture";
     return fix;
   }
@@ -319,13 +357,6 @@ MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& 
     for (const int i : use) out[static_cast<std::size_t>(i)] /= std::sqrt(s2);
     return out;
   };
-  std::vector<int> sparse, all;
-  for (int r = 0; r < n; ++r) {
-    for (int k = 0; k < n; ++k) {
-      all.push_back(r * n + k);
-      if ((r + k) % 2 == 0) sparse.push_back(r * n + k);
-    }
-  }
   const std::vector<double> coarse_img = normalised(sparse), fine_img = normalised(all);
   std::vector<std::pair<double, Vec2>> scores;
   const int steps = static_cast<int>(radius / kCoarseStep);
@@ -343,7 +374,7 @@ MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& 
   const auto best = *std::max_element(scores.begin(), scores.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   double runner_up = -1.0;
   for (const auto& [score, d] : scores) {
-    if ((d - best.second).norm() > kLobe) runner_up = std::max(runner_up, score);
+    if ((d - best.second).norm() > spec.lobe) runner_up = std::max(runner_up, score);
   }
 
   // Fine: every pixel, every kFineStep metres around the coarse peak.
@@ -362,14 +393,14 @@ MapFix matchMap(const GroundTexture& ground, const MapImage& image, const Vec2& 
   }
   fix.peak = peak;
   fix.runner_up = runner_up;
-  if (peak < kMinPeak) {
+  if (peak < spec.min_peak) {
     fix.reason = "weak match";
-  } else if (best.first - runner_up < kMinLead) {
+  } else if (best.first - runner_up < spec.min_lead) {
     fix.reason = "ambiguous";
   } else {
     fix.ok = true;
     fix.position = at;
-    fix.cov = Mat2::Identity() * sq(std::max(kFixSigma, kFixPixels * image.gsd));
+    fix.cov = Mat2::Identity() * sq(std::max(spec.sigma, kFixPixels * image.gsd));
   }
   return fix;
 }
