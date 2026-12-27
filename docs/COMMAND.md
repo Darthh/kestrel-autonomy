@@ -11,7 +11,7 @@ Open [Ukraine Sim](https://kestrel-autonomy.com/live/#ukraine-sim) beside **Mont
 You start in a **V-BAT** 900 m over Kramatorsk, with a mission: a Russian SA-11 Buk air defence launcher stands somewhere behind the front line.
 
 1. Follow the arrow over the front to the yellow circle on the map, 19 to 25 km away. Set **Speed** to 3× or 10× for the long stretches. It returns to 1× when there is something to see.
-2. Search the circle with the camera: drag to look, scroll to zoom, **T** for thermal. The launcher's engine is hot. It stands in one of 30 places, chosen at random.
+2. Search the circle with the camera: drag to look, scroll to zoom, **I** for infrared. The launcher's engine is hot. It stands in one of 30 places, chosen at random.
 3. Put the cross on it, zoom in until you can tell what it is and press **X** to mark it for HIMARS. A mark with nothing under it only costs time.
 4. The camera follows the launcher. The rocket hits 30 seconds later. Drag to look elsewhere.
 5. Fly back to Lazurnyi Field. The V-BAT lands itself within 250 m of it.
@@ -36,11 +36,17 @@ Ukraine Sim and [KestrelBeam](#land-on-a-runway) share these rules, which are ki
 | Climb or descend | Q / E or Space / Shift |
 | Tilt the camera down or up | [ / ] |
 | Look around, zoom | Drag the view, scroll or + / − |
-| Recentre the camera, thermal (V-BAT, Mavic 3T, Reaper) | C or double-click, T |
+| Daylight camera, and again to recentre it | C (double-click also recentres) |
+| Infrared (V-BAT, Mavic 3T, Reaper), heat in white or black | I, B |
+| Ping: mark the place under the cross, with its grid reference | P |
 | Mark a target for HIMARS (V-BAT) | X |
-| Fly or pause, restart | P, R |
+| Fly or pause, restart | Enter, R |
 | Map, fullscreen, toggle the flight display | M, F, H |
 | Mission briefing or free flight | G |
+
+**Controls**, at the top left, lists the keys. Select its title to fold it away. **Camera**, **Infrared** and **Ping** are also buttons over the picture. Pings show in the picture and on both maps until you restart.
+
+The compass at the top shows where the camera looks, and the blue triangle on it where the drone points. V-BAT Sim and KestrelBeam have the same one.
 
 Movement keys start the flight. With a standard gamepad, select **Fly**. The left stick controls lift and yaw, the right controls pitch and roll. The on-screen sticks work the same way.
 
@@ -62,7 +68,7 @@ Changing the **Drone** restarts the flight with a fresh pack. Each profile has i
 
 **Wild Hornets FPV** takes its guides, speedometer and throttle display from [a flight test published by Kyiv Post](https://www.kyivpost.com/post/39057). The lower readouts follow [common Betaflight displays](https://oscarliang.com/betaflight-osd/). Practice speeds and power draw are illustrative. Both views use simulated telemetry and show mission guidance in the top bar.
 
-The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. On the **40 × 40 km** map, scroll to zoom about the pointer.
+The Reaper starts and stays at least 1,500 m up. It uses the quad flight model with far less drag, so it can hover where the real aircraft cannot. The interfaces are redrawn from published footage and manuals; none is an exact copy. Motor sound follows each airframe's estimated blade-pass tone, which rises with thrust; the Reaper's constant-speed propeller keeps its pitch. Scroll on either map to zoom, or use its **+** and **−** buttons. The keys **+** and **−** zoom the **40 × 40 km** map while it is open.
 
 **Normal** and **Sport** command ground speed. Release the controls to brake and hover. The quad holds vertical speed near zero while the terrain rises or falls beneath it. **FPV** is a separate control mode available on every drone. It uses a body-mounted camera, self-levelling tilt controls and direct collective thrust centred on hover. Add lift as you bank and apply opposite tilt to brake.
 
@@ -70,7 +76,7 @@ The Reaper starts and stays at least 1,500 m up. It uses the quad flight model w
 
 The map holds 40 × 40 km of Donetsk Oblast, Ukraine, from Kramatorsk in the north west to Bakhmut in the east. Buildings, streets, names and terrain are real. A red area and line show the ground that Russian troops held in December 2026, traced from [liveuamap.com](https://liveuamap.com/). Towns look as they did before the full-scale invasion, also those that have been destroyed since. The page starts with the ground round you and loads the rest as you fly. Names stand over the towns and landmarks as you fly. **M** opens the flight map with 5 km grid squares. Zoom in for streets, parks, lakes and hills. Select a name to see its Ukrainian spelling. Gold markers give most towns and districts a flat practice roof. Pick **10 m** and **Start here** to approach from above, or **On the roof** to practise takeoff. Pitched roofs, walls, fences and trees are obstacles. A new start opens free flight with a fresh battery. The small quads cannot cross the whole map on one battery.
 
-**Time of day** moves the sun from dawn to night. Light, sky, shadows, glow and reflections are those of [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam). Towns near the front are blacked out at night, so use thermal there. Where the graphics card cannot keep up, the picture gets coarser by itself.
+**Time of day** moves the sun from dawn to night. Light, sky, shadows, glow and reflections are those of [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam). Towns near the front are blacked out at night, so use infrared there. Where the graphics card cannot keep up, the picture gets coarser by itself.
 
 The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAssembly. The 120 Hz browser loop supplies stick commands, gusts, drag, motion and collision checks independently of the mission clock. The airframes, controls, wind and batteries use illustrative parameters. [Map sources and limits](../dashboard/live/assets/plains/README.md)
 
@@ -100,7 +106,7 @@ The autopilot stops descending at 150 m. Hold **E** down there and you go on int
 | **L** | Land on the cutter, launch again |
 | **Space** | Launch, then pause |
 
-The radar has north up and the drone in the middle. Its antenna turns once in 2.5 seconds, and echoes fade until it comes round again. A line shows where a contact will be in three minutes. Water that the sea search has covered turns blue. Select open water to fly there.
+The radar has north up and the drone in the middle. Its antenna turns once in 2.5 seconds, and echoes fade until it comes round again. A line shows where a contact will be in three minutes. Water that the sea search has covered turns blue. Select open water to fly there. Scroll on the radar to change its range.
 
 These figures are published:
 
@@ -143,7 +149,7 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 ### Fly a jet or a drone round the city
 
-**Fly** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones**, **Single-use drones** and **Jets**. The jets fly only in KestrelBeam. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
+**Fly a Drone/Jet** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones**, **Single-use drones** and **Jets**. The jets fly only in KestrelBeam. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
 
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
@@ -154,7 +160,9 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 | Look round, move closer | | Drag, scroll |
 | Map, restart, change aircraft, leave | M, R, H, Esc | Buttons |
 
-**M** opens a map of the area from above, with the cities' names. The arrow marked **You** is your aircraft and the way it points, or the place you are looking at when you are not flying. The flight goes on meanwhile. **M** or **Esc** closes the map.
+A small map in the bottom left corner follows you while you fly, and on wide screens also before that. The orange arrow is your aircraft and the way it points, or the place you are looking at when you are not flying. The light angle in front of it is what you see, so it turns as you look round. **M**, or a click on the small map, opens a large one of the whole area. The flight goes on meanwhile. **M** or **Esc** closes it.
+
+Scroll on either map to zoom, or use its **+** and **−** buttons. On the large one the keys **+** and **−** do the same, and you can drag it. Closer in, both show sharper photos and the names of neighborhoods. Phones have the large map only.
 
 The instruments show the horizon, speed, climb, heading, pitch, roll, throttle, flight time, coordinates and the way back to where you started. Four figures tell how high you are:
 
@@ -199,7 +207,7 @@ This is a light flight model for fun. Each aircraft has its real size and top sp
 
 ### Race against your best run, and everyone else's
 
-**Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly**.
+**Race** opens the hangar with a course picked. You can also choose one under **Course** after **Fly a Drone/Jet**.
 
 | Area | Course | Length | Way |
 | --- | --- | --- | --- |

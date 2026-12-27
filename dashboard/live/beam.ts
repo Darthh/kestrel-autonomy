@@ -257,7 +257,7 @@ function zoomable(map: Chart, by: (factor: number, e?: WheelEvent) => void) {
       mapped = 0;
       redraw();
     };
-  box.addEventListener("wheel", (e) => {
+  map.canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     apply(wheeled(e), e);
   }, { passive: false });
