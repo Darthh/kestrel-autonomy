@@ -1,0 +1,34 @@
+{
+  "about": "One neutral mission for every simulator. Positions and velocities are metres and m/s north, east, down; angles are of a body frame with x forward, y right, z down. benchmarks/flights.py flies it, benchmarks/score.py scores it, docs/BENCHMARKS.md explains it.",
+  "step_s": 0.004,
+  "gravity": 9.81,
+  "airframe": {
+    "source": "PX4's x500 as its Gazebo model describes it, base and four rotor links together, with one motor time constant for speeding up and slowing down (the model has 0.0125 and 0.025 s)",
+    "mass_kg": 2.064307692,
+    "inertia": [0.02384, 0.02384, 0.0439],
+    "arm_xy_m": 0.174,
+    "rotor_height_m": 0.0581,
+    "rotor_diameter_m": 0.254,
+    "thrust_n_per_rad2": 8.54858e-06,
+    "torque_m": 0.016,
+    "max_rotor_rad_s": 1000.0,
+    "motor_tau_s": 0.02,
+    "rotor_drag_n_per_rad_m": 8.06428e-05
+  },
+  "physics": {
+    "lead_in_s": 16.0,
+    "climb_out_s": 6.0,
+    "height_m": 10.0,
+    "hover": {"seconds": 10.0},
+    "climb_descent": {"seconds": 10.0, "thrust": [[0.0, 1.1], [4.0, 0.9], [8.0, 1.0]]},
+    "speed_step": {"seconds": 12.0, "speed": 5.0},
+    "wind": {"seconds": 15.0, "wind_toward_north": 5.0},
+    "figure_eight": {"seconds": 60.0, "length_m": 30.0, "width_m": 15.0, "lap_s": 30.0},
+    "climb": {"seconds": 12.0, "speeds": [2.0, 4.0, 6.0]}
+  },
+  "propeller_wind_tunnel": {
+    "source": "J.B. Brandt, R.W. Deters, G.K. Ananda, O.D. Dantsker and M.S. Selig, UIUC Propeller Database, volume 1: APC Slow Flyer 10x4.7, https://m-selig.ae.illinois.edu/props/volume-1/propDB-volume-1.html, files apcsf_10x4.7_static_kt0835.txt and apcsf_10x4.7_kt0837_5018.txt",
+    "advance_ratio": [0.0, 0.115, 0.143, 0.172, 0.199, 0.231, 0.262, 0.289, 0.318, 0.349, 0.376],
+    "thrust_coefficient": [0.1230, 0.1077, 0.1038, 0.0993, 0.0953, 0.0908, 0.0856, 0.0811, 0.0766, 0.0709, 0.0660]
+  }
+}
