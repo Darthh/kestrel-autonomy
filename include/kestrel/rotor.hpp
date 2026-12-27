@@ -53,6 +53,12 @@ class Rotorcraft {
   // Rotor i sits at angle pi/n + 2 pi i/n from the nose, clockwise seen from above (rotor 0 is
   // front right); even rotors spin counter-clockwise, odd ones clockwise.
   void stepRotors(const std::vector<double>& throttle, double mass_factor, double thrust_gain, double dt);
+  // The rotors turn at measured speeds (rad/s) for dt: no commands, and no motor lag to follow. For flying the
+  // model over a recording (rollout.hpp). `rotor_ct` and `rotor_radius_m` turn a speed into a thrust.
+  void stepMeasured(const std::vector<double>& speeds, double dt);
+  // Takes up a recorded attitude and body rates, with the rotors settled at `rotors`: speeds (rad/s) if
+  // `measured`, else throttles.
+  void start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured);
   // The air for the next step, with spec().aero: velocity through it (world frame, m/s), its density
   // (kg/m^3), and the share of full thrust the battery's voltage leaves.
   void setAir(const Vec3& velocity, double density, double supply) {
@@ -95,6 +101,8 @@ class Rotorcraft {
 
  private:
   void updateAllocation();
+  // N in still sea-level air at a shaft speed (rad/s).
+  double stillThrust(double speed) const { return sq(speed * spec_.rotor_radius / tip_per_root_newton_); }
   // One substep: the motors toward `cmd` (N per rotor), then the rigid body.
   void integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h);
   // Force (N) and torque (N m) of the air on the rotors and the airframe, body frame.

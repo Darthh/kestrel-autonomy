@@ -170,6 +170,26 @@ void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_fac
   for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass * mass_factor, spec_.inertia * mass_factor, motor, thrust_gain, h);
 }
 
+void Rotorcraft::stepMeasured(const std::vector<double>& speeds, double dt) {
+  std::vector<double> cmd(thrust_.size(), 0.0);
+  for (std::size_t i = 0; i < cmd.size() && i < speeds.size(); ++i) cmd[i] = stillThrust(speeds[i]);
+  thrust_avg_.setZero();
+  std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
+  for (int s = 0; s < kSubsteps; ++s) integrate(cmd, spec_.mass, spec_.inertia, 1.0, 1.0, dt / kSubsteps);
+}
+
+void Rotorcraft::start(const Mat3& attitude, const Vec3& rates, const std::vector<double>& rotors, bool measured) {
+  R_ = attitude;
+  w_ = rates;
+  trim_.setZero();
+  spin_ = 0.0;
+  for (std::size_t i = 0; i < thrust_.size() && i < rotors.size(); ++i) {
+    thrust_[i] = measured ? stillThrust(rotors[i]) : t_max_ * std::clamp(rotors[i], 0.0, 1.0);
+    spin_ -= (i % 2 == 0 ? 1.0 : -1.0) * momentumPerRootNewton() * std::sqrt(thrust_[i]);
+  }
+  model_ = thrust_;
+}
+
 void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h) {
   std::vector<double> actual(thrust_.size());
   for (std::size_t i = 0; i < thrust_.size(); ++i) {
