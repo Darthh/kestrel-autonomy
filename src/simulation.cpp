@@ -17,6 +17,7 @@
 #include "kestrel/integrity.hpp"
 #include "kestrel/landing_target.hpp"
 #include "kestrel/link_budget.hpp"
+#include "kestrel/camera_flight.hpp"
 #include "kestrel/mapnav.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/fmcw.hpp"
@@ -51,7 +52,11 @@ constexpr double kFailedGyroSigma = 0.3;    // rad/s, assumed rate uncertainty o
 constexpr double kAvoidTau = 1.0;           // s, time constant for steering onto the avoidance velocity
 constexpr double kAvoidAccel = 5.0;         // m/s^2, most acceleration avoidance may command, across and up or down
 constexpr double kMapFixRate = 0.5;         // Hz, camera-to-map matches while GPS is out
+constexpr double kOverheadCell = 4.0;       // m per pixel of a camera frame laid out for the map, whose own are 4.4 m
 constexpr double kMapMinHeight = 8.0;       // m above ground; lower, the image covers too little ground
+// A camera frame against a map from another capture (camera_flight): peaks are lower and wider.
+constexpr MapMatchSpec kOtherCapture{0.6, 0.1, 15.0, 3.0};
+constexpr double kFrameMinHeight = 40.0;    // m above ground; lower, a frame covers too few of the map's pixels
 // Fixes a few seconds apart share the map's registration error (it varies over hundreds of
 // metres), so each is weighted as if it carried more noise than one alone does.
 constexpr double kMapFixInflation = 2.2;
@@ -345,6 +350,13 @@ struct AgentSim::State : NavChannel {
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
     map_cam.change = scenario.map_change;
+    if (s.camera_flight) {
+      FrameSpec frames;
+      frames.mount_error = s.camera_mount_error * kPi / 180.0;
+      shutter.emplace(frames, std::make_shared<const PhotoGround>(loadPhotoGround(atlasFolder(s.map_source.substr(6)))), site, s.light, seed + 107);
+      camera_nav.emplace(frames, site, params.gyro_noise);
+      params.history += static_cast<int>(0.5 * spec.imu_rate / spec.vo_rate);  // a velocity is that of the time between two frames
+    }
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
     vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
@@ -577,6 +589,12 @@ struct AgentSim::State : NavChannel {
   DeepPtr<NavFilter> vio;
   int vio_updates = 0;
   bool camera_valid = true;
+  std::optional<PhotoCamera> shutter;  // camera_flight: takes the frames, at the true pose
+  std::optional<CameraNav> camera_nav; // and what the drone makes of them
+  double sight_t = -1.0;               // s, of the last velocity from them
+  std::vector<CameraLook> looks;
+  Vec3 look_p = Vec3::Zero();  // truth at the frame before, for the true mean velocity
+  Quat look_q = Quat::Identity();
   double contrast = 1.0;
   double quality() const {
     const auto& x = vehicle.truth();
@@ -619,7 +637,7 @@ struct AgentSim::State : NavChannel {
     }
     radar_lied_to = lied_to;
   }
-  std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
+  std::deque<std::pair<long, Measurement>> vo_queue;  // (deliver at step, measurement)
   RowExtras row;
   std::vector<Neighbour> neighbours;
   bool avoiding = false;
@@ -1289,6 +1307,7 @@ bool AgentSim::State::step() {
     senseImu(*this, own_imu, t);
     last_accel = imu.accel;
     last_gyro = imu.gyro;
+    if (camera_nav) camera_nav->turn(imu.gyro - nav->state().bg, dt);
     // Armed only in flight clear of the ground, where contact and ground effect break the model.
     if (fdi && fdi->update(imu.gyro, imu.accel, vehicle.rotorcraft()->modelThrust(), mission.airborne() && height_agl > 2.0)) {
       vehicle.reportRotor(fdi->isolated(), 0.0);
@@ -1471,15 +1490,45 @@ bool AgentSim::State::step() {
       texture_edge.update(contrast >= 0.35, tn, "texture_lost", "texture_restored", events);
     }
     if (n % vo_every == 0 && !inAny(s.vo_outages, tn)) {
-      std::optional<Vec3> z;
-      if (camera_model) z = camera_model(tn, vehicle.truth(), contrast);
-      else z = vehicle.voVelocity();
-      if (z && !shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Vo, tn, *z)) z.reset();
-      camera_valid = z && z->allFinite() && contrast >= 0.35;
-      if (camera_valid) vo_queue.emplace_back(n + vo_delay_steps, *z);
+      std::optional<Measurement> seen;
+      if (camera_nav) {
+        const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
+        const double position_sigma = std::sqrt(nav->cov().topLeftCorner<2, 2>().trace() / 2);
+        if (const auto& v = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), position_sigma, terrain)) {
+          seen = voMeasurement(v->v, 1.0, vo_delay_steps + static_cast<int>(vo_every / 2));
+          seen->R = v->cov;
+        }
+        const TruthState& x = vehicle.truth();
+        CameraLook& look = looks.emplace_back();
+        look.t = tn;
+        look.tracks = static_cast<int>(camera_nav->tracks().size());
+        for (const auto& track : camera_nav->tracks()) look.used += track.used;
+        if (looks.size() > 1) look.true_v = look_q.slerp(0.5, x.q).toRotationMatrix().transpose() * (x.p - look_p) / (static_cast<double>(vo_every) * dt);
+        if (seen) {
+          look.v = seen->z;
+          look.sigma = Mat3(seen->R).diagonal().cwiseSqrt();
+        }
+        look.water = shutter->water();
+        look.turn = rate.norm();
+        look_p = x.p;
+        look_q = x.q;
+      } else if (const auto z = camera_model ? camera_model(tn, vehicle.truth(), contrast) : vehicle.voVelocity()) {
+        seen = voMeasurement(*z, spec.vo_sigma, vo_delay_steps);
+      }
+      if (seen) {
+        Vec3 z = seen->z;
+        if (shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Vo, tn, z)) seen->z = z;
+        else seen.reset();
+      }
+      camera_valid = seen && seen->z.allFinite() && contrast >= 0.35;
+      if (camera_valid) {
+        vo_queue.emplace_back(n + vo_delay_steps, *seen);
+        sight_t = tn;
+      }
+      if (camera_nav) camera_valid = tn - sight_t < 0.5;  // a frame now and then gives nothing
     }
     while (!vo_queue.empty() && vo_queue.front().first <= n) {
-      const Measurement m = voMeasurement(vo_queue.front().second, spec.vo_sigma, vo_delay_steps);
+      const Measurement m = vo_queue.front().second;
       const bool used = camera_state == CameraState::Trusted;
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
         const bool passed = used && c.nav->update(m);
@@ -1494,8 +1543,9 @@ bool AgentSim::State::step() {
       judgeCamera(tn);
       // The image displacement spans two exposures. Fuse at its midpoint.
       if (vio) {
-        const int lag = vo_delay_steps + static_cast<int>(vo_every / 2);
-        if (vio->update(voMeasurement(vo_queue.front().second, spec.vo_sigma, lag))) ++vio_updates;
+        Measurement late = m;
+        late.delay_steps += static_cast<int>(vo_every / 2);
+        if (vio->update(late)) ++vio_updates;
       }
       vo_queue.pop_front();
     }
@@ -1637,7 +1687,7 @@ bool AgentSim::State::step() {
         target_queue.pop_front();
       }
     }
-    if (s.map_nav && n % map_every == 0 && height_agl > kMapMinHeight) {
+    if (s.map_nav && n % map_every == 0 && height_agl > (camera_nav ? kFrameMinHeight : kMapMinHeight) && !(camera_nav && inAny(s.vo_outages, tn))) {
       const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
       if (gps_usable == map_active) {
         map_active = !gps_usable;
@@ -1649,9 +1699,18 @@ bool AgentSim::State::step() {
         const TruthState& x = vehicle.truth();
         const double heading_error = logRot(x.q.toRotationMatrix() * nav->state().q.toRotationMatrix().transpose()).z();
         const double true_height = -x.p.z() - terrain.height(x.p.x(), x.p.y());
-        MapImage img = renderMapImage(ground, map_cam, x.p.head<2>(), true_height, heading_error, map_rng);
-        img.gsd *= height_agl / true_height;  // the matcher scales the image by the measured height
-        const MapFix fix = matchMap(ground, img, nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>());
+        MapImage img;
+        if (camera_nav) {
+          img = camera_nav->overhead(nav->state(), terrain, kOverheadCell);
+        } else {
+          img = renderMapImage(ground, map_cam, x.p.head<2>(), true_height, heading_error, map_rng);
+          img.gsd *= height_agl / true_height;  // the matcher scales the image by the measured height
+        }
+        const MapFix fix = matchMap(ground, img, nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>(), camera_nav ? kOtherCapture : MapMatchSpec{});
+        if (camera_nav && !looks.empty()) {
+          looks.back().map_tried = true;
+          if (fix.ok) looks.back().map_error = fix.position - x.p.head<2>();
+        }
         if (fix.ok != map_matching) {
           events.push_back({tn, fix.ok ? "map_match_regained" : "map_match_lost", fix.ok ? "" : fix.reason});
           map_matching = fix.ok;
@@ -1773,6 +1832,7 @@ void AgentSim::enableVio() {
   st_->vio = makeFilter("eskf", params, NavState{}, cov);
 }
 
+const CameraNav* AgentSim::cameraNav() const { return st_->camera_nav ? &*st_->camera_nav : nullptr; }
 const NavFilter* AgentSim::vio() const { return st_->vio.get(); }
 int AgentSim::vioUpdates() const { return st_->vio_updates; }
 
@@ -1865,6 +1925,7 @@ RunResult AgentSim::result() const {
       if (tr.confirmed_at >= 0.0) result.sar_thermal_tracks.push_back(tr);
     }
   }
+  result.camera = st_->looks;
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
   // The mission may call it landed, and stop the rotors, a few centimetres up: a last hop in the ground effect.
