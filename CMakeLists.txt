@@ -54,6 +54,7 @@ add_library(kestrel
   src/nav_filter.cpp
   src/yaw_estimator.cpp
   src/perception.cpp
+  src/patrol.cpp
   src/pilot.cpp
   src/aero.cpp
   src/trainer.cpp
@@ -159,6 +160,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_mapnav.cpp
     tests/test_mavlink.cpp
     tests/test_nav.cpp
+    tests/test_patrol.cpp
     tests/test_payload.cpp
     tests/test_perception.cpp
     tests/test_planner.cpp

@@ -13,6 +13,7 @@
 
 #include "kestrel/city.hpp"
 #include "kestrel/live.hpp"
+#include "kestrel/patrol.hpp"
 #include "kestrel/vehicle.hpp"
 
 namespace {
@@ -24,6 +25,12 @@ std::vector<double> solids;
 std::unique_ptr<kestrel::Rotorcraft> quad;
 kestrel::Battery pack;
 std::array<double, 8> response{};
+
+// V-BAT Sim's night patrol, once kl_patrol_new has made one.
+std::unique_ptr<kestrel::patrol::Patrol> patrol;
+kestrel::patrol::Track* contact(int index) {
+  return index >= 0 && static_cast<std::size_t>(index) < patrol->tracks.size() ? &patrol->tracks[static_cast<std::size_t>(index)] : nullptr;
+}
 
 template <typename F>
 int guarded(F&& f) {
@@ -222,4 +229,32 @@ EMSCRIPTEN_KEEPALIVE const double* kl_pilot_step(double east, double north, doub
               pack.usable(), pack.voltage(load)};
   return response.data();
 }
+
+// V-BAT Sim (patrol.hpp). Contacts go by their index in the state's list.
+EMSCRIPTEN_KEEPALIVE void kl_patrol_new(double seed) { patrol = std::make_unique<kestrel::patrol::Patrol>(static_cast<std::uint32_t>(seed)); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_step(double dt, double turn, double climb, double throttle) { patrol->step(dt, {turn, climb, throttle}); }
+EMSCRIPTEN_KEEPALIVE const char* kl_patrol_state(int line) {
+  out = patrol->state(static_cast<std::size_t>(line));
+  return out.c_str();
+}
+EMSCRIPTEN_KEEPALIVE void kl_patrol_launch() { patrol->launch(); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_land() { patrol->land(); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_go_on() { patrol->goOn(); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_search() { patrol->search(!patrol->searching); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_orbit() {
+  using kestrel::patrol::Auto;
+  patrol->steer(patrol->drone.autopilot == Auto::Orbit ? Auto::Hand : Auto::Orbit);
+}
+EMSCRIPTEN_KEEPALIVE void kl_patrol_point(double x, double y) {
+  const kestrel::patrol::Point goal{x, y};
+  patrol->steer(kestrel::patrol::Auto::Point, &goal);
+}
+EMSCRIPTEN_KEEPALIVE void kl_patrol_camera() { patrol->toggleCamera(); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_infrared() { patrol->toggleInfrared(); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_look(double side, double up) { patrol->look(side, up); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_zoom(double by) { patrol->zoom(by); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_track() { patrol->follow(patrol->camera.lock ? nullptr : patrol->selected); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_select(int index) { patrol->select(contact(index)); }
+EMSCRIPTEN_KEEPALIVE int kl_patrol_ping() { return patrol->ping() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_alert(int kind) { patrol->alert(static_cast<kestrel::patrol::Alert>(kind), patrol->selected); }
 }

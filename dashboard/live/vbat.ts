@@ -1,10 +1,10 @@
-// The page of V-BAT Sim: the pilot's hands, the pictures of the scene and the radar, the contacts and the radio. The patrol itself is vbat-model.ts.
+// The page of V-BAT Sim: the pilot's hands, the pictures of the scene and the radar, the contacts and the radio. The patrol itself is C++: src/patrol.cpp.
 import type { Vec3 } from "./beam-model.ts";
 import { drawCompass } from "./compass.ts";
 import { burst, shining } from "./explosion.ts";
 import { countdown } from "./touchdown.ts";
-import { ALERTS, BOX, CELL, DECK, DRONE, FOOT, KNOT, NM, Patrol, TYPES, apart, bearing, clamp, compass, position, wrap } from "./vbat-model.ts";
-import type { AlertKind, Auto, Hands, Status, Track } from "./vbat-model.ts";
+import { ALERTS, BOX, CELL, DECK, FOOT, KNOT, NM, Patrol, apart, bearing, clamp, compass, wrap } from "./vbat-model.ts";
+import type { Auto, Hands, Status, Track } from "./vbat-model.ts";
 import { NightScene, axes } from "./vbat-scene.ts";
 import type { Axes, Lamp, Mode, ModelName, Shot, Thing, Wake } from "./vbat-scene.ts";
 
@@ -16,11 +16,10 @@ const TONES: Record<Status, string> = { unknown: "#ffb020", suspect: "#ff5d4f", 
 const FRIEND = "#86d7ff";
 const RANGES = [3, 6, 12, 24],
   RATES = [1, 5, 20];
-const WIDEST = 0.7,
-  CLOSEST = 0.018,
-  RIM = 20; // room for the bearings round the radar
+const RIM = 20; // room for the bearings round the radar
 
-export let patrol = new Patrol(Math.floor(Math.random() * 1e9));
+let engine: KestrelModule;
+export let patrol: Patrol;
 let scene: NightScene;
 let rate = 1,
   range = 12,
@@ -40,20 +39,13 @@ const briefed = () => $("brief").hidden;
 const aloft = () => ["launch", "flying", "landing"].includes(patrol.phase);
 // What there is to press.
 const press: Record<string, () => void> = {
-  KeyV: () => patrol.search(),
-  KeyC: () => {
-    const { camera, drone } = patrol;
-    camera.on = !camera.on;
-    if (camera.on && !camera.lock) Object.assign(camera, { az: drone.heading, el: -0.12 });
-  },
-  KeyI: () => {
-    patrol.camera.infrared = !patrol.camera.infrared;
-    patrol.camera.on = true;
-  },
+  KeyV: () => patrol.call("search"),
+  KeyC: () => patrol.call("camera"),
+  KeyI: () => patrol.call("infrared"),
   KeyB: () => (black = !black),
-  KeyT: () => track(patrol.camera.lock ? null : patrol.selected),
-  KeyO: () => patrol.steer(patrol.drone.auto === "orbit" ? "hand" : "orbit"),
-  KeyP: () => patrol.ping() && beep(1320),
+  KeyT: () => patrol.call("track"),
+  KeyO: () => patrol.call("orbit"),
+  KeyP: () => patrol.call("ping") && beep(1320),
   KeyN: () => {
     const { tracks, selected } = patrol;
     if (tracks.length) select(tracks[(tracks.indexOf(selected!) + 1) % tracks.length]);
@@ -61,20 +53,12 @@ const press: Record<string, () => void> = {
   Equal: () => zoom(1 / 1.5),
   Minus: () => zoom(1.5),
   Space: () => (briefed() ? (paused = !paused) : launch()),
-  KeyL: () => (patrol.phase === "deck" ? launch() : patrol.land()),
-  ...Object.fromEntries((Object.keys(ALERTS) as AlertKind[]).map((kind, i) => ["Digit" + (i + 1), () => (patrol.alert(kind), beep(880))])),
+  KeyL: () => (patrol.phase === "deck" ? launch() : patrol.call("land")),
+  ...Object.fromEntries(ALERTS.map((_, i) => ["Digit" + (i + 1), () => (patrol.call("alert", i), beep(880))])),
 };
-function select(next: Track) {
-  patrol.selected = next;
-  if (patrol.camera.lock) track(next);
-}
-function track(next: Track | null) {
-  patrol.lock(next);
-  // About 90 m of sea across the picture.
-  if (next) patrol.camera.width = clamp(90 / patrol.slant(patrol.reckon(next)), CLOSEST, WIDEST);
-}
+const select = (next: Track) => patrol.call("select", patrol.tracks.indexOf(next));
 function zoom(by: number) {
-  if (patrol.camera.on) patrol.camera.width = clamp(patrol.camera.width * by, CLOSEST, WIDEST);
+  if (patrol.camera.on) patrol.call("zoom", by);
   else chase.away = clamp(chase.away * by, 6, 60);
 }
 function launch() {
@@ -82,12 +66,12 @@ function launch() {
   $("brief").hidden = true;
   for (const id of ["side", "scope", "controls", "advice"]) $(id).hidden = false;
   document.body.classList.add("live");
-  patrol.launch();
+  patrol.call("launch");
   sound(true);
   overlay.focus();
 }
 function restart() {
-  patrol = new Patrol(Math.floor(Math.random() * 1e9));
+  patrol = new Patrol(engine);
   Object.assign(chase, { around: 0.55, above: 0.1, away: 12 });
   Object.assign(shown, { lines: 0, alongside: 0, alarmed: 0, over: false });
   [rate, paused] = [1, false];
@@ -102,16 +86,9 @@ function hands(dt: number): Hands {
   const { camera } = patrol,
     side = on("ArrowRight") - on("ArrowLeft"),
     up = on("ArrowUp") - on("ArrowDown");
-  if (camera.on && (side || up)) look(side * camera.width * 0.6 * dt, up * camera.width * 0.6 * dt);
+  if (camera.on && (side || up)) patrol.call("look", side * camera.width * 0.6 * dt, up * camera.width * 0.6 * dt);
   else if (side || up) (chase.around -= side * 1.4 * dt), (chase.above = clamp(chase.above - up * dt, -0.2, 1.3));
   return { turn: on("KeyD") - on("KeyA"), climb: on("KeyQ") - on("KeyE"), throttle: on("KeyW") - on("KeyS") };
-}
-/** Turn the gimbal by hand, which lets go of what it follows. */
-function look(side: number, up: number) {
-  const { camera } = patrol;
-  camera.lock = null;
-  camera.az = wrap(camera.az + side);
-  camera.el = clamp(camera.el + up, -1.5, 0.1);
 }
 
 // Sound: the engine, the air and the sea from the recordings KestrelBeam uses, and short tones for the radio.
@@ -164,7 +141,7 @@ function shot(): Shot {
       a = axes(v.heading, (small ? 0.035 * Math.sin(t * 1.7 + i) : 0) + Math.min(0.06, v.speed * (small ? 0.004 : 0)), v.kind === "cargo" ? 0 : 0.05 * Math.sin(t * 0.9 + i));
     const p: Vec3 = [v.x, v.y, v.kind === "cargo" ? 0 : bob];
     things.push({ model: v.kind, p, axes: a, glow: v.kind === "longliner" ? 0.05 : 0 });
-    wakes.push({ ...v, ...TYPES[v.kind] });
+    wakes.push(v);
     if (v.kind === "longliner") {
       mark(p, a, [2, 9, 0], warm, 26);
       mark(p, a, [-3.5, 11, 0], white);
@@ -205,7 +182,7 @@ function shot(): Shot {
   const focal = aspect > 1 ? 1.5 : 1.9;
   lens = aspect > 1 ? [focal, focal * aspect] : [focal, focal * aspect];
   eye = [drone.x, drone.y, drone.z].map((v, i) => v - axesNow.forward[i] * away + axesNow.up[i] * away * 0.1) as Vec3;
-  const deck = Math.hypot(eye[0] - cutter.x, eye[1] - cutter.y) < 66 ? DECK.high + 1.2 : 1.5;
+  const deck = Math.hypot(eye[0] - cutter.x, eye[1] - cutter.y) < 66 ? DECK + 1.2 : 1.5;
   eye[2] = Math.max(eye[2], deck);
   return { eye, axes: axesNow, lens, near: 0.4, mode: 0, t, things, lamps, wakes, blast };
 }
@@ -243,7 +220,7 @@ function drawOverlay() {
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
   };
-  const bracket = (own: Track) => clamp((patrol.span(own.vessel) * w) / 2 + 8, 11, 170);
+  const bracket = (own: Track) => clamp((own.span * w) / 2 + 8, 11, 170);
   for (const ping of patrol.pings) {
     const at = project([ping.x, ping.y, 0]),
       age = t - ping.at;
@@ -267,7 +244,7 @@ function drawOverlay() {
     label(`Ping ${ping.n}`, at[0] + 10, at[1] - 39, "#ffb698");
   }
   for (const own of patrol.tracks) {
-    const at = own === camera.lock && patrol.visible(own.vessel) ? own.vessel : patrol.reckon(own),
+    const at = own === camera.lock && own.visible ? own.vessel : own.now,
       p = project([at.x, at.y, 1]),
       picked = own === patrol.selected;
     if (!p || p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) {
@@ -310,20 +287,18 @@ function drawOverlay() {
     ctx.lineTo(cx + dx * 46, cy + dy * 46);
   }
   ctx.stroke();
-  const { lock } = camera,
-    reach = lock ? patrol.slant(lock) : camera.el < -0.012 ? drone.z / Math.sin(-camera.el) : 0,
-    target = lock ?? (camera.el < -0.012 ? { x: drone.x + (Math.sin(camera.az) * drone.z) / Math.tan(-camera.el), y: drone.y + (Math.cos(camera.az) * drone.z) / Math.tan(-camera.el) } : null);
+  const { lock } = camera;
   ctx.textAlign = "center";
   // Clear of the brackets round what it follows.
   const clear = Math.max(56, lock ? bracket(lock) + 14 : 0);
   const lines = [
-    `${camera.infrared ? (black ? "IR black hot" : "IR white hot") : "Low light"}  ${(WIDEST / camera.width).toFixed(1)}×  ${compass(camera.az)}`,
-    reach ? `Range ${(reach / 1000).toFixed(2)} km` : "Above the horizon",
-    target ? position(target) : "",
+    `${camera.infrared ? (black ? "IR black hot" : "IR white hot") : "Low light"}  ${camera.zoom.toFixed(1)}×  ${compass(camera.az)}`,
+    camera.range ? `Range ${(camera.range / 1000).toFixed(2)} km` : "Above the horizon",
+    camera.place,
   ];
   lines.forEach((text, i) => label(text, cx, cy + clear + 8 + 18 * i, ink));
   if (lock) {
-    label(patrol.visible(lock.vessel) ? `Tracking ${lock.id}  ${(lock.speed / KNOT).toFixed(0)} kn  ${compass(lock.heading)}` : `Searching for ${lock.id}`, cx, cy - clear - 14, ink);
+    label(lock.visible ? `Tracking ${lock.id}  ${(lock.speed / KNOT).toFixed(0)} kn  ${compass(lock.heading)}` : `Searching for ${lock.id}`, cx, cy - clear - 14, ink);
     if (lock.known > 0 && lock.known < 1) {
       ctx.fillStyle = "#0009";
       ctx.fillRect(cx - 60, cy - clear - 3, 120, 5);
@@ -358,7 +333,7 @@ function drawRadar(now: number) {
   ctx.fillStyle = "#1c5a78";
   ctx.globalAlpha = 0.42;
   ctx.beginPath();
-  patrol.covered.forEach((seen, k) => seen && ctx.rect(left + (k % cells) * CELL * scale, top + Math.floor(k / cells) * CELL * scale, CELL * scale + 0.6, CELL * scale + 0.6));
+  [...patrol.covered].forEach((seen, k) => seen === "1" && ctx.rect(left + (k % cells) * CELL * scale, top + Math.floor(k / cells) * CELL * scale, CELL * scale + 0.6, CELL * scale + 0.6));
   ctx.fill();
   ctx.globalAlpha = 1;
   ctx.strokeStyle = "#3b7f9f";
@@ -428,7 +403,7 @@ function drawRadar(now: number) {
     ctx.stroke();
   }
   for (const own of patrol.tracks) {
-    const where = patrol.reckon(own),
+    const where = own.now,
       [x, y] = at(where),
       old = t - own.seen > 12;
     ctx.globalAlpha = old ? 0.45 : 0.5 + 0.5 * fresh(bearing(drone, where));
@@ -473,35 +448,6 @@ function drawRadar(now: number) {
   ctx.textAlign = "start";
 }
 
-/** One line of help for what comes next. */
-function advice() {
-  const { phase, drone, tracks, camera, selected, units } = patrol;
-  if (paused) return "Paused. Press Space to go on.";
-  if (phase === "launch") return "It climbs on its tail, then tips over onto its wing.";
-  if (phase === "landing") return "It stands up on its tail and comes down on the flight deck.";
-  if (phase === "deck") return "On deck with a full tank. Launch again (L).";
-  if (phase === "over" || phase === "crashed") return "";
-  if (drone.wantZ < 15) return "You are flying into the sea. Climb (Q).";
-  if (drone.auto === "land") return "Flying home to the Stone by itself. Press L again to call it off.";
-  const hunted = tracks.filter((k) => k.status === "suspect");
-  const lost = units.find((u) => u.asked);
-  if (lost) return `The ${lost.id === "helo" ? "helicopter" : "boat"} cannot find ${lost.goal!.id}. Track it (T), then ping it (P).`;
-  const running = hunted.find((k) => k.vessel.alarmed !== undefined && !k.reported && !k.vessel.disabled && patrol.t - k.seen < 30);
-  if (running) return `${running.id} is running. Alert the ship (2) and request the helicopter (4).`;
-  if (patrol.bales.some((b) => !b.marked && selected && apart(b, selected) < 6000)) return "They are throwing packages overboard. Alert the ship (3).";
-  if (selected && selected.status === "unknown") {
-    if (selected.known >= 1) return `What is ${selected.id}? Report it as a suspect (1) or as harmless (5).`;
-    if (camera.lock !== selected) return `Point the camera at ${selected.id} with Track (T).`;
-    if (!patrol.visible(selected.vessel)) return camera.infrared ? `${selected.id} is too far off. Orbit it (O) to get closer.` : "Nothing but dark water. Switch to infrared (I).";
-    return patrol.span(selected.vessel) < 0.06 ? (camera.width > CLOSEST * 1.05 ? "Zoom in until you can tell what it is." : "Orbit it (O) to get closer.") : "Hold it in view.";
-  }
-  const next = tracks.find((k) => k.status === "unknown" && !k.vessel.name);
-  if (next) return `${next.id} sends no AIS. Select it to take a look.`;
-  if (hunted.length && patrol.t - hunted[0].seen > 20) return `Nobody sees ${hunted[0].id} now. Track it (T) so that the boat can find it.`;
-  if (tracks.filter((k) => TYPES[k.vessel.kind].smuggler && k.status !== "unknown").length < 2) return patrol.searching ? (drone.auto === "search" ? "The sea search is running. Speed up time while it looks." : "Press Sea search (V) twice to go back to the pattern.") : "Start the sea search (V).";
-  return hunted.length ? `Keep ${hunted[0].id} in view until the boarding team has it.` : "Nothing left to do out here. Land on the Stone (L).";
-}
-
 const shown = { lines: 0, alongside: 0, alarmed: 0, over: false, at: 0 };
 const pressed = (id: string, on: boolean) => $(id).setAttribute("aria-pressed", String(on));
 const write = (id: string, text: string) => {
@@ -529,7 +475,7 @@ function drawText() {
   write("heading", compass(drone.heading));
   write("auto", AUTO[drone.auto]);
   write("searched", `${Math.round(patrol.share * 100)}%`);
-  write("fuel", time(DRONE.endurance - drone.airborne).slice(0, 5).replace(":", " h ") + " m");
+  write("fuel", time(drone.fuel).slice(0, 5).replace(":", " h ") + " m");
   write("clock", time(7200 + t));
   pressed("search", patrol.searching);
   pressed("camera", camera.on);
@@ -545,11 +491,11 @@ function drawText() {
   for (const button of $("rates").querySelectorAll<HTMLElement>("[data-rate]")) button.setAttribute("aria-pressed", String(Number(button.dataset.rate) === rate));
   for (const button of $("ranges").children as HTMLCollectionOf<HTMLElement>) button.setAttribute("aria-pressed", String(Number(button.dataset.range) === range));
 
-  const stopped = patrol.smugglers.filter((v) => v.held !== undefined).length;
+  const stopped = patrol.vessels.filter((v) => v.held).length;
   const tasks: [string, string, boolean][] = [
     ["Contacts found", String(tracks.length), tracks.length > 0],
     ["Identified", String(tracks.filter((k) => k.known >= 1).length), false],
-    ["Alerts sent", String(patrol.tally.alerts), false],
+    ["Alerts sent", String(patrol.alerts), false],
     ["Boats stopped", `${stopped} of 2`, stopped === 2],
   ];
   const html = tasks.map(([name, value, done]) => `<li${done ? ' class="done"' : ""}>${name}<b>${value}</b></li>`).join("");
@@ -567,7 +513,7 @@ function drawText() {
     }
     row.setAttribute("aria-pressed", String(k === selected));
     row.style.setProperty("--tone", TONES[k.status]);
-    [k.id, (k.vessel.name ? "AIS, " : "") + words[k.status].toLowerCase(), nautical(apart(patrol.reckon(k), drone))].forEach((text, n) => {
+    [k.id, (k.vessel.name ? "AIS, " : "") + words[k.status].toLowerCase(), nautical(apart(k.now, drone))].forEach((text, n) => {
       const cell = row.children[n + 1];
       if (cell.textContent !== text) cell.textContent = text;
     });
@@ -575,19 +521,19 @@ function drawText() {
   $("contact").hidden = !selected;
   if (selected) {
     const age = Math.round(t - selected.seen);
-    write("facts", `${compass(bearing(drone, patrol.reckon(selected)))}, ${(selected.speed / KNOT).toFixed(0)} kn on ${compass(selected.heading)}. ${age < 6 ? selected.source : `Last seen ${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago`}`);
-    write("look", selected.known >= 1 ? TYPES[selected.vessel.kind].look + (selected.vessel.name ? ` AIS: ${selected.vessel.name}.` : "") : selected.vessel.name ? `AIS: ${selected.vessel.name}. Not seen by the camera yet.` : "");
+    write("facts", `${compass(bearing(drone, selected.now))}, ${(selected.speed / KNOT).toFixed(0)} kn on ${compass(selected.heading)}. ${age < 6 ? selected.source : `Last seen ${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago`}`);
+    write("look", selected.look ? selected.look + (selected.vessel.name ? ` AIS: ${selected.vessel.name}.` : "") : selected.vessel.name ? `AIS: ${selected.vessel.name}. Not seen by the camera yet.` : "");
   }
-  const hint = briefed() ? advice() : "";
+  const hint = !briefed() ? "" : paused ? "Paused. Press Space to go on." : patrol.advice;
   write("advice", hint);
   $("advice").hidden = !hint;
 }
 
 function finish() {
   shown.over = true;
-  const rows = patrol.score(),
+  const rows = patrol.score,
     total = rows.reduce((sum, row) => sum + row.points, 0),
-    stopped = patrol.smugglers.filter((v) => v.held !== undefined).length;
+    stopped = patrol.vessels.filter((v) => v.held).length;
   $("verdict").textContent = ["Both boats got away", "One boat stopped, one got away", "Both boats stopped"][stopped];
   $("points").innerHTML = [...rows, { label: "Total", points: total }].map(({ label, points }) => `<tr><td>${label}</td><td>${points < 0 ? "−" + -points : points}</td></tr>`).join("");
   $<HTMLDialogElement>("debrief").showModal();
@@ -603,11 +549,11 @@ function frame(now: number) {
   if (!paused) {
     const span = dt * (["launch", "landing", "crashed"].includes(patrol.phase) || !briefed() ? 1 : rate),
       steps = Math.ceil(span / 0.1);
-    for (let k = 0; k < steps; k++) patrol.step(span / steps, { ...asked, climb: asked.climb / rate, throttle: asked.throttle / rate });
+    if (steps) patrol.step(span / steps, steps, { ...asked, climb: asked.climb / rate, throttle: asked.throttle / rate });
   }
   // Time slows down for what one should not miss.
   const alongside = patrol.units.filter((u) => u.state === "alongside").length,
-    alarmed = patrol.tracks.filter((k) => k.vessel.alarmed !== undefined).length;
+    alarmed = patrol.tracks.filter((k) => k.vessel.alarmed).length;
   if (alongside > shown.alongside || alarmed > shown.alarmed) rate = 1;
   Object.assign(shown, { alongside, alarmed });
 
@@ -632,7 +578,8 @@ function frame(now: number) {
 
 async function start() {
   scene = new NightScene(scenery);
-  await scene.load();
+  [engine] = await Promise.all([window.KestrelLive(), scene.load()]);
+  patrol = new Patrol(engine);
   $("status").hidden = true;
   $("brief").hidden = false;
 
@@ -643,7 +590,7 @@ async function start() {
     button.dataset.range = String(value);
     return button;
   }));
-  $("alerts").innerHTML = Object.values(ALERTS).map((text, i) => `<button type="button" data-key="Digit${i + 1}"><kbd>${i + 1}</kbd>${text}</button>`).join("");
+  $("alerts").innerHTML = ALERTS.map((text, i) => `<button type="button" data-key="Digit${i + 1}"><kbd>${i + 1}</kbd>${text}</button>`).join("");
   $("rates").addEventListener("click", (e) => (rate = Number((e.target as HTMLElement).dataset.rate) || rate));
   $("ranges").addEventListener("click", (e) => (range = Number((e.target as HTMLElement).dataset.range) || range));
   $("alerts").addEventListener("click", (e) => press[(e.target as HTMLElement).closest("button")?.dataset.key ?? ""]?.());
@@ -663,7 +610,7 @@ async function start() {
     restart();
   });
   $("close").addEventListener("click", () => $<HTMLDialogElement>("debrief").close());
-  $("debrief").addEventListener("close", () => patrol.goOn());
+  $("debrief").addEventListener("close", () => patrol.call("go_on"));
 
   // After a click of the mouse the keys, Space above all, belong to the drone again.
   addEventListener("click", (e) => e.detail && (e.target as HTMLElement).closest("button") && overlay.focus());
@@ -700,13 +647,13 @@ async function start() {
     if (moved < 5) return;
     if (other) return zoom(clamp(Math.hypot(from[0] - other[0], from[1] - other[1]) / Math.max(1, Math.hypot(e.clientX - other[0], e.clientY - other[1])), 0.8, 1.25));
     const per = (patrol.camera.on ? patrol.camera.width : 3) / overlay.clientWidth;
-    if (patrol.camera.on) look(-dx * per, dy * per);
+    if (patrol.camera.on) patrol.call("look", -dx * per, dy * per);
     else (chase.around += dx * per), (chase.above = clamp(chase.above + dy * per, -0.2, 1.3));
   });
   overlay.addEventListener("pointerup", (e) => {
     if (moved >= 5) return;
     const near = patrol.tracks
-      .map((k) => ({ k, p: project([patrol.reckon(k).x, patrol.reckon(k).y, 1]) }))
+      .map((k) => ({ k, p: project([k.now.x, k.now.y, 1]) }))
       .filter(({ p }) => p && Math.hypot(p[0] - e.offsetX, p[1] - e.offsetY) < 34)
       .sort((a, b) => Math.hypot(a.p![0] - e.offsetX, a.p![1] - e.offsetY) - Math.hypot(b.p![0] - e.offsetX, b.p![1] - e.offsetY))[0];
     if (near) select(near.k);
@@ -729,9 +676,9 @@ async function start() {
     const c = radar.clientWidth / 2,
       scale = (c - RIM) / (range * NM),
       at = { x: patrol.drone.x + (e.offsetX - c) / scale, y: patrol.drone.y - (e.offsetY - c) / scale };
-    const near = patrol.tracks.map((k) => ({ k, off: apart(patrol.reckon(k), at) * scale })).sort((a, b) => a.off - b.off)[0];
+    const near = patrol.tracks.map((k) => ({ k, off: apart(k.now, at) * scale })).sort((a, b) => a.off - b.off)[0];
     if (near?.off < 13) select(near.k);
-    else patrol.steer("point", at);
+    else patrol.call("point", at.x, at.y);
   });
   scenery.addEventListener("webglcontextlost", () => {
     write("status", "The graphics driver stopped. Reload the page to start a new patrol.");
