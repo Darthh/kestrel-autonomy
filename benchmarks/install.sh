@@ -5,7 +5,7 @@
 set -euo pipefail
 out=$1 name=$2
 AIRSIM_COMMIT=c229568eb12e  # main on 2026-12-24: v1.1.0's runtime counts only the root link's mass
-AIRSIM=${AIRSIM:-$HOME/airsim}
+AIRSIM=${AIRSIM:-$HOME/airsim}  # sources and build, 2 GB; what flies is copied to $AIRSIM-runtime
 used() { sync; df --output=used -m / | tail -1; }
 mkdir -p "$out"
 before=$(used)
@@ -38,4 +38,10 @@ case $name in
     version="main at $AIRSIM_COMMIT" ;;
 esac
 seconds=$SECONDS
-echo "{\"simulator\":\"$label\",\"case\":\"install\",\"columns\":[\"seconds\",\"disk_mb\"],\"version\":\"$version\",\"rows\":[[$seconds,$(($(used) - before))]]}" | tee "$out/$label.install.json"
+disk=$(($(used) - before))
+echo "{\"simulator\":\"$label\",\"case\":\"install\",\"columns\":[\"seconds\",\"disk_mb\"],\"version\":\"$version\",\"rows\":[[$seconds,$disk]]}" | tee "$out/$label.install.json"
+if [ "$name" = airsim ]; then
+  mkdir -p "$AIRSIM-runtime"
+  cp "$AIRSIM"/build/linux64/system/Release/samples/projectairsim_runtime/{projectairsim-runtime,libJSBSim.so} "$out/$label.install.json" "$AIRSIM-runtime"
+  cp -r "$AIRSIM/client/python/projectairsim" "$AIRSIM-runtime/client"
+fi

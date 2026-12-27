@@ -14,6 +14,7 @@ env:
   PX4_IMAGE: px4io/px4-sitl-gazebo:v1.18.0@sha256:3b8c020d54dc23f508e90ba39566611a2606138aface2a6404991648382e1a52
   ROTORPY: rotorpy==3.0.0
   PYTHONPATH: build:benchmarks:tools
+  AIRSIM_RUNTIME: /home/runner/airsim-runtime/projectairsim-runtime
 
 jobs:
   compare:
@@ -23,17 +24,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Kestrel
+      - name: Install Kestrel, RotorPy, PX4 and Gazebo
         run: |
-          pip3 install --break-system-packages --quiet pybind11 numpy pyyaml pillow pymavlink pyulog==1.2.0
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF -DKESTREL_PYTHON=ON > /dev/null
-          cmake --build build --parallel 4 --target kestrel_sim kestrel_py > /dev/null
+          pip3 install --break-system-packages --quiet pyulog==1.2.0
+          for name in kestrel rotorpy px4; do bash benchmarks/install.sh runs $name; done
 
-      - name: Install RotorPy
-        run: pip3 install --break-system-packages --quiet "$ROTORPY"
+      - uses: actions/cache/restore@v6
+        id: airsim
+        with:
+          path: ~/airsim-runtime
+          key: airsim-${{ hashFiles('benchmarks/install.sh') }}
 
-      - name: Install PX4 and Gazebo
-        run: docker pull -q "$PX4_IMAGE"
+      - name: Install Project AirSim (compiled from source once, then kept)
+        run: |
+          if [ -d ~/airsim-runtime ]; then
+            pip3 install --break-system-packages --quiet ~/airsim-runtime/client && cp ~/airsim-runtime/*.json runs/
+          else
+            bash benchmarks/install.sh runs airsim
+          fi
+
+      - if: steps.airsim.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/airsim-runtime
+          key: airsim-${{ hashFiles('benchmarks/install.sh') }}
+
+      - name: Fly Project AirSim
+        run: python3 benchmarks/airsim_plant.py runs || { tail -n 30 /tmp/airsim-*.log; exit 1; }
 
       - name: Fly the physics cases
         run: |
@@ -50,7 +67,7 @@ jobs:
 
       - name: Measure speed, one simulator at a time
         run: |
-          for plant in kestrel kestrel_simple rotorpy; do python3 benchmarks/speed.py runs $plant; done
+          for plant in kestrel kestrel_simple rotorpy airsim; do python3 benchmarks/speed.py runs $plant; done
           docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks --entrypoint python3 "$PX4_IMAGE" benchmarks/speed.py runs gazebo
           python3 benchmarks/px4_gazebo.py runs survey_fast
 
