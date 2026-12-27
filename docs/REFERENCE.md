@@ -352,6 +352,7 @@ Multirotors fly the realistic [rotor aerodynamics](#rotor-aerodynamics), the def
 | `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | `completed` | Spoof detected within 35 s; worst error 14 m |
 | `gps_spoof_unmonitored` | Same attack, monitor off | `completed` | RMSE at least 9.9 m and up to 44 m: the attack is real |
 | `camera_fault` | Visual odometry reads 50 % too fast, GPS working | `completed` | GPS and the IMU outvote the camera; worst error 2.4 m over 40 seeds (175 m, and the GPS thrown out, before) |
+| `camera_fault_gps_denied` | GPS jammed, and the camera's velocity falls to a third | `rth:nav_degraded` | The camera is found out by its jump, and the drone goes home on its IMU: 70 m off on average and always within its own 3σ (it flew into the ground before) |
 | `accel_fault` | One accelerometer axis reads 1 m/s² too high | `emergency_land` | Camera and GPS outvote the IMU; it lands in place, worst error 7.3 m |
 | `gnss_raim` | One satellite's range drifts at 0.5 m/s for 300 s | `completed` | RAIM excludes it about 15 s in; worst error 4.7 m, RMSE 0.7 m over 20 seeds |
 | `gnss_tight_raim` | The same drift, tightly coupled | `completed` | RAIM on the filter's innovations excludes it; worst error 2.4 m, RMSE at most 0.43 m over 20 seeds |
@@ -899,14 +900,16 @@ A flight survives by the rules of [`combos`](#combinations-of-faults). Each faul
 | GPS (m) | 140 of 140 | 140 of 140 | — |
 | Barometer (m) | 170 of 170 | 170 of 170 | — |
 | Compass (rad) | 131 of 140 | 140 of 140 | bias 0.1 (3), drift 0.002 (3), drift 0.01 (3) |
-| Camera velocity (m/s) | 165 of 170 | 169 of 170 | drift 0.02 (5) |
-| **All** | **919 of 940** | **939 of 940** | |
+| Camera velocity (m/s) | 170 of 170 | 170 of 170 | — |
+| **All** | **924 of 940** | **940 of 940** | |
 
 The full tables, with how soon each fault is noticed, are in [`faults.json`](results/faults.json) (one set of IMU, barometer and compass) and [`faults_redundant.json`](results/faults_redundant.json) (three, of which one fails).
 
 The first time this was flown, 97 of 282 flights were lost. Nearly all had one cause. The test for spoofing compares GPS with a solution that never uses GPS. When the camera, the IMU or the compass was the broken one, that solution went wrong, and the drone threw out a healthy GPS for the rest of the flight. Now the sensors judge each other:
 
 - **Camera against IMU.** Every camera velocity is held against what the IMU says. Their mismatch, smoothed over 2 s, stays below 4.5 in healthy flights and passes 8 when either is broken (`camera_doubted`). The camera is then left out for up to 8 s. If GPS fits the IMU without it, the camera was wrong (`vo_isolated`). If GPS or the compass contradicts the IMU too, the IMU was (`imu_fault`): the filter leans on the other sensors and the vehicle lands. GPS and the compass alone do not convict it, because they can fail together, each for its own reason: the camera must have stopped fitting it as well. With spare IMUs, the odd one out is found without GPS.
+- **Without GPS** there is nobody to ask, but a camera can give itself away. Its velocity jumps between two frames as no vehicle's can, or repeats itself to the last digit, and then it is left out for good. If the two simply agree again after a few seconds, as when a crooked camera brakes hard, nothing happens. Otherwise the IMU is taken to be wrong and the vehicle lands. With GPS jammed for the whole of every fault (`gps_denied_survey`), 894 of 940 flights survive on one set of sensors. What is lost there is mostly the heading: a compass or gyro that drifts slowly, which only GPS would show.
+- **A broken witness.** If GPS was dropped because it parted from a camera that later turns out to be broken, GPS is trusted again (`gps_trusted_again`), and stays marked as unchecked.
 - **GPS against the GPS-free solution.** The way they part gives the cause away. A spoofer walks the fix steadily over the ground whatever the vehicle does. A camera or heading that is off moves the solution with the vehicle, so its error turns when the vehicle turns. Each cause is weighed by its Bayesian evidence over the last minute, allowing for the small errors every healthy camera has. On one straight leg the two can look alike, so it may wait up to 30 s for a turn, with `gps_unchecked` in the log.
 
 What this costs: a real spoofer is found about 7 s later on `gps_spoof` (31 s after it starts instead of 23, and worst error 14 m instead of 13), and of 240 flights with a spoofer walking at 0.2 to 2 m/s, 4 blamed the camera instead. What it cannot see: a heading or camera that drifts so slowly that it fits the IMU, until it has bent the route.
