@@ -1,3 +1,4 @@
+# docs/BENCHMARKS.md explains it. To publish a run: gh run download RUN -n simulator-results -D docs/results && python benchmarks/score.py
 name: Simulator benchmarks
 
 on:
@@ -72,8 +73,15 @@ jobs:
           docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks:build/for-gazebo --entrypoint python3 "$PX4_IMAGE" benchmarks/speed.py runs gazebo
           python3 benchmarks/px4_gazebo.py runs survey_fast
 
-      - if: always()
-        run: python3 benchmarks/score.py runs
+      - name: Note the machine
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, platform
+          cpu = next(l.split(": ")[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
+          run, url = os.environ["GITHUB_RUN_ID"], f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          json.dump({"about": {"machine": f"GitHub's ubuntu-24.04 runner, {cpu}, {os.cpu_count()} threads", "date": str(datetime.date.today()), "run": run, "run_url": url}},
+                    open("runs/about.json", "w"))
+          PY
 
       - if: always()
         uses: actions/upload-artifact@v7
@@ -82,21 +90,41 @@ jobs:
           path: runs
 
   gps-loss:
-    name: PX4 loses GPS, seed ${{ matrix.seed }}
+    name: PX4 loses GPS, seeds ${{ matrix.seeds }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        seed: [1, 2]
+        seeds: ["1 2", "3 4", "5 6", "7 8", "9 10"]  # gps_loss.seeds in mission.json
     steps:
       - uses: actions/checkout@v7
       - run: |
           pip3 install --break-system-packages --quiet numpy pymavlink pyulog==1.2.0
           docker pull -q "$PX4_IMAGE"
-      - run: python3 benchmarks/px4_gazebo.py runs gps_loss --seed ${{ matrix.seed }}
+      - run: for seed in ${{ matrix.seeds }}; do python3 benchmarks/px4_gazebo.py runs gps_loss --seed $seed; done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: runs-gps-loss-${{ matrix.seed }}
+          name: runs-gps-loss-${{ strategy.job-index }}
           path: runs
+
+  report:
+    name: Score every flight
+    needs: [compare, gps-loss]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: runs-*
+          path: runs
+      - run: |
+          pip3 install --break-system-packages --quiet numpy
+          python3 benchmarks/score.py runs --out simulators.json
+          python3 -c 'import json, score; print("\n\n".join(score.tables(json.load(open("simulators.json"))).values()))' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simulator-results
+          path: simulators.json
