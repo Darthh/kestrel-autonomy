@@ -255,6 +255,7 @@ jobs:
           foreach ($file in 'Kestrel.exe', 'site.zip', 'unins000.exe') { if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Kestrel\$file")) { throw "$file is missing" } }
 
       # A release of its own, marked as a prerelease so that "latest" stays the Python package.
+      # shortcut: the link is dead for the minute that the upload takes; upload under a new name and rename if that matters.
       - name: Put it on the download page
         shell: bash
         run: |

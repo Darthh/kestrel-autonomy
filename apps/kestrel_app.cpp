@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -114,7 +115,7 @@ void openOutside(const std::wstring& url) {
 
 class App {
  public:
-  explicit App(const std::filesystem::path& zip) : pack_(zip) {}
+  explicit App(const std::filesystem::path& zip) : zip_(zip), pack_(zip) {}
 
   void open(HINSTANCE instance) {
     WNDCLASSEXW kind{sizeof(kind)};
@@ -241,7 +242,16 @@ class App {
                                     return S_OK;
                                   }).Get(), nullptr);
     view_->Navigate((std::wstring(kSite) + L"live/").c_str());
-    SetTimer(window_, 1, kTurn, nullptr);
+    // Once for each version is enough: the engine keeps the shaders on disk.
+    std::error_code none;
+    if (std::filesystem::last_write_time(rehearsed(), none) < std::filesystem::last_write_time(zip_)) SetTimer(window_, 1, kTurn, nullptr);
+  }
+
+  /** A file among the engine's own that is as old as the last rehearsal. */
+  std::filesystem::path rehearsed() const {
+    ComPtr<ICoreWebView2Environment7> environment;
+    environment_.As(&environment);
+    return std::filesystem::path(text([&](LPWSTR* to) { return environment ? environment->get_UserDataFolder(to) : E_NOINTERFACE; })) / "rehearsed";
   }
 
   /** Open the heavy pages one after the other where nobody sees them, in a process of their own, and close them again. The
@@ -249,7 +259,10 @@ class App {
   void rehearse() {
     if (turn_ == kHeavy.size()) {
       KillTimer(window_, 1);
-      if (stage_) stage_->Close();
+      if (stage_) {
+        stage_->Close();
+        std::ofstream(rehearsed()) << "See rehearse() in apps/kestrel_app.cpp";
+      }
       stage_.Reset();
       return;
     }
@@ -315,6 +328,7 @@ class App {
     return args->put_Response(response.Get());
   }
 
+  std::filesystem::path zip_;
   Pack pack_;
   HWND window_ = nullptr;
   bool whole_ = false;
