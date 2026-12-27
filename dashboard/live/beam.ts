@@ -91,6 +91,8 @@ function redraw() {
 }
 function tick(now: number) {
   frame = 0;
+  // Another tab of the station is open: a flight waits too. resize() goes on when this one is back.
+  if ((window.frameElement as HTMLElement | null)?.hidden) return void (last = 0);
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
   const k = still.matches ? 1 : 1 - Math.exp(-dt * 7);
   let moving = 0;

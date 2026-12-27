@@ -18,6 +18,8 @@ interface KestrelPreset {
   text: string;
 }
 
+/** There is a webview in the Windows app (apps/kestrel_app.cpp) and in no browser. */
+declare var chrome: { webview?: unknown } | undefined;
 /** kestrel_live.js: resolves once the WebAssembly module is instantiated. */
 declare var KestrelLive: (options?: object) => Promise<KestrelModule>;
 /** presets.js: the scenarios offered in the live station, by name. */

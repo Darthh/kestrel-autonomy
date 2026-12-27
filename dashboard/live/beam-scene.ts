@@ -232,7 +232,7 @@ export interface Piece extends Ball {
   limit: number;
   /** When a camera was last near it. */
   seen: number;
-  /** Nothing if it is still being made: then it comes by itself. */
+  /** Nothing if it is still being made. */
   build(): Shape | undefined;
   shape?: Shape;
 }
@@ -920,16 +920,14 @@ export class BeamScene {
    *  landmark out when a camera comes near: a ship takes longer than a picture may. */
   landmarks(packed: ArrayBuffer, arrived: () => void) {
     const worker = new Worker("./landmark-worker.js"),
-      asked = new Set<number>();
+      asked = new Set<number>(),
+      made = new Map<number, LandmarkMesh>();
     return new Promise<void>((ready, fail) => {
       worker.onerror = () => fail(new Error("The landmarks did not load"));
       worker.onmessage = ({ data }: MessageEvent<LandmarkNews>) => {
         if ("error" in data) return fail(new Error(data.error));
         if ("mesh" in data) {
-          const piece = this.marks[data.which];
-          asked.delete(data.which);
-          piece.shape = this.landmark(data.mesh);
-          this.fresh ||= this.shades(piece);
+          made.set(data.which, data.mesh); // for build(), which keeps to its time
           return arrived();
         }
         this.materials(data.materials);
@@ -937,6 +935,12 @@ export class BeamScene {
           // What only shows its detail from close by is too small to see from afar.
           x, y, z, reach: 500, limit: (near > 1800 ? SKYLINE : 8000) * (this.small ? 0.6 : 1), seen: 0,
           build: () => {
+            const mesh = made.get(which);
+            if (mesh) {
+              made.delete(which);
+              asked.delete(which);
+              return this.landmark(mesh);
+            }
             if (!asked.has(which)) worker.postMessage(which);
             asked.add(which);
             return undefined;

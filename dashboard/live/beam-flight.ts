@@ -434,8 +434,15 @@ function undercarriage(parts: MeshPart[], size: number): MeshPart {
   return { name: "Gear", pivot: [0, 0, 0], axis: [0, 1, 0], reach: 0, vertices: new Float32Array(shape.data), indices: Uint32Array.from({ length: shape.data.length / 10 }, (_, i) => i) };
 }
 /** One program draws all aircraft of a scene, and another their jets. */
-const paints = new WeakMap<BeamScene, { craft: Program; plume: Program; explosion: Explosion }>();
+const paints = new WeakMap<BeamScene, { craft: Program; plume: Program; explosion: Explosion }>(),
+  painting = new WeakMap<BeamScene, Promise<void>>();
 const boom = blastShaders("const float ir = 0.;\nfloat clouded(vec2 p) { return 1.; }\nvec3 shown(vec3 rgb,vec3 at) { return air(rgb,at); }\n");
+/** Compile them without holding up the picture: the first time that takes the graphics driver a second or more. */
+async function mix(scene: BeamScene) {
+  const [craft, plume, fire, spark] = [[craftVertex, craftFragment], [plumeVertex, plumeFragment], boom.fire, boom.spark].map(([v, f]) => scene.link(v, f));
+  const ready = await scene.ready({ craft, plume, fire, spark });
+  paints.set(scene, { craft: ready.craft, plume: ready.plume, explosion: new Explosion(scene.gl, { fire: ready.fire, spark: ready.spark }) });
+}
 /** An aircraft in the scene, and its shadow on what lies below. */
 export class Craft implements Actor {
   flight: Flight | null = null;
@@ -464,13 +471,9 @@ export class Craft implements Actor {
     if (!response.ok) throw new Error("This aircraft did not load. Try again, or pick another.");
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
+    if (!painting.has(this.scene)) painting.set(this.scene, mix(this.scene));
+    await painting.get(this.scene);
     if (this.id !== id) return; // another was asked for meanwhile, or it has left
-    if (!paints.has(this.scene)) {
-      const { scene } = this,
-        // All are begun before the first is waited for, so the graphics driver works on them side by side.
-        [craft, plume, fire, spark] = ([[craftVertex, craftFragment], [plumeVertex, plumeFragment], boom.fire, boom.spark] as const).map(([v, f]) => scene.link(v, f)).map((p) => scene.finish(p));
-      paints.set(scene, { craft, plume, explosion: new Explosion(gl, { fire, spark }) });
-    }
     this.clear();
     const reach = [Infinity, -Infinity, Infinity, -Infinity];
     if (Object.hasOwn(jets, id)) parts.push(undercarriage(parts, jets[id].size));

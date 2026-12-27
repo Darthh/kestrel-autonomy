@@ -379,6 +379,10 @@ const pilot = $<HTMLIFrameElement>("pilot");
 const vbat = $<HTMLIFrameElement>("vbat");
 const beam = $<HTMLIFrameElement>("beam");
 const nav = $<HTMLIFrameElement>("nav");
+const simulators = new Map([[pilot, "pilot.html"], [vbat, "vbat.html"], [beam, "beam.html"], [nav, "nav.html"]]);
+const prepare = (simulator: HTMLIFrameElement) => {
+  if (!simulator.hasAttribute("src")) simulator.src = simulators.get(simulator)!;
+};
 const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden && nav.hidden;
 const stationTitle = document.title;
 const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
@@ -414,24 +418,10 @@ function syncWorkspace() {
   tutorial.end();
   play(false);
   modal.close();
-  if (flying) {
-    if (!pilot.hasAttribute("src")) pilot.src = "pilot.html";
-    pilot.contentWindow!.focus();
-    return;
-  }
-  if (searching) {
-    if (!vbat.hasAttribute("src")) vbat.src = "vbat.html";
-    vbat.contentWindow!.focus();
-    return;
-  }
-  if (mapping) {
-    if (!beam.hasAttribute("src")) beam.src = "beam.html";
-    beam.contentWindow!.focus();
-    return;
-  }
-  if (finding) {
-    if (!nav.hasAttribute("src")) nav.src = "nav.html";
-    nav.contentWindow!.focus();
+  const simulator = flying ? pilot : searching ? vbat : mapping ? beam : finding ? nav : null;
+  if (simulator) {
+    prepare(simulator);
+    simulator.contentWindow!.focus();
     return;
   }
   const run = route![1] || batch.dataset.run || "";
@@ -450,8 +440,15 @@ window.addEventListener("hashchange", (e) => {
   if (inStation()) missionHash = new URL(e.oldURL).hash;
   syncWorkspace();
 });
+const workspaces: Record<string, HTMLIFrameElement> = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam, kestrelnav: nav };
+// The app has the files at hand: a simulator starts to load as the pointer comes to its tab.
+if (window.chrome?.webview)
+  $("stationTabs").addEventListener("pointerover", (e) => {
+    const workspace = workspaces[(e.target as HTMLElement).dataset.go ?? ""];
+    if (workspace && workspace !== batch) prepare(workspace);
+  });
 function switchWorkspace(id: string) {
-  const workspace = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam, kestrelnav: nav }[id];
+  const workspace = workspaces[id];
   if (workspace) {
     if (workspace.hidden) location.hash = id;
     else if (workspace !== batch) workspace.contentWindow!.focus();
@@ -1596,6 +1593,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
   },
 
   offline: async () => {
+    if (window.chrome?.webview) throw Error("The app already has every site and aircraft on this PC.");
     if (!navigator.serviceWorker) throw Error("Offline storage needs HTTPS or localhost.");
     const id = rec.plan.site;
     await navigator.serviceWorker.register("offline.js");

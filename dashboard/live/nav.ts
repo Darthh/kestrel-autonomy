@@ -443,6 +443,7 @@ function frame(at: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (at - last) / 1000);
   last = at;
+  if ((window.frameElement as HTMLElement | null)?.hidden) return; // another tab of the station is open
   const held = (code: string) => Number(keys.has(code));
   orbit.yaw += (held("ArrowRight") - held("ArrowLeft")) * 1.4 * dt;
   orbit.pitch = clamp(orbit.pitch + (held("ArrowUp") - held("ArrowDown")) * dt, 0.08, 1.45);

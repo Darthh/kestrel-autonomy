@@ -183,6 +183,86 @@ jobs:
           path: site
           include-hidden-files: true  # Include the public .well-known discovery files.
 
+  app:
+    name: Windows app
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build the program and run it on a small site
+        run: |
+          cmake -S . -B build-app -DKESTREL_APP=ON -DKESTREL_BUILD_TESTS=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build-app --config Release --target kestrel_app
+          if ($LASTEXITCODE) { exit 1 }
+          node --test tools/tests/app.test.ts
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: build-app/Release/Kestrel.exe
+
+  # docs/APP.md. The download always holds the site as main last built it.
+  installer:
+    name: Publish the Windows app
+    needs: [site, app]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INNO: 7.1.1
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: site
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: app
+          path: app
+
+      - name: Make the installer
+        shell: bash
+        run: |
+          mkdir site && tar -xf artifact.tar -C site && rm artifact.tar
+          PYTHONPATH=tools python -m kestrel_tools.app --exe app/Kestrel.exe --site site --out dist/Kestrel
+          nuget install Tools.InnoSetup -Version "$INNO" -OutputDirectory inno > /dev/null
+          export MSYS_NO_PATHCONV=1
+          "inno/Tools.InnoSetup.$INNO/tools/ISCC.exe" /Q "/DFolder=$(cygpath -w "$PWD/dist/Kestrel")" "/DVersion=$(date -u +%Y.%-m.%-d).$GITHUB_RUN_NUMBER" apps/kestrel_app.iss
+          ls -l dist
+
+      - name: Install it, as a visitor would, and look for what it installs
+        run: |
+          Start-Process -Wait dist\Kestrel-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          foreach ($file in 'Kestrel.exe', 'site.zip', 'unins000.exe') { if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Kestrel\$file")) { throw "$file is missing" } }
+
+      # A release of its own, marked as a prerelease so that "latest" stays the Python package.
+      - name: Put it on the download page
+        shell: bash
+        run: |
+          notes="The Windows app, built from $GITHUB_SHA. It is replaced with every change to the site. How it works: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/APP.md"
+          gh release view app > /dev/null 2>&1 || gh release create app --prerelease --target "$GITHUB_SHA" --title "Kestrel for Windows" --notes "$notes"
+          gh release upload app dist/Kestrel-Setup.exe --clobber
+          gh release edit app --notes "$notes"
+
   regression:
     name: Regression report against the base branch
     if: github.event_name == 'pull_request'

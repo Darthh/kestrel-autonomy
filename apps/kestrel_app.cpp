@@ -1,8 +1,9 @@
 // kestrel_app: Kestrel as a Windows program. Its window holds the browser engine that Windows brings along (WebView2).
-// The built site is a zip on the end of the program's own file (python -m kestrel_tools.app puts it there), mapped into
-// memory. Requests to kestrel-autonomy.com are answered out of it, so the pages open without a network. What is not in
-// there goes to the real site, above all /api/: the pages have that site's own address, so accounts, races and shared
-// flights work as they do in a browser. For the same reason it takes no other files than its own.
+// The built site is in site.zip beside the program (python -m kestrel_tools.app writes it), mapped into memory. Requests to
+// kestrel-autonomy.com are answered out of it, so the pages open without a network. What is not in there goes to the real
+// site, above all /api/: the pages have that site's own address, so accounts, races and shared flights work as they do in
+// a browser. For the same reason the program takes no other file than its own. The site is not in the program itself:
+// Windows reads a new program from end to end before it lets it start, which took a quarter of a minute.
 #include <windows.h>
 // Needs windows.h first.
 #include <dwmapi.h>
@@ -30,14 +31,16 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 constexpr std::wstring_view kSite = L"https://kestrel-autonomy.com/";
+constexpr std::array<const wchar_t*, 4> kHeavy{L"live/beam.html", L"live/pilot.html", L"live/vbat.html", L"live/nav.html"};
+constexpr UINT kTurn = 3000;  // milliseconds for each of them
 constexpr COLORREF kGround = RGB(0x10, 0x17, 0x1a);  // the theme-color of the pages
 
-/** The files of a zip that holds them uncompressed, whatever comes before it in the file. */
+/** The files of a zip that holds them uncompressed. */
 class Pack {
  public:
   explicit Pack(const std::filesystem::path& path) {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr);
-    if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Kestrel could not open its own file.");
+    if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("The file site.zip is missing from Kestrel's folder. Install Kestrel again.");
     LARGE_INTEGER size{};
     GetFileSizeEx(file, &size);
     HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
@@ -64,7 +67,7 @@ class Pack {
   }
 
  private:
-  [[noreturn]] static void damaged() { throw std::runtime_error("This copy of Kestrel is not complete. Download it again."); }
+  [[noreturn]] static void damaged() { throw std::runtime_error("The file site.zip in Kestrel's folder is damaged. Install Kestrel again."); }
   std::string_view part(std::size_t at, std::size_t length) const {
     if (at > all_.size() || length > all_.size() - at) damaged();
     return all_.substr(at, length);
@@ -161,7 +164,9 @@ class App {
 
   bool handle(UINT message, LPARAM l) {
     if (!controller_) return false;
-    if (message == WM_SIZE) {
+    if (message == WM_TIMER) {
+      rehearse();
+    } else if (message == WM_SIZE) {
       fit();
     } else if (message == WM_SETFOCUS) {
       controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -206,9 +211,7 @@ class App {
     if (SUCCEEDED(controller_.As(&colored))) colored->put_DefaultBackgroundColor({255, GetRValue(kGround), GetGValue(kGround), GetBValue(kGround)});
     fit();
 
-    const std::wstring everything = std::wstring(kSite) + L"*";
-    view_->AddWebResourceRequestedFilter(everything.c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-    view_->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([this](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) { return answer(args); }).Get(), nullptr);
+    serve(view_.Get(), true);
     view_->add_DocumentTitleChanged(Callback<ICoreWebView2DocumentTitleChangedEventHandler>([this](ICoreWebView2* view, IUnknown*) {
                                       return SetWindowTextW(window_, text([&](LPWSTR* to) { return view->get_DocumentTitle(to); }).c_str()), S_OK;
                                     }).Get(), nullptr);
@@ -238,23 +241,57 @@ class App {
                                     return S_OK;
                                   }).Get(), nullptr);
     view_->Navigate((std::wstring(kSite) + L"live/").c_str());
+    SetTimer(window_, 1, kTurn, nullptr);
   }
 
-  /** Give a page a file of the pack, or leave the request to the network. */
-  HRESULT answer(ICoreWebView2WebResourceRequestedEventArgs* args) {
+  /** Open the heavy pages one after the other where nobody sees them, in a process of their own, and close them again. The
+   *  graphics driver then has their shaders, which take it seconds the first time. Nothing they ask for leaves the PC. */
+  void rehearse() {
+    if (turn_ == kHeavy.size()) {
+      KillTimer(window_, 1);
+      if (stage_) stage_->Close();
+      stage_.Reset();
+      return;
+    }
+    if (stage_) {
+      ComPtr<ICoreWebView2> view;
+      stage_->get_CoreWebView2(&view);
+      view->Navigate((std::wstring(kSite) + kHeavy[turn_++]).c_str());
+      return;
+    }
+    environment_->CreateCoreWebView2Controller(HWND_MESSAGE, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([this](HRESULT made, ICoreWebView2Controller* controller) {
+                                                               if (FAILED(made)) return turn_ = kHeavy.size(), S_OK;
+                                                               stage_ = controller;
+                                                               stage_->put_Bounds({0, 0, 640, 360});
+                                                               ComPtr<ICoreWebView2> view;
+                                                               stage_->get_CoreWebView2(&view);
+                                                               serve(view.Get(), false);
+                                                               return rehearse(), S_OK;
+                                                             }).Get());
+  }
+
+  void serve(ICoreWebView2* view, bool online) {
+    view->AddWebResourceRequestedFilter((std::wstring(kSite) + L"*").c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([this, online](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) { return answer(args, online); }).Get(), nullptr);
+  }
+
+  /** Give a page a file of the pack. Other requests go to the network, or nowhere if the page is not `online`. */
+  HRESULT answer(ICoreWebView2WebResourceRequestedEventArgs* args, bool online) {
     ComPtr<ICoreWebView2WebResourceRequest> request;
     args->get_Request(&request);
-    if (text([&](LPWSTR* to) { return request->get_Method(to); }) != L"GET") return S_OK;
     const std::wstring url = text([&](LPWSTR* to) { return request->get_Uri(to); });
     if (!startsWith(url, kSite)) return S_OK;
+    const bool get = text([&](LPWSTR* to) { return request->get_Method(to); }) == L"GET";
     std::string path;
     for (std::size_t i = kSite.size(); i < url.size() && url[i] != L'?' && url[i] != L'#'; ++i) path += url[i] < 128 ? static_cast<char>(url[i]) : '?';
-    const auto found = pack_.find(path);
-    if (!found) return S_OK;
-    auto [name, data] = *found;
+    const auto found = get ? pack_.find(path) : std::nullopt;
+    // gate.js counts the minutes that someone has used Kestrel for.
+    const bool nowhere = !online && (!found || path == "gate.js");
+    if (!found && !nowhere) return S_OK;
+    auto [name, data] = nowhere ? std::pair<std::string, std::string_view>() : *found;
 
     std::wstring headers = std::wstring(L"Accept-Ranges: bytes\r\nContent-Type: ") + typeOf(name);
-    int status = 200;
+    int status = nowhere ? 404 : 200;
     // Players of sound and film ask for a part.
     ComPtr<ICoreWebView2HttpRequestHeaders> asked;
     request->get_Headers(&asked);
@@ -274,7 +311,7 @@ class App {
     ComPtr<IStream> body;
     body.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(data.data()), static_cast<UINT>(data.size())));
     ComPtr<ICoreWebView2WebResourceResponse> response;
-    environment_->CreateWebResourceResponse(body.Get(), status, status == 206 ? L"Partial Content" : L"OK", headers.c_str(), &response);
+    environment_->CreateWebResourceResponse(body.Get(), status, status == 206 ? L"Partial Content" : status == 404 ? L"Not Found" : L"OK", headers.c_str(), &response);
     return args->put_Response(response.Get());
   }
 
@@ -285,6 +322,9 @@ class App {
   ComPtr<ICoreWebView2Environment> environment_;
   ComPtr<ICoreWebView2Controller> controller_;
   ComPtr<ICoreWebView2> view_;
+  // For rehearse().
+  ComPtr<ICoreWebView2Controller> stage_;
+  std::size_t turn_ = 0;
 };
 }  // namespace
 
@@ -294,7 +334,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
   try {
     std::array<wchar_t, 32768> self{};
     GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size()));
-    App app(self.data());
+    App app(std::filesystem::path(self.data()).replace_filename("site.zip"));
     app.open(instance);
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
