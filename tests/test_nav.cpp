@@ -240,7 +240,8 @@ TEST(NavModel, MeasurementUpdateMatchesTheDenseJosephForm) {
 
 TEST(NavModel, JacobiansMatchFiniteDifferences) {
   const NavState x = movingState();
-  const FilterParams params;
+  FilterParams params;
+  params.drag_k2 = 0.02;
   const Vec3 anchor(30.0, -12.0, -25.0);
   for (const Sensor sensor : {Sensor::Gps, Sensor::Baro, Sensor::Mag, Sensor::Vo, Sensor::Drag, Sensor::PositionFix,
                               Sensor::Range, Sensor::Mag3, Sensor::TerrainHeight, Sensor::Airspeed, Sensor::Flow,

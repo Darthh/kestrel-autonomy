@@ -37,7 +37,8 @@ struct FilterParams {
   Scalar vo_bias_tau = 200.0;
   Scalar scale_rw = 2e-4;   // 1/sqrt(s): lets the scale estimate move slowly
   Scalar wind_rw = 0.08;    // m/s/sqrt(s): gusts and slow wind changes (simulator matches it to the gusts)
-  Scalar drag_k = 0.35;     // 1/s
+  Scalar drag_k = 0.35;     // 1/s, rotor drag
+  Scalar drag_k2 = 0.0;     // 1/m, the airframe's own drag, which grows with the square of airspeed
   Vec3 gyro_extra_noise = Vec3::Zero();  // rad/s per axis, added after a gyro axis fails
   int iterations = 1;       // > 1 turns the ESKF update into an iterated (Gauss-Newton) update
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
@@ -62,6 +63,7 @@ struct Measurement {
                                // TerrainHeight, Lidar: the local terrain plane (c, dh/dn, dh/de);
                                // Anomaly: local field (intercept, nT/m north, nT/m east)
                                // Flow: (range, 0, 0)
+                               // Drag: (rotor speed above that of a hover, as a share of it, 0, 0)
   Vec3 axis = Vec3::Zero();    // Lidar: the beam's direction in the body frame
 };
 
@@ -81,7 +83,8 @@ Measurement baroMeasurement(Scalar altitude, Scalar sigma);
 Measurement magMeasurement(Scalar yaw, Scalar sigma);
 Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps);
 // Horizontal body-frame specific force averaged over the update interval.
-Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma);
+// `rotor_speed` is a share of the speed in a hover: rotor drag grows with it.
+Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma, Scalar rotor_speed = 1.0);
 Measurement positionFixMeasurement(const Vec2& north_east, const Mat2& cov);
 // Distance to `anchor`, whose own position uncertainty `anchor_cov` is folded into the noise.
 Measurement rangeMeasurement(const Vec3& anchor, const Mat3& anchor_cov, Scalar range, Scalar sigma,

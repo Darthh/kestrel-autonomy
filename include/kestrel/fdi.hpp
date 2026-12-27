@@ -36,6 +36,7 @@ class MotorFdi {
   static constexpr double kWindow = 0.05;    // s of IMU history in each residual
   static constexpr double kPersist = 0.02;   // s the same rotor must stay the suspect
   static constexpr double kMinLoss = 0.3;    // share of its modelled thrust a rotor must have lost
+  static constexpr double kAirTime = 0.5;    // s over which it learns the air's own forces and moments
   static constexpr double kMinFit = 0.8;     // share of the residual the single-rotor fit must explain
 
  private:
@@ -50,8 +51,11 @@ class MotorFdi {
   Vec3 J_;
   Eigen::Matrix<double, 4, Eigen::Dynamic> B_;  // thrust and body torques per newton of each rotor
   double t_max_ = 0.0;                          // N per rotor
+  double momentum_ = 0.0;                       // N m s per square root of a rotor's thrust
   int window_, persist_;
   std::deque<Sample> history_;
+  Eigen::Vector4d air_ = Eigen::Vector4d::Zero();  // the residual of a healthy airframe in this air
+  bool settled_ = false;
   int suspect_ = -1, last_ = -1, streak_ = 0, isolated_ = -1;
   double suspect_loss_ = 0.0;
 };

@@ -7,11 +7,11 @@
 namespace kestrel {
 namespace {
 
-constexpr double kAirDensity = 1.225;  // kg/m^3
 constexpr int kSubsteps = 4;
 // Inner-loop gains: attitude error to rate setpoint (1/s), rate error to angular acceleration (1/s).
 constexpr double kAttGain = 6.0, kAttGainYaw = 2.5;
 constexpr double kRateGain = 18.0, kRateGainYaw = 8.0;
+constexpr double kTrimGain = 24.0;  // rate error to torque that builds up (1/s^2), against the air's steady moments
 constexpr double kMaxRate = 3.5, kMaxYawRate = 1.5;  // rad/s setpoint limits
 constexpr double kYawDrag = 6e-4;  // N m s^2: aerodynamic drag on a spinning airframe
 
@@ -43,6 +43,9 @@ Rotorcraft::Rotorcraft(const RotorSpec& spec) : spec_(spec) {
   assumed_ = efficiency_;
   thrust_.assign(static_cast<std::size_t>(n), 0.0);
   model_ = model_avg_ = thrust_;
+  const double r = spec_.rotor_radius;
+  tip_per_root_newton_ = 1.0 / std::sqrt(spec_.propeller.ct * kSeaLevelDensity * kPi * r * r);
+  rotor_inertia_ = 6e-5 * std::pow(r / 0.12, 5);  // a 24 cm propeller and its motor bell, scaled
   updateAllocation();
 }
 
@@ -76,6 +79,7 @@ void Rotorcraft::reportRotor(int i, double efficiency) {
 
 std::vector<double> Rotorcraft::allocate(double thrust, const Vec3& torque) const {
   const int n = spec_.rotors;
+  const double t_max = t_max_ * supply_;
   const Eigen::VectorXd base = alloc_ * Eigen::Vector4d(thrust, torque.x(), torque.y(), 0.0);
   const Eigen::VectorXd yaw = alloc_ * Eigen::Vector4d(0.0, 0.0, 0.0, torque.z());
   const Eigen::VectorXd coll = alloc_ * Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);
@@ -84,19 +88,19 @@ std::vector<double> Rotorcraft::allocate(double thrust, const Vec3& torque) cons
   for (int i = 0; i < n; ++i) {
     if (coll(i) < 1e-9) continue;
     lo = std::max(lo, (0.0 - base(i)) / coll(i));
-    hi = std::min(hi, (t_max_ - base(i)) / coll(i));
+    hi = std::min(hi, (t_max - base(i)) / coll(i));
   }
   const double shift = lo <= hi ? std::clamp(0.0, lo, hi) : 0.5 * (lo + hi);
   Eigen::VectorXd u = base + shift * coll;
   // Then as much of the yaw torque as fits.
   double k = 1.0;
   for (int i = 0; i < n; ++i) {
-    if (yaw(i) > 1e-12) k = std::min(k, std::max(0.0, t_max_ - u(i)) / yaw(i));
+    if (yaw(i) > 1e-12) k = std::min(k, std::max(0.0, t_max - u(i)) / yaw(i));
     if (yaw(i) < -1e-12) k = std::min(k, std::max(0.0, u(i)) / -yaw(i));
   }
   u += std::max(0.0, k) * yaw;
   std::vector<double> out(static_cast<std::size_t>(n));
-  for (int i = 0; i < n; ++i) out[static_cast<std::size_t>(i)] = std::clamp(u(i), 0.0, t_max_);
+  for (int i = 0; i < n; ++i) out[static_cast<std::size_t>(i)] = std::clamp(u(i), 0.0, t_max);
   return out;
 }
 
@@ -110,6 +114,7 @@ void Rotorcraft::wrench(const std::vector<double>& thrust, double& total, Vec3& 
 void Rotorcraft::settle(double yaw) {
   R_ = attitudeFor(Vec3(0.0, 0.0, -1.0), yaw);
   w_.setZero();
+  trim_.setZero();
 }
 
 void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, double thrust_gain, double dt) {
@@ -136,6 +141,11 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
     const Vec3 Jw = J.cwiseProduct(w_);
     const Vec3 rate_err = w_des - w_;
     Vec3 tau_cmd = J.cwiseProduct(Vec3(kRateGain * rate_err.x(), kRateGain * rate_err.y(), kRateGainYaw * rate_err.z())) + w_.cross(Jw);
+    if (spec_.aero && !yaw_lost_) {  // spinning, a steady moment is not steady in the body frame
+      const Vec3 most = Vec3(spec_.arm, spec_.arm, spec_.yaw_moment) * (0.25 * t_max_);
+      trim_ = (trim_ + J.cwiseProduct(rate_err) * (kTrimGain * h)).cwiseMax(-most).cwiseMin(most);
+      tau_cmd += trim_;
+    }
     if (yaw_lost_) {
       // Spinning: the torque arrives a motor lag late, when the body has turned on by w_z tau.
       // Point it where the body will be, or roll and pitch couple into each other.
@@ -153,7 +163,7 @@ void Rotorcraft::stepRotors(const std::vector<double>& throttle, double mass_fac
   const double motor = spec_.motor_tau > 0.0 ? std::min(1.0, h / spec_.motor_tau) : 1.0;
   std::vector<double> cmd(thrust_.size(), 0.0);
   for (std::size_t i = 0; i < cmd.size() && i < throttle.size(); ++i) {
-    cmd[i] = t_max_ * (std::isfinite(throttle[i]) ? std::clamp(throttle[i], 0.0, 1.0) : 0.0);
+    cmd[i] = t_max_ * supply_ * (std::isfinite(throttle[i]) ? std::clamp(throttle[i], 0.0, 1.0) : 0.0);
   }
   thrust_avg_.setZero();
   std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
@@ -168,13 +178,56 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
     model_[i] += (cmd[i] - model_[i]) * motor;
     model_avg_[i] += model_[i] / kSubsteps;
   }
-  double total = 0.0;
-  Vec3 tau;
-  wrench(actual, total, tau);
+  Vec3 force = Vec3::Zero(), tau;
+  if (spec_.aero) {
+    aerodynamics(thrust_gain, h, force, tau);
+  } else {
+    double total = 0.0;
+    wrench(actual, total, tau);
+    force.z() = -total;
+  }
   tau.z() -= kYawDrag * w_.z() * std::abs(w_.z());
   w_ += (tau - w_.cross(J.cwiseProduct(w_))).cwiseQuotient(J) * h;
   R_ = Quat(R_ * expRot(w_ * h)).normalized().toRotationMatrix();
-  thrust_avg_ += -R_.col(2) * (total / mass) / kSubsteps;
+  if (spec_.aero) {
+    thrust_avg_ += R_ * force / (mass * kSubsteps);
+  } else {
+    thrust_avg_ += R_.col(2) * (force.z() / mass) / kSubsteps;
+  }
+}
+
+double Rotorcraft::rotorSpeed() const {
+  if (!spec_.aero) return 1.0;
+  double sum = 0.0;
+  for (const double t : model_avg_) sum += std::sqrt(t / (spec_.mass * kGravity / spec_.rotors));
+  return sum / spec_.rotors;
+}
+
+void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& torque) {
+  const int n = spec_.rotors;
+  const Vec3 u = R_.transpose() * air_;
+  const double hover = spec_.mass * kGravity / n;
+  const double rotor_drag = spec_.drag_k * spec_.mass / n * density_ratio_;  // N per m/s, one rotor at hover speed
+  force = -0.5 * kSeaLevelDensity * density_ratio_ * u.norm() * spec_.body_cda.cwiseProduct(u);
+  torque.setZero();
+  double spin = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double still = thrust_[static_cast<std::size_t>(i)];  // N in still air: the square of rotor speed
+    const double side = i % 2 == 0 ? 1.0 : -1.0, angle = kPi / n + 2.0 * kPi * i / n;
+    const Vec3 arm(spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.arm * std::sin(angle) - spec_.cg.y(), -spec_.rotor_height);
+    const Vec3 v = u + w_.cross(arm);
+    const double tip = tip_per_root_newton_ * std::sqrt(still);
+    const double ratio = still > 0.02 * hover ? spec_.propeller.thrustRatio(-v.z() / tip, v.head<2>().norm() / tip) : 1.0;
+    const double slide = rotor_drag * std::sqrt(still / hover);
+    const Vec3 f(-slide * v.x(), -slide * v.y(), -still * thrust_gain * ratio);
+    force += f;
+    torque += arm.cross(f);
+    torque.z() += side * spec_.yaw_moment * still * density_ratio_;
+    spin -= side * momentumPerRootNewton() * std::sqrt(still);
+  }
+  // The rotors' own angular momentum: precession when the airframe turns, and a yaw kick as they speed up.
+  torque -= w_.cross(Vec3(0.0, 0.0, spin)) + Vec3(0.0, 0.0, (spin - spin_) / h);
+  spin_ = spin;
 }
 
 double groundEffectGain(double height, double rotor_radius) {
@@ -186,7 +239,7 @@ double groundEffectGain(double height, double rotor_radius) {
 double rotorWake(double above, double lateral, const RotorSpec& spec, double mass_factor) {
   if (above <= 0.0) return 0.0;
   const double disc = spec.rotors * kPi * spec.rotor_radius * spec.rotor_radius;
-  const double v_induced = std::sqrt(spec.mass * mass_factor * kGravity / (2.0 * kAirDensity * disc));
+  const double v_induced = std::sqrt(spec.mass * mass_factor * kGravity / (2.0 * Rotorcraft::kSeaLevelDensity * disc));
   // The wake contracts to 1/sqrt(2) of the equivalent disc, then spreads at about 6 degrees;
   // its centreline speed falls as the wake widens (momentum flux is conserved).
   const double r0 = std::sqrt(static_cast<double>(spec.rotors)) * spec.rotor_radius / std::sqrt(2.0);

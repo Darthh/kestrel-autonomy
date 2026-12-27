@@ -363,7 +363,7 @@ def check(actor, aircraft=None, flights=20, seed=1, wind=2.0):
     from .contingency import kestrel_py
     spec = profile(aircraft)
     lines = [f"{k} = {' '.join(map(str, v)) if isinstance(v, list) else v}" for k, v in spec.items() if k != "yaw_moment"]
-    config = "rotor_model = 1\n" + "\n".join(lines) + f"\nyaw_moment = {spec['yaw_moment']}\nwind_speed = {wind}\nwind_gust = {0.3 * wind}\n"
+    config = "rotor_aero = 0\nground_effect = 0\n" + "\n".join(lines) + f"\nyaw_moment = {spec['yaw_moment']}\nwind_speed = {wind}\nwind_gust = {0.3 * wind}\n"
     rng, hover, misses = np.random.default_rng(seed), 1 / spec["thrust_to_weight"], []
     follow = min(1.0, 1 / HZ / SUBSTEPS / spec["motor_tau"])
     for flight in range(flights):

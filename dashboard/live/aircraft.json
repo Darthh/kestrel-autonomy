@@ -202,6 +202,7 @@
       "summary": "Northrop Grumman’s MQ-8B Fire Scout is an uncrewed helicopter built on the Schweizer 333 light helicopter. From 2009 it flew reconnaissance from U.S. Navy frigates and littoral combat ships, landing on their decks without a pilot, until the larger MQ-8C replaced it.",
       "lines": [
         "airframe = multirotor",
+        "rotor_model = 0",
         "cruise_speed = 51",
         "altitude = 300",
         "survey = 200 -1000 5300 1000",
@@ -273,6 +274,7 @@
       "summary": "The MQ-8C Fire Scout is Northrop Grumman’s larger Fire Scout, built on the Bell 407 helicopter. It first flew in 2013 and flies reconnaissance and targeting missions from U.S. Navy ships for up to about 12 hours, roughly twice as long as the MQ-8B.",
       "lines": [
         "airframe = multirotor",
+        "rotor_model = 0",
         "cruise_speed = 50",
         "altitude = 300",
         "survey = 200 -1000 5200 1000",
@@ -1075,6 +1077,7 @@
       "summary": "First-person-view (FPV) quadcopters are racing drones adapted for war, assembled from cheap hobby parts and flown through video goggles. Since 2022 both Russia and Ukraine have built them by the millions to attack troops and vehicles. Fiber-optic versions trail a thin cable kilometres long, so radio jammers cannot stop them.",
       "lines": [
         "airframe = multirotor",
+        "thrust_to_weight = 4",
         "cruise_speed = 30",
         "altitude = 60",
         "survey = 200 -250 3200 250",

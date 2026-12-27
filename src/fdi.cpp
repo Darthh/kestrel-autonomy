@@ -11,6 +11,7 @@ MotorFdi::MotorFdi(const RotorSpec& spec, double mass_factor, double dt)
       persist_(std::max(1, static_cast<int>(std::lround(kPersist / dt)))) {
   const Rotorcraft geometry(spec);  // the mixer matrix, one rotor at a time
   t_max_ = geometry.maxRotorThrust();
+  momentum_ = geometry.momentumPerRootNewton();
   B_.resize(4, spec.rotors);
   for (int i = 0; i < spec.rotors; ++i) {
     std::vector<double> unit(static_cast<std::size_t>(spec.rotors), 0.0);
@@ -28,6 +29,7 @@ bool MotorFdi::update(const Vec3& gyro, const Vec3& accel, const std::vector<dou
   if (isolated_ >= 0) return false;
   if (!armed) {
     history_.clear();
+    settled_ = false;
     streak_ = 0;
     return false;
   }
@@ -54,18 +56,34 @@ bool MotorFdi::update(const Vec3& gyro, const Vec3& accel, const std::vector<dou
     }
   }
   const double span = window_ * dt_;
-  const Vec3 torque = J_.cwiseProduct(predicted * dt_ - (history_.back().gyro - history_.front().gyro)) / span;
+  Vec3 torque = J_.cwiseProduct(predicted * dt_ - (history_.back().gyro - history_.front().gyro)) / span;
+  // As a rotor speeds up, the airframe turns the other way: N m from each over the window.
+  std::vector<double> kick(static_cast<std::size_t>(n), 0.0);
+  for (std::size_t i = 0; i < kick.size(); ++i) {
+    kick[i] = std::copysign(momentum_, B_(3, static_cast<Eigen::Index>(i))) * (std::sqrt(history_.back().model[i]) - std::sqrt(history_.front().model[i])) / span;
+    torque.z() += kick[i];
+  }
   // Residual (modelled minus measured) in newtons of rotor thrust: torques over their lever arms.
   // Vertical air and payload drag disturb the thrust channel, so it counts for half.
+  // Yaw counts for less with rotor momentum: a rotor that stops gives the airframe its spin on top of the torque it no
+  // longer makes, several times as much. It must show, though: gusts that load one side of the airframe hardly turn it.
   constexpr double kThrustWeight = 0.5;
-  const Eigen::Vector4d scale(kThrustWeight, 1.0 / spec_.arm, 1.0 / spec_.arm, 1.0 / spec_.yaw_moment);
-  const Eigen::Vector4d r = scale.cwiseProduct(Eigen::Vector4d(thrust, torque.x(), torque.y(), torque.z()));
+  const double yaw_weight = momentum_ > 0.0 ? 0.15 : 1.0;
+  const Eigen::Vector4d scale(kThrustWeight, 1.0 / spec_.arm, 1.0 / spec_.arm, yaw_weight / spec_.yaw_moment);
+  const Eigen::Vector4d raw = scale.cwiseProduct(Eigen::Vector4d(thrust, torque.x(), torque.y(), torque.z()));
+  // What the air does to the airframe changes slowly, and a rotor stops at once: judge the change.
+  if (!settled_) air_ = raw;
+  settled_ = true;
+  const Eigen::Vector4d r = raw - air_;
   int best = -1;
-  double best_loss = 0.0, best_err = r.squaredNorm();
+  double best_loss = 0.0, best_err = 1.0 - kMinFit;
   for (int i = 0; i < n; ++i) {
     const Eigen::Vector4d c = scale.cwiseProduct(B_.col(i));
-    const double loss = c.dot(r) / c.squaredNorm();
-    const double err = (r - loss * c).squaredNorm();
+    Eigen::Vector4d without = r;  // a rotor that has stopped does not speed up as its commands say
+    without(3) -= scale(3) * kick[static_cast<std::size_t>(i)];
+    const double loss = c.dot(without) / c.squaredNorm();
+    if (momentum_ > 0.0 && without(3) / c(3) < 0.5 * loss) continue;
+    const double err = (without - loss * c).squaredNorm() / std::max(1e-12, without.squaredNorm());  // share it leaves unexplained
     if (loss > 0.0 && err < best_err) {
       best = i;
       best_loss = loss;
@@ -73,9 +91,9 @@ bool MotorFdi::update(const Vec3& gyro, const Vec3& accel, const std::vector<dou
     }
   }
   const double modelled = best >= 0 ? model[static_cast<std::size_t>(best)] : 0.0;
-  const bool fault = best >= 0 && best_err <= (1.0 - kMinFit) * r.squaredNorm() && best_loss > kMinLoss * modelled &&
-                     best_loss > 0.1 * t_max_;
+  const bool fault = best >= 0 && best_loss > kMinLoss * modelled && best_loss > (momentum_ > 0.0 ? 0.2 : 0.1) * t_max_;
   if (!fault) {
+    air_ += (raw - air_) * std::min(1.0, dt_ / kAirTime);
     streak_ = 0;
     return false;
   }

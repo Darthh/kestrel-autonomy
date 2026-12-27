@@ -83,11 +83,12 @@ Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps) {
   return m;
 }
 
-Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma) {
+Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma, Scalar rotor_speed) {
   Measurement m;
   m.sensor = Sensor::Drag;
   m.z = accel_xy;
   m.R = MeasMat::Identity(2, 2) * sq(sigma);
+  m.anchor.x() = rotor_speed - 1.0;
   return m;
 }
 
@@ -209,6 +210,9 @@ Vec3 airVelocityBody(const NavState& x) {
   return x.q.toRotationMatrix().transpose() * (x.v - wind);
 }
 
+// Drag per unit airspeed: the rotors' part, and the airframe's, which grows with speed (as in PX4's drag fusion).
+Scalar dragGain(const FilterParams& params, const Vec3& anchor, const Vec3& air) { return params.drag_k * (1.0 + anchor.x()) + params.drag_k2 * air.norm(); }
+
 }  // namespace
 
 MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, const Vec3& anchor, const Vec3& axis) {
@@ -218,7 +222,7 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, co
     case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
     case Sensor::Mag: return MeasVec::Constant(1, yawOf(x.q.toRotationMatrix()));
     case Sensor::Vo: return x.scale * (x.q.toRotationMatrix().transpose() * x.v) + x.bvo;
-    case Sensor::Drag: return x.ba.head<2>() - params.drag_k * airVelocityBody(x).head<2>();
+    case Sensor::Drag: return x.ba.head<2>() - dragGain(params, anchor, airVelocityBody(x)) * airVelocityBody(x).head<2>();
     case Sensor::PositionFix: return x.p.head<2>();
     case Sensor::Range: return MeasVec::Constant(1, (x.p - anchor).norm());
     case Sensor::Mag3: return x.q.toRotationMatrix().transpose() * magneticFieldNed();
@@ -277,11 +281,13 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
     }
     case Sensor::Drag: {
       const Vec3 air = airVelocityBody(x);
+      Eigen::Matrix<Scalar, 2, 3> D = dragGain(params, anchor, air) * Mat3::Identity().topRows<2>();  // d(drag)/d(air)
+      if (air.norm() > Scalar(1e-6)) D += params.drag_k2 / air.norm() * air.head<2>() * air.transpose();
       H = MeasJac::Zero(2, kNavDim);
-      H.block(0, V, 2, 3) = -params.drag_k * Rt.topRows<2>();
-      H.block(0, TH, 2, 3) = -params.drag_k * skew(air).topRows<2>();
+      H.block(0, V, 2, 3) = -D * Rt;
+      H.block(0, TH, 2, 3) = -D * skew(air);
       H.block(0, BA, 2, 2).setIdentity();
-      H.block(0, W, 2, 2) = params.drag_k * Rt.topLeftCorner<2, 2>();
+      H.block(0, W, 2, 2) = D * Rt.leftCols<2>();
       break;
     }
     case Sensor::PositionFix:

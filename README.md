@@ -68,9 +68,9 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser or a [radar altimeter that sees through false echoes](docs/REFERENCE.md#radar-altimeter-and-false-echoes), optical flow, lidar, and camera-to-orthophoto map matching. |
 | Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes or drifts, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
-| Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Median touchdown error on a pitching deck drops from 0.23 m to 0.006 m; with GPS jammed it drops from 3.3 m to 0.012 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
+| Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Average touchdown error on a pitching deck drops from 0.27 m to 0.007 m; with GPS jammed it drops from 4.3 m to 0.015 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
 | Planning and assurance | A* around no-fly zones and buildings with a 3σ margin, re-planning mid-flight, an onboard lidar map of obstacles the survey lacks, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
-| Airframes | Multirotor, quad-plane and tail-sitter (V-BAT style) models; opt-in 6-DOF rotors, motor failures, cable-slung payload delivery, Dryden turbulence, wing aerodynamics and a battery thermal model. |
+| Airframes | Multirotors with 6-DOF rotors and [per-rotor aerodynamics](docs/REFERENCE.md#rotor-aerodynamics) by default: thrust that changes with airspeed, drag taken from recorded flights, ground effect, wakes and battery sag. Quad-plane and tail-sitter (V-BAT style) models; opt-in motor failures, cable-slung payload delivery, Dryden turbulence, wing aerodynamics and a battery thermal model. |
 | Multi-drone search | CBBA auctions over a lossy radio that hills can block, re-auction on failure, radio relays, cooperative localization, 3-D collision avoidance, radar detect-and-avoid keeping an ASTM F3442 well clear from non-cooperative aircraft with DO-365-style graded alerts and guidance bands, and moving-vehicle tracking with GNN or JPDA association on an optional road grid. |
 | Air traffic and UTM | Strategic 4-D deconfliction of several operators' flights before take-off (delay or re-altitude), replayed ADS-B traffic heard through ADS-B In, and ASTM F3411 Remote ID from every drone. |
 | Electronic warfare | GPS jammers, spoofers, radio jammers and air defenses on the map, switched in time; transit legs route around known jammers. An opt-in radio link budget (path loss, diffraction over hills, fading, jammer burn-through, video downlink) replaces the fixed radio range. On the MAVLink command link, scripted command injection, replay and ground-station hijack attacks, each obeyed without signing and refused with MAVLink 2 signing. |
@@ -151,14 +151,14 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 
 | Scenario | What happens | Result |
 | --- | --- | --- |
-| `nominal` | Full survey, all sensors healthy | 0.43 m horizontal RMSE with GPS; lands within 0.73 m of home |
-| `gps_denied_survey` | GPS jammed for 240 s mid-survey | **6.5 m** worst drift over about 2.2 km without GPS |
-| `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 11.2 m worst drift; the filter stays honest (NEES 3.2) once its noise is inflated |
+| `nominal` | Full survey, all sensors healthy | 0.45 m horizontal RMSE with GPS; lands within 0.80 m of home |
+| `gps_denied_survey` | GPS jammed for 240 s mid-survey | **6.3 m** worst drift over about 2.2 km without GPS |
+| `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 12.6 m worst drift; the filter stays honest (median NEES 2.6) once its noise is inflated |
 | `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home about 64 s after losing VO; lands inside the filter's 3σ |
 | `imu_fault_redundant` | Yaw gyro freezes mid-survey, three navigation channels | Changes to a spare in 0.5 s and **finishes the survey** |
-| `no_compass` | No compass from take-off | Finds its heading from GPS velocity within 15 s and finishes; worst error 3.5 m, against 855 m |
+| `no_compass` | No compass from take-off | Finds its heading from GPS velocity within 15 s and finishes; worst error 2.7 m |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | Terrain matching lets it **finish the survey** |
-| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 28 s |
+| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 30 s |
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
 | `ew_transit` | Known GPS jammer between home and the survey | Transit routes around it: **0 s** without GPS |
 | `map_nav_mission_bay` | VTOL over Mission Bay without GPS or VO | Camera matched to the real aerial photo; lands within 10.5 m |
@@ -288,7 +288,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 
 ## Limitations
 
-- **Simulated by default.** The default vehicle is a point mass with kinematic attitude; the rotor, wing and battery models are opt-in and generic, not tuned to any real airframe.
+- **A generic airframe.** The default multirotor has six degrees of freedom and per-rotor aerodynamics, but its size, propellers and gains are generic; only its drag comes from real flights. VTOLs hover as a point mass, and the wing and battery models are illustrative.
 - **Matched noise.** In simulation the filter knows the simulator's noise models. Real IMU logs need their noise inflated, by a factor chosen per flight.
 - **Recorded sensor drift.** The [IMU benchmark](docs/RECORDINGS.md) resets to a known state every five seconds. Autopilot log comparisons use the autopilot's own estimate and include a simulated ArduPilot log.
 - **Automated test scope.** CI runs the embedded build on the host. PX4 software-in-the-loop tests cover a two-minute GPS-denied survey on Kestrel's estimate and a separate takeoff, hover and landing using the MAVLink HIL protocol.

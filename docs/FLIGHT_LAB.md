@@ -84,7 +84,7 @@ python -m kestrel_tools.mass_flight train --out pilot.pt         # add --aircraf
 python -m kestrel_tools.mass_flight check pilot.pt               # the same policy in the full simulator
 ```
 
-It has Kestrel's rotor physics: motor lag, torques, gyroscopic coupling, rotor drag, steady wind and the ground, at 200 Hz with four substeps. Given the same motor commands for 2 s, it stays within 2 mm of the full simulator on three aircraft.
+It has Kestrel's rotor physics: motor lag, torques, gyroscopic coupling, rotor drag, steady wind and the ground, at 200 Hz with four substeps. Given the same motor commands for 2 s, it stays within 2 mm of the simulator's rotors in still air (`rotor_aero = 0`) on three aircraft. It does not have the [per-rotor aerodynamics](REFERENCE.md#rotor-aerodynamics).
 
 | | RTX 5070 Ti, 1,048,576 drones | Processor, one core, 16,384 drones |
 | --- | --- | --- |

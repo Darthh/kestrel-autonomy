@@ -165,7 +165,12 @@ WindSpec filterWind(const Scenario& s) {
   return w;
 }
 
-FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu_noise_scale) {
+// 1/m, the airframe drag a multirotor's filter allows for beside its rotors' (nav.cpp).
+double bodyDrag(const Scenario& s) {
+  return s.rotor_model && s.airframe == "multirotor" ? s.rotor_spec.bodyDrag() / (1.0 + s.payload_fraction) : 0.0;
+}
+
+FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu_noise_scale, double body_drag) {
   FilterParams p;
   // Short-term rate of change of a Gauss-Markov gust: sqrt(2 sigma^2 / tau), plus a small floor.
   p.wind_rw = std::max(0.02, wind.gust * std::sqrt(2.0 / wind.gust_tau));
@@ -176,6 +181,7 @@ FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu
   p.vo_bias_sigma = spec.vo_bias_sigma;
   p.vo_bias_tau = spec.vo_bias_tau;
   p.drag_k = spec.drag_k;
+  p.drag_k2 = body_drag;
   p.history = std::max(8, static_cast<int>(std::lround(spec.vo_delay * spec.imu_rate)) + 8);
   return p;
 }
@@ -296,7 +302,7 @@ struct AgentSim::State : NavChannel {
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale, bodyDrag(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings || s.onboard_map) {
       if (s.buildings_surveyed) {
@@ -1303,12 +1309,13 @@ bool AgentSim::State::step() {
       // A slung load's cable pulls sideways too, which the rotor-drag model would read as wind.
       const bool fits = s.drag_aiding && !vehicle.tailsitter() && !vehicle.onGround() && !vehicle.wingMode() && height_agl > 2.0 &&
                         !vehicle.slungLoad().attached;
+      const double rotor_speed = vehicle.rotorcraft() != nullptr ? vehicle.rotorcraft()->rotorSpeed() : 1.0;
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
         const Vec3 mean_accel = c.accel_sum / static_cast<double>(std::max(1, c.accel_count));
         c.accel_sum.setZero();
         c.accel_count = 0;
         if (!fits) return;
-        const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma);
+        const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma, rotor_speed);
         c.nav->update(m);
         if (c.reference) c.reference->update(m);
       });
@@ -1664,7 +1671,10 @@ RunResult AgentSim::result() const {
   }
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
-  if (st_->mission.finished() && result.outcome != "failed" && st_->vehicle.onGround() && result.touchdown.t >= 0.0) {
+  // The mission may call it landed, and stop the rotors, a few centimetres up: a last hop in the ground effect.
+  const Vec3& rest = result.final_position;
+  const bool settled = st_->mission.finished() && -rest.z() - st_->terrain.height(rest.x(), rest.y()) < 1.0;
+  if (st_->mission.finished() && result.outcome != "failed" && (st_->vehicle.onGround() || (settled && !result.ship)) && result.touchdown.t >= 0.0) {
     result.landing_error = result.ship ? result.touchdown.deck_offset
                                      : std::hypot(result.final_position.x() - st_->s.home[0], result.final_position.y() - st_->s.home[1]);
   }
@@ -1673,8 +1683,6 @@ RunResult AgentSim::result() const {
     const Vec2 at = result.final_position.head<2>();
     const Buildings* buildings = st_->terrain.buildings();
     const bool hit = buildings != nullptr && buildings->touches(result.final_position, 2.0 * st_->s.rotor_spec.arm);
-    // The mission may call it landed, and stop the rotors, a few centimetres up.
-    const bool settled = st_->mission.finished() && -result.final_position.z() - st_->terrain.height(at.x(), at.y()) < 1.0;
     if (hit || settled || (st_->vehicle.onGround() && result.touchdown.t >= 0.0)) {
       const TerrainPlane ground = st_->terrain.planeAt(at.x(), at.y(), 1.0);
       result.came_down = CameDown{hit ? "building" : toString(coverAt(st_->s.ground_cover, at, 0.0)), std::nullopt,
