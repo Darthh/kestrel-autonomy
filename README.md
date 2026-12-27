@@ -6,7 +6,7 @@
 
 <h1 align="center">Kestrel Autonomy</h1>
 
-<p align="center"><strong>Test drone navigation without GPS.</strong><br>Plan a survey in the browser. Jam the GPS. Watch the estimate drift, and the autonomy decide what to do about it.</p>
+<p align="center"><strong>An open source drone simulator for when things go wrong.</strong><br>Plan a survey in the browser. Jam the GPS, break a sensor, lose a drone. Watch the estimate drift, and the autonomy decide what to do about it.</p>
 
 <p align="center">
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
@@ -162,6 +162,9 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
 | `ew_transit` | Known GPS jammer between home and the survey | Transit routes around it: **0 s** without GPS |
 | `map_nav_mission_bay` | VTOL over Mission Bay without GPS or VO | Camera matched to the real aerial photo; lands within 10.5 m |
+| `camera_fault` | Camera velocity reads 50 % too fast, GPS working | GPS and the IMU outvote the camera; worst error 2.4 m |
+| `swarm_relief` | Three drones, an area five times what one pack covers | Every lane flown once, with battery swaps on the pad |
+| `swarm_formation` | Five drones in a wedge; one drops out | The rest close up and stay 1.2 m RMS from their places |
 
 Across the scenarios where the filter is told the truth, ensemble NEES averages about **3.0** against an ideal of 3.00. The full tables are in [Scenarios and results](docs/REFERENCE.md#scenarios-and-results).
 
