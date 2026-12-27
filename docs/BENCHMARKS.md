@@ -6,20 +6,22 @@ The same drone, the same flights and the same scorer in four open source simulat
 GitHub's ubuntu-24.04 runner, AMD EPYC 9V74 80-Core Processor, 4 threads, 2026-12-27, [run 52136048306](https://github.com/Darthh/kestrel-autonomy/actions/runs/52136048306).
 <!-- /benchmark:machine -->
 
-Kestrel's own survey flights are newer than that run. The first comparison showed it 0.66 m off its lines, behind PX4 and RotorPy, so it now [steers back onto the line by default](REFERENCE.md#corners-at-speed). Its flights repeat exactly, and [a second run of everything](https://github.com/Darthh/kestrel-autonomy/actions/runs/52153484828) gave the same distances for them.
+**Two rows for Kestrel.** RotorPy and Gazebo treat a rotor's thrust as a matter of its speed alone. Kestrel's rotors also feel the air they fly through, as real ones do, so by default it flies differently from them. `rotor_aero = 2` gives it [RotorPy's rotor equations](../THIRD_PARTY_NOTICES.md) instead. That row compares the simulators on the same physics, and the other shows Kestrel as it comes.
 
 **Where Kestrel loses**
 
-- **Corners.** Its worst moment on the survey, 3.8 m off, is a corner. PX4 and RotorPy stay within 3.1 m.
-- **Matching the textbook.** RotorPy and Gazebo stay within 4 mm of the textbook equations on every flight here. Kestrel does not solve those equations: its rotors feel the air they fly through.
+- **Matching the textbook, as it comes.** RotorPy and Gazebo stay within 4 mm of the textbook equations on every flight here, because those are their equations. Kestrel's own rotors do not follow them.
+- **Survey time.** RotorPy is 5 s faster round the survey. It does not slow down for the corners.
 - **Track record.** PX4 flies real drones. Kestrel has flown only simulated ones, and no table here shows that difference.
 
 **Where Kestrel wins**
 
-- **Following a line.** It flies the survey 0.22 m RMS off its lines. PX4 is 0.31 m off and RotorPy 0.43 m.
+- **Following a path.** It flies the survey 0.06 m RMS off its path and never more than 0.5 m, corners included. PX4 is 0.27 m off and 1.2 m at worst, RotorPy 0.40 m and 1.2 m.
 - **Flying on without GPS.** Ten flights end 2.2 m from the last corner (median), against 6.8 m for PX4. Read [the caveat](#losing-gps-part-way): the camera's errors are the kind Kestrel's filter expects.
-- **Climbing like a real propeller.** Within 1.4 points of the wind tunnel at every speed. The others need next to no extra rotor speed, unless RotorPy is lent another drone's figure.
-- **Speed.** 994 times real time, ahead of Project AirSim (739), Gazebo (41) and RotorPy (6).
+- **Climbing like a real propeller**, as it comes. Within 1.4 points of the wind tunnel at every speed. The others need next to no extra rotor speed, unless RotorPy is lent another drone's figure.
+- **Speed.** @@SPEED@@
+
+**A correction.** Until this version the survey was scored from the moment a drone came within 4 m of the first corner. It was then still on its way there, so the worst distance of all four simulators, 3 to 4 m, was only that first moment, and this page called Kestrel's 3.8 m a bad corner. Scoring now starts where each one passes the first corner. The rule is the same for all four, and all four score better for it.
 
 ## The drone and the flights
 
@@ -39,9 +41,9 @@ They do not all model the same things, and no setting makes them:
 
 | | Kestrel | PX4 with Gazebo | RotorPy | Project AirSim |
 | --- | --- | --- | --- | --- |
-| Thrust at a given rotor speed | Falls when climbing, rises when moving forward (blade-element theory) | Constant | Constant. Has a term for climbing, but no figure for this drone | Constant |
+| Thrust at a given rotor speed | Falls when climbing, rises when moving forward (blade-element theory). With RotorPy's rotors: constant | Constant | Constant. Has a term for climbing, but no figure for this drone | Constant |
 | Drag | At each rotor, with rotor speed | At each rotor, with rotor speed | At each rotor, with rotor speed | On the body's sides, with the square of airspeed. Sized here to match at 5 m/s |
-| Motor lag | On thrust | On rotor speed. In PX4's own flights the x500 keeps its 0.0125 s up and 0.025 s down | On rotor speed | On thrust |
+| Motor lag | On thrust. With RotorPy's rotors: on rotor speed | On rotor speed. In PX4's own flights the x500 keeps its 0.0125 s up and 0.025 s down | On rotor speed | On thrust |
 | Its autopilot flies on | Its own estimate from simulated sensors | EKF2's estimate from simulated sensors | The true state | The true state |
 
 ## Flight physics
@@ -58,7 +60,9 @@ No simulator's autopilot flies here. The hover and the climb and descent get fix
 | Holding still as a 5 m/s wind starts, 15 s | 0.693 | 0.407 | 0.000 | 0.065 | 0.001 | 0.415 |
 <!-- /benchmark:physics -->
 
-Three things explain nearly all of it:
+With RotorPy's rotors Kestrel is as close to the textbook as Gazebo is: within 4 mm on every flight. Lend it the inflow figure that "RotorPy, with inflow" has, and it needs the same 4.9 % more rotor speed to climb at 4 m/s. A [test](../tools/tests/test_simulator_benchmarks.py) flies both. So Kestrel solves the equations it is given as well as the others do, and what is left in its own column is its rotors.
+
+Three things explain nearly all of that column and the others:
 
 - **Air through the rotors** is the whole of Kestrel's 8.7 m in the climb. The motors are told to give 10 % more thrust than the weight. In the textbook the drone speeds up for as long as that lasts. In Kestrel, and in RotorPy with inflow, the rotors lose thrust as it rises and the climb levels off. At 5 m/s forward, Kestrel also needs 4 % less rotor speed than in a hover. Nothing here checks that figure against a measurement.
 - **Where drag acts** is the 0.4 m that Kestrel's simple rotors and Project AirSim share in the last three flights. Both put drag at the centre of mass, so it does not tip the drone. Moving the textbook's drag there gives the same 0.4 m.
@@ -80,7 +84,7 @@ Kestrel's propeller has the textbook figures it always has; nothing was fitted t
 
 ## A survey with each simulator's own autopilot
 
-Four lanes of 120 m, 30 m apart, at 20 m height and 5 m/s, in a steady 3 m/s wind from the west. Each simulator flies it as it comes, with the cruise speed set. Scoring runs from the first corner to the last, on the true position. A corner counts as reached within 4 m, which is Kestrel's own setting; PX4 is told the same.
+Four lanes of 120 m, 30 m apart, at 20 m height and 5 m/s, in a steady 3 m/s wind from the west. Each simulator flies it as it comes, with the cruise speed set. Scoring runs from where the drone passes the first corner until it reaches the last, on the true position. A corner counts as reached within 4 m, which is Kestrel's own setting; PX4 is told the same.
 
 <!-- benchmark:survey -->
 | Survey of 570 m at 5 m/s | Off the path, RMS (m) | Off the path, worst (m) | Time (s) | Top speed (m/s) | Energy (Wh) |
@@ -91,10 +95,10 @@ Four lanes of 120 m, 30 m apart, at 20 m height and 5 m/s, in a steady 3 m/s win
 | Project AirSim | 0.79 | 3.53 | 129 | 5.0 | – |
 <!-- /benchmark:survey -->
 
-- **Kestrel** follows the line of each lane and slows for the corner. Before that was its default it aimed at the next corner from wherever it finished the last turn, and flew 0.6 m beside its lines.
+- **Kestrel** follows the line of each lane and slows to under 2 m/s for the corner, where PX4 keeps 2.5 m/s and RotorPy 3.9.
 - **RotorPy** has no missions. It flies a minimum-snap trajectory through the corners, starts at height and at speed, and overshoots the speed limit by a fifth in the turns. Its planner needs a point every 10 m: over 120 m legs it loses precision and the plan is useless.
 - **Project AirSim** flies its `move_on_path_async` with its default look-ahead and gains.
-- **Energy** is what the rotors put into the air, from rotor speed, for PX4 and RotorPy. Kestrel has a battery model instead, set to the same power in a hover, that adds to it with speed. PX4's simulated battery is a timer. Project AirSim has battery models, which were not set up here.
+- **Energy** is what it takes to turn the rotors. For PX4, RotorPy and Kestrel with RotorPy's rotors it goes with the cube of rotor speed, and they agree within 7 %. Kestrel's own rotors need less in forward flight than in a hover (`rotor_merit`), as [makers' data sheets](FLIGHT_LAB.md#aircraft-from-a-data-sheet) say real drones do. All have the same power in a hover. PX4's simulated battery is a timer. Project AirSim has battery models, which were not set up here.
 
 ## Losing GPS part way
 

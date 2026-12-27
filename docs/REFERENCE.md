@@ -1261,6 +1261,8 @@ The flight controller is not told any of this. Its rate loop has an integral ter
 
 What it changed when it became the default: a quad that has lost a rotor spins at about 12 rad/s where the simple drag let it reach 20, wind is harder to estimate because there is less drag to feel, and a helicopter overtaking a drone is met with the tracker that follows turns (`air_tracker = imm`) in `swarm_helo_patrol` and `swarm_air_picture`. The simple model is still there: `rotor_model = 0`.
 
+`rotor_aero = 2` flies on [RotorPy](https://github.com/spencerfolk/rotorpy)'s rotors instead ([notice](../THIRD_PARTY_NOTICES.md)). Thrust goes with the square of rotor speed whatever the air does, less `rotor_climb_k` in a climb and plus `rotor_glide_k` in forward flight, and the motors lag in speed and not in thrust. PX4's Gazebo drones use the same equations, so an aircraft described for either flies the same here: [within 4 mm](BENCHMARKS.md#flight-physics) of them. RotorPy's `k_eta`, `k_d`, `k_z` and `k_h` become `thrust_to_weight`, `drag_k`, `rotor_climb_k` and `rotor_glide_k`: the last three per kilogram, for all rotors together and at hover speed. Its `k_flap` is the same moment as a greater `rotor_height_m`. These rotors do not lose thrust in a climb unless told to, which [real ones do](BENCHMARKS.md#flight-physics).
+
 ## Battlefield platforms
 
 Constructive military simulations such as AFSIM model a battlefield as platforms on sides. The scenario key `platforms` adds them to a swarm (`include/kestrel/platform.hpp`). Each entry is `kind side speed` and a route: `tank red 5 550 -140 550 150` drives from (550, −140) to (550, 150) at 5 m/s and holds there; aircraft give an altitude above home with each point (`jet red 150 0 -2000 300 0 2000 300`). A route of one point is a parked platform.
@@ -1739,7 +1741,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `target_walk` | 0 | People on land wander at this speed (m/s, up to 3), turning every 20 s and keeping inside the survey area and out of buildings. Tracks grow less certain while a person is out of sight |
 | `target_drift` | 0 0 | People in the water drift with the current (m/s north, east) |
 | `rotor_model`, `rotors` | 1, 4 | Six-degree-of-freedom rotor model, quad X or hex X (multirotor airframe only). 0: a point mass with two lags and `drag_k` = 0.35, as every multirotor flew before |
-| `rotor_aero` | 1 | [Rotor aerodynamics](#rotor-aerodynamics) with the rotor model. 0: each rotor gives the thrust it is told to, whatever the air does |
+| `rotor_aero` | 1 | [Rotor aerodynamics](#rotor-aerodynamics) with the rotor model. 0: each rotor gives the thrust it is told to, whatever the air does. 2: RotorPy's rotor equations |
+| `rotor_climb_k`, `rotor_glide_k` | 0, 0 | With `rotor_aero = 2`: thrust lost per m/s of climb (1/s) and gained per squared speed across the rotors (1/m), per kilogram |
 | `rotor_ct`, `rotor_lift` | 0.0125, 0.53 | Static thrust coefficient of a rotor, and its blade solidity times lift slope |
 | `body_cda`, `rotor_height_m` | by arm length | The airframe's drag areas along the nose, sideways and down (m²; 0.012 0.012 0.04 at 0.25 m arms), and the rotors' height above the centre of mass (0.03 m there) |
 | `rotor_merit` | 0 | The propellers' figure of merit in a hover, 0.6 to 0.7 for small ones. Above 0, the rotors' power drains the battery in place of `battery_drain_speed2` |

@@ -172,7 +172,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ### Against other simulators
 
-The same drone on the same flights, scored by the same program. [Where Kestrel loses, what each one models, and how to run it](docs/BENCHMARKS.md).
+The same drone on the same flights, scored by the same program. RotorPy and Gazebo are built on the textbook's rotor equations; Kestrel's own rotors feel the air, as the wind tunnel's do. The second row is Kestrel on RotorPy's equations, to compare like with like. [Where Kestrel loses, what each one models, and how to run it](docs/BENCHMARKS.md).
 
 <!-- benchmark:readme -->
 |  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
@@ -319,4 +319,4 @@ The [full list](docs/REFERENCE.md#limitations-and-next-steps) covers each model'
 
 ## License
 
-Code is distributed under the [MIT License](LICENSE). The filter follows Joan Solà's published error-state formulation. Aircraft models are unarmed visual approximations; third-party names belong to their owners.
+Code is distributed under the [MIT License](LICENSE), with [notices](THIRD_PARTY_NOTICES.md) for what follows other projects' code. The filter follows Joan Solà's published error-state formulation. Aircraft models are unarmed visual approximations; third-party names belong to their owners.
