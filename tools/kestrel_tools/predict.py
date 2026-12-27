@@ -294,8 +294,13 @@ def main(argv=None):
         r = load(path)
         if r.sha256 in recordings:
             print(f"left out: {r.name} is a copy of {recordings[r.sha256].name}")
-        recordings.setdefault(r.sha256, r)
+        elif not len(r.starts(round(a.seconds / r.dt))):
+            print(f"left out: {r.name} never flies that long")
+        else:
+            recordings[r.sha256] = r
     recordings = list(recordings.values())
+    if not recordings:
+        p.error("nothing to work on")
     text = write({**settings(a.profile.read_text(encoding="utf-8")), **settings("\n".join(a.set))})
     notes = a.profile.with_suffix(".fit.json")
     fitted = json.loads(notes.read_text(encoding="utf-8")) if notes.exists() else {}
