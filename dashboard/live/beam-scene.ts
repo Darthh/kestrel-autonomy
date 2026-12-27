@@ -71,7 +71,7 @@ async function get(url: string) {
   if (!response.ok) throw new Error(`Could not load ${url.split("/").pop()} (${response.status})`);
   return response;
 }
-const picture = async (url: string, size?: number) =>
+export const picture = async (url: string, size?: number) =>
   createImageBitmap(await (await get(url)).blob(), size ? { resizeWidth: size, resizeQuality: "high" } : {});
 
 /** Whether a ball at a place may be in the picture. */

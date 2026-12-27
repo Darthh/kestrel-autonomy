@@ -31,7 +31,7 @@ footer a{color:inherit}
   #places button{padding:0 6px}
 }
 @media(max-width:700px){.city{flex:1 0 100%}.city select{flex:1}#controls>button{flex-grow:1}}
-#status.corner{inset:clamp(16px,2.2vw,34px) auto auto 50%;transform:translateX(-50%);width:max-content;padding:8px 12px}
+#status.corner{inset:calc(clamp(16px,2.2vw,34px) + 62px) auto auto 50%;transform:translateX(-50%);width:max-content;padding:8px 12px}
 @media(max-width:700px),(max-height:500px){
   #status.corner{top:150px}
   #places{flex-wrap:nowrap;overflow-x:auto}
@@ -63,6 +63,16 @@ footer a{color:inherit}
 #roster small{font:400 11.5px var(--mono);color:#c9c9cd;text-align:right}
 #join{padding:0 14px 13px;max-width:270px}
 #join a{color:#ff9974}
+#compass{position:absolute;top:clamp(16px,2.2vw,34px);left:0;right:0;margin:auto;width:min(420px,34vw);height:52px;pointer-events:none}
+#mini{position:absolute;left:clamp(12px,2.2vw,34px);bottom:52px;width:clamp(155px,15.5vw,250px);aspect-ratio:3/2;border:1px solid var(--edge-hi)}
+#mini>button{display:block;width:100%;height:100%;min-height:0;padding:0}
+#mini:hover{border-color:var(--accent)}
+:is(#mini-map,#chart){display:block;width:100%;height:100%}
+.zoom{position:absolute;top:0;right:0;display:flex;gap:1px;background:var(--edge-hi)}
+.zoom button{min-width:42px;padding:0 10px;font-size:14px}
+#mini .zoom button{min-width:28px;min-height:28px;padding:0}
+#chart{touch-action:none;cursor:grab}
+#chart:active{cursor:grabbing}
 #flight{position:absolute;inset:0;pointer-events:none}
 #flight dl{display:flex;gap:1px;background:var(--edge-hi)}
 #flight dl div{min-width:104px;padding:8px 14px;background:#0b0b0ce0}
@@ -75,19 +85,12 @@ footer a{color:inherit}
 #instruments .low{color:#ffb020}
 #homeward{display:inline-block;font-style:normal;color:var(--accent)}
 #pfd{display:block;width:100%;border-bottom:1px solid var(--edge-hi)}
-#map{position:absolute;z-index:4;top:calc(50% - 45px);left:50%;transform:translate(-50%,-50%);width:min(900px,calc(100% - 24px),calc((100dvh - 210px)*56/43));aspect-ratio:56/43;overflow:hidden;border:1px solid var(--edge-hi);background:#16263a}
+#map{position:absolute;z-index:4;top:calc(50% - 45px);left:50%;transform:translate(-50%,-50%);width:min(900px,calc(100% - 24px),calc((100dvh - 290px)*56/43));aspect-ratio:56/43;overflow:hidden;border:1px solid var(--edge-hi);background:#16263a}
 /* Beside the instruments and above them. */
 @media(min-width:701px) and (min-height:501px) and (not (pointer:coarse)){
-  .flying #map{left:auto;right:calc(clamp(12px,2.2vw,34px) + 384px);transform:translateY(-50%);max-width:calc(100% - 430px)}
+  .flying #map{top:calc(50% - 3px);width:min(900px,calc((100dvh - 210px)*56/43));left:auto;right:calc(clamp(12px,2.2vw,34px) + 384px);transform:translateY(-50%);max-width:calc(100% - 430px)}
   .flying #people{max-height:max(84px,calc(100% - 510px))}
 }
-#map-photo{display:block;width:100%;height:100%}
-#map span{font:600 12px/1.2 var(--sans);text-shadow:0 0 3px #000,0 0 3px #000,0 0 6px #000;white-space:nowrap}
-#map-towns span,#me{position:absolute}
-#map button{position:absolute;top:0;right:0}
-#me{display:grid;justify-items:center;transform:translate(-50%,-50%)}
-#me path{fill:var(--accent);stroke:#fff;stroke-width:1.8}
-#map #me span{position:absolute;top:100%;padding:2px 6px;background:var(--accent);color:#110d0a;text-shadow:none}
 dt{font:500 10.5px var(--mono);letter-spacing:.06em;color:#b9b9bd}
 dd{font:600 17px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
 .deck{display:flex;gap:1px}
@@ -95,12 +98,12 @@ dd{font:600 17px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:
 /* Too narrow for the buttons in the middle and the instruments side by side. */
 @media(min-width:981px) and (max-width:1400px) and (min-height:501px) and (not (pointer:coarse)){#flight .deck{left:auto;right:calc(clamp(12px,2.2vw,34px) + 384px);transform:none}}
 @media(min-width:701px) and (max-width:980px) and (min-height:501px) and (not (pointer:coarse)){#instruments{bottom:104px}}
-#advice{position:absolute;top:18%;left:50%;transform:translateX(-50%);max-width:90vw;padding:10px 16px;background:#050506d0;border:1px solid var(--edge-hi);font:500 13px var(--mono);text-align:center}
-#crash{position:absolute;top:14%;left:50%;transform:translateX(-50%);z-index:3;display:grid;gap:6px;max-width:90%;padding:12px 20px;text-align:center;background:#1a0d08d9;border-left:3px solid #ff7a45;color:#ffe3d3}
+#advice{position:absolute;top:max(18%,100px);left:50%;transform:translateX(-50%);max-width:90vw;padding:10px 16px;background:#050506d0;border:1px solid var(--edge-hi);font:500 13px var(--mono);text-align:center}
+#crash{position:absolute;top:max(14%,94px);left:50%;transform:translateX(-50%);z-index:3;display:grid;gap:6px;max-width:90%;padding:12px 20px;text-align:center;background:#1a0d08d9;border-left:3px solid #ff7a45;color:#ffe3d3}
 #crash[hidden]{display:none}
 #crash strong{font-size:20px;font-weight:500}
 #crash span{font:15px var(--mono)}
-#flight #race{position:absolute;left:50%;transform:translateX(-50%);top:clamp(16px,2.2vw,34px);border:1px solid var(--edge-hi)}
+#flight #race{position:absolute;left:50%;transform:translateX(-50%);top:calc(clamp(16px,2.2vw,34px) + 60px);border:1px solid var(--edge-hi)}
 .racing #labels{display:none}
 #next,#ghost{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;padding:3px 7px;background:#0b0b0ce6;font:600 12px/1.3 var(--mono);white-space:nowrap}
 /* Over the guide and the list of pilots, which lie where an arrow may point and a long message may reach. */
@@ -146,7 +149,7 @@ dialog::backdrop{background:#000a}
 #leaders small{margin-left:auto;font:inherit;font-variant-numeric:tabular-nums}
 #leaders [aria-current]{color:#ff9974}
 .aircraft-flag{width:16px;height:12px;flex:none;border-radius:1px;outline:1px solid #ffffff1f}
-#guide{position:absolute;z-index:1;top:clamp(96px,10vw,128px);left:clamp(12px,2.2vw,34px);width:max-content;max-width:min(290px,calc(100% - 24px));max-height:calc(100% - 330px);overflow:auto;background:#0b0b0c;border:1px solid var(--edge-hi);font:400 13px/1.4 var(--sans)}
+#guide{position:absolute;z-index:1;top:clamp(96px,10vw,128px);left:clamp(12px,2.2vw,34px);width:max-content;max-width:min(290px,calc(100% - 24px));max-height:calc(100% - 365px);overflow:auto;background:#0b0b0c;border:1px solid var(--edge-hi);font:400 13px/1.4 var(--sans)}
 #guide summary{padding:11px 14px;font:500 12px var(--mono);letter-spacing:.04em;cursor:pointer}
 #guide summary:hover{color:var(--accent)}
 #guide summary:focus-visible{outline:2px solid #ff9974;outline-offset:-3px}
@@ -158,11 +161,16 @@ dialog::backdrop{background:#000a}
 #guide li b{display:flex;gap:3px;font-weight:600}
 #guide ul+p{margin-top:9px}
 @media(max-width:1180px){#guide{max-height:calc(100% - 420px)}}
+/* The corner is free only while flying, or beside the controls of the map on a wide screen. */
+@media(max-width:1790px){body:not(.flying) #mini{display:none}}
+@media(max-width:1230px){#mini{bottom:104px}}
+@media(max-width:700px),(max-height:500px),(pointer:coarse){#mini{display:none}}
 kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1c1c1f;font:500 11.5px/1.5 var(--mono);text-align:center}
 .flying #guide .on-map,body:not(.flying) #guide .in-flight,.winged #guide .hovers,body:not(.winged) #guide .wings{display:none}
 @media not all and (pointer:coarse){#guide .touch{display:none}}
 @media(pointer:coarse){#guide .keys{display:none}}
 @media(max-width:700px){
+  #compass{top:58px;left:auto;right:12px;width:172px}
   #guide{max-height:max(42px,calc(100% - 396px))}
   #hangar form{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(100px,1fr) auto;height:min(730px,calc(100dvh - 26px));padding:16px}
   #kinds{width:auto}
@@ -192,6 +200,8 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
   #flight #instruments div:nth-last-child(-n+2){flex-basis:18%}
   #instruments dd{font-size:12.5px}
   #controls{bottom:38px}
+  #compass{top:56px}
+  #flight #race{top:112px}
   #guide{top:12px;left:auto;right:12px;max-height:calc(100% - 180px)}
   #people{top:12px;right:320px;max-height:calc(100% - 180px)}
 }

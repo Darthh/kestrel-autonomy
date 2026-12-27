@@ -24,6 +24,22 @@
             <div class="readout"><span id="status" role="status">Ready</span><span id="clock">00:00</span></div>
             <div class="location"><i></i><span id="locality">Donetsk Oblast, Ukraine</span></div>
             <div id="cameraName"></div>
+            <details id="guide">
+              <summary>Controls</summary>
+              <dl>
+                <div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd id="ahead">Faster, slower</dd></div>
+                <div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Left, right</dd></div>
+                <div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Turn the drone</dd></div>
+                <div><dt><kbd>Q</kbd><kbd>E</kbd></dt><dd id="vertical">Climb, descend</dd></div>
+                <div><dt>Drag</dt><dd>Look around</dd></div>
+                <div><dt>Scroll, <kbd>+</kbd><kbd>−</kbd></dt><dd>Zoom</dd></div>
+                <div><dt><kbd>B</kbd></dt><dd>Heat in white or black</dd></div>
+                <div><dt><kbd>M</kbd></dt><dd>Map</dd></div>
+                <div><dt><kbd>Enter</kbd></dt><dd>Fly, pause</dd></div>
+                <div><dt><kbd>R</kbd></dt><dd>Restart</dd></div>
+              </dl>
+              <p>Ping marks the place under the cross, here and on the maps.</p>
+            </details>
           </div>
           <div class="top right">
             <div class="readout">
@@ -38,13 +54,21 @@
             </svg>
             <span id="objective"></span><strong id="range"></strong>
           </button>
-          <button id="mark" title="Mark what the cross is on (X)" hidden>Mark for HIMARS <kbd>X</kbd></button>
-          <button id="mini" aria-label="Open the 40 by 40 kilometre flight map" title="Flight map (M)">
-            <canvas id="inset" width="440" height="296"></canvas>
-            <span
-              ><svg><use href="assets/icons.svg#map-2" /></svg>Map <kbd>M</kbd></span
-            >
-          </button>
+          <div id="sensors" role="group" aria-label="Sensors">
+            <button id="camera" title="Daylight picture. Press again to look ahead (C)">Camera <kbd>C</kbd></button>
+            <button id="infrared">Infrared <kbd>I</kbd></button>
+            <button id="ping" title="Mark the place under the cross (P)">Ping <kbd>P</kbd></button>
+            <button id="mark" title="Mark what the cross is on (X)" hidden>Mark for HIMARS <kbd>X</kbd></button>
+          </div>
+          <div id="mini">
+            <button id="enlarge" aria-label="Open the 40 by 40 kilometre flight map" title="Flight map (M)">
+              <canvas id="inset" width="440" height="296"></canvas>
+              <span
+                ><svg><use href="assets/icons.svg#map-2" /></svg>Map <kbd>M</kbd></span
+              >
+            </button>
+            <div class="zoom"><button value="0.7" aria-label="Zoom in" title="Zoom in">+</button><button value="1.4286" aria-label="Zoom out" title="Zoom out">−</button></div>
+          </div>
           <div id="sharkStrip">
             <div><span>Slant range</span><strong id="sharkRange"></strong></div>
             <div>
@@ -76,11 +100,6 @@
               <b></b>
             </div>
           </div>
-          <div id="cue">
-            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
-            <span><kbd>←</kbd><kbd>→</kbd> Turn</span>
-            <span><kbd>Q</kbd><kbd>E</kbd> <span id="vertical">Climb / descend</span></span>
-          </div>
           <span id="warning" role="status" hidden></span>
           <span id="groundCue" role="status" hidden>Press Q or lift the left stick to take off.</span>
           <div class="sr" id="readings"></div>
@@ -97,9 +116,9 @@
         </div>
       </section>
       <div class="toolbar" role="group" aria-label="Flight controls">
-        <button id="run" class="primary" title="Fly or pause (P)" disabled>
+        <button id="run" class="primary" title="Fly or pause (Enter)" disabled>
           <svg><use id="runIcon" href="assets/icons.svg#player-play" /></svg><span id="runLabel">Fly</span
-          ><kbd>P</kbd>
+          ><kbd>Enter</kbd>
         </button>
         <button id="reset" aria-label="Restart flight" title="Restart flight (R)" disabled>
           <svg><use href="assets/icons.svg#refresh" /></svg>
@@ -214,7 +233,7 @@
           </p>
           <ol>
             <li>Fly over the front to the circle. Set <strong>Speed</strong> to 3× or 10× for the long stretches.</li>
-            <li>Search with the camera: drag to look, scroll to zoom, <kbd>T</kbd> for thermal. The Buk’s engine is hot.</li>
+            <li>Search with the camera: drag to look, scroll to zoom, <kbd>I</kbd> for infrared. The Buk’s engine is hot.</li>
             <li>Put the cross on it, zoom in until you can tell what it is, and press <kbd>X</kbd> to mark it for HIMARS.</li>
             <li>The rocket hits 30 seconds later. Then fly home. The V-BAT lands itself.</li>
           </ol>
@@ -265,8 +284,12 @@
             <dd>Drag the view / scroll or + −</dd>
           </div>
           <div>
-            <dt>Recentre camera / thermal (V-BAT, Mavic 3T, Reaper)</dt>
-            <dd>C or double-click / T</dd>
+            <dt>Daylight camera, then recentre / infrared (V-BAT, Mavic 3T, Reaper)</dt>
+            <dd>C / I</dd>
+          </div>
+          <div>
+            <dt>Heat in white or black / ping the place under the cross</dt>
+            <dd>B / P</dd>
           </div>
           <div>
             <dt>Mark for HIMARS (V-BAT mission)</dt>
@@ -274,7 +297,7 @@
           </div>
           <div>
             <dt>Fly or pause / restart</dt>
-            <dd>P / R</dd>
+            <dd>Enter / R</dd>
           </div>
           <div>
             <dt>Map / mission / fullscreen / hide HUD</dt>
@@ -319,17 +342,20 @@
           <button class="close" aria-label="Close flight map">×</button>
         </header>
         <div class="plan">
-          <canvas
-            id="overview"
-            width="960"
-            height="960"
-            aria-label="40 km square flight map. Choose a new starting point or use the site list."
-          ></canvas>
+          <div class="sheet">
+            <canvas
+              id="overview"
+              width="960"
+              height="960"
+              aria-label="40 km square flight map. Choose a new starting point or use the site list."
+            ></canvas>
+            <div class="zoom"><button value="0.7" aria-label="Zoom in" title="Zoom in">+</button><button value="1.4286" aria-label="Zoom out" title="Zoom out">−</button></div>
+          </div>
           <div>
             <h3>40 × 40 km</h3>
             <p>
-              Choose a point or a town. Gold markers are towns and districts. Scroll to zoom in on streets, parks, lakes
-              and hills. Squares are 5 km wide, and smaller when zoomed in. Red is held by Russian troops: an approximate
+              Choose a point or a town. Gold markers are towns and districts. Scroll or press + and − to
+              zoom in on streets, parks, lakes and hills. Squares are 5 km wide, and smaller when zoomed in. Red is held by Russian troops: an approximate
               front line from December 2026.
             </p>
             <label>Launch site<select id="site"></select></label>

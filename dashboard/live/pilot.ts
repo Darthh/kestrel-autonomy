@@ -14,9 +14,11 @@ import {
   courseLength,
   pad,
 } from "./pilot-model.ts";
-import type { CameraPose, DroneName, FlightMode, MapLabel, MapView, PilotWasm, Site, Sticks } from "./pilot-model.ts";
+import type { CameraPose, DroneName, FlightMode, MapLabel, PilotWasm, Site, Sticks } from "./pilot-model.ts";
 import { FlightScene, prepare } from "./pilot-scene.ts";
-import { drawHud, drawMap, target } from "./pilot-hud.ts";
+import { drawHud, drawMap, target, zoomSmall } from "./pilot-hud.ts";
+import { wheeled, zoomMap } from "./compass.ts";
+import type { MapView } from "./compass.ts";
 import { Strike } from "./pilot-strike.ts";
 import { distance, clock } from "./geography.ts";
 import { AGAIN, countdown } from "./touchdown.ts";
@@ -59,6 +61,8 @@ const look = { pan: 0, zoom: 1 };
 /** Where a throttle that stays put stands, and how many times faster than real time the flight runs. */
 let throttle = 0,
   pace = 1;
+/** How the infrared picture shows heat: in white or in black. */
+let hot = "wht";
 /** The share of the pixels along each side that is drawn, and how many more pictures came late than in time. */
 let sharp = 1,
   late = 0;
@@ -158,6 +162,20 @@ function mark() {
     look.zoom = clamp((look.zoom * point!.range * view.clientWidth) / shown.focal / 190, 1, f.drone.zoom);
     setPace(1);
   }
+  draw(true);
+}
+/** Keep the place that the camera's cross lies on. */
+function ping() {
+  const point = f.outcome ? null : target(f, shown.axes);
+  if (!point) return;
+  f.pings.push(point);
+  draw(true);
+}
+/** Change to the infrared picture, or back to daylight. */
+function sense(infrared: boolean) {
+  screen.dataset.ir = infrared && f.drone.thermal ? hot : "";
+  $("camera").setAttribute("aria-pressed", String(!screen.dataset.ir));
+  $("infrared").setAttribute("aria-pressed", String(!!screen.dataset.ir));
   draw(true);
 }
 function setPace(value: number) {
@@ -334,7 +352,6 @@ function tick(now: number) {
 function status() {
   screen.classList.toggle("flying", running);
   $("groundCue").hidden = !f.grounded;
-  $("cue").hidden = f.grounded || !!f.outcome;
   $("status").textContent = f.outcome
     ? f.wreck ? "Crashed" : "Mission complete"
     : running
@@ -454,7 +471,11 @@ function selectDrone() {
   look.pan = 0;
   look.zoom = 1;
   if (d === drones.shark) updateStops();
-  screen.dataset.ir = d.id === drones.reaper.id ? "wht" : "";
+  $("ahead").textContent = d.throttle ? "Faster, slower" : "Forward, back";
+  $<HTMLButtonElement>("infrared").disabled = !d.thermal;
+  $("infrared").title = d.thermal ? "Infrared picture (I)" : "This drone has no infrared camera";
+  hot = "wht";
+  sense(d.id === drones.reaper.id);
 }
 function updateStops() {
   for (const button of $("sharkStops").children as HTMLCollectionOf<HTMLButtonElement>)
@@ -506,7 +527,7 @@ $<HTMLSelectElement>("drone").onchange = () => {
 $<HTMLSelectElement>("mode").onchange = () => {
   if (!f) return;
   f.mode = $<HTMLSelectElement>("mode").value as FlightMode;
-  $("vertical").textContent = f.mode === "fpv" ? "Throttle" : "Climb / descend";
+  $("vertical").textContent = f.mode === "fpv" ? "Throttle" : "Climb, descend";
   changeTilt(f.mode === "fpv" ? 18 : f.drone.angle);
   screen.focus();
 };
@@ -524,10 +545,15 @@ $<HTMLSelectElement>("hour").onchange = () => {
   draw(true);
   screen.focus();
 };
-$("mark").onclick = () => {
-  mark();
-  screen.focus();
-};
+// A press of the button that is on already looks ahead again.
+const daylight = () => (screen.dataset.ir ? sense(false) : recentre());
+for (const [id, act] of Object.entries({ camera: daylight, infrared: () => sense(!screen.dataset.ir), ping, mark }))
+  $(id).onclick = () => {
+    act();
+    screen.focus();
+  };
+// After a click the keys belong to the drone again.
+$("guide").onclick = (e) => e.detail && screen.focus();
 $<HTMLInputElement>("tilt").oninput = () => changeTilt($<HTMLInputElement>("tilt").value);
 $<HTMLInputElement>("tilt").onchange = () => screen.focus();
 $("sound").onclick = () => {
@@ -570,7 +596,30 @@ function openMap() {
   $<HTMLDialogElement>("mapPanel").showModal();
   preview();
 }
-$("mapButton").onclick = $("mini").onclick = openMap;
+$("mapButton").onclick = $("enlarge").onclick = openMap;
+const small = (by: number) => {
+  zoomSmall(f, by);
+  draw(true);
+};
+$("mini").addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    if (scene) small(wheeled(e));
+  },
+  { passive: false }
+);
+/** Zoom the overview about a point, or about the pin. */
+function zoomOverview(by: number, u = clamp((pin.x - mapView.x) / mapView.size, -0.5, 0.5), v = clamp((mapView.y - pin.y) / mapView.size, -0.5, 0.5)) {
+  mapView = zoomMap(mapView, by, u, v, 1500, [WIDTH, WIDTH]);
+  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
+}
+for (const [box, zoom] of [[$("mini"), small], [$("mapPanel"), zoomOverview]] as const)
+  for (const button of box.querySelectorAll<HTMLButtonElement>(".zoom button"))
+    button.onclick = () => {
+      zoom(Number(button.value));
+      if (box === $("mini")) screen.focus();
+    };
 // Map coordinates under the pointer, as offsets from the canvas centre in metres.
 function mapPoint(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
@@ -582,12 +631,8 @@ $<HTMLCanvasElement>("overview").addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    // Zoom about the pointer: the ground under it stays put.
-    const { u, v, x, y } = mapPoint(e);
-    const size = clamp(mapView.size * Math.exp(e.deltaY * 0.0015), 1500, WIDTH),
-      edge = HALF - size / 2;
-    mapView = { size, x: clamp(x - u * size, -edge, edge), y: clamp(y + v * size, -edge, edge) };
-    mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
+    const { u, v } = mapPoint(e);
+    zoomOverview(wheeled(e), u, v);
   },
   { passive: false }
 );
@@ -678,9 +723,10 @@ window.addEventListener("keydown", (e) => {
   if (modal()) {
     if (e.code === "KeyM" && $<HTMLDialogElement>("mapPanel").open) $<HTMLDialogElement>("mapPanel").close();
     if (e.code === "KeyG" && $<HTMLDialogElement>("brief").open) $<HTMLDialogElement>("brief").close();
+    if (/^(Equal|NumpadAdd|Minus|NumpadSubtract)$/.test(e.code) && $<HTMLDialogElement>("mapPanel").open) zoomOverview(/Equal|Add/.test(e.code) ? 0.7 : 1 / 0.7);
     return;
   }
-  if ((e.target as Element).matches("select,input") || ((e.target as Element).matches("button") && e.code === "Space"))
+  if ((e.target as Element).matches("select,input") || ((e.target as Element).matches("button,summary") && /^(Space|Enter)$/.test(e.code)))
     return;
   if (movement.includes(e.code)) {
     e.preventDefault();
@@ -691,8 +737,11 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.repeat && !e.code.startsWith("Bracket")) return;
   switch (e.code) {
-    case "KeyP":
+    case "Enter":
       $<HTMLButtonElement>("run").click();
+      break;
+    case "KeyP":
+      ping();
       break;
     case "KeyR":
       restart();
@@ -706,15 +755,15 @@ window.addEventListener("keydown", (e) => {
     case "KeyG":
       $("mission").click();
       break;
-    case "KeyT":
-      if (f.drone.thermal) {
-        const modes = ["", "wht", "bht"];
-        screen.dataset.ir = modes[(modes.indexOf(screen.dataset.ir ?? "") + 1) % 3];
-        draw(true);
-      }
+    case "KeyI":
+      sense(!screen.dataset.ir);
+      break;
+    case "KeyB":
+      hot = hot === "wht" ? "bht" : "wht";
+      sense(!!screen.dataset.ir);
       break;
     case "KeyC":
-      recentre();
+      daylight();
       break;
     case "KeyX":
       mark();
@@ -807,6 +856,7 @@ try {
   const [terrain, wasm] = await Promise.all([Plains.load($<HTMLSelectElement>("drone").value === "vbat" ? pad : starts[0]), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
   if (!wasm._kl_pilot_reset) throw Error("Refresh the station to load the new flight engine.");
   terrain.engine = wasm;
+  $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:1001px) and (min-height:761px)").matches;
   f = new Flight(wasm, terrain);
   f.mode = $<HTMLSelectElement>("mode").value as FlightMode;
   f.wind = Number($<HTMLSelectElement>("weather").value);

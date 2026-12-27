@@ -1,5 +1,6 @@
 // The page of V-BAT Sim: the pilot's hands, the pictures of the scene and the radar, the contacts and the radio. The patrol itself is vbat-model.ts.
 import type { Vec3 } from "./beam-model.ts";
+import { drawCompass } from "./compass.ts";
 import { burst, shining } from "./explosion.ts";
 import { countdown } from "./touchdown.ts";
 import { ALERTS, BOX, CELL, DECK, DRONE, FOOT, KNOT, NM, Patrol, TYPES, apart, bearing, clamp, compass, position, wrap } from "./vbat-model.ts";
@@ -32,6 +33,8 @@ let axesNow: Axes = axes(0),
   lens: [number, number] = [1, 1],
   eye: Vec3 = [0, 0, 0];
 
+/** Where the picture looks. */
+const facing = () => (patrol.camera.on ? patrol.camera.az : patrol.drone.heading + chase.around);
 /** Before the first launch the orders fill the screen. */
 const briefed = () => $("brief").hidden;
 const aloft = () => ["launch", "flying", "landing"].includes(patrol.phase);
@@ -231,6 +234,7 @@ function drawOverlay() {
   ctx.setTransform(dense, 0, 0, dense, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!briefed()) return;
+  drawCompass(ctx, w / 2, $("scope").offsetLeft, Math.min(420, w * 0.4), facing(), drone.heading);
   ctx.shadowColor = "#000";
   ctx.shadowBlur = 3;
   ctx.textBaseline = "middle";
@@ -269,7 +273,7 @@ function drawOverlay() {
     if (!p || p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) {
       if (!picked) continue;
       // Off the screen: point the way to it.
-      const turn = wrap(bearing(drone, at) - (camera.on ? camera.az : drone.heading + chase.around)),
+      const turn = wrap(bearing(drone, at) - facing()),
         [left, right] = w > 820 ? [300, 390] : [12, 60]; // beside the panels
       label(turn > 0 ? `${own.id} ▶` : `◀ ${own.id}`, turn > 0 ? w - right : left, h * 0.42, TONES[own.status]);
       continue;
@@ -711,6 +715,15 @@ async function start() {
   overlay.addEventListener("wheel", (e) => {
     e.preventDefault();
     zoom(Math.exp(clamp(e.deltaY, -60, 60) * 0.005));
+  }, { passive: false });
+  let rolled = 0;
+  radar.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    // A notch of a wheel is one range, and so is a stroke on a touchpad.
+    rolled = Math.sign(e.deltaY) === Math.sign(rolled) ? rolled + e.deltaY : e.deltaY;
+    if (Math.abs(rolled) < 50) return;
+    range = RANGES[clamp(RANGES.indexOf(range) + Math.sign(rolled), 0, RANGES.length - 1)];
+    rolled = 0;
   }, { passive: false });
   radar.addEventListener("click", (e) => {
     const c = radar.clientWidth / 2,

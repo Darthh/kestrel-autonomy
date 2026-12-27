@@ -1,11 +1,13 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
 import { Cockpit } from "./beam-cockpit.ts";
 import { BeamCamera } from "./beam-effects.ts";
-import { CITIES, LANDMARKS, Labels } from "./beam-labels.ts";
+import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
+import { Chart } from "./beam-map.ts";
 import { People } from "./beam-people.ts";
 import { COURSES } from "./beam-race.ts";
 import { BeamScene } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
+import { drawCompass, wheeled } from "./compass.ts";
 
 /** The two areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
@@ -60,6 +62,9 @@ let scene: BeamScene,
   labels: Labels,
   cockpit: Cockpit,
   people: People,
+  /** The map in the corner, and the large one. */
+  mini: Chart,
+  chart: Chart,
   /** Where the one that the camera goes with was a frame ago. */
   leader: View["target"] | null = null,
   shown: Shot | undefined,
@@ -78,8 +83,8 @@ function fail(error: unknown) {
   status.hidden = false;
 }
 
-/** What lies on the map, where no label goes. */
-const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments")];
+/** What lies over the picture, where no label goes. */
+const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments"), $("mini"), $("compass")];
 // Draw only while something changes, so a still view costs nothing.
 function redraw() {
   if (!frame && scene) frame = requestAnimationFrame(tick);
@@ -135,8 +140,10 @@ function tick(now: number) {
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
   people.report(cockpit.flight?.crashed ? null : cockpit.flight, now);
-  if (!$("map").hidden) here();
   last = moving || traffic || flying || near || led ? now : 0;
+  // Ten times a second is enough for the maps, and the last picture always counts.
+  if (!last || now - mapped > 90) here(shot, now);
+  bearings(shot);
   if (last) redraw();
 }
 /** Names go on moving over a view that is not drawn again, as far off or from high up. */
@@ -209,45 +216,84 @@ function names() {
   $("company").hidden = !labels.marks.some(({ kind }) => kind === "company");
 }
 
-/** Where a point lies on the flat map, for the style of what marks it. */
-function pin(mark: HTMLElement, x: number, y: number) {
-  const [east, north] = half();
-  Object.assign(mark.style, { left: `${(50 + (50 * x) / east).toFixed(2)}%`, top: `${(50 - (50 * y) / north).toFixed(2)}%` });
-}
-/** Show one's own place on the flat map: the aircraft, or else what the camera looks at. */
-function here() {
+/** When the maps were last drawn. */
+let mapped = 0;
+/** One's own place on the maps: the aircraft, or else what the camera looks at. */
+function self() {
   const { flight } = cockpit,
     [x, y] = flight?.p ?? view.target;
-  pin($("me"), x, y);
-  $("me").querySelector("svg")!.style.transform = `rotate(${(flight ?? view).yaw.toFixed(3)}rad)`;
+  return { x, y, heading: (flight ?? view).yaw };
 }
-/** The flat map of the area, on M. A flight goes on below it. */
-function chart(open = $("map").hidden) {
+function here({ forward, lens }: Shot, now: number) {
+  const me = { ...self(), yaw: Math.atan2(forward[0], forward[1]), half: Math.atan(1 / lens[0]) };
+  mapped = now;
+  mini.centre(me.x, me.y);
+  mini.draw(me);
+  chart.draw(me);
+}
+/** The compass, for where the picture looks. */
+function bearings({ forward }: Shot) {
+  const compass = $<HTMLCanvasElement>("compass"),
+    dense = Math.min(2, devicePixelRatio),
+    wide = compass.clientWidth,
+    ctx = compass.getContext("2d")!;
+  [compass.width, compass.height] = [Math.round(wide * dense), Math.round(compass.clientHeight * dense)]; // which also clears it
+  ctx.scale(dense, dense);
+  drawCompass(ctx, wide / 2, 0, wide, Math.atan2(forward[0], forward[1]), cockpit.flight?.yaw);
+}
+/** Open or close the large map, on M. A flight goes on below it. */
+function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
+  $("mini").hidden = open;
   for (const button of document.querySelectorAll("[data-map][aria-pressed]")) button.setAttribute("aria-pressed", String(open));
-  if (open) here();
+  mapped = 0;
+  redraw();
+}
+/** The wheel and the two buttons over a map zoom it. */
+function zoomable(map: Chart, by: (factor: number, e?: WheelEvent) => void) {
+  const box = map.canvas.closest("section")!,
+    apply = (factor: number, e?: WheelEvent) => {
+      by(factor, e);
+      mapped = 0;
+      redraw();
+    };
+  box.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    apply(wheeled(e), e);
+  }, { passive: false });
+  for (const button of box.querySelectorAll<HTMLButtonElement>("[data-zoom]")) button.onclick = () => apply(Number(button.dataset.zoom));
 }
 function charted() {
-  $<HTMLImageElement>("map-photo").src = scene.area.path + "whole-small.webp";
-  for (const { name, at } of CITIES) {
-    const place = spot(...at);
-    if (!place) continue;
-    const town = document.createElement("span");
-    town.textContent = name;
-    pin(town, ...place);
-    town.style.transform = `translate(-${town.style.left},-${town.style.top})`; // near an edge the name lies inside it
-    $("map-towns").append(town);
-  }
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-map]")) button.onclick = () => chart();
+  const { area } = scene,
+    towns = [CITIES, TOWNS].flatMap((list) => list.flatMap(({ name, at }) => {
+      const place = spot(...at);
+      return place ? [{ name, x: place[0], y: place[1], small: list === TOWNS }] : [];
+    }));
+  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, 8000, redraw);
+  chart = new Chart($<HTMLCanvasElement>("chart"), area, towns, area.meta.size[0], redraw);
+  zoomable(mini, (factor) => mini.zoom(factor));
+  // The wheel zooms about the pointer, the buttons and keys about oneself.
+  zoomable(chart, (factor, e) => (e ? chart.zoom(factor, e.offsetX / chart.canvas.clientWidth - 0.5, (e.offsetY - chart.canvas.clientHeight / 2) / chart.canvas.clientWidth) : chart.zoomTo(factor, self())));
+  chart.canvas.onpointerdown = (e) => chart.canvas.setPointerCapture(e.pointerId);
+  chart.canvas.onpointermove = (e) => {
+    if (!chart.canvas.hasPointerCapture(e.pointerId)) return;
+    const metre = chart.view.size / chart.canvas.clientWidth;
+    chart.centre(chart.view.x - e.movementX * metre, chart.view.y + e.movementY * metre);
+    mapped = 0;
+    redraw();
+  };
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-map]")) button.onclick = () => unfold();
   // Before the cockpit hears it, where Escape leaves the flight.
   addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase(),
       open = !$("map").hidden;
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $<HTMLDialogElement>("hangar").open || (e.target as HTMLElement).matches("input, select")) return;
-    if (key !== "m" && !(key === "escape" && open)) return;
+    const zoom = open && { "+": "in", "=": "in", "-": "out" }[key];
+    if (key !== "m" && !zoom && !(key === "escape" && open)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    chart(!open);
+    if (zoom) $("map").querySelector<HTMLButtonElement>(`[aria-label="Zoom ${zoom}"]`)!.click();
+    else unfold(!open);
   }, true);
 }
 

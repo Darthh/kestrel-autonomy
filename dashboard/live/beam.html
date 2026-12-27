@@ -26,6 +26,7 @@
         <h1>KestrelBeam</h1>
         <p id="where"></p>
       </header>
+      <canvas id="compass" aria-hidden="true"></canvas>
       <p id="status" role="status">Loading the city</p>
       <details id="people" hidden>
         <summary id="server">Pilots</summary>
@@ -44,13 +45,13 @@
             <li class="keys"><b><kbd>Q</kbd><kbd>E</kbd></b>Turn left, right</li>
             <li class="keys"><b><kbd>R</kbd><kbd>F</kbd></b>Tilt down, up</li>
             <li class="keys"><b><kbd>+</kbd><kbd>−</kbd></b>Zoom in, out</li>
-            <li class="keys"><b><kbd>M</kbd></b>Map of the area</li>
+            <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
             <li class="touch"><b>One finger</b>Turn and tilt</li>
             <li class="touch"><b>Two fingers</b>Move, pinch to zoom</li>
           </ul>
           <p>Select a name to go there.</p>
           <h2>Fly a jet or a drone</h2>
-          <p>Press <strong>Fly</strong> below, pick an aircraft, then <strong>Fly it</strong>. Its controls show up here.</p>
+          <p>Press <strong>Fly a Drone/Jet</strong> below, pick an aircraft, then <strong>Fly it</strong>. Its controls show up here.</p>
           <h2>Race</h2>
           <p>Press <strong>Race</strong> and pick a course and an aircraft. Fly through the orange rings in order. Your best run is kept on this device and flies along as a ghost. Signed in, your times also go on the leaderboard.</p>
           <h2>Other pilots</h2>
@@ -75,7 +76,7 @@
             <li><b>Drag</b>Look around</li>
             <li class="keys"><b>Scroll</b>Camera closer, farther</li>
             <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
-            <li class="keys"><b><kbd>M</kbd></b>Map of the area</li>
+            <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
             <li class="keys"><b><kbd>R</kbd></b>Restart</li>
             <li class="keys"><b><kbd>H</kbd></b>Change aircraft</li>
             <li class="keys"><b><kbd>Esc</kbd></b>Leave</li>
@@ -91,7 +92,7 @@
         <button type="button" id="landmark" aria-pressed="true" title="Show the names of towns and landmarks">Landmarks</button>
         <button type="button" id="company" aria-pressed="true" title="Show companies with their headquarters here">Companies</button>
         <button type="button" data-map aria-pressed="false" title="M">Map</button>
-        <button type="button" id="fly" class="go">Fly</button>
+        <button type="button" id="fly" class="go">Fly a Drone/Jet</button>
         <button type="button" id="compete">Race</button>
       </form>
       <section id="flight" aria-label="Flight" hidden>
@@ -135,14 +136,13 @@
           <button type="button" id="leave" title="Esc">Leave</button>
         </div>
       </section>
+      <section id="mini" aria-label="Small map">
+        <button type="button" data-map title="Large map (M)" aria-label="Open the large map"><canvas id="mini-map"></canvas></button>
+        <div class="zoom"><button type="button" data-zoom="0.6" aria-label="Zoom in" title="Zoom in">+</button><button type="button" data-zoom="1.6667" aria-label="Zoom out" title="Zoom out">−</button></div>
+      </section>
       <section id="map" aria-label="Map of the area" hidden>
-        <img id="map-photo" alt="" />
-        <div id="map-towns"></div>
-        <div id="me">
-          <svg viewBox="-13 -13 26 26" width="30" height="30" aria-hidden="true"><path d="M0-11 8 10 0 5.5-8 10Z" /></svg>
-          <span>You</span>
-        </div>
-        <button type="button" data-map>Close</button>
+        <canvas id="chart" role="img" aria-label="The area from above, north up, with your place and the angle you see"></canvas>
+        <div class="zoom"><button type="button" data-zoom="0.6" aria-label="Zoom in" title="Zoom in">+</button><button type="button" data-zoom="1.6667" aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-map>Close</button></div>
       </section>
       <dialog id="hangar" aria-labelledby="hangar-title">
         <form method="dialog">
