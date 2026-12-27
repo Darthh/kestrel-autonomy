@@ -77,6 +77,7 @@ add_library(kestrel
   src/ship.cpp
   src/simulation.cpp
   src/skills.cpp
+  src/sortie.cpp
   src/study.cpp
   src/swarm.cpp
   src/telemetry_log.cpp
@@ -176,6 +177,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_skills.cpp
+    tests/test_sortie.cpp
     tests/test_link_budget.cpp
     tests/test_study.cpp
     tests/test_swarm.cpp

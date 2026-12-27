@@ -5,26 +5,47 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "kestrel/city.hpp"
 #include "kestrel/live.hpp"
 #include "kestrel/patrol.hpp"
-#include "kestrel/vehicle.hpp"
+#include "kestrel/sortie.hpp"
 
 namespace {
 std::unique_ptr<kestrel::LiveSession> session;
 std::string out, error;
 std::vector<double> solids;
 
-// The pilot's quad is independent of the station's mission, recorder and time scale.
-std::unique_ptr<kestrel::Rotorcraft> quad;
-kestrel::Battery pack;
-std::array<double, 8> response{};
+// The ground of Ukraine Sim is the page's: Module.grounds has a Terrain (pilot-model.ts) for the address of every flight.
+EM_JS_DEPS(ground, "$stringToUTF8");
+EM_JS(double, page_height, (const void* f, double x, double y), { return Module.grounds.get(f).ground(x, y); });
+EM_JS(double, page_roof, (const void* f, double x, double y), { return Module.grounds.get(f).roof?.(x, y) ?? NaN; });
+EM_JS(int, page_land, (const void* f, double x, double y), { return Module.grounds.get(f).land(x, y); });
+EM_JS(void, page_collision, (const void* f, double x, double y, double z, char* what, int size), {
+  stringToUTF8(Module.grounds.get(f).collision(x, y, z), what, size);
+});
+class PageFlight : public kestrel::sortie::Ground {
+ public:
+  double height(double x, double y) const override { return page_height(this, x, y); }
+  std::optional<double> roof(double x, double y) const override {
+    const double z = page_roof(this, x, y);
+    return std::isnan(z) ? std::nullopt : std::optional(z);
+  }
+  bool water(double x, double y) const override { return page_land(this, x, y) == 80; }
+  std::string collision(double x, double y, double z) const override {
+    std::array<char, 64> what{};
+    page_collision(this, x, y, z, what.data(), static_cast<int>(what.size()));
+    return what.data();
+  }
+  kestrel::sortie::Flight flight{*this};
+};
 
 // V-BAT Sim's night patrol, once kl_patrol_new has made one.
 std::unique_ptr<kestrel::patrol::Patrol> patrol;
@@ -121,113 +142,26 @@ EMSCRIPTEN_KEEPALIVE const double* kl_footprints(const char* words, int bytes, c
   }
 }
 
-EMSCRIPTEN_KEEPALIVE void kl_pilot_reset(double yaw, int profile) {
-  kestrel::RotorSpec spec;
-  kestrel::BatterySpec battery;
-  // Illustrative quads. Profile indices are shared with pilot-model.mjs.
-  spec.mass = 0.72;
-  spec.arm = 0.145;
-  spec.rotor_radius = 0.075;
-  spec.inertia = {0.0045, 0.0045, 0.008};
-  spec.motor_tau = 0.024;
-  spec.thrust_to_weight = 3.5;
-  battery.drain_hover = 0.138889;
-  battery.drain_speed2 = 0.00005144;
-  if (profile == 1) {  // Swift, light racing quad
-    spec.mass = 0.42;
-    spec.arm = 0.112;
-    spec.rotor_radius = 0.063;
-    spec.inertia = {0.0016, 0.0016, 0.003};
-    spec.motor_tau = 0.016;
-    spec.thrust_to_weight = 4.5;
-    battery.drain_hover = 0.205;
-    battery.drain_speed2 = 0.000063;
-  } else if (profile == 2) {  // Atlas, camera platform
-    spec.mass = 1.32;
-    spec.arm = 0.205;
-    spec.rotor_radius = 0.11;
-    spec.inertia = {0.015, 0.015, 0.027};
-    spec.motor_tau = 0.043;
-    spec.thrust_to_weight = 2.65;
-    battery.drain_hover = 0.062;
-    battery.drain_speed2 = 0.000035;
-  } else if (profile == 3) {  // Mavic 3T, 920 g folding quad, about 45 min hover
-    spec.mass = 0.92;
-    spec.arm = 0.19;
-    spec.rotor_radius = 0.12;
-    spec.inertia = {0.006, 0.006, 0.011};
-    spec.motor_tau = 0.03;
-    spec.thrust_to_weight = 3.0;
-    battery.drain_hover = 0.037;
-    battery.drain_speed2 = 0.00003;
-  } else if (profile == 4) {  // 15-inch fiber FPV carrying its spool, about 12 min
-    spec.mass = 3.2;
-    spec.arm = 0.3;
-    spec.rotor_radius = 0.19;
-    spec.inertia = {0.045, 0.045, 0.08};
-    spec.motor_tau = 0.05;
-    spec.thrust_to_weight = 3.0;
-    battery.drain_hover = 0.14;
-    battery.drain_speed2 = 0.00006;
-  } else if (profile == 5) {  // MQ-9 stand-in: stable response, fuel for about 27 h
-    spec.mass = 1.32;
-    spec.arm = 0.205;
-    spec.rotor_radius = 0.11;
-    spec.inertia = {0.015, 0.015, 0.027};
-    spec.motor_tau = 0.043;
-    spec.thrust_to_weight = 2.65;
-    battery.drain_hover = 0.001;
-    battery.drain_speed2 = 0.0;
-  } else if (profile == 6) {  // SHARK, the same hover-capable proxy as the Reaper
-    spec.mass = 1.8;
-    spec.arm = 0.25;
-    spec.rotor_radius = 0.13;
-    spec.inertia = {0.024, 0.024, 0.041};
-    spec.motor_tau = 0.05;
-    spec.thrust_to_weight = 2.6;
-    battery.drain_hover = 0.007;
-    battery.drain_speed2 = 0.000001;
-  } else if (profile == 7) {  // Wild Hornets FPV, illustrative practice quad
-    spec.mass = 0.95;
-    spec.arm = 0.16;
-    spec.rotor_radius = 0.089;
-    spec.inertia = {0.006, 0.006, 0.01};
-    spec.motor_tau = 0.022;
-    spec.thrust_to_weight = 4.0;
-    battery.drain_hover = 0.16;
-    battery.drain_speed2 = 0.00005;
-  } else if (profile == 8) {  // V-BAT, the same hover-capable proxy as the SHARK, fuel for about 12 h
-    spec.mass = 1.8;
-    spec.arm = 0.25;
-    spec.rotor_radius = 0.13;
-    spec.inertia = {0.024, 0.024, 0.041};
-    spec.motor_tau = 0.05;
-    spec.thrust_to_weight = 2.6;
-    battery.drain_hover = 0.0023;
-    battery.drain_speed2 = 0.0;
-  }
-  quad = std::make_unique<kestrel::Rotorcraft>(spec);
-  quad->settle(yaw);
-  // Initialise an airborne start at steady hover without charging the flight clock.
-  for (int i = 0; i < 60; ++i) quad->step(-kestrel::gravityNed(), yaw, 1, 1, 1.0 / 120);
-  pack = kestrel::Battery(battery);
+// Ukraine Sim (sortie.hpp). A flight goes by its address. The page finds the fields of its state there by their place in
+// kl_flight_fields, and answers for the ground under it.
+EMSCRIPTEN_KEEPALIVE void* kl_flight_new() { return new PageFlight; }
+EMSCRIPTEN_KEEPALIVE const char* kl_flight_fields() { return kestrel::sortie::kFields; }
+EMSCRIPTEN_KEEPALIVE double* kl_flight_state(PageFlight* f) { return &f->flight.s.x; }
+EMSCRIPTEN_KEEPALIVE void kl_flight_reset(PageFlight* f, double x, double y, double yaw, double height) { f->flight.reset(x, y, yaw, height); }
+EMSCRIPTEN_KEEPALIVE void kl_flight_step(PageFlight* f, double forward, double right, double lift, double turn) {
+  f->flight.step({forward, right, lift, turn});
 }
-
-// Input and output are local east, north, up. Kestrel's rotor model uses north, east, down.
-EMSCRIPTEN_KEEPALIVE const double* kl_pilot_step(double east, double north, double up, double yaw,
-                                                double clearance, double airspeed, double dt) {
-  if (!quad) return nullptr;
-  const double gain = kestrel::groundEffectGain(clearance, quad->spec().rotor_radius);
-  quad->step({north, east, -up}, yaw, 1, gain, dt);
-  const auto& r = quad->attitude();
-  const auto& a = quad->thrust();
-  const double load = pack.spec().drain_hover * std::pow(a.norm() / kestrel::kGravity, 1.5)
-                    + pack.spec().drain_speed2 * airspeed * airspeed;
-  pack.step(load, dt);
-  response = {a.y(), a.x(), -a.z() - kestrel::kGravity, kestrel::yawOf(r),
-              std::atan2(-r(2, 0), std::hypot(r(0, 0), r(1, 0))), std::atan2(r(2, 1), r(2, 2)),
-              pack.usable(), pack.voltage(load)};
-  return response.data();
+EMSCRIPTEN_KEEPALIVE void kl_flight_seek(PageFlight* f, double area, double spot, double heading) { f->flight.seek(area, spot, heading); }
+EMSCRIPTEN_KEEPALIVE void kl_flight_give_up(PageFlight* f) { f->flight.giveUp(); }
+EMSCRIPTEN_KEEPALIVE int kl_flight_mark(PageFlight* f, int hit, double x, double y, double pixels) {
+  return f->flight.mark(hit ? std::optional(kestrel::Vec2(x, y)) : std::nullopt, pixels) ? 1 : 0;
+}
+EMSCRIPTEN_KEEPALIVE const char* kl_flight_outcome(PageFlight* f) { return f->flight.outcome().c_str(); }
+EMSCRIPTEN_KEEPALIVE const char* kl_flight_note(PageFlight* f) { return f->flight.note().c_str(); }
+EMSCRIPTEN_KEEPALIVE const char* kl_flight_area(PageFlight* f) { return f->flight.area(); }
+EMSCRIPTEN_KEEPALIVE const char* kl_flight_task(PageFlight* f) {
+  out = f->flight.task();
+  return out.c_str();
 }
 
 // V-BAT Sim (patrol.hpp). Contacts go by their index in the state's list.

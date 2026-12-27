@@ -271,7 +271,7 @@ function instruments(f: Flight, pitch: number, roll: number, { focal, axes, zoom
       text(cx, y + row, distance(point.range) + (held(point.x, point.y) ? "  ·  Russian-held" : ""), size, ink);
     }
     if (!strike) return;
-    const left = strike.left(f);
+    const left = strike.left;
     if (strike.phase !== "search") {
       const [x, y] = project(strike.x, strike.y, f.terrain.ground(strike.x, strike.y) + 2) ?? [-1, -1],
         half = clamp((focal * 7) / Math.hypot(strike.x - f.x, strike.y - f.y, f.agl), 12, h * 0.3);
@@ -1123,10 +1123,10 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
   $<HTMLButtonElement>("ping").disabled = !!f.outcome || !target(f, projection.axes);
   $("mark").hidden = f.strike?.phase !== "search" || !f.strike.arrived || !!f.outcome;
   if (f.strike) {
-    const task = f.strike.task(f);
+    const task = f.strike.task;
     $("direction").classList.toggle("ready", f.strike.phase === "home");
     label("objective", task.text);
-    label("range", f.strike.phase === "inbound" ? Math.ceil(f.strike.left(f)) + " s" : distance(task.range));
+    label("range", f.strike.phase === "inbound" ? Math.ceil(f.strike.left) + " s" : distance(task.range));
     $("toward").style.transform = "rotate(" + task.turn + "rad)";
   } else if (f.mission) {
     const goal = guidance(f);

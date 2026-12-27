@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { launcher } from "../../dashboard/live/buk.ts";
-import { HALF, Plains, drones, inView, pad, places, tileName, tilesAt } from "../../dashboard/live/pilot-model.ts";
-import type { Flight } from "../../dashboard/live/pilot-model.ts";
-import { DELAY, RADIUS, Strike, areas, fronts, held } from "../../dashboard/live/pilot-strike.ts";
+import { Flight, HALF, Plains, drones, inView, pad, places, tileName, tilesAt } from "../../dashboard/live/pilot-model.ts";
+import type { PilotWasm } from "../../dashboard/live/pilot-model.ts";
+import { DELAY, RADIUS, fronts, held } from "../../dashboard/live/pilot-strike.ts";
 import { engine, needsEngine } from "./engine.ts";
 
 const words = (name: string) => new Uint16Array(new Uint8Array(gunzipSync(readFileSync(new URL(`../../dashboard/live/assets/plains/${name}.bin`, import.meta.url)))).buffer);
@@ -19,48 +19,59 @@ test("The front runs across the map, with Kramatorsk on one side and Bakhmut on 
 });
 
 test("Every launcher stands behind the front, inside its circle, on open dry ground", needsEngine, () => {
-  const spots = areas.flatMap((area) => area.spots.map((spot) => ({ area, spot })));
-  assert.equal(spots.length, 30);
   const map = new Plains(new Int16Array(words("overview").buffer));
   map.engine = engine;
-  for (const tile of new Set(spots.flatMap(({ spot: [x, y] }) => tilesAt(x, y, 50)))) map.settle(tile, words("tile-" + tileName(tile)));
-  for (const { area, spot: [x, y] } of spots) {
+  const flight = new Flight(engine as KestrelModule & PilotWasm, map),
+    spots = new Set<string>();
+  for (let i = 0; i < 30; i++) {
+    const draws = [(Math.floor(i / 6) + 0.5) / 5, ((i % 6) + 0.5) / 6, 0];
+    flight.seek(true, () => draws.shift()!);
+    const { area, x, y } = flight.strike!;
+    spots.add([area.name, x, y].join());
+    for (const tile of tilesAt(x, y, 50)) if (!map.settled.has(tile)) map.settle(tile, words("tile-" + tileName(tile)));
     assert.ok(held(x, y), `${area.name} ${x}, ${y}`);
     assert.ok(Math.hypot(x - area.x, y - area.y) <= RADIUS);
     assert.notEqual(map.land(x, y), 80);
     for (const [dx, dy] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) assert.equal(map.collision(x + dx, y + dy, map.ground(x + dx, y + dy) + 2), "", `${area.name} ${x}, ${y}`);
   }
+  assert.equal(spots.size, 30);
 });
 
-test("The strike: search, look closer, mark, a hit after 30 seconds, and home", () => {
-  const strike = new Strike(() => 0),
-    f = { x: pad.x, y: pad.y, yaw: 0, time: 0, outcome: "", drone: drones.vbat } as unknown as Flight;
-  const step = (seconds = 0) => {
-    f.time += seconds;
-    strike.step(f);
-  };
-  step();
-  assert.deepEqual([strike.phase, strike.task(f).text, f.outcome], ["search", "Fly to the search area", ""]);
+test("The page follows the strike: search, look closer, mark, a hit after 30 seconds, and home", needsEngine, () => {
+  const f = new Flight(engine as KestrelModule & PilotWasm, { ground: () => 0, land: () => 40, collision: () => "" }, pad),
+    hover = { forward: 0, right: 0, lift: 0, turn: 0 };
+  f.drone = drones.vbat;
+  f.seek(true, () => 0);
+  f.reset();
+  const strike = f.strike!;
+  assert.deepEqual([strike.phase, strike.task.text, strike.left, f.outcome, strike.note], ["search", "Fly to the search area", Infinity, "", ""]);
   [f.x, f.y] = [strike.area.x, strike.area.y];
-  step(600);
-  assert.equal(strike.task(f).text, "Find the Buk");
-  strike.mark(f, null, 0);
-  strike.mark(f, { x: strike.x + 61, y: strike.y }, 40);
-  assert.deepEqual([strike.phase, strike.misses.length], ["search", 1]);
-  strike.mark(f, strike, 13);
+  f.step(hover);
+  assert.ok(strike.arrived && strike.task.text === "Find the Buk" && strike.task.range < 1 && strike.until > f.time);
+  strike.mark(null, 0);
+  strike.mark({ x: strike.x + 61, y: strike.y }, 40);
+  assert.deepEqual([strike.phase, strike.misses], ["search", [[strike.x + 61, strike.y]]]);
+  strike.mark(strike, 13);
   assert.equal(strike.phase, "search", "too small in the picture to be told from a truck");
-  strike.mark(f, { x: strike.x, y: strike.y - 59 }, 14);
-  assert.deepEqual([strike.phase, strike.left(f), DELAY], ["inbound", 30, 30]);
-  step(29.9);
+  strike.mark({ x: strike.x, y: strike.y - 59 }, 14);
+  assert.deepEqual([strike.phase, strike.left, strike.tracking], ["inbound", DELAY, true]);
+  strike.tracking = false;
+  assert.equal(strike.tracking, false);
+  f.time += 29.9;
+  f.step(hover);
   assert.equal(strike.phase, "inbound");
-  step(0.2);
+  f.time += 0.2;
+  f.step(hover);
   assert.equal(strike.phase, "home");
-  [f.x, f.y] = [pad.x + 251, pad.y];
-  step(600);
-  assert.equal(f.outcome, "");
-  f.x = pad.x + 249;
-  step();
+  assert.equal(strike.task.text, "Return to " + pad.name);
+  [f.x, f.y] = [pad.x + 255, pad.y];
+  f.step(hover);
+  assert.ok(Math.abs(strike.task.range - 255) < 1 && f.outcome === "", "the engine and the page mean the same pad");
+  f.x = pad.x + 245;
+  f.step(hover);
   assert.equal(f.outcome, "Back at base");
+  f.seek(false);
+  assert.equal(f.strike, undefined);
 });
 
 test("The Buk keeps its published size, and its missiles come last so that the wreck can go without them", () => {

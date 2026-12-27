@@ -2,8 +2,6 @@
 // The surface is a vertex grid. Contacts must interpolate the triangles actually drawn.
 import { SECTIONS, SIZE, cityMesh, footprints, unpack } from "./beam-model.ts";
 import type { City, Footprint } from "./beam-model.ts";
-import type { Strike } from "./pilot-strike.ts";
-import { BUMP, flare, touchdown } from "./touchdown.ts";
 
 export const WIDTH = 40000,
   HALF = WIDTH / 2,
@@ -691,9 +689,6 @@ export class Plains implements Terrain {
   }
 }
 
-const g = 9.80665,
-  skid = 0.2;
-
 // Rotate about the airframe's right axis. Adding the camera mount to Euler pitch
 // alone would keep the view pointing straight ahead even in a steep bank.
 // Pan turns the view about the vertical, as a gimbal or head tracker does.
@@ -761,11 +756,23 @@ export function cameraPose(
   };
 }
 
-/** The flight engine exported by kestrel_live.js (apps/kestrel_live_wasm.cpp). */
+/** The flights of kestrel_live.js (apps/kestrel_live_wasm.cpp). Each goes by its address. */
 export interface PilotWasm {
-  _kl_pilot_reset(yaw: number, profile: number): void;
-  /** Returns a byte pointer to 8 doubles: acceleration xyz, yaw, pitch, roll, battery, voltage. */
-  _kl_pilot_step(tx: number, ty: number, up: number, yaw: number, agl: number, air: number, dt: number): number;
+  _kl_flight_new(): number;
+  _kl_flight_fields(): number;
+  _kl_flight_state(f: number): number;
+  _kl_flight_reset(f: number, x: number, y: number, yaw: number, height: number): void;
+  _kl_flight_step(f: number, forward: number, right: number, lift: number, turn: number): void;
+  _kl_flight_seek(f: number, area: number, spot: number, heading: number): void;
+  _kl_flight_give_up(f: number): void;
+  _kl_flight_mark(f: number, hit: number, x: number, y: number, pixels: number): number;
+  _kl_flight_outcome(f: number): number;
+  _kl_flight_note(f: number): number;
+  _kl_flight_area(f: number): number;
+  _kl_flight_task(f: number): number;
+  /** The ground under each flight, which the engine asks for. */
+  grounds?: Map<number, Terrain>;
+  UTF8ToString(pointer: number): string;
   HEAPF64: Float64Array;
 }
 /** Stick positions, each -1 to 1. */
@@ -776,22 +783,88 @@ export interface Sticks {
   turn: number;
 }
 
+const PHASES = ["search", "inbound", "home"] as const;
+/** The page's view of the mission of a flight. */
+export class Strike {
+  /** Marks with nothing under them. */
+  misses: [x: number, y: number][] = [];
+  private f: Flight;
+  constructor(f: Flight) {
+    this.f = f;
+  }
+  /** Looking for the launcher, waiting for the rocket, or on the way home. */
+  get phase() {
+    return PHASES[this.f.get("phase") - 1];
+  }
+  get area() {
+    return { name: this.text("area"), x: this.f.get("areaX"), y: this.f.get("areaY") };
+  }
+  /** The launcher. */
+  get x() {
+    return this.f.get("launcherX");
+  }
+  get y() {
+    return this.f.get("launcherY");
+  }
+  get yaw() {
+    return this.f.get("launcherYaw");
+  }
+  /** Flight time at which it was marked. */
+  get marked() {
+    return this.f.get("marked");
+  }
+  /** The V-BAT has reached the search area. */
+  get arrived() {
+    return !!this.f.get("arrived");
+  }
+  /** The camera follows the launcher. */
+  get tracking() {
+    return !!this.f.get("tracking");
+  }
+  set tracking(on: boolean) {
+    this.f.set("tracking", Number(on));
+  }
+  /** The last word from the operations centre, and the flight time at which it fades. */
+  get note() {
+    return this.text("note");
+  }
+  get until() {
+    return this.f.get("until");
+  }
+  /** Seconds until the hit, or since then when negative. */
+  get left() {
+    return this.f.get("left");
+  }
+  /** What the bar over the picture says. A turn is clockwise from the nose, in radians. */
+  get task() {
+    return { text: this.text("task"), range: this.f.get("range"), turn: this.f.get("turn") };
+  }
+  /** Mark what the camera's cross lies on. `long` is how many pixels long a launcher there would be. */
+  mark(point: { x: number; y: number } | null, long: number) {
+    if (!this.f.wasm._kl_flight_mark(this.f.at, Number(!!point), point?.x ?? 0, point?.y ?? 0, long)) this.misses.push([point!.x, point!.y]);
+  }
+  private text(what: "area" | "note" | "task") {
+    return this.f.wasm.UTF8ToString(this.f.wasm[`_kl_flight_${what}`](this.f.at));
+  }
+}
+
+const MODES: FlightMode[] = ["normal", "sport", "fpv"];
+/** A flight of the engine (src/sortie.cpp). Its numbers lie in the engine's memory. */
 export class Flight<T extends Terrain = Terrain> {
   declare wasm: PilotWasm;
   declare terrain: T;
-  declare drone: Drone;
-  declare mission: boolean;
+  /** Where the engine keeps it, and the place of each of its fields in HEAPF64. */
+  declare at: number;
+  declare fields: Map<string, number>;
   /** The V-BAT's mission, while it flies one. */
   strike?: Strike;
-  declare mode: FlightMode;
-  declare wind: number;
   declare start: Site;
   declare height: number;
   declare x: number;
   declare y: number;
   declare z: number;
+  /** Metres to the ground or the roof below. */
   declare agl: number;
-  declare aboveRoof: boolean;
   declare yaw: number;
   declare pitch: number;
   declare roll: number;
@@ -803,53 +876,80 @@ export class Flight<T extends Terrain = Terrain> {
   declare v: number;
   declare trip: number;
   declare time: number;
+  declare wind: number;
   declare windX: number;
   declare windY: number;
   declare power: number;
-  /** Why the flight is over, or "" while it lasts. */
-  declare outcome: string;
-  /** What is left after a crash: where, for how many seconds, and whether it burns. Time goes on. */
-  wreck?: { at: number[]; since: number; burns: boolean };
-  /** It stands on the ground with its engine at rest. */
-  declare grounded: boolean;
-  /** It has touched down and slides or rolls to a stop. */
-  declare rolling: boolean;
   /** m/s at which it last touched down. */
   declare touch: number;
   declare path: [number, number][];
   /** Places that the pilot marked, in metres. */
   declare pings: { x: number; y: number; z: number }[];
+  private airframe!: Drone;
   constructor(wasm: PilotWasm, terrain: T, start = starts[0], height = 38) {
     this.wasm = wasm;
     this.terrain = terrain;
+    this.at = wasm._kl_flight_new();
+    (wasm.grounds ??= new Map()).set(this.at, terrain);
+    const first = wasm._kl_flight_state(this.at) / 8;
+    this.fields = new Map(wasm.UTF8ToString(wasm._kl_flight_fields()).split(" ").map((name, i) => [name, first + i]));
     this.drone = drones.scout;
-    this.mission = false;
-    this.mode = "normal";
-    this.wind = 0;
     this.reset(start, height);
+  }
+  get(name: string) {
+    return this.wasm.HEAPF64[this.fields.get(name)!];
+  }
+  set(name: string, value: number) {
+    this.wasm.HEAPF64[this.fields.get(name)!] = value;
+  }
+  get drone() {
+    return this.airframe;
+  }
+  set drone(drone: Drone) {
+    this.airframe = drone;
+    const limits = MODES.flatMap((mode) => (({ speed = 0, climb = 0, descent = 0, tilt, yaw }: Partial<ModeLimits>) => [speed, climb, descent, tilt!, yaw!])(drone[mode]));
+    this.wasm.HEAPF64.set([drone.id, drone.span ?? 0, drone.drag ?? 1, drone.altitude ?? 0, ...limits], this.fields.get("aircraft")!);
+  }
+  get mode() {
+    return MODES[this.get("mode")];
+  }
+  set mode(mode: FlightMode) {
+    this.set("mode", MODES.indexOf(mode));
+  }
+  get mission() {
+    return !!this.get("mission");
+  }
+  set mission(on: boolean) {
+    this.set("mission", Number(on));
+  }
+  get aboveRoof() {
+    return !!this.get("aboveRoof");
+  }
+  /** It stands on the ground with its engine at rest. */
+  get grounded() {
+    return !!this.get("grounded");
+  }
+  /** Why the flight is over, or "" while it lasts. */
+  get outcome() {
+    return this.get("over") ? this.wasm.UTF8ToString(this.wasm._kl_flight_outcome(this.at)) : "";
+  }
+  /** What is left after a crash: where, for how many seconds, and whether it burns. Time goes on. */
+  get wreck() {
+    const since = this.get("since");
+    return since < 0 ? undefined : { at: ["x", "y", "z"].map((name) => this.get(name)), since, burns: !!this.get("burns") };
+  }
+  /** Begin the V-BAT's mission, with another launcher somewhere else, or give it up. */
+  seek(on = true, random = Math.random) {
+    if (on) this.wasm._kl_flight_seek(this.at, random(), random(), random());
+    else this.wasm._kl_flight_give_up(this.at);
+    this.strike = on ? new Strike(this) : undefined;
   }
   reset(start = this.start, height = this.height) {
     this.start = start;
     this.height = height;
-    this.x = start.x;
-    this.y = start.y;
-    this.agl = Math.max(height, this.drone.altitude ?? 0);
-    const roof = this.terrain.roof?.(this.x, this.y);
-    this.aboveRoof = roof != null;
-    this.z = (roof ?? this.terrain.ground(this.x, this.y)) + this.agl + skid;
-    this.yaw = start.yaw * DEG;
-    this.battery = 100;
-    this.voltage = 4.1;
-    this.pitch = this.roll = this.vx = this.vy = this.vz = this.v = 0;
-    this.trip = this.time = this.windX = this.windY = this.power = 0;
-    this.outcome = "";
-    this.wreck = undefined;
-    this.grounded = this.agl === 0;
-    this.rolling = false;
-    this.touch = 0;
+    this.wasm._kl_flight_reset(this.at, start.x, start.y, start.yaw * DEG, height);
     this.path = [[this.x, this.y]];
     this.pings = [];
-    this.wasm._kl_pilot_reset(this.yaw, this.drone.id);
   }
   get home() {
     return Math.hypot(this.x - this.start.x, this.y - this.start.y);
@@ -857,138 +957,20 @@ export class Flight<T extends Terrain = Terrain> {
   get margin() {
     return HALF - Math.max(Math.abs(this.x), Math.abs(this.y));
   }
-
-  /** The flight is over, and what is left of it lies here. */
-  private lose(reason: string, burns: boolean) {
-    this.outcome = reason;
-    this.wreck = { at: [this.x, this.y, this.z], since: 0, burns };
-  }
-
-  // Fixed simulation ticks. Normal/Sport command ground velocity, FPV commands tilt and
-  // collective around hover. All use the same actual rotor lag, attitude, drag and contact.
+  /** One tick of DT seconds. */
   step({ forward, right, lift, turn }: Sticks) {
-    if (this.wreck) {
-      this.wreck.since += DT;
-      this.time += DT;
-    }
-    if (this.outcome) return;
-    if (this.grounded) {
-      if (lift <= 0.05) return;
-      this.grounded = false;
-    }
-    if (lift > 0.05) this.rolling = false;
-    // With nothing left to run on, it comes down where it is.
-    const empty = this.battery <= 0,
-      mode = empty ? "normal" : this.mode;
-    if (empty) [forward, right, turn, lift] = [0, 0, 0, -1];
-    // FPV reads only tilt and yaw.
-    const m = this.drone[mode] as ModeLimits,
-      c = Math.cos(this.yaw),
-      s = Math.sin(this.yaw);
-    const input = Math.max(1, Math.hypot(forward, right));
-    const east = (forward * s + right * c) / input,
-      north = (forward * c - right * s) / input;
-    const t = this.time;
-    // Westerly mean plus correlated gusts, weak near the surface.
-    const wind = this.wind * clamp(Math.log1p(this.agl * 5) / Math.log(51), 0.2, 1.4);
-    this.windX = wind * (1 + 0.18 * Math.sin(t * 0.71) + 0.07 * Math.sin(t * 2.1));
-    this.windY = wind * (0.19 * Math.sin(t * 1.1) + 0.08 * Math.sin(t * 3.4));
-    const ax = this.vx - this.windX,
-      ay = this.vy - this.windY;
-    const air = Math.hypot(ax, ay);
-    const drag = (0.088 + 0.0074 * air) * (this.drone.drag ?? 1);
-    const dragZ = this.vz * (0.18 + 0.034 * Math.abs(this.vz));
-    let tx: number, ty: number, up: number;
-    if (this.rolling) {
-      const brake = Math.min(1, (this.drone.span ? 4 : 7) / Math.max(this.v, 0.1));
-      [tx, ty, up] = [0, 0, g];
-      this.vx -= this.vx * brake * DT;
-      this.vy -= this.vy * brake * DT;
-    } else if (mode === "fpv") {
-      const angle = Math.hypot(east, north) * m.tilt * DEG;
-      const collective = g * (1 + lift * (lift > 0 ? 1.6 : 0.92));
-      const k = (collective * Math.sin(angle)) / Math.max(1e-6, Math.hypot(east, north));
-      tx = east * k;
-      ty = north * k;
-      up = collective * Math.cos(angle);
-    } else {
-      // The landing help slows the descent over the last metres. FPV has none.
-      const target = lift * (lift > 0 ? m.climb : Math.min(m.descent, flare(this.agl)));
-      up = g + clamp((target - this.vz) * 3.1 + dragZ, -6, 10);
-      tx = (m.speed * east - this.vx) * 1.65 + drag * ax;
-      ty = (m.speed * north - this.vy) * 1.65 + drag * ay;
-      const factor = Math.max(1, Math.hypot(tx, ty) / (up * Math.tan(m.tilt * DEG)));
-      tx /= factor;
-      ty /= factor;
-    }
-    // Convert the yaw stick to a heading error for Rotorcraft's 2.5/s yaw loop.
-    const yaw = this.yaw + (m.yaw * DEG * turn) / 2.5;
-    const ptr = this.wasm._kl_pilot_step(tx, ty, up, yaw, this.agl + skid, air, DT) / 8;
-    const a = this.wasm.HEAPF64;
-    this.yaw = a[ptr + 3];
-    this.pitch = a[ptr + 4];
-    this.roll = a[ptr + 5];
-    this.battery = a[ptr + 6];
-    this.voltage = a[ptr + 7];
-    this.power = Math.hypot(a[ptr], a[ptr + 1], a[ptr + 2] + g) / g;
-    if (!this.rolling) {
-      this.vx += (a[ptr] - drag * ax) * DT;
-      this.vy += (a[ptr + 1] - drag * ay) * DT;
-      this.vz += (a[ptr + 2] - dragZ) * DT;
-    }
-    this.v = Math.hypot(this.vx, this.vy);
-    const oldX = this.x,
-      oldY = this.y,
-      oldZ = this.z,
-      overRoof = this.aboveRoof;
-    // At the edge of the map it can go no further.
-    this.x = clamp(this.x + this.vx * DT, -HALF, HALF);
-    this.y = clamp(this.y + this.vy * DT, -HALF, HALF);
-    if (Math.abs(this.x) === HALF) this.vx = 0;
-    if (Math.abs(this.y) === HALF) this.vy = 0;
-    this.z += this.vz * DT;
-    // Approaching a roof from the side below its eaves is an impact, never
-    // a snap upwards through the building. Use the roof for landing flare too.
-    const roof = this.terrain.roof?.(this.x, this.y);
-    this.aboveRoof = roof != null && oldZ >= roof + skid - 1e-5;
-    const floor = (this.aboveRoof ? roof! : this.terrain.ground(this.x, this.y)) + skid;
-    // On its wheels it follows the ground, unless that drops away as at the edge of a roof.
-    this.z = this.rolling && this.z - floor < 0.3 ? floor : Math.max(floor, this.z);
-    this.agl = this.z - floor;
-    if (this.agl > 0) this.rolling = false;
-    this.trip += Math.hypot(this.x - oldX, this.y - oldY, this.z - oldZ);
-    this.time += DT;
-    const last = this.path.at(-1)!;
-    if (Math.hypot(this.x - last[0], this.y - last[1]) > 12) this.path.push([this.x, this.y]);
-    const hit = this.terrain.collision(this.x, this.y, this.z);
-    if (hit) {
-      if (Math.hypot(this.v, this.vz) >= BUMP) return this.lose(hit, true);
-      // A slow aircraft is pushed back, unless it began inside.
-      if (this.terrain.collision(oldX, oldY, oldZ)) return;
-      [this.x, this.y, this.z] = [oldX, oldY, oldZ];
-      [this.vx, this.vy, this.vz] = [this.vx * -0.4, this.vy * -0.4, this.vz * -0.4];
-      return;
-    }
-    if (this.agl > 0) return;
-    if (!this.rolling) {
-      const { terrain, drone } = this,
-        rise = (x: number, y: number) => terrain.ground(this.x + x, this.y + y) - terrain.ground(this.x - x, this.y - y),
-        // Ground that comes up under it counts as well.
-        sink = -this.vz + (this.aboveRoof || overRoof ? 0 : Math.max(0, terrain.ground(this.x, this.y) - terrain.ground(oldX, oldY)) / DT),
-        water = !this.aboveRoof && terrain.land(this.x, this.y) === 80,
-        slope = drone.span && !this.aboveRoof ? Math.hypot(rise(4, 0), rise(0, 4)) / 8 : 0,
-        wrong = touchdown({ sink, speed: this.v, lean: Math.hypot(this.pitch, this.roll), slope }, drone.span ? 1.25 * drone.normal.speed : BUMP);
-      this.touch = sink;
-      if (wrong || water) return this.lose(water ? "Lost in the water" : wrong, !!wrong);
-      this.rolling = true;
-      this.vz = 0;
-    }
-    if (this.v > 0.4) return;
-    this.rolling = false;
-    this.grounded = true;
-    this.vx = this.vy = this.vz = this.v = 0;
-    if (empty) return this.lose("Battery empty", false);
-    // The practice mission ends on the pad.
-    if (this.mission && !this.strike && guidance(this).complete) this.outcome = "Landed on the pad";
+    this.wasm._kl_flight_step(this.at, forward, right, lift, turn);
+    const { x, y } = this,
+      last = this.path.at(-1)!;
+    if (Math.hypot(x - last[0], y - last[1]) > 12) this.path.push([x, y]);
   }
 }
+for (const name of ["x", "y", "z", "agl", "yaw", "pitch", "roll", "battery", "voltage", "vx", "vy", "vz", "v", "trip", "time", "wind", "windX", "windY", "power", "touch"])
+  Object.defineProperty(Flight.prototype, name, {
+    get(this: Flight) {
+      return this.get(name);
+    },
+    set(this: Flight, value: number) {
+      this.set(name, value);
+    },
+  });
