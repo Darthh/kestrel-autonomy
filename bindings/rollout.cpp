@@ -22,14 +22,20 @@ namespace {
 using Table = py::array_t<double, py::array::c_style | py::array::forcecast>;
 constexpr int kState = 13;  // position, velocity, quaternion (w x y z), body rates
 
-// One prediction of `horizon` steps from each listed row of a recording: an array starts x horizon x 13.
-py::array_t<double> predict(const std::string& profile, const Table& states, const Table& rotors, const std::vector<int>& starts,
-                            int horizon, double dt, bool measured, double lead) {
+// The profile's airframe as Vehicle::setRotorModel completes it.
+RotorSpec airframe(const std::string& profile) {
   const Scenario s = Scenario::fromConfig(Config::parse(profile, "profile"));
-  RotorSpec spec = s.rotor_spec;  // as Vehicle::setRotorModel completes it
+  RotorSpec spec = s.rotor_spec;
   spec.thrust_to_weight = s.thrust_to_weight;
   spec.motor_tau = s.motor_tau;
   spec.drag_k = s.sensors.drag_k;
+  return spec;
+}
+
+// One prediction of `horizon` steps from each listed row of a recording: an array starts x horizon x 13.
+py::array_t<double> predict(const std::string& profile, const Table& states, const Table& rotors, const std::vector<int>& starts,
+                            int horizon, double dt, bool measured, double lead) {
+  const RotorSpec spec = airframe(profile);
   if (!(dt > 0.0 && dt <= 0.1) || horizon < 1 || !std::isfinite(lead)) throw std::invalid_argument("dt must be in (0, 0.1] s and the horizon at least 1");
   if (states.ndim() != 2 || states.shape(1) != kState || rotors.ndim() != 2 || rotors.shape(1) != spec.rotors ||
       rotors.shape(0) != states.shape(0))
@@ -63,6 +69,11 @@ py::array_t<double> predict(const std::string& profile, const Table& states, con
 }  // namespace
 
 void bindRollout(py::module_& m) {
+  // How far the airframe leans (rad) and its shaft power over a hover's, flying level at a speed (m/s) in still air.
+  m.def("level_flight", [](const std::string& profile, double speed) {
+    const LevelFlight f = levelFlight(airframe(profile), speed);
+    return py::make_tuple(f.tilt, f.power);
+  }, py::arg("profile"), py::arg("speed"));
   m.def("predict", &predict, py::arg("profile"), py::arg("states"), py::arg("rotors"), py::arg("starts"), py::arg("horizon"),
         py::arg("dt"), py::arg("measured") = true, py::arg("lead") = 0.0);
 }

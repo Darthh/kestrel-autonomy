@@ -271,7 +271,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "ship", "ship_speed", "ship_heading", "sea_state",
       "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
-      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_ct", "rotor_lift", "rotor_height_m", "body_cda",
+      "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_ct", "rotor_lift", "rotor_merit", "rotor_height_m", "body_cda",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
@@ -814,6 +814,16 @@ Scenario Scenario::fromConfig(const Config& c) {
     const double wh = bounded("battery_wh", 0.0, 0.1, 1e6);
     const double power = bounded("hover_w", 0.0, 0.1, 1e6);
     s.battery_drain_hover = 100.0 * power / (3600.0 * wh * bounded("efficiency", 1.0, 0.05, 1.0));
+  }
+  r.merit = c.number("rotor_merit", 0.0);
+  require(r.merit >= 0.0 && r.merit < 1.0, "rotor_merit must be in [0, 1)");
+  require(r.merit == 0.0 || r.aero, "rotor_merit needs rotor_aero");
+  if (r.merit > 0.0 && !c.has("battery_drain_speed2")) {
+    // The way home is planned on what cruising costs beside a hover. Where it costs less, plan on a hover.
+    RotorSpec flown = r;
+    flown.drag_k = s.sensors.drag_k;
+    const double cruise = std::max(1.0, s.cruise_speed);
+    s.battery_drain_speed2 = s.battery_drain_hover * std::max(0.0, levelFlight(flown, cruise).power - 1.0) / sq(cruise);
   }
   WingSpec& wing = s.wing_spec;
   wing.area_per_mass = bounded("wing_area_per_mass", wing.area_per_mass, 0.001, 2.0);
