@@ -33,6 +33,10 @@ class RotorPy:
         x, y, z, w = s["q"]
         return State(s["x"] * FLIP, s["v"] * FLIP, np.array([w, x, -y, -z]), s["w"] * FLIP)
 
+    def coast(self, speeds, steps):
+        for _ in range(steps):
+            self.step(speeds)
+
     def close(self):
         pass
 

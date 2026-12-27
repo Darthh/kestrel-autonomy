@@ -33,6 +33,9 @@ class Kestrel:
         s = self.world.step([list(np.clip(speeds**2 / self.full, 0.0, 1.0))], 1, True)[0]
         return State(np.array(s["truth"]), np.array(s["velocity"]), np.array(s["quaternion"]), np.array(s["gyro"]))
 
+    def coast(self, speeds, steps):
+        self.world.step([list(np.clip(speeds**2 / self.full, 0.0, 1.0))], steps, True)
+
     def close(self):
         pass
 

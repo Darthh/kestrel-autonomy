@@ -4,40 +4,81 @@ on:
   push:
     branches: [claude/simulator-benchmarks]
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"  # Mondays
 
 permissions:
   contents: read
 
 env:
-  AIRSIM_COMMIT: c229568eb12e  # filled in below by the probe
+  PX4_IMAGE: px4io/px4-sitl-gazebo:v1.18.0@sha256:3b8c020d54dc23f508e90ba39566611a2606138aface2a6404991648382e1a52
+  ROTORPY: rotorpy==3.0.0
+  PYTHONPATH: build:benchmarks:tools
 
 jobs:
-  probe-px4:
+  compare:
+    name: Physics, surveys and speed, all on one machine
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
-      - run: |
-          time docker pull -q px4io/px4-sitl-gazebo:v1.18.0
-          docker inspect px4io/px4-sitl-gazebo:v1.18.0 --format '{{json .RepoDigests}} {{.Size}} {{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.Env}} {{json .Config.ExposedPorts}}'
-          docker run --rm --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 -c 'cat /etc/os-release | head -3; id; which px4 gz python3; ls /opt/px4-gazebo /opt/px4-gazebo/* | head -80; dpkg -l | grep -E "gz-|python3-gz" | cut -c1-120; cat /etc/apt/sources.list.d/* | head -20; ls /opt/px4-gazebo/share/gz/models | head -80'
-          docker run --rm --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 -c 'cat $(readlink -f $(which px4-gazebo px4-entrypoint.sh entrypoint.sh 2>/dev/null | head -1)) | head -80; cat /opt/px4-gazebo/share/gz/server.config; cat /opt/px4-gazebo/share/gz/worlds/default.sdf | head -60; cat /opt/px4-gazebo/share/gz/models/x500/model.sdf | head -60; grep -n -A60 "<sensor" /opt/px4-gazebo/share/gz/models/x500_base/model.sdf | head -200'
-          docker run --rm --user root --entrypoint bash px4io/px4-sitl-gazebo:v1.18.0 -c '(time (apt-get update -qq; apt-get install -y -qq python3-gz-sim8 python3-gz-transport13 python3-gz-msgs10 python3-numpy)) 2>&1 | tail -8; python3 -c "import gz.sim8, gz.transport13, gz.msgs10.actuators_pb2; print(\"python bindings work\", [x for x in dir(gz.sim8)])"'
-  probe-airsim:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends build-essential rsync clang-18 libc++-18-dev libc++abi-18-dev ninja-build libeigen3-dev libvulkan1 > /dev/null
-          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang-13; sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++-13
-          git clone -q --filter=blob:none https://github.com/iamaisim/ProjectAirSim.git /home/runner/airsim
-          cd /home/runner/airsim && git checkout -q c229568 && git log -1 --format='%H %cs %s'
-          (time ./build.sh simlibs_release) > build.txt 2>&1; tail -40 build.txt
-          find build -name projectairsim-runtime -type f | xargs ls -la; ldd $(find build -name projectairsim-runtime -type f) | grep -v "/lib/x86" ; du -sh build
-      - run: |
-          python3 -m venv /home/runner/venv && time /home/runner/venv/bin/pip install -q /home/runner/airsim/client/python/projectairsim 2>&1 | tail -5; du -sh /home/runner/venv; /home/runner/venv/bin/pip list
-          cd /home/runner/airsim && R=$(find build -name projectairsim-runtime -type f); timeout 60 $R > runtime.txt 2>&1 & sleep 8; tail -20 /home/runner/airsim/runtime.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/checkout@v7
+
+      - name: Install Kestrel
+        run: |
+          pip3 install --break-system-packages --quiet pybind11 numpy pyyaml pillow pymavlink pyulog==1.2.0
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF -DKESTREL_PYTHON=ON > /dev/null
+          cmake --build build --parallel 4 --target kestrel_sim kestrel_py > /dev/null
+
+      - name: Install RotorPy
+        run: pip3 install --break-system-packages --quiet "$ROTORPY"
+
+      - name: Install PX4 and Gazebo
+        run: docker pull -q "$PX4_IMAGE"
+
+      - name: Fly the physics cases
+        run: |
+          python3 benchmarks/flights.py runs
+          python3 benchmarks/kestrel_plant.py runs
+          python3 benchmarks/rotorpy_plant.py runs
+          docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks --entrypoint python3 "$PX4_IMAGE" benchmarks/gazebo_plant.py runs
+
+      - name: Fly the surveys
+        run: |
+          python3 benchmarks/kestrel_survey.py runs
+          python3 benchmarks/rotorpy_survey.py runs
+          python3 benchmarks/px4_gazebo.py runs survey
+
+      - name: Measure speed, one simulator at a time
+        run: |
+          for plant in kestrel kestrel_simple rotorpy; do python3 benchmarks/speed.py runs $plant; done
+          docker run --rm -v "$PWD:/kestrel" -w /kestrel -e PYTHONPATH=benchmarks --entrypoint python3 "$PX4_IMAGE" benchmarks/speed.py runs gazebo
+          python3 benchmarks/px4_gazebo.py runs survey_fast
+
+      - if: always()
+        run: python3 benchmarks/score.py runs
+
+      - if: always()
+        uses: actions/upload-artifact@v7
         with:
-          name: airsim-build-log
-          path: /home/runner/airsim/build.txt
+          name: runs-compare
+          path: runs
+
+  gps-loss:
+    name: PX4 loses GPS, seed ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          pip3 install --break-system-packages --quiet numpy pymavlink pyulog==1.2.0
+          docker pull -q "$PX4_IMAGE"
+      - run: python3 benchmarks/px4_gazebo.py runs gps_loss --seed ${{ matrix.seed }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: runs-gps-loss-${{ matrix.seed }}
+          path: runs
