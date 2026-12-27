@@ -29,6 +29,12 @@ function labelMotion() {
   motion.classList.toggle("playing", !film.paused);
   motion.setAttribute("aria-label", film.paused ? "Play background video" : "Pause background video");
 }
+function loadNext() {
+  const wanted = clips[(clip + 1) % clips.length];
+  if (next.getAttribute("src") === wanted) return;
+  next.autoplay = false; // the page sets it on the first player, which must now wait like the other
+  next.src = wanted;
+}
 /** Bring the waiting clip to the front. The old one keeps its last frame until the new one has drawn. */
 function turn() {
   if (next.error) return syncFilm(); // it did not load: go round again with this one
@@ -48,11 +54,7 @@ for (const player of [film, next]) {
   player.addEventListener("playing", () => {
     document.removeEventListener("click", retryPlayback);
     document.removeEventListener("keydown", retryPlayback);
-    const wanted = clips[(clip + 1) % clips.length];
-    if (player === film && next.getAttribute("src") !== wanted) {
-      next.autoplay = false; // the page sets it on the first player, which must now wait like the other
-      next.src = wanted;
-    }
+    if (player === film) loadNext();
   });
   player.addEventListener("ended", turn);
   player.addEventListener("error", () => { if (player === film) motion.hidden = true; });
@@ -64,6 +66,8 @@ motion.addEventListener("click", () => {
 });
 labelMotion();
 syncFilm();
+// The page's autoplay can start the first clip before this script runs, and its "playing" event is then missed.
+if (film.readyState > film.HAVE_CURRENT_DATA) loadNext();
 document.addEventListener("visibilitychange", syncFilm);
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;
