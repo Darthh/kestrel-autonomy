@@ -200,6 +200,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
 }  // namespace
 
 std::vector<Lane> surveyLanes(const Scenario& s) {
+  if (s.mission_type == "formation") return {};
   const auto [n0, e0, n1, e1] = s.survey;
   const int rows = static_cast<int>(std::floor(std::abs(e1 - e0) / s.survey_spacing + 1e-9)) + 1;
   const double step = e1 >= e0 ? s.survey_spacing : -s.survey_spacing;
