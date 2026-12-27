@@ -2,7 +2,9 @@
 
 Runs in the px4io/px4-sitl-gazebo image, whose python3 has Gazebo's bindings.
 """
+import os
 import tempfile
+import uuid
 from pathlib import Path
 
 import gz.math7  # noqa: F401  (or gz.sim8 cannot return a pose)
@@ -59,6 +61,8 @@ class Gazebo:
 
     def __init__(self, wind=None):
         self.wind, self.k, self.state, self.link = wind, 0, None, None
+        # Gazebo processes find each other. In one partition, drones flown side by side take each other's motor commands.
+        os.environ["GZ_PARTITION"] = uuid.uuid4().hex
         file = tempfile.NamedTemporaryFile("w", suffix=".sdf", delete=False)
         file.write(sdf())
         file.close()

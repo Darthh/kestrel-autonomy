@@ -27,7 +27,7 @@ NAMES = ["Prop_FR", "Prop_RR", "Prop_RL", "Prop_FL"]
 S = MISSION["survey"]
 
 
-def configs(folder, controller, wind=(0.0, 0.0), step_ns=1000):
+def configs(folder, controller, wind=(0.0, 0.0), step_ns=1000, clock="steppable"):
     links = [{"name": "Frame", "inertial": {"mass": MASS, "inertia": dict(zip(("type", "ixx", "iyy", "izz"), ("matrix", *INERTIA))),
               "aerodynamics": {"drag-coefficient": 1.0, "type": "cross-section-areas-xyz", "cross-section-areas-xyz": f"{AREA} {AREA} 0"}},
               "collision": {"restitution": 0.1, "friction": 0.5}}]
@@ -47,7 +47,7 @@ def configs(folder, controller, wind=(0.0, 0.0), step_ns=1000):
     robot = {"physics-type": "fast-physics", "links": links, "joints": joints, "controller": kind[controller], "actuators": rotors, "sensors": []}
     scene = {"id": "SceneBenchmark", "scene-type": "UnrealNative",
              "actors": [{"type": "robot", "name": "Drone1", "origin": {"xyz": "0 0 0", "rpy-deg": "0 0 0"}, "robot-config": "robot.jsonc"}],
-             "clock": {"type": "steppable", "step-ns": round(DT * 1e9), "real-time-update-rate": step_ns, "pause-on-start": True},
+             "clock": {"type": clock, "step-ns": round(DT * 1e9), **({"real-time-update-rate": step_ns, "pause-on-start": True} if clock == "steppable" else {})},
              "home-geo-point": {"latitude": 47.4, "longitude": 8.5, "altitude": 0.0}, "wind": {"velocity": f"{wind[0]} {wind[1]} 0.0"}}
     (Path(folder) / "robot.jsonc").write_text(json.dumps(robot, indent=1))
     (Path(folder) / "scene.jsonc").write_text(json.dumps(scene, indent=1))
@@ -101,12 +101,20 @@ class AirSim:
         self.k += 1
         return self.sim.step()
 
-    def coast(self, speeds, steps):
-        self.signal(speeds)
-        self.sim.step(steps)
-
     def close(self):
         self.sim.close()
+
+
+def free_run(speeds, seconds):
+    """(Simulated, wall) seconds with the clock that its documentation says runs as fast as the processor allows."""
+    sim = Runtime("manual", clock="engine-driven")
+    try:
+        sim.drone.set_control_signals({f"{n}_actuator": float((s / AIR["max_rotor_rad_s"])**2) for n, s in zip(NAMES, speeds)})
+        first, start = sim.world.get_sim_time(), time.perf_counter()
+        time.sleep(seconds)
+        return (sim.world.get_sim_time() - first) / 1e9, time.perf_counter() - start
+    finally:
+        sim.close()
 
 
 async def survey(out, case, step_ns):
