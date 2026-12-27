@@ -44,6 +44,7 @@ add_library(kestrel
   src/dis.cpp
   src/fdi.cpp
   src/fmcw.cpp
+  src/formation.cpp
   src/link_budget.cpp
   src/gnss.cpp
   src/imm.cpp

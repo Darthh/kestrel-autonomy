@@ -1773,6 +1773,7 @@ const NavFilter* AgentSim::vio() const { return st_->vio.get(); }
 int AgentSim::vioUpdates() const { return st_->vio_updates; }
 
 bool AgentSim::step() { return st_->step(); }
+void AgentSim::launchAt(double t) { st_->k = std::lround(t / st_->dt); }
 double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }
 bool AgentSim::done() const { return st_->over; }
 Mission& AgentSim::mission() { return st_->mission; }
