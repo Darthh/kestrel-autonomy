@@ -3,7 +3,6 @@
 
 #include <array>
 #include <cmath>
-#include <iostream>
 #include <vector>
 
 #include "kestrel/fmcw.hpp"
@@ -54,8 +53,8 @@ TEST(Radar, MeasuresHeightAndLosesNoLook) {
       sum += off / 200;
       worst = std::max(worst, std::abs(off));
     }
-    std::cout << height << " m: mean " << sum << " worst " << worst << "\n";
-    EXPECT_LT(std::abs(sum), 1.0) << height;
+    EXPECT_LT(std::abs(sum), 0.5) << height;
+    EXPECT_LT(worst, 2.0 + 0.06 * height) << height;
   }
 }
 
@@ -79,8 +78,27 @@ TEST(Radar, TheEchoCheckIsAsGoodAsAFreshFit) {
     wrong_false += !e.real && e.given >= 0.5;
   }
   const double n = static_cast<double>(test.size());
-  std::cout << "fit " << w[0] << " " << w[1] << " " << w[2] << " " << w[3] << ": " << fresh / n << ", in use " << given / n << ", real refused "
-            << wrong_real / reals << ", false believed " << wrong_false / (n - reals) << "\n";
-  EXPECT_GT(given / n, 0.97);
+  EXPECT_GT(given / n, 0.97) << "a fresh fit: " << w[0] << ", " << w[1] << ", " << w[2] << ", " << w[3];
   EXPECT_GT(given / n, fresh / n - 0.005);
+  EXPECT_LT(wrong_real / reals, 0.04);
+  EXPECT_LT(wrong_false / (n - reals), 0.03);
+}
+
+TEST(Radar, KeepsToTheGroundWhileARepeaterLies) {
+  for (const double height : {8.0, 80.0, 160.0}) {
+    for (const double late : {10.0, 30.0, 80.0}) {
+      int kept = 0, taken_in = 0, taken_in_unchecked = 0;
+      RadarAltimeter radar(5), open(5);
+      for (int i = 0; i < 400; ++i) {
+        const Vec3 v(10.0, 0.0, 0.0);
+        const double h = radar.look(height, v, late, true).height, o = open.look(height, v, late, false).height;
+        kept += std::abs(h - height) < 1.0 + 0.1 * height;
+        taken_in += std::abs(h - height - late) < 3.0;
+        taken_in_unchecked += std::abs(o - height - late) < 3.0;
+      }
+      EXPECT_GT(kept, late < 0.2 * height ? 280 : 390) << height << " m, " << late << " m late";  // at first the two run together
+      EXPECT_LE(taken_in, 2) << height << " m, " << late << " m late";
+      EXPECT_GT(taken_in_unchecked, 200) << height << " m, " << late << " m late";
+    }
+  }
 }

@@ -46,7 +46,7 @@ Ukraine Sim and [KestrelBeam](#land-on-a-runway) share these rules, which are ki
 
 **Controls**, at the top left, lists the keys. Select its title to fold it away. **Camera**, **Infrared** and **Ping** are also buttons over the picture. Pings show in the picture and on both maps until you restart.
 
-The compass at the top shows where the camera looks, and the blue triangle on it where the drone points. V-BAT Sim and KestrelBeam have the same one.
+The compass at the top shows where the camera looks, and the blue triangle on it where the drone points. V-BAT Sim, KestrelBeam and KestrelNav have the same one.
 
 Movement keys start the flight. With a standard gamepad, select **Fly**. The left stick controls lift and yaw, the right controls pitch and roll. The on-screen sticks work the same way.
 
@@ -232,6 +232,41 @@ Signed in, you fly under your username. Without an account you are Guest and fou
 Two AI pilots are always in the air, each named Pilot and four digits: an X-BAT that tours the coast in wide banked turns, and a Ghost-X that circles downtown's sights and stops to look at them. Their tours are worked out from the date and the clock, so everyone sees them in the same place, and they are new every day. They take two of the ten places on every server, and rest while **Traffic** is off.
 
 The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.ts`](../worker/beam.ts)). A page reports its place ten times a second and shows the others about a fifth of a second late, so that they move smoothly. Nothing is stored. A local copy has the AI pilots only.
+
+## Fly San Diego without GPS
+
+Open [KestrelNav](https://kestrel-autonomy.com/live/#kestrelnav) to the right of **KestrelBeam**. A simulated drone flies 11 km from the bay side of Point Loma over the ridge, North Island and the bay to downtown San Diego, with GPS jammed from takeoff. It knows where it starts. After that it goes by what it sees, on Kestrel's own [navigation filter](REFERENCE.md#navigation-filter), and lands at Tuna Harbor.
+
+The black map with its wire mesh is the map that the drone carries. The aerial photo appears where its camera has been. The orange line is where it thinks it is, and the green one where it is. **Position error** at the bottom is the distance between the two.
+
+| Aid | What it does | Where it fails |
+|---|---|---|
+| **Visual odometry** (**2**) | Measures the drone's motion from picture to picture | It drifts, because it never sees a place it knows |
+| **Optical flow** (**3**) | Measures speed over the ground from the downward camera, scaled by the altimeter | With a wrong height, its speed is wrong too |
+| **Terrain matching** (**4**) | Compares the ground's height under the drone with the map | On flat ground and over roofs |
+| **Photo matching** (**5**) | Finds the camera's picture in an aerial photo | Over water and bare concrete, where every place looks alike |
+
+Select an aid to switch it off or on. **GPS** (**1**) can be switched on as well. **Compare without each aid** flies the same route four more times, and draws their errors beside this flight's.
+
+**Jam it** (**J**) starts a repeater that plays the radar altimeter's signal back late, so that the ground seems up to 80 m further down. The altimeter tells the false echo by three things: it has no tail, it does not flicker, and it is too strong for its range. The panel shows echoes that it believes in green and the others in red. Switch the **Echo check** (**K**) off, and the altimeter follows the strongest echo.
+
+**Downtown** is not on the drone's map. Its lidar finds the towers in blocks of 2 m, and an A* search plans a way between them again each time something new stands in the way. Select the ground anywhere to send the drone there, and **Back to route** (**R**) to let it go on.
+
+**Downward camera** shows the ground at 0.6 m per pixel. The points are corners in the picture, each with its motion over half a second. A small neural network marks aircraft on the ground, and the [data page](../dashboard/live/assets/nav/README.md) says how well it does.
+
+| Key | Action |
+|---|---|
+| **1** to **5** | Switch GPS and the four aids |
+| **J** / **K** | Jam the altimeter, check its echoes |
+| **T** | View from the top |
+| **R** | Back to the route |
+| Drag or arrow keys | Look around |
+| Scroll, **+** / **−** | Zoom |
+| **Space** | Start, then pause |
+
+What is real: the terrain, the photos, the building outlines and the estimator, planner and lidar map, which are the ones that Kestrel flies everywhere. What is simplified: the sensors are models with noise. Visual odometry and optical flow are computed from the simulated motion and not from the pictures. The matcher compares a picture of 24 × 24 pixels with the photo that it was cut from, after noise, changed detail and a registration error of about a metre are added. A real flight would do worse.
+
+The idea comes from four projects by Ajinkya Patil: [flying without GNSS](https://github.com/Ajinkya-001/LRLA), [occupancy mapping with A* planning](https://github.com/Ajinkya-001/Autonomous-UAV-Navigation-System), [telling false radar echoes from real ones](https://github.com/Ajinkya-001/An-AI-Based-FMCW-Radar-Jammer-Detector) and [finding aircraft in satellite pictures](https://github.com/Ajinkya-001/Identifying-Military-Assets-with-Satellite-Image-Analysis). KestrelNav shares no code, data or pictures with them.
 
 ## Fly over the real city
 

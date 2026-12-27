@@ -569,11 +569,15 @@ struct AgentSim::State : NavChannel {
     const double start = windowStart(s.altimeter_spoofs, t);
     const auto late = start >= 0.0 ? std::optional(std::min(kPullOff, s.altimeter_spoof_rate * (t - start))) : std::nullopt;
     const auto& look = radar->look(vehicle.rangeBelow(), vehicle.truth().v, late, s.altimeter_check);
-    const bool odd = std::any_of(look.echoes.begin(), look.echoes.end(), [](const auto& e) { return e.real < 0.5; });
+    // Beside an echo that is the ground's. A single one that it doubts may be the ground's after all, seen from a hover.
+    const auto believed_ones = std::count_if(look.echoes.begin(), look.echoes.end(), [](const auto& e) { return e.real >= 0.5; });
+    const bool odd = s.altimeter_check && believed_ones > 0 && static_cast<std::size_t>(believed_ones) < look.echoes.size();
     radar_doubt += 0.1 * ((odd ? 1.0 : 0.0) - radar_doubt);
-    if (s.altimeter_check && radar_doubt > 0.6 && !radar_lied_to) events.push_back({t, "altimeter_spoofed", "an echo that is not the ground's; it is left out"});
-    if (radar_lied_to && radar_doubt < 0.2) events.push_back({t, "altimeter_clear", ""});
-    radar_lied_to = radar_doubt > (radar_lied_to ? 0.2 : 0.6);
+    const bool lied_to = radar_doubt > (radar_lied_to ? 0.2 : 0.6);
+    if (lied_to != radar_lied_to) {
+      events.push_back({t, lied_to ? "altimeter_spoofed" : "altimeter_clear", lied_to ? "an echo that is not the ground's; it is left out" : ""});
+    }
+    radar_lied_to = lied_to;
   }
   std::deque<std::pair<long, Vec3>> vo_queue;  // (deliver at step, measurement)
   RowExtras row;

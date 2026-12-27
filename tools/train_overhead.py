@@ -111,7 +111,7 @@ class Net(torch.nn.Module):
         return self.layers[-1](x)
 
 
-def batch(pictures, marks, known, hard, rng, count):
+def batch(pictures, marks, hard, rng, count):
     """Pictures turned, scaled, mirrored and lit at random, with the map of where their aircraft are and what counts."""
     empty = np.array([all(kind == LIGHT for kind, _, _ in m) for m in marks])
     pick = np.concatenate([rng.choice(np.flatnonzero(~empty), count // 2), rng.choice(np.flatnonzero(empty), count - count // 2, p=hard / hard.sum())])
@@ -126,7 +126,7 @@ def batch(pictures, marks, known, hard, rng, count):
     x = ((x - 0.5) * torch.tensor(rng.uniform(0.75, 1.3, (count, 1, 1, 1)), dtype=torch.float32, device=device) + 0.5) * light + torch.randn_like(x) * 0.015
     side, cells = CROP // STRIDE, torch.arange(CROP // STRIDE, device=device) * STRIDE + 1.5
     truth = torch.zeros(count * len(CLASSES), side, side, device=device)
-    counts = torch.tensor(known[pick], dtype=torch.float32, device=device)[:, None, None, None].repeat(1, 1, side, side)
+    counts = torch.ones(count, 1, side, side, device=device)
     spots = [(i, kind, *(np.linalg.solve(turned[i], np.array([px, py]) - shift[i]) + CROP / 2)) for i, k in enumerate(pick) for kind, px, py in marks[k]]
     if spots:
         spots = torch.tensor(np.array(spots), dtype=torch.float32, device=device)
@@ -134,16 +134,13 @@ def batch(pictures, marks, known, hard, rng, count):
         far = (cells[None, None, :] - spots[:, 2, None, None]) ** 2 + (cells[None, :, None] - spots[:, 3, None, None]) ** 2
         small = kind == LIGHT
         truth.index_reduce_(0, (i * len(CLASSES) + kind)[~small], torch.exp(-far / (2 * 5.0**2))[~small], "amax")
-        counts[:, 0].index_reduce_(0, i[~small], (far < 22**2).float()[~small], "amax")
-        counts[:, 0].index_reduce_(0, i[small], -(far < 16**2).float()[small] * 2 + 1, "amin")
+        counts[:, 0].index_reduce_(0, i[small], (far >= 16**2).float()[small], "amin")
     return x, truth.view(count, len(CLASSES), side, side), counts
 
 
 def loss_of(out, truth, counts):
     p = torch.sigmoid(out).clamp(1e-4, 1 - 1e-4)
     there = truth > 0.8
-    # A civil airfield has aircraft without a label. What the network is sure of there is left out, as are light aircraft.
-    counts = torch.where((counts < 0) | ((counts == 0) & (p.max(1, keepdim=True)[0] > 0.8)), 0.0, 1.0)
     focal = torch.where(there, -((1 - p) ** 2) * torch.log(p), -((1 - truth) ** 4) * p**2 * torch.log(1 - p))
     return (focal * counts).sum() / there.sum().clamp(min=1)
 
@@ -194,14 +191,14 @@ def main():
     pictures, marks, known = patches(rng)
     print(f"{len(pictures)} pictures, {sum(any(k != LIGHT for k, _, _ in m) for m in marks)} with aircraft", flush=True)
     pictures, net = pictures.to(device), Net().to(device)
-    steps = 14000
+    steps = 12000
     optimizer = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-3)
     rate = torch.optim.lr_scheduler.OneCycleLR(optimizer, 4e-3, steps)
     empty = torch.tensor([all(kind == LIGHT for kind, _, _ in m) for m in marks], device=device)
     plain = torch.tensor([not m for m in marks], device=device)[empty].cpu().numpy() & known[empty.cpu().numpy()]  # surely without any
     hard = np.ones(int(empty.sum()))  # how often each picture without aircraft is shown: more often where it is mistaken for one
     for step in range(steps):
-        x, truth, counts = batch(pictures, marks, known, hard, rng, 64)
+        x, truth, counts = batch(pictures, marks, hard, rng, 64)
         loss = loss_of(net(x - 0.5), truth, counts)
         optimizer.zero_grad()
         loss.backward()
@@ -223,7 +220,7 @@ def main():
     (OUT / "overhead.json").write_text(json.dumps({"classes": CLASSES, "sure": sure, "test": {"place": "North Island", **result}}, indent=1) + "\n")
     # What the C++ must find too: a piece of the test's photo, and the network's answer.
     picture, _ = Photos("san-diego").patch(4920, -10300, 160)
-    folder = ROOT / "tests/data"
+    folder = ROOT / "tests/fixtures"
     folder.mkdir(exist_ok=True)
     (folder / "overhead_north_island.rgb").write_bytes(picture.tobytes())
     (folder / "overhead_north_island.txt").write_text("".join(f"{k} {p:.4f} {u} {v}\n" for k, p, u, v in detect(net, picture, sure)))

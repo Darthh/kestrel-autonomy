@@ -25,6 +25,7 @@
   <a href="https://kestrel-autonomy.com/live/#ukraine-sim">Ukraine Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#v-bat-sim">V-BAT Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
+  <a href="https://kestrel-autonomy.com/live/#kestrelnav">KestrelNav</a> ·
   <a href="#getting-started">Run locally</a> ·
   <a href="docs/REFERENCE.md">Technical reference</a>
 </p>
@@ -63,7 +64,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Capability | Implementation |
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
-| GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser altimeter, optical flow, lidar, and camera-to-orthophoto map matching. |
+| GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser or a [radar altimeter that sees through false echoes](docs/REFERENCE.md#radar-altimeter-and-false-echoes), optical flow, lidar, and camera-to-orthophoto map matching. |
 | Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes or drifts, motor-failure isolation from IMU residuals, slow-spoof CUSUM, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Median touchdown error on a pitching deck drops from 0.23 m to 0.006 m; with GPS jammed it drops from 3.3 m to 0.012 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |

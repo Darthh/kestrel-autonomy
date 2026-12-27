@@ -123,9 +123,14 @@ importScripts("./kestrel_live.js");
     const image = canvas.transferToImageBitmap();
     say({ tell: "picture", image, x, y, wide, corners: model.corners(data, side), found }, [image]);
   }
+  /** The comparisons fly one after another, as there is one engine here. A new flight on the page drops those still to come. */
+  let line: Promise<unknown> = Promise.resolve(),
+    round = 0;
   /** Fly the whole route with something switched off, and say how far off the estimate was every five seconds. */
   async function compare(seed: number, name: string, off: Switch[]) {
+    const mine = round;
     await chart();
+    if (mine !== round) return;
     nav.start(seed);
     for (const what of off) nav.use(what, what === "spoof");
     const missed: number[] = [];
@@ -137,6 +142,7 @@ importScripts("./kestrel_live.js");
       }
       say({ tell: "run", name, missed, over: !more });
       await new Promise((next) => setTimeout(next)); // the camera comes first
+      if (mine !== round) return;
     }
   }
 
@@ -155,11 +161,12 @@ importScripts("./kestrel_live.js");
         fly();
       } else if (data.do === "use") nav.use(data.name, data.on), report();
       else if (data.do === "resume") nav.resume();
+      else if (data.do === "drop") round++;
       else if (data.do === "go" && !nav.go(data.x, data.y, data.z)) say({ tell: "refused" });
     };
     const failed = (error: unknown) => say({ tell: "error", message: error instanceof Error ? error.message : String(error) });
     // A comparison takes a while and gives way by itself.
-    if (data.do === "compare") void queue.then(() => compare(data.seed, data.name, data.off)).catch(failed);
+    if (data.do === "compare") line = line.then(() => compare(data.seed, data.name, data.off)).catch(failed);
     else queue = queue.then(run).catch(failed);
   };
 }

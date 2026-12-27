@@ -166,6 +166,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_gnss.cpp
     tests/test_live.cpp
     tests/test_mapnav.cpp
+    tests/test_nav_flight.cpp
     tests/test_mavlink.cpp
     tests/test_nav.cpp
     tests/test_patrol.cpp

@@ -36,7 +36,7 @@ void main() {
   float light = .45+.55*max(0.,dot(n*sign(n.z),normalize(vec3(-.5,.6,.62))));
   vec3 tone = mix(height(at.z),vec3(.05,.20,.29),smoothstep(.35,.65,wet));
   float mesh = max(max(ruled(at.x,50.),ruled(at.y,50.)),.7*ruled(at.x-at.y,50.)), grid = max(ruled(at.x,500.),ruled(at.y,500.));
-  vec3 map = tone*(.13*light+.42*mesh*light+.30*grid);
+  vec3 map = tone*(.19*light+.55*mesh*light+.34*grid);
   vec3 real = pow(texture(photo,uv).rgb,vec3(1.08))*1.04+tone*.10*mesh;
   // A bright edge where the camera's strip ends.
   float edge = smoothstep(.12,.5,been)*(1.-smoothstep(.5,.88,been));
@@ -130,5 +130,5 @@ in vec3 own;
 out vec4 color;
 void main() {
   float light = .35+.65*max(0.,dot(normalize(n),normalize(vec3(-.4,.5,.77))))+.15*max(0.,-n.z);
-  color = vec4(mix(vec3(1.,.36,.18),own,.18)*light,1.);
+  color = vec4(mix(vec3(1.,.40,.20),own,.12)*(.45+light),1.);
 }

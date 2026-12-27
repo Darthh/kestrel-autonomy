@@ -226,7 +226,8 @@ export type Ask =
   | { do: "go"; x: number; y: number; z: number }
   | { do: "resume" }
   | { do: "look"; x: number; y: number; wide: number }
-  | { do: "compare"; seed: number; name: string; off: Switch[] };
+  | { do: "compare"; seed: number; name: string; off: Switch[] }
+  | { do: "drop" };
 /** What comes back. */
 export type Tell =
   | { tell: "ready"; datum: number; classes: string[] }

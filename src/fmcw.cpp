@@ -18,6 +18,7 @@ constexpr double kEdge = 0.063;        // the near edge of an echo is 12 dB belo
 constexpr int kGap = 2;                // bins that may fade within one echo
 // The points right below fade now and then, and then the echo starts further out: measured with Radar.MeasuresHeightAndLosesNoLook.
 constexpr double kFade = 0.992, kRough = 0.3;
+constexpr double kShort = 15.0;        // m: from so near the ground's echo is as short as a repeater's, but a repeater's is never the nearer
 constexpr double kLeast = 13.0;        // dB: weaker than this is noise
 // Fitted to simulated looks by logistic regression: tail, flicker, excess and a constant.
 // Radar.TheEchoCheckIsAsGoodAsAFreshFit (tests/test_fmcw.cpp) fits them again.
@@ -92,6 +93,7 @@ const RadarAltimeter::Look& RadarAltimeter::look(double height, const Vec3& v, s
     }
     e.f = {std::log10(tail / at(peak)), std::sqrt(std::max(0.0, square - mean * mean)) / mean, 0.1 * (e.snr - expected(std::max(e.range, 1.0)))};
     e.real = 1.0 / (1.0 + std::exp(-(kWeights[0] * e.f[0] + kWeights[1] * e.f[1] + kWeights[2] * e.f[2] + kWeights[3])));
+    if (e.range < kShort) e.real = 1.0;
     look_.echoes.push_back(e);
     std::fill(left.begin() + std::max(0, edge - 2), left.begin() + std::min(kBins, peak + 4 + peak / 4), 0.0);  // the rest of the same echo
   }

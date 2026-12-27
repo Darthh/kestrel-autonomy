@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 SITE = "https://kestrel-autonomy.com"
 REPO = "https://github.com/Darthh/kestrel-autonomy"
-TOOLS = {"live/index": "station", "live/lab": "lab", "live/pilot": "pilot", "live/vbat": "vbat", "live/beam": "beam", "live/validation": "validation"}
+TOOLS = {"live/index": "station", "live/lab": "lab", "live/pilot": "pilot", "live/vbat": "vbat", "live/beam": "beam", "live/nav": "nav", "live/validation": "validation"}
 DATA = {
     "/live/recordings.json": "Recorded IMU drift by flight and five-second window",
     "/live/validation.json": "Earlier EuRoC replay experiments and reference measurements",
@@ -51,7 +51,7 @@ def write_discovery(out: Path) -> None:
             raise ValueError(f"Sitemap entry {url} must be indexable and canonical")
         title = re.search(r"<title>(.*?)</title>", html)[1]
         desc = re.search(r'<meta name="description" content="([^"]+)"', html)[1]
-        picture = {"live/lab": "lab", "live/pilot": "reaper", "live/beam": "detail"}.get(name, "station")
+        picture = {"live/lab": "lab", "live/pilot": "reaper", "live/beam": "detail", "live/nav": "nav"}.get(name, "station")
         image = f"{SITE}/live/assets/home/{picture}.webp"
         text_url = f"{SITE}/{name}.md"
         texts.append(text_url)

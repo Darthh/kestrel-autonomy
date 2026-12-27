@@ -6,13 +6,13 @@
   "propeller",
   "airliner"
  ],
- "sure": 0.511,
+ "sure": 0.37,
  "test": {
   "place": "North Island",
   "aircraft": 66,
-  "found": 28,
-  "right_class": 22,
-  "false": 117,
+  "found": 38,
+  "right_class": 30,
+  "false": 25,
   "square_km": 5.6
  }
 }

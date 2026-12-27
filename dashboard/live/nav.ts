@@ -144,6 +144,11 @@ function restart() {
   paused = false;
   scene.forget();
   remember([]);
+  runs.clear();
+  ask(eyes, { do: "drop" });
+  $("runs").hidden = true;
+  $<HTMLButtonElement>("compare").disabled = false;
+  write("compare", "Compare without each aid");
   $("again").classList.remove("go");
   ask(flight, { do: "start", seed: seed++ });
   setRate(rate);
@@ -243,7 +248,7 @@ function drawPicture() {
     c.fillStyle = "#fff";
     c.fillText(text, u - half, v - half - 2);
   }
-  write("corners", `${corners.length / 2} points`);
+  write("corners", `${corners.length / 2} point${corners.length === 2 ? "" : "s"}`);
 }
 /** The echoes of the last half minute, the newest on the right, and what the altimeter makes of them. */
 function drawRadar() {
@@ -433,21 +438,22 @@ function frame(at: number) {
   const dense = Math.min(2, devicePixelRatio),
     size = [Math.round(scenery.clientWidth * dense), Math.round(scenery.clientHeight * dense)];
   if (scenery.width !== size[0] || scenery.height !== size[1]) [scenery.width, scenery.height] = size;
-  scene.draw(view, now ? trailsAndBeams(drone, guess) : route(0), { p: drone, ...pose, size: now ? Math.max(3, away * 0.045) : 0, spin });
+  scene.draw(view, now ? trailsAndBeams(drone, guess) : route(0), { p: drone, ...pose, size: now ? Math.max(3, away * 0.1) : 0, spin });
   drawOverlay(drone, guess);
 
   if (at - told > 100 && now) {
     told = at;
     drawText(now);
     if (at > quiet) $("advice").hidden = true;
-    if (!looking && !now.over && now.height > 25 && at - (seen ?? 0) > 700) {
+    if (!looking && !now.over && now.height > 25 && at - seen > 250) {
       [looking, seen] = [true, at];
       const [x, y] = place(now.truth);
       ask(eyes, { do: "look", x, y, wide: clamp(2 * LENS * now.height, 60, 240) });
     }
   }
 }
-let seen: number | undefined;
+/** When the camera last took a picture. */
+let seen = 0;
 /** What is left of the route, from its next point on. */
 function route(next: number): Line[] {
   const points = ROUTE.slice(next).flatMap(([x, y, up]) => [x, y, up + datum]);
