@@ -162,6 +162,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_daa.cpp
     tests/test_emitters.cpp
     tests/test_fmcw.cpp
+    tests/test_formation.cpp
     tests/test_dis.cpp
     tests/test_fdi.cpp
     tests/test_imm.cpp
