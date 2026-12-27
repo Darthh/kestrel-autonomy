@@ -176,6 +176,31 @@ TEST(RotorAero, SteadyFlightLeansAndDrawsWhatLevelFlightSays) {
   }
 }
 
+TEST(RotorAero, RotorPysRotorsGiveWhatItsEquationsSay) {
+  RotorSpec spec;
+  spec.aero = spec.rotorpy = true;
+  spec.body_cda.setZero();
+  spec.climb_k = 0.3;
+  spec.glide_k = 0.01;
+  spec.motor_tau = 0.1;
+  Rotorcraft rc(spec);
+  rc.settle(0.0);
+  const std::vector<double> half(4, 1.0 / spec.thrust_to_weight);
+  for (int k = 0; k < 600; ++k) rc.stepRotors(half, 1.0, 1.0, 0.005);
+  EXPECT_NEAR(-rc.thrust().z(), kGravity, 1e-6);
+  // Level, climbing at 2 m/s and moving at 3 m/s: k_z takes 0.3 x 2 away, k_h gives 0.01 x 9, k_d drags 0.16 x 3.
+  rc.setAir(Vec3(3.0, 0.0, -2.0), Rotorcraft::kSeaLevelDensity, 1.0);
+  rc.stepRotors(half, 1.0, 1.0, 1e-6);
+  EXPECT_NEAR(-rc.thrust().z(), kGravity - 0.6 + 0.09, 1e-4);
+  EXPECT_NEAR(rc.thrust().x(), -spec.drag_k * 3.0, 1e-4);
+  EXPECT_EQ(rc.momentumPerRootNewton(), 0.0);
+  // The motors lag in speed: one time constant after full throttle, rotor speed has 1/e of the way to go.
+  Rotorcraft up(spec);
+  up.settle(0.0);
+  for (int k = 0; k < 1000; ++k) up.stepRotors({1.0, 1.0, 1.0, 1.0}, 1.0, 1.0, 1e-4);
+  EXPECT_NEAR(std::sqrt(up.rotorThrust()[0] / up.maxRotorThrust()), 1.0 - std::exp(-1.0), 1e-3);
+}
+
 TEST(RotorAero, ALowBatteryCapsTheThrust) {
   RotorSpec spec;
   spec.aero = true;

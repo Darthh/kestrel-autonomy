@@ -22,6 +22,13 @@ struct RotorSpec {
   // Forces and torques of the air (Rotorcraft::setAir). Off, a rotor gives the thrust it is told to
   // whatever air it flies through, and drag is left to the caller.
   bool aero = false;
+  // With `aero`, RotorPy's rotors in place of the blade-element ones: thrust goes with the square of rotor speed,
+  // less `climb_k` and plus `glide_k` below, and the motors lag in speed. The equations of
+  // Multirotor.compute_body_wrench in RotorPy 3.0.0 (Copyright 2023 RotorPy Authors, MIT, THIRD_PARTY_NOTICES.md),
+  // which are also those of PX4's Gazebo drones. RotorPy's k_flap is the same moment as a greater rotor_height.
+  bool rotorpy = false;
+  double climb_k = 0.0;  // 1/s, thrust lost per unit mass and m/s of climb at hover speed (k_z)
+  double glide_k = 0.0;  // 1/m, thrust gained per unit mass and squared speed across the rotors (k_h)
   Propeller propeller;
   double drag_k = 0.16;  // 1/s, rotor drag per unit mass at hover thrust; it grows with rotor speed
   Vec3 body_cda{0.012, 0.012, 0.04};  // m^2, drag coefficient times area of the airframe along each body axis
@@ -78,8 +85,8 @@ class Rotorcraft {
   const Mat3& attitude() const { return R_; }
   const Vec3& rates() const { return w_; }  // body frame, rad/s
   const std::vector<double>& rotorThrust() const { return thrust_; }  // N
-  // A rotor's angular momentum (N m s) per square root of its thrust in still air (N); 0 without aerodynamics.
-  double momentumPerRootNewton() const { return spec_.aero ? rotor_inertia_ * tip_per_root_newton_ / spec_.rotor_radius : 0.0; }
+  // A rotor's angular momentum (N m s) per square root of its thrust in still air (N); 0 without blade-element aerodynamics.
+  double momentumPerRootNewton() const { return spec_.aero && !spec_.rotorpy ? rotor_inertia_ * tip_per_root_newton_ / spec_.rotor_radius : 0.0; }
   double maxRotorThrust() const { return t_max_; }  // N per rotor
   // Per-rotor thrust (N) the last step's commands give through the nominal motor lag, as if
   // every motor were healthy, averaged over the step: the controller's own motor model.
