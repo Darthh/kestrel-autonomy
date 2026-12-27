@@ -1,4 +1,4 @@
-# Wheels for `pip install`, and a GitHub release with them when a version tag is pushed.
+# Wheels for `pip install`, and a GitHub release with them, the Windows app and docs/releases/VERSION.md when a version tag is pushed.
 name: Release
 
 on:
@@ -43,6 +43,7 @@ jobs:
     needs: wheels
     if: startsWith(github.ref, 'refs/tags/v') && !cancelled()  # without a Mac to build on, release the rest
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
@@ -55,9 +56,20 @@ jobs:
       - name: Check the tag against the version
         run: |
           grep -q "^version = \"${GITHUB_REF_NAME#v}\"$" pyproject.toml
-          ls wheels/*manylinux* wheels/*win_amd64*
-          cd wheels && sha256sum *.whl > SHA256SUMS
+          ls wheels/*manylinux* wheels/*win_amd64* "docs/releases/${GITHUB_REF_NAME#v}.md"
+      - name: Add the Windows app that CI built from this commit
+        run: |
+          for _ in $(seq 60); do  # an hour; after that the newest one there is
+            gh release view app --json body --jq .body | grep -q "$GITHUB_SHA" && break
+            sleep 60
+          done
+          gh release view app --json body --jq .body
+          gh release download app --pattern Kestrel-Setup.exe --dir wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Create the release
-        run: gh release create "$GITHUB_REF_NAME" wheels/* --title "Kestrel ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          (cd wheels && sha256sum * > ../SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" wheels/* SHA256SUMS --title "Kestrel ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md"
         env:
           GH_TOKEN: ${{ github.token }}
