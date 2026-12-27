@@ -23,9 +23,11 @@ struct RotorSpec {
   // whatever air it flies through, and drag is left to the caller.
   bool aero = false;
   Propeller propeller;
-  double drag_k = 0.35;  // 1/s, rotor drag per unit mass at hover thrust; it grows with rotor speed
+  double drag_k = 0.16;  // 1/s, rotor drag per unit mass at hover thrust; it grows with rotor speed
   Vec3 body_cda{0.012, 0.012, 0.04};  // m^2, drag coefficient times area of the airframe along each body axis
   double rotor_height = 0.03;         // m, rotor plane above the centre of mass
+  // 1/m, the airframe's sideways drag per unit mass and squared airspeed, as a navigation filter models it.
+  double bodyDrag() const { return aero ? 0.25 * 1.225 * (body_cda.x() + body_cda.y()) / mass : 0.0; }
 };
 
 // Six-degree-of-freedom rotorcraft: per-rotor thrust with a first-order motor lag, rigid-body

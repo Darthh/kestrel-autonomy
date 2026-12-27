@@ -165,7 +165,7 @@ WindSpec filterWind(const Scenario& s) {
   return w;
 }
 
-FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu_noise_scale) {
+FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu_noise_scale, double body_drag) {
   FilterParams p;
   // Short-term rate of change of a Gauss-Markov gust: sqrt(2 sigma^2 / tau), plus a small floor.
   p.wind_rw = std::max(0.02, wind.gust * std::sqrt(2.0 / wind.gust_tau));
@@ -176,6 +176,7 @@ FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu
   p.vo_bias_sigma = spec.vo_bias_sigma;
   p.vo_bias_tau = spec.vo_bias_tau;
   p.drag_k = spec.drag_k;
+  p.drag_k2 = body_drag;
   p.history = std::max(8, static_cast<int>(std::lround(spec.vo_delay * spec.imu_rate)) + 8);
   return p;
 }
@@ -296,7 +297,7 @@ struct AgentSim::State : NavChannel {
       : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
         vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale)), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale, scenario.rotor_spec.bodyDrag() / (1.0 + scenario.payload_fraction))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings || s.onboard_map) {
       if (s.buildings_surveyed) {

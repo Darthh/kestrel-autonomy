@@ -779,7 +779,10 @@ Scenario Scenario::fromConfig(const Config& c) {
           "measured profiles require a source");
   RotorSpec& r = s.rotor_spec;
   r.rotors = s.rotors;
-  r.aero = c.number("rotor_aero", 1.0) != 0.0;
+  r.aero = rotors_fly != 0.0 && c.number("rotor_aero", 1.0) != 0.0;
+  // What two real multirotors of this size showed (models/euroc_drag.cfg 0.159, models/px4_log_quad.cfg 0.162),
+  // beside the airframe's own drag in body_cda. The simple model's 0.35 stands for both.
+  if (r.aero && !c.has("drag_k")) s.sensors.drag_k = 0.16;
   r.mass = bounded("mass_kg", r.mass, 0.01, 200.0);
   r.arm = bounded("arm_m", r.arm, 0.01, 5.0);
   r.rotor_radius = bounded("rotor_radius_m", r.rotor_radius, 0.005, 2.0);

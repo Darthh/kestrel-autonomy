@@ -50,6 +50,7 @@ struct Body {
     params.accel_bias_rw = s.sensors.accel_bias_rw;
     params.gyro_bias_rw = s.sensors.gyro_bias_rw;
     params.drag_k = s.sensors.drag_k;
+    params.drag_k2 = s.rotor_spec.bodyDrag();
     MatN covariance = MatN::Identity() * 1e-4;
     covariance.block<3, 3>(9, 9) *= 25;
     nav = makeFilter(s.filter, params, initial, covariance);
