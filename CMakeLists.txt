@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(kestrel VERSION 0.1.0 LANGUAGES CXX)
+project(kestrel VERSION 1.1.0 LANGUAGES CXX)
 
 # Scenario parsing reports errors with exceptions; WebAssembly needs them switched on.
 if(EMSCRIPTEN)

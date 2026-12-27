@@ -6,7 +6,7 @@
 
 <h1 align="center">Kestrel Autonomy</h1>
 
-<p align="center"><strong>Test drone navigation without GPS.</strong><br>Plan a survey in the browser. Jam the GPS. Watch the estimate drift, and the autonomy decide what to do about it.</p>
+<p align="center"><strong>An open source drone simulator for when things go wrong.</strong><br>Plan a survey in the browser. Jam the GPS, break a sensor, lose a drone. Watch the estimate drift, and the autonomy decide what to do about it.</p>
 
 <p align="center">
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
@@ -55,7 +55,7 @@ A drone that loses GPS doesn't stop knowing where it is all at once. Its positio
 So the autonomy has to know what it doesn't know. In Kestrel the filter's covariance is an input to decisions, not a debugging aid:
 
 1. The **navigation filter** fuses IMU, GPS, barometer, magnetometer, delayed visual odometry and rotor drag, and its covariance is checked for honesty (NEES) across Monte Carlo runs.
-2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, a stuck-IMU detector and a spoofing test against a GPS-free twin.
+2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, detectors for a stuck or noisy IMU, a camera and an IMU held against each other, and a spoofing test against a GPS-free twin that can tell a spoofer from a broken camera.
 3. The **behavior tree** reads that covariance. It returns home when uncertainty grows past a limit, and its geofence check uses the estimate plus 3σ plus braking distance.
 4. The **simulator** keeps truth and estimate apart. The autonomy only sees the estimate, so navigation error becomes real path error.
 5. The **Python harness** turns "it seemed to work" into pass/fail checks over many seeds, and every scenario file states its own expectations.
@@ -66,16 +66,16 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser or a [radar altimeter that sees through false echoes](docs/REFERENCE.md#radar-altimeter-and-false-echoes), optical flow, lidar, camera-to-orthophoto map matching, and whole flights on [camera frames made from real aerial photos](docs/SLAM.md#flying-on-camera-frames). |
-| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes or drifts, motor-failure isolation from IMU residuals, a camera and an IMU that are held against each other and settled by GPS, slow-spoof CUSUM that tells a spoofer from a bad camera or compass, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
+| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes, drifts or turns noisy, motor-failure isolation from IMU residuals, a camera and an IMU that are held against each other and settled by GPS, slow-spoof CUSUM that tells a spoofer from a bad camera or compass, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
-| Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Average touchdown error on a pitching deck drops from 0.27 m to 0.007 m; with GPS jammed it drops from 4.3 m to 0.015 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
+| Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Average touchdown error on a pitching deck drops from 0.27 m to 0.007 m; with GPS jammed it drops from 4.3 m to 0.013 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
 | Planning and assurance | A* around no-fly zones and buildings with a 3σ margin, re-planning mid-flight, an onboard lidar map of obstacles the survey lacks, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
 | Airframes | Multirotors with 6-DOF rotors and [per-rotor aerodynamics](docs/REFERENCE.md#rotor-aerodynamics) by default: thrust that changes with airspeed, drag taken from recorded flights, ground effect, wakes and battery sag. [Fitted to two real Crazyflies and scored on flights the fit never saw](docs/FLIGHT_LAB.md#how-well-it-predicts-real-flights), beside published models. Quad-plane and tail-sitter (V-BAT style) models; opt-in motor failures, cable-slung payload delivery, Dryden turbulence, wing aerodynamics and a battery thermal model. |
 | Multi-drone missions | CBBA auctions over a lossy radio that hills can block, re-auction on failure, [battery swaps](docs/REFERENCE.md#fresh-packs) that let a team cover more than its packs allow, [leaderless formation flight](docs/REFERENCE.md#formation-flight) that closes up when a drone is lost, radio relays, cooperative localization, 3-D collision avoidance, radar detect-and-avoid keeping an ASTM F3442 well clear from non-cooperative aircraft with DO-365-style graded alerts and guidance bands, and moving-vehicle tracking with GNN or JPDA association on an optional road grid. |
 | Air traffic and UTM | Strategic 4-D deconfliction of several operators' flights before take-off (delay or re-altitude), replayed ADS-B traffic heard through ADS-B In, and ASTM F3411 Remote ID from every drone. |
 | Electronic warfare | GPS jammers, spoofers, radio jammers and air defenses on the map, switched in time; transit legs route around known jammers. An opt-in radio link budget (path loss, diffraction over hills, fading, jammer burn-through, video downlink) replaces the fixed radio range. On the MAVLink command link, scripted command injection, replay and ground-station hijack attacks, each obeyed without signing and refused with MAVLink 2 signing. |
 | Live ground station | The core in WebAssembly: operator actions recorded as scenario items, sessions exported and replayed bit for bit, rewind and branch from checkpoints. |
-| Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, [every sensor broken in every way](docs/REFERENCE.md#every-sensor-every-way) (94 faults: 98 % of flights survive on one IMU, all 940 on three), an investigator that finds which condition caused a failure, Sobol sensitivity indices and importance-sampled failure probabilities. |
+| Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, [every sensor broken in every way](docs/REFERENCE.md#every-sensor-every-way) (94 faults: 99 % of flights survive on one IMU, all 940 on three), an investigator that finds which condition caused a failure, Sobol sensitivity indices and importance-sampled failure probabilities. |
 | Recorded data | [Five-second IMU drift](docs/RECORDINGS.md) on NTNU and ETH flights, a CTU recording with incompatible timestamps, and separate PX4 ULog / ArduPilot DataFlash comparisons against each autopilot's EKF. |
 | Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red and neutral sides, on routes over the terrain: drones track a red armoured column while its SAM escort fires on them with a kill probability, masked by hills. Told where the SAM is, they keep out of its reach as a moving no-fly zone and watch the column through gimballed cameras from outside it: no drone lost, against 1.2 of 3 knowing nothing. Told nothing, they can also hear the SAM's radar, work out from bearings and signal strength where it is, and lose none either. Performance figures are notional. See the [military simulation roadmap](docs/MILITARY_ROADMAP.md). |
@@ -162,6 +162,9 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
 | `ew_transit` | Known GPS jammer between home and the survey | Transit routes around it: **0 s** without GPS |
 | `map_nav_mission_bay` | VTOL over Mission Bay without GPS or VO | Camera matched to the real aerial photo; lands within 10.5 m |
+| `camera_fault` | Camera velocity reads 50 % too fast, GPS working | GPS and the IMU outvote the camera; worst error 4.2 m |
+| `swarm_relief` | Three drones, an area five times what one pack covers | Every lane flown once, with battery swaps on the pad |
+| `swarm_formation` | Five drones in a wedge; one drops out | The rest close up and stay 1.2 m RMS from their places |
 | `camera_flight` | No GPS from take-off to landing, on frames made from a real aerial photo and matched with a map of another capture | Finishes, never more than 16 m off; lands within 6.5 m. Over 24 longer flights in different wind and light the error is **2.0 m** RMS |
 
 Across the scenarios where the filter is told the truth, ensemble NEES averages about **3.0** against an ideal of 3.00. The full tables are in [Scenarios and results](docs/REFERENCE.md#scenarios-and-results).
@@ -169,6 +172,18 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 ![What the camera of a flight without GPS saw, with the corners it tracked, over the same ground on the drone's older map](docs/assets/camera-flight.jpg)
 
 *Four moments of `camera_flight`: what the camera saw and tracked, and below it the drone's map, a coarser photo of another capture. The same tracking code measures a real drone's velocity to [0.05 m/s from its own frames](docs/SLAM.md#on-a-real-drones-frames).*
+
+### Against real aircraft
+
+Kestrel has not flown a real drone yet. It has been checked against recordings, photos and data sheets of real ones.
+
+| Checked against | Result |
+| --- | --- |
+| [Flights of a real 45 g drone](docs/FLIGHT_LAB.md#how-well-it-predicts-real-flights) that the model was not fitted to | Half a second ahead it is 0.11 m off, as is the best published model, and its error over that half second is the lowest of five. Without the corrections that belong to reading a recording, as the simulator flies: 0.26 m |
+| A second small drone, from motor commands and battery voltage | 0.08 m off, where assuming that nothing changes gives 0.31 m; but tilt and turning are predicted worse than that |
+| [Data sheets of three DJI drones](docs/FLIGHT_LAB.md#aircraft-from-a-data-sheet) | Ten figures that set nothing: 11 % off on average, 22 % at worst |
+| [Photos from a light aircraft](docs/SLAM.md#on-photos-taken-outdoors), matched with an older map | 9 km without GPS, **7.6 m** off (rms), in a replay |
+| [A real drone's camera and gyro](docs/SLAM.md#on-a-real-drones-frames) | Velocity to 0.05 m/s |
 
 ### Against other simulators
 
