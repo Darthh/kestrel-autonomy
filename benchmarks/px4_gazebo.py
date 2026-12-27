@@ -129,7 +129,7 @@ class Pilot:
         """Climb over the pad, then the corners, then hold."""
         def place(n, e):
             return round((origin[0] + math.degrees(n / EARTH)) * 1e7), round((origin[1] + math.degrees(e / EARTH / math.cos(math.radians(origin[0])))) * 1e7)
-        items = [(mav.MAV_CMD_NAV_TAKEOFF, 0.0, 0.0, *place(0, 0))] + [(mav.MAV_CMD_NAV_WAYPOINT, 0.0, 2.0, *place(n, e)) for n, e in S["waypoints"]]
+        items = [(mav.MAV_CMD_NAV_TAKEOFF, 0.0, 0.0, *place(0, 0))] + [(mav.MAV_CMD_NAV_WAYPOINT, 0.0, S["reached_m"], *place(n, e)) for n, e in S["waypoints"]]
         items.append((mav.MAV_CMD_NAV_LOITER_UNLIM, 0.0, 0.0, *place(*S["waypoints"][-1])))
         self.link.mav.mission_count_send(1, 1, len(items), mav.MAV_MISSION_TYPE_MISSION)
         sent = -1
