@@ -99,6 +99,7 @@ function hear({ data }: MessageEvent<Tell>) {
 }
 function take({ moment, profile, blocks }: Extract<Tell, { tell: "moment" }>) {
   const at = performance.now();
+  if (now && moment.t < now.t) forget(); // the last word of the flight before came after the new one was asked for
   gap = clamp(at - came, 30, 250);
   [before, now, came] = [now ?? moment, moment, at];
   if (blocks) scene.build(blocks);
@@ -111,7 +112,8 @@ function take({ moment, profile, blocks }: Extract<Tell, { tell: "moment" }>) {
     const [x, y] = place(moment.truth);
     scene.see(x, y, 2 * LENS * moment.height);
     drawRadar();
-    drawChart();
+    if (runs.size && errors.length % 8 === 0) showRuns(); // which draws the chart too
+    else drawChart();
   }
   for (const [, kind, detail] of moment.events) {
     const text = NEWS[kind]?.(detail);
@@ -137,14 +139,18 @@ function launch() {
   restart();
   overlay.focus();
 }
-function restart() {
+/** Keep nothing of the flight before. */
+function forget() {
   [before, now, snap, goal, looking] = [null, null, null, null, false];
   [errors, echoes, found] = [[], [], []];
   trails.truth = [];
   trails.estimate = [];
-  paused = false;
   scene.forget();
   remember([]);
+}
+function restart() {
+  forget();
+  paused = false;
   runs.clear();
   for (const helper of helpers) helper.terminate();
   helpers.clear();
@@ -203,7 +209,7 @@ async function compare() {
       helpers.delete(helper);
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(waiting.length, navigator.hardwareConcurrency - 2)) }, lane)).catch((error: Error) => say(error.message));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(waiting.length, (navigator.hardwareConcurrency || 4) - 2)) }, lane)).catch((error: Error) => say(error.message));
 }
 function showRuns() {
   const over = [...runs.values()].filter((run) => run.over).length;
