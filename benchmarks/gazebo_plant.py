@@ -5,6 +5,7 @@ Runs in the px4io/px4-sitl-gazebo image, whose python3 has Gazebo's bindings.
 import tempfile
 from pathlib import Path
 
+import gz.math7  # noqa: F401  (or gz.sim8 cannot return a pose)
 import numpy as np
 from gz.msgs10.actuators_pb2 import Actuators
 from gz.msgs10.wind_pb2 import Wind

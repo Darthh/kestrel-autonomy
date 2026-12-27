@@ -196,7 +196,7 @@ def pages(results):
 
 
 def load(folder):
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(folder).rglob("*.json"))]
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(folder).rglob("*.json")) if p.name != RESULTS.name]
 
 
 def main():

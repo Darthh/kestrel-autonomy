@@ -95,4 +95,4 @@ python benchmarks/score.py
 
 The second command scores the trajectories in [`simulators.json`](results/simulators.json) again and rewrites the tables here and in the README. A [test](../tools/tests/test_simulator_benchmarks.py) fails if the file, the scorer and the pages disagree.
 
-To add a simulator, write a class with `step(speeds)` that returns its state, as [`rotorpy_plant.py`](../benchmarks/rotorpy_plant.py) does in 70 lines.
+To add a simulator, write a class with `step(speeds)` that returns its state, as [`rotorpy_plant.py`](../benchmarks/rotorpy_plant.py) does in 50 lines.
