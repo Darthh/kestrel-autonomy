@@ -45,7 +45,7 @@ TEST(SensorFaults, TheGeneralFormFliesLikeTheSpecialOne) {
   const auto fly = [](const std::string& fault) {
     return runScenario(Scenario::fromConfig(Config::parse("survey = 50 -50 150 50\n" + fault)), 3);
   };
-  const RunResult own = fly("gps_outages = 30-90"), general = fly("sensor_faults = gps out 30-90"), none = fly("");
+  const RunResult own = fly("baro_biases = 30-90\nbaro_bias = 3"), general = fly("sensor_faults = baro bias 30-90 3"), none = fly("");
   EXPECT_LT((own.final_position - general.final_position).norm(), 1e-9);
   EXPECT_GT((none.final_position - general.final_position).norm(), 1e-6);
 }

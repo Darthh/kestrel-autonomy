@@ -42,7 +42,7 @@ class GpsArbiter {
  public:
   enum class Cause { Unclear, Gps, Camera, Heading };
   void add(double t, const Vec2& gps_ne, const Vec2& reference_ne, double heading);  // at every fix
-  Cause judge() const;
+  Cause judge(double gps_sigma, bool last_chance) const;  // with last_chance, less evidence clears GPS
   void clear() { samples_.clear(); }
 
  private:

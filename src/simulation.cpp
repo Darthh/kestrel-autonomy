@@ -907,8 +907,8 @@ struct AgentSim::State : NavChannel {
       restart_reference = t + kArbiterSettle;
       return;
     }
-    const GpsArbiter::Cause cause = arbiter.judge();
     const bool waited = t - spoof_suspected > kArbiterPatience;
+    const GpsArbiter::Cause cause = arbiter.judge(fix_sigma, waited);
     if (cause == GpsArbiter::Cause::Unclear && !waited) return;
     spoof_suspected = -1.0;
     if (cause == GpsArbiter::Cause::Camera || cause == GpsArbiter::Cause::Heading) {
@@ -1456,9 +1456,12 @@ bool AgentSim::State::step() {
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
         const bool passed = used && c.nav->update(m);
         if (passed && &c == this) aids.vo = tn;
-        const double nis = used ? c.nav->lastNis() : c.nav->testNis(m);
+        double nis = used ? c.nav->lastNis() : c.nav->testNis(m);
+        if (used && c.reference) {  // no GPS in it: a false GPS bends the other filter, and would put the blame on the camera
+          c.reference->update(m);
+          nis = c.reference->lastNis();
+        }
         c.vo_misfit += (std::min(50.0, nis) - c.vo_misfit) / (kCameraSmoothing * spec.vo_rate);
-        if (used && c.reference) c.reference->update(m);
       });
       judgeCamera(tn);
       // The image displacement spans two exposures. Fuse at its midpoint.
