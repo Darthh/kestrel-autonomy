@@ -75,7 +75,8 @@ const NEWS: Record<string, (detail: string) => string> = {
   altimeter_spoofed: () => "False echo found. The altimeter leaves it out.",
   altimeter_clear: () => "The altimeter has only the ground again",
   no_route: () => "No way there past what the lidar has found",
-  rth: () => "It no longer knows well enough where it is, and turns back",
+  rth: (detail) =>
+    detail.startsWith("nav_degraded") ? "It no longer knows well enough where it is, and turns back" : detail.startsWith("battery") ? "Its battery is low, and it turns back" : "It was stuck beside a building, and turns back",
   gps_restored: () => "GPS is back",
 };
 

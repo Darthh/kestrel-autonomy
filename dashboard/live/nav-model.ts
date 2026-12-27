@@ -27,7 +27,9 @@ export const ROUTE: [x: number, y: number, up: number, name: string][] = [
   [5330, -9320, 165, "North Island, north ramp"],
   [8060, -9020, 90, "The bay front"],
   [8900, -8800, 70, "Downtown"],
-  [9560, -9350, 70, "Between the towers"],
+  [9480, -9270, 75, "Between the towers"],
+  [9300, -9110, 75, "Back to the bay"],
+  [8520, -9130, 75, "Along the bay front"],
   [8157, -9294, 60, "Tuna Harbor"],
 ];
 
