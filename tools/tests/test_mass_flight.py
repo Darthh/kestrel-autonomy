@@ -15,7 +15,7 @@ DEVICES = ["cpu"] + ["cuda:0"] * wp.is_cuda_available()
 def test_it_flies_as_the_full_simulator_does(aircraft, device):
     native = pytest.importorskip("kestrel_py")
     lines = (Path(__file__).parents[2] / "models" / f"{aircraft}.cfg").read_text(encoding="utf-8") if aircraft else "rotor_model = 1\n"
-    world = native.World("wind_speed = 0\nwind_gust = 0\nrotor_aero = 0\n" + lines, 1, [(0, 0)])
+    world = native.World("wind_speed = 0\nwind_gust = 0\nrotor_aero = 0\nground_effect = 0\n" + lines, 1, [(0, 0)])
     many = mass.MassFlight(3, aircraft, device)
     rng, hover, flew = np.random.default_rng(3), 1 / many.aircraft["thrust_to_weight"], False
     for k in range(100):  # off the pad, tumbling a little more all the time, for 2 s
