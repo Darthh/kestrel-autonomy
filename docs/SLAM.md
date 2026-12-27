@@ -61,23 +61,23 @@ With `camera_flight = 1` a drone surveys the shore of Mission Bay from take-off 
 
 | | Finished | Position error, rms | Worst | Landing, mean | NEES (3 is ideal) |
 | --- | --- | --- | --- | --- | --- |
-| **On camera frames** | 24 of 24 | **2.0 m** | 6.4 m | 3.3 m | 3.8 |
-| The same flights on the velocity model | 24 of 24 | 2.4 m | 13.4 m | 1.8 m | 3.4 |
-| Torrey Pines, 130 m of relief | 12 of 12 | 4.1 m | 18.1 m | 2.5 m | 4.9 |
-| Light after sunset (0.3 % of daylight) | 12 of 12 | 2.3 m | 19.6 m | 7.8 m | 3.0 |
-| Camera mounted 0.5° off instead of 0.1° | 12 of 12 | 2.5 m | 17.2 m | 5.0 m | 4.8 |
-| Survey 700 to 1,500 m out at sea | 0 of 12 | 32 m | 188 m | 11.0 m | 3.1 |
+| **On camera frames** | 24 of 24 | **2.0 m** | 5.6 m | 3.3 m | 3.8 |
+| The same flights on the velocity model | 24 of 24 | 2.4 m | 11.6 m | 1.8 m | 3.4 |
+| Torrey Pines, 130 m of relief | 12 of 12 | 4.1 m | 19.9 m | 2.5 m | 5.1 |
+| Light after sunset (0.3 % of daylight) | 12 of 12 | 2.2 m | 16.8 m | 7.7 m | 3.0 |
+| Camera mounted 0.5° off instead of 0.1° | 12 of 12 | 2.6 m | 18.5 m | 4.9 m | 4.7 |
+| Survey 700 to 1,500 m out at sea | 0 of 12 | 30 m | 195 m | 6.1 m | 2.8 |
 
 The velocity model matches its map against the same photo, so it has the easier map. In the first row, 97 % of the frames above 10 m gave a velocity:
 
 | In the picture | Frames | With a velocity | Error, rms over the axes | Stated |
 | --- | --- | --- | --- | --- |
-| Land, fields included | 77,855 | 98 % | 0.10 m/s | 0.15 m/s |
-| Shore (10 to 90 % water) | 31,398 | 95 % | 0.20 m/s | 0.36 m/s |
-| Turning faster than 10°/s | 5,541 | 99 % | 0.25 m/s | 0.36 m/s |
-| Open water (sea survey) | 11,978 | none | | |
+| Land, fields included | 77,812 | 98 % | 0.10 m/s | 0.15 m/s |
+| Shore (10 to 90 % water) | 31,586 | 95 % | 0.19 m/s | 0.36 m/s |
+| Turning faster than 10°/s | 6,487 | 99 % | 0.24 m/s | 0.37 m/s |
+| Open water (sea survey) | 12,298 | next to none | | |
 
-The map gave a fix for 90 % of the frames it was asked about at Mission Bay, 2.0 m off in the median and never more than 15 m. At Torrey Pines, where the two photos look less alike, it was 21 %, and 11 of 617 fixes were more than 15 m off.
+The map gave a fix for 90 % of the frames it was asked about at Mission Bay, 2.0 m off in the median and never more than 15 m. At Torrey Pines, where the two photos look less alike, it was 21 %, and 14 of 623 fixes were more than 15 m off.
 
 ### On a real drone's frames
 
@@ -93,7 +93,7 @@ The same C++ code measures the velocity of the drone that recorded EuRoC's `V1_0
 ### Where it fails
 
 - **Below 10 to 15 m it is blind.** The photo has no detail finer than 0.6 m, so the last seconds before touchdown are flown on the IMU. That is why the landings are less exact than with the velocity model.
-- **Over open water it has nothing to go by.** The drone notices and turns back, always within the uncertainty it states. All 12 flights come home, 11 m from the pad on average and 46 m at worst.
+- **Over open water it has nothing to go by.** The drone notices and turns back, always within the uncertainty it states. All 12 flights come home, 6 m from the pad on average and 29 m at worst.
 - **A camera that is mounted badly contradicts the IMU** whenever the drone brakes hard. For those seconds it is left out (`camera_doubted`), and then used again. That happened in 1 of 12 flights with a mount 0.5° off.
 - **It is a little too sure of itself.** The shift between the two photos is a steady error, and the filter is not told about it.
 - **Houses and trees are flat.** They are in the photo but not in the elevation, so they give no parallax and hide nothing. The drone's elevation map is also the very surface that the frames are made from.

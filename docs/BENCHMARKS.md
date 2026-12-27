@@ -6,15 +6,18 @@ The same drone, the same flights and the same scorer in four open source simulat
 GitHub's ubuntu-24.04 runner, AMD EPYC 9V74 80-Core Processor, 4 threads, 2026-12-27, [run 52136048306](https://github.com/Darthh/kestrel-autonomy/actions/runs/52136048306).
 <!-- /benchmark:machine -->
 
+Kestrel's own survey flights are newer than that run. The first comparison showed it 0.66 m off its lines, behind PX4 and RotorPy, so it now [steers back onto the line by default](REFERENCE.md#corners-at-speed). Its flights repeat exactly, and [a second run of everything](https://github.com/Darthh/kestrel-autonomy/actions/runs/52153484828) gave the same distances for them.
+
 **Where Kestrel loses**
 
-- **Following a line.** PX4 flies the survey 0.31 m RMS off its lines and RotorPy 0.43 m. Kestrel is 0.66 m off.
+- **Corners.** Its worst moment on the survey, 3.8 m off, is a corner. PX4 and RotorPy stay within 3.1 m.
 - **Matching the textbook.** RotorPy and Gazebo stay within 4 mm of the textbook equations on every flight here. Kestrel does not solve those equations: its rotors feel the air they fly through.
 - **Track record.** PX4 flies real drones. Kestrel has flown only simulated ones, and no table here shows that difference.
 
 **Where Kestrel wins**
 
-- **Flying on without GPS.** Ten flights end 1.4 m from the last corner (median), against 6.8 m for PX4. Read [the caveat](#losing-gps-part-way): the camera's errors are the kind Kestrel's filter expects.
+- **Following a line.** It flies the survey 0.22 m RMS off its lines. PX4 is 0.31 m off and RotorPy 0.43 m.
+- **Flying on without GPS.** Ten flights end 2.2 m from the last corner (median), against 6.8 m for PX4. Read [the caveat](#losing-gps-part-way): the camera's errors are the kind Kestrel's filter expects.
 - **Climbing like a real propeller.** Within 1.4 points of the wind tunnel at every speed. The others need next to no extra rotor speed, unless RotorPy is lent another drone's figure.
 - **Speed.** 994 times real time, ahead of Project AirSim (739), Gazebo (41) and RotorPy (6).
 
@@ -82,13 +85,13 @@ Four lanes of 120 m, 30 m apart, at 20 m height and 5 m/s, in a steady 3 m/s win
 <!-- benchmark:survey -->
 | Survey of 570 m at 5 m/s | Off the path, RMS (m) | Off the path, worst (m) | Time (s) | Top speed (m/s) | Energy (Wh) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kestrel | 0.66 | 3.48 | 117 | 5.0 | 9.4 |
+| Kestrel | 0.22 | 3.83 | 119 | 5.0 | 9.6 |
 | RotorPy | 0.43 | 3.11 | 114 | 6.1 | 8.0 |
 | PX4 with Gazebo | 0.31 | 3.10 | 123 | 5.1 | 8.6 |
 | Project AirSim | 0.79 | 3.53 | 129 | 5.0 | – |
 <!-- /benchmark:survey -->
 
-- **Kestrel** flies about 0.6 m beside its lines because it aims at the next corner from wherever it finished the last turn. PX4 steers back onto the line. Kestrel's `trajectory = flythrough` follows the line too, but it is not the default and was not flown here.
+- **Kestrel** follows the line of each lane and slows for the corner. Before that was its default it aimed at the next corner from wherever it finished the last turn, and flew 0.6 m beside its lines.
 - **RotorPy** has no missions. It flies a minimum-snap trajectory through the corners, starts at height and at speed, and overshoots the speed limit by a fifth in the turns. Its planner needs a point every 10 m: over 120 m legs it loses precision and the plan is useless.
 - **Project AirSim** flies its `move_on_path_async` with its default look-ahead and gains.
 - **Energy** is what the rotors put into the air, from rotor speed, for PX4 and RotorPy. Kestrel has a battery model instead, set to the same power in a hover, that adds to it with speed. PX4's simulated battery is a timer. Project AirSim has battery models, which were not set up here.
@@ -102,11 +105,11 @@ Both drones carry a camera that measures velocity over the ground 20 times a sec
 <!-- benchmark:gps_loss -->
 | GPS lost after the first lane | Finished | Off the path, RMS (m) | Off the path, worst (m) | Off the last corner (m) |
 | --- | ---: | ---: | ---: | ---: |
-| Kestrel | 10 of 10 | 0.89 (worst flight 1.03) | 2.07 (worst flight 2.82) | 1.43 (worst flight 2.46) |
+| Kestrel | 10 of 10 | 0.70 (worst flight 1.00) | 1.90 (worst flight 2.17) | 2.21 (worst flight 3.10) |
 | PX4 with Gazebo | 10 of 10 | 4.11 (worst flight 6.08) | 9.16 (worst flight 12.16) | 6.79 (worst flight 11.22) |
 <!-- /benchmark:gps_loss -->
 
-**Why PX4 drifts more.** Its EKF2 takes the camera's velocity as it comes. Kestrel's filter also estimates the camera's own steady error, learns it while GPS still works, and takes it off afterwards.
+**Why PX4 drifts more.** Its EKF2 takes the camera's velocity as it comes. Kestrel's filter also estimates the camera's own steady error, learns it while GPS still works, and takes it off afterwards. On the old route, which left its lines, Kestrel ended nearer the last corner: 1.3 m in the median of 60 flights against 1.8 m now.
 
 **What to hold against this result.** The sizes of the camera's errors are Kestrel's own defaults, and its filter is told them. A camera that fails in other ways would close the gap. PX4 has its default tuning, with the camera switched on and its delay and noise set. Someone who tuned it for this camera could do better.
 

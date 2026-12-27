@@ -55,7 +55,7 @@ A drone that loses GPS doesn't stop knowing where it is all at once. Its positio
 So the autonomy has to know what it doesn't know. In Kestrel the filter's covariance is an input to decisions, not a debugging aid:
 
 1. The **navigation filter** fuses IMU, GPS, barometer, magnetometer, delayed visual odometry and rotor drag, and its covariance is checked for honesty (NEES) across Monte Carlo runs.
-2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, a stuck-IMU detector, a camera and an IMU held against each other, and a spoofing test against a GPS-free twin that can tell a spoofer from a broken camera.
+2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, detectors for a stuck or noisy IMU, a camera and an IMU held against each other, and a spoofing test against a GPS-free twin that can tell a spoofer from a broken camera.
 3. The **behavior tree** reads that covariance. It returns home when uncertainty grows past a limit, and its geofence check uses the estimate plus 3σ plus braking distance.
 4. The **simulator** keeps truth and estimate apart. The autonomy only sees the estimate, so navigation error becomes real path error.
 5. The **Python harness** turns "it seemed to work" into pass/fail checks over many seeds, and every scenario file states its own expectations.
@@ -66,7 +66,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter in Eigen, with iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Optional [rendered stereo and IMU odometry](docs/FLIGHT_LAB.md#path-traced-stereo), visual odometry with estimated bias and scale, rotor-drag aiding, terrain matching with a laser or a [radar altimeter that sees through false echoes](docs/REFERENCE.md#radar-altimeter-and-false-echoes), optical flow, lidar, camera-to-orthophoto map matching, and whole flights on [camera frames made from real aerial photos](docs/SLAM.md#flying-on-camera-frames). |
-| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes or drifts, motor-failure isolation from IMU residuals, a camera and an IMU that are held against each other and settled by GPS, slow-spoof CUSUM that tells a spoofer from a bad camera or compass, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
+| Integrity monitoring | Chi-square gates, sensor isolation and re-admission, stuck-IMU detection, up to three redundant sensor-and-filter channels that take over when an IMU freezes, drifts or turns noisy, motor-failure isolation from IMU residuals, a camera and an IMU that are held against each other and settled by GPS, slow-spoof CUSUM that tells a spoofer from a bad camera or compass, and pseudorange GNSS with RAIM, loosely or tightly coupled (clock states in the filter, three satellites enough). |
 | Mission autonomy | Behavior tree running a lawnmower survey, with return-home on lost link, low battery, geofence risk or navigation loss, and land-in-place on critical faults. |
 | Precision landing | Opt-in IR-LOCK beacon or AprilTag on the landing spot, a downward camera with noise, dropouts and latency, and a relative target filter in the style of PX4's `landing_target_estimator`. Average touchdown error on a pitching deck drops from 0.27 m to 0.007 m; with GPS jammed it drops from 4.3 m to 0.015 m on a pad. Sightings go out as MAVLink `LANDING_TARGET`. |
 | Planning and assurance | A* around no-fly zones and buildings with a 3σ margin, re-planning mid-flight, an onboard lidar map of obstacles the survey lacks, and a simplex safety monitor that brakes or loiters before a fence, zone or terrain. |
@@ -151,21 +151,21 @@ Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI reb
 
 | Scenario | What happens | Result |
 | --- | --- | --- |
-| `nominal` | Full survey, all sensors healthy | 0.45 m horizontal RMSE with GPS; lands within 0.80 m of home |
-| `gps_denied_survey` | GPS jammed for 240 s mid-survey | **6.3 m** worst drift over about 2.2 km without GPS |
-| `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 12.6 m worst drift; the filter stays honest (median NEES 2.6) once its noise is inflated |
-| `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home about 64 s after losing VO; lands inside the filter's 3σ |
+| `nominal` | Full survey, all sensors healthy | 0.45 m horizontal RMSE with GPS; lands within 0.83 m of home |
+| `gps_denied_survey` | GPS jammed for 240 s mid-survey | **6.2 m** worst drift over about 2.2 km without GPS |
+| `imu_realistic` | The same outage on an IMU with scale, alignment, temperature and vibration errors | 11.7 m worst drift; the filter stays honest (median NEES 2.7) once its noise is inflated |
+| `gps_vo_loss` | GPS jammed, then visual odometry lost | Turns home 60 to 65 s after losing VO; lands inside the filter's 3σ |
 | `imu_fault_redundant` | Yaw gyro freezes mid-survey, three navigation channels | Changes to a spare in 0.5 s and **finishes the survey** |
 | `no_compass` | No compass from take-off | Finds its heading from GPS velocity within 15 s and finishes; worst error 2.7 m |
 | `terrain_nav` | Same losses, over hills with a laser altimeter | Terrain matching lets it **finish the survey** |
-| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 35 s |
+| `gps_spoof` | GPS walked away at 0.5 m/s, inside every gate | Spoof detected within 36 s |
 | `unmapped_buildings` | Three buildings the map lacks stand in the survey area | Mapped by lidar in flight and flown round, never closer than 6.5 m; without the map every flight crashes |
 | `ew_transit` | Known GPS jammer between home and the survey | Transit routes around it: **0 s** without GPS |
 | `map_nav_mission_bay` | VTOL over Mission Bay without GPS or VO | Camera matched to the real aerial photo; lands within 10.5 m |
-| `camera_fault` | Camera velocity reads 50 % too fast, GPS working | GPS and the IMU outvote the camera; worst error 2.4 m |
+| `camera_fault` | Camera velocity reads 50 % too fast, GPS working | GPS and the IMU outvote the camera; worst error 4.2 m |
 | `swarm_relief` | Three drones, an area five times what one pack covers | Every lane flown once, with battery swaps on the pad |
 | `swarm_formation` | Five drones in a wedge; one drops out | The rest close up and stay 1.2 m RMS from their places |
-| `camera_flight` | No GPS from take-off to landing, on frames made from a real aerial photo and matched with a map of another capture | Finishes, never more than 12 m off; lands within 5.9 m. Over 24 longer flights in different wind and light the error is **2.0 m** RMS |
+| `camera_flight` | No GPS from take-off to landing, on frames made from a real aerial photo and matched with a map of another capture | Finishes, never more than 16 m off; lands within 6.5 m. Over 24 longer flights in different wind and light the error is **2.0 m** RMS |
 
 Across the scenarios where the filter is told the truth, ensemble NEES averages about **3.0** against an ideal of 3.00. The full tables are in [Scenarios and results](docs/REFERENCE.md#scenarios-and-results).
 
@@ -180,7 +180,7 @@ The same drone on the same flights, scored by the same program. [Where Kestrel l
 <!-- benchmark:readme -->
 |  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kestrel | 0.663 | 12.3 % | 0.66 | 1.43 | 994 |
+| Kestrel | 0.663 | 12.3 % | 0.22 | 2.21 | 994 |
 | PX4 with Gazebo | 0.004 | 0.0 % | 0.31 | 6.79 | 40.7 |
 | RotorPy | 0.000 | 0.0 % | 0.43 | – | 5.8 |
 | Project AirSim | 0.391 | 0.2 % | 0.79 | – | 739 |

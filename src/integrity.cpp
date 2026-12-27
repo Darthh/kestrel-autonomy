@@ -136,6 +136,20 @@ int SensorHealth::rejects() const {
   return static_cast<int>(std::count(window_.begin(), window_.begin() + static_cast<long>(count_), true));
 }
 
+void ScatterMeter::update(const Vec3& reading, double limit) {
+  constexpr double kNew = 0.01;  // weight of the newest reading
+  if (seen_ < 2) {
+    ++seen_;
+  } else {
+    const Vec3 off = (reading - 2.0 * last_ + before_) / std::sqrt(6.0);  // white noise shows with 1 + 4 + 1 times its variance
+    variance_ += kNew * (off.cwiseAbs2() - variance_);
+    share_ += kNew * ((off.cwiseAbs().maxCoeff() > limit ? 1.0 : 0.0) - share_);
+    noisy_ = share_ > (noisy_ ? 0.02 : 0.07);
+  }
+  before_ = last_;
+  last_ = reading;
+}
+
 bool StuckDetector::update(const Vec3& reading) {
   bool stuck = false;
   axis_ = -1;

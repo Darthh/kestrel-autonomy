@@ -258,6 +258,18 @@ TEST(FlyThrough, APlanReplacedInTheAirStartsWhereTheDroneIs) {
   EXPECT_EQ(mission.guidance().origin, start);
 }
 
+TEST(FlyThrough, IsTheDefaultOfOneMultirotorOnASurveyOnly) {
+  const auto trajectory = [](const std::string& line) {
+    Config c = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/nominal.cfg");
+    if (!line.empty()) c.set(line);
+    return Scenario::fromConfig(c).trajectory;
+  };
+  EXPECT_EQ(trajectory(""), "flythrough");
+  EXPECT_EQ(trajectory("trajectory=waypoints"), "waypoints");
+  EXPECT_EQ(trajectory("airframe=vtol"), "waypoints");  // these would be refused
+  EXPECT_EQ(trajectory("agents=3"), "waypoints");
+}
+
 // The live station auctions even a single drone its lanes, and replaces the plan as each one is won.
 TEST(FlyThrough, LosesNoTimeOnASurveyThatIsAuctionedLaneByLane) {
   const auto seconds = [](const std::string& trajectory) {

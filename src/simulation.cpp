@@ -133,7 +133,9 @@ struct NavChannel {
   bool on_backup = false;
   SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health;
   StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
+  ScatterMeter accel_scatter, gyro_scatter;
   bool imu_ok = true;
+  bool imu_noisy = false;  // it scatters far more than the filters were built for, and they have been told
   double vo_misfit = 3.0;  // NIS of the camera's velocity, smoothed over 2 s: 3 when the camera and this IMU agree
   int failed_gyro_axis = -1;
   Vec3 gyro_hold = Vec3::Zero();
@@ -169,6 +171,7 @@ constexpr double kCameraJumpAgo = 5.0;      // s before the doubt that a jump of
 constexpr double kCameraPenalty = 20.0;     // s a camera found wrong stays out at least
 constexpr double kDoubtedAccelSigma = 1.0;  // m/s^2 / sqrt(Hz), of an IMU found wrong
 constexpr double kDoubtedGyroSigma = 0.1;   // rad/s / sqrt(Hz)
+constexpr double kNoisyImu = 10.0;          // times the noise the filters assume: gusts, a snatching cable and wing flight reach 8
 constexpr double kArbiterPatience = 30.0;   // s to wait for a turn that tells a spoofer from a bad reference
 constexpr double kArbiterSettle = 10.0;     // s for GPS to set the solution right again
 
@@ -832,7 +835,29 @@ struct AgentSim::State : NavChannel {
     }
   }
 
+  // The filters trust the IMU as far as its data sheet goes. If they are not told that it has become far noisier, they
+  // stay sure of a solution that wanders, and take a healthy GPS for a spoofed one.
+  void checkScatter(NavChannel& c, double t) {
+    // Touching the ground is no noise. The simple vehicle models jerk as no real vehicle does.
+    if (vehicle.rotorcraft() == nullptr || !mission.airborne() || height_agl < 2.0 || vehicle.onGround()) return;
+    const FilterParams least;  // a scenario may have an IMU without noise, and vibration is not news
+    c.accel_scatter.update(c.imu.accel, kNoisyImu * std::max({params.accel_noise, least.accel_noise, spec.vib_accel}));
+    c.gyro_scatter.update(c.imu.gyro, kNoisyImu * std::max({params.gyro_noise, least.gyro_noise, spec.vib_gyro}));
+    const bool noisy = c.accel_scatter.noisy() || c.gyro_scatter.noisy();
+    if (noisy != c.imu_noisy) {
+      events.push_back({t, noisy ? "imu_noisy" : "imu_quiet", (spares.empty() ? "" : "IMU " + std::to_string(c.unit + 1) + ": ") +
+                                                                  (c.gyro_scatter.noisy() ? "gyro" : noisy ? "accelerometer" : "back to the noise it should have")});
+    }
+    if (noisy || c.imu_noisy) {
+      for (NavFilter* filter : {c.nav.get(), c.reference.get()}) {
+        if (filter != nullptr) filter->setImuScatter(noisy ? c.accel_scatter.sigma().maxCoeff() : 0.0, noisy ? c.gyro_scatter.sigma() : Vec3::Zero());
+      }
+    }
+    c.imu_noisy = noisy;
+  }
+
   void checkImu(NavChannel& c, double t) {
+    checkScatter(c, t);
     const bool stuck = c.imu_ok && (c.gyro_stuck.update(c.imu.gyro) || c.accel_stuck.update(c.imu.accel));
     if (!c.imu_ok || !c.gyro_stuck.repeating()) {
       c.past.reset();
@@ -1091,12 +1116,13 @@ struct AgentSim::State : NavChannel {
   // measurements the spare accepts. A fault in what they share (GPS spoofing, a magnetic field)
   // makes them all refuse alike, and changes nothing.
   void chooseChannel(double t) {
-    const auto rank = [](const NavChannel& c) { return std::make_pair(!c.usable(), c.rejects()); };
+    const auto rank = [](const NavChannel& c) { return std::make_tuple(!c.usable(), c.imu_noisy, c.rejects()); };
     const auto best = std::min_element(spares.begin(), spares.end(), [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
     if (best == spares.end() || !best->usable()) return;
-    if (usable() && rejects() - best->rejects() < kChannelMargin) return;
+    const bool quieter = imu_noisy && !best->imu_noisy;
+    if (usable() && !quieter && rejects() - best->rejects() < kChannelMargin) return;
     events.push_back({t, "nav_channel_switch", std::to_string(unit + 1) + " to " + std::to_string(best->unit + 1) +
-                                                   (usable() ? ": it refused " + std::to_string(rejects()) + " recent measurements against " +
+                                                   (quieter && usable() ? ": its IMU is noisy" : usable() ? ": it refused " + std::to_string(rejects()) + " recent measurements against " +
                                                                    std::to_string(best->rejects())
                                                              : ": its IMU failed")});
     std::swap(static_cast<NavChannel&>(*this), *best);
@@ -1597,11 +1623,13 @@ bool AgentSim::State::step() {
                         !vehicle.slungLoad().attached;
       const double rotor_speed = vehicle.rotorcraft() != nullptr ? vehicle.rotorcraft()->rotorSpeed() : 1.0;
       eachChannel([&](NavChannel& c, std::vector<Event>*) {
-        const Vec3 mean_accel = c.accel_sum / static_cast<double>(std::max(1, c.accel_count));
+        const int count = std::max(1, c.accel_count);
+        const Vec3 mean_accel = c.accel_sum / static_cast<double>(count);
         c.accel_sum.setZero();
         c.accel_count = 0;
         if (!fits) return;
-        const Measurement m = dragMeasurement(mean_accel.head<2>(), spec.drag_sigma, rotor_speed);
+        const double scatter = c.imu_noisy ? c.accel_scatter.sigma().maxCoeff() / std::sqrt(count) : 0.0;
+        const Measurement m = dragMeasurement(mean_accel.head<2>(), std::hypot(spec.drag_sigma, scatter), rotor_speed);
         c.nav->update(m);
         if (c.reference) c.reference->update(m);
       });

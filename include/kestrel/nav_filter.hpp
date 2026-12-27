@@ -57,6 +57,8 @@ class NavFilter {
   void degradeGyroAxis(int axis, Scalar rate_sigma);
   // The IMU as a whole reads wrong: lean on the aiding sensors, and forget how sure the state was.
   void degradeImu(Scalar accel_sigma, Scalar rate_sigma);
+  // What the IMU's readings scatter by, as measured in flight; zero goes back to the noise it was built with.
+  void setImuScatter(Scalar accel, const Vec3& gyro) { params_.accel_scatter = accel, params_.gyro_scatter = gyro; }
   // Adds variance to the position and velocity, here and in the history.
   void doubtMotion(Scalar position_sigma, Scalar velocity_sigma);
   void doubtHeading(Scalar sigma);

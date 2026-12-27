@@ -41,6 +41,8 @@ struct FilterParams {
   Scalar drag_k2 = 0.0;     // 1/m, the airframe's own drag, which grows with the square of airspeed
   Vec3 gyro_extra_noise = Vec3::Zero();  // rad/s per axis, added after a gyro axis fails
   Scalar accel_extra_noise = 0.0;        // m/s^2, added after the IMU as a whole is found wrong
+  Scalar accel_scatter = 0.0;            // m/s^2 and rad/s per sample, measured in flight: used where it is more
+  Vec3 gyro_scatter = Vec3::Zero();      // than the noise assumed above
   int iterations = 1;       // > 1 turns the ESKF update into an iterated (Gauss-Newton) update
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
 };

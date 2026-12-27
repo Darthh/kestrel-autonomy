@@ -120,7 +120,7 @@ struct Scenario {
   bool wing_aero = false;         // wing flight from lift and drag coefficients, with stall
   // Trajectory for the survey: straight legs between waypoints, or one minimum-snap
   // polynomial through them that the controller tracks with feed-forward.
-  std::string trajectory = "waypoints";  // waypoints | minsnap | flythrough
+  std::string trajectory = "waypoints";  // waypoints | minsnap | flythrough (the default of a file with one multirotor on a survey)
   // Absolute visual navigation: a nadir camera matched against a reference map when GPS is out.
   bool map_nav = false;
   std::vector<Zone> map_featureless;      // ground with no texture to match (water, snow)
