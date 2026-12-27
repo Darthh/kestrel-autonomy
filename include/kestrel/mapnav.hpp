@@ -19,11 +19,12 @@ struct AtlasSite {
   double lat = 0.0, lon = 0.0;              // launch point, degrees
   std::array<double, 4> bounds{};           // Web Mercator metres: west, south, east, north
   int size = 0;                             // photo pixels per side
-  std::vector<std::uint8_t> grey, water;    // photo grey level; 255 where the census maps water
+  std::vector<std::uint8_t> grey, water;    // photo grey level; 255 where the census maps water, on a grid of its own size
   std::vector<std::uint8_t> observation;   // optional independent camera raster on the same grid
   double water_grey = 0.3;                  // mean grey of the photo's water, 0 to 1
   int samples = 0;                          // height samples per side
   std::vector<std::int16_t> heights;        // decimetres; rows north to south, like the photo
+  double span = 0.0;                        // m: a square this wide round the launch point on the local plane, instead of `bounds`
 
   // Image fraction at a local point: u from west to east, v from north to south (0 to 1 inside).
   Vec2 uv(double north, double east) const;
@@ -31,9 +32,9 @@ struct AtlasSite {
   double greyAt(double north, double east) const;   // 0 to 1
   double wetAt(double north, double east) const;    // 0 land to 1 water
   double heightAt(double north, double east) const; // m above NAVD 88
-  // 65 x 65 heights relative to the launch point, south to north then west to east, `step` m
-  // apart: a Scenario::elevation_grid, sampled as the ground station's mission planner does.
-  std::vector<double> elevationGrid(double step) const;
+  // Heights relative to the launch point, south to north then west to east, `step` m apart and `half`
+  // steps out from it. 65 x 65 are a Scenario::elevation_grid, sampled as the ground station's mission planner does.
+  std::vector<double> elevationGrid(double step, int half = 32) const;
 };
 
 // Reads site.json and height.i16, plus aerial.gray and water.gray, the raw grey levels that

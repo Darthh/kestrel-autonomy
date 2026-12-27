@@ -113,6 +113,7 @@ double correlation(const Raster& map, const std::vector<Vec2>& offsets, const st
 }  // namespace
 
 Vec2 AtlasSite::uv(double north, double east) const {
+  if (span > 0.0) return {0.5 + east / span, 0.5 - north / span};
   // Local metres to degrees on the ellipsoid at the launch point, then Web Mercator.
   const double d = 1.0 - kE2 * sq(std::sin(lat * kDeg));
   const double north_degree = kDeg * kEarthRadius * (1.0 - kE2) / std::pow(d, 1.5);
@@ -124,15 +125,15 @@ Vec2 AtlasSite::uv(double north, double east) const {
 }
 
 double AtlasSite::greyAt(double north, double east) const { return sampleGrid(grey, size, uv(north, east)) / 255.0; }
-double AtlasSite::wetAt(double north, double east) const { return sampleGrid(water, size, uv(north, east)) / 255.0; }
+double AtlasSite::wetAt(double north, double east) const { return sampleGrid(water, static_cast<int>(std::sqrt(static_cast<double>(water.size()))), uv(north, east)) / 255.0; }
 double AtlasSite::heightAt(double north, double east) const { return sampleGrid(heights, samples, uv(north, east)) / 10.0; }
 
-std::vector<double> AtlasSite::elevationGrid(double step) const {
+std::vector<double> AtlasSite::elevationGrid(double step, int half) const {
   const double base = heightAt(0.0, 0.0);
   std::vector<double> grid;
-  grid.reserve(65 * 65);
-  for (int j = -32; j <= 32; ++j) {
-    for (int i = -32; i <= 32; ++i) {
+  grid.reserve(static_cast<std::size_t>(sq(2 * half + 1)));
+  for (int j = -half; j <= half; ++j) {
+    for (int i = -half; i <= half; ++i) {
       const double h = heightAt(j * step, i * step);
       if (!std::isfinite(h)) throw std::runtime_error("the terrain grid reaches beyond the atlas site");
       grid.push_back(std::round((h - base) * 10.0) / 10.0);

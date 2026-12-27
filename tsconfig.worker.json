@@ -6,5 +6,5 @@
     "rootDir": "dashboard",
     "outDir": "build-web"
   },
-  "files": ["dashboard/globals.d.ts", "dashboard/live/worker.ts", "dashboard/live/decision-worker.ts", "dashboard/live/offline.ts"]
+  "files": ["dashboard/globals.d.ts", "dashboard/live/worker.ts", "dashboard/live/decision-worker.ts", "dashboard/live/nav-worker.ts", "dashboard/live/offline.ts"]
 }

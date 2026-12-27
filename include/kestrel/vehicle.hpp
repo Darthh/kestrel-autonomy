@@ -114,6 +114,7 @@ class Vehicle {
   double magYaw(Rng* noise = nullptr);  // from `noise`, for a second magnetometer, instead of the vehicle's stream
   Vec3 voVelocity();
   double laserRange();  // vertical distance to the terrain
+  double rangeBelow() const;  // the same without noise
 
   const TruthState& truth() const { return x_; }
   const ImuSample& idealImu() const { return ideal_imu_; }  // the last step's, before any sensor error

@@ -10,10 +10,13 @@ KINDS = {
     "helicopter": "seahawk stallion venom viper chopper chopperblue",
     "tiltrotor": "osprey carrier",
     "jet": "hornet super growler lightning trainer citation learjet gulfstream",
-    "propeller": "high low twin kingair caravan hercules spartan hawkeye greyhound",
+    "propeller": "kingair caravan hercules spartan hawkeye greyhound",
     "airliner": "jetliner united wide regional plain alaska jetblue american delta southwest canyon freighter parcel",
 }
 CLASS = {word: CLASSES.index(name) for name, words in KINDS.items() for word in words.split()}
+# Light aircraft are a few white pixels, much like a runway's dashes. They are neither learned nor held against the network.
+LIGHT = -1
+CLASS |= dict.fromkeys(("high", "low", "twin"), LIGHT)
 NORTH = {"palomar", "oceansideairport", "fallbrook"}  # airports.py's fields in the northern area
 MADE_UP = {"flattops.py", "ships.py", "aircraft.py"}  # on decks, which the photo does not show
 
@@ -49,6 +52,16 @@ def found(tree):
                     yield kind_of(name), x, y, turn
 
 
+def runways():
+    """{area: [((east, north), (east, north)), ...]}: the civil runways from end to end."""
+    out = {"san-diego": [], "north-county": []}
+    for part in ast.parse((HERE / "airports.py").read_text(encoding="utf8")).body:
+        for node in ast.walk(part):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "runway":
+                out["north-county" if part.name in NORTH else "san-diego"].append(tuple(tuple(number(v) for v in end.elts) for end in node.args[2:4]))
+    return out
+
+
 def labels():
     """{area: [(class, east, north, heading in degrees from east), ...]}"""
     import json
@@ -62,7 +75,7 @@ def labels():
             out[area] += found(part)
     for field, area in (("montgomery", "san-diego"), ("gillespie", "san-diego"), ("palomar", "north-county"), ("oceanside", "north-county"), ("fallbrook", "north-county")):
         for x, y, turn, long in json.loads((HERE / "stands.json").read_text())[field]["planes"]:
-            out[area].append((CLASS["high"] if long < 14 else CLASS["citation"], x, y, turn))
+            out[area].append((LIGHT if long < 14 else CLASS["citation"], x, y, turn))
     return out
 
 

@@ -54,6 +54,7 @@ add_library(kestrel
   src/mission.cpp
   src/nav.cpp
   src/nav_filter.cpp
+  src/nav_flight.cpp
   src/yaw_estimator.cpp
   src/perception.cpp
   src/patrol.cpp
@@ -71,6 +72,7 @@ add_library(kestrel
   src/city.cpp
   src/route3d.cpp
   src/obstacle_map.cpp
+  src/overhead.cpp
   src/scene.cpp
   src/scoring.cpp
   src/landing_spot.cpp
