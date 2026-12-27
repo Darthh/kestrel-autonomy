@@ -54,7 +54,7 @@ import {
 } from "./views.ts";
 import { drawCamera } from "./scene.ts";
 import { studio, experiment, compare, validation, results } from "./studio.ts";
-import { reportView, workload, replayView, briefDebrief } from "./reports.ts";
+import { reportView, workload, briefDebrief } from "./reports.ts";
 import { rescueTracks } from "./rescue-world.ts";
 import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
@@ -363,9 +363,7 @@ function render() {
     $("workspace").innerHTML =
       tab === "fleet"
         ? workload(rec, k, selected, counts)
-        : tab === "replay"
-          ? replayView(rec, k, marks, photos)
-          : briefDebrief(rec, k, counts);
+        : briefDebrief(rec, k, counts, marks, photos);
   }
 }
 function highlightTab(id: string) {
@@ -457,7 +455,7 @@ function switchWorkspace(id: string) {
   changeTab(id);
 }
 function changeTab(id: string) {
-  if (!rec || busy || !["operate", "fleet", "studio", "replay", "plan", "debrief"].includes(id)) return;
+  if (!rec || busy || !["operate", "fleet", "studio", "plan", "debrief"].includes(id)) return;
   if (id === "plan" && tab === "plan") return;
   if (id !== "operate" && id !== "fleet") play(false);
   if (tab === "plan") {
@@ -1275,7 +1273,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     marks.push({ t: current().t, label: $<HTMLInputElement>("annotation").value || callsign(selected), selected });
     modal.close();
     if (map.review && map.movie) render();
-    else changeTab("replay");
+    else changeTab("debrief");
   },
   first: () => seek(0),
   latest: () => seek(rec.frames.at(-1)!.t),
@@ -1795,7 +1793,7 @@ $("capture").onclick = () => {
     feed: $<HTMLSelectElement>("feed").value,
     src: $<HTMLCanvasElement>("video").toDataURL("image/jpeg", 0.85),
   });
-  toast("Frame saved. Open Replay to review it.");
+  toast("Frame saved. Open Debrief to review it.");
   render();
 };
 $("popout").onclick = () => {
