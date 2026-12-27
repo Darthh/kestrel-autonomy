@@ -211,6 +211,7 @@ class App {
     ComPtr<ICoreWebView2Controller2> colored;
     if (SUCCEEDED(controller_.As(&colored))) colored->put_DefaultBackgroundColor({255, GetRValue(kGround), GetGValue(kGround), GetBValue(kGround)});
     fit();
+    controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 
     serve(view_.Get(), true);
     view_->add_DocumentTitleChanged(Callback<ICoreWebView2DocumentTitleChangedEventHandler>([this](ICoreWebView2* view, IUnknown*) {
@@ -259,11 +260,9 @@ class App {
   void rehearse() {
     if (turn_ == kHeavy.size()) {
       KillTimer(window_, 1);
-      if (stage_) {
-        stage_->Close();
-        std::ofstream(rehearsed()) << "See rehearse() in apps/kestrel_app.cpp";
-      }
+      stage_->Close();
       stage_.Reset();
+      std::ofstream(rehearsed()) << "See rehearse() in apps/kestrel_app.cpp";
       return;
     }
     if (stage_) {
@@ -272,13 +271,15 @@ class App {
       view->Navigate((std::wstring(kSite) + kHeavy[turn_++]).c_str());
       return;
     }
+    KillTimer(window_, 1);  // until the stage is there
     environment_->CreateCoreWebView2Controller(HWND_MESSAGE, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([this](HRESULT made, ICoreWebView2Controller* controller) {
-                                                               if (FAILED(made)) return turn_ = kHeavy.size(), S_OK;
+                                                               if (FAILED(made)) return S_OK;
                                                                stage_ = controller;
                                                                stage_->put_Bounds({0, 0, 640, 360});
                                                                ComPtr<ICoreWebView2> view;
                                                                stage_->get_CoreWebView2(&view);
                                                                serve(view.Get(), false);
+                                                               SetTimer(window_, 1, kTurn, nullptr);
                                                                return rehearse(), S_OK;
                                                              }).Get());
   }
