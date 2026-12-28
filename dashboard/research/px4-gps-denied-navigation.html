@@ -1,0 +1,20 @@
+<h2 id="setup">Choose the right PX4 experiment</h2>
+<p>This tutorial uses PX4 v1.15.4 with its simulator-in-hardware (SIH) model running in software. Kestrel Autonomy supplies a navigation estimate over ROS 2. PX4’s EKF2 uses that estimate as external vision. The separate <a href="kestrel-vs-gazebo.html">PX4 with Gazebo benchmark</a> uses different software and a different flight.</p>
+<p>SIH supplies simulated motion. The bridge uses simulated inertial, pressure and GPS data, and constructs noisy stand-ins for a camera and compass using SIH ground truth. It sends estimated position and velocity to PX4. This experiment tests estimator integration under a known measurement model.</p>
+<h2 id="run">Reproduce the software test</h2>
+<ol>
+<li>Use a Linux simulation environment without a real vehicle connected. Open the <a href="https://github.com/Darthh/kestrel-autonomy/blob/2d649dd72f48a30f9c68c1ec63c062eb93a76d2c/.github/workflows/px4.yml">versioned workflow</a>. Follow the <code>sitl</code> job in its ROS 2 Jazzy container. The separate MAVLink job runs a different test.</li>
+<li>Build PX4 with the workflow’s DDS topic additions for the barometer and simulation reference positions and attitude. A stock build may omit them. Use Micro XRCE-DDS Agent v2.4.3 and the matching <code>release/1.15</code> branch of <code>px4_msgs</code>.</li>
+<li>Build the ROS workspace and run the test script from the checkout root. These commands assume the workflow’s PX4 build at <code>/px4</code> and a built workspace at <code>install</code>.</li>
+</ol>
+<pre>source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+bash ros2/kestrel_ros/test/px4_sitl.sh /px4 install</pre>
+<p>The script starts the agent, simulator and bridge, executes a simulated survey and shuts down its processes. If the bridge never publishes an estimate, check the exported DDS topics and inspect the bridge log before interpreting any error metrics.</p>
+<h2 id="phases">Read the three phases</h2>
+<p>PX4 takes off with GPS. In the second phase it begins fusing the external estimate while GPS is still available. After the first 40 m leg the simulated receiver loses its fix. The test checks that GPS fusion stops and external vision position and velocity remain active.</p>
+{phases}
+<p>RMS is the root mean square horizontal error in metres relative to SIH truth. In this run the aircraft landed 0.95 m from launch and disarmed. Samples within a phase belong to the same flight. They are not independent trials.</p>
+<h2 id="verify">Verify the handoff</h2>
+<p>In the job log look for <code>GPS off True</code>, <code>EV only True</code>, <code>EV velocity fused True</code> and <code>failsafe False</code>. A small position error is hard to interpret if the backup never took over. Compare the two RMS values above with the land and disarm checks.</p>
+<p>For an interactive illustration of losing a second sensor, <a href="live/#monte-carlo/gps_vo_loss/1">replay the Kestrel Autonomy scenario</a>. That replay uses the built-in controller. The measurements above belong to the PX4 test.</p>

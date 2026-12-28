@@ -35,6 +35,9 @@
 </p>
 
 <p align="center">
+  <a href="https://kestrel-autonomy.com/open-source-gps-denied-simulators">Compare 10 open-source simulators</a> ·
+  <a href="https://kestrel-autonomy.com/benchmarks">Flight benchmarks and data</a> ·
+  <a href="https://kestrel-autonomy.com/guide#research">Tutorials</a><br>
   <a href="https://kestrel-autonomy.com/live/#monte-carlo">Monte Carlo results</a> ·
   <a href="https://kestrel-autonomy.com/live/validation">Real-world validation</a> ·
   <a href="docs/REFERENCE.md">Technical reference</a><br>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title} | Kestrel Autonomy</title>
+  <meta name="description" content="{description}">
+  <link rel="canonical" href="{site}/{slug}">
+  <link rel="icon" href="live/assets/kestrel-icon.svg">
+  <link rel="stylesheet" href="live/identity.css">
+  <link rel="stylesheet" href="research.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to article</a>
+<header><nav aria-label="Main">
+  <a href="./" class="brand"><img src="live/assets/kestrel-autonomy.svg" alt="Kestrel Autonomy home" width="287" height="58"></a>
+  <a href="open-source-gps-denied-simulators.html">Compare</a>
+  <a href="benchmarks.html">Benchmarks</a>
+  <a href="guide.html">Guide</a>
+  <a href="live/" class="launch">Launch simulator ↗</a>
+</nav></header>
+<main id="main">
+  <div class="intro">
+    <div>
+      <div class="label">{category} · {date}</div>
+      <h1>{title}</h1>
+      <p>{description}</p>
+      <a class="action" href="{demo}">{action} ↗</a>
+    </div>
+    {figure}
+  </div>
+  <div class="paper">
+    <aside><div class="label">In this article</div><nav aria-label="In this article">{contents}</nav></aside>
+    <article>{body}
+      <h2 id="evidence">Data and sources</h2>
+      <p>{evidence}</p>
+      <p class="downloads"><a href="results/{dataset}.csv" download="">Download CSV ↓</a> <a href="results/{dataset}.json" download="">Download JSON ↓</a></p>
+      <p>Published by the Kestrel Autonomy project. All results on this page come from software simulations. We have not tested this system in flight on a real drone.</p>
+    </article>
+  </div>
+</main>
+<footer><nav aria-label="Research and tutorials">{more}</nav>
+  <div class="end"><a href="./">Kestrel Autonomy</a><a href="https://github.com/Darthh/kestrel-autonomy">Source on GitHub ↗</a></div>
+</footer>
+</body>
+</html>

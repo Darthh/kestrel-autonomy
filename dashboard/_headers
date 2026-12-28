@@ -12,6 +12,10 @@
   Access-Control-Allow-Origin: *
 /live/*.json
   Access-Control-Allow-Origin: *
+/results/*
+  Access-Control-Allow-Origin: *
+/results/*.csv
+  Content-Type: text/csv; charset=utf-8
 /.well-known/*
   Access-Control-Allow-Origin: *
 /.well-known/api-catalog

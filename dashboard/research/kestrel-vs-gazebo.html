@@ -1,0 +1,12 @@
+<h2 id="experiment">What happens at the last waypoint?</h2>
+<p>The drone finishes its first 120 m lane with GPS. The receiver then loses its fix for the remaining 450 m. When the autopilot declares arrival at the last waypoint, the drone holds position. An aircraft can report arrival while its actual position is several metres away.</p>
+{offsets}
+<p>For each flight we average the horizontal distance from the true position to the final corner from five to ten seconds after the arrival command. We then take the median and the maximum across finished flights. The second Kestrel Autonomy configuration uses RotorPy’s equations to isolate the effect of rotor physics.</p>
+<h2 id="signals">What the estimators receive</h2>
+<p>Both pipelines receive a camera velocity measurement 20 times per second, delayed by 80 ms. The model includes 0.1 m/s noise, a slowly changing bias and a 2% scale error. PX4 receives synthetic external vision velocity derived from Gazebo. Kestrel Autonomy simulates the same kind of measurement and estimates its bias while GPS is available.</p>
+<p>This experiment tests how each estimator handles that error model. It does not exercise image tracking. For a flight estimated from camera pixels, use the <a href="visual-odometry-simulator.html">visual odometry tutorial</a>.</p>
+<h2 id="limits">What could change the result?</h2>
+<p>The simulated camera errors match the defaults the Kestrel Autonomy filter expects. PX4 uses default tuning with vision delay and noise configured. A different camera or tuned estimator could change the ranking. GPS rates and compass models also differ, and the Gazebo launches do not use fixed random seeds.</p>
+<p>Choose PX4 with Gazebo if you need PX4 mission behavior in a simulated world. Choose Kestrel Autonomy for a repeatable experiment on how a sensor failure changes a survey decision. For testing them together, the <a href="px4-gps-denied-navigation.html">ROS 2 tutorial</a> explains a separate PX4 integration.</p>
+<h2 id="repeat">Check the comparison</h2>
+<p>In the JSON below, select runs starting with <code>gps_loss-seed</code>. Compare the north and east coordinates with the last waypoint in <code>mission.survey.waypoints</code>. The <a href="benchmarks.html#reproduce">reproduction example</a> recalculates all scores. The browser replay above illustrates a separate four-minute outage in the native Kestrel Autonomy scenario.</p>

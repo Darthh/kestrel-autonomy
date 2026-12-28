@@ -1,0 +1,15 @@
+<h2 id="flight">Watch a drone navigate without GPS</h2>
+<p>Kestrel Autonomy is an open-source GPS-denied UAV navigation and mission autonomy simulator. The flight controller acts on its estimated position. The simulator records the true position separately, so you can see a navigation error become a missed waypoint.</p>
+<ol>
+<li>Open the <a href="live/#monte-carlo/gps_denied_survey/1">four-minute outage</a> and select Play. At 40 seconds GPS disappears. Compare the true and estimated paths.</li>
+<li>At 280 seconds GPS returns. Look at horizontal error during the outage and again after the first updates. The final landing error alone hides the earlier separation.</li>
+<li>Open <a href="live/#monte-carlo/gps_vo_loss/1">GPS and visual odometry loss</a>. The camera measurement now disappears at 120 seconds. Find the return decision on the timeline.</li>
+</ol>
+<h2 id="navigation">What keeps the mission going?</h2>
+<p>The filter combines inertial measurements with visual odometry, a barometer and a compass. After GPS disappears, visual odometry still measures motion. The mission logic watches uncertainty in the position estimate. Once uncertainty passes the configured limit, it calls for a return.</p>
+<p>In our archived 20-run batches the drone completed every four-minute outage survey. With the second loss, all 20 flights switched to return mode. The latter decision passed its test even though the largest landing error was 96.57 m. Inspect the <a href="monte-carlo-drone-testing.html">run-by-run evidence</a> before drawing conclusions about recovery.</p>
+<h2 id="integrity">What if GNSS is available but wrong?</h2>
+<p>The <a href="live/#monte-carlo/gnss_raim/1">satellite fault scenario</a> keeps eight satellite ranges available while one range gradually drifts. Receiver autonomous integrity monitoring (RAIM) checks how well the measurements agree and excludes the suspect satellite. This tests a different failure from complete loss of the receiver.</p>
+<h2 id="start">Build your own experiment</h2>
+<p>Use <a href="live/lab.html#demo">Flight Lab</a> to change an incident during a simulated flight. For repeatable tests, follow the <a href="gps-loss-simulation.html">GPS outage tutorial</a>. The MIT-licensed <a href="https://github.com/Darthh/kestrel-autonomy">source</a> runs locally with a C++17 compiler. The browser uses WebAssembly and prompts for sign-in after 20 minutes in the interactive tools.</p>
+<p>Choosing software for a different workflow? Compare <a href="open-source-gps-denied-simulators.html">ten open-source navigation and flight simulators</a>.</p>

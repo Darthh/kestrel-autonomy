@@ -14,6 +14,8 @@
     "run_worker_first": [
       "/api/*", "/mcp", "/a2a", "/.well-known/mcp.json", "/.well-known/agent-card.json",
       "/", "/guide", "/privacy-policy", "/terms-of-use", "/sign-in", "/monte-carlo",
+      "/open-source-gps-denied-simulators", "/gps-denied-drone-simulator", "/benchmarks", "/kestrel-vs-gazebo",
+      "/gps-loss-simulation", "/px4-gps-denied-navigation", "/visual-odometry-simulator", "/monte-carlo-drone-testing",
       "/live/", "/live/lab", "/live/pilot", "/live/vbat", "/live/beam", "/live/nav", "/live/validation"
     ]
   },

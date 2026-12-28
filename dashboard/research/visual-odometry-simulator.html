@@ -1,0 +1,15 @@
+<h2 id="model">Start with velocity measurements</h2>
+<p>Visual odometry estimates motion by following features between images. To test sensor fusion first, <a href="live/#monte-carlo/gps_denied_survey/1">the four-minute outage</a> supplies simulated camera velocity with noise, bias, scale error and delay. No image processing is needed in this scenario.</p>
+<p>Select Play. Look at the forward velocity bias plot before GPS disappears and during the outage. A small residual velocity error accumulates into a position error, even when the velocity trace appears smooth.</p>
+<h2 id="pixels">Switch to simulated camera frames</h2>
+<p>In <a href="live/#monte-carlo/camera_flight/1">the Mission Bay camera flight</a>, GPS is unavailable from takeoff. The simulator renders a downward view from an aerial photograph ten times per second. Tracking corners between frames provides velocity. Matching against a coarser map from a different capture supplies intermittent position fixes.</p>
+<p>Over water, features can move independently of the ground. Watch how the estimate changes over the shoreline. In our 20 flights, the median full-flight horizontal RMS error was 2.37 m. Both image tracking and map matching contribute to that result.</p>
+<p>To reproduce this flight, use a full source checkout with the <a href="https://github.com/Darthh/kestrel-autonomy#build-and-test">simulator built</a> and the Python requirements installed. The first command decodes the aerial photo locally.</p>
+<pre>PYTHONPATH=tools python3 -m kestrel_tools.atlas mission-bay
+./build/kestrel_sim scenarios/camera_flight.cfg --seed 1 --check --out runs/camera</pre>
+<h2 id="fault">Compare a missing camera with a faulty one</h2>
+<ol>
+<li>In the <a href="live/#monte-carlo/gps_vo_loss/1">missing measurement replay</a>, visual odometry stops at 120 seconds. Find the return decision and compare the estimated and true paths.</li>
+<li>In the <a href="live/#monte-carlo/camera_fault_gps_denied/1">camera scale fault</a>, the velocity measurement instead drops to 30% of its previous scale at 100 seconds. The scenario checks that the filter identifies and isolates the faulty source.</li>
+</ol>
+<p>These are different failure models and routes. To isolate the effect of one input, keep the route and outage times fixed. See the <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/docs/SLAM.md#flying-on-camera-frames">pixel pipeline and assumptions</a> for details.</p>

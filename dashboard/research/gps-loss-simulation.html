@@ -1,0 +1,16 @@
+<h2 id="baseline">1. Start with the same seed</h2>
+<p>Open the <a href="live/#monte-carlo/nominal/1">healthy flight</a>, then the <a href="live/#monte-carlo/gps_denied_survey/1">GPS loss replay</a>. Select Play and keep seed 1 for both. Matching seeds repeat the random inputs within the same build. The paths can diverge as the controllers respond.</p>
+<p>In a <a href="https://github.com/Darthh/kestrel-autonomy#build-and-test">built source checkout</a>, run the same pair from the repository root. Separate output folders keep each flight’s telemetry and events intact.</p>
+<pre>./build/kestrel_sim scenarios/nominal.cfg --seed 1 --check --out runs/healthy
+./build/kestrel_sim scenarios/gps_denied_survey.cfg --seed 1 --check --out runs/outage</pre>
+<h2 id="window">2. Measure the outage</h2>
+<p>The <a href="https://github.com/Darthh/kestrel-autonomy/blob/edb9791d4e9acdee19bba676cb3223a9212a9a1e/scenarios/gps_denied_survey.cfg">scenario file</a> sets <code>gps_outages = 40-280</code>. In <code>events.csv</code>, find the loss and restoration. In the telemetry, take the horizontal distance between the true and estimated positions at each sample in that interval. Keep its maximum.</p>
+<p>In the archived run, seed 1 reached a peak error of 6.17 m but landed only 0.55 m from home. Across 20 seeds, the median peak was 4.22 m. The test checks for survey completion, a peak error of at most 15 m during the outage and landing within 3 m. The batch also checks consistency of the reported uncertainty.</p>
+<h2 id="second-loss">3. Remove visual odometry too</h2>
+<p>Run a separate failure case. Its GPS outage begins at 60 seconds and persists through landing. The visual odometry feed stops at 120 seconds.</p>
+<pre>./build/kestrel_sim scenarios/gps_vo_loss.cfg --seed 1 --check --out runs/vision-loss</pre>
+<p>Look for <code>rth:nav_degraded</code> in the summary. In the archived seed 1 flight the return decision came at 182.7 seconds, 62.7 seconds after the second loss. The expected response is to turn back before uncertainty grows further.</p>
+<h2 id="control">4. Change just one input</h2>
+<p>For a controlled comparison, add the same long GPS outage to the original survey while leaving the camera active. Compare this run with the second-loss case above. We omit the original survey’s checks because its original expectations describe a shorter outage.</p>
+<pre>./build/kestrel_sim scenarios/gps_denied_survey.cfg --set gps_outages=60-600 --seed 1 --out runs/long-outage</pre>
+<p>Record the outcome, peak horizontal error and landing distance for both. The <a href="monte-carlo-drone-testing.html">Monte Carlo tutorial</a> shows how to repeat a comparison across noise seeds.</p>

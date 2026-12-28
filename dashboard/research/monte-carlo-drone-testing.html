@@ -1,0 +1,20 @@
+<h2 id="outcomes">What counts as a successful flight?</h2>
+<p>A test can pass when the drone abandons a survey. The GPS and vision loss scenario expects an autonomous return. Terrain aiding changes both the simulated terrain and the measurements available, and that scenario expects completion. Each row below covers the same 20 seed numbers. Select a scenario to inspect a replay.</p>
+{batch}
+<p>The median RMS column uses the horizontal position error over each whole flight. Worst landing is the largest final horizontal distance from home among the 20 runs. A return command alone says little about landing accuracy.</p>
+<h2 id="run">Run a batch locally</h2>
+<p>From a <a href="https://github.com/Darthh/kestrel-autonomy#build-and-test">built source checkout</a>, run seeds 1 through 20. Keep the build, scenario and seed fixed to reproduce a particular flight. Changing thread count only changes which runs execute together.</p>
+<pre>./build/kestrel_sim scenarios/gps_denied_survey.cfg --seeds 1-20 --threads 4 --check --out runs/survey
+./build/kestrel_sim scenarios/gps_vo_loss.cfg --seeds 1-20 --threads 4 --check --out runs/vision</pre>
+<p>The checks compare each run with its scenario’s expectations. Where specified, an additional ensemble check tests whether the filter’s reported uncertainty is consistent with errors across runs. The downloads below contain per-flight checks only.</p>
+<h2 id="audit">Audit the longest return delay</h2>
+<p>Save the CSV below as <code>navigation.csv</code>. The camera stops at 120 seconds in the GPS and vision loss case. Subtract that time from each return decision to find the range of delays.</p>
+<pre>import csv
+with open("navigation.csv", newline="") as f:
+    rows = list(csv.DictReader(f))
+delays = [float(r["return_time_s"]) - 120 for r in rows
+          if r["scenario"] == "gps_vo_loss"]
+print(len(delays), round(min(delays), 1), round(max(delays), 1))</pre>
+<p>The archived sample gives 20 decisions ranging from 60.3 to 65.0 seconds after the second loss. A 20-flight run is useful for regression testing. It provides little evidence about rare failures or performance on a real aircraft.</p>
+<h2 id="experiment">Design another experiment</h2>
+<p>Use the <a href="gps-loss-simulation.html#control">matched outage example</a> to vary just one measurement. Before running the batch, choose the acceptable maximum error, required mission outcome and landing tolerance. Keep the seeds that fail so another person can inspect those flights.</p>

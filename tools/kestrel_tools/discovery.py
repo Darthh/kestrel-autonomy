@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
+from . import research
+
 SITE = "https://kestrel-autonomy.com"
 REPO = "https://github.com/Darthh/kestrel-autonomy"
 TOOLS = {"live/index": "station", "live/lab": "lab", "live/pilot": "pilot", "live/vbat": "vbat", "live/beam": "beam", "live/nav": "nav", "live/validation": "validation"}
@@ -52,6 +54,7 @@ def sections(page: Path) -> dict[str, str]:
 
 
 def write_discovery(out: Path) -> None:
+    articles = research.publish(out, SITE)
     guide = sections(out / "guide.html")
     report = json.loads((out / "live/recordings.json").read_text(encoding="utf8"))
     scores = [f"- {r['title']} ({r['windows']} windows) — {r['endpoint_rms'][0]:.2f} m"
@@ -82,8 +85,10 @@ def write_discovery(out: Path) -> None:
                         f'<a style="color:#1244ad;text-decoration:underline" href="../guide.html#{TOOLS[name]}">'
                         'Read the simulator guide</a></p></noscript>')
             html = re.sub("<body[^>]*>", lambda body: body[0] + "\n    " + fallback, html, count=1)
+        elif name in articles:
+            content = articles[name]
         elif name == "index":
-            content = "\n\n".join(guide[key] for key in ("simulator", "station", "lab"))
+            content = "\n\n".join(guide[key] for key in ("simulator", "research", "station", "lab"))
             content += f"\n\n[Complete simulator guide]({SITE}/guide)"
         elif name == "guide":
             content = "\n\n".join(guide.values())
@@ -95,6 +100,16 @@ def write_discovery(out: Path) -> None:
         website = {"@type": "WebSite", "@id": SITE + "/#website", "name": "Kestrel Autonomy", "url": SITE + "/"}
         data = {"@context": "https://schema.org", "@type": "WebPage", "url": url, "name": unescape(title),
                 "description": unescape(desc), "image": image, "isPartOf": website, "inLanguage": "en"}
+        if name in articles:
+            study = research.STUDIES[name]
+            author = {"@type": "Organization", "name": "Kestrel Autonomy", "url": SITE + "/"}
+            data.update({"@type": "TechArticle", "headline": study.title, "author": author, "isAccessibleForFree": True})
+            data["about"] = {"@type": "Dataset", "name": research.DATASETS[study.dataset],
+                             "description": research.DATASETS[study.dataset], "creator": author,
+                             "license": REPO + "/blob/main/LICENSE",
+                             "distribution": [{"@type": "DataDownload", "encodingFormat": mime,
+                                               "contentUrl": f"{SITE}/results/{study.dataset}.{ext}"}
+                                              for ext, mime in (("csv", "text/csv"), ("json", "application/json"))]}
         if name == "index" or (name in TOOLS and name != "live/validation"):
             data["mainEntity"] = {"@type": "WebApplication", "name": "Kestrel Autonomy" if name == "index" else title.split(" | ")[0],
                                   "url": url, "description": unescape(desc), "applicationCategory": "EducationalApplication",
@@ -140,9 +155,13 @@ def write_discovery(out: Path) -> None:
                   f"- [A2A agent card]({SITE}/.well-known/agent-card.json) — JSON-RPC at {SITE}/a2a",
                   f"- [OpenAPI]({SITE}/openapi.json) — public data and page search",
                   "\n## Content use", "Public pages are open to search, AI answers and training. Third-party materials retain their own licenses."])
+    index.append("\n## Reproducible flight experiments")
+    for key, label in research.DATASETS.items():
+        index.append(f"- [{label}]({SITE}/results/{key}.json) [CSV]({SITE}/results/{key}.csv)")
     summary = "\n".join(index) + "\n"
     (out / "llms.txt").write_text(summary, encoding="utf8")
-    (out / "llms-full.txt").write_text(summary + "\n" + "\n\n".join(guide.values()) + "\n", encoding="utf8")
+    full = [*guide.values(), *(f"# {research.STUDIES[name].title}\n\n<{SITE}/{name}>\n\n{text}" for name, text in articles.items())]
+    (out / "llms-full.txt").write_text(summary + "\n" + "\n\n".join(full) + "\n", encoding="utf8")
     write_catalog(out, texts)
 
 

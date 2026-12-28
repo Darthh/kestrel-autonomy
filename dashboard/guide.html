@@ -26,6 +26,10 @@
       <p><a href="https://kestrel-autonomy.com/">Kestrel Autonomy</a> is an open-source drone simulator for studying navigation when GPS drops out. The simulator knows the aircraft’s true position. The aircraft has to estimate it from sensor readings. The distance between those two positions is the navigation error.</p>
       <p>The browser runs the same C++17 simulation core as the native application through WebAssembly. The interactive tools ask you to sign in after twenty minutes. You can read this guide and the <a href="https://github.com/Darthh/kestrel-autonomy">source code</a> without an account. These simulations are for research and education only.</p>
 
+      <h2 id="research">Compare GPS-denied simulators and test results</h2>
+      <p>Start with the <a href="gps-denied-drone-simulator.html">GPS-denied drone simulator</a> or <a href="open-source-gps-denied-simulators.html">compare ten open-source simulators</a>. The <a href="benchmarks.html">benchmark data</a> include a <a href="kestrel-vs-gazebo.html">GPS outage comparison with PX4 and Gazebo</a>.</p>
+      <p>Follow the tutorials on <a href="gps-loss-simulation.html">GPS loss</a>, <a href="visual-odometry-simulator.html">visual odometry</a>, <a href="px4-gps-denied-navigation.html">PX4 and ROS 2</a> and <a href="monte-carlo-drone-testing.html">Monte Carlo testing</a>. Each includes downloadable results.</p>
+
       <h2 id="station">Plan a survey over Mission Bay</h2>
       <p>Open <a href="https://kestrel-autonomy.com/live/">Kestrel Command</a> and select Plan, then Review preflight. The default shoreline survey assigns seven parallel legs of 750 metres each to three simulated V-BATs. That adds up to 5.25 km of survey lines across the fleet. Turns and the trips to and from base add distance.</p>
       <p>Watch the aircraft in Operate, then open Debrief, step through the recording and compare the true and estimated tracks at the same time. The <a href="https://kestrel-autonomy.com/live/?hangar=vbat">aircraft hangar</a> shows the V-BAT model. The <a href="https://kestrel-autonomy.com/live/aircraft.json">aircraft catalog</a> lists the simulator’s models and parameters.</p>

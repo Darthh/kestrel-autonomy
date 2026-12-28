@@ -1,0 +1,21 @@
+<h2 id="survey">One route, four simulators</h2>
+<p>We modelled a 2.064 kg quadrotor based on the PX4 x500. The route has four 120 m lanes separated by three 30 m turns. The flight target is 20 m altitude and 5 m/s with a 3 m/s wind from the west. Each controller follows the route in its own way.</p>
+{survey}
+<p>The scorer measures the shortest three-dimensional distance to any line segment on the planned route. It takes the root mean square (RMS) of those distances from the first corner to arrival at the last. Flight time covers that same interval.</p>
+<p>RotorPy finished this survey fastest. Its trajectory starts at speed and reaches 6 m/s in turns. Kestrel Autonomy slows at corners and stayed closest to the survey lines. Because each controller handled turns differently, this experiment compares complete setups. A shorter time alone cannot tell you which physics engine runs faster.</p>
+<h2 id="outage">Repeat with GPS loss</h2>
+<p>Only two of the four tested controllers used a navigation estimate that could lose GPS. Our RotorPy and Project AirSim adapters supplied the true state, so we left their outage results unmeasured. We ran an additional Kestrel Autonomy configuration with RotorPy’s rotor equations to test sensitivity to the physics model.</p>
+{offsets}
+<p>The outage score measures the final horizontal offset, a different quantity from the survey path RMS. Both setups used synthetic camera velocity with errors drawn from the Kestrel Autonomy model. See <a href="kestrel-vs-gazebo.html">the head-to-head comparison</a> for the exact scoring window and limitations.</p>
+<h2 id="reproduce">Recompute the scores</h2>
+<p>Download the JSON below and keep the name <code>simulators.json</code>. From the root of a <a href="https://github.com/Darthh/kestrel-autonomy">source checkout</a> with Python 3.10 or newer and NumPy installed, save the file there and run this check. It recomputes the scores from the stored trajectories without running the simulators.</p>
+<pre>python3 - &lt;&lt;'PY'
+import json
+from pathlib import Path
+from benchmarks.score import score
+data = json.loads(Path("simulators.json").read_text())
+computed = score(data["runs"], data["mission"])
+assert computed == data["scores"]
+print(computed["gps_loss"])
+PY</pre>
+<p>For a new experiment use the <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/.github/workflows/benchmarks.yml">benchmark workflow</a>. Keep the software versions and the <a href="https://github.com/Darthh/kestrel-autonomy/blob/main/benchmarks/mission.json">mission definition</a> with the results. For a broader list of platforms, see <a href="open-source-gps-denied-simulators.html">ten open-source simulators</a>.</p>

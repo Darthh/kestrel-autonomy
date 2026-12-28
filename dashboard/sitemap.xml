@@ -17,4 +17,12 @@
   <url><loc>https://kestrel-autonomy.com/live/nav</loc></url>
   <url><loc>https://kestrel-autonomy.com/privacy-policy</loc></url>
   <url><loc>https://kestrel-autonomy.com/terms-of-use</loc></url>
+  <url><loc>https://kestrel-autonomy.com/open-source-gps-denied-simulators</loc></url>
+  <url><loc>https://kestrel-autonomy.com/gps-denied-drone-simulator</loc></url>
+  <url><loc>https://kestrel-autonomy.com/benchmarks</loc></url>
+  <url><loc>https://kestrel-autonomy.com/kestrel-vs-gazebo</loc></url>
+  <url><loc>https://kestrel-autonomy.com/gps-loss-simulation</loc></url>
+  <url><loc>https://kestrel-autonomy.com/px4-gps-denied-navigation</loc></url>
+  <url><loc>https://kestrel-autonomy.com/visual-odometry-simulator</loc></url>
+  <url><loc>https://kestrel-autonomy.com/monte-carlo-drone-testing</loc></url>
 </urlset>

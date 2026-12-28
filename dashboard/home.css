@@ -242,3 +242,6 @@ h1{grid-column:1/8;font-size:clamp(64px,7vw,100px);margin-left:-.046em}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important}
 }
+
+.research-links{display:grid;justify-items:start;gap:12px;margin-top:40px;padding-top:24px;border-top:1px solid #444;font:400 16px/1.35 var(--display)}
+.research-links a:hover{color:var(--signal)}
