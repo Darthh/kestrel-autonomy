@@ -1,5 +1,5 @@
-// The 9A310M1 launcher of the SA-11 Buk, made from shapes: x ahead, y up, z to its right, in metres. Published figures give 9.3 x 3.25 m,
-// 3.8 m of height, six wheels a side over 4.605 m, and missiles 5.55 m long, 0.4 m thick and 0.86 m across the fins. The rest is by eye.
+// The Buk-M1 in Ukraine Sim. Metres, x ahead, y up, z to its right. The raised pose and fittings are estimated from photos.
+// https://commons.wikimedia.org/wiki/File:9K37_Buk_M1_SA-11_Gadfly.JPG
 import { Shape } from "./shapes.ts";
 import type { Paint } from "./shapes.ts";
 
@@ -119,8 +119,8 @@ function track(s: Model, side: number) {
 }
 
 function hull(s: Model) {
-  s.slab([[-4.3, 0.55], [-4.45, 1.1], [-4.32, 1.74], [2.9, 1.74], [4.12, 1.05], [3.6, 0.48]], -1.12, 1.12, OLIVE);
-  s.slab([[-4.4, 1.13], [-4.32, 1.74], [2.9, 1.74], [3.95, 1.13]], -1.6, 1.6, OLIVE);
+  s.slab([[-4.3, 0.55], [-4.45, 1.1], [-4.32, 1.74], [3.55, 1.74], [4.12, 1.05], [3.6, 0.48]], -1.12, 1.12, OLIVE);
+  s.slab([[-4.4, 1.13], [-4.32, 1.74], [3.55, 1.74], [4.05, 1.13]], -1.6, 1.6, OLIVE);
   for (const side of [-1, 1]) {
     track(s, side);
     const z = (a: number, b: number): Point => [Math.min(a * side, b * side), Math.max(a * side, b * side)];
@@ -128,34 +128,47 @@ function hull(s: Model) {
     s.box([-4.5, 4.08], [1.1, 1.135], z(1.12, 1.625), DEEP);
     s.slab([[4.08, 1.12], [4.3, 0.86], [4.27, 0.84], [4.05, 1.1]], ...z(1.14, 1.62), RUBBER);
     s.slab([[-4.5, 1.12], [-4.62, 0.74], [-4.59, 0.73], [-4.47, 1.1]], ...z(1.14, 1.62), RUBBER);
-    s.locker([-0.35, 0.75], [1.16, 1.52], z(1.58, 1.625));
-    s.locker([0.95, 1.85], [1.16, 1.48], z(1.58, 1.625));
-    number(s, "243", 0.2, 1.19, side * 1.63);
-    // Headlamps in their cages, tow hooks, a tail lamp.
-    s.turned([3.62, 1.36, 1.12 * side], [1, 0, 0], [[0, 0.04], [0.03, 0.1], [0.12, 0.11], [0.12, 0.09]], DEEP, 14);
-    s.turned([3.73, 1.36, 1.12 * side], [1, 0, 0], [[0, 0.09], [0.015, 0]], LAMP, 14);
-    for (const y of [1.28, 1.44]) s.bar([3.62, y, 0.96 * side], [3.95, y, 1.05 * side], 0.012, STEEL, 0.012, 4);
-    for (const w of [1.0, 1.12, 1.24]) s.bar([3.93, 1.2, w * side], [3.93, 1.52, w * side], 0.012, STEEL, 0.012, 4);
-    s.turned([3.86, 0.76, 0.72 * side], [0, 0, 1], [[-0.05, 0.04], [-0.05, 0.1], [0.05, 0.1], [0.05, 0.04]], STEEL, 12);
+    // Recessed doors cover the track guards. The long forward door has three pressed ribs.
+    for (const [a, b] of [[-2.67, -1.94], [-1.9, -0.98], [-0.94, 0.07], [0.11, 1.22], [1.26, 2.65], [2.69, 3.08], [3.12, 3.54]]) {
+      s.box([a, b], [1.16, 1.69], z(1.59, 1.62), DEEP, [0.04, 0.04, 0]);
+      s.box([a + 0.022, b - 0.022], [1.18, 1.665], z(1.62, 1.645), OLIVE, [0.035, 0.035, 0]);
+      for (const x of [a + 0.09, b - 0.09]) {
+        s.box([x - 0.036, x + 0.036], [1.145, 1.23], z(1.635, 1.67), DEEP);
+        s.bar([x, 1.6, 1.64 * side], [x, 1.6, 1.665 * side], 0.019, STEEL, 0.019, 6);
+      }
+    }
+    for (const y of [1.3, 1.42, 1.54]) {
+      const inset = y === 1.42 ? 0 : 0.18;
+      s.bar([1.35 + inset, y, 1.643 * side], [2.56 - inset, y, 1.643 * side], 0.024, DEEP, 0.024, 4);
+    }
+    number(s, "243", 0.66, 1.27, side * 1.65);
+    // Headlamps in tubular cages, tow eyes, and a stirrup step.
+    s.turned([3.66, 1.49, 1.09 * side], [1, 0, 0], [[0, 0.12], [0.26, 0.115], [0.26, 0.094]], DEEP, 16);
+    s.turned([3.92, 1.49, 1.09 * side], [1, 0, 0], [[0, 0.094], [0.022, 0.06], [0.026, 0]], LAMP, 16);
+    for (const w of [0.94, 1.24]) {
+      s.bar([3.63, 1.65, w * side], [3.98, 1.65, w * side], 0.013, STEEL);
+      s.bar([3.98, 1.65, w * side], [3.98, 1.18, w * side], 0.013, STEEL);
+    }
+    s.bar([3.98, 1.65, 0.94 * side], [3.98, 1.65, 1.24 * side], 0.013, STEEL);
+    s.turned([4.04, 0.88, 0.88 * side], [0, 0, 1], [[-0.05, 0.045], [-0.05, 0.11], [0.05, 0.11], [0.05, 0.045]], STEEL, 12);
+    for (const w of [0.32, 0.56]) s.bar([4.1, 0.97, w * side], [4.05, 0.58, w * side], 0.019, DEEP);
+    s.bar([4.05, 0.58, 0.32 * side], [4.05, 0.58, 0.56 * side], 0.019, DEEP);
+    // The two armoured windscreen shutters sit flush against the sloped front.
+    const cab = (w: number, y: number, depth: number) => [4.12 - (y - 1.05) * 0.82 + depth, y, side * w];
+    s.slab([[0.03, 1.17], [0.82, 1.17], [0.82, 1.66], [0.03, 1.66]], 0, 0.035, RUBBER, cab);
+    const edge = [[0.06, 1.2], [0.79, 1.2], [0.79, 1.63], [0.06, 1.63]].map(([w, y]) => cab(w, y, 0.045));
+    for (let i = 0; i < 4; i++) s.face([edge[i], edge[(i + 1) % 4], cab(0.42, 1.32, 0.15)], OLIVE);
+    s.bar(cab(0.08, 1.66, 0.05), cab(0.77, 1.66, 0.05), 0.03, DEEP);
+    s.bar([4.18, 1.01, 1.03 * side], [4.22, 0.86, 0.62 * side], 0.025, STEEL);
+    s.bar([4.22, 0.86, 0.62 * side], [4.22, 0.82, 0], 0.025, STEEL);
+    s.box([4.06, 4.21], [0.95, 1.07], z(0.95, 1.07), DEEP);
     s.box([-4.47, -4.42], [1.42, 1.52], z(1.3, 1.46), [0.4, 0.05, 0.04, 0.6]);
     s.turned([-4.4, 0.85, 0.75 * side], [0, 0, 1], [[-0.05, 0.05], [-0.05, 0.11], [0.05, 0.11], [0.05, 0.05]], STEEL, 12);
-    // The tow cable lies along the side in clips.
-    const rope: Point[] = [[-4.1, 1.3], [-3.2, 1.24], [-2.2, 1.27], [-1.2, 1.23], [-0.5, 1.3]];
-    for (let k = 0; k + 1 < rope.length; k++) s.bar([...rope[k], 1.63 * side], [...rope[k + 1], 1.63 * side], 0.022, STEEL, 0.022, 6);
   }
-  // The driver sits in front on the left behind two panes, with a hatch over him. On the right there is a hatch for the loader.
-  s.slab([[1.55, 1.73], [1.7, 2.02], [2.45, 2.02], [2.86, 1.73]], -1.48, -0.38, OLIVE);
-  for (const z of [-1.4, -0.9]) {
-    s.slab([[2.5, 2.0], [2.8, 1.79], [2.83, 1.81], [2.53, 2.02]], z, z + 0.43, GLASS);
-    s.bar([2.54, 2.04, z + 0.2], [2.76, 1.88, z + 0.34], 0.01, STEEL, 0.01, 4);
+  for (const z of [-0.8, 0.8]) {
+    s.turned([2.7, 1.74, z], [0, 1, 0], [[0, 0.31], [0.05, 0.31], [0.07, 0.28], [0.07, 0]], DEEP, 20);
+    s.bar([2.58, 1.82, z], [2.82, 1.82, z], 0.016, STEEL, 0.016, 5);
   }
-  s.slab([[1.9, 1.8], [2.3, 1.8], [2.35, 1.96], [1.95, 1.96]], -1.5, -1.48, GLASS);
-  s.turned([2.05, 2.02, -0.93], [0, 1, 0], [[0, 0.3], [0.05, 0.3], [0.07, 0.26], [0.07, 0]], DEEP, 20);
-  s.turned([2.15, 1.74, 0.85], [0, 1, 0], [[0, 0.33], [0.07, 0.33], [0.09, 0.28], [0.09, 0]], DEEP, 20);
-  s.bar([2.03, 1.86, 0.75], [2.27, 1.86, 0.75], 0.016, STEEL, 0.016, 5);
-  // Spare links and a board that keeps the water off, on the sloping front.
-  for (let k = 0; k < 4; k++) s.slab([[3.05, 1.68], [3.35, 1.51], [3.38, 1.56], [3.08, 1.73]], -0.52 + 0.3 * k, -0.27 + 0.3 * k, STEEL);
-  s.slab([[3.5, 1.42], [3.53, 1.62], [3.56, 1.62], [3.54, 1.4]], -1.0, 1.0, DEEP);
   // The engine lies across the back. It breathes through louvres and is the hottest part.
   s.louvres([-4.15, -3.25], [1.75, 1.83], [-1.35, -0.12], 11, STEEL);
   s.louvres([-4.15, -3.25], [1.75, 1.83], [0.12, 1.35], 11, STEEL);
@@ -164,7 +177,11 @@ function hull(s: Model) {
   for (let k = 0; k < 7; k++) s.box([-3.95 + 0.17 * k, -3.86 + 0.17 * k], [1.36, 1.62], [-1.66, -1.6], HOT);
   s.turned([-3.0, 1.5, 1.6], [0.1, 0.15, 1], [[0, 0.11], [0.16, 0.12], [0.16, 0.09], [0.02, 0.08]], HOT, 14);
   // The back plate: a locker, a ladder and a coupling.
-  s.box([-4.56, -4.42], [1.15, 1.6], [-0.5, 0.5], DEEP, [0, 0.02, 0.02]);
+  s.box([-4.56, -4.32], [1.15, 1.6], [-0.5, 0.5], DEEP, [0, 0.02, 0.02]);
+  for (const z of [-0.46, 0.02]) {
+    s.box([-4.59, -4.56], [1.19, 1.56], [z, z + 0.44], OLIVE, [0, 0, 0.02]);
+    s.bar([-4.61, 1.44, z + 0.15], [-4.61, 1.44, z + 0.29], 0.021, STEEL);
+  }
   s.turned([-4.42, 0.72, 0], [-1, 0, 0], [[0, 0.12], [0.1, 0.1], [0.16, 0.05], [0.16, 0]], STEEL, 12);
   for (const z of [0.72, 1.02]) s.bar([-4.5, 0.75, z], [-4.44, 1.74, z], 0.015, STEEL, 0.015, 5);
   for (let k = 0; k < 4; k++) s.bar([-4.49 + 0.015 * k, 0.86 + 0.25 * k, 0.72], [-4.49 + 0.015 * k, 0.86 + 0.25 * k, 1.02], 0.013, STEEL, 0.013, 5);
@@ -226,7 +243,7 @@ function turret(s: Model) {
     for (const x of [-3.22, -2.35, -1.48]) {
       s.locker([x, x + 0.83], [2, 2.54], [1.2 * side, 1.42 * side]);
       s.box([x + 0.1, x + 0.73], [2.09, 2.42], [1.42 * side, 1.44 * side], DEEP);
-      s.bar([x + 0.62, 2.18, 1.46 * side], [x + 0.62, 2.34, 1.46 * side], 0.024, STEEL);
+      s.bar([x + 0.62, 2.18, 1.455 * side], [x + 0.62, 2.34, 1.455 * side], 0.024, STEEL);
     }
     const panel = (x: number, y: number, depth = 0) => [x, y, side * (1.37 - (y - 2.04) * 0.286 + depth)];
     for (const x of [-0.55, 0.86]) {
@@ -245,6 +262,11 @@ function turret(s: Model) {
       [1.94, 3.77], [2.03, 3.74], [2.08, 3.66], [2.08, 3.25], [2.21, 3.14]];
     for (let i = 1; i < rail.length; i++) s.bar([...rail[i - 1], side], [...rail[i], side], 0.019, DEEP, 0.019, 6);
     s.bar([0.41, 3.43, side], [2.08, 3.43, side], 0.016, DEEP);
+  }
+  // Raised ribs on the exposed back of the equipment housing.
+  for (const z of [-0.72, 0, 0.72]) {
+    s.bar([-0.47, 2.5, z], [-0.31, 3.15, z], 0.035, DEEP, 0.035, 4);
+    s.bar([-0.31, 3.15, z], [0.15, 3.16, z], 0.035, DEEP, 0.035, 4);
   }
   s.box([-3.4, -3.22], [2.05, 2.5], [0.3, 0.9], HOT, [0, 0.03, 0.03]);
   for (let k = 0; k < 5; k++) s.box([-3.43, -3.39], [2.09 + 0.08 * k, 2.12 + 0.08 * k], [0.32, 0.88], STEEL);

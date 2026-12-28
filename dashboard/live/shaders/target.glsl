@@ -32,14 +32,13 @@ void main() {
   float dirt = noise(flat2*3.7+own.z)*.5+noise(flat2*13.+own.y*9.)*.5, fine = noise(flat2*41.);
   vec3 base = paint.rgb;
   float green = step(.095,paint.g-paint.b);
-  // Three colours in patches with sprayed edges, then seams, rivets and worn edges.
-  float patchy = noise(own.xz*.62+own.y*.5+3.)*.65+noise(own.xz*1.45+own.y*1.1+9.)*.35;
-  base = mix(base,mix(vec3(.45,.40,.28),vec3(.115,.125,.095),step(.5,noise(own.xz*.31+own.y*.4+21.))),green*(smoothstep(.55,.585,patchy)));
-  vec2 plate = flat2/vec2(.93,.62), seam = abs(fract(plate)-.5)*vec2(.93,.62), soft = fwidth(flat2)+.004;
-  float line = max(smoothstep(.465-soft.x,.465,seam.x),smoothstep(.31-soft.y,.31,seam.y));
-  base *= 1.-.32*green*near*line;
-  vec2 stud = vec2(abs(seam.x-.43),abs(fract(flat2.y/.155)-.5)*.155);
-  base *= 1.-.3*green*near*(1.-smoothstep(.008,.016,length(stud)))*(1.-smoothstep(.004,.02,soft.x));
+  // The broad, irregular paint bands wrap from the side panels onto the roof.
+  vec2 sheet = own.xz + own.y * vec2(.28,.62);
+  float bend = noise(sheet*1.45+6.)*.65 + noise(sheet*3.5)*.35;
+  float band = sin(2.55*sheet.x + 4.6*bend + .6*sheet.y + .88*sin(own.y*5.1 + own.z*2.2 + own.x));
+  vec3 camo = mix(base,vec3(.155,.15,.13),smoothstep(.44,.56,band + bend - .5));
+  camo = mix(camo,vec3(.505,.465,.365),smoothstep(.75,.87,-band + .48 - bend));
+  base = mix(base,camo,green);
   base = mix(base,vec3(.42,.41,.38),green*near*.55*smoothstep(.74,.86,dirt*.75+fine*.25));
   // Mud up to the mudguards, dust on what lies flat, and rust round the louvres.
   float mud = (1.-smoothstep(.35,1.25,own.y+.5*(dirt-.5)));
