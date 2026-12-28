@@ -73,6 +73,8 @@ def test_dashboard_writes_report_but_fails_the_job_on_regressions(tmp_path, monk
 
 def test_dashboard_parts_join_into_the_same_report(tmp_path, monkeypatch):
     def flown(names, *args, **kwargs):
+        if "overrides" in kwargs:
+            assert kwargs["scores_only"]
         run = make_run(checks=[Check("outcome", "", True, "completed", "")])
         run.scenario = names[0]
         return [run]
@@ -89,7 +91,7 @@ def test_dashboard_parts_join_into_the_same_report(tmp_path, monkeypatch):
     monkeypatch.setattr(dashboard.runner, "run_many", flown)
     monkeypatch.setattr(dashboard, "_sweep", lambda *args: {"worst": [[1.0]]})
     monkeypatch.setattr(dashboard, "_swarm", lambda out, seeds, share: [
-        {"name": name, "failures": []} for name in dashboard.runner.swarm_names()[share]])
+        {"name": name, "seeds": seeds, "failures": []} for name in dashboard.runner.swarm_names()[share]])
     monkeypatch.setattr(dashboard, "write_live", lambda out: out.mkdir(exist_ok=True))
     assert dashboard.main(["--seeds", "1", "--traces", "0", "--out", str(tmp_path / "whole")]) == 0
     for k in (1, 2, 3):
@@ -99,6 +101,23 @@ def test_dashboard_parts_join_into_the_same_report(tmp_path, monkeypatch):
     assert dashboard.main(["--merge", str(tmp_path / "parts"), "--out", str(tmp_path / "joined")]) == 0
     assert read(tmp_path / "joined") == read(tmp_path / "whole")
     assert [s["name"] for s in read(tmp_path / "joined")["scenarios"]] == list("abcde")
+    parts = tmp_path / "parts"
+    source = read(tmp_path / "whole")["meta"]["commit"]
+    monkeypatch.setattr(dashboard, "_commit", lambda: "another")
+    assert dashboard.merge(parts)["meta"]["commit"] == source
+    second = parts / "part-2.json"
+    original = second.read_text(encoding="utf-8")
+    for edit in (lambda p: p["meta"].update(commit="different"),
+                 lambda p: p["meta"].update(seeds=2),
+                 lambda p: p["scenarios"][0]["per_seed"][0].update(seed=2),
+                 lambda p: p["scenarios"].pop(),
+                 lambda p: p["swarm"][0].update(name="v"),
+                 lambda p: p["filters"]["rows"].pop()):
+        part = json.loads(original)
+        edit(part)
+        second.write_text(json.dumps(part), encoding="utf-8")
+        with pytest.raises(SystemExit):
+            dashboard.merge(parts)
 
 
 def test_flights_come_back_scored_and_in_order(tmp_path):

@@ -30,6 +30,8 @@ int main(int argc, char** argv) {
 
     validating = false;
     fs::create_directories(out_dir);
+    if (fs::is_regular_file(out_dir / "swarm.json") || fs::is_regular_file(out_dir / "summary.json"))
+      discardOutput(out_dir / "score.json");
     std::ofstream out(out_dir / "swarm.json");
     if (!out) throw std::runtime_error("cannot write " + (out_dir / "swarm.json").string());
     const SwarmResult r = runSwarm(scenario, seed, &out);
@@ -40,7 +42,7 @@ int main(int argc, char** argv) {
     const Metrics metrics = swarmMetrics(scenario, r);
     const std::vector<Check> checks = checkFlight(config, metrics, true);
     std::ofstream score(out_dir / "score.json");
-    writeScore(score, metrics, checks);
+    writeScore(score, metrics, checks, scenario.name + "/" + std::to_string(seed));
     closeOutput(score, out_dir / "score.json");
     for (const Check& c : checks) std::cout << "  " << toString(c) << "\n";
     return robustness(checks) >= 0.0 ? 0 : 3;

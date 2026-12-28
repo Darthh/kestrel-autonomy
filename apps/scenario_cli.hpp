@@ -49,6 +49,17 @@ inline ScenarioArgs scenarioArgs(int argc, char** argv, bool can_check = false) 
   return args;
 }
 
+// Only invalidate files of a previous run. Never remove an output directory or a device.
+inline void discardOutput(const std::filesystem::path& path, const std::string& first_key = {}) {
+  if (!std::filesystem::is_regular_file(path)) return;
+  if (!first_key.empty()) {
+    std::string key;
+    std::ifstream(path) >> key;
+    if (key != first_key) return;
+  }
+  std::filesystem::remove(path);
+}
+
 inline void closeOutput(std::ofstream& out, const std::filesystem::path& path) {
   out.close();
   if (!out) throw std::runtime_error("cannot finish writing " + path.string());

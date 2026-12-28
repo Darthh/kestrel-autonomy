@@ -58,7 +58,7 @@ std::string toString(const Metric& value);
 std::string toString(const Check& check);  // "PASS  Lowest battery level (%): 61.20 (limit >= 20)"
 
 // {"metrics": {...}, "checks": [...]}, for tools that read a run's score.
-void writeScore(std::ostream& out, const Metrics& metrics, const std::vector<Check>& checks);
+void writeScore(std::ostream& out, const Metrics& metrics, const std::vector<Check>& checks, const std::string& run_id = {});
 void writeEnsemble(std::ostream& out, const EnsembleNees& ensemble, const std::vector<Check>& checks);
 
 }  // namespace kestrel

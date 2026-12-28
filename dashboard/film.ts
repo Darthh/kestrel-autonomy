@@ -23,7 +23,6 @@ function syncFilm() {
 function loadNext() {
   const wanted = clips[(clip + 1) % clips.length];
   if (next.getAttribute("src") === wanted) return;
-  next.autoplay = false; // the page sets it on the first player, which must now wait like the other
   next.src = wanted;
 }
 /** Bring the waiting clip to the front. The old one keeps its last frame until the new one has drawn. */
@@ -47,11 +46,13 @@ for (const player of [film, next]) {
   });
   player.addEventListener("ended", turn);
 }
-syncFilm();
-// The page's autoplay can start the first clip before this script runs, and its "playing" event is then missed.
-if (film.readyState > film.HAVE_CURRENT_DATA) loadNext();
-document.addEventListener("visibilitychange", syncFilm);
-new IntersectionObserver(([entry]) => {
-  visible = entry.isIntersecting;
+const connection = (navigator as { connection?: { saveData?: boolean } }).connection;
+if (!connection?.saveData && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+  film.src = clips[0];
   syncFilm();
-}).observe(film.parentElement!);
+  document.addEventListener("visibilitychange", syncFilm);
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    syncFilm();
+  }).observe(film.parentElement!);
+}

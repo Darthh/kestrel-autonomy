@@ -48,7 +48,7 @@ def summarize(seeds: int, workers: int | None = None) -> dict:
         name, kind = job
         try:
             if kind == "single":
-                runs = runner.run_many([name], range(1, seeds + 1), Path(tmp), workers=1)
+                runs = runner.run_many([name], range(1, seeds + 1), Path(tmp), workers=1, scores_only=True)
                 scored = [(r.metrics, r.checks) for r in runs]
             elif kind == "swarm":
                 runs = [runner.run_swarm(name, seed, Path(tmp)) for seed in range(1, seeds + 1)]

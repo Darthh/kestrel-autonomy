@@ -87,6 +87,52 @@ def test_check_scores_a_batch_and_all_its_seeds_together(tmp_path):
     assert all((tmp_path / "a" / str(s) / "score.json").is_file() for s in (1, 2, 3))
 
 
+def test_unchecked_run_discards_old_scores_and_optional_files(tmp_path):
+    note = tmp_path / "notes.txt"
+    note.write_text("keep", encoding="utf-8")
+    result = run("kestrel_sim", "gps_denied_survey", tmp_path, "--check", "--log", "--seed", "1")
+    assert result.returncode in (0, 3), result.stderr
+    score = tmp_path / "score.json"
+    checked = score.read_bytes()
+    assert (tmp_path / "telemetry.klog").is_file()
+    assert run("kestrel_sim", "gps_vo_loss", tmp_path, "--seed", "2").returncode == 0
+    assert not score.exists() and not (tmp_path / "telemetry.klog").exists()
+    assert note.read_text(encoding="utf-8") == "keep"
+    score.write_bytes(checked)
+    flight = runner.load_run(tmp_path)
+    assert flight.seed == 2 and not flight.metrics and not flight.checks
+    assert run("kestrel_sim", "gps_denied_survey", tmp_path, "--check", "--seed", "2").returncode in (0, 3)
+    score.write_bytes(checked)
+    with pytest.raises(ValueError, match="Score does not match"):
+        runner.load_run(tmp_path)
+
+
+def test_swarm_and_batch_do_not_leave_old_verdicts(tmp_path):
+    unrelated = tmp_path / "ensemble.json"
+    unrelated.write_text("{}", encoding="utf-8")
+    assert run("kestrel_sim", "nominal", tmp_path, "--seeds", "1-2").returncode == 0
+    assert unrelated.read_text(encoding="utf-8") == "{}"
+    for binary, scenario, args, path in (
+        ("kestrel_swarm", "swarm_search", [], "score.json"),
+        ("kestrel_sim", "nominal", ["--seeds", "1-2"], "ensemble.json"),
+    ):
+        assert run(binary, scenario, tmp_path, "--check", *args).returncode in (0, 3)
+        assert (tmp_path / path).is_file()
+        assert run(binary, scenario, tmp_path, *args).returncode == 0
+        assert not (tmp_path / path).exists()
+
+
+def test_scores_only_skips_csv_and_matches_the_full_batch(tmp_path, monkeypatch):
+    args = (["nominal"], [1, 2], tmp_path)
+    full = runner.run_many(*args, overrides=("duration=5",))
+    monkeypatch.setattr(runner, "_telemetry", lambda path: pytest.fail("read telemetry"))
+    scores = runner.run_many(*args, overrides=("duration=5",), scores_only=True)
+    assert len(scores) == len(full) == 2
+    for run, expected in zip(scores, full):
+        assert run.metrics == expected.metrics and run.checks == expected.checks
+        assert run.ensemble == expected.ensemble and not run.telemetry and not run.events
+
+
 def study(*args):
     return subprocess.run([runner.find_sim("kestrel_study"), *map(str, args), "--scenarios", runner.SCENARIO_DIR], text=True, capture_output=True, timeout=180)
 
