@@ -473,7 +473,7 @@ For a guided handoff, choose **Menu → Guided demo**. In **Wildfire Watch**, KS
 
 See the [station walkthrough, model limitations and plug-in SDK](COMMAND.md).
 
-The [simulation lab](https://kestrel-autonomy.com/live/lab.html) runs the same WebAssembly core on the original engineering map.
+The [simulation lab](https://kestrel-autonomy.com/live/lab) runs the same WebAssembly core on the original engineering map.
 
 | In the simulation lab | What the stack does |
 | --- | --- |
@@ -1088,7 +1088,7 @@ PYTHONPATH=tools python -m kestrel_tools.contingency bench   # single vs batched
 
 ## Real flight data
 
-The [recorded flight dashboard](https://kestrel-autonomy.com/live/validation.html) compares five-second IMU-only predictions with a synthetic IMU and a constant-velocity baseline. Its [protocol](RECORDINGS.md) uses a separate `--mode coast` path. The reference initializes each window and supplies the scoring trajectory. The estimator receives no further aiding. The earlier tests below have a different initialization and aiding policy.
+The [recorded flight dashboard](https://kestrel-autonomy.com/live/validation) compares five-second IMU-only predictions with a synthetic IMU and a constant-velocity baseline. Its [protocol](RECORDINGS.md) uses a separate `--mode coast` path. The reference initializes each window and supplies the scoring trajectory. The estimator receives no further aiding. The earlier tests below have a different initialization and aiding policy.
 
 ### EuRoC with synthetic aiding and optional stereo
 

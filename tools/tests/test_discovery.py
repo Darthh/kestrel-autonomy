@@ -62,3 +62,14 @@ def test_public_pages(tmp_path):
         assert capability["outputSchema"] == next(iter(op["responses"]["200"]["content"].values()))["schema"]
         if path in discovery.DATA:
             assert capability["outputSchema"]["required"]
+
+    discovery.hosted_links(tmp_path)
+    rules = (tmp_path / "_redirects").read_text().splitlines()
+    assert "/index.html / 308" in rules
+    assert "/live/validation.html /live/validation 308" in rules
+    home = (tmp_path / "index.html").read_text(encoding="utf8")
+    assert 'href="/live/validation"' in home and 'href="/live/lab#demo"' in home
+    assert 'href="sign-in.html"' in home
+    for policy in ("privacy-policy", "terms-of-use"):
+        html = (tmp_path / f"{policy}.html").read_text(encoding="utf8")
+        assert 'href="/"' in html and ".html" not in html

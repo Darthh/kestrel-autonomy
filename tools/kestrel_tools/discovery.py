@@ -17,6 +17,22 @@ DATA = {
 }
 
 
+def hosted_links(out: Path) -> None:
+    """Cloudflare and the Windows app serve clean URLs. Local http.server needs the file names."""
+    aliases = {}
+    for loc in ET.parse(out / "sitemap.xml").iterfind("{*}url/{*}loc"):
+        path = loc.text.removeprefix(SITE)
+        aliases[path + ("index.html" if path.endswith("/") else ".html")] = path
+    (out / "_redirects").write_text("".join(f"{old} {new} 308\n" for old, new in aliases.items()), encoding="utf8")
+    for page in [*out.glob("*.html"), *out.glob("live/*.html"), *out.glob("live/studio.js")]:
+        base = "/" + page.relative_to(out).as_posix()
+        text = page.read_text(encoding="utf8")
+        clean = re.sub(r'href="([^"?#]+\.html)(?=["?#])',
+                       lambda m: 'href="' + aliases.get(urljoin(base, m[1]), m[1]), text)
+        if clean != text:
+            page.write_text(clean, encoding="utf8")
+
+
 def sections(page: Path) -> dict[str, str]:
     """The guide and policies share a simple article of headings, paragraphs and links."""
     article = ET.fromstring(re.search(r"<article\b.*?</article>", page.read_text(encoding="utf8"), re.S)[0])
@@ -27,7 +43,10 @@ def sections(page: Path) -> dict[str, str]:
             result[key] = "## " + item.text
         elif item.tag == "p":
             for link in item.iter("a"):
-                link.text = f'[{link.text}]({urljoin(SITE, link.attrib["href"])})'
+                url = urljoin(SITE, link.attrib["href"])
+                if url.startswith(SITE + "/"):
+                    url = url.removesuffix(".html")
+                link.text = f"[{link.text}]({url})"
             result[key] += "\n\n" + " ".join("".join(item.itertext()).split())
     return result
 

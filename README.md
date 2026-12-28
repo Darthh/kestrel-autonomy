@@ -22,7 +22,7 @@
   <a href="https://kestrel-autonomy.com/live/"><strong>Launch the simulator</strong></a> ·
   <a href="https://github.com/Darthh/kestrel-autonomy/releases/download/app/Kestrel-Setup.exe"><strong>Download for Windows</strong></a> ·
   <a href="https://kestrel-autonomy.com/live/#monte-carlo">Monte Carlo results</a> ·
-  <a href="https://kestrel-autonomy.com/live/validation.html">Real-world validation</a> ·
+  <a href="https://kestrel-autonomy.com/live/validation">Real-world validation</a> ·
   <a href="https://kestrel-autonomy.com/live/#ukraine-sim">Ukraine Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#v-bat-sim">V-BAT Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
