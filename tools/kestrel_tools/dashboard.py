@@ -346,6 +346,8 @@ def write_live(out: Path) -> bool:
     for report in ("validation.json", "recordings.json"):
         shutil.copy(runner.ROOT / "docs" / "results" / report, live / report)
     discovery.write_discovery(out)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        discovery.hosted_links(out)
     wasm_dir = Path(os.environ.get("KESTREL_WASM_DIR", runner.ROOT / "build-wasm"))
     found = (wasm_dir / "kestrel_live.wasm").exists()
     if found:
