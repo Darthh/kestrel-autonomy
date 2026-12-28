@@ -396,6 +396,7 @@ struct AgentSim::State : NavChannel {
       nav::widenHeading(x0, P0, sq(kPi) / 3.0);
       heading_known = !backup;
     }
+    if (s.coop_localization) params.peer_ranges = s.agents - 1;
     nav = makeFilter(s.filter, params, x0, P0);
     if (s.spoof_monitor) reference = makeFilter("eskf", params, x0, P0);
     if (s.gnss_tight) nav->enableClock(300.0, 2.0, kClockBiasRw, kClockDriftRw);  // learnt from the first epochs

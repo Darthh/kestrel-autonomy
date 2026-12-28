@@ -46,7 +46,7 @@ class NavFilter {
 
   void predict(const Vec3& accel, const Vec3& gyro, Scalar dt);
   // Returns false (and leaves the state alone) if the innovation fails its 99.9 % gate
-  // or the measurement is older than the history.
+  // or the measurement is older than the history or cannot be recorded for replay.
   bool update(const Measurement& m);
   // Normalized innovation squared against the current state, without applying anything.
   virtual Scalar testNis(const Measurement& m) const = 0;
@@ -101,7 +101,6 @@ class NavFilter {
   Scalar last_nis_ = 0.0;
 
  private:
-  static constexpr int kMeasPerStep = 6;
   void widen(const VecN& sigma);  // the history too, or the next delayed update rewinds to the narrower covariance
   struct Step {
     NavState x;  // state before this IMU step
@@ -109,10 +108,19 @@ class NavFilter {
     Vec3 accel = Vec3::Zero();
     Vec3 gyro = Vec3::Zero();
     Scalar dt = 0.0;
-    std::array<Measurement, kMeasPerStep> applied;  // undelayed updates after this step
-    int n_applied = 0;
+    std::size_t first = 0, last = 0;
   };
   std::vector<Step> ring_;
+  // Share slots across steps so coincident sensor updates can use the quiet steps' space.
+  // Indices (zero ends a list) keep checkpoint copies independent.
+  struct Update {
+    Measurement measurement;
+    std::size_t next = 0;
+  };
+  std::vector<Update> updates_;
+  std::size_t free_ = 1;
+  void recycle(Step& step);
+  void remember(Step& step, const Measurement& m);
   std::size_t next_ = 0;
   std::size_t size_ = 0;
 

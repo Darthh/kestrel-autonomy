@@ -12,7 +12,29 @@ namespace kestrel {
 // ---------- NavFilter: history and delayed measurements ----------
 
 NavFilter::NavFilter(const FilterParams& params, const NavState& x0, const MatN& P0)
-    : params_(params), x_(x0), P_(P0), ring_(static_cast<std::size_t>(std::max(1, params.history))) {}
+    : params_(params), x_(x0), P_(P0), ring_(static_cast<std::size_t>(std::max(1, params.history))),
+      updates_(1 + std::max<std::size_t>(12, 6 * ring_.size()) + static_cast<std::size_t>(std::max(0, params.peer_ranges))) {
+  for (std::size_t i = 1; i + 1 < updates_.size(); ++i) updates_[i].next = i + 1;
+}
+
+void NavFilter::recycle(Step& step) {
+  if (!step.first) return;
+  updates_[step.last].next = free_;
+  free_ = step.first;
+  step.first = step.last = 0;
+}
+
+void NavFilter::remember(Step& step, const Measurement& m) {
+  const auto slot = free_;
+  Update& update = updates_[slot];
+  free_ = update.next;
+  update.next = 0;
+  update.measurement = m;
+  update.measurement.delay_steps = 0;
+  if (step.last) updates_[step.last].next = slot;
+  else step.first = slot;
+  step.last = slot;
+}
 
 bool NavFilter::accept(Scalar nis, int dim) {
   last_nis_ = nis;
@@ -26,7 +48,7 @@ void NavFilter::predict(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   step.accel = accel;
   step.gyro = gyro;
   step.dt = dt;
-  step.n_applied = 0;
+  recycle(step);
   if (!clock_ring_.empty()) clock_ring_[next_] = {c_, Pcc_, Pxc_, GnssEpoch{}};
   next_ = (next_ + 1) % ring_.size();
   size_ = std::min(size_ + 1, ring_.size());
@@ -208,32 +230,35 @@ void NavFilter::fuseEpoch(const GnssEpoch& e) {
 
 bool NavFilter::update(const Measurement& m) {
   const std::size_t cap = ring_.size();
-  if (m.delay_steps <= 0) {
-    const bool ok = apply(m);
-    if (ok && size_ > 0) {  // remember it so a later delayed update can replay it
-      Step& last = ring_[(next_ + cap - 1) % cap];
-      if (last.n_applied < kMeasPerStep) last.applied[static_cast<std::size_t>(last.n_applied++)] = m;
-    }
-    return ok;
+  const auto delay = static_cast<std::size_t>(std::max(0, m.delay_steps));
+  if (delay > size_ || (delay < size_ && !free_)) return false;
+  std::size_t i = (next_ + cap - delay) % cap;
+  Step* before = delay < size_ ? &ring_[(i + cap - 1) % cap] : nullptr;
+  if (!delay) {
+    if (!apply(m)) return false;
+    if (before) remember(*before, m);
+    return true;
   }
-  const auto delay = static_cast<std::size_t>(m.delay_steps);
-  if (delay > size_) return false;
 
   // Rewind to the state at the time the measurement was taken, apply it, replay forward.
-  std::size_t i = (next_ + cap - delay) % cap;
+  const auto current = x_;
+  const auto covariance = P_;
+  const auto clock = c_;
+  const auto clock_cov = Pcc_;
+  const auto cross_cov = Pxc_;
   x_ = ring_[i].x;
   P_ = ring_[i].P;
   if (!clock_ring_.empty()) c_ = clock_ring_[i].c, Pcc_ = clock_ring_[i].Pcc, Pxc_ = clock_ring_[i].Pxc;
-  const bool ok = apply(m);
-  const Scalar nis = last_nis_;
-  if (ok && delay < size_) {  // remember it, so a later, older delayed update replays it too
-    Step& before = ring_[(i + cap - 1) % cap];
-    if (before.n_applied < kMeasPerStep) {
-      Measurement on_time = m;
-      on_time.delay_steps = 0;
-      before.applied[static_cast<std::size_t>(before.n_applied++)] = on_time;
-    }
+  if (!apply(m)) {
+    x_ = current;
+    P_ = covariance;
+    c_ = clock;
+    Pcc_ = clock_cov;
+    Pxc_ = cross_cov;
+    return false;
   }
+  if (before) remember(*before, m);
+  const Scalar nis = last_nis_;
   for (std::size_t j = 0; j < delay; ++j, i = (i + 1) % cap) {
     Step& step = ring_[i];
     step.x = x_;
@@ -243,11 +268,11 @@ bool NavFilter::update(const Measurement& m) {
       cs.c = c_, cs.Pcc = Pcc_, cs.Pxc = Pxc_;
     }
     advance(step.accel, step.gyro, step.dt);
-    for (int k = 0; k < step.n_applied; ++k) apply(step.applied[static_cast<std::size_t>(k)]);
+    for (auto k = step.first; k; k = updates_[k].next) apply(updates_[k].measurement);
     if (!clock_ring_.empty() && clock_ring_[i].epoch.count > 0) fuseEpoch(clock_ring_[i].epoch);
   }
   last_nis_ = nis;
-  return ok;
+  return true;
 }
 
 void NavFilter::degradeGyroAxis(int axis, Scalar rate_sigma) {
@@ -290,6 +315,7 @@ void NavFilter::widen(const VecN& sigma) {
 }
 
 void NavFilter::reset(const NavState& x, const MatN& P) {
+  for (auto& step : ring_) recycle(step);
   x_ = x;
   P_ = P;
   Pxc_.setZero();  // the new estimate owes nothing to the clock

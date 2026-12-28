@@ -45,6 +45,7 @@ struct FilterParams {
   Vec3 gyro_scatter = Vec3::Zero();      // than the noise assumed above
   int iterations = 1;       // > 1 turns the ESKF update into an iterated (Gauss-Newton) update
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
+  int peer_ranges = 0;     // simultaneous neighbour ranges in one coordination round
 };
 
 enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly, GpsVelocity };
