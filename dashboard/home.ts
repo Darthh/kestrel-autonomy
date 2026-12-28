@@ -1,5 +1,6 @@
 import { accounts } from "./account.ts";
 import "./film.ts";
+import "./intro.ts";
 
 // Shown only where people can sign in: not on a mirror or a local copy.
 void accounts().then((state) => {
