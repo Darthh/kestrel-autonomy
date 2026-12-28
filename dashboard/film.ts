@@ -3,7 +3,7 @@ export {};
 
 // Start inline on arrival, and pause only while out of view.
 // Two players take turns: while one shows a clip, the other has the next one loaded and on its first frame.
-const clips = ["reaper", "station-2d", "station-3d"].map((name) => `live/assets/home/${name}.mp4`);
+const clips = ["reaper", "station-2d", "station-3d", "kestrelnav", "ukraine-sim"].map((name) => `live/assets/home/${name}.mp4`);
 let [film, next] = document.querySelectorAll<HTMLVideoElement>(".film video");
 film.muted = next.muted = true;
 let clip = 0;
