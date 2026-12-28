@@ -10,16 +10,17 @@ const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v));
 // The fragment shader sprays a camouflage pattern over what is olive.
 const OLIVE: Paint = [0.33, 0.37, 0.24, 0.6],
   DEEP: Paint = [0.25, 0.29, 0.185, 0.58],
-  RADOME: Paint = [0.51, 0.52, 0.44, 0.64],
+  RADOME: Paint = [0.295, 0.31, 0.235, 0.64],
   STEEL: Paint = [0.19, 0.185, 0.175, 0.62],
   RUBBER: Paint = [0.055, 0.055, 0.055, 0.7],
   GLASS: Paint = [0.05, 0.07, 0.08, 0.45],
   LAMP: Paint = [0.75, 0.75, 0.7, 0.5],
   WHITE: Paint = [0.72, 0.72, 0.69, 0.6],
   HOT: Paint = [0.13, 0.125, 0.12, 1],
-  MISSILE: Paint = [0.56, 0.58, 0.53, 0.5],
+  MISSILE: Paint = [0.1, 0.195, 0.115, 0.5],
+  FIN: Paint = [0.325, 0.32, 0.27, 0.5],
   BAND: Paint = [0.24, 0.25, 0.25, 0.5],
-  NOSE: Paint = [0.76, 0.74, 0.68, 0.48];
+  NOSE: Paint = [0.91, 0.88, 0.8, 0.48];
 
 class Model extends Shape {
   /** A round body along a line: rings of [metres along, radius], smooth all round. */
@@ -129,6 +130,7 @@ function hull(s: Model) {
     s.slab([[-4.5, 1.12], [-4.62, 0.74], [-4.59, 0.73], [-4.47, 1.1]], ...z(1.14, 1.62), RUBBER);
     s.locker([-0.35, 0.75], [1.16, 1.52], z(1.58, 1.625));
     s.locker([0.95, 1.85], [1.16, 1.48], z(1.58, 1.625));
+    number(s, "243", 0.2, 1.19, side * 1.63);
     // Headlamps in their cages, tow hooks, a tail lamp.
     s.turned([3.62, 1.36, 1.12 * side], [1, 0, 0], [[0, 0.04], [0.03, 0.1], [0.12, 0.11], [0.12, 0.09]], DEEP, 14);
     s.turned([3.73, 1.36, 1.12 * side], [1, 0, 0], [[0, 0.09], [0.015, 0]], LAMP, 14);
@@ -168,7 +170,7 @@ function hull(s: Model) {
   for (let k = 0; k < 4; k++) s.bar([-4.49 + 0.015 * k, 0.86 + 0.25 * k, 0.72], [-4.49 + 0.015 * k, 0.86 + 0.25 * k, 1.02], 0.013, STEEL, 0.013, 5);
 }
 
-/** A number in white strokes, on the side of the turret. */
+/** A number in white strokes, on the side of the hull. */
 function number(s: Model, digits: string, x: number, y: number, z: number) {
   // The strokes of each digit, as on a pocket calculator: top, upper left and right, middle, lower left and right, bottom.
   const on: Record<string, string> = { "2": "1011101", "3": "1011011", "4": "0111010" };
@@ -184,94 +186,135 @@ function number(s: Model, digits: string, x: number, y: number, z: number) {
   });
 }
 
+// The cover has an arched roof, a nearly flat underside and a blunt, swept-back front.
+// Side profile and fittings: https://www.kpopov.ru/military/msk_patriot_pvo/buk/dsc_6410.jpg
+function radome(s: Model) {
+  const half: Point[] = [[0, -0.62], [0.61, -0.61], [0.98, -0.57], [1.12, -0.52], [1.17, -0.45], [1.18, -0.32],
+    [1.15, -0.05], [1.08, 0.18], [0.96, 0.37], [0.8, 0.5], [0.59, 0.59], [0.33, 0.64], [0, 0.66]];
+  const rim = [...half, ...half.slice(1, -1).reverse().map(([z, y]) => [-z, y])];
+  // Distance from the turret centre, size of the section, and rake of the front.
+  const sections = [[2.32, 0.93, 0], [2.42, 0.99, 0], [2.65, 1, 0], [3.4, 0.99, 0.08], [3.88, 0.95, 0.21],
+    [4.04, 0.91, 0.25], [4.13, 0.84, 0.26], [4.19, 0.7, 0.26], [4.24, 0.45, 0.26], [4.27, 0.21, 0.26], [4.28, 0, 0]];
+  const rings = sections.map(([x, size, rake]) => rim.map(([z, y]) => [x - y * size * rake, 2.55 + y * size, z * size]));
+  const vertices = rings.map((ring, j) => ring.map((p, i) => {
+    const along = rings[Math.min(j + 1, rings.length - 1)][i].map((v, k) => v - rings[Math.max(j - 1, 0)][i][k]),
+      around = ring[(i + 1) % ring.length].map((v, k) => v - ring[(i + ring.length - 1) % ring.length][k]),
+      normal = j === rings.length - 1 ? unit([1, 0.26, 0]) : unit(cross(along, around));
+    return [...p, ...normal, ...RADOME];
+  }));
+  for (let j = 1; j < vertices.length; j++) {
+    const a = vertices[j - 1], b = vertices[j];
+    for (let i = 0; i < rim.length; i++) {
+      const k = (i + 1) % rim.length;
+      s.data.push(...a[i], ...b[i], ...a[k]);
+      if (j + 1 < vertices.length) s.data.push(...a[k], ...b[i], ...b[k]);
+    }
+  }
+  const seal = rim.map(([z, y]) => [y, z] as Point);
+  s.slab(seal, 2.23, 2.34, RUBBER, (y, z, x) => [x, 2.55 + y, z]);
+  s.slab(seal, 2.34, 2.39, DEEP, (y, z, x) => [x, 2.55 + y * 1.02, z * 1.02]);
+  for (const [z, y] of rim) s.bar([2.31, 2.55 + y, z], [2.43, 2.55 + y, z], 0.025, STEEL, 0.025, 6);
+}
+
 function turret(s: Model) {
   s.turned([0, 1.74, 0], [0, 1, 0], [[0, 1.36], [0.09, 1.36], [0.12, 1.3], [0.18, 1.3]], STEEL, 36);
-  s.slab([[-2.0, 1.9], [-2.2, 2.3], [-1.95, 2.76], [0.85, 2.76], [1.45, 2.5], [1.62, 1.92]], -1.02, 1.02, OLIVE);
+  s.box([-3.28, 2.29], [1.89, 2.05], [-1.24, 1.24], DEEP, [0.03, 0.05, 0.04]);
+  s.box([-3.24, -0.47], [2.03, 2.51], [-1.23, 1.23], OLIVE);
+  s.box([-0.57, 2.27], [2.04, 3.16], [-1.37, 1.37], OLIVE, [0.04, 0.27, 0.32]);
   for (const side of [-1, 1]) {
-    const z = (a: number, b: number): Point => [Math.min(a * side, b * side), Math.max(a * side, b * side)];
-    // Electronics in a bay on each side, behind doors, with fans that blow out warm air.
-    s.box([-1.75, 0.75], [1.98, 2.58], z(1.0, 1.4), OLIVE, [0.12, 0.12, 0]);
-    for (const x of [-1.62, -0.98, -0.34]) {
-      s.box([x, x + 0.58], [2.04, 2.5], z(1.4, 1.42), DEEP);
-      s.bar([x + 0.5, 2.2, 1.44 * side], [x + 0.5, 2.36, 1.44 * side], 0.012, STEEL, 0.012, 4);
-      for (const y of [2.1, 2.42]) s.bar([x + 0.03, y, 1.43 * side], [x + 0.09, y, 1.43 * side], 0.015, STEEL, 0.015, 5);
+    // Three low stowage bins behind the sloping equipment doors.
+    for (const x of [-3.22, -2.35, -1.48]) {
+      s.locker([x, x + 0.83], [2, 2.54], [1.2 * side, 1.42 * side]);
+      s.box([x + 0.1, x + 0.73], [2.09, 2.42], [1.42 * side, 1.44 * side], DEEP);
+      s.bar([x + 0.62, 2.18, 1.46 * side], [x + 0.62, 2.34, 1.46 * side], 0.024, STEEL);
     }
-    for (let k = 0; k < 5; k++) s.box([0.36 + 0.07 * k, 0.4 + 0.07 * k], [2.1, 2.46], z(1.4, 1.43), [0.12, 0.12, 0.11, 0.86]);
-    number(s, "243", -0.55, 2.6, 1.032 * side);
-    // Rails to hold on to, a cable along the roof, and whips.
-    s.bar([-1.6, 2.86, 0.98 * side], [0.5, 2.86, 0.98 * side], 0.016, STEEL, 0.016, 6);
-    for (const x of [-1.6, -0.9, -0.2, 0.5]) s.bar([x, 2.74, 0.98 * side], [x, 2.86, 0.98 * side], 0.014, STEEL, 0.014, 5);
-    s.turned([-2.02, 2.62, 0.86 * side], [-0.12, 1, 0], [[0, 0.06], [0.1, 0.05], [0.16, 0.025], [0.2, 0.014], [2.1, 0.006]], RUBBER, 7);
-  }
-  // The turbine that runs it all while the big engine rests blows out at the back.
-  s.box([-2.28, -2.1], [2.05, 2.5], [0.3, 0.9], HOT, [0, 0.03, 0.03]);
-  for (let k = 0; k < 5; k++) s.box([-2.31, -2.27], [2.09 + 0.08 * k, 2.12 + 0.08 * k], [0.32, 0.88], STEEL);
-  s.locker([-2.3, -2.08], [2.02, 2.46], [-0.95, 0.1]);
-  // The Fire Dome radar: a drum on a neck, a flange with its bolts, and the domed cover.
-  s.slab([[0.9, 1.95], [0.95, 2.9], [1.75, 2.95], [2.1, 2.6], [2.0, 1.98]], -0.62, 0.62, OLIVE);
-  s.turned([1.35, 2.46, 0], [1, 0, 0], [[0, 0], [0, 0.66], [0.35, 0.72], [0.4, 0.8], [1.2, 0.82]], OLIVE, 34);
-  s.turned([2.55, 2.46, 0], [1, 0, 0], [[-0.06, 0.82], [-0.06, 0.88], [0.03, 0.88], [0.03, 0.8]], DEEP, 34);
-  for (let k = 0; k < 22; k++) {
-    const turn = (k * 2 * Math.PI) / 22;
-    s.turned([2.57, 2.46 + 0.85 * Math.sin(turn), 0.85 * Math.cos(turn)], [1, 0, 0], [[0, 0.02], [0.03, 0.02], [0.03, 0]], STEEL, 5);
-  }
-  s.turned([2.57, 2.46, 0], [1, 0, 0], [[0, 0.81], [0.28, 0.79], [0.52, 0.72], [0.72, 0.6], [0.87, 0.43], [0.96, 0.23], [0.99, 0]], RADOME, 34);
-  for (const turn of [0.6, 2.55]) s.bar([1.75, 2.46 + 0.83 * Math.sin(turn), 0.83 * Math.cos(turn)], [2.45, 2.46 + 0.86 * Math.sin(turn), 0.86 * Math.cos(turn)], 0.03, DEEP, 0.03, 6);
-  // The optical sight on its left shoulder, and the array that asks aircraft whose they are on top.
-  s.box([1.3, 1.62], [3.1, 3.24], [-0.72, -0.4], DEEP);
-  s.box([1.25, 1.78], [3.24, 3.56], [-0.74, -0.38], OLIVE, [0.05, 0.05, 0.03]);
-  s.turned([1.74, 3.4, -0.56], [1, 0, 0], [[0, 0.13], [0.16, 0.14], [0.16, 0.12], [0.06, 0.1]], DEEP, 18);
-  s.turned([1.8, 3.4, -0.56], [1, 0, 0], [[0, 0.11], [0.03, 0]], GLASS, 18);
-  for (const z of [-0.18, 0.5]) s.bar([2.15, 3.2, z], [2.15, 3.36, z], 0.025, STEEL, 0.025, 6);
-  s.box([2.08, 2.2], [3.36, 3.52], [-0.26, 0.6], RADOME, [0.02, 0.02, 0.02]);
-  for (let k = 0; k < 6; k++) s.box([2.2, 2.215], [3.38, 3.5], [-0.2 + 0.13 * k, -0.11 + 0.13 * k], DEEP);
-  // Hatches with periscopes round them for the commander and the operator.
-  for (const z of [-0.6, 0.6]) {
-    s.turned([0.32, 2.76, z], [0, 1, 0], [[0, 0.32], [0.09, 0.32], [0.09, 0.27], [0.12, 0.24], [0.13, 0]], DEEP, 22);
-    for (let k = 0; k < 5; k++) {
-      const turn = -1.2 + 0.6 * k;
-      s.box([0.32 + 0.36 * Math.cos(turn) - 0.04, 0.32 + 0.36 * Math.cos(turn) + 0.04], [2.76, 2.88], [z + 0.36 * Math.sin(turn) - 0.05, z + 0.36 * Math.sin(turn) + 0.05], GLASS);
+    const panel = (x: number, y: number, depth = 0) => [x, y, side * (1.37 - (y - 2.04) * 0.286 + depth)];
+    for (const x of [-0.55, 0.86]) {
+      const door: Point[] = [[x, 2.05], [x + 1.37, 2.05], [x + 1.35, 3.13], [x < 0 ? x + 0.29 : x, 3.13]];
+      s.slab(door, 0, 0.035, DEEP, panel);
+      s.slab(door.map(([u, v]) => [u + (x + 0.68 - u) * 0.055, v + (2.59 - v) * 0.065]), 0.035, 0.06, OLIVE, panel);
+      for (const u of [x + 0.19, x + 1.18]) {
+        s.bar(panel(u, 2.12, 0.07), panel(u + 0.105, 2.12, 0.07), 0.028, STEEL, 0.028, 6);
+        s.bar(panel(u + 0.14, 3.03, 0.06), panel(u + 0.14, 3.03, 0.092), 0.023, STEEL, 0.023, 6);
+      }
     }
+    for (const y of [2.23, 2.87]) s.bar(panel(-0.25, y, 0.064), panel(0.67, 5.1 - y, 0.064), 0.029, DEEP, 0.029, 4);
+    s.bar(panel(0.08, 2.55, 0.103), panel(0.29, 2.55, 0.103), 0.025, STEEL);
+    // Tubular guards bend around the corners above the doors.
+    const rail: Point[] = [[0.54, 3.14], [0.41, 3.26], [0.41, 3.66], [0.46, 3.74], [0.55, 3.77],
+      [1.94, 3.77], [2.03, 3.74], [2.08, 3.66], [2.08, 3.25], [2.21, 3.14]];
+    for (let i = 1; i < rail.length; i++) s.bar([...rail[i - 1], side], [...rail[i], side], 0.019, DEEP, 0.019, 6);
+    s.bar([0.41, 3.43, side], [2.08, 3.43, side], 0.016, DEEP);
+  }
+  s.box([-3.4, -3.22], [2.05, 2.5], [0.3, 0.9], HOT, [0, 0.03, 0.03]);
+  for (let k = 0; k < 5; k++) s.box([-3.43, -3.39], [2.09 + 0.08 * k, 2.12 + 0.08 * k], [0.32, 0.88], STEEL);
+  s.locker([-3.42, -3.22], [2.02, 2.46], [-0.95, 0.1]);
+  s.bar([-3.16, 2.48, -1.38], [-3.16, 2.56, -1.66], 0.047, DEEP);
+  s.turned([-3.16, 2.54, -1.66], [-0.07, 1, 0], [[0, 0.065], [0.14, 0.05], [0.23, 0.016], [2.4, 0.006]], RUBBER, 7);
+  radome(s);
+  // Raised sight with twin lenses, a hood and a cable loop.
+  s.turned([1.89, 3.16, 0], [0, 1, 0], [[0, 0.2], [0.1, 0.19], [0.13, 0.09], [0.35, 0.09]], DEEP);
+  s.box([1.77, 2.16], [3.42, 3.7], [-0.23, 0.23], DEEP, [0.04, 0.05, 0.03]);
+  for (const z of [-0.105, 0.105]) {
+    s.turned([2.12, 3.56, z], [1, 0, 0], [[0, 0.097], [0.14, 0.097], [0.14, 0.075], [0.1, 0.075]], STEEL, 12);
+    s.turned([2.22, 3.56, z], [1, 0, 0], [[0, 0.075], [0.02, 0]], GLASS, 12);
+  }
+  s.box([1.88, 2.31], [3.69, 3.72], [-0.24, 0.24], OLIVE);
+  s.bar([1.78, 3.55, 0], [1.59, 3.26, 0], 0.018, RUBBER);
+  s.bar([1.59, 3.26, 0], [1.86, 3.19, 0], 0.018, RUBBER);
+  for (const z of [-0.5, 0.5]) {
+    s.turned([0.63, 3.16, z], [0, 1, 0], [[0, 0.32], [0.055, 0.32], [0.075, 0.29], [0.075, 0]], DEEP);
+    s.bar([0.52, 3.24, z], [0.74, 3.24, z], 0.018, STEEL);
   }
 }
 
-/** The launch frame with its four missiles, raised by 20 degrees about a hinge at the back of the turret. */
+/** Raised launch frame. The hinge and paired cradles stay below the missile bodies. */
 function missiles(s: Model) {
-  const [c, d] = [Math.cos(0.35), Math.sin(0.35)],
-    at = (x: number, y: number, z: number) => [-1.95 + x * c - y * d, 2.92 + x * d + y * c, z],
+  const [c, d] = [Math.cos(0.52), Math.sin(0.52)],
+    at = (x: number, y: number, z: number) => [-2.94 + x * c - y * d, 3.46 + x * d + y * c, z],
     way = [c, d, 0];
-  for (const z of [-0.86, 0.86]) {
-    s.slab([[-2.15, 2.7], [-1.35, 2.7], [-1.8, 3.02], [-2.05, 3.02]], z - 0.05, z + 0.05, DEEP);
-    // Rams push the frame up.
-    s.turned([0.55, 2.78, z * 0.62], unit([0.62 - 0.1, 0.72, 0]), [[0, 0.09], [0.55, 0.09], [0.56, 0.05]], DEEP, 14);
-    s.bar([0.86, 3.22, z * 0.62], at(2.95, -0.42, z * 0.62), 0.045, LAMP, 0.045, 10);
-    s.slab([[-0.25, -0.52], [3.7, -0.5], [3.7, -0.38], [-0.25, -0.38]], z - 0.05, z + 0.05, OLIVE, at);
+  s.bar(at(-0.25, -0.54, -1.36), at(-0.25, -0.54, 1.36), 0.105, STEEL, 0.105, 14);
+  for (const z of [-0.8, 0.8]) {
+    s.slab([[-3.2, 2.51], [-2.35, 2.51], [-2.77, 2.96], [-3.1, 2.96]], z - 0.11, z + 0.11, DEEP);
+    const base = [-1.83, 2.51, z], top = at(1.8, -0.55, z);
+    s.bar(base, top, 0.056, LAMP, 0.056, 10);
+    s.bar(base, base.map((v, i) => v + (top[i] - v) * 0.65), 0.11, DEEP, 0.105, 12);
+    s.slab([[-0.48, -0.61], [2.66, -0.61], [2.94, -0.46], [-0.48, -0.46]], z - 0.085, z + 0.085, DEEP, at);
+    for (const x of [-0.24, 0.86, 1.96, 2.74]) {
+      s.bar(at(x, -0.49, z - 0.51), at(x, -0.49, z + 0.51), 0.077, OLIVE, 0.077, 4);
+      for (const offset of [-0.4, 0.4]) s.bar(at(x, -0.59, z), at(x, -0.31, z + offset), 0.047, STEEL, 0.047, 4);
+    }
+    const edge = z * 1.91;
+    for (const sign of [-1, 1]) {
+      s.bar(at(-0.72, -0.46, edge), at(-0.72 + sign * 0.35, 0, edge), 0.019, DEEP);
+      s.bar(at(-0.72 + sign * 0.35, 0, edge), at(-0.72, 0.33, edge), 0.019, DEEP);
+    }
+    s.bar(at(-0.72, -0.46, edge), at(-0.72, -0.46, z), 0.035, DEEP);
   }
-  s.turned([-1.95, 2.92, -1], [0, 0, 1], [[0, 0], [0, 0.09], [2, 0.09], [2, 0]], STEEL, 14);
-  for (const x of [-0.1, 0.8, 1.7, 2.6, 3.5]) s.slab([[x, -0.5], [x + 0.1, -0.5], [x + 0.1, -0.36], [x, -0.36]], -1.36, 1.36, DEEP, at);
-  for (let k = 0; k < 4; k++) s.bar(at(0.9 * k, -0.44, k % 2 ? 0.84 : -0.84), at(0.9 * (k + 1), -0.44, k % 2 ? -0.84 : 0.84), 0.028, DEEP, 0.028, 5);
   for (const z of [-1.2, -0.4, 0.4, 1.2]) {
-    // The rail: a beam with a flange, a stop in front, and the plug at the back.
-    s.slab([[-0.5, -0.38], [4.0, -0.38], [4.15, -0.3], [4.15, -0.27], [-0.5, -0.27]], z - 0.045, z + 0.045, OLIVE, at);
-    s.slab([[-0.5, -0.28], [4.15, -0.28], [4.15, -0.25], [-0.5, -0.25]], z - 0.09, z + 0.09, STEEL, at);
-    for (const x of [0.05, 2.9]) s.slab([[x, -0.26], [x + 0.16, -0.26], [x + 0.13, -0.17], [x + 0.03, -0.17]], z - 0.07, z + 0.07, STEEL, at);
-    s.bar(at(-0.45, -0.3, z), at(-0.8, -0.12, z), 0.035, RUBBER, 0.05, 7);
-    // The missile.
+    // The upper and lower chords of each open rail, with diagonal webs between them.
+    for (const y of [-0.48, -0.265]) s.slab([[-0.86, y], [3.02, y], [3.02, y + 0.045], [-0.86, y + 0.045]], z - 0.074, z + 0.074, DEEP, at);
+    for (let k = 0; k < 14; k++) {
+      const x = -0.85 + k * 0.275, y = k % 2 ? -0.25 : -0.46;
+      s.bar(at(x, y, z), at(x + 0.275, -0.71 - y, z), 0.028, STEEL, 0.028, 4);
+    }
+    for (const x of [-0.63, 1.84, 2.83]) s.slab([[x, -0.26], [x + 0.16, -0.26], [x + 0.13, -0.17], [x + 0.03, -0.17]], z - 0.07, z + 0.07, STEEL, at);
+    s.bar(at(-0.85, -0.37, z), at(-1.02, -0.1, z), 0.035, RUBBER, 0.05, 7);
     const tail = at(-1, 0, z);
-    s.turned(tail, way, [[0.06, 0], [0.04, 0.11], [0, 0.15], [0, 0.185], [0.05, 0.2], [4.3, 0.2], [4.42, 0.197]], MISSILE, 22);
-    s.turned(tail, way, [[4.42, 0.198], [4.7, 0.18], [4.95, 0.148], [5.18, 0.108], [5.36, 0.066], [5.48, 0.032], [5.55, 0]], NOSE, 22);
-    for (const [from, to] of [[0.52, 0.55], [1.02, 1.05], [2.98, 3.0], [3.55, 3.6], [4.4, 4.43]]) s.turned(tail, way, [[from, 0.2], [from, 0.204], [to, 0.204], [to, 0.2]], BAND, 22);
-    // Four long wings and four rudders behind them, crossed.
+    s.turned(tail, way, [[0.13, 0], [0.12, 0.1], [0, 0.14], [0, 0.184]], RUBBER, 20);
+    s.turned(tail, way, [[0, 0.184], [0.05, 0.2], [4.55, 0.2]], MISSILE, 24);
+    s.turned(tail, way, [[4.54, 0.201], [4.75, 0.19], [4.96, 0.164], [5.18, 0.12], [5.39, 0.062], [5.55, 0]], NOSE, 24);
+    for (const [from, to] of [[0.04, 0.095], [0.62, 0.64], [1.14, 1.16], [3.05, 3.07], [4.42, 4.55]])
+      s.turned(tail, way, [[from, 0.2], [from, 0.204], [to, 0.204], [to, 0.2]], BAND, 24);
     for (const turn of [0.25, 0.75, 1.25, 1.75]) {
       const [v, w] = [Math.sin(turn * Math.PI), Math.cos(turn * Math.PI)];
       const fin = (shape: Point[], paint: Paint) =>
         s.slab(shape, -0.011, 0.011, paint, (x, r, off) => at(x - 1, r * v + off * w, z + r * w - off * v));
-      fin([[1.15, 0.19], [1.2, 0.43], [2.75, 0.43], [3.62, 0.19]], MISSILE);
-      fin([[0.06, 0.19], [0.02, 0.43], [0.3, 0.43], [0.5, 0.19]], BAND);
+      fin([[1.45, 0.19], [1.55, 0.43], [2.61, 0.43], [3.14, 0.19]], FIN);
+      fin([[0.06, 0.19], [0.02, 0.43], [0.3, 0.43], [0.5, 0.19]], FIN);
     }
   }
 }
-
 /** All its corners, ten numbers each, and how many belong to the hull and to the hull and turret. */
 export function launcher() {
   const s = new Model();
