@@ -1,12 +1,28 @@
-<p align="center">
-  <a href="https://kestrel-autonomy.com/live/">
-    <img src="docs/assets/kestrel-banner.jpg" width="100%" alt="Kestrel Autonomy logo over the Operate 2D ground station: three V-BATs surveying Mission Bay, California">
-  </a>
-</p>
-
 <h1 align="center">Kestrel Autonomy</h1>
 
-<p align="center"><strong>An open source drone simulator for when things go wrong.</strong><br>Plan a survey in the browser. Jam the GPS, break a sensor, lose a drone. Watch the estimate drift, and the autonomy decide what to do about it.</p>
+<p align="center"><strong>Open-source GPS-denied UAV navigation and mission autonomy simulator.</strong></p>
+
+<p align="center">
+  Test autonomous drone navigation when GNSS degrades or drops out.<br>
+  Evaluate localization, sensor fusion and navigation integrity in repeatable simulations.
+</p>
+
+<p align="center">
+  <a href="https://kestrel-autonomy.com/live/"><strong>Launch the simulator in your browser</strong></a> ·
+  <a href="https://github.com/Darthh/kestrel-autonomy/releases/download/app/Kestrel-Setup.exe">Download for Windows</a> ·
+  <a href="#getting-started">Run locally</a>
+</p>
+
+**When should the drone turn back?** The autopilot navigates using its own position estimate. Select **Play** in either replay to compare that estimate with the actual flight path.
+
+- [Four minutes without GPS](https://kestrel-autonomy.com/live/#monte-carlo/gps_denied_survey/1) · Visual odometry keeps drift low enough for the drone to finish the survey.
+- [GPS fails, then visual odometry](https://kestrel-autonomy.com/live/#monte-carlo/gps_vo_loss/1) · The drone heads home when its position uncertainty exceeds the mission limit.
+
+<p align="center">
+  <a href="https://kestrel-autonomy.com/live/">
+    <img src="docs/assets/kestrel-banner.jpg" width="100%" alt="Kestrel Autonomy logo above three V-BATs surveying Mission Bay, California, in the 2D ground station">
+  </a>
+</p>
 
 <p align="center">
   <a href="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml"><img src="https://github.com/Darthh/kestrel-autonomy/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
@@ -19,23 +35,20 @@
 </p>
 
 <p align="center">
-  <a href="https://kestrel-autonomy.com/live/"><strong>Launch the simulator</strong></a> ·
-  <a href="https://github.com/Darthh/kestrel-autonomy/releases/download/app/Kestrel-Setup.exe"><strong>Download for Windows</strong></a> ·
   <a href="https://kestrel-autonomy.com/live/#monte-carlo">Monte Carlo results</a> ·
   <a href="https://kestrel-autonomy.com/live/validation">Real-world validation</a> ·
+  <a href="docs/REFERENCE.md">Technical reference</a><br>
   <a href="https://kestrel-autonomy.com/live/#ukraine-sim">Ukraine Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#v-bat-sim">V-BAT Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
-  <a href="https://kestrel-autonomy.com/live/#kestrelnav">KestrelNav</a> ·
-  <a href="#getting-started">Run locally</a> ·
-  <a href="docs/REFERENCE.md">Technical reference</a>
+  <a href="https://kestrel-autonomy.com/live/#kestrelnav">KestrelNav</a>
 </p>
 
-Kestrel is a GPS-denied navigation and mission-autonomy stack for simulated drones, written in C++17. The same core runs natively, in Python through pybind11, against PX4 over ROS 2 and MAVLink, and in the browser through WebAssembly, where the **Kestrel Command** ground station lets you plan a survey, fly it, break it and replay it.
+Use **Kestrel Command**, the browser ground station, to plan a survey, simulate GPS jamming or sensor failures, and replay the flight. The same C++17 core powers the browser through WebAssembly, runs natively or in Python through pybind11, and connects to PX4 over ROS 2 and MAVLink.
 
 ## Contents
 
-- [Why Kestrel exists](#why-kestrel-exists)
+- [How Kestrel Autonomy makes mission decisions](#how-kestrel-autonomy-makes-mission-decisions)
 - [What the project implements](#what-the-project-implements)
 - [Mission Bay survey](#mission-bay-survey)
 - [Architecture](#architecture)
@@ -48,11 +61,11 @@ Kestrel is a GPS-denied navigation and mission-autonomy stack for simulated dron
 - [Limitations](#limitations)
 - [License](#license)
 
-## Why Kestrel exists
+<a name="why-kestrel-exists"></a>
 
-A drone that loses GPS doesn't stop knowing where it is all at once. Its position estimate gets slowly worse, and whether that matters depends on what it is doing. It can keep surveying for minutes on visual odometry, but it should turn around well before its uncertainty could carry it across a geofence.
+## How Kestrel Autonomy makes mission decisions
 
-So the autonomy has to know what it doesn't know. In Kestrel the filter's covariance is an input to decisions, not a debugging aid:
+After GPS loss, a drone may still track its position well enough to survey open ground. Near a geofence, the same uncertainty could put it across the boundary before it can stop. Kestrel Autonomy uses the navigation filter's covariance to decide whether to continue the survey or return home.
 
 1. The **navigation filter** fuses IMU, GPS, barometer, magnetometer, delayed visual odometry and rotor drag, and its covariance is checked for honesty (NEES) across Monte Carlo runs.
 2. **Integrity monitoring** decides which sensors to believe: innovation gates, isolation and re-admission, detectors for a stuck or noisy IMU, a camera and an IMU held against each other, and a spoofing test against a GPS-free twin that can tell a spoofer from a broken camera.
@@ -77,7 +90,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Live ground station | The core in WebAssembly: operator actions recorded as scenario items, sessions exported and replayed bit for bit, rewind and branch from checkpoints. |
 | Monte Carlo testing | Seeded, bit-for-bit runs on a thread pool, checked against each scenario's `expect_*` lines, with a failure search that writes reproducing scenarios, [every sensor broken in every way](docs/REFERENCE.md#every-sensor-every-way) (94 faults: 99 % of flights survive on one IMU, all 940 on three), an investigator that finds which condition caused a failure, Sobol sensitivity indices and importance-sampled failure probabilities. |
 | Recorded data | [Five-second IMU drift](docs/RECORDINGS.md) on NTNU and ETH flights, a CTU recording with incompatible timestamps, and separate PX4 ULog / ArduPilot DataFlash comparisons against each autopilot's EKF. |
-| Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands Kestrel's own autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
+| Integration | ROS 2 Jazzy nodes, a PX4 EKF2 bridge on which PX4 flies a GPS-denied survey in SITL, a MAVLink HIL endpoint for PX4 SITL, a MAVLink ground-station endpoint where QGroundControl uploads missions and commands the Kestrel Autonomy autopilot (optionally over a MAVLink 2 signed link, checked against pymavlink's signing), MCAP export for Foxglove, and a Cortex-M7 build with a HIL test. |
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red and neutral sides, on routes over the terrain: drones track a red armoured column while its SAM escort fires on them with a kill probability, masked by hills. Told where the SAM is, they keep out of its reach as a moving no-fly zone and watch the column through gimballed cameras from outside it: no drone lost, against 1.2 of 3 knowing nothing. Told nothing, they can also hear the SAM's radar, work out from bearings and signal strength where it is, and lose none either. Performance figures are notional. See the [military simulation roadmap](docs/MILITARY_ROADMAP.md). |
 | Military simulation (DIS) | `kestrel_dis` puts a swarm and its platforms on a DIS network (IEEE 1278.1, version 7) so VBS4, VR-Forces or AFSIM see them as Entity State PDUs with their own types and sides in WGS-84 geocentric coordinates, and their aircraft and hostile ground vehicles come back in as the swarm's intruder and tracked vehicles, dead-reckoned between PDUs. |
 | Learning | Billions of rotor-physics steps a second on a graphics card, a Gymnasium environment and batched `VectorEnv`, and a learned contingency pilot flown inside a battery safety floor. |
@@ -88,7 +101,7 @@ The [technical reference](docs/REFERENCE.md#what-the-project-implements) has the
 
 **Operate in 2D** &nbsp; Two minutes into the survey, three drones have covered 62% of the area.
 
-![Kestrel's 2D map showing three drones, seven survey lanes and camera coverage in green](docs/assets/live-ground-station.png)
+![Kestrel Command's 2D map showing three drones, seven survey lanes and camera coverage in green](docs/assets/live-ground-station.png)
 
 **Operate in 3D** &nbsp; At the same moment, colored trails trace each drone's turn between lanes.
 
@@ -147,7 +160,7 @@ flowchart LR
 
 ## Headline results
 
-Worst case over 20 seeds per scenario, in 4 m/s gusty wind unless stated. CI rebuilds them on every push.
+Unless stated otherwise, the table shows the worst case across 20 seeds per scenario in gusty 4 m/s wind. The [published Monte Carlo results](https://kestrel-autonomy.com/live/#monte-carlo) come from the Ubuntu CI build. For [bit-for-bit replay](docs/DESIGN.md#determinism), use the same scenario, seed and build.
 
 | Scenario | What happens | Result |
 | --- | --- | --- |
@@ -175,7 +188,7 @@ Across the scenarios where the filter is told the truth, ensemble NEES averages 
 
 ### Against real aircraft
 
-Kestrel has not flown a real drone yet. It has been checked against recordings, photos and data sheets of real ones.
+Kestrel Autonomy has been tested against real flight recordings, photos and aircraft data sheets. It has yet to fly a real drone.
 
 | Checked against | Result |
 | --- | --- |
@@ -187,13 +200,13 @@ Kestrel has not flown a real drone yet. It has been checked against recordings, 
 
 ### Against other simulators
 
-The same drone on the same flights, scored by the same program. RotorPy and Gazebo are built on the textbook's rotor equations; Kestrel's own rotors feel the air, as the wind tunnel's do. The second row is Kestrel on RotorPy's equations, to compare like with like. [Where Kestrel loses, what each one models, and how to run it](docs/BENCHMARKS.md).
+The same program scores each simulator on the same flights. Kestrel Autonomy models how airflow changes rotor thrust. The second row uses RotorPy's rotor equations so you can compare the simulators with the same rotor model. [See the methods, trade-offs and reproduction steps](docs/BENCHMARKS.md).
 
 <!-- benchmark:readme -->
 |  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kestrel | 0.663 | 12.3 % | 0.06 | 2.21 | 801 |
-| Kestrel, RotorPy's rotors | 0.002 | 0.0 % | 0.06 | 1.92 | 1,183 |
+| Kestrel Autonomy | 0.663 | 12.3 % | 0.06 | 2.21 | 801 |
+| Kestrel Autonomy with RotorPy rotors | 0.002 | 0.0 % | 0.06 | 1.92 | 1,183 |
 | PX4 with Gazebo | 0.004 | 0.0 % | 0.27 | 6.31 | 28.0 |
 | RotorPy | 0.000 | 0.0 % | 0.40 | – | 3.3 |
 | Project AirSim | 0.390 | 0.2 % | 0.77 | – | 578 |
@@ -304,7 +317,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | CI | Builds, both test suites, the allocation gate, the Monte Carlo suite, the WebAssembly smoke test and the dashboard deploy. |
 | Quality CI | GCC and Clang; clang-tidy as errors; libFuzzer; Cortex-M7 cross-compile. |
 | After-merge CI | MSVC, AppleClang, ASan + UBSan and coverage, on `main` only because they are the slowest. |
-| ROS 2 and PX4 CI | Flies the survey over ROS 2 topics, and flies PX4 SITL against Kestrel's bridge and its MAVLink HIL endpoint. |
+| ROS 2 and PX4 CI | Flies the survey over ROS 2 topics and tests PX4 SITL with the Kestrel Autonomy bridge and MAVLink HIL endpoint. |
 | Pull requests | Flies every scenario on the base branch and the PR with the same seeds and reports which passing seeds and headline metrics moved. |
 
 [Requirements](docs/REQUIREMENTS.md) are each traced to the tests, scenarios or CI jobs that verify them, and CI fails on a dangling or untraced reference.
@@ -326,7 +339,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 - **A generic airframe.** The default multirotor has six degrees of freedom and per-rotor aerodynamics, but its size, propellers and gains are generic; only its drag comes from real flights. Rotor speeds alone predict [how a real small drone turns](docs/FLIGHT_LAB.md#how-well-it-predicts-real-flights) badly. VTOLs hover as a point mass, and the wing and battery models are illustrative.
 - **Matched noise.** In simulation the filter knows the simulator's noise models. Real IMU logs need their noise inflated, by a factor chosen per flight.
 - **Recorded sensor drift.** The [IMU benchmark](docs/RECORDINGS.md) resets to a known state every five seconds. Autopilot log comparisons use the autopilot's own estimate and include a simulated ArduPilot log.
-- **Automated test scope.** CI runs the embedded build on the host. PX4 software-in-the-loop tests cover a two-minute GPS-denied survey on Kestrel's estimate and a separate takeoff, hover and landing using the MAVLink HIL protocol.
+- **Automated test scope.** CI runs the embedded build on the host. PX4 software-in-the-loop tests cover a two-minute GPS-denied survey using the position estimate from Kestrel Autonomy and a separate takeoff, hover and landing using the MAVLink HIL protocol.
 - **Ground-station link tested by script.** The MAVLink mission and command endpoint is flown by a pymavlink ground station in tests; QGroundControl itself has not been connected.
 - **DIS is Entity State only.** No Fire, Detonation or other PDUs (the drones are unarmed), no HLA RTI, and only one federate aircraft at a time becomes the swarm's intruder. Checked against its own decoder, an independent Python one and `opendis`, not yet against VBS4 or VR-Forces.
 - **Synthetic perception.** Camera detections, misses and false alarms are drawn from the simulation geometry, and by default so are the camera's velocities. [`camera_flight`](docs/SLAM.md#flying-on-camera-frames) navigates on real pixels instead, but its frames are made from an aerial photo. On [real photos from an aircraft](docs/SLAM.md#on-photos-taken-outdoors) the same code found its way along 9 km, 7.6 m off on average, in a replay and not in a flight.
