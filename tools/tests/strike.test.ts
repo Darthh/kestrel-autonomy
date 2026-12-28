@@ -84,7 +84,17 @@ test("The Buk keeps its published size, and its missiles come last so that the w
   assert.ok(data.every(Number.isFinite));
   assert.ok(0 < hull && hull < bare && 10 * bare < data.length && data.length % 30 === 0);
   assert.ok(Math.abs(range(0, 0, hull) - 9) < 0.5 && Math.abs(range(2, 0, hull) - 3.25) < 0.2);
-  assert.ok(Math.abs(range(0, bare) - 5.6) < 0.6, "a missile's length, raised by 20 degrees");
+  // Measure along the raised rack. Its tail guards extend slightly past the missiles.
+  let back = Infinity, front = -Infinity;
+  const tips = new Set<number>();
+  for (let i = bare * 10; i < data.length; i += 10) {
+    const along = data[i] * Math.cos(Math.PI / 6) + data[i + 1] * Math.sin(Math.PI / 6);
+    back = Math.min(back, along);
+    front = Math.max(front, along);
+    if (data[i + 1] > 5.7) tips.add(Math.round(data[i + 2] * 10));
+  }
+  assert.ok(Math.abs(front - back - 5.55) < 0.15);
+  assert.deepEqual([...tips].sort((a, b) => a - b), [-12, -4, 4, 12]);
 });
 
 test("Grass is planted wherever the camera can see the ground near it, and in no more than half of the square when it looks ahead", () => {
