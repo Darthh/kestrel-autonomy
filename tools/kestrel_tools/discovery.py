@@ -103,7 +103,8 @@ def write_discovery(out: Path) -> None:
         if name in articles:
             study = research.STUDIES[name]
             author = {"@type": "Organization", "name": "Kestrel Autonomy", "url": SITE + "/"}
-            data.update({"@type": "TechArticle", "headline": study.title, "author": author, "isAccessibleForFree": True})
+            data.update({"@type": "TechArticle", "headline": study.title, "author": author,
+                         "datePublished": research.PUBLISHED.isoformat(), "isAccessibleForFree": True})
             data["about"] = {"@type": "Dataset", "name": research.DATASETS[study.dataset],
                              "description": research.DATASETS[study.dataset], "creator": author,
                              "license": REPO + "/blob/main/LICENSE",

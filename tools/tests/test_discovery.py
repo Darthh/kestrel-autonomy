@@ -39,6 +39,7 @@ def test_public_pages(tmp_path):
             assert 'type="radio"' in page and "<article>" in page
             md = html.with_suffix(".md").read_text(encoding="utf8")
             assert "## Data and sources" in md and ".html#" not in md
+            assert f'<time datetime="{schema["datePublished"]}">' in page and schema["datePublished"] in md
             downloads = schema["about"]["distribution"]
             assert {d["encodingFormat"] for d in downloads} == {"text/csv", "application/json"}
             for download in downloads:

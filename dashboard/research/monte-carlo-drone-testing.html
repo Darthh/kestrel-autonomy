@@ -9,12 +9,14 @@
 <p>The checks compare each run with its scenario’s expectations. Where specified, an additional ensemble check tests whether the filter’s reported uncertainty is consistent with errors across runs. The downloads below contain per-flight checks only.</p>
 <h2 id="audit">Audit the longest return delay</h2>
 <p>Save the CSV below as <code>navigation.csv</code>. The camera stops at 120 seconds in the GPS and vision loss case. Subtract that time from each return decision to find the range of delays.</p>
-<pre>import csv
+<pre>python3 - &lt;&lt;'PY'
+import csv
 with open("navigation.csv", newline="") as f:
     rows = list(csv.DictReader(f))
 delays = [float(r["return_time_s"]) - 120 for r in rows
           if r["scenario"] == "gps_vo_loss"]
-print(len(delays), round(min(delays), 1), round(max(delays), 1))</pre>
+print(len(delays), round(min(delays), 1), round(max(delays), 1))
+PY</pre>
 <p>The archived sample gives 20 decisions ranging from 60.3 to 65.0 seconds after the second loss. A 20-flight run is useful for regression testing. It provides little evidence about rare failures or performance on a real aircraft.</p>
 <h2 id="experiment">Design another experiment</h2>
 <p>Use the <a href="gps-loss-simulation.html#control">matched outage example</a> to vary just one measurement. Before running the batch, choose the acceptable maximum error, required mission outcome and landing tolerance. Keep the seeds that fail so another person can inspect those flights.</p>

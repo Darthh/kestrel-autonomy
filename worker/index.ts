@@ -35,9 +35,14 @@ function prefersMarkdown(accept: string) {
 
 export function searchIndex(index: string, query: string) {
   const terms = query.slice(0, 200).toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  const results = index.split("\n").filter((line) =>
-    line.startsWith("- [") && terms.every((term) => line.toLowerCase().includes(term)),
-  );
+  const links = index.split("\n").filter((line) => line.startsWith("- ["));
+  const match = (words: string[]) => links.filter((line) => words.every((term) => line.toLowerCase().includes(term)));
+  let results = match(terms);
+  if (!results.length) {
+    // Retain exact keyword matches first. A list query may include words missing from a page title.
+    const keywords = terms.filter((term) => !["a", "the", "of", "for", "list", "top", "best"].includes(term));
+    if (keywords.length && keywords.length < terms.length) results = match(keywords);
+  }
   return results.join("\n") || "No matching public pages. Try a shorter query.";
 }
 

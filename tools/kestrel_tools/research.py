@@ -5,6 +5,7 @@ import csv
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from html import escape
 from pathlib import Path
 from statistics import median
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ARTICLES = ROOT / "dashboard" / "research"
 RESULTS = ROOT / "docs" / "results"
 REPO = "https://github.com/Darthh/kestrel-autonomy"
+PUBLISHED = date(2026, 12, 28)
 COMPARE = "open-source-gps-denied-simulators"
 DRONE = "gps-denied-drone-simulator"
 GAZEBO = "kestrel-vs-gazebo"
@@ -242,12 +244,14 @@ def publish(out: Path, site: str) -> dict[str, str]:
             action = "Replay four minutes without GPS"
         links = re.findall(r'<h2 id="([^"]+)">([^<]+)</h2>', body) + [("evidence", "Data and sources")]
         page = template.format(site=site, slug=slug, body=body, title=escape(study.title), description=escape(study.summary),
-                               date="28 Dec 2026", category=study.category, action=action, demo=demo, figure=panels[slug],
+                               date=PUBLISHED.strftime("%d %b %Y"), published=PUBLISHED.isoformat(),
+                               category=study.category, action=action, demo=demo, figure=panels[slug],
                                dataset=study.dataset, evidence=sources[study.dataset],
                                contents="".join(f'<a href="#{anchor}">{label}</a>' for anchor, label in links),
                                more="".join(f'<a href="{key}.html">{item.title}</a>' for key, item in STUDIES.items() if key != slug))
         article = ET.fromstring(re.search(r"<article>.*?</article>", page, re.S)[0])
-        texts[slug] = f'{study.summary}\n\n[{action}]({urljoin(site + "/", demo)})\n\n' + markdown(article, site)
+        texts[slug] = (f'Published {PUBLISHED.isoformat()} by Kestrel Autonomy\n\n{study.summary}\n\n'
+                       f'[{action}]({urljoin(site + "/", demo)})\n\n' + markdown(article, site))
         page = re.sub(r"(<table\b.*?</table>)", r'<div class="table" role="region" aria-label="Results table" tabindex="0">\1</div>', page, flags=re.S)
         (out / f"{slug}.html").write_text(page, encoding="utf8")
     return texts

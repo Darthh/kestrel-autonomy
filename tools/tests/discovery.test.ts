@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../../worker/index.ts";
+import { readFileSync } from "node:fs";
+import worker, { searchIndex } from "../../worker/index.ts";
 
 const site = "https://kestrel-autonomy.com";
 const env = {
@@ -46,4 +47,15 @@ test("site search uses only the static public index and leaves API paths alone",
   assert.equal(await (await worker.fetch(new Request(url, { method: "HEAD" }), env)).text(), "");
   assert.equal((await worker.fetch(new Request(url, { method: "POST" }), env)).status, 405);
   assert.equal((await worker.fetch(new Request(site + "/api/missing", { headers: { Accept: "text/markdown" } }), env)).status, 404);
+});
+
+test("public search reaches the worker before the static 404 and understands list queries", () => {
+  const config = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8");
+  const routes = config.match(/"run_worker_first"\s*:\s*\[([^\]]*)\]/)?.[1] ?? "";
+  assert.ok(routes.includes('"/.well-known/search"'));
+  const comparison = "- [10 open-source simulators for GPS-denied drone navigation](/open-source-gps-denied-simulators)";
+  const index = comparison + "\n- [GPS lab](/live/lab)";
+  assert.equal(searchIndex(index, "top 10 list of open source gps denied simulators"), comparison);
+  assert.match(searchIndex(index, "list of unrelated simulators"), /No matching/);
+  assert.match(searchIndex(index, "list of"), /No matching/);
 });
