@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <unordered_map>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -53,20 +52,17 @@ struct RelocMatch {
   double confidence = 0.0;  // 0..1 from nearest-to-second distance ratio and absolute closeness
 };
 
-// Quantized bucket index for fast keyframe retrieval and multi-map relocalization confidence.
+// Exact keyframe retrieval and multi-map relocalization confidence.
 class KeyframeIndex {
  public:
-  explicit KeyframeIndex(double bucket_step = 0.5) : step_(bucket_step) {}
+  explicit KeyframeIndex(double = 0.5) {}
   void add(KeyframeEntry entry);
   RelocMatch relocalize(const std::vector<double>& descriptor, double max_distance = 0.8) const;
   const std::vector<KeyframeEntry>& entries() const { return entries_; }
   std::size_t size() const { return entries_.size(); }
 
  private:
-  std::uint64_t bucketKey(const std::vector<double>& desc) const;
-  double step_;
   std::vector<KeyframeEntry> entries_;
-  std::unordered_map<std::uint64_t, std::vector<std::size_t>> buckets_;
 };
 
 struct Pose2 {

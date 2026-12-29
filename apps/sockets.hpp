@@ -33,6 +33,7 @@ inline void startSockets() {
 }
 
 inline sockaddr_in ipv4(const std::string& host, int port, const char* what) {
+  if (port < 0 || port > 65535) throw std::invalid_argument(std::string(what) + " port must be 0..65535");
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_port = htons(static_cast<std::uint16_t>(port));

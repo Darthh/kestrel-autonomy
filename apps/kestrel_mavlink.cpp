@@ -752,20 +752,15 @@ int main(int argc, char** argv) {
     if (!o.gcs.empty()) {
       const std::size_t colon = o.gcs.rfind(':');
       if (colon == std::string::npos) throw std::invalid_argument("--gcs wants host:port");
-      gcs_addr.sin_family = AF_INET;
-      gcs_addr.sin_port = htons(static_cast<std::uint16_t>(std::stoi(o.gcs.substr(colon + 1))));
-      if (inet_pton(AF_INET, o.gcs.substr(0, colon).c_str(), &gcs_addr.sin_addr) != 1) throw std::invalid_argument("--gcs wants an IPv4 address");
+      gcs_addr = ipv4(o.gcs.substr(0, colon), std::stoi(o.gcs.substr(colon + 1)), "--gcs");
       gcs = socket(AF_INET, SOCK_DGRAM, 0);
     }
 
     Socket server = socket(AF_INET, SOCK_STREAM, 0);
     int yes = 1;
     setsockopt(server, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(static_cast<std::uint16_t>(o.port == 0 ? 4560 : o.port));
-    if (inet_pton(AF_INET, o.listen.c_str(), &addr.sin_addr) != 1) throw std::invalid_argument("--listen wants an IPv4 address");
-    if (server == INVALID_SOCKET || bind(server, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(server, 1) != 0) {
+    const sockaddr_in addr = ipv4(o.listen, o.port == 0 ? 4560 : o.port, "--listen");
+    if (server == INVALID_SOCKET || bind(server, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0 || listen(server, 1) != 0) {
       throw std::runtime_error("cannot listen on TCP port " + std::to_string(o.port == 0 ? 4560 : o.port));
     }
     std::cout << "kestrel_mavlink: waiting for PX4 on TCP " << o.listen << ':' << (o.port == 0 ? 4560 : o.port) << std::endl;

@@ -170,7 +170,7 @@ class Px4Bridge : public rclcpp::Node {
     const bool accepted = filter_->update(vo);
     last_vo_ok_ = std::clamp(last_vo_ok_ + (accepted ? 1 : -1), 0, 20);
     vo_total_ = 20;
-    last_vo_stamp_us_ = m.timestamp_sample;
+    last_vo_stamp_us_ = last_timestamp_;
     last_ext_quality_ = m.quality;
   }
 

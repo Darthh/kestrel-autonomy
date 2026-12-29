@@ -47,6 +47,14 @@ TEST(Slam, MovingObjectRejectionAndKeyframeRelocalization) {
   EXPECT_EQ(hit.map_id, 1);
   EXPECT_GT(hit.confidence, 0.8);
   EXPECT_FALSE(idx.relocalize({0.0, 0.0, 0.0, 1.0}, 0.5).ok);
+
+  // Near a rounding boundary (0.25 with step 0.5): two weaker keys share query's bucket while
+  // the exact nearest match sits in the adjacent bucket; relocalize must still return id 30.
+  KeyframeIndex bidx(0.5);
+  bidx.add({30, 1, {0, 0}, 0.0, {0.24, 0.0}});
+  bidx.add({31, 1, {1, 0}, 0.0, {0.48, 0.0}});
+  bidx.add({32, 1, {2, 0}, 0.0, {0.52, 0.0}});
+  EXPECT_EQ(bidx.relocalize({0.26, 0.0}, 0.5).keyframe_id, 30);
 }
 
 TEST(Slam, PoseGraphAndLocalBundleReduceLoopClosureError) {
@@ -191,6 +199,17 @@ TEST(Slam, CameraCalibGlobalBundleAndSavedMapRoundTrip) {
   ASSERT_EQ(loaded_lm.size(), lm.size());
   const RelocMatch m = dst.relocalize({0.79, 0.21, 0.0});
   EXPECT_TRUE(m.ok && m.keyframe_id == 7 && m.map_id == 3);
+
+  // Invalid edge and observation indices must be skipped in RMS calculations too (no crash/OOB).
+  std::vector<Pose2> p2 = {{0, 0, 0}, {1, 0, 0}};
+  EXPECT_TRUE(std::isfinite(optimizePoseGraph(p2, {{-1, 0, {1, 0, 0}}, {0, 99, {1, 0, 0}}, {0, 0, {0, 0, 0}}})));
+  EXPECT_DOUBLE_EQ(optimizePoseGraph(p2, {{-1, 0, {1, 0, 0}}}), 0.0);
+  EXPECT_DOUBLE_EQ(optimizeLocalBundle(p2, lm, {{-1, 0, {0, 0}}, {0, 99, {0, 0}}}), 0.0);
+  const BundleEval bad_ev = evaluateGlobalBundle(p2, lm, {{99, 0, {0, 0}}});
+  EXPECT_DOUBLE_EQ(bad_ev.before_rms, 0.0);
+  EXPECT_DOUBLE_EQ(bad_ev.after_rms, 0.0);
+  std::vector<Pose3> p3 = {{Vec3::Zero(), Quat::Identity()}, {Vec3::UnitX(), Quat::Identity()}};
+  EXPECT_DOUBLE_EQ(optimizePoseGraph3D(p3, {{-1, 1, {Vec3::Zero(), Quat::Identity()}, 1.0, 1.0}}), 0.0);
 }
 
 TEST(Planner, NavAwareRoutingDetoursAroundFeaturelessZoneUnlessMapIsStale) {

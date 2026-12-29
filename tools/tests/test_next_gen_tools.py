@@ -26,6 +26,8 @@ def test_difficulty_ranks_high_rise_harder_than_nominal():
     assert hr["obstacles"] >= 2
     assert hr["difficulty_score"] > nom["difficulty_score"]
     assert hr["sky_view_factor"] < nom["sky_view_factor"]
+    unmapped = difficulty.describe_difficulty("unmapped_buildings")
+    assert unmapped["sky_view_factor"] < 1.0
 
 
 def test_gnss_ingest_rinex_gnsslogger_urbannav_and_mcap(tmp_path: Path):
