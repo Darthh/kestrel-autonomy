@@ -21,13 +21,6 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "Coronado Bridge": { target: [9981, -11448, 40], yaw: -0.62, pitch: 0.24, distance: 1900 },
     "Balboa Park": { target: [10336, -7198, 100], yaw: 0.5, pitch: 0.34, distance: 520 },
     "Mission Bay": { target: [3957, -2565, 10], yaw: 0.35, pitch: 0.36, distance: 2900 },
-    "Crystal Pier": { target: [367, -36, 8], yaw: 0.65, pitch: 0.28, distance: 400 },
-    "La Jolla Cove": { target: [-1023, 5863, 15], yaw: 2.6, pitch: 0.32, distance: 800 },
-    "Scripps Pier": { target: [537, 7788, 10], yaw: 0.45, pitch: 0.24, distance: 620 },
-    "UC San Diego": { target: [2239, 9393, 130], yaw: 0.6, pitch: 0.32, distance: 330 },
-    Miramar: { target: [11030, 8594, 135], yaw: 0.6, pitch: 0.34, distance: 620 },
-    Poway: { target: [21092, 18473, 150], yaw: 0.6, pitch: 0.36, distance: 2300 },
-    "Otay Ranch": { target: [27100, -19150, 180], yaw: -0.8, pitch: 0.36, distance: 2300 },
   } },
   "north-county": { name: "North County", views: {
     Oceanside: { target: [-11335, 1419, 20], yaw: 0.8, pitch: 0.32, distance: 2300 },
