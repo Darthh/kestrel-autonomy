@@ -203,7 +203,7 @@ export class SurveyMap {
     this.bindControls();
     this.observer = new ResizeObserver(() => {
       this.map.invalidateSize({ pan: true, animate: false });
-      if (this.site && this.mode !== "street") this.localBounds();
+      if (this.site && this.images[this.mode]) this.localBounds();
       this.invalidate();
     });
     this.observer.observe(this.overlay.parentElement!);
@@ -378,7 +378,7 @@ export class SurveyMap {
         this.notice("3D terrain needs WebGL. The 2D map is available.");
         return;
       }
-      if (this.mode === "street") {
+      if (!this.images[this.mode]) {
         this.setMode("aerial");
         this.fit();
       }
