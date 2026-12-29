@@ -211,6 +211,7 @@ function resize() {
     canvas.height = Math.max(1, Math.round(h * scale));
   }
   draw(true);
+  if ($<HTMLDialogElement>("mapPanel").open) drawOverview();
 }
 // Rotor noise is tonal at the blade-pass frequency and its harmonics, over broadband wash.
 // Thrust goes with rpm squared, so pitch follows the square root of thrust. Each rotor speeds
@@ -564,6 +565,11 @@ $("sound").onclick = () => {
 };
 
 // The overview doubles as a launch selector. Moving a pin never changes the current flight.
+const overview = $<HTMLCanvasElement>("overview");
+function drawOverview() {
+  overview.classList.toggle("zoomed", mapView.size < WIDTH);
+  mapLabels = drawMap(overview, f, shown, pin, false, mapView);
+}
 function preview() {
   const height = +$<HTMLSelectElement>("height").value,
     roof = f.terrain.roof(pin.x, pin.y),
@@ -581,7 +587,7 @@ function preview() {
         (roof != null
           ? "Flat roof · " + Math.round(z - f.terrain.ground(pin.x, pin.y)) + " m above ground"
           : "Surface elevation " + Math.round(z) + " m");
-  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, shown, pin, false, mapView);
+  drawOverview();
 }
 function openMap() {
   if (!scene) return;
@@ -609,7 +615,7 @@ $("mini").addEventListener(
 /** Zoom the overview about a point, or about the pin. */
 function zoomOverview(by: number, u = clamp((pin.x - mapView.x) / mapView.size, -0.5, 0.5), v = clamp((mapView.y - pin.y) / mapView.size, -0.5, 0.5)) {
   mapView = zoomMap(mapView, by, u, v, 1500, [WIDTH, WIDTH]);
-  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, shown, pin, false, mapView);
+  drawOverview();
 }
 for (const [box, zoom] of [[$("mini"), small], [$("mapPanel"), zoomOverview]] as const)
   for (const button of box.querySelectorAll<HTMLButtonElement>(".zoom button"))
@@ -617,14 +623,14 @@ for (const [box, zoom] of [[$("mini"), small], [$("mapPanel"), zoomOverview]] as
       zoom(Number(button.value));
       if (box === $("mini")) screen.focus();
     };
-// Map coordinates under the pointer, as offsets from the canvas centre in metres.
+// Offsets in canvas widths and the corresponding ground coordinates in metres.
 function mapPoint(e: MouseEvent) {
-  const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+  const rect = overview.getBoundingClientRect();
   const u = (e.clientX - rect.left) / rect.width - 0.5,
     v = (e.clientY - rect.top) / rect.height - 0.5;
   return { u, v, x: mapView.x + u * mapView.size, y: mapView.y - v * mapView.size };
 }
-$<HTMLCanvasElement>("overview").addEventListener(
+overview.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
@@ -633,17 +639,38 @@ $<HTMLCanvasElement>("overview").addEventListener(
   },
   { passive: false }
 );
-$<HTMLCanvasElement>("overview").onclick = (e) => {
-  const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect(),
-    point = mapPoint(e);
+let dragX = 0, dragY = 0, panned = false;
+overview.onpointerdown = (e) => {
+  if (!e.isPrimary || e.button !== 0) return;
+  overview.setPointerCapture(e.pointerId);
+  dragX = e.clientX;
+  dragY = e.clientY;
+  panned = false;
+};
+overview.onpointermove = (e) => {
+  if (!overview.hasPointerCapture(e.pointerId) || !e.isPrimary) return;
+  const dx = e.clientX - dragX, dy = e.clientY - dragY;
+  if (!panned && Math.hypot(dx, dy) < 5) return; // A little movement still counts as a tap.
+  panned = true;
+  dragX = e.clientX;
+  dragY = e.clientY;
+  if (mapView.size === WIDTH) return;
+  const metres = mapView.size / overview.clientWidth;
+  mapView.x -= dx * metres;
+  mapView.y += dy * metres;
+  zoomOverview(1, 0, 0);
+};
+overview.onpointerup = (e) => {
+  if (!e.isPrimary || !overview.hasPointerCapture(e.pointerId) || panned) return;
+  const point = mapPoint(e);
   pin = {
     name: "Custom",
     yaw: 0,
     x: clamp(point.x, -HALF + 1, HALF - 1),
     y: clamp(point.y, -HALF + 1, HALF - 1),
   };
-  const x = ((e.clientX - rect.left) * (e.currentTarget as HTMLCanvasElement).width) / rect.width;
-  const y = ((e.clientY - rect.top) * (e.currentTarget as HTMLCanvasElement).height) / rect.height;
+  const x = (point.u + 0.5) * overview.width;
+  const y = (point.v + 0.5) * overview.height;
   // The map is drawn before it can be clicked.
   const town = mapLabels!.find((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height)?.town;
   if (town) pin = sites.find((s) => s.id === town.id)!;
