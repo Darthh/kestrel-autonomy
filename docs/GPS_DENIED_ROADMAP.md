@@ -19,10 +19,10 @@ All four releases from the GPS-denied simulation roadmap are implemented behind 
 
 ## Releases 3 & 4 — Research Platform & Benchmark SDK (PR #179)
 - **Calibration tools**: `allan_variance.py`, `clock_analysis.py`, `sensor_profiles.py`, `calibration.py`, `noise_identification.py`.
-- **Sensor-only MCAP**: `python -m kestrel_tools.mcap_export --sensor-only --scoring-out scoring.json ...`.
+- **Sensor-only MCAP**: `mcap_export.export_sensor_only(run, out, scoring_out, imu_samples=..., vo_samples=..., gnss_obs=...)` writes the samples it is given, without truth or fault labels. The simulator writes no raw samples, so `python -m kestrel_tools.mcap_export --sensor-only` refuses.
 - **Continuous replay**: `recordings.continuous_replay()` replays full sequences without 5-second reference resets (preserving `imu-coast-v1`).
 - **Failure search**: `python -m kestrel_tools.failure_search --scenario nominal --trials 8 --out runs/failure_search`.
-- **Benchmark SDK**: `python -m kestrel_tools.benchmark --scenario urban_canyon --seeds 30 --track closed_loop|sensor_replay --out runs/benchmark` (or import `Benchmark` from `kestrel_tools.benchmark`).
+- **Benchmark SDK**: `python -m kestrel_tools.benchmark --scenario urban_canyon --seeds 30 --out runs/benchmark` (or import `Benchmark` from `kestrel_tools.benchmark`). GPS stays off for the whole flight unless `--gps-available` is given. The `sensor_replay` track, for external estimators with an adapter, works from Python only: `Benchmark(track="sensor_replay", sensor_samples=...)` takes a function that returns the raw samples of a run.
 
 ## External Dependencies Not Run Locally
 - ROS 2 / `px4_msgs` compilation of `px4_bridge_node.cpp` and Docker Gazebo flights (`benchmarks/px4_gazebo.py`).

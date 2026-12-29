@@ -43,8 +43,10 @@ BUILTIN_FILTERS = {
 }
 
 
-def _classify_outcome(outcome: str) -> str:
-    if outcome == "completed":
+def _classify_outcome(run: runner.Run) -> str:
+    outcome = run.summary["outcome"]
+    # A flight with mission_end = hold reaches its last waypoint and hovers there until the time is up.
+    if outcome == "completed" or (outcome == "timeout" and any(e["kind"] == "holding" for e in run.events)):
         return "completed"
     if outcome.startswith("rth"):
         return "safe_return"
@@ -52,6 +54,8 @@ def _classify_outcome(outcome: str) -> str:
         return "collision"
     if outcome == "diverged":
         return "tracking_loss"
+    if outcome == "emergency_land":
+        return "emergency_land"
     return "timeout"
 
 
@@ -86,7 +90,7 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
 
     out = {
         "outcome_raw": run.summary["outcome"],
-        "outcome": _classify_outcome(run.summary["outcome"]),
+        "outcome": _classify_outcome(run),
         "ate_rmse_m": float(np.sqrt(np.mean(err_3d ** 2))) if len(err_3d) else float("nan"),
         "rpe_rmse_m": rpe,
         "endpoint_error_m": float(err_3d[-1]) if len(err_3d) else float("nan"),
@@ -164,9 +168,13 @@ class Benchmark:
                  rendering_mode: str = "headless_cpu",
                  recovery_tol_m: float = 5.0, recovery_dwell_s: float = 2.0,
                  holdout_sites: tuple[str, ...] = (), holdout_sensors: tuple[str, ...] = (),
-                 overrides: tuple[str, ...] = ()):
+                 overrides: tuple[str, ...] = (),
+                 sensor_samples: Callable[[runner.Run], dict] | None = None):
         if track not in ("closed_loop", "sensor_replay"):
             raise ValueError("track must be 'closed_loop' or 'sensor_replay'")
+        if track == "sensor_replay" and sensor_samples is None:
+            raise ValueError("track='sensor_replay' needs raw sensor samples, which the simulator does not write: pass "
+                             "sensor_samples, a function from a run to export_sensor_only's imu_samples, vo_samples and gnss_obs")
         self.scenario = scenario
         self.resolved = SCENARIO_ALIASES.get(scenario, scenario)
         self.seeds = list(range(1, seeds + 1)) if isinstance(seeds, int) else [int(s) for s in seeds]
@@ -182,6 +190,7 @@ class Benchmark:
         self.holdout_sites = list(holdout_sites)
         self.holdout_sensors = list(holdout_sensors)
         self.overrides = overrides
+        self.sensor_samples = sensor_samples
         self._estimators: list[tuple[str, Callable | None]] = []
 
     def add_estimator(self, name: str, adapter: Callable[[Path, Path], dict] | None = None) -> "Benchmark":
@@ -190,10 +199,10 @@ class Benchmark:
 
     def _base_overrides(self) -> list[str]:
         ov = list(self.overrides)
-        if not self.gps_available:
-            ov.append(f"gps_outages=0-{self.duration if self.duration is not None else 600}")
         if self.duration is not None:
             ov.append(f"duration={self.duration}")
+        if not self.gps_available:
+            ov.append(f"gps_outages=0-{runner.scenario_config(self.resolved, tuple(ov)).get('duration', 600)}")
         return ov
 
     def run(self) -> BenchmarkResult:
@@ -229,7 +238,7 @@ class Benchmark:
                     base_run = runner.load_run(base_dir, scenario=self.resolved, overrides=tuple(base_ov))
                     mcap_path = base_dir / "sensors.mcap"
                     scoring_path = base_dir / "scoring.json"
-                    mcap_export.export_sensor_only(base_run, mcap_path, scoring_path)
+                    mcap_export.export_sensor_only(base_run, mcap_path, scoring_path, **self.sensor_samples(base_run))
                     input_hashes[str(seed)] = hashlib.sha256(mcap_path.read_bytes()).hexdigest()
                     replay_packets[seed] = (mcap_path, scoring_path)
 
@@ -326,8 +335,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--estimators", default="kestrel_eskf,kestrel_iekf,openvins,vins_fusion")
     parser.add_argument("--out", type=Path, default=Path("runs/benchmark"))
     args = parser.parse_args(argv)
-    suite = Benchmark(scenario=args.scenario, seeds=args.seeds, gps_available=args.gps_available,
-                      track=args.track, cold_start=args.cold_start, duration=args.duration)
+    try:
+        suite = Benchmark(scenario=args.scenario, seeds=args.seeds, gps_available=args.gps_available,
+                          track=args.track, cold_start=args.cold_start, duration=args.duration)
+    except ValueError as e:
+        parser.error(str(e))
     for name in (n.strip() for n in args.estimators.split(",") if n.strip()):
         suite.add_estimator(name)
     out = suite.run().generate_report(args.out)
