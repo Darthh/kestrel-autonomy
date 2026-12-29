@@ -53,7 +53,7 @@ def start(folder, speed):
 class Pilot:
     """The ground side of PX4's onboard MAVLink link."""
 
-    def __init__(self, seed, camera):
+    def __init__(self, seed, camera, lens_cover=None, stale_window=None, relocalize_at=None):
         self.link = mavutil.mavlink_connection("udpin:0.0.0.0:14540", source_system=255)
         self.t = self.beat = 0.0
         self.position, self.armed, self.reached, self.text = None, False, -1, []
@@ -61,6 +61,9 @@ class Pilot:
         self.bias = self.rng.normal(0, CAMERA["bias_m_s"], 3)
         self.scale = 1 + self.rng.normal(0, CAMERA["scale"])
         self.camera, self.queue, self.shot = camera, deque(), -1.0
+        self.lens_cover, self.stale_window, self.relocalize_at = lens_cover, stale_window, relocalize_at
+        self.reset_counter = 0
+        self.relocalized = False
 
     def pump(self, seconds, until=lambda: False):
         """Listen until something is true, or for this many seconds of the wall clock."""
@@ -90,23 +93,36 @@ class Pilot:
                 print(self.text[-1], flush=True)
         return until()
 
+    def _in_window(self, window, now):
+        return window is not None and window[0] <= now < window[1]
+
     def see(self, m):
         """The camera: the true velocity in the body frame with Kestrel's error model, sent on after its delay."""
         now = self.t  # the message's own time is always zero
+        covered = self._in_window(self.lens_cover, now)
+        stale = self._in_window(self.stale_window, now)
+        if self.relocalize_at is not None and not self.relocalized and now >= self.relocalize_at:
+            self.reset_counter = (self.reset_counter + 1) % 256
+            self.relocalized = True
         if self.camera and now - self.shot >= 1 / CAMERA["hz"] - 1e-3:
             step = min(now - self.shot, 1.0) if self.shot >= 0 else 0.0
             keep = math.exp(-step / CAMERA["bias_time_s"])
             self.bias = keep * self.bias + self.rng.normal(0, CAMERA["bias_m_s"] * math.sqrt(1 - keep * keep), 3)
             self.shot = now
             v = matrix(m.attitude_quaternion).T @ (np.array([m.vx, m.vy, m.vz]) / 100)
-            self.queue.append((now, self.scale * v + self.bias + self.rng.normal(0, CAMERA["noise_m_s"], 3)))
-        while self.queue and self.queue[0][0] + CAMERA["delay_s"] <= now:
-            _, v = self.queue.popleft()
+            sample = self.scale * v + self.bias + self.rng.normal(0, CAMERA["noise_m_s"], 3)
+            extra_delay = 0.7 if stale else 0.0
+            quality = 0 if covered else (10 if stale else max(1, min(100, round(100 * (1.0 - min(0.8, CAMERA["noise_m_s"]))))))
+            self.queue.append((now, now + CAMERA["delay_s"] + extra_delay, sample, quality))
+        while self.queue and self.queue[0][1] <= now:
+            cap_t, _, v, quality = self.queue.popleft()
+            if max(0.0, now - cap_t) > 0.5:
+                quality = 0
             nan = float("nan")
             spread = [nan] * 21
             spread[0] = spread[6] = spread[11] = CAMERA["noise_m_s"]**2
-            self.link.mav.odometry_send(0, mav.MAV_FRAME_LOCAL_FRD, mav.MAV_FRAME_BODY_FRD, nan, nan, nan, [nan] * 4, *v, nan, nan, nan,
-                                        [nan] * 21, spread, 0, mav.MAV_ESTIMATOR_TYPE_VISION, 100)
+            self.link.mav.odometry_send(int(cap_t * 1e6), mav.MAV_FRAME_LOCAL_FRD, mav.MAV_FRAME_BODY_FRD, nan, nan, nan, [nan] * 4, *v, nan, nan, nan,
+                                        [nan] * 21, spread, self.reset_counter, mav.MAV_ESTIMATOR_TYPE_VISION, quality)
 
     def command(self, number, *params, tries=20):
         for _ in range(tries):

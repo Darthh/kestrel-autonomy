@@ -86,6 +86,7 @@ add_library(kestrel
   src/sha256.cpp
   src/ship.cpp
   src/simulation.cpp
+  src/slam.cpp
   src/skills.cpp
   src/sortie.cpp
   src/study.cpp
@@ -200,6 +201,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_sensor_models.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
+    tests/test_slam.cpp
     tests/test_skills.cpp
     tests/test_sortie.cpp
     tests/test_link_budget.cpp

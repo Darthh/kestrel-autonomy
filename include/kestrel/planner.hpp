@@ -54,4 +54,26 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
 // Metres of the segment a-b inside the costly zones at time t (sampled every 2 m).
 double costlyLength(const Vec2& a, const Vec2& b, const std::vector<Zone>& costly, double t);
 
+// Planner-side uncertainty-aware route evaluation (uses only information available to the planner).
+struct RouteScoreInputs {
+  double nav_sigma_m = 0.0;     // predicted horizontal position uncertainty (m)
+  double texture = 1.0;         // 0..1 expected visual texture along route
+  double sky_visibility = 1.0;  // 0..1 expected direct sky visibility along route
+  double energy_pct = 0.0;      // estimated battery cost (%)
+  double battery_budget = 100.0;
+  bool gps_healthy = true;
+  bool vo_healthy = true;
+};
+
+struct RouteChoice {
+  int index = -1;
+  double cost = std::numeric_limits<double>::infinity();
+  bool feasible = false;
+};
+
+// Score candidate routes by length, predicted position uncertainty (weighted up when sensors are
+// degraded or texture/sky cues are weak) and energy. Routes exceeding battery_budget are infeasible.
+RouteChoice selectRoute(const std::vector<std::vector<Vec2>>& candidates, const std::vector<RouteScoreInputs>& inputs,
+                        double sigma_weight = 20.0, double energy_weight = 5.0);
+
 }  // namespace kestrel

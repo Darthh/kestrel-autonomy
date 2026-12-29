@@ -45,6 +45,7 @@ MatN startCov() {
 class Px4Bridge : public rclcpp::Node {
  public:
   Px4Bridge() : Node("kestrel_px4_bridge") {
+    vision_mode_ = declare_parameter<std::string>("vision_mode", "sih");
     // An unknown IMU: inflate the noise model, as the EuRoC replay showed real sensors need.
     params_.gyro_noise *= 5.0;
     params_.accel_noise *= 5.0;
@@ -72,21 +73,24 @@ class Px4Bridge : public rclcpp::Node {
                                                                       if (!aligned_) aligned_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
                                                                       aligned_ = true;
                                                                     });
-    // SIH has no camera, and PX4 does not export its compass: stand in for both from the
-    // simulator's truth, with the error model of Kestrel's own simulator (SensorSpec: VO with
-    // white noise, a drifting bias and a scale error; compass heading with white noise), so
-    // Kestrel keeps navigating when GPS is lost. Only a simulator publishes these topics.
-    vo_bias_ = rng_.normal3(spec_.vo_bias_sigma);
-    vo_scale_ = 1.0 + rng_.normal(spec_.vo_scale_sigma);
-    RCLCPP_INFO(get_logger(), "stand-in camera: scale %.3f, bias %.2f %.2f %.2f m/s (seeded, the same every run)", vo_scale_,
-                vo_bias_.x(), vo_bias_.y(), vo_bias_.z());
-    truth_q_sub_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude_groundtruth", qos,
-                                                                       [this](const px4_msgs::msg::VehicleAttitude& m) {
-                                                                         truth_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
-                                                                         truth_q_set_ = true;
-                                                                       });
-    truth_sub_ = create_subscription<px4_msgs::msg::VehicleLocalPosition>(
-        "/fmu/out/vehicle_local_position_groundtruth", qos, [this](const px4_msgs::msg::VehicleLocalPosition& m) { onTruth(m); });
+    if (vision_mode_ == "external") {
+      // Real stereo/VIO path: measured timestamp, covariance, and velocity without simulator truth.
+      ext_vo_sub_ = create_subscription<px4_msgs::msg::VehicleOdometry>(
+          "/kestrel/external_vo", qos, [this](const px4_msgs::msg::VehicleOdometry& m) { onExternalVo(m); });
+    } else {
+      // SIH baseline: stand in for camera and compass from simulator truth with SensorSpec errors.
+      vo_bias_ = rng_.normal3(spec_.vo_bias_sigma);
+      vo_scale_ = 1.0 + rng_.normal(spec_.vo_scale_sigma);
+      RCLCPP_INFO(get_logger(), "stand-in camera: scale %.3f, bias %.2f %.2f %.2f m/s (seeded, the same every run)", vo_scale_,
+                  vo_bias_.x(), vo_bias_.y(), vo_bias_.z());
+      truth_q_sub_ = create_subscription<px4_msgs::msg::VehicleAttitude>("/fmu/out/vehicle_attitude_groundtruth", qos,
+                                                                         [this](const px4_msgs::msg::VehicleAttitude& m) {
+                                                                           truth_q_ = Quat(m.q[0], m.q[1], m.q[2], m.q[3]).normalized();
+                                                                           truth_q_set_ = true;
+                                                                         });
+      truth_sub_ = create_subscription<px4_msgs::msg::VehicleLocalPosition>(
+          "/fmu/out/vehicle_local_position_groundtruth", qos, [this](const px4_msgs::msg::VehicleLocalPosition& m) { onTruth(m); });
+    }
   }
 
  private:
@@ -135,7 +139,10 @@ class Px4Bridge : public rclcpp::Node {
       const Vec3 v_body = vo_scale_ * (truth_q_.toRotationMatrix().transpose() * Vec3(m.vx, m.vy, m.vz)) + vo_bias_ +
                           rng_.normal3(spec_.vo_sigma);
       vo_ok_ += filter_->update(voMeasurement(v_body, spec_.vo_sigma, 0));
+      vo_total_ = std::min(vo_total_ + 1, 200);
+      last_vo_ok_ = std::clamp(last_vo_ok_ + (filter_->lastNis() <= nav::gate(3) ? 1 : -1), 0, 20);
       last_vo_s_ = t;
+      last_vo_stamp_us_ = m.timestamp_sample;
       if (++vo_n_ % 200 == 0) {  // every 10 s
         RCLCPP_INFO(get_logger(), "VO: %d of the last 200 updates accepted", vo_ok_);
         vo_ok_ = 0;
@@ -145,6 +152,26 @@ class Px4Bridge : public rclcpp::Node {
       filter_->update(magMeasurement(wrapPi(m.heading + rng_.normal(spec_.mag_sigma)), spec_.mag_sigma));
       last_mag_s_ = t;
     }
+  }
+
+  void onExternalVo(const px4_msgs::msg::VehicleOdometry& m) {
+    if (!filter_ || m.quality <= 0) return;
+    if (m.reset_counter != last_ext_reset_) {
+      last_ext_reset_ = m.reset_counter;
+      jumps_.reset_counter++;
+    }
+    const Vec3 v(m.velocity[0], m.velocity[1], m.velocity[2]);
+    if (!v.allFinite()) return;
+    const double var = std::max(0.01, static_cast<double>(m.velocity_variance[0]));
+    Measurement vo = voMeasurement(v, std::sqrt(var), 0);
+    vo.R = Vec3(std::max(0.01, static_cast<double>(m.velocity_variance[0])),
+                std::max(0.01, static_cast<double>(m.velocity_variance[1])),
+                std::max(0.01, static_cast<double>(m.velocity_variance[2]))).asDiagonal();
+    const bool accepted = filter_->update(vo);
+    last_vo_ok_ = std::clamp(last_vo_ok_ + (accepted ? 1 : -1), 0, 20);
+    vo_total_ = 20;
+    last_vo_stamp_us_ = m.timestamp_sample;
+    last_ext_quality_ = m.quality;
   }
 
   void onGps(const px4_msgs::msg::SensorGps& m) {
@@ -182,9 +209,24 @@ class Px4Bridge : public rclcpp::Node {
       o.orientation_variance[static_cast<std::size_t>(i)] = static_cast<float>(P(6 + i, 6 + i));
     }
     o.q = {static_cast<float>(x.q.w()), static_cast<float>(x.q.x()), static_cast<float>(x.q.y()), static_cast<float>(x.q.z())};
-    o.quality = 100;
+    const double age_s = last_vo_stamp_us_ > 0 && last_timestamp_ >= last_vo_stamp_us_
+                             ? static_cast<double>(last_timestamp_ - last_vo_stamp_us_) * 1e-6
+                             : 0.0;
+    const bool finite = x.p.allFinite() && x.v.allFinite() && P.topLeftCorner<3, 3>().allFinite();
+    jumps_.update(x.p.x(), x.p.y(), x.p.z());
+    o.reset_counter = jumps_.reset_counter;
+    const int q_internal = kestrel_ros::visionQuality(P.topLeftCorner<2, 2>().trace(), age_s, last_vo_ok_, vo_total_, finite);
+    o.quality = vision_mode_ == "external" ? static_cast<std::int8_t>(std::min(q_internal, last_ext_quality_))
+                                           : static_cast<std::int8_t>(q_internal);
     odom_->publish(o);
   }
+
+  std::string vision_mode_ = "sih";
+  kestrel_ros::FrameJumpTracker jumps_;
+  int vo_total_ = 0, last_vo_ok_ = 20, last_ext_quality_ = 100;
+  std::uint8_t last_ext_reset_ = 0;
+  std::uint64_t last_vo_stamp_us_ = 0;
+  rclcpp::Subscription<px4_msgs::msg::VehicleOdometry>::SharedPtr ext_vo_sub_;
 
   FilterParams params_;
   std::unique_ptr<Eskf> filter_;

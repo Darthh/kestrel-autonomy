@@ -24,7 +24,8 @@ struct DeckState {
 // Amplitudes grow with the sea state (0 to 6).
 class Ship {
  public:
-  Ship(const Vec2& start, double speed, double heading_deg, double sea_state, std::uint64_t seed);
+  Ship(const Vec2& start, double speed, double heading_deg, double sea_state, std::uint64_t seed,
+       double turn_rate_deg_s = 0.0);
   DeckState at(double t) const;
 
  private:
@@ -33,6 +34,7 @@ class Ship {
   };
   static constexpr int kWaves = 24;
   Vec2 start_, velocity_;
+  double speed_ = 0.0, heading_rad_ = 0.0, turn_rate_rad_s_ = 0.0;
   std::array<Wave, kWaves> heave_{}, roll_{}, pitch_{};
 };
 

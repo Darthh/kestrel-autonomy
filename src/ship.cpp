@@ -18,9 +18,11 @@ double bandOmega(double u) { return 2.0 * kPi / (kMaxPeriod - u * (kMaxPeriod - 
 
 }  // namespace
 
-Ship::Ship(const Vec2& start, double speed, double heading_deg, double sea_state, std::uint64_t seed) : start_(start) {
-  const double heading = heading_deg * kPi / 180.0;
-  velocity_ = speed * Vec2(std::cos(heading), std::sin(heading));
+Ship::Ship(const Vec2& start, double speed, double heading_deg, double sea_state, std::uint64_t seed,
+           double turn_rate_deg_s)
+    : start_(start), speed_(speed), heading_rad_(heading_deg * kPi / 180.0),
+      turn_rate_rad_s_(turn_rate_deg_s * kPi / 180.0) {
+  velocity_ = speed_ * Vec2(std::cos(heading_rad_), std::sin(heading_rad_));
   Rng rng(seed);
   // 1-sigma heave 0.15 m, roll 1 degree and pitch 0.4 degree per step of sea state.
   const auto fill = [&](std::array<Wave, kWaves>& waves, double sigma) {
@@ -39,8 +41,15 @@ Ship::Ship(const Vec2& start, double speed, double heading_deg, double sea_state
 DeckState Ship::at(double t) const {
   DeckState d;
   d.t = t;
-  d.position = start_ + velocity_ * t;
-  d.velocity = velocity_;
+  if (std::abs(turn_rate_rad_s_) < 1e-12) {
+    d.position = start_ + velocity_ * t;
+    d.velocity = velocity_;
+  } else {
+    const double h = heading_rad_ + turn_rate_rad_s_ * t;
+    const double r = speed_ / turn_rate_rad_s_;
+    d.position = start_ + r * Vec2(std::sin(h) - std::sin(heading_rad_), -std::cos(h) + std::cos(heading_rad_));
+    d.velocity = speed_ * Vec2(std::cos(h), std::sin(h));
+  }
   for (int i = 0; i < kWaves; ++i) {
     const auto k = static_cast<std::size_t>(i);
     d.heave += heave_[k].amp * std::sin(heave_[k].omega * t + heave_[k].phase);

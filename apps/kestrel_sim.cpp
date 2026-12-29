@@ -87,6 +87,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     if (!write_log) discardOutput(out_dir / "telemetry.klog");
     if (!scenario.scene_vision && !scenario.wind.weather.enabled) discardOutput(out_dir / "environment.csv");
     if (!scenario.gnss_scene_visibility) discardOutput(out_dir / "gnss_visibility.csv");
+    if (!scenario.lidar_motion_comp) discardOutput(out_dir / "lidar_scan.csv");
     discardOutput(out_dir / "camera.csv");
   }
   if (fs::is_regular_file(out_dir / "summary.json") || fs::is_regular_file(out_dir / "swarm.json"))
@@ -102,9 +103,12 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     environment = openOut(out_dir / "environment.csv");
   std::ofstream gnss_log;
   if (scenario.gnss_scene_visibility) gnss_log = openOut(out_dir / "gnss_visibility.csv");
+  std::ofstream lidar_log;
+  if (scenario.lidar_motion_comp && scenario.onboard_map) lidar_log = openOut(out_dir / "lidar_scan.csv");
   AgentSim agent(scenario, seed, &telemetry, write_log ? &klog : nullptr);
   agent.setEnvironmentLog(environment.is_open() ? &environment : nullptr);
   agent.setGnssLog(gnss_log.is_open() ? &gnss_log : nullptr);
+  agent.setLidarLog(lidar_log.is_open() ? &lidar_log : nullptr);
   agent.recordSamples(samples);
   while (agent.step()) {
   }
@@ -114,6 +118,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   if (write_log) closeOutput(klog, out_dir / "telemetry.klog");
   if (environment.is_open()) closeOutput(environment, out_dir / "environment.csv");
   if (gnss_log.is_open()) closeOutput(gnss_log, out_dir / "gnss_visibility.csv");
+  if (lidar_log.is_open()) closeOutput(lidar_log, out_dir / "lidar_scan.csv");
   std::ofstream events = openOut(out_dir / "events.csv");
   events << "t,kind,detail\n";
   for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
@@ -175,7 +180,10 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     summary << ",\n  \"ship\": {\"touched_down\": " << (td.t >= 0.0 ? "true" : "false") << ", \"on_deck\": "
             << (td.on_deck ? "true" : "false") << ", \"deck_offset\": " << td.deck_offset << ", \"rel_speed\": "
             << td.rel_speed << ", \"tilt_deg\": " << td.tilt * 180.0 / 3.14159265358979323846
-            << ", \"wave_offs\": " << result.wave_offs << "}";
+            << ", \"wave_offs\": " << result.wave_offs
+            << ", \"deck_relative_error\": " << result.deck_relative_error
+            << ", \"broadcast_drops\": " << result.deck_broadcast_drops
+            << ", \"glare_misses\": " << result.deck_glare_misses << "}";
   }
   if (result.load.mass > 0.0) {
     const SlungLoad& l = result.load;

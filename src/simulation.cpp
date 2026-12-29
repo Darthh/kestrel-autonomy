@@ -382,9 +382,11 @@ struct AgentSim::State : NavChannel {
     vehicle.setWingLimits(scenario.wingLateral(), scenario.wing_accel);
     if (scenario.ship) {
       ship = std::make_unique<Ship>(Vec2(scenario.home[0], scenario.home[1]), scenario.ship_speed, scenario.ship_heading,
-                                    scenario.sea_state, seed + 41);
+                                    scenario.sea_state, seed + 41, scenario.ship_turn_rate);
       vehicle.setShip(ship.get());
+      last_deck_pos = Vec2(scenario.home[0], scenario.home[1]);
     }
+    maritime_rng = Rng(seed + 137);
     // The filters start from a perturbed truth, with a covariance matching the perturbation.
     VecN sd;
     sd << 1.0, 1.0, 0.5, 0.05, 0.05, 0.05, 0.01, 0.01, 0.05, Vec3::Constant(spec.accel_bias0),
@@ -506,6 +508,7 @@ struct AgentSim::State : NavChannel {
   std::ostream* csv;
   std::ostream* environment = nullptr;
   std::ostream* gnss_log = nullptr;  // scoring only: per-satellite visibility
+  std::ostream* lidar_log = nullptr; // scoring/analysis: per-firing LiDAR returns
   std::ostream* klog = nullptr;  // binary telemetry log
   std::vector<FlightSample>* samples = nullptr;
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
@@ -542,6 +545,9 @@ struct AgentSim::State : NavChannel {
   bool map_matching = true;  // the last match was accepted
   DeepPtr<Ship> ship;
   Rng ship_rng{0};
+  Rng maritime_rng{0};
+  Vec2 last_deck_pos = Vec2::Zero();
+  int deck_broadcast_drops = 0, deck_glare_misses = 0;
   bool beacon_in_range = false;
   std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
@@ -568,6 +574,9 @@ struct AgentSim::State : NavChannel {
   std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
   Rng map_lidar_rng{0};
   long sweep_every = 1, sweeps = 0;
+  bool has_prev_sweep = false;
+  Vec3 prev_sweep_p = Vec3::Zero(), prev_sweep_ep = Vec3::Zero();
+  Quat prev_sweep_q = Quat::Identity(), prev_sweep_eq = Quat::Identity();
   void mapObstacles(ObstacleMap& found, double t);
   void applyLimits() {
     SafetyLimits limits = safetyLimits(s);
@@ -1254,25 +1263,40 @@ void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
   constexpr double kStep = 5.0 * kPi / 180.0, kGround = 3.0;  // m: lower than this over the ground is the ground
   const TruthState& truth = vehicle.truth();
   const NavState& x = nav->state();
-  const Mat3 R = truth.q.toRotationMatrix(), Rn = x.q.toRotationMatrix();
+  const double sweep_period = static_cast<double>(sweep_every) * dt;
   const double slack = 3.0 * Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)) + ObstacleMap::kCell;
   const double offset = std::fmod(0.618034 * static_cast<double>(sweeps++), 1.0);
+  const int total = kTurn * (2 * kRowsUp + 1);
   std::vector<ObstacleMap::Beam> sweep;
-  sweep.reserve(kTurn * (2 * kRowsUp + 1));
+  sweep.reserve(static_cast<std::size_t>(total));
+  int firing = 0;
   for (int i = 0; i < kTurn; ++i) {
     const double az = 2.0 * kPi * (i + offset) / kTurn;
-    for (int j = -kRowsUp; j <= kRowsUp; ++j) {
+    for (int j = -kRowsUp; j <= kRowsUp; ++j, ++firing) {
+      const double u = (s.lidar_motion_comp && has_prev_sweep) ? static_cast<double>(firing) / static_cast<double>(total) : 1.0;
+      const Vec3 p_fire = (1.0 - u) * prev_sweep_p + u * truth.p;
+      const Quat q_fire = u < 1.0 ? prev_sweep_q.slerp(u, truth.q) : truth.q;
+      const Vec3 ep_fire = (1.0 - u) * prev_sweep_ep + u * x.p;
+      const Quat eq_fire = u < 1.0 ? prev_sweep_eq.slerp(u, x.q) : x.q;
       const double el = j * kStep;
       const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
-      const Hit hit = traceScene(terrain, s.boxes, truth.p, R * dir, spec.lidar_range);
+      const Hit hit = traceScene(terrain, s.boxes, p_fire, q_fire.toRotationMatrix() * dir, truth_spec.lidar_range);
       const bool echo = hit.object >= 0;
-      const Vec3 end = x.p + (echo ? hit.distance + map_lidar_rng.normal(spec.lidar_sigma) : spec.lidar_range) * (Rn * dir);
+      const double range = echo ? hit.distance + map_lidar_rng.normal(truth_spec.lidar_sigma) : std::numeric_limits<double>::quiet_NaN();
+      const Vec3 end = ep_fire + (echo ? range : spec.lidar_range) * (eq_fire.toRotationMatrix() * dir);
       // The ground and the surveyed buildings are on the map already.
       const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
       sweep.push_back({end, echo && !known});
+      if (lidar_log != nullptr)
+        *lidar_log << t << ',' << (j + kRowsUp) << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << '\n';
     }
   }
+  prev_sweep_p = truth.p;
+  prev_sweep_q = truth.q;
+  prev_sweep_ep = x.p;
+  prev_sweep_eq = x.q;
+  has_prev_sweep = true;
   found.add(x.p, sweep);
   if (!found.changed()) return;
   if (!believed) events.push_back({t, "obstacle_mapped", "the lidar sees something the survey lacks"});
@@ -1349,9 +1373,14 @@ bool AgentSim::State::step() {
         in.load_offset = load_offset;
       }
       if (ship && row.link) {  // the ship broadcasts its deck state over the data link
-        in.deck = ship->at(t);
-        in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
-        in.deck_valid = true;
+        if (s.deck_broadcast_drop > 0.0 && maritime_rng.uniform() < s.deck_broadcast_drop) {
+          ++deck_broadcast_drops;
+        } else {
+          in.deck = ship->at(t);
+          in.deck.position += Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma));
+          last_deck_pos = in.deck.position;
+          in.deck_valid = true;
+        }
       }
       if (!s.landing_target.empty()) {
         in.target_valid = target_est.valid(t);
@@ -1904,15 +1933,19 @@ bool AgentSim::State::step() {
       if (in_range != beacon_in_range) events.push_back({tn, in_range ? "deck_beacon_acquired" : "deck_beacon_lost", ""});
       beacon_in_range = in_range;
       if (in_range) {
-        const Vec2 z = d.position + Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma)) + rel +
-                       Vec2(ship_rng.normal(kBeaconSigma), ship_rng.normal(kBeaconSigma));
-        // Re-acquiring after a long dead-reckoned leg, one fix would pull the estimate tens of
-        // metres in a single linearised step, and the attitude correction riding on it can be
-        // badly wrong. Each fix may shrink the uncertainty at most fourfold; a few fixes converge.
-        const double prior_var = 0.5 * nav->cov().topLeftCorner<2, 2>().trace();
-        const Mat2 R = Mat2::Identity() * (sq(kShipNavSigma) + sq(kBeaconSigma) + prior_var / 16.0);
-        const Measurement m = positionFixMeasurement(z, R);
-        eachChannel([&](NavChannel& c, std::vector<Event>* log) { fuse(*c.nav, m, c.beacon_health, "deck_beacon", tn, log); });
+        if (s.deck_glare_prob > 0.0 && maritime_rng.uniform() < s.deck_glare_prob) {
+          ++deck_glare_misses;  // never award a fix from an occluded observation
+        } else {
+          const Vec2 z = d.position + Vec2(ship_rng.normal(kShipNavSigma), ship_rng.normal(kShipNavSigma)) + rel +
+                         Vec2(ship_rng.normal(kBeaconSigma), ship_rng.normal(kBeaconSigma));
+          // Re-acquiring after a long dead-reckoned leg, one fix would pull the estimate tens of
+          // metres in a single linearised step, and the attitude correction riding on it can be
+          // badly wrong. Each fix may shrink the uncertainty at most fourfold; a few fixes converge.
+          const double prior_var = 0.5 * nav->cov().topLeftCorner<2, 2>().trace();
+          const Mat2 R = Mat2::Identity() * (sq(kShipNavSigma) + sq(kBeaconSigma) + prior_var / 16.0);
+          const Measurement m = positionFixMeasurement(z, R);
+          eachChannel([&](NavChannel& c, std::vector<Event>* log) { fuse(*c.nav, m, c.beacon_health, "deck_beacon", tn, log); });
+        }
       }
     }
     if (!s.landing_target.empty()) {
@@ -2051,6 +2084,7 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
   st_->samples = nullptr;
   st_->environment = nullptr;
   st_->gnss_log = nullptr;
+  st_->lidar_log = nullptr;
 }
 
 AgentSim::~AgentSim() = default;
@@ -2066,6 +2100,11 @@ void AgentSim::setGnssLog(std::ostream* output) {
   st_->gnss_log = output;
   if (output != nullptr)
     *output << "t,prn,el_deg,az_deg,blocked,visible,nlos,reacquiring,used,ray_dist_m,excess_m\n";
+}
+
+void AgentSim::setLidarLog(std::ostream* output) {
+  st_->lidar_log = output;
+  if (output != nullptr) *output << "t,ring,rel_time_s,range_m,valid\n";
 }
 
 void AgentSim::recordSamples(std::vector<FlightSample>* samples) { st_->samples = samples; }
@@ -2206,6 +2245,13 @@ RunResult AgentSim::result() const {
     }
   }
   result.wave_offs = st_->mission.waveOffs();
+  result.deck_broadcast_drops = st_->deck_broadcast_drops;
+  result.deck_glare_misses = st_->deck_glare_misses;
+  if (st_->ship) {
+    const Vec2 true_rel = st_->vehicle.truth().p.head<2>() - st_->ship->at(result.end_time).position;
+    const Vec2 est_rel = st_->nav->state().p.head<2>() - st_->last_deck_pos;
+    result.deck_relative_error = (est_rel - true_rel).norm();
+  }
   result.load = st_->vehicle.slungLoad();
   result.max_swing = st_->max_swing;
   result.release_swing = st_->release_swing;
