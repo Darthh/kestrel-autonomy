@@ -3,7 +3,7 @@ import type { Vec3 } from "./beam-model.ts";
 import { drawCompass } from "./compass.ts";
 import { burst, shining } from "./explosion.ts";
 import { countdown } from "./touchdown.ts";
-import { ALERTS, BOX, CELL, DECK, FOOT, KNOT, NM, Patrol, apart, bearing, clamp, compass, wrap } from "./vbat-model.ts";
+import { ALERTS, BOX, CELL, DECK, FOOT, KNOT, NM, Patrol, apart, bearing, clamp, compass, fleet, wrap } from "./vbat-model.ts";
 import type { Auto, Hands, Status, Track } from "./vbat-model.ts";
 import { NightScene, axes } from "./vbat-scene.ts";
 import type { Axes, Lamp, Mode, ModelName, Shot, Thing, Wake } from "./vbat-scene.ts";
@@ -122,18 +122,21 @@ function shot(): Shot {
   const mark = (p: Vec3, a: Axes, at: number[], color: Vec3, reach = 0) => lamps.push({ p: on(p, a, at), color, reach });
   const [white, red, green, warm]: Vec3[] = [[0.9, 0.9, 0.85], [0.95, 0.05, 0.03], [0.05, 0.85, 0.3], [1, 0.72, 0.4]];
 
-  const ship = axes(cutter.heading, 0, 0.012 * Math.sin(t * 0.55)),
-    middle: Vec3 = [cutter.x, cutter.y, 0];
-  things.push({ model: "cutter", p: middle, axes: ship, glow: 0.004 });
-  wakes.push(cutter);
-  if (patrol.phase !== "flying" || drone.airborne < 90 || drone.auto === "land") {
-    mark(middle, ship, [-23.6, 13.6, 5], [0.62, 0.46, 0.28], 19);
-    mark(middle, ship, [-23.6, 13.6, -5], [0.62, 0.46, 0.28], 19);
+  const ship = axes(cutter.heading, 0, 0.012 * Math.sin(t * 0.55));
+  // The guide (Stone) and her two escorts in V formation: Bertholf to starboard, Waesche to port.
+  for (const [i, vessel] of fleet(cutter).entries()) {
+    const pose = i === 0 ? ship : axes(vessel.heading, 0, 0.014 * Math.sin(t * 0.48 + i * 1.7)),
+      p: Vec3 = [vessel.x, vessel.y, 0];
+    things.push({ model: vessel.model, p, axes: pose, glow: 0.006 });
+    wakes.push({ x: vessel.x, y: vessel.y, heading: vessel.heading, speed: vessel.speed, length: vessel.length, beam: vessel.beam });
+    // Hangar-front floods over the flight deck, and the navigation and masthead lights.
+    mark(p, pose, [-25.0, 13.95, 3.0], [0.95, 0.82, 0.66], 38);
+    mark(p, pose, [-25.0, 13.95, -3.0], [0.95, 0.82, 0.66], 38);
+    mark(p, pose, [6.5, 38.1, 0], i === 0 ? white : white.map((v) => v * 0.8) as Vec3);
+    mark(p, pose, [-63.66, 8.98, 1.5], white);
+    mark(p, pose, [6.5, 33.4, -4.92], red);
+    mark(p, pose, [6.5, 33.4, 4.92], green);
   }
-  mark(middle, ship, [8, 33.5, 0], white);
-  mark(middle, ship, [-62, 7, 0], white);
-  mark(middle, ship, [16, 17, -7.2], red);
-  mark(middle, ship, [16, 17, 7.2], green);
 
   vessels.forEach((v, i) => {
     const bob = 0.12 * Math.sin(t * 1.1 + i * 2),
@@ -271,8 +274,13 @@ function drawOverlay() {
     const p = unit.state !== "aboard" && unit.wait <= 0 && project([unit.x, unit.y, unit.z + 3]);
     if (p) label(unit.id === "helo" ? "MH-65" : unit.id === "lri" ? "LRI-II" : "OTH-IV", p[0] - 18, p[1] - 16, FRIEND);
   }
-  const home = project([patrol.cutter.x, patrol.cutter.y, 38]);
-  if (home && patrol.phase === "flying" && apart(drone, patrol.cutter) > 150) label("Stone", home[0] - 16, home[1] - 12, FRIEND);
+  for (const own of fleet(patrol.cutter)) {
+    const p = project([own.x, own.y, 36]);
+    if (!p) continue;
+    if (own.lead) {
+      if (patrol.phase === "flying" && apart(drone, patrol.cutter) > 150) label("Stone", p[0] - 16, p[1] - 12, FRIEND);
+    } else if (patrol.phase !== "deck" && (camera.on || apart(drone, own) > 180)) label(own.name, p[0] - 22, p[1] - 12, FRIEND);
+  }
   if (!camera.on) return;
 
   // The camera's own marks.
@@ -421,10 +429,10 @@ function drawRadar(now: number) {
     ctx.fillText(own.id.slice(2), x + 7, y - 6);
   }
   ctx.fillStyle = ctx.strokeStyle = FRIEND;
-  for (const own of [cutter, ...patrol.units.filter((u) => u.state !== "aboard" && u.wait <= 0)]) {
+  for (const own of [...fleet(cutter), ...patrol.units.filter((u) => u.state !== "aboard" && u.wait <= 0)]) {
     const [x, y] = at(own);
     ctx.beginPath();
-    if (own === cutter) ctx.rect(x - 4, y - 4, 8, 8);
+    if ("lead" in own) ctx.rect(x - 4, y - 4, 8, 8);
     else ctx.arc(x, y, 3.5, 0, 7);
     ctx.stroke();
   }

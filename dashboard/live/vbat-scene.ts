@@ -28,7 +28,7 @@ export function axes(yaw: number, pitch = 0, roll = 0): Axes {
 
 /** Which picture: the eye, the low-light camera, infrared with heat in white, or in black. */
 export type Mode = 0 | 1 | 2 | 3;
-export type ModelName = "vbat" | "cutter" | "lri" | "oth" | "helo" | "skiff" | "lpv" | "panga" | "longliner" | "cargo" | "bale";
+export type ModelName = "vbat" | "nsc758" | "nsc750" | "nsc751" | "lri" | "oth" | "helo" | "skiff" | "lpv" | "panga" | "longliner" | "cargo" | "bale";
 export interface Thing {
   model: ModelName;
   p: Vec3;
@@ -69,8 +69,8 @@ export interface Shot {
 }
 
 const WAVES = 18,
-  WAKES = 10,
-  LAMPS = 4;
+  WAKES = 12,
+  LAMPS = 8;
 /** To the moon, three quarters full, in the west. */
 const MOON: Vec3 = [-0.62, 0.46, 0.635];
 
@@ -174,60 +174,6 @@ function slash(shape: Shape, at: Skin, from: number, wide: number, lean: number)
   band(shape, at, from + wide * 1.45, from + wide * 4.6, lean, RED);
 }
 
-/** A Legend-class national security cutter: 418 ft long and 54 ft wide, a 57 mm gun ahead and a flight deck behind two hangars. */
-function cutter() {
-  const s = new Shape();
-  const at = hull(s, { length: 127.4, beam: 16.5, deck: 7.4, draft: 6, sheer: 0.45, rake: 9, stern: 0.86, waist: 0.5 }, WHITE, GREY, [0.2, 0.03, 0.02, 0.42], 48);
-  slash(s, at, 0.765, 0.0125, 0.075);
-  letters(s, at, "U.S. COAST GUARD", 0.3, 0.66, 0.36, 0.78, DARK);
-  letters(s, at, "758", 0.875, 0.93, 0.62, 0.9, DARK);
-  const y = 7.4;
-  // The house, with sides that lean in, and the hangars at its end.
-  s.box([-24, 26], [y, y + 5.6], [-7.6, 7.6], WHITE, [1, 0, 0.7]);
-  s.box([-24.08, -23.9], [y + 0.2, y + 4.8], [-6.2, -0.6], [0.3, 0.32, 0.33, 0.5]);
-  s.box([-24.08, -23.9], [y + 0.2, y + 4.8], [0.6, 6.2], [0.3, 0.32, 0.33, 0.5]);
-  s.box([-24.12, -23.88], [y + 5, y + 5.25], [-5.5, 5.5], lampPaint(0.9, 0.75, 0.5));
-  s.box([-2, 24], [y + 5.6, y + 8.6], [-6.4, 6.4], WHITE, [1.2, 1, 0.5]);
-  // The bridge, its windows right round.
-  s.box([10, 23], [y + 8.6, y + 9.7], [-7, 7], WHITE);
-  s.box([10.4, 22.9], [y + 9.7, y + 10.9], [-6.8, 6.8], WINDOW, [-0.3, 0, -0.1]);
-  s.box([10, 23.2], [y + 10.9, y + 11.6], [-7, 7], WHITE, [0.5, 0.3, 0.5]);
-  // The mast with its radars, buff as on all white cutters, and the funnel.
-  s.box([6, 10], [y + 8.6, y + 17], [-1.8, 1.8], BUFF, [1.2, 0.9, 1]);
-  s.bar([8, y + 17, 0], [8, y + 27, 0], 0.45, BUFF, 0.15);
-  s.box([6.8, 9.2], [y + 19.5, y + 19.8], [-4, 4], BUFF);
-  s.bar([8, y + 17, 0], [8, y + 18.8, 0], 1.3, WHITE, 1.1, 14);
-  s.bar([15, y + 11.6, 0], [15, y + 14.4, 0], 1.5, WHITE, 0.9, 14);
-  s.box([-10, -2.5], [y + 5.6, y + 13], [-3, 3], WHITE, [1, 1.6, 0.6]);
-  s.box([-8.6, -4], [y + 13, y + 14], [-2, 2], [0.04, 0.04, 0.04, 1], [0.5, 0.5, 0.3]);
-  band(s, (t, v) => [-10 + 7.5 * t + (t < 0.5 ? 1.6 : -1) * v, y + 5.6 + 7.4 * v, 3 - 0.6 * v], 0.3, 0.6, 0.16, RED, 0.3, 0.8);
-  // The gun, and the one that guards the stern on top of the hangar.
-  s.bar([39, y + 1.2, 0], [39, y + 3.4, 0], 2, WHITE, 1.4, 12);
-  s.bar([40, y + 3, 0], [45, y + 3.9, 0], 0.16, GREY);
-  s.box([26, 34], [y, y + 2.6], [-5, 5], WHITE, [1.5, 0, 0.8]);
-  s.bar([-19, y + 5.6, 0], [-19, y + 8.6, 0], 0.9, WHITE, 0.8, 12);
-  s.bar([-19, y + 8.6, 0], [-19, y + 9.6, 0], 0.8, WHITE, 0.2, 12);
-  for (const side of [-1, 1]) {
-    s.bar([2, y + 8.6, 4.6 * side], [2, y + 10, 4.6 * side], 0.9, WHITE, 0.9, 12);
-    // Rails along the foredeck.
-    for (let k = 0; k < 12; k++) {
-      const [x, h, half] = at(0.79 + k * 0.016, 1);
-      s.bar([x, h, half * side], [x, h + 1.1, half * side], 0.035, GREY, 0.035, 4);
-    }
-  }
-  // The flight deck: a circle, its middle line, and the open stern where the boats run out on a ramp.
-  const middle = -40,
-    line: Paint = [0.75, 0.75, 0.7, 0.44];
-  for (let k = 0; k < 40; k++) {
-    const p = (r: number, a: number) => [middle + r * Math.cos((a * Math.PI) / 20), y + 0.04, r * Math.sin((a * Math.PI) / 20)];
-    s.face([p(5.6, k), p(5.6, k + 1), p(6, k + 1), p(6, k)], line);
-  }
-  s.face([[-54, y + 0.04, -0.15], [-24.5, y + 0.04, -0.15], [-24.5, y + 0.04, 0.15], [-54, y + 0.04, 0.15]], line);
-  for (const side of [-1, 1]) s.face([[-54, y + 0.04, side * 6.6], [-24.5, y + 0.04, side * 6.6], [-24.5, y + 0.04, side * 6.9], [-54, y + 0.04, side * 6.9]], line);
-  s.box([-63.8, -63.6], [0.4, 6.4], [-3, 3], DARK);
-  for (let k = 0; k < 10; k++) for (const side of [-1, 1]) s.box([-55 + 3.2 * k, -54.8 + 3.2 * k], [y, y + 0.12], [side * 7.05 - 0.1, side * 7.05 + 0.1], lampPaint(0.1, 0.5, 0.25));
-  return s;
-}
 /** The boats that chase: the 35 ft Long Range Interceptor with a cabin and the 26 ft Over the Horizon boat with a console. */
 function chaser(long: boolean) {
   const s = new Shape(),
@@ -409,14 +355,23 @@ export class NightScene {
       gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 28, offset);
     }
     this.lampArray = { vao, buffer };
-    const own: [ModelName, Shape][] = [["cutter", cutter()], ["lri", chaser(true)], ["oth", chaser(false)], ["skiff", skiff(true)], ["panga", skiff(false)], ["lpv", lowProfile()], ["longliner", longliner()], ["cargo", cargo()], ["helo", helicopter()], ["bale", bale()]];
+    const own: [ModelName, Shape][] = [["lri", chaser(true)], ["oth", chaser(false)], ["skiff", skiff(true)], ["panga", skiff(false)], ["lpv", lowProfile()], ["longliner", longliner()], ["cargo", cargo()], ["helo", helicopter()], ["bale", bale()]];
     for (const [name, shape] of own) this.models.set(name, { parts: [this.part(new Float32Array(shape.data))], scale: 1 });
     this.models.get("helo")!.parts.push({ ...this.part(new Float32Array(blades().data)), rotor: 1, pivot: [0, 2.2, 0], axis: [0, 1, 0] });
   }
-  /** The V-BAT is the hangar's own model, drawn to its length of 9 ft. */
+  /** The V-BAT is the hangar's own model, drawn to its length of 9 ft. The three cutters are Blender-built Legend-class hulls. */
   async load() {
-    const response = await fetch("assets/aircraft/vbat.glb");
+    const hulls = [758, 750, 751] as const,
+      [response, ...ships] = await Promise.all([
+        fetch("assets/aircraft/vbat.glb"),
+        ...hulls.map((hull) => fetch(`assets/ships/nsc_${hull}.glb`)),
+      ]);
     if (!response.ok) throw new Error("The V-BAT did not load. Reload the page to try again.");
+    for (const [i, res] of ships.entries()) {
+      if (!res.ok) throw new Error("The cutters did not load. Reload the page to try again.");
+      const parts = decode(await res.arrayBuffer(), true);
+      this.models.set(`nsc${hulls[i]}` as ModelName, { scale: 1, parts: parts.map(({ vertices, indices }) => this.part(vertices, indices)) });
+    }
     const parts = decode(await response.arrayBuffer()).filter((part) => part.name !== "Stowed");
     let [low, high] = [Infinity, -Infinity];
     for (const { vertices, pivot } of parts) for (let i = 0; i < vertices.length; i += 10) (low = Math.min(low, vertices[i] + pivot[0])), (high = Math.max(high, vertices[i] + pivot[0]));
@@ -495,7 +450,7 @@ export class NightScene {
       gl.uniformMatrix3fv(at("body"), false, [...body.forward, ...body.up, ...body.right].map((v) => v * found.scale));
       gl.uniform3fv(at("place"), from(p));
       gl.uniform1f(at("glow"), glow);
-      gl.uniform1i(at("craft"), Number(model === "vbat"));
+      gl.uniform1i(at("style"), model === "vbat" ? 1 : model.startsWith("nsc") ? 2 : 0);
       for (const part of found.parts) {
         gl.uniform3fv(at("pivot"), part.pivot);
         gl.uniform3fv(at("axis"), part.axis);

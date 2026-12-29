@@ -103,17 +103,52 @@ void main() {
     rough += (1.-keep)*w.w*w.w*.11;
     swell += (e-.45)*w.w*keep;
   }
-  // The white water behind whatever moves: churned by its screws, and a wave to each side.
+  // Wakes: bow foam hugging the hull, Kelvin arms, transverse swell and propeller churn astern.
   float foam = 0.;
   for (int i=0; i<$WAKES; i++) {
     vec4 own = wakeOf[i];
-    if (own.x<1.) continue;
-    vec2 off = p-wakeAt[i].xy, h = wakeAt[i].zw;
-    float back = -dot(off,h), side = abs(dot(off,vec2(h.y,-h.x))), a = back+own.y*.5;
-    if (a<0. || back>own.x*110.) continue;
-    float b = back-own.y*.42, bow = 1.-smoothstep(0.,.8+a*.03+foot,abs(side-own.z*.32-a*.2));
-    float churn = b>0. ? (1.-smoothstep(.5,1.1,side/(own.z*(.42+.03*sqrt(b))+foot*.5)))*exp(-b/(own.x*32.)) : 0.;
-    foam = max(foam,min(1.,own.x/8.)*max(churn,bow*exp(-a/(own.x*7.))*.75));
+    if (own.x<1. || own.y<1.) continue;
+    vec2 off = p-wakeAt[i].xy, h = wakeAt[i].zw, hp = vec2(h.y,-h.x);
+    float fwd = dot(off,h), lat = dot(off,hp), al = abs(lat), L = own.y, B = own.z, v = own.x;
+    float fromBow = L*.5-fwd, stern = -L*.5-fwd; // fromBow: 0 at the stem, L at the transom; stern: 0 at the transom, positive astern
+    if (fromBow<-2. || fromBow>L*7.+v*90. || al>L*.5+max(0.,fromBow)*.42+8.) continue;
+    float seed = float(i)*7.31+3.7, sl = lat>=0. ? 1. : -1.;
+    // Hull half-beam at the waterline: a sharp stem flaring to full beam by 12% of the length.
+    float halfB = B*.5*smoothstep(0., .14, clamp(fromBow/L, 0., 1.));
+    // Bow wave: white water down both sides of the stem, thickest over the forward third.
+    float hullX = (al-halfB)/max(.45, B*.04+fromBow*.028);
+    float bowMask = smoothstep(-1., 4., fromBow)*(1.-smoothstep(L*.18, L*.52, fromBow));
+    float bowN = noise(vec2(fromBow*.22+seed, lat*.5));
+    float bowFoam = exp(-abs(hullX)*1.3)*bowMask*(.45+.55*bowN);
+    // Kelvin arms leave the bow shoulders at 19.47 degrees; broken whitecaps ride them and die out astern.
+    float armOut = max(0., fromBow-L*.06);
+    float armR = halfB+armOut*.353;
+    float armD = (al-armR)/(.65+armOut*.018);
+    float armGate = smoothstep(L*.02, L*.11, fromBow)*(1.-smoothstep(L*.9+v*40., L*3.2+v*100., fromBow));
+    float armN = noise(vec2(fromBow*.26+seed*1.3, lat*.22+seed))*.65+noise(vec2(fromBow*.7+seed, lat*.5+seed*.3))*.35;
+    float armEnv = exp(-armD*armD);
+    float armFoam = armEnv*armGate*mix(1., .35, smoothstep(L*.3, L*.95, fromBow))*smoothstep(.36, .78, armN)*.95;
+    float rip = sin(fromBow*.62+abs(armD)*2.6+seed*1.7)*armEnv*armGate;
+    // Transverse crests inside the wedge, shorter and weaker than the arms.
+    float wedge = 1.-smoothstep(armR-1.5, armR+1., al);
+    float transGate = smoothstep(-2., 10., fromBow)*(1.-smoothstep(L*1.5+v*70., L*3.8+v*110., fromBow))*wedge;
+    // Propeller churn: fresh froth behind the transom, breaking into ragged lacy streaks as it widens and dies.
+    float t = max(0., stern);
+    float cHalf = min(B*1.15, B*(.38+.032*sqrt(t)+.0012*t));
+    float spread = B*(.36+.016*sqrt(t)), screw = (al-spread*.32)/(1.4+.03*t), prop = exp(-screw*screw);
+    float cN = noise(vec2(al*.55+seed, t*.035+seed*.7))*.48+noise(vec2(al*1.25+seed*.4, t*.09+seed))*.32+noise(vec2(al*3.1+seed*1.7, t*.26+seed*.3))*.20;
+    float edgeN = noise(vec2(al*.9+seed*2.1, t*.06+seed*.5))*.6+noise(vec2(al*2.3+seed, t*.17))*.4;
+    float body = 1.-smoothstep(cHalf*.55, cHalf*1.08, al+(edgeN-.5)*cHalf*1.1);
+    float fresh = exp(-t/(L*.26+v*16.)), lull = exp(-t/(L*.9+v*46.));
+    float lacy = smoothstep(.35+.22*(1.-fresh), .75, cN);
+    float churn = smoothstep(-1.5, 2.5, stern)*(body*(fresh*(.62+.38*cN)*1.12+lull*lacy*.62*(.35+.65*body))
+      +prop*exp(-al/(B*.6))*fresh*.6*(.5+.5*cN));
+    // Their flanks tilt the surface, so the moon and the ships' lamps catch them.
+    slope += hp*sl*(-hullX*exp(-hullX*hullX)*bowMask*.30+armD*armEnv*armGate*.36+(cN-.5)*body*smoothstep(0., 4., stern)*exp(-t/(L*.38+30.))*.36);
+    slope += h*(rip*.13+cos(fromBow*.257+seed)*transGate*.10+(cN-.5)*body*smoothstep(0., 4., stern)*exp(-t/(L*.38+30.))*.60);
+    float w = max(churn, bowFoam*.95);
+    w = max(w, armFoam)*(1.-.6*smoothstep(2., 14., foot));
+    foam = max(foam, clamp(w, 0., 1.));
   }
   float lace = noise(p*.9+waves[3].z)*.6+noise(p*2.7)*.4;
   foam *= mix(1.,.45+.9*lace,1.-smoothstep(.3,3.,foot));
@@ -162,13 +197,45 @@ void main() {
 
 //// thingFragment
 in vec3 world, facing;
-in vec4 paint; // colour and warmth, plus 2 where it shines by itself
+in vec4 paint; // colour and finish: warmth for drawn shapes, roughness (+1 coat, +2 metal, 6.5 glow) for ships
 uniform float glow;
-uniform bool craft; // the V-BAT, whose fourth number is not warmth but how rough it is
+uniform int style; // 0 drawn shape, 1 V-BAT, 2 Blender-built cutter
 out vec4 color;
 void main() {
   vec3 n = normalize(facing), v = normalize(-world);
   if (dot(n,v)<0.) n = -n;
+  float t = length(world), fade = 1.-exp(-t*.000045);
+  if (style==2) {
+    bool emissive = paint.a>5.;
+    float rough = paint.a, metal = 0., coat = 0.;
+    if (emissive) rough = .5;
+    else if (paint.a>=2.) { rough = paint.a-2.; metal = 1.; }
+    else if (paint.a>=1.) { rough = paint.a-1.; coat = 1.; }
+    rough = clamp(rough, .04, 1.);
+    vec3 albedo = paint.rgb, diffuse = albedo*(1.-metal), f0 = mix(vec3(.04), albedo, metal);
+    float ndv = max(0., dot(n,v)), shin = mix(10., 240., pow(1.-rough, 2.));
+    // Overcast night sky above, cold sea below, and the moon.
+    vec3 amb = vec3(.017,.023,.033)*(.55+.45*n.z) + vec3(.004,.0055,.0065)*(.5-.5*n.z);
+    vec3 rgb = diffuse*(amb + vec3(.12,.125,.12)*max(0., dot(n,moon)));
+    rgb += f0*(.16+.34*coat)*pow(max(0., dot(n,normalize(v+moon))), shin)*(shin+2.)/8.;
+    float fres = pow(1.-ndv, 5.)*(.04+.4*coat+.25*metal);
+    rgb += fres*mix(vec3(.025,.034,.045), vec3(.035,.05,.065)*(1.+3.*pow(max(0.,reflect(-v,n).z),2.)), coat);
+    if (emissive) rgb += albedo*3.4;
+    // The hangar floods and the lamps of the other ships, with a tight wet highlight on paint and glass.
+    vec3 specCol = f0*(1.+1.8*coat);
+    float specPow = shin+12.;
+    for (int i=0; i<$LAMPS; i++) {
+      if (lampAt[i].w<=0.) continue;
+      vec3 off = lampAt[i].xyz-world, l = normalize(off);
+      float far = dot(off,off)/(lampAt[i].w*lampAt[i].w), ndl = max(0., dot(n,l));
+      float sp = pow(max(0., dot(n,normalize(v+l))), specPow)*(specPow+2.)/8.;
+      rgb += lampOf[i]/(1.+far*5.5)*(diffuse*(.1+.9*ndl)*.82 + specCol*sp*(.2+ndl));
+    }
+    float heat = emissive ? .96 : .32+.12*paint.g+.05*n.z-.10*metal-.05*coat;
+    color = film(mix(rgb, vec3(.0115,.0175,.028), fade*fade), mix(heat,.27,fade*.8));
+    return;
+  }
+  bool craft = style==1;
   float lit = craft ? 0. : step(1.5,paint.a), heat = craft ? .42 : paint.a-2.*lit;
   vec3 rgb = paint.rgb*(vec3(.012,.016,.023)*(.65+.35*n.z)+vec3(.12,.125,.12)*max(0.,dot(n,moon))+glow*(.3+.7*abs(n.z)));
   rgb += vec3(.02,.024,.03)*pow(1.-max(0.,dot(n,v)),4.);
@@ -180,7 +247,6 @@ void main() {
     rgb += (paint.rgb*(.12+.88*max(0.,dot(n,l)))+.12*pow(max(0.,dot(n,normalize(v+l))),30.))*lampOf[i]/(1.+far*8.);
   }
   rgb += lit*paint.rgb*.9;
-  float t = length(world), fade = 1.-exp(-t*.000045);
   color = film(mix(rgb,vec3(.0115,.0175,.028),fade*fade),mix(heat+.05*n.z,.27,fade*.8));
 }
 
