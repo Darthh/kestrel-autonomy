@@ -303,6 +303,8 @@ jobs:
 
       - name: Fly every scenario with both builds (5 seeds) and compare
         run: |
+          # Each binary reads its own checkout's atlas. The runner decodes only the current one.
+          PYTHONPATH=base/tools python -m kestrel_tools.atlas mission-bay
           PYTHONPATH=tools python -m kestrel_tools.compare run --sim base/build-regression/kestrel_sim --seeds 5 --out base.json
           PYTHONPATH=tools python -m kestrel_tools.compare run --sim build-regression/kestrel_sim --seeds 5 --out head.json
           PYTHONPATH=tools python -m kestrel_tools.compare diff base.json head.json | tee -a "$GITHUB_STEP_SUMMARY"
