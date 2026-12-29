@@ -3,7 +3,7 @@
 The same drone, the same flights and the same scorer in four open source simulators: Kestrel, [PX4](https://github.com/PX4/PX4-Autopilot) with [Gazebo](https://gazebosim.org), [RotorPy](https://github.com/spencerfolk/rotorpy) and [Project AirSim](https://github.com/iamaisim/ProjectAirSim). A [workflow](../.github/workflows/benchmarks.yml) flies them every Monday and on demand. The tables here are from one run, all on one machine except PX4's flights that lose GPS:
 
 <!-- benchmark:machine -->
-GitHub's ubuntu-24.04 runner, AMD EPYC 7763 64-Core Processor, 4 threads, 2026-12-27, [run 52175781768](https://github.com/Darthh/kestrel-autonomy/actions/runs/52175781768).
+GitHub's ubuntu-24.04 runner, AMD EPYC 7763 64-Core Processor, 4 threads, 2026-12-28, [run 52397910792](https://github.com/Darthh/kestrel-autonomy/actions/runs/52397910792).
 <!-- /benchmark:machine -->
 
 **Two rows for Kestrel.** RotorPy and Gazebo treat a rotor's thrust as a matter of its speed alone. Kestrel's rotors also feel the air they fly through, as real ones do, so by default it flies differently from them. `rotor_aero = 2` gives it [RotorPy's rotor equations](../THIRD_PARTY_NOTICES.md) instead. That row compares the simulators on the same physics, and the other shows Kestrel as it comes.
@@ -16,10 +16,10 @@ GitHub's ubuntu-24.04 runner, AMD EPYC 7763 64-Core Processor, 4 threads, 2026-1
 
 **Where Kestrel wins**
 
-- **Following a path.** It flies the survey 0.06 m RMS off its path and never more than 0.5 m, corners included. PX4 is 0.27 m off and 1.1 m at worst, RotorPy 0.40 m and 1.2 m.
-- **Flying on without GPS.** Ten flights end 2.2 m from the last corner (median), against 6.3 m for PX4. Read [the caveat](#losing-gps-part-way): the camera's errors are the kind Kestrel's filter expects.
+- **Following a path.** Kestrel's survey path error was 0.06 m RMS and 0.48 m at worst, corners included. PX4 recorded 0.27 m RMS and RotorPy 0.40 m RMS. Both peaked at 1.17 m.
+- **Flying on without GPS.** The median distance from the last corner across ten flights was 2.21 m for Kestrel and 7.09 m for PX4. [The camera model](#losing-gps-part-way) uses the errors Kestrel's filter expects.
 - **Climbing like a real propeller**, as it comes. Within 1.4 points of the wind tunnel at every speed. The others need next to no extra rotor speed, unless RotorPy is lent another drone's figure.
-- **Speed.** 801 times real time, ahead of Project AirSim (578), Gazebo (28) and RotorPy (3.3). This run's machine was slower than the last one's, for all of them alike.
+- **Speed.** Kestrel ran the physics at 804 times real time and the full survey at 316 times real time. Project AirSim reached 621 and 176 respectively. [The speed table](#speed) details the workloads.
 
 **A correction.** Until this version the survey was scored from the moment a drone came within 4 m of the first corner. It was then still on its way there, so the worst distance of all four simulators, 3 to 4 m, was only that first moment, and this page called Kestrel's 3.8 m a bad corner. Scoring now starts where each one passes the first corner. The rule is the same for all four, and all four score better for it.
 
@@ -53,10 +53,10 @@ No simulator's autopilot flies here. The hover and the climb and descent get fix
 <!-- benchmark:physics -->
 | RMS distance from the textbook flight (m) | Kestrel | Kestrel, RotorPy's rotors | Kestrel, simple rotors | RotorPy | RotorPy, with inflow | Gazebo | Project AirSim |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Hover, 10 s | 0.006 | 0.000 | 0.000 | 0.000 | 0.002 | 0.000 | 0.135 |
+| Hover, 10 s | 0.006 | 0.000 | 0.000 | 0.000 | 0.002 | 0.000 | 0.136 |
 | Climb and descent, 10 s | 8.732 | 0.003 | 0.002 | 0.000 | 6.126 | 0.000 | 0.244 |
-| Step to 5 m/s, 12 s | 0.663 | 0.002 | 0.400 | 0.000 | 0.087 | 0.004 | 0.390 |
-| Figure eight, 60 s | 0.561 | 0.000 | 0.326 | 0.000 | 0.078 | 0.004 | 0.351 |
+| Step to 5 m/s, 12 s | 0.663 | 0.002 | 0.400 | 0.000 | 0.087 | 0.004 | 0.388 |
+| Figure eight, 60 s | 0.561 | 0.000 | 0.326 | 0.000 | 0.078 | 0.004 | 0.350 |
 | Holding still as a 5 m/s wind starts, 15 s | 0.693 | 0.000 | 0.407 | 0.000 | 0.065 | 0.001 | 0.415 |
 <!-- /benchmark:physics -->
 
@@ -92,7 +92,7 @@ Four lanes of 120 m, 30 m apart, at 20 m height and 5 m/s, in a steady 3 m/s win
 | Kestrel | 0.06 | 0.48 | 118 | 5.0 | 7.2 |
 | Kestrel, RotorPy's rotors | 0.06 | 0.43 | 118 | 5.0 | 8.3 |
 | RotorPy | 0.40 | 1.17 | 113 | 6.1 | 8.0 |
-| PX4 with Gazebo | 0.27 | 1.13 | 123 | 5.1 | 8.5 |
+| PX4 with Gazebo | 0.27 | 1.17 | 123 | 5.1 | 8.5 |
 | Project AirSim | 0.77 | 2.31 | 128 | 5.0 | – |
 <!-- /benchmark:survey -->
 
@@ -112,10 +112,10 @@ Both drones carry a camera that measures velocity over the ground 20 times a sec
 | --- | ---: | ---: | ---: | ---: |
 | Kestrel | 10 of 10 | 0.70 (worst flight 1.00) | 1.90 (worst flight 2.17) | 2.21 (worst flight 3.10) |
 | Kestrel, RotorPy's rotors | 10 of 10 | 0.71 (worst flight 1.11) | 1.85 (worst flight 2.55) | 1.92 (worst flight 3.16) |
-| PX4 with Gazebo | 10 of 10 | 4.19 (worst flight 6.27) | 8.93 (worst flight 12.69) | 6.31 (worst flight 11.75) |
+| PX4 with Gazebo | 10 of 10 | 4.09 (worst flight 5.89) | 9.14 (worst flight 12.24) | 7.09 (worst flight 10.97) |
 <!-- /benchmark:gps_loss -->
 
-**Why PX4 drifts more.** Its EKF2 takes the camera's velocity as it comes. Kestrel's filter also estimates the camera's own steady error, learns it while GPS still works, and takes it off afterwards. On the old route, which left its lines, Kestrel ended nearer the last corner: 1.3 m in the median of 60 flights against 1.8 m now.
+**Why PX4 drifts more.** Its EKF2 takes the camera's velocity as it comes. Kestrel's filter also estimates the camera's steady error, learns it while GPS still works, and subtracts it afterwards.
 
 **What to hold against this result.** The sizes of the camera's errors are Kestrel's own defaults, and its filter is told them. A camera that fails in other ways would close the gap. PX4 has its default tuning, with the camera switched on and its delay and noise set. Someone who tuned it for this camera could do better.
 
@@ -128,16 +128,30 @@ One drone on one machine, one simulator at a time, each in 4 ms steps. "Physics 
 <!-- benchmark:speed -->
 | Times real time | Physics alone | A whole survey with its autopilot |
 | --- | ---: | ---: |
-| Kestrel | 801 | 317 |
-| Kestrel, RotorPy's rotors | 1,183 | 440 |
-| Kestrel, simple rotors | 1,530 | – |
-| RotorPy | 3.3 | 1.6 |
-| Gazebo | 28.0 | – |
+| Kestrel | 804 | 316 |
+| Kestrel, RotorPy's rotors | 1,191 | 439 |
+| Kestrel, simple rotors | 1,552 | – |
+| RotorPy | 3.7 | 1.7 |
+| Gazebo | 27.8 | – |
 | PX4 with Gazebo | – | 8.4 |
-| Project AirSim | 578 | 195 |
+| Project AirSim | 621 | 176 |
 <!-- /benchmark:speed -->
 
 They do not do the same work. Gazebo solves five jointed bodies with a general physics engine that can also handle contact, and PX4 runs its whole flight software beside it. Kestrel moves one rigid body, though its figure includes a navigation filter. RotorPy is Python around an adaptive integrator; for many drones at once it has a batched mode, which this does not measure. PX4 and Project AirSim fly their scored surveys at real time, and a second one for this table.
+
+### Replay and report speed
+
+Local Windows measurements on 2026-12-28 with an Intel Core Ultra 9 285. These measure the dashboard and saved-file reader separately from the simulator speeds above.
+
+| Task | Baseline | Updated |
+| --- | ---: | ---: |
+| Open Monte Carlo directly, parent page requests | 150 | 56 |
+| Parent page response bodies | 19.31 MB | 0.96 MB |
+| Read ten flights and their ensemble for a score comparison | 378.1 ms | 2.27 ms |
+
+For the first two rows, three fresh Chromium sessions per version opened `/live/#monte-carlo/gps_denied_survey/1` on a local server. The baseline used [the previous station](https://github.com/Darthh/kestrel-autonomy/blob/202bb95b8c1c0fbf05fa849955ac67c18378a7d9/dashboard/live/station.ts) with the same data and assets. Four seconds after the replay selector appeared, the parent page's resource timings were identical across repeats. These totals exclude the replay frame. The hidden station previously ran 48 simulated seconds and now stays idle until opened.
+
+The last row compares `load_run` with and without `scores_only=True` for `gps_denied_survey` seeds 1–10, including reading `ensemble.json`. Seven alternating warm reads gave the medians above. Scores, checks and summaries matched. This excludes flying the scenarios and writing their files. The replay explorer still reads full telemetry.
 
 ## Installing
 
@@ -146,9 +160,9 @@ The shortest way found on Ubuntu 24.04 with no screen, graphics card or account,
 <!-- benchmark:install -->
 | Installing on Ubuntu 24.04 | Version | Minutes | On disk (MB) |
 | --- | ---: | ---: | ---: |
-| Kestrel | c49bb40ea016 | 2.4 | 208 |
+| Kestrel | 237ef1bd63f5 | 2.3 | 208 |
 | RotorPy | 3.0.0 | 0.2 | 459 |
-| PX4 with Gazebo | PX4 v1.18.0, Gazebo 8.15.0 | 0.5 | 2,157 |
+| PX4 with Gazebo | PX4 v1.18.0, Gazebo 8.15.0 | 0.6 | 2,156 |
 | Project AirSim | main at c229568e71 | 8.6 | 3,946 |
 <!-- /benchmark:install -->
 

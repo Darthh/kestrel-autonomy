@@ -71,7 +71,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | --- | --- |
 | State estimation | 21-state error-state Kalman filter (position, velocity, attitude, IMU biases, VO bias and scale, wind), Eigen. Iterated ESKF, error-state UKF and right-invariant EKF variants behind one interface. |
 | GPS-denied navigation | Visual-odometry velocity with estimated bias and scale factor; rotor-drag aiding, which makes air-relative velocity and wind observable from the accelerometer. |
-| Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time, applies it, and replays IMU and measurements forward. |
+| Sensor latency | VO arrives 80 ms late (250 ms in a stress scenario). The filter rewinds to the capture time and replays subsequent measurements only if it accepts the observation. Corrections share preallocated storage across IMU steps. If storage is full, the filter refuses the update before changing state. |
 | Integrity monitoring (FDIR) | Chi-square gates on every update; sensors isolated after repeated failures and re-admitted when healthy; stuck-IMU and stuck-barometer detectors; slow-spoofing CUSUM test against a GPS-free reference filter. Opt-in [redundant channels](#redundant-navigation-channels) (`nav_channels`): up to three sets of IMU, barometer and magnetometer, each with its own filter, and a change to a spare when one fails. Opt-in [backup heading](#heading-without-a-compass) (`backup_yaw`) from GPS velocity when the compass is wrong or missing. |
 | GNSS and RAIM | Optional pseudorange-level GNSS (`gnss_pseudorange = 1`): the receiver solves position and clock by least squares from 8 satellites and fuses the fix with its geometry covariance. RAIM tests the residuals (chi-square, 1 false alarm in 10⁵ epochs), excludes a faulty satellite and keeps it out until it agrees with the others for 10 s, and reports a horizontal protection level. Opt-in tightly coupled mode (`gnss_tight = 1`): the filter fuses each pseudorange and pseudorange rate itself, with receiver clock bias and drift states, and RAIM tests the innovations, so three satellites are enough; satellites can move along circular orbits and ranges can carry elevation-dependent, time-correlated multipath. |
 | Terrain-aided navigation | When GPS is unavailable, a particle filter matches laser-altimeter terrain heights against a map to find the vehicle; once it has, each laser height is fused straight into the navigation filter against the terrain plane under the estimate (tightly coupled, so no information is counted twice). |
@@ -121,7 +121,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Battlefield platforms | Tanks, APCs, SAMs, jets and helicopters on blue, red or neutral sides, driving or flying routes; red ground forces are the tracked vehicles, aircraft the intruder, and SAMs fire on drones in range and line of sight with a kill probability. |
 | DIS (military simulations) | `kestrel_dis`: IEEE 1278.1 version 7 Entity State PDUs for every drone and platform (WGS-84 ECEF, Euler angles from the ECEF frame, FVW dead reckoning, SISO-REF-010 types and forces), and entities from VBS4, VR-Forces or AFSIM fed back in as the swarm's intruder and tracked ground vehicles. Byte-checked against a hand-worked PDU; positions checked over loopback UDP to 3 cm. |
 | Embedded build and HIL | The filter cross-compiles for Cortex-M7 with no heap use. A device runs it behind a COBS + CRC-16 serial protocol; a HIL test checks its estimates against the desktop filter. |
-| Performance budget | Benchmark of every filter operation; CI fails if the per-sample loop allocates. ESKF prediction takes about 0.3 µs. |
+| Performance budget | CI checks allocations and acceptance counts for all four filters. ESKF prediction took 0.56 µs per call in the desktop benchmark below. |
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser, the device's serial input and the MAVLink parser. |
 | Requirements traceability | 127 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
@@ -1370,14 +1370,18 @@ It writes `swarm.json` and `dis.csv`, one row per PDU sent or received with its 
 
 The filter was written for embedded use from the start: fixed-size Eigen matrices, a preallocated delay buffer, and no allocation after construction. Three checks hold it to that:
 
-- **Benchmark gate.** `kestrel_bench` replaces `operator new`, counts allocations over thousands of filter steps, and fails CI if the per-sample loop allocates. Typical times on a desktop CPU:
+- **Benchmark gate.** `kestrel_bench --json` reports time, allocations and accepted calls. CI fails on a heap allocation, a rejected valid measurement or an accepted GPS outlier. Earlier timings mostly measured rejection, so they cannot establish a speed change for accepted updates.
 
-  | Filter | Predict (200 Hz) | GPS update | VO update | VO update, 80 ms late |
-  | --- | --- | --- | --- | --- |
-  | ESKF | 0.31 µs | 0.45 µs | 0.48 µs | 5.4 µs |
-  | Iterated ESKF | 0.31 µs | 0.45 µs | 0.49 µs | 5.4 µs |
-  | UKF | 7.7 µs | 4.4 µs | 4.8 µs | 129 µs |
-  | Invariant EKF | 2.0 µs | 0.46 µs | 0.50 µs | 32 µs |
+  Median microseconds per call across seven runs on an Intel Core Ultra 9 285, Windows x64, MSVC 19.44 Release, 2026-12-28. Each call starts from a copy of the same 64-step filter state. Copying falls outside the timers and allocation counts. The delayed visual odometry (VO) observation comes from step 48.
+
+  | Filter | Predict (200 Hz) | GPS update | VO update | VO 80 ms late | Drag update | GPS rejection |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | ESKF | 0.56 | 1.26 | 1.30 | 6.68 | 1.07 | 0.62 |
+  | Iterated ESKF | 0.46 | 2.67 | 2.75 | 8.25 | 2.20 | 0.64 |
+  | UKF | 8.16 | 5.62 | 5.83 | 137.56 | 5.57 | 4.83 |
+  | Invariant EKF | 2.33 | 2.96 | 2.98 | 37.67 | 2.74 | 0.64 |
+
+  All 24 cases recorded zero heap allocations during the measured operation. All valid readings passed and all outliers failed. Each case ran 5,000 calls (500 for UKF), with one fifth as many for delayed VO.
 
 - **Cross-compile.** CI builds the device firmware with `arm-none-eabi-g++` for a Cortex-M7 (`-mcpu=cortex-m7 -mfpu=fpv5-d16`), with `EIGEN_NO_MALLOC` so any hidden heap use fails at run time, and reports its size. It builds it a second time in single precision (`-DKESTREL_SCALAR=float`, `-mfpu=fpv5-sp-d16`) for parts whose FPU has no double precision.
 - **Single precision.** The navigation code's number type is `kestrel::Scalar`, double unless `KESTREL_SCALAR=float`. `kestrel_tests_f32` builds the filters and the device firmware in float and runs the same Monte Carlo consistency test as the double build: 20 runs of a 90 s banked, climbing circle with a 30 s GPS outage, truth simulated in double. Every filter's mean NEES over position, velocity and attitude matches double to within 0.05 (ESKF 8.01, iterated ESKF 8.02, UKF 7.92, IEKF 8.40, ideal 9), and the covariance stays symmetric and positive definite. The Joseph-form update was enough; no square-root or UD factorisation was needed.
@@ -1613,7 +1617,7 @@ Open `site/monte-carlo.html` directly for the standalone results, or serve `site
 ### Other tools
 
 ```bash
-./build/kestrel_bench                                          # filter timings and allocation check
+./build/kestrel_bench --json                                   # filter timings, allocations and acceptance counts
 ./build/kestrel_mavlink --gcs 127.0.0.1:14550                  # then start PX4 SITL: PX4_SYS_AUTOSTART=10016 build/px4_sitl_default/bin/px4
 ./build/kestrel_mavlink --autopilot                             # then open QGroundControl: plan, arm, start the mission
 ./build/kestrel_mavlink --autopilot --signing-key gcs.key       # the same, MAVLink 2 signed: gcs.key holds 64 hex digits, the same key as the GCS's
@@ -1762,6 +1766,8 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `landing_target`, `target_fov`, `target_range`, `target_noise`, `target_detect`, `target_rate`, `target_latency` | off, 60°, 30 m, 0.3°, 0.9, 20 Hz, 0.05 s | Precision landing: `irlock` (bearing, scaled by the altimeter) or `apriltag` (bearing and distance) on the pad or deck, seen by a downward camera in that cone and range; guidance steers onto it while tracked |
 
 Expectations (`expect_*`) do not change a flight. `kestrel_sim --check` and `kestrel_swarm --check` print each one as passed or failed and write the metrics to `score.json`; the exit status is 3 when a check fails. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), ship recovery (`landed_on_deck`, `touchdown_speed_max`, `touchdown_tilt_max_deg`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`src/scoring.cpp`](../src/scoring.cpp). An unknown `expect_` key is refused before the flight. `anees_in_bounds_min` needs several seeds, so it is only checked with `--seeds`.
+
+When you reuse an output folder, the simulator clears obsolete scores and optional logs. A single flight's `summary.json` says whether it was scored. Its `score.json` carries the configuration fingerprint and seed in `run_id`. The Python reader ignores scores for unchecked flights and rejects mismatches. A batch with `--check` also writes `ensemble.json`. Use `runner.run_many(..., scores_only=True)` for comparisons that need only the summaries, scores and ensemble statistics.
 
 See [flight experiments](FLIGHT_LAB.md) for the optional camera, physical profiles and atmosphere. The limitations below describe the original modes.
 
