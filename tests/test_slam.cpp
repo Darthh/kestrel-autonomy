@@ -133,9 +133,82 @@ TEST(MaritimeAndLidar, ShipManoeuvreGlareDropsAndLidarMotionComp) {
   while (sim.step()) {
   }
   const std::string out = llog.str();
-  EXPECT_NE(out.find("t,ring,rel_time_s,range_m,valid"), std::string::npos);
-  EXPECT_NE(out.find(",nan,0"), std::string::npos);  // missing returns exported explicitly
-  EXPECT_NE(out.find(",1\n"), std::string::npos);    // obstacle hits recorded
+  EXPECT_NE(out.find("t,ring,rel_time_s,range_m,valid,wx,wy,wz"), std::string::npos);
+  EXPECT_NE(out.find(",nan,0,"), std::string::npos);  // missing returns exported explicitly
+  EXPECT_NE(out.find(",1,"), std::string::npos);      // obstacle hits recorded
+  EXPECT_GE(sr.battery_on_return, 0.0);
+  EXPECT_GE(sr.deck_false_locks, 0);
+
+  // Turning scan: interpolating firing pose keeps a straight wall thinner than stamping one pose.
+  const double wall_x = 20.0;
+  std::vector<double> raw_err, comp_err;
+  const Quat q0 = Quat::Identity();
+  const Quat q1(Eigen::AngleAxisd(0.25, Vec3::UnitZ()));
+  for (int i = 0; i < 40; ++i) {
+    const double u = static_cast<double>(i) / 39.0;
+    const Quat q_true = q0.slerp(u, q1);
+    const Vec3 p_true(0.0, 2.0 * u, 0.0);
+    const Vec3 dir_body(1.0, 0.0, 0.0);
+    const Vec3 dir_world = q_true * dir_body;
+    const double range = (wall_x - p_true.x()) / dir_world.x();
+    raw_err.push_back(std::abs((q1 * dir_body * range).x() - wall_x));
+    comp_err.push_back(std::abs((p_true + q_true * dir_body * range).x() - wall_x));
+  }
+  const double raw_max = *std::max_element(raw_err.begin(), raw_err.end());
+  const double comp_max = *std::max_element(comp_err.begin(), comp_err.end());
+  EXPECT_LT(comp_max, 1e-9);
+  EXPECT_GT(raw_max, 0.5);
+}
+
+TEST(Slam, CameraCalibGlobalBundleAndSavedMapRoundTrip) {
+  CameraCalib cam;
+  cam.k1 = -0.08;
+  cam.k2 = 0.01;
+  const Vec2 norm(0.25, -0.15);
+  const Vec2 px = cam.distort(norm);
+  EXPECT_TRUE(cam.undistort(px).isApprox(norm, 1e-6));
+  EXPECT_TRUE(cam.project(Vec3(norm.x(), norm.y(), 1.0)).isApprox(px, 1e-9));
+  EXPECT_TRUE(std::isnan(cam.project(Vec3(0.0, 0.0, -1.0)).x()));
+
+  std::vector<Pose2> poses = {{0, 0, 0}, {5.4, -0.3, 0.05}};
+  std::vector<Vec2> lm = {{2.2, 4.1}, {7.8, -3.2}};
+  const Vec2 g0(2.0, 4.0), g1(8.0, -3.0);
+  const std::vector<LocalObs> obs = {{0, 0, g0}, {0, 1, g1}, {1, 0, g0 - Vec2(5, 0)}, {1, 1, g1 - Vec2(5, 0)}};
+  const BundleEval ev = evaluateGlobalBundle(poses, lm, obs);
+  EXPECT_GT(ev.before_rms, 0.05);
+  EXPECT_LT(ev.after_rms, 1e-4);
+  EXPECT_GT(ev.max_pose_shift, 0.1);
+
+  KeyframeIndex src, dst;
+  src.add({7, 3, {1.0, 2.0}, 0.25, {0.8, 0.2, 0.0}});
+  const std::string path = (std::filesystem::temp_directory_path() / "kestrel_map_test.txt").string();
+  saveMap(path, src, poses, lm);
+  std::vector<Pose2> loaded_poses;
+  std::vector<Vec2> loaded_lm;
+  loadMap(path, dst, loaded_poses, loaded_lm);
+  std::filesystem::remove(path);
+  ASSERT_EQ(loaded_poses.size(), poses.size());
+  ASSERT_EQ(loaded_lm.size(), lm.size());
+  const RelocMatch m = dst.relocalize({0.79, 0.21, 0.0});
+  EXPECT_TRUE(m.ok && m.keyframe_id == 7 && m.map_id == 3);
+}
+
+TEST(Planner, NavAwareRoutingDetoursAroundFeaturelessZoneUnlessMapIsStale) {
+  Config aware, stale;
+  for (Config* c : {&aware, &stale}) {
+    c->set("duration=120");
+    c->set("waypoints=0 0 30, 300 0 30");
+    c->set("mission_end=hold");
+    c->set("nav_aware_routing=1");
+    c->set("jam_cost=5");
+  }
+  aware.set("map_featureless=150 0 60");  // planner knows about featureless patch
+  AgentSim sa(Scenario::fromConfig(aware), 1), ss(Scenario::fromConfig(stale), 1);
+  double max_y_aware = 0.0, max_y_stale = 0.0;
+  while (sa.step()) max_y_aware = std::max(max_y_aware, std::abs(sa.truth().p.y()));
+  while (ss.step()) max_y_stale = std::max(max_y_stale, std::abs(ss.truth().p.y()));
+  EXPECT_GT(max_y_aware, 25.0);  // detoured around the known featureless zone
+  EXPECT_LT(max_y_stale, 5.0);   // stale map without the zone flew straight across
 }
 
 TEST(Environments, AllTenRoadmapScenariosParseCleanly) {

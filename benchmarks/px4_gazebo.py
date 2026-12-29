@@ -162,12 +162,35 @@ def set_integer(pilot, name, value):
     pilot.link.mav.param_set_send(1, 1, name.encode(), as_float, mav.MAV_PARAM_TYPE_INT32)
 
 
-def read_log(path, origin, camera):
+def _parse_window(text):
+    if not text:
+        return None
+    a, _, b = text.partition("-")
+    return float(a), float(b)
+
+
+def vision_health(log, lens_cover=None, stale_window=None):
+    """Report whether PX4 fused EV velocity, rejected stale/covered frames, and recovered."""
+    flags = log["estimator_status_flags"]
+    t = flags["timestamp"] / 1e6
+    ev = np.asarray(flags["cs_ev_vel"], dtype=float)
+    out = {"ev_mean": float(ev.mean())}
+    for name, win in (("lens_cover", lens_cover), ("stale_window", stale_window)):
+        if win is not None:
+            during = (t >= win[0]) & (t < win[1])
+            after = t >= win[1]
+            out[f"{name}_ev_during"] = float(ev[during].mean()) if np.any(during) else None
+            out[f"{name}_ev_after"] = float(ev[after].mean()) if np.any(after) else None
+    return out
+
+
+def read_log(path, origin, camera, lens_cover=None, stale_window=None):
     """Truth, estimate and rotor energy from PX4's log, in metres from the world's origin."""
     from pyulog import ULog
     log = {d.name: d.data for d in ULog(str(path)).data_list if d.multi_id == 0}
     if camera:  # or the flight would say nothing about flying on it
-        assert log["estimator_status_flags"]["cs_ev_vel"].mean() > 0.5, "PX4 did not use the camera's velocity"
+        health = vision_health(log, lens_cover=lens_cover, stale_window=stale_window)
+        assert health["ev_mean"] > 0.5, "PX4 did not use the camera's velocity"
     truth, guess, motors = log["vehicle_local_position_groundtruth"], log["vehicle_local_position"], log["actuator_motors"]
     t = truth["timestamp"] / 1e6
     move = {"x": math.radians(1) * EARTH, "y": math.radians(1) * EARTH * math.cos(math.radians(origin[0]))}
@@ -191,13 +214,19 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("case", choices=("survey", "gps_loss", "survey_fast"))
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--lens-cover", default=None, help="START-END seconds where vision quality drops to 0")
+    parser.add_argument("--stale-window", default=None, help="START-END seconds where frames arrive >0.5 s late")
+    parser.add_argument("--relocalize-at", type=float, default=None, help="seconds at which reset_counter increments")
     args = parser.parse_args()
+    lens_cover = _parse_window(args.lens_cover)
+    stale_window = _parse_window(args.stale_window)
     speed = 100 if args.case == "survey_fast" else 1
     lost = done = None
     with tempfile.TemporaryDirectory() as folder:
         start(folder, speed)
         try:
-            pilot = Pilot(args.seed, camera=args.case == "gps_loss")
+            pilot = Pilot(args.seed, camera=args.case == "gps_loss",
+                          lens_cover=lens_cover, stale_window=stale_window, relocalize_at=args.relocalize_at)
             assert pilot.pump(120, lambda: pilot.position is not None), "no position from PX4"
             for message in (mav.MAVLINK_MSG_ID_HIL_STATE_QUATERNION, mav.MAVLINK_MSG_ID_ATTITUDE):
                 pilot.command(mav.MAV_CMD_SET_MESSAGE_INTERVAL, message, 10000)  # 100 a second
@@ -231,7 +260,7 @@ def main():
         args.out.mkdir(parents=True, exist_ok=True)
         case = args.case if args.case != "gps_loss" else f"gps_loss-seed{args.seed}"
         (args.out / f"PX4-Gazebo.{case}.ulg").write_bytes(log.read_bytes())
-        rows = read_log(log, origin, args.case == "gps_loss")
+        rows = read_log(log, origin, args.case == "gps_loss", lens_cover=lens_cover, stale_window=stale_window)
     every = 0.5 if lost else 0.2
     keep = np.unique(np.searchsorted(rows[:, 0], np.arange(rows[0, 0], rows[-1, 0], every)))
     save(args.out, "PX4-Gazebo", case, ["t", "n", "e", "d", "en", "ee", "ed", "wh"], rows[keep].round(3).tolist(), gps_lost_s=lost, done_s=done,

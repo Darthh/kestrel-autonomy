@@ -59,6 +59,7 @@ class KeyframeIndex {
   explicit KeyframeIndex(double bucket_step = 0.5) : step_(bucket_step) {}
   void add(KeyframeEntry entry);
   RelocMatch relocalize(const std::vector<double>& descriptor, double max_distance = 0.8) const;
+  const std::vector<KeyframeEntry>& entries() const { return entries_; }
   std::size_t size() const { return entries_.size(); }
 
  private:
@@ -92,5 +93,30 @@ struct LocalObs {
 // Returns final RMS reprojection residual (m).
 double optimizeLocalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmarks,
                            const std::vector<LocalObs>& obs, int iterations = 8);
+
+// Offline global adjustment evaluation: reports RMS before/after and largest pose correction (m).
+struct BundleEval {
+  double before_rms = 0.0, after_rms = 0.0, max_pose_shift = 0.0;
+};
+BundleEval evaluateGlobalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmarks,
+                                const std::vector<LocalObs>& obs, int iterations = 15);
+
+// Pinhole + radial distortion camera model with camera-to-IMU extrinsics and time offset.
+struct CameraCalib {
+  double fx = 160.0, fy = 160.0, cx = 159.5, cy = 119.5;
+  double k1 = 0.0, k2 = 0.0;
+  Mat3 R_bc = Mat3::Identity();
+  Vec3 t_bc = Vec3::Zero();
+  double td_s = 0.0;  // camera-to-IMU time offset: t_imu = t_cam + td_s
+  Vec2 distort(const Vec2& normalized_xy) const;
+  Vec2 undistort(const Vec2& pixel, int iterations = 6) const;
+  Vec2 project(const Vec3& p_cam) const;
+};
+
+// Serialize / deserialize multi-map keyframes, poses and landmarks for cross-flight relocalization.
+void saveMap(const std::string& path, const KeyframeIndex& index, const std::vector<Pose2>& poses,
+             const std::vector<Vec2>& landmarks);
+void loadMap(const std::string& path, KeyframeIndex& index, std::vector<Pose2>& poses,
+             std::vector<Vec2>& landmarks);
 
 }  // namespace kestrel

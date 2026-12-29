@@ -60,7 +60,9 @@ struct RunResult {
   Touchdown touchdown;            // the last touchdown (ship scenarios report it)
   int wave_offs = 0;
   double deck_relative_error = -1.0;  // m, believed vs true deck-relative horizontal offset (< 0: not a ship run)
-  int deck_broadcast_drops = 0, deck_glare_misses = 0;
+  int deck_broadcast_drops = 0, deck_glare_misses = 0, deck_false_locks = 0;
+  bool justified_abort = false;
+  double battery_on_return = -1.0;    // %, usable battery at end of run (< 0: unset)
   SlungLoad load;              // a slung load's final state (mass 0: none)
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
