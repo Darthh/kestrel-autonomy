@@ -1,6 +1,8 @@
 /*
   Content-Usage: search=y, ai-use=y, train-ai=y
   Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
 # One page asks for the same icons some thirty times. No longer than a minute: the files keep their names when
 # they change, and just after a deploy a new one can be a 404, which is kept as long.
 /live/assets/*

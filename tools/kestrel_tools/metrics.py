@@ -14,6 +14,7 @@ from .runner import Run
 # Two-sided 95 % bounds of a chi-square variable with 3 degrees of freedom: a consistent
 # filter's 3-D position NEES should land inside them about 95 % of the time.
 NEES_BOUNDS_3DOF = (0.216, 9.348)
+CHI2_95_2D = 2.447746830680816  # sqrt(chi2.ppf(0.95, df=2))
 
 
 def horizontal_error(run: Run) -> np.ndarray:

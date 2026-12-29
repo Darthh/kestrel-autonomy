@@ -44,10 +44,16 @@ class RendererBridge:
             return RenderFrameResponse(ok=False, quality=0)
         payload = json.dumps({"t": req.t, "p": list(req.p), "q_wxyz": list(req.q_wxyz),
                               "contrast": req.contrast}).encode("utf-8") + b"\n"
-        with socket.create_connection((self._host, self._port), timeout=self._timeout_s) as sock:
-            sock.sendall(payload)
-            line = sock.makefile("rb").readline()
-        data = json.loads(line.decode("utf-8"))
+        try:
+            with socket.create_connection((self._host, self._port), timeout=self._timeout_s) as sock:
+                sock.sendall(payload)
+                with sock.makefile("rb") as stream:
+                    line = stream.readline(65536)
+            if not line or not line.endswith(b"\n"):
+                return RenderFrameResponse(ok=False, quality=0)
+            data = json.loads(line.decode("utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return RenderFrameResponse(ok=False, quality=0)
         v = tuple(float(x) for x in data["v_body"]) if data.get("v_body") is not None else None
         return RenderFrameResponse(ok=bool(data.get("ok", False)), v_body=v, quality=int(data.get("quality", 0)))
 

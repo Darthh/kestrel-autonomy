@@ -138,38 +138,66 @@ const char* Signing::check(const Frame& frame) {
   return nullptr;
 }
 
+void Parser::feed(const std::uint8_t* data, std::size_t size) {
+  if (size >= kMaxBuffer) {
+    dropped_ += buf_.size() + (size - kMaxBuffer);
+    buf_.assign(data + (size - kMaxBuffer), data + size);
+    return;
+  }
+  if (buf_.size() + size > kMaxBuffer) {
+    const std::size_t excess = buf_.size() + size - kMaxBuffer;
+    buf_.erase(buf_.begin(), buf_.begin() + static_cast<std::ptrdiff_t>(excess));
+    dropped_ += excess;
+  }
+  buf_.insert(buf_.end(), data, data + size);
+}
+
 std::optional<Frame> Parser::next() {
   constexpr std::size_t kHeader = 10;
-  while (!buf_.empty()) {
-    if (buf_[0] != kStx) {
-      buf_.erase(buf_.begin());
+  std::size_t pos = 0;
+  const auto trim = [&]() {
+    if (pos > 0) buf_.erase(buf_.begin(), buf_.begin() + static_cast<std::ptrdiff_t>(pos));
+  };
+  while (pos < buf_.size()) {
+    if (buf_[pos] != kStx) {
+      ++pos;
       continue;
     }
-    if (buf_.size() < kHeader) return std::nullopt;
-    const std::size_t len = buf_[1];
-    const std::uint8_t incompat = buf_[2];
+    const std::size_t avail = buf_.size() - pos;
+    if (avail < kHeader) {
+      trim();
+      return std::nullopt;
+    }
+    const std::size_t len = buf_[pos + 1];
+    const std::uint8_t incompat = buf_[pos + 2];
     const std::size_t total = kHeader + len + 2 + ((incompat & 1) != 0 ? 13 : 0);
-    if (buf_.size() < total) return std::nullopt;
-    const std::uint32_t msgid = buf_[7] | (std::uint32_t(buf_[8]) << 8) | (std::uint32_t(buf_[9]) << 16);
+    if (avail < total) {
+      trim();
+      return std::nullopt;
+    }
+    const std::uint32_t msgid = buf_[pos + 7] | (std::uint32_t(buf_[pos + 8]) << 8) | (std::uint32_t(buf_[pos + 9]) << 16);
     const int extra = crcExtra(msgid);
     bool ok = (incompat & ~1) == 0 && extra >= 0;
     if (ok) {
-      std::uint16_t crc = crcX25(buf_.data() + 1, kHeader - 1 + len);
+      std::uint16_t crc = crcX25(buf_.data() + pos + 1, kHeader - 1 + len);
       const std::uint8_t e = static_cast<std::uint8_t>(extra);
       crc = crcX25(&e, 1, crc);
-      ok = buf_[kHeader + len] == (crc & 0xFF) && buf_[kHeader + len + 1] == (crc >> 8);
+      ok = buf_[pos + kHeader + len] == (crc & 0xFF) && buf_[pos + kHeader + len + 1] == (crc >> 8);
     }
     if (!ok) {  // not a frame after all, or a damaged one: look for the next start byte
       ++dropped_;
-      buf_.erase(buf_.begin());
+      ++pos;
       continue;
     }
-    Frame f{buf_[4], buf_[5], buf_[6], msgid,
-            std::vector<std::uint8_t>(buf_.begin() + kHeader, buf_.begin() + static_cast<std::ptrdiff_t>(kHeader + len)), {}};
-    if ((incompat & 1) != 0) f.wire.assign(buf_.begin(), buf_.begin() + static_cast<std::ptrdiff_t>(total));
-    buf_.erase(buf_.begin(), buf_.begin() + static_cast<std::ptrdiff_t>(total));
+    const auto begin = buf_.begin() + static_cast<std::ptrdiff_t>(pos);
+    Frame f{buf_[pos + 4], buf_[pos + 5], buf_[pos + 6], msgid,
+            std::vector<std::uint8_t>(begin + kHeader, begin + static_cast<std::ptrdiff_t>(kHeader + len)), {}};
+    if ((incompat & 1) != 0) f.wire.assign(begin, begin + static_cast<std::ptrdiff_t>(total));
+    pos += total;
+    trim();
     return f;
   }
+  trim();
   return std::nullopt;
 }
 

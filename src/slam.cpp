@@ -8,6 +8,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace kestrel {
 
@@ -265,13 +266,23 @@ Vec2 CameraCalib::distort(const Vec2& n) const {
 Vec2 CameraCalib::undistort(const Vec2& pixel, int iterations) const {
   Vec2 n((pixel.x() - cx) / fx, (pixel.y() - cy) / fy);
   const Vec2 target = n;
+  auto errOf = [&](const Vec2& v) {
+    const double r2 = v.squaredNorm();
+    return ((1.0 + k1 * r2 + k2 * r2 * r2) * v - target).norm();
+  };
+  double best_err = errOf(n);
+  Vec2 best = n;
   for (int i = 0; i < iterations; ++i) {
     const double r2 = n.squaredNorm();
     const double radial = 1.0 + k1 * r2 + k2 * r2 * r2;
-    if (std::abs(radial) < 1e-9) break;
-    n = target / radial;
+    if (std::abs(radial) < 1e-6) break;
+    const Vec2 cand = target / radial;
+    const double err = errOf(cand);
+    if (!(err < best_err)) break;  // stop if step stops improving (strong corner distortion)
+    best_err = err;
+    best = n = cand;
   }
-  return n;
+  return best;
 }
 
 Vec2 CameraCalib::project(const Vec3& p_cam) const {
@@ -339,6 +350,20 @@ double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge
     r.tail<3>() = logRot((e.meas.q.conjugate() * a.q.conjugate() * b.q).toRotationMatrix());
     return r;
   };
+  const auto costOf = [&](const std::vector<Pose3>& ps) {
+    double sse = 0.0;
+    for (const PoseEdge3& e : edges) {
+      if (e.from < 0 || e.from >= n || e.to < 0 || e.to >= n || e.from == e.to) continue;
+      const auto& a = ps[static_cast<std::size_t>(e.from)];
+      const auto& b = ps[static_cast<std::size_t>(e.to)];
+      const Vec3 rp = a.q.conjugate() * (b.p - a.p) - e.meas.p;
+      const Vec3 rr = logRot((e.meas.q.conjugate() * a.q.conjugate() * b.q).toRotationMatrix());
+      sse += e.w_p * rp.squaredNorm() + e.w_r * rr.squaredNorm();
+    }
+    return sse;
+  };
+  double lambda = 1e-6;
+  double cost = costOf(poses);
   for (int it = 0; it < iterations; ++it) {
     std::vector<Eigen::Triplet<double>> triplets;
     triplets.reserve(edges.size() * 144 + static_cast<std::size_t>(dim));
@@ -377,19 +402,40 @@ double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge
       g.segment<6>(ib) += Jb.transpose() * W * r;
     }
     for (int d = 0; d < 6; ++d) triplets.emplace_back(d, d, 1e9);  // anchor pose 0
-    for (int d = 0; d < dim; ++d) triplets.emplace_back(d, d, 1e-6);
-    Eigen::SparseMatrix<double> H(dim, dim);
-    H.setFromTriplets(triplets.begin(), triplets.end());
-    Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver(H);
-    if (solver.info() != Eigen::Success) break;
-    const Eigen::VectorXd step = -solver.solve(g);
-    if (!step.allFinite()) break;
-    for (int i = 1; i < n; ++i) {
-      auto& p = poses[static_cast<std::size_t>(i)];
-      p.p += step.segment<3>(6 * i);
-      p.q = (p.q * expQuat(step.segment<3>(6 * i + 3))).normalized();
+    bool accepted = false;
+    for (int attempt = 0; attempt < 6; ++attempt) {
+      std::vector<Eigen::Triplet<double>> damped = triplets;
+      for (int d = 0; d < dim; ++d) damped.emplace_back(d, d, lambda);
+      Eigen::SparseMatrix<double> H(dim, dim);
+      H.setFromTriplets(damped.begin(), damped.end());
+      Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver(H);
+      if (solver.info() != Eigen::Success) {
+        lambda *= 10.0;
+        continue;
+      }
+      const Eigen::VectorXd step = -solver.solve(g);
+      if (!step.allFinite()) {
+        lambda *= 10.0;
+        continue;
+      }
+      std::vector<Pose3> trial = poses;
+      for (int i = 1; i < n; ++i) {
+        auto& p = trial[static_cast<std::size_t>(i)];
+        p.p += step.segment<3>(6 * i);
+        p.q = (p.q * expQuat(step.segment<3>(6 * i + 3))).normalized();
+      }
+      const double next_cost = costOf(trial);
+      if (next_cost <= cost) {
+        poses = std::move(trial);
+        cost = next_cost;
+        lambda = std::max(1e-6, lambda * 0.5);
+        accepted = true;
+        if (step.norm() < 1e-6) it = iterations;
+        break;
+      }
+      lambda *= 10.0;
     }
-    if (step.norm() < 1e-6) break;
+    if (!accepted) break;
   }
   double sse = 0.0;
   std::size_t valid = 0;
@@ -405,7 +451,40 @@ double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge
 IcpResult2D icpAlign2D(const std::vector<Vec2>& source, const std::vector<Vec2>& target,
                        int max_iters, double max_corr_dist) {
   IcpResult2D out;
-  if (source.size() < 3 || target.size() < 3) return out;
+  if (source.size() < 3 || target.size() < 3 || !(max_corr_dist > 0.0)) return out;
+  const auto cellKey = [](std::int64_t cx, std::int64_t cy) {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) |
+           static_cast<std::uint64_t>(static_cast<std::uint32_t>(cy));
+  };
+  const double inv_cell = 1.0 / max_corr_dist;
+  std::unordered_map<std::uint64_t, std::vector<std::size_t>> grid;
+  grid.reserve(target.size());
+  for (std::size_t i = 0; i < target.size(); ++i) {
+    const auto cx = static_cast<std::int64_t>(std::floor(target[i].x() * inv_cell));
+    const auto cy = static_cast<std::int64_t>(std::floor(target[i].y() * inv_cell));
+    grid[cellKey(cx, cy)].push_back(i);
+  }
+  const auto nearest = [&](const Vec2& pw, Vec2& best_q, double& best_d) {
+    best_d = max_corr_dist;
+    bool found = false;
+    const auto cx = static_cast<std::int64_t>(std::floor(pw.x() * inv_cell));
+    const auto cy = static_cast<std::int64_t>(std::floor(pw.y() * inv_cell));
+    for (std::int64_t dx = -1; dx <= 1; ++dx) {
+      for (std::int64_t dy = -1; dy <= 1; ++dy) {
+        const auto it = grid.find(cellKey(cx + dx, cy + dy));
+        if (it == grid.end()) continue;
+        for (std::size_t idx : it->second) {
+          const double d = (pw - target[idx]).norm();
+          if (d < best_d) {
+            best_d = d;
+            best_q = target[idx];
+            found = true;
+          }
+        }
+      }
+    }
+    return found;
+  };
   Pose2 tf;
   for (int it = 0; it < max_iters; ++it) {
     const double c = std::cos(tf.yaw), s = std::sin(tf.yaw);
@@ -415,18 +494,9 @@ IcpResult2D icpAlign2D(const std::vector<Vec2>& source, const std::vector<Vec2>&
     std::vector<Vec2> P, Q;
     for (const Vec2& p : source) {
       const Vec2 pw = R * p + t;
-      double best_d = max_corr_dist;
       Vec2 best_q = Vec2::Zero();
-      bool found = false;
-      for (const Vec2& q : target) {
-        const double d = (pw - q).norm();
-        if (d < best_d) {
-          best_d = d;
-          best_q = q;
-          found = true;
-        }
-      }
-      if (found) {
+      double best_d = max_corr_dist;
+      if (nearest(pw, best_q, best_d)) {
         P.push_back(pw);
         Q.push_back(best_q);
       }
@@ -462,9 +532,9 @@ IcpResult2D icpAlign2D(const std::vector<Vec2>& source, const std::vector<Vec2>&
   int cnt = 0;
   for (const Vec2& p : source) {
     const Vec2 pw = R * p + Vec2(tf.x, tf.y);
+    Vec2 best_q = Vec2::Zero();
     double best_d = max_corr_dist;
-    for (const Vec2& q : target) best_d = std::min(best_d, (pw - q).norm());
-    if (best_d < max_corr_dist) {
+    if (nearest(pw, best_q, best_d)) {
       sse += sq(best_d);
       ++cnt;
     }

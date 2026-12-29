@@ -212,9 +212,10 @@ bool CbbaAgent::receive(const Message& m) {
   if (m.done.size() != done_.size()) return false;  // malformed or from another auction
   for (std::size_t j = 0; j < done_.size(); ++j) done_[j] = done_[j] || m.done[j];
   if (k < 0 || m.winner.size() != lanes_.size() || m.bid.size() != lanes_.size()) return false;  // not for this auction
-  if (newest_.size() <= static_cast<std::size_t>(k)) newest_.resize(static_cast<std::size_t>(k) + 1, -1.0);
-  if (m.stamp < newest_[static_cast<std::size_t>(k)]) return false;  // a stale copy: newer claims already heard
-  newest_[static_cast<std::size_t>(k)] = m.stamp;
+  if (const auto [it, fresh] = newest_.emplace(k, m.stamp); !fresh) {
+    if (m.stamp < it->second) return false;  // a stale copy: newer claims already heard
+    it->second = m.stamp;
+  }
   for (std::size_t j = 0; j < lanes_.size(); ++j) {
     if (done_[j]) continue;
     if (m.winner[j] == k) {  // the sender's own claim

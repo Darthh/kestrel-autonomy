@@ -28,6 +28,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
+from kestrel_tools.metrics import CHI2_95_2D  # noqa: E402
 from kestrel_tools.runner import find_sim  # noqa: E402
 
 STREET_LEN = 120.0
@@ -35,7 +36,6 @@ WALL_THICKNESS = 30.0
 WALL_HEIGHT = 60.0
 START_OFFSET = -60.0
 END_OFFSET = STREET_LEN + 60.0
-CHI2_95_2D = 2.447746830680816  # sqrt(chi2.ppf(0.95, df=2))
 EXIT_WINDOW_S = 15.0
 
 

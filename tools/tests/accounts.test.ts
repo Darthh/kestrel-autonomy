@@ -134,6 +134,7 @@ test("bad details, other sites, floods and a mail failure are refused", async ()
   const down = site();
   down.delivers = false;
   assert.equal((await down.ask("/api/auth/register", { email: "a@b.co", password: PASSWORD })).status, 502);
+  assert.equal((await down.env.DB.prepare("SELECT count FROM RateLimit WHERE key = 'code:all'").first())!.count, 0);
   assert.equal((await s.ask("/api/nothing")).status, 404);
 });
 

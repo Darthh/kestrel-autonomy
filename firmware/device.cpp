@@ -1,5 +1,6 @@
 #include "device.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -16,7 +17,7 @@ NavState deviceStart() { return NavState{}; }
 MatN deviceStartCov() { return defaultStartCov(); }
 
 Device::Device(Emit emit, void* context, int estimate_every)
-    : emit_(emit), context_(context), estimate_every_(estimate_every), filter_(deviceParams(), deviceStart(), deviceStartCov()) {}
+    : emit_(emit), context_(context), estimate_every_(std::max(1, estimate_every)), filter_(deviceParams(), deviceStart(), deviceStartCov()) {}
 
 void Device::receive(std::uint8_t byte) {
   if (byte != 0) {
