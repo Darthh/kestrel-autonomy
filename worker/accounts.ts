@@ -189,7 +189,10 @@ async function register(env: Env, request: Request, body: Record<string, unknown
     (r) => r.ok || (console.error("Resend answered", r.status), false),
     () => false,
   );
-  if (!sent) throw new Refusal("Could not send the email. Try again in a minute.", 502);
+  if (!sent) {
+    await env.DB.prepare("UPDATE RateLimit SET count = MAX(0, count - 1) WHERE key = 'code:all'").run();
+    throw new Refusal("Could not send the email. Try again in a minute.", 502);
+  }
   return json({ challenge, email });
 }
 
