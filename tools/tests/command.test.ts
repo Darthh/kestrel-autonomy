@@ -16,7 +16,7 @@ import {
 import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.ts";
 import { clock } from "../../dashboard/live/geography.ts";
 import { guidePosition } from "../../dashboard/live/tutorial.ts";
-import { pickerWindow, pressWatch } from "../../dashboard/live/motion.ts";
+import { pickerWindow, pressWatch, refill } from "../../dashboard/live/motion.ts";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.ts";
 import {
   countries,
@@ -590,6 +590,29 @@ test("a list is not redrawn while one of its buttons is held down", () => {
   send("pointerdown");
   now = 1500; // let go outside the window, say
   assert.equal(pressed(), false);
+});
+
+test("a list drawn anew keeps the keyboard on the same row, wherever that is now", () => {
+  const real = globalThis.document,
+    page = { activeElement: null as unknown };
+  const row = (dataset: object) => {
+    const e = { dataset, focus: () => (page.activeElement = e) };
+    return e;
+  };
+  let rows = [row({ event: "3" }), row({ event: "2" })];
+  const list = { contains: (e: unknown) => rows.includes(e as any), querySelectorAll: () => rows, replaceChildren: (...next: typeof rows) => (rows = next) };
+  const fill = (...next: typeof rows) => (refill(list as any, next as any), page.activeElement);
+  try {
+    globalThis.document = page as any;
+    rows[1].focus();
+    const next = [row({}), row({ event: "4" }), row({ event: "3" }), row({ event: "2" })];
+    assert.equal(fill(...next), next[3]);
+    const elsewhere = row({ event: "4" });
+    elsewhere.focus();
+    assert.equal(fill(row({ event: "4" })), elsewhere); // the keyboard was not in the list
+  } finally {
+    globalThis.document = real;
+  }
 });
 
 test("a finger can draw on the station's map", () => {

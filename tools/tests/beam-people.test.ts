@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { models, proxy, specs } from "../../dashboard/live/airframes.ts";
 import type { World } from "../../dashboard/live/beam-flight.ts";
 import { LANDMARKS } from "../../dashboard/live/beam-labels.ts";
-import { Track } from "../../dashboard/live/beam-people.ts";
+import { People, Track } from "../../dashboard/live/beam-people.ts";
 import { STYLES, Tour, tours } from "../../dashboard/live/beam-tours.ts";
 
 const DAY = 86400_000,
@@ -125,4 +125,91 @@ test("a pilot who begins again elsewhere is there at once", () => {
   assert.equal(track.at(330)![0], 5000);
   track.add(90, [1, 1, 1, 0, 0, 0], 340); // an old report changes nothing
   assert.equal(track.at(330)![0], 5000);
+});
+
+/** The people of a page that is connected, without a page or a server. */
+function connected() {
+  const sent: unknown[] = [],
+    closed: Socket[] = [];
+  class Socket {
+    readyState = 1;
+    declare onmessage: (e: { data: string }) => void;
+    declare onclose: () => void;
+    send = (message: string) => void sent.push(JSON.parse(message));
+    close() {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      closed.push(this);
+      this.onclose();
+    }
+  }
+  const element = () => ({ append() {}, remove() {}, style: {} });
+  Object.assign(globalThis, { WebSocket: Socket, window: globalThis, location: { origin: "https://localhost" }, document: { createElement: element, getElementById: element } });
+  const people = Object.create(People.prototype) as People;
+  Object.assign(people, { pilots: new Map(), socket: null, wanted: true, tries: 0, again: 0, dead: 0, told: "", sent: 0, area: "san-diego", scene: {} });
+  people.add(-1, "Pilot 1000").tour = {} as Tour;
+  people.open();
+  const say = (news: object) => (people.socket as unknown as Socket).onmessage({ data: JSON.stringify(news) });
+  say({ you: 1, name: "Guest 1", server: "B2", places: 10, people: [] });
+  return { people, sent, closed, say };
+}
+
+test("one's place goes out only while someone else is there, and at once when they come", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { people, sent, say } = connected(),
+    flight = { id: "mavic3", p: [1, 2, 3], yaw: 0, pitch: 0, roll: 0 } as any;
+  people.report(flight, 5000);
+  assert.equal(sent.length, 0); // the AI pilots do not listen
+  say({ join: 7, name: "Guest 7" });
+  people.report(flight, 5001);
+  people.report(flight, 5090);
+  assert.equal(sent.length, 1);
+  say({ join: 8, name: "Guest 8" });
+  people.report(flight, 5091); // the same place, and too soon but for the one who has just come
+  assert.equal(sent.length, 2);
+  say({ leave: 7 });
+  say({ leave: 8 });
+  people.report(flight, 9000);
+  assert.equal(sent.length, 2);
+});
+
+test("a connection on which not even a pong comes is closed and opened anew", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { people, closed } = connected(),
+    first = people.socket as any;
+  for (let s = 0; s < 120; s += 30) {
+    t.mock.timers.tick(30_000);
+    first.onmessage({ data: "pong" });
+  }
+  assert.equal(closed.length, 0);
+  t.mock.timers.tick(64_000);
+  assert.equal(closed.length, 0);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(closed, [first]);
+  t.mock.timers.tick(1000); // it comes back within the second
+  assert.ok(people.socket && (people.socket as any) !== first);
+});
+
+test("an aircraft that did not load is asked for again after a while, not in every picture", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  const { people } = connected();
+  let asked = 0;
+  const pilot = people.pilots.get(-1)!;
+  Object.assign(pilot, {
+    aircraft: "mq9",
+    flight: { id: "mq9", p: [0, 100, 0], size: 20 },
+    tag: { style: {}, lastChild: {} },
+    craft: { id: "", load: async (id: string) => ((pilot.craft!.id = id), asked++, assert.fail("no file")) },
+  });
+  const look = async () => {
+    people.show({ eye: [0, 0, 0], right: [1, 0, 0], up: [0, 0, 1], forward: [0, 1, 0], lens: [1, 1] } as any, 800, 600);
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  for (let i = 0; i < 5; i++) await look();
+  assert.equal(asked, 1);
+  t.mock.timers.tick(5000);
+  await look();
+  assert.equal(asked, 2);
 });

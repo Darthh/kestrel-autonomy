@@ -16,6 +16,15 @@ export function pressWatch(page: EventTarget = window, now = () => performance.n
   return () => now() - since < 1000;
 }
 
+/** Replace what is in `root`, and give the keyboard's focus back to the same row or button: the one with the same
+ *  data attributes. */
+export function refill(root: HTMLElement, content: string | Node[]) {
+  const at = root.contains(document.activeElement) ? JSON.stringify((document.activeElement as HTMLElement).dataset) : "{}";
+  if (typeof content === "string") root.innerHTML = content;
+  else root.replaceChildren(...content);
+  if (at !== "{}") [...root.querySelectorAll<HTMLElement>("*")].find((e) => JSON.stringify(e.dataset) === at)?.focus({ preventScroll: true });
+}
+
 export function slidingUnderline(nav: HTMLElement, header: HTMLElement): () => void {
   const pill = document.createElement("span");
   pill.className = "nav-pill";

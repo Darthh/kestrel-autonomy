@@ -1,4 +1,4 @@
-import { pressWatch } from "./motion.ts";
+import { pressWatch, refill } from "./motion.ts";
 // Kestrel live ground station: drives the WebAssembly LiveSession (apps/kestrel_live_wasm.cpp)
 // and draws it on a canvas. North is up, east is right.
 
@@ -423,10 +423,9 @@ interface Sample {
       scrub.max = String(Math.max(1, Math.floor(state.t)));
       scrub.value = String(Math.floor(state.t));
     }
-    const ul = $("#drones");
-    ul.textContent = "";
-    state.agents.forEach((a, i) => {
+    refill($("#drones"), state.agents.map((a, i) => {
       const li = document.createElement("li");
+      li.dataset.drone = String(i);
       li.setAttribute("aria-selected", String(i === selected));
       li.tabIndex = 0;
       li.onclick = () => { selected = i; renderPanel(); };
@@ -455,8 +454,8 @@ interface Sample {
         if (a.task >= 0) chips.append(chip("tracking V" + a.task, "note"));
       }
       li.append(head, sub, chips);
-      ul.append(li);
-    });
+      return li;
+    }));
     $("#chart-title").textContent = "Navigation error · drone " + selected;
     drawChart();
   }

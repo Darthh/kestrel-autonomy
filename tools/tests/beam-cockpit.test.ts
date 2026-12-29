@@ -57,3 +57,14 @@ test("Q climbs and E descends, the side arrows turn, and the other two do nothin
   assert.deepEqual(["KeyQ", "KeyE", "ArrowLeft", "ArrowRight"].map((code) => held(code).turn), [0, 0, -1, 1]);
   for (const code of ["ArrowUp", "ArrowDown"]) assert.deepEqual(held(code), c.sticks);
 });
+
+test("only a gamepad with the standard layout flies, not a joystick that is plugged in", () => {
+  const c = cockpit({});
+  c.sticks = { forward: 0, right: 0, turn: 0, lift: 0 };
+  const pads: object[] = [{ connected: true, mapping: "", axes: [1, 1, 1, 1] }];
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { getGamepads: () => [null, ...pads] } });
+  assert.deepEqual(c.sample(), c.sticks);
+  pads.push({ connected: true, mapping: "standard", axes: [1, -1, 0, 0] });
+  const { turn, lift } = c.sample();
+  assert.deepEqual([turn, lift], [1, 1]);
+});

@@ -293,7 +293,7 @@ export class Cockpit {
   }
   /** Keys, sticks and gamepad together, laid out as in Ukraine Sim. */
   sample(): Input {
-    const pad = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.axes.length > 3);
+    const pad = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.mapping === "standard"); // any other device has its axes in another order
     const axis = (i: number) => {
       const raw = pad?.axes[i] ?? 0;
       return Math.sign(raw) * Math.max(0, (Math.abs(raw) - 0.1) / 0.9) ** 1.45;
