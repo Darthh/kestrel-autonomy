@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <optional>
+
+#include "kestrel/nav.hpp"
 
 namespace kestrel_ros {
 // A late or repeated sample must not move the next prediction's start time backwards.
@@ -13,6 +16,24 @@ T imuInterval(T stamp, std::optional<T>& last) {
   const T dt = last ? stamp - *last : 0;
   last = stamp;
   return dt;
+}
+
+// How many of the kept IMU samples came after `when`, all on one clock: a measurement's delay in filter steps.
+// Nothing for one older than they reach back, or from a clock that runs ahead of theirs.
+inline std::optional<int> stepsSince(const std::deque<std::uint64_t>& stamps_us, std::uint64_t when) {
+  if (stamps_us.empty() || when < stamps_us.front() || when > stamps_us.back() + 50000) return std::nullopt;
+  return static_cast<int>(std::count_if(stamps_us.begin(), stamps_us.end(), [when](std::uint64_t s) { return s > when; }));
+}
+
+// What turns a px4_msgs VehicleOdometry velocity into the body frame (forward, right, down). A velocity in the
+// frame of its pose (NED, or level with a heading of its own) turns by the message's own attitude `q`.
+// Nothing when the frame is unknown or the attitude is missing.
+inline std::optional<kestrel::Quat> velocityToBody(int velocity_frame, int pose_frame, const kestrel::Quat& q) {
+  constexpr int kNed = 1, kFrd = 2, kBodyFrd = 3;  // VELOCITY_FRAME_*; POSE_FRAME_NED and _FRD have the same numbers
+  if (velocity_frame == kBodyFrd) return kestrel::Quat::Identity();
+  if ((velocity_frame != kNed && velocity_frame != kFrd) || velocity_frame != pose_frame) return std::nullopt;
+  if (!q.coeffs().allFinite() || std::abs(q.norm() - 1.0) > 0.01) return std::nullopt;
+  return q.normalized().conjugate();
 }
 
 // PX4 external-vision quality (0..100): 0 when stale, nonfinite or losing all updates; otherwise

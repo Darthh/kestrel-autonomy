@@ -441,6 +441,7 @@ struct AgentSim::State : NavChannel {
     tick_every = every(spec.imu_rate, kTickRate);
     steps = std::lround(s.duration / dt);
     vo_delay_steps = static_cast<int>(std::lround(truth_spec.vo_delay / dt));
+    vo_stamp_steps = static_cast<int>(std::lround(spec.vo_delay / dt));
     next_vo_step = vo_every;
     battery = vehicle.battery().usable();
     camera_every = every(spec.imu_rate, kCameraRate);
@@ -605,7 +606,8 @@ struct AgentSim::State : NavChannel {
   double dt = 0.005;
   long gps_every = 1, baro_every = 1, mag_every = 1, vo_every = 1, drag_every = 1, range_every = 1, terrain_every = 1;
   long control_every = 1, tick_every = 1, steps = 0;
-  int vo_delay_steps = 0;
+  int vo_delay_steps = 0;  // how late a frame comes
+  int vo_stamp_steps = 0;  // how late the filter takes it to be
 
   long k = 0;
   bool over = false;
@@ -1717,7 +1719,7 @@ bool AgentSim::State::step() {
         const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
         const double position_sigma = std::sqrt(nav->cov().topLeftCorner<2, 2>().trace() / 2);
         if (const auto& v = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), position_sigma, terrain)) {
-          seen = voMeasurement(v->v, 1.0, vo_delay_steps + static_cast<int>(vo_every / 2));
+          seen = voMeasurement(v->v, 1.0, vo_stamp_steps + static_cast<int>(vo_every / 2));
           seen->R = v->cov;
         }
         const TruthState& x = vehicle.truth();
@@ -1735,7 +1737,7 @@ bool AgentSim::State::step() {
         look_p = x.p;
         look_q = x.q;
       } else if (const auto z = camera_model ? camera_model(tn, vehicle.truth(), contrast) : vehicle.voVelocity()) {
-        seen = voMeasurement(*z, spec.vo_sigma, vo_delay_steps);
+        seen = voMeasurement(*z, spec.vo_sigma, vo_stamp_steps);
       }
       if (seen) {
         Vec3 z = seen->z;

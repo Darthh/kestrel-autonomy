@@ -1659,7 +1659,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `duration`, `altitude`, `cruise_speed` | 600 s, 40 m, 10 m/s | Run length and flight profile |
+| `duration`, `altitude`, `cruise_speed` | 600 s, 40 m, 10 m/s | Run length and flight profile. With `safety_monitor` on, altitude and waypoint heights start at 8.5 m: the monitor holds 8 m |
 | `imu_profile` | `default` | `rotors` selects the [RotorS ADIS16448 sensor model](RECORDINGS.md#simulating-imu-drift), `mems` the [errors a datasheet's noise leaves out](#realistic-imu-errors). Explicit IMU settings override the profile. |
 | `imu_noise_scale` | 1 | The filters' IMU noise is this many times the simulated IMU's (1 to 1000) |
 | `accel_scale`, `gyro_scale`, `imu_misalign` | 0, 0, 0° | 1σ scale error of each axis (a fraction) and tilt of each sensing axis |

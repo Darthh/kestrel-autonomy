@@ -504,6 +504,8 @@ class MissionServer {
   // Puts an uploaded geofence into force before it is accepted (an empty one clears it), and throws
   // PlanError to refuse it. Without this, a fence that reads correctly is only stored.
   std::function<void(const std::vector<MissionItemInt>&)> use_fence;
+  // Checks an uploaded plan further than that it reads correctly: throws PlanError to refuse it.
+  std::function<void(const std::vector<MissionItemInt>&)> use_plan;
   // Handles one frame from the ground station; `seq` is the link's sequence counter.
   Reply handle(const Frame& frame, std::uint8_t& seq);
   const std::vector<MissionItemInt>& mission() const { return lists_[0]; }

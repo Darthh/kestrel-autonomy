@@ -575,11 +575,15 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
 }
 
 bool Mission::usesTrajectory() const {
-  return s_.trajectory == "minsnap" && !vtol_ && !map_ && !external_tasks_ && zones_.empty() && s_.gps_jammers.empty();
+  return s_.trajectory == "minsnap" && !vtol_ && !external_tasks_ && !detours();
 }
 
 bool Mission::fliesThrough() const {
-  return s_.trajectory == "flythrough" && zones_.empty() && s_.gps_jammers.empty() && !map_;
+  return s_.trajectory == "flythrough" && !detours();
+}
+
+bool Mission::detours() const {
+  return map_ || !zones_.empty() || !s_.gps_jammers.empty() || (s_.nav_aware_routing && !s_.map_featureless.empty());
 }
 
 Vec3 Mission::legStart(std::size_t i) const { return i > 0 ? waypoints_[i - 1] : plan_start_; }

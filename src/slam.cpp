@@ -111,11 +111,9 @@ double optimizePoseGraph(std::vector<Pose2>& poses, const std::vector<PoseEdge>&
     const Pose2 pred = between(poses[static_cast<std::size_t>(e.from)], poses[static_cast<std::size_t>(e.to)]);
     return {pred.x - e.meas.x, pred.y - e.meas.y, wrapPi(pred.yaw - e.meas.yaw)};
   };
-  double rms = 0.0;
   for (int it = 0; it < iterations; ++it) {
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(dim, dim);
     Eigen::VectorXd g = Eigen::VectorXd::Zero(dim);
-    double sse = 0.0;
     for (const PoseEdge& e : edges) {
       if (e.from < 0 || e.from >= n || e.to < 0 || e.to >= n || e.from == e.to) continue;
       const auto& a = poses[static_cast<std::size_t>(e.from)];
@@ -131,7 +129,6 @@ double optimizePoseGraph(std::vector<Pose2>& poses, const std::vector<PoseEdge>&
              0,  0, 1;
       const Eigen::Vector3d r = residualOf(e);
       const Eigen::Vector3d w(e.w_xy, e.w_xy, e.w_yaw);
-      sse += r.cwiseAbs2().dot(w);
       const int ia = 3 * e.from, ib = 3 * e.to;
       const Eigen::Matrix3d W = w.asDiagonal();
       H.block<3, 3>(ia, ia) += Ja.transpose() * W * Ja;
@@ -141,7 +138,6 @@ double optimizePoseGraph(std::vector<Pose2>& poses, const std::vector<PoseEdge>&
       g.segment<3>(ia) += Ja.transpose() * W * r;
       g.segment<3>(ib) += Jb.transpose() * W * r;
     }
-    rms = std::sqrt(sse / static_cast<double>(3 * edges.size()));
     H.block<3, 3>(0, 0) += Eigen::Matrix3d::Identity() * 1e9;  // anchor pose 0
     H.diagonal().array() += 1e-6;
     const Eigen::VectorXd step = -H.ldlt().solve(g);
@@ -162,8 +158,7 @@ double optimizePoseGraph(std::vector<Pose2>& poses, const std::vector<PoseEdge>&
     sse += r.cwiseAbs2().dot(Eigen::Vector3d(e.w_xy, e.w_xy, e.w_yaw));
     ++valid;
   }
-  rms = valid > 0 ? std::sqrt(sse / static_cast<double>(3 * valid)) : 0.0;
-  return rms;
+  return valid > 0 ? std::sqrt(sse / static_cast<double>(3 * valid)) : 0.0;
 }
 
 double optimizeLocalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmarks,
@@ -339,9 +334,9 @@ void loadMap(const std::string& path, KeyframeIndex& index, std::vector<Pose2>& 
 }
 
 double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge3>& edges, int iterations) {
-  if (poses.size() < 2 || edges.empty()) return 0.0;
   const int n = static_cast<int>(poses.size());
   const int dim = 6 * n;
+  if (dim < 12 || edges.empty()) return 0.0;
   const auto residualOf = [&](const PoseEdge3& e) -> Eigen::Matrix<double, 6, 1> {
     const auto& a = poses[static_cast<std::size_t>(e.from)];
     const auto& b = poses[static_cast<std::size_t>(e.to)];
@@ -560,7 +555,9 @@ double estimateTimeOffset(const std::vector<double>& t_cam, const std::vector<do
     return (1.0 - u) * imu_rate[idx - 1] + u * imu_rate[idx];
   };
   double best_td = 0.0, best_corr = -std::numeric_limits<double>::infinity();
-  for (double td = -max_offset_s; td <= max_offset_s + 1e-12; td += step_s) {
+  const int steps = static_cast<int>(2.0 * max_offset_s / step_s + 1e-9);
+  for (int k = 0; k <= steps; ++k) {
+    const double td = -max_offset_s + k * step_s;
     double sum_xy = 0.0, sum_x2 = 0.0, sum_y2 = 0.0;
     for (std::size_t i = 0; i < t_cam.size(); ++i) {
       const double x = cam_rate[i];

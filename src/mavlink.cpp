@@ -305,6 +305,7 @@ MissionServer::Reply MissionServer::handle(const Frame& frame, std::uint8_t& seq
     try {
       if (type == 0) {
         toFlightPlan(items, 0.0, 0.0);  // only to check it
+        if (use_plan) use_plan(items);
       } else {
         toFenceAreas(items, 0.0, 0.0);
         if (use_fence) use_fence(items);
