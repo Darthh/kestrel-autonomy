@@ -79,12 +79,13 @@ test("the intro overlay fades after 1.6s, or leaves on the first key, click or t
   }
 });
 
-test("the landing page opens with the same black-and-white Kestrel intro as kestrelintelligence.com", () => {
+test("the intro uses only the KESTREL lettering from the landing page logo", () => {
   const html = readFileSync(new URL("index.html", root), "utf8");
   const css = readFileSync(new URL("home.css", root), "utf8");
   const overlay = html.match(/<div id="intro-overlay"[\s\S]*?<\/div><\/div><\/div>/)![0];
-  assert.ok(overlay.includes('viewBox="0 0 846.47 194.011"'), "the Kestrel wordmark, not the Kestrel Autonomy lockup");
-  assert.ok(!overlay.includes("Autonomy") && !overlay.includes("kestrel-autonomy"));
+  const logo = readFileSync(new URL("live/assets/kestrel-autonomy.svg", root), "utf8");
+  assert.ok(logo.includes('<path id="wordmark"'));
+  assert.ok(overlay.includes('href="live/assets/kestrel-autonomy.svg?v=wing-k#wordmark"'));
   assert.match(html, /<script src="intro-head\.js"><\/script>/);
   assert.match(html, /<noscript><style>#intro-overlay\{display:none!important\}<\/style><\/noscript>/);
   for (const rule of [
