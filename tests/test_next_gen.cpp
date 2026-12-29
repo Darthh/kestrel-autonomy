@@ -156,6 +156,12 @@ TEST(NextGen, Sparse3dPoseGraphIcpTimeOffsetAndInverseDepth) {
 
   const Vec3 pt = inverseDepthToPoint({Vec3(1, 2, 3), Quat::Identity()}, 0.5, -0.25, 0.1);
   EXPECT_TRUE(pt.isApprox(Vec3(6.0, -0.5, 13.0), 1e-12));
+
+  // Extreme corner barrel distortion must return finite coordinates without oscillating/diverging.
+  CameraCalib fisheye;
+  fisheye.k1 = -0.8;
+  fisheye.k2 = 0.0;
+  EXPECT_TRUE(fisheye.undistort(Vec2(320.0, 240.0)).allFinite());
 }
 
 TEST(NextGen, RosetteLidarWeatherDropoutAndCubicBSpline) {

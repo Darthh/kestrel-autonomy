@@ -64,7 +64,8 @@ std::vector<std::uint8_t> encode(const Frame& frame, Signing* signing = nullptr)
 // incompatibility flags it does not support. A signed frame is read; Signing::check verifies it.
 class Parser {
  public:
-  void feed(const std::uint8_t* data, std::size_t size) { buf_.insert(buf_.end(), data, data + size); }
+  static constexpr std::size_t kMaxBuffer = 65536;
+  void feed(const std::uint8_t* data, std::size_t size);
   std::optional<Frame> next();  // the next good frame in what was fed, if a whole one is there
   void clear() { buf_.clear(); }  // drop a partial frame, e.g. before a datagram from another sender
   std::size_t dropped() const { return dropped_; }

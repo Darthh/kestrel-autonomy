@@ -6,6 +6,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -82,7 +83,7 @@ class CbbaAgent {
   std::vector<int> path_;
   int progress_lane_ = -1;
   Vec2 progress_exit_ = Vec2::Zero();
-  std::vector<double> newest_;  // newest stamp heard from each agent
+  std::unordered_map<int, double> newest_;  // newest stamp heard from each agent
 };
 
 // Cooperative ranging without double counting. Ranging to the same anchor every second

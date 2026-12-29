@@ -97,6 +97,13 @@ TEST(Mavlink, DropsCorruptedFramesAndResyncsOnTheNext) {
   }
   EXPECT_EQ(seqs, (std::vector<int>{0, 2}));
   EXPECT_GE(p.dropped(), 2u);
+
+  // Oversized garbage input must stay capped and count dropped bytes instead of growing unboundedly.
+  Parser capped;
+  const std::vector<std::uint8_t> junk(Parser::kMaxBuffer + 1024, 0xAA);
+  capped.feed(junk.data(), junk.size());
+  EXPECT_GE(capped.dropped(), 1024u);
+  EXPECT_FALSE(capped.next().has_value());
 }
 
 TEST(Mavlink, RejectsUnknownIncompatibilityFlagsAndReadsSignedFrames) {

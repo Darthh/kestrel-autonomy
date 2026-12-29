@@ -103,6 +103,25 @@ def test_renderer_bridge_and_profile_library(tmp_path: Path):
     assert ok_resp.ok and ok_resp.v_body == (1.0, 0.0, 0.0)
     assert not dark_resp.ok and dark_resp.quality == 0
 
+    import socket
+    import threading
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        port = srv.getsockname()[1]
+
+        def close_now():
+            conn, _ = srv.accept()
+            conn.close()
+
+        t = threading.Thread(target=close_now, daemon=True)
+        t.start()
+        eof_resp = renderer_bridge.RendererBridge(port=port).request_frame(
+            renderer_bridge.RenderFrameRequest(0.3, (0, 0, -10), (1, 0, 0, 0))
+        )
+        t.join(timeout=2.0)
+    assert not eof_resp.ok and eof_resp.quality == 0
+
     prof = profile_library.get_profile("icm42688p")
     assert prof.frozen and prof.gyro_noise < profile_library.get_profile("bmi088").gyro_noise
     rng = np.random.default_rng(1)

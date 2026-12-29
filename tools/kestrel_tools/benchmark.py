@@ -12,8 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
-import resource
 import shutil
 import subprocess
 import sys
@@ -28,7 +28,6 @@ import numpy as np
 from . import mcap_export, metrics, runner
 
 SCHEMA_VERSION = "kestrel-benchmark-v1"
-CHI2_95_2D = 2.447746830680816
 SCENARIO_ALIASES = {
     "urban_canyon": "env_high_rise",
     "urban_street": "env_high_rise",
@@ -42,14 +41,6 @@ BUILTIN_FILTERS = {
     "kestrel_ukf": "ukf",
     "kestrel_iekf": "iekf",
 }
-
-
-def _git_commit() -> str:
-    try:
-        return subprocess.check_output(["git", "-C", str(runner.ROOT), "rev-parse", "--short", "HEAD"],
-                                       text=True, stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
 
 
 def _classify_outcome(outcome: str) -> str:
@@ -90,7 +81,7 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
                 recovery_time = float(t[idx] - t[int(bad_idx[0])])
                 break
     jumps = np.linalg.norm(np.diff(est, axis=0), axis=1) if len(est) > 1 else np.zeros(1)
-    outside_bound_s = float(np.sum(err_h > CHI2_95_2D * sig_h) * dt)
+    outside_bound_s = float(np.sum(err_h > metrics.CHI2_95_2D * sig_h) * dt)
     end_t = float(run.summary.get("end_time", t[-1] - t[0] if len(t) else 0.0))
 
     out = {
@@ -252,9 +243,17 @@ class Benchmark:
                         for ov in [*base_ov, f"filter={filt}"]:
                             cmd.extend(["--set", ov])
                         t0 = time.perf_counter()
-                        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, env=runner.ENVIRONMENT)
+                        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, env=runner.ENVIRONMENT)
+                        if hasattr(os, "wait4"):
+                            _, status, ru = os.wait4(proc.pid, 0)
+                            returncode = os.waitstatus_to_exitcode(status)
+                            rss_mb = ru.ru_maxrss / (1024.0 * (1024.0 if sys.platform == "darwin" else 1.0))
+                        else:
+                            returncode = proc.wait()
+                            rss_mb = 0.0
                         wall = time.perf_counter() - t0
-                        rss_mb = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / (1024.0 * (1024.0 if sys.platform == "darwin" else 1.0))
+                        if returncode != 0:
+                            raise subprocess.CalledProcessError(returncode, cmd)
                         run = runner.load_run(run_dir, scenario=self.resolved, overrides=tuple(base_ov))
                         scored = score_run(run, recovery_tol_m=self.recovery_tol_m, recovery_dwell_s=self.recovery_dwell_s,
                                            wall_s=wall, peak_mem_mb=rss_mb)
@@ -310,7 +309,7 @@ class Benchmark:
             "holdout_sensors": self.holdout_sensors,
             "hardware": platform.machine(),
             "python_version": platform.python_version(),
-            "git_commit": _git_commit(),
+            "git_commit": runner.git_commit(),
             "input_hashes": input_hashes,
         }
         return BenchmarkResult(manifest=manifest, rows=rows, summary=summary)

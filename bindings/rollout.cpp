@@ -43,7 +43,8 @@ py::array_t<double> predict(const std::string& profile, const Table& states, con
       rotors.shape(0) != states.shape(0))
     throw std::invalid_argument("expected N x 13 states and N x rotors inputs");
   for (const int i : starts)
-    if (i < 0 || i + horizon > states.shape(0)) throw std::out_of_range("a start leaves too few rows for the horizon");
+    if (i < 0 || static_cast<py::ssize_t>(i) + horizon > states.shape(0))
+      throw std::out_of_range("a start leaves too few rows for the horizon");
   py::array_t<double> result({static_cast<py::ssize_t>(starts.size()), static_cast<py::ssize_t>(horizon), static_cast<py::ssize_t>(kState)});
   const double *x = states.data(), *u = rotors.data();
   std::vector<double> giving;  // the commands of the whole recording through the motor lag

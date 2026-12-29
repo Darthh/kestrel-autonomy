@@ -289,7 +289,7 @@ MapImage CameraNav::overhead(const NavState& estimate, const Terrain& terrain, d
         }
         const double off = (sq(pixel.x() - lens.cx) + sq(pixel.y() - lens.cy)) / (sq(lens.cx) + sq(lens.cy));
         const auto x = static_cast<std::size_t>(std::lround(pixel.x())), y = static_cast<std::size_t>(std::lround(pixel.y()));
-        sum += frame_.pixels[y * static_cast<std::size_t>(lens.width) + x] / (1.0 - spec_.vignette * off);
+        sum += frame_.pixels[y * static_cast<std::size_t>(lens.width) + x] / std::max(0.05, 1.0 - spec_.vignette * off);
       }
       out.values.push_back(sum / (255.0 * kSub * kSub));
     }

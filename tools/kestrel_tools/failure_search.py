@@ -14,14 +14,6 @@ import numpy as np
 from . import metrics, runner
 
 
-def _git_commit() -> str:
-    try:
-        return subprocess.check_output(["git", "-C", str(runner.ROOT), "rev-parse", "--short", "HEAD"],
-                                       text=True, stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-
-
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -53,7 +45,7 @@ def search_failures(scenario: str, out_dir: Path, *, trials: int = 8, master_see
     cfg_path = runner.scenario_path(scenario)
     base_cfg = runner.scenario_config(scenario)
     rng = np.random.default_rng(master_seed)
-    commit = _git_commit()
+    commit = runner.git_commit()
     cfg_hash = _sha256(cfg_path) if cfg_path.is_file() else ""
     saved = []
 

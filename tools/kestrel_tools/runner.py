@@ -26,6 +26,14 @@ ENVIRONMENT = dict(os.environ)
 CHECK_FAILED = 3  # the exit status of --check when the flight is fine but an expect_ line is not met
 
 
+def git_commit() -> str:
+    try:
+        return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
 class InvalidScenario(RuntimeError):
     """The simulator rejected the scenario before starting a run."""
 

@@ -125,7 +125,8 @@ std::optional<EntityState> decode(const std::uint8_t* data, std::size_t size) {
   }
   r.p = data + 140;
   e.capabilities = r.u32();
-  if (!e.velocity.allFinite() || !e.location.allFinite() || !e.orientation.allFinite() || !e.acceleration.allFinite()) {
+  if (!e.velocity.allFinite() || !e.location.allFinite() || !e.orientation.allFinite() || !e.acceleration.allFinite() ||
+      !e.angular_velocity.allFinite()) {
     return std::nullopt;
   }
   return e;
@@ -148,6 +149,7 @@ Vec3 geodeticToEcef(double lat_deg, double lon_deg, double h) {
 std::array<double, 3> ecefToGeodetic(const Vec3& x) {
   // Fixed-point iteration on latitude: millimetre-exact after a few rounds away from the poles.
   const double p = std::hypot(x.x(), x.y());
+  if (p < 1e-6) return {std::copysign(90.0, x.z()), 0.0, std::abs(x.z()) - kA * std::sqrt(1.0 - kE2)};
   double lat = std::atan2(x.z(), p * (1.0 - kE2)), h = 0.0;
   for (int i = 0; i < 6; ++i) {
     const double n = kA / std::sqrt(1.0 - kE2 * std::sin(lat) * std::sin(lat));

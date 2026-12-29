@@ -99,6 +99,10 @@ TEST(Dis, RejectsWhatIsNotAWholeEntityState) {
   e.location.x() = std::numeric_limits<double>::quiet_NaN();
   const auto nan = dis::encode(e);
   EXPECT_FALSE(dis::decode(nan.data(), nan.size()));
+  e = example();
+  e.angular_velocity.z() = std::numeric_limits<double>::infinity();
+  const auto inf_w = dis::encode(e);
+  EXPECT_FALSE(dis::decode(inf_w.data(), inf_w.size()));
   // Version 6 shares the layout, and trailing variable parameter records are skipped.
   other = b;
   other[0] = 6;
@@ -118,6 +122,9 @@ TEST(Dis, TimestampsCountPastTheHour) {
 
 TEST(Dis, Wgs84) {
   EXPECT_LT((dis::geodeticToEcef(0.0, 0.0, 0.0) - Vec3(6378137.0, 0.0, 0.0)).norm(), 1e-6);
+  const auto north = dis::ecefToGeodetic(dis::geodeticToEcef(90.0, 0.0, 125.0));
+  EXPECT_NEAR(north[0], 90.0, 1e-9);
+  EXPECT_NEAR(north[2], 125.0, 1e-6);
   EXPECT_NEAR(dis::geodeticToEcef(90.0, 0.0, 0.0).z(), 6356752.3142, 1e-3);  // semi-minor axis
   const auto g = dis::ecefToGeodetic(dis::geodeticToEcef(32.7767, -117.2283, 123.4));
   EXPECT_NEAR(g[0], 32.7767, 1e-10);
