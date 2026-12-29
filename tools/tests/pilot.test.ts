@@ -25,6 +25,7 @@ import {
   tilesAt,
 } from "../../dashboard/live/pilot-model.ts";
 import type { Drone, Flight } from "../../dashboard/live/pilot-model.ts";
+import { mapPlaces } from "../../dashboard/live/pilot-hud.ts";
 import { engine, needsEngine } from "./engine.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
@@ -37,6 +38,16 @@ map.engine = engine;
 const tiles = Array.from({ length: TILES ** 2 }, (_, tile) => tile);
 for (const tile of tiles) map.settle(tile, words("tile-" + tileName(tile)));
 const all = !engine ? [] : Array.from({ length: (WIDTH / BLOCK) ** 2 }, (_, i) => map.block(i % (WIDTH / BLOCK), Math.floor(i / (WIDTH / BLOCK)))!);
+
+test("the regional map starts with five bilingual cities and reveals smaller places in stages", () => {
+  const region = mapPlaces(WIDTH);
+  assert.equal(region.length, 5);
+  assert.ok(region.every((p) => ["city", "town"].includes(p.kind) && p.uk && p.name));
+  assert.ok(mapPlaces(28000).length > region.length);
+  assert.ok(!mapPlaces(28000).some((p) => p.kind === "village"));
+  assert.ok(mapPlaces(14000).some((p) => p.kind === "village"));
+  assert.equal(mapPlaces(8000).length, places.length);
+});
 
 test("Every airframe has its own limits, camera damping, field of view, zoom and tone", () => {
   const profiles = Object.values(drones);

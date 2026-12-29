@@ -59,6 +59,41 @@ function triangle(ctx: CanvasRenderingContext2D, x: number, y: number, color: st
   ctx.fill();
 }
 
+/** The viewing cone follows the camera, even when it looks away from the nose. */
+export function drawCone(c: CanvasRenderingContext2D, mx: number, my: number, yaw: number, half: number, reach: number, pixel = 1) {
+  c.save();
+  c.shadowBlur = 0;
+  const glow = c.createRadialGradient(mx, my, 0, mx, my, reach);
+  glow.addColorStop(0, "#ffffffb0");
+  glow.addColorStop(1, "#ffffff10");
+  c.fillStyle = glow;
+  c.strokeStyle = "#ffffffc0";
+  c.lineWidth = pixel;
+  c.beginPath();
+  c.moveTo(mx, my);
+  c.arc(mx, my, reach, yaw - half - Math.PI / 2, yaw + half - Math.PI / 2);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+
+export function drawArrow(c: CanvasRenderingContext2D, mx: number, my: number, heading: number, pixel = 1) {
+  c.save();
+  c.translate(mx, my);
+  c.rotate(heading);
+  c.scale(pixel, pixel);
+  c.beginPath();
+  for (const [px, py] of [[0, -11], [8, 10], [0, 5.5], [-8, 10]]) c.lineTo(px, py);
+  c.closePath();
+  c.fillStyle = "#ff6a3d";
+  c.strokeStyle = "#fff";
+  c.lineWidth = 1.8;
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+
 /** What a map shows: its middle and its width, in metres. */
 export interface MapView {
   size: number;

@@ -66,7 +66,7 @@ let hot = "wht";
 let sharp = 1,
   late = 0;
 /** Pixels to a unit of slope in the last picture, and its axes: what the camera's cross lies on follows from them. */
-let shown = { focal: 1, axes: [0, 0, 0, 0, 0, 0, 0, 0, 0] };
+let shown = { yaw: 0, focal: 1, axes: [0, 0, 0, 0, 0, 0, 0, 0, 0] };
 const modal = () =>
   $<HTMLDialogElement>("controls").open || $<HTMLDialogElement>("mapPanel").open || $<HTMLDialogElement>("brief").open;
 const visible = () => !document.hidden && !(window.frameElement as HTMLElement | null)?.hidden;
@@ -116,8 +116,8 @@ function draw(force = false, input = sticks) {
   camera.pitch += gust * Math.sin(f.time * 4.7);
   camera.zoom = look.zoom;
   scene.infrared = f.drone === drones.vbat && !!screen.dataset.ir;
-  const projection = (shown = scene.draw(f, camera));
-  const late = drawHud(f, camera.pitch, camera.roll, { ...projection, ...look, yaw: camera.yaw, throttle }, input, force);
+  shown = { ...scene.draw(f, camera), yaw: camera.yaw };
+  const late = drawHud(f, camera.pitch, camera.roll, { ...shown, ...look, throttle }, input, force);
   // A paused view still fills in the towns and streets that are being built.
   if ((scene.pending || late) && !running) refill();
 }
@@ -191,7 +191,7 @@ function refill() {
 function arrived() {
   if (running || !scene) return;
   if ($<HTMLDialogElement>("mapPanel").open) preview();
-  if ($<HTMLDialogElement>("brief").open) drawMap($<HTMLCanvasElement>("route"), f, null, true);
+  if ($<HTMLDialogElement>("brief").open) drawMap($<HTMLCanvasElement>("route"), f, shown, null, true);
   refill();
 }
 function resize() {
@@ -581,7 +581,7 @@ function preview() {
         (roof != null
           ? "Flat roof · " + Math.round(z - f.terrain.ground(pin.x, pin.y)) + " m above ground"
           : "Surface elevation " + Math.round(z) + " m");
-  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
+  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, shown, pin, false, mapView);
 }
 function openMap() {
   if (!scene) return;
@@ -609,7 +609,7 @@ $("mini").addEventListener(
 /** Zoom the overview about a point, or about the pin. */
 function zoomOverview(by: number, u = clamp((pin.x - mapView.x) / mapView.size, -0.5, 0.5), v = clamp((mapView.y - pin.y) / mapView.size, -0.5, 0.5)) {
   mapView = zoomMap(mapView, by, u, v, 1500, [WIDTH, WIDTH]);
-  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, pin, false, mapView);
+  mapLabels = drawMap($<HTMLCanvasElement>("overview"), f, shown, pin, false, mapView);
 }
 for (const [box, zoom] of [[$("mini"), small], [$("mapPanel"), zoomOverview]] as const)
   for (const button of box.querySelectorAll<HTMLButtonElement>(".zoom button"))
@@ -685,7 +685,7 @@ $("mission").onclick = $("direction").onclick = () => {
   $("extent").textContent = strike ? "2.4 km across" : "24 m";
   $("free").hidden = !f.mission;
   $<HTMLDialogElement>("brief").showModal();
-  drawMap($<HTMLCanvasElement>("route"), f, null, true);
+  drawMap($<HTMLCanvasElement>("route"), f, shown, null, true);
 };
 $("startMission").onclick = () => {
   $<HTMLDialogElement>("brief").close();

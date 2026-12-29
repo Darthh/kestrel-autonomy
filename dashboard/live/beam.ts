@@ -393,8 +393,14 @@ function listen() {
     $("places").append(button);
   }
   // On a small screen the instructions wait until they are asked for.
-  $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:701px) and (min-height:561px)").matches;
-  $<HTMLDetailsElement>("people").open = $<HTMLDetailsElement>("guide").open;
+  const roomy = matchMedia("(min-width:701px) and (min-height:561px)");
+  for (const id of ["guide", "people"]) {
+    const panel = $<HTMLDetailsElement>(id);
+    panel.open = roomy.matches;
+    roomy.addEventListener("change", () => {
+      if (!roomy.matches) panel.open = false;
+    });
+  }
   $("guide").hidden = false;
   $("where").textContent = `${AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.

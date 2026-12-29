@@ -1,7 +1,7 @@
 // KestrelBeam's maps from above, north up: the small one in the corner and the large one on M.
 import type { Area } from "./beam-area.ts";
 import { picture } from "./beam-scene.ts";
-import { measure, zoomMap } from "./compass.ts";
+import { drawArrow, drawCone, measure, zoomMap } from "./compass.ts";
 import type { MapView } from "./compass.ts";
 
 /** Tiles on each side of one of the photos that show when a map is zoomed in. */
@@ -92,21 +92,8 @@ export class Chart {
         }
     }
 
-    const { heading, yaw, half } = me,
-      [mx, my] = [x(me.x), y(me.y)],
-      reach = Math.min(110, Math.min(w, h) * 0.42),
-      glow = c.createRadialGradient(mx, my, 0, mx, my, reach);
-    glow.addColorStop(0, "#ffffffb0");
-    glow.addColorStop(1, "#ffffff10");
-    c.fillStyle = glow;
-    c.strokeStyle = "#ffffffc0";
-    c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(mx, my);
-    c.arc(mx, my, reach, yaw - half - Math.PI / 2, yaw + half - Math.PI / 2);
-    c.closePath();
-    c.fill();
-    c.stroke();
+    const [mx, my] = [x(me.x), y(me.y)];
+    drawCone(c, mx, my, me.yaw, me.half, Math.min(110, Math.min(w, h) * 0.42));
 
     c.textBaseline = "middle";
     c.textAlign = "center";
@@ -128,18 +115,7 @@ export class Chart {
       write(town.name, Math.max(room, Math.min(w - room, tx)), Math.max(9, Math.min(h - 9, ty)), font);
     }
 
-    c.save();
-    c.translate(mx, my);
-    c.rotate(heading);
-    c.beginPath();
-    for (const [px, py] of [[0, -11], [8, 10], [0, 5.5], [-8, 10]]) c.lineTo(px, py);
-    c.closePath();
-    c.fillStyle = "#ff6a3d";
-    c.strokeStyle = "#fff";
-    c.lineWidth = 1.8;
-    c.fill();
-    c.stroke();
-    c.restore();
+    drawArrow(c, mx, my, me.heading);
 
     const span = measure(view.size),
       mono = '600 11px "IBM Plex Mono",monospace';

@@ -14,7 +14,7 @@ import {
   tilesAt,
 } from "./pilot-model.ts";
 import type { Flight, Place, PlaceKind, Plains, Site, Sticks, HudView, MapLabel } from "./pilot-model.ts";
-import { COMPASS, drawCompass, measure } from "./compass.ts";
+import { COMPASS, drawArrow, drawCompass, drawCone, measure } from "./compass.ts";
 import type { MapView } from "./compass.ts";
 import { GroundPainter } from "./pilot-ground.ts";
 import { DELAY, RADIUS, fronts, held, occupied } from "./pilot-strike.ts";
@@ -795,9 +795,24 @@ export const zoomSmall = (f: Flight, by: number) => {
   wider = across(f) / around(f);
 };
 
+const major = new Set(["Kramatorsk", "Bakhmut", "Chasiv Yar", "Druzhkivka", "Kostiantynivka"]);
+const priority = (p: Place) => major.has(p.name) ? 0 : NAMES[p.kind][0];
+const bySize = [...places].sort((a, b) => priority(a) - priority(b));
+
+/** At regional scale only the main cities have room for both lines. */
+export function mapPlaces(size: number) {
+  return bySize.filter(({ name, kind }) => {
+    if (major.has(name)) return true;
+    if (kind === "town") return size <= 30000;
+    if (kind === "village") return size <= 16000;
+    return size <= 9000;
+  });
+}
+
 export function drawMap(
   canvas: HTMLCanvasElement,
   f: Flight<Plains>,
+  projection: HudView,
   pin: Site | null = null,
   brief = false,
   view: MapView = { size: WIDTH, x: 0, y: 0 }
@@ -901,59 +916,55 @@ export function drawMap(
   c.stroke();
   c.fillText(distance(span), 23 + (span * scale) / 2, h - 51);
   const labels: MapLabel[] = [];
-  if (full) {
-    c.font = mono(21);
-    // Labels can move around the settlement point. Keep the dot fixed on the
-    // projected coordinates and make both the name and marker selectable.
-    const inside = (town: Place) => Math.abs(x(town.x) - w / 2) < w / 2 && Math.abs(y(town.y) - h / 2) < h / 2;
-    const shown = places.filter(inside).sort((a, b) => NAMES[a.kind][0] - NAMES[b.kind][0]);
-    for (const town of shown) {
-      const tx = x(town.x),
-        ty = y(town.y);
+  const pixel = clamp(w / canvas.clientWidth, 1, 3),
+    mx = x(f.x),
+    my = y(f.y);
+  if (!brief) {
+    const half = Math.atan($("landscape").clientWidth / (2 * projection.focal));
+    drawCone(c, mx, my, projection.yaw ?? f.yaw, half, Math.min(110 * pixel, Math.min(w, h) * 0.42), pixel);
+    c.save();
+    c.shadowBlur = 0;
+    c.lineJoin = "round";
+    c.lineWidth = 3 * pixel;
+    c.strokeStyle = "#000d";
+    const write = (text: string, cx: number, cy: number, color: string) => {
+      c.strokeText(text, cx, cy);
+      c.fillStyle = color;
+      c.fillText(text, cx, cy);
+    };
+    const font = (px: number) => `600 ${px * pixel}px Barlow,"Segoe UI",sans-serif`;
+    // The inset has about half the room for labels at the same zoom.
+    for (const town of mapPlaces(full ? size : size * 2)) {
+      const tx = x(town.x), ty = y(town.y);
+      if (tx < 0 || tx > w || ty < 0 || ty > h) continue;
       const [rank, , , color] = NAMES[town.kind];
-      // Hills, waters and parks wait until the map is zoomed in.
-      if (rank > 3 && size > 12000) continue;
-      c.font = mono(rank < 3 ? 21 : 17);
-      const width = c.measureText(town.name).width + 14;
-      const options: { l: number; b: number; sign: number; penalty: number }[] = [];
-      for (const dy of [0, -34, 34, -68, 68])
-        for (const sign of [1, -1]) {
-          const l = tx + (sign > 0 ? 14 : -14 - width),
-            b = ty + dy - 16;
-          if (l < 0 || l + width > w || b < 0 || b + 32 > h) continue;
-          const overlap = labels.some(
-            (r) => r.x < l + width + 1 && r.x + r.width > l - 1 && r.y < b + 32 && r.y + r.height > b
-          );
-          const hides = shown.some(
-            (t) => t !== town && NAMES[t.kind][0] <= rank && x(t.x) > l - 8 && x(t.x) < l + width + 8 && Math.abs(y(t.y) - b - 16) < 22
-          );
-          options.push({ l, b, sign, penalty: Math.abs(dy) + 1000 * Number(overlap) + 500 * Number(hides) });
-        }
-      if (!options.length) continue;
-      const { l, b, sign, penalty } = options.sort((a, b) => a.penalty - b.penalty)[0];
-      if (rank > 1 && penalty >= 1000) continue; // no room until the map is zoomed in
-      const ink = town.id === origin.id ? mint : rank < 3 ? gold : color;
-      c.strokeStyle = ink;
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(tx, ty);
-      c.lineTo(tx + sign * 16, b + 16);
-      c.stroke();
-      labels.push(
-        { town, x: l, y: b, width, height: 32 },
-        { town, x: tx - 14, y: ty - 14, width: 28, height: 28 }
-      );
-      c.fillStyle = "#0b100ee6";
-      c.fillRect(l, b, width, 32);
-      c.fillStyle = ink;
-      const dot = rank < 3 ? 16 : 11;
-      c.fillRect(tx - dot / 2, ty - dot / 2, dot, dot);
-      c.fillStyle = white;
-      c.textAlign = "left";
-      c.fillText(town.name, l + 7, b + 16);
+      if (!full && rank > 2) continue;
+      const english = font(rank < 2 ? 13 : 11), local = font(11);
+      c.font = english;
+      const first = c.measureText(town.name).width;
+      c.font = local;
+      const width = Math.max(first, c.measureText(town.uk).width) + 8 * pixel,
+        height = 29 * pixel;
+      if (width > w) continue;
+      const left = clamp(tx - width / 2, 0, w - width);
+      for (const dy of [0, 1, -1, -1.5]) {
+        const top = clamp(ty + (dy - 0.5) * height, 0, h - height);
+        const covers = (px: number, py: number, pad: number) =>
+          px + pad > left && px - pad < left + width && py + pad > top && py - pad < top + height;
+        if (covers(mx, my, 13 * pixel) || (pin && covers(x(pin.x), y(pin.y), 19))) continue;
+        if (covers(30, 30, 20) || (top < (full ? 42 : 28) * pixel && left + width > w - (full ? 86 : 58) * pixel)) continue;
+        if (top + height > h - 70 && left < span * scale + 26) continue;
+        if (labels.some((r) => r.x < left + width && r.x + r.width > left && r.y < top + height && r.y + r.height > top)) continue;
+        const cx = left + width / 2;
+        c.font = english;
+        write(town.name, cx, top + 8 * pixel, color);
+        c.font = local;
+        write(town.uk, cx, top + 21 * pixel, "#f1f1f1");
+        labels.push({ town, x: left, y: top, width, height });
+        break;
+      }
     }
-    c.textAlign = "center";
-    c.font = mono(25);
+    c.restore();
   }
   if (strike || (brief && broad)) {
     // The circle to search, marks that hit nothing, and the launcher once it is known.
@@ -1059,21 +1070,9 @@ export function drawMap(
     c.fillText(value, x(point.x), y(point.y));
   };
   if (f.home * scale > 31) mark(f.start, white, "H");
-  c.save();
-  c.translate(x(f.x), y(f.y));
-  c.rotate(f.yaw);
-  c.beginPath();
-  c.moveTo(0, -25);
-  c.lineTo(18, 18);
-  c.lineTo(0, 11);
-  c.lineTo(-18, 18);
-  c.closePath();
-  c.fillStyle = chart ? "#48a9ff" : mint;
-  c.fill();
-  c.strokeStyle = "#04100d";
-  c.lineWidth = 3;
-  c.stroke();
-  c.restore();
+  drawArrow(c, mx, my, f.yaw, pixel);
+  // The initial launch pin would cover the arrow until the aircraft moved away.
+  if (pin && (pin !== f.start || f.home * scale > 13 * pixel + 18)) mark(pin, "#ff8459", "+");
   if (chart) {
     c.save();
     c.translate(w - 52, 52);
@@ -1095,7 +1094,6 @@ export function drawMap(
     c.fillRect(-1, -5, 2, 10);
     c.restore();
   }
-  if (pin) mark(pin, "#ff8459", "+");
   c.restore();
   return labels;
 }
@@ -1146,7 +1144,7 @@ export function drawHud(f: Flight<Plains>, pitch: number, roll: number, projecti
     $("toward").style.transform = "rotate(" + (goal.over ? Math.PI : goal.turn) + "rad)";
   }
   const map = $("mini").offsetWidth > 0;
-  if (map) drawMap($<HTMLCanvasElement>("inset"), f);
+  if (map) drawMap($<HTMLCanvasElement>("inset"), f, projection);
   label("clock", clock(f.time));
   label("home", distance(f.home));
   label("trip", distance(f.trip));

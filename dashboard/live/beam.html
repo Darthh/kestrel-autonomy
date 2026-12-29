@@ -106,7 +106,8 @@
           <div><dt>Time</dt><dd id="time"></dd></div>
           <div><dt>Best</dt><dd id="best"></dd></div>
         </dl>
-        <section id="instruments" aria-label="Instruments">
+        <details id="instruments" open>
+          <summary>Flight instruments</summary>
           <canvas id="pfd" width="600" height="300" role="img" aria-label="Primary flight display: attitude, ground speed, height and heading"></canvas>
           <dl>
             <div><dt>Speed</dt><dd id="speed"></dd></div>
@@ -124,7 +125,7 @@
             <div><dt>Fuel</dt><dd id="fuel"></dd></div>
             <div><dt>Coordinates</dt><dd id="coordinates"></dd></div>
           </dl>
-        </section>
+        </details>
         <div class="stick" id="stick-left" aria-hidden="true"><i></i></div>
         <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
         <div class="deck">
