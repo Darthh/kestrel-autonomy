@@ -83,6 +83,16 @@ TEST(Study, CrossEntropyFindsAOneInTenThousandFailureFarCheaperThanMonteCarlo) {
   EXPECT_GE(covered, 34);            // of 40 95 % intervals
 }
 
+TEST(Study, FailureOddsStayAProbabilityWhenNothingOrEverythingFails) {
+  const auto always = [](double score) { return [score](const std::vector<Point>& u) { return std::vector<double>(u.size(), score); }; };
+  for (std::uint64_t seed = 0; seed < 20; ++seed) {
+    Rng rng(seed);
+    const FailureOdds none = failureProbability(always(1.0), 2, 100, 4, rng), all = failureProbability(always(-1.0), 2, 100, 4, rng);
+    EXPECT_TRUE(none.p == 0.0 && none.low == 0.0 && none.high >= 0.029 && none.high <= 1.0) << none.high;  // 3 in 100 at best
+    EXPECT_TRUE(all.p > 0.5 && all.p <= 1.0 && all.high <= 1.0) << all.p;
+  }
+}
+
 TEST(Study, MonteCarloIntervalBracketsTheTruthAndIsSaneWithNoFailures) {
   Rng rng(2);
   const Odds some = monteCarlo([](const std::vector<Point>& u) { return valuesOf(u, [](const Point& x) { return x[0] - 0.2; }); }, 1, 2000, rng);
@@ -188,12 +198,22 @@ TEST(Study, TablesCountPassesAndSkipMissingSamples) {
   EXPECT_NE(csv.find("\"a, b\",3,0,,\n"), std::string::npos);
 }
 
+TEST(Study, AnExperimentWithoutExpectationsCountsNoPasses) {
+  Config bare;
+  bare.set("duration=5");
+  const Experiment e = Experiment::parse("scenario = bare\nseeds = 1-2\nfactor wind_speed = 0 | 5\nmeasures = max_err");
+  const auto rows = runExperiment(e, bare, 2);
+  for (const ExperimentRow& r : rows) EXPECT_FALSE(r.passed.has_value());
+  EXPECT_NE(experimentTable(e, "bare", rows).find("| 0 | n/a | "), std::string::npos);
+  EXPECT_NE(experimentCsv(e, rows).find("\n0,1,,"), std::string::npos);
+}
+
 TEST(Study, ASmallExperimentFliesEveryPointOnEverySeed) {
   const Config config = nominal("duration=40");
   Experiment e = Experiment::parse("scenario = nominal\nseeds = 1-2\nfactor wind_speed = 0 | 10\nmeasures = max_err, landing_error");
   const auto rows = runExperiment(e, config, 4);
   ASSERT_EQ(rows.size(), 4u);
-  for (const ExperimentRow& r : rows) EXPECT_TRUE(r.measures[0] > 0.0 && std::isnan(r.measures[1]) && !r.passed);  // cut short in the air
+  for (const ExperimentRow& r : rows) EXPECT_TRUE(r.measures[0] > 0.0 && std::isnan(r.measures[1]) && r.passed == false);  // cut short in the air
   EXPECT_DOUBLE_EQ(rows[2].measures[0], std::get<double>(flyAndScore(config, {"wind_speed=10"}, 1).metrics.at("max_err")));
   e.measures = {"max_errr"};
   EXPECT_THROW(runExperiment(e, config, 4), std::runtime_error);

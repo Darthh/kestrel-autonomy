@@ -147,6 +147,7 @@ class Mission {
   std::size_t nextWaypoint() const { return next_wp_; }
   bool skipped(std::size_t waypoint) const { return skipped_[waypoint] != 0; }  // passed over: in a closed area, or by a building
   // On its way home or down, for whatever reason but a finished survey.
+  bool landing() const { return land_requested_ || emergency_; }  // here, and not to be called off
   bool returning() const { return !rth_reason_.empty() || commanded_return_ || land_requested_ || emergency_; }
   bool wingMode() const { return wing_; }
   int waveOffs() const { return wave_offs_; }

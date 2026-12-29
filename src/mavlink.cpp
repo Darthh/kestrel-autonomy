@@ -223,6 +223,7 @@ FlightPlan toFlightPlan(const std::vector<MissionItemInt>& items, double lat0, d
         plan.takeoff = it.z;
         continue;
       case kNavWaypoint:
+        if (it.param1 > 0.0f) throw PlanError(kMissionUnsupported, at + "waiting at a waypoint is not supported");
         break;
       case kNavLand:
         plan.end = "land";

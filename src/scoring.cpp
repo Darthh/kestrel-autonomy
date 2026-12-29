@@ -267,6 +267,7 @@ Check judge(const Rule& rule, const Config& config, const Metrics& m) {
       break;
     case Kind::Contains: {
       const auto* seen = std::get_if<std::vector<std::string>>(&c.actual);
+      if (split(raw).empty()) throw std::runtime_error(key + " names no event");
       std::string missing;
       for (const std::string& want : split(raw)) {
         if (seen == nullptr || std::find(seen->begin(), seen->end(), want) == seen->end()) missing += (missing.empty() ? "missing " : ", ") + want;

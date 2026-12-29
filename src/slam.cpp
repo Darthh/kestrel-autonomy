@@ -554,7 +554,7 @@ double estimateTimeOffset(const std::vector<double>& t_cam, const std::vector<do
     const double u = (t - t_imu[idx - 1]) / (t_imu[idx] - t_imu[idx - 1]);
     return (1.0 - u) * imu_rate[idx - 1] + u * imu_rate[idx];
   };
-  double best_td = 0.0, best_corr = -std::numeric_limits<double>::infinity();
+  double best_td = 0.0, best_corr = 0.0;  // no turn, no correlation, no offset
   const int steps = static_cast<int>(2.0 * max_offset_s / step_s + 1e-9);
   for (int k = 0; k <= steps; ++k) {
     const double td = -max_offset_s + k * step_s;

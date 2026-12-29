@@ -418,7 +418,7 @@ void runAutopilot(const Options& o) {
   static constexpr Param kParams[] = {{"MIS_SPEED", "cruise_speed", &Scenario::cruise_speed}, {"MIS_ALTITUDE", "altitude", &Scenario::altitude},
                                       {"GF_RADIUS", "fence_radius", &Scenario::fence_radius}, {"GF_BLD_CLEAR", "building_clearance", &Scenario::building_clearance},
                                       {"BAT_RESERVE", "battery_reserve", &Scenario::battery_reserve}, {"BAT_CRITICAL", "battery_critical", &Scenario::battery_critical},
-                                      {"COM_LINK_LOSS_T", "link_timeout", &Scenario::link_timeout}, {"NAV_SIGMA_MAX", "nav_sigma_max", &Scenario::nav_sigma_max}};
+                                      {"NAV_SIGMA_MAX", "nav_sigma_max", &Scenario::nav_sigma_max}};
   constexpr std::size_t kParamCount = std::size(kParams);
   auto paramName = [](const mav::ParamId& id) { return std::string(id.begin(), std::find(id.begin(), id.end(), '\0')); };
   auto sendParam = [&](std::size_t i) {
@@ -504,7 +504,7 @@ void runAutopilot(const Options& o) {
           plan.takeoff = c.param7 - *below;
           if (!(plan.takeoff > 0.0)) return mav::kDenied;
         }
-        if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : s0.altitude));
+        if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : Scenario::fromConfig(base).altitude));
         Config cfg = base;
         const auto lines = scenarioLines(plan, c.command == mav::kMissionStart);
         for (const auto& line : lines) cfg.set(line);
@@ -534,7 +534,7 @@ void runAutopilot(const Options& o) {
       }
       case mav::kNavReturnToLaunch:
       case mav::kNavLand:
-        if (!flying) return mav::kDenied;
+        if (!flying || (c.command == mav::kNavReturnToLaunch && sim->mission().landing())) return mav::kDenied;
         if (c.command == mav::kNavLand) sim->mission().commandLand();
         else sim->mission().commandReturn();
         auto_mode = c.command == mav::kNavLand ? mav::kAutoLand : mav::kAutoReturn;
@@ -562,9 +562,10 @@ void runAutopilot(const Options& o) {
       case mav::kDoReposition: {
         const auto below = homeIn(frame);
         if (!below) return mav::kUnsupported;
-        if (c.param1 > 0.0f && !apply("cruise_speed = " + fmt(c.param1))) return mav::kFailed;
         const Vec3 to = toLocal(place[0], place[1], place[2] - *below);
-        return to.allFinite() && to.norm() < 1e5 && to.z() < -lowest && sim && sim->mission().allows(to) ? hold(steerable, to) : mav::kDenied;
+        if (!steerable || !to.allFinite() || !(to.norm() < 1e5) || !(to.z() < -lowest) || !sim->mission().allows(to)) return mav::kDenied;
+        if (c.param1 > 0.0f && !apply("cruise_speed = " + fmt(c.param1))) return mav::kFailed;
+        return hold(steerable, to);
       }
       case mav::kDoChangeSpeed:
         return c.param2 > 0.0f && apply("cruise_speed = " + fmt(c.param2)) ? mav::kAccepted : mav::kFailed;

@@ -47,7 +47,7 @@ Reference forms:
 | NAV-28 | With `gnss_scene_visibility`, buildings, boxes and hills hide satellites from the drone, reflect their signals and delay their return, and a survey among them completes on the satellites that are left. | `cpp:GnssVisibility.*`, `scenario:env_high_rise`, `scenario:env_dense_forest`, `scenario:env_mountain_canyon` |
 | NAV-29 | With `sensor_mismatch` the simulated sensors differ from what the filter assumes only where a `truth_` key says so; a camera later than assumed is used until the drone doubts it. With `timing_model`, frames come late, twice or not at all and are counted. | `cpp:SensorTruthAndTiming.*`, `scenario:env_industrial_night` |
 | NAV-30 | Under a roof, where satellites are hidden, the camera carries the drone between pillars, shelves and tunnel walls to its landing point. Over fog, snow and open water the route goes round the ground that shows the camera nothing. | `scenario:env_parking_garage`, `scenario:env_warehouse`, `scenario:env_railway_tunnel`, `scenario:env_coastal_fog`, `scenario:env_snow_landscape` |
-| NAV-31 | The mapping and navigation library that no scenario uses yet does what it says on made-up data: preintegration, pose graphs, bundle adjustment, scan matching, radar velocity, combined satellite systems and First-Estimates Jacobians. | `cpp:Slam.*`, `cpp:NextGen.*` |
+| NAV-31 | The mapping and navigation library that no scenario uses yet does what it says on made-up data: preintegration, pose graphs, bundle adjustment, scan matching, radar velocity and combined satellite systems. | `cpp:Slam.*`, `cpp:NextGen.*` |
 
 ## Integrity and fault handling
 

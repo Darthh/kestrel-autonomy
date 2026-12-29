@@ -317,10 +317,6 @@ void NavFilter::widen(const VecN& sigma) {
 void NavFilter::reset(const NavState& x, const MatN& P) {
   for (auto& step : ring_) recycle(step);
   x_ = x;
-  if (params_.fej) {
-    fej_x_ = x;
-    has_fej_ = true;
-  }
   P_ = P;
   Pxc_.setZero();  // the new estimate owes nothing to the clock
   next_ = 0;
@@ -330,10 +326,8 @@ void NavFilter::reset(const NavState& x, const MatN& P) {
 // ---------- ESKF ----------
 
 void Eskf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
-  const bool use_fej = params_.fej && has_fej_;
-  const Transition t = nav::transition(use_fej ? fej_x_ : x_, accel, gyro, dt, params_);
+  const Transition t = nav::transition(x_, accel, gyro, dt, params_);
   nav::propagate(x_, accel, gyro, dt, params_);
-  if (use_fej) nav::propagate(fej_x_, accel, gyro, dt, params_);
   nav::propagateCovariance(t, P_, nav::processNoise(dt, params_));
 }
 
@@ -358,18 +352,10 @@ void josephUpdate(MatN& P, const GainMat& K, const GainMat& PHt, const MeasMat& 
 
 }  // namespace
 
-Scalar Eskf::testNis(const Measurement& m) const {
-  if (!(params_.fej && has_fej_)) return linearNis(m, x_, P_, params_);
-  const MeasJac H = nav::jacobian(m.sensor, fej_x_, params_, m.anchor, m.axis);
-  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
-  const MeasMat S = H * P_ * H.transpose() + m.R;
-  return r.dot(S.inverse() * r);
-}
+Scalar Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
 
 bool Eskf::correct(const Measurement& m) {
-  const bool use_fej = params_.fej && has_fej_;
-  const NavState& lin = use_fej ? fej_x_ : x_;
-  MeasJac H = nav::jacobian(m.sensor, lin, params_, m.anchor, m.axis);
+  MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
   MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
   GainMat PHt = P_ * H.transpose();
   MeasMat S = H * PHt + m.R;
@@ -381,7 +367,7 @@ bool Eskf::correct(const Measurement& m) {
   // Iterated update: re-linearise at the new estimate and solve again (Gauss-Newton).
   for (int it = 1; it < params_.iterations; ++it) {
     const NavState xi = nav::boxPlus(x_, dx);
-    if (!use_fej) H = nav::jacobian(m.sensor, xi, params_, m.anchor, m.axis);
+    H = nav::jacobian(m.sensor, xi, params_, m.anchor, m.axis);
     r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, xi, params_, m.anchor, m.axis)) + H * nav::boxMinus(xi, x_);
     PHt = P_ * H.transpose();
     S = H * PHt + m.R;

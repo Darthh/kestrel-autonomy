@@ -1067,8 +1067,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
   require(s.airspeed_fault_scale >= 0.0 && s.airspeed_fault_scale <= 2.0, "airspeed_fault_scale must be in [0, 2]");
-  require(s.sensors.flow_max_range > s.sensors.flow_min_range && s.sensors.lidar_range > 0.0,
-          "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
+  require(s.sensors.flow_max_range > s.sensors.flow_min_range, "flow_max_range must exceed flow_min_range");
+  for (const double range : {s.sensors.lidar_range, s.truth_sensors.lidar_range}) {
+    require(range > 0.0 && range <= 10000.0, "lidar_range and truth_lidar_range must be in (0, 10000] m");
+  }
   // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
   require(!s.ship || (!s.optical_flow && !s.lidar && !s.onboard_map), "optical_flow, lidar and onboard_map see terrain, not a ship's deck or the sea");
   require(!s.onboard_map || s.airframe == "multirotor", "onboard_map needs a multirotor: a wing cannot stop for what it has just seen");

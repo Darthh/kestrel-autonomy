@@ -358,7 +358,7 @@ def test_live_control_settings_and_fence_through_the_python_client():
         assert drone.position[1] - start < 20
 
         settings = drone.settings()
-        assert len(settings) == 8 and settings["GF_RADIUS"] == 800
+        assert len(settings) == 7 and settings["GF_RADIUS"] == 800
         drone.set("MIS_SPEED", 7)
         assert drone.get("MIS_SPEED") == 7
         with pytest.raises(Refused):
@@ -407,7 +407,7 @@ def test_takeoff_climbs_to_the_height_asked_for_or_refuses(frame, height, climbs
         assert abs(drone.position[2] - climbs_to) < 1.5
 
 
-def upload(drone, north, east, height):
+def upload(drone, north, east, height, wait=0):
     """A plan of one waypoint. Kestrel's answer."""
     kind = mavlink.MAV_MISSION_TYPE_MISSION
     lat = drone.base[0] + math.degrees(north / EARTH_RADIUS)
@@ -415,7 +415,7 @@ def upload(drone, north, east, height):
     drone.link.mav.mission_count_send(drone.system, drone.component, 1, kind)
     drone.wait("MISSION_REQUEST_INT")
     drone.link.mav.mission_item_int_send(drone.system, drone.component, 0, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mavlink.MAV_CMD_NAV_WAYPOINT,
-                                         0, 1, 0, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), height, kind)
+                                         0, 1, wait, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), height, kind)
     return drone.wait("MISSION_ACK").type
 
 
@@ -437,6 +437,21 @@ def test_mission_mode_flies_the_plan_uploaded_last():
         assert upload(drone, 0, 80, 20) == mavlink.MAV_MISSION_ACCEPTED
         drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 4, 4)  # auto, mission
         drone.until(lambda: math.dist(drone.position, (0, 80, 20)) < 6, 120)
+
+
+def test_what_is_refused_changes_nothing_and_what_is_accepted_is_done():
+    with simulate(speed=8) as drone:
+        assert upload(drone, 60, 0, 20, wait=5) == mavlink.MAV_MISSION_UNSUPPORTED  # it would not wait there
+        drone.set("MIS_ALTITUDE", 25)
+        drone.arm()
+        drone.command(mavlink.MAV_CMD_NAV_TAKEOFF)  # without a height: the one just set
+        drone.until(lambda: abs(drone.position[2] - 25) < 1.5 and drone.landed_state == 2, 120)
+        with pytest.raises(Refused):
+            drone.command(mavlink.MAV_CMD_DO_REPOSITION, 3, place=(drone.base[0] + 1.0, drone.base[1], 25))  # past the fence, at 3 m/s
+        assert drone.get("MIS_SPEED") == 10
+        drone.land(wait=False)
+        with pytest.raises(Refused):
+            drone.home(wait=False)  # it is coming down here
 
 
 def test_a_refused_mission_leaves_live_control_alone():

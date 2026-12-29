@@ -373,11 +373,12 @@ FailureOdds failureProbability(const Model& score, std::size_t dims, int n, int 
     out.failures += s.score[i] < 0.0 ? 1 : 0;
     hits.push_back(s.score[i] < 0.0 ? w : 0.0);
   }
-  out.p = mean(hits);
+  out.p = std::min(mean(hits), 1.0);  // the weights add up to n only on average
   const double se = std::sqrt(variance(hits, 1.0) / n);
-  out.low = std::max(out.p - kZ95 * se, 0.0);
-  out.high = out.p + kZ95 * se;
   out.ess = sum * sum / squares;
+  out.low = std::max(out.p - kZ95 * se, 0.0);
+  // With no failure seen there is no spread to go by, only how rare one must be not to show: (1 - high)^ess = 0.05.
+  out.high = out.failures > 0 ? std::min(out.p + kZ95 * se, 1.0) : 1.0 - std::pow(0.05, 1.0 / out.ess);
   out.mc_equivalent = se > 0.0 ? out.p * (1.0 - out.p) / (se * se) : kInf;
   std::transform(centre.begin(), centre.end(), std::back_inserter(out.centre), toUnit);
   return out;
@@ -444,7 +445,7 @@ std::vector<std::vector<std::string>> Experiment::points() const {
 std::vector<ExperimentRow> runExperiment(const Experiment& e, const Config& scenario, unsigned threads) {
   std::vector<ExperimentRow> rows;
   for (const auto& levels : e.points()) {
-    for (const std::uint64_t seed : e.seeds) rows.push_back({levels, seed, false, std::vector<double>(e.measures.size(), kNaN)});
+    for (const std::uint64_t seed : e.seeds) rows.push_back({levels, seed, {}, std::vector<double>(e.measures.size(), kNaN)});
   }
   parallelFor(rows.size(), threads, [&](std::size_t i) {
     ExperimentRow& row = rows[i];
@@ -452,7 +453,7 @@ std::vector<ExperimentRow> runExperiment(const Experiment& e, const Config& scen
     for (std::size_t k = 0; k < overrides.size(); ++k) overrides[k] = e.factors[k].first + "=" + row.levels[k];
     const Flight f = flyAndScore(scenario, overrides, row.seed);
     if (f.refused) throw std::runtime_error(joined(overrides, ", ") + ": " + f.error);
-    row.passed = f.passed();
+    if (!f.error.empty() || !f.checks.empty()) row.passed = f.passed();
     if (!f.error.empty()) return;
     std::transform(e.measures.begin(), e.measures.end(), row.measures.begin(), [&](const std::string& name) { return measureOf(f.metrics, name); });
   });
@@ -466,7 +467,7 @@ std::string experimentCsv(const Experiment& e, const std::vector<ExperimentRow>&
   out += "seed,passed," + joined(e.measures, ",") + "\n";
   for (const ExperimentRow& r : rows) {
     for (const std::string& level : r.levels) out += quoted(level) + ",";
-    out += std::to_string(r.seed) + (r.passed ? ",1" : ",0");
+    out += std::to_string(r.seed) + (!r.passed ? "," : *r.passed ? ",1" : ",0");
     for (const double x : r.measures) out += "," + (std::isfinite(x) ? print("%.17g", x) : std::string());
     out += '\n';
   }
@@ -488,7 +489,8 @@ std::string experimentTable(const Experiment& e, const std::string& name, const 
   for (std::size_t p = 0; p < points; ++p) {
     const auto first = rows.begin() + static_cast<std::ptrdiff_t>(p * seeds), last = first + static_cast<std::ptrdiff_t>(seeds);
     std::vector<std::string> cells = first->levels;
-    cells.push_back(std::to_string(std::count_if(first, last, [](const ExperimentRow& r) { return r.passed; })) + "/" + std::to_string(seeds));
+    const auto judged = std::count_if(first, last, [](const ExperimentRow& r) { return r.passed.has_value(); });
+    cells.push_back(judged == 0 ? "n/a" : std::to_string(std::count_if(first, last, [](const ExperimentRow& r) { return r.passed == true; })) + "/" + std::to_string(judged));
     for (std::size_t m = 0; m < e.measures.size(); ++m) {
       std::vector<double> x;
       for (auto r = first; r != last; ++r) {
