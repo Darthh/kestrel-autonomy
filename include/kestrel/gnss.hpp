@@ -60,4 +60,22 @@ double raimThreshold(int dof);
 GnssSolution solveGnss(const std::vector<Satellite>& sats, const std::vector<double>& rho, double sigma, bool raim,
                        int hold_out = -1);
 
+// Multi-constellation sky (GPS 1..N, Galileo 101.., GLONASS 201.., BeiDou 301..).
+std::vector<Satellite> multiConstellation(std::uint64_t seed, int per_system = 6, double mask_deg = 15.0);
+
+// Dual-frequency ionosphere-free pseudorange combination (m).
+inline double ionoFreeRange(double p1, double p2, double f1 = 1575.42e6, double f2 = 1227.60e6) {
+  const double a = f1 * f1, b = f2 * f2;
+  return (a * p1 - b * p2) / (a - b);
+}
+
+// Multi-hypothesis single-fault ARAIM-style horizontal protection level (m).
+// Returns +infinity when too few satellites remain or any leave-one-out geometry is singular.
+double araimHpl(const std::vector<Satellite>& sats, double sigma, double p_sat = 1e-5, double p_phmi = 1e-7);
+
+// Geometric single-bounce specular wall reflection excess path length (m) for a satellite ray
+// from `rx` toward unit `los`, or NaN if no building wall produces a valid unobstructed bounce.
+class Buildings;
+double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const Vec3& los, double max_range = 300.0);
+
 }  // namespace kestrel

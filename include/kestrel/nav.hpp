@@ -46,6 +46,7 @@ struct FilterParams {
   int iterations = 1;       // > 1 turns the ESKF update into an iterated (Gauss-Newton) update
   int history = 64;         // IMU steps kept for delayed measurements (0.32 s at 200 Hz)
   int peer_ranges = 0;     // simultaneous neighbour ranges in one coordination round
+  bool fej = false;        // First-Estimates Jacobians for ESKF linearization consistency
 };
 
 enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly, GpsVelocity };

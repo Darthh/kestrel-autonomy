@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 
+#include "kestrel/buildings.hpp"
 #include "kestrel/rng.hpp"
 
 namespace kestrel {
@@ -192,6 +193,98 @@ GnssSolution solveGnss(const std::vector<Satellite>& sats, const std::vector<dou
     best.held_out_nis = heldOutNis(sats[best_i], rho[best_i], best, sigma);
   }
   return best;
+}
+
+std::vector<Satellite> multiConstellation(std::uint64_t seed, int per_system, double mask_deg) {
+  std::vector<Satellite> out;
+  constexpr int kOffsets[4] = {0, 100, 200, 300};
+  for (int c = 0; c < 4; ++c) {
+    auto sky = constellation(seed + 9973ULL * static_cast<std::uint64_t>(c), per_system, mask_deg);
+    for (Satellite& s : sky) {
+      s.prn += kOffsets[c];
+      out.push_back(s);
+    }
+  }
+  return out;
+}
+
+double araimHpl(const std::vector<Satellite>& sats, double sigma, double p_sat, double p_phmi) {
+  const double inf = std::numeric_limits<double>::infinity();
+  const int m = static_cast<int>(sats.size());
+  if (m < 5 || !(sigma > 0.0)) return inf;
+  const auto horizSigma = [&](int skip) -> std::pair<bool, double> {
+    MatX4 G(skip >= 0 ? m - 1 : m, 4);
+    int r = 0;
+    for (int i = 0; i < m; ++i) {
+      if (i == skip) continue;
+      G.row(r++) << -sats[static_cast<std::size_t>(i)].los.cast<double>().transpose(), 1.0;
+    }
+    const Eigen::ColPivHouseholderQR<MatX4> qr(G);
+    if (qr.rank() < 4) return {false, inf};
+    const Eigen::Matrix4d R = qr.matrixR().topLeftCorner<4, 4>();
+    double lo = inf, hi = 0.0;
+    for (int i = 0; i < 4; ++i) {
+      lo = std::min(lo, std::abs(R(i, i)));
+      hi = std::max(hi, std::abs(R(i, i)));
+    }
+    if (!(lo > 0.0) || !(hi / lo <= kMaxGeometryCondition)) return {false, inf};
+    const Eigen::Matrix4d Rinv = R.triangularView<Eigen::Upper>().solve(Eigen::Matrix4d::Identity());
+    const Eigen::Matrix4d Ninv = qr.colsPermutation() * (Rinv * Rinv.transpose()) * qr.colsPermutation().transpose();
+    return {true, sigma * std::sqrt(std::max(0.0, Ninv(0, 0) + Ninv(1, 1)))};
+  };
+  const auto [ok0, s0] = horizSigma(-1);
+  if (!ok0) return inf;
+  // Normal tail factor approximation: Phi^-1(1 - p) ~= sqrt(-2 ln(p)).
+  const double k_ff = std::sqrt(std::max(0.0, -2.0 * std::log(std::max(1e-15, p_phmi))));
+  const double k_md = std::sqrt(std::max(0.0, -2.0 * std::log(std::max(1e-15, p_sat))));
+  double hpl = k_ff * s0;
+  for (int i = 0; i < m; ++i) {
+    const auto [ok, si] = horizSigma(i);
+    if (!ok) return inf;
+    hpl = std::max(hpl, (k_ff + k_md) * si);
+  }
+  return hpl;
+}
+
+double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const Vec3& los, double max_range) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  double best_excess = std::numeric_limits<double>::infinity();
+  const Vec2 u = los.head<2>();
+  if (u.norm() < 1e-6) return nan;
+  for (const Building& b : buildings.list()) {
+    const std::size_t n = b.ring.size();
+    for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+      const Vec2 a = b.ring[j], c = b.ring[i];
+      const Vec2 edge = c - a;
+      const double len = edge.norm();
+      if (len < 1e-6) continue;
+      Vec2 normal(-edge.y() / len, edge.x() / len);
+      double signed_dist = (rx.head<2>() - a).dot(normal);
+      if (signed_dist < 0.0) {
+        normal = -normal;
+        signed_dist = -signed_dist;
+      }
+      if (signed_dist > max_range || signed_dist < 1e-4) continue;
+      const double denom = u.dot(normal);
+      // Satellite must be on the same side of the wall as rx (los . n > 0) for a front-face bounce.
+      if (denom <= 1e-6) continue;
+      const double t_hit = signed_dist / denom;
+      if (!(t_hit > 0.0 && t_hit <= max_range)) continue;
+      const Vec2 rx_img = rx.head<2>() - 2.0 * signed_dist * normal;
+      const Vec2 hit_xy = rx_img + t_hit * u;
+      const double s_wall = (hit_xy - a).dot(edge) / (len * len);
+      if (s_wall < 0.0 || s_wall > 1.0) continue;
+      const double hit_up = -rx.z() + t_hit * (-los.z());
+      if (hit_up < b.base || hit_up > b.top) continue;
+      const Vec3 hit(hit_xy.x(), hit_xy.y(), -hit_up);
+      // Verify the skyward reflected leg from hit along +los clears all buildings.
+      if (std::isfinite(buildings.raycast(hit + 1e-2 * los, los, max_range))) continue;
+      const Vec3 leg = hit - rx;
+      const double excess = leg.norm() - leg.dot(los);
+      if (excess >= 0.0 && excess < best_excess) best_excess = excess;
+    }
+  }
+  return std::isfinite(best_excess) ? best_excess : nan;
 }
 
 }  // namespace kestrel

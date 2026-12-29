@@ -55,4 +55,9 @@ Measurement flowMeasurement(const FlowSample& f, const Vec3& gyro, const SensorS
 std::optional<Measurement> lidarMeasurement(double range, const Vec3& axis, const TerrainPlane& plane, Scalar sigma,
                                             const NavState& x);
 
+// Non-repetitive solid-state LiDAR rosette beam direction (Livox-style) in body frame.
+Vec3 rosetteBeam(int index, int total, double fov_h_deg = 70.4, double fov_v_deg = 77.2);
+// Beam dropout probability due to visibility extinction and rain (0..1).
+double lidarDropoutProb(double range_m, double visibility_m, double rain_mm_h);
+
 }  // namespace kestrel

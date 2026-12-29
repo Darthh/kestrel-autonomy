@@ -67,6 +67,7 @@ add_library(kestrel
   src/planner.cpp
   src/platform.cpp
   src/rescue_picture.cpp
+  src/rio.cpp
   src/propeller.cpp
   src/rollout.cpp
   src/rotor.cpp
@@ -183,6 +184,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_nav_flight.cpp
     tests/test_mavlink.cpp
     tests/test_nav.cpp
+    tests/test_next_gen.cpp
     tests/test_patrol.cpp
     tests/test_payload.cpp
     tests/test_perception.cpp

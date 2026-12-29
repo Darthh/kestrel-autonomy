@@ -48,4 +48,20 @@ class MinSnapTrajectory {
   void solve(const std::vector<Vec3>& points, const Vec3& start_velocity, int from, int to);  // between two stops
 };
 
+// Uniform cubic B-spline ground-truth generator (OpenVINS simulator style) with analytic
+// position, velocity, acceleration and jerk for isolating estimator math from control noise.
+class CubicBSpline3 {
+ public:
+  struct Sample {
+    Vec3 p = Vec3::Zero(), v = Vec3::Zero(), a = Vec3::Zero(), j = Vec3::Zero();
+  };
+  CubicBSpline3(std::vector<Vec3> control_points, double knot_dt);
+  double duration() const { return knot_dt_ * static_cast<double>(pts_.size() - 3); }
+  Sample at(double t) const;
+
+ private:
+  std::vector<Vec3> pts_;
+  double knot_dt_ = 1.0;
+};
+
 }  // namespace kestrel
