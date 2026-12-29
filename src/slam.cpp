@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 
 namespace kestrel {
@@ -235,6 +238,100 @@ double optimizeLocalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmar
   double sse = 0.0;
   for (const LocalObs& o : obs) sse += resid(o).squaredNorm();
   return std::sqrt(sse / static_cast<double>(2 * obs.size()));
+}
+
+BundleEval evaluateGlobalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmarks,
+                                const std::vector<LocalObs>& obs, int iterations) {
+  BundleEval ev;
+  if (poses.empty() || landmarks.empty() || obs.empty()) return ev;
+  const auto rmsNow = [&]() {
+    double sse = 0.0;
+    for (const LocalObs& o : obs) {
+      const auto& p = poses[static_cast<std::size_t>(o.pose_idx)];
+      const auto& l = landmarks[static_cast<std::size_t>(o.landmark_idx)];
+      const double c = std::cos(p.yaw), s = std::sin(p.yaw);
+      const double dx = l.x() - p.x, dy = l.y() - p.y;
+      sse += sq(c * dx + s * dy - o.meas_local.x()) + sq(-s * dx + c * dy - o.meas_local.y());
+    }
+    return std::sqrt(sse / static_cast<double>(2 * obs.size()));
+  };
+  const std::vector<Pose2> before = poses;
+  ev.before_rms = rmsNow();
+  ev.after_rms = optimizeLocalBundle(poses, landmarks, obs, iterations);
+  for (std::size_t i = 0; i < poses.size(); ++i)
+    ev.max_pose_shift = std::max(ev.max_pose_shift, std::hypot(poses[i].x - before[i].x, poses[i].y - before[i].y));
+  return ev;
+}
+
+Vec2 CameraCalib::distort(const Vec2& n) const {
+  const double r2 = n.squaredNorm();
+  const double radial = 1.0 + k1 * r2 + k2 * r2 * r2;
+  return Vec2(fx * radial * n.x() + cx, fy * radial * n.y() + cy);
+}
+
+Vec2 CameraCalib::undistort(const Vec2& pixel, int iterations) const {
+  Vec2 n((pixel.x() - cx) / fx, (pixel.y() - cy) / fy);
+  const Vec2 target = n;
+  for (int i = 0; i < iterations; ++i) {
+    const double r2 = n.squaredNorm();
+    const double radial = 1.0 + k1 * r2 + k2 * r2 * r2;
+    if (std::abs(radial) < 1e-9) break;
+    n = target / radial;
+  }
+  return n;
+}
+
+Vec2 CameraCalib::project(const Vec3& p_cam) const {
+  if (!(p_cam.z() > 1e-6)) return Vec2::Constant(std::numeric_limits<double>::quiet_NaN());
+  return distort(Vec2(p_cam.x() / p_cam.z(), p_cam.y() / p_cam.z()));
+}
+
+void saveMap(const std::string& path, const KeyframeIndex& index, const std::vector<Pose2>& poses,
+             const std::vector<Vec2>& landmarks) {
+  std::ofstream out(path);
+  if (!out) throw std::runtime_error("cannot write map " + path);
+  out << std::setprecision(12);
+  for (const auto& kf : index.entries()) {
+    out << "KF " << kf.id << ' ' << kf.map_id << ' ' << kf.xy.x() << ' ' << kf.xy.y() << ' ' << kf.yaw << ' '
+        << kf.descriptor.size();
+    for (double v : kf.descriptor) out << ' ' << v;
+    out << '\n';
+  }
+  for (const auto& p : poses) out << "P " << p.x << ' ' << p.y << ' ' << p.yaw << '\n';
+  for (const auto& l : landmarks) out << "L " << l.x() << ' ' << l.y() << '\n';
+}
+
+void loadMap(const std::string& path, KeyframeIndex& index, std::vector<Pose2>& poses,
+             std::vector<Vec2>& landmarks) {
+  std::ifstream in(path);
+  if (!in) throw std::runtime_error("cannot open map " + path);
+  poses.clear();
+  landmarks.clear();
+  std::string line;
+  while (std::getline(in, line)) {
+    std::istringstream ss(line);
+    std::string tag;
+    if (!(ss >> tag)) continue;
+    if (tag == "KF") {
+      KeyframeEntry kf;
+      std::size_t dlen = 0;
+      if (!(ss >> kf.id >> kf.map_id >> kf.xy.x() >> kf.xy.y() >> kf.yaw >> dlen))
+        throw std::runtime_error("invalid KF record in map " + path);
+      kf.descriptor.resize(dlen);
+      for (std::size_t i = 0; i < dlen; ++i) {
+        if (!(ss >> kf.descriptor[i])) throw std::runtime_error("truncated descriptor in map " + path);
+      }
+      index.add(std::move(kf));
+    } else if (tag == "P") {
+      Pose2 p;
+      if (!(ss >> p.x >> p.y >> p.yaw)) throw std::runtime_error("invalid P record in map " + path);
+      poses.push_back(p);
+    } else if (tag == "L") {
+      Vec2 l;
+      if (!(ss >> l.x() >> l.y())) throw std::runtime_error("invalid L record in map " + path);
+      landmarks.push_back(l);
+    }
+  }
 }
 
 }  // namespace kestrel

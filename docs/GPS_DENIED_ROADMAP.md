@@ -1,0 +1,30 @@
+# GPS-Denied Simulation Roadmap Implementation
+
+All four releases from the GPS-denied simulation roadmap are implemented behind opt-in switches so existing scenarios and seeds reproduce identically.
+
+## Release 1 — Simulation Realism (PR #177)
+- **GNSS solver conditioning** (`src/gnss.cpp`): `ColPivHouseholderQR` rank/condition check (`<= 1e6`) rejects degenerate geometries before residual tests with finite state and infinite `threshold`/`hpl`.
+- **Physical satellite visibility** (`gnss_scene_visibility = 1`): `gnssLineOfSight()` raycasts buildings, terrain, and `scene_boxes` across both loose and tight paths, with `gnss_sky_seed`, independent per-PRN RNG streams, `gnss_reacquire`, stochastic positive-bias NLOS delay (`gnss_reflection_prob`, `gnss_reflection_bias`), and scoring-only `gnss_visibility.csv`.
+- **Separated sensor truth** (`sensor_mismatch = 1`): `truth_<SensorSpec key>`, `truth_gnss_range_sigma`, `truth_gnss_rate_sigma`, and `truth_gnss_multipath` feed truth generation only; `paramsFrom`, `P0`, and `Measurement::R` read only filter config.
+- **Clocks and packet anomalies** (`timing_model = 1`): `Measurement` carries `capture_time`, `device_time`, and `arrival_time`; supports `device_clock_bias`, `device_clock_drift`, `sample_jitter`, exponential `cpu_delay` (out-of-order delivery, late replay, expiry past `history`), `vo_drop_prob`, `vo_dup_prob`, `calib_change_t`/`calib_vo_scale`/`calib_vo_bias`, `correlated_outages`, and `vo_packets` in `summary.json`.
+- **Street sweep**: `python tools/street_experiment.py --out runs/street_experiment` sweeps height, width, heading, sky seed, and sigma mismatch with analytic wall checks and `street_sweep.png`.
+
+## Release 2 — Navigation Capabilities (PR #178)
+- **PX4 external vision**: `visionQuality()` and `FrameJumpTracker` (`reset_counter`) replace constant `quality = 100` in `ros2/kestrel_ros/src/px4_bridge_node.cpp` (with `vision_mode = external`); `benchmarks/px4_gazebo.py` accepts `--lens-cover`, `--stale-window`, and `--relocalize-at`.
+- **Visual-inertial mapping** (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
+- **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps and writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
+- **Uncertainty-aware routing**: `selectRoute()` scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
+- **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `false_locks`, `justified_abort`, and `battery_on_return` in `summary.json`.
+- **Ten test environments**: `scenarios/env_{parking_garage,railway_tunnel,warehouse,dense_forest,high_rise,offshore_platform,coastal_fog,mountain_canyon,snow_landscape,industrial_night}.cfg`.
+
+## Releases 3 & 4 — Research Platform & Benchmark SDK (PR #179)
+- **Calibration tools**: `allan_variance.py`, `clock_analysis.py`, `sensor_profiles.py`, `calibration.py`, `noise_identification.py`.
+- **Sensor-only MCAP**: `python -m kestrel_tools.mcap_export --sensor-only --scoring-out scoring.json ...`.
+- **Continuous replay**: `recordings.continuous_replay()` replays full sequences without 5-second reference resets (preserving `imu-coast-v1`).
+- **Failure search**: `python -m kestrel_tools.failure_search --scenario nominal --trials 8 --out runs/failure_search`.
+- **Benchmark SDK**: `python -m kestrel_tools.benchmark --scenario urban_canyon --seeds 30 --track closed_loop|sensor_replay --out runs/benchmark` (or import `Benchmark` from `kestrel_tools.benchmark`).
+
+## External Dependencies Not Run Locally
+- ROS 2 / `px4_msgs` compilation of `px4_bridge_node.cpp` and Docker Gazebo flights (`benchmarks/px4_gazebo.py`).
+- External estimator binaries (`openvins`, `vins_fusion`), which report `status = "unavailable"` until installed with an adapter.
+- External datasets (EuRoC, NTNU, UrbanNav) and full 30+ seed benchmark campaigns.

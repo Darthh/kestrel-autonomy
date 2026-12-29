@@ -547,7 +547,7 @@ struct AgentSim::State : NavChannel {
   Rng ship_rng{0};
   Rng maritime_rng{0};
   Vec2 last_deck_pos = Vec2::Zero();
-  int deck_broadcast_drops = 0, deck_glare_misses = 0;
+  int deck_broadcast_drops = 0, deck_glare_misses = 0, deck_false_locks = 0;
   bool beacon_in_range = false;
   std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
@@ -1289,7 +1289,8 @@ void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
       sweep.push_back({end, echo && !known});
       if (lidar_log != nullptr)
-        *lidar_log << t << ',' << (j + kRowsUp) << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << '\n';
+        *lidar_log << t << ',' << (j + kRowsUp) << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << ','
+                   << end.x() << ',' << end.y() << ',' << end.z() << '\n';
     }
   }
   prev_sweep_p = truth.p;
@@ -1944,7 +1945,10 @@ bool AgentSim::State::step() {
           const double prior_var = 0.5 * nav->cov().topLeftCorner<2, 2>().trace();
           const Mat2 R = Mat2::Identity() * (sq(kShipNavSigma) + sq(kBeaconSigma) + prior_var / 16.0);
           const Measurement m = positionFixMeasurement(z, R);
-          eachChannel([&](NavChannel& c, std::vector<Event>* log) { fuse(*c.nav, m, c.beacon_health, "deck_beacon", tn, log); });
+          eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+            const bool passed = fuse(*c.nav, m, c.beacon_health, "deck_beacon", tn, log);
+            if (log != nullptr && !passed) ++deck_false_locks;
+          });
         }
       }
     }
@@ -2104,7 +2108,7 @@ void AgentSim::setGnssLog(std::ostream* output) {
 
 void AgentSim::setLidarLog(std::ostream* output) {
   st_->lidar_log = output;
-  if (output != nullptr) *output << "t,ring,rel_time_s,range_m,valid\n";
+  if (output != nullptr) *output << "t,ring,rel_time_s,range_m,valid,wx,wy,wz\n";
 }
 
 void AgentSim::recordSamples(std::vector<FlightSample>* samples) { st_->samples = samples; }
@@ -2247,6 +2251,9 @@ RunResult AgentSim::result() const {
   result.wave_offs = st_->mission.waveOffs();
   result.deck_broadcast_drops = st_->deck_broadcast_drops;
   result.deck_glare_misses = st_->deck_glare_misses;
+  result.deck_false_locks = st_->deck_false_locks;
+  result.battery_on_return = st_->battery;
+  result.justified_abort = result.outcome.rfind("rth:", 0) == 0;
   if (st_->ship) {
     const Vec2 true_rel = st_->vehicle.truth().p.head<2>() - st_->ship->at(result.end_time).position;
     const Vec2 est_rel = st_->nav->state().p.head<2>() - st_->last_deck_pos;

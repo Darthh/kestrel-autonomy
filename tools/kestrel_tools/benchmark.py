@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import platform
@@ -92,12 +93,13 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
     outside_bound_s = float(np.sum(err_h > CHI2_95_2D * sig_h) * dt)
     end_t = float(run.summary.get("end_time", t[-1] - t[0] if len(t) else 0.0))
 
-    return {
+    out = {
         "outcome_raw": run.summary["outcome"],
         "outcome": _classify_outcome(run.summary["outcome"]),
         "ate_rmse_m": float(np.sqrt(np.mean(err_3d ** 2))) if len(err_3d) else float("nan"),
         "rpe_rmse_m": rpe,
         "endpoint_error_m": float(err_3d[-1]) if len(err_3d) else float("nan"),
+        "global_drift_m": float(err_h[-1]) if len(err_h) else float("nan"),
         "drift_per_100m": float(100.0 * err_3d[-1] / path_len) if path_len > 1.0 else None,
         "time_to_loss_s": time_to_loss,
         "time_without_valid_s": time_without_valid,
@@ -108,6 +110,15 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
         "peak_memory_mb": float(peak_mem_mb),
         "real_time_factor": float(end_t / wall_s) if wall_s > 0.0 else None,
     }
+    if "ship" in run.summary:
+        ship = run.summary["ship"]
+        out.update(
+            deck_relative_error_m=ship.get("deck_relative_error"),
+            deck_false_locks=ship.get("false_locks"),
+            justified_abort=ship.get("justified_abort"),
+            battery_on_return=ship.get("battery_on_return"),
+        )
+    return out
 
 
 def _mean_ci95(values: list[float]) -> dict[str, float | None]:
@@ -160,6 +171,8 @@ class Benchmark:
                  cold_start: bool = False, initial_pose_supplied: bool = True,
                  duration: float | None = None, sim_bin: Path | None = None,
                  rendering_mode: str = "headless_cpu",
+                 recovery_tol_m: float = 5.0, recovery_dwell_s: float = 2.0,
+                 holdout_sites: tuple[str, ...] = (), holdout_sensors: tuple[str, ...] = (),
                  overrides: tuple[str, ...] = ()):
         if track not in ("closed_loop", "sensor_replay"):
             raise ValueError("track must be 'closed_loop' or 'sensor_replay'")
@@ -173,6 +186,10 @@ class Benchmark:
         self.duration = duration
         self.sim_bin = sim_bin
         self.rendering_mode = rendering_mode
+        self.recovery_tol_m = recovery_tol_m
+        self.recovery_dwell_s = recovery_dwell_s
+        self.holdout_sites = list(holdout_sites)
+        self.holdout_sensors = list(holdout_sensors)
         self.overrides = overrides
         self._estimators: list[tuple[str, Callable | None]] = []
 
@@ -231,7 +248,8 @@ class Benchmark:
                         wall = time.perf_counter() - t0
                         rss_mb = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / (1024.0 * (1024.0 if sys.platform == "darwin" else 1.0))
                         run = runner.load_run(run_dir, scenario=self.resolved, overrides=tuple(base_ov))
-                        scored = score_run(run, wall_s=wall, peak_mem_mb=rss_mb)
+                        scored = score_run(run, recovery_tol_m=self.recovery_tol_m, recovery_dwell_s=self.recovery_dwell_s,
+                                           wall_s=wall, peak_mem_mb=rss_mb)
                         rows.append({
                             "estimator": name, "seed": seed, "status": "ok",
                             "input_sha256": input_hashes.get(str(seed), cfg_sha),
@@ -278,9 +296,37 @@ class Benchmark:
             "initial_pose_supplied": self.initial_pose_supplied,
             "seeds": self.seeds,
             "rendering_mode": self.rendering_mode,
+            "recovery_tol_m": self.recovery_tol_m,
+            "recovery_dwell_s": self.recovery_dwell_s,
+            "holdout_sites": self.holdout_sites,
+            "holdout_sensors": self.holdout_sensors,
             "hardware": platform.machine(),
             "python_version": platform.python_version(),
             "git_commit": _git_commit(),
             "input_hashes": input_hashes,
         }
         return BenchmarkResult(manifest=manifest, rows=rows, summary=summary)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the versioned Kestrel navigation benchmark.")
+    parser.add_argument("--scenario", default="urban_canyon")
+    parser.add_argument("--seeds", type=int, default=30)
+    parser.add_argument("--track", choices=("closed_loop", "sensor_replay"), default="closed_loop")
+    parser.add_argument("--gps-available", action="store_true")
+    parser.add_argument("--cold-start", action="store_true")
+    parser.add_argument("--duration", type=float, default=None)
+    parser.add_argument("--estimators", default="kestrel_eskf,kestrel_iekf,openvins,vins_fusion")
+    parser.add_argument("--out", type=Path, default=Path("runs/benchmark"))
+    args = parser.parse_args(argv)
+    suite = Benchmark(scenario=args.scenario, seeds=args.seeds, gps_available=args.gps_available,
+                      track=args.track, cold_start=args.cold_start, duration=args.duration)
+    for name in (n.strip() for n in args.estimators.split(",") if n.strip()):
+        suite.add_estimator(name)
+    out = suite.run().generate_report(args.out)
+    print(f"wrote {out / 'benchmark.json'} and {out / 'report.md'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

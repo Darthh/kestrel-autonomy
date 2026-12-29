@@ -130,3 +130,18 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
                                                                        "recovery_time_s": None})[1])
     rr = replay.run()
     assert rr.manifest["input_hashes"]["1"] == seen_hashes[0]
+
+    # Verify CLI entry points and cross-flight calibration holdout check.
+    from kestrel_tools import benchmark as bench_mod
+    assert bench_mod.main(["--scenario", "urban_canyon", "--seeds", "1", "--duration", "5",
+                           "--estimators", "kestrel_eskf", "--out", str(tmp_path / "bench_cli")]) == 0
+    assert (tmp_path / "bench_cli" / "benchmark.json").is_file()
+    assert failure_search.main(["--scenario", "nominal", "--trials", "1", "--max-error", "0",
+                                "--out", str(tmp_path / "fs_cli")]) == 0
+    assert (tmp_path / "fs_cli" / "failure_search.json").is_file()
+    fit_imu = _stationary_imu(seed=10)
+    unseen_imu = _stationary_imu(seed=11)
+    frozen = calibration.calibrate_stationary(fit_imu, 200.0, frozen=True)
+    assert frozen.frozen
+    held_out = noise_identification.identify_noise(unseen_imu, fit_imu, 200.0)
+    assert held_out["adev_log_rmse"] < 0.25

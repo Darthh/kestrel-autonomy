@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import subprocess
@@ -95,3 +96,20 @@ def search_failures(scenario: str, out_dir: Path, *, trials: int = 8, master_see
               "build_commit": commit, "failures": saved}
     (out_dir / "failure_search.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Search for failing seeds and save reproducible cases.")
+    parser.add_argument("--scenario", default="nominal")
+    parser.add_argument("--trials", type=int, default=8)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--max-error", type=float, default=20.0)
+    parser.add_argument("--out", type=Path, default=Path("runs/failure_search"))
+    args = parser.parse_args(argv)
+    report = search_failures(args.scenario, args.out, trials=args.trials, master_seed=args.seed, max_error_m=args.max_error)
+    print(f"{len(report['failures'])}/{report['trials']} trials failed; saved to {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
