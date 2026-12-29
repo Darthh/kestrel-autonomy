@@ -260,6 +260,7 @@ export class Cockpit {
 
   key(e: KeyboardEvent) {
     if (!this.flight || e.ctrlKey || e.metaKey || e.altKey || $<HTMLDialogElement>("hangar").open) return;
+    if (e.code === "Space" && (e.target as HTMLElement).matches("summary")) return;
     if (KEYS.has(e.code)) this.keys.add(e.code);
     else if (e.repeat) return;
     else if (e.code === "KeyC") this.look();
@@ -334,7 +335,7 @@ export class Cockpit {
       const text = countdown(flight.since);
       if ($("countdown").textContent !== text) $("countdown").textContent = text;
     }
-    this.read(flight);
+    if ($<HTMLDetailsElement>("instruments").open) this.read(flight);
     const shot = this.chase!.shot(flight, aspect, dt);
     this.score(shot, dt);
     // The line lies on the horizon, wherever the nose points.
