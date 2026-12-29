@@ -60,7 +60,6 @@ constexpr double kMapFixInflation = 2.2;
 constexpr std::uint64_t kMapSeed = 11;      // the reference map is the same in every run
 constexpr double kBeaconRange = 300.0;      // m, ship-relative positioning reach around the deck
 constexpr double kBeaconSigma = 0.3;        // m per axis, relative position
-constexpr std::uint64_t kGnssSkySeed = 5;  // the same satellites in every run
 constexpr int kRaimReadmitEpochs = 50;      // 10 s at 5 Hz
 constexpr std::uint64_t kGnssOrbitSeed = 6;  // gnss_orbits: the same orbits in every run
 // Tight GNSS's receiver clock, a TCXO-class oscillator: white frequency noise on the bias and a
@@ -319,9 +318,11 @@ SafetyLimits safetyLimits(const Scenario& s) {
 // inherits is the one it flies on; changing over swaps it with a spare.
 struct AgentSim::State : NavChannel {
   State(const Scenario& scenario, std::uint64_t seed, std::ostream* telemetry, std::uint64_t scene_seed)
-      : s(scenario), spec(scenario.sensors), rng(seed), site(siteFor(scenario)),
+      : s(scenario), spec(scenario.sensors),
+        truth_spec(scenario.sensor_mismatch ? scenario.truth_sensors : scenario.sensors),
+        rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
-        vehicle(spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
+        vehicle(truth_spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale, bodyDrag(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings || s.onboard_map) {
@@ -340,6 +341,10 @@ struct AgentSim::State : NavChannel {
     map_lidar_rng = Rng(seed + 83);
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
+    timing_rng = Rng(seed + 131);
+    sat_rng.reserve(17);
+    for (std::uint64_t p = 0; p < 17; ++p) sat_rng.emplace_back(seed + 47 + 100003ULL * p);
+    sat_los_since.fill(-1.0);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
     faults = FaultySensors(seed + 101);
@@ -347,7 +352,7 @@ struct AgentSim::State : NavChannel {
     gps_vel_rng = Rng(seed + 89);
     target_rng = Rng(seed + 71);
     if (s.mag_nav) anomaly_rng.emplace(seed + 79);
-    if (scenario.gnss_pseudorange) sats = constellation(kGnssSkySeed, scenario.gnss_satellites);
+    if (scenario.gnss_pseudorange) sats = constellation(scenario.gnss_sky_seed, scenario.gnss_satellites);
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
     map_cam.change = scenario.map_change;
@@ -405,8 +410,8 @@ struct AgentSim::State : NavChannel {
       c.unit = unit;
       c.faults = FaultySensors(seed + 101 + 1000000 * static_cast<std::uint64_t>(unit));
       c.noise = Rng(seed + 1000000 * static_cast<std::uint64_t>(unit));  // clear of the neighbouring drones' streams
-      if (spec.imuErrors()) c.imu_errors.emplace(spec, c.noise);
-      c.turn_on = turnOn(spec, c.noise);
+      if (truth_spec.imuErrors()) c.imu_errors.emplace(truth_spec, c.noise);
+      c.turn_on = turnOn(truth_spec, c.noise);
       c.ba = c.turn_on.accel;
       c.bg = c.turn_on.gyro;
       c.nav = nav->clone();
@@ -433,7 +438,8 @@ struct AgentSim::State : NavChannel {
     control_every = every(spec.imu_rate, kControlRate);
     tick_every = every(spec.imu_rate, kTickRate);
     steps = std::lround(s.duration / dt);
-    vo_delay_steps = static_cast<int>(std::lround(spec.vo_delay / dt));
+    vo_delay_steps = static_cast<int>(std::lround(truth_spec.vo_delay / dt));
+    next_vo_step = vo_every;
     battery = vehicle.battery().usable();
     camera_every = every(spec.imu_rate, kCameraRate);
     if (s.sar_targets > 0) {
@@ -463,7 +469,8 @@ struct AgentSim::State : NavChannel {
   bool step();
 
   Scenario s;
-  SensorSpec spec;
+  SensorSpec spec;        // filter assumptions
+  SensorSpec truth_spec;  // simulated measurement parameters (equals spec unless sensor_mismatch)
   Rng rng;
   std::shared_ptr<const AtlasSite> site;
   // Shared and never changed, so a copied State (a checkpoint) keeps its vehicle and terrain
@@ -498,6 +505,7 @@ struct AgentSim::State : NavChannel {
   SafetyMonitor safety;
   std::ostream* csv;
   std::ostream* environment = nullptr;
+  std::ostream* gnss_log = nullptr;  // scoring only: per-satellite visibility
   std::ostream* klog = nullptr;  // binary telemetry log
   std::vector<FlightSample>* samples = nullptr;
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
@@ -537,6 +545,12 @@ struct AgentSim::State : NavChannel {
   bool beacon_in_range = false;
   std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
+  std::vector<Rng> sat_rng;     // per-PRN streams for gnss_scene_visibility so blocking one leaves others untouched
+  std::array<double, 17> sat_los_since{};  // s, when each PRN regained direct LOS (< 0: blocked)
+  Rng timing_rng{0};            // clock/jitter/delay/drop/duplicate stream (unused unless timing_model)
+  long next_vo_step = 1;
+  std::deque<double> seen_vo_times;
+  PacketCounts vo_packets;
   int raim_excluded = -1;       // the satellite RAIM is holding out
   int raim_clean = 0;           // epochs in a row that satellite has agreed with the others
   bool raim_refusing = false;
@@ -675,17 +689,95 @@ struct AgentSim::State : NavChannel {
     return sky;
   }
 
-  double multipathSigma(const Satellite& sat) const { return s.gnss_multipath / std::sin(elevation(sat)); }
+  double truthRangeSigma() const { return s.sensor_mismatch && s.truth_gnss_range_sigma > 0.0 ? s.truth_gnss_range_sigma : s.gnss_range_sigma; }
+  double truthRateSigma() const { return s.sensor_mismatch && s.truth_gnss_rate_sigma > 0.0 ? s.truth_gnss_rate_sigma : s.gnss_rate_sigma; }
+  double truthMultipath() const { return s.sensor_mismatch && s.truth_gnss_multipath >= 0.0 ? s.truth_gnss_multipath : s.gnss_multipath; }
+
+  double multipathSigma(const Satellite& sat, double zenith = -1.0) const {
+    return (zenith >= 0.0 ? zenith : s.gnss_multipath) / std::sin(elevation(sat));
+  }
 
   // Multipath on a satellite's range: first-order Gauss-Markov, gnss_multipath_tau, with a
   // 1-sigma that grows at low elevation. `gap`: seconds since the previous epoch.
-  double multipathError(const Satellite& sat, double gap) {
-    if (s.gnss_multipath <= 0.0) return 0.0;
+  double multipathError(const Satellite& sat, double gap, Rng& stream, double zenith) {
+    if (zenith <= 0.0) return 0.0;
     double& m = multipath[static_cast<std::size_t>(sat.prn)];
-    const double sigma = multipathSigma(sat);
+    const double sigma = multipathSigma(sat, zenith);
     const double phi = std::exp(-gap / s.gnss_multipath_tau);
-    m = std::isnan(m) ? gnss_rng.normal(sigma) : phi * m + gnss_rng.normal(sigma * std::sqrt(1.0 - phi * phi));
+    m = std::isnan(m) ? stream.normal(sigma) : phi * m + stream.normal(sigma * std::sqrt(1.0 - phi * phi));
     return m;
+  }
+
+  struct SatObs {
+    Satellite sat;
+    bool blocked = false;
+    bool nlos = false;
+    bool reacquiring = false;
+    bool used = true;
+    double ray_dist = std::numeric_limits<double>::quiet_NaN();
+    double excess = 0.0;
+  };
+
+  // Shared physical visibility (terrain, buildings, boxes), reacquisition and NLOS delay model.
+  // shortcut: NLOS reflection is a stochastic positive-bias delay, not specular multi-bounce ray tracing;
+  // upgrade to reflected wall rays when calibrating multipath against urban recordings.
+  std::vector<SatObs> observeSky(const Vec3& rx_pos, double t) {
+    const std::vector<Satellite> raw = s.gnss_orbits ? skyAt(sat_orbits, t) : sats;
+    std::vector<SatObs> out;
+    out.reserve(raw.size());
+    for (const Satellite& sat : raw) {
+      SatObs o;
+      o.sat = sat;
+      const Vec3 los = sat.los.cast<double>();
+      double dist = std::numeric_limits<double>::quiet_NaN();
+      const bool clear_env = gnssLineOfSight(terrain, rx_pos, los, 2000.0, &dist);
+      bool blocked = !clear_env;
+      if (!s.boxes.empty()) {
+        const Hit hit = traceBoxes(s.boxes, rx_pos, los, 2000.0, 0.0);
+        if (hit.object > 0 && (!std::isfinite(dist) || hit.distance < dist)) {
+          dist = hit.distance;
+          blocked = true;
+        }
+      }
+      o.blocked = blocked;
+      o.ray_dist = dist;
+      const auto prn = static_cast<std::size_t>(sat.prn);
+      if (blocked) {
+        sat_los_since[prn] = -1.0;
+        if (s.gnss_reflection_prob > 0.0 && sat_rng[prn].uniform() < s.gnss_reflection_prob) {
+          o.nlos = true;
+          o.excess = s.gnss_reflection_bias > 0.0
+                         ? -s.gnss_reflection_bias * std::log(std::max(1e-12, 1.0 - sat_rng[prn].uniform()))
+                         : 0.0;
+        }
+        o.used = o.nlos;
+      } else {
+        if (sat_los_since[prn] < 0.0) sat_los_since[prn] = t;
+        o.reacquiring = s.gnss_reacquire > 0.0 && (t - sat_los_since[prn] < s.gnss_reacquire);
+        o.used = !o.reacquiring;
+      }
+      out.push_back(o);
+    }
+    if (inAny(s.gnss_canyons, t)) {
+      std::vector<std::size_t> order;
+      for (std::size_t i = 0; i < out.size(); ++i)
+        if (out[i].used) order.push_back(i);
+      if (static_cast<int>(order.size()) > s.gnss_canyon_keep) {
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return out[a].sat.los.z() < out[b].sat.los.z(); });
+        for (std::size_t i = static_cast<std::size_t>(s.gnss_canyon_keep); i < order.size(); ++i) out[order[i]].used = false;
+      }
+    }
+    if (gnss_log != nullptr) {
+      for (const SatObs& o : out) {
+        const double el_deg = elevation(o.sat) * 180.0 / kPi;
+        double az_deg = std::atan2(o.sat.los.y(), o.sat.los.x()) * 180.0 / kPi;
+        if (az_deg < 0.0) az_deg += 360.0;
+        *gnss_log << t << ',' << o.sat.prn << ',' << el_deg << ',' << az_deg << ','
+                  << o.blocked << ',' << !o.blocked << ',' << o.nlos << ',' << o.reacquiring << ','
+                  << o.used << ',' << o.ray_dist << ',' << o.excess << '\n';
+      }
+    }
+    return out;
   }
 
   double satFault(const Satellite& sat, double t) const {
@@ -698,18 +790,34 @@ struct AgentSim::State : NavChannel {
   GnssSolution gnssEpoch(const Vec3& apparent, double t) {
     const double gap = last_gnss_t < 0.0 ? 1.0 / spec.gps_rate : t - last_gnss_t;
     last_gnss_t = t;
-    const std::vector<Satellite> sky = skyNow(t);
+    const double range_sigma_true = truthRangeSigma();
+    const double mp_true = truthMultipath();
+    std::vector<Satellite> sky;
     std::vector<double> rho;
     const double clock = 40.0 + 0.3 * t;
     double var = sq(s.gnss_range_sigma);
-    for (const Satellite& sat : sky) {
-      double r = -sat.los.dot(apparent) + clock + gnss_rng.normal(s.gnss_range_sigma);
-      r += satFault(sat, t);
-      if (s.gnss_multipath > 0.0) {
-        r += multipathError(sat, gap);
-        var += sq(multipathSigma(sat)) / static_cast<double>(sky.size());  // one weight for all: the mean variance
+    if (s.gnss_scene_visibility) {
+      const std::vector<SatObs> obs = observeSky(vehicle.truth().p, t);
+      for (const SatObs& o : obs) {
+        if (!o.used) continue;
+        Rng& stream = sat_rng[static_cast<std::size_t>(o.sat.prn)];
+        double r = -o.sat.los.dot(apparent) + clock + stream.normal(range_sigma_true) + o.excess + satFault(o.sat, t);
+        if (mp_true > 0.0) r += multipathError(o.sat, gap, stream, mp_true);
+        sky.push_back(o.sat);
+        rho.push_back(r);
       }
-      rho.push_back(r);
+      if (s.gnss_multipath > 0.0 && !sky.empty()) {
+        for (const Satellite& sat : sky) var += sq(multipathSigma(sat)) / static_cast<double>(sky.size());
+      }
+    } else {
+      sky = skyNow(t);
+      for (const Satellite& sat : sky) {
+        double r = -sat.los.dot(apparent) + clock + gnss_rng.normal(range_sigma_true);
+        r += satFault(sat, t);
+        if (mp_true > 0.0) r += multipathError(sat, gap, gnss_rng, mp_true);
+        if (s.gnss_multipath > 0.0) var += sq(multipathSigma(sat)) / static_cast<double>(sky.size());  // one weight for all: the mean variance
+        rho.push_back(r);
+      }
     }
     const GnssSolution sol = solveGnss(sky, rho, s.gnss_multipath > 0.0 ? std::sqrt(var) : s.gnss_range_sigma, s.raim, raim_excluded);
     raimEvents(sol.ok, sol.excluded_prn, sol.held_out_nis, t,
@@ -724,6 +832,9 @@ struct AgentSim::State : NavChannel {
     last_gnss_t = t;
     rx_clock.x() += rx_clock.y() * gap + gnss_rng.normal(kClockBiasRw * std::sqrt(gap));
     rx_clock.y() += gnss_rng.normal(kClockDriftRw * std::sqrt(gap));
+    const double range_sigma_true = truthRangeSigma();
+    const double rate_sigma_true = truthRateSigma();
+    const double mp_true = truthMultipath();
     GnssEpoch e;
     const Vec3 v = vehicle.truth().v;
     // Multipath is not a filter state: fused as white noise, its correlated error would be
@@ -731,16 +842,23 @@ struct AgentSim::State : NavChannel {
     // correlations, (1 + phi) / (1 - phi), keeps what the filter learns over a correlation time honest.
     const double phi = std::exp(-1.0 / (spec.gps_rate * s.gnss_multipath_tau));
     const double widen = std::sqrt((1.0 + phi) / (1.0 - phi));
-    for (const Satellite& sat : skyNow(t)) {
-      if (e.count == GnssEpoch::kMaxSats) break;
+    const auto push = [&](const Satellite& sat, Rng& stream, double excess) {
+      if (e.count == GnssEpoch::kMaxSats) return;
       const auto i = static_cast<std::size_t>(e.count++);
       e.prn[i] = sat.prn;
       e.los[i] = sat.los;
-      e.range[i] = -sat.los.dot(apparent) + rx_clock.x() + gnss_rng.normal(s.gnss_range_sigma) + satFault(sat, t) +
-                   multipathError(sat, gap);
+      e.range[i] = -sat.los.dot(apparent) + rx_clock.x() + stream.normal(range_sigma_true) + excess + satFault(sat, t) +
+                   multipathError(sat, gap, stream, mp_true);
       e.range_sigma[i] = std::hypot(s.gnss_range_sigma, s.gnss_multipath > 0.0 ? widen * multipathSigma(sat) : 0.0);
-      e.rate[i] = -sat.los.dot(v) + rx_clock.y() + gnss_rng.normal(s.gnss_rate_sigma);
+      e.rate[i] = -sat.los.dot(v) + rx_clock.y() + stream.normal(rate_sigma_true);
       e.rate_sigma[i] = s.gnss_rate_sigma;
+    };
+    if (s.gnss_scene_visibility) {
+      for (const SatObs& o : observeSky(vehicle.truth().p, t)) {
+        if (o.used) push(o.sat, sat_rng[static_cast<std::size_t>(o.sat.prn)], o.excess);
+      }
+    } else {
+      for (const Satellite& sat : skyNow(t)) push(sat, gnss_rng, 0.0);
     }
     for (NavChannel& spare : spares) spare.nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
     const GnssCheck c = nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
@@ -785,8 +903,10 @@ struct AgentSim::State : NavChannel {
   }
 
   bool gpsJammed(double t) const {
-    return inAny(s.gps_outages, t) || coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
+    return inAny(s.gps_outages, t) || (s.timing_model && inAny(s.correlated_outages, t)) ||
+           coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
   }
+  double deviceTime(double t) const { return t + s.device_clock_bias + s.device_clock_drift * t; }
 
   // Calls f(channel, its event log) for the channel flown on, then for each spare, which has no log.
   template <class F>
@@ -797,7 +917,7 @@ struct AgentSim::State : NavChannel {
 
   // A channel's IMU sample for this step, with the scenario's faults; `own` is the vehicle's own IMU's.
   void senseImu(NavChannel& c, const ImuSample& own, double t) {
-    c.imu = c.unit == 0 ? own : measureImu(spec, c.turn_on, vehicle.idealImu(), c.ba, c.bg, dt, c.noise);
+    c.imu = c.unit == 0 ? own : measureImu(truth_spec, c.turn_on, vehicle.idealImu(), c.ba, c.bg, dt, c.noise);
     if (c.imu_errors) c.imu = c.imu_errors->apply(c.imu, vehicle.rotorThrust(), dt);
     if (c.unit < s.faulty_channels) {
       c.faults.apply(s.sensor_faults, SensorFault::Sensor::Accel, t, c.imu.accel);
@@ -1197,7 +1317,7 @@ bool AgentSim::State::step() {
     }
     if (k % tick_every == 0) {
       row.gps = !gpsJammed(t);
-      row.vo = camera_valid && !inAny(s.vo_outages, t);
+      row.vo = camera_valid && !inAny(s.vo_outages, t) && !(s.timing_model && inAny(s.correlated_outages, t));
       if (s.link_budget) {
         row.link = !inAny(s.link_losses, t) && groundSnrDb(false, t) >= kSnrDecodeDb;
         if (s.link.video_mbps > 0.0) {
@@ -1412,6 +1532,11 @@ bool AgentSim::State::step() {
       }
       bool have_fix = shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Gps, tn, z);
       Measurement gps = gpsMeasurement(z, spec.gps_sigma_h, spec.gps_sigma_v);
+      if (s.timing_model) {
+        gps.capture_time = tn;
+        gps.device_time = deviceTime(tn);
+        gps.arrival_time = tn;
+      }
       if (!have_fix) {
         // the receiver says nothing
       } else if (s.gnss_tight) {
@@ -1454,7 +1579,7 @@ bool AgentSim::State::step() {
       }
       if (gps_trusted) checkGps(tn);
       if (s.gps_velocity && gps_trusted && have_fix) {
-        Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(spec.gps_vel_sigma);
+        Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(truth_spec.gps_vel_sigma);
         // A false position that walks east reports that speed as well, once for each spoofer that walks it.
         v.y() += s.gps_spoof_rate * ((spoof_start >= 0.0) + (spoof_entry >= 0.0));
         const Measurement m = gpsVelocityMeasurement(v, spec.gps_vel_sigma);
@@ -1467,7 +1592,7 @@ bool AgentSim::State::step() {
     }
     if (n % baro_every == 0) {
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
-        double altitude = c.unit == 0 ? vehicle.baroAltitude() : -vehicle.truth().p.z() + c.noise.normal(spec.baro_sigma);
+        double altitude = c.unit == 0 ? vehicle.baroAltitude() : -vehicle.truth().p.z() + c.noise.normal(truth_spec.baro_sigma);
         const bool faulty = c.unit < s.faulty_channels;
         if (faulty && inAny(s.baro_frozen, tn)) {
           if (!c.baro_holding) c.baro_hold = altitude;
@@ -1550,7 +1675,13 @@ bool AgentSim::State::step() {
       contrast = quality();
       texture_edge.update(contrast >= 0.35, tn, "texture_lost", "texture_restored", events);
     }
-    if (n % vo_every == 0 && !inAny(s.vo_outages, tn)) {
+    const bool vo_due = s.timing_model ? n >= next_vo_step : (n % vo_every == 0);
+    const bool vo_blocked = inAny(s.vo_outages, tn) || (s.timing_model && inAny(s.correlated_outages, tn));
+    if (vo_due && s.timing_model) {
+      const long jitter_steps = s.sample_jitter > 0.0 ? std::lround(timing_rng.normal(s.sample_jitter) / dt) : 0L;
+      next_vo_step = n + std::max(1L, vo_every + jitter_steps);
+    }
+    if (vo_due && !vo_blocked) {
       std::optional<Measurement> seen;
       if (camera_nav) {
         const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
@@ -1581,15 +1712,50 @@ bool AgentSim::State::step() {
         if (shared_faults.apply(s.sensor_faults, SensorFault::Sensor::Vo, tn, z)) seen->z = z;
         else seen.reset();
       }
+      if (seen && s.timing_model) {
+        if (s.calib_change_t >= 0.0 && tn >= s.calib_change_t) {
+          seen->z = s.calib_vo_scale * seen->z;
+          seen->z.x() += s.calib_vo_bias;
+        }
+        seen->capture_time = tn;
+        seen->device_time = deviceTime(tn);
+        if (s.vo_drop_prob > 0.0 && timing_rng.uniform() < s.vo_drop_prob) {
+          ++vo_packets.dropped;
+          seen.reset();
+        }
+      }
       camera_valid = seen && seen->z.allFinite() && contrast >= 0.35;
       if (camera_valid) {
-        vo_queue.emplace_back(n + vo_delay_steps, *seen);
+        if (s.timing_model) {
+          const double extra = s.cpu_delay > 0.0 ? -s.cpu_delay * std::log(std::max(1e-12, 1.0 - timing_rng.uniform())) : 0.0;
+          const long deliver = n + vo_delay_steps + std::max(0L, std::lround(extra / dt));
+          vo_queue.emplace_back(deliver, *seen);
+          if (s.vo_dup_prob > 0.0 && timing_rng.uniform() < s.vo_dup_prob)
+            vo_queue.emplace_back(deliver + std::max(1L, vo_every / 2), *seen);
+        } else {
+          vo_queue.emplace_back(n + vo_delay_steps, *seen);
+        }
         sight_t = tn;
       }
       if (camera_nav) camera_valid = tn - sight_t < 0.5;  // a frame now and then gives nothing
     }
-    while (!vo_queue.empty() && vo_queue.front().first <= n) {
-      const Measurement m = vo_queue.front().second;
+    const auto deliverVo = [&](Measurement m) {
+      if (s.timing_model) {
+        m.arrival_time = tn;
+        if (std::find(seen_vo_times.begin(), seen_vo_times.end(), m.device_time) != seen_vo_times.end()) {
+          ++vo_packets.duplicated;
+          return;
+        }
+        seen_vo_times.push_back(m.device_time);
+        if (seen_vo_times.size() > 32) seen_vo_times.pop_front();
+        m.delay_steps = std::max(0, static_cast<int>(std::lround((m.arrival_time - m.device_time) / dt)));
+        if (m.delay_steps > vo_delay_steps) ++vo_packets.late;
+        if (m.delay_steps > nav->params().history) {
+          ++vo_packets.expired;
+          return;
+        }
+        ++vo_packets.delivered;
+      }
       const Vec3 over_ground = nav->state().q.toRotationMatrix() * Vec3(m.z);
       if (camera_was && (over_ground - *camera_was).norm() > 0.5 + 7.0 * spec.vo_sigma) camera_jump = tn;
       camera_was = over_ground;
@@ -1612,7 +1778,24 @@ bool AgentSim::State::step() {
         late.delay_steps += static_cast<int>(vo_every / 2);
         if (vio->update(late)) ++vio_updates;
       }
-      vo_queue.pop_front();
+    };
+    if (s.timing_model) {
+      std::vector<std::pair<long, Measurement>> ready;
+      for (auto it = vo_queue.begin(); it != vo_queue.end();) {
+        if (it->first <= n) {
+          ready.push_back(*it);
+          it = vo_queue.erase(it);
+        } else {
+          ++it;
+        }
+      }
+      std::stable_sort(ready.begin(), ready.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      for (const auto& [_, m] : ready) deliverVo(m);
+    } else {
+      while (!vo_queue.empty() && vo_queue.front().first <= n) {
+        deliverVo(vo_queue.front().second);
+        vo_queue.pop_front();
+      }
     }
     if (n % drag_every == 0) {
       // The drag model is a multirotor's (rotor disc normal to body z); a tail-sitter's is not.
@@ -1795,7 +1978,7 @@ bool AgentSim::State::step() {
     }
     if (s.airspeed && n % airspeed_every == 0 && vehicle.wingMode()) {
       // A pitot reads only in wing flight; in hover the speed is too low and the rotor wash swamps it.
-      double tas = pitotAirspeed(vehicle.truth(), spec.airspeed_sigma, sensor_rng);
+      double tas = pitotAirspeed(vehicle.truth(), truth_spec.airspeed_sigma, sensor_rng);
       if (inAny(s.airspeed_faults, tn)) tas *= s.airspeed_fault_scale;
       const Measurement m = airspeedMeasurement(tas, spec.airspeed_sigma);
       eachChannel([&](NavChannel& c, std::vector<Event>* log) {
@@ -1805,10 +1988,10 @@ bool AgentSim::State::step() {
     }
     if (s.optical_flow && n % flow_every == 0) {
       const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
-      FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, spec, sensor_rng);
+      FlowSample f = opticalFlow(vehicle.truth(), rate, terrain, truth_spec, sensor_rng);
       if (radar) {  // which gives the flow its scale, with whatever it has wrong
         f.range *= groundRange() / vehicle.rangeBelow();
-        f.valid = f.range >= spec.flow_min_range;
+        f.valid = f.range >= truth_spec.flow_min_range;
       }
       if (f.valid && contrast >= 0.35) {
         // De-rotated with the gyro, as PX4 does; the filter's gyro bias is part of the model.
@@ -1824,10 +2007,10 @@ bool AgentSim::State::step() {
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
       const auto& truth = vehicle.truth();
-      const auto hit = traceBoxes(s.boxes, truth.p, truth.q * lidarBeam(beam, s.lidar_beams), spec.lidar_range);
-      const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, spec, sensor_rng);
+      const auto hit = traceBoxes(s.boxes, truth.p, truth.q * lidarBeam(beam, s.lidar_beams), truth_spec.lidar_range);
+      const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, truth_spec, sensor_rng);
       const bool obstacle = hit.object > 0 && (!std::isfinite(ground_range) || hit.distance < ground_range);
-      const double range = obstacle ? hit.distance + sensor_rng.normal(spec.lidar_sigma) : ground_range;
+      const double range = obstacle ? hit.distance + sensor_rng.normal(truth_spec.lidar_sigma) : ground_range;
       lidar_ranges[static_cast<std::size_t>(beam)] = range;
       // While tracking terrain, each beam is one more terrain height, at the point it hit.
       if (!obstacle && terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
@@ -1867,6 +2050,7 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
   st_->klog = nullptr;
   st_->samples = nullptr;
   st_->environment = nullptr;
+  st_->gnss_log = nullptr;
 }
 
 AgentSim::~AgentSim() = default;
@@ -1876,6 +2060,12 @@ void AgentSim::setEnvironmentLog(std::ostream* output) {
   if (output != nullptr)
     *output << "t,density_kg_m3,pressure_pa,airspeed_mps,dynamic_pressure_pa,required_lift_mps2,"
                "rotor_assist_mps2,charge_pct,texture_quality,texture_rejected\n";
+}
+
+void AgentSim::setGnssLog(std::ostream* output) {
+  st_->gnss_log = output;
+  if (output != nullptr)
+    *output << "t,prn,el_deg,az_deg,blocked,visible,nlos,reacquiring,used,ray_dist_m,excess_m\n";
 }
 
 void AgentSim::recordSamples(std::vector<FlightSample>* samples) { st_->samples = samples; }
@@ -1993,6 +2183,7 @@ RunResult AgentSim::result() const {
     }
   }
   result.camera = st_->looks;
+  result.vo_packets = st_->vo_packets;
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
   // The mission may call it landed, and stop the rotors, a few centimetres up: a last hop in the ground effect.

@@ -17,6 +17,10 @@ class Terrain;
 // zone at this wavelength (0.125 m is 2.4 GHz), and no building stands between. No diffraction, path loss or vegetation, so a
 // blocked path is simply lost; link_budget (link_budget.hpp) gives a knife-edge loss instead.
 bool radioClear(const Terrain& terrain, const Vec3& a, const Vec3& b, double wavelength = 0.125);
+// Whether a ray from receiver (NED) toward unit vector `los` clears terrain and buildings up to
+// max_range. When hit_distance is given, receives the nearest hit distance (NaN if clear).
+bool gnssLineOfSight(const Terrain& terrain, const Vec3& receiver, const Vec3& los, double max_range = 2000.0,
+                     double* hit_distance = nullptr);
 
 // A plane fitted to the terrain around a point: height ~ c + dn * north + de * east. `misfit`
 // is how far the terrain curves away from it over the fitting half-width (m, RMS).
@@ -35,6 +39,7 @@ class Terrain {
   double surface(double north, double east) const;
   void setBuildings(std::shared_ptr<const Buildings> buildings) { buildings_ = std::move(buildings); }
   const Buildings* buildings() const { return buildings_.get(); }
+  bool flat() const { return amplitude_ == 0.0 && grid_.empty(); }
   // Central differences over +-half_width: the slope seen across that area, not just at the point.
   TerrainPlane planeAt(double north, double east, double half_width) const;
 

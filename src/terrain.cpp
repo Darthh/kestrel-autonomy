@@ -1,6 +1,7 @@
 #include "kestrel/terrain.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 
@@ -62,6 +63,34 @@ bool radioClear(const Terrain& terrain, const Vec3& a, const Vec3& b, double wav
     if (-q.z() - terrain.height(q.x(), q.y()) < 0.6 * fresnel) return false;
   }
   return !(terrain.buildings() && terrain.buildings()->between(a, b));
+}
+
+bool gnssLineOfSight(const Terrain& terrain, const Vec3& receiver, const Vec3& los, double max_range,
+                     double* hit_distance) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  double best = std::numeric_limits<double>::infinity();
+  if (!(max_range > 0.0) || !receiver.allFinite() || !los.allFinite()) {
+    if (hit_distance != nullptr) *hit_distance = nan;
+    return false;
+  }
+  if (const Buildings* b = terrain.buildings()) {
+    const double d = b->raycast(receiver, los, max_range);
+    if (std::isfinite(d)) best = d;
+  }
+  if (!terrain.flat()) {
+    const double limit = std::min(best, max_range);
+    const double step = 10.0;
+    for (double d = step; d <= limit; d += step) {
+      const Vec3 q = receiver + d * los;
+      if (-q.z() < terrain.height(q.x(), q.y())) {
+        best = std::min(best, d);
+        break;
+      }
+    }
+  }
+  const bool clear = !(best <= max_range);
+  if (hit_distance != nullptr) *hit_distance = clear ? nan : best;
+  return clear;
 }
 
 TerrainPlane Terrain::planeAt(double north, double east, double half_width) const {
