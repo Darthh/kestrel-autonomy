@@ -152,6 +152,7 @@ struct Scenario {
   // A lidar that spins about the vertical and maps what the survey lacks, for routes and the safety
   // monitor to keep clear of (obstacle_map.hpp). It reaches lidar_range.
   bool onboard_map = false;
+  bool lidar_motion_comp = false;  // interpolate pose at each firing time during mapping sweeps
   // Precision landing: "irlock" (a beacon's bearing) or "apriltag" (a tag's bearing and distance)
   // seen by a downward camera on the landing spot, a pad or the deck. Empty: off.
   std::string landing_target;
@@ -248,9 +249,12 @@ struct Scenario {
   bool ship = false;
   double ship_speed = 5.0;         // m/s
   double ship_heading = 90.0;      // degrees clockwise from north
+  double ship_turn_rate = 0.0;     // deg/s manoeuvre turn rate (0 = straight line)
   double sea_state = 3.0;
   bool deck_window = true;         // descend only into a predicted quiet spell; wave off if it ends
   bool deck_beacon = true;         // ship-relative position fixes within kBeaconRange of the deck
+  double deck_broadcast_drop = 0.0; // probability a deck-state broadcast is dropped
+  double deck_glare_prob = 0.0;    // probability glare/occlusion hides a deck beacon fix
 
   // Electronic warfare: circles "north east radius[@t0[-t1]], ...". Inside a GPS jammer the
   // receiver loses lock; inside a spoofer its fix walks east at gps_spoof_rate from the moment
@@ -263,6 +267,7 @@ struct Scenario {
   std::vector<Zone> air_defenses;
   bool ew_routing = true;          // transit legs avoid known GPS jammers when the detour is worth it
   double jam_cost = 3.0;           // extra cost per metre inside a known jammer, in metres
+  bool nav_aware_routing = false;  // treat planner-known featureless zones as costly when GPS is weak
   struct WindChange {
     double t, speed, from_deg;
   };

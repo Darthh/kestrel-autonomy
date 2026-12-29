@@ -27,4 +27,10 @@ int main() {
   if (std::abs(msg.twist.covariance[0] - 9) > 1e-10 || std::abs(msg.twist.covariance[7] - 1) > 1e-10) return 5;
   if (std::abs(msg.pose.covariance[28] - 4) > 1e-10 || std::abs(msg.pose.covariance[4] - 0.5) > 1e-10 ||
       std::abs(msg.pose.covariance[24] - 0.5) > 1e-10) return 6;
+  if (visionQuality(1.0, 0.05, 20, 20) <= 70) return 7;
+  if (visionQuality(1.0, 1.0, 20, 20) != 0) return 8;      // stale sample -> quality 0
+  if (visionQuality(1.0, 0.05, 0, 20) != 0) return 9;      // tracking lost -> quality 0
+  if (visionQuality(NAN, 0.05, 20, 20) != 0) return 10;    // nonfinite covariance -> quality 0
+  FrameJumpTracker jt;
+  if (jt.update(0, 0, 0) || jt.update(1, 0, 0) || !jt.update(12, 0, 0) || jt.reset_counter != 1) return 11;
 }

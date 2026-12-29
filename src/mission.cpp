@@ -721,6 +721,10 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
   zones_planned_ = activeZones();
   zones_moved_ = false;
   if (!s_.path_planning) return true;
+  std::vector<Zone> costly = knownJammers(transit);
+  if (s_.nav_aware_routing) {
+    for (const Zone& z : s_.map_featureless) costly.push_back(z);
+  }
   if (map_) {
     RouteLimits limits;
     limits.margin = route_margin_ = mapMargin();
@@ -730,7 +734,7 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
     const Vec2 to_home = goal.head<2>() - home_.head<2>();
     // A survey point inside a building, or too close over a hill, is flown above instead.
     if (!vtol_ && !skill_ && to_home.norm() > 1.0) route_end_.z() = std::min(goal.z(), -clearHeight(*map_, goal.head<2>(), limits.margin));
-    route_ = planRoute3d(in_.nav.p, route_end_, *map_, limits, zones_, in_.t, knownJammers(transit), s_.jam_cost);
+    route_ = planRoute3d(in_.nav.p, route_end_, *map_, limits, zones_, in_.t, costly, s_.jam_cost);
     if (route_.empty()) {
       log("no_route", "goal unreachable around the buildings and no-fly zones; flying direct under the safety monitor");
       return false;
@@ -739,9 +743,9 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
     if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around buildings, no-fly zones and known jammers");
     return true;
   }
-  if (zones_planned_ == 0) return true;
+  if (zones_planned_ == 0 && !s_.nav_aware_routing) return true;
   const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
-                                          knownJammers(transit), s_.jam_cost);
+                                          costly, s_.jam_cost);
   if (path.empty()) {
     log("no_route", "goal unreachable around the no-fly zones; flying direct under the safety monitor");
     return false;

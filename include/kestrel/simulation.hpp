@@ -59,6 +59,8 @@ struct RunResult {
   bool ship = false;
   Touchdown touchdown;            // the last touchdown (ship scenarios report it)
   int wave_offs = 0;
+  double deck_relative_error = -1.0;  // m, believed vs true deck-relative horizontal offset (< 0: not a ship run)
+  int deck_broadcast_drops = 0, deck_glare_misses = 0;
   SlungLoad load;              // a slung load's final state (mass 0: none)
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
@@ -124,6 +126,7 @@ class AgentSim {
   int vioUpdates() const;
   void setEnvironmentLog(std::ostream* output);
   void setGnssLog(std::ostream* output);  // scoring only: per-satellite visibility rows
+  void setLidarLog(std::ostream* output); // scoring/analysis: per-firing ring, rel_time, range, valid
   void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time
   void launchAt(double t);  // before the first step: the scenario's clock already reads t

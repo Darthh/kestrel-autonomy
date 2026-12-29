@@ -272,16 +272,16 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "sensor_faults", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "battery_swap", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
-      "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "wind_changes", "coop_localization",
+      "gps_jammers", "gps_spoofers", "comm_jammers", "air_defenses", "ew_routing", "jam_cost", "nav_aware_routing", "wind_changes", "coop_localization",
       "coop_range", "coop_sigma", "collision_avoidance", "avoid_radius", "mission_type", "formation", "formation_spacing", "formation_speed", "formation_route", "ground_targets",
       "target_speed", "tasking", "association", "road_spacing", "road_prediction", "contingency", "contingency_weights", "map_nav", "map_featureless", "map_change", "map_source", "map_camera_alt", "camera_flight", "camera_mount_error", "ship", "ship_speed", "ship_heading", "sea_state",
-      "deck_window", "deck_beacon", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
+      "deck_window", "deck_beacon", "ship_turn_rate", "deck_broadcast_drop", "deck_glare_prob", "skill", "skill_args", "target_walk", "target_drift", "comm_latency", "comm_bandwidth", "comm_relay", "relay_hold", "radio_terrain", "link_budget", "link_tx_dbm", "link_freq_mhz", "link_exponent", "link_fade_db", "video_mbps", "avoid_predict", "battery_drain_wing", "ambient_temp", "intruder", "platform_types", "platforms", "units", "daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts", "thrust_to_weight", "motor_tau",
       "rotor_model", "rotors", "motor_failures", "motor_fail_efficiency", "motor_fdi", "slung_mass", "cable_length", "swing_damping", "ground_effect", "rotor_wakes", "wind_model", "wing_aero",
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_climb_k", "rotor_glide_k", "rotor_ct", "rotor_lift", "rotor_merit", "rotor_height_m", "body_cda",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target",
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "lidar_motion_comp", "landing_target",
       "radar_altimeter", "altimeter_spoofs", "altimeter_spoof_rate", "altimeter_check", "buildings_surveyed"};
   for (const auto& [key, field] : kSensorKeys) {
     known.insert(key);
@@ -415,6 +415,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.lidar = c.number("lidar", 0.0) != 0.0;
   s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
   s.onboard_map = integer(c, "onboard_map", 0, 0, 1) != 0;
+  s.lidar_motion_comp = integer(c, "lidar_motion_comp", 0, 0, 1) != 0;
   s.landing_target = c.text("landing_target", "");
   s.radar_altimeter = integer(c, "radar_altimeter", 0, 0, 1) != 0;
   s.altimeter_spoofs = parseWindows(c, "altimeter_spoofs");
@@ -502,9 +503,15 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.ship = c.number("ship", 0.0) != 0.0;
   s.ship_speed = c.number("ship_speed", s.ship_speed);
   s.ship_heading = c.number("ship_heading", s.ship_heading);
+  s.ship_turn_rate = c.number("ship_turn_rate", s.ship_turn_rate);
+  require(std::abs(s.ship_turn_rate) <= 10.0, "ship_turn_rate must be in [-10, 10] deg/s");
   s.sea_state = c.number("sea_state", s.sea_state);
   s.deck_window = c.number("deck_window", 1.0) != 0.0;
   s.deck_beacon = c.number("deck_beacon", 1.0) != 0.0;
+  s.deck_broadcast_drop = c.number("deck_broadcast_drop", s.deck_broadcast_drop);
+  s.deck_glare_prob = c.number("deck_glare_prob", s.deck_glare_prob);
+  require(s.deck_broadcast_drop >= 0.0 && s.deck_broadcast_drop <= 1.0, "deck_broadcast_drop must be in [0, 1]");
+  require(s.deck_glare_prob >= 0.0 && s.deck_glare_prob <= 1.0, "deck_glare_prob must be in [0, 1]");
   s.sar_targets = integer(c, "sar_targets", s.sar_targets, 0, 100);
   s.camera_fov = c.number("camera_fov", s.camera_fov);
   s.detect_prob = c.number("detect_prob", s.detect_prob);
@@ -594,6 +601,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.air_defenses = parseZones(c, "air_defenses");
   s.ew_routing = c.number("ew_routing", 1.0) != 0.0;
   s.jam_cost = c.number("jam_cost", s.jam_cost);
+  s.nav_aware_routing = c.number("nav_aware_routing", 0.0) != 0.0;
   s.wind_changes = parseWindChanges(c);
   s.coop_localization = c.number("coop_localization", 1.0) != 0.0;
   s.coop_range = c.number("coop_range", s.coop_range);

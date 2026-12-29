@@ -192,4 +192,30 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   return path;
 }
 
+RouteChoice selectRoute(const std::vector<std::vector<Vec2>>& candidates, const std::vector<RouteScoreInputs>& inputs,
+                        double sigma_weight, double energy_weight) {
+  RouteChoice best;
+  if (candidates.size() != inputs.size()) return best;
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    const auto& pts = candidates[i];
+    const RouteScoreInputs& in = inputs[i];
+    if (pts.size() < 2 || in.energy_pct > in.battery_budget) continue;
+    double length = 0.0;
+    for (std::size_t k = 1; k < pts.size(); ++k) length += (pts[k] - pts[k - 1]).norm();
+    const double tex = std::clamp(in.texture, 0.0, 1.0);
+    const double sky = std::clamp(in.sky_visibility, 0.0, 1.0);
+    // Weak texture hurts when GPS is out; blocked sky hurts when VO is out; always penalize predicted sigma.
+    const double gps_factor = in.gps_healthy ? (1.0 + 0.5 * (1.0 - sky)) : 2.0;
+    const double vo_factor = in.vo_healthy ? (1.0 + (1.0 - tex)) : 1.5;
+    const double nav_penalty = sigma_weight * in.nav_sigma_m * gps_factor * vo_factor;
+    const double cost = length + nav_penalty + energy_weight * in.energy_pct;
+    if (cost < best.cost) {
+      best.index = static_cast<int>(i);
+      best.cost = cost;
+      best.feasible = true;
+    }
+  }
+  return best;
+}
+
 }  // namespace kestrel

@@ -1,0 +1,96 @@
+#pragma once
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "kestrel/nav.hpp"
+
+// Compact visual-inertial mapping primitives: midpoint IMU preintegration, moving-object outlier
+// rejection, indexed multi-map keyframe retrieval with relocalization confidence, SE(2) pose-graph
+// loop closure, and local bundle adjustment.
+// shortcut: pose graph and local BA run in SE(2) with dense LDLT; upgrade to sparse 3D Ceres/g2o
+// for multi-thousand-keyframe offline global adjustment.
+namespace kestrel {
+
+class ImuPreintegrator {
+ public:
+  explicit ImuPreintegrator(const Vec3& ba = Vec3::Zero(), const Vec3& bg = Vec3::Zero()) : ba_(ba), bg_(bg) {}
+  void integrate(const Vec3& accel, const Vec3& gyro, double dt);
+  void reset(const Vec3& ba = Vec3::Zero(), const Vec3& bg = Vec3::Zero());
+  const Mat3& deltaR() const { return dR_; }
+  const Vec3& deltaV() const { return dv_; }
+  const Vec3& deltaP() const { return dp_; }
+  double dt() const { return dt_; }
+  int samples() const { return samples_; }
+
+ private:
+  Vec3 ba_, bg_;
+  Mat3 dR_ = Mat3::Identity();
+  Vec3 dv_ = Vec3::Zero(), dp_ = Vec3::Zero();
+  double dt_ = 0.0;
+  int samples_ = 0;
+};
+
+// Returns a boolean mask keeping observations whose error from `model` is within `max_mad_scale`
+// robust deviations (MAD) and at least `floor_tol` — rejecting moving objects against static flow.
+std::vector<bool> rejectMovingPoints(const std::vector<Vec2>& observed, const std::vector<Vec2>& predicted,
+                                     double max_mad_scale = 3.0, double floor_tol = 0.25);
+
+struct KeyframeEntry {
+  int id = -1;
+  int map_id = 0;
+  Vec2 xy = Vec2::Zero();
+  double yaw = 0.0;
+  std::vector<double> descriptor;  // fixed-length normalized descriptor vector
+};
+
+struct RelocMatch {
+  bool ok = false;
+  int keyframe_id = -1;
+  int map_id = -1;
+  double distance = 0.0;
+  double confidence = 0.0;  // 0..1 from nearest-to-second distance ratio and absolute closeness
+};
+
+// Quantized bucket index for fast keyframe retrieval and multi-map relocalization confidence.
+class KeyframeIndex {
+ public:
+  explicit KeyframeIndex(double bucket_step = 0.5) : step_(bucket_step) {}
+  void add(KeyframeEntry entry);
+  RelocMatch relocalize(const std::vector<double>& descriptor, double max_distance = 0.8) const;
+  std::size_t size() const { return entries_.size(); }
+
+ private:
+  std::uint64_t bucketKey(const std::vector<double>& desc) const;
+  double step_;
+  std::vector<KeyframeEntry> entries_;
+  std::unordered_map<std::uint64_t, std::vector<std::size_t>> buckets_;
+};
+
+struct Pose2 {
+  double x = 0.0, y = 0.0, yaw = 0.0;
+};
+
+struct PoseEdge {
+  int from = 0, to = 0;
+  Pose2 meas;             // relative pose of `to` expressed in `from`'s frame
+  double w_xy = 1.0;      // inverse variance (1 / m^2)
+  double w_yaw = 10.0;    // inverse variance (1 / rad^2)
+};
+
+// Gauss-Newton SE(2) pose graph optimizer (anchor pose 0 held fixed). Returns final RMS residual.
+double optimizePoseGraph(std::vector<Pose2>& poses, const std::vector<PoseEdge>& edges, int iterations = 10);
+
+struct LocalObs {
+  int pose_idx = 0;
+  int landmark_idx = 0;
+  Vec2 meas_local = Vec2::Zero();  // landmark observed in pose's local 2D frame
+};
+
+// Local Gauss-Newton bundle adjustment over SE(2) poses (pose 0 fixed) and 2D landmarks.
+// Returns final RMS reprojection residual (m).
+double optimizeLocalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmarks,
+                           const std::vector<LocalObs>& obs, int iterations = 8);
+
+}  // namespace kestrel
