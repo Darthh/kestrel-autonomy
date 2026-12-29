@@ -317,6 +317,10 @@ void NavFilter::widen(const VecN& sigma) {
 void NavFilter::reset(const NavState& x, const MatN& P) {
   for (auto& step : ring_) recycle(step);
   x_ = x;
+  if (params_.fej) {
+    fej_x_ = x;
+    has_fej_ = true;
+  }
   P_ = P;
   Pxc_.setZero();  // the new estimate owes nothing to the clock
   next_ = 0;
@@ -326,8 +330,10 @@ void NavFilter::reset(const NavState& x, const MatN& P) {
 // ---------- ESKF ----------
 
 void Eskf::propagate(const Vec3& accel, const Vec3& gyro, Scalar dt) {
-  const Transition t = nav::transition(x_, accel, gyro, dt, params_);
+  const bool use_fej = params_.fej && has_fej_;
+  const Transition t = nav::transition(use_fej ? fej_x_ : x_, accel, gyro, dt, params_);
   nav::propagate(x_, accel, gyro, dt, params_);
+  if (use_fej) nav::propagate(fej_x_, accel, gyro, dt, params_);
   nav::propagateCovariance(t, P_, nav::processNoise(dt, params_));
 }
 
@@ -355,7 +361,8 @@ void josephUpdate(MatN& P, const GainMat& K, const GainMat& PHt, const MeasMat& 
 Scalar Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
 
 bool Eskf::correct(const Measurement& m) {
-  MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
+  const NavState& lin = (params_.fej && has_fej_) ? fej_x_ : x_;
+  MeasJac H = nav::jacobian(m.sensor, lin, params_, m.anchor, m.axis);
   MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
   GainMat PHt = P_ * H.transpose();
   MeasMat S = H * PHt + m.R;

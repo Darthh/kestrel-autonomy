@@ -1,5 +1,6 @@
 #include "kestrel/slam.hpp"
 
+#include <Eigen/Sparse>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -332,6 +333,185 @@ void loadMap(const std::string& path, KeyframeIndex& index, std::vector<Pose2>& 
       landmarks.push_back(l);
     }
   }
+}
+
+double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge3>& edges, int iterations) {
+  if (poses.size() < 2 || edges.empty()) return 0.0;
+  const int n = static_cast<int>(poses.size());
+  const int dim = 6 * n;
+  const auto residualOf = [&](const PoseEdge3& e) -> Eigen::Matrix<double, 6, 1> {
+    const auto& a = poses[static_cast<std::size_t>(e.from)];
+    const auto& b = poses[static_cast<std::size_t>(e.to)];
+    Eigen::Matrix<double, 6, 1> r;
+    r.head<3>() = a.q.conjugate() * (b.p - a.p) - e.meas.p;
+    r.tail<3>() = logRot((e.meas.q.conjugate() * a.q.conjugate() * b.q).toRotationMatrix());
+    return r;
+  };
+  for (int it = 0; it < iterations; ++it) {
+    std::vector<Eigen::Triplet<double>> triplets;
+    triplets.reserve(edges.size() * 144 + static_cast<std::size_t>(dim));
+    Eigen::VectorXd g = Eigen::VectorXd::Zero(dim);
+    for (const PoseEdge3& e : edges) {
+      if (e.from < 0 || e.from >= n || e.to < 0 || e.to >= n || e.from == e.to) continue;
+      const auto& a = poses[static_cast<std::size_t>(e.from)];
+      const auto& b = poses[static_cast<std::size_t>(e.to)];
+      const Mat3 RaT = a.q.toRotationMatrix().transpose();
+      const Mat3 Rb = b.q.toRotationMatrix();
+      const Vec3 p_ab = RaT * (b.p - a.p);
+      Eigen::Matrix<double, 6, 6> Ja = Eigen::Matrix<double, 6, 6>::Zero();
+      Eigen::Matrix<double, 6, 6> Jb = Eigen::Matrix<double, 6, 6>::Zero();
+      Ja.block<3, 3>(0, 0) = -RaT;
+      Ja.block<3, 3>(0, 3) = skew(p_ab);
+      Ja.block<3, 3>(3, 3) = -Rb.transpose() * a.q.toRotationMatrix();
+      Jb.block<3, 3>(0, 0) = RaT;
+      Jb.block<3, 3>(3, 3) = Mat3::Identity();
+      Eigen::Matrix<double, 6, 1> w;
+      w << e.w_p, e.w_p, e.w_p, e.w_r, e.w_r, e.w_r;
+      const Eigen::Matrix<double, 6, 6> W = w.asDiagonal();
+      const Eigen::Matrix<double, 6, 1> r = residualOf(e);
+      const int ia = 6 * e.from, ib = 6 * e.to;
+      const Eigen::Matrix<double, 6, 6> Haa = Ja.transpose() * W * Ja;
+      const Eigen::Matrix<double, 6, 6> Hab = Ja.transpose() * W * Jb;
+      const Eigen::Matrix<double, 6, 6> Hbb = Jb.transpose() * W * Jb;
+      for (int row = 0; row < 6; ++row) {
+        for (int col = 0; col < 6; ++col) {
+          triplets.emplace_back(ia + row, ia + col, Haa(row, col));
+          triplets.emplace_back(ia + row, ib + col, Hab(row, col));
+          triplets.emplace_back(ib + row, ia + col, Hab(col, row));
+          triplets.emplace_back(ib + row, ib + col, Hbb(row, col));
+        }
+      }
+      g.segment<6>(ia) += Ja.transpose() * W * r;
+      g.segment<6>(ib) += Jb.transpose() * W * r;
+    }
+    for (int d = 0; d < 6; ++d) triplets.emplace_back(d, d, 1e9);  // anchor pose 0
+    for (int d = 0; d < dim; ++d) triplets.emplace_back(d, d, 1e-6);
+    Eigen::SparseMatrix<double> H(dim, dim);
+    H.setFromTriplets(triplets.begin(), triplets.end());
+    Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver(H);
+    if (solver.info() != Eigen::Success) break;
+    const Eigen::VectorXd step = -solver.solve(g);
+    if (!step.allFinite()) break;
+    for (int i = 1; i < n; ++i) {
+      auto& p = poses[static_cast<std::size_t>(i)];
+      p.p += step.segment<3>(6 * i);
+      p.q = (p.q * expQuat(step.segment<3>(6 * i + 3))).normalized();
+    }
+    if (step.norm() < 1e-6) break;
+  }
+  double sse = 0.0;
+  for (const PoseEdge3& e : edges) {
+    const auto r = residualOf(e);
+    sse += e.w_p * r.head<3>().squaredNorm() + e.w_r * r.tail<3>().squaredNorm();
+  }
+  return std::sqrt(sse / static_cast<double>(6 * edges.size()));
+}
+
+IcpResult2D icpAlign2D(const std::vector<Vec2>& source, const std::vector<Vec2>& target,
+                       int max_iters, double max_corr_dist) {
+  IcpResult2D out;
+  if (source.size() < 3 || target.size() < 3) return out;
+  Pose2 tf;
+  for (int it = 0; it < max_iters; ++it) {
+    const double c = std::cos(tf.yaw), s = std::sin(tf.yaw);
+    Eigen::Matrix2d R;
+    R << c, -s, s, c;
+    const Vec2 t(tf.x, tf.y);
+    std::vector<Vec2> P, Q;
+    for (const Vec2& p : source) {
+      const Vec2 pw = R * p + t;
+      double best_d = max_corr_dist;
+      Vec2 best_q = Vec2::Zero();
+      bool found = false;
+      for (const Vec2& q : target) {
+        const double d = (pw - q).norm();
+        if (d < best_d) {
+          best_d = d;
+          best_q = q;
+          found = true;
+        }
+      }
+      if (found) {
+        P.push_back(pw);
+        Q.push_back(best_q);
+      }
+    }
+    if (P.size() < 3) return out;
+    Vec2 mp = Vec2::Zero(), mq = Vec2::Zero();
+    for (std::size_t i = 0; i < P.size(); ++i) {
+      mp += P[i];
+      mq += Q[i];
+    }
+    mp /= static_cast<double>(P.size());
+    mq /= static_cast<double>(Q.size());
+    Eigen::Matrix2d W = Eigen::Matrix2d::Zero();
+    for (std::size_t i = 0; i < P.size(); ++i) W += (Q[i] - mq) * (P[i] - mp).transpose();
+    Eigen::JacobiSVD<Eigen::Matrix2d> svd(W, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Eigen::Matrix2d dR = svd.matrixU() * svd.matrixV().transpose();
+    if (dR.determinant() < 0.0) {
+      Eigen::Matrix2d U = svd.matrixU();
+      U.col(1) *= -1.0;
+      dR = U * svd.matrixV().transpose();
+    }
+    const double dyaw = std::atan2(dR(1, 0), dR(0, 0));
+    const Vec2 dt = mq - dR * mp;
+    const Vec2 new_t = dR * t + dt;
+    tf = {new_t.x(), new_t.y(), wrapPi(tf.yaw + dyaw)};
+    out.matches = static_cast<int>(P.size());
+    if (std::abs(dyaw) < 1e-6 && dt.norm() < 1e-5) break;
+  }
+  const double c = std::cos(tf.yaw), s = std::sin(tf.yaw);
+  Eigen::Matrix2d R;
+  R << c, -s, s, c;
+  double sse = 0.0;
+  int cnt = 0;
+  for (const Vec2& p : source) {
+    const Vec2 pw = R * p + Vec2(tf.x, tf.y);
+    double best_d = max_corr_dist;
+    for (const Vec2& q : target) best_d = std::min(best_d, (pw - q).norm());
+    if (best_d < max_corr_dist) {
+      sse += sq(best_d);
+      ++cnt;
+    }
+  }
+  out.ok = cnt >= 3;
+  out.matches = cnt;
+  out.transform = tf;
+  out.rms = cnt > 0 ? std::sqrt(sse / cnt) : 0.0;
+  return out;
+}
+
+double estimateTimeOffset(const std::vector<double>& t_cam, const std::vector<double>& cam_rate,
+                          const std::vector<double>& t_imu, const std::vector<double>& imu_rate,
+                          double max_offset_s, double step_s) {
+  if (t_cam.size() < 4 || t_imu.size() < 4 || t_cam.size() != cam_rate.size() || t_imu.size() != imu_rate.size())
+    return 0.0;
+  const auto interp = [&](double t) {
+    if (t <= t_imu.front()) return imu_rate.front();
+    if (t >= t_imu.back()) return imu_rate.back();
+    const auto it = std::lower_bound(t_imu.begin(), t_imu.end(), t);
+    const auto idx = static_cast<std::size_t>(it - t_imu.begin());
+    const double u = (t - t_imu[idx - 1]) / (t_imu[idx] - t_imu[idx - 1]);
+    return (1.0 - u) * imu_rate[idx - 1] + u * imu_rate[idx];
+  };
+  double best_td = 0.0, best_corr = -std::numeric_limits<double>::infinity();
+  for (double td = -max_offset_s; td <= max_offset_s + 1e-12; td += step_s) {
+    double sum_xy = 0.0, sum_x2 = 0.0, sum_y2 = 0.0;
+    for (std::size_t i = 0; i < t_cam.size(); ++i) {
+      const double x = cam_rate[i];
+      const double y = interp(t_cam[i] + td);
+      sum_xy += x * y;
+      sum_x2 += x * x;
+      sum_y2 += y * y;
+    }
+    const double denom = std::sqrt(sum_x2 * sum_y2);
+    const double corr = denom > 1e-12 ? sum_xy / denom : 0.0;
+    if (corr > best_corr) {
+      best_corr = corr;
+      best_td = td;
+    }
+  }
+  return best_td;
 }
 
 }  // namespace kestrel

@@ -119,4 +119,40 @@ void saveMap(const std::string& path, const KeyframeIndex& index, const std::vec
 void loadMap(const std::string& path, KeyframeIndex& index, std::vector<Pose2>& poses,
              std::vector<Vec2>& landmarks);
 
+// Sparse 3D SE(3) pose graph optimizer (anchor pose 0 fixed) using Eigen::SimplicialLDLT.
+struct Pose3 {
+  Vec3 p = Vec3::Zero();
+  Quat q = Quat::Identity();
+};
+
+struct PoseEdge3 {
+  int from = 0, to = 0;
+  Pose3 meas;             // relative pose of `to` in `from`'s frame
+  double w_p = 1.0;       // inverse position variance (1 / m^2)
+  double w_r = 10.0;      // inverse rotation variance (1 / rad^2)
+};
+
+double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge3>& edges, int iterations = 10);
+
+// 2D point-to-point ICP scan alignment (returns transform mapping source into target frame).
+struct IcpResult2D {
+  bool ok = false;
+  Pose2 transform;
+  double rms = 0.0;
+  int matches = 0;
+};
+IcpResult2D icpAlign2D(const std::vector<Vec2>& source, const std::vector<Vec2>& target,
+                       int max_iters = 20, double max_corr_dist = 2.0);
+
+// Estimate camera-to-IMU time offset td_s (t_imu = t_cam + td_s) via normalized cross-correlation
+// of angular-rate magnitudes.
+double estimateTimeOffset(const std::vector<double>& t_cam, const std::vector<double>& cam_rate,
+                          const std::vector<double>& t_imu, const std::vector<double>& imu_rate,
+                          double max_offset_s = 0.1, double step_s = 0.002);
+
+// Inverse-depth landmark parameterization (anchor frame normalized ray + rho = 1/depth).
+inline Vec3 inverseDepthToPoint(const Pose3& anchor, double u_n, double v_n, double rho) {
+  return anchor.p + anchor.q * (Vec3(u_n, v_n, 1.0) / rho);
+}
+
 }  // namespace kestrel

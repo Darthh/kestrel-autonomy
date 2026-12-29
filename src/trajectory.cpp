@@ -150,4 +150,34 @@ MinSnapTrajectory::Sample MinSnapTrajectory::at(double t) const {
   return s;
 }
 
+CubicBSpline3::CubicBSpline3(std::vector<Vec3> control_points, double knot_dt)
+    : pts_(std::move(control_points)), knot_dt_(knot_dt) {
+  if (pts_.size() < 4 || !(knot_dt_ > 0.0)) throw std::invalid_argument("CubicBSpline3 needs >= 4 points and knot_dt > 0");
+}
+
+CubicBSpline3::Sample CubicBSpline3::at(double t) const {
+  const double max_s = static_cast<double>(pts_.size() - 3);
+  const double clamped = std::clamp(t / knot_dt_, 0.0, max_s - 1e-12);
+  const auto i = static_cast<std::size_t>(std::floor(clamped));
+  const double u = clamped - static_cast<double>(i);
+  const double u2 = u * u, u3 = u2 * u;
+  const double b[4] = {(1.0 - 3.0 * u + 3.0 * u2 - u3) / 6.0, (4.0 - 6.0 * u2 + 3.0 * u3) / 6.0,
+                       (1.0 + 3.0 * u + 3.0 * u2 - 3.0 * u3) / 6.0, u3 / 6.0};
+  const double db[4] = {(-3.0 + 6.0 * u - 3.0 * u2) / 6.0, (-12.0 * u + 9.0 * u2) / 6.0,
+                        (3.0 + 6.0 * u - 9.0 * u2) / 6.0, (3.0 * u2) / 6.0};
+  const double d2b[4] = {(6.0 - 6.0 * u) / 6.0, (-12.0 + 18.0 * u) / 6.0,
+                         (6.0 - 18.0 * u) / 6.0, (6.0 * u) / 6.0};
+  const double d3b[4] = {-1.0, 3.0, -3.0, 1.0};
+  Sample s;
+  const double inv = 1.0 / knot_dt_, inv2 = inv * inv, inv3 = inv2 * inv;
+  for (int k = 0; k < 4; ++k) {
+    const Vec3& cp = pts_[i + static_cast<std::size_t>(k)];
+    s.p += b[k] * cp;
+    s.v += db[k] * inv * cp;
+    s.a += d2b[k] * inv2 * cp;
+    s.j += d3b[k] * inv3 * cp;
+  }
+  return s;
+}
+
 }  // namespace kestrel

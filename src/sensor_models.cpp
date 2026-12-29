@@ -131,4 +131,20 @@ std::optional<Measurement> lidarMeasurement(double range, const Vec3& axis, cons
   return m;
 }
 
+Vec3 rosetteBeam(int index, int total, double fov_h_deg, double fov_v_deg) {
+  const double u = static_cast<double>(index) / static_cast<double>(std::max(1, total));
+  const double theta = 2.0 * kPi * u * 13.0;
+  const double petal = std::sin(2.0 * kPi * u * 3.0);
+  const double az = 0.5 * fov_h_deg * (kPi / 180.0) * petal * std::cos(theta);
+  const double el = 0.5 * fov_v_deg * (kPi / 180.0) * petal * std::sin(theta);
+  return Vec3(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el)).normalized();
+}
+
+double lidarDropoutProb(double range_m, double visibility_m, double rain_mm_h) {
+  if (!(range_m > 0.0)) return 0.0;
+  // Koschmieder extinction alpha = 3.912 / V plus illustrative rain attenuation.
+  const double alpha = (visibility_m > 1.0 ? 3.912 / visibility_m : 0.0) + 0.002 * std::max(0.0, rain_mm_h);
+  return std::clamp(1.0 - std::exp(-2.0 * alpha * range_m), 0.0, 1.0);
+}
+
 }  // namespace kestrel
