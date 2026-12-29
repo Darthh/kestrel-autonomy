@@ -83,6 +83,13 @@ struct Inputs {
 RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir, bool write_log,
                    const Inputs& inputs, std::vector<FlightSample>* samples) {
   fs::create_directories(out_dir);
+  if (fs::is_regular_file(out_dir / "summary.json")) {
+    if (!write_log) discardOutput(out_dir / "telemetry.klog");
+    if (!scenario.scene_vision && !scenario.wind.weather.enabled) discardOutput(out_dir / "environment.csv");
+    discardOutput(out_dir / "camera.csv");
+  }
+  if (fs::is_regular_file(out_dir / "summary.json") || fs::is_regular_file(out_dir / "swarm.json"))
+    discardOutput(out_dir / "score.json");
   std::ofstream telemetry = openOut(out_dir / "telemetry.csv");
   std::ofstream klog;
   if (write_log) {
@@ -119,6 +126,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   std::ofstream summary = openOut(out_dir / "summary.json");
   summary << "{\n  \"scenario\": " << jsonString(scenario.name) << ",\n  \"filter\": " << jsonString(result.filter)
           << ",\n  \"terrain_amplitude\": " << scenario.terrain_amplitude << ",\n  \"seed\": " << seed
+          << ",\n  \"scored\": " << (samples ? "true" : "false")
           << ",\n  \"outcome\": " << jsonString(result.outcome) << ",\n  \"end_time\": " << result.end_time
           << ",\n  \"fence_radius\": " << scenario.fence_radius << ",\n  \"altitude\": " << scenario.altitude
           << ",\n  \"airframe\": " << jsonString(scenario.airframe) << ",\n  \"safety_overrides\": " << result.safety_overrides
@@ -194,7 +202,7 @@ Flown fly(const Scenario& scenario, const Config& config, std::uint64_t seed, co
     const Metrics metrics = runMetrics(scenario, result, samples);
     const std::vector<Check> checks = checkFlight(config, metrics, false);
     std::ofstream score = openOut(out_dir / "score.json");
-    writeScore(score, metrics, checks);
+    writeScore(score, metrics, checks, inputs.config + "/" + std::to_string(seed));
     closeOutput(score, out_dir / "score.json");
     for (const Check& c : checks) out << "  " << toString(c) << "\n";
     flown.nees = positionNees(samples);
@@ -286,6 +294,7 @@ int main(int argc, char** argv) {
     } else {
       std::vector<Flown> flown(seeds.size());
       fs::create_directories(out_dir);  // once, so the threads only create their own folders
+      discardOutput(out_dir / "ensemble.json", "{\"bounds\":");
       parallelFor(seeds.size(), threads, [&](std::size_t i) {
         flown[i] = fly(scenario, config, seeds[i], out_dir / std::to_string(seeds[i]), write_log, check, inputs);
       });

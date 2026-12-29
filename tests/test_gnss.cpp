@@ -205,6 +205,14 @@ TEST(Gnss, ADelayedUpdateReplaysTheRangesAfterIt) {
   EXPECT_LT((a->state().p - b->state().p).norm(), 1e-3);
   EXPECT_NEAR(a->clock().x(), b->clock().x(), 1e-3);
   EXPECT_LT((a->cov() - b->cov()).norm(), 1e-6);
+  const auto copy = a->clone();
+  auto bad = gpsMeasurement(Vec3::Constant(1e6), 1, 1);
+  bad.delay_steps = 30;
+  EXPECT_FALSE(a->update(bad));
+  EXPECT_EQ(a->clock(), copy->clock());
+  EXPECT_EQ(a->clockCov(), copy->clockCov());
+  EXPECT_EQ(a->cov(), copy->cov());
+  EXPECT_EQ(a->state().p, copy->state().p);
 }
 
 TEST(Gnss, OrbitsStartOnTheSkyAndMoveAboutHalfADegreeAMinute) {

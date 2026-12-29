@@ -208,11 +208,11 @@ The same program scores each simulator on the same flights. Kestrel Autonomy mod
 <!-- benchmark:readme -->
 |  | Speed step, off the textbook (m) | Extra rotor speed to climb at 4 m/s (wind tunnel: 11.8 %) | Survey, off the path (m) | GPS lost, off the last corner (m) | Physics, times real time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kestrel Autonomy | 0.663 | 12.3 % | 0.06 | 2.21 | 801 |
-| Kestrel Autonomy with RotorPy rotors | 0.002 | 0.0 % | 0.06 | 1.92 | 1,183 |
-| PX4 with Gazebo | 0.004 | 0.0 % | 0.27 | 6.31 | 28.0 |
-| RotorPy | 0.000 | 0.0 % | 0.40 | – | 3.3 |
-| Project AirSim | 0.390 | 0.2 % | 0.77 | – | 578 |
+| Kestrel Autonomy | 0.663 | 12.3 % | 0.06 | 2.21 | 804 |
+| Kestrel Autonomy with RotorPy rotors | 0.002 | 0.0 % | 0.06 | 1.92 | 1,191 |
+| PX4 with Gazebo | 0.004 | 0.0 % | 0.27 | 7.09 | 27.8 |
+| RotorPy | 0.000 | 0.0 % | 0.40 | – | 3.7 |
+| Project AirSim | 0.388 | 0.2 % | 0.77 | – | 621 |
 <!-- /benchmark:readme -->
 
 ## Technology and repository map

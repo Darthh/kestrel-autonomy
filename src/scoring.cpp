@@ -587,8 +587,10 @@ std::string toString(const Check& c) {
   return std::string(c.passed ? "PASS  " : "FAIL  ") + c.label + ": " + toString(c.actual) + " (limit " + c.limit + ")";
 }
 
-void writeScore(std::ostream& out, const Metrics& metrics, const std::vector<Check>& checks) {
-  out << "{\"metrics\": {";
+void writeScore(std::ostream& out, const Metrics& metrics, const std::vector<Check>& checks, const std::string& run_id) {
+  out << "{";
+  if (!run_id.empty()) out << "\"run_id\": " << jsonString(run_id) << ", ";
+  out << "\"metrics\": {";
   const char* gap = "\n  ";
   for (const auto& [name, value] : metrics) {
     out << gap << jsonString(name) << ": " << json(value);

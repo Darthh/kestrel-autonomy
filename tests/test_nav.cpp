@@ -111,6 +111,54 @@ TEST_P(AllFilters, AnOlderDelayedUpdateKeepsANewerOne) {
   EXPECT_LT((a->cov() - b->cov()).cwiseAbs().maxCoeff(), 1e-9);
 }
 
+TEST_P(AllFilters, BusyStepKeepsEveryCorrectionAcrossReplay) {
+  for (int count : {5, 6}) {
+    auto a = makeFilter(GetParam(), FilterParams{}, NavState{}, isotropic(1.0));
+    auto b = a->clone();
+    const auto observe = [&](NavFilter& f) {
+      f.predict(-gravityNed(), Vec3::Zero(), 0.005);
+      for (int j = 0; j < count; ++j) ASSERT_TRUE(f.update(baroMeasurement(0, 0.4)));
+      ASSERT_TRUE(f.update(gpsMeasurement(Vec3(1, 0, 0), 0.5, 0.5)));
+    };
+    observe(*a);
+    const NavState before = a->state();
+    const MatN cov = a->cov();
+    auto outlier = gpsMeasurement(Vec3(100, 0, 0), 0.5, 0.5);
+    outlier.delay_steps = 1;
+    EXPECT_FALSE(a->update(outlier));
+    EXPECT_EQ(a->state().p, before.p);
+    EXPECT_EQ(a->cov(), cov);
+    EXPECT_GT(a->lastNis(), nav::gate(3));
+    auto m = baroMeasurement(0.2, 0.4);
+    ASSERT_TRUE(b->update(m));
+    observe(*b);
+    m.delay_steps = 1;
+    ASSERT_TRUE(a->update(m));
+    EXPECT_LT(maxStateDifference(a->state(), b->state()), 1e-9);
+    EXPECT_LT((a->cov() - b->cov()).norm(), 1e-9);
+  }
+}
+
+TEST(NavFilter, ReplaySpaceIsReusedAndFullHistoryRefusesBeforeApplying) {
+  FilterParams p;
+  p.history = 2;
+  p.peer_ranges = 99;
+  Eskf f(p, NavState{}, isotropic(1.0));
+  for (int cycle = 0; cycle < 4; ++cycle) {
+    if (cycle == 2) f.reset(NavState{}, isotropic(1.0));
+    f.predict(-gravityNed(), Vec3::Zero(), 0.005);
+    for (int i = 0; i < 111; ++i) ASSERT_TRUE(f.update(baroMeasurement(0, 0.4)));
+    const MatN cov = f.cov();
+    auto m = gpsMeasurement(Vec3(1, 0, 0), 0.5, 0.5);
+    EXPECT_FALSE(f.update(m));
+    EXPECT_EQ(f.cov(), cov);
+    f.predict(-gravityNed(), Vec3::Zero(), 0.005);
+    m.delay_steps = 1;
+    EXPECT_FALSE(f.update(m));
+    EXPECT_EQ(f.state().p.x(), 0);
+  }
+}
+
 TEST_P(AllFilters, AGyroFaultWideningSurvivesADelayedReplay) {
   auto f = makeFilter(GetParam(), FilterParams{}, movingState(), isotropic(0.05));
   Rng rng(7);

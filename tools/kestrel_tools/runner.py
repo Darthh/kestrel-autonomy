@@ -146,9 +146,7 @@ class Run:
         return self.telemetry[name]
 
 
-def load_run(directory: Path, scenario: str | None = None, overrides: tuple[str, ...] = ()) -> Run:
-    """What a run wrote. With no scenario, a run of any file: it has the name in its summary, and no config."""
-    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+def _telemetry(directory: Path) -> tuple[dict, list]:
     with open(directory / "telemetry.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     telemetry = {
@@ -157,13 +155,30 @@ def load_run(directory: Path, scenario: str | None = None, overrides: tuple[str,
     }
     with open(directory / "events.csv", newline="", encoding="utf-8") as f:
         events = [{"t": float(r["t"]), "kind": r["kind"], "detail": r["detail"]} for r in csv.DictReader(f)]
+    return telemetry, events
+
+
+def load_run(directory: Path, scenario: str | None = None, overrides: tuple[str, ...] = (), *, scores_only: bool = False) -> Run:
+    """Read a flight. Score-only comparisons need neither the telemetry nor the events CSV."""
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
     config = scenario_config(scenario, overrides) if scenario else {}
-    score = _score(directory / "score.json")
+    score = _score(directory / "score.json", f"{summary.get('config_fingerprint')}/{summary['seed']}", summary.get("scored"))
+    metrics = score["metrics"]
+    # Older runs have no run ID. Their summaries round the time to six significant digits.
+    if metrics and (metrics.get("outcome") != summary["outcome"] or
+                    not math.isclose(metrics["end_time"], summary["end_time"], rel_tol=1e-5, abs_tol=1e-7)):
+        raise ValueError(f"Score does not match the flight in {directory}")
+    telemetry, events = ({}, []) if scores_only else _telemetry(directory)
     return Run(scenario or summary["scenario"], int(summary["seed"]), summary, telemetry, events, config, score["metrics"], _checks(score, config))
 
 
-def _score(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"metrics": {}, "checks": []}
+def _score(path: Path, run_id: str, checked: bool | None) -> dict:
+    if checked is False or (checked is None and not path.is_file()):
+        return {"metrics": {}, "checks": []}
+    score = json.loads(path.read_text(encoding="utf-8"))
+    if score.get("run_id", run_id if checked is None else None) != run_id:
+        raise ValueError(f"Score does not match the flight in {path.parent}")
+    return score
 
 
 def _scored(scenario: str, overrides: tuple[str, ...]) -> list[str]:
@@ -203,7 +218,9 @@ def run_swarm(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ..
         cmd += ["--set", override]
     _execute(cmd, scenario, seed)
     data = json.loads((out / "swarm.json").read_text(encoding="utf-8"))
-    config, score = scenario_config(scenario, overrides), _score(out / "score.json")
+    config = scenario_config(scenario, overrides)
+    # The comparison tool also runs older swarm binaries, whose scores lack run IDs.
+    score = _score(out / "score.json", f"{data['scenario']}/{seed}", None if "--check" in cmd else False)
     data.update(config=config, seed=seed, metrics=score["metrics"], checks=_checks(score, config))
     return data
 
@@ -256,7 +273,7 @@ def fly(jobs: list[tuple], workers: int | None = None) -> list[Flight]:
 
 
 def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = None,
-             overrides: tuple[str, ...] = ()) -> list[Run]:
+             overrides: tuple[str, ...] = (), *, scores_only: bool = False) -> list[Run]:
     """Every scenario x seed. Each scenario is one `kestrel_sim --seeds` process that runs its
     seeds on a native thread pool; several scenarios run at once when there are cores to spare."""
     seeds = list(seeds)
@@ -269,8 +286,8 @@ def run_many(scenarios: list[str], seeds, out_root: Path, workers: int | None = 
         out = Path(out_root) / scenario_path(name).stem
         cmd = _sim_cmd(name, out, overrides) + ["--seeds", ",".join(map(str, seeds)), "--threads", str(threads)]
         _execute(cmd, name, f"{seeds[0]}..{seeds[-1]}", timeout=180 * len(seeds) / threads + 60)
-        runs = [load_run(out / str(seed), name, overrides) for seed in seeds]
-        if (out / "ensemble.json").is_file():
+        runs = [load_run(out / str(seed), name, overrides, scores_only=scores_only) for seed in seeds]
+        if "--check" in cmd:
             together = json.loads((out / "ensemble.json").read_text(encoding="utf-8"))
             together["checks"] = [Check(**c) for c in together["checks"]]
             for run in runs:

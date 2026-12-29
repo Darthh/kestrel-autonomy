@@ -167,21 +167,26 @@ def _overview(scenarios: list[dict]) -> dict:
     }
 
 
+FILTER_CASES = list(product(("gps_denied_survey", "gps_vo_loss"), ("eskf", "ieskf", "ukf", "iekf")))
+
+
 def _filter_comparison(out_root: Path, seeds: int, share: slice) -> dict:
-    """ESKF vs iterated ESKF vs UKF on the two hardest navigation scenarios, plus filter cost."""
+    """Compare all four filters on the two hardest navigation scenarios, plus filter cost."""
     rows = []
-    for scenario, kind in list(product(("gps_denied_survey", "gps_vo_loss"), ("eskf", "ieskf", "ukf", "iekf")))[share]:
+    for scenario, kind in FILTER_CASES[share]:
         runs = runner.run_many([scenario], range(1, seeds + 1), out_root / "filters" / kind,
-                               overrides=(f"filter={kind}",))
+                               overrides=(f"filter={kind}",), scores_only=True)
         ms, ens = [r.metrics for r in runs], runs[0].ensemble
         rows.append({"scenario": scenario, "filter": kind, "inside": ens["inside"], "anees": ens["mean"],
                      "rmse": float(np.mean([m["rmse_h"] for m in ms])), "worst": float(max(m["max_err"] for m in ms))})
     bench = []
-    try:
-        out = subprocess.run([str(runner.find_sim("kestrel_bench")), "--json"], capture_output=True, text=True, check=False, timeout=120)
-        bench = json.loads(out.stdout) if out.stdout.strip() else []
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        pass
+    if not share.start:  # Only the first part supplies the timings.
+        try:
+            exe = runner.find_sim("kestrel_bench")
+        except FileNotFoundError:
+            pass  # Coverage and sanitizer builds omit the allocation counter.
+        else:
+            bench = json.loads(subprocess.check_output([str(exe), "--json"], timeout=120))
     return {"seeds": seeds, "rows": rows, "bench": bench}
 
 
@@ -237,12 +242,12 @@ def build(runs: Iterable[runner.Run], seeds: int, traces: int, seconds: float) -
     return _report(scenarios, seeds, seconds)
 
 
-def _report(scenarios: list[dict], seeds: int, seconds: float) -> dict:
+def _report(scenarios: list[dict], seeds: int, seconds: float, commit: str | None = None) -> dict:
     per_seed = [r for s in scenarios for r in s["per_seed"]]
     return {
         "meta": {
             "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-            "commit": _commit(),
+            "commit": commit if commit is not None else _commit(),
             "seeds": seeds,
             "runs": len(per_seed),
             "wall_seconds": round(seconds, 1),
@@ -273,13 +278,29 @@ def merge(folder: Path) -> dict:
     if not parts or found != [[k, found[0][1]] for k in range(1, found[0][1] + 1)]:
         raise SystemExit(f"{folder} needs every part of one run, found {['/'.join(map(str, p)) for p in found]}")
 
+    first = parts[0]
+    commit, seeds = first["meta"]["commit"], first["meta"]["seeds"]
+    names, swarms = runner.scenario_names(), runner.swarm_names()
+    for i, part in enumerate(parts):
+        share = slice(i, None, len(parts))
+        if (part["meta"]["commit"] != commit or part["meta"]["seeds"] != seeds or
+                part["filters"]["seeds"] != max(3, seeds // 2) or
+                any(s["seeds"] != max(3, seeds // 4) for s in part["swarm"])):
+            raise SystemExit(f"Part {i + 1} does not match build {commit} with {seeds} seeds")
+        if ([s["name"] for s in part["scenarios"]] != names[share] or
+                [s["name"] for s in part["swarm"]] != swarms[share] or
+                [(r["scenario"], r["filter"]) for r in part["filters"]["rows"]] != FILTER_CASES[share]):
+            raise SystemExit(f"Part {i + 1} has missing, duplicate or unexpected scenarios")
+        for s in part["scenarios"]:
+            if s["total"] != seeds or [r["seed"] for r in s["per_seed"]] != list(range(1, seeds + 1)):
+                raise SystemExit(f"Unexpected seeds for {s['name']} in part {i + 1}")
+
     def dealt(rows) -> list:
         return [row for hand in zip_longest(*map(rows, parts)) for row in hand if row is not None]
 
-    first = parts[0]
     return {
         **first,
-        **_report(dealt(lambda d: d["scenarios"]), first["meta"]["seeds"], max(d["meta"]["wall_seconds"] for d in parts)),
+        **_report(dealt(lambda d: d["scenarios"]), seeds, max(d["meta"]["wall_seconds"] for d in parts), commit),
         "filters": {**first["filters"], "rows": dealt(lambda d: d["filters"]["rows"])},
         "swarm": dealt(lambda d: d["swarm"]),
     }

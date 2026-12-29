@@ -437,8 +437,18 @@ batch.addEventListener("run-selected", (({ detail }: CustomEvent<string>) => {
   history.replaceState({ missionHash }, "", "#monte-carlo/" + detail);
 }) as EventListener);
 window.addEventListener("hashchange", (e) => {
-  if (inStation()) missionHash = new URL(e.oldURL).hash;
+  const oldHash = new URL(e.oldURL).hash;
+  const wasInStation = inStation();
+  if (wasInStation) missionHash = oldHash;
   syncWorkspace();
+  if (!inStation()) return;
+  if (!rec) return void ensureStation();
+  // Back from any workspace restores the mounted station, including unsaved edits and bookmarks.
+  if (!wasInStation && location.hash === missionHash) return;
+  if (location.hash.startsWith("#plan=") || (!location.hash && oldHash.startsWith("#plan="))) {
+    modal.close();
+    invoke(openLocation);
+  }
 });
 const workspaces: Record<string, HTMLIFrameElement> = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam, kestrelnav: nav };
 // The app has the files at hand: a simulator starts to load as the pointer comes to its tab.
@@ -447,7 +457,7 @@ if (window.chrome?.webview)
     const workspace = workspaces[(e.target as HTMLElement).dataset.go ?? ""];
     if (workspace && workspace !== batch) prepare(workspace);
   });
-function switchWorkspace(id: string) {
+async function switchWorkspace(id: string) {
   const workspace = workspaces[id];
   if (workspace) {
     if (workspace.hidden) location.hash = id;
@@ -457,9 +467,10 @@ function switchWorkspace(id: string) {
   if (!inStation()) {
     history.pushState(null, "", missionHash || location.pathname + location.search);
     syncWorkspace();
-    if (id === tab) return;
+    if (rec && id === tab) return;
   }
-  changeTab(id);
+  if (!rec || opening) await ensureStation();
+  if (inStation()) changeTab(id);
 }
 function changeTab(id: string) {
   if (!rec || busy || !["operate", "fleet", "studio", "plan", "debrief"].includes(id)) return;
@@ -1694,7 +1705,7 @@ document.addEventListener("click", (e) => {
   if (!b || (!rec && !b.dataset.go)) return;
   const d = b.dataset;
   invoke(async () => {
-    if (d.go) switchWorkspace(d.go);
+    if (d.go) await switchWorkspace(d.go);
     else if (d.select !== undefined) select(Number(d.select));
     else if (d.event !== undefined) {
       const item = (review = rec.events[+d.event]);
@@ -1917,52 +1928,49 @@ function tick(now: number) {
   }
   requestAnimationFrame(tick);
 }
-try {
-  settings();
-  syncWorkspace();
-  if (!window.KestrelLive || !presets) throw Error("Simulator files unavailable. Rebuild the live dashboard.");
-  models = (await fetch("aircraft.json").then((r) => r.json() as Promise<{ models: AircraftPreset[] }>)).models;
-  engine = new Engine(await window.KestrelLive());
-  const params = new URLSearchParams(location.search),
-    site = params.get("site"),
-    chosen = models.find((x) => x.id === params.get("aircraft"));
-  async function openLocation() {
-    if (location.hash.startsWith("#plan=")) {
-      const previous = rec;
-      try {
-        const spec = replaySpec(JSON.parse(decodeURIComponent(location.hash.slice(6))));
-        return await start(spec.plan, spec.t, false, spec);
-      } catch (e) {
-        if (previous && rec === previous) throw e;
-        toast("Could not start the shared plan. Opening the default exercise.");
-        return start(template("sandbox", presets), 48, true);
-      }
+const params = new URLSearchParams(location.search);
+async function openLocation() {
+  if (location.hash.startsWith("#plan=")) {
+    const previous = rec;
+    try {
+      const spec = replaySpec(JSON.parse(decodeURIComponent(location.hash.slice(6))));
+      return await start(spec.plan, spec.t, false, spec);
+    } catch (e) {
+      if (previous && rec === previous) throw e;
+      toast("Could not start the shared plan. Opening the default exercise.");
+      return start(template("sandbox", presets), 48, true);
     }
-    // A missing ?site= checks the key "null", which no site has.
-    const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site!) ? site! : undefined);
-    return start(plan, 48, true);
   }
-  // Pasting a shared plan into this same tab can change only the URL fragment.
-  window.addEventListener("hashchange", (event) => {
-    const oldHash = new URL(event.oldURL).hash;
-    if ([batchRoute, pilotRoute, vbatRoute, beamRoute].some((r) => r.test(oldHash)) && location.hash === missionHash) return;
-    if (
-      location.hash.startsWith("#plan=") ||
-      (!location.hash && new URL(event.oldURL).hash.startsWith("#plan="))
-    ) {
-      modal.close();
-      invoke(openLocation);
-    }
-  });
-  requestAnimationFrame(tick);
-  await openLocation();
-  const hangarPick = params.get("hangar");
-  if (Object.hasOwn(aircraftNames, hangarPick!) && !location.hash) actions.models(hangarPick!);
-} catch (e) {
-  $("station-error").textContent = (e as Error).message;
-  $("station-error").hidden = false;
-  console.error(e);
+  const site = params.get("site"),
+    chosen = models.find((x) => x.id === params.get("aircraft"));
+  const plan = template("sandbox", presets, chosen, Object.hasOwn(sites, site!) ? site! : undefined);
+  return start(plan, 48, true);
 }
+let opening: Promise<void> | undefined;
+function ensureStation() {
+  return opening ??= loadStation().finally(() => { opening = undefined; });
+}
+async function loadStation() {
+  try {
+    if (!window.KestrelLive || !presets) throw Error("Simulator files unavailable. Rebuild the live dashboard.");
+    if (!engine) {
+      models = (await fetch("aircraft.json").then((r) => r.json() as Promise<{ models: AircraftPreset[] }>)).models;
+      engine = new Engine(await window.KestrelLive());
+      requestAnimationFrame(tick);
+    }
+    if (!inStation()) return;
+    await openLocation();
+    const hangarPick = params.get("hangar");
+    if (Object.hasOwn(aircraftNames, hangarPick!) && !location.hash) actions.models(hangarPick!);
+  } catch (e) {
+    $("station-error").textContent = (e as Error).message;
+    $("station-error").hidden = false;
+    console.error(e);
+  }
+}
+settings();
+syncWorkspace();
+if (inStation()) void ensureStation();
 
 // Master warning / caution: lit while alerts of that level are unacknowledged; selecting one
 // acknowledges them all, as the cockpit switch does.

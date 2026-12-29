@@ -151,7 +151,7 @@
     filters?: {
       seeds: number;
       rows: { scenario: string; filter: string; inside: number; anees: number; rmse: number; worst: number }[];
-      bench: { filter: string; op: string; us: number; allocations: number }[];
+      bench: { filter: string; op: string; us: number; allocations: number; accepted?: number; calls?: number }[];
     } | null;
     sweep?: { seeds: number; lengths: number[]; biases: number[]; worst: number[][] } | null;
     swarm?: Swarm[] | null;
@@ -937,12 +937,15 @@
     const f = D.filters;
     const card = $("#filters-table").closest("article")!;
     if (!f) { card.hidden = true; return; }
-    const NAME: Record<string, string> = { eskf: "Error-state EKF", ieskf: "Iterated ESKF", ukf: "Unscented (UKF)" };
+    const NAME: Record<string, string> = { eskf: "Error-state EKF", ieskf: "Iterated ESKF", ukf: "Unscented (UKF)", iekf: "Invariant EKF" };
     $("#filters-sub").textContent = "Same scenarios and seeds (" + f.seeds + " each); only the filter changes. NEES in band is the share of time the seed-averaged NEES sits inside its 95% chi-square band.";
     tableRows("#filters-table", f.rows.map((r) => [r.scenario, NAME[r.filter] || r.filter, pct(r.inside), fmt(r.anees, 2), fmt(r.rmse, 2) + " m", fmt(r.worst, 1) + " m"]));
     const bench = $("#bench-table");
     bench.hidden = !f.bench.length;
-    tableRows("#bench-table", f.bench.map((b) => [NAME[b.filter] || b.filter, b.op, fmt(b.us, 2) + " µs", b.allocations]));
+    tableRows("#bench-table", f.bench.map((b) => [
+      NAME[b.filter] || b.filter, b.op, fmt(b.us, 2) + " µs", b.allocations,
+      b.calls && !b.op.startsWith("predict") ? b.accepted + "/" + b.calls : "–",
+    ]));
   }
 
   function sweepStudy() {
