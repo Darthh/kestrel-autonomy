@@ -140,6 +140,22 @@ def replay(binary, folder, measured, reference, seed, offset=None):
     return np.column_stack([np.interp(GRID, raw[:, 0], col) for col in raw[:, 1:].T])
 
 
+def continuous_replay(binary: Path, folder: Path, imu: np.ndarray, gt: np.ndarray, *,
+                      vo: Path | None = None, seed: int = 1, mode: str = "coast") -> np.ndarray:
+    """Replay an entire sequence continuously with no periodic 5-second reference resets."""
+    check(imu, (7,))
+    check(gt, (8, 11))
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, samples in (("imu", imu), ("groundtruth", gt)):
+        np.savetxt(folder / f"{name}.csv", samples, delimiter=",", fmt="%.17g")
+    cmd = [str(binary), str(folder), "--mode", mode, "--seed", str(seed), "--out", str(folder)]
+    if vo is not None:
+        cmd.extend(["--vo", str(vo)])
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=120)
+    out_csv = folder / ("coast.csv" if mode == "coast" else "telemetry.csv")
+    return np.loadtxt(out_csv, skiprows=1, delimiter=",")
+
+
 def rms(values, axis=None):
     return np.sqrt(np.mean(np.square(values), axis=axis))
 
