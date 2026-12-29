@@ -277,10 +277,14 @@ double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const
       const double hit_up = -rx.z() + t_hit * (-los.z());
       if (hit_up < b.base || hit_up > b.top) continue;
       const Vec3 hit(hit_xy.x(), hit_xy.y(), -hit_up);
+      const Vec3 leg = hit - rx;
+      const double leg_len = leg.norm();
+      if (leg_len < 1e-4) continue;
+      // Verify the incoming leg from rx to hit is unobstructed before accepting the wall bounce.
+      if (leg_len > 1e-2 && std::isfinite(buildings.raycast(rx, leg / leg_len, leg_len - 1e-2))) continue;
       // Verify the skyward reflected leg from hit along +los clears all buildings.
       if (std::isfinite(buildings.raycast(hit + 1e-2 * los, los, max_range))) continue;
-      const Vec3 leg = hit - rx;
-      const double excess = leg.norm() - leg.dot(los);
+      const double excess = leg_len - leg.dot(los);
       if (excess >= 0.0 && excess < best_excess) best_excess = excess;
     }
   }

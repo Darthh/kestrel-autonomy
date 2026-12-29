@@ -84,7 +84,9 @@ TEST(Mavlink, DropsCorruptedFramesAndResyncsOnTheNext) {
     if (i == 1) f[20] ^= 0x10;  // a flipped bit in the middle frame's payload
     stream.insert(stream.end(), f.begin(), f.end());
   }
-  auto unknown = encode(Frame{0, 1, 1, 9999, {1, 2, 3}});  // a message the parser cannot check
+  EXPECT_THROW(encode(Frame{0, 1, 1, 9999, {1, 2, 3}}), std::invalid_argument);
+  // Hand-built unknown-msgid frame (msgid 9999) so the parser sees a message it cannot check.
+  const std::vector<std::uint8_t> unknown = {kStx, 3, 0, 0, 0, 1, 1, 0x0F, 0x27, 0x00, 1, 2, 3, 0, 0};
   stream.insert(stream.end(), unknown.begin(), unknown.end());
   // Byte by byte, as a slow link delivers it.
   Parser p;

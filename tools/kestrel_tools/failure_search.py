@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -85,11 +86,10 @@ def search_failures(scenario: str, out_dir: Path, *, trials: int = 8, master_see
             }
             (case_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             (case_dir / "telemetry.csv").write_bytes((run_dir / "telemetry.csv").read_bytes())
-            set_flags = " ".join(f"--set {ov}" for ov in overrides)
-            (case_dir / "repro.sh").write_text(
-                f"#!/usr/bin/env sh\n{sim} {cfg_path} --seed {seed} --out {case_dir / 'replay'} {set_flags}\n",
-                encoding="utf-8",
-            )
+            replay_cmd = [str(sim), str(cfg_path), "--seed", str(seed), "--out", str(case_dir / "replay")]
+            for ov in overrides:
+                replay_cmd.extend(["--set", ov])
+            (case_dir / "repro.sh").write_text(f"#!/usr/bin/env sh\n{shlex.join(replay_cmd)}\n", encoding="utf-8")
             saved.append(manifest)
 
     report = {"scenario": scenario, "trials": trials, "master_seed": master_seed,

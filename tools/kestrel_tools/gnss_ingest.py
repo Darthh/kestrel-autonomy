@@ -33,8 +33,10 @@ def parse_rinex3_obs(path: Path) -> list[dict]:
         if line.startswith(">"):
             parts = line[1:].split()
             if len(parts) >= 6:
+                sec = float(parts[5])
+                sec_i = int(sec)
                 dt = datetime(int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4]),
-                              int(float(parts[5])), tzinfo=timezone.utc).timestamp()
+                              sec_i, tzinfo=timezone.utc).timestamp() + (sec - sec_i)
                 if t0 is None:
                     t0 = dt
                 current_t = dt - t0
@@ -80,8 +82,17 @@ def parse_gnsslogger_raw(path: Path) -> list[dict]:
             continue
         if t0 is None:
             t0 = time_ns
-        tx_ns = (time_ns - full_bias_ns) % 604800e9
-        pr_m = (tx_ns - rx_t_ns) * 1e-9 * SPEED_OF_LIGHT
+        week_ns = 604800e9
+        half_week_ns = 0.5 * week_ns
+        tx_ns = (time_ns - full_bias_ns) % week_ns
+        dt_ns = tx_ns - rx_t_ns
+        if dt_ns > half_week_ns:
+            dt_ns -= week_ns
+        elif dt_ns < -half_week_ns:
+            dt_ns += week_ns
+        pr_m = dt_ns * 1e-9 * SPEED_OF_LIGHT
+        if not (15_000_000.0 <= pr_m <= 45_000_000.0):
+            continue
         records.append({"t": (time_ns - t0) * 1e-9, "sat": f"G{svid:02d}", "pseudorange_m": pr_m, "cn0_dbhz": cn0})
     return records
 

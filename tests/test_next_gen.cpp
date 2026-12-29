@@ -36,6 +36,20 @@ TEST(NextGen, FejFreezesLinearizationAnchorAndMatchesDefaultWhenOff) {
   plain.predict(-gravityNed() + Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.4), 0.05);
   fej.predict(-gravityNed() + Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.4), 0.05);
   EXPECT_TRUE(fej.cov().allFinite());
+
+  // FEJ testNis() must match the gate inside correct(), and iterated updates must keep H frozen.
+  const Measurement meas = gpsMeasurement(Vec3(3.2, -1.7, -19.8), 0.5, 0.5);
+  const double nis_before = fej.testNis(meas);
+  FilterParams ifp = fp;
+  ifp.iterations = 3;
+  Eskf ifej(ifp, x0, P0);
+  ifej.setFejAnchor(x0);
+  for (int i = 0; i < 20; ++i) ifej.predict(-gravityNed(), Vec3::Zero(), 0.005);
+  ASSERT_TRUE(ifej.update(fix));
+  ifej.predict(-gravityNed() + Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.4), 0.05);
+  EXPECT_NEAR(ifej.testNis(meas), nis_before, 1e-12);
+  ASSERT_TRUE(fej.update(meas));
+  EXPECT_NEAR(fej.lastNis(), nis_before, 1e-12);
 }
 
 TEST(NextGen, RadarEgoVelocityRejectsMovingTargets) {
@@ -86,6 +100,13 @@ TEST(NextGen, GnssMultiConstellationIonoFreeAraimAndSpecularReflection) {
   ASSERT_TRUE(std::isfinite(excess));
   // Analytic bounce delay = 2 * d * cos(el) = 2 * 10 * (1/sqrt(2)) = 10*sqrt(2) m.
   EXPECT_NEAR(excess, 10.0 * std::sqrt(2.0), 1e-6);
+
+  // Blocker at y in [4,6], top=12 stops rx -> wall (crosses y=4 at 9 m); sky_guard blocks blocker's
+  // own bounce (14 m at y=-1) while letting wall's bounce pass overhead (26 m at y=-1), so only NaN is valid.
+  const Building blocker{{{-5, 4}, {5, 4}, {5, 6}, {-5, 6}}, 0.0, 12.0};
+  const Building sky_guard{{{-5, -2}, {5, -2}, {5, -1}, {-5, -1}}, 0.0, 20.0};
+  const Buildings blocked_city({wall, blocker, sky_guard});
+  EXPECT_TRUE(std::isnan(specularReflectionDelay(blocked_city, rx, los, 200.0)));
 }
 
 TEST(NextGen, Sparse3dPoseGraphIcpTimeOffsetAndInverseDepth) {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -34,17 +35,27 @@ def test_gnss_ingest_rinex_gnsslogger_urbannav_and_mcap(tmp_path: Path):
         "G    3 C1C D1C S1C                                          SYS / # / OBS TYPES\n"
         "                                                            END OF HEADER\n"
         "> 2026 12 29 12 00 00.0000000  0  1\n"
-        "G01  21234567.123      1234.560        42.000\n",
+        "G01  21234567.123      1234.560        42.000\n"
+        "> 2026 12 29 12 00 00.2500000  0  1\n"
+        "G01  21234568.123      1234.560        42.000\n",
         encoding="utf-8",
     )
     recs = gnss_ingest.parse_rinex3_obs(rinex)
-    assert len(recs) == 1 and recs[0]["sat"] == "G01"
+    assert len(recs) == 2 and recs[0]["sat"] == "G01"
     assert math.isclose(recs[0]["pseudorange_m"], 21234567.123, rel_tol=1e-9)
+    assert math.isclose(recs[1]["t"], 0.25, abs_tol=1e-6)
 
     gl = tmp_path / "gnss_log.txt"
-    gl.write_text("Raw,0,1000000000,0,0,-500000000000,0,0,0,0,0,5,0,0,499930000000,0,38.5\n", encoding="utf-8")
+    gl.write_text(
+        "Raw,0,1000000000,0,0,-500000000000,0,0,0,0,0,5,0,0,500930000000,0,38.5\n"
+        "Raw,0,1000000000,0,0,1000000000,0,0,0,0,0,6,0,0,604799930000000,0,35.0\n"
+        "Raw,0,1000000000,0,0,0,0,0,0,0,0,7,0,0,100000000000,0,20.0\n",
+        encoding="utf-8",
+    )
     g_recs = gnss_ingest.parse_gnsslogger_raw(gl)
-    assert len(g_recs) == 1 and g_recs[0]["sat"] == "G05" and g_recs[0]["cn0_dbhz"] == 38.5
+    assert [r["sat"] for r in g_recs] == ["G05", "G06"]
+    assert g_recs[0]["cn0_dbhz"] == 38.5
+    assert math.isclose(g_recs[1]["pseudorange_m"], 0.07 * gnss_ingest.SPEED_OF_LIGHT, rel_tol=1e-9)
 
     un = tmp_path / "urbannav.csv"
     un.write_text("t,prn,pseudorange_m,doppler_hz,cn0_dbhz\n0.2,3,20000000.5,500.0,35.0\n", encoding="utf-8")
@@ -54,13 +65,23 @@ def test_gnss_ingest_rinex_gnsslogger_urbannav_and_mcap(tmp_path: Path):
     mcap_path = gnss_ingest.write_gnss_mcap(recs + u_recs, tmp_path / "obs.mcap")
     with open(mcap_path, "rb") as f:
         topics = [ch.topic for _, ch, _ in make_reader(f).iter_messages()]
-    assert topics == ["/gnss", "/gnss"]
+    assert topics == ["/gnss", "/gnss", "/gnss"]
 
 
 def test_external_adapter_reports_unavailable_honestly(tmp_path: Path):
     adapter = external_adapters.make_command_adapter("openvins_missing", ["definitely_not_installed_xyz"])
     res = adapter(tmp_path / "sensors.mcap", tmp_path / "scoring.json")
     assert res["status"] == "unavailable"
+
+    mcap_path = gnss_ingest.write_gnss_mcap([{"t": 0.0, "sat": "G01", "pseudorange_m": 2e7}], tmp_path / "s.mcap")
+    scoring_path = tmp_path / "scoring.json"
+    scoring_path.write_text(json.dumps({"truth": {"t": [0.0], "px": [0.0], "py": [0.0], "pz": [0.0]}}), encoding="utf-8")
+    dummy = external_adapters.make_command_adapter(
+        "dummy_ok",
+        [sys.executable, "-c", "import sys; open(sys.argv[1],'w').write('0.0 0.0 0.0 0.0 0.0 0.0 0.0 1.0\\n')", "{out}"],
+    )
+    ok = dummy(mcap_path, scoring_path)
+    assert ok["outcome"] == "completed" and ok["time_outside_bound_s"] is None
 
 
 def test_adaptive_search_finds_min_failure_and_writes_regression_cfg(tmp_path: Path):

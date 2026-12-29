@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import shlex
 from pathlib import Path
 
 import numpy as np
@@ -105,6 +106,10 @@ def test_failure_search_persists_manifest_and_repro(tmp_path: Path):
     assert manifest["telemetry_sha256"] and manifest["build_commit"]
     assert (case_dirs[0] / "repro.sh").is_file()
     assert (case_dirs[0] / "telemetry.csv").is_file()
+    repro_line = (case_dirs[0] / "repro.sh").read_text(encoding="utf-8").splitlines()[1]
+    tokens = shlex.split(repro_line)
+    assert tokens[0] == str(runner.find_sim("kestrel_sim"))
+    assert "--seed" in tokens and "--out" in tokens
 
 
 def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
@@ -123,10 +128,19 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
 
     replay = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="sensor_replay", duration=8.0)
     replay.add_estimator("kestrel_eskf")
+    with pytest.raises(ValueError, match="closed-loop"):
+        replay.run()
+
+    closed_ext = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="closed_loop", duration=5.0)
+    closed_ext.add_estimator("dummy_ext", adapter=lambda mcap, scoring: {})
+    with pytest.raises(ValueError, match="sensor_replay"):
+        closed_ext.run()
+
+    replay = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="sensor_replay", duration=8.0)
     seen_hashes = []
     replay.add_estimator("dummy_ext", adapter=lambda mcap, scoring: (seen_hashes.append(hashlib.sha256(mcap.read_bytes()).hexdigest()),
                                                                       {"outcome": "completed", "ate_rmse_m": 0.0,
-                                                                       "endpoint_error_m": 0.0, "time_outside_bound_s": 0.0,
+                                                                       "endpoint_error_m": 0.0, "time_outside_bound_s": None,
                                                                        "recovery_time_s": None})[1])
     rr = replay.run()
     assert rr.manifest["input_hashes"]["1"] == seen_hashes[0]

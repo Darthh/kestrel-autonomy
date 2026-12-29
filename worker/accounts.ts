@@ -73,11 +73,15 @@ async function limit(db: Env["DB"], now: number, key: string, most: number, wind
 export function visitor(request: Request) {
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
   if (!ip.includes(":")) return ip;
+  const mapped = ip.match(/^(?:::ffff:|(?:0+:){5}ffff:)(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mapped) return mapped[1];
   const [head, tail] = ip.split("::");
   const left = head ? head.split(":") : [],
     right = tail ? tail.split(":") : [];
   const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
-  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":");
+  if (groups.length < 4) return ip;
+  const parsed = groups.slice(0, 4).map((g) => (/^[0-9a-fA-F]{1,4}$/.test(g) ? parseInt(g, 16).toString(16) : null));
+  return parsed.includes(null) ? ip : parsed.join(":");
 }
 
 const cookie = (request: Request, name: string) =>
@@ -125,8 +129,7 @@ async function freeName(db: Env["DB"], username: unknown) {
 
 /** With no way to send a code yet, a new address gets its account at once. One that has an account is
  *  refused: without the code, anyone could set its password. */
-async function openUnverified(env: Env, request: Request, email: string, username: string | null, password: string, now: number) {
-  await limit(env.DB, now, `new:${visitor(request)}`, 10, DAY, "Too many accounts were made from here today. Try again tomorrow.");
+async function openUnverified(env: Env, email: string, username: string | null, password: string, now: number) {
   const hash = await hashPassword(password);
   const user = await env.DB.prepare("INSERT INTO User (id, email, username, passwordHash, createdAt) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id")
     .bind(crypto.randomUUID(), email, username, hash, now)
@@ -143,11 +146,14 @@ async function register(env: Env, request: Request, body: Record<string, unknown
   const email = address(body.email),
     wrong = passwordError(body.password);
   if (wrong) throw new Refusal(wrong);
-  const username = await freeName(env.DB, body.username);
-  if (!env.RESEND_API_KEY) return openUnverified(env, request, email, username, body.password as string, now);
+  if (!env.RESEND_API_KEY) {
+    await limit(env.DB, now, `new:${visitor(request)}`, 10, DAY, "Too many accounts were made from here today. Try again tomorrow.");
+    return openUnverified(env, email, await freeName(env.DB, body.username), body.password as string, now);
+  }
   const daily = "Too many codes were requested today. Try again tomorrow.";
-  // By visitor first, so that one who is over the limit cannot use up someone else's codes.
+  // By visitor first, so one over the limit cannot probe usernames or use up someone else's codes.
   await limit(env.DB, now, `code:ip:${visitor(request)}`, 10, DAY, daily);
+  const username = await freeName(env.DB, body.username);
   await limit(env.DB, now, `code:${email}:${visitor(request)}`, 5, DAY, daily);
   await limit(env.DB, now, `code:${email}`, 1, MINUTE, "A code was sent less than a minute ago. Check your inbox, or try again in a minute.");
   await limit(env.DB, now, `code:day:${email}`, 20, DAY, daily);
