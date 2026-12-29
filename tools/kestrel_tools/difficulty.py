@@ -81,8 +81,9 @@ def describe_difficulty(scenario: str | Path) -> dict[str, float | int | str]:
     has_featureless = 1.0 if cfg.get("map_featureless") else 0.0
     expected_texture = max(0.0, min(1.0, light * (0.35 if has_featureless else 1.0)))
     alt = float(cfg.get("altitude", "40.0"))
-    max_top = max((top for _, top, _ in buildings), default=0.0)
-    sky_view = 1.0 if not buildings else max(0.0, min(1.0, 1.0 - 0.5 * min(1.0, max_top / max(1.0, alt + 20.0)) * min(1.0, obstacle_density)))
+    box_tops = [max(-boxes_raw[i + 2], -boxes_raw[i + 5]) for i in range(0, 6 * n_boxes, 6)]
+    max_top = max([*(top for _, top, _ in buildings), *box_tops], default=0.0)
+    sky_view = 1.0 if n_obs == 0 else max(0.0, min(1.0, 1.0 - 0.5 * min(1.0, max_top / max(1.0, alt + 20.0)) * min(1.0, obstacle_density)))
     gps_out = len(runner.windows(cfg, "gps_outages"))
     vo_out = len(runner.windows(cfg, "vo_outages"))
     score = (

@@ -54,21 +54,8 @@ std::vector<bool> rejectMovingPoints(const std::vector<Vec2>& observed, const st
   return inliers;
 }
 
-std::uint64_t KeyframeIndex::bucketKey(const std::vector<double>& desc) const {
-  std::uint64_t h = 14695981039346656037ULL;
-  const std::size_t dims = std::min<std::size_t>(desc.size(), 8);
-  for (std::size_t i = 0; i < dims; ++i) {
-    const auto q = static_cast<std::int64_t>(std::llround(desc[i] / step_));
-    h ^= static_cast<std::uint64_t>(q);
-    h *= 1099511628211ULL;
-  }
-  return h;
-}
-
 void KeyframeIndex::add(KeyframeEntry entry) {
   if (entry.descriptor.empty()) throw std::invalid_argument("keyframe descriptor must not be empty");
-  const std::size_t idx = entries_.size();
-  buckets_[bucketKey(entry.descriptor)].push_back(idx);
   entries_.push_back(std::move(entry));
 }
 
@@ -84,8 +71,7 @@ RelocMatch KeyframeIndex::relocalize(const std::vector<double>& descriptor, doub
   double d1 = std::numeric_limits<double>::infinity();
   double d2 = std::numeric_limits<double>::infinity();
   std::size_t best_idx = 0;
-  // Probe matching bucket first, falling back to full scan if bucket misses or lacks a second match.
-  const auto consider = [&](std::size_t i) {
+  for (std::size_t i = 0; i < entries_.size(); ++i) {
     const double d = dist(entries_[i]);
     if (d < d1) {
       d2 = d1;
@@ -94,13 +80,6 @@ RelocMatch KeyframeIndex::relocalize(const std::vector<double>& descriptor, doub
     } else if (d < d2) {
       d2 = d;
     }
-  };
-  if (const auto it = buckets_.find(bucketKey(descriptor)); it != buckets_.end() && it->second.size() >= 2) {
-    for (std::size_t i : it->second) consider(i);
-  }
-  if (!(d1 <= max_distance)) {
-    d1 = d2 = std::numeric_limits<double>::infinity();
-    for (std::size_t i = 0; i < entries_.size(); ++i) consider(i);
   }
   if (!(d1 <= max_distance)) return best;
   best.ok = true;
@@ -175,11 +154,14 @@ double optimizePoseGraph(std::vector<Pose2>& poses, const std::vector<PoseEdge>&
     if (step.norm() < 1e-6) break;
   }
   double sse = 0.0;
+  std::size_t valid = 0;
   for (const PoseEdge& e : edges) {
+    if (e.from < 0 || e.from >= n || e.to < 0 || e.to >= n || e.from == e.to) continue;
     const Eigen::Vector3d r = residualOf(e);
     sse += r.cwiseAbs2().dot(Eigen::Vector3d(e.w_xy, e.w_xy, e.w_yaw));
+    ++valid;
   }
-  rms = std::sqrt(sse / static_cast<double>(3 * edges.size()));
+  rms = valid > 0 ? std::sqrt(sse / static_cast<double>(3 * valid)) : 0.0;
   return rms;
 }
 
@@ -237,24 +219,34 @@ double optimizeLocalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmar
     if (step.norm() < 1e-6) break;
   }
   double sse = 0.0;
-  for (const LocalObs& o : obs) sse += resid(o).squaredNorm();
-  return std::sqrt(sse / static_cast<double>(2 * obs.size()));
+  std::size_t valid = 0;
+  for (const LocalObs& o : obs) {
+    if (o.pose_idx < 0 || o.pose_idx >= np || o.landmark_idx < 0 || o.landmark_idx >= nl) continue;
+    sse += resid(o).squaredNorm();
+    ++valid;
+  }
+  return valid > 0 ? std::sqrt(sse / static_cast<double>(2 * valid)) : 0.0;
 }
 
 BundleEval evaluateGlobalBundle(std::vector<Pose2>& poses, std::vector<Vec2>& landmarks,
                                 const std::vector<LocalObs>& obs, int iterations) {
   BundleEval ev;
   if (poses.empty() || landmarks.empty() || obs.empty()) return ev;
+  const int np = static_cast<int>(poses.size());
+  const int nl = static_cast<int>(landmarks.size());
   const auto rmsNow = [&]() {
     double sse = 0.0;
+    std::size_t valid = 0;
     for (const LocalObs& o : obs) {
+      if (o.pose_idx < 0 || o.pose_idx >= np || o.landmark_idx < 0 || o.landmark_idx >= nl) continue;
       const auto& p = poses[static_cast<std::size_t>(o.pose_idx)];
       const auto& l = landmarks[static_cast<std::size_t>(o.landmark_idx)];
       const double c = std::cos(p.yaw), s = std::sin(p.yaw);
       const double dx = l.x() - p.x, dy = l.y() - p.y;
       sse += sq(c * dx + s * dy - o.meas_local.x()) + sq(-s * dx + c * dy - o.meas_local.y());
+      ++valid;
     }
-    return std::sqrt(sse / static_cast<double>(2 * obs.size()));
+    return valid > 0 ? std::sqrt(sse / static_cast<double>(2 * valid)) : 0.0;
   };
   const std::vector<Pose2> before = poses;
   ev.before_rms = rmsNow();
@@ -400,11 +392,14 @@ double optimizePoseGraph3D(std::vector<Pose3>& poses, const std::vector<PoseEdge
     if (step.norm() < 1e-6) break;
   }
   double sse = 0.0;
+  std::size_t valid = 0;
   for (const PoseEdge3& e : edges) {
+    if (e.from < 0 || e.from >= n || e.to < 0 || e.to >= n || e.from == e.to) continue;
     const auto r = residualOf(e);
     sse += e.w_p * r.head<3>().squaredNorm() + e.w_r * r.tail<3>().squaredNorm();
+    ++valid;
   }
-  return std::sqrt(sse / static_cast<double>(6 * edges.size()));
+  return valid > 0 ? std::sqrt(sse / static_cast<double>(6 * valid)) : 0.0;
 }
 
 IcpResult2D icpAlign2D(const std::vector<Vec2>& source, const std::vector<Vec2>& target,
