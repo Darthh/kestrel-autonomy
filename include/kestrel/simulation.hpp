@@ -38,6 +38,11 @@ struct CameraLook {
   std::optional<Vec2> map_error;            // m, north and east, when the map gave a fix
 };
 
+// Counts for the optional timing_model packet stream (VO).
+struct PacketCounts {
+  int delivered = 0, dropped = 0, duplicated = 0, late = 0, expired = 0;
+};
+
 struct RunResult {
   std::string outcome;  // completed | rth:<reason> | emergency_land | timeout | diverged
   std::string filter;
@@ -58,6 +63,7 @@ struct RunResult {
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
   std::vector<CameraLook> camera;  // camera_flight: every frame
+  PacketCounts vo_packets;         // populated when timing_model is enabled
 };
 
 // One 10 Hz sample of a flight, truth beside estimate: what a run is scored from (scoring.hpp).
@@ -117,6 +123,7 @@ class AgentSim {
   const NavFilter* vio() const;
   int vioUpdates() const;
   void setEnvironmentLog(std::ostream* output);
+  void setGnssLog(std::ostream* output);  // scoring only: per-satellite visibility rows
   void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time
   void launchAt(double t);  // before the first step: the scenario's clock already reads t

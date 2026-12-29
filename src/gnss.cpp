@@ -65,14 +65,32 @@ namespace {
 
 using MatX4 = Eigen::Matrix<double, Eigen::Dynamic, 4>;
 
+// Largest condition number of the geometry matrix accepted for a snapshot fix. Above it the
+// vertical and receiver-clock columns are nearly the same vector: the covariance, which grows
+// with the square of this number, would already be hundreds of kilometres wide at one metre of
+// range noise, and rounding can decide the split between height and clock.
+constexpr double kMaxGeometryCondition = 1e6;
+
+// A refused epoch with finite zeros in its state: too few satellites, or a geometry that does not
+// determine the four unknowns. Integrity cannot be bounded, so threshold and hpl stay infinite.
+GnssSolution invalidGeometry(int used) {
+  GnssSolution s;
+  s.used = used;
+  s.threshold = std::numeric_limits<double>::infinity();
+  s.hpl = std::numeric_limits<double>::infinity();
+  return s;
+}
+
 // Least squares over the satellites whose `use` flag is set. Unit weights: one sigma for all.
+// The geometry is factorised with column pivoting; rank and conditioning are checked before the
+// normal equations are formed, and the same factorisation gives the covariance. An epoch whose
+// geometry cannot separate position from clock is rejected here, before any residual test.
 GnssSolution leastSquares(const std::vector<Satellite>& sats, const std::vector<double>& rho, double sigma,
                           const std::vector<bool>& use) {
   GnssSolution s;
   int m = 0;
   for (bool u : use) m += u ? 1 : 0;
-  s.used = m;
-  if (m < 4) return s;
+  if (m < 4) return invalidGeometry(m);
   MatX4 G(m, 4);
   Eigen::VectorXd y(m);
   for (std::size_t i = 0, r = 0; i < sats.size(); ++i) {
@@ -80,14 +98,28 @@ GnssSolution leastSquares(const std::vector<Satellite>& sats, const std::vector<
     G.row(static_cast<Eigen::Index>(r)) << -sats[i].los.cast<double>().transpose(), 1.0;
     y(static_cast<Eigen::Index>(r++)) = rho[i];
   }
-  const Eigen::Matrix4d N = G.transpose() * G;
-  const Eigen::Matrix4d Ninv = N.inverse();
-  const Eigen::Vector4d x = Ninv * G.transpose() * y;
+  const Eigen::ColPivHouseholderQR<MatX4> qr(G);
+  if (qr.rank() < 4) return invalidGeometry(m);
+  const Eigen::Matrix4d R = qr.matrixR().topLeftCorner<4, 4>();
+  double lo = std::numeric_limits<double>::infinity(), hi = 0.0;
+  for (int i = 0; i < 4; ++i) {
+    const double d = std::abs(R(i, i));
+    lo = std::min(lo, d);
+    hi = std::max(hi, d);
+  }
+  if (!(lo > 0.0) || !(hi / lo <= kMaxGeometryCondition)) return invalidGeometry(m);
+  const Eigen::Vector4d x = qr.solve(y);
+  const Eigen::Matrix4d Rinv = R.triangularView<Eigen::Upper>().solve(Eigen::Matrix4d::Identity());
+  // G P = Q R, so (G^T G)^-1 = P R^-1 R^-T P^T and the position covariance is its top-left 3x3.
+  const Eigen::Matrix4d Ninv = qr.colsPermutation() * (Rinv * Rinv.transpose()) * qr.colsPermutation().transpose();
+  const Eigen::Matrix3d cov = sq(sigma) * Ninv.topLeftCorner<3, 3>();
   const Eigen::VectorXd res = y - G * x;
+  if (!x.allFinite() || !cov.allFinite() || !std::isfinite(res.squaredNorm())) return invalidGeometry(m);
   s.ok = true;
+  s.used = m;
   s.position = x.head<3>().cast<Scalar>();
   s.clock = x(3);
-  s.cov = (sq(sigma) * Ninv.topLeftCorner<3, 3>()).cast<Scalar>();
+  s.cov = cov.cast<Scalar>();
   s.test = res.squaredNorm() / sq(sigma);
   s.threshold = m > 4 ? raimThreshold(m - 4) : std::numeric_limits<double>::infinity();
   // Slope method: the horizontal error a bias on satellite i causes per unit of test statistic.

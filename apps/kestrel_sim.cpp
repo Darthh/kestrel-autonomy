@@ -86,6 +86,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   if (fs::is_regular_file(out_dir / "summary.json")) {
     if (!write_log) discardOutput(out_dir / "telemetry.klog");
     if (!scenario.scene_vision && !scenario.wind.weather.enabled) discardOutput(out_dir / "environment.csv");
+    if (!scenario.gnss_scene_visibility) discardOutput(out_dir / "gnss_visibility.csv");
     discardOutput(out_dir / "camera.csv");
   }
   if (fs::is_regular_file(out_dir / "summary.json") || fs::is_regular_file(out_dir / "swarm.json"))
@@ -99,12 +100,20 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   std::ofstream environment;
   if (scenario.scene_vision || scenario.wind.weather.enabled)
     environment = openOut(out_dir / "environment.csv");
-  const RunResult result = runScenario(scenario, seed, &telemetry, write_log ? &klog : nullptr,
-                                       environment.is_open() ? &environment : nullptr, samples);
+  std::ofstream gnss_log;
+  if (scenario.gnss_scene_visibility) gnss_log = openOut(out_dir / "gnss_visibility.csv");
+  AgentSim agent(scenario, seed, &telemetry, write_log ? &klog : nullptr);
+  agent.setEnvironmentLog(environment.is_open() ? &environment : nullptr);
+  agent.setGnssLog(gnss_log.is_open() ? &gnss_log : nullptr);
+  agent.recordSamples(samples);
+  while (agent.step()) {
+  }
+  const RunResult result = agent.result();
 
   closeOutput(telemetry, out_dir / "telemetry.csv");
   if (write_log) closeOutput(klog, out_dir / "telemetry.klog");
   if (environment.is_open()) closeOutput(environment, out_dir / "environment.csv");
+  if (gnss_log.is_open()) closeOutput(gnss_log, out_dir / "gnss_visibility.csv");
   std::ofstream events = openOut(out_dir / "events.csv");
   events << "t,kind,detail\n";
   for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
@@ -174,6 +183,11 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << (l.landed ? "true" : "false") << ", \"landed_at\": [" << l.landed_at.x() << ", " << l.landed_at.y()
             << "], \"max_swing_deg\": " << result.max_swing * 180.0 / 3.14159265358979323846
             << ", \"release_swing_deg\": " << result.release_swing * 180.0 / 3.14159265358979323846 << "}";
+  }
+  if (scenario.timing_model) {
+    const PacketCounts& p = result.vo_packets;
+    summary << ",\n  \"vo_packets\": {\"delivered\": " << p.delivered << ", \"dropped\": " << p.dropped
+            << ", \"duplicated\": " << p.duplicated << ", \"late\": " << p.late << ", \"expired\": " << p.expired << "}";
   }
   summary << ",\n  \"profile\": {\"id\": " << jsonString(scenario.profile_id)
           << ", \"status\": " << jsonString(scenario.profile_status) << ", \"source\": " << jsonString(scenario.profile_source)

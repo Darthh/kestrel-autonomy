@@ -63,6 +63,9 @@ struct Measurement {
   MeasVec z;
   MeasMat R;
   int delay_steps = 0;  // how many IMU steps ago it was taken; 0 = now
+  double capture_time = -1.0;  // s, true physical capture time (< 0: unset)
+  double device_time = -1.0;   // s, sensor clock reading (includes bias and drift)
+  double arrival_time = -1.0;  // s, when the packet reached the filter
   Vec3 anchor = Vec3::Zero();  // Range: the point ranged to (a neighbour's estimated position);
                                // TerrainHeight, Lidar: the local terrain plane (c, dh/dn, dh/de);
                                // Anomaly: local field (intercept, nT/m north, nT/m east)

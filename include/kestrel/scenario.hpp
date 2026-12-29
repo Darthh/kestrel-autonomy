@@ -64,7 +64,24 @@ struct Scenario {
   double nav_sigma_max = 25.0;  // m, horizontal 1-sigma before navigation counts as degraded
 
   // Navigation
-  SensorSpec sensors;                     // every field overridable by name
+  SensorSpec sensors;                     // filter assumptions; every field overridable by name
+  bool sensor_mismatch = false;           // split simulated sensor truth (truth_*) from filter assumptions
+  SensorSpec truth_sensors;               // used by truth generators when sensor_mismatch is enabled
+  double truth_gnss_range_sigma = -1.0;   // m (< 0: use gnss_range_sigma)
+  double truth_gnss_rate_sigma = -1.0;    // m/s (< 0: use gnss_rate_sigma)
+  double truth_gnss_multipath = -1.0;     // m (< 0: use gnss_multipath)
+  // Clock, jitter, processing delay, packet drop/duplicate, calibration step and correlated outage model.
+  bool timing_model = false;
+  double device_clock_bias = 0.0;         // s, sensor clock offset from true time
+  double device_clock_drift = 0.0;        // s/s, sensor clock drift rate
+  double sample_jitter = 0.0;             // s, 1-sigma capture interval jitter
+  double cpu_delay = 0.0;                 // s, mean extra exponential processing delay on VO
+  double vo_drop_prob = 0.0;              // probability a VO frame is dropped
+  double vo_dup_prob = 0.0;               // probability a VO frame is duplicated with the same timestamp
+  double calib_change_t = -1.0;           // s, hidden VO calibration shift time (< 0: off)
+  double calib_vo_scale = 1.0;            // multiplier applied to VO velocity after calib_change_t
+  double calib_vo_bias = 0.0;             // m/s, body-x offset added to VO velocity after calib_change_t
+  std::vector<Window> correlated_outages; // windows where GPS and VO drop together
   WindSpec wind{4.0, 270.0, 0.8, 20.0};  // keys wind_speed, wind_from, wind_gust, wind_model (gm | dryden)
   std::string filter = "eskf";            // eskf | ieskf | ukf | iekf
   double imu_noise_scale = 1.0;           // the filters' four IMU noise terms, times this (kestrel_replay --imu-noise-scale)
@@ -184,6 +201,13 @@ struct Scenario {
   double gnss_multipath_tau = 30.0;  // s, its correlation time
   std::vector<Window> gnss_canyons;  // windows when only the gnss_canyon_keep highest satellites are in view
   int gnss_canyon_keep = 3;
+  // Physical scene visibility (gnss_scene_visibility = 1): rays against terrain, buildings and boxes,
+  // independent per-satellite RNG streams, optional reacquisition delay and NLOS reflection delay.
+  bool gnss_scene_visibility = false;
+  std::uint64_t gnss_sky_seed = 5;   // constellation seed (5 matches the baseline sky)
+  double gnss_reacquire = 0.0;       // s of continuous direct LOS before a re-emerging satellite is used
+  double gnss_reflection_prob = 0.0; // probability a blocked satellite arrives as a positive-biased NLOS range
+  double gnss_reflection_bias = 0.0; // m, mean excess path length of an NLOS reflection
 
   bool gps_velocity = false;  // the receiver also gives its velocity (gps_vel_sigma), and the filters fuse it
   bool backup_yaw = false;    // a second heading from the IMU and GPS velocity alone (yaw_estimator.hpp), for when the compass fails

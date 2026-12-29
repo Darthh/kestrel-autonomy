@@ -264,7 +264,11 @@ Scenario Scenario::fromConfig(const Config& c) {
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
-      "gnss_canyons", "gnss_canyon_keep",
+      "gnss_canyons", "gnss_canyon_keep", "gnss_scene_visibility", "gnss_sky_seed", "gnss_reacquire",
+      "gnss_reflection_prob", "gnss_reflection_bias",
+      "sensor_mismatch", "truth_gnss_range_sigma", "truth_gnss_rate_sigma", "truth_gnss_multipath",
+      "timing_model", "device_clock_bias", "device_clock_drift", "sample_jitter", "cpu_delay",
+      "vo_drop_prob", "vo_dup_prob", "calib_change_t", "calib_vo_scale", "calib_vo_bias", "correlated_outages",
       "gyro_stuck_axis", "gyro_offsets", "gyro_offset", "nav_channels", "faulty_channels", "baro_frozen", "baro_biases", "baro_bias", "mag_disturbances", "mag_disturbance", "mag_outages", "sensor_faults", "gps_velocity", "backup_yaw",
       "no_fly_zones", "fence_areas", "path_planning", "safety_monitor", "airframe", "wing_speed", "wing_bank", "wing_accel", "home", "agents",
       "agent_returns", "agent_failures", "battery_swap", "comm_drop", "comm_range", "sar_targets", "camera_fov", "detect_prob", "false_alarm_rate", "camera", "camera_range", "threats", "threat_margin", "esm_sigma", "esm_range", "sam_radar", "sam_blink", "sam_cue",
@@ -279,7 +283,10 @@ Scenario Scenario::fromConfig(const Config& c) {
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
       "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "lidar", "lidar_beams", "onboard_map", "landing_target",
       "radar_altimeter", "altimeter_spoofs", "altimeter_spoof_rate", "altimeter_check", "buildings_surveyed"};
-  for (const auto& [key, field] : kSensorKeys) known.insert(key);
+  for (const auto& [key, field] : kSensorKeys) {
+    known.insert(key);
+    known.insert(std::string("truth_") + key);
+  }
   for (const auto& [key, value] : c.entries()) {
     if (key.rfind("expect_", 0) == 0) continue;
     if (!known.count(key)) throw std::runtime_error("unknown scenario key '" + key + "'");
@@ -326,6 +333,60 @@ Scenario Scenario::fromConfig(const Config& c) {
   if (imu_profile == "rotors") useRotorS(s.sensors);
   if (imu_profile == "mems") useMems(s.sensors);
   for (const auto& [key, field] : kSensorKeys) s.sensors.*field = c.number(key, s.sensors.*field);
+  s.truth_sensors = s.sensors;
+  bool any_truth_sensor = false;
+  for (const auto& [key, field] : kSensorKeys) {
+    const std::string tkey = std::string("truth_") + key;
+    if (c.has(tkey)) {
+      any_truth_sensor = true;
+      s.truth_sensors.*field = c.number(tkey, s.truth_sensors.*field);
+      require(s.truth_sensors.*field >= 0.0, tkey + " must not be negative");
+    }
+  }
+  s.sensor_mismatch = c.number("sensor_mismatch", 0.0) != 0.0;
+  if (c.has("truth_gnss_range_sigma")) {
+    any_truth_sensor = true;
+    s.truth_gnss_range_sigma = c.number("truth_gnss_range_sigma", s.truth_gnss_range_sigma);
+    require(s.truth_gnss_range_sigma > 0.0 && s.truth_gnss_range_sigma <= 20.0, "truth_gnss_range_sigma must be in (0, 20] m");
+  }
+  if (c.has("truth_gnss_rate_sigma")) {
+    any_truth_sensor = true;
+    s.truth_gnss_rate_sigma = c.number("truth_gnss_rate_sigma", s.truth_gnss_rate_sigma);
+    require(s.truth_gnss_rate_sigma > 0.0 && s.truth_gnss_rate_sigma <= 5.0, "truth_gnss_rate_sigma must be in (0, 5] m/s");
+  }
+  if (c.has("truth_gnss_multipath")) {
+    any_truth_sensor = true;
+    s.truth_gnss_multipath = c.number("truth_gnss_multipath", s.truth_gnss_multipath);
+    require(s.truth_gnss_multipath >= 0.0 && s.truth_gnss_multipath <= 10.0, "truth_gnss_multipath must be in [0, 10] m");
+  }
+  require(s.sensor_mismatch || !any_truth_sensor, "truth_* overrides need sensor_mismatch = 1");
+  require(s.truth_sensors.vo_bias_tau > 0.0, "truth_vo_bias_tau must be positive");
+  require(s.truth_sensors.vo_delay >= 0.0 && s.truth_sensors.vo_delay <= 1.0, "truth_vo_delay must be in [0, 1] s");
+  s.timing_model = c.number("timing_model", 0.0) != 0.0;
+  const bool any_timing = c.has("device_clock_bias") || c.has("device_clock_drift") || c.has("sample_jitter") ||
+                          c.has("cpu_delay") || c.has("vo_drop_prob") || c.has("vo_dup_prob") ||
+                          c.has("calib_change_t") || c.has("calib_vo_scale") || c.has("calib_vo_bias") ||
+                          c.has("correlated_outages");
+  require(s.timing_model || !any_timing,
+          "clock, jitter, delay, drop/dup, calibration and correlated outage keys need timing_model = 1");
+  s.device_clock_bias = c.number("device_clock_bias", s.device_clock_bias);
+  s.device_clock_drift = c.number("device_clock_drift", s.device_clock_drift);
+  s.sample_jitter = c.number("sample_jitter", s.sample_jitter);
+  s.cpu_delay = c.number("cpu_delay", s.cpu_delay);
+  s.vo_drop_prob = c.number("vo_drop_prob", s.vo_drop_prob);
+  s.vo_dup_prob = c.number("vo_dup_prob", s.vo_dup_prob);
+  s.calib_change_t = c.number("calib_change_t", s.calib_change_t);
+  s.calib_vo_scale = c.number("calib_vo_scale", s.calib_vo_scale);
+  s.calib_vo_bias = c.number("calib_vo_bias", s.calib_vo_bias);
+  s.correlated_outages = parseWindows(c, "correlated_outages");
+  require(std::abs(s.device_clock_bias) <= 10.0, "device_clock_bias must be in [-10, 10] s");
+  require(std::abs(s.device_clock_drift) <= 0.01, "device_clock_drift must be in [-0.01, 0.01] s/s");
+  require(s.sample_jitter >= 0.0 && s.sample_jitter <= 0.2, "sample_jitter must be in [0, 0.2] s");
+  require(s.cpu_delay >= 0.0 && s.cpu_delay <= 0.5, "cpu_delay must be in [0, 0.5] s");
+  require(s.vo_drop_prob >= 0.0 && s.vo_drop_prob <= 1.0, "vo_drop_prob must be in [0, 1]");
+  require(s.vo_dup_prob >= 0.0 && s.vo_dup_prob <= 1.0, "vo_dup_prob must be in [0, 1]");
+  require(s.calib_vo_scale > 0.0 && s.calib_vo_scale <= 5.0, "calib_vo_scale must be in (0, 5]");
+  require(std::abs(s.calib_vo_bias) <= 10.0, "calib_vo_bias must be in [-10, 10] m/s");
   s.imu_noise_scale = c.number("imu_noise_scale", s.imu_noise_scale);
   require(s.imu_noise_scale >= 1.0 && s.imu_noise_scale <= 1000.0, "imu_noise_scale must be in [1, 1000]");
   s.wind.speed = c.number("wind_speed", s.wind.speed);
@@ -391,8 +452,19 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.gnss_multipath_tau = c.number("gnss_multipath_tau", s.gnss_multipath_tau);
   s.gnss_canyons = parseWindows(c, "gnss_canyons");
   s.gnss_canyon_keep = integer(c, "gnss_canyon_keep", s.gnss_canyon_keep, 1, 16);
-  require(s.gnss_pseudorange || (!s.gnss_tight && !s.gnss_orbits && s.gnss_multipath == 0.0 && s.gnss_canyons.empty()),
-          "gnss_tight, gnss_orbits, gnss_multipath and gnss_canyons need gnss_pseudorange = 1");
+  s.gnss_scene_visibility = c.number("gnss_scene_visibility", 0.0) != 0.0;
+  s.gnss_sky_seed = static_cast<std::uint64_t>(integer(c, "gnss_sky_seed", static_cast<int>(s.gnss_sky_seed), 0, 1000000000));
+  s.gnss_reacquire = c.number("gnss_reacquire", s.gnss_reacquire);
+  s.gnss_reflection_prob = c.number("gnss_reflection_prob", s.gnss_reflection_prob);
+  s.gnss_reflection_bias = c.number("gnss_reflection_bias", s.gnss_reflection_bias);
+  require(s.gnss_pseudorange || (!s.gnss_tight && !s.gnss_orbits && s.gnss_multipath == 0.0 && s.gnss_canyons.empty() &&
+                                 !s.gnss_scene_visibility && s.gnss_reacquire == 0.0 && s.gnss_reflection_prob == 0.0 &&
+                                 s.gnss_reflection_bias == 0.0 && !c.has("gnss_sky_seed") &&
+                                 s.truth_gnss_range_sigma < 0.0 && s.truth_gnss_rate_sigma < 0.0 && s.truth_gnss_multipath < 0.0),
+          "gnss_tight, gnss_orbits, gnss_multipath, gnss_canyons, gnss_scene_visibility and truth_gnss_* need gnss_pseudorange = 1");
+  require(s.gnss_reacquire >= 0.0 && s.gnss_reacquire <= 60.0, "gnss_reacquire must be in [0, 60] s");
+  require(s.gnss_reflection_prob >= 0.0 && s.gnss_reflection_prob <= 1.0, "gnss_reflection_prob must be in [0, 1]");
+  require(s.gnss_reflection_bias >= 0.0 && s.gnss_reflection_bias <= 200.0, "gnss_reflection_bias must be in [0, 200] m");
   require(s.gnss_rate_sigma > 0.0 && s.gnss_rate_sigma <= 5.0, "gnss_rate_sigma must be in (0, 5] m/s");
   require(s.gnss_multipath >= 0.0 && s.gnss_multipath <= 10.0, "gnss_multipath must be in [0, 10] m");
   require(s.gnss_multipath_tau > 0.0 && s.gnss_multipath_tau <= 3600.0, "gnss_multipath_tau must be in (0, 3600] s");

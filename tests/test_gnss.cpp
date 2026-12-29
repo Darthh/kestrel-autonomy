@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <sstream>
 
 #include "kestrel/gnss.hpp"
 #include "kestrel/nav_filter.hpp"
 #include "kestrel/rng.hpp"
+#include "kestrel/simulation.hpp"
 
 using namespace kestrel;
 
@@ -19,6 +21,27 @@ std::vector<double> ranges(const std::vector<Satellite>& sats, const Vec3& p, do
 }
 
 const Vec3 kTruth(250.0, -120.0, -60.0);
+
+Satellite satAt(int prn, double elevation_deg, double azimuth_deg) {
+  const double el = elevation_deg * kPi / 180.0, az = azimuth_deg * kPi / 180.0;
+  return {prn, Vec3(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el))};
+}
+
+std::vector<Satellite> equalElevation(double elevation_deg) {
+  return {satAt(1, elevation_deg, 0), satAt(2, elevation_deg, 90), satAt(3, elevation_deg, 180), satAt(4, elevation_deg, 270)};
+}
+
+// A refused or invalid fix must leave only finite values in its state, with the integrity fields infinite.
+void expectCleanRefusal(const GnssSolution& s) {
+  EXPECT_FALSE(s.ok);
+  EXPECT_TRUE(s.position.allFinite());
+  EXPECT_TRUE(s.cov.allFinite());
+  EXPECT_TRUE(std::isfinite(s.test));
+  EXPECT_TRUE(std::isfinite(s.clock));
+  EXPECT_TRUE(std::isinf(s.threshold));
+  EXPECT_TRUE(std::isinf(s.hpl));
+  EXPECT_EQ(s.excluded_prn, -1);
+}
 
 }  // namespace
 
@@ -90,6 +113,89 @@ TEST(Gnss, ProtectionLevelGrowsWhenTheSkyShrinks) {
   const double hpl_few = solveGnss(few, ranges(few, kTruth, 0.0, 1.0, rng), 1.0, true).hpl;
   EXPECT_GT(hpl_many, 0.0);
   EXPECT_GT(hpl_few, hpl_many);
+}
+
+TEST(Gnss, EqualElevationSatellitesCannotSeparateHeightFromClockAndAreRejected) {
+  // Height and clock are the same column when every satellite sits at the same elevation. The
+  // unreduced normal matrix is singular; the solver must refuse it, not return NaNs.
+  const auto sats = equalElevation(30.0);
+  Rng rng(6);
+  const std::vector<double> rho = ranges(sats, kTruth, 40.0, 1.0, rng);
+  for (bool raim : {false, true}) {
+    const GnssSolution s = solveGnss(sats, rho, 1.0, raim);
+    expectCleanRefusal(s);
+    EXPECT_EQ(s.used, 4);
+  }
+}
+
+TEST(Gnss, DuplicateDirectionIsRejected) {
+  auto sats = equalElevation(25.0);
+  sats[3] = satAt(4, 55.0, 135.0);
+  sats[2] = sats[0];  // two satellites along one line of sight: rank at most three
+  sats[2].prn = 3;
+  Rng rng(7);
+  const std::vector<double> rho = ranges(sats, kTruth, 40.0, 1.0, rng);
+  for (bool raim : {false, true}) expectCleanRefusal(solveGnss(sats, rho, 1.0, raim));
+}
+
+TEST(Gnss, NearlyEqualElevationsYieldLargeVerticalUncertaintyOrRefusal) {
+  // A small spread in elevation still separates height from clock, and the vertical covariance
+  // says how badly: tens of metres at a hundredth of a degree, refused when the spread is dust.
+  Rng rng(8);
+  const std::vector<Satellite> mild = {satAt(1, 30.0, 0), satAt(2, 30.05, 80), satAt(3, 29.95, 190), satAt(4, 30.1, 280)};
+  const GnssSolution m = solveGnss(mild, ranges(mild, kTruth, 40.0, 1.0, rng), 1.0, true);
+  ASSERT_TRUE(m.ok);
+  EXPECT_TRUE(m.position.allFinite());
+  EXPECT_TRUE(m.cov.allFinite());
+  EXPECT_TRUE(std::isinf(m.hpl));  // four satellites leave no redundancy for a protection level
+  EXPECT_GT(std::sqrt(m.cov(2, 2)), 3.0);
+  EXPECT_LT(std::sqrt(m.cov(0, 0) + m.cov(1, 1)), 10.0);  // horizontal geometry is still good
+
+  const std::vector<Satellite> extreme = {satAt(1, 30.0, 0), satAt(2, 30.000001, 80), satAt(3, 29.999999, 190), satAt(4, 30.000002, 280)};
+  expectCleanRefusal(solveGnss(extreme, ranges(extreme, kTruth, 40.0, 1.0, rng), 1.0, true));
+}
+
+TEST(Gnss, OrdinarySkyGivesAFiniteFixAndProtectionLevel) {
+  const auto sats = constellation(5, 8);
+  Rng rng(9);
+  const std::vector<double> rho = ranges(sats, kTruth, 40.0, 1.0, rng);
+  for (bool raim : {false, true}) {
+    const GnssSolution s = solveGnss(sats, rho, 1.0, raim);
+    ASSERT_TRUE(s.ok);
+    EXPECT_TRUE(s.position.allFinite());
+    EXPECT_TRUE(s.cov.allFinite());
+    EXPECT_TRUE(std::isfinite(s.hpl) && s.hpl > 0.0);
+    EXPECT_TRUE(std::isfinite(s.test) && std::isfinite(s.threshold));
+    EXPECT_LT(std::sqrt(s.cov(0, 0) + s.cov(1, 1)), 5.0);
+  }
+}
+
+TEST(Gnss, RemovingTheOnlyIndependentSatelliteLeavesNoFixAndNoNaN) {
+  // Four satellites share an elevation and the fifth alone breaks the height/clock degeneracy.
+  // With it held out, every remaining geometry is singular and must be refused cleanly.
+  std::vector<Satellite> sats = equalElevation(30.0);
+  sats.push_back(satAt(5, 80.0, 45.0));
+  Rng rng(10);
+  const std::vector<double> rho = ranges(sats, kTruth, 40.0, 1.0, rng);
+  const GnssSolution all = solveGnss(sats, rho, 1.0, true);
+  ASSERT_TRUE(all.ok);
+  EXPECT_TRUE(all.position.allFinite());
+  const GnssSolution held = solveGnss(sats, rho, 1.0, true, 5);
+  expectCleanRefusal(held);
+  EXPECT_EQ(held.used, 4);
+  // With a second independent satellite RAIM can attribute a fault in the equal-elevation group:
+  // excluding it leaves a valid geometry.
+  std::vector<Satellite> six = sats;
+  six.push_back(satAt(6, 70.0, 200.0));
+  Rng rng6(11);
+  std::vector<double> biased = ranges(six, kTruth, 40.0, 1.0, rng6);
+  biased[0] += 60.0;
+  const GnssSolution s = solveGnss(six, biased, 1.0, true);
+  ASSERT_TRUE(s.ok);
+  EXPECT_EQ(s.excluded_prn, 1);
+  EXPECT_TRUE(s.position.allFinite());
+  EXPECT_TRUE(s.cov.allFinite());
+  EXPECT_LT((s.position - kTruth).norm(), 6.0);
 }
 
 namespace {
@@ -229,4 +335,176 @@ TEST(Gnss, OrbitsStartOnTheSkyAndMoveAboutHalfADegreeAMinute) {
     EXPECT_LT(moved, 8.0);
     EXPECT_NEAR(later[i].los.norm(), 1.0, 1e-12);
   }
+}
+
+namespace {
+
+Building slab(double n0, double n1, double e0, double e1, double base, double top) {
+  return {{{n0, e0}, {n1, e0}, {n1, e1}, {n0, e1}}, base, top};
+}
+
+std::string runWithGnssLog(const Scenario& s, std::uint64_t seed) {
+  std::ostringstream log;
+  AgentSim sim(s, seed);
+  sim.setGnssLog(&log);
+  while (sim.step()) {
+  }
+  return log.str();
+}
+
+Scenario streetScenario(double alt, bool surveyed = false) {
+  Scenario s;
+  s.duration = 2.0;
+  s.altitude = alt;
+  s.home = {60.0, 0.0};
+  s.waypoints = {Vec3(60.0, 0.0, alt)};
+  s.mission_end = "hold";
+  s.path_planning = false;
+  s.safety_monitor = false;
+  s.buildings_surveyed = surveyed;
+  s.gnss_pseudorange = true;
+  s.gnss_scene_visibility = true;
+  s.buildings = std::make_shared<Buildings>(std::vector<Building>{slab(0, 120, -40, -10, 0, 60), slab(0, 120, 10, 40, 0, 60)});
+  return s;
+}
+
+}  // namespace
+
+TEST(GnssVisibility, AnalyticWallRoofAndTerrainLineOfSight) {
+  Terrain flat;
+  flat.setBuildings(std::make_shared<Buildings>(std::vector<Building>{slab(0, 120, 10, 40, 0, 60)}));
+  double dist = 0.0;
+  const Vec3 rx(60.0, 0.0, -5.0);
+  // Horizontal ray east hits the wall at e = 10 m, exactly 10 m from the receiver.
+  EXPECT_FALSE(gnssLineOfSight(flat, rx, Vec3(0.0, 1.0, 0.0), 500.0, &dist));
+  EXPECT_NEAR(dist, 10.0, 1e-9);
+  // Steep ray above the 60 m roof edge (dz/de = 55/10 = 5.5) clears the building.
+  EXPECT_TRUE(gnssLineOfSight(flat, rx, Vec3(0.0, 1.0, -6.0).normalized(), 500.0, &dist));
+  EXPECT_TRUE(std::isnan(dist));
+  // Open sky west is clear.
+  EXPECT_TRUE(gnssLineOfSight(flat, rx, Vec3(0.0, -1.0, -0.5).normalized(), 500.0, &dist));
+  // A 3x3 elevation ridge north of the receiver blocks a low northern ray.
+  std::vector<double> grid = {0, 0, 0, 0, 0, 0, 0, 80, 0};
+  Terrain ridge(0.0, 1, grid, 50.0);
+  EXPECT_FALSE(gnssLineOfSight(ridge, Vec3(0, 0, -5), Vec3(1, 0, -0.2).normalized(), 200.0, &dist));
+  EXPECT_TRUE(std::isfinite(dist));
+}
+
+TEST(GnssVisibility, UnmappedBuildingsBoxesReacquisitionAndPerSatelliteRng) {
+  // Block a specific satellite only by putting a small wall along its line of sight.
+  const auto sky = constellation(5, 8);
+  const auto boxFor = [](const Satellite& sat, double d) {
+    const Vec3 c = d * sat.los.cast<double>() + Vec3(60, 0, 0);
+    return Box{c - Vec3(5, 5, 5), c + Vec3(5, 5, 5)};
+  };
+  Scenario one = streetScenario(40.0);
+  one.buildings.reset();
+  one.duration = 0.6;
+  one.gnss_reflection_prob = 1.0;
+  one.gnss_reflection_bias = 10.0;
+  one.boxes = {boxFor(sky[0], 30.0)};
+  Scenario two = one;
+  two.boxes.push_back(boxFor(sky[2], 30.0));  // also block PRN 3
+
+  const auto excessFor = [](const std::string& csv, int prn) {
+    std::vector<std::string> out;
+    std::istringstream in(csv);
+    std::string line;
+    std::getline(in, line);
+    while (std::getline(in, line)) {
+      std::stringstream row(line);
+      std::string cell;
+      std::vector<std::string> cols;
+      while (std::getline(row, cell, ',')) cols.push_back(cell);
+      if (cols.size() == 11 && std::stoi(cols[1]) == prn) out.push_back(cols[10]);
+    }
+    return out;
+  };
+  const std::string log1 = runWithGnssLog(one, 7);
+  const std::string log2 = runWithGnssLog(two, 7);
+  const auto e1 = excessFor(log1, sky[0].prn);
+  const auto e2 = excessFor(log2, sky[0].prn);
+  ASSERT_FALSE(e1.empty());
+  EXPECT_EQ(e1, e2);  // blocking PRN 3 did not touch PRN 1's RNG stream
+  EXPECT_GT(std::stod(e1.front()), 0.0);  // NLOS reflection adds a positive delay
+
+  // Reacquisition holds back a newly visible satellite until gnss_reacquire seconds elapse.
+  Scenario reacq = streetScenario(40.0);
+  reacq.buildings.reset();
+  reacq.duration = 1.2;
+  reacq.gnss_reacquire = 0.5;
+  const std::string rlog = runWithGnssLog(reacq, 7);
+  EXPECT_NE(rlog.find(",0,1,0,1,0,"), std::string::npos);  // reacquiring=1, used=0 initially
+  EXPECT_NE(rlog.find(",0,1,0,0,1,"), std::string::npos);  // reacquiring=0, used=1 once elapsed
+
+  // With the log absent, the flight is identical to having the log attached.
+  Scenario plain = streetScenario(5.0, false);
+  plain.duration = 1.0;
+  AgentSim logged(plain, 3), unlogged(plain, 3);
+  std::ostringstream sink;
+  logged.setGnssLog(&sink);
+  while (logged.step()) ASSERT_TRUE(unlogged.step());
+  EXPECT_EQ(logged.truth().p, unlogged.truth().p);
+  EXPECT_EQ(logged.navigation().state().p, unlogged.navigation().state().p);
+  EXPECT_NE(sink.str().find(",1,0,"), std::string::npos);  // unmapped canyon walls blocked rays
+}
+
+namespace {
+
+Config makeConfig(std::initializer_list<const char*> items) {
+  Config c;
+  for (const char* kv : items) c.set(kv);
+  return c;
+}
+
+}  // namespace
+
+TEST(SensorTruthAndTiming, MismatchLeavesFilterConfigUnchanged) {
+  const Config base = makeConfig({"duration=3", "vo_bias_sigma=0.15", "accel_noise=0.05", "gnss_pseudorange=1", "gnss_range_sigma=1.0"});
+  const Config changed = makeConfig({"duration=3", "vo_bias_sigma=0.15", "accel_noise=0.05", "gnss_pseudorange=1", "gnss_range_sigma=1.0",
+                                     "sensor_mismatch=1", "truth_vo_bias_sigma=1.5", "truth_accel_noise=0.4", "truth_gnss_range_sigma=5.0"});
+  AgentSim a(Scenario::fromConfig(base), 5), b(Scenario::fromConfig(changed), 5);
+  EXPECT_EQ(a.navigation().params().vo_bias_sigma, b.navigation().params().vo_bias_sigma);
+  EXPECT_EQ(a.navigation().params().accel_noise, b.navigation().params().accel_noise);
+  EXPECT_EQ(a.navigation().cov(), b.navigation().cov());
+  while (a.step()) ASSERT_TRUE(b.step());
+  EXPECT_NE(a.navigation().state().p, b.navigation().state().p);  // hidden truth errors changed the run
+}
+
+TEST(SensorTruthAndTiming, ConfigValidationAndPacketAnomalies) {
+  EXPECT_THROW(Scenario::fromConfig(makeConfig({"truth_vo_bias_sigma=0.5"})), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(makeConfig({"device_clock_drift=0.001"})), std::runtime_error);
+  EXPECT_THROW(Scenario::fromConfig(makeConfig({"gnss_scene_visibility=1"})), std::runtime_error);
+
+  // Drops, duplicates, late CPU delays and expired packets from clock bias / hidden latency.
+  const Config cfg = makeConfig({"duration=4", "timing_model=1", "vo_drop_prob=0.3", "vo_dup_prob=1.0",
+                                 "cpu_delay=0.05", "sample_jitter=0.01", "device_clock_drift=0.002"});
+  const RunResult r = runScenario(Scenario::fromConfig(cfg), 11);
+  EXPECT_GT(r.vo_packets.dropped, 0);
+  EXPECT_GT(r.vo_packets.duplicated, 0);
+  EXPECT_GT(r.vo_packets.late, 0);
+  EXPECT_GT(r.vo_packets.delivered, 0);
+
+  const Config exp_cfg = makeConfig({"duration=3", "timing_model=1", "device_clock_bias=-0.3"});
+  const RunResult exp = runScenario(Scenario::fromConfig(exp_cfg), 11);
+  EXPECT_GT(exp.vo_packets.expired, 0);
+
+  // Correlated outage drops GPS and VO together.
+  const Config corr = makeConfig({"duration=12", "timing_model=1", "correlated_outages=4-6"});
+  AgentSim cs(Scenario::fromConfig(corr), 3);
+  bool saw_both_out = false;
+  while (cs.step()) {
+    if (cs.time() >= 4.2 && cs.time() <= 5.8 && !cs.status().gps && !cs.status().vo) saw_both_out = true;
+  }
+  EXPECT_TRUE(saw_both_out);
+
+  // Hidden VO calibration shift leaves the early flight identical and diverges afterward.
+  const Config nom = makeConfig({"duration=6", "timing_model=1"});
+  const Config shifted = makeConfig({"duration=6", "timing_model=1", "calib_change_t=3.0", "calib_vo_scale=1.2", "calib_vo_bias=0.35"});
+  AgentSim na(Scenario::fromConfig(nom), 4), nb(Scenario::fromConfig(shifted), 4);
+  while (na.step()) {
+    ASSERT_TRUE(nb.step());
+    if (na.time() < 2.8) EXPECT_EQ(na.navigation().state().p, nb.navigation().state().p);
+  }
+  EXPECT_GT((na.navigation().state().p - nb.navigation().state().p).norm(), 0.05);
 }
