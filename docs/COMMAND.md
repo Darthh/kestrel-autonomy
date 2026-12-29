@@ -84,6 +84,8 @@ The practice drones use Kestrel's C++ rotor dynamics and battery model in WebAss
 
 Open [V-BAT Sim](https://kestrel-autonomy.com/live/#v-bat-sim) between **Ukraine Sim** and **KestrelBeam**. You stand on the flight deck of the national security cutter Stone at two in the morning, north of the Galápagos. Two smuggling boats without lights cross a box of 40 × 40 km, a fast skiff and a low-profile vessel. Fishermen and a container ship are there too. The patrol is fictional and differs each time.
 
+Stone leads Bertholf and Waesche in a V. Drag to orbit and zoom toward the landing mark before launch. After launch, choose **Bertholf** or **Waesche** under **Send a cutter to search**. One escort leaves formation, sweeps the patrol box, and reports new radar contacts. Its dashed line on the radar shows the current leg. **Recall to formation** brings it back to its place alongside Stone. The other escort stays with Stone throughout.
+
 1. **Launch the V-BAT.** It climbs on its tail and tips over onto its wing.
 2. **Sea search** (**V**) scans the half of the sea ahead and flies an expanding square. New contacts appear on the radar and in the list. **5×** and **20×** speed up time. It returns to 1× when a boat runs or a boarding team arrives.
 3. Select a contact and press **Track** (**T**). The camera follows it. Boats without lights only show in **Infrared** (**I**). Get closer or zoom in until the name of its type appears. Within 1 km a smuggler hears the drone and runs, so **Orbit** (**O**) circles at 1.8 km.

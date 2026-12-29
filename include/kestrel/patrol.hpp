@@ -119,6 +119,15 @@ struct Hands {
 struct Cutter : Mover {
   double length = 127.4, beam = 16.5, high = 18.0;
 };
+// Only a detached escort needs its own motion. The others hold station on Stone.
+struct Scout : Cutter {
+  int hull = 0;
+  bool returning = false;
+  double radar_due = 0;
+  std::size_t leg = 0;
+  Point destination;
+  const char* name() const { return hull == 750 ? "Bertholf" : "Waesche"; }
+};
 struct Drone : Mover {
   double z = 0.0, pitch = 0.0, bank = 0.0;
   double want_z = 600.0, want_speed = kCruise;
@@ -149,6 +158,7 @@ class Patrol {
   void goOn();  // the night goes on after the debrief
   void steer(Auto autopilot, const Point* goal = nullptr);
   void search(bool on);
+  void dispatch(int hull);  // 750 or 751 to sweep, 0 to recall
   void select(Track* track);
   void lock(Track* track);
   void follow(Track* track);            // lock on, with about 90 m of sea across the picture
@@ -179,6 +189,7 @@ class Patrol {
   double t = 0.0;
   Phase phase = Phase::Deck;
   Cutter cutter;
+  Scout scout;
   Drone drone;
   Camera camera;
   std::vector<Vessel> vessels;
@@ -209,6 +220,8 @@ class Patrol {
   void sail(Vessel& v, double dt);
   void alarm(Vessel& v, const Point& from, bool by_drone);
   void steam(double dt);
+  void sweep(double dt);
+  Point station() const;
   void fly(double dt, const Hands& hands);
   void takeOff(double dt);
   void settle(double dt);

@@ -228,6 +228,7 @@ EMSCRIPTEN_KEEPALIVE const char* kl_patrol_state(int line) {
 EMSCRIPTEN_KEEPALIVE void kl_patrol_launch() { patrol->launch(); }
 EMSCRIPTEN_KEEPALIVE void kl_patrol_land() { patrol->land(); }
 EMSCRIPTEN_KEEPALIVE void kl_patrol_go_on() { patrol->goOn(); }
+EMSCRIPTEN_KEEPALIVE void kl_patrol_dispatch(int hull) { patrol->dispatch(hull); }
 EMSCRIPTEN_KEEPALIVE void kl_patrol_search() { patrol->search(!patrol->searching); }
 EMSCRIPTEN_KEEPALIVE void kl_patrol_orbit() {
   using kestrel::patrol::Auto;

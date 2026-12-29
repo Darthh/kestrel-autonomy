@@ -226,6 +226,7 @@ void Patrol::step(double dt, const Hands& hands) {
   t += dt;
   for (Vessel& v : vessels) sail(v, dt);
   steam(dt);
+  if (scout.hull) sweep(dt);
   fly(dt, hands);
   board();
   for (Unit& u : units)
@@ -285,10 +286,82 @@ void Patrol::steam(double dt) {
   // A drone on its way off the deck or onto it needs a steady ship.
   const bool steady = phase == Phase::Launch || phase == Phase::Landing;
   const double heading = steady ? cutter.heading : nearest ? bearing(cutter, *nearest) : kPi / 2;
-  const double knots = !nearest ? 12 : apart(*nearest, cutter) < 1500 ? 5 : 28;
+  const double knots = !nearest ? 12 : apart(*nearest, cutter) < 1500 ? 5 : scout.returning ? 22 : 28;
   cutter.heading = wrapPi(cutter.heading + clampTo(wrapPi(heading - cutter.heading), -0.03 * dt, 0.03 * dt));
   cutter.speed += clampTo(knots * kKnot - cutter.speed, -0.15 * dt, 0.15 * dt);
   put(cutter, ahead(cutter, cutter.heading, cutter.speed * dt));
+}
+
+// Keep these offsets in sync with ESCORTS in vbat-model.ts.
+Point Patrol::station() const {
+  return ahead(ahead(cutter, cutter.heading, -178), cutter.heading + kPi / 2, scout.hull == 750 ? 132 : -132);
+}
+
+void Patrol::dispatch(int hull) {
+  if (phase == Phase::Over) return;
+  if (hull == 0) {
+    if (!scout.hull || scout.returning) return;
+    scout.returning = true;
+    scout.destination = station();
+    say(scout.name(), "Returning to formation.");
+    return;
+  }
+  if (scout.hull || (hull != 750 && hull != 751)) return;
+  scout.hull = hull;
+  put(scout, station());
+  scout.heading = cutter.heading;
+  scout.speed = cutter.speed;
+  // Start on the outward leg so the departing ship clears the guide.
+  scout.destination = ahead(scout, cutter.heading + (hull == 750 ? 1 : -1) * kPi / 2, 3000);
+  say(scout.name(), "Leaving formation to search. We will report radar contacts.", Tone::Good);
+}
+
+void Patrol::sweep(double dt) {
+  auto& s = scout;
+  if (s.returning) {
+    s.destination = station();
+    if (apart(s, s.destination) < 18 && std::abs(wrapPi(s.heading - cutter.heading)) < 0.18) {
+      say(s.name(), "Back in formation.", Tone::Good);
+      s = Scout{};
+      return;
+    }
+  } else if (apart(s, s.destination) < 320) {
+    // Parallel sweeps 6 km apart across the patrol box. Begin on the assigned flank.
+    constexpr std::array<double, 6> rows = {3000, 9000, 15000, -3000, -9000, -15000};
+    const auto row = s.leg / 2;
+    s.destination = {(s.leg % 4 == 0 || s.leg % 4 == 3) ? 17000.0 : -17000.0,
+                     rows[row] * (s.hull == 750 ? -1 : 1)};
+    s.leg = (s.leg + 1) % (rows.size() * 2);
+  }
+  // Match the guide's velocity as the distance closes, even when recalled mid-turn.
+  const double range = apart(s, s.destination);
+  const double max_speed = 28 * kKnot;
+  Point target = s.destination;
+  double speed = 24 * kKnot;
+  if (s.returning) {
+    target = ahead(target, cutter.heading, 48 * cutter.speed);
+    speed = std::min(max_speed, apart(s, target) / 48);
+    if (range < 300) speed = std::max(speed, std::min(3.0, cutter.speed * 0.75));
+  }
+  const double error = wrapPi(bearing(s, target) - s.heading);
+  s.heading = wrapPi(s.heading + clampTo(error, -0.03 * dt, 0.03 * dt));
+  if (std::abs(error) > 0.8) speed = std::min(speed, 6.0);
+  s.speed += clampTo(speed - s.speed, -0.22 * dt, 0.15 * dt);
+  put(s, ahead(s, s.heading, s.speed * dt));
+
+  if (s.returning || t < s.radar_due) return;
+  s.radar_due = t + 2.5;
+  for (Vessel& v : vessels) {
+    if (v.held || v.escaped || apart(v, s) > v.type().radar) continue;
+    fix(v, s.name());
+  }
+  // Credit only the range at which the lowest-profile vessel can be detected.
+  for (std::size_t k = 0; k < covered.size(); ++k) {
+    if (covered[k]) continue;
+    const Point cell{(static_cast<double>(k % kCells) + 0.5) * kCell - kBox / 2,
+                     kBox / 2 - (static_cast<double>(k / kCells) + 0.5) * kCell};
+    if (apart(cell, s) < typeOf(Kind::Lpv).radar) covered[k] = 1;
+  }
 }
 
 // Fly by hand, to a point, round the selected contact, or along the search pattern.
@@ -455,7 +528,9 @@ Track& Patrol::fix(Vessel& v, const std::string& source) {
   static_cast<Mover&>(*track) = v;
   track->seen = t;
   track->source = source;
-  if (found)
+  if (found && scout.hull && source == scout.name())
+    say(scout.name(), "New contact " + track->id + ", " + position(v) + ", " + (v.name.empty() ? "no AIS" : v.name) + ".", Tone::New);
+  else if (found)
     say(kVbat, (v.name.empty() ? source : "AIS") + ": new contact " + track->id + ", " + compass(bearing(drone, v)) + ", "
                    + format("%.1f", apart(drone, v) / kMile) + " NM, " + (v.name.empty() ? "no AIS" : v.name) + ".", Tone::New);
   return *track;
@@ -867,7 +942,17 @@ std::string Patrol::state(std::size_t line) const {
   o << "{\"t\":" << t << ",\"phase\":\"" << nameIn(kPhases, phase) << "\",\"wreck\":{\"since\":" << wreck.since << ",\"why\":" << jsonString(wreck.why)
     << "},\"cutter\":{";
   mover(cutter);
-  o << ",\"length\":" << cutter.length << ",\"beam\":" << cutter.beam << "},\"drone\":{";
+  o << ",\"length\":" << cutter.length << ",\"beam\":" << cutter.beam << "},\"scout\":";
+  if (scout.hull) {
+    o << "{";
+    mover(scout);
+    o << ",\"hull\":" << scout.hull << ",\"returning\":" << scout.returning << ",\"destination\":{";
+    place(scout.destination);
+    o << "}}";
+  } else {
+    o << "null";
+  }
+  o << ",\"drone\":{";
   mover(drone);
   o << ",\"z\":" << drone.z << ",\"pitch\":" << drone.pitch << ",\"bank\":" << drone.bank << ",\"auto\":\"" << nameIn(kAutos, drone.autopilot)
     << "\",\"airborne\":" << drone.airborne << ",\"fuel\":" << kEndurance - drone.airborne << "},\"camera\":{\"on\":" << camera.on << ",\"infrared\":" << camera.infrared

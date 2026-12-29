@@ -146,3 +146,29 @@ test("stern tracks stay in the water through turns, camera moves and restarts", 
   const boat = new SternTrail().points({ ...ship, track: "oth", length: 8 }, 40, [0, 0, 0]);
   assert.equal(boat.at(-2), 0, "no trail across the water before launch");
 });
+
+test("one escort searches independently, reports contacts and rejoins its moving station", needsEngine, () => {
+  for (const hull of [750, 751]) {
+    const p = new Patrol(engine, 5);
+    p.call("launch");
+    const start = fleet(p.cutter);
+    const index = start.findIndex((ship) => ship.model === "nsc" + hull);
+    p.call("dispatch", hull);
+    assert.ok(apart(fleet(p.cutter, p.scout)[index], start[index]) < 0.001);
+    p.call("dispatch", hull === 750 ? 751 : 750);
+    assert.equal(p.scout?.hull, hull);
+    p.step(0.1, 1500, idle);
+    const underway = fleet(p.cutter, p.scout), stations = fleet(p.cutter);
+    assert.equal(underway.length, 3);
+    assert.deepEqual(underway[0], stations[0]);
+    assert.deepEqual(underway[3 - index], stations[3 - index]);
+    assert.ok(apart(underway[index], stations[index]) > 1000);
+    assert.ok(!p.searching && p.share > 0);
+    assert.ok(p.radio.some((line) => line.from === start[index].name && line.text.includes("New contact")));
+    p.call("dispatch", 0);
+    assert.ok(p.scout?.returning);
+    p.step(0.1, 5000, idle);
+    assert.equal(p.scout, null);
+    assert.deepEqual(fleet(p.cutter, p.scout), fleet(p.cutter));
+  }
+});

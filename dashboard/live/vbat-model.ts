@@ -59,8 +59,13 @@ export interface FleetShip {
   lateral: number;
   lead: boolean;
 }
+interface Scout extends Mover {
+  hull: 750 | 751;
+  returning: boolean;
+  destination: Point;
+}
 /** Three cutters in V formation, derived from the guide (Stone): the escorts hold station astern to either quarter. */
-export function fleet(cutter: Mover): FleetShip[] {
+export function fleet(cutter: Mover, scout?: Scout | null): FleetShip[] {
   const f = [Math.sin(cutter.heading), Math.cos(cutter.heading)],
     r = [Math.cos(cutter.heading), -Math.sin(cutter.heading)],
     ship = (model: FleetShip["model"], name: string, hull: string, trail: number, lateral: number, lead = false): FleetShip => ({
@@ -72,7 +77,13 @@ export function fleet(cutter: Mover): FleetShip[] {
       length: SHIP_LENGTH,
       beam: SHIP_BEAM,
     });
-  return [ship("nsc758", "Stone", "WMSL-758", 0, 0, true), ...ESCORTS.map((e) => ship(e.model, e.name, e.hull, e.trail, e.lateral))];
+  const formation = [ship("nsc758", "Stone", "WMSL-758", 0, 0, true), ...ESCORTS.map((e) => ship(e.model, e.name, e.hull, e.trail, e.lateral))];
+  if (scout) {
+    const detached = formation.find((v) => v.model === "nsc" + scout.hull)!;
+    const { x, y, heading, speed } = scout;
+    Object.assign(detached, { x, y, heading, speed });
+  }
+  return formation;
 }
 /** What the crew of the drone knows about a vessel. */
 export interface Track extends Mover {
@@ -111,6 +122,7 @@ interface State {
   t: number;
   phase: "deck" | "launch" | "flying" | "landing" | "crashed" | "over";
   wreck: { since: number; why: string };
+  scout: Scout | null;
   cutter: Mover & { length: number; beam: number };
   drone: Mover & { z: number; pitch: number; bank: number; auto: Auto; airborne: number; fuel: number };
   /** The gimbal: compass direction and elevation of the view, its width in radians, and how far off and where it looks at the sea. */

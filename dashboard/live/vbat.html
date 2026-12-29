@@ -39,6 +39,14 @@
       <p id="advice" role="status" hidden></p>
       <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
       <section id="side" hidden>
+        <div id="escort">
+          <h2 id="scout-status" aria-live="polite">Send a cutter to search</h2>
+          <div class="deck" id="dispatch" role="group" aria-labelledby="scout-status">
+            <button type="button" data-hull="750">Bertholf</button>
+            <button type="button" data-hull="751">Waesche</button>
+          </div>
+          <button type="button" id="recall" hidden>Recall to formation</button>
+        </div>
         <h2>Contacts</h2>
         <p id="none">Nothing yet. Start the sea search.</p>
         <div id="contacts" role="group" aria-label="Contacts"></div>
@@ -83,7 +91,7 @@
       <section id="brief" aria-labelledby="brief-title" hidden>
         <h2 id="brief-title">Night patrol north of the Galápagos</h2>
         <p>You fly the V-BAT of the cutter Stone, leading the cutters Bertholf and Waesche in V formation. Somewhere out there two boats are running cocaine without lights. Find them, tell the ship, and keep them in view until the boarding teams have them.</p>
-        <p>Fishermen work here too, so look before you alert.</p>
+        <p>Send one escort to search after launch. Check each contact before alerting Stone. Fishermen work here too.</p>
         <button type="button" id="launch" class="go">Launch the V-BAT</button>
       </section>
       <p id="status" role="status">Loading the flight deck</p>

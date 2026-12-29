@@ -26,7 +26,7 @@ let rate = 1,
   paused = false,
   black = false;
 /** The camera that follows the drone: how far round and above it stands, and how far off. */
-const overview = { around: 0.07, above: 0.72, away: 428 };
+const overview = { around: 0.23, above: 0.72, away: 448 };
 const chase = { ...overview };
 const keys = new Set<string>();
 let axesNow: Axes = axes(0),
@@ -136,7 +136,7 @@ function shot(): Shot {
   mark(middle, ship, [-63.8, 2.53, 0], white);
   mark(middle, ship, [19.1, 17.48, -7.84], red);
   mark(middle, ship, [19.1, 17.48, 7.84], green);
-  for (const [i, vessel] of fleet(cutter).entries()) {
+  for (const [i, vessel] of fleet(cutter, patrol.scout).entries()) {
     if (vessel.lead) continue;
     const pose = axes(vessel.heading, 0, 0.014 * Math.sin(t * 0.48 + i * 1.7)),
       p: Vec3 = [vessel.x, vessel.y, 0];
@@ -202,11 +202,14 @@ function shot(): Shot {
   if (!briefed()) {
     const wide = clamp((chase.away - 25) / 100, 0, 1);
     axesNow = axes(cutter.heading + chase.around, -Math.max(0.05, chase.above));
-    lens = [1.66, 1.66 * aspect];
+    const zoom = 1.66 - 0.15 * wide;
+    lens = [zoom, zoom * aspect];
     // Zoom from the full hull down to the aircraft on its landing mark.
     const formation = clamp((chase.away - 140) / 275, 0, 1);
     const aim = on(middle, ship, [-40 + 41 * wide - 123 * formation, DECK + 1.38 - wide * (aspect < 1 ? 47 : 6), 0]);
-    eye = aim.map((v, i) => v - axesNow.forward[i] * chase.away) as Vec3;
+    // Leave the lower right clear for the orders without hiding an escort.
+    const offset = aspect < 1 ? 0 : Math.min(0.19, 253 / scenery.clientWidth);
+    eye = aim.map((v, i) => v + chase.away * (formation * (axesNow.right[i] * offset + axesNow.up[i] * (aspect < 1 ? -0.105 : -0.044)) - axesNow.forward[i])) as Vec3;
     eye[2] = Math.max(eye[2], DECK + 1.2);
     return { eye, axes: axesNow, lens, near: 0.5, mode: 0, t, things, lamps, wakes };
   }
@@ -304,7 +307,7 @@ function drawOverlay() {
     const p = unit.state !== "aboard" && unit.wait <= 0 && project([unit.x, unit.y, unit.z + 3]);
     if (p) label(unit.id === "helo" ? "MH-65" : unit.id === "lri" ? "LRI-II" : "OTH-IV", p[0] - 18, p[1] - 16, FRIEND);
   }
-  for (const own of fleet(patrol.cutter)) {
+  for (const own of fleet(patrol.cutter, patrol.scout)) {
     const p = project([own.x, own.y, 36]);
     if (!p) continue;
     if (own.lead) {
@@ -458,8 +461,21 @@ function drawRadar(now: number) {
     ctx.font = mono(10);
     ctx.fillText(own.id.slice(2), x + 7, y - 6);
   }
+  if (patrol.scout) {
+    const [x, y] = at(patrol.scout), [gx, gy] = at(patrol.scout.destination);
+    ctx.strokeStyle = ctx.fillStyle = FRIEND;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(gx, gy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = mono(10);
+    ctx.fillText(String(patrol.scout.hull), x + 7, y + 10);
+    ctx.fillRect(x - 3, y - 3, 6, 6);
+  }
   ctx.fillStyle = ctx.strokeStyle = FRIEND;
-  for (const own of [...fleet(cutter), ...patrol.units.filter((u) => u.state !== "aboard" && u.wait <= 0)]) {
+  for (const own of [...fleet(cutter, patrol.scout), ...patrol.units.filter((u) => u.state !== "aboard" && u.wait <= 0)]) {
     const [x, y] = at(own);
     ctx.beginPath();
     if ("lead" in own) ctx.rect(x - 4, y - 4, 8, 8);
@@ -508,6 +524,14 @@ function drawText() {
     $("radio").prepend(line);
     if (from !== "V-BAT") beep(tone === "bad" ? 420 : 640);
   }
+  const scout = patrol.scout;
+  $("dispatch").hidden = !!scout;
+  $("recall").hidden = !scout;
+  if (scout) {
+    const name = scout.hull === 750 ? "Bertholf" : "Waesche";
+    write("scout-status", name + (scout.returning ? " returning" : " searching"));
+    $<HTMLButtonElement>("recall").disabled = scout.returning;
+  } else write("scout-status", "Send a cutter to search");
   write("speed", `${(drone.speed / KNOT).toFixed(0)} kn`);
   write("altitude", `${(Math.round(drone.z / FOOT / 10) * 10).toLocaleString("en-US")} ft`);
   write("heading", compass(drone.heading));
@@ -637,6 +661,11 @@ async function start() {
     if (own) select(own);
   });
   for (const [id, code] of [["search", "KeyV"], ["camera", "KeyC"], ["infrared", "KeyI"], ["track", "KeyT"], ["orbit", "KeyO"], ["ping", "KeyP"], ["land", "KeyL"], ["closer", "Equal"], ["wider", "Minus"], ["pause", "Space"]]) $(id).addEventListener("click", press[code]);
+  $("dispatch").addEventListener("click", (e) => {
+    const hull = (e.target as HTMLElement).closest("button")?.dataset.hull;
+    if (hull) patrol.call("dispatch", Number(hull));
+  });
+  $("recall").addEventListener("click", () => patrol.call("dispatch", 0));
   $("launch").addEventListener("click", launch);
   $("sound").addEventListener("click", () => {
     loud = !loud;
