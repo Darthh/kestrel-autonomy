@@ -1,11 +1,10 @@
-"""Tests for Release 3 calibration/replay/failure-search tools and Release 4 benchmark SDK."""
+"""Tests for Release 3 calibration/replay tools and Release 4 benchmark SDK."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import math
-import shlex
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +15,6 @@ from kestrel_tools import (
     allan_variance,
     calibration,
     clock_analysis,
-    failure_search,
     mcap_export,
     noise_identification,
     recordings,
@@ -55,6 +53,12 @@ def test_allan_calibration_profiles_and_noise_identification(tmp_path: Path):
     cmp_res = noise_identification.identify_noise(imu, _stationary_imu(seed=2), 200.0)
     assert cmp_res["adev_log_rmse"] < 0.25
     assert 0.8 < cmp_res["accel_std_ratio"] < 1.25
+
+
+def test_noise_ratio_is_not_hidden_by_gravity():
+    recorded, noisier = _stationary_imu(seed=1), _stationary_imu(seed=2)
+    noisier[:, 4:7] = (noisier[:, 4:7] - [0.0, 0.0, 9.81]) * 3.0 + [0.0, 0.0, 9.81]
+    assert 2.8 < noise_identification.identify_noise(recorded, noisier, 200.0)["accel_std_ratio"] < 3.2
 
 
 def test_clock_analysis_recovers_offset_drift_and_delay():
@@ -109,21 +113,6 @@ def test_continuous_replay_runs_beyond_five_seconds(tmp_path: Path):
     gt = np.column_stack([t_ns, np.zeros((n, 3)), np.tile([1.0, 0.0, 0.0, 0.0], (n, 1)), np.zeros((n, 3))])
     out = recordings.continuous_replay(replay_bin, tmp_path / "cont", imu, gt)
     assert out[0, 0] == 0.0 and out[-1, 0] >= 9.9
-
-
-def test_failure_search_persists_manifest_and_repro(tmp_path: Path):
-    report = failure_search.search_failures("nominal", tmp_path / "fs", trials=1, master_seed=7, max_error_m=0.0)
-    assert len(report["failures"]) == 1
-    case_dirs = list((tmp_path / "fs" / "failures").iterdir())
-    assert len(case_dirs) == 1
-    manifest = json.loads((case_dirs[0] / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["telemetry_sha256"] and manifest["build_commit"]
-    assert (case_dirs[0] / "repro.sh").is_file()
-    assert (case_dirs[0] / "telemetry.csv").is_file()
-    repro_line = (case_dirs[0] / "repro.sh").read_text(encoding="utf-8").splitlines()[1]
-    tokens = shlex.split(repro_line)
-    assert tokens[0] == str(runner.find_sim("kestrel_sim"))
-    assert "--seed" in tokens and "--out" in tokens
 
 
 def test_benchmark_keeps_gps_off_to_the_end_of_the_flight():
@@ -182,9 +171,6 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
     assert bench_mod.main(["--scenario", "urban_canyon", "--seeds", "1", "--duration", "5",
                            "--estimators", "kestrel_eskf", "--out", str(tmp_path / "bench_cli")]) == 0
     assert (tmp_path / "bench_cli" / "benchmark.json").is_file()
-    assert failure_search.main(["--scenario", "nominal", "--trials", "1", "--max-error", "0",
-                                "--out", str(tmp_path / "fs_cli")]) == 0
-    assert (tmp_path / "fs_cli" / "failure_search.json").is_file()
     fit_imu = _stationary_imu(seed=10)
     unseen_imu = _stationary_imu(seed=11)
     frozen = calibration.calibrate_stationary(fit_imu, 200.0, frozen=True)

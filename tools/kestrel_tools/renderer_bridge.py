@@ -1,7 +1,8 @@
 """Optional external renderer frame bridge (Cosys-AirSim, ProjectAirSim, Isaac Sim, Pegasus).
 
 Keeps Kestrel dynamics as the fast headless core while exchanging JSON pose->velocity frames
-over a local TCP socket or in-process callback compatible with AgentSim.setCamera().
+over a local TCP socket or an in-process callback. No flight uses it by itself: Flight.set_camera of
+kestrel_py calls renderer(t, p, q, contrast) and takes a body velocity or None, so wrap request_frame() to fly on it.
 """
 
 from __future__ import annotations

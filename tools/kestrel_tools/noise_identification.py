@@ -7,6 +7,11 @@ import numpy as np
 from .allan_variance import overlapping_allan_deviation
 
 
+def _noise(samples: np.ndarray) -> float:
+    """Standard deviation, each axis about its own mean: gravity lies on one of them."""
+    return float(np.sqrt(np.mean(np.var(samples, axis=0))))
+
+
 def identify_noise(recorded_imu: np.ndarray, synthetic_imu: np.ndarray, rate_hz: float) -> dict[str, float]:
     """Compare recorded vs synthetic [t, gx, gy, gz, ax, ay, az] distributions across time scales."""
     rec = np.asarray(recorded_imu, dtype=float)
@@ -14,10 +19,10 @@ def identify_noise(recorded_imu: np.ndarray, synthetic_imu: np.ndarray, rate_hz:
     if rec.ndim != 2 or syn.ndim != 2 or rec.shape[1] < 7 or syn.shape[1] < 7:
         raise ValueError("expected [t, gx, gy, gz, ax, ay, az] arrays")
     n = min(len(rec), len(syn))
-    gyro_rec_std = float(np.std(rec[:, 1:4]))
-    gyro_syn_std = float(np.std(syn[:, 1:4]))
-    accel_rec_std = float(np.std(rec[:, 4:7]))
-    accel_syn_std = float(np.std(syn[:, 4:7]))
+    gyro_rec_std = _noise(rec[:, 1:4])
+    gyro_syn_std = _noise(syn[:, 1:4])
+    accel_rec_std = _noise(rec[:, 4:7])
+    accel_syn_std = _noise(syn[:, 4:7])
     taus_r, adev_r = overlapping_allan_deviation(rec[:n, 1], rate_hz)
     taus_s, adev_s = overlapping_allan_deviation(syn[:n, 1], rate_hz, taus=taus_r)
     log_rmse = float(np.sqrt(np.mean((np.log10(np.maximum(adev_r, 1e-18)) - np.log10(np.maximum(adev_s, 1e-18))) ** 2)))

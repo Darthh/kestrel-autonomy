@@ -36,8 +36,12 @@ LISTS = {
     "baro_biases": "barometer bias", "mag_disturbances": "magnetometer disturbance", "mag_outages": "magnetometer outage",
     "airspeed_faults": "iced pitot", "motor_failures": "motor failure", "wind_changes": "wind change",
     "no_fly_zones": "no-fly zone", "air_defenses": "air defense", "map_featureless": "featureless ground",
+    "sensor_faults": "sensor fault", "correlated_outages": "GPS and camera outage",
     "platforms": "platform", "agent_failures": "drone failure", "agent_returns": "drone recall",
 }
+# Clock, delay and calibration errors: the simulator refuses them without timing_model = 1.
+TIMING = ("device_clock_bias", "device_clock_drift", "sample_jitter", "cpu_delay", "vo_drop_prob", "vo_dup_prob",
+          "calib_change_t", "calib_vo_scale", "calib_vo_bias")
 # Conditions with one value, and the harmless value; None takes the key out, back to the simulator's default.
 VALUES = {
     "battery_start": "100", "ambient_temp": "20", "sea_state": "0", "comm_drop": "0", "comm_latency": "0",
@@ -51,6 +55,8 @@ VALUES = {
     "gps_sigma_v": None, "gps_vel_sigma": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
     "vo_bias_sigma": None, "vo_bias_tau": None, "vo_scale_sigma": None, "vo_delay": None, "drag_sigma": None,
     "airspeed_sigma": None, "flow_sigma": None, "lidar_sigma": None, "coop_sigma": None,
+    **dict.fromkeys(("sensor_mismatch", "timing_model", *TIMING, "gnss_reflection_prob", "gnss_reflection_bias",
+                     "deck_broadcast_drop", "deck_glare_prob")),
 }
 # Protections that are on unless a scenario switches them off.
 PROTECTIONS = ("spoof_monitor", "safety_monitor", "path_planning", "raim", "drag_aiding", "ew_routing",
@@ -61,9 +67,10 @@ DETAILS = {
     "gnss_canyon_keep": ("gnss_canyons",), "sat_fault_prn": ("sat_faults",), "sat_fault_bias": ("sat_faults",),
     "sat_fault_rate": ("sat_faults",), "gyro_stuck_axis": ("gyro_stuck", "gyro_offsets"),
     "gyro_offset": ("gyro_offsets",), "baro_bias": ("baro_biases",),
-    "faulty_channels": ("gyro_stuck", "gyro_offsets", "baro_frozen", "baro_biases"),
+    "faulty_channels": ("gyro_stuck", "gyro_offsets", "baro_frozen", "baro_biases", "sensor_faults"),
     "mag_disturbance": ("mag_disturbances",), "airspeed_fault_scale": ("airspeed_faults",),
-    "motor_fail_efficiency": ("motor_failures",),
+    "motor_fail_efficiency": ("motor_failures",), "gnss_reflection_bias": ("gnss_reflection_prob",),
+    **dict.fromkeys((*TIMING, "correlated_outages"), ("timing_model",)),
     **dict.fromkeys(("daa_sensor", "daa_fov", "daa_range", "air_tracker", "well_clear", "daa_alerts"), ("intruder", "platforms")),
 }
 WIND = {"wind_speed": "4", "wind_gust": "0.8"}  # the simulator's defaults: it blows unless told not to
@@ -75,6 +82,11 @@ def entries(config: dict[str, str], key: str) -> list[str]:
     return [e.strip() for e in config.get(key, "").split(",") if e.strip() not in ("", "none")]
 
 
+def truths(config: dict[str, str]) -> list[str]:
+    """What the simulated sensors really do, where the filter is told otherwise. Refused without sensor_mismatch = 1."""
+    return [k for k in config if k.startswith("truth_")]
+
+
 def conditions(config: dict[str, str]) -> dict[Condition, str]:
     """Everything in a scenario that can be taken away, with a name for each."""
     out: dict[Condition, str] = {}
@@ -83,7 +95,7 @@ def conditions(config: dict[str, str]) -> dict[Condition, str]:
         out["wind", 0] = f"wind {speed:g} m/s, gusts {gust:g} m/s"
     for key, name in LISTS.items():
         out |= {(key, i): f"{name} {entry}" for i, entry in enumerate(entries(config, key))}
-    out |= {(key, 0): f"{key} = {config[key]}" for key, calm in VALUES.items() if key in config and config[key] != calm}
+    out |= {(key, 0): f"{key} = {config[key]}" for key, calm in (VALUES | dict.fromkeys(truths(config))).items() if key in config and config[key] != calm}
     out |= {(key, 0): f"{key} switched off" for key in PROTECTIONS if key in config and float(config[key]) == 0}
     return out
 
@@ -102,7 +114,7 @@ def without(config: dict[str, str], gone: set[Condition] | frozenset[Condition])
             del out[key]
         else:
             out[key] = value
-    for detail, owners in DETAILS.items():
+    for detail, owners in (DETAILS | dict.fromkeys(truths(config), ("sensor_mismatch",))).items():
         if any(o in config for o in owners) and not any(o in out for o in owners):
             out.pop(detail, None)
     return out
@@ -323,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             print("wrote", path)
             for e in (e for e in inv.fly(kept).events if e["kind"] != "waypoint"):
                 print(f"  {e['t']:7.1f} s  {e['kind']}  {e['detail']}")
-        rest = [k for k in config if not k.startswith("expect_") and k not in {"name", "description", "seed", *LISTS, *VALUES, *PROTECTIONS, *DETAILS, *WIND, "wind_from"}]
+        rest = [k for k in config if not k.startswith("expect_") and k not in {"name", "description", "seed", *LISTS, *VALUES, *PROTECTIONS, *DETAILS, *WIND, "wind_from", *truths(config)}]
         if inv.untested:
             print(f"Not tested, as the simulator refuses the scenario without it: {'; '.join(inv.untested)}")
         print(f"{inv.count} flights." + (f" Left as they were, as part of the mission or aircraft: {', '.join(rest)}." if rest else ""))
