@@ -1633,13 +1633,14 @@ def render_preview(path, view="aft", width=1280, height=800, samples=24):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ship", type=int, default=0, help="build only this hull number (default: all three, export only)")
+    ap.add_argument("--ship", type=int, default=0, help="build only this hull number (default: both escorts, export only)")
     ap.add_argument("--preview", type=str, default="", help="render a PNG preview path instead of exporting")
     ap.add_argument("--view", type=str, default="aft", choices=["aft", "quarter", "bow", "side", "deck", "top"])
     ap.add_argument("--out", type=str, default=str(OUT))
     args = ap.parse_args(argv)
     out = Path(args.out)
-    fleet = FLEET if not args.ship else [f for f in FLEET if f[0] == args.ship]
+    # Stone has an open stern and separate boat models in build_cutters.py.
+    fleet = [f for f in FLEET if f[0] in ((args.ship,) if args.ship else (750, 751))]
     if not fleet:
         raise SystemExit(f"unknown hull {args.ship}")
     for hull, name, home in fleet:

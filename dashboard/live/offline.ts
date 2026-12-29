@@ -68,6 +68,8 @@ sw.addEventListener("message", (e) => {
     "vbat.js",
     "vbat-model.js",
     "vbat-scene.js",
+    "assets/patrol/lri.glb",
+    "assets/patrol/oth.glb",
     "beam-area.js",
     "beam-detail.js",
     "beam-near.js",

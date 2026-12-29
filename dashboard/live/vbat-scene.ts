@@ -35,6 +35,7 @@ export interface Thing {
   axes: Axes;
   /** Radians its rotors have turned. */
   spin?: number;
+  stowed?: boolean;
   /** How much its own lights show it. */
   glow?: number;
 }
@@ -46,7 +47,12 @@ export interface Lamp {
   /** It only lights what is round it: the fire that it comes from is drawn already. */
   bare?: boolean;
 }
+const TRACKS = ["nsc758", "lri", "oth", "nsc750", "nsc751"] as const;
+const SEGMENTS = 12;
+type Track = (typeof TRACKS)[number];
+
 export interface Wake {
+  track?: Track;
   x: number;
   y: number;
   heading: number;
@@ -75,16 +81,13 @@ const WAVES = 18,
 const MOON: Vec3 = [-0.62, 0.46, 0.635];
 
 const common = glsl.common({ LAMPS, moon: MOON.join(",") }),
-  seaFragment = glsl.seaFragment({ WAVES, WAKES, LAMPS }),
+  seaFragment = glsl.seaFragment({ WAVES, WAKES, LAMPS, SEGMENTS, TRACKS: TRACKS.length }),
   thingFragment = glsl.thingFragment({ LAMPS }),
   boom = blastShaders(glsl.world);
 
 const WHITE: Paint = [0.72, 0.74, 0.74, 0.44],
   GREY: Paint = [0.2, 0.22, 0.23, 0.43],
-  BUFF: Paint = [0.55, 0.38, 0.18, 0.5],
   DARK: Paint = [0.03, 0.035, 0.04, 0.4],
-  RED: Paint = [0.62, 0.05, 0.02, 0.44],
-  BLUE: Paint = [0.01, 0.05, 0.22, 0.44],
   WINDOW: Paint = [0.02, 0.03, 0.04, 0.38],
   HOT: Paint = [0.05, 0.05, 0.05, 1.05];
 const lampPaint = (r: number, g: number, b: number): Paint => [r, g, b, 2.6];
@@ -129,81 +132,6 @@ function hull(shape: Shape, form: Hull, paint: Paint, floor: Paint, low = paint,
   const back = rows.map((v) => at(0, v));
   for (let r = 0; r + 1 < rows.length; r++) shape.face([[back[r][0], back[r][1], -back[r][2]], [back[r][0], back[r][1], back[r][2]], [back[r + 1][0], back[r + 1][1], back[r + 1][2]], [back[r + 1][0], back[r + 1][1], -back[r + 1][2]]], paint);
   return at;
-}
-/** Paint a patch on both sides of a hull: a band that leans forward by `lean` lengths from its foot to its head. */
-function band(shape: Shape, at: Skin, from: number, to: number, lean: number, paint: Paint, low = 0.02, high = 0.995) {
-  const steps = 8;
-  for (const side of [-1, 1])
-    for (let r = 0; r < steps; r++) {
-      const corner = (t: number, k: number) => {
-        const v = low + ((high - low) * k) / steps,
-          [x, y, half] = at(t + lean * v, v);
-        return [x, y, (half + 0.05) * side];
-      };
-      shape.face([corner(from, r), corner(to, r), corner(to, r + 1), corner(from, r + 1)], paint);
-    }
-}
-/** Letters on both sides of a hull, read off a small drawing of the text and set as rows of little patches. */
-function letters(shape: Shape, at: Skin, text: string, from: number, to: number, low: number, high: number, paint: Paint) {
-  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-  const font = "700 22px Arial, sans-serif";
-  ctx.font = font;
-  const wide = (ctx.canvas.width = Math.ceil(ctx.measureText(text).width) + 2),
-    tall = (ctx.canvas.height = 18);
-  ctx.font = font;
-  ctx.fillText(text, 1, 17);
-  const { data } = ctx.getImageData(0, 0, wide, tall);
-  for (const side of [-1, 1])
-    for (let row = 0; row < tall; row++)
-      for (let col = 0; col < wide; col++) {
-        const first = col;
-        while (col < wide && data[4 * (row * wide + col) + 3] > 110) col++;
-        if (col === first) continue;
-        const corner = (c: number, r: number) => {
-          const share = c / wide,
-            v = high - ((high - low) * r) / tall,
-            [x, y, half] = at(side > 0 ? from + (to - from) * share : to - (to - from) * share, v);
-          return [x, y, (half + 0.06) * side];
-        };
-        shape.face([corner(first, row), corner(col, row), corner(col, row + 1), corner(first, row + 1)], paint);
-      }
-}
-/** The Coast Guard's slash: a broad red band, a thin white gap and a blue one, leaning forward. */
-function slash(shape: Shape, at: Skin, from: number, wide: number, lean: number) {
-  band(shape, at, from, from + wide, lean, BLUE);
-  band(shape, at, from + wide * 1.45, from + wide * 4.6, lean, RED);
-}
-
-/** The boats that chase: the 35 ft Long Range Interceptor with a cabin and the 26 ft Over the Horizon boat with a console. */
-function chaser(long: boolean) {
-  const s = new Shape(),
-    length = long ? 10.7 : 7.9,
-    beam = long ? 3 : 2.6,
-    alloy: Paint = [0.34, 0.36, 0.37, 0.46];
-  const at = hull(s, { length, beam, deck: 0.95, draft: 0.5, sheer: 0.35, rake: 1.3, stern: 0.94, waist: 0.45 }, alloy, GREY, GREY, 18);
-  slash(s, at, 0.68, 0.02, 0.06);
-  letters(s, at, "COAST GUARD", 0.18, 0.62, 0.3, 0.75, DARK);
-  const tube: Paint = [0.05, 0.05, 0.055, 0.42];
-  for (const side of [-1, 1])
-    for (let k = 0; k < 12; k++) {
-      const [[x, y, a], [X, Y, b]] = [at(k / 12, 1), at((k + 1) / 12, 1)];
-      s.bar([x, y, a * side], [X, Y, b * side], 0.21, tube);
-    }
-  const front = long ? 1.6 : 0.9;
-  if (long) {
-    s.box([-1.8, front], [0.9, 1.9], [-1, 1], alloy, [0.25, 0, 0.05]);
-    s.box([-1.7, front - 0.25], [1.9, 2.55], [-0.95, 0.95], WINDOW, [0.4, 0.05, 0.08]);
-    s.box([-2.4, front - 0.5], [2.55, 2.68], [-0.95, 0.95], alloy);
-  } else {
-    s.box([-0.4, front], [0.9, 2], [-0.5, 0.5], alloy, [0.35, 0, 0.05]);
-    s.box([-1, front], [2.6, 2.7], [-0.8, 0.8], GREY);
-    for (const side of [-1, 1]) s.bar([-0.6, 0.9, 0.7 * side], [-0.6, 2.6, 0.7 * side], 0.04, GREY);
-  }
-  s.bar([-1.6, 2.6, 0], [-1.6, 3.5, 0], 0.05, GREY);
-  s.box([-1.75, -1.45], [3.4, 3.55], [-0.45, 0.45], WHITE);
-  for (const [x, z] of long ? [[-2.6, 0.6], [-2.6, -0.6], [-3.4, 0], [2.6, 0.4]] : [[-0.9, 0.35], [-0.9, -0.35], [-1.9, 0.5], [-1.9, -0.5]]) s.person(x, 0.9, z);
-  for (const side of [-0.45, 0.45]) long ? s.box([-length / 2 + 0.2, -length / 2 + 1.7], [0.9, 1.4], [side - 0.4, side + 0.4], [0.1, 0.1, 0.1, 0.85], [0.1, 0.1, 0.05]) : s.outboard(-length / 2, 0.9, side);
-  return s;
 }
 /** What fishermen and smugglers both use: a long open skiff with a high bow. */
 function skiff(smuggler: boolean) {
@@ -313,12 +241,50 @@ interface Part {
   count: number;
   /** The kind of its indices. 0: it has none. */
   type: number;
+  crew?: boolean;
   rotor: number;
   pivot: number[];
   axis: number[];
 }
 
+/** A short history of transom positions in world space. Keep samples on the
+ * simulation clock so time acceleration and the frame rate don't stretch a turn. */
+export class SternTrail {
+  private samples: Vec3[] = [];
+
+  points(wake: Wake, t: number, eye: Vec3) {
+    const { x, y, heading, length, speed, track } = wake;
+    const dx = Math.sin(heading), dy = Math.cos(heading);
+    const sx = x - dx * length / 2, sy = y - dy * length / 2;
+    const step = track?.startsWith("nsc") ? 5 : 2;
+    const last = this.samples[0];
+    if (!last || t < last[2] || t - last[2] > step * 2 || Math.hypot(sx - last[0], sy - last[1]) > step * 60) {
+      // The cutter is already underway when the patrol begins. Boats start with an empty wake.
+      this.samples = Array.from({ length: SEGMENTS + 1 }, (_, i) => {
+        const age = track?.startsWith("nsc") ? i * step : 0;
+        return [sx - age * speed * dx, sy - age * speed * dy, t - age];
+      });
+    } else if (t - last[2] >= step) {
+      this.samples.unshift([sx, sy, t]);
+      this.samples.pop();
+    }
+    const f = (t - this.samples[0][2]) / step;
+    const result = [sx - eye[0], sy - eye[1], 0, 0];
+    let distance = 0, px = sx, py = sy;
+    for (let i = 1; i <= SEGMENTS; i++) {
+      const [a, b, time] = this.samples[i], [c, d, next] = this.samples[i - 1];
+      const u = a + (c - a) * f, v = b + (d - b) * f;
+      distance += Math.hypot(u - px, v - py);
+      result.push(u - eye[0], v - eye[1], distance, t - time - f * (next - time));
+      px = u;
+      py = v;
+    }
+    return result;
+  }
+}
+
 export class NightScene {
+  private trails = TRACKS.map(() => new SternTrail());
   declare canvas: HTMLCanvasElement;
   declare gl: WebGL2RenderingContext;
   private models = new Map<ModelName, { parts: Part[]; scale: number }>();
@@ -355,28 +321,36 @@ export class NightScene {
       gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 28, offset);
     }
     this.lampArray = { vao, buffer };
-    const own: [ModelName, Shape][] = [["lri", chaser(true)], ["oth", chaser(false)], ["skiff", skiff(true)], ["panga", skiff(false)], ["lpv", lowProfile()], ["longliner", longliner()], ["cargo", cargo()], ["helo", helicopter()], ["bale", bale()]];
+    const own: [ModelName, Shape][] = [["skiff", skiff(true)], ["panga", skiff(false)], ["lpv", lowProfile()], ["longliner", longliner()], ["cargo", cargo()], ["helo", helicopter()], ["bale", bale()]];
     for (const [name, shape] of own) this.models.set(name, { parts: [this.part(new Float32Array(shape.data))], scale: 1 });
     this.models.get("helo")!.parts.push({ ...this.part(new Float32Array(blades().data)), rotor: 1, pivot: [0, 2.2, 0], axis: [0, 1, 0] });
   }
-  /** The V-BAT is the hangar's own model, drawn to its length of 9 ft. The three cutters are Blender-built Legend-class hulls. */
+  /** Blender exports the ships in metres. Shield AI lists the V-BAT at 2.9 m tall. */
   async load() {
-    const hulls = [758, 750, 751] as const,
-      [response, ...ships] = await Promise.all([
-        fetch("assets/aircraft/vbat.glb"),
-        ...hulls.map((hull) => fetch(`assets/ships/nsc_${hull}.glb`)),
-      ]);
-    if (!response.ok) throw new Error("The V-BAT did not load. Reload the page to try again.");
-    for (const [i, res] of ships.entries()) {
-      if (!res.ok) throw new Error("The cutters did not load. Reload the page to try again.");
-      const parts = decode(await res.arrayBuffer(), true);
-      this.models.set(`nsc${hulls[i]}` as ModelName, { scale: 1, parts: parts.map(({ vertices, indices }) => this.part(vertices, indices)) });
-    }
-    const parts = decode(await response.arrayBuffer()).filter((part) => part.name !== "Stowed");
+    const load = async (path: string) => {
+      const response = await fetch("assets/" + path + ".glb");
+      if (!response.ok) throw Error("Unable to load " + path + ". Reload the page to try again.");
+      return decode(await response.arrayBuffer(), path.startsWith("ships/"));
+    };
+    const [aircraft] = await Promise.all([
+      load("aircraft/vbat"),
+      ...TRACKS.map(async (model) => {
+        const ship = await load(model.startsWith("nsc") ? "ships/nsc_" + model.slice(3) : "patrol/" + model);
+        this.models.set(model, {
+          scale: 1,
+          parts: ship.map(({ name, vertices, indices }) => ({ ...this.part(vertices, indices), crew: name === "Crew" })),
+        });
+      }),
+    ]);
+    const parts = aircraft.filter((part) => part.name !== "Stowed");
     let [low, high] = [Infinity, -Infinity];
     for (const { vertices, pivot } of parts) for (let i = 0; i < vertices.length; i += 10) (low = Math.min(low, vertices[i] + pivot[0])), (high = Math.max(high, vertices[i] + pivot[0]));
+    // The hangar origin is ahead of centre. Place the aft-most foot on
+    // the painted deck, 1.36 m below the engine's standing reference.
+    const scale = 2.9 / (high - low);
+    for (const part of parts) part.pivot[0] -= low + 1.36 / scale;
     this.models.set("vbat", {
-      scale: 2.74 / (high - low),
+      scale,
       parts: parts.map(({ name, vertices, indices, pivot, axis }) => ({ ...this.part(vertices, indices), pivot, axis, rotor: name.startsWith("Rotor_") ? (name.includes("CCW") ? -1 : 1) : 0 })),
     });
   }
@@ -444,14 +418,17 @@ export class NightScene {
     };
 
     let at = use(this.thing);
-    for (const { model, p, axes: body, spin = 0, glow = 0 } of things) {
+    const drone = things.find((thing) => thing.model === "vbat");
+    gl.uniform1f(at("touchdown"), drone ? Math.max(0, Math.min(1, (13 - drone.p[2]) / 4)) : 0);
+    for (const { model, p, axes: body, stowed, spin = 0, glow = 0 } of things) {
       const found = this.models.get(model);
       if (!found) continue;
       gl.uniformMatrix3fv(at("body"), false, [...body.forward, ...body.up, ...body.right].map((v) => v * found.scale));
       gl.uniform3fv(at("place"), from(p));
       gl.uniform1f(at("glow"), glow);
-      gl.uniform1i(at("style"), model === "vbat" ? 1 : model.startsWith("nsc") ? 2 : 0);
+      gl.uniform1i(at("style"), model === "vbat" ? 1 : model === "nsc758" ? 3 : model.startsWith("nsc") ? 2 : 0);
       for (const part of found.parts) {
+        if (stowed && part.crew) continue;
         gl.uniform3fv(at("pivot"), part.pivot);
         gl.uniform3fv(at("axis"), part.axis);
         gl.uniform2f(at("turn"), Math.cos(spin * part.rotor), Math.sin(spin * part.rotor));
@@ -467,9 +444,13 @@ export class NightScene {
     // The phase at the camera is worked out here, where numbers are exact far from the start.
     gl.uniform4fv(at("waves"), this.waves.flatMap(({ kx, ky, steep, rate }) => [kx, ky, (kx * eye[0] + ky * eye[1] - rate * t) % (2 * Math.PI), steep]));
     const closest = wakes.filter((w) => w.speed > 1).sort((a, b) => Math.hypot(a.x - eye[0], a.y - eye[1]) - Math.hypot(b.x - eye[0], b.y - eye[1])).slice(0, WAKES);
-    // shortcut: a wake runs straight back from the boat, record its path if tight turns ever look wrong.
+    gl.uniform2f(at("origin"), eye[0], eye[1]);
+    gl.uniform4fv(at("trail"), TRACKS.flatMap((track, i) => {
+      const wake = wakes.find((w) => w.track === track);
+      return wake ? this.trails[i].points(wake, t, eye) : Array(4 * (SEGMENTS + 1)).fill(0);
+    }));
     gl.uniform4fv(at("wakeAt"), Array.from({ length: WAKES }, (_, i) => (closest[i] ? [closest[i].x - eye[0], closest[i].y - eye[1], Math.sin(closest[i].heading), Math.cos(closest[i].heading)] : [0, 0, 0, 1])).flat());
-    gl.uniform4fv(at("wakeOf"), Array.from({ length: WAKES }, (_, i) => (closest[i] ? [closest[i].speed, closest[i].length, closest[i].beam, 0] : [0, 0, 0, 0])).flat());
+    gl.uniform4fv(at("wakeOf"), Array.from({ length: WAKES }, (_, i) => (closest[i] ? [closest[i].speed, closest[i].length, closest[i].beam, closest[i].track ? TRACKS.indexOf(closest[i].track!) + 1 : 0] : [0, 0, 0, 0])).flat());
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 

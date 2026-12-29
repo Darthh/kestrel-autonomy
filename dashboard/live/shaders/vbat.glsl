@@ -55,7 +55,9 @@ in vec3 ray;
 uniform float height, pixel;
 uniform vec4 waves[$WAVES];  // direction times wave number, phase at the camera, steepness
 uniform vec4 wakeAt[$WAKES]; // place, heading as a vector
-uniform vec4 wakeOf[$WAKES]; // speed, length, beam
+uniform vec4 wakeOf[$WAKES]; // speed, length, beam, track number
+uniform vec4 trail[$TRACKS*($SEGMENTS+1)]; // stern positions, distance along track and age
+uniform vec2 origin;
 out vec4 color;
 vec3 sky(vec3 d, bool sharp) {
   float up = max(0.,d.z), m = max(0.,dot(d,moon));
@@ -81,6 +83,33 @@ vec3 sky(vec3 d, bool sharp) {
   if (disc<.0085) c = vec3(1.5,1.45,1.3)*(.72+.4*noise(d.xz*520.))*smoothstep(.0085,.0078,disc);
   return c;
 }
+// Project onto the nearest reach of a vessel's track. The fourth component
+// records the age of the water here, even if the ship has changed speed.
+vec4 wash(vec2 p, int id, float beam) {
+  int start = (id-1)*($SEGMENTS+1);
+  vec4 a = trail[start], best = vec4(0.,1e5,0.,0.);
+  float closest = 1e10;
+  for (int j=1; j<=$SEGMENTS; ++j) {
+    vec4 b = trail[start+j];
+    vec2 span = b.xy-a.xy;
+    float len2 = dot(span,span);
+    if (len2<.001) break;
+    float u = clamp(dot(p-a.xy,span)/len2,0.,1.);
+    vec2 delta = p-mix(a.xy,b.xy,u);
+    float r2 = dot(delta,delta);
+    if (r2<closest) {
+      closest = r2;
+      vec2 along = span*inversesqrt(len2);
+      vec2 history = mix(a.zw,b.zw,u);
+      float over = dot(delta,along);
+      best = vec4(history.x+over,sqrt(r2)*sign(dot(delta,vec2(-along.y,along.x))+.0001),
+                  max(0.,over)/beam,history.y);
+    }
+    a = b;
+  }
+  return best;
+}
+
 void main() {
   vec3 d = normalize(ray);
   if (d.z>-1e-5) {
@@ -90,7 +119,6 @@ void main() {
   }
   float t = height/-d.z;
   vec2 p = d.xy*t, q = p;
-  gl_FragDepth = clamp(1.-near/(t*dot(d,axes[2])),0.,1.);
   float foot = t*pixel/sqrt(-d.z); // how wide a pixel lies on the water
   vec2 slope = vec2(0.);
   float rough = .0035, swell = 0.;
@@ -103,56 +131,109 @@ void main() {
     rough += (1.-keep)*w.w*w.w*.11;
     swell += (e-.45)*w.w*keep;
   }
-  // Wakes: bow foam hugging the hull, Kelvin arms, transverse swell and propeller churn astern.
-  float foam = 0.;
+  // Advect surface detail in world space so it streams aft past the hull.
+  vec2 water = p + origin;
+  float foam = 0., bubbles = 0., lift = 0., shade = 0.;
   for (int i=0; i<$WAKES; i++) {
     vec4 own = wakeOf[i];
-    if (own.x<1. || own.y<1.) continue;
-    vec2 off = p-wakeAt[i].xy, h = wakeAt[i].zw, hp = vec2(h.y,-h.x);
-    float fwd = dot(off,h), lat = dot(off,hp), al = abs(lat), L = own.y, B = own.z, v = own.x;
-    float fromBow = L*.5-fwd, stern = -L*.5-fwd; // fromBow: 0 at the stem, L at the transom; stern: 0 at the transom, positive astern
-    if (fromBow<-2. || fromBow>L*7.+v*90. || al>L*.5+max(0.,fromBow)*.42+8.) continue;
-    float seed = float(i)*7.31+3.7, sl = lat>=0. ? 1. : -1.;
-    // Hull half-beam at the waterline: a sharp stem flaring to full beam by 12% of the length.
-    float halfB = B*.5*smoothstep(0., .14, clamp(fromBow/L, 0., 1.));
-    // Bow wave: white water down both sides of the stem, thickest over the forward third.
-    float hullX = (al-halfB)/max(.45, B*.04+fromBow*.028);
-    float bowMask = smoothstep(-1., 4., fromBow)*(1.-smoothstep(L*.18, L*.52, fromBow));
-    float bowN = noise(vec2(fromBow*.22+seed, lat*.5));
-    float bowFoam = exp(-abs(hullX)*1.3)*bowMask*(.45+.55*bowN);
-    // Kelvin arms leave the bow shoulders at 19.47 degrees; broken whitecaps ride them and die out astern.
-    float armOut = max(0., fromBow-L*.06);
-    float armR = halfB+armOut*.353;
-    float armD = (al-armR)/(.65+armOut*.018);
-    float armGate = smoothstep(L*.02, L*.11, fromBow)*(1.-smoothstep(L*.9+v*40., L*3.2+v*100., fromBow));
-    float armN = noise(vec2(fromBow*.26+seed*1.3, lat*.22+seed))*.65+noise(vec2(fromBow*.7+seed, lat*.5+seed*.3))*.35;
-    float armEnv = exp(-armD*armD);
-    float armFoam = armEnv*armGate*mix(1., .35, smoothstep(L*.3, L*.95, fromBow))*smoothstep(.36, .78, armN)*.95;
-    float rip = sin(fromBow*.62+abs(armD)*2.6+seed*1.7)*armEnv*armGate;
-    // Transverse crests inside the wedge, shorter and weaker than the arms.
-    float wedge = 1.-smoothstep(armR-1.5, armR+1., al);
-    float transGate = smoothstep(-2., 10., fromBow)*(1.-smoothstep(L*1.5+v*70., L*3.8+v*110., fromBow))*wedge;
-    // Propeller churn: fresh froth behind the transom, breaking into ragged lacy streaks as it widens and dies.
-    float t = max(0., stern);
-    float cHalf = min(B*1.15, B*(.38+.032*sqrt(t)+.0012*t));
-    float spread = B*(.36+.016*sqrt(t)), screw = (al-spread*.32)/(1.4+.03*t), prop = exp(-screw*screw);
-    float cN = noise(vec2(al*.55+seed, t*.035+seed*.7))*.48+noise(vec2(al*1.25+seed*.4, t*.09+seed))*.32+noise(vec2(al*3.1+seed*1.7, t*.26+seed*.3))*.20;
-    float edgeN = noise(vec2(al*.9+seed*2.1, t*.06+seed*.5))*.6+noise(vec2(al*2.3+seed, t*.17))*.4;
-    float body = 1.-smoothstep(cHalf*.55, cHalf*1.08, al+(edgeN-.5)*cHalf*1.1);
-    float fresh = exp(-t/(L*.26+v*16.)), lull = exp(-t/(L*.9+v*46.));
-    float lacy = smoothstep(.35+.22*(1.-fresh), .75, cN);
-    float churn = smoothstep(-1.5, 2.5, stern)*(body*(fresh*(.62+.38*cN)*1.12+lull*lacy*.62*(.35+.65*body))
-      +prop*exp(-al/(B*.6))*fresh*.6*(.5+.5*cN));
-    // Their flanks tilt the surface, so the moon and the ships' lamps catch them.
-    slope += hp*sl*(-hullX*exp(-hullX*hullX)*bowMask*.30+armD*armEnv*armGate*.36+(cN-.5)*body*smoothstep(0., 4., stern)*exp(-t/(L*.38+30.))*.36);
-    slope += h*(rip*.13+cos(fromBow*.257+seed)*transGate*.10+(cN-.5)*body*smoothstep(0., 4., stern)*exp(-t/(L*.38+30.))*.60);
-    float w = max(churn, bowFoam*.95);
-    w = max(w, armFoam)*(1.-.6*smoothstep(2., 14., foot));
-    foam = max(foam, clamp(w, 0., 1.));
+    if (own.x<1.) continue;
+    vec2 off = p-wakeAt[i].xy, h = wakeAt[i].zw, right = vec2(h.y,-h.x);
+    float speed = own.x, len = own.y, beam = own.z;
+    float back = -dot(off,h), across = dot(off,right), side = abs(across);
+    float bow = back+len*.435, aft = back-len*.5;
+    float radius = len*.55+max(beam*24.,speed*64.);
+    if (dot(off,off)>radius*radius || foot>beam*12.) continue;
+
+    vec4 path = vec4(aft,across,0.,aft/speed);
+    if (own.w>.5) {
+      int id = int(own.w);
+      float reach = trail[id*($SEGMENTS+1)-1].z;
+      if (length(vec2(aft,across)) < reach*1.08+beam*2.) path = wash(p,id,beam);
+      else path = vec4(-beam,1e5,0.,0.);
+    }
+    bool nearHull = bow>-.22*beam && bow<len+speed*19. && side<beam*1.35+max(0.,bow)*.42;
+    if (!nearHull && (path.x<0. || abs(path.y)>beam*1.4+path.x*.19+foot)) continue;
+
+    float power = smoothstep(.5,7.,speed), detail = 1.-smoothstep(.06,.8,foot);
+    float scale = clamp(beam*.085,.42,1.6);
+    vec2 drift = water/scale;
+    float eddy = noise(drift*.23+seconds*.12)-.5;
+    vec2 warp = vec2(eddy,noise(drift*.31-seconds*.16)-.5);
+    float froth = noise(drift*.92+warp*2.4+seconds*.21)-.5;
+    float fine = (noise(drift*3.2+warp*3.-seconds*.37)-.5)*detail;
+    float lace = .92+.83*eddy+1.12*froth+1.11*fine;
+    float breakup = noise(.085*water+.17*warp+seconds*.035);
+    float jitter = (.17*eddy+.071*froth+.035*fine)*beam;
+    float band = .08*beam+foot*.48;
+
+    if (nearHull) {
+      // The bow wave climbs the flare, breaks at the shoulder, then peels
+      // away as a dispersive train. The transom generates a second set.
+      float run = max(0.,bow), start = smoothstep(-beam*.18,beam*.4,bow);
+      float width = beam*.47*(1.-exp(-run/(len*.134)));
+      float edge = side-width+jitter*.47;
+      float skin = start*exp(-abs(edge)/(band*1.55))*(1.-smoothstep(0.,beam,aft));
+      shade = max(shade, start*exp(-max(0.,edge)/(.37*beam))*(1.-smoothstep(0.,beam,aft)));
+      float pressure = skin*(.24+.97*exp(-run/(2.*beam)));
+      foam = max(foam,power*pressure*lace);
+      lift += pressure*.032*beam*power;
+      if (own.w==2. || own.w==3.) {
+        // A planing boat rides clear forward, throwing spray at its chines.
+        float plane = smoothstep(3.,14.,speed)*smoothstep(.1,.43,run/len);
+        float spray = plane*exp(-abs(edge-.15*beam)/(.21*beam+foot))*(1.-smoothstep(0.,beam,aft));
+        lift += spray*(.47+.38*froth);
+        foam = max(foam,1.24*spray*lace);
+      }
+      for (int j=0; j<2; j++) {
+        float x = j==0 ? bow : aft;
+        if (x<0.) continue;
+        float angle = mix(.31,.15,smoothstep(4.,17.,speed));
+        float crest = side-(j==0 ? width+.116*max(0.,x-len*.13) : .4*beam+x*angle);
+        float widthAt = band+.029*x;
+        float energy = power*smoothstep(0.,beam*.55,x)*exp(-x/(speed*6.+beam*1.23));
+        float wavelength = clamp(.175*speed*speed,beam*.52,beam*2.6);
+        float phase = (crest+.64*jitter)*6.283/wavelength + .46*sin(.51*x-seconds*1.6);
+        phase += (breakup-.5)*2.7 + .005*crest*crest;
+        float envelope = energy*exp(-abs(crest)/(.15*x+band*2.));
+        float breaker = pow(max(0.,cos(phase)),2.)*exp(-abs(crest+jitter)/widthAt);
+        breaker *= smoothstep(.19,.81,breakup+.53*froth)*1.13;
+        foam = max(foam,energy*breaker*lace);
+        slope += (sign(across)*right+h*angle)*envelope*(.21*sin(phase)+.14*froth);
+        lift += envelope*cos(phase)*min(.53,wavelength*.034);
+      }
+    }
+
+    if (path.x>-.25*beam && path.z<1. && abs(path.y)<beam+path.x*.23+foot) {
+      float x = max(0.,path.x), y = path.y, age = max(0.,path.w);
+      float life = own.w==1. || own.w>=4. ? 60. : own.w>1. ? 24. : 74.;
+      float churn = power*smoothstep(-.22*beam,.08*beam,path.x)*(1.-smoothstep(.0,1.,path.z));
+      churn *= exp(-age*2.45/life)*(1.-smoothstep(.71,1.,age/life));
+      // Two streams merge into a turbulent core. OTH-IV runs a single jet.
+      float jets = own.w==3. ? 0. : .21*beam*exp(-x/(beam*4.));
+      float broad = .165*beam+.086*x/(1.+.028*x/beam)+.48*foot;
+      float swirl = jitter*(1.+1.75*smoothstep(0.,beam*3.,x));
+      float r = (abs(y+swirl)-jets)/broad;
+      float core = exp(-r*r*1.45);
+      float seam = (abs(y+swirl*.86)-.4*beam-.056*x)/(.072*beam+.023*x+foot*.36);
+      float rim = exp(-seam*seam);
+      float pulse = sin(2.5*x/scale-3.6*seconds+eddy*5.);
+      float chop = sin((x*.58+.009*y*y)/scale+2.3*eddy-seconds*1.3);
+      float crossWave = churn*exp(-abs(seam)*.49);
+      slope += h*chop*crossWave*.16;
+      lift += crossWave*scale*.19*chop;
+      float boil = clamp(core*(.72+.18*pulse+froth)+rim*.78,0.,1.25);
+      foam = max(foam,churn*boil*lace);
+      bubbles = max(bubbles,churn*(core+.32*rim));
+      slope += churn*(core+rim)*(.21*warp+.12*vec2(froth,pulse));
+      lift += churn*core*scale*(.13*pulse+.34*froth);
+    }
   }
-  float lace = noise(p*.9+waves[3].z)*.6+noise(p*2.7)*.4;
-  foam *= mix(1.,.45+.9*lace,1.-smoothstep(.3,3.,foot));
-  foam += smoothstep(.62,.95,swell*1.6+lace*.32)*.16*(1.-smoothstep(.6,5.,foot));
+  float cap = noise(water*.9+seconds*.17)*.6+noise(water*2.7)*.4;
+  foam += smoothstep(.62,.95,swell*1.6+cap*.32)*.16*(1.-smoothstep(.6,5.,foot));
+  foam = clamp(foam,0.,1.);
+  rough += .021*foam;
+  // Offset the depth at the waterline as the crests pass the hull.
+  gl_FragDepth = clamp(1.-near/((height-clamp(lift+.32*swell,-.55,height*.48))/-d.z*dot(d,axes[2])),0.,1.);
   vec3 n = normalize(vec3(-slope,1.)), v = -d;
   float facing = max(.02,dot(n,v)), mirror = .02+.98*pow(1.-facing,5.)/(1.+22.*sqrt(rough));
   vec3 back = reflect(d,n);
@@ -163,7 +244,9 @@ void main() {
   vec2 miss = half_.xy/half_.z+slope;
   float glint = exp(-dot(miss,miss)/(2.*rough))/(6.283*rough)*(.02+.98*pow(1.-dot(v,half_),5.));
   rgb += vec3(.5,.5,.45)*min(6.,glint*.03/(max(.05,v.z)*half_.z));
-  rgb += foam*vec3(.05,.06,.064);
+  rgb *= 1.-.48*shade;
+  rgb += bubbles*vec3(.009,.045,.052);
+  rgb += foam*vec3(.104,.13,.149)*(.84+.54*max(0.,dot(n,moon)));
   for (int i=0; i<$LAMPS; i++) {
     if (lampAt[i].w<=0.) continue;
     vec3 off = lampAt[i].xyz-vec3(p,-height), l = normalize(off), h = normalize(v+l);
@@ -174,7 +257,7 @@ void main() {
   float fade = 1.-exp(-t*.000045);
   rgb = mix(rgb,vec3(.0115,.0175,.028),fade*fade);
   // Water that faces the camera shows its own warmth. Seen flat, it mirrors the cold sky.
-  float heat = .36-.11*pow(1.-facing,3.)+.05*(noise(p*.004+waves[0].z*.0)-.5)+.10*clamp(swell,-1.,1.)*(1.-smoothstep(1.,30.,foot))+.09*foam;
+  float heat = .36-.11*pow(1.-facing,3.)+.05*(noise(water*.004)-.5)+.10*clamp(swell,-1.,1.)*(1.-smoothstep(1.,30.,foot))+.09*foam;
   color = film(rgb,mix(heat,.27,fade));
 }
 
@@ -185,21 +268,23 @@ layout(location=2) in vec4 finish;
 uniform mat3 body;
 uniform vec3 place, pivot, axis;
 uniform vec2 turn;
-out vec3 world, facing;
+out vec3 world, facing, local;
 out vec4 paint;
 vec3 rotate(vec3 p) { return p*turn.x+cross(axis,p)*turn.y+axis*dot(axis,p)*(1.-turn.x); }
 void main() {
   world = place+body*(rotate(position)+pivot);
   facing = body*rotate(normal);
+  local = position;
   paint = finish;
   gl_Position = project(world);
 }
 
 //// thingFragment
-in vec3 world, facing;
-in vec4 paint; // colour and finish: warmth for drawn shapes, roughness (+1 coat, +2 metal, 6.5 glow) for ships
+in vec3 world, facing, local;
+uniform int style; // 0 heat, 1 V-BAT, 2 PBR escort, 3 Stone with deck shading
+uniform float touchdown;
+in vec4 paint; // colour and warmth, plus 2 where it shines by itself
 uniform float glow;
-uniform int style; // 0 drawn shape, 1 V-BAT, 2 Blender-built cutter
 out vec4 color;
 void main() {
   vec3 n = normalize(facing), v = normalize(-world);
@@ -236,7 +321,7 @@ void main() {
     return;
   }
   bool craft = style==1;
-  float lit = craft ? 0. : step(1.5,paint.a), heat = craft ? .42 : paint.a-2.*lit;
+  float lit = craft ? 0. : step(1.5,paint.a), heat = craft ? .42 : paint.a>5. ? .66 : paint.a-2.*lit;
   vec3 rgb = paint.rgb*(vec3(.012,.016,.023)*(.65+.35*n.z)+vec3(.12,.125,.12)*max(0.,dot(n,moon))+glow*(.3+.7*abs(n.z)));
   rgb += vec3(.02,.024,.03)*pow(1.-max(0.,dot(n,v)),4.);
   rgb += vec3(.12)*pow(max(0.,dot(n,normalize(v+moon))),40.);
@@ -245,6 +330,25 @@ void main() {
     vec3 off = lampAt[i].xyz-world, l = normalize(off);
     float far = dot(off,off)/(lampAt[i].w*lampAt[i].w);
     rgb += (paint.rgb*(.12+.88*max(0.,dot(n,l)))+.12*pow(max(0.,dot(n,normalize(v+l))),30.))*lampOf[i]/(1.+far*8.);
+  }
+  if (style==3 && lit<.5) {
+    // Salt streaks follow the plating. The non-skid deck has much finer
+    // aggregate, two worn wheel tracks and a contact shadow under the duct.
+    float grain = noise(local.xz*vec2(2.7,.37)+local.y*.28);
+    float weather = noise(local.xz*vec2(16.,1.1)+local.y*.17);
+    rgb *= .96+.11*grain+.055*weather;
+    if (local.y<2.) rgb *= .74+.26*smoothstep(.1,2.,local.y+weather*.26);
+    if (local.x< -22. && abs(local.y-7.4)<.065 && abs(n.z)>.8) {
+      float grit = noise(local.xz*36.);
+      float streak = noise(local.xz*vec2(.36,9.));
+      float tyre = abs(abs(local.z)-1.53);
+      float worn = (1.-smoothstep(.06,.47,tyre))*(1.-smoothstep(0.,1.2,-local.x-40.));
+      vec2 pad = local.xz+vec2(40.,0.);
+      float shadow = exp(-dot(pad,pad)*1.52)*touchdown;
+      float drain = smoothstep(6.59,7.82,abs(local.z));
+      rgb *= (.92+.17*grit+.15*streak-.23*worn-.32*drain)*(1.-.74*shadow);
+      rgb *= .51+.49*smoothstep(0.,2.7,-local.x-22.8);
+    }
   }
   rgb += lit*paint.rgb*.9;
   color = film(mix(rgb,vec3(.0115,.0175,.028),fade*fade),mix(heat+.05*n.z,.27,fade*.8));

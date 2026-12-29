@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
-import { ALERTS, BOX, CELL, ESCORTS, Patrol, SHIP_BEAM, SHIP_LENGTH, apart, fleet } from "../../dashboard/live/vbat-model.ts";
+import { ALERTS, BOX, CELL, DECK, FOOT, ESCORTS, Patrol, SHIP_BEAM, SHIP_LENGTH, apart, fleet } from "../../dashboard/live/vbat-model.ts";
 import { decode } from "../../dashboard/live/airframes.ts";
+import { SternTrail } from "../../dashboard/live/vbat-scene.ts";
 import { engine, needsEngine } from "./engine.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
@@ -102,4 +103,46 @@ test("the page has every element its script asks for, and its files are saved fo
     assert.ok(offline.includes(JSON.stringify(name)), name);
     assert.ok(statSync(new URL(name, live)).size > 1_000_000, name);
   }
+});
+
+test("the three Blender vessels use metres, carry heat and fit the patrol deck", () => {
+  const offline = readFileSync(new URL("offline.ts", live), "utf8");
+  for (const [name, feet] of [["cutter", 418], ["lri", 35], ["oth", 26]] as const) {
+    const path = name === "cutter" ? "assets/ships/nsc_758.glb" : "assets/patrol/" + name + ".glb";
+    assert.ok(offline.includes(path));
+    const parts = decode(new Uint8Array(readFileSync(new URL(path, live))).buffer);
+    assert.equal(parts.some((p) => p.name === "Crew"), name !== "cutter");
+    const body = parts.find((p) => p.name === "Body")!;
+    let low = Infinity, high = -Infinity, beam = 0, hot = false, pad = false;
+    for (let i = 0; i < body.vertices.length; i += 10) {
+      const x = body.vertices[i], y = body.vertices[i + 1], z = body.vertices[i + 2];
+      low = Math.min(x, low);
+      high = Math.max(x, high);
+      if (Math.abs(x) < 1 && Math.abs(y - DECK) < 0.001) beam = Math.max(beam, 2 * Math.abs(z));
+      if (Math.abs(x + 40) < 1 && Math.abs(z) < 1 && Math.abs(y - DECK) < 0.04) pad = true;
+      const heat = body.vertices[i + 9];
+      if (heat > 0.7 && heat < 1) hot = true;
+    }
+    assert.ok(Math.abs(high - low - feet * FOOT) < 0.12, name);
+    assert.ok(hot, name);
+    if (name === "cutter") {
+      assert.ok(pad);
+      assert.ok(Math.abs(beam - 54 * FOOT) < 0.1);
+    }
+  }
+});
+
+test("stern tracks stay in the water through turns, camera moves and restarts", () => {
+  const trail = new SternTrail();
+  const ship = { x: 0, y: 0, heading: 0, speed: 6, length: 128, beam: 16.5, track: "nsc758" as const };
+  const start = trail.points(ship, 0, [0, 0, 0]);
+  assert.deepEqual(start.slice(0, 8), [0, -64, 0, 0, 0, -94, 30, 5]);
+  const turn = { ...ship, x: 4, y: 30, heading: 0.15 };
+  const now = trail.points(turn, 5, [2, 4, 9]);
+  assert.deepEqual(now.slice(4, 6), [-2, -68]);
+  assert.equal(now[7], 5);
+  assert.deepEqual(trail.points(turn, 5, [2, 4, 9]), now);
+  assert.deepEqual(trail.points(ship, 0, [0, 0, 0]), start);
+  const boat = new SternTrail().points({ ...ship, track: "oth", length: 8 }, 40, [0, 0, 0]);
+  assert.equal(boat.at(-2), 0, "no trail across the water before launch");
 });

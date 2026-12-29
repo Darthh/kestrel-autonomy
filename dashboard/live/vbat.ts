@@ -26,7 +26,8 @@ let rate = 1,
   paused = false,
   black = false;
 /** The camera that follows the drone: how far round and above it stands, and how far off. */
-const chase = { around: 0.55, above: 0.1, away: 12 };
+const overview = { around: 0.07, above: 0.72, away: 428 };
+const chase = { ...overview };
 const keys = new Set<string>();
 let axesNow: Axes = axes(0),
   lens: [number, number] = [1, 1],
@@ -59,10 +60,11 @@ const press: Record<string, () => void> = {
 const select = (next: Track) => patrol.call("select", patrol.tracks.indexOf(next));
 function zoom(by: number) {
   if (patrol.camera.on) patrol.call("zoom", by);
-  else chase.away = clamp(chase.away * by, 6, 60);
+  else chase.away = clamp(chase.away * by, 6, briefed() ? 60 : 670);
 }
 function launch() {
   paused = false;
+  if (!briefed()) Object.assign(chase, { around: 0.55, above: 0.1, away: 12 });
   $("brief").hidden = true;
   for (const id of ["side", "scope", "controls", "advice"]) $(id).hidden = false;
   document.body.classList.add("live");
@@ -72,7 +74,7 @@ function launch() {
 }
 function restart() {
   patrol = new Patrol(engine);
-  Object.assign(chase, { around: 0.55, above: 0.1, away: 12 });
+  Object.assign(chase, overview);
   Object.assign(shown, { lines: 0, alongside: 0, alarmed: 0, over: false });
   [rate, paused] = [1, false];
   $("radio").replaceChildren();
@@ -122,17 +124,27 @@ function shot(): Shot {
   const mark = (p: Vec3, a: Axes, at: number[], color: Vec3, reach = 0) => lamps.push({ p: on(p, a, at), color, reach });
   const [white, red, green, warm]: Vec3[] = [[0.9, 0.9, 0.85], [0.95, 0.05, 0.03], [0.05, 0.85, 0.3], [1, 0.72, 0.4]];
 
-  const ship = axes(cutter.heading, 0, 0.012 * Math.sin(t * 0.55));
-  // The guide (Stone) and her two escorts in V formation: Bertholf to starboard, Waesche to port.
+  const ship = axes(cutter.heading, 0, 0.012 * Math.sin(t * 0.55)),
+    middle: Vec3 = [cutter.x, cutter.y, 0];
+  things.push({ model: "nsc758", p: middle, axes: ship, glow: 0.004 });
+  wakes.push({ ...cutter, track: "nsc758" });
+  if (patrol.phase !== "flying" || drone.airborne < 90 || drone.auto === "land") {
+    mark(middle, ship, [-22.6, 13.47, 5], [0.62, 0.46, 0.28], 19);
+    mark(middle, ship, [-22.6, 13.47, -5], [0.62, 0.46, 0.28], 19);
+  }
+  mark(middle, ship, [4.72, 38.35, 0], white);
+  mark(middle, ship, [-63.8, 2.53, 0], white);
+  mark(middle, ship, [19.1, 17.48, -7.84], red);
+  mark(middle, ship, [19.1, 17.48, 7.84], green);
   for (const [i, vessel] of fleet(cutter).entries()) {
-    const pose = i === 0 ? ship : axes(vessel.heading, 0, 0.014 * Math.sin(t * 0.48 + i * 1.7)),
+    if (vessel.lead) continue;
+    const pose = axes(vessel.heading, 0, 0.014 * Math.sin(t * 0.48 + i * 1.7)),
       p: Vec3 = [vessel.x, vessel.y, 0];
     things.push({ model: vessel.model, p, axes: pose, glow: 0.006 });
-    wakes.push({ x: vessel.x, y: vessel.y, heading: vessel.heading, speed: vessel.speed, length: vessel.length, beam: vessel.beam });
-    // Hangar-front floods over the flight deck, and the navigation and masthead lights.
-    mark(p, pose, [-25.0, 13.95, 3.0], [0.95, 0.82, 0.66], 38);
-    mark(p, pose, [-25.0, 13.95, -3.0], [0.95, 0.82, 0.66], 38);
-    mark(p, pose, [6.5, 38.1, 0], i === 0 ? white : white.map((v) => v * 0.8) as Vec3);
+    wakes.push({ ...vessel, track: vessel.model });
+    mark(p, pose, [-25, 13.95, 3], [0.95, 0.82, 0.66], 38);
+    mark(p, pose, [-25, 13.95, -3], [0.95, 0.82, 0.66], 38);
+    mark(p, pose, [6.5, 38.1, 0], [0.72, 0.72, 0.68]);
     mark(p, pose, [-63.66, 8.98, 1.5], white);
     mark(p, pose, [6.5, 33.4, -4.92], red);
     mark(p, pose, [6.5, 33.4, 4.92], green);
@@ -158,13 +170,19 @@ function shot(): Shot {
     }
   });
   for (const unit of units) {
-    if (unit.state === "aboard" || unit.wait > 0) continue;
+    if (unit.state === "aboard" || unit.wait > 0) {
+      if (unit.id !== "helo") {
+        const berth = on(middle, ship, [-57.6, 1.65, unit.id === "lri" ? 2.7 : -2.7]);
+        things.push({ model: unit.id, p: berth, axes: ship, stowed: true });
+      }
+      continue;
+    }
     const helo = unit.id === "helo",
       a = axes(unit.heading, helo ? -0.0025 * unit.speed : Math.min(0.07, unit.speed * 0.005), helo ? 0 : 0.04 * Math.sin(t * 1.9)),
       p: Vec3 = [unit.x, unit.y, helo ? unit.z : 0.1 * Math.sin(t * 2.1)];
     things.push({ model: unit.id, p, axes: a, spin: t * 36 });
-    if (!helo) wakes.push({ ...unit, beam: 2.8 });
-    if (t % 1 < 0.5) mark(p, a, helo ? [-1, -1.1, 0] : [-1.6, 3.7, 0], helo ? red : [0.12, 0.3, 1], helo ? 0 : 6);
+    if (unit.id !== "helo") wakes.push({ ...unit, track: unit.id, beam: unit.id === "lri" ? 3.2 : 2.72 });
+    if (t % 1 < 0.5) mark(p, a, helo ? [-1, -1.1, 0] : [unit.id === "lri" ? -0.35 : 0.08, 3.65, 0], helo ? red : [0.12, 0.3, 1], helo ? 0 : 6);
     if (helo && unit.state === "alongside" && unit.goal) lamps.push({ p: [unit.goal.vessel.x, unit.goal.vessel.y, 14], color: [0.9, 0.92, 1], reach: 13 });
   }
   patrol.bales.forEach((b, i) => things.push({ model: "bale", p: [b.x, b.y, 0.08 * Math.sin(t * 1.3 + i)], axes: axes(i) }));
@@ -180,6 +198,18 @@ function shot(): Shot {
     blast = lost < 0 ? undefined : { at: [drone.x, drone.y, drone.z], size: burst(3), since: lost };
   if (blast) lamps.push({ p: [drone.x, drone.y, drone.z + 7], color: [1, 0.5, 0.18].map((v) => v * Math.min(1, shining(lost) / 3)) as Vec3, reach: 55, bare: true });
   else things.push({ model: "vbat", p: [drone.x, drone.y, drone.z], axes: axes(drone.heading, drone.pitch, drone.bank), spin: patrol.phase === "deck" ? 0 : t * 60, glow: 0.035 });
+  // Show the cutter underway before the pilot takes control of the chase camera.
+  if (!briefed()) {
+    const wide = clamp((chase.away - 25) / 100, 0, 1);
+    axesNow = axes(cutter.heading + chase.around, -Math.max(0.05, chase.above));
+    lens = [1.66, 1.66 * aspect];
+    // Zoom from the full hull down to the aircraft on its landing mark.
+    const formation = clamp((chase.away - 140) / 275, 0, 1);
+    const aim = on(middle, ship, [-40 + 41 * wide - 123 * formation, DECK + 1.38 - wide * (aspect < 1 ? 47 : 6), 0]);
+    eye = aim.map((v, i) => v - axesNow.forward[i] * chase.away) as Vec3;
+    eye[2] = Math.max(eye[2], DECK + 1.2);
+    return { eye, axes: axesNow, lens, near: 0.5, mode: 0, t, things, lamps, wakes };
+  }
   const away = blast ? Math.max(chase.away, 34) : chase.away;
   axesNow = axes(drone.heading + chase.around, -(blast ? Math.max(chase.above, 0.12) : chase.above));
   const focal = aspect > 1 ? 1.5 : 1.9;

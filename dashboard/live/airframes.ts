@@ -289,6 +289,7 @@ interface Gltf {
   materials: {
     name?: string;
     pbrMetallicRoughness: { baseColorFactor?: number[]; metallicFactor?: number; roughnessFactor?: number };
+    extras?: { patrolHeat?: number };
     extensions?: { KHR_materials_clearcoat?: object };
   }[];
 }
@@ -321,7 +322,7 @@ export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
       hinge = /^Hinge_[a-z]+_[A-Z]+/.exec(node.name)?.[0],
-      name = rotor ? node.name : (hinge ?? /^(Gear|Stowed|Glass)_/.exec(node.name)?.[1] ?? "Body");
+      name = rotor ? node.name : (hinge ?? /^(Gear|Stowed|Glass|Crew)_/.exec(node.name)?.[1] ?? "Body");
     if (node.rotation || node.scale || node.matrix || node.children || (!rotor && !hinge && node.translation))
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
@@ -340,7 +341,7 @@ export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
         // The detailed models carry their contact shadows as 16-bit greys, four numbers a vertex.
         shade = prim.attributes.COLOR_0 === undefined ? null : read(prim.attributes.COLOR_0);
       if (shade && !(shade instanceof Uint16Array && shade.length === (pos.length / 3) * 4)) throw Error("Unsupported vertex colors.");
-      const { name, pbrMetallicRoughness: mat, extensions } = data.materials[prim.material];
+      const { name, pbrMetallicRoughness: mat, extensions, extras } = data.materials[prim.material];
       const shiny = (mat.metallicFactor ?? 1) > 0.9 ? 2 : extensions?.KHR_materials_clearcoat ? 1 : 0; // glTF leaves out a metalness of 1
       const [r, g, b] = mat.baseColorFactor || [1, 1, 1],
         offset = batch.vertices.length / 10;
@@ -356,7 +357,7 @@ export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
           r * light,
           g * light,
           b * light,
-          glow && (name?.startsWith("Glow") ?? false) ? 6.5 : Math.min(mat.roughnessFactor ?? 0.5, 0.99) + shiny
+          glow && (name?.startsWith("Glow") ?? false) ? 6.5 : extras?.patrolHeat ?? (Math.min(mat.roughnessFactor ?? 0.5, 0.99) + shiny)
         );
       }
       for (const index of read(prim.indices)) batch.indices.push(index + offset);
