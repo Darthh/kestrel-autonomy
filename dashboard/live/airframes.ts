@@ -287,12 +287,14 @@ interface Gltf {
   }[];
   meshes: { primitives: { attributes: { POSITION: number; NORMAL: number; COLOR_0?: number }; indices: number; material: number }[] }[];
   materials: {
+    name?: string;
     pbrMetallicRoughness: { baseColorFactor?: number[]; metallicFactor?: number; roughnessFactor?: number };
     extensions?: { KHR_materials_clearcoat?: object };
   }[];
 }
 type MeshArray = Uint16Array | Uint32Array | Float32Array;
-export function decode(buffer: ArrayBuffer): MeshPart[] {
+/** `glow` marks materials whose name starts with Glow as self-lit (finish 6.5) for the ship shader. */
+export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
   const h = new DataView(buffer);
   if (h.getUint32(0, true) !== 0x46546c67 || h.getUint32(4, true) !== 2)
     throw Error("Expected a glTF 2 binary.");
@@ -338,7 +340,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
         // The detailed models carry their contact shadows as 16-bit greys, four numbers a vertex.
         shade = prim.attributes.COLOR_0 === undefined ? null : read(prim.attributes.COLOR_0);
       if (shade && !(shade instanceof Uint16Array && shade.length === (pos.length / 3) * 4)) throw Error("Unsupported vertex colors.");
-      const { pbrMetallicRoughness: mat, extensions } = data.materials[prim.material];
+      const { name, pbrMetallicRoughness: mat, extensions } = data.materials[prim.material];
       const shiny = (mat.metallicFactor ?? 1) > 0.9 ? 2 : extensions?.KHR_materials_clearcoat ? 1 : 0; // glTF leaves out a metalness of 1
       const [r, g, b] = mat.baseColorFactor || [1, 1, 1],
         offset = batch.vertices.length / 10;
@@ -354,7 +356,7 @@ export function decode(buffer: ArrayBuffer): MeshPart[] {
           r * light,
           g * light,
           b * light,
-          Math.min(mat.roughnessFactor ?? 0.5, 0.99) + shiny
+          glow && (name?.startsWith("Glow") ?? false) ? 6.5 : Math.min(mat.roughnessFactor ?? 0.5, 0.99) + shiny
         );
       }
       for (const index of read(prim.indices)) batch.indices.push(index + offset);

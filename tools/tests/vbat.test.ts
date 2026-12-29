@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
-import { ALERTS, BOX, CELL, Patrol, apart } from "../../dashboard/live/vbat-model.ts";
+import { ALERTS, BOX, CELL, ESCORTS, Patrol, SHIP_BEAM, SHIP_LENGTH, apart, fleet } from "../../dashboard/live/vbat-model.ts";
+import { decode } from "../../dashboard/live/airframes.ts";
 import { engine, needsEngine } from "./engine.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
@@ -43,6 +44,49 @@ test("the page reads a patrol from the engine and gives it orders", needsEngine,
   assert.ok(p.searching && p.share > 0 && p.covered.includes("1") && p.drone.auto === "search");
 });
 
+test("the three cutters hold V formation off the guide's track", () => {
+  const cutter = { x: 1200, y: -400, heading: 0.7, speed: 7.8 },
+    ships = fleet(cutter),
+    [stone, ...escorts] = ships;
+  assert.deepEqual(ships.map((s) => [s.model, s.name, s.hull]), [
+    ["nsc758", "Stone", "WMSL-758"],
+    ...ESCORTS.map((e) => [e.model, e.name, e.hull]),
+  ]);
+  assert.ok(stone.lead && [stone.x, stone.y, stone.heading, stone.speed].every((v, i) => v === [cutter.x, cutter.y, cutter.heading, cutter.speed][i]));
+  const forward = [Math.sin(cutter.heading), Math.cos(cutter.heading)],
+    starboard = [Math.cos(cutter.heading), -Math.sin(cutter.heading)];
+  for (const e of escorts) {
+    const dx = e.x - cutter.x, dy = e.y - cutter.y;
+    assert.ok(!e.lead && e.heading === cutter.heading && e.speed === cutter.speed);
+    assert.ok(Math.abs(e.length - SHIP_LENGTH) < 1e-9 && e.beam === SHIP_BEAM);
+    assert.ok(Math.abs(dx * forward[0] + dy * forward[1] + e.trail) < 1e-9, "trails the guide");
+    assert.ok(Math.abs(dx * starboard[0] + dy * starboard[1] - e.lateral) < 1e-9, "holds her station to one quarter");
+  }
+  assert.ok(escorts[0].lateral > 0 && escorts[1].lateral === -escorts[0].lateral, "one escort to each quarter");
+});
+
+test("the cutter assets decode for the ship shader, with lamps marked as self-lit", () => {
+  for (const hull of [758, 750, 751]) {
+    const name = `assets/ships/nsc_${hull}.glb`, file = readFileSync(new URL(name, live)),
+      parts = decode(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer, true);
+    assert.deepEqual(parts.map((p) => p.name), ["Body"], name);
+    let lamps = 0;
+    for (const part of parts) {
+      assert.ok(part.vertices.length > 30000, name);
+      let minX = Infinity, maxX = -Infinity;
+      for (let i = 0; i < part.vertices.length; i += 10) {
+        minX = Math.min(minX, part.vertices[i]);
+        maxX = Math.max(maxX, part.vertices[i]);
+        const finish = part.vertices[i + 9];
+        if (finish === 6.5) lamps++;
+        else assert.ok(finish >= 0 && finish < 6, `${name} finish ${finish}`);
+      }
+      assert.ok(maxX - minX > 120 && maxX - minX < 132, `${name} length ${maxX - minX}`);
+    }
+    assert.ok(lamps > 50, `${name} lamps ${lamps}`);
+  }
+});
+
 test("the page has every element its script asks for, and its files are saved for offline use", () => {
   const page = readFileSync(new URL("vbat.html", live), "utf8"),
     script = readFileSync(new URL("vbat.ts", live), "utf8"),
@@ -52,5 +96,10 @@ test("the page has every element its script asks for, and its files are saved fo
   for (const name of ["vbat.html", "vbat.css", "vbat.js", "vbat-model.js", "vbat-scene.js", "compass.js", "explosion.js", "touchdown.js"]) {
     assert.ok(offline.includes(JSON.stringify(name)), name);
     assert.ok(statSync(new URL(name.replace(".js", ".ts"), live)).size > 0);
+  }
+  for (const hull of [758, 750, 751]) {
+    const name = `assets/ships/nsc_${hull}.glb`;
+    assert.ok(offline.includes(JSON.stringify(name)), name);
+    assert.ok(statSync(new URL(name, live)).size > 1_000_000, name);
   }
 });

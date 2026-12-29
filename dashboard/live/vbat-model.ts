@@ -37,6 +37,43 @@ interface Vessel extends Mover {
   held: boolean;
 }
 export type Status = "unknown" | "suspect" | "cleared" | "held";
+/** Length and beam of each Legend-class cutter in the formation, metres. */
+export const SHIP_LENGTH = 127.4, SHIP_BEAM = 16.5;
+/** The two escorts of the V formation: Bertholf on Stone's starboard quarter, Waesche on her port quarter. */
+export const ESCORTS = [
+  { model: "nsc750", name: "Bertholf", hull: "WMSL-750", trail: 178, lateral: 132 },
+  { model: "nsc751", name: "Waesche", hull: "WMSL-751", trail: 178, lateral: -132 },
+] as const;
+export interface FleetShip {
+  model: "nsc758" | "nsc750" | "nsc751";
+  name: string;
+  hull: string;
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  length: number;
+  beam: number;
+  /** Metres astern of the guide and to starboard of her track. */
+  trail: number;
+  lateral: number;
+  lead: boolean;
+}
+/** Three cutters in V formation, derived from the guide (Stone): the escorts hold station astern to either quarter. */
+export function fleet(cutter: Mover): FleetShip[] {
+  const f = [Math.sin(cutter.heading), Math.cos(cutter.heading)],
+    r = [Math.cos(cutter.heading), -Math.sin(cutter.heading)],
+    ship = (model: FleetShip["model"], name: string, hull: string, trail: number, lateral: number, lead = false): FleetShip => ({
+      model, name, hull, trail, lateral, lead,
+      x: cutter.x - f[0] * trail + r[0] * lateral,
+      y: cutter.y - f[1] * trail + r[1] * lateral,
+      heading: cutter.heading,
+      speed: cutter.speed,
+      length: SHIP_LENGTH,
+      beam: SHIP_BEAM,
+    });
+  return [ship("nsc758", "Stone", "WMSL-758", 0, 0, true), ...ESCORTS.map((e) => ship(e.model, e.name, e.hull, e.trail, e.lateral))];
+}
 /** What the crew of the drone knows about a vessel. */
 export interface Track extends Mover {
   id: string;
