@@ -208,6 +208,14 @@ class Benchmark:
     def run(self) -> BenchmarkResult:
         if not self._estimators:
             raise ValueError("add at least one estimator before calling run()")
+        for name, adapter in self._estimators:
+            if self.track == "sensor_replay" and name in BUILTIN_FILTERS:
+                raise ValueError(
+                    f"built-in estimator '{name}' runs closed-loop and cannot use track='sensor_replay'; "
+                    "use track='closed_loop' or pass an MCAP adapter"
+                )
+            if self.track != "sensor_replay" and adapter is not None:
+                raise ValueError(f"external adapter '{name}' requires track='sensor_replay'")
         sim = self.sim_bin or runner.find_sim("kestrel_sim")
         cfg_path = runner.scenario_path(self.resolved)
         cfg_sha = hashlib.sha256(cfg_path.read_bytes()).hexdigest() if cfg_path.is_file() else ""
@@ -257,7 +265,7 @@ class Benchmark:
                         })
                 elif adapter is not None:
                     for seed in self.seeds:
-                        mcap_path, scoring_path = replay_packets.get(seed, (tmp_path, tmp_path))
+                        mcap_path, scoring_path = replay_packets[seed]
                         out = adapter(mcap_path, scoring_path)
                         rows.append({"estimator": name, "seed": seed, "status": "ok",
                                      "input_sha256": input_hashes.get(str(seed), cfg_sha), **out})

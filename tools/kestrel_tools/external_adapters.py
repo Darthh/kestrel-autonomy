@@ -62,7 +62,7 @@ def make_command_adapter(name: str, cmd_template: list[str] | None = None):
         truth = scoring.get("truth", {})
         if not truth.get("t"):
             return {"outcome": "completed", "ate_rmse_m": 0.0, "endpoint_error_m": 0.0,
-                    "time_outside_bound_s": 0.0, "recovery_time_s": None}
+                    "time_outside_bound_s": None, "recovery_time_s": None}
         tt = np.asarray(truth["t"], dtype=float)
         tp = np.column_stack([truth["px"], truth["py"], truth["pz"]])
         interp = np.column_stack([np.interp(tt, est[:, 0], est[:, c]) for c in (1, 2, 3)])
@@ -71,7 +71,7 @@ def make_command_adapter(name: str, cmd_template: list[str] | None = None):
             "outcome": "completed",
             "ate_rmse_m": float(np.sqrt(np.mean(err ** 2))),
             "endpoint_error_m": float(err[-1]),
-            "time_outside_bound_s": 0.0,
+            "time_outside_bound_s": None,
             "recovery_time_s": None,
         }
 

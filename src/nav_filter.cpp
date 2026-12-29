@@ -358,10 +358,17 @@ void josephUpdate(MatN& P, const GainMat& K, const GainMat& PHt, const MeasMat& 
 
 }  // namespace
 
-Scalar Eskf::testNis(const Measurement& m) const { return linearNis(m, x_, P_, params_); }
+Scalar Eskf::testNis(const Measurement& m) const {
+  if (!(params_.fej && has_fej_)) return linearNis(m, x_, P_, params_);
+  const MeasJac H = nav::jacobian(m.sensor, fej_x_, params_, m.anchor, m.axis);
+  const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
+  const MeasMat S = H * P_ * H.transpose() + m.R;
+  return r.dot(S.inverse() * r);
+}
 
 bool Eskf::correct(const Measurement& m) {
-  const NavState& lin = (params_.fej && has_fej_) ? fej_x_ : x_;
+  const bool use_fej = params_.fej && has_fej_;
+  const NavState& lin = use_fej ? fej_x_ : x_;
   MeasJac H = nav::jacobian(m.sensor, lin, params_, m.anchor, m.axis);
   MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
   GainMat PHt = P_ * H.transpose();
@@ -374,7 +381,7 @@ bool Eskf::correct(const Measurement& m) {
   // Iterated update: re-linearise at the new estimate and solve again (Gauss-Newton).
   for (int it = 1; it < params_.iterations; ++it) {
     const NavState xi = nav::boxPlus(x_, dx);
-    H = nav::jacobian(m.sensor, xi, params_, m.anchor, m.axis);
+    if (!use_fej) H = nav::jacobian(m.sensor, xi, params_, m.anchor, m.axis);
     r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, xi, params_, m.anchor, m.axis)) + H * nav::boxMinus(xi, x_);
     PHt = P_ * H.transpose();
     S = H * PHt + m.R;

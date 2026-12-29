@@ -124,6 +124,11 @@ test("bad details, other sites, floods and a mail failure are refused", async ()
   assert.equal((await s.ask("/api/auth/register", { email: "a@b.co", password: PASSWORD })).status, 429); // twice in a minute
   for (let i = 0; i < 12; i++) await s.ask("/api/auth/register", { email: `a${i}@b.co`, password: PASSWORD });
   assert.equal(s.mail.length, 9); // ten requests a day from one visitor, and the refused one counts
+  // Username checks happen after the per-IP limit, so probing taken names is also capped.
+  const prober = site();
+  await prober.join("taken@example.com", PASSWORD, "TakenName");
+  for (let i = 0; i < 9; i++) assert.equal((await prober.ask("/api/auth/register", { email: `p${i}@b.co`, username: "TakenName", password: PASSWORD })).status, 409);
+  assert.equal((await prober.ask("/api/auth/register", { email: "p99@b.co", username: "TakenName", password: PASSWORD })).status, 429);
   for (let i = 0; i < 10; i++) assert.equal((await s.ask("/api/auth/sign-in", { email: "a@b.co", password: "guess" })).status, 401);
   assert.equal((await s.ask("/api/auth/sign-in", { email: "a@b.co", password: "guess" })).status, 429);
   const down = site();
@@ -327,6 +332,11 @@ test("signing in leads only to a page of this site, and an IPv6 subscriber is on
   assert.equal(from("192.0.2.7"), "192.0.2.7");
   assert.equal(from("2001:db8:0:1:aaaa::1"), from("2001:0db8::1:bbbb:0:0:2"));
   assert.notEqual(from("2001:db8:0:1::1"), from("2001:db8:0:2::1"));
+  assert.equal(from("::ffff:1.2.3.4"), "1.2.3.4");
+  assert.equal(from("0:0:0:0:0:ffff:1.2.3.4"), "1.2.3.4");
+  assert.notEqual(from("::ffff:1.2.3.4"), from("::ffff:5.6.7.8"));
+  assert.equal(from("foo:bar"), "foo:bar");
+  assert.notEqual(from("foo:bar"), from("baz:qux"));
 });
 
 test("the simulator has timers while the landing page, guide, policies and sign-in stay public", () => {

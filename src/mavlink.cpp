@@ -102,7 +102,9 @@ std::vector<std::uint8_t> encode(const Frame& frame, Signing* signing) {
                                 static_cast<std::uint8_t>(frame.msgid >> 8), static_cast<std::uint8_t>(frame.msgid >> 16)};
   out.insert(out.end(), frame.payload.begin(), frame.payload.begin() + static_cast<std::ptrdiff_t>(len));
   std::uint16_t crc = crcX25(out.data() + 1, out.size() - 1);
-  const std::uint8_t extra = static_cast<std::uint8_t>(crcExtra(frame.msgid));
+  const int extra_int = crcExtra(frame.msgid);
+  if (extra_int < 0) throw std::invalid_argument("unknown MAVLink message id: " + std::to_string(frame.msgid));
+  const std::uint8_t extra = static_cast<std::uint8_t>(extra_int);
   crc = crcX25(&extra, 1, crc);
   out.push_back(static_cast<std::uint8_t>(crc));
   out.push_back(static_cast<std::uint8_t>(crc >> 8));
