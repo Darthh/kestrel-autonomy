@@ -267,7 +267,6 @@ Check judge(const Rule& rule, const Config& config, const Metrics& m) {
       break;
     case Kind::Contains: {
       const auto* seen = std::get_if<std::vector<std::string>>(&c.actual);
-      if (split(raw).empty()) throw std::runtime_error(key + " names no event");
       std::string missing;
       for (const std::string& want : split(raw)) {
         if (seen == nullptr || std::find(seen->begin(), seen->end(), want) == seen->end()) missing += (missing.empty() ? "missing " : ", ") + want;
@@ -544,7 +543,9 @@ std::vector<Check> checkFlight(const Config& config, const Metrics& metrics, boo
   }
   std::vector<Check> checks;
   for (const Rule* rule = begin; rule != end; ++rule) {
-    if (config.has(std::string(kPrefix) + rule->name)) checks.push_back(judge(*rule, config, metrics));
+    const std::string key = std::string(kPrefix) + rule->name;
+    if (!config.has(key) || (rule->kind == Kind::Contains && split(config.text(key, "")).empty())) continue;  // no event named, nothing checked
+    checks.push_back(judge(*rule, config, metrics));
   }
   return checks;
 }

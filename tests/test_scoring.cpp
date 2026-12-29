@@ -157,6 +157,7 @@ TEST(Scoring, EventsThatMustOccurAreNamedWhenMissing) {
   s.result.events.push_back({2.0, "rth", "battery_low: 20 %"});
   EXPECT_TRUE(s.checks().front().passed);
   EXPECT_EQ(std::get<std::string>(s.metrics().at("rth_reason")), "battery_low");
+  EXPECT_TRUE(Synthetic("expect_events=").checks().empty());  // names none: nothing to pass
 }
 
 TEST(Scoring, PeopleAreMatchedToTracksOneToOne) {

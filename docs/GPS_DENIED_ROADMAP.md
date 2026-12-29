@@ -1,6 +1,11 @@
 # GPS-Denied Simulation Roadmap Implementation
 
-All four releases from the GPS-denied simulation roadmap are implemented behind opt-in switches so existing scenarios and seeds reproduce identically.
+The simulator features of the four releases sit behind opt-in switches, so existing scenarios and seeds reproduce identically. Some parts are library code that no scenario, program or page uses yet; only their tests run them:
+
+- `src/slam.cpp` (visual-inertial mapping), `src/rio.cpp` (radar velocity), `selectRoute()` in `src/planner.cpp` and `CubicBSpline3` in `src/trajectory.cpp`
+- `multiConstellation()`, `ionoFreeRange()`, `araimHpl()` and `specularReflectionDelay()` in `src/gnss.cpp`
+- `rosetteBeam()` and `lidarDropoutProb()` in `src/sensor_models.cpp`
+- the Python modules listed under Releases 3 and 4
 
 ## Release 1 — Simulation Realism (PR #177)
 - **GNSS solver conditioning** (`src/gnss.cpp`): `ColPivHouseholderQR` rank/condition check (`<= 1e6`) rejects degenerate geometries before residual tests with finite state and infinite `threshold`/`hpl`.
@@ -11,9 +16,9 @@ All four releases from the GPS-denied simulation roadmap are implemented behind 
 
 ## Release 2 — Navigation Capabilities (PR #178)
 - **PX4 external vision**: `visionQuality()` and `FrameJumpTracker` (`reset_counter`) replace constant `quality = 100` in `ros2/kestrel_ros/src/px4_bridge_node.cpp` (with `vision_mode = external`); `benchmarks/px4_gazebo.py` accepts `--lens-cover`, `--stale-window`, and `--relocalize-at`.
-- **Visual-inertial mapping** (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
+- **Visual-inertial mapping**, library only (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
 - **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps and writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
-- **Uncertainty-aware routing**: `selectRoute()` scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
+- **Uncertainty-aware routing**: `selectRoute()`, library only, scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
 - **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `false_locks`, `justified_abort`, and `battery_on_return` in `summary.json`.
 - **Ten test environments**: `scenarios/env_{parking_garage,railway_tunnel,warehouse,dense_forest,high_rise,offshore_platform,coastal_fog,mountain_canyon,snow_landscape,industrial_night}.cfg`.
 
