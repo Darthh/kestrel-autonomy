@@ -54,7 +54,8 @@ VALUES = {
     "accel_bias0": None, "gyro_bias0": None, "accel_bias_rw": None, "gyro_bias_rw": None, "gps_sigma_h": None,
     "gps_sigma_v": None, "gps_vel_sigma": None, "gnss_range_sigma": None, "baro_sigma": None, "mag_sigma": None, "vo_sigma": None,
     "vo_bias_sigma": None, "vo_bias_tau": None, "vo_scale_sigma": None, "vo_delay": None, "drag_sigma": None,
-    "airspeed_sigma": None, "flow_sigma": None, "lidar_sigma": None, "coop_sigma": None,
+    "airspeed_sigma": None, "flow_sigma": None, "radar_sigma": None, "radar_angle_sigma": None, "radar_mount_error": None,
+    "lidar_sigma": None, "coop_sigma": None,
     **dict.fromkeys(("sensor_mismatch", "timing_model", *TIMING, "gnss_reflection_prob", "gnss_reflection_bias",
                      "deck_broadcast_drop", "deck_glare_prob")),
 }

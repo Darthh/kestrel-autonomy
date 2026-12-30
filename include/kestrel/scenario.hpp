@@ -147,6 +147,7 @@ struct Scenario {
   std::vector<Window> airspeed_faults;    // iced pitot: reads airspeed_fault_scale x the truth
   double airspeed_fault_scale = 0.3;
   bool optical_flow = false;              // downward optical flow + rangefinder, fused as velocity over ground
+  bool radar_velocity = false;            // velocity from a radar's Doppler shifts, in light or dark (rio.hpp)
   bool lidar = false;                     // swept fan of lidar beams: terrain-nav heights and look-ahead ground clearance
   int lidar_beams = 8;
   // A lidar that spins about the vertical and maps what the survey lacks, for routes and the safety

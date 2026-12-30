@@ -23,6 +23,7 @@ const char* toString(Sensor sensor) {
     case Sensor::Lidar: return "lidar";
     case Sensor::Anomaly: return "anomaly";
     case Sensor::GpsVelocity: return "gps_velocity";
+    case Sensor::Radar: return "radar";
   }
   return "unknown";
 }
@@ -80,6 +81,14 @@ Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps) {
   m.z = v_body;
   m.R = MeasMat::Identity(3, 3) * sq(sigma);
   m.delay_steps = delay_steps;
+  return m;
+}
+
+Measurement radarVelocityMeasurement(const Vec3& v_body, const Mat3& cov) {
+  Measurement m;
+  m.sensor = Sensor::Radar;
+  m.z = v_body;
+  m.R = cov;
   return m;
 }
 
@@ -222,6 +231,7 @@ MeasVec predict(Sensor sensor, const NavState& x, const FilterParams& params, co
     case Sensor::Baro: return MeasVec::Constant(1, -x.p.z());
     case Sensor::Mag: return MeasVec::Constant(1, yawOf(x.q.toRotationMatrix()));
     case Sensor::Vo: return x.scale * (x.q.toRotationMatrix().transpose() * x.v) + x.bvo;
+    case Sensor::Radar: return x.q.toRotationMatrix().transpose() * x.v;
     case Sensor::Drag: return x.ba.head<2>() - dragGain(params, anchor, airVelocityBody(x)) * airVelocityBody(x).head<2>();
     case Sensor::PositionFix: return x.p.head<2>();
     case Sensor::Range: return MeasVec::Constant(1, (x.p - anchor).norm());
@@ -326,6 +336,11 @@ MeasJac jacobian(Sensor sensor, const NavState& x, const FilterParams& params, c
       H.block(0, TH, 2, 3) = skew(Rt * x.v).topRows<2>();
       H(0, BG + 1) = -anchor.x();
       H(1, BG) = anchor.x();
+      break;
+    case Sensor::Radar:
+      H = MeasJac::Zero(3, kNavDim);
+      H.block(0, V, 3, 3) = Rt;
+      H.block(0, TH, 3, 3) = skew(Rt * x.v);
       break;
     case Sensor::Lidar: {
       const Vec3 g(anchor.y(), anchor.z(), 1.0);

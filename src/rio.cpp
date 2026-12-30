@@ -10,7 +10,7 @@ namespace kestrel {
 
 RadarEgoVel estimateRadarEgoVelocity(const std::vector<RadarPoint>& points, std::uint64_t seed,
                                      double sigma_vr, double min_snr_db, int max_iters,
-                                     double inlier_thresh_mps, int min_inliers) {
+                                     double inlier_thresh_mps, int min_inliers, double sigma_dir) {
   RadarEgoVel res;
   std::vector<RadarPoint> valid;
   valid.reserve(points.size());
@@ -60,12 +60,16 @@ RadarEgoVel estimateRadarEgoVelocity(const std::vector<RadarPoint>& points, std:
     D.row(r) = q.dir_body.cast<double>().transpose();
     y(r) = -q.radial_vel_mps;
   }
-  const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(D);
-  if (qr.rank() < 3) return res;
-  const Eigen::Matrix3d R = qr.matrixR().topLeftCorner<3, 3>();
-  const Eigen::Vector3d v = qr.solve(y);
-  const Eigen::Matrix3d Rinv = R.triangularView<Eigen::Upper>().solve(Eigen::Matrix3d::Identity());
-  const Eigen::Matrix3d cov = sq(sigma_vr) * (qr.colsPermutation() * (Rinv * Rinv.transpose()) * qr.colsPermutation().transpose());
+  if (Eigen::ColPivHouseholderQR<Eigen::MatrixXd>(D).rank() < 3) return res;
+  // Noisy unit vectors d + e, with e across d, add m sigma_dir^2 I to D'D and shorten each d by sigma_dir^2 / 2 per axis.
+  // Taking all of it off overshoots with few points; m - 4 of it is Fuller's small-sample form (Measurement Error Models, 1987).
+  const double s2 = sq(sigma_dir);
+  const Eigen::Matrix3d seen = D.transpose() * D;
+  const Eigen::LLT<Eigen::Matrix3d> normal(seen - std::max(m - 4, 0) * s2 * Eigen::Matrix3d::Identity());
+  if (normal.info() != Eigen::Success) return res;  // the directions spread no wider than their noise
+  const Eigen::Vector3d v = (1.0 - 2.0 * s2) * normal.solve(D.transpose() * y);
+  const Eigen::Matrix3d half = normal.solve(seen);
+  const Eigen::Matrix3d cov = sq(sigma_vr) * normal.solve(half.transpose());
   if (!v.allFinite() || !cov.allFinite()) return res;
 
   res.ok = true;
@@ -74,6 +78,50 @@ RadarEgoVel estimateRadarEgoVelocity(const std::vector<RadarPoint>& points, std:
   res.inliers = m;
   res.inlier_ratio = static_cast<double>(m) / static_cast<double>(n);
   return res;
+}
+
+namespace {
+constexpr double kDeg = kPi / 180.0;
+constexpr double kHalfView = 60.0 * kDeg, kLookDown = 45.0 * kDeg;
+constexpr double kWeakest = 8.0;   // dB, the faintest echo used, at radar_range on average
+constexpr double kFading = 3.0;    // dB, 1-sigma
+constexpr double kFalse = 0.1;     // share of points that are no echo of anything standing still
+constexpr int kLeastAgreeing = 6;  // points that must agree on a velocity
+// s that the radar's crooked mount counts as one and the same error: about a leg of a survey. The filter takes
+// each scan's noise for new, so what stays the same has to be stated larger (as for GNSS multipath).
+constexpr double kMountMemory = 60.0;
+}  // namespace
+
+std::vector<RadarPoint> radarScan(const TruthState& x, const Terrain& terrain, const std::vector<Box>& boxes, const Mat3& mount,
+                                  const SensorSpec& spec, Rng& rng) {
+  const Mat3 R = x.q.toRotationMatrix(), look = expRot(Vec3(0.0, -kLookDown, 0.0));
+  const Vec3 v = R.transpose() * x.v;
+  std::vector<RadarPoint> points;
+  points.reserve(kRadarPoints);
+  for (int i = 0; i < kRadarPoints; ++i) {
+    const double az = kHalfView * (2.0 * rng.uniform() - 1.0), el = kHalfView * (2.0 * rng.uniform() - 1.0);
+    const Vec3 seen = look * Vec3(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));
+    const Vec3 dir = mount * seen;
+    const Vec3 turn = rng.normal3(spec.radar_angle_sigma * kDeg);
+    const double noise = rng.normal(spec.radar_sigma), fading = rng.normal(kFading);
+    const bool is_false = rng.uniform() < kFalse;
+    const double stray = (2.0 * rng.uniform() - 1.0) * (v.norm() + 5.0);
+    const Hit hit = traceScene(terrain, boxes, x.p, R * dir, 1.5 * spec.radar_range);
+    if (hit.object < 0 || hit.distance < 0.2) continue;
+    const double snr = kWeakest + 40.0 * std::log10(spec.radar_range / hit.distance) + fading;
+    points.push_back({expRot(turn) * seen, is_false ? stray : -dir.dot(v) + noise, hit.distance, snr});
+  }
+  return points;
+}
+
+std::optional<Measurement> radarVelocity(const std::vector<RadarPoint>& scan, double speed, const SensorSpec& spec, std::uint64_t seed) {
+  const double sigma = std::hypot(spec.radar_sigma, spec.radar_angle_sigma * kDeg * speed);
+  const RadarEgoVel found = estimateRadarEgoVelocity(scan, seed, sigma, kWeakest, 64, 3.0 * sigma, kLeastAgreeing, spec.radar_angle_sigma * kDeg);
+  // By chance alone false points agree with one another now and then, but not with most of the rest.
+  if (!found.ok || found.inlier_ratio < 0.5) return std::nullopt;
+  // A crooked mount turns the velocity and leaves its size alone.
+  const Mat3 turned = found.v_body.squaredNorm() * Mat3::Identity() - found.v_body * found.v_body.transpose();
+  return radarVelocityMeasurement(found.v_body, found.cov + 2.0 * kMountMemory * spec.radar_rate * sq(spec.radar_mount_error * kDeg) * turned);
 }
 
 }  // namespace kestrel

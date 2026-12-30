@@ -48,7 +48,7 @@ struct FilterParams {
   int peer_ranges = 0;     // simultaneous neighbour ranges in one coordination round
 };
 
-enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly, GpsVelocity };
+enum class Sensor { Gps, Baro, Mag, Vo, Drag, PositionFix, Range, Mag3, TerrainHeight, Airspeed, Flow, Lidar, Anomaly, GpsVelocity, Radar };
 const char* toString(Sensor sensor);
 
 // Measurement vectors are at most 3-D. Fixed maximum sizes keep them off the heap.
@@ -89,6 +89,9 @@ Measurement gpsVelocityMeasurement(const Vec3& velocity, Scalar sigma);
 Measurement baroMeasurement(Scalar altitude, Scalar sigma);
 Measurement magMeasurement(Scalar yaw, Scalar sigma);
 Measurement voMeasurement(const Vec3& v_body, Scalar sigma, int delay_steps);
+// The velocity over the ground in the body frame, from a radar's Doppler shifts (rio.hpp). Unlike
+// the camera's it has a metric scale of its own.
+Measurement radarVelocityMeasurement(const Vec3& v_body, const Mat3& cov);
 // Horizontal body-frame specific force averaged over the update interval.
 // `rotor_speed` is a share of the speed in a hover: rotor drag grows with it.
 Measurement dragMeasurement(const Vec2& accel_xy, Scalar sigma, Scalar rotor_speed = 1.0);
