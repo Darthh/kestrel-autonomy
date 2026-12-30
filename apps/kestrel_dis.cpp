@@ -77,6 +77,7 @@ using namespace kestrel;
 namespace {
 
 constexpr double kTimeout = 12.0;  // s without a PDU before a remote entity is dropped
+constexpr std::size_t kMostRemote = 1000;  // entities at once: anyone can send them, under any number
 
 std::vector<double> split(const std::string& s, char sep, std::size_t n, const std::string& what) {
   std::vector<double> out;
@@ -225,6 +226,7 @@ int main(int argc, char** argv) {
         const Mat3 r = dis::nedToEcef(g[0], g[1]).transpose();
         const Remote rm{*e, origin.toNed(g[0], g[1], g[2]), r * e->velocity, r * e->acceleration, t};
         if (!rm.p.allFinite() || !(rm.v.norm() < 1e4) || !(rm.a.norm() < 1e3)) continue;  // m/s, m/s^2: nothing flies faster
+        if (remote.size() >= kMostRemote && remote.count(e->id) == 0) continue;
         remote[e->id] = rm;
         ++received;
         log << t << ",rx," << e->id.site << ',' << e->id.application << ',' << e->id.entity << ',' << rm.p.x() << ',' << rm.p.y() << ',' << rm.p.z() << '\n';
@@ -235,19 +237,20 @@ int main(int argc, char** argv) {
       std::vector<double> intruder;
       // A ground vehicle keeps its number while it is there: another one leaving must not move it.
       for (auto it = vehicle.begin(); it != vehicle.end();) it = remote.count(it->first) == 0 ? vehicle.erase(it) : std::next(it);
-      std::vector<Vec2> ground;
+      std::vector<char> taken(world.vehicles().size(), 0);
+      for (const auto& [id, number] : vehicle) taken[number] = 1;
+      std::vector<Vec2> ground(taken.size(), Vec2::Constant(std::numeric_limits<double>::quiet_NaN()));
       double nearest = std::numeric_limits<double>::infinity();
       for (const auto& [id, rm] : remote) {
         const Vec3 p = rm.at(t);
         if (rm.pdu.type.domain == dis::kLand) {
           if (vehicle.count(id) == 0) {
-            std::size_t free = 0;
-            while (std::any_of(vehicle.begin(), vehicle.end(), [free](const auto& v) { return v.second == free; })) ++free;
-            vehicle[id] = free;
+            const auto free = std::find(taken.begin(), taken.end(), 0);
+            if (free == taken.end()) continue;  // the mission has no more vehicles
+            *free = 1;
+            vehicle[id] = static_cast<std::size_t>(free - taken.begin());
           }
-          const std::size_t number = vehicle[id];
-          if (number >= ground.size()) ground.resize(number + 1, Vec2::Constant(std::numeric_limits<double>::quiet_NaN()));
-          ground[number] = p.head<2>();
+          ground[vehicle[id]] = p.head<2>();
           continue;
         }
         for (int i = 0; i < world.agents(); ++i) {

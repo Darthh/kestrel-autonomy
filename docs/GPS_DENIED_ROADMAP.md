@@ -19,7 +19,7 @@ The simulator features of the four releases sit behind opt-in switches, so exist
 - **Visual-inertial mapping**, library only (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
 - **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps and writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
 - **Uncertainty-aware routing**: `selectRoute()`, library only, scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
-- **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `false_locks`, `justified_abort`, and `battery_on_return` in `summary.json`.
+- **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `fixes_refused`, and `battery_on_return` in `summary.json`.
 - **Ten test environments**: `scenarios/env_{parking_garage,railway_tunnel,warehouse,dense_forest,high_rise,offshore_platform,coastal_fog,mountain_canyon,snow_landscape,industrial_night}.cfg`.
 
 ## Releases 3 & 4 — Research Platform & Benchmark SDK (PR #179)

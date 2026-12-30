@@ -113,8 +113,7 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
         ship = run.summary["ship"]
         out.update(
             deck_relative_error_m=ship.get("deck_relative_error"),
-            deck_false_locks=ship.get("false_locks"),
-            justified_abort=ship.get("justified_abort"),
+            deck_fixes_refused=ship.get("fixes_refused"),
             battery_on_return=ship.get("battery_on_return"),
         )
     return out

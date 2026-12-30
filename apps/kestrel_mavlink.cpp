@@ -373,12 +373,16 @@ void runAutopilot(const Options& o) {
       Config next = base;
       next.set(line);
       Scenario::fromConfig(next);
+      auto lines = flown;
+      if (line.rfind("altitude", 0) == 0) {  // from now on this one, not the plan's
+        lines.erase(std::remove_if(lines.begin(), lines.end(), [](const std::string& l) { return l.rfind("altitude", 0) == 0; }), lines.end());
+      }
       if (sim) {
         Config now = next;
-        for (const auto& l : flown) now.set(l);
-        if (line.rfind("altitude", 0) == 0) now.set(line);
+        for (const auto& l : lines) now.set(l);
         sim->updateScenario(Scenario::fromConfig(now));
       }
+      flown = std::move(lines);
       base = std::move(next);
       return true;
     } catch (const std::exception& e) {
