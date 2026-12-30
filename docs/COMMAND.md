@@ -247,7 +247,7 @@ Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right 
 
 Only what is near you loads: photos, houses, trees and the shore within 5 km, coarser photos of the land out to 30 km, and one picture of everything beyond. The open sea needs no files. What you leave behind is freed.
 
-**1×, 5×, 10×, 20× and 50×**, above the flight's buttons or on keys **1** to **5**, run the flight that many times faster. The aircraft flies as it would in that time, so at 50× a second on the stick is most of a minute of turning: slow down to steer closely or land. After a crash the speed is back at 1×. An F-16 at full throttle low over the sea crosses in about 15 minutes, or 20 seconds at 50×. No tank or battery runs empty here, because most drones could not cross. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#florida-sim)
+**1×, 5×, 10×, 20× and 50×**, above the flight's buttons or on keys **1** to **5**, run the flight that many times faster. The aircraft flies as it would in that time, so at 50× a second on the stick is most of a minute of turning: slow down to steer closely or land. After a crash the speed is back at 1×. An F-16 at full throttle low over the sea crosses in 13 minutes, or 16 seconds at 50×, and a Mavic 3 in over four hours, or five minutes. No tank or battery runs empty here, because most drones could not cross. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#florida-sim)
 
 ## Fly San Diego without GPS
 

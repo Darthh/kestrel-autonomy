@@ -40,8 +40,8 @@ test("every file that the page may ask for is there, and no others", () => {
 });
 
 test("runways lie on level, dry ground, and the strait is water", async () => {
-  for (const [name, at] of Object.entries(RUNWAYS)) {
-    const [x, y] = area.place(...at),
+  for (const [name, [lat, lon]] of Object.entries(RUNWAYS)) {
+    const [x, y] = area.place(lat, lon),
       coarse = area.height(x, y);
     assert.equal(area.wet(x, y), undefined, "not loaded yet");
     await area.block(tileAt(x, y));

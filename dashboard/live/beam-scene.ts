@@ -518,7 +518,11 @@ export class BeamScene {
       across = Math.ceil(cols / side),
       [col, row] = [(key % across) * side, Math.floor(key / across) * side];
     for (let j = row; j < Math.min(rows, row + side); j++) for (let i = col; i < Math.min(cols, col + side); i++) this.slots[4 * ((2 * j + (slot >> 2)) * cols + i) + (slot & 3)] = layer;
-    this.place();
+    // Only its rows: on a large map all of them take a megabyte.
+    const { gl } = this,
+      end = Math.min(rows, row + side);
+    gl.activeTexture(gl.TEXTURE0 + 11);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, 2 * cols, end - row, gl.RGBA_INTEGER, gl.SHORT, this.slots.subarray(8 * cols * row, 8 * cols * end));
   }
 
   /** Bring in what a camera needs next and free what it has left behind: files a few at a time, and buildings for a few

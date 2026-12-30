@@ -356,13 +356,14 @@ void main() {
   if (sea>0.) {
     vec3 d = normalize(world-eye);
     float dist = distance(world,eye);
+    float calm = 1.-.85*smoothstep(3.,16.,max(length(dx),length(dy))); // waves smaller than a pixel would only sparkle
     p += seconds*vec2(.56,.32);
     vec2 slope = vec2(noise(p*.11)-noise(p*.11+7.),noise(p*.13+31.)-noise(p*.13+47.))
                + .7*vec2(noise(p*.45)-noise(p*.45+7.),noise(p*.41+3.)-noise(p*.41+17.))*exp(-dist/2500.);
-    vec3 w = normalize(vec3(slope*.05,1.));
+    vec3 w = normalize(vec3(slope*.05*calm,1.));
     vec3 r = reflect(d,w); r.z = abs(r.z);
     float fresnel = .03+.97*pow(1.-max(0.,dot(-d,w)),5.);
-    vec3 deep = mix(vec3(.07,.24,.27),image,.42+.4*shallow*smoothstep(.2,.42,image.g))*(skylight()*1.2+.7*sunlight());
+    vec3 deep = mix(vec3(.07,.24,.27),image,.42+.14*shallow*smoothstep(.2,.42,image.g))*(skylight()*1.2+.7*sunlight());
     vec3 sky = mix(haze(r),mix(vec3(.01,.014,.03),vec3(.2,.4,.68),day()),1.-exp(-4.2*r.z));
     if (hdr) sky = environment(r,.15);
     vec3 bay = mix(deep,sky,min(.9,fresnel*(hdr ? 1.2 : 1.)))

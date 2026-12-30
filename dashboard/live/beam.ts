@@ -41,12 +41,10 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "Key Largo": { target: [92609, 90258, 5], yaw: 0.6, pitch: 0.34, distance: 3200 },
     "Seven Mile Bridge": { target: [20239, 47201, 5], yaw: 1.0, pitch: 0.2, distance: 2600 },
     "Bahia Honda": { target: [7623, 42104, 10], yaw: 0.5, pitch: 0.24, distance: 900 },
-    "Boca Chica": { target: [-33300, 33500, 5], yaw: 0.5, pitch: 0.36, distance: 1500 },
     "Key West": { target: [-44100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
     "Havana Harbor": { target: [-101493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
     "El Capitolio": { target: [-101860, -125890, 30], yaw: 4.9, pitch: 0.34, distance: 620 },
     Vedado: { target: [-104263, -125209, 45], yaw: 2.9, pitch: 0.3, distance: 1500 },
-    Bacunayagua: { target: [-32273, -126524, 60], yaw: 0.35, pitch: 0.2, distance: 700 },
     Varadero: { target: [12391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
   } },
 };
@@ -280,7 +278,7 @@ function charted() {
       const place = spot(...at);
       return place ? [{ name, x: place[0], y: place[1], small: list === TOWNS }] : [];
     }));
-  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, 8000, redraw);
+  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, FLORIDA ? 24000 : 8000, redraw);
   chart = new Chart($<HTMLCanvasElement>("chart"), area, towns, area.meta.size[0], redraw);
   zoomable(mini, (factor) => mini.zoom(factor));
   // The wheel zooms about the pointer, the buttons and keys about oneself.

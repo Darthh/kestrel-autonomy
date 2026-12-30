@@ -3,10 +3,11 @@ stands on the Florida side was placed on the photos of 2025, and heights are pub
 import math
 
 import numpy as np
+import shapely
 
-from . import airports, planes, ships, skyline, squadrons, wide, yard
+from . import planes, ships, skyline, squadrons, wide, yard
 from .civic import cornice, flag, parapet, rect
-from .kit import Model, ccw, circle, shrink
+from .kit import Model, area, ccw, circle, shrink
 from .pieces import block, box_of, fine, halves, hipped, seats, tiled
 
 LEVEL = lambda ring, z: np.column_stack([ring, np.full(len(ring), z)])
@@ -143,7 +144,8 @@ def turkeypoint(city, *_):
     """Turkey Point: the containment domes of units 3 and 4, their turbine deck, and the stacks of the gas plant north of them."""
     x, y = city.spot(25.4345, -80.3318)
     g = city.ground(x + 55, y + 35)
-    m = Model("Turkey Point reactors", near=6000, clear=[circle(24, 24, x + 55, y + 35), circle(24, 24, x + 55, y - 35), rect(x - 40, x + 30, y - 70, y + 95)])
+    m = Model("Turkey Point reactors", near=6000, clear=[circle(24, 24, x + 55, y + 35), circle(24, 24, x + 55, y - 35), rect(x - 40, x + 30, y - 70, y + 95),
+                                                           rect(x - 30, x + 150, y + 100, y + 225)])  # where units 1 and 2 stood, which the map still has
     for v in (35, -35):
         m.lathe([(21.5, g - 0.5), (21.5, g + 41), (22.4, g + 41), (22.4, g + 43.5), (21, g + 43.5)], "concrete", 40, x + 55, y + v)
         m.dome(21, 10, g + 43.5, "pale", 40, x + 55, y + v)
@@ -165,7 +167,7 @@ def turkeypoint(city, *_):
     for u, v, r, high in ((82, 368, 20.5, 14), (-232, 398, 19, 13), (148, 400, 14, 11), (152, 370, 13, 10), (194, 132, 9, 12), (213, 132, 9, 12), (125, 22, 6, 11), (125, -18, 7, 11), (-32, -58, 9, 12)):
         yard.storage(m, x + u, y + v, city.ground(x + u, y + v), r, high)
     yield m
-    m = Model("Turkey Point gas units", near=5000)
+    m = Model("Turkey Point gas units", near=5000, clear=[rect(x - 215, x + 12, y + 440, y + 560)])
     for k in range(4):
         u, h = x - 185 + 57 * k, city.ground(x - 100, y + 470)
         m.box(u - 11, u + 11, y + 455, y + 495, h, h + 27, "metalwall", "gravel")
@@ -547,7 +549,7 @@ def cabana(city, x, y):
     m = Model("La Cabaña barracks", near=4000)
     for u, v, long, deep, turn in ((5, 9, 55, 26, 171), (-86, 20, 104, 28, -9), (100, 20, 84, 14, -9), (95, -70, 90, 14, -52), (20, -40, 70, 12, 150), (150, -110, 74, 14, -66)):
         with m.at(x + u, y + v, g + 5, turn):
-            m.box(-long / 2, long / 2, -deep / 2, deep / 2, 0, 6.0, "missionwall")
+            m.box(-long / 2, long / 2, -deep / 2, deep / 2, -8, 6.0, "missionwall")
             m.gable(-long / 2, long / 2, -deep / 2, deep / 2, 6.0, 2.4, "tile", "stucco", 0.6)
             m.solid(rect(-long / 2, long / 2, -deep / 2, deep / 2), 0, 7.4)
     yield m
@@ -756,10 +758,16 @@ def nacional(city, x, y):
     yield m
 
 
-def highrise(name, high, facade, base="podium", how=(), text="", podium=0.0, at=(0.0, 0.0), crown=0.0):
+def smallest(city, x, y):
+    """The outline of the building over a point: of a tower that stands on a mapped podium, the tower's."""
+    found = [ring for ring, _, _ in city.parts(x, y) if shapely.Polygon(ring).buffer(1).contains(shapely.Point(x, y))]
+    return ccw(min(found, key=lambda ring: abs(area(ring)))) if found else ccw(city.outline(x, y, 0.8))
+
+
+def highrise(name, high, facade, base="podium", how=(), text="", at=(0.0, 0.0), crown=0.0):
     """A tower on its mapped outline at its published height."""
     def build(city, x, y):
-        ring = ccw(city.outline(x + at[0], y + at[1], 0.8))
+        ring = smallest(city, x + at[0], y + at[1])
         g = min(city.ground(*p) for p in ring)
         extra = dict(how)
         m = Model(name, near=9000, clear=[ring])

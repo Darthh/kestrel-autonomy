@@ -141,7 +141,8 @@ def warp(address, box, size, bands):
         if east - west < 2 * src.res[0] or north - south < 2 * src.res[0]:
             return None
         window = src.window(west, south, east, north).round_offsets().round_lengths()
-        shrink = max(1, int((box[2] - box[0]) / size[0] / src.res[0]))
+        metres = src.res[0] * (111320 if src.crs.is_geographic else 1)
+        shrink = max(1, int((box[2] - box[0]) / size[0] / metres))
         data = src.read(bands, window=window, out_shape=(len(bands), math.ceil(window.height / shrink), math.ceil(window.width / shrink)),
                         resampling=rasterio.warp.Resampling.average)
         here = src.window_transform(window) * rasterio.Affine.scale(window.width / data.shape[2], window.height / data.shape[1])
@@ -576,13 +577,13 @@ def roads(surface, ground):
             continue
         for start, end in raised:
             line = shapely.ops.substring(row["shape"], start, end, normalized=True)
-            at = np.linspace(0, 1, max(2, round(line.length / 8) + 1))
-            xy = shapely.get_coordinates(shapely.line_interpolate_point(line, at, normalized=True))
-            inside = ((xy >= 3) & (xy < (WIDTH - 4, HEIGHT - 4))).all(axis=1)
-            for run in np.split(np.arange(len(xy)), np.flatnonzero(np.diff(inside.astype(int))) + 1):
-                if not inside[run[0]] or len(run) < 2:
+            for part in shapely.get_parts(shapely.intersection(line, shapely.box(0, 0, WIDTH, HEIGHT))):
+                if part.geom_type != "LineString" or part.length < 1:
                     continue
-                z = np.array([np.median(surface[y - 2:y + 3, x - 2:x + 3]) for x, y in xy[run].astype(int)])
+                at = np.linspace(0, 1, max(2, round(part.length / 8) + 1))
+                xy = shapely.get_coordinates(shapely.line_interpolate_point(part, at, normalized=True))
+                run = np.arange(len(xy))
+                z = np.array([np.median(surface[max(0, y - 2):y + 3, max(0, x - 2):x + 3]) for x, y in np.minimum(xy.astype(int), (WIDTH - 1, HEIGHT - 1))])
                 known = np.isfinite(z)
                 if not known.any():
                     continue
@@ -599,7 +600,7 @@ def roads(surface, ground):
                 p, q = shapely.get_coordinates([row["shape"].interpolate(apart * (k + 0.5) + step) for step in (0, 1)])
                 left = k % 2 and road.back  # by turns on a road with two directions
                 lamp(p, (q - p) / max(1e-6, np.hypot(*(q - p))), -road.left - 0.8 if left else road.right + (1.6 if freeway else 0.8), None, freeway)
-    lamps = np.array(lamps)
+    lamps = np.array(lamps).reshape(-1, 5)  # none stands at sea
     np.save(CACHE / "lamps.npy", lamps)
     reach, high = np.where(lamps[:, 4:] > 0, (4.6, 12.0), (2.4, 8.9)).T  # as beam_landmarks/props.py builds them
     return decks, np.column_stack([lamps[:, 0] + reach * np.cos(lamps[:, 3]), lamps[:, 1] - reach * np.sin(lamps[:, 3]), lamps[:, 2] + high])

@@ -46,6 +46,8 @@ MARGIN = 20000                  # m of sea and land round the map, in one coarse
 STEP = 200                      # m between the points of the coarse ground
 STRAIT = -40000                 # m north of the middle: Florida lies beyond this line, and Cuba on this side
 FEW, MANY, SHARP = 20, 250, 150  # buildings that make a tile worth files of its own, in Florida and in Cuba, and a sharp photo
+# South, west, north and east of two places in Cuba with more to see than their number of houses says, and how many are enough there.
+CLOSER = [(23.115, -81.33, 23.22, -81.10, 20), (23.03, -82.52, 23.19, -82.22, 80)]  # Varadero, and Havana to its edges
 BOX = (-82.9, 22.65, -79.85, 25.85)
 GOOGLE = "https://storage.googleapis.com/open-buildings-temporal-data/"
 EXTRACTS = ("https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf", "https://download.geofabrik.de/central-america/cuba-latest.osm.pbf")
@@ -183,6 +185,10 @@ def kinds(cache):
     highways = grid(x[main], y[main])
     north = np.arange(ROWS)[:, None] * TILE < HIGH / 2 - STRAIT
     found = np.where(north, np.where((houses >= FEW) | (highways > 0), 1 + (houses >= SHARP), 0), houses >= MANY)
+    for south, west, up, east, few in CLOSER:
+        (x0, y0), (x1, y1) = place(south, west), place(up, east)
+        there = tuple(slice(max(0, int(a // TILE)), int(b // TILE) + 1) for a, b in ((HIGH / 2 - y1, HIGH / 2 - y0), (x0 + WIDE / 2, x1 + WIDE / 2)))
+        found[there] = np.maximum(found[there], houses[there] >= few)
     for name, lat, lon, _ in florida.PLACES:
         x, y = place(lat, lon)
         found[int((HIGH / 2 - y) // TILE), int((x + WIDE / 2) // TILE)] = 2
@@ -443,6 +449,7 @@ def toned(cache, picture, water):
     picture = np.asarray(picture, np.float32)
     land = np.clip(picture * factor + offset, 1, 255)
     wet = picture - SEA
+    wet = np.minimum(wet, 80 + 0.3 * (wet - 80))  # surf is not the colour of the water
     # The last of the swell, and of the seams between the satellite's passes, is noise.
     strong = np.clip((np.abs(cv2.blur(wet, (5, 5))).max(axis=2, keepdims=True) - 9) / 16, 0, 1)
     ocean = SEA + wet * strong
@@ -611,18 +618,26 @@ def paint(cache, square):
     top, left = row * side - y0, col * side - x0
     base, water = cuba(cache), np.array(city.raster("water"))
     rows, cols = (np.clip(np.arange(start - 2, start + side + 2), 0, most - 1) for start, most in ((top, base.shape[0]), (left, base.shape[1])))
-    small = cv2.resize(water, (side, side), interpolation=cv2.INTER_AREA)
     part = toned(cache, base[np.ix_(rows, cols)], np.pad(cv2.resize(water.astype(np.float32), (side, side), interpolation=cv2.INTER_AREA), 2, mode="edge"))
-    del small
-    x, y = np.meshgrid(*[((np.arange(size) + 0.5) * side / size + 1.5).astype(np.float32)] * 2)
+    # The land is mixed at half the size, which is still ten times finer than what the satellite saw.
+    half = size // 2
+    x, y = np.meshgrid(*[((np.arange(half) + 0.5) * side / half + 1.5).astype(np.float32)] * 2)
     picture = cv2.remap(part, x, y, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
     del x, y
     k, spot = PX / TILE, lambda xy: np.rint(np.asarray(xy) * PX / TILE * 16 - 8).astype(np.int32)
+    wet = cv2.resize(water.astype(np.float32), (half, half), interpolation=cv2.INTER_AREA)
+    dry = 1 - wet[:, :, None]
+    # Close up the satellite's single pixels are too gaudy.
+    grey = picture.mean(axis=2, keepdims=True)
+    picture += dry * (0.25 * (grey - picture) - 0.35 * np.maximum(grey - 170, 0))
+    # Along the shore they are half surf.
+    shore = np.minimum(cv2.distanceTransform((wet == 0).astype(np.uint8), cv2.DIST_L2, 5), 1e6)[:, :, None] * (SIDE * TILE / half)
+    picture -= dry * np.clip((55 - shore) / 25, 0, 1) * np.maximum(picture - np.array([150, 144, 134], np.float32), 0)
     # Grass, soil and gardens are not smooth.
     for cells, strength in ((size // 4, 7.0), (size // 14, 9.0), (size // 60, 6.0)):
-        picture += cv2.resize(rng.normal(0, strength, (cells, cells)).astype(np.float32), (size, size), interpolation=cv2.INTER_CUBIC)[:, :, None]
-    picture = np.clip(picture, 1, 255).astype(np.uint8)
-    segments = [(r, city.ROADS.get(r["class"], 5 if r["class"] in ("service", "track") else 0)) for r in city.overture("segment") if r["subtype"] == "road"]
+        picture += cv2.resize(rng.normal(0, strength, (cells, cells)).astype(np.float32), (half, half), interpolation=cv2.INTER_CUBIC)[:, :, None] * dry
+    picture = cv2.resize(np.clip(picture, 1, 255).astype(np.uint8), (size, size), interpolation=cv2.INTER_LINEAR)
+    segments = [(r, city.ROADS.get(r["class"], 5 if r["class"] in ("service", "track") else 0)) for r in city.overture("segment") if r["subtype"] == "road" and not detail.hidden(r)]
     for wider, tones in ((2.6, {}), (0, {"motorway": 104, "trunk": 104, "primary": 106, "secondary": 110, "tertiary": 114, "track": 150, "footway": 158, "pedestrian": 160})):
         for r, wide in sorted(segments, key=lambda item: item[1]):
             if not wide or r["class"] in ("steps", "path") or wider and wide < 6:
@@ -646,9 +661,7 @@ def paint(cache, square):
             else:
                 pick = int(abs(ring[0, 0] * 31 + ring[0, 1] * 17)) % 97
                 cv2.fillPoly(picture, [spot(ring)], tuple(float(v) for v in roofs[pick % len(roofs)] * (0.9 + 0.2 * (pick / 97))), cv2.LINE_AA, 4)
-    # Sand where a beach faces the sea, and a clean edge to the water.
-    wet = cv2.resize(water * 255, (size, size), interpolation=cv2.INTER_LINEAR)
-    return picture, wet
+    return picture
 
 
 def canopies(cache, square, picture):
@@ -684,9 +697,7 @@ def square_photo(cache, square):
     row, col = square
     found = kinds(cache)[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE]
     if cuban(square):
-        painted, wet = paint(cache, square)
-        picture[:] = painted
-        del wet
+        picture[:] = paint(cache, square)
         return
     red = city.raster("infrared", new=True)
     wide, water = overview(cache), sea(cache)
@@ -779,13 +790,17 @@ def digits(row, col):
 def save_photos(cache, square):
     """The photos of a square's tiles, under their names on the whole map."""
     picture, found = city.raster("photo"), kinds(cache)
-    for r, c in np.ndindex(SIDE, SIDE):
+
+    def save(place_):
+        r, c = place_
         at = square[0] * SIDE + r, square[1] * SIDE + c
         if found[at] in (1, 2):
             image = Image.fromarray(np.array(picture[r * PX:(r + 1) * PX, c * PX:(c + 1) * PX]))
             if found[at] == 2:
                 image.save(DEST / f"photo-{digits(*at)}.avif", quality=42, speed=5, max_threads=1)
             image.resize((PX // 2, PX // 2), Image.Resampling.LANCZOS).save(DEST / f"far-{digits(*at)}.avif", quality=46, speed=5, max_threads=1)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(save, np.ndindex(SIDE, SIDE)))
 
 
 def work(cache, squares_, pictures=True, workers=8):
@@ -862,8 +877,8 @@ def coarse(cache):
     return np.rint(found * 10).astype(np.int16)
 
 
-def pictures(cache):
-    """The photos of 4 km, those of the whole map and of what lies round it, and the water."""
+def photos_of_fours(cache):
+    """The photos of 4 km."""
     found, mask, wide = kinds(cache), sea(cache), overview(cache)
     space = cuba(cache)
 
@@ -884,7 +899,8 @@ def pictures(cache):
             y0, x0 = round((CUBA[3] - north) / 10), col * 400
             x, y = np.meshgrid(*[((np.arange(1024) + 0.5) * 400 / 1024 - 0.5).astype(np.float32)] * 2)
             picture = toned(cache, cv2.remap(np.array(space[y0:y0 + 400, x0:x0 + 400]), x, y, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE), water)
-            picture += np.random.default_rng(row * 100 + col).normal(0, 3, (1024, 1024, 1))
+            grey = picture.mean(axis=2, keepdims=True)
+            picture += (1 - water[:, :, None]) * (0.25 * (grey - picture) - 0.35 * np.maximum(grey - 170, 0)) + np.random.default_rng(row * 100 + col).normal(0, 3, (1024, 1024, 1))
             # Where a tile has a photo of its own, the same shows from afar.
             for r, c in np.ndindex(4, 4):
                 at = 4 * row + r, 4 * col + c
@@ -894,7 +910,11 @@ def pictures(cache):
         Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8)).save(DEST / f"mid-{digits(row, col)}.avif", quality=48, speed=5, max_threads=1)
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(four, [(int(r), int(c)) for r, c in np.argwhere(fours(found))]))
-    edge = MARGIN // 50
+
+
+def photos_from_afar(cache):
+    """The photos of the whole map and of what lies round it, and the water."""
+    mask, wide, edge = sea(cache), overview(cache), MARGIN // 50
     water = np.pad(cv2.resize(mask[: HIGH // 20, : WIDE // 20].astype(np.float32), (WIDE // 50, HIGH // 50), interpolation=cv2.INTER_AREA), edge, mode="edge")
     # Beyond the map nothing says where the sea is but its colour.
     beyond = np.ones_like(water, bool)
@@ -948,7 +968,8 @@ def main():
     if "merge" in stages:
         merge(cache)
     if "pictures" in stages:
-        pictures(cache)
+        photos_of_fours(cache)
+        photos_from_afar(cache)
 
 
 if __name__ == "__main__":
