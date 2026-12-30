@@ -58,7 +58,7 @@ export function agentCard(path: string, head: boolean) {
     skills: catalog.map(({ name, title, description }) => ({ id: name, name: title, description, tags: ["simulation", "navigation"] })),
   };
   return new Response(head ? null : JSON.stringify(card), {
-    headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
+    headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300", "X-Robots-Tag": "googlebot: noindex" },
   });
 }
 
@@ -147,6 +147,9 @@ async function a2a(request: Request, assets: Assets) {
 }
 
 export function agentRequest(request: Request, assets: Assets) {
+  // The guide prints these addresses, so people and search engines open them as pages. MCP clients ask for text/event-stream and need the 405.
+  if ((request.method === "GET" || request.method === "HEAD") && request.headers.get("Accept")?.includes("text/html"))
+    return new Response(null, { status: 308, headers: { Location: "/guide#agents", Vary: "Accept" } });
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
   const blocked = originValidationResponse(request, ["kestrel-autonomy.com", "www.kestrel-autonomy.com"]);
   if (blocked) return blocked;

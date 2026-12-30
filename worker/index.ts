@@ -89,7 +89,10 @@ export default {
     }
     const response = new Response(asset.body, asset);
     response.headers.append("Vary", "Accept");
-    if (markdown && asset.ok) response.headers.set("Content-Location", url.pathname);
+    if (markdown && asset.ok) {
+      response.headers.set("Content-Location", url.pathname);
+      response.headers.delete("X-Robots-Tag"); // dashboard/_headers keeps the .md address out of Google, not the page's own
+    }
     return response;
   },
 };
