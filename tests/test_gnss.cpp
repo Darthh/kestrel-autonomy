@@ -493,7 +493,8 @@ TEST(SensorTruthAndTiming, ConfigValidationAndPacketAnomalies) {
   // A key that would change nothing is refused; one that is empty or 0 asks for nothing.
   for (const char* kv : {"sensor_mismatch=1\ntruth_vo_rate=5", "sensor_mismatch=1\ntruth_drag_sigma=1", "gnss_pseudorange=1\ngnss_reflection_prob=0.3",
                          "sat_faults=10-20", "airspeed_faults=10-20", "deck_glare_prob=0.2", "lidar_motion_comp=1",
-                         "trajectory=minsnap\nwaypoints=0 0 40, 20000 0 40"}) {
+                         "trajectory=minsnap\nwaypoints=0 0 40, 20000 0 40", "trajectory=minsnap\nsurvey=0 0 20000 100",
+                         "trajectory=minsnap\nsurvey_spacing=0"}) {
     EXPECT_THROW(Scenario::fromConfig(Config::parse(kv)), std::runtime_error) << kv;
   }
   EXPECT_NO_THROW(Scenario::fromConfig(makeConfig({"sat_faults=", "gnss_reflection_prob=0.0"})));

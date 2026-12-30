@@ -1004,10 +1004,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.duration > 0.0 && s.duration <= 14400.0, "duration must be in (0, 14400] s");
   // The trajectory is solved from stop to stop, in a time that grows with the cube of the length: 10 km takes a second.
   if (s.trajectory == "minsnap") {
-    double longest = 0.0;
-    if (s.waypoints.empty()) {
-      for (const Lane& lane : surveyLanes(s)) longest = std::max(longest, static_cast<double>((lane.b - lane.a).norm()));
-    }
+    double longest = s.waypoints.empty() ? std::abs(s.survey[2] - s.survey[0]) : 0.0;  // lanes run north to south
     for (std::size_t i = 1; i < s.waypoints.size(); ++i) longest = std::max(longest, static_cast<double>((s.waypoints[i] - s.waypoints[i - 1]).norm()));
     require(longest <= 10000.0, "trajectory = minsnap takes lanes and legs of at most 10 km");
   }
