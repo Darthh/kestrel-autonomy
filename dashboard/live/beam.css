@@ -109,7 +109,7 @@ dd{font:600 17px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:
 /* Over the buttons, or between a phone's sticks. */
 #haste{position:absolute;left:50%;bottom:103px;transform:translateX(-50%);display:flex;gap:1px;background:var(--edge-hi);border:1px solid var(--edge-hi);pointer-events:auto}
 #haste button{min-width:48px;min-height:36px;padding:0 8px}
-body:not(.hasty) .hasty{display:none}
+body:not(.hasty) :is(.hasty,#guide .hasty){display:none}
 @media(min-width:981px) and (max-width:1400px) and (min-height:501px) and (not (pointer:coarse)){#haste{left:auto;right:calc(clamp(12px,2.2vw,34px) + 384px);transform:none}}
 @media(min-width:701px) and (pointer:coarse){#haste{bottom:auto;top:112px}}
 @media(max-width:700px){#haste{bottom:118px}#haste button{min-width:40px}}
@@ -135,7 +135,7 @@ body:not(.hasty) .hasty{display:none}
 #aim.marked i{border-radius:0;transform:translate(-50%,-50%) rotate(45deg)}
 #aim.cannot{color:#d0d0d0}
 #aim.cannot i{border-style:dashed}
-body:not(.armed) li.armed{display:none}
+body:not(.armed) #guide li.armed{display:none}
 @media(max-width:700px){.armed .deck button{min-width:0;padding:0 3px;font-size:11px}}
 #advice{z-index:2}
 #ghost{z-index:2;transform:translate(-50%,-130%);border-bottom:2px solid #73d9ff}
