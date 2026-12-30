@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
-#include <utility>
 
 #include "kestrel/link_budget.hpp"
 #include "kestrel/terrain.hpp"
@@ -22,7 +22,7 @@ constexpr double kPerNeper = 8.685889638;      // dB: how the loudness changes w
 constexpr int kSide = 41;                      // places tried per side of the grid
 constexpr double kReach = 3000.0;              // m from the middle of the readings to the edge of the first grid
 constexpr double kSmallest = 20.0, kLargest = 5000.0;  // m, circles that a jammer may have
-constexpr std::size_t kMostReadings = 80, kFewest = 8;
+constexpr std::size_t kMostReadings = 120, kFewest = 8;
 constexpr double kSure = 100.0, kUnsure = 200.0;  // m, 1-sigma at which a place is named, and given up again
 
 double ratio(double db) { return std::pow(10.0, db / 10.0); }
@@ -65,15 +65,27 @@ double rateNoise(double cn0) {
 }
 
 void JammerFinder::hear(const JamReading& reading) {
-  if (readings_.size() >= kMostReadings) {  // keep every other one of the older half
-    std::vector<JamReading> kept;
-    for (std::size_t i = 0; i < readings_.size(); ++i) {
-      if (i >= readings_.size() / 2 || i % 2 == 0) kept.push_back(readings_[i]);
-    }
-    readings_ = std::move(kept);
-  }
   readings_.push_back(reading);
   news_ = true;
+  if (readings_.size() <= kMostReadings) return;
+  // Too many: the two nearest to each other become one that says what both said. Leaving old ones out would forget the loud
+  // ones from near the jammer, which say the most, for the faint ones from the way home.
+  std::size_t a = 0, b = 1;
+  double nearest = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i < readings_.size(); ++i) {
+    for (std::size_t j = i + 1; j < readings_.size(); ++j) {
+      const double d = (readings_[i].at - readings_[j].at).squaredNorm();
+      if (d < nearest) nearest = d, a = i, b = j;
+    }
+  }
+  JamReading& one = readings_[a];
+  const JamReading other = readings_[b];
+  const double share = sq(one.sigma) / (sq(one.sigma) + sq(other.sigma));  // of the other
+  one.at += share * (other.at - one.at);
+  one.place_sigma += share * (other.place_sigma - one.place_sigma);
+  one.level += share * (other.level - one.level);
+  one.sigma *= std::sqrt(1.0 - share);
+  readings_.erase(readings_.begin() + static_cast<std::ptrdiff_t>(b));
 }
 
 void JammerFinder::look(double t, const Terrain& map) {

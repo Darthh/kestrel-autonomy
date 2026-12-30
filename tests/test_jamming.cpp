@@ -199,6 +199,22 @@ TEST(JammerFinder, KnowsHowSureItIs) {
   EXPECT_LE(round.outside, 2);
 }
 
+TEST(JammerFinder, DoesNotForgetWhatItHeardNearby) {
+  // Five drones survey the place, and then fly home and back again far away, where they hear it only faintly.
+  Rng rng(9);
+  JammerFinder finder;
+  for (int k = 0; k < 5; ++k) listenAlong(finder, Vec2(0, 150.0 * k), Vec2(800, 150.0 * k), rng);
+  finder.look(1.0, Terrain());
+  ASSERT_TRUE(finder.found());
+  const double before = finder.found()->sigma;
+  for (int k = 0; k < 20; ++k) listenAlong(finder, Vec2(-1500, -1000 + 5.0 * k), Vec2(-500, -1000 + 5.0 * k), rng);
+  finder.look(2.0, Terrain());
+  EXPECT_LE(finder.readings(), 120);
+  ASSERT_TRUE(finder.found());
+  EXPECT_LT(finder.found()->sigma, 1.5 * before);
+  EXPECT_LT((finder.found()->at - kThere).norm(), 40.0);
+}
+
 TEST(JammerFinder, ADroneGoesRoundTheJammerThatItFound) {
   // Nobody tells it of the jammer between the survey and its home. It hears it over the survey, and flies home round it.
   const std::string text =
