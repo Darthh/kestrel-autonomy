@@ -53,6 +53,13 @@ float noise(vec2 p) {
              mix(hash(vec3(i+vec2(0,1),1)),hash(vec3(i+1.,1)),f.x),f.y);
 }
 float seen(vec3 p) { return distance(p,eye); }
+// Shadows in the survey photos have a teal cast: fade it out of the darkest ground. And pale ground is lit twice, by the sun of
+// the photo and by the page's: take some of the first out.
+vec3 neutral(vec3 rgb) {
+  float grey = dot(rgb,vec3(.33,.45,.22));
+  rgb = mix(vec3(grey),rgb,smoothstep(.16,.38,grey));
+  return rgb*(1.-.5*max(grey-.52,0.)/max(grey,.01));
+}
 $daylight
 vec3 air(vec3 rgb,vec3 p) {
   vec3 ray = p-eye;
@@ -67,13 +74,6 @@ vec3 air(vec3 rgb,vec3 p) {
 //// Photo, shadow and mesh lookups, for fragment shaders only.
 uniform float seconds;
 $skylight
-// Shadows in the survey photos have a teal cast: fade it out of the darkest ground. And pale ground is lit twice, by the sun of
-// the photo and by the page's: take some of the first out.
-vec3 neutral(vec3 rgb) {
-  float grey = dot(rgb,vec3(.33,.45,.22));
-  rgb = mix(vec3(grey),rgb,smoothstep(.16,.38,grey));
-  return rgb*(1.-.5*max(grey-.52,0.)/max(grey,.01));
-}
 vec3 photoAt(vec2 p) {
   vec2 q = clamp(tiled(p),vec2(.0001),2.*HALF/TILE-.0001);
   ivec4 slot = texelFetch(slots,ivec2(q),0);
@@ -341,7 +341,10 @@ void main() {
   paved = max(paved,smoothstep(.09,.05,dull)*smoothstep(.985,.996,n.z));
   grass *= 1.-paved;
   sand = max(sand,(1.-grass)*(1.-paved));
-  vec3 rgb = groundLight(image*1.12,world,n,grass,sand);
+  // Hard shadows in the photo are blue on pale concrete. Pools are bluer still.
+  float blue = min(image.g,image.b)-image.r;
+  vec3 plain = mix(image,vec3(dot(image,vec3(.2,.4,.4))),smoothstep(.02,.07,blue)*(1.-smoothstep(.2,.3,blue))*(1.-grass)*(1.-sea));
+  vec3 rgb = groundLight(plain*1.12,world,n,grass,sand);
   vec2 spot = (p-pool.xy)/max(pool.z,1.);
   float glare = pool.z==0. ? 0. : texture(glow,.5+.5*spot).r*(1.-smoothstep(.9,1.,max(abs(spot.x),abs(spot.y))));
   rgb += dark()*glare*(image*.8+.08)*vec3(1.25,.74,.34);
@@ -401,7 +404,13 @@ void main() {
 //// cityFragment
 in vec3 world, bary, wall;
 flat in vec3 normal, kind;
+uniform bool tropics; // Florida Sim: Cuba lies south of its middle, the Keys up to 95 km north of it, and then the mainland
 out vec4 color;
+// The paints of Havana, of the wooden houses in the Keys and of Homestead's stucco, and those of shutters.
+const vec3 HAVANA[10] = vec3[10](vec3(.80,.66,.42),vec3(.60,.71,.75),vec3(.63,.74,.65),vec3(.81,.63,.57),vec3(.84,.78,.65),vec3(.78,.53,.43),vec3(.82,.80,.75),vec3(.66,.64,.59),vec3(.48,.66,.66),vec3(.86,.77,.52));
+const vec3 KEYS[10] = vec3[10](vec3(.86,.86,.84),vec3(.88,.88,.85),vec3(.84,.85,.85),vec3(.87,.83,.68),vec3(.71,.80,.85),vec3(.72,.82,.76),vec3(.87,.75,.70),vec3(.86,.86,.83),vec3(.74,.75,.74),vec3(.80,.78,.86));
+const vec3 STUCCO[10] = vec3[10](vec3(.84,.78,.66),vec3(.87,.85,.80),vec3(.86,.74,.62),vec3(.86,.80,.62),vec3(.80,.62,.53),vec3(.76,.78,.70),vec3(.84,.83,.80),vec3(.78,.70,.60),vec3(.83,.69,.60),vec3(.72,.77,.80));
+const vec3 LEAF[6] = vec3[6](vec3(.17,.34,.27),vec3(.18,.32,.47),vec3(.33,.21,.14),vec3(.74,.74,.70),vec3(.24,.47,.48),vec3(.44,.36,.26));
 // How much of a pixel falls inside the bars of width w centred in each unit cell.
 float bars(float x,float w) {
   float soft = max(fwidth(x),.0001);
@@ -438,8 +447,21 @@ void main() {
     } else if (kind.z>1.5) {
       // Courses of tile or shingle run level across the slope.
       float course = fract(world.z*4.2);
-      rgb *= 1.-close*.2*smoothstep(.72,.98,course)*(1.-smoothstep(.2,.7,fwidth(world.z*4.2)));
-    } else rgb *= 1.+close*.16*(noise(world.xy*9.)-.5);
+      if (tropics && world.y>0. && world.y<95000.) {
+        // The Keys have tin roofs, whose seams run down the slope.
+        float seam = dot(world.xy,normalize(vec2(-normal.y,normal.x)))/.42;
+        rgb *= 1.+close*(1.-smoothstep(.25,.7,fwidth(seam)))*(.12*smoothstep(.1,.0,abs(fract(seam)-.5))-.18*smoothstep(.1,.0,abs(fract(seam)-.66)));
+      } else rgb *= 1.-close*.2*smoothstep(.72,.98,course)*(1.-smoothstep(.2,.7,fwidth(world.z*4.2)));
+    } else {
+      rgb *= 1.+close*.16*(noise(world.xy*9.)-.5);
+      if (tropics) {
+        // Sheets of roofing with their seams, stains where rain stands, and patches.
+        vec2 q = mat2(cos(a*6.),sin(a*6.),-sin(a*6.),cos(a*6.))*world.xy;
+        float mid = 1.-smoothstep(160.,700.,far), stain = noise(q*.23)*.65+noise(q*.9)*.35;
+        rgb *= 1.-mid*.17*smoothstep(.4,.8,stain)-close*.13*smoothstep(.47,.5,abs(fract(q.x)-.5))*(1.-smoothstep(.2,.6,fwidth(q.x)));
+        rgb = mix(rgb,world.y<0. ? vec3(.52,.36,.29) : vec3(.74),mid*.3*step(.85,hash(vec3(floor(q*vec2(.21,.13)),seed))));
+      }
+    }
   } else if (seed<.5) {
     rgb = vec3(.56,.56,.55)*(1.+close*.12*(noise(vec2(wall.x,wall.y)*1.7)-.5));
   } else {
@@ -449,16 +471,27 @@ void main() {
     vec3 paint = a<.3 ? vec3(.74,.70,.63) : a<.55 ? vec3(.66,.60,.51) : a<.75 ? vec3(.72,.72,.70)
                : a<.88 ? vec3(.57,.50,.44) : vec3(.60,.44,.36);
     bool glass = tall>38. && b>.45, balconies = !glass && tall>14. && b<.3;
+    bool cuba = tropics && world.y<0., keys = tropics && !cuba && world.y<95000.;
+    int shade = int(a*9.99);
+    if (tropics) paint = cuba ? HAVANA[shade] : keys ? KEYS[shade] : STUCCO[shade];
     if (tall>38.) paint = mix(paint,vec3(.62,.63,.63),.55);
     float floors = max(1.,round(tall/3.5)), bays = max(1.,round(wall.z/(glass ? 1.7 : 2.6+2.*b)));
     vec2 grid = vec2(wall.x/max(wall.z,.1)*bays,wall.y/max(tall,.1)*floors);
     vec2 cell = fract(grid), room = floor(grid);
     bool shop = !house && room.y<.5 && b>.12;
     vec2 open = glass ? vec2(.9,.8) : house ? vec2(.34,.4) : shop ? vec2(.86,.74) : balconies ? vec2(.8,.62) : vec2(.56,.5);
-    float pane = bars(grid.x,open.x)*bars(grid.y,open.y);
-    if (wall.z<1.2 || parapet) pane = 0.;
+    // Havana has tall windows behind shutters. Houses in the Keys are of boards, with the shutters beside the windows.
+    bool old = cuba && !glass && !balconies, wooden = keys && house;
+    if (old) open = shop ? vec2(.6,.8) : vec2(.4,.72);
+    if (wooden) open = vec2(.3,.46);
+    float pane = bars(grid.x,open.x)*bars(grid.y,open.y), around = 0., leaf = 0.;
+    vec3 shutter = LEAF[int(b*5.99)];
+    if (old) around = bars(grid.x,open.x+.13)*bars(grid.y,min(.97,open.y+.1))-pane;
+    else if (tropics && house) around = bars(grid.x,open.x+.07)*bars(grid.y,open.y+.07)-pane;
+    if (wooden) leaf = max(0.,bars(grid.x,open.x*1.95)*bars(grid.y,open.y)-pane-around*.5)*step(.3,b);
+    if (wall.z<1.2 || parapet) pane = around = leaf = 0.;
     // Houses skip some windows and have a door by the ground.
-    if (house && hash(vec3(room,seed+8.))<.25) pane *= 1.-close;
+    if (house && !cuba && hash(vec3(room,seed+8.))<.25) { pane *= 1.-close; around *= 1.-close; leaf *= 1.-close; }
     vec3 d = normalize(world-eye), r = reflect(d,normal);
     float fresnel = .16+.84*pow(1.-abs(dot(d,normal)),4.);
     vec3 pale = glass ? mix(vec3(.16,.25,.3),vec3(.22,.3,.32),a) : vec3(.12,.14,.16);
@@ -470,7 +503,27 @@ void main() {
     float blind = close*step(.6,hash(vec3(room,seed+2.)))*step(cell.y,.5+open.y*.5)*step(.5-open.y*.1,cell.y);
     vec3 inside = mix(pale,vec3(.52,.5,.46),glass ? 0. : blind*.6);
     rgb = paint*(.94+.1*hash(vec3(room.y,seed,2.)))*(1.+close*.1*(noise(vec2(wall.x*.5,wall.y*.16)*3.)-.5));
+    float mid = 1.-smoothstep(140.,600.,far), shut = 0., slats = 1.-.3*close*bars(wall.y/.09,.4)*(1.-smoothstep(.3,.9,fwidth(wall.y/.09)));
+    if (cuba) {
+      // Paint that peels to the plaster, and dark streaks below the roof's edge.
+      vec2 q = vec2(wall.x+seed*3.1,wall.y);
+      float worn = noise(q*vec2(.35,.5))*.55+noise(q*1.7)*.3+noise(q*6.)*.15;
+      rgb = mix(rgb,vec3(.55,.52,.46)*(.8+.4*noise(q*3.)),mid*.75*smoothstep(.72-.26*b,.78-.26*b,worn));
+      rgb *= 1.-mid*.34*noise(vec2(q.x*2.3,q.y*.12))*smoothstep(tall-3.5,tall+.5,wall.y);
+      if (parapet) rgb *= 1.-close*.45*bars(wall.x/.34,.5)*step(.35,b)*smoothstep(.15,.2,wall.y-tall)*smoothstep(.78,.72,wall.y-tall);
+      // Shutters are closed at some windows, and stand ajar at the others.
+      if (old) shut = max(step(.52,hash(vec3(room,seed+6.))),smoothstep(.2,.24,off.x))*mid;
+      inside = mix(inside,shutter*slats*(1.-.5*close*smoothstep(.03,.0,abs(cell.x-.5))),shut);
+    } else if (wooden) {
+      float board = wall.y/.17;
+      rgb *= 1.-close*.2*smoothstep(.78,1.,fract(board))*(1.-smoothstep(.3,.9,fwidth(board)));
+      rgb = mix(rgb,vec3(.88),close*(1.-step(.16,min(wall.x,wall.z-wall.x))));
+    } else if (tropics && !glass) rgb = mix(rgb,vec3(.86,.85,.82),mid*smoothstep(tall-.32,tall-.28,wall.y)); // a white edge below the roof
+    rgb = mix(rgb,mix(vec3(.84,.83,.79),paint*1.12,cuba ? .5 : 0.),around*mid);
+    rgb = mix(rgb,shutter*slats,leaf*mid);
     rgb = mix(rgb,inside,pane);
+    pane *= 1.-shut;
+    frame *= 1.-shut;
     rgb = mix(rgb,glass ? vec3(.35,.38,.4) : vec3(.8,.79,.76),frame*.75)*(1.-.45*reveal);
     // Floor slabs, or balcony edges with their shadow below.
     float slab = (glass ? .0 : 1.)*smoothstep(balconies ? .84 : .93,1.,cell.y)*(1.-smoothstep(.25,.7,fwidth(grid.y)));
@@ -590,6 +643,58 @@ void main() {
   vec2 f = quad;
   float line = wires(f.x>f.y ? vec3(1.-f.x,f.x-f.y,f.y) : vec3(1.-f.y,f.y-f.x,f.x));
   color = vec4(air(wireframe(rgb,world,line),world),1.);
+}
+
+//// grassVertex
+//// Blades of grass round the camera, in clumps on a grid that moves with it a cell at a time. They take their colour from the photo.
+layout(location=0) in vec2 blade;    // across from -1 to 1, and up from 0 to 1, of one of the clump's blades
+layout(location=1) in float which;
+uniform vec4 lawn;                   // the grid: its corner in cells, metres a cell, and cells a side
+uniform vec2 ring;                   // metres from the eye at which this grid starts and ends
+uniform float seconds;
+out vec3 world, normal, tint;
+void main() {
+  gl_Position = vec4(2.,2.,2.,1.);
+  ivec2 at = ivec2(lawn.xy)+ivec2(gl_InstanceID%int(lawn.w),gl_InstanceID/int(lawn.w));
+  vec3 key = vec3(at&1023,which);
+  vec2 p = (vec2(at)+vec2(hash(key),hash(key+7.)))*lawn.z;
+  float away = distance(p,eye.xy);
+  if (away<ring.x || away>ring.y || dot(vec3(p,0.)-vec3(eye.xy,0.),axes[2])<-6.-abs(axes[2].z)*30. || beyond(p)>-2.) return;
+  vec2 q = tiled(p), f = fract(q);
+  ivec4 slot = texelFetch(slots,ivec2(q),0);
+  if (slot.z<0 || max(slot.x,slot.y)<0 || textureLod(shore,vec3(f,slot.z),0.).r>.3) return;
+  int road = texelFetch(slots,ivec2(q)+ivec2(textureSize(slots,0).x/2,0),0).x;
+  if (road>=0 && texelFetch(lanes,ivec3(f*vec2(textureSize(lanes,0).xy),road),0).a>.5) return;
+  vec3 image = neutral(slot.y>=0 ? textureLod(sharp,vec3(f,slot.y),0.).rgb : textureLod(photo,vec3(f,slot.x),0.).rgb);
+  // Green ground, or dry grass, which is yellow but darker than sand.
+  float grey = dot(image,vec3(.33,.45,.22)), warm = max(image.r,image.g)-image.b;
+  float lush = max(smoothstep(.004,.05,image.g-max(image.r,image.b)),.8*smoothstep(.05,.11,warm)*smoothstep(.5,.4,grey));
+  if (lush<.2+.7*hash(key+3.)) return;
+  // The ground as landVertex lays it: two triangles to a cell.
+  vec2 g = f*100.;
+  ivec2 c = ivec2(g)+1;
+  g = fract(g);
+  float z10 = texelFetch(relief,ivec3(c+ivec2(1,0),slot.z),0).r, z01 = texelFetch(relief,ivec3(c+ivec2(0,1),slot.z),0).r;
+  float ground = g.x+g.y<1. ? (1.-g.x-g.y)*texelFetch(relief,ivec3(c,slot.z),0).r+g.x*z10+g.y*z01
+                            : (g.x+g.y-1.)*texelFetch(relief,ivec3(c+1,slot.z),0).r+(1.-g.x)*z01+(1.-g.y)*z10;
+  float far = distance(vec3(p,ground),eye), spin = 6.2832*hash(key+11.), r = hash(key+17.);
+  float high = mix(.1,.36,noise(p*.09))*(.55+.75*r)*(1.-smoothstep(.72*ring.y,ring.y,far));
+  if (high<.02) return;
+  vec2 side = vec2(cos(spin),sin(spin)), lean = vec2(-side.y,side.x)*(.25+.5*hash(key+23.));
+  float gust = sin(seconds*1.9+p.x*.21+p.y*.13)*.5+sin(seconds*3.7+r*6.)*.2;
+  lean += vec2(.22,.1)*(.4+gust);
+  float wide = (.0035+.0009*far)*(1.-.92*blade.y*blade.y);
+  world = vec3(p+side*blade.x*wide+lean*high*blade.y*blade.y,ground+high*blade.y-.01);
+  normal = normalize(vec3(lean*.6+side*blade.x*.35,1.));
+  tint = image*mix(vec3(.62,.64,.6),vec3(1.3,1.32,1.12),blade.y)*(.78+.44*hash(key+29.));
+  gl_Position = project(world);
+}
+
+//// grassFragment
+in vec3 world, normal, tint;
+out vec4 color;
+void main() {
+  color = vec4(air(shine(tint*1.12,world,normalize(normal)),world),1.);
 }
 
 //// treeVertex

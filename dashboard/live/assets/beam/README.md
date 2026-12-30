@@ -26,7 +26,7 @@ An area is cut into 56 × 43 tiles of 1 km. RRCC in a file's name is the tile's 
 | `water.png` | The sea, the bays and the lakes, 20 m per pixel | Overture Maps and OpenStreetMap |
 | `site.json` | The latitude and longitude of the middle, the size, and a digit for each tile: 0 open sea, 1 without a sharp photo, 2 with one | |
 
-`props.bin`, beside the folders, holds the lamps, signals, signs, poles, boats and lorry that stand in many places, in the format of `landmarks.bin`.
+`props.bin`, beside the folders, holds the lamps, signals, signs, poles, boats and lorry that stand in many places, and the balconies, porches and the like of [Florida Sim's towns](#florida-sim), in the format of `landmarks.bin`.
 
 The `.bin` files are deflated and hold 16-bit words after a head of 32-bit counts. [`pack()` and `write()`](../../../../tools/build_beam_city.py) write them. [`beam-area.ts`](../../beam-area.ts) reads them for the KestrelBeam page, which does not load the flight engine, and [`city.cpp`](../../../../src/city.cpp) for the Python camera ([`city.py`](../../../../tools/kestrel_tools/city.py)). `city.cpp` also gives the ground station and Ukraine Sim the outlines that their flights can hit. [`build_beam_detail.py`](../../../../tools/build_beam_detail.py) writes the detail, and [`beam-detail.ts`](../../beam-detail.ts) reads it.
 
@@ -72,7 +72,13 @@ The `.bin` files are deflated and hold 16-bit words after a head of 32-bit count
 
 There is no lidar here. Pitched roofs are given to a share of the houses, trees in Florida are read off the infrared photo with guessed heights, and trees in Cuba stand at random where it is green. The heights of bridges are not measured either: the road runs from bank to bank at about 5 m, and rises to the published clearance at the known humps, such as the Seven Mile Bridge's. The [landmarks](../../../../tools/beam_landmarks/florida.py) are modelled by hand on mapped outlines and photos at published heights, in less detail than San Diego's. The aircraft on the ramps are types that fly there, not a record of a day.
 
-[Build script](../../../../tools/build_florida.py): `python tools/build_florida.py CACHE_FOLDER`. It downloads about 2 GB, makes 175 GB of rasters and takes about an hour.
+**The towns are dressed by rule.** [`beam_dress.py`](../../../../tools/beam_dress.py) adds what no survey has to the houses and streets that the map does have, about 2.2 million things in all: balconies, covered walks, water tanks, stair huts and washing in Cuba, porches, picket fences and window units in the Keys, and awnings, rooftop air conditioners, mailboxes, bins and bushes on both sides of the strait in Florida. Each stands where the outline of the building, the street and the shore leave room for it. Which house has which is made up. The paint, shutters, boards and tin roofs are drawn by the page ([`cityFragment`](../../shaders/beam.glsl)).
+
+**The bases.** The runways, buildings and tanks of Homestead and Boca Chica are the map's. The gear on their ramps, crews, lamps, boards and fences ([`floridabases.py`](../../../../tools/beam_landmarks/floridabases.py)) are placed on the photo or by rule.
+
+**The port of Havana** ([`havanaport.py`](../../../../tools/beam_landmarks/havanaport.py)) has its piers, the shipyard's two basins and halls in Casablanca, the container terminal and the refinery's tanks where OpenStreetMap maps them. The ships, cranes, floating dock and process units there are made up, as no open photo is sharp enough to show them. The United States struck this shipyard on December 28, 2026. It is drawn as it was mapped before, because how much was damaged was not reliably known.
+
+[Build script](../../../../tools/build_florida.py): `python tools/build_florida.py CACHE_FOLDER`. It downloads about 2 GB, makes 175 GB of rasters and takes about an hour. `dress` as a second word does the towns' balconies and porches again in a minute.
 
 ## Licences
 

@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from .kit import circle
+from .kit import FABRIC, LATTICE, MATERIALS, PAINT, PLANKS, circle
 
 PROPS = {}
 
@@ -231,3 +231,244 @@ def semi(m):
         m.box(-10.45, -10.4, -1.2, 1.2, 1.2, 4.0, "silver")
         for y in (-1.1, 1.1):
             m.tube([(6.1, y, 1.0), (6.1, y, 4.2)], 0.09, "silver", 6)
+
+
+# What Florida Sim's towns are dressed with (tools/beam_dress.py). What hangs on a wall has its back at x = 0 and looks to +x.
+MATERIALS.update({
+    "ironwork": (38, 40, 43, LATTICE, 0.2, 0.17), "greenleaf": (52, 92, 76, PLANKS, 0.09), "blueleaf": (58, 92, 128, PLANKS, 0.09), "plaster": (214, 204, 180, PAINT), "tin": (178, 184, 186, PLANKS, 0.4),
+    "tankblue": (74, 118, 160, PAINT), "bush": (62, 88, 44, PAINT), "bushdark": (44, 70, 36, PAINT), "wash": (214, 216, 220, FABRIC), "washred": (186, 84, 74, FABRIC), "washblue": (92, 128, 176, FABRIC),
+})
+
+
+def balcony(leaf):
+    def build(m):
+        """A slab with iron railings before a tall door and its shutters, 2.6 m wide."""
+        m.box(0, 0.95, -1.3, 1.3, -0.16, 0, "plaster")
+        m.box(0, 0.05, -0.78, 0.78, 0, 3.02, "plaster")
+        for side in (-1, 1):
+            m.box(0.04, 0.1, min(side * 0.6, 0.02 * side), max(side * 0.6, 0.02 * side), 0.04, 2.86, leaf)
+        rail = [(0.02, -1.25), (0.9, -1.25), (0.9, 1.25), (0.02, 1.25)]
+        for (x0, y0), (x1, y1) in zip(rail, rail[1:]):
+            m.faces([[(x0, y0, 0.06), (x1, y1, 0.06), (x1, y1, 0.98), (x0, y0, 0.98)]], "ironwork", along=0)
+            with m.detail(1):
+                for z in (0.06, 0.98):
+                    m.beam((x0, y0, z), (x1, y1, z), 0.05, 0.04, "iron")
+        with m.detail(1):
+            for y in (-0.95, 0.95):
+                m.prism([(0, y - 0.07), (0.6, y - 0.07), (0.6, y + 0.07), (0, y + 0.07)], -0.4, -0.16, "plaster")
+            m.box(0, 0.16, -0.92, 0.92, 3.02, 3.16, "plaster")
+            m.lathe([(0.14, 0.0), (0.2, 0.3), (0.05, 0.32)], "terracotta", 7, 0.66, 1.0)
+            m.lathe([(0.05, 0.32), (0.26, 0.5), (0.05, 0.72)], "bush", 6, 0.66, 1.0)
+    return build
+
+
+PROPS["balcony"], PROPS["balcony2"] = balcony("greenleaf"), balcony("blueleaf")
+
+
+@prop
+def arcade(m):
+    """One bay, 3.4 m, of the covered walks before Havana's houses."""
+    m.box(2.45, 2.9, -0.24, 0.24, 0, 3.3, "plaster")
+    m.box(0, 3.0, -1.7, 1.7, 3.9, 4.2, "plaster")
+    m.box(2.5, 2.86, -1.7, 1.7, 3.55, 3.9, "plaster")
+    with m.detail(1):
+        m.box(2.38, 2.97, -0.32, 0.32, 0, 0.35, "stone")
+        m.box(2.38, 2.97, -0.32, 0.32, 3.1, 3.3, "stone")
+        m.box(2.95, 3.12, -1.7, 1.7, 4.04, 4.2, "stone")
+        for f in (-1, 1):  # the haunches of the arches on both sides of the pillar
+            for k in range(4):
+                y0, y1 = sorted((f * (0.24 + 0.36 * k), f * (0.24 + 0.36 * (k + 1))))
+                m.box(2.52, 2.84, y0, y1, 3.55 - 0.5 * (1 - (k + 1) / 5) ** 2, 3.56, "plaster")
+        for y in np.linspace(-1.55, 1.55, 9):
+            m.box(2.7, 2.82, y - 0.06, y + 0.06, 4.2, 4.85, "plaster")
+        m.box(2.64, 2.88, -1.7, 1.7, 4.85, 4.97, "plaster")
+
+
+def awning(colour):
+    def build(m):
+        """A striped shop awning, 3 m wide."""
+        for k in range(8):
+            y0, y1 = -1.5 + 0.375 * k, -1.5 + 0.375 * (k + 1)
+            m.faces([[(1.35, y0, 2.35), (1.35, y1, 2.35), (0.0, y1, 3.0), (0.0, y0, 3.0)], [(1.35, y0, 2.12), (1.35, y1, 2.12), (1.35, y1, 2.35), (1.35, y0, 2.35)]], "awningwhite" if k % 2 else colour)
+        with m.detail(1):
+            for y in (-1.45, 1.45):
+                m.beam((0, y, 2.35), (1.33, y, 2.35), 0.04, 0.04, "steel")
+    return build
+
+
+PROPS["awning"], PROPS["awning2"] = awning("red"), awning("green")
+
+
+@prop
+def watertank(m):
+    """A plastic tank on blocks, as on most of Havana's roofs."""
+    for x, y in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)):
+        m.box(x - 0.14, x + 0.14, y - 0.14, y + 0.14, 0, 0.7, "concrete")
+    m.box(-0.8, 0.8, -0.8, 0.8, 0.7, 0.82, "concrete")
+    m.lathe([(0.72, 0.82), (0.74, 1.95), (0.55, 2.2), (0.24, 2.28)], "tankblue", 12)
+    m.lathe([(0.26, 2.26), (0.26, 2.38), (0.02, 2.4)], "dark", 8)
+    with m.detail(1):
+        for z in (1.15, 1.5, 1.8):
+            m.lathe([(0.75, z - 0.03), (0.77, z), (0.75, z + 0.03)], "tankblue", 12)
+        m.tube([(0.7, 0.2, 1.0), (1.1, 0.2, 1.0), (1.1, 0.2, 0.05), (2.4, 0.2, 0.05)], 0.03, "white", 5)
+
+
+@prop
+def cistern(m):
+    """A tank of concrete, stained by the damp."""
+    m.box(-1.2, 1.2, -0.9, 0.9, 0, 1.5, "plaster", "concrete")
+    with m.detail(1):
+        m.box(-0.35, 0.35, -0.35, 0.35, 1.5, 1.6, "rust")
+        m.tube([(1.22, 0.5, 1.2), (1.35, 0.5, 1.2), (1.35, 0.5, 0.05), (2.5, 0.5, 0.05)], 0.03, "rust", 5)
+
+
+@prop
+def stairhut(m):
+    """The little house over the stairs to a flat roof."""
+    m.box(-1.7, 1.7, -1.3, 1.3, 0, 2.45, "plaster", "gravel")
+    m.box(-1.9, 1.9, -1.5, 1.5, 2.45, 2.62, "concrete", "gravel")
+    with m.detail(1):
+        m.box(1.68, 1.74, -0.45, 0.45, 0.05, 2.05, "blueleaf")
+        m.box(-0.4, 0.4, 1.28, 1.34, 1.2, 1.9, "louvre")
+        m.tube([(-1.5, -1.1, 2.6), (-1.5, -1.1, 5.0)], 0.03, "steel", 4)
+        for z, half in ((4.9, 0.5), (4.6, 0.65), (4.3, 0.8)):  # an aerial
+            m.beam((-1.5, -1.1 - half, z), (-1.5, -1.1 + half, z), 0.025, 0.025, "steel")
+
+
+@prop
+def laundry(m):
+    """Washing on a line between two posts, 5 m."""
+    for y in (-2.5, 2.5):
+        m.tube([(0, y, 0), (0, y, 2.1)], 0.04, "rust", 5)
+    for k, (y, wide, high, cloth) in enumerate(((-2.0, 0.9, 1.3, "wash"), (-1.0, 0.6, 0.7, "washred"), (-0.2, 0.7, 0.8, "washblue"), (0.7, 0.9, 1.4, "wash"), (1.7, 0.6, 0.9, "washblue"))):
+        out = 0.08 + 0.05 * (k % 3)
+        m.faces([[(out, y - wide / 2, 2.02 - high), (out, y + wide / 2, 2.02 - high), (0, y + wide / 2, 2.02), (0, y - wide / 2, 2.02)]], cloth)
+    with m.detail(1):
+        m.beam((0, -2.5, 2.03), (0, 2.5, 2.03), 0.015, 0.015, "black")
+
+
+@prop
+def rooftop(m):
+    """An air conditioner on the flat roof of a shop, 2.6 m long, with its duct."""
+    m.box(-1.3, 1.3, -0.85, 0.85, 0.2, 1.45, "tankwhite", "silver")
+    m.box(-1.2, 1.2, -0.75, 0.75, 0, 0.2, "dark")
+    with m.detail(1):
+        m.lathe([(0.55, 1.45), (0.55, 1.6), (0.48, 1.6), (0.46, 1.5), (0.02, 1.5)], "dark", 12, 0.6, 0)
+        for f in (-1, 1):
+            y0, y1 = sorted((f * 0.85, f * 0.87))
+            m.box(0.15, 1.15, y0, y1, 0.4, 1.3, "louvre")
+        m.box(-2.2, -1.3, -0.3, 0.3, 0.25, 0.8, "silver")
+        m.box(-2.5, -1.9, -0.3, 0.3, 0, 0.8, "silver")
+
+
+@prop
+def condenser(m):
+    """The outside half of a house's air conditioner."""
+    m.box(-0.5, 0.5, -0.5, 0.5, 0, 0.08, "concrete")
+    m.box(-0.4, 0.4, -0.4, 0.4, 0.08, 0.9, "louvre", "dark")
+    with m.detail(1):
+        m.lathe([(0.34, 0.9), (0.34, 0.94), (0.02, 0.96)], "steel", 10)
+
+
+@prop
+def windowunit(m):
+    """An air conditioner that hangs out of a wall, 1.5 m above the floor where it is put."""
+    m.box(0, 0.45, -0.33, 0.33, 1.5, 1.92, "tankwhite", "pale")
+    with m.detail(1):
+        m.box(0.45, 0.46, -0.28, 0.28, 1.55, 1.87, "louvre")
+        for y in (-0.25, 0.25):
+            m.beam((0, y, 1.25), (0.4, y, 1.5), 0.04, 0.04, "rust")
+
+
+@prop
+def porch(m):
+    """A wooden porch, 5 m wide, below a tin roof."""
+    m.box(0, 2.2, -2.5, 2.5, 0.1, 0.45, "wood", "pale")
+    m.faces([[(2.5, -2.7, 2.75), (2.5, 2.7, 2.75), (0, 2.7, 3.35), (0, -2.7, 3.35)]], "tin")
+    m.faces([[(2.5, 2.7, 2.72), (2.5, -2.7, 2.72), (0, -2.7, 3.32), (0, 2.7, 3.32)]], "white")
+    m.box(2.42, 2.5, -2.7, 2.7, 2.55, 2.74, "white")
+    for y in (-2.4, -0.8, 0.8, 2.4):
+        m.box(2.0, 2.14, y - 0.07, y + 0.07, 0.45, 2.8, "white")
+    with m.detail(1):
+        for a, b in (((2.07, -2.4), (2.07, -0.8)), ((2.07, 0.8), (2.07, 2.4)), ((0.05, -2.4), (2.07, -2.4)), ((0.05, 2.4), (2.07, 2.4))):
+            for z in (0.6, 1.3):
+                m.beam((*a, z), (*b, z), 0.07, 0.06, "white")
+            n = round(math.dist(a, b) / 0.2)
+            for k in range(1, n):
+                p = np.array(a) + (np.array(b) - a) * k / n
+                m.beam((*p, 0.6), (*p, 1.3), 0.035, 0.035, "white")
+        for k in range(2):
+            m.box(2.2 + 0.3 * k, 2.5 + 0.3 * k, -0.7, 0.7, 0, 0.3 - 0.15 * k, "pale")
+        m.box(0.0, 0.06, -0.5, 0.5, 0.45, 2.5, "greenleaf")
+        for y in (-1.7, 1.6):  # two chairs
+            m.box(0.5, 1.0, y - 0.28, y + 0.28, 0.82, 0.88, "white")
+            m.box(0.45, 0.52, y - 0.28, y + 0.28, 0.45, 1.45, "white")
+            m.box(0.94, 1.0, y - 0.28, y + 0.28, 0.45, 0.82, "white")
+
+
+@prop
+def picket(m):
+    """2.4 m of picket fence along y."""
+    for z in (0.3, 0.75):
+        m.box(-0.03, 0.0, -1.2, 1.2, z - 0.04, z + 0.04, "white")
+    for y in np.linspace(-1.12, 1.12, 13):
+        m.box(0, 0.025, y - 0.045, y + 0.045, 0.06, 0.98, "white")
+    m.box(-0.06, 0.06, 1.14, 1.26, 0, 1.12, "white")
+
+
+@prop
+def mailbox(m):
+    m.box(-0.05, 0.05, -0.05, 0.05, 0, 1.05, "wood")
+    m.box(-0.25, 0.27, -0.09, 0.09, 1.05, 1.24, "dark")
+    with m.detail(1):
+        m.box(-0.02, 0.04, 0.09, 0.11, 1.12, 1.36, "red")
+
+
+@prop
+def wheeliebin(m):
+    """A bin for the kerb, 1.1 m."""
+    m.loft([[(-0.24, -0.22, 0.06), (0.24, -0.22, 0.06), (0.24, 0.22, 0.06), (-0.24, 0.22, 0.06)], [(-0.32, -0.29, 1.0), (0.32, -0.29, 1.0), (0.32, 0.29, 1.0), (-0.32, 0.29, 1.0)]], "cranegreen")
+    m.box(-0.36, 0.34, -0.31, 0.31, 1.0, 1.08, "dark")
+    with m.detail(1):
+        m.tube([(-0.26, -0.3, 0.12), (-0.26, 0.3, 0.12)], 0.12, "black", 8, True)
+
+
+@prop
+def dumpster(m):
+    m.box(-0.8, 0.8, -1.0, 1.0, 0.12, 1.25, "cranegreen")
+    m.faces([[(0.85, -1.05, 1.2), (0.85, 1.05, 1.2), (-0.85, 1.05, 1.5), (-0.85, -1.05, 1.5)]], "dark")
+    with m.detail(1):
+        for y in (-0.7, 0.0, 0.7):
+            m.box(0.8, 0.86, y - 0.05, y + 0.05, 0.15, 1.2, "cranegreen")
+
+
+@prop
+def seat(m):
+    """A bench by the street, looking to +x."""
+    m.box(-0.25, 0.25, -0.9, 0.9, 0.4, 0.46, "wood")
+    m.box(-0.3, -0.24, -0.9, 0.9, 0.55, 0.9, "wood")
+    with m.detail(1):
+        for y in (-0.7, 0.7):
+            m.box(-0.28, 0.22, y - 0.04, y + 0.04, 0, 0.4, "iron")
+            m.box(-0.3, -0.25, y - 0.04, y + 0.04, 0.4, 0.9, "iron")
+
+
+def shrub(leaves, flowers=0):
+    def build(m):
+        """A bush of 1.3 m."""
+        rng = np.random.default_rng(len(leaves))
+        for k, (x, y, r, high) in enumerate(((0, 0, 0.75, 1.3), (0.55, 0.35, 0.5, 0.9), (-0.45, 0.5, 0.45, 0.8), (0.1, -0.6, 0.5, 1.0))):
+            rows = []
+            for z, wide in ((0.0, 0.7), (0.35, 1.0), (0.72, 0.8), (1.0, 0.15)):
+                push = rng.uniform(0.8, 1.2, 7)
+                rows.append([(x + r * wide * f * math.cos(math.tau * i / 7 + k), y + r * wide * f * math.sin(math.tau * i / 7 + k), high * z) for i, f in enumerate(push)])
+            m.loft(rows, leaves, smooth=True)
+            m.poly(rows[-1], leaves)
+        for _ in range(flowers):
+            a, up, r = rng.uniform(0, math.tau), rng.uniform(0.35, 1.15), rng.uniform(0.07, 0.13)
+            out = 0.8 * math.sqrt(max(0.05, 1 - (up / 1.35) ** 2))
+            m.lathe([(0.01, up - r), (r, up), (0.01, up + r)], "flowerpink", 5, out * math.cos(a), out * math.sin(a))
+    return build
+
+
+PROPS["shrub"], PROPS["shrub2"], PROPS["flowers"] = shrub("bush"), shrub("bushdark"), shrub("bush", 22)

@@ -163,21 +163,26 @@ def crash(city):
         yard.put(m, city, kind, 11492 + 5 * k, 8668 + 1.3 * k, 105)
     yield m
     for k, (x, y) in enumerate(((10560, 7788), (12330, 8210))):
-        m = Model(f"Miramar arresting gear {k + 1}", near=1200)
-        a = math.radians(14.6 + 90)
-        n = np.array([math.cos(a), math.sin(a)])
-        p, q = np.array([x, y]) + n * 40, np.array([x, y]) - n * 40
-        for c in (p, q):
-            g = city.ground(*c)
-            with m.at(*c, g, 14.6):
-                m.box(-3.2, 3.2, -1.6, 1.6, 0, 2.1, "olive", "trim")
-                with m.detail(1):
-                    m.tube([(0, -2.0, 1.2), (0, 2.0, 1.2)], 0.9, "dark", 10, True)
-                m.solid(rect(-3.2, 3.2, -1.6, 1.6), 0, 2.1)
-        with m.detail(1):
-            line = [p + (q - p) * t for t in np.linspace(0, 1, 9)]
-            m.tube([(*c, city.ground(*c) + 0.12) for c in line], 0.04, "black", 4)
-        yield m
+        yield arrester(city, f"Miramar arresting gear {k + 1}", x, y, 14.6, 40)
+
+
+def arrester(city, name, x, y, turn, half):
+    """The cable across a runway that catches a jet's hook, and the brakes at both of its ends, `half` metres from the middle."""
+    m = Model(name, near=1200)
+    a = math.radians(turn + 90)
+    n = np.array([math.cos(a), math.sin(a)])
+    p, q = np.array([x, y]) + n * half, np.array([x, y]) - n * half
+    for c in (p, q):
+        g = city.ground(*c)
+        with m.at(*c, g, turn):
+            m.box(-3.2, 3.2, -1.6, 1.6, 0, 2.1, "olive", "trim")
+            with m.detail(1):
+                m.tube([(0, -2.0, 1.2), (0, 2.0, 1.2)], 0.9, "dark", 10, True)
+            m.solid(rect(-3.2, 3.2, -1.6, 1.6), 0, 2.1)
+    with m.detail(1):
+        line = [p + (q - p) * t for t in np.linspace(0, 1, 9)]
+        m.tube([(*c, city.ground(*c) + 0.12) for c in line], 0.04, "black", 4)
+    return m
 
 
 def fuel(city):

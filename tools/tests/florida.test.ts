@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { Area, TILE } from "../../dashboard/live/beam-area.ts";
 import { LANDMARKS } from "../../dashboard/live/beam-labels.ts";
 import { tours } from "../../dashboard/live/beam-tours.ts";
+import { readLandmarks } from "../../dashboard/live/landmarks.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 globalThis.fetch = (async (path: string) => new Response(readFileSync(new URL(path, live)))) as typeof fetch;
@@ -55,6 +56,22 @@ test("runways lie on level, dry ground, and the strait is water", async () => {
   assert.equal(area.wet(x, y), true);
   area.leave(tileAt(x, y));
   assert.equal(area.wet(x, y), undefined);
+});
+
+test("each town is dressed in its own way", async () => {
+  const props = (await readLandmarks(new Uint8Array(readFileSync(new URL("assets/beam/props.bin", live))).buffer)).models.map(({ entry }) => entry.name),
+    CUBAN = ["balcony", "arcade", "watertank", "cistern", "stairhut", "laundry"],
+    FLORIDIAN = ["porch", "picket", "mailbox", "condenser", "dumpster", "shrub"];
+  for (const [lat, lon, there, not] of [[23.1383, -82.356, CUBAN, FLORIDIAN], [24.5535, -81.798, ["porch", "picket", "condenser", "shrub"], CUBAN], [25.4725, -80.487, FLORIDIAN.filter((name) => name !== "picket"), CUBAN]] as const) {
+    const [x, y] = area.place(lat, lon),
+      tile = tileAt(x, y),
+      { stands, things } = await area.detail(tile);
+    const count = (name: string) => stands.filter(({ prop }) => props[prop] === name).reduce((sum, stand) => sum + stand.count, 0);
+    for (const name of there) assert.ok(count(name) > 10, `${count(name)} ${name} at ${lat}, ${lon}`);
+    for (const name of not) assert.equal(count(name), 0, `${name} at ${lat}, ${lon}`);
+    const [east, north] = area.middle(tile);
+    for (let i = 0; i < things.length; i += 5) assert.ok(Math.abs(things[i] - east) <= 500.1 && Math.abs(things[i + 1] - north) <= 500.1 && things[i + 4] > 0);
+  }
 });
 
 test("one AI pilot flies round Key West and the other round Havana", () => {

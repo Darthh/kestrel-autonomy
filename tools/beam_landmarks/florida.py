@@ -5,7 +5,7 @@ import math
 import numpy as np
 import shapely
 
-from . import planes, ships, skyline, squadrons, wide, yard
+from . import floridabases, havanaport, planes, props, ships, skyline, squadrons, wide, yard  # noqa: F401 (the paints of the props come before any of this file's)
 from .civic import cornice, flag, parapet, rect
 from .kit import Model, area, ccw, circle, shrink
 from .pieces import block, box_of, fine, halves, hipped, seats, tiled
@@ -28,6 +28,15 @@ def falcon(s):
     squadrons.skin(s, [(1.7, 0.2, 0.1, 2.85), (3.0, 0.42, 0.5, 2.85), (4.2, 0.4, 0.45, 2.75), (5.4, 0.08, 0.05, 2.5)], "goldpane", None, 8, (False, False))
     s.box(-7.2, -5.7, -0.05, 0.05, 4.55, 4.9, "red")
     squadrons.wheels(s, [(3.0, 0.1), (3.0, -0.1), (-1.2, 1.1), (-1.2, -1.1)], 1.3, 0.34)
+    with s.detail(1):
+        s.box(3.4, 3.42, -0.45, 0.45, 0.85, 1.42, "black")  # the mouth of its intake
+        for f in (-1, 1):
+            squadrons.tank(s, -1.0, f * 2.0, 1.35, 5.2, 0.33, low)
+            s.beam((-1.0, f * 2.0, 1.6), (-1.0, f * 2.0, 2.05), 1.6, 0.08, low)
+            s.tube([(-3.9, f * 4.85, 2.05), (-0.9, f * 4.85, 2.05)], 0.07, "white", 6, True)
+            s.faces([[(-4.2, f * 4.6, 2.05), (-3.6, f * 4.6, 2.05), (-3.6, f * 5.1, 2.05), (-4.2, f * 5.1, 2.05)]], low)
+        s.tube([(7.6, 0, 2.1), (8.4, 0, 2.1)], 0.02, "steel", 4)
+        squadrons.ladder(s, 4.2, 0.75)
 
 
 squadrons.FLEET["falcon"] = (falcon, 7.5, 4.9, 5.0)
@@ -57,6 +66,13 @@ def homestead(city, *_):
         for k in range(9):
             squadrons.park(m, city, "falcon", *(a + (b - a) * (k + 0.5) / 9), way - 90)
     yield m
+    m = Model("Homestead old shelters", near=3000)
+    for a, b in ((at(-847, -92), at(-791, -44.5)), (at(-824.5, -133), at(-756.5, -73.5))):
+        yard.sunshade(m, city, yard.strip(a, b, 19.5), 6.8)
+        a, b = np.array(a), np.array(b)
+        for k in range(1, 5, 2):
+            squadrons.park(m, city, "falcon", *(a + (b - a) * (k + 0.5) / 5), math.degrees(math.atan2(*(b - a)[::-1])) - 90)
+    yield m
     m = Model("Homestead alert ramp", near=3000)
     ahead = np.array([math.cos(math.radians(41)), math.sin(math.radians(41))])
     for k in range(8):
@@ -75,6 +91,7 @@ def homestead(city, *_):
     m = Model("Homestead tower", near=3000)
     yard.tower(m, city, *at(-190, -62), 27.0)
     yield m
+    yield from floridabases.homestead(city, at)
 
 
 def speedway(city, *_):
@@ -349,12 +366,14 @@ def keywestnas(city, *_):
     m = Model("Boca Chica tower", near=3000)
     yard.tower(m, city, *at(300, 690), 28.0)
     yield m
+    yield from floridabases.bocachica(city, at)
 
 
 def keywestairport(city, *_):
     """Key West International Airport: the concourse of 2025, the older terminal, the tower, airliners and light aircraft."""
     x, y = city.spot(24.5550, -81.7580)
     at = lambda u, v: (x + u, y + v)
+    yield from floridabases.field(city, "Key West", at, [((-888, 119), (576, 131), 30.5)])
     m = Model("Key West International Airport", near=3000)
     for (x0, x1, y0, y1), high, wall in (((235, 418, -126, -96), 13, "clearoffice"), ((264, 356, -200, -172), 9, "adobe"), ((265, 300, -160, -128), 8, "adobe"), ((365, 415, -156, -128), 8, "adobe")):
         block(m, city, 0, 0, wall, "whiteroof", high, "white", ring=rect(x + x0, x + x1, y + y0, y + y1))
@@ -1006,7 +1025,7 @@ PLACES = [
     ("Habana Libre", 23.139488, -82.382446, highrise("Hotel Habana Libre", 100.0, "hotelwhite", how=dict(bands=(3.1, "skyblue")), text="HABANA LIBRE", at=(21, 13))),
     ("Torre K", 23.138302, -82.384191, highrise("Torre K", 154.0, "silverglass", how=dict(fins=(4.2, "white")), at=(1, 13))),
     ("Hospital Hermanos Ameijeiras", 23.139659, -82.371208, highrise("Hospital Hermanos Ameijeiras", 112.0, "greytower", how=OFFICE, at=(1, -22), crown=16.0)),
-    ("José Martí Memorial", 23.122887, -82.38665, memorial), ("Russian Embassy", 23.1131, -82.4355, embassy), ("Estadio Latinoamericano", 23.118385, -82.375999, latino),
+    ("Port of Havana", 23.1425, -82.3318, havanaport.everything), ("José Martí Memorial", 23.122887, -82.38665, memorial), ("Russian Embassy", 23.1131, -82.4355, embassy), ("Estadio Latinoamericano", 23.118385, -82.375999, latino),
     ("Edificio Bacardí", 23.138893, -82.357035, bacardi), ("Colón Cemetery", 23.125876, -82.398705, colon), ("Puente de Bacunayagua", 23.132345, -81.680148, bacunayagua),
     ("José Martí Airport", 22.99780, -82.40850, marti), ("Mansión Xanadú", 23.173413, -81.215247, xanadu),
     ("Hotel Habana Riviera", 23.139704, -82.403952, highrise("Hotel Habana Riviera", 64.0, "resident2", how=HOMES, text="RIVIERA", at=(-24, -5))),

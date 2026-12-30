@@ -29,6 +29,7 @@ import shapely.ops
 from PIL import Image
 from scipy import ndimage
 
+import beam_dress
 import beam_landmarks
 import beam_roads
 import build_beam_city as city
@@ -41,6 +42,7 @@ DEST = ROOT / "florida"
 MIDDLE = (24.275, -81.365)      # latitude and longitude
 WIDE, HIGH = 248000, 296000     # m
 COLS, ROWS = WIDE // TILE, HIGH // TILE
+WIDTHS = np.array((4, 1, 2, 3, 4, 3, 4, 2, 3))  # words of a record in each of city.SECTIONS
 SIDE = 8                        # tiles on each side of the squares that are worked through
 MARGIN = 20000                  # m of sea and land round the map, in one coarse photo
 STEP = 200                      # m between the points of the coarse ground
@@ -48,6 +50,7 @@ STRAIT = -40000                 # m north of the middle: Florida lies beyond thi
 FEW, MANY, SHARP = 20, 250, 150  # buildings that make a tile worth files of its own, in Florida and in Cuba, and a sharp photo
 # South, west, north and east of two places in Cuba with more to see than their number of houses says, and how many are enough there.
 CLOSER = [(23.115, -81.33, 23.22, -81.10, 20), (23.03, -82.52, 23.19, -82.22, 80)]  # Varadero, and Havana to its edges
+HARBOR = (23.112, -82.3535, 23.1475, -82.311)  # south, west, north and east of Havana's, behind its narrow mouth
 BOX = (-82.9, 22.65, -79.85, 25.85)
 GOOGLE = "https://storage.googleapis.com/open-buildings-temporal-data/"
 EXTRACTS = ("https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf", "https://download.geofabrik.de/central-america/cuba-latest.osm.pbf")
@@ -584,9 +587,9 @@ def google(cache):
 
 def storeys(cache, square):
     """How high the buildings of a Cuban square are, 4 m a pixel."""
-    aim(cache, square)
-    saved, size = city.CACHE / "storeys.npy", SIDE * TILE
+    saved, size = cache / f"square-{square[0]:02}{square[1]:02}" / "storeys.npy", SIDE * TILE
     if not saved.exists():
+        aim(cache, square)  # which drops the rows of buildings that were read before
         box = (-size / 2, -size / 2, size / 2, size / 2)
         x, y = city.convert(city.MAP, *np.meshgrid(box[::2], box[1::2]), "EPSG:32617")
         high = np.zeros((size // 4, size // 4), np.float32)
@@ -614,7 +617,9 @@ def tall(rows, cache, square):
             x0, y0, x1, y1 = np.clip(np.array(row["shape"].bounds) / 4, 0, len(high) - 1).astype(int)
             seen = high[y0:y1 + 1, x0:x1 + 1]
             if seen.size and seen.max() > 2.5:
-                row["height"] = round(float(max(row["height"], np.percentile(seen, 80))), 1)
+                # A tall neighbour spills over onto what is small.
+                most = 9 if area < 60 else 13 if area < 150 else 24 if area < 400 else 60
+                row["height"] = round(min(most, float(max(row["height"], np.percentile(seen, 80)))), 1)
 
 
 def roofed(parts, share):
@@ -652,6 +657,13 @@ def paint(cache, square):
     # Close up the satellite's single pixels are too gaudy.
     grey = picture.mean(axis=2, keepdims=True)
     picture += dry * (0.25 * (grey - picture) - 0.35 * np.maximum(grey - 170, 0))
+    # Ships and piers that the satellite saw in Havana's harbour are pale smudges on the water, which has its own colour there.
+    (west, east), (low, high) = city.convert("EPSG:4326", np.array(HARBOR[1::2]), np.array(HARBOR[::2]))
+    inside = ((np.arange(half) + 0.5) * SIDE * TILE / half - SIDE * TILE / 2)
+    box = np.ix_((-inside > low) & (-inside < high), (inside > west) & (inside < east))
+    if picture[box].size and (wet[box] > 0.9).sum() > 1000:
+        calm = np.percentile(picture[box][wet[box] > 0.9], 25, axis=0)
+        picture[box] = np.where(wet[box][:, :, None] > 0.02, np.minimum(picture[box], calm * 1.12 + (1 - wet[box][:, :, None]) * 90), picture[box])
     # Along the shore they are half surf.
     shore = np.minimum(cv2.distanceTransform((wet == 0).astype(np.uint8), cv2.DIST_L2, 5), 1e6)[:, :, None] * (SIDE * TILE / half)
     picture -= dry * np.clip((55 - shore) / 25, 0, 1) * np.maximum(picture - np.array([150, 144, 134], np.float32), 0)
@@ -841,27 +853,56 @@ def work(cache, squares_, pictures=True, workers=8):
 
 # The whole map.
 
+def dressed(cache, square):
+    """The detail files of a square's tiles, with balconies, porches and all that beam_dress.py adds. Returns how many things it added."""
+    found, folder, more = kinds(cache), cache / "out" / f"square-{square[0]:02}{square[1]:02}", 0
+    raw = zlib.decompress((folder / "city.bin").read_bytes())
+    count, wide, towers = int(np.frombuffer(raw, "<u4", 1)[0]), 2 + len(city.SECTIONS), {}
+    head = np.frombuffer(raw, "<u4", count * wide, 4).reshape(count, wide)
+    at, side = 4 + head.nbytes, city.DISTRICT * TILE
+    for col, row, *sizes in head.astype(int):
+        words = np.frombuffer(raw, "<u2", int(np.dot(sizes, WIDTHS)), at)
+        at += words.nbytes
+        a, b, c = np.cumsum(np.multiply(sizes[:3], WIDTHS[:3]))
+        for ring, *rest in beam_dress.buildings(words[:a].reshape(-1, 4), words[a:b], words[b:c].reshape(-1, 2), (col + 0.5) * side, (row + 0.5) * side, 2 * side):
+            c_, r_ = np.clip(ring.mean(0) // TILE, 0, SIDE - 1).astype(int)
+            towers.setdefault((r_, c_), []).append((ring - (np.array([c_, r_]) + 0.5) * TILE, *rest))
+    for r, c in np.ndindex(SIDE, SIDE):
+        at = square[0] * SIDE + r, square[1] * SIDE + c
+        if found[at] in (1, 2):
+            block, plain = ((folder / f"{kind}-{r:02}{c:02}.bin").read_bytes() for kind in ("block", "detail"))
+            tile = beam_dress.Tile(block, plain, HIGH / 2 - (at[0] + 0.5) * TILE, towers.get((r, c), ()), at[0] * 1000 + at[1])
+            (DEST / f"detail-{digits(*at)}.bin").write_bytes(tile.dress())
+            more += len(tile.found)
+    return more
+
+
+def dress(cache, chosen):
+    with ProcessPoolExecutor(10) as pool:
+        print(f"{sum(pool.map(dressed, itertools.repeat(cache), chosen))} balconies, porches, tanks and the like", flush=True)
+
+
 def merge(cache):
     """The squares' files under their names on the whole map, and city.bin, landmarks.bin and site.json from all of them."""
     found, out = kinds(cache), cache / "out"
     heads, bodies, models, low, high = [], [], [], 0, 0
     wide = 2 + len(city.SECTIONS)
-    widths = np.array((4, 1, 2, 3, 4, 3, 4, 2, 3))
     for kind in ("block", "detail"):
         for old in DEST.glob(f"{kind}-*.bin"):
             old.unlink()
+    dress(cache, squares(cache))
     for square in squares(cache):
         name = f"square-{square[0]:02}{square[1]:02}"
         for r, c in np.ndindex(SIDE, SIDE):
             at = square[0] * SIDE + r, square[1] * SIDE + c
-            for kind in ("block", "detail") if found[at] in (1, 2) else ():
-                shutil.copyfile(out / name / f"{kind}-{r:02}{c:02}.bin", DEST / f"{kind}-{digits(*at)}.bin")
+            if found[at] in (1, 2):
+                shutil.copyfile(out / name / f"block-{r:02}{c:02}.bin", DEST / f"block-{digits(*at)}.bin")
         raw = zlib.decompress((out / name / "city.bin").read_bytes())
         count = int(np.frombuffer(raw, "<u4", 1)[0])
         head = np.frombuffer(raw, "<u4", count * wide, 4).reshape(count, wide).copy()
         at = 4 + head.nbytes
         for one in head:
-            size = int(one[2:] @ widths) * 2
+            size = int(one[2:] @ WIDTHS) * 2
             one[0] += square[1] * SIDE // city.DISTRICT
             one[1] += square[0] * SIDE // city.DISTRICT
             heads.append(one)
@@ -967,7 +1008,7 @@ def photos_from_afar(cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
-    parser.add_argument("stages", nargs="*", choices=["sources", "ground", "squares", "merge", "pictures"], help="default: all")
+    parser.add_argument("stages", nargs="*", choices=["sources", "ground", "squares", "merge", "dress", "pictures"], help="default: all; merge dresses the towns too")
     parser.add_argument("--only", nargs="*", default=[], metavar="RRCC", help="only these squares")
     parser.add_argument("--keep-pictures", action="store_true", help="rebuild everything but the photos")
     parser.add_argument("--workers", type=int, default=8)
@@ -993,6 +1034,8 @@ def main():
         work(cache, chosen, not args.keep_pictures, args.workers)
     if "merge" in stages:
         merge(cache)
+    if "dress" in stages:
+        dress(cache, chosen)
     if "pictures" in stages:
         photos_of_fours(cache)
         photos_from_afar(cache)

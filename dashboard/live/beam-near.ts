@@ -14,12 +14,18 @@ const LANES = 22,
 /** Pixels a side of a tile's picture of its roads. */
 const PX = 1024;
 /** Metres within which each kind of thing shows. Boats and pylons, which are not named here, show wherever a tile is loaded. */
-const REACH: Record<string, number> = { hydrant: 220, busstop: 320, stop: 380, lamp: 700, mast: 950, signal5: 800, signal8: 800, signal11: 800, signal14: 800, pole: 1000, skiff: 1100 };
+const REACH: Record<string, number> = { hydrant: 220, busstop: 320, stop: 380, lamp: 700, mast: 950, signal5: 800, signal8: 800, signal11: 800, signal14: 800, pole: 1000, skiff: 1100, balcony: 480, balcony2: 480, arcade: 700, awning: 500, awning2: 500, watertank: 900, cistern: 800, stairhut: 1200, laundry: 420, rooftop: 900, condenser: 220, windowunit: 260, porch: 700, picket: 300, mailbox: 160, wheeliebin: 200, dumpster: 400, seat: 220, shrub: 380, shrub2: 380, flowers: 380 };
 /** Rows of the materials table (tools/beam_landmarks/kit.py). */
 export const CONCRETE = 4,
   STEEL = 8;
 /** The most vehicles on the freeways at a time. */
 const STREAM = 2400;
+/** Grass stands in clumps of so many blades on two grids: metres a cell, and metres from the eye where each starts and ends. */
+const BLADES = 7,
+  LAWNS = [
+    [0.22, 0, 16],
+    [0.5, 14, 60],
+  ] as const;
 
 interface Mesh {
   vao: WebGLVertexArrayObject;
@@ -66,6 +72,9 @@ export class Near {
   declare trace: Program;
   declare board: Program;
   declare wire: Program;
+  /** Grass, but not on a phone. */
+  grass?: Program;
+  declare clump: WebGLVertexArrayObject;
   declare frame: WebGLFramebuffer;
   /** The freeways' cars, then their lorries. */
   readonly flow = { cars: new Float32Array(5 * STREAM), lorries: new Float32Array(5 * STREAM), counts: [0, 0] };
@@ -101,6 +110,7 @@ export class Near {
       board: scene.link(shader.boardVertex, shader.boardFragment),
       wire: scene.link(shader.wireVertex, shader.wireFragment),
     }));
+    if (!scene.small) this.sow((await scene.ready({ grass: scene.link(shader.grassVertex, shader.grassFragment) })).grass);
     this.buffers = [gl.createBuffer(), gl.createBuffer()];
     for (const buffer of this.buffers) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -340,6 +350,41 @@ export class Near {
       gl.vertexAttribDivisor(slot, 1);
     }
     gl.drawElementsInstanced(gl.TRIANGLES, levels[level] - levels[0], gl.UNSIGNED_INT, 4 * levels[0], count);
+  }
+
+  /** One clump of grass: each blade is a tapering strip with a tip. */
+  sow(grass: Program) {
+    const { gl } = this.scene,
+      leaf = [-1, 0, 1, 0, -1, 0.55, 1, 0.55, 0, 1],
+      corners = Array.from({ length: BLADES }, (_, i) => Array.from({ length: 5 }, (_, k) => [leaf[2 * k], leaf[2 * k + 1], i]).flat()).flat(),
+      order = Array.from({ length: BLADES }, (_, i) => [0, 1, 2, 1, 3, 2, 2, 3, 4].map((k) => 5 * i + k)).flat();
+    this.clump = gl.createVertexArray();
+    gl.bindVertexArray(this.clump);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(corners), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(order), gl.STATIC_DRAW);
+    for (const [slot, size, offset] of [[0, 2, 0], [1, 1, 8]]) {
+      gl.enableVertexAttribArray(slot);
+      gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 12, offset);
+    }
+    gl.bindVertexArray(null);
+    this.grass = grass;
+  }
+  /** Grass in front of a camera that is near the ground. */
+  mow(use: (p: Program) => void, { eye, forward }: Shot) {
+    const { scene, grass } = this,
+      { gl } = scene;
+    if (!grass || !scene.area.has(eye[0], eye[1]) || eye[2] - scene.height(eye[0], eye[1]) > LAWNS[1][2]) return;
+    use(grass);
+    gl.bindVertexArray(this.clump);
+    for (const [cell, start, end] of LAWNS) {
+      const across = Math.round((1.6 * end) / cell),
+        [x, y] = [0, 1].map((k) => Math.floor((eye[k] + 0.55 * end * forward[k]) / cell) - Math.floor(across / 2));
+      gl.uniform4f(grass.at("lawn"), x, y, cell, across);
+      gl.uniform2f(grass.at("ring"), start, end);
+      gl.drawElementsInstanced(gl.TRIANGLES, 9 * BLADES, gl.UNSIGNED_BYTE, 0, across * across);
+    }
   }
 
   /** All that stands still. The wide shadow map is too coarse for it. */

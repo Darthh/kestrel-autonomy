@@ -393,6 +393,8 @@ export class BeamScene {
       lamps: this.link(shader.lampVertex, shader.lampFragment),
       pools: this.link(shader.poolVertex, shader.poolFragment),
     });
+    gl.useProgram(this.programs.city.program);
+    gl.uniform1i(this.programs.city.at("tropics"), Number(name === "florida"));
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     // Until fill() brings the photos, dry ground is one colour. No lamp is lit before dusk.
@@ -1131,6 +1133,7 @@ export class BeamScene {
     this.drawMarks(casting, use, shot, seen);
     this.drawTrees(casting, use, shot, seen);
     this.nearby.draw(casting, use, shot, seen);
+    if (!casting) this.nearby.mow(use, shot);
     if (casting === 1 || eye[2] > 2600) return;
     use(this.programs.cars);
     gl.uniform1f(this.programs.cars.at("moving"), 0);
