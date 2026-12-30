@@ -49,6 +49,7 @@ Reference forms:
 | NAV-30 | Under a roof, where satellites are hidden, the camera carries the drone between pillars, shelves and tunnel walls to its landing point. Over fog, snow and open water the route goes round the ground that shows the camera nothing. | `scenario:env_parking_garage`, `scenario:env_warehouse`, `scenario:env_railway_tunnel`, `scenario:env_coastal_fog`, `scenario:env_snow_landscape` |
 | NAV-31 | The mapping and navigation library that no scenario uses yet does what it says on made-up data: preintegration, pose graphs, bundle adjustment, scan matching and combined satellite systems. | `cpp:Slam.*`, `cpp:NextGen.*` |
 | NAV-32 | A Doppler radar gives the velocity without light, texture or GPS, as exactly as it says: the noise of its directions does not make the drone seem slow, and its crooked mount is stated. It carries a drone through an unlit tunnel and a survey home. | `cpp:RadarVelocity.*`, `cpp:NextGen.RadarEgoVelocityRejectsMovingTargets`, `scenario:dark_tunnel`, `scenario:radar_survey` |
+| NAV-33 | Laid over its last few turns, each turn of a spinning lidar gives the drone's velocity without light or GPS, as exactly as it says. Where the surroundings do not show a direction, along a bare tunnel or over a field, it says so instead of reporting that the drone stands still there. It carries a drone through an unlit garage, and with the radar down a long bare aisle. | `cpp:LidarOdometry.*`, `scenario:dark_garage`, `scenario:dark_warehouse` |
 
 ## Integrity and fault handling
 

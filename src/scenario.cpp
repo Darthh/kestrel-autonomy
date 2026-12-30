@@ -192,6 +192,7 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"radar_sigma", &SensorSpec::radar_sigma},     {"radar_angle_sigma", &SensorSpec::radar_angle_sigma},
     {"radar_mount_error", &SensorSpec::radar_mount_error},
     {"lidar_range", &SensorSpec::lidar_range},     {"lidar_sigma", &SensorSpec::lidar_sigma},
+    {"lidar_mount_error", &SensorSpec::lidar_mount_error},
     {"target_rate", &SensorSpec::target_rate},     {"target_latency", &SensorSpec::target_latency},
     {"target_fov", &SensorSpec::target_fov},       {"target_range", &SensorSpec::target_range},
     {"target_noise", &SensorSpec::target_noise},   {"target_detect", &SensorSpec::target_detect},
@@ -285,7 +286,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "radar_velocity", "lidar", "lidar_beams", "onboard_map", "lidar_motion_comp", "landing_target",
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "radar_velocity", "lidar", "lidar_beams", "onboard_map", "lidar_odometry", "lidar_motion_comp", "landing_target",
       "radar_altimeter", "altimeter_spoofs", "altimeter_spoof_rate", "altimeter_check", "buildings_surveyed"};
   for (const auto& [key, field] : kSensorKeys) {
     known.insert(key);
@@ -421,6 +422,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.lidar = c.number("lidar", 0.0) != 0.0;
   s.lidar_beams = integer(c, "lidar_beams", s.lidar_beams, 1, 32);
   s.onboard_map = integer(c, "onboard_map", 0, 0, 1) != 0;
+  s.lidar_odometry = integer(c, "lidar_odometry", 0, 0, 1) != 0;
   s.lidar_motion_comp = integer(c, "lidar_motion_comp", 0, 0, 1) != 0;
   s.landing_target = c.text("landing_target", "");
   s.radar_altimeter = integer(c, "radar_altimeter", 0, 0, 1) != 0;
@@ -1024,7 +1026,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   need(s.gnss_pseudorange, "gnss_pseudorange", {"sat_faults"});
   need(s.airspeed, "airspeed", {"airspeed_faults"});
   need(s.ship, "ship", {"ship_turn_rate", "deck_broadcast_drop", "deck_glare_prob"});
-  need(s.onboard_map, "onboard_map", {"lidar_motion_comp"});
+  need(s.onboard_map || s.lidar_odometry, "onboard_map or lidar_odometry", {"lidar_motion_comp"});
 
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
   if (s.safety_monitor) {
@@ -1096,6 +1098,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   for (const double range : {s.sensors.lidar_range, s.truth_sensors.lidar_range}) {
     require(range > 0.0 && range <= 10000.0, "lidar_range and truth_lidar_range must be in (0, 10000] m");
   }
+  for (const SensorSpec& lidar : {s.sensors, s.truth_sensors}) {
+    require(lidar.lidar_mount_error >= 0.0 && lidar.lidar_mount_error <= 10.0, "lidar_mount_error must be in [0, 10] degrees");
+  }
+  require(!s.lidar_odometry || s.sensors.lidar_sigma > 0.0, "lidar_odometry needs a lidar_sigma above 0");
   for (const SensorSpec& radar : {s.sensors, s.truth_sensors}) {
     require(radar.radar_rate >= 1.0 && radar.radar_rate <= radar.imu_rate, "radar_rate must be from 1 Hz to imu_rate");
     require(radar.radar_range > 1.0 && radar.radar_range <= 1000.0, "radar_range must be in (1, 1000] m");
@@ -1104,7 +1110,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(radar.radar_mount_error >= 0.0 && radar.radar_mount_error <= 10.0, "radar_mount_error must be in [0, 10] degrees");
   }
   // shortcut: flow, radar and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
-  require(!s.ship || (!s.optical_flow && !s.radar_velocity && !s.lidar && !s.onboard_map), "optical_flow, radar_velocity, lidar and onboard_map see terrain, not a ship's deck or the sea");
+  require(!s.ship || (!s.optical_flow && !s.radar_velocity && !s.lidar && !s.onboard_map && !s.lidar_odometry), "optical_flow, radar_velocity, lidar, onboard_map and lidar_odometry see terrain, not a ship's deck or the sea");
   require(!s.onboard_map || s.airframe == "multirotor", "onboard_map needs a multirotor: a wing cannot stop for what it has just seen");
   require(s.landing_target.empty() || s.landing_target == "irlock" || s.landing_target == "apriltag",
           "landing_target must be irlock or apriltag");

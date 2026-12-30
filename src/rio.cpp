@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "kestrel/rng.hpp"
+#include "kestrel/sensor_models.hpp"
 
 namespace kestrel {
 
@@ -87,9 +88,6 @@ constexpr double kWeakest = 8.0;   // dB, the faintest echo used, at radar_range
 constexpr double kFading = 3.0;    // dB, 1-sigma
 constexpr double kFalse = 0.1;     // share of points that are no echo of anything standing still
 constexpr int kLeastAgreeing = 6;  // points that must agree on a velocity
-// s that the radar's crooked mount counts as one and the same error: about a leg of a survey. The filter takes
-// each scan's noise for new, so what stays the same has to be stated larger (as for GNSS multipath).
-constexpr double kMountMemory = 60.0;
 }  // namespace
 
 std::vector<RadarPoint> radarScan(const TruthState& x, const Terrain& terrain, const std::vector<Box>& boxes, const Mat3& mount,
@@ -119,9 +117,7 @@ std::optional<Measurement> radarVelocity(const std::vector<RadarPoint>& scan, do
   const RadarEgoVel found = estimateRadarEgoVelocity(scan, seed, sigma, kWeakest, 64, 3.0 * sigma, kLeastAgreeing, spec.radar_angle_sigma * kDeg);
   // By chance alone false points agree with one another now and then, but not with most of the rest.
   if (!found.ok || found.inlier_ratio < 0.5) return std::nullopt;
-  // A crooked mount turns the velocity and leaves its size alone.
-  const Mat3 turned = found.v_body.squaredNorm() * Mat3::Identity() - found.v_body * found.v_body.transpose();
-  return radarVelocityMeasurement(found.v_body, found.cov + 2.0 * kMountMemory * spec.radar_rate * sq(spec.radar_mount_error * kDeg) * turned);
+  return bodyVelocityMeasurement(found.v_body, found.cov + crookedMountNoise(found.v_body, spec.radar_mount_error * kDeg, spec.radar_rate));
 }
 
 }  // namespace kestrel

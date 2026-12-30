@@ -42,6 +42,7 @@ struct SensorSpec {
   double lidar_rate = 40.0;      // Hz, one beam per sample, swept across the fan
   double lidar_range = 120.0;    // m
   double lidar_sigma = 0.1;      // m
+  double lidar_mount_error = 0.2;  // degrees, 1-sigma per axis: how well the spinning lidar's direction in the airframe is known (lidar_odometry)
   // Doppler radar (scenario key radar_velocity); see rio.hpp.
   double radar_rate = 10.0;         // Hz, scans
   double radar_range = 60.0;        // m, where an echo falls to the weakest that is used

@@ -131,6 +131,11 @@ std::optional<Measurement> lidarMeasurement(double range, const Vec3& axis, cons
   return m;
 }
 
+Mat3 crookedMountNoise(const Vec3& v_body, double sigma, double rate) {
+  constexpr double kMemory = 60.0;  // s
+  return 2.0 * kMemory * rate * sq(sigma) * (v_body.squaredNorm() * Mat3::Identity() - v_body * v_body.transpose());
+}
+
 Vec3 rosetteBeam(int index, int total, double fov_h_deg, double fov_v_deg) {
   const double u = static_cast<double>(index) / static_cast<double>(std::max(1, total));
   const double theta = 2.0 * kPi * u * 13.0;
