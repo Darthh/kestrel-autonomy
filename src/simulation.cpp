@@ -15,6 +15,7 @@
 #include "kestrel/deep_ptr.hpp"
 #include "kestrel/fdi.hpp"
 #include "kestrel/integrity.hpp"
+#include "kestrel/jamming.hpp"
 #include "kestrel/landing_target.hpp"
 #include "kestrel/lidar_odometry.hpp"
 #include "kestrel/link_budget.hpp"
@@ -356,6 +357,8 @@ struct AgentSim::State : NavChannel {
     }
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
+    jam_rng = Rng(seed + 139);
+    sat_held.fill(true);
     timing_rng = Rng(seed + 131);
     sat_rng.reserve(17);
     for (std::uint64_t p = 0; p < 17; ++p) sat_rng.emplace_back(seed + 47 + 100003ULL * p);
@@ -370,6 +373,7 @@ struct AgentSim::State : NavChannel {
     target_rng = Rng(seed + 71);
     if (s.mag_nav) anomaly_rng.emplace(seed + 79);
     if (scenario.gnss_pseudorange) sats = constellation(scenario.gnss_sky_seed, scenario.gnss_satellites);
+    sats_held = static_cast<int>(sats.size());
     if (scenario.gnss_orbits) sat_orbits = orbits(sats, kGnssOrbitSeed);
     multipath.fill(std::numeric_limits<double>::quiet_NaN());
     map_cam.change = scenario.map_change;
@@ -589,6 +593,12 @@ struct AgentSim::State : NavChannel {
   int deck_broadcast_drops = 0, deck_glare_misses = 0, deck_fixes_refused = 0;
   bool beacon_in_range = false;
   std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
+  Rng jam_rng{0};               // gnss_jamming: what the jamming adds to the noise, and how the receiver measures it
+  double jamming = 0.0;         // by the truth, as a multiple of the receiver's usual noise
+  double jamming_db = 0.0;      // the rise of the noise as the receiver measures it, smoothed
+  bool jamming_noticed = false;
+  std::array<bool, 17> sat_held{};  // per PRN: the receiver follows it
+  int sats_held = 0;            // of those in view
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
   std::vector<Rng> sat_rng;     // per-PRN streams for gnss_scene_visibility so blocking one leaves others untouched
   std::array<double, 17> sat_los_since{};  // s, when each PRN regained direct LOS (< 0: blocked)
@@ -841,6 +851,32 @@ struct AgentSim::State : NavChannel {
     return out;
   }
 
+  // gnss_jamming: what the receiver hears now, and which satellites it can still follow.
+  void listen(double t) {
+    constexpr double kNoticed = 3.0, kOver = 1.5, kMeter = 0.5;  // dB; the last is the error of one reading
+    jamming = jammingAt(vehicle.truth().p, s.gps_jammers, t, terrain);
+    for (const Satellite& sat : s.gnss_orbits ? skyAt(sat_orbits, t) : sats) {
+      bool& held = sat_held[static_cast<std::size_t>(sat.prn)];
+      held = jammedCn0(sat, jamming) >= (held ? kHoldCn0 : kAcquireCn0);
+    }
+    const std::vector<Satellite> sky = skyNow(t);
+    sats_held = static_cast<int>(std::count_if(sky.begin(), sky.end(), [&](const Satellite& sat) { return holds(sat); }));
+    jamming_db += 0.2 * (10.0 * std::log10(1.0 + jamming) + jam_rng.normal(kMeter) - jamming_db);
+    if (jamming_noticed ? jamming_db < kOver : jamming_db > kNoticed) {
+      jamming_noticed = !jamming_noticed;
+      events.push_back({t, jamming_noticed ? "gps_jamming" : "gps_jamming_over",
+                        jamming_noticed ? "noise " + fmt(jamming_db) + " dB over the usual, " + std::to_string(sats_held) + " satellites" : ""});
+    }
+  }
+  bool holds(const Satellite& sat) const { return sat_held[static_cast<std::size_t>(sat.prn)]; }
+  // What the jamming adds to the variance of a satellite's range or rate. The receiver knows it: it measures each C/N0.
+  double jammedVar(const Satellite& sat, double (*noise)(double)) const {
+    return jamming > 0.0 ? sq(noise(jammedCn0(sat, jamming))) - sq(noise(openSkyCn0(sat))) : 0.0;
+  }
+  double jammedError(const Satellite& sat, double (*noise)(double)) {
+    return jamming > 0.0 ? jam_rng.normal(std::sqrt(jammedVar(sat, noise))) : 0.0;
+  }
+
   double satFault(const Satellite& sat, double t) const {
     const double fault_start = windowStart(s.sat_faults, t);
     return sat.prn == s.sat_fault_prn && fault_start >= 0.0 ? s.sat_fault_bias + s.sat_fault_rate * (t - fault_start) : 0.0;
@@ -860,9 +896,9 @@ struct AgentSim::State : NavChannel {
     if (s.gnss_scene_visibility) {
       const std::vector<SatObs> obs = observeSky(vehicle.truth().p, t);
       for (const SatObs& o : obs) {
-        if (!o.used) continue;
+        if (!o.used || !holds(o.sat)) continue;
         Rng& stream = sat_rng[static_cast<std::size_t>(o.sat.prn)];
-        double r = -o.sat.los.dot(apparent) + clock + stream.normal(range_sigma_true) + o.excess + satFault(o.sat, t);
+        double r = -o.sat.los.dot(apparent) + clock + stream.normal(range_sigma_true) + o.excess + satFault(o.sat, t) + jammedError(o.sat, rangeNoise);
         if (mp_true > 0.0) r += multipathError(o.sat, gap, stream, mp_true);
         sky.push_back(o.sat);
         rho.push_back(r);
@@ -872,15 +908,17 @@ struct AgentSim::State : NavChannel {
       }
     } else {
       sky = skyNow(t);
+      sky.erase(std::remove_if(sky.begin(), sky.end(), [&](const Satellite& sat) { return !holds(sat); }), sky.end());
       for (const Satellite& sat : sky) {
         double r = -sat.los.dot(apparent) + clock + gnss_rng.normal(range_sigma_true);
-        r += satFault(sat, t);
+        r += satFault(sat, t) + jammedError(sat, rangeNoise);
         if (mp_true > 0.0) r += multipathError(sat, gap, gnss_rng, mp_true);
         if (s.gnss_multipath > 0.0) var += sq(multipathSigma(sat)) / static_cast<double>(sky.size());  // one weight for all: the mean variance
         rho.push_back(r);
       }
     }
-    const GnssSolution sol = solveGnss(sky, rho, s.gnss_multipath > 0.0 ? std::sqrt(var) : s.gnss_range_sigma, s.raim, raim_excluded);
+    for (const Satellite& sat : sky) var += jammedVar(sat, rangeNoise) / static_cast<double>(sky.size());
+    const GnssSolution sol = solveGnss(sky, rho, s.gnss_multipath > 0.0 || jamming > 0.0 ? std::sqrt(var) : s.gnss_range_sigma, s.raim, raim_excluded);
     raimEvents(sol.ok, sol.excluded_prn, sol.held_out_nis, t,
                sol.used < 4 ? std::to_string(sol.used) + " satellites in view; GPS not used" : "fault not attributable; GPS not used");
     return sol;
@@ -909,17 +947,23 @@ struct AgentSim::State : NavChannel {
       e.prn[i] = sat.prn;
       e.los[i] = sat.los;
       e.range[i] = -sat.los.dot(apparent) + rx_clock.x() + stream.normal(range_sigma_true) + excess + satFault(sat, t) +
-                   multipathError(sat, gap, stream, mp_true);
+                   multipathError(sat, gap, stream, mp_true) + jammedError(sat, rangeNoise);
       e.range_sigma[i] = std::hypot(s.gnss_range_sigma, s.gnss_multipath > 0.0 ? widen * multipathSigma(sat) : 0.0);
-      e.rate[i] = -sat.los.dot(v) + rx_clock.y() + stream.normal(rate_sigma_true);
+      e.rate[i] = -sat.los.dot(v) + rx_clock.y() + stream.normal(rate_sigma_true) + jammedError(sat, rateNoise);
       e.rate_sigma[i] = s.gnss_rate_sigma;
+      if (jamming > 0.0) {
+        e.range_sigma[i] = std::sqrt(sq(e.range_sigma[i]) + jammedVar(sat, rangeNoise));
+        e.rate_sigma[i] = std::sqrt(sq(e.rate_sigma[i]) + jammedVar(sat, rateNoise));
+      }
     };
     if (s.gnss_scene_visibility) {
       for (const SatObs& o : observeSky(vehicle.truth().p, t)) {
-        if (o.used) push(o.sat, sat_rng[static_cast<std::size_t>(o.sat.prn)], o.excess);
+        if (o.used && holds(o.sat)) push(o.sat, sat_rng[static_cast<std::size_t>(o.sat.prn)], o.excess);
       }
     } else {
-      for (const Satellite& sat : skyNow(t)) push(sat, gnss_rng, 0.0);
+      for (const Satellite& sat : skyNow(t)) {
+        if (holds(sat)) push(sat, gnss_rng, 0.0);
+      }
     }
     for (NavChannel& spare : spares) spare.nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
     const GnssCheck c = nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
@@ -965,7 +1009,7 @@ struct AgentSim::State : NavChannel {
 
   bool gpsJammed(double t) const {
     return inAny(s.gps_outages, t) || (s.timing_model && inAny(s.correlated_outages, t)) ||
-           coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t);
+           (s.gnss_jamming ? sats_held < (s.gnss_tight ? 1 : 4) : coveredByAny(vehicle.truth().p.head<2>(), s.gps_jammers, t));
   }
   double deviceTime(double t) const { return t + s.device_clock_bias + s.device_clock_drift * t; }
 
@@ -1637,6 +1681,7 @@ bool AgentSim::State::step() {
     // Aiding measurements are taken at the end of this IMU interval.
     const long n = k + 1;
     const double tn = static_cast<double>(n) * dt;
+    if (s.gnss_jamming && n % gps_every == 0) listen(tn);
     const bool gps_available = !gpsJammed(tn);
 
     if (n % gps_every == 0 && gps_available) {
@@ -2302,6 +2347,10 @@ AgentStatus AgentSim::status() const {
   const auto& r = st_->row;
   AgentStatus a;
   a.gps = r.gps;
+  if (st_->s.gnss_jamming) {
+    a.jamming_db = st_->jamming_db;
+    a.satellites = st_->sats_held;
+  }
   a.vo = r.vo;
   a.link = r.link;
   a.gps_used = r.gps_used;

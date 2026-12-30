@@ -98,6 +98,8 @@ struct AgentStatus {
   double target_t = -1.0;  // s, when it was taken (< 0: none yet)
   Aids aids;
   double height = 0.0;  // m above the ground, by the altimeter
+  double jamming_db = 0.0;  // gnss_jamming: how far the receiver's noise is above its usual level, as it measures it
+  int satellites = -1;      // and how many satellites it follows (< 0: not modelled)
 };
 
 // One echo of the spinning lidar.
