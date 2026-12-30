@@ -50,6 +50,7 @@ void NavFilter::predict(const Vec3& accel, const Vec3& gyro, Scalar dt) {
   step.dt = dt;
   recycle(step);
   if (!clock_ring_.empty()) clock_ring_[next_] = {c_, Pcc_, Pxc_, GnssEpoch{}};
+  if (!map_ring_.empty()) map_ring_[next_] = map_;
   next_ = (next_ + 1) % ring_.size();
   size_ = std::min(size_ + 1, ring_.size());
   advance(accel, gyro, dt);
@@ -66,10 +67,31 @@ void NavFilter::advance(const Vec3& accel, const Vec3& gyro, Scalar dt) {
     Pcc_(0, 0) += sq(bias_rw_) * dt;
     Pcc_(1, 1) += sq(drift_rw_) * dt;
   }
+  if (!map_ring_.empty()) {
+    // It changes with the way flown, not with time.
+    const Scalar keep = std::exp(-x_.v.head<2>().norm() * dt / map_length_);
+    map_.cross = keep * (nav::denseTransition(nav::transition(x_, accel, gyro, dt, params_)) * map_.cross);
+    map_.error *= keep;
+    map_.var = sq(keep) * map_.var + (1 - sq(keep)) * sq(map_sigma_);
+  }
   propagate(accel, gyro, dt);
 }
 
 bool NavFilter::apply(const Measurement& m) {
+  if (!map_ring_.empty()) {
+    if (m.sensor == Sensor::TerrainHeight || m.sensor == Sensor::Lidar) return fuseHeight(m);
+    // As for the clock below: not measured, but it moves with the errors it is correlated with.
+    const MeasJac H = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis);
+    const MeasVec r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis));
+    const GainMat PHt = P_ * H.transpose();
+    const MeasMat S = H * PHt + m.R;
+    const Eigen::Matrix<Scalar, 1, Eigen::Dynamic, Eigen::RowMajor, 1, kMaxMeas> gain = map_.cross.transpose() * H.transpose() * S.inverse();
+    if (!correct(m)) return false;
+    map_.error += gain.dot(r);
+    map_.var -= (gain * S * gain.transpose())(0, 0);
+    map_.cross -= PHt * gain.transpose();
+    return true;
+  }
   if (clock_ring_.empty()) return correct(m);
   // The clock is not measured, but it moves with the navigation error it is correlated with:
   // its gain is Pcx H' S^-1, and the cross-covariance loses K S Kc'.
@@ -83,6 +105,32 @@ bool NavFilter::apply(const Measurement& m) {
   Pcc_ -= Kc * S * Kc.transpose();
   Pcc_ = 0.5 * (Pcc_ + Pcc_.transpose());
   Pxc_ -= PHt * Kc.transpose();
+  return true;
+}
+
+void NavFilter::enableMapError(Scalar sigma, Scalar length) {
+  if (!clock_ring_.empty()) throw std::logic_error("a map's error and tightly coupled GNSS cannot be estimated together");
+  map_sigma_ = sigma;
+  map_length_ = length;
+  map_ = {0, sq(sigma), VecN::Zero()};
+  map_ring_.assign(ring_.size(), map_);
+}
+
+bool NavFilter::fuseHeight(const Measurement& m) {
+  const VecN h = nav::jacobian(m.sensor, x_, params_, m.anchor, m.axis).transpose();
+  // A map that is too high by e predicts a height above ground that is too small by e, and a slanted beam by e over its slope.
+  const Scalar on_map = m.sensor == Sensor::Lidar ? -h(idx::P + 2) : Scalar(1);
+  const VecN PHt = P_ * h + on_map * map_.cross;
+  const Scalar mHt = map_.cross.dot(h) + on_map * map_.var;
+  const Scalar S = h.dot(PHt) + on_map * mHt + m.R(0, 0);
+  const Scalar r = nav::residual(m.sensor, m.z, nav::predict(m.sensor, x_, params_, m.anchor, m.axis))(0) - on_map * map_.error;
+  if (!(S > 0) || !accept(r * r / S, 1)) return false;
+  x_ = nav::boxPlus(x_, PHt * (r / S));
+  P_ -= PHt * PHt.transpose() / S;
+  P_ = 0.5 * (P_ + P_.transpose()).eval();
+  map_.error += mHt * r / S;
+  map_.var -= mHt * mHt / S;
+  map_.cross -= PHt * (mHt / S);
   return true;
 }
 
@@ -246,15 +294,18 @@ bool NavFilter::update(const Measurement& m) {
   const auto clock = c_;
   const auto clock_cov = Pcc_;
   const auto cross_cov = Pxc_;
+  const auto map = map_;
   x_ = ring_[i].x;
   P_ = ring_[i].P;
   if (!clock_ring_.empty()) c_ = clock_ring_[i].c, Pcc_ = clock_ring_[i].Pcc, Pxc_ = clock_ring_[i].Pxc;
+  if (!map_ring_.empty()) map_ = map_ring_[i];
   if (!apply(m)) {
     x_ = current;
     P_ = covariance;
     c_ = clock;
     Pcc_ = clock_cov;
     Pxc_ = cross_cov;
+    map_ = map;
     return false;
   }
   if (before) remember(*before, m);
@@ -267,6 +318,7 @@ bool NavFilter::update(const Measurement& m) {
       ClockStep& cs = clock_ring_[i];
       cs.c = c_, cs.Pcc = Pcc_, cs.Pxc = Pxc_;
     }
+    if (!map_ring_.empty()) map_ring_[i] = map_;
     advance(step.accel, step.gyro, step.dt);
     for (auto k = step.first; k; k = updates_[k].next) apply(updates_[k].measurement);
     if (!clock_ring_.empty() && clock_ring_[i].epoch.count > 0) fuseEpoch(clock_ring_[i].epoch);
@@ -319,6 +371,7 @@ void NavFilter::reset(const NavState& x, const MatN& P) {
   x_ = x;
   P_ = P;
   Pxc_.setZero();  // the new estimate owes nothing to the clock
+  map_ = {0, sq(map_sigma_), VecN::Zero()};
   next_ = 0;
   size_ = 0;
 }

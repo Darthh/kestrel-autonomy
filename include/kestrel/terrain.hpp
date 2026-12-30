@@ -8,6 +8,7 @@
 #include "kestrel/buildings.hpp"
 #include "kestrel/nav.hpp"
 #include "kestrel/rng.hpp"
+#include "kestrel/sensors.hpp"
 
 namespace kestrel {
 
@@ -26,6 +27,9 @@ bool gnssLineOfSight(const Terrain& terrain, const Vec3& receiver, const Vec3& l
 // is how far the terrain curves away from it over the fitting half-width (m, RMS).
 struct TerrainPlane {
   double c = 0.0, dn = 0.0, de = 0.0, misfit = 0.0;
+  // Of a map, m, 1-sigma: how wrong the height may be because the whole of it lies a little off, and because
+  // it only knows the ground at its posts.
+  double shifted = 0.0, between = 0.0;
 };
 
 // Smooth procedural terrain: a sum of plane waves with random directions and wavelengths
@@ -43,6 +47,16 @@ class Terrain {
   // Central differences over +-half_width: the slope seen across that area, not just at the point.
   TerrainPlane planeAt(double north, double east, double half_width) const;
 
+  // This ground as a map has it: sampled at posts, the whole of it shifted, with a height error that is much
+  // the same from one place to the next (the terrain_map_ figures of `made`). The map is right at `home`, where
+  // the drone stood on it and set its height. `stated` is how good the map says it is.
+  Terrain mapped(const SensorSpec& made, const SensorSpec& stated, const Vec2& home, std::uint64_t seed) const;
+  // m, 1-sigma: how wrong its heights may be. 0 for the ground itself.
+  double unsure() const { return std::sqrt(2.0) * error_; }  // its error here less that at home
+  // m, over which its error stays much the same, and between its posts.
+  double errorLength() const { return length_; }
+  double cell() const { return stated_cell_; }
+
  private:
   struct Wave {
     double kn = 0.0, ke = 0.0, phase = 0.0, amp = 0.0;
@@ -54,7 +68,17 @@ class Terrain {
   std::size_t side_ = 0;
   double step_ = 0.0;
   std::shared_ptr<const Buildings> buildings_;
+  // A map only: the ground it is of, and what is wrong with it.
+  std::shared_ptr<const Terrain> ground_;
+  std::vector<Wave> wrong_;
+  Vec2 off_ = Vec2::Zero();
+  double cell_ = 0.0, datum_ = 0.0;
+  double error_ = 0.0, length_ = 1.0, shift_ = 0.0, stated_cell_ = 0.0;  // as stated
 };
+
+// The noise to state for a map's height read every `step` metres of the way, when its error of `sigma` stays
+// much the same over `length` metres: reading the same mistake ten times does not make it ten times surer.
+double repeatedErrorSigma(double sigma, double length, double step);
 
 // The surface a vehicle follows to keep its height above hilly ground: never below the ground, and
 // no steeper than it can climb at speed, so it starts up before a steep hill and comes down after it.
@@ -90,6 +114,8 @@ class TerrainNav {
   bool active() const { return active_; }
 
   void predict(const Vec2& displacement, double sigma);
+  // Each particle learns the map's own error as it goes (terrain.unsure()), so what counts is the shape of the
+  // ground and not how high the map has it.
   void update(double measured_terrain_height, double sigma);
 
   Vec2 mean() const;
@@ -103,6 +129,8 @@ class TerrainNav {
   std::vector<Vec2> particles_;
   std::vector<double> weights_;
   std::vector<Vec2> scratch_;
+  std::vector<double> wrong_, wrong_scratch_;  // m, the map's error where each particle is
+  double wrong_var_ = 0.0, step_ = 0.0;        // m^2, alike for all of them; m moved since the last height
   bool active_ = false;
 };
 
