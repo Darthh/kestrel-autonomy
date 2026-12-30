@@ -155,6 +155,8 @@ struct Scenario {
   bool onboard_map = false;
   bool lidar_odometry = false;     // velocity from laying each turn of that lidar over the last ones (lidar_odometry.hpp)
   bool lidar_motion_comp = false;  // interpolate pose at each firing time during mapping sweeps
+  int lidar_rings = 13;            // its beams, one above the other, from 30 degrees below the level to 30 above
+  int lidar_columns = 0;           // how often it fires in a turn; 0: 180 for lidar_odometry, 60 for the map alone
   // Precision landing: "irlock" (a beacon's bearing) or "apriltag" (a tag's bearing and distance)
   // seen by a downward camera on the landing spot, a pad or the deck. Empty: off.
   std::string landing_target;

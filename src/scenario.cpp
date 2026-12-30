@@ -288,7 +288,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
-      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "radar_velocity", "lidar", "lidar_beams", "onboard_map", "lidar_odometry", "lidar_motion_comp", "landing_target",
+      "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "radar_velocity", "lidar", "lidar_beams", "onboard_map", "lidar_odometry", "lidar_motion_comp", "lidar_rings", "lidar_columns", "landing_target",
       "radar_altimeter", "altimeter_spoofs", "altimeter_spoof_rate", "altimeter_check", "buildings_surveyed"};
   for (const auto& [key, field] : kSensorKeys) {
     known.insert(key);
@@ -426,6 +426,8 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.onboard_map = integer(c, "onboard_map", 0, 0, 1) != 0;
   s.lidar_odometry = integer(c, "lidar_odometry", 0, 0, 1) != 0;
   s.lidar_motion_comp = integer(c, "lidar_motion_comp", 0, 0, 1) != 0;
+  s.lidar_rings = integer(c, "lidar_rings", s.lidar_rings, 2, 128);
+  s.lidar_columns = integer(c, "lidar_columns", s.lidar_columns, 0, 2048);
   s.landing_target = c.text("landing_target", "");
   s.radar_altimeter = integer(c, "radar_altimeter", 0, 0, 1) != 0;
   s.altimeter_spoofs = parseWindows(c, "altimeter_spoofs");
@@ -1028,7 +1030,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   need(s.gnss_pseudorange, "gnss_pseudorange", {"sat_faults"});
   need(s.airspeed, "airspeed", {"airspeed_faults"});
   need(s.ship, "ship", {"ship_turn_rate", "deck_broadcast_drop", "deck_glare_prob"});
-  need(s.onboard_map || s.lidar_odometry, "onboard_map or lidar_odometry", {"lidar_motion_comp"});
+  need(s.onboard_map || s.lidar_odometry, "onboard_map or lidar_odometry", {"lidar_motion_comp", "lidar_rings", "lidar_columns"});
 
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
   if (s.safety_monitor) {

@@ -140,9 +140,9 @@ def export_sensor_only(run: runner.Run, out: Path, scoring_out: Path | None = No
                        vo_samples: np.ndarray | None = None, gnss_obs: list[dict] | None = None) -> Path:
     """Export raw observations only (no truth, estimate, events or fault labels); write truth/labels separately.
 
-    The simulator writes no raw samples, so the caller passes them."""
+    The caller passes the samples: main() takes the IMU's from a flight that was recorded with kestrel_sim --sensors."""
     if not any(s is not None and len(s) for s in (imu_samples, vo_samples, gnss_obs)):
-        raise ValueError("no sensor samples to write: a run folder holds none, so pass imu_samples, vo_samples or gnss_obs to export_sensor_only()")
+        raise ValueError("no sensor samples to write: fly with kestrel_sim --sensors, or pass imu_samples, vo_samples or gnss_obs to export_sensor_only()")
     tel = run.telemetry
     t = tel["t"]
     ns = lambda s: int(round(float(s) * 1e9))  # noqa: E731
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", nargs="?", type=Path, help="a folder written by kestrel_sim")
     parser.add_argument("--scenario", help="run this scenario first instead of reading run_dir")
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--sensor-only", action="store_true", help="omit truth/estimate/events from the MCAP; refused for a run folder, which holds no raw sensor samples")
+    parser.add_argument("--sensor-only", action="store_true", help="only the raw IMU samples of a run folder that kestrel_sim --sensors wrote, without truth, estimate or events")
     parser.add_argument("--scoring-out", type=Path, help="separate JSON for truth and fault labels")
     parser.add_argument("-o", "--out", type=Path)
     args = parser.parse_args(argv)
@@ -203,8 +203,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give a run folder or --scenario")
     out = args.out or Path(f"{run.scenario}_{run.seed}.mcap")
     if args.sensor_only:
+        recorded = args.run_dir / "sensors/mav0/imu0/data.csv" if args.run_dir else None
+        imu = np.loadtxt(recorded, delimiter=",", ndmin=2) * [1e-9, 1, 1, 1, 1, 1, 1] if recorded and recorded.is_file() else None
         try:
-            export_sensor_only(run, out, args.scoring_out)
+            export_sensor_only(run, out, args.scoring_out, imu_samples=imu)
         except ValueError as e:
             parser.error(str(e))
     else:

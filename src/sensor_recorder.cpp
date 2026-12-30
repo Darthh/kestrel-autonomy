@@ -52,7 +52,9 @@ std::string imuYaml(const SensorSpec& spec) {
   const double root = std::sqrt(spec.imu_rate);  // from noise per sample to noise density
   std::ostringstream out;
   out << "sensor_type: imu\ncomment: simulated; body frame forward, right, down\n"
-      << mounting(Mat3::Identity()) << "rate_hz: " << spec.imu_rate << "\ngyroscope_noise_density: " << spec.gyro_noise / root
+      << mounting(Mat3::Identity()) << "rate_hz: " << spec.imu_rate
+      << std::scientific << std::setprecision(4)  // 2.0000e-05: many a YAML reader takes 2e-05 for a word
+      << "\ngyroscope_noise_density: " << spec.gyro_noise / root
       << "\ngyroscope_random_walk: " << spec.gyro_bias_rw << "\naccelerometer_noise_density: " << spec.accel_noise / root
       << "\naccelerometer_random_walk: " << spec.accel_bias_rw << "\n";
   return out.str();

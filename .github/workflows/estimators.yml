@@ -1,0 +1,85 @@
+# docs/SCOREBOARD.md explains it. To publish a run: gh run download RUN -n scoreboard -D docs/results && python benchmarks/estimators.py score
+name: Navigation scoreboard
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scoreboard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Each job flies the same seeds again: they are the same to the last bit, and quicker made than sent.
+  run:
+    name: ${{ matrix.program }} on ${{ matrix.flight }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: kiss_icp, flight: lidar_hall}
+          - {program: genz_icp, flight: lidar_hall}
+          - {program: rko_lio, flight: lidar_hall}
+          - {program: openvins, flight: camera_hills}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Kestrel's simulator
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF > /dev/null
+          cmake --build build --parallel --target kestrel_sim
+      - uses: actions/cache@v6
+        id: installed
+        with:
+          path: ~/programs
+          key: ${{ matrix.program }}-${{ hashFiles('benchmarks/estimators.sh', 'benchmarks/openvins_run.cpp') }}
+      - name: Install ${{ matrix.program }}
+        if: steps.installed.outputs.cache-hit != 'true'
+        run: bash benchmarks/estimators.sh ~/programs ${{ matrix.program }}
+      - name: The libraries that OpenVINS needs
+        if: matrix.program == 'openvins' && steps.installed.outputs.cache-hit == 'true'
+        run: bash benchmarks/estimators.sh ~/programs libraries
+      - name: Decode the photos that the drone's camera looks at
+        if: matrix.flight == 'camera_hills'
+        run: cd tools && ~/programs/bin/python -m kestrel_tools.atlas torrey-pines
+      - name: Fly and record
+        run: ~/programs/bin/python benchmarks/estimators.py fly runs --flight ${{ matrix.flight }}
+      - name: Let it find its way
+        run: |
+          ~/programs/bin/python benchmarks/estimators.py run runs ${{ matrix.program }}
+          if [ ${{ matrix.program }} = openvins ]; then ~/programs/bin/python benchmarks/estimators.py run runs openvins_alone; fi
+      - name: Its scores
+        if: ${{ !cancelled() }}
+        run: |
+          ~/programs/bin/python benchmarks/estimators.py score runs | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf runs/*/*/sensors
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: path-${{ matrix.program }}-${{ matrix.flight }}
+          path: runs
+
+  score:
+    name: Score
+    needs: run
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: path-*
+          path: runs
+          merge-multiple: true
+      - name: Score every path
+        run: |
+          pip3 install --break-system-packages --quiet numpy
+          python3 benchmarks/estimators.py score runs --out estimators.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scoreboard
+          path: estimators.json

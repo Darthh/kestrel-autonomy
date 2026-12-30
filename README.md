@@ -333,6 +333,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | [Windows app](docs/APP.md) | Installing it, how fast it is, how it works and how to build it |
 | [Station guide](docs/COMMAND.md) | Using Kestrel Command: the operator display, handoffs, building an exercise, the aircraft, recordings and run comparison. |
 | [Against other simulators](docs/BENCHMARKS.md) | The same flights in PX4 with Gazebo, RotorPy and Project AirSim: physics, surveys, losing GPS, speed and installing. |
+| [Navigation scoreboard](docs/SCOREBOARD.md) | KISS-ICP, GenZ-ICP, RKO-LIO and OpenVINS finding their way on Kestrel Autonomy's flights, and how to add your own program. |
 | [Recorded flight benchmarks](docs/RECORDINGS.md) | Compare real and simulated IMU drift, inspect holdouts and reproduce each score. |
 | [Technical reference](docs/REFERENCE.md) | Every capability, scenario table, integration and tool, in depth. |
 | [Design notes](docs/DESIGN.md) | Filter equations, Jacobians and design decisions. |
