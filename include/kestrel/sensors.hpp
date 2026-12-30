@@ -49,6 +49,11 @@ struct SensorSpec {
   double radar_sigma = 0.1;         // m/s, Doppler noise of a point
   double radar_angle_sigma = 2.0;   // degrees per axis, noise of a point's direction
   double radar_mount_error = 0.5;   // degrees, 1-sigma per axis: how well the radar's direction in the airframe is known
+  // The elevation map the drone carries, against the ground (Terrain::mapped). All zero: it is exact.
+  double terrain_map_error = 0.0;    // m, 1-sigma height error, alike over terrain_map_length
+  double terrain_map_length = 150.0; // m, distance over which that error falls to 1/e of itself in common
+  double terrain_map_cell = 0.0;     // m between its posts; 0: as fine as the ground
+  double terrain_map_shift = 0.0;    // m, 1-sigma per axis: the whole map lies this far off
   // Precision-landing camera (scenario key landing_target); see landing_target.hpp.
   double target_rate = 20.0;     // Hz, frames
   double target_latency = 0.05;  // s, frame capture to sighting

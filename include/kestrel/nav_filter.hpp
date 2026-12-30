@@ -79,6 +79,16 @@ class NavFilter {
   // false every range is fused untested.
   GnssCheck updateGnss(GnssEpoch epoch, int hold_out = -1, bool raim = true);
 
+  // Heights against a terrain map that is itself wrong. enableMapError() adds the map's height error under the drone
+  // (m, + where the map is too high) as one more state beside the 21, with its cross-covariance, for every filter
+  // variant alike. It stays much the same over `length` metres of the way, with `sigma` in the long run, so the heights
+  // teach the filter what it is, and what then fixes the position is the shape of the ground. TerrainHeight and Lidar
+  // measurements are fused with it here, linearly. Nothing changes until called.
+  // shortcut: not together with enableClock(), whose states would need a cross-covariance with this one.
+  void enableMapError(Scalar sigma, Scalar length);
+  Scalar mapError() const { return map_.error; }
+  Scalar mapErrorSigma() const { return std::sqrt(map_.var); }
+
   const NavState& state() const { return x_; }
   const MatN& cov() const { return P_; }
   const FilterParams& params() const { return params_; }
@@ -93,6 +103,7 @@ class NavFilter {
   bool apply(const Measurement& m);
   void advance(const Vec3& accel, const Vec3& gyro, Scalar dt);  // propagate(), plus the clock
   void fuseEpoch(const GnssEpoch& e);  // the ranges and rates, sequentially, no RAIM
+  bool fuseHeight(const Measurement& m);  // against a map with an error
 
   FilterParams params_;
   NavState x_;
@@ -135,6 +146,14 @@ class NavFilter {
     GnssEpoch epoch;  // fused after this step (count 0: none)
   };
   std::vector<ClockStep> clock_ring_;
+
+  struct MapError {
+    Scalar error = 0, var = 0;
+    VecN cross = VecN::Zero();  // with the navigation errors
+  };
+  MapError map_;
+  Scalar map_sigma_ = 0, map_length_ = 1;  // map_sigma_ 0: off
+  std::vector<MapError> map_ring_;         // beside ring_, like the clock's
 };
 
 // Error-state Kalman filter (Sola 2017). With params.iterations > 1 the update is iterated

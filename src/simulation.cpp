@@ -304,6 +304,13 @@ Terrain terrainFor(const Scenario& s, const AtlasSite* site) {
   return terrain;
 }
 
+std::shared_ptr<const Terrain> mapFor(const std::shared_ptr<const Terrain>& ground, const SensorSpec& made, const SensorSpec& stated,
+                                      const Scenario& s, std::uint64_t seed) {
+  const auto exact = [](const SensorSpec& m) { return m.terrain_map_error == 0.0 && m.terrain_map_cell == 0.0 && m.terrain_map_shift == 0.0; };
+  if (exact(made) && exact(stated)) return ground;
+  return std::make_shared<const Terrain>(ground->mapped(made, stated, Vec2(s.home[0], s.home[1]), seed));
+}
+
 }  // namespace
 
 SafetyLimits safetyLimits(const Scenario& s) {
@@ -325,21 +332,22 @@ struct AgentSim::State : NavChannel {
         truth_spec(scenario.sensor_mismatch ? scenario.truth_sensors : scenario.sensors),
         rng(seed), site(siteFor(scenario)),
         terrain_owner(std::make_shared<const Terrain>(terrainFor(scenario, site.get()))), terrain(*terrain_owner),
+        map_owner(mapFor(terrain_owner, truth_spec, spec, scenario, scene_seed + 127)), map(*map_owner),
         vehicle(truth_spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
-        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale, bodyDrag(scenario))), tan(terrain, kTerrainParticles, seed + 17), mission(s),
+        params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale, bodyDrag(scenario))), tan(map, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
     if (s.buildings || s.onboard_map) {
       if (s.buildings_surveyed) {
-        mission.setMap(terrain_owner);
+        mission.setMap(map_owner);
       } else {
-        Terrain bare = terrain;
+        Terrain bare = map;
         bare.setBuildings(nullptr);
         mission.setMap(std::make_shared<const Terrain>(std::move(bare)));
       }
     }
     if (s.radar_altimeter) radar.emplace(seed + 97);
-    if (s.terrain_follow) mission.followTerrain(terrain);
-    if (s.safe_landing) mission.setLandingMap(terrain_owner);
+    if (s.terrain_follow) mission.followTerrain(map);
+    if (s.safe_landing) mission.setLandingMap(map_owner);
     if (s.onboard_map) obstacles.emplace(Vec2(s.home[0], s.home[1]));
     map_lidar_rng = Rng(seed + 83);
     if (s.lidar_odometry) {
@@ -371,6 +379,9 @@ struct AgentSim::State : NavChannel {
       shutter.emplace(frames, std::make_shared<const PhotoGround>(loadPhotoGround(atlasFolder(s.map_source.substr(6)))), site, s.light, seed + 107);
       camera_nav.emplace(frames, site, params.gyro_noise);
       params.history += static_cast<int>(0.5 * spec.imu_rate / spec.vo_rate);  // a velocity is that of the time between two frames
+      // How far off the ground is comes from the map, so what the map has wrong there is the camera's scale, and changes along the way.
+      const double wrong = map.unsure() / s.altitude;
+      params.scale_rw = std::hypot(params.scale_rw, wrong * std::sqrt(2.0 * s.cruise_speed / map.errorLength()));
     }
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
@@ -415,6 +426,7 @@ struct AgentSim::State : NavChannel {
     if (s.coop_localization) params.peer_ranges = s.agents - 1;
     nav = makeFilter(s.filter, params, x0, P0);
     if (s.spoof_monitor) reference = makeFilter("eskf", params, x0, P0);
+    if (s.terrain_nav && map.unsure() > 0.0) nav->enableMapError(map.unsure(), map.errorLength());
     if (s.gnss_tight) nav->enableClock(300.0, 2.0, kClockBiasRw, kClockDriftRw);  // learnt from the first epochs
     for (int unit = 1; unit < s.nav_channels; ++unit) {
       NavChannel& c = spares.emplace_back();
@@ -486,10 +498,25 @@ struct AgentSim::State : NavChannel {
   SensorSpec truth_spec;  // simulated measurement parameters (equals spec unless sensor_mismatch)
   Rng rng;
   std::shared_ptr<const AtlasSite> site;
+  // The noise to state for a height of the map read `ahead` metres from under the drone, when `heights` a second are read there.
+  // The filter learns how far the map is off in height below it. It does not learn how much that differs further on, or where
+  // the drone really is, nor that the whole map lies to one side, nor what is between its posts. It meets each of those again
+  // and again on its way.
+  double mapNoise(const TerrainPlane& plane, double heights, double ahead) const {
+    if (&map == &terrain) return 0.0;
+    const double step = nav->state().v.head<2>().norm() / heights;
+    const double away = sq(ahead) + nav->cov().topLeftCorner<2, 2>().trace();  // m^2
+    const double elsewhere = map.unsure() * std::sqrt(1.0 - std::exp(-2.0 * away / sq(map.errorLength())));
+    const double between = plane.between > 0.0 ? repeatedErrorSigma(plane.between, map.cell(), step) : 0.0;
+    return std::hypot(repeatedErrorSigma(std::hypot(plane.shifted, elsewhere), map.errorLength(), step), between);
+  }
+
   // Shared and never changed, so a copied State (a checkpoint) keeps its vehicle and terrain
   // navigator pointing at a surface that outlives either copy.
   std::shared_ptr<const Terrain> terrain_owner;
   const Terrain& terrain;
+  std::shared_ptr<const Terrain> map_owner;  // and what the drone has of it: the same, or a worse one
+  const Terrain& map;
   Vehicle vehicle;
   FilterParams params;
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
@@ -1311,7 +1338,7 @@ void AgentSim::State::turnLidar(double t) {
       const double range = echo ? hit.distance + map_lidar_rng.normal(truth_spec.lidar_sigma) : std::numeric_limits<double>::quiet_NaN();
       const Vec3 end = ep_fire + (echo ? range : spec.lidar_range) * (eq_fire.toRotationMatrix() * dir);
       // The ground and the surveyed buildings are on the map already.
-      const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
+      const bool known = echo && (-end.z() < map.height(end.x(), end.y()) + kGround + 2.0 * map.unsure() ||
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
       sweep.push_back({end, echo && !known});
       if (turns) turn.echoes.emplace_back(x.q.toRotationMatrix().transpose() * (range * (eq_fire.toRotationMatrix() * dir) - (1.0 - u) * turn_path));  // NaN without an echo
@@ -1364,9 +1391,9 @@ void AgentSim::State::mapObstacles(ObstacleMap& found, const std::vector<Obstacl
   const std::vector<Building> blocks = found.blocks();
   all.insert(all.end(), blocks.begin(), blocks.end());
   believed = std::make_shared<const Buildings>(std::move(all));
-  Terrain map = terrain;
-  map.setBuildings(believed);
-  mission.setMap(std::make_shared<const Terrain>(std::move(map)));
+  Terrain known = map;
+  known.setBuildings(believed);
+  mission.setMap(std::make_shared<const Terrain>(std::move(known)));
   applyLimits();
 }
 
@@ -1775,7 +1802,7 @@ bool AgentSim::State::step() {
       if (camera_nav) {
         const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
         const double position_sigma = std::sqrt(nav->cov().topLeftCorner<2, 2>().trace() / 2);
-        if (const auto& v = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), position_sigma, terrain)) {
+        if (const auto& v = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), position_sigma, map)) {
           seen = voMeasurement(v->v, 1.0, vo_stamp_steps + static_cast<int>(vo_every / 2));
           seen->R = v->cov;
         }
@@ -1908,7 +1935,7 @@ bool AgentSim::State::step() {
     if (n % range_every == 0) {
       if (radar) lookDown(*radar, tn);
       if (const double range = groundRange(); std::isfinite(range)) height_agl += 0.3 * (range - height_agl);
-      else height_agl = -nav->state().p.z() - terrain.height(nav->state().p.x(), nav->state().p.y());  // by the map, until it can see again
+      else height_agl = -nav->state().p.z() - map.height(nav->state().p.x(), nav->state().p.y());  // by the map, until it can see again
     }
     if (camera && n % camera_every == 0 && height_agl > 10.0) {
       const Vec2 drift(s.target_drift[0], s.target_drift[1]);
@@ -1919,8 +1946,8 @@ bool AgentSim::State::step() {
         camera->setTargets(std::move(now));
       }
       const int before = tracker.confirmed();
-      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain), tn);
-      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain), tn);
+      tracker.update(camera->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain, &map), tn);
+      thermal_tracker.update(thermal->observe(vehicle.truth().p, vehicle.truth().q, nav->state(), nav->cov(), nullptr, &terrain, &map), tn);
       if (tracker.confirmed() > before) {
         events.push_back({tn, "target_confirmed", std::to_string(tracker.confirmed()) + " confirmed so far"});
       }
@@ -1972,8 +1999,9 @@ bool AgentSim::State::step() {
           reacquire("horizontal uncertainty too large for the local terrain slope");
         } else if (const double range = groundRange(); std::isfinite(range)) {
           const Vec3& p = nav->state().p;
-          const TerrainPlane plane = terrain.planeAt(p.x(), p.y(), std::max(2.0, sigma_h));
-          const Measurement m = terrainHeightMeasurement(range, std::hypot(spec.range_sigma, plane.misfit),
+          const TerrainPlane plane = map.planeAt(p.x(), p.y(), std::max(2.0, sigma_h));
+          const double straight_down = kTerrainHeightRate + (s.lidar ? spec.lidar_rate / s.lidar_beams : 0.0);  // one lidar beam looks there too
+          const Measurement m = terrainHeightMeasurement(range, std::hypot(std::hypot(spec.range_sigma, plane.misfit), mapNoise(plane, straight_down, 0.0)),
                                                          plane.c, plane.dn, plane.de);
           for (NavChannel& c : spares) c.nav->update(m);
           if (nav->update(m)) {
@@ -2048,7 +2076,7 @@ bool AgentSim::State::step() {
         const double true_height = -x.p.z() - terrain.height(x.p.x(), x.p.y());
         MapImage img;
         if (camera_nav) {
-          img = camera_nav->overhead(nav->state(), terrain, kOverheadCell);
+          img = camera_nav->overhead(nav->state(), map, kOverheadCell);
         } else {
           img = renderMapImage(ground, map_cam, x.p.head<2>(), true_height, heading_error, map_rng);
           img.gsd *= height_agl / true_height;  // the matcher scales the image by the measured height
@@ -2131,7 +2159,8 @@ bool AgentSim::State::step() {
           const NavState& x = c.nav->state();
           const Vec3 d = range * (x.q.toRotationMatrix() * lidarBeam(beam, s.lidar_beams));
           const double sigma_h = std::sqrt(0.5 * c.nav->cov().topLeftCorner<2, 2>().trace());
-          const TerrainPlane plane = terrain.planeAt(x.p.x() + d.x(), x.p.y() + d.y(), std::max(2.0, sigma_h));
+          TerrainPlane plane = map.planeAt(x.p.x() + d.x(), x.p.y() + d.y(), std::max(2.0, sigma_h));
+          plane.shifted = mapNoise(plane, kTerrainHeightRate + spec.lidar_rate, d.head<2>().norm());  // every beam passes over the same ground
           if (const auto m = lidarMeasurement(range, lidarBeam(beam, s.lidar_beams), plane, spec.lidar_sigma, x)) c.nav->update(*m);
         });
       }
