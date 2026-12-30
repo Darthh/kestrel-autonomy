@@ -50,7 +50,9 @@ jobs:
       - name: Fly and record
         run: ~/programs/bin/python benchmarks/estimators.py fly runs --flight ${{ matrix.flight }}
       - name: Let it find its way
-        run: ~/programs/bin/python benchmarks/estimators.py run runs ${{ matrix.program }}
+        run: |
+          ~/programs/bin/python benchmarks/estimators.py run runs ${{ matrix.program }}
+          if [ ${{ matrix.program }} = openvins ]; then ~/programs/bin/python benchmarks/estimators.py run runs openvins_alone; fi
       - name: Its scores
         if: ${{ !cancelled() }}
         run: |

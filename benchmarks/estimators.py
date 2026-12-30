@@ -39,7 +39,8 @@ PROGRAMS = {
     "rko_lio": {"label": "[RKO-LIO](https://github.com/PRBonn/rko_lio) 0.4.3", "uses": "lidar, IMU", "sensor": "lidar0", "level": True},
     "kiss_icp": {"label": "[KISS-ICP](https://github.com/PRBonn/kiss-icp) 1.3.0", "uses": "lidar", "sensor": "lidar0", "level": False},
     "genz_icp": {"label": "[GenZ-ICP](https://github.com/cocel-postech/genz-icp) 0.3.2", "uses": "lidar", "sensor": "lidar0", "level": False},
-    "openvins": {"label": "[OpenVINS](https://github.com/rpng/open_vins) 2.7", "uses": "camera, IMU", "sensor": "cam0", "level": True},
+    "openvins": {"label": "[OpenVINS](https://github.com/rpng/open_vins) 2.7, told its speed at the start", "uses": "camera, IMU", "sensor": "cam0", "level": True},
+    "openvins_alone": {"label": "OpenVINS 2.7, starting by itself", "uses": "camera, IMU", "sensor": "cam0", "level": True},
 }
 FLU = np.diag([1.0, -1.0, -1.0])  # Kestrel's axes point forward, right and down; these programs expect forward, left and up
 
@@ -115,9 +116,14 @@ def rko_lio(recording):
         yield ns * 1e-9, odometry.pose()
 
 
-def openvins(recording):
-    """Its own settings for the EuRoC recordings, with this drone's one camera and IMU. It must start in the air: this drone never stands
-    still. The motion in the picture that tells it so depends on the lens, as its settings say, and is scaled from EuRoC's to this one."""
+def openvins_alone(recording):
+    yield from openvins(recording, told=False)
+
+
+def openvins(recording, told=True):
+    """Its own settings for the EuRoC recordings, with this drone's one camera and IMU, and three that depend on the flight:
+    it may start in the air, for this drone never stands still; the motion in the picture that tells it whether it does is scaled
+    to this lens; and it may use what is further away than 60 m, or it would see nothing at all from 120 m up."""
     import yaml
 
     home = Path(sys.prefix) / "openvins"
@@ -128,6 +134,13 @@ def openvins(recording):
         settings, n = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", settings)
         if n != 1:
             raise ValueError(f"OpenVINS has no setting {key}")
+    settings += "\nfi_max_dist: 1000.0\n"
+    start = []
+    if told:
+        truth, begin = np.loadtxt(recording / "truth.tum"), FLIGHTS[recording.parent.name]["start"]
+        i = int(np.argmin(np.abs(truth[:, 0] - begin)))
+        speed = (truth[i + 1, 1:4] - truth[i - 1, 1:4]) / (truth[i + 1, 0] - truth[i - 1, 0])
+        start = [" ".join(f"{v:.9g}" for v in (*truth[i], *speed))]
     imu = (home / "config/kalibr_imu_chain.yaml").read_text()
     for key in ("accelerometer_noise_density", "accelerometer_random_walk", "gyroscope_noise_density", "gyroscope_random_walk"):
         imu = re.sub(rf"(?m)^(  {key}:).*$", rf"\1 {about['imu0'][key]:.4e}", imu)
@@ -140,7 +153,7 @@ def openvins(recording):
         for name, text in (("estimator_config.yaml", settings), ("kalibr_imu_chain.yaml", imu), ("kalibr_imucam_chain.yaml", chain)):
             (Path(folder) / name).write_text(text)
         out = Path(folder) / "out.tum"
-        done = subprocess.run([str(home / "openvins_run"), f"{folder}/estimator_config.yaml", str(recording / "sensors"), str(out)],
+        done = subprocess.run([str(home / "openvins_run"), f"{folder}/estimator_config.yaml", str(recording / "sensors"), str(out), *start],
                               capture_output=True, text=True)
         for row in np.loadtxt(out, ndmin=2) if out.is_file() and out.stat().st_size else ():
             pose = np.eye(4)
