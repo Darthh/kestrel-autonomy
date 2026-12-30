@@ -146,6 +146,11 @@
       <section id="map" aria-label="Map of the area" hidden>
         <canvas id="chart" role="img" aria-label="The area from above, north up, with your place and the angle you see"></canvas>
         <div class="zoom"><button type="button" data-zoom="0.6" aria-label="Zoom in" title="Zoom in">+</button><button type="button" data-zoom="1.6667" aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-map>Close</button></div>
+        <div id="waters" hidden>
+          <button type="button" id="borders" aria-pressed="true">Borders</button>
+          <p><i></i>Border <i class="limit"></i>12 nautical miles</p>
+          <p id="whose" role="status"></p>
+        </div>
       </section>
       <dialog id="hangar" aria-labelledby="hangar-title">
         <form method="dialog">
@@ -183,7 +188,8 @@
           >Photos, terrain and lidar: USGS.
           <span id="sources" hidden
             >Cuba and the sea: modified Copernicus Sentinel data 2023–2026 and Copernicus DEM. Heights in Havana:
-            <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings</a>, CC BY 4.0.</span
+            <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings</a>, CC BY 4.0. Borders at sea:
+            <a href="https://www.marineregions.org/" target="_blank" rel="noopener">Flanders Marine Institute</a>, CC BY 4.0.</span
           >
           Map data:
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>,

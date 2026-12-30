@@ -1,4 +1,6 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
+import { readBorders, whose } from "./beam-borders.ts";
+import type { Borders } from "./beam-borders.ts";
 import { Cockpit } from "./beam-cockpit.ts";
 import { BeamCamera } from "./beam-effects.ts";
 import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
@@ -226,6 +228,18 @@ function names() {
   $("company").hidden = !labels.marks.some(({ kind }) => kind === "company");
 }
 
+let borders: Promise<Borders | null> | undefined;
+/** Put the borders on the large map, or take them away. They come with the map's first use. */
+async function claim(on = $("borders").getAttribute("aria-pressed") === "true") {
+  $("borders").setAttribute("aria-pressed", String(on));
+  borders ??= readBorders(scene.area.path).catch((error) => (console.warn(error), (borders = undefined), null));
+  const known = await borders;
+  chart.borders = $("borders").getAttribute("aria-pressed") === "true" ? known : null;
+  $("waters").hidden = !known;
+  mapped = 0;
+  redraw();
+}
+
 /** When the maps were last drawn. */
 let mapped = 0;
 /** One's own place on the maps: the aircraft, or else what the camera looks at. */
@@ -240,6 +254,10 @@ function here({ forward, lens }: Shot, now: number) {
   mini.centre(me.x, me.y);
   mini.draw(me);
   chart.draw(me);
+  if (chart.borders && !$("map").hidden) {
+    const at = whose(chart.borders, me.x, me.y, scene.wet(me.x, me.y))?.text ?? "";
+    if ($("whose").textContent !== at) $("whose").textContent = at;
+  } else $("whose").textContent = "";
 }
 /** The compass, for where the picture looks. */
 function bearings({ forward }: Shot) {
@@ -254,7 +272,10 @@ function bearings({ forward }: Shot) {
 /** Open or close the large map, on M. A flight goes on below it. */
 function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
-  if (open && FLORIDA) chart.centre(self().x, self().y); // it is higher than the map can show at once
+  if (open && FLORIDA) {
+    chart.centre(self().x, self().y); // it is higher than the map can show at once
+    void claim();
+  }
   $("mini").hidden = open;
   for (const button of document.querySelectorAll("[data-map][aria-pressed]")) button.setAttribute("aria-pressed", String(open));
   mapped = 0;
@@ -294,6 +315,7 @@ function charted() {
     redraw();
   };
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-map]")) button.onclick = () => unfold();
+  $("borders").onclick = () => void claim($("borders").getAttribute("aria-pressed") !== "true");
   // Before the cockpit hears it, where Escape leaves the flight.
   addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase(),

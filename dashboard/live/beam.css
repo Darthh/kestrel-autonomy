@@ -73,6 +73,12 @@ footer a{color:inherit}
 #mini .zoom button{min-width:28px;min-height:28px;padding:0}
 #chart{touch-action:none;cursor:grab}
 #chart:active{cursor:grabbing}
+#waters{position:absolute;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 14px;max-width:calc(100% - 130px);padding-left:12px;background:#0b0b0cd9;font:600 11px/1.3 var(--mono);pointer-events:none}
+#waters p{margin:0;color:#fff}
+#whose{order:-1}
+#waters button{order:3;min-height:36px;padding:0 10px;pointer-events:auto}
+#waters i{display:inline-block;width:22px;margin:0 6px 3px 0;border-top:3px dashed #ffd34d;vertical-align:middle}
+#waters .limit{margin-left:12px;border-top:1px dashed #fff}
 #flight{position:absolute;inset:0;pointer-events:none}
 #flight dl{display:flex;gap:1px;background:var(--edge-hi)}
 #flight dl div{min-width:104px;padding:8px 14px;background:#0b0b0ce0}

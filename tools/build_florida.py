@@ -922,6 +922,38 @@ def merge(cache):
     print(f"{len(heads)} parts of the skyline, {len(models)} models, tiles {np.bincount(found.ravel())}")
 
 
+MARINE = "https://geo.vliz.be/geoserver/MarineRegions/wfs"
+WATERS = ("United States", "Cuba", "Bahamas")
+
+
+def borders():
+    """borders.json: the waters of each country to 12 nautical miles off its coast, the international waters beyond them, and the agreed lines
+    between the countries, in metres on the map. From the Flanders Marine Institute's Maritime Boundaries Geodatabase."""
+    def layer(name):
+        rows = ask(MARINE, params=dict(service="WFS", version="1.0.0", request="GetFeature", typeName="MarineRegions:" + name, outputFormat="application/json",
+                                       bbox=f"{BOX[0]},{BOX[1]},{BOX[2]},{BOX[3]}")).json()["features"]
+        near, whole = shapely.box(*BOX), shapely.box(-WIDE / 2, -HIGH / 2, WIDE / 2, HIGH / 2)
+        for row in rows:
+            shape = shapely.intersection(shapely.make_valid(shapely.geometry.shape(row["geometry"])), near)
+            shape = shapely.transform(shapely.segmentize(shape, 0.02), lambda p: np.column_stack(city.convert("EPSG:4326", p[:, 0], p[:, 1], around(0, 0))))
+            yield row["properties"], shapely.simplify(shapely.intersection(shapely.make_valid(shape), whole), 40)
+
+    def rings(shape):
+        parts = [p for p in shapely.get_parts(shape) if p.geom_type == "Polygon" and p.area > 1e6]
+        return [np.rint(np.asarray(r.coords)[:-1]).astype(int).ravel().tolist() for p in parts for r in (p.exterior, *(i for i in p.interiors if shapely.Polygon(i).area > 2e7))]
+    near = {row["territory1"]: shape for row, shape in layer("eez_12nm") if row["territory1"] in WATERS}
+    zone = {row["territory1"]: shape for row, shape in layer("eez") if row["territory1"] in WATERS}
+    lines = [(row, part) for row, shape in layer("eez_boundaries") if row["territory2"] in WATERS for part in shapely.get_parts(shapely.line_merge(shape))]
+    beyond = {}
+    for name in WATERS:  # what lies behind a country's baselines, such as Cuba's bays, is its own water too
+        *inner, beyond[name] = sorted((p for p in shapely.get_parts(shapely.difference(zone[name], near[name].buffer(60))) if p.geom_type == "Polygon"), key=lambda p: p.area)
+        near[name] = shapely.simplify(shapely.union_all([near[name].buffer(150), *(p.buffer(150) for p in inner)]).buffer(-150), 40)
+    data = dict(waters=[dict(name=name, rings=rings(near[name])) for name in WATERS], beyond=[dict(name=name, rings=rings(beyond[name])) for name in WATERS],
+                lines=[dict(between=sorted((row["territory1"], row["territory2"])), points=np.rint(np.asarray(part.coords)).astype(int).ravel().tolist()) for row, part in lines if part.length > 500])
+    (DEST / "borders.json").write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+    print(f"borders: {(DEST / 'borders.json').stat().st_size // 1024} KB, " + ", ".join(f"{' and '.join(row['between'])} {len(row['points']) // 2}" for row in data["lines"]))
+
+
 @once("coarse.npy")
 def coarse(cache):
     """The ground STEP metres apart in decimetres, over the whole map."""
@@ -1008,12 +1040,12 @@ def photos_from_afar(cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
-    parser.add_argument("stages", nargs="*", choices=["sources", "ground", "squares", "merge", "dress", "pictures"], help="default: all; merge dresses the towns too")
+    parser.add_argument("stages", nargs="*", choices=["sources", "ground", "squares", "merge", "dress", "pictures", "borders"], help="default: all; merge dresses the towns too")
     parser.add_argument("--only", nargs="*", default=[], metavar="RRCC", help="only these squares")
     parser.add_argument("--keep-pictures", action="store_true", help="rebuild everything but the photos")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
-    cache, stages = args.cache.resolve(), args.stages or ["sources", "ground", "squares", "merge", "pictures"]
+    cache, stages = args.cache.resolve(), args.stages or ["sources", "ground", "squares", "merge", "pictures", "borders"]
     DEST.mkdir(parents=True, exist_ok=True)
     if "sources" in stages:
         overture(cache)
@@ -1039,6 +1071,8 @@ def main():
     if "pictures" in stages:
         photos_of_fours(cache)
         photos_from_afar(cache)
+    if "borders" in stages:
+        borders()
 
 
 if __name__ == "__main__":
