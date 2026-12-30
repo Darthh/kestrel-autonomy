@@ -116,14 +116,15 @@ def rko_lio(recording):
 
 
 def openvins(recording):
-    """Its own settings for the EuRoC recordings, with this drone's one camera and IMU. It must start in the air: this drone never stands still."""
+    """Its own settings for the EuRoC recordings, with this drone's one camera and IMU. It must start in the air: this drone never stands
+    still. The motion in the picture that tells it so depends on the lens, as its settings say, and is scaled from EuRoC's to this one."""
     import yaml
 
     home = Path(sys.prefix) / "openvins"
     about = {name: yaml.safe_load((recording / f"sensors/mav0/{name}/sensor.yaml").read_text()) for name in ("cam0", "imu0")}
     settings = (home / "config/estimator_config.yaml").read_text()
     for key, value in {"use_stereo": "false", "max_cameras": 1, "init_dyn_use": "true", "gravity_mag": 9.80665, "num_opencv_threads": 1,
-                       "init_dyn_mle_max_threads": 1, "verbosity": '"WARNING"'}.items():
+                       "init_dyn_mle_max_threads": 1, "init_max_disparity": f"{10 * float(about['cam0']['intrinsics'][0]) / 458.654:.2f}", "verbosity": '"WARNING"'}.items():
         settings, n = re.subn(rf"(?m)^{key}:.*$", f"{key}: {value}", settings)
         if n != 1:
             raise ValueError(f"OpenVINS has no setting {key}")
@@ -174,7 +175,7 @@ def run(runs, name):
                     place = FLU @ pose[:3, 3] if PROGRAMS[name]["sensor"] == "lidar0" else pose[:3, 3]
                     lines.append(" ".join(f"{v:.9g}" for v in (t, *place, *quaternion(world))))
             except Exception as error:  # what it managed until then still counts
-                failed = True
+                failed = failed or not lines
                 print(f"{name} on {flight} {recording.name}: {type(error).__name__}: {error}", file=sys.stderr)
             seconds = time.perf_counter() - start
             (recording / f"{name}.tum").write_text("\n".join([f"# {seconds:.1f} s of computing", *lines]) + "\n")
