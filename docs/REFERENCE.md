@@ -654,20 +654,26 @@ Hills help. On a survey of the same place flown 25 m over the ground, a drone wa
 
 ### Finding the jammer
 
-With `gps_jammers_known = 0` nobody tells the drones where the jammers are. Each notes every 50 m how loud it hears the jamming, tells the others by radio, and works out for itself where it comes from. Loudness has no direction, and the power is not known either: along a straight line a jammer to the left sounds like one to the right. So a drone tries every place on a grid, asks of each how well some power would explain all that was heard, and names a place only when the others are ruled out (to within 100 m, 1σ). Hills muffle the jammer on some of the ways, and the drone reckons with those on its own map. Routes then go round the place as round a known jammer. `jammer_found` is in the events, and the place in `summary.json` or `swarm.json`.
+With `gps_jammers_known = 0` nobody tells the drones where the jammers are. Each notes every 50 m how loud it hears the jamming, tells the others by radio, and works out for itself where it comes from. Loudness has no direction, and the power is not known either: along a straight line a jammer to the left sounds like one to the right. So a drone tries every place on a grid, asks of each how well some power would explain all that was heard, and names a place only when the others are ruled out (to within 100 m, 1σ) and its next look agrees. Hills muffle the jammer on some of the ways, and the drone reckons with those on its own map. Routes then go round the place as round a known jammer. `jammer_found` is in the events, and the place in `summary.json` or `swarm.json`.
 
-| One jammer in a survey of 800 by 900 m, 12 flights each | Known to the first drone after | Off in the end, rms | Within 3σ |
+| One jammer in a survey of 800 by 900 m, 12 flights each | Place named after | Off in the end, rms | Honest all the way |
 | --- | --- | --- | --- |
-| 1 drone | 338 s | 54 m | 12 of 12 |
-| 2 drones | 78 s | 13 m | 24 of 24 |
-| **3 drones** | **71 s** | **9 m** | 36 of 36 |
-| 5 drones | 71 s | 11 m | 60 of 60 |
-| 3 drones, hills 25 m high | 73 s | 9 m | 36 of 36 |
-| The same, with an elevation map as wrong as a real one | 58 s | 9 m | 30 of 36 |
+| 1 drone | 366 s | 53 m | – |
+| 2 drones | 91 s | 13 m | 100 % |
+| **3 drones** | **86 s** | **10 m** | 99.7 % |
+| 5 drones | 76 s | 11 m | 100 % |
+| 3 drones, hills 25 m high | 91 s | 2 m | 100 % |
+| The same, with an elevation map as wrong as a real one | 96 s | 10 m | 83 % |
 
-Two mistakes were found on the way, and each has a test now. A drone that thought of open country put a jammer among hills 98 m off and was sure of it to 20 m. And a drone that left out its oldest readings when it had too many forgot the loud ones from near the jammer, and lost it on the way home.
+"Honest" is the share of all looks over the whole flight in which the jammer was within three times the stated sigma of the named place. Among hills the finder was then flown once over 30 flights with other seeds and five other places that played no part in making it: 1,942 of 1,945 looks were honest, and in the end every drone was within 5 m.
 
-**Limits.** One jammer that stands still on the ground: two at once, or one on a truck, do not fit one place, and the drones then say nothing or grow unsure. With a wrong elevation map they are somewhat too sure of themselves. The jammer is plain noise; there is no pulsed or sweeping one, and no antenna that turns its back on it. The figures are those of textbooks and of no real receiver. Without `gnss_pseudorange` the circle stays a circle, on the map of the live station too.
+Three mistakes were found on the way, and each has a test now:
+
+- A drone that thought of open country put a jammer among hills 98 m off and was sure of it to 20 m.
+- A drone that left out its oldest readings when it had too many forgot the loud ones from near the jammer, and lost it on the way home.
+- Among hills several places can explain what was heard so far. The finder followed only the best of a coarse look, and three drones held a place 392 m off to be right to 7 m, for minutes. In the end they were right, so scores taken at the end did not show it. Now it looks closely at ten places, weighs them against each other, and names one when two sure looks in a row agree.
+
+**Limits.** One jammer that stands still on the ground: two at once, or one on a truck, do not fit one place, and the drones then say nothing or grow unsure. With a wrong elevation map they are too sure of themselves in one look of six, and may hold a wrong place for a while. The jammer is plain noise; there is no pulsed or sweeping one, and no antenna that turns its back on it. The figures are those of textbooks and of no real receiver. Without `gnss_pseudorange` the circle stays a circle, on the map of the live station too.
 
 ### Radio link budget
 
