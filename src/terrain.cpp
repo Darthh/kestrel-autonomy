@@ -35,7 +35,49 @@ double Terrain::surface(double north, double east) const {
   return buildings_ ? std::max(ground, buildings_->roof(north, east)) : ground;
 }
 
+Terrain Terrain::mapped(const SensorSpec& made, const SensorSpec& stated, const Vec2& home, std::uint64_t seed) const {
+  Terrain map;
+  map.ground_ = std::make_shared<const Terrain>(*this);
+  map.buildings_ = buildings_;
+  Rng rng(seed);
+  map.off_ = made.terrain_map_shift * Vec2(rng.normal(), rng.normal());
+  map.cell_ = made.terrain_map_cell;
+  // Many waves with normally distributed wave numbers add up to an error whose correlation is exp(-(d / length)^2).
+  constexpr int kWaves = 24;
+  const double k = std::sqrt(2.0) / made.terrain_map_length;
+  if (made.terrain_map_error > 0.0) {
+    for (int i = 0; i < kWaves; ++i) map.wrong_.push_back({rng.normal(k), rng.normal(k), 2.0 * kPi * rng.uniform(), made.terrain_map_error * std::sqrt(2.0 / kWaves)});
+  }
+  map.error_ = stated.terrain_map_error;
+  map.length_ = stated.terrain_map_length;
+  map.shift_ = stated.terrain_map_shift;
+  map.stated_cell_ = stated.terrain_map_cell;
+  map.datum_ = map.height(home.x(), home.y()) - height(home.x(), home.y());
+  return map;
+}
+
+double repeatedErrorSigma(double sigma, double length, double step) {
+  const double phi = std::exp(-step / length);
+  return sigma * std::sqrt((1.0 + phi) / std::max(1e-9, 1.0 - phi));
+}
+
 double Terrain::height(double north, double east) const {
+  if (ground_) {
+    double h = -datum_;
+    for (const auto& w : wrong_) h += w.amp * std::sin(w.kn * north + w.ke * east + w.phase);
+    const double n = north + off_.x(), e = east + off_.y();
+    if (!(cell_ > 0.0)) return h + ground_->height(n, e);
+    // A smooth curve through the posts (Catmull-Rom). Over these hills straight lines would be wrong 2.5 times as far.
+    const double n0 = std::floor(n / cell_), e0 = std::floor(e / cell_);
+    const auto weights = [](double u) {
+      return std::array<double, 4>{((2.0 - u) * u - 1.0) * u / 2.0, ((3.0 * u - 5.0) * u * u + 2.0) / 2.0, ((4.0 - 3.0 * u) * u + 1.0) * u / 2.0, (u - 1.0) * u * u / 2.0};
+    };
+    const auto wn = weights(n / cell_ - n0), we = weights(e / cell_ - e0);
+    for (std::size_t a = 0; a < 4; ++a) {
+      for (std::size_t b = 0; b < 4; ++b) h += wn[a] * we[b] * ground_->height((n0 + static_cast<double>(a) - 1.0) * cell_, (e0 + static_cast<double>(b) - 1.0) * cell_);
+    }
+    return h;
+  }
   if (!grid_.empty()) {
     // Clamp off-map samples at the border. Never extrapolate a mountain slope.
     const double last = static_cast<double>(side_ - 1);
@@ -104,6 +146,13 @@ TerrainPlane Terrain::planeAt(double north, double east, double half_width) cons
   p.de = (he - hw) / (2.0 * w);
   p.c = h0 - p.dn * north - p.de * east;
   p.misfit = std::sqrt(0.5 * (sq(0.5 * (hn + hs) - h0) + sq(0.5 * (he + hw) - h0)));
+  p.shifted = shift_ * std::hypot(p.dn, p.de);
+  if (stated_cell_ > 0.0) {
+    // How far the ground bends in half a cell. The smooth curve through the posts misses about 0.3 of that.
+    const double c = 0.5 * stated_cell_;
+    const double n = 0.5 * (height(north + c, east) + height(north - c, east)) - h0, e = 0.5 * (height(north, east + c) + height(north, east - c)) - h0;
+    p.between = 0.3 * std::hypot(n, e);
+  }
   return p;
 }
 
@@ -177,25 +226,43 @@ std::shared_ptr<const Terrain> FollowSurface::flattened(const Buildings* buildin
 
 TerrainNav::TerrainNav(const Terrain& terrain, int particles, std::uint64_t seed)
     : terrain_(terrain), rng_(seed), particles_(static_cast<std::size_t>(particles)),
-      weights_(static_cast<std::size_t>(particles)), scratch_(static_cast<std::size_t>(particles)) {}
+      weights_(static_cast<std::size_t>(particles)), scratch_(static_cast<std::size_t>(particles)),
+      wrong_(static_cast<std::size_t>(particles)), wrong_scratch_(static_cast<std::size_t>(particles)) {}
 
 void TerrainNav::start(const Vec2& north_east, const Mat2& cov) {
   const Eigen::LLT<Mat2> llt(cov + Mat2::Identity() * 1.0);
   const Mat2 L = llt.matrixL();
   for (auto& p : particles_) p = north_east + L * Vec2(rng_.normal(), rng_.normal());
   std::fill(weights_.begin(), weights_.end(), 1.0 / static_cast<double>(weights_.size()));
+  std::fill(wrong_.begin(), wrong_.end(), 0.0);
+  wrong_var_ = sq(terrain_.unsure());
+  step_ = 0.0;
   active_ = true;
 }
 
 void TerrainNav::predict(const Vec2& displacement, double sigma) {
+  step_ += displacement.norm();
   for (auto& p : particles_) p += displacement + Vec2(rng_.normal(sigma), rng_.normal(sigma));
 }
 
 void TerrainNav::update(double measured_terrain_height, double sigma) {
+  // The map's error changes along the way: a first-order Gauss-Markov process, one Kalman filter per particle. The gain
+  // is the same for all, and nothing without a stated error.
+  const double keep = std::exp(-step_ / terrain_.errorLength()), stated = sq(terrain_.unsure());
+  step_ = 0.0;
+  double gain = 0.0, spread = sigma;
+  if (stated > 0.0) {
+    const double var = sq(keep) * wrong_var_ + (1.0 - sq(keep)) * stated;
+    spread = std::sqrt(var + sq(sigma));
+    gain = var / sq(spread);
+    wrong_var_ = (1.0 - gain) * var;
+  }
   double total = 0.0;
   for (std::size_t i = 0; i < particles_.size(); ++i) {
-    const double e = terrain_.height(particles_[i].x(), particles_[i].y()) - measured_terrain_height;
-    weights_[i] *= std::exp(-0.5 * sq(e / sigma)) + 1e-300;
+    wrong_[i] *= keep;
+    const double e = terrain_.height(particles_[i].x(), particles_[i].y()) - wrong_[i] - measured_terrain_height;
+    wrong_[i] += gain * e;
+    weights_[i] *= std::exp(-0.5 * sq(e / spread)) + 1e-300;
     total += weights_[i];
   }
   for (auto& w : weights_) w /= total;
@@ -209,8 +276,10 @@ void TerrainNav::update(double measured_terrain_height, double sigma) {
   for (std::size_t i = 0; i < particles_.size(); ++i, u += 1.0 / n) {
     while (u > cumulative && j + 1 < particles_.size()) cumulative += weights_[++j];
     scratch_[i] = particles_[j];
+    wrong_scratch_[i] = wrong_[j];
   }
   particles_.swap(scratch_);
+  wrong_.swap(wrong_scratch_);
   std::fill(weights_.begin(), weights_.end(), 1.0 / n);
 }
 

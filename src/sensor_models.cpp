@@ -125,7 +125,7 @@ std::optional<Measurement> lidarMeasurement(double range, const Vec3& axis, cons
   Measurement m;
   m.sensor = Sensor::Lidar;
   m.z = MeasVec::Constant(1, range);
-  m.R = MeasMat::Constant(1, 1, sq(sigma) + sq(plane.misfit / den));
+  m.R = MeasMat::Constant(1, 1, sq(sigma) + sq(plane.misfit / den) + sq(plane.shifted / den));
   m.anchor = Vec3(plane.c, plane.dn, plane.de);
   m.axis = axis;
   return m;
