@@ -312,7 +312,6 @@ function charted() {
 function fleet() {
   const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y), water: (x: number, y: number) => scene.wet(x, y) };
   const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
-  $("compete").hidden = !COURSES[AREA].length;
   cockpit = new Cockpit(scene, world, COURSES[AREA], begin, () => {
     const { flight } = cockpit;
     const flying = !$("flight").hidden;

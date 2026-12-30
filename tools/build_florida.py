@@ -949,8 +949,6 @@ def main():
         merge(cache)
     if "pictures" in stages:
         pictures(cache)
-    city.DEST = ROOT
-    city.sums()
 
 
 if __name__ == "__main__":

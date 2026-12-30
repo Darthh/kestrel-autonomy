@@ -1308,10 +1308,10 @@ def surroundings(cache):
 
 
 def sums():
-    """SHA256SUMS, by which an installed kestrel_tools checks what it downloads."""
+    """SHA256SUMS, by which an installed kestrel_tools checks what it downloads. It never asks for Florida Sim's files."""
     # Git may have given a checked-out .json the line ends of Windows.
     data = lambda path: path.read_bytes().replace(b"\r\n", b"\n") if path.suffix == ".json" else path.read_bytes()
-    lines = [f"{hashlib.sha256(data(path)).hexdigest()}  {path.relative_to(DEST).as_posix()}" for path in sorted(DEST.glob("*/*"))]
+    lines = [f"{hashlib.sha256(data(path)).hexdigest()}  {path.relative_to(DEST).as_posix()}" for path in sorted(DEST.glob("*/*")) if not path.parent.name.startswith("florida")]
     (DEST / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 

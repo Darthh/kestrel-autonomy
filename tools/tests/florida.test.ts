@@ -1,0 +1,67 @@
+// Florida Sim's map: 248 x 296 km of mostly sea, of which only the tiles where people live have files of their own.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { Area, TILE } from "../../dashboard/live/beam-area.ts";
+import { LANDMARKS } from "../../dashboard/live/beam-labels.ts";
+import { tours } from "../../dashboard/live/beam-tours.ts";
+
+const live = new URL("../../dashboard/live/", import.meta.url);
+globalThis.fetch = (async (path: string) => new Response(readFileSync(new URL(path, live)))) as typeof fetch;
+const area = await Area.read("florida"),
+  there = (file: string) => existsSync(new URL(file, live)),
+  tileAt = (x: number, y: number) => area.tile(Math.floor((x + area.meta.size[0] / 2) / TILE), Math.floor((area.meta.size[1] / 2 - y) / TILE)),
+  RUNWAYS = { "Homestead Air Reserve Base": [25.48855, -80.38357], "Key West International Airport": [24.55612, -81.75955], "José Martí International Airport": [22.98914, -82.40908] } as const;
+
+test("the map reaches from Homestead to Havana, some 330 km", () => {
+  const [north, south] = [area.place(...RUNWAYS["Homestead Air Reserve Base"]), area.place(23.1352, -82.3598)];
+  assert.ok(area.has(...north) && area.has(...south));
+  const far = Math.hypot(north[0] - south[0], north[1] - south[1]);
+  assert.ok(far > 320_000 && far < 335_000, `${far}`);
+});
+
+test("every file that the page may ask for is there, and no others", () => {
+  const wanted = new Set(["site.json", "height.i16", "water.png", "whole.webp", "whole-small.webp", "city.bin", "landmarks.bin"].map((name) => area.path + name));
+  let sea = 0;
+  for (let row = 0; row < area.rows; row++)
+    for (let col = 0; col < area.cols; col++) {
+      const kind = area.kind(area.tile(col, row));
+      if (!kind) sea++;
+      else wanted.add(area.file("mid", Math.floor(col / 4), Math.floor(row / 4)));
+      if (kind === 1 || kind === 2) for (const file of ["far", "block", "detail"] as const) wanted.add(area.file(file, col, row));
+      if (kind === 2) wanted.add(area.file("photo", col, row));
+    }
+  assert.ok(sea > 0.8 * area.cols * area.rows);
+  assert.deepEqual([...wanted].filter((file) => !there(file)), []);
+  assert.deepEqual(readdirSync(new URL(area.path, live)).filter((name) => !wanted.has(area.path + name)), []);
+  // Cloudflare takes 20,000 files for the whole site, and none over 25 MiB.
+  assert.ok(wanted.size < 5500, `${wanted.size}`);
+  for (const file of wanted) assert.ok(readFileSync(new URL(file, live)).length < 25 * 2 ** 20, file);
+});
+
+test("runways lie on level, dry ground, and the strait is water", async () => {
+  for (const [name, at] of Object.entries(RUNWAYS)) {
+    const [x, y] = area.place(...at),
+      coarse = area.height(x, y);
+    assert.equal(area.wet(x, y), undefined, "not loaded yet");
+    await area.block(tileAt(x, y));
+    assert.equal(area.wet(x, y), false, name);
+    assert.ok(Math.abs(area.height(x, y) - coarse) < 4, `${name}: ${area.height(x, y)} m, and ${coarse} m from afar`);
+    for (const d of [-150, 150]) assert.ok(Math.abs(area.height(x + d, y) - area.height(x, y)) < 4, name);
+  }
+  assert.equal(area.height(0, -40_000), 0);
+  const [x, y] = area.place(24.5585, -81.8125); // the harbour of Key West
+  await area.block(tileAt(x, y));
+  assert.equal(area.wet(x, y), true);
+  area.leave(tileAt(x, y));
+  assert.equal(area.wet(x, y), undefined);
+});
+
+test("one AI pilot flies round Key West and the other round Havana", () => {
+  const spot = (name: string) => {
+    const place = area.place(...LANDMARKS.find((l) => l.name === name)!.at);
+    return area.has(...place) ? place : null;
+  };
+  const pilots = tours(spot, Date.UTC(2026, 11, 30));
+  assert.deepEqual(pilots.map(({ stops }) => Math.sign(stops[0][1])), [1, -1]);
+});

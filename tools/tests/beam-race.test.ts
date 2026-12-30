@@ -86,7 +86,7 @@ async function world(name: string, courses: Course[]): Promise<World & { area: A
         for (const dx of [-600, 0, 600]) for (const dy of [-600, 0, 600]) tiles.add(area.tile(Math.floor((x + dx + area.meta.size[0] / 2) / TILE), Math.floor((area.meta.size[1] / 2 - y - dy) / TILE)));
       }
     });
-  const blocks = await Promise.all([...tiles].filter(area.kind).map((tile) => area.block(tile)));
+  const blocks = await Promise.all([...tiles].filter(area.built).map((tile) => area.block(tile)));
   const all = [...blocks.map((b) => b.part), ...(await area.districts())].map((part) => ({ part, solid: new Blocks(part.city, part.span) }));
   const parts: World["parts"] = (x, y) => all.flatMap(({ part, solid }) => (Math.max(Math.abs(x - part.x), Math.abs(y - part.y)) < part.span / 2 ? solid.parts(x - part.x, y - part.y) : []));
   return { area, half: area.meta.size.map((v) => v / 2) as [number, number], ground: (x, y) => area.height(x, y), parts };
