@@ -59,7 +59,11 @@ int countEvents(const std::vector<Event>& events, const std::string& kind) {
 }
 
 Maybe timeOf(const Event* e) { return e != nullptr ? Maybe(e->t) : std::nullopt; }
-Maybe startOf(const std::vector<Window>& windows) { return windows.empty() ? std::nullopt : Maybe(windows.front().start); }
+// When the first of them began, whatever order they are written in.
+Maybe startOf(const std::vector<Window>& windows) {
+  const auto first = std::min_element(windows.begin(), windows.end(), [](const Window& a, const Window& b) { return a.start < b.start; });
+  return first == windows.end() ? std::nullopt : Maybe(first->start);
+}
 
 // A premature alarm is a failed timing check, even if another alarm follows.
 Metric delay(const Event* e, const Maybe& start) {
@@ -390,7 +394,6 @@ Metrics runMetrics(const Scenario& s, const RunResult& r, const std::vector<Flig
 
   std::vector<Window> imu_windows = s.gyro_stuck;
   imu_windows.insert(imu_windows.end(), s.gyro_offsets.begin(), s.gyro_offsets.end());
-  const auto first_imu = std::min_element(imu_windows.begin(), imu_windows.end(), [](const Window& a, const Window& b) { return a.start < b.start; });
   const Event* const motor_failed = firstEvent(r.events, "motor_failure");
   const Event* const motor_detected = firstEvent(r.events, "motor_failure_detected");
   const Event* const rth = firstEvent(r.events, "rth");
@@ -418,7 +421,7 @@ Metrics runMetrics(const Scenario& s, const RunResult& r, const std::vector<Flig
   m["wind_rmse"] = metric(rms(wind));
   m["spoof_detect_delay"] = delay(firstEvent(r.events, "gps_spoof_detected"), startOf(s.gps_spoofs));
   m["imu_fault_delay"] = delay(firstEvent(r.events, "imu_fault"), startOf(s.gyro_stuck));
-  m["nav_switch_delay"] = delay(firstEvent(r.events, "nav_channel_switch"), first_imu == imu_windows.end() ? std::nullopt : Maybe(first_imu->start));
+  m["nav_switch_delay"] = delay(firstEvent(r.events, "nav_channel_switch"), startOf(imu_windows));
   m["motor_fdi_delay"] = delay(motor_detected, timeOf(motor_failed));
   m["motor_isolated_right"] = motor_failed != nullptr && motor_detected != nullptr && rotorOf(*motor_failed) == rotorOf(*motor_detected);
   m["motor_false_alarms"] = false_alarms;
@@ -543,7 +546,9 @@ std::vector<Check> checkFlight(const Config& config, const Metrics& metrics, boo
   }
   std::vector<Check> checks;
   for (const Rule* rule = begin; rule != end; ++rule) {
-    if (config.has(std::string(kPrefix) + rule->name)) checks.push_back(judge(*rule, config, metrics));
+    const std::string key = std::string(kPrefix) + rule->name;
+    if (!config.has(key) || (rule->kind == Kind::Contains && split(config.text(key, "")).empty())) continue;  // no event named, nothing checked
+    checks.push_back(judge(*rule, config, metrics));
   }
   return checks;
 }

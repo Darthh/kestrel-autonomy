@@ -47,6 +47,30 @@ jobs:
           pip install -r requirements.txt
           python -m pytest -q
 
+  # What the other jobs skip: they have neither PyTorch nor a recorded flight.
+  learner:
+    name: Learned pilot, and an aircraft fitted to a real flight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build the simulator and the Python module
+        run: |
+          pip install -r requirements.txt warp-lang
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF -DKESTREL_PYTHON=ON -DPython_EXECUTABLE=$(which python)
+          cmake --build build --parallel 4
+      - name: Train, fly and fit
+        env:
+          PYTHONPATH: tools:build
+        run: |
+          python -c "import kestrel_py, torch, warp"  # without one of them the tests would be skipped again
+          python -m kestrel_tools.flightlog --sample px4
+          python -m pytest -v tools/tests/test_mass_flight.py tools/tests/test_fitlog.py
+
   sanitizers:
     name: AddressSanitizer + UBSan
     runs-on: ubuntu-latest

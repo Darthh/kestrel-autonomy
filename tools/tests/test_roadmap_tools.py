@@ -1,11 +1,11 @@
-"""Tests for Release 3 calibration/replay/failure-search tools and Release 4 benchmark SDK."""
+"""Tests for Release 3 calibration/replay tools and Release 4 benchmark SDK."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import math
-import shlex
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +16,6 @@ from kestrel_tools import (
     allan_variance,
     calibration,
     clock_analysis,
-    failure_search,
     mcap_export,
     noise_identification,
     recordings,
@@ -43,18 +42,33 @@ def test_allan_calibration_profiles_and_noise_identification(tmp_path: Path):
     assert math.isfinite(params["white_noise"]) and params["white_noise"] > 0.0
     assert params["bias_instability"] > 0.0
 
+    assert params["random_walk"] is None, "20 s of white noise shows no bias drift"
+
     prof = calibration.calibrate_stationary(imu, 200.0, name="bench_imu", frozen=True)
     assert 0.02 < prof.accel_noise < 0.1
     assert 0.0008 < prof.gyro_noise < 0.004
     out = sensor_profiles.save_profile(prof, tmp_path / "profile.json")
     loaded = sensor_profiles.load_profile(out)
-    assert loaded.frozen and len(loaded.to_scenario_overrides()) == 4
+    assert loaded == prof and [o.partition("=")[0] for o in loaded.to_scenario_overrides()] == ["accel_noise", "gyro_noise"]
     with pytest.raises(PermissionError):
         sensor_profiles.save_profile(prof, out)
 
     cmp_res = noise_identification.identify_noise(imu, _stationary_imu(seed=2), 200.0)
     assert cmp_res["adev_log_rmse"] < 0.25
     assert 0.8 < cmp_res["accel_std_ratio"] < 1.25
+
+
+def test_bias_drift_is_measured_where_the_log_shows_it():
+    imu = _stationary_imu(rate_hz=50.0, seconds=300.0)
+    imu[:, 4:6] += np.cumsum(np.random.default_rng(3).normal(0.0, 0.02 / math.sqrt(50.0), (len(imu), 2)), axis=0)  # two axes of three
+    prof = calibration.calibrate_stationary(imu, 50.0)
+    assert 0.01 < prof.accel_bias_rw < 0.04 and prof.gyro_bias_rw is None
+
+
+def test_noise_ratio_is_not_hidden_by_gravity():
+    recorded, noisier = _stationary_imu(seed=1), _stationary_imu(seed=2)
+    noisier[:, 4:7] = (noisier[:, 4:7] - [0.0, 0.0, 9.81]) * 3.0 + [0.0, 0.0, 9.81]
+    assert 2.8 < noise_identification.identify_noise(recorded, noisier, 200.0)["accel_std_ratio"] < 3.2
 
 
 def test_clock_analysis_recovers_offset_drift_and_delay():
@@ -111,21 +125,6 @@ def test_continuous_replay_runs_beyond_five_seconds(tmp_path: Path):
     assert out[0, 0] == 0.0 and out[-1, 0] >= 9.9
 
 
-def test_failure_search_persists_manifest_and_repro(tmp_path: Path):
-    report = failure_search.search_failures("nominal", tmp_path / "fs", trials=1, master_seed=7, max_error_m=0.0)
-    assert len(report["failures"]) == 1
-    case_dirs = list((tmp_path / "fs" / "failures").iterdir())
-    assert len(case_dirs) == 1
-    manifest = json.loads((case_dirs[0] / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["telemetry_sha256"] and manifest["build_commit"]
-    assert (case_dirs[0] / "repro.sh").is_file()
-    assert (case_dirs[0] / "telemetry.csv").is_file()
-    repro_line = (case_dirs[0] / "repro.sh").read_text(encoding="utf-8").splitlines()[1]
-    tokens = shlex.split(repro_line)
-    assert tokens[0] == str(runner.find_sim("kestrel_sim"))
-    assert "--seed" in tokens and "--out" in tokens
-
-
 def test_benchmark_keeps_gps_off_to_the_end_of_the_flight():
     assert Benchmark("sea_search")._base_overrides() == ["gps_outages=0-900"]
     assert Benchmark("accel_fault")._base_overrides() == ["gps_outages=0-600"]  # the simulator's own default
@@ -140,6 +139,41 @@ def test_benchmark_keeps_gps_off_to_the_end_of_the_flight():
 def test_benchmark_outcome_labels(outcome, events, label):
     run = runner.Run("any", 1, {"outcome": outcome}, {}, [{"t": 1.0, "kind": k, "detail": ""} for k in events], {})
     assert bench_mod._classify_outcome(run) == label
+
+
+def test_confidence_intervals_of_few_seeds_use_students_t():
+    assert bench_mod._mean_ci95([2.0, None]) == {"mean": 2.0, "ci95_low": None, "ci95_high": None, "n": 1}
+    three = bench_mod._mean_ci95([1.0, 2.0, 3.0])
+    assert three["ci95_high"] - 2.0 == pytest.approx(4.303 / math.sqrt(3)) and three["n"] == 3
+    many = bench_mod._mean_ci95([0.0, 1.0] * 20)
+    assert many["ci95_high"] - 0.5 == pytest.approx(2.0227 * np.std([0.0, 1.0] * 20, ddof=1) / math.sqrt(40), rel=1e-3)
+
+
+def test_peak_memory_is_the_simulators_own_or_unknown():
+    ballast = np.ones(200 * 2**20, np.uint8)  # what this process holds is not the simulator's
+    row, = Benchmark(scenario="nominal", seeds=1).add_estimator("kestrel_eskf").run().rows
+    assert ballast.all() and row["status"] == "ok"
+    assert 1.0 < row["peak_memory_mb"] < 200.0 if sys.platform == "linux" else row["peak_memory_mb"] is None
+
+
+def test_a_failure_becomes_a_row_and_the_rest_is_still_reported(tmp_path: Path, capsys):
+    def second_flight_breaks(mcap, scoring):
+        if json.loads(scoring.read_text(encoding="utf-8"))["seed"] == 2:
+            raise RuntimeError("lost its features")
+        return {"outcome": "completed", "ate_rmse_m": 1.5}
+
+    suite = Benchmark(scenario="nominal", seeds=3, track="sensor_replay", duration=2.0, sensor_samples=lambda run: {"gnss_obs": [{"t": 0.0}]})
+    result = suite.add_estimator("shaky", second_flight_breaks).add_estimator("mute", lambda mcap, scoring: None).run()
+    assert [r["status"] for r in result.rows] == ["ok", "failed", "ok"] + ["failed"] * 3
+    assert result.rows[1]["reason"] == "RuntimeError: lost its features"
+    shaky, mute = result.summary["shaky"], result.summary["mute"]
+    assert (shaky["status"], shaky["total_runs"], shaky["failed_runs"], shaky["ate_rmse_m"]["mean"]) == ("ok", 2, 1, 1.5)
+    assert mute["status"] == "failed"
+    assert "| shaky | ok (1 failed) | 2 |" in (result.generate_report(tmp_path / "replay") / "report.md").read_text(encoding="utf-8")
+
+    refused = ["--seeds", "1", "--duration", "-5", "--estimators", "kestrel_eskf", "--out", str(tmp_path / "refused")]
+    assert bench_mod.main(refused) == 1 and "InvalidScenario" in capsys.readouterr().err
+    assert json.loads((tmp_path / "refused" / "benchmark.json").read_text(encoding="utf-8"))["runs"][0]["status"] == "failed"
 
 
 def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
@@ -182,9 +216,6 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
     assert bench_mod.main(["--scenario", "urban_canyon", "--seeds", "1", "--duration", "5",
                            "--estimators", "kestrel_eskf", "--out", str(tmp_path / "bench_cli")]) == 0
     assert (tmp_path / "bench_cli" / "benchmark.json").is_file()
-    assert failure_search.main(["--scenario", "nominal", "--trials", "1", "--max-error", "0",
-                                "--out", str(tmp_path / "fs_cli")]) == 0
-    assert (tmp_path / "fs_cli" / "failure_search.json").is_file()
     fit_imu = _stationary_imu(seed=10)
     unseen_imu = _stationary_imu(seed=11)
     frozen = calibration.calibrate_stationary(fit_imu, 200.0, frozen=True)

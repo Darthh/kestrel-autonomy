@@ -55,14 +55,15 @@ def test_cobs_round_trip():
 
 
 def test_device_ignores_frames_with_insane_values(feed):
-    """Frames with a good CRC but NaN, a negative dt or sigma, or an impossible delay change nothing."""
+    """Frames with a good CRC but NaN, a number no sensor gives, a negative dt or sigma, or an impossible delay change nothing."""
     def frame(kind: int, *values: float) -> bytes:
         body = bytes([kind]) + struct.pack(f"<{len(values)}d", *values)
         return cobs_encode(body + struct.pack("<H", hil.crc16(body))) + b"\0"
 
     nan = float("nan")
     bad = (frame(1, nan, 0, 0, -9.8, 0, 0, 0) + frame(1, -0.005, 0, 0, -9.8, 0, 0, 0) + frame(2, 0, 0, 0, -1.5, 3.0)
-           + frame(3, 30.0, 0.0) + frame(4, nan, 0.03) + frame(5, 1, 0, 0, 0.1, 1e10))
+           + frame(3, 30.0, 0.0) + frame(4, nan, 0.03) + frame(5, 1, 0, 0, 0.1, 1e10)
+           + frame(1, 0.005, 0, 0, 1e200, 0, 0, 0) + frame(1, 0.005, 0, 0, -9.8, 1e200, 0, 0) + frame(2, 0, 0, 0, 1e200, 3.0))
     wire = hil.run_device(bad + (feed / "frames.bin").read_bytes())
     result = hil.compare(hil.decode_estimates(wire), feed / "reference.csv")
     assert result["estimates"] == result["reference"] > 0

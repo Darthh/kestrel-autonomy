@@ -53,7 +53,7 @@ export function workload(rec: Recorder, k: number, id: number, c: CoverageStats)
           '" style="opacity:' +
           (d < 0 ? 0.4 : 1) +
           ";background:" +
-          (colors[d >= 0 ? d : o] || "var(--edge)") +
+          (colors[(d >= 0 ? d : o) % colors.length] || "var(--edge)") +
           '"></i>'
       )
       .join("") +

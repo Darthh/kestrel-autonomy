@@ -2,6 +2,7 @@
 import type { Vec3 } from "./beam-model.ts";
 import { drawCompass } from "./compass.ts";
 import { burst, shining } from "./explosion.ts";
+import { changes } from "./motion.ts";
 import { countdown } from "./touchdown.ts";
 import { ALERTS, BOX, CELL, DECK, FOOT, KNOT, NM, Patrol, apart, bearing, clamp, compass, fleet, wrap } from "./vbat-model.ts";
 import type { Auto, Hands, Status, Track } from "./vbat-model.ts";
@@ -602,11 +603,12 @@ function finish() {
 }
 
 let last = performance.now();
+const changed = changes();
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if ((window.frameElement as HTMLElement | null)?.hidden) return; // another tab of the station is open
+  if ((window.frameElement as HTMLElement | null)?.hidden) return void changed(); // another tab of the station is open
   const asked = hands(dt);
   if (!paused) {
     const span = dt * (["launch", "landing", "crashed"].includes(patrol.phase) || !briefed() ? 1 : rate),
@@ -619,10 +621,13 @@ function frame(now: number) {
   if (alongside > shown.alongside || alarmed > shown.alarmed) rate = 1;
   Object.assign(shown, { alongside, alarmed });
 
-  fit(scenery, 1.5);
-  scene.draw(shot());
-  drawOverlay();
-  drawRadar(now);
+  // Every step and every command brings a new camera, so while it is paused the picture stands.
+  if (changed(patrol.camera, black, range, ...Object.values(chase), overlay.clientWidth, overlay.clientHeight, radar.clientWidth, devicePixelRatio)) {
+    fit(scenery, 1.5);
+    scene.draw(shot());
+    drawOverlay();
+    drawRadar(now);
+  }
   if (now - shown.at > 120) {
     shown.at = now;
     drawText();
@@ -694,7 +699,7 @@ async function start() {
   addEventListener("keyup", (e) => keys.delete(e.code));
   addEventListener("blur", () => keys.clear());
   window.frameElement?.addEventListener("pause-flight", () => (keys.clear(), sound(false)));
-  document.addEventListener("visibilitychange", () => document.hidden && sound(false));
+  document.addEventListener("visibilitychange", () => (document.hidden ? sound(false) : changed()));
 
   // One finger or the mouse looks around, two fingers zoom, a tap picks a contact.
   const held = new Map<number, [number, number]>();

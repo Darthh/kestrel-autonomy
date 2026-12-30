@@ -339,6 +339,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   for (const auto& [key, field] : kSensorKeys) {
     const std::string tkey = std::string("truth_") + key;
     if (c.has(tkey)) {
+      require(field != &SensorSpec::vo_rate && field != &SensorSpec::drag_sigma, tkey + " changes nothing: " + key + " is only the filter's");
       any_truth_sensor = true;
       s.truth_sensors.*field = c.number(tkey, s.truth_sensors.*field);
       require(s.truth_sensors.*field >= 0.0, tkey + " must not be negative");
@@ -1001,6 +1002,26 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.light = bounded("light", 1.0, 0.0, 1.0);
 
   require(s.duration > 0.0 && s.duration <= 14400.0, "duration must be in (0, 14400] s");
+  // The trajectory is solved from stop to stop, in a time that grows with the cube of the length: 10 km takes a second.
+  if (s.trajectory == "minsnap") {
+    double longest = s.waypoints.empty() ? std::abs(s.survey[2] - s.survey[0]) : 0.0;  // lanes run north to south
+    for (std::size_t i = 1; i < s.waypoints.size(); ++i) longest = std::max(longest, static_cast<double>((s.waypoints[i] - s.waypoints[i - 1]).norm()));
+    require(longest <= 10000.0, "trajectory = minsnap takes lanes and legs of at most 10 km");
+  }
+
+  // A key that does nothing without another is refused, so that nobody studies a setting that is not in force.
+  const auto need = [&](bool on, const char* owner, std::initializer_list<const char*> keys) {
+    for (const char* key : keys) {
+      const std::string value = c.text(key, "");
+      require(on || value.find_first_not_of(" 0.") == std::string::npos, std::string(key) + " needs " + owner + " = 1");
+    }
+  };
+  need(s.gnss_scene_visibility, "gnss_scene_visibility", {"gnss_reacquire", "gnss_reflection_prob", "gnss_reflection_bias"});
+  need(s.gnss_pseudorange, "gnss_pseudorange", {"sat_faults"});
+  need(s.airspeed, "airspeed", {"airspeed_faults"});
+  need(s.ship, "ship", {"ship_turn_rate", "deck_broadcast_drop", "deck_glare_prob"});
+  need(s.onboard_map, "onboard_map", {"lidar_motion_comp"});
+
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
   if (s.safety_monitor) {
     double lowest = s.altitude;
@@ -1067,19 +1088,23 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(s.terrain_amplitude >= 0.0 && s.terrain_amplitude <= 30.0, "terrain_amplitude must be in [0, 30] m");
   require(s.map_change >= 0.0 && s.map_change <= 1.0, "map_change must be in [0, 1]");
   require(s.airspeed_fault_scale >= 0.0 && s.airspeed_fault_scale <= 2.0, "airspeed_fault_scale must be in [0, 2]");
-  require(s.sensors.flow_max_range > s.sensors.flow_min_range && s.sensors.lidar_range > 0.0,
-          "flow_max_range must exceed flow_min_range, and lidar_range must be positive");
+  require(s.sensors.flow_max_range > s.sensors.flow_min_range, "flow_max_range must exceed flow_min_range");
+  for (const double range : {s.sensors.lidar_range, s.truth_sensors.lidar_range}) {
+    require(range > 0.0 && range <= 10000.0, "lidar_range and truth_lidar_range must be in (0, 10000] m");
+  }
   // shortcut: flow and lidar raycast against the terrain only; add the deck and sea if a ship scenario needs them.
   require(!s.ship || (!s.optical_flow && !s.lidar && !s.onboard_map), "optical_flow, lidar and onboard_map see terrain, not a ship's deck or the sea");
   require(!s.onboard_map || s.airframe == "multirotor", "onboard_map needs a multirotor: a wing cannot stop for what it has just seen");
   require(s.landing_target.empty() || s.landing_target == "irlock" || s.landing_target == "apriltag",
           "landing_target must be irlock or apriltag");
-  require(s.sensors.target_rate > 0.0 && s.sensors.target_rate <= 100.0, "target_rate must be in (0, 100] Hz");
-  require(s.sensors.target_latency >= 0.0 && s.sensors.target_latency <= 0.2, "target_latency must be in [0, 0.2] s");
-  require(s.sensors.target_fov > 5.0 && s.sensors.target_fov < 170.0, "target_fov must be in (5, 170) degrees");
-  require(s.sensors.target_range > 0.0 && s.sensors.target_range <= 200.0, "target_range must be in (0, 200] m");
-  require(s.sensors.target_noise >= 0.0 && s.sensors.target_noise <= 5.0, "target_noise must be in [0, 5] degrees");
-  require(s.sensors.target_detect > 0.0 && s.sensors.target_detect <= 1.0, "target_detect must be in (0, 1]");
+  for (const SensorSpec& camera : {s.sensors, s.truth_sensors}) {
+    require(camera.target_rate > 0.0 && camera.target_rate <= 100.0, "target_rate must be in (0, 100] Hz");
+    require(camera.target_latency >= 0.0 && camera.target_latency <= 0.2, "target_latency must be in [0, 0.2] s");
+    require(camera.target_fov > 5.0 && camera.target_fov < 170.0, "target_fov must be in (5, 170) degrees");
+    require(camera.target_range > 0.0 && camera.target_range <= 200.0, "target_range must be in (0, 200] m");
+    require(camera.target_noise >= 0.0 && camera.target_noise <= 5.0, "target_noise must be in [0, 5] degrees");
+    require(camera.target_detect > 0.0 && camera.target_detect <= 1.0, "target_detect must be in (0, 1]");
+  }
   if (!s.skill.empty()) {
     try {
       api::makeSkill(s.skill, s.skill_args);  // built only to check the name and its arguments

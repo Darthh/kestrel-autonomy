@@ -2,7 +2,7 @@
 // page, which stays as it was. Someone signed in without a username is asked for one at once. And
 // twenty minutes without any input lead back to the landing page, but not in the Windows app.
 // The time is kept in the browser, so this asks people to sign in; it does not protect the files.
-import { accountForm, accounts, type Accounts } from "./account.ts";
+import { accountForm, accounts, onSignedIn, type Accounts } from "./account.ts";
 
 const MINUTE = 60_000,
   TRIAL = 20 * MINUTE,
@@ -78,7 +78,9 @@ async function watch() {
     if (used >= TRIAL) prompt = ask(state, settled);
   }, 1000);
 
-  state = await accounts();
+  const look = async () => (state = (await accounts()) ?? state);
+  onSignedIn(look); // in another tab
+  await look();
 }
 
 function ask(state: Accounts, signedIn: () => void) {

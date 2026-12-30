@@ -1000,11 +1000,11 @@
     if (!rd) { card.hidden = true; return; }
     const r0 = rd.rows[0];
     $("#real-sub").textContent = "Real ADIS16448 IMU data from " + [...new Set(rd.rows.map((r) => r.sequence))].join(" and ") + " (ETH Zurich, non-commercial licence), scored against motion-capture truth over " +
-      r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes it consistent and more accurate. Rows marked stereo VO replace the synthetic velocity with visual odometry computed from the sequence's own stereo cameras.";
+      r0.seeds + " seeds of synthetic aiding. With datasheet IMU noise the filter is overconfident; inflating it 8× makes the aided flights consistent and all of them more accurate. The free-inertial seeds share one IMU log and drift the same way, so they are no test of consistency. Rows marked stereo VO replace the synthetic velocity with visual odometry computed from the sequence's own stereo cameras.";
     const MODE: Record<string, string> = { aided: "Aided throughout", denied: "Position fixes stop at 15 s", inertial: "Free-inertial after 15 s" };
     tableRows("#real-table", rd.rows.map((r) => [
       r.sequence + (r.imu_noise_scale === 1 ? " · datasheet noise" : " · noise ×" + r.imu_noise_scale) + (r.velocity === "stereo VO" ? " · stereo VO" : ""), MODE[r.mode] || r.mode,
-      fmt(r.duration, 0) + " s", fmt(r.rmse_h, 3) + " m", fmt(r.max_h, 2) + " m", statusChip(r.anees > 1.5 && r.anees < 4.5, pct(r.nees_inside) + " · ANEES " + fmt(r.anees, 2), r.anees >= 4.5 ? "overconfident" : "underconfident"),
+      fmt(r.duration, 0) + " s", fmt(r.rmse_h, 3) + " m", fmt(r.max_h, 2) + " m", r.mode === "inertial" ? "ANEES " + fmt(r.anees, 2) : statusChip(r.anees > 1.5 && r.anees < 4.5, pct(r.nees_inside) + " · ANEES " + fmt(r.anees, 2), r.anees >= 4.5 ? "overconfident" : "underconfident"),
     ]));
   }
   function renderAll() {

@@ -4,6 +4,7 @@ import { previewModel, models } from "./airframes.ts";
 import { activity } from "./recorder.ts";
 import { drawPFD } from "./hud.ts";
 import { esc, stats, table, btn, options } from "./views.ts";
+import { refill } from "./motion.ts";
 import type { Bookmark } from "./missions.ts";
 import type { AgentReport, EngineAgent, Frame, Recorder } from "./recorder.ts";
 import type { SurveyMap } from "./survey-map.ts";
@@ -121,7 +122,7 @@ function aircraftRows(f: Frame, selected: number) {
           '" aria-pressed="' +
           (id === selected) +
           '" style="--tone:' +
-          (a.outcome === "shot_down" ? "#ff3b30;--friend:#ff3b30" : colors[id]) +
+          (a.outcome === "shot_down" ? "#ff3b30;--friend:#ff3b30" : colors[id % colors.length]) +
           '">' +
           '<div class="spread"><b>' +
           callsign(id) +
@@ -323,8 +324,8 @@ export function renderView(
   const f = rec.frames[k];
   map.labels = prefs.labels !== false;
   if (map.command) {
-    $("aircraftList").innerHTML = aircraftRows(f, id);
-    $("detailPanel").innerHTML = inspector(rec, f, id);
+    refill($("aircraftList"), aircraftRows(f, id));
+    refill($("detailPanel"), inspector(rec, f, id));
     const r = f.reports[id],
       ground = rec.plan.grid ? rec.site.ground(r.p[0], r.p[1]) ?? rec.site.baseHeight : rec.site.baseHeight;
     drawPFD($<HTMLCanvasElement>("pfd"), r, r.p[2] + rec.site.baseHeight - ground);
@@ -359,5 +360,5 @@ export function renderView(
     map.samplesForCamera = rec.history[second].slice(Math.max(0, k - 300), k + 1);
     drawCamera($<HTMLCanvasElement>("secondFeed"), $<HTMLSelectElement>("camera2").value, map, f.reports[second], f.t);
   }
-  if (name === "review") $("reviewPanel").innerHTML = maneuvers(rec, k, id, groups, marks, flagged);
+  if (name === "review") refill($("reviewPanel"), maneuvers(rec, k, id, groups, marks, flagged));
 }

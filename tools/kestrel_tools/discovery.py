@@ -225,7 +225,9 @@ def write_catalog(out: Path, texts: list[str]) -> None:
          "description": "Search the public drone simulator guide and read aircraft, GPS outage and IMU drift data.",
          "capabilities": capabilities, "contact": contact, "auth": {"type": "none", "required": False},
          "pricing": pricing, "pricingUrl": SITE + "/pricing.json",
-         "rateLimit": {"maxRpcBodyBytes": 16384, "policy": "No fixed application quota. Hosting limits apply. Back off on HTTP 429."},
+         "rateLimit": {"maxRpcBodyBytes": 16384, "requestsPerMinute": 100,  # GUESTS in wrangler.jsonc
+                       "policy": "Each address may ask 100 times a minute for pages, the search, MCP and A2A together. Data files do not count. "
+                                 "Over that the answer is HTTP 429 with Retry-After."},
          "mcp": {"url": SITE + "/mcp", "transport": "streamable-http", "discovery": SITE + "/.well-known/mcp.json"},
          "a2a": {"endpoint": SITE + "/a2a", "protocolVersion": "1.0", "agentCard": SITE + "/.well-known/agent-card.json"},
          "llmsTxt": SITE + "/llms.txt", "llmsFullTxt": SITE + "/llms-full.txt", "sitemap": SITE + "/sitemap.xml",

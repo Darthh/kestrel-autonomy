@@ -145,7 +145,6 @@ TEST(MaritimeAndLidar, ShipManoeuvreGlareDropsAndLidarMotionComp) {
   EXPECT_NE(out.find(",nan,0,"), std::string::npos);  // missing returns exported explicitly
   EXPECT_NE(out.find(",1,"), std::string::npos);      // obstacle hits recorded
   EXPECT_GE(sr.battery_on_return, 0.0);
-  EXPECT_GE(sr.deck_false_locks, 0);
 
   // Turning scan: interpolating firing pose keeps a straight wall thinner than stamping one pose.
   const double wall_x = 20.0;

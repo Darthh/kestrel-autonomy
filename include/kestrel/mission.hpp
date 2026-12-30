@@ -147,6 +147,7 @@ class Mission {
   std::size_t nextWaypoint() const { return next_wp_; }
   bool skipped(std::size_t waypoint) const { return skipped_[waypoint] != 0; }  // passed over: in a closed area, or by a building
   // On its way home or down, for whatever reason but a finished survey.
+  bool landing() const { return land_requested_ || emergency_; }  // here, and not to be called off
   bool returning() const { return !rth_reason_.empty() || commanded_return_ || land_requested_ || emergency_; }
   bool wingMode() const { return wing_; }
   int waveOffs() const { return wave_offs_; }
@@ -179,7 +180,7 @@ class Mission {
   double wingAccept() const;  // m: waypoint reached, hovering, turning onto the next leg or on the wing
   bool planRoute(const Vec3& goal, bool transit);  // false: no way there
   std::vector<Zone> knownJammers(bool transit) const;
-  int activeZones() const;
+  std::vector<char> activeZones() const;  // one flag each
   double zoneMargin() const;
   double mapMargin() const;  // m kept from the ground and buildings
   double sightSpeed() const;  // m/s from which it can stop within what the mapping lidar sees
@@ -203,6 +204,7 @@ class Mission {
   bt::Status followTrajectory(bool entering);
   // trajectory = flythrough: along the line of each leg, at the speed its corner can be turned at.
   bool fliesThrough() const;
+  void setHoverHeight();
   bool detours() const;  // a leg may bend round something, so the lines between waypoints are not the path
   Vec3 legStart(std::size_t i) const;       // of the leg that ends at waypoint i
   double passSpeed(std::size_t i) const;  // m/s
@@ -243,7 +245,7 @@ class Mission {
   double route_t_ = 0.0;           // and the time
   bool map_changed_ = false;       // since the route was last checked against it
   bool routing_to_deck_ = false;
-  int zones_planned_ = -1;  // active zones when the route was planned
+  std::vector<char> zones_planned_;  // which were active when the route was planned
   bool zones_moved_ = false;  // a zone changed since (updateScenario): replan quietly
   bool vtol_ = false, wing_ = false, transitioning_ = false, back_transition_ = false;
   double hover_height_ = 0.0;  // m: takeoff and landing height; a high-flying VTOL climbs the rest on the wing

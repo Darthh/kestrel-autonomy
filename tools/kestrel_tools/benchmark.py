@@ -12,10 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import platform
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -41,6 +39,12 @@ BUILTIN_FILTERS = {
     "kestrel_ukf": "ukf",
     "kestrel_iekf": "iekf",
 }
+# Two-sided 95 % quantiles of Student's t for 1 to 30 degrees of freedom; above that 1.96 + 2.4 / dof is as good.
+T_95 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
+# For Linux, where a program's ru_maxrss starts at the size of whoever started it, here Python. A shell turns into the
+# simulator instead (exec), while a second one notes the simulator's own peak in the file $0 for as long as it runs.
+NOTE_PEAK = '(while sleep 0.02 && grep VmHWM /proc/$$/status; do :; done) > "$0" 2> /dev/null & exec "$@"'
 
 
 def _classify_outcome(run: runner.Run) -> str:
@@ -60,7 +64,7 @@ def _classify_outcome(run: runner.Run) -> str:
 
 
 def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s: float = 2.0,
-              wall_s: float = 0.0, peak_mem_mb: float = 0.0) -> dict:
+              wall_s: float = 0.0, peak_mem_mb: float | None = None) -> dict:
     """Compute Accuracy, Reliability, Mission Outcome and Compute Cost for one run."""
     tel = run.telemetry
     t = tel["t"]
@@ -102,15 +106,14 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
         "peak_jump_m": float(np.max(jumps)) if len(jumps) else 0.0,
         "time_outside_bound_s": outside_bound_s,
         "cpu_ms_per_frame": float(1000.0 * wall_s / max(1, len(t))),
-        "peak_memory_mb": float(peak_mem_mb),
+        "peak_memory_mb": peak_mem_mb,
         "real_time_factor": float(end_t / wall_s) if wall_s > 0.0 else None,
     }
     if "ship" in run.summary:
         ship = run.summary["ship"]
         out.update(
             deck_relative_error_m=ship.get("deck_relative_error"),
-            deck_false_locks=ship.get("false_locks"),
-            justified_abort=ship.get("justified_abort"),
+            deck_fixes_refused=ship.get("fixes_refused"),
             battery_on_return=ship.get("battery_on_return"),
         )
     return out
@@ -120,10 +123,12 @@ def _mean_ci95(values: list[float]) -> dict[str, float | None]:
     clean = [v for v in values if v is not None and np.isfinite(v)]
     if not clean:
         return {"mean": None, "ci95_low": None, "ci95_high": None, "n": 0}
-    arr = np.asarray(clean, dtype=float)
-    mean = float(np.mean(arr))
-    half = float(1.96 * np.std(arr, ddof=1) / np.sqrt(len(arr))) if len(arr) > 1 else 0.0
-    return {"mean": mean, "ci95_low": mean - half, "ci95_high": mean + half, "n": len(arr)}
+    mean, dof = float(np.mean(clean)), len(clean) - 1
+    if dof == 0:  # one flight says nothing about the spread
+        return {"mean": mean, "ci95_low": None, "ci95_high": None, "n": 1}
+    t95 = T_95[dof - 1] if dof <= len(T_95) else 1.96 + 2.4 / dof
+    half = float(t95 * np.std(clean, ddof=1) / np.sqrt(len(clean)))
+    return {"mean": mean, "ci95_low": mean - half, "ci95_high": mean + half, "n": len(clean)}
 
 
 @dataclass
@@ -143,7 +148,7 @@ class BenchmarkResult:
             f"# Kestrel Benchmark Report ({self.manifest['schema_version']})",
             "",
             f"- Scenario: `{self.manifest['scenario']}` (`{self.manifest['resolved_scenario']}`)",
-            f"- Track: `{self.manifest['track']}` | GPS available: `{self.manifest['gps_available']}` | Cold start: `{self.manifest['cold_start']}`",
+            f"- Track: `{self.manifest['track']}` | GPS available: `{self.manifest['gps_available']}`",
             f"- Seeds: {len(self.manifest['seeds'])} | Commit: `{self.manifest['git_commit']}`",
             "",
             "| Estimator | Status | Runs | Completed | ATE RMSE (m) | Endpoint (m) | Outside 95% (s) |",
@@ -153,7 +158,8 @@ class BenchmarkResult:
             ate = f"{s['ate_rmse_m']['mean']:.2f}" if s["ate_rmse_m"]["mean"] is not None else "n/a"
             ep = f"{s['endpoint_error_m']['mean']:.2f}" if s["endpoint_error_m"]["mean"] is not None else "n/a"
             oob = f"{s['time_outside_bound_s']['mean']:.2f}" if s["time_outside_bound_s"]["mean"] is not None else "n/a"
-            lines.append(f"| {name} | {s['status']} | {s['total_runs']} | {s['outcomes'].get('completed', 0)}/{s['total_runs']} | {ate} | {ep} | {oob} |")
+            status = s["status"] + (f" ({s['failed_runs']} failed)" if s["failed_runs"] else "")
+            lines.append(f"| {name} | {status} | {s['total_runs']} | {s['outcomes'].get('completed', 0)}/{s['total_runs']} | {ate} | {ep} | {oob} |")
         (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         return out
 
@@ -163,7 +169,7 @@ class Benchmark:
 
     def __init__(self, scenario: str = "urban_canyon", seeds: int | Iterable[int] = 30, *,
                  gps_available: bool = False, track: str = "closed_loop",
-                 cold_start: bool = False, initial_pose_supplied: bool = True,
+                 initial_pose_supplied: bool = True,
                  duration: float | None = None, sim_bin: Path | None = None,
                  rendering_mode: str = "headless_cpu",
                  recovery_tol_m: float = 5.0, recovery_dwell_s: float = 2.0,
@@ -180,7 +186,6 @@ class Benchmark:
         self.seeds = list(range(1, seeds + 1)) if isinstance(seeds, int) else [int(s) for s in seeds]
         self.gps_available = gps_available
         self.track = track
-        self.cold_start = cold_start
         self.initial_pose_supplied = initial_pose_supplied
         self.duration = duration
         self.sim_bin = sim_bin
@@ -205,6 +210,19 @@ class Benchmark:
             ov.append(f"gps_outages=0-{runner.scenario_config(self.resolved, tuple(ov)).get('duration', 600)}")
         return ov
 
+    def _fly(self, sim: Path, seed: int, out: Path, overrides: tuple[str, ...]) -> tuple[runner.Run, float, float | None]:
+        """A flight, how long the simulator took (s), and its peak memory (MB), or None where that cannot be measured."""
+        out.mkdir(parents=True, exist_ok=True)
+        cmd = runner._sim_cmd(self.resolved, out, overrides, sim) + ["--seed", str(seed)]
+        peak = out / "peak_memory"
+        if sys.platform == "linux":
+            cmd = ["sh", "-c", NOTE_PEAK, str(peak), *cmd]
+        start = time.perf_counter()
+        runner._execute(cmd, self.resolved, seed)
+        wall = time.perf_counter() - start
+        notes = peak.read_text(encoding="utf-8").split() if peak.is_file() else []  # lines of "VmHWM: 12345 kB"
+        return runner.load_run(out, self.resolved, overrides), wall, int(notes[-2]) / 1024.0 if notes else None
+
     def run(self) -> BenchmarkResult:
         if not self._estimators:
             raise ValueError("add at least one estimator before calling run()")
@@ -225,80 +243,54 @@ class Benchmark:
 
         with tempfile.TemporaryDirectory(prefix="kestrel-bench-") as tmp:
             tmp_path = Path(tmp)
-            # In sensor_replay mode, export one truth-free MCAP per seed so every estimator gets identical bytes.
             replay_packets: dict[int, tuple[Path, Path]] = {}
-            if self.track == "sensor_replay":
-                for seed in self.seeds:
+
+            def packet(seed: int) -> tuple[Path, Path]:
+                """One truth-free MCAP per seed, so every estimator gets identical bytes, and the truth to score it by."""
+                if seed not in replay_packets:
                     base_dir = tmp_path / "packets" / str(seed)
-                    base_dir.mkdir(parents=True, exist_ok=True)
-                    cmd = [str(sim), str(cfg_path), "--seed", str(seed), "--out", str(base_dir)]
-                    for ov in [*base_ov, "filter=eskf"]:
-                        cmd.extend(["--set", ov])
-                    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, env=runner.ENVIRONMENT)
-                    base_run = runner.load_run(base_dir, scenario=self.resolved, overrides=tuple(base_ov))
-                    mcap_path = base_dir / "sensors.mcap"
-                    scoring_path = base_dir / "scoring.json"
+                    base_run, _, _ = self._fly(sim, seed, base_dir, (*base_ov, "filter=eskf"))
+                    mcap_path, scoring_path = base_dir / "sensors.mcap", base_dir / "scoring.json"
                     mcap_export.export_sensor_only(base_run, mcap_path, scoring_path, **self.sensor_samples(base_run))
                     input_hashes[str(seed)] = hashlib.sha256(mcap_path.read_bytes()).hexdigest()
                     replay_packets[seed] = (mcap_path, scoring_path)
+                return replay_packets[seed]
 
             for name, adapter in self._estimators:
-                if name in BUILTIN_FILTERS:
-                    filt = BUILTIN_FILTERS[name]
-                    for seed in self.seeds:
-                        run_dir = tmp_path / name / str(seed)
-                        run_dir.mkdir(parents=True, exist_ok=True)
-                        cmd = [str(sim), str(cfg_path), "--seed", str(seed), "--out", str(run_dir)]
-                        for ov in [*base_ov, f"filter={filt}"]:
-                            cmd.extend(["--set", ov])
-                        t0 = time.perf_counter()
-                        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, env=runner.ENVIRONMENT)
-                        if hasattr(os, "wait4"):
-                            _, status, ru = os.wait4(proc.pid, 0)
-                            returncode = os.waitstatus_to_exitcode(status)
-                            rss_mb = ru.ru_maxrss / (1024.0 * (1024.0 if sys.platform == "darwin" else 1.0))
+                if name not in BUILTIN_FILTERS and adapter is None:
+                    missing = f"external estimator '{name}' binary not installed" if shutil.which(name) is None else f"provide an adapter callable for '{name}'"
+                    rows.append({"estimator": name, "seed": None, "status": "unavailable", "outcome": "unavailable", "reason": missing})
+                    continue
+                for seed in self.seeds:
+                    try:
+                        if adapter is not None:
+                            result = dict(adapter(*packet(seed)))
                         else:
-                            returncode = proc.wait()
-                            rss_mb = 0.0
-                        wall = time.perf_counter() - t0
-                        if returncode != 0:
-                            raise subprocess.CalledProcessError(returncode, cmd)
-                        run = runner.load_run(run_dir, scenario=self.resolved, overrides=tuple(base_ov))
-                        scored = score_run(run, recovery_tol_m=self.recovery_tol_m, recovery_dwell_s=self.recovery_dwell_s,
-                                           wall_s=wall, peak_mem_mb=rss_mb)
-                        rows.append({
-                            "estimator": name, "seed": seed, "status": "ok",
-                            "input_sha256": input_hashes.get(str(seed), cfg_sha),
-                            **scored,
-                        })
-                elif adapter is not None:
-                    for seed in self.seeds:
-                        mcap_path, scoring_path = replay_packets[seed]
-                        out = adapter(mcap_path, scoring_path)
-                        rows.append({"estimator": name, "seed": seed, "status": "ok",
-                                     "input_sha256": input_hashes.get(str(seed), cfg_sha), **out})
-                elif shutil.which(name) is None:
-                    rows.append({"estimator": name, "seed": None, "status": "unavailable",
-                                 "outcome": "unavailable", "reason": f"external estimator '{name}' binary not installed"})
-                else:
-                    rows.append({"estimator": name, "seed": None, "status": "unavailable",
-                                 "outcome": "unavailable", "reason": f"provide an adapter callable for '{name}'"})
+                            run, wall, peak = self._fly(sim, seed, tmp_path / name / str(seed), (*base_ov, f"filter={BUILTIN_FILTERS[name]}"))
+                            result = score_run(run, recovery_tol_m=self.recovery_tol_m, recovery_dwell_s=self.recovery_dwell_s,
+                                               wall_s=wall, peak_mem_mb=peak)
+                    except Exception as e:  # an adapter is anyone's code, and one failure must not cost the other flights
+                        result = {"status": "failed", "outcome": "failed", "reason": f"{type(e).__name__}: {e}"}
+                    rows.append({"estimator": name, "seed": seed, "status": "ok",
+                                 "input_sha256": input_hashes.get(str(seed), cfg_sha), **result})
 
         summary: dict[str, dict] = {}
         for name, _ in self._estimators:
             mine = [r for r in rows if r["estimator"] == name]
             ok_rows = [r for r in mine if r["status"] == "ok"]
+            failed = sum(r["status"] == "failed" for r in mine)
             outcomes: dict[str, int] = {}
             for r in ok_rows:
-                outcomes[r["outcome"]] = outcomes.get(r["outcome"], 0) + 1
+                outcomes[r.get("outcome")] = outcomes.get(r.get("outcome"), 0) + 1
             summary[name] = {
-                "status": "ok" if ok_rows else "unavailable",
+                "status": "ok" if ok_rows else "failed" if failed else "unavailable",
                 "total_runs": len(ok_rows),
+                "failed_runs": failed,
                 "outcomes": outcomes,
-                "ate_rmse_m": _mean_ci95([r["ate_rmse_m"] for r in ok_rows]),
-                "endpoint_error_m": _mean_ci95([r["endpoint_error_m"] for r in ok_rows]),
-                "time_outside_bound_s": _mean_ci95([r["time_outside_bound_s"] for r in ok_rows]),
-                "recovery_time_s": _mean_ci95([r["recovery_time_s"] for r in ok_rows]),
+                "ate_rmse_m": _mean_ci95([r.get("ate_rmse_m") for r in ok_rows]),
+                "endpoint_error_m": _mean_ci95([r.get("endpoint_error_m") for r in ok_rows]),
+                "time_outside_bound_s": _mean_ci95([r.get("time_outside_bound_s") for r in ok_rows]),
+                "recovery_time_s": _mean_ci95([r.get("recovery_time_s") for r in ok_rows]),
             }
 
         manifest = {
@@ -308,7 +300,6 @@ class Benchmark:
             "scenario_sha256": cfg_sha,
             "track": self.track,
             "gps_available": self.gps_available,
-            "cold_start": self.cold_start,
             "initial_pose_supplied": self.initial_pose_supplied,
             "seeds": self.seeds,
             "rendering_mode": self.rendering_mode,
@@ -330,21 +321,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seeds", type=int, default=30)
     parser.add_argument("--track", choices=("closed_loop", "sensor_replay"), default="closed_loop")
     parser.add_argument("--gps-available", action="store_true")
-    parser.add_argument("--cold-start", action="store_true")
     parser.add_argument("--duration", type=float, default=None)
     parser.add_argument("--estimators", default="kestrel_eskf,kestrel_iekf,openvins,vins_fusion")
     parser.add_argument("--out", type=Path, default=Path("runs/benchmark"))
     args = parser.parse_args(argv)
     try:
         suite = Benchmark(scenario=args.scenario, seeds=args.seeds, gps_available=args.gps_available,
-                          track=args.track, cold_start=args.cold_start, duration=args.duration)
+                          track=args.track, duration=args.duration)
     except ValueError as e:
         parser.error(str(e))
     for name in (n.strip() for n in args.estimators.split(",") if n.strip()):
         suite.add_estimator(name)
-    out = suite.run().generate_report(args.out)
+    result = suite.run()
+    out = result.generate_report(args.out)
     print(f"wrote {out / 'benchmark.json'} and {out / 'report.md'}")
-    return 0
+    failed = [r for r in result.rows if r["status"] == "failed"]
+    for r in failed:
+        print(f"{r['estimator']} seed {r['seed']}: {r['reason']}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

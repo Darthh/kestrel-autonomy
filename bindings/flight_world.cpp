@@ -49,6 +49,8 @@ struct Body {
     params.gyro_noise = s.sensors.gyro_noise;
     params.accel_bias_rw = s.sensors.accel_bias_rw;
     params.gyro_bias_rw = s.sensors.gyro_bias_rw;
+    params.vo_bias_sigma = s.sensors.vo_bias_sigma;
+    params.vo_bias_tau = s.sensors.vo_bias_tau;
     params.drag_k = s.sensors.drag_k;
     params.drag_k2 = s.rotor_spec.bodyDrag();
     MatN covariance = MatN::Identity() * 1e-4;

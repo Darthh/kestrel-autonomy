@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 // The page, as far as starting a flight needs it.
 const elements = new Map<string, { hidden: boolean; textContent: string }>();
@@ -56,4 +57,46 @@ test("Q climbs and E descends, the side arrows turn, and the other two do nothin
   assert.deepEqual(["KeyQ", "KeyE", "Space", "ShiftLeft"].map((code) => held(code).lift), [1, -1, 1, -1]);
   assert.deepEqual(["KeyQ", "KeyE", "ArrowLeft", "ArrowRight"].map((code) => held(code).turn), [0, 0, -1, 1]);
   for (const code of ["ArrowUp", "ArrowDown"]) assert.deepEqual(held(code), c.sticks);
+});
+
+test("only a gamepad with the standard layout flies, not a joystick that is plugged in", () => {
+  const c = cockpit({});
+  c.sticks = { forward: 0, right: 0, turn: 0, lift: 0 };
+  const pads: object[] = [{ connected: true, mapping: "", axes: [1, 1, 1, 1] }];
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { getGamepads: () => [null, ...pads] } });
+  assert.deepEqual(c.sample(), c.sticks);
+  pads.push({ connected: true, mapping: "standard", axes: [1, -1, 0, 0] });
+  const { turn, lift } = c.sample();
+  assert.deepEqual([turn, lift], [1, 1]);
+});
+
+test("one aircraft turns in the hangar however often it is picked, and stops when the hangar closes", async () => {
+  // A graphics context that takes any call.
+  const any: any = new Proxy(() => {}, { get: (_, name) => (name === Symbol.toPrimitive ? () => 1 : any), apply: () => any });
+  const frames = new Map<number, (now: number) => void>();
+  let id = 0;
+  Object.assign(document, { createElement: () => ({ getContext: () => any, addEventListener() {} }) });
+  Object.assign(globalThis, {
+    requestAnimationFrame: (run: (now: number) => void) => (frames.set(++id, run), id),
+    cancelAnimationFrame: (id: number) => frames.delete(id),
+    fetch: async (path: string) => {
+      if (path.includes("vbat")) await new Promise((done) => setTimeout(done, 15));
+      return new Response(readFileSync(new URL("../../dashboard/live/" + path, import.meta.url)));
+    },
+  });
+  Object.assign(element("aircraft"), { querySelectorAll: () => [] });
+  Object.assign(element("course"), { value: "" });
+  Object.assign(element("preview"), { getContext: () => any, width: 300, height: 200 });
+  const hangar = Object.assign(element("hangar"), { open: true });
+  const c = cockpit({});
+  for (const id of ["mavic3", "mavic3", "mq9", "mavic3", "mavic3"]) {
+    c.show("vbat"); // arrives after the next one, which goes on turning
+    c.show(id);
+    await new Promise((done) => setTimeout(done, 30));
+    for (const [id, run] of [...frames]) frames.delete(id), run(0);
+    assert.equal(frames.size, 1, id);
+  }
+  hangar.open = false;
+  for (const [id, run] of [...frames]) frames.delete(id), run(0);
+  assert.equal(frames.size, 0);
 });

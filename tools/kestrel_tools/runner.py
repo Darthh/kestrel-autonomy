@@ -203,8 +203,8 @@ def _decode_photo(scenario: str, overrides: tuple[str, ...] = ()) -> None:
             atlas.decode_camera(source[len("atlas:"):])
 
 
-def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...]) -> list[str]:
-    cmd = [str(find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out), *_scored(scenario, overrides)]
+def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...], sim: Path | None = None) -> list[str]:
+    cmd = [str(sim or find_sim("kestrel_sim")), str(scenario_path(scenario)), "--out", str(out), *_scored(scenario, overrides)]
     for override in overrides:
         cmd += ["--set", override]
     _decode_photo(scenario, overrides)

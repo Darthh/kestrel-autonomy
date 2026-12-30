@@ -16,7 +16,9 @@ const EVERY = 100,
   /** ms that others are shown late, so that the next report is there to fly towards. */
   LATE = 220,
   /** ms without a report, after which someone is no longer shown. */
-  GONE = 6000;
+  GONE = 6000,
+  /** ms without a word from the server, not even a pong, after which the connection is dead. */
+  SILENT = 65_000;
 
 /** Where someone was, by the reports so far. */
 export class Track {
@@ -86,6 +88,7 @@ export class People {
   wanted = false;
   tries = 0;
   again = 0;
+  dead = 0;
   told = "";
   sent = 0;
   listed = "";
@@ -132,7 +135,15 @@ export class People {
     clearTimeout(this.again);
     if (this.socket || !this.wanted) return;
     const socket = (this.socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/beam?area=${this.area}`));
-    socket.onmessage = ({ data }) => data !== "pong" && this.hear(JSON.parse(data as string) as News | [number, ...unknown[]], performance.now());
+    const alive = () => {
+      clearTimeout(this.dead);
+      this.dead = window.setTimeout(() => socket.close(), SILENT);
+    };
+    alive();
+    socket.onmessage = ({ data }) => {
+      alive();
+      if (data !== "pong") this.hear(JSON.parse(data as string) as News | [number, ...unknown[]], performance.now());
+    };
     socket.onclose = () => {
       this.socket = this.me = null;
       for (const pilot of [...this.pilots.values()]) if (!pilot.tour) this.remove(pilot);
@@ -158,12 +169,14 @@ export class People {
       this.told = "";
       this.me = { name: news.name!, server: news.server!, places: news.places! };
       for (const { id, name } of news.people!) this.add(id, name);
-    } else if (news.join) this.add(news.join, news.name!);
-    else if (news.leave && this.pilots.has(news.leave)) this.remove(this.pilots.get(news.leave)!);
+    } else if (news.join) {
+      this.add(news.join, news.name!);
+      this.sent = -Infinity; // they have not heard where one is
+    } else if (news.leave && this.pilots.has(news.leave)) this.remove(this.pilots.get(news.leave)!);
   }
-  /** Tell the others where one flies, or that one does not. */
+  /** Tell the others, if there are any, where one flies, or that one does not. */
   report(flight: Flight | null, now: number) {
-    if (!this.me || this.socket?.readyState !== 1) return;
+    if (!this.me || this.socket?.readyState !== 1 || [...this.pilots.values()].every((p) => p.tour)) return;
     if (!flight) {
       if (this.told) this.socket.send("[]");
       this.told = "";
@@ -172,7 +185,7 @@ export class People {
     if (now - this.sent < EVERY) return;
     const place = [...flight.p.map((v) => v.toFixed(2)), ...[flight.yaw, flight.pitch, flight.roll].map((v) => v.toFixed(3))].map(Number),
       here = flight.id + place;
-    if (here === this.told && now - this.sent < 2000) return; // for whoever has just come
+    if (here === this.told && now - this.sent < 2000) return; // within GONE, though one stands still
     this.told = here;
     this.sent = now;
     this.socket.send(JSON.stringify([flight.id, Math.round(now), ...place]));
@@ -238,8 +251,12 @@ export class People {
         drawn = !!flight && away < flight.size * 900; // smaller than a pixel from further off
       near ||= drawn;
       if (drawn) {
-        pilot.craft ??= new Craft(this.scene);
-        if (pilot.craft.id !== aircraft) pilot.craft.load(aircraft).catch((error) => console.warn(error));
+        const craft = (pilot.craft ??= new Craft(this.scene));
+        if (craft.id !== aircraft)
+          craft.load(aircraft).catch((error) => {
+            console.warn(error);
+            setTimeout(() => craft.id === aircraft && (craft.id = ""), 5000); // then it is asked for again
+          });
       }
       if (pilot.craft) pilot.craft.flight = drawn ? flight : null;
       let visible = false;

@@ -16,6 +16,25 @@ export function pressWatch(page: EventTarget = window, now = () => performance.n
   return () => now() - since < 1000;
 }
 
+/** Says whether what a picture is made of differs from the last time, so that a still one is not drawn again. */
+export function changes() {
+  let last: unknown[] = [];
+  return (...now: unknown[]) => {
+    const same = now.length === last.length && now.every((v, i) => v === last[i]);
+    last = now;
+    return !same;
+  };
+}
+
+/** Replace what is in `root`, and give the keyboard's focus back to the same row or button: the one with the same
+ *  data attributes. */
+export function refill(root: HTMLElement, content: string | Node[]) {
+  const at = root.contains(document.activeElement) ? JSON.stringify((document.activeElement as HTMLElement).dataset) : "{}";
+  if (typeof content === "string") root.innerHTML = content;
+  else root.replaceChildren(...content);
+  if (at !== "{}") [...root.querySelectorAll<HTMLElement>("*")].find((e) => JSON.stringify(e.dataset) === at)?.focus({ preventScroll: true });
+}
+
 export function slidingUnderline(nav: HTMLElement, header: HTMLElement): () => void {
   const pill = document.createElement("span");
   pill.className = "nav-pill";

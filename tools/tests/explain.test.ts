@@ -50,7 +50,8 @@ test(
     }
     const snapshots = rec.trees[0];
     assert.ok(snapshots.length >= 2, "takeoff, then the survey");
-    assert.equal(snapshots[0].k, 0);
+    // The page shows a tree for every aircraft from the first frame on.
+    assert.ok(rec.trees.every(([first]) => first.k === 0 && first.tree.name === "Root"));
     const now = rec.treeAt(0, rec.frames.length - 1)!.tree;
     assert.equal(now.name, "Root");
     const mission = now.children!.find((c) => c.name === "Mission")!;

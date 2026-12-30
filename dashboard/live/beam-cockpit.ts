@@ -33,6 +33,8 @@ export class Cockpit {
   /** Where this flight began, for the way back. */
   home: Vec3 = [0, 0, 0];
   pick = "mavic3";
+  /** The next picture of the hangar's aircraft. */
+  turning = 0;
   declare begin: () => { place: [number, number]; yaw: number };
   declare changed: () => void;
   sound = new FlightSound();
@@ -163,10 +165,14 @@ export class Cockpit {
       if (this.pick !== id || !$<HTMLDialogElement>("hangar").open) return;
       const controls = check(now / 1000);
       previewModel(canvas, id, 2.5 + (still ? 0 : now / 4000), 0.4, now / 1000, still ? undefined : (part) => (/_(nozzle|burner)_/.test(part) ? controls.nozzle : deflection(part, controls)));
-      requestAnimationFrame(turn);
+      this.turning = requestAnimationFrame(turn);
     };
     canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
-    loadModels(() => {}, [id]).then(() => requestAnimationFrame(turn), () => ($("picked-facts").textContent = "This aircraft did not load. Pick another."));
+    loadModels(() => {}, [id]).then(() => {
+      if (this.pick !== id) return;
+      cancelAnimationFrame(this.turning); // it may turn already
+      this.turning = requestAnimationFrame(turn);
+    }, () => ($("picked-facts").textContent = "This aircraft did not load. Pick another."));
   }
 
   async fly() {
@@ -293,7 +299,7 @@ export class Cockpit {
   }
   /** Keys, sticks and gamepad together, laid out as in Ukraine Sim. */
   sample(): Input {
-    const pad = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.axes.length > 3);
+    const pad = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.mapping === "standard"); // any other device has its axes in another order
     const axis = (i: number) => {
       const raw = pad?.axes[i] ?? 0;
       return Math.sign(raw) * Math.max(0, (Math.abs(raw) - 0.1) / 0.9) ** 1.45;

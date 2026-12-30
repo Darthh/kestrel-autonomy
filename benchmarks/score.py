@@ -1,7 +1,7 @@
 """Score every simulator's trajectories by the same rules, and write the results page's tables.
 
-    python benchmarks/score.py RUNS                 # print the tables
-    python benchmarks/score.py RUNS --publish       # also write docs/results/simulators.json and docs/BENCHMARKS.md
+    python benchmarks/score.py RUNS --out FILE      # score a folder of trajectories, print the scores and write the results file
+    python benchmarks/score.py                      # score docs/results/simulators.json again and rewrite the tables in the pages
 
 It reads only trajectories, in one format, and knows nothing of who flew them. The rows it scores are the rows it publishes, so
 anyone can score docs/results/simulators.json again: tools/tests/test_simulator_benchmarks.py does.

@@ -30,8 +30,6 @@ class MotorFdi {
   bool update(const Vec3& gyro, const Vec3& accel, const std::vector<double>& model_thrust, bool armed);
 
   int isolated() const { return isolated_; }  // the failed rotor, -1 until one is isolated
-  int suspect() const { return suspect_; }           // the best single-rotor fit last step, -1 if none
-  double suspectLoss() const { return suspect_loss_; }  // N of thrust that fit says it lost
 
   static constexpr double kWindow = 0.05;    // s of IMU history in each residual
   static constexpr double kPersist = 0.02;   // s the same rotor must stay the suspect
@@ -56,8 +54,7 @@ class MotorFdi {
   std::deque<Sample> history_;
   Eigen::Vector4d air_ = Eigen::Vector4d::Zero();  // the residual of a healthy airframe in this air
   bool settled_ = false;
-  int suspect_ = -1, last_ = -1, streak_ = 0, isolated_ = -1;
-  double suspect_loss_ = 0.0;
+  int last_ = -1, streak_ = 0, isolated_ = -1;
 };
 
 }  // namespace kestrel

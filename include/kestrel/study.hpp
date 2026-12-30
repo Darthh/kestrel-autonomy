@@ -131,7 +131,7 @@ struct Experiment {
 struct ExperimentRow {
   std::vector<std::string> levels;
   std::uint64_t seed = 0;
-  bool passed = false;
+  std::optional<bool> passed;    // nothing for a flight that landed on a scenario without expect_ lines
   std::vector<double> measures;  // NaN: no sample, or the simulator failed
 };
 // Throws std::runtime_error if a design point is refused or a measure is unknown: the design itself is wrong.

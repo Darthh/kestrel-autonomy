@@ -6,6 +6,7 @@ import {
   sites,
   template,
   changeSkill,
+  zoneFits,
   elevations,
   config,
   validate,
@@ -58,7 +59,7 @@ import { reportView, workload, briefDebrief } from "./reports.ts";
 import { rescueTracks } from "./rescue-world.ts";
 import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
-import { hoverMenu, pressWatch, slidingUnderline, springPicker } from "./motion.ts";
+import { hoverMenu, pressWatch, refill, slidingUnderline, springPicker } from "./motion.ts";
 import { departures, objectivePlan, objectives, orderedDraft, readOrder } from "./commander.ts";
 import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
@@ -130,7 +131,15 @@ const load = <K extends keyof Stored>(name: K, fallback = [] as unknown as Store
     return fallback;
   }
 };
-const save = <K extends keyof Stored>(name: K, data: Stored[K]) => localStorage.setItem(key + name, JSON.stringify(data));
+/** Whether it was kept: the browser's storage may be full or blocked, which stops nothing else. */
+const save = <K extends keyof Stored>(name: K, data: Stored[K]) => {
+  try {
+    localStorage.setItem(key + name, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+};
 const prefs = load("settings", { theme: "night", density: "compact", units: "metric", layout: "normal" });
 const ack = new Set<string>(),
   decisions = new Map<string, string>();
@@ -351,19 +360,15 @@ function render() {
   $("masterCaution").dataset.lit = String(lights.caution > 0);
   $("vehicleBar").innerHTML = statusBar(rec, k, selected);
   if (tab === "operate") {
-    $("fleet").innerHTML = fleetRows(f, selected);
-    $("instruments").innerHTML = instruments(f, selected, rec, prefs.units === "imperial", map.engineering);
+    refill($("fleet"), fleetRows(f, selected));
+    refill($("instruments"), instruments(f, selected, rec, prefs.units === "imperial", map.engineering));
     const important = events.map((e, i): [RecordedEvent, number] => [e, i]).filter(([e]) => e.level !== "Trace" && !ack.has(e.key));
     const urgent = important.filter(([e]) => e.level === "Critical");
     const hot = urgent.length ? urgent : important.filter(([e]) => e.level === "Warning");
     const feed = Array.from(new Set([...hot.slice(-1), ...important.reverse()])).slice(0, 5);
-    $("events").innerHTML =
-      feed.map(([e, i]) => eventButton(e, i)).join("") || '<p class="pad muted">No new alerts.</p>';
+    refill($("events"), feed.map(([e, i]) => eventButton(e, i)).join("") || '<p class="pad muted">No new alerts.</p>');
   } else if (tab !== "studio") {
-    $("workspace").innerHTML =
-      tab === "fleet"
-        ? workload(rec, k, selected, counts)
-        : briefDebrief(rec, k, counts, marks, photos);
+    refill($("workspace"), tab === "fleet" ? workload(rec, k, selected, counts) : briefDebrief(rec, k, counts, marks, photos));
   }
 }
 function highlightTab(id: string) {
@@ -728,7 +733,11 @@ map.onSketch = (type, pts) => {
   }
 };
 map.onZone = ({ key, n, e, r }) =>
-  r < 15 ? toast("Draw a radius of at least 15 m.") : command("zone", key, n, e, r);
+  r < 15
+    ? toast("Draw a radius of at least 15 m.")
+    : zoneFits(n, e, r)
+      ? command("zone", key, n, e, r)
+      : toast("Draw it within 24 km of the launch point, with a radius of at most 30 km.");
 map.onKill = (i) => command("fail", i);
 function instructor(on: boolean) {
   $("instructor").hidden = !on;
@@ -750,7 +759,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
   const token = ++generation;
   busy = true;
   try {
-    const site = await FieldSite.load(plan.site, engine.module);
+    const site = map.site?.key === plan.site ? map.site : await FieldSite.load(plan.site, engine.module);
     if (token !== generation) return;
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);
@@ -889,11 +898,7 @@ function setupHangarCatalog(plane: HTMLButtonElement) {
   };
   group.onchange = () => {
     choices[selectedId] = group.value;
-    try {
-      save("hangarGroups", choices);
-    } catch {
-      toast("Group updated for this visit. Browser storage is unavailable.");
-    }
+    if (!save("hangarGroups", choices)) toast("Group updated for this visit. Browser storage is unavailable.");
     if (filter !== "all" && filter !== group.value) apply("all");
   };
   return {
@@ -1149,7 +1154,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
   },
   save: () => {
     const item = planFile(draft!);
-    save("plans", [item, ...load("plans")].slice(0, 30));
+    if (!save("plans", [item, ...load("plans")].slice(0, 30))) throw Error("Browser storage is unavailable. Download the plan to keep it.");
     toast("Plan saved on this device.");
   },
   library: () => {
@@ -1633,11 +1638,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
       (err, data) => {
         job!.active = false;
         if (data) {
-          try {
-            save("experiments", [data, ...load("experiments")].slice(0, 6));
-          } catch {
-            toast("Browser storage full. Download this result to keep it.");
-          }
+          if (!save("experiments", [data, ...load("experiments")].slice(0, 6))) toast("Browser storage full. Download this result to keep it.");
           job!.last = data;
         }
         if (tab === "studio") changeTab("studio");
@@ -1761,10 +1762,7 @@ document.addEventListener("click", (e) => {
       modal.close();
       edit(p, true);
     } else if (d.remove !== undefined) {
-      save(
-        "plans",
-        load("plans").filter((_, i) => i !== +d.remove!)
-      );
+      if (!save("plans", load("plans").filter((_, i) => i !== +d.remove!))) throw Error("Browser storage is unavailable. The plan was not removed.");
       actions.library();
     } else if (d.result !== undefined) openResult(load("experiments")[+d.result]);
     else if (d.tool) tool(d.tool);

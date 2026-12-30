@@ -44,6 +44,26 @@ def test_the_simulator_knows_every_condition_and_accepts_its_harmless_value(tmp_
     runner.run(str(investigate.write(calm | {"duration": "5"}, tmp_path / "calm.cfg")), 1, tmp_path)
 
 
+def test_taking_a_switch_away_takes_what_needs_it(tmp_path):
+    rest = {"wind_speed": "0", "wind_gust": "0", "duration": "5", "gnss_pseudorange": "1", "gnss_scene_visibility": "1", "ship": "1"}
+    config = rest | {"sensor_mismatch": "1", "truth_vo_bias_sigma": "0.4", "truth_gps_sigma_h": "3",
+              "timing_model": "1", "cpu_delay": "0.1", "calib_change_t": "2", "calib_vo_scale": "1.3", "correlated_outages": "1-2, 3-4",
+              "sensor_faults": "vo scale 1-2 1.5, accel.x bias 3-4 1", "gnss_reflection_prob": "0.3",
+              "gnss_reflection_bias": "9", "deck_broadcast_drop": "0.2", "deck_glare_prob": "0.2"}
+    names = investigate.conditions(config)
+    assert {key for key, _ in names} == config.keys() - rest.keys()
+    assert names["sensor_faults", 1] == "sensor fault accel.x bias 3-4 1" and ("correlated_outages", 1) in names
+    assert investigate.without(config, set(names)) == rest
+    flights = [investigate.write(investigate.without(config, {c}), tmp_path / f"{i}.cfg") for i, c in enumerate(names)]
+    assert {f.error for f in runner.fly([(str(path), 1) for path in flights])} == {""}
+
+
+def test_blames_one_sensor_fault_of_two_and_not_the_clock(investigation):
+    inv, check = investigation(expect_max_error_max="8", duration="150", gps_outages="40-280", timing_model="1", cpu_delay="0.02",
+                               sensor_faults="baro bias 20-25 0.1, vo scale 60-120 1.5")
+    assert inv.causes(check) == ([{("wind", 0), ("gps_outages", 0), ("sensor_faults", 1)}], True)
+
+
 def test_finds_the_one_cause_among_harmless_conditions(investigation):
     inv, check = investigation(expect_landing_error_max="3", gps_outages="60-90, 200-500", baro_frozen="100-130", battery_start="92")
     assert inv.causes(check) == ([{("gps_outages", 1)}], True)

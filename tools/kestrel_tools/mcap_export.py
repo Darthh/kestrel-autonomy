@@ -95,9 +95,10 @@ def export(run: runner.Run, out: Path) -> Path:
             w.add_message(channel_id=channels[topic], log_time=ns(time), publish_time=ns(time), data=json.dumps(msg).encode())
 
         # Static scene: planned route, fence, home, no-fly zones.
-        route = [_enu(0, 0, -alt)] + [_enu(n, e, -alt) for n, e in run.summary.get("waypoints", [])] + [_enu(0, 0, -alt)]
+        home = tel["px"][0], tel["py"][0]  # the flight starts on its pad
+        route = [_enu(n, e, -alt) for n, e in (home, *run.summary.get("waypoints", []), home)]
         static = [_line("route", t[0], route, (0.6, 0.6, 0.6, 1.0), thickness=1.0),
-                  _line("fence", t[0], _circle(0, 0, run.summary.get("fence_radius", 800.0), 0.0), (0.9, 0.3, 0.3, 1.0), loop=True)]
+                  _line("fence", t[0], _circle(*home, run.summary.get("fence_radius", 800.0), 0.0), (0.9, 0.3, 0.3, 1.0), loop=True)]
         for i, (n, e, r, *_) in enumerate(run.summary.get("no_fly_zones", [])):
             static.append(_line(f"no_fly_{i}", t[0], _circle(n, e, r, alt), (0.95, 0.45, 0.2, 1.0), loop=True))
         put("/scene", t[0], {"deletions": [], "entities": static})

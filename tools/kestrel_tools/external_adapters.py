@@ -61,7 +61,7 @@ def make_command_adapter(name: str, cmd_template: list[str] | None = None):
         scoring = json.loads(scoring_json.read_text(encoding="utf-8"))
         truth = scoring.get("truth", {})
         if not truth.get("t"):
-            return {"outcome": "completed", "ate_rmse_m": 0.0, "endpoint_error_m": 0.0,
+            return {"outcome": "completed", "ate_rmse_m": None, "endpoint_error_m": None,
                     "time_outside_bound_s": None, "recovery_time_s": None}
         tt = np.asarray(truth["t"], dtype=float)
         tp = np.column_stack([truth["px"], truth["py"], truth["pz"]])

@@ -119,6 +119,11 @@ Mission::Mission(const Scenario& scenario)
   }
   setWaypoints(waypoints_, transit);
 
+  setHoverHeight();
+  buildTree();
+}
+
+void Mission::setHoverHeight() {
   // Stagger transition heights too. The first wing in an all-wing fleet
   // uses the solo transition height. In a mixed fleet reserve it for rotors.
   const bool rotors = std::find(s_.airframes.begin(), s_.airframes.end(), "multirotor") != s_.airframes.end();
@@ -126,7 +131,6 @@ Mission::Mission(const Scenario& scenario)
   hover_height_ = vtol_ && (s_.altitude > kHoverClimbMax || s_.wing_band > 0.0)
                       ? std::min(s_.altitude, kWingClimbFrom + offset)
                       : s_.altitude;
-  buildTree();
 }
 
 bt::Node& Mission::root() const {
@@ -145,7 +149,6 @@ void Mission::buildTree() {
   using bt::Action;
   using bt::Condition;
   using bt::Status;
-  const Vec3 above_home(home_.x(), home_.y(), -hover_height_);
 
   auto emergency_required = std::make_unique<Condition>("EmergencyRequired", [this] {
     if (!emergency_ && flying_ && !in_.imu_ok) {
@@ -160,10 +163,10 @@ void Mission::buildTree() {
     }
     return emergency_ || (flying_ && land_requested_);
   });
-  auto takeoff = std::make_unique<Action>("Takeoff", [this, above_home](bool entering) {
+  auto takeoff = std::make_unique<Action>("Takeoff", [this](bool entering) {
     if (airborne_) return Status::Success;  // after resume()
     flying_ = true;  // from the first tick of the climb, faults and contingencies count
-    const Status s = flyTo(above_home, 2.0, entering);
+    const Status s = flyTo(Vec3(home_.x(), home_.y(), -hover_height_), 2.0, entering);
     if (s == Status::Success) {
       airborne_ = true;
       log("takeoff_complete");
@@ -552,7 +555,7 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
                 !segmentClear(from.head<2>(), target.head<2>(), zones_, zoneMargin(), in_.t));
   }
   routing_to_deck_ = moving_home;
-  const bool more_or_fewer = activeZones() != zones_planned_;
+  const bool others = activeZones() != zones_planned_;
   const bool tighter = map_ && mapMargin() > route_margin_ + kMarginGrowth;  // the position has become less certain
   // Held by the safety monitor on the way: plan again from here rather than push on.
   const bool held = map_ && in_.safety_blocked > kHeld && in_.t - route_t_ > kHeld;
@@ -563,9 +566,12 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
     map_changed_ = false;
     blocked = routeBlocked();
   }
-  if (entering || new_goal || more_or_fewer || zones_moved_ || tighter || held || blocked) {
+  if (entering || new_goal || others || zones_moved_ || tighter || held || blocked) {
     if (!new_goal && !entering && blocked) log("replan", "an obstacle the survey lacks is in the way");
-    if (!new_goal && !entering && more_or_fewer) log("replan", std::to_string(activeZones()) + " zones and known jammers now active");
+    if (!new_goal && !entering && others) {
+      const auto on = activeZones();
+      log("replan", std::to_string(std::count(on.begin(), on.end(), 1)) + " zones and known jammers now active");
+    }
     planRoute(target, transit);
   }
   while (!route_.empty() && reached(route_.front(), wing_ ? wingAccept() : map_ ? kCityAccept : kRouteAccept)) route_.erase(route_.begin());
@@ -665,8 +671,10 @@ void Mission::updateScenario(const Scenario& scenario) {
   if (scenario.terrain_follow != s_.terrain_follow) throw std::invalid_argument("heights cannot change between home and the ground in the air");
   if (follow_ && scenario.fence_radius > follow_->reach()) throw std::invalid_argument("the fence cannot grow past the ground mapped for terrain_follow");
   const auto home = s_.home;
+  const bool other_height = scenario.altitude != s_.altitude;
   s_ = scenario;
   s_.home = home;
+  if (other_height) setHoverHeight();
   const auto same = [](const Zone& a, const Zone& b) {
     return a.center == b.center && a.radius == b.radius && a.active_from == b.active_from && a.active_until == b.active_until &&
            a.ring == b.ring && a.keep_in == b.keep_in;
@@ -676,11 +684,12 @@ void Mission::updateScenario(const Scenario& scenario) {
   zones_ = scenario.no_fly_zones;
 }
 
-int Mission::activeZones() const {
-  int n = 0;
-  for (const auto& z : zones_) n += z.activeAt(in_.t) ? 1 : 0;
-  for (const auto& j : s_.gps_jammers) n += j.activeAt(in_.t) ? 1 : 0;
-  return n;
+std::vector<char> Mission::activeZones() const {
+  std::vector<char> on;
+  on.reserve(zones_.size() + s_.gps_jammers.size());
+  for (const auto& z : zones_) on.push_back(z.activeAt(in_.t) ? 1 : 0);
+  for (const auto& j : s_.gps_jammers) on.push_back(j.activeAt(in_.t) ? 1 : 0);
+  return on;
 }
 
 std::vector<Zone> Mission::knownJammers(bool transit) const {
@@ -747,7 +756,7 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
     if (!route_.empty()) log("route", std::to_string(route_.size()) + " detour points around buildings, no-fly zones and known jammers");
     return true;
   }
-  if (zones_planned_ == 0 && !s_.nav_aware_routing) return true;
+  if (std::count(zones_planned_.begin(), zones_planned_.end(), 1) == 0 && !s_.nav_aware_routing) return true;
   const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
                                           costly, s_.jam_cost);
   if (path.empty()) {

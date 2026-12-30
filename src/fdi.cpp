@@ -24,8 +24,6 @@ MotorFdi::MotorFdi(const RotorSpec& spec, double mass_factor, double dt)
 }
 
 bool MotorFdi::update(const Vec3& gyro, const Vec3& accel, const std::vector<double>& model_thrust, bool armed) {
-  suspect_ = -1;
-  suspect_loss_ = 0.0;
   if (isolated_ >= 0) return false;
   if (!armed) {
     history_.clear();
@@ -97,8 +95,6 @@ bool MotorFdi::update(const Vec3& gyro, const Vec3& accel, const std::vector<dou
     streak_ = 0;
     return false;
   }
-  suspect_ = best;
-  suspect_loss_ = best_loss;
   if (streak_ > 0 && best != last_) streak_ = 0;
   last_ = best;
   if (++streak_ < persist_) return false;

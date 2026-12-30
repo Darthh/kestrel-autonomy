@@ -1,4 +1,4 @@
-import { pressWatch } from "./motion.ts";
+import { pressWatch, refill } from "./motion.ts";
 // Kestrel live ground station: drives the WebAssembly LiveSession (apps/kestrel_live_wasm.cpp)
 // and draws it on a canvas. North is up, east is right.
 
@@ -69,6 +69,7 @@ interface Api {
   outage(kind: string, seconds: number): number;
   wind(speed: number, from: number): number;
   rewind(t: number): number;
+  time(): number;
   text(name: string): string;
 }
 
@@ -106,7 +107,8 @@ interface Sample {
     { t: 70, label: "Drone 0 is lost", run: () => api.fail(0) },
     { t: 100, label: "A radio jammer cuts the swarm off over the west", run: () => api.zone("comm_jammers", 300, -200, 140) },
   ];
-  let demo: ((typeof DEMO)[number] & { done: boolean })[] | null = null;
+  // `at` is when an event ran, or Infinity before that.
+  let demo: ((typeof DEMO)[number] & { at: number })[] | null = null;
 
   // ---------- WebAssembly ----------
   function bind(module: KestrelModule) {
@@ -121,6 +123,7 @@ interface Sample {
       outage: s("kl_outage", ["string", "number"]),
       wind: s("kl_wind", ["number", "number"]),
       rewind: s("kl_rewind", ["number"]),
+      time: s("kl_time", []),
       text: (name: string) => M.UTF8ToString(M.ccall(name, "number", [], [])),
     };
   }
@@ -133,7 +136,7 @@ interface Sample {
 
   // ---------- session ----------
   function runDue() {
-    if (demo) for (const d of demo) if (!d.done && state.t >= d.t) { d.done = true; command(d.run()); flash("Demo: " + d.label); }
+    if (demo) for (const d of demo) if (d.at === Infinity && state.t >= d.t) { d.at = api.time(); command(d.run()); flash("Demo: " + d.label); }
   }
 
   // `jumpTo` (from #demo@seconds) fast-forwards there at once, scripted events included.
@@ -142,7 +145,7 @@ interface Sample {
     $<HTMLInputElement>("#seed").value = "1";
     restart();
     $<HTMLSelectElement>("#speed").value = "10";
-    demo = DEMO.map((d) => ({ ...d, done: false }));
+    demo = DEMO.map((d) => ({ ...d, at: Infinity }));
     if (!(jumpTo > 0)) return;
     while (state.t < jumpTo && !state.finished) {
       api.advance(0.5);
@@ -423,10 +426,9 @@ interface Sample {
       scrub.max = String(Math.max(1, Math.floor(state.t)));
       scrub.value = String(Math.floor(state.t));
     }
-    const ul = $("#drones");
-    ul.textContent = "";
-    state.agents.forEach((a, i) => {
+    refill($("#drones"), state.agents.map((a, i) => {
       const li = document.createElement("li");
+      li.dataset.drone = String(i);
       li.setAttribute("aria-selected", String(i === selected));
       li.tabIndex = 0;
       li.onclick = () => { selected = i; renderPanel(); };
@@ -455,8 +457,8 @@ interface Sample {
         if (a.task >= 0) chips.append(chip("tracking V" + a.task, "note"));
       }
       li.append(head, sub, chips);
-      ul.append(li);
-    });
+      return li;
+    }));
     $("#chart-title").textContent = "Navigation error · drone " + selected;
     drawChart();
   }
@@ -594,6 +596,8 @@ interface Sample {
     $("#overlay").hidden = false;
     setTimeout(() => {
       api.rewind(target);
+      // The engine forgets what was done from there on, so the demo's events run again.
+      for (const d of demo ?? []) if (d.at > target - 0.001) d.at = Infinity;
       layers = json("kl_layers");
       state = json("kl_state");
       history = history.map((h) => h.filter((p) => p.t <= target));
@@ -650,5 +654,5 @@ interface Sample {
     const jump = /^#demo(?:@(\d+))?$/.exec(location.hash);
     if (jump) startDemo(parseFloat(jump[1] || "0")); else restart();
     requestAnimationFrame(frame);
-  });
+  }, () => ($("#overlay-text").textContent = "The flight engine did not load. Reload the page to try again."));
 })();

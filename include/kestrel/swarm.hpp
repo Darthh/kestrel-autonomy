@@ -179,7 +179,6 @@ class SwarmWorld {
   int laneDoneBy(int lane) const;  // -1 while unfinished
   const std::vector<SwarmEvent>& events() const;
   int rangeFusions(int i) const;   // ranges agent i has fused from neighbours
-  double maxError(int i) const;    // m, largest horizontal navigation error so far (truth vs estimate)
   // Track missions: true ground-vehicle positions, their tracks, and each drone's task.
   std::vector<Vec2> vehicles() const;
   struct TrackView {
@@ -195,7 +194,7 @@ class SwarmWorld {
   void update(const Scenario& scenario);
   // Entities from another simulation (kestrel_dis): the intruder, as the scenario key
   // (empty: none), and true positions for the first ground vehicles of a track mission. A
-  // vehicle no camera has seen yet is cued where it is.
+  // vehicle no camera has seen yet is cued where it is. A place that is not finite leaves its vehicle alone.
   void setIntruder(std::vector<double> intruder);
   void placeVehicles(const std::vector<Vec2>& positions);
   SwarmResult result() const;

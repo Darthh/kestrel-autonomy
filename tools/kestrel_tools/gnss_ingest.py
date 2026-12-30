@@ -10,10 +10,15 @@ from pathlib import Path
 from mcap.writer import Writer
 
 SPEED_OF_LIGHT = 299792458.0
+# Android's ConstellationType: the satellite's letter, what to take off Android's number for it, and how many seconds its
+# time of week is behind GPS time. Not read: GLONASS (3), whose time of day needs the leap seconds, and SBAS (2).
+CONSTELLATIONS = {1: ("G", 0, 0), 4: ("J", 192, 0), 5: ("C", 0, 14), 6: ("E", 0, 0), 7: ("I", 0, 0)}
 
 
 def parse_rinex3_obs(path: Path) -> list[dict]:
-    """Parse RINEX 3.x epoch headers and GPS/Galileo pseudorange+Doppler rows (minimal dependency-free reader)."""
+    """Parse RINEX 3.x epoch headers and pseudorange+Doppler rows of every system (minimal dependency-free reader).
+
+    One pseudorange per satellite: its lowest band, and there the first code by letter (C1C, C1X, C2I, C5X)."""
     obs_types: dict[str, list[str]] = {}
     records: list[dict] = []
     in_header = True
@@ -44,8 +49,7 @@ def parse_rinex3_obs(path: Path) -> list[dict]:
         if len(line) < 19:
             continue
         sat = line[:3].strip()
-        sys_id = sat[0]
-        types = obs_types.get(sys_id, [])
+        types = obs_types.get(line[0], [])
         vals: dict[str, float] = {}
         for idx, code in enumerate(types):
             start = 3 + 16 * idx
@@ -55,45 +59,39 @@ def parse_rinex3_obs(path: Path) -> list[dict]:
                     vals[code] = float(chunk)
                 except ValueError:
                     pass
-        pr = vals.get("C1C") or vals.get("C1")
-        if pr is not None:
-            records.append({"t": current_t, "sat": sat, "pseudorange_m": pr,
-                            "doppler_hz": vals.get("D1C"), "cn0_dbhz": vals.get("S1C")})
+        code = min((c for c in vals if c.startswith("C") and vals[c]), default=None)
+        if code is not None:
+            records.append({"t": current_t, "sat": sat, "code": code, "pseudorange_m": vals[code],
+                            "doppler_hz": vals.get("D" + code[1:]), "cn0_dbhz": vals.get("S" + code[1:])})
     return records
 
 
 def parse_gnsslogger_raw(path: Path) -> list[dict]:
     """Parse Android GnssLogger CSV 'Raw' rows into pseudorange + Cn0 records."""
     records: list[dict] = []
-    t0: float | None = None
+    t0: int | None = None
     for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
         if not line.startswith("Raw,"):
             continue
         parts = line.split(",")
-        if len(parts) < 17:
-            continue
         try:
-            time_ns = float(parts[2])
-            full_bias_ns = float(parts[5])
+            # Whole numbers: FullBiasNanos is about 1.4e18, where a float is up to 128 ns off, 38 m of range.
+            time_ns = int(parts[2])
+            full_bias_ns = int(parts[5])
             svid = int(parts[11])
-            rx_t_ns = float(parts[14])
+            rx_t_ns = int(parts[14])
             cn0 = float(parts[16])
-        except ValueError:
+            letter, first, behind_s = CONSTELLATIONS[int(parts[28])]
+        except (ValueError, IndexError, KeyError):
             continue
         if t0 is None:
             t0 = time_ns
-        week_ns = 604800e9
-        half_week_ns = 0.5 * week_ns
-        tx_ns = (time_ns - full_bias_ns) % week_ns
-        dt_ns = tx_ns - rx_t_ns
-        if dt_ns > half_week_ns:
-            dt_ns -= week_ns
-        elif dt_ns < -half_week_ns:
-            dt_ns += week_ns
+        week_ns = 604800 * 10**9
+        dt_ns = (time_ns - full_bias_ns - behind_s * 10**9 - rx_t_ns) % week_ns
         pr_m = dt_ns * 1e-9 * SPEED_OF_LIGHT
         if not (15_000_000.0 <= pr_m <= 45_000_000.0):
             continue
-        records.append({"t": (time_ns - t0) * 1e-9, "sat": f"G{svid:02d}", "pseudorange_m": pr_m, "cn0_dbhz": cn0})
+        records.append({"t": (time_ns - t0) * 1e-9, "sat": f"{letter}{svid - first:02d}", "pseudorange_m": pr_m, "cn0_dbhz": cn0})
     return records
 
 

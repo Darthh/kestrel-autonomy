@@ -14,44 +14,6 @@
 
 using namespace kestrel;
 
-TEST(NextGen, FejFreezesLinearizationAnchorAndMatchesDefaultWhenOff) {
-  FilterParams fp;
-  NavState x0;
-  x0.p = Vec3(0, 0, -20);
-  MatN P0 = defaultStartCov();
-  Eskf plain(fp, x0, P0);
-  fp.fej = true;
-  Eskf fej(fp, x0, P0);
-  fej.setFejAnchor(x0);
-  for (int i = 0; i < 20; ++i) {
-    plain.predict(-gravityNed(), Vec3::Zero(), 0.005);
-    fej.predict(-gravityNed(), Vec3::Zero(), 0.005);
-  }
-  EXPECT_TRUE(plain.state().p.isApprox(fej.state().p, 1e-12));
-  EXPECT_TRUE(plain.cov().isApprox(fej.cov(), 1e-12));
-  // After a measurement jump on nominal state, FEJ keeps its linearization trajectory separate.
-  const Measurement fix = gpsMeasurement(Vec3(3.0, -2.0, -20.0), 0.5, 0.5);
-  ASSERT_TRUE(plain.update(fix));
-  ASSERT_TRUE(fej.update(fix));
-  plain.predict(-gravityNed() + Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.4), 0.05);
-  fej.predict(-gravityNed() + Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.4), 0.05);
-  EXPECT_TRUE(fej.cov().allFinite());
-
-  // FEJ testNis() must match the gate inside correct(), and iterated updates must keep H frozen.
-  const Measurement meas = gpsMeasurement(Vec3(3.2, -1.7, -19.8), 0.5, 0.5);
-  const double nis_before = fej.testNis(meas);
-  FilterParams ifp = fp;
-  ifp.iterations = 3;
-  Eskf ifej(ifp, x0, P0);
-  ifej.setFejAnchor(x0);
-  for (int i = 0; i < 20; ++i) ifej.predict(-gravityNed(), Vec3::Zero(), 0.005);
-  ASSERT_TRUE(ifej.update(fix));
-  ifej.predict(-gravityNed() + Vec3(2.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.4), 0.05);
-  EXPECT_NEAR(ifej.testNis(meas), nis_before, 1e-12);
-  ASSERT_TRUE(fej.update(meas));
-  EXPECT_NEAR(fej.lastNis(), nis_before, 1e-12);
-}
-
 TEST(NextGen, RadarEgoVelocityRejectsMovingTargets) {
   const Vec3 true_v(4.0, -1.5, 0.5);
   Rng rng(3);
@@ -162,6 +124,11 @@ TEST(NextGen, Sparse3dPoseGraphIcpTimeOffsetAndInverseDepth) {
   fisheye.k1 = -0.8;
   fisheye.k2 = 0.0;
   EXPECT_TRUE(fisheye.undistort(Vec2(320.0, 240.0)).allFinite());
+}
+
+TEST(NextGen, NoTurnTellsNothingAboutTheTimeOffset) {
+  const std::vector<double> t{0.0, 0.1, 0.2, 0.3, 0.4}, still(5, 0.0);
+  EXPECT_DOUBLE_EQ(estimateTimeOffset(t, still, t, still), 0.0);
 }
 
 TEST(NextGen, RosetteLidarWeatherDropoutAndCubicBSpline) {

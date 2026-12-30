@@ -267,7 +267,7 @@ struct Scenario {
   std::vector<Zone> air_defenses;
   bool ew_routing = true;          // transit legs avoid known GPS jammers when the detour is worth it
   double jam_cost = 3.0;           // extra cost per metre inside a known jammer, in metres
-  bool nav_aware_routing = false;  // treat planner-known featureless zones as costly when GPS is weak
+  bool nav_aware_routing = false;  // treat planner-known featureless zones as costly, with GPS too: it may be lost over one
   struct WindChange {
     double t, speed, from_deg;
   };
