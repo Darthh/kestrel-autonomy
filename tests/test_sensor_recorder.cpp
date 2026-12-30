@@ -119,6 +119,7 @@ TEST(SensorRecorder, TheFilesDescribeTheFlight) {
   ASSERT_EQ(imu[0].size(), 7U);
   EXPECT_EQ(imu[0][0], 2.5e6);
   EXPECT_EQ(imu[1][0] - imu[0][0], 5e6);
+  EXPECT_NE(bytes(mav / "imu0" / "sensor.yaml").find("\ngyroscope_random_walk: 2.0000e-05"), std::string::npos);
   Quat q = pose(8.0).second;
   for (const auto& m : imu) {
     if (m[0] > 8.0e9 && m[0] < 8.5e9) q = q * expQuat(Vec3(m[1], m[2], m[3]) * 0.005);
