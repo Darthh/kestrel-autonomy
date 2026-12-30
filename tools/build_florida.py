@@ -698,6 +698,10 @@ def canopies(cache, square, picture):
     for r in city.overture("segment"):
         if r["subtype"] == "road" and r["shape"].geom_type == "LineString":
             cv2.polylines(streets, [np.rint(np.asarray(r["shape"].coords)).astype(np.int32)], False, 1, city.ROADS.get(r["class"], 4) + 2)
+    for r in city.overture("infrastructure"):
+        clear = {"runway": 120, "taxiway": 50, "taxilane": 40}.get(r["class"])
+        if clear and r["shape"].geom_type == "LineString":
+            cv2.polylines(streets, [np.rint(np.asarray(r["shape"].coords)).astype(np.int32)], False, 1, clear)
     keep = (rng.random(n) < np.clip((green + 1) / 16, 0.04, 0.75)) & (built[y, x] == 0) & (streets[y, x] == 0) & (city.raster("water")[y, x] == 0)
     xy = xy[keep]
     high = rng.gamma(7, 1.0, len(xy)).clip(3, 16)
