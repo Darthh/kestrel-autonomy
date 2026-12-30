@@ -55,8 +55,14 @@ test("every tile's roads and things lie on it or just beyond", () => {
   }
 });
 
-test("the props and both areas' landmarks share one table of materials", async () => {
-  for (const name of ["san-diego", "north-county"]) assert.deepEqual((await models(name + "/landmarks.bin")).materials, props.materials);
+test("the props and the areas' landmarks share one table of materials", async () => {
+  // The page reads the area's. Florida Sim alone has the props that came with it, whose paints stand at the table's end.
+  for (const name of ["san-diego", "north-county"]) {
+    const { materials } = await models(name + "/landmarks.bin");
+    assert.deepEqual(materials, props.materials.slice(0, materials.length));
+    for (const { detail } of TILES.filter((tile) => tile.name === name)) for (const { prop } of detail.stands) assert.ok(prop <= props.models.findIndex(({ entry }) => entry.name === "semi"));
+  }
+  assert.deepEqual((await models("florida/landmarks.bin")).materials, props.materials);
   assert.deepEqual(props.materials[CONCRETE].slice(0, 3), [176, 174, 168]);
   assert.deepEqual(props.materials[STEEL].slice(0, 3), [150, 155, 160]);
   assert.ok(props.models.some(({ entry }) => entry.name === "semi"));

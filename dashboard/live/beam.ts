@@ -43,6 +43,7 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "Bahia Honda": { target: [7623, 42104, 10], yaw: 0.5, pitch: 0.24, distance: 900 },
     "Key West": { target: [-44100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
     "Havana Harbor": { target: [-101493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
+    "Casablanca Shipyard": { target: [-99018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
     "El Capitolio": { target: [-101860, -125890, 30], yaw: 4.9, pitch: 0.34, distance: 620 },
     Vedado: { target: [-104263, -125209, 45], yaw: 2.9, pitch: 0.3, distance: 1500 },
     Varadero: { target: [12391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },

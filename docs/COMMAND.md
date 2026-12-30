@@ -241,9 +241,13 @@ Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right 
 
 | Part | Holds |
 | --- | --- |
-| Homestead | Homestead Air Reserve Base, the speedway, Turkey Point, Florida City and the edge of the Everglades |
+| Homestead | Homestead Air Reserve Base with its flight line, the speedway, Turkey Point, Florida City and the edge of the Everglades |
 | Florida Keys | Key Largo to Key West along the Overseas Highway: the Seven Mile Bridge, the old rail bridge at Bahia Honda, the reef lighthouses, Naval Air Station Key West and the old town |
-| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, then the bridge at Bacunayagua, Matanzas and Varadero |
+| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, the port with its piers, the Casablanca shipyard, the container terminal and the refinery, then the bridge at Bacunayagua, Matanzas and Varadero |
+
+Fly low to see the detail. Within about 500 m the houses get balconies, porches, shutters, water tanks and air conditioners, and within 60 m of the ground, except on a phone, the grass is made of blades that bend in the wind. That grass grows on the San Diego maps too.
+
+The Casablanca shipyard is the one that the United States struck on December 28, 2026. The map shows it as it was before.
 
 Only what is near you loads: photos, houses, trees and the shore within 5 km, coarser photos of the land out to 30 km, and one picture of everything beyond. The open sea needs no files. What you leave behind is freed.
 
