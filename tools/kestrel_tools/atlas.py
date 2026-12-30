@@ -37,9 +37,11 @@ def decode(site: str) -> Path:
     """Writes the site's aerial.gray and water.gray unless they are newer than their sources."""
     folder = ATLAS / site
     photo, water = folder / "aerial.webp", folder / "water.png"
-    if not photo.exists():
-        raise FileNotFoundError(f"no atlas site '{site}' in {ATLAS}")
     outputs = folder / "aerial.gray", folder / "water.gray"
+    if not photo.exists():
+        if all(p.exists() for p in outputs):  # place.py writes them itself
+            return folder
+        raise FileNotFoundError(f"no atlas site '{site}' in {ATLAS}")
     with _lock:  # the runner starts seeds in parallel threads
         newest = max(photo.stat().st_mtime, water.stat().st_mtime)
         if all(p.exists() and p.stat().st_mtime >= newest for p in outputs):

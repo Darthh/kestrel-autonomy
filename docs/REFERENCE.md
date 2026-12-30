@@ -696,6 +696,31 @@ Real imagery is harder than the procedural texture. At 120 m (6 m ground pixels)
 
 The worst error comes on the way back. Crossing about 450 m of water in wing flight, the aircraft has only the IMU (the simulator has no airspeed sensor). The error grows to 60 m, the filter's uncertainty grows with it, and the first match on the island pulls the estimate back to a few metres. The pad is 200 m south-east of the atlas launch marker, because the marker's bare field is refused at every height. Landing on the marker, the last 90 s of the hover descent would be inertial and end 6–155 m off, though always inside the filter's 3σ.
 
+### Anywhere on Earth
+
+```bash
+cd tools
+python -m kestrel_tools.place zermatt 46.0207 7.7491           # a name, and the launch point
+python -m kestrel_tools.place yosemite 37.7390 -119.5850
+cd ..
+./build/kestrel_sim scenarios/terrain_nav.cfg --set map_source=atlas:place-zermatt --set terrain_amplitude=0 --set terrain_follow=1 --out runs/zermatt
+```
+
+[`place.py`](../tools/kestrel_tools/place.py) builds 10 by 10 km of real ground round a launch point:
+
+| | Where | Detail | Source |
+| --- | --- | --- | --- |
+| Hills | everywhere up to 80° of latitude | about 30 m, finer in some countries | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles) |
+| The drone's map | everywhere | 10 m per pixel | [Sentinel-2 cloudless 2016](https://s2maps.eu) by EOX, CC BY 4.0 |
+| What the camera sees | contiguous United States | 0.6 m per pixel | NAIP |
+| | elsewhere | as your picture has it | `--photo` and `--bounds` |
+
+The camera's photo and the drone's map are different captures, as they would be in a real flight. At Yosemite they correlate by 0.77 and lie within one pixel of the map, 10 m, of each other. Zermatt takes a minute to build, and Yosemite five, because the photo service is slow. The place stays on your computer, and its `site.json` names the sources to credit.
+
+Flown there: 12 flights of 2.5 km through the valley of Zermatt, by laser and hills alone after losing GPS and camera, all came home, 6.2 m off (rms, 41 m at worst). So did 4 of 2 km over Yosemite Valley [on camera pictures](SLAM.md#flying-on-camera-frames), without GPS from take-off, 6.7 m off (13 m at worst).
+
+**Limits.** Only the sea counts as water, so the camera takes lakes and rivers for land. Trees and houses are flat, and cliffs are as steep as 30 m between two measurements allow. At a fixed height a drone flies into the mountains: use `terrain_follow = 1` or fly above them.
+
 ## Radar altimeter and false echoes
 
 `radar_altimeter = 1` replaces the laser altimeter with an FMCW radar ([`fmcw.hpp`](../include/kestrel/fmcw.hpp)). It sweeps 100 MHz at 4.3 GHz, as aircraft's altimeters do, so its profile has 256 bins of 1.5 m. Forty points of ground inside a beam of 70 degrees echo in each look of eight chirps. They add up differently from chirp to chirp as the drone moves, which makes the echo flicker, and those at the edge of the beam are further away, which gives it a tail. The height is the near edge of the echo: within 0.5 m on average, and at worst 5 m off at 120 m.
