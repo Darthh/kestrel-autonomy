@@ -1,6 +1,6 @@
 // Motion borrowed from LunaTerminal's Finance tabs and menus: the current workspace's underline
 // slides between tabs, and dropdowns open on hover as well as on click (their spring entrance is
-// in station.css).
+// in identity.css).
 
 // One bar under the current tab, on the bottom edge of `header`, moved with transform and width
 // so a quick run of picks reverses smoothly. The first placement jumps there, so the page does not
@@ -63,8 +63,8 @@ export function slidingUnderline(nav: HTMLElement, header: HTMLElement): () => v
 // Hovering any of `zones` opens `menu` through its own button (so its state and aria stay as the
 // click sets them); leaving them all closes it after a short grace to cross the gap. A click
 // right after a hover-open keeps the menu open instead of toggling it shut. Mouse only: touch
-// and keyboard keep the click.
-export function hoverMenu(button: HTMLButtonElement, menu: HTMLElement, zones: HTMLElement[]): void {
+// and keyboard keep the click. `on` says whether hovering counts just now.
+export function hoverMenu(button: HTMLButtonElement, menu: HTMLElement, zones: HTMLElement[], on = () => true): void {
   let timer: ReturnType<typeof setTimeout> | 0 = 0, // a number in the browser; the tests type-check it under Node too
     opened = 0;
   const set = (open: boolean) => {
@@ -82,12 +82,12 @@ export function hoverMenu(button: HTMLButtonElement, menu: HTMLElement, zones: H
   );
   for (const zone of zones) {
     zone.addEventListener("pointerenter", (event) => {
-      if (event.pointerType !== "mouse" || button.disabled) return;
+      if (event.pointerType !== "mouse" || button.disabled || !on()) return;
       clearTimeout(timer);
       set(true);
     });
     zone.addEventListener("pointerleave", (event) => {
-      if (event.pointerType !== "mouse") return;
+      if (event.pointerType !== "mouse" || !on()) return;
       clearTimeout(timer);
       timer = setTimeout(() => set(false), 220);
     });
