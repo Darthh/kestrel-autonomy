@@ -16,6 +16,9 @@ const PER_VISITOR = 10;
 const FASTEST = 30;
 /** Messages a second that end the connection: Cloudflare charges for those that are passed over too. */
 const FLOOD = 100;
+/** ms for which a bomb's hole stays on the map, as in dashboard/live/beam-damage.ts; a test compares them. And the most that a server remembers. */
+export const MEND = 300_000,
+  HOLES = 200;
 /** ms without a word, after which a place is given away. The page sends a ping every 30 s. */
 const SILENT = 90_000;
 
@@ -67,6 +70,8 @@ export class BeamServers {
   seats = new Map<Socket, Seat>();
   /** Messages in the second that began at the first number. */
   pace = new Map<Socket, [since: number, count: number]>();
+  /** Where bombs went off on each server. shortcut: forgotten when the object sleeps, some seconds after the last word; store them if that shows. */
+  holes = new Map<string, { at: number[]; since: number }[]>();
 
   constructor(context: Context) {
     this.context = context;
@@ -105,12 +110,22 @@ export class BeamServers {
     socket.serializeAttachment(seat);
     const people = all.filter((s) => s.server === server).map((s) => ({ id: s.id, name: s.name }));
     this.seats.set(socket, seat);
-    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people }));
+    const hits = this.standing(server, now).map(({ at, since }) => [...at, now - since]);
+    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people, ...(hits.length && { hits }) }));
     this.tell(socket, JSON.stringify({ join: id, name }));
     return true;
   }
 
-  /** `[]` from someone who is only looking, and `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies. */
+  /** The holes that have not mended yet. */
+  standing(server: string, now: number) {
+    const left = (this.holes.get(server) ?? []).filter(({ since }) => now - since < MEND);
+    if (left.length) this.holes.set(server, left);
+    else this.holes.delete(server);
+    return left;
+  }
+
+  /** `[]` from someone who is only looking, `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies, and `{hit:[x,y,z]}` from
+   *  someone whose bomb has gone off. */
   webSocketMessage(socket: Socket, message: unknown, now = Date.now()) {
     const seat = this.seats.get(socket);
     if (!seat) return;
@@ -124,6 +139,14 @@ export class BeamServers {
       place = JSON.parse(message);
     } catch {
       return;
+    }
+    const hit = (place as { hit?: unknown } | null)?.hit;
+    if (Array.isArray(hit)) {
+      if (hit.length !== 3 || !hit.every((n) => typeof n === "number" && Math.abs(n) < 1e6)) return;
+      const holes = this.standing(seat.server, now);
+      if (holes.length >= HOLES) return;
+      this.holes.set(seat.server, [...holes, { at: hit as number[], since: now }]);
+      return this.tell(socket, JSON.stringify({ hit }));
     }
     if (!Array.isArray(place)) return;
     const [aircraft, ...numbers] = place as unknown[];

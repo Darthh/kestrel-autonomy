@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { STYLES } from "../../dashboard/live/beam-tours.ts";
-import { AREAS, BeamServers, enterBeam, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
+import { AREAS, BeamServers, enterBeam, HOLES, MEND, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
 
 Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
 
@@ -104,6 +104,30 @@ test("where one flies reaches the same server only, and what makes no sense reac
   a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now + 1000);
   assert.equal(me.readyState, 3); // and a greater one ends the connection
   assert.deepEqual(friend.got.at(-1), { leave: me.got[0].you });
+});
+
+test("a bomb's hole is told to the same server, and to who comes in the next five minutes", () => {
+  const a = area(),
+    people = a.crowd(9),
+    say = (i: number, message: unknown) => a.servers.webSocketMessage(people[i], JSON.stringify(message), a.now),
+    hits = (i: number) => people[i].got.filter((m) => m.hit).map((m) => m.hit);
+  say(0, { hit: [10.5, -20, 3] });
+  assert.deepEqual([hits(0), hits(1), hits(7), hits(8)], [[], [[10.5, -20, 3]], [[10.5, -20, 3]], []]);
+  a.now += 60_000;
+  a.servers.webSocketClose(people[7]);
+  assert.deepEqual(a.come()!.got[0].hits, [[10.5, -20, 3, 60_000]]);
+  a.now += MEND;
+  for (const person of people) person.pinged = new Date(a.now);
+  a.servers.webSocketClose(people[6]);
+  assert.equal(a.come()!.got[0].hits, undefined, "it has mended");
+  for (const wrong of [{ hit: [1, 2] }, { hit: [1, 2, "3"] }, { hit: [1, 2, 1e9] }, { hit: "x" }, null, 5]) say(0, wrong);
+  assert.equal(hits(1).length, 1);
+  // One person cannot fill the server's memory.
+  for (let i = 0; i < 2 * HOLES; i++) {
+    a.now += 50;
+    say(0, { hit: [i, 0, 0] });
+  }
+  assert.equal(hits(1).length, 1 + HOLES);
 });
 
 test("nobody fills the servers alone, and whoever has gone silent loses the place", () => {

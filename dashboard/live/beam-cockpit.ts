@@ -1,6 +1,8 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
 import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, specs } from "./airframes.ts";
 import { FlightSound } from "./beam-audio.ts";
+import { load, slung } from "./beam-bombs.ts";
+import type { Bombs } from "./beam-bombs.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
@@ -54,6 +56,11 @@ export class Cockpit {
   record: Run | undefined;
   declare ghost: Craft;
   declare rings: Rings;
+  /** Over Florida Sim, what some jets carry. */
+  bombs: Bombs | null = null;
+  /** The last picture, to tell what a click in it points at. */
+  private seen: Shot | null = null;
+  private trigger = false;
 
   /** `begin` says where a new flight starts, and `changed` runs when one starts or ends. */
   constructor(scene: BeamScene, world: World, courses: Course[], begin: Cockpit["begin"], changed: () => void) {
@@ -78,6 +85,7 @@ export class Cockpit {
       this.sound.sync();
     }).observe($("city"));
     $("leave").onclick = () => this.leave();
+    $("drop").onclick = () => this.drop();
     // Across the strait one is in a hurry, and no tank or battery is large enough for every aircraft.
     this.far = scene.area.name === "florida";
     $("haste").hidden = !this.far;
@@ -192,7 +200,7 @@ export class Cockpit {
       this.turning = requestAnimationFrame(turn);
     };
     canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
-    loadModels(() => {}, [id]).then(() => {
+    loadModels(() => {}, [id], this.far ? slung : undefined).then(() => {
       if (this.pick !== id) return;
       cancelAnimationFrame(this.turning); // it may turn already
       this.turning = requestAnimationFrame(turn);
@@ -230,6 +238,12 @@ export class Cockpit {
     this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
     this.flight.legs = (this.craft.low * this.flight.size) / this.craft.span;
     if (this.far) this.flight.lasts = Infinity;
+    if (this.bombs) {
+      this.bombs.arm(this.flight);
+      this.bombs.mark = null;
+      document.body.classList.toggle("armed", !!this.flight.bombs);
+      $("drop").hidden = !this.flight.bombs;
+    }
     $("crash").hidden = true;
     this.race = this.rings.race = this.ghost.flight = null;
     if (this.course) this.line(this.course, this.flight);
@@ -239,6 +253,7 @@ export class Cockpit {
     this.look(!!was?.first);
     const { touch } = this;
     if (this.course) this.say("Fly through the orange ring to start the clock");
+    else if (this.flight.bombs) this.say(touch ? "Tap a target, then Drop bomb. Right stick to bank and set the speed" : "Click a target, then B drops a bomb on it. W and S set the speed · A and D bank · Q and E climb and dive", 12);
     else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · Q and E to climb and descend · ← → to turn");
     else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · Q and E climb and dive");
   }
@@ -273,8 +288,56 @@ export class Cockpit {
     $("eye").textContent = this.chase.first ? "Third person" : "First person";
     $("sight").hidden = !this.chase.first;
   }
+  /** Let a bomb go. */
+  drop() {
+    if (!this.bombs || !this.flight || !load(this.flight.id)) return;
+    const why = this.bombs.drop(this.flight, this.flight.size / this.craft.span);
+    if (why) this.say(why, 3);
+  }
+  /** Mark the target at a point of the picture, from 0 to 1 across and down. A click on the old mark or into the sky takes it away. */
+  point(u: number, v: number) {
+    const { bombs, seen, flight } = this;
+    if (!bombs || !seen || !flight?.bombs || flight.crashed) return;
+    if (bombs.mark) {
+      const old = project(seen, bombs.mark);
+      if (old.z > 1 && Math.hypot(old.u - u, (old.v - v) * 0.6) < 0.02) return void (bombs.mark = null);
+    }
+    const { eye, forward, right, up, lens } = seen,
+      way = forward.map((c, i) => c + (right[i] * (2 * u - 1)) / lens[0] + (up[i] * (1 - 2 * v)) / lens[1]),
+      long = Math.hypot(...way);
+    bombs.point(eye, way.map((c) => c / long) as Vec3);
+  }
+  /** Show where the next bomb goes, how many there are, and how long the last one still falls. */
+  private target(shot: Shot) {
+    const { bombs, flight } = this;
+    if (!bombs || !flight) return;
+    $("aim").hidden = true;
+    if (flight.crashed || !load(flight.id)) return;
+    const left = flight.bombs ? String(flight.bombs) : `${Math.ceil(bombs.wait)} s`;
+    if ($("bombs").textContent !== left) $("bombs").textContent = left;
+    if (flight.landed) return;
+    const { at, why } = bombs.aim(flight),
+      falling = bombs.falling.filter((bomb) => bomb.mine).at(-1);
+    if (!at) return;
+    const { u, v, z } = project(shot, at);
+    if (z < 1 || u < 0 || u > 1 || v < 0 || v > 1) return;
+    const tag = $("aim"),
+      far = Math.hypot(...at.map((c, i) => c - flight.p[i])),
+      soon = falling && Math.hypot(...falling.p.map((c, i) => c - falling.mark[i])) / Math.max(60, Math.hypot(...falling.v));
+    tag.hidden = false;
+    tag.classList.toggle("marked", !!bombs.mark && !why);
+    tag.classList.toggle("cannot", !!why || !flight.bombs);
+    Object.assign(tag.style, { left: `${(u * 100).toFixed(2)}%`, top: `${(v * 100).toFixed(2)}%` });
+    const text = `${far < 1000 ? `${Math.round(far / 10) * 10} m` : `${(far / 1000).toFixed(1)} km`}${why ? ` · ${why}` : ""}${soon ? ` · hits in ${Math.ceil(soon)} s` : ""}`;
+    if (tag.lastElementChild!.textContent !== text) tag.lastElementChild!.textContent = text;
+  }
   leave() {
     this.sound.stop();
+    if (this.bombs) {
+      this.bombs.mark = null;
+      document.body.classList.remove("armed");
+      $("aim").hidden = true;
+    }
     $("crash").hidden = true;
     $("flight").hidden = true;
     this.changed();
@@ -296,6 +359,7 @@ export class Cockpit {
     else if (e.repeat) return;
     else if (e.code === "KeyC") this.look();
     else if (e.code === "KeyR") this.restart();
+    else if (e.code === "KeyB") this.drop();
     else if (e.code === "KeyH") this.choose();
     else if (this.far && /^Digit[1-5]$/.test(e.code)) this.hurry(HASTE[Number(e.code[5]) - 1]);
     else if (e.code === "Escape") this.leave();
@@ -370,8 +434,12 @@ export class Cockpit {
       if ($("countdown").textContent !== text) $("countdown").textContent = text;
     }
     if ($<HTMLDetailsElement>("instruments").open) this.read(flight);
-    const shot = this.chase!.shot(flight, aspect, dt);
+    const shot = (this.seen = this.chase!.shot(flight, aspect, dt));
     this.score(shot, dt);
+    this.target(shot);
+    const pressed = !![...(navigator.getGamepads?.() ?? [])].find((g) => g?.mapping === "standard")?.buttons[0]?.pressed;
+    if (pressed && !this.trigger) this.drop();
+    this.trigger = pressed;
     // The line lies on the horizon, wherever the nose points.
     const { forward, right, up, lens } = shot;
     if (this.chase!.first)

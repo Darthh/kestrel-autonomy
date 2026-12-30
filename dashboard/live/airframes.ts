@@ -412,8 +412,7 @@ function renderer(canvas: SourceCanvas) {
       frame?: PreviewFit & { yaw: number; pitch: number; aspect: number };
     }
   >();
-  function upload(name: string, buffer: ArrayBuffer) {
-    const parts = decode(buffer);
+  function upload(name: string, parts: MeshPart[]) {
     batches.set(name, {
       points: previewPoints(parts),
       meshes: parts.map(({ vertices, indices, ...part }) => ({
@@ -496,7 +495,8 @@ function renderer(canvas: SourceCanvas) {
 let gpu: ReturnType<typeof renderer> | null | undefined, previewCanvas: SourceCanvas | undefined;
 const requests = new Map<string, "loading" | "ready">();
 export const modelLoading = (id: string) => requests.get(id) === "loading";
-export async function loadModels(onchange: (id: string) => void, ids = Object.keys(models)): Promise<void> {
+/** `more` may give a model further parts, such as what hangs below it. */
+export async function loadModels(onchange: (id: string) => void, ids = Object.keys(models), more?: (id: string, parts: MeshPart[]) => Promise<MeshPart[]>): Promise<void> {
   if (!previewCanvas) {
     const canvas = document.createElement("canvas");
     gpu = renderer(canvas);
@@ -511,7 +511,7 @@ export async function loadModels(onchange: (id: string) => void, ids = Object.ke
       gpu = renderer(canvas);
       const ready = [...requests.keys()].filter((id) => !modelLoading(id));
       for (const id of ready) requests.delete(id);
-      loadModels(onchange, ready).catch((error) => console.warn(error.message));
+      loadModels(onchange, ready, more).catch((error) => console.warn(error.message));
     });
   }
   await Promise.all(
@@ -521,8 +521,8 @@ export async function loadModels(onchange: (id: string) => void, ids = Object.ke
       try {
         const r = await fetch("assets/aircraft/" + id + ".glb");
         if (!r.ok) throw Error("Unavailable aircraft model " + id);
-        const buffer = await r.arrayBuffer();
-        gpu?.upload(id, buffer);
+        const parts = decode(await r.arrayBuffer());
+        gpu?.upload(id, more ? [...(await more(id, parts)), ...parts] : parts);
         requests.set(id, "ready");
       } catch (error) {
         requests.delete(id); // Retry a missing model the next time it is needed.

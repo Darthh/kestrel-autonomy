@@ -78,6 +78,8 @@
             <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
             <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
             <li class="keys hasty"><b><kbd>1</kbd>–<kbd>5</kbd></b>1, 5, 10, 20 or 50 times faster</li>
+            <li class="armed"><b>Click</b>Mark a target for the bombs</li>
+            <li class="keys armed"><b><kbd>B</kbd></b>Drop a bomb</li>
             <li class="keys"><b><kbd>R</kbd></b>Restart</li>
             <li class="keys"><b><kbd>H</kbd></b>Change aircraft</li>
             <li class="keys"><b><kbd>Esc</kbd></b>Leave</li>
@@ -102,6 +104,7 @@
         <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
         <div id="next" hidden><i id="arrow">▲</i><span id="away"></span></div>
         <div id="ghost" hidden></div>
+        <div id="aim" hidden><i></i><span></span></div>
         <dl id="race" hidden>
           <div><dt>Rings</dt><dd id="ring"></dd></div>
           <div><dt>Time</dt><dd id="time"></dd></div>
@@ -131,6 +134,7 @@
         <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
         <div id="haste" role="group" aria-label="Speed of the simulation" hidden></div>
         <div class="deck">
+          <button type="button" id="drop" title="B" hidden>Drop bomb <b id="bombs"></b></button>
           <button type="button" id="eye" title="C">First person</button>
           <button type="button" data-map aria-pressed="false" title="M">Map</button>
           <button type="button" id="again" title="R">Restart</button>
