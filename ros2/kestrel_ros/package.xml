@@ -3,7 +3,7 @@
 <package format="3">
   <name>kestrel_ros</name>
   <version>0.2.0</version>
-  <description>ROS 2 nodes for the Kestrel autonomy stack: simulated vehicle, navigation filter, mission, and a PX4 bridge.</description>
+  <description>ROS 2 nodes for the Kestrel autonomy stack: simulated vehicle, raw camera, lidar and IMU, navigation filter, mission, and a PX4 bridge.</description>
   <maintainer email="noreply@users.noreply.github.com">Darthh</maintainer>
   <license>MIT</license>
 
@@ -13,6 +13,7 @@
   <depend>nav_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>tf2_ros</depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <test_depend>launch_testing</test_depend>

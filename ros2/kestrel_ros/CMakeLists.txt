@@ -13,6 +13,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
 find_package(px4_msgs QUIET)  # the PX4 bridge is built only when px4_msgs is in the workspace
 
 # The Kestrel core library from the repository root (two levels up).
@@ -20,10 +21,10 @@ set(KESTREL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../.. kestrel_core EXCLUDE_FROM_ALL)
 set_target_properties(kestrel PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-foreach(node sim nav mission)
+foreach(node sim nav mission sensors)
   add_executable(${node}_node src/${node}_node.cpp)
   target_link_libraries(${node}_node kestrel)
-  ament_target_dependencies(${node}_node rclcpp sensor_msgs nav_msgs geometry_msgs std_msgs)
+  ament_target_dependencies(${node}_node rclcpp sensor_msgs nav_msgs geometry_msgs std_msgs tf2_ros)
   install(TARGETS ${node}_node DESTINATION lib/${PROJECT_NAME})
 endforeach()
 
@@ -37,14 +38,17 @@ else()
 endif()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../scenarios/nominal.cfg DESTINATION share/${PROJECT_NAME}/scenarios)
+foreach(scenario nominal camera_flight dark_garage)
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../scenarios/${scenario}.cfg DESTINATION share/${PROJECT_NAME}/scenarios)
+endforeach()
 
 if(BUILD_TESTING)
   find_package(launch_testing_ament_cmake REQUIRED)
   add_launch_test(test/test_sil.py TIMEOUT 300)
+  add_launch_test(test/test_sensors.py TIMEOUT 120)
   add_executable(test_odometry test/test_odometry.cpp)
   target_link_libraries(test_odometry kestrel)
-  ament_target_dependencies(test_odometry nav_msgs)
+  ament_target_dependencies(test_odometry nav_msgs sensor_msgs)
   add_test(NAME odometry COMMAND test_odometry)
 endif()
 

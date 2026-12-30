@@ -40,6 +40,7 @@ The flight results below come from simulation unless a section identifies a [rec
 - [Tail-sitter VTOL](#tail-sitter-vtol)
 - [Learned contingency pilot](#learned-contingency-pilot)
 - [Real flight data](#real-flight-data)
+- [Your own navigation program](#your-own-navigation-program)
 - [ROS 2, PX4 and Foxglove](#ros-2-px4-and-foxglove)
 - [Rotor aerodynamics](#rotor-aerodynamics)
 - [Battlefield platforms](#battlefield-platforms)
@@ -1249,6 +1250,45 @@ PYTHONPATH=tools python -m kestrel_tools.flightlog my_flight.ulg                
 
 The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range requests and a streaming ZIP reader. The data is licensed for non-commercial use, stays in the git-ignored `data/` folder, and is never committed.
 
+## Your own navigation program
+
+Kestrel can be the drone for a navigation program that knows nothing about it, such as OpenVINS, FAST-LIO or KISS-ICP. The drone flies a scenario by its own navigation, and the other program gets what the sensors measured and nothing else.
+
+**As files.** `--sensors` writes them beside the telemetry, in the layout of the EuRoC recordings that such programs already read:
+
+```bash
+python -m kestrel_tools.atlas mission-bay            # from tools/, once: decodes the photos that the camera looks at
+./build/kestrel_sim scenarios/camera_flight.cfg --seed 1 --sensors --out runs/camera
+./build/kestrel_sim scenarios/dark_garage.cfg --seed 1 --sensors --set lidar_motion_comp=1 --out runs/garage
+```
+
+| File | What it holds |
+| --- | --- |
+| `sensors/mav0/imu0/data.csv` | Turn rate (rad/s) and specific force (m/s²) at 200 Hz, with the noise, bias and faults of the scenario |
+| `sensors/mav0/cam0/data/<ns>.png` | With `camera_flight`: grey pictures of 320 × 240 pixels, 10 a second |
+| `sensors/mav0/lidar0/data/<ns>.pcd` | With `lidar_odometry` or `onboard_map`: the echoes of one turn, 5 turns a second, each with its ring and the time its beam was fired |
+| `sensors/mav0/*/sensor.yaml` | Calibration: noise densities, lens, and where each sensor sits (`T_BS`) |
+| `truth.tum` | The true path at 20 Hz in the format of [`evo`](https://github.com/MichaelGrupp/evo). It lies outside `sensors/`, so a program that is given that folder cannot see it |
+
+Everything is in north, east, down and in an airframe of forward, right, down. The time of a frame is that of its middle row, and an IMU sample's is the middle of the 5 ms it covers. The calibration is what the drone has been told, not the truth: the lens is off by 0.3 % and the mounts by a tenth of a degree or two, as on a real drone. `lidar_motion_comp = 1` lets the drone move while its lidar turns. Without it a turn is instant. A camera flight takes about 0.8 MB per second of flight, and a folder that already holds a recording is never overwritten.
+
+**Over ROS 2.** The same samples as topics, live:
+
+```bash
+ros2 launch kestrel_ros kestrel_sensors.launch.py scenario:=$PWD/scenarios/dark_garage.cfg set:="['lidar_motion_comp=1']"
+```
+
+| Topic | Type |
+| --- | --- |
+| `/kestrel/imu` | `sensor_msgs/Imu` |
+| `/kestrel/camera/image_raw`, `/kestrel/camera/camera_info` | `sensor_msgs/Image` (`mono8`), `sensor_msgs/CameraInfo` (`plumb_bob`) |
+| `/kestrel/lidar/points` | `sensor_msgs/PointCloud2`: `x`, `y`, `z`, `time` (s, counted back from the stamp) and `ring`; no intensity |
+| `/tf_static` | Where `camera_optical` and `lidar_frd` sit in `base_link_frd` |
+| `/kestrel/truth`, `/kestrel/odometry` | `nav_msgs/Odometry`: the true path, and Kestrel's own estimate to compare with |
+| `/kestrel/outcome` | `std_msgs/String`, once, at the end |
+
+**What it is not.** The other program watches and does not steer. There is one camera, which looks down, and no stereo pair or depth. Buildings and trees are flat in its pictures ([limits](SLAM.md#where-it-fails)), and no scenario gives camera and lidar a good view at once: the camera flight is 120 m up, and the garages have no camera.
+
 ## ROS 2, PX4 and Foxglove
 
 [`ros2/kestrel_ros`](../ros2/kestrel_ros) wraps the same core library as ROS 2 Jazzy nodes:
@@ -1256,6 +1296,7 @@ The fetcher reads only the one sequence out of a 6 GB archive, using HTTP range 
 | Node | Subscribes | Publishes |
 | --- | --- | --- |
 | `kestrel_sim` | `/kestrel/accel_cmd` | IMU, position fix, altitude, heading, VO (stamped at capture time, delivered late), truth, battery |
+| `kestrel_sensors` | | raw IMU, camera and lidar of a scenario flight ([your own navigation program](#your-own-navigation-program)) |
 | `kestrel_nav` | the sensor topics | `/kestrel/odometry` with covariance, at 50 Hz |
 | `kestrel_mission` | odometry, battery | `/kestrel/accel_cmd`, the active tree branch, and the outcome |
 | `kestrel_px4_bridge` | `/fmu/out/sensor_combined`, `/fmu/out/vehicle_air_data`, `/fmu/out/vehicle_gps_position`, `/fmu/out/vehicle_attitude` (alignment); in simulation, SIH's ground truth for a stand-in camera and compass | `/fmu/in/vehicle_visual_odometry` |

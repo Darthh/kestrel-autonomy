@@ -22,13 +22,6 @@ constexpr double kShore = 0.05;      // share of water at a corner above which t
 // Here, and one step north, south, east and west.
 constexpr std::array<std::array<double, 2>, 5> kAround{{{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
 
-// Camera axes in the airframe, as designed: x to the right wing, y aft, z down.
-Mat3 designedMount() {
-  Mat3 R;
-  R << 0, -1, 0, 1, 0, 0, 0, 0, 1;
-  return R;
-}
-
 // How far along `ray` from `from` the ground is, or nothing when it looks too near the horizon.
 std::optional<double> groundAlong(const Terrain& terrain, const Vec3& from, const Vec3& ray) {
   if (ray.z() < 0.15 * ray.norm()) return std::nullopt;
@@ -41,6 +34,12 @@ std::optional<double> groundAlong(const Terrain& terrain, const Vec3& from, cons
 }
 
 }  // namespace
+
+Mat3 cameraMount() {
+  Mat3 R;
+  R << 0, -1, 0, 1, 0, 0, 0, 0, 1;
+  return R;
+}
 
 Vec2 PhotoGround::pixel(double north, double east) const {
   const std::array<double, 6> terms{1.0, north, east, north * east, north * north, east * east};
@@ -66,7 +65,7 @@ PhotoCamera::PhotoCamera(const FrameSpec& spec, std::shared_ptr<const PhotoGroun
                          double light, std::uint64_t seed)
     : spec_(spec), photo_(std::move(photo)), site_(std::move(site)), light_(std::max(light, 1e-3)), lens_(spec_.lens), rng_(seed) {
   lens_.focal *= 1.0 + rng_.normal(spec_.focal_error);
-  mount_ = designedMount() * expRot(rng_.normal3(spec_.mount_error));
+  mount_ = cameraMount() * expRot(rng_.normal3(spec_.mount_error));
   for (int r = 0; r <= lens_.height; r += kNode) {
     for (int c = 0; c <= lens_.width; c += kNode) {
       const Vec2 d = lens_.direction(Vec2(c, r));
@@ -182,7 +181,7 @@ void CameraNav::turn(const Vec3& gyro, double dt) {
 std::vector<CameraNav::Corner> CameraNav::corners(const Pyramid& image, const NavState& estimate, double position_sigma,
                                                   const Terrain& terrain) const {
   std::vector<Corner> out;
-  const Mat3 R = estimate.q.toRotationMatrix() * designedMount();
+  const Mat3 R = estimate.q.toRotationMatrix() * cameraMount();
   for (const Vec2& pixel : findCorners(image)) {
     const Vec2 d = spec_.lens.direction(pixel);
     const Vec3 ray(d.x(), d.y(), 1.0), world = R * ray;
@@ -219,7 +218,7 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
     if (!before_ || !(dt >= kNearestFrame && dt <= kFurthestFrame) || samples == 0) {
       reason_ = "first picture";
     } else {
-      const Mat3 mount = designedMount();
+      const Mat3 mount = cameraMount();
       const Mat3 turn = mount.transpose() * turned * mount;
       // Look for each corner where the estimate expects it.
       const Vec3 expected = mount.transpose() * (estimate.q.toRotationMatrix().transpose() * estimate.v);
@@ -265,7 +264,7 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
 
 MapImage CameraNav::overhead(const NavState& estimate, const Terrain& terrain, double cell) const {
   constexpr int kSub = 3;  // looks per cell and axis
-  const Mat3 to_camera = (estimate.q.toRotationMatrix() * designedMount()).transpose();
+  const Mat3 to_camera = (estimate.q.toRotationMatrix() * cameraMount()).transpose();
   const double height = -estimate.p.z() - terrain.height(estimate.p.x(), estimate.p.y());
   const Lens& lens = spec_.lens;
   MapImage out;

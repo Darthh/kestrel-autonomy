@@ -12,6 +12,9 @@
 //
 // --log also writes telemetry.klog, a binary log of the run that kestrel_logdiff compares.
 //
+// --sensors also writes sensors/, every raw IMU sample, camera frame and lidar turn in the layout of the EuRoC
+// recordings, for other navigation programs, and the true path beside it as truth.tum (sensor_recorder.hpp).
+//
 // --check scores each run against the scenario's expect_ lines, prints every check and writes
 // score.json beside the telemetry (with --seeds, also <out>/ensemble.json for the checks on all
 // seeds together). Exit status: 0 every check passed, 1 a run failed, 2 bad input, 3 a check failed.
@@ -24,6 +27,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -35,6 +39,7 @@
 #include "kestrel/json.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/scoring.hpp"
+#include "kestrel/sensor_recorder.hpp"
 #include "kestrel/simulation.hpp"
 #include "plugin.hpp"
 #include "scenario_cli.hpp"
@@ -45,7 +50,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--check] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--sensors] [--check] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -77,11 +82,15 @@ std::string fingerprint(const Config& config) {
 
 struct Inputs {
   std::string profile, config;
+  bool sensors = false;  // write what the sensors measured as well
 };
 
 // One run, written to out_dir as telemetry.csv, events.csv and summary.json (and telemetry.klog).
 RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path& out_dir, bool write_log,
                    const Inputs& inputs, std::vector<FlightSample>* samples) {
+  // Thousands of files that may have taken hours: neither mixed with those of another flight nor deleted unasked.
+  if (fs::exists(out_dir / "sensors"))
+    throw std::runtime_error((out_dir / "sensors").string() + " holds the recording of another flight: remove it, or choose another --out");
   fs::create_directories(out_dir);
   if (fs::is_regular_file(out_dir / "summary.json")) {
     if (!write_log) discardOutput(out_dir / "telemetry.klog");
@@ -110,6 +119,12 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   agent.setGnssLog(gnss_log.is_open() ? &gnss_log : nullptr);
   agent.setLidarLog(lidar_log.is_open() ? &lidar_log : nullptr);
   agent.recordSamples(samples);
+  std::ofstream truth;
+  std::optional<SensorRecorder> recorder;
+  if (inputs.sensors) {
+    truth = openOut(out_dir / "truth.tum");
+    recorder.emplace(agent, out_dir / "sensors", truth);
+  }
   while (agent.step()) {
   }
   const RunResult result = agent.result();
@@ -119,6 +134,10 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   if (environment.is_open()) closeOutput(environment, out_dir / "environment.csv");
   if (gnss_log.is_open()) closeOutput(gnss_log, out_dir / "gnss_visibility.csv");
   if (lidar_log.is_open()) closeOutput(lidar_log, out_dir / "lidar_scan.csv");
+  if (recorder) {
+    recorder->close();
+    closeOutput(truth, out_dir / "truth.tum");
+  }
   std::ofstream events = openOut(out_dir / "events.csv");
   events << "t,kind,detail\n";
   for (const auto& e : result.events) events << e.t << ',' << e.kind << ',' << csvField(e.detail) << '\n';
@@ -247,7 +266,7 @@ int main(int argc, char** argv) {
     bool seed_given = false;
     std::vector<std::string> overrides;
     std::vector<std::uint64_t> seeds;
-    bool write_log = false, check = false;
+    bool write_log = false, sensors = false, check = false;
     unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
@@ -270,6 +289,8 @@ int main(int argc, char** argv) {
           throw std::runtime_error("--threads needs a positive integer");
       } else if (arg == "--log") {
         write_log = true;
+      } else if (arg == "--sensors") {
+        sensors = true;
       } else if (arg == "--check") {
         check = true;
       } else if (arg == "--out" && has_value) {
@@ -302,6 +323,7 @@ int main(int argc, char** argv) {
       seed = static_cast<std::uint64_t>(s);
     }
     inputs.config = fingerprint(config);
+    inputs.sensors = sensors;
     const Scenario scenario = Scenario::fromConfig(config);
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 

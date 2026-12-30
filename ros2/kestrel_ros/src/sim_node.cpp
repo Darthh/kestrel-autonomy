@@ -50,17 +50,7 @@ class SimNode : public rclcpp::Node {
     const double t = k_ * dt;
     if (!vehicle_.onGround()) battery_level_ -= (0.10 + 0.0005 * vehicle_.truth().v.squaredNorm()) * dt;
 
-    sensor_msgs::msg::Imu m;
-    m.header.stamp = stamp(t);
-    m.header.frame_id = kBodyFrame;
-    m.linear_acceleration.x = imu.accel.x();
-    m.linear_acceleration.y = imu.accel.y();
-    m.linear_acceleration.z = imu.accel.z();
-    m.angular_velocity.x = imu.gyro.x();
-    m.angular_velocity.y = imu.gyro.y();
-    m.angular_velocity.z = imu.gyro.z();
-    m.orientation_covariance[0] = -1.0;  // no orientation in this message
-    imu_->publish(m);
+    imu_->publish(imuMessage(t, imu));
 
     if (k_ % 40 == 0) {
       const Vec3 p = vehicle_.gpsPosition();

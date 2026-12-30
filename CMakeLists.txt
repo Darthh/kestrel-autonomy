@@ -85,6 +85,7 @@ add_library(kestrel
   src/landing_target.cpp
   src/sensor_faults.cpp
   src/sensor_models.cpp
+  src/sensor_recorder.cpp
   src/sha256.cpp
   src/ship.cpp
   src/simulation.cpp
@@ -203,6 +204,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_scoring.cpp
     tests/test_sensor_faults.cpp
     tests/test_sensor_models.cpp
+    tests/test_sensor_recorder.cpp
     tests/test_ship.cpp
     tests/test_simulation.cpp
     tests/test_slam.cpp
