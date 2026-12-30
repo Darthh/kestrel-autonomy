@@ -213,6 +213,10 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << "], \"max_swing_deg\": " << result.max_swing * 180.0 / 3.14159265358979323846
             << ", \"release_swing_deg\": " << result.release_swing * 180.0 / 3.14159265358979323846 << "}";
   }
+  if (result.jammer) {
+    const FoundJammer& j = *result.jammer;
+    summary << ",\n  \"jammer\": {\"at\": [" << j.at.x() << ", " << j.at.y() << "], \"sigma\": " << j.sigma << ", \"radius\": " << j.radius << "}";
+  }
   if (scenario.timing_model) {
     const PacketCounts& p = result.vo_packets;
     summary << ",\n  \"vo_packets\": {\"delivered\": " << p.delivered << ", \"dropped\": " << p.dropped

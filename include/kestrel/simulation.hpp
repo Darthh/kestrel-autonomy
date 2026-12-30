@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "kestrel/avoidance.hpp"
+#include "kestrel/jamming.hpp"
 #include "kestrel/landing_target.hpp"
 #include "kestrel/mission.hpp"
 #include "kestrel/nav_filter.hpp"
@@ -68,6 +69,7 @@ struct RunResult {
   double release_swing = -1.0; // rad, at the release; < 0: never released
   std::vector<CameraLook> camera;  // camera_flight: every frame
   PacketCounts vo_packets;         // populated when timing_model is enabled
+  std::optional<FoundJammer> jammer;  // gps_jammers_known = 0: where the drone believes the jammer to be, at the end
 };
 
 // One 10 Hz sample of a flight, truth beside estimate: what a run is scored from (scoring.hpp).
@@ -98,6 +100,8 @@ struct AgentStatus {
   double target_t = -1.0;  // s, when it was taken (< 0: none yet)
   Aids aids;
   double height = 0.0;  // m above the ground, by the altimeter
+  double jamming_db = 0.0;  // gnss_jamming: how far the receiver's noise is above its usual level, as it measures it
+  int satellites = -1;      // and how many satellites it follows (< 0: not modelled)
 };
 
 // One echo of the spinning lidar.
@@ -168,6 +172,10 @@ class AgentSim {
   bool fuseVisualFix(const Vec2& position, double sigma);
   // A measured range to a neighbour at its estimated position. Fused if it passes the gate.
   bool fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma);
+  // gps_jammers_known = 0: how loud this vehicle has heard the jamming since the last call, for the others; and what one of them heard.
+  std::vector<JamReading> takeJamReadings();
+  void hearJamming(const JamReading& reading);
+  const std::optional<FoundJammer>& foundJammer() const;
   // The latest position beacons heard from other vehicles, for collision avoidance.
   void setNeighbours(std::vector<Neighbour> neighbours);
   // Where the other rotor-borne vehicles are (truth), for their downwash on this one.

@@ -125,6 +125,8 @@ class Mission {
   // Mid-flight changes to the scenario's event lists (zones, jammers); the home pad is kept. Throws
   // std::invalid_argument, and changes nothing, for what cannot change in the air.
   void updateScenario(const Scenario& scenario);
+  // gps_jammers_known = 0: the jammers that the drones have found themselves so far. Routes go round them as round known ones.
+  void setFoundJammers(std::vector<Zone> jammers);
   void closeSurvey() { survey_closed_ = true; }
   // Someone else has flown the aircraft: carry on from wherever it is now, on new routes, back to the pad or the
   // last waypoint if it was already landing there. Waypoints done, a return and an emergency stand, and so does
