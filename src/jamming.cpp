@@ -25,10 +25,16 @@ constexpr double kReach = 3000.0;              // m from the middle of the readi
 constexpr double kSmallest = 20.0, kLargest = 5000.0;  // m, circles that a jammer may have
 constexpr std::size_t kMostReadings = 120, kFewest = 8;
 constexpr double kHillReach = 400.0;           // m round the first idea to look again among hills
-constexpr double kHillError = 0.3, kHillEdge = 0.05;  // share of a hill's loss, and dB for every metre that a place is wide, that are not to be trusted
-constexpr int kHillSide = 21;
+constexpr double kHillError = 0.3, kHillEdge = 0.3;  // share of a hill's loss, and dB for every metre that a place is wide, that are not to be trusted
+constexpr int kHillSide = 37, kCloseSide = 11;  // places per side of the coarse grid, and of each closer look
+constexpr std::size_t kTries = 10;              // places looked at closely,
+constexpr double kTriesApart = 60.0;           // m
+constexpr std::size_t kFewestAmongHills = 25;  // readings: with a dozen, almost any place behind some hill can be made to fit
 constexpr int kPosts = 401;                    // heights kept per side,
-constexpr double kPostStep = 12.5;             // m apart: any wider, and the tops of small hills are missed
+constexpr int kMiddlePost = (kPosts - 1) / 2;
+constexpr double kPostStep = 12.5;             // m apart: any wider, and the tops of small hills are missed;
+constexpr double kPostError = 3.0;             // m, how far that alone puts a place off
+constexpr int kFresh = 4;                      // new readings that a look needs
 constexpr double kSure = 100.0, kUnsure = 200.0;  // m, 1-sigma at which a place is named, and given up again
 
 double ratio(double db) { return std::pow(10.0, db / 10.0); }
@@ -72,7 +78,7 @@ double rateNoise(double cn0) {
 
 void JammerFinder::hear(const JamReading& reading) {
   readings_.push_back(reading);
-  news_ = true;
+  ++fresh_;
   if (readings_.size() <= kMostReadings) return;
   // Too many: the two nearest to each other become one that says what both said. Leaving old ones out would forget the loud
   // ones from near the jammer, which say the most, for the faint ones from the way home.
@@ -94,18 +100,15 @@ void JammerFinder::hear(const JamReading& reading) {
   readings_.erase(readings_.begin() + static_cast<std::ptrdiff_t>(b));
 }
 
-// One try at every place of a grid. `hills`: with the loss over the worst of them on each reading's way.
-std::optional<FoundJammer> JammerFinder::tryPlaces(const Vec2& middle, double half, int side, bool hills) const {
+// How well a jammer at every place of a grid explains what was heard. `hills`: with the loss over the worst of them on each
+// reading's way.
+std::vector<JammerFinder::Place> JammerFinder::tryPlaces(const Vec2& middle, double half, int side, bool hills) const {
   const double edge_db = 10.0 * std::log10(atEdge()), cell = 2.0 * half / (side - 1);
-  struct Place {
-    Vec2 at;
-    double misfit, rest, radius;
-  };
   std::vector<Place> places;
-  double least = std::numeric_limits<double>::infinity();
   for (int i = 0; i < side; ++i) {
     for (int j = 0; j < side; ++j) {
-      Place p{middle + Vec2(i * cell - half, j * cell - half), 0.0, 0.0, 0.0};
+      Place p;
+      p.at = middle + Vec2(i * cell - half, j * cell - half);
       const Vec3 mast(p.at.x(), p.at.y(), -ground(p.at) - kMast);
       double w = 0.0, wr = 0.0, wrr = 0.0;
       for (const JamReading& r : readings_) {
@@ -113,7 +116,8 @@ std::optional<FoundJammer> JammerFinder::tryPlaces(const Vec2& middle, double ha
         const auto [loss, doubt] = hills ? lossOver(mast, r.at) : std::pair(0.0, 0.0);
         // How loud the jammer would be a metre away; a place stands for all of its cell, and one edge is a rough idea of a hill.
         const double power = r.level + loss + 10.0 * std::log10(d2);
-        const double var = sq(r.sigma) + (hills ? sq(kHillError * loss) + sq(doubt) + sq(kHillEdge * cell) : 0.0) + sq(kPerNeper) * (sq(r.place_sigma) + sq(0.4 * cell)) / d2;
+        const double var = sq(r.sigma) + (hills ? sq(kHillError * loss) + sq(doubt) + sq(kHillEdge * cell) : 0.0) +
+                           sq(kPerNeper) * (sq(r.place_sigma) + sq(0.4 * cell)) / d2;
         w += 1.0 / var;
         wr += power / var;
         wrr += sq(power) / var;
@@ -123,64 +127,143 @@ std::optional<FoundJammer> JammerFinder::tryPlaces(const Vec2& middle, double ha
       if (p.radius < kSmallest || p.radius > kLargest) continue;
       p.misfit = wrr - sq(wr) / w;
       p.rest += std::log(w);
-      least = std::min(least, p.misfit);
       places.push_back(p);
     }
   }
-  if (places.empty()) return std::nullopt;
-  // Readings that fit nowhere as well as they should are worth less than they claim.
-  const double worse = std::max(1.0, least / static_cast<double>(readings_.size() - 3));
+  return places;
+}
+
+// Readings that fit nowhere as well as they should are worth less than they claim: by how much.
+double JammerFinder::worse(const std::vector<Place>& places) const {
+  double least = std::numeric_limits<double>::infinity();
+  for (const Place& p : places) least = std::min(least, p.misfit);
+  return std::max(1.0, least / static_cast<double>(readings_.size() - 3));
+}
+
+// Where the jammer is by a grid of places, and how likely it is to be in there at all (its log, up to a constant).
+JammerFinder::Guess JammerFinder::weigh(const std::vector<Place>& places, double cell, double worse) {
   double most = -std::numeric_limits<double>::infinity();
   const auto fit = [&](const Place& p) { return -0.5 * (p.misfit / worse + p.rest); };
   for (const Place& p : places) most = std::max(most, fit(p));
-  double sum = 0.0, radius = 0.0;
-  Vec2 at = Vec2::Zero();
-  Mat2 square = Mat2::Zero();
+  Guess g;
+  const Vec2 from = places.front().at;
+  double sum = 0.0;
   for (const Place& p : places) {
     const double weight = std::exp(fit(p) - most);
-    const Vec2 off = p.at - middle;
+    const Vec2 off = p.at - from;
     sum += weight;
-    at += weight * off;
-    square += weight * off * off.transpose();
-    radius += weight * p.radius;
+    g.at += weight * off;
+    g.cov += weight * off * off.transpose();
+    g.radius += weight * p.radius;
   }
-  at /= sum;
-  const Mat2 cov = square / sum - at * at.transpose() + sq(cell) / 12.0 * Mat2::Identity();
-  const double spread = std::sqrt(0.5 * (cov(0, 0) + cov(1, 1)) + std::hypot(0.5 * (cov(0, 0) - cov(1, 1)), cov(0, 1)));
-  return FoundJammer{0.0, middle + at, spread, radius / sum};
+  g.at /= sum;
+  g.cov = Mat2(g.cov / sum - g.at * g.at.transpose() + sq(cell) / 12.0 * Mat2::Identity());
+  g.at += from;
+  g.radius /= sum;
+  g.likely = most + std::log(sum * sq(cell));
+  return g;
+}
+
+double JammerFinder::Guess::sigma() const {
+  return std::sqrt(0.5 * (cov(0, 0) + cov(1, 1)) + std::hypot(0.5 * (cov(0, 0) - cov(1, 1)), cov(0, 1)));
 }
 
 void JammerFinder::look(double t, const Terrain& map) {
-  if (!news_ || readings_.size() < kFewest) return;
-  news_ = false;
+  if (fresh_ < kFresh || readings_.size() < kFewest) return;
+  fresh_ = 0;
   Vec2 middle = Vec2::Zero();
   for (const JamReading& r : readings_) middle += r.at.head<2>() / static_cast<double>(readings_.size());
   if (posts_.empty() || (middle - posts_middle_).norm() > 500.0) survey(middle, map);
-  // First as if in the open, over all the country, then closer and closer.
-  std::optional<FoundJammer> now;
-  const auto closeIn = [&](double half, int side, bool hills) {
-    for (int zoom = 0; zoom < 7; ++zoom) {
-      now = tryPlaces(middle, half, side, hills);
-      if (!now || 2.0 * half / (side - 1) < 0.5 * now->sigma) return;  // fine enough
-      middle = now->at;
-      // Behind the edge of a hill the loudness jumps, so a coarse grid may favor the wrong place. Close in on it slowly.
-      half = hills ? 0.5 * half : std::min(0.5 * half, 5.0 * now->sigma);
-    }
-  };
-  closeIn(kReach, kSide, false);
-  // Hills muffle it on some of the ways, and it seems further off on that side. So look round there again with them.
-  if (now && hilly_ && now->sigma < kUnsure) closeIn(std::max(kHillReach, 4.0 * now->sigma), kHillSide, true);
-  if (now) {  // the drones' own errors of place are much the same from one reading to the next, and no number of them averages those out
+  // As if in the open, over all the country, then closer and closer.
+  std::optional<Guess> now;
+  double half = kReach;
+  for (int zoom = 0; zoom < 6; ++zoom) {
+    const double cell = 2.0 * half / (kSide - 1);
+    const auto places = tryPlaces(middle, half, kSide, false);
+    if (places.empty()) break;
+    now = weigh(places, cell, worse(places));
+    if (cell < 0.5 * now->sigma()) break;  // fine enough
+    middle = now->at;
+    half = std::min(0.5 * half, 5.0 * now->sigma());
+  }
+  if (now && hilly_) now = readings_.size() >= kFewestAmongHills && now->sigma() < kUnsure ? lookAmongHills(*now) : std::nullopt;
+  if (now) {
+    // The drones' own errors of place are much the same from one reading to the next, and no number of them averages those out.
     double own = 0.0;
     for (const JamReading& r : readings_) own += r.place_sigma / static_cast<double>(readings_.size());
-    now->sigma = std::hypot(now->sigma, own);
-  }
-  if (now && now->sigma <= (found_ ? kUnsure : kSure)) {
-    found_ = now;
-    found_->t = t;
+    const double sigma = std::hypot(now->sigma(), own, hilly_ ? kPostError : 0.0);
+    // A wrong place that happens to explain everything so far seldom explains what comes next. So two looks in a row have to be
+    // sure, and to agree.
+    const std::optional<FoundJammer> before = std::exchange(last_, FoundJammer{t, now->at, sigma, now->radius});
+    const double enough = found_ ? kUnsure : kSure;
+    if (before && sigma <= enough && before->sigma <= enough && (before->at - now->at).norm() < 3.0 * std::hypot(sigma, before->sigma)) {
+      found_ = last_;
+      return;
+    }
   } else {
-    found_.reset();
+    last_.reset();
   }
+  found_.reset();
+}
+
+// Hills muffle the jammer on some of the ways, so in the open it seemed to be somewhere else. Behind their edges the loudness
+// jumps, and several places may explain all that was heard. So the best few of a coarse grid are each looked at closely, and
+// what is said in the end covers all that are still in question.
+std::optional<JammerFinder::Guess> JammerFinder::lookAmongHills(const Guess& open) const {
+  const double reach = std::max(kHillReach, 4.0 * open.sigma()), cell = 2.0 * reach / (kHillSide - 1);
+  auto coarse = tryPlaces(open.at, reach, kHillSide, true);
+  if (coarse.empty()) return std::nullopt;
+  std::sort(coarse.begin(), coarse.end(), [](const Place& a, const Place& b) { return a.misfit + a.rest < b.misfit + b.rest; });
+  std::vector<Vec2> tries;
+  for (const Place& p : coarse) {
+    if (std::all_of(tries.begin(), tries.end(), [&](const Vec2& q) { return (q - p.at).norm() > kTriesApart; })) tries.push_back(p.at);
+    if (tries.size() == kTries) break;
+  }
+  struct Close {
+    std::vector<Place> places;
+    double cell;
+  };
+  std::vector<Close> close;
+  double scale = std::numeric_limits<double>::infinity();
+  for (Vec2 at : tries) {
+    double half = 1.25 * cell;
+    Close c;
+    for (int zoom = 0; zoom < 2; ++zoom) {
+      const double fine = 2.0 * half / (kCloseSide - 1);
+      auto places = tryPlaces(at, half, kCloseSide, true);
+      if (places.empty()) break;
+      const Guess g = weigh(places, fine, worse(places));
+      c = {std::move(places), fine};
+      if (fine < 0.5 * g.sigma()) break;
+      at = g.at;
+      half *= 0.4;
+    }
+    if (c.places.empty()) continue;
+    scale = std::min(scale, worse(c.places));  // the best of them says how far the readings can be trusted
+    close.push_back(std::move(c));
+  }
+  if (close.empty()) return std::nullopt;
+  std::vector<Guess> guesses;
+  double most = -std::numeric_limits<double>::infinity();
+  for (const Close& c : close) {
+    guesses.push_back(weigh(c.places, c.cell, scale));
+    most = std::max(most, guesses.back().likely);
+  }
+  Guess all;
+  double sum = 0.0;
+  for (const Guess& g : guesses) {
+    const double weight = std::exp(g.likely - most);
+    const Vec2 off = g.at - open.at;
+    sum += weight;
+    all.at += weight * off;
+    all.cov += weight * (g.cov + off * off.transpose());
+    all.radius += weight * g.radius;
+  }
+  all.at /= sum;
+  all.cov = Mat2(all.cov / sum - all.at * all.at.transpose());
+  all.at += open.at;
+  all.radius /= sum;
+  return all;
 }
 
 // The heights on the map round the drones, at posts close enough for its hills: the terrain itself would take far longer to ask.
@@ -191,7 +274,7 @@ void JammerFinder::survey(const Vec2& middle, const Terrain& map) {
   float low = std::numeric_limits<float>::infinity(), high = -low;
   for (int i = 0; i < kPosts; ++i) {
     for (int j = 0; j < kPosts; ++j) {
-      const Vec2 p = middle + kPostStep * Vec2(i - kPosts / 2, j - kPosts / 2);
+      const Vec2 p = middle + kPostStep * Vec2(i - kMiddlePost, j - kMiddlePost);
       float& h = posts_[static_cast<std::size_t>(i) * kPosts + static_cast<std::size_t>(j)];
       h = static_cast<float>(map.height(p.x(), p.y()));
       low = std::min(low, h);
@@ -202,7 +285,7 @@ void JammerFinder::survey(const Vec2& middle, const Terrain& map) {
 }
 
 double JammerFinder::ground(const Vec2& at) const {
-  const auto along = [](double x) { return std::clamp(x / kPostStep + kPosts / 2, 0.0, kPosts - 1.001); };
+  const auto along = [](double x) { return std::clamp(x / kPostStep + kMiddlePost, 0.0, kPosts - 1.001); };
   const double x = along(at.x() - posts_middle_.x()), y = along(at.y() - posts_middle_.y());
   const auto i = static_cast<std::size_t>(x), j = static_cast<std::size_t>(y);
   const double fx = x - static_cast<double>(i), fy = y - static_cast<double>(j);

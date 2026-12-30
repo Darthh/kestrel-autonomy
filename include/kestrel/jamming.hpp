@@ -56,7 +56,7 @@ struct FoundJammer {
 // Works out where a jammer stands from how loud it is in many places. Loudness has no direction, and the jammer's power is
 // not known either: along a straight line, a jammer to the left sounds like one to the right, and a weak one nearby like a
 // strong one far off. So it tries every place on a grid, asks of each how well some power would explain all readings, and
-// only names a place once the others are ruled out. Several drones, or one that turns, get there.
+// only names a place once the others are ruled out and two looks in a row agree. Several drones, or one that turns, get there.
 //
 // It takes one jammer that stands still on the ground. Hills between them muffle it, which the drone reckons with as its own
 // map has them.
@@ -69,14 +69,29 @@ class JammerFinder {
   int readings() const { return static_cast<int>(readings_.size()); }
 
  private:
-  std::optional<FoundJammer> tryPlaces(const Vec2& middle, double half, int side, bool hills) const;
+  struct Place {
+    Vec2 at = Vec2::Zero();
+    double misfit = 0.0, rest = 0.0;  // -2 log of how likely it is: what the readings are off, and the rest
+    double radius = 0.0;              // m, of the circle that fits them best from here
+  };
+  struct Guess {
+    Vec2 at = Vec2::Zero();
+    Mat2 cov = Mat2::Zero();
+    double radius = 0.0, likely = 0.0;
+    double sigma() const;  // m, along the least certain direction
+  };
+  std::vector<Place> tryPlaces(const Vec2& middle, double half, int side, bool hills) const;
+  double worse(const std::vector<Place>& places) const;
+  static Guess weigh(const std::vector<Place>& places, double cell, double worse);
+  std::optional<Guess> lookAmongHills(const Guess& open) const;
   void survey(const Vec2& middle, const Terrain& map);
   double ground(const Vec2& at) const;  // m, by the posts
   std::pair<double, double> lossOver(const Vec3& from, const Vec3& to) const;  // dB, and its 1-sigma
 
   std::vector<JamReading> readings_;
-  std::optional<FoundJammer> found_;
-  bool news_ = false, hilly_ = false;
+  std::optional<FoundJammer> found_, last_;  // last_: what the latest look said, named or not
+  int fresh_ = 0;  // readings since then
+  bool hilly_ = false;
   std::vector<float> posts_;  // m, heights on the map round posts_middle_
   Vec2 posts_middle_ = Vec2::Zero();
   double posts_sigma_ = 0.0;  // m, how far off the map may be
