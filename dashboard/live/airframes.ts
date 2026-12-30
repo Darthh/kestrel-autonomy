@@ -322,7 +322,7 @@ export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
       hinge = /^Hinge_[a-z]+_[A-Z]+/.exec(node.name)?.[0],
-      name = rotor ? node.name : (hinge ?? /^(Gear|Stowed|Glass|Crew)_/.exec(node.name)?.[1] ?? "Body");
+      name = rotor ? node.name : (hinge ?? /^(Gear|Stowed|Glass|Crew|Pylon)_/.exec(node.name)?.[1] ?? "Body");
     if (node.rotation || node.scale || node.matrix || node.children || (!rotor && !hinge && node.translation))
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
