@@ -23,6 +23,7 @@ from kestrel_tools import (
     runner,
     sensor_profiles,
 )
+from kestrel_tools import benchmark as bench_mod
 from kestrel_tools.benchmark import Benchmark
 
 
@@ -85,6 +86,19 @@ def test_sensor_only_mcap_excludes_truth_and_ignores_scoring_edits(tmp_path: Pat
     assert hashlib.sha256(sensor_path.read_bytes()).hexdigest() == digest_before
 
 
+def test_sensor_only_refuses_a_file_without_samples(tmp_path: Path, capsys):
+    run = runner.run("nominal", 1, tmp_path, overrides=("duration=5",))
+    out = tmp_path / "empty.mcap"
+    with pytest.raises(ValueError, match="no sensor samples"):
+        mcap_export.export_sensor_only(run, out, imu_samples=np.empty((0, 7)))
+    with pytest.raises(SystemExit):
+        mcap_export.main([str(tmp_path / "nominal" / "1"), "--sensor-only", "-o", str(out)])
+    assert "no sensor samples" in capsys.readouterr().err and not out.exists()
+    with pytest.raises(SystemExit):
+        bench_mod.main(["--track", "sensor_replay", "--out", str(tmp_path / "bench")])
+    assert "raw sensor samples" in capsys.readouterr().err
+
+
 def test_continuous_replay_runs_beyond_five_seconds(tmp_path: Path):
     replay_bin = runner.find_sim("kestrel_replay")
     rate_hz = 200.0
@@ -112,6 +126,22 @@ def test_failure_search_persists_manifest_and_repro(tmp_path: Path):
     assert "--seed" in tokens and "--out" in tokens
 
 
+def test_benchmark_keeps_gps_off_to_the_end_of_the_flight():
+    assert Benchmark("sea_search")._base_overrides() == ["gps_outages=0-900"]
+    assert Benchmark("accel_fault")._base_overrides() == ["gps_outages=0-600"]  # the simulator's own default
+    assert Benchmark("sea_search", overrides=("duration=700",))._base_overrides()[-1] == "gps_outages=0-700"
+    assert Benchmark("sea_search", duration=30.0)._base_overrides() == ["duration=30.0", "gps_outages=0-30.0"]
+
+
+@pytest.mark.parametrize(("outcome", "events", "label"), [
+    ("completed", (), "completed"), ("timeout", ("waypoint", "holding"), "completed"), ("timeout", ("waypoint",), "timeout"),
+    ("crashed", ("holding",), "collision"), ("rth:link_loss", ("holding",), "safe_return"), ("emergency_land", (), "emergency_land"),
+])
+def test_benchmark_outcome_labels(outcome, events, label):
+    run = runner.Run("any", 1, {"outcome": outcome}, {}, [{"t": 1.0, "kind": k, "detail": ""} for k in events], {})
+    assert bench_mod._classify_outcome(run) == label
+
+
 def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
     suite = Benchmark(scenario="urban_canyon", seeds=2, gps_available=False, duration=10.0)
     for name in ("kestrel_eskf", "kestrel_iekf", "openvins", "vins_fusion"):
@@ -126,7 +156,9 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
     assert data["summary"]["vins_fusion"]["status"] == "unavailable"
     assert (out_dir / "report.md").is_file()
 
-    replay = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="sensor_replay", duration=8.0)
+    samples = {"imu_samples": _stationary_imu(seconds=1.0)}
+    replay = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="sensor_replay", duration=8.0,
+                       sensor_samples=lambda run: samples)
     replay.add_estimator("kestrel_eskf")
     with pytest.raises(ValueError, match="closed-loop"):
         replay.run()
@@ -136,7 +168,8 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
     with pytest.raises(ValueError, match="sensor_replay"):
         closed_ext.run()
 
-    replay = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="sensor_replay", duration=8.0)
+    replay = Benchmark(scenario="urban_canyon", seeds=1, gps_available=False, track="sensor_replay", duration=8.0,
+                       sensor_samples=lambda run: samples)
     seen_hashes = []
     replay.add_estimator("dummy_ext", adapter=lambda mcap, scoring: (seen_hashes.append(hashlib.sha256(mcap.read_bytes()).hexdigest()),
                                                                       {"outcome": "completed", "ate_rmse_m": 0.0,
@@ -146,7 +179,6 @@ def test_benchmark_sdk_closed_loop_and_sensor_replay(tmp_path: Path):
     assert rr.manifest["input_hashes"]["1"] == seen_hashes[0]
 
     # Verify CLI entry points and cross-flight calibration holdout check.
-    from kestrel_tools import benchmark as bench_mod
     assert bench_mod.main(["--scenario", "urban_canyon", "--seeds", "1", "--duration", "5",
                            "--estimators", "kestrel_eskf", "--out", str(tmp_path / "bench_cli")]) == 0
     assert (tmp_path / "bench_cli" / "benchmark.json").is_file()

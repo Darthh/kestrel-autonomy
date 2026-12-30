@@ -56,6 +56,7 @@
 
 #include "kestrel/config.hpp"
 #include "kestrel/mavlink.hpp"
+#include "kestrel/safety.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/simulation.hpp"
 #include "kestrel/vehicle.hpp"
@@ -391,6 +392,23 @@ void runAutopilot(const Options& o) {
     const std::string added = mav::toFenceAreas(items, o.lat0, o.lon0);
     if (!apply("fence_areas = " + own_fence + (own_fence.empty() || added.empty() ? "" : ", ") + added)) throw mav::PlanError(mav::kMissionInvalid, "the fence was refused");
   };
+  // A plan the simulator would not fly is refused when it is uploaded, not at the start.
+  server.use_plan = [&](const std::vector<mav::MissionItemInt>& items) {
+    if (items.empty()) return;
+    Config cfg = base;
+    try {
+      const mav::FlightPlan plan = mav::toFlightPlan(items, o.lat0, o.lon0);
+      if (!plan.waypoints.empty()) for (const auto& line : scenarioLines(plan, true)) cfg.set(line);
+      Scenario::fromConfig(cfg);
+    } catch (const mav::PlanError&) {
+      throw;
+    } catch (const std::exception& e) {
+      std::cout << "kestrel_mavlink: refused a plan: " << e.what() << std::endl;
+      throw mav::PlanError(mav::kMissionInvalid, e.what());
+    }
+  };
+  bool new_plan = false;  // uploaded since the last start
+  const double lowest = s0.safety_monitor ? kLowestPlan : 0.0;
   // Settings a ground station can read and change: scenario keys, checked as such.
   struct Param {
     const char* name;
@@ -430,7 +448,7 @@ void runAutopilot(const Options& o) {
     }
     if (s.to_position) s.position = p;
     if (moving) s.velocity = v;
-    if (!s.position.allFinite() || !s.velocity.allFinite() || s.position.norm() > 1e5 || (s.to_position && !(p.z() < 0.0))) return;
+    if (!s.position.allFinite() || !s.velocity.allFinite() || s.position.norm() > 1e5 || (s.to_position && !(p.z() < -lowest))) return;
     setpoint = s;
     setpoint_t = sim ? sim->time() : -1e9;
     if (sim && !over && sim->mission().steered() && auto_mode == mav::kAutoReady) sim->mission().steer(s);
@@ -497,11 +515,13 @@ void runAutopilot(const Options& o) {
             sim->mission().release();
             sim->mission().setWaypoints(s.waypoints, std::vector<char>(s.waypoints.size(), 1));
             flown = lines;
+            new_plan = false;
             auto_mode = mav::kAutoMission;
             return mav::kAccepted;
           }
           sim = std::make_unique<AgentSim>(s, o.seed);
           flown = lines;
+          if (c.command == mav::kMissionStart) new_plan = false;
           auto_mode = c.command == mav::kMissionStart ? mav::kAutoMission : mav::kAutoTakeoff;
         } catch (const std::exception& e) {
           std::cout << "kestrel_mavlink: cannot fly that plan: " << e.what() << std::endl;
@@ -532,7 +552,7 @@ void runAutopilot(const Options& o) {
         mav::CommandLong as;
         as.command = sub == mav::kAutoMission ? mav::kMissionStart : sub == mav::kAutoReturn ? mav::kNavReturnToLaunch : sub == mav::kAutoLand ? mav::kNavLand : 0;
         if (as.command == 0) return mav::kUnsupported;
-        if (sub == mav::kAutoMission && flying && sim->mission().steered()) {  // carry on with the plan where it was left
+        if (sub == mav::kAutoMission && flying && sim->mission().steered() && !new_plan) {  // carry on with the plan where it was left
           sim->mission().release();
           auto_mode = mav::kAutoMission;
           return mav::kAccepted;
@@ -544,7 +564,7 @@ void runAutopilot(const Options& o) {
         if (!below) return mav::kUnsupported;
         if (c.param1 > 0.0f && !apply("cruise_speed = " + fmt(c.param1))) return mav::kFailed;
         const Vec3 to = toLocal(place[0], place[1], place[2] - *below);
-        return to.allFinite() && to.norm() < 1e5 && to.z() < 0.0 && sim && sim->mission().allows(to) ? hold(steerable, to) : mav::kDenied;
+        return to.allFinite() && to.norm() < 1e5 && to.z() < -lowest && sim && sim->mission().allows(to) ? hold(steerable, to) : mav::kDenied;
       }
       case mav::kDoChangeSpeed:
         return c.param2 > 0.0f && apply("cruise_speed = " + fmt(c.param2)) ? mav::kAccepted : mav::kFailed;
@@ -592,6 +612,7 @@ void runAutopilot(const Options& o) {
         }
         const auto reply = server.handle(*f, seq);
         for (const auto& b : reply.frames) send(b);
+        new_plan |= reply.uploaded;
         if (auto s = mav::decode<mav::SetPositionTargetLocalNed>(*f); s && ours(s->target_system) && (s->coordinate_frame == 1 || s->coordinate_frame == 8)) {
           takeSetpoint(s->type_mask, Vec3(s->x, s->y, s->z), Vec3(s->vx, s->vy, s->vz), s->coordinate_frame == 8);
         } else if (auto g = mav::decode<mav::SetPositionTargetGlobalInt>(*f); g && ours(g->target_system) && (g->coordinate_frame == 5 || g->coordinate_frame == 6)) {

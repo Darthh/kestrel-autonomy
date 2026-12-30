@@ -358,8 +358,8 @@ void Patrol::sweep(double dt) {
   // Credit only the range at which the lowest-profile vessel can be detected.
   for (std::size_t k = 0; k < covered.size(); ++k) {
     if (covered[k]) continue;
-    const Point cell{(static_cast<double>(k % kCells) + 0.5) * kCell - kBox / 2,
-                     kBox / 2 - (static_cast<double>(k / kCells) + 0.5) * kCell};
+    const std::size_t column = k % kCells, row = k / kCells;
+    const Point cell{(static_cast<double>(column) + 0.5) * kCell - kBox / 2, kBox / 2 - (static_cast<double>(row) + 0.5) * kCell};
     if (apart(cell, s) < typeOf(Kind::Lpv).radar) covered[k] = 1;
   }
 }

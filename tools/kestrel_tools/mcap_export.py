@@ -137,7 +137,11 @@ def export(run: runner.Run, out: Path) -> Path:
 def export_sensor_only(run: runner.Run, out: Path, scoring_out: Path | None = None, *,
                        calibration: dict | None = None, imu_samples: np.ndarray | None = None,
                        vo_samples: np.ndarray | None = None, gnss_obs: list[dict] | None = None) -> Path:
-    """Export raw observations only (no truth, estimate, events or fault labels); write truth/labels separately."""
+    """Export raw observations only (no truth, estimate, events or fault labels); write truth/labels separately.
+
+    The simulator writes no raw samples, so the caller passes them."""
+    if not any(s is not None and len(s) for s in (imu_samples, vo_samples, gnss_obs)):
+        raise ValueError("no sensor samples to write: a run folder holds none, so pass imu_samples, vo_samples or gnss_obs to export_sensor_only()")
     tel = run.telemetry
     t = tel["t"]
     ns = lambda s: int(round(float(s) * 1e9))  # noqa: E731
@@ -185,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", nargs="?", type=Path, help="a folder written by kestrel_sim")
     parser.add_argument("--scenario", help="run this scenario first instead of reading run_dir")
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--sensor-only", action="store_true", help="omit truth/estimate/events from the MCAP")
+    parser.add_argument("--sensor-only", action="store_true", help="omit truth/estimate/events from the MCAP; refused for a run folder, which holds no raw sensor samples")
     parser.add_argument("--scoring-out", type=Path, help="separate JSON for truth and fault labels")
     parser.add_argument("-o", "--out", type=Path)
     args = parser.parse_args(argv)
@@ -198,7 +202,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give a run folder or --scenario")
     out = args.out or Path(f"{run.scenario}_{run.seed}.mcap")
     if args.sensor_only:
-        export_sensor_only(run, out, args.scoring_out)
+        try:
+            export_sensor_only(run, out, args.scoring_out)
+        except ValueError as e:
+            parser.error(str(e))
     else:
         export(run, out)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")

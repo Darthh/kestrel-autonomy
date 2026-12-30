@@ -2,6 +2,7 @@
 
 #include "kestrel/autonomy_api.hpp"
 #include "kestrel/imu_model.hpp"
+#include "kestrel/safety.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -879,7 +880,10 @@ Scenario Scenario::fromConfig(const Config& c) {
   require(r.rotorpy || (r.climb_k == 0.0 && r.glide_k == 0.0), "rotor_climb_k and rotor_glide_k need rotor_aero = 2");
   // What two real multirotors of this size showed (models/euroc_drag.cfg 0.159, models/px4_log_quad.cfg 0.162),
   // beside the airframe's own drag in body_cda. The simple model's 0.35 stands for both.
-  if (r.aero && !c.has("drag_k")) s.sensors.drag_k = 0.16;
+  if (r.aero && !c.has("drag_k")) {
+    s.sensors.drag_k = 0.16;
+    if (!c.has("truth_drag_k")) s.truth_sensors.drag_k = 0.16;
+  }
   r.mass = bounded("mass_kg", r.mass, 0.01, 200.0);
   r.arm = bounded("arm_m", r.arm, 0.01, 5.0);
   r.rotor_radius = bounded("rotor_radius_m", r.rotor_radius, 0.005, 2.0);
@@ -998,6 +1002,12 @@ Scenario Scenario::fromConfig(const Config& c) {
 
   require(s.duration > 0.0 && s.duration <= 14400.0, "duration must be in (0, 14400] s");
   require(s.altitude >= 5.0, "altitude must be at least 5 m");
+  if (s.safety_monitor) {
+    double lowest = s.altitude;
+    for (const Vec3& w : s.waypoints) lowest = std::min(lowest, -w.z());
+    for (const auto& f : s.utm_flights) lowest = std::min(lowest, f.altitude);
+    require(lowest >= kLowestPlan, "altitude and waypoint heights must be at least 8.5 m with the safety monitor on");
+  }
   require(s.cruise_speed > 0.0 && s.cruise_speed <= 70.0, "cruise_speed must be in (0, 70] m/s");
   require(s.survey_spacing > 0.0, "survey_spacing must be positive");
   require(s.survey_passes == 1 || (s.skill.empty() && s.mission_type == "survey" && s.agents > 1 &&

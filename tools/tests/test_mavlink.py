@@ -407,20 +407,47 @@ def test_takeoff_climbs_to_the_height_asked_for_or_refuses(frame, height, climbs
         assert abs(drone.position[2] - climbs_to) < 1.5
 
 
+def upload(drone, north, east, height):
+    """A plan of one waypoint. Kestrel's answer."""
+    kind = mavlink.MAV_MISSION_TYPE_MISSION
+    lat = drone.base[0] + math.degrees(north / EARTH_RADIUS)
+    lon = drone.base[1] + math.degrees(east / (EARTH_RADIUS * math.cos(math.radians(drone.base[0]))))
+    drone.link.mav.mission_count_send(drone.system, drone.component, 1, kind)
+    drone.wait("MISSION_REQUEST_INT")
+    drone.link.mav.mission_item_int_send(drone.system, drone.component, 0, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mavlink.MAV_CMD_NAV_WAYPOINT,
+                                         0, 1, 0, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), height, kind)
+    return drone.wait("MISSION_ACK").type
+
+
+def test_heights_below_the_safety_floor_are_refused_before_the_flight_and_in_it():
+    with simulate(speed=8) as drone:
+        assert upload(drone, 60, 0, 6) == mavlink.MAV_MISSION_INVALID
+        with pytest.raises(Refused):
+            drone.takeoff(6)
+        drone.takeoff(20)
+        with pytest.raises(Refused):
+            drone.go(60, 0, 6)
+        drone.go(60, 0, 9)
+
+
+def test_mission_mode_flies_the_plan_uploaded_last():
+    with simulate(speed=8) as drone:
+        drone.takeoff(20)
+        drone.go(60, 0, 20)
+        assert upload(drone, 0, 80, 20) == mavlink.MAV_MISSION_ACCEPTED
+        drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 4, 4)  # auto, mission
+        drone.until(lambda: math.dist(drone.position, (0, 80, 20)) < 6, 120)
+
+
 def test_a_refused_mission_leaves_live_control_alone():
     with simulate(speed=4) as drone:
         drone.takeoff(20)
-        kind = mavlink.MAV_MISSION_TYPE_MISSION
-        drone.link.mav.mission_count_send(drone.system, drone.component, 1, kind)
-        drone.wait("MISSION_REQUEST_INT")
-        drone.link.mav.mission_item_int_send(drone.system, drone.component, 0, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mavlink.MAV_CMD_NAV_WAYPOINT,
-                                             0, 1, 0, 0, 0, 0, round(drone.base[0] * 1e7), round(drone.base[1] * 1e7), 1200, kind)
-        assert drone.wait("MISSION_ACK").type == mavlink.MAV_MISSION_ACCEPTED
+        assert upload(drone, 0, 0, 1200) == mavlink.MAV_MISSION_INVALID  # no scenario flies that high
 
         def east():
             drone.send(velocity=(0, 3, 0))
         drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 6, 0, first=east)
-        with pytest.raises(Refused, match="FAILED"):  # no scenario flies that high
+        with pytest.raises(Refused, match="DENIED"):  # so there is no plan to start
             drone.command(mavlink.MAV_CMD_MISSION_START, first=east)
         start = drone.position[1]
         for _ in range(30):  # 6 s of flight

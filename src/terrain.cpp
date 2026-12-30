@@ -79,8 +79,9 @@ bool gnssLineOfSight(const Terrain& terrain, const Vec3& receiver, const Vec3& l
   }
   if (!terrain.flat()) {
     const double limit = std::min(best, max_range);
-    const double step = 10.0;
-    for (double d = step; d <= limit; d += step) {
+    const int steps = static_cast<int>(limit / 10.0);
+    for (int k = 1; k <= steps; ++k) {
+      const double d = 10.0 * k;
       const Vec3 q = receiver + d * los;
       if (-q.z() < terrain.height(q.x(), q.y())) {
         best = std::min(best, d);

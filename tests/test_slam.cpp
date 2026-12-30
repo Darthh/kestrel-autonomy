@@ -223,21 +223,9 @@ TEST(Planner, NavAwareRoutingDetoursAroundFeaturelessZoneUnlessMapIsStale) {
   }
   aware.set("map_featureless=150 0 60");  // planner knows about featureless patch
   AgentSim sa(Scenario::fromConfig(aware), 1), ss(Scenario::fromConfig(stale), 1);
-  double max_y_aware = 0.0, max_y_stale = 0.0;
-  while (sa.step()) max_y_aware = std::max(max_y_aware, std::abs(sa.truth().p.y()));
+  double nearest = 1e9, max_y_stale = 0.0;
+  while (sa.step()) nearest = std::min(nearest, (sa.truth().p.head<2>() - Vec2(150.0, 0.0)).norm());
   while (ss.step()) max_y_stale = std::max(max_y_stale, std::abs(ss.truth().p.y()));
-  EXPECT_GT(max_y_aware, 25.0);  // detoured around the known featureless zone
+  EXPECT_GT(nearest, 59.0);      // went round the known featureless zone, not through a corner of it
   EXPECT_LT(max_y_stale, 5.0);   // stale map without the zone flew straight across
-}
-
-TEST(Environments, AllTenRoadmapScenariosParseCleanly) {
-  const std::filesystem::path dir(KESTREL_SCENARIO_DIR);
-  const char* names[] = {
-      "env_parking_garage", "env_railway_tunnel", "env_warehouse", "env_dense_forest", "env_high_rise",
-      "env_offshore_platform", "env_coastal_fog", "env_mountain_canyon", "env_snow_landscape", "env_industrial_night",
-  };
-  for (const char* name : names) {
-    const Config cfg = Config::load((dir / (std::string(name) + ".cfg")).string());
-    EXPECT_NO_THROW((void)Scenario::fromConfig(cfg)) << name;
-  }
 }

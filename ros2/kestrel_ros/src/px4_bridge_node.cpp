@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
+#include <limits>
 #include <memory>
 
 #include <px4_msgs/msg/sensor_combined.hpp>
@@ -31,6 +33,7 @@ using namespace kestrel;
 
 namespace {
 constexpr double kEarthRadius = 6378137.0;  // m, WGS-84 equatorial; fine for a local flat-earth frame
+constexpr int kVoWindow = 20;                // camera updates its quality looks back over
 MatN startCov() {
   VecN sd;
   // Aligned from PX4's attitude, so attitude starts tight; position is pinned by the first fix.
@@ -127,6 +130,8 @@ class Px4Bridge : public rclcpp::Node {
     }
     filter_->predict(accel, gyro, dt);
     last_timestamp_ = m.timestamp;
+    imu_stamps_.push_back(m.timestamp);
+    if (imu_stamps_.size() > static_cast<std::size_t>(params_.history)) imu_stamps_.pop_front();
     if (++samples_ % 4 == 0) publish();
   }
 
@@ -139,8 +144,7 @@ class Px4Bridge : public rclcpp::Node {
       const Vec3 v_body = vo_scale_ * (truth_q_.toRotationMatrix().transpose() * Vec3(m.vx, m.vy, m.vz)) + vo_bias_ +
                           rng_.normal3(spec_.vo_sigma);
       vo_ok_ += filter_->update(voMeasurement(v_body, spec_.vo_sigma, 0));
-      vo_total_ = std::min(vo_total_ + 1, 200);
-      last_vo_ok_ = std::clamp(last_vo_ok_ + (filter_->lastNis() <= nav::gate(3) ? 1 : -1), 0, 20);
+      last_vo_ok_ = std::clamp(last_vo_ok_ + (filter_->lastNis() <= nav::gate(3) ? 1 : -1), 0, kVoWindow);
       last_vo_s_ = t;
       last_vo_stamp_us_ = m.timestamp_sample;
       if (++vo_n_ % 200 == 0) {  // every 10 s
@@ -161,16 +165,23 @@ class Px4Bridge : public rclcpp::Node {
       jumps_.reset_counter++;
     }
     const Vec3 v(m.velocity[0], m.velocity[1], m.velocity[2]);
-    if (!v.allFinite()) return;
-    const double var = std::max(0.01, static_cast<double>(m.velocity_variance[0]));
-    Measurement vo = voMeasurement(v, std::sqrt(var), 0);
-    vo.R = Vec3(std::max(0.01, static_cast<double>(m.velocity_variance[0])),
-                std::max(0.01, static_cast<double>(m.velocity_variance[1])),
-                std::max(0.01, static_cast<double>(m.velocity_variance[2]))).asDiagonal();
+    if (!v.allFinite() || m.timestamp_sample <= last_vo_stamp_us_) return;  // a camera that hangs repeats itself
+    const auto to_body = kestrel_ros::velocityToBody(m.velocity_frame, m.pose_frame, Quat(m.q[0], m.q[1], m.q[2], m.q[3]));
+    const auto delay = kestrel_ros::stepsSince(imu_stamps_, m.timestamp_sample);
+    if (!to_body || !delay) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "external vision not used: %s",
+                           to_body ? "its timestamp_sample is too old or not on the autopilot's clock" : "its velocity frame is unknown, or it has no attitude to turn it by");
+      return;
+    }
+    Measurement vo = voMeasurement(*to_body * v, 1.0, *delay);
+    const Vec3 variance(std::max(0.01, static_cast<double>(m.velocity_variance[0])),
+                        std::max(0.01, static_cast<double>(m.velocity_variance[1])),
+                        std::max(0.01, static_cast<double>(m.velocity_variance[2])));
+    const Mat3 R = to_body->toRotationMatrix();
+    vo.R = R * variance.asDiagonal() * R.transpose();
     const bool accepted = filter_->update(vo);
-    last_vo_ok_ = std::clamp(last_vo_ok_ + (accepted ? 1 : -1), 0, 20);
-    vo_total_ = 20;
-    last_vo_stamp_us_ = last_timestamp_;
+    last_vo_ok_ = std::clamp(last_vo_ok_ + (accepted ? 1 : -1), 0, kVoWindow);
+    last_vo_stamp_us_ = m.timestamp_sample;
     last_ext_quality_ = m.quality;
   }
 
@@ -209,13 +220,13 @@ class Px4Bridge : public rclcpp::Node {
       o.orientation_variance[static_cast<std::size_t>(i)] = static_cast<float>(P(6 + i, 6 + i));
     }
     o.q = {static_cast<float>(x.q.w()), static_cast<float>(x.q.x()), static_cast<float>(x.q.y()), static_cast<float>(x.q.z())};
-    const double age_s = last_vo_stamp_us_ > 0 && last_timestamp_ >= last_vo_stamp_us_
-                             ? static_cast<double>(last_timestamp_ - last_vo_stamp_us_) * 1e-6
-                             : 0.0;
+    const double age_s = last_vo_stamp_us_ == 0 ? std::numeric_limits<double>::infinity()  // nothing seen yet
+                         : last_timestamp_ >= last_vo_stamp_us_ ? static_cast<double>(last_timestamp_ - last_vo_stamp_us_) * 1e-6
+                                                                : 0.0;
     const bool finite = x.p.allFinite() && x.v.allFinite() && P.topLeftCorner<3, 3>().allFinite();
     jumps_.update(x.p.x(), x.p.y(), x.p.z());
     o.reset_counter = jumps_.reset_counter;
-    const int q_internal = kestrel_ros::visionQuality(P.topLeftCorner<2, 2>().trace(), age_s, last_vo_ok_, vo_total_, finite);
+    const int q_internal = kestrel_ros::visionQuality(P.topLeftCorner<2, 2>().trace(), age_s, last_vo_ok_, kVoWindow, finite);
     o.quality = vision_mode_ == "external" ? static_cast<std::int8_t>(std::min(q_internal, last_ext_quality_))
                                            : static_cast<std::int8_t>(q_internal);
     odom_->publish(o);
@@ -223,9 +234,10 @@ class Px4Bridge : public rclcpp::Node {
 
   std::string vision_mode_ = "sih";
   kestrel_ros::FrameJumpTracker jumps_;
-  int vo_total_ = 0, last_vo_ok_ = 20, last_ext_quality_ = 100;
+  int last_vo_ok_ = kVoWindow, last_ext_quality_ = 100;
   std::uint8_t last_ext_reset_ = 0;
   std::uint64_t last_vo_stamp_us_ = 0;
+  std::deque<std::uint64_t> imu_stamps_;  // of the filter's steps, as far back as its history
   rclcpp::Subscription<px4_msgs::msg::VehicleOdometry>::SharedPtr ext_vo_sub_;
 
   FilterParams params_;

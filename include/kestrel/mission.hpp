@@ -203,6 +203,7 @@ class Mission {
   bt::Status followTrajectory(bool entering);
   // trajectory = flythrough: along the line of each leg, at the speed its corner can be turned at.
   bool fliesThrough() const;
+  bool detours() const;  // a leg may bend round something, so the lines between waypoints are not the path
   Vec3 legStart(std::size_t i) const;       // of the leg that ends at waypoint i
   double passSpeed(std::size_t i) const;  // m/s
   DeckState deckNow() const;          // the last broadcast, dead-reckoned to now

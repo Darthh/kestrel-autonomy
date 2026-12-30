@@ -471,6 +471,21 @@ TEST(SensorTruthAndTiming, MismatchLeavesFilterConfigUnchanged) {
   EXPECT_NE(a.navigation().state().p, b.navigation().state().p);  // hidden truth errors changed the run
 }
 
+TEST(SensorTruthAndTiming, WithoutATruthKeyNothingChanges) {
+  AgentSim a(Scenario::fromConfig(makeConfig({"duration=20"})), 5), b(Scenario::fromConfig(makeConfig({"duration=20", "sensor_mismatch=1"})), 5);
+  while (a.step()) ASSERT_TRUE(b.step());
+  EXPECT_EQ(a.truth().p, b.truth().p);
+  EXPECT_EQ(a.navigation().state().p, b.navigation().state().p);
+}
+
+TEST(SensorTruthAndTiming, ACameraLaterThanAssumedIsUsedUntilItIsDoubted) {
+  // The filter's history is as long as the delay it assumes (0.08 s): stamped with the true one, every frame would be refused.
+  AgentSim sim(Scenario::fromConfig(makeConfig({"duration=20", "sensor_mismatch=1", "truth_vo_delay=0.2"})), 5);
+  while (sim.step()) {
+  }
+  EXPECT_GT(sim.status().aids.vo, 1.0);
+}
+
 TEST(SensorTruthAndTiming, ConfigValidationAndPacketAnomalies) {
   EXPECT_THROW(Scenario::fromConfig(makeConfig({"truth_vo_bias_sigma=0.5"})), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(makeConfig({"device_clock_drift=0.001"})), std::runtime_error);

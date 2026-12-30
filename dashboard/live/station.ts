@@ -1572,9 +1572,10 @@ const actions: Record<string, (initial?: string) => unknown> = {
       map.draw();
       c.drawImage(map.cityCanvas.hidden ? map.canvas : map.cityCanvas, 0, 0, out.width, out.height);
     } else {
-      if (map.mode === "street") throw Error("Choose local imagery or relief to save a map.");
+      const layer = map.images[map.mode];
+      if (!layer) throw Error("Choose local imagery or relief to save a map.");
       const bounds = source.getBoundingClientRect(),
-        image = map.images[map.mode].getElement()!,
+        image = layer.getElement()!,
         box = image.getBoundingClientRect();
       const scale = source.width / bounds.width;
       c.drawImage(

@@ -10,6 +10,10 @@
 
 namespace kestrel {
 
+// Lowest height a flight under the monitor can be planned at: lower, and the error of the estimate keeps
+// running it into min_agl until the mission gives up and comes home.
+constexpr double kLowestPlan = 8.5;  // m
+
 struct SafetyLimits {
   double fence_radius = 800.0;  // m
   Vec2 fence_center = Vec2::Zero();  // home, the same centre the mission measures from
