@@ -599,7 +599,7 @@ struct AgentSim::State : NavChannel {
   Vec3 prev_sweep_p = Vec3::Zero(), prev_sweep_ep = Vec3::Zero();
   Quat prev_sweep_q = Quat::Identity(), prev_sweep_eq = Quat::Identity();
   void turnLidar(double t);
-  void matchTurn(const LidarTurn& turn, double period, double t);
+  void matchTurn(LidarOdometry& matcher, const LidarTurn& turn, double period, double t);
   void mapObstacles(ObstacleMap& found, const std::vector<ObstacleMap::Beam>& sweep, double t);
   void applyLimits() {
     SafetyLimits limits = safetyLimits(s);
@@ -1320,7 +1320,7 @@ void AgentSim::State::turnLidar(double t) {
                    << end.x() << ',' << end.y() << ',' << end.z() << '\n';
     }
   }
-  if (turns) matchTurn(turn, sweep_period, t);
+  if (turns) matchTurn(*turns, turn, sweep_period, t);
   prev_sweep_p = truth.p;
   prev_sweep_q = truth.q;
   prev_sweep_ep = x.p;
@@ -1331,9 +1331,9 @@ void AgentSim::State::turnLidar(double t) {
 }
 
 // Lays the turn over the last ones, and tells the filters how fast the drone must have flown for it to fit.
-void AgentSim::State::matchTurn(const LidarTurn& turn, double period, double t) {
+void AgentSim::State::matchTurn(LidarOdometry& matcher, const LidarTurn& turn, double period, double t) {
   const Mat3 was = has_prev_sweep ? prev_sweep_eq.toRotationMatrix() : nav->state().q.toRotationMatrix();
-  const auto motion = turns->add(turn, was.transpose() * nav->state().q.toRotationMatrix(), was.transpose() * turn_path);
+  const auto motion = matcher.add(turn, was.transpose() * nav->state().q.toRotationMatrix(), was.transpose() * turn_path);
   // Said once a second of turns agrees, so that a turn in a doorway makes no event.
   const bool plain = !motion || motion->unseen > 0;
   plain_turns = plain ? std::max(plain_turns, 0) + 1 : std::min(plain_turns, 0) - 1;

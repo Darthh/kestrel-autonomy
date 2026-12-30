@@ -68,7 +68,7 @@ void LidarOdometry::insert(const std::vector<Echo>& echoes) {
   for (const std::uint64_t key : grown) {
     Cell& c = cells_[key];
     const Eigen::SelfAdjointEigenSolver<Mat3> axes(c.scatter / c.n);
-    const Vec3 spread = axes.eigenvalues();  // smallest first
+    const Vec3& spread = axes.eigenvalues();  // smallest first
     c.off = std::max(spread(0), sq(sigma_));
     // Thin one way, and wide the two others.
     c.plane = spread(0) < sq(2.0 * sigma_) && spread(1) > sq(0.2) && spread(1) > 9.0 * spread(0);
