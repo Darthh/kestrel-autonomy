@@ -2,7 +2,7 @@
 
 The simulator features of the four releases sit behind opt-in switches, so existing scenarios and seeds reproduce identically. Some parts are library code that no scenario, program or page uses yet; only their tests run them:
 
-- `src/slam.cpp` (visual-inertial mapping), `src/rio.cpp` (radar velocity), `selectRoute()` in `src/planner.cpp` and `CubicBSpline3` in `src/trajectory.cpp`
+- `src/slam.cpp` (visual-inertial mapping), `selectRoute()` in `src/planner.cpp` and `CubicBSpline3` in `src/trajectory.cpp`
 - `multiConstellation()`, `ionoFreeRange()`, `araimHpl()` and `specularReflectionDelay()` in `src/gnss.cpp`
 - `rosetteBeam()` and `lidarDropoutProb()` in `src/sensor_models.cpp`
 - the Python modules listed under Releases 3 and 4

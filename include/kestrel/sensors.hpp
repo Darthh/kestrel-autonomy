@@ -42,6 +42,12 @@ struct SensorSpec {
   double lidar_rate = 40.0;      // Hz, one beam per sample, swept across the fan
   double lidar_range = 120.0;    // m
   double lidar_sigma = 0.1;      // m
+  // Doppler radar (scenario key radar_velocity); see rio.hpp.
+  double radar_rate = 10.0;         // Hz, scans
+  double radar_range = 60.0;        // m, where an echo falls to the weakest that is used
+  double radar_sigma = 0.1;         // m/s, Doppler noise of a point
+  double radar_angle_sigma = 2.0;   // degrees per axis, noise of a point's direction
+  double radar_mount_error = 0.5;   // degrees, 1-sigma per axis: how well the radar's direction in the airframe is known
   // Precision-landing camera (scenario key landing_target); see landing_target.hpp.
   double target_rate = 20.0;     // Hz, frames
   double target_latency = 0.05;  // s, frame capture to sighting

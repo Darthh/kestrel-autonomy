@@ -9,6 +9,7 @@
 
 #include "kestrel/config.hpp"
 #include "kestrel/imu_model.hpp"
+#include "kestrel/rio.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/sensor_models.hpp"
 #include "kestrel/simulation.hpp"
@@ -257,6 +258,62 @@ TEST(OpticalFlow, InvalidOutsideTheRangefinderWindow) {
   EXPECT_TRUE(opticalFlow(level(Vec3(0, 0, -10.0), Vec3::Zero()), Vec3::Zero(), Terrain{}, spec, rng).valid);
 }
 
+// 300 scans of one motion: how far off the velocity is, and whether the filter is told so.
+TEST(RadarVelocity, MeasuresItsMotionAsWellAsItSays) {
+  SensorSpec spec;
+  spec.radar_mount_error = 0.0;
+  Rng rng(4);
+  TruthState x = level(Vec3(0.0, 0.0, -30.0), Vec3(8.0, -3.0, 1.0));
+  x.q = expQuat(Vec3(0.05, -0.1, 0.6));
+  const Vec3 v = x.q.toRotationMatrix().transpose() * x.v;
+  int scans = 0;
+  double nees = 0.0;
+  Vec3 bias = Vec3::Zero();
+  for (std::uint64_t i = 0; i < 300; ++i) {
+    const auto m = radarVelocity(radarScan(x, Terrain{}, {}, Mat3::Identity(), spec, rng), x.v.norm(), spec, i);
+    if (!m) continue;
+    ++scans;
+    const Vec3 e = Vec3(m->z) - v;
+    bias += e;
+    nees += e.dot(Mat3(m->R).inverse() * e);
+  }
+  ASSERT_GT(scans, 290);
+  EXPECT_LT(bias.norm() / scans, 0.03);
+  EXPECT_GT(nees / scans, 1.5);  // 3 when its noise is what it says
+  EXPECT_LT(nees / scans, 4.0);
+}
+
+TEST(RadarVelocity, SeesWallsAndRoofsAndNothingOutOfReach) {
+  const SensorSpec spec;
+  Rng rng(1);
+  const auto high = radarScan(level(Vec3(0.0, 0.0, -200.0), Vec3(5.0, 0.0, 0.0)), Terrain{}, {}, Mat3::Identity(), spec, rng);
+  EXPECT_TRUE(high.empty());
+  EXPECT_FALSE(radarVelocity(high, 5.0, spec, 1).has_value());
+  // A wall 20 m ahead gives echoes to the drone that is too high to hear the ground.
+  const std::vector<Box> wall{{Vec3(20.0, -100.0, -300.0), Vec3(21.0, 100.0, 0.0)}};
+  EXPECT_GT(radarScan(level(Vec3(0.0, 0.0, -200.0), Vec3(5.0, 0.0, 0.0)), Terrain{}, wall, Mat3::Identity(), spec, rng).size(), 20u);
+}
+
+// A radar that points half a degree to one side drifts to that side for as long as the drone flies one way.
+TEST(RadarVelocity, StatesACrookedMountAcrossTheFlightDirectionOnly) {
+  const SensorSpec spec;
+  Rng rng(2);
+  const TruthState x = level(Vec3(0.0, 0.0, -30.0), Vec3(10.0, 0.0, 0.0));
+  const auto m = radarVelocity(radarScan(x, Terrain{}, {}, Mat3::Identity(), spec, rng), 10.0, spec, 1);
+  ASSERT_TRUE(m.has_value());
+  EXPECT_LT(m->R(0, 0), 0.1);
+  EXPECT_GT(m->R(1, 1), 1.0);
+  EXPECT_GT(m->R(2, 2), 1.0);
+}
+
+// The same unlit tunnel with and without the radar.
+TEST(RadarVelocity, CarriesADroneThroughAnUnlitTunnel) {
+  Scenario s = load("dark_tunnel");
+  EXPECT_EQ(runScenario(s, 1).outcome, "completed");
+  s.radar_velocity = false;
+  EXPECT_EQ(runScenario(s, 1).outcome, "crashed");
+}
+
 TEST(Lidar, FanRunsFromStraightDownToJustBelowTheNose) {
   EXPECT_LT((lidarBeam(0, 8) - Vec3::UnitZ()).norm(), 1e-12);
   EXPECT_NEAR(std::asin(lidarBeam(7, 8).z()), 15.0 * kPi / 180.0, 1e-12);
@@ -270,7 +327,7 @@ TEST(Lidar, FanRunsFromStraightDownToJustBelowTheNose) {
 TEST(OptionalSensors, AreOffUnlessAScenarioAsks) {
   Config c;
   const Scenario off = Scenario::fromConfig(c);
-  EXPECT_FALSE(off.airspeed || off.optical_flow || off.lidar);
+  EXPECT_FALSE(off.airspeed || off.optical_flow || off.lidar || off.radar_velocity);
   c.set("airspeed=1");
   c.set("airspeed_faults=10-20");
   c.set("optical_flow=1");

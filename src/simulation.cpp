@@ -23,6 +23,7 @@
 #include "kestrel/fmcw.hpp"
 #include "kestrel/obstacle_map.hpp"
 #include "kestrel/perception.hpp"
+#include "kestrel/rio.hpp"
 #include "kestrel/safety.hpp"
 #include "kestrel/scene.hpp"
 #include "kestrel/sensor_models.hpp"
@@ -127,7 +128,7 @@ struct NavChannel {
   bool heading_known = true;           // false after a take-off without a compass, until the backup finds it
   bool heading_doubted = false;        // the backup contradicts the compass, or the heading held without one
   bool on_backup = false;
-  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health;
+  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health, radar_health;
   StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
   ScatterMeter accel_scatter, gyro_scatter;
   bool imu_ok = true;
@@ -153,7 +154,7 @@ struct NavChannel {
   bool usable() const { return imu_ok && nav->state().p.allFinite(); }
   int rejects() const {
     return gps_health.rejects() + baro_health.rejects() + mag_health.rejects() + map_health.rejects() + anomaly_health.rejects() +
-           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects();
+           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects() + radar_health.rejects();
   }
 };
 
@@ -347,6 +348,8 @@ struct AgentSim::State : NavChannel {
     sat_los_since.fill(-1.0);
     sensor_rng = Rng(seed + 61);
     load_rng = Rng(seed + 67);
+    radar_rng = Rng(seed + 109);
+    if (s.radar_velocity) radar_mount = expRot(radar_rng.normal3(truth_spec.radar_mount_error * kPi / 180.0));
     faults = FaultySensors(seed + 101);
     shared_faults = FaultySensors(seed + 103);
     gps_vel_rng = Rng(seed + 89);
@@ -432,6 +435,7 @@ struct AgentSim::State : NavChannel {
     terrain_every = every(spec.imu_rate, kTerrainHeightRate);
     airspeed_every = every(spec.imu_rate, spec.airspeed_rate);
     flow_every = every(spec.imu_rate, spec.flow_rate);
+    radar_every = every(spec.imu_rate, spec.radar_rate);
     lidar_every = every(spec.imu_rate, spec.lidar_rate);
     sweep_every = every(spec.imu_rate, kSweepRate);
     target_every = every(spec.imu_rate, truth_spec.target_rate);
@@ -570,6 +574,9 @@ struct AgentSim::State : NavChannel {
   bool blind_start = inAny(s.mag_outages, 0.0);
   Rng sensor_rng{0};  // airspeed, flow and lidar: their own stream, so turning them on leaves the rest of the run alike
   long airspeed_every = 1, flow_every = 1, lidar_every = 1;
+  Rng radar_rng{0};  // radar_velocity: its own stream too
+  Mat3 radar_mount = Mat3::Identity();
+  long radar_every = 1;
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
   std::optional<ObstacleMap> obstacles;       // onboard_map: what its lidar has added to the survey
   std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
@@ -2040,6 +2047,15 @@ bool AgentSim::State::step() {
           const bool healthy = c.flow_health.healthy();
           if (fuse(*c.nav, m, c.flow_health, "flow", tn, log) && healthy && log != nullptr) aids.flow = tn;
           if (c.reference && c.flow_health.healthy()) c.reference->update(m);
+        });
+      }
+    }
+    if (s.radar_velocity && n % radar_every == 0) {
+      const auto scan = radarScan(vehicle.truth(), terrain, s.boxes, radar_mount, truth_spec, radar_rng);
+      if (const auto m = radarVelocity(scan, nav->state().v.norm(), spec, static_cast<std::uint64_t>(n))) {
+        eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+          fuse(*c.nav, *m, c.radar_health, "radar", tn, log);
+          if (c.reference && c.radar_health.healthy()) c.reference->update(*m);
         });
       }
     }
