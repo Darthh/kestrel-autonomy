@@ -136,7 +136,7 @@ def test_scores_only_skips_csv_and_matches_the_full_batch(tmp_path, monkeypatch)
 def test_one_drone_and_a_small_radio_budget_fly_as_a_swarm(tmp_path):
     one = run("kestrel_swarm", "nominal", tmp_path / "one")  # what the station exports for a single aircraft
     assert one.returncode == 0, one.stderr
-    narrow = run("kestrel_swarm", "swarm_search", tmp_path / "narrow", "--set", "duration=300", "--set", "comm_bandwidth=1.5")
+    narrow = run("kestrel_swarm", "swarm_search", tmp_path / "narrow", "--set", "duration=150", "--set", "comm_bandwidth=1.5")
     assert narrow.returncode == 0 and '"avoiding"' in (tmp_path / "narrow" / "swarm.json").read_text(), "beacons still go out"
 
 
