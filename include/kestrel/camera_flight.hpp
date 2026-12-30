@@ -36,6 +36,9 @@ struct FrameSpec {
   double mount_error = 0.1 * kPi / 180.0;  // rad, 1-sigma per axis, of the camera's calibrated direction in the airframe
 };
 
+// Camera axes in the airframe, as designed: x to the right wing, y aft, z down.
+Mat3 cameraMount();
+
 class PhotoCamera {
  public:
   PhotoCamera(const FrameSpec& spec, std::shared_ptr<const PhotoGround> photo, std::shared_ptr<const AtlasSite> site, double light,

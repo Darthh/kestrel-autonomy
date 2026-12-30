@@ -16,6 +16,7 @@
 #include "kestrel/safety.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/vehicle.hpp"
+#include "kestrel/visual_odometry.hpp"
 
 namespace kestrel {
 
@@ -99,6 +100,21 @@ struct AgentStatus {
   double height = 0.0;  // m above the ground, by the altimeter
 };
 
+// One echo of the spinning lidar.
+struct LidarReturn {
+  Vec3 p = Vec3::Zero();  // m, in the lidar's frame (forward, right, down) when the beam was fired
+  double t = 0.0;         // s, from the end of the turn: never above zero
+  int ring = 0;           // 0 is the lowest beam
+};
+
+// What the sensors measured, before any filter has seen it: for a recorder (sensor_recorder.hpp) or for another
+// navigation program (ros2/). Never the truth. Times are seconds of the flight.
+struct SensorTap {
+  std::function<void(double, const ImuSample&)> imu;                 // the middle of the interval that the sample is the mean of
+  std::function<void(double, const GreyImage&)> frame;               // camera_flight: when the middle row is exposed
+  std::function<void(double, const std::vector<LidarReturn>&)> turn;  // onboard_map or lidar_odometry: the end of the turn
+};
+
 class RadarAltimeter;
 class CameraNav;
 
@@ -128,6 +144,7 @@ class AgentSim {
   void setEnvironmentLog(std::ostream* output);
   void setGnssLog(std::ostream* output);  // scoring only: per-satellite visibility rows
   void setLidarLog(std::ostream* output); // scoring/analysis: per-firing ring, rel_time, range, valid
+  void setSensorTap(SensorTap tap);       // changes nothing about the flight; a copy of the run has none
   void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time
   void launchAt(double t);  // before the first step: the scenario's clock already reads t
