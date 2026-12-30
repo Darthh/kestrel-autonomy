@@ -15,6 +15,17 @@ export interface Course {
   rings: Vec3[];
 }
 export const COURSES: Record<string, Course[]> = {
+  florida: [
+    // Round the old town, past Fort Zachary Taylor, the cruise ship and Mallory Square, and back over the lighthouse to the Southernmost Point.
+    { id: "key-west-1", name: "Key West", radius: 24, rings: [
+      [-45341, 29869, 40], [-45592, 30424, 45], [-45430, 31032, 45], [-45132, 31641, 40], [-44675, 32193, 40], [-43966, 32025, 45], [-44019, 31194, 50], [-44072, 30596, 55], [-43719, 30030, 40],
+    ] },
+    // Along the Malecón, through the channel below El Morro, round the harbor and back past the Capitolio's dome.
+    { id: "havana-1", name: "Havana Harbor", radius: 26, rings: [
+      [-104973, -124229, 55], [-103747, -124625, 55], [-102827, -124909, 55], [-101953, -124472, 45], [-101441, -124497, 38], [-100676, -124979, 45], [-100271, -125646, 45], [-100788, -126363, 60], [-101759, -126079, 95],
+      [-101910, -125690, 100], [-101752, -125082, 75],
+    ] },
+  ],
   "san-diego": [
     // Up Broadway between the towers, down into Petco Park, over the Convention Center and the Rady Shell, between the Grand Hyatt's
     // two towers and across the deck of USS Midway.

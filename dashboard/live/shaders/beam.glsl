@@ -30,12 +30,16 @@ const float TILE = 1000.;
 vec2 tiled(vec2 p) { return (HALF+p*vec2(1.,-1.))/TILE; }
 float beyond(vec2 p) { vec2 d = abs(p)-HALF; return max(d.x,d.y); }
 
+/** Where a point lands that lies v from the eye. */
+vec4 view(vec3 v) {
+  v = v*axes;
+  return vec4(v.xy*lens.xy, v.z*lens.z+lens.w, v.z);
+}
 vec4 project(vec3 p) {
   if (casting==1) return sunView*vec4(p,1.);
   if (casting==2) return sunClose*vec4(p,1.);
   if (casting==3) return sunMoving*vec4(p,1.);
-  vec3 v = (p-eye)*axes;
-  return vec4(v.xy*lens.xy, v.z*lens.z+lens.w, v.z);
+  return view(p-eye);
 }
 float hash(vec3 p) {
   p = fract(p*vec3(.1031,.1030,.0973));
@@ -319,8 +323,9 @@ void main() {
       paved = road.a;
     }
   }
-  // The mapped bay runs under piers and boats, which are pale in the photo.
-  if (!outside) sea *= 1.-smoothstep(.36,.52,dot(image,vec3(.4,.4,.2)));
+  // The mapped bay runs under piers and boats, which are pale in the photo. Shallows over sand are pale too, but blue and green.
+  float shallow = smoothstep(.05,.16,min(image.g,image.b)-image.r);
+  if (!outside) sea *= 1.-(1.-shallow)*smoothstep(.36,.52,dot(image,vec3(.4,.4,.2)));
   vec3 n = normalize(normal);
   // The photo runs out at 0.6 m. Close by, add the grain of asphalt, or tufts where it is green.
   float near2 = 1.-smoothstep(120.,520.,distance(world,eye));
@@ -351,13 +356,14 @@ void main() {
   if (sea>0.) {
     vec3 d = normalize(world-eye);
     float dist = distance(world,eye);
+    float calm = 1.-.85*smoothstep(3.,16.,max(length(dx),length(dy))); // waves smaller than a pixel would only sparkle
     p += seconds*vec2(.56,.32);
     vec2 slope = vec2(noise(p*.11)-noise(p*.11+7.),noise(p*.13+31.)-noise(p*.13+47.))
                + .7*vec2(noise(p*.45)-noise(p*.45+7.),noise(p*.41+3.)-noise(p*.41+17.))*exp(-dist/2500.);
-    vec3 w = normalize(vec3(slope*.05,1.));
+    vec3 w = normalize(vec3(slope*.05*calm,1.));
     vec3 r = reflect(d,w); r.z = abs(r.z);
     float fresnel = .03+.97*pow(1.-max(0.,dot(-d,w)),5.);
-    vec3 deep = mix(vec3(.07,.24,.27),image,.42)*(skylight()*1.2+.7*sunlight());
+    vec3 deep = mix(vec3(.07,.24,.27),image,.42+.14*shallow*smoothstep(.2,.42,image.g))*(skylight()*1.2+.7*sunlight());
     vec3 sky = mix(haze(r),mix(vec3(.01,.014,.03),vec3(.2,.4,.68),day()),1.-exp(-4.2*r.z));
     if (hdr) sky = environment(r,.15);
     vec3 bay = mix(deep,sky,min(.9,fresnel*(hdr ? 1.2 : 1.)))
@@ -788,6 +794,7 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec4 finish;
 uniform mat3 body;
 uniform vec3 place, pivot, axis;
+uniform vec3 off;    // place from the eye: far from the middle of a large map the difference of the two would be too coarse, and it would shake
 uniform vec2 turn;   // about the axis: cosine and sine
 uniform vec2 iris;   // of a fighter's nozzle: how far its petals reach behind the pivot, and by what share they open
 uniform float tip, metre; // the right wingtip, and how many metres a unit is
@@ -809,7 +816,7 @@ void main() {
   world = place+body*own;
   facing = body*rotate(normal);
   paint = finish;
-  gl_Position = project(world);
+  gl_Position = casting==0 ? view(off+body*own) : project(world);
 }
 
 //// craftFragment

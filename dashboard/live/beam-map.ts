@@ -6,6 +6,8 @@ import type { MapView } from "./compass.ts";
 
 /** Tiles on each side of one of the photos that show when a map is zoomed in. */
 const SIDE = 4;
+/** Photos that the maps hold on to: more than both can show at once. */
+const KEPT = 120;
 /** One's own place: where the arrow points, where the picture looks, and half of the angle that it shows, in radians. */
 export interface Me {
   x: number;
@@ -28,7 +30,7 @@ export class Chart {
   declare towns: Town[];
   declare arrived: () => void;
   declare view: MapView;
-  /** Shared by all maps: null while a photo is on its way. */
+  /** Shared by all maps, the one used last at the end: null while a photo is on its way. */
   static photos = new Map<string, ImageBitmap | null>();
 
   /** `arrived` runs when a photo has come that a map was waiting for. */
@@ -36,12 +38,21 @@ export class Chart {
     Object.assign(this, { canvas, area, towns, arrived, view: { size, x: 0, y: 0 } });
   }
   private photo(url: string) {
-    const { photos } = Chart;
-    if (!photos.has(url)) {
-      photos.set(url, null);
-      picture(url).then((image) => (photos.set(url, image), this.arrived()), () => setTimeout(() => photos.delete(url), 4000)); // and then it is asked for again
+    const { photos } = Chart,
+      held = photos.get(url);
+    if (held !== undefined) {
+      photos.delete(url); // and to the end: the first in line was used longest ago
+      photos.set(url, held);
+      return held;
     }
-    return photos.get(url);
+    photos.set(url, null);
+    picture(url).then((image) => (photos.set(url, image), this.arrived()), () => setTimeout(() => photos.delete(url), 4000)); // and then it is asked for again
+    const [[oldest, image]] = photos;
+    if (photos.size > KEPT) {
+      image?.close();
+      photos.delete(oldest);
+    }
+    return null;
   }
   zoom(by: number, u = 0, v = 0) {
     this.view = zoomMap(this.view, by, u, v, 800, this.area.meta.size, this.canvas.clientHeight / this.canvas.clientWidth);
@@ -78,8 +89,8 @@ export class Chart {
     };
     // Each photo is laid only where the one below it is too coarse.
     lay(area.path + "whole-small.webp", -wide / 2, high / 2, wide, high);
-    if (view.size < 24000) lay(area.path + "whole.webp", -wide / 2, high / 2, wide, high);
-    if (view.size < 9000) {
+    if (view.size < 0.43 * wide) lay(area.path + "whole.webp", -wide / 2, high / 2, wide, high);
+    if (view.size < (area.step > 50 ? 16000 : 9000)) {
       const metres = SIDE * 1000,
         across = Math.ceil(area.cols / SIDE),
         down = Math.ceil(area.rows / SIDE),

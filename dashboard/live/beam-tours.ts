@@ -17,17 +17,19 @@ interface Style {
   radius: number;
   /** Metres above the ground, lowest round a place. */
   height: [number, number];
-  /** Landmarks of beam-labels.ts, for each part of the county. The first round with three places on the map is flown. */
+  /** Landmarks of beam-labels.ts, for each part of the county and for Florida Sim. The first round with three places on the map is flown. */
   rounds: string[][];
 }
 export const STYLES: Style[] = [
   { aircraft: "xbat", hovers: false, speed: 88, slow: 72, pull: 15, radius: 620, height: [190, 420], rounds: [
     ["USS Midway", "Coronado Bridge", "Hotel del Coronado", "Cabrillo National Monument", "Ocean Beach Pier", "Crystal Pier", "La Jolla Cove", "Torrey Pines Gliderport", "Geisel Library", "Mount Soledad Cross", "SeaWorld", "Old Town"],
     ["Oceanside Pier", "Oceanside Harbor", "Mission San Luis Rey", "Lake Calavera", "Cal State San Marcos", "Lake Hodges", "San Elijo Lagoon", "Moonlight Beach", "Legoland California"],
+    ["Key West Lighthouse", "Fort Zachary Taylor", "Southernmost Point", "Key West International Airport", "Naval Air Station Key West", "Mallory Square"],
   ] },
   { aircraft: "ghostx", hovers: true, speed: 17, slow: 7, pull: 3.5, radius: 85, height: [55, 120], rounds: [
     ["USS Midway", "Star of India", "County Administration Center", "San Diego Zoo", "Balboa Park", "Petco Park", "San Diego Convention Center", "Rady Shell", "Seaport Village"],
     ["Oceanside Pier", "Top Gun House", "Oceanside Harbor", "Oceanside Airport"],
+    ["Castillo del Morro", "Castillo de la Punta", "Museo de la Revolución", "El Capitolio", "Edificio Bacardí", "Catedral de La Habana", "Castillo de la Real Fuerza", "Cristo de La Habana"],
   ] },
 ];
 const DAY = 86400,

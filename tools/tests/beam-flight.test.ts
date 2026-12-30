@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { models, specs } from "../../dashboard/live/airframes.ts";
 import { Area } from "../../dashboard/live/beam-area.ts";
+import type { AreaMeta } from "../../dashboard/live/beam-area.ts";
 import { CITIES, COMPANIES, LANDMARKS, TOWNS, project } from "../../dashboard/live/beam-labels.ts";
 import { engine, power, surf, trafficSound } from "../../dashboard/live/beam-audio.ts";
 import { Chase, Flight, JETS, burning, opening } from "../../dashboard/live/beam-flight.ts";
@@ -129,12 +130,13 @@ test("both cameras look at what they should, level or banked", () => {
   }
 });
 
-const areas = ["san-diego", "north-county"].map(
-  (name) => new Area(name, JSON.parse(readFileSync(new URL(`../../dashboard/live/assets/beam/${name}/site.json`, import.meta.url), "utf8")), new Int16Array(1121 * 861))
-);
+const areas = ["san-diego", "north-county", "florida"].map((name) => {
+  const meta = JSON.parse(readFileSync(new URL(`../../dashboard/live/assets/beam/${name}/site.json`, import.meta.url), "utf8")) as AreaMeta;
+  return new Area(name, meta, new Int16Array(meta.size.reduce((all, side) => all * (side / (meta.step ?? 50) + 1), 1)));
+});
 const inside = (at: readonly [number, number]) => areas.filter((area) => area.has(...area.place(...at))).length;
 
-test("every company has a logo and a building in one of the two areas", () => {
+test("every company has a logo and a building in one of the areas", () => {
   assert.ok(COMPANIES.length >= 4 && new Set(COMPANIES.map((c) => c.name)).size === COMPANIES.length);
   for (const { name, logo, at } of COMPANIES) {
     assert.ok(existsSync(new URL(`../../dashboard/live/assets/companies/${logo}.png`, import.meta.url)), name);
@@ -142,7 +144,7 @@ test("every company has a logo and a building in one of the two areas", () => {
   }
 });
 
-test("every town and landmark has a name of its own and lies in one of the two areas", () => {
+test("every town and landmark has a name of its own and lies in one of the areas", () => {
   const all = [...CITIES, ...TOWNS, ...LANDMARKS];
   assert.equal(new Set(all.map((l) => l.name)).size, all.length);
   for (const { name, at } of all) assert.equal(inside(at), 1, name);

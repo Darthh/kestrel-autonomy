@@ -235,9 +235,23 @@ Two AI pilots are always in the air, each named Pilot and four digits: an X-BAT 
 
 The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.ts`](../worker/beam.ts)). A page reports its place ten times a second and shows the others about a fifth of a second late, so that they move smoothly. Nothing is stored. A local copy has the AI pilots only.
 
+## Fly from Florida to Havana
+
+Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **KestrelBeam**. It is KestrelBeam on a map of 248 × 296 km, from Homestead in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
+
+| Part | Holds |
+| --- | --- |
+| Homestead | Homestead Air Reserve Base, the speedway, Turkey Point, Florida City and the edge of the Everglades |
+| Florida Keys | Key Largo to Key West along the Overseas Highway: the Seven Mile Bridge, the old rail bridge at Bahia Honda, the reef lighthouses, Naval Air Station Key West and the old town |
+| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, then the bridge at Bacunayagua, Matanzas and Varadero |
+
+Only what is near you loads: photos, houses, trees and the shore within 5 km, coarser photos of the land out to 30 km, and one picture of everything beyond. The open sea needs no files. What you leave behind is freed.
+
+**1×, 5×, 10×, 20× and 50×**, above the flight's buttons or on keys **1** to **5**, run the flight that many times faster. The aircraft flies as it would in that time, so at 50× a second on the stick is most of a minute of turning: slow down to steer closely or land. After a crash the speed is back at 1×. An F-16 at full throttle low over the sea crosses in 13 minutes, or 16 seconds at 50×, and a Mavic 3 in over four hours, or five minutes. No tank or battery runs empty here, because most drones could not cross. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#florida-sim)
+
 ## Fly San Diego without GPS
 
-Open [KestrelNav](https://kestrel-autonomy.com/live/#kestrelnav) to the right of **KestrelBeam**. A simulated drone flies 13 km from the bay side of Point Loma over the ridge, North Island and the bay to downtown San Diego, with GPS jammed from takeoff. It knows where it starts. After that it goes by what it sees, on Kestrel's own [navigation filter](REFERENCE.md#navigation-filter), and lands at Tuna Harbor.
+Open [KestrelNav](https://kestrel-autonomy.com/live/#kestrelnav) to the right of **Florida Sim**. A simulated drone flies 13 km from the bay side of Point Loma over the ridge, North Island and the bay to downtown San Diego, with GPS jammed from takeoff. It knows where it starts. After that it goes by what it sees, on Kestrel's own [navigation filter](REFERENCE.md#navigation-filter), and lands at Tuna Harbor.
 
 The black map with its wire mesh is the map that the drone carries. The aerial photo appears where its camera has been. The orange line is where it thinks it is, and the green one where it is. **Position error** at the bottom is the distance between the two. Over eight flights it was 6 m at most, and the drone landed within 5 m of its mark.
 

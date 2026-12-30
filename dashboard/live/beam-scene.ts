@@ -14,12 +14,14 @@ import { photoLayers, putPhoto, slanted } from "./photo-layers.ts";
 import { place } from "./streets.ts";
 import type { Loop } from "./streets.ts";
 
-/** Metres between the points of the coarse ground, of a tile's own and of the land around, and of a tile's points a side. */
-const STEP = 50,
-  OWN = 100,
+/** Cells of a tile's own ground a side, and metres between the points of the land around. */
+const OWN = 100,
   WIDE_STEP = 300;
-/** The coarse ground is drawn in blocks of 2 km, the land around in blocks of this many of its cells. */
-const WIDE_BLOCK = 20;
+/** The coarse ground is drawn in blocks of this many of its cells a side, and so is the land around. */
+const BLOCK = 40,
+  WIDE_BLOCK = 20;
+/** The land around an area: a folder like its own. Both of San Diego's share one. */
+const AROUND: Record<string, string> = { florida: "florida-around" };
 /** Low buildings, trees and sharper photos are loaded out to this many metres ahead of the camera, by apart(). A phone gets
  *  less. */
 const NEAR = 5000;
@@ -288,6 +290,8 @@ export class BeamScene {
   /** NEAR, or less there. */
   declare near: number;
   declare area: Area;
+  /** The folder of the land around. */
+  declare surroundings: string;
   /** Where the middle of the area lies on the photo of the land around, and the size of a metre there. */
   declare around: number[];
   /** Points of the land around, east to west and north to south. */
@@ -296,7 +300,7 @@ export class BeamScene {
   declare shadows: ShadowMap[];
   /** Index grids by how many cells they have a side. */
   declare patches: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
-  /** The coarse ground's blocks of 2 km and those of the land around: first point, middle, and half the height they span. */
+  /** The coarse ground's blocks and those of the land around: first point, middle, and half the height they span. */
   declare blocks: { col: number; row: number; middle: Vec3; reach: number }[];
   declare outer: { col: number; row: number; middle: Vec3; reach: number }[];
   /** The skyline, which is always there, and with it the tiles that are loaded. */
@@ -309,6 +313,8 @@ export class BeamScene {
   /** The tiles, row by row from the north-west. */
   quarters: Quarter[] = [];
   actors: Actor[] = [];
+  /** Where the camera of the picture stands that is being drawn. */
+  eye: Vec3 = [0, 0, 0];
   /** Of the jets in the last picture. */
   heat: Heat[] = [];
   declare vao: Record<"cars" | "lamps", WebGLVertexArrayObject>;
@@ -362,7 +368,7 @@ export class BeamScene {
   /** Load what the first picture needs. stream() then brings in what is round the camera, and fill() the rest. */
   async load(name: string, flyable = false) {
     const gl = this.gl,
-      around = "assets/beam/around/"; // the land round both areas
+      around = (this.surroundings = `assets/beam/${AROUND[name] ?? "around"}/`);
     const [area, water, outer, heights, wideWater] = await Promise.all([
       Area.read(name),
       picture(`assets/beam/${name}/water.png`),
@@ -409,9 +415,10 @@ export class BeamScene {
     }
     this.image(3, water, true);
     const { small, near } = this,
-      half = small ? 0.5 : 1;
+      half = small ? 0.5 : 1,
+      afar = area.step > 50 ? 6 : 3; // on a map that is mostly sea the same number of photos reaches further
     // A screen pixel is coarser than the sharp photos beyond their limit, and then than the half-size ones.
-    this.photos = ([["far", 0, 0, 832, 1, near, 0, small ? 49 : 80], ["photo", 8, 1, 1664, 1, 1300, 600, small ? 4 : 12], ["mid", 21, 3, 1024, 4, 3 * near, 300, small ? 20 : 36]] as const).map(
+    this.photos = ([["far", 0, 0, 832, 1, near, 0, small ? 49 : 80], ["photo", 8, 1, 1664, 1, 1300, 600, small ? 4 : 12], ["mid", 21, 3, 1024, 4, afar * near, 300, small ? 20 : 36]] as const).map(
       ([file, unit, slot, px, side, limit, wait, count]) => {
         photoLayers(gl, unit, px * half, count);
         return { file, unit, slot, px: px * half, side, limit, wait, layers: Array.from({ length: count }, () => null) };
@@ -435,9 +442,9 @@ export class BeamScene {
     }
     const land = new Int16Array(heights);
     this.wide = [W / WIDE_STEP + 1, H / WIDE_STEP + 1];
-    this.surface(5, width / STEP + 1, area.coarse);
+    this.surface(5, width / area.step + 1, area.coarse);
     this.surface(6, this.wide[0], land);
-    this.patches = new Map([OWN, OWN / 2, OWN / 4, 40, 20, 10].map((n) => [n, this.patch(n)]));
+    this.patches = new Map([OWN, OWN / 2, OWN / 4, BLOCK, BLOCK / 2, BLOCK / 4, TILE / area.step].map((n) => [n, this.patch(n)]));
     /** Blocks of `cells` cells of a grid whose first point lies at (west, north). */
     const split = (z: Int16Array, across: number, step: number, cells: number, west: number, north: number) => {
       const found = [];
@@ -451,7 +458,7 @@ export class BeamScene {
         }
       return found;
     };
-    this.blocks = split(area.coarse, width / STEP + 1, STEP, 40, -width / 2, height / 2);
+    this.blocks = split(area.coarse, width / area.step + 1, area.step, BLOCK, -width / 2, height / 2);
     this.outer = split(land, this.wide[0], WIDE_STEP, WIDE_BLOCK, -W / 2, H / 2 - area.meta.up).filter(
       ({ middle, reach }) => Math.abs(middle[0]) + reach > width / 2 || Math.abs(middle[1]) + reach > height / 2
     );
@@ -477,7 +484,7 @@ export class BeamScene {
    *  area and the landmarks, and then the land around. */
   async fill(arrived: () => void) {
     const { path } = this.area,
-      around = "assets/beam/around/";
+      around = this.surroundings;
     const photo = (unit: number, url: string, size?: number) => picture(url, size).then((image) => this.image(unit, image));
     const bring = (...jobs: Promise<void>[]) => Promise.allSettled(jobs.map((job) => job.then(arrived)));
     await bring(photo(12, path + "whole-small.webp"), photo(1, around + "photo-small.webp"));
@@ -511,7 +518,11 @@ export class BeamScene {
       across = Math.ceil(cols / side),
       [col, row] = [(key % across) * side, Math.floor(key / across) * side];
     for (let j = row; j < Math.min(rows, row + side); j++) for (let i = col; i < Math.min(cols, col + side); i++) this.slots[4 * ((2 * j + (slot >> 2)) * cols + i) + (slot & 3)] = layer;
-    this.place();
+    // Only its rows: on a large map all of them take a megabyte.
+    const { gl } = this,
+      end = Math.min(rows, row + side);
+    gl.activeTexture(gl.TEXTURE0 + 11);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, 2 * cols, end - row, gl.RGBA_INTEGER, gl.SHORT, this.slots.subarray(8 * cols * row, 8 * cols * end));
   }
 
   /** Bring in what a camera needs next and free what it has left behind: files a few at a time, and buildings for a few
@@ -528,7 +539,7 @@ export class BeamScene {
       if (away < 1.25 * near) quarter.seen = now;
       if (quarter.share && now - quarter.seen > LINGER) this.leave(quarter);
       if (away < reach) tiles.push({ quarter, away });
-      if (!quarter.share && !quarter.loading && away < near && this.spare.length) files.push({ away, fetch: () => this.settle(quarter) });
+      if (!quarter.share && !quarter.loading && away < near && quarter.kind < 3 && this.spare.length) files.push({ away, fetch: () => this.settle(quarter) });
     }
     tiles.sort((a, b) => a.away - b.away);
     for (const set of this.photos) {
@@ -538,7 +549,7 @@ export class BeamScene {
       for (const { quarter, away } of tiles) {
         if (away > limit || wanted.size === layers.length) break;
         const key = Math.floor(Math.floor(quarter.tile / area.cols) / side) * across + Math.floor((quarter.tile % area.cols) / side);
-        if ((file !== "photo" || quarter.kind === 2) && !wanted.has(key)) wanted.set(key, away);
+        if ((file === "mid" || (file === "far" ? quarter.kind < 3 : quarter.kind === 2)) && !wanted.has(key)) wanted.set(key, away);
       }
       for (const [key, away] of wanted) {
         const held = layers.find((layer) => layer?.key === key);
@@ -595,7 +606,7 @@ export class BeamScene {
     try {
       const { part, loops, heights, shore } = await this.area.block(tile);
       if (!this.spare.length) {
-        this.area.fine.delete(tile);
+        this.area.leave(tile);
         return;
       }
       quarter.plot = this.spare.pop()!;
@@ -616,7 +627,7 @@ export class BeamScene {
     const { pieces, woods, parked } = quarter.share!;
     for (const piece of pieces) this.free(piece);
     for (const { buffer } of [...woods, parked]) this.gl.deleteBuffer(buffer);
-    this.area.fine.delete(quarter.tile);
+    this.area.leave(quarter.tile);
     this.spare.push(quarter.plot);
     this.mark(quarter.tile, 1, 2, (quarter.plot = -1));
     quarter.share = undefined;
@@ -675,12 +686,12 @@ export class BeamScene {
     return found;
   }
 
-  /** Whether there is water at a point, to 20 m. */
+  /** Whether there is water at a point: to 2.5 m on a tile that is loaded, or else by the mask of the whole area. */
   wet(x: number, y: number) {
     const [width, height] = this.area.meta.size,
       { waterMask: mask } = this;
     if (!mask || !this.area.has(x, y)) return false;
-    return mask.data[Math.floor(((height / 2 - y) / height) * mask.height) * mask.width + Math.floor(((x + width / 2) / width) * mask.width)] > 127;
+    return this.area.wet(x, y) ?? mask.data[Math.floor(((height / 2 - y) / height) * mask.height) * mask.width + Math.floor(((x + width / 2) / width) * mask.width)] > 127;
   }
   /** Start on a program. The graphics driver may work on several at once, until one is asked about. */
   link(vertex: string, fragment: string) {
@@ -1081,23 +1092,24 @@ export class BeamScene {
       gl.bindVertexArray(vao);
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
     };
-    const { cols, rows, meta } = this.area,
+    const { cols, rows, meta, step: cell } = this.area,
       [width, height] = meta.size;
-    const coarse = [-width / 2, height / 2, STEP, -STEP];
+    const coarse = [-width / 2, height / 2, cell, -cell],
+      side = (BLOCK * cell) / TILE; // tiles on each side of a block
     for (const { col, row, middle, reach } of this.blocks) {
       if (!seen(...middle, reach)) continue;
       const away = Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - reach;
-      // Two tiles a side. Where one has ground of its own, each is drawn by itself.
-      const [c, r] = [(col * STEP) / TILE, (row * STEP) / TILE];
-      const own = [0, 1, 2, 3].map((k) => (c + (k & 1) < cols && r + (k >> 1) < rows ? this.quarters[(r + (k >> 1)) * cols + c + (k & 1)] : undefined));
+      // Where a tile has ground of its own, each is drawn by itself.
+      const [c, r] = [(col * cell) / TILE, (row * cell) / TILE];
+      const own = Array.from({ length: side * side }, (_, k) => [k % side, Math.floor(k / side)]).map(([i, j]) => (c + i < cols && r + j < rows ? this.quarters[(r + j) * cols + c + i] : undefined));
       if (own.every((quarter) => quarter && quarter.plot < 0)) {
         const step = casting || away < 6000 ? 1 : away < 12000 ? 2 : 4; // a coarser shape would throw shadows of its own
-        lay(40 / step, 5, -1, [col, row, step], coarse);
+        lay(BLOCK / step, 5, -1, [col, row, step], coarse);
         continue;
       }
       own.forEach((quarter, k) => {
-        if (!quarter) return;
-        if (quarter.plot < 0) return lay(20, 5, -1, [col + 20 * (k & 1), row + 20 * (k >> 1), 1], coarse);
+        if (!quarter || (side > 2 && !seen(quarter.x, quarter.y, quarter.z, TILE))) return;
+        if (quarter.plot < 0) return lay(TILE / cell, 5, -1, [col + (TILE / cell) * (k % side), row + (TILE / cell) * Math.floor(k / side), 1], coarse);
         const step = casting === 1 || away > 5000 ? 4 : away > 2200 ? 2 : 1;
         lay(OWN / step, 5, quarter.plot, [0, 0, step], [quarter.x - TILE / 2, quarter.y + TILE / 2, TILE / OWN, -TILE / OWN]);
       });
@@ -1180,7 +1192,8 @@ export class BeamScene {
   draw(shot: Shot, wire = 0, width = this.gl.canvas.width, height = this.gl.canvas.height, follow = true, target: WebGLFramebuffer | null = null) {
     const gl = this.gl,
       { eye, forward, right, up, lens, focus, distance, near = Math.max(0.6, distance * 0.02) } = shot;
-    const far = 130000; // the whole area from above
+    this.eye = eye;
+    const far = Math.max(130000, 1.6 * Math.max(...this.area.meta.size), 2 * distance); // the whole area from above
     this.lens.set([lens[0], lens[1], (far + near) / (far - near), (-2 * far * near) / (far - near)]);
     const craft = shot.aircraft;
     const moving = craft && this.shadows[2] && this.sun[2] > 0.03

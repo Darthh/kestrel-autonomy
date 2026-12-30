@@ -1,6 +1,6 @@
 # KestrelBeam city data
 
-Two areas of 56 km east to west and 43 km north to south, one above the other. KestrelBeam opens either. The simulator, the station's 3D map and the Python camera use the squares of 8 × 8 km round their launch points.
+Two areas of 56 km east to west and 43 km north to south, one above the other, and [Florida Sim](#florida-sim), which is far larger. KestrelBeam opens any of them. The simulator, the station's 3D map and the Python camera use the squares of 8 × 8 km round their launch points.
 
 | Folder | Holds |
 | --- | --- |
@@ -54,8 +54,28 @@ The `.bin` files are deflated and hold 16-bit words after a head of 32-bit count
 - The photos have 0.6 m of real detail. Closer in, windows, doors, wall colours, roof courses and the grain of the ground are generated. Tall towers lean in the photos, so their roofs are plain.
 - In the simulator every building is a block with a flat roof at its highest point, and a landmark is a few such blocks in its shape. They are in `city.bin`, marked so that the page does not draw them. Trees, street lights and cars are drawn but not solid, and courtyards are filled in.
 
+## Florida Sim
+
+`florida` is 248 km east to west and 296 km north to south, from Homestead to Havana, on a transverse Mercator map with its middle at 24.275° N, 81.365° W. `florida-around` is the sea and land 20 km round it. The files are those of the other areas, with these differences:
+
+- **Sparse.** Nine tenths of the map is open sea and has no files. Only tiles with at least 20 buildings or a main road in Florida, 250 buildings in Cuba (fewer round Havana and Varadero), a long runway or a landmark have `far`, `block` and `detail` files of their own. Other land, such as the Everglades, has a digit 3 in `site.json` and shows in the photo of 4 km only. The number of files matters because Cloudflare's free plan takes 20,000 for a site.
+- **Names** have three digits for the row and three for the column.
+- **`height.i16`** has a point every 200 m (`step` in `site.json`), and the whole area's photo and water are 62.5 m and 80 m a pixel. Tiles bring their own ground and shore, as elsewhere.
+
+| What | Source |
+| --- | --- |
+| Photos of Florida | NAIP of October and November 2025, through [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip); 2021 to 2023 where that is missing |
+| Photos of Cuba and the sea | [Sentinel-2](https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a), 10 m a pixel. On Cuban tiles the mapped roads and roofs are painted over it in made-up colours, because no free photo is sharper |
+| Ground | USGS 3DEP in Florida, the [Copernicus DEM](https://planetarycomputer.microsoft.com/dataset/cop-dem-glo-30) in Cuba, smoothed to take its houses and woods out |
+| Buildings, roads and water | Overture Maps and OpenStreetMap |
+| Heights of buildings | Overture's in Florida, and where it has none a usual height for the size. In Cuba, [Google Open Buildings 2.5D](https://sites.research.google/gr/open-buildings/temporal/) of 2023, measured from satellites, good to a storey or two |
+
+There is no lidar here. Pitched roofs are given to a share of the houses, trees in Florida are read off the infrared photo with guessed heights, and trees in Cuba stand at random where it is green. The heights of bridges are not measured either: the road runs from bank to bank at about 5 m, and rises to the published clearance at the known humps, such as the Seven Mile Bridge's. The [landmarks](../../../../tools/beam_landmarks/florida.py) are modelled by hand on mapped outlines and photos at published heights, in less detail than San Diego's. The aircraft on the ramps are types that fly there, not a record of a day.
+
+[Build script](../../../../tools/build_florida.py): `python tools/build_florida.py CACHE_FOLDER`. It downloads about 2 GB, makes 175 GB of rasters and takes about an hour.
+
 ## Licences
 
-USGS photos, terrain and lidar are in the public domain. The buildings, streets and water contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `around` contains modified Copernicus Sentinel data 2024.
+USGS photos, terrain and lidar are in the public domain. The buildings, streets and water contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `around` contains modified Copernicus Sentinel data 2024, and `florida` and `florida-around` contain modified Copernicus Sentinel data 2023 to 2026. The ground of Cuba was produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. Its building heights come from Open Buildings 2.5D Temporal by Google, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 [Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER san-diego` rebuilds one area, and `--keep-pictures` rebuilds it without its photos, which is enough after a change to a landmark. `python tools/build_beam_detail.py CACHE_FOLDER san-diego` then draws its roads.

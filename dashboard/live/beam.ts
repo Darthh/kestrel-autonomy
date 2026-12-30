@@ -9,7 +9,7 @@ import { BeamScene } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
 import { drawCompass, wheeled } from "./compass.ts";
 
-/** The two areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
+/** The areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
   "san-diego": { name: "San Diego", views: {
     Downtown: { target: [9078, -9059, 40], yaw: 0.72, pitch: 0.36, distance: 2300 },
@@ -35,10 +35,24 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "San Marcos": { target: [9300, -5700, 180], yaw: 0.5, pitch: 0.34, distance: 1900 },
     Escondido: { target: [16700, -6900, 200], yaw: 0.6, pitch: 0.36, distance: 2100 },
   } },
+  florida: { name: "Florida Sim", views: {
+    "Homestead Base": { target: [97750, 134700, 5], yaw: 0.6, pitch: 0.34, distance: 1500 },
+    "Turkey Point": { target: [103980, 128850, 25], yaw: 0.9, pitch: 0.3, distance: 900 },
+    "Key Largo": { target: [92609, 90258, 5], yaw: 0.6, pitch: 0.34, distance: 3200 },
+    "Seven Mile Bridge": { target: [20239, 47201, 5], yaw: 1.0, pitch: 0.2, distance: 2600 },
+    "Bahia Honda": { target: [7623, 42104, 10], yaw: 0.5, pitch: 0.24, distance: 900 },
+    "Key West": { target: [-44100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
+    "Havana Harbor": { target: [-101493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
+    "El Capitolio": { target: [-101860, -125890, 30], yaw: 4.9, pitch: 0.34, distance: 620 },
+    Vedado: { target: [-104263, -125209, 45], yaw: 2.9, pitch: 0.3, distance: 1500 },
+    Varadero: { target: [12391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
+  } },
 };
 const asked = new URLSearchParams(location.search).get("area") ?? "";
 const AREA = Object.hasOwn(AREAS, asked) ? asked : "san-diego";
 const PLACES = AREAS[AREA].views;
+/** It is a simulator of its own by name, on the same page. */
+const FLORIDA = AREA === "florida";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("city"),
@@ -174,7 +188,7 @@ function move(right: number, ahead: number) {
   redraw();
 }
 function zoom(factor: number) {
-  goal.distance = clamp(goal.distance * factor, 45, 65000);
+  goal.distance = clamp(goal.distance * factor, 45, Math.max(65000, 1.25 * Math.max(...scene.area.meta.size)));
   redraw();
 }
 function setHour() {
@@ -239,6 +253,7 @@ function bearings({ forward }: Shot) {
 /** Open or close the large map, on M. A flight goes on below it. */
 function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
+  if (open && FLORIDA) chart.centre(self().x, self().y); // it is higher than the map can show at once
   $("mini").hidden = open;
   for (const button of document.querySelectorAll("[data-map][aria-pressed]")) button.setAttribute("aria-pressed", String(open));
   mapped = 0;
@@ -264,7 +279,7 @@ function charted() {
       const place = spot(...at);
       return place ? [{ name, x: place[0], y: place[1], small: list === TOWNS }] : [];
     }));
-  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, 8000, redraw);
+  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, FLORIDA ? 24000 : 8000, redraw);
   chart = new Chart($<HTMLCanvasElement>("chart"), area, towns, area.meta.size[0], redraw);
   zoomable(mini, (factor) => mini.zoom(factor));
   // The wheel zooms about the pointer, the buttons and keys about oneself.
@@ -317,7 +332,7 @@ function fleet() {
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
   const inside = window !== top;
   for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
-    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? "live/#kestrelbeam" : "live/beam.html" + location.search);
+    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? (FLORIDA ? "live/#florida-sim" : "live/#kestrelbeam") : "live/beam.html" + location.search);
     if (inside) signIn.target = "_top";
   }
   setInterval(idle, 100);
@@ -395,7 +410,7 @@ function listen() {
     });
   }
   $("guide").hidden = false;
-  $("where").textContent = `${AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
+  $("where").textContent = `${FLORIDA ? "Homestead to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(AREAS)) $("area").append(new Option(name, key, false, key === AREA));
   $("area").onchange = () => location.replace("?area=" + $<HTMLSelectElement>("area").value);
@@ -411,6 +426,11 @@ function listen() {
   new ResizeObserver(resize).observe(canvas);
 }
 
+if (FLORIDA) {
+  document.title = "Florida Sim | Fly from Homestead, Florida, to Havana, Cuba";
+  document.querySelector("h1")!.textContent = "Florida Sim";
+  $("sources").hidden = false;
+}
 try {
   const loading = new BeamScene(canvas);
   await loading.load(AREA, true);

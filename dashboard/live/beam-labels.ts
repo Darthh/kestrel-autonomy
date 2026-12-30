@@ -25,6 +25,11 @@ export const CITIES: Landmark[] = [
   { name: "Carlsbad", at: [33.1605, -117.3480] }, { name: "Encinitas", at: [33.0432, -117.285] }, { name: "Vista", at: [33.2021, -117.2425] },
   { name: "San Marcos", at: [33.1353, -117.1743] }, { name: "Escondido", at: [33.1217, -117.0815] }, { name: "Solana Beach", at: [32.9919, -117.2678] },
   { name: "Rancho Bernardo", at: [33.0228, -117.0744] }, { name: "Valley Center", at: [33.2184, -117.0342] },
+  // Florida Sim, from Homestead to Havana.
+  { name: "Homestead", at: [25.4687, -80.4776] }, { name: "Key Largo", at: [25.0995, -80.4333] }, { name: "Islamorada", at: [24.9168, -80.6339] },
+  { name: "Marathon", at: [24.7199, -81.0755] }, { name: "Big Pine Key", at: [24.6719, -81.3540] }, { name: "Key West", at: [24.5579, -81.7900] },
+  { name: "Havana", at: [23.1330, -82.3660] }, { name: "Matanzas", at: [23.0480, -81.5775] }, { name: "Varadero", at: [23.1540, -81.2510] },
+  { name: "Cárdenas", at: [23.0385, -81.2035] }, { name: "Santa Cruz del Norte", at: [23.1553, -81.9240] },
 ];
 export const TOWNS: Landmark[] = [
   { name: "Pacific Beach", at: [32.7978, -117.2403] }, { name: "Mission Beach", at: [32.771, -117.252] }, { name: "Ocean Beach", at: [32.748, -117.248] },
@@ -46,6 +51,13 @@ export const TOWNS: Landmark[] = [
   { name: "Lake San Marcos", at: [33.1236, -117.2072] }, { name: "4S Ranch", at: [33.0199, -117.1103] }, { name: "Harmony Grove", at: [33.0991, -117.1351] },
   { name: "Hidden Meadows", at: [33.2253, -117.1125] }, { name: "Bonsall", at: [33.2887, -117.2259] }, { name: "Pala", at: [33.3653, -117.0767] },
   { name: "Pauma Valley", at: [33.3034, -116.9814] }, { name: "San Pasqual Valley", at: [33.091, -116.999] },
+  { name: "Florida City", at: [25.4479, -80.4792] }, { name: "Naranja", at: [25.5180, -80.4230] }, { name: "Cutler Bay", at: [25.5808, -80.3469] }, { name: "Goulds", at: [25.5621, -80.3823] },
+  { name: "Ocean Reef", at: [25.3120, -80.2830] }, { name: "Tavernier", at: [25.0119, -80.5150] }, { name: "Plantation Key", at: [24.9730, -80.5570] }, { name: "Layton", at: [24.8238, -80.8150] },
+  { name: "Duck Key", at: [24.7750, -80.9130] }, { name: "Key Colony Beach", at: [24.7207, -81.0187] }, { name: "Summerland Key", at: [24.6610, -81.4460] }, { name: "Cudjoe Key", at: [24.6715, -81.4984] },
+  { name: "Sugarloaf Key", at: [24.6480, -81.5700] }, { name: "Big Coppitt Key", at: [24.5960, -81.6590] }, { name: "Stock Island", at: [24.5670, -81.7370] },
+  { name: "Old Havana", at: [23.1365, -82.3525] }, { name: "Centro Habana", at: [23.1385, -82.3665] }, { name: "Vedado", at: [23.1390, -82.3930] }, { name: "Miramar", at: [23.1180, -82.4250] },
+  { name: "Regla", at: [23.1290, -82.3300] }, { name: "Guanabacoa", at: [23.1240, -82.3010] }, { name: "Cojímar", at: [23.1624, -82.3001] }, { name: "Alamar", at: [23.1610, -82.2760] },
+  { name: "Marianao", at: [23.0820, -82.4310] }, { name: "Boyeros", at: [23.0070, -82.4030] }, { name: "Guanabo", at: [23.1720, -82.1250] },
 ];
 /** The best known first: where two labels would overlap, the first one stays. */
 export const LANDMARKS: Landmark[] = [
@@ -151,6 +163,58 @@ export const LANDMARKS: Landmark[] = [
   { name: "Carlsbad Premium Outlets", at: [33.1257, -117.321], away: 500 },
   { name: "Fallbrook Airpark", at: [33.3542, -117.2508], away: 600 },
   { name: "Oceanside Airport", at: [33.2179, -117.3515], away: 1300 },
+  { name: "Homestead Air Reserve Base", at: [25.4895, -80.3930], away: 1500 },
+  { name: "Seven Mile Bridge", at: [24.7010, -81.1650], away: 2600 },
+  { name: "El Capitolio", at: [23.13525, -82.35965], away: 620 },
+  { name: "Castillo del Morro", at: [23.15045, -82.35680], away: 700 },
+  { name: "Key West Lighthouse", at: [24.55063, -81.80088], away: 300 },
+  { name: "Southernmost Point", at: [24.54654, -81.79747], away: 160 },
+  { name: "Homestead-Miami Speedway", at: [25.45185, -80.40956], away: 1300 },
+  { name: "Turkey Point Nuclear Station", at: [25.4348, -80.3313], away: 900 },
+  { name: "Coral Castle", at: [25.50067, -80.44424], away: 160 },
+  { name: "Boca Chita Lighthouse", at: [25.52473, -80.17607], away: 350 },
+  { name: "Card Sound Bridge", at: [25.28730, -80.36855], away: 900 },
+  { name: "Jewfish Creek Bridge", at: [25.18246, -80.38520], away: 1100 },
+  { name: "Carysfort Reef Light", at: [25.2217, -80.2111], away: 300 },
+  { name: "Alligator Reef Light", at: [24.85180, -80.61885], away: 300 },
+  { name: "Pigeon Key", at: [24.7041, -81.1555], away: 700 },
+  { name: "Sombrero Key Light", at: [24.62784, -81.11084], away: 300 },
+  { name: "Marathon Airport", at: [24.7262, -81.0513], away: 1300 },
+  { name: "Bahia Honda Rail Bridge", at: [24.65511, -81.28969], away: 900 },
+  { name: "Bahia Honda State Park", at: [24.6570, -81.2750], away: 900 },
+  { name: "American Shoal Light", at: [24.52513, -81.51944], away: 300 },
+  { name: "Fat Albert", at: [24.6975, -81.5050], away: 700 },
+  { name: "Naval Air Station Key West", at: [24.5770, -81.6950], away: 1700 },
+  { name: "Key West International Airport", at: [24.5550, -81.7560], away: 1200 },
+  { name: "Hemingway Home", at: [24.55120, -81.80061], away: 200 },
+  { name: "Fort Zachary Taylor", at: [24.54792, -81.81002], away: 500 },
+  { name: "Mallory Square", at: [24.55940, -81.80760], away: 400 },
+  { name: "Custom House", at: [24.55835, -81.80694], away: 250 },
+  { name: "Sand Key Light", at: [24.45554, -81.87769], away: 300 },
+  { name: "Malecón", at: [23.14210, -82.37000], away: 900 },
+  { name: "Cristo de La Habana", at: [23.14399, -82.34495], away: 200 },
+  { name: "La Cabaña", at: [23.1470, -82.3493], away: 900 },
+  { name: "Catedral de La Habana", at: [23.14135, -82.35186], away: 240 },
+  { name: "Castillo de la Real Fuerza", at: [23.14110, -82.34968], away: 260 },
+  { name: "Castillo de la Punta", at: [23.14619, -82.35750], away: 350 },
+  { name: "Museo de la Revolución", at: [23.14159, -82.35669], away: 300 },
+  { name: "Edificio Bacardí", at: [23.13889, -82.35704], away: 260 },
+  { name: "Hotel Nacional de Cuba", at: [23.14350, -82.38068], away: 420 },
+  { name: "Edificio FOCSA", at: [23.14293, -82.38407], away: 520 },
+  { name: "Hotel Habana Libre", at: [23.13960, -82.38224], away: 480 },
+  { name: "Torre K", at: [23.13842, -82.38418], away: 560 },
+  { name: "Hospital Hermanos Ameijeiras", at: [23.13946, -82.37120], away: 520 },
+  { name: "Hotel Habana Riviera", at: [23.13966, -82.40418], away: 420 },
+  { name: "Plaza de la Revolución", at: [23.12264, -82.38653], away: 700 },
+  { name: "Universidad de La Habana", at: [23.13620, -82.38209], away: 500 },
+  { name: "Estadio Latinoamericano", at: [23.11839, -82.37600], away: 520 },
+  { name: "Colón Cemetery", at: [23.12588, -82.39871], away: 500 },
+  { name: "Russian Embassy", at: [23.11326, -82.43532], away: 420 },
+  { name: "Marina Hemingway", at: [23.0900, -82.4995], away: 1300 },
+  { name: "José Martí International Airport", at: [22.99720, -82.40740], away: 1500 },
+  { name: "Puente de Bacunayagua", at: [23.13235, -81.68015], away: 700 },
+  { name: "Castillo de San Severino", at: [23.05601, -81.55940], away: 400 },
+  { name: "Mansión Xanadú", at: [23.17341, -81.21525], away: 300 },
 ];
 /** The largest first. Places are the map's own, moved onto the right roof. */
 export const COMPANIES: Company[] = [
@@ -198,7 +262,7 @@ export class Labels {
         layer.append(label);
         return [{ place, label, kind, reach }];
       });
-    this.marks = [...add(CITIES, "town", 90000, 2300), ...add(LANDMARKS, "landmark", 14000, 520), ...add(COMPANIES, "company", 14000, 520), ...add(TOWNS, "town", 14000, 1700)];
+    this.marks = [...add(CITIES, "town", 600000, 2300), ...add(LANDMARKS, "landmark", 14000, 520), ...add(COMPANIES, "company", 14000, 520), ...add(TOWNS, "town", 14000, 1700)];
   }
 
   /** Lift the labels onto roofs that have loaded since. */

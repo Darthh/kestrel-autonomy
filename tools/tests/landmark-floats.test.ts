@@ -49,14 +49,15 @@ async function floating(area: string) {
     }
     const [east, north, up] = entry.middle;
     // Its own tiles' ground, which is finer than the area's.
-    const [col, row] = [Math.floor((east + 28000) / 1000), Math.floor((21500 - north) / 1000)];
-    for (const tile of [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ground.tile(Math.min(55, Math.max(0, col + dx)), Math.min(42, Math.max(0, row + dy)))))) if (ground.kind(tile) && !ground.fine.has(tile)) await ground.block(tile);
+    const [col, row] = [Math.floor((east + ground.meta.size[0] / 2) / 1000), Math.floor((ground.meta.size[1] / 2 - north) / 1000)];
+    for (const tile of [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ground.tile(Math.min(ground.cols - 1, Math.max(0, col + dx)), Math.min(ground.rows - 1, Math.max(0, row + dy)))))) if (ground.built(tile) && !ground.fine.has(tile)) await ground.block(tile);
     const held = boxes.map((b) => {
       const spots = [0.05, 0.5, 0.95].flatMap((u) => [0.05, 0.5, 0.95].map((v) => ground.height(east + b[0] + (b[3] - b[0]) * u, north + b[1] + (b[4] - b[1]) * v)));
       return up + b[2] < Math.max(...spots) + 2;
     });
     if (entry.name === "Fleet Science Center roofs") continue; // they stand on the surveyed building
     if (entry.name === "Torrey Pines Gliderport") continue; // its paragliders fly
+    if (entry.name === "Fat Albert") continue; // a balloon
     const queue = boxes.filter((_, i) => held[i]);
     for (let a = queue.pop(); a; a = queue.pop())
       boxes.forEach((b, i) => {
@@ -73,5 +74,5 @@ async function floating(area: string) {
   return found;
 }
 
-for (const area of ["san-diego", "north-county"])
+for (const area of ["san-diego", "north-county", "florida"])
   test(`no piece of a landmark floats in ${area}`, async () => assert.deepEqual(await floating(area), []));
