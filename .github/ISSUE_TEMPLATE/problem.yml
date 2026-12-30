@@ -1,0 +1,23 @@
+name: Something is wrong
+description: A flight, a tool or a page does not do what it should
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what should have
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How to see it
+      description: The command with its scenario, seed and every --set, or the page's address. The same command flies the same flight.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version
+      description: "`git rev-parse --short HEAD`, or the release"
+  - type: input
+    attributes:
+      label: System
+      placeholder: Ubuntu 24.04, GCC 13

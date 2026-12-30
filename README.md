@@ -336,6 +336,7 @@ Then open `http://localhost:8000/live/`; the page loads its `.wasm` with `fetch`
 | [Technical reference](docs/REFERENCE.md) | Every capability, scenario table, integration and tool, in depth. |
 | [Design notes](docs/DESIGN.md) | Filter equations, Jacobians and design decisions. |
 | [Requirements](docs/REQUIREMENTS.md) | Requirements and what verifies each one. |
+| [Contributing](CONTRIBUTING.md) | Reporting a problem, changing something, and good places to start. |
 
 ## Limitations
 
