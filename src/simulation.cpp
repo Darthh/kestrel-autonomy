@@ -1281,32 +1281,34 @@ struct AgentSim::State : NavChannel {
   }
 };
 
-// One turn of the mapping lidar: 60 columns of 13 beams, from 30 degrees below the level to 30 above,
+// One turn of the mapping lidar: 60 columns of 13 beams unless the scenario has more, from 30 degrees below the level to 30 above,
 // set off a little further each time so that the gaps fill in.
 void AgentSim::State::turnLidar(double t) {
-  constexpr int kRowsUp = 6;
-  const int columns = turns ? 180 : 60;  // the map needs few; to lay turns over one another a pillar has to show more than two
-  constexpr double kStep = 5.0 * kPi / 180.0, kGround = 3.0;  // m: lower than this over the ground is the ground
+  const int rings = s.lidar_rings;
+  // The map needs few; to lay turns over one another a pillar has to show more than two.
+  const int columns = s.lidar_columns > 0 ? s.lidar_columns : turns ? 180 : 60;
+  const double step = 60.0 / (rings - 1) * kPi / 180.0;
+  constexpr double kGround = 3.0;  // m: lower than this over the ground is the ground
   const TruthState& truth = vehicle.truth();
   const NavState& x = nav->state();
   const double sweep_period = static_cast<double>(sweep_every) * dt;
   const double slack = 3.0 * Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)) + ObstacleMap::kCell;
   const double offset = std::fmod(0.618034 * static_cast<double>(sweeps++), 1.0);
-  const int total = columns * (2 * kRowsUp + 1);
-  LidarTurn turn{2 * kRowsUp + 1, {}};
+  const int total = columns * rings;
+  LidarTurn turn{rings, {}};
   std::vector<ObstacleMap::Beam> sweep;
   sweep.reserve(static_cast<std::size_t>(total));
   std::vector<LidarReturn> returns;
   int firing = 0;
   for (int i = 0; i < columns; ++i) {
     const double az = 2.0 * kPi * (i + offset) / columns;
-    for (int j = -kRowsUp; j <= kRowsUp; ++j, ++firing) {
+    for (int j = 0; j < rings; ++j, ++firing) {
       const double u = (s.lidar_motion_comp && has_prev_sweep) ? static_cast<double>(firing) / static_cast<double>(total) : 1.0;
       const Vec3 p_fire = (1.0 - u) * prev_sweep_p + u * truth.p;
       const Quat q_fire = u < 1.0 ? prev_sweep_q.slerp(u, truth.q) : truth.q;
       const Vec3 ep_fire = (1.0 - u) * prev_sweep_ep + u * x.p;
       const Quat eq_fire = u < 1.0 ? prev_sweep_eq.slerp(u, x.q) : x.q;
-      const double el = j * kStep;
+      const double el = (j - 0.5 * (rings - 1)) * step;
       const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
       const Hit hit = traceScene(terrain, s.boxes, p_fire, q_fire.toRotationMatrix() * (lidar_mount * dir), truth_spec.lidar_range);
       const bool echo = hit.object >= 0;
@@ -1316,10 +1318,10 @@ void AgentSim::State::turnLidar(double t) {
       const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
       sweep.push_back({end, echo && !known});
-      if (tap.turn && echo) returns.push_back({range * dir, (u - 1.0) * sweep_period, j + kRowsUp});
+      if (tap.turn && echo) returns.push_back({range * dir, (u - 1.0) * sweep_period, j});
       if (turns) turn.echoes.emplace_back(x.q.toRotationMatrix().transpose() * (range * (eq_fire.toRotationMatrix() * dir) - (1.0 - u) * turn_path));  // NaN without an echo
       if (lidar_log != nullptr)
-        *lidar_log << t << ',' << (j + kRowsUp) << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << ','
+        *lidar_log << t << ',' << j << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << ','
                    << end.x() << ',' << end.y() << ',' << end.z() << '\n';
     }
   }
