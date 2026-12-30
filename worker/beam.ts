@@ -4,7 +4,7 @@
 import { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
 
 /** The areas of dashboard/live/beam.ts; a test compares them. Any other name would open servers of its own. */
-export const AREAS = ["san-diego", "north-county"];
+export const AREAS = ["san-diego", "north-county", "florida"];
 /** Pilots on one server, and how many of them are people. The others are the AI pilots of dashboard/live/beam-tours.ts; a test compares them. */
 export const PLACES = 10,
   PEOPLE = 8;

@@ -70,8 +70,8 @@ def locate(area, cache):
     NAME, UP, CACHE = area, AREAS[area], Path(cache)
 
 
-def convert(crs, x, y, to=MAP):
-    return tuple(np.array(v) for v in rasterio.warp.transform(crs, to, np.ravel(x), np.ravel(y)))
+def convert(crs, x, y, to=None):
+    return tuple(np.array(v) for v in rasterio.warp.transform(crs, to or MAP, np.ravel(x), np.ravel(y)))
 
 
 def corner(x, y):
@@ -92,13 +92,14 @@ def bounds(crs):
 
 
 # The rasters stay on disk: an area's would not fit in memory.
-SHAPES = {"photo": (np.uint8, (ROWS * PX, COLS * PX, 3)), "infrared": (np.uint8, (HEIGHT, WIDTH, 3)), "dem": (np.float32, (HEIGHT * 2 // 5, WIDTH * 2 // 5)),
-          "ground": (np.float32, (HEIGHT, WIDTH)), "bare": (np.float32, (HEIGHT, WIDTH)), "top": (np.float32, (HEIGHT, WIDTH)),
-          "deck": (np.float32, (HEIGHT, WIDTH)), "water": (np.uint8, (HEIGHT, WIDTH)), "built": (np.uint8, (HEIGHT, WIDTH))}
+def shapes():
+    return {"photo": (np.uint8, (ROWS * PX, COLS * PX, 3)), "infrared": (np.uint8, (HEIGHT, WIDTH, 3)), "dem": (np.float32, (HEIGHT * 2 // 5, WIDTH * 2 // 5)),
+            "ground": (np.float32, (HEIGHT, WIDTH)), "bare": (np.float32, (HEIGHT, WIDTH)), "top": (np.float32, (HEIGHT, WIDTH)),
+            "deck": (np.float32, (HEIGHT, WIDTH)), "water": (np.uint8, (HEIGHT, WIDTH)), "built": (np.uint8, (HEIGHT, WIDTH))}
 
 
 def raster(name, new=False):
-    kind, shape = SHAPES[name]
+    kind, shape = shapes()[name]
     return np.lib.format.open_memmap(CACHE / f"{name}.npy", "w+", kind, shape) if new else np.load(CACHE / f"{name}.npy", mmap_mode="r+")
 
 
@@ -761,6 +762,11 @@ def breakers():
     return (water & sea & (away(water) < 250))[60:-60, 60:-60].astype(bool)
 
 
+def shade(rgb):
+    """How pale each pixel is, which tells hulls from water."""
+    return rgb.max(axis=2)
+
+
 def boats(square):
     """Footprints of the boats and docks the photo shows in a block: pale, compact shapes on the bay."""
     rows, cols = square
@@ -769,7 +775,7 @@ def boats(square):
         return out
     twice = 2 * (cols.stop - cols.start), 2 * (rows.stop - rows.start)
     window = raster("photo")[round(rows.start * k):round(rows.stop * k), round(cols.start * k):round(cols.stop * k)]
-    grey = cv2.resize(np.array(window), twice, interpolation=cv2.INTER_AREA).max(axis=2)
+    grey = shade(cv2.resize(np.array(window), twice, interpolation=cv2.INTER_AREA))
     bay = cv2.erode(cv2.resize(water, twice, interpolation=cv2.INTER_NEAREST), np.ones((3, 3), np.uint8))
     pale = ((grey > 165) & (bay > 0)).astype(np.uint8)
     for contour in cv2.findContours(pale, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]:
@@ -813,7 +819,7 @@ def berths():
                 spots = a + t[:, None, None] * along + o[None, :, None] * side
                 low = np.floor(spots.min((0, 1)) * k).astype(int) - 2
                 high = np.ceil(spots.max((0, 1)) * k).astype(int) + 3
-                window = np.array(picture[low[1]:high[1], low[0]:high[0]]).max(axis=2)
+                window = shade(np.array(picture[low[1]:high[1], low[0]:high[0]]))
                 at = (spots * k - low - 0.5).astype(np.float32)
                 pale = cv2.remap(window, at[..., 0], at[..., 1], cv2.INTER_LINEAR) > 158
                 x, y = np.moveaxis(spots.astype(int), 2, 0)
@@ -1179,13 +1185,23 @@ def build(area, cache, pictures=True):
             step()
         first.result()
     offshore()
-    top, ground, water = raster("top"), raster("ground"), raster("water")
+    kinds, models = assemble(dest, beam_landmarks.AREAS[area])
+    changed = washed(raster("photo"), models)
+    if not pictures:  # a new landmark asks for a sharp photo of its tile
+        changed |= {place for place in np.ndindex(ROWS, COLS) if kinds[place] == 2 and not (dest / f"photo-{place[0]:02}{place[1]:02}.avif").exists()}
+    save_photos(dest, kinds, None if pictures else changed)
+
+
+def assemble(dest, landmarks):
+    """Everything that stands on the surveyed ground, written to the area's files but for the photos. Returns the kind of each tile, and the
+    models that landmarks(survey) made."""
+    top, ground = raster("top"), raster("ground")
     city = settled(buildings(), ground)
     print(f"{len(city)} parts of buildings", flush=True)
     decks, lights = roads(top, ground)
     # The landmarks have models of their own. What the survey made of them goes, and simple blocks in
     # their shape stay for the simulator, unseen.
-    models = list(beam_landmarks.AREAS[area](Survey(decks, city)))
+    models = list(landmarks(Survey(decks, city)))
     print(f"{len(models)} landmarks", flush=True)
     flip = lambda ring: np.asarray(ring) * (1, -1) + (WIDTH / 2, HEIGHT / 2)
     room = shapely.union_all([shapely.make_valid(shapely.Polygon(flip(r))) for m in models for r in m.clear])
@@ -1241,11 +1257,7 @@ def build(area, cache, pictures=True):
     woods = np.concatenate(everywhere(trees, workers=6))
     woods = woods[~wired(woods)]
     print(f"{len(woods)} trees", flush=True)
-    kinds = write(dest, city, decks, lights, woods, cars, blocks, loops, models)
-    changed = washed(raster("photo"), models)
-    if not pictures:  # a new landmark asks for a sharp photo of its tile
-        changed |= {place for place in np.ndindex(ROWS, COLS) if kinds[place] == 2 and not (dest / f"photo-{place[0]:02}{place[1]:02}.avif").exists()}
-    save_photos(dest, kinds, None if pictures else changed)
+    return write(dest, city, decks, lights, woods, cars, blocks, loops, models), models
 
 
 def surroundings(cache):
@@ -1297,7 +1309,9 @@ def surroundings(cache):
 
 def sums():
     """SHA256SUMS, by which an installed kestrel_tools checks what it downloads."""
-    lines = [f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(DEST).as_posix()}" for path in sorted(DEST.glob("*/*"))]
+    # Git may have given a checked-out .json the line ends of Windows.
+    data = lambda path: path.read_bytes().replace(b"\r\n", b"\n") if path.suffix == ".json" else path.read_bytes()
+    lines = [f"{hashlib.sha256(data(path)).hexdigest()}  {path.relative_to(DEST).as_posix()}" for path in sorted(DEST.glob("*/*"))]
     (DEST / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 

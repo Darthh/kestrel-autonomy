@@ -1,5 +1,5 @@
-// One of KestrelBeam's two areas: its places, its ground, and the files of its 1 km tiles. x is east, y north and z up, in true
-// metres from the middle of the area. tools/build_beam_city.py writes the files.
+// One of KestrelBeam's areas: its places, its ground, and the files of its 1 km tiles. x is east, y north and z up, in true
+// metres from the middle of the area. tools/build_beam_city.py writes the files, and tools/build_florida.py those of Florida Sim.
 import { inflate } from "./landmarks.ts";
 import { SECTIONS, unpack } from "./beam-model.ts";
 import type { City } from "./beam-model.ts";
@@ -9,9 +9,8 @@ import type { Loop } from "./streets.ts";
 
 /** Metres on each side of a tile. */
 export const TILE = 1000;
-/** Metres between the points of the coarse ground, which is always there, and of a tile's own. */
-const COARSE = 50,
-  FINE = 10;
+/** Metres between the points of a tile's own ground. */
+const FINE = 10;
 
 /** An area's site.json. */
 export interface AreaMeta {
@@ -23,7 +22,10 @@ export interface AreaMeta {
   up: number;
   minM: number;
   maxM: number;
-  /** A digit for each tile, row by row from the north-west: 0 open sea, 1 without the sharpest photo, 2 with it. */
+  /** Metres between the points of the coarse ground, which is always there: 50 unless told. */
+  step?: number;
+  /** A digit for each tile, row by row from the north-west: 0 open sea, 1 without the sharpest photo, 2 with it, 3 with nothing but
+   *  its share in the photo of 4 km. */
   kinds: string[];
 }
 /** Buildings and what stands among them, on one square of the map. */
@@ -122,8 +124,11 @@ export class Area {
   /** Tiles east to west and north to south. */
   declare cols: number;
   declare rows: number;
-  /** The tiles' own ground, for those that are loaded. */
+  /** Metres between the points of the coarse ground. */
+  declare step: number;
+  /** The tiles' own ground, for those that are loaded, and how much of each spot there is water. */
   fine = new Map<number, Int16Array>();
+  shores = new Map<number, Uint8Array>();
   private corner: [number, number];
 
   static async read(name: string) {
@@ -134,7 +139,8 @@ export class Area {
   constructor(name: string, meta: AreaMeta, coarse: Int16Array) {
     Object.assign(this, { name, path: `assets/beam/${name}/`, meta, coarse });
     [this.cols, this.rows] = meta.size.map((v) => v / TILE);
-    if (coarse.length !== (meta.size[0] / COARSE + 1) * (meta.size[1] / COARSE + 1)) throw new Error("Incomplete terrain data");
+    this.step = meta.step ?? 50;
+    if (coarse.length !== (meta.size[0] / this.step + 1) * (meta.size[1] / this.step + 1)) throw new Error("Incomplete terrain data");
     this.corner = transverse(...meta.base, meta.base[1]);
   }
 
@@ -162,20 +168,36 @@ export class Area {
     return [((tile % this.cols) + 0.5) * TILE - this.meta.size[0] / 2, this.meta.size[1] / 2 - (Math.floor(tile / this.cols) + 0.5) * TILE];
   }
   kind = (tile: number) => Number(this.meta.kinds[Math.floor(tile / this.cols)][tile % this.cols]);
+  /** Whether a tile has files of its own. */
+  built = (tile: number) => [1, 2].includes(this.kind(tile));
   /** The address of a tile's file. */
   file(kind: "photo" | "far" | "block" | "detail" | "mid", col: number, row: number) {
-    return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(2, "0")).join("")}.${kind === "block" || kind === "detail" ? "bin" : "avif"}`;
+    const digits = Math.max(this.cols, this.rows) > 100 ? 3 : 2;
+    return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(digits, "0")).join("")}.${kind === "block" || kind === "detail" ? "bin" : "avif"}`;
   }
   async block(tile: number) {
     const data = await (await get(this.file("block", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
     const block = await readBlock(data, ...this.middle(tile), tile);
     this.fine.set(tile, block.heights);
+    this.shores.set(tile, block.shore);
     return block;
   }
   /** A tile's roads and what stands about on it. */
   async detail(tile: number) {
     const data = await (await get(this.file("detail", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
     return readDetail(data, ...this.middle(tile));
+  }
+  /** Forget a tile's own ground. */
+  leave(tile: number) {
+    this.fine.delete(tile);
+    this.shores.delete(tile);
+  }
+  /** Whether a point lies on water, by the shore of its tile, or undefined where that is not loaded. */
+  wet(x: number, y: number) {
+    const [u, v] = [x + this.meta.size[0] / 2, this.meta.size[1] / 2 - y],
+      own = this.shores.get(this.tile(Math.floor(u / TILE), Math.floor(v / TILE))),
+      side = own && Math.sqrt(own.length);
+    return side ? own[Math.floor(((v % TILE) / TILE) * side) * side + Math.floor(((u % TILE) / TILE) * side)] > 127 : undefined;
   }
   async districts() {
     return readDistricts(await (await get(this.path + "city.bin")).arrayBuffer(), this.meta.size);
@@ -189,7 +211,7 @@ export class Area {
     const col = Math.min(this.cols - 1, Math.floor(u / TILE)),
       row = Math.min(this.rows - 1, Math.floor(v / TILE)),
       own = this.fine.get(this.tile(col, row));
-    return own ? between(own, TILE / FINE + 3, (u - col * TILE) / FINE + 1, (v - row * TILE) / FINE + 1) : between(this.coarse, width / COARSE + 1, u / COARSE, v / COARSE);
+    return own ? between(own, TILE / FINE + 3, (u - col * TILE) / FINE + 1, (v - row * TILE) / FINE + 1) : between(this.coarse, width / this.step + 1, u / this.step, v / this.step);
   }
 }
 

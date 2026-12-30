@@ -20,11 +20,15 @@ const signed = (v: number, digits = 0) => {
   const size = Math.abs(v).toFixed(digits);
   return (Number(size) ? (v < 0 ? "−" : "+") : "") + size;
 };
+/** How many times faster than life a flight may run, on keys 1 to 5. */
+const HASTE = [1, 5, 10, 20, 50];
 const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"]);
 
 export class Cockpit {
   declare scene: BeamScene;
   declare world: World;
+  /** Over Florida Sim, where flights can run faster than life. */
+  declare far: boolean;
   declare craft: Craft;
   flight: Flight | null = null;
   chase: Chase | null = null;
@@ -35,6 +39,8 @@ export class Cockpit {
   pick = "mavic3";
   /** The next picture of the hangar's aircraft. */
   turning = 0;
+  /** One of HASTE. */
+  haste = 1;
   declare begin: () => { place: [number, number]; yaw: number };
   declare changed: () => void;
   sound = new FlightSound();
@@ -72,10 +78,28 @@ export class Cockpit {
       this.sound.sync();
     }).observe($("city"));
     $("leave").onclick = () => this.leave();
+    // Across the strait one is in a hurry, and no tank or battery is large enough for every aircraft.
+    this.far = scene.area.name === "florida";
+    $("haste").hidden = !this.far;
+    document.body.classList.toggle("hasty", this.far);
+    for (const times of HASTE) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `${times}×`;
+      button.title = `Key ${HASTE.indexOf(times) + 1}`;
+      button.setAttribute("aria-label", times > 1 ? `Fly ${times} times faster` : "Normal speed");
+      button.onclick = () => this.hurry(times);
+      $("haste").append(button);
+    }
+    this.hurry(1);
     this.stick($("stick-left"), "turn", "lift");
     this.stick($("stick-right"), "right", "forward");
   }
 
+  hurry(times: number) {
+    this.haste = times;
+    [...$("haste").querySelectorAll("button")].forEach((button, i) => button.setAttribute("aria-pressed", String(HASTE[i] === times)));
+  }
   hangar() {
     const list = $("aircraft"), dialog = $<HTMLDialogElement>("hangar");
     for (const id of Object.keys(names).sort((a, b) => names[a].localeCompare(names[b], "en", { numeric: true }))) {
@@ -205,6 +229,7 @@ export class Cockpit {
   restart(id = this.flight!.id) {
     this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
     this.flight.legs = (this.craft.low * this.flight.size) / this.craft.span;
+    if (this.far) this.flight.lasts = Infinity;
     $("crash").hidden = true;
     this.race = this.rings.race = this.ghost.flight = null;
     if (this.course) this.line(this.course, this.flight);
@@ -272,6 +297,7 @@ export class Cockpit {
     else if (e.code === "KeyC") this.look();
     else if (e.code === "KeyR") this.restart();
     else if (e.code === "KeyH") this.choose();
+    else if (this.far && /^Digit[1-5]$/.test(e.code)) this.hurry(HASTE[Number(e.code[5]) - 1]);
     else if (e.code === "Escape") this.leave();
     else return;
     e.preventDefault();
@@ -314,9 +340,10 @@ export class Cockpit {
     };
   }
 
-  /** Fly on by `dt` seconds and say how to film it. */
+  /** Fly on by `dt` seconds, times the haste, and say how to film it. */
   frame(dt: number, aspect: number): Shot {
     if (this.flight!.since >= AGAIN) this.restart();
+    if (!this.flight!.crashed) dt *= this.haste;
     const flight = this.flight!,
       { landed } = flight,
       input = $<HTMLDialogElement>("hangar").open ? { forward: 0, right: 0, turn: 0, lift: 0 } : this.sample(),
@@ -330,6 +357,7 @@ export class Cockpit {
     const empty = electric.has(flight.id) ? "Battery empty" : "Out of fuel";
     if (flying && !flight.crashed && flight.landed && !flight.fuel && flight.speed < 0.5) flight.lose(empty, false);
     if (flying && flight.crashed) {
+      this.hurry(1);
       $("crash").hidden = false;
       $("advice").hidden = true;
       $("why").textContent = flight.why;

@@ -378,22 +378,24 @@ function highlightTab(id: string) {
   underline();
 }
 
-// Keep the station and its draft mounted behind the five lazy-loaded workspaces.
+// Keep the station and its draft mounted behind the six lazy-loaded workspaces.
 const batch = $<HTMLIFrameElement>("results");
 const pilot = $<HTMLIFrameElement>("pilot");
 const vbat = $<HTMLIFrameElement>("vbat");
 const beam = $<HTMLIFrameElement>("beam");
+const florida = $<HTMLIFrameElement>("florida");
 const nav = $<HTMLIFrameElement>("nav");
-const simulators = new Map([[pilot, "pilot.html"], [vbat, "vbat.html"], [beam, "beam.html"], [nav, "nav.html"]]);
+const simulators = new Map([[pilot, "pilot.html"], [vbat, "vbat.html"], [beam, "beam.html"], [florida, "beam.html?area=florida"], [nav, "nav.html"]]);
 const prepare = (simulator: HTMLIFrameElement) => {
   if (!simulator.hasAttribute("src")) simulator.src = simulators.get(simulator)!;
 };
-const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden && nav.hidden;
+const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden && florida.hidden && nav.hidden;
 const stationTitle = document.title;
 const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
 const pilotRoute = /^#(?:ukraine-sim|drone-simulator)\/?$/; // its name until December 2026, in links people have kept
 const vbatRoute = /^#v-bat-sim\/?$/;
 const beamRoute = /^#kestrelbeam\/?$/;
+const floridaRoute = /^#florida-sim\/?$/;
 const navRoute = /^#kestrelnav\/?$/;
 let missionHash: string = history.state?.missionHash || "";
 function syncWorkspace() {
@@ -401,8 +403,9 @@ function syncWorkspace() {
   const flying = pilotRoute.test(location.hash);
   const searching = vbatRoute.test(location.hash);
   const mapping = beamRoute.test(location.hash);
+  const crossing = floridaRoute.test(location.hash);
   const finding = navRoute.test(location.hash);
-  if (!route && !flying && !searching && !mapping && !finding && inStation()) return;
+  if (!route && !flying && !searching && !mapping && !crossing && !finding && inStation()) return;
   if (!batch.hidden && !route) batch.dispatchEvent(new Event("pause-review"));
   if (!pilot.hidden && !flying) pilot.dispatchEvent(new Event("pause-flight"));
   if (!vbat.hidden && !searching) vbat.dispatchEvent(new Event("pause-flight"));
@@ -411,10 +414,11 @@ function syncWorkspace() {
   pilot.hidden = !flying;
   vbat.hidden = !searching;
   beam.hidden = !mapping;
+  florida.hidden = !crossing;
   nav.hidden = !finding;
   $("station").inert = !inStation();
   document.body.toggleAttribute("data-results", !inStation());
-  const name = flying ? "Ukraine Sim" : searching ? "V-BAT Sim" : mapping ? "KestrelBeam" : finding ? "KestrelNav" : route ? "Monte Carlo" : "";
+  const name = flying ? "Ukraine Sim" : searching ? "V-BAT Sim" : mapping ? "KestrelBeam" : crossing ? "Florida Sim" : finding ? "KestrelNav" : route ? "Monte Carlo" : "";
   document.title = name ? name + " · Kestrel Autonomy" : stationTitle;
   highlightTab(name.toLowerCase().replace(" ", "-") || tab);
   window.scrollTo(0, 0);
@@ -423,7 +427,7 @@ function syncWorkspace() {
   tutorial.end();
   play(false);
   modal.close();
-  const simulator = flying ? pilot : searching ? vbat : mapping ? beam : finding ? nav : null;
+  const simulator = flying ? pilot : searching ? vbat : mapping ? beam : crossing ? florida : finding ? nav : null;
   if (simulator) {
     prepare(simulator);
     simulator.contentWindow!.focus();
@@ -455,7 +459,7 @@ window.addEventListener("hashchange", (e) => {
     invoke(openLocation);
   }
 });
-const workspaces: Record<string, HTMLIFrameElement> = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam, kestrelnav: nav };
+const workspaces: Record<string, HTMLIFrameElement> = { "monte-carlo": batch, "ukraine-sim": pilot, "v-bat-sim": vbat, kestrelbeam: beam, "florida-sim": florida, kestrelnav: nav };
 // The app has the files at hand: a simulator starts to load as the pointer comes to its tab.
 if (window.chrome?.webview)
   $("stationTabs").addEventListener("pointerover", (e) => {

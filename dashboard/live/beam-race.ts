@@ -15,6 +15,7 @@ export interface Course {
   rings: Vec3[];
 }
 export const COURSES: Record<string, Course[]> = {
+  florida: [],
   "san-diego": [
     // Up Broadway between the towers, down into Petco Park, over the Convention Center and the Rady Shell, between the Grand Hyatt's
     // two towers and across the deck of USS Midway.

@@ -544,6 +544,7 @@ export class Craft implements Actor {
     gl.uniform2fv(at("steer"), flight.steer);
     gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
     gl.uniform3fv(at("place"), p);
+    gl.uniform3fv(at("off"), p.map((v, i) => v - this.scene.eye[i]));
     gl.uniform1f(at("tip"), this.tip);
     gl.uniform1i(at("ghost"), Number(this.ghost));
     gl.uniform1i(at("glass"), Number(panes));

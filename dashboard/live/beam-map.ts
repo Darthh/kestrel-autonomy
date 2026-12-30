@@ -78,8 +78,8 @@ export class Chart {
     };
     // Each photo is laid only where the one below it is too coarse.
     lay(area.path + "whole-small.webp", -wide / 2, high / 2, wide, high);
-    if (view.size < 24000) lay(area.path + "whole.webp", -wide / 2, high / 2, wide, high);
-    if (view.size < 9000) {
+    if (view.size < 0.43 * wide) lay(area.path + "whole.webp", -wide / 2, high / 2, wide, high);
+    if (view.size < (area.step > 50 ? 16000 : 9000)) {
       const metres = SIDE * 1000,
         across = Math.ceil(area.cols / SIDE),
         down = Math.ceil(area.rows / SIDE),

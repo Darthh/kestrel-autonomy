@@ -77,6 +77,7 @@
             <li class="keys"><b>Scroll</b>Camera closer, farther</li>
             <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
             <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
+            <li class="keys hasty"><b><kbd>1</kbd>–<kbd>5</kbd></b>1, 5, 10, 20 or 50 times faster</li>
             <li class="keys"><b><kbd>R</kbd></b>Restart</li>
             <li class="keys"><b><kbd>H</kbd></b>Change aircraft</li>
             <li class="keys"><b><kbd>Esc</kbd></b>Leave</li>
@@ -128,6 +129,7 @@
         </details>
         <div class="stick" id="stick-left" aria-hidden="true"><i></i></div>
         <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
+        <div id="haste" role="group" aria-label="Speed of the simulation" hidden></div>
         <div class="deck">
           <button type="button" id="eye" title="C">First person</button>
           <button type="button" data-map aria-pressed="false" title="M">Map</button>
@@ -178,7 +180,12 @@
       </dialog>
       <footer>
         <span
-          >Photos, terrain and lidar: USGS. Map data:
+          >Photos, terrain and lidar: USGS.
+          <span id="sources" hidden
+            >Cuba and the sea: modified Copernicus Sentinel data 2023–2026 and Copernicus DEM. Heights in Havana:
+            <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings</a>, CC BY 4.0.</span
+          >
+          Map data:
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>,
           <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></span
         >
