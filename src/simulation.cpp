@@ -1750,7 +1750,8 @@ bool AgentSim::State::step() {
           seen->z.x() += s.calib_vo_bias;
         }
         seen->capture_time = tn;
-        seen->device_time = deviceTime(camera_nav ? tn - static_cast<double>(vo_every / 2) * dt : tn);  // frames give the velocity halfway between two
+        const long half = camera_nav ? vo_every / 2 : 0;  // frames give the velocity halfway between two
+        seen->device_time = deviceTime(tn - static_cast<double>(half) * dt);
         if (s.vo_drop_prob > 0.0 && timing_rng.uniform() < s.vo_drop_prob) {
           ++vo_packets.dropped;
           seen.reset();

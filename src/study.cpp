@@ -467,7 +467,7 @@ std::string experimentCsv(const Experiment& e, const std::vector<ExperimentRow>&
   out += "seed,passed," + joined(e.measures, ",") + "\n";
   for (const ExperimentRow& r : rows) {
     for (const std::string& level : r.levels) out += quoted(level) + ",";
-    out += std::to_string(r.seed) + (!r.passed ? "," : *r.passed ? ",1" : ",0");
+    out += std::to_string(r.seed) + (r.passed == true ? ",1" : r.passed == false ? ",0" : ",");
     for (const double x : r.measures) out += "," + (std::isfinite(x) ? print("%.17g", x) : std::string());
     out += '\n';
   }
