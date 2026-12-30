@@ -3,8 +3,6 @@ name: Navigation scoreboard
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/estimator-scoreboard]
 
 permissions:
   contents: read
