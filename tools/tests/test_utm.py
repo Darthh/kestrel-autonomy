@@ -31,6 +31,13 @@ def test_air_traffic_scoring_uses_the_last_override(tmp_path):
     assert check.actual == 0 and check.passed
 
 
+def test_an_outage_comes_to_every_flight_at_the_same_time(tmp_path):
+    # GPS and camera are gone from 300 s on, so a flight that takes off at 250 s turns back soon after that.
+    out = utm.run("utm_corridor", 1, tmp_path, ("utm_flights=0 0 100 -150 400 150 40 250", "gps_outages=300-900", "vo_outages=300-900"))
+    flight, = out["flights"]
+    assert flight["takeoff"] == 250 and flight["outcome"] == "rth:nav_degraded" and 300 < flight["end_time"] < 550, flight
+
+
 def test_without_deconfliction_the_flights_and_the_helicopter_come_close(tmp_path):
     # Two operators file the same survey at the same time from pads 15 m apart (8 seeds:
     # 1.7-3.6 m apart without deconfliction, 58-60 m with it).

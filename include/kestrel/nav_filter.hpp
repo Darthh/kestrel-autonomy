@@ -69,7 +69,6 @@ class NavFilter {
   // follows a random-walk drift model, the cross-covariance follows the ESKF error transition,
   // and every update carries over to the clock through it. Allocates; nothing changes until called.
   void enableClock(Scalar bias_sigma, Scalar drift_sigma, Scalar bias_rw, Scalar drift_rw);
-  bool clockEnabled() const { return !clock_ring_.empty(); }
   const Vec2& clock() const { return c_; }
   const Mat2& clockCov() const { return Pcc_; }
   // RAIM on the innovations of the epoch's ranges against the prediction (chi-square at a 1e-5

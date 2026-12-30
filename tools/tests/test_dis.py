@@ -8,6 +8,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 
 from kestrel_tools.runner import find_sim, scenario_path
 
@@ -55,10 +56,10 @@ def ecef_to_ned(x, y, z):
     return ((lat - lat0) * DEG * A, (lon - lon0) * DEG * A * math.cos(lat0 * DEG), -(h - alt0))
 
 
-def entity_state(exercise, site, app, entity, kind, domain, ned, marking=b"", force=1) -> bytes:
+def entity_state(exercise, site, app, entity, kind, domain, ned, marking=b"", force=1, appearance=0) -> bytes:
     return ESPDU.pack(7, exercise, 1, 1, 0, 144, 0, 0, site, app, entity, force, 0,
                       kind, domain, 225, 1, 0, 0, 0, *([0] * 7), 0.0, 0.0, 0.0, *ned_to_ecef(*ned),
-                      0.0, 0.0, 0.0, 0, 2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, marking, 0)
+                      0.0, 0.0, 0.0, appearance, 2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, marking, 0)
 
 
 def rows(path, direction):
@@ -130,11 +131,13 @@ def test_entities_from_another_simulation_come_in(tmp_path):
     stop = threading.Event()
 
     def federate():
+        begun = time.monotonic()
         while not stop.wait(0.02):
             send = lambda b: tx.sendto(b, ("127.0.0.1", port))  # noqa: E731
             send(entity_state(1, 7, 3, 1, 1, 2, aircraft, b"HELO"))
             for i, v in enumerate(vehicles):
-                send(entity_state(1, 7, 3, 10 + i, 1, 1, v, force=2))  # opposing
+                destroyed = i == 0 and time.monotonic() - begun > 1.5  # half way: 30 s of the exercise
+                send(entity_state(1, 7, 3, 10 + i, 1, 1, v, force=2, appearance=3 << 3 if destroyed else 0))  # opposing
             send(entity_state(1, 7, 3, 12, 1, 1, (300.0, 0.0, 0.0)))  # a friendly tank: the drones' own side, not a target
             send(entity_state(2, 7, 3, 99, 1, 2, (0.0, 0.0, -50.0)))  # another exercise
             send(entity_state(1, 1, 1, 99, 1, 2, (0.0, 0.0, -50.0)))  # our own site and application
@@ -162,6 +165,8 @@ def test_entities_from_another_simulation_come_in(tmp_path):
         assert math.dist(got, expected[int(r["entity"])]) < 0.01, r
     world = json.loads((tmp_path / "swarm.json").read_text())
     assert any(e["kind"] == "intruder_tracked" for e in world["events"])  # the drones' sensors saw the aircraft
+    assert max(float(r["t"]) for r in heard if r["entity"] == "10") < 50 < max(float(r["t"]) for r in heard if r["entity"] == "11")
+    assert math.dist(world["targets"][1][-1][1:3], vehicles[1][:2]) < 1  # the second one stays the second when the first is gone
 
 
 def test_without_a_federate_it_flies_as_kestrel_swarm(tmp_path):

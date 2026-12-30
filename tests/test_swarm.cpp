@@ -347,6 +347,15 @@ TEST(Cbba, IgnoresAMessageThatDoesNotFitItsAuction) {
   EXPECT_FALSE(a.done(0));
 }
 
+TEST(SwarmWorld, ASlowLinkMakesNoHealthyDroneLost) {
+  Config c;
+  for (const char* kv : {"agents=3", "duration=60", "survey=100 -100 300 100", "survey_spacing=100", "comm_latency=8"}) c.set(kv);
+  SwarmWorld world(Scenario::fromConfig(c), 3);
+  while (world.step()) {
+  }
+  EXPECT_EQ(std::count_if(world.events().begin(), world.events().end(), [](const SwarmEvent& e) { return e.kind == "agent_presumed_lost"; }), 0);
+}
+
 TEST(SwarmWorld, LateRateLimitedRelayedMessagesStillReachTheAuction) {
   // Exercises the delayed-delivery queue (run under the sanitizers in CI): packets wait, are
   // delivered out of order and relayed, and every drone still ends up holding lanes.

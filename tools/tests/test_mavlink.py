@@ -439,6 +439,16 @@ def test_mission_mode_flies_the_plan_uploaded_last():
         drone.until(lambda: math.dist(drone.position, (0, 80, 20)) < 6, 120)
 
 
+def test_going_home_by_itself_shows_as_the_mode_and_uses_the_height_set_last():
+    with simulate(speed=8) as drone:
+        drone.takeoff(20)
+        drone.go(150, 0, 20)
+        drone.set("MIS_ALTITUDE", 45)
+        drone.set("BAT_RESERVE", 99)  # low battery, says its own rule
+        drone.until(lambda: drone.mode == "return", 60)
+        drone.until(lambda: drone.position[2] > 40, 120)
+
+
 def test_what_is_refused_changes_nothing_and_what_is_accepted_is_done():
     with simulate(speed=8) as drone:
         assert upload(drone, 60, 0, 20, wait=5) == mavlink.MAV_MISSION_UNSUPPORTED  # it would not wait there

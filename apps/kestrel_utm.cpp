@@ -157,7 +157,9 @@ int main(int argc, char** argv) {
       f.scenario = flightScenario(base, base.utm_flights[i], i, f.slot.altitude);
       f.done = !f.slot.approved;  // a flight with no slot stays on the ground
       if (f.slot.approved) {
+        f.scenario.duration += f.start;
         f.sim = std::make_unique<AgentSim>(f.scenario, seed * 1000003ULL + i);
+        f.sim->launchAt(f.start);  // outages, zones and wind happen to every flight at the same time
         f.adsb = std::make_unique<AdsbReceiver>(AdsbReceiver::Params{15000.0, base.adsb_drop, base.adsb_sigma},
                                                 seed * 7919ULL + 31ULL * i + 5ULL);
       }

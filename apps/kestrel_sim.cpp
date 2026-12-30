@@ -184,8 +184,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << ", \"deck_relative_error\": " << result.deck_relative_error
             << ", \"broadcast_drops\": " << result.deck_broadcast_drops
             << ", \"glare_misses\": " << result.deck_glare_misses
-            << ", \"false_locks\": " << result.deck_false_locks
-            << ", \"justified_abort\": " << (result.justified_abort ? "true" : "false")
+            << ", \"fixes_refused\": " << result.deck_fixes_refused
             << ", \"battery_on_return\": " << result.battery_on_return << "}";
   }
   if (result.load.mass > 0.0) {

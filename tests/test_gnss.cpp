@@ -490,6 +490,13 @@ TEST(SensorTruthAndTiming, ConfigValidationAndPacketAnomalies) {
   EXPECT_THROW(Scenario::fromConfig(makeConfig({"truth_vo_bias_sigma=0.5"})), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(makeConfig({"device_clock_drift=0.001"})), std::runtime_error);
   EXPECT_THROW(Scenario::fromConfig(makeConfig({"gnss_scene_visibility=1"})), std::runtime_error);
+  // A key that would change nothing is refused; one that is empty or 0 asks for nothing.
+  for (const char* kv : {"sensor_mismatch=1\ntruth_vo_rate=5", "sensor_mismatch=1\ntruth_drag_sigma=1", "gnss_pseudorange=1\ngnss_reflection_prob=0.3",
+                         "sat_faults=10-20", "airspeed_faults=10-20", "deck_glare_prob=0.2", "lidar_motion_comp=1",
+                         "trajectory=minsnap\nwaypoints=0 0 40, 20000 0 40"}) {
+    EXPECT_THROW(Scenario::fromConfig(Config::parse(kv)), std::runtime_error) << kv;
+  }
+  EXPECT_NO_THROW(Scenario::fromConfig(makeConfig({"sat_faults=", "gnss_reflection_prob=0.0"})));
 
   // Drops, duplicates, late CPU delays and expired packets from clock bias / hidden latency.
   const Config cfg = makeConfig({"duration=4", "timing_model=1", "vo_drop_prob=0.3", "vo_dup_prob=1.0",

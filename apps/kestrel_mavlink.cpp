@@ -672,7 +672,10 @@ void runAutopilot(const Options& o) {
         hb.autopilot = 0;                                                  // MAV_AUTOPILOT_GENERIC
         const bool offboard = sim && !over && sim->mission().steered() && auto_mode == mav::kAutoReady;
         hb.base_mode = static_cast<std::uint8_t>((armed ? 128 | 8 : 0) | (offboard ? 0 : 4) | 1);  // armed, guided, auto, custom mode
-        hb.custom_mode = offboard ? std::uint32_t(mav::kModeOffboard) << 16 : std::uint32_t(mav::kModeAuto) << 16 | std::uint32_t(armed ? auto_mode : mav::kAutoReady) << 24;
+        // Its own decision to land or go home (battery, fence, a fault) shows as the mode too.
+        const bool own = sim && !over && auto_mode != mav::kAutoLand && auto_mode != mav::kAutoReturn && sim->mission().returning();
+        const mav::AutoMode now = !armed ? mav::kAutoReady : !own ? auto_mode : sim->mission().landing() ? mav::kAutoLand : mav::kAutoReturn;
+        hb.custom_mode = offboard && !own ? std::uint32_t(mav::kModeOffboard) << 16 : std::uint32_t(mav::kModeAuto) << 16 | std::uint32_t(now) << 24;
         hb.system_status = armed ? 4 : 3;                                  // active, standby
         send(mav::encode(hb, seq++, kSysId, kCompId, sign));
         mav::SysStatus ss;

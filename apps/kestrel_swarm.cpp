@@ -25,7 +25,6 @@ int main(int argc, char** argv) {
   try {
     const auto [scenario_path, out_dir, seed, config, check] = scenarioArgs(argc, argv, true);
     const Scenario scenario = Scenario::fromConfig(config);
-    if (scenario.agents < 2) throw std::runtime_error("swarm scenarios need agents >= 2");
     if (check && checkFlight(config, {}, true).empty()) throw std::runtime_error("--check: " + scenario_path + " has no expect_ lines");
 
     validating = false;

@@ -193,6 +193,7 @@ int main(int argc, char** argv) {
     SwarmWorld world(scenario, seed);
     double next_send = 0.0;
     std::map<dis::EntityId, Remote> remote;
+    std::map<dis::EntityId, std::size_t> vehicle;  // which of the track mission's vehicles each ground entity is
     std::size_t sent = 0, received = 0;
     const auto wall0 = std::chrono::steady_clock::now();
     for (;;) {
@@ -212,6 +213,11 @@ int main(int argc, char** argv) {
         if (!e || e->exercise != exercise || (e->id.site == site && e->id.application == application)) continue;
         if (e->type.kind != dis::kPlatform || (e->type.domain != dis::kAir && e->type.domain != dis::kLand)) continue;
         if (e->type.domain == dis::kLand && e->force == dis::kFriendly) continue;  // the drones' own side: not a target
+        // Platform appearance: bits 3 and 4 are the damage (3: destroyed), bit 23 says it has been taken out of the exercise.
+        if ((e->appearance >> 3 & 3) == 3 || (e->appearance >> 23 & 1) == 1) {
+          remote.erase(e->id);
+          continue;
+        }
         // Unauthenticated input: only places near the earth's surface (sea floor to low orbit), at plausible speeds.
         const double radius = e->location.norm();
         if (!(radius > 6.3e6 && radius < 7.0e6)) continue;
@@ -227,12 +233,21 @@ int main(int argc, char** argv) {
 
       // Hand them to the swarm: the air entity nearest a flying drone, and the ground vehicles.
       std::vector<double> intruder;
+      // A ground vehicle keeps its number while it is there: another one leaving must not move it.
+      for (auto it = vehicle.begin(); it != vehicle.end();) it = remote.count(it->first) == 0 ? vehicle.erase(it) : std::next(it);
       std::vector<Vec2> ground;
       double nearest = std::numeric_limits<double>::infinity();
       for (const auto& [id, rm] : remote) {
         const Vec3 p = rm.at(t);
         if (rm.pdu.type.domain == dis::kLand) {
-          ground.push_back(p.head<2>());
+          if (vehicle.count(id) == 0) {
+            std::size_t free = 0;
+            while (std::any_of(vehicle.begin(), vehicle.end(), [free](const auto& v) { return v.second == free; })) ++free;
+            vehicle[id] = free;
+          }
+          const std::size_t number = vehicle[id];
+          if (number >= ground.size()) ground.resize(number + 1, Vec2::Constant(std::numeric_limits<double>::quiet_NaN()));
+          ground[number] = p.head<2>();
           continue;
         }
         for (int i = 0; i < world.agents(); ++i) {

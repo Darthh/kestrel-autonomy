@@ -41,15 +41,16 @@ void Device::handle(const std::uint8_t* frame, std::size_t n) {
   const std::size_t count = (n - 1) / sizeof(double);
   if (count > 16 || (n - 1) % sizeof(double) != 0) return;  // malformed payload
   std::memcpy(v, frame + 1, count * sizeof(double));
-  // A good CRC only proves the bytes arrived as sent: NaN, a negative dt or sigma, or an
-  // impossible delay would still poison the filter until reboot.
+  // A good CRC only proves the bytes arrived as sent: NaN, a number no sensor gives, a negative dt or
+  // sigma, or an impossible delay would still poison the filter until reboot.
   for (std::size_t k = 0; k < count; ++k) {
-    if (!std::isfinite(v[k])) return;
+    if (!(std::abs(v[k]) <= 1e6)) return;  // m, m/s, s
   }
-  const auto sigma_ok = [](double s) { return s > 0.0; };
+  const auto sigma_ok = [](double s) { return s >= 1e-6; };  // its square still counts in single precision
   switch (static_cast<Frame>(frame[0])) {
     case Frame::Imu:
       if (count != 7 || !(v[0] > 0.0 && v[0] <= 0.1)) return;
+      if (Vec3(v[1], v[2], v[3]).norm() > 2000.0 || Vec3(v[4], v[5], v[6]).norm() > 100.0) return;  // m/s^2 (200 g), rad/s
       filter_.predict(Vec3(v[1], v[2], v[3]), Vec3(v[4], v[5], v[6]), v[0]);
       t_ += v[0];
       if (++imu_samples_ % estimate_every_ == 0) sendEstimate();

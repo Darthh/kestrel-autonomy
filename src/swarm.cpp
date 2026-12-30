@@ -351,7 +351,7 @@ struct SwarmWorld::Impl {
     fusions.assign(un, 0);
     last_beacon.assign(un * un, {-1.0, Neighbour{}});
     max_error.assign(un, 0.0);
-    tokens.assign(un, std::max(1.0, s.comm_bandwidth));
+    tokens.assign(un, mostTokens());
     sent.assign(un, 0);
     shed.assign(un, 0);
     beacon_due.assign(un, 0.0);
@@ -1029,6 +1029,11 @@ struct SwarmWorld::Impl {
   double delay() { return s.comm_latency * (1.0 + kLatencyJitter * (2.0 * lag_rng.uniform() - 1.0)); }
   void send(Packet p) { in_flight.push_back(std::move(p)); }
 
+  // A second's worth, and at least the two a beacon needs to leave one for the next claims.
+  double mostTokens() const { return std::max(2.0, s.comm_bandwidth); }
+  // s of silence before an agent is presumed lost: what it says may still be on its way.
+  double lostAfter() const { return kLostAfter + (1.0 + kLatencyJitter) * s.comm_latency; }
+
   // Spends one message from vehicle i's budget, keeping `reserve` messages back for traffic of
   // higher priority. With no bandwidth limit every message goes.
   bool spend(std::size_t i, double reserve) {
@@ -1190,7 +1195,7 @@ struct SwarmWorld::Impl {
       double gap = std::numeric_limits<double>::infinity();
       Vec2 near = far;
       for (std::size_t j = 0; j < un; ++j) {
-        if (j == r || j == i || last_beacon[r * un + j].first < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
+        if (j == r || j == i || last_beacon[r * un + j].first < 0.0 || t - heard[r * un + j] > lostAfter()) continue;
         const Vec2 q = expected(r, j, when);
         if ((q - far).norm() < gap) {
           gap = (q - far).norm();
@@ -1215,16 +1220,16 @@ struct SwarmWorld::Impl {
   bool relayPoint(std::size_t r, std::size_t i, Vec2& hold) const {
     const double seen = last_beacon[r * un + i].first;
     if (seen < 0.0 || landedDone(i) || cbba[r].allDone() || t - heard[r * un + i] >= kRelayGiveUp) return false;
-    // In place, and nothing heard from i for kLostAfter since: i is gone, not just out of range.
+    // In place, and nothing heard from i for lostAfter() since: i is gone, not just out of range.
     const bool in_place = relay_for[r] == static_cast<int>(i) && relay_arrived[r] >= 0.0;
-    if (in_place && t - std::max(seen, relay_arrived[r]) > kLostAfter) return false;
+    if (in_place && t - std::max(seen, relay_arrived[r]) > lostAfter()) return false;
     if (std::isfinite(splitTime(r, i, hold))) return true;
     if (t - seen <= kRelayAfter) return false;
     // Silent, though its route keeps it in reach: hold at its expected position, or as far toward it as the nearest teammate allows.
     const Vec2 far = expected(r, i, t);
     double gap = std::numeric_limits<double>::infinity();
     for (std::size_t j = 0; j < un; ++j) {
-      if (j == r || j == i || last_beacon[r * un + j].first < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
+      if (j == r || j == i || last_beacon[r * un + j].first < 0.0 || t - heard[r * un + j] > lostAfter()) continue;
       const Vec2 near = expected(r, j, t);
       if ((near - far).norm() >= gap) continue;
       gap = (near - far).norm();
@@ -1237,17 +1242,17 @@ struct SwarmWorld::Impl {
   bool relayedFor(std::size_t r) const {
     for (std::size_t j = 0; j < un; ++j) {
       const CbbaAgent::Message& m = relay_store[r][j];
-      if (j != r && m.from >= 0 && t - m.stamp <= kLostAfter && m.relaying == static_cast<int>(r)) return true;
+      if (j != r && m.from >= 0 && t - m.stamp <= lostAfter() && m.relaying == static_cast<int>(r)) return true;
     }
     return false;
   }
 
-  // A teammate r has heard from in the last kLostAfter says it holds as a relay for i, or that
+  // A teammate r has heard from in the last lostAfter() says it holds as a relay for i, or that
   // it gave i up with a beacon at least as new as r's last one: going too would learn nothing.
   bool announced(std::size_t r, std::size_t i, double seen) const {
     for (std::size_t j = 0; j < un; ++j) {
       const CbbaAgent::Message& m = relay_store[r][j];
-      if (j == r || m.from < 0 || t - m.stamp > kLostAfter) continue;
+      if (j == r || m.from < 0 || t - m.stamp > lostAfter()) continue;
       if (m.relaying == static_cast<int>(i) || (m.relay_ended == static_cast<int>(i) && seen <= m.ended_seen)) return true;
     }
     return false;
@@ -1267,7 +1272,7 @@ struct SwarmWorld::Impl {
       // A drone holding as a relay is where it means to be: it is not one to relay for.
       const double seen = last_beacon[r * un + i].first;
       const CbbaAgent::Message& said = relay_store[r][i];
-      if (i == r || seen <= relay_ended[r * un + i] || announced(r, i, seen) || (said.relaying >= 0 && t - said.stamp <= kLostAfter) ||
+      if (i == r || seen <= relay_ended[r * un + i] || announced(r, i, seen) || (said.relaying >= 0 && t - said.stamp <= lostAfter()) ||
           relayedFor(r) || !relayPoint(r, i, hold)) {
         continue;
       }
@@ -1279,7 +1284,7 @@ struct SwarmWorld::Impl {
       bool nearest = true;
       for (std::size_t j = 0; j < un && nearest; ++j) {
         const auto& [at, nb] = last_beacon[r * un + j];
-        if (j == r || j == i || !multirotor[j] || relay_store[r][j].returning || at < 0.0 || t - heard[r * un + j] > kLostAfter) continue;
+        if (j == r || j == i || !multirotor[j] || relay_store[r][j].returning || at < 0.0 || t - heard[r * un + j] > lostAfter()) continue;
         nearest = mine < std::make_pair((nb.p.head<2>() - hold).norm(), j);
       }
       if (nearest) return static_cast<int>(i);
@@ -1382,7 +1387,7 @@ struct SwarmWorld::Impl {
       return false;
     }
     if (s.comm_bandwidth > 0.0) {
-      for (double& tk : tokens) tk = std::min(std::max(1.0, s.comm_bandwidth), tk + s.comm_bandwidth * dt);
+      for (double& tk : tokens) tk = std::min(mostTokens(), tk + s.comm_bandwidth * dt);
     }
     deliver();
     for (std::size_t i = 0; i < un; ++i) {
@@ -1495,9 +1500,12 @@ struct SwarmWorld::Impl {
       if (last_ended[i] >= 0) msg.ended_seen = relay_ended[i * un + static_cast<std::size_t>(last_ended[i])];
       if (spend(i, 0.0)) broadcastClaims(i, msg);
       if (!s.comm_relay) continue;
-      for (std::size_t origin = 0; origin < un; ++origin) {
+      // With a limit on messages, start from another teammate each second, or the last ones are never passed on.
+      const std::size_t first = s.comm_bandwidth > 0.0 ? static_cast<std::size_t>(std::lround(t)) : 0;
+      for (std::size_t k = 0; k < un; ++k) {
+        const std::size_t origin = (first + k) % un;
         const CbbaAgent::Message& m = relay_store[i][origin];
-        if (origin == i || m.from < 0 || m.stamp <= relayed[i][origin] || t - m.stamp > kLostAfter) continue;
+        if (origin == i || m.from < 0 || m.stamp <= relayed[i][origin] || t - m.stamp > lostAfter()) continue;
         if (!spend(i, 1.0)) break;
         relayed[i][origin] = m.stamp;
         broadcastClaims(i, m);
@@ -1507,12 +1515,12 @@ struct SwarmWorld::Impl {
     for (std::size_t j = 0; j < un; ++j) {
       if (!running(j)) continue;
       for (std::size_t i = 0; i < un; ++i) {
-        if (i == j || forgotten[j * un + i] || t - heard[j * un + i] <= kLostAfter) continue;
+        if (i == j || forgotten[j * un + i] || t - heard[j * un + i] <= lostAfter()) continue;
         // Landed after finishing: not lost. Landed early (sent home, emergency): its lanes go back.
         if (landedDone(i)) continue;
         forgotten[j * un + i] = 1;
         cbba[j].forget(static_cast<int>(i));
-        events.push_back({t, static_cast<int>(j), "agent_presumed_lost", "agent " + std::to_string(i) + " silent for 10 s"});
+        events.push_back({t, static_cast<int>(j), "agent_presumed_lost", "agent " + std::to_string(i) + " silent for " + std::to_string(std::lround(lostAfter())) + " s"});
       }
     }
     if (s.coop_localization) cooperate();
@@ -1669,7 +1677,6 @@ double SwarmWorld::surveyTime() const {
 int SwarmWorld::laneDoneBy(int lane) const { return im_->done_by[static_cast<std::size_t>(lane)]; }
 const std::vector<SwarmEvent>& SwarmWorld::events() const { return im_->events; }
 int SwarmWorld::rangeFusions(int i) const { return im_->fusions[static_cast<std::size_t>(i)]; }
-double SwarmWorld::maxError(int i) const { return im_->max_error[static_cast<std::size_t>(i)]; }
 
 std::vector<Vec2> SwarmWorld::vehicles() const { return im_->tracking() ? im_->vehiclePositions() : std::vector<Vec2>{}; }
 
@@ -1706,6 +1713,7 @@ void SwarmWorld::setIntruder(std::vector<double> intruder) { im_->s.intruder = s
 
 void SwarmWorld::placeVehicles(const std::vector<Vec2>& positions) {
   for (std::size_t v = 0; v < positions.size() && v < im_->target_tracks.size(); ++v) {
+    if (!positions[v].allFinite()) continue;
     if (im_->traffic) im_->traffic->place(v, positions[v]);
     else im_->platforms[im_->tracked[v]].p.head<2>() = positions[v];  // it drives on along its route from there
     TargetTrack& tr = im_->target_tracks[v];

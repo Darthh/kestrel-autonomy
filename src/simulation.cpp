@@ -434,7 +434,7 @@ struct AgentSim::State : NavChannel {
     flow_every = every(spec.imu_rate, spec.flow_rate);
     lidar_every = every(spec.imu_rate, spec.lidar_rate);
     sweep_every = every(spec.imu_rate, kSweepRate);
-    target_every = every(spec.imu_rate, spec.target_rate);
+    target_every = every(spec.imu_rate, truth_spec.target_rate);
     if (s.lidar) lidar_ranges.assign(static_cast<std::size_t>(s.lidar_beams), std::numeric_limits<double>::quiet_NaN());
     map_every = every(spec.imu_rate, kMapFixRate);
     control_every = every(spec.imu_rate, kControlRate);
@@ -548,7 +548,7 @@ struct AgentSim::State : NavChannel {
   Rng ship_rng{0};
   Rng maritime_rng{0};
   Vec2 last_deck_pos = Vec2::Zero();
-  int deck_broadcast_drops = 0, deck_glare_misses = 0, deck_false_locks = 0;
+  int deck_broadcast_drops = 0, deck_glare_misses = 0, deck_fixes_refused = 0;
   bool beacon_in_range = false;
   std::vector<Satellite> sats;  // pseudorange GNSS: the sky, fixed for the flight
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
@@ -1750,7 +1750,7 @@ bool AgentSim::State::step() {
           seen->z.x() += s.calib_vo_bias;
         }
         seen->capture_time = tn;
-        seen->device_time = deviceTime(tn);
+        seen->device_time = deviceTime(camera_nav ? tn - static_cast<double>(vo_every / 2) * dt : tn);  // frames give the velocity halfway between two
         if (s.vo_drop_prob > 0.0 && timing_rng.uniform() < s.vo_drop_prob) {
           ++vo_packets.dropped;
           seen.reset();
@@ -1949,7 +1949,7 @@ bool AgentSim::State::step() {
           const Measurement m = positionFixMeasurement(z, R);
           eachChannel([&](NavChannel& c, std::vector<Event>* log) {
             const bool passed = fuse(*c.nav, m, c.beacon_health, "deck_beacon", tn, log);
-            if (log != nullptr && !passed) ++deck_false_locks;
+            if (log != nullptr && !passed) ++deck_fixes_refused;
           });
         }
       }
@@ -1965,10 +1965,10 @@ bool AgentSim::State::step() {
         }
         // The camera looks out of the belly of a multirotor, and out of a tail-sitter's tail.
         const Vec3 axis = vehicle.tailsitter() ? Vec3(-1.0, 0.0, 0.0) : Vec3(0.0, 0.0, 1.0);
-        if (const auto sight = sightTarget(vehicle.truth(), spot, axis, s.landing_target == "apriltag", spec, target_rng)) {
+        if (const auto sight = sightTarget(vehicle.truth(), spot, axis, s.landing_target == "apriltag", truth_spec, target_rng)) {
           last_sight = *sight;
           last_sight_t = tn;
-          if (const auto fix = targetFix(*sight, nav->state().q, height_agl, spec)) target_queue.emplace_back(tn + spec.target_latency, *fix);
+          if (const auto fix = targetFix(*sight, nav->state().q, height_agl, spec)) target_queue.emplace_back(tn + truth_spec.target_latency, *fix);
         }
       }
       while (!target_queue.empty() && target_queue.front().first <= tn + 1e-9) {
@@ -2253,9 +2253,8 @@ RunResult AgentSim::result() const {
   result.wave_offs = st_->mission.waveOffs();
   result.deck_broadcast_drops = st_->deck_broadcast_drops;
   result.deck_glare_misses = st_->deck_glare_misses;
-  result.deck_false_locks = st_->deck_false_locks;
+  result.deck_fixes_refused = st_->deck_fixes_refused;
   result.battery_on_return = st_->battery;
-  result.justified_abort = result.outcome.rfind("rth:", 0) == 0;
   if (st_->ship) {
     const Vec2 true_rel = st_->vehicle.truth().p.head<2>() - st_->ship->at(result.end_time).position;
     const Vec2 est_rel = st_->nav->state().p.head<2>() - st_->last_deck_pos;

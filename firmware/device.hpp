@@ -20,6 +20,7 @@ class Device {
   void receive(std::uint8_t byte);
   long framesAccepted() const { return accepted_; }
   long framesRejected() const { return rejected_; }
+  const NavFilter& filter() const { return filter_; }
 
  private:
   void handle(const std::uint8_t* frame, std::size_t n);
