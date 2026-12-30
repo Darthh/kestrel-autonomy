@@ -74,6 +74,14 @@ test("each town is dressed in its own way", async () => {
   }
 });
 
+test("Havana's houses are as high as they were measured, not all alike", async () => {
+  const [x, y] = area.place(23.1366, -82.352),
+    { prisms } = (await area.block(tileAt(x, y))).part.city,
+    heights = new Map<number, number>();
+  for (let i = 0; i < prisms.length; i += 4) heights.set(prisms[i + 3] - prisms[i + 2], (heights.get(prisms[i + 3] - prisms[i + 2]) ?? 0) + 1);
+  assert.ok(Math.max(...heights.values()) < 0.1 * (prisms.length / 4), `${heights.size} heights`);
+});
+
 test("one AI pilot flies round Key West and the other round Havana", () => {
   const spot = (name: string) => {
     const place = area.place(...LANDMARKS.find((l) => l.name === name)!.at);

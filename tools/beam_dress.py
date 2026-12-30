@@ -1,4 +1,4 @@
-"""What Florida Sim's towns are dressed with: balconies, covered walks, water tanks and washing in Cuba, porches, fences and shutters' company in
+"""What Florida Sim's towns are dressed with: balconies, covered walks, water tanks and washing in Cuba, porches, picket fences and window units in
 the Keys, awnings, air conditioners, mailboxes and bushes in Florida. No survey has these. Each stands where the mapped buildings and streets leave
 room for it, and which house has which is made up, the same way each time. build_florida.py puts them into the detail files of the tiles."""
 import math

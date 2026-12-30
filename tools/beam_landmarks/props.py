@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from .kit import FABRIC, LATTICE, MATERIALS, PAINT, PLANKS, circle
+from .kit import LATTICE, MATERIALS, PAINT, PLANKS, circle
 
 PROPS = {}
 
@@ -236,7 +236,7 @@ def semi(m):
 # What Florida Sim's towns are dressed with (tools/beam_dress.py). What hangs on a wall has its back at x = 0 and looks to +x.
 MATERIALS.update({
     "ironwork": (38, 40, 43, LATTICE, 0.2, 0.17), "greenleaf": (52, 92, 76, PLANKS, 0.09), "blueleaf": (58, 92, 128, PLANKS, 0.09), "plaster": (214, 204, 180, PAINT), "tin": (178, 184, 186, PLANKS, 0.4),
-    "tankblue": (74, 118, 160, PAINT), "bush": (62, 88, 44, PAINT), "bushdark": (44, 70, 36, PAINT), "wash": (214, 216, 220, FABRIC), "washred": (186, 84, 74, FABRIC), "washblue": (92, 128, 176, FABRIC),
+    "tankblue": (74, 118, 160, PAINT), "bush": (62, 88, 44, PAINT), "bushdark": (44, 70, 36, PAINT), "wash": (214, 216, 220, PAINT), "washred": (186, 84, 74, PAINT), "washblue": (92, 128, 176, PAINT),
 })
 
 

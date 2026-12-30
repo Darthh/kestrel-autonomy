@@ -175,6 +175,8 @@ def straddler(m, x, y, g, turn):
         m.box(-3, 3, 2, 6, 17.6, 19.6, "dark", "steel")
         with m.detail(1):
             m.box(-6.1, 6.1, 2.8, 5.2, 11.4, 14, "boxblue")
+            for u in (-2, 2):
+                m.beam((u, 4, 14), (u, 4, 17.6), 0.06, 0.06, "black")
             yard.tyres(m, (-4.5, -3.0, 3.0, 4.5), 11.9, 0.7, 0.5)
 
 
