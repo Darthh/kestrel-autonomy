@@ -521,6 +521,7 @@ struct AgentSim::State : NavChannel {
   std::ostream* gnss_log = nullptr;  // scoring only: per-satellite visibility
   std::ostream* lidar_log = nullptr; // scoring/analysis: per-firing LiDAR returns
   std::ostream* klog = nullptr;  // binary telemetry log
+  SensorTap tap;
   std::vector<FlightSample>* samples = nullptr;
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
 
@@ -1295,6 +1296,7 @@ void AgentSim::State::turnLidar(double t) {
   LidarTurn turn{2 * kRowsUp + 1, {}};
   std::vector<ObstacleMap::Beam> sweep;
   sweep.reserve(static_cast<std::size_t>(total));
+  std::vector<LidarReturn> returns;
   int firing = 0;
   for (int i = 0; i < columns; ++i) {
     const double az = 2.0 * kPi * (i + offset) / columns;
@@ -1314,12 +1316,14 @@ void AgentSim::State::turnLidar(double t) {
       const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
       sweep.push_back({end, echo && !known});
+      if (tap.turn && echo) returns.push_back({range * dir, (u - 1.0) * sweep_period, j + kRowsUp});
       if (turns) turn.echoes.emplace_back(x.q.toRotationMatrix().transpose() * (range * (eq_fire.toRotationMatrix() * dir) - (1.0 - u) * turn_path));  // NaN without an echo
       if (lidar_log != nullptr)
         *lidar_log << t << ',' << (j + kRowsUp) << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << ','
                    << end.x() << ',' << end.y() << ',' << end.z() << '\n';
     }
   }
+  if (tap.turn) tap.turn(t, returns);
   if (turns) matchTurn(*turns, turn, sweep_period, t);
   prev_sweep_p = truth.p;
   prev_sweep_q = truth.q;
@@ -1575,6 +1579,7 @@ bool AgentSim::State::step() {
       }
     }
     senseImu(*this, own_imu, t);
+    if (tap.imu) tap.imu(t + 0.5 * dt, imu);
     last_accel = imu.accel;
     last_gyro = imu.gyro;
     if (camera_nav) camera_nav->turn(imu.gyro - nav->state().bg, dt);
@@ -1775,7 +1780,9 @@ bool AgentSim::State::step() {
       if (camera_nav) {
         const Vec3 rate = logRot(q_before.toRotationMatrix().transpose() * vehicle.truth().q.toRotationMatrix()) / dt;
         const double position_sigma = std::sqrt(nav->cov().topLeftCorner<2, 2>().trace() / 2);
-        if (const auto& v = camera_nav->look(tn, shutter->shoot(tn, vehicle.truth(), rate, terrain), nav->state(), position_sigma, terrain)) {
+        const GreyImage picture = shutter->shoot(tn, vehicle.truth(), rate, terrain);
+        if (tap.frame) tap.frame(tn, picture);
+        if (const auto& v = camera_nav->look(tn, picture, nav->state(), position_sigma, terrain)) {
           seen = voMeasurement(v->v, 1.0, vo_stamp_steps + static_cast<int>(vo_every / 2));
           seen->R = v->cov;
         }
@@ -2165,6 +2172,7 @@ AgentSim::AgentSim(const AgentSim& other) : st_(std::make_unique<State>(*other.s
   st_->environment = nullptr;
   st_->gnss_log = nullptr;
   st_->lidar_log = nullptr;
+  st_->tap = {};
 }
 
 AgentSim::~AgentSim() = default;
@@ -2186,6 +2194,8 @@ void AgentSim::setLidarLog(std::ostream* output) {
   st_->lidar_log = output;
   if (output != nullptr) *output << "t,ring,rel_time_s,range_m,valid,wx,wy,wz\n";
 }
+
+void AgentSim::setSensorTap(SensorTap tap) { st_->tap = std::move(tap); }
 
 void AgentSim::recordSamples(std::vector<FlightSample>* samples) { st_->samples = samples; }
 

@@ -24,7 +24,9 @@ jobs:
       - name: Tools
         run: |
           apt-get update -qq
-          apt-get install -y -qq python3-colcon-common-extensions ros-jazzy-launch-testing-ament-cmake ros-jazzy-launch-testing-ros > /dev/null
+          apt-get install -y -qq python3-colcon-common-extensions ros-jazzy-launch-testing-ament-cmake ros-jazzy-launch-testing-ros python3-pil > /dev/null
+      - name: Decode the photos that the drone's camera looks at
+        run: cd tools && python3 -m kestrel_tools.atlas mission-bay
       - name: Build
         shell: bash
         run: |

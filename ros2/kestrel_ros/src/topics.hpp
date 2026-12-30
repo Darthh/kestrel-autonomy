@@ -5,7 +5,9 @@
 #include <builtin_interfaces/msg/time.hpp>
 #include <cstdint>
 #include <nav_msgs/msg/odometry.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 
+#include "kestrel/imu_model.hpp"
 #include "kestrel/nav.hpp"
 
 namespace kestrel_ros {
@@ -20,8 +22,13 @@ inline constexpr const char* kBattery = "/kestrel/battery";          // std_msgs
 inline constexpr const char* kAccelCmd = "/kestrel/accel_cmd";       // geometry_msgs/Vector3Stamped (NED, m/s^2)
 inline constexpr const char* kBehavior = "/kestrel/behavior";        // std_msgs/String: active tree branch
 inline constexpr const char* kOutcome = "/kestrel/outcome";          // std_msgs/String: published once, at the end
+inline constexpr const char* kImage = "/kestrel/camera/image_raw";         // sensor_msgs/Image, mono8
+inline constexpr const char* kCameraInfo = "/kestrel/camera/camera_info";  // sensor_msgs/CameraInfo
+inline constexpr const char* kPoints = "/kestrel/lidar/points";  // sensor_msgs/PointCloud2: x, y, z, time (s, from the stamp back), ring
 inline constexpr const char* kNedFrame = "map_ned";
 inline constexpr const char* kBodyFrame = "base_link_frd";
+inline constexpr const char* kCameraFrame = "camera_optical";  // x right, y down, z forward in the picture
+inline constexpr const char* kLidarFrame = "lidar_frd";
 
 inline double seconds(const builtin_interfaces::msg::Time& t) { return t.sec + 1e-9 * t.nanosec; }
 inline builtin_interfaces::msg::Time stamp(double t) {
@@ -29,6 +36,20 @@ inline builtin_interfaces::msg::Time stamp(double t) {
   out.sec = static_cast<int32_t>(t);
   out.nanosec = static_cast<uint32_t>((t - out.sec) * 1e9);
   return out;
+}
+
+inline sensor_msgs::msg::Imu imuMessage(double t, const kestrel::ImuSample& sample) {
+  sensor_msgs::msg::Imu m;
+  m.header.stamp = stamp(t);
+  m.header.frame_id = kBodyFrame;
+  m.linear_acceleration.x = sample.accel.x();
+  m.linear_acceleration.y = sample.accel.y();
+  m.linear_acceleration.z = sample.accel.z();
+  m.angular_velocity.x = sample.gyro.x();
+  m.angular_velocity.y = sample.gyro.y();
+  m.angular_velocity.z = sample.gyro.z();
+  m.orientation_covariance[0] = -1.0;  // no orientation in this message
+  return m;
 }
 
 inline nav_msgs::msg::Odometry odometry(double t, const kestrel::Vec3& p, const kestrel::Quat& q,
