@@ -188,6 +188,8 @@ const std::pair<const char*, SensorField> kSensorKeys[] = {
     {"drag_sigma", &SensorSpec::drag_sigma},       {"range_sigma", &SensorSpec::range_sigma},
     {"airspeed_sigma", &SensorSpec::airspeed_sigma}, {"flow_sigma", &SensorSpec::flow_sigma},
     {"flow_min_range", &SensorSpec::flow_min_range}, {"flow_max_range", &SensorSpec::flow_max_range},
+    {"terrain_map_error", &SensorSpec::terrain_map_error}, {"terrain_map_length", &SensorSpec::terrain_map_length},
+    {"terrain_map_cell", &SensorSpec::terrain_map_cell}, {"terrain_map_shift", &SensorSpec::terrain_map_shift},
     {"radar_rate", &SensorSpec::radar_rate},       {"radar_range", &SensorSpec::radar_range},
     {"radar_sigma", &SensorSpec::radar_sigma},     {"radar_angle_sigma", &SensorSpec::radar_angle_sigma},
     {"radar_mount_error", &SensorSpec::radar_mount_error},
@@ -1104,6 +1106,15 @@ Scenario Scenario::fromConfig(const Config& c) {
     require(lidar.lidar_mount_error >= 0.0 && lidar.lidar_mount_error <= 10.0, "lidar_mount_error must be in [0, 10] degrees");
   }
   require(!s.lidar_odometry || s.sensors.lidar_sigma > 0.0, "lidar_odometry needs a lidar_sigma above 0");
+  for (const SensorSpec& map : {s.sensors, s.truth_sensors}) {
+    require(map.terrain_map_error >= 0.0 && map.terrain_map_error <= 100.0, "terrain_map_error must be in [0, 100] m");
+    require(map.terrain_map_length >= 10.0 && map.terrain_map_length <= 100000.0, "terrain_map_length must be in [10, 100000] m");
+    require(map.terrain_map_cell >= 0.0 && map.terrain_map_cell <= 1000.0, "terrain_map_cell must be in [0, 1000] m");
+    require(map.terrain_map_shift >= 0.0 && map.terrain_map_shift <= 500.0, "terrain_map_shift must be in [0, 500] m");
+  }
+  // The filter learns what the map has wrong as a height error, and needs one stated to have room for what the posts miss.
+  require(s.sensors.terrain_map_cell == 0.0 || s.sensors.terrain_map_error > 0.0, "terrain_map_cell needs a terrain_map_error above 0: a map with gaps has a height error too");
+  require(!s.gnss_tight || !s.terrain_nav || s.sensors.terrain_map_error == 0.0, "terrain_nav cannot learn a terrain_map_error together with gnss_tight");
   for (const SensorSpec& radar : {s.sensors, s.truth_sensors}) {
     require(radar.radar_rate >= 1.0 && radar.radar_rate <= radar.imu_rate, "radar_rate must be from 1 Hz to imu_rate");
     require(radar.radar_range > 1.0 && radar.radar_range <= 1000.0, "radar_range must be in (1, 1000] m");

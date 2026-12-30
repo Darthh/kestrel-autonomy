@@ -119,4 +119,4 @@ To repeat it, unpack the sample (861 MB) into `data/vpair` and run `python -m ke
 - **Over open water it has nothing to go by.** The drone notices and turns back, always within the uncertainty it states. All 12 flights come home, 6 m from the pad on average and 29 m at worst.
 - **A camera that is mounted badly contradicts the IMU** whenever the drone brakes hard. For those seconds it is left out (`camera_doubted`), and then used again. That happened in 1 of 12 flights with a mount 0.5° off.
 - **It is a little too sure of itself.** The shift between the two photos is a steady error, and the filter is not told about it.
-- **Houses and trees are flat.** They are in the photo but not in the elevation, so they give no parallax and hide nothing. The drone's elevation map is also the very surface that the frames are made from.
+- **Houses and trees are flat.** They are in the photo but not in the elevation, so they give no parallax and hide nothing. The drone's elevation map is also the very surface that the frames are made from, unless [`terrain_map_error`](REFERENCE.md#terrain-maps-that-are-wrong) makes it a worse one.
