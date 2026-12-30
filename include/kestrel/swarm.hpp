@@ -117,6 +117,9 @@ struct SwarmResult {
   };
   std::vector<Encounter> encounters;
   std::optional<double> formation_rms, formation_worst;  // m the drones were off their places in the shape
+  // gps_jammers_known = 0: how far off the worst of the drones has the jammer in the end, m, and when the last of them found it, s.
+  // Nothing if any of them does not know where it is.
+  std::optional<double> jammer_error, jammer_found;
   double link_delivery = 0.0;   // share of swarm messages delivered under link_budget; 0 without it
   // What the run is scored from (scoring.hpp).
   std::vector<int> lane_done_by;     // -1: unfinished

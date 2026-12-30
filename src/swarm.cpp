@@ -1743,6 +1743,21 @@ void SwarmWorld::placeVehicles(const std::vector<Vec2>& positions) {
 
 SwarmResult SwarmWorld::result() const {
   SwarmResult result;
+  if (!im_->s.gps_jammers_known && !im_->s.gps_jammers.empty()) {
+    result.jammer_error = result.jammer_found = 0.0;
+    for (std::size_t i = 0; i < im_->un; ++i) {
+      const auto& found = im_->agents[i]->foundJammer();
+      if (!found) {
+        result.jammer_error.reset();
+        result.jammer_found.reset();
+        break;
+      }
+      double off = std::numeric_limits<double>::infinity();
+      for (const Zone& z : im_->s.gps_jammers) off = std::min(off, static_cast<double>((z.center - found->at).norm()));
+      result.jammer_error = std::max(*result.jammer_error, off);
+      result.jammer_found = std::max(*result.jammer_found, im_->jammer_found[i]);
+    }
+  }
   result.lanes = static_cast<int>(im_->lanes.size());
   result.lanes_done = static_cast<int>(std::count_if(im_->done_by.begin(), im_->done_by.end(), [](int a) { return a >= 0; }));
   result.duplicate_lanes = im_->duplicates;

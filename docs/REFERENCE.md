@@ -628,11 +628,46 @@ The traffic sample (`scenarios/traffic/mission_bay_adsb.csv`) is synthetic, writ
 
 ## Electronic warfare
 
-Jammers and spoofers are circles on the map with optional start and end times (`gps_jammers = 200 0 110@60-180`). Inside a GPS jammer the receiver loses lock. Inside a spoofer its fix walks east from the moment it entered, and the CUSUM test against the GPS-free filter has to catch it. Inside a radio jammer a drone neither sends nor hears swarm messages, beacons or ranges.
+Jammers and spoofers are circles on the map with optional start and end times (`gps_jammers = 200 0 110@60-180`). Inside a GPS jammer the receiver loses lock, or [fades out by signal strength](#gps-jamming-by-signal-strength). Inside a spoofer its fix walks east from the moment it entered, and the CUSUM test against the GPS-free filter has to catch it. Inside a radio jammer a drone neither sends nor hears swarm messages, beacons or ranges.
 
 The command link is attacked too: command injection, replay and a ground-station hijack against `kestrel_mavlink --autopilot`, which MAVLink 2 signing stops (see [MAVLink ground station](#ros-2-px4-and-foxglove)).
 
 Jammers whose position is known (from intelligence, or an earlier sortie) are a cost layer for the planner: a metre inside one costs four metres outside (`jam_cost = 3`). A* routes transit legs around a jammer when the detour is cheaper, and line-of-sight shortcutting may not spend more metres inside it than the grid path did. Survey rows are flown as planned, jammer or not. In `ew_transit`, a jammer between home and the survey area costs the drone 37 s without GPS when it flies straight through (`ew_transit_unrouted`). The routed version loses GPS for 0 s and flies 6.5 s longer.
+
+### GPS jamming by signal strength
+
+By default GPS is perfect up to the edge of a jammer's circle and gone inside. With `gnss_jamming = 1` (it needs `gnss_pseudorange = 1`) the circle becomes a power ([`jamming.hpp`](../include/kestrel/jamming.hpp)):
+
+- **The jammer** is as strong as it takes for a receiver at the edge of its circle, with nothing between, to lose a satellite 45° up. Its signal falls with the square of the distance, and the worst hill or building in the way costs a knife-edge loss. How the antenna happens to look at it adds 2 dB (1σ), which changes every 30 m of flight.
+- **Each satellite** stands 40 to 46 dB-Hz over the noise, the higher the better. The receiver loses one below 28 dB-Hz and finds it again above 33. So the low ones go first, about one and a half times as far out as the circle.
+- **The ranges** get as rough as those of a textbook receiver: 1.5 m at 44 dB-Hz, 10 m at 28. The receiver measures this, so the filter is told.
+- **The drone notices** long before GPS is gone: `gps_jamming` in the events, when the noise is 3 dB over the usual.
+
+| [`jammer_fades`](../scenarios/jammer_fades.cfg), 30 flights each | Circle | By strength |
+| --- | --- | --- |
+| Without a GPS fix, median | 74 s | 99 s |
+| Worst error, median flight | 3.7 m | 7.1 m |
+| Worst error of all | 6.1 m | 10.7 m |
+| NEES (3 is ideal) | 3.0 | 3.3 |
+
+Hills help. On a survey of the same place flown 25 m over the ground, a drone was without GPS for 245 s in flat country and for 120 s among hills 25 m high.
+
+### Finding the jammer
+
+With `gps_jammers_known = 0` nobody tells the drones where the jammers are. Each notes every 50 m how loud it hears the jamming, tells the others by radio, and works out for itself where it comes from. Loudness has no direction, and the power is not known either: along a straight line a jammer to the left sounds like one to the right. So a drone tries every place on a grid, asks of each how well some power would explain all that was heard, and names a place only when the others are ruled out (to within 100 m, 1σ). Hills muffle the jammer on some of the ways, and the drone reckons with those on its own map. Routes then go round the place as round a known jammer. `jammer_found` is in the events, and the place in `summary.json` or `swarm.json`.
+
+| One jammer in a survey of 800 by 900 m, 12 flights each | Known to the first drone after | Off in the end, rms | Within 3σ |
+| --- | --- | --- | --- |
+| 1 drone | 338 s | 54 m | 12 of 12 |
+| 2 drones | 78 s | 13 m | 24 of 24 |
+| **3 drones** | **71 s** | **9 m** | 36 of 36 |
+| 5 drones | 71 s | 11 m | 60 of 60 |
+| 3 drones, hills 25 m high | 73 s | 9 m | 36 of 36 |
+| The same, with an elevation map as wrong as a real one | 58 s | 9 m | 30 of 36 |
+
+Two mistakes were found on the way, and each has a test now. A drone that thought of open country put a jammer among hills 98 m off and was sure of it to 20 m. And a drone that left out its oldest readings when it had too many forgot the loud ones from near the jammer, and lost it on the way home.
+
+**Limits.** One jammer that stands still on the ground: two at once, or one on a truck, do not fit one place, and the drones then say nothing or grow unsure. With a wrong elevation map they are somewhat too sure of themselves. The jammer is plain noise; there is no pulsed or sweeping one, and no antenna that turns its back on it. The figures are those of textbooks and of no real receiver. Without `gnss_pseudorange` the circle stays a circle, on the map of the live station too.
 
 ### Radio link budget
 
@@ -1826,6 +1861,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `gps_outages`, `vo_outages`, `link_losses` | none | Time windows such as `40-280, 400-420` |
 | `gps_glitches`, `gps_glitch_offset` | none, 80 m | Windows in which GPS reports a position offset north |
 | `gps_spoofs`, `gps_spoof_rate` | none, 0.5 m/s | Windows in which GPS walks east |
+| `gps_jammers`, `gnss_jamming`, `gps_jammers_known` | none, 0, 1 | Jammers as circles `north east radius[@from[-until]]`; 1 lets them [fade with distance and behind hills](#gps-jamming-by-signal-strength), with `gnss_pseudorange = 1`; 0 tells the drones of none, so that they have to [find them](#finding-the-jammer) |
 | `gnss_pseudorange`, `gnss_satellites`, `gnss_range_sigma`, `raim` | 0, 8, 1 m, 1 | Pseudorange-level GNSS with RAIM instead of a noisy position |
 | `gnss_tight`, `gnss_rate_sigma` | 0, 0.05 m/s | Tightly coupled GNSS: the filter fuses pseudoranges and their rates itself, with receiver clock bias and drift states; RAIM tests the innovations (needs `gnss_pseudorange`) |
 | `gnss_orbits` | 0 | Satellites move along circular orbits (GPS radius and period) instead of standing still |
