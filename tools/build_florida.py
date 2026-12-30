@@ -1,6 +1,6 @@
 """Build Florida Sim, the KestrelBeam map from Homestead in Florida to Havana in Cuba: 248 km east to west and 296 km north to south.
 
-Run python tools/build_florida.py DIRECTORY [STAGE ...] to cache the source data in DIRECTORY: about 2 GB, and 80 GB of rasters. It
+Run python tools/build_florida.py DIRECTORY [STAGE ...] to cache the source data in DIRECTORY: about 2 GB, and 175 GB of rasters, which can go afterwards. It
 takes about an hour. Nearly all of the map is sea, so only the tiles where people live get files of their own, and the land is worked
 through in squares of 8 km by the same steps as San Diego's (build_beam_city.py, build_beam_detail.py). Requires what those need.
 """

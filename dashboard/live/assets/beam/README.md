@@ -72,7 +72,7 @@ The `.bin` files are deflated and hold 16-bit words after a head of 32-bit count
 
 There is no lidar here. Pitched roofs are given to a share of the houses, trees in Florida are read off the infrared photo with guessed heights, and trees in Cuba stand at random where it is green. The heights of bridges are not measured either: the road runs from bank to bank at about 5 m, and rises to the published clearance at the known humps, such as the Seven Mile Bridge's. The [landmarks](../../../../tools/beam_landmarks/florida.py) are modelled by hand on mapped outlines and photos at published heights, in less detail than San Diego's. The aircraft on the ramps are types that fly there, not a record of a day.
 
-[Build script](../../../../tools/build_florida.py): `python tools/build_florida.py CACHE_FOLDER`. It downloads about 2 GB and takes about an hour.
+[Build script](../../../../tools/build_florida.py): `python tools/build_florida.py CACHE_FOLDER`. It downloads about 2 GB, makes 175 GB of rasters and takes about an hour.
 
 ## Licences
 
