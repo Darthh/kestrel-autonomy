@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
 import json
 import math
 import subprocess
@@ -19,11 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import matplotlib
 import numpy as np
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
@@ -189,7 +186,7 @@ def analyze_run(cfg: dict, out_dir: Path) -> tuple[dict, dict[str, np.ndarray]]:
         overconf, exit_samples = 0, 0
 
     mid_mask = np.abs(along - 0.5 * STREET_LEN) <= 5.0
-    mid_vis = float(np.mean([by_t.get(round(float(tt), 3), np.nan) for tt in t[mid_mask]])) if np.any(mid_mask) else float("nan")
+    mid_vis = [by_t[k] for k in (round(float(tt), 3) for tt in t[mid_mask]) if k in by_t]  # the sky is logged less often than the flight
 
     row = {
         **cfg,
@@ -197,7 +194,7 @@ def analyze_run(cfg: dict, out_dir: Path) -> tuple[dict, dict[str, np.ndarray]]:
         "end_time": summary["end_time"],
         "visible_min": int(vis_count.min()) if len(vis_count) else -1,
         "visible_mean": round(float(vis_count.mean()), 2) if len(vis_count) else -1.0,
-        "visible_mid": round(mid_vis, 2) if math.isfinite(mid_vis) else None,
+        "visible_mid": round(float(np.mean(mid_vis)), 2) if mid_vis else None,
         "outage_s": round(outage_s, 2),
         "peak_pred_h_rms_m": round(float(pred_h_rms.max()), 3),
         "mean_obs_h_err_m": round(float(err_h.mean()), 3),
@@ -234,6 +231,10 @@ def build_cases(quick: bool) -> list[dict]:
 
 
 def plot_results(plotted: list[tuple[str, dict[str, np.ndarray]]], out_path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     fig, (ax_err, ax_vis) = plt.subplots(2, 1, figsize=(9.5, 6.5), sharex=True)
     for label, s in plotted:
         ax_err.plot(s["along"], s["err_h"], label=f"{label} observed error")
@@ -262,6 +263,8 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1, help="Simulation seed")
     parser.add_argument("--quick", action="store_true", help="Run the 4 core conditions only")
     args = parser.parse_args()
+    if importlib.util.find_spec("matplotlib") is None:
+        parser.error("the plot needs matplotlib: pip install matplotlib")
 
     sim = args.sim or find_sim("kestrel_sim")
     args.out.mkdir(parents=True, exist_ok=True)

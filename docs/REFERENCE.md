@@ -1096,16 +1096,18 @@ Simulation can only show the filter agrees with its own models. To test it again
 
 EuRoC has no GPS, barometer or magnetometer, so position fixes, height and heading are synthesised from the motion-capture truth plus noise. Velocity aiding is either synthesised the same way, or measured by real stereo visual odometry from the sequence's cameras (below). **The IMU data is real**, so this tests the strapdown model, bias estimation and, above all, whether the covariance is honest about real inertial errors. Each mode runs over 10 seeds of aiding noise.
 
+The 95 % band is that of the average of ten independent flights. The seeds change only the aiding, not the IMU log. So the ten free-inertial flights all drift the same way: their figures, marked \*, say how long that shared error stayed inside the band and are no test of consistency.
+
 | IMU noise model | Mode | Horizontal RMSE | Worst | Average NEES (ideal 3) | Time in 95 % band |
 | --- | --- | --- | --- | --- | --- |
 | Datasheet | Aided throughout | 0.039 m | 0.12 m | 4.93 | 58 % |
 | Datasheet | Position fixes stop at 15 s | 0.209 m | 0.62 m | 7.45 | 25 % |
-| Datasheet | Free-inertial after 15 s | 41.2 m | 93.9 m | 57.8 | 14 % |
+| Datasheet | Free-inertial after 15 s | 41.2 m | 93.9 m | 57.8 | 14 % \* |
 | Datasheet × 8 | Aided throughout | 0.032 m | 0.12 m | 3.20 | 91 % |
 | Datasheet × 8 | Position fixes stop at 15 s | 0.124 m | 0.30 m | 3.47 | 88 % |
-| Datasheet × 8 | Free-inertial after 15 s | 27.7 m | 84.9 m | 2.67 | 83 % |
+| Datasheet × 8 | Free-inertial after 15 s | 27.7 m | 84.9 m | 2.67 | 83 % \* |
 
-With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out ([simulated here](#realistic-imu-errors)). Inflating all four IMU noise terms by 8× makes the filter consistent in every mode, and also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor.
+With the datasheet's noise figures the filter is **overconfident** on real data, badly so in free-inertial flight. Real MEMS errors include scale factor, axis misalignment, vibration and temperature effects that a white-noise-plus-random-walk model leaves out ([simulated here](#realistic-imu-errors)). Inflating all four IMU noise terms by 8× makes the filter consistent in both aided modes and brings the free-inertial NEES near 3. It is also *more accurate*, because the filter stops over-trusting its own prediction. VIO systems commonly inflate EuRoC's datasheet figures by a similar or larger factor.
 
 The factor was chosen on `V1_02_medium` and does not carry over. On `V1_01_easy` (145 s, same IMU and room, gentler flight), 10 seeds:
 
@@ -1115,7 +1117,7 @@ The factor was chosen on `V1_02_medium` and does not carry over. On `V1_01_easy`
 | Datasheet | Position fixes stop at 15 s | 0.443 m | 1.20 m | 12.5 | 16 % |
 | Datasheet × 8 | Aided throughout | 0.048 m | 0.13 m | 6.52 | 38 % |
 | Datasheet × 8 | Position fixes stop at 15 s | 0.409 m | 0.95 m | 9.15 | 32 % |
-| Datasheet × 8 | Free-inertial after 15 s | 163 m | 613 m | 2.65 | 83 % |
+| Datasheet × 8 | Free-inertial after 15 s | 163 m | 613 m | 2.65 | 83 % \* |
 
 At 8× the filter is still overconfident with aiding on this sequence; three seeds put the consistent factor between 16× (aided ANEES 3.99, denied 6.56) and 32× (3.12 and 4.26). A single white-noise inflation is standing in for errors (vibration, scale factor, timing) whose size depends on the flight, so the 8× default is a starting point, not a calibration.
 
@@ -1441,7 +1443,7 @@ Light and dark themes follow the system setting, with a toggle. The three series
 | Real data, learning, HIL, export, traceability (pytest) | EuRoC replay accuracy and consistency, with synthetic and real stereo VO (skipped until the data is fetched), and the streaming ZIP reader; the Gymnasium environment passes Gymnasium's checks, its rewards add up to the episode score, and the shielded policy never comes down away from home; device estimates equal the desktop filter's, corrupted frames are dropped; MCAP topics, counts and NED-to-ENU; the requirements table resolves. | [`tools/tests/`](../tools/tests) |
 | CI | Build with warnings on, run both suites and the allocation gate, fly 440 Monte Carlo runs plus the studies, deploy the dashboard. | [`ci.yml`](../.github/workflows/ci.yml) |
 | Quality CI | GCC and Clang builds; clang-tidy (warnings are errors); 60 s of libFuzzer per target; Cortex-M7 cross-compile. | [`quality.yml`](../.github/workflows/quality.yml) |
-| After-merge CI | The slowest checks, on `main` only: MSVC and AppleClang builds; ASan + UBSan over the C++ tests; coverage (91.6 % of lines, 95.7 % of functions in `src`, `include`, `apps` and `firmware`). | [`after-merge.yml`](../.github/workflows/after-merge.yml) |
+| After-merge CI | The slowest checks, on `main` only: MSVC and AppleClang builds; the learned pilot, and an aircraft fitted to a real flight, which need PyTorch and a downloaded log; ASan + UBSan over the C++ tests; coverage (91.6 % of lines, 95.7 % of functions in `src`, `include`, `apps` and `firmware`). | [`after-merge.yml`](../.github/workflows/after-merge.yml) |
 | ROS 2 CI | Build in `ros:jazzy`, fly the survey over ROS topics with `launch_testing`, build the PX4 bridge against `px4_msgs`. | [`ros2.yml`](../.github/workflows/ros2.yml) |
 | PX4 SITL CI | Build PX4 v1.15.4, exporting the barometer and SIH's ground truth over DDS, and the XRCE-DDS agent; have PX4's SIH simulator take off on GPS, fly a lawnmower with GPS denied on Kestrel's estimate and land; score Kestrel and EKF2 against SIH's truth. | [`px4.yml`](../.github/workflows/px4.yml) |
 | Live ground station CI | Build the WebAssembly module with `emcmake` and smoke-test a session (commands, behavior tree, export, rewind) in Node. | [`ci.yml`](../.github/workflows/ci.yml) |

@@ -13,8 +13,8 @@ class SensorProfile:
     rate_hz: float
     accel_noise: float
     gyro_noise: float
-    accel_bias_rw: float
-    gyro_bias_rw: float
+    accel_bias_rw: float | None  # None: the log was too short to show any drift
+    gyro_bias_rw: float | None
     accel_bias_instability: float = 0.0
     gyro_bias_instability: float = 0.0
     clock_bias_s: float = 0.0
@@ -24,13 +24,9 @@ class SensorProfile:
     metadata: dict = field(default_factory=dict)
 
     def to_scenario_overrides(self) -> list[str]:
-        """Format profile as kestrel_sim --set key=value overrides."""
-        return [
-            f"accel_noise={self.accel_noise:.8g}",
-            f"gyro_noise={self.gyro_noise:.8g}",
-            f"accel_bias_rw={self.accel_bias_rw:.8g}",
-            f"gyro_bias_rw={self.gyro_bias_rw:.8g}",
-        ]
+        """Format profile as kestrel_sim --set key=value overrides. An unknown drift is left at the simulator's default."""
+        keys = ("accel_noise", "gyro_noise", "accel_bias_rw", "gyro_bias_rw")
+        return [f"{key}={value:.8g}" for key in keys if (value := getattr(self, key)) is not None]
 
 
 def save_profile(profile: SensorProfile, path: Path, *, allow_overwrite: bool = False) -> Path:

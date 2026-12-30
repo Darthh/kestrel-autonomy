@@ -110,7 +110,11 @@ jobs:
         if: failure()
         with:
           name: fuzz-crashes
-          path: crash-*
+          path: |
+            crash-*
+            leak-*
+            oom-*
+            timeout-*
 
   embedded:
     name: Cortex-M7 firmware build

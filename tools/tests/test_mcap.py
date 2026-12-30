@@ -31,12 +31,15 @@ def test_export_has_every_topic_with_the_right_counts(tmp_path):
 
 def test_a_saved_run_of_any_scenario_file_exports_with_its_no_fly_zones(tmp_path, monkeypatch):
     mine = tmp_path / "mine.cfg"
-    mine.write_text("name = my own flight\nsurvey = 60 0 100 30\nno_fly_zones = 40 60 12, 40 -60 10@30\n")
+    mine.write_text("name = my own flight\nsurvey = 60 0 100 30\nno_fly_zones = 40 60 12, 40 -60 10@30\nhome = 30 -20\nfence_radius = 400\n")
     runner.run(str(mine), 1, tmp_path)
     monkeypatch.chdir(tmp_path)
     assert mcap_export.main([str(tmp_path / "mine" / "1")]) == 0
     scene = read(tmp_path / "my own flight_1.mcap")["/scene"][0]["entities"]
     assert [e["id"] for e in scene] == ["route", "fence", "no_fly_0", "no_fly_1"]
+    route, fence = (e["lines"][0]["points"] for e in scene[:2])
+    assert route[0] == route[-1] == {"x": -20.0, "y": 30.0, "z": 40.0}  # home, east then north
+    assert all(math.isclose(math.hypot(p["x"] + 20.0, p["y"] - 30.0), 400.0) for p in fence)
 
 
 def test_unknown_numeric_columns_flow_through(tmp_path):

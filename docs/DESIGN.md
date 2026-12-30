@@ -141,7 +141,7 @@ The ADIS16448 datasheet densities (gyro $1.70 \times 10^{-4}\ \mathrm{rad/s/\sqr
 | 5 | 3.35 | 3.97 | 4.56 |
 | 8 | 3.20 | 3.47 | 2.67 |
 
-$k = 8$ puts all three modes inside the band most of the time, and it lowers the error too (free-inertial RMSE 41 m → 28 m). The extra process noise lets the aiding correct attitude and bias errors that a too-confident prediction would wave away.
+$k = 8$ puts both aided modes inside the band most of the time, and brings free-inertial flight near 3; there the ten seeds share one IMU log and drift the same way, which cannot test the band. It lowers the error too (free-inertial RMSE 41 m → 28 m). The extra process noise lets the aiding correct attitude and bias errors that a too-confident prediction would wave away.
 
 ## ROS 2 timing
 

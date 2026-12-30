@@ -88,3 +88,13 @@ def test_published_scores_are_what_the_scorer_gives():
 def test_the_pages_show_the_published_tables():
     for page, text in score.pages(PUBLISHED).items():
         assert page.read_text(encoding="utf-8") == text, f"run python benchmarks/score.py to bring {page.name} up to date"
+
+
+def test_px4_refuses_what_a_flight_without_the_camera_ignores(monkeypatch, tmp_path, capsys):
+    import px4_gazebo
+    monkeypatch.setattr(px4_gazebo, "start", lambda *_: pytest.fail("flew anyway"))
+    for option in (("--seed", "2"), ("--lens-cover", "60-70"), ("--stale-window", "60-70"), ("--relocalize-at", "5")):
+        monkeypatch.setattr(sys, "argv", ["px4_gazebo.py", str(tmp_path), "survey", *option])
+        with pytest.raises(SystemExit):
+            px4_gazebo.main()
+        assert "need gps_loss" in capsys.readouterr().err

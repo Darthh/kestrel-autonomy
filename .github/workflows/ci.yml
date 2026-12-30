@@ -56,8 +56,9 @@ jobs:
             run: python -m pytest -v tools/tests/test_scenarios.py
           - name: Swarm regression (3 seeds per scenario)
             run: python -m pytest -v tools/tests/test_swarm.py
+          # ArduPilot's log is a new one after each of its own test runs, so a deploy does not wait for it: quality.yml flies it.
           - name: All other Python tests
-            run: python -m pytest -v --ignore=tools/tests/test_scenarios.py --ignore=tools/tests/test_swarm.py
+            run: python -m pytest -v --ignore=tools/tests/test_scenarios.py --ignore=tools/tests/test_swarm.py --deselect=tools/tests/test_flightlog.py::test_kestrel_follows_ardupilots_ekf_on_an_autotest_flight
     steps:
       - uses: actions/checkout@v7
 

@@ -8,6 +8,11 @@ from .allan_variance import fit_allan_parameters, overlapping_allan_deviation
 from .sensor_profiles import SensorProfile
 
 
+def _drift(fits: list[dict]) -> float | None:
+    """The middle axis's random walk, or None when most axes show none."""
+    return float(np.median([f["random_walk"] or 0.0 for f in fits])) or None
+
+
 def calibrate_stationary(imu: np.ndarray, rate_hz: float, *, name: str = "calibrated",
                          source_sha256: str = "", frozen: bool = True) -> SensorProfile:
     """Fit per-axis Allan deviation on a stationary log and return conservative per-sample noise terms."""
@@ -25,8 +30,8 @@ def calibrate_stationary(imu: np.ndarray, rate_hz: float, *, name: str = "calibr
         rate_hz=float(rate_hz),
         accel_noise=accel_noise,
         gyro_noise=gyro_noise,
-        accel_bias_rw=float(np.median([f["random_walk"] for f in accel_fits])),
-        gyro_bias_rw=float(np.median([f["random_walk"] for f in gyro_fits])),
+        accel_bias_rw=_drift(accel_fits),
+        gyro_bias_rw=_drift(gyro_fits),
         accel_bias_instability=float(np.median([f["bias_instability"] for f in accel_fits])),
         gyro_bias_instability=float(np.median([f["bias_instability"] for f in gyro_fits])),
         frozen=frozen,

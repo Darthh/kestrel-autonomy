@@ -25,8 +25,10 @@ def overlapping_allan_deviation(data: np.ndarray, rate_hz: float, taus: np.ndarr
     return ms * dt, adev
 
 
-def fit_allan_parameters(taus: np.ndarray, adev: np.ndarray) -> dict[str, float]:
-    """Extract white noise (N at tau=1 s), bias instability (B), and random walk (K at tau=3 s)."""
+def fit_allan_parameters(taus: np.ndarray, adev: np.ndarray) -> dict[str, float | None]:
+    """Extract white noise (N at tau=1 s), bias instability (B), and random walk (K at tau=3 s).
+
+    The random walk is None when the curve never rises: the log is too short to show any."""
     taus = np.asarray(taus, dtype=float)
     adev = np.asarray(adev, dtype=float)
     if taus.ndim != 1 or adev.shape != taus.shape or len(taus) < 3 or np.any(taus <= 0.0) or np.any(adev < 0.0):
@@ -38,7 +40,9 @@ def fit_allan_parameters(taus: np.ndarray, adev: np.ndarray) -> dict[str, float]
     k_idx = int(np.argmin(np.abs(slopes - 0.5)))
     white_noise = float(adev[n_idx] * np.sqrt(taus[n_idx]))
     bias_instability = float(np.min(adev) / 0.664)  # standard IEEE factor for flicker floor
-    random_walk = float(adev[k_idx] * np.sqrt(3.0 / taus[k_idx]))
+    # The last points of a short log wander: pure white noise ends 1.3 times above its lowest point in 1 log of 100, hardly ever 1.5.
+    rises = np.max(adev[np.argmin(adev):]) > 1.5 * np.min(adev)
+    random_walk = float(adev[k_idx] * np.sqrt(3.0 / taus[k_idx])) if rises else None
     return {
         "white_noise": white_noise,
         "bias_instability": bias_instability,

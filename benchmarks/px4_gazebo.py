@@ -1,6 +1,7 @@
 """PX4's own autopilot in Gazebo on the survey: EKF2, its navigator and its controllers on the stock x500.
 
-    python benchmarks/px4_gazebo.py OUT survey|gps_loss|survey_fast [--seed N]
+    python benchmarks/px4_gazebo.py OUT survey|survey_fast
+    python benchmarks/px4_gazebo.py OUT gps_loss [--seed N] [--lens-cover 60-70] [--stale-window 90-100] [--relocalize-at 80]
 
 Needs Docker, pymavlink and pyulog. Runs the px4io/px4-sitl-gazebo image named in IMAGE, headless and with nothing changed but the
 wind, the cruise speed and, for a GPS loss, the camera's velocity that both autopilots are given. The truth is what Gazebo
@@ -185,9 +186,10 @@ def vision_health(log, lens_cover=None, stale_window=None):
 
 
 def read_log(path, origin, camera, lens_cover=None, stale_window=None):
-    """Truth, estimate and rotor energy from PX4's log, in metres from the world's origin."""
+    """Truth, estimate and rotor energy from PX4's log, in metres from the world's origin, and what PX4 made of the camera."""
     from pyulog import ULog
     log = {d.name: d.data for d in ULog(str(path)).data_list if d.multi_id == 0}
+    health = None
     if camera:  # or the flight would say nothing about flying on it
         health = vision_health(log, lens_cover=lens_cover, stale_window=stale_window)
         assert health["ev_mean"] > 0.5, "PX4 did not use the camera's velocity"
@@ -206,18 +208,21 @@ def read_log(path, origin, camera, lens_cover=None, stale_window=None):
     height += (truth["z"][:50].mean() - height[:50].mean())
     return np.column_stack([t, across("truth", truth, "x", "ref_lat", origin[0]), across("truth", truth, "y", "ref_lon", origin[1]), truth["z"] - truth["z"][:50].mean(),
                             across("guess", guess, "x", "ref_lat", origin[0]), across("guess", guess, "y", "ref_lon", origin[1]), height,
-                            np.interp(t, tm, used)])
+                            np.interp(t, tm, used)]), health
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out", type=Path)
     parser.add_argument("case", choices=("survey", "gps_loss", "survey_fast"))
-    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=None, help="of the camera's errors (default 1)")
     parser.add_argument("--lens-cover", default=None, help="START-END seconds where vision quality drops to 0")
     parser.add_argument("--stale-window", default=None, help="START-END seconds where frames arrive >0.5 s late")
     parser.add_argument("--relocalize-at", type=float, default=None, help="seconds at which reset_counter increments")
     args = parser.parse_args()
+    if args.case != "gps_loss" and any(v is not None for v in (args.seed, args.lens_cover, args.stale_window, args.relocalize_at)):
+        parser.error(f"{args.case} flies without the camera, so --seed, --lens-cover, --stale-window and --relocalize-at need gps_loss")
+    seed = 1 if args.seed is None else args.seed
     lens_cover = _parse_window(args.lens_cover)
     stale_window = _parse_window(args.stale_window)
     speed = 100 if args.case == "survey_fast" else 1
@@ -225,7 +230,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         start(folder, speed)
         try:
-            pilot = Pilot(args.seed, camera=args.case == "gps_loss",
+            pilot = Pilot(seed, camera=args.case == "gps_loss",
                           lens_cover=lens_cover, stale_window=stale_window, relocalize_at=args.relocalize_at)
             assert pilot.pump(120, lambda: pilot.position is not None), "no position from PX4"
             for message in (mav.MAVLINK_MSG_ID_HIL_STATE_QUATERNION, mav.MAVLINK_MSG_ID_ATTITUDE):
@@ -258,13 +263,17 @@ def main():
             docker("cp", f"{NAME}:{found}", str(log))
             docker("rm", "-f", NAME)
         args.out.mkdir(parents=True, exist_ok=True)
-        case = args.case if args.case != "gps_loss" else f"gps_loss-seed{args.seed}"
+        case = args.case if args.case != "gps_loss" else f"gps_loss-seed{seed}"
         (args.out / f"PX4-Gazebo.{case}.ulg").write_bytes(log.read_bytes())
-        rows = read_log(log, origin, args.case == "gps_loss", lens_cover=lens_cover, stale_window=stale_window)
+        rows, vision = read_log(log, origin, args.case == "gps_loss", lens_cover=lens_cover, stale_window=stale_window)
+    windows = {}
+    if lens_cover or stale_window:  # the share of the time that PX4 fused the camera's velocity, during and after each
+        windows["vision"] = vision
+        print("PX4 on the camera:", vision, flush=True)
     every = 0.5 if lost else 0.2
     keep = np.unique(np.searchsorted(rows[:, 0], np.arange(rows[0, 0], rows[-1, 0], every)))
     save(args.out, "PX4-Gazebo", case, ["t", "n", "e", "d", "en", "ee", "ed", "wh"], rows[keep].round(3).tolist(), gps_lost_s=lost, done_s=done,
-         outcome="reached the last corner" if done else "did not finish", events=pilot.text[-40:], times_real_time=round(factor, 2))
+         outcome="reached the last corner" if done else "did not finish", events=pilot.text[-40:], times_real_time=round(factor, 2), **windows)
 
 
 if __name__ == "__main__":

@@ -64,6 +64,8 @@ def test_public_pages(tmp_path):
     assert catalog["pricing"]["price"] == 0
     assert all(item["price"] == 0 for item in catalog["pricing"]["products"])
     assert catalog["rateLimit"]["maxRpcBodyBytes"] == 16 * 1024
+    guests = re.search(r'"GUESTS".*"limit": (\d+), "period": 60', (dashboard.runner.ROOT / "wrangler.jsonc").read_text(encoding="utf8"))
+    assert catalog["rateLimit"]["requestsPerMinute"] == int(guests[1]) and f"{guests[1]} times a minute" in catalog["rateLimit"]["policy"]
     assert catalog["mcp"]["url"] == discovery.SITE + "/mcp"
     assert catalog["mcp"]["discovery"] == discovery.SITE + "/.well-known/mcp.json"
     assert catalog["a2a"]["agentCard"] == discovery.SITE + "/.well-known/agent-card.json"

@@ -79,7 +79,7 @@ def test_the_measured_profiles_fly(name, tmp_path):
 def test_a_real_flight_if_it_has_been_downloaded():
     logs = sorted((runner.ROOT / "data" / "flightlogs").glob("*.ulg"))
     if not logs:
-        pytest.skip("python -m kestrel_tools.flightlog downloads one")
+        pytest.skip("python -m kestrel_tools.flightlog --sample px4 downloads one")
     found = fitlog.fit(logs[0])
     assert 1.3 < found["keys"]["thrust_to_weight"] < 5 and 60 < found["keys"]["hover_w"] < 400
     assert 0.05 < found["keys"]["drag_k"] < 0.6 and found["drag"]["error"] < found["drag"]["generic_error"]

@@ -244,6 +244,7 @@ def load_replay(directory: Path, label: str, seed: int) -> runner.Run:
 
 def evaluate(sequence_dir: Path, out_root: Path, seeds: int = 10, filter_kind: str = "eskf") -> list[dict]:
     """Replay every mode over several seeds of aiding noise; the IMU data is the same real log each time.
+    So the free-inertial flights all drift the same way, and their `nees_inside` is no test of consistency: its band is for independent flights.
     If stereo VO has been computed (stereo_vo.py), the tuned filter also flies the aided and denied
     modes on it instead of the synthetic velocity."""
     replay = runner.find_sim("kestrel_replay")
@@ -284,7 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.evaluate:
         rows = evaluate(target, Path("runs") / "replay", args.seeds)
         for r in rows:
-            print(f"  x{r['imu_noise_scale']:<4g}{r['velocity']:10s}{r['mode']:9s} RMSE {r['rmse_h']:.3f} m  worst {r['max_h']:.3f} m  NEES in band {r['nees_inside']:.0%}  ANEES {r['anees']:.2f}")
+            band = "NEES in band" if r["mode"] != "inertial" else "(one IMU log, not independent flights) NEES in their band"
+            print(f"  x{r['imu_noise_scale']:<4g}{r['velocity']:10s}{r['mode']:9s} RMSE {r['rmse_h']:.3f} m  worst {r['max_h']:.3f} m  {band} {r['nees_inside']:.0%}  ANEES {r['anees']:.2f}")
         result = runner.ROOT / "docs" / "results" / "euroc.json"
         result.parent.mkdir(parents=True, exist_ok=True)
         others = json.loads(result.read_text(encoding="utf-8"))["rows"] if result.exists() else []
