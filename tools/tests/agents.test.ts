@@ -41,7 +41,9 @@ const message = (part: unknown) => ({ message: { messageId: "m1", contextId: "te
 
 test("discovery cards match the live MCP tool list and each A2A skill returns the same public data", async () => {
   const mcp = await (await send("/.well-known/mcp.json")).json();
-  const a2a = await (await send("/.well-known/agent-card.json")).json();
+  const card = await send("/.well-known/agent-card.json");
+  assert.equal(card.headers.get("X-Robots-Tag"), "googlebot: noindex"); // or Search Console lists it as a page left out
+  const a2a = await card.json();
   assert.equal(mcp.endpoint, site + "/mcp");
   assert.equal(a2a.supportedInterfaces[0].url, site + "/a2a");
   const { result } = await rpc("/mcp", "tools/list", {});
@@ -71,6 +73,9 @@ test("discovery cards match the live MCP tool list and each A2A skill returns th
 test("agent endpoints reject invalid requests and never use client-supplied URLs as assets", async () => {
   for (const path of ["/mcp", "/a2a"]) {
     assert.equal((await send(path)).status, 405);
+    assert.equal((await send(path, { headers: { Accept: "text/event-stream" } })).status, 405);
+    const page = await send(path, { headers: { Accept: "text/html,*/*;q=0.8" } });
+    assert.deepEqual([page.status, page.headers.get("Location")], [308, "/guide#agents"]);
     assert.equal((await send(path, { method: "POST", body: "{}" })).status, 415);
     assert.equal((await send(path, { method: "POST", headers: { ...headers, Origin: "https://unrelated.example" }, body: "{}" })).status, 403);
     assert.equal((await send(path, { method: "POST", headers, body: "x".repeat(16385) })).status, 413);
