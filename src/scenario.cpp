@@ -272,7 +272,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep", "gnss_scene_visibility", "gnss_sky_seed", "gnss_reacquire",
-      "gnss_reflection_prob", "gnss_reflection_bias",
+      "gnss_reflection_prob", "gnss_reflection_bias", "gnss_jamming", "gps_jammers_known",
       "sensor_mismatch", "truth_gnss_range_sigma", "truth_gnss_rate_sigma", "truth_gnss_multipath",
       "timing_model", "device_clock_bias", "device_clock_drift", "sample_jitter", "cpu_delay",
       "vo_drop_prob", "vo_dup_prob", "calib_change_t", "calib_vo_scale", "calib_vo_bias", "correlated_outages",
@@ -609,6 +609,9 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.avoid_predict = c.number("avoid_predict", 0.0) != 0.0;
   s.gps_jammers = parseZones(c, "gps_jammers");
   s.gps_spoofers = parseZones(c, "gps_spoofers");
+  s.gnss_jamming = integer(c, "gnss_jamming", 0, 0, 1) != 0;
+  s.gps_jammers_known = integer(c, "gps_jammers_known", 1, 0, 1) != 0;
+  require(s.gps_jammers_known || s.gnss_jamming, "gps_jammers_known = 0 needs gnss_jamming = 1: a jammer is found by how loud it is");
   s.comm_jammers = parseZones(c, "comm_jammers");
   s.air_defenses = parseZones(c, "air_defenses");
   s.ew_routing = c.number("ew_routing", 1.0) != 0.0;
@@ -1027,7 +1030,7 @@ Scenario Scenario::fromConfig(const Config& c) {
     }
   };
   need(s.gnss_scene_visibility, "gnss_scene_visibility", {"gnss_reacquire", "gnss_reflection_prob", "gnss_reflection_bias"});
-  need(s.gnss_pseudorange, "gnss_pseudorange", {"sat_faults"});
+  need(s.gnss_pseudorange, "gnss_pseudorange", {"sat_faults", "gnss_jamming"});
   need(s.airspeed, "airspeed", {"airspeed_faults"});
   need(s.ship, "ship", {"ship_turn_rate", "deck_broadcast_drop", "deck_glare_prob"});
   need(s.onboard_map || s.lidar_odometry, "onboard_map or lidar_odometry", {"lidar_motion_comp", "lidar_rings", "lidar_columns"});

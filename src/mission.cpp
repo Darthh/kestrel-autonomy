@@ -100,6 +100,7 @@ Mission::Mission(const Scenario& scenario)
     : s_(scenario), home_(scenario.home[0], scenario.home[1], 0.0), zones_(scenario.no_fly_zones),
       vtol_(scenario.airframe == "vtol" || scenario.airframe == "tailsitter"),
       external_tasks_(scenario.agents > 1 || scenario.mission_type == "track"), ship_(scenario.ship) {
+  if (!s_.gps_jammers_known) s_.gps_jammers.clear();
   // Lawnmower rows run north-south at fixed east offsets, alternating direction.
   const std::vector<Lane> lanes = surveyLanes(s_);
   for (std::size_t r = 0; r < lanes.size(); ++r) {
@@ -672,7 +673,9 @@ void Mission::updateScenario(const Scenario& scenario) {
   if (follow_ && scenario.fence_radius > follow_->reach()) throw std::invalid_argument("the fence cannot grow past the ground mapped for terrain_follow");
   const auto home = s_.home;
   const bool other_height = scenario.altitude != s_.altitude;
+  std::vector<Zone> found = std::move(s_.gps_jammers);
   s_ = scenario;
+  if (!s_.gps_jammers_known) s_.gps_jammers = std::move(found);
   s_.home = home;
   if (other_height) setHoverHeight();
   const auto same = [](const Zone& a, const Zone& b) {
@@ -682,6 +685,11 @@ void Mission::updateScenario(const Scenario& scenario) {
   // A zone that moved (a known air defence driving) invalidates the route even if none appeared.
   if (!std::equal(zones_.begin(), zones_.end(), scenario.no_fly_zones.begin(), scenario.no_fly_zones.end(), same)) zones_moved_ = true;
   zones_ = scenario.no_fly_zones;
+}
+
+void Mission::setFoundJammers(std::vector<Zone> jammers) {
+  s_.gps_jammers = std::move(jammers);
+  zones_moved_ = true;
 }
 
 std::vector<char> Mission::activeZones() const {

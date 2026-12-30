@@ -30,6 +30,9 @@ constexpr double kGroundGainDb = 10.0;    // the ground station's mast antenna, 
 double noiseFloorDbm();
 double pathLossDb(const LinkSpec& spec, double distance);
 
+// The loss over one edge, by how far it stands into the way: `v` is its height over the line of sight in units of the Fresnel zone.
+double knifeEdgeLossDb(double v);
+
 // Loss over the terrain's worst obstacle between a and b (NED, m) as a single knife edge
 // (ITU-R P.526), 0 when the first Fresnel zone is clear. shortcut: one edge, no Deygout or
 // vegetation; add more edges if long links over several ridges matter.

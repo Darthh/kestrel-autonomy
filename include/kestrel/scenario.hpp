@@ -264,6 +264,10 @@ struct Scenario {
   // receiver loses lock; inside a spoofer its fix walks east at gps_spoof_rate from the moment
   // the vehicle entered; a radio jammer blocks swarm messages to or from a vehicle inside it.
   std::vector<Zone> gps_jammers;
+  // GPS jammers by signal strength (jamming.hpp): the circle is where a receiver in the open loses its fix. Outside it the
+  // fix gets rough, and behind a hill the drone may come much closer. Needs gnss_pseudorange.
+  bool gnss_jamming = false;
+  bool gps_jammers_known = true;  // 0: nobody tells the drones where they are; they have to work it out (JammerFinder)
   std::vector<Zone> gps_spoofers;
   std::vector<Zone> comm_jammers;
   // Simulated air defense: a vehicle flying inside one draws a missile that downs it
