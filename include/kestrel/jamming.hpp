@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "kestrel/gnss.hpp"
@@ -57,7 +58,8 @@ struct FoundJammer {
 // strong one far off. So it tries every place on a grid, asks of each how well some power would explain all readings, and
 // only names a place once the others are ruled out. Several drones, or one that turns, get there.
 //
-// It takes one jammer that stands still, on the ground, in the open. Hills that hide it make it seem further off.
+// It takes one jammer that stands still on the ground. Hills between them muffle it, which the drone reckons with as its own
+// map has them.
 class JammerFinder {
  public:
   void hear(const JamReading& reading);
@@ -67,9 +69,17 @@ class JammerFinder {
   int readings() const { return static_cast<int>(readings_.size()); }
 
  private:
+  std::optional<FoundJammer> tryPlaces(const Vec2& middle, double half, int side, bool hills) const;
+  void survey(const Vec2& middle, const Terrain& map);
+  double ground(const Vec2& at) const;  // m, by the posts
+  std::pair<double, double> lossOver(const Vec3& from, const Vec3& to) const;  // dB, and its 1-sigma
+
   std::vector<JamReading> readings_;
   std::optional<FoundJammer> found_;
-  bool news_ = false;
+  bool news_ = false, hilly_ = false;
+  std::vector<float> posts_;  // m, heights on the map round posts_middle_
+  Vec2 posts_middle_ = Vec2::Zero();
+  double posts_sigma_ = 0.0;  // m, how far off the map may be
 };
 
 }  // namespace kestrel

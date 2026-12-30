@@ -882,7 +882,8 @@ struct AgentSim::State : NavChannel {
   }
   // Notes how loud the jamming is every so often, and works out from all that it and the others noted where the jammer stands.
   void findJammer(double t, double meter) {
-    constexpr double kFaint = 2.0, kLookEvery = 5.0, kMoved = 30.0;  // dB, s, m
+    constexpr double kFaint = 2.0, kMoved = 30.0;        // dB, m
+    constexpr double kLookEvery = 5.0, kThenEvery = 20.0;  // s, until it is found and after
     if (jamming_db > kFaint && mission.airborne() && (!jam_last || (jam_place.head<2>() - *jam_last).norm() > kJamSpacing)) {
       const double usual = std::pow(10.0, -jamming_db / 10.0);  // the receiver's own noise, as a share of all that it hears
       JamReading r;
@@ -894,7 +895,7 @@ struct AgentSim::State : NavChannel {
       jam_finder.hear(r);
       jam_readings.push_back(r);
     }
-    if (t - jam_looked < kLookEvery) return;
+    if (t - jam_looked < (jam_told ? kThenEvery : kLookEvery)) return;
     jam_looked = t;
     jam_finder.look(t, map);
     const auto& found = jam_finder.found();

@@ -199,6 +199,36 @@ TEST(JammerFinder, KnowsHowSureItIs) {
   EXPECT_LE(round.outside, 2);
 }
 
+TEST(JammerFinder, ReckonsWithHillsThatMuffleTheJammer) {
+  // Hills 25 m high. A drone that thinks of open country puts the jammer 100 m off here, and is sure of it to 20 m.
+  const Terrain hills(25.0, 7);
+  Zone z;
+  z.center = kThere;
+  z.radius = 250.0;
+  double squares = 0.0, spread = 0.0;
+  constexpr int kTries = 20;
+  for (int k = 0; k < kTries; ++k) {
+    Rng rng(300 + static_cast<std::uint64_t>(k));
+    JammerFinder finder;
+    for (int lane = 0; lane < 5; ++lane) {
+      for (int i = 0; i <= 18; ++i) {
+        JamReading r;
+        r.at = Vec3(50.0 * i, 150.0 * lane, -50.0);
+        r.place_sigma = 3.0;
+        r.level = 10.0 * std::log10(jammingAt(r.at, {z}, 0.0, hills)) + rng.normal(kJamFade);
+        finder.hear(r);
+      }
+    }
+    finder.look(1.0, hills);
+    ASSERT_TRUE(finder.found());
+    squares += (finder.found()->at - kThere).squaredNorm() / kTries;
+    spread += finder.found()->sigma / kTries;
+  }
+  std::printf("among hills %.0f m off (rms), said %.0f m along the worst direction\n", std::sqrt(squares), spread);
+  EXPECT_LT(std::sqrt(squares), 25.0);
+  EXPECT_LT(std::sqrt(squares), 2.0 * spread);
+}
+
 TEST(JammerFinder, DoesNotForgetWhatItHeardNearby) {
   // Five drones survey the place, and then fly home and back again far away, where they hear it only faintly.
   Rng rng(9);

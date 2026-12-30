@@ -31,8 +31,12 @@ double diffractionLossDb(const Terrain& terrain, const Vec3& a, const Vec3& b, d
     const double h = terrain.surface(q.x(), q.y()) + q.z();  // obstacle above the line of sight
     v_max = std::max(v_max, h * std::sqrt(2.0 / (wavelength * s * (1.0 - s) * d)));
   }
-  if (v_max <= -0.78) return 0.0;
-  return 6.9 + 20.0 * std::log10(std::sqrt(std::pow(v_max - 0.1, 2) + 1.0) + v_max - 0.1);
+  return knifeEdgeLossDb(v_max);
+}
+
+double knifeEdgeLossDb(double v) {
+  if (v <= -0.78) return 0.0;
+  return 6.9 + 20.0 * std::log10(std::sqrt(std::pow(v - 0.1, 2) + 1.0) + v - 0.1);
 }
 
 double jammingMw(const LinkSpec& spec, const Vec2& rx, const std::vector<Zone>& jammers, double t) {
