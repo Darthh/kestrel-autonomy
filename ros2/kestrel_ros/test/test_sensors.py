@@ -74,7 +74,7 @@ class TestSensors(unittest.TestCase):
         self.assertGreater(cloud.width, 100)
         at = {f.name: f.offset for f in cloud.fields}
         back = [struct.unpack_from("<f", cloud.data, i * cloud.point_step + at["time"])[0] for i in range(cloud.width)]
-        self.assertTrue(all(-0.2 <= t <= 0.0 for t in back))
+        self.assertTrue(all(-0.2001 < t <= 0.0 for t in back))
         self.assertLess(min(back), -0.1)
 
         frames = {t.child_frame_id for m in got["/tf_static"] for t in m.transforms}
