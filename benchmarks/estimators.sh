@@ -20,7 +20,7 @@ for program in "$@"; do
       git clone --quiet https://github.com/rpng/open_vins "$to/open_vins"
       git -C "$to/open_vins" checkout --quiet "$OPEN_VINS"
       cmake -S "$to/open_vins/ov_msckf" -B "$to/build" -DENABLE_ROS=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$to/openvins" > "$to/openvins.log" 2>&1 &&
-        cmake --build "$to/build" --parallel >> "$to/openvins.log" 2>&1 && cmake --install "$to/build" >> "$to/openvins.log" 2>&1 || { tail -n 40 "$to/openvins.log"; exit 1; }
+        cmake --build "$to/build" --parallel "$(nproc)" >> "$to/openvins.log" 2>&1 && cmake --install "$to/build" >> "$to/openvins.log" 2>&1 || { tail -n 40 "$to/openvins.log"; exit 1; }
       cp -r "$to/open_vins/config/euroc_mav" "$to/openvins/config"  # its own settings for the EuRoC recordings
       lib=$(dirname "$(find "$to/openvins" -name 'libov_msckf_lib.so')")
       g++ -std=c++17 -O2 -DROS_AVAILABLE=0 "$here/openvins_run.cpp" -o "$to/openvins/openvins_run" -I"$to/openvins/include/open_vins" \
