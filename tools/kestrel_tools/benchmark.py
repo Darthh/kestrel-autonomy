@@ -179,7 +179,7 @@ class Benchmark:
         if track not in ("closed_loop", "sensor_replay"):
             raise ValueError("track must be 'closed_loop' or 'sensor_replay'")
         if track == "sensor_replay" and sensor_samples is None:
-            raise ValueError("track='sensor_replay' needs raw sensor samples, which the simulator does not write: pass "
+            raise ValueError("track='sensor_replay' needs raw sensor samples: pass "
                              "sensor_samples, a function from a run to export_sensor_only's imu_samples, vo_samples and gnss_obs")
         self.scenario = scenario
         self.resolved = SCENARIO_ALIASES.get(scenario, scenario)

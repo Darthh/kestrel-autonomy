@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 
@@ -111,6 +112,17 @@ def test_sensor_only_refuses_a_file_without_samples(tmp_path: Path, capsys):
     with pytest.raises(SystemExit):
         bench_mod.main(["--track", "sensor_replay", "--out", str(tmp_path / "bench")])
     assert "raw sensor samples" in capsys.readouterr().err
+
+
+def test_sensor_only_takes_the_imu_of_a_recorded_flight(tmp_path: Path):
+    flight = tmp_path / "flight"
+    subprocess.run([str(runner.find_sim("kestrel_sim")), str(runner.scenario_path("nominal")), "--seed", "1", "--sensors", "--set", "duration=3", "--out", str(flight)], check=True)
+    out = tmp_path / "imu.mcap"
+    assert mcap_export.main([str(flight), "--sensor-only", "-o", str(out)]) == 0
+    with open(out, "rb") as f:
+        samples = [json.loads(m.data) for _, ch, m in make_reader(f).iter_messages() if ch.topic == "/imu"]
+    assert len(samples) >= 600 and samples[1]["t"] == pytest.approx(0.0075)
+    assert np.mean([s["accel"][2] for s in samples]) == pytest.approx(-9.81, abs=1.5)
 
 
 def test_continuous_replay_runs_beyond_five_seconds(tmp_path: Path):
