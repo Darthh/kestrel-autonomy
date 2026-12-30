@@ -731,7 +731,7 @@ In the open it carries `radar_survey` home from 40 m. Echoes weaken with the fou
 
 `lidar_odometry = 1` finds the velocity from a spinning lidar ([`lidar_odometry.hpp`](../include/kestrel/lidar_odometry.hpp)), also without light. Five times a second it lays the turn it has just made over the last few seconds of them. The echoes of those lie in cells of 2 m, and of 6 m for walls far away, and a cell whose echoes are flat is a plane. The path that brings the new echoes back onto the planes is the way the drone has come. The idea is that of FAST-LIO2 and VoxelMap; no code of either is used.
 
-The lidar turns 180 columns of 13 beams, out to `lidar_range`, 0.1 m off (1σ) and mounted 0.2° crooked (1σ per axis). It is the lidar that [maps what the survey lacks](#mapping-what-the-survey-lacks), which turns 60 columns when it only does that.
+The lidar turns 180 columns of 13 beams, or what `lidar_columns` and `lidar_rings` say, out to `lidar_range`, 0.1 m off (1σ) and mounted 0.2° crooked (1σ per axis). It is the lidar that [maps what the survey lacks](#mapping-what-the-survey-lacks), which turns 60 columns when it only does that. A denser one is not that much more exact, because neighbouring echoes share the errors of the mount, of the planes and of the tilt within a turn. So echoes beyond 2,340 a turn do not count as knowledge of their own.
 
 **It says when it cannot tell.** Along a bare tunnel nothing changes as the drone flies, and the noise of the walls even seems to say that it stands still. So a direction counts as seen only if the planes facing it show three times what their noise would. In any other direction the filter is told nothing, and `lidar_plain` in the events says so.
 
@@ -743,11 +743,12 @@ The lidar turns 180 columns of 13 beams, out to `lidar_range`, 0.1 m off (1σ) a
 
 On its own the lidar keeps the drone off the walls, but along bare shelves or a tunnel only the IMU measures how far it has come. The filter knows that: its mean NEES is 1.9 to 2.7 (3 is ideal). The radar measures just that direction, so the two belong together.
 
-Three mistakes made it sure of a wrong speed until they were found, and each has a test now:
+Four mistakes made it sure of a wrong speed until they were found, and each has a test now:
 
 - The first wall after a blind stretch sets right all that went wrong on the way. That is not how far the drone flew in that turn, so a path only counts if both of its ends were seen.
 - Echoes from the side of a shelf were laid on its front as the drone passed the corner, and seemed to hold it back. An echo now has to face the same way as the plane.
 - A drone that brakes tips over within a turn. The lidar therefore only corrects the path that the drone thinks it has come, and the IMU says how that went.
+- With 16,000 echoes a turn it claimed to be up to four times more exact than it was. In one of five flights through [`lidar_hall`](../scenarios/lidar_hall.cfg) the filter then trusted its own wrong speed over the lidar, and flew into a wall. The [scoreboard](SCOREBOARD.md) found this one.
 
 **Limits.** From high up it sees too little: over the unmapped buildings at 40 m it changes nothing, for better or worse. It uses planes only, not edges or trees. It does not know a place again, so it drifts, slowly, and it is not matched with the map of the buildings.
 
@@ -1239,7 +1240,7 @@ python -m kestrel_tools.atlas mission-bay            # from tools/, once: decode
 | `sensors/mav0/*/sensor.yaml` | Calibration: noise densities, lens, and where each sensor sits (`T_BS`) |
 | `truth.tum` | The true path at 20 Hz in the format of [`evo`](https://github.com/MichaelGrupp/evo). It lies outside `sensors/`, so a program that is given that folder cannot see it |
 
-Everything is in north, east, down and in an airframe of forward, right, down. The time of a frame is that of its middle row, and an IMU sample's is the middle of the 5 ms it covers. The calibration is what the drone has been told, not the truth: the lens is off by 0.3 % and the mounts by a tenth of a degree or two, as on a real drone. `lidar_motion_comp = 1` lets the drone move while its lidar turns. Without it a turn is instant. A camera flight takes about 0.8 MB per second of flight, and a folder that already holds a recording is never overwritten.
+Everything is in north, east, down and in an airframe of forward, right, down. The time of a frame is that of its middle row, and an IMU sample's is the middle of the 5 ms it covers. The calibration is what the drone has been told, not the truth: the lens is off by 0.3 % and the mounts by a tenth of a degree or two, as on a real drone. `lidar_motion_comp = 1` lets the drone move while its lidar turns. Without it a turn is instant. `lidar_rings` and `lidar_columns` make the lidar as dense as the one you mean to carry: with the default 13 beams, 5° apart, most programs for lidars lose their way. A camera flight takes about 0.8 MB per second of flight, and a folder that already holds a recording is never overwritten.
 
 **Over ROS 2.** The same samples as topics, live:
 
@@ -1255,6 +1256,8 @@ ros2 launch kestrel_ros kestrel_sensors.launch.py scenario:=$PWD/scenarios/dark_
 | `/tf_static` | Where `camera_optical` and `lidar_frd` sit in `base_link_frd` |
 | `/kestrel/truth`, `/kestrel/odometry` | `nav_msgs/Odometry`: the true path, and Kestrel's own estimate to compare with |
 | `/kestrel/outcome` | `std_msgs/String`, once, at the end |
+
+How other programs do on it is on the [scoreboard](SCOREBOARD.md).
 
 **What it is not.** The other program watches and does not steer. There is one camera, which looks down, and no stereo pair or depth. Buildings and trees are flat in its pictures ([limits](SLAM.md#where-it-fails)), and no scenario gives camera and lidar a good view at once: the camera flight is 120 m up, and the garages have no camera.
 
@@ -1856,6 +1859,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `optical_flow`, `flow_sigma`, `flow_min_range`, `flow_max_range` | 0, 0.03 rad/s, 0.5 m, 30 m | Downward optical flow and its rangefinder (noise `range_sigma`); no flow outside the range window |
 | `radar_velocity`, `radar_rate`, `radar_range`, `radar_sigma`, `radar_angle_sigma`, `radar_mount_error` | 0, 10 Hz, 60 m, 0.1 m/s, 2°, 0.5° | [Doppler radar](#radar-velocity-in-the-dark): the noise of a point's speed and of its direction, and how well the radar's own direction in the airframe is known (1σ per axis); not with `ship` |
 | `lidar_odometry`, `lidar_mount_error` | 0, 0.2° | 1 finds the velocity from a spinning lidar, out to `lidar_range` ([Lidar odometry](#lidar-odometry)); the second is how well its direction in the airframe is known (1σ per axis); not with `ship` |
+| `lidar_rings`, `lidar_columns` | 13, 0 | Beams of that lidar, spread from 30° below the level to 30° above, and how often it fires in a turn; 0 columns: 180 for `lidar_odometry`, 60 for `onboard_map` alone |
 | `scene_boxes` | none | Obstacles the drone is not told about, up to 512: least north, east and down, then greatest north, east and down of each |
 | `onboard_map` | 0 | 1 maps what the survey lacks with a spinning lidar, out to `lidar_range`, and plans round it ([Mapping what the survey lacks](#mapping-what-the-survey-lacks)); multirotors only, not with `ship` |
 | `lidar`, `lidar_beams`, `lidar_range`, `lidar_sigma` | 0, 8, 120 m, 0.1 m | Lidar fan from straight down to 15° below the nose, one beam every 25 ms; not with `ship` |

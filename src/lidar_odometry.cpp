@@ -12,6 +12,9 @@ constexpr int kPlaneEchoes = 8;       // echoes a cell needs before it can be a 
 constexpr int kMostEchoes = 100;      // after which it stays as it is, so that hovering does not drift
 constexpr int kMemory = 25;           // turns a cell is kept for after it was last hit
 constexpr int kLeastMatched = 30;     // echoes on planes that a match needs
+// Echoes of one turn that tell something of their own. More of them share the errors of the planes, of the mount and of the
+// tilt within the turn, which no number of echoes averages out: with 11,000 a path was up to four times worse than it said.
+constexpr double kOwnEchoes = 2340.0;
 constexpr double kTurnSigma = 0.005;  // rad per axis, how well the gyro knows the turn between two sweeps
 constexpr double kSameWay = 0.8;      // cosine between a plane and the surface round an echo that lies on it
 constexpr double kFirstGate = 0.5;    // m off a plane that an echo may be while the match is still rough
@@ -140,7 +143,8 @@ std::optional<LidarOdometry::Motion> LidarOdometry::add(const LidarTurn& turn, c
   }
   const Mat3 before = p_cov_;
   p_cov_.setZero();
-  for (int i = 0; i < 3; ++i) p_cov_ += (shown(i) > kClear * noise ? 1.0 / (shown(i) - noise) : sq(kUnseen)) * axes.col(i) * axes.col(i).transpose();
+  const double shared = std::max(1.0, m.matched / kOwnEchoes);
+  for (int i = 0; i < 3; ++i) p_cov_ += (shown(i) > kClear * noise ? shared / (shown(i) - noise) : sq(kUnseen)) * axes.col(i) * axes.col(i).transpose();
   const Mat3 cov = before + p_cov_;
   const Vec3 spread = Eigen::SelfAdjointEigenSolver<Mat3>(cov, Eigen::EigenvaluesOnly).eigenvalues();
   m.unseen = static_cast<int>((spread.array() > sq(0.5 * kUnseen)).count());
