@@ -288,7 +288,7 @@ export function compare(data: Experiment) {
               const [x, y] = xy(a);
               return (
                 '<polyline fill="none" stroke="' +
-                colors[j] +
+                colors[j % colors.length] +
                 '" points="' +
                 rows
                   .filter((r) => (r[j + 1] as TracePoint)[2])
@@ -300,7 +300,7 @@ export function compare(data: Experiment) {
                 '" cy="' +
                 y +
                 '" r="4" fill="' +
-                (a[2] ? colors[j] : "#ff7373") +
+                (a[2] ? colors[j % colors.length] : "#ff7373") +
                 '"/>'
               );
             })

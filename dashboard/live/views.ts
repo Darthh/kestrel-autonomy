@@ -6,9 +6,9 @@ import { activity, summary } from "./recorder.ts";
 import { electric, models as names, proxy, specs } from "./airframes.ts";
 import type { Goal, Order, Request } from "./commander.ts";
 import type { Ground } from "./geography.ts";
-import type { Plan, Skill } from "./missions.ts";
+import type { Plan } from "./missions.ts";
 import type { AircraftPreset } from "./airframes.ts";
-import type { AgentReport, ExplainedEvent, Frame, Recorder, TreeNode, TreeSnapshot } from "./recorder.ts";
+import type { ExplainedEvent, Frame, Recorder, TreeNode, TreeSnapshot } from "./recorder.ts";
 /** A table or list cell: HTML or a number. */
 export type Cell = string | number;
 /** The plan fields entered as whole numbers. */
@@ -518,58 +518,6 @@ export function chart(points: number[], label: string, color = "#63c8c8") {
     '"/></svg>'
   );
 }
-function branches(a: AgentReport, frames: Frame[], id: number, skill: Skill) {
-  const paths = frames.map((f) => f.reports[id].behavior);
-  const names: Record<string, string[]> = {
-    EmergencyLand: ["LandInPlace"],
-    ReturnToHome: ["FlyHome", "Land"],
-    Mission: ["Takeoff", skill === "survey" ? "Survey" : "Skill", "FlyHome", "Land"],
-  };
-  const current = a.behavior.split(" > ");
-  return (
-    '<h3>Behavior at last report</h3><div class="branch active">Root</div>' +
-    Object.entries(names)
-      .map(([branch, leaves]) => {
-        const chosen = current[1] === branch;
-        const seen = paths.some((p) => p.startsWith("Root > " + branch));
-        return (
-          '<div class="branch ' +
-          (chosen ? "active" : "") +
-          '" style="margin-left:14px">' +
-          esc(branch) +
-          " · " +
-          (chosen ? "Active" : seen ? "Previously active" : "Skipped") +
-          "</div>" +
-          leaves
-            .map((leaf, i) => {
-              const active = chosen && current[2] === leaf;
-              const visited = paths.includes("Root > " + branch + " > " + leaf);
-              const status = active
-                ? "Active"
-                : visited && chosen && i < leaves.indexOf(current[2])
-                  ? "Completed"
-                  : visited
-                    ? "Earlier"
-                    : chosen
-                      ? "Pending"
-                      : "Skipped";
-              return (
-                '<div class="branch ' +
-                (active ? "active" : "muted") +
-                '" style="margin-left:32px">' +
-                leaf +
-                " · " +
-                status +
-                "</div>"
-              );
-            })
-            .join("")
-        );
-      })
-      .join("") +
-    "<small>Branch history uses the sampled active path. Short transitions can fall between frames.</small>"
-  );
-}
 // The engine's own tree: every node with the status it had at the snapshot.
 function engineTree(snapshot: TreeSnapshot) {
   const word: Record<string, string> = { running: "Active", success: "Succeeded", failure: "Failed", idle: "Not ticked" };
@@ -622,9 +570,7 @@ export function inspect(rec: Recorder, k: number, id: number, tree = false) {
     " last report</small></div>" +
     (a.lost ? '<p class="danger">Disconnected. The following values are from recorded reports.</p>' : "") +
     (tree
-      ? ((snapshot) => (snapshot ? engineTree(snapshot) : branches(a, frames, id, rec.plan.skill)))(
-          rec.treeAt?.(id, a.lost && a.seen !== null ? rec.at(a.seen) : k)
-        ) +
+      ? engineTree(rec.treeAt(id, a.lost && a.seen !== null ? rec.at(a.seen) : k)!) + // the first frame has every aircraft's
         stats([
           ["GPS", a.gps_used ? "Used" : "Unavailable"],
           ["Visual odometry", a.vo ? "Active" : "Offline"],

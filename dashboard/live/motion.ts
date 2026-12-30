@@ -16,6 +16,16 @@ export function pressWatch(page: EventTarget = window, now = () => performance.n
   return () => now() - since < 1000;
 }
 
+/** Says whether what a picture is made of differs from the last time, so that a still one is not drawn again. */
+export function changes() {
+  let last: unknown[] = [];
+  return (...now: unknown[]) => {
+    const same = now.length === last.length && now.every((v, i) => v === last[i]);
+    last = now;
+    return !same;
+  };
+}
+
 /** Replace what is in `root`, and give the keyboard's focus back to the same row or button: the one with the same
  *  data attributes. */
 export function refill(root: HTMLElement, content: string | Node[]) {

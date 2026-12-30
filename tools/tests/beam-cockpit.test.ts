@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 // The page, as far as starting a flight needs it.
 const elements = new Map<string, { hidden: boolean; textContent: string }>();
@@ -67,4 +68,35 @@ test("only a gamepad with the standard layout flies, not a joystick that is plug
   pads.push({ connected: true, mapping: "standard", axes: [1, -1, 0, 0] });
   const { turn, lift } = c.sample();
   assert.deepEqual([turn, lift], [1, 1]);
+});
+
+test("one aircraft turns in the hangar however often it is picked, and stops when the hangar closes", async () => {
+  // A graphics context that takes any call.
+  const any: any = new Proxy(() => {}, { get: (_, name) => (name === Symbol.toPrimitive ? () => 1 : any), apply: () => any });
+  const frames = new Map<number, (now: number) => void>();
+  let id = 0;
+  Object.assign(document, { createElement: () => ({ getContext: () => any, addEventListener() {} }) });
+  Object.assign(globalThis, {
+    requestAnimationFrame: (run: (now: number) => void) => (frames.set(++id, run), id),
+    cancelAnimationFrame: (id: number) => frames.delete(id),
+    fetch: async (path: string) => {
+      if (path.includes("vbat")) await new Promise((done) => setTimeout(done, 15));
+      return new Response(readFileSync(new URL("../../dashboard/live/" + path, import.meta.url)));
+    },
+  });
+  Object.assign(element("aircraft"), { querySelectorAll: () => [] });
+  Object.assign(element("course"), { value: "" });
+  Object.assign(element("preview"), { getContext: () => any, width: 300, height: 200 });
+  const hangar = Object.assign(element("hangar"), { open: true });
+  const c = cockpit({});
+  for (const id of ["mavic3", "mavic3", "mq9", "mavic3", "mavic3"]) {
+    c.show("vbat"); // arrives after the next one, which goes on turning
+    c.show(id);
+    await new Promise((done) => setTimeout(done, 30));
+    for (const [id, run] of [...frames]) frames.delete(id), run(0);
+    assert.equal(frames.size, 1, id);
+  }
+  hangar.open = false;
+  for (const [id, run] of [...frames]) frames.delete(id), run(0);
+  assert.equal(frames.size, 0);
 });

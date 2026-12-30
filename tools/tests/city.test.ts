@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { CityView, CityWorld } from "../../dashboard/live/city-view.ts";
+import { CityView, CityWorld, cityWorld } from "../../dashboard/live/city-view.ts";
 import { FieldSite } from "../../dashboard/live/geography.ts";
 import { CLEARANCE, config, template, validate } from "../../dashboard/live/missions.ts";
 import { checklist } from "../../dashboard/live/views.ts";
@@ -40,6 +40,18 @@ test("each city puts its landmarks at their real distance from the launch point"
     assert.ok(site.city!.near([-20, -20, 20, 20], 15).every((p) => p.top - site.baseHeight < 3), `${site.key}'s pad is clear`);
     assert.ok(site.gridReach > 7000, `${site.key} has room to fly: ${site.gridReach} m`);
   }
+});
+
+test("a browser without WebGL 2 is asked for it once, not in every picture", () => {
+  const real = globalThis.document;
+  let asked = 0;
+  globalThis.document = { createElement: () => ({ addEventListener() {}, getContext: () => (asked++, null) }) } as any;
+  try {
+    for (let i = 0; i < 3; i++) assert.equal(cityWorld({ city: { window: { area: "san-diego" } } } as any, () => {}), undefined);
+  } finally {
+    globalThis.document = real;
+  }
+  assert.equal(asked, 1);
 });
 
 test("the landmark models stand where they do in the world, as high as they are", needsEngine, () => {

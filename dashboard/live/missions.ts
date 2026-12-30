@@ -545,6 +545,8 @@ export function config(p: Plan, presets: Presets, models: AircraftPreset[], site
     .join("");
 }
 
+/** Whether a drawn zone, metres from the launch point, is one that a shared link may hold. */
+export const zoneFits = (n: unknown, e: unknown, r: unknown) => finite(n, -24000, 24000) && finite(e, -24000, 24000) && finite(r, 15, 30000);
 // A shared replay is an instruction list for this build. Only the same bounded
 // actions as the local controls are permitted. Never execute an uploaded cfg.
 export function replaySpec(data: ReplayData | null | undefined): Replay {
@@ -565,9 +567,7 @@ export function replaySpec(data: ReplayData | null | undefined): Replay {
       (kind === "zone" &&
         args.length === 4 &&
         ["gps_jammers", "gps_spoofers", "comm_jammers", "no_fly_zones", "air_defenses"].includes(value as string) &&
-        finite(n, -24000, 24000) &&
-        finite(e, -24000, 24000) &&
-        finite(r, 15, 30000));
+        zoneFits(n, e, r));
     if (!inside(frame, last, 2 * MAX_SECONDS) || !ok) throw Error("Unsupported instructor action.");
     last = frame;
   }

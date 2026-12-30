@@ -12,11 +12,12 @@ import {
   template,
   validate,
   version,
+  zoneFits,
 } from "../../dashboard/live/missions.ts";
 import { briefDebrief, reportView, workload } from "../../dashboard/live/reports.ts";
-import { clock } from "../../dashboard/live/geography.ts";
+import { clock, colors } from "../../dashboard/live/geography.ts";
 import { guidePosition } from "../../dashboard/live/tutorial.ts";
-import { pickerWindow, pressWatch, refill } from "../../dashboard/live/motion.ts";
+import { changes, pickerWindow, pressWatch, refill } from "../../dashboard/live/motion.ts";
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.ts";
 import {
   countries,
@@ -183,6 +184,13 @@ test("Replay instructions accept only bounded simulator actions in order", () =>
     [[0, "outage", "link_losses", Infinity]],
   ]) {
     assert.throws(() => replaySpec({ ...recording, commands }));
+  }
+  // What the page lets one draw is what a shared link takes.
+  for (const [n, e, r, fits] of [[24000, -24000, 15, true], [0, 0, 30000, true], [24001, 0, 50, false], [0, -24001, 50, false], [0, 0, 30001, false], [0, 0, 14, false], [NaN, 0, 50, false]] as const) {
+    assert.equal(zoneFits(n, e, r), fits);
+    const share = () => replaySpec({ ...recording, commands: [[0, "zone", "gps_jammers", n, e, r]] });
+    if (fits) share();
+    else assert.throws(share);
   }
 });
 test("Losing contact freezes reports, excludes coverage and preserves engineering truth", () => {
@@ -528,6 +536,16 @@ test("Lost aircraft transfers and the model schedule render in both reports", (t
   }
 });
 
+test("The lane of a seventh aircraft has a color, and an unassigned one none", () => {
+  const rec = new Recorder(plan, { agents: 1 } as Layers, site as FieldSite);
+  const f = state(0, 1);
+  f.lanes = [[6, -1], [-1, -1]];
+  rec.push(f);
+  const strip = workload(rec, 0, 0, { pct: 0, total: 1, seen: 0, overlap: 0, stale: 0 } as CoverageStats);
+  assert.ok(strip.includes("background:" + colors[0]));
+  assert.equal(strip.split("background:var(--edge)").length, 2);
+});
+
 test("Cached debrief agrees with a fresh calculation on replay and after a command", () => {
   const rec = new Recorder(plan, { agents: 1 } as Layers, site as FieldSite);
   rec.push(state(0, 1));
@@ -590,6 +608,15 @@ test("a list is not redrawn while one of its buttons is held down", () => {
   send("pointerdown");
   now = 1500; // let go outside the window, say
   assert.equal(pressed(), false);
+});
+
+test("a picture is drawn when something in it has changed, and again once it was forgotten", () => {
+  const changed = changes(),
+    camera = {};
+  assert.deepEqual([changed(camera, 1), changed(camera, 1), changed(camera, 2), changed({}, 2)], [true, false, true, true]);
+  assert.equal(changed(camera, 2), true);
+  changed(); // the page was out of sight
+  assert.equal(changed(camera, 2), true);
 });
 
 test("a list drawn anew keeps the keyboard on the same row, wherever that is now", () => {

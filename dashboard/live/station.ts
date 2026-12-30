@@ -6,6 +6,7 @@ import {
   sites,
   template,
   changeSkill,
+  zoneFits,
   elevations,
   config,
   validate,
@@ -732,7 +733,11 @@ map.onSketch = (type, pts) => {
   }
 };
 map.onZone = ({ key, n, e, r }) =>
-  r < 15 ? toast("Draw a radius of at least 15 m.") : command("zone", key, n, e, r);
+  r < 15
+    ? toast("Draw a radius of at least 15 m.")
+    : zoneFits(n, e, r)
+      ? command("zone", key, n, e, r)
+      : toast("Draw it within 24 km of the launch point, with a radius of at most 30 km.");
 map.onKill = (i) => command("fail", i);
 function instructor(on: boolean) {
   $("instructor").hidden = !on;
@@ -754,7 +759,7 @@ async function start(plan: Plan, at = 0, autoplay = false, spec: Replay | null =
   const token = ++generation;
   busy = true;
   try {
-    const site = await FieldSite.load(plan.site, engine.module);
+    const site = map.site?.key === plan.site ? map.site : await FieldSite.load(plan.site, engine.module);
     if (token !== generation) return;
     const cfg = config(plan, presets, models, site),
       layers = engine.start(cfg, plan.seed);

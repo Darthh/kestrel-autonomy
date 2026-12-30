@@ -70,10 +70,12 @@ export class CityWorld {
 }
 
 // The station flies at one site at a time.
-let world: CityWorld | undefined;
+let world: CityWorld | undefined,
+  /** Whether the browser has no WebGL 2, which it does not get later: the station keeps its plain terrain. */
+  plain = false;
 /** The city round a site, loading it on first use; undefined where there is none or it cannot draw. */
 export function cityWorld(site: FieldSite, wake: () => void) {
-  if (!site.city) return undefined;
+  if (!site.city || plain) return undefined;
   if (world?.site.city !== site.city) {
     if (world?.site.city?.window.area === site.city.window.area) world.site = site;
     else {
@@ -81,7 +83,8 @@ export function cityWorld(site: FieldSite, wake: () => void) {
       try {
         world = new CityWorld(site, wake);
       } catch {
-        return undefined; // no WebGL 2: the station keeps its plain terrain
+        plain = true;
+        return undefined;
       }
     }
   }

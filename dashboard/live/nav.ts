@@ -3,6 +3,7 @@ import { Area } from "./beam-area.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { picture } from "./beam-scene.ts";
 import { drawCompass } from "./compass.ts";
+import { changes } from "./motion.ts";
 import { AIDS, AREA, GROUND, HOME, ROUTE, missed } from "./nav-model.ts";
 import type { Aid, Ask, Found, Moment, Switch, Tell } from "./nav-model.ts";
 import { ESTIMATE, NavScene, TRUTH } from "./nav-scene.ts";
@@ -48,6 +49,8 @@ const trails: Record<"truth" | "estimate", number[]> = { truth: [], estimate: []
 let errors: [t: number, missed: number][] = [];
 const runs = new Map<string, { missed: number[]; over: boolean }>();
 let found: (Found & { at: number })[] = [];
+/** ms for which the mark of a new find is larger. */
+const FRESH = 1200;
 /** The camera's last picture, and whether the next one is on its way. */
 let snap: Extract<Tell, { tell: "picture" }> | null = null,
   looking = false;
@@ -439,11 +442,12 @@ function ground(px: number, py: number): { x: number; y: number } | null {
 
 let last = 0,
   told = 0;
+const changed = changes();
 function frame(at: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (at - last) / 1000);
   last = at;
-  if ((window.frameElement as HTMLElement | null)?.hidden) return; // another tab of the station is open
+  if ((window.frameElement as HTMLElement | null)?.hidden) return void changed(); // another tab of the station is open
   const held = (code: string) => Number(keys.has(code));
   orbit.yaw += (held("ArrowRight") - held("ArrowLeft")) * 1.4 * dt;
   orbit.pitch = clamp(orbit.pitch + (held("ArrowUp") - held("ArrowDown")) * dt, 0.08, 1.45);
@@ -457,6 +461,21 @@ function frame(at: number) {
     pose = now && before ? { yaw: turned(before.yaw, now.yaw, share), pitch: turned(before.pitch, now.pitch, share), roll: turned(before.roll, now.roll, share) } : { yaw: 0, pitch: 0, roll: 0 };
   if (now && !now.over && !paused) spin += dt * 40;
 
+  const fading = found.some((one) => at - one.at < FRESH) && at;
+  if (changed(now, share, spin, snap, fading, goal, top, ...Object.values(orbit), overlay.clientWidth, overlay.clientHeight, devicePixelRatio)) drawScene(drone, guess, pose);
+
+  if (at - told > 100 && now) {
+    told = at;
+    drawText(now);
+    if (at > quiet) $("advice").hidden = true;
+    const [x, y] = place(now.truth);
+    if (!looking && !now.over && now.height > 25 && at - seen > 250 && (snap?.x !== x || snap.y !== y)) {
+      [looking, seen] = [true, at];
+      ask(eyes, { do: "look", x, y, wide: clamp(2 * LENS * now.height, 60, 240) });
+    }
+  }
+}
+function drawScene(drone: Vec3, guess: Vec3, pose: { yaw: number; pitch: number; roll: number }) {
   const pitch = top ? 1.5 : orbit.pitch,
     away = live() ? orbit.away : 5200,
     look = axes(orbit.yaw, -pitch),
@@ -471,17 +490,6 @@ function frame(at: number) {
   if (scenery.width !== size[0] || scenery.height !== size[1]) [scenery.width, scenery.height] = size;
   scene.draw(view, now ? trailsAndBeams(drone, guess) : route(0), { p: drone, ...pose, size: now ? Math.max(3, away * 0.1) : 0, spin });
   drawOverlay(drone, guess);
-
-  if (at - told > 100 && now) {
-    told = at;
-    drawText(now);
-    if (at > quiet) $("advice").hidden = true;
-    if (!looking && !now.over && now.height > 25 && at - seen > 250) {
-      [looking, seen] = [true, at];
-      const [x, y] = place(now.truth);
-      ask(eyes, { do: "look", x, y, wide: clamp(2 * LENS * now.height, 60, 240) });
-    }
-  }
 }
 /** When the camera last took a picture. */
 let seen = 0;
@@ -542,7 +550,7 @@ function drawOverlay(drone: Vec3, guess: Vec3) {
   for (const one of found) {
     const at = project([one.x, one.y, area.height(one.x, one.y)]);
     if (!at) continue;
-    const fresh = clamp(1 - (performance.now() - one.at) / 1200, 0, 1);
+    const fresh = clamp(1 - (performance.now() - one.at) / FRESH, 0, 1);
     c.lineWidth = 1.4;
     bracket(c, at[0], at[1], 5 + 10 * fresh, "#ff8a5c");
   }
@@ -617,7 +625,7 @@ function listen() {
   addEventListener("blur", () => keys.clear());
   // Left for another tab of the station or the browser, it waits.
   window.frameElement?.addEventListener("pause-flight", () => (keys.clear(), live() && pause(true)));
-  document.addEventListener("visibilitychange", () => document.hidden && live() && pause(true));
+  document.addEventListener("visibilitychange", () => (document.hidden ? live() && pause(true) : changed()));
 
   const pointers = new Map<number, [number, number]>();
   let moved = 0;
