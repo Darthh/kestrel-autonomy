@@ -198,6 +198,13 @@ def laid(path, truth, level, start):
     return np.column_stack([path[:, 0], (path[:, 1:4] - path[0, 1:4]) @ R.T + truth[i, 1:4]])
 
 
+def placed(own, truth, start):
+    """Kestrel's own path, moved to the true place at `start` like the others. Its heading stays: north comes from its compass."""
+    own = own[own[:, 0] >= start - 1e-6]
+    i = int(np.argmin(np.abs(truth[:, 0] - own[0, 0])))
+    return np.column_stack([own[:, 0], own[:, 1:4] - own[0, 1:4] + truth[i, 1:4]])
+
+
 def once_a_second(path, start):
     """Rows of a path at whole seconds from `start`, between its first and last. More would only make the file long."""
     if len(path) < 2:
@@ -217,7 +224,7 @@ def collect(runs):
             with open(recording / "telemetry.csv", encoding="utf-8") as f:
                 columns = f.readline().strip().split(",")
                 own = np.loadtxt(f, delimiter=",", usecols=[columns.index(c) for c in ("t", "ex", "ey", "ez")])
-            entry["paths"]["kestrel"] = once_a_second(own, flight["start"])
+            entry["paths"]["kestrel"] = once_a_second(placed(own, truth, flight["start"]), flight["start"])
             for program, about in PROGRAMS.items():
                 file = recording / f"{program}.tum"
                 if file.is_file():

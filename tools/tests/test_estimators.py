@@ -52,6 +52,9 @@ def test_a_path_in_a_frame_of_its_own_is_laid_on_the_true_one():
     assert np.allclose(estimators.laid(level, truth, True, 2.0)[:, 1:], places[start:], atol=1e-6)
     tilted = rows(times[start:], [turn(0, 0.1, 0) @ p for p in places[start:]], [turn(0, 0.1, 0) @ R for R in turns[start:]])
     assert np.linalg.norm(estimators.laid(tilted, truth, True, 2.0)[-1, 1:] - places[-1]) > 2
+    # Kestrel is given its place too, and keeps the north of its own compass.
+    off = np.column_stack([times, places + [2, -1, 0.5]])
+    assert np.allclose(estimators.placed(off, truth, 2.0)[:, 1:], places[start:])
     # What came before `start` is not scored.
     assert estimators.laid(truth, truth, True, 3.0)[0, 0] == pytest.approx(3.0)
     assert len(estimators.laid(truth, truth, True, 30.0)) == 0

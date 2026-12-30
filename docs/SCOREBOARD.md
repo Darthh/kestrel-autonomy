@@ -22,12 +22,13 @@ A [workflow](../.github/workflows/estimators.yml) runs them on GitHub on demand.
 
 - **What a program gets:** the folder `sensors/`, with the calibration that the drone has been told. The true path is not in it.
 - **Settings:** each program runs with its own defaults, as it comes. Nobody tuned them for these flights, Kestrel's authors included, and somebody who knows a program may well do better.
-- **The start:** each path is laid on the true one at the start of the scoring, in place and heading. A program without an IMU is also told which way is down.
+- **The start:** each path is laid on the true one at the start of the scoring, in place and heading. A program without an IMU is also told which way is down. Kestrel is given its place only, because it has its north from a compass.
 - **The score:** the distance from the true position, up and down included, once a second. The table shows its root mean square over a flight, the median of the flights and the worst of them. "Had a position" is the share of those seconds in which a program knew where it was at all.
 - **Nobody steers but Kestrel.** The others watch a flight that Kestrel flies by its own estimate.
 
 ## What it does not show
 
+- **Kestrel does not know its start this well in flight.** Its own idea of where it takes off is off by about a metre, as with a GPS fix, and nothing in an unlit hall ever corrects that. The table leaves it out, as it does for everyone. Counted in, Kestrel's row for the hall would say 0.94 m instead of 0.24 m. The first runs of this board did count it, for Kestrel alone.
 - **Kestrel plays at home.** Its filter knows the noise of the simulator's sensors, it also has a barometer and a compass, and over the hills an elevation map. The rows of the others say what they use. A program that does worse here is not a worse program.
 - **It is a simulation.** Walls are flat, nothing moves but the drone, and the lidar has no intensity. Over the hills houses and trees are flat, and the camera's shutter rolls, which OpenVINS does not model.
 - **The place matters more than the program.** In a [bare garage](../scenarios/dark_garage.cfg), four pillars between a flat floor and a flat roof, KISS-ICP lost its way at once: the rings that a lidar draws on a floor travel with the drone, and look as if it stood still. That garage says nothing about how it does elsewhere, so it is not on the board.
