@@ -114,6 +114,23 @@ def test_what_cannot_be_built_is_refused(tmp_path, monkeypatch, capsys):
     assert not list(tmp_path.glob("place-*"))
 
 
+def test_the_parts_of_a_naip_photo_are_put_together_in_their_places(monkeypatch):
+    lat, lon = 37.7390, -119.5850
+    monkeypatch.setattr(place, "PHOTO", 256)
+
+    def service(address):
+        bounds = [float(v) for v in re.search(r"bbox=([^&]+)", address)[1].split(",")]
+        assert "size=64,64" in address
+        return png(drawn(bounds, 64, lambda north, east: 128 + 2000 * (north - lat) + 1000 * (east - lon)))
+
+    monkeypatch.setattr(place, "fetch", service)
+    bounds = place.around(lat, lon, 2000)
+    whole = drawn(bounds, 256, lambda north, east: 128 + 2000 * (north - lat) + 1000 * (east - lon))
+    assert np.abs(place.naip(bounds) - whole).max() <= 1
+    monkeypatch.setattr(place, "fetch", lambda address: png(np.full((64, 64), 255)))  # it answers with white where it has nothing
+    assert place.naip(bounds) is None
+
+
 def test_naip_is_only_asked_where_it_has_photos(monkeypatch):
     monkeypatch.setattr(place, "fetch", lambda address: pytest.fail("asked"))
     assert place.naip(place.around(LAT, LON, 2000)) is None
