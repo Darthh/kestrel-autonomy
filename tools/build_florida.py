@@ -172,6 +172,18 @@ def boxes(cache, kind, *more):
     return x, y, *(table[name] for name in more)
 
 
+def runways(cache):
+    """Points every 100 m along the runways on the map that are longer than 1,200 m."""
+    table = pyarrow.parquet.read_table(cache / "beam-infrastructure.parquet", columns=["geometry"], filters=pc.field("class") == "runway")
+    for shape in shapely.from_wkb(table["geometry"].to_pylist()):
+        if shape.geom_type == "LineString":
+            line = shapely.transform(shape, lambda xy: np.column_stack(city.convert("EPSG:4326", xy[:, 0], xy[:, 1], around(0, 0))))
+            for at in np.arange(0, line.length + 1, 100) if line.length > 1200 else ():
+                spot = line.interpolate(min(at, line.length))
+                if abs(spot.x) < WIDE / 2 and abs(spot.y) < HIGH / 2:
+                    yield spot.x, spot.y
+
+
 @once("kinds.npy")
 def kinds(cache):
     """What each tile gets: 0 nothing, 1 files of its own, 2 a sharp photo too, 3 only a share in the photo of 4 km."""
@@ -189,6 +201,8 @@ def kinds(cache):
         (x0, y0), (x1, y1) = place(south, west), place(up, east)
         there = tuple(slice(max(0, int(a // TILE)), int(b // TILE) + 1) for a, b in ((HIGH / 2 - y1, HIGH / 2 - y0), (x0 + WIDE / 2, x1 + WIDE / 2)))
         found[there] = np.maximum(found[there], houses[there] >= few)
+    for x, y in runways(cache):  # people land there
+        found[int((HIGH / 2 - y) // TILE), int((x + WIDE / 2) // TILE)] = 2 if y > STRAIT else 1
     for name, lat, lon, _ in florida.PLACES:
         x, y = place(lat, lon)
         found[int((HIGH / 2 - y) // TILE), int((x + WIDE / 2) // TILE)] = 2
@@ -393,10 +407,18 @@ def satellite(cache, name, box, metres, scenes=2):
                     continue
                 part = np.moveaxis(part, 0, 2)
                 there = cv2.erode(part.any(axis=2).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0  # its edge is dark
-                new = there & ~whole.any(axis=2)
+                filled = whole.any(axis=2)
+                new = there & ~filled
                 # Beyond the map the colour alone tells water.
                 over = np.where(inside, wet > 0, (part[:, :, 2] > part[:, :, 0] + 3.0) | (part.max(axis=2) < 26))[new][:, None]
                 whole[new] = np.clip(part[new] + over * shifts[item["properties"]["s2:datatake_id"]], 1, 255).astype(np.uint8)
+                # Where two passes overlap, one runs into the other over 4 km.
+                if new.any():
+                    share = 1 - cv2.distanceTransform((~new).astype(np.uint8), cv2.DIST_L2, 5) * metres / 4000
+                    blend = there & filled & (share > 0)
+                    share = share[blend][:, None]
+                    fresh = np.clip(part[blend] + (wet[blend] > 0)[:, None] * shifts[item["properties"]["s2:datatake_id"]], 1, 255)
+                    whole[blend] = np.rint(whole[blend] * (1 - share) + fresh * share).astype(np.uint8)
     whole[~whole.any(axis=2)] = SEA
     # Small white spots on blue water are clouds. Mud along a coast is as pale, but wide.
     red, wide = whole[:, :, 0].astype(np.float32), 2 * (round(1500 / metres) // 2) + 1

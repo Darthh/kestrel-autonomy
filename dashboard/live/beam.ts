@@ -253,6 +253,7 @@ function bearings({ forward }: Shot) {
 /** Open or close the large map, on M. A flight goes on below it. */
 function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
+  if (open && FLORIDA) chart.centre(self().x, self().y); // it is higher than the map can show at once
   $("mini").hidden = open;
   for (const button of document.querySelectorAll("[data-map][aria-pressed]")) button.setAttribute("aria-pressed", String(open));
   mapped = 0;

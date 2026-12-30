@@ -498,7 +498,7 @@ def morro(city, x, y):
     """The Castillo del Morro (1630) on its rock at the mouth of the harbour, and its lighthouse of 1845."""
     ring = ccw(city.outline(x, y, 1.0))
     m = Model("Castillo del Morro", near=6000)
-    g, top = fort(m, city, ring, 13.0, "sandwall", base=18.0, batter=0.16, low=0.5)
+    g, top = fort(m, city, ring, 13.0, "sandpale", base=18.0, batter=0.16, low=0.5)
     c = ring.mean(0)
     for u, v, long, deep, turn, high in ((-8, 2, 44, 16, 26, 6.5), (24, -22, 34, 12, -61, 5.0)):
         with m.at(c[0] + u, c[1] + v, top, turn):
@@ -515,7 +515,7 @@ def morro(city, x, y):
     yield m
     lx, ly = city.spot(23.150229, -82.357202)
     m = Model("Faro Castillo del Morro", near=9000)
-    m.lathe([(3.3, top - 6), (3.0, top), (2.5, top + 18.5)], "sandpale", 24, lx, ly)
+    m.lathe([(3.6, 0.5), (3.0, top), (2.5, top + 18.5)], "sandpale", 24, lx, ly)
     m.lathe([(2.5, top + 18.5), (3.6, top + 19.5), (3.6, top + 20.0)], "stone", 24, lx, ly)
     m.flat(circle(3.6, 24, lx, ly), top + 20.0, "stone")
     m.lathe([(1.9, top + 20.0), (1.9, top + 23.2)], "lampglass", 12, lx, ly)
@@ -540,7 +540,7 @@ def cabana(city, x, y):
         m = Model(f"La Cabaña {k + 1}", near=6000)
         part = fine(part, 60)
         m.clear.append(shrink(part, -1.0))
-        m.loft([LEVEL(part, g - 9), LEVEL(part, g + 5)], "sandwall", foot=g - 9)
+        m.loft([LEVEL(part, g - 9), LEVEL(part, g + 5)], "sandpale")
         m.flat(part, g + 5, "sandpale")
         parapet(m, part, g + 5, 1.4, "sandpale", 1.2)
         for piece in halves(part, 280):
@@ -686,7 +686,7 @@ def realfuerza(city, x, y):
     """The Castillo de la Real Fuerza (1577): four pointed bastions in a moat, and the bell tower with the Giraldilla."""
     ring = ccw(city.outline(x, y, 0.4))
     m = Model("Castillo de la Real Fuerza", near=3000)
-    g, top = fort(m, city, ring, 9.5, "sandwall", batter=0.1)
+    g, top = fort(m, city, ring, 9.5, "sandpale", batter=0.1)
     c, turn, long, _ = box_of(ring)
     grown = shrink(ring, -9)
     m.flat(grown, g + 0.12, "pond", [shrink(ring, -1.6)])
@@ -702,7 +702,7 @@ def lapunta(city, x, y):
     """The Castillo de San Salvador de la Punta (1600), across the channel from the Morro."""
     m = Model("Castillo de la Punta", near=3000)
     ring = ccw(city.outline(x, y, 1.0))
-    g, top = fort(m, city, ring, 6.0, "sandwall", batter=0.14)
+    g, top = fort(m, city, ring, 6.0, "sandpale", batter=0.14)
     c, turn, long, _ = box_of(ring)
     with m.at(*c, top, turn):
         m.box(-long * 0.16, long * 0.16, -7, 7, 0, 5, "missionwall", "clay")
@@ -859,9 +859,9 @@ def latino(city, x, y):
     outer, eave = line + out * 42 + (x, y), line + out * 17 + (x, y)
     for flip in (1, -1):
         m.faces(np.stack([LEVEL(eave[:-1], g + 27.5), LEVEL(eave[1:], g + 27.5), LEVEL(outer[1:], g + 25.5), LEVEL(outer[:-1], g + 25.5)], 1)[:, ::flip], "domeblue")
-        m.faces(np.stack([LEVEL(outer[:-1], g), LEVEL(outer[1:], g), LEVEL(outer[1:], g + 24), LEVEL(outer[:-1], g + 24)], 1)[:, ::flip], "blankwall")
+        m.faces(np.stack([LEVEL(outer[:-1], g - 5), LEVEL(outer[1:], g - 5), LEVEL(outer[1:], g + 24), LEVEL(outer[:-1], g + 24)], 1)[:, ::flip], "blankwall")
     for p, q in zip(outer, eave):
-        m.beam((*p, g), (*p, g + 25.5), 0.8, 0.8, "concrete")
+        m.beam((*p, g - 5), (*p, g + 25.5), 0.8, 0.8, "concrete")
         m.beam((*p, g + 24.5), (*q, g + 27), 0.6, 0.8, "concrete")
     for k in range(len(line) - 1):
         m.solid([p for p in (line[k] + (x, y), line[k + 1] + (x, y), outer[k + 1], outer[k])], g, g + 12)
@@ -871,7 +871,7 @@ def latino(city, x, y):
     back = np.array([(-0.32, 0.95), (0.05, 1.0), (0.2, 0.98), (0.6, 0.8), (0.82, 0.57), (0.94, 0.34)])
     seats(m, low + (x, y), back, 20, g + 2, "bluetile", 0.42, 0.95)
     for u, v in ((-112, 40), (-92, -72), (-20, -112), (62, -72), (112, 12), (52, 100), (-52, 98)):
-        m.beam((x + u, y + v, g), (x + u, y + v, g + 46), 1.4, 1.4, "steel")
+        m.beam((x + u, y + v, g - 6), (x + u, y + v, g + 46), 1.4, 1.4, "steel")
         way = np.array([-u, -v]) / math.hypot(u, v)
         with m.at(x + u, y + v, g + 46, math.degrees(math.atan2(way[1], way[0]))):
             m.box(-0.4, 0.4, -6, 6, -4, 5, "steel")
