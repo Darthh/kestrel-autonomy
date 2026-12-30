@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: If you use Kestrel Autonomy in your work, please cite it as below.
+type: software
+title: "Kestrel Autonomy: an open-source drone simulator for GPS-denied flight, jamming and sensor failures"
+authors:
+  - name: Darthh
+version: 1.1.0
+date-released: 2026-12-28
+license: MIT
+url: https://kestrel-autonomy.com
+repository-code: https://github.com/Darthh/kestrel-autonomy
+keywords: [drone, simulator, GPS-denied navigation, visual-inertial odometry, sensor fusion, integrity monitoring]

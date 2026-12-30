@@ -1,0 +1,11 @@
+name: Something is missing
+description: A sensor, a place, a failure or a program that Kestrel should have
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to do with it
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Data, papers or programs that would help
