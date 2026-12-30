@@ -77,6 +77,7 @@ add_library(kestrel
   src/city.cpp
   src/route3d.cpp
   src/obstacle_map.cpp
+  src/lidar_odometry.cpp
   src/overhead.cpp
   src/scene.cpp
   src/scoring.cpp
@@ -166,6 +167,7 @@ if(KESTREL_BUILD_TESTS)
     tests/test_follow.cpp
     tests/test_route3d.cpp
     tests/test_obstacle_map.cpp
+    tests/test_lidar_odometry.cpp
     tests/test_render.cpp
     tests/test_commander.cpp
     tests/test_companion.cpp

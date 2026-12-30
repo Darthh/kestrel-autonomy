@@ -16,6 +16,7 @@
 #include "kestrel/fdi.hpp"
 #include "kestrel/integrity.hpp"
 #include "kestrel/landing_target.hpp"
+#include "kestrel/lidar_odometry.hpp"
 #include "kestrel/link_budget.hpp"
 #include "kestrel/camera_flight.hpp"
 #include "kestrel/mapnav.hpp"
@@ -128,7 +129,7 @@ struct NavChannel {
   bool heading_known = true;           // false after a take-off without a compass, until the backup finds it
   bool heading_doubted = false;        // the backup contradicts the compass, or the heading held without one
   bool on_backup = false;
-  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health, radar_health;
+  SensorHealth gps_health, baro_health, mag_health, map_health, anomaly_health, beacon_health, airspeed_health, flow_health, gps_vel_health, radar_health, lidar_health;
   StuckDetector gyro_stuck, accel_stuck, baro_stuck{10};
   ScatterMeter accel_scatter, gyro_scatter;
   bool imu_ok = true;
@@ -154,7 +155,8 @@ struct NavChannel {
   bool usable() const { return imu_ok && nav->state().p.allFinite(); }
   int rejects() const {
     return gps_health.rejects() + baro_health.rejects() + mag_health.rejects() + map_health.rejects() + anomaly_health.rejects() +
-           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects() + radar_health.rejects();
+           beacon_health.rejects() + airspeed_health.rejects() + flow_health.rejects() + gps_vel_health.rejects() + radar_health.rejects() +
+           lidar_health.rejects();
   }
 };
 
@@ -340,6 +342,10 @@ struct AgentSim::State : NavChannel {
     if (s.safe_landing) mission.setLandingMap(terrain_owner);
     if (s.onboard_map) obstacles.emplace(Vec2(s.home[0], s.home[1]));
     map_lidar_rng = Rng(seed + 83);
+    if (s.lidar_odometry) {
+      turns.emplace(spec.lidar_sigma);
+      lidar_mount = expRot(Rng(seed + 113).normal3(truth_spec.lidar_mount_error * kPi / 180.0));
+    }
     ship_rng = Rng(seed + 43);
     gnss_rng = Rng(seed + 47);
     timing_rng = Rng(seed + 131);
@@ -581,11 +587,20 @@ struct AgentSim::State : NavChannel {
   std::optional<ObstacleMap> obstacles;       // onboard_map: what its lidar has added to the survey
   std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
   Rng map_lidar_rng{0};
+  std::optional<LidarOdometry> turns;  // lidar_odometry
+  Mat3 lidar_mount = Mat3::Identity();
+  int plain_turns = 0;                 // of late that did not show every direction; below 0, that did
+  bool lidar_plain = false;
+  Vec3 turn_path = Vec3::Zero();       // the way the drone thinks it has come since the last turn
+  Vec3 half_turn_v = Vec3::Zero();     // and how it flew half way
+  Quat half_turn_q = Quat::Identity();
   long sweep_every = 1, sweeps = 0;
   bool has_prev_sweep = false;
   Vec3 prev_sweep_p = Vec3::Zero(), prev_sweep_ep = Vec3::Zero();
   Quat prev_sweep_q = Quat::Identity(), prev_sweep_eq = Quat::Identity();
-  void mapObstacles(ObstacleMap& found, double t);
+  void turnLidar(double t);
+  void matchTurn(const LidarTurn& turn, double period, double t);
+  void mapObstacles(ObstacleMap& found, const std::vector<ObstacleMap::Beam>& sweep, double t);
   void applyLimits() {
     SafetyLimits limits = safetyLimits(s);
     if (believed) limits.buildings = believed;
@@ -1267,20 +1282,22 @@ struct AgentSim::State : NavChannel {
 
 // One turn of the mapping lidar: 60 columns of 13 beams, from 30 degrees below the level to 30 above,
 // set off a little further each time so that the gaps fill in.
-void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
-  constexpr int kTurn = 60, kRowsUp = 6;
+void AgentSim::State::turnLidar(double t) {
+  constexpr int kRowsUp = 6;
+  const int columns = turns ? 180 : 60;  // the map needs few; to lay turns over one another a pillar has to show more than two
   constexpr double kStep = 5.0 * kPi / 180.0, kGround = 3.0;  // m: lower than this over the ground is the ground
   const TruthState& truth = vehicle.truth();
   const NavState& x = nav->state();
   const double sweep_period = static_cast<double>(sweep_every) * dt;
   const double slack = 3.0 * Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)) + ObstacleMap::kCell;
   const double offset = std::fmod(0.618034 * static_cast<double>(sweeps++), 1.0);
-  const int total = kTurn * (2 * kRowsUp + 1);
+  const int total = columns * (2 * kRowsUp + 1);
+  LidarTurn turn{2 * kRowsUp + 1, {}};
   std::vector<ObstacleMap::Beam> sweep;
   sweep.reserve(static_cast<std::size_t>(total));
   int firing = 0;
-  for (int i = 0; i < kTurn; ++i) {
-    const double az = 2.0 * kPi * (i + offset) / kTurn;
+  for (int i = 0; i < columns; ++i) {
+    const double az = 2.0 * kPi * (i + offset) / columns;
     for (int j = -kRowsUp; j <= kRowsUp; ++j, ++firing) {
       const double u = (s.lidar_motion_comp && has_prev_sweep) ? static_cast<double>(firing) / static_cast<double>(total) : 1.0;
       const Vec3 p_fire = (1.0 - u) * prev_sweep_p + u * truth.p;
@@ -1289,7 +1306,7 @@ void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
       const Quat eq_fire = u < 1.0 ? prev_sweep_eq.slerp(u, x.q) : x.q;
       const double el = j * kStep;
       const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
-      const Hit hit = traceScene(terrain, s.boxes, p_fire, q_fire.toRotationMatrix() * dir, truth_spec.lidar_range);
+      const Hit hit = traceScene(terrain, s.boxes, p_fire, q_fire.toRotationMatrix() * (lidar_mount * dir), truth_spec.lidar_range);
       const bool echo = hit.object >= 0;
       const double range = echo ? hit.distance + map_lidar_rng.normal(truth_spec.lidar_sigma) : std::numeric_limits<double>::quiet_NaN();
       const Vec3 end = ep_fire + (echo ? range : spec.lidar_range) * (eq_fire.toRotationMatrix() * dir);
@@ -1297,17 +1314,50 @@ void AgentSim::State::mapObstacles(ObstacleMap& found, double t) {
       const bool known = echo && (-end.z() < terrain.height(end.x(), end.y()) + kGround ||
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
       sweep.push_back({end, echo && !known});
+      if (turns) turn.echoes.emplace_back(x.q.toRotationMatrix().transpose() * (range * (eq_fire.toRotationMatrix() * dir) - (1.0 - u) * turn_path));  // NaN without an echo
       if (lidar_log != nullptr)
         *lidar_log << t << ',' << (j + kRowsUp) << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << ','
                    << end.x() << ',' << end.y() << ',' << end.z() << '\n';
     }
   }
+  if (turns) matchTurn(turn, sweep_period, t);
   prev_sweep_p = truth.p;
   prev_sweep_q = truth.q;
   prev_sweep_ep = x.p;
   prev_sweep_eq = x.q;
+  turn_path.setZero();
   has_prev_sweep = true;
-  found.add(x.p, sweep);
+  if (obstacles) mapObstacles(*obstacles, sweep, t);
+}
+
+// Lays the turn over the last ones, and tells the filters how fast the drone must have flown for it to fit.
+void AgentSim::State::matchTurn(const LidarTurn& turn, double period, double t) {
+  const Mat3 was = has_prev_sweep ? prev_sweep_eq.toRotationMatrix() : nav->state().q.toRotationMatrix();
+  const auto motion = turns->add(turn, was.transpose() * nav->state().q.toRotationMatrix(), was.transpose() * turn_path);
+  // Said once a second of turns agrees, so that a turn in a doorway makes no event.
+  const bool plain = !motion || motion->unseen > 0;
+  plain_turns = plain ? std::max(plain_turns, 0) + 1 : std::min(plain_turns, 0) - 1;
+  if (plain != lidar_plain && std::abs(plain_turns) >= static_cast<int>(kSweepRate)) {
+    lidar_plain = plain;
+    events.push_back({t, plain ? "lidar_plain" : "lidar_clear",
+                      !plain ? "" : motion ? "nothing here shows motion in " + std::to_string(motion->unseen) + " of 3 directions" : "too few echoes match"});
+  }
+  if (!motion || motion->unseen == 3) return;
+  // Between two turns the IMU knows better than any average how the drone sped up and tilted. So the lidar only says how far
+  // off the way was that the drone thinks it came, and that corrects the velocity half way, at the attitude it had there.
+  const Mat3 to_half = half_turn_q.toRotationMatrix().transpose();
+  const Vec3 v = to_half * (half_turn_v + (was * motion->path - turn_path) / period);
+  const Mat3 cov = to_half * was * motion->cov * was.transpose() * to_half.transpose() / sq(period) +
+                   crookedMountNoise(v, spec.lidar_mount_error * kPi / 180.0, 1.0 / period);
+  const Measurement m = bodyVelocityMeasurement(v, cov, static_cast<int>(sweep_every - sweep_every / 2));
+  eachChannel([&](NavChannel& c, std::vector<Event>* log) {
+    fuse(*c.nav, m, c.lidar_health, "lidar", t, log);
+    if (c.reference && c.lidar_health.healthy()) c.reference->update(m);
+  });
+}
+
+void AgentSim::State::mapObstacles(ObstacleMap& found, const std::vector<ObstacleMap::Beam>& sweep, double t) {
+  found.add(nav->state().p, sweep);
   if (!found.changed()) return;
   if (!believed) events.push_back({t, "obstacle_mapped", "the lidar sees something the survey lacks"});
   std::vector<Building> all = s.buildings && s.buildings_surveyed ? s.buildings->list() : std::vector<Building>{};
@@ -2059,7 +2109,14 @@ bool AgentSim::State::step() {
         });
       }
     }
-    if (obstacles && n % sweep_every == 0) mapObstacles(*obstacles, tn);
+    if (turns) {
+      turn_path += nav->state().v * dt;
+      if (n % sweep_every == sweep_every / 2) {
+        half_turn_v = nav->state().v;
+        half_turn_q = nav->state().q;
+      }
+    }
+    if ((obstacles || turns) && n % sweep_every == 0) turnLidar(tn);
     if (s.lidar && n % lidar_every == 0) {
       const int beam = static_cast<int>((n / lidar_every) % s.lidar_beams);
       const auto& truth = vehicle.truth();

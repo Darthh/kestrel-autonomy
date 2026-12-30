@@ -55,6 +55,12 @@ Measurement flowMeasurement(const FlowSample& f, const Vec3& gyro, const SensorS
 std::optional<Measurement> lidarMeasurement(double range, const Vec3& axis, const TerrainPlane& plane, Scalar sigma,
                                             const NavState& x);
 
+// What the filter has to be told about a velocity sensor whose direction in the airframe is known to `sigma`
+// (rad per axis) and which measures `rate` times a second. A crooked mount turns the velocity to the same side
+// all flight and leaves its size alone, but the filter takes each measurement's noise for new. So the error is
+// stated as if it stayed the same for a minute, about a leg of a survey (as is done for GNSS multipath).
+Mat3 crookedMountNoise(const Vec3& v_body, double sigma, double rate);
+
 // Non-repetitive solid-state LiDAR rosette beam direction (Livox-style) in body frame.
 Vec3 rosetteBeam(int index, int total, double fov_h_deg = 70.4, double fov_v_deg = 77.2);
 // Beam dropout probability due to visibility extinction and rain (0..1).
