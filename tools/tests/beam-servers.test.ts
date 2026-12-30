@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { STYLES } from "../../dashboard/live/beam-tours.ts";
-import { AREAS, BeamServers, enterBeam, HOLES, MEND, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
+import { AREAS, BeamServers, BOMBED, EACH, enterBeam, HOLES, MEND, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
 
 Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
 
@@ -39,9 +39,9 @@ function area() {
     servers: new BeamServers(context),
     /** The object is dropped from memory and built again, as after a sleep. */
     sleep: () => (a.servers = new BeamServers(context)),
-    come(name = "", from = String(Math.random())) {
+    come(name = "", from = String(Math.random()), area = "florida") {
       const socket = new Fake();
-      return a.servers.join(socket, name, from, a.now) ? socket : null;
+      return a.servers.join(socket, name, from, area, a.now) ? socket : null;
     },
     crowd: (count: number) => Array.from({ length: count }, () => a.come()!),
   };
@@ -120,14 +120,28 @@ test("a bomb's hole is told to the same server, and to who comes in the next fiv
   for (const person of people) person.pinged = new Date(a.now);
   a.servers.webSocketClose(people[6]);
   assert.equal(a.come()!.got[0].hits, undefined, "it has mended");
-  for (const wrong of [{ hit: [1, 2] }, { hit: [1, 2, "3"] }, { hit: [1, 2, 1e9] }, { hit: "x" }, null, 5]) say(0, wrong);
+  const { size } = JSON.parse(readFileSync(new URL("../../dashboard/live/assets/beam/florida/site.json", import.meta.url), "utf8"));
+  assert.deepEqual(BOMBED.half, size.map((v: number) => v / 2));
+  for (const wrong of [{ hit: [1, 2] }, { hit: [1, 2, "3"] }, { hit: [1, 2, 1e9] }, { hit: [size[0], 0, 0] }, { hit: [0, -size[1], 0] }, { hit: "x" }, null, 5]) say(0, wrong);
   assert.equal(hits(1).length, 1);
-  // One person cannot fill the server's memory.
-  for (let i = 0; i < 2 * HOLES; i++) {
-    a.now += 50;
-    say(0, { hit: [i, 0, 0] });
-  }
+  // One person cannot fill the server's memory, and all together only so far.
+  const bomb = (i: number) => {
+    for (let k = 0; k < 2 * EACH; k++) {
+      a.now += 50;
+      say(i, { hit: [k, i, 0] });
+    }
+  };
+  bomb(0);
+  assert.equal(hits(1).length, 1 + EACH);
+  for (const i of [2, 3, 4, 5]) bomb(i);
   assert.equal(hits(1).length, 1 + HOLES);
+});
+
+test("where there are no bombs nobody hears of one", () => {
+  const a = area(),
+    [one, two] = [a.come("", "x", "san-diego")!, a.come("", "y", "san-diego")!];
+  a.servers.webSocketMessage(one, JSON.stringify({ hit: [1, 2, 3] }), a.now);
+  assert.equal(two.got.filter((m) => m.hit).length, 0);
 });
 
 test("nobody fills the servers alone, and whoever has gone silent loses the place", () => {

@@ -326,8 +326,9 @@ export class Bombs implements Actor {
   }
   /** Something goes off at a place, now or some time ago. */
   hit(at: Vec3, since: number) {
-    const [x, y] = at,
-      ground = this.scene.height(x, y),
+    const [x, y] = at;
+    if (!at.every(Number.isFinite) || !this.scene.area.has(x, y)) return; // the server passes on what other pages say
+    const ground = this.scene.height(x, y),
       wet = this.scene.wet(x, y),
       // Of what stood there before: a second bomb finds only the rubble.
       built = Math.max(0, ...this.scene.over(x, y).map(([, top]) => top - ground)) > 2,

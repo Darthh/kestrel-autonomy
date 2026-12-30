@@ -253,7 +253,7 @@ export class Cockpit {
     this.look(!!was?.first);
     const { touch } = this;
     if (this.course) this.say("Fly through the orange ring to start the clock");
-    else if (this.flight.bombs) this.say(touch ? "Tap a target, then Drop bomb. Right stick to bank and set the speed" : "Click a target, then B drops a bomb on it. W and S set the speed · A and D bank · Q and E climb and dive", 12);
+    else if (this.flight.bombs) this.say(touch ? "Tap a target, then Bomb. Right stick to bank and set the speed" : "Click a target, then B drops a bomb on it. W and S set the speed · A and D bank · Q and E climb and dive", 12);
     else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · Q and E to climb and descend · ← → to turn");
     else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · Q and E climb and dive");
   }
