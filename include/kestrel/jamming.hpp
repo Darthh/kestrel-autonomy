@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include "kestrel/gnss.hpp"
@@ -31,5 +32,44 @@ double jammingAt(const Vec3& at, const std::vector<Zone>& jammers, double t, con
 // loop for the C/A signal, wide enough that measurements a fifth of a second apart do not share their noise.
 double rangeNoise(double cn0);
 double rateNoise(double cn0);
+
+// The jamming that a drone hears also depends on how its antenna happens to look at the jammer: 1-sigma in dB, and over how
+// many metres of flight that changes. A reading every kJamSpacing metres therefore tells something new.
+inline constexpr double kJamFade = 2.0, kJamFadeLength = 30.0, kJamSpacing = 50.0;
+
+// How loud the jamming was at one place, as a drone's receiver measured it.
+struct JamReading {
+  Vec3 at = Vec3::Zero();    // NED, m, where the drone believed it was,
+  double place_sigma = 0.0;  // and how sure of that (1-sigma per axis, horizontal)
+  double level = 0.0;        // dB, the jamming over the receiver's usual noise
+  double sigma = kJamFade;   // dB, 1-sigma
+};
+
+struct FoundJammer {
+  double t = 0.0;            // s, of the latest look
+  Vec2 at = Vec2::Zero();    // m
+  double sigma = 0.0;        // m, along the least certain direction
+  double radius = 0.0;       // m, its circle: where a receiver in the open loses its fix
+};
+
+// Works out where a jammer stands from how loud it is in many places. Loudness has no direction, and the jammer's power is
+// not known either: along a straight line, a jammer to the left sounds like one to the right, and a weak one nearby like a
+// strong one far off. So it tries every place on a grid, asks of each how well some power would explain all readings, and
+// only names a place once the others are ruled out. Several drones, or one that turns, get there.
+//
+// It takes one jammer that stands still, on the ground, in the open. Hills that hide it make it seem further off.
+class JammerFinder {
+ public:
+  void hear(const JamReading& reading);
+  // Looks again, if anything new was heard. `map` is the ground as the drone knows it.
+  void look(double t, const Terrain& map);
+  const std::optional<FoundJammer>& found() const { return found_; }
+  int readings() const { return static_cast<int>(readings_.size()); }
+
+ private:
+  std::vector<JamReading> readings_;
+  std::optional<FoundJammer> found_;
+  bool news_ = false;
+};
 
 }  // namespace kestrel

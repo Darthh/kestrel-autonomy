@@ -1,11 +1,15 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kestrel/config.hpp"
 #include "kestrel/jamming.hpp"
+#include "kestrel/rng.hpp"
 #include "kestrel/scenario.hpp"
 #include "kestrel/simulation.hpp"
 #include "kestrel/terrain.hpp"
@@ -28,6 +32,25 @@ std::vector<Zone> jammer(double north, double radius) {
 }
 
 Scenario scenario(const std::string& text) { return Scenario::fromConfig(Config::parse(text)); }
+
+// What drones would note along straight legs at 60 m, a reading every 50 m, about a jammer at (400, 300) with a circle of 250 m.
+const Vec2 kThere(400.0, 300.0);
+void listenAlong(JammerFinder& finder, const Vec2& from, const Vec2& to, Rng& rng) {
+  const Terrain flat;
+  Zone z;
+  z.center = kThere;
+  z.radius = 250.0;
+  const int n = static_cast<int>((to - from).norm() / kJamSpacing);
+  for (int k = 0; k <= n; ++k) {
+    const Vec2 p = from + (to - from) * k / n;
+    JamReading r;
+    r.at = Vec3(p.x(), p.y(), -60.0);
+    r.place_sigma = 3.0;
+    r.level = 10.0 * std::log10(jammingAt(r.at, {z}, 0.0, flat)) + rng.normal(kJamFade);
+    r.at.head<2>() += Vec2(rng.normal(3.0), rng.normal(3.0));
+    finder.hear(r);
+  }
+}
 
 }  // namespace
 
@@ -121,4 +144,84 @@ TEST(Jamming, ChangesNothingUnlessAskedTo) {
   EXPECT_EQ(plain.navigation().state().p, quiet.navigation().state().p);
   EXPECT_EQ(plain.status().satellites, -1);
   EXPECT_THROW(scenario("gnss_jamming = 1\n"), std::exception);  // it needs satellites to lose
+}
+
+TEST(JammerFinder, OneStraightLineIsNotEnough) {
+  // Along a straight line a jammer to the left sounds like one to the right.
+  Rng rng(2);
+  JammerFinder finder;
+  listenAlong(finder, Vec2(-500, 0), Vec2(1300, 0), rng);
+  finder.look(1.0, Terrain());
+  EXPECT_GT(finder.readings(), 30);
+  EXPECT_FALSE(finder.found());
+  // A second drone on another line settles it.
+  listenAlong(finder, Vec2(-500, 700), Vec2(1300, 700), rng);
+  finder.look(2.0, Terrain());
+  ASSERT_TRUE(finder.found());
+  EXPECT_LT((finder.found()->at - kThere).norm(), 60.0);
+  EXPECT_NEAR(finder.found()->radius, 250.0, 60.0);
+}
+
+TEST(JammerFinder, KnowsHowSureItIs) {
+  struct Tries {
+    int named = 0, outside = 0;
+    double squares = 0.0, spread = 0.0;
+  };
+  constexpr int kTries = 120;
+  const auto fly = [&](const std::vector<std::pair<Vec2, Vec2>>& legs) {
+    Tries out;
+    for (int k = 0; k < kTries; ++k) {
+      Rng rng(100 + static_cast<std::uint64_t>(k));
+      JammerFinder finder;
+      for (const auto& [from, to] : legs) listenAlong(finder, from, to, rng);
+      finder.look(1.0, Terrain());
+      if (!finder.found()) continue;
+      ++out.named;
+      const double off = (finder.found()->at - kThere).norm();
+      out.squares += sq(off);
+      out.spread += finder.found()->sigma;
+      out.outside += off > 3.5 * finder.found()->sigma;
+    }
+    std::printf("found %d of %d, %.0f m off (rms), said %.0f m along the worst direction\n", out.named, kTries,
+                std::sqrt(out.squares / std::max(out.named, 1)), out.spread / std::max(out.named, 1));
+    return out;
+  };
+  // A survey over it: always found, and as exactly as it says.
+  const Tries over = fly({{Vec2(0, 0), Vec2(800, 0)}, {Vec2(800, 150), Vec2(0, 150)}, {Vec2(0, 300), Vec2(800, 300)}, {Vec2(800, 450), Vec2(0, 450)}});
+  EXPECT_EQ(over.named, kTries);
+  EXPECT_LT(std::sqrt(over.squares / over.named), 25.0);
+  EXPECT_LT(std::sqrt(over.squares / over.named), 1.6 * over.spread / over.named);
+  EXPECT_GT(std::sqrt(over.squares / over.named), 0.7 * over.spread / over.named);
+  EXPECT_LE(over.outside, kTries / 40);
+  // Half way round it, at about the same distance, it could also be a strong one far away. It mostly keeps that to itself.
+  const Tries round = fly({{Vec2(-200, -100), Vec2(900, -100)}, {Vec2(900, -100), Vec2(900, 600)}});
+  EXPECT_LT(round.named, kTries / 2);
+  EXPECT_LE(round.outside, 2);
+}
+
+TEST(JammerFinder, ADroneGoesRoundTheJammerThatItFound) {
+  // Nobody tells it of the jammer between the survey and its home. It hears it over the survey, and flies home round it.
+  const std::string text =
+      "duration = 800\naltitude = 60\nsurvey = 500 -400 900 400\nsurvey_spacing = 200\nfence_radius = 3000\ngnss_pseudorange = 1\n"
+      "gnss_jamming = 1\ngps_jammers = 300 133 130\n";
+  const auto nearest = [&](const std::string& more) {
+    AgentSim agent(scenario(text + more), 3);
+    double least = 1e9;
+    bool back = false;
+    while (agent.step()) {
+      back = back || agent.truth().p.x() > 850.0;
+      if (back) least = std::min(least, (agent.truth().p.head<2>() - Vec2(300, 133)).norm());
+    }
+    EXPECT_EQ(agent.outcome(), "completed");
+    if (!more.empty() && more.find("known") != std::string::npos) {
+      EXPECT_TRUE(agent.foundJammer().has_value());
+      if (agent.foundJammer()) {
+        EXPECT_LT((agent.foundJammer()->at - Vec2(300, 133)).norm(), 3.0 * agent.foundJammer()->sigma + 10.0);
+      }
+    }
+    return least;
+  };
+  EXPECT_LT(nearest("ew_routing = 0\n"), 130.0);       // the straight way home leads through it
+  EXPECT_GT(nearest("gps_jammers_known = 0\n"), 130.0);
+  EXPECT_THROW(scenario("gnss_pseudorange = 1\ngps_jammers_known = 0\n"), std::exception);
 }

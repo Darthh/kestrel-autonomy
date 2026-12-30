@@ -297,7 +297,7 @@ struct SwarmWorld::Impl {
       : s(scenario), seed(seed_), lanes(surveyLanes(scenario)), n(scenario.agents), un(static_cast<std::size_t>(n)),
         radio(seed_ * 7919 + 1), beacon_rng(seed_ * 104729 + 3), coop_rng(seed_ * 15485863 + 5),
         lag_rng(seed_ * 32452843 + 7), intruder_rng(seed_ * 49979687 + 9), pk_rng(seed_ * 86028121 + 11),
-        radar_rng(seed_ * 122949823 + 13), platforms(scenario.platforms) {
+        radar_rng(seed_ * 122949823 + 13), jam_rng(seed_ * 122949823 + 17), platforms(scenario.platforms) {
     for (std::size_t q = 0; q < platforms.size(); ++q) {
       if (platforms[q].tracked()) tracked.push_back(q);
       if (platforms[q].spec().air) aircraft.push_back(q);
@@ -312,6 +312,7 @@ struct SwarmWorld::Impl {
       speed.push_back(laneSpeed(si));
     }
     relay_for.assign(un, -1);
+    jammer_found.assign(un, -1.0);
     if (inFormation()) {
       for (int i = 0; i < n; ++i) pilots.emplace_back(i, n, s.formation);
       formation_count.assign(un, 0);
@@ -483,6 +484,23 @@ struct SwarmWorld::Impl {
         look.look(radar_rng.uniform() < (clear ? searchLookProb(s.sam_radar[0], mast, drone) : 0.0));
         if (look.held && !before) events.push_back({t, static_cast<int>(i), "radar_track", sam.kind + std::to_string(q + 1) + " has a track"});
         if (clear && s.threats == "emitters" && (drone - mast).norm() <= s.esm_range) hearRadar(i, q, mast - drone);
+      }
+    }
+  }
+
+  // gps_jammers_known = 0: each drone tells the others how loud it hears the jamming, and works out for itself where it comes from.
+  void shareJamming() {
+    for (std::size_t i = 0; i < un; ++i) {
+      if (!running(i)) continue;
+      for (const JamReading& r : agents[i]->takeJamReadings()) {
+        if (!spend(i, 0.0)) continue;
+        for (std::size_t j = 0; j < un; ++j) {
+          if (j != i && running(j) && hears(j, i, jam_rng)) agents[j]->hearJamming(r);
+        }
+      }
+      if (jammer_found[i] < 0.0 && agents[i]->foundJammer()) {
+        jammer_found[i] = t;
+        events.push_back({t, static_cast<int>(i), "jammer_found", ""});
       }
     }
   }
@@ -1390,6 +1408,7 @@ struct SwarmWorld::Impl {
       for (double& tk : tokens) tk = std::min(mostTokens(), tk + s.comm_bandwidth * dt);
     }
     deliver();
+    if (!s.gps_jammers_known) shareJamming();
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
       max_error[i] = std::max(max_error[i], (agents[i]->truth().p - agents[i]->navigation().state().p).head<2>().norm());
@@ -1556,7 +1575,7 @@ struct SwarmWorld::Impl {
   std::vector<Lane> lanes;
   int n;
   std::size_t un;
-  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng, pk_rng, radar_rng;
+  Rng radio, beacon_rng, coop_rng, lag_rng, intruder_rng, pk_rng, radar_rng, jam_rng;
   std::vector<Platform> platforms;  // the scenario's, moving
   std::vector<std::size_t> tracked, aircraft;  // indices into platforms: a track mission's vehicles, and the aircraft
   std::vector<std::vector<std::array<double, 4>>> platform_log;  // t, north, east, altitude
@@ -1566,6 +1585,7 @@ struct SwarmWorld::Impl {
     std::vector<LookTrack> drones;
   };
   std::vector<Radar> radars;                         // [platform], used by red air defences under sam_radar
+  std::vector<double> jammer_found;  // s, when each drone first knew where the jammer is (< 0: not yet)
   std::vector<std::vector<EmitterTrack>> emitters;  // [drone][platform]: each drone's own picture (threats = emitters)
   std::vector<std::vector<std::vector<std::array<double, 4>>>> emitter_log;  // [drone][platform]: t, north, east, sigma
   struct IntruderTrack {
@@ -1855,6 +1875,18 @@ void SwarmWorld::writeJson(std::ostream& o) const {
         o << (k ? ", " : "") << "[" << x[0] << ", " << x[1] << ", " << x[2] << ", " << x[3] << "]";
       }
       o << "]}";
+    }
+    o << "\n  ]";
+  }
+  if (!w.s.gps_jammers_known) {
+    o << ",\n  \"jammer_picture\": [";
+    const char* gap = "\n    ";
+    for (std::size_t i = 0; i < w.un; ++i) {
+      const auto& j = w.agents[i]->foundJammer();
+      if (!j) continue;
+      o << gap << "{\"agent\": " << i << ", \"found\": " << w.jammer_found[i] << ", \"at\": [" << j->at.x() << ", " << j->at.y() << "], \"sigma\": " << j->sigma
+        << ", \"radius\": " << j->radius << "}";
+      gap = ",\n    ";
     }
     o << "\n  ]";
   }

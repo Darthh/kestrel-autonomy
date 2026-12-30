@@ -599,6 +599,13 @@ struct AgentSim::State : NavChannel {
   bool jamming_noticed = false;
   std::array<bool, 17> sat_held{};  // per PRN: the receiver follows it
   int sats_held = 0;            // of those in view
+  double jam_fade = 0.0;        // dB: how the antenna happens to look at the jammer
+  Vec3 jam_place = Vec3::Zero();  // where the drone believed it was, smoothed like jamming_db
+  std::optional<Vec2> jam_last;   // the place of its latest reading
+  JammerFinder jam_finder;        // gps_jammers_known = 0
+  std::vector<JamReading> jam_readings;  // not passed on yet
+  double jam_looked = -1e9;       // s
+  std::optional<Zone> jam_told;   // the circle that the mission knows of
   Rng gnss_rng{0};              // its own stream, so pseudorange GNSS leaves the rest of the run alike
   std::vector<Rng> sat_rng;     // per-PRN streams for gnss_scene_visibility so blocking one leaves others untouched
   std::array<double, 17> sat_los_since{};  // s, when each PRN regained direct LOS (< 0: blocked)
@@ -854,18 +861,53 @@ struct AgentSim::State : NavChannel {
   // gnss_jamming: what the receiver hears now, and which satellites it can still follow.
   void listen(double t) {
     constexpr double kNoticed = 3.0, kOver = 1.5, kMeter = 0.5;  // dB; the last is the error of one reading
-    jamming = jammingAt(vehicle.truth().p, s.gps_jammers, t, terrain);
+    const double phi = std::exp(-vehicle.truth().v.norm() / spec.gps_rate / kJamFadeLength);
+    jam_fade = phi * jam_fade + jam_rng.normal(kJamFade * std::sqrt(1.0 - phi * phi));
+    jamming = std::pow(10.0, jam_fade / 10.0) * jammingAt(vehicle.truth().p, s.gps_jammers, t, terrain);
     for (const Satellite& sat : s.gnss_orbits ? skyAt(sat_orbits, t) : sats) {
       bool& held = sat_held[static_cast<std::size_t>(sat.prn)];
       held = jammedCn0(sat, jamming) >= (held ? kHoldCn0 : kAcquireCn0);
     }
     const std::vector<Satellite> sky = skyNow(t);
     sats_held = static_cast<int>(std::count_if(sky.begin(), sky.end(), [&](const Satellite& sat) { return holds(sat); }));
-    jamming_db += 0.2 * (10.0 * std::log10(1.0 + jamming) + jam_rng.normal(kMeter) - jamming_db);
+    constexpr double kNew = 0.2;
+    jamming_db += kNew * (10.0 * std::log10(1.0 + jamming) + jam_rng.normal(kMeter) - jamming_db);
+    jam_place += kNew * (nav->state().p - jam_place);
     if (jamming_noticed ? jamming_db < kOver : jamming_db > kNoticed) {
       jamming_noticed = !jamming_noticed;
       events.push_back({t, jamming_noticed ? "gps_jamming" : "gps_jamming_over",
                         jamming_noticed ? "noise " + fmt(jamming_db) + " dB over the usual, " + std::to_string(sats_held) + " satellites" : ""});
+    }
+    if (!s.gps_jammers_known) findJammer(t, kMeter * std::sqrt(kNew / (2.0 - kNew)));
+  }
+  // Notes how loud the jamming is every so often, and works out from all that it and the others noted where the jammer stands.
+  void findJammer(double t, double meter) {
+    constexpr double kFaint = 2.0, kLookEvery = 5.0, kMoved = 30.0;  // dB, s, m
+    if (jamming_db > kFaint && mission.airborne() && (!jam_last || (jam_place.head<2>() - *jam_last).norm() > kJamSpacing)) {
+      const double usual = std::pow(10.0, -jamming_db / 10.0);  // the receiver's own noise, as a share of all that it hears
+      JamReading r;
+      r.at = jam_place;
+      r.place_sigma = Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0));
+      r.level = jamming_db + 10.0 * std::log10(1.0 - usual);
+      r.sigma = std::hypot(kJamFade, meter / (1.0 - usual));
+      jam_last = jam_place.head<2>();
+      jam_finder.hear(r);
+      jam_readings.push_back(r);
+    }
+    if (t - jam_looked < kLookEvery) return;
+    jam_looked = t;
+    jam_finder.look(t, map);
+    const auto& found = jam_finder.found();
+    if (!found && jam_told) {
+      jam_told.reset();
+      mission.setFoundJammers({});
+      events.push_back({t, "jammer_lost", "what is heard no longer fits one place"});
+    } else if (found && (!jam_told || (found->at - jam_told->center).norm() + std::abs(found->radius + found->sigma - jam_told->radius) > kMoved)) {
+      if (!jam_told) events.push_back({t, "jammer_found", fmt(found->at.x()) + " m north; " + fmt(found->at.y()) + " m east; to within " + fmt(found->sigma) + " m; its circle " + fmt(found->radius) + " m"});
+      jam_told.emplace();
+      jam_told->center = found->at;
+      jam_told->radius = found->radius + found->sigma;
+      mission.setFoundJammers({*jam_told});
     }
   }
   bool holds(const Satellite& sat) const { return sat_held[static_cast<std::size_t>(sat.prn)]; }
@@ -2321,6 +2363,10 @@ void AgentSim::updateScenario(const Scenario& scenario) {
   st_->applyLimits();
 }
 
+std::vector<JamReading> AgentSim::takeJamReadings() { return std::exchange(st_->jam_readings, {}); }
+void AgentSim::hearJamming(const JamReading& reading) { st_->jam_finder.hear(reading); }
+const std::optional<FoundJammer>& AgentSim::foundJammer() const { return st_->jam_finder.found(); }
+
 bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {
   if (!position.allFinite() || !(sigma >= 0.1 && sigma <= 1000.0))
     throw std::invalid_argument("invalid visual fix or uncertainty");
@@ -2393,6 +2439,7 @@ RunResult AgentSim::result() const {
   }
   result.camera = st_->looks;
   result.vo_packets = st_->vo_packets;
+  result.jammer = st_->jam_finder.found();
   result.ship = st_->s.ship;
   result.touchdown = st_->vehicle.touchdown();
   // The mission may call it landed, and stop the rotors, a few centimetres up: a last hop in the ground effect.
