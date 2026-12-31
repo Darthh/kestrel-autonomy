@@ -108,6 +108,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   #corners,aside kbd,#controls kbd{display:none}
   #chart{height:104px}
   header{max-height:calc(100% - 2 * var(--gap) - 176px)}
+  .live #controls{right:calc(2 * var(--gap) + var(--side))}
+  #error{width:min(560px,calc(100% - 2 * var(--side) - 4 * var(--gap)))}
 }
 @media(max-width:1180px){
   #controls kbd{display:none}
@@ -125,7 +127,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   #aids button{min-height:38px;padding:0;grid-template-columns:1fr auto;border-top:1px solid var(--edge)}
   #aids kbd,aside kbd{display:none}
   aside,#error{position:static;width:auto}
-  #controls{position:absolute;top:calc(var(--top) - 90px);bottom:auto;left:var(--gap);width:auto;gap:4px}
+  .live #controls,#controls{position:absolute;right:var(--gap);top:calc(var(--top) - 126px);bottom:auto;left:var(--gap);width:auto;gap:4px}
   #advice{top:122px;max-width:calc(100% - 20px);width:max-content;font-size:13px;padding:7px 11px}
   #brief{position:static;width:auto;max-height:none;margin-top:calc(var(--top) - 118px)}
   .live #brief{display:none}

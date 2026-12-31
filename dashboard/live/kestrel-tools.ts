@@ -85,7 +85,7 @@ export const SIMS = {
     tools: ["measure", "find_places", "fly_to", "cruise_around", "land", "adjust_flight", "stop"],
   },
   nav: {
-    about: "KestrelNav: a small quadcopter crosses San Diego Bay without GPS by its cameras, radar and maps. It flies a planned route by itself and lands at the end of it. It can be sent elsewhere and back. The state shows where it thinks it is and how far off that is.",
+    about: "KestrelNav: a small quadcopter crosses San Diego Bay without GPS by its cameras, radar and maps. The pilot sets its route on the map before takeoff. It flies that route by itself and lands at the end of it. It can be sent elsewhere and back. The state shows where it thinks it is and how far off that is.",
     tools: ["measure", "find_places", "fly_to", "resume_route", "navigation_aid", "adjust_flight"],
   },
   vbat: {

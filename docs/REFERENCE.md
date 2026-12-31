@@ -129,7 +129,7 @@ So the autonomy has to know what it doesn't know. In Kestrel the filter's covari
 | Log export | Any run exports to MCAP (`foxglove.*` schemas, NED to ENU) with a ready-made Foxglove Studio layout, or to a versioned binary log (every telemetry column at full precision, the whole covariance diagonal, mode, behavior and events per 10 Hz step) that `kestrel_logdiff` compares, naming the first step and field where two runs part. |
 | Quality gates | Linux GCC/Clang, macOS and Windows MSVC builds; AddressSanitizer + UBSan; clang-tidy with warnings as errors; line coverage; libFuzzer on the scenario parser, the device's serial input and the MAVLink parser. |
 | Requirements traceability | 127 requirements, each mapped to unit tests, scenarios or CI jobs; a checker fails CI on a dangling reference or an untraced test. |
-| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to Cloudflare Workers by CI: flight playback, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
+| Results dashboard | Dependency-free HTML/SVG dashboard built from the runs and deployed to Cloudflare Workers by CI: flight playback in 2D and 3D, seed comparison, failing-only filter, CSV export, and study panels for the swarm, filter variants, sensitivity and real data. |
 
 ## Architecture
 
@@ -1588,7 +1588,7 @@ Board integrations supply UART functions through the hardware abstraction layer.
 
 ## Dashboard
 
-The [Monte Carlo tab](https://kestrel-autonomy.com/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
+The [Monte Carlo tab](https://kestrel-autonomy.com/live/#monte-carlo) in the live station loads the latest published batch on demand. Choose a scenario and seed in Run explorer, compare two runs, or open Scenarios and Studies for the full tables. **3D** over the flight path flies all 20 seeds at once over Mission Bay, as a drone of the hangar that you choose: the picked seed with its true path, its estimate and the 3-sigma circle round it, the others with their numbers, and failed ones in red. The paths are the simulator's, once a second. How each drone leans is worked out from its motion, and the simulated ground is flat unless the scenario says otherwise, so it does not follow the real one. Copy the browser URL to share a run. Opening this tab pauses the current simulation and keeps your draft plan.
 
 <p align="center">
   <img src="assets/dashboard-overview.png" alt="Dashboard overview: 500 of 500 runs passing across 25 scenarios and 20 seeds, average NEES 3.01, worst drift without GPS 6.5 m, lost-link decision 3.0 s, geofence margin 15.4 m, a link to the live ground station, and the scenario table" width="900">

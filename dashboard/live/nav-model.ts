@@ -55,18 +55,30 @@ export const standard = (area: Area): Plan => ({
 export const CLEAR = 40,
   CLIMB = 60,
   MOST = 30;
+/** What the drone makes through the air at most, and how fast it goes down, m/s. */
+const AIR = 19.5,
+  SINK = 3;
+/** Metres a second over the ground from one place to another, in a wind from the west. */
+function pace({ speed, wind }: Plan, [ax, ay]: readonly number[], [bx, by]: readonly number[]) {
+  const along = (bx - ax) / (Math.hypot(bx - ax, by - ay) || 1);
+  return Math.min(speed, Math.sqrt(AIR ** 2 - wind ** 2 * (1 - along ** 2)) + wind * along);
+}
 /** The start and each point as they are flown, with heights above NAVD 88: a leg that would pass less than CLEAR over the ground is
  *  raised, and no point is lower than 10 m over the start, which is the floor of the drone's safety monitor (kLowestPlan). */
-export function flown(area: Area, { home, stops }: Plan): Vec3[] {
-  const floor = area.height(home.x, home.y) + 10,
+export function flown(area: Area, plan: Plan): Vec3[] {
+  const { home, stops } = plan,
+    floor = area.height(home.x, home.y) + 10,
     points = [{ ...home, over: CLIMB }, ...stops].map(({ x, y, over }): Vec3 => [x, y, Math.max(floor, area.height(x, y) + over)]);
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1], points[i]],
-      steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 25) || 1;
+      long = Math.hypot(b[0] - a[0], b[1] - a[1]),
+      steps = Math.ceil(long / 25) || 1,
+      drop = (SINK * long) / steps / pace(plan, a, b);
     let short = 0;
     for (let k = 0; k <= steps; k++) {
       const [x, y, z] = a.map((v, axis) => v + ((b[axis] - v) * k) / steps);
-      short = Math.max(short, area.height(x, y) + CLEAR - z);
+      // On its way to a lower point it goes down first.
+      short = Math.max(short, area.height(x, y) + CLEAR - Math.min(z, Math.max(b[2], a[2] - drop * k)));
     }
     (a[2] += short), (b[2] += short);
   }
@@ -74,10 +86,10 @@ export function flown(area: Area, { home, stops }: Plan): Vec3[] {
 }
 /** How long a plan is in metres, and how long it takes in seconds. */
 export function trip(area: Area, plan: Plan) {
-  const points = flown(area, plan);
-  const metres = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
+  const points = flown(area, plan),
+    legs = points.slice(1).map((p, i) => [Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), pace(plan, points[i], p)]);
   // It slows down for its corners, and takes off and lands upright.
-  return { metres, seconds: metres / plan.speed + 5 * plan.stops.length + 90 };
+  return { metres: legs.reduce((sum, [long]) => sum + long, 0), seconds: legs.reduce((sum, [long, fast]) => sum + long / fast, 5 * plan.stops.length + 90) };
 }
 /** Percent of the battery that a second takes at a speed, and what the drone keeps for itself after the way home (scenario.hpp). */
 const HOVER = 0.03,
@@ -108,15 +120,15 @@ export function flaw(area: Area, plan: Plan, buildings: Footprint[], wet: (x: nu
   const blocked = ({ x, y }: { x: number; y: number }) => buildings.some((part) => away(part, x, y) < ROOM);
   if (wet(home.x, home.y)) return "The start is on water. Drag it to open ground.";
   if (blocked(home)) return "The start is too close to a building. Drag it to open ground.";
-  const share = (HOVER + DRAG * speed * speed) / speed; // of the battery for a metre
+  const drain = HOVER + DRAG * speed * speed;
   let left = 100 - 90 * HOVER;
   for (const [i, { x, y }] of stops.entries()) {
     if (Math.max(Math.abs(x - home.x), Math.abs(y - home.y)) > REACH) return `Point ${i + 1} is more than ${REACH / 1000} km from the start, past the edge of the drone's map. Move it closer.`;
     const z = points[i + 1][2],
       wall = buildings.filter((part) => part.top > z - 10 && away(part, x, y) < ROOM).reduce((top, part) => Math.max(top, part.top), 0);
     if (wall) return `Point ${i + 1} is inside or beside a building. Move it, or set it to ${Math.ceil(wall + 15 - area.height(x, y))} m or higher.`;
-    left -= (Math.hypot(x - points[i][0], y - points[i][1]) + 5 * speed) * share;
-    if (left < RESERVE + 6 + (Math.hypot(x - home.x, y - home.y) + (z - points[0][2] + CLIMB + 15) * speed) * share) return `The battery does not last to point ${i + 1} and home again. Shorten the route.`;
+    left -= (Math.hypot(x - points[i][0], y - points[i][1]) / pace(plan, points[i], [x, y]) + 5) * drain;
+    if (left < RESERVE + 6 + (Math.hypot(x - home.x, y - home.y) / pace(plan, [x, y], [home.x, home.y]) + z - points[0][2] + CLIMB + 15) * drain) return `The battery does not last to point ${i + 1} and home again. Shorten the route.`;
   }
   if (wet(end.x, end.y)) return "The last point is on water. The drone lands there, so drag it to open ground.";
   if (blocked(end)) return "The last point is too close to a building to land. Drag it to open ground.";

@@ -9,7 +9,7 @@ import pytest
 from kestrel_tools import dashboard, metrics, runner
 from kestrel_tools.runner import Check, Run, windows
 
-ZERO_COLUMNS = ["px", "py", "pz", "vx", "vy", "vz", "yaw", "evx", "evy", "evz", "eyaw", "pxy", "pxz", "pyz", "syaw"]
+ZERO_COLUMNS = ["px", "py", "pz", "vx", "vy", "vz", "yaw", "wing", "evx", "evy", "evz", "eyaw", "pxy", "pxz", "pyz", "syaw"]
 
 
 def make_run(n=100, err=(1.0, 0.0, 0.0), var=1.0, checks=(), **scored):
@@ -100,6 +100,10 @@ def test_dashboard_parts_join_into_the_same_report(tmp_path, monkeypatch):
         assert dashboard.main(["--seeds", "1", "--traces", "0", "--part", f"{k}/3", "--out", str(tmp_path / "parts")]) == 0
     assert dashboard.main(["--merge", str(tmp_path / "parts"), "--out", str(tmp_path / "joined")]) == 0
     assert read(tmp_path / "joined") == read(tmp_path / "whole")
+    for name in "abcde":  # where every seed flew is in files of their own, for the 3D view
+        track = json.loads((tmp_path / "joined" / "tracks" / f"{name}.json").read_text(encoding="utf-8"))
+        assert track["airframe"] == "multirotor" and [len(track["seeds"][0][k]) for k in ("n", "e", "u", "yaw")] == [10] * 4
+        assert "tracks" not in read(tmp_path / "whole")["scenarios"][0]
     assert [s["name"] for s in read(tmp_path / "joined")["scenarios"]] == list("abcde")
     parts = tmp_path / "parts"
     source = read(tmp_path / "whole")["meta"]["commit"]

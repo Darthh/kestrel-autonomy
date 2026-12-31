@@ -125,7 +125,7 @@ These are estimates: the V-BAT's cruise of 54 kn and top speed of 81 kn, rounded
 
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **V-BAT Sim**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
+Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Florida Sim**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
 
 | Area | Holds |
 | --- | --- |
@@ -237,7 +237,7 @@ The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.
 
 ## Fly from Florida to Havana
 
-Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **KestrelBeam**. It is KestrelBeam on a map of 248 × 296 km, from Homestead in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
+Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **V-BAT Sim**. It is KestrelBeam on a map of 248 × 296 km, from Homestead in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
 
 | Part | Holds |
 | --- | --- |
@@ -261,9 +261,19 @@ Only what is near you loads: photos, houses, trees and the shore within 5 km, co
 
 ## Fly San Diego without GPS
 
-Open [KestrelNav](https://kestrel-autonomy.com/live/#kestrelnav) to the right of **Florida Sim**. A simulated drone flies 13 km from the bay side of Point Loma over the ridge, North Island and the bay to downtown San Diego, with GPS jammed from takeoff. It knows where it starts. After that it goes by what it sees, on Kestrel's own [navigation filter](REFERENCE.md#navigation-filter), and lands at Tuna Harbor.
+Open [KestrelNav](https://kestrel-autonomy.com/live/#kestrelnav) to the right of **KestrelBeam**. First set a route on the map, then a simulated drone flies it with GPS jammed from takeoff. The standard route is 13 km, from the bay side of Point Loma over the ridge, North Island and the bay to downtown San Diego. It knows where it starts. After that it goes by what it sees, on Kestrel's own [navigation filter](REFERENCE.md#navigation-filter), and lands at the last point.
 
-The black map with its wire mesh is the map that the drone carries. The aerial photo appears where its camera has been. The orange line is where it thinks it is, and the green one where it is. **Position error** at the bottom is the distance between the two. Over eight flights it was 6 m at most, and the drone landed within 5 m of its mark.
+**The route** can go anywhere between Pacific Beach, the end of Point Loma and Balboa Park, 12 by 16 km:
+
+- Select the map to add a point at the end, or select a leg to put one into it. Drag a point, or the start, to move it.
+- Each point has a height over the ground, 40 to 400 m. A leg that would pass less than 40 m over a hill is raised, and so is a point lower than the start.
+- **Speed** and **Wind** hold for the whole flight. The wind blows from the west, and the drone makes 19.5 m/s through the air, so it is slow on its way west in a strong one.
+- **Start the flight** stays off, with the reason beside it, while the route begins or ends on water or within 10 m of a building, has a point inside a tower, goes further than 12 km north, south, east or west of its start, or is longer than the battery.
+- **Standard** brings the standard route back. After takeoff, **Change route** returns to the map.
+
+**Real place** (**V**) shows San Diego itself, in 3D as in KestrelBeam, instead of the map that the drone carries. It is on while the route is set, and can be switched on in flight.
+
+The black map with its wire mesh is the map that the drone carries. The aerial photo appears where its camera has been. The orange line is where it thinks it is, and the green one where it is. **Position error** at the bottom is the distance between the two. Over eight flights of the standard route it was 6 m at most, and the drone landed within 5 m of its mark. On eleven random routes, some between the towers and some from the top of Point Loma, it was 8 m at most, and every flight landed within 5 m of its last point.
 
 | Aid | What it does | Where it fails |
 |---|---|---|
@@ -284,9 +294,11 @@ Select an aid to switch it off or on. **GPS** (**1**) can be switched on as well
 |---|---|
 | **1** to **5** | Switch GPS and the four aids |
 | **J** / **K** | Jam the altimeter, check its echoes |
+| **V** | The real place, or the drone's map |
 | **T** | View from the top |
 | **R** | Back to the route |
-| Drag or arrow keys | Look around |
+| **Delete**, **Shift** + arrow keys | While the route is set: remove or move the picked point |
+| Drag or arrow keys | Look around. While the route is set, a drag moves the map and **Shift** + drag turns it |
 | Scroll, **+** / **−** | Zoom |
 | **Space** | Start, then pause |
 

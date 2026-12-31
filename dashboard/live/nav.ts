@@ -153,7 +153,7 @@ function frameRoute() {
   const [xs, ys] = [marks().map(({ x }) => x), marks().map(({ y }) => y)],
     [west, east, south, north] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   Object.assign(middle, { x: (west + east) / 2, y: (south + north) / 2 });
-  Object.assign(orbit, { yaw: 0, pitch: 1.05, away: clamp(1.25 * Math.max(east - west, 1.6 * (north - south)), 1500, 15000) });
+  Object.assign(orbit, { yaw: 0, pitch: 1.05, away: clamp(1.25 * Math.max((east - west) / Math.min(1, overlay.clientWidth / overlay.clientHeight), 1.6 * (north - south)), 1500, 16000) });
 }
 /** Back to the route, before a flight. */
 function edit() {
@@ -702,7 +702,8 @@ function drawOverlay(drone: Vec3, guess: Vec3) {
 
 /** The start and the points of the route, as they are dragged: numbered, with the name of the one that is picked. */
 function drawMarks(c: CanvasRenderingContext2D) {
-  drawCompass(c, overlay.clientWidth / 2, overlay.clientWidth < overlay.clientHeight && overlay.clientWidth <= 820 ? 62 : 10, clamp(overlay.clientWidth - 640, 200, 420), orbit.yaw);
+  const wide = overlay.clientWidth;
+  if (wide > 820) drawCompass(c, wide / 2, 10, clamp(wide - 640, 200, 420), orbit.yaw); // on a phone the guide is there
   c.textAlign = "center";
   c.textBaseline = "middle";
   c.lineJoin = "round";

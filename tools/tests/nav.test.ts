@@ -30,6 +30,7 @@ test("the standard route stays over the ground that is drawn and clear of it, at
     assert.ok(Math.abs(z - datum - up) <= 0.5, name);
   });
   assert.equal(Math.round(trip(area, plan).metres / 1000), 13);
+  assert.ok(trip(area, { ...plan, wind: 9 }).seconds > trip(area, { ...plan, wind: 0 }).seconds, "its first legs go against a west wind");
 });
 
 /** Metres between a route and the ground, where it is least. */
