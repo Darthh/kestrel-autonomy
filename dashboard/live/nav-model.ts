@@ -97,8 +97,9 @@ const HOVER = 0.03,
   RESERVE = 12;
 /** Metres from a start, north to south or east to west, that the drone's map can reach. */
 const REACH = 12000;
-/** Metres that a start and a landing need to the next building. */
-const ROOM = 10;
+/** Metres that a start, a landing and a point between towers need to the next building: the 10 of building_clearance, and what the
+ *  drone may be off. With 10 to 13 m, 2 of 10 landings downtown hung in the air until the battery was empty; with 15 to 18 m none did. */
+const ROOM = 18;
 /** Metres from a place to the outline of a building, 0 inside. */
 export function away({ ring }: Pick<Footprint, "ring">, x: number, y: number) {
   let least = Infinity,

@@ -62,7 +62,8 @@ test("a plan is refused where the drone could not start, land or fly it, and the
   assert.match(flaw(area, standard(area), house(HOME.x, HOME.y, 30), dry), /start is too close/);
   const [x, y] = ROUTE.at(-1)!;
   assert.match(flaw(area, standard(area), [], (a) => a === x), /last point is on water/);
-  assert.match(flaw(area, standard(area), house(x + 25, y, 20), dry), /too close to a building to land/);
+  assert.match(flaw(area, standard(area), house(x + 35, y, 20), dry), /too close to a building to land/);
+  assert.equal(flaw(area, standard(area), house(x + 40, y, 20), dry), "", "20 m from its wall is room enough");
   const tower = flaw(area, standard(area), house(ROUTE[8][0], ROUTE[8][1], 150), dry).match(/^Point 9 is inside .* to (\d+) m/)!;
   assert.ok(tower);
   const higher = standard(area);
