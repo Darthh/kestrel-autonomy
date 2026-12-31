@@ -1,5 +1,5 @@
 // What the page of V-BAT Sim sees of its patrol, in metres (x east, y north), seconds and radians. The patrol itself is C++:
-// src/patrol.cpp, in kestrel_live.wasm.
+// src/pages/patrol.cpp, in kestrel_live.wasm.
 
 export const KNOT = 1852 / 3600,
   NM = 1852,

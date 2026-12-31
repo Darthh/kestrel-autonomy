@@ -87,7 +87,7 @@ run in parallel sessions; 3, 5 and 6 all touch `swarm.cpp` and go one at a time.
 
 ## Phase 1: battlefield platforms (done)
 
-`include/kestrel/platform.hpp`, `src/platform.cpp`, scenario key `platforms`,
+`include/kestrel/platform.hpp`, `src/world/platform.cpp`, scenario key `platforms`,
 `scenarios/armor_column.cfg`, requirement SW-18.
 
 - Kinds `tank`, `apc`, `sam` (ground) and `jet`, `helo` (air), each with a notional top speed and

@@ -3,7 +3,7 @@
     python tools/train_overhead.py            needs torch, numpy and Pillow; about ten minutes on a graphics card
 
 It learns from Miramar, San Diego International, the larger aircraft of the county's civil airfields and the northern ramp of North Island, with streets, houses
-and hills to know what is not an aircraft, and is tested on the rest of North Island. Labels: overhead_labels.py. src/overhead.cpp runs the result, dashboard/live/assets/nav/overhead.bin:
+and hills to know what is not an aircraft, and is tested on the rest of North Island. Labels: overhead_labels.py. src/perception/overhead.cpp runs the result, dashboard/live/assets/nav/overhead.bin:
 for each layer the four 32-bit numbers inputs, outputs, stride and spacing, then its weights (outputs x inputs x 3 x 3) and constants as
 32-bit floats. overhead.json beside it holds the classes and what the test found."""
 import json
@@ -154,7 +154,7 @@ def peaks(net, pictures):
 
 
 def detect(net, picture, sure):
-    """[(class, score, x, y in pixels), ...] in a picture (height, width, 3), as src/overhead.cpp finds them."""
+    """[(class, score, x, y in pixels), ...] in a picture (height, width, 3), as src/perception/overhead.cpp finds them."""
     with torch.no_grad():
         score = torch.sigmoid(net(torch.tensor(picture, device=device).permute(2, 0, 1)[None].float() / 255 - 0.5))[0]
     best, kind = score.max(0)

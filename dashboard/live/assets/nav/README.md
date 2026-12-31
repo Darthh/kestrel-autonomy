@@ -1,6 +1,6 @@
 # KestrelNav's aircraft detector
 
-`overhead.bin` is a convolutional network of eight layers and 37,000 weights that finds aircraft on the ground in [KestrelNav's](../../../../docs/COMMAND.md#fly-san-diego-without-gps) downward camera. `overhead.json` holds its classes, the score that counts as found, and its test. [`overhead.cpp`](../../../../src/overhead.cpp) runs it in the browser, about five pictures a second.
+`overhead.bin` is a convolutional network of eight layers and 37,000 weights that finds aircraft on the ground in [KestrelNav's](../../../../docs/COMMAND.md#fly-san-diego-without-gps) downward camera. `overhead.json` holds its classes, the score that counts as found, and its test. [`overhead.cpp`](../../../../src/perception/overhead.cpp) runs it in the browser, about five pictures a second.
 
 [`train_overhead.py`](../../../../tools/train_overhead.py) trains it in about ten minutes on a graphics card. It learns from KestrelBeam's 2024 [NAIP](https://planetarycomputer.microsoft.com/dataset/naip) photos at 0.6 m per pixel. The labels are the places where KestrelBeam's [aircraft models](../../../../tools/beam_landmarks) were set by hand on the ones in the photo ([`overhead_labels.py`](../../../../tools/overhead_labels.py)): 360 helicopters, tiltrotors, jets, propeller aircraft and airliners at Miramar, San Diego International, the civil airfields and the northern ramp of North Island. Some 7,000 pictures of streets, hills, water and runways show it what is not an aircraft.
 

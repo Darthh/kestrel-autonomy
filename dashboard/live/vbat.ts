@@ -1,4 +1,4 @@
-// The page of V-BAT Sim: the pilot's hands, the pictures of the scene and the radar, the contacts and the radio. The patrol itself is C++: src/patrol.cpp.
+// The page of V-BAT Sim: the pilot's hands, the pictures of the scene and the radar, the contacts and the radio. The patrol itself is C++: src/pages/patrol.cpp.
 import type { Vec3 } from "./beam-model.ts";
 import { drawCompass } from "./compass.ts";
 import { burst, shining } from "./explosion.ts";

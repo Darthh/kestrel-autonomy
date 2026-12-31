@@ -1,6 +1,6 @@
 """Errors and filter consistency of telemetry that Python holds: recorded flights, and the dashboard's charts.
 
-Simulated flights are scored in C++ (src/scoring.cpp): `runner.run` returns their metrics and checks.
+Simulated flights are scored in C++ (src/simulation/scoring.cpp): `runner.run` returns their metrics and checks.
 """
 
 from __future__ import annotations

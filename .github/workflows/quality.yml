@@ -124,14 +124,14 @@ jobs:
           arm-none-eabi-g++ -std=c++17 -O2 -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
             -ffunction-sections -fdata-sections -DNDEBUG -DEIGEN_NO_MALLOC \
             -Iinclude -Ifirmware -Ibuild/_deps/eigen-src \
-            firmware/main_mcu.cpp firmware/device.cpp src/nav.cpp src/nav_filter.cpp \
+            firmware/main_mcu.cpp firmware/device.cpp src/navigation/nav.cpp src/navigation/nav_filter.cpp \
             -specs=nano.specs -specs=nosys.specs -Wl,--gc-sections -o kestrel_fw.elf
       - name: Cross-compile the single-precision firmware (FPU without double precision)
         run: |
           arm-none-eabi-g++ -std=c++17 -O2 -mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
             -ffunction-sections -fdata-sections -DNDEBUG -DEIGEN_NO_MALLOC -DKESTREL_SCALAR=float \
             -Iinclude -Ifirmware -Ibuild/_deps/eigen-src \
-            firmware/main_mcu.cpp firmware/device.cpp src/nav.cpp src/nav_filter.cpp \
+            firmware/main_mcu.cpp firmware/device.cpp src/navigation/nav.cpp src/navigation/nav_filter.cpp \
             -specs=nano.specs -specs=nosys.specs -Wl,--gc-sections -o kestrel_fw_f32.elf
       - name: Size (flash = text + data, RAM = data + bss)
         run: |

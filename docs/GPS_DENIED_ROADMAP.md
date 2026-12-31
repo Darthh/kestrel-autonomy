@@ -2,13 +2,13 @@
 
 The simulator features of the four releases sit behind opt-in switches, so existing scenarios and seeds reproduce identically. Some parts are library code that no scenario, program or page uses yet; only their tests run them:
 
-- `src/slam.cpp` (visual-inertial mapping), `selectRoute()` in `src/planner.cpp` and `CubicBSpline3` in `src/trajectory.cpp`
-- `multiConstellation()`, `ionoFreeRange()`, `araimHpl()` and `specularReflectionDelay()` in `src/gnss.cpp`
-- `rosetteBeam()` and `lidarDropoutProb()` in `src/sensor_models.cpp`
+- `src/navigation/slam.cpp` (visual-inertial mapping), `selectRoute()` in `src/planning/planner.cpp` and `CubicBSpline3` in `src/planning/trajectory.cpp`
+- `multiConstellation()`, `ionoFreeRange()`, `araimHpl()` and `specularReflectionDelay()` in `src/navigation/gnss.cpp`
+- `rosetteBeam()` and `lidarDropoutProb()` in `src/sensors/sensor_models.cpp`
 - the Python modules listed under Releases 3 and 4
 
 ## Release 1 — Simulation Realism (PR #177)
-- **GNSS solver conditioning** (`src/gnss.cpp`): `ColPivHouseholderQR` rank/condition check (`<= 1e6`) rejects degenerate geometries before residual tests with finite state and infinite `threshold`/`hpl`.
+- **GNSS solver conditioning** (`src/navigation/gnss.cpp`): `ColPivHouseholderQR` rank/condition check (`<= 1e6`) rejects degenerate geometries before residual tests with finite state and infinite `threshold`/`hpl`.
 - **Physical satellite visibility** (`gnss_scene_visibility = 1`): `gnssLineOfSight()` raycasts buildings, terrain, and `scene_boxes` across both loose and tight paths, with `gnss_sky_seed`, independent per-PRN RNG streams, `gnss_reacquire`, stochastic positive-bias NLOS delay (`gnss_reflection_prob`, `gnss_reflection_bias`), and scoring-only `gnss_visibility.csv`.
 - **Separated sensor truth** (`sensor_mismatch = 1`): `truth_<SensorSpec key>`, `truth_gnss_range_sigma`, `truth_gnss_rate_sigma`, and `truth_gnss_multipath` feed truth generation only; `paramsFrom`, `P0`, and `Measurement::R` read only filter config.
 - **Clocks and packet anomalies** (`timing_model = 1`): `Measurement` carries `capture_time`, `device_time`, and `arrival_time`; supports `device_clock_bias`, `device_clock_drift`, `sample_jitter`, exponential `cpu_delay` (out-of-order delivery, late replay, expiry past `history`), `vo_drop_prob`, `vo_dup_prob`, `calib_change_t`/`calib_vo_scale`/`calib_vo_bias`, `correlated_outages`, and `vo_packets` in `summary.json`.
@@ -16,7 +16,7 @@ The simulator features of the four releases sit behind opt-in switches, so exist
 
 ## Release 2 — Navigation Capabilities (PR #178)
 - **PX4 external vision**: `visionQuality()` and `FrameJumpTracker` (`reset_counter`) replace constant `quality = 100` in `ros2/kestrel_ros/src/px4_bridge_node.cpp` (with `vision_mode = external`); `benchmarks/px4_gazebo.py` accepts `--lens-cover`, `--stale-window`, and `--relocalize-at`.
-- **Visual-inertial mapping**, library only (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
+- **Visual-inertial mapping**, library only (`include/kestrel/slam.hpp`, `src/navigation/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
 - **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps and writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
 - **Uncertainty-aware routing**: `selectRoute()`, library only, scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
 - **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `fixes_refused`, and `battery_on_return` in `summary.json`.

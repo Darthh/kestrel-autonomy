@@ -7,7 +7,7 @@ type Tool = "select" | "kill" | ZoneKind;
 /** [north, east, radius, active from, active until (null: no end), index among zones added in the run (-1: the scenario's own)]. */
 type Zone = [number, number, number, number, number | null, number];
 
-/** kl_layers: the scenario's fixed geometry and its zones (LiveSession::layers in src/live.cpp). */
+/** kl_layers: the scenario's fixed geometry and its zones (LiveSession::layers in src/simulation/live.cpp). */
 interface Layers extends Record<ZoneKind, Zone[]> {
   fence: number;
   /** [north, east, north, east] corners. */
@@ -45,7 +45,7 @@ interface Agent {
   task: number;
 }
 
-/** kl_state: the session now (LiveSession::state in src/live.cpp). */
+/** kl_state: the session now (LiveSession::state in src/simulation/live.cpp). */
 interface State {
   t: number;
   finished: boolean;

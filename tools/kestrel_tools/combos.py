@@ -133,7 +133,7 @@ def contradictory(combo: tuple[Fault, ...]) -> bool:
 
 
 def survival(config: dict[str, str]) -> dict[str, str]:
-    """What any flight must manage whatever has failed, as expect_* lines (src/scoring.cpp).
+    """What any flight must manage whatever has failed, as expect_* lines (src/simulation/scoring.cpp).
 
     It lands (no crash, timeout or diverged filter), stays inside the fence and out of no-fly
     zones, and keeps charge in the pack. Unless a fault calls for landing at once, or the plan ends

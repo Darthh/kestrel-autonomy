@@ -1,4 +1,4 @@
-"""Run the simulator and load what it writes: telemetry, and each flight's metrics and checks (src/scoring.cpp)."""
+"""Run the simulator and load what it writes: telemetry, and each flight's metrics and checks (src/simulation/scoring.cpp)."""
 
 from __future__ import annotations
 

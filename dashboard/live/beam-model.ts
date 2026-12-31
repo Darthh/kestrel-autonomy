@@ -51,7 +51,7 @@ export interface Footprint {
   /** How far a hipped roof climbs from the walls to the ridge, which is at top. 0 is a flat roof. */
   rise: number;
 }
-/** Everything solid in a part of the city round (x, y), for the simulators. The flight engine reads it (src/city.cpp), so
+/** Everything solid in a part of the city round (x, y), for the simulators. The flight engine reads it (src/world/city.cpp), so
  *  only the pages that load that can ask. */
 export function footprints(engine: KestrelModule, city: City, size = SIZE, x = 0, y = 0): Footprint[] {
   const { buffer, byteOffset } = city.prisms,

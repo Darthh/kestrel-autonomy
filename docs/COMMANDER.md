@@ -15,7 +15,7 @@ In Kestrel Command, open **Plan**, draw a survey rectangle and optionally a prio
 
 Type an order such as "survey the north half with 4 aircraft, be back with 30% battery within 20 minutes" and choose **Read order**. The dialog lists each setting it read, the words it did not use and the settings it left as they were, then fills in the form and updates the proposal. Nothing changes in the plan until **Use proposal**, and nothing flies until you launch from preflight.
 
-This is a fixed phrase parser, not AI: a table of phrases in `src/commander.cpp` that runs in the page as WebAssembly, with no language model and no network call.
+This is a fixed phrase parser, not AI: a table of phrases in `src/mission/commander.cpp` that runs in the page as WebAssembly, with no language model and no network call.
 
 | Setting | Phrases it reads |
 | --- | --- |
