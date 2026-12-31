@@ -106,7 +106,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
       <ol role="log" aria-label="Chat with Kestrel"></ol>
       <p class="kestrel-doing" hidden></p>
       <form><input maxlength="${LONGEST}" autocomplete="off" enterkeyhint="send" placeholder="Fly somewhere, find or ask" aria-label="Message to Kestrel"><button>Send</button></form>
-      <p class="kestrel-small">AI, for simulated flights only. Messages go to Anthropic. <a class="kestrel-sign" target="_blank" hidden>Sign in for more</a></p>
+      <p class="kestrel-small">AI. What you write goes to Anthropic. <a class="kestrel-sign" target="_blank" hidden>Sign in for more</a></p>
     </div>`;
   document.querySelector("main")!.append(box);
   const $ = <E extends HTMLElement = HTMLElement>(selector: string) => box.querySelector<E>(selector)!,
@@ -123,7 +123,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
   });
   box.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
-  function line(who: "you" | "kestrel" | "note" | "wrong", text: string) {
+  function line(who: "you" | "reply" | "note" | "wrong", text: string) {
     const item = document.createElement("li");
     item.className = who;
     item.textContent = text;
@@ -150,7 +150,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     input.focus();
   }
   function begin() {
-    line("kestrel", "I’m Kestrel. Tell me where to fly, what to find or when to land, or ask me about distances, places and aircraft.");
+    line("reply", "I’m Kestrel. Tell me where to fly, what to find or when to land, or ask me about distances, places and aircraft.");
     const ideas = document.createElement("li");
     ideas.className = "ideas";
     for (const idea of page.ideas) {
@@ -185,7 +185,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     box.classList.add("asking");
     log.querySelector(".ideas")?.remove();
     line("you", question);
-    const wait = line("kestrel", "Thinking");
+    const wait = line("reply", "Thinking");
     wait.classList.add("wait");
     try {
       const answer = await converse(page.sim, history, question, page.state(), (name, given) => {
@@ -195,7 +195,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
         return act(given);
       }, { busy: (text) => (wait.textContent = text), counted: count });
       wait.remove();
-      line("kestrel", answer);
+      line("reply", answer);
       // Only the words: what the tools said then may be wrong by now.
       history.push({ role: "user", content: question }, { role: "assistant", content: answer });
       history.splice(0, history.length - 2 * MEMORY);

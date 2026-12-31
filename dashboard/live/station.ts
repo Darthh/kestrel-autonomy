@@ -60,6 +60,7 @@ import { rescueTracks } from "./rescue-world.ts";
 import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
 import { hoverMenu, pressWatch, refill, slidingUnderline, springPicker } from "./motion.ts";
+import { assist } from "./station-kestrel.ts";
 import { departures, objectivePlan, objectives, orderedDraft, readOrder } from "./commander.ts";
 import { decisionCenter } from "./decision-center.ts";
 import { planTutorial } from "./tutorial.ts";
@@ -635,7 +636,8 @@ function ownSurvey(plan: Plan): Plan {
   return { ...plan, preset: true, area: base.area, alt: base.alt, spacing: base.spacing, priority: base.priority, grid: base.grid };
 }
 /** The order last read in Mission Commander, or empty. */
-let order: Partial<Order> = {};
+let order: Partial<Order> = {},
+  lastRead: Order | undefined;
 function proposedPlan() {
   const number = (id: string) => Number($<HTMLInputElement>(id).value);
   const request = {
@@ -1100,7 +1102,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
     $("objectives").onsubmit = (e) => e.preventDefault();
     $("orderForm").onsubmit = (e) => {
       e.preventDefault();
-      const read = readOrder(engine.module, $<HTMLInputElement>("order").value, draft!.area);
+      const read = (lastRead = readOrder(engine.module, $<HTMLInputElement>("order").value, draft!.area));
       order = { ...order, ...read }; // a second order keeps what the first one set
       $("orderReading").innerHTML = orderReading(read);
       const fields = { purpose: read.goal, windowMinutes: read.minutes, minCoverage: read.coverage, minReserve: read.reserve };
@@ -1972,6 +1974,46 @@ async function loadStation() {
   }
 }
 settings();
+assist({
+  frame: () => (rec && tab !== "plan" ? current() : null),
+  plan: () => (tab === "plan" ? draft : (rec?.plan ?? null)),
+  site: () => sites[(tab === "plan" ? draft : rec?.plan)?.site ?? ""] ?? "",
+  seen: () => counts?.pct ?? 0,
+  selected: () => selected,
+  running: () => running,
+  where: (n, e) => rec.site.latLng(n, e),
+  // The way the pilot does it: draw a plan, open Mission Commander, type the order and use the proposal.
+  async order(text) {
+    if (!rec || busy) throw Error("The station is still loading. Try again in a moment.");
+    if (tab !== "plan") changeTab("plan");
+    lastRead = undefined;
+    actions.commander();
+    try {
+      $<HTMLInputElement>("order").value = text;
+      $("orderForm").dispatchEvent(new Event("submit", { cancelable: true }));
+      if (!lastRead!.read.length) throw Error("Nothing in this order could be read. Name an objective, the drones, the altitude, the minutes, the coverage or the battery to keep.");
+      if (!$<HTMLFormElement>("objectives").checkValidity()) throw Error("A number in this order is out of range.");
+      const plan = proposedPlan(); // or why it cannot be flown
+      modal.close();
+      edit(plan, true);
+      return { order: lastRead!, plan };
+    } finally {
+      modal.close();
+    }
+  },
+  launch: async () => void (await actions.launch()),
+  play,
+  speed(times) {
+    if (times) $<HTMLSelectElement>("speed").value = times;
+    return $<HTMLSelectElement>("speed").value;
+  },
+  recall: (drone) => {
+    if (k !== rec.frames.length - 1 || current().finished) throw Error("Drones can be sent home only at the latest moment of a mission that still runs.");
+    recordCommand("recall", [drone]); // which throws if the engine refuses
+    render();
+  },
+  name: callsign,
+});
 syncWorkspace();
 if (inStation()) void ensureStation();
 

@@ -5,7 +5,7 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { handsFor } from "../../dashboard/live/pilot-kestrel.ts";
 import { DT, Flight, Plains, TILES, drones, pad, placed, places, starts, tileName, where } from "../../dashboard/live/pilot-model.ts";
-import type { PilotWasm } from "../../dashboard/live/pilot-model.ts";
+import type { Drone, PilotWasm } from "../../dashboard/live/pilot-model.ts";
 import { engine, needsEngine } from "./engine.ts";
 
 const words = (name: string) => new Uint16Array(new Uint8Array(gunzipSync(readFileSync(new URL(`../../dashboard/live/assets/plains/${name}.bin`, import.meta.url)))).buffer);
@@ -20,7 +20,7 @@ test("latitude and longitude lead back to the same place", () => {
 });
 
 test("every drone flies over the town to a place and lands on open ground", needsEngine, () => {
-  for (const drone of Object.values(drones)) {
+  for (const drone of Object.values(drones) as Drone[]) {
     const f = new Flight(engine as KestrelModule & PilotWasm, map, starts[0], 38);
     f.drone = drone;
     f.reset(starts[0], 38);

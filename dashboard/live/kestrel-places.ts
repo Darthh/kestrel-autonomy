@@ -77,6 +77,7 @@ export function buildings(city: City, solid: Pick<Blocks, "parts" | "size">): Bu
   const from = starts(city),
     found: Building[] = [];
   for (let k = 0; k < city.prisms.length / 4; k++) {
+    if (city.prisms[4 * k] & 0x80) continue; // it stands in for a landmark, which may be a parked aircraft or a ship
     const first = from[3 * k + 1],
       n = city.rings[from[3 * k]],
       ring = Array.from({ length: n }, (_, i) => [(city.points[2 * (first + i)] / 65535 - 0.5) * solid.size, (0.5 - city.points[2 * (first + i) + 1] / 65535) * solid.size]);

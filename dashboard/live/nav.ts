@@ -4,6 +4,7 @@ import type { Vec3 } from "./beam-model.ts";
 import { picture } from "./beam-scene.ts";
 import { drawCompass } from "./compass.ts";
 import { changes } from "./motion.ts";
+import { assist } from "./nav-kestrel.ts";
 import { AIDS, AREA, GROUND, HOME, ROUTE, missed } from "./nav-model.ts";
 import type { Aid, Ask, Found, Moment, Switch, Tell } from "./nav-model.ts";
 import { ESTIMATE, NavScene, TRUTH } from "./nav-scene.ts";
@@ -582,10 +583,12 @@ const zoom = (by: number) => (orbit.away = clamp(orbit.away * by, 60, 9000));
 function send(px: number, py: number) {
   if (!now?.flying) return;
   const spot = ground(px, py);
-  if (!spot) return;
-  goal = spot;
   // At the height it flies at, but never lower than 60 m over the ground there.
-  ask(flight, { do: "go", ...spot, z: Math.max(place(now.estimate)[2], area.height(spot.x, spot.y) + 60) });
+  if (spot) go(spot, Math.max(place(now.estimate)[2], area.height(spot.x, spot.y) + 60));
+}
+function go(spot: { x: number; y: number }, z: number) {
+  goal = spot;
+  ask(flight, { do: "go", ...spot, z });
 }
 
 function listen() {
@@ -699,5 +702,16 @@ async function start() {
   [flight, eyes] = await Promise.all([flying, seeing, scene.load("bolt"), Promise.all([photos, water]).then(([p, w]) => scene.paint(p, w))]);
   $("status").hidden = true;
   $("brief").hidden = false;
+  assist({
+    area: () => area,
+    now: () => now,
+    at: (what) => place(now![what]),
+    begin: launch,
+    send: (x, y, z) => go({ x, y }, z),
+    goal: () => goal,
+    resume: press.KeyR,
+    flip,
+    rate: (times) => (times && ((paused = false), setRate(times)), rate),
+  });
 }
 start().catch((error: Error) => write("status", error.message));

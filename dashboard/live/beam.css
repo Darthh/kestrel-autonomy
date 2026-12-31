@@ -234,3 +234,13 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
 @media(max-width:380px){
   #controls,#flight .deck{bottom:70px}
 }
+/* The K takes the corner. While its chat is open, that needs the room of the list of pilots and of the horizon. */
+main{--kestrel-top:clamp(12px,2.2vw,34px);--kestrel-right:clamp(12px,2.2vw,34px);--kestrel-below:150px}
+#people{right:calc(clamp(12px,2.2vw,34px) + 52px);max-width:min(300px,calc(100% - 76px))}
+.flying main{--kestrel-below:350px}
+main:has(.kestrel-k[aria-expanded=true]) :is(#people,#pfd){display:none}
+@media(max-width:700px){
+  main{--kestrel-below:190px}
+  #compass{right:64px;width:150px}
+}
+@media(max-height:500px){main,.flying main{--kestrel-below:12px}}
