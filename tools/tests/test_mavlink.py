@@ -464,6 +464,47 @@ def test_what_is_refused_changes_nothing_and_what_is_accepted_is_done():
             drone.home(wait=False)  # it is coming down here
 
 
+def test_heights_are_above_the_pad_where_it_lies_on_a_hill():
+    with simulate("terrain_amplitude = 30\nhome = 300 200\nfence_radius = 900", speed=8) as drone:  # 17 m over the map's origin
+        home = drone.wait("HOME_POSITION")
+        assert home.z < -10 and abs(home.altitude * 1e-3 - 488 + home.z) < 0.01
+        assert abs(drone.wait("GLOBAL_POSITION_INT").relative_alt) < 500  # mm
+        assert upload(drone, 60, 0, 6) == mavlink.MAV_MISSION_INVALID  # below the safety floor, though 23 m over the origin
+        drone.set("MIS_ALTITUDE", 25)
+        drone.takeoff(20)
+        assert abs(drone.wait("GLOBAL_POSITION_INT").relative_alt * 1e-3 - 20) < 2
+        drone.go(60, 0, 30)
+        assert abs(drone.wait("GLOBAL_POSITION_INT").relative_alt * 1e-3 - 30) < 2
+        assert drone.get("MIS_ALTITUDE") == pytest.approx(25, abs=0.01)
+        assert upload(drone, 0, 60, 22) == mavlink.MAV_MISSION_ACCEPTED
+        drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 4, 4)
+        drone.until(lambda: math.dist(drone.position, (0, 60, 22)) < 6, 120)
+        drone.set_mode("hold")
+        drone.command(mavlink.MAV_CMD_DO_SET_MODE, 1, 6, 0, first=lambda: drone.send(position=(20, 60, 25)))
+        for _ in range(40):
+            drone.send(position=(20, 60, 25))
+            drone.poll()
+            time.sleep(0.05)
+        assert math.dist(drone.position, (20, 60, 25)) < 4
+
+
+def test_what_it_would_do_otherwise_is_refused():
+    with simulate(speed=8) as drone:
+        drone.takeoff(20)
+        for kind in (2, 3):  # climbing and descending
+            with pytest.raises(Refused):
+                drone.command(mavlink.MAV_CMD_DO_CHANGE_SPEED, kind, 1.5, -1)
+        assert drone.get("MIS_SPEED") == 10
+        drone.command(mavlink.MAV_CMD_DO_CHANGE_SPEED, 1, 6, -1)
+        assert drone.get("MIS_SPEED") == 6
+        with pytest.raises(Refused):
+            drone.command(mavlink.MAV_CMD_NAV_LAND, place=(drone.base[0] + 0.001, drone.base[1], 0))
+        drone.poll()
+        drone.link.mav.command_int_send(drone.system, drone.component, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mavlink.MAV_CMD_NAV_LAND,
+                                        0, 0, 0, 0, 0, 0, 2**31 - 1, 2**31 - 1, 0)  # no place
+        assert drone.wait("COMMAND_ACK", lambda m: m.command == mavlink.MAV_CMD_NAV_LAND).result == mavlink.MAV_RESULT_ACCEPTED
+
+
 def test_a_refused_mission_leaves_live_control_alone():
     with simulate(speed=4) as drone:
         drone.takeoff(20)

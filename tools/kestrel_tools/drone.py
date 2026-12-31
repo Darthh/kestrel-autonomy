@@ -45,6 +45,7 @@ class Drone:
         self.system, self.component = beat.get_srcSystem(), beat.get_srcComponent()
         base = self.wait("HOME_POSITION")
         self.base = base.latitude / 1e7, base.longitude / 1e7
+        self.pad = base.x, base.y, base.z  # home in the drone's local frame, whose origin may lie elsewhere
 
     # --- what the drone reports
     def poll(self):
@@ -68,7 +69,8 @@ class Drone:
         """Metres north, east and up of home, as the drone estimates it."""
         self.poll()
         p = self.latest.get("LOCAL_POSITION_NED") or self.wait("LOCAL_POSITION_NED")
-        return p.x, p.y, -p.z
+        north, east, down = self.pad
+        return p.x - north, p.y - east, down - p.z
 
     @property
     def velocity(self):
@@ -164,12 +166,13 @@ class Drone:
 
     def send(self, position=None, velocity=None):
         """One live setpoint: metres and m/s north, east and up. Offboard mode needs one at least every second."""
+        north, east, down = self.pad
         n, e, u = position or (0, 0, 0)
         vn, ve, vu = velocity or (0, 0, 0)
         mask = 0xE00 | 0x1C0 | (0 if position else 7) | (0 if velocity else 56)
         with self.lock:
             self.link.mav.set_position_target_local_ned_send(0, self.system, self.component, mavlink.MAV_FRAME_LOCAL_NED, mask & 0xFFF,
-                                                             n, e, -u, vn, ve, -vu, 0, 0, 0, 0, 0)
+                                                             north + n, east + e, down - u, vn, ve, -vu, 0, 0, 0, 0, 0)
 
     def move(self, north, east, up, seconds):
         """Fly a velocity (m/s) for some seconds of flight, then hold."""
