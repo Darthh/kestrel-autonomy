@@ -129,3 +129,10 @@ tr:last-child td{border:0;font-weight:600}
   #side{bottom:calc(var(--gap) + 116px);width:226px}
   #advice{max-width:calc(100% - 480px)}
 }
+
+/* The K takes the corner, over the contacts. Its chat needs their room. */
+main{--kestrel-top:var(--gap);--kestrel-right:var(--gap);--kestrel-below:170px}
+@media(min-width:821px),(orientation:landscape){
+  #side{top:calc(var(--gap) + 52px)}
+  main:has(.kestrel-k[aria-expanded=true]) #side{display:none}
+}

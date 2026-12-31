@@ -2,6 +2,7 @@
 // The surface is a vertex grid. Contacts must interpolate the triangles actually drawn.
 import { SECTIONS, SIZE, cityMesh, footprints, unpack } from "./beam-model.ts";
 import type { City, Footprint } from "./beam-model.ts";
+import { utm } from "./geography.ts";
 
 export const WIDTH = 40000,
   HALF = WIDTH / 2,
@@ -355,6 +356,20 @@ export const drones = {
 } satisfies Record<string, Drone>;
 export type DroneName = keyof typeof drones;
 
+/** Local metres of a latitude and longitude, and the other way round. */
+export function placed(lat: number, lon: number): [x: number, y: number] {
+  const { x, y } = utm(lat, lon);
+  return [x - 408920, y - 5387400];
+}
+export function where(x: number, y: number): [lat: number, lon: number] {
+  let [lat, lon] = [48.63, 37.76];
+  for (let k = 0; k < 6; k++) {
+    const [east, north] = placed(lat, lon);
+    lat += (y - north) / 111200;
+    lon += (x - east) / (111320 * Math.cos(lat * DEG));
+  }
+  return [lat, lon];
+}
 // Local metres to an MGRS reference. The map centre is UTM 37U 408920 E, 5387400 N.
 export function mgrs(x: number, y: number) {
   const e = 408920 + x,

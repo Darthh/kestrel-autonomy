@@ -17,6 +17,7 @@ import {
 import type { CameraPose, DroneName, FlightMode, MapLabel, PilotWasm, Site, Sticks } from "./pilot-model.ts";
 import { FlightScene, prepare } from "./pilot-scene.ts";
 import { drawHud, drawMap, target, zoomSmall } from "./pilot-hud.ts";
+import { assist } from "./pilot-kestrel.ts";
 import { wheeled, zoomMap } from "./compass.ts";
 import type { MapView } from "./compass.ts";
 import { distance, clock } from "./geography.ts";
@@ -57,6 +58,8 @@ let f: Flight<Plains>,
   mapView: MapView;
 // Gimbal pan (radians, from the nose) and zoom, set with the mouse.
 const look = { pan: 0, zoom: 1 };
+/** Kestrel at the controls, once the page has loaded. */
+let assistant: ReturnType<typeof assist> | undefined;
 /** Where a throttle that stays put stands, and how many times faster than real time the flight runs. */
 let throttle = 0,
   pace = 1;
@@ -289,7 +292,8 @@ function tick(now: number) {
     sharp *= 0.85;
     resize();
   }
-  const input = sample();
+  const input = sample(),
+    touched = Object.values(input).some((v) => Math.abs(v) > 0.2);
   if (f.drone.throttle) input.forward = throttle = clamp(throttle + input.forward * elapsed, 0, 1);
   const grounded = f.grounded;
   // Hover rather than fly through buildings that are still on their way.
@@ -302,7 +306,10 @@ function tick(now: number) {
   const { strike } = f,
     before = strike && [strike.arrived, strike.phase].join();
   while (accumulator >= DT && (!f.outcome || f.wreck)) {
-    f.step(input);
+    const hands = assistant?.input(DT, touched);
+    f.step(hands ?? input);
+    // The throttle stays where Kestrel leaves it.
+    if (hands && f.drone.throttle) throttle = clamp(hands.forward, 0, 1);
     accumulator -= DT;
   }
   // Back to the speed of life where there is something to do or to see.
@@ -892,6 +899,16 @@ try {
   for (const id of ["reset", "run", "mapButton", "drone", "mission", "pace", "hour"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
   $("load").hidden = true;
   updatePad();
+  assistant = assist({
+    flight: () => f,
+    fly,
+    steady() {
+      if (f.mode !== "fpv") return;
+      $<HTMLSelectElement>("mode").value = "normal";
+      $("mode").dispatchEvent(new Event("change"));
+    },
+    setPace: (times) => (setPace(times), times),
+  });
   resize();
   if (visible() && !modal()) screen.focus({ preventScroll: true });
   // The photographed sky and ground follow once there is something to fly over. The flight does without them.

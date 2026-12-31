@@ -3,6 +3,7 @@ import { Bombs } from "./beam-bombs.ts";
 import { readBorders, whose } from "./beam-borders.ts";
 import type { Borders } from "./beam-borders.ts";
 import { Cockpit } from "./beam-cockpit.ts";
+import { assist } from "./beam-kestrel.ts";
 import { BeamCamera } from "./beam-effects.ts";
 import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
 import { Chart } from "./beam-map.ts";
@@ -368,6 +369,7 @@ function fleet() {
       redraw();
     };
   }
+  assist(scene, world, cockpit, () => [view.target[0], view.target[1]], FLORIDA);
   const inside = window !== top;
   for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
     signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? (FLORIDA ? "live/#florida-sim" : "live/#kestrelbeam") : "live/beam.html" + location.search);

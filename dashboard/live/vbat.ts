@@ -6,6 +6,7 @@ import { changes } from "./motion.ts";
 import { countdown } from "./touchdown.ts";
 import { ALERTS, BOX, CELL, DECK, FOOT, KNOT, NM, Patrol, apart, bearing, clamp, compass, fleet, wrap } from "./vbat-model.ts";
 import type { Auto, Hands, Status, Track } from "./vbat-model.ts";
+import { assist } from "./vbat-kestrel.ts";
 import { NightScene, axes } from "./vbat-scene.ts";
 import type { Axes, Lamp, Mode, ModelName, Shot, Thing, Wake } from "./vbat-scene.ts";
 
@@ -30,6 +31,8 @@ let rate = 1,
 const overview = { around: 0.23, above: 0.72, away: 448 };
 const chase = { ...overview };
 const keys = new Set<string>();
+/** Metres up and m/s faster that Kestrel still has to ask the autopilot for. */
+const trim = { height: 0, speed: 0 };
 let axesNow: Axes = axes(0),
   lens: [number, number] = [1, 1],
   eye: Vec3 = [0, 0, 0];
@@ -91,7 +94,16 @@ function hands(dt: number): Hands {
     up = on("ArrowUp") - on("ArrowDown");
   if (camera.on && (side || up)) patrol.call("look", side * camera.width * 0.6 * dt, up * camera.width * 0.6 * dt);
   else if (side || up) (chase.around -= side * 1.4 * dt), (chase.above = clamp(chase.above - up * dt, -0.2, 1.3));
-  return { turn: on("KeyD") - on("KeyA"), climb: on("KeyQ") - on("KeyE"), throttle: on("KeyW") - on("KeyS") };
+  const own = { climb: on("KeyQ") - on("KeyE"), throttle: on("KeyW") - on("KeyS") };
+  // A second of a full key changes the height by 60 m and the speed by 6 m/s (Patrol::fly).
+  if (own.climb || own.throttle) trim.height = trim.speed = 0;
+  if (dt > 0 && !paused && (trim.height || trim.speed)) {
+    own.climb = clamp(trim.height / (60 * dt), -1, 1);
+    own.throttle = clamp(trim.speed / (6 * dt), -1, 1);
+    trim.height -= own.climb * 60 * dt;
+    trim.speed -= own.throttle * 6 * dt;
+  }
+  return { turn: on("KeyD") - on("KeyA"), ...own };
 }
 
 // Sound: the engine, the air and the sea from the recordings KestrelBeam uses, and short tones for the radio.
@@ -755,6 +767,13 @@ async function start() {
   scenery.addEventListener("webglcontextlost", () => {
     write("status", "The graphics driver stopped. Reload the page to start a new patrol.");
     $("status").hidden = false;
+  });
+  assist({
+    patrol: () => patrol,
+    briefed: () => !!briefed(),
+    launch,
+    trim: (height, speed) => void ((trim.height += height), (trim.speed += speed)),
+    rate: (times) => (times && ((paused = false), (rate = times)), rate),
   });
   last = performance.now();
   requestAnimationFrame(frame);

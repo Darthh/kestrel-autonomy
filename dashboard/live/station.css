@@ -719,3 +719,8 @@ body[data-results] #station{position:fixed;inset:0 0 auto;visibility:hidden;poin
   .map-guides{width:100%;justify-content:space-between;margin-top:4px}
 }
 @media print{#tutorialGuide{display:none!important}}
+
+/* The K stands at the end of the bar, over the station only: each simulator has its own. */
+.kestrel{--kestrel-top:7px;--kestrel-right:clamp(12px,1.7vw,36px);z-index:1005}
+body:not([data-results]) .masthead{padding-right:calc(clamp(12px,1.7vw,36px) + 56px)}
+body[data-results] .kestrel{display:none}

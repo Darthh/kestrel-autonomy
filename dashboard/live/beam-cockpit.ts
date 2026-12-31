@@ -1,5 +1,6 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
 import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, specs } from "./airframes.ts";
+import type { Autopilot } from "./autopilot.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { load, slung } from "./beam-bombs.ts";
 import type { Bombs } from "./beam-bombs.ts";
@@ -23,7 +24,7 @@ const signed = (v: number, digits = 0) => {
   return (Number(size) ? (v < 0 ? "−" : "+") : "") + size;
 };
 /** How many times faster than life a flight may run, on keys 1 to 5. */
-const HASTE = [1, 5, 10, 20, 50];
+export const HASTE = [1, 5, 10, 20, 50];
 const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"]);
 
 export class Cockpit {
@@ -56,6 +57,8 @@ export class Cockpit {
   record: Run | undefined;
   declare ghost: Craft;
   declare rings: Rings;
+  /** Kestrel at the controls (beam-kestrel.ts). Every flight begins without it. */
+  auto: Autopilot | null = null;
   /** Over Florida Sim, what some jets carry. */
   bombs: Bombs | null = null;
   /** The last picture, to tell what a click in it points at. */
@@ -236,6 +239,7 @@ export class Cockpit {
   }
   /** Begin again, in the aircraft that is flying and not one only looked at in the hangar. */
   restart(id = this.flight!.id) {
+    this.auto = null;
     this.flight = this.craft.flight = new Flight(id, this.world, this.start.place, this.start.yaw);
     this.flight.legs = (this.craft.low * this.flight.size) / this.craft.span;
     if (this.far) this.flight.lasts = Infinity;
@@ -343,7 +347,7 @@ export class Cockpit {
     $("crash").hidden = true;
     $("flight").hidden = true;
     this.changed();
-    this.flight = this.chase = this.craft.flight = this.ghost.flight = this.course = this.race = this.rings.race = null;
+    this.auto = this.flight = this.chase = this.craft.flight = this.ghost.flight = this.course = this.race = this.rings.race = null;
     this.keys.clear();
   }
   said = 0;
@@ -416,8 +420,13 @@ export class Cockpit {
       steps = Math.max(1, Math.round(dt * 120));
     const flying = !flight.crashed,
       powered = flight.fuel > 0;
+    // Whoever touches the controls has them.
+    if (this.auto?.task && Object.values(input).some((v) => Math.abs(v) > 0.2)) {
+      this.auto.release();
+      this.say("You have the controls");
+    }
     for (let k = 0; k < steps; k++) {
-      flight.step(input, dt / steps);
+      flight.step(this.auto?.input(dt / steps) ?? input, dt / steps);
       if (!flight.crashed && this.race?.step(flight, dt / steps) && this.race.done) this.finish(this.race, flight.id);
     }
     const empty = electric.has(flight.id) ? "Battery empty" : "Out of fuel";
@@ -428,8 +437,8 @@ export class Cockpit {
       $("advice").hidden = true;
       $("why").textContent = flight.why;
     } else if (powered && !flight.fuel) this.say(`${empty}: coming down. Press R or Restart to fly again.`, 20);
-    else if (!landed && flight.landed) this.say(this.touch ? "Landed. " + (flight.hovers ? "Left stick up to take off" : "Right stick up for power, then left stick up to take off") : flight.hovers ? "Landed. Q to take off" : "Landed. S to brake, A and D to steer. W for power, then Q to take off", 12);
-    else if (!flight.hovers && !flight.landed && flight.climb < -0.02 && flight.height < 150 && flight.speed > flight.fast && $("advice").hidden && !this.race)
+    else if (!landed && flight.landed && !this.auto?.task) this.say(this.touch ? "Landed. " + (flight.hovers ? "Left stick up to take off" : "Right stick up for power, then left stick up to take off") : flight.hovers ? "Landed. Q to take off" : "Landed. S to brake, A and D to steer. W for power, then Q to take off", 12);
+    else if (!flight.hovers && !flight.landed && flight.climb < -0.02 && flight.height < 150 && flight.speed > flight.fast && $("advice").hidden && !this.race && !this.auto?.task)
       this.say(`Too fast to land. ${this.touch ? "Right stick down" : "Hold S"} to slow below ${Math.floor(flight.fast * 3.6)} km/h`, 4);
     if (flight.crashed) {
       const text = countdown(flight.since);

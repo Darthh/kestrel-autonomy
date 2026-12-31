@@ -1,6 +1,7 @@
 // The public pages support Markdown. Accounts and shared flights have separate API handlers.
 import accounts, { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
 import { enterBeam, type Env as BeamEnv } from "./beam.ts";
+import type { Env as KestrelEnv } from "./kestrel.ts";
 import { races } from "./races.ts";
 export { BeamServers } from "./beam.ts";
 
@@ -56,7 +57,7 @@ async function search(url: URL, assets: Assets, head: boolean) {
 }
 
 export default {
-  async fetch(request: Request, env: AccountsEnv & BeamEnv & Limits & { ASSETS: Assets }) {
+  async fetch(request: Request, env: AccountsEnv & BeamEnv & KestrelEnv & Limits & { ASSETS: Assets }) {
     const url = new URL(request.url);
     // First of all, so that no password is answered over plain HTTP. Only the routes in wrangler.jsonc come here before the files.
     if (url.hostname === "www.kestrel-autonomy.com" || (url.hostname === "kestrel-autonomy.com" && url.protocol === "http:")) {
@@ -67,6 +68,10 @@ export default {
     if (await tooMany(request, env)) return Response.json({ error: "Too many requests. Try again in a minute." }, { status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
     if (url.pathname === "/api/beam") return enterBeam(request, env);
     if (url.pathname === "/api/races") return races(request, env);
+    if (url.pathname === "/api/kestrel") {
+      const { kestrel } = await import("./kestrel.ts"); // most requests do without the SDK that it needs
+      return kestrel(request, env);
+    }
     if (url.pathname.startsWith("/api/")) return accounts.fetch(request, env);
     if (url.pathname === "/mcp" || url.pathname === "/a2a") {
       const { agentRequest } = await import("./agents.ts");

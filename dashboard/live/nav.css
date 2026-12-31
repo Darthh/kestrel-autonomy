@@ -125,3 +125,10 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
   aside section,#error,#controls{animation:show .35s ease-out}
   @keyframes show{from{opacity:0;transform:translateY(6px)}}
 }
+
+/* The K takes the corner, over the camera and the radar. Its chat needs their room. */
+main{--kestrel-top:var(--gap);--kestrel-right:var(--gap);--kestrel-below:150px}
+@media(min-width:821px),(orientation:landscape){
+  aside{top:calc(var(--gap) + 52px)}
+  main:has(.kestrel-k[aria-expanded=true]) aside{display:none}
+}

@@ -1,0 +1,42 @@
+/* Kestrel, the assistant: the K in a corner of every simulator, and its chat. A page places it with --kestrel-top and --kestrel-right, and
+   keeps --kestrel-below free under the chat. */
+.kestrel{--k-line:var(--edge-hi,#ffffff38);--k-hot:var(--accent,#ff6a3d);position:fixed;z-index:60;top:var(--kestrel-top,16px);right:var(--kestrel-right,16px);display:grid;justify-items:end;gap:8px;width:min(372px,calc(100vw - 24px));color:#fff;font:400 14.5px/1.45 var(--sans);letter-spacing:0;text-align:left;text-shadow:none;pointer-events:none;user-select:text}
+.kestrel>*{pointer-events:auto}
+.kestrel [hidden]{display:none!important}
+.kestrel button{min-width:0;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;letter-spacing:0;text-transform:none;cursor:pointer}
+.kestrel button::before,.kestrel button::after{content:none}
+.kestrel :is(button,input,a):focus-visible{outline:2px solid #ff9974;outline-offset:2px}
+.kestrel .kestrel-k{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--k-line);background:#0b0b0cf2;color:#fff}
+.kestrel .kestrel-k svg{width:19px;height:auto}
+.kestrel .kestrel-k:hover,.kestrel .kestrel-k[aria-expanded=true]{background:var(--k-hot);color:#110d0a}
+.kestrel.asking .kestrel-k svg{animation:kestrel-think 1.1s ease-in-out infinite alternate}
+@keyframes kestrel-think{to{opacity:.35}}
+.kestrel p{margin:0}
+.kestrel .kestrel-news{max-width:300px;padding:9px 13px;border:1px solid var(--k-line);background:#0b0b0cf2}
+.kestrel #kestrel-chat{display:flex;flex-direction:column;width:100%;max-height:min(540px,calc(100dvh - var(--kestrel-top,16px) - 60px - var(--kestrel-below,16px)));border:1px solid var(--k-line);background:#0b0b0c}
+.kestrel .kestrel-head{display:flex;align-items:center;gap:9px;padding:9px 8px 9px 14px;border-bottom:1px solid var(--k-line)}
+.kestrel .kestrel-head svg{width:13px;height:auto;color:var(--k-hot)}
+.kestrel .kestrel-head strong{font:600 15px/1.2 var(--sans)}
+.kestrel .kestrel-left{margin-left:auto;color:#b9b9bd;font:400 12px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.kestrel .kestrel-head button{width:30px;height:30px;font-size:20px;line-height:1}
+.kestrel .kestrel-head button:hover{color:var(--k-hot)}
+.kestrel ol{flex:1;min-height:90px;margin:0;padding:14px;overflow:auto;overscroll-behavior:contain;list-style:none;display:flex;flex-direction:column;gap:10px}
+.kestrel li{max-width:92%;margin:0;padding:0;overflow-wrap:anywhere;white-space:pre-line}
+.kestrel li.you{align-self:flex-end;padding:7px 11px;background:#26262a}
+.kestrel li.note{color:#ffb698}
+.kestrel li.wrong{color:#ff9b90}
+.kestrel li.wait{color:#b9b9bd}
+.kestrel li.wait::after{content:"…"}
+.kestrel li.ideas{display:grid;gap:6px;max-width:100%}
+.kestrel li.ideas button{padding:8px 11px;border:1px solid var(--k-line);text-align:left}
+.kestrel li.ideas button:hover{border-color:var(--k-hot);color:#ff9974}
+.kestrel .kestrel-doing{padding:8px 14px;border-top:1px solid var(--k-line);color:#ffb698;font-variant-numeric:tabular-nums}
+.kestrel form{display:flex;gap:0;margin:0;padding:0;border-top:1px solid var(--k-line)}
+.kestrel input{flex:1;min-width:0;height:46px;padding:0 14px;border:0;border-radius:0;background:#141416;color:#fff;font:400 16px/1.2 var(--sans)}
+.kestrel input::placeholder{color:#a5a5aa;opacity:1}
+.kestrel form button{padding:0 17px;background:var(--k-hot);color:#110d0a;font-weight:600}
+.kestrel form button:hover{background:#ff9974}
+.kestrel.asking form button{opacity:.5}
+.kestrel .kestrel-small{padding:7px 14px 9px;color:#a5a5aa;font-size:12px;line-height:1.35}
+.kestrel .kestrel-small a{color:#ff9974}
+@media(prefers-reduced-motion:reduce){.kestrel.asking .kestrel-k svg{animation:none}}
